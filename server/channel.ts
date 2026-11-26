@@ -68,6 +68,7 @@ const INTERNAL_HEADER = "X-Mini-Internal";
 const CHANNEL_HEADER = "X-Mini-Channel";
 const MAX_LIVE_SOCKETS = 200;
 const MAX_SOCKETS_PER_CLIENT = 16; // one network can't fill the room and lock OBS out
+const MAX_PROTECTED_OVERLAYS = 8; // role=overlay sockets a room keeps when full (a streamer's several OBS sources); extras are viewers
 const RESULT_WINDOW_MS = 120000; // a result line not sent within 2 minutes of its reveal is given up
 const MAX_EVENTSUB_IDS = 5_000;
 const CHAT_CHECK_MS = 60 * 60_000; // the alarm re-checks the Helix subscription at most hourly
@@ -454,9 +455,11 @@ export class ChannelRoom extends DurableObject<Env> {
       return json({ error: "too many overlay connections from this network" }, 429);
     }
     const live = this.ctx.getWebSockets("live");
+    // Only the first MAX_PROTECTED_OVERLAYS role=overlay sockets are protected; any others connect as viewer sockets.
+    const protectedOverlay = overlay && this.ctx.getWebSockets("overlay").length < MAX_PROTECTED_OVERLAYS;
     if (live.length >= MAX_LIVE_SOCKETS) {
-      // Full: drop the oldest viewer-page socket for the new one. Overlay sockets (the streamer's OBS source) are never
-      // dropped; when only overlays are left, the new socket is refused instead.
+      // Full: drop the oldest unprotected socket for the new one. Protected overlay sockets (the streamer's OBS
+      // sources) are never dropped. The cap keeps protected sockets far below 200, so a spare always exists.
       const overlays = new Set(this.ctx.getWebSockets("overlay"));
       const spare = live.find((ws) => !overlays.has(ws));
       if (!spare) return json({ error: "room full" }, 503);
@@ -465,7 +468,11 @@ export class ChannelRoom extends DurableObject<Env> {
       } catch {}
     }
     const { 0: client, 1: server } = new WebSocketPair();
-    this.ctx.acceptWebSocket(server, [kind, ...(clientTag ? [clientTag] : []), ...(overlay ? ["overlay"] : [])]); // "overlay": OBS browser sources, counted for /admin
+    this.ctx.acceptWebSocket(server, [
+      kind,
+      ...(clientTag ? [clientTag] : []),
+      ...(protectedOverlay ? ["overlay"] : []),
+    ]); // "overlay": a protected OBS browser source, counted for /admin
     server.serializeAttachment({ kind, channel });
     const result = this.advance(channel, { type: "tick" }, Date.now());
     server.send(JSON.stringify(this.publicState(result.state)));

@@ -1078,14 +1078,42 @@ test("overlay sockets: one network is capped; a full room drops the oldest viewe
   await withFakePair(() => upgrade(r, "192.0.2.1")); // the eviction happens before the 101
   assert.deepEqual([must(obs).closed, must(oldestViewer).closed], [null, [1013, "room full"]], "the overlay stays");
   assert.ok(must(r.ctx.sockets.at(-1)).tags.includes("ip:192.0.2.1"), "the new socket is tagged with its network");
-  // A room holding only overlays refuses the newcomer rather than dropping one.
-  const full = room();
-  for (let i = 0; i < 200; i++)
-    full.ctx.acceptWebSocket(fakeSocket(null, "live"), ["live", "ip:203.0.113." + (i % 100), "overlay"]);
-  assert.equal((await upgrade(full, "192.0.2.9")).status, 503);
-  // as: every socket this room accepted is a fakeSocket, which records how it was closed
-  assert.ok((full.ctx.sockets as FakeSocket[]).every((ws) => ws.closed === null));
 });
+
+test("a stranger's role=overlay sockets cannot fill a room: only 8 are protected, the rest drop like viewers", async () => {
+  // Strangers fill all 200 slots with role=overlay sockets, two per network so the per-network cap is not hit.
+  const full = room();
+  for (let i = 0; i < 200; i++) await withFakePair(() => upgradeAt(full, "203.0.113." + (i % 100), true));
+  const sockets = full.ctx.sockets as FakeSocket[];
+  assert.equal(sockets.length, 200, "the strangers' sockets all connected");
+  const protectedSockets = sockets.filter((ws) => ws.tags.includes("overlay"));
+  assert.equal(protectedSockets.length, 8, "only the first 8 role=overlay sockets are protected");
+  assert.deepEqual(
+    sockets.slice(0, 8).map((ws) => ws.tags.includes("overlay")),
+    Array(8).fill(true),
+    "the protected ones are the first 8",
+  );
+  // A viewer still gets in: the oldest unprotected socket (the 9th) is dropped for it.
+  await withFakePair(() => upgradeAt(full, "192.0.2.9", false));
+  assert.equal(full.ctx.sockets.length, 201, "the viewer connected");
+  assert.deepEqual(sockets[8]?.closed, [1013, "room full"], "the first unprotected socket was dropped");
+  assert.ok(must(full.ctx.sockets.at(-1)).tags.includes("ip:192.0.2.9"), "the viewer is tagged with its network");
+  // A stranger's role=overlay socket is also let in as an ordinary one, dropping the next unprotected socket.
+  await withFakePair(() => upgradeAt(full, "192.0.2.10", true));
+  assert.equal(full.ctx.sockets.length, 202, "the extra overlay connected");
+  assert.deepEqual(sockets[9]?.closed, [1013, "room full"], "the next unprotected socket was dropped");
+  assert.equal(must(full.ctx.sockets.at(-1)).tags.includes("overlay"), false, "the extra overlay is not protected");
+  // The 8 protected sockets are never closed.
+  assert.ok(
+    protectedSockets.every((ws) => ws.closed === null),
+    "protected overlays stay open",
+  );
+});
+
+function upgradeAt(target: TestRoom, ip: string, overlay: boolean) {
+  const headers = { Upgrade: "websocket", "X-Mini-Client-Ip": ip };
+  return target.upgrade(new Request("https://room/live", { headers }), "live", "nesszerra", overlay);
+}
 
 test("overlay sockets opened with role=overlay are counted for the admin setup checklist", async () => {
   const r = room();
