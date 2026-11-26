@@ -44,7 +44,7 @@ import type { JsonObject, Parsed } from "./parse.ts";
 export type DevContext = {
   user: TwitchUser | null;
   owner: boolean;
-  /** The test site's dev token: no Origin check, no production changes. */
+  /** The test site's dev token: no Origin check; no production changes, code saves or test deploys. */
   dev: boolean;
   url: URL;
   path: string;
@@ -115,6 +115,9 @@ const BUILD_FILE =
 // Production changes need the owner signed in with Twitch; the test site's dev token can't make them.
 const productionChange = (op: string, body: JsonObject | null): boolean =>
   op === "promote" || op === "hotfix" || (op === "rollback" && body?.target === "production");
+// Code saves and test deploys need the owner's session too. The Worker holds GITHUB_TOKEN when it is set, so a leaked
+// dev token must not be able to ship its own code to the test Worker.
+const ownerSessionOnly = (op: string): boolean => op === "code/save" || op === "deploy";
 const fail = (status: number, error: string, reason: string, extra: JsonObject = {}): Response =>
   json({ error, reason, ...extra }, status);
 
@@ -130,6 +133,12 @@ export async function handleDeveloper(request: Request, env: Env, c: DevContext)
   if (!route) return fail(404, "Unknown developer route", "unknown_route", { op });
   const handler = route[method === "HEAD" ? "GET" : method];
   if (!handler) return fail(405, "Use " + Object.keys(route).join(" or "), "method_not_allowed", { op });
+  if (c.dev && ownerSessionOnly(op))
+    return fail(
+      403,
+      "Saving code and test deploys need the owner signed in with Twitch, not the dev token",
+      "owner_session_required",
+    );
   let body: JsonObject | null = null;
   // Caught here so a bad body gets its own reason rather than the generic upstream error.
   if (method === "POST")

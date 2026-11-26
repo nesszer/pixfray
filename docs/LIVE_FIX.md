@@ -167,8 +167,9 @@ rules apply to them. `check` has no environment, so its checks run before anyone
   that the commit is on the branch it names, and `release` deploys only that commit.
 - Mutating `/api/dev/*` requests must be same-origin, and every route returns `403` to anyone but
   the owner. The one exception is the test site's `DEV_TOOLS_TOKEN` (docs/DEVTOOLS.md): it skips the
-  same-origin check and counts as the owner, but promote, hotfix and rollback to production return 403
-  `owner_session_required`. Production deploys need the owner signed in with Twitch.
+  same-origin check and counts as the owner, but `code/save`, the test `deploy`, and promote, hotfix and rollback to
+  production return 403 `owner_session_required`. Rollback to the test site still works with it. Saving code, test
+  deploys and production deploys need the owner signed in with Twitch.
 
 ## Unverified
 
