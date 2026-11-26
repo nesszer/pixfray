@@ -12,6 +12,18 @@ Rules (checked by `tests/changelog.test.ts`):
   and behind-the-scenes work.
   0.1.0 to 0.7.1 were cut after the fact from git history.
 
+## 0.12.2 - 2026-11-26
+
+- Phones: a section link opened from Ranks or Rules (for example `#upgrades`) landed under the fighter bar, because
+  `scroll-padding-top` was set only by a `ResizeObserver`, which reports a frame after `showTab` shows the stage and
+  scrolls. `showTab` now runs the same `syncStuck` before it scrolls. `tests/ui.ts` takes that path, so it fails every
+  time without the fix instead of 3 runs in 4.
+
+## 0.12.1 - 2026-11-26
+
+- The GitHub repository is private. Removed the open-source claims and the GitHub link from /start, /intro,
+  /changelog, the /play/ search note, src/start.ts sign-up problems, README.md and docs/STREAMER_SETUP.md.
+
 ## 0.12.0 - 2026-10-20
 
 - Channel point redemptions add to a new `profiles.style_dollars` balance instead of `dollars` (server/points.ts).

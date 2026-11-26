@@ -44,7 +44,7 @@ frame.addEventListener("load", () => {
 });
 
 const PROBLEMS: Record<string, string | undefined> = {
-  full: "PixFray is full right now. Try again in a few days, or run your own copy from the code on GitHub.",
+  full: "PixFray is full right now. Try again in a few days.",
   denied: BOT
     ? "You cancelled the Twitch permissions. You can set up without them and allow them later from the Stream setup page. Until then only you can open your mod controls, and the bot stays out of your chat."
     : "You cancelled the Twitch permission. You can set up without it: only you can open your mod controls until you connect it from the Stream setup page.",
@@ -52,7 +52,7 @@ const PROBLEMS: Record<string, string | undefined> = {
   review:
     "Your channel is waiting for the site owner's approval. PixFray turns on at once for Twitch accounts at least 30 days old that have streamed before (a saved past broadcast, or Affiliate or Partner). Sign in here again later to check.",
   taken:
-    "This channel name was set up by a different Twitch account (an earlier owner of the name). Open an issue on GitHub and the site owner can move it to you.",
+    "This channel name was set up by a different Twitch account (an earlier owner of the name). Ask the site owner to move it to you.",
 };
 
 function show(title: string, text: string, actions: HTMLAnchorElement[] = [], problem = "") {

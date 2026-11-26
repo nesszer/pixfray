@@ -444,7 +444,6 @@ try {
         ),
       );
       await attrIs(page, "#channel-status a", "href", "/start/");
-      await textHas(page, "#channel-status .invite-note", /run their own copy of PixFray have it on their own site/);
       await countIs(page, 'a[href*="some_streamer"]', 0, "no link to a channel without PixFray");
       await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: base });
       await page.click('#channel-status button:has-text("Copy invite link")');
@@ -491,7 +490,7 @@ try {
     await page.press("#channel-q", "Enter");
     await page.waitForURL(/channel=streamer_9/);
   });
-  // 1d. A full site doesn't invite: the search points at running your own copy.
+  // 1d. A full site doesn't invite.
   for (const s of sizes)
     await withPage(s, async (page) => {
       await page.route("**/api/picker", async (r) => json(r, { ...(await (await r.fetch()).json()), full: true }));
@@ -500,9 +499,9 @@ try {
       await textHas(
         page,
         "#channel-status",
-        /isn't on .* yet\. This site is full right now; they can run their own copy\./,
+        /isn't on .* yet\. This site is full right now; try again in a few days\./,
       );
-      await attrIs(page, "#channel-status a", "href", "/start/#source");
+      await countIs(page, "#channel-status a", 0, "no link from a full site");
       await countIs(page, "#channel-status button", 0, "no invite link to a full site");
       await shot(page, "viewer-picker-full-" + s.name, ".landing-inner");
     });
@@ -720,16 +719,27 @@ try {
         await page.locator("#tab-ranks").click();
         await visibleIs(page, "#leaderboard th.col-char", false, "no Character column on phones");
         assert.ok(await fitsWrap(page, "#leaderboard"), "leaderboard fits without sideways scrolling at " + s.name);
-        await page.locator("#tab-fighter").click();
-        await page.locator("#upgrade-list").evaluate((n) => n.scrollIntoView({ block: "start" }));
+        // a section link from Ranks: the stage comes back and the jump lands below it in the same frame
+        await page.evaluate(() => (location.hash = "upgrades"));
+        await page.waitForFunction(
+          () => document.querySelector("#tab-fighter")?.getAttribute("aria-selected") === "true",
+        );
         const bar = await box(page, ".hero-card"),
           vh = page.viewportSize()!.height; // newPage sets a viewport
         assert.ok(
           Math.abs(bar.y) <= 1 && bar.height < vh / 2,
           "preview bar sticks to the top of the screen at " + s.name + ": " + JSON.stringify(bar),
         );
-        const up = await box(page, "#upgrade-list");
-        assert.ok(up.y >= bar.y + bar.height - 1, "the picked section scrolls clear of the preview bar");
+        // the tabs stick under the compact preview, so the section clears them too
+        const up = await box(page, "#upgrades"),
+          tabRow = await box(page, ".hero-pick .tabs");
+        assert.ok(
+          up.y >= Math.max(bar.y + bar.height, tabRow.y + tabRow.height) - 1,
+          "the picked section scrolls clear of the preview bar and tabs at " +
+            s.name +
+            ": " +
+            JSON.stringify({ up, bar, tabRow }),
+        );
         await page.screenshot({ path: shots + "/viewer-signed-in-picking-" + s.name + ".png" });
       }
       await page.screenshot({ path: shots + "/viewer-signed-in-" + s.name + ".png", fullPage: true });
@@ -1878,7 +1888,7 @@ try {
         "the closing band repeats the sign-in",
       );
       await hidden(page, "#signup-problem");
-      await attrHas(page, "#source a", "href", /^https:\/\/github\.com\//);
+      await countIs(page, "#source", 0, "no open-source section: the code is private");
       const stage = await box(page, ".stage"),
         frame = await box(page, ".stage iframe");
       const want = s.name === "390" ? 1 : 4 / 3; // phones get a square crop: the fighters stay readable and every nameplate fits
