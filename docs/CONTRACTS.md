@@ -381,7 +381,7 @@ Bot replies and status (room table `bot_status`, one row):
   logins with a sprite waiting, oldest first and never their unchecked labels ("2 waiting: @a, @b", cut to
   `MAX_CHAT_LINE` with "+N more"; "No characters waiting."). `!charac approve|reject @login` reviews that viewer's
   waiting sprite and `!charac remove @login` their approved one; words after the login on approve rename it (cleaned like
-  a submission, 1-24 characters). Replies: "Approved @a's <label>; it's on their fighter now." (or "they can pick it on
+  a submission, 1-24 characters). Replies: "Approved @a's character; it's on their fighter now." (the new name instead of "character" after a rename; the viewer's own label never goes to chat) (or "they can pick it on
   their fighter page." with no saved fighter), "Rejected @a's character.", "Removed @a's character; they're back to the
   default.", "@a has no character waiting." / "no approved character.", "Character names are 1-24 characters.".
   Anyone else gets "Only the broadcaster or a mod can review characters."

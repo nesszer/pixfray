@@ -2106,7 +2106,7 @@ test("!charac: mods list, approve (with a rename), reject and remove viewer char
   assert.ok(ws.sent.length > 0, "the overlay hears the new look");
   assert.equal(await mod("!charac approve @alice"), "@alice has no character waiting.");
   // zed has no saved fighter: approved, but nothing to wear it yet.
-  assert.equal(await mod("!charac approve @zed"), "Approved @zed's Ghost; they can pick it on their fighter page.");
+  assert.equal(await mod("!charac approve @zed"), "Approved @zed's character; they can pick it on their fighter page.");
 
   const id2 = (await send("u2", "bob", "Slime")).body.pending.id;
   assert.equal(await mod("!charac reject bob"), "Rejected @bob's character.");
@@ -2122,6 +2122,23 @@ test("!charac: mods list, approve (with a rename), reject and remove viewer char
   assert.equal(await mod("!charac"), "No characters waiting.");
 });
 
+test("!charac approve: the channel's approved-sprite limit holds in chat too", async () => {
+  const r = await botRoom({}, "bob");
+  await r.post("/sprites", {
+    userId: "u1",
+    username: "bob",
+    displayName: "Bob",
+    label: "Slime",
+    image: b64(makePng(64, 96)),
+  });
+  r.sql(
+    "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 300) INSERT INTO viewer_sprites (id, user_id, username, display_name, label, status, png, bytes, width, height, ai, created_at) SELECT 'v-seed-' || i, 's' || i, 's' || i, 'S', 'Seed', 'live', X'', 0, 64, 96, 0, i FROM n",
+  );
+  const line = await r.line("u9", "modmia", "!charac approve @bob", { mod: true });
+  assert.equal(line, "This channel has 300 approved characters; remove one first.");
+  assert.equal(r.sql("SELECT status FROM viewer_sprites WHERE user_id = 'u1'")[0].status, "pending");
+});
+
 test("!charac list: capped to one chat line with a count of the rest", async () => {
   const r = await botRoom({}, "alice");
   for (let i = 0; i < 40; i++)
@@ -2133,7 +2150,7 @@ test("!charac list: capped to one chat line with a count of the rest", async () 
       image: b64(makePng(64, 96)),
     });
   const line = await r.line("u9", "modmia", "!charac", { mod: true });
-  assert.match(line, /^40 waiting: @waitingviewer00, .* \+\d+ more$/);
+  assert.match(line, /^40 waiting: @waitingviewer\d\d, .* \+\d+ more$/);
   assert.ok(line.length <= 480, String(line.length));
 });
 

@@ -316,9 +316,11 @@ function characReply(room: ChannelRoom, channel: string, words: string[], actor:
         : `@${login}'s character was already reviewed.`;
   if (out.status === "rejected") return `Rejected @${login}'s character.`;
   if (out.status === "removed") return `Removed @${login}'s character; they're back to the default.`;
+  // The viewer's own label stays out of chat unless the mod typed it.
+  const what = rename ? out.row.label : "character";
   return out.worn
-    ? `Approved @${login}'s ${out.row.label}; it's on their fighter now.`
-    : `Approved @${login}'s ${out.row.label}; they can pick it on their fighter page.`;
+    ? `Approved @${login}'s ${what}; it's on their fighter now.`
+    : `Approved @${login}'s ${what}; they can pick it on their fighter page.`;
 }
 
 // A chat line read by the PixFray bot: only the channel's command names get a reply, capped per 30 s.
