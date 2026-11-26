@@ -157,6 +157,12 @@ test("default config: the approved balance preset, with quick duels on", () => {
 
 test("command parser accepts the spec commands, ignores invisible trailing characters, and rejects junk", () => {
   assert.deepEqual(parseGameCommand("!challenge @Bob"), { action: "duel", target: "bob" });
+  const longest = "abcdefghijklmnopqrstuvwxy"; // 25 characters, Twitch's longest login
+  assert.deepEqual(
+    parseGameCommand("!duel @" + longest),
+    { action: "duel", target: longest },
+    "@ does not cost a letter",
+  );
   assert.deepEqual(parseGameCommand("!duel bob"), { action: "duel", target: "bob" });
   assert.deepEqual(parseGameCommand("!accept"), { action: "accept", target: "" });
   assert.deepEqual(parseGameCommand("!accept @alice"), { action: "accept", target: "alice" });

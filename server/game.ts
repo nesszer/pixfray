@@ -85,7 +85,8 @@ const RANK_KEYS = ["elo", "wins", "losses"] as const; // const: each key a Playe
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 const safeString = (value: unknown, maxLength = 64): string =>
   typeof value === "string" ? value.trim().slice(0, maxLength) : "";
-const normalizeUsername = (value: unknown): string => safeString(value, 25).replace(/^@/, "").toLowerCase();
+// "@" comes off before the 25-character cut, so "@" plus a 25-character login keeps its last letter.
+const normalizeUsername = (value: unknown): string => safeString(value).replace(/^@/, "").toLowerCase().slice(0, 25);
 const normalizeUserId = (value: unknown): string => safeString(String(value ?? ""), 64);
 
 function defaultProfile(userId: string, config: Config, now: number): Player {
