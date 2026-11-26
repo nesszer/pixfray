@@ -55,6 +55,7 @@ function showTab(
   });
   if (location.hash.slice(1) !== hash) history.replaceState(null, "", location.pathname + location.search + "#" + hash);
   if (!scroll) return;
+  syncStuck(); // the tab change may have shown or hidden the stage, and the observer only reports it next frame
   // A section link scrolls to its section; a plain tab switch keeps the tabs in view (under the sticky stage on phones).
   const target = hash !== name && !part && document.getElementById(hash);
   const el = target && target.closest("[role=tabpanel]") ? target : tabs;
@@ -62,6 +63,15 @@ function showTab(
 }
 const stickyHeight = () =>
   getComputedStyle(card).position === "sticky" && matchMedia("(max-width: 900px)").matches ? card.offsetHeight : 0;
+// On phones the stage sticks to the top, so focused fields and section jumps scroll clear of it; when the preview
+// is compact the tabs stick under it, so the padding covers both.
+function syncStuck() {
+  const root = document.documentElement,
+    stuck = stickyHeight(),
+    under = root.classList.contains("compact") && stuck ? tabs.offsetHeight : 0;
+  root.style.setProperty("--stuck-h", stuck + "px");
+  root.style.scrollPaddingTop = stuck + under + 16 + "px";
+}
 tabs.addEventListener("click", (e) => {
   const t = (e.target as Element).closest("[role=tab]"); // as Element: a click's target is an element
   if (t) showTab(t.id.replace("tab-", ""));
@@ -88,15 +98,7 @@ addEventListener("hashchange", () => {
     tab = tabOf(hash);
   if (tab) showTab(tab, { hash });
 });
-// On phones the stage sticks to the top, so focused fields and section jumps scroll clear of it; when the preview
-// is compact the tabs stick under it, so the padding covers both.
-new ResizeObserver(() => {
-  const root = document.documentElement,
-    stuck = stickyHeight(),
-    under = root.classList.contains("compact") && stuck ? tabs.offsetHeight : 0;
-  root.style.setProperty("--stuck-h", stuck + "px");
-  root.style.scrollPaddingTop = stuck + under + 16 + "px";
-}).observe(card);
+new ResizeObserver(syncStuck).observe(card);
 
 // The shop shows one section at a time: its section links act as sub-tabs, so the panel stays one screen long.
 const shopLinks = [...document.querySelectorAll<HTMLAnchorElement>(".jump a")],
