@@ -113,24 +113,11 @@ export async function pickChannel() {
 }
 // The search finds only channels with PixFray on; SHOWN rows show before typing, the rest are a search away.
 const SHOWN = 8;
-// A name not on this site gets this site's /start/ link (a fork invites to its own), or, when full, a run-your-own
-// link. Other copies can't be seen from here, so the note says a streamer may already have one.
+// A name not on this site gets this site's /start/ link, or, when the site is full, no invite.
 function notHere(q: string, full: boolean) {
   const host = location.host,
     lead = h("strong", {}, q + " isn't on " + host + " yet.");
-  const note = h(
-    "span",
-    { class: "invite-note" },
-    "Streamers who run their own copy of PixFray have it on their own site.",
-  );
-  if (full)
-    return [
-      lead,
-      " This site is full right now; they can ",
-      h("a", { href: "/start/#source" }, "run their own copy"),
-      ".",
-      note,
-    ];
+  if (full) return [lead, " This site is full right now; try again in a few days."];
   const link = location.origin + "/start/";
   const copy = button("Copy invite link", async (b) => {
     try {
@@ -140,7 +127,7 @@ function notHere(q: string, full: boolean) {
       b.textContent = "Copy the link by hand";
     }
   });
-  return [lead, " Send them this link to set it up: ", h("a", { href: "/start/" }, host + "/start"), " ", copy, note];
+  return [lead, " Send them this link to set it up: ", h("a", { href: "/start/" }, host + "/start"), " ", copy];
 }
 // The picker's island is the intro's live arena (a banner on phones); a row's hover or focus brings its fighter on.
 const landing: {

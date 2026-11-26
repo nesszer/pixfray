@@ -12,8 +12,7 @@ works. Setup takes about 10 minutes.
 Open `https://pixfray.xyz/start/` and click **Sign in with Twitch**, as the Twitch account you
 stream on. PixFray turns on for that channel only; nobody can turn it on for someone else's.
 
-- Up to 200 channels can be on. If PixFray is full, /start says so; you can also run your own copy
-  from the code on GitHub.
+- Up to 200 channels can be on. If PixFray is full, /start says so; try again in a few days.
 - PixFray turns on at once if your Twitch account is at least 30 days old and you are Affiliate or
   Partner or have a saved past broadcast. Otherwise, or if Twitch can't be asked about past
   broadcasts, the sign-up waits for the site owner's approval; sign in on /start later to check.

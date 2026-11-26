@@ -444,7 +444,6 @@ try {
         ),
       );
       await attrIs(page, "#channel-status a", "href", "/start/");
-      await textHas(page, "#channel-status .invite-note", /run their own copy of PixFray have it on their own site/);
       await countIs(page, 'a[href*="some_streamer"]', 0, "no link to a channel without PixFray");
       await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: base });
       await page.click('#channel-status button:has-text("Copy invite link")');
@@ -491,7 +490,7 @@ try {
     await page.press("#channel-q", "Enter");
     await page.waitForURL(/channel=streamer_9/);
   });
-  // 1d. A full site doesn't invite: the search points at running your own copy.
+  // 1d. A full site doesn't invite.
   for (const s of sizes)
     await withPage(s, async (page) => {
       await page.route("**/api/picker", async (r) => json(r, { ...(await (await r.fetch()).json()), full: true }));
@@ -500,9 +499,9 @@ try {
       await textHas(
         page,
         "#channel-status",
-        /isn't on .* yet\. This site is full right now; they can run their own copy\./,
+        /isn't on .* yet\. This site is full right now; try again in a few days\./,
       );
-      await attrIs(page, "#channel-status a", "href", "/start/#source");
+      await countIs(page, "#channel-status a", 0, "no link from a full site");
       await countIs(page, "#channel-status button", 0, "no invite link to a full site");
       await shot(page, "viewer-picker-full-" + s.name, ".landing-inner");
     });
@@ -1878,7 +1877,7 @@ try {
         "the closing band repeats the sign-in",
       );
       await hidden(page, "#signup-problem");
-      await attrHas(page, "#source a", "href", /^https:\/\/github\.com\//);
+      await countIs(page, "#source", 0, "no open-source section: the code is private");
       const stage = await box(page, ".stage"),
         frame = await box(page, ".stage iframe");
       const want = s.name === "390" ? 1 : 4 / 3; // phones get a square crop: the fighters stay readable and every nameplate fits
