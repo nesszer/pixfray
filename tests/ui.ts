@@ -730,10 +730,15 @@ try {
           Math.abs(bar.y) <= 1 && bar.height < vh / 2,
           "preview bar sticks to the top of the screen at " + s.name + ": " + JSON.stringify(bar),
         );
-        const up = await box(page, "#upgrades");
+        // the tabs stick under the compact preview, so the section clears them too
+        const up = await box(page, "#upgrades"),
+          tabRow = await box(page, ".hero-pick .tabs");
         assert.ok(
-          up.y >= bar.y + bar.height - 1,
-          "the picked section scrolls clear of the preview bar at " + s.name + ": " + JSON.stringify({ up, bar }),
+          up.y >= Math.max(bar.y + bar.height, tabRow.y + tabRow.height) - 1,
+          "the picked section scrolls clear of the preview bar and tabs at " +
+            s.name +
+            ": " +
+            JSON.stringify({ up, bar, tabRow }),
         );
         await page.screenshot({ path: shots + "/viewer-signed-in-picking-" + s.name + ".png" });
       }
