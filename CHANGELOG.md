@@ -12,6 +12,21 @@ Rules (checked by `tests/changelog.test.ts`):
   and behind-the-scenes work.
   0.1.0 to 0.7.1 were cut after the fact from git history.
 
+## 0.13.1 - 2026-11-26
+
+Security fixes from a full-repo review.
+
+- Admin actions: `parseAdminBody` accepts only an exact action name (1 to 32 ASCII letters) and the reducer no longer
+  trims it. A moderator could send `"restoreRank "` or `" resetAllRanks"` past the Worker's exact-match role gates
+  and run the owner-only rank restore or the broadcaster-only rank reset.
+- Live sockets: only the first 8 `role=overlay` sockets in a room are protected from the 200-socket eviction; extra
+  ones connect as ordinary viewer sockets. Before, anyone could fill a room with self-declared overlays and lock out
+  viewers and the streamer's OBS source. Strangers can still take the 8 protected slots first.
+- Developer API: the test site's dev token gets 403 `owner_session_required` on `code/save` and `deploy`, so a leaked
+  token can't ship its own code to the test Worker if `GITHUB_TOKEN` is ever set there.
+- Duels: `normalizeUsername` in `server/game.ts` strips `@` before the 25-character cut, so `!duel @` plus a
+  25-character login targets that login, not its 24-character prefix.
+
 ## 0.13.0 - 2026-11-26
 
 - `!charac` in chat (PixFray bot channels): mods list waiting viewer sprites and approve (with an optional rename),
