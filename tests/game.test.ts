@@ -157,6 +157,12 @@ test("default config: the approved balance preset, with quick duels on", () => {
 
 test("command parser accepts the spec commands, ignores invisible trailing characters, and rejects junk", () => {
   assert.deepEqual(parseGameCommand("!challenge @Bob"), { action: "duel", target: "bob" });
+  const longest = "abcdefghijklmnopqrstuvwxy"; // 25 characters, Twitch's longest login
+  assert.deepEqual(
+    parseGameCommand("!duel @" + longest),
+    { action: "duel", target: longest },
+    "@ does not cost a letter",
+  );
   assert.deepEqual(parseGameCommand("!duel bob"), { action: "duel", target: "bob" });
   assert.deepEqual(parseGameCommand("!accept"), { action: "accept", target: "" });
   assert.deepEqual(parseGameCommand("!accept @alice"), { action: "accept", target: "alice" });
@@ -1201,4 +1207,15 @@ test("vitality: a quick-duel winner at their own full HP is flawless; base blows
   // bob with 120 HP survives two crits and loses the flawless to one hit
   const tough = quickWith(upgraded({ bob: { vitality: 5 } }), [0.9, 0.75, 0.9, 0.5, 0.9]);
   like(tough, { winnerId: "id-alice", winnerHp: 66, flawless: false });
+});
+
+test("admin: an action name is matched exactly, so a padded name is unknown and changes nothing", () => {
+  const w = new Arena();
+  w.register("alice");
+  const payload = { userId: "id-alice", elo: 9999, wins: 500000, losses: 0 };
+  for (const action of ["resetAllRanks ", " resetAllRanks", "restoreRank ", "restoreRank\n"]) {
+    const r = reduceGame(structuredClone(w.state), { type: "admin", actorId: "mod", action, payload }, w.now);
+    assert.equal(r.result.reason, "unknown_admin_action", JSON.stringify(action));
+    assert.equal(r.changed, false, JSON.stringify(action));
+  }
 });

@@ -1094,3 +1094,14 @@ test("request usage: an Analytics row of the wrong shape is a failed query", asy
     },
   );
 });
+
+test("admin parsers: an action is exactly its name, so a padded name can't pass a role gate or reach a reset", () => {
+  refuses(p.parseAdminBody, "invalid_body", [
+    { action: "restoreRank " },
+    { action: " resetAllRanks" },
+    { action: "restoreRank\n" },
+    { action: "resetAllRanks\t" },
+    { action: "" },
+  ]);
+  refuses(p.parseRoomAdminBody, "invalid_body", [{ action: "resetAllRanks ", actorName: "Mod" }]);
+});

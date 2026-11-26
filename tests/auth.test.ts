@@ -328,3 +328,19 @@ test("a streamer opening the bare mod page goes straight to their own channel; o
   assert.equal(await page(await signedIn(viewer)), "asset /admin/", "no channel of their own: the page explains");
   assert.equal(await page(), "asset /admin/", "signed out: the page offers sign-in");
 });
+
+test("a moderator's padded action names are refused before any rank or reset reaches a room", async () => {
+  const f = environment(),
+    cookie = await signedIn(f);
+  f.entries.set("mod:nesszerra:2", true);
+  const before = f.forwarded.length;
+  for (const body of [
+    { action: "resetAllRanks " },
+    { action: " resetAllRanks" },
+    { action: "restoreRank ", payload: { userId: "2", elo: 10000, wins: 1000000, losses: 0 } },
+  ]) {
+    const r = await call(f.env, "/api/admin/nesszerra", "POST", body, cookie);
+    assert.equal(r.status, 400, JSON.stringify(body.action));
+  }
+  assert.equal(f.forwarded.length, before, "no room call for a padded action");
+});

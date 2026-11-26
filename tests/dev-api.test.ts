@@ -843,13 +843,15 @@ test("the editor saves files whose names only resemble build configs, and TypeSc
   );
 });
 
-test("the dev token can deploy the test site but not production", async (t) => {
+test("the dev token can't save code or deploy, or touch production; rollback to test still works", async (t) => {
   const calls = stubFetch(t, [["POST", /\/actions\/workflows\/deploy\.yml\/dispatches$/, 204, null]]);
   const token = "d".repeat(40),
     f = environment({ ...GITHUB, DEV_TOOLS_TOKEN: token, OWNER_TWITCH_ID: "1" });
   const dev = (p: string, body: object) =>
     call(f.env, "/api/dev/" + p, "POST", body, undefined, { Authorization: "Bearer " + token });
   for (const [p, body] of [
+    ["code/save", { path: "README.md", content: "x", branch: "live-fix/a" }],
+    ["deploy", { ref: "live-fix/a" }],
     ["promote", {}],
     ["hotfix", { branch: "hotfix/a" }],
     ["rollback", { target: "production" }],
@@ -857,8 +859,10 @@ test("the dev token can deploy the test site but not production", async (t) => {
     const r = await dev(p, body);
     assert.deepEqual([r.status, r.body.reason], [403, "owner_session_required"], p);
   }
-  assert.equal(calls.length, 0);
-  assert.equal((await dev("deploy", { ref: "live-fix/a" })).status, 202);
+  assert.equal(calls.length, 0, "a refused dev-token request never reaches GitHub");
+  // The owner's own session still deploys the test site, and the dev token still rolls it back.
+  const owner = await f.owner();
+  assert.equal((await post(f, "deploy", { ref: "live-fix/a" }, owner)).status, 202);
   assert.equal((await dev("rollback", { target: "test" })).status, 202);
 });
 

@@ -64,4 +64,4 @@ from `site.config.js`.
   overlay's allows only the Twitch chat socket. Adding a script or embed means changing
   `server/security.ts`.
 - The owner page's tools are in [DEVTOOLS.md](DEVTOOLS.md) and [LIVE_FIX.md](LIVE_FIX.md). The test
-  site's dev token can't deploy to production or save build files.
+  site's dev token can't deploy to production, save code or start a test deploy.
