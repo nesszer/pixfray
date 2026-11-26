@@ -719,16 +719,22 @@ try {
         await page.locator("#tab-ranks").click();
         await visibleIs(page, "#leaderboard th.col-char", false, "no Character column on phones");
         assert.ok(await fitsWrap(page, "#leaderboard"), "leaderboard fits without sideways scrolling at " + s.name);
-        await page.locator("#tab-fighter").click();
-        await page.locator("#upgrade-list").evaluate((n) => n.scrollIntoView({ block: "start" }));
+        // a section link from Ranks: the stage comes back and the jump lands below it in the same frame
+        await page.evaluate(() => (location.hash = "upgrades"));
+        await page.waitForFunction(
+          () => document.querySelector("#tab-fighter")?.getAttribute("aria-selected") === "true",
+        );
         const bar = await box(page, ".hero-card"),
           vh = page.viewportSize()!.height; // newPage sets a viewport
         assert.ok(
           Math.abs(bar.y) <= 1 && bar.height < vh / 2,
           "preview bar sticks to the top of the screen at " + s.name + ": " + JSON.stringify(bar),
         );
-        const up = await box(page, "#upgrade-list");
-        assert.ok(up.y >= bar.y + bar.height - 1, "the picked section scrolls clear of the preview bar");
+        const up = await box(page, "#upgrades");
+        assert.ok(
+          up.y >= bar.y + bar.height - 1,
+          "the picked section scrolls clear of the preview bar at " + s.name + ": " + JSON.stringify({ up, bar }),
+        );
         await page.screenshot({ path: shots + "/viewer-signed-in-picking-" + s.name + ".png" });
       }
       await page.screenshot({ path: shots + "/viewer-signed-in-" + s.name + ".png", fullPage: true });
