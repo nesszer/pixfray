@@ -42,10 +42,13 @@ export type AdminBody = {
   /** Every field as sent: the Worker forwards them to the room. */
   fields: JsonObject;
 };
+// An action is exactly one of its names: the role gates in worker.ts compare the raw string, and the reducer and room
+// look names up as typed, so a padded name ("restoreRank ") must be refused here rather than trimmed or skipped.
+const ACTION_NAME = /^[A-Za-z]{1,32}$/;
 // Any other field is the action's own, checked by the room (invalid_amount, invalid_command_name, invalid_config ...).
 export function parseAdminBody(body: JsonObject): Parsed<AdminBody> {
   const { action, payload: rawPayload, takeover, value, names } = body;
-  if (typeof action !== "string" || !action) return bad(INVALID_BODY);
+  if (typeof action !== "string" || !ACTION_NAME.test(action)) return bad(INVALID_BODY);
   if (!optObject(rawPayload) || !optBoolean(takeover)) return bad(INVALID_BODY);
   const switched = action === "setDuelModuleOff" || action === "checkinTest";
   if (switched && typeof value !== "boolean") return bad(INVALID_BODY);

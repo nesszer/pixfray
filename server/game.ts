@@ -1166,7 +1166,8 @@ const EVENTS: {
   admin(state, event, { now }) {
     const actorId = normalizeUserId(event.actorId);
     if (!actorId) return { ok: false, reason: "unauthorized" };
-    const action = safeString(event.action, 32);
+    // Matched exactly: safeString would trim a padded name into a real action.
+    const action = typeof event.action === "string" ? event.action : "";
     if (!Object.hasOwn(ADMIN_ACTIONS, action)) return { ok: false, reason: "unknown_admin_action" };
     const payload = event.payload && typeof event.payload === "object" ? event.payload : event;
     // hasOwn: action is one of the table's own keys

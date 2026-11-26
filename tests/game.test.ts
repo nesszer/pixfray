@@ -1202,3 +1202,14 @@ test("vitality: a quick-duel winner at their own full HP is flawless; base blows
   const tough = quickWith(upgraded({ bob: { vitality: 5 } }), [0.9, 0.75, 0.9, 0.5, 0.9]);
   like(tough, { winnerId: "id-alice", winnerHp: 66, flawless: false });
 });
+
+test("admin: an action name is matched exactly, so a padded name is unknown and changes nothing", () => {
+  const w = new Arena();
+  w.register("alice");
+  const payload = { userId: "id-alice", elo: 9999, wins: 500000, losses: 0 };
+  for (const action of ["resetAllRanks ", " resetAllRanks", "restoreRank ", "restoreRank\n"]) {
+    const r = reduceGame(structuredClone(w.state), { type: "admin", actorId: "mod", action, payload }, w.now);
+    assert.equal(r.result.reason, "unknown_admin_action", JSON.stringify(action));
+    assert.equal(r.changed, false, JSON.stringify(action));
+  }
+});
