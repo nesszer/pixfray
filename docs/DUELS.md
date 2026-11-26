@@ -98,6 +98,9 @@ The duel is rolled at once, the moment the challenge is accepted.
   and can be undone.
 - Mods reset one pair's ranked duels for this stream with `!resetpair @name @name` in chat or
   "Reset pair count" on the mod page.
+- Mods review viewer sprites with `!charac` (who is waiting) and `!charac approve|reject|remove @name`
+  in chat (PixFray bot channels only), or on the mod page's Characters tab. `!charac approve @name New name`
+  renames the sprite as it goes live.
 - Only the broadcaster (or the site owner) can reset all ranks, make a new StreamElements key, turn
   PixFray off or move chat from another site.
 - Turning PixFray off keeps every fighter and rank.

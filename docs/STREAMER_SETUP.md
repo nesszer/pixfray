@@ -80,6 +80,12 @@ Characters tab. Approving puts the viewer in their sprite; **Turn down** drops t
 approved sprite can be removed later. Each viewer can send 6 a day; the AI redraw is limited to
 3 per viewer and 60 per channel a day.
 
+On channels that use the PixFray bot, you and your mods can also review from chat: `!charac`
+lists who is waiting, `!charac approve @name` approves (add a new name after it to rename the
+sprite, for example `!charac approve @name Iron Knight`), `!charac reject @name` turns it down
+and `!charac remove @name` takes an approved sprite away. Chat shows no link to the picture, so
+check it on the Characters tab first. StreamElements channels don't get this command.
+
 ## 6. Channel point rewards (optional)
 
 Channel point rewards let viewers spend their Twitch channel points on style dollars for their

@@ -56,7 +56,8 @@ import {
 } from "./room-shared.ts";
 import { json } from "./http.ts";
 import type { BotMessage, ChatOutcome, JsonObject, Profile, ProfileTable } from "./room-shared.ts";
-import { leaderboard } from "./room-routes.ts";
+import { leaderboard, spriteHooks } from "./room-routes.ts";
+import { reviewSprite, SPRITE_LIMITS, spriteOfLogin, waitingLogins } from "./sprites.ts";
 import { checkin, give, payDuels, petInfo, resetPair, statsInfo, streamNews, wallet } from "./room-economy.ts";
 import type { ChannelRoom, SeSettings } from "./channel.ts";
 
@@ -274,6 +275,52 @@ export async function streamElements(
   return json({ reply, ...(switchedFrom ? { switchedFrom } : {}) });
 }
 
+const CHARAC_USAGE =
+  "Type !charac to list waiting characters, or !charac approve|reject|remove @name (approve can rename: !charac approve @name New name).";
+
+// !charac: the mod page's character review from chat. Logins only in the list: waiting names haven't been checked yet.
+function characReply(room: ChannelRoom, channel: string, words: string[], actor: string): string {
+  const verb = String(words[1] || "").toLowerCase();
+  if (!verb) {
+    const logins = waitingLogins(room);
+    if (!logins.length) return "No characters waiting.";
+    const line = (shown: number) =>
+      `${logins.length} waiting: ${logins
+        .slice(0, shown)
+        .map((l) => "@" + l)
+        .join(", ")}${shown < logins.length ? ` +${logins.length - shown} more` : ""}`;
+    let shown = logins.length;
+    while (shown > 1 && line(shown).length > MAX_CHAT_LINE) shown--;
+    return line(shown);
+  }
+  if (verb !== "approve" && verb !== "reject" && verb !== "remove") return CHARAC_USAGE;
+  const login = normalizeUsername(words[2]);
+  if (!login) return CHARAC_USAGE;
+  const id = spriteOfLogin(room, login, verb === "remove" ? "live" : "pending");
+  if (!id) return verb === "remove" ? `@${login} has no approved character.` : `@${login} has no character waiting.`;
+  const rename = verb === "approve" ? words.slice(3).join(" ") : "";
+  const sprites = spriteHooks(room, channel);
+  const out = reviewSprite(
+    room,
+    sprites.hooks,
+    { id, action: verb, actor: actor || "mod", ...(rename ? { label: rename } : {}) },
+    Date.now(),
+  );
+  const changed = sprites.changed();
+  if (changed) room.broadcast(changed);
+  if (!out.ok)
+    return out.reason === "invalid_label"
+      ? `Character names are 1-${SPRITE_LIMITS.maxLabel} characters.`
+      : out.reason === "live_limit"
+        ? `This channel has ${SPRITE_LIMITS.maxLive} approved characters; remove one first.`
+        : `@${login}'s character was already reviewed.`;
+  if (out.status === "rejected") return `Rejected @${login}'s character.`;
+  if (out.status === "removed") return `Removed @${login}'s character; they're back to the default.`;
+  return out.worn
+    ? `Approved @${login}'s ${out.row.label}; it's on their fighter now.`
+    : `Approved @${login}'s ${out.row.label}; they can pick it on their fighter page.`;
+}
+
 // A chat line read by the PixFray bot: only the channel's command names get a reply, capped per 30 s.
 export async function botCommand(
   room: ChannelRoom,
@@ -305,9 +352,10 @@ export async function botCommand(
     !Object.values(settings.names).some((n) => String(n).toLowerCase() === first)
   )
     action = BOT_ALIASES[first];
-  // !resetpair @a @b (broadcaster or a mod) has a fixed name, like !fray debug.
-  const pairReset = first === "!resetpair" && !action && !custom;
-  if (!action && !custom && !pairReset) return json({ ok: true, reason: "not_command", reply: "" });
+  // !resetpair @a @b and !charac (broadcaster or a mod) have fixed names, like !fray debug.
+  const pairReset = first === "!resetpair" && !action && !custom,
+    charac = first === "!charac" && !action && !custom;
+  if (!action && !custom && !pairReset && !charac) return json({ ok: true, reason: "not_command", reply: "" });
   const subscriptionId = String(msg.subscription?.id || "");
   const state = room.readState(channel);
   if (!subscriptionId || subscriptionId !== state.chat.subscriptionId) {
@@ -376,6 +424,10 @@ export async function botCommand(
           ? `@${normalizeUsername(String(out.missing || "").replace(/^@/, ""))} has no saved fighter on this channel.`
           : "Pick two different fighters: !resetpair @name @name",
     );
+  }
+  if (charac) {
+    if (!boss) return say("Only the broadcaster or a mod can review characters.");
+    return say(characReply(room, channel, words, String(ev.chatter_user_login || "")));
   }
   // "!fray debug" (broadcaster, mods or the bot account): the bot's health in one line, as the admin page shows it.
   if (sub === "debug")

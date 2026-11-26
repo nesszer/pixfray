@@ -2075,6 +2075,68 @@ test("!resetpair @a @b: mods start a pair's ranked count for this stream over; t
   assert.deepEqual([missing.status, missing.body.error], [404, "profile_not_found"]);
 });
 
+test("!charac: mods list, approve (with a rename), reject and remove viewer characters from chat, as on the mod page", async () => {
+  const r = await botRoom({}, "alice", "bob");
+  const send = (userId: string, username: string, label: string) =>
+    r.post("/sprites", { userId, username, displayName: username, label, image: b64(makePng(64, 96)) });
+  const mod = (text: string) => r.line("u9", "modmia", text, { mod: true });
+  const status = (userId: string) =>
+    r.sql("SELECT status, label FROM viewer_sprites WHERE user_id = ? ORDER BY created_at DESC", userId)[0];
+  assert.equal(await mod("!charac"), "No characters waiting.");
+  const id1 = (await send("u1", "alice", "Knight")).body.pending.id;
+  await send("u7", "zed", "Ghost");
+
+  assert.match(await r.line("u2", "bob", "!charac approve @alice"), /only the broadcaster or a mod/i);
+  assert.equal(status("u1").status, "pending", "a viewer changes nothing");
+  assert.equal(await mod("!charac"), "2 waiting: @alice, @zed", "logins only, not the unchecked names");
+  assert.match(await mod("!charac approve"), /!charac approve\|reject\|remove @name/);
+  assert.match(await mod("!charac ban @alice"), /!charac approve\|reject\|remove @name/);
+  assert.equal(await mod("!charac approve @bob"), "@bob has no character waiting.");
+  assert.equal(await mod("!charac approve @alice " + "x".repeat(25)), "Character names are 1-24 characters.");
+  assert.equal(status("u1").status, "pending", "a bad rename approves nothing");
+
+  // Approve with a two-word rename: on the saved fighter and on stage, like the mod page's approve.
+  const ws = r.live();
+  assert.equal(
+    await mod("!charac approve @Alice  Iron   Knight"),
+    "Approved @alice's Iron Knight; it's on their fighter now.",
+  );
+  assert.deepEqual(status("u1"), { status: "live", label: "Iron Knight" });
+  assert.deepEqual([(await r.profile("u1")).avatar, r.player("u1").avatar], [id1, id1]);
+  assert.ok(ws.sent.length > 0, "the overlay hears the new look");
+  assert.equal(await mod("!charac approve @alice"), "@alice has no character waiting.");
+  // zed has no saved fighter: approved, but nothing to wear it yet.
+  assert.equal(await mod("!charac approve @zed"), "Approved @zed's Ghost; they can pick it on their fighter page.");
+
+  const id2 = (await send("u2", "bob", "Slime")).body.pending.id;
+  assert.equal(await mod("!charac reject bob"), "Rejected @bob's character.");
+  assert.equal(status("u2").status, "rejected");
+  assert.equal(
+    (await r.post("/sprites/review", { id: id2, action: "approve", actorId: "m", actorName: "M" })).status,
+    404,
+  );
+  assert.equal(await mod("!charac remove @bob"), "@bob has no approved character.");
+  assert.equal(await mod("!charac remove @alice"), "Removed @alice's character; they're back to the default.");
+  assert.deepEqual([(await r.profile("u1")).avatar, r.player("u1").avatar], ["player", "player"]);
+  assert.equal(status("u1"), undefined);
+  assert.equal(await mod("!charac"), "No characters waiting.");
+});
+
+test("!charac list: capped to one chat line with a count of the rest", async () => {
+  const r = await botRoom({}, "alice");
+  for (let i = 0; i < 40; i++)
+    await r.post("/sprites", {
+      userId: "w" + i,
+      username: "waitingviewer" + String(i).padStart(2, "0"),
+      displayName: "W",
+      label: "Thing",
+      image: b64(makePng(64, 96)),
+    });
+  const line = await r.line("u9", "modmia", "!charac", { mod: true });
+  assert.match(line, /^40 waiting: @waitingviewer00, .* \+\d+ more$/);
+  assert.ok(line.length <= 480, String(line.length));
+});
+
 test("legendary rolls: 4 different stats in STATS order, never the set it replaces; stored text parses back", () => {
   let i = 0;
   const seq = (values: number[]) => () => must(values[i++ % values.length]);

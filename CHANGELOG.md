@@ -12,6 +12,13 @@ Rules (checked by `tests/changelog.test.ts`):
   and behind-the-scenes work.
   0.1.0 to 0.7.1 were cut after the fact from git history.
 
+## 0.13.0 - 2026-11-26
+
+- `!charac` in chat (PixFray bot channels): mods list waiting viewer sprites and approve (with an optional rename),
+  reject or remove them by login. The review moved out of the `/sprites/review` route into `reviewSprite` in
+  `server/sprites.ts`, and the fighter hooks into `spriteHooks` in `server/room-routes.ts`, so chat and the mod page
+  share one path. `cleanLabel` is shared with `validateSprite`.
+
 ## 0.12.2 - 2026-11-26
 
 - Phones: a section link opened from Ranks or Rules (for example `#upgrades`) landed under the fighter bar, because
