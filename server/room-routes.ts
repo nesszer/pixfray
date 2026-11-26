@@ -8,6 +8,7 @@ import { cleanStats, emptyStats, hatUnlocked, knownHat, upgradeRules, validStats
 import { handleRoomPoints, pointsView } from "./points.ts";
 import { handleRoomPets, petCatalog, petOf } from "./pets.ts";
 import { handleRoomSprites, spriteCatalog } from "./sprites.ts";
+import type { SpriteHooks } from "./sprites.ts";
 import {
   buildOf,
   COSMETIC_FIELDS,
@@ -428,55 +429,62 @@ const ROUTES: { [route: string]: Handler } = {
   }),
 };
 
+// What a sprite review does to fighters (the mod page and !charac): changed() is the stage state to broadcast, if any.
+export function spriteHooks(
+  room: ChannelRoom,
+  channel: string,
+): { hooks: SpriteHooks; changed: () => GameState | null } {
+  let changed: GameState | null = null;
+  const hooks: SpriteHooks = {
+    // An approved viewer sprite goes on its uploader's saved fighter and replaces their previous one in every build.
+    approved: (row, previous) => {
+      if (previous)
+        room.ctx.storage.sql.exec(
+          "UPDATE builds SET data = json_set(data, '$.avatar', ?) WHERE user_id = ? AND json_extract(data, '$.avatar') = ?",
+          row.id,
+          row.userId,
+          previous,
+        );
+      const existing = getProfile(room, row.userId, room.readState(channel).config);
+      const saved =
+        existing &&
+        saveProfile(room, channel, row.userId, {
+          username: existing.username,
+          displayName: existing.displayName,
+          color: existing.color,
+          defaultAbility: existing.defaultAbility,
+          avatar: row.id,
+        });
+      if (saved?.ok) changed = saved.state;
+      return Boolean(saved?.ok);
+    },
+    // A removed viewer sprite: fighters wearing it, saved or on stage, go back to the default character.
+    removed: (id) => {
+      const sql = room.ctx.storage.sql;
+      for (const { user_id } of sql
+        .exec<{ user_id: string }>("SELECT user_id FROM profiles WHERE avatar = ?", id)
+        .toArray())
+        room.lookChanged(user_id);
+      sql.exec("UPDATE profiles SET avatar = 'player' WHERE avatar = ?", id);
+      sql.exec(
+        "UPDATE builds SET data = json_set(data, '$.avatar', 'player') WHERE json_extract(data, '$.avatar') = ?",
+        id,
+      );
+      const unworn = () => ({ avatar: "player" });
+      changed = clearOnStage(room, channel, (p) => p.avatar === id, unworn) || changed;
+    },
+  };
+  return { hooks, changed: () => changed };
+}
+
 // Path families that own their methods and subpaths, tried in this order after the exact routes.
 const PREFIXES: [RegExp, Handler][] = [
   [
     /^\/(sprites(\/|$)|asset\/v-)/,
     async (room, { request, url, path, channel }) => {
-      let changed: GameState | null = null;
-      const response = await handleRoomSprites(room, request, {
-        path,
-        url,
-        channel,
-        hooks: {
-          // An approved viewer sprite goes on its uploader's saved fighter and replaces their previous one in every build.
-          approved: (row, previous) => {
-            if (previous)
-              room.ctx.storage.sql.exec(
-                "UPDATE builds SET data = json_set(data, '$.avatar', ?) WHERE user_id = ? AND json_extract(data, '$.avatar') = ?",
-                row.id,
-                row.userId,
-                previous,
-              );
-            const existing = getProfile(room, row.userId, room.readState(channel).config);
-            const saved =
-              existing &&
-              saveProfile(room, channel, row.userId, {
-                username: existing.username,
-                displayName: existing.displayName,
-                color: existing.color,
-                defaultAbility: existing.defaultAbility,
-                avatar: row.id,
-              });
-            if (saved?.ok) changed = saved.state;
-          },
-          // A removed viewer sprite: fighters wearing it, saved or on stage, go back to the default character.
-          removed: (id) => {
-            const sql = room.ctx.storage.sql;
-            for (const { user_id } of sql
-              .exec<{ user_id: string }>("SELECT user_id FROM profiles WHERE avatar = ?", id)
-              .toArray())
-              room.lookChanged(user_id);
-            sql.exec("UPDATE profiles SET avatar = 'player' WHERE avatar = ?", id);
-            sql.exec(
-              "UPDATE builds SET data = json_set(data, '$.avatar', 'player') WHERE json_extract(data, '$.avatar') = ?",
-              id,
-            );
-            const unworn = () => ({ avatar: "player" });
-            changed = clearOnStage(room, channel, (p) => p.avatar === id, unworn) || changed;
-          },
-        },
-      });
+      const sprites = spriteHooks(room, channel);
+      const response = await handleRoomSprites(room, request, { path, url, channel, hooks: sprites.hooks });
+      const changed = sprites.changed();
       if (changed) room.broadcast(changed);
       return response;
     },

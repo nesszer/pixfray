@@ -298,7 +298,7 @@ export function parseRedraw(body: JsonObject): Parsed<{ image: string }> {
   const { image = "" } = body;
   return typeof image === "string" ? ok({ image }) : bad("invalid_image");
 }
-type SpriteAction = "approve" | "reject" | "remove";
+export type SpriteAction = "approve" | "reject" | "remove";
 const SPRITE_ACTIONS: readonly SpriteAction[] = ["approve", "reject", "remove"];
 export function parseSpriteReview(body: JsonObject): Parsed<{ action: SpriteAction }> {
   const action = SPRITE_ACTIONS.find((a) => a === body.action);

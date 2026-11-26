@@ -376,6 +376,15 @@ Bot replies and status (room table `bot_status`, one row):
 - `!resetpair @a @b` (a fixed name, not a StreamElements action) from the broadcaster or a mod runs the `resetPair`
   admin action: "Ranked duels reset for a and b: 5 left this stream." Anyone else gets "Only the broadcaster or a mod
   can use !resetpair."; a name with no saved fighter gets "@name has no saved fighter on this channel."
+- `!charac` (a fixed name, PixFray bot only) from the broadcaster or a mod reviews viewer sprites through
+  `reviewSprite` in `server/sprites.ts`, the same code as `POST /api/sprites/:channel/:id`. Bare `!charac` lists the
+  logins with a sprite waiting, oldest first and never their unchecked labels ("2 waiting: @a, @b", cut to
+  `MAX_CHAT_LINE` with "+N more"; "No characters waiting."). `!charac approve|reject @login` reviews that viewer's
+  waiting sprite and `!charac remove @login` their approved one; words after the login on approve rename it (cleaned like
+  a submission, 1-24 characters). Replies: "Approved @a's character; it's on their fighter now." (the new name instead of "character" after a rename; the viewer's own label never goes to chat) (or "they can pick it on
+  their fighter page." with no saved fighter), "Rejected @a's character.", "Removed @a's character; they're back to the
+  default.", "@a has no character waiting." / "no approved character.", "Character names are 1-24 characters.".
+  Anyone else gets "Only the broadcaster or a mod can review characters."
 - `!fray off` / `!fray on` from the broadcaster or a mod sets `config.botEnabled` (a config version
   noted "bot off (chat)"; the admin page's Rules, Chat bot switch is the same setting) and answers
   one line. While it's off the bot answers nothing else (including `!fray on` from viewers) and posts

@@ -28,7 +28,7 @@ import {
 import type { PngSize } from "./uploads.ts";
 import type { OrRefusal, PetsContext } from "./pets.ts";
 import type { Env } from "./env.ts";
-import type { SpriteSubmit } from "./parse.ts";
+import type { SpriteAction, SpriteSubmit } from "./parse.ts";
 
 /** A refused image or sprite: the HTTP status and the reason the page shows. */
 export type SpriteRefusal = {
@@ -70,7 +70,8 @@ type SpriteDbRow = {
 export type SpriteRow = Omit<SpriteDbRow, "ai"> & { ai: boolean };
 /** channel.ts callbacks: approved puts the sprite on the fighter, removed takes it off. */
 export type SpriteHooks = {
-  approved?: (row: SpriteRow, previousLiveId: string) => void;
+  /** true when the sprite is now on the uploader's saved fighter (a viewer with no saved fighter has none). */
+  approved?: (row: SpriteRow, previousLiveId: string) => boolean;
   removed?: (id: string, userId: string) => void;
 };
 /** A live viewer_sprites row as spriteCatalog selects it. */
@@ -115,15 +116,20 @@ function decodeB64(value: unknown, maxBytes: number): OrRefusal<{ bytes: Uint8Ar
 
 // Submit body (label and image already strings, parseSpriteSubmit) -> { label, bytes, width, height, ai } or
 // { status, reason, error }.
-export function validateSprite(
-  body: Omit<SpriteSubmit, "ai"> & { ai?: boolean },
-): OrRefusal<SpriteUpload, SpriteRefusal> {
-  const label = body.label
+// A sprite name without control characters or runs of spaces; "" when it is empty or too long.
+export function cleanLabel(raw: string): string {
+  const label = raw
     .replace(/[\u0000-\u001f\u007f]/g, "")
     .trim()
     .replace(/\s+/g, " ");
-  if (!label || label.length > SPRITE_LIMITS.maxLabel)
-    return { status: 400, reason: "invalid_label", error: LABEL_ERROR };
+  return label.length > SPRITE_LIMITS.maxLabel ? "" : label;
+}
+
+export function validateSprite(
+  body: Omit<SpriteSubmit, "ai"> & { ai?: boolean },
+): OrRefusal<SpriteUpload, SpriteRefusal> {
+  const label = cleanLabel(body.label);
+  if (!label) return { status: 400, reason: "invalid_label", error: LABEL_ERROR };
   const image = decodeB64(body.image, SPRITE_LIMITS.maxBytes);
   if (image.reason) return image;
   let size: PngSize;
@@ -343,6 +349,80 @@ function aiLeft(sql: SqlStorage, userId: string, day: string): number {
   );
 }
 
+export type SpriteReview = { id: string; action: SpriteAction; actor: string; label?: string };
+export type ReviewOutcome =
+  | { ok: true; status: "live" | "rejected" | "removed"; row: SpriteRow; worn: boolean }
+  | { ok: false; status: 400 | 404 | 409; reason: string; error: string };
+
+// One review, from the mod page or from chat (!charac). approve may rename the sprite (label, cleaned like a
+// submission); hooks put it on the uploader's fighter or take it off.
+export function reviewSprite(
+  room: { ctx: DurableObjectState },
+  hooks: SpriteHooks,
+  { id, action, actor, label }: SpriteReview,
+  now: number,
+): ReviewOutcome {
+  const sql = room.ctx.storage.sql,
+    by = actor.slice(0, 48);
+  const row = SPRITE_ID.test(id) && first<SpriteDbRow>(sql, `SELECT ${ROW} FROM viewer_sprites WHERE id = ?`, id);
+  if (!row || row.status === "rejected")
+    return { ok: false, status: 404, reason: "not_found", error: "That sprite is gone; reload the list" };
+  if (row.status !== (action === "remove" ? "live" : "pending"))
+    return {
+      ok: false,
+      status: 409,
+      reason: "wrong_status",
+      error: "That sprite was already reviewed; reload the list",
+    };
+  const name = label === undefined ? row.label : cleanLabel(label);
+  if (!name) return { ok: false, status: 400, reason: "invalid_label", error: LABEL_ERROR };
+  if (action === "approve") {
+    const result = room.ctx.storage.transactionSync(() => {
+      const othersLive = "SELECT COUNT(*) AS n FROM viewer_sprites WHERE status = 'live' AND user_id <> ?";
+      if (count(sql, othersLive, row.userId) >= SPRITE_LIMITS.maxLive) return null;
+      const query = "SELECT id FROM viewer_sprites WHERE user_id = ? AND status = 'live'";
+      const previous = first<{ id: string }>(sql, query, row.userId)?.id || "";
+      if (previous) sql.exec("DELETE FROM viewer_sprites WHERE id = ?", previous);
+      const approve =
+        "UPDATE viewer_sprites SET status = 'live', label = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ?";
+      sql.exec(approve, name, by, now, id);
+      return { previous };
+    });
+    if (!result) {
+      const error = `This channel has ${SPRITE_LIMITS.maxLive} approved sprites; remove one first`;
+      return { ok: false, status: 409, reason: "live_limit", error };
+    }
+    const live = shape({ ...row, label: name, status: "live", reviewedBy: by, reviewedAt: now });
+    // Outside the transaction: the hook saves the profile, which runs its own.
+    const worn = hooks.approved?.(live, result.previous) ?? false;
+    return { ok: true, status: "live", row: live, worn };
+  }
+  if (action === "reject") {
+    const reject =
+      "UPDATE viewer_sprites SET status = 'rejected', png = X'', bytes = 0, reviewed_by = ?, reviewed_at = ? WHERE id = ?";
+    sql.exec(reject, by, now, id);
+    return { ok: true, status: "rejected", row: shape(row), worn: false };
+  }
+  sql.exec("DELETE FROM viewer_sprites WHERE id = ?", id);
+  hooks.removed?.(id, row.userId);
+  return { ok: true, status: "removed", row: shape(row), worn: false };
+}
+
+// The newest sprite of a viewer (by Twitch login, as stored) in one status, for !charac.
+export function spriteOfLogin(room: { ctx: DurableObjectState }, login: string, status: "pending" | "live"): string {
+  const query =
+    "SELECT id FROM viewer_sprites WHERE lower(username) = ? AND status = ? ORDER BY created_at DESC, id LIMIT 1";
+  return first<{ id: string }>(room.ctx.storage.sql, query, login, status)?.id || "";
+}
+
+// The logins with a sprite waiting, oldest first (labels stay out of chat: nobody has checked them yet).
+export function waitingLogins(room: { ctx: DurableObjectState }): string[] {
+  return room.ctx.storage.sql
+    .exec<{ username: string }>("SELECT username FROM viewer_sprites WHERE status = 'pending' ORDER BY created_at, id")
+    .toArray()
+    .map((r) => r.username);
+}
+
 // Durable Object side: everything under /sprites. hooks.approved(row, previousLiveId) puts the sprite on the fighter;
 // hooks.removed(id, userId) takes a removed sprite off it (channel.ts).
 export async function handleRoomSprites(
@@ -483,37 +563,10 @@ export async function handleRoomSprites(
     const body = parseRoomSpriteReview(await read());
     if (!body.ok) return fail(400, body.error, "Send {id, action}");
     const { id, action } = body.value,
-      actor = (body.value.actorName || body.value.actorId || "mod").slice(0, 48);
-    const row = SPRITE_ID.test(id) && first<SpriteDbRow>(sql, `SELECT ${ROW} FROM viewer_sprites WHERE id = ?`, id);
-    if (!row || row.status === "rejected") return fail(404, "not_found", "That sprite is gone; reload the list");
-    if (row.status !== (action === "remove" ? "live" : "pending"))
-      return fail(409, "wrong_status", "That sprite was already reviewed; reload the list");
-    if (action === "approve") {
-      const result = room.ctx.storage.transactionSync(() => {
-        const othersLive = "SELECT COUNT(*) AS n FROM viewer_sprites WHERE status = 'live' AND user_id <> ?";
-        if (count(sql, othersLive, row.userId) >= SPRITE_LIMITS.maxLive) {
-          const error = `This channel has ${SPRITE_LIMITS.maxLive} approved sprites; remove one first`;
-          return fail(409, "live_limit", error);
-        }
-        const query = "SELECT id FROM viewer_sprites WHERE user_id = ? AND status = 'live'";
-        const previous = first<{ id: string }>(sql, query, row.userId)?.id || "";
-        if (previous) sql.exec("DELETE FROM viewer_sprites WHERE id = ?", previous);
-        const approve = "UPDATE viewer_sprites SET status = 'live', reviewed_by = ?, reviewed_at = ? WHERE id = ?";
-        sql.exec(approve, actor, now, id);
-        return { previous };
-      });
-      if (result instanceof Response) return result;
-      // Outside the transaction: the hook saves the profile, which runs its own.
-      hooks.approved?.(shape(row), result.previous);
-    } else if (action === "reject") {
-      const reject =
-        "UPDATE viewer_sprites SET status = 'rejected', png = X'', bytes = 0, reviewed_by = ?, reviewed_at = ? WHERE id = ?";
-      sql.exec(reject, actor, now, id);
-    } else {
-      sql.exec("DELETE FROM viewer_sprites WHERE id = ?", id);
-      hooks.removed?.(id, row.userId);
-    }
-    return json({ ok: true, id, status: action === "approve" ? "live" : action === "reject" ? "rejected" : "removed" });
+      actor = body.value.actorName || body.value.actorId || "mod";
+    const out = reviewSprite(room, hooks, { id, action, actor }, now);
+    if (!out.ok) return fail(out.status, out.reason, out.error);
+    return json({ ok: true, id, status: out.status });
   }
   // An approved sprite's PNG (public, through /api/assets/:channel/:id). The id changes with every approval.
   if (path.startsWith("/asset/v-") && request.method === "GET") {
