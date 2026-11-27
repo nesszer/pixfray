@@ -7,10 +7,15 @@ export async function enforceCsp(target: BrowserContext | Page): Promise<void> {
     (url) => url.pathname.endsWith("/overlay.html"),
     async (route) => {
       if (route.request().resourceType() !== "document") return route.fallback();
-      const response = await route.fetch(),
-        headers = response.headers();
-      if (!headers["content-security-policy"]) headers["content-security-policy"] = OVERLAY_CSP;
-      await route.fulfill({ response, headers });
+      try {
+        const response = await route.fetch(),
+          headers = response.headers();
+        if (!headers["content-security-policy"]) headers["content-security-policy"] = OVERLAY_CSP;
+        await route.fulfill({ response, headers });
+      } catch (e) {
+        // the page navigated or closed while the document was in flight; nothing is left to fulfill
+        if (!/disposed|closed/i.test(String(e))) throw e;
+      }
     },
   );
 }

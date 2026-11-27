@@ -10,7 +10,13 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 
-const CHROME = process.env.CHROME_PATH || "C:/Program Files/Google/Chrome/Application/chrome.exe";
+const CHROME =
+  process.env.CHROME_PATH ||
+  (process.platform === "darwin"
+    ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+    : "C:/Program Files/Google/Chrome/Application/chrome.exe");
+// The GPU backend: Direct3D 11 on Windows, Metal on macOS (both give hardware WebGL2, even headless).
+const ANGLE = process.platform === "darwin" ? "metal" : "d3d11";
 const [left = -3400, top = -1000] = (process.env.BROWSER_POS || "").split(",").filter(Boolean).map(Number);
 
 function freePort() {
@@ -59,7 +65,7 @@ export async function launchChrome(extra: string[] = []): Promise<Browser> {
       "--no-first-run",
       "--no-default-browser-check",
       "--enable-gpu",
-      "--use-angle=d3d11",
+      `--use-angle=${ANGLE}`,
       "--ignore-gpu-blocklist",
       "--hide-scrollbars",
       "--disable-backgrounding-occluded-windows",
