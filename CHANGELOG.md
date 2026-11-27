@@ -12,6 +12,12 @@ Rules (checked by `tests/changelog.test.ts`):
   and behind-the-scenes work.
   0.1.0 to 0.7.1 were cut after the fact from git history.
 
+## 0.14.1 - 2026-11-27
+
+- `!charac` lists waiting sprites in send order even when two land in the same millisecond: `server/sprites.ts`
+  breaks a `created_at` tie on `rowid` instead of the random `id`. This was the intermittent
+  `!charac: mods list, approve...` test failure; the test now forces the tie.
+
 ## 0.14.0 - 2026-11-27
 
 Comeback sync: level sync tightens for a fighter on a run of rated losses.
