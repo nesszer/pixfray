@@ -85,7 +85,8 @@ export function setupDemoArena() {
     document.body.appendChild(badge);
   }
   // The same rules as the server's quick duel (settleQuickDuel in server/game.ts): one d6 per swing, 6 crits for 50,
-  // 5 hits for 34, 3-4 misses, 1-2 is countered for 34. After 12 rolls more HP wins, a tie goes to sudden death.
+  // 5 hits for 34, 3-4 misses, 1-2 is countered for 34, each blow up to 20% lighter or heavier. After 12 rolls more HP
+  // wins, a tie goes to sudden death.
   // Like a real !fight, the whole duel arrives at once (settled snapshot plus events) and the overlay replays it.
   function quickDuel() {
     round++;
@@ -135,7 +136,9 @@ export function setupDemoArena() {
           dealer = counter ? defender : attacker,
           target = counter ? attacker : defender;
         // hp holds both fighters' ids
-        const amount = suddenDeath ? hp[target.userId]! : Math.min(hp[target.userId]!, die === 6 ? 50 : 34);
+        const amount = suddenDeath
+          ? hp[target.userId]!
+          : Math.min(hp[target.userId]!, Math.round((die === 6 ? 50 : 34) * (0.8 + 0.4 * Math.random())));
         hp[target.userId]! -= amount;
         const finisher = hp[target.userId]! <= 0;
         events.push(

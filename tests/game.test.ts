@@ -757,9 +757,13 @@ test("the bot result line says how the duel was won", () => {
   for (const [extra, text] of cases) assert.equal(seResultText({ ...base, ...extra }), text);
 });
 
+// Slot 5 (the blow spread) defaults to 0.5, no spread, so the exact HP below holds; a test can still set it.
+const SPREAD_AT = 5 * 24;
 function quickWith(w: Arena, rolls: number[]): QuickResult {
   w.say("alice", "!challenge @bob");
-  return w.say("bob", "!accept", { rolls }) as QuickResult; // an accepted quick duel always returns its swings
+  const pinned = [...rolls];
+  for (let i = SPREAD_AT; i < SPREAD_AT + 24; i++) pinned[i] ??= 0.5;
+  return w.say("bob", "!accept", { rolls: pinned }) as QuickResult; // an accepted quick duel always returns its swings
 }
 // roll r gives die 1 + floor(r * 6): 0.9 -> 6 (crit 50), 0.75 -> 5 (hit 34), 0.5 -> 4 (miss), 0.1 -> 1 (counter 34)
 function quick(rolls: number[]) {
@@ -794,6 +798,17 @@ test("quick duels: turns alternate, 6 crits for 50, 5 hits for 34, 1-2 counter f
     assert.equal(must(actions.at(-1)).finisher, true, name);
     assert.equal(actions.filter((e) => e.finisher).length, 1, name);
   }
+});
+
+test("quick duels: slot 5 spreads each blow by up to 20% either way", () => {
+  const at = (spread: number) => {
+    const rolls = Array(5).fill(0.75);
+    for (let i = 0; i < 24; i++) rolls[SPREAD_AT + i] = spread;
+    return quick(rolls).r.swings.map((s) => s.damage);
+  };
+  assert.deepEqual(at(0.5).slice(0, 2), [34, 34], "the middle roll is the plain blow");
+  assert.deepEqual(at(0).slice(0, 2), [27, 27], "the lowest roll takes off 20%");
+  assert.equal(at(0.9999)[0], 41, "the highest roll adds 20%");
 });
 
 test("quick duels: after 12 rolls more HP wins; equal HP goes to sudden death", () => {
