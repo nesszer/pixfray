@@ -12,6 +12,21 @@ Rules (checked by `tests/changelog.test.ts`):
   and behind-the-scenes work.
   0.1.0 to 0.7.1 were cut after the fact from git history.
 
+## 0.15.0 - 2026-11-27
+
+Blow spread: quick-duel damage varies by up to 20% either way.
+
+- `server/game.ts` `settleQuickDuel`: each blow is multiplied by `1 + 0.2 * (2u - 1)`, `u` from a new roll slot 5
+  (`SLOT.spread`), before power and guard. Sudden death still takes all remaining HP. `QUICK_ROLLS` (6 slots of 24)
+  sizes the rolls `server/room-bot.ts` sends; a duel with fewer rolls falls back to the seeded hash, as before.
+- Why: with fixed blows, power 1-4 changed no outcome, guard and vitality gave all their gain at level 1, and pets
+  added up to 8 points of win rate. At 20% spread every level moves the odds, the best 10-point build falls from
+  73.5% to 69.2% against a fresh fighter, and a fresh duel stays 50/50 (5,000 duels per side; scripts and results
+  in `../../work/balance-2026-11-27/`, sim4). Duels get about 0.3 swings (0.6 s) longer on average.
+- `src/served/overlay-demo.ts` uses the same spread; `docs/DUELS.md` and the home page rules say so.
+- README and `/start/`: the StreamElements note fits bot-first sign-up, and the sign-up step lists all 14 commands.
+- Tests: `quickWith` pins slot 5 at 0.5 so exact-HP tests keep plain blows; a new test checks 27 / 34 / 41.
+
 ## 0.14.1 - 2026-11-27
 
 - `!charac` lists waiting sprites in send order even when two land in the same millisecond: `server/sprites.ts`

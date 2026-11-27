@@ -1,4 +1,4 @@
-import { hiddenResults, NEW_ACCOUNT_MS, parseGameCommand, reduceGame, shownProfile } from "./game.ts";
+import { hiddenResults, NEW_ACCOUNT_MS, parseGameCommand, QUICK_ROLLS, reduceGame, shownProfile } from "./game.ts";
 import { logRoomEvent } from "./developer.ts";
 import { count, trace } from "./tracker.ts";
 import { botDropText, sendChatMessage } from "./eventsub.ts";
@@ -1033,7 +1033,7 @@ export function processChatMessage(
           targetProfile,
           newAccounts: young,
           quick: subscriptionId === SE_SUBSCRIPTION_ID || msg.quick === true,
-          rolls: Array.from({ length: 120 }, () => Math.random()), // 5 slots of 24 (settleQuickDuel)
+          rolls: Array.from({ length: QUICK_ROLLS }, () => Math.random()), // 6 slots of 24 (settleQuickDuel)
           ...(stream !== undefined ? { stream } : {}),
         });
         if (!main.result.ok && main.result.reason !== "duplicate")

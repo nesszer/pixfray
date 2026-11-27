@@ -16,8 +16,9 @@ Free for streamers. The source is private. Runs on one Cloudflare Worker on the 
 1. Sign in on https://pixfray.xyz/start/ with the Twitch account you stream on.
 2. Follow the **Stream setup** checklist it opens. It takes about 10 minutes.
 
-You need OBS (or another app with a browser source) and a StreamElements account. You can turn
-PixFray off at any time; fighters and ranks are kept.
+You need OBS (or another app with a browser source). PixFray's own bot, `pixfray`, answers the
+chat commands; only channels that still take chat from StreamElements need a StreamElements account.
+You can turn PixFray off at any time; fighters and ranks are kept.
 
 Step-by-step guide: [docs/STREAMER_SETUP.md](docs/STREAMER_SETUP.md).
 

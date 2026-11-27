@@ -22,6 +22,8 @@ The duel is rolled at once, the moment the challenge is accepted.
   | 3-4 | Miss |
   | 1-2 | The defender counters for 34 |
 
+- Each blow lands up to 20% lighter or heavier, at random: a hit does 27 to 41, a crit 40 to 60.
+  Power and guard then scale it.
 - After 12 rolls, the fighter with more HP wins. Equal HP goes to sudden death.
 - A winner who took no damage gets +3 Elo.
 

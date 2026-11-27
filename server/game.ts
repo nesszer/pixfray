@@ -413,7 +413,9 @@ const freshCooldowns = (duel: Duel): Record<string, Cooldowns> => ({
 // Quick duel: a d6 exchange settled at once, the challenger swinging first: 6 crit (50% of max HP), 5 hit (34%), 3-4
 // miss, 1-2 the defender counters (34%). After QUICK_MAX_ROLLS more HP wins; equal HP goes to sudden death. A winner
 // who took no damage is flawless (+3 Elo). Upgrades then apply luck, crit, dodge and counter in that order, each with
-// its own roll (slot k reads rolls[k * SLOT_ROLLS + i]); power and guard scale each blow (docs/DUELS.md).
+// its own roll (slot k reads rolls[k * SLOT_ROLLS + i]); power and guard scale each blow, and slot 5 spreads it by up to
+// BLOW_SPREAD either way, so each upgrade level moves the odds instead of only the levels that cross a rounding step
+// (docs/DUELS.md).
 const QUICK_MAX_ROLLS = 12;
 // The overlay plays a quick duel out over seconds and the stream runs config.streamDelayMs behind chat, so until
 // revealAt chat, !elo, !ranks and the leaderboard keep pre-fight numbers (hiddenResults). Pacing mirrors
@@ -421,7 +423,9 @@ const QUICK_MAX_ROLLS = 12;
 export const replayMs = (rolls: number): number => 2200 + 1800 * Math.max(1, rolls) + 500;
 const QUICK_FLAWLESS_BONUS = 3;
 const SLOT_ROLLS = 24;
-const SLOT = { die: 0, luck: 1, crit: 2, dodge: 3, counter: 4 };
+const SLOT = { die: 0, luck: 1, crit: 2, dodge: 3, counter: 4, spread: 5 };
+export const QUICK_ROLLS = 6 * SLOT_ROLLS;
+const BLOW_SPREAD = 0.2;
 function settleQuickDuel(state: GameState, duel: Duel, rolls: unknown, now: number): GameResult {
   const rollAt = (i: number): number => roll(rolls, i, duel.id + ":" + now + ":" + i);
   const check = (slot: number, i: number, chance: number): boolean =>
@@ -466,11 +470,12 @@ function settleQuickDuel(state: GameState, duel: Duel, rolls: unknown, now: numb
     let amount = 0;
     if (outcome !== "miss") {
       const bonus = outcome === "counter" ? 1 + statValue("counter", stats(dealer).counter) : 1;
+      const spread = 1 + BLOW_SPREAD * (2 * rollAt(SLOT.spread * SLOT_ROLLS + i) - 1);
       // beginDuel gave both fighters an hp entry
       const left = duel.hp[target]!;
       amount = suddenDeath
         ? left
-        : Math.min(left, scaledDamage(Math.round(blow[outcome] * bonus), stats(dealer), stats(target)));
+        : Math.min(left, scaledDamage(Math.round(blow[outcome] * bonus * spread), stats(dealer), stats(target)));
       duel.hp[target] = left - amount;
     }
     // beginDuel gave both fighters an hp entry
