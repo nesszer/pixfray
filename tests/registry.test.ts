@@ -266,6 +266,9 @@ test("turning a channel off keeps its admin page; overlay feed, viewer page and 
   });
   assert.equal(await status(env, "/api/looks/newstreamer?u=a"), 403);
   assert.equal(await seText("newstreamer"), OFF_TEXT);
+  // a broadcaster's off still serves the public image bytes and takes the admin writes the streamer needs
+  assert.equal((await call(env, "/api/assets/newstreamer/c-1")).status, 200, "the image stays readable");
+  assert.equal((await action(streamer, "setConfig")).status, 200, "the admin page still saves while it is off");
   const cases: [method: string, path: string, data: object | undefined, code: number, why: string][] = [
     ["GET", "leaderboard", undefined, 200, "the leaderboard stays readable"],
     ["GET", "shop", undefined, 200, "the shop list stays readable"],
@@ -312,6 +315,55 @@ test("owner Channels box: list, turn a channel off and on; the owner's off stick
   assert.equal(await status(env, "/api/state/live1"), 200);
   assert.equal((await post({ action: "invite", login: "someone" })).reason, "unknown_action");
   assert.equal(await status(env, "/api/invite/" + "f".repeat(32)), 404, "the invite lookup is gone");
+});
+
+test("a channel held for review or turned off by the owner refuses admin writes, uploads and image bytes", async (t) => {
+  const { env } = environment();
+  // held for review: the account is under 30 days old and has never streamed
+  const young = { ...STREAMER, createdAt: new Date(Date.now() - 5 * DAY).toISOString(), videos: 0 };
+  assert.equal(await where(t, env, young), "/start/?error=review");
+  // turned off by the owner after it was on
+  const owner = await signIn(env, OWNER);
+  await enable(env, "live1", "5", 2);
+  assert.equal(await status(env, "/api/dev/channels", "POST", { action: "pause", login: "live1" }, owner), 200);
+  const streamer = await signIn(env, young),
+    live1 = await signIn(env, { id: "5", login: "live1", displayName: "live1" });
+  const writes = (channel: string, cookie: string) => [
+    call(env, `/api/admin/${channel}`, "POST", { action: "resumeChannel" }, cookie),
+    call(env, `/api/admin/${channel}`, "POST", { action: "setConfig" }, cookie),
+    call(env, `/api/admin/${channel}`, "POST", { action: "rotateSeKey" }, cookie),
+    call(env, `/api/admin/${channel}`, "POST", { action: "useStreamElements" }, cookie),
+    call(env, `/api/assets/${channel}`, "POST", {}, cookie),
+    call(env, `/api/assets/${channel}/c-1`, "DELETE", undefined, cookie),
+    call(env, `/api/pets/${channel}`, "POST", {}, cookie),
+    call(env, `/api/pets/${channel}/p-1`, "DELETE", undefined, cookie),
+    call(env, `/api/sprites/${channel}/v-1`, "POST", { action: "approve" }, cookie),
+  ];
+  const held: [string, string][] = [
+    ["newstreamer", streamer],
+    ["live1", live1],
+  ];
+  for (const [channel, cookie] of held) {
+    (await Promise.all(writes(channel, cookie))).forEach((r, i) =>
+      assert.deepEqual([r.status, r.body.reason], [403, "owner_off"], `${channel} write ${i}`),
+    );
+  }
+  // public image bytes are closed too (the public lists stay readable)
+  for (const path of [
+    "/api/assets/newstreamer/c-1",
+    "/api/pets/newstreamer/p-1",
+    "/api/assets/live1/c-1",
+    "/api/pets/live1/p-1",
+    "/api/sprites/live1/v-1",
+  ])
+    assert.equal((await call(env, path)).status, 403, path);
+  const admin = await call(env, "/api/admin/newstreamer", "GET", undefined, streamer);
+  assert.deepEqual([admin.status, admin.body.channelState], [200, "paused"]);
+  assert.equal((await call(env, "/api/leaderboard/live1")).status, 200);
+  // the owner's switches (the admin toggle and the Channels box) still turn it back on; the state opens again
+  assert.equal((await call(env, "/api/admin/newstreamer", "POST", { action: "resumeChannel" }, owner)).status, 200);
+  assert.equal(await status(env, "/api/dev/channels", "POST", { action: "resume", login: "live1" }, owner), 200);
+  assert.equal(await status(env, "/api/state/live1"), 200);
 });
 
 test("connect=mods: only the broadcaster can store the mod-list permission later", async (t) => {

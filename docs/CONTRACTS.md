@@ -7,6 +7,11 @@ streamer turns on their own channel by signing in on `/start/` (section 2a). A c
 every route except `access`, `admin`, `leaderboard`, `catalog`, `assets`, `pets` and a GET of `shop` or
 `profile`, so its streamer and mods can still sign in and turn it back on, and viewers still see their saved
 fighter (saving and buying stay closed).
+A channel the owner turned off, or one held for review (`pausedBy: owner`), is closed to everything except `access`,
+a GET of `admin`, `leaderboard`, `catalog`, `shop` or `profile`, and a GET of the `assets`, `pets` or `sprites` list
+(no id). Its admin writes, uploads, and the public asset, pet and sprite image GETs return 403
+`{error, reason:"owner_off", off:"paused"}`. The site owner is not refused: the owner's switch on `/api/admin` and
+`/api/dev/channels` still turns the channel on.
 
 ## 1. Conventions
 
