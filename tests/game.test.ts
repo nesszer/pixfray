@@ -589,6 +589,43 @@ test("rank resets reach offline profiles and report ids to persist; admin events
   assert.equal(w.apply({ type: "admin", action: "resetAll" }).reason, "unauthorized");
 });
 
+test("comeback sync counts rated losses in a row: a rated loss adds one, a rated win clears it, an unrated loss is not counted", () => {
+  const w = new Arena({ quick: true });
+  const loss = Array(5).fill(0.1); // bob's counters win
+  const win = Array(5).fill(0.75); // alice's hits win
+  quickWith(w, loss);
+  w.advance(120_000);
+  assert.equal(w.player("alice").lossStreak, 1);
+  quickWith(w, loss);
+  w.advance(120_000);
+  assert.equal(w.player("alice").lossStreak, 2);
+  quickWith(w, win);
+  w.advance(120_000);
+  like(w.player("alice"), { lossStreak: 0 }, "a rated win resets the run");
+  assert.equal(w.player("bob").lossStreak, 1, "the beaten fighter's run goes up");
+  quickWith(w, loss);
+  w.advance(120_000);
+  assert.equal(w.player("alice").lossStreak, 1);
+  w.say("alice", "!challenge @bob");
+  w.say("bob", "!accept", { rolls: loss, newAccounts: ["id-bob"] });
+  w.advance(120_000);
+  like(w.state.duels.at(-1), { status: "completed", unrated: "new_account" });
+  assert.equal(w.player("alice").lossStreak, 1, "an unrated loss keeps the run as it was");
+});
+
+test("comeback sync: resetRank, restoreRank and resetAllRanks clear the run", () => {
+  const w = new Arena();
+  w.player("alice").lossStreak = 3;
+  assert.equal(w.admin("resetRank", { userId: "id-alice" }).ok, true);
+  assert.equal(w.player("alice").lossStreak, 0);
+  w.player("bob").lossStreak = 2;
+  assert.equal(w.admin("restoreRank", { userId: "id-bob", elo: 1000, wins: 0, losses: 0 }).ok, true);
+  assert.equal(w.player("bob").lossStreak, 0);
+  w.player("cara").lossStreak = 4;
+  w.admin("resetAllRanks");
+  assert.equal(w.player("cara").lossStreak, 0);
+});
+
 test("resetAll clears arena players, open duels and rematch locks but keeps profiles", () => {
   const w = new Arena();
   w.register("alice");
@@ -926,6 +963,17 @@ test("level sync: the stronger build drops levels from its highest stat until it
   const near = fullStats({ power: 6, guard: 4 });
   assert.deepEqual(u.syncPair(near, u.emptyStats()), [near, u.emptyStats()], "10 points apart stays as is");
   assert.deepEqual(strong, fullStats({ power: 8, guard: 8, luck: 4 }), "syncPair copies, never changes its input");
+});
+
+test("comeback sync: the margin is 10, 10, 6, 4, then 0 from 4 rated losses in a row; garbage gets 10", () => {
+  assert.deepEqual([0, 1, 2, 3, 4, 9].map(u.syncMargin), [10, 10, 6, 4, 0, 0]);
+  assert.deepEqual([-1, NaN, undefined].map(u.syncMargin), [10, 10, 10]);
+  // only the opponent of a fighter on a run is trimmed: guard 9 (10 points) goes to 0 against 4 losses
+  const guard9 = fullStats({ guard: 9 });
+  assert.deepEqual(u.syncPair(guard9, u.emptyStats(), 0, 4)[0], u.emptyStats());
+  assert.deepEqual(u.syncPair(u.emptyStats(), guard9, 4, 0)[1], u.emptyStats());
+  assert.deepEqual(u.syncPair(guard9, u.emptyStats(), 0, 0)[0], guard9, "no run, 10 points is within the margin");
+  assert.deepEqual(u.syncPair(guard9, u.emptyStats(), 4, 0)[0], guard9, "a fighter's own run does not trim itself");
 });
 
 test("upgrade levels: cost doubles every 8 levels, the effect closes in on each stat's ceiling, a channel cap and pets apply", () => {

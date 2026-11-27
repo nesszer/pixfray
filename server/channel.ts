@@ -141,7 +141,7 @@ export class ChannelRoom extends DurableObject<Env> {
       ...STATS.map(int),
       str("hat"),
       str("last_opponent"), // !rematch
-      ...["bonus_points", "checkins", "streak", "last_stream_seq", "free_miss_at"].map(int),
+      ...["bonus_points", "checkins", "streak", "last_stream_seq", "free_miss_at", "loss_streak"].map(int),
       str("last_stream"),
       int("dollars"),
       int("given_in_stream"),
@@ -438,7 +438,7 @@ export class ChannelRoom extends DurableObject<Env> {
       config: state.config,
       configVersion: state.configVersion,
       round: state.round,
-      players: state.players.map((profile) => ({ ...profile })),
+      players: state.players.map(({ lossStreak: _hidden, ...profile }) => profile), // comeback sync stays hidden
       duels: state.duels.map((duel) => ({ ...duel })),
       events: state.events.slice(-50).map((event) => ({ ...event })),
       build: String(this.env?.CF_VERSION_METADATA?.id || ""), // overlays reload themselves when a new deploy lands

@@ -56,6 +56,13 @@ The duel is rolled at once, the moment the challenge is accepted.
   other's, the stronger fighter plays that duel with levels taken off their highest stat until the gap
   is 10. It applies to every duel, ranked or not, quick or HP, and never changes a saved build. A
   fresh fighter against a top build wins about 2 in 5 instead of about 1 in 40.
+- Comeback sync (hidden from players): a fighter on a run of rated losses gets a tighter margin, so
+  their opponent is trimmed closer: 2 losses in a row 6 points, 3 losses 4, 4 or more 0. A rated win,
+  a rank reset or a rank restore ends the run; unrated duels don't change it. The run is
+  `lossStreak` on the player and `loss_streak` on the profile row, and overlays never receive it.
+  Measured with the duel reducer (5,000 duels per side): the strongest 10-point build (guard 9) wins
+  73% against a fresh fighter at margin 10, 64% at 6, 59% at 4 and 50% at 0. A guard-heavy fighter on
+  a run can win up to about 58% of the next duel against a stronger build trimmed to 0.
 - `!checkin`, once per live stream, adds a point too, with streak bonuses: +1 at 3, 7, 14 and 30
   streams, +2 at 60, +3 at 100, +5 at 200 and +10 at 365.
 - `!changelog` names the newest PixFray release and links to the changelog page.

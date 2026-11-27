@@ -105,6 +105,13 @@ export function effectiveStats(stats: unknown, earned: Earned, boost?: LooseStat
 // weaker one, so every duel stays winnable. Both builds are the duel's effective stats, pet boost included. Levels
 // come off the highest stat first (ties: the last in STATS). It only changes the fight; saved builds stay as they are.
 const SYNC_MARGIN = 10;
+// Comeback sync (not shown to players): a fighter on a run of rated losses gets a tighter margin, so the opponent is
+// trimmed closer to their level: 2 losses in a row 6, 3 losses 4, 4 or more 0. A rated win resets the run (game.ts).
+// Measured with the duel reducer: the strongest legal build's 73% against a fresh fighter falls to about 50% at 0.
+const COMEBACK_MARGINS = [SYNC_MARGIN, SYNC_MARGIN, 6, 4, 0];
+export function syncMargin(lossStreak: unknown): number {
+  return COMEBACK_MARGINS[Math.min(whole(lossStreak), COMEBACK_MARGINS.length - 1)] ?? 0;
+}
 function syncStats(stats: Stats, budget: number): Stats {
   const out = { ...stats };
   let spent = spentOn(out);
@@ -115,8 +122,9 @@ function syncStats(stats: Stats, budget: number): Stats {
   }
   return out;
 }
-export function syncPair(a: Stats, b: Stats): [Stats, Stats] {
-  return [syncStats(a, spentOn(b) + SYNC_MARGIN), syncStats(b, spentOn(a) + SYNC_MARGIN)];
+// streakA and streakB: each fighter's rated losses in a row (Player.lossStreak). Each side is trimmed by the other's margin.
+export function syncPair(a: Stats, b: Stats, streakA = 0, streakB = 0): [Stats, Stats] {
+  return [syncStats(a, spentOn(b) + syncMargin(streakB)), syncStats(b, spentOn(a) + syncMargin(streakA))];
 }
 
 // For saving: null when the build spends more points than the fighter has or isn't whole levels.
