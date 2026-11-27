@@ -1,11 +1,14 @@
-# Format, lint, type checks, unit tests, a production build, a dependency audit and a secret scan for every push to
-# main, live-fix/ and hotfix/ branches and every pull request to main. No secrets, no deploys.
+# Format, lint, type checks, unit tests, a production build, a dependency audit and a secret scan, in one job.
+# No secrets, no deploys. The repo is private, so Actions minutes are metered: CI runs only when started by hand
+# (Actions tab, or `gh workflow run ci.yml --ref <branch>`). The pre-commit hook runs `bun run check` locally, and the
+# deploy workflow runs its own check before uploading a version. A newer run on the same ref cancels the older one.
 name: CI
 on:
-  pull_request:
-    branches: [main]
-  push:
-    branches: [main, "live-fix/**", "hotfix/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -14,16 +17,21 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
     steps:
-      - uses: actions/checkout@v4
+      # The whole history, so a secret committed and then removed still fails the scan below.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          fetch-depth: 0
           persist-credentials: false
       # Node runs the .ts scripts with no flags; pinned to the version they are checked on.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22.22"
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.2
       - run: bun install --frozen-lockfile
@@ -31,20 +39,7 @@ jobs:
       - run: bunx cf build
       # Fails on a high or critical advisory in any installed package.
       - run: bun run audit
-
-  # The whole history is scanned (a few seconds), so a secret committed and then removed still fails the run.
-  # The binary is pinned by checksum; gitleaks-action needs a paid license on organization repos.
-  secrets:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    env:
-      GITLEAKS_VERSION: 8.30.1
-      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          persist-credentials: false
+      # The binary is pinned by checksum; gitleaks-action needs a paid license on organization repos.
       - name: Install gitleaks
         run: |
           f="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"

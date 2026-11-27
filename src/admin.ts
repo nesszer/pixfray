@@ -9,7 +9,7 @@ import { S, BARE, RENDER, gate, load, loadLeaderboard, connectLive } from "./adm
 import { renderSummary, renderDuels, renderPlayers, renderRanks } from "./admin/arena.ts";
 import { renderConfig, renderHistory } from "./admin/rules.ts";
 import { renderUsage, loadCustom, loadPets, loadSprites, mountUploads } from "./admin/characters.ts";
-import { renderChat, renderSe, renderChecklist, renderCheckinTest, chatAct } from "./admin/stream.ts";
+import { renderChat, renderSe, renderChecklist, renderCheckinTest } from "./admin/stream.ts";
 import { renderBotCommands, renderPoints, renderPower } from "./admin/channel.ts";
 
 RENDER.all = [
@@ -161,12 +161,21 @@ async function init() {
     setStatus($(status), text, value === "connected" ? "ok" : "error");
     dropParam(name);
   }
-  // Back from "Add the PixFray bot" (/auth/login?connect=bot) or sign-up with channel:bot: connect chat through the bot now.
+  // Back from "Add the PixFray bot" (/auth/login?connect=bot) or sign-up with channel:bot. The address never writes:
+  // it only points at Connect chat, and a click there connects the bot.
   if (params.get("bot") === "allowed") {
     dropParam("bot");
     const c = S.admin.chatStatus || {};
-    if (S.admin.chatBot?.login && !(c.connected && c.source === "twitch"))
-      await chatAct("connectChat", $<HTMLButtonElement>("#connect-chat"), false, $("#bot-status"));
+    if (S.admin.chatBot?.login && !(c.connected && c.source === "twitch")) {
+      const connect = $<HTMLButtonElement>("#connect-chat");
+      setStatus(
+        $("#bot-status"),
+        "The PixFray bot is allowed for this channel. Press Connect chat to connect it.",
+        "ok",
+      );
+      connect.scrollIntoView({ block: "center" });
+      connect.focus();
+    }
   }
   mountUploads();
 }

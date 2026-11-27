@@ -24,7 +24,7 @@ The webhook secret is derived from `AUTH_SECRET`, so there is no extra secret to
 With `bot` set for a site in `site.config.js`, chat is read and answered by that bot account instead:
 
 1. Sign the bot account in at `/auth/login?bot=1` (`user:read:chat`, `user:write:chat`, `user:bot`). Only the account named in `bot` is accepted.
-2. Each broadcaster allows the bot when signing up on `/start/` (the sign-up asks for `moderation:read channel:bot`), or later with **Add the PixFray bot** on `/admin/` (`/auth/login?channel=<channel>&connect=bot`). Both come back with `bot=allowed`, and the admin page then runs Connect chat by itself. A broadcaster who makes the bot a moderator instead lets any mod click **Connect chat**.
+2. Each broadcaster allows the bot when signing up on `/start/` (the sign-up asks for `moderation:read channel:bot`), or later with **Add the PixFray bot** on `/admin/` (`/auth/login?channel=<channel>&connect=bot`). Both come back with `bot=allowed`, and the admin page then highlights **Connect chat** and says the bot is allowed; a click on it connects the bot. A broadcaster who makes the bot a moderator instead lets any mod click **Connect chat**.
 3. Typing `/mod <bot>` in chat lets the bot answer more than one command a second.
 
 In bot mode the subscription reads as the bot, so the owner's `connect=1` sign-in above isn't the chat connection.

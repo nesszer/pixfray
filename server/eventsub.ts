@@ -120,17 +120,22 @@ const str = (v: unknown, n: number): string => (typeof v === "string" ? v.slice(
 function slimEvent(ev: JsonObject | null): ChatEvent | null {
   if (!ev) return null;
   const message = isObject(ev.message) ? ev.message : {};
+  const broadcaster = str(ev.broadcaster_user_id, 100),
+    source = str(ev.source_broadcaster_user_id, 100),
+    // Shared Chat: a message typed in another channel carries that channel's badges, so it is never this channel's mod.
+    partner = source !== "" && source !== broadcaster;
   // caps sit above every valid length, so the room's own validation still decides
   return {
-    broadcaster_user_id: str(ev.broadcaster_user_id, 100),
+    broadcaster_user_id: broadcaster,
     broadcaster_user_login: str(ev.broadcaster_user_login, 64),
+    source_broadcaster_user_id: source,
     chatter_user_id: str(ev.chatter_user_id, 100),
     chatter_user_login: str(ev.chatter_user_login, 64),
     chatter_user_name: str(ev.chatter_user_name, 100),
     color: str(ev.color, 16),
     message_id: str(ev.message_id, 100),
     message: { text: str(message.text, 512) },
-    mod: Array.isArray(ev.badges) && ev.badges.some((b) => b && MOD_BADGES.has(b.set_id)),
+    mod: !partner && Array.isArray(ev.badges) && ev.badges.some((b) => b && MOD_BADGES.has(b.set_id)),
   };
 }
 

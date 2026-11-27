@@ -89,7 +89,7 @@ jobs:
           fi
           if [ -n "$INPUT_SHA" ] && ! printf '%s' "$INPUT_SHA" | grep -Eq '^[0-9a-f]{40}$'; then echo "::error::sha must be a full commit sha"; exit 1; fi
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ inputs.sha || github.sha }}
           fetch-depth: 0
@@ -102,11 +102,11 @@ jobs:
           git merge-base --is-ancestor "$SHA" "origin/$REF_NAME" || { echo "::error::$SHA is not on $REF_NAME"; exit 1; }
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.2
 
@@ -131,7 +131,7 @@ jobs:
       RUN_ID: ${{ github.run_id }}
       VERIFIED_SHA: ${{ needs.check.outputs.sha }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.check.outputs.sha }}
           fetch-depth: 0
@@ -143,11 +143,11 @@ jobs:
           test "$SHA" = "$VERIFIED_SHA" || { echo "::error::Checked out $SHA, expected $VERIFIED_SHA"; exit 1; }
           echo "TAG=gh-${SHA:0:7}-$RUN_ID" >> "$GITHUB_ENV"
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.2
           no-cache: true
@@ -175,12 +175,12 @@ jobs:
         run: |
           [ "$REF_NAME" = "$BASE_BRANCH" ] || { echo "::error::Rollbacks run from $BASE_BRANCH, not $REF_NAME"; exit 1; }
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
 

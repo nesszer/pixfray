@@ -37,9 +37,10 @@ The step **Add the overlay to OBS** turns to Done within 10 seconds of the sourc
 
 ## 3. Add the PixFray bot to your chat
 
-If you allowed the bot when you signed up, chat connects by itself as the page opens and this
-step is already Done. Otherwise click **Add the PixFray bot**, approve on Twitch, and you come back
-with chat connected.
+If you allowed the bot when you signed up, or when you click **Add the PixFray bot** and approve on
+Twitch, the page comes back with **Connect chat** highlighted and a status line saying the bot is
+allowed. Press **Connect chat** to connect it. Nothing connects until you press it, and this step
+turns Done once chat is connected.
 
 - Type `/mod pixfray` in your chat. Twitch lets a bot that isn't a moderator answer only about one
   command a second.

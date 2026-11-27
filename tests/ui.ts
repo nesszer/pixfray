@@ -1671,7 +1671,8 @@ try {
         });
   }
   // 7c. The bot step for a signed-up channel: the broadcaster gets Add the PixFray bot (the one primary button while it's
-  // next), coming back with bot=allowed connects chat by itself, and a mod is told to ask the broadcaster.
+  // next), coming back with bot=allowed only highlights Connect chat (nothing posts until it's pressed), and a mod is
+  // told to ask the broadcaster.
   {
     const ch = "newstreamer";
     // [case, who, access, extra address query]
@@ -1704,10 +1705,19 @@ try {
           for (const id of ["#check-duel", "#check-commands"]) await hidden(page, id, name + ": " + id + " hidden");
           await visibleIs(page, "#chat-box", true, name + ": the chat connection shows on a signed-up channel");
           if (query) {
-            await waitText(page, "#check-bot [data-badge]", /^Done$/);
-            assert.deepEqual(posts, [{ action: "connectChat" }], "bot=allowed connects chat once");
+            // the address only points at Connect chat: nothing is posted until the broadcaster presses it
+            await textHas(page, "#bot-status", /bot is allowed.*Press Connect chat/);
+            assert.deepEqual(posts, [], "bot=allowed posts nothing by itself");
             assert.equal(new URL(page.url()).searchParams.get("bot"), null, "the flag leaves the address");
-            await textHas(page, "#bot-status", /Chat connected/);
+            assert.equal(
+              await page.evaluate(() => document.activeElement?.id),
+              "connect-chat",
+              "Connect chat has focus",
+            );
+            await page.click("#connect-chat");
+            await waitText(page, "#check-bot [data-badge]", /^Done$/);
+            assert.deepEqual(posts, [{ action: "connectChat" }], "pressing Connect chat connects once");
+            await textHas(page, "#chat-status", /Chat connected/);
             await textIs(page, "#check-title", "Stream setup is done");
             await attrIs(page, "#copy", "class", "btn btn-primary", "Copy link is primary again");
           } else if (access === broadcasterAccess) {
