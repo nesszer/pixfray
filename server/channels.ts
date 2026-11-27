@@ -54,6 +54,11 @@ export async function channelState(env: Env, channel: string): Promise<ChannelSt
   return state;
 }
 export const isOn = (state: ChannelState): boolean => state === "builtin" || state === "on";
+// True when the owner turned the channel off, including a sign-up held for review (pausedBy owner).
+export async function ownerTurnedOff(env: Env, channel: string): Promise<boolean> {
+  const rec = await record<ChannelRecord | null>(env, "channel:" + channel);
+  return rec?.pausedBy === "owner";
+}
 // The refusal for a channel that is off: 403 with off = 'paused' | 'not_enabled'.
 export const offError = (state: ChannelState): { error: string; off: "paused" | "not_enabled" } =>
   state === "paused"

@@ -38,7 +38,16 @@ import {
   twitchUserId,
 } from "./eventsub.ts";
 import { handleStreamElements, seCommandLines, seHelpText, SE_SUBSCRIPTION_ID } from "./streamelements.ts";
-import { channelState, isOn, offError, setPaused, publicChannels, listRecords, isFull } from "./channels.ts";
+import {
+  channelState,
+  isOn,
+  offError,
+  ownerTurnedOff,
+  setPaused,
+  publicChannels,
+  listRecords,
+  isFull,
+} from "./channels.ts";
 import { parseAdminBody, parseDevAccount, parseDevLive, parseProfileSave, parseShopBuy } from "./parse.ts";
 import { siteOrigin, channelPageRedirect, isPage } from "./hosts.ts";
 import { secure, PAGE_CSP, API_CSP } from "./security.ts";
@@ -547,10 +556,24 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
     // route and channel are required groups in the pattern, and route is a ROUTES key; id is optional
     const [, route, channel, id] = match as RegExpExecArray & [string, keyof typeof ROUTES, string, string | undefined];
     const state = await channelState(env, channel);
+    const reads = request.method === "GET";
+    // A channel the owner turned off, or held for review, keeps only the streamer's sign-in and admin page (read),
+    // the public lists and the viewer's own reads. Its admin writes, uploads and public image bytes stay closed.
+    const heldByOwner = state === "paused" && (await ownerTurnedOff(env, channel));
+    const heldOpen =
+      route === "access" ||
+      (route === "admin" && reads) ||
+      ((route === "leaderboard" || route === "catalog" || route === "shop" || route === "profile") && reads) ||
+      (["assets", "pets", "sprites"].includes(route) && reads && !id);
+    // The site owner is not held: the owner's switch on /api/admin turns the channel back on.
+    if (heldByOwner && !owner && !heldOpen)
+      return json(
+        { error: "The site owner turned PixFray off for this channel", reason: "owner_off", off: "paused" },
+        403,
+      );
     // The shop list and the viewer's own profile stay readable while paused (like pets), so viewers still see their
     // fighter and what they own; saving and buying stay closed.
-    const openWhenPaused =
-      OPEN_WHEN_PAUSED.includes(route) || ((route === "shop" || route === "profile") && request.method === "GET");
+    const openWhenPaused = OPEN_WHEN_PAUSED.includes(route) || ((route === "shop" || route === "profile") && reads);
     if (!isOn(state) && !(state === "paused" && openWhenPaused)) return json(offError(state), 403);
     if (route === "live" && request.headers.get("Upgrade")?.toLowerCase() !== "websocket")
       return json({ error: "WebSocket upgrade required" }, 426);
