@@ -12,6 +12,15 @@ Rules (checked by `tests/changelog.test.ts`):
   and behind-the-scenes work.
   0.1.0 to 0.7.1 were cut after the fact from git history.
 
+## 0.13.2 - 2026-11-27
+
+- Channel gate (`server/worker.ts`): a channel the owner turned off, or a sign-up held for review (`pausedBy: "owner"`),
+  keeps only `access`, GET `admin`, the public GET lists and the viewer's own reads. Admin writes, chat connect,
+  StreamElements key changes, asset, pet and sprite uploads and deletes, and public image bytes now get 403
+  `owner_off`. Before, those routes stayed open, so an unapproved or owner-banned account could still change rules,
+  upload images served from the site and connect chat. The site owner is exempt; a broadcaster's own off switch is
+  unchanged. New helper `ownerTurnedOff` in `server/channels.ts`.
+
 ## 0.13.1 - 2026-11-26
 
 Security fixes from a full-repo review.
