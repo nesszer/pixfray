@@ -12,6 +12,24 @@ Rules (checked by `tests/changelog.test.ts`):
   and behind-the-scenes work.
   0.1.0 to 0.7.1 were cut after the fact from git history.
 
+## 0.13.3 - 2026-11-27
+
+Low-severity fixes from the full-repo review, and cheaper CI.
+
+- Admin page: `?bot=allowed` (back from allowing the bot, or a sign-up with `channel:bot`) no longer posts
+  `connectChat` on load. It highlights and focuses **Connect chat** with a status line; the click connects. Before,
+  anyone could send a mod a link that reconnected chat or moved a StreamElements channel to the bot.
+- EventSub: `slimEvent` carries `source_broadcaster_user_id`, and a Shared Chat message typed in another channel never
+  counts as `mod`, whatever its badges. Mod and broadcaster rights in `server/room-bot.ts` come only from `mod` or the
+  channel's own broadcaster id, so nothing else needed changing.
+- GitHub Actions in `ci.yml` and `deploy.yml` are pinned by commit (checkout v4.4.0, setup-node v4.4.0, setup-bun
+  v2.2.0).
+- CI runs only when started by hand (`gh workflow run ci.yml --ref <branch>`), in one job with the secret scan folded
+  in, and a newer run cancels the older one. The repo is private, so Actions minutes are metered; the pre-commit hook
+  and the deploy workflow's check job still run `bun run check`.
+- Checked, unchanged: the per-user write limit fails open only on an AuthStore error; its key is the signed-in Twitch
+  user id and its body is constant, so no request value reaches it.
+
 ## 0.13.2 - 2026-11-27
 
 - Channel gate (`server/worker.ts`): a channel the owner turned off, or a sign-up held for review (`pausedBy: "owner"`),
