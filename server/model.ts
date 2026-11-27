@@ -5,6 +5,8 @@ import type { Stats } from "./upgrades.ts";
 /** A chat message as server/eventsub.ts forwards it to the room: only the fields the room reads, capped in length. */
 export type ChatEvent = {
   broadcaster_user_id: string;
+  /** Shared Chat: the channel the message was typed in, when it is not broadcaster_user_id (absent or empty otherwise). */
+  source_broadcaster_user_id?: string;
   broadcaster_user_login: string;
   chatter_user_id: string;
   chatter_user_login: string;

@@ -203,6 +203,7 @@ type ChatBody = {
   subscription: { id: string; status: string; type: string; condition?: object };
   event: {
     broadcaster_user_id?: string;
+    source_broadcaster_user_id?: string | null;
     broadcaster_user_login: string;
     chatter_user_id: string;
     chatter_user_login: string;
@@ -357,6 +358,30 @@ test("eventsub: broadcaster, moderator and lead moderator badges mark the chatte
     body.event.badges = badges.map((set_id) => ({ set_id, id: "1", info: "" }));
     assert.equal((await eventsub(f, body)).status, 204);
     assert.equal(f.forwarded.at(-1).body.event.mod, mod, badges.join(",") || "no badges");
+  }
+});
+
+test("eventsub: a Shared Chat message from another channel never grants mod, since its badges belong to that channel", async (t) => {
+  t.mock.method(Date, "now", () => NOW);
+  const f = environment();
+  const send = async (source: string | null, broadcaster: string, badges: string[]) => {
+    const body = chatBody();
+    body.event.broadcaster_user_id = broadcaster;
+    body.event.source_broadcaster_user_id = source;
+    body.event.badges = badges.map((set_id) => ({ set_id, id: "1", info: "" }));
+    assert.equal((await eventsub(f, body)).status, 204);
+    return f.forwarded.at(-1).body.event;
+  };
+  assert.equal((await send(null, "100", ["moderator"])).mod, true, "no source: the badge decides");
+  assert.equal(
+    (await send("100", "100", ["moderator"])).mod,
+    true,
+    "source equal to the broadcaster: the badge decides",
+  );
+  for (const badges of [["moderator"], ["lead_moderator"], ["broadcaster"]]) {
+    const event = await send("200", "100", badges);
+    assert.equal(event.mod, false, badges.join(",") + " from partner channel 200 is not a mod here");
+    assert.equal(event.source_broadcaster_user_id, "200", "the source id is carried through slimEvent");
   }
 });
 
