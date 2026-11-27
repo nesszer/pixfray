@@ -219,6 +219,7 @@ function recentProfile(
   // Rank, upgrades, hat, pet and cosmetics come from the saved profile only (the dashboard sets them; chat can't).
   if (profile.registered) {
     for (const key of RANK_KEYS) if (Number.isInteger(profile[key])) merged[key] = profile[key];
+    if (Number.isInteger(profile.lossStreak)) merged.lossStreak = Math.max(0, profile.lossStreak as number);
     if (profile.stats) merged.stats = cleanStats(profile.stats);
     if (typeof profile.hat === "string") merged.hat = knownHat(profile.hat) ? profile.hat : "";
     if (Number.isInteger(profile.bonus)) merged.bonus = Math.max(0, profile.bonus);
@@ -396,7 +397,8 @@ function duelStats(state: GameState, duel: Duel): (userId: string) => Stats {
     const p = player(state, id);
     return effectiveStats(p?.stats, p ?? {}, p?.petBoost, state.config.maxStatLevel);
   };
-  const [a, b] = syncPair(of(duel.a), of(duel.b));
+  const streak = (id: string): number => player(state, id)?.lossStreak || 0;
+  const [a, b] = syncPair(of(duel.a), of(duel.b), streak(duel.a), streak(duel.b));
   return (userId) => (userId === duel.a ? a : b);
 }
 
@@ -556,6 +558,8 @@ function finishDuel(
     winner.elo += bonus;
     winner.wins += 1;
     loser.losses += 1;
+    winner.lossStreak = 0;
+    loser.lossStreak = Math.min((loser.lossStreak || 0) + 1, 1_000);
     if (state.config.pairRankedPerStream > 0)
       state.pairPlays = [
         ...state.pairPlays,
@@ -887,7 +891,7 @@ const ADMIN_ACTIONS: { [action: string]: (ctx: AdminCtx) => GameResult } = {
   resetRank(ctx) {
     const target = adminTarget(ctx);
     if (!target) return { ok: false, reason: "profile_not_found" };
-    if (target.p) Object.assign(target.p, { elo: ctx.state.config.initialElo, wins: 0, losses: 0 });
+    if (target.p) Object.assign(target.p, { elo: ctx.state.config.initialElo, wins: 0, losses: 0, lossStreak: 0 });
     addEvent(ctx.state, "rank_reset", ctx.now, { actorId: ctx.actorId, userId: target.userId });
     return { ok: true, reason: "rank_reset", ...ctx.ids, rankResetIds: [target.userId] };
   },
@@ -899,14 +903,14 @@ const ADMIN_ACTIONS: { [action: string]: (ctx: AdminCtx) => GameResult } = {
       return { ok: false, reason: "invalid_rank" };
     // as: fits() checked elo, wins and losses above
     const rank = { elo, wins, losses } as Omit<RankSet, "userId">;
-    if (target.p) Object.assign(target.p, rank);
+    if (target.p) Object.assign(target.p, rank, { lossStreak: 0 });
     addEvent(ctx.state, "rank_restored", ctx.now, { actorId: ctx.actorId, userId: target.userId, ...rank });
     return { ok: true, reason: "rank_restored", ...ctx.ids, rankSet: { userId: target.userId, ...rank } };
   },
   resetAllRanks({ state, actorId, now, ids }) {
     for (const p of state.players) {
       if (!p.registered) continue;
-      Object.assign(p, { elo: state.config.initialElo, wins: 0, losses: 0 });
+      Object.assign(p, { elo: state.config.initialElo, wins: 0, losses: 0, lossStreak: 0 });
       ids.dirtyProfileIds.push(p.userId);
     }
     state.pairPlays = []; // a fresh start for everyone, so the pair counts start over too
@@ -1037,6 +1041,7 @@ function applyProfile(
   const p = existing || defaultProfile(userId, state.config, now);
   if (!existing) {
     for (const key of RANK_KEYS) if (Number.isInteger(profile?.[key])) p[key] = profile[key];
+    if (Number.isInteger(profile?.lossStreak)) p.lossStreak = Math.max(0, profile.lossStreak as number);
     if (normalizeUserId(profile?.lastOpponentId)) p.lastOpponentId = normalizeUserId(profile.lastOpponentId);
   }
   // No respec while a challenge or duel is open: the build counts from when the duel starts to its end.

@@ -1152,7 +1152,8 @@ function roomExport(room: DevRoom, channel: string) {
   const rows = (query: string) => sql.exec(query).toArray();
   const profiles = rows(`SELECT user_id AS userId, username, display_name AS displayName, avatar, color,
     default_ability AS defaultAbility, elo, wins, losses, last_seen AS lastSeen, power, guard, luck, crit, dodge,
-    counter, vitality, hat, last_opponent AS lastOpponentId, bonus_points AS bonus, checkins, streak, dollars,
+    counter, vitality, hat, last_opponent AS lastOpponentId, bonus_points AS bonus, checkins, streak,
+    loss_streak AS lossStreak, dollars,
     style_dollars AS styleDollars, pet, recolor, pet_color AS petColor, accessory, trail, win_effect AS winEffect,
     taunt, title, build FROM profiles ORDER BY elo DESC, wins DESC, username COLLATE NOCASE ASC`);
   const purchases = rows(`SELECT user_id AS userId, kind, item_id AS itemId, price, bought_at AS boughtAt

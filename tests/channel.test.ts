@@ -1341,6 +1341,22 @@ test("cosmetics and builds: the shop list, buying, wearing, build slots with the
   assert.equal(must(r.sql("SELECT COUNT(*) AS n FROM builds WHERE user_id = 'u1'")[0]).n, 0);
 });
 
+test("comeback sync: a website save keeps the stored loss run, and the run never reaches the public snapshot", async () => {
+  const r = room();
+  await r.save("u1", "alice");
+  r.sql("UPDATE profiles SET loss_streak = 3 WHERE user_id = 'u1'");
+  assert.equal((await r.save("u1", "alice", { color: "#654321" })).status, 200);
+  assert.equal(must(r.sql("SELECT loss_streak FROM profiles WHERE user_id = 'u1'")[0]).loss_streak, 3);
+  r.edit((s) => (must(s.players.find((p) => p.userId === "u1")).lossStreak = 3));
+  const snap = r.publicState(r.state());
+  assert.ok(snap.players.length > 0);
+  assert.ok(
+    snap.players.every((p: object) => !("lossStreak" in p)),
+    "players are sent without lossStreak",
+  );
+  assert.equal(r.player("u1").lossStreak, 3, "the server still has it");
+});
+
 test("a save after the fighter left the arena keeps its stored rank and record", async () => {
   const r = room();
   await r.save("u1", "alice");

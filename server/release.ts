@@ -1,3 +1,3 @@
 // The newest release on the /changelog/ page (changelog/index.html), for the !changelog chat line.
 // tests/changelog.test.ts keeps it equal to the page's newest release.
-export const LATEST_RELEASE = { version: "0.13.3", name: "Bot sign-up needs one click" };
+export const LATEST_RELEASE = { version: "0.14.0", name: "Closer duels" };

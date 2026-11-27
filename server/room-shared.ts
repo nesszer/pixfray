@@ -29,6 +29,7 @@ export type ProfileTable = {
   bonus_points: number;
   checkins: number;
   streak: number;
+  loss_streak: number;
   last_stream_seq: number;
   free_miss_at: number;
   last_stream: string;
@@ -102,7 +103,7 @@ type ProfileWrite = Pick<
   | "stats"
   | "hat"
 > &
-  Partial<Cosmetics> & { pet?: string; lastOpponentId?: string | undefined };
+  Partial<Cosmetics> & { pet?: string; lastOpponentId?: string | undefined; lossStreak?: number | undefined };
 /** A profile saveProfile answers with: the saved loadout plus the columns only the profiles table keeps. */
 export type SavedProfile = ProfileWrite & {
   bonus: number;
@@ -118,7 +119,7 @@ export const RESULT_RETRY_MS = 5000; // how often the alarm retries a due result
 export const MAX_DOLLARS = 1_000_000; // a wallet never holds more
 // Every query that builds a profile with normalizeProfileRow reads these columns.
 export const PROFILE_COLUMNS =
-  "user_id, username, display_name, avatar, color, default_ability, elo, wins, losses, last_seen, power, guard, luck, crit, dodge, counter, vitality, hat, bonus_points, checkins, streak, dollars, style_dollars, pet, recolor, pet_color, accessory, trail, win_effect, taunt, title, build, (SELECT tier || ':' || stat || ':' || stat2 FROM custom_pets WHERE custom_pets.id = profiles.pet) AS pet_custom, (SELECT roll FROM owned_items o WHERE o.user_id = profiles.user_id AND o.kind = 'pet' AND o.item_id = profiles.pet) AS pet_roll";
+  "user_id, username, display_name, avatar, color, default_ability, elo, wins, losses, last_seen, power, guard, luck, crit, dodge, counter, vitality, hat, bonus_points, checkins, streak, loss_streak, dollars, style_dollars, pet, recolor, pet_color, accessory, trail, win_effect, taunt, title, build, (SELECT tier || ':' || stat || ':' || stat2 FROM custom_pets WHERE custom_pets.id = profiles.pet) AS pet_custom, (SELECT roll FROM owned_items o WHERE o.user_id = profiles.user_id AND o.kind = 'pet' AND o.item_id = profiles.pet) AS pet_roll";
 
 // What was thrown, as text.
 export function errorText(error: unknown, max?: number): string {
@@ -191,6 +192,7 @@ export function normalizeProfileRow(row: ProfileRow | null | undefined, config: 
     elo: Number.isInteger(row.elo) ? row.elo : config.initialElo,
     wins: Number.isInteger(row.wins) ? row.wins : 0,
     losses: Number.isInteger(row.losses) ? row.losses : 0,
+    lossStreak: Number.isInteger(row.loss_streak) ? row.loss_streak : 0, // comeback sync (server/upgrades.ts)
     lastSeen: Number.isInteger(row.last_seen) ? row.last_seen : 0,
     registered: true,
     respawnAt: 0,
@@ -270,7 +272,9 @@ export function upsertProfile(room: ChannelRoom, profile: ProfileWrite): void {
       // A game state player from before pets has no pet field; keep the stored one then.
       "pet = CASE WHEN ? IS NULL THEN profiles.pet ELSE excluded.pet END, " +
       // A website save carries no opponent; keep the stored one.
-      "last_opponent = CASE WHEN excluded.last_opponent <> '' THEN excluded.last_opponent ELSE profiles.last_opponent END",
+      "last_opponent = CASE WHEN excluded.last_opponent <> '' THEN excluded.last_opponent ELSE profiles.last_opponent END, " +
+      // Only the game knows the losing run; a website save carries none, so keep the stored one.
+      "loss_streak = CASE WHEN ? IS NULL THEN profiles.loss_streak ELSE ? END",
     profile.userId,
     profile.username,
     profile.displayName,
@@ -286,6 +290,8 @@ export function upsertProfile(room: ChannelRoom, profile: ProfileWrite): void {
     String(profile.lastOpponentId || "").slice(0, 32),
     typeof profile.pet === "string" ? profile.pet : null,
     typeof profile.pet === "string" ? profile.pet : null,
+    Number.isInteger(profile.lossStreak) ? profile.lossStreak : null,
+    Number.isInteger(profile.lossStreak) ? profile.lossStreak : null,
   );
   // A game state player from before cosmetics has none of the fields; keep the stored ones then.
   if (typeof profile.recolor === "string") {

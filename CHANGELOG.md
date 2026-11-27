@@ -12,6 +12,22 @@ Rules (checked by `tests/changelog.test.ts`):
   and behind-the-scenes work.
   0.1.0 to 0.7.1 were cut after the fact from git history.
 
+## 0.14.0 - 2026-11-27
+
+Comeback sync: level sync tightens for a fighter on a run of rated losses.
+
+- `server/upgrades.ts`: `syncMargin(lossStreak)` gives 10, 10, 6, 4, then 0 points for 0 to 4+ losses in a row;
+  `syncPair` takes both fighters' runs and trims each side by the other's margin. `server/game.ts` `duelStats`
+  passes them in.
+- `server/game.ts`: a rated duel resets the winner's `lossStreak` and adds one to the loser's; unrated duels leave it.
+  `resetRank`, `restoreRank` and `resetAllRanks` clear it.
+- Profiles: new `loss_streak` column, read by `normalizeProfileRow`; `upsertProfile` keeps the stored value when the
+  write carries none (a website save).
+- Hidden on purpose: `publicState` drops `lossStreak` from players, and nothing in chat or on the site mentions it.
+  The home page now says sync closes the gap to "10 or less".
+- Why: the strongest legal build won 73% against a fresh fighter, so weak players could lose 5 in a row about 1 time
+  in 5. Simulation scripts and the plan are in `../../work/balance-2026-11-27/`.
+
 ## 0.13.3 - 2026-11-27
 
 Low-severity fixes from the full-repo review, and cheaper CI.

@@ -116,6 +116,8 @@ export type Player = Cosmetics & {
   petBoost: Stats;
   /** The last finished duel's opponent, for !rematch. */
   lastOpponentId?: string;
+  /** Rated losses in a row, for comeback sync (server/upgrades.ts syncMargin). Never sent to overlays. */
+  lossStreak?: number;
 };
 
 // A fighter as a caller hands it to the reducer (a profile row, a dashboard save or a chat stub). Any field may be

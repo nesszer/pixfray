@@ -371,7 +371,7 @@ test("export downloads one room as JSON: fighters, ranks, config, history, chara
   assert.equal(
     Object.keys(first).join(" "),
     "userId username displayName avatar color defaultAbility elo wins losses lastSeen power guard luck crit dodge " +
-      "counter vitality hat lastOpponentId bonus checkins streak dollars styleDollars pet recolor petColor accessory " +
+      "counter vitality hat lastOpponentId bonus checkins streak lossStreak dollars styleDollars pet recolor petColor accessory " +
       "trail winEffect taunt title build",
   );
   assert.deepEqual([data.config.maxHp, data.configVersion], [120, 2]);
