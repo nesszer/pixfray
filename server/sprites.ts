@@ -418,7 +418,9 @@ export function spriteOfLogin(room: { ctx: DurableObjectState }, login: string, 
 // The logins with a sprite waiting, oldest first (labels stay out of chat: nobody has checked them yet).
 export function waitingLogins(room: { ctx: DurableObjectState }): string[] {
   return room.ctx.storage.sql
-    .exec<{ username: string }>("SELECT username FROM viewer_sprites WHERE status = 'pending' ORDER BY created_at, id")
+    .exec<{ username: string }>(
+      "SELECT username FROM viewer_sprites WHERE status = 'pending' ORDER BY created_at, rowid",
+    ) // rowid: send order when two land in one ms
     .toArray()
     .map((r) => r.username);
 }

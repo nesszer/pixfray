@@ -2132,6 +2132,7 @@ test("!charac: mods list, approve (with a rename), reject and remove viewer char
   assert.equal(await mod("!charac"), "No characters waiting.");
   const id1 = (await send("u1", "alice", "Knight")).body.pending.id;
   await send("u7", "zed", "Ghost");
+  r.sql("UPDATE viewer_sprites SET created_at = 1"); // both sent in one millisecond: still listed in send order
 
   assert.match(await r.line("u2", "bob", "!charac approve @alice"), /only the broadcaster or a mod/i);
   assert.equal(status("u1").status, "pending", "a viewer changes nothing");
