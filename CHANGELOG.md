@@ -1,0 +1,204 @@
+# Changelog
+
+Code, tooling and operations changes, newest first. What players and streamers notice is on the site's `/changelog/`
+page (`changelog/index.html`). Both use the version in `package.json`.
+
+Rules (checked by `tests/changelog.test.ts`):
+
+- The newest version here equals `package.json` `version`, which is what production runs.
+- Every release on `/changelog/` has a heading here with the same date. A release with nothing a player or streamer
+  would notice appears only here.
+- Versions are semver below 1.0: a minor bump for new things players or streamers can see, a patch bump for fixes
+  and behind-the-scenes work.
+  0.1.0 to 0.7.1 were cut after the fact from git history.
+
+## 0.14.1 - 2026-11-27
+
+- `!charac` lists waiting sprites in send order even when two land in the same millisecond: `server/sprites.ts`
+  breaks a `created_at` tie on `rowid` instead of the random `id`. This was the intermittent
+  `!charac: mods list, approve...` test failure; the test now forces the tie.
+
+## 0.14.0 - 2026-11-27
+
+Comeback sync: level sync tightens for a fighter on a run of rated losses.
+
+- `server/upgrades.ts`: `syncMargin(lossStreak)` gives 10, 10, 6, 4, then 0 points for 0 to 4+ losses in a row;
+  `syncPair` takes both fighters' runs and trims each side by the other's margin. `server/game.ts` `duelStats`
+  passes them in.
+- `server/game.ts`: a rated duel resets the winner's `lossStreak` and adds one to the loser's; unrated duels leave it.
+  `resetRank`, `restoreRank` and `resetAllRanks` clear it.
+- Profiles: new `loss_streak` column, read by `normalizeProfileRow`; `upsertProfile` keeps the stored value when the
+  write carries none (a website save).
+- Hidden on purpose: `publicState` drops `lossStreak` from players, and nothing in chat or on the site mentions it.
+  The home page now says sync closes the gap to "10 or less".
+- Why: the strongest legal build won 73% against a fresh fighter, so weak players could lose 5 in a row about 1 time
+  in 5. Simulation scripts and the plan are in `../../work/balance-2026-11-27/`.
+
+## 0.13.3 - 2026-11-27
+
+Low-severity fixes from the full-repo review, and cheaper CI.
+
+- Admin page: `?bot=allowed` (back from allowing the bot, or a sign-up with `channel:bot`) no longer posts
+  `connectChat` on load. It highlights and focuses **Connect chat** with a status line; the click connects. Before,
+  anyone could send a mod a link that reconnected chat or moved a StreamElements channel to the bot.
+- EventSub: `slimEvent` carries `source_broadcaster_user_id`, and a Shared Chat message typed in another channel never
+  counts as `mod`, whatever its badges. Mod and broadcaster rights in `server/room-bot.ts` come only from `mod` or the
+  channel's own broadcaster id, so nothing else needed changing.
+- GitHub Actions in `ci.yml` and `deploy.yml` are pinned by commit (checkout v4.4.0, setup-node v4.4.0, setup-bun
+  v2.2.0).
+- CI runs only when started by hand (`gh workflow run ci.yml --ref <branch>`), in one job with the secret scan folded
+  in, and a newer run cancels the older one. The repo is private, so Actions minutes are metered; the pre-commit hook
+  and the deploy workflow's check job still run `bun run check`.
+- Checked, unchanged: the per-user write limit fails open only on an AuthStore error; its key is the signed-in Twitch
+  user id and its body is constant, so no request value reaches it.
+
+## 0.13.2 - 2026-11-27
+
+- Channel gate (`server/worker.ts`): a channel the owner turned off, or a sign-up held for review (`pausedBy: "owner"`),
+  keeps only `access`, GET `admin`, the public GET lists and the viewer's own reads. Admin writes, chat connect,
+  StreamElements key changes, asset, pet and sprite uploads and deletes, and public image bytes now get 403
+  `owner_off`. Before, those routes stayed open, so an unapproved or owner-banned account could still change rules,
+  upload images served from the site and connect chat. The site owner is exempt; a broadcaster's own off switch is
+  unchanged. New helper `ownerTurnedOff` in `server/channels.ts`.
+
+## 0.13.1 - 2026-11-26
+
+Security fixes from a full-repo review.
+
+- Admin actions: `parseAdminBody` accepts only an exact action name (1 to 32 ASCII letters) and the reducer no longer
+  trims it. A moderator could send `"restoreRank "` or `" resetAllRanks"` past the Worker's exact-match role gates
+  and run the owner-only rank restore or the broadcaster-only rank reset.
+- Live sockets: only the first 8 `role=overlay` sockets in a room are protected from the 200-socket eviction; extra
+  ones connect as ordinary viewer sockets. Before, anyone could fill a room with self-declared overlays and lock out
+  viewers and the streamer's OBS source. Strangers can still take the 8 protected slots first.
+- Developer API: the test site's dev token gets 403 `owner_session_required` on `code/save` and `deploy`, so a leaked
+  token can't ship its own code to the test Worker if `GITHUB_TOKEN` is ever set there.
+- Duels: `normalizeUsername` in `server/game.ts` strips `@` before the 25-character cut, so `!duel @` plus a
+  25-character login targets that login, not its 24-character prefix.
+
+## 0.13.0 - 2026-11-26
+
+- `!charac` in chat (PixFray bot channels): mods list waiting viewer sprites and approve (with an optional rename),
+  reject or remove them by login. The review moved out of the `/sprites/review` route into `reviewSprite` in
+  `server/sprites.ts`, and the fighter hooks into `spriteHooks` in `server/room-routes.ts`, so chat and the mod page
+  share one path. `cleanLabel` is shared with `validateSprite`.
+
+## 0.12.2 - 2026-11-26
+
+- Phones: a section link opened from Ranks or Rules (for example `#upgrades`) landed under the fighter bar, because
+  `scroll-padding-top` was set only by a `ResizeObserver`, which reports a frame after `showTab` shows the stage and
+  scrolls. `showTab` now runs the same `syncStuck` before it scrolls. `tests/ui.ts` takes that path, so it fails every
+  time without the fix instead of 3 runs in 4.
+
+## 0.12.1 - 2026-11-26
+
+- The GitHub repository is private. Removed the open-source claims and the GitHub link from /start, /intro,
+  /changelog, the /play/ search note, src/start.ts sign-up problems, README.md and docs/STREAMER_SETUP.md.
+
+## 0.12.0 - 2026-10-20
+
+- Channel point redemptions add to a new `profiles.style_dollars` balance instead of `dollars` (server/points.ts).
+  `buy` in `server/channel.ts` spends style dollars first on hats, cosmetics and slots and never on pets; `give` and
+  `giftDollars` stay on `dollars`. `!wallet`, the profile, the shop result and the export carry it; the public
+  leaderboard strips it.
+- Test site: `POST /api/devtools/:channel/style` and `scripts/devtools.ts style <bot> <amount>`.
+
+## 0.11.0 - 2026-10-20
+
+- Channel point rewards section on the mod page's Stream setup tab (`renderPoints` in `src/admin.ts`): the
+  broadcaster or owner allows the points permission, adds and deletes rewards; mods read rewards and redemptions.
+- `GET /api/admin/:channel` returns `pointsReady`, read from the scopes sealed with the stored broadcaster token.
+
+## 0.10.0 - 2026-10-20
+
+- `!changelog` bot and StreamElements command (`changelog` action, a read action). Its line comes from `LATEST_RELEASE`
+  in `server/release.ts`; `tests/changelog.test.ts` keeps it equal to the page's newest release.
+
+## 0.9.0 - 2026-10-20
+
+- Level sync: `syncPair` in `server/upgrades.ts` (`SYNC_MARGIN` 10) and `duelStats` in `server/game.ts`, used for
+  `duel.maxHp`, quick-duel swings and HP-fight blows.
+- Every third ranked loss is an upgrade point (`LOSSES_PER_POINT`). `pointsFor`, `effectiveStats`, `validStats` and
+  `upgradeRules` take one `Earned` object instead of separate wins and bonus arguments.
+
+## 0.8.1 - 2026-10-20
+
+- The changelog splits in two: `/changelog/` keeps only what players and streamers notice, and this file holds code
+  notes for every release. `tests/changelog.test.ts` checks both against `package.json` (#45).
+
+## 0.8.0 - 2026-10-20
+
+- Channel point backend: the `channel.channel_points_custom_reward_redemption.add` EventSub subscription,
+  `createPointReward` and `deletePointReward` admin actions (broadcaster only), idempotent grants and refunds keyed
+  by redemption ID, and a per-room redemption log in `server/points.ts` (#43).
+- Debug tracing: alarm, duel and chat logs, daily room counters, and `scripts/logs.ts` to read them (#42).
+- `/changelog/` page, with `package.json` `version` as the version source (#44).
+- `tests/ui.ts` mock config gains `pairRankedPerStream`, missing since #40.
+
+## 0.7.1 - 2026-10-16
+
+- The room tick dropped expired rematch locks without marking the state changed, so the alarm re-armed itself about 8
+  times a second (164k alarms in 7 days). Expired locks are now saved (#41).
+
+## 0.7.0 - 2026-10-15
+
+- Upgrade cost model with level costs, stat ceilings and presets in `server/upgrades.ts` (#34, #35, #36).
+- The sprite subject finder and background removal run in a Web Worker (#37, #38).
+- The bot e2e runs on staging again, room routes are awaited, and shop answers are parsed before use (#39).
+- `pairRankedPerStream` config and the live-only ranked check (#40).
+
+## 0.6.2 - 2026-10-12
+
+- Strict TypeScript port of the server, pages, overlay modules, tests, scripts and build config (#11, #16 to #24, #27,
+  #28, #31 to #33). `bun run port-check` proves a port PR changes no runtime code.
+- Requests, outside answers, stored data and what the browser receives are parsed at the boundary (#25, #29, #30).
+- The owner editor refuses config saves (#9, #13); the deploy check job runs without the Cloudflare token (#14);
+  rollbacks deploy only from the base branch (#15); `DEV_TOOLS_TOKEN` lives only in the test secrets (#8); pinned
+  `@types/three` (#10); stale tests removed (#12).
+
+## 0.6.1 - 2026-10-09
+
+- Changes land by pull request with review (#1); dependency audit and a `sharp` pin (#2).
+- Rank history per channel and an owner-only `restoreRank` action (#4 to #6).
+- Daily backups of every channel into D1, kept 90 days, with point-in-time restore (#7).
+- oxfmt, oxlint and tsc in `bun run check`; CI on every push with gitleaks; pre-commit hooks.
+
+## 0.6.0 - 2026-10-07
+
+- Open-source prep: everything reads `site.config.js`, secrets moved to `~/.pixfray`, gitleaks config, Bun for
+  scripts, AGENTS.md and DESIGN.md.
+- Hardening: HSTS and a script CSP, durable EventSub dedupe, the public health check says only ok.
+- Overlay modules versioned per deploy (`?v=` hash), hashed bundles cached for a year, `/api/picker`.
+- The live chat e2e follows the bot account.
+
+## 0.5.0 - 2026-10-06
+
+- Self-hosting from one `site.config.js` (owner, channels, Workers, domains, bot).
+- The owner page releases from a local checkout.
+- `priceSchema` 2 migration for the shop price cut.
+- Channel export through the dev token.
+
+## 0.4.0 - 2026-10-05
+
+- Main site moved to pixfray.xyz and staging to staging.pixfray.xyz.
+- The bot reads chat through EventSub and replies through Helix, with 429 retry; a staging debug bot.
+- Baked scroll stills for the redesign, and browser tests on the GPU.
+
+## 0.3.0 - 2026-10-04
+
+- Live Twitch chat e2e loop (`bun run test:live`).
+- Edge rate limit of 20 requests per 10 seconds.
+- Saved-look lookups retry once.
+
+## 0.2.0 - 2026-10-02
+
+- Workers Logs with query strings redacted.
+- Security headers and socket caps.
+- A re-runnable build script for the CC0 characters.
+- Overlay settings come from the server, and overlays reload on deploy.
+
+## 0.1.0 - 2026-10-01
+
+- One Cloudflare Worker with a SQLite Durable Object per channel.
+- Twitch EventSub webhooks replace the local chat relay; StreamElements as a second command source.
+- Test-site dev tools, command logging, and an overlay clock skew fix.

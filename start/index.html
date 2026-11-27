@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Set up PixFray on your Twitch channel</title>
+<meta name="description" content="PixFray lets viewers pick a pixel fighter and duel each other with chat commands, live on your stream.">
+<meta name="theme-color" content="#17110c">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preload" href="/assets/fonts/fraunces-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/dashboard.css" data-design></head>
+<body>
+<header class="topbar"><div class="topbar-inner">
+  <a class="brand" href="/"><svg class="mark" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 2h6v6H2zM12 2h6v6h-6zM7 7h6v6H7zM2 12h6v6H2zM12 12h6v6h-6z"/></svg>PixFray</a>
+  <nav aria-label="Pages"><a href="/">See a duel</a><a href="/start/" aria-current="page">For streamers</a><a class="nav-cta" href="/play/">Pick your fighter</a></nav>
+</div></header>
+
+<section class="hero" aria-labelledby="start-title">
+  <div class="hero-grid">
+    <header class="hero-copy">
+      <h1 id="start-title">Set up PixFray on your Twitch channel</h1>
+      <p class="lead">Viewers pick a pixel fighter on this site and duel each other with chat commands. The fights play out on your stream through an OBS browser source.</p>
+    </header>
+
+    <figure class="hero-pick stage-figure">
+      <div class="stage"><iframe title="PixFray overlay demo: fighters walk in and duel" loading="lazy" tabindex="-1"></iframe></div>
+      <figcaption class="hint">The overlay as it looks on stream, with demo fighters. On your stream it's transparent, over your game.</figcaption>
+    </figure>
+
+    <aside class="signup-card fighter-card" aria-labelledby="signup-title" id="signup">
+      <h2 id="signup-title">Sign in with the Twitch account you stream on</h2>
+      <p id="signup-text" class="small">PixFray is free. It turns on for that channel, then the Stream setup page opens. Twitch asks you to allow reading your moderator list and the PixFray bot in your chat.</p>
+      <div class="toolbar" id="signup-actions"><a class="btn btn-primary" href="/auth/login?signup=1">Sign in with Twitch</a></div>
+      <p class="callout small" id="signup-problem" role="alert" hidden></p>
+    </aside>
+  </div>
+</section>
+
+<main class="page">
+  <section class="section" id="setup" aria-labelledby="setup-title">
+    <h2 id="setup-title">Setup takes about 10 minutes, after one Twitch sign-in</h2>
+    <p class="muted" data-chat="bot">PixFray is free. You need OBS. The PixFray bot answers the duel commands in your chat, so there is no other chat bot to set up. After you sign in, the Stream setup page checks off each step as it starts working.</p>
+    <p class="muted" data-chat="se" hidden>PixFray is free. You need OBS and a StreamElements account, because the StreamElements bot answers the duel commands in your chat; Nightbot, Fossabot and other chat bots can't run them. After you sign in, the Stream setup page checks off each step as it starts working.</p>
+    <div class="story">
+    <ol class="step-grid">
+      <li><strong>Add the overlay to OBS</strong> Make it a Browser Source at 1920×1080 and 30 FPS, with “Shutdown source when not visible” off. The setup page gives you the link. Add <code>&amp;demo=1</code> to it to watch demo fighters duel before you go live.<div class="step-mock" aria-hidden="true"><span>Browser Source · URL</span><span class="field">%SITE_HOST%/<wbr>overlay.html?<wbr>channel=you</span><span>Width 1920 · Height 1080</span></div></li>
+      <li data-chat="bot"><strong>Add the PixFray bot</strong> One click on the setup page lets the bot read your chat and answer as itself, never as you. Make it a moderator so it can answer more than one command a second.<div class="step-mock" aria-hidden="true"><span class="row"><span class="mod">PixFray bot</span><span class="btn-mock">Add the PixFray bot</span></span><span class="line"><b>you</b> /mod pixfray</span><span>The bot answers in your chat</span></div></li>
+      <li data-chat="bot"><strong>Try the commands in chat</strong> The bot answers duels (<code>!challenge</code>, <code>!fight</code>, <code>!decline</code>, <code>!rematch</code>), ranks (<code>!elo</code>, <code>!ranks</code>), help (<code>!fray</code>, <code>!look</code>) and coins and pets (<code>!checkin</code>, <code>!wallet</code>, <code>!pay</code>, <code>!pet</code>). If StreamElements is in your chat, turn off its Duel module.<div class="step-mock" aria-hidden="true"><span class="line"><b>kai</b> !challenge @rin</span><span class="line"><b>PixFray</b> @kai challenges @rin! @rin, type !fight to fight.</span></div></li>
+      <li data-chat="se" hidden><strong>Turn off the Duel module</strong> It's a built-in StreamElements module. With it off, only one bot answers duel commands.<div class="step-mock" aria-hidden="true"><span class="row"><span class="mod">Duel module</span><span class="switch"></span></span><span class="row"><span class="mod">PixFray commands</span><span class="switch on"></span></span><span>One bot answers each duel</span></div></li>
+      <li data-chat="se" hidden><strong>Paste 14 commands into StreamElements</strong> Each reply is ready to copy: duels (<code>!challenge</code>, <code>!fight</code>, <code>!decline</code>, <code>!rematch</code>), ranks (<code>!elo</code>, <code>!ranks</code>, <code>!stats</code>), help (<code>!fray</code>, <code>!look</code>, <code>!changelog</code>) and coins and pets (<code>!checkin</code>, <code>!wallet</code>, <code>!pay</code>, <code>!pet</code>). You can rename them.<div class="step-mock" aria-hidden="true"><span class="row"><span class="mod">!challenge</span><span class="btn-mock">Copy reply</span></span><span class="line"><b>kai</b> !challenge @rin</span><span class="line"><b>StreamElements</b> @kai challenges @rin! @rin, type !fight to fight.</span></div></li>
+      <li class="optional"><strong>Let your moderators <span class="nowrap">help <span class="badge">Optional</span></span></strong> They can manage fighters, ranks and settings.<div class="step-mock" aria-hidden="true"><span class="row"><span class="mod">Your moderators can</span><span class="eg">Example</span></span><span class="row"><span>Pause duels</span><span class="switch on"></span></span><span class="row"><span>Reset health</span><span class="btn-mock">Reset</span></span></div></li>
+    </ol>
+    <figure class="story-stage" aria-hidden="true"><canvas id="story-scene"></canvas><figcaption id="story-cap">The overlay is one browser source, drawn over your game.</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="section" id="permissions" aria-labelledby="perm-title">
+    <h2 id="perm-title"><span data-chat="bot">PixFray asks Twitch for two permissions: your moderator list and its bot in your chat</span><span data-chat="se" hidden>PixFray asks Twitch for one permission: your moderator list</span></h2>
+    <div class="perm-lists">
+      <div>
+        <h3>What PixFray reads</h3>
+        <ul class="marks yes">
+          <li>Your public Twitch name, from sign-in</li>
+          <li>Your moderator list (<code>moderation:read</code>), so your mods can open mod controls</li>
+          <li data-chat="bot">Your chat, through the PixFray bot's own account (<code>channel:bot</code>), so it can answer duel commands</li>
+        </ul>
+      </div>
+      <div>
+        <h3>What PixFray never does</h3>
+        <ul class="marks no">
+          <li>Post in chat as you</li>
+          <li>Change your channel, title or settings</li>
+          <li>See your email or stream key</li>
+        </ul>
+      </div>
+    </div>
+    <p class="caveat">You can turn PixFray off at any time from the Stream setup page. Fighters and ranks are kept, so turning it back on picks up where you left off. Up to 200 channels can have PixFray on at once; if it's full, this page says so.</p>
+  </section>
+  <section class="section ready" id="ready" aria-labelledby="ready-title">
+    <div class="ready-copy">
+      <h2 id="ready-title">Your chat gets its own arena after one sign-in</h2>
+      <p>Sign in with the Twitch account you stream on, and the Stream setup page walks you through the four steps above.</p>
+      <div class="toolbar" id="ready-actions"></div>
+    </div>
+  </section>
+</main>
+<footer class="site-foot"><div class="site-foot-inner">
+  <a class="foot-brand" href="/"><svg class="mark" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 2h6v6H2zM12 2h6v6h-6zM7 7h6v6H7zM2 12h6v6H2zM12 12h6v6h-6z"/></svg>PixFray</a>
+  <nav aria-label="More"><a href="/">See a duel</a><a href="/play/">Pick a channel</a><a href="/start/">For streamers</a><a href="/changelog/">Changelog</a></nav>
+  <p>Duels for Twitch chat. Your fighter is saved per channel, and signing in shares only your public Twitch name.</p>
+</div></footer>
+<script type="module" src="/src/start.ts"></script>
+</body></html>

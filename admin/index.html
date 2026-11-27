@@ -1,0 +1,358 @@
+<!doctype html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PixFray mod controls — %SITE_CHANNEL%</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#17110c">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preload" href="/assets/fonts/fraunces-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/dashboard.css" data-design></head>
+<body class="admin-page">
+<header class="topbar"><div class="topbar-inner">
+  <a class="brand" href="/"><svg class="mark" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 2h6v6H2zM12 2h6v6h-6zM7 7h6v6H7zM2 12h6v6H2zM12 12h6v6h-6z"/></svg>PixFray</a>
+  <nav aria-label="Pages"><a href="/">See a duel</a><a href="/start/">For streamers</a><a href="/admin/" aria-current="page" data-keep-channel>Mods</a><a href="/admin/dev/" id="dev-link" hidden>Owner</a><a class="nav-cta" href="/" data-keep-channel>Pick your fighter</a></nav>
+  <div class="who" id="who"><span class="muted">Checking sign-in…</span></div>
+</div></header>
+<main class="page">
+  <header class="page-header compact">
+    <h1 data-channel>Duel controls for %SITE_CHANNEL%</h1>
+    <p class="subtitle">For the broadcaster and moderators. Changes reach every OBS overlay right away.</p>
+    <p class="meta" id="meta"></p>
+  </header>
+
+  <!-- Shown until access is confirmed: signed out, not a moderator, or the server is unreachable. -->
+  <section class="gate" id="gate" aria-label="Sign in to mod controls">
+    <div class="gate-main">
+      <p id="gate-text">Checking your access…</p>
+      <div class="toolbar" id="gate-actions"></div>
+      <p class="gate-proof" id="gate-proof" role="status" hidden></p>
+      <div class="gate-list">
+        <h3>Inside</h3>
+        <ul>
+          <li>Pause duels, cancel fights, reset health</li>
+          <li>Ranks, saved profiles and dollar gifts</li>
+          <li>Duel rules, with every version revertible</li>
+          <li>The OBS and StreamElements setup checklist</li>
+        </ul>
+      </div>
+    </div>
+    <div class="gate-inside">
+      <div class="gate-peek" aria-hidden="true" inert>
+        <div class="peek-tabs"><span class="on" aria-disabled="true">Live</span><span aria-disabled="true">Players</span><span aria-disabled="true">Rules</span><span aria-disabled="true">Stream setup</span><span class="peek-tag">Locked preview</span></div>
+        <div class="peek-row"><span>Duels are running</span><span class="switch on"></span></div>
+        <div class="peek-row"><span>Current fight</span><span class="peek-btn">Cancel fight</span></div>
+        <div class="peek-row"><span>Everyone's health</span><span class="peek-btn">Reset health</span></div>
+        <div class="peek-row"><span>Rules history</span><span class="peek-link">Revert a version</span></div>
+      </div>
+    </div>
+  </section>
+
+  <div id="app" hidden>
+    <p class="callout warning" id="paused-note" hidden></p>
+    <div class="tabs" role="tablist" aria-label="Mod controls">
+      <button type="button" role="tab" id="tab-live" aria-controls="panel-live" aria-selected="true">Live</button>
+      <button type="button" role="tab" id="tab-players" aria-controls="panel-players" aria-selected="false" tabindex="-1">Players</button>
+      <button type="button" role="tab" id="tab-rules" aria-controls="panel-rules" aria-selected="false" tabindex="-1">Rules</button>
+      <button type="button" role="tab" id="tab-characters" aria-controls="panel-characters" aria-selected="false" tabindex="-1">Characters</button>
+      <button type="button" role="tab" id="tab-chat" aria-controls="panel-chat" aria-selected="false" tabindex="-1"><span class="wide-only">Stream setup</span><span class="narrow-only">Setup</span></button>
+    </div>
+    <div role="tabpanel" id="panel-live" aria-labelledby="tab-live" tabindex="0">
+      <section class="summary" aria-live="polite">
+        <h2 id="summary-title">Loading arena state…</h2>
+        <p id="summary-text"></p>
+        <div class="toolbar"><button class="btn btn-primary" id="summary-connect" type="button" hidden>Connect chat</button><button class="btn btn-primary" id="open-chat-setup" type="button" hidden>Open stream setup</button></div>
+        <p class="status" id="summary-status" role="status"></p>
+        <p class="small" id="setup-next" hidden></p>
+      </section>
+      <section class="section" aria-label="Arena numbers">
+        <div class="stat-strip" id="stats"></div>
+      </section>
+      <section class="section moderation" aria-labelledby="moderation-title">
+        <h2 id="moderation-title">Moderation</h2>
+        <div class="toolbar">
+          <button class="btn" id="toggle-duels" type="button">Pause duels</button>
+          <button class="btn" id="reset-health" type="button">Reset everyone's health</button>
+          <button class="btn btn-danger" id="reset-round" type="button">Cancel open duels and restart rounds</button>
+        </div>
+        <p class="status" id="action-status" role="status"></p>
+      </section>
+      <section class="section" aria-labelledby="duels-title">
+        <h2 id="duels-title">Open duels</h2>
+        <div class="table-wrap"><table class="data" id="duels">
+          <thead><tr><th>Duel</th><th>Status</th><th>Health</th><th class="num">Round</th><th>Time left</th><th><span class="sr-only">Actions</span></th></tr></thead>
+          <tbody></tbody>
+        </table></div>
+      </section>
+      <section class="section" aria-labelledby="players-title">
+        <h2 id="players-title">In the arena now</h2>
+        <div class="table-wrap"><table class="data" id="players">
+          <thead><tr><th>Viewer</th><th>Health</th><th class="num">Elo</th><th class="num">Wins</th><th class="num">Losses</th><th>Last chat</th><th><span class="sr-only">Actions</span></th></tr></thead>
+          <tbody></tbody>
+        </table></div>
+        <div class="toolbar section"><button class="btn btn-danger" id="reset-all" type="button">Clear the arena</button><span class="hint">Removes every character and cancels all duels. Saved profiles and ranks stay.</span></div>
+      </section>
+      <!-- Owner page (admin/dev/index.html): only the configured owner account sees this. -->
+      <section class="section" id="dev-section" aria-labelledby="dev-title" hidden>
+        <h2 id="dev-title">Follow every channel on the owner page</h2>
+        <p class="small muted" id="dev-text">See who signed up, follow each streamer's setup, turn a channel off, and read error logs.</p>
+        <p><a class="btn" href="/admin/dev/" id="dev-open">Open owner page</a></p>
+      </section>
+    </div>
+    <div role="tabpanel" id="panel-players" aria-labelledby="tab-players" tabindex="0" hidden>
+      <section class="section" aria-labelledby="ranks-title">
+        <h2 id="ranks-title">Ranks and saved profiles</h2>
+        <p class="muted small">Resetting a rank sets Elo back to the starting value and clears wins and losses. Removing a viewer also deletes their saved profile.</p>
+        <div class="table-wrap"><table class="data" id="ranks">
+          <thead><tr><th class="num">Rank</th><th>Viewer</th><th class="num">Elo</th><th class="num">Wins</th><th class="num">Losses</th><th class="num"><span class="wide-only">Dollars (</span>$<span class="wide-only">)</span></th><th><span class="sr-only">Actions</span></th></tr></thead>
+          <tbody></tbody>
+        </table></div>
+        <div class="toolbar section"><button class="btn btn-danger" id="reset-all-ranks" type="button">Reset all ranks</button></div>
+      </section>
+      <section class="section" aria-labelledby="gift-title">
+        <h2 id="gift-title">Gift PixFray dollars to a saved fighter</h2>
+        <p class="muted small">Viewers earn dollars from duels and pass them on with !pay. A negative amount takes dollars back, never below $0. Rank resets keep dollars.</p>
+        <form id="gift-form" class="controls" novalidate>
+          <div><label for="gift-user">Viewer (Twitch name)</label><input id="gift-user" maxlength="26" autocomplete="off" spellcheck="false" required></div>
+          <div><label for="gift-amount">Amount ($)</label><input id="gift-amount" type="number" min="-10000" max="10000" step="1" inputmode="numeric" required><p class="hint">-10000 to 10000</p></div>
+          <div><button class="btn" id="gift-send" type="submit">Gift dollars</button><p class="status" id="gift-status" role="status"></p></div>
+        </form>
+      </section>
+      <section class="section" aria-labelledby="pair-title">
+        <h2 id="pair-title">Reset ranked duels for one pair</h2>
+        <p class="muted small">If mods set a limit on ranked duels per pair (balance editor), this gives two fighters their full count again for this stream. Mods can also type <code>!resetpair @name @name</code> in chat.</p>
+        <form id="pair-form" class="controls" novalidate>
+          <div><label for="pair-a">First viewer (Twitch name)</label><input id="pair-a" maxlength="26" autocomplete="off" spellcheck="false" required></div>
+          <div><label for="pair-b">Second viewer (Twitch name)</label><input id="pair-b" maxlength="26" autocomplete="off" spellcheck="false" required></div>
+          <div><button class="btn" id="pair-send" type="submit">Reset pair count</button><p class="status" id="pair-status" role="status"></p></div>
+        </form>
+      </section>
+    </div>
+    <div role="tabpanel" id="panel-rules" aria-labelledby="tab-rules" tabindex="0" hidden>
+      <section class="section" aria-labelledby="config-title">
+        <h2 id="config-title">Rules: every save becomes a new version you can revert</h2>
+        <p class="muted small">Duels already running keep the rules they started with. Quick duels use max health, timing and ranking. Stream delay is how far your stream runs behind chat: the bot keeps a result to itself until the overlay has shown it plus this long, so set it to your Twitch latency.</p>
+        <form id="config-form" novalidate>
+          <div id="config-fields"></div>
+          <div class="section"><label for="config-note">Note for the history (optional)</label><input id="config-note" maxlength="200" placeholder="Why this change"></div>
+          <!-- stays at the bottom of the screen while there are unsaved changes (class "dirty", set by admin.ts) -->
+          <div class="config-bar" id="config-bar">
+            <div class="toolbar"><button class="btn" id="config-save" type="submit" disabled>Save new version</button><button class="btn" id="config-discard" type="button" disabled>Discard changes</button><span class="hint config-clean">No unsaved changes. Edit any rule to save a new version.</span></div>
+            <p class="status" id="config-status" role="status"></p>
+          </div>
+        </form>
+        <details class="history" id="history-box">
+          <summary id="history-title">Version history</summary>
+          <div class="table-wrap"><table class="data" id="history">
+          <thead><tr><th class="num">Version</th><th>Saved</th><th>By</th><th>Changes</th><th>Note</th><th><span class="sr-only">Actions</span></th></tr></thead>
+          <tbody></tbody>
+        </table></div>
+        </details>
+      </section>
+    </div>
+    <div role="tabpanel" id="panel-characters" aria-labelledby="tab-characters" tabindex="0" hidden>
+      <section class="section" aria-labelledby="sprites-title">
+        <h2 id="sprites-title">Viewer sprites waiting for review <span class="muted small" id="sprite-count"></span></h2>
+        <p class="muted small">Viewers make these from their own pictures on the viewer page. Approving puts the sprite on that viewer's fighter, and only they can wear it. Turn down anything you wouldn't show on stream.</p>
+        <div id="sprite-pending"></div>
+        <p class="status" id="sprite-review-status" role="status"></p>
+        <h3>Approved viewer sprites</h3>
+        <div id="sprite-live"></div>
+      </section>
+      <section class="section" aria-labelledby="custom-title">
+        <h2 id="custom-title">Custom characters</h2>
+        <div class="split">
+          <figure class="chart">
+            <div class="title" id="usage-title">Custom character usage</div>
+            <div class="bars" id="usage-bars"></div>
+          </figure>
+          <div class="small muted" id="custom-list"></div>
+        </div>
+        <!-- MOUNT POINT for Lane D's upload UI. admin.ts imports /upload.js (src/served/upload.ts) if it exists and calls
+             mountUpload(root, {channel, usage, limits, refresh}). Until then this box links nothing and says so. -->
+        <div class="mount section" id="upload-root" data-mount="upload"><p class="muted small">Uploading characters isn't available yet.</p></div>
+      </section>
+      <section class="section" aria-labelledby="pets-title">
+        <h2 id="pets-title">Custom pets <span class="muted small" id="pet-count"></span></h2>
+        <p class="muted small">Upload a PNG pet, up to 64 by 64 px and 64 KB. Viewers buy it in the shop at its tier's price (set on the Rules tab). Deleting a pet takes it from every fighter who bought it, with no refund.</p>
+        <div id="pet-custom-list"></div>
+        <form id="pet-form" class="controls section" novalidate>
+          <div><label for="pet-file">Image (PNG)</label><input id="pet-file" type="file" accept="image/png" required></div>
+          <div><label for="pet-label">Name</label><input id="pet-label" maxlength="24" autocomplete="off" required></div>
+          <div><label for="pet-tier">Tier</label><select id="pet-tier"><option value="common">Common: +1 to a stat</option><option value="uncommon">Uncommon: +1 to a stat</option><option value="rare" selected>Rare: +2 to a stat</option><option value="epic">Epic: +2 and +1</option><option value="legendary">Legendary: +1 to every stat</option></select></div>
+          <div id="pet-stat-wrap"><label for="pet-stat">Boosts</label><select id="pet-stat"><option value="power">Power</option><option value="guard">Guard</option><option value="luck">Luck</option></select></div>
+          <div id="pet-stat2-wrap" hidden><label for="pet-stat2">Also boosts (+1)</label><select id="pet-stat2"><option value="power">Power</option><option value="guard" selected>Guard</option><option value="luck">Luck</option></select></div>
+          <div><button class="btn" id="pet-upload" type="submit">Upload pet</button><p class="status" id="pet-upload-status" role="status"></p></div>
+        </form>
+      </section>
+    </div>
+    <div role="tabpanel" id="panel-chat" aria-labelledby="tab-chat" tabindex="0" hidden>
+      <section class="section" id="setup-check" aria-labelledby="check-title">
+        <h2 id="check-title">Stream setup</h2>
+        <p class="muted small" id="check-intro">Do these in order. Each step turns Done by itself within 10 seconds of working, so keep this tab open while you set things up. Steps marked Optional can wait.</p>
+        <p class="status" id="check-status" role="status"></p>
+        <ol class="checklist setup-steps" id="checklist">
+          <li id="check-overlay" tabindex="-1"><span class="badge" data-badge>…</span><div>
+            <h3>Add the overlay to OBS</h3>
+            <p class="small muted" data-detail></p>
+            <div class="stack" id="obs-setup">
+              <ol class="small">
+                <li>Click Copy link.</li>
+                <li>In OBS, add a Browser Source and paste the whole link as its URL.</li>
+                <li>Set it to 1920 × 1080 at 30 FPS, and turn off "Shutdown source when not visible".</li>
+              </ol>
+              <div><label for="obs-url">OBS Browser Source URL</label><input id="obs-url" readonly></div>
+              <div class="toolbar"><button class="btn btn-primary" id="copy" type="button">Copy link</button><a class="btn" id="preview-link" target="_blank" rel="noopener">Open live overlay</a><a class="btn" id="demo" target="_blank" rel="noopener">Open demo overlay</a></div>
+              <p class="status" id="copy-status" role="status"></p>
+              <p class="hint">The background is transparent. The demo plays made-up duels and saves nothing.</p>
+              <details class="small"><summary>Overlay options: size, how many characters, announcements</summary>
+                <div class="controls">
+                  <div><label for="size">Character size <output id="size-label">64px</output></label><input id="size" type="range" min="24" max="96" value="64"><p class="hint">Part of the link: copy it again after changing.</p></div>
+                  <div><label for="cap">Most characters on stream</label><input id="cap" type="number" min="15" max="100" step="1" value="50" inputmode="numeric"><p class="hint" id="cap-status" role="status">15 to 100. When it's full, the chatter who has been quiet longest leaves. Saved for the channel.</p></div>
+                  <div><label for="announce">Duel announcements</label><select id="announce"><option value="off" selected>Hidden</option><option value="top">Top of the screen</option><option value="bottom">Just above the fighters</option></select><p class="hint" id="announce-status" role="status">Saved for the channel. Open overlays change within seconds, no new link needed.</p></div>
+                </div>
+              </details>
+            </div>
+          </div></li>
+          <li id="check-bot" tabindex="-1" hidden><span class="badge" data-badge>…</span><div>
+            <h3>Add the PixFray bot to your chat</h3>
+            <p class="small muted" data-detail></p>
+            <div class="toolbar" id="bot-actions"></div>
+            <p class="status" id="bot-status" role="status"></p>
+          </div></li>
+          <li id="check-duel" tabindex="-1"><span class="badge" data-badge>…</span><div>
+            <h3>Turn off the StreamElements Duel module</h3>
+            <p class="small muted" data-detail>StreamElements has its own Duel game. Its <code>!duel</code>, <code>!accept</code> and <code>!deny</code> would answer at the same time as PixFray. At streamelements.com go to Chat bot, then Modules, and switch off Duel, or type <code>!module duel disable</code> in your chat.</p>
+            <label class="check small"><input type="checkbox" id="duel-module-off"> I turned off the Duel module</label>
+          </div></li>
+          <li id="check-commands" tabindex="-1"><span class="badge" data-badge>…</span><div>
+            <h3>Add the chat commands to StreamElements</h3>
+            <p class="small muted" data-detail></p>
+            <p id="se-health" role="status" hidden></p>
+            <div id="se-setup" class="stack">
+              <ol class="small">
+                <li>At streamelements.com go to Chat bot, then Commands, open Custom commands and click Add new command.</li>
+                <li>Command name: the name from the table without the <code>!</code>, for example <code>challenge</code>.</li>
+                <li>Response: click Copy reply in that row and paste it. Don't change it.</li>
+                <li>Under Advanced settings set both cooldowns to 0, then click Activate command.</li>
+                <li>Repeat for each row, then type <code>!decline</code> in your chat. The row turns Working when it arrives.</li>
+              </ol>
+              <div class="table-wrap"><table class="data" id="se-table">
+                <thead><tr><th scope="col">What it does</th><th scope="col">Command name</th><th scope="col">Status</th><th scope="col">Response to paste</th></tr></thead>
+                <tbody></tbody>
+              </table></div>
+              <p class="status" id="se-status" role="status"></p>
+              <div class="toolbar"><button class="btn" id="save-se-names" type="button">Save names</button><button class="btn" id="copy-timer" type="button">Copy timer message</button><button class="btn" id="use-se" type="button">Use StreamElements</button><button class="btn" id="rotate-se" type="button">New key</button></div>
+              <details class="small"><summary>More about these commands</summary>
+                <ul>
+                  <li><strong>Renaming:</strong> change a name in the table and click Save names before adding it in StreamElements. Bot replies use your names. Accepting is <code>!fight</code> because the Duel module owns <code>!accept</code>.</li>
+                  <li><strong>The name is taken:</strong> find that command under Custom commands, click its edit (pencil) button, replace the whole Response with the copied one and click Save. Default commands can't be edited; turn them off or pick another name here.</li>
+                  <li><strong>Optional rows:</strong> <code>!ranks</code>, <code>!elo</code> and <code>!fray</code>. <code>!fray</code> tells viewers how to join.</li>
+                  <li><strong>Remind chat how to join:</strong> add a StreamElements timer every 15 to 20 minutes and paste the text from Copy timer message. PixFray never posts on its own.</li>
+                  <li><strong>Use StreamElements</strong> makes StreamElements the chat source by hand. The first command that arrives does the same.</li>
+                </ul>
+              </details>
+              <p class="caveat small">Add commands in the StreamElements dashboard, not with <code>!command add</code> in chat: the response contains this channel's key, and chat would show it to every viewer. Anyone with the key can send duel moves as any viewer, so click New key if it leaks, then paste every response again.</p>
+            </div>
+          </div></li>
+          <li id="check-mods" tabindex="-1"><span class="badge" data-badge>…</span><div>
+            <h3>Let your moderators help</h3>
+            <p class="small muted" data-detail></p>
+          </div></li>
+        </ol>
+      </section>
+      <section class="section" id="chat-box" aria-labelledby="chat-title" hidden>
+        <h2 id="chat-title">Twitch chat connection</h2>
+        <p class="muted small" id="chat-text"></p>
+        <p class="small" id="bot-health" role="status" hidden></p>
+        <div class="toolbar" id="chat-actions"><button class="btn" id="connect-chat" type="button">Connect chat</button><button class="btn" id="disconnect-chat" type="button">Disconnect chat</button></div>
+        <p class="status" id="chat-status" role="status"></p>
+        <div id="owner-chat" hidden class="stack section">
+          <p class="small" data-channel>Twitch sends chat to this site through one EventSub subscription. It needs %SITE_CHANNEL%'s permission to read chat and check moderators. If Connect chat reports missing authorization, reconnect Twitch, then click Connect chat again.</p>
+          <div class="toolbar"><a class="btn" href="/auth/login?connect=1">Reconnect Twitch</a></div>
+        </div>
+      </section>
+      <section class="section" id="bot-commands" aria-labelledby="bot-commands-title" hidden>
+        <h2 id="bot-commands-title">Chat commands</h2>
+        <p class="small muted" id="bot-commands-intro">The PixFray bot answers these in chat. Each one replies at most every 5 seconds, and every 15 seconds to the same viewer.</p>
+        <div class="table-wrap"><table class="data" id="bot-commands-table">
+          <thead><tr><th scope="col">Command</th><th scope="col">Reply</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+          <tbody></tbody>
+        </table></div>
+        <form id="command-form" class="controls" novalidate>
+          <div><label for="command-name">Command</label><input id="command-name" maxlength="25" autocomplete="off" spellcheck="false" placeholder="!sens" required></div>
+          <div><label for="command-reply">Reply</label><input id="command-reply" maxlength="400" autocomplete="off" required><p class="hint"><code>${user}</code> is who typed it, <code>${touser}</code> the @name after the command. <code>${count deaths}</code> adds 1 to the counter "deaths" and shows it.</p></div>
+          <div><div class="toolbar"><button class="btn" id="command-save" type="submit">Add command</button><button class="btn" id="command-cancel" type="button" hidden>Cancel</button></div><p class="status" id="command-status" role="status"></p></div>
+        </form>
+        <div id="bot-counters" class="stack" hidden>
+          <h3>Counters</h3>
+          <div class="table-wrap"><table class="data" id="bot-counters-table">
+            <thead><tr><th scope="col">Counter</th><th scope="col" class="num">Value</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+            <tbody></tbody>
+          </table></div>
+          <p class="status" id="counter-status" role="status"></p>
+        </div>
+      </section>
+      <section class="section" id="points" aria-labelledby="points-title" hidden>
+        <h2 id="points-title">Channel point rewards that add style dollars</h2>
+        <p class="muted small">A viewer redeems the reward with channel points and the bot adds its dollars to their style dollars. Style dollars buy looks, hats and build slots, never pets, and <code>!give</code> can't move them, so channel points don't buy duel strength. A viewer without a saved fighter gets the points back. Twitch gives channel points only to Affiliates and Partners.</p>
+        <div id="points-connect" class="stack" hidden>
+          <p id="points-connect-text"></p>
+          <div class="toolbar"><a class="btn" id="points-login" href="#">Allow channel point rewards</a></div>
+        </div>
+        <div class="table-wrap"><table class="data" id="points-table">
+          <thead><tr><th scope="col">Reward</th><th scope="col" class="num">Cost<span class="wide-only"> (points)</span></th><th scope="col" class="num">Adds ($)</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+          <tbody></tbody>
+        </table></div>
+        <form id="points-form" class="controls" novalidate hidden>
+          <div><label for="points-title-input">Reward name</label><input id="points-title-input" maxlength="45" autocomplete="off" required><p class="hint">Up to 45 characters, shown on Twitch</p></div>
+          <div><label for="points-cost">Cost (channel points)</label><input id="points-cost" type="number" min="1" max="1000000" step="1" inputmode="numeric" required><p class="hint">1 to 1000000</p></div>
+          <div><label for="points-dollars">Adds ($)</label><input id="points-dollars" type="number" min="1" max="10000" step="1" inputmode="numeric" required><p class="hint">1 to 10000 style dollars</p></div>
+          <div><button class="btn" id="points-add" type="submit">Add reward</button></div>
+        </form>
+        <p class="small muted" id="points-note"></p>
+        <p class="status" id="points-status" role="status"></p>
+        <h3>Recent redemptions</h3>
+        <div class="table-wrap"><table class="data" id="points-redemptions">
+          <thead><tr><th scope="col">When</th><th scope="col">Viewer</th><th scope="col">Reward</th><th scope="col">What happened</th><th scope="col" class="num">Added ($)</th></tr></thead>
+          <tbody></tbody>
+        </table></div>
+      </section>
+      <section class="section" id="troubleshoot" aria-labelledby="trouble-title">
+        <h2 id="trouble-title">If something doesn't work</h2>
+        <details class="small"><summary>The overlay is blank in OBS</summary>
+          <ol>
+            <li>Click Copy link again and paste the whole link into the Browser Source URL.</li>
+            <li>Set the source to 1920 × 1080.</li>
+            <li>Turn off "Shutdown source when not visible".</li>
+            <li>Right-click the source and choose Refresh. "Add the overlay to OBS" above turns to Done within 10 seconds.</li>
+          </ol>
+        </details>
+        <details class="small"><summary>Two bots answer the same command</summary>
+          <p>The StreamElements Duel module is still on. Switch it off under Chat bot, then Modules, or type <code>!module duel disable</code> in chat.</p>
+        </details>
+        <details class="small"><summary>A command answers "wrong key"</summary>
+          <p>The response in StreamElements is old or from another site. Copy that row's response again from the table and replace the old one.</p>
+        </details>
+      </section>
+      <section class="section" id="checkin-test" aria-labelledby="checkin-test-title">
+        <h2 id="checkin-test-title">Test !checkin while offline</h2>
+        <p id="checkin-test-text">For 15 minutes, <code>!checkin</code> answers while the stream is offline and shows what a viewer would get. Nothing is saved: no points, no streak.</p>
+        <div class="toolbar"><button class="btn" id="checkin-test-toggle" type="button">Turn on test mode for 15 minutes</button></div>
+        <p class="status" id="checkin-test-status" role="status"></p>
+      </section>
+      <section class="section" id="channel-power" aria-labelledby="power-title" hidden>
+        <h2 id="power-title">Turn PixFray off</h2>
+        <p id="power-text"></p>
+        <div class="toolbar"><button class="btn" id="power-toggle" type="button">Turn PixFray off</button></div>
+        <p class="status" id="power-status" role="status"></p>
+      </section>
+    </div>
+  </div>
+</main>
+<footer class="site-foot"><div class="site-foot-inner">
+  <a class="foot-brand" href="/"><svg class="mark" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 2h6v6H2zM12 2h6v6h-6zM7 7h6v6H7zM2 12h6v6H2zM12 12h6v6h-6z"/></svg>PixFray</a>
+  <nav aria-label="More"><a href="/">See a duel</a><a href="/play/">Pick a channel</a><a href="/start/">For streamers</a><a href="/changelog/">Changelog</a></nav>
+  <p>Duels for Twitch chat. Your fighter is saved per channel, and signing in shares only your public Twitch name.</p>
+</div></footer>
+<script type="module" src="/src/admin.ts"></script>
+<script type="module" src="/src/setup.ts"></script>
+</body></html>

@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en" data-site-owner="%SITE_OWNER%" data-site-channel="%SITE_CHANNEL%" data-site-origin="%SITE_ORIGIN%" data-site-test-origin="%SITE_TEST_ORIGIN%"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PixFray owner page — %SITE_OWNER%</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#17110c">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preload" href="/assets/fonts/fraunces-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/dashboard.css" data-design>
+<link rel="stylesheet" href="/dev.css"></head>
+<body>
+<header class="topbar"><div class="topbar-inner">
+  <a class="brand" href="/"><svg class="mark" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 2h6v6H2zM12 2h6v6h-6zM7 7h6v6H7zM2 12h6v6H2zM12 12h6v6h-6z"/></svg>PixFray</a>
+  <nav aria-label="Pages"><a href="/">See a duel</a><a href="/start/">For streamers</a><a href="/admin/">Mods</a><a href="/admin/dev/" aria-current="page">Owner</a><a class="nav-cta" href="/play/">Pick your fighter</a></nav>
+  <div class="who" id="who"><span class="muted">Checking sign-in…</span></div>
+</div></header>
+<main class="page">
+  <header class="page-header">
+    <h1>Owner page</h1>
+    <p class="subtitle">See which streamers signed up and how far each one got with setup, turn a channel off, and check that the site is healthy.</p>
+    <p class="meta" id="meta">Only the %SITE_OWNER% Twitch account can open this page.</p>
+  </header>
+
+  <!-- Shown until owner access is confirmed. -->
+  <section class="gate" id="gate" aria-label="Sign in to the owner page">
+    <div class="gate-main">
+      <p id="gate-text">Checking your access…</p>
+      <div class="toolbar" id="gate-actions"></div>
+      <div class="gate-list">
+        <h3>Inside</h3>
+        <ul>
+          <li>Every channel that signed up, newest first</li>
+          <li>Setup progress for every channel, with an on/off switch</li>
+          <li>Worker requests, errors and open pages for today</li>
+          <li>Logs per channel, plus test deploys and rollbacks</li>
+        </ul>
+      </div>
+    </div>
+    <div class="gate-inside">
+      <div class="gate-peek" aria-hidden="true" inert>
+        <div class="peek-tabs"><span class="on" aria-disabled="true">Channels</span><span aria-disabled="true">Site health</span><span aria-disabled="true">Logs</span><span class="peek-tag">Locked preview</span></div>
+        <div class="peek-row"><span>Sign-up page</span><span class="peek-btn">Copy sign-up link</span></div>
+        <div class="peek-row"><span>Channels on</span><span class="switch on"></span></div>
+        <div class="peek-row"><span>Setup progress</span><span class="peek-link">Open stream setup</span></div>
+        <div class="peek-row"><span>A bad deploy</span><span class="peek-link">Roll back a version</span></div>
+      </div>
+    </div>
+  </section>
+
+  <div id="app" hidden>
+    <div class="with-index">
+      <nav class="page-index" aria-label="On this page"><ol>
+        <li><a href="#sec-channels">Channels</a></li>
+        <li><a href="#sec-restore">Restore a channel</a></li>
+        <li><a href="#sec-health">Site health</a></li>
+        <li><a href="#sec-logs">Error log</a></li>
+        <li><a href="#dev-tools">Developer tools</a></li>
+      </ol></nav>
+      <div>
+        <section class="summary" id="sec-channels" aria-labelledby="channels-title">
+          <h2 id="channels-title">Channels</h2>
+          <p id="channels-text">Loading channels…</p>
+          <h3>Streamers add themselves in three steps</h3>
+          <ol class="steps">
+            <li><strong>Send them the sign-up page</strong> in a Discord or Twitch message: <a id="signup-link" href="/start/">/start/</a>
+              <div class="toolbar"><button class="btn btn-primary" id="copy-signup" type="button">Copy sign-up link</button></div>
+              <p class="status" id="channel-status" role="status"></p></li>
+            <li><strong>They sign in with their own Twitch account.</strong> PixFray turns on for that channel only; nobody can turn it on for someone else's. A Twitch account under 30 days old, or one that has never streamed (no saved past broadcast and not Affiliate or Partner), waits off in the table below until you approve it.</li>
+            <li><strong>Watch their row below.</strong> After signing in they follow Stream setup on their mod controls page. Setup reaches 3 of 3 when the overlay is open in OBS, the StreamElements Duel module is off and the duel commands answer in chat.</li>
+          </ol>
+        </section>
+
+        <section class="section" aria-labelledby="channel-list-title">
+          <h2 id="channel-list-title">Setup progress by channel</h2>
+          <div class="table-wrap"><table class="data" id="channel-table">
+            <thead><tr><th>Channel</th><th>Status</th><th>Setup</th><th>Overlay in OBS</th><th>Chat</th><th>Last chat activity</th><th><span class="sr-only">Actions</span></th></tr></thead>
+            <tbody id="channels"></tbody>
+          </table></div>
+          <p class="caveat">Overlay in OBS counts overlays open right now, so it reads "not open" whenever the streamer is offline. Chat shows how many of the StreamElements commands have reached PixFray. A channel that's off keeps its fighters and ranks; its overlay, commands and viewer page stop until it's turned back on. A channel you turn off here stays off until you turn it back on; its streamer can't. Up to <span id="channels-max">200</span> channels can be on. Export downloads one channel's fighters, ranks, settings and StreamElements command names as a JSON file; keys and tokens are never included.</p>
+          <p class="toolbar"><a class="btn" id="export-registry" href="/api/dev/export?registry=1" download>Export channel list</a></p>
+        </section>
+
+        <section class="section" id="sec-restore" aria-labelledby="restore-title">
+          <h2 id="restore-title">Restore a channel to an earlier time</h2>
+          <p>Cloudflare keeps every change to a channel's fighters, ranks, dollars and settings for 30 days. Restoring puts one channel back the way it was at the time you pick, and drops everything it saved after that. Open overlays and pages reload on their own.</p>
+          <div class="controls">
+            <div><label for="restore-channel">Channel</label><select id="restore-channel"></select></div>
+            <div><label for="restore-at">Time (your clock)</label><input id="restore-at" type="datetime-local" step="60"></div>
+            <div class="end toolbar"><button class="btn btn-danger" id="restore" type="button">Restore channel</button><button class="btn" id="undo-restore" type="button" hidden>Undo last restore</button></div>
+          </div>
+          <p class="muted" id="restore-last" role="status">Loading the last restore…</p>
+          <p class="status" id="restore-status" role="status"></p>
+          <p class="caveat">Only the picked channel goes back; the channel list, sign-ins and other channels stay as they are. For a copy older than 30 days, use Export above.</p>
+        </section>
+
+        <section class="section" id="sec-health" aria-live="polite">
+          <h2 id="summary-title">Loading site health…</h2>
+          <p id="summary-text"></p>
+          <div class="stat-strip">
+            <div class="stat"><div class="label">%SITE_CHANNEL% chat</div><div class="value" id="s-chat">–</div><div class="delta" id="s-chat-note"></div></div>
+            <div class="stat"><div class="label">Worker requests today (of 100,000)</div><div class="value" id="s-requests">–</div><div class="delta" id="s-requests-note"></div></div>
+            <div class="stat"><div class="label">Errors logged</div><div class="value" id="s-errors">–</div><div class="delta" id="s-errors-note"></div></div>
+            <div class="stat"><div class="label">%SITE_CHANNEL% pages open</div><div class="value" id="s-sockets">–</div><div class="delta" id="s-sockets-note"></div></div>
+          </div>
+          <div class="toolbar"><button class="btn" id="refresh" type="button">Check again</button></div>
+          <p class="caveat" id="health-caveat">Request counts come from Cloudflare analytics for the whole account (the Free limit is per account and resets at 00:00 UTC). They lag by a few minutes.</p>
+        </section>
+
+        <section class="section" id="sec-logs">
+          <h2>Error log, newest first</h2>
+          <div class="toolbar">
+            <label class="inline" for="log-channel">Channel</label>
+            <select id="log-channel" class="narrow"><option value="%SITE_CHANNEL%">%SITE_CHANNEL%</option></select>
+            <label class="inline" for="log-source">Source</label>
+            <select id="log-source" class="narrow"><option value="">All</option><option value="room">Durable Object</option><option value="worker">Worker</option><option value="command">Chat commands</option><option value="warn">Warnings</option><option value="alarm">Alarms</option><option value="duel">Duels</option><option value="chat">Chat delivery</option></select>
+            <button class="btn" id="clear-logs" type="button">Clear log</button>
+          </div>
+          <div class="table-wrap"><table class="data">
+            <thead><tr><th>Time</th><th>Source</th><th>Message</th><th>Context</th></tr></thead>
+            <tbody id="logs"></tbody>
+          </table></div>
+          <p class="caveat">The newest 100 rows. Each channel keeps the last 500 rows per source (200 for alarms, duels and chat delivery, which also stop storing after 300 a day). Every line also goes to Workers Logs in the Cloudflare dashboard for 3 days.</p>
+        </section>
+
+        <section class="section" id="sec-stats">
+          <h2>Room counters by day</h2>
+          <p class="muted">For the channel picked in the log above, newest UTC day first. A jump in alarms or requests points to a loop; bot_failed or bot_held point to chat delivery.</p>
+          <div class="table-wrap"><table class="data">
+            <thead><tr id="stats-head"><th>Counter</th></tr></thead>
+            <tbody id="stats"></tbody>
+          </table></div>
+          <p class="caveat">Counts reach storage at least every 30 seconds while the room is busy, so the last few seconds before it goes idle can be missing. Days older than 14 are dropped.</p>
+        </section>
+
+        <details class="history" id="dev-tools">
+          <summary id="dev-tools-title">Developer tools: code editor, releases and raw settings</summary>
+          <p class="muted">For fixing the site itself. The code editor and releases need GitHub access, and Worker versions need the Cloudflare API; Integrations at the bottom lists what is set up. Running channels don't need any of this.</p>
+
+          <p class="callout" id="local-release" hidden>Code changes and releases run from a local checkout with the <code>gh</code> and <code>cf</code> command-line tools: deploy to staging with <code>bunx cf deploy --mode test</code>, check it, then deploy to production. The code editor and release buttons appear here only when GitHub is set up as in docs/LIVE_FIX.md.</p>
+
+          <section class="section" id="sec-code">
+            <h3>Code editor: changes go to a branch, never straight to main</h3>
+            <p class="muted">Loads from the branch if it exists, otherwise from main. Secrets, CI files and build output can't be opened here. Build files (package.json, configs, scripts/) open read-only.</p>
+            <div class="controls">
+              <div><label for="branch">Branch</label><input id="branch" autocomplete="off" spellcheck="false" placeholder="live-fix/overlay-text"></div>
+              <div><label for="path">File</label><input id="path" list="files" autocomplete="off" spellcheck="false" placeholder="src/served/overlay.ts"><datalist id="files"></datalist></div>
+              <div class="end toolbar"><button class="btn" id="load-file" type="button">Load file</button><button class="btn" id="load-tree" type="button">List files</button></div>
+            </div>
+            <label class="spaced" for="editor">Contents <span class="muted" id="file-info"></span></label>
+            <textarea id="editor" class="code" rows="18" spellcheck="false" autocomplete="off" wrap="off"></textarea>
+            <div class="controls compact">
+              <div><label for="commit-msg">Commit message</label><input id="commit-msg" maxlength="200" placeholder="Fix overlay nameplate wrapping"></div>
+              <div class="end toolbar"><button class="btn" id="save-file" type="button">Save to branch</button><button class="btn" id="open-pr" type="button">Open pull request</button></div>
+            </div>
+            <p class="status" id="code-status" role="status"></p>
+          </section>
+
+          <section class="section" id="sec-release">
+            <h3>Release a fix: test first, then promote or roll back</h3>
+            <p class="muted">Each step starts the GitHub Actions deploy workflow. Nothing changes on the production site until you promote or use a hotfix. Promote, hotfix and production rollback need you signed in with Twitch.</p>
+            <p class="callout warning" id="github-missing" hidden></p>
+            <ol class="steps">
+              <li><strong>Save to a branch</strong> in the code editor above. Branch names start with <code>live-fix/</code> or <code>hotfix/</code>.</li>
+              <li><strong>Deploy to test.</strong>
+                <div class="toolbar"><button class="btn" id="deploy-test" type="button">Deploy branch to test</button><span class="hint">Uses the branch in the code editor.</span></div></li>
+              <li><strong>Check it in OBS</strong> with the test overlay: <a id="test-overlay" href="%SITE_TEST_ORIGIN%/overlay.html?channel=%SITE_CHANNEL%&amp;arena=1" target="_blank" rel="noopener">test site overlay</a>.</li>
+              <li><strong>Promote to production.</strong> Squash-merges the pull request, then deploys the base branch.
+                <div class="controls compact">
+                  <div><label for="pr-number">Pull request number</label><input id="pr-number" type="number" min="1" inputmode="numeric" placeholder="Leave empty to deploy main as it is"></div>
+                  <div><label for="percentage">Traffic for the new version (%)</label><input id="percentage" type="number" min="1" max="100" value="100" inputmode="numeric"></div>
+                  <div class="end"><button class="btn" id="promote" type="button">Promote to production</button></div>
+                </div></li>
+              <li><strong>Roll back</strong> if something breaks.
+                <div class="controls compact">
+                  <div><label for="rb-target">Site</label><select id="rb-target"><option value="production">%SITE_ORIGIN% (production)</option><option value="test">%SITE_TEST_ORIGIN% (staging)</option></select></div>
+                  <div><label for="rb-version">Version</label><select id="rb-version"><option value="">Previous deployment</option></select></div>
+                  <div class="end"><button class="btn btn-danger" id="rollback" type="button">Roll back</button></div>
+                </div></li>
+            </ol>
+            <div class="callout warning">
+              <p><strong>Hotfix:</strong> deploys a <code>hotfix/</code> branch straight to production, skipping the test site (unit tests still run), and opens a pull request so main keeps the change.</p>
+              <div class="toolbar"><button class="btn btn-danger" id="hotfix" type="button">Deploy hotfix to production</button></div>
+            </div>
+            <p class="status" id="release-status" role="status"></p>
+
+            <h4>Recent deploy runs</h4>
+            <div class="table-wrap"><table class="data">
+              <thead><tr><th>Started</th><th>Run</th><th>Branch</th><th>Result</th></tr></thead>
+              <tbody id="runs"><tr><td colspan="4" class="muted">Not loaded.</td></tr></tbody>
+            </table></div>
+
+            <h4>Worker versions now serving</h4>
+            <div class="table-wrap"><table class="data">
+              <thead><tr><th>Site</th><th>Version</th><th class="num">Traffic (%)</th><th>Deployed</th><th>Note</th></tr></thead>
+              <tbody id="deployments"><tr><td colspan="5" class="muted">Not loaded.</td></tr></tbody>
+            </table></div>
+          </section>
+
+          <section class="section" id="sec-settings">
+            <h3>%SITE_CHANNEL% game settings as JSON</h3>
+            <p class="muted">The same versioned settings as the Rules tab in Mod controls, edited as raw JSON. Running duels keep their old rules.</p>
+            <label for="config">Settings (JSON) <span class="muted" id="config-version"></span></label>
+            <textarea id="config" class="code" rows="14" spellcheck="false"></textarea>
+            <div class="controls compact">
+              <div><label for="config-note">Change note</label><input id="config-note" maxlength="200" placeholder="Lower heavy strike to 20"></div>
+              <div class="end toolbar"><button class="btn" id="save-config" type="button">Save settings</button><button class="btn" id="reload-config" type="button">Reload</button></div>
+            </div>
+            <p class="status" id="config-status" role="status"></p>
+            <details class="history">
+              <summary id="history-title">Settings history</summary>
+            <div class="table-wrap"><table class="data">
+              <thead><tr><th class="num">Version</th><th>Saved</th><th>By</th><th>Note</th><th></th></tr></thead>
+              <tbody id="history"></tbody>
+            </table></div>
+            </details>
+          </section>
+
+          <section class="section" id="sec-integrations">
+            <h3>Integrations and what each one needs</h3>
+            <div class="table-wrap"><table class="data">
+              <thead><tr><th>Integration</th><th>Status</th><th>Missing</th><th>Used for</th></tr></thead>
+              <tbody id="integrations"></tbody>
+            </table></div>
+            <p class="caveat">Set missing values as Worker secrets or vars; docs/LIVE_FIX.md lists each one and its minimum permissions.</p>
+          </section>
+        </details>
+      </div>
+    </div>
+  </div>
+</main>
+<footer class="site-foot"><div class="site-foot-inner">
+  <a class="foot-brand" href="/"><svg class="mark" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 2h6v6H2zM12 2h6v6h-6zM7 7h6v6H7zM2 12h6v6H2zM12 12h6v6h-6z"/></svg>PixFray</a>
+  <nav aria-label="More"><a href="/">See a duel</a><a href="/play/">Pick a channel</a><a href="/start/">For streamers</a><a href="/changelog/">Changelog</a></nav>
+  <p>Duels for Twitch chat. Your fighter is saved per channel, and signing in shares only your public Twitch name.</p>
+</div></footer>
+<script type="module" src="/src/dev.ts"></script>
+</body></html>
