@@ -753,6 +753,12 @@ function onStage<P extends { userId: string }>(state: GameState, hidden: Map<str
   return active ? { ...profile, hp: active.hp, lastSeen: active.lastSeen, respawnAt: active.respawnAt } : profile;
 }
 
+// Comeback sync is hidden from players: no route sends a fighter's losing run (server/upgrades.ts syncMargin).
+function unstreaked<P extends object>(profile: P): Omit<P, "lossStreak"> {
+  const { lossStreak: _hidden, ...rest } = profile as P & { lossStreak?: number };
+  return rest;
+}
+
 // A fighter as the viewer page reads it: the profile plus its upgrade rules, purchases and build slots.
 function fighterView<P extends { userId: string; wins: number; build: number }>(
   room: ChannelRoom,
@@ -760,7 +766,7 @@ function fighterView<P extends { userId: string; wins: number; build: number }>(
   profile: P,
 ) {
   return {
-    ...profile,
+    ...unstreaked(profile),
     upgrades: upgradeRules(profile, state.config.maxStatLevel),
     owned: owned(room, profile.userId),
     builds: builds(room, profile),
@@ -775,6 +781,8 @@ export function leaderboard(room: ChannelRoom, channel: string) {
     )
     .toArray();
   const hidden = hiddenResults(state, Date.now());
-  const out = rows.map((row) => onStage(state, hidden, shownProfile(normalizeProfileRow(row, state.config), hidden)));
+  const out = rows.map((row) =>
+    unstreaked(onStage(state, hidden, shownProfile(normalizeProfileRow(row, state.config), hidden))),
+  );
   return hidden.size ? out.sort(boardOrder) : out; // same order as the SQL, on the numbers shown
 }
