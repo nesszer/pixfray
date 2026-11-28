@@ -18,8 +18,7 @@ import {
   replyWorstCase,
 } from "./botcommands.ts";
 import {
-  botNames,
-  DEFAULT_SE_NAMES,
+  BOT_WORDS,
   SE_ACTIONS,
   SE_SUBSCRIPTION_ID,
   seAmount,
@@ -40,7 +39,7 @@ import {
   seWalletText,
   WRONG_KEY_TEXT,
 } from "./streamelements.ts";
-import type { SeNames } from "./streamelements.ts";
+import type { SeAction } from "./streamelements.ts";
 import type { ChatEvent, GameEvent, GameResult, GameState, ReduceOutput, SendResult } from "./model.ts";
 import {
   boardOrder,
@@ -72,9 +71,9 @@ const BOT_RESERVED_LINES = 4; // of BOT_REPLIES_PER_30S, kept for the bot's own 
 // Hidden bot-channel aliases: !challenge (the old word for !fight), !duel, and !top (StreamElements owns it on SE channels).
 const BOT_ALIASES: { [word: string]: string } = { "!challenge": "challenge", "!duel": "challenge", "!top": "top" };
 // Commands that refuse the bot account as their target, with the reply (outside the BOT_DEBUG test site).
-const BOT_TARGET_ACTIONS: { [action: string]: (names: SeNames) => string } = {
-  challenge: (names) => `The bot doesn't fight (yet)! Name a rival: ${names.challenge || "!fight"} @name`,
-  give: () => "The bot doesn't take dollars. Give them to a rival!",
+const BOT_TARGET_ACTIONS: { [action: string]: string } = {
+  challenge: `The bot doesn't fight (yet)! Name a rival: ${BOT_WORDS.challenge} @name`,
+  give: "The bot doesn't take dollars. Give them to a rival!",
 };
 // !fray e2e (BOT_DEBUG): [who, action, target, expected reasons, gate]. B is the bot account, O the opponent. A gate step
 // starts or answers a duel the next steps need, so the run stops when it fails.
@@ -144,7 +143,6 @@ type QuickAsk = {
   target: string;
   amount: unknown;
   origin: string;
-  names: SeNames;
   now: number;
 };
 /** A quick command's bot line, its log reason and the fields /dev-chat answers with. */
@@ -187,16 +185,16 @@ export const QUICK_COMMANDS: {
       reason: info ? "stats" : "no_fighter",
     };
   },
-  async give(room, { channel, userId, who, target, amount, origin, names, now }) {
+  async give(room, { channel, userId, who, target, amount, origin, now }) {
     const given = await give(room, channel, { userId, target, amount: seAmount(amount) }, now);
     return {
-      reply: seGiveText(given, { who, target, origin, channel, names }),
+      reply: seGiveText(given, { who, target, origin, channel }),
       reason: given.reason,
       extra: given.reason === "given" ? { amount: given.amount } : {},
       data: given,
     };
   },
-  help: (_room, { names, origin, channel }) => ({ reply: seHelpText({ names, origin, channel }), reason: "help" }),
+  help: (_room, { origin, channel }) => ({ reply: seHelpText({ origin, channel }), reason: "help" }),
   changelog: (_room, { origin }) => ({ reply: seChangelogText({ origin }), reason: "changelog" }),
   look(room, { channel, userId, who, origin }) {
     const hasFighter = Boolean(getProfile(room, userId, room.readState(channel).config));
@@ -334,26 +332,18 @@ export async function botCommand(
   const words = String(ev.message?.text || "")
     .trim()
     .split(/\s+/);
-  const se = room.seSettings(),
-    settings = { ...se, names: botNames(se.names) };
+  const settings = room.seSettings();
   const first = (words[0] || "").toLowerCase();
   // "!pay" stays an alias of !give, the name it had while StreamElements' !give (!givepoints) was in the way.
-  let action =
-    SE_ACTIONS.find((a) => String(settings.names[a] || "").toLowerCase() === first) || (first === "!pay" ? "give" : "");
+  let action = SE_ACTIONS.find((a) => BOT_WORDS[a as SeAction] === first) || (first === "!pay" ? "give" : "");
   const custom =
     action || !first.startsWith("!")
       ? null
       : room.ctx.storage.sql
           .exec<{ name: string; reply: string }>("SELECT name, reply FROM bot_commands WHERE name = ?", first)
           .toArray()[0];
-  // Words new viewers guess (!challenge, !duel, !top) work as hidden aliases, unless the channel made them its own commands.
-  if (
-    !action &&
-    !custom &&
-    BOT_ALIASES[first] &&
-    !Object.values(settings.names).some((n) => String(n).toLowerCase() === first)
-  )
-    action = BOT_ALIASES[first];
+  // Words new viewers guess (!challenge, !duel, !top) work as hidden aliases, unless a custom command has the name.
+  if (!action && !custom && BOT_ALIASES[first]) action = BOT_ALIASES[first];
   // !resetpair @a @b and !charac (broadcaster or a mod) have fixed names, like !fray debug.
   const pairReset = first === "!resetpair" && !action && !custom,
     charac = first === "!charac" && !action && !custom;
@@ -401,8 +391,8 @@ export async function botCommand(
     }
     return say(
       toggle === "on"
-        ? `PixFray bot is on. Type ${settings.names.help} to play.`
-        : `PixFray bot is off: it ignores commands until the broadcaster or a mod types ${settings.names.help} on.`,
+        ? `PixFray bot is on. Type ${BOT_WORDS.help} to play.`
+        : `PixFray bot is off: it ignores commands until the broadcaster or a mod types ${BOT_WORDS.help} on.`,
     );
   }
   if (off) return json({ ok: true, reason: "bot_off", reply: "" });
@@ -461,7 +451,7 @@ export async function botCommand(
     getProfileByUsername(room, input.target, state.config)?.userId === validUserId(msg.botId)
   ) {
     // The bot account isn't a fighter or wallet (yet: maybe a co-op boss); the test site's sparring bot still plays.
-    lines = [BOT_TARGET_ACTIONS[action]!(settings.names)]; // checked in the condition above
+    lines = [BOT_TARGET_ACTIONS[action]!]; // checked in the condition above
   } else {
     const since = room.readState(channel).revision;
     const out = await runCommand(room, channel, input, origin, settings, { kind: "bot", subscriptionId });
@@ -560,7 +550,7 @@ async function botDebug(
   mode: string,
   { ev, words, botId, ...ctx }: BotCtx & { ev: Partial<ChatEvent>; words: string[]; botId: string },
 ): Promise<string[]> {
-  const { origin, settings } = ctx;
+  const { origin } = ctx;
   const config = room.readState(channel).config,
     bot = getProfile(room, botId, config);
   const userId = validUserId(ev.chatter_user_id),
@@ -603,7 +593,7 @@ async function botDebug(
     });
     const ok = Boolean(out.reply) && want.includes(out.reason);
     const label =
-      String(settings.names[action] || action).replace(/^!/, "") +
+      String(BOT_WORDS[action as SeAction] || action).replace(/^!/, "") +
       (aimed ? " @" + aimed : "") +
       (who === "O" ? " by " + opponent.username : "");
     results.push({ label, action, ok, reason: out.reason, want });
@@ -646,7 +636,6 @@ export async function runCommand(
   const username = normalizeUsername(input.username);
   const target = normalizeUsername(input.target);
   const now = Date.now();
-  const names = settings.names;
   let state0 = room.readState(channel);
   // The first command with the right key makes StreamElements the chat source, unless a mod turned chat off on
   // purpose (Disconnect chat; "Use StreamElements" turns it back on). SE_ONLY (test site) always switches.
@@ -690,8 +679,8 @@ export async function runCommand(
     return { reply, reason, switchedFrom };
   };
   const answer = (result: GameResult, state: GameState, actorRegistered = true) =>
-    seReplyText({ result, state, actorId: userId, action, target, names, origin, now, actorRegistered });
-  if (!action) return done(`Lost in the arena? Type ${names.help}`, "unknown_action");
+    seReplyText({ result, state, actorId: userId, action, target, origin, now, actorRegistered });
+  if (!action) return done(`Lost in the arena? Type ${BOT_WORDS.help}`, "unknown_action");
   if (!userId || !username)
     return done(
       "PixFray: this command is missing sender details. Copy it again from the admin page.",
@@ -701,7 +690,7 @@ export async function runCommand(
   if (quick) {
     // the sender's name as sent; short() reads it through String()
     const who = (input.displayName as string) || username;
-    const out = await quick(room, { channel, userId, username, who, target, amount: input.amount, origin, names, now });
+    const out = await quick(room, { channel, userId, username, who, target, amount: input.amount, origin, now });
     return done(out.reply, out.reason, out.extra);
   }
   if (!state0.chat.connected || state0.chat.subscriptionId !== source.subscriptionId)
@@ -830,7 +819,7 @@ export function botCommands(room: ChannelRoom) {
 }
 
 // Admin page: saveCommand {name, reply, oldName?}, deleteCommand {name}, setCounter {name, value}. A name can't be a
-// PixFray command's (the channel's names, their defaults and !pay). A counter first used in a reply starts at 0.
+// PixFray command's (the bot's words, !challenge and !pay). A counter first used in a reply starts at 0.
 export function editBotCommands(
   room: ChannelRoom,
   channel: string,
@@ -863,11 +852,8 @@ export function editBotCommands(
   const reply = commandReplyText(payload.reply);
   if (!reply) return { ok: false, reason: "empty_command_reply" };
   if (reply.length > MAX_COMMAND_REPLY) return { ok: false, reason: "command_reply_too_long" };
-  const taken = new Set(
-    ["!pay", ...Object.values(botNames(room.seSettings().names)), ...Object.values(DEFAULT_SE_NAMES)].map((n) =>
-      String(n).toLowerCase(),
-    ),
-  );
+  // !challenge was StreamElements' word for !fight, so it stays taken too.
+  const taken = new Set(["!pay", "!challenge", ...Object.values(BOT_WORDS)]);
   if (taken.has(name)) return { ok: false, reason: "command_name_taken" };
   const oldName = commandName(payload.oldName);
   const exists = sql.exec("SELECT 1 FROM bot_commands WHERE name = ?", name).toArray().length > 0;
@@ -1090,15 +1076,14 @@ export function processChatMessage(
 function expiredLines(room: ChannelRoom, state: GameState, since: number): string[] {
   if (!room.botSource(state)) return [];
   room.expiredSaid ||= new Set();
-  const names = botNames(room.seSettings().names),
-    lines: string[] = [];
+  const lines: string[] = [];
   const name = (id: string) => fighterName(room, state, id);
   for (const e of state.events) {
     if (e.type !== "challenge_expired" || Number(e.id) <= since || room.expiredSaid.has(e.id)) continue;
     room.expiredSaid.add(e.id);
     // a challenge_expired event names both fighters' ids
     const [a, b] = [name(e.a as string), name(e.b as string)];
-    lines.push(seExpiredText({ a, b, timeoutMs: state.config.challengeTimeoutMs, names }));
+    lines.push(seExpiredText({ a, b, timeoutMs: state.config.challengeTimeoutMs }));
   }
   if (room.expiredSaid.size > 200) room.expiredSaid = new Set([...room.expiredSaid].slice(-100));
   return lines;

@@ -12,8 +12,7 @@ import { STATS } from "./upgrades.ts";
 import { ensurePointsSchema } from "./points.ts";
 import { ensurePetSchema } from "./pets.ts";
 import { ensureSpriteSchema } from "./sprites.ts";
-import { botNames, DEFAULT_SE_NAMES, SE_ACTIONS, SE_SUBSCRIPTION_ID, seReminderText } from "./streamelements.ts";
-import type { SeNames } from "./streamelements.ts";
+import { SE_ACTIONS, SE_SUBSCRIPTION_ID, seReminderText } from "./streamelements.ts";
 import type { Duel, GameEvent, GameState, ReduceOutput, Snapshot } from "./model.ts";
 import type { Env } from "./env.ts";
 import {
@@ -37,7 +36,6 @@ import { currentStream, payDuels, streamNews, syncPetBoosts } from "./room-econo
 
 export type SeSettings = {
   secret: string;
-  names: SeNames;
   lastCommandAt: number;
   rejectedAt: number;
   /** When each command (action) last arrived with the right key. */
@@ -572,25 +570,18 @@ export class ChannelRoom extends DurableObject<Env> {
     const row = this.ctx.storage.sql
       .exec<{
         secret: string;
-        names: string;
         last_command_at: number;
         rejected_at: number;
         seen_json: string;
         duel_module_off: number;
-      }>("SELECT secret, names, last_command_at, rejected_at, seen_json, duel_module_off FROM se_settings WHERE id = 1")
+      }>("SELECT secret, last_command_at, rejected_at, seen_json, duel_module_off FROM se_settings WHERE id = 1")
       .toArray()[0];
     if (row) {
-      const names: SeNames = { ...DEFAULT_SE_NAMES, ...safeJsonParse<SeNames>(row.names, {}) };
-      if (names.accept === "!accept") names.accept = DEFAULT_SE_NAMES.accept; // StreamElements' Duel module owns !accept
-      if (names.top === "!top") names.top = DEFAULT_SE_NAMES.top; // and its built-in !top can't be replaced
-      if (names.give === "!give") names.give = DEFAULT_SE_NAMES.give; // nor its !givepoints alias !give
-      if (names.help === "!minichat") names.help = DEFAULT_SE_NAMES.help; // its name before PixFray
       const stored = safeJsonParse<{ [action: string]: unknown }>(row.seen_json, {}),
         seen: { [action: string]: number } = {};
       for (const action of SE_ACTIONS) if (Number(stored?.[action]) > 0) seen[action] = Number(stored[action]);
       return {
         secret: row.secret,
-        names,
         lastCommandAt: Number(row.last_command_at) || 0,
         rejectedAt: Number(row.rejected_at) || 0,
         seen,
@@ -598,15 +589,15 @@ export class ChannelRoom extends DurableObject<Env> {
       };
     }
     const secret = randomHex();
-    this.writeSeSettings(secret, DEFAULT_SE_NAMES);
-    return { secret, names: { ...DEFAULT_SE_NAMES }, lastCommandAt: 0, rejectedAt: 0, seen: {}, duelModuleOff: false };
+    this.writeSeSettings(secret);
+    return { secret, lastCommandAt: 0, rejectedAt: 0, seen: {}, duelModuleOff: false };
   }
 
-  writeSeSettings(secret: string, names: SeNames): void {
+  // The names column is no longer read (the bot's words are fixed); it is NOT NULL, so a new row stores {}.
+  writeSeSettings(secret: string): void {
     this.ctx.storage.sql.exec(
-      "INSERT INTO se_settings (id, secret, names) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET secret = excluded.secret, names = excluded.names",
+      "INSERT INTO se_settings (id, secret, names) VALUES (1, ?, '{}') ON CONFLICT(id) DO UPDATE SET secret = excluded.secret",
       secret,
-      JSON.stringify(names),
     );
   }
 
@@ -843,7 +834,7 @@ export class ChannelRoom extends DurableObject<Env> {
       const out = await sendChatMessage(this.env, {
         broadcasterId: row.broadcaster_id,
         senderId: row.bot_id,
-        message: seReminderText({ names: botNames(this.seSettings().names), origin: row.origin, channel }),
+        message: seReminderText({ origin: row.origin, channel }),
       });
       if (out.sent) logRoomEvent(this, "command", "bot reminder sent", { channel, via: "reminder" });
       noteBotSent(this, channel, [out], "reminder");

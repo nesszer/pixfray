@@ -47,7 +47,7 @@ test("admin parsers: action a string, payload an object, switches booleans, the 
   const body = { action: "resetRound", payload: { note: "fresh round" } };
   // Older pages send the action's fields at the top level: the body is the payload, extra fields ride along.
   const flat = { action: "giftDollars", userId: "7", amount: 5 };
-  const parsed = { takeover: false, value: false, names: {} };
+  const parsed = { takeover: false, value: false };
   accepts(p.parseAdminBody, [
     [body, { action: "resetRound", payload: { note: "fresh round" }, ...parsed, fields: body }],
     [flat, { action: "giftDollars", payload: flat, ...parsed, fields: flat }, "fields at the top level"],
@@ -59,7 +59,6 @@ test("admin parsers: action a string, payload an object, switches booleans, the 
     { action: "resetRound", payload: { note: 5 } },
     {},
     { action: "setDuelModuleOff" },
-    { action: "setSeNames", names: "x" },
   ]);
 
   const room = { actorId: "1", actorName: "Mod", action: "setDuelModuleOff", value: true };
@@ -151,15 +150,11 @@ test("shop and dev-tool parsers", () => {
 test("room route parsers: se-admin, check-in test, bot-sent, dev chat", () => {
   accepts(p.parseSeAdmin, [
     [
-      { action: "setSeNames", names: { fight: "!f" } },
-      { action: "setSeNames", names: { fight: "!f" }, value: false },
-    ],
-    [
       { action: "rotateSeKey", x: 1 },
-      { action: "rotateSeKey", names: {}, value: false },
+      { action: "rotateSeKey", value: false },
     ],
   ]);
-  refuses(p.parseSeAdmin, "invalid_body", [{ action: "setSeNames", names: 5 }, { action: "setDuelModuleOff" }]);
+  refuses(p.parseSeAdmin, "invalid_body", [{ action: "setDuelModuleOff" }]);
 
   keeps(p.parseCheckinTest, [{ on: true, by: "Mod" }]);
   accepts(p.parseCheckinTest, [
@@ -712,7 +707,6 @@ test("room routes the Worker calls refuse a body of the wrong shape, each with i
     ["/admin", { actorId: "1", action: "resetRound", actorName: 5 }, refused("invalid_body")],
     ["/admin", { actorId: "1", action: "resetRound", payload: { note: 5 } }, refused("invalid_body")],
     ["/admin", { actorId: "1", action: "giftDollars", payload: 5 }, refused("invalid_body")],
-    ["/se-admin", { action: "setSeNames", names: 5 }, BARE],
     ["/se-admin", { action: "setDuelModuleOff", value: "yes" }, BARE],
     ["/checkin-test", { on: 5 }, BARE],
     ["/checkin-test", { on: true, by: 5 }, BARE],
@@ -752,7 +746,6 @@ test("Worker routes refuse a wrong-typed body at the edge, after the role check"
     [owner, "/api/admin/nesszerra", {}, refused("invalid_body")],
     [owner, "/api/admin/nesszerra", { action: "connectChat", takeover: "yes" }, refused("invalid_body")],
     [owner, "/api/admin/nesszerra", { action: "setDuelModuleOff", value: 1 }, refused("invalid_body")],
-    [owner, "/api/admin/nesszerra", { action: "setSeNames", names: [] }, refused("invalid_body")],
     [owner, "/api/dev/restore", { channel: 5, at: Date.now() - 3600000 }, restore],
     [owner, "/api/dev/restore", { channel: "nesszerra", undo: "yes" }, restore],
     [owner, "/api/dev/backups", { channel: 5 }, ownerRefused("channel must be a login")],

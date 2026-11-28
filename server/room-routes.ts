@@ -18,8 +18,7 @@ import {
   MAX_BUILDS,
   slotPrice,
 } from "./cosmetics.ts";
-import { DEFAULT_SE_NAMES, SE_ACTIONS, seKeyHash, seReplyText } from "./streamelements.ts";
-import type { SeNames } from "./streamelements.ts";
+import { seKeyHash, seReplyText } from "./streamelements.ts";
 import {
   isObject,
   parseBotSent,
@@ -340,25 +339,11 @@ const ROUTES: { [route: string]: Handler } = {
     return res;
   }),
   "POST /se-admin": parsed(parseSeAdmin, (room, _ctx, body) => {
-    const current = room.seSettings();
     if (body.action === "rotateSeKey") {
-      room.writeSeSettings(randomHex(), current.names);
+      room.writeSeSettings(randomHex());
       room.ctx.storage.sql.exec(
         "UPDATE se_settings SET last_command_at = 0, rejected_at = 0, seen_json = '{}' WHERE id = 1",
       ); // a new key starts unheard
-    } else if (body.action === "setSeNames") {
-      const names: SeNames = {};
-      for (const action of SE_ACTIONS) {
-        const name = String(
-          // SE_ACTIONS are DEFAULT_SE_NAMES's keys
-          body.names[action] ?? current.names[action] ?? DEFAULT_SE_NAMES[action as keyof typeof DEFAULT_SE_NAMES],
-        ).trim();
-        if (!/^!?[a-z0-9_]{1,24}$/i.test(name)) return json({ error: `Invalid command name for ${action}` }, 400);
-        names[action] = (name.startsWith("!") ? name : "!" + name).toLowerCase();
-      }
-      if (new Set(Object.values(names)).size !== SE_ACTIONS.length)
-        return json({ error: "Each action needs its own command name" }, 400);
-      room.writeSeSettings(current.secret, names);
     } else if (body.action === "setDuelModuleOff") {
       room.ctx.storage.sql.exec("UPDATE se_settings SET duel_module_off = ? WHERE id = 1", body.value ? 1 : 0);
     } else return json({ error: "unknown StreamElements action" }, 400);
@@ -595,10 +580,6 @@ async function devChat(room: ChannelRoom, { channel }: Ctx, body: DevAccount): P
       target: normalizeUsername(quick[2]),
       amount: quick[3],
       origin: "",
-      // seSettings() adds the settings row, so only the commands that name other commands read it
-      get names() {
-        return room.seSettings().names;
-      },
       now,
     });
     if (out) return json({ ...out.data, reply: out.reply });
@@ -614,7 +595,6 @@ async function devChat(room: ChannelRoom, { channel }: Ctx, body: DevAccount): P
           actorId: userId,
           action: parsed.action === "duel" ? "challenge" : parsed.action,
           target: parsed.target,
-          names: room.seSettings().names,
           origin: "",
           now,
         })

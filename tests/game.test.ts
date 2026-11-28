@@ -25,8 +25,7 @@ import type {
   Swing,
 } from "../server/model.ts";
 import {
-  botNames,
-  DEFAULT_SE_NAMES,
+  BOT_WORDS,
   handleStreamElements,
   seAmount,
   seCommandLines,
@@ -683,14 +682,11 @@ function seReply(state: GameState, result: GameResult, extra: Partial<SeReplyArg
   return seReplyText(args as SeReplyArgs); // no origin unless extra has one: those replies carry no link
 }
 
-test("botNames: the bot's words are !fight and !accept, custom words stay, and challenge and accept never match", () => {
-  const defaults = botNames({ ...DEFAULT_SE_NAMES });
-  assert.deepEqual([defaults.challenge, defaults.accept, defaults.give], ["!fight", "!accept", "!give"]);
-  assert.equal(botNames({}).accept, "!accept", "a missing name takes the bot's word");
-  const custom = botNames({ challenge: "!duelme", accept: "!yes", give: "!tip" });
-  assert.deepEqual([custom.challenge, custom.accept, custom.give], ["!duelme", "!yes", "!tip"]);
-  const clash = botNames({ ...DEFAULT_SE_NAMES, challenge: "!accept" });
-  assert.deepEqual([clash.challenge, clash.accept], ["!accept", "!fight"], "accept keeps its default word");
+test("bot words: fixed, !fight challenges, !accept accepts, and the leaderboard word is !ranks", () => {
+  assert.deepEqual(
+    [BOT_WORDS.challenge, BOT_WORDS.accept, BOT_WORDS.give, BOT_WORDS.top],
+    ["!fight", "!accept", "!give", "!ranks"],
+  );
 });
 
 test("StreamElements command lines: a bare command sends t=-, !give sends a=; seAmount and seTarget clean the input", () => {
@@ -726,8 +722,8 @@ test("StreamElements replies: the sign-up link names the channel; help and look 
     const reply = seReply(createInitialState(channel), { ok: false, reason: "target_not_found" }, { origin });
     assert.equal(reply, `@bob has no fighter in the arena yet! Send them to https://chat.example/?channel=${channel}`);
   }
-  const again = / Again\? !again\. More: !checkin !wallet !ranks !look\. Gear up on the PixFray site$/;
-  assert.match(seHelpText({ names: { rematch: "!again" } }), again);
+  const again = / Again\? !rematch\. More: !checkin !wallet !ranks !look\. Gear up on the PixFray site$/;
+  assert.match(seHelpText(), again);
   assert.equal(seLookText({ who: "Alice", hasFighter: true }), "@Alice, change your look on the PixFray site");
 });
 

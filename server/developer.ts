@@ -2,7 +2,7 @@ import { chatStatus } from "./game.ts";
 import site from "../site.config.js";
 import { CHANNELS, hex, record } from "./auth.ts";
 import { channelState, overview, listRecords, setPaused, LOGIN } from "./channels.ts";
-import { SE_ACTIONS, DEFAULT_SE_NAMES } from "./streamelements.ts";
+import { BOT_WORDS, SE_ACTIONS } from "./streamelements.ts";
 import { rankHistory } from "./ranklog.ts";
 import { LOG_SOURCES, readCounts, trace } from "./tracker.ts";
 import {
@@ -1144,7 +1144,7 @@ export async function logWorkerError(env: Env, error: unknown, context: JsonObje
   } catch {}
 }
 
-// Backup of this room (read only). StreamElements: command names only, never the key (and not seSettings(),
+// Backup of this room (read only). StreamElements: the bot's command words, never the key (and not seSettings(),
 // which would create a key in a room that has none). Custom characters and pets: metadata, not the images.
 function roomExport(room: DevRoom, channel: string) {
   const sql = room.ctx.storage.sql;
@@ -1168,13 +1168,6 @@ function roomExport(room: DevRoom, channel: string) {
     FROM config_history ORDER BY version DESC`).map((h) => ({ ...h, config: safeParse(String(h.config)) || {} }));
   const characters = rows(`SELECT id, meta, bytes, created_by AS createdBy, created_at AS createdAt
     FROM custom_characters ORDER BY created_at`).map((x) => ({ ...x, meta: safeParse(String(x.meta)) || {} }));
-  const stored =
-      safeParse<{ [action: string]: string }>(
-        sql.exec<{ names: string }>("SELECT names FROM se_settings WHERE id = 1").toArray()[0]?.names,
-      ) || {},
-    names = { ...DEFAULT_SE_NAMES, ...stored };
-  if (names.accept === "!accept") names.accept = DEFAULT_SE_NAMES.accept;
-  if (names.top === "!top") names.top = DEFAULT_SE_NAMES.top;
   const counted = {
     profiles,
     configVersions: history,
@@ -1193,7 +1186,7 @@ function roomExport(room: DevRoom, channel: string) {
     configVersion: state.configVersion,
     configHistory: history,
     customCharacters: characters,
-    streamelements: { commandNames: names },
+    streamelements: { commandNames: BOT_WORDS },
   };
 }
 

@@ -299,14 +299,13 @@ function seView(env: Env, url: URL, channel: string, se: Partial<SeSettings> | n
   const origin = siteOrigin(env, url, channel);
   return {
     key: se.secret,
-    names: se.names,
     origin,
     lastCommandAt: se.lastCommandAt || 0,
     rejectedAt: se.rejectedAt || 0,
     seen: se.seen || {},
     duelModuleOff: !!se.duelModuleOff,
-    commands: seCommandLines(origin, channel, se.secret, se.names),
-    timerText: seHelpText({ names: se.names, origin, channel }),
+    commands: seCommandLines(origin, channel, se.secret),
+    timerText: seHelpText({ origin, channel }),
   };
 }
 // Test site only: DEV_TOOLS_TOKEN is declared only by `cf deploy --mode test`, and only the test secrets file holds it
@@ -804,9 +803,9 @@ async function adminAction(
     return json({ error: `Only ${channel} can ${only}`, reason: "broadcaster_only" }, 403);
   const parsed = parseAdminBody(data);
   if (!parsed.ok) return json({ ok: false, reason: parsed.error, error: parsed.error }, 400);
-  const { action, takeover, value, names } = parsed.value;
-  if (action === "rotateSeKey" || action === "setSeNames" || action === "setDuelModuleOff") {
-    const r = await room("/se-admin", postJson({ action, names, value }));
+  const { action, takeover, value } = parsed.value;
+  if (action === "rotateSeKey" || action === "setDuelModuleOff") {
+    const r = await room("/se-admin", postJson({ action, value }));
     const out = await r.json<AdminReply>();
     if (!r.ok) return json(out, r.status);
     return json({ ok: true, streamelements: seView(env, url, channel, out.streamelements) });

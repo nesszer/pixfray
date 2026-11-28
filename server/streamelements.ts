@@ -1,5 +1,5 @@
 // StreamElements chat source: each action is an SE custom command replying $(customapi <url>) for
-// /api/se/<channel>/<action>; the trigger word lives only in StreamElements, so commands can be renamed there.
+// /api/se/<channel>/<action>; the trigger word is set in StreamElements (DEFAULT_SE_NAMES, pasted by the admin page).
 import { hiddenResults, stripInvisible } from "./game.ts";
 import { boostText } from "./pets.ts";
 import { LATEST_RELEASE } from "./release.ts";
@@ -8,14 +8,30 @@ import type { Duel, GameResult, GameState, Player } from "./model.ts";
 import { STATS } from "./upgrades.ts";
 import type { Stats } from "./upgrades.ts";
 
-/** A channel's command names (se_settings.names), action -> trigger word; a missing one uses DEFAULT_SE_NAMES. */
-export type SeNames = { [action: string]: string | undefined };
-type SeAction = keyof typeof DEFAULT_SE_NAMES;
+export type SeAction = keyof typeof BOT_WORDS;
 
 const SE_PATH = /^\/api\/se\/([a-z0-9_]{1,25})\/([a-z]{1,16})$/;
 export const SE_SUBSCRIPTION_ID = "se-streamelements"; // marks StreamElements as the chat source in state.chat
+// The PixFray bot's command words. They are fixed: no channel renames them. Chat, replies and the bot's lookups use these.
+export const BOT_WORDS = {
+  challenge: "!fight",
+  accept: "!accept",
+  decline: "!decline",
+  rematch: "!rematch",
+  top: "!ranks",
+  elo: "!elo",
+  help: "!fray",
+  look: "!look",
+  checkin: "!checkin",
+  wallet: "!wallet",
+  give: "!give",
+  pet: "!pet",
+  stats: "!stats",
+  changelog: "!changelog",
+} as const; // hidden aliases (server/room-bot.ts BOT_ALIASES) still answer: !challenge, !duel, !top, and !pay for give
+// The words StreamElements' custom commands use: the admin page pastes them (seCommandLines).
 // StreamElements has a built-in !top that can't be edited, so the leaderboard command is !ranks.
-export const DEFAULT_SE_NAMES = {
+const DEFAULT_SE_NAMES = {
   challenge: "!challenge",
   accept: "!fight",
   decline: "!decline",
@@ -31,8 +47,8 @@ export const DEFAULT_SE_NAMES = {
   stats: "!stats",
   changelog: "!changelog",
 }; // not !give: StreamElements' built-in !givepoints answers to that
-export const SE_ACTIONS: string[] = Object.keys(DEFAULT_SE_NAMES); // quick duels need no attack commands
-const seName = (names: SeNames, action: SeAction): string => names[action] || DEFAULT_SE_NAMES[action];
+export const SE_ACTIONS: string[] = Object.keys(BOT_WORDS); // quick duels need no attack commands
+const seName = (action: SeAction): string => BOT_WORDS[action];
 export const LOST_TEXT = "Lost in the arena? Type !fray";
 const MISSED_TEXT = "That move didn't land. Try again in a moment!";
 export const OFF_TEXT = "PixFray is off on this channel right now.";
@@ -167,11 +183,10 @@ export function seCommandLines(
   origin: string,
   channel: string,
   key: string,
-  names: SeNames = {},
-): { action: string; name: string | undefined; response: string }[] {
+): { action: string; name: string; response: string }[] {
   return Object.entries(DEFAULT_SE_NAMES).map(([action, name]) => {
     const url = `${origin}/api/se/${channel}/${action}?k=${key}&id=$(sender.twitchid)&u=$(sender.name)&d=$(queryescape $(sender))&t=$(queryescape $(1|-))&m=$(msgid)${action === "give" ? "&a=$(queryescape $(2|-))" : ""}`;
-    return { action, name: names[action] || name, response: `$(customapi ${url})` };
+    return { action, name, response: `$(customapi ${url})` };
   });
 }
 
@@ -202,18 +217,17 @@ const noFighter = (who: string, self: boolean, origin: string, channel: string) 
     ? `@${who}, you have no fighter in the arena yet!${gearUp(origin, channel)}`
     : `@${who} has no fighter in the arena yet!${gearUp(origin, channel, "Send them to")}`;
 
-/** What chat lines take: who asked and whom they named, the channel's command names, and origin and channel for links. */
+/** What chat lines take: who asked and whom they named, and origin and channel for links. */
 type SeTextOptions = {
   who?: string | undefined;
   target?: string | undefined;
-  names?: SeNames | undefined;
   origin?: string | undefined;
   channel?: string | undefined;
 };
 
-// !fray: how to join, with this channel's own command names.
-export function seHelpText({ names = {}, origin = "", channel = "" }: SeTextOptions = {}): string {
-  const n = (a: SeAction) => seName(names, a);
+// !fray: how to join, naming the bot's command words.
+export function seHelpText({ origin = "", channel = "" }: SeTextOptions = {}): string {
+  const n = seName;
   const link = siteLink(origin, channel);
   // The link goes last: Twitch takes punctuation right after a link into it, and the page then can't tell the channel.
   return `PixFray duels: name your rival with ${n("challenge")} @name. They answer ${n("accept")}. Again? ${n("rematch")}. More: ${n("checkin")} ${n("wallet")} ${n("top")} ${n("look")}. Gear up ${link ? "at " + link : "on the PixFray site"}`;
@@ -233,9 +247,8 @@ export function seExpiredText({
   a = "someone",
   b = "someone",
   timeoutMs = 30000,
-  names = {},
 }: { a?: string | undefined; b?: string | undefined; timeoutMs?: number | undefined } & SeTextOptions = {}): string {
-  return `Challenge expired: @${b} didn't answer ${a} within ${secs(timeoutMs)} s. ${a}, try again with ${seName(names, "challenge")} @${b}`;
+  return `Challenge expired: @${b} didn't answer ${a} within ${secs(timeoutMs)} s. ${a}, try again with ${seName("challenge")} @${b}`;
 }
 
 // Why a duel moved no rank (server/game.ts beginDuel), and what it still pays (finishDuel).
@@ -272,20 +285,6 @@ export function seResultText(
     (r.lastRanked ? " " + LAST_RANKED_TEXT : "")
   );
 }
-
-// A channel on the PixFray bot has no StreamElements in the way, so its words are its own: !give, !fight to challenge
-// and !accept to accept (unless mods renamed them). StreamElements' Duel module owns !accept, so its defaults change here.
-export const botNames = (names: SeNames): SeNames => {
-  const challenge = !names.challenge || names.challenge === DEFAULT_SE_NAMES.challenge ? "!fight" : names.challenge;
-  const accept = !names.accept || names.accept === DEFAULT_SE_NAMES.accept ? "!accept" : names.accept;
-  return {
-    ...names,
-    give: !names.give || names.give === "!pay" ? "!give" : names.give,
-    challenge,
-    // a mod who named challenge !accept leaves accept on its default word, so the two never match
-    accept: accept === challenge ? DEFAULT_SE_NAMES.accept : accept,
-  };
-};
 
 // !look: a link straight to the Fighter tab, where the sender picks or changes their fighter.
 export function seLookText({
@@ -425,7 +424,7 @@ export type GiveReply = {
 
 export function seGiveText(
   r: GiveReply | null | undefined,
-  { who = "", target = "", origin = "", channel = "", names = {} }: SeTextOptions = {},
+  { who = "", target = "", origin = "", channel = "" }: SeTextOptions = {},
 ): string {
   const me = short(who) || "you";
   switch (r?.reason) {
@@ -436,7 +435,7 @@ export function seGiveText(
     case "no_fighter":
       return noFighter(me, true, origin, channel);
     case "give_usage":
-      return `Give who, and how much? Type ${seName(names, "give")} @name 10`;
+      return `Give who, and how much? Type ${seName("give")} @name 10`;
     case "target_not_found":
       return noFighter(target, false, origin, channel);
     case "self_give":
@@ -475,13 +474,12 @@ export function seReplyText(o: {
   /** The SE action (challenge, accept...). */
   action: string;
   target: string;
-  names?: SeNames | undefined;
   origin: string;
   now?: number | undefined;
   actorRegistered?: boolean | undefined;
 }): string {
-  const { result, state, actorId, action, target, origin, names = {}, now = Date.now(), actorRegistered = true } = o;
-  const n = (a: SeAction) => seName(names, a);
+  const { result, state, actorId, action, target, origin, now = Date.now(), actorRegistered = true } = o;
+  const n = seName;
   const me = nameOf(state, actorId);
   const reason = result?.reason || "";
   if (result?.ok) {
