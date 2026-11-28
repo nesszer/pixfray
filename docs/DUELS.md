@@ -4,7 +4,7 @@ Everything a viewer or mod needs to know about a duel, from the challenge to the
 
 ## Starting a duel
 
-- `!challenge @viewer` challenges someone. They answer `!fight` or `!decline`.
+- `!fight @viewer` challenges someone. They answer `!accept` or `!decline`.
 - `!rematch` challenges the last viewer you fought.
 - `!fray` explains how to join, and `!look` links to your fighter on the site.
 

@@ -69,7 +69,7 @@ export async function loadLeaderboard() {
       " To get on the board: ",
       signedIn() ? "save your fighter in the Fighter tab" : "sign in and save your fighter in the Fighter tab",
       ", then type ",
-      h("code", {}, "!challenge @viewer"),
+      h("code", {}, "!fight @viewer"),
       " in chat while the stream is live.",
     );
     return tbody.replaceChildren(h("tr", { class: "empty" }, cell));

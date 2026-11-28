@@ -1,6 +1,6 @@
 # PixFray
 
-![A knight types !challenge @ninja, the ninja answers !fight, and they duel until the ninja is knocked out](docs/banner.svg)
+![A knight types !fight @ninja, the ninja answers !accept, and they duel until the ninja is knocked out](docs/banner.svg)
 
 Pixel fighters for Twitch chat. Every viewer who chats gets a small character on your stream.
 Viewers challenge each other in chat, and the duel plays out on the overlay, with Elo ranks, hats
@@ -26,8 +26,8 @@ Step-by-step guide: [docs/STREAMER_SETUP.md](docs/STREAMER_SETUP.md).
 
 | Command | What it does |
 |---|---|
-| `!challenge @viewer` | Challenge someone to a duel |
-| `!fight` / `!decline` | Accept or refuse a challenge |
+| `!fight @viewer` | Challenge someone to a duel |
+| `!accept` / `!decline` | Accept or refuse a challenge |
 | `!rematch` | Challenge your last opponent again |
 | `!elo` / `!ranks` | Your rank, and the top fighters |
 | `!checkin` | Once per stream: earn an upgrade point |

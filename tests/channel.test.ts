@@ -1011,7 +1011,7 @@ test("dev-chat (test site only): refused without DEV_TOOLS_TOKEN; with it, a lin
   assert.equal((await r.devChat("b2", "testbot_b", "hello")).body.reply, "", "a plain line only refreshes presence");
   const ch = await r.devChat("b1", "testbot_a", "!challenge @testbot_b");
   assert.deepEqual([ch.status, ch.body.ok], [200, true]);
-  const fight = (await r.devChat("b2", "testbot_b", "!fight")).body;
+  const fight = (await r.devChat("b2", "testbot_b", "!accept")).body;
   const fightOn = "Fight on: testbot_a vs testbot_b! Watch the stream for the winner.";
   assert.deepEqual([fight.reason, fight.reply], ["quick_duel", fightOn]);
   const fought = r.sql("SELECT wins, losses FROM profiles").filter((p) => p.wins + p.losses === 1);
@@ -1033,7 +1033,7 @@ test("account age: looked up once per fighter; a duel with an account under 7 da
   await r.connectChat();
   for (const n of ["1", "2", "3"]) await r.save("b" + n, "testbot_" + "abc"[Number(n) - 1]);
   await r.devChat("b1", "testbot_a", "!challenge @testbot_b");
-  const fight = (await r.devChat("b2", "testbot_b", "!fight")).body;
+  const fight = (await r.devChat("b2", "testbot_b", "!accept")).body;
   assert.equal(fight.reason, "quick_duel");
   assert.ok(fight.reply.endsWith("Just for fun (a Twitch account under 7 days old): no Elo or dollars."), fight.reply);
   const records = r.sql("SELECT wins, losses, dollars FROM profiles").map((p) => p.wins + p.losses + p.dollars);
@@ -1434,7 +1434,7 @@ test("chat bot: commands by the channel names get a reply; chat, other commands 
   const old = await r.line("u1", "alice", "!fray", { sub: "sub-old" });
   assert.equal(old, "", "a subscription the room no longer uses");
   assert.match(await r.line("u1", "alice", "!challenge @bob"), /bob/);
-  await r.say("u2", "bob", "!FIGHT");
+  await r.say("u2", "bob", "!ACCEPT");
   const settled = r.state().duels.some((d) => d.status === "completed");
   assert.ok(settled, "a quick duel through the bot");
   // StreamElements posts nothing while the bot is connected, and doesn't take the chat source back.
@@ -1525,7 +1525,7 @@ test("chat bot: text commands from the admin page answer in chat, with counters,
   assert.equal(await r.line("u1", "alice", "!hug @bob"), "alice hugs bob (3)");
   assert.equal((await r.say("u1", "alice", "!unknown")).reason, "not_command");
   // Names PixFray uses, and bad input, are refused.
-  const taken = ["fray", "!give", "pay", "fight", "challenge"];
+  const taken = ["fray", "!give", "pay", "fight", "challenge", "accept"];
   for (const [name, reply, error] of [
     ...taken.map((name): [string, string, string] => [name, "x", "command_name_taken"]),
     ["a b", "x", "invalid_command_name"],
@@ -1674,7 +1674,7 @@ test('chat bot: an unanswered challenge gets a "challenge expired" line, from th
   assert.match(await r.line("u1", "alice", "!challenge @bob"), /alice challenges @bob/);
   expire();
   await r.alarm();
-  const expired = "Challenge expired: @bob didn't answer alice within 30 s. alice, try again with !challenge @bob";
+  const expired = "Challenge expired: @bob didn't answer alice within 30 s. alice, try again with !fight @bob";
   const posted = tw.sent.map((m) => [m.sender_id, m.message]);
   assert.deepEqual(posted, [["u9", expired]]);
   assert.equal((await r.adminView()).botStatus.sent, 1);
@@ -1683,7 +1683,7 @@ test('chat bot: an unanswered challenge gets a "challenge expired" line, from th
   // A later command notices it first: the line comes before that command's reply, and the alarm doesn't repeat it.
   await r.say("u1", "alice", "!challenge @bob");
   expire();
-  const late = await r.say("u2", "bob", "!fight");
+  const late = await r.say("u2", "bob", "!accept");
   assert.match(late.replies[0], /^Challenge expired: @bob didn't answer alice/);
   assert.match(late.replies[1], /nobody has challenged you yet/);
   await r.alarm();
@@ -1694,7 +1694,7 @@ test("chat bot: after the stream has played a duel, the bot says who won and the
   const tw = fakeTwitch(t);
   const r = await botRoom(tw.env, "alice", "bob");
   await r.say("u1", "alice", "!challenge @bob");
-  assert.match((await r.say("u2", "bob", "!fight")).replies.join(" "), /Watch the stream for the winner/);
+  assert.match((await r.say("u2", "bob", "!accept")).replies.join(" "), /Watch the stream for the winner/);
   const duel = r.completed();
   assert.ok(duel.revealAt > Date.now());
   await r.scheduleAlarm(r.state());
@@ -1721,7 +1721,7 @@ test("chat bot: a result line survives a full reply cap, a Twitch outage, a miss
     });
   const duel = async ({ shown = true } = {}) => {
     await r.say("u1", "alice", "!challenge @bob");
-    await r.say("u2", "bob", "!fight");
+    await r.say("u2", "bob", "!accept");
     r.rested();
     if (shown) reveal();
   };
@@ -1765,10 +1765,27 @@ test("chat bot: a result line survives a full reply cap, a Twitch outage, a miss
   assert.ok(r.ctx.storage.alarm, "the alarm is set again");
 });
 
-test("chat bot: !accept, !duel and !top are hidden aliases, unless the channel uses those names", async () => {
+test("chat bot: !fight challenges, !accept accepts, and a bare !fight never accepts", async () => {
   const r = await botRoom({}, "alice", "bob");
-  assert.match(await r.line("u1", "alice", "!duel @bob"), /^alice challenges @bob!/);
+  assert.match(await r.line("u1", "alice", "!fight @bob"), /^alice challenges @bob! @bob, type !accept to fight/);
+  assert.equal(await r.line("u2", "bob", "!fight"), "Challenge who? Name your rival: !fight @name");
+  assert.equal(
+    r.state().duels.filter((d) => d.status === "pending").length,
+    1,
+    "the bare !fight leaves the challenge open",
+  );
   assert.match(await r.line("u2", "bob", "!ACCEPT"), /^Fight on: alice vs bob!/);
+});
+
+test("chat bot: !challenge, !duel and !top are hidden aliases, unless the channel uses those names", async () => {
+  const r = await botRoom({}, "alice", "bob");
+  assert.match(await r.line("u1", "alice", "!challenge @bob"), /^alice challenges @bob!/);
+  assert.equal(
+    await r.line("u2", "bob", "!duel"),
+    "Challenge who? Name your rival: !fight @name",
+    "a bare !duel names the rival",
+  );
+  assert.match(await r.line("u2", "bob", "!accept"), /^Fight on: alice vs bob!/);
   assert.match(await r.line("u1", "alice", "!top"), /^Top \d: /);
   assert.match(await r.line("u1", "alice", "!elo @bob,"), /^bob: /);
   // A custom !top command wins over the alias.
@@ -1781,7 +1798,7 @@ test("!checkin does not count a win the stream has not shown yet", async () => {
   const r = await botRoom(DEV, "alice", "bob");
   await r.devLive(true, "s1");
   await r.say("u1", "alice", "!challenge @bob");
-  await r.say("u2", "bob", "!fight");
+  await r.say("u2", "bob", "!accept");
   const d = r.completed();
   assert.ok(d.revealAt > Date.now());
   const [id, login] = d.winnerId === "u1" ? ["u1", "alice"] : ["u2", "bob"];
@@ -1808,7 +1825,7 @@ test("debug bot: a challenge aimed at the bot is fought back, !fray spar challen
   const plain = await botRoom({}, "alice", "pixbot");
   // Without BOT_DEBUG the bot account is refused as a rival or a wallet.
   const once = await plain.say("u1", "alice", "!challenge @pixbot");
-  assert.deepEqual(once.replies, ["The bot doesn't fight (yet)! Name a rival: !challenge @name"]);
+  assert.deepEqual(once.replies, ["The bot doesn't fight (yet)! Name a rival: !fight @name"]);
   assert.ok(!plain.state().duels.length, "no challenge opened");
   const give = await plain.line("u1", "alice", "!give @pixbot 5");
   assert.equal(give, "The bot doesn't take dollars. Give them to a rival!");
@@ -1838,14 +1855,14 @@ test("debug bot: !fray e2e plays every command once against the asker and posts 
   const detail = run.replies.slice(1).join(" · ");
   assert.doesNotMatch(detail, /FAIL/);
   assert.match(detail, /checkin ok \(not_live\)/);
-  assert.match(detail, /fight by alice ok \(quick_duel\)/);
+  assert.match(detail, /accept by alice ok \(quick_duel\)/);
   assert.ok(run.replies.every((line: string) => line.length <= 480));
   const open = r.state().duels.filter((d) => d.status === "pending" || d.status === "active");
   assert.equal(open.length, 0, "the run leaves no open duel");
   // Right after, the pair is still in its cooldown: the run stops at the first challenge and says so.
   const again = await r.say("u1", "alice", "!fray e2e", { mod: true });
   assert.match(again.replies[0], /stopped early/);
-  assert.match(again.replies.slice(1).join(" "), /FAIL challenge @alice/);
+  assert.match(again.replies.slice(1).join(" "), /FAIL fight @alice/);
   // The bot account names an opponent; nobody needs a fighter it doesn't have.
   for (const [id, login, text, reply] of [
     ["u9", "pixbot", "!fray e2e", /name the opponent/],

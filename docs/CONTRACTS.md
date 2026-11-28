@@ -356,7 +356,7 @@ Bot replies and status (room table `bot_status`, one row):
   minute per reason: `reply_limit` (command replies stop at 14 in 30 s; the last 4 of the cap of 18 are kept for the bot's own result and expired-challenge lines), `unknown_subscription` (a message
   from an old chat subscription). A custom command on its cooldown is counted but not logged.
 - A challenge that runs out unanswered gets one line from the bot: "Challenge expired: @b didn't
-  answer a within 30 s. a, try again with !challenge @b". The room alarm posts it through Helix
+  answer a within 30 s. a, try again with !fight @b". The room alarm posts it through Helix
   (counted as a sent or dropped reply); if a chat command notices the expiry first, the line goes
   before that command's reply. StreamElements channels get no such line.
 - Once the stream has played a duel (its `revealAt`: the replay plus the stream delay), the bot posts the
@@ -409,10 +409,10 @@ Command grammar:
 ```
 /^!(duel|challenge|rematch|accept|fight|decline|attack|strike|heavy|heal)(?:\s+(@?[a-z0-9_]{1,25}))?\s*$/i
 ```
-On a channel the PixFray bot reads, `!accept`, `!duel` and `!top` also work as hidden aliases (the channel's own
+On a channel the PixFray bot reads, `!accept` is the accept word, and `!challenge`, `!duel` and `!top` also work as hidden aliases (the channel's own
 command names and custom commands win over them), and a target may carry extra `@`, trailing `,.!?;:` and invisible
-characters (`@@bob`, `bob!`). The bot account is not a valid target: `!challenge @bot` answers "The bot doesn't fight
-(yet)! Name a rival: !challenge @name" and `!give @bot` "The bot doesn't take dollars. Give them to a rival!" (not on
+characters (`@@bob`, `bob!`). The bot account is not a valid target: `!fight @bot` answers "The bot doesn't fight
+(yet)! Name a rival: !fight @name" and `!give @bot` "The bot doesn't take dollars. Give them to a rival!" (not on
 the `BOT_DEBUG` test site). Lines from known chat bots (StreamElements, Nightbot, the PixFray bot itself) are ignored
 with reason `chat_bot`; on the `BOT_DEBUG` test site the bot account's own `!fray e2e` and sparring moves still play,
 while its typed chat lines stay ignored.
@@ -491,7 +491,7 @@ Viewer sprites (server/sprites.ts):
 
 ## 6. Game rules (game.ts)
 
-- A duel starts with `!duel @user` (or `!challenge`). The target must `!accept` (or `!fight`) within `challengeTimeoutMs`, or the
+- A duel starts with `!duel @user` (or `!challenge`). The target must `!accept` (StreamElements keeps `!fight`) within `challengeTimeoutMs`, or the
   challenge expires. Either side may `!decline`. Challenging someone who already challenged you accepts their challenge.
 - A player can be in at most 1 open duel, and the channel holds at most `maxDuels` open duels.
 - Quick duels are the default (`quickDuel:true`): accepting settles the duel at once (see the quick duel rule below). The HP fight described next runs only when a config sets `quickDuel:false`; no screen does that, so it takes an admin config call. StreamElements has no attack commands, so its duels are always quick.
@@ -502,8 +502,8 @@ Viewer sprites (server/sprites.ts):
   `respawnAt = now + respawnMs`. Elo uses K=`eloK` from `initialElo`. The same pair cannot duel again
   for `rematchDelayMs`.
 - A quick duel (the default, and always the case for StreamElements commands) is rolled at once: turns alternate, challenger first; a d6 per swing gives a crit of 50% maxHp on 6, a hit of 34% on 5, a miss on 3-4 and a defender counter of 34% on 1-2. Each of those blows is scaled by 1 + 0.2 × (2u − 1) before power and guard, with u from roll slot 5 (the room sends 144 rolls, 6 slots of 24, and a missing roll falls back to a seeded hash); sudden death still takes all remaining hp. After 12 rolls more hp wins; equal hp goes to sudden death (the next blow wins). A winner at full hp gets +3 Elo (flawless). The result stays off chat until the stream has shown it: the duel gets `revealAt` = settle time + 2200 ms + 1800 ms per roll + 500 ms + `streamDelayMs` (the channel's stream delay, 6000 by default). Until then the StreamElements reply is only "Fight on: A vs B! Watch the stream for the winner.", and `!elo`, `!ranks`, `/api/leaderboard`, `/api/profile` and `/api/looks` show both fighters' numbers from before the fight (their rank is worked out on those numbers), with full hp and no `respawnAt`; `POST /api/profile` answers with the same masked numbers. Any challenge that involves either fighter answers `result_hidden` ("That fight is still playing on stream."), the same for winner and loser, so a third viewer can't probe who lost; the pair itself gets `rematch_cooldown`. The overlay shows the knockout and the Elo change at the end of the replay (no winner banner); where the PixFray bot reads chat (`chat.bot`), it posts the result line. `/api/state`, the live websocket and the admin snapshot are not masked, because the overlay and mods need them, so anyone who opens the overlay page sees the result before the stream does. The masking keeps chat replies and ranks from spoiling the stream; it does not keep the result secret.
-- Unrated duels: the room asks whether the channel is live (`currentStream`, cached 60 s) before each `!challenge`,
-  `!fight` or `!rematch` and passes the answer as the command's `stream`; game.ts keeps it in `state.stream`
+- Unrated duels: the room asks whether the channel is live (`currentStream`, cached 60 s) before each `!fight`,
+  `!accept` or `!rematch` (StreamElements: `!challenge`, `!fight`, `!rematch`) and passes the answer as the command's `stream`; game.ts keeps it in `state.stream`
   (`{id, startedAt}` or `null`). If Twitch doesn't answer, the last answer stays; before any answer duels count as
   live. A duel while the channel is offline is `unrated:"offline"` and pays nothing. The same two fighters get
   `pairRankedPerStream` (0 = no limit, the default) ranked duels per live stream; the next ones that stream are

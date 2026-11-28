@@ -611,7 +611,7 @@ try {
     timeout: 10000,
   });
   const demo = await debugOf(demoPage);
-  assert.equal(demo.duels[0].status, "completed", "a demo duel arrives settled, like a real !fight");
+  assert.equal(demo.duels[0].status, "completed", "a demo duel arrives settled, like a real !accept");
   assert.ok(
     Object.values<Rating>(demo.duels[0].ratings).every((r) => r.after - r.before === r.delta),
     "demo ratings carry before, after and delta",

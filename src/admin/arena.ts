@@ -182,7 +182,7 @@ export function renderDuels() {
         [3],
       );
     });
-  fillTable("duels", rows, 6, "No open duels. Viewers start one with !challenge @viewer.");
+  fillTable("duels", rows, 6, "No open duels. Viewers start one with !fight @viewer.");
 }
 export function renderPlayers() {
   const now = Date.now(),

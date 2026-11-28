@@ -151,9 +151,14 @@ async function clean() {
 
 async function duel() {
   const [a, b] = [botByName(args[0] || "a"), botByName(args[1] || "b")];
-  console.log(`${a.username}: !challenge @${b.username}\n  -> ${await say(a, "!challenge @" + b.username)}`);
+  // The PixFray bot reads !fight and !accept; the StreamElements route keeps !challenge and !fight.
+  const words =
+    flags.via === "se" ? { challenge: "!challenge", accept: "!fight" } : { challenge: "!fight", accept: "!accept" };
+  console.log(
+    `${a.username}: ${words.challenge} @${b.username}\n  -> ${await say(a, words.challenge + " @" + b.username)}`,
+  );
   await sleep(Number(flags.wait) || 1500);
-  console.log(`${b.username}: !fight\n  -> ${await say(b, "!fight")}`);
+  console.log(`${b.username}: ${words.accept}\n  -> ${await say(b, words.accept)}`);
 }
 
 // Pretend live state for !checkin: on (a new stream id each time unless --stream), off, or real (ask Twitch).
@@ -371,8 +376,8 @@ const usage = `Usage: node ${SELF} <command> [--channel ${siteConfig.defaultChan
 
 Bots on the test site
   seed [--bots 2..4]          save fighters for testbot_a… and put them in the arena
-  duel [a] [b] [--via chat|se] testbot_a challenges testbot_b, testbot_b answers !fight
-  say <bot> <line> [--via …]  one chat line as a bot, e.g. say a "!challenge @testbot_b"
+  duel [a] [b] [--via chat|se] testbot_a challenges testbot_b, testbot_b answers !accept
+  say <bot> <line> [--via …]  one chat line as a bot, e.g. say a "!fight @testbot_b"
   state                       players and open duels
   live on|off|real [--stream id]  pretend the channel is live for !checkin and !pay (real = ask Twitch)
   buy <bot> <kind> [id]       the bot buys with its dollars: pet|hat|recolor|petcolor|accessory|trail|effect|taunt|title <id>, or slot

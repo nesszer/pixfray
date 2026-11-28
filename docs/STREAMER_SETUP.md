@@ -44,7 +44,7 @@ turns Done once chat is connected.
 
 - Type `/mod pixfray` in your chat. Twitch lets a bot that isn't a moderator answer only about one
   command a second.
-- Type `!fray` to test. The bot answers 14 commands: `!challenge`, `!fight`, `!decline`,
+- Type `!fray` to test. The bot answers 14 commands: `!fight`, `!accept`, `!decline`,
   `!rematch`, `!checkin`, `!wallet`, `!pay`, `!pet`, `!stats`, `!elo`, `!ranks`, `!fray`, `!look` and `!changelog`. The
   **Chat commands** section below the checklist adds your own text commands.
 - If StreamElements is also in your chat, turn off its Duel module (Chat bot, then Modules), or

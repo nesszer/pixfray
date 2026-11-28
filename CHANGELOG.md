@@ -12,6 +12,13 @@ Rules (checked by `tests/changelog.test.ts`):
   and behind-the-scenes work.
   0.1.0 to 0.7.1 were cut after the fact from git history.
 
+## 0.16.0 - 2026-11-28
+
+Bot words: on PixFray-bot channels `!fight @name` challenges and `!accept` accepts.
+
+- `server/streamelements.ts` `botNames`: challenge defaults to `!fight`, accept to `!accept`, resolved together so they never match. `server/room-bot.ts` `BOT_ALIASES`: `!challenge` is the hidden alias now, and `!accept` is no longer one. `server/game.ts` `parseGameCommand`: `!fight` parses as a challenge, so a bare `!fight` returns null.
+- StreamElements channels keep `!challenge` and `!fight` (`DEFAULT_SE_NAMES` unchanged).
+
 ## 0.15.0 - 2026-11-27
 
 Blow spread: quick-duel damage varies by up to 20% either way.

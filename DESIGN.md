@@ -42,7 +42,7 @@ Write one line for yourself before laying anything out: who opens this page and 
   island", "Lost in the arena? Type !fray"). Instructions, errors and buttons stay plain.
 - Buttons say what happens: "Save profile", "Sign in with Twitch", "Copy link", "Connect chat", "Need $40 more".
   Never "Get started", "Learn more" or "Submit".
-- Name chat commands exactly as typed (`!challenge @name`, `!fight`) in `code`.
+- Name chat commands exactly as typed (`!fight @name`, `!accept`) in `code`.
 - Errors say what went wrong and what to do next. A locked or unavailable control says why, in quiet text.
 - No marketing filler, exclamation marks or emoji in headings, buttons or bot lines. Never invent numbers,
   channels or fighters for a page; demos use `demo=1` data and say so.

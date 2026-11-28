@@ -40,7 +40,7 @@
     <header class="hero-copy">
       <h1 id="hero-title" data-channel>Your fighter in %SITE_CHANNEL%'s chat</h1>
       <p class="lead" data-channel>Pick a character, colors and gear. It's saved to your Twitch account and walks onto every %SITE_CHANNEL% stream.</p>
-      <p class="how">Saved to your Twitch account. To duel, type <code>!challenge @name</code> in chat while the stream is live; your rival answers <code>!fight</code>. <a href="#duels">Full rules</a></p>
+      <p class="how">Saved to your Twitch account. To duel, type <code>!fight @name</code> in chat while the stream is live; your rival answers <code>!accept</code>. <a href="#duels">Full rules</a></p>
       <p class="note" id="signin-note" hidden></p>
       <p class="callout warning" id="off-note" role="status" hidden></p>
     </header>
@@ -222,8 +222,8 @@
     <div class="table-wrap"><table class="data prose-table">
           <thead><tr><th>Command</th><th>What it does</th></tr></thead>
           <tbody>
-            <tr><td><code>!challenge @viewer</code></td><td>Challenges a viewer. They have <span id="cmd-timeout">30 s</span> to reply.</td></tr>
-            <tr><td><code>!fight</code></td><td>Accepts a challenge sent to you. The duel is rolled right away and plays out on stream.</td></tr>
+            <tr><td><code>!fight @viewer</code></td><td>Challenges a viewer. They have <span id="cmd-timeout">30 s</span> to reply.</td></tr>
+            <tr><td><code>!accept</code></td><td>Accepts a challenge sent to you. The duel is rolled right away and plays out on stream.</td></tr>
             <tr><td><code>!decline</code></td><td>Turns a challenge down.</td></tr>
             <tr><td><code>!rematch</code></td><td>Challenges the last viewer you fought. If they type <code>!rematch</code> too, the duel starts. Rematches open 30 s after a duel.</td></tr>
             <tr><td><code>!checkin</code></td><td>Once per stream, while it's live: <span id="cmd-checkin">+1 upgrade point</span>. Check in on streams in a row for +1 more at 3, 7, 14 and 30, +2 at 60, +3 at 100, +5 at 200 and +10 at 365. One missed stream a week doesn't break the streak.</td></tr>
@@ -236,7 +236,7 @@
             <tr><td><code>!changelog</code></td><td>Posts the newest PixFray version and a link to everything that changed.</td></tr>
           </tbody>
         </table></div>
-    <p class="hint" id="hp-mode-note" hidden>Duels started from Twitch chat on this channel use the HP fight right now: after <code>!fight</code>, both fighters trade <code>!attack</code>, <code>!strike</code>, <code>!heavy</code> and <code>!heal</code> until one runs out of health. StreamElements commands always use the die rolls.</p>
+    <p class="hint" id="hp-mode-note" hidden>Duels started from Twitch chat on this channel use the HP fight right now: after <code>!accept</code>, both fighters trade <code>!attack</code>, <code>!strike</code>, <code>!heavy</code> and <code>!heal</code> until one runs out of health. StreamElements commands always use the die rolls.</p>
 
     <h3>Duel rules</h3>
     <ul class="rules">

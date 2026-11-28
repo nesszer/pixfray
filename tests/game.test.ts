@@ -25,6 +25,8 @@ import type {
   Swing,
 } from "../server/model.ts";
 import {
+  botNames,
+  DEFAULT_SE_NAMES,
   handleStreamElements,
   seAmount,
   seCommandLines,
@@ -172,7 +174,9 @@ test("command parser accepts the spec commands, ignores invisible trailing chara
   assert.deepEqual(parseGameCommand("!HEAVY @Bob"), { action: "heavy", target: "bob" });
   assert.deepEqual(parseGameCommand("!rematch"), { action: "rematch", target: "" });
   assert.deepEqual(parseGameCommand("!REMATCH @cara"), { action: "rematch", target: "" }, "a name after it is ignored");
-  assert.deepEqual(parseGameCommand("!fight \u{E0000}"), { action: "accept", target: "" });
+  assert.deepEqual(parseGameCommand("!accept \u{E0000}"), { action: "accept", target: "" });
+  assert.deepEqual(parseGameCommand("!fight @bob"), { action: "duel", target: "bob" }, "!fight challenges");
+  assert.equal(parseGameCommand("!fight"), null, "a bare !fight never accepts");
   assert.deepEqual(parseGameCommand("!challenge @bob \u034F"), { action: "duel", target: "bob" });
   for (const junk of ["!challenge", "hello !strike", "!strike @bob extra", "!nuke", 42])
     assert.equal(parseGameCommand(junk), null, String(junk));
@@ -679,6 +683,16 @@ function seReply(state: GameState, result: GameResult, extra: Partial<SeReplyArg
   return seReplyText(args as SeReplyArgs); // no origin unless extra has one: those replies carry no link
 }
 
+test("botNames: the bot's words are !fight and !accept, custom words stay, and challenge and accept never match", () => {
+  const defaults = botNames({ ...DEFAULT_SE_NAMES });
+  assert.deepEqual([defaults.challenge, defaults.accept, defaults.give], ["!fight", "!accept", "!give"]);
+  assert.equal(botNames({}).accept, "!accept", "a missing name takes the bot's word");
+  const custom = botNames({ challenge: "!duelme", accept: "!yes", give: "!tip" });
+  assert.deepEqual([custom.challenge, custom.accept, custom.give], ["!duelme", "!yes", "!tip"]);
+  const clash = botNames({ ...DEFAULT_SE_NAMES, challenge: "!accept" });
+  assert.deepEqual([clash.challenge, clash.accept], ["!accept", "!fight"], "accept keeps its default word");
+});
+
 test("StreamElements command lines: a bare command sends t=-, !give sends a=; seAmount and seTarget clean the input", () => {
   const lines = seCommandLines("https://x", "nesszerra", "k1");
   assert.match(must(lines[1]).response, /t=\$\(queryescape \$\(1\|-\)\)/);
@@ -921,7 +935,7 @@ test("!rematch works in the HP fight too", () => {
 test("a command marked quick (StreamElements, no attack commands) settles at once even with quick duels off", () => {
   const w = new Arena({ viewers: ["alice", "bob", "cara", "dan", "eve", "fin"] });
   w.say("alice", "!challenge @bob", { quick: true });
-  assert.equal(w.say("bob", "!fight", { quick: true }).reason, "quick_duel");
+  assert.equal(w.say("bob", "!accept", { quick: true }).reason, "quick_duel");
   w.say("cara", "!challenge @dan", { quick: true });
   assert.equal(w.say("dan", "!challenge @cara", { quick: true }).reason, "quick_duel", "a mutual challenge too");
   assert.equal(w.state.duels.filter((d) => d.status === "active").length, 0);

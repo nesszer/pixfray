@@ -69,11 +69,11 @@ type CommandReply = { reply: string; reason: string; switchedFrom: string };
 const REJECTED_WRITE_MS = 60_000; // a wrong StreamElements key is recorded at most once a minute
 const SEEN_WRITE_MS = 60_000; // each command's "last seen" time is written at most once a minute
 const BOT_RESERVED_LINES = 4; // of BOT_REPLIES_PER_30S, kept for the bot's own result and expired-challenge lines
-// Hidden bot-channel aliases for words new viewers guess: !accept and !duel, and !top (StreamElements owns it on SE channels).
-const BOT_ALIASES: { [word: string]: string } = { "!accept": "accept", "!duel": "challenge", "!top": "top" };
+// Hidden bot-channel aliases: !challenge (the old word for !fight), !duel, and !top (StreamElements owns it on SE channels).
+const BOT_ALIASES: { [word: string]: string } = { "!challenge": "challenge", "!duel": "challenge", "!top": "top" };
 // Commands that refuse the bot account as their target, with the reply (outside the BOT_DEBUG test site).
 const BOT_TARGET_ACTIONS: { [action: string]: (names: SeNames) => string } = {
-  challenge: (names) => `The bot doesn't fight (yet)! Name a rival: ${names.challenge || "!challenge"} @name`,
+  challenge: (names) => `The bot doesn't fight (yet)! Name a rival: ${names.challenge || "!fight"} @name`,
   give: () => "The bot doesn't take dollars. Give them to a rival!",
 };
 // !fray e2e (BOT_DEBUG): [who, action, target, expected reasons, gate]. B is the bot account, O the opponent. A gate step
@@ -346,7 +346,7 @@ export async function botCommand(
       : room.ctx.storage.sql
           .exec<{ name: string; reply: string }>("SELECT name, reply FROM bot_commands WHERE name = ?", first)
           .toArray()[0];
-  // Words new viewers guess (!accept, !duel, !top) work as hidden aliases, unless the channel made them its own commands.
+  // Words new viewers guess (!challenge, !duel, !top) work as hidden aliases, unless the channel made them its own commands.
   if (
     !action &&
     !custom &&

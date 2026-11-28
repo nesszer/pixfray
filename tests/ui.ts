@@ -362,7 +362,7 @@ try {
         await textHas(
           page,
           "#leaderboard tr.empty",
-          /To get on the board: sign in and save your fighter.*!challenge @viewer/,
+          /To get on the board: sign in and save your fighter.*!fight @viewer/,
         );
       await page.locator("#char-soldier").check({ force: true });
       await textHas(page, "#preview-caption", /Soldier/);
@@ -791,11 +791,7 @@ try {
       await page.locator("label[for=char-adventurer]").click();
       await page.locator("#save").click();
       await page.waitForSelector("#next-step:not([hidden])");
-      await textIs(
-        page,
-        "#next-step",
-        "Saved. Next: in nesszerra's chat, type !challenge @friend. They answer !fight.",
-      );
+      await textIs(page, "#next-step", "Saved. Next: in nesszerra's chat, type !fight @friend. They answer !accept.");
       await textIs(page, "#save-status", "", "the next step replaces the plain saved line");
       if (s.name !== "1280") {
         const bar = await box(page, ".hero-card"),
