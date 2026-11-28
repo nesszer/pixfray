@@ -800,6 +800,17 @@ test("quick duels: turns alternate, 6 crits for 50, 5 hits for 34, 1-2 counter f
   }
 });
 
+test("quick duels: slot 5 spreads each blow by up to 20% either way", () => {
+  const at = (spread: number) => {
+    const rolls = Array(5).fill(0.75);
+    for (let i = 0; i < 24; i++) rolls[SPREAD_AT + i] = spread;
+    return quick(rolls).r.swings.map((s) => s.damage);
+  };
+  assert.deepEqual(at(0.5).slice(0, 2), [34, 34], "the middle roll is the plain blow");
+  assert.deepEqual(at(0).slice(0, 2), [27, 27], "the lowest roll takes off 20%");
+  assert.equal(at(0.9999)[0], 41, "the highest roll adds 20%");
+});
+
 test("quick duels: after 12 rolls more HP wins; equal HP goes to sudden death", () => {
   const onHp = quick([0.75, ...Array(11).fill(0.5)]);
   like(onHp.r, { decision: "hp", winnerId: "id-alice" });

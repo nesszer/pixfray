@@ -22,6 +22,8 @@ The duel is rolled at once, the moment the challenge is accepted.
   | 3-4 | Miss |
   | 1-2 | The defender counters for 34 |
 
+- Each blow lands up to 20% lighter or heavier, at random: a hit does 27 to 41, a crit 40 to 60.
+  Power and guard then scale it.
 - After 12 rolls, the fighter with more HP wins. Equal HP goes to sudden death.
 - A winner who took no damage gets +3 Elo.
 
@@ -60,9 +62,11 @@ The duel is rolled at once, the moment the challenge is accepted.
   their opponent is trimmed closer: 2 losses in a row 6 points, 3 losses 4, 4 or more 0. A rated win,
   a rank reset or a rank restore ends the run; unrated duels don't change it. The run is
   `lossStreak` on the player and `loss_streak` on the profile row, and overlays never receive it.
-  Measured with the duel reducer (5,000 duels per side): the strongest 10-point build (guard 9) wins
-  73% against a fresh fighter at margin 10, 64% at 6, 59% at 4 and 50% at 0. A guard-heavy fighter on
-  a run can win up to about 58% of the next duel against a stronger build trimmed to 0.
+  Measured with the duel reducer (5,000 duels per side) before the 0.15.0 blow spread: the strongest
+  10-point build (guard 9) won 73% against a fresh fighter at margin 10, 64% at 6, 59% at 4 and 50%
+  at 0. With the spread it wins 69% at margin 10; 6 and 4 were not measured again. A guard-heavy
+  fighter on a run can win about 56% of the next duel against a stronger build trimmed to 0 (58%
+  before the spread).
 - `!checkin`, once per live stream, adds a point too, with streak bonuses: +1 at 3, 7, 14 and 30
   streams, +2 at 60, +3 at 100, +5 at 200 and +10 at 365.
 - `!changelog` names the newest PixFray release and links to the changelog page.
