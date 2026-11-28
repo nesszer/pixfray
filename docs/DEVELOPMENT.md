@@ -13,7 +13,7 @@ bun install
 each commit they run [gitleaks](https://github.com/gitleaks/gitleaks) over the staged changes and
 `bun run check`; before each push they scan the commits being pushed for secrets. Install gitleaks
 first (`winget install Gitleaks.Gitleaks`, `brew install gitleaks`), or the hooks refuse.
-`git commit --no-verify` skips them once; the push scan still catches a secret (CI's scan runs only when started).
+`git commit --no-verify` skips them once; the push scan still catches a secret (CI's scan runs on pull requests into `main`, or when started by hand).
 
 Create `.dev.vars` in the repo folder with throwaway local values (never your deployed secrets):
 
@@ -35,8 +35,8 @@ bun run dev
 
 `bun run check` runs everything below plus the unit tests. The pre-commit hook runs it, and CI
 (`.github/workflows/ci.yml`) runs it in one job, next to a production build, a gitleaks scan of the
-whole history and `bun run audit`. The repo is private, so Actions minutes are metered: CI runs only
-when started by hand (the Actions tab, or `gh workflow run ci.yml --ref <branch>`). The deploy
+whole history and `bun run audit`. The repo is private, so Actions minutes are metered: CI runs on each pull
+request into `main`, and when started by hand (the Actions tab, or `gh workflow run ci.yml --ref <branch>`). The deploy
 workflow runs it before uploading a version.
 
 - `bun run format` formats the code with [oxfmt](https://oxc.rs/docs/guide/usage/formatter) (`.oxfmtrc.json`,
@@ -106,8 +106,8 @@ scripts with no flags, and Vite and `cf build` strip the types from the pages an
 Changes reach `main` through a pull request:
 
 1. Commit on a branch (the hooks run), push it and open a PR against `main` (`gh pr create`).
-2. Start CI if the change needs the build, audit or history scan (`gh workflow run ci.yml --ref <branch>`;
-   the pre-commit hook already ran `bun run check`). [CodeRabbit](https://coderabbit.ai) reviews when a PR comment asks for it
+2. CI runs on the PR (build, audit, history scan; the pre-commit hook already ran `bun run check`). For a branch without a
+   PR, start it with `gh workflow run ci.yml --ref <branch>`. [CodeRabbit](https://coderabbit.ai) reviews when a PR comment asks for it
    (`@coderabbitai review`; automatic reviews need 10 stars, and the free plan allows one an hour).
    `.coderabbit.yaml` points it at `AGENTS.md` and `DESIGN.md`.
 3. Fix each finding with a new commit, or answer it in the thread when it doesn't apply.
@@ -125,6 +125,12 @@ Changes reach `main` through a pull request:
 
 The end-to-end test signs EventSub webhooks with the `AUTH_SECRET` from `.dev.vars`. `MINI_PORT`
 and `MINI_PERSIST` change the dev port and the local state folder.
+
+To run the same checks on the iMac, run `scripts/imac-test.sh` from the Razer in Git Bash. It bundles the current
+branch's commits, copies them to `~/ness` on the `imac` host, detaches the iMac repo at that commit (a
+`refs/remotes/razer/<branch>` ref, never merged) and runs `bun run check` and `HEADLESS=1 MINI_PORT=8795 bun run test:all`.
+The log is `~/ness/imac-test-<branch>.log` on the iMac. It stops on a dirty iMac working tree and never stashes,
+resets or cleans it. Only committed work is tested.
 
 ### Live test
 

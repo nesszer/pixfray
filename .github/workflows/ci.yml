@@ -1,9 +1,12 @@
 # Format, lint, type checks, unit tests, a production build, a dependency audit and a secret scan, in one job.
-# No secrets, no deploys. The repo is private, so Actions minutes are metered: CI runs only when started by hand
-# (Actions tab, or `gh workflow run ci.yml --ref <branch>`). The pre-commit hook runs `bun run check` locally, and the
+# No secrets, no deploys. The repo is private, so Actions minutes are metered: CI runs on pull requests into main,
+# and when started by hand (Actions tab, or `gh workflow run ci.yml --ref <branch>`). Browser tests are not in CI;
+# they run on the iMac (scripts/imac-test.sh). The pre-commit hook runs `bun run check` locally, and the
 # deploy workflow runs its own check before uploading a version. A newer run on the same ref cancels the older one.
 name: CI
 on:
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 concurrency:

@@ -275,14 +275,15 @@ test("deploy workflow runs rollbacks only from the base branch, before any check
   assert.match(rollback.steps[0].run, /\[ "\$REF_NAME" = "\$BASE_BRANCH" \] \|\| \{[^}]*exit 1; \}/);
 });
 
-test("CI workflow runs only by hand in one job, scans for secrets and never sees secrets", () => {
+test("CI workflow runs on PRs into main and by hand in one job, scans for secrets and never sees secrets", () => {
   const wf = loadYaml(".github/workflows/ci.yml");
   const on = wf.on;
   assert.deepEqual(
-    Object.keys(on),
-    ["workflow_dispatch"],
-    "manual only: Actions minutes are metered on a private repo",
+    Object.keys(on).sort(),
+    ["pull_request", "workflow_dispatch"],
+    "no push trigger: Actions minutes are metered on a private repo",
   );
+  assert.deepEqual(on.pull_request.branches, ["main"], "only PRs into main start a run");
   assert.deepEqual(Object.keys(wf.jobs), ["test"], "one job, so a run bills one rounded-up minute count");
   assert.equal(wf.concurrency["cancel-in-progress"], true);
   assert.ok(wf.jobs.test.steps.some((s: Step) => s.run === "bun run check"));
