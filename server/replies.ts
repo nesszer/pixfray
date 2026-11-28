@@ -1,17 +1,12 @@
-// StreamElements chat source: each action is an SE custom command replying $(customapi <url>) for
-// /api/se/<channel>/<action>; the trigger word is set in StreamElements (DEFAULT_SE_NAMES, pasted by the admin page).
+// Reply builders for the PixFray chat bot: the lines it posts for each command (server/room-bot.ts) and the
+// command words it answers to (BOT_WORDS). Pure text; no storage and no requests.
 import { hiddenResults, stripInvisible } from "./game.ts";
 import { boostText } from "./pets.ts";
 import { LATEST_RELEASE } from "./release.ts";
-import type { Env } from "./env.ts";
 import type { Duel, GameResult, GameState, Player } from "./model.ts";
 import { STATS } from "./upgrades.ts";
 import type { Stats } from "./upgrades.ts";
 
-export type SeAction = keyof typeof BOT_WORDS;
-
-const SE_PATH = /^\/api\/se\/([a-z0-9_]{1,25})\/([a-z]{1,16})$/;
-export const SE_SUBSCRIPTION_ID = "se-streamelements"; // marks StreamElements as the chat source in state.chat
 // The PixFray bot's command words. They are fixed: no channel renames them. Chat, replies and the bot's lookups use these.
 export const BOT_WORDS = {
   challenge: "!fight",
@@ -29,138 +24,13 @@ export const BOT_WORDS = {
   stats: "!stats",
   changelog: "!changelog",
 } as const; // hidden aliases (server/room-bot.ts BOT_ALIASES) still answer: !challenge, !duel, !top, and !pay for give
-// The words StreamElements' custom commands use: the admin page pastes them (seCommandLines).
-// StreamElements has a built-in !top that can't be edited, so the leaderboard command is !ranks.
-const DEFAULT_SE_NAMES = {
-  challenge: "!challenge",
-  accept: "!fight",
-  decline: "!decline",
-  rematch: "!rematch",
-  top: "!ranks",
-  elo: "!elo",
-  help: "!fray",
-  look: "!look",
-  checkin: "!checkin",
-  wallet: "!wallet",
-  give: "!pay",
-  pet: "!pet",
-  stats: "!stats",
-  changelog: "!changelog",
-}; // not !give: StreamElements' built-in !givepoints answers to that
 export const SE_ACTIONS: string[] = Object.keys(BOT_WORDS); // quick duels need no attack commands
+export type SeAction = keyof typeof BOT_WORDS;
 const seName = (action: SeAction): string => BOT_WORDS[action];
-export const LOST_TEXT = "Lost in the arena? Type !fray";
 const MISSED_TEXT = "That move didn't land. Try again in a moment!";
-export const OFF_TEXT = "PixFray is off on this channel right now.";
-const MAX_REPLY = 380; // StreamElements cuts responses at 400 bytes
+const MAX_REPLY = 380; // the longest reply the chat line takes
 
-const reply = (body: string, status = 200) =>
-  new Response(String(body).slice(0, MAX_REPLY), {
-    status,
-    headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" },
-  });
-
-// Keys are 24 random bytes as hex (randomHex in server/room-shared.ts). Anything else is refused without waking the room.
-export const SE_KEY = /^[a-f0-9]{48}$/;
-export const WRONG_KEY_TEXT = "PixFray: wrong key. Copy the commands again from the admin page.";
-// Per-isolate memory of refused (channel, key) pairs: the first refusal reaches the room (it records rejected_at for the
-// admin page), repeats within REFUSED_MS are answered here with no Durable Object request (Free plan quota).
-const REFUSED_MS = 60000,
-  REFUSED_MAX = 2000;
-const refused = new Map<string, number>();
-export function forgetRefused() {
-  refused.clear();
-  known.clear();
-}
-export const seKeyHash = async (key: string): Promise<string> =>
-  Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key))).slice(0, 16), (x) =>
-    x.toString(16).padStart(2, "0"),
-  ).join("");
-// Per-isolate memory of each channel's current key hash (the room sends it as X-Se-Key). A key that doesn't match is
-// refused here; one mismatch per MISMATCH_MS still reaches the room, so a freshly rotated key works within seconds.
-const KNOWN_MS = 60000,
-  MISMATCH_MS = 10000;
-const known = new Map<string, { hash: string; at: number; passedAt: number }>();
-
-/** The room's answer to POST /se (server/room-routes.ts): the chat line, and the subscription it took over from. */
-type SeRoomReply = { reply?: unknown; switchedFrom?: string };
-
-/** What the Worker hands handleStreamElements. */
-type SeHandlerOptions = {
-  url: URL;
-  origin: string;
-  /** Built-in channels, for tests that pass no channelState. */
-  channels?: string[] | undefined;
-  channelState?: ((channel: string) => Promise<string | null> | string | null) | undefined;
-  /** A request to the channel's ChannelRoom. */
-  roomFetch: (channel: string, path: string, init: RequestInit) => Promise<Response>;
-  /** Deletes the Twitch EventSub subscription StreamElements took over from. */
-  dropSubscription?: ((subscriptionId: string) => unknown) | undefined;
-};
-
-// GET /api/se/<channel>/<action>. The per-channel key is the authentication; the room checks it.
-// channelState(channel) -> 'builtin' | 'on' | 'paused' | null (server/channels.ts); tests may pass a channels list.
-export async function handleStreamElements(
-  request: Request,
-  env: Env,
-  { url, origin, channels = [], channelState, roomFetch, dropSubscription }: SeHandlerOptions,
-): Promise<Response> {
-  if (request.method !== "GET") return reply("Use GET", 405);
-  const m = SE_PATH.exec(url.pathname);
-  if (!m) return reply("Unknown command", 404);
-  // both groups are required in SE_PATH, so a match has them
-  const [, channel, action] = m as RegExpExecArray & [string, string, string];
-  // Cheap checks first: none of these touches AuthStore or a room.
-  if (!SE_ACTIONS.includes(action)) return reply(LOST_TEXT); // e.g. an old !attack/!strike/!heavy/!heal
-  const q = (name: string) => (url.searchParams.get(name) || "").trim();
-  const key = q("k");
-  if (!key || key.length > 128) return reply("PixFray: missing key. Copy the commands again from the admin page.");
-  if (!SE_KEY.test(key)) return reply(WRONG_KEY_TEXT);
-  const now = Date.now(),
-    hash = await seKeyHash(key),
-    pair = channel + ":" + hash,
-    hit = refused.get(pair);
-  if (hit && now - hit < REFUSED_MS) return reply(WRONG_KEY_TEXT);
-  const current = known.get(channel);
-  if (current && now - current.at < KNOWN_MS && current.hash !== hash) {
-    if (now - current.passedAt < MISMATCH_MS) return reply(WRONG_KEY_TEXT);
-    current.passedAt = now;
-  }
-  const state = channelState ? await channelState(channel) : channels.includes(channel) ? "builtin" : null;
-  if (state === "paused") return reply(OFF_TEXT);
-  if (state !== "builtin" && state !== "on") return reply("PixFray is not enabled for this channel", 404);
-  const body = {
-    key,
-    action,
-    userId: q("id").slice(0, 32),
-    username: q("u").replace(/^@/, "").toLowerCase().slice(0, 25),
-    displayName: q("d").slice(0, 48),
-    target: seTarget(q("t")),
-    targetRaw: shown(q("t")), // for the command log
-    ...(action === "give" ? { amount: q("a").slice(0, 16) } : {}), // !give @name amount: $(2)
-    messageId: q("m").slice(0, 64),
-  };
-  const r = await roomFetch(channel, "/se?origin=" + encodeURIComponent(origin), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const data: SeRoomReply = await r.json<SeRoomReply>().catch(() => ({}));
-  const sent = r.headers.get("X-Se-Key");
-  if (sent && /^[a-f0-9]{32}$/.test(sent)) {
-    if (known.size >= REFUSED_MAX) known.clear();
-    known.set(channel, { hash: sent, at: Date.now(), passedAt: known.get(channel)?.passedAt || 0 });
-  }
-  if (r.status === 403 && typeof data.reply === "string") {
-    if (refused.size >= REFUSED_MAX) refused.clear();
-    refused.set(pair, Date.now());
-  }
-  if (data.switchedFrom && dropSubscription) dropSubscription(data.switchedFrom);
-  // always 200 so the bot shows the text; '' (a repeated message id) means post nothing
-  return reply(typeof data.reply === "string" ? data.reply : MISSED_TEXT);
-}
-
-// $(1) from StreamElements -> a Twitch login, or '' ('-' = no argument). Invisible characters chat clients append
+// A command's target word -> a Twitch login, or '' ('-' = no argument). Invisible characters chat clients append
 // (U+E0000, U+034F) are stripped first; extra @ and trailing punctuation ("@@bob", "bob!") still mean bob.
 const bare = (text: string): string => stripInvisible(text).replace(/\s/g, "");
 export function seTarget(raw: unknown): string {
@@ -169,34 +39,13 @@ export function seTarget(raw: unknown): string {
   return m ? m[1]!.toLowerCase() : "";
 }
 
-// Text with invisible and non-ASCII characters written as \u{...}, for logs.
-export const shown = (raw: unknown): string =>
-  String(raw || "")
-    .slice(0, 40)
-    // codePointAt(0)! : c is one character the regex matched, so it has a code point at 0
-    .replace(/[^\x20-\x7e]/gu, (c) => `\\u{${c.codePointAt(0)!.toString(16)}}`);
-
-// Paste-ready StreamElements command replies, one per action. $(1|-) not $(1): with no argument, a bare
-// $(queryescape $(1)) makes StreamElements drop the whole command silently (seen with a bare !fight and !strike).
-// !give also sends its second word, the amount, as a=.
-export function seCommandLines(
-  origin: string,
-  channel: string,
-  key: string,
-): { action: string; name: string; response: string }[] {
-  return Object.entries(DEFAULT_SE_NAMES).map(([action, name]) => {
-    const url = `${origin}/api/se/${channel}/${action}?k=${key}&id=$(sender.twitchid)&u=$(sender.name)&d=$(queryescape $(sender))&t=$(queryescape $(1|-))&m=$(msgid)${action === "give" ? "&a=$(queryescape $(2|-))" : ""}`;
-    return { action, name, response: `$(customapi ${url})` };
-  });
-}
-
 // !give's amount: a whole number of dollars ("20" or "$20"), or null.
 export function seAmount(raw: unknown): number | null {
   const m = /^\$?(\d{1,7})$/.exec(bare(String(raw ?? "")));
   return m ? Number(m[1]) : null;
 }
 
-// SE command → the chat text the game parser understands.
+// Command → the chat text the game parser understands.
 export function seCommandText(action: string, target: string): string {
   const verb = action === "challenge" ? "duel" : action;
   return target ? `!${verb} @${target}` : `!${verb}`;
@@ -242,7 +91,7 @@ export function seChangelogText({ origin = "" }: SeTextOptions = {}): string {
 // The bot's timed reminder (config.reminderMin): the !fray line, which already lists the other commands.
 export const seReminderText = seHelpText;
 
-// The bot's line when a challenge runs out unanswered (StreamElements can't post on its own, so only the bot says it).
+// The bot's line when a challenge runs out unanswered.
 export function seExpiredText({
   a = "someone",
   b = "someone",
@@ -471,7 +320,7 @@ export function seReplyText(o: {
   /** The state after the command. */
   state: GameState;
   actorId: string;
-  /** The SE action (challenge, accept...). */
+  /** The command (challenge, accept...). */
   action: string;
   target: string;
   origin: string;

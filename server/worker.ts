@@ -37,7 +37,6 @@ import {
   sendChatMessages,
   twitchUserId,
 } from "./eventsub.ts";
-import { handleStreamElements, seCommandLines, seHelpText, SE_SUBSCRIPTION_ID } from "./streamelements.ts";
 import {
   channelState,
   isOn,
@@ -55,7 +54,6 @@ import { writeLimit } from "./ratelimit.ts";
 import { bodyJson, httpError, json, postJson } from "./http.ts";
 import type { Env } from "./env.ts";
 import type { Access, TwitchUser } from "./auth.ts";
-import type { SeSettings } from "./channel.ts";
 import type { ChatStatus } from "./game.ts";
 export { ChannelRoom, AuthStore };
 import type { JsonObject } from "./parse.ts";
@@ -65,7 +63,6 @@ import type { HttpError } from "./http.ts";
 type CatalogEntry = { id: string; owner?: string; [field: string]: unknown };
 type BoardRow = { displayName: string; username: string; elo: number; avatar: string; wins: number; losses: number };
 type SavedLook = { avatar?: unknown; color?: unknown; defaultAbility?: unknown; lastSeen?: unknown } | null;
-type AdminReply = { streamelements?: Partial<SeSettings> | null; [field: string]: unknown };
 type Fighter = { channel: string; avatar: string; color: unknown; defaultAbility: unknown; lastSeen: number };
 type PickerData = {
   channels: {
@@ -192,18 +189,6 @@ async function chatAction(
 ): Promise<Response> {
   const room = (path: string, body?: JsonObject) => internal(null, env, channel, path, body);
   const current = await (await room("/chat")).json<ChatStatus>();
-  if (action === "connectChat" && env.SE_ONLY === "1")
-    throw httpError("This site uses StreamElements for chat. Choose Use StreamElements.", 400);
-  if (action === "useStreamElements") {
-    if (current.subscriptionId && current.subscriptionId !== SE_SUBSCRIPTION_ID)
-      await disconnectChat(env, { subscriptionId: current.subscriptionId, url });
-    return room("/chat", {
-      action: "connected",
-      subscriptionId: SE_SUBSCRIPTION_ID,
-      status: "enabled",
-      createdAt: Date.now(),
-    });
-  }
   if (action === "disconnectChat") {
     await disconnectChat(env, { subscriptionId: current.subscriptionId, url });
     return room("/chat", { action: "disconnected", reason: "disconnected" });
@@ -292,21 +277,6 @@ function seoFile(url: URL, path: string): Response {
     return text("User-agent: *\nDisallow: /\n", "text/plain");
   const sitemap = main ? `\nSitemap: ${url.origin}/sitemap.xml\n` : "";
   return text(`User-agent: *\nDisallow: /api/\nDisallow: /auth/\n${sitemap}`, "text/plain");
-}
-// Admin-only view of the StreamElements setup: the key and the paste-ready command replies.
-function seView(env: Env, url: URL, channel: string, se: Partial<SeSettings> | null | undefined) {
-  if (!se?.secret) return null;
-  const origin = siteOrigin(env, url, channel);
-  return {
-    key: se.secret,
-    origin,
-    lastCommandAt: se.lastCommandAt || 0,
-    rejectedAt: se.rejectedAt || 0,
-    seen: se.seen || {},
-    duelModuleOff: !!se.duelModuleOff,
-    commands: seCommandLines(origin, channel, se.secret),
-    timerText: seHelpText({ origin, channel }),
-  };
 }
 // Test site only: DEV_TOOLS_TOKEN is declared only by `cf deploy --mode test`, and only the test secrets file holds it
 // (cf deploy uploads every key in the file, declared or not), so production has no token to match.
@@ -497,21 +467,6 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
               });
               await rooms(r.channel, "/bot-sent", postJson({ results }));
             })().catch((e) => console.warn("redemption follow-up failed", e?.message)),
-          ),
-      });
-    }
-    // StreamElements custom commands ($(customapi ...)): GET with the channel's key, answered with one chat line.
-    if (path.startsWith("/api/se/")) {
-      if (!env.INTERNAL_SECRET) return new Response("PixFray is not configured", { status: 503 });
-      return await handleStreamElements(request, env, {
-        url,
-        origin: siteOrigin(env, url, path.split("/")[3] || ""),
-        channelState: (channel) => channelState(env, channel),
-        roomFetch: rooms,
-        // StreamElements took over from a Twitch EventSub subscription: delete it so Twitch stops sending chat.
-        dropSubscription: (subscriptionId) =>
-          ctx?.waitUntil?.(
-            disconnectChat(env, { subscriptionId, url }).catch((e) => console.warn("eventsub drop failed", e?.message)),
           ),
       });
     }
@@ -735,10 +690,10 @@ async function admin(a: RouteArgs): Promise<Response> {
   return a.request.method === "GET" ? adminView(a, roles) : adminAction(a, roles, a.user!);
 }
 
-async function adminView({ request, env, url, channel, state }: RouteArgs, roles: Access): Promise<Response> {
+async function adminView({ request, env, channel, state }: RouteArgs, roles: Access): Promise<Response> {
   const r = await internal(request, env, channel, "/admin");
   if (!r.ok) return r;
-  const data = await r.json<AdminReply>();
+  const data = await r.json<JsonObject>();
   // modsReady: the broadcaster's token is stored, so moderators can be checked and open this page too.
   // modsLapsed: mod access was connected once (modsconnected:<login>, never expires) but the token has expired since.
   // Viewing this page keeps a stored token alive, and a token seen without its marker (connected before the marker
@@ -762,10 +717,8 @@ async function adminView({ request, env, url, channel, state }: RouteArgs, roles
   const bot = env.CHAT_BOT === "1" ? await record<{ login?: string } | null>(env, "bot:twitch") : null;
   return json({
     ...data,
-    streamelements: seView(env, url, channel, data.streamelements),
     access: roles,
     checkinTestAllowed: channel === site.defaultChannel,
-    seOnly: env.SE_ONLY === "1",
     chatBot: env.CHAT_BOT === "1" ? { login: bot?.login || "", debug: env.BOT_DEBUG === "1" } : null,
     modsReady,
     modsLapsed,
@@ -796,7 +749,6 @@ async function adminAction(
   // Can't be undone, or moves chat away from another site: the broadcaster or the owner, never a mod.
   const only =
     (data.action === "resetAllRanks" && "reset all ranks") ||
-    (data.action === "rotateSeKey" && "make a new StreamElements key") ||
     (data.takeover === true && "move chat from another site") ||
     ((data.action === "createPointReward" || data.action === "deletePointReward") && "change channel point rewards");
   if (only && !roles.owner && !roles.broadcaster)
@@ -804,12 +756,6 @@ async function adminAction(
   const parsed = parseAdminBody(data);
   if (!parsed.ok) return json({ ok: false, reason: parsed.error, error: parsed.error }, 400);
   const { action, takeover, value } = parsed.value;
-  if (action === "rotateSeKey" || action === "setDuelModuleOff") {
-    const r = await room("/se-admin", postJson({ action, value }));
-    const out = await r.json<AdminReply>();
-    if (!r.ok) return json(out, r.status);
-    return json({ ok: true, streamelements: seView(env, url, channel, out.streamelements) });
-  }
   // Check-in test mode: !checkin answers while offline for 15 minutes, saving nothing. Any mod can turn it on or off,
   // on the site's own channel only, so a test never reaches another streamer's chat.
   if (action === "checkinTest") {
@@ -820,9 +766,9 @@ async function adminAction(
   }
   if (action === "createPointReward" || action === "deletePointReward")
     return pointsAction(env, url, channel, action, parsed.value.payload, actor);
-  if (action === "connectChat" && env.CHAT_BOT !== "1" && (channel !== site.defaultChannel || env.SE_ONLY === "1"))
-    return json({ error: "This channel uses StreamElements for chat. Choose Use StreamElements." }, 400);
-  if (action === "connectChat" || action === "disconnectChat" || action === "useStreamElements")
+  if (action === "connectChat" && env.CHAT_BOT !== "1" && channel !== site.defaultChannel)
+    return json({ error: "This channel needs the PixFray chat bot for chat." }, 400);
+  if (action === "connectChat" || action === "disconnectChat")
     return chatAction(env, url, channel, action, { takeover });
   return internal(request, env, channel, "/admin", { ...parsed.value.fields, actorId: user.id, actorName: actor });
 }

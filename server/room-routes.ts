@@ -18,7 +18,7 @@ import {
   MAX_BUILDS,
   slotPrice,
 } from "./cosmetics.ts";
-import { seKeyHash, seReplyText } from "./streamelements.ts";
+import { seReplyText } from "./replies.ts";
 import {
   isObject,
   parseBotSent,
@@ -28,7 +28,6 @@ import {
   parseRoomAdminBody,
   parseRoomDevLive,
   parseRoomEventsub,
-  parseSeAdmin,
 } from "./parse.ts";
 import type { DevAccount, Parsed, ProfileInput } from "./parse.ts";
 import type { AdminEvent, Cosmetics, GameEvent, GameState, Player } from "./model.ts";
@@ -56,7 +55,6 @@ import {
   noteBotSent,
   processChatMessage,
   QUICK_COMMANDS,
-  streamElements,
 } from "./room-bot.ts";
 import {
   builds,
@@ -96,7 +94,6 @@ const EXPORT_TABLES = [
   "game_state",
   "profiles",
   "config_history",
-  "se_settings",
   "custom_characters",
   "builds",
   "streams",
@@ -218,7 +215,6 @@ const ROUTES: { [route: string]: Handler } = {
       chatStatus: chatStatus(state),
       history,
       customUsage: customUsage(room),
-      streamelements: room.seSettings(),
       overlays: room.ctx.getWebSockets("overlay").length,
       checkinTest: checkinTest(room),
       botCommands: botCommands(room),
@@ -331,24 +327,6 @@ const ROUTES: { [route: string]: Handler } = {
   "POST /eventsub": parsed(parseRoomEventsub, (room, { url, channel }, msg) =>
     room.eventsub(channel, msg, url.searchParams.get("origin") || ""),
   ),
-  // StreamElements custom commands, forwarded by the Worker from GET /api/se/<channel>/<action>.
-  "POST /se": withBody(async (room, { url, channel }, body) => {
-    const res = await streamElements(room, channel, body, url.searchParams.get("origin") || "");
-    const secret = room.seSettings()?.secret;
-    if (secret) res.headers.set("X-Se-Key", await seKeyHash(secret));
-    return res;
-  }),
-  "POST /se-admin": parsed(parseSeAdmin, (room, _ctx, body) => {
-    if (body.action === "rotateSeKey") {
-      room.writeSeSettings(randomHex());
-      room.ctx.storage.sql.exec(
-        "UPDATE se_settings SET last_command_at = 0, rejected_at = 0, seen_json = '{}' WHERE id = 1",
-      ); // a new key starts unheard
-    } else if (body.action === "setDuelModuleOff") {
-      room.ctx.storage.sql.exec("UPDATE se_settings SET duel_module_off = ? WHERE id = 1", body.value ? 1 : 0);
-    } else return json({ error: "unknown StreamElements action" }, 400);
-    return json({ ok: true, streamelements: room.seSettings() });
-  }),
   // Check-in test mode (mods, via /api/admin action checkinTest): {on:true} for CHECKIN_TEST_MS, {on:false} ends it.
   "POST /checkin-test": parsed(parseCheckinTest, (room, _ctx, body) => {
     if (body.on)
@@ -544,7 +522,7 @@ const ADMIN_PAYLOADS: {
   },
 };
 
-// Test site: the reply is the line a StreamElements bot would post.
+// Test site: the reply is the line the PixFray bot would post.
 async function devChat(room: ChannelRoom, { channel }: Ctx, body: DevAccount): Promise<Response> {
   const { userId, username, displayName, text: line } = body;
   const now = Date.now(),

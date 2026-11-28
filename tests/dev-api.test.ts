@@ -228,8 +228,8 @@ test("diagnostics keeps the contract shape and reports integrations and usage", 
   assert.deepEqual(Object.keys(w).slice(0, 3), ["version", "twitchConfigured", "productionEnabled"]);
   assert.deepEqual([w.productionEnabled, w.deployedVersion.id], [false, "v-1"]);
   assert.deepEqual(
-    [room.channel, room.chat.connected, room.chatStatus.status, room.paused, room.sockets, room.seLastCommandAt],
-    ["nesszerra", false, "disconnected", true, { live: 0 }, 0],
+    [room.channel, room.chat.connected, room.chatStatus.status, room.paused, room.sockets],
+    ["nesszerra", false, "disconnected", true, { live: 0 }],
   );
   assert.deepEqual(
     [integrations.github.configured, integrations.cloudflare.configured, r.body.usage.configured],
@@ -251,11 +251,8 @@ test("channels lists the registry without reading any room, and progress answers
   assert.equal(r.status, 200);
   assert.deepEqual(Object.keys(r.body.progress).sort(), [...list.body.builtin].sort());
   const p = r.body.progress.nesszerra;
-  assert.equal(
-    Object.keys(p).sort().join(" "),
-    "commands commandsWorking duelCommands duelModuleOff lastChatAt lastCommandAt overlays players rejectedAt source",
-  );
-  assert.deepEqual([p.overlays, p.source, p.commands, p.commandsWorking], [0, "", 14, 0]);
+  assert.equal(Object.keys(p).sort().join(" "), "lastChatAt overlays players source");
+  assert.deepEqual([p.overlays, p.source], [0, ""]);
 });
 
 test("progress covers more than 40 channels across batched calls, 40 room reads at most per call", async () => {
@@ -285,7 +282,7 @@ test("progress covers more than 40 channels across batched calls, 40 room reads 
     Object.assign(seen, r.body.progress);
   }
   assert.deepEqual(Object.keys(seen).sort(), [...on].sort());
-  assert.equal(seen.streamer_050.commands, 14);
+  assert.equal(seen.streamer_050.overlays, 0);
 });
 
 test("progress validates logins: required, at most 40, only channels that are on", async () => {
@@ -315,13 +312,11 @@ test("progress validates logins: required, at most 40, only channels that are on
   assert.equal((await post(f, "progress?logins=nesszerra", {}, owner)).status, 405);
 });
 
-test("export downloads one room as JSON: fighters, ranks, config, history, characters, command names, no key", async () => {
+test("export downloads one room as JSON: fighters, ranks, config, history, characters, no secrets", async () => {
   const f = environment(),
     owner = await f.owner(),
     room = f.room("nesszerra"),
     sql = room.ctx.storage.sql;
-  const secret = room.seSettings().secret;
-  assert.match(secret, /^[a-f0-9]{16,}$/);
   addFighter(room, "11", "fighter1", [1234, 9, 3, 5]);
   addFighter(room, "12", "fighter2", [900, 1, 8, 6], "heal");
   sql.exec(
@@ -384,8 +379,7 @@ test("export downloads one room as JSON: fighters, ranks, config, history, chara
     { id: "c-orc-abc123", meta: { label: "Orc", fps: 8 }, bytes: 4, createdBy: "11", createdAt: 99 },
   ]);
   assert.equal("atlas" in data.customCharacters[0], false);
-  assert.deepEqual(Object.keys(data.streamelements), ["commandNames"]);
-  assert.ok(Object.keys(data.streamelements.commandNames).length >= 6);
+  assert.equal("streamelements" in data, false, "no StreamElements block");
   assert.deepEqual(data.counts, {
     profiles: 2,
     configVersions: 2,
@@ -396,7 +390,6 @@ test("export downloads one room as JSON: fighters, ranks, config, history, chara
   });
   assert.deepEqual(data.purchases, [{ userId: "11", kind: "title", itemId: "legend", price: 50, boughtAt: 7 }]);
   assert.deepEqual(data.builds, [{ userId: "11", slot: 0, data: { title: "" } }]);
-  assert.ok(!text.includes(secret), "the StreamElements key is not exported");
   assert.doesNotMatch(text, /secret|subscriptionId|token/i);
 });
 
@@ -485,15 +478,6 @@ test("restore refuses times outside the 30-day window, unknown channels, and loc
   const body = { channel: "nesszerra", at: now - day };
   const cross = await call(f.env, "/api/dev/restore", "POST", body, owner, { Origin: "https://evil.example" });
   assert.equal(cross.status, 403);
-});
-
-test("export does not create a StreamElements key or change the room", async () => {
-  const f = environment(),
-    sql = f.room("miolafff").ctx.storage.sql,
-    count = () => sql.exec("SELECT COUNT(*) AS n FROM se_settings").toArray()[0].n;
-  assert.equal(count(), 0);
-  const r = await get(f, "export?channel=miolafff", await f.owner());
-  assert.deepEqual([r.status, r.body.profiles.length, count()], [200, 0, 0]);
 });
 
 test("export of an unknown channel is 404, a paused channel still exports, and a target is required", async () => {

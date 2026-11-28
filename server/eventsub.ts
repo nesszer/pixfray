@@ -141,7 +141,7 @@ function slimEvent(ev: JsonObject | null): ChatEvent | null {
 
 // POST /api/eventsub. No session, no same-origin check: the HMAC signature is the authentication.
 // A subscription whose user_id is not the broadcaster reads chat as the PixFray bot: only messages starting with '!' reach
-// the room, which answers commands like the StreamElements route does, and sendChat posts the reply as the bot.
+// the room, which answers commands the way the bot's chat path does, and sendChat posts the reply as the bot.
 // channels: the built-in rooms. findChannel(broadcasterId) names a signed-up channel's room, isEnabled(login) says whether
 // a signed-up channel is on, and botUserId() is the signed-in PixFray bot (which can also be the broadcaster of its own channel).
 export async function handleEventsub(
@@ -411,7 +411,7 @@ export async function disconnectChat(
   env: Env,
   { subscriptionId, url }: { subscriptionId?: string | null; url: URL },
 ): Promise<void> {
-  if (!subscriptionId || /^(local|se)-/.test(subscriptionId) || localTestMode(env, url)) return;
+  if (!subscriptionId || subscriptionId.startsWith("local-") || localTestMode(env, url)) return;
   await deleteSubscription(env, subscriptionId);
 }
 // The bot's chat line, sent with the app token (the bot granted user:write:chat + user:bot, the channel channel:bot).

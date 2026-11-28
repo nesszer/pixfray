@@ -1,28 +1,15 @@
-// Free-plan hardening: StreamElements floods stop in the Worker, owner access survives record expiry, and a lapsed
+// Free-plan hardening: owner access survives record expiry, and a lapsed
 // moderator token is reported as modsLapsed. In-memory AuthStore that also keeps each entry's expiry.
 import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../server/worker.ts";
 import { seal, unseal, isOwner, access } from "../server/auth.ts";
-import { forgetRefused, seKeyHash, WRONG_KEY_TEXT, LOST_TEXT, OFF_TEXT, SE_KEY } from "../server/streamelements.ts";
 import { forgetChannel } from "../server/channels.ts";
 import { asEnv, must, type Loose } from "./fakes.ts";
-import {
-  INTERNAL,
-  ORIGIN,
-  SECRETS,
-  memoryAuth,
-  namespace,
-  realRooms,
-  signIn,
-  sqliteAuth,
-  twitchSignIn,
-} from "./worker-fakes.ts";
+import { INTERNAL, ORIGIN, SECRETS, memoryAuth, namespace, signIn, sqliteAuth, twitchSignIn } from "./worker-fakes.ts";
 import type { StubInit } from "./worker-fakes.ts";
 
-const DAY = 86400000,
-  KEY = "ab".repeat(24),
-  OTHER = "cd".repeat(24);
+const DAY = 86400000;
 const ME = { id: "445610108", login: "nesszerra", displayName: "nesszerra" },
   MOD = { id: "2", login: "viewer", displayName: "V" };
 
@@ -51,156 +38,13 @@ function environment(room = answered) {
   return { env, entries, expires, fetched };
 }
 type Fixture = ReturnType<typeof environment>;
-const se = (f: Fixture, path: string, init?: RequestInit) => worker.fetch(new Request(ORIGIN + path, init), f.env);
-const text = async (r: Response): Promise<[number, string]> => [r.status, await r.text()];
 /** Asserts that `key` expires about `days` days after `before`. */
 function expiresIn(f: Fixture, key: string, before: number, days = 90) {
   const left = must(f.expires.get(key)) - before;
   assert.ok(left > (days - 1) * DAY && left <= days * DAY + 5000, key + " expires in " + left);
 }
 test.beforeEach(() => {
-  forgetRefused();
   forgetChannel();
-});
-
-// ---------- StreamElements: bad requests never reach a room ----------
-test("SE key shape matches how the room generates keys (24 random bytes as hex)", () => {
-  assert.ok(SE_KEY.test(KEY));
-  for (const bad of ["key", "k1", "AB".repeat(24), "ab".repeat(23), "ab".repeat(25), "zz".repeat(24)])
-    assert.equal(SE_KEY.test(bad), false, bad);
-});
-
-test("SE: malformed key, unknown action, unknown or paused channel and wrong method are answered without a room call", async () => {
-  const f = environment(),
-    missing = "PixFray: missing key. Copy the commands again from the admin page.";
-  f.entries.set("channel:oldone", { id: "5", login: "oldone", enabledAt: 1, pausedAt: 2 });
-  const cases: [path: string, answer: [number, string]][] = [
-    ["nesszerra/help", [200, missing]],
-    ["nesszerra/help?k=" + "x".repeat(129), [200, missing]],
-    ...["key", "AB".repeat(24), "ab".repeat(23), "ab".repeat(32)].map((k): [string, [number, string]] => [
-      "nesszerra/help?k=" + k,
-      [200, WRONG_KEY_TEXT],
-    ]),
-    ["nesszerra/attack?k=" + KEY, [200, LOST_TEXT]],
-    ["nesszerra/" + "a".repeat(20) + "?k=" + KEY, [404, "Unknown command"]],
-    ["Not-A-Channel/help?k=" + KEY, [404, "Unknown command"]],
-    ["nobodyhere/help?k=" + KEY, [404, "PixFray is not enabled for this channel"]],
-    ["oldone/help?k=" + KEY, [200, OFF_TEXT]],
-  ];
-  for (const [path, answer] of cases) assert.deepEqual(await text(await se(f, "/api/se/" + path)), answer, path);
-  assert.deepEqual(await text(await se(f, "/api/se/nesszerra/help?k=" + KEY, { method: "POST" })), [405, "Use GET"]);
-  assert.equal(f.fetched.length, 0, "no ChannelRoom request for any of them");
-});
-
-test("SE: malformed keys and bad actions do not even read AuthStore for an unknown channel", async () => {
-  const f = environment();
-  let reads = 0;
-  f.env.AUTH = namespace(async () => (reads++, Response.json(null)));
-  await se(f, "/api/se/randomname/help?k=short");
-  await se(f, "/api/se/randomname/nope?k=" + KEY);
-  assert.equal(reads, 0);
-  assert.equal(f.fetched.length, 0);
-});
-
-test("SE: a valid key still reaches the room unchanged, with the same reply", async () => {
-  const f = environment();
-  const r = await se(f, "/api/se/nesszerra/challenge?k=" + KEY + "&id=7&u=Bob&d=Bob&t=%40alice&m=m1");
-  assert.deepEqual(await text(r), [200, "room answered"]);
-  assert.equal(f.fetched.length, 1);
-  const { channel, path, body } = must(f.fetched[0]);
-  assert.deepEqual([channel, path], ["nesszerra", "/se"]);
-  assert.deepEqual([body.key, body.action, body.username, body.target], [KEY, "challenge", "bob", "alice"]);
-});
-
-test("SE: once the room has sent its key hash, random keys are refused in the Worker; a rotated key gets through within 10 s", async (t) => {
-  let now = Date.parse("2026-10-03T10:00:00Z"),
-    current = KEY;
-  t.mock.method(Date, "now", () => now);
-  const f = environment(async (_, __, init) => {
-    // the Worker's /se call always sends a JSON body
-    const ok = JSON.parse(String(init.body)).key === current;
-    return Response.json(
-      { reply: ok ? "ok" : WRONG_KEY_TEXT },
-      { status: ok ? 200 : 403, headers: { "X-Se-Key": await seKeyHash(current) } },
-    );
-  });
-  const call = (key: string) => se(f, "/api/se/nesszerra/help?k=" + key).then(text);
-  assert.deepEqual(await call(KEY), [200, "ok"]);
-  assert.equal(f.fetched.length, 1);
-  for (let i = 0; i < 20; i++)
-    assert.deepEqual(await call((10 + i).toString(16).repeat(24).slice(0, 48)), [200, WRONG_KEY_TEXT]);
-  assert.equal(f.fetched.length, 2, "one mismatch per 10 s reaches the room; the other random keys stop in the Worker");
-  // the streamer rotates the key: the new one works as soon as the 10 s window passes, and is remembered
-  current = OTHER;
-  now += 10001;
-  assert.deepEqual(await call(OTHER), [200, "ok"]);
-  assert.deepEqual(await call(OTHER), [200, "ok"]);
-  assert.equal(f.fetched.length, 4);
-  assert.deepEqual(await call(KEY), [200, WRONG_KEY_TEXT], "the old key is refused");
-});
-
-test("SE: a refused (channel, key) pair is answered locally for 60 s, then asked again", async (t) => {
-  let now = Date.parse("2026-10-03T10:00:00Z");
-  t.mock.method(Date, "now", () => now);
-  const f = environment(async (_, __, init) =>
-    String(init.body).includes(KEY)
-      ? Response.json({ reply: "ok" })
-      : Response.json({ reply: WRONG_KEY_TEXT }, { status: 403 }),
-  );
-  const call = (key = OTHER, channel = "nesszerra") => se(f, `/api/se/${channel}/help?k=${key}`).then(text);
-  // [the key, the channel, then how many room calls there have been, and why]
-  const steps: [key: string, channel: string, calls: number, why: string][] = [
-    [OTHER, "nesszerra", 1, "the first refusal reaches the room (it records rejected_at)"],
-    ...Array.from({ length: 5 }, (): [string, string, number, string] => [
-      OTHER,
-      "nesszerra",
-      1,
-      "repeats make no room request",
-    ]),
-    ["ef".repeat(24), "nesszerra", 2, "a different key is its own pair"],
-    [OTHER, "miolafff", 3, "so is the same key on another channel"],
-    [KEY, "nesszerra", 4, "the valid key is never cached as refused"],
-    [KEY, "nesszerra", 5, "and asked each time"],
-  ];
-  for (const [key, channel, calls, why] of steps) {
-    const answer = await call(key, channel);
-    assert.deepEqual(answer, [200, key === KEY ? "ok" : WRONG_KEY_TEXT], "HTTP 200 so the bot shows it");
-    assert.equal(f.fetched.length, calls, why);
-  }
-  now += 59_000;
-  await call();
-  assert.equal(f.fetched.length, 5, "still remembered after 59 s");
-  now += 2_000;
-  await call();
-  assert.equal(f.fetched.length, 6, "asked again after 60 s");
-});
-
-test("SE with a real room: the first refusal records rejected_at, repeats are served from the cache, the right key works", async () => {
-  const f = environment(realRooms().fetch), // real ChannelRooms on SQLite: the first refusal is recorded
-    room = f.env.ROOMS.get(f.env.ROOMS.idFromName("nesszerra"));
-  const admin = async () =>
-    (
-      await room
-        .fetch("https://room/admin", { headers: { "X-Mini-Internal": INTERNAL, "X-Mini-Channel": "nesszerra" } })
-        .then((r) => r.json<Loose>())
-    ).streamelements; // Loose: the room's admin snapshot, read by field
-  const secret = (await admin()).secret;
-  assert.match(secret, SE_KEY);
-  assert.equal((await admin()).rejectedAt, 0);
-  const wrong = secret === KEY ? OTHER : KEY;
-  const seCalls = () => f.fetched.filter((x) => x.path === "/se").length,
-    before = seCalls();
-  assert.deepEqual(await text(await se(f, "/api/se/nesszerra/help?k=" + wrong)), [200, WRONG_KEY_TEXT]);
-  assert.ok((await admin()).rejectedAt > 0, 'the admin page can show "old key"');
-  const asked = seCalls();
-  for (let i = 0; i < 4; i++)
-    assert.deepEqual(await text(await se(f, "/api/se/nesszerra/help?k=" + wrong)), [200, WRONG_KEY_TEXT]);
-  assert.equal(seCalls(), asked, "repeats never reach the room");
-  assert.equal(asked - before, 1);
-  const ok = await text(await se(f, "/api/se/nesszerra/help?k=" + secret + "&id=7&u=bob&d=Bob&t=-&m=m1"));
-  assert.equal(ok[0], 200);
-  assert.match(ok[1], /PixFray duels/);
-  assert.ok((await admin()).lastCommandAt > 0);
 });
 
 // ---------- owner access ----------

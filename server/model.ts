@@ -25,8 +25,7 @@ export type AbilityName = "strike" | "heavy" | "heal";
 /** A channel's settings and their defaults (ranges in CONFIG_CHECKS in server/game.ts, docs/CONTRACTS.md §7). */
 export const DEFAULT_CONFIG = {
   enabled: true,
-  // Off = the HP fight (!attack/!strike/!heavy/!heal). StreamElements has no attack commands, so its duels always
-  // settle quickly.
+  // Off = the HP fight (!attack/!strike/!heavy/!heal). Bot commands have no attack words, so bot duels settle quickly.
   quickDuel: true,
   // "off", "top" or "bottom"
   announce: "off",
@@ -171,7 +170,7 @@ export type GameLogEvent = { id: string; type: string; at: number; [field: strin
 export type GameState = {
   channel: string;
   revision: number;
-  /** The chat source (one Twitch EventSub subscription, or StreamElements). */
+  /** The chat source (one Twitch EventSub subscription). */
   chat: {
     connected: boolean;
     /** Last notification. */
@@ -231,7 +230,7 @@ export type CommandEvent = {
   targetProfile?: ProfileInput | null | undefined;
   /** userIds of Twitch accounts younger than NEW_ACCOUNT_MS. */
   newAccounts?: unknown;
-  /** Settle at once even when config.quickDuel is off (StreamElements commands). */
+  /** Settle at once even when config.quickDuel is off (the bot's command path). */
   quick?: unknown;
   /** Numbers in [0, 1) for a quick duel; missing ones come from a hash. */
   rolls?: unknown;

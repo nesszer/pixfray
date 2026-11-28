@@ -6,7 +6,7 @@ import type { Stat } from "./upgrades.ts";
 import { hatPrice, parseRoll, petCatalog, rollLegendary } from "./pets.ts";
 import { buildOf, COSMETIC_KINDS, cosmeticItem, cosmeticPrice, MAX_BUILDS, slotPrice } from "./cosmetics.ts";
 import type { CosmeticKind } from "./cosmetics.ts";
-import type { CheckinReply, GiveReply } from "./streamelements.ts";
+import type { CheckinReply, GiveReply } from "./replies.ts";
 import type { Duel, GameState } from "./model.ts";
 import { errorText, getProfile, getProfileByUsername, MAX_DOLLARS, safeJsonParse } from "./room-shared.ts";
 import type { JsonObject, ProfileTable } from "./room-shared.ts";

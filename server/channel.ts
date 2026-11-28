@@ -12,7 +12,7 @@ import { STATS } from "./upgrades.ts";
 import { ensurePointsSchema } from "./points.ts";
 import { ensurePetSchema } from "./pets.ts";
 import { ensureSpriteSchema } from "./sprites.ts";
-import { SE_ACTIONS, SE_SUBSCRIPTION_ID, seReminderText } from "./streamelements.ts";
+import { seReminderText } from "./replies.ts";
 import type { Duel, GameEvent, GameState, ReduceOutput, Snapshot } from "./model.ts";
 import type { Env } from "./env.ts";
 import {
@@ -21,7 +21,6 @@ import {
   normalizeUsername,
   PROFILE_COLUMNS,
   errorText,
-  randomHex,
   RESULT_RETRY_MS,
   safeJsonParse,
   savedLook,
@@ -34,14 +33,6 @@ import { route } from "./room-routes.ts";
 import { botCommand, checkAccountAge, noteBotSent, postExpired, postResults, processChatMessage } from "./room-bot.ts";
 import { currentStream, payDuels, streamNews, syncPetBoosts } from "./room-economy.ts";
 
-export type SeSettings = {
-  secret: string;
-  lastCommandAt: number;
-  rejectedAt: number;
-  /** When each command (action) last arrived with the right key. */
-  seen: { [action: string]: number };
-  duelModuleOff: boolean;
-};
 type BotStatusRow = {
   id: number;
   heard_at: number;
@@ -91,7 +82,7 @@ function addColumns(sql: SqlStorage, table: string, columns: string[]): void {
 
 function chatCheckDue(state: GameState): number | null {
   const id = state.chat?.subscriptionId;
-  if (!id || id.startsWith("local-") || id === SE_SUBSCRIPTION_ID) return null;
+  if (!id || id.startsWith("local-")) return null;
   return (Number(state.chat.checkedAt) || 0) + (state.chat.connected ? CHAT_CHECK_MS : CHAT_PENDING_CHECK_MS);
 }
 
@@ -195,17 +186,8 @@ export class ChannelRoom extends DurableObject<Env> {
     ensureDeveloperSchema(sql);
     ensureTrackerSchema(sql);
     ensurePointsSchema(sql);
-    sql.exec(
-      "CREATE TABLE IF NOT EXISTS se_settings (id INTEGER PRIMARY KEY CHECK (id = 1), secret TEXT NOT NULL, names TEXT NOT NULL)",
-    );
-    // The last command with the right key and with a wrong one (an old key, or the other site's), per action too,
-    // and the broadcaster's "Duel module is off" tick (nothing can check it for them).
-    addColumns(sql, "se_settings", [
-      int("last_command_at"),
-      int("rejected_at"),
-      "seen_json TEXT NOT NULL DEFAULT '{}'",
-      int("duel_module_off"),
-    ]);
+    // The StreamElements table is retired (chat comes from the PixFray bot only); existing rooms lose it here.
+    sql.exec("DROP TABLE IF EXISTS se_settings");
     this.seenMessages = new Map();
     // Legendary pets ensurePetSchema just rolled: fighters on stage take their rolled boost.
     const stored = rolled.length ? this.readStoredState() : null;
@@ -566,51 +548,10 @@ export class ChannelRoom extends DurableObject<Env> {
     return json({ ok: Boolean(result.result?.ok), reason: String(result.result?.reason || "") });
   }
 
-  seSettings(): SeSettings {
-    const row = this.ctx.storage.sql
-      .exec<{
-        secret: string;
-        last_command_at: number;
-        rejected_at: number;
-        seen_json: string;
-        duel_module_off: number;
-      }>("SELECT secret, last_command_at, rejected_at, seen_json, duel_module_off FROM se_settings WHERE id = 1")
-      .toArray()[0];
-    if (row) {
-      const stored = safeJsonParse<{ [action: string]: unknown }>(row.seen_json, {}),
-        seen: { [action: string]: number } = {};
-      for (const action of SE_ACTIONS) if (Number(stored?.[action]) > 0) seen[action] = Number(stored[action]);
-      return {
-        secret: row.secret,
-        lastCommandAt: Number(row.last_command_at) || 0,
-        rejectedAt: Number(row.rejected_at) || 0,
-        seen,
-        duelModuleOff: row.duel_module_off === 1,
-      };
-    }
-    const secret = randomHex();
-    this.writeSeSettings(secret);
-    return { secret, lastCommandAt: 0, rejectedAt: 0, seen: {}, duelModuleOff: false };
-  }
-
-  // The names column is no longer read (the bot's words are fixed); it is NOT NULL, so a new row stores {}.
-  writeSeSettings(secret: string): void {
-    this.ctx.storage.sql.exec(
-      "INSERT INTO se_settings (id, secret, names) VALUES (1, ?, '{}') ON CONFLICT(id) DO UPDATE SET secret = excluded.secret",
-      secret,
-    );
-  }
-
   // A connected PixFray chat bot (test site, CHAT_BOT=1): an EventSub subscription that reads chat as the bot account.
   botSource(state: GameState): boolean {
     const id = state.chat.subscriptionId;
-    return (
-      this.env?.CHAT_BOT === "1" &&
-      state.chat.connected &&
-      Boolean(id) &&
-      id !== SE_SUBSCRIPTION_ID &&
-      !id.startsWith("local-")
-    );
+    return this.env?.CHAT_BOT === "1" && state.chat.connected && Boolean(id) && !id.startsWith("local-");
   }
 
   botStatus() {

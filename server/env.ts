@@ -19,7 +19,6 @@ export type Env = {
   BOT_LOGIN?: string;
   BOT_DEBUG?: string; // test site only
   MINI_LOCAL_TEST?: string; // cf dev under scripts/test-all.ts only
-  SE_ONLY?: string; // test site: chat comes only from StreamElements
   CHANNEL_NAME?: string;
   GITHUB_TOKEN?: string;
   GITHUB_REPO?: string;
