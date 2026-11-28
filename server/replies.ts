@@ -24,9 +24,9 @@ export const BOT_WORDS = {
   stats: "!stats",
   changelog: "!changelog",
 } as const; // hidden aliases (server/room-bot.ts BOT_ALIASES) still answer: !challenge, !duel, !top, and !pay for give
-export const SE_ACTIONS: string[] = Object.keys(BOT_WORDS); // quick duels need no attack commands
-export type SeAction = keyof typeof BOT_WORDS;
-const seName = (action: SeAction): string => BOT_WORDS[action];
+export const BOT_ACTIONS: string[] = Object.keys(BOT_WORDS); // quick duels need no attack commands
+export type BotAction = keyof typeof BOT_WORDS;
+const seName = (action: BotAction): string => BOT_WORDS[action];
 const MISSED_TEXT = "That move didn't land. Try again in a moment!";
 const MAX_REPLY = 380; // the longest reply the chat line takes
 

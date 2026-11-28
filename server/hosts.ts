@@ -7,7 +7,7 @@ type HostEnv = Pick<Env, "CHANNEL_ORIGINS" | "PUBLIC_ORIGIN">;
 // Channel domains serve only the channel configured for each domain.
 // CHANNEL_ORIGINS is JSON {channel: origin}. On such a domain the viewer and mod pages open that channel, and pages
 // for any other channel move to PUBLIC_ORIGIN (the main site). The API, the overlay and the assets answer on every
-// domain, so older OBS and StreamElements links keep working.
+// domain, so older OBS links keep working.
 // Anything but a JSON object of URLs is no channel domains.
 export function channelOrigins(env: Pick<Env, "CHANNEL_ORIGINS">): Record<string, string> {
   const origins = parseChannelOrigins(env.CHANNEL_ORIGINS || "{}");

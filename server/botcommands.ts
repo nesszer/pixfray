@@ -1,5 +1,5 @@
 // The bot's own text commands (admin page, Chat commands). A reply may use ${user}, ${touser} (the @name after the
-// command, else ${user}), ${count name} (adds 1 and shows it) and ${getcount name}; $(...) works the same, as in SE.
+// command, else ${user}), ${count name} (adds 1 and shows it) and ${getcount name}; $(...) works the same.
 
 export const MAX_BOT_COMMANDS = 50;
 export const MAX_COMMAND_REPLY = 400;

@@ -19,7 +19,7 @@ import {
 } from "./botcommands.ts";
 import {
   BOT_WORDS,
-  SE_ACTIONS,
+  BOT_ACTIONS,
   seAmount,
   seChangelogText,
   seCheckinText,
@@ -37,7 +37,7 @@ import {
   seTopText,
   seWalletText,
 } from "./replies.ts";
-import type { SeAction } from "./replies.ts";
+import type { BotAction } from "./replies.ts";
 import type { ChatEvent, GameEvent, GameResult, GameState, ReduceOutput, SendResult } from "./model.ts";
 import {
   boardOrder,
@@ -298,7 +298,7 @@ export async function botCommand(
     .split(/\s+/);
   const first = (words[0] || "").toLowerCase();
   // "!pay" stays an alias of !give.
-  let action = SE_ACTIONS.find((a) => BOT_WORDS[a as SeAction] === first) || (first === "!pay" ? "give" : "");
+  let action = BOT_ACTIONS.find((a) => BOT_WORDS[a as BotAction] === first) || (first === "!pay" ? "give" : "");
   const custom =
     action || !first.startsWith("!")
       ? null
@@ -556,7 +556,7 @@ async function botDebug(
     });
     const ok = Boolean(out.reply) && want.includes(out.reason);
     const label =
-      String(BOT_WORDS[action as SeAction] || action).replace(/^!/, "") +
+      String(BOT_WORDS[action as BotAction] || action).replace(/^!/, "") +
       (aimed ? " @" + aimed : "") +
       (who === "O" ? " by " + opponent.username : "");
     results.push({ label, action, ok, reason: out.reason, want });
@@ -593,7 +593,7 @@ export async function runCommand(
   source: { kind: string; subscriptionId: string; botPlays?: boolean },
 ): Promise<CommandReply> {
   // includes() is true only for one of those strings
-  const action = SE_ACTIONS.includes(input.action as string) ? (input.action as string) : "";
+  const action = BOT_ACTIONS.includes(input.action as string) ? (input.action as string) : "";
   const userId = validUserId(input.userId);
   const username = normalizeUsername(input.username);
   const target = normalizeUsername(input.target);

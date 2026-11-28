@@ -3,9 +3,8 @@
 This guide is for a streamer adding PixFray to their Twitch channel. After you sign in (step 1),
 steps 2 to 4 below match the three steps of **Stream setup** on the mod controls page
 (`/admin/?channel=<you>#chat`), in the same order and under the same titles. pixfray.xyz answers
-chat with its own bot account, `pixfray`; channels that still take chat from StreamElements see
-the StreamElements steps instead (see "Channels that use StreamElements" below). Each step holds its own buttons and turns Done by itself once it
-works. Setup takes about 10 minutes.
+chat with its own bot account, `pixfray`. Each step holds its own buttons and turns Done by itself
+once it works. Setup takes about 10 minutes.
 
 ## 1. Sign in on /start
 
@@ -47,8 +46,6 @@ turns Done once chat is connected.
 - Type `!fray` to test. The bot answers 14 commands: `!fight`, `!accept`, `!decline`,
   `!rematch`, `!checkin`, `!wallet`, `!pay`, `!pet`, `!stats`, `!elo`, `!ranks`, `!fray`, `!look` and `!changelog`. The
   **Chat commands** section below the checklist adds your own text commands.
-- If StreamElements is also in your chat, turn off its Duel module (Chat bot, then Modules), or
-  its `!duel` and `!accept` answer next to PixFray.
 
 A moderator, or the site owner looking at your channel, sees **Connect chat** instead. It works
 once you allowed the bot or made it a moderator.
@@ -85,7 +82,7 @@ On channels that use the PixFray bot, you and your mods can also review from cha
 lists who is waiting, `!charac approve @name` approves (add a new name after it to rename the
 sprite, for example `!charac approve @name Iron Knight`), `!charac reject @name` turns it down
 and `!charac remove @name` takes an approved sprite away. Chat shows no link to the picture, so
-check it on the Characters tab first. StreamElements channels don't get this command.
+check it on the Characters tab first.
 
 ## 6. Channel point rewards (optional)
 
@@ -112,53 +109,6 @@ latest 20. If a line says Twitch's request queue wasn't updated, the redemption 
 Twitch's queue: refund or complete it there. If Twitch stops letting PixFray manage the rewards,
 the page asks you to allow them again.
 
-## Channels that use StreamElements
-
-Channels that set PixFray up before the bot, and sites without a bot (`bot` unset in
-`site.config.js`), take chat from StreamElements custom commands. While StreamElements is the chat
-source, the checklist shows the two steps below, and **Add the PixFray bot** becomes an optional
-switch: once the bot connects, StreamElements stops answering PixFray commands.
-
-### Turn off the StreamElements Duel module
-
-StreamElements' own Duel game answers `!duel`, `!accept` and `!deny` at the same time as PixFray.
-In StreamElements go to Chat bot, then Modules, and switch off Duel, or type
-`!module duel disable` in chat. Then tick **I turned off the Duel module**.
-
-### Add the commands to StreamElements
-
-The table in **Add the chat commands to StreamElements** lists 14 commands: `!challenge`, `!fight`, `!decline`,
-`!rematch`, `!checkin`, `!wallet`, `!pay`, `!pet`, `!stats`, `!elo`, `!ranks`, `!fray`, `!look` and `!changelog`. You can rename them first and click **Save names**.
-Keep `!pay` off `!give`: StreamElements' built-in `!givepoints` already answers to `!give`.
-
-The commands run as StreamElements custom commands; Nightbot and Fossabot can't run them.
-
-For each row, in StreamElements go to Chat bot, then Commands, then Custom commands, and click Add
-new command:
-
-- Command name: the name without the `!`.
-- Reply: click **Copy reply** in that row and paste the whole line. The table shows only where the
-  reply points (`/api/se/<you>/challenge?k=…`), so the page is safe to show on stream; the key is
-  only in what Copy reply puts on the clipboard.
-- Advanced settings: set the user and global cooldowns to 0, then click Activate command.
-
-Add commands in the StreamElements dashboard, not with `!command add` in chat: the reply contains
-your channel's key, and chat would show it to everyone. If the key leaks, click **New key** and
-paste the replies again.
-
-The key is the only secret. StreamElements sends the viewer's id and name with each command, so
-anyone who holds your key can send commands as any viewer of your channel. Don't show the copied replies on stream,
-and click **New key** if you think the key has leaked.
-
-Type `!decline` in your chat to test. Each row shows **Working** once its command arrives, and the
-first command switches the channel to StreamElements on its own.
-
-Optional: add a StreamElements timer every 15 to 20 minutes with the text from **Copy timer
-message**, so new viewers learn how to join. PixFray never posts on its own.
-
-Moderators can also rename these commands and tick the Duel module; only you (or the site owner)
-can click **New key**.
-
 ## If something doesn't work
 
 The same answers are under "If something doesn't work" at the bottom of Stream setup.
@@ -170,7 +120,6 @@ The same answers are under "If something doesn't work" at the bottom of Stream s
 - **The bot doesn't answer anything at all:** it may be turned off. Type `!fray on` (broadcaster or
   a mod), or turn on **Bot answers commands** under Rules, Chat bot. `!fray off` turns it off again.
 - **The bot answers only every other command:** type `/mod pixfray` in your chat.
-- **Two bots answer the same command:** the StreamElements Duel module is still on.
 - **A command answers "wrong key":** copy that row's reply again and replace the old one.
 - **The mod page says "Couldn't load the arena":** the controls stay hidden until the arena loads.
   Click **Try again** in a minute.

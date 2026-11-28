@@ -1,5 +1,4 @@
-// Live end-to-end check through real Twitch chat and the channel's bot (the PixFray chat bot where it reads chat,
-// else StreamElements), against the deployed site.
+// Live end-to-end check through real Twitch chat and the channel's bot (the PixFray chat bot), against the deployed site.
 // Two headed Chromes with remote debugging, each signed in to Twitch (and to PixFray with a saved fighter):
 //   A = the broadcaster (LIVE_A_CDP, default :9333), B = a second account (LIVE_B_CDP, default :9334).
 // Both accounts type every command in the channel's popout chat; each bot reply must show in both tabs.
@@ -160,7 +159,7 @@ async function openChat(cdp: string): Promise<Chat> {
 // !: openChat sets both before any step runs; the finally block filters out one that never opened
 let A!: Chat, B!: Chat;
 let BOT = "",
-  REPLY_FROM = "StreamElements"; // set from the channel's state: who answers commands
+  REPLY_FROM = "pixfray"; // the PixFray bot, set once the channel's state shows it
 const other = (who: Chat) => (who === A ? B : A);
 
 // Wait until `page` shows a new line equal to `line` (case-insensitive).
@@ -379,11 +378,10 @@ try {
     );
   note("ok both accounts have a saved fighter");
   const { config, chat } = await (await fetch(`${ORIGIN}/api/state/${CHANNEL}`)).json();
-  if (chat?.bot) {
-    BOT = process.env.LIVE_BOT || "pixfray";
-    REPLY_FROM = BOT;
-  }
-  note(`ok replies come from ${REPLY_FROM}${BOT ? " (the PixFray bot reads chat)" : ""}`);
+  check(chat?.bot, "the channel has no PixFray chat bot; the live check needs one");
+  BOT = process.env.LIVE_BOT || "pixfray";
+  REPLY_FROM = BOT;
+  note(`ok replies come from ${REPLY_FROM} (the PixFray bot reads chat)`);
 
   // A headless overlay with its debug hook, to see who walks in and which duels it plays.
   local = await chromium.launch({ channel: "chrome", headless: true });
@@ -555,11 +553,6 @@ try {
     return expired ? `chat "${expired}"; ${reply}` : reply;
   });
 
-  await step("a malformed key is refused before the room", async () => {
-    const t = await (await fetch(`${ORIGIN}/api/se/${CHANNEL}/elo?k=bad&u=x`)).text();
-    check(/wrong key/.test(t), t);
-  });
-
   await step("Stream setup shows every command working", async () => {
     // Same-origin fetch from a PixFray page in Chrome A, which holds the broadcaster's session.
     const admin = await A.ctx.newPage();
@@ -569,28 +562,16 @@ try {
         (u) => fetch(u).then((r) => (r.ok ? r.json() : { status: r.status })),
         `/api/admin/${CHANNEL}`,
       );
-      if (BOT) {
-        // the bot answers every command: it heard and sent in this run, and nothing failed
-        const s = snap.botStatus;
-        check(s, `admin answered ${snap.status || "without botStatus"} (is Chrome A signed in to PixFray?)`);
-        check(
-          s.heardAt >= runStart && s.sentAt >= runStart,
-          `bot last heard ${new Date(s.heardAt).toISOString()}, last sent ${new Date(s.sentAt).toISOString()}`,
-        );
-        check(!(s.failedAt >= runStart), `a bot reply failed in this run: ${s.failedReason}`);
-        check(!(s.heldAt >= runStart), `the bot held a reply in this run: ${s.heldReason}`);
-        return `bot: ${s.sent} sent, ${s.failed} failed in all`;
-      }
+      // the bot answers every command: it heard and sent in this run, and nothing failed
+      const s = snap.botStatus;
+      check(s, `admin answered ${snap.status || "without botStatus"} (is Chrome A signed in to PixFray?)`);
       check(
-        snap.streamelements,
-        `admin answered ${snap.status || "without streamelements"} (is Chrome A signed in to PixFray?)`,
+        s.heardAt >= runStart && s.sentAt >= runStart,
+        `bot last heard ${new Date(s.heardAt).toISOString()}, last sent ${new Date(s.sentAt).toISOString()}`,
       );
-      const seen = snap.streamelements.seen || {};
-      const stale = ["challenge", "accept", "decline", "rematch", "top", "elo", "help"].filter(
-        (a) => !(Date.now() - (seen[a] || 0) < 3600_000),
-      );
-      check(!stale.length, "not seen in the last hour: " + stale.join(", "));
-      return "all 7 seen";
+      check(!(s.failedAt >= runStart), `a bot reply failed in this run: ${s.failedReason}`);
+      check(!(s.heldAt >= runStart), `the bot held a reply in this run: ${s.heldReason}`);
+      return `bot: ${s.sent} sent, ${s.failed} failed in all`;
     } finally {
       await admin.close();
     }

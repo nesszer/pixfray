@@ -2,7 +2,7 @@
 
 Status (2026-10-07): done; this file is the original plan, kept for history. Current prices and rules
 are in `server/model.ts` (`DEFAULT_CONFIG`) and CONTRACTS.md: shop prices were cut to a third on
-2026-10-06, the give command is `!pay` on StreamElements and `!give` on channels with the PixFray bot, and
+2026-10-06, the give command is `!give` (with `!pay` as a hidden alias), and
 unrated duels (see Risks) pay nothing.
 
 Agreed with the owner on 2026-10-04. Stage 1 (check-ins, streaks, 20/8 caps) and
@@ -19,7 +19,7 @@ and ranks today.
 | Streak | Streams in a row checked in, with 1 free miss per week. Bonus +1 point at 3, 7, 14 and 30. |
 | Upgrade points | One pool from wins (1 each) and check-ins. Cap raised from 10 to 20 total and from 5 to 8 per stat. Respec stays free outside a duel. Still power, guard and luck; no new stats. |
 | Mini Chat dollars | Win a duel $5, lose $3. Mods can gift dollars from the admin page. Check-ins give points, not dollars. |
-| `!pay @name amount` (planned as `!give`; StreamElements' `!givepoints` owns that name) | At most $100 given per stream, only after 5 finished duels, and the streamer can turn it off. |
+| `!give @name amount` (`!pay` is a hidden alias) | At most $100 given per stream, only after 5 finished duels, and the streamer can turn it off. |
 | Pets | Bought with dollars. Collect many, 1 active. Shown next to the fighter on stream. |
 | Builds | 1 build slot free; more cost $200, then $400, up to 5. Each build keeps its own character, recolor, stats, hat, pet, accessory, trail, taunt and title. Every build can spend the full point pool. |
 | Rank reset | Resets Elo and wins only. Dollars, pets, cosmetics and check-in points stay. |
@@ -53,7 +53,7 @@ and ranks today.
 ## Chat commands (new)
 
 `!checkin`, `!wallet` (dollars, points, streak), `!give @name amount` and `!pet` (active pet and
-its boost). On StreamElements channels each one needs its own `!cmd add` line. The admin page lists
+its boost). The admin page lists
 the lines, and the checklist marks each command Working once it has been used.
 
 ## Website
@@ -99,8 +99,6 @@ site first and on prod after the deploy.
 - **Both accounts:** they run `!checkin`, `!wallet`, `!give` (including every limit and refusal)
   and `!pet`. Each bot reply must appear in both chat windows and match the website and the OBS
   frame.
-- **Commands:** I set up the new StreamElements commands by posting the `!cmd add` lines from your
-  main account. I show you the lines first.
 - **When it posts:** only while nesszerra is offline. Check-ins need a live channel, so they are
   tested on the test site with a stubbed "live" answer; the real Twitch live check is tried once,
   with you, during a test stream that you start.
@@ -115,6 +113,5 @@ site first and on prod after the deploy.
   down; they don't stop it. Since 2026-10-07 the same pair gets 5 ranked duels per rolling 24 hours
   (`PAIR_RATED_PER_DAY`) and a Twitch account under 7 days old (`NEW_ACCOUNT_MS`) duels unrated; an unrated
   duel moves no Elo, wins, losses or dollars.
-- **Setup work:** each StreamElements channel has to add 4 new commands.
 - **Twitch live check:** it uses the app token and is cached for 60 s. If Twitch is down,
   `!checkin` says "try again", rather than awarding or refusing the point.

@@ -33,24 +33,21 @@ real Twitch ids, which are numeric.
 ```bash
 node scripts/devtools.ts seed --bots 2
 node scripts/devtools.ts duel a b
-node scripts/devtools.ts duel a b --via se
 node scripts/devtools.ts state
 node scripts/devtools.ts live on
-node scripts/devtools.ts say a "!checkin" --via se
+node scripts/devtools.ts say a "!checkin"
 node scripts/devtools.ts say a "!wallet"
-node scripts/devtools.ts say a "!pay @testbot_b 10" --via se
+node scripts/devtools.ts say a "!pay @testbot_b 10"
 node scripts/devtools.ts gift a 300
 node scripts/devtools.ts style a 200
 node scripts/devtools.ts buy a pet fox
 node scripts/devtools.ts equip a fox
-node scripts/devtools.ts say a "!pet" --via se
+node scripts/devtools.ts say a "!pet"
 node scripts/devtools.ts clean
 ```
 
-- `--via chat` (default) feeds the line through the room the way a Twitch chat message arrives.
-- `--via se` calls the public StreamElements route with the channel's key, exactly like the
-  StreamElements bot does.
-- Both print the reply the StreamElements bot would post.
+- Chat lines always go through the test site's chat route, the way a Twitch chat message arrives.
+  `duel`, `say` and `real-duel` take no `--via` flag.
 - `clean` removes the bots from the arena and deletes their profiles and ranks.
 - `live on` makes `!checkin` see a live stream with a new stream id, so each `live on` is the next
   stream for streaks (`--stream <id>` reuses one). `!pay` needs it too. `live off` answers "not live", and `live real`
@@ -76,11 +73,13 @@ node scripts/devtools.ts real-duel --bot a
 
 - `login`: open the printed twitch.tv/activate link signed in as the alt, then enter the code.
 - `alt-profile`: gives the alt a saved fighter on the test site.
-- `real-duel`: the alt types `!challenge @testbot_a` in chat. The script waits for StreamElements to
-  deliver it to the test site, then testbot_a answers `!fight` through the StreamElements route.
+- `real-duel`: the alt sends `!fight @<bot>` in real Twitch chat. Twitch chat posts only while the
+  channel is offline. The script waits until the challenge reaches the test site, then the bot answers
+  `!accept` through the chat route. Bots cannot type in Twitch chat, so their answers go through the
+  test site route.
 
-This needs the channel's StreamElements commands to point at the test site. If the challenge doesn't
-arrive within 20 seconds, the script stops and says so.
+The test channel needs the PixFray bot turned on, and the alt signed in with `login`. If the challenge
+doesn't arrive within 20 seconds, the script stops and says so.
 
 `chat <message>` sends any single line as the alt.
 

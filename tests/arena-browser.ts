@@ -504,7 +504,7 @@ try {
   await crowd.screenshot({ path: "screenshots/overlay-two-duels-1280.png" });
   await crowd.close();
 
-  // A chat-only viewer with a saved fighter (a StreamElements channel hears of them only through commands) gets the
+  // A chat-only viewer with a saved fighter (a viewer who has only chatted) gets the
   // saved look from /api/looks instead of a random one; lookups are batched and cached, misses included. A failed lookup
   // (the edge rate limit's 429) is retried, not cached as "no saved fighter".
   const lookReads: (string | null)[] = [];
