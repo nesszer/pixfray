@@ -20,22 +20,22 @@ import {
 import {
   BOT_WORDS,
   BOT_ACTIONS,
-  seAmount,
-  seChangelogText,
-  seCheckinText,
-  seCommandText,
-  seEloText,
-  seExpiredText,
-  seGiveText,
-  seHelpText,
-  seLookText,
-  sePetText,
-  seReplyText,
-  seResultText,
-  seStatsText,
-  seTarget,
-  seTopText,
-  seWalletText,
+  chatAmount,
+  chatChangelogText,
+  chatCheckinText,
+  chatCommandText,
+  chatEloText,
+  chatExpiredText,
+  chatGiveText,
+  chatHelpText,
+  chatLookText,
+  chatPetText,
+  chatReplyText,
+  chatResultText,
+  chatStatsText,
+  chatTarget,
+  chatTopText,
+  chatWalletText,
 } from "./replies.ts";
 import type { BotAction } from "./replies.ts";
 import type { ChatEvent, GameEvent, GameResult, GameState, ReduceOutput, SendResult } from "./model.ts";
@@ -149,7 +149,7 @@ export const QUICK_COMMANDS: {
   async checkin(room, { channel, userId, who, origin, now }) {
     const checked = await checkin(room, channel, { userId }, now);
     return {
-      reply: seCheckinText(checked, { who, origin, channel }),
+      reply: chatCheckinText(checked, { who, origin, channel }),
       reason: checked.reason,
       extra: checked.reason === "checked_in" ? { streak: checked.streak, points: checked.points } : {},
       data: checked,
@@ -158,7 +158,7 @@ export const QUICK_COMMANDS: {
   wallet(room, { channel, userId, who, origin }) {
     const w = wallet(room, channel, userId);
     return {
-      reply: seWalletText(w, { who, origin, channel }),
+      reply: chatWalletText(w, { who, origin, channel }),
       reason: w ? "wallet" : "no_fighter",
       data: { wallet: w },
     };
@@ -167,7 +167,7 @@ export const QUICK_COMMANDS: {
     const self = !target || target === username,
       info = petInfo(room, channel, self ? { userId } : { username: target });
     return {
-      reply: sePetText(info, { who, target: self ? "" : target, origin, channel }),
+      reply: chatPetText(info, { who, target: self ? "" : target, origin, channel }),
       reason: info ? (info.pet ? "pet" : "no_pet") : "no_fighter",
       data: { pet: info },
     };
@@ -176,32 +176,32 @@ export const QUICK_COMMANDS: {
     const self = !target || target === username,
       info = statsInfo(room, channel, self ? { userId } : { username: target, asker: userId });
     return {
-      reply: seStatsText(info, { who, target: self ? "" : target, origin, channel }),
+      reply: chatStatsText(info, { who, target: self ? "" : target, origin, channel }),
       reason: info ? "stats" : "no_fighter",
     };
   },
   async give(room, { channel, userId, who, target, amount, origin, now }) {
-    const given = await give(room, channel, { userId, target, amount: seAmount(amount) }, now);
+    const given = await give(room, channel, { userId, target, amount: chatAmount(amount) }, now);
     return {
-      reply: seGiveText(given, { who, target, origin, channel }),
+      reply: chatGiveText(given, { who, target, origin, channel }),
       reason: given.reason,
       extra: given.reason === "given" ? { amount: given.amount } : {},
       data: given,
     };
   },
-  help: (_room, { origin, channel }) => ({ reply: seHelpText({ origin, channel }), reason: "help" }),
-  changelog: (_room, { origin }) => ({ reply: seChangelogText({ origin }), reason: "changelog" }),
+  help: (_room, { origin, channel }) => ({ reply: chatHelpText({ origin, channel }), reason: "help" }),
+  changelog: (_room, { origin }) => ({ reply: chatChangelogText({ origin }), reason: "changelog" }),
   look(room, { channel, userId, who, origin }) {
     const hasFighter = Boolean(getProfile(room, userId, room.readState(channel).config));
-    return { reply: seLookText({ who, hasFighter, origin, channel }), reason: "look" };
+    return { reply: chatLookText({ who, hasFighter, origin, channel }), reason: "look" };
   },
   top: (room, { channel, origin }) => ({
-    reply: seTopText(leaderboard(room, channel).slice(0, 5), { origin, channel }),
+    reply: chatTopText(leaderboard(room, channel).slice(0, 5), { origin, channel }),
     reason: "top",
   }),
   elo(room, { channel, userId, who, target, origin }) {
     const found = eloLookup(room, channel, userId, target);
-    return { reply: seEloText(found, { who, target, origin, channel }), reason: found ? "elo" : "elo_not_found" };
+    return { reply: chatEloText(found, { who, target, origin, channel }), reason: found ? "elo" : "elo_not_found" };
   },
 };
 
@@ -396,7 +396,7 @@ export async function botCommand(
     userId: ev.chatter_user_id,
     username: ev.chatter_user_login,
     displayName: ev.chatter_user_name,
-    target: seTarget(words[1]),
+    target: chatTarget(words[1]),
     targetRaw: words[1] || "",
     ...(action === "give" ? { amount: String(words[2] || "").slice(0, 16) } : {}),
     messageId: String(ev.message_id || msg.messageId || ""),
@@ -529,7 +529,7 @@ async function botDebug(
   }
   const allowed = userId === botId || userId === validUserId(ev.broadcaster_user_id) || ev.mod === true;
   if (!allowed) return ["PixFray debug: only the broadcaster or a mod can run !fray e2e."];
-  const named = seTarget(words[2]);
+  const named = chatTarget(words[2]);
   const opponent = named
     ? getProfileByUsername(room, named, config)
     : userId === botId
@@ -622,7 +622,7 @@ export async function runCommand(
     return { reply, reason };
   };
   const answer = (result: GameResult, state: GameState, actorRegistered = true) =>
-    seReplyText({ result, state, actorId: userId, action, target, origin, now, actorRegistered });
+    chatReplyText({ result, state, actorId: userId, action, target, origin, now, actorRegistered });
   if (!action) return done(`Lost in the arena? Type ${BOT_WORDS.help}`, "unknown_action");
   if (!userId || !username)
     return done(
@@ -653,7 +653,7 @@ export async function runCommand(
       chatter_user_login: username,
       chatter_user_name: String(input.displayName || username).slice(0, 48),
       message_id: messageId,
-      message: { text: seCommandText(action, target) },
+      message: { text: chatCommandText(action, target) },
     },
   };
   await checkAccountAge(room, userId);
@@ -1026,7 +1026,7 @@ function expiredLines(room: ChannelRoom, state: GameState, since: number): strin
     room.expiredSaid.add(e.id);
     // a challenge_expired event names both fighters' ids
     const [a, b] = [name(e.a as string), name(e.b as string)];
-    lines.push(seExpiredText({ a, b, timeoutMs: state.config.challengeTimeoutMs }));
+    lines.push(chatExpiredText({ a, b, timeoutMs: state.config.challengeTimeoutMs }));
   }
   if (room.expiredSaid.size > 200) room.expiredSaid = new Set([...room.expiredSaid].slice(-100));
   return lines;
@@ -1064,7 +1064,7 @@ async function postResultsOnce(room: ChannelRoom, channel: string, now: number):
   for (const d of due) {
     // in reveal order; one that can't go out now stops the rest, so chat keeps the order
     const loser = d.winnerId === d.a ? d.b : d.a;
-    const line = seResultText({
+    const line = chatResultText({
       ...d,
       winner: name(d.winnerId as string), // a completed duel has a winner
       loser: name(loser),

@@ -12,7 +12,7 @@ import { STATS } from "./upgrades.ts";
 import { ensurePointsSchema } from "./points.ts";
 import { ensurePetSchema } from "./pets.ts";
 import { ensureSpriteSchema } from "./sprites.ts";
-import { seReminderText } from "./replies.ts";
+import { chatReminderText } from "./replies.ts";
 import type { Duel, GameEvent, GameState, ReduceOutput, Snapshot } from "./model.ts";
 import type { Env } from "./env.ts";
 import {
@@ -775,7 +775,7 @@ export class ChannelRoom extends DurableObject<Env> {
       const out = await sendChatMessage(this.env, {
         broadcasterId: row.broadcaster_id,
         senderId: row.bot_id,
-        message: seReminderText({ origin: row.origin, channel }),
+        message: chatReminderText({ origin: row.origin, channel }),
       });
       if (out.sent) logRoomEvent(this, "command", "bot reminder sent", { channel, via: "reminder" });
       noteBotSent(this, channel, [out], "reminder");

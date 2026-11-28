@@ -24,7 +24,15 @@ import type {
   ReduceOutput,
   Swing,
 } from "../server/model.ts";
-import { BOT_WORDS, seAmount, seHelpText, seLookText, seReplyText, seResultText, seTarget } from "../server/replies.ts";
+import {
+  BOT_WORDS,
+  chatAmount,
+  chatHelpText,
+  chatLookText,
+  chatReplyText,
+  chatResultText,
+  chatTarget,
+} from "../server/replies.ts";
 import * as u from "../server/upgrades.ts";
 import type { Stats } from "../server/upgrades.ts";
 import { fullStats, must } from "./fakes.ts";
@@ -39,8 +47,8 @@ type ProfileExtra = Omit<ProfileInput, "stats"> & { stats?: Partial<Stats> };
 type QuickResult = GameResult & { swings: Swing[] };
 /** A config as stored before relayLeaseMs was dropped. */
 type LegacyConfig = Config & { relayLeaseMs?: unknown };
-/** seReplyText's options; some tests leave out origin. */
-type SeReplyArgs = Parameters<typeof seReplyText>[0];
+/** chatReplyText's options; some tests leave out origin. */
+type ChatReplyArgs = Parameters<typeof chatReplyText>[0];
 /** A partial expectation: the fields `like` compares. */
 type Want<T> = { [K in keyof T]?: T[K] | undefined };
 
@@ -644,10 +652,10 @@ test("a duel ends in a handful of hits", () => {
   assert.ok(hits <= 4, `took ${hits} hits`);
 });
 
-/** seReplyText for u1 challenging bob, unless `extra` says otherwise. */
-function seReply(state: GameState, result: GameResult, extra: Partial<SeReplyArgs> = {}) {
+/** chatReplyText for u1 challenging bob, unless `extra` says otherwise. */
+function chatReply(state: GameState, result: GameResult, extra: Partial<ChatReplyArgs> = {}) {
   const args = { result, state, actorId: "u1", action: "challenge", target: "bob", ...extra };
-  return seReplyText(args as SeReplyArgs); // no origin unless extra has one: those replies carry no link
+  return chatReplyText(args as ChatReplyArgs); // no origin unless extra has one: those replies carry no link
 }
 
 test("bot words: fixed, !fight challenges, !accept accepts, and the leaderboard word is !ranks", () => {
@@ -657,23 +665,23 @@ test("bot words: fixed, !fight challenges, !accept accepts, and the leaderboard 
   );
 });
 
-test("bot command input: seAmount and seTarget clean the input", () => {
+test("bot command input: chatAmount and chatTarget clean the input", () => {
   const amounts = ["20", "$20", " 7 ", "-", "", "2.5", "-3", "12345678", "ten"];
-  assert.deepEqual(amounts.map(seAmount), [20, 20, 7, null, null, null, null, null, null], "20 or $20 only");
-  for (const raw of ["\u{E0000}", "-", "bad-name"]) assert.equal(seTarget(raw), "", raw);
+  assert.deepEqual(amounts.map(chatAmount), [20, 20, 7, null, null, null, null, null, null], "20 or $20 only");
+  for (const raw of ["\u{E0000}", "-", "bad-name"]) assert.equal(chatTarget(raw), "", raw);
   for (const raw of ["@Bob\u{E0000}", "@bob,", "@@bob", "bob!", "@Bob?", "bob."])
-    assert.equal(seTarget(raw), "bob", raw);
+    assert.equal(chatTarget(raw), "bob", raw);
 });
 
 test("bot replies: the sign-up link names the channel; help and look texts", () => {
   const origin = "https://chat.example";
   for (const channel of ["miolafff", "nesszerra"]) {
-    const reply = seReply(createInitialState(channel), { ok: false, reason: "target_not_found" }, { origin });
+    const reply = chatReply(createInitialState(channel), { ok: false, reason: "target_not_found" }, { origin });
     assert.equal(reply, `@bob has no fighter in the arena yet! Send them to https://chat.example/?channel=${channel}`);
   }
   const again = / Again\? !rematch\. More: !checkin !wallet !ranks !look\. Gear up on the PixFray site$/;
-  assert.match(seHelpText(), again);
-  assert.equal(seLookText({ who: "Alice", hasFighter: true }), "@Alice, change your look on the PixFray site");
+  assert.match(chatHelpText(), again);
+  assert.equal(chatLookText({ who: "Alice", hasFighter: true }), "@Alice, change your look on the PixFray site");
 });
 
 test('"seeing stars" names the knocked-out fighter, not the one who asked', () => {
@@ -683,7 +691,7 @@ test('"seeing stars" names the knocked-out fighter, not the one who asked', () =
     { userId: "u1", username: "alice", displayName: "Alice" } as Player,
     { userId: "u2", username: "bob", displayName: "Bob" } as Player, // as above
   );
-  const reply = (result: Partial<GameResult>) => seReply(state, { ok: false, reason: "respawning", ...result });
+  const reply = (result: Partial<GameResult>) => chatReply(state, { ok: false, reason: "respawning", ...result });
   assert.equal(reply({ userId: "u2" }), "Bob is still seeing stars. Give it a few seconds!");
   assert.equal(reply({}), "Alice is still seeing stars. Give it a few seconds!");
   // Right after a quick duel the knocked-out fighter is the loser, and the stream hasn't shown that yet.
@@ -697,7 +705,7 @@ test('"seeing stars" names the knocked-out fighter, not the one who asked', () =
 test("the bot result line says how the duel was won", () => {
   const base = { winner: "Bean", loser: "Aria", w: { after: 1014, delta: 14 }, l: { after: 989, delta: -11 } };
   const elo = "Bean 1014 Elo (+14), Aria 989 Elo (-11).";
-  const cases: [Partial<Parameters<typeof seResultText>[0]>, string][] = [
+  const cases: [Partial<Parameters<typeof chatResultText>[0]>, string][] = [
     [{}, `Bean beat Aria! ${elo}`],
     [{ flawless: true }, `Bean beat Aria, flawless! ${elo}`],
     [{ decision: "hp" }, `Bean beat Aria on HP! ${elo}`],
@@ -713,7 +721,7 @@ test("the bot result line says how the duel was won", () => {
       "Bean beat Aria! Just for fun (a Twitch account under 7 days old): no Elo or dollars.",
     ],
   ];
-  for (const [extra, text] of cases) assert.equal(seResultText({ ...base, ...extra }), text);
+  for (const [extra, text] of cases) assert.equal(chatResultText({ ...base, ...extra }), text);
 });
 
 // Slot 5 (the blow spread) defaults to 0.5, no spread, so the exact HP below holds; a test can still set it.

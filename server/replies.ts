@@ -26,27 +26,27 @@ export const BOT_WORDS = {
 } as const; // hidden aliases (server/room-bot.ts BOT_ALIASES) still answer: !challenge, !duel, !top, and !pay for give
 export const BOT_ACTIONS: string[] = Object.keys(BOT_WORDS); // quick duels need no attack commands
 export type BotAction = keyof typeof BOT_WORDS;
-const seName = (action: BotAction): string => BOT_WORDS[action];
+const chatName = (action: BotAction): string => BOT_WORDS[action];
 const MISSED_TEXT = "That move didn't land. Try again in a moment!";
 const MAX_REPLY = 380; // the longest reply the chat line takes
 
 // A command's target word -> a Twitch login, or '' ('-' = no argument). Invisible characters chat clients append
 // (U+E0000, U+034F) are stripped first; extra @ and trailing punctuation ("@@bob", "bob!") still mean bob.
 const bare = (text: string): string => stripInvisible(text).replace(/\s/g, "");
-export function seTarget(raw: unknown): string {
+export function chatTarget(raw: unknown): string {
   const m = /^@*([a-z0-9_]{1,25})[,.!?;:]*$/i.exec(bare(String(raw || "")));
   // m[1]! : group 1 is not optional in the regex
   return m ? m[1]!.toLowerCase() : "";
 }
 
 // !give's amount: a whole number of dollars ("20" or "$20"), or null.
-export function seAmount(raw: unknown): number | null {
+export function chatAmount(raw: unknown): number | null {
   const m = /^\$?(\d{1,7})$/.exec(bare(String(raw ?? "")));
   return m ? Number(m[1]) : null;
 }
 
 // Command → the chat text the game parser understands.
-export function seCommandText(action: string, target: string): string {
+export function chatCommandText(action: string, target: string): string {
   const verb = action === "challenge" ? "duel" : action;
   return target ? `!${verb} @${target}` : `!${verb}`;
 }
@@ -67,7 +67,7 @@ const noFighter = (who: string, self: boolean, origin: string, channel: string) 
     : `@${who} has no fighter in the arena yet!${gearUp(origin, channel, "Send them to")}`;
 
 /** What chat lines take: who asked and whom they named, and origin and channel for links. */
-type SeTextOptions = {
+type ChatTextOptions = {
   who?: string | undefined;
   target?: string | undefined;
   origin?: string | undefined;
@@ -75,29 +75,29 @@ type SeTextOptions = {
 };
 
 // !fray: how to join, naming the bot's command words.
-export function seHelpText({ origin = "", channel = "" }: SeTextOptions = {}): string {
-  const n = seName;
+export function chatHelpText({ origin = "", channel = "" }: ChatTextOptions = {}): string {
+  const n = chatName;
   const link = siteLink(origin, channel);
   // The link goes last: Twitch takes punctuation right after a link into it, and the page then can't tell the channel.
   return `PixFray duels: name your rival with ${n("challenge")} @name. They answer ${n("accept")}. Again? ${n("rematch")}. More: ${n("checkin")} ${n("wallet")} ${n("top")} ${n("look")}. Gear up ${link ? "at " + link : "on the PixFray site"}`;
 }
 
 // !changelog: the newest release and a link to every change. The link goes last, as in !fray.
-export function seChangelogText({ origin = "" }: SeTextOptions = {}): string {
+export function chatChangelogText({ origin = "" }: ChatTextOptions = {}): string {
   const { version, name } = LATEST_RELEASE;
   return `PixFray ${version}: ${name}. Every change: ${origin ? origin + "/changelog/" : "the changelog on the PixFray site"}`;
 }
 
 // The bot's timed reminder (config.reminderMin): the !fray line, which already lists the other commands.
-export const seReminderText = seHelpText;
+export const chatReminderText = chatHelpText;
 
 // The bot's line when a challenge runs out unanswered.
-export function seExpiredText({
+export function chatExpiredText({
   a = "someone",
   b = "someone",
   timeoutMs = 30000,
-}: { a?: string | undefined; b?: string | undefined; timeoutMs?: number | undefined } & SeTextOptions = {}): string {
-  return `Challenge expired: @${b} didn't answer ${a} within ${secs(timeoutMs)} s. ${a}, try again with ${seName("challenge")} @${b}`;
+}: { a?: string | undefined; b?: string | undefined; timeoutMs?: number | undefined } & ChatTextOptions = {}): string {
+  return `Challenge expired: @${b} didn't answer ${a} within ${secs(timeoutMs)} s. ${a}, try again with ${chatName("challenge")} @${b}`;
 }
 
 // Why a duel moved no rank (server/game.ts beginDuel), and what it still pays (finishDuel).
@@ -114,7 +114,7 @@ type ResultRating = { after?: number | undefined; delta?: number | undefined } |
 
 // The bot's line once the stream has played a duel (duel.revealAt): who won, how, and both Elo changes. Never earlier, so
 // chat doesn't spoil the stream. On a bot channel this line is the winner announcement (the overlay shows no banner).
-export function seResultText(
+export function chatResultText(
   r: Pick<Duel, "decision" | "flawless" | "unrated" | "lastRanked"> & {
     winner?: string;
     loser?: string;
@@ -136,20 +136,20 @@ export function seResultText(
 }
 
 // !look: a link straight to the Fighter tab, where the sender picks or changes their fighter.
-export function seLookText({
+export function chatLookText({
   who = "",
   hasFighter = false,
   origin = "",
   channel = "",
-}: { hasFighter?: boolean | undefined } & SeTextOptions = {}): string {
+}: { hasFighter?: boolean | undefined } & ChatTextOptions = {}): string {
   const link = siteLink(origin, channel, "#fighter");
   return `@${short(who)}, ${hasFighter ? "change your look" : "pick your fighter"}${link ? " here: " + link : " on the PixFray site"}`;
 }
 
 // !top: the first five of the leaderboard (rows in leaderboard order) on one line.
-export function seTopText(
+export function chatTopText(
   rows: Pick<Player, "displayName" | "username" | "elo">[],
-  { origin = "", channel = "" }: SeTextOptions = {},
+  { origin = "", channel = "" }: ChatTextOptions = {},
 ): string {
   const link = siteLink(origin, channel, "#ranks");
   if (!rows.length) return `The arena has no champions yet!${gearUp(origin, channel)} and win a duel.`;
@@ -165,9 +165,9 @@ export function seTopText(
 
 type ShownFighter = Pick<Player, "displayName" | "username" | "elo" | "wins" | "losses">;
 // !elo [@name]: one fighter's rating and place, or the asker's or target's missing fighter (found = null).
-export function seEloText(
+export function chatEloText(
   found: { profile: ShownFighter; rank: number; total: number } | null,
-  { who = "", target = "", origin = "", channel = "" }: SeTextOptions = {},
+  { who = "", target = "", origin = "", channel = "" }: ChatTextOptions = {},
 ): string {
   if (!found) return noFighter(target || short(who) || "you", !target, origin, channel);
   const { profile: p, rank, total } = found;
@@ -186,9 +186,9 @@ export type CheckinReply = {
   test?: boolean;
 };
 
-export function seCheckinText(
+export function chatCheckinText(
   r: CheckinReply | null | undefined,
-  { who = "", origin = "", channel = "" }: SeTextOptions = {},
+  { who = "", origin = "", channel = "" }: ChatTextOptions = {},
 ): string {
   const me = short(who) || "you";
   switch (r?.reason) {
@@ -214,9 +214,9 @@ export function seCheckinText(
   }
 }
 // !wallet: w = wallet() (server/room-economy.ts), or null (no fighter). Style dollars show only when there are some.
-export function seWalletText(
+export function chatWalletText(
   w: { dollars: number; style?: number; points: number; streak: number } | null | undefined,
-  { who = "", origin = "", channel = "" }: SeTextOptions = {},
+  { who = "", origin = "", channel = "" }: ChatTextOptions = {},
 ): string {
   const me = short(who) || "you";
   if (!w) return noFighter(me, true, origin, channel);
@@ -225,9 +225,9 @@ export function seWalletText(
 }
 
 // !pet [@name]: p = petInfo() -> { name, pet: {label, tier, boost} | null }, or null (no fighter).
-export function sePetText(
+export function chatPetText(
   p: { name: string; pet: { label: string; tier: string; boost: Stats } | null } | null | undefined,
-  { who = "", target = "", origin = "", channel = "" }: SeTextOptions = {},
+  { who = "", target = "", origin = "", channel = "" }: ChatTextOptions = {},
 ): string {
   const me = short(who) || "you";
   if (!p) return noFighter(target || me, !target, origin, channel);
@@ -241,9 +241,9 @@ export function sePetText(
 
 // !stats [@name]: "@x: Power 10, Guard 8, Crit 4. 12 points unspent. Pet: +2 power." s = statsInfo(), or null (no
 // fighter). For someone else, `rankedLeft` (ranked duels left between the two this stream; missing: no limit) follows.
-export function seStatsText(
+export function chatStatsText(
   s: { name: string; stats: Stats; unspent: number; petBoost: Stats; rankedLeft?: number | null } | null | undefined,
-  { who = "", target = "", origin = "", channel = "" }: SeTextOptions = {},
+  { who = "", target = "", origin = "", channel = "" }: ChatTextOptions = {},
 ): string {
   const me = short(who) || "you";
   if (!s) return noFighter(target || me, !target, origin, channel);
@@ -271,9 +271,9 @@ export type GiveReply = {
   room?: number;
 };
 
-export function seGiveText(
+export function chatGiveText(
   r: GiveReply | null | undefined,
-  { who = "", target = "", origin = "", channel = "" }: SeTextOptions = {},
+  { who = "", target = "", origin = "", channel = "" }: ChatTextOptions = {},
 ): string {
   const me = short(who) || "you";
   switch (r?.reason) {
@@ -284,7 +284,7 @@ export function seGiveText(
     case "no_fighter":
       return noFighter(me, true, origin, channel);
     case "give_usage":
-      return `Give who, and how much? Type ${seName("give")} @name 10`;
+      return `Give who, and how much? Type ${chatName("give")} @name 10`;
     case "target_not_found":
       return noFighter(target, false, origin, channel);
     case "self_give":
@@ -315,7 +315,7 @@ const nameOf = (state: GameState, id: string) => {
 
 // One short chat line for the bot to post, built from the reducer result and the state after it.
 // actorRegistered: whether the sender has a saved fighter, so a sign-in refusal can say who is missing one.
-export function seReplyText(o: {
+export function chatReplyText(o: {
   result: GameResult;
   /** The state after the command. */
   state: GameState;
@@ -328,7 +328,7 @@ export function seReplyText(o: {
   actorRegistered?: boolean | undefined;
 }): string {
   const { result, state, actorId, action, target, origin, now = Date.now(), actorRegistered = true } = o;
-  const n = seName;
+  const n = chatName;
   const me = nameOf(state, actorId);
   const reason = result?.reason || "";
   if (result?.ok) {

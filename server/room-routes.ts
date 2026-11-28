@@ -18,7 +18,7 @@ import {
   MAX_BUILDS,
   slotPrice,
 } from "./cosmetics.ts";
-import { seReplyText } from "./replies.ts";
+import { chatReplyText } from "./replies.ts";
 import {
   isObject,
   parseBotSent,
@@ -567,7 +567,7 @@ async function devChat(room: ChannelRoom, { channel }: Ctx, body: DevAccount): P
     ...r,
     revision: result.state.revision,
     reply: parsed
-      ? seReplyText({
+      ? chatReplyText({
           result: r,
           state: result.state,
           actorId: userId,
