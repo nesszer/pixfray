@@ -1005,8 +1005,7 @@ export function parseGameCommand(text: unknown): { action: string; target: strin
   if (!match) return null;
   // group 1 is not optional in the regex
   let action = match[1]!.toLowerCase();
-  if (action === "challenge") action = "duel";
-  if (action === "fight") action = "accept";
+  if (action === "challenge" || action === "fight") action = "duel"; // a bare !fight has no target, so it is null below
   const target = match[2] && action !== "rematch" ? normalizeUsername(match[2]) : ""; // !rematch always means the last opponent
   if (action === "duel" && !target) return null;
   return { action, target };

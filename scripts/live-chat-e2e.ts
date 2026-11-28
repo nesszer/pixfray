@@ -262,12 +262,8 @@ async function openChallenge(from: Chat, to: Chat, texts: string[]) {
 }
 
 // Three spellings of a challenge to `to`, so a retry never repeats the text Twitch just saw.
-const spellings = (to: Chat) => [
-  `!challenge @${to.login}`,
-  `!challenge ${to.login}`,
-  `!challenge @${to.login.toUpperCase()}`,
-];
-// The reply to !fight or !decline with nothing pending.
+const spellings = (to: Chat) => [`!fight @${to.login}`, `!fight ${to.login}`, `!fight @${to.login.toUpperCase()}`];
+// The reply to !accept or !decline with nothing pending.
 const nobodyChallenged = (who: Chat) => new RegExp(`^${esc(who.login)}, nobody has challenged you yet`, "i");
 
 const board = async (): Promise<Row[]> => await (await fetch(`${ORIGIN}/api/leaderboard/${CHANNEL}`)).json();
@@ -448,7 +444,7 @@ try {
       say(
         who,
         "!fray",
-        /^PixFray duels: gear up at \S+, then name your rival with !challenge @name\. They answer !fight\. Again\? !rematch\. More: !checkin !wallet !ranks !look$/,
+        /^PixFray duels: gear up at \S+, then name your rival with !fight @name\. They answer !accept\. Again\? !rematch\. More: !checkin !wallet !ranks !look$/,
       ),
     );
     await step(`${who.login}: !elo`, () =>
@@ -473,31 +469,29 @@ try {
   );
 
   // Refusals.
-  await step(`${B.login}: !challenge with no name`, () =>
-    say(B, "!challenge", /^Challenge who\? Name your rival: !challenge @name$/),
+  await step(`${B.login}: !fight with no name`, () =>
+    say(B, "!fight", /^Challenge who\? Name your rival: !fight @name$/),
   );
-  await step(`${A.login}: !challenge themselves`, () =>
-    say(A, `!challenge @${A.login}`, /can't fight your own shadow/),
+  await step(`${A.login}: !fight themselves`, () => say(A, `!fight @${A.login}`, /can't fight your own shadow/));
+  await step(`${A.login}: !fight a viewer with no fighter`, () =>
+    say(A, `!fight @${NOBODY}`, new RegExp(`^@${NOBODY} has no fighter in the arena yet!`)),
   );
-  await step(`${A.login}: !challenge a viewer with no fighter`, () =>
-    say(A, `!challenge @${NOBODY}`, new RegExp(`^@${NOBODY} has no fighter in the arena yet!`)),
-  );
-  await step(`${A.login}: !fight with nothing pending`, () => say(A, "!fight", nobodyChallenged(A)));
+  await step(`${A.login}: !accept with nothing pending`, () => say(A, "!accept", nobodyChallenged(A)));
   await step(`${B.login}: !decline with nothing pending`, () => say(B, "!decline", nobodyChallenged(B)));
 
   // A challenge that is refused every wrong way, then declined.
   await step(`${A.login} challenges twice (busy), ${B.login} names the wrong challenger, then declines`, async () => {
     await openChallenge(A, B, spellings(B));
-    await say(A, `!challenge ${B.login.toUpperCase()}`, /^One of you is already fighting!/);
-    await say(B, `!fight @${NOBODY}`, nobodyChallenged(B));
+    await say(A, `!fight ${B.login.toUpperCase()}`, /^One of you is already fighting!/);
+    await say(B, `!accept @${NOBODY}`, nobodyChallenged(B));
     return say(B, `!decline @${A.login}`, new RegExp(`^${esc(B.login)} backs out of the duel\\.$`, "i"));
   });
 
   // Duel 1: B challenges, A accepts by naming the challenger. Chat gets no result until the stream has shown it.
   // !: the duel 1 step sets it; if it fails first, the steps that read it throw and step() records it
   let first!: { pre: Row[]; since: number; detail: string };
-  await step(`${B.login} challenges, ${A.login} answers !fight @${B.login}, and chat gets no result`, async () => {
-    first = await fight(B, A, spellings(A), `!fight @${B.login}`);
+  await step(`${B.login} challenges, ${A.login} answers !accept @${B.login}, and chat gets no result`, async () => {
+    first = await fight(B, A, spellings(A), `!accept @${B.login}`);
     return first.detail;
   });
   await step(`${B.login}: !elo before the stream shows the fight gives the old Elo`, () => {
@@ -507,28 +501,20 @@ try {
   });
   // Right after the duel the loser may still be knocked out (respawnMs); naming them would give the result away.
   await step("an instant re-challenge names nobody as knocked out", () =>
-    say(
-      A,
-      `!challenge ${B.login}`,
-      /^That fight is still playing on stream\. Give it a few seconds!$|^Rematch in \d+ s/,
-    ),
+    say(A, `!fight ${B.login}`, /^That fight is still playing on stream\. Give it a few seconds!$|^Rematch in \d+ s/),
   );
   await step("a rematch inside the lock is held back", async () => {
     await sleep(config.respawnMs + 1000);
-    return say(A, `!challenge @${B.login}`, /^Rematch in \d+ s! Catch your breath first\.$/);
+    return say(A, `!fight @${B.login}`, /^Rematch in \d+ s! Catch your breath first\.$/);
   });
   await step("duel 1: the board shows the result only after the overlay announced it", () =>
     checkReveal(first.pre, A, B, results, first.since),
   );
 
-  // Duel 2: both name each other, which starts the duel without !fight.
+  // Duel 2: both name each other, which starts the duel without !accept.
   await step(`${A.login} and ${B.login} challenge each other, and chat gets no result`, async () => {
-    const texts = [
-      `!challenge @${B.login.toUpperCase()}`,
-      `!challenge ${B.login.toUpperCase()}`,
-      `!challenge @${B.login}`,
-    ];
-    const { pre, since, detail } = await fight(A, B, texts, `!challenge @${A.login}`);
+    const texts = [`!fight @${B.login.toUpperCase()}`, `!fight ${B.login.toUpperCase()}`, `!fight @${B.login}`];
+    const { pre, since, detail } = await fight(A, B, texts, `!fight @${A.login}`);
     return `${detail}; ${await checkReveal(pre, A, B, results, since)}`;
   });
 
@@ -565,7 +551,7 @@ try {
       }
       check(expired, "the bot never said the challenge expired");
     }
-    const reply = await say(B, "!fight", nobodyChallenged(B));
+    const reply = await say(B, "!accept", nobodyChallenged(B));
     return expired ? `chat "${expired}"; ${reply}` : reply;
   });
 

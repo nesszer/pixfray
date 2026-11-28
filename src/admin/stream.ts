@@ -328,7 +328,7 @@ function renderBotStep(done: boolean | undefined) {
   if (broadcasterHere()) {
     detail(
       "check-bot",
-      `The bot (${login}) reads your chat and answers !challenge, !fight and the other commands. ` +
+      `The bot (${login}) reads your chat and answers !fight, !accept and the other commands. ` +
         `Twitch asks you to allow it, then press Connect chat here.${se}`,
     );
     actions.replaceChildren(

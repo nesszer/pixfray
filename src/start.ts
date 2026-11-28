@@ -87,7 +87,7 @@ show(
 if (error) history.replaceState(null, "", location.pathname);
 
 // The setup steps scroll past a scene that shows each one: the overlay framed as an OBS source, a bot reply in chat,
-// !challenge and !fight starting a duel, then the ranking pillars. The middle of the window picks the step.
+// !fight and !accept starting a duel, then the ranking pillars. The middle of the window picks the step.
 const steps = [...document.querySelectorAll(".story .step-grid > li")],
   cap = $("#story-cap");
 const CAPS = [
@@ -95,7 +95,7 @@ const CAPS = [
   BOT
     ? "The PixFray bot answers duel commands in your chat."
     : "With the Duel module off, PixFray's bot is the only one that answers.",
-  "!challenge and !fight start the duel on stream.",
+  "!fight and !accept start the duel on stream.",
   "Every win climbs the ranks your mods look after.",
 ];
 const KEYS = [2, 7, 12, 17].map((f) => f / 19); // 20 frames, 5 per step; each step settles on its middle frame

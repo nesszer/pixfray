@@ -286,7 +286,7 @@ def build():
     body = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" role="img" '
         f'aria-labelledby="t d"><title id="t">PixFray</title>'
-        f'<desc id="d">A knight types !challenge @ninja, the ninja answers !fight, and the two pixel fighters duel: '
+        f'<desc id="d">A knight types !fight @ninja, the ninja answers !accept, and the two pixel fighters duel: '
         f'hits of 34 and crits of 50 drain their health bars until the ninja is knocked out and the knight wins 12 Elo.</desc>',
         f'<clipPath id="frame"><rect width="{W}" height="{H}" rx="6"/></clipPath><g clip-path="url(#frame)">',
         f'<rect width="{W}" height="{H}" fill="{BG}"/>',
@@ -295,8 +295,8 @@ def build():
         hp_bar('KNIGHT', 60, False, hits_on['knight']),
         hp_bar('NINJA', W - 360, True, hits_on['ninja']),
         floor(),
-        bubble('!CHALLENGE @NINJA', K_START, 150, 1, 15),
-        bubble('!FIGHT', N_START, 150, 9, 17),
+        bubble('!FIGHT @NINJA', K_START, 150, 1, 15),
+        bubble('!ACCEPT', N_START, 150, 9, 17),
         fighter('knight', knight_tl, K_START, K_MEET, False, [h for h, _ in hits_on['knight']]),
         fighter('ninja', ninja_tl, N_START, N_MEET, True, [h for h, _ in hits_on['ninja']]),
         *pops,

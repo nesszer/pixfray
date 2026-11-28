@@ -273,11 +273,19 @@ export function seResultText(
   );
 }
 
-// A channel on the PixFray bot has no StreamElements in the way, so its give command is !give (unless mods renamed it).
-export const botNames = (names: SeNames): SeNames => ({
-  ...names,
-  give: !names.give || names.give === "!pay" ? "!give" : names.give,
-});
+// A channel on the PixFray bot has no StreamElements in the way, so its words are its own: !give, !fight to challenge
+// and !accept to accept (unless mods renamed them). StreamElements' Duel module owns !accept, so its defaults change here.
+export const botNames = (names: SeNames): SeNames => {
+  const challenge = !names.challenge || names.challenge === DEFAULT_SE_NAMES.challenge ? "!fight" : names.challenge;
+  const accept = !names.accept || names.accept === DEFAULT_SE_NAMES.accept ? "!accept" : names.accept;
+  return {
+    ...names,
+    give: !names.give || names.give === "!pay" ? "!give" : names.give,
+    challenge,
+    // a mod who named challenge !accept leaves accept on its default word, so the two never match
+    accept: accept === challenge ? DEFAULT_SE_NAMES.accept : accept,
+  };
+};
 
 // !look: a link straight to the Fighter tab, where the sender picks or changes their fighter.
 export function seLookText({

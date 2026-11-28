@@ -75,9 +75,9 @@ export function renderSave() {
     next.replaceChildren(
       h("strong", {}, "Saved. Next: "),
       "in " + CHANNEL + "'s chat, type ",
-      h("code", {}, "!challenge @friend"),
+      h("code", {}, "!fight @friend"),
       ". They answer ",
-      h("code", {}, "!fight"),
+      h("code", {}, "!accept"),
       ".",
     );
 }
