@@ -22,9 +22,9 @@ StreamElements retired: the PixFray bot is the only chat source.
   `useStreamElements`, `rotateSeKey` and `setDuelModuleOff` admin actions, and the SE fields of the admin snapshot,
   owner progress and export. `connectChat` on a site without `CHAT_BOT` serves only the default channel.
 - Rooms run `DROP TABLE IF EXISTS se_settings`; old exports and backups with `se_settings` or `streamelements` still
-  import (the keys are ignored).
+  parse (the keys are ignored); no backup is written back into a room.
 - Mod page, owner page, `/start/`, intro and home page lose their SE copy; `devtools --via se` and the SE steps of
-  `scripts/live-chat-e2e.ts` are gone; docs updated (`SELF_HOSTING.md`: self-hosting needs the bot account).
+  `scripts/live-chat-e2e.ts` are gone; docs updated (`SELF_HOSTING.md`: without the bot only the default channel connects chat).
 - The ignored chat-bot logins (streamelements, nightbot, moobot, fossabot) stay, so their lines never start duels.
 
 ## 0.16.1 - 2026-11-28
