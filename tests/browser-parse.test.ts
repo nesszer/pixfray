@@ -194,7 +194,7 @@ const RUN = { createdAt: "2026-10-12", url: "u", title: null, id: 1, branch: nul
 const TARGET = { deployments: [{ createdOn: "x", versions: [] }], versions: [{ id: "v" }] };
 const VERSION = { version: 3, at: 1, note: null };
 const CHANNEL = { login: "bob", pausedAt: null };
-const PROGRESS = { overlays: 1, rejectedAt: 0, lastCommandAt: 0, lastChatAt: 0, commandsWorking: 1, commands: 2 };
+const PROGRESS = { overlays: 1, source: "twitch", lastChatAt: 0 };
 const LOG = { at: 1, source: "chat", message: "hi", context: { a: 1 } };
 const DAY = { day: "2026-10-16", counts: { requests: 40, alarms: 3 } };
 
@@ -283,10 +283,7 @@ test("fighter page: profile, saved builds, purchases, shop, config and the store
 
 test("mod page: the admin answer and live snapshots", () => {
   fits(parseAdmin, ADMIN);
-  for (const [patch, error] of [
-    [{ config: { maxDuels: 3 } }, "admin.config has the wrong type"],
-    [{ streamelements: "on" }, "admin.streamelements has the wrong type"],
-  ] as const)
+  for (const [patch, error] of [[{ config: { maxDuels: 3 } }, "admin.config has the wrong type"]] as const)
     assert.deepEqual(parseAdmin({ ...ADMIN, ...patch }), { ok: false, error });
   // the page reads these loosely (overlays || 0, botStatus?.heardAt), so an answer without them still reads
   fits(parseAdmin, { ...ROOM, history: [{ version: 1 }], botStatus: null });

@@ -1,7 +1,7 @@
-// The Stream setup tab: the chat connection, the PixFray bot's health, StreamElements commands, the setup checklist
+// The Stream setup tab: the chat connection, the PixFray bot's health, the setup checklist
 // and check-in test mode.
 import { errorText, h, $, setStatus, timeAgo, on, busy, button, CHANNEL } from "../ui.ts";
-import type { BotStatus, ChatStatus, Se } from "../parse.ts";
+import type { BotStatus, ChatStatus } from "../parse.ts";
 import site from "../../site.config.js";
 import { S, admin, access, mayBroadcast, broadcasterHere, post, load, selectTab } from "./state.ts";
 
@@ -35,22 +35,18 @@ export function renderChat() {
   if (c.lastRevocationReason)
     parts.push("Last revocation: " + (CHAT_STATUS[c.lastRevocationReason] || c.lastRevocationReason) + ".");
   const bot = a.chatBot;
-  $("#chat-box").hidden = CHANNEL !== site.defaultChannel && !bot; // without the bot, other channels get chat through StreamElements only
+  $("#chat-box").hidden = CHANNEL !== site.defaultChannel && !bot; // without the bot, other channels have no chat to connect
   if (bot)
     parts.push(
       bot.login
-        ? `The PixFray bot (${bot.login}) reads chat and answers commands; StreamElements stays quiet while it's connected. Type /mod ${bot.login} in your chat so it can answer more than one command a second.`
+        ? `The PixFray bot (${bot.login}) reads chat and answers commands. Type /mod ${bot.login} in your chat so it can answer more than one command a second.`
         : "Sign in the PixFray bot account at /auth/login?bot=1, then click Connect chat.",
     );
   if (bot?.login && bot.debug)
     parts.push(
       `Debug: challenge @${bot.login} and it fights back, !fray spar makes it challenge you, and !fray e2e (you or a mod) plays every command once and posts which passed.`,
     );
-  if (a.seOnly)
-    parts.push("This site takes chat from StreamElements only; the first StreamElements command connects it.");
-  else if (!c.connected) parts.push("Duels stay paused until chat is connected.");
-  $("#chat-actions").hidden = !!a.seOnly;
-  if (a.seOnly) $("#owner-chat").hidden = true;
+  if (!c.connected) parts.push("Duels stay paused until chat is connected.");
   $("#chat-text").textContent = parts.join(" ");
   renderBotHealth(bot && c.source === "twitch" ? a.botStatus : null);
   $("#connect-chat").textContent = c.connected ? "Reconnect chat" : "Connect chat";
@@ -122,174 +118,15 @@ on("#connect-chat", (b) => chatAct("connectChat", b));
 on("#summary-connect", (b) => chatAct("connectChat", b, false, $("#summary-status")));
 on("#disconnect-chat", (b) => chatAct("disconnectChat", b));
 
-// ---------- StreamElements ----------
-const SE_LABELS: Record<string, string | undefined> = {
-  challenge: "Challenge @viewer",
-  accept: "Accept a challenge",
-  decline: "Decline a challenge",
-  rematch: "Rematch the last rival",
-  top: "Top 5 by Elo",
-  elo: "Own Elo, or @viewer's",
-  help: "How to play",
-  look: "Link to change your look",
-  pet: "Own pet, or @viewer's",
-  stats: "Own stats, or @viewer's",
-  changelog: "What changed in PixFray",
-  checkin: "Daily check-in",
-  wallet: "Wallet",
-  give: "Give dollars",
-  attack: "Default ability",
-  strike: "Strike",
-  heavy: "Heavy strike",
-  heal: "Heal",
-};
-const seStatus = $("#se-status");
-export function renderSe() {
-  const se = admin().streamelements,
-    c = chatOf();
-  const using = c.connected && c.source === "streamelements";
-  const use = $<HTMLButtonElement>("#use-se");
-  use.textContent = using ? "StreamElements is the chat source" : "Use StreamElements";
-  use.disabled = using || !se;
-  $<HTMLButtonElement>("#copy-timer").disabled = !se;
-  $("#se-setup").hidden = !se; // no key on this site: an empty table and dead buttons only confuse
-  // Test and production each have their own key, so commands copied from the other site never arrive here.
-  const health = $("#se-health");
-  health.hidden = !se;
-  if (!se) return;
-  const host = se.origin ? new URL(se.origin).host : location.host,
-    test = " in chat to test.",
-    decline = se.names?.decline || "!decline";
-  const reached = `No StreamElements command has reached ${host}`;
-  let warn = "",
-    note = "";
-  if (!twitchChat(c) && !se.lastCommandAt && !using)
-    note = `${reached} yet. Add the commands from the table below, then type ${decline}${test}`;
-  else if (using && !se.lastCommandAt)
-    warn =
-      `${reached} with this key yet. If the replies in StreamElements were copied from another site, such as the ` +
-      `test site, copy every reply again from the table below (they point at ${host}), paste them into ` +
-      `StreamElements, then type ${decline}${test}`;
-  else if (se.rejectedAt > se.lastCommandAt)
-    warn =
-      `A StreamElements command arrived ${timeAgo(se.rejectedAt)} with an old key and was refused. ` +
-      "Copy every reply again from the table below and paste it into StreamElements.";
-  else if (se.lastCommandAt) note = `Last StreamElements command reached ${host} ${timeAgo(se.lastCommandAt)}.`;
-  health.hidden = !(warn || note);
-  health.className = warn
-    ? "callout warning small" + (se.rejectedAt > se.lastCommandAt ? " negative" : "")
-    : "small muted";
-  health.textContent = warn || note;
-  const tbody = $("#se-table tbody");
-  if (tbody.dataset.key !== se.key || !tbody.children.length) drawSeTable(se, tbody); // otherwise keep unsaved name edits
-  for (const cell of tbody.querySelectorAll<HTMLElement>("[data-seen]")) {
-    // the selector only matches cells with data-seen
-    const at = se.seen?.[cell.dataset.seen!];
-    cell.replaceChildren(
-      h("span", { class: at ? "badge positive" : "badge" }, at ? "Working · " + timeAgo(at) : "Not used yet"),
-    );
-  }
-}
-function drawSeTable(se: Se, tbody: HTMLElement) {
-  tbody.dataset.key = se.key;
-  tbody.replaceChildren(
-    ...se.commands.map((cmd) => {
-      const label = SE_LABELS[cmd.action] || cmd.action;
-      const input = h("input", {
-        value: cmd.name,
-        name: "se-" + cmd.action,
-        maxLength: 25,
-        spellcheck: "false",
-        "aria-label": "Command name for " + label,
-        "data-action": cmd.action,
-      });
-      // The cell shows where the command points but not the key, so the page is safe to show on stream; Copy reply copies the whole line.
-      const msg = () => `Copied the reply for ${input.value}. Paste it as the response of that StreamElements command.`;
-      const copy = button("Copy reply", () => copyText(cmd.response, seStatus, msg()), {
-        "aria-label": "Copy reply for " + cmd.name,
-      });
-      const preview = cmd.response.replace(/https?:\/\/[^/]+/, "").replace(/\?k=.*$/, "?k=…)");
-      return h(
-        "tr",
-        {},
-        h("td", {}, label),
-        h("td", {}, input),
-        h("td", { "data-seen": cmd.action }),
-        h("td", {}, copy, " ", h("code", { class: "reply-preview" }, preview)),
-      );
-    }),
-  );
-}
-// Copy to the clipboard; when the browser blocks it (no permission, or not focused), show the text in a box to copy by hand.
-async function copyText(text: string, status: Element, done: string) {
-  try {
-    await navigator.clipboard.writeText(text);
-    return setStatus(status, done, "ok");
-  } catch {
-    prompt("Your browser blocked copying. Copy this with Ctrl+C:", text);
-  }
-  setStatus(status, "Your browser blocked copying, so the text opened in a box to copy by hand.", "warning");
-}
-async function seAct(body: Record<string, unknown>, b: HTMLButtonElement, done: string) {
-  const r = await busy(b, () => post(body));
-  if (!r.ok) return setStatus(seStatus, "That didn't work: " + errorText(r), "error");
-  setStatus(seStatus, done, "ok");
-  $("#se-table tbody").dataset.key = "";
-  await load();
-}
-on("#use-se", (b) => {
-  if (
-    twitchChat(chatOf()) &&
-    !confirm(
-      "Switch from Twitch chat to StreamElements? Open duels are not affected, but chat messages without a command stop reaching the arena.",
-    )
-  )
-    return;
-  seAct({ action: "useStreamElements" }, b, "StreamElements is now the chat source. Duels are live.");
-});
-on("#save-se-names", (b) => {
-  const names = Object.fromEntries(
-    [...document.querySelectorAll<HTMLInputElement>("#se-table input")].map((i) => [i.dataset.action, i.value.trim()]),
-  );
-  seAct({ action: "setSeNames", names }, b, "Names saved. Update the command names in StreamElements to match.");
-});
-on("#copy-timer", async () => {
-  const text = S.admin?.streamelements?.timerText;
-  if (text)
-    await copyText(text, seStatus, "Copied the timer message. Paste it as the message of a StreamElements timer.");
-});
-on("#rotate-se", (b) => {
-  if (!confirm("Make a new key? Every StreamElements command stops working until you paste the new replies.")) return;
-  seAct({ action: "rotateSeKey" }, b, "New key made. Copy every reply again into StreamElements.");
-});
-
 // ---------- setup checklist ----------
 // Each step has a live state from /api/admin; the Live tab points at the first unfinished one.
-// Sites with the PixFray bot (chatBot) ask for the bot instead of the StreamElements steps; a channel that still takes
-// chat from StreamElements keeps those steps and gets the bot as an optional switch.
-const DUEL_ACTIONS = ["challenge", "accept", "decline"];
+// The bot step is done once Twitch chat is connected, since the PixFray bot reads it.
 function setupSteps(): { id: string; done: boolean | undefined; optional?: boolean | undefined; next?: string }[] {
   const a = admin(),
-    se = a.streamelements,
-    seen: Record<string, number> = se?.seen || {},
-    c = chatOf();
-  const twitch = twitchChat(c); // Twitch chat directly: the StreamElements steps don't apply
-  const viaSe = c.connected && c.source === "streamelements";
+    twitch = twitchChat(chatOf());
   return [
     { id: "check-overlay", done: (a.overlays || 0) > 0, next: "open the overlay in OBS" },
-    ...(a.chatBot
-      ? [{ id: "check-bot", done: twitch, optional: viaSe, next: "add the PixFray bot to your chat" }]
-      : []),
-    ...(!a.chatBot || viaSe
-      ? [
-          { id: "check-duel", done: twitch || !!se?.duelModuleOff, next: "turn off the StreamElements Duel module" },
-          {
-            id: "check-commands",
-            done: twitch || (!!se && DUEL_ACTIONS.every((x) => seen[x])),
-            next: "test the commands in chat",
-          },
-        ]
-      : []),
+    ...(a.chatBot ? [{ id: "check-bot", done: twitch, next: "add the PixFray bot to your chat" }] : []),
     { id: "check-mods", done: !!a.modsReady && !a.modsLapsed, optional: true },
   ];
 }
@@ -321,15 +158,11 @@ function renderBotStep(done: boolean | undefined) {
     );
     return actions.replaceChildren();
   }
-  const se =
-    chatOf().connected && chatOf().source === "streamelements"
-      ? " Your chat comes through StreamElements now; the bot takes over and StreamElements stops answering PixFray commands."
-      : "";
   if (broadcasterHere()) {
     detail(
       "check-bot",
       `The bot (${login}) reads your chat and answers !fight, !accept and the other commands. ` +
-        `Twitch asks you to allow it, then press Connect chat here.${se}`,
+        `Twitch asks you to allow it, then press Connect chat here.`,
     );
     actions.replaceChildren(
       h(
@@ -346,7 +179,7 @@ function renderBotStep(done: boolean | undefined) {
     detail(
       "check-bot",
       `Ask ${CHANNEL} to open this page and click Add the PixFray bot, or to type /mod ${login} in their chat. ` +
-        `Then Connect chat works for you too.${se}`,
+        `Then Connect chat works for you too.`,
     );
     actions.replaceChildren(
       button("Connect chat", (b) => chatAct("connectChat", b, false, $("#bot-status")), {
@@ -358,7 +191,6 @@ function renderBotStep(done: boolean | undefined) {
 }
 export function renderChecklist() {
   const a = admin(),
-    se = a.streamelements,
     twitch = twitchChat(chatOf());
   const steps = setupSteps(),
     required = steps.filter((s) => !s.optional),
@@ -377,19 +209,6 @@ export function renderChecklist() {
       ? n + " overlay" + (n === 1 ? " is" : "s are") + " connected right now."
       : "No overlay is open right now. It turns Done while OBS shows the overlay.",
   );
-  const box = $<HTMLInputElement>("#duel-module-off");
-  if (document.activeElement !== box) box.checked = !!se?.duelModuleOff;
-  box.disabled = !se;
-  if (twitch) detail("check-commands", "Twitch chat is connected directly, so StreamElements commands aren't needed.");
-  else if (!se) detail("check-commands", "StreamElements isn't available for this channel.");
-  else {
-    const missing = se.commands.filter((x) => !se.seen?.[x.action]).map((x) => x.name),
-      total = se.commands.length;
-    const left = missing.length
-      ? ` Not used yet: ${missing.join(", ")}. Type each one in your chat; any reply from the bot counts.`
-      : "";
-    detail("check-commands", `${total - missing.length} of ${total} commands have reached PixFray.${left}`);
-  }
   if (a.chatBot) renderBotStep(twitch);
   detail("check-mods", ...modsDetail());
   if (a.modsLapsed && !a.modsReady) {
@@ -449,24 +268,6 @@ function modsDetail() {
       : `Ask ${CHANNEL} to ${verb} it.`;
   return [`${lapsed ? "Mod access expired" : "Mod access isn't connected"}. ${fix}`];
 }
-on<HTMLInputElement>(
-  "#duel-module-off",
-  async (box) => {
-    const status = $("#check-status");
-    const r = await busy(box, () => post({ action: "setDuelModuleOff", value: box.checked }));
-    if (!r.ok) {
-      box.checked = !box.checked;
-      return setStatus(status, "Couldn't save: " + errorText(r) + ".", "error");
-    }
-    setStatus(
-      status,
-      box.checked ? "Saved: the Duel module is off." : "Saved: the Duel module step is open again.",
-      "ok",
-    );
-    await load();
-  },
-  "change",
-);
 // While setup is unfinished and on screen, refetch every 10 s so a new overlay or command turns its row to Done.
 setInterval(() => {
   if (S.admin && !document.hidden && !$("#panel-chat").hidden && setupSteps().some((s) => !s.done && !s.optional))

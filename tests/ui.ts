@@ -226,24 +226,6 @@ const chatOn = (fields: object) => ({
   checkedAt: 0,
   ...fields,
 });
-const seKey = "k".repeat(48);
-// StreamElements setup with no command seen yet; commands holds one reply line per action, each carrying the key.
-const seSetup = (fields: object = {}, actions: string[] = []) => ({
-  key: seKey,
-  names: {},
-  origin: base,
-  lastCommandAt: 0,
-  rejectedAt: 0,
-  seen: {},
-  duelModuleOff: false,
-  timerText: "x",
-  commands: actions.map((action) => ({
-    action,
-    name: "!" + action,
-    response: "$(customapi " + base + "/api/se/nesszerra/" + action + "?k=" + seKey + ")",
-  })),
-  ...fields,
-});
 // A site whose chat runs through the PixFray bot, with an overlay open and mod access connected.
 const botSite = {
   overlays: 1,
@@ -1126,7 +1108,6 @@ try {
         // the OBS Browser Source link moved here from the viewer page
         await valueHas(page, "#obs-url", /\/overlay\.html\?channel=nesszerra&size=64&arena=1$/);
         await attrHas(page, "#demo", "href", /arena=1&demo=1$/);
-        await hidden(page, "#se-health", "no StreamElements note before any command");
         await visibleIs(page, "#owner-chat", role === "owner");
         await textHas(page, "#chat-text", /Last chat message/);
         await textIs(page, "#connect-chat", "Reconnect chat");
@@ -1243,7 +1224,6 @@ try {
         const resetRank = page.locator("#ranks tbody tr").first().getByRole("button", { name: "Reset rank" });
         await posted(resetRank, { action: "resetRank", payload: { userId: "3003" } });
         await hidden(page, "#reset-all-ranks", "resetting every rank is the broadcaster's");
-        await hidden(page, "#rotate-se", "a new StreamElements key is the broadcaster's");
         // mod gift: a Twitch name (with or without @) and a whole amount
         await page.locator("#gift-user").fill("@Cara");
         await page.locator("#gift-send").click();
@@ -1321,139 +1301,39 @@ try {
         assert.deepEqual(posts.at(-1).payload.patch, { maxOnStream: 30 });
       });
     }
-  // 6. StreamElements is the chat source but no command has reached this site: the Stream setup tab warns.
-  for (const se of [
-    {
-      lastCommandAt: 0,
-      rejectedAt: 0,
-      expect: /No StreamElements command has reached \S+ with this key yet.*test site.*!no/,
-      warn: true,
-      live: "Waiting for the first chat command",
-      stat: "No commands yet",
-    },
-    {
-      lastCommandAt: Date.now() - 125000,
-      rejectedAt: 0,
-      expect: /Last StreamElements command reached \S+ 2 min ago/,
-      warn: false,
-      live: "Duels are live",
-      stat: "Working",
-    },
-    {
-      lastCommandAt: now - 120000,
-      rejectedAt: now - 30000,
-      expect: /old key and was refused/,
-      warn: true,
-      live: "StreamElements is sending an old key",
-      stat: "Old key",
-    },
-  ])
-    await withPage(sizes[0], async (page) => {
-      const chatStatus = chatOn({
-        source: "streamelements",
-        subscriptionId: "se-streamelements",
-        lastNotificationAt: se.lastCommandAt,
-      });
-      const names = { challenge: "!challenge", accept: "!fight", decline: "!no" },
-        fields = { names, lastCommandAt: se.lastCommandAt, rejectedAt: se.rejectedAt };
-      const streamelements = seSetup(fields, ["challenge", "accept", "decline"]);
-      await stubAdmin(page, { lb: board, snapshot: () => ({ revision: 5, chatStatus, streamelements }) });
-      await visit(page, "/admin/#chat", "#se-health:not([hidden])");
-      await textHas(page, "#se-health", se.expect);
-      assert.equal(await page.locator("#se-health").evaluate((n) => n.classList.contains("warning")), se.warn);
-      await hidden(page, "#checkin-test"); // check-in test mode is for the site channel only
-      // the Live tab tells the same story as Stream setup
-      await textIs(page, "#summary-title", se.live);
-      await textHas(page, "#stats", new RegExp("StreamElements\\s*" + se.stat));
-      // the reply column never shows the key; Copy reply still copies the whole line
-      const previews = await page.locator("#se-table code.reply-preview").allTextContents();
-      assert.equal(previews.length, 3);
-      for (const p of previews) {
-        assert.match(p, /^\$\(customapi \/api\/se\/nesszerra\/\w+\?k=…\)$/);
-        assert.ok(!p.includes("kkkk"));
-      }
-      if (se.warn && !se.rejectedAt) {
-        await page.locator("#se-health").scrollIntoViewIfNeeded();
-        await page.screenshot({ path: shots + "/admin-se-warning-1280.png" });
-      }
-    });
-  // 7. Setup checklist: live states from /api/admin, the Live tab points at the first unfinished step, the Duel-module tick saves.
+  // 7. Setup checklist on a bot site: live states from /api/admin, the Live tab points at the first unfinished step.
   for (const s of sizes)
     await withPage(s, async (page) => {
-      const actions = ["challenge", "accept", "decline", "rematch", "top", "elo", "help"];
       let overlays = 0,
-        duelModuleOff = false,
-        seen: Record<string, number> = { challenge: Date.now() - 125000, decline: Date.now() - 125000 };
-      const chatStatus = chatOn({ source: "streamelements", subscriptionId: "se-streamelements" });
+        chatStatus: object = disconnected;
       const posts = await stubAdmin(page, {
         lb: board,
         snapshot: () => ({
           revision: 5,
           chatStatus,
-          streamelements: seSetup({ lastCommandAt: now - 120000, seen, duelModuleOff }, actions),
-          overlays,
-          modsReady: true,
           checkinTestAllowed: true,
+          ...botSite,
+          overlays,
         }),
         post: (body, r) => {
-          if (body.action === "setDuelModuleOff") duelModuleOff = body.value;
           if (body.action !== "checkinTest") return null;
           const checkinTest = body.value ? { until: Date.now() + 15 * 60000, by: "ModMia" } : null;
           return json(r, { ok: true, checkinTest });
         },
       });
       await visit(page, "/admin/", "#setup-next:not([hidden])");
-      await textIs(page, "#setup-next", "Stream setup: 0 of 3 steps done. Next: open the overlay in OBS.");
+      await textIs(page, "#setup-next", "Stream setup: 0 of 2 steps done. Next: open the overlay in OBS.");
       await page.click("#setup-next a");
       await visibleIs(page, "#panel-chat", true);
       assert.equal(await page.evaluate(() => document.activeElement!.id), "check-overlay"); // a page always has a focused element
-      await textIs(page, "#check-title", "Stream setup: 0 of 3 steps done");
+      await textIs(page, "#check-title", "Stream setup: 0 of 2 steps done");
       await textHas(page, "#check-overlay", /To do.*No overlay is open/s);
-      await textHas(
-        page,
-        "#check-commands",
-        /2 of 7 commands have reached PixFray\. Not used yet: !accept, !rematch, !top, !elo, !help\./,
-      );
+      await textIs(page, "#check-bot [data-badge]", "To do");
       await textHas(page, "#check-mods", /Done.*moderators of nesszerra can sign in/s);
-      assert.deepEqual(await page.locator("#se-table [data-seen]").allTextContents(), [
-        "Working · 2 min ago",
-        "Not used yet",
-        "Working · 2 min ago",
-        "Not used yet",
-        "Not used yet",
-        "Not used yet",
-        "Not used yet",
-      ]);
-      // the command table uses the full step width: badges stay on one line, nothing is cut off, narrow screens scroll inside the wrap
-      // phones stack each command into rows, so nothing scrolls sideways there either
-      const wrapBox = await box(page, "#se-table >> xpath=..");
-      assert.ok(await fitsWrap(page, "#se-table"), "table is not clipped or scrolling sideways at " + s.name);
-      for (const b of await page.locator("#se-table [data-seen] .badge").all())
-        assert.ok((await b.boundingBox())!.height < 28, "status badge on one line at " + s.name); // listed, so on the page
-      if (s.name === "1280") {
-        assert.ok(wrapBox.width > 800, "table is wider than the reading column, got " + wrapBox.width);
-        const lastCell = await box(page, "#se-table tbody tr >> nth=0 >> td >> nth=-1");
-        assert.ok(lastCell.x + lastCell.width <= wrapBox.x + wrapBox.width + 1, "Response to paste column fits");
-        const prose = await box(page, "#se-setup > ol");
-        assert.ok(prose.width <= 720, "step prose stays at reading width, got " + prose.width);
-      } else {
-        const copy = await page
-          .locator("#se-table tbody tr >> nth=0")
-          .getByRole("button", { name: /Copy/ })
-          .boundingBox();
-        assert.ok(
-          copy && copy.x + copy.width <= wrapBox.x + wrapBox.width + 1 && copy.height >= 44,
-          "Copy reply fits and is a 44px target at 390",
-        );
-      }
       await shot(page, "admin-checklist-" + s.name, "#setup-check");
-      // tick the Duel module box; then an overlay connects and !fight arrives, and the next refresh finishes setup
-      await page.check("#duel-module-off");
-      await waitText(page, "#check-status", /Duel module is off/);
-      assert.deepEqual(posts.at(-1), { action: "setDuelModuleOff", value: true });
-      await waitText(page, "#check-duel", /^\s*Done/); // after the reload
+      // an overlay opens in OBS and the bot reads chat: the next refresh finishes setup
       overlays = 1;
-      seen = { ...seen, accept: now };
+      chatStatus = chatOn({ source: "twitch", createdAt: now });
       await waitText(page, "#check-title", /^Stream setup is done$/, { timeout: 15000 });
       await textHas(page, "#check-overlay", /1 overlay is connected right now/);
       await hidden(page, "#setup-next");
@@ -1512,7 +1392,6 @@ try {
         snapshot: () => ({
           revision: 5,
           chatStatus,
-          streamelements: seSetup({ duelModuleOff: true }),
           checkinTestAllowed: true,
           ...botSite,
           botCommands: data,
@@ -1535,14 +1414,13 @@ try {
       await page.goto(base + "/admin/");
       await page.click("#tab-chat");
       await page.waitForSelector("#bot-commands:not([hidden])");
-      // a bot site: the bot step replaces the StreamElements steps, Done while the bot reads chat
+      // a bot site: the bot step is the chat step, Done while the bot reads chat
       await textIs(page, "#check-bot [data-badge]", "Done");
       await textHas(
         page,
         "#check-bot [data-detail]",
         /^The PixFray bot \(pixfray\) reads your chat and answers the duel commands\. It last answered a command \d+ (s|min) ago\. Type \/mod pixfray/,
       );
-      for (const id of ["#check-duel", "#check-commands"]) await hidden(page, id, id + " hidden on a bot site");
       await textIs(page, "#check-title", "Stream setup is done");
       assert.deepEqual(await page.locator("#bot-commands-table tbody td:first-child").allTextContents(), [
         "!nt",
@@ -1642,7 +1520,6 @@ try {
             access,
             snapshot: () => ({
               config: { ...config, enabled: !paused },
-              streamelements: null,
               overlays: 0,
               channelState: "on",
               ...states[state].extra,
@@ -1687,7 +1564,6 @@ try {
             access,
             snapshot: () => ({
               chatStatus,
-              streamelements: seSetup(),
               channelState: "on",
               ...botSite,
             }),
@@ -1698,7 +1574,6 @@ try {
           });
           await visit(page, "/admin/?channel=" + ch + query + "#chat", "#app:not([hidden])");
           await waitText(page, "#check-bot [data-detail]", /[\s\S]/);
-          for (const id of ["#check-duel", "#check-commands"]) await hidden(page, id, name + ": " + id + " hidden");
           await visibleIs(page, "#chat-box", true, name + ": the chat connection shows on a signed-up channel");
           if (query) {
             // the address only points at Connect chat: nothing is posted until the broadcaster presses it
@@ -1789,7 +1664,6 @@ try {
             access,
             snapshot: () => ({
               chatStatus: chatOn({ source: "twitch", createdAt: now }),
-              streamelements: null,
               channelState: "on",
               ...botSite,
               points: { rewards, redemptions, limits },
@@ -1949,7 +1823,7 @@ try {
         channel: "newstreamer",
         who: newstreamer,
         access: broadcasterAccess,
-        snapshot: () => ({ streamelements: null, overlays: 0, modsReady: false, channelState }),
+        snapshot: () => ({ overlays: 0, modsReady: false, channelState }),
         post: (body, r) => {
           channelState = body.action === "pauseChannel" ? "paused" : "on";
           return json(r, { ok: true, channelState });
@@ -1964,8 +1838,6 @@ try {
       await visibleIs(page, "#troubleshoot", true);
       assert.deepEqual(await page.locator("#checklist > li:not([hidden]) h3").allTextContents(), [
         "Add the overlay to OBS",
-        "Turn off the StreamElements Duel module",
-        "Add the chat commands to StreamElements",
         "Let your moderators help",
       ]);
       await textIs(page, "#summary-title", "Waiting for chat");

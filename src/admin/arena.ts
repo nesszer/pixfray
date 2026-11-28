@@ -1,7 +1,6 @@
 // The Live and Players tabs: the summary and stats, open duels, who is in the arena, ranks and the arena actions.
 import { errorText, h, $, setStatus, seconds, timeAgo, on, onSubmit, busy, button, row, CHANNEL } from "../ui.ts";
 import type { AdminPlayer, LeaderRow } from "../parse.ts";
-import site from "../../site.config.js";
 import {
   S,
   admin,
@@ -25,8 +24,8 @@ export function renderSummary() {
     open = a.duels.filter((d) => OPEN.has(d.status));
   const chat = liveChat(a),
     health = chatHealth();
-  // resetting all ranks, a new StreamElements key and moving chat from another site are the broadcaster's (server/worker.ts)
-  for (const id of ["#reset-all-ranks", "#rotate-se"]) $(id).hidden = !mayBroadcast();
+  // resetting all ranks and moving chat from another site are the broadcaster's (server/worker.ts)
+  $("#reset-all-ranks").hidden = !mayBroadcast();
   const role = broadcasterHere() ? "the broadcaster" : access().owner ? "the site owner" : "a moderator";
   $("#meta").textContent = `Signed in as ${role}.`;
   const waiting = c.enabled && !health.ok;
@@ -43,7 +42,7 @@ export function renderSummary() {
   const toggle = $("#toggle-duels");
   toggle.textContent = c.enabled ? "Pause duels" : "Turn duels on";
   // while chat is offline the fix is the main action: Connect chat right here where Twitch chat applies, else the Stream setup tab
-  const connectHere = waiting && !chat.connected && !$("#chat-box").hidden && !a.seOnly;
+  const connectHere = waiting && !chat.connected && !$("#chat-box").hidden;
   $("#summary-connect").hidden = !connectHere;
   $("#open-chat-setup").hidden = !waiting;
   $("#open-chat-setup").className = "btn" + (connectHere ? "" : " btn-primary");
@@ -64,15 +63,11 @@ export function renderSummary() {
   if (document.activeElement !== announce) announce.value = c.announce || "off";
   if (document.activeElement !== cap) cap.value = String(c.maxOnStream || 50);
 }
-// Where chat comes from and whether it works. StreamElements counts as working only once a command has
-// arrived with this site's key; choosing it as the source isn't enough. The Stream setup tab uses the same rules.
+// Where chat comes from and whether it works: the PixFray bot reads Twitch chat, so Twitch chat being connected is the signal.
 function chatHealth():
   | { ok: false; label: string; value: string; note: string; title: string; text: string }
   | { ok: true; label: string; value: string; note: string } {
-  const a = admin(),
-    c = liveChat(a),
-    se = a.streamelements;
-  const fix = " Finish step 3, Add the chat commands to StreamElements, on the Stream setup tab.";
+  const c = liveChat(admin());
   if (!c.connected)
     return {
       ok: false,
@@ -80,35 +75,8 @@ function chatHealth():
       value: "Not connected",
       note: "no chat source",
       title: "Waiting for chat",
-      text:
-        CHANNEL === site.defaultChannel
-          ? "Duels start when chat is connected. Connect Twitch chat or set up StreamElements on the Stream setup tab."
-          : "Duels start when chat commands reach PixFray." + fix,
+      text: "Duels start when chat is connected. Connect chat on the Stream setup tab.",
     };
-  if (c.source === "streamelements") {
-    if (se && se.rejectedAt > (se.lastCommandAt || 0))
-      return {
-        ok: false,
-        label: "StreamElements",
-        value: "Old key",
-        note: "a command was refused " + timeAgo(se.rejectedAt),
-        title: "StreamElements is sending an old key",
-        text:
-          "A command arrived " +
-          timeAgo(se.rejectedAt) +
-          " with a key that no longer works, so it was refused. Copy every response again from the Stream setup tab and paste it into StreamElements.",
-      };
-    if (!se?.lastCommandAt)
-      return {
-        ok: false,
-        label: "StreamElements",
-        value: "No commands yet",
-        note: "none has reached PixFray",
-        title: "Waiting for the first chat command",
-        text: "StreamElements is the chat source, but no command has reached PixFray yet." + fix,
-      };
-    return { ok: true, label: "StreamElements", value: "Working", note: "last command " + timeAgo(se.lastCommandAt) };
-  }
   const last = c.lastNotificationAt ?? c.lastSeen;
   return {
     ok: true,

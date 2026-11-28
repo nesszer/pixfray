@@ -347,17 +347,6 @@ type HistoryRow = {
   at: number;
   note?: string | null;
 };
-export type Se = {
-  key: string;
-  names?: Record<string, string>;
-  origin?: string;
-  lastCommandAt: number;
-  rejectedAt: number;
-  seen?: Record<string, number>;
-  duelModuleOff?: boolean;
-  commands: { action: string; name: string; response: string }[];
-  timerText?: string;
-};
 export type BotStatus = {
   heardAt: number;
   heard: string;
@@ -396,7 +385,6 @@ const ADMIN = {
   chatStatus: opt(fits(CHAT_STATUS)),
   chat: opt(fits(CHAT_STATUS)),
   chatBot: opt(orNull(fits({ login: opt(str), debug: opt(bool) }))),
-  seOnly: opt(bool),
   modsReady: opt(bool),
   modsLapsed: opt(bool),
   checkinTestAllowed: opt(bool),
@@ -405,7 +393,6 @@ const ADMIN = {
   pointsReady: opt(bool),
   // one level deep (see the top of this file)
   history: opt(listOf(isObject)),
-  streamelements: opt(orNull(isObject)),
   botStatus: opt(orNull(isObject)),
   customUsage: opt(isObject),
   checkinTest: opt(orNull(isObject)),
@@ -416,7 +403,6 @@ const ADMIN = {
 export type Admin = Omit<Infer<typeof ADMIN>, keyof OneLevel | keyof Room> & Room & Partial<OneLevel>;
 type OneLevel = {
   history: HistoryRow[];
-  streamelements: Se | null;
   botStatus: BotStatus | null;
   customUsage: { count: number; limit?: number; bytes: number };
   checkinTest: { until: number; by?: string } | null;
@@ -507,13 +493,8 @@ export const parseChannels = shape<Spec, Channels>(
 const isProgress = fits({
   source: opt(str),
   overlays: num,
-  duelModuleOff: opt(bool),
-  duelCommands: opt(bool),
-  rejectedAt: num,
-  lastCommandAt: num,
   lastChatAt: num,
-  commandsWorking: num,
-  commands: num,
+  players: opt(num),
 });
 export type Progress = Of<typeof isProgress>;
 /** { progress } by login; a channel whose progress doesn't read is left out, as if its room didn't answer. */
