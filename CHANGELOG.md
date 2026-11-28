@@ -12,6 +12,17 @@ Rules (checked by `tests/changelog.test.ts`):
   and behind-the-scenes work.
   0.1.0 to 0.7.1 were cut after the fact from git history.
 
+## 0.16.1 - 2026-11-28
+
+Accept hint, CI on pull requests, an iMac test script, and the comeback-sync numbers measured again.
+
+- `server/streamelements.ts` `seReplyText` `target_required`: when a pending, unexpired challenge names the viewer as
+  `b`, a bare `!fight` replies "@viewer, type !accept to fight X or !decline to back out." It still never accepts.
+- `.github/workflows/ci.yml`: also runs on pull requests into `main` (about 1 minute a run).
+- `scripts/imac-test.sh`: bundles the branch, detaches the iMac repo at it and runs `bun run check` and `test:all`.
+- `docs/DUELS.md`: comeback-sync margins with the 0.15.0 spread, 10,000 duels each: 69% at 10, 63% at 6, 58% at 4,
+  50% at 0 (`../../work/balance-2026-11-28/sim5.mjs`). `!give` leads the dollars line.
+
 ## 0.16.0 - 2026-11-28
 
 Bot words: on PixFray-bot channels `!fight @name` challenges and `!accept` accepts.

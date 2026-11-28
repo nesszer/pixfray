@@ -1768,7 +1768,11 @@ test("chat bot: a result line survives a full reply cap, a Twitch outage, a miss
 test("chat bot: !fight challenges, !accept accepts, and a bare !fight never accepts", async () => {
   const r = await botRoom({}, "alice", "bob");
   assert.match(await r.line("u1", "alice", "!fight @bob"), /^alice challenges @bob! @bob, type !accept to fight/);
-  assert.equal(await r.line("u2", "bob", "!fight"), "Challenge who? Name your rival: !fight @name");
+  assert.equal(
+    await r.line("u2", "bob", "!fight"),
+    "@bob, type !accept to fight alice or !decline to back out.",
+    "a bare !fight with a challenge to bob names the answer",
+  );
   assert.equal(
     r.state().duels.filter((d) => d.status === "pending").length,
     1,
@@ -1777,13 +1781,21 @@ test("chat bot: !fight challenges, !accept accepts, and a bare !fight never acce
   assert.match(await r.line("u2", "bob", "!ACCEPT"), /^Fight on: alice vs bob!/);
 });
 
+test("chat bot: a bare !fight with no challenge to the viewer keeps the name prompt", async () => {
+  const r = await botRoom({}, "alice", "bob");
+  assert.equal(await r.line("u2", "bob", "!fight"), "Challenge who? Name your rival: !fight @name");
+  assert.match(await r.line("u1", "alice", "!fight @bob"), /^alice challenges @bob!/);
+  // alice challenged bob, so the open challenge is from alice, not to her
+  assert.equal(await r.line("u1", "alice", "!fight"), "Challenge who? Name your rival: !fight @name");
+});
+
 test("chat bot: !challenge, !duel and !top are hidden aliases, unless the channel uses those names", async () => {
   const r = await botRoom({}, "alice", "bob");
   assert.match(await r.line("u1", "alice", "!challenge @bob"), /^alice challenges @bob!/);
   assert.equal(
     await r.line("u2", "bob", "!duel"),
-    "Challenge who? Name your rival: !fight @name",
-    "a bare !duel names the rival",
+    "@bob, type !accept to fight alice or !decline to back out.",
+    "a bare !duel with a challenge to bob names the answer",
   );
   assert.match(await r.line("u2", "bob", "!accept"), /^Fight on: alice vs bob!/);
   assert.match(await r.line("u1", "alice", "!top"), /^Top \d: /);

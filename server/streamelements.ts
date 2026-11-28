@@ -531,8 +531,13 @@ export function seReplyText(o: {
       return target
         ? noFighter(target, false, origin, ch)
         : `Your rival has no fighter in the arena yet!${gearUp(origin, ch, "Send them to")}`;
-    case "target_required":
+    case "target_required": {
+      // A bare !fight while someone's challenge to this viewer is waiting: point at the answer. It never accepts.
+      const incoming = state.duels.find((d) => d.status === "pending" && d.b === actorId && d.expiresAt > now);
+      if (incoming)
+        return `@${me}, type ${n("accept")} to fight ${nameOf(state, incoming.a)} or ${n("decline")} to back out.`;
       return `Challenge who? Name your rival: ${n("challenge")} @name`;
+    }
     case "target_not_found":
       return noFighter(target, false, origin, ch);
     case "self_duel":
