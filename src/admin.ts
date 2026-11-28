@@ -9,7 +9,7 @@ import { S, BARE, RENDER, gate, load, loadLeaderboard, connectLive } from "./adm
 import { renderSummary, renderDuels, renderPlayers, renderRanks } from "./admin/arena.ts";
 import { renderConfig, renderHistory } from "./admin/rules.ts";
 import { renderUsage, loadCustom, loadPets, loadSprites, mountUploads } from "./admin/characters.ts";
-import { renderChat, renderSe, renderChecklist, renderCheckinTest } from "./admin/stream.ts";
+import { renderChat, renderChecklist, renderCheckinTest } from "./admin/stream.ts";
 import { renderBotCommands, renderPoints, renderPower } from "./admin/channel.ts";
 
 RENDER.all = [
@@ -21,7 +21,6 @@ RENDER.all = [
   renderHistory,
   renderUsage,
   renderChat,
-  renderSe,
   renderChecklist,
   renderCheckinTest,
   renderBotCommands,

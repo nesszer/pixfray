@@ -15,7 +15,7 @@ Fork the repo and run `bun install`.
 | `defaultChannel` | The channel used when a URL names none. |
 | `workers`, `origins` | Your Worker names and the https sites they answer on. Durable Object data belongs to the Worker name, so don't rename a Worker that has data. |
 | `channelDomains` | A streamer's own domain that opens only their channel. Use `{}` for none. |
-| `bot` | The Twitch account of your PixFray chat bot, per site. Leave a site out to run it without one; chat then comes in through StreamElements custom commands. |
+| `bot` | The Twitch account of your PixFray chat bot, per site. The PixFray bot is the chat source. Without one, only the site's default channel can connect chat (the way the local tests run); every other channel needs the bot. |
 
 ## 3. Register a Twitch app
 

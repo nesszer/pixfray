@@ -31,7 +31,7 @@
           <li>Pause duels, cancel fights, reset health</li>
           <li>Ranks, saved profiles and dollar gifts</li>
           <li>Duel rules, with every version revertible</li>
-          <li>The OBS and StreamElements setup checklist</li>
+          <li>The OBS and bot setup checklist</li>
         </ul>
       </div>
     </div>
@@ -218,41 +218,6 @@
             <div class="toolbar" id="bot-actions"></div>
             <p class="status" id="bot-status" role="status"></p>
           </div></li>
-          <li id="check-duel" tabindex="-1"><span class="badge" data-badge>…</span><div>
-            <h3>Turn off the StreamElements Duel module</h3>
-            <p class="small muted" data-detail>StreamElements has its own Duel game. Its <code>!duel</code>, <code>!accept</code> and <code>!deny</code> would answer at the same time as PixFray. At streamelements.com go to Chat bot, then Modules, and switch off Duel, or type <code>!module duel disable</code> in your chat.</p>
-            <label class="check small"><input type="checkbox" id="duel-module-off"> I turned off the Duel module</label>
-          </div></li>
-          <li id="check-commands" tabindex="-1"><span class="badge" data-badge>…</span><div>
-            <h3>Add the chat commands to StreamElements</h3>
-            <p class="small muted" data-detail></p>
-            <p id="se-health" role="status" hidden></p>
-            <div id="se-setup" class="stack">
-              <ol class="small">
-                <li>At streamelements.com go to Chat bot, then Commands, open Custom commands and click Add new command.</li>
-                <li>Command name: the name from the table without the <code>!</code>, for example <code>challenge</code>.</li>
-                <li>Response: click Copy reply in that row and paste it. Don't change it.</li>
-                <li>Under Advanced settings set both cooldowns to 0, then click Activate command.</li>
-                <li>Repeat for each row, then type <code>!decline</code> in your chat. The row turns Working when it arrives.</li>
-              </ol>
-              <div class="table-wrap"><table class="data" id="se-table">
-                <thead><tr><th scope="col">What it does</th><th scope="col">Command name</th><th scope="col">Status</th><th scope="col">Response to paste</th></tr></thead>
-                <tbody></tbody>
-              </table></div>
-              <p class="status" id="se-status" role="status"></p>
-              <div class="toolbar"><button class="btn" id="save-se-names" type="button">Save names</button><button class="btn" id="copy-timer" type="button">Copy timer message</button><button class="btn" id="use-se" type="button">Use StreamElements</button><button class="btn" id="rotate-se" type="button">New key</button></div>
-              <details class="small"><summary>More about these commands</summary>
-                <ul>
-                  <li><strong>Renaming:</strong> change a name in the table and click Save names before adding it in StreamElements. Bot replies use your names. Accepting is <code>!fight</code> because the Duel module owns <code>!accept</code>.</li>
-                  <li><strong>The name is taken:</strong> find that command under Custom commands, click its edit (pencil) button, replace the whole Response with the copied one and click Save. Default commands can't be edited; turn them off or pick another name here.</li>
-                  <li><strong>Optional rows:</strong> <code>!ranks</code>, <code>!elo</code> and <code>!fray</code>. <code>!fray</code> tells viewers how to join.</li>
-                  <li><strong>Remind chat how to join:</strong> add a StreamElements timer every 15 to 20 minutes and paste the text from Copy timer message. PixFray never posts on its own.</li>
-                  <li><strong>Use StreamElements</strong> makes StreamElements the chat source by hand. The first command that arrives does the same.</li>
-                </ul>
-              </details>
-              <p class="caveat small">Add commands in the StreamElements dashboard, not with <code>!command add</code> in chat: the response contains this channel's key, and chat would show it to every viewer. Anyone with the key can send duel moves as any viewer, so click New key if it leaks, then paste every response again.</p>
-            </div>
-          </div></li>
           <li id="check-mods" tabindex="-1"><span class="badge" data-badge>…</span><div>
             <h3>Let your moderators help</h3>
             <p class="small muted" data-detail></p>
@@ -325,12 +290,6 @@
             <li>Turn off "Shutdown source when not visible".</li>
             <li>Right-click the source and choose Refresh. "Add the overlay to OBS" above turns to Done within 10 seconds.</li>
           </ol>
-        </details>
-        <details class="small"><summary>Two bots answer the same command</summary>
-          <p>The StreamElements Duel module is still on. Switch it off under Chat bot, then Modules, or type <code>!module duel disable</code> in chat.</p>
-        </details>
-        <details class="small"><summary>A command answers "wrong key"</summary>
-          <p>The response in StreamElements is old or from another site. Copy that row's response again from the table and replace the old one.</p>
         </details>
       </section>
       <section class="section" id="checkin-test" aria-labelledby="checkin-test-title">

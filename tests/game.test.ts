@@ -25,20 +25,17 @@ import type {
   Swing,
 } from "../server/model.ts";
 import {
-  botNames,
-  DEFAULT_SE_NAMES,
-  handleStreamElements,
-  seAmount,
-  seCommandLines,
-  seHelpText,
-  seLookText,
-  seReplyText,
-  seResultText,
-  seTarget,
-} from "../server/streamelements.ts";
+  BOT_WORDS,
+  chatAmount,
+  chatHelpText,
+  chatLookText,
+  chatReplyText,
+  chatResultText,
+  chatTarget,
+} from "../server/replies.ts";
 import * as u from "../server/upgrades.ts";
 import type { Stats } from "../server/upgrades.ts";
-import { asEnv, fullStats, must } from "./fakes.ts";
+import { fullStats, must } from "./fakes.ts";
 import type { Loose } from "./fakes.ts";
 
 const T0 = 1_800_000_000_000;
@@ -50,8 +47,8 @@ type ProfileExtra = Omit<ProfileInput, "stats"> & { stats?: Partial<Stats> };
 type QuickResult = GameResult & { swings: Swing[] };
 /** A config as stored before relayLeaseMs was dropped. */
 type LegacyConfig = Config & { relayLeaseMs?: unknown };
-/** seReplyText's options; some tests leave out origin. */
-type SeReplyArgs = Parameters<typeof seReplyText>[0];
+/** chatReplyText's options; some tests leave out origin. */
+type ChatReplyArgs = Parameters<typeof chatReplyText>[0];
 /** A partial expectation: the fields `like` compares. */
 type Want<T> = { [K in keyof T]?: T[K] | undefined };
 
@@ -655,90 +652,46 @@ test("a duel ends in a handful of hits", () => {
   assert.ok(hits <= 4, `took ${hits} hits`);
 });
 
-/** One StreamElements command from bob through handleStreamElements; the room answers with `reply`. */
-async function seCall(
-  action: string,
-  query: string,
-  reply: unknown,
-  extra: Partial<Parameters<typeof handleStreamElements>[2]> = {},
-) {
-  let sent: Loose; // the JSON body the handler sent; the test reads fields off it
-  const url = new URL(`https://x/api/se/nesszerra/${action}?k=${"b2".repeat(24)}&id=2&u=bob&d=bob&${query}&m=1`);
-  const res = await handleStreamElements(new Request(url), asEnv({}), {
-    url,
-    origin: "https://x",
-    channels: ["nesszerra"],
-    roomFetch: async (c, p, init) => {
-      sent = JSON.parse(init.body as string); // the handler posts a JSON string body
-      return Response.json(reply);
-    },
-    ...extra,
-  });
-  return { text: await res.text(), sent };
-}
-
-/** seReplyText for u1 challenging bob, unless `extra` says otherwise. */
-function seReply(state: GameState, result: GameResult, extra: Partial<SeReplyArgs> = {}) {
+/** chatReplyText for u1 challenging bob, unless `extra` says otherwise. */
+function chatReply(state: GameState, result: GameResult, extra: Partial<ChatReplyArgs> = {}) {
   const args = { result, state, actorId: "u1", action: "challenge", target: "bob", ...extra };
-  return seReplyText(args as SeReplyArgs); // no origin unless extra has one: those replies carry no link
+  return chatReplyText(args as ChatReplyArgs); // no origin unless extra has one: those replies carry no link
 }
 
-test("botNames: the bot's words are !fight and !accept, custom words stay, and challenge and accept never match", () => {
-  const defaults = botNames({ ...DEFAULT_SE_NAMES });
-  assert.deepEqual([defaults.challenge, defaults.accept, defaults.give], ["!fight", "!accept", "!give"]);
-  assert.equal(botNames({}).accept, "!accept", "a missing name takes the bot's word");
-  const custom = botNames({ challenge: "!duelme", accept: "!yes", give: "!tip" });
-  assert.deepEqual([custom.challenge, custom.accept, custom.give], ["!duelme", "!yes", "!tip"]);
-  const clash = botNames({ ...DEFAULT_SE_NAMES, challenge: "!accept" });
-  assert.deepEqual([clash.challenge, clash.accept], ["!accept", "!fight"], "accept keeps its default word");
+test("bot words: fixed, !fight challenges, !accept accepts, and the leaderboard word is !ranks", () => {
+  assert.deepEqual(
+    [BOT_WORDS.challenge, BOT_WORDS.accept, BOT_WORDS.give, BOT_WORDS.top],
+    ["!fight", "!accept", "!give", "!ranks"],
+  );
 });
 
-test("StreamElements command lines: a bare command sends t=-, !give sends a=; seAmount and seTarget clean the input", () => {
-  const lines = seCommandLines("https://x", "nesszerra", "k1");
-  assert.match(must(lines[1]).response, /t=\$\(queryescape \$\(1\|-\)\)/);
-  assert.match(must(lines.find((l) => l.action === "give")).response, /&a=\$\(queryescape \$\(2\|-\)\)\)$/);
-  assert.ok(!must(lines.find((l) => l.action === "wallet")).response.includes("&a="));
+test("bot command input: chatAmount and chatTarget clean the input", () => {
   const amounts = ["20", "$20", " 7 ", "-", "", "2.5", "-3", "12345678", "ten"];
-  assert.deepEqual(amounts.map(seAmount), [20, 20, 7, null, null, null, null, null, null], "20 or $20 only");
-  for (const raw of ["\u{E0000}", "-", "bad-name"]) assert.equal(seTarget(raw), "", raw);
+  assert.deepEqual(amounts.map(chatAmount), [20, 20, 7, null, null, null, null, null, null], "20 or $20 only");
+  for (const raw of ["\u{E0000}", "-", "bad-name"]) assert.equal(chatTarget(raw), "", raw);
   for (const raw of ["@Bob\u{E0000}", "@bob,", "@@bob", "bob!", "@Bob?", "bob."])
-    assert.equal(seTarget(raw), "bob", raw);
+    assert.equal(chatTarget(raw), "bob", raw);
 });
 
-test("StreamElements handler: what reaches the room, empty and missing replies, and a switch from a subscription", async () => {
-  assert.equal((await seCall("accept", "t=-", { reply: "ok" })).sent.target, "", "a bare command has no target");
-  const { sent } = await seCall("give", "t=%40cara&a=%2415", { reply: "ok" });
-  assert.deepEqual([sent.action, sent.target, sent.amount], ["give", "cara", "$15"]);
-  assert.equal((await seCall("accept", "t=-", { reply: "" })).text, "", "a repeated message id posts nothing");
-  assert.equal((await seCall("accept", "t=-", {})).text, "That move didn't land. Try again in a moment!");
-  // when the room switches over from a Twitch subscription, the Worker is asked to delete it
-  const dropped: string[] = [];
-  const dropSubscription = (id: string) => void dropped.push(id);
-  const { text } = await seCall("decline", "t=-", { reply: "hi", switchedFrom: "sub-1" }, { dropSubscription });
-  assert.equal(text, "hi");
-  await seCall("decline", "t=-", { reply: "hi" }, { dropSubscription });
-  assert.deepEqual(dropped, ["sub-1"]);
-});
-
-test("StreamElements replies: the sign-up link names the channel; help and look texts", () => {
+test("bot replies: the sign-up link names the channel; help and look texts", () => {
   const origin = "https://chat.example";
   for (const channel of ["miolafff", "nesszerra"]) {
-    const reply = seReply(createInitialState(channel), { ok: false, reason: "target_not_found" }, { origin });
+    const reply = chatReply(createInitialState(channel), { ok: false, reason: "target_not_found" }, { origin });
     assert.equal(reply, `@bob has no fighter in the arena yet! Send them to https://chat.example/?channel=${channel}`);
   }
-  const again = / Again\? !again\. More: !checkin !wallet !ranks !look\. Gear up on the PixFray site$/;
-  assert.match(seHelpText({ names: { rematch: "!again" } }), again);
-  assert.equal(seLookText({ who: "Alice", hasFighter: true }), "@Alice, change your look on the PixFray site");
+  const again = / Again\? !rematch\. More: !checkin !wallet !ranks !look\. Gear up on the PixFray site$/;
+  assert.match(chatHelpText(), again);
+  assert.equal(chatLookText({ who: "Alice", hasFighter: true }), "@Alice, change your look on the PixFray site");
 });
 
-test('StreamElements "seeing stars" names the knocked-out fighter, not the one who asked', () => {
+test('"seeing stars" names the knocked-out fighter, not the one who asked', () => {
   const state = createInitialState("nesszerra");
   state.players.push(
     // partial players on purpose: the reply reads only the names
     { userId: "u1", username: "alice", displayName: "Alice" } as Player,
     { userId: "u2", username: "bob", displayName: "Bob" } as Player, // as above
   );
-  const reply = (result: Partial<GameResult>) => seReply(state, { ok: false, reason: "respawning", ...result });
+  const reply = (result: Partial<GameResult>) => chatReply(state, { ok: false, reason: "respawning", ...result });
   assert.equal(reply({ userId: "u2" }), "Bob is still seeing stars. Give it a few seconds!");
   assert.equal(reply({}), "Alice is still seeing stars. Give it a few seconds!");
   // Right after a quick duel the knocked-out fighter is the loser, and the stream hasn't shown that yet.
@@ -752,7 +705,7 @@ test('StreamElements "seeing stars" names the knocked-out fighter, not the one w
 test("the bot result line says how the duel was won", () => {
   const base = { winner: "Bean", loser: "Aria", w: { after: 1014, delta: 14 }, l: { after: 989, delta: -11 } };
   const elo = "Bean 1014 Elo (+14), Aria 989 Elo (-11).";
-  const cases: [Partial<Parameters<typeof seResultText>[0]>, string][] = [
+  const cases: [Partial<Parameters<typeof chatResultText>[0]>, string][] = [
     [{}, `Bean beat Aria! ${elo}`],
     [{ flawless: true }, `Bean beat Aria, flawless! ${elo}`],
     [{ decision: "hp" }, `Bean beat Aria on HP! ${elo}`],
@@ -768,7 +721,7 @@ test("the bot result line says how the duel was won", () => {
       "Bean beat Aria! Just for fun (a Twitch account under 7 days old): no Elo or dollars.",
     ],
   ];
-  for (const [extra, text] of cases) assert.equal(seResultText({ ...base, ...extra }), text);
+  for (const [extra, text] of cases) assert.equal(chatResultText({ ...base, ...extra }), text);
 });
 
 // Slot 5 (the blow spread) defaults to 0.5, no spread, so the exact HP below holds; a test can still set it.
@@ -932,7 +885,7 @@ test("!rematch works in the HP fight too", () => {
   assert.equal(must(w.state.duels.at(-1)).status, "active");
 });
 
-test("a command marked quick (StreamElements, no attack commands) settles at once even with quick duels off", () => {
+test("a command marked quick (the bot path has no attack words) settles at once even with quick duels off", () => {
   const w = new Arena({ viewers: ["alice", "bob", "cara", "dan", "eve", "fin"] });
   w.say("alice", "!challenge @bob", { quick: true });
   assert.equal(w.say("bob", "!accept", { quick: true }).reason, "quick_duel");

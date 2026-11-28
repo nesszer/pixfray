@@ -81,12 +81,11 @@ restore** puts the channel back to how it was just before the restore. Only that
 channel list and sign-ins stay as they are. Restore works on Cloudflare only, not with `bun run dev`.
 
 For a copy you keep yourself, or anything older than 30 days, download the data from the same page:
-- **Export** on a channel row: that channel's fighters, ranks, config and config history, the
-  metadata of its custom characters (not their images) and the names of its StreamElements
-  commands (`mini-chat-<login>-<date>.json`).
+- **Export** on a channel row: that channel's fighters, ranks, config and config history, and the
+  metadata of its custom characters (not their images), in `mini-chat-<login>-<date>.json`.
 - **Export channel list**: the signed-up channels, on and off (`mini-chat-channels-<date>.json`).
 
-Neither file holds StreamElements keys or Twitch tokens. A paused channel can still be exported.
+Neither file holds Twitch tokens. A paused channel can still be exported.
 
 Every day at 09:00 UTC each channel also saves that same export into a D1 database on the Free plan,
 kept 90 days. The owner reads it through `/api/dev/backups` (docs/CONTRACTS.md): the days kept for a

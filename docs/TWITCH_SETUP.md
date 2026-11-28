@@ -35,6 +35,6 @@ Both sites use `pixfray` as the bot, so the one-site-at-a-time rule above applie
 
 Other channels join by signing in on `/start/` ([STREAMER_SETUP.md](STREAMER_SETUP.md)). Their sign-in asks for
 `moderation:read`, so the channel's mods can use its mod controls, and on a site with a bot also `channel:bot`.
-Without a bot they use StreamElements for chat, so they need no chat scopes. No viewer needs chat access permissions to customize a profile. Ranked duels require a saved Twitch-linked profile.
+On a site with the PixFray bot, channel sign-ins request no chat scopes. Without the bot, only the default channel's chat-connect sign-in asks for the chat-read scopes. No viewer needs chat access permissions to customize a profile. Ranked duels require a saved Twitch-linked profile.
 
 The code/deployment dashboard additionally needs a repo-scoped GitHub integration and GitHub Actions deployment secrets. These prerequisites are shown as unconfigured until provided; they do not silently grant moderators deployment access.

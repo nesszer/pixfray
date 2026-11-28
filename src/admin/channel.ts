@@ -20,7 +20,7 @@ export function renderBotCommands() {
     chat = liveChat(a),
     data = a.botCommands || { commands: [], counters: [] },
     section = $("#bot-commands");
-  section.hidden = !(a.chatBot && chat.connected === true && chat.source !== "streamelements");
+  section.hidden = !(a.chatBot && chat.connected === true);
   const key = JSON.stringify(data),
     focused = document.activeElement;
   // keep a counter being typed into

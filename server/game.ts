@@ -1259,7 +1259,7 @@ export function defaultConfig(): Config {
 /** The admin and diagnostics view of the chat source. */
 export type ChatStatus = {
   connected: boolean;
-  source: "streamelements" | "twitch" | "";
+  source: "twitch" | "";
   status: string;
   subscriptionId: string;
   createdAt: number;
@@ -1272,7 +1272,7 @@ export function chatStatus(state: { chat?: Partial<GameState["chat"]> | null | u
   const subscriptionId = String(chat.subscriptionId || "");
   return {
     connected: Boolean(chat.connected),
-    source: subscriptionId.startsWith("se-") ? "streamelements" : subscriptionId ? "twitch" : "",
+    source: subscriptionId ? "twitch" : "",
     status: String(chat.status || "disconnected"),
     subscriptionId,
     createdAt: Number(chat.createdAt) || 0,

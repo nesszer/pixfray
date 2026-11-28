@@ -59,7 +59,7 @@ test("channels that are not enabled stay inaccessible", async () => {
   assert.equal(f.forwarded.length, 0);
   assert.equal(await status(f.env, "/auth/login?channel=somechannel"), 403);
 });
-test("miolafff: the broadcaster manages their own channel, through StreamElements only", async () => {
+test("miolafff: the broadcaster manages their own channel, with no Twitch chat connection", async () => {
   const f = environment();
   f.entries.set("owner:nesszerra", { id: "1" });
   const s = await signIn(f.env, MIO),
@@ -93,16 +93,12 @@ test("miolafff: the broadcaster manages their own channel, through StreamElement
   const bare = await worker.fetch(req("/auth/login?next=%2Fadmin%2F"), f.env);
   assert.deepEqual(await openState(f.env, stateOf(bare)), { connect: false, next: "/admin/" });
 });
-test("a moderator cannot reset every rank, make a new StreamElements key or take chat over from another site", async () => {
+test("a moderator cannot reset every rank or take chat over from another site", async () => {
   const f = environment(),
     cookie = await signedIn(f);
   f.entries.set("mod:nesszerra:2", true);
   assert.equal((await call(f.env, "/api/access/nesszerra", "GET", undefined, cookie)).body.moderator, true);
-  for (const body of [
-    { action: "resetAllRanks" },
-    { action: "rotateSeKey" },
-    { action: "connectChat", takeover: true },
-  ]) {
+  for (const body of [{ action: "resetAllRanks" }, { action: "connectChat", takeover: true }]) {
     const r = await call(f.env, "/api/admin/nesszerra", "POST", body, cookie);
     assert.deepEqual([r.status, r.body.reason], [403, "broadcaster_only"], body.action);
   }

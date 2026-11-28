@@ -65,14 +65,9 @@ const diag = (configured: boolean) => ({
 });
 const progress = (p: Record<string, string | number | boolean>) => ({
   overlays: 0,
-  source: "streamelements",
-  commandsWorking: 0,
-  commands: 7,
-  duelCommands: false,
-  duelModuleOff: false,
-  lastCommandAt: 0,
-  rejectedAt: 0,
+  source: "",
   lastChatAt: 0,
+  players: 0,
   ...p,
 });
 async function stub(page: Page, { configured, calls = { progress: [] } }: StubOptions) {
@@ -83,8 +78,8 @@ async function stub(page: Page, { configured, calls = { progress: [] } }: StubOp
   };
   const setup: Record<string, ReturnType<typeof progress>> = {
     nesszerra: progress({ overlays: 1, source: "twitch", lastChatAt: now - 60000 }),
-    miolafff: progress({ commandsWorking: 4, duelCommands: true, duelModuleOff: true, lastCommandAt: now - 120000 }),
-    oldstreamer: progress({ source: "", rejectedAt: now - 60000 }),
+    miolafff: progress({ source: "twitch", lastChatAt: now - 120000 }),
+    oldstreamer: progress({}),
   };
   // answers for the dev API ops; the GitHub ones need the token (501 below without it)
   const answers: Record<string, unknown> = {
@@ -292,16 +287,16 @@ for (const size of sizes) {
   // 3. Owner, everything configured: channel progress, then load, save and deploy in the developer tools.
   const calls = { progress: [] };
   ({ ctx, page } = await open(size, { stub: { configured: true, calls } }));
-  await waitText(page, "#channels-title", /^3 channels are on, 1 with setup done right now$/);
+  await waitText(page, "#channels-title", /^3 channels are on, 1 with an overlay open right now$/);
   assert.deepEqual(
     calls.progress,
     [["nesszerra", "miolafff"], ["oldstreamer"]],
     "progress is read in batches of progressBatch",
   );
   for (const row of [
-    /nesszerra.*Built in.*Done.*1 open.*Twitch chat.*1 min ago/s,
-    /miolafff.*2 of 3 steps.*Not open.*4 of 7 commands working.*2 min ago/s,
-    /oldstreamer.*On.*0 of 3 steps.*Old key: copy replies again.*never/s,
+    /nesszerra.*Built in.*1 open.*Twitch chat.*1 min ago/s,
+    /miolafff.*Not open.*Twitch chat.*2 min ago/s,
+    /oldstreamer.*On.*Not open.*Not connected.*never/s,
   ])
     assert.match(await text(page, "#channels"), row);
   assert.equal(

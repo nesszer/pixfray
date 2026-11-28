@@ -115,22 +115,16 @@ async function loadDiagnostics() {
     room = d.room || {},
     use = d.usage || {},
     chat = room.chatStatus || {};
-  // StreamElements counts as working only once a command has arrived; picking it as the source isn't enough.
-  const se = chat.connected && chat.source === "streamelements",
-    chatOn = chat.connected && (!se || room.seLastCommandAt > 0);
-  $("#s-chat").textContent = !chat.connected ? "Offline" : se ? "StreamElements" : "Twitch chat";
+  const chatOn = !!chat.connected;
+  $("#s-chat").textContent = chatOn ? "Twitch chat" : "Offline";
   $("#s-chat").className = "value " + (chatOn ? "up" : "down");
   $("#s-chat-note").textContent = chat.lastRevocationReason
     ? "Revoked: " + chat.lastRevocationReason
-    : se
-      ? room.seLastCommandAt
-        ? "Last command " + ago(room.seLastCommandAt)
-        : "No command has arrived yet"
-      : chat.lastNotificationAt
-        ? "Last message " + ago(chat.lastNotificationAt)
-        : chatOn
-          ? "No chat message yet"
-          : "Connect chat in Mod controls";
+    : chat.lastNotificationAt
+      ? "Last message " + ago(chat.lastNotificationAt)
+      : chatOn
+        ? "No chat message yet"
+        : "Connect chat in Mod controls";
   if (use.configured && Number.isFinite(use.requests)) {
     $("#s-requests").textContent = fmtNum(use.requests);
     $("#s-requests-note").textContent = use.percent + "% used, resets " + fmtTime(use.resetsAt);
@@ -152,12 +146,7 @@ async function loadDiagnostics() {
     (ver ? ` · version ${short(ver.id)}${ver.tag ? " (" + ver.tag + ")" : ""}` : " · version id unavailable") +
     ` · checked ${fmtTime(Date.now())}`;
   const parts = [
-    chatOn
-      ? SITE.channel + " chat is connected"
-      : se
-        ? SITE.channel +
-          " uses StreamElements, but no command has arrived yet; fix it on the Stream setup tab of Mod controls"
-        : SITE.channel + " chat is not connected, so duels are paused",
+    chatOn ? SITE.channel + " chat is connected" : SITE.channel + " chat is not connected, so duels are paused",
     room.errors ? `${room.errors} errors are logged` : "no errors are logged",
   ];
   if (use.configured && Number.isFinite(use.requests))
@@ -540,17 +529,10 @@ function channelAction(action: string, login: string, control: HTMLButtonElement
     if (action === "resume") loadProgress(r.data, [login]);
   });
 }
-// The same three steps as the Stream setup checklist in Mod controls (src/admin.ts setupSteps).
-function setupOf(p: Progress | null | undefined) {
-  if (!p) return null;
-  const twitch = p.source === "twitch";
-  return [p.overlays > 0, twitch || p.duelModuleOff, twitch || p.duelCommands].filter(Boolean).length;
-}
+// Chat in the Channels table: Twitch chat once it is connected.
 function chatCell(p: Progress | null | undefined) {
   if (!p) return "–";
-  if (p.source === "twitch") return "Twitch chat";
-  if (p.rejectedAt > p.lastCommandAt) return badge("warning", "Old key: copy replies again");
-  return p.commandsWorking + " of " + p.commands + " commands working";
+  return p.source === "twitch" ? "Twitch chat" : "Not connected";
 }
 // Why a sign-up waits for approval (server/channels.ts reviewReasons).
 const REVIEW: Record<string, string | undefined> = {
@@ -566,8 +548,7 @@ function renderChannels(d: Channels) {
   $("#channels-max").textContent = d.max as unknown as string; // as it was: the DOM turns the number into text
   const admin = (login: string) => h("a", { href: "/admin/?channel=" + login + "#chat" }, login);
   const row = (login: string, state: "builtin" | "on" | "off", c?: Channel) => {
-    const p = state === "off" ? null : S.progress[login],
-      steps = setupOf(p);
+    const p = state === "off" ? null : S.progress[login];
     return h(
       "tr",
       {},
@@ -585,18 +566,13 @@ function renderChannels(d: Channels) {
         ),
         c?.review ? h("div", { class: "small muted" }, reviewText(c)) : null,
       ),
-      h(
-        "td",
-        {},
-        steps === null ? "–" : badge(steps === 3 ? "positive" : "", steps === 3 ? "Done" : steps + " of 3 steps"),
-      ),
       h("td", {}, p ? (p.overlays ? p.overlays + " open" : "Not open") : "–"),
       h("td", {}, chatCell(p)),
       h(
         "td",
         {},
         p
-          ? ago(Math.max(p.lastCommandAt, p.lastChatAt))
+          ? ago(p.lastChatAt)
           : c?.review
             ? "Signed up " + fmtTime(c.review.at)
             : c?.pausedAt
@@ -638,17 +614,17 @@ function renderChannels(d: Channels) {
       ...d.channels.filter((c) => !c.review).map((c) => row(c.login, c.pausedAt ? "off" : "on", c)),
     ],
     "No channels.",
-    7,
+    6,
   );
   const on = d.builtin.length + d.channels.filter((c) => !c.pausedAt).length;
-  const done = Object.values(S.progress).filter((p) => setupOf(p) === 3).length;
+  const done = Object.values(S.progress).filter((p) => p.overlays > 0).length;
   const checking = S.progressLoading ? ` (checked ${S.progressSeen} of ${S.progressTotal} so far)` : "";
   $("#channels-title").textContent =
-    `${on}${on === 1 ? " channel is on" : " channels are on"}, ${done} with setup done right now${checking}`;
+    `${on}${on === 1 ? " channel is on" : " channels are on"}, ${done} with an overlay open right now${checking}`;
   const waits = `${waiting.length}${waiting.length === 1 ? " sign-up is" : " sign-ups are"} waiting for your approval`;
   $("#channels-text").textContent =
     (waiting.length ? waits + " at the top of the table. " : "") +
-    "Setup counts as done while the overlay is open in OBS and the duel commands work, so streamers who are live right now show up as done.";
+    "Overlay in OBS counts overlays open right now, so streamers who are live right now show up as open.";
   // the error log and restore can read any channel that is set up
   for (const id of ["#log-channel", "#restore-channel"]) {
     // both ids are selects on the page

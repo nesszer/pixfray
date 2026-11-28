@@ -218,7 +218,7 @@ export async function unseal<T = unknown>(env: Env, value: Sealed): Promise<T> {
   return JSON.parse(new TextDecoder().decode(plain));
 }
 // connect=1 (the default channel only): mod checks plus the chat-read scopes the EventSub channel.chat.message webhook needs.
-// Built-in channels. Only the default channel can use EventSub; every other channel uses StreamElements.
+// Built-in channels. Only the default channel can use EventSub; every other channel chats through the PixFray bot.
 export const CHANNELS = site.builtinChannels;
 export const CONNECT_SCOPES = ["moderation:read", "user:read:chat", "user:bot", "channel:bot"];
 // bot=1 (test site, CHAT_BOT): the BOT_LOGIN account lets the app read and send chat as it. Only its id is stored
@@ -313,7 +313,7 @@ export async function handleAuth(request: Request, env: Env): Promise<Response> 
         connectPoints = url.searchParams.get("connect") === "points",
         connectMods = connectBot || connectPoints || url.searchParams.get("connect") === "mods";
       if (connect && channel !== site.defaultChannel)
-        return fail("Chat for this channel comes through StreamElements; no Twitch connection needed", 403);
+        return fail("Chat for this channel comes through the PixFray chat bot; no Twitch connection needed", 403);
       const next = connectMods ? "/admin/" : asked;
       pending = {
         ...(bare && !connect && !connectMods ? {} : { channel }),

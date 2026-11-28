@@ -78,7 +78,7 @@ The duel is rolled at once, the moment the challenge is accepted.
 - Ranked duels pay saved fighters: $5 a win, $3 a loss. Past a pair limit (if mods set one, below), a
   duel pays half ($2 and $1). Other unrated duels pay nothing.
 - `!wallet` shows your dollars, and your style dollars if you have any.
-- `!give @name 10` passes them on (the PixFray chat bot word; `!pay` is the StreamElements word). You can give after
+- `!give @name 10` passes them on (`!pay` is a hidden alias of `!give`). You can give after
   5 finished duels, at most $100 per stream, and only while the stream is live.
 - On a channel that has PixFray channel point rewards, redeeming one adds **style dollars** to your saved fighter
   and the bot says your style balance. Without a saved fighter the redemption is refunded and the bot links the
@@ -111,7 +111,7 @@ The duel is rolled at once, the moment the challenge is accepted.
 - Mods review viewer sprites with `!charac` (who is waiting) and `!charac approve|reject|remove @name`
   in chat (PixFray bot channels only), or on the mod page's Characters tab. `!charac approve @name New name`
   renames the sprite as it goes live.
-- Only the broadcaster (or the site owner) can reset all ranks, make a new StreamElements key, turn
+- Only the broadcaster (or the site owner) can reset all ranks, turn
   PixFray off or move chat from another site.
 - Turning PixFray off keeps every fighter and rank.
 

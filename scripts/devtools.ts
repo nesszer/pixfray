@@ -96,35 +96,10 @@ function botByName(name: string | true | undefined) {
   return bot(letter.toLowerCase());
 }
 
-// One chat line as a bot. --via chat (default) runs it through the room like a Twitch message;
-// --via se goes through the public StreamElements route, exactly as the StreamElements bot calls it.
-async function say(who: Who, line: string, via = flags.via || "chat") {
-  if (via === "se") return seCall(who, line);
+// One chat line as a bot, through the test site's chat route (the path a Twitch message takes).
+async function say(who: Who, line: string) {
   const r = await dev<{ reply?: string; reason?: string }>("chat", { ...who, text: line });
   return r.reply || r.reason || "";
-}
-const SE_ACTIONS: Record<string, string> = { duel: "challenge", fight: "accept", pay: "give" };
-let seKey: string | undefined;
-async function seCall(who: Who, line: string) {
-  const m = /^!(\w+)(?:\s+(\S+))?(?:\s+(\S+))?/.exec(line.trim());
-  if (!m) fail(`not a command: ${line}`);
-  if (!seKey) {
-    seKey = (await site<{ streamelements?: { key?: string } }>(`/api/admin/${CHANNEL}`)).streamelements?.key;
-    if (!seKey) fail("StreamElements is not set up on the test site for " + CHANNEL + "; use --via chat");
-  }
-  const name = (m[1] ?? "").toLowerCase();
-  const action = SE_ACTIONS[name] ?? name;
-  const q = new URLSearchParams({
-    k: seKey,
-    id: who.userId,
-    u: who.username,
-    d: who.displayName,
-    t: m[2] || "",
-    ...(action === "give" ? { a: m[3] || "" } : {}),
-    m: "devtools-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8),
-  });
-  const res = await fetch(`${BASE}/api/se/${CHANNEL}/${action}?${q.toString()}`);
-  return (await res.text()).trim();
 }
 
 async function seed() {
@@ -137,7 +112,7 @@ async function seed() {
     const b = bot(BOT_LETTERS[i] ?? "a");
     const avatar = avatars[(i * 3) % avatars.length] || "player";
     await dev("profile", { ...b, avatar, color: colors[i], defaultAbility: abilities[i] });
-    await say(b, "hi", "chat"); // a plain line puts the bot in the arena so it can be challenged
+    await say(b, "hi"); // a plain line puts the bot in the arena so it can be challenged
     console.log(`seeded ${b.username} (${b.userId})`);
   }
 }
@@ -151,14 +126,9 @@ async function clean() {
 
 async function duel() {
   const [a, b] = [botByName(args[0] || "a"), botByName(args[1] || "b")];
-  // The PixFray bot reads !fight and !accept; the StreamElements route keeps !challenge and !fight.
-  const words =
-    flags.via === "se" ? { challenge: "!challenge", accept: "!fight" } : { challenge: "!fight", accept: "!accept" };
-  console.log(
-    `${a.username}: ${words.challenge} @${b.username}\n  -> ${await say(a, words.challenge + " @" + b.username)}`,
-  );
+  console.log(`${a.username}: !fight @${b.username}\n  -> ${await say(a, "!fight @" + b.username)}`);
   await sleep(Number(flags.wait) || 1500);
-  console.log(`${b.username}: ${words.accept}\n  -> ${await say(b, words.accept)}`);
+  console.log(`${b.username}: !accept\n  -> ${await say(b, "!accept")}`);
 }
 
 // Pretend live state for !checkin: on (a new stream id each time unless --stream), off, or real (ask Twitch).
@@ -331,22 +301,22 @@ async function altProfile() {
   console.log(`saved a fighter for ${alt.login} on the test site (${CHANNEL})`);
 }
 
-// Real chat end to end: the alt challenges a bot in Twitch chat, StreamElements calls the site,
-// then the bot answers through the same StreamElements route (bots cannot type in Twitch chat).
+// Real chat end to end: the alt challenges a bot in Twitch chat, the PixFray bot passes it to the test site,
+// then the bot answers through the test site's chat route (bots cannot type in Twitch chat).
 async function realDuel() {
   const target = botByName(flags.bot || "a");
   const alt = savedAlt();
-  if (!(await state()).players.some((p) => p.userId === target.userId)) await say(target, "hi", "chat");
-  await chat("!challenge @" + target.username);
+  if (!(await state()).players.some((p) => p.userId === target.userId)) await say(target, "hi");
+  await chat("!fight @" + target.username);
   let pending: Duel | undefined;
   for (let i = 0; i < 20 && !pending; i++) {
     await sleep(1000);
     pending = (await state()).duels.find((d) => d.status === "pending" && d.a === alt.user_id && d.b === target.userId);
   }
-  const missed = `no challenge reached ${BASE} within 20 s. Check that the StreamElements !challenge command points at this site and that ${alt.login} has a fighter (run alt-profile).`;
+  const missed = `no challenge reached ${BASE} within 20 s. Check that the PixFray bot is on for ${CHANNEL} and that ${alt.login} has a fighter (run alt-profile).`;
   if (!pending) fail(missed);
-  console.log(`challenge arrived through StreamElements (${pending.id}); ${target.username} answers`);
-  console.log(`${target.username}: !fight\n  -> ${await say(target, "!fight", "se")}`);
+  console.log(`challenge arrived through Twitch chat (${pending.id}); ${target.username} answers`);
+  console.log(`${target.username}: !accept\n  -> ${await say(target, "!accept")}`);
 }
 
 async function equip() {
@@ -376,8 +346,8 @@ const usage = `Usage: node ${SELF} <command> [--channel ${siteConfig.defaultChan
 
 Bots on the test site
   seed [--bots 2..4]          save fighters for testbot_a… and put them in the arena
-  duel [a] [b] [--via chat|se] testbot_a challenges testbot_b, testbot_b answers !accept
-  say <bot> <line> [--via …]  one chat line as a bot, e.g. say a "!fight @testbot_b"
+  duel [a] [b]                testbot_a challenges testbot_b, testbot_b answers !accept
+  say <bot> <line>            one chat line as a bot, e.g. say a "!fight @testbot_b"
   state                       players and open duels
   live on|off|real [--stream id]  pretend the channel is live for !checkin and !pay (real = ask Twitch)
   buy <bot> <kind> [id]       the bot buys with its dollars: pet|hat|recolor|petcolor|accessory|trail|effect|taunt|title <id>, or slot
@@ -392,7 +362,7 @@ Alt account in real Twitch chat (posts only while the channel is offline)
   login                       Twitch device code sign-in for the alt (scope user:write:chat)
   alt-profile [--avatar id]   save a fighter for the alt on the test site
   chat <message>              send one message as the alt
-  real-duel [--bot a]         alt challenges a bot in chat; the bot answers via StreamElements`;
+  real-duel [--bot a]         alt challenges a bot in chat with !fight; the bot answers !accept`;
 
 const commands: Record<string, () => Promise<unknown>> = {
   seed,

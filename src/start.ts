@@ -3,11 +3,8 @@ import { h, $ } from "./ui.ts";
 import { scrub, skyBackdrop } from "./scrub.ts";
 import site from "../site.config.js";
 
-// Sites with a PixFray chat bot (site.config.js bot) set chat up with it; the others keep the StreamElements steps.
+// Sites with a PixFray chat bot (site.config.js bot) get the bot's wording in the copy below.
 const BOT = Boolean(site.bot?.[location.origin === site.origins.test ? "test" : "production"]);
-for (const n of document.querySelectorAll<HTMLElement>("[data-chat]"))
-  if (n.dataset.chat === (BOT ? "bot" : "se")) n.hidden = false;
-  else n.remove();
 const error = new URLSearchParams(location.search).get("error") || "";
 
 // The overlay lays fighters out in the pixels it gets. Narrow stages render it at least 640px wide (in the stage's own

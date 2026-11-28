@@ -35,10 +35,8 @@ export type AdminBody = {
   /** body.payload when it is an object, else the body itself (older pages send the fields at the top level). */
   payload: JsonObject;
   takeover: boolean;
-  /** setDuelModuleOff and checkinTest: the switch. */
+  /** checkinTest: the switch. */
   value: boolean;
-  /** setSeNames: the command names (the room checks each one). */
-  names: JsonObject;
   /** Every field as sent: the Worker forwards them to the room. */
   fields: JsonObject;
 };
@@ -47,12 +45,11 @@ export type AdminBody = {
 const ACTION_NAME = /^[A-Za-z]{1,32}$/;
 // Any other field is the action's own, checked by the room (invalid_amount, invalid_command_name, invalid_config ...).
 export function parseAdminBody(body: JsonObject): Parsed<AdminBody> {
-  const { action, payload: rawPayload, takeover, value, names } = body;
+  const { action, payload: rawPayload, takeover, value } = body;
   if (typeof action !== "string" || !ACTION_NAME.test(action)) return bad(INVALID_BODY);
   if (!optObject(rawPayload) || !optBoolean(takeover)) return bad(INVALID_BODY);
-  const switched = action === "setDuelModuleOff" || action === "checkinTest";
+  const switched = action === "checkinTest";
   if (switched && typeof value !== "boolean") return bad(INVALID_BODY);
-  if (action === "setSeNames" && !isObject(names)) return bad(INVALID_BODY);
   const payload = rawPayload || body;
   if (!optString(payload.note)) return bad(INVALID_BODY);
   return ok({
@@ -60,7 +57,6 @@ export function parseAdminBody(body: JsonObject): Parsed<AdminBody> {
     payload,
     takeover: takeover === true,
     value: value === true,
-    names: isObject(names) ? names : {},
     fields: body,
   });
 }
@@ -161,12 +157,6 @@ export function parseDevAccount(body: JsonObject): Parsed<DevAccount> {
 
 // ---------- Room routes the Worker calls ----------
 
-export function parseSeAdmin(body: JsonObject): Parsed<{ action: unknown; names: JsonObject; value: boolean }> {
-  const { action, names, value } = body;
-  if (action === "setSeNames" && !isObject(names)) return bad(INVALID_BODY);
-  if (action === "setDuelModuleOff" && typeof value !== "boolean") return bad(INVALID_BODY);
-  return ok({ action, names: isObject(names) ? names : {}, value: value === true });
-}
 export function parseCheckinTest(body: JsonObject): Parsed<{ on: boolean; by: string }> {
   const { on, by = "" } = body;
   if (typeof on !== "boolean" || typeof by !== "string") return bad(INVALID_BODY);

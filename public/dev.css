@@ -69,7 +69,7 @@ td.ctx {
   font-size: var(--text-xs);
 }
 
-/* site health values are words ("StreamElements", "Unknown"), not short numbers: keep them inside 4 narrow columns */
+/* site health values are words ("Twitch chat", "Unknown"), not short numbers: keep them inside 4 narrow columns */
 #sec-health .stat .value {
   font-size: var(--text-lg);
   overflow-wrap: break-word;

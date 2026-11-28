@@ -59,7 +59,7 @@ const GROUPS: { title: string; visible?: (config: Config, admin: Admin) => boole
         key: "giveEnabled",
         label: "Viewers can give dollars",
         bool: true,
-        hint: "!give @name amount (!pay with StreamElements), only while the stream is live",
+        hint: "!give @name amount, only while the stream is live",
       },
       { key: "giveMaxPerStream", label: "Most one viewer gives per stream", unit: "$", min: 0, max: 10000 },
       { key: "giveMinDuels", label: "Finished duels before giving", unit: "duels", min: 0, max: 1000 },
@@ -68,7 +68,7 @@ const GROUPS: { title: string; visible?: (config: Config, admin: Admin) => boole
   // The PixFray bot as a whole (server/channel.ts botCommand) and its timed !fray line (postReminder). Only channels the bot reads chat for.
   {
     title: "Chat bot",
-    visible: (_, a) => Boolean(a.chatBot) && liveChat(a).connected === true && liveChat(a).source !== "streamelements",
+    visible: (_, a) => Boolean(a.chatBot) && liveChat(a).connected === true,
     fields: [
       {
         key: "botEnabled",

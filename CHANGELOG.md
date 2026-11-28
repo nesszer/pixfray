@@ -12,6 +12,21 @@ Rules (checked by `tests/changelog.test.ts`):
   and behind-the-scenes work.
   0.1.0 to 0.7.1 were cut after the fact from git history.
 
+## 0.17.0 - 2026-11-28
+
+StreamElements retired: the PixFray bot is the only chat source.
+
+- Fixed command words (`BOT_WORDS` in `server/replies.ts`, renamed from `server/streamelements.ts`); custom names,
+  `botNames` and the `setSeNames` admin action are gone. Hidden aliases `!challenge`, `!duel`, `!top`, `!pay` stay.
+- Removed `/api/se`, the room's `/se` and `/se-admin` routes, `SE_ONLY`, `SE_SUBSCRIPTION_ID`, the
+  `useStreamElements`, `rotateSeKey` and `setDuelModuleOff` admin actions, and the SE fields of the admin snapshot,
+  owner progress and export. `connectChat` on a site without `CHAT_BOT` serves only the default channel.
+- Rooms run `DROP TABLE IF EXISTS se_settings`; old exports and backups with `se_settings` or `streamelements` still
+  parse (the keys are ignored); no backup is written back into a room.
+- Mod page, owner page, `/start/`, intro and home page lose their SE copy; `devtools --via se` and the SE steps of
+  `scripts/live-chat-e2e.ts` are gone; docs updated (`SELF_HOSTING.md`: without the bot only the default channel connects chat).
+- The ignored chat-bot logins (streamelements, nightbot, moobot, fossabot) stay, so their lines never start duels.
+
 ## 0.16.1 - 2026-11-28
 
 Accept hint, CI on pull requests, an iMac test script, and the comeback-sync numbers measured again.

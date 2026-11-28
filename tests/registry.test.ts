@@ -6,7 +6,6 @@ import type { TestContext } from "node:test";
 import worker from "../server/worker.ts";
 import { record } from "../server/auth.ts";
 import { forgetChannel, isFull, MAX_CHANNELS } from "../server/channels.ts";
-import { OFF_TEXT } from "../server/streamelements.ts";
 import type { HelixUser } from "../server/auth.ts";
 import type { HelixPage } from "../server/channels.ts";
 import type { Env } from "../server/env.ts";
@@ -24,7 +23,7 @@ function environment() {
     ROOMS: namespace(async (channel, url) => {
       const path = new URL(url).pathname;
       rooms.push({ channel, path });
-      return Response.json(path === "/se" ? { reply: "room answered" } : { channel });
+      return Response.json({ channel });
     }),
     ASSETS: { fetch: async () => new Response("page") },
   });
@@ -32,8 +31,7 @@ function environment() {
 }
 const STREAMER = { id: "55", login: "newstreamer", displayName: "NewStreamer" },
   VIEWER9 = { id: "9", login: "viewer", displayName: "viewer" },
-  DAY = 86400000,
-  SE_KEY = "a1".repeat(24);
+  DAY = 86400000;
 const BACK = "/admin/?channel=newstreamer&signed_in=1#chat";
 // Twitch, as seen by the callback: `as` is the account that signs in, `scopes` what it granted.
 type Account = User & { videos?: number | "fail"; createdAt?: string; type?: string };
@@ -249,14 +247,13 @@ test(`the registry is capped at ${MAX_CHANNELS} channels that are on`, async (t)
   assert.equal(await isFull(env), true, "the /play/ search stops inviting (picker full)");
 });
 
-test("turning a channel off keeps its admin page; overlay feed, viewer page and commands say it is off", async () => {
+test("turning a channel off keeps its admin page; overlay feed and viewer page say it is off", async () => {
   const { env } = environment();
   await enable(env, "newstreamer", "55");
   const streamer = await signIn(env, STREAMER),
     viewer = await signIn(env, VIEWER9),
     action = (cookie: string, name: string, channel = "newstreamer") =>
-      call(env, "/api/admin/" + channel, "POST", { action: name }, cookie),
-    seText = async (channel: string) => (await worker.fetch(req(`/api/se/${channel}/help?k=${SE_KEY}`), env)).text();
+      call(env, "/api/admin/" + channel, "POST", { action: name }, cookie);
   assert.equal((await action(viewer, "pauseChannel")).status, 403);
   assert.deepEqual((await action(streamer, "pauseChannel")).body, { ok: true, channelState: "paused" });
   assert.ok((await record(env, "channel:newstreamer")).pausedAt > 0);
@@ -265,7 +262,6 @@ test("turning a channel off keeps its admin page; overlay feed, viewer page and 
     body: { error: "PixFray is off on this channel right now", off: "paused" },
   });
   assert.equal(await status(env, "/api/looks/newstreamer?u=a"), 403);
-  assert.equal(await seText("newstreamer"), OFF_TEXT);
   // a broadcaster's off still serves the public image bytes and takes the admin writes the streamer needs
   assert.equal((await call(env, "/api/assets/newstreamer/c-1")).status, 200, "the image stays readable");
   assert.equal((await action(streamer, "setConfig")).status, 200, "the admin page still saves while it is off");
@@ -285,7 +281,6 @@ test("turning a channel off keeps its admin page; overlay feed, viewer page and 
   assert.equal((await login(env, "channel=newstreamer&next=/admin/")).status, 302);
   await action(streamer, "resumeChannel");
   assert.equal(await status(env, "/api/state/newstreamer"), 200);
-  assert.equal(await seText("newstreamer"), "room answered");
   // built-ins are always on; channels never set up stay closed
   assert.equal((await action(await signIn(env, OWNER), "pauseChannel", "miolafff")).status, 400);
   assert.deepEqual((await call(env, "/api/state/nobodyhere")).body, {
@@ -331,8 +326,6 @@ test("a channel held for review or turned off by the owner refuses admin writes,
   const writes = (channel: string, cookie: string) => [
     call(env, `/api/admin/${channel}`, "POST", { action: "resumeChannel" }, cookie),
     call(env, `/api/admin/${channel}`, "POST", { action: "setConfig" }, cookie),
-    call(env, `/api/admin/${channel}`, "POST", { action: "rotateSeKey" }, cookie),
-    call(env, `/api/admin/${channel}`, "POST", { action: "useStreamElements" }, cookie),
     call(env, `/api/assets/${channel}`, "POST", {}, cookie),
     call(env, `/api/assets/${channel}/c-1`, "DELETE", undefined, cookie),
     call(env, `/api/pets/${channel}`, "POST", {}, cookie),

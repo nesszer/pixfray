@@ -18,8 +18,7 @@ import {
   MAX_BUILDS,
   slotPrice,
 } from "./cosmetics.ts";
-import { DEFAULT_SE_NAMES, SE_ACTIONS, seKeyHash, seReplyText } from "./streamelements.ts";
-import type { SeNames } from "./streamelements.ts";
+import { chatReplyText } from "./replies.ts";
 import {
   isObject,
   parseBotSent,
@@ -29,7 +28,6 @@ import {
   parseRoomAdminBody,
   parseRoomDevLive,
   parseRoomEventsub,
-  parseSeAdmin,
 } from "./parse.ts";
 import type { DevAccount, Parsed, ProfileInput } from "./parse.ts";
 import type { AdminEvent, Cosmetics, GameEvent, GameState, Player } from "./model.ts";
@@ -57,7 +55,6 @@ import {
   noteBotSent,
   processChatMessage,
   QUICK_COMMANDS,
-  streamElements,
 } from "./room-bot.ts";
 import {
   builds,
@@ -97,7 +94,6 @@ const EXPORT_TABLES = [
   "game_state",
   "profiles",
   "config_history",
-  "se_settings",
   "custom_characters",
   "builds",
   "streams",
@@ -219,7 +215,6 @@ const ROUTES: { [route: string]: Handler } = {
       chatStatus: chatStatus(state),
       history,
       customUsage: customUsage(room),
-      streamelements: room.seSettings(),
       overlays: room.ctx.getWebSockets("overlay").length,
       checkinTest: checkinTest(room),
       botCommands: botCommands(room),
@@ -332,38 +327,6 @@ const ROUTES: { [route: string]: Handler } = {
   "POST /eventsub": parsed(parseRoomEventsub, (room, { url, channel }, msg) =>
     room.eventsub(channel, msg, url.searchParams.get("origin") || ""),
   ),
-  // StreamElements custom commands, forwarded by the Worker from GET /api/se/<channel>/<action>.
-  "POST /se": withBody(async (room, { url, channel }, body) => {
-    const res = await streamElements(room, channel, body, url.searchParams.get("origin") || "");
-    const secret = room.seSettings()?.secret;
-    if (secret) res.headers.set("X-Se-Key", await seKeyHash(secret));
-    return res;
-  }),
-  "POST /se-admin": parsed(parseSeAdmin, (room, _ctx, body) => {
-    const current = room.seSettings();
-    if (body.action === "rotateSeKey") {
-      room.writeSeSettings(randomHex(), current.names);
-      room.ctx.storage.sql.exec(
-        "UPDATE se_settings SET last_command_at = 0, rejected_at = 0, seen_json = '{}' WHERE id = 1",
-      ); // a new key starts unheard
-    } else if (body.action === "setSeNames") {
-      const names: SeNames = {};
-      for (const action of SE_ACTIONS) {
-        const name = String(
-          // SE_ACTIONS are DEFAULT_SE_NAMES's keys
-          body.names[action] ?? current.names[action] ?? DEFAULT_SE_NAMES[action as keyof typeof DEFAULT_SE_NAMES],
-        ).trim();
-        if (!/^!?[a-z0-9_]{1,24}$/i.test(name)) return json({ error: `Invalid command name for ${action}` }, 400);
-        names[action] = (name.startsWith("!") ? name : "!" + name).toLowerCase();
-      }
-      if (new Set(Object.values(names)).size !== SE_ACTIONS.length)
-        return json({ error: "Each action needs its own command name" }, 400);
-      room.writeSeSettings(current.secret, names);
-    } else if (body.action === "setDuelModuleOff") {
-      room.ctx.storage.sql.exec("UPDATE se_settings SET duel_module_off = ? WHERE id = 1", body.value ? 1 : 0);
-    } else return json({ error: "unknown StreamElements action" }, 400);
-    return json({ ok: true, streamelements: room.seSettings() });
-  }),
   // Check-in test mode (mods, via /api/admin action checkinTest): {on:true} for CHECKIN_TEST_MS, {on:false} ends it.
   "POST /checkin-test": parsed(parseCheckinTest, (room, _ctx, body) => {
     if (body.on)
@@ -559,7 +522,7 @@ const ADMIN_PAYLOADS: {
   },
 };
 
-// Test site: the reply is the line a StreamElements bot would post.
+// Test site: the reply is the line the PixFray bot would post.
 async function devChat(room: ChannelRoom, { channel }: Ctx, body: DevAccount): Promise<Response> {
   const { userId, username, displayName, text: line } = body;
   const now = Date.now(),
@@ -595,10 +558,6 @@ async function devChat(room: ChannelRoom, { channel }: Ctx, body: DevAccount): P
       target: normalizeUsername(quick[2]),
       amount: quick[3],
       origin: "",
-      // seSettings() adds the settings row, so only the commands that name other commands read it
-      get names() {
-        return room.seSettings().names;
-      },
       now,
     });
     if (out) return json({ ...out.data, reply: out.reply });
@@ -608,13 +567,12 @@ async function devChat(room: ChannelRoom, { channel }: Ctx, body: DevAccount): P
     ...r,
     revision: result.state.revision,
     reply: parsed
-      ? seReplyText({
+      ? chatReplyText({
           result: r,
           state: result.state,
           actorId: userId,
           action: parsed.action === "duel" ? "challenge" : parsed.action,
           target: parsed.target,
-          names: room.seSettings().names,
           origin: "",
           now,
         })

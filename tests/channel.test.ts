@@ -15,6 +15,7 @@ import { tierBoost, petOf, PETS, boostText, cleanBoost, parseRoll, rollLegendary
 import { asEnv, fakeCtx, fullStats, must } from "./fakes.ts";
 import type { FakeSocketLike, FakeState, Loose } from "./fakes.ts";
 import type { Duel, GameState } from "../server/model.ts";
+import { BOT_WORDS } from "../server/replies.ts";
 
 const SECRET = "test-only-internal-secret-0123456789";
 const SITE = "https://test.example/?channel=nesszerra";
@@ -64,10 +65,6 @@ type Actor = { actorId?: string; actorName?: string };
 type Ranked = Loose;
 // Loose: a console.error or dev-log record; tests read message and context fields
 type LogRow = Loose;
-/** A StreamElements call: `key` overrides the room's key; false leaves the origin, messageId or displayName out. */
-type SeOptions = { key?: string; origin?: false; messageId?: string | false; displayName?: false } & Extra;
-/** SeOptions for a bare call: no origin, messageId or displayName. */
-const BARE: SeOptions = { origin: false, messageId: false, displayName: false };
 const OWNER: Actor = { actorId: "owner1", actorName: "nesszerra" };
 
 // as: WebSocketPair and WebSocketRequestResponsePair are Workers globals declared outside globalThis's type; tests swap
@@ -86,8 +83,6 @@ const chatter = (id: string, who: string) => ({ chatter_user_id: id, chatter_use
 class TestRoom extends ChannelRoom {
   declare ctx: FakeState;
   #events = 0;
-  #seCalls = 0;
-  #seKey = "";
 
   call = async (path: string, { method = "GET", body, userId, secret = SECRET }: CallOptions = {}) => {
     const headers: Record<string, string> = { "X-Mini-Internal": secret, "X-Mini-Channel": "nesszerra" };
@@ -157,31 +152,6 @@ class TestRoom extends ChannelRoom {
     this.post("/admin", { actorId, actorName, action, payload });
   adminView = async () => (await this.call("/admin")).body;
   cfg = (patch: Extra) => this.admin("config", { patch });
-  seAdmin = (body: Extra) => {
-    if (body.action === "rotateSeKey") this.#seKey = "";
-    return this.post("/se-admin", body);
-  };
-  se = async (id: string, login: string, action: string, target = "", options: SeOptions = {}) => {
-    const { key, origin, messageId, displayName, ...extra } = options;
-    this.#seKey ||= (await this.adminView()).streamelements.secret;
-    return this.post(origin === false ? "/se" : "/se?origin=https%3A%2F%2Ftest.example", {
-      key: key ?? this.#seKey,
-      action,
-      userId: id,
-      username: login,
-      target,
-      ...(displayName === false ? {} : { displayName: login }),
-      ...(messageId === false ? {} : { messageId: messageId ?? "se" + ++this.#seCalls }),
-      ...extra,
-    });
-  };
-  reply = async (id: string, login: string, action: string, target = "", options: SeOptions = {}): Promise<string> =>
-    (await this.se(id, login, action, target, options)).body.reply;
-  /** Runs a StreamElements duel: alice challenges bob and bob accepts (quick duels settle it at once). */
-  seDuel = async (options: SeOptions = {}) => {
-    await this.se("u1", "alice", "challenge", "bob", options);
-    await this.se("u2", "bob", "accept", "", options);
-  };
   logs = async (source?: string): Promise<LogRow[]> =>
     (await this.call(source ? "/dev/logs?source=" + source : "/dev/logs")).body;
   board = async (mods?: boolean): Promise<Ranked[]> =>
@@ -212,7 +182,7 @@ test("export: every table a copy needs, BLOBs as base64; a wrong internal secret
   const usernames = body.profiles.map((p: Ranked) => p.username);
   assert.deepEqual([status, body.game_state[0].channel, usernames], [200, "nesszerra", ["alice"]]);
   assert.deepEqual(body.custom_characters[0].atlas, { $b64: "AQL/" });
-  const tables = ["config_history", "se_settings", "builds", "streams", "custom_pets", "owned_items", "viewer_sprites"];
+  const tables = ["config_history", "builds", "streams", "custom_pets", "owned_items", "viewer_sprites"];
   for (const t of tables) assert.ok(Array.isArray(body[t]), t);
   for (const path of ["/export", "/state"]) assert.equal((await r.call(path, { secret: "wrong" })).status, 403, path);
 });
@@ -355,11 +325,12 @@ test("chat disconnect cancels open duels without scoring", async () => {
 });
 
 /** A room wired to a real AuthStore, with Twitch's token and Helix endpoints faked; `helix` sets the Helix answer. */
-function helixRoom(t: TestContext) {
+function helixRoom(t: TestContext, bot = false) {
   const store = new AuthStore(fakeCtx(), asEnv({ INTERNAL_SECRET: SECRET }));
   const fetch = (url: string, init?: RequestInit) => store.fetch(new Request(url, init));
   const app = { AUTH_SECRET: "a".repeat(64), TWITCH_CLIENT_ID: "client-id", TWITCH_CLIENT_SECRET: "client-secret" };
-  const r = room({ AUTH: { idFromName: () => "auth", get: () => ({ fetch }) }, ...app });
+  const env = { AUTH: { idFromName: () => "auth", get: () => ({ fetch }) }, ...app };
+  const r = bot ? newBotRoom(env) : room(env);
   const calls: string[] = [];
   const fake = { r, calls, helix: (): Response => Response.json({ data: [], pagination: {} }) };
   t.mock.method(globalThis, "fetch", async (url: string | URL | Request) => {
@@ -602,96 +573,13 @@ test("AuthStore consume returns a value exactly once", async () => {
   assert.equal(await call("/entry?key=pair:old", "GET"), null, "expired code is gone after consume");
 });
 
-test("StreamElements commands run a duel with chat replies; the key and command names are enforced", async () => {
-  const r = room();
-  const se = (await r.adminView()).streamelements;
-  assert.match(se.secret, /^[0-9a-f]{48}$/);
-  assert.equal(se.names.accept, "!fight");
-  const alice = (action: string, target = "") => r.reply("u1", "alice", action, target);
-  assert.deepEqual([se.lastCommandAt, se.rejectedAt], [0, 0], "no command has reached the room yet");
-  assert.equal((await r.se("u1", "alice", "challenge", "bob", { key: "wrong" })).status, 403);
-  const rejected = (await r.adminView()).streamelements;
-  assert.deepEqual([rejected.lastCommandAt, rejected.rejectedAt > 0], [0, true], "a wrong key is recorded");
-  assert.equal(se.duelModuleOff, false);
-  assert.deepEqual(se.seen, {});
-  // The first command with the right key makes StreamElements the chat source. A sign-in refusal names who is missing a fighter.
-  const first = (await r.se("u1", "alice", "challenge", "bob")).body;
-  assert.deepEqual(first, { reply: noFighter("alice") }, "no Twitch subscription to drop");
-  assert.equal((await r.adminView()).chatStatus.source, "streamelements");
-  assert.ok((await r.adminView()).streamelements.lastCommandAt > 0, "a command with the right key is recorded");
-  const seen = Object.keys((await r.adminView()).streamelements.seen);
-  assert.deepEqual(seen, ["challenge"], "each command is marked as seen");
-  await r.save("u1", "alice");
-  assert.equal(await alice("challenge", "bob"), noRival("bob"));
-  await r.save("u2", "bob");
-  assert.equal(await alice("challenge"), "Challenge who? Name your rival: !challenge @name");
-  const shadow = "alice, you can't fight your own shadow! Name a rival: !challenge @name";
-  assert.equal(await alice("challenge", "alice"), shadow);
-  const challenged = "alice challenges @bob! @bob, type !fight to fight or !decline to back out within 30 s.";
-  assert.equal(await alice("challenge", "bob"), challenged);
-  // Quick duels are off in this room, but StreamElements has no attack commands, so !fight settles the duel at once.
-  assert.equal(await r.reply("u2", "bob", "accept"), "Fight on: alice vs bob! Watch the stream for the winner.");
-  assert.equal(r.state().duels.filter((d) => d.status === "active").length, 0);
-  assert.equal(await alice("heavy"), "Lost in the arena? Type !fray");
-  // Renamed commands show up in replies; duplicates and bad names are refused.
-  const renamed = await r.seAdmin({ action: "setSeNames", names: { accept: "!yes", decline: "no" } });
-  assert.equal(renamed.body.streamelements.names.decline, "!no");
-  for (const accept of ["!challenge", "bad name"])
-    assert.equal((await r.seAdmin({ action: "setSeNames", names: { accept } })).status, 400, accept);
-  const rotated = (await r.seAdmin({ action: "rotateSeKey" })).body.streamelements;
-  assert.notEqual(rotated.secret, se.secret);
-  assert.deepEqual([rotated.lastCommandAt, rotated.rejectedAt, rotated.seen], [0, 0, {}], "a new key starts unheard");
-  assert.equal((await r.se("u1", "alice", "decline", "", { key: se.secret })).status, 403);
-  // Disconnecting the StreamElements source never calls Twitch and pauses duels.
-  await r.disconnect();
-  assert.match(await alice("decline"), /arena is closed/);
-});
-
-test("the first StreamElements command moves a Twitch-chat channel over, but not one a mod turned off; seen times are throttled", async () => {
-  const r = room({}, { quick: true });
-  const cmd = (action: string) => r.se("u1", "alice", action);
-  await r.connectChat("sub-1");
-  await r.save("u1", "alice");
-  const first = (await cmd("decline")).body;
-  assert.equal(first.switchedFrom, "sub-1", "the Worker deletes the old EventSub subscription");
-  assert.match(first.reply, /nobody has challenged you/);
-  assert.equal((await r.adminView()).chatStatus.source, "streamelements");
-  assert.equal((await cmd("decline")).body.switchedFrom, undefined, "only the switch reports it");
-  const seenAt = (await r.adminView()).streamelements.seen.decline;
-  await sleep(5);
-  await cmd("decline");
-  assert.equal((await r.adminView()).streamelements.seen.decline, seenAt, "written at most once a minute per command");
-  await cmd("help");
-  assert.deepEqual(Object.keys((await r.adminView()).streamelements.seen).sort(), ["decline", "help"]);
-  // Disconnect chat on purpose: commands don't turn it back on; Use StreamElements does.
-  await r.disconnect();
-  assert.match((await cmd("decline")).body.reply, /arena is closed/);
-  assert.equal((await r.adminView()).chatStatus.connected, false);
-  // The Duel-module tick is saved and survives a new key.
-  for (const [body, off] of [
-    [{ action: "setDuelModuleOff", value: true }, true],
-    [{ action: "rotateSeKey" }, true],
-    [{ action: "setDuelModuleOff", value: false }, false],
-  ] satisfies [Extra, boolean][])
-    assert.equal((await r.seAdmin(body)).body.streamelements.duelModuleOff, off, String(body.action));
-});
-
-test("SE_ONLY: a StreamElements command with the right key makes StreamElements the chat source", async () => {
-  const r = room({ SE_ONLY: "1" }, { quick: true });
-  await r.connectChat("sub-1"); // a Twitch subscription from before the switch
-  assert.equal((await r.se("u1", "alice", "decline", "", { key: "wrong" })).status, 403);
-  assert.equal((await r.adminView()).chatStatus.source, "twitch", "a wrong key changes nothing");
-  assert.doesNotMatch(await r.reply("u1", "alice", "decline"), /closed/);
-  assert.equal((await r.adminView()).chatStatus.source, "streamelements");
-});
-
-test("StreamElements quick duel: !fight settles it at once, but chat sees the result only after the stream shows it", async (t) => {
-  const r = room({}, { quick: true });
-  await r.connectChat("se-streamelements");
+test("bot quick duel: !fight settles it at once, but chat sees the result only after the stream shows it", async (t) => {
+  const tw = fakeTwitch(t); // the bot's result line goes to Helix
+  const r = await benchRoom(tw.env, { quick: true });
   await r.saveAll("alice", "bob");
-  await r.se("u1", "alice", "challenge", "bob");
+  await r.reply("u1", "alice", "challenge", "bob");
   assert.equal(await r.reply("u2", "bob", "accept"), "Fight on: alice vs bob! Watch the stream for the winner.");
-  assert.equal(await r.reply("u2", "bob", "accept"), "bob, nobody has challenged you yet. Start one: !challenge @name");
+  assert.equal(await r.reply("u2", "bob", "accept"), "bob, nobody has challenged you yet. Start one: !fight @name");
   // Until the overlay has played the duel (plus stream delay), every read shows the pre-fight numbers.
   const duel = r.completed();
   const wait = duel.revealAt - Date.now();
@@ -742,7 +630,9 @@ test("StreamElements quick duel: !fight settles it at once, but chat sees the re
   assert.deepEqual(log.map((x) => x.context.reason).reverse(), trail);
   const quick = log.find((x) => x.context.reason === "quick_duel");
   assert.match(quick.context.swings, /^([1-6][hxcm] ?)+$/);
-  assert.equal((await r.logs("warn")).length, 0);
+  // The bot's account-age and live lookups have no Twitch stub here; any other warning fails the test.
+  const warns = (await r.logs("warn")).filter((x) => !/account age lookup failed|live check failed/.test(x.message));
+  assert.equal(warns.length, 0);
   // A result that didn't reach the stored profile is flagged.
   const state = r.state();
   must(state.players.find((p) => p.userId === "u1")).wins += 5;
@@ -750,13 +640,12 @@ test("StreamElements quick duel: !fight settles it at once, but chat sees the re
   assert.match((await r.logs("warn"))[0].message, /profile for alice not saved/);
 });
 
-test("StreamElements !rematch challenges the last opponent, saved with the profile; two !rematch start the duel", async (t) => {
-  const r = room({}, { quick: true });
-  await r.connectChat("se-streamelements");
+test("bot !rematch challenges the last opponent, saved with the profile; two !rematch start the duel", async (t) => {
+  const r = await benchRoom({}, { quick: true });
   await r.saveAll("alice", "bob", "cara");
-  const nobody = "alice, you have nobody to rematch yet. Start one: !challenge @name";
+  const nobody = "alice, you have nobody to rematch yet. Start one: !fight @name";
   assert.equal(await r.reply("u1", "alice", "rematch"), nobody);
-  await r.se("u1", "alice", "challenge", "bob");
+  await r.reply("u1", "alice", "challenge", "bob");
   assert.match(await r.reply("u2", "bob", "accept"), /^Fight on: alice vs bob!/);
   const rows = r.sql("SELECT user_id, last_opponent FROM profiles ORDER BY user_id");
   const opponents = rows.flatMap((x) => [x.user_id, x.last_opponent]);
@@ -772,7 +661,7 @@ test("StreamElements !rematch challenges the last opponent, saved with the profi
   const realNow = Date.now;
   const clock = t.mock.method(Date, "now", () => realNow() + 60_000); // past the respawn and the stream reveal
   const named =
-    "bob wants a rematch with @alice! @alice, type !rematch or !fight to fight, or !decline to back out within 30 s.";
+    "bob wants a rematch with @alice! @alice, type !rematch or !accept to fight, or !decline to back out within 30 s.";
   assert.equal(await r.reply("u2", "bob", "rematch", "cara"), named, "a name after !rematch is ignored");
   const fighting = "One of you is already fighting! Wait for the bell, then try again.";
   assert.equal(await r.reply("u3", "cara", "challenge", "alice"), fighting);
@@ -786,14 +675,11 @@ test("StreamElements !rematch challenges the last opponent, saved with the profi
   assert.match(reasons[3], /^(rematch_cooldown|respawning)$/);
 });
 
-test("StreamElements !ranks, !elo, !fray and !look work even while duels are paused", async () => {
-  const r = room();
-  const names = async () => (await r.adminView()).streamelements.names;
-  const se = await names();
-  assert.deepEqual([se.top, se.elo, se.help, se.look], ["!ranks", "!elo", "!fray", "!look"]);
+test("bot !ranks, !elo, !fray and !look work even while duels are paused", async () => {
+  const r = await benchRoom();
   const alice = (action: string, target = "") => r.reply("u1", "alice", action, target);
   // Nothing follows the link: Twitch would take it into the link.
-  const helpLine = `PixFray duels: name your rival with !challenge @name. They answer !fight. Again? !rematch. More: !checkin !wallet !ranks !look. Gear up at ${SITE}`;
+  const helpLine = `PixFray duels: name your rival with !fight @name. They answer !accept. Again? !rematch. More: !checkin !wallet !ranks !look. Gear up at ${SITE}`;
   assert.equal(await alice("help"), helpLine);
   assert.equal(await alice("top"), `The arena has no champions yet! Gear up at ${SITE} and win a duel.`);
   assert.equal(await alice("elo"), noFighter("alice"));
@@ -807,23 +693,10 @@ test("StreamElements !ranks, !elo, !fray and !look work even while duels are pau
   assert.equal(await alice("elo", "bob"), "bob: 1040 Elo, rank 1 of 3, 3 wins and 1 loss.");
   assert.equal(await alice("elo", "zed"), noRival("zed"));
   assert.equal((await r.logs("command"))[0].context.reason, "elo_not_found");
-  // Stored names StreamElements' built-ins answer to are moved: its !top and !givepoints (!give) can't be replaced,
-  // and !minichat was the name before PixFray.
-  for (const [key, stored, now] of [
-    ["top", "!top", "!ranks"],
-    ["give", "!give", "!pay"],
-    ["help", "!minichat", "!fray"],
-  ] satisfies [string, string, string][]) {
-    await r.seAdmin({ action: "setSeNames", names: { [key]: stored } });
-    assert.equal((await names())[key], now, stored);
-  }
-  await r.seAdmin({ action: "setSeNames", names: { challenge: "!duel", accept: "!yes" } });
-  assert.match(await alice("help"), /!duel @name\. They answer !yes\. Again\? !rematch\. More: /);
 });
 
 test("!checkin: once per stream while live, streaks with one free miss a week, milestone bonus; points survive a rank reset", async () => {
-  const r = room(DEV, { quick: true });
-  assert.equal((await r.adminView()).streamelements.names.checkin, "!checkin");
+  const r = await benchRoom(DEV, { quick: true });
   const say = (id: string, login: string) => r.reply(id, login, "checkin");
   assert.equal(await say("u1", "alice"), noFighter("alice"));
   await r.saveAll("alice", "bob");
@@ -879,21 +752,24 @@ test("!checkin: once per stream while live, streaks with one free miss a week, m
   assert.equal(await say("u1", "alice"), `${hundred} Spend them at ${SITE}#upgrades`);
   assert.equal((await r.cfg({ maxStatLevel: 24 })).status, 200);
   assert.equal((await r.profile("u1")).upgrades.maxLevel, 24);
-  // A wrong key never reaches the check-in.
-  assert.equal((await r.se("u1", "alice", "checkin", "", { ...BARE, key: "f".repeat(48) })).status, 403);
 });
 
 test("dollars: paid once per finished duel and hidden until the stream shows it; mod gifts; !wallet; !give and its limits", async (t) => {
-  const r = room(DEV, { quick: true });
-  const se = (await r.adminView()).streamelements;
-  assert.deepEqual([se.names.wallet, se.names.give], ["!wallet", "!pay"]);
-  await r.connectChat("se-streamelements");
+  const tw = fakeTwitch(t);
+  const r = await benchRoom({ ...DEV, ...tw.env }, { quick: true });
+  // The bot's replies share one 30 s window (18 lines); this test sends more than that, so each command starts a fresh window.
+  const quiet = () => {
+    r.botReplies = [];
+  };
   await r.saveAll("alice", "bob", "cara");
-  const give = (target: string, amount?: string, [id, login] = ["u3", "cara"]) =>
-    r.reply(id, login, "give", target, amount === undefined ? {} : { amount });
+  const give = (target: string, amount?: string, [id, login] = ["u3", "cara"]) => (
+    quiet(),
+    r.reply(id, login, "give", target, amount === undefined ? {} : { amount })
+  );
   const dollars = () =>
     Object.fromEntries(r.sql("SELECT username, dollars FROM profiles").map((x) => [x.username, x.dollars]));
-  await r.seDuel();
+  await r.reply("u1", "alice", "challenge", "bob");
+  await r.reply("u2", "bob", "accept");
   const duel = r.completed();
   const [win, lose] = duel.winnerId === "u1" ? ["alice", "bob"] : ["bob", "alice"];
   const winId = win === "alice" ? "u1" : "u2";
@@ -925,7 +801,7 @@ test("dollars: paid once per finished duel and hidden until the stream shows it;
   await r.admin("resetRank", { userId: "u3" });
   assert.equal((await r.save("u3", "cara")).body.profile.dollars, 50, "a rank reset and a save keep dollars");
   // !give: usage, targets and the live check come first.
-  assert.equal(await give("alice"), "Give who, and how much? Type !pay @name 10");
+  assert.equal(await give("alice"), "Give who, and how much? Type !give @name 10");
   assert.equal(await give("nobody", "5"), noRival("nobody"));
   assert.equal(await give("cara", "5"), "@cara, you can't give dollars to yourself!");
   assert.equal(await give("alice", "5", ["u9", "zed"]), noFighter("zed"));
@@ -948,7 +824,7 @@ test("dollars: paid once per finished duel and hidden until the stream shows it;
   const log = await r.logs("command");
   assert.deepEqual([log[0].context.reason, log[0].context.amount], ["given", 10]);
   // The dev chat (test site) answers like the bot would.
-  const dev = async (text: string) => (await r.devChat("u3", "cara", text)).body.reply;
+  const dev = async (text: string) => (quiet(), (await r.devChat("u3", "cara", text)).body.reply);
   assert.equal(await dev("!wallet"), "@cara: $140 PixFray dollars, 3 upgrade points, 0-stream streak.");
   assert.equal(await dev("!pay @bob 5"), "@cara gave $5 to @bob. You have $135 left.");
   // A wallet at the $1,000,000 cap: a gift that wouldn't fit is refused, and nobody loses dollars.
@@ -964,17 +840,19 @@ test("dollars: paid once per finished duel and hidden until the stream shows it;
   assert.equal((await r.cfg({ giveEnabled: false, winDollars: 0, lossDollars: 1 })).status, 200);
   assert.equal(await give("bob", "5"), "Giving dollars is off on this channel.");
   await r.save("u4", "dan"); // alice and bob's duel is still hidden from chat
-  await r.se("u3", "cara", "challenge", "dan");
-  await r.se("u4", "dan", "accept");
+  await r.reply("u3", "cara", "challenge", "dan");
+  await r.reply("u4", "dan", "accept");
   const second = must(r.state().duels.findLast((d) => d.status === "completed"));
   assert.deepEqual(Object.values(must(second.payout)), [1], "no win payout at 0; the loser gets 1");
 });
 
 test("!checkin asks Twitch whether the channel is live, keeps the answer a minute, and says try again when Twitch fails", async (t) => {
-  const fake = helixRoom(t);
-  const { r, calls } = fake;
+  const fake = helixRoom(t, true);
+  const { calls } = fake;
+  const r = fake.r as BotRoom;
+  await r.connectChat("sub-bot");
   fake.helix = () => new Response("down", { status: 503 });
-  const say = (id: string, login: string) => r.reply(id, login, "checkin", "", { origin: false, messageId: false });
+  const say = (id: string, login: string) => r.reply(id, login, "checkin");
   await r.saveAll("alice", "bob");
   assert.equal(await say("u1", "alice"), "Couldn't reach Twitch to check the stream. Try again in a minute!");
   assert.equal((await r.profile("u1")).bonus, 0);
@@ -1182,11 +1060,10 @@ test("pets: tier boosts, added after the upgrade cap", () => {
 });
 
 test("shop: buy pets and hats with shown dollars, equip on save, !pet, custom pet uploads and deletes", async () => {
-  const r = room(DEV, { quick: true });
-  assert.equal((await r.adminView()).streamelements.names.pet, "!pet");
+  const r = await benchRoom(DEV, { quick: true });
   await r.saveAll("alice", "bob");
   const gift = (username: string, amount: number) => r.admin("giftDollars", { username, amount });
-  const pet = (id: string, login: string, target = "") => r.reply(id, login, "pet", target, { messageId: false });
+  const pet = (id: string, login: string, target = "") => r.reply(id, login, "pet", target);
   // The catalog: built-ins with the config prices, and the hat price per win.
   const catalog = (await r.call("/pets")).body;
   assert.equal(catalog.pets.length, 14);
@@ -1233,8 +1110,8 @@ test("shop: buy pets and hats with shown dollars, equip on save, !pet, custom pe
   assert.equal(await pet("u1", "alice", "nobody"), noRival("nobody"));
   assert.equal((await r.devChat("u2", "bob", "!pet @alice")).body.reply, foxLine);
   // A duel's result write keeps the pet (upsertProfile from the game state).
-  await r.connectChat("se-streamelements");
-  await r.seDuel({ origin: false, messageId: false });
+  await r.reply("u1", "alice", "challenge", "bob");
+  await r.reply("u2", "bob", "accept");
   assert.ok(r.state().duels.some((d) => d.status === "completed"));
   assert.equal(must(r.sql("SELECT pet FROM profiles WHERE user_id = 'u1'")[0]).pet, "fox");
   // Custom pets: checked uploads, priced by tier; deleting one takes it off fighters and owners.
@@ -1332,8 +1209,9 @@ test("cosmetics and builds: the shop list, buying, wearing, build slots with the
   prof = await r.profile("u1");
   assert.deepEqual([prof.builds[2].pet, prof.builds[2].trail], ["", "flames"]);
   // A duel's result write keeps the cosmetics; a removed fighter loses builds and purchases.
-  await r.connectChat("se-streamelements");
-  await r.seDuel({ origin: false, messageId: false });
+  await r.connectChat();
+  await r.chat("u1", "alice", "!fight @bob");
+  await r.chat("u2", "bob", "!accept");
   assert.ok(r.state().duels.some((d) => d.status === "completed"));
   const [row] = r.sql("SELECT trail, title, build FROM profiles WHERE user_id = 'u1'");
   assert.deepEqual(row, { trail: "flames", title: "legend", build: 0 });
@@ -1403,6 +1281,7 @@ test('pet boost text: a rolled legendary reads "+1 luck, crit, dodge and vitalit
 // BOT_DEBUG: the bot account (u9 pixbot) plays back. The Worker forwards the subscription's bot id and a mod flag.
 class BotRoom extends TestRoom {
   #lines = 0;
+  botOrigin = "https://staging.example";
   /** Posts a chat line as the bot's EventSub delivery; resolves to the room's JSON reply (reply, replies, reason). */
   say = async (id: string, login: string, text: string, { mod = false, sub = "sub-bot" } = {}) => {
     const n = ++this.#lines;
@@ -1410,15 +1289,36 @@ class BotRoom extends TestRoom {
     const event = { broadcaster_user_id: "owner1", broadcaster_user_login: "nesszerra", ...chatter(id, login), mod };
     const subscription = { id: sub, status: "enabled" };
     const body = { ...delivery, subscription, event: { ...event, message_id: "dm" + n, message: { text } } };
-    return (await this.post("/eventsub?origin=" + encodeURIComponent("https://staging.example"), body)).body;
+    return (await this.post("/eventsub?origin=" + encodeURIComponent(this.botOrigin), body)).body;
   };
   /** The bot's reply text to one chat line. */
   line = async (id: string, login: string, text: string, opts: { mod?: boolean; sub?: string } = {}): Promise<string> =>
     (await this.say(id, login, text, opts)).reply;
+  /** A command as a chat line: the bot's word for the action, then an optional @target and amount. Resolves to the reply. */
+  reply = (
+    id: string,
+    login: string,
+    action: string,
+    target = "",
+    { amount = "" }: { amount?: string | number } = {},
+  ) =>
+    this.line(
+      id,
+      login,
+      [BOT_WORDS[action as keyof typeof BOT_WORDS], target && "@" + target, amount].filter(Boolean).join(" "),
+    );
 }
 
 const newBotRoom = (env: Extra = {}) =>
   new BotRoom(fakeCtx(), asEnv({ INTERNAL_SECRET: SECRET, CHAT_BOT: "1", ...env }));
+/** A bot room for tests that read the bot's replies: test-site origin, chat connected, quick duels as in room(). */
+async function benchRoom(env: Extra = {}, { quick = false } = {}) {
+  const r = newBotRoom({ ...env });
+  r.botOrigin = "https://test.example";
+  if (!quick) r.writeState({ ...createInitialState("nesszerra"), config: { ...defaultConfig(), quickDuel: false } });
+  await r.connectChat("sub-bot");
+  return r;
+}
 /** A bot room with the dev tools on: saves the given fighters, then connects the bot's chat subscription. */
 async function botRoom(env: Extra, ...logins: string[]) {
   const r = newBotRoom({ ...DEV, ...env });
@@ -1437,16 +1337,13 @@ test("chat bot: commands by the channel names get a reply; chat, other commands 
   await r.say("u2", "bob", "!ACCEPT");
   const settled = r.state().duels.some((d) => d.status === "completed");
   assert.ok(settled, "a quick duel through the bot");
-  // StreamElements posts nothing while the bot is connected, and doesn't take the chat source back.
-  assert.equal(await r.reply("u1", "alice", "help", "", BARE), "");
-  assert.equal(r.state().chat.subscriptionId, "sub-bot");
   // Command replies stop BOT_RESERVED_LINES (4) short of the 18-line cap; 3 were sent above.
   const replies = [];
   for (let i = 0; i < 20; i++) replies.push(await r.line("u1", "alice", "!elo"));
   assert.equal(replies.filter(Boolean).length, 11);
 });
 
-test("chat bot: a notification confirms a pending subscription; without CHAT_BOT, StreamElements takes over as before", async () => {
+test("chat bot: a notification confirms a pending subscription", async () => {
   const r = room({ CHAT_BOT: "1" }, { quick: true });
   await r.connectChat("sub-bot", "webhook_callback_verification_pending");
   // A delivery without a bot id, subscription status or origin.
@@ -1455,15 +1352,10 @@ test("chat bot: a notification confirms a pending subscription; without CHAT_BOT
   const reply = (await r.post("/eventsub", { ...delivery, subscription: { id: "sub-bot" }, event })).body.reply;
   assert.ok(reply);
   assert.equal(r.state().chat.connected, true);
-  const plain = room({}, { quick: true });
-  await plain.connectChat("sub-bot");
-  assert.notEqual(await plain.reply("u1", "alice", "help", "", BARE), "");
-  assert.equal(plain.state().chat.subscriptionId, "se-streamelements");
 });
 
 test("style dollars: buy hats, cosmetics and build slots before dollars, never pets; !give can't move them; private like dollars", async () => {
-  const r = room(DEV, { quick: true });
-  await r.connectChat("se-streamelements");
+  const r = await benchRoom(DEV, { quick: true });
   await r.saveAll("alice", "bob");
   const style = (userId: string, amount: number) => r.post("/dev-style", { userId, amount });
   const buy = async (kind: string, id = "") => {
@@ -1504,7 +1396,7 @@ test("chat bot: !give gives dollars (and !pay still does); replies name !give", 
   const r = await botRoom({}, "alice", "bob");
   assert.match(await r.line("u1", "alice", "!give"), /!give @name/);
   assert.match(await r.line("u1", "alice", "!pay"), /!give @name/, "!pay is an alias");
-  assert.equal(await r.line("u1", "alice", "!givepoints"), "", "StreamElements' name isn't ours");
+  assert.equal(await r.line("u1", "alice", "!givepoints"), "", "not one of the bot's commands");
 });
 
 test("chat bot: text commands from the admin page answer in chat, with counters, cooldowns and protected names", async () => {
@@ -1885,7 +1777,7 @@ test("debug bot: !fray e2e plays every command once against the asker and posts 
 });
 
 test("!checkin test mode: answers while offline with what a check-in would give, saves nothing, ends by itself, and steps aside when live", async (t) => {
-  const r = room(DEV, { quick: true });
+  const r = await benchRoom(DEV, { quick: true });
   const say = (id: string, login: string) => r.reply(id, login, "checkin");
   const test = (on: boolean) => r.post("/checkin-test", { on, by: "ModMia" });
   const checkinTest = async () => (await r.adminView()).checkinTest;
@@ -2051,7 +1943,7 @@ test('rooms answer the overlay "ping" with "pong" through the WebSocket auto-res
 
 test("legendary pets: 4 stats rolled at purchase, one free reroll to a new set, refused mid-duel", async () => {
   const r = room({}, { quick: true });
-  await r.connectChat("se-streamelements");
+  await r.connectChat();
   await r.saveAll("alice", "bob");
   await r.admin("giftDollars", { username: "alice", amount: 2000 });
   const refused = async (userId: string, id: string) =>
@@ -2070,7 +1962,7 @@ test("legendary pets: 4 stats rolled at purchase, one free reroll to a new set, 
   await r.shop("u1", "pet", "fox");
   assert.deepEqual(await refused("u1", "fox"), [400, "unknown_item"]);
   // An open challenge with the dragon out blocks the reroll.
-  const challenge = await r.se("u1", "alice", "challenge", "bob", { ...BARE, messageId: "c1" });
+  const challenge = await r.chat("u1", "alice", "!fight @bob");
   assert.equal(challenge.status, 200);
   assert.deepEqual(await refused("u1", "dragon"), [409, "in_duel"]);
   await r.admin("cancelDuel", { duelId: must(r.state().duels[0]).id });
@@ -2095,8 +1987,7 @@ test("legendary pets bought before rolls get one when the room starts", async ()
 });
 
 test("!stats: own levels that count, unspent points and the pet; @name for someone else", async () => {
-  const r = room({}, { quick: true });
-  assert.equal((await r.adminView()).streamelements.names.stats, "!stats");
+  const r = await benchRoom({}, { quick: true });
   await r.saveAll("alice", "bob");
   // Ten wins, in the database and in the live game state (duels keep the two in step).
   r.sql("UPDATE profiles SET wins = 10 WHERE user_id = 'u1'");
@@ -2113,13 +2004,12 @@ test("!stats: own levels that count, unspent points and the pet; @name for someo
   assert.match(await stats("nobody"), /nobody/);
 });
 
-test("!changelog: the newest release and the changelog link, from the bot and StreamElements, even while paused", async () => {
+test("!changelog: the newest release and the changelog link, from the bot, even while paused", async () => {
   const line = (origin: string) =>
     `PixFray ${LATEST_RELEASE.version}: ${LATEST_RELEASE.name}. Every change: ${origin}/changelog/`;
   const bot = await botRoom({});
   assert.equal(await bot.line("u1", "alice", "!changelog"), line("https://staging.example"));
-  const r = room({}, { quick: true });
-  assert.equal((await r.adminView()).streamelements.names.changelog, "!changelog");
+  const r = await benchRoom({}, { quick: true });
   r.edit((s) => (s.config.enabled = false));
   const paused = "no fighter needed, and it works while duels are paused";
   assert.equal(await r.reply("u9", "nofighter", "changelog"), line("https://test.example"), paused);

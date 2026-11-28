@@ -2,7 +2,6 @@ import { chatStatus } from "./game.ts";
 import site from "../site.config.js";
 import { CHANNELS, hex, record } from "./auth.ts";
 import { channelState, overview, listRecords, setPaused, LOGIN } from "./channels.ts";
-import { SE_ACTIONS, DEFAULT_SE_NAMES } from "./streamelements.ts";
 import { rankHistory } from "./ranklog.ts";
 import { LOG_SOURCES, readCounts, trace } from "./tracker.ts";
 import {
@@ -243,7 +242,7 @@ async function progress({ env, c, query }: RouteArgs): Promise<Response> {
 }
 
 // Backups. GET /api/dev/export?channel=<login> downloads one room's data; ?registry=1 downloads the channel list.
-// Neither contains the StreamElements key or Twitch tokens.
+// Neither contains Twitch tokens.
 function download(data: unknown, filename: string): Response {
   return new Response(JSON.stringify(data, null, 2), {
     headers: {
@@ -953,11 +952,6 @@ export async function handleRoomDeveloper(
         status: String(state.chat?.status || "disconnected"),
       },
       chatStatus: chatStatus(state),
-      seLastCommandAt:
-        Number(
-          sql.exec<{ last_command_at: number }>("SELECT last_command_at FROM se_settings WHERE id = 1").toArray()[0]
-            ?.last_command_at,
-        ) || 0,
       paused: !state.chat?.connected || !state.config?.enabled,
       configVersion: state.configVersion,
       players: state.players.length,
@@ -1017,25 +1011,13 @@ export async function handleRoomDeveloper(
     const days = Math.min(14, Math.max(1, Number(q.get("days")) || 7));
     return json({ channel, days: readCounts(room, days) });
   }
-  // Setup progress for the owner's Channels table: read only, so it never creates a StreamElements key.
+  // Setup progress for the owner's Channels table: read only.
   if (path === "/dev/progress" && method === "GET") {
     const state = room.readState(channel),
       chat = chatStatus(state);
-    const se = sql
-      .exec<{ last_command_at: number; rejected_at: number; seen_json: string; duel_module_off: number }>(
-        "SELECT last_command_at, rejected_at, seen_json, duel_module_off FROM se_settings WHERE id = 1",
-      )
-      .toArray()[0];
-    const seen: { [action: string]: unknown } = se ? safeParse<{ [action: string]: unknown }>(se.seen_json) || {} : {};
     return json({
       overlays: room.ctx.getWebSockets("overlay").length,
       source: chat.connected ? chat.source : "",
-      commandsWorking: SE_ACTIONS.filter((a) => Number(seen[a]) > 0).length,
-      commands: SE_ACTIONS.length,
-      duelCommands: ["challenge", "accept", "decline"].every((a) => Number(seen[a]) > 0),
-      duelModuleOff: se?.duel_module_off === 1,
-      lastCommandAt: Number(se?.last_command_at) || 0,
-      rejectedAt: Number(se?.rejected_at) || 0,
       lastChatAt: Number(chat.lastNotificationAt) || 0,
       players: state.players.length,
     });
@@ -1144,8 +1126,7 @@ export async function logWorkerError(env: Env, error: unknown, context: JsonObje
   } catch {}
 }
 
-// Backup of this room (read only). StreamElements: command names only, never the key (and not seSettings(),
-// which would create a key in a room that has none). Custom characters and pets: metadata, not the images.
+// Backup of this room (read only). Custom characters and pets: metadata, not the images.
 function roomExport(room: DevRoom, channel: string) {
   const sql = room.ctx.storage.sql;
   const state = room.readState(channel);
@@ -1168,13 +1149,6 @@ function roomExport(room: DevRoom, channel: string) {
     FROM config_history ORDER BY version DESC`).map((h) => ({ ...h, config: safeParse(String(h.config)) || {} }));
   const characters = rows(`SELECT id, meta, bytes, created_by AS createdBy, created_at AS createdAt
     FROM custom_characters ORDER BY created_at`).map((x) => ({ ...x, meta: safeParse(String(x.meta)) || {} }));
-  const stored =
-      safeParse<{ [action: string]: string }>(
-        sql.exec<{ names: string }>("SELECT names FROM se_settings WHERE id = 1").toArray()[0]?.names,
-      ) || {},
-    names = { ...DEFAULT_SE_NAMES, ...stored };
-  if (names.accept === "!accept") names.accept = DEFAULT_SE_NAMES.accept;
-  if (names.top === "!top") names.top = DEFAULT_SE_NAMES.top;
   const counted = {
     profiles,
     configVersions: history,
@@ -1193,7 +1167,6 @@ function roomExport(room: DevRoom, channel: string) {
     configVersion: state.configVersion,
     configHistory: history,
     customCharacters: characters,
-    streamelements: { commandNames: names },
   };
 }
 

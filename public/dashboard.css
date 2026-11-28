@@ -734,9 +734,6 @@ fieldset .status:empty {
   padding: 0 var(--space-3);
   font-size: var(--text-xs);
 }
-#se-table .btn {
-  white-space: nowrap;
-}
 .hint {
   font-size: var(--text-sm);
   color: var(--text-3);
@@ -1789,26 +1786,6 @@ main.page:has(> .ready:last-child) {
   color: var(--text);
 }
 
-/* StreamElements responses: a short preview without the key, next to the button that copies the whole line */
-.reply-preview {
-  font-size: var(--text-xs);
-  color: var(--text-2);
-  white-space: nowrap;
-}
-#se-table input {
-  width: 9rem;
-}
-#se-table th,
-#se-table td {
-  white-space: nowrap;
-}
-#se-table td:first-child {
-  white-space: normal;
-  min-width: 9rem;
-}
-#se-table td:nth-child(2) {
-  min-width: 10rem;
-}
 .badge {
   white-space: nowrap;
 }
@@ -4824,61 +4801,10 @@ body:has(.hero-card.has-3d) .page .caveat {
     overflow-wrap: normal;
   }
 }
-/* phones: each StreamElements command is a stacked row (what it does + status, name, Copy reply), with no sideways scroll */
 @media (max-width: 640px) {
-  #se-table thead {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-  #se-table,
-  #se-table tbody {
-    display: block;
-    width: 100%;
-    min-width: 0;
-  }
-  #se-table tr {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: var(--space-2) var(--space-3);
-    padding: var(--space-3) 0;
-    border-bottom: 1px solid var(--border);
-  }
-  #se-table td {
-    display: block;
-    padding: 0;
-    border: 0;
-  }
-  #se-table td:nth-child(1) {
-    font-weight: 650;
-    align-self: center;
-    grid-area: 1 / 1;
-  }
-  #se-table td:nth-child(3) {
-    grid-area: 1 / 2;
-    align-self: center;
-  }
-  #se-table td:nth-child(2) {
-    grid-area: 2 / 1;
-  }
-  #se-table td:nth-child(4) {
-    grid-area: 2 / 2;
-  }
-  #se-table td:nth-child(2) input {
-    width: 100%;
-    min-height: 44px;
-  }
-  #se-table td:nth-child(4) .btn {
-    min-height: 44px;
-  }
   #bot-commands-table .btn,
   #bot-counters-table .btn {
     min-height: 44px;
-  }
-  #se-table .reply-preview {
-    display: none;
   }
   #bot-commands-table thead {
     position: absolute;
