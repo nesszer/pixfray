@@ -10,6 +10,8 @@ import type { JsonObject } from "./parse.ts";
 import type { ChatEvent, SendResult } from "./model.ts";
 import { parseRedemption, REDEMPTION_TYPE } from "./points.ts";
 import type { Mark, Redemption } from "./points.ts";
+import { sentryFeatures } from "./sentry-rules.ts";
+import type { SentryFeatures } from "./sentry-rules.ts";
 
 /** The bot's reply lines for one command, handed to deps.sendChat after the 204. */
 export type BotChat = { channel: string; broadcasterId: string; senderId: string; messages: string[]; replyTo: string };
@@ -27,7 +29,13 @@ export type EventsubDeps = {
   // Sentry mode (server/sentry.ts): the sentry channels, and the recorder for each of their chat lines. The recorder runs
   // after the 204 and its errors never reach the reply.
   sentry?: string[];
-  recordChat?: (line: { channel: string; messageId: string; userId: string; login: string }) => void;
+  recordChat?: (line: {
+    channel: string;
+    messageId: string;
+    userId: string;
+    login: string;
+    features?: SentryFeatures;
+  }) => void;
   now?: number;
 };
 /** A Helix EventSub subscription (the fields read here). */
@@ -259,11 +267,13 @@ export async function handleEventsub(
         chat.source_broadcaster_user_id !== "" && chat.source_broadcaster_user_id !== chat.broadcaster_user_id;
       if (!shared) {
         try {
+          // features come from the raw event (before slimEvent), and only these derived values leave the Worker
           recordChat?.({
             channel,
             messageId: chat.message_id,
             userId: chat.chatter_user_id,
             login: chat.chatter_user_login,
+            features: sentryFeatures(body.event),
           });
         } catch {
           // a failing recorder never changes the reply

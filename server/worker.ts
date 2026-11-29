@@ -474,7 +474,7 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
             rooms(
               line.channel,
               "/sentry/chat",
-              postJson({ messageId: line.messageId, userId: line.userId, login: line.login }),
+              postJson({ messageId: line.messageId, userId: line.userId, login: line.login, features: line.features }),
             )
               .then((r) => {
                 if (!r.ok) console.warn("sentry record rejected", r.status);
