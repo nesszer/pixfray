@@ -1726,14 +1726,55 @@ test("debug bot: a challenge aimed at the bot is fought back, !fray spar challen
   assert.ok(r.state().duels.some((d) => d.status === "pending" && d.a === "u9" && d.b === "u1"));
   assert.match(await r.line("u9", "pixbot", "!fray spar"), /can't spar with itself/);
 
-  const plain = await botRoom({}, "alice", "pixbot");
-  // Without BOT_DEBUG the bot account is refused as a rival or a wallet.
+  const plain = await botRoom({ BOT_LOGIN: "pixbot" }, "alice", "pixbot");
+  // Without BOT_DEBUG the bot account is a fixed fighter: a challenge on it is an unrated quick duel. It is still refused as a wallet.
   const once = await plain.say("u1", "alice", "!challenge @pixbot");
-  assert.deepEqual(once.replies, ["The bot doesn't fight (yet)! Name a rival: !fight @name"]);
-  assert.ok(!plain.state().duels.length, "no challenge opened");
+  assert.match(once.reply, /^Fight on: alice vs PixFray bot! /);
+  assert.deepEqual(
+    plain.state().duels.map((d) => [d.status, d.unrated]),
+    [["completed", "bot"]],
+    "one unrated bot fight",
+  );
   const give = await plain.line("u1", "alice", "!give @pixbot 5");
   assert.equal(give, "The bot doesn't take dollars. Give them to a rival!");
   assert.match(await plain.line("u1", "alice", "!fray spar"), /gear up/i, "spar is just the help reply");
+});
+
+test("chat bot: !fight on the bot is an instant unrated quick duel, logged as quick_duel, and writes no profile for the bot", async () => {
+  const r = await botRoom({ BOT_LOGIN: "pixfray" }, "alice");
+  const fought = await r.say("u1", "alice", "!fight @pixfray");
+  assert.equal(
+    fought.reply,
+    "Fight on: alice vs PixFray bot! Watch the stream for the winner. Just for fun (PixFray bot): no Elo or dollars.",
+  );
+  const [command] = await r.logs("command");
+  assert.equal(command?.context.reason, "quick_duel");
+  assert.equal(r.state().duels.find((d) => d.status === "completed")?.unrated, "bot");
+  assert.deepEqual(r.sql("SELECT user_id FROM profiles WHERE user_id = 'u9'"), [], "the bot has no profile row");
+  assert.ok(
+    !(await r.logs("warn")).some((l) => /not saved/.test(l.message)),
+    "no profile-not-saved warning after the bot fight",
+  );
+  const dollars = r.state().players.find((p) => p.userId === "u1")?.dollars;
+  const give = await r.line("u1", "alice", "!give @pixfray 5");
+  assert.equal(give, "The bot doesn't take dollars. Give them to a rival!");
+  assert.equal(r.state().players.find((p) => p.userId === "u1")?.dollars, dollars, "nothing paid to the bot");
+  assert.deepEqual(r.sql("SELECT user_id FROM profiles WHERE user_id = 'u9'"), [], "still no bot profile row");
+});
+
+test("debug bot on the real login: !fight @pixfray is one bot fight, the saved bot row is left alone, and !fray spar still works", async () => {
+  const r = await botRoom({ BOT_DEBUG: "1", BOT_LOGIN: "pixfray" }, "alice", "pixfray");
+  await r.devLive(false);
+  const before = r.sql("SELECT elo, wins, losses FROM profiles WHERE user_id = 'u9'");
+  const fought = await r.say("u1", "alice", "!fight @pixfray");
+  assert.match(fought.reply, /^Fight on: alice vs /);
+  assert.equal(r.state().duels.filter((d) => d.status === "completed").length, 1, "one fight");
+  assert.deepEqual(r.sql("SELECT elo, wins, losses FROM profiles WHERE user_id = 'u9'"), before, "bot row unchanged");
+  await sleep(10);
+  r.rested();
+  r.edit((s) => s.duels.forEach((d) => (d.revealAt = 0)));
+  const spar = await r.say("u1", "alice", "!fray spar");
+  assert.match(spar.reply, /pixfray challenges @alice/);
 });
 
 test("debug bot: the real bot login (pixfray, a known chat bot) still plays every e2e step on the test site", async (t) => {

@@ -105,6 +105,7 @@ const UNRATED_TEXT: { [reason: string]: string } = {
   offline: "Just for fun (stream offline): no rank or dollars.",
   new_account: "Just for fun (a Twitch account under 7 days old): no Elo or dollars.",
   pair_cap: "Just for fun (ranked limit for this pair reached): no Elo, pays half, ranked again next stream.",
+  bot: "Just for fun (PixFray bot): no Elo or dollars.",
 };
 const unratedText = (reason: string): string => (Object.hasOwn(UNRATED_TEXT, reason) && UNRATED_TEXT[reason]) || "";
 const LAST_RANKED_TEXT = "Last ranked duel between them this stream.";
@@ -403,6 +404,10 @@ export function chatReplyText(o: {
       return "Every ring is taken! Try again in a moment.";
     case "rematch_cooldown":
       return `Rematch in ${secs((result.retryAt || now) - now)} s! Catch your breath first.`;
+    case "bot_cooldown":
+      return `Rest a moment: you can fight the PixFray bot again in ${secs((result.retryAt || now) - now)} s.`;
+    case "bot_busy":
+      return `The PixFray bot is mid-fight on stream. Try again in ${secs((result.retryAt || now) - now)} s.`;
     case "no_previous_opponent":
       return `${me}, you have nobody to rematch yet. Start one: ${n("challenge")} @name`;
     case "challenge_not_found":

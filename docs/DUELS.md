@@ -6,6 +6,8 @@ Everything a viewer or mod needs to know about a duel, from the challenge to the
 
 - `!fight @viewer` challenges someone. They answer `!accept` or `!decline`.
 - `!rematch` challenges the last viewer you fought.
+- On a channel with the PixFray chat bot, `!fight @<bot login>` fights the PixFray bot at once. There is no accept
+  step. `!challenge` and `!duel` also work. `!rematch` works after a bot fight. See [Ranked and unrated duels](#ranked-and-unrated-duels).
 - `!fray` explains how to join, and `!look` links to your fighter on the site.
 
 ## How a duel is rolled
@@ -101,6 +103,12 @@ The duel is rolled at once, the moment the challenge is accepted.
 - A Twitch account under 7 days old also duels unrated. If Twitch can't say how old an account is,
   the duel is ranked.
 - An unrated duel moves no Elo, wins or losses. The reply starts "Just for fun" and says why.
+- Bot fights are always unrated. They move no Elo, wins, losses or dollars, and check-in and upgrade points don't
+  change. The reply starts "Just for fun (PixFray bot)".
+- Each viewer waits at least 30 s between bot fights (longer if the channel's rematch delay is set higher), and the reply gives the time left. A new bot fight also waits while
+  the bot's last fight still plays on stream.
+- The bot is never knocked out and has no saved profile, so it never shows in `!ranks` or on the leaderboard. Level
+  sync still applies: a viewer more than 10 points ahead plays with the extra levels taken off.
 
 ## What mods and the broadcaster control
 

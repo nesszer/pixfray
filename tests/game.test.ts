@@ -10,6 +10,7 @@ import {
   replayMs,
   normalizeGameState,
   pairRankedLeft,
+  BOT_FIGHT_COOLDOWN_MS,
 } from "../server/game.ts";
 import type {
   AdminPayload,
@@ -715,6 +716,7 @@ test("the bot result line says how the duel was won", () => {
       "Bean beat Aria! Just for fun (ranked limit for this pair reached): no Elo, pays half, ranked again next stream.",
     ],
     [{ unrated: "offline" }, "Bean beat Aria! Just for fun (stream offline): no rank or dollars."],
+    [{ unrated: "bot" }, "Bean beat Aria! Just for fun (PixFray bot): no Elo or dollars."],
     [{ lastRanked: true }, `Bean beat Aria! ${elo} Last ranked duel between them this stream.`],
     [
       { unrated: "new_account" },
@@ -722,6 +724,28 @@ test("the bot result line says how the duel was won", () => {
     ],
   ];
   for (const [extra, text] of cases) assert.equal(chatResultText({ ...base, ...extra }), text);
+});
+
+test("bot fight replies: the waits name their seconds, and a bot duel reads as a quick duel with the bot's note", () => {
+  const state = createInitialState("nesszerra");
+  state.players.push(
+    { userId: "u1", username: "alice", displayName: "Alice" } as Player,
+    { userId: "id-pixfray-bot", username: "pixfray_bot", displayName: "PixFray bot", bot: true } as Player,
+  );
+  state.duels.push({ id: "d1", status: "completed", a: "u1", b: "id-pixfray-bot", unrated: "bot" } as unknown as Duel);
+  const at = { now: 1_000 };
+  assert.equal(
+    chatReply(state, { ok: false, reason: "bot_cooldown", retryAt: 1_000 + 12_400 }, at),
+    "Rest a moment: you can fight the PixFray bot again in 13 s.",
+  );
+  assert.equal(
+    chatReply(state, { ok: false, reason: "bot_busy", retryAt: 1_000 + 4_000 }, at),
+    "The PixFray bot is mid-fight on stream. Try again in 4 s.",
+  );
+  assert.equal(
+    chatReply(state, { ok: true, reason: "quick_duel", duelId: "d1" }, at),
+    "Fight on: Alice vs PixFray bot! Watch the stream for the winner. Just for fun (PixFray bot): no Elo or dollars.",
+  );
 });
 
 // Slot 5 (the blow spread) defaults to 0.5, no spread, so the exact HP below holds; a test can still set it.
@@ -1248,4 +1272,144 @@ test("admin: an action name is matched exactly, so a padded name is unknown and 
     assert.equal(r.result.reason, "unknown_admin_action", JSON.stringify(action));
     assert.equal(r.changed, false, JSON.stringify(action));
   }
+});
+
+// The PixFray bot on a bot channel, as the room sends its account with each command.
+const BOT = { userId: "id-pixfray-bot", username: "pixfray_bot" };
+// Bot fights roll the viewer's hits every swing (WIN), or the bot's counters (LOSS).
+const WIN = [0.75, 0.75, 0.75, 0.75, 0.75];
+const LOSS = [0.1, 0.1, 0.1, 0.1, 0.1];
+
+/** A viewer's !fight on the bot, with no accept step. Rolls are padded like quickWith's. */
+function fightBot(w: Arena, login: string, rolls: number[] = []) {
+  const pinned = [...rolls];
+  for (let i = SPREAD_AT; i < SPREAD_AT + 24; i++) pinned[i] ??= 0.5;
+  return w.say(login, "!fight @pixfray_bot", { botFighter: BOT, rolls: pinned });
+}
+const botFighter = (w: Arena) => must(w.state.players.find((p) => p.userId === BOT.userId));
+
+test("bot fight: the first !fight on the bot starts at once as an unrated quick duel, with no accept step", () => {
+  const w = new Arena();
+  Object.assign(w.player("alice"), { elo: 1100, wins: 3, losses: 2, lossStreak: 1 });
+  const r = fightBot(w, "alice", WIN);
+  like(r, { ok: true, reason: "quick_duel", winnerId: "id-alice" });
+  like(w.duel(r.duelId), { status: "completed", unrated: "bot", a: "id-alice", b: BOT.userId });
+  assert.equal(
+    w.state.duels.some((d) => d.status === "pending"),
+    false,
+    "no challenge waits for an accept",
+  );
+  like(
+    w.player("alice"),
+    { elo: 1100, wins: 3, losses: 2, lossStreak: 1, hp: 100 },
+    "rank, record and streak unchanged",
+  );
+  assert.equal(w.duel(r.duelId).payout, undefined, "a bot fight pays nothing");
+  like(
+    botFighter(w),
+    {
+      bot: true,
+      displayName: "PixFray bot",
+      avatar: "robot",
+      elo: 1000,
+      wins: 0,
+      losses: 0,
+      registered: true,
+      respawnAt: 0,
+      hp: 100,
+    },
+    "the bot is not knocked out by a loss",
+  );
+});
+
+test("bot fight: a viewer who loses is knocked out as usual, and the bot is back at full health at once", () => {
+  const w = new Arena();
+  Object.assign(w.player("alice"), { elo: 1100, wins: 3, losses: 2, lossStreak: 1 });
+  const r = fightBot(w, "alice", LOSS);
+  like(r, { ok: true, reason: "quick_duel", winnerId: BOT.userId });
+  assert.ok(w.player("alice").respawnAt > w.now, "the viewer is knocked out");
+  like(w.player("alice"), { elo: 1100, wins: 3, losses: 2, lossStreak: 1 }, "a bot loss moves no record");
+  assert.equal(w.duel(r.duelId).payout, undefined, "a bot loss pays nothing");
+  like(botFighter(w), { respawnAt: 0, hp: 100 }, "the bot never waits to respawn");
+});
+
+test("bot fight: refused when duels are off, when the viewer is busy, and for a second fight within 30 s", () => {
+  const off = new Arena();
+  off.state.config.enabled = false;
+  like(fightBot(off, "alice"), { ok: false, reason: "duels_disabled" });
+
+  const busy = new Arena();
+  busy.say("alice", "!challenge @bob");
+  like(fightBot(busy, "alice"), { ok: false, reason: "player_busy" });
+
+  const w = new Arena();
+  const T = w.now;
+  fightBot(w, "alice", WIN);
+  w.advance(5_000);
+  like(fightBot(w, "alice"), { ok: false, reason: "bot_cooldown", retryAt: T + BOT_FIGHT_COOLDOWN_MS });
+  w.advance(BOT_FIGHT_COOLDOWN_MS - 5_000);
+  like(fightBot(w, "alice", WIN), { ok: true, reason: "quick_duel" }, "allowed again once the wait is up");
+});
+
+test("bot fight: another viewer waits out the bot's replay", () => {
+  const w = new Arena();
+  const first = fightBot(w, "alice", WIN);
+  const revealAt = must(w.duel(first.duelId).revealAt);
+  like(fightBot(w, "bob", WIN), { ok: false, reason: "bot_busy", retryAt: revealAt });
+  w.advance(revealAt - w.now);
+  like(fightBot(w, "bob"), { ok: true, reason: "quick_duel" }, "the bot is free once its replay is over");
+});
+
+test("bot fight: !rematch after a bot fight starts another bot fight and leaves no challenge waiting", () => {
+  const w = new Arena();
+  fightBot(w, "alice", WIN);
+  like(w.player("alice"), { lastOpponentId: BOT.userId });
+  w.advance(BOT_FIGHT_COOLDOWN_MS);
+  const r = w.say("alice", "!rematch", { botFighter: BOT });
+  like(r, { ok: true, reason: "quick_duel" });
+  like(w.duel(r.duelId), { unrated: "bot", b: BOT.userId });
+  assert.equal(
+    w.state.duels.some((d) => d.status === "pending"),
+    false,
+    "no challenge waits for an accept",
+  );
+});
+
+test("bot fight: a fight between two viewers never brings the bot onto the stage", () => {
+  const w = new Arena();
+  like(w.say("alice", "!challenge @bob", { botFighter: BOT }), { ok: true });
+  like(w.say("bob", "!accept", { botFighter: BOT, rolls: [...WIN] }), { ok: true });
+  assert.equal(w.state.duels.length, 1, "the viewers' duel is the only one");
+  assert.ok(
+    w.state.duels.every((d) => d.a !== BOT.userId && d.b !== BOT.userId),
+    "the duel is between the two viewers",
+  );
+  assert.equal(
+    w.state.players.some((p) => p.userId === BOT.userId),
+    false,
+    "the bot joins only when a command names it",
+  );
+});
+
+test("bot fight: level sync trims an upgraded viewer to the bot's level, and saves nothing", () => {
+  const w = upgraded({ alice: { power: 8, guard: 8, luck: 4 } });
+  w.player("alice").wins = 20;
+  // alice fights as power 4, guard 3, luck 3 against the bot's 0 points, as in the quick-duel level sync test
+  const r = fightBot(w, "alice", [0.75, 0.75]) as QuickResult;
+  assert.deepEqual(pluck(r, "damage").slice(0, 2), [39, 30]);
+  assert.deepEqual(w.player("alice").stats, fullStats({ power: 8, guard: 8, luck: 4 }), "the saved build is untouched");
+});
+
+test("bot fight: the bot and its unrated mark survive a reload from storage", () => {
+  const w = new Arena();
+  const r = fightBot(w, "alice", WIN);
+  const reloaded = normalizeGameState(JSON.parse(JSON.stringify(w.state)));
+  like(
+    reloaded.players.find((p) => p.userId === BOT.userId),
+    { bot: true, username: "pixfray_bot", displayName: "PixFray bot" },
+  );
+  like(
+    reloaded.duels.find((d) => d.id === r.duelId),
+    { unrated: "bot" },
+  );
 });
