@@ -417,3 +417,34 @@ test("sentry API: the test site's dev token passes as the owner, as it does on /
   assert.equal(r.status, 200);
   assert.equal(r.body.count, 0);
 });
+
+test("sentry: two deliveries of one line at the same time count once", async () => {
+  const s = setup();
+  await devLive(s.room, true, "s1");
+  const line = { messageId: "twice", userId: "2", login: "alice" };
+  const counted = await Promise.all([
+    recordSentryChat(s.room, "nesszerra", line, NOW),
+    recordSentryChat(s.room, "nesszerra", line, NOW),
+  ]);
+  assert.deepEqual(counted.sort(), [false, true]);
+  assert.equal(rows(s)[0].messages, 1);
+});
+
+test("sentry: after Twitch fails to say whether the channel is live, lines wait a minute instead of each asking again", async (t) => {
+  const s = setup({ DEV_TOOLS_TOKEN: "", TWITCH_CLIENT_ID: "test-app", TWITCH_CLIENT_SECRET: "test-secret" });
+  (s.room.env as Loose).AUTH = memoryAuth(new Map()); // no saved app token, so each lookup starts at Twitch
+  let asked = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    asked++;
+    throw new Error("twitch down");
+  });
+  const line = (id: string) => ({ messageId: id, userId: "2", login: "alice" });
+  assert.equal(await recordSentryChat(s.room, "nesszerra", line("a"), NOW), false);
+  const first = asked;
+  assert.ok(first > 0, "the first line asks Twitch");
+  assert.equal(await recordSentryChat(s.room, "nesszerra", line("b"), NOW + 30_000), false);
+  assert.equal(asked, first, "a line within the minute doesn't ask again");
+  assert.equal(await recordSentryChat(s.room, "nesszerra", line("a"), NOW + 61_000), false);
+  assert.ok(asked > first, "after the minute Twitch is asked again, and the uncounted line can still count");
+  assert.equal(rows(s).length, 0);
+});

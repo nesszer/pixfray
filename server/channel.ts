@@ -98,6 +98,7 @@ export class ChannelRoom extends DurableObject<Env> {
   declare seenMessages: Map<string, number>;
   /** Sentry mode: the chat line ids counted lately, so a redelivered line counts once (server/sentry.ts). */
   declare sentrySeen: Map<string, number> | undefined;
+  declare sentryLiveFailedAt?: number;
   /** Users whose saved look changed and logins whose look went away since the last "looks" push. */
   declare dirtyLooks: Set<string> | undefined;
   declare goneLooks: Set<string> | undefined;

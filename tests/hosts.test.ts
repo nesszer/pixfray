@@ -65,6 +65,7 @@ test("chat.miolaf.xyz opens miolafff's pages and sends every other page to pixfr
   assert.equal(await moved(MIOLAF + "/start/?error=full"), MAIN + "/start/?error=full");
   assert.equal(await moved(MIOLAF + "/admin/dev/"), MAIN + "/admin/dev/");
   assert.equal(await moved(MIOLAF + "/changelog/"), MAIN + "/changelog/");
+  assert.equal(await moved(MIOLAF + "/privacy/"), MAIN + "/privacy/");
   // Older OBS overlay links and assets keep working for every channel.
   assert.equal(await moved(MIOLAF + "/overlay.html?channel=nesszerra&size=64"), "served 200");
   assert.equal(await moved(MIOLAF + "/assets/characters.json"), "served 200");

@@ -8,6 +8,8 @@ import { currentStream } from "./room-economy.ts";
 const LOGIN = /^[a-z0-9_]{1,25}$/;
 // Lines counted per room before the oldest message ids are forgotten (a redelivery of a forgotten line would count again).
 const SEEN_MAX = 1000;
+// After a failed Twitch live lookup, lines go uncounted for this long instead of each asking Twitch again.
+const LIVE_RETRY_MS = 60_000;
 
 /** The sentry channels: SENTRY_CHANNELS (JSON array of logins, set from site.config.js), else none. */
 export function sentryChannels(env: Pick<Env, "SENTRY_CHANNELS"> | undefined): string[] {
@@ -53,11 +55,13 @@ export async function recordSentryChat(
     Boolean(room.env?.DEV_TOOLS_TOKEN) &&
     room.ctx.storage.sql.exec("SELECT 1 FROM dev_live WHERE id = 1").toArray().length > 0;
   if (!dev && !room.env?.TWITCH_CLIENT_ID) return skip();
+  if (!dev && now - (room.sentryLiveFailedAt ?? -Infinity) < LIVE_RETRY_MS) return skip();
   let stream: { id: string; startedAt: number } | null;
   try {
     stream = await currentStream(room, channel, now);
   } catch {
-    return skip(); // Twitch didn't answer: the line isn't counted, and a redelivery may count it
+    room.sentryLiveFailedAt = now; // Twitch didn't answer: lines aren't counted until the retry, and a redelivery may count
+    return skip();
   }
   if (!stream) return skip();
   room.ctx.storage.sql.exec(
