@@ -2,6 +2,7 @@ import { COSMETIC_KINDS, COSMETIC_FIELDS, MAX_BUILDS } from "./cosmetics.ts";
 import type { AbilityName, BackupExport, ChatEvent, SendResult } from "./model.ts";
 import type { HelixUser } from "./auth.ts";
 import type { ChannelRecord, ChannelRow } from "./channels.ts";
+import type { SentryBadge, SentryFeatures } from "./sentry-rules.ts";
 
 // Request bodies and outside answers, checked once where they arrive (docs/CONTRACTS.md §1). Each parser checks only
 // the fields its caller reads and lets the rest through, so a value with a named refusal further in still reaches it.
@@ -172,13 +173,32 @@ export function parseBotSent(body: JsonObject): Parsed<{ results: (SendResult | 
     ),
   });
 }
-// A chat line on a sentry channel (POST /sentry/chat): ids and the login only, never the message text.
-export function parseSentryChat(body: JsonObject): Parsed<{ messageId: string; userId: string; login: string }> {
+// A chat line on a sentry channel (POST /sentry/chat): ids and the login, never the message text. Only the fields below
+// are read, so a "text" key (or any other extra) is dropped.
+const SENTRY_BADGES = ["mod", "vip", "sub", ""];
+const SENTRY_COUNT_MAX = 500;
+const sentryCount = (n: unknown): n is number =>
+  Number.isInteger(n) && (n as number) >= 0 && (n as number) <= SENTRY_COUNT_MAX;
+/** The rule features the Worker derived (server/sentry-rules.ts). Any field off its type or range drops all of them. */
+function parseSentryFeatures(v: unknown): SentryFeatures | undefined {
+  if (!isObject(v)) return undefined;
+  const { link, caps, emotes, mentions, hash, badge } = v;
+  if (typeof link !== "boolean" || typeof caps !== "boolean") return undefined;
+  if (!sentryCount(emotes) || !sentryCount(mentions)) return undefined;
+  if (typeof hash !== "string" || !/^[0-9a-f]{8}$/.test(hash)) return undefined;
+  if (typeof badge !== "string" || !SENTRY_BADGES.includes(badge)) return undefined;
+  return { link, caps, emotes, mentions, hash, badge: badge as SentryBadge };
+}
+// features are optional: without them the line is recorded and no rule runs.
+export function parseSentryChat(
+  body: JsonObject,
+): Parsed<{ messageId: string; userId: string; login: string; features?: SentryFeatures }> {
   const { messageId, userId, login } = body;
   if (typeof messageId !== "string" || !messageId || messageId.length > 100) return bad(INVALID_BODY);
   if (typeof userId !== "string" || !userId || userId.length > 100) return bad(INVALID_BODY);
   if (typeof login !== "string" || !login || login.length > 64) return bad(INVALID_BODY);
-  return ok({ messageId, userId, login });
+  const features = parseSentryFeatures(body.features);
+  return ok(features ? { messageId, userId, login, features } : { messageId, userId, login });
 }
 // The owner's forget (POST /api/sentry/<channel>): {action:"forget", login}. The login is lowercased and must be 1-25 of a-z0-9_.
 export function parseSentryForget(body: JsonObject): Parsed<{ login: string }> {

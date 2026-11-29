@@ -1,9 +1,26 @@
-// Sentry mode, step 1: who chats in a sentry channel, and on how many of its live streams. Only the chatter's id, login
-// and counts are kept, never message text. The table lives in the channel's Durable Object, outside the game state
+// Sentry mode: who chats in a sentry channel, and on how many of its live streams. Step 1 keeps the chatter's id, login
+// and counts; step 2 runs the rules on the features the Worker derived and pings the owner (checkRules). Never message
+// text. The tables live in the channel's Durable Object, outside the game state
 // (/api/state) and outside the exports and backups, which copy named tables only (server/room-routes.ts, developer.ts).
 import type { Env } from "./env.ts";
 import type { ChannelRoom } from "./channel.ts";
 import { currentStream } from "./room-economy.ts";
+import { accountCreatedAt } from "./accounts.ts";
+import { pingLimiter, sendSentryPing } from "./discord.ts";
+import { sentryRules } from "./sentry-rules.ts";
+import type { SentryFeatures } from "./sentry-rules.ts";
+
+const DAY_MS = 86_400_000;
+// Repeat detection: same-hash lines in the last minute, at most 10 kept per chatter and 2000 chatters per room.
+const REPEAT_MS = 60_000;
+const REPEAT_KEEP = 10;
+const REPEAT_USERS = 2000;
+// Account-age lookups per room per minute; beyond that the account age is unknown for the line.
+const LOOKUPS_PER_MINUTE = 20;
+// A channel is warm (early links count) once it has this many recorded streams.
+const WARM_STREAMS = 3;
+// Ping rows (one per chatter per stream) are kept this long.
+const PING_KEEP_MS = 30 * DAY_MS;
 
 const LOGIN = /^[a-z0-9_]{1,25}$/;
 // Lines counted per room before the oldest message ids are forgotten (a redelivery of a forgotten line would count again).
@@ -30,14 +47,26 @@ export function ensureSentrySchema(sql: SqlStorage) {
   sql.exec(
     "CREATE TABLE IF NOT EXISTS sentry_chatters (user_id TEXT PRIMARY KEY, login TEXT NOT NULL, first_seen_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL, streams_seen INTEGER NOT NULL, last_stream_id TEXT NOT NULL, messages INTEGER NOT NULL)",
   );
+  // account_created_at: the Twitch account's creation time (ms), cached for the account-age rule; 0 = unknown
+  const columns = sql
+    .exec<{ name: string }>("PRAGMA table_info(sentry_chatters)")
+    .toArray()
+    .map((c) => c.name);
+  if (!columns.includes("account_created_at"))
+    sql.exec("ALTER TABLE sentry_chatters ADD COLUMN account_created_at INTEGER NOT NULL DEFAULT 0");
+  sql.exec("CREATE TABLE IF NOT EXISTS sentry_streams (stream_id TEXT PRIMARY KEY, first_seen_at INTEGER NOT NULL)");
+  sql.exec(
+    "CREATE TABLE IF NOT EXISTS sentry_pings (user_id TEXT NOT NULL, stream_id TEXT NOT NULL, rules TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (user_id, stream_id))",
+  );
 }
 
-export type SentryLine = { messageId: string; userId: string; login: string };
+export type SentryLine = { messageId: string; userId: string; login: string; features?: SentryFeatures };
 
 /**
  * Counts one chat line of a sentry channel, while the channel is live. streams_seen goes up when the chatter's line is the
  * first in a stream the row hasn't seen yet. The stream id comes from currentStream (the same ids as streams.stream_id),
- * but the streams table itself is never written here: its seq drives check-in streaks. Returns whether the line counted.
+ * but the streams table itself is never written here: its seq drives check-in streaks. A counted line with features also
+ * runs the rules (checkRules), which never change the answer. Returns whether the line counted.
  */
 export async function recordSentryChat(
   room: ChannelRoom,
@@ -64,7 +93,12 @@ export async function recordSentryChat(
     return skip();
   }
   if (!stream) return skip();
-  room.ctx.storage.sql.exec(
+  const sql = room.ctx.storage.sql;
+  // Read before the upsert: the lines this chatter had counted before this one (the rules' linesEver).
+  const linesEver = Number(
+    sql.exec("SELECT messages FROM sentry_chatters WHERE user_id = ?", line.userId).toArray()[0]?.messages ?? 0,
+  );
+  sql.exec(
     `INSERT INTO sentry_chatters (user_id, login, first_seen_at, last_seen_at, streams_seen, last_stream_id, messages)
      VALUES (?, ?, ?, ?, 1, ?, 1)
      ON CONFLICT (user_id) DO UPDATE SET
@@ -83,7 +117,111 @@ export async function recordSentryChat(
     const oldest = seen.keys().next().value;
     if (oldest !== undefined) seen.delete(oldest);
   }
+  sql.exec("INSERT OR IGNORE INTO sentry_streams (stream_id, first_seen_at) VALUES (?, ?)", stream.id, now);
+  if (line.features) {
+    // Rules run only for a counted line, and never change the count: a failure is logged and the line stays counted.
+    try {
+      await checkRules(room, channel, line, line.features, linesEver, stream.id, now);
+    } catch (e) {
+      console.warn("sentry rules failed", (e as Error)?.message);
+    }
+  }
   return true;
+}
+
+/** Same-hash lines from this chatter in the last minute, this one included. Updates the in-memory window. */
+function repeatCount(room: ChannelRoom, userId: string, hash: string, now: number): number {
+  const map = (room.sentryRepeats ??= new Map<string, { hash: string; at: number }[]>());
+  const recent = (map.get(userId) ?? []).filter((r) => now - r.at < REPEAT_MS);
+  recent.push({ hash, at: now });
+  if (recent.length > REPEAT_KEEP) recent.splice(0, recent.length - REPEAT_KEEP);
+  map.delete(userId); // re-inserted last, so the oldest chatter is the first key
+  map.set(userId, recent);
+  if (map.size > REPEAT_USERS) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) map.delete(oldest);
+  }
+  return recent.filter((r) => r.hash === hash).length;
+}
+
+/** The account's age in whole days, or null. Looked up only for a link or a new chatter, cached in the row (0 = unknown). */
+async function accountAgeDays(
+  room: ChannelRoom,
+  line: SentryLine,
+  features: SentryFeatures,
+  linesEver: number,
+  now: number,
+): Promise<number | null> {
+  const sql = room.ctx.storage.sql;
+  let created = Number(
+    sql.exec("SELECT account_created_at AS c FROM sentry_chatters WHERE user_id = ?", line.userId).toArray()[0]?.c ?? 0,
+  );
+  if (created === 0 && (features.link || linesEver === 0)) {
+    const lookups = (room.sentryLookups ?? []).filter((t) => now - t < 60_000);
+    room.sentryLookups = lookups;
+    if (lookups.length >= LOOKUPS_PER_MINUTE) return null;
+    lookups.push(now);
+    try {
+      created = await accountCreatedAt(room.env, line.userId);
+    } catch {
+      return null; // Twitch not configured or not answering: unknown for this line
+    }
+    if (created > 0)
+      sql.exec("UPDATE sentry_chatters SET account_created_at = ? WHERE user_id = ?", created, line.userId);
+  }
+  if (created <= 0) return null;
+  return Math.max(0, Math.floor((now - created) / DAY_MS));
+}
+
+/** Runs the rules on a counted line; when one trips and this stream has no ping row yet, writes the row and pings (or holds it back). */
+async function checkRules(
+  room: ChannelRoom,
+  channel: string,
+  line: SentryLine,
+  features: SentryFeatures,
+  linesEver: number,
+  streamId: string,
+  now: number,
+) {
+  // mods and VIPs are exempt: no lookups, no rules, no ping
+  if (features.badge === "mod" || features.badge === "vip") return;
+  const sql = room.ctx.storage.sql;
+  const repeats = repeatCount(room, line.userId, features.hash, now);
+  const warm = Number(sql.exec("SELECT COUNT(*) AS n FROM sentry_streams").toArray()[0]?.n ?? 0) >= WARM_STREAMS;
+  const age = await accountAgeDays(room, line, features, linesEver, now);
+  const rules = sentryRules({ ...features, linesEver, accountAgeDays: age, warm, repeats });
+  if (rules.length === 0) return;
+  const pinged =
+    sql.exec("SELECT 1 AS x FROM sentry_pings WHERE user_id = ? AND stream_id = ?", line.userId, streamId).toArray()
+      .length > 0;
+  if (pinged) return;
+  sql.exec("DELETE FROM sentry_pings WHERE at < ?", now - PING_KEEP_MS);
+  sql.exec(
+    "INSERT INTO sentry_pings (user_id, stream_id, rules, at) VALUES (?, ?, ?, ?)",
+    line.userId,
+    streamId,
+    rules.join(","),
+    now,
+  );
+  // streams_seen is read after the upsert, so it counts this stream too ("seen on N streams")
+  const streamsSeen = Number(
+    sql.exec("SELECT streams_seen AS n FROM sentry_chatters WHERE user_id = ?", line.userId).toArray()[0]?.n ?? 0,
+  );
+  room.sentryLimiter ??= pingLimiter();
+  if (!room.sentryLimiter.take(now)) return; // held back: the row is written, the next ping that goes out says so
+  const heldBack = room.sentryLimiter.drain();
+  try {
+    await sendSentryPing(room.env, channel, {
+      login: line.login,
+      rules,
+      accountAgeDays: age,
+      streamsSeen,
+      firstTime: linesEver === 0,
+      heldBack,
+    });
+  } catch {
+    // sendSentryPing doesn't throw; this keeps the count safe anyway
+  }
 }
 
 /** The owner's view (GET /api/sentry/<channel>): the newest 200 chatters by last_seen_at, and the count of every row. */
@@ -102,7 +240,18 @@ export function sentryList(room: ChannelRoom) {
       streamsSeen: Number(r.streams_seen),
       messages: Number(r.messages),
     }));
-  return { count, chatters };
+  const pings = sql
+    .exec(
+      "SELECT c.login AS login, p.rules AS rules, p.at AS at, p.stream_id AS stream_id FROM sentry_pings p JOIN sentry_chatters c ON c.user_id = p.user_id ORDER BY p.at DESC, c.login LIMIT 100",
+    )
+    .toArray()
+    .map((r) => ({
+      login: String(r.login),
+      rules: String(r.rules).split(",").filter(Boolean),
+      at: Number(r.at),
+      streamId: String(r.stream_id),
+    }));
+  return { count, chatters, pings };
 }
 
 /** The owner's forget (POST /api/sentry/<channel>): deletes the row of one login (already lowercased by the parser). */
@@ -111,6 +260,7 @@ export function sentryForget(room: ChannelRoom, login: string) {
   const deleted = Number(
     sql.exec("SELECT COUNT(*) AS n FROM sentry_chatters WHERE login = ?", login).toArray()[0]?.n ?? 0,
   );
+  sql.exec("DELETE FROM sentry_pings WHERE user_id IN (SELECT user_id FROM sentry_chatters WHERE login = ?)", login);
   sql.exec("DELETE FROM sentry_chatters WHERE login = ?", login);
   return { ok: true, deleted };
 }

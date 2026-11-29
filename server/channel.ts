@@ -33,6 +33,7 @@ import { route } from "./room-routes.ts";
 import { botCommand, checkAccountAge, noteBotSent, postExpired, postResults, processChatMessage } from "./room-bot.ts";
 import { currentStream, payDuels, streamNews, syncPetBoosts } from "./room-economy.ts";
 import { ensureSentrySchema } from "./sentry.ts";
+import type { pingLimiter } from "./discord.ts";
 
 type BotStatusRow = {
   id: number;
@@ -99,6 +100,10 @@ export class ChannelRoom extends DurableObject<Env> {
   /** Sentry mode: the chat line ids counted lately, so a redelivered line counts once (server/sentry.ts). */
   declare sentrySeen: Map<string, number> | undefined;
   declare sentryLiveFailedAt?: number;
+  /** Sentry rules (server/sentry.ts): recent line hashes per chatter, account-age lookup times, and the Discord ping limiter. */
+  declare sentryRepeats: Map<string, { hash: string; at: number }[]> | undefined;
+  declare sentryLookups: number[] | undefined;
+  declare sentryLimiter: ReturnType<typeof pingLimiter> | undefined;
   /** Users whose saved look changed and logins whose look went away since the last "looks" push. */
   declare dirtyLooks: Set<string> | undefined;
   declare goneLooks: Set<string> | undefined;
