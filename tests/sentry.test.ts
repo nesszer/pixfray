@@ -7,6 +7,7 @@ import { ChannelRoom } from "../server/channel.ts";
 import { eventsubSecret, handleEventsub, signEventsub } from "../server/eventsub.ts";
 import { parseSentryChat } from "../server/parse.ts";
 import { recordSentryChat, sentryChannels } from "../server/sentry.ts";
+import type { SentryFeatures } from "../server/sentry-rules.ts";
 import { asEnv, asExecutionContext, fakeCtx } from "./fakes.ts";
 import type { Loose } from "./fakes.ts";
 import {
@@ -498,7 +499,7 @@ function webFake({ discord = 204, createdAt = Date.now() - 3 * DAY }: { discord?
     discordCalls: () => calls.filter((c) => c.url === HOOK),
   };
 }
-const feat = (over: Record<string, unknown> = {}) => ({
+const feat = (over: Partial<SentryFeatures> = {}): SentryFeatures => ({
   link: false,
   caps: false,
   emotes: 0,
@@ -628,6 +629,7 @@ test("sentry features: parseSentryChat keeps the checked fields, drops text, and
   });
   assert.ok(!JSON.stringify(r).includes("secret"));
   for (const bad of [
+    // deliberately invalid values: the parser drops the whole features object
     { emotes: 501 },
     { emotes: -1 },
     { mentions: 1.5 },
@@ -637,7 +639,7 @@ test("sentry features: parseSentryChat keeps the checked fields, drops text, and
     { link: "yes" },
     { caps: 1 },
   ]) {
-    const out = parseSentryChat({ messageId: "m1", userId: "2", login: "viewer", features: feat(bad) });
+    const out = parseSentryChat({ messageId: "m1", userId: "2", login: "viewer", features: { ...feat(), ...bad } });
     assert.equal(out.ok, true);
     assert.equal("features" in out.value!, false, JSON.stringify(bad));
   }

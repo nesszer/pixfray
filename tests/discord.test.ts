@@ -58,9 +58,10 @@ test("sendSentryPing posts JSON with no mentions to the webhook", async () => {
   const ok = await sendSentryPing(env, "miolafff", { ...base, login: "nes_zerra" }, fakeFetch);
   assert.equal(ok, true);
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].url, HOOK);
-  assert.equal(calls[0].init.method, "POST");
-  const body = JSON.parse(String(calls[0].init.body));
+  const first = calls[0]!;
+  assert.equal(first.url, HOOK);
+  assert.equal(first.init.method, "POST");
+  const body = JSON.parse(String(first.init.body));
   assert.deepEqual(body.allowed_mentions, { parse: [] });
   assert.equal(body.content, sentryPingText(ORIGIN, "miolafff", { ...base, login: "nes_zerra" }));
   assert.ok(body.content.includes("**nes\\_zerra**"));
@@ -95,7 +96,7 @@ test("sendSentryPing returns false on 500 and on a thrown fetch, logging no URL"
     console.warn = realWarn;
   }
   assert.equal(warnings.length, 2);
-  assert.ok(warnings[0].includes("500"), warnings[0]);
+  assert.ok(warnings[0]?.includes("500"), warnings[0]);
   for (const line of warnings) {
     assert.ok(!line.includes("discord.test"), line);
     assert.ok(!line.includes("/hook"), line);
