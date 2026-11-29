@@ -1755,10 +1755,10 @@ test("chat bot: !fight on the bot is an instant unrated quick duel, logged as qu
     !(await r.logs("warn")).some((l) => /not saved/.test(l.message)),
     "no profile-not-saved warning after the bot fight",
   );
-  const dollars = r.state().players.find((p) => p.userId === "u1")?.dollars;
+  const dollars = r.sql("SELECT dollars FROM profiles WHERE user_id = 'u1'");
   const give = await r.line("u1", "alice", "!give @pixfray 5");
   assert.equal(give, "The bot doesn't take dollars. Give them to a rival!");
-  assert.equal(r.state().players.find((p) => p.userId === "u1")?.dollars, dollars, "nothing paid to the bot");
+  assert.deepEqual(r.sql("SELECT dollars FROM profiles WHERE user_id = 'u1'"), dollars, "nothing paid to the bot");
   assert.deepEqual(r.sql("SELECT user_id FROM profiles WHERE user_id = 'u9'"), [], "still no bot profile row");
 });
 
