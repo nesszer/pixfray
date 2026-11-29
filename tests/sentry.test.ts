@@ -448,3 +448,29 @@ test("sentry: after Twitch fails to say whether the channel is live, lines wait 
   assert.ok(asked > first, "after the minute Twitch is asked again, and the uncounted line can still count");
   assert.equal(rows(s).length, 0);
 });
+
+test("sentry: PixFray's own bot replies are not counted, other accounts' lines are", async () => {
+  const recorded: Loose[] = [];
+  const bot = { broadcaster_user_id: "100", user_id: "bot1" };
+  await handleEventsub(
+    await signedChat(
+      chatEvent({ chatter_user_id: "bot1", chatter_user_login: "pixfray", message: { text: "Viewer wins!" } }),
+      bot,
+    ),
+    env,
+    deps({ recorded }),
+  );
+  assert.equal(recorded.length, 0);
+  await handleEventsub(
+    await signedChat(
+      chatEvent({ chatter_user_id: "77", chatter_user_login: "otherbot", message: { text: "hi" } }),
+      bot,
+    ),
+    env,
+    deps({ recorded }),
+  );
+  assert.deepEqual(
+    recorded.map((r) => r.login),
+    ["otherbot"],
+  );
+});

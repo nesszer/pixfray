@@ -253,8 +253,8 @@ export async function handleEventsub(
     const channel = (chat?.broadcaster_user_login || "").toLowerCase();
     if (!channels.includes(channel) && !(await isEnabled(channel).catch(() => false))) return noContent();
     // Sentry mode: every chat line on a sentry channel is counted, plain or command, bot or not, and changes nothing below.
-    // Shared Chat lines typed in another channel are skipped (slimEvent's partner).
-    if (chat && sentry.includes(channel) && chat.chatter_user_id && chat.message_id) {
+    // Shared Chat lines typed in another channel are skipped (slimEvent's partner), and so are PixFray's own bot replies.
+    if (chat && sentry.includes(channel) && chat.chatter_user_id && chat.message_id && chat.chatter_user_id !== botId) {
       const shared =
         chat.source_broadcaster_user_id !== "" && chat.source_broadcaster_user_id !== chat.broadcaster_user_id;
       if (!shared) {
