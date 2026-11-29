@@ -172,6 +172,21 @@ export function parseBotSent(body: JsonObject): Parsed<{ results: (SendResult | 
     ),
   });
 }
+// A chat line on a sentry channel (POST /sentry/chat): ids and the login only, never the message text.
+export function parseSentryChat(body: JsonObject): Parsed<{ messageId: string; userId: string; login: string }> {
+  const { messageId, userId, login } = body;
+  if (typeof messageId !== "string" || !messageId || messageId.length > 100) return bad(INVALID_BODY);
+  if (typeof userId !== "string" || !userId || userId.length > 100) return bad(INVALID_BODY);
+  if (typeof login !== "string" || !login || login.length > 64) return bad(INVALID_BODY);
+  return ok({ messageId, userId, login });
+}
+// The owner's forget (POST /api/sentry/<channel>): {action:"forget", login}. The login is lowercased and must be 1-25 of a-z0-9_.
+export function parseSentryForget(body: JsonObject): Parsed<{ login: string }> {
+  if (body.action !== "forget" || typeof body.login !== "string") return bad(INVALID_BODY);
+  const login = body.login.trim().toLowerCase();
+  if (!/^[a-z0-9_]{1,25}$/.test(login)) return bad(INVALID_BODY);
+  return ok({ login });
+}
 type RoomChatEvent = Partial<ChatEvent>;
 const CHAT_TEXT_FIELDS = [
   "broadcaster_user_id",

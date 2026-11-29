@@ -98,6 +98,7 @@ export default defineConfig({
             dev: "admin/dev/index.html",
             start: "start/index.html",
             changelog: "changelog/index.html",
+            privacy: "privacy/index.html",
             intro: "intro/index.html",
           },
         },

@@ -49,6 +49,7 @@ import {
 } from "./channels.ts";
 import { parseAdminBody, parseDevAccount, parseDevLive, parseProfileSave, parseShopBuy } from "./parse.ts";
 import { siteOrigin, channelPageRedirect, isPage } from "./hosts.ts";
+import { sentryChannels } from "./sentry.ts";
 import { secure, PAGE_CSP, API_CSP } from "./security.ts";
 import { writeLimit } from "./ratelimit.ts";
 import { bodyJson, httpError, json, postJson } from "./http.ts";
@@ -220,6 +221,7 @@ async function page(request: Request, env: Env, url: URL): Promise<Response> {
   if (/^\/intro(\/(index\.html)?)?$/.test(path)) return Response.redirect(url.origin + "/" + url.search, 301);
   if (path === "/play") return Response.redirect(url.origin + "/play/" + url.search, 301);
   if (path === "/changelog") return Response.redirect(url.origin + "/changelog/", 301);
+  if (path === "/privacy") return Response.redirect(url.origin + "/privacy/", 301);
   if (path === "/play/" && channel) return Response.redirect(url.origin + "/" + url.search, 302);
   if (path === "/admin/" && !channel) {
     const own = await ownAdmin(request, env, url);
@@ -257,7 +259,7 @@ async function ownAdmin(request: Request, env: Env, url: URL): Promise<string | 
   }
 }
 // robots.txt and sitemap.xml follow the host: the production site lists its public pages, and the test site stays out of search.
-const PUBLIC_PAGES = ["/", "/play/", "/start/", "/changelog/"];
+const PUBLIC_PAGES = ["/", "/play/", "/start/", "/changelog/", "/privacy/"];
 function seoFile(url: URL, path: string): Response {
   const text = (body: string, type: string) =>
     new Response(body, {
@@ -293,6 +295,28 @@ async function devToken(request: Request, env: Env): Promise<boolean> {
 async function devUser(env: Env): Promise<TwitchUser | null> {
   const id = env.OWNER_TWITCH_ID || (await record<{ id?: string } | null>(env, "owner:" + site.owner.login))?.id || "";
   return id ? { id, login: site.owner.login, displayName: site.owner.login + " (dev token)" } : null;
+}
+// The owner's sentry record (server/sentry.ts): GET lists the chatters, POST {"action":"forget","login"} deletes one.
+// The site owner only, as /api/dev/ is, so a mod gets 403. A channel off the sentry list is 404 before any room is made.
+async function sentryRoute(
+  request: Request,
+  env: Env,
+  path: string,
+  user: TwitchUser | null,
+  owner: boolean,
+): Promise<Response> {
+  if (!user) return json({ error: "Sign in with Twitch", reason: "sign_in_required" }, 401);
+  if (!owner) return json({ error: "Owner only", reason: "owner_only" }, 403);
+  const channel = /^\/api\/sentry\/([a-z0-9_]{1,25})$/.exec(path)?.[1] ?? "";
+  if (!sentryChannels(env).includes(channel)) return json({ error: "Not found" }, 404);
+  if (request.method === "GET") {
+    const r = await roomFetch(null, env, channel, "/sentry");
+    return json(await r.json(), r.status);
+  }
+  if (request.method !== "POST") return json({ error: "Use GET or POST" }, 405);
+  const data = await bodyJson(request, 4000);
+  const r = await roomFetch(null, env, channel, "/sentry/forget", postJson(data));
+  return json(await r.json(), r.status);
 }
 // Dev-token routes (/api/devtools/<channel>/<action>), the test site's scripts only: save a profile for any account
 // (test bots, an alt), or feed one chat line through the room as if Twitch had delivered it. The room repeats the
@@ -442,6 +466,22 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
           (id && (await listRecords(env, "channel:")).find((x) => x.value?.id === id)?.value?.login) || "",
         isEnabled: async (channel) => isOn(await channelState(env, channel)),
         botUserId: botId,
+        sentry: sentryChannels(env),
+        // Sentry mode: the line is counted in its channel's room after the 204 (server/sentry.ts); a failure is only logged.
+        recordChat: (line) => {
+          if (!ctx?.waitUntil) return; // no ctx (tests): nothing would keep the fetch alive, so it isn't started
+          ctx.waitUntil(
+            rooms(
+              line.channel,
+              "/sentry/chat",
+              postJson({ messageId: line.messageId, userId: line.userId, login: line.login }),
+            )
+              .then((r) => {
+                if (!r.ok) console.warn("sentry record rejected", r.status);
+              })
+              .catch((e) => console.warn("sentry record failed", e?.message)),
+          );
+        },
         // The bot's reply goes out after Twitch has its 204; what Twitch said goes back to the room (bot status and owner log).
         sendChat: (args) =>
           ctx?.waitUntil?.(
@@ -493,6 +533,7 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
     if (path === "/api/channels")
       return json({ channels: await publicChannels(env), defaultChannel: site.defaultChannel });
     if (path === "/api/picker") return json(await picker(request, env, url));
+    if (path.startsWith("/api/sentry/")) return await sentryRoute(request, env, path, user, owner);
     if (path.startsWith("/api/dev/"))
       return await handleDeveloper(request, env, {
         user,

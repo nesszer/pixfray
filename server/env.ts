@@ -18,6 +18,7 @@ export type Env = {
   CHAT_BOT?: string; // "1" when the PixFray bot is configured
   BOT_LOGIN?: string;
   BOT_DEBUG?: string; // test site only
+  SENTRY_CHANNELS?: string; // JSON: the channels whose chat is recorded per chatter (server/sentry.ts)
   MINI_LOCAL_TEST?: string; // cf dev under scripts/test-all.ts only
   CHANNEL_NAME?: string;
   GITHUB_TOKEN?: string;

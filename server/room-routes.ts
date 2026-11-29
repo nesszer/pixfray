@@ -28,8 +28,11 @@ import {
   parseRoomAdminBody,
   parseRoomDevLive,
   parseRoomEventsub,
+  parseSentryChat,
+  parseSentryForget,
 } from "./parse.ts";
 import type { DevAccount, Parsed, ProfileInput } from "./parse.ts";
+import { recordSentryChat, sentryForget, sentryList } from "./sentry.ts";
 import type { AdminEvent, Cosmetics, GameEvent, GameState, Player } from "./model.ts";
 import {
   boardOrder,
@@ -318,6 +321,13 @@ const ROUTES: { [route: string]: Handler } = {
   "GET /live": (room, { request, url, channel }) =>
     room.upgrade(request, "live", channel, url.searchParams.get("role") === "overlay"),
   // Worker-only routes (never reachable from /api/admin): verified EventSub messages and subscription bookkeeping.
+  // A chat line on a sentry channel, counted while it is live (server/sentry.ts). The Worker sends only ids and the login.
+  "POST /sentry/chat": parsed(parseSentryChat, async (room, { channel }, line) =>
+    json({ ok: true, recorded: await recordSentryChat(room, channel, line) }),
+  ),
+  // The owner's sentry record (GET and POST /api/sentry/<channel>, server/worker.ts): the chatters, and one login forgotten.
+  "GET /sentry": (room) => json(sentryList(room)),
+  "POST /sentry/forget": parsed(parseSentryForget, (room, _ctx, { login }) => json(sentryForget(room, login))),
   // What Twitch said about the bot's replies to one command, posted by the Worker after sending them.
   "POST /bot-sent": parsed(parseBotSent, (room, { channel }, sent) => {
     noteBotSent(room, channel, sent.results.slice(0, 10));

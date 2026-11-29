@@ -32,6 +32,7 @@ import type { BotMessage, ChatOutcome, Look, ProfileRow, ProfileTable } from "./
 import { route } from "./room-routes.ts";
 import { botCommand, checkAccountAge, noteBotSent, postExpired, postResults, processChatMessage } from "./room-bot.ts";
 import { currentStream, payDuels, streamNews, syncPetBoosts } from "./room-economy.ts";
+import { ensureSentrySchema } from "./sentry.ts";
 
 type BotStatusRow = {
   id: number;
@@ -95,6 +96,9 @@ export class ChannelRoom extends DurableObject<Env> {
   declare commandCooldowns: Map<string, number> | undefined;
   /** EventSub Message-Id -> receivedAt. */
   declare seenMessages: Map<string, number>;
+  /** Sentry mode: the chat line ids counted lately, so a redelivered line counts once (server/sentry.ts). */
+  declare sentrySeen: Map<string, number> | undefined;
+  declare sentryLiveFailedAt?: number;
   /** Users whose saved look changed and logins whose look went away since the last "looks" push. */
   declare dirtyLooks: Set<string> | undefined;
   declare goneLooks: Set<string> | undefined;
@@ -154,6 +158,8 @@ export class ChannelRoom extends DurableObject<Env> {
     sql.exec(
       "CREATE TABLE IF NOT EXISTS streams (seq INTEGER PRIMARY KEY, stream_id TEXT NOT NULL UNIQUE, started_at INTEGER NOT NULL)",
     );
+    // Sentry mode: who chatted on how many live streams (server/sentry.ts). Its own table, never part of the game state.
+    ensureSentrySchema(sql);
     // Test site only (DEV_TOOLS_TOKEN): a pretend live stream for !checkin. stream_id '' = pretend offline.
     sql.exec(
       "CREATE TABLE IF NOT EXISTS dev_live (id INTEGER PRIMARY KEY CHECK (id = 1), stream_id TEXT NOT NULL, started_at INTEGER NOT NULL)",

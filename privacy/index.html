@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Privacy · PixFray</title>
+<meta name="description" content="What PixFray keeps about fighters and chatters, why it keeps it, and how to have a record deleted.">
+<meta name="theme-color" content="#17110c">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preload" href="/assets/fonts/fraunces-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/dashboard.css" data-design></head>
+<body>
+<header class="topbar"><div class="topbar-inner">
+  <a class="brand" href="/"><svg class="mark" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 2h6v6H2zM12 2h6v6h-6zM7 7h6v6H7zM2 12h6v6H2zM12 12h6v6h-6z"/></svg>PixFray</a>
+  <nav aria-label="Pages"><a href="/">See a duel</a><a href="/start/">For streamers</a><a class="nav-cta" href="/play/">Pick your fighter</a></nav>
+</div></header>
+
+<main class="page">
+  <header class="page-header">
+    <h1>Privacy: what PixFray keeps</h1>
+    <p class="subtitle">PixFray keeps your fighter and game records. On channels in sentry mode it also keeps a count of who chats and on how many live streams. It reads chat to run commands and doesn't store what you write.</p>
+  </header>
+
+  <section class="section">
+    <h2>PixFray keeps game records and, in sentry channels, chat counts</h2>
+    <ul>
+      <li>Game records, saved per channel where you play: your fighter and its look, items you bought, PixFray dollars, Elo, wins and losses, check-ins, and the date your Twitch account was made. Signing in with Twitch shares only your public Twitch name, which PixFray keeps with your Twitch account id.</li>
+      <li>Sentry records, only on channels that have sentry mode on: your Twitch login name and account id, when you first and last chatted there, how many live streams you chatted on, and how many messages you sent. Only lines sent while the channel is live are counted.</li>
+    </ul>
+  </section>
+
+  <section class="section">
+    <h2>Sentry records never hold message text</h2>
+    <p>A sentry record stores your Twitch login name, account id, dates and counts. The text of your messages is not stored, and the record is not part of the game data that the public can read.</p>
+  </section>
+
+  <section class="section">
+    <h2>Server logs keep command names, not messages</h2>
+    <p>PixFray reads chat lines to answer commands. Its server logs note who sent a line, how long it was, and the command name when the line was a command. The rest of the line is not kept. Logs are short-lived.</p>
+  </section>
+
+  <section class="section">
+    <h2>Sentry records are for moderating that channel</h2>
+    <p>The record is kept for moderation on that channel. Only the PixFray owner can read it, and sentry mode is on only for the channels the owner lists.</p>
+  </section>
+
+  <section class="section">
+    <h2>Ask the owner to delete a record</h2>
+    <p>To have either record deleted, ask the PixFray owner, %SITE_OWNER%, on Twitch. A sentry record for one chatter is removed by login. A chat line sent after that is counted again while the channel is in sentry mode.</p>
+  </section>
+</main>
+<footer class="site-foot"><div class="site-foot-inner">
+  <a class="foot-brand" href="/"><svg class="mark" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 2h6v6H2zM12 2h6v6h-6zM7 7h6v6H7zM2 12h6v6H2zM12 12h6v6h-6z"/></svg>PixFray</a>
+  <nav aria-label="More"><a href="/">See a duel</a><a href="/play/">Pick a channel</a><a href="/start/">For streamers</a><a href="/changelog/">Changelog</a><a href="/privacy/" aria-current="page">Privacy</a></nav>
+  <p>Duels for Twitch chat. Your fighter is saved per channel, and signing in shares only your public Twitch name.</p>
+</div></footer>
+</body></html>
