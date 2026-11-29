@@ -69,7 +69,7 @@ export function pingLimiter() {
   let heldBack = 0;
   return {
     take(now: number): boolean {
-      while (sent.length > 0 && now - sent[0] >= PING_WINDOW_MS) sent.shift();
+      while (sent.length > 0 && now - (sent[0] ?? now) >= PING_WINDOW_MS) sent.shift();
       if (sent.length < PING_LIMIT) {
         sent.push(now);
         return true;
