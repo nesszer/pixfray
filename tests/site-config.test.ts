@@ -13,6 +13,7 @@ test("site config keeps the deployment defaults and built-in channel identity", 
     origins: { production: "https://pixfray.xyz", test: "https://staging.pixfray.xyz" },
     channelDomains: { production: {}, test: {} },
     bot: { production: "pixfray", test: "pixfray" },
+    sentry: { production: ["miolafff"], test: ["nesszerra"] },
   });
   assert.strictEqual(CHANNELS, site.builtinChannels);
 });
@@ -28,6 +29,7 @@ test("pages and browser scripts carry no hard-coded owner, channel or domain", a
     "admin/dev/index.html",
     "start/index.html",
     "changelog/index.html",
+    "privacy/index.html",
     "intro/index.html",
     "public/overlay.html",
     ...dir("src/served"),

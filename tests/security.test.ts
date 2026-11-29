@@ -69,7 +69,14 @@ test("script policy: scripts load from this origin only, with no hashes, inline 
 });
 
 test("no page runs inline script, so script-src needs no hashes", () => {
-  const pages = ["index.html", "admin/index.html", "admin/dev/index.html", "start/index.html", "changelog/index.html"];
+  const pages = [
+    "index.html",
+    "admin/index.html",
+    "admin/dev/index.html",
+    "start/index.html",
+    "changelog/index.html",
+    "privacy/index.html",
+  ];
   for (const file of [...pages, "intro/index.html", "public/overlay.html", "public/404.html"]) {
     const html = readFileSync(new NodeURL("../" + file, import.meta.url), "utf8");
     // both groups always take part in a match, so each entry holds two strings
@@ -102,7 +109,7 @@ test("public/_headers repeats the Worker policies for pages assets serve without
     const i = line.indexOf(":");
     rules[at][line.slice(0, i).trim().toLowerCase()] = line.slice(i + 1).trim();
   }
-  for (const path of ["/", "/admin/*", "/start/*", "/play/*", "/changelog/*"])
+  for (const path of ["/", "/admin/*", "/start/*", "/play/*", "/changelog/*", "/privacy/*"])
     assert.equal(rules[path]["content-security-policy"], PAGE_CSP, path);
   assert.equal(rules["/overlay*"]["content-security-policy"], OVERLAY_CSP);
   const overlay = rules["/overlay*"]["cache-control"],

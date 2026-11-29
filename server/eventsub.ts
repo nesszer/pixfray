@@ -24,6 +24,10 @@ export type EventsubDeps = {
   botUserId?: () => Promise<string>;
   // after the 204: marks the redemption on Twitch and posts the bot line (server/points.ts)
   onRedeemed?: (done: { redemption: Redemption; mark: Mark | null; reply: string }) => void;
+  // Sentry mode (server/sentry.ts): the sentry channels, and the recorder for each of their chat lines. The recorder runs
+  // after the 204 and its errors never reach the reply.
+  sentry?: string[];
+  recordChat?: (line: { channel: string; messageId: string; userId: string; login: string }) => void;
   now?: number;
 };
 /** A Helix EventSub subscription (the fields read here). */
@@ -156,6 +160,8 @@ export async function handleEventsub(
     isEnabled = async () => false,
     botUserId = async () => "",
     onRedeemed,
+    sentry = [],
+    recordChat,
     now = Date.now(),
   }: EventsubDeps,
 ): Promise<Response> {
@@ -246,6 +252,24 @@ export async function handleEventsub(
   if (type === "notification" && subType === "channel.chat.message") {
     const channel = (chat?.broadcaster_user_login || "").toLowerCase();
     if (!channels.includes(channel) && !(await isEnabled(channel).catch(() => false))) return noContent();
+    // Sentry mode: every chat line on a sentry channel is counted, plain or command, bot or not, and changes nothing below.
+    // Shared Chat lines typed in another channel are skipped (slimEvent's partner).
+    if (chat && sentry.includes(channel) && chat.chatter_user_id && chat.message_id) {
+      const shared =
+        chat.source_broadcaster_user_id !== "" && chat.source_broadcaster_user_id !== chat.broadcaster_user_id;
+      if (!shared) {
+        try {
+          recordChat?.({
+            channel,
+            messageId: chat.message_id,
+            userId: chat.chatter_user_id,
+            login: chat.chatter_user_login,
+          });
+        } catch {
+          // a failing recorder never changes the reply
+        }
+      }
+    }
     if (!botId && reader && reader === (await botUserId().catch(() => ""))) botId = reader;
     if (!botId) return send(channel).then(noContent);
     if (!chat?.message.text.trimStart().startsWith("!")) return noContent(); // chat, not a command: no room request

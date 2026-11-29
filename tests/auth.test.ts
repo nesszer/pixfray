@@ -308,6 +308,7 @@ test("pages: / is the intro, /?channel= the fighter page, /play/ the picker, and
   assert.equal((await get("/")).headers.get("X-Frame-Options"), "DENY", "the intro gets the page headers too");
   assert.equal(await moved("/play", 301), ORIGIN + "/play/");
   assert.equal(await moved("/changelog", 301), ORIGIN + "/changelog/");
+  assert.equal(await moved("/privacy", 301), ORIGIN + "/privacy/");
   assert.equal(await moved("/play/?channel=miolafff", 302), ORIGIN + "/?channel=miolafff");
   for (const old of ["/intro", "/intro/", "/intro/index.html"]) assert.equal(await moved(old, 301), ORIGIN + "/");
   assert.equal(await moved("/intro/?ref=x", 301), ORIGIN + "/?ref=x");

@@ -26,7 +26,8 @@ export function authOrigin(env: HostEnv, url: URL): string {
   return hostChannel(env, url) ? url.origin : env.PUBLIC_ORIGIN || url.origin;
 }
 // The home, picker, mod, signup and changelog pages (the paths cloudflare.config.ts sends through the Worker; /intro/ only redirects).
-export const isPage = (path: string): boolean => /^\/(index\.html)?$|^\/(admin|start|play|changelog)(\/|$)/.test(path);
+export const isPage = (path: string): boolean =>
+  /^\/(index\.html)?$|^\/(admin|start|play|changelog|privacy)(\/|$)/.test(path);
 // Page requests on a channel domain: other channels and the site-wide pages (/start, /play, /changelog, /admin/dev) move to the main
 // site; a page without ?channel= gets the domain's channel. 302, so a later change is not stuck in browser caches.
 export function channelPageRedirect(env: HostEnv, url: URL): Response | null {

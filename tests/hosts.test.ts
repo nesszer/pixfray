@@ -74,7 +74,13 @@ test("chat.miolaf.xyz opens miolafff's pages and sends every other page to pixfr
 });
 
 test("pages keep their no-framing headers when they pass through the Worker", async () => {
-  for (const url of [MAIN + "/", MIOLAF + "/admin/?channel=miolafff", MAIN + "/start/", MAIN + "/changelog/"]) {
+  for (const url of [
+    MAIN + "/",
+    MIOLAF + "/admin/?channel=miolafff",
+    MAIN + "/start/",
+    MAIN + "/changelog/",
+    MAIN + "/privacy/",
+  ]) {
     const r = await get(url);
     assert.equal(r.headers.get("X-Frame-Options"), "DENY", url);
     assert.equal(r.headers.get("Content-Security-Policy"), PAGE_CSP, url);

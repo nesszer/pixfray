@@ -8,5 +8,6 @@ export type SiteConfig = {
   workers: Record<Environment, string>;
   origins: Record<Environment, string>;
   channelDomains: Record<Environment, Record<string, string>>;
+  sentry?: Partial<Record<Environment, string[]>>;
   bot: Partial<Record<Environment, string>>;
 };

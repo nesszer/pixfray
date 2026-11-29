@@ -9,5 +9,6 @@ export default {
   workers: { production: "nesszerra-mini-chat", test: "nesszerra-mini-chat-test" }, // Durable Object data is tied to these names
   origins: { production: "https://pixfray.xyz", test: "https://staging.pixfray.xyz" },
   channelDomains: { production: {}, test: {} }, // miolafff moved to pixfray.xyz; the old chat.miolaf.xyz Workers were deleted on 2026-10-08
+  sentry: { production: ["miolafff"], test: ["nesszerra"] }, // sentry mode: channels whose chat is recorded per chatter (server/sentry.ts); omit an env to record nothing
   bot: { production: "pixfray", test: "pixfray" }, // PixFray chat bot account per environment (CHAT_BOT); omit an env to keep the bot off there
 };
