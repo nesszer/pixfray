@@ -117,6 +117,8 @@ export type Player = Cosmetics & {
   lastOpponentId?: string;
   /** Rated losses in a row, for comeback sync (server/upgrades.ts syncMargin). Never sent to overlays. */
   lossStreak?: number;
+  /** The PixFray bot on a bot channel (game.ts ensureBotFighter): unrated fights, never knocked out. */
+  bot?: boolean;
 };
 
 // A fighter as a caller hands it to the reducer (a profile row, a dashboard save or a chat stub). Any field may be
@@ -147,8 +149,9 @@ export type Duel = {
   /** userId -> full health in this duel: rules.maxHp plus vitality (server/upgrades.ts bonusHp). */
   maxHp?: Record<string, number>;
   cooldowns?: Record<string, Cooldowns>;
-  /** Played out, but moves no Elo, wins or losses. Only "pair_cap" pays dollars, half (finishDuel). */
-  unrated?: "offline" | "new_account" | "pair_cap";
+  /** Played out, but moves no Elo, wins or losses. Only "pair_cap" pays dollars, half (finishDuel).
+   * "bot" is a fight with the PixFray bot. */
+  unrated?: "offline" | "new_account" | "pair_cap" | "bot";
   /** The pair's last ranked duel this stream (config.pairRankedPerStream). */
   lastRanked?: boolean;
   endedAt?: number;
@@ -236,6 +239,8 @@ export type CommandEvent = {
   rolls?: unknown;
   /** The room's live check for commands that can start a duel: {id, startedAt}, null offline, undefined unknown. */
   stream?: unknown;
+  /** The bot account on a bot channel, sent with every command there: `!fight` on it starts a bot fight. */
+  botFighter?: { userId: string; username: string } | undefined;
 };
 
 export type AdminEvent = AdminPayload & {

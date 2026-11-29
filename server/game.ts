@@ -76,6 +76,9 @@ const ACTIVE_TTL_MS = 10 * 60_000;
 // Anti-farming: mods may cap the ranked duels between two fighters per live stream (config.pairRankedPerStream), and a Twitch
 // account younger than NEW_ACCOUNT_MS (the room looks it up) can duel but doesn't move Elo, wins or dollars.
 export const NEW_ACCOUNT_MS = 7 * 86_400_000;
+// A viewer waits this long between fights with the PixFray bot. Bot fights settle at once, so this is their only spacing.
+export const BOT_FIGHT_COOLDOWN_MS = 30_000;
+const BOT_COLOR = "#4FA3FF";
 const MAX_PAIR_PLAYS = 2_000;
 // Set<unknown> so has() can test values nobody has checked yet.
 const ABILITIES = new Set<unknown>(["strike", "heavy", "heal"]);
@@ -268,6 +271,26 @@ function revive(p: Player | undefined, hp: number): void {
   if (p) Object.assign(p, { hp, respawnAt: 0 });
 }
 
+// The PixFray bot is a fixed fighter: every field is rebuilt here on each command that names it, so no saved profile
+// can change it. False when the stage is full.
+function ensureBotFighter(state: GameState, bot: { userId: string; username: string }, now: number): boolean {
+  const fixed: Player = {
+    ...defaultProfile(normalizeUserId(bot.userId), state.config, now),
+    username: normalizeUsername(bot.username),
+    displayName: "PixFray bot",
+    avatar: "robot",
+    color: BOT_COLOR,
+    elo: state.config.initialElo,
+    registered: true,
+    bot: true,
+    lossStreak: 0,
+  };
+  const existing = player(state, fixed.userId);
+  if (!existing) return addPlayer(state, fixed);
+  Object.assign(existing, fixed);
+  return true;
+}
+
 function expireState(state: GameState, now: number): boolean {
   const revision = state.revision;
   const size = (): number => state.rematchLocks.length + state.players.length + state.duels.length;
@@ -311,11 +334,17 @@ function createChallenge(state: GameState, actor: Player, target: Player, now: n
   );
   // Until the stream has shown a fight, both fighters get the same answer, so a challenge can't tell who lost.
   const hidden = hiddenResults(state, now);
-  if (!lock && (hidden.has(actor.userId) || hidden.has(target.userId))) return { ok: false, reason: "result_hidden" };
+  const hiddenNow = (p: Player): boolean => !p.bot && hidden.has(p.userId);
+  if (!lock && (hiddenNow(actor) || hiddenNow(target))) return { ok: false, reason: "result_hidden" };
   const down = actor.respawnAt > now ? actor : target.respawnAt > now ? target : null;
   if (down) return { ok: false, reason: "respawning", userId: down.userId, retryAt: down.respawnAt }; // name who is knocked out, not who asked
   if (openDuels(state).length >= state.config.maxDuels) return { ok: false, reason: "channel_full" };
   if (lock) return { ok: false, reason: "rematch_cooldown", retryAt: lock.until };
+  const duel = openChallenge(state, actor, target, now);
+  return { ok: true, duelId: duel.id };
+}
+
+function openChallenge(state: GameState, actor: Player, target: Player, now: number): Duel {
   const duel: Duel = {
     id: "duel-" + state.nextDuelId++,
     a: actor.userId,
@@ -328,7 +357,27 @@ function createChallenge(state: GameState, actor: Player, target: Player, now: n
   };
   state.duels.push(duel);
   addEvent(state, "challenge_created", now, { duelId: duel.id, a: duel.a, b: duel.b, expiresAt: duel.expiresAt });
-  return { ok: true, duelId: duel.id };
+  return duel;
+}
+
+// A fight with the PixFray bot: no accept step, settled at once and unrated. Each viewer waits BOT_FIGHT_COOLDOWN_MS
+// between fights with it, and a new fight waits out the bot's last replay.
+function botFight(state: GameState, event: CommandEvent, actor: Player, bot: Player, now: number): GameResult {
+  if (!state.config.enabled) return { ok: false, reason: "duels_disabled" };
+  if (actor.userId === bot.userId) return { ok: false, reason: "self_duel" };
+  if (hasOpenDuel(state, actor.userId)) return { ok: false, reason: "player_busy" };
+  const lock = state.rematchLocks.find((item) => item.pair === pairKey(actor.userId, bot.userId) && item.until > now);
+  if (lock) return { ok: false, reason: "bot_cooldown", retryAt: lock.until };
+  // As in createChallenge: until the stream shows the viewer's last fight, don't tell them they're knocked out.
+  if (hiddenResults(state, now).has(actor.userId)) return { ok: false, reason: "result_hidden" };
+  if (actor.respawnAt > now) return { ok: false, reason: "respawning", userId: actor.userId, retryAt: actor.respawnAt };
+  // revealAt is set when a quick duel settles; undefined > now is false
+  const replay = state.duels.find(
+    (item) => item.status === "completed" && duelHasUser(item, bot.userId) && item.revealAt! > now,
+  );
+  if (replay) return { ok: false, reason: "bot_busy", retryAt: replay.revealAt! };
+  if (openDuels(state).length >= state.config.maxDuels) return { ok: false, reason: "channel_full" };
+  return beginDuel(state, openChallenge(state, actor, bot, now), now, event, true);
 }
 
 // The room's latest answer to "is the channel live?" (undefined: no answer this time, keep the last one). A new stream
@@ -365,7 +414,8 @@ function beginDuel(state: GameState, duel: Duel, now: number, event: CommandEven
   if (!a?.registered || !b?.registered) return { ok: false, reason: "ranked_sign_in_required" };
   const young = Array.isArray(event.newAccounts) ? event.newAccounts : [];
   const left = pairRankedLeft(state, duel.a, duel.b);
-  if (state.stream === null) duel.unrated = "offline";
+  if (a.bot || b.bot) duel.unrated = "bot";
+  else if (state.stream === null) duel.unrated = "offline";
   else if (young.includes(duel.a) || young.includes(duel.b)) duel.unrated = "new_account";
   else if (left === 0) duel.unrated = "pair_cap";
   else if (left === 1) duel.lastRanked = true;
@@ -574,8 +624,11 @@ function finishDuel(
   // The loser is knocked out (hp 0) and respawns at full health after respawnMs; the winner is healed at once.
   // rules!: finishDuel runs on a started duel, which has rules
   const rules = duel.rules!;
+  // The bot is never knocked out: it is back at full health for the next viewer.
+  const vsBot = Boolean(a.bot || b.bot);
   revive(winner, state.config.maxHp);
-  Object.assign(loser, { hp: 0, respawnAt: now + rules.respawnMs });
+  if (loser.bot) revive(loser, state.config.maxHp);
+  else Object.assign(loser, { hp: 0, respawnAt: now + rules.respawnMs });
   a.lastOpponentId = b.userId;
   b.lastOpponentId = a.userId;
   setDuel(duel, { status: "completed", winnerId, endedAt: now });
@@ -596,7 +649,8 @@ function finishDuel(
   if (loser.registered && pay(state.config.lossDollars) > 0) payout[loser.userId] = pay(state.config.lossDollars);
   if (Object.keys(payout).length) duel.payout = payout;
   if (decision !== "ko") duel.decision = decision;
-  state.rematchLocks.push({ pair: pairKey(duel.a, duel.b), until: now + rules.rematchDelayMs });
+  const lockMs = vsBot ? Math.max(rules.rematchDelayMs, BOT_FIGHT_COOLDOWN_MS) : rules.rematchDelayMs;
+  state.rematchLocks.push({ pair: pairKey(duel.a, duel.b), until: now + lockMs });
   addEvent(state, "duel_completed", now, {
     duelId: duel.id,
     winnerId,
@@ -692,6 +746,13 @@ function applyCommand(
   const quick = state.config.quickDuel || event.quick === true;
 
   if (parsed.action === "duel" || parsed.action === "rematch") {
+    // The bot joins the stage only when a command aims at it, so other fights never make room for it.
+    const bot = event.botFighter;
+    const botId = normalizeUserId(bot?.userId),
+      botName = normalizeUsername(bot?.username);
+    const aimsAtBot = parsed.action === "duel" ? parsed.target === botName : actor.lastOpponentId === botId;
+    if (bot && botId && botName && aimsAtBot && !ensureBotFighter(state, bot, now))
+      return { ok: false, reason: "active_player_cap" };
     let target;
     if (parsed.action === "rematch") {
       // Answer a waiting challenge, or challenge the last opponent of a finished duel (the room passes their saved
@@ -714,6 +775,7 @@ function applyCommand(
       if (!target) return { ok: false, reason: "target_not_found" };
     }
     if (!target.registered) return { ok: false, reason: "ranked_sign_in_required" };
+    if (target.bot) return botFight(state, event, actor, target, now);
     // Challenging someone who already challenged you accepts their challenge.
     const mutual = openDuels(state).find(
       (item) => item.status === "pending" && item.a === target.userId && item.b === actor.userId,

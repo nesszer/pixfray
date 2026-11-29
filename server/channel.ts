@@ -255,7 +255,7 @@ export class ChannelRoom extends DurableObject<Env> {
       const result = reduceGame(state, event, now);
       for (const userId of result.dirtyProfileIds) {
         const profile = result.state.players.find((item) => item.userId === userId);
-        if (profile?.registered) upsertProfile(this, profile);
+        if (profile?.registered && !profile.bot) upsertProfile(this, profile);
       }
       if (payDuels(this, result.state) || result.changed) this.writeState(result.state);
       if (result.resetAllRanks) {
@@ -582,7 +582,7 @@ export class ChannelRoom extends DurableObject<Env> {
     const duel = state.duels.find((d) => d.id === duelId);
     for (const id of duel ? [duel.a, duel.b] : []) {
       const p = state.players.find((x) => x.userId === id);
-      if (!p?.registered) continue;
+      if (!p?.registered || p.bot) continue; // the PixFray bot has no saved profile
       const row = this.ctx.storage.sql
         .exec<Pick<ProfileTable, "elo" | "wins" | "losses">>(
           "SELECT elo, wins, losses FROM profiles WHERE user_id = ?",

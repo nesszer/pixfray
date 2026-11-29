@@ -12,6 +12,16 @@ Rules (checked by `tests/changelog.test.ts`):
   and behind-the-scenes work.
   0.1.0 to 0.7.1 were cut after the fact from git history.
 
+## 0.18.0 - 2026-11-29
+
+Fight the PixFray bot: `!fight @<bot login>` starts an instant, unrated duel against the bot in chat.
+
+- `server/game.ts` `botFight`: no accept step, `unrated: "bot"`, settled at once. `BOT_FIGHT_COOLDOWN_MS` (30 s) and the channel's `rematchDelayMs`, whichever is longer, space each viewer's bot fights (`bot_cooldown`); `bot_busy` waits while the bot's last replay plays on stream.
+- The bot is a fixed fighter (`ensureBotFighter`, `Player.bot`): never knocked out, no saved profile, never in `!ranks` or the leaderboard.
+- `server/room-bot.ts`: `!fight` and `!challenge` at the bot start a bot fight, and `botFighter` is sent with each command on a bot channel (`CommandEvent` in `server/model.ts`). `!give @bot` still refuses.
+- `server/replies.ts`: `bot_cooldown` and `bot_busy` reply lines, and the unrated text "Just for fun (PixFray bot): no Elo or dollars.".
+- Docs: `docs/DUELS.md` and `docs/CONTRACTS.md`.
+
 ## 0.17.0 - 2026-11-28
 
 StreamElements retired: the PixFray bot is the only chat source.

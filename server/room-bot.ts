@@ -67,7 +67,6 @@ const BOT_RESERVED_LINES = 4; // of BOT_REPLIES_PER_30S, kept for the bot's own 
 const BOT_ALIASES: { [word: string]: string } = { "!challenge": "challenge", "!duel": "challenge", "!top": "top" };
 // Commands that refuse the bot account as their target, with the reply (outside the BOT_DEBUG test site).
 const BOT_TARGET_ACTIONS: { [action: string]: string } = {
-  challenge: `The bot doesn't fight (yet)! Name a rival: ${BOT_WORDS.challenge} @name`,
   give: "The bot doesn't take dollars. Give them to a rival!",
 };
 // !fray e2e (BOT_DEBUG): [who, action, target, expected reasons, gate]. B is the bot account, O the opponent. A gate step
@@ -411,13 +410,18 @@ export async function botCommand(
     !botId &&
     BOT_TARGET_ACTIONS[action] &&
     input.target &&
-    getProfileByUsername(room, input.target, state.config)?.userId === validUserId(msg.botId)
+    (getProfileByUsername(room, input.target, state.config)?.userId === validUserId(msg.botId) ||
+      normalizeUsername(input.target) === normalizeUsername(room.env?.BOT_LOGIN)) // no saved profile yet: the login still names the bot
   ) {
-    // The bot account isn't a fighter or wallet (yet: maybe a co-op boss); the test site's sparring bot still plays.
+    // The bot takes no dollars (bot fights use its fixed fighter, game.ts ensureBotFighter); the test site's sparring bot still plays.
     lines = [BOT_TARGET_ACTIONS[action]!]; // checked in the condition above
   } else {
     const since = room.readState(channel).revision;
-    const out = await runCommand(room, channel, input, origin, { kind: "bot", subscriptionId });
+    const out = await runCommand(room, channel, input, origin, {
+      kind: "bot",
+      subscriptionId,
+      botId: validUserId(msg.botId),
+    });
     const expired = expiredLines(room, room.readState(channel), since);
     lines = [
       ...expired,
@@ -480,7 +484,7 @@ export function botPlays(
     targetRaw: target ? "@" + target : "",
     ...(amount !== undefined ? { amount: String(amount) } : {}),
   };
-  return runCommand(room, channel, input, origin, { kind, subscriptionId, botPlays: true });
+  return runCommand(room, channel, input, origin, { kind, subscriptionId, botPlays: true, botId: bot.userId });
 }
 
 // Sparring partner (BOT_DEBUG): a challenge or rematch aimed at the bot is accepted, and dollars paid to it are paid back.
@@ -590,7 +594,7 @@ export async function runCommand(
   channel: string,
   input: JsonObject,
   origin: string,
-  source: { kind: string; subscriptionId: string; botPlays?: boolean },
+  source: { kind: string; subscriptionId: string; botPlays?: boolean; botId?: string },
 ): Promise<CommandReply> {
   // includes() is true only for one of those strings
   const action = BOT_ACTIONS.includes(input.action as string) ? (input.action as string) : "";
@@ -647,6 +651,7 @@ export async function runCommand(
     quick: true,
     // The test site's bot account plays its own commands although its login is a known chat bot.
     ...(room.env?.BOT_DEBUG === "1" && source.botPlays ? { botPlays: true } : {}),
+    ...(source.botId ? { botId: source.botId } : {}),
     subscription: { id: source.subscriptionId },
     event: {
       chatter_user_id: userId,
@@ -943,11 +948,18 @@ export function processChatMessage(
           parsed.action === "rematch"
             ? state.players.find((p) => p.userId === userId)?.lastOpponentId || userProfile?.lastOpponentId
             : "";
-        const targetProfile = parsed.target
+        // The PixFray bot (a bot delivery on a bot channel names its account): its fixed fighter comes from botFighter.
+        const botId = validUserId(msg.botId);
+        const botLogin = normalizeUsername(room.env?.BOT_LOGIN);
+        const botFighter =
+          room.env?.CHAT_BOT === "1" && botId && botLogin ? { userId: botId, username: botLogin } : undefined;
+        const found = parsed.target
           ? getProfileByUsername(room, parsed.target, state.config)
           : lastId
             ? getProfile(room, lastId, state.config)
             : null;
+        // The bot's saved profile never stands in for its fixed fighter (game.ts ensureBotFighter).
+        const targetProfile = botFighter && found?.userId === botFighter.userId ? null : found;
         const challengers = state.duels.filter((d) => d.status === "pending" && d.b === userId).map((d) => d.a);
         const young = newAccounts(room, [userId, targetProfile?.userId, lastId, ...challengers], now);
         main = step({
@@ -961,6 +973,7 @@ export function processChatMessage(
           profile,
           targetProfile,
           newAccounts: young,
+          ...(botFighter ? { botFighter } : {}),
           quick: msg.quick === true,
           rolls: Array.from({ length: QUICK_ROLLS }, () => Math.random()), // 6 slots of 24 (settleQuickDuel)
           ...(stream !== undefined ? { stream } : {}),
@@ -993,7 +1006,7 @@ export function processChatMessage(
         const duel = state.duels.find((item) => item.id === main!.result.duelId); // checked in the condition above
         for (const id of duel ? [duel.a, duel.b] : []) {
           const participant = state.players.find((item) => item.userId === id);
-          if (participant?.registered) upsertProfile(room, participant);
+          if (participant?.registered && !participant.bot) upsertProfile(room, participant);
         }
       }
     }

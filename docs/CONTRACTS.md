@@ -203,7 +203,7 @@ Snapshot = {
 }
 Player = {userId, username, displayName, avatar, color, defaultAbility, hp, elo, wins, losses,
           lastSeen, registered:bool, respawnAt:ms,         // respawnAt > now means KO'd
-          stats, hat, bonus, pet, petTier, petBoost, recolor, petColor, accessory, trail, winEffect, taunt, title}
+          stats, hat, bonus, pet, petTier, petBoost, recolor, petColor, accessory, trail, winEffect, taunt, title, bot?:true}
 Duel   = {id, a, b, status:"pending"|"active"|"completed"|"cancelled"|"expired"|"declined",
           createdAt, expiresAt, startedAt, lastActionAt, hp:{[userId]:int}, rules:{maxHp,
           sharedCooldownMs, abilities}, cooldowns:{[userId]:{sharedUntil, strikeUntil, heavyUntil, healUntil}},
@@ -246,7 +246,7 @@ Event types and their fields:
 | `challenge_expired` | duelId, a, b |
 | `duel_started` | duelId, a, b, round, hp, maxHp (`{userId: full hp}`, base `maxHp` plus vitality) |
 | `duel_action` | duelId, userId, targetId (the actor for heal), ability, amount, hp. Also sent for the final blow. A quick-duel roll adds die (1-6) and one of miss, crit or counter (userId is then the defender who counters), and finisher on the last blow; upgrades add lucky (luck turned a miss into a hit), luckyCrit (crit turned a hit into a crit) and dodged (the defender's dodge turned a hit or crit into a miss, which a counter may follow). An HP-fight strike or heavy that crits adds crit. |
-| `duel_completed` | duelId, winnerId, loserId, round, respawnAt, hp, ratings. Quick duels may add flawless (ratings of the winner then include bonus) and decision (`hp` or `sudden_death`); an unrated duel adds `unrated` (`offline`, `new_account` or `pair_cap`). |
+| `duel_completed` | duelId, winnerId, loserId, round, respawnAt, hp, ratings. Quick duels may add flawless (ratings of the winner then include bonus) and decision (`hp` or `sudden_death`); an unrated duel adds `unrated` (`offline`, `new_account`, `pair_cap` or `bot`). |
 | `duel_cancelled` | duelId, a, b, reason (`inactivity`, `chat_disconnected`, `duels_disabled`, `moderator_cancelled`, `moderator_reset`, `player_removed`), wasActive |
 | `player_respawned` | userId |
 | `player_seen`, `profile_saved` | userId |
@@ -388,8 +388,7 @@ Command grammar:
 ```
 On a channel the PixFray bot reads, `!accept` is the accept word, and `!challenge`, `!duel` and `!top` also work as hidden aliases (the channel's own
 command names and custom commands win over them), and a target may carry extra `@`, trailing `,.!?;:` and invisible
-characters (`@@bob`, `bob!`). The bot account is not a valid target: `!fight @bot` answers "The bot doesn't fight
-(yet)! Name a rival: !fight @name" and `!give @bot` "The bot doesn't take dollars. Give them to a rival!" (not on
+characters (`@@bob`, `bob!`). The bot account is a fixed fighter, not a viewer: `!fight @bot` (also `!challenge`, `!duel`, and `!rematch` after a bot fight) starts a bot fight at once (see the bot bullet under Game rules), and `!give @bot` answers "The bot doesn't take dollars. Give them to a rival!" (not on
 the `BOT_DEBUG` test site). Lines from known chat bots (StreamElements, Nightbot, the PixFray bot itself) are ignored
 with reason `chat_bot`; on the `BOT_DEBUG` test site the bot account's own `!fray e2e` and sparring moves still play,
 while its typed chat lines stay ignored.
@@ -488,13 +487,19 @@ Viewer sprites (server/sprites.ts):
   (`pairPlays` `{pair, at, stream}`, at most 2000); a new stream id drops the old plays, and plays saved before stream
   ids count toward the stream they fall in (`at >= startedAt`). The pair's last ranked duel sets `duel.lastRanked`.
   A duel where either fighter has a Twitch account under 7 days old (`NEW_ACCOUNT_MS`) is `unrated:"new_account"`.
-  The reason checks run in that order: offline, new account, pair limit. An unrated duel is played and shown and
+  The reason checks run in that order: bot, offline, new account, pair limit. An unrated duel is played and shown and
   still sets the rematch lock, the KO and `lastOpponentId`, but changes no Elo, wins or losses (`ratings` deltas are
   0, no flawless bonus). The room asks Twitch for a saved fighter's account age once, when the fighter chats or
   saves, and retries after an hour if Twitch doesn't answer; an unknown age counts as old (fails open). The "Fight
   on" and result replies add "Just for fun (stream offline): no rank or dollars.", "Just for fun (a Twitch account
-  under 7 days old): no Elo or dollars." or "Just for fun (ranked limit for this pair reached): no Elo, pays half,
+  under 7 days old): no Elo or dollars." or "Just for fun (PixFray bot): no Elo or dollars." or "Just for fun (ranked limit for this pair reached): no Elo, pays half,
   ranked again next stream."
+- Bot fights: `!fight`, `!challenge`, `!duel` or `!rematch` aimed at the PixFray bot's fixed fighter start at once, with no accept
+  step. The room sends the fighter as `botFighter` on every command on a bot channel. They are `unrated:"bot"`: no Elo,
+  wins, losses or dollars, and no check-in or upgrade points change. A viewer waits the longer of 30 s and `rematchDelayMs` between bot fights (`bot_cooldown`,
+  +`retryAt`). A new bot fight also waits while the bot's last replay plays on stream (`bot_busy`, +`retryAt` = that duel's
+  `revealAt`). The bot is never knocked out, has no profile row, and its `Player` has `bot: true`. Level sync still applies:
+  a viewer more than 10 points ahead plays with the extra levels taken off.
 - An active duel with no action for `inactivityMs` is cancelled without scoring. Cancelled duels
   return both players to maxHp.
 - Upgrades (server/upgrades.ts): every win earns one point, every `LOSSES_PER_POINT` (3) ranked losses earn one, and check-ins add more (`bonus`), with no cap. `pointsFor`, `effectiveStats`, `validStats` and `upgradeRules` take the earned counts as one object (`{wins, bonus, losses}`, a profile or player fits). Points buy levels in power (damage dealt), guard (damage taken), luck (the chance a quick-duel miss lands as a hit), crit (the chance a hit becomes a crit; in an HP fight, that a strike or heavy deals +50%), dodge (the chance a quick-duel hit or crit on you misses), counter (quick duels: +counter damage, and the chance a foe's miss becomes your counter) and vitality (+4 max hp a level, ceiling +60, in both duel kinds; the duel keeps each fighter's full hp in `duel.maxHp`, heals cap there, a flawless win needs it, and blows stay sized on the channel's base `maxHp`). Levels 1-8 cost 1 point each and give 4% each (counter: 2% damage and 2% chance); the cost doubles every 8 levels (9-16 cost 2, 17-24 cost 4), and above level 8 the effect closes in on a ceiling (power, guard and counter damage 60%, luck, crit, dodge and counter chance 50%; a 4% stat at level 16 gives about 44.2%). A quick-duel swing checks, in order and each with its own roll (`rolls[k * 24 + i]`, slot k: die 0, luck 1, crit 2, dodge 3, counter 4; the room sends 120 rolls): the attacker's luck, the attacker's crit, the defender's dodge, the defender's counter. Stored levels stop at 200. The channel's `maxStatLevel` caps the levels that count in its duels; levels above it stay saved. A rank reset that leaves too few points takes levels off vitality, then counter, dodge, crit, luck, guard and power. Profiles carry `bonus` (check-in points), `checkins` and `streak`; the profile answer's `upgrades` has `points`, `fromWins`, `fromCheckins`, `fromLosses`, `lossesPerPoint`, `syncMargin` and `maxLevel`. Level sync (`syncPair`, `SYNC_MARGIN` 10): every duel (quick or HP, ranked or not) takes both fighters' effective stats (after `maxStatLevel` and the pet boost); when one build's `spentOn` is more than 10 above the other's, it drops levels from its highest stat (ties: the last in `STATS`) until it is at most 10 above. The synced stats set `duel.maxHp` and every blow and check; saved builds, `!stats` and the fighter page show the unsynced levels. The fighter page offers suggested builds (`PRESETS`) that fill the levels from the points; the viewer still saves. Points can be moved while the fighter is not in a duel. Hats are cosmetic; some unlock at a number of wins. A rank reset clears Elo and wins but keeps `bonus`.
@@ -513,7 +518,7 @@ Viewer sprites (server/sprites.ts):
   `config_version_conflict`, `config_version_not_found`, `cooldown` (+`retryAt`), `duel_not_found`,
   `duels_disabled`, `duplicate`, `invalid_ability`, `invalid_config*`, `invalid_event`,
   `missing_message_id`, `not_game_command`, `not_in_active_duel`, `not_in_duel`, `player_busy`,
-  `profile_not_found`, `ranked_sign_in_required`, `chat_offline`, `rematch_cooldown` (+`retryAt`),
+  `profile_not_found`, `ranked_sign_in_required`, `chat_offline`, `rematch_cooldown` (+`retryAt`), `bot_cooldown` (+`retryAt`), `bot_busy` (+`retryAt`),
   `respawning`, `result_hidden`, `self_duel`, `stale_command`, `target_not_found`, `unknown_subscription`, `in_duel`, `invalid_profile`,
   `target_required`, `unauthorized`, `invalid_amount`, `dollars_gifted`, `item_locked`, `invalid_build`, `max_slots`, `price_changed`, the `give` reasons above, `unknown_admin_action`, `unknown_config_field`, `wrong_opponent`.
 
