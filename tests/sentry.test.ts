@@ -538,6 +538,21 @@ test("sentry rules: a new account's link trips rules, and one owner ping goes ou
   assert.equal(pingRows(s), 1);
 });
 
+test("sentry rules: on a cold record a caps line from an unknown-age account pings only once the third stream is recorded", async (t) => {
+  const web = webFake();
+  t.mock.method(globalThis, "fetch", web.fetch);
+  const s = setup({ SENTRY_DISCORD_WEBHOOK: HOOK });
+  for (const id of ["c1", "c2"]) {
+    await devLive(s.room, true, id);
+    await sayWith(s.room, "5", "loud", feat({ caps: true }));
+    assert.equal(pingRows(s), 0, "cold on stream " + id);
+  }
+  await devLive(s.room, true, "c3");
+  await sayWith(s.room, "5", "loud", feat({ caps: true }));
+  assert.equal(pingRows(s), 1, "warm once the current stream is the third");
+  assert.equal(web.discordCalls().length, 1);
+});
+
 test("sentry pings: one ping per chatter per stream", async (t) => {
   const web = webFake();
   t.mock.method(globalThis, "fetch", web.fetch);
