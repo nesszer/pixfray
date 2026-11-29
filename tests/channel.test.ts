@@ -1756,6 +1756,7 @@ test("chat bot: !fight on the bot is an instant unrated quick duel, logged as qu
     "no profile-not-saved warning after the bot fight",
   );
   const dollars = r.sql("SELECT dollars FROM profiles WHERE user_id = 'u1'");
+  assert.equal(dollars.length, 1, "the viewer has a saved profile to pay from");
   const give = await r.line("u1", "alice", "!give @pixfray 5");
   assert.equal(give, "The bot doesn't take dollars. Give them to a rival!");
   assert.deepEqual(r.sql("SELECT dollars FROM profiles WHERE user_id = 'u1'"), dollars, "nothing paid to the bot");
