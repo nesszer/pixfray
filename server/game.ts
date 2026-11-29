@@ -368,6 +368,8 @@ function botFight(state: GameState, event: CommandEvent, actor: Player, bot: Pla
   if (hasOpenDuel(state, actor.userId)) return { ok: false, reason: "player_busy" };
   const lock = state.rematchLocks.find((item) => item.pair === pairKey(actor.userId, bot.userId) && item.until > now);
   if (lock) return { ok: false, reason: "bot_cooldown", retryAt: lock.until };
+  // As in createChallenge: until the stream shows the viewer's last fight, don't tell them they're knocked out.
+  if (hiddenResults(state, now).has(actor.userId)) return { ok: false, reason: "result_hidden" };
   if (actor.respawnAt > now) return { ok: false, reason: "respawning", userId: actor.userId, retryAt: actor.respawnAt };
   // revealAt is set when a quick duel settles; undefined > now is false
   const replay = state.duels.find(

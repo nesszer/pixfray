@@ -1360,6 +1360,17 @@ test("bot fight: another viewer waits out the bot's replay", () => {
   like(fightBot(w, "bob"), { ok: true, reason: "quick_duel" }, "the bot is free once its replay is over");
 });
 
+test("bot fight: a viewer whose last fight still plays on stream gets result_hidden, not a knock-out hint", () => {
+  const w = new Arena();
+  w.state.config.quickDuel = true;
+  w.say("bob", "!challenge @alice");
+  const duel = w.say("alice", "!accept");
+  like(duel, { ok: true, reason: "quick_duel" });
+  like(fightBot(w, "alice"), { ok: false, reason: "result_hidden" });
+  w.advance(must(w.duel(duel.duelId).revealAt) - w.now);
+  assert.notEqual(fightBot(w, "alice").reason, "result_hidden", "asked again once the stream has shown it");
+});
+
 test("bot fight: !rematch after a bot fight starts another bot fight and leaves no challenge waiting", () => {
   const w = new Arena();
   fightBot(w, "alice", WIN);
