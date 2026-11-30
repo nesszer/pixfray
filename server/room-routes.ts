@@ -30,9 +30,10 @@ import {
   parseRoomEventsub,
   parseSentryChat,
   parseSentryForget,
+  parseSentrySettings,
 } from "./parse.ts";
 import type { DevAccount, Parsed, ProfileInput } from "./parse.ts";
-import { recordSentryChat, sentryForget, sentryList } from "./sentry.ts";
+import { recordSentryChat, sentryForget, sentryList, setSentrySettings } from "./sentry.ts";
 import type { AdminEvent, Cosmetics, GameEvent, GameState, Player } from "./model.ts";
 import {
   boardOrder,
@@ -328,6 +329,10 @@ const ROUTES: { [route: string]: Handler } = {
   // The owner's sentry record (GET and POST /api/sentry/<channel>, server/worker.ts): the chatters, and one login forgotten.
   "GET /sentry": (room) => json(sentryList(room)),
   "POST /sentry/forget": parsed(parseSentryForget, (room, _ctx, { login }) => json(sentryForget(room, login))),
+  // The owner's or broadcaster's sentry settings (server/sentry.ts); an empty patch only reads them.
+  "POST /sentry/settings": parsed(parseSentrySettings, (room, _ctx, { by, ...patch }) =>
+    json({ ok: true, ...setSentrySettings(room, patch, by, Date.now()) }),
+  ),
   // What Twitch said about the bot's replies to one command, posted by the Worker after sending them.
   "POST /bot-sent": parsed(parseBotSent, (room, { channel }, sent) => {
     noteBotSent(room, channel, sent.results.slice(0, 10));

@@ -11,7 +11,7 @@ import type { ChatEvent, SendResult } from "./model.ts";
 import { parseRedemption, REDEMPTION_TYPE } from "./points.ts";
 import type { Mark, Redemption } from "./points.ts";
 import { sentryFeatures } from "./sentry-rules.ts";
-import type { SentryFeatures } from "./sentry-rules.ts";
+import type { SentryFeatures, SentryLevel } from "./sentry-rules.ts";
 
 /** The bot's reply lines for one command, handed to deps.sendChat after the 204. */
 export type BotChat = { channel: string; broadcasterId: string; senderId: string; messages: string[]; replyTo: string };
@@ -36,8 +36,25 @@ export type EventsubDeps = {
     login: string;
     features?: SentryFeatures;
   }) => void;
+  // !sentry (server/sentry.ts): the owner's Twitch id, and the handler for a command from the owner or the broadcaster
+  sentryOwnerId?: () => Promise<string>;
+  sentryCommand?: (cmd: SentryCommand) => void;
   now?: number;
 };
+/** A !sentry command for the Worker (sentryCommand): the chatter's login and the parsed value. Never message text. */
+export type SentryCommand = { channel: string; by: string; enabled?: boolean; level?: SentryLevel; usage?: true };
+const SENTRY_COMMAND = /^!sentry(\s|$)/i;
+/** The !sentry arguments: none is status, on or off, "level N" or N (1-5), anything else is usage. Null for other lines. */
+function sentryCommandOf(text: string): Pick<SentryCommand, "enabled" | "level" | "usage"> | null {
+  const line = text.trimStart();
+  if (!SENTRY_COMMAND.test(line)) return null;
+  const args = line.slice("!sentry".length).trim().toLowerCase();
+  if (args === "") return {};
+  if (args === "on" || args === "off") return { enabled: args === "on" };
+  const m = /^(?:level\s+)?(\d+)$/.exec(args);
+  const n = m ? Number(m[1]) : 0;
+  return n >= 1 && n <= 5 ? { level: n as SentryLevel } : { usage: true };
+}
 /** A Helix EventSub subscription (the fields read here). */
 export type ChatSubscription = {
   id: string;
@@ -170,6 +187,8 @@ export async function handleEventsub(
     onRedeemed,
     sentry = [],
     recordChat,
+    sentryOwnerId,
+    sentryCommand,
     now = Date.now(),
   }: EventsubDeps,
 ): Promise<Response> {
@@ -277,6 +296,20 @@ export async function handleEventsub(
           });
         } catch {
           // a failing recorder never changes the reply
+        }
+        // !sentry from the owner or the broadcaster; PixFray's own bot lines are never commands. Nothing is replied in chat.
+        const cmd = sentryCommandOf(chat.message.text);
+        if (cmd && sentryCommand) {
+          const isBroadcaster = chat.chatter_user_id === chat.broadcaster_user_id;
+          const isOwner = !isBroadcaster && (await sentryOwnerId?.().catch(() => "")) === chat.chatter_user_id;
+          const isBot = (await botUserId().catch(() => "")) === chat.chatter_user_id;
+          if ((isBroadcaster || isOwner) && !isBot) {
+            try {
+              sentryCommand({ channel, by: String(chat.chatter_user_login || "").toLowerCase(), ...cmd });
+            } catch {
+              // a failing command handler never changes the reply
+            }
+          }
         }
       }
     }

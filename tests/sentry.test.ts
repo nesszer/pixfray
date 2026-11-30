@@ -5,8 +5,8 @@ import assert from "node:assert/strict";
 import worker from "../server/worker.ts";
 import { ChannelRoom } from "../server/channel.ts";
 import { eventsubSecret, handleEventsub, signEventsub } from "../server/eventsub.ts";
-import { parseSentryChat } from "../server/parse.ts";
-import { recordSentryChat, sentryChannels } from "../server/sentry.ts";
+import { parseSentryChat, parseSentrySettings, parseSentrySettingsAction } from "../server/parse.ts";
+import { recordSentryChat, sentryChannels, sentrySettings } from "../server/sentry.ts";
 import type { SentryFeatures } from "../server/sentry-rules.ts";
 import { asEnv, asExecutionContext, fakeCtx } from "./fakes.ts";
 import type { Loose } from "./fakes.ts";
@@ -27,6 +27,7 @@ import type { User } from "./worker-fakes.ts";
 const NOW = 1_800_000_000_000;
 const DEV = "x".repeat(40);
 const SENTRY = JSON.stringify(["nesszerra"]);
+const OWNER_ID = "42";
 const env = asEnv(SECRETS);
 
 /** A room on fresh SQLite, with the test-site dev tools (so /dev-live works) and the sentry list. */
@@ -272,9 +273,20 @@ type Calls = {
   botReply?: object;
   sentry?: string[];
   recordChat?: () => void;
+  commands?: Loose[];
+  ownerId?: string;
 };
 /** handleEventsub's deps for a room of the test channel: the room answers botReply (or nothing) to each line. */
-function deps({ recorded = [], sent = [], paths = [], botReply, sentry = ["nesszerra"], recordChat }: Calls) {
+function deps({
+  recorded = [],
+  sent = [],
+  paths = [],
+  botReply,
+  sentry = ["nesszerra"],
+  recordChat,
+  commands = [],
+  ownerId = OWNER_ID,
+}: Calls) {
   return {
     channels: ["nesszerra"],
     roomFetch: async (channel: string, path: string) => {
@@ -289,6 +301,10 @@ function deps({ recorded = [], sent = [], paths = [], botReply, sentry = ["nessz
     },
     sendChat: (args: Loose) => {
       sent.push(args);
+    },
+    sentryOwnerId: async () => ownerId,
+    sentryCommand: (cmd: Loose) => {
+      commands.push(cmd);
     },
     now: NOW,
   };
@@ -818,4 +834,208 @@ test("sentry rules: a mod's line runs no rules and no account lookup", async (t)
   assert.equal(web.discordCalls().length, 0);
   assert.equal(web.calls.length, 0, "no Twitch lookup for an exempt chatter");
   assert.equal(pingRows(s), 0);
+});
+
+// --- sentry settings and the !sentry command (unit B) ---
+
+test("sentry settings: the defaults are on at level 3, and the owner view shows them", async () => {
+  const s = setup();
+  assert.deepEqual(sentrySettings(s.room), { enabled: true, level: 3 });
+  const view = await call(s.room, "/sentry");
+  assert.deepEqual(view.body.settings, { enabled: true, level: 3 });
+  const set = await call(s.room, "/sentry/settings", { enabled: false, level: 4, by: "nesszerra" });
+  assert.deepEqual(set.body, { ok: true, enabled: false, level: 4 });
+  const status = await call(s.room, "/sentry/settings", { by: "nesszerra" });
+  assert.deepEqual(status.body, { ok: true, enabled: false, level: 4 });
+  assert.deepEqual(sentrySettings(s.room), { enabled: false, level: 4 });
+});
+
+test("sentry settings: off records no line and pings nothing; back on counts again", async (t) => {
+  const web = webFake();
+  t.mock.method(globalThis, "fetch", web.fetch);
+  const s = setup({ SENTRY_DISCORD_WEBHOOK: HOOK, TWITCH_CLIENT_ID: "test-app", TWITCH_CLIENT_SECRET: "test-secret" });
+  (s.room.env as Loose).AUTH = memoryAuth(new Map());
+  await devLive(s.room, true, "s1");
+  warmUp(s.room);
+  await call(s.room, "/sentry/settings", { enabled: false, by: "nesszerra" });
+  const off = await sayWith(s.room, "9", "newbie", feat({ link: true }));
+  assert.equal(off.body.recorded, false);
+  assert.equal(rows(s).length, 0);
+  assert.equal(pingRows(s), 0);
+  assert.equal(web.discordCalls().length, 0);
+  await call(s.room, "/sentry/settings", { enabled: true, by: "nesszerra" });
+  const on = await sayWith(s.room, "9", "newbie", feat({ link: true }));
+  assert.equal(on.body.recorded, true);
+  assert.equal(rows(s).length, 1);
+  assert.equal(pingRows(s), 1);
+  assert.equal(web.discordCalls().length, 1);
+});
+
+test("sentry settings: the stored level is the one the rules use", async (t) => {
+  const web = webFake({ createdAt: Date.now() - 1000 * DAY });
+  t.mock.method(globalThis, "fetch", web.fetch);
+  const s = setup({ SENTRY_DISCORD_WEBHOOK: HOOK });
+  await devLive(s.room, true, "s1");
+  warmUp(s.room);
+  // 15 letters, 12 of them upper (80%): caps_wall trips at level 5 (12 letters, 70%), not at level 3 (20 letters)
+  await sayWith(s.room, "5", "shouter", feat({ hash: "0000000a" }));
+  await sayWith(s.room, "5", "shouter", feat({ letters: 15, upper: 12, hash: "0000000b" }));
+  assert.equal(web.discordCalls().length, 0, "level 3: the caps line trips nothing");
+  await call(s.room, "/sentry/settings", { level: 5, by: "nesszerra" });
+  await sayWith(s.room, "5", "shouter", feat({ letters: 15, upper: 12, hash: "0000000c" }));
+  assert.equal(web.discordCalls().length, 1, "level 5: the same kind of line pings");
+  assert.ok(discordContent(web, 0).includes("caps_wall"), discordContent(web, 0));
+  assert.ok(!discordContent(web, 0).includes("repeat_spam"), discordContent(web, 0));
+});
+
+/** One chat line from chatter through handleEventsub with the command deps; answers what the command handler got. */
+async function commandFor(text: string, chatter: { id: string; login: string }, over: Record<string, unknown> = {}) {
+  const commands: Loose[] = [];
+  const recorded: Loose[] = [];
+  const res = await handleEventsub(
+    await signedChat(
+      chatEvent({ chatter_user_id: chatter.id, chatter_user_login: chatter.login, message: { text }, ...over }),
+      { broadcaster_user_id: "100" },
+    ),
+    env,
+    deps({ recorded, commands }),
+  );
+  assert.equal(res.status, 204);
+  return { commands, recorded };
+}
+const BROADCASTER = { id: "100", login: "nesszerra" };
+const OWNER = { id: OWNER_ID, login: "owner" };
+const VIEWER = { id: "2", login: "viewer" };
+
+test("sentry command: the broadcaster's and the owner's !sentry off reach the handler as enabled false", async () => {
+  for (const who of [BROADCASTER, OWNER]) {
+    const { commands } = await commandFor("!sentry off", who);
+    assert.deepEqual(commands, [{ channel: "nesszerra", by: who.login, enabled: false }]);
+  }
+});
+
+test("sentry command: on, level N and a bare N set the value; a bare !sentry asks the status", async () => {
+  assert.deepEqual((await commandFor("!SENTRY On", BROADCASTER)).commands, [
+    { channel: "nesszerra", by: "nesszerra", enabled: true },
+  ]);
+  assert.deepEqual((await commandFor("!sentry level 4", OWNER)).commands, [
+    { channel: "nesszerra", by: "owner", level: 4 },
+  ]);
+  assert.deepEqual((await commandFor("!sentry 4", BROADCASTER)).commands, [
+    { channel: "nesszerra", by: "nesszerra", level: 4 },
+  ]);
+  assert.deepEqual((await commandFor("!sentry", BROADCASTER)).commands, [{ channel: "nesszerra", by: "nesszerra" }]);
+});
+
+test("sentry command: a bad level or word gets usage, and the message text never reaches the handler", async () => {
+  for (const text of ["!sentry level 9", "!sentry banana", "!sentry level", "!sentry 0", "!sentry on now"]) {
+    const { commands } = await commandFor(text, BROADCASTER);
+    assert.deepEqual(commands, [{ channel: "nesszerra", by: "nesszerra", usage: true }], text);
+  }
+  const { commands } = await commandFor("!sentry banana", BROADCASTER);
+  assert.ok(!JSON.stringify(commands).includes("banana"), "no text in the command");
+});
+
+test("sentry command: a viewer's !sentry off calls nothing, and the line is still recorded", async () => {
+  const { commands, recorded } = await commandFor("!sentry off", VIEWER);
+  assert.deepEqual(commands, []);
+  assert.equal(recorded.length, 1);
+});
+
+test("sentry command: Shared Chat lines and PixFray's own bot lines call nothing", async () => {
+  const shared = await commandFor("!sentry off", BROADCASTER, { source_broadcaster_user_id: "555" });
+  assert.deepEqual(shared.commands, []);
+  const commands: Loose[] = [];
+  const res = await handleEventsub(
+    await signedChat(
+      chatEvent({ chatter_user_id: "bot1", chatter_user_login: "pixfray", message: { text: "!sentry off" } }),
+      { broadcaster_user_id: "100", user_id: "bot1" },
+    ),
+    env,
+    deps({ commands }),
+  );
+  assert.equal(res.status, 204);
+  assert.deepEqual(commands, []);
+});
+
+test("sentry command through the Worker: off then on changes the room, is answered on Discord, and works while off", async (t) => {
+  const web = webFake();
+  t.mock.method(globalThis, "fetch", web.fetch);
+  const rooms = realRooms({ DEV_TOOLS_TOKEN: DEV, SENTRY_CHANNELS: SENTRY });
+  const room = rooms.room("nesszerra");
+  await roomCall(room, "/dev-live", { method: "POST", body: { live: true, streamId: "s1" } });
+  const workerEnv = asEnv({
+    ...SECRETS,
+    ROOMS: namespace(rooms.fetch),
+    DEV_TOOLS_TOKEN: DEV,
+    SENTRY_CHANNELS: SENTRY,
+    SENTRY_DISCORD_WEBHOOK: HOOK,
+    OWNER_TWITCH_ID: OWNER_ID,
+  });
+  const waits: Promise<unknown>[] = [];
+  const ctx = asExecutionContext({ waitUntil: (p: Promise<unknown>) => void waits.push(p) });
+  const send = async (text: string, messageId: string) => {
+    const res = await worker.fetch(
+      await signedChat(
+        chatEvent({ message: { text }, message_id: messageId, chatter_user_id: OWNER_ID, chatter_user_login: "owner" }),
+        { broadcaster_user_id: "100" },
+        Date.now(),
+      ),
+      workerEnv,
+      ctx,
+    );
+    assert.equal(res.status, 204);
+    await Promise.all(waits.splice(0));
+  };
+  await send("!sentry off", "cmd-1");
+  assert.equal((await roomCall(room, "/sentry", { method: "GET" })).body.settings.enabled, false);
+  await send("!sentry on", "cmd-2");
+  assert.equal((await roomCall(room, "/sentry", { method: "GET" })).body.settings.enabled, true);
+  assert.deepEqual(
+    web.discordCalls().map((c) => JSON.parse(c.body).content),
+    ["Sentry in nesszerra: off, level 3 (set by owner)", "Sentry in nesszerra: on, level 3 (set by owner)"],
+  );
+});
+
+test("sentry settings parser: enabled and level are checked, by is required, and extra keys are refused", () => {
+  assert.deepEqual(parseSentrySettings({ enabled: false, level: 5, by: "nesszerra" }), {
+    ok: true,
+    value: { enabled: false, level: 5, by: "nesszerra" },
+  });
+  assert.deepEqual(parseSentrySettings({ by: "nesszerra" }), { ok: true, value: { by: "nesszerra" } });
+  for (const level of [0, 6, 2.5, "3", null]) {
+    assert.equal(parseSentrySettings({ level, by: "nesszerra" }).ok, false, String(level));
+  }
+  assert.equal(parseSentrySettings({ enabled: "yes", by: "nesszerra" }).ok, false);
+  assert.equal(parseSentrySettings({ enabled: 1, by: "nesszerra" }).ok, false);
+  assert.equal(parseSentrySettings({ enabled: true, by: "nesszerra", text: "hi" }).ok, false);
+  assert.equal(parseSentrySettings({ enabled: true }).ok, false, "by is required");
+  assert.deepEqual(parseSentrySettingsAction({ action: "settings", enabled: true }), {
+    ok: true,
+    value: { enabled: true },
+  });
+  assert.equal(parseSentrySettingsAction({ action: "settings", level: 3, by: "x" }).ok, false);
+  assert.equal(parseSentrySettingsAction({ action: "forget", login: "alice" }).ok, false);
+});
+
+test("sentry API: the owner's settings action changes the room, GET shows it, and a mod or a bad level is refused", async () => {
+  const f = apiFixture();
+  const owner = await signedIn(f, true);
+  await devLive(f.real.room("nesszerra"), true, "s1");
+  const mod = await signIn(f.env, MOD);
+  const asMod = await apiCall(f.env, "/api/sentry/nesszerra", "POST", { action: "settings", enabled: false }, mod);
+  assert.equal(asMod.status, 403);
+  const off = await apiCall(
+    f.env,
+    "/api/sentry/nesszerra",
+    "POST",
+    { action: "settings", enabled: false, level: 4 },
+    owner,
+  );
+  assert.equal(off.status, 200);
+  assert.deepEqual(off.body, { ok: true, enabled: false, level: 4 });
+  const view = await apiCall(f.env, "/api/sentry/nesszerra", "GET", undefined, owner);
+  assert.deepEqual(view.body.settings, { enabled: false, level: 4 });
+  const bad = await apiCall(f.env, "/api/sentry/nesszerra", "POST", { action: "settings", level: 6 }, owner);
+  assert.equal(bad.status, 400);
 });

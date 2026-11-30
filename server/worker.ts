@@ -47,9 +47,18 @@ import {
   listRecords,
   isFull,
 } from "./channels.ts";
-import { parseAdminBody, parseDevAccount, parseDevLive, parseProfileSave, parseShopBuy } from "./parse.ts";
+import {
+  parseAdminBody,
+  parseDevAccount,
+  parseDevLive,
+  parseProfileSave,
+  parseSentrySettingsAction,
+  parseShopBuy,
+} from "./parse.ts";
 import { siteOrigin, channelPageRedirect, isPage } from "./hosts.ts";
 import { sentryChannels } from "./sentry.ts";
+import { escapeMarkdown, sendSentryNotice } from "./discord.ts";
+import type { SentryCommand } from "./eventsub.ts";
 import { secure, PAGE_CSP, API_CSP } from "./security.ts";
 import { writeLimit } from "./ratelimit.ts";
 import { bodyJson, httpError, json, postJson } from "./http.ts";
@@ -292,11 +301,48 @@ async function devToken(request: Request, env: Env): Promise<boolean> {
   for (let i = 0; i < a.length; i++) diff |= a[i]! ^ b[i]!; // both are 32-byte SHA-256 digests
   return diff === 0;
 }
+// The site owner's Twitch id: OWNER_TWITCH_ID, else the owner record's (the dev token's user, and the !sentry owner check).
+async function ownerId(env: Env): Promise<string> {
+  return env.OWNER_TWITCH_ID || (await record<{ id?: string } | null>(env, "owner:" + site.owner.login))?.id || "";
+}
 async function devUser(env: Env): Promise<TwitchUser | null> {
-  const id = env.OWNER_TWITCH_ID || (await record<{ id?: string } | null>(env, "owner:" + site.owner.login))?.id || "";
+  const id = await ownerId(env);
   return id ? { id, login: site.owner.login, displayName: site.owner.login + " (dev token)" } : null;
 }
-// The owner's sentry record (server/sentry.ts): GET lists the chatters, POST {"action":"forget","login"} deletes one.
+// A !sentry command (server/eventsub.ts): the room changes the setting, then the answer goes to the owner's Discord webhook.
+// Nothing goes to chat, and a failed room call only logs.
+async function sentryCommandNotice(
+  env: Env,
+  rooms: (channel: string, path: string, init?: RequestInit) => Promise<Response>,
+  cmd: SentryCommand,
+): Promise<void> {
+  try {
+    if (cmd.usage) {
+      await sendSentryNotice(env, "Sentry commands: !sentry, !sentry on, !sentry off, !sentry level 1-5");
+      return;
+    }
+    const r = await rooms(
+      cmd.channel,
+      "/sentry/settings",
+      postJson({ enabled: cmd.enabled, level: cmd.level, by: cmd.by }),
+    );
+    if (!r.ok) {
+      console.warn("sentry settings rejected", r.status);
+      return;
+    }
+    const s = await r.json<{ enabled: boolean; level: number }>();
+    const asked = cmd.enabled === undefined && cmd.level === undefined ? "asked" : "set";
+    const state = s.enabled ? "on" : "off";
+    await sendSentryNotice(
+      env,
+      `Sentry in ${escapeMarkdown(cmd.channel)}: ${state}, level ${s.level} (${asked} by ${escapeMarkdown(cmd.by)})`,
+    );
+  } catch (e) {
+    console.warn("sentry command failed", (e as Error)?.message);
+  }
+}
+// The owner's sentry record (server/sentry.ts): GET lists the chatters, POST {"action":"forget","login"} deletes one,
+// and POST {"action":"settings","enabled","level"} changes the settings.
 // The site owner only, as /api/dev/ is, so a mod gets 403. A channel off the sentry list is 404 before any room is made.
 async function sentryRoute(
   request: Request,
@@ -315,6 +361,12 @@ async function sentryRoute(
   }
   if (request.method !== "POST") return json({ error: "Use GET or POST" }, 405);
   const data = await bodyJson(request, 4000);
+  if (data.action === "settings") {
+    const patch = parseSentrySettingsAction(data);
+    if (!patch.ok) return json({ error: "Invalid body", reason: "invalid_body" }, 400);
+    const r = await roomFetch(null, env, channel, "/sentry/settings", postJson({ ...patch.value, by: user.login }));
+    return json(await r.json(), r.status);
+  }
   const r = await roomFetch(null, env, channel, "/sentry/forget", postJson(data));
   return json(await r.json(), r.status);
 }
@@ -467,6 +519,9 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
         isEnabled: async (channel) => isOn(await channelState(env, channel)),
         botUserId: botId,
         sentry: sentryChannels(env),
+        sentryOwnerId: () => ownerId(env),
+        // A !sentry command: answered on the owner's Discord webhook after the 204, never in chat (sentryCommandNotice)
+        sentryCommand: (cmd) => ctx?.waitUntil?.(sentryCommandNotice(env, rooms, cmd)),
         // Sentry mode: the line is counted in its channel's room after the 204 (server/sentry.ts); a failure is only logged.
         recordChat: (line) => {
           if (!ctx?.waitUntil) return; // no ctx (tests): nothing would keep the fetch alive, so it isn't started

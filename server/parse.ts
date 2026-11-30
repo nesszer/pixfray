@@ -2,7 +2,7 @@ import { COSMETIC_KINDS, COSMETIC_FIELDS, MAX_BUILDS } from "./cosmetics.ts";
 import type { AbilityName, BackupExport, ChatEvent, SendResult } from "./model.ts";
 import type { HelixUser } from "./auth.ts";
 import type { ChannelRecord, ChannelRow } from "./channels.ts";
-import type { SentryBadge, SentryFeatures } from "./sentry-rules.ts";
+import type { SentryBadge, SentryFeatures, SentryLevel } from "./sentry-rules.ts";
 
 // Request bodies and outside answers, checked once where they arrive (docs/CONTRACTS.md §1). Each parser checks only
 // the fields its caller reads and lets the rest through, so a value with a named refusal further in still reaches it.
@@ -207,6 +207,32 @@ export function parseSentryForget(body: JsonObject): Parsed<{ login: string }> {
   const login = body.login.trim().toLowerCase();
   if (!/^[a-z0-9_]{1,25}$/.test(login)) return bad(INVALID_BODY);
   return ok({ login });
+}
+// Sentry settings (POST /sentry/settings from the Worker, and the owner API's {action:"settings"}): enabled and level are
+// optional, and any other key is refused. An empty patch only reads the settings.
+function parseSentryPatch(body: JsonObject, keys: string[]): Parsed<{ enabled?: boolean; level?: SentryLevel }> {
+  if (Object.keys(body).some((k) => !keys.includes(k))) return bad(INVALID_BODY);
+  const { enabled, level } = body;
+  if (enabled !== undefined && typeof enabled !== "boolean") return bad(INVALID_BODY);
+  if (level !== undefined && !(Number.isInteger(level) && (level as number) >= 1 && (level as number) <= 5))
+    return bad(INVALID_BODY);
+  const value: { enabled?: boolean; level?: SentryLevel } = {};
+  if (enabled !== undefined) value.enabled = enabled as boolean;
+  if (level !== undefined) value.level = level as SentryLevel;
+  return ok(value);
+}
+// The Worker's POST /sentry/settings body: the owner's or broadcaster's login as by.
+export function parseSentrySettings(body: JsonObject): Parsed<{ enabled?: boolean; level?: SentryLevel; by: string }> {
+  const patch = parseSentryPatch(body, ["enabled", "level", "by"]);
+  if (!patch.ok) return patch;
+  const { by } = body;
+  if (typeof by !== "string" || !by || by.length > 64) return bad(INVALID_BODY);
+  return ok({ ...patch.value, by });
+}
+// The owner's settings (POST /api/sentry/<channel>): {action:"settings", enabled?, level?}.
+export function parseSentrySettingsAction(body: JsonObject): Parsed<{ enabled?: boolean; level?: SentryLevel }> {
+  if (body.action !== "settings") return bad(INVALID_BODY);
+  return parseSentryPatch(body, ["action", "enabled", "level"]);
 }
 type RoomChatEvent = Partial<ChatEvent>;
 const CHAT_TEXT_FIELDS = [

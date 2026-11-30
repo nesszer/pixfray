@@ -2,7 +2,7 @@
 // a fake webhook URL only. Run with: node --import ./tests/register.ts --test tests/discord.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { pingLimiter, sendSentryPing, sentryPingText } from "../server/discord.ts";
+import { pingLimiter, sendSentryNotice, sendSentryPing, sentryPingText } from "../server/discord.ts";
 import type { SentryPing } from "../server/discord.ts";
 import { asEnv } from "./fakes.ts";
 
@@ -122,4 +122,51 @@ test("pingLimiter window rolls: a slot frees 60 s after its ping", () => {
   for (let i = 0; i < 5; i++) assert.equal(limit.take(60_000), true);
   assert.equal(limit.take(60_000), false);
   assert.equal(limit.held(), 2);
+});
+
+test("sendSentryNotice posts the content with no mentions and answers true on 2xx", async () => {
+  const calls: { url: string; body: Record<string, unknown> }[] = [];
+  const fakeFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    calls.push({ url: String(url), body: JSON.parse(String(init?.body)) });
+    return new Response(null, { status: 204 });
+  }) as unknown as typeof fetch;
+  const env = asEnv({ SENTRY_DISCORD_WEBHOOK: HOOK });
+  assert.equal(await sendSentryNotice(env, "Sentry in miolafff: off, level 3 (set by owner)", fakeFetch), true);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0]!.url, HOOK);
+  assert.deepEqual(calls[0]!.body, {
+    content: "Sentry in miolafff: off, level 3 (set by owner)",
+    allowed_mentions: { parse: [] },
+  });
+});
+
+test("sendSentryNotice without a webhook returns false and never fetches", async () => {
+  let called = false;
+  const fakeFetch = (async () => {
+    called = true;
+    return new Response(null, { status: 204 });
+  }) as unknown as typeof fetch;
+  assert.equal(await sendSentryNotice(asEnv({}), "notice", fakeFetch), false);
+  assert.equal(called, false);
+});
+
+test("sendSentryNotice never throws: a 500 or a thrown fetch is false, and no URL is logged", async () => {
+  const warnings: string[] = [];
+  const realWarn = console.warn;
+  console.warn = (...args: unknown[]) => {
+    warnings.push(args.map(String).join(" "));
+  };
+  try {
+    const env = asEnv({ SENTRY_DISCORD_WEBHOOK: HOOK });
+    const fail500 = (async () => new Response("boom", { status: 500 })) as unknown as typeof fetch;
+    const throws = (async () => {
+      throw new TypeError("fetch failed for " + HOOK);
+    }) as unknown as typeof fetch;
+    assert.equal(await sendSentryNotice(env, "notice", fail500), false);
+    assert.equal(await sendSentryNotice(env, "notice", throws), false);
+  } finally {
+    console.warn = realWarn;
+  }
+  assert.equal(warnings.length, 2);
+  for (const line of warnings) assert.ok(!line.includes("/hook") && !line.includes("discord.test"), line);
 });
