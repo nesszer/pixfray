@@ -501,7 +501,8 @@ function webFake({ discord = 204, createdAt = Date.now() - 3 * DAY }: { discord?
 }
 const feat = (over: Partial<SentryFeatures> = {}): SentryFeatures => ({
   link: false,
-  caps: false,
+  letters: 0,
+  upper: 0,
   emotes: 0,
   mentions: 0,
   hash: "00000001",
@@ -544,11 +545,11 @@ test("sentry rules: on a cold record a caps line from an unknown-age account pin
   const s = setup({ SENTRY_DISCORD_WEBHOOK: HOOK });
   for (const id of ["c1", "c2"]) {
     await devLive(s.room, true, id);
-    await sayWith(s.room, "5", "loud", feat({ caps: true }));
+    await sayWith(s.room, "5", "loud", feat({ letters: 30, upper: 30 }));
     assert.equal(pingRows(s), 0, "cold on stream " + id);
   }
   await devLive(s.room, true, "c3");
-  await sayWith(s.room, "5", "loud", feat({ caps: true }));
+  await sayWith(s.room, "5", "loud", feat({ letters: 30, upper: 30 }));
   assert.equal(pingRows(s), 1, "warm once the current stream is the third");
   assert.equal(web.discordCalls().length, 1);
 });
@@ -559,12 +560,12 @@ test("sentry pings: one ping per chatter per stream", async (t) => {
   const s = setup({ SENTRY_DISCORD_WEBHOOK: HOOK });
   await devLive(s.room, true, "s1");
   warmUp(s.room);
-  await sayWith(s.room, "2", "alice", feat({ caps: true }));
-  await sayWith(s.room, "2", "alice", feat({ caps: true }));
+  await sayWith(s.room, "2", "alice", feat({ letters: 30, upper: 30 }));
+  await sayWith(s.room, "2", "alice", feat({ letters: 30, upper: 30 }));
   assert.equal(web.discordCalls().length, 1, "the second trip on the same stream is not pinged");
   assert.equal(pingRows(s), 1);
   await devLive(s.room, true, "s2");
-  await sayWith(s.room, "2", "alice", feat({ caps: true }));
+  await sayWith(s.room, "2", "alice", feat({ letters: 30, upper: 30 }));
   assert.equal(web.discordCalls().length, 2, "a new stream pings again");
   assert.equal(pingRows(s), 2);
   assert.equal(discordContent(web, 1).includes("caps_wall"), true);
@@ -580,7 +581,7 @@ test("sentry pings: a sixth ping in a minute is held back, and the next ping tha
     recordSentryChat(
       s.room,
       "nesszerra",
-      { messageId: "m" + i, userId: String(100 + i), login: "user" + i, features: feat({ caps: true }) },
+      { messageId: "m" + i, userId: String(100 + i), login: "user" + i, features: feat({ letters: 30, upper: 30 }) },
       now,
     );
   for (let i = 1; i <= 6; i++) assert.equal(await trip(i, NOW), true);
@@ -602,7 +603,7 @@ test("sentry pings: with no webhook the row is still written and Discord is neve
     await recordSentryChat(
       s.room,
       "nesszerra",
-      { messageId: "x", userId: "2", login: "alice", features: feat({ caps: true }) },
+      { messageId: "x", userId: "2", login: "alice", features: feat({ letters: 30, upper: 30 }) },
       NOW,
     ),
     true,
@@ -617,7 +618,7 @@ test("sentry pings: a Discord 500 leaves the line counted and the reply path unc
   const s = setup({ SENTRY_DISCORD_WEBHOOK: HOOK });
   await devLive(s.room, true, "s1");
   warmUp(s.room);
-  const r = await sayWith(s.room, "2", "alice", feat({ caps: true }));
+  const r = await sayWith(s.room, "2", "alice", feat({ letters: 30, upper: 30 }));
   assert.equal(r.status, 200);
   assert.equal(r.body.recorded, true);
   assert.equal(web.discordCalls().length, 1);
@@ -639,7 +640,7 @@ test("sentry features: parseSentryChat keeps the checked fields, drops text, and
       messageId: "m1",
       userId: "2",
       login: "viewer",
-      features: { link: true, caps: false, emotes: 3, mentions: 0, hash: "0a1b2c3d", badge: "sub" },
+      features: { link: true, letters: 0, upper: 0, emotes: 3, mentions: 0, hash: "0a1b2c3d", badge: "sub" },
     },
   });
   assert.ok(!JSON.stringify(r).includes("secret"));
@@ -652,7 +653,11 @@ test("sentry features: parseSentryChat keeps the checked fields, drops text, and
     { hash: "0a1b2c3d0" },
     { badge: "owner" },
     { link: "yes" },
-    { caps: 1 },
+    { letters: 501 },
+    { letters: 1.5 },
+    { upper: -1 },
+    { upper: 1 },
+    { letters: 10, upper: 11 },
   ]) {
     const out = parseSentryChat({ messageId: "m1", userId: "2", login: "viewer", features: { ...feat(), ...bad } });
     assert.equal(out.ok, true);
@@ -664,7 +669,7 @@ test("sentry features: parseSentryChat keeps the checked fields, drops text, and
   );
 });
 
-test("sentry: the features come from the raw event (badge, caps, emotes, mentions), and the recorder receives them", async () => {
+test("sentry: the features come from the raw event (badge, letters, emotes, mentions), and the recorder receives them", async () => {
   const recorded: Loose[] = [];
   await handleEventsub(
     await signedChat(
@@ -686,7 +691,8 @@ test("sentry: the features come from the raw event (badge, caps, emotes, mention
   assert.equal(recorded.length, 1);
   const f = recorded[0]!.features as Loose;
   assert.equal(f.badge, "mod");
-  assert.equal(f.caps, true);
+  assert.equal(f.letters, 26);
+  assert.equal(f.upper, 26);
   assert.equal(f.emotes, 1);
   assert.equal(f.mentions, 1);
   assert.equal(f.link, false);
@@ -702,13 +708,13 @@ test("sentry API: the owner sees the pings newest first, and forget removes that
   await recordSentryChat(
     room,
     "nesszerra",
-    { messageId: "p1", userId: "2", login: "alice", features: feat({ caps: true }) },
+    { messageId: "p1", userId: "2", login: "alice", features: feat({ letters: 30, upper: 30 }) },
     NOW,
   );
   await recordSentryChat(
     room,
     "nesszerra",
-    { messageId: "p2", userId: "3", login: "bob", features: feat({ caps: true }) },
+    { messageId: "p2", userId: "3", login: "bob", features: feat({ letters: 30, upper: 30 }) },
     NOW + 1000,
   );
   const r = await apiCall(f.env, "/api/sentry/nesszerra", "GET", undefined, owner);
@@ -753,8 +759,17 @@ test("sentry through the Worker: the /sentry/chat body carries the features and 
   assert.ok(!bodies[0]!.includes("SECRET"), "the text never leaves the Worker");
   const sent = JSON.parse(bodies[0]!) as Loose;
   assert.equal("text" in sent, false);
-  assert.equal(sent.features.caps, true);
-  assert.deepEqual(Object.keys(sent.features).sort(), ["badge", "caps", "emotes", "hash", "link", "mentions"]);
+  assert.equal(sent.features.letters, 27);
+  assert.equal(sent.features.upper, 27);
+  assert.deepEqual(Object.keys(sent.features).sort(), [
+    "badge",
+    "emotes",
+    "hash",
+    "letters",
+    "link",
+    "mentions",
+    "upper",
+  ]);
 });
 
 test("sentry rules: the same line three times in a minute trips repeat_spam, and the ping lists it", async (t) => {
@@ -785,9 +800,9 @@ test("sentry rules: a returning chatter's ping counts the stream it is on", asyn
   const s = setup({ SENTRY_DISCORD_WEBHOOK: HOOK });
   await devLive(s.room, true, "s1");
   warmUp(s.room);
-  await sayWith(s.room, "2", "alice", feat({ caps: true }));
+  await sayWith(s.room, "2", "alice", feat({ letters: 30, upper: 30 }));
   await devLive(s.room, true, "s2");
-  await sayWith(s.room, "2", "alice", feat({ caps: true }));
+  await sayWith(s.room, "2", "alice", feat({ letters: 30, upper: 30 }));
   assert.equal(web.discordCalls().length, 2);
   assert.ok(discordContent(web, 1).includes("· seen on 2 streams ·"), discordContent(web, 1));
 });
@@ -799,7 +814,7 @@ test("sentry rules: a mod's line runs no rules and no account lookup", async (t)
   (s.room.env as Loose).AUTH = memoryAuth(new Map());
   await devLive(s.room, true, "s1");
   warmUp(s.room);
-  await sayWith(s.room, "7", "themod", feat({ caps: true, badge: "mod", link: true }));
+  await sayWith(s.room, "7", "themod", feat({ letters: 30, upper: 30, badge: "mod", link: true }));
   assert.equal(web.discordCalls().length, 0);
   assert.equal(web.calls.length, 0, "no Twitch lookup for an exempt chatter");
   assert.equal(pingRows(s), 0);

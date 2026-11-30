@@ -182,12 +182,13 @@ const sentryCount = (n: unknown): n is number =>
 /** The rule features the Worker derived (server/sentry-rules.ts). Any field off its type or range drops all of them. */
 function parseSentryFeatures(v: unknown): SentryFeatures | undefined {
   if (!isObject(v)) return undefined;
-  const { link, caps, emotes, mentions, hash, badge } = v;
-  if (typeof link !== "boolean" || typeof caps !== "boolean") return undefined;
+  const { link, letters, upper, emotes, mentions, hash, badge } = v;
+  if (typeof link !== "boolean") return undefined;
+  if (!sentryCount(letters) || !sentryCount(upper) || upper > letters) return undefined;
   if (!sentryCount(emotes) || !sentryCount(mentions)) return undefined;
   if (typeof hash !== "string" || !/^[0-9a-f]{8}$/.test(hash)) return undefined;
   if (typeof badge !== "string" || !SENTRY_BADGES.includes(badge)) return undefined;
-  return { link, caps, emotes, mentions, hash, badge: badge as SentryBadge };
+  return { link, letters, upper, emotes, mentions, hash, badge: badge as SentryBadge };
 }
 // features are optional: without them the line is recorded and no rule runs.
 export function parseSentryChat(

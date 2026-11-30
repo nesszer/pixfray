@@ -5,7 +5,10 @@ export type SentryBadge = "mod" | "vip" | "sub" | "";
 
 export type SentryFeatures = {
   link: boolean;
-  caps: boolean;
+  /** Letters (\p{L}), capped at 500. */
+  letters: number;
+  /** Uppercase letters among them, capped at 500; never more than letters. */
+  upper: number;
   emotes: number;
   mentions: number;
   hash: string;
@@ -13,6 +16,94 @@ export type SentryFeatures = {
 };
 
 export type SentryRuleName = "new_account" | "early_link" | "repeat_spam" | "caps_wall" | "emote_wall" | "mass_mention";
+
+export type SentryLevel = 1 | 2 | 3 | 4 | 5;
+
+type BehaviourRule = "repeat_spam" | "caps_wall" | "emote_wall" | "mass_mention";
+const BEHAVIOUR_RULES: BehaviourRule[] = ["repeat_spam", "caps_wall", "emote_wall", "mass_mention"];
+
+type LevelRow = {
+  /** Account younger than this many days trips new_account. */
+  newAccountDays: number;
+  /** Behaviour rules that run at this level. */
+  rules: BehaviourRule[];
+  /** Subs are exempt from the behaviour rules. */
+  skipSubs: boolean;
+  /** Behaviour rules stop at this many counted lines; null means no limit. */
+  maxLines: number | null;
+  /** While the record is cold, only accounts younger than this many days; null means no limit (unknown age ok). */
+  coldDays: number | null;
+  capsLetters: number;
+  /** Minimum uppercase percentage. */
+  capsPercent: number;
+  emotes: number;
+  mentions: number;
+  repeats: number;
+};
+
+// The level table (spec: Sentry step 3, Levels). Values for rules a level does not run are unused.
+export const SENTRY_LEVELS: Record<SentryLevel, LevelRow> = {
+  1: {
+    newAccountDays: 7,
+    rules: [],
+    skipSubs: true,
+    maxLines: null,
+    coldDays: null,
+    capsLetters: 0,
+    capsPercent: 0,
+    emotes: 0,
+    mentions: 0,
+    repeats: 0,
+  },
+  2: {
+    newAccountDays: 7,
+    rules: ["repeat_spam", "mass_mention"],
+    skipSubs: true,
+    maxLines: 20,
+    coldDays: 90,
+    capsLetters: 0,
+    capsPercent: 0,
+    emotes: 0,
+    mentions: 4,
+    repeats: 3,
+  },
+  3: {
+    newAccountDays: 7,
+    rules: BEHAVIOUR_RULES,
+    skipSubs: true,
+    maxLines: 20,
+    coldDays: 90,
+    capsLetters: 20,
+    capsPercent: 80,
+    emotes: 10,
+    mentions: 4,
+    repeats: 3,
+  },
+  4: {
+    newAccountDays: 14,
+    rules: BEHAVIOUR_RULES,
+    skipSubs: true,
+    maxLines: 50,
+    coldDays: 180,
+    capsLetters: 15,
+    capsPercent: 70,
+    emotes: 8,
+    mentions: 3,
+    repeats: 3,
+  },
+  5: {
+    newAccountDays: 30,
+    rules: BEHAVIOUR_RULES,
+    skipSubs: false,
+    maxLines: null,
+    coldDays: null,
+    capsLetters: 12,
+    capsPercent: 70,
+    emotes: 6,
+    mentions: 3,
+    repeats: 2,
+  },
+};
 
 export type SentryRuleInput = SentryFeatures & {
   /** Lines this chatter had recorded before the current one. */
@@ -42,12 +133,13 @@ function badgeOf(raw: unknown): SentryBadge {
   return best;
 }
 
-function capsOf(text: string): boolean {
+const COUNT_MAX = 500;
+
+/** Letter and uppercase counts; both capped at 500 (Twitch caps a message at 500 characters). */
+function lettersOf(text: string): { letters: number; upper: number } {
   const letters = text.match(/\p{L}/gu) ?? [];
-  // 20 letters keeps short shouts ("LOL GG") out; 80% is checked in integers to avoid float rounding.
-  if (letters.length < 20) return false;
   const upper = letters.filter((c) => c !== c.toLowerCase()).length;
-  return upper * 5 >= letters.length * 4;
+  return { letters: Math.min(letters.length, COUNT_MAX), upper: Math.min(upper, COUNT_MAX) };
 }
 
 /** FNV-1a (32-bit) over the lowercased, whitespace-collapsed text. Repeat detection only; never stored. */
@@ -69,7 +161,7 @@ export function sentryFeatures(ev: unknown): SentryFeatures {
   const countType = (type: string) => frags.filter((f) => isObj(f) && f.type === type).length;
   return {
     link: LINK.test(text),
-    caps: capsOf(text),
+    ...lettersOf(text),
     emotes: countType("emote"),
     mentions: countType("mention"),
     hash: hashOf(text),
@@ -78,20 +170,27 @@ export function sentryFeatures(ev: unknown): SentryFeatures {
 }
 
 /** The rules that a line trips, in fixed order. Mods and VIPs are exempt. */
-export function sentryRules(input: SentryRuleInput): SentryRuleName[] {
+export function sentryRules(input: SentryRuleInput, level: SentryLevel = 3): SentryRuleName[] {
   if (input.badge === "mod" || input.badge === "vip") return [];
+  const row = SENTRY_LEVELS[level];
   const out: SentryRuleName[] = [];
   const age = input.accountAgeDays;
-  if (age !== null && age < 7) out.push("new_account");
+  if (age !== null && age < row.newAccountDays) out.push("new_account");
   // Cold channels have no record yet, so an early line alone is not enough: wait until warm, or use a young account.
   if (input.link && input.linesEver < 3 && (input.warm || (age !== null && age < 30))) out.push("early_link");
   // Hype in chat (W W W, caps, emote walls) is normal for regulars, so the behaviour rules are for chatters sentry hardly
-  // knows: not a sub, under 20 counted lines, and while the record is cold only accounts younger than 90 days.
-  const unknown = input.badge !== "sub" && input.linesEver < 20 && (input.warm || (age !== null && age < 90));
-  if (!unknown) return out;
-  if (input.repeats >= 3) out.push("repeat_spam");
-  if (input.caps) out.push("caps_wall");
-  if (input.emotes >= 10) out.push("emote_wall");
-  if (input.mentions >= 4) out.push("mass_mention");
+  // knows: under the level's line limit, and while the record is cold only accounts under its day limit.
+  const lowLines = row.maxLines === null || input.linesEver < row.maxLines;
+  const known = row.coldDays === null || (age !== null && age < row.coldDays);
+  const unknown = (!row.skipSubs || input.badge !== "sub") && lowLines && (input.warm || known);
+  if (!unknown || row.rules.length === 0) return out;
+  const caps = input.letters >= row.capsLetters && input.upper * 100 >= input.letters * row.capsPercent;
+  const trips: Record<BehaviourRule, boolean> = {
+    repeat_spam: input.repeats >= row.repeats,
+    caps_wall: caps,
+    emote_wall: input.emotes >= row.emotes,
+    mass_mention: input.mentions >= row.mentions,
+  };
+  for (const rule of BEHAVIOUR_RULES) if (row.rules.includes(rule) && trips[rule]) out.push(rule);
   return out;
 }
