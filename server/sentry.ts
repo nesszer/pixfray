@@ -8,7 +8,7 @@ import { currentStream } from "./room-economy.ts";
 import { accountCreatedAt } from "./accounts.ts";
 import { pingLimiter, sendSentryPing } from "./discord.ts";
 import { sentryRules } from "./sentry-rules.ts";
-import type { SentryFeatures } from "./sentry-rules.ts";
+import type { SentryFeatures, SentryLevel } from "./sentry-rules.ts";
 
 const DAY_MS = 86_400_000;
 // Repeat detection: same-hash lines in the last minute, at most 10 kept per chatter and 2000 chatters per room.
@@ -58,6 +58,40 @@ export function ensureSentrySchema(sql: SqlStorage) {
   sql.exec(
     "CREATE TABLE IF NOT EXISTS sentry_pings (user_id TEXT NOT NULL, stream_id TEXT NOT NULL, rules TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (user_id, stream_id))",
   );
+  sql.exec(
+    "CREATE TABLE IF NOT EXISTS sentry_settings (id INTEGER PRIMARY KEY CHECK (id = 1), enabled INTEGER NOT NULL, level INTEGER NOT NULL, updated_at INTEGER NOT NULL, updated_by TEXT NOT NULL)",
+  );
+}
+
+export type SentrySettings = { enabled: boolean; level: SentryLevel };
+const SENTRY_DEFAULTS: SentrySettings = { enabled: true, level: 3 };
+
+/** The channel's sentry settings: the stored row, else on at level 3. */
+export function sentrySettings(room: ChannelRoom): SentrySettings {
+  const row = room.ctx.storage.sql.exec("SELECT enabled, level FROM sentry_settings WHERE id = 1").toArray()[0];
+  if (!row) return { ...SENTRY_DEFAULTS };
+  return { enabled: Number(row.enabled) === 1, level: Number(row.level) as SentryLevel };
+}
+
+/** Sets enabled and/or level, for by (a login). An empty patch writes nothing and answers the current settings. */
+export function setSentrySettings(
+  room: ChannelRoom,
+  patch: { enabled?: boolean; level?: SentryLevel },
+  by: string,
+  now: number,
+): SentrySettings {
+  const current = sentrySettings(room);
+  if (patch.enabled === undefined && patch.level === undefined) return current;
+  const next = { enabled: patch.enabled ?? current.enabled, level: patch.level ?? current.level };
+  room.ctx.storage.sql.exec(
+    "INSERT INTO sentry_settings (id, enabled, level, updated_at, updated_by) VALUES (1, ?, ?, ?, ?) " +
+      "ON CONFLICT (id) DO UPDATE SET enabled = excluded.enabled, level = excluded.level, updated_at = excluded.updated_at, updated_by = excluded.updated_by",
+    next.enabled ? 1 : 0,
+    next.level,
+    now,
+    by,
+  );
+  return next;
 }
 
 export type SentryLine = { messageId: string; userId: string; login: string; features?: SentryFeatures };
@@ -75,6 +109,9 @@ export async function recordSentryChat(
   now = Date.now(),
 ): Promise<boolean> {
   if (!sentryChannels(room.env).includes(channel)) return false;
+  // sentry mode off: the line is not counted, so nothing is claimed, looked up or ruled on
+  const settings = sentrySettings(room);
+  if (!settings.enabled) return false;
   const seen = (room.sentrySeen ??= new Map<string, number>());
   if (seen.has(line.messageId)) return false;
   seen.set(line.messageId, now); // claimed before the await, so a redelivery during the live check isn't counted twice
@@ -121,7 +158,7 @@ export async function recordSentryChat(
   if (line.features) {
     // Rules run only for a counted line, and never change the count: a failure is logged and the line stays counted.
     try {
-      await checkRules(room, channel, line, line.features, linesEver, stream.id, now);
+      await checkRules(room, channel, line, line.features, linesEver, stream.id, now, settings.level);
     } catch (e) {
       console.warn("sentry rules failed", (e as Error)?.message);
     }
@@ -182,6 +219,7 @@ async function checkRules(
   linesEver: number,
   streamId: string,
   now: number,
+  level: SentryLevel,
 ) {
   // mods and VIPs are exempt: no lookups, no rules, no ping
   if (features.badge === "mod" || features.badge === "vip") return;
@@ -189,7 +227,7 @@ async function checkRules(
   const repeats = repeatCount(room, line.userId, features.hash, now);
   const warm = Number(sql.exec("SELECT COUNT(*) AS n FROM sentry_streams").toArray()[0]?.n ?? 0) >= WARM_STREAMS;
   const age = await accountAgeDays(room, line, features, linesEver, now);
-  const rules = sentryRules({ ...features, linesEver, accountAgeDays: age, warm, repeats });
+  const rules = sentryRules({ ...features, linesEver, accountAgeDays: age, warm, repeats }, level);
   if (rules.length === 0) return;
   const pinged =
     sql.exec("SELECT 1 AS x FROM sentry_pings WHERE user_id = ? AND stream_id = ?", line.userId, streamId).toArray()
@@ -251,7 +289,7 @@ export function sentryList(room: ChannelRoom) {
       at: Number(r.at),
       streamId: String(r.stream_id),
     }));
-  return { count, chatters, pings };
+  return { count, chatters, pings, settings: sentrySettings(room) };
 }
 
 /** The owner's forget (POST /api/sentry/<channel>): deletes the row of one login (already lowercased by the parser). */
