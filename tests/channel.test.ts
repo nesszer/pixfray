@@ -861,8 +861,23 @@ test("!checkin asks Twitch whether the channel is live, keeps the answer a minut
   assert.ok((await say("u1", "alice")).includes("@alice checked in: +1 point"));
   assert.match(await say("u2", "bob"), /^@bob checked in/);
   const lookups = calls.filter((u) => u.includes("/helix/streams?user_login=nesszerra")).length;
-  assert.equal(lookups, 2, "the failed lookup was not cached; the live answer is");
+  assert.equal(lookups, 3, "the failed lookup was retried once and not cached; the live answer is");
   assert.equal(must(r.sql("SELECT stream_id FROM streams")[0]).stream_id, "4242");
+});
+
+test("!checkin rides out a single Twitch 5xx: the lookup is retried once", async (t) => {
+  const fake = helixRoom(t, true);
+  const r = fake.r as BotRoom;
+  await r.connectChat("sub-bot");
+  let first = true;
+  fake.helix = () => {
+    if (first) return ((first = false), new Response("origin error", { status: 520 }));
+    return Response.json({ data: [{ id: "4343", type: "live", started_at: "2026-10-04T10:00:00Z" }] });
+  };
+  await r.saveAll("alice");
+  assert.ok((await r.reply("u1", "alice", "checkin")).includes("@alice checked in: +1 point"));
+  const lookups = fake.calls.filter((u) => u.includes("/helix/streams?user_login=nesszerra")).length;
+  assert.equal(lookups, 2);
 });
 
 test("/looks returns saved looks by login for the overlay: saved profiles only, at most 20 logins", async () => {
