@@ -578,9 +578,15 @@ export async function twitchUserId(env: Env, login: string): Promise<string> {
   if (!r.ok) throw fail("Twitch user lookup failed (" + r.status + ")", 502);
   return String((await r.json<{ data?: { id?: string }[] }>()).data?.[0]?.id || "");
 }
-// !checkin: the channel's current stream as {id,startedAt}, or null when it is offline. Throws when Twitch can't be reached.
+// !checkin: the channel's current stream as {id,startedAt}, or null when it is offline. A Twitch 5xx or network error is
+// retried once after half a second (Twitch sometimes answers a lone 520); throws when the retry fails too.
 export async function liveStream(env: Env, login: string): Promise<{ id: string; startedAt: number } | null> {
-  const r = await appHelix(env, "GET", "/streams?user_login=" + encodeURIComponent(login));
+  const path = "/streams?user_login=" + encodeURIComponent(login);
+  let r = await appHelix(env, "GET", path).catch(() => null);
+  if (!r || r.status >= 500) {
+    await new Promise((done) => setTimeout(done, 500));
+    r = await appHelix(env, "GET", path);
+  }
   if (!r.ok) throw fail("Twitch stream lookup failed (" + r.status + ")", 502);
   const s = (await r.json<{ data?: { id?: string; type?: string; started_at: string }[] }>()).data?.[0];
   return s?.id && s.type === "live" ? { id: String(s.id), startedAt: Date.parse(s.started_at) || 0 } : null;
