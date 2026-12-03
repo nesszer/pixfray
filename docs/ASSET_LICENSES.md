@@ -2,7 +2,7 @@
 
 Every image in `public/assets/` is listed below with its source, author and license. All 15 launch
 characters are by **Kenney Vleugels (Kenney.nl)**. The 24 characters added in v3 are by **Kenney** and by
-**pzUH** (OpenGameArt); v4 adds the turtle by **Sogomn** and 16 more by Kenney and pzUH; v5 adds 20 by **MoikMellah** (OpenGameArt); v6 adds 6 by **DezrasDragons** and **Chasersgaming** (OpenGameArt); v7 adds 6 by **drakzlin**, **ashuuya**, **ImogiaGames** and **Chasersgaming** (OpenGameArt); v8 adds 4 by **PixiVan** and **Segel** (OpenGameArt); v9 adds 6 by **nemezes** and **software_atelier** (OpenGameArt); v10 adds 3 by **IvoryRed**, **Duckhive** and **This But Dragons** (itch.io), v11 adds 4 by **Segel**, **ruberboy** and **Duckhive** (OpenGameArt and itch.io), 105 in all. Everything is licensed **Creative Commons Zero 1.0 Universal (CC0-1.0)**:
+**pzUH** (OpenGameArt); v4 adds the turtle by **Sogomn** and 16 more by Kenney and pzUH; v5 adds 20 by **MoikMellah** (OpenGameArt); v6 adds 6 by **DezrasDragons** and **Chasersgaming** (OpenGameArt); v7 adds 6 by **drakzlin**, **ashuuya**, **ImogiaGames** and **Chasersgaming** (OpenGameArt); v8 adds 4 by **PixiVan** and **Segel** (OpenGameArt); v9 adds 6 by **nemezes** and **software_atelier** (OpenGameArt); v10 adds 3 by **IvoryRed**, **Duckhive** and **This But Dragons** (itch.io), v11 adds 4 by **Segel**, **ruberboy** and **Duckhive** (OpenGameArt and itch.io); v12 adds 14 by **Cethiel**, **Duckhive** and **elesrech** (OpenGameArt and itch.io), 119 in all. Everything is licensed **Creative Commons Zero 1.0 Universal (CC0-1.0)**:
 https://creativecommons.org/publicdomain/zero/1.0/
 
 Attribution is optional under CC0; this project credits Kenney as a courtesy. The assets may be used
@@ -389,6 +389,46 @@ Not imported (checked 2026-12-04):
 - elesrech's 20 Pixel Monsters & Enemies: see v11 below.
 - Stealthix's Animated Monsters on OpenGameArt: three unlabelled rows of 39-40 frames; no jump frame could be identified.
 - Dead Revolver's Pixel Prototype Player Sprites: minimum price $9.99, skipped.
+
+## Cethiel, Duckhive's bunny and elesrech's monsters (14 characters, added in v12)
+
+- Cethiel, Dragon and Zombie (OpenGameArt): https://opengameart.org/content/dragon-fully-animated and
+  https://opengameart.org/content/zombie-fully-animated. License(s): CC0 alone on each page (checked 2026-12-04). The
+  archives have no licence statement (the read-me files give links and credits only), so the notice is
+  `public/assets/OGA_CETHIEL_LICENSE.txt`, written for this project.
+- Duckhive, Bunny: https://duckhive.itch.io/bunny (licence line CC0; name your own price with a minimum of $0, checked
+  2026-12-04). The page offers one bunny, Hip Hop, with Idle, Walk and Turn sets; there is no brown or purple version.
+  Notice: `public/assets/ITCH_DUCKHIVE_LICENSE.txt`.
+- elesrech, Pixel Monsters & Enemies: https://elesrech.itch.io/pixel-monsters-enemies-asset-pack (asset licence
+  "Creative Commons Zero v1.0 Universal"; minimum price $0, checked 2026-12-04). Notice: `public/assets/ITCH_ELESRECH_LICENSE.txt`.
+- Archives (SHA-256 pinned): oga_cethiel_dragon.zip, oga_cethiel_zombie.zip, itch-duckhive-bunny.zip and
+  itch-elesrech-pixel-monsters.zip. The two itch.io archives are saved by hand (`manual` packs).
+- Dragon: 725 x 445 frames facing left, so they are mirrored with `flip`. The dragon is about 2 : 1 wide, so the 128 px cell
+  sets the scale and it is 65 px tall, under the 90-120 px target. No jump or cheer frames.
+- Zombie Walker: 384 x 288 grid cells read as `tile` frames (21 cells a row on the 8192 px sheets; the build now counts
+  whole cells only). Walk, idle, attack and death use the first 10 cells of each sheet. It faces right in the art.
+- Bunny: 64 px tiles, Walk 4 frames and Idle 2, scaled up 5x and mirrored (it faces left). Turn is not a jump, so there is none.
+- elesrech: 11 monsters with a walk loop, each scaled up 3x and mirrored (every one faces left in the pack). Their frames
+  touch, so each strip is cut into equal columns. The cultist has no idle strip, so its walk frames stand in for idle.
+  Not imported: the rat and snake (too small to read as fighters), the mummy and mud men (dim brown on near-black, and no
+  idle for the mud men), the bats, ghosts, spirits and killer fly (flying, with no walk on the ground).
+
+| Catalog id | Label | File | Archive frames | Cell | Frames (in order) | Combat |
+|---|---|---|---|---|---|---|
+| `dragon` | Dragon | `dragon.png` | oga_cethiel_dragon.zip, Walking, Idle, Attack 1, Death (725 x 445 PNG per frame) | 128 x 65 | walk every 10th of 161; idle every 20th; attack every 10th; ko every 30th of 301 | attack + ko |
+| `zombie-walker` | Zombie Walker | `zombie-walker.png` | oga_cethiel_zombie.zip, Walk, Idle Battle, Attack 1, Death (384 x 288 cells) | 110 x 113 | walk 0-9; idle 0-9; attack 0-9; ko 0-9 (tiles) | attack + ko |
+| `bunny-hip-hop` | Hip Hop Bunny | `bunny-hip-hop.png` | itch-duckhive-bunny.zip, Walk, Idle (64 x 64 tiles) | 120 x 105 | walk 0-3; idle 0-1 | effects (no attack, no ko) |
+| `pixel-skeleton` | Pixel Skeleton | `pixel-skeleton.png` | itch-elesrech-pixel-monsters.zip, 04_skeleton pink walk and idle (32 px strips of 2) | 48 x 96 | walk 2; idle 2 | effects (no attack, no ko) |
+| `pixel-skeleton-warrior` | Skeleton Warrior | `pixel-skeleton-warrior.png` | 05_skeleton_warrior pink walk and idle (32 px strips of 2) | 48 x 96 | walk 2; idle 2 | effects (no attack, no ko) |
+| `pixel-ghoul` | Pixel Ghoul | `pixel-ghoul.png` | 07_ghoul green walk and idle (32 px strips of 2) | 46 x 96 | walk 2; idle 2 | effects (no attack, no ko) |
+| `pixel-zombie` | Pixel Zombie | `pixel-zombie.png` | 08_zombie blue walk and idle (32 px strips of 2) | 48 x 96 | walk 2; idle 2 | effects (no attack, no ko) |
+| `pixel-goblin` | Pixel Goblin | `pixel-goblin.png` | 09_goblin blue walk and idle (32 px strips of 2) | 48 x 84 | walk 2; idle 2 | effects (no attack, no ko) |
+| `pixel-demon` | Pixel Demon | `pixel-demon.png` | 12_demon red walk and idle (48 px strips of 2) | 72 x 96 | walk 2; idle 2 | effects (no attack, no ko) |
+| `pixel-hyena` | Pixel Hyena | `pixel-hyena.png` | 20_hyena blue walk (128 px strip of 4) and idle (64 px strip of 2) | 94 x 93 | walk 0-3; idle 0-1 | effects (no attack, no ko) |
+| `pixel-raptor` | Pixel Raptor | `pixel-raptor.png` | 18_raptor green walk and idle (64 px strips of 2) | 94 x 96 | walk 2; idle 2 | effects (no attack, no ko) |
+| `pixel-triceratops` | Pixel Triceratops | `pixel-triceratops.png` | 19_triceratops pink walk and idle (64 px strips of 2) | 96 x 96 | walk 2; idle 2 | effects (no attack, no ko) |
+| `pixel-toad` | Pixel Toad | `pixel-toad.png` | 14_toad green walk and idle (64 px strips of 2) | 96 x 90 | walk 2; idle 2 | effects (no attack, no ko) |
+| `pixel-cultist` | Pixel Cultist | `pixel-cultist.png` | 17_cultist blue walk (64 px strip of 2); no idle strip, so walk stands in | 76 x 96 | walk 2; idle = walk | effects (no attack, no ko) |
 
 ## Scene backdrops
 

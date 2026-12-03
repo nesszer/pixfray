@@ -91,6 +91,10 @@ a93bf6133df0549f86fb228049eeaf604e251b59c8f55bdc73445b0a000aa428  itch-thisbutdr
 f41b4b8bf0f1ee5637081f39b3ff5788c36422d4ec21d200baa88159df80daa9  oga_ruberboy_magician.zip
 a6bc5d94913c9b27049381dc26373de05a5e2fd4eaee67b12e531e9224812732  itch-duckhive-cow.zip
 77a1d609c5314e615668858ecd7f29997c1aaff9357f4c253a7180ee49477fca  itch-duckhive-goose.zip
+2635bef5f15e89d1601975a7ca8012ce028fbe2dcdf67d7e87e1d1279ec95d4f  oga_cethiel_dragon.zip
+41f3bdcaa035636ca464da5fc388aa4ffb054ff676e00fe0af7f7d43b56f991b  oga_cethiel_zombie.zip
+76775e5876789a03168362ee343ff5672898e683f99d92b3af8bd9c784fad7b4  itch-duckhive-bunny.zip
+d46811ae40dea67cdae4715b04cfb0d2a162543d32c90c26588508e9b501a963  itch-elesrech-pixel-monsters.zip
 `
     .trim()
     .split("\n")
@@ -227,6 +231,23 @@ const PACK_TABLE = {
   // Duckhive's Cow and Goose (itch.io, CC0, free). 64 x 64 tiles; notices in ITCH_DUCKHIVE_LICENSE.txt.
   "itch-duckhive-cow": itch("https://duckhive.itch.io/cow", "itch-duckhive-cow.zip", { sheet: { w: 64, h: 64 } }),
   "itch-duckhive-goose": itch("https://duckhive.itch.io/goose", "itch-duckhive-goose.zip", { sheet: { w: 64, h: 64 } }),
+  // Cethiel (OpenGameArt, CC0): the dragon is one PNG per frame; the zombie is a 384 x 288 grid per animation (21 cells a row).
+  // Notice by hand (the archives carry no licence file): OGA_CETHIEL_LICENSE.txt.
+  "oga-cethiel-dragon": oga("dragon-fully-animated", "cethiel_dragon.zip", {
+    url: OGA + "Dragon%20-%20Fully%20Animated.zip",
+  }),
+  "oga-cethiel-zombie": oga("zombie-fully-animated", "cethiel_zombie.zip", {
+    url: OGA + "zombie_-_fully_animated.zip",
+    sheet: { w: 384, h: 288 },
+  }),
+  // Duckhive's Bunny (itch.io, CC0, free download at $0). 64 px tiles. Notice: ITCH_DUCKHIVE_LICENSE.txt.
+  "itch-duckhive-bunny": itch("https://duckhive.itch.io/bunny", "itch-duckhive-bunny.zip", { sheet: { w: 64, h: 64 } }),
+  // elesrech's Pixel Monsters & Enemies (itch.io, CC0, free at $0): one strip per action, read as "auto" frames.
+  // Notice: ITCH_ELESRECH_LICENSE.txt.
+  "itch-elesrech-monsters": itch(
+    "https://elesrech.itch.io/pixel-monsters-enemies-asset-pack",
+    "itch-elesrech-pixel-monsters.zip",
+  ),
 } satisfies Record<string, Pack>;
 type PackId = keyof typeof PACK_TABLE;
 const PACKS: Record<PackId, Pack> = PACK_TABLE;
@@ -256,6 +277,8 @@ type Character = Frames & {
   head?: Head;
   // How "auto" frames are found (see sliceSheet); key "top-left" first makes the sheet's top-left colour transparent.
   slice?: SliceOptions & { key?: "top-left" };
+  // Mirror every frame left to right before it is cropped and placed, for a figure drawn facing left.
+  flip?: boolean;
 };
 
 // scale: {height: px} fits the walk/idle height to px (area-average downscale), {smooth: n} integer bilinear upscale,
@@ -444,6 +467,18 @@ const sheetTiles = (entry: string, list: number[]): string[] => list.map((i) => 
 const TRAINEE = "TFFree1 Trainee Knight/PNG_/Trainee Knight/";
 const RPG = "Free RPG Sprites/PNG_/ADVENTURER/";
 
+// Dragon frames are one PNG each, numbered from 001: every `step`th frame of the first `count`.
+const dragonFrames = (dir: string, count: number, step: number): string[] =>
+  range(0, count - 1)
+    .filter((i) => i % step === 0)
+    .map((i) => `Dragon - Fully Animated/${dir}/${String(i + 1).padStart(3, "0")}.png`);
+const zombieTiles = (entry: string, n: number): string[] =>
+  range(0, n - 1).map((i) => `Zombie - Fully Animated/${entry} tile ${i}`);
+// Frame i of an n-frame strip w px wide, 32 px tall. The frames touch, so the strip is cut into n equal columns.
+const pixelMonster = (strip: string, w: number, n: number): string[] =>
+  range(0, n - 1).map((i) => `auto Pixel_Monsters&Enemies-Asset_Pack/${strip}@${(i * w) / n},0,${w / n},32#0.0`);
+// Sprites that face left in their art: the frames are mirrored (Character.flip).
+const faceRight = (c: Character): Character => ({ ...c, flip: true });
 const CHARACTERS: Character[] = [
   pz("oga-knight", "knight", "Knight", p("png/"), ["Walk", range(1, 10)], range(1, 10), 5, {
     attack: ["Attack", [1, 3, 5, 7, 9]],
@@ -789,6 +824,125 @@ const CHARACTERS: Character[] = [
     jump: range(0, 3).map((i) => "Flap.png tile " + i),
     cheer: [],
   }),
+  // Cethiel's Dragon (CC0, OpenGameArt): 725 x 445 frames facing left. Wide (about 2 : 1), so the cell width sets the scale.
+  faceRight(
+    char("oga-cethiel-dragon", 8, { height: 104 }, "dragon", "Dragon", {
+      walk: dragonFrames("Walking", 161, 10),
+      idle: dragonFrames("Idle", 161, 20),
+      jump: [],
+      cheer: [],
+      attack: dragonFrames("Attack 1", 161, 10),
+      ko: dragonFrames("Death", 301, 30),
+    }),
+  ),
+  // Cethiel's Zombie (CC0, OpenGameArt): the first 10 cells of each animation's 384 x 288 grid.
+  char("oga-cethiel-zombie", 8, { height: 104 }, "zombie-walker", "Zombie Walker", {
+    walk: zombieTiles("Zombie - Walk - Small.png", 10),
+    idle: zombieTiles("Zombie - Idle Battle - Small.png", 10),
+    jump: [],
+    cheer: [],
+    attack: zombieTiles("Zombie - Attack 1 - Small.png", 10),
+    ko: zombieTiles("Zombie - Death - Small.png", 10),
+  }),
+  // Duckhive's Bunny (CC0, itch.io): 64 px tiles, the Walk and Idle sets. Faces left. Turn is not a jump, so there is none.
+  faceRight(
+    char("itch-duckhive-bunny", 8, { pixel: 5 }, "bunny-hip-hop", "Hip Hop Bunny", {
+      walk: range(0, 3).map((i) => "Walk.png tile " + i),
+      idle: range(0, 1).map((i) => "Idle.png tile " + i),
+      jump: [],
+      cheer: [],
+    }),
+  ),
+  // elesrech's monsters (CC0, itch.io): 24 to 32 px frames, scaled up 3x. Every one faces left in the pack, so they are
+  // flipped. Each has a walk loop; the cultist has no idle strip, so its walk frames stand in for idle.
+  faceRight(
+    char("itch-elesrech-monsters", 8, { pixel: 3 }, "pixel-skeleton", "Pixel Skeleton", {
+      walk: pixelMonster("04_skeleton/04_skeleton_pink_walk.png", 32, 2),
+      idle: pixelMonster("04_skeleton/04_skeleton_pink_idle.png", 32, 2),
+      jump: [],
+      cheer: [],
+    }),
+  ),
+  faceRight(
+    char("itch-elesrech-monsters", 8, { pixel: 3 }, "pixel-skeleton-warrior", "Skeleton Warrior", {
+      walk: pixelMonster("05_skeleton_warrior/skeleton_warrior_pink_walk.png", 32, 2),
+      idle: pixelMonster("05_skeleton_warrior/skeleton_warrior_pink_idle.png", 32, 2),
+      jump: [],
+      cheer: [],
+    }),
+  ),
+  faceRight(
+    char("itch-elesrech-monsters", 8, { pixel: 3 }, "pixel-ghoul", "Pixel Ghoul", {
+      walk: pixelMonster("07_ghoul/07_ghoul_green_walk.png", 32, 2),
+      idle: pixelMonster("07_ghoul/07_ghoul_green_idle.png", 32, 2),
+      jump: [],
+      cheer: [],
+    }),
+  ),
+  faceRight(
+    char("itch-elesrech-monsters", 8, { pixel: 3 }, "pixel-zombie", "Pixel Zombie", {
+      walk: pixelMonster("08_zombie/08_zombie_blue_walk.png", 32, 2),
+      idle: pixelMonster("08_zombie/08_zombie_blue_idle.png", 32, 2),
+      jump: [],
+      cheer: [],
+    }),
+  ),
+  faceRight(
+    char("itch-elesrech-monsters", 8, { pixel: 3 }, "pixel-goblin", "Pixel Goblin", {
+      walk: pixelMonster("09_goblin/09_goblin_blue_walk.png", 32, 2),
+      idle: pixelMonster("09_goblin/09_goblin_blue_idle.png", 32, 2),
+      jump: [],
+      cheer: [],
+    }),
+  ),
+  faceRight(
+    char("itch-elesrech-monsters", 8, { pixel: 3 }, "pixel-demon", "Pixel Demon", {
+      walk: pixelMonster("12_demon/12_demon_red_walk.png", 48, 2),
+      idle: pixelMonster("12_demon/12_demon_red_idle.png", 48, 2),
+      jump: [],
+      cheer: [],
+    }),
+  ),
+  faceRight(
+    char("itch-elesrech-monsters", 8, { pixel: 3 }, "pixel-hyena", "Pixel Hyena", {
+      walk: pixelMonster("20_hyena/20_hyena_blue_walk.png", 128, 4),
+      idle: pixelMonster("20_hyena/20_hyena_blue_idle.png", 64, 2),
+      jump: [],
+      cheer: [],
+    }),
+  ),
+  faceRight(
+    char("itch-elesrech-monsters", 8, { pixel: 3 }, "pixel-raptor", "Pixel Raptor", {
+      walk: pixelMonster("18_raptor/18_raptor_green_walk.png", 64, 2),
+      idle: pixelMonster("18_raptor/18_raptor_green_idle.png", 64, 2),
+      jump: [],
+      cheer: [],
+    }),
+  ),
+  faceRight(
+    char("itch-elesrech-monsters", 8, { pixel: 3 }, "pixel-triceratops", "Pixel Triceratops", {
+      walk: pixelMonster("19_triceratops/19_triceratops_pink_walk.png", 64, 2),
+      idle: pixelMonster("19_triceratops/19_triceratops_pink_idle.png", 64, 2),
+      jump: [],
+      cheer: [],
+    }),
+  ),
+  faceRight(
+    char("itch-elesrech-monsters", 8, { pixel: 3 }, "pixel-toad", "Pixel Toad", {
+      walk: pixelMonster("14_toad/14_toad_green_walk.png", 64, 2),
+      idle: pixelMonster("14_toad/14_toad_green_idle.png", 64, 2),
+      jump: [],
+      cheer: [],
+    }),
+  ),
+  faceRight(
+    char("itch-elesrech-monsters", 8, { pixel: 3 }, "pixel-cultist", "Pixel Cultist", {
+      walk: pixelMonster("17_cultist/17_cultist_blue_walk.png", 64, 2),
+      idle: pixelMonster("17_cultist/17_cultist_blue_walk.png", 64, 2),
+      jump: [],
+      cheer: [],
+    }),
+  ),
 ];
 
 // ---------------------------------------------------------------- sources
@@ -836,7 +990,7 @@ function open(pack: PackId): Source {
   if (sheet) {
     // A sheet is one file, or one ZIP entry: a frame is named "tile <n>" or "<entry> tile <n>" (n counts from the top left).
     const tile = (img: png.Image, n: number) => {
-      const cols = img.width / sheet.w;
+      const cols = Math.floor(img.width / sheet.w);
       return png.crop(img, { x: (n % cols) * sheet.w, y: Math.floor(n / cols) * sheet.h, ...sheet });
     };
     source = {
@@ -905,7 +1059,8 @@ function slicedFrame(c: Character, name: string): png.Image | undefined {
 // One source frame: its canvas size, the bounds of its opaque pixels and the decoded image.
 type Frame = { canvas: { w: number; h: number }; box: png.Rect; img: png.Image };
 function loadFrame(c: Character, name: string): Frame {
-  const img = slicedFrame(c, name) ?? open(c.pack).image(name);
+  const source = slicedFrame(c, name) ?? open(c.pack).image(name);
+  const img = c.flip ? png.flipX(source) : source;
   const box = png.alphaBounds(img);
   if (!box) throw new Error(c.pack + ": " + name + " is empty");
   return { canvas: { w: img.width, h: img.height }, box, img };
