@@ -2,7 +2,7 @@
 
 Every image in `public/assets/` is listed below with its source, author and license. All 15 launch
 characters are by **Kenney Vleugels (Kenney.nl)**. The 24 characters added in v3 are by **Kenney** and by
-**pzUH** (OpenGameArt); v4 adds the turtle by **Sogomn** and 16 more by Kenney and pzUH; v5 adds 20 by **MoikMellah** (OpenGameArt); v6 adds 6 by **DezrasDragons** and **Chasersgaming** (OpenGameArt); v7 adds 6 by **drakzlin**, **ashuuya**, **ImogiaGames** and **Chasersgaming** (OpenGameArt); v8 adds 4 by **PixiVan** and **Segel** (OpenGameArt); v9 adds 6 by **nemezes** and **software_atelier** (OpenGameArt), 98 in all. Everything is licensed **Creative Commons Zero 1.0 Universal (CC0-1.0)**:
+**pzUH** (OpenGameArt); v4 adds the turtle by **Sogomn** and 16 more by Kenney and pzUH; v5 adds 20 by **MoikMellah** (OpenGameArt); v6 adds 6 by **DezrasDragons** and **Chasersgaming** (OpenGameArt); v7 adds 6 by **drakzlin**, **ashuuya**, **ImogiaGames** and **Chasersgaming** (OpenGameArt); v8 adds 4 by **PixiVan** and **Segel** (OpenGameArt); v9 adds 6 by **nemezes** and **software_atelier** (OpenGameArt); v10 adds 3 by **IvoryRed**, **Duckhive** and **This But Dragons** (itch.io), 101 in all. Everything is licensed **Creative Commons Zero 1.0 Universal (CC0-1.0)**:
 https://creativecommons.org/publicdomain/zero/1.0/
 
 Attribution is optional under CC0; this project credits Kenney as a courtesy. The assets may be used
@@ -355,6 +355,40 @@ or fonts.
 | `cowboy-gunslinger` | Cowboy Gunslinger | `cowboy-gunslinger.png` | Cowboy 4 HiRes.zip, walk/idle with gun, jump without gun, shoot, jump shoot | 86 x 84 | walk 0-3; idle 0-3; jump 0; cheer jump shoot 0-3; attack shoot 0-3 | attack; no ko |
 | `gangster` | Gangster | `gangster.png` | Cowboy 2 HiRes.zip, walk/idle with gun, jump without gun, shoot, jump shoot | 108 x 76 | walk 0-3; idle 0-3; jump 0; cheer jump shoot 0-3; attack shoot 0-3 | attack; no ko |
 | `margery` | Margery | `margery.png` | Margery_Limited_0.zip, Run Right, Idle Right, Jump Right | 92 x 104 | walk run right 0-5; idle right 0-1; jump 0; cheer jump 0, idle 1 | effects (no attack, no ko) |
+
+## IvoryRed, Duckhive and This But Dragons on itch.io (3 characters, added in v10)
+
+- Authors on itch.io: IvoryRed (archer), Duckhive (super-clown-bro) and This But Dragons (crypt-spider); licence "Creative Commons
+  Zero v1.0 Universal" on each page (CC0-1.0; checked 2026-12-04). Each "name your own price" download was taken at $0 through the
+  page's own download link.
+- Pages: https://ivoryred.itch.io/rpg-miniatures-the-archer, https://duckhive.itch.io/super-clown-bro,
+  https://thisbutdragons.itch.io/crypt-platformer-enemy-assets
+- Files: the archives are saved by hand into `.asset-src/`, because their download links expire, so `--download` does not fetch them
+  (the script prints the page instead). Pinned SHA-256 in the script: itch-ivoryred-the-archer.zip,
+  itch-duckhive-super-clown-bro.zip, itch-thisbutdragons-crypt-enemy-assets.zip.
+- Licence notices: `public/assets/ITCH_IVORYRED_LICENSE.txt`, `public/assets/ITCH_DUCKHIVE_LICENSE.txt` and
+  `public/assets/ITCH_THISBUTDRAGONS_LICENSE.txt`, written for this project (the archives carry no CC0 statement).
+- Archer: 72 x 48 frames read as tiles; the 16 px figure is scaled up 6x. Walk is the walk sheet, idle the idle sheet, jump the first
+  two jump frames, cheer the jump frames then idle. No attack or ko: the attack and death sets reach wider than the walk, and the
+  shared crop would overflow the 128 px cell.
+- Super Clown Bro: 64 x 64 frames, scaled up 6x. Walk is Walk_Run tiles 0-3, jump the Jump frame, ko the Hurt frame.
+- Crypt Spider: 24 x 24 frames; the 14 px figure is scaled up 5x (6x would be 132 px wide). Walk is the Move set, idle the Idle set,
+  jump the Jump set (frames 0 and 5 for the cheer). No attack or ko. It is 70 px tall, shorter than the 90-120 px target, for that reason.
+
+| Catalog id | Label | File | Archive frames | Cell | Frames (in order) | Combat |
+|---|---|---|---|---|---|---|
+| `archer` | Archer | `archer.png` | archer pack Rpg Miniatures zip, Walk, Idle, Jump sheets (72 x 48) | 102 x 96 | walk 0-2; idle 0-4; jump 0-1; cheer jump 0-1, idle 0 | effects (no attack, no ko) |
+| `super-clown-bro` | Super Clown Bro | `super-clown-bro.png` | itch-duckhive-super-clown-bro zip, Walk_Run, Idle, Jump, Hurt (64 x 64) | 126 x 108 | walk 0-3; idle 0; jump 0; cheer jump 0, idle 0; ko 0 | effects (ko, no attack) |
+| `crypt-spider` | Crypt Spider | `crypt-spider.png` | Crypt Enemy Sprites zip, Spider Move, Idle, Jump (24 x 24) | 110 x 70 | walk 0-4; idle 0-2; jump 0; cheer jump 0, 5 | effects (no attack, no ko) |
+
+Not imported (checked 2026-12-04):
+- Duckhive's Cow, Bunny, Squirrel and Goose: walk, idle and run loops only, no jump frame (the goose's Flap is a wings-up loop in place).
+- This But Dragons' Platformer Explorer: its walk and jump sheets are 32 px tall and its idle and attack sheets 28 px, so one cell
+  size would cut the feet.
+- This But Dragons' Mummy and Bat in the crypt pack: no jump frame.
+- elesrech's 20 Pixel Monsters & Enemies: walk and idle loops only, no jump frame.
+- Stealthix's Animated Monsters on OpenGameArt: three unlabelled rows of 39-40 frames; no jump frame could be identified.
+- Dead Revolver's Pixel Prototype Player Sprites: minimum price $9.99, skipped.
 
 ## Scene backdrops
 

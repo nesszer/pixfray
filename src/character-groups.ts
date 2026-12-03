@@ -61,6 +61,8 @@ export const CHARACTER_GROUPS = [
       "cowboy-gunslinger",
       "gangster",
       "margery",
+      "archer",
+      "super-clown-bro",
     ],
   },
   {
@@ -113,6 +115,7 @@ export const CHARACTER_GROUPS = [
       "goblin-assassin",
       "goblin-samurai",
       "goblin-centurion",
+      "crypt-spider",
     ],
   },
 ];
