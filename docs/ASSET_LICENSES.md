@@ -2,7 +2,7 @@
 
 Every image in `public/assets/` is listed below with its source, author and license. All 15 launch
 characters are by **Kenney Vleugels (Kenney.nl)**. The 24 characters added in v3 are by **Kenney** and by
-**pzUH** (OpenGameArt); v4 adds the turtle by **Sogomn** and 16 more by Kenney and pzUH; v5 adds 20 by **MoikMellah** (OpenGameArt), 76 in all. Everything is licensed **Creative Commons Zero 1.0 Universal (CC0-1.0)**:
+**pzUH** (OpenGameArt); v4 adds the turtle by **Sogomn** and 16 more by Kenney and pzUH; v5 adds 20 by **MoikMellah** (OpenGameArt); v6 adds 6 by **DezrasDragons** and **Chasersgaming** (OpenGameArt), 82 in all. Everything is licensed **Creative Commons Zero 1.0 Universal (CC0-1.0)**:
 https://creativecommons.org/publicdomain/zero/1.0/
 
 Attribution is optional under CC0; this project credits Kenney as a courtesy. The assets may be used
@@ -229,6 +229,34 @@ They are not bundled and need a row here when they are added.
 
 The site's look takes cues from Hearthstone's dark tavern pages, but uses no Blizzard artwork, logos
 or fonts.
+
+## DezrasDragons and Chasersgaming on OpenGameArt (6 characters, added in v6)
+
+- Authors: DezrasDragons (5 characters) and Chasersgaming (1 character), both on OpenGameArt; license CC0-1.0 (each page lists "License(s): CC0" alone, checked 2026-12-04)
+- Pages: https://opengameart.org/content/samurai-animated, https://opengameart.org/content/classic-pirate-captain-animated,
+  https://opengameart.org/content/mechanic-animated, https://opengameart.org/content/ninja-animated,
+  https://opengameart.org/content/gentleman-spy-animated, https://opengameart.org/content/rpg-asset-character-soldier-sms
+- Archives, fetched by `--download` and checked against the SHA-256 in the script: https://opengameart.org/sites/default/files/Samurai.zip,
+  Pirate.zip, Mechanic.zip, Ninja.zip, GentlemanSpy.zip (DezrasDragons) and SMS%20RPG%20Soldier%20FREE%20Files.zip (Chasersgaming),
+  all under https://opengameart.org/sites/default/files/
+- The archives hold no license file. The notices are `public/assets/OGA_DEZRASDRAGONS_LICENSE.txt` and
+  `public/assets/OGA_CHASERSGAMING_LICENSE.txt`, written for this project (not copies of archive files).
+- DezrasDragons: the 1x frames (`1x/<name>_<n>.png`, about 40 x 29) are used. Walk is the run cycle, cheer is two jump frames.
+  Scaled up 4x with nearest neighbour; Shadow Ninja and Gentleman Spy are 5x.
+- RPG Soldier: east-facing 16 x 24 frames, sliced from the archive's 4-frame strips and single frames, scaled 4x.
+- Not imported: the DezrasDragons `x_*` frames (the archive does not say what they show, so they are not used as ko frames),
+  the north, south and west frames, and the GIF previews. Not imported from Chasersgaming: the Vigilante page links the same
+  archive as the Renegade page (identical SHA-256), and Brawler Renegade and NES Zombie have no jump frame; the NES Pirate
+  and Caveman sheets are labelled reference sheets with no clean grid.
+
+| Catalog id | Label | File | Archive frames | Cell | Frames (in order) | Combat |
+|---|---|---|---|---|---|---|
+| `samurai-warrior` | Samurai Warrior | `samurai-warrior.png` | Samurai.zip 1x | 112 x 88 | walk run 0-5; idle 0-3; jump 0-3; cheer jump 1, jump 3; attack 0-3 | attack frames; no ko |
+| `pirate-captain` | Pirate Captain | `pirate-captain.png` | Pirate.zip 1x | 108 x 92 | walk run 0-5; idle 0-3; jump 0-5; cheer jump 1, jump 3; attack 0-4 | attack frames; no ko |
+| `mechanic` | Mechanic | `mechanic.png` | Mechanic.zip 1x | 116 x 88 | walk run 0-5; idle 0-3; jump 0-3; cheer jump 0, jump 1; attack 0-2 | attack frames; no ko |
+| `shadow-ninja` | Shadow Ninja | `shadow-ninja.png` | Ninja.zip 1x | 126 x 100 | walk run 0-5; idle 0-3; jump 0-3; cheer jump 0, jump 3; attack 0-2 | attack frames; no ko |
+| `gentleman-spy` | Gentleman Spy | `gentleman-spy.png` | GentlemanSpy.zip 1x | 90 x 80 | walk run 0-5; idle 0-3; jump 0-3; cheer jump 1, jump 3; attack 0-2 | attack frames; no ko |
+| `rpg-soldier` | RPG Soldier | `rpg-soldier.png` | SMS RPG Soldier FREE Files: WALK and IDLE EAST strips, JUMP, ATTACK PUNCH and KICK, HIT HURT (EAST) | 68 x 96 | walk strip 0-3; idle strip 0-3; jump; cheer idle 0, jump; attack punch, kick; ko hurt | attack + ko frames |
 
 ## Scene backdrops
 

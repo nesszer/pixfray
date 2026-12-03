@@ -4,6 +4,8 @@
 //   node scripts/build-characters.ts --download   fetch missing archives into .asset-src/ (sha256 checked), then build
 //   node scripts/build-characters.ts              build from archives already in .asset-src/ (or ASSET_SRC=<dir>)
 //   node scripts/build-characters.ts --check      verify archive hashes only
+//   node scripts/build-characters.ts --only <pack,...>   build only those packs (with --download, fetch only them);
+//                                                 every other catalog entry is left exactly as it is
 //
 // Needs only Node (zlib/crypto/fs); the PNG and ZIP handling lives in scripts/lib/. Re-running is deterministic: the
 // same archives always produce the same PNG bytes and the same JSON. The 15 launch characters (Kenney Platformer
@@ -21,6 +23,10 @@ const srcDir = path.resolve(process.env.ASSET_SRC || path.join(root, ".asset-src
 const outDir = path.join(root, "public", "assets");
 const catalogFile = path.join(outDir, "characters.json");
 const args = new Set(process.argv.slice(2));
+// --only <pack,...>: only these packs are downloaded and built; every other catalog entry is kept as it is.
+const onlyAt = process.argv.indexOf("--only");
+const only: string[] | undefined =
+  onlyAt === -1 ? undefined : (process.argv[onlyAt + 1] ?? "").split(",").filter((p) => p.length > 0);
 const MAX_FRAME = 128;
 
 // ---------------------------------------------------------------- packs
@@ -50,6 +56,12 @@ d97257856c82f3af1f65eac8ce77b9db26a4fc425f01eba6b5633c990c9f77f6  oga_maleBase_0
 61bdd92f896f5677fbfd99a2d020c3147fe6edff6dee0787040cf32c2c0d9961  oga_mvGoblin.zip
 04ae2ba61db054d4a1ac445fe484d67700d5ec267b96dc687db2a9ddb1645d10  oga_skeletonBase.png
 8533a7918016c9669e5e50fadefcc951e673937ba8278179c1e7fb13238c1100  oga_bloodSkeletonBase.png
+575fa3f7a5c0890094abdf379d6b175ef31aa1ebfceed7818129b7a994df2225  oga_Samurai.zip
+bcf4a55c9df19619a94bcadfc19926e9fbc1a2e901e6813ec412561614276d5c  oga_Pirate.zip
+a1e8141ab90b784b0c9f210086b5abab0990dd386257d4a00485a813dcfc0fc2  oga_Mechanic.zip
+11ae22a1a867f02aa9ca30a6b128a1006bb398d0c86a573741b14d4e3c29f307  oga_Ninja.zip
+f4a9221088be4cf5235fe131778cbd11a5be812800991b86c3748668eae5ec08  oga_GentlemanSpy.zip
+49597205f75ca24f53c98029db023fbbffdc0db49657a1db6fcb6e7790049e21  oga_SMSRPGSoldier.zip
 `
     .trim()
     .split("\n")
@@ -110,6 +122,19 @@ const PACK_TABLE = {
   "oga-mv-goblin": oga("goblin-corps-mv-platformer-set", "mvGoblin.zip", { sheet: { w: 32, h: 64 } }),
   "oga-mv-skeleton": oga("mv-platformer-skeleton", "skeletonBase.png", { sheet: { w: 32, h: 64 } }),
   "oga-mv-skeleton-blood": oga("mv-platformer-skeleton", "bloodSkeletonBase.png", { sheet: { w: 32, h: 64 } }),
+  // OpenGameArt packs by DezrasDragons (CC0). Each archive holds 1x to 5x PNG sets; the 1x frames (about 40 x 29) are used.
+  // The CC0 statement is recorded in public/assets/OGA_DEZRASDRAGONS_LICENSE.txt (written by hand, not generated here).
+  "oga-dezras-samurai": oga("samurai-animated", "Samurai.zip"),
+  "oga-dezras-pirate": oga("classic-pirate-captain-animated", "Pirate.zip"),
+  "oga-dezras-mechanic": oga("mechanic-animated", "Mechanic.zip"),
+  "oga-dezras-ninja": oga("ninja-animated", "Ninja.zip"),
+  "oga-dezras-spy": oga("gentleman-spy-animated", "GentlemanSpy.zip"),
+  // OpenGameArt pack by Chasersgaming (CC0). The archive holds 16 x 24 single frames and 4-frame strips, sliced with `sheet`.
+  // The CC0 statement is recorded in public/assets/OGA_CHASERSGAMING_LICENSE.txt (written by hand, not generated here).
+  "oga-chasers-soldier": oga("rpg-asset-character-soldier-sms", "SMSRPGSoldier.zip", {
+    url: OGA + "SMS%20RPG%20Soldier%20FREE%20Files.zip",
+    sheet: { w: 16, h: 24 },
+  }),
 } satisfies Record<string, Pack>;
 type PackId = keyof typeof PACK_TABLE;
 const PACKS: Record<PackId, Pack> = PACK_TABLE;
@@ -255,6 +280,25 @@ const mvMan = (id: string, label: string, file: string) =>
 const mvGob = (id: string, label: string, file: string) =>
   mvFighter("oga-mv-goblin", id, label, mvGoblin(mvCell("mvGoblin/" + file)));
 
+// DezrasDragons sets: frames are "1x/<name>_<n>.png" in the archive.
+const dezSeq = (name: string, n: number): string[] => range(0, n - 1).map((i) => `1x/${name}_${i}.png`);
+const dezFighter = (
+  pack: PackId,
+  id: string,
+  label: string,
+  o: { run: number; idle: number; jump: number; attack: number; cheer: number[]; pixel: number },
+): Character =>
+  char(pack, 8, { pixel: o.pixel }, id, label, {
+    walk: dezSeq("run", o.run),
+    idle: dezSeq("idle", o.idle),
+    jump: dezSeq("jump", o.jump),
+    cheer: o.cheer.map((i) => `1x/jump_${i}.png`),
+    attack: dezSeq("attack", o.attack),
+  });
+// Chasersgaming soldier: "<archive folder>/<entry> tile <n>" names a 16 x 24 cell of a strip or a single frame.
+const SOLDIER = "SMS RPG Soldier FREE Files/";
+const soldierTiles = (entry: string, n: number): string[] => range(0, n - 1).map((i) => `${SOLDIER}${entry} tile ${i}`);
+
 const CHARACTERS: Character[] = [
   pz("oga-knight", "knight", "Knight", p("png/"), ["Walk", range(1, 10)], range(1, 10), 5, {
     attack: ["Attack", [1, 3, 5, 7, 9]],
@@ -361,6 +405,62 @@ const CHARACTERS: Character[] = [
   mvGob("goblin-assassin", "Goblin Assassin", "full/goblin.assassin.png"),
   mvGob("goblin-samurai", "Goblin Samurai", "full/goblin.samurai.png"),
   mvGob("goblin-centurion", "Goblin Centurion", "full/goblin.centurion.png"),
+  // DezrasDragons (1x frames): run is the walk cycle, and the cheer is two jump frames. Scaled up by `pixel`.
+  dezFighter("oga-dezras-samurai", "samurai-warrior", "Samurai Warrior", {
+    run: 6,
+    idle: 4,
+    jump: 4,
+    attack: 4,
+    cheer: [1, 3],
+    pixel: 4,
+  }),
+  dezFighter("oga-dezras-pirate", "pirate-captain", "Pirate Captain", {
+    run: 6,
+    idle: 4,
+    jump: 6,
+    attack: 5,
+    cheer: [1, 3],
+    pixel: 4,
+  }),
+  dezFighter("oga-dezras-mechanic", "mechanic", "Mechanic", {
+    run: 6,
+    idle: 4,
+    jump: 4,
+    attack: 3,
+    cheer: [0, 1],
+    pixel: 4,
+  }),
+  dezFighter("oga-dezras-ninja", "shadow-ninja", "Shadow Ninja", {
+    run: 6,
+    idle: 4,
+    jump: 4,
+    attack: 3,
+    cheer: [0, 3],
+    pixel: 5,
+  }),
+  dezFighter("oga-dezras-spy", "gentleman-spy", "Gentleman Spy", {
+    run: 6,
+    idle: 4,
+    jump: 4,
+    attack: 3,
+    cheer: [1, 3],
+    pixel: 5,
+  }),
+  // Chasersgaming RPG Soldier (east-facing frames from the archive; the frames are 16 x 24 cells in strips).
+  char("oga-chasers-soldier", 8, { pixel: 4 }, "rpg-soldier", "RPG Soldier", {
+    walk: soldierTiles("WALK/SMS_Soldier_WALK_EAST_strip4.png", 4),
+    idle: soldierTiles("IDLE/SMS_Soldier_IDLE_EAST_strip4.png", 4),
+    jump: soldierTiles("JUMP single frames/SMS_Soldier_JUMP_EAST.png", 1),
+    cheer: [
+      ...soldierTiles("IDLE/SMS_Soldier_IDLE_EAST_strip4.png", 1),
+      ...soldierTiles("JUMP single frames/SMS_Soldier_JUMP_EAST.png", 1),
+    ],
+    attack: [
+      ...soldierTiles("ATTACK PUNCH or add knife single frames/SMS_Soldier_ATTACKPUNCH_EAST.png", 1),
+      ...soldierTiles("ATTACK KICK  single frames/SMS_Soldier_ATTACKKICK_EAST.png", 1),
+    ],
+    ko: soldierTiles("HIT HURT single frames/SMS_Soldier_HITHURT_EAST.png", 1),
+  }),
 ];
 
 // ---------------------------------------------------------------- sources
@@ -369,6 +469,7 @@ const sha256 = (buf: Buffer): string => crypto.createHash("sha256").update(buf).
 async function download() {
   fs.mkdirSync(srcDir, { recursive: true });
   for (const [name, pack] of Object.entries(PACKS)) {
+    if (only && !only.includes(name)) continue;
     const file = path.join(srcDir, pack.file);
     if (fs.existsSync(file)) continue;
     console.log("download " + name + " <- " + pack.url);
@@ -491,6 +592,11 @@ function buildCharacter(c: Character) {
 }
 
 // ---------------------------------------------------------------- main
+if (only) {
+  if (only.length === 0) throw new Error("--only needs one or more pack names");
+  for (const p of only) if (!(p in PACKS)) throw new Error("--only: unknown pack " + p);
+}
+const targets = CHARACTERS.filter((c) => !only || only.includes(c.pack));
 if (args.has("--download")) await download();
 if (args.has("--check")) {
   for (const { file } of Object.values(PACKS)) {
@@ -501,11 +607,11 @@ if (args.has("--check")) {
   process.exit(0);
 }
 
-const ids = new Set(CHARACTERS.map((c) => c.id));
+const ids = new Set(targets.map((c) => c.id));
 const duplicate = CHARACTERS.find((c, i) => CHARACTERS.findIndex((o) => o.id === c.id) !== i);
 if (duplicate) throw new Error("duplicate id " + duplicate.id);
 const existing = JSON.parse(fs.readFileSync(catalogFile, "utf8")).filter((e: { id: string }) => !ids.has(e.id));
-const built = CHARACTERS.map((c) => {
+const built = targets.map((c) => {
   const r = buildCharacter(c);
   fs.writeFileSync(path.join(outDir, c.id + ".png"), r.png);
   const size = Math.round(r.png.length / 1024);
@@ -514,9 +620,9 @@ const built = CHARACTERS.map((c) => {
   );
   return r.entry;
 });
-fs.writeFileSync(catalogFile, JSON.stringify([...existing, ...built], null, 2) + "\n");
+fs.writeFileSync(catalogFile, JSON.stringify([...existing, ...built], null, 2)); // no final newline, as in main
 
-for (const pack of new Set(CHARACTERS.map((c) => c.pack))) {
+for (const pack of new Set(targets.map((c) => c.pack))) {
   const { license } = PACKS[pack],
     zip = open(pack).zip;
   if (!license || !zip) continue;

@@ -40,6 +40,12 @@ export const CHARACTER_GROUPS = [
       "mv-woman-warrior",
       "mv-man-adventurer",
       "mv-man-ninja",
+      "samurai-warrior",
+      "pirate-captain",
+      "mechanic",
+      "shadow-ninja",
+      "gentleman-spy",
+      "rpg-soldier",
     ],
   },
   {
