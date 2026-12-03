@@ -256,6 +256,8 @@ async function checkRules(
       streamsSeen,
       firstTime: linesEver === 0,
       heldBack,
+      level,
+      at: now,
     });
   } catch {
     // sendSentryPing doesn't throw; this keeps the count safe anyway
