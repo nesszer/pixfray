@@ -2,7 +2,7 @@
 
 Every image in `public/assets/` is listed below with its source, author and license. All 15 launch
 characters are by **Kenney Vleugels (Kenney.nl)**. The 24 characters added in v3 are by **Kenney** and by
-**pzUH** (OpenGameArt); v4 adds the turtle by **Sogomn** and 16 more by Kenney and pzUH; v5 adds 20 by **MoikMellah** (OpenGameArt); v6 adds 6 by **DezrasDragons** and **Chasersgaming** (OpenGameArt); v7 adds 6 by **drakzlin**, **ashuuya**, **ImogiaGames** and **Chasersgaming** (OpenGameArt), 88 in all. Everything is licensed **Creative Commons Zero 1.0 Universal (CC0-1.0)**:
+**pzUH** (OpenGameArt); v4 adds the turtle by **Sogomn** and 16 more by Kenney and pzUH; v5 adds 20 by **MoikMellah** (OpenGameArt); v6 adds 6 by **DezrasDragons** and **Chasersgaming** (OpenGameArt); v7 adds 6 by **drakzlin**, **ashuuya**, **ImogiaGames** and **Chasersgaming** (OpenGameArt); v8 adds 4 by **PixiVan** and **Segel** (OpenGameArt), 92 in all. Everything is licensed **Creative Commons Zero 1.0 Universal (CC0-1.0)**:
 https://creativecommons.org/publicdomain/zero/1.0/
 
 Attribution is optional under CC0; this project credits Kenney as a courtesy. The assets may be used
@@ -298,6 +298,33 @@ or fonts.
 | `pixel-james` | James | `pixel-james.png` | sheet-pixelchar03-james.png (8 x 16 tiles) | 48 x 96 | walk row 3 0-3; idle row 3 0; jump row 4 0-1; cheer row 4 0, row 5 0; attack row 5 0-2 | attack + ko (row 6 0, row 7 0) |
 | `pixel-frank` | Frank | `pixel-frank.png` | sheet-pixelchar-02.png (8 x 18 tiles) | 54 x 108 | walk row 3 0-3; idle row 3 0; jump row 4 0-1; cheer row 4 0, row 5 0; attack row 5 0-2 | attack + ko (row 6 1, row 7 0) |
 | `caveman` | Caveman | `caveman.png` | spr_caveman_0_1.png, 32 px action rows | 96 x 96 | walk 0-5; idle; jump jumping 0-3, falling; cheer falling, jumping 2; attack 0-3 | attack + ko (death 0-4) |
+
+## PixiVan and Segel on OpenGameArt (4 characters, added in v8)
+
+- Authors on OpenGameArt: PixiVan (1 character) and Segel (3); license CC0-1.0 (each page lists "License(s): CC0" alone,
+  checked 2026-12-04)
+- Pages: https://opengameart.org/content/knight-hero-platformer-animation-pack (PixiVan),
+  https://opengameart.org/content/samurai-character, https://opengameart.org/content/trainee-knight-character,
+  https://opengameart.org/content/adventurer-and-slime-game-sprites (Segel)
+- Files, fetched by `--download` and checked against the SHA-256 in the script, all under https://opengameart.org/sites/default/files/:
+  knight_hero_platfomer.zip, samurai1.zip, tffree1.zip, free_rpg_sprites.zip
+- Licence notices: `public/assets/OGA_PIXIVAN_LICENSE.txt` and `public/assets/OGA_SEGEL_LICENSE.txt` are written for this project
+  (the archives carry no CC0 statement; Segel's read-me files give only the author's name).
+- Hero Knight: the 22 x 24 strips (one row per action), read as tiles and scaled up 5x with nearest neighbour. Walk is the Walk
+  strip, jump is Jump tile 1, the ko is Hit Back tiles 1-5 (tile 0 is blank). No attack: the attack strips are 30 px tall.
+- Ronin, Trainee Knight and Sword Adventurer: full frames (595 x 483, 1250 x 1141, 1333 x 936) scaled down to 104 px tall. Walk
+  uses the run frames; jump is the first jump frame; attack is the first attack set (Ronin: Attack1; Trainee: no-effect
+  attack; Adventurer: Slash).
+- Not imported: Segel's Mini Boxing (no jump frame); Segel's Tiny Kitten, Cute Teddy Bear and Cute Polar Bear (front-facing
+  figures, not right-facing); Cethiel's Zombie - Fully Animated and Dragon - Fully Animated (no jump frame); the Slime in
+  Adventurer and Slime (no jump frame).
+
+| Catalog id | Label | File | Archive frames | Cell | Frames (in order) | Combat |
+|---|---|---|---|---|---|---|
+| `hero-knight` | Hero Knight | `hero-knight.png` | knight_hero_platfomer.zip, Knight Hero Platfomer strips (22 x 24) | 120 x 110 | walk 0-5; idle 0-4; jump 1; cheer jump 1, 2; ko 1-5 | ko frames; no attack |
+| `ronin` | Ronin | `ronin.png` | samurai1.zip, Samurai1 frames (595 x 483) | 128 x 72 | walk run 0-7; idle 0-9; jump 0; cheer jump 0, fall 0; attack Attack1 0-7; ko dead 0-7 | attack + ko |
+| `trainee-knight` | Trainee Knight | `trainee-knight.png` | tffree1.zip, Trainee Knight frames (1250 x 1141) | 126 x 75 | walk run 0-9; idle 0-11; jump 0; cheer jump 0, fall 0; attack no-effect 0-7; ko dead 0-7 | attack + ko |
+| `sword-adventurer` | Sword Adventurer | `sword-adventurer.png` | free_rpg_sprites.zip, Adventurer frames (1333 x 936) | 128 x 62 | walk run 0-9; idle 0-11; jump up 0; cheer up 0, fall 0; attack slash 0-7; ko dead 0-8 | attack + ko |
 
 ## Scene backdrops
 

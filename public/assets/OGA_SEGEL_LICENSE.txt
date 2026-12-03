@@ -1,0 +1,16 @@
+OpenGameArt packs by Segel - license record
+
+None of the archives of these packs carries a licence statement. Their read-me files give only the author's name
+("Segel2D"). This notice was written for this project (it is not a copy of a file from the archives). It records
+what the OpenGameArt pages showed when they were checked on 2026-12-04: author "Segel", License(s): CC0 on each page.
+
+License: Creative Commons Zero 1.0 Universal (CC0-1.0)
+https://creativecommons.org/publicdomain/zero/1.0/
+You may use, modify and redistribute these assets in personal and commercial projects. Credit is not
+required.
+
+Pages and the characters taken from them:
+
+  https://opengameart.org/content/samurai-character                       ronin
+  https://opengameart.org/content/trainee-knight-character               trainee-knight
+  https://opengameart.org/content/adventurer-and-slime-game-sprites      sword-adventurer

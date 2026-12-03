@@ -74,6 +74,10 @@ f4a9221088be4cf5235fe131778cbd11a5be812800991b86c3748668eae5ec08  oga_GentlemanS
 5350fa2883e8599438a990acac5d979ae124a3ecbb3ddefc2582605415a1c014  oga_sheet-pixelchar03-james.png
 1ea6b881553c6dfb0ca08c965b0065abd570e80448ff34ffbb0a6a83e9d8af3f  oga_sheet-pixelchar-02.png
 912bb7723297c10b94813fa5db44ed021148c3d1d83f220ced1cae544b188178  oga_spr_caveman_0_1.png
+44be2d4388e8655635a6f854304a40981bd89c9132691935a1d2e8f5ab76c24e  oga_knight_hero_platfomer.zip
+f7b19f54339214e935aa575a36cf98452e07805852e164c389bef2f975f86954  oga_samurai1.zip
+5b100f92dd678cb3b266d49768a9958d90929837990fb7723e143314658cd288  oga_tffree1.zip
+8a2449cfa2a9051424ff63f4d3ca11d05c0de885701a47dbde4c81e7d605421c  oga_free_rpg_sprites.zip
 `
     .trim()
     .split("\n")
@@ -163,6 +167,15 @@ const PACK_TABLE = {
   // Chasersgaming's labelled caveman sheet: one 32 px row per action, read as "auto" frames of each row's region.
   // Notice by hand: OGA_CHASERSGAMING_LICENSE.txt.
   "oga-caveman": oga("character-animations-caveman", "spr_caveman_0_1.png"),
+  // PixiVan's Knight Hero Platformer strips (CC0): one zip, 22 x 24 cells, one strip per action, read as tiles. No licence
+  // file in the archive; the notice is written by hand (public/assets/OGA_PIXIVAN_LICENSE.txt).
+  "oga-knight-hero": oga("knight-hero-platformer-animation-pack", "knight_hero_platfomer.zip", {
+    sheet: { w: 22, h: 24 },
+  }),
+  // Segel's OpenGameArt packs (CC0). No licence statement in the archives; notice by hand (public/assets/OGA_SEGEL_LICENSE.txt).
+  "oga-samurai-segel": oga("samurai-character", "samurai1.zip"),
+  "oga-trainee-knight": oga("trainee-knight-character", "tffree1.zip"),
+  "oga-rpg-adventurer": oga("adventurer-and-slime-game-sprites", "free_rpg_sprites.zip"),
 } satisfies Record<string, Pack>;
 type PackId = keyof typeof PACK_TABLE;
 const PACKS: Record<PackId, Pack> = PACK_TABLE;
@@ -373,6 +386,13 @@ const TROOPER = "Trooper/spr_trooper_";
 const trooper = (name: string, n: number): string[] =>
   range(0, n - 1).map((i) => `${TROOPER}${name}_strip${n}.png tile ${i}`);
 
+// Frame names for the PixiVan and Segel packs: `seq(dir, stem, list)` -> "dir/stem_003.png"; `sheetTiles(entry, list)` -> "entry tile n".
+const seq = (dir: string, stem: string, list: number[]): string[] =>
+  list.map((i) => `${dir}${stem}_${String(i).padStart(3, "0")}.png`);
+const sheetTiles = (entry: string, list: number[]): string[] => list.map((i) => `${entry} tile ${i}`);
+const TRAINEE = "TFFree1 Trainee Knight/PNG_/Trainee Knight/";
+const RPG = "Free RPG Sprites/PNG_/ADVENTURER/";
+
 const CHARACTERS: Character[] = [
   pz("oga-knight", "knight", "Knight", p("png/"), ["Walk", range(1, 10)], range(1, 10), 5, {
     attack: ["Attack", [1, 3, 5, 7, 9]],
@@ -566,6 +586,49 @@ const CHARACTERS: Character[] = [
     cheer: [...cave(6, [0]), ...cave(9, [2])],
     attack: cave(3, range(0, 3)),
     ko: cave(5, range(0, 4)),
+  }),
+  // PixiVan: the strips are 22 px per frame (tile 0 of Jump and of Hit Back is blank); walk the Walk strip, jump is Jump's second frame, no attack (the attack strips are
+  // 30 px tall, so they don't fit the sheet's cell).
+  char("oga-knight-hero", 10, { pixel: 5 }, "hero-knight", "Hero Knight", {
+    walk: sheetTiles("Knight Hero Platfomer/Walk.png", range(0, 5)),
+    idle: sheetTiles("Knight Hero Platfomer/Combat Ready Idle.png", range(0, 4)),
+    jump: sheetTiles("Knight Hero Platfomer/Jump.png", [1]),
+    cheer: sheetTiles("Knight Hero Platfomer/Jump.png", [1, 2]),
+    ko: sheetTiles("Knight Hero Platfomer/Hit Back.png", range(1, 5)),
+  }),
+  // Segel: full frames facing right; Run is the walk cycle.
+  char("oga-samurai-segel", 10, { height: 104 }, "ronin", "Ronin", {
+    walk: seq("Samurai1/02-Run/", "__Samurai1_Run", range(0, 7)),
+    idle: seq("Samurai1/01-Idle/", "__Samurai1_Idle", range(0, 9)),
+    jump: seq("Samurai1/05-Jump&Fall/", "__Samurai1_Jump", [0]),
+    cheer: [
+      ...seq("Samurai1/05-Jump&Fall/", "__Samurai1_Jump", [0]),
+      ...seq("Samurai1/05-Jump&Fall/", "__Samurai1_Fall", [0]),
+    ],
+    attack: seq("Samurai1/04-Attack/Attack1/", "__Samurai1_Attack1", range(0, 7)),
+    ko: seq("Samurai1/07-Dead/", "__Samurai1_Dead", range(0, 7)),
+  }),
+  char("oga-trainee-knight", 10, { height: 104 }, "trainee-knight", "Trainee Knight", {
+    walk: seq(TRAINEE + "02-Run/", "__TRAINEE_Run", range(0, 9)),
+    idle: seq(TRAINEE + "01-Idle/", "__TRAINEE_Idle", range(0, 11)),
+    jump: seq(TRAINEE + "05-Jump & Fall/", "__TRAINEE_Jump", [0]),
+    cheer: [
+      ...seq(TRAINEE + "05-Jump & Fall/", "__TRAINEE_Jump", [0]),
+      ...seq(TRAINEE + "05-Jump & Fall/", "__TRAINEE_Fall", [0]),
+    ],
+    attack: seq(TRAINEE + "03-Attack/No Effect/", "__TRAINEE_Attack", range(0, 7)),
+    ko: seq(TRAINEE + "07-Dead/", "__TRAINEE_Dead", range(0, 7)),
+  }),
+  char("oga-rpg-adventurer", 10, { height: 104 }, "sword-adventurer", "Sword Adventurer", {
+    walk: seq(RPG + "02-Run/", "FR_Adventurer_Run", range(0, 9)),
+    idle: seq(RPG + "01-Idle/Normal/", "FR_Adventurer_Idle", range(0, 11)),
+    jump: seq(RPG + "04-Jump&Fall/", "FR_Adventurer_JumpUp", [0]),
+    cheer: [
+      ...seq(RPG + "04-Jump&Fall/", "FR_Adventurer_JumpUp", [0]),
+      ...seq(RPG + "04-Jump&Fall/", "FR_Adventurer_JumpFall", [0]),
+    ],
+    attack: seq(RPG + "03-Slash/", "FR_Adventurer_Slash", range(0, 7)),
+    ko: seq(RPG + "07-Dead/", "FR_Adventurer_Dead", range(0, 8)),
   }),
 ];
 
