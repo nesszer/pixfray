@@ -2,7 +2,7 @@
 
 Every image in `public/assets/` is listed below with its source, author and license. All 15 launch
 characters are by **Kenney Vleugels (Kenney.nl)**. The 24 characters added in v3 are by **Kenney** and by
-**pzUH** (OpenGameArt); v4 adds the turtle by **Sogomn** and 16 more by Kenney and pzUH; v5 adds 20 by **MoikMellah** (OpenGameArt); v6 adds 6 by **DezrasDragons** and **Chasersgaming** (OpenGameArt); v7 adds 6 by **drakzlin**, **ashuuya**, **ImogiaGames** and **Chasersgaming** (OpenGameArt); v8 adds 4 by **PixiVan** and **Segel** (OpenGameArt); v9 adds 6 by **nemezes** and **software_atelier** (OpenGameArt); v10 adds 3 by **IvoryRed**, **Duckhive** and **This But Dragons** (itch.io), v11 adds 4 by **Segel**, **ruberboy** and **Duckhive** (OpenGameArt and itch.io); v12 adds 14 by **Cethiel**, **Duckhive** and **elesrech** (OpenGameArt and itch.io), 119 in all. Everything is licensed **Creative Commons Zero 1.0 Universal (CC0-1.0)**:
+**pzUH** (OpenGameArt); v4 adds the turtle by **Sogomn** and 16 more by Kenney and pzUH; v5 adds 20 by **MoikMellah** (OpenGameArt); v6 adds 6 by **DezrasDragons** and **Chasersgaming** (OpenGameArt); v7 adds 6 by **drakzlin**, **ashuuya**, **ImogiaGames** and **Chasersgaming** (OpenGameArt); v8 adds 4 by **PixiVan** and **Segel** (OpenGameArt); v9 adds 6 by **nemezes** and **software_atelier** (OpenGameArt); v10 adds 3 by **IvoryRed**, **Duckhive** and **This But Dragons** (itch.io), v11 adds 4 by **Segel**, **ruberboy** and **Duckhive** (OpenGameArt and itch.io); v12 adds 14 by **Cethiel**, **Duckhive** and **elesrech** (OpenGameArt and itch.io), v13 adds 6 by **SpriteCanvas** (itch.io, AI-generated), 125 in all. Everything is licensed **Creative Commons Zero 1.0 Universal (CC0-1.0)**:
 https://creativecommons.org/publicdomain/zero/1.0/
 
 Attribution is optional under CC0; this project credits Kenney as a courtesy. The assets may be used
@@ -459,3 +459,23 @@ Not imported (checked 2026-12-04):
 | `ruberboy-wizard` | Ruberboy Wizard | `ruberboy-wizard.png` | oga_ruberboy_magician.zip, magician sequences walk, idle, attack, die (about 300 x 470) | 122 x 107 | walk 0-24; idle 0-24; attack 0-12; ko die 0, 4 ... 36 | attack + ko |
 | `cow` | Cow | `cow.png` | itch-duckhive-cow.zip, Walk and Idle tiles (64 x 64) | 120 x 78 | walk 0-5; idle 0-5 | effects (no attack, no ko) |
 | `goose` | Goose | `goose.png` | itch-duckhive-goose.zip, Walk, Idle and Flap tiles (64 x 64) | 102 x 84 | walk 0-3; idle 0-1; jump (Flap) 0-3 | effects (no attack, no ko) |
+
+## SpriteCanvas (6 fighters, added in v13)
+
+- Swordsman and Moss Knight: https://spritecanvas.itch.io/free-cc0-fantasy-sprite-sheets (licence line CC0 1.0 Universal, free at $0, checked 2026-12-04).
+- Slime, Mushroom, Goblin and Golem: https://spritecanvas.itch.io/free-cc0-monster-sprites (same licence, free at $0, checked 2026-12-04).
+- AI disclosure: both pages say the art was generated with AI in SpriteCanvas ("AI Disclosure: AI Assisted"), and the archives' own LICENSE.txt says so too.
+- Notice: `public/assets/ITCH_SPRITECANVAS_LICENSE.txt`, the archive's LICENSE.txt copied byte-for-byte (the six folders' copies are identical).
+- Archives (SHA-256 pinned): itch-spritecanvas-fantasy-sheets.zip, itch-spritecanvas-monsters.zip. Saved from each page's $0 Download button.
+- Frames are read as uniform 8-column grids (`tile` mode), one cell size per character. The swordsman and Moss Knight face right. The four monsters face left in their art and are mirrored.
+- No monster has a jump strip, so their jump and cheer lists are empty and the overlay moves the sprite.
+- Not imported: Willyee's Dark Fantasy Pixel Pack (https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons). Its page says "Name your own price" with a $0 minimum and a CC0 licence line, but its $0 download is a JavaScript purchase flow that could not be completed in this run without an interactive browser approval. Skipped for this batch. SpriteCanvas' effects packs are not characters and are not used.
+
+| Catalog id | Label | File | Archive frames | Cell | Frames (in order) | Combat |
+|---|---|---|---|---|---|---|
+| `swordsman` | Swordsman | `swordsman.png` | swordsman-run, -idle, -jump, -attack (384 x 256) | 128 x 91 | walk 0-8 (run); idle 0-11; jump 4; cheer 4, 6 (jump); attack 0-7 | attack (no ko) |
+| `moss-knight` | Moss Knight | `moss-knight.png` | moss-knight-walk, -idle, -jump, -attack (256 x 256) | 110 x 112 | walk 0-7; idle 0-7; jump 3; cheer 2, 4 (jump); attack 0-7 | attack (no ko) |
+| `slime` | Slime | `slime.png` | monster-slime walk, idle, attack, death (178 x 164) | 128 x 79 | walk 0-11; idle 0-7; attack 0-11; ko death 0, 3 ... 15 | attack + ko |
+| `mushroom` | Mushroom | `mushroom.png` | monster-mushroom walk, idle, attack, death (221 x 156) | 128 x 82 | walk 0-11; idle 0-7; attack 0-11; ko death 0, 3 ... 15 | attack + ko |
+| `goblin` | Goblin | `goblin.png` | monster-goblin walk, idle, attack, death (298 x 291) | 128 x 110 | walk 0-11; idle 0-7; attack 0-11; ko death 0, 3 ... 15 | attack + ko |
+| `golem` | Golem | `golem.png` | monster-golem walk, idle, attack, death (288 x 301) | 126 x 123 | walk 0-11; idle 0-7; attack 0-11; ko death 0, 3 ... 15 | attack + ko |

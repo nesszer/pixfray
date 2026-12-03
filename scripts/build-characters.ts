@@ -95,6 +95,8 @@ a6bc5d94913c9b27049381dc26373de05a5e2fd4eaee67b12e531e9224812732  itch-duckhive-
 41f3bdcaa035636ca464da5fc388aa4ffb054ff676e00fe0af7f7d43b56f991b  oga_cethiel_zombie.zip
 76775e5876789a03168362ee343ff5672898e683f99d92b3af8bd9c784fad7b4  itch-duckhive-bunny.zip
 d46811ae40dea67cdae4715b04cfb0d2a162543d32c90c26588508e9b501a963  itch-elesrech-pixel-monsters.zip
+9373196b2ac3525a98fc29f210b7ccde715e001119f77af956461e0e1c6547e1  itch-spritecanvas-fantasy-sheets.zip
+4f2aaf5918adc64b7c7b5ecffe1dd41537d083fa57d1a236e0eb72a94ff3bba6  itch-spritecanvas-monsters.zip
 `
     .trim()
     .split("\n")
@@ -247,6 +249,57 @@ const PACK_TABLE = {
   "itch-elesrech-monsters": itch(
     "https://elesrech.itch.io/pixel-monsters-enemies-asset-pack",
     "itch-elesrech-pixel-monsters.zip",
+  ),
+  // SpriteCanvas (itch.io, CC0, free at $0; the art is AI-generated and the pages say so). Each archive holds one PNG per
+  // animation in a uniform 8-column grid, so each pack names its cell size and reads "<entry> tile <n>". The archive's own
+  // LICENSE.txt (identical in every folder) is copied byte-for-byte to ITCH_SPRITECANVAS_LICENSE.txt.
+  "itch-spritecanvas-swordsman": itch(
+    "https://spritecanvas.itch.io/free-cc0-fantasy-sprite-sheets",
+    "itch-spritecanvas-fantasy-sheets.zip",
+    {
+      sheet: { w: 384, h: 256 },
+      license: { entry: "swordsman/LICENSE.txt", out: "ITCH_SPRITECANVAS_LICENSE.txt" },
+    },
+  ),
+  "itch-spritecanvas-moss-knight": itch(
+    "https://spritecanvas.itch.io/free-cc0-fantasy-sprite-sheets",
+    "itch-spritecanvas-fantasy-sheets.zip",
+    {
+      sheet: { w: 256, h: 256 },
+      license: { entry: "moss-knight/LICENSE.txt", out: "ITCH_SPRITECANVAS_LICENSE.txt" },
+    },
+  ),
+  "itch-spritecanvas-slime": itch(
+    "https://spritecanvas.itch.io/free-cc0-monster-sprites",
+    "itch-spritecanvas-monsters.zip",
+    {
+      sheet: { w: 178, h: 164 },
+      license: { entry: "monster-slime/LICENSE.txt", out: "ITCH_SPRITECANVAS_LICENSE.txt" },
+    },
+  ),
+  "itch-spritecanvas-mushroom": itch(
+    "https://spritecanvas.itch.io/free-cc0-monster-sprites",
+    "itch-spritecanvas-monsters.zip",
+    {
+      sheet: { w: 221, h: 156 },
+      license: { entry: "monster-mushroom/LICENSE.txt", out: "ITCH_SPRITECANVAS_LICENSE.txt" },
+    },
+  ),
+  "itch-spritecanvas-goblin": itch(
+    "https://spritecanvas.itch.io/free-cc0-monster-sprites",
+    "itch-spritecanvas-monsters.zip",
+    {
+      sheet: { w: 298, h: 291 },
+      license: { entry: "monster-goblin/LICENSE.txt", out: "ITCH_SPRITECANVAS_LICENSE.txt" },
+    },
+  ),
+  "itch-spritecanvas-golem": itch(
+    "https://spritecanvas.itch.io/free-cc0-monster-sprites",
+    "itch-spritecanvas-monsters.zip",
+    {
+      sheet: { w: 288, h: 301 },
+      license: { entry: "monster-golem/LICENSE.txt", out: "ITCH_SPRITECANVAS_LICENSE.txt" },
+    },
   ),
 } satisfies Record<string, Pack>;
 type PackId = keyof typeof PACK_TABLE;
@@ -479,6 +532,35 @@ const pixelMonster = (strip: string, w: number, n: number): string[] =>
   range(0, n - 1).map((i) => `auto Pixel_Monsters&Enemies-Asset_Pack/${strip}@${(i * w) / n},0,${w / n},32#0.0`);
 // Sprites that face left in their art: the frames are mirrored (Character.flip).
 const faceRight = (c: Character): Character => ({ ...c, flip: true });
+// SpriteCanvas (itch.io, CC0, AI-generated). Frames are "tile <n>" in row-major order (8 per row). The swordsman and Moss Knight
+// face right; the four monsters face left in their art and are mirrored (faceRight). Monsters have no jump strip, so jump and cheer are empty.
+const scTiles = (entry: string, list: number[]): string[] => list.map((i) => `${entry} tile ${i}`);
+const scMonster = (pack: PackId, dir: string, id: string, label: string): Character =>
+  faceRight(
+    char(pack, 10, { height: 104 }, id, label, {
+      walk: scTiles(dir + "walk.png", range(0, 11)),
+      idle: scTiles(dir + "idle.png", range(0, 7)),
+      jump: [],
+      cheer: [],
+      attack: scTiles(dir + "attack.png", range(0, 11)),
+      ko: scTiles(dir + "death.png", [0, 3, 6, 9, 12, 15]),
+    }),
+  );
+const scSwordsman = char("itch-spritecanvas-swordsman", 12, { height: 104 }, "swordsman", "Swordsman", {
+  walk: scTiles("swordsman/swordsman-run.png", range(0, 8)),
+  idle: scTiles("swordsman/swordsman-idle.png", range(0, 11)),
+  jump: scTiles("swordsman/swordsman-jump.png", [4]),
+  cheer: scTiles("swordsman/swordsman-jump.png", [4, 6]),
+  attack: scTiles("swordsman/swordsman-attack.png", range(0, 7)),
+});
+const scMoss = char("itch-spritecanvas-moss-knight", 8, { height: 104 }, "moss-knight", "Moss Knight", {
+  walk: scTiles("moss-knight/moss-knight-walk.png", range(0, 7)),
+  idle: scTiles("moss-knight/moss-knight-idle.png", range(0, 7)),
+  jump: scTiles("moss-knight/moss-knight-jump.png", [3]),
+  cheer: scTiles("moss-knight/moss-knight-jump.png", [2, 4]),
+  attack: scTiles("moss-knight/moss-knight-attack.png", range(0, 7)),
+});
+
 const CHARACTERS: Character[] = [
   pz("oga-knight", "knight", "Knight", p("png/"), ["Walk", range(1, 10)], range(1, 10), 5, {
     attack: ["Attack", [1, 3, 5, 7, 9]],
@@ -943,6 +1025,12 @@ const CHARACTERS: Character[] = [
       cheer: [],
     }),
   ),
+  scSwordsman,
+  scMoss,
+  scMonster("itch-spritecanvas-slime", "monster-slime/monster-slime-", "slime", "Slime"),
+  scMonster("itch-spritecanvas-mushroom", "monster-mushroom/monster-mushroom-", "mushroom", "Mushroom"),
+  scMonster("itch-spritecanvas-goblin", "monster-goblin/monster-goblin-", "goblin", "Goblin"),
+  scMonster("itch-spritecanvas-golem", "monster-golem/monster-golem-", "golem", "Golem"),
 ];
 
 // ---------------------------------------------------------------- sources
