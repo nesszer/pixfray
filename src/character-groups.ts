@@ -52,6 +52,10 @@ export const CHARACTER_GROUPS = [
       "pixel-james",
       "pixel-frank",
       "caveman",
+      "hero-knight",
+      "ronin",
+      "trainee-knight",
+      "sword-adventurer",
     ],
   },
   {
