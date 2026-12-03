@@ -7,6 +7,11 @@
 //   node scripts/build-characters.ts --only <pack,...>   build only those packs (with --download, fetch only them);
 //                                                 every other catalog entry is left exactly as it is
 //
+// A frame is named one of four ways: a ZIP entry or file name; "<entry> tile <n>" on a pack with a uniform `sheet` grid;
+// "auto <entry>#<band>.<n>" for frame n of row band <band> on a sheet without a grid, found by its transparent gaps
+// (scripts/lib/sprite-slice.ts; "<entry>@x,y,w,h#..." slices only that region, and an empty <entry> is the pack file
+// itself); or "meta <entry>#<sprite>" for a sprite listed in a Unity <entry>.meta file.
+//
 // Needs only Node (zlib/crypto/fs); the PNG and ZIP handling lives in scripts/lib/. Re-running is deterministic: the
 // same archives always produce the same PNG bytes and the same JSON. The 15 launch characters (Kenney Platformer
 // Characters, Toon Characters, Platformer Art Deluxe aliens) are never touched; only ids listed in CHARACTERS below
@@ -17,6 +22,7 @@ import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import * as png from "./lib/png-io.ts";
 import { readZip, type Zip } from "./lib/zip-read.ts";
+import { keyTopLeft, sliceSheet, unityRects, type SliceOptions } from "./lib/sprite-slice.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const srcDir = path.resolve(process.env.ASSET_SRC || path.join(root, ".asset-src"));
@@ -171,6 +177,8 @@ type Character = Frames & {
   fps: number;
   scale: { height?: number; smooth?: number; pixel?: number };
   head?: Head;
+  // How "auto" frames are found (see sliceSheet); key "top-left" first makes the sheet's top-left colour transparent.
+  slice?: SliceOptions & { key?: "top-left" };
 };
 
 // scale: {height: px} fits the walk/idle height to px (area-average downscale), {smooth: n} integer bilinear upscale,
@@ -514,8 +522,9 @@ async function download() {
   }
 }
 
-// A pack's opened source: frame images by name, and the archive itself when it is a ZIP (for the license file).
-type Source = { image: (name: string) => png.Image; zip?: Zip };
+// A pack's opened source: frame images by name, whole decoded images by entry ("" for the pack file itself, cached),
+// and the archive itself when it is a ZIP (for the license file and .meta files).
+type Source = { image: (name: string) => png.Image; raw: (entry: string) => png.Image; zip?: Zip };
 const sources = new Map<PackId, Source>();
 function open(pack: PackId): Source {
   const { file, sheet } = PACKS[pack];
@@ -526,10 +535,17 @@ function open(pack: PackId): Source {
   const buf = fs.readFileSync(full);
   if (sha256(buf) !== SHA256.get(file))
     throw new Error(file + " sha256 " + sha256(buf) + " does not match the pinned " + SHA256.get(file));
+  const zip = file.endsWith(".zip") ? readZip(buf) : undefined;
+  const decoded = new Map<string, png.Image>();
+  const raw = (entry: string): png.Image => {
+    if (entry && !zip) throw new Error(file + " is not a ZIP: " + entry);
+    const img = decoded.get(entry) ?? png.decodePng(entry ? zip!.read(entry) : buf); // !: an entry name only comes with a ZIP
+    decoded.set(entry, img);
+    return img;
+  };
   let source: Source;
   if (sheet) {
     // A sheet is one file, or one ZIP entry: a frame is named "tile <n>" or "<entry> tile <n>" (n counts from the top left).
-    const zip = file.endsWith(".zip") ? readZip(buf) : undefined;
     const tile = (img: png.Image, n: number) => {
       const cols = img.width / sheet.w;
       return png.crop(img, { x: (n % cols) * sheet.w, y: Math.floor(n / cols) * sheet.h, ...sheet });
@@ -538,26 +554,71 @@ function open(pack: PackId): Source {
       image: (name) => {
         const m = /^(?:(.+) )?tile (\d+)$/.exec(name);
         if (!m) throw new Error("not a sheet frame: " + name);
-        const [, entry, n] = m;
-        if (entry && !zip) throw new Error(file + " is not a ZIP: " + name);
-        return tile(png.decodePng(entry ? zip!.read(entry) : buf), Number(n)); // !: an entry name only comes with a ZIP
+        const [, entry = "", n] = m;
+        return tile(raw(entry), Number(n));
       },
+      raw,
       ...(zip ? { zip } : {}),
     };
   } else {
-    const zip = readZip(buf);
-    source = { image: (name) => png.decodePng(zip.read(name)), zip };
+    // A ZIP's frames are its entries; a single image (with "auto" frames only) has none.
+    const image = (name: string) => {
+      if (!zip) throw new Error(file + " is not a ZIP: " + name);
+      return png.decodePng(zip.read(name));
+    };
+    source = { image, raw, ...(zip ? { zip } : {}) };
   }
   sources.set(pack, source);
   return source;
 }
 
+// A whole sheet for "auto" and "meta" frames, keyed when the character asks for it (cached per pack, entry and key).
+const sheets = new Map<string, png.Image>();
+function sheetOf(c: Character, entry: string): png.Image {
+  const id = c.pack + "|" + entry + "|" + (c.slice?.key ?? "");
+  const img =
+    sheets.get(id) ?? (c.slice?.key === "top-left" ? keyTopLeft : (i: png.Image) => i)(open(c.pack).raw(entry));
+  sheets.set(id, img);
+  return img;
+}
+// The frames sliceSheet finds on a sheet or a region of it, cached per sheet, region and options.
+const slices = new Map<string, png.Rect[][]>();
+// "auto <entry>[@x,y,w,h]#<band>.<n>" and "meta <entry>#<sprite>" frames (see the header); undefined for other names.
+function slicedFrame(c: Character, name: string): png.Image | undefined {
+  const auto = /^auto (.*?)(?:@(\d+),(\d+),(\d+),(\d+))?#(\d+)\.(\d+)$/.exec(name);
+  if (auto) {
+    const [, entry = "", x, y, w, h, band, n] = auto;
+    const full = sheetOf(c, entry);
+    const sheet = x ? png.crop(full, { x: Number(x), y: Number(y), w: Number(w), h: Number(h) }) : full;
+    const id = [c.pack, entry, x, y, w, h, JSON.stringify(c.slice ?? {})].join("|");
+    const bands = slices.get(id) ?? sliceSheet(sheet, c.slice);
+    slices.set(id, bands);
+    const rect = bands[Number(band)]?.[Number(n)];
+    if (!rect)
+      throw new Error(
+        `${c.id}: ${name}: the sheet has ${bands.length} bands of ${bands.map((b) => b.length).join(", ")} frames`,
+      );
+    return png.crop(sheet, rect);
+  }
+  const meta = /^meta (.+)#(.+)$/.exec(name);
+  if (meta) {
+    const [, entry = "", sprite = ""] = meta;
+    const zip = open(c.pack).zip;
+    if (!zip) throw new Error(c.id + ": " + name + ": the pack is not a ZIP");
+    const sheet = sheetOf(c, entry);
+    const rect = unityRects(zip.read(entry + ".meta").toString("utf8"), sheet.height).get(sprite);
+    if (!rect) throw new Error(c.id + ": " + name + ": no such sprite in " + entry + ".meta");
+    return png.crop(sheet, rect);
+  }
+  return undefined;
+}
+
 // One source frame: its canvas size, the bounds of its opaque pixels and the decoded image.
 type Frame = { canvas: { w: number; h: number }; box: png.Rect; img: png.Image };
-function loadFrame(pack: PackId, name: string): Frame {
-  const img = open(pack).image(name);
+function loadFrame(c: Character, name: string): Frame {
+  const img = slicedFrame(c, name) ?? open(c.pack).image(name);
   const box = png.alphaBounds(img);
-  if (!box) throw new Error(pack + ": " + name + " is empty");
+  if (!box) throw new Error(c.pack + ": " + name + " is empty");
   return { canvas: { w: img.width, h: img.height }, box, img };
 }
 
@@ -567,7 +628,7 @@ const JSON_ORDER = ["idle", "walk", "jump", "cheer", "attack", "ko"] as const; /
 
 function buildCharacter(c: Character) {
   const order = [...new Set(ATLAS_ORDER.flatMap((r) => c[r] ?? []))]; // unique source files, in atlas order
-  const frames = new Map<string, Frame>(order.map((f) => [f, loadFrame(c.pack, f)]));
+  const frames = new Map<string, Frame>(order.map((f) => [f, loadFrame(c, f)]));
   // !: order holds every walk and idle file and frames has an entry for each; walk is never empty, so base[0] exists
   const base = [...c.walk, ...c.idle].map((f) => frames.get(f)!);
   const first = base[0]!; // !: walk is never empty
