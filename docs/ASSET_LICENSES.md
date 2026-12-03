@@ -2,7 +2,7 @@
 
 Every image in `public/assets/` is listed below with its source, author and license. All 15 launch
 characters are by **Kenney Vleugels (Kenney.nl)**. The 24 characters added in v3 are by **Kenney** and by
-**pzUH** (OpenGameArt); v4 adds the turtle by **Sogomn** and 16 more by Kenney and pzUH; v5 adds 27 by **MoikMellah** (OpenGameArt), 83 in all. Everything is licensed **Creative Commons Zero 1.0 Universal (CC0-1.0)**:
+**pzUH** (OpenGameArt); v4 adds the turtle by **Sogomn** and 16 more by Kenney and pzUH; v5 adds 20 by **MoikMellah** (OpenGameArt), 76 in all. Everything is licensed **Creative Commons Zero 1.0 Universal (CC0-1.0)**:
 https://creativecommons.org/publicdomain/zero/1.0/
 
 Attribution is optional under CC0; this project credits Kenney as a courtesy. The assets may be used
@@ -167,7 +167,7 @@ repeatable.
 |---|---|---|---|---|---|---|---|
 | `turtle` | Turtle | `turtle.png` | https://opengameart.org/content/animated-turtle | https://opengameart.org/sites/default/files/turtle_4.png | 112 x 56 | 4 / 1 / none / none | effects |
 
-## MV Platformer by MoikMellah on OpenGameArt (27 characters, added in v5)
+## MV Platformer by MoikMellah on OpenGameArt (20 characters, added in v5)
 
 - Author: MoikMellah (OpenGameArt); license CC0-1.0 (each page lists "License(s): CC0", checked 2026-12-04)
 - Pages: https://opengameart.org/content/mv-platformer-female-32x64 (female), https://opengameart.org/content/mv-platformer-male-32x64 (male),
@@ -183,19 +183,12 @@ repeatable.
 
 | Catalog id | Label | File | Archive frame | Cell | Frames (row,column) | Combat |
 |---|---|---|---|---|---|---|
-| `mv-woman-dark` | MV Woman (Dark) | `mv-woman-dark.png` | mvHumanWoman/base/base_dark.png | 64 x 128 | walk 0,1-6; idle 0,0; jump 1,8; cheer 1,7 and 1,9; attack 2,4-6; ko 5,1 / 5,2 / 5,4 | attack + ko frames |
-| `mv-woman-light` | MV Woman (Light) | `mv-woman-light.png` | mvHumanWoman/base/base_light.png | 64 x 128 | walk 0,1-6; idle 0,0; jump 1,8; cheer 1,7 and 1,9; attack 2,4-6; ko 5,1 / 5,2 / 5,4 | attack + ko frames |
-| `mv-woman-medium` | MV Woman (Medium) | `mv-woman-medium.png` | mvHumanWoman/base/base_medium.png | 64 x 128 | walk 0,1-6; idle 0,0; jump 1,8; cheer 1,7 and 1,9; attack 2,4-6; ko 5,1 / 5,2 / 5,4 | attack + ko frames |
-| `mv-woman-pale` | MV Woman (Pale) | `mv-woman-pale.png` | mvHumanWoman/base/base_pale.png | 64 x 128 | walk 0,1-6; idle 0,0; jump 1,8; cheer 1,7 and 1,9; attack 2,4-6; ko 5,1 / 5,2 / 5,4 | attack + ko frames |
 | `mv-woman-cleric` | MV Woman Cleric | `mv-woman-cleric.png` | mvHumanWoman/full/cleric.png | 64 x 128 | walk 0,1-6; idle 0,0; jump 1,8; cheer 1,7 and 1,9; attack 2,4-6; ko 5,1 / 5,2 / 5,4 | attack + ko frames |
 | `mv-woman-knight` | MV Woman Knight | `mv-woman-knight.png` | mvHumanWoman/full/knight.png | 64 x 128 | walk 0,1-6; idle 0,0; jump 1,8; cheer 1,7 and 1,9; attack 2,4-6; ko 5,1 / 5,2 / 5,4 | attack + ko frames |
 | `mv-woman-mage` | MV Woman Mage | `mv-woman-mage.png` | mvHumanWoman/full/mage.png | 64 x 128 | walk 0,1-6; idle 0,0; jump 1,8; cheer 1,7 and 1,9; attack 2,4-6; ko 5,1 / 5,2 / 5,4 | attack + ko frames |
 | `mv-woman-ninja` | MV Woman Ninja | `mv-woman-ninja.png` | mvHumanWoman/full/ninja.png | 64 x 128 | walk 0,1-6; idle 0,0; jump 1,8; cheer 1,7 and 1,9; attack 2,4-6; ko 5,1 / 5,2 / 5,4 | attack + ko frames |
 | `mv-woman-thief` | MV Woman Thief | `mv-woman-thief.png` | mvHumanWoman/full/thief.png | 64 x 128 | walk 0,1-6; idle 0,0; jump 1,8; cheer 1,7 and 1,9; attack 2,4-6; ko 5,1 / 5,2 / 5,4 | attack + ko frames |
 | `mv-woman-warrior` | MV Woman Warrior | `mv-woman-warrior.png` | mvHumanWoman/full/warrior.png | 64 x 128 | walk 0,1-6; idle 0,0; jump 1,8; cheer 1,7 and 1,9; attack 2,4-6; ko 5,1 / 5,2 / 5,4 | attack + ko frames |
-| `mv-man-dark` | MV Man (Dark) | `mv-man-dark.png` | maleBase/base/base_dark.png | 64 x 128 | walk 0,1-6; idle 0,0; jump 1,8; cheer 1,7 and 1,9; attack 2,4-6; ko 5,1 / 5,2 / 5,4 | attack + ko frames |
-| `mv-man-light` | MV Man (Light) | `mv-man-light.png` | maleBase/base/base_light.png | 64 x 128 | walk 0,1-6; idle 0,0; jump 1,8; cheer 1,7 and 1,9; attack 2,4-6; ko 5,1 / 5,2 / 5,4 | attack + ko frames |
-| `mv-man-undead` | MV Man (Undead) | `mv-man-undead.png` | maleBase/base/base_undead.png | 64 x 128 | walk 0,1-6; idle 0,0; jump 1,8; cheer 1,7 and 1,9; attack 2,4-6; ko 5,1 / 5,2 / 5,4 | attack + ko frames |
 | `mv-man-adventurer` | MV Man Adventurer | `mv-man-adventurer.png` | maleBase/full/advnt_full.png | 64 x 128 | walk 0,1-6; idle 0,0; jump 1,8; cheer 1,7 and 1,9; attack 2,4-6; ko 5,1 / 5,2 / 5,4 | attack + ko frames |
 | `mv-man-ninja` | MV Man Ninja | `mv-man-ninja.png` | maleBase/full/ninja_full.png | 64 x 128 | walk 0,1-6; idle 0,0; jump 1,8; cheer 1,7 and 1,9; attack 2,4-6; ko 5,1 / 5,2 / 5,4 | attack + ko frames |
 | `mv-skeleton` | MV Skeleton | `mv-skeleton.png` | skeletonBase.png | 64 x 128 | walk 0,1-6; idle 0,0; jump 1,8; cheer 1,7 and 1,9; attack 2,4-6; ko 5,1 / 5,2 / 5,4 | attack + ko frames |
