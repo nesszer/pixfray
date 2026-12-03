@@ -46,8 +46,12 @@ export const CHARACTER_GROUPS = [
       "shadow-ninja",
       "gentleman-spy",
       "rpg-soldier",
-      "stick-figure",
       "space-soldier",
+      "chibi-ninja",
+      "pixel-onur",
+      "pixel-james",
+      "pixel-frank",
+      "caveman",
     ],
   },
   {

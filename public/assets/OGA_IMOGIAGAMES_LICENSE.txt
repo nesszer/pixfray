@@ -1,0 +1,18 @@
+OpenGameArt sheets by ImogiaGames - license record
+
+Each of these characters is a single sprite sheet with no license file. This notice was written for this project
+(it is not a copy of a file from the pages). It records what the OpenGameArt page showed when it was checked
+on 2026-12-04: author "ImogiaGames", License(s): CC0.
+The pages describe each character as a remix of the CC0 work "Random Pixel Characters" by Frozenen
+(https://opengameart.org/content/random-pixel-characters-0).
+
+License: Creative Commons Zero 1.0 Universal (CC0-1.0)
+https://creativecommons.org/publicdomain/zero/1.0/
+You may use, modify and redistribute these assets in personal and commercial projects. Credit is not
+required.
+
+Pages, the sheet each one links and the character taken from it (side walk, jump, attack, hit and death):
+
+  https://opengameart.org/content/pixel-character-01-onur     sheet-pixelchar-01.png         pixel-onur
+  https://opengameart.org/content/pixel-character-02-james    sheet-pixelchar03-james.png    pixel-james
+  https://opengameart.org/content/pixel-character-03-frank    sheet-pixelchar-02.png         pixel-frank

@@ -68,8 +68,12 @@ a1e8141ab90b784b0c9f210086b5abab0990dd386257d4a00485a813dcfc0fc2  oga_Mechanic.z
 11ae22a1a867f02aa9ca30a6b128a1006bb398d0c86a573741b14d4e3c29f307  oga_Ninja.zip
 f4a9221088be4cf5235fe131778cbd11a5be812800991b86c3748668eae5ec08  oga_GentlemanSpy.zip
 49597205f75ca24f53c98029db023fbbffdc0db49657a1db6fcb6e7790049e21  oga_SMSRPGSoldier.zip
-d699cdfc343826738826a71082cf9cda713c15235dd04b6f68f0134d6d51bea5  oga_stick_figure_character_sprites_2d.zip
 1351fd949523e4b8d051efdb8d3db287ac29e0071b3562d9538b3e8aaa54aa85  oga_trooper_stripes_all.zip
+97db9c3f79ae255950a317e4eb8f47aa972367ad2968dbbae3bcb44f8674c38a  oga_ashuuya_chibi-ninja-2d.zip
+12b2b94d82e8dea5ade7a9647c5a3fdbfbd0095ed3d10614db6cc67eb8aecafd  oga_sheet-pixelchar-01.png
+5350fa2883e8599438a990acac5d979ae124a3ecbb3ddefc2582605415a1c014  oga_sheet-pixelchar03-james.png
+1ea6b881553c6dfb0ca08c965b0065abd570e80448ff34ffbb0a6a83e9d8af3f  oga_sheet-pixelchar-02.png
+912bb7723297c10b94813fa5db44ed021148c3d1d83f220ced1cae544b188178  oga_spr_caveman_0_1.png
 `
     .trim()
     .split("\n")
@@ -143,13 +147,22 @@ const PACK_TABLE = {
     url: OGA + "SMS%20RPG%20Soldier%20FREE%20Files.zip",
     sheet: { w: 16, h: 24 },
   }),
-  // OpenGameArt packs by rgsdev and drakzlin (CC0). rgsdev's archive carries its own License.txt (copied byte-for-byte);
-  // drakzlin's archive has none, so its CC0 statement is recorded in public/assets/OGA_DRAKZLIN_LICENSE.txt (by hand).
-  "oga-stick-figure": oga("animated-stick-figure-character-2d-free-cc0", "stick_figure_character_sprites_2d.zip", {
-    license: { entry: "Stick Figure Character Sprites 2D/License.txt", out: "OGA_RGSDEV_LICENSE.txt" },
-  }),
+  // OpenGameArt pack by drakzlin (CC0). The archive has no licence file, so its CC0 statement is recorded in
+  // public/assets/OGA_DRAKZLIN_LICENSE.txt (by hand).
   // A 32 x 32 sprite sheet, one strip per action in the archive's Trooper folder: frames are "<entry> tile <n>".
   "oga-space-soldier": oga("space-soldier-sprite-sheet-32x32", "trooper_stripes_all.zip", { sheet: { w: 32, h: 32 } }),
+  // ashuuya's archive holds one sheet per action, each an even row of touching frames, read as "auto" frames of one cell
+  // region each; no licence file (notice by hand: OGA_ASHUUYA_LICENSE.txt).
+  "oga-chibi-ninja": oga("2d-chibi-ninja-8-actions", "ashuuya_chibi-ninja-2d.zip"),
+  // ImogiaGames single sheets: 8 px wide cells whose sprites touch, so they are read as tiles (8 x 16; Frank's 8 x 18).
+  // The file names don't follow the page numbers: page 02 James is sheet-pixelchar03-james.png, page 03 Frank is
+  // sheet-pixelchar-02.png. Notice by hand: OGA_IMOGIAGAMES_LICENSE.txt.
+  "oga-pixel-onur": oga("pixel-character-01-onur", "sheet-pixelchar-01.png", { sheet: { w: 8, h: 16 } }),
+  "oga-pixel-james": oga("pixel-character-02-james", "sheet-pixelchar03-james.png", { sheet: { w: 8, h: 16 } }),
+  "oga-pixel-frank": oga("pixel-character-03-frank", "sheet-pixelchar-02.png", { sheet: { w: 8, h: 18 } }),
+  // Chasersgaming's labelled caveman sheet: one 32 px row per action, read as "auto" frames of each row's region.
+  // Notice by hand: OGA_CHASERSGAMING_LICENSE.txt.
+  "oga-caveman": oga("character-animations-caveman", "spr_caveman_0_1.png"),
 } satisfies Record<string, Pack>;
 type PackId = keyof typeof PACK_TABLE;
 const PACKS: Record<PackId, Pack> = PACK_TABLE;
@@ -316,9 +329,45 @@ const dezFighter = (
 const SOLDIER = "SMS RPG Soldier FREE Files/";
 const soldierTiles = (entry: string, n: number): string[] => range(0, n - 1).map((i) => `${SOLDIER}${entry} tile ${i}`);
 
-const SF = "Stick Figure Character Sprites 2D/Fighter sprites/";
-const sf = (name: string, list: number[]): string[] =>
-  list.map((i) => `${SF}fighter_${name}_${String(i).padStart(4, "0")}.png`);
+// ashuuya's chibi ninja: frame i of an action sheet whose frames are w x h cells in one row.
+const ninja =
+  (sheet: string, w: number, h: number) =>
+  (list: number[]): string[] =>
+    list.map((i) => `auto ${sheet}_spritesheet.png@${i * w},0,${w},${h}#0.0`);
+// ImogiaGames sheets: row r, column c of an 8-column tile grid.
+const imogia = (cells: [number, number][]): string[] => cells.map(([r, c]) => "tile " + (r * 8 + c));
+// hit: the column of row 6 that shows the figure (Frank's row starts with the skeleton flash).
+const imogiaFighter = (pack: PackId, id: string, label: string, hit = 0): Character =>
+  char(pack, 8, { pixel: 6 }, id, label, {
+    walk: imogia([
+      [3, 0],
+      [3, 1],
+      [3, 2],
+      [3, 3],
+    ]),
+    idle: imogia([[3, 0]]),
+    jump: imogia([
+      [4, 0],
+      [4, 1],
+    ]),
+    cheer: imogia([
+      [4, 0],
+      [5, 0],
+    ]),
+    attack: imogia([
+      [5, 0],
+      [5, 1],
+      [5, 2],
+    ]),
+    ko: imogia([
+      [6, hit],
+      [7, 0],
+    ]),
+  });
+// Chasersgaming caveman: frame n of the 32 px row r (the row's label text comes after its frames). From row 1 on, the
+// figures sit 1 px lower than the 32 px grid (y 33-64, 65-96, ...), so those regions start 1 px lower.
+const cave = (r: number, list: number[]): string[] =>
+  list.map((n) => `auto @0,${r * 32 + (r > 0 ? 1 : 0)},256,32#0.${n}`);
 const TROOPER = "Trooper/spr_trooper_";
 // Each strip holds as many 32 x 32 frames as its name says (walk, jump, attack: 8; idle, killed: 4).
 const trooper = (name: string, n: number): string[] =>
@@ -486,15 +535,6 @@ const CHARACTERS: Character[] = [
     ],
     ko: soldierTiles("HIT HURT single frames/SMS_Soldier_HITHURT_EAST.png", 1),
   }),
-  // rgsdev's Fighter set (512 x 512 frames, facing right). Walk 9-16, idle 1-8, jump 43-47, death 52-61, combo 64-82.
-  char("oga-stick-figure", 10, { height: 104 }, "stick-figure", "Stick Fighter", {
-    walk: sf("walk", range(9, 16)),
-    idle: sf("Idle", range(1, 8)),
-    jump: sf("jump", range(43, 47)),
-    cheer: sf("jump", [43, 45]),
-    attack: sf("combo", range(64, 82)),
-    ko: sf("death", range(52, 61)),
-  }),
   // drakzlin's trooper strips (32 x 32 cells, facing right): walk 8, idle 4, jump 8, attack 8, killed 4.
   char("oga-space-soldier", 10, { pixel: 4 }, "space-soldier", "Space Soldier", {
     walk: trooper("walk", 8),
@@ -503,6 +543,29 @@ const CHARACTERS: Character[] = [
     cheer: [trooper("jump", 8)[0]!, trooper("jump", 8)[4]!],
     attack: trooper("attack", 8),
     ko: trooper("killed", 4),
+  }),
+  // ashuuya's chibi ninja (3/4 view, facing right): run 6 frames of 79 px, idle 2 of 64, jump and fall 67, sword 8 of 86.
+  // The walk sheet faces the viewer, so walk uses run; hurt and death frames overlap unevenly, so there is no ko. The
+  // other sword frames reach across their cell edges, so only 0, 1 and 5 are used.
+  char("oga-chibi-ninja", 10, { height: 104 }, "chibi-ninja", "Chibi Ninja", {
+    walk: ninja("run", 79, 124)(range(0, 5)),
+    idle: ninja("idle", 64, 124)([0, 1]),
+    jump: ninja("jumpfall", 67, 123)([0, 1]),
+    cheer: ninja("jumpfall", 67, 123)([0, 1]),
+    attack: ninja("attack-sword", 86, 124)([0, 1, 5]),
+  }),
+  // ImogiaGames: row 3 walk side, 4 jump and fall, 5 attack, 6 hit, 7 death.
+  imogiaFighter("oga-pixel-onur", "pixel-onur", "Onur"),
+  imogiaFighter("oga-pixel-james", "pixel-james", "James"),
+  imogiaFighter("oga-pixel-frank", "pixel-frank", "Frank", 1),
+  // Chasersgaming caveman rows: 0 walk, 2 idle, 3 attack, 5 death, 6 falling (arms up), 9 jumping.
+  char("oga-caveman", 8, { pixel: 3 }, "caveman", "Caveman", {
+    walk: cave(0, range(0, 5)),
+    idle: cave(2, [0]),
+    jump: [...cave(9, range(0, 3)), ...cave(6, [0])],
+    cheer: [...cave(6, [0]), ...cave(9, [2])],
+    attack: cave(3, range(0, 3)),
+    ko: cave(5, range(0, 4)),
   }),
 ];
 
