@@ -63,6 +63,8 @@ export const CHARACTER_GROUPS = [
       "margery",
       "archer",
       "super-clown-bro",
+      "segel-mini-boxing",
+      "ruberboy-wizard",
     ],
   },
   {
@@ -70,6 +72,8 @@ export const CHARACTER_GROUPS = [
     label: "Animals",
     ids: [
       "cat",
+      "cow",
+      "goose",
       "dog",
       "dino",
       "bunny-brown",

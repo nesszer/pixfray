@@ -2,7 +2,7 @@
 
 Every image in `public/assets/` is listed below with its source, author and license. All 15 launch
 characters are by **Kenney Vleugels (Kenney.nl)**. The 24 characters added in v3 are by **Kenney** and by
-**pzUH** (OpenGameArt); v4 adds the turtle by **Sogomn** and 16 more by Kenney and pzUH; v5 adds 20 by **MoikMellah** (OpenGameArt); v6 adds 6 by **DezrasDragons** and **Chasersgaming** (OpenGameArt); v7 adds 6 by **drakzlin**, **ashuuya**, **ImogiaGames** and **Chasersgaming** (OpenGameArt); v8 adds 4 by **PixiVan** and **Segel** (OpenGameArt); v9 adds 6 by **nemezes** and **software_atelier** (OpenGameArt); v10 adds 3 by **IvoryRed**, **Duckhive** and **This But Dragons** (itch.io), 101 in all. Everything is licensed **Creative Commons Zero 1.0 Universal (CC0-1.0)**:
+**pzUH** (OpenGameArt); v4 adds the turtle by **Sogomn** and 16 more by Kenney and pzUH; v5 adds 20 by **MoikMellah** (OpenGameArt); v6 adds 6 by **DezrasDragons** and **Chasersgaming** (OpenGameArt); v7 adds 6 by **drakzlin**, **ashuuya**, **ImogiaGames** and **Chasersgaming** (OpenGameArt); v8 adds 4 by **PixiVan** and **Segel** (OpenGameArt); v9 adds 6 by **nemezes** and **software_atelier** (OpenGameArt); v10 adds 3 by **IvoryRed**, **Duckhive** and **This But Dragons** (itch.io), v11 adds 4 by **Segel**, **ruberboy** and **Duckhive** (OpenGameArt and itch.io), 105 in all. Everything is licensed **Creative Commons Zero 1.0 Universal (CC0-1.0)**:
 https://creativecommons.org/publicdomain/zero/1.0/
 
 Attribution is optional under CC0; this project credits Kenney as a courtesy. The assets may be used
@@ -382,11 +382,11 @@ or fonts.
 | `crypt-spider` | Crypt Spider | `crypt-spider.png` | Crypt Enemy Sprites zip, Spider Move, Idle, Jump (24 x 24) | 110 x 70 | walk 0-4; idle 0-2; jump 0; cheer jump 0, 5 | effects (no attack, no ko) |
 
 Not imported (checked 2026-12-04):
-- Duckhive's Cow, Bunny, Squirrel and Goose: walk, idle and run loops only, no jump frame (the goose's Flap is a wings-up loop in place).
+- Duckhive's Bunny and Squirrel: see v11 below (Cow and Goose were imported in v11).
 - This But Dragons' Platformer Explorer: its walk and jump sheets are 32 px tall and its idle and attack sheets 28 px, so one cell
   size would cut the feet.
 - This But Dragons' Mummy and Bat in the crypt pack: no jump frame.
-- elesrech's 20 Pixel Monsters & Enemies: walk and idle loops only, no jump frame.
+- elesrech's 20 Pixel Monsters & Enemies: see v11 below.
 - Stealthix's Animated Monsters on OpenGameArt: three unlabelled rows of 39-40 frames; no jump frame could be identified.
 - Dead Revolver's Pixel Prototype Player Sprites: minimum price $9.99, skipped.
 
@@ -401,3 +401,21 @@ Not imported (checked 2026-12-04):
 
 - Files: `public/favicon.svg`, `public/favicon.ico`, `public/apple-touch-icon.png`
 - A five-pip die face drawn for this project (no third-party artwork), same license as the code.
+
+## Segel, ruberboy and Duckhive (4 characters, added in v11)
+
+- Segel, Mini Boxing Character: https://opengameart.org/content/mini-boxing-character (CC0 alone on the page, checked 2026-12-04).
+  The archive's ReadMe links to a paid full pack; the free Lite frames used here are the ones on the OpenGameArt page. Notice: `public/assets/OGA_SEGEL_LICENSE.txt`.
+- ruberboy, Wizard (animated): https://opengameart.org/content/wizard-characteranimated (CC0 alone). Notice: `public/assets/OGA_RUBERBOY_LICENSE.txt` (written by hand).
+- Duckhive, Cow and Goose: https://duckhive.itch.io/cow and https://duckhive.itch.io/goose (licence line CC0, free download). Notice: `public/assets/ITCH_DUCKHIVE_LICENSE.txt`.
+- Archives (SHA-256 pinned): oga_segel_mini-boxing.zip (MiniBoxing.zip), oga_ruberboy_magician.zip (magician_v1.0.zip), itch-duckhive-cow.zip, itch-duckhive-goose.zip.
+- None of the four has a jump or cheer frame. Their catalog entries leave those lists out, and the overlay moves the sprite instead.
+- The goose is at pixel 3: the flap's wings make pixel 4 136 px wide. The cow is at pixel 6 and 78 px tall, because its art is 20 px wide and pixel 7 would overflow 128 px.
+- Not imported (checked 2026-12-04): Cethiel's Zombie (the 8192 px atlas is 21 cells of 384 x 288, not a grid the build reads; skipped for now), Cethiel's Dragon (faces left), Segel's Adventurer Slime (front-facing), Chasersgaming's NES Pirate (front or three-quarter), This But Dragons' Mummy and Bat (front-facing), Duckhive's Bunny (faces left) and Squirrel (silhouette changes between frames), elesrech's 20 Pixel Monsters & Enemies (every monster faces left, or has no walk loop).
+
+| Catalog id | Label | File | Archive frames | Cell | Frames (in order) | Combat |
+|---|---|---|---|---|---|---|
+| `segel-mini-boxing` | Mini Boxer | `segel-mini-boxing.png` | oga_segel_mini-boxing.zip, MiniBoxingSpriteLite Walk, Idle, PunchRight, KO (499 x 489) | 128 x 84 | walk 0-9; idle 0-9; attack 0-5; ko 0-9 | attack + ko |
+| `ruberboy-wizard` | Ruberboy Wizard | `ruberboy-wizard.png` | oga_ruberboy_magician.zip, magician sequences walk, idle, attack, die (about 300 x 470) | 122 x 107 | walk 0-24; idle 0-24; attack 0-12; ko die 0, 4 ... 36 | attack + ko |
+| `cow` | Cow | `cow.png` | itch-duckhive-cow.zip, Walk and Idle tiles (64 x 64) | 120 x 78 | walk 0-5; idle 0-5 | effects (no attack, no ko) |
+| `goose` | Goose | `goose.png` | itch-duckhive-goose.zip, Walk, Idle and Flap tiles (64 x 64) | 102 x 84 | walk 0-3; idle 0-1; jump (Flap) 0-3 | effects (no attack, no ko) |

@@ -1,0 +1,14 @@
+OpenGameArt pack by ruberboy - license record
+
+The archive of this pack carries no licence statement and no read-me with a licence. This notice was written for this project
+(it is not a copy of a file from the archive). It records what the OpenGameArt page showed when it was checked on
+2026-12-04: author "ruberboy", License(s): CC0 alone.
+
+License: Creative Commons Zero 1.0 Universal (CC0-1.0)
+https://creativecommons.org/publicdomain/zero/1.0/
+You may use, modify and redistribute these assets in personal and commercial projects. Credit is not
+required.
+
+Page and the character taken from it:
+
+  https://opengameart.org/content/wizard-characteranimated               ruberboy-wizard

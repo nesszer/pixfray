@@ -87,6 +87,10 @@ c700759ccc895a72b4414962648e7c76834bffc2cbbf87fb48fb88ca76934896  oga_Margery_Li
 840add7aa57b7204a8b56733d606d1c369e49769bf3080f84ebb44e2f999e031  itch-ivoryred-the-archer.zip
 bc2af9c2b68844e42dff586ece7768c6dcf4090076f9e07c3b14aa198e2a7307  itch-duckhive-super-clown-bro.zip
 a93bf6133df0549f86fb228049eeaf604e251b59c8f55bdc73445b0a000aa428  itch-thisbutdragons-crypt-enemy-assets.zip
+526fe7fe2950e799321182caa11c3de7279296e5df8b43b2be04e13417c4f2cf  oga_segel_mini-boxing.zip
+f41b4b8bf0f1ee5637081f39b3ff5788c36422d4ec21d200baa88159df80daa9  oga_ruberboy_magician.zip
+a6bc5d94913c9b27049381dc26373de05a5e2fd4eaee67b12e531e9224812732  itch-duckhive-cow.zip
+77a1d609c5314e615668858ecd7f29997c1aaff9357f4c253a7180ee49477fca  itch-duckhive-goose.zip
 `
     .trim()
     .split("\n")
@@ -216,6 +220,13 @@ const PACK_TABLE = {
     "itch-thisbutdragons-crypt-enemy-assets.zip",
     { sheet: { w: 24, h: 24 } },
   ),
+  // Segel's Mini Boxing Character (CC0): full frames, read from the Lite folder. Notice: OGA_SEGEL_LICENSE.txt.
+  "oga-segel-mini-boxing": oga("mini-boxing-character", "segel_mini-boxing.zip", { url: OGA + "MiniBoxing.zip" }),
+  // Ruberboy's Wizard (CC0), a DragonBones render: frames per sequence (canvas sizes differ). Notice: OGA_RUBERBOY_LICENSE.txt.
+  "oga-ruberboy-magician": oga("wizard-characteranimated", "ruberboy_magician.zip", { url: OGA + "magician_v1.0.zip" }),
+  // Duckhive's Cow and Goose (itch.io, CC0, free). 64 x 64 tiles; notices in ITCH_DUCKHIVE_LICENSE.txt.
+  "itch-duckhive-cow": itch("https://duckhive.itch.io/cow", "itch-duckhive-cow.zip", { sheet: { w: 64, h: 64 } }),
+  "itch-duckhive-goose": itch("https://duckhive.itch.io/goose", "itch-duckhive-goose.zip", { sheet: { w: 64, h: 64 } }),
 } satisfies Record<string, Pack>;
 type PackId = keyof typeof PACK_TABLE;
 const PACKS: Record<PackId, Pack> = PACK_TABLE;
@@ -742,6 +753,42 @@ const CHARACTERS: Character[] = [
     jump: ["Crypt Enemy Sprites/Spider/Spider Jump.png tile 0"],
     cheer: ["Crypt Enemy Sprites/Spider/Spider Jump.png tile 0", "Crypt Enemy Sprites/Spider/Spider Jump.png tile 5"],
   }),
+  // Segel (CC0, OpenGameArt). Full 499 x 489 frames, one shared canvas, scaled to 105 px tall. No jump or cheer frames;
+  // the overlay moves the sprite for those.
+  char("oga-segel-mini-boxing", 10, { height: 105 }, "segel-mini-boxing", "Mini Boxer", {
+    walk: range(0, 9).map((i) => "MiniBoxingSpriteLite/Walk/__Boxing04_Walk_" + String(i).padStart(3, "0") + ".png"),
+    idle: range(0, 9).map((i) => "MiniBoxingSpriteLite/Idle/__Boxing04_Idle_" + String(i).padStart(3, "0") + ".png"),
+    jump: [],
+    cheer: [],
+    attack: range(0, 5).map(
+      (i) => "MiniBoxingSpriteLite/PunchRight/__Boxing04_PunchRight_" + String(i).padStart(3, "0") + ".png",
+    ),
+    ko: range(0, 9).map((i) => "MiniBoxingSpriteLite/KO/__Boxing04_KO_" + String(i).padStart(3, "0") + ".png"),
+  }),
+  // Ruberboy (CC0, OpenGameArt): DragonBones frames from the magician archive. Walk and idle are 25 frames each; the
+  // death sequence is every fourth of its 37 frames to keep the atlas small.
+  char("oga-ruberboy-magician", 12, { height: 105 }, "ruberboy-wizard", "Ruberboy Wizard", {
+    walk: range(0, 24).map((i) => "magician/sequences/walk/Armature_walk_" + String(i).padStart(2, "0") + ".png"),
+    idle: range(0, 24).map((i) => "magician/sequences/idle/Armature_idle_" + String(i).padStart(2, "0") + ".png"),
+    jump: [],
+    cheer: [],
+    attack: range(0, 12).map((i) => "magician/sequences/attack/Armature_attack_" + String(i).padStart(2, "0") + ".png"),
+    ko: range(0, 9).map((i) => "magician/sequences/die/Armature_die_" + String(i * 4).padStart(2, "0") + ".png"),
+  }),
+  // Duckhive (itch.io, CC0). The cow is 20 px wide in its 64 px tile, so the largest scale that fits 128 px is 6x (78 px tall).
+  char("itch-duckhive-cow", 8, { pixel: 6 }, "cow", "Cow", {
+    walk: range(0, 5).map((i) => "Walk.png tile " + i),
+    idle: range(0, 5).map((i) => "Idle.png tile " + i),
+    jump: [],
+    cheer: [],
+  }),
+  // Duckhive's goose. Its Flap loop stands in for the jump frames. Pixel 3: the flap's wings make pixel 4 136 px wide.
+  char("itch-duckhive-goose", 8, { pixel: 3 }, "goose", "Goose", {
+    walk: range(0, 3).map((i) => "Walk.png tile " + i),
+    idle: range(0, 1).map((i) => "Idle.png tile " + i),
+    jump: range(0, 3).map((i) => "Flap.png tile " + i),
+    cheer: [],
+  }),
 ];
 
 // ---------------------------------------------------------------- sources
@@ -919,7 +966,7 @@ function buildCharacter(c: Character) {
     url: "/assets/" + c.id + ".png",
     frames: rects(c.walk),
     fps: c.fps,
-    animations: Object.fromEntries(JSON_ORDER.flatMap((k) => (c[k] ? [[k, rects(c[k])]] : []))),
+    animations: Object.fromEntries(JSON_ORDER.flatMap((k) => (c[k]?.length ? [[k, rects(c[k])]] : []))),
     anchor: { x: 0.5, y: 1 },
     license: "CC0-1.0",
     source: PACKS[c.pack].source,
