@@ -349,8 +349,8 @@ try {
       await page.locator("#char-soldier").check({ force: true });
       await textHas(page, "#preview-caption", /Soldier/);
       // Character search and type filters.
-      await page.fill("#char-search", "zomb");
-      await countIs(page, "#characters .char-option:visible", 1, "search finds the zombie");
+      await page.fill("#char-search", "pumpk");
+      await countIs(page, "#characters .char-option:visible", 1, "search finds the pumpkin");
       await page.fill("#char-search", "");
       await page.locator("#char-groups [data-group=robots]").click();
       const robots = await page
