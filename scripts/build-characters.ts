@@ -250,7 +250,8 @@ const mvFighter = (pack: PackId, id: string, label: string, frames: Frames): Cha
   char(pack, 8, { pixel: 2 }, id, label, frames);
 const mvWoman = (id: string, label: string, file: string) =>
   mvFighter("oga-mv-woman", id, label, mvHuman(mvCell("mvHumanWoman/" + file)));
-const mvMan = (id: string, label: string, file: string) => mvFighter("oga-mv-man", id, label, mvHuman(mvCell("maleBase/" + file)));
+const mvMan = (id: string, label: string, file: string) =>
+  mvFighter("oga-mv-man", id, label, mvHuman(mvCell("maleBase/" + file)));
 const mvGob = (id: string, label: string, file: string) =>
   mvFighter("oga-mv-goblin", id, label, mvGoblin(mvCell("mvGoblin/" + file)));
 
