@@ -13,7 +13,7 @@ test("site config keeps the deployment defaults and built-in channel identity", 
     origins: { production: "https://pixfray.xyz", test: "https://staging.pixfray.xyz" },
     channelDomains: { production: {}, test: {} },
     bot: { production: "pixfray", test: "pixfray" },
-    sentry: { production: ["nesszerra"], test: ["nesszerra"] },
+    sentry: { production: ["nesszerra", "miolafff"], test: ["nesszerra"] },
   });
   assert.strictEqual(CHANNELS, site.builtinChannels);
 });
