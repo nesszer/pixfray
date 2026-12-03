@@ -1,0 +1,14 @@
+OpenGameArt pack by Chasersgaming - license record
+
+The archive of this pack contains only images and no license file. This notice was written for this project
+(it is not a copy of a file from the archive). It records what the OpenGameArt page showed when it was checked
+on 2026-12-04: author "Chasersgaming", License(s): CC0.
+
+License: Creative Commons Zero 1.0 Universal (CC0-1.0)
+https://creativecommons.org/publicdomain/zero/1.0/
+You may use, modify and redistribute these assets in personal and commercial projects. Credit is not
+required.
+
+Page and the character taken from it (east-facing frames):
+
+  https://opengameart.org/content/rpg-asset-character-soldier-sms      rpg-soldier
