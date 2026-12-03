@@ -56,6 +56,11 @@ export const CHARACTER_GROUPS = [
       "ronin",
       "trainee-knight",
       "sword-adventurer",
+      "moustache-man",
+      "formal-adventurer",
+      "cowboy-gunslinger",
+      "gangster",
+      "margery",
     ],
   },
   {
@@ -74,6 +79,7 @@ export const CHARACTER_GROUPS = [
       "npp-frog",
       "pixel-bat",
       "turtle",
+      "dog-fighter",
     ],
   },
   {

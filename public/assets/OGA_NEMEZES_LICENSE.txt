@@ -1,0 +1,16 @@
+CC0 notice for OpenGameArt packs by nemezes
+
+None of the archives of these packs carries a licence statement. This notice was written for this project
+(it is not a copy of a file from the archives). It records what the OpenGameArt pages showed when they were
+checked on 2026-12-04: author "nemezes", License(s): CC0 on each page.
+
+License: Creative Commons Zero 1.0 Universal (CC0-1.0)
+https://creativecommons.org/publicdomain/zero/1.0/
+You may use, modify and redistribute these assets in personal and commercial projects. Credit is not
+required.
+
+Pages and the characters taken from them:
+
+  https://opengameart.org/content/fighter-moustache-man         moustache-man
+  https://opengameart.org/content/dog-platformer-fighter        dog-fighter
+  https://opengameart.org/content/formal-adventurer-guy         formal-adventurer
