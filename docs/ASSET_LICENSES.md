@@ -2,7 +2,7 @@
 
 Every image in `public/assets/` is listed below with its source, author and license. All 15 launch
 characters are by **Kenney Vleugels (Kenney.nl)**. The 24 characters added in v3 are by **Kenney** and by
-**pzUH** (OpenGameArt); v4 adds the turtle by **Sogomn** and 16 more by Kenney and pzUH; v5 adds 20 by **MoikMellah** (OpenGameArt); v6 adds 6 by **DezrasDragons** and **Chasersgaming** (OpenGameArt); v7 adds 6 by **drakzlin**, **ashuuya**, **ImogiaGames** and **Chasersgaming** (OpenGameArt); v8 adds 4 by **PixiVan** and **Segel** (OpenGameArt); v9 adds 6 by **nemezes** and **software_atelier** (OpenGameArt); v10 adds 3 by **IvoryRed**, **Duckhive** and **This But Dragons** (itch.io), v11 adds 4 by **Segel**, **ruberboy** and **Duckhive** (OpenGameArt and itch.io); v12 adds 14 by **Cethiel**, **Duckhive** and **elesrech** (OpenGameArt and itch.io), v13 adds 6 by **SpriteCanvas** (itch.io, AI-generated), 125 in all. Everything is licensed **Creative Commons Zero 1.0 Universal (CC0-1.0)**:
+**pzUH** (OpenGameArt); v4 adds the turtle by **Sogomn** and 16 more by Kenney and pzUH; v5 adds 20 by **MoikMellah** (OpenGameArt); v6 adds 6 by **DezrasDragons** and **Chasersgaming** (OpenGameArt); v7 adds 6 by **drakzlin**, **ashuuya**, **ImogiaGames** and **Chasersgaming** (OpenGameArt); v8 adds 4 by **PixiVan** and **Segel** (OpenGameArt); v9 adds 6 by **nemezes** and **software_atelier** (OpenGameArt); v10 adds 3 by **IvoryRed**, **Duckhive** and **This But Dragons** (itch.io), v11 adds 4 by **Segel**, **ruberboy** and **Duckhive** (OpenGameArt and itch.io); v12 adds 14 by **Cethiel**, **Duckhive** and **elesrech** (OpenGameArt and itch.io), v13 adds 6 by **SpriteCanvas** (itch.io, AI-generated), v14 adds 30 by **willyee** (itch.io, AI-generated), 155 in all. Everything is licensed **Creative Commons Zero 1.0 Universal (CC0-1.0)**:
 https://creativecommons.org/publicdomain/zero/1.0/
 
 Attribution is optional under CC0; this project credits Kenney as a courtesy. The assets may be used
@@ -469,7 +469,7 @@ Not imported (checked 2026-12-04):
 - Archives (SHA-256 pinned): itch-spritecanvas-fantasy-sheets.zip, itch-spritecanvas-monsters.zip. Saved from each page's $0 Download button.
 - Frames are read as uniform 8-column grids (`tile` mode), one cell size per character. The swordsman and Moss Knight face right. The four monsters face left in their art and are mirrored.
 - No monster has a jump strip, so their jump and cheer lists are empty and the overlay moves the sprite.
-- Not imported: Willyee's Dark Fantasy Pixel Pack (https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons). Its page says "Name your own price" with a $0 minimum and a CC0 licence line, but its $0 download is a JavaScript purchase flow that could not be completed in this run without an interactive browser approval. Skipped for this batch. SpriteCanvas' effects packs are not characters and are not used.
+- Not imported: Willyee's Dark Fantasy Pixel Pack (https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons). Its page says "Name your own price" with a $0 minimum and a CC0 licence line, but its $0 download is a JavaScript purchase flow that could not be completed in this run without an interactive browser approval. Skipped in v13; imported in v14 (see below). SpriteCanvas' effects packs are not characters and are not used.
 
 | Catalog id | Label | File | Archive frames | Cell | Frames (in order) | Combat |
 |---|---|---|---|---|---|---|
@@ -479,3 +479,48 @@ Not imported (checked 2026-12-04):
 | `mushroom` | Mushroom | `mushroom.png` | monster-mushroom walk, idle, attack, death (221 x 156) | 128 x 82 | walk 0-11; idle 0-7; attack 0-11; ko death 0, 3 ... 15 | attack + ko |
 | `goblin` | Goblin | `goblin.png` | monster-goblin walk, idle, attack, death (298 x 291) | 128 x 110 | walk 0-11; idle 0-7; attack 0-11; ko death 0, 3 ... 15 | attack + ko |
 | `golem` | Golem | `golem.png` | monster-golem walk, idle, attack, death (288 x 301) | 126 x 123 | walk 0-11; idle 0-7; attack 0-11; ko death 0, 3 ... 15 | attack + ko |
+
+## Willyee Dark Fantasy pixel pack (30 fighters, added in v14)
+
+- Source: https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons (licence line CC0, "name your own price" with a $0 minimum, downloaded at $0; checked 2026-12-04).
+- AI disclosure: the page and the archive's README say every image was generated with Google Gemini from text prompts, then cut, cleaned and animated by hand.
+- Notice: `public/assets/ITCH_WILLYEE_LICENSE.txt`, the archive's own LICENSE.txt (CC0 1.0 Universal) copied byte-for-byte.
+- Archive: `LootStrike_Assets.zip` (SHA-256 pinned, saved by hand into `.asset-src/`). Weapon sprites, effects and the original sheets are not served.
+- Layout: one horizontal strip per animation, frame n at x = n x frame width, read as `tile` frames. The 21 characters share a 144 x 112 cell; each monster has its own cell size, so each one is its own pack.
+- Curated: 21 of the 54 characters and 9 of the 25 monsters (the bosses Frost Dragon and Plague Broodmother are two of the nine). The art faces right, so nothing is mirrored.
+- Strip quirk: in the hellhound, lizardman, ogre, armored skeleton and ancient treant strips the last walk and idle cell is blank, and so is the last death cell, so those lists stop one frame early.
+- Monsters have no jump strip, so their jump and cheer lists are empty and the overlay moves the sprite. The 21 characters have no cheer strip, so their cheer list is empty too.
+- Scale: characters are fitted to 104 px tall; enemies are kept at native size (whole-number scale 1, as the art is 52 to 113 px tall), so Gargoyle and Hellhound are below 90 px tall; the two bosses are downscaled to 104 px.
+
+| Catalog id | Label | File | Archive frames | Cell | Frames (in order) | Combat |
+|---|---|---|---|---|---|---|
+| `forest-archer` | Forest Archer | `forest-archer.png` | characters/char_01, walk, idle, jump, attack1, death | 128 x 94 | walk 0-4; idle 0-4; jump 1 (peak); attack 0-3; ko death 0-6 | jump + attack + ko |
+| `blue-wizard` | Blue Wizard | `blue-wizard.png` | characters/char_02, walk, idle, jump, attack1, death | 128 x 97 | walk 0-4; idle 0-4; jump 1 (peak); attack 0-3; ko death 0-6 | jump + attack + ko |
+| `backpack-scout` | Backpack Scout | `backpack-scout.png` | characters/char_03, walk, idle, jump, attack1, death | 128 x 81 | walk 0-4; idle 0-4; jump 1 (peak); attack 0-3; ko death 0-6 | jump + attack + ko |
+| `gold-templar` | Gold Templar | `gold-templar.png` | characters/char_04, walk, idle, jump, attack1, death | 128 x 102 | walk 0-4; idle 0-4; jump 1 (peak); attack 0-3; ko death 0-6 | jump + attack + ko |
+| `red-cape-knight` | Red Cape Knight | `red-cape-knight.png` | characters/char_07, walk, idle, jump, attack1, death | 128 x 98 | walk 0-4; idle 0-4; jump 1 (peak); attack 0-3; ko death 0-6 | jump + attack + ko |
+| `bard` | Bard | `bard.png` | characters/char_10, walk, idle, jump, attack1, death | 128 x 102 | walk 0-4; idle 0-4; jump 1 (peak); attack 0-3; ko death 0-6 | jump + attack + ko |
+| `hammer-barbarian` | Hammer Barbarian | `hammer-barbarian.png` | characters/char_11, walk, idle, jump, attack1, death | 128 x 81 | walk 0-4; idle 0-4; jump 1 (peak); attack 0-3; ko death 0-6 | jump + attack + ko |
+| `crimson-huntress` | Crimson Huntress | `crimson-huntress.png` | characters/char_13, walk, idle, jump, attack1, death | 128 x 104 | walk 0-4; idle 0-4; jump 1 (peak); attack 0-3; ko death 0-6 | jump + attack + ko |
+| `orb-mage` | Orb Mage | `orb-mage.png` | characters/char_18, walk, idle, jump, attack1, death | 126 x 87 | walk 0-4; idle 0-4; jump 1 (peak); attack 0-3; ko death 0-6 | jump + attack + ko |
+| `winged-cleric` | Winged Cleric | `winged-cleric.png` | characters/char_21, walk, idle, jump, attack1, death | 128 x 91 | walk 0-4; idle 0-4; jump 1 (peak); attack 0-3; ko death 0-6 | jump + attack + ko |
+| `orange-monk` | Orange Monk | `orange-monk.png` | characters/char_23, walk, idle, jump, attack1, death | 128 x 89 | walk 0-4; idle 0-4; jump 1 (peak); attack 0-3; ko death 0-6 | jump + attack + ko |
+| `potion-alchemist` | Potion Alchemist | `potion-alchemist.png` | characters/char_24, walk, idle, jump, attack1, death | 128 x 104 | walk 0-4; idle 0-4; jump 1 (peak); attack 0-3; ko death 0-6 | jump + attack + ko |
+| `green-hat-ranger` | Green Hat Ranger | `green-hat-ranger.png` | characters/char_28, walk, idle, jump, attack1, death | 128 x 99 | walk 0-4; idle 0-4; jump 1 (peak); attack 0-3; ko death 0-6 | jump + attack + ko |
+| `gilded-knight` | Gilded Knight | `gilded-knight.png` | characters/char_31, walk, idle, jump, attack1, death | 128 x 98 | walk 0-4; idle 0-4; jump 1 (peak); attack 0-3; ko death 0-6 | jump + attack + ko |
+| `red-mage` | Red Mage | `red-mage.png` | characters/char_34, walk, idle, jump, attack1, death | 128 x 71 | walk 0-4; idle 0-4; jump 1 (peak); attack 0-3; ko death 0-6 | jump + attack + ko |
+| `goggled-gunner` | Goggled Gunner | `goggled-gunner.png` | characters/char_37, walk, idle, jump, attack1, death | 128 x 79 | walk 0-4; idle 0-4; jump 1 (peak); attack 0-3; ko death 0-6 | jump + attack + ko |
+| `hooded-assassin` | Hooded Assassin | `hooded-assassin.png` | characters/char_38, walk, idle, jump, attack1, death | 128 x 100 | walk 0-4; idle 0-4; jump 1 (peak); attack 0-3; ko death 0-6 | jump + attack + ko |
+| `red-brawler` | Red Brawler | `red-brawler.png` | characters/char_43, walk, idle, jump, attack1, death | 128 x 72 | walk 0-4; idle 0-4; jump 1 (peak); attack 0-3; ko death 0-6 | jump + attack + ko |
+| `green-sorcerer` | Green Sorcerer | `green-sorcerer.png` | characters/char_47, walk, idle, jump, attack1, death | 128 x 89 | walk 0-4; idle 0-4; jump 1 (peak); attack 0-3; ko death 0-6 | jump + attack + ko |
+| `bronze-giant` | Bronze Giant | `bronze-giant.png` | characters/char_52, walk, idle, jump, attack1, death | 126 x 82 | walk 0-4; idle 0-4; jump 1 (peak); attack 0-3; ko death 0-6 | jump + attack + ko |
+| `scarf-archer` | Scarf Archer | `scarf-archer.png` | characters/char_54, walk, idle, jump, attack1, death | 128 x 104 | walk 0-4; idle 0-4; jump 1 (peak); attack 0-3; ko death 0-6 | jump + attack + ko |
+| `grave-ghoul` | Grave Ghoul | `grave-ghoul.png` | enemies/ghoul, walk, idle, attack, death | 84 x 92 | walk 0-4; idle 0-9; attack 0-9; ko death 0-9 | attack + ko |
+| `hellhound` | Hellhound | `hellhound.png` | enemies/hellhound, walk, idle, attack, death | 70 x 69 | walk 0-9; idle 0-9; attack 0-9; ko death 0-4 | attack + ko |
+| `lizardman` | Lizardman | `lizardman.png` | enemies/lizardman, walk, idle, attack, death | 80 x 89 | walk 0-9; idle 0-9; attack 0-9; ko death 0-4 | attack + ko |
+| `ogre` | Ogre | `ogre.png` | enemies/ogre, walk, idle, attack, death | 90 x 113 | walk 0-9; idle 0-9; attack 0-9; ko death 0-4 | attack + ko |
+| `armored-skeleton` | Armored Skeleton | `armored-skeleton.png` | enemies/skeleton_warrior, walk, idle, attack, death | 72 x 85 | walk 0-9; idle 0-9; attack 0-9; ko death 0-4 | attack + ko |
+| `gargoyle` | Gargoyle | `gargoyle.png` | enemies/gargoyle, walk, idle, attack, death | 52 x 74 | walk 0-9; idle 0-9; attack 0-9; ko death 0-9 | attack + ko |
+| `ancient-treant` | Ancient Treant | `ancient-treant.png` | enemies/treant, walk, idle, attack, death | 88 x 103 | walk 0-9; idle 0-9; attack 0-9; ko death 0-4 | attack + ko |
+| `frost-dragon` | Frost Dragon | `frost-dragon.png` | bosses/frost_dragon, walk, idle, cleave, death | 126 x 89 | walk 0-5; idle 0-5; attack 0-4; ko death 0-3 | attack + ko |
+| `plague-broodmother` | Plague Broodmother | `plague-broodmother.png` | bosses/plague_broodmother, walk, idle, cleave, death | 128 x 89 | walk 0-5; idle 0-5; attack 0-5; ko death 0-3 | attack + ko |
