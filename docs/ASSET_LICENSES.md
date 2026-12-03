@@ -2,7 +2,7 @@
 
 Every image in `public/assets/` is listed below with its source, author and license. All 15 launch
 characters are by **Kenney Vleugels (Kenney.nl)**. The 24 characters added in v3 are by **Kenney** and by
-**pzUH** (OpenGameArt); v4 adds the turtle by **Sogomn** and 16 more by Kenney and pzUH; v5 adds 20 by **MoikMellah** (OpenGameArt); v6 adds 6 by **DezrasDragons** and **Chasersgaming** (OpenGameArt), 82 in all. Everything is licensed **Creative Commons Zero 1.0 Universal (CC0-1.0)**:
+**pzUH** (OpenGameArt); v4 adds the turtle by **Sogomn** and 16 more by Kenney and pzUH; v5 adds 20 by **MoikMellah** (OpenGameArt); v6 adds 6 by **DezrasDragons** and **Chasersgaming** (OpenGameArt); v7 adds 6 by **drakzlin**, **ashuuya**, **ImogiaGames** and **Chasersgaming** (OpenGameArt), 88 in all. Everything is licensed **Creative Commons Zero 1.0 Universal (CC0-1.0)**:
 https://creativecommons.org/publicdomain/zero/1.0/
 
 Attribution is optional under CC0; this project credits Kenney as a courtesy. The assets may be used
@@ -247,7 +247,7 @@ or fonts.
 - Not imported: the DezrasDragons `x_*` frames (the archive does not say what they show, so they are not used as ko frames),
   the north, south and west frames, and the GIF previews. Not imported from Chasersgaming: the Vigilante page links the same
   archive as the Renegade page (identical SHA-256), and Brawler Renegade and NES Zombie have no jump frame; the NES Pirate
-  and Caveman sheets are labelled reference sheets with no clean grid.
+  sheet has no jump frame. (The Caveman sheet, skipped here, was imported in v7.)
 
 | Catalog id | Label | File | Archive frames | Cell | Frames (in order) | Combat |
 |---|---|---|---|---|---|---|
@@ -257,6 +257,47 @@ or fonts.
 | `shadow-ninja` | Shadow Ninja | `shadow-ninja.png` | Ninja.zip 1x | 126 x 100 | walk run 0-5; idle 0-3; jump 0-3; cheer jump 0, jump 3; attack 0-2 | attack frames; no ko |
 | `gentleman-spy` | Gentleman Spy | `gentleman-spy.png` | GentlemanSpy.zip 1x | 90 x 80 | walk run 0-5; idle 0-3; jump 0-3; cheer jump 1, jump 3; attack 0-2 | attack frames; no ko |
 | `rpg-soldier` | RPG Soldier | `rpg-soldier.png` | SMS RPG Soldier FREE Files: WALK and IDLE EAST strips, JUMP, ATTACK PUNCH and KICK, HIT HURT (EAST) | 68 x 96 | walk strip 0-3; idle strip 0-3; jump; cheer idle 0, jump; attack punch, kick; ko hurt | attack + ko frames |
+
+## drakzlin, ashuuya, ImogiaGames and Chasersgaming on OpenGameArt (6 characters, added in v7)
+
+- Authors on OpenGameArt: drakzlin (1 character), ashuuya (1), ImogiaGames (3) and Chasersgaming (1);
+  license CC0-1.0 (each page lists "License(s): CC0" alone, checked 2026-12-04)
+- Pages: https://opengameart.org/content/space-soldier-sprite-sheet-32x32 (drakzlin),
+  https://opengameart.org/content/2d-chibi-ninja-8-actions (ashuuya),
+  https://opengameart.org/content/pixel-character-01-onur, https://opengameart.org/content/pixel-character-02-james,
+  https://opengameart.org/content/pixel-character-03-frank (ImogiaGames),
+  https://opengameart.org/content/character-animations-caveman (Chasersgaming)
+- Files, fetched by `--download` and checked against the SHA-256 in the script, all under https://opengameart.org/sites/default/files/:
+  trooper_stripes_all.zip, ashuuya_chibi-ninja-2d.zip, sheet-pixelchar-01.png, sheet-pixelchar03-james.png, sheet-pixelchar-02.png,
+  and spr_caveman_0_1.png
+- Licence notices: `public/assets/OGA_DRAKZLIN_LICENSE.txt`, `public/assets/OGA_ASHUUYA_LICENSE.txt`,
+  `public/assets/OGA_IMOGIAGAMES_LICENSE.txt` and `public/assets/OGA_CHASERSGAMING_LICENSE.txt` are written for this project
+  (none of these files carries a licence file). The ImogiaGames pages describe each character as a remix of Frozenen's CC0
+  "Random Pixel Characters" (https://opengameart.org/content/random-pixel-characters-0).
+- Space Soldier: the Trooper strips (32 x 32 cells, facing right), scaled up 4x with nearest neighbour.
+- Chibi Ninja: one sheet per action, each an even row of touching frames (run 79 px, idle 64, jump 67, sword 86 wide),
+  read as `auto` frames of one cell region each and scaled down to about 104 px tall. 3/4 view facing right; the walk
+  sheet faces the viewer, so walk uses the run frames. Hurt and death frames overlap unevenly, so it has no ko.
+- Onur, James and Frank: 8 x 16 tiles (Frank 8 x 18) of 3/4-view figures facing right, scaled up 6x with nearest neighbour.
+- Caveman: the labelled 256 x 544 sheet, read as `auto` frames of each 32 px action row, scaled up 3x.
+- Not imported: drakzlin's enemies, items and shots; the ninja's walk, climb, hurt and death sheets; the ImogiaGames front
+  and back walks and talking portraits; the caveman's climb, crawl, push, shimmy and swim rows and its second sheet
+  (spr_caveman_0_2.png).
+- Skipped in this batch (checked 2026-12-04): rgsdev Stick Fighter (imported, then removed: black line art that disappears
+  on the site's dark background); rgsdev Character Prototype (front-facing figure, not clearly right-facing); ruberboy Wizard
+  (no jump frame); ImogiaGames Bit Era Extended (one static pose per file, no animation); Chasersgaming NES Pirate
+  (no jump frame among idle, walk, run, climb, push, pull, attack, hit, acquire and block); comphonia Dark Knight (built from
+  its Unity .meta sprite rects, then dropped: its near-black armour has no pixel at 3:1 contrast against the site's
+  background, darker than Stick Fighter).
+
+| Catalog id | Label | File | Archive frames | Cell | Frames (in order) | Combat |
+|---|---|---|---|---|---|---|
+| `space-soldier` | Space Soldier | `space-soldier.png` | trooper_stripes_all.zip, Trooper strips (32 x 32) | 128 x 128 | walk 8; idle 4; jump 8; cheer jump 0, 4; attack 8; killed 4 | attack + ko frames |
+| `chibi-ninja` | Chibi Ninja | `chibi-ninja.png` | ashuuya_chibi-ninja-2d.zip: run, idle, jumpfall, attack-sword sheets | 74 x 104 | walk run 0-5; idle 0-1; jump 0-1; cheer jump 0-1; attack sword 0, 1, 5 | attack frames; no ko |
+| `pixel-onur` | Onur | `pixel-onur.png` | sheet-pixelchar-01.png (8 x 16 tiles) | 54 x 96 | walk row 3 0-3; idle row 3 0; jump row 4 0-1; cheer row 4 0, row 5 0; attack row 5 0-2 | attack + ko (row 6 0, row 7 0) |
+| `pixel-james` | James | `pixel-james.png` | sheet-pixelchar03-james.png (8 x 16 tiles) | 48 x 96 | walk row 3 0-3; idle row 3 0; jump row 4 0-1; cheer row 4 0, row 5 0; attack row 5 0-2 | attack + ko (row 6 0, row 7 0) |
+| `pixel-frank` | Frank | `pixel-frank.png` | sheet-pixelchar-02.png (8 x 18 tiles) | 54 x 108 | walk row 3 0-3; idle row 3 0; jump row 4 0-1; cheer row 4 0, row 5 0; attack row 5 0-2 | attack + ko (row 6 1, row 7 0) |
+| `caveman` | Caveman | `caveman.png` | spr_caveman_0_1.png, 32 px action rows | 96 x 96 | walk 0-5; idle; jump jumping 0-3, falling; cheer falling, jumping 2; attack 0-3 | attack + ko (death 0-4) |
 
 ## Scene backdrops
 

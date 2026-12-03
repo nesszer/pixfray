@@ -1,0 +1,14 @@
+OpenGameArt pack by drakzlin - license record
+
+The archive of this pack (trooper_stripes_all.zip) contains only images and no license file. This notice was
+written for this project (it is not a copy of a file from the archive). It records what the OpenGameArt page
+showed when it was checked on 2026-12-04: "Space Soldier Sprite Sheet 32x32", author "drakzlin", License(s): CC0.
+
+License: Creative Commons Zero 1.0 Universal (CC0-1.0)
+https://creativecommons.org/publicdomain/zero/1.0/
+You may use, modify and redistribute these assets in personal and commercial projects. Credit is not
+required.
+
+Page and the characters taken from it (32 x 32 trooper strips):
+
+  https://opengameart.org/content/space-soldier-sprite-sheet-32x32    space-soldier

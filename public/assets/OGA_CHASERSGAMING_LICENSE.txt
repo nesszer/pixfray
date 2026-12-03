@@ -9,6 +9,7 @@ https://creativecommons.org/publicdomain/zero/1.0/
 You may use, modify and redistribute these assets in personal and commercial projects. Credit is not
 required.
 
-Page and the character taken from it (east-facing frames):
+Pages and the characters taken from them:
 
-  https://opengameart.org/content/rpg-asset-character-soldier-sms      rpg-soldier
+  https://opengameart.org/content/rpg-asset-character-soldier-sms      rpg-soldier (east-facing frames)
+  https://opengameart.org/content/character-animations-caveman        caveman (spr_caveman_0_1.png; checked 2026-12-04)
