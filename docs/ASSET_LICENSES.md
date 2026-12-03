@@ -2,7 +2,7 @@
 
 Every image in `public/assets/` is listed below with its source, author and license. All 15 launch
 characters are by **Kenney Vleugels (Kenney.nl)**. The 24 characters added in v3 are by **Kenney** and by
-**pzUH** (OpenGameArt); v4 adds the turtle by **Sogomn** and 16 more by Kenney and pzUH; v5 adds 20 by **MoikMellah** (OpenGameArt); v6 adds 6 by **DezrasDragons** and **Chasersgaming** (OpenGameArt), 82 in all. Everything is licensed **Creative Commons Zero 1.0 Universal (CC0-1.0)**:
+**pzUH** (OpenGameArt); v4 adds the turtle by **Sogomn** and 16 more by Kenney and pzUH; v5 adds 20 by **MoikMellah** (OpenGameArt); v6 adds 6 by **DezrasDragons** and **Chasersgaming** (OpenGameArt); v7 adds 2 by **rgsdev** and **drakzlin** (OpenGameArt), 84 in all. Everything is licensed **Creative Commons Zero 1.0 Universal (CC0-1.0)**:
 https://creativecommons.org/publicdomain/zero/1.0/
 
 Attribution is optional under CC0; this project credits Kenney as a courtesy. The assets may be used
@@ -257,6 +257,29 @@ or fonts.
 | `shadow-ninja` | Shadow Ninja | `shadow-ninja.png` | Ninja.zip 1x | 126 x 100 | walk run 0-5; idle 0-3; jump 0-3; cheer jump 0, jump 3; attack 0-2 | attack frames; no ko |
 | `gentleman-spy` | Gentleman Spy | `gentleman-spy.png` | GentlemanSpy.zip 1x | 90 x 80 | walk run 0-5; idle 0-3; jump 0-3; cheer jump 1, jump 3; attack 0-2 | attack frames; no ko |
 | `rpg-soldier` | RPG Soldier | `rpg-soldier.png` | SMS RPG Soldier FREE Files: WALK and IDLE EAST strips, JUMP, ATTACK PUNCH and KICK, HIT HURT (EAST) | 68 x 96 | walk strip 0-3; idle strip 0-3; jump; cheer idle 0, jump; attack punch, kick; ko hurt | attack + ko frames |
+
+## rgsdev and drakzlin on OpenGameArt (2 characters, added in v7)
+
+- Authors: rgsdev (1 character) and drakzlin (1 character), both on OpenGameArt; license CC0-1.0 (each page lists "License(s): CC0" alone, checked 2026-12-04)
+- Pages: https://opengameart.org/content/animated-stick-figure-character-2d-free-cc0 (rgsdev),
+  https://opengameart.org/content/space-soldier-sprite-sheet-32x32 (drakzlin)
+- Archives, fetched by `--download` and checked against the SHA-256 in the script: https://opengameart.org/sites/default/files/stick_figure_character_sprites_2d.zip
+  and https://opengameart.org/sites/default/files/trooper_stripes_all.zip
+- Licence notices: `public/assets/OGA_RGSDEV_LICENSE.txt` is the archive's own `License.txt`, copied byte-for-byte; `public/assets/OGA_DRAKZLIN_LICENSE.txt`
+  is written for this project (the drakzlin archive has no licence file).
+- Stick Fighter: the Fighter set's 512 x 512 frames (walk, idle, jump, death, combo), scaled down to about 104 px tall (area average).
+- Space Soldier: the Trooper strips (32 x 32 cells, facing right), scaled up 4x with nearest neighbour.
+- Not imported: rgsdev's sword, pistol and climb/dash/slide sets and its Extras; drakzlin's enemies, items and shots.
+- Skipped in this batch (checked 2026-12-04): rgsdev Character Prototype (front-facing figure, not clearly right-facing);
+  ashuuya Chibi Ninja (walk sheet reads front-facing, sheets have mixed widths with no single grid);
+  comphonia Dark Knight (Unity packed sprites with per-sprite rectangles, no uniform grid);
+  ruberboy Wizard (no jump frame); ImogiaGames Bit Era Extended (one static pose per file, no animation);
+  ImogiaGames Pixel Character 01 (Onur), 02 (James) and 03 (Frank) (sprite sheets with mixed cell sizes, no clean grid).
+
+| Catalog id | Label | File | Archive frames | Cell | Frames (in order) | Combat |
+|---|---|---|---|---|---|---|
+| `stick-figure` | Stick Fighter | `stick-figure.png` | stick_figure_character_sprites_2d.zip, Fighter sprites | 126 x 105 | walk 9-16; idle 1-8; jump 43-47; cheer jump 43, 45; combo 64-82 | attack + ko (death 52-61) |
+| `space-soldier` | Space Soldier | `space-soldier.png` | trooper_stripes_all.zip, Trooper strips (32 x 32) | 128 x 128 | walk 8; idle 4; jump 8; cheer jump 0, 4; attack 8; killed 4 | attack + ko frames |
 
 ## Scene backdrops
 

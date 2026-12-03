@@ -97,6 +97,8 @@ test("combat-ready characters exist and every character is licensed in ASSET_LIC
     "OGA_MOIKMELLAH_LICENSE.txt",
     "OGA_DEZRASDRAGONS_LICENSE.txt",
     "OGA_CHASERSGAMING_LICENSE.txt",
+    "OGA_RGSDEV_LICENSE.txt",
+    "OGA_DRAKZLIN_LICENSE.txt",
     "OGA_SOGOMN_LICENSE.txt",
     "KENNEY_JUMPER_LICENSE.txt",
   ]) {

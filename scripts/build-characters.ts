@@ -62,6 +62,8 @@ a1e8141ab90b784b0c9f210086b5abab0990dd386257d4a00485a813dcfc0fc2  oga_Mechanic.z
 11ae22a1a867f02aa9ca30a6b128a1006bb398d0c86a573741b14d4e3c29f307  oga_Ninja.zip
 f4a9221088be4cf5235fe131778cbd11a5be812800991b86c3748668eae5ec08  oga_GentlemanSpy.zip
 49597205f75ca24f53c98029db023fbbffdc0db49657a1db6fcb6e7790049e21  oga_SMSRPGSoldier.zip
+d699cdfc343826738826a71082cf9cda713c15235dd04b6f68f0134d6d51bea5  oga_stick_figure_character_sprites_2d.zip
+1351fd949523e4b8d051efdb8d3db287ac29e0071b3562d9538b3e8aaa54aa85  oga_trooper_stripes_all.zip
 `
     .trim()
     .split("\n")
@@ -135,6 +137,13 @@ const PACK_TABLE = {
     url: OGA + "SMS%20RPG%20Soldier%20FREE%20Files.zip",
     sheet: { w: 16, h: 24 },
   }),
+  // OpenGameArt packs by rgsdev and drakzlin (CC0). rgsdev's archive carries its own License.txt (copied byte-for-byte);
+  // drakzlin's archive has none, so its CC0 statement is recorded in public/assets/OGA_DRAKZLIN_LICENSE.txt (by hand).
+  "oga-stick-figure": oga("animated-stick-figure-character-2d-free-cc0", "stick_figure_character_sprites_2d.zip", {
+    license: { entry: "Stick Figure Character Sprites 2D/License.txt", out: "OGA_RGSDEV_LICENSE.txt" },
+  }),
+  // A 32 x 32 sprite sheet, one strip per action in the archive's Trooper folder: frames are "<entry> tile <n>".
+  "oga-space-soldier": oga("space-soldier-sprite-sheet-32x32", "trooper_stripes_all.zip", { sheet: { w: 32, h: 32 } }),
 } satisfies Record<string, Pack>;
 type PackId = keyof typeof PACK_TABLE;
 const PACKS: Record<PackId, Pack> = PACK_TABLE;
@@ -299,6 +308,14 @@ const dezFighter = (
 const SOLDIER = "SMS RPG Soldier FREE Files/";
 const soldierTiles = (entry: string, n: number): string[] => range(0, n - 1).map((i) => `${SOLDIER}${entry} tile ${i}`);
 
+const SF = "Stick Figure Character Sprites 2D/Fighter sprites/";
+const sf = (name: string, list: number[]): string[] =>
+  list.map((i) => `${SF}fighter_${name}_${String(i).padStart(4, "0")}.png`);
+const TROOPER = "Trooper/spr_trooper_";
+// Each strip holds as many 32 x 32 frames as its name says (walk, jump, attack: 8; idle, killed: 4).
+const trooper = (name: string, n: number): string[] =>
+  range(0, n - 1).map((i) => `${TROOPER}${name}_strip${n}.png tile ${i}`);
+
 const CHARACTERS: Character[] = [
   pz("oga-knight", "knight", "Knight", p("png/"), ["Walk", range(1, 10)], range(1, 10), 5, {
     attack: ["Attack", [1, 3, 5, 7, 9]],
@@ -460,6 +477,24 @@ const CHARACTERS: Character[] = [
       ...soldierTiles("ATTACK KICK  single frames/SMS_Soldier_ATTACKKICK_EAST.png", 1),
     ],
     ko: soldierTiles("HIT HURT single frames/SMS_Soldier_HITHURT_EAST.png", 1),
+  }),
+  // rgsdev's Fighter set (512 x 512 frames, facing right). Walk 9-16, idle 1-8, jump 43-47, death 52-61, combo 64-82.
+  char("oga-stick-figure", 10, { height: 104 }, "stick-figure", "Stick Fighter", {
+    walk: sf("walk", range(9, 16)),
+    idle: sf("Idle", range(1, 8)),
+    jump: sf("jump", range(43, 47)),
+    cheer: sf("jump", [43, 45]),
+    attack: sf("combo", range(64, 82)),
+    ko: sf("death", range(52, 61)),
+  }),
+  // drakzlin's trooper strips (32 x 32 cells, facing right): walk 8, idle 4, jump 8, attack 8, killed 4.
+  char("oga-space-soldier", 10, { pixel: 4 }, "space-soldier", "Space Soldier", {
+    walk: trooper("walk", 8),
+    idle: trooper("idle", 4),
+    jump: trooper("jump", 8),
+    cheer: [trooper("jump", 8)[0]!, trooper("jump", 8)[4]!],
+    attack: trooper("attack", 8),
+    ko: trooper("killed", 4),
   }),
 ];
 
