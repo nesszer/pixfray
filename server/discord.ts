@@ -1,5 +1,5 @@
 // Sentry mode, step 2 (PR A): the Discord webhook that pings the owner when a chatter trips a rule. The ping
-// carries the login and the rule names only, never message text. Every failure here is logged, never thrown.
+// is one embed with the login and the rule names only, never message text. Every failure here is logged, never thrown.
 import type { Env } from "./env.ts";
 
 export type SentryPing = {
@@ -9,39 +9,132 @@ export type SentryPing = {
   streamsSeen: number;
   firstTime: boolean;
   heldBack: number;
+  level: number;
+  at: number;
+};
+
+/** One Discord embed, the fields PixFray uses. Every ping and notice is one embed with no content line. */
+export type DiscordEmbed = {
+  title: string;
+  url?: string;
+  description?: string;
+  color: number;
+  fields?: { name: string; value: string; inline?: boolean }[];
+  footer?: { text: string };
+  timestamp?: string;
 };
 
 const DEFAULT_ORIGIN = "https://pixfray.xyz";
 const TIMEOUT_MS = 5_000;
 const PING_LIMIT = 5;
 const PING_WINDOW_MS = 60_000;
+const FOOTER = "PixFray Sentry";
+
+// Embed side colours: red for chat behaviour, amber for account signals only, green on, gray off or help.
+const COLOR = { behaviour: 0xe5484d, account: 0xf5a524, on: 0x30a46c, off: 0x8b8d98 } as const;
+
+const RULE_LABELS: Record<string, string> = {
+  new_account: "New account",
+  early_link: "Early link",
+  repeat_spam: "Repeat spam",
+  mass_mention: "Mass mention",
+  caps_wall: "Caps wall",
+  emote_wall: "Emote wall",
+};
+const BEHAVIOUR_RULES = new Set(["repeat_spam", "mass_mention", "caps_wall", "emote_wall"]);
+
+/** What each !sentry level checks, as the notices say it (the numbers live in server/sentry-rules.ts SENTRY_LEVELS). */
+export const LEVEL_SUMMARY: Record<number, string> = {
+  1: "New accounts and early links only",
+  2: "Adds repeat spam and mass mentions",
+  3: "Adds caps and emote walls; skips subs and regulars",
+  4: "Stricter: accounts under 14 days count as new, lower limits",
+  5: "Strictest: accounts under 30 days count as new, subs and regulars checked too",
+};
+
+const plural = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 
 /** Escape Discord markdown so a login prints as typed. */
 export function escapeMarkdown(text: string): string {
   return text.replace(/[\\*_~`|>]/g, "\\$&");
 }
 
-/** The webhook content line. Pure; no message text is ever an input. */
-export function sentryPingText(origin: string, channel: string, ping: SentryPing): string {
-  const age = ping.accountAgeDays === null ? "account age unknown" : `account ${ping.accountAgeDays} days old`;
-  const seen = ping.firstTime ? "first time in chat" : `seen on ${ping.streamsSeen} streams`;
-  let text =
-    `**${escapeMarkdown(ping.login)}** in ${escapeMarkdown(channel)}: ${ping.rules.join(", ")}` +
-    ` · ${age} · ${seen} · ${origin}/api/sentry/${channel}`;
-  if (ping.heldBack > 0) text += ` (+${ping.heldBack} more held back, see the owner page)`;
-  return text;
+/** The embed for one ping. Pure; no message text is ever an input. */
+export function sentryPingEmbed(origin: string, channel: string, ping: SentryPing): DiscordEmbed {
+  const age =
+    ping.accountAgeDays === null
+      ? "Age unknown"
+      : ping.accountAgeDays < 1
+        ? "Under a day old"
+        : plural(ping.accountAgeDays, "day") + " old";
+  const fields = [
+    { name: "Channel", value: escapeMarkdown(channel), inline: true },
+    { name: "Account", value: age, inline: true },
+    {
+      name: "In chat",
+      value: ping.firstTime ? "First time" : "Seen on " + plural(ping.streamsSeen, "stream"),
+      inline: true,
+    },
+  ];
+  if (ping.heldBack > 0)
+    fields.push({
+      name: "Held back",
+      value: `${plural(ping.heldBack, "more ping")} in the last minute`,
+      inline: false,
+    });
+  const rules = ping.rules.map((r) => "**" + (RULE_LABELS[r] ?? r) + "**").join(" · ");
+  return {
+    title: escapeMarkdown(ping.login),
+    url: "https://www.twitch.tv/" + encodeURIComponent(ping.login),
+    description: `${rules}\n[Sentry record](${origin}/api/sentry/${channel})`,
+    color: ping.rules.some((r) => BEHAVIOUR_RULES.has(r)) ? COLOR.behaviour : COLOR.account,
+    fields,
+    footer: { text: `${FOOTER} · level ${ping.level}` },
+    timestamp: new Date(ping.at).toISOString(),
+  };
 }
 
-/** POST one message to the owner's webhook, with no mentions. Pings and notices share it, and neither uses the ping limiter.
+/** The embed answering !sentry, !sentry on|off and !sentry level N. */
+export function sentryStatusEmbed(
+  channel: string,
+  s: { enabled: boolean; level: number },
+  by: string,
+  asked: boolean,
+  at: number,
+): DiscordEmbed {
+  return {
+    title: `Sentry ${s.enabled ? "on" : "off"} in ${escapeMarkdown(channel)}`,
+    description: s.enabled
+      ? `Level ${s.level} of 5: ${LEVEL_SUMMARY[s.level] ?? ""}`
+      : "Nothing is recorded or pinged until `!sentry on`.",
+    color: s.enabled ? COLOR.on : COLOR.off,
+    footer: { text: `${asked ? "Asked" : "Set"} by ${by} · ${FOOTER}` },
+    timestamp: new Date(at).toISOString(),
+  };
+}
+
+/** The embed for a !sentry line it couldn't read. */
+export function sentryUsageEmbed(): DiscordEmbed {
+  const levels = [1, 2, 3, 4, 5].map((n) => `\`${n}\` ${LEVEL_SUMMARY[n]}`).join("\n");
+  return {
+    title: "Sentry commands",
+    description:
+      "`!sentry` status\n`!sentry on` / `!sentry off`\n`!sentry level 1-5` strength, 3 is the default\n\n" + levels,
+    color: COLOR.off,
+    footer: { text: FOOTER },
+  };
+}
+
+/** POST one embed to the owner's webhook, with no mentions. Pings and notices share it, and neither uses the ping limiter.
  * Returns false on no webhook, non-2xx or any throw. The URL is never logged. */
-export async function sendSentryNotice(env: Env, content: string, fetcher: typeof fetch = fetch): Promise<boolean> {
+export async function sendSentryNotice(env: Env, embed: DiscordEmbed, fetcher: typeof fetch = fetch): Promise<boolean> {
   const webhook = env.SENTRY_DISCORD_WEBHOOK;
   if (!webhook) return false;
   try {
     const res = await fetcher(webhook, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ content, allowed_mentions: { parse: [] } }),
+      body: JSON.stringify({ embeds: [embed], allowed_mentions: { parse: [] } }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (!res.ok) {
@@ -63,7 +156,7 @@ export function sendSentryPing(
   fetcher: typeof fetch = fetch,
 ): Promise<boolean> {
   const origin = env.PUBLIC_ORIGIN || DEFAULT_ORIGIN;
-  return sendSentryNotice(env, sentryPingText(origin, channel, ping), fetcher);
+  return sendSentryNotice(env, sentryPingEmbed(origin, channel, ping), fetcher);
 }
 
 /** At most 5 pings per rolling 60 s. Pings over the cap are counted as held back until drain(). */

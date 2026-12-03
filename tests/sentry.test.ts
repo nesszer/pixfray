@@ -23,6 +23,7 @@ import {
   signIn,
 } from "./worker-fakes.ts";
 import type { User } from "./worker-fakes.ts";
+import type { DiscordEmbed } from "../server/discord.ts";
 
 const NOW = 1_800_000_000_000;
 const DEV = "x".repeat(40);
@@ -534,8 +535,13 @@ const warmUp = (room: ChannelRoom) => {
     room.ctx.storage.sql.exec("INSERT OR IGNORE INTO sentry_streams (stream_id, first_seen_at) VALUES (?, 0)", id);
 };
 const pingRows = (s: Setup) => Number(s.sql.exec("SELECT COUNT(*) AS n FROM sentry_pings").toArray()[0]!.n);
-const discordContent = (web: ReturnType<typeof webFake>, i: number) =>
-  JSON.parse(web.discordCalls()[i]!.body).content as string;
+/** The i-th webhook post's one embed. */
+const discordEmbed = (web: ReturnType<typeof webFake>, i: number) => {
+  const body = JSON.parse(web.discordCalls()[i]!.body);
+  assert.equal(body.embeds.length, 1);
+  return body.embeds[0] as DiscordEmbed;
+};
+const field = (e: DiscordEmbed, name: string) => e.fields?.find((f) => f.name === name)?.value;
 
 test("sentry rules: a new account's link trips rules, and one owner ping goes out through /sentry/chat", async (t) => {
   const web = webFake({ createdAt: Date.now() - 3 * DAY });
@@ -547,10 +553,17 @@ test("sentry rules: a new account's link trips rules, and one owner ping goes ou
   const r = await sayWith(s.room, "9", "newbie", feat({ link: true }));
   assert.equal(r.body.recorded, true);
   assert.equal(web.discordCalls().length, 1);
+  const e = discordEmbed(web, 0);
+  assert.equal(e.title, "newbie");
   assert.equal(
-    discordContent(web, 0),
-    "**newbie** in nesszerra: new_account, early_link · account 3 days old · first time in chat · https://pixfray.xyz/api/sentry/nesszerra",
+    e.description,
+    "**New account** · **Early link**\n[Sentry record](https://pixfray.xyz/api/sentry/nesszerra)",
   );
+  assert.deepEqual(
+    [field(e, "Channel"), field(e, "Account"), field(e, "In chat")],
+    ["nesszerra", "3 days old", "First time"],
+  );
+  assert.equal(e.footer?.text, "PixFray Sentry · level 3");
   assert.deepEqual(JSON.parse(web.discordCalls()[0]!.body).allowed_mentions, { parse: [] });
   assert.equal(pingRows(s), 1);
 });
@@ -584,7 +597,7 @@ test("sentry pings: one ping per chatter per stream", async (t) => {
   await sayWith(s.room, "2", "alice", feat({ letters: 30, upper: 30 }));
   assert.equal(web.discordCalls().length, 2, "a new stream pings again");
   assert.equal(pingRows(s), 2);
-  assert.equal(discordContent(web, 1).includes("caps_wall"), true);
+  assert.ok(discordEmbed(web, 1).description?.includes("**Caps wall**"));
 });
 
 test("sentry pings: a sixth ping in a minute is held back, and the next ping that goes out says so", async (t) => {
@@ -605,7 +618,8 @@ test("sentry pings: a sixth ping in a minute is held back, and the next ping tha
   assert.equal(pingRows(s), 6, "the held-back chatter's row is still written");
   assert.equal(await trip(7, NOW + 61_000), true);
   assert.equal(web.discordCalls().length, 6);
-  assert.ok(discordContent(web, 5).endsWith("(+1 more held back, see the owner page)"), discordContent(web, 5));
+  assert.equal(field(discordEmbed(web, 5), "Held back"), "1 more ping in the last minute");
+  assert.equal(field(discordEmbed(web, 4), "Held back"), undefined);
   assert.equal(pingRows(s), 7);
 });
 
@@ -806,8 +820,10 @@ test("sentry rules: the same line three times in a minute trips repeat_spam, and
   assert.equal(web.discordCalls().length, 0, "two repeats are not enough");
   await same(3, NOW + 2000);
   assert.equal(web.discordCalls().length, 1);
-  assert.ok(discordContent(web, 0).startsWith("**spammer** in nesszerra: repeat_spam ·"), discordContent(web, 0));
-  assert.ok(discordContent(web, 0).includes("· seen on 1 streams ·"), discordContent(web, 0));
+  const e = discordEmbed(web, 0);
+  assert.equal(e.title, "spammer");
+  assert.ok(e.description?.startsWith("**Repeat spam**\n"), e.description);
+  assert.equal(field(e, "In chat"), "Seen on 1 stream");
 });
 
 test("sentry rules: a returning chatter's ping counts the stream it is on", async (t) => {
@@ -820,7 +836,7 @@ test("sentry rules: a returning chatter's ping counts the stream it is on", asyn
   await devLive(s.room, true, "s2");
   await sayWith(s.room, "2", "alice", feat({ letters: 30, upper: 30 }));
   assert.equal(web.discordCalls().length, 2);
-  assert.ok(discordContent(web, 1).includes("· seen on 2 streams ·"), discordContent(web, 1));
+  assert.equal(field(discordEmbed(web, 1), "In chat"), "Seen on 2 streams");
 });
 
 test("sentry rules: a mod's line runs no rules and no account lookup", async (t) => {
@@ -884,8 +900,8 @@ test("sentry settings: the stored level is the one the rules use", async (t) => 
   await call(s.room, "/sentry/settings", { level: 5, by: "nesszerra" });
   await sayWith(s.room, "5", "shouter", feat({ letters: 15, upper: 12, hash: "0000000c" }));
   assert.equal(web.discordCalls().length, 1, "level 5: the same kind of line pings");
-  assert.ok(discordContent(web, 0).includes("caps_wall"), discordContent(web, 0));
-  assert.ok(!discordContent(web, 0).includes("repeat_spam"), discordContent(web, 0));
+  assert.ok(discordEmbed(web, 0).description?.includes("**Caps wall**"), discordEmbed(web, 0).description);
+  assert.ok(!discordEmbed(web, 0).description?.includes("Repeat spam"), discordEmbed(web, 0).description);
 });
 
 /** One chat line from chatter through handleEventsub with the command deps; answers what the command handler got. */
@@ -992,8 +1008,11 @@ test("sentry command through the Worker: off then on changes the room, is answer
   await send("!sentry on", "cmd-2");
   assert.equal((await roomCall(room, "/sentry", { method: "GET" })).body.settings.enabled, true);
   assert.deepEqual(
-    web.discordCalls().map((c) => JSON.parse(c.body).content),
-    ["Sentry in nesszerra: off, level 3 (set by owner)", "Sentry in nesszerra: on, level 3 (set by owner)"],
+    [0, 1].map((i) => [discordEmbed(web, i).title, discordEmbed(web, i).footer?.text]),
+    [
+      ["Sentry off in nesszerra", "Set by owner · PixFray Sentry"],
+      ["Sentry on in nesszerra", "Set by owner · PixFray Sentry"],
+    ],
   );
 });
 

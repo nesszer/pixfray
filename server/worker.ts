@@ -57,7 +57,7 @@ import {
 } from "./parse.ts";
 import { siteOrigin, channelPageRedirect, isPage } from "./hosts.ts";
 import { sentryChannels } from "./sentry.ts";
-import { escapeMarkdown, sendSentryNotice } from "./discord.ts";
+import { sendSentryNotice, sentryStatusEmbed, sentryUsageEmbed } from "./discord.ts";
 import type { SentryCommand } from "./eventsub.ts";
 import { secure, PAGE_CSP, API_CSP } from "./security.ts";
 import { writeLimit } from "./ratelimit.ts";
@@ -318,7 +318,7 @@ async function sentryCommandNotice(
 ): Promise<void> {
   try {
     if (cmd.usage) {
-      await sendSentryNotice(env, "Sentry commands: !sentry, !sentry on, !sentry off, !sentry level 1-5");
+      await sendSentryNotice(env, sentryUsageEmbed());
       return;
     }
     const r = await rooms(
@@ -331,12 +331,8 @@ async function sentryCommandNotice(
       return;
     }
     const s = await r.json<{ enabled: boolean; level: number }>();
-    const asked = cmd.enabled === undefined && cmd.level === undefined ? "asked" : "set";
-    const state = s.enabled ? "on" : "off";
-    await sendSentryNotice(
-      env,
-      `Sentry in ${escapeMarkdown(cmd.channel)}: ${state}, level ${s.level} (${asked} by ${escapeMarkdown(cmd.by)})`,
-    );
+    const asked = cmd.enabled === undefined && cmd.level === undefined;
+    await sendSentryNotice(env, sentryStatusEmbed(cmd.channel, s, cmd.by, asked, Date.now()));
   } catch (e) {
     console.warn("sentry command failed", (e as Error)?.message);
   }
