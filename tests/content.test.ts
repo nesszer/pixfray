@@ -31,9 +31,9 @@ const licenses = read("docs/ASSET_LICENSES.md").toString("utf8");
 const rect = (f: Frame | undefined) =>
   f && [f.x, f.y, f.w, f.h].every(Number.isInteger) && f.w > 0 && f.h > 0 && f.x >= 0 && f.y >= 0;
 
-test("the roster has 15 launch characters plus the v3 additions, with unique ids", () => {
+test("the roster has the 15 launch characters plus every later import, with unique ids", () => {
   assert.ok(Array.isArray(catalog));
-  assert.ok(catalog.length >= 15 && catalog.length <= 60, "got " + catalog.length);
+  assert.ok(catalog.length >= 15 && catalog.length <= 200, "got " + catalog.length);
   const labels = catalog.map((c) => c.label.toLowerCase());
   assert.equal(new Set(labels).size, labels.length, "labels are unique");
   const ids = catalog.map((c) => c.id);
@@ -94,6 +94,7 @@ test("combat-ready characters exist and every character is licensed in ASSET_LIC
     "KENNEY_PIXEL_PLATFORMER_LICENSE.txt",
     "KENNEY_ABSTRACT_PLATFORMER_LICENSE.txt",
     "OGA_PZUH_LICENSE.txt",
+    "OGA_MOIKMELLAH_LICENSE.txt",
     "OGA_SOGOMN_LICENSE.txt",
     "KENNEY_JUMPER_LICENSE.txt",
   ]) {

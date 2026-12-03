@@ -45,6 +45,11 @@ d105576e4fa1cba4ac54752176b9d5aa20fdc0be1cb41c30635e8845e28f99b1  oga_FlatBoy.zi
 f9ae663c870a63c11fc3c4a825d420256503e98ad3351561e79af272aa7396e0  oga_RobotFree.zip
 acc903a48fbfc3277ee5ffbea8a85682965c8ba728f21f799e17798aca4126d8  oga_turtle_4.png
 a0b84c84bb0ab08d2f8d6eab7e998efa10a54c5866fc782865c442bb46073173  oga_FreeDinoSprite.zip
+d38514c8fb37f1fc55ba9826dc3c65603cf00fc1af4535f98fd880cbdac4498e  oga_mvHumanWoman.zip
+d97257856c82f3af1f65eac8ce77b9db26a4fc425f01eba6b5633c990c9f77f6  oga_maleBase_0.zip
+61bdd92f896f5677fbfd99a2d020c3147fe6edff6dee0787040cf32c2c0d9961  oga_mvGoblin.zip
+04ae2ba61db054d4a1ac445fe484d67700d5ec267b96dc687db2a9ddb1645d10  oga_skeletonBase.png
+8533a7918016c9669e5e50fadefcc951e673937ba8278179c1e7fb13238c1100  oga_bloodSkeletonBase.png
 `
     .trim()
     .split("\n")
@@ -97,6 +102,14 @@ const PACK_TABLE = {
   // The CC0 statement is on the OpenGameArt page, recorded in public/assets/OGA_SOGOMN_LICENSE.txt (written by hand).
   "oga-turtle": oga("animated-turtle", "turtle_4.png", { sheet: { w: 32, h: 32 } }),
   "oga-dino": oga("free-dino-sprites", "FreeDinoSprite.zip"),
+  // MV Platformer by MoikMellah (OpenGameArt): 32 x 64 frames on 10-column sheets, read as tiles (see `mvCell`). The
+  // female and male archives hold full sheets and bare skin-tone bases; the goblin archive holds the goblin classes.
+  // The CC0 statement is recorded in public/assets/OGA_MOIKMELLAH_LICENSE.txt (written by hand, not generated here).
+  "oga-mv-woman": oga("mv-platformer-female-32x64", "mvHumanWoman.zip", { sheet: { w: 32, h: 64 } }),
+  "oga-mv-man": oga("mv-platformer-male-32x64", "maleBase_0.zip", { sheet: { w: 32, h: 64 } }),
+  "oga-mv-goblin": oga("goblin-corps-mv-platformer-set", "mvGoblin.zip", { sheet: { w: 32, h: 64 } }),
+  "oga-mv-skeleton": oga("mv-platformer-skeleton", "skeletonBase.png", { sheet: { w: 32, h: 64 } }),
+  "oga-mv-skeleton-blood": oga("mv-platformer-skeleton", "bloodSkeletonBase.png", { sheet: { w: 32, h: 64 } }),
 } satisfies Record<string, Pack>;
 type PackId = keyof typeof PACK_TABLE;
 const PACKS: Record<PackId, Pack> = PACK_TABLE;
@@ -208,6 +221,39 @@ const walker = (name: string, cheer: string, ko?: string): Frames => ({
   ...(ko ? { ko: [`${name}_${ko}`] } : {}),
 });
 
+// MV Platformer sheets (MoikMellah). `mvCell(entry)(r, c)` names the frame in row r, column c of a sheet; `entry` is the
+// ZIP entry, or "" when the pack file is the sheet itself. Rows and columns follow each archive's frameGuide.png.
+type Cell = (r: number, c: number) => string;
+const mvCell =
+  (entry: string): Cell =>
+  (r, c) =>
+    (entry ? entry + " " : "") + "tile " + (r * 10 + c);
+// Human-shaped sheets (classes, bare bases, skeletons): row 0 idle and walk, row 1 jump, row 2 strikes, row 5 hurt and KO.
+const mvHuman = (f: Cell): Frames => ({
+  idle: [f(0, 0)],
+  walk: [1, 2, 3, 4, 5, 6].map((c) => f(0, c)),
+  jump: [f(1, 8)],
+  cheer: [f(1, 7), f(1, 9)],
+  attack: [f(2, 4), f(2, 5), f(2, 6)],
+  ko: [f(5, 1), f(5, 2), f(5, 4)],
+});
+// Goblin sheets are four rows high: the jump is in row 0 and the KO in row 1.
+const mvGoblin = (f: Cell): Frames => ({
+  idle: [f(0, 0)],
+  walk: [1, 2, 3, 4, 5, 6].map((c) => f(0, c)),
+  jump: [f(0, 8)],
+  cheer: [f(0, 7), f(0, 9)],
+  attack: [f(2, 4), f(2, 5), f(2, 6)],
+  ko: [f(1, 3), f(1, 6)],
+});
+const mvFighter = (pack: PackId, id: string, label: string, frames: Frames): Character =>
+  char(pack, 8, { pixel: 2 }, id, label, frames);
+const mvWoman = (id: string, label: string, file: string) =>
+  mvFighter("oga-mv-woman", id, label, mvHuman(mvCell("mvHumanWoman/" + file)));
+const mvMan = (id: string, label: string, file: string) => mvFighter("oga-mv-man", id, label, mvHuman(mvCell("maleBase/" + file)));
+const mvGob = (id: string, label: string, file: string) =>
+  mvFighter("oga-mv-goblin", id, label, mvGoblin(mvCell("mvGoblin/" + file)));
+
 const CHARACTERS: Character[] = [
   pz("oga-knight", "knight", "Knight", p("png/"), ["Walk", range(1, 10)], range(1, 10), 5, {
     attack: ["Attack", [1, 3, 5, 7, 9]],
@@ -294,6 +340,33 @@ const CHARACTERS: Character[] = [
     }),
     head: { top: 0, left: 0.73, right: 0.98 }, // the head pokes out on the right; the top of the figure is shell
   },
+  mvWoman("mv-woman-dark", "MV Woman (Dark)", "base/base_dark.png"),
+  mvWoman("mv-woman-light", "MV Woman (Light)", "base/base_light.png"),
+  mvWoman("mv-woman-medium", "MV Woman (Medium)", "base/base_medium.png"),
+  mvWoman("mv-woman-pale", "MV Woman (Pale)", "base/base_pale.png"),
+  mvWoman("mv-woman-cleric", "MV Woman Cleric", "full/cleric.png"),
+  mvWoman("mv-woman-knight", "MV Woman Knight", "full/knight.png"),
+  mvWoman("mv-woman-mage", "MV Woman Mage", "full/mage.png"),
+  mvWoman("mv-woman-ninja", "MV Woman Ninja", "full/ninja.png"),
+  mvWoman("mv-woman-thief", "MV Woman Thief", "full/thief.png"),
+  mvWoman("mv-woman-warrior", "MV Woman Warrior", "full/warrior.png"),
+  mvMan("mv-man-dark", "MV Man (Dark)", "base/base_dark.png"),
+  mvMan("mv-man-light", "MV Man (Light)", "base/base_light.png"),
+  mvMan("mv-man-undead", "MV Man (Undead)", "base/base_undead.png"),
+  mvMan("mv-man-adventurer", "MV Man Adventurer", "full/advnt_full.png"),
+  mvMan("mv-man-ninja", "MV Man Ninja", "full/ninja_full.png"),
+  mvFighter("oga-mv-skeleton", "mv-skeleton", "MV Skeleton", mvHuman(mvCell(""))),
+  mvFighter("oga-mv-skeleton-blood", "mv-skeleton-blood", "MV Skeleton (Bloody)", mvHuman(mvCell(""))),
+  mvGob("goblin-peasant", "Goblin Peasant", "full/goblin.peasant.png"),
+  mvGob("goblin-soldier", "Goblin Soldier", "full/goblin.soldier.png"),
+  mvGob("goblin-guard", "Goblin Guard", "full/goblin.guard.png"),
+  mvGob("goblin-knight", "Goblin Knight", "full/goblin.knight.png"),
+  mvGob("goblin-lord", "Goblin Lord", "full/goblin.lord.png"),
+  mvGob("goblin-battle-lord", "Goblin Battle Lord", "full/goblin.battleLord.png"),
+  mvGob("goblin-mage", "Goblin Mage", "full/goblin.mage.png"),
+  mvGob("goblin-assassin", "Goblin Assassin", "full/goblin.assassin.png"),
+  mvGob("goblin-samurai", "Goblin Samurai", "full/goblin.samurai.png"),
+  mvGob("goblin-centurion", "Goblin Centurion", "full/goblin.centurion.png"),
 ];
 
 // ---------------------------------------------------------------- sources
@@ -325,10 +398,22 @@ function open(pack: PackId): Source {
     throw new Error(file + " sha256 " + sha256(buf) + " does not match the pinned " + SHA256.get(file));
   let source: Source;
   if (sheet) {
-    const img = png.decodePng(buf),
-      cols = img.width / sheet.w;
-    const tile = (n: number) => png.crop(img, { x: (n % cols) * sheet.w, y: Math.floor(n / cols) * sheet.h, ...sheet });
-    source = { image: (name) => tile(Number(/^tile (\d+)$/.exec(name)?.[1])) };
+    // A sheet is one file, or one ZIP entry: a frame is named "tile <n>" or "<entry> tile <n>" (n counts from the top left).
+    const zip = file.endsWith(".zip") ? readZip(buf) : undefined;
+    const tile = (img: png.Image, n: number) => {
+      const cols = img.width / sheet.w;
+      return png.crop(img, { x: (n % cols) * sheet.w, y: Math.floor(n / cols) * sheet.h, ...sheet });
+    };
+    source = {
+      image: (name) => {
+        const m = /^(?:(.+) )?tile (\d+)$/.exec(name);
+        if (!m) throw new Error("not a sheet frame: " + name);
+        const [, entry, n] = m;
+        if (entry && !zip) throw new Error(file + " is not a ZIP: " + name);
+        return tile(png.decodePng(entry ? zip!.read(entry) : buf), Number(n)); // !: an entry name only comes with a ZIP
+      },
+      ...(zip ? { zip } : {}),
+    };
   } else {
     const zip = readZip(buf);
     source = { image: (name) => png.decodePng(zip.read(name)), zip };

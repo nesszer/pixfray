@@ -1,0 +1,17 @@
+OpenGameArt packs by MoikMellah - license record
+
+The archives of these packs contain only images and no license file. This notice was written for this
+project (it is not a copy of a file from the archives). It records what each OpenGameArt page showed
+when it was checked on 2026-12-04: author "MoikMellah", License(s): CC0.
+
+License: Creative Commons Zero 1.0 Universal (CC0-1.0)
+https://creativecommons.org/publicdomain/zero/1.0/
+You may use, modify and redistribute these assets in personal and commercial projects. Credit is not
+required.
+
+Pages and the characters taken from them (MV Platformer, 32 x 64 template):
+
+  https://opengameart.org/content/mv-platformer-female-32x64              woman
+  https://opengameart.org/content/mv-platformer-male-32x64                man
+  https://opengameart.org/content/mv-platformer-skeleton                  skeleton, skeleton-blood
+  https://opengameart.org/content/goblin-corps-mv-platformer-set          goblin
