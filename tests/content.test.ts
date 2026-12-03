@@ -109,6 +109,8 @@ test("combat-ready characters exist and every character is licensed in ASSET_LIC
     "ITCH_DUCKHIVE_LICENSE.txt",
     "ITCH_THISBUTDRAGONS_LICENSE.txt",
     "OGA_RUBERBOY_LICENSE.txt",
+    "OGA_CETHIEL_LICENSE.txt",
+    "ITCH_ELESRECH_LICENSE.txt",
     "KENNEY_JUMPER_LICENSE.txt",
   ]) {
     const text = read("public/assets/" + notice).toString("utf8");

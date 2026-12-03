@@ -137,7 +137,8 @@ export function alphaBounds({ width, height, data }: Image): Rect | null {
 export function flipX({ width, height, data }: Image): Image {
   const out = blank(width, height);
   for (let y = 0; y < height; y++)
-    for (let x = 0; x < width; x++) data.copy(out.data, (y * width + width - 1 - x) * 4, (y * width + x) * 4, (y * width + x) * 4 + 4);
+    for (let x = 0; x < width; x++)
+      data.copy(out.data, (y * width + width - 1 - x) * 4, (y * width + x) * 4, (y * width + x) * 4 + 4);
   return out;
 }
 export function crop(img: Image, r: Rect): Image {

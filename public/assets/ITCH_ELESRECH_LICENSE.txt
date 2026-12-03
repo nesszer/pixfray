@@ -1,0 +1,18 @@
+itch.io pack by elesrech - license record
+
+The archive (Pixel_Monsters&Enemies-Asset_Pack) carries no licence statement. This notice was written for this project
+(it is not a copy of a file from the archive). It records what the itch.io page showed when it was checked on
+2026-12-04: author "elesrech", "Asset license: Creative Commons Zero v1.0 Universal", a name-your-own-price download
+with a minimum of $0.
+
+License: Creative Commons Zero 1.0 Universal (CC0-1.0)
+https://creativecommons.org/publicdomain/zero/1.0/
+You may use, modify and redistribute these assets in personal and commercial projects. Credit is not
+required.
+
+Page and the characters taken from it:
+
+  https://elesrech.itch.io/pixel-monsters-enemies-asset-pack
+
+  pixel-skeleton, pixel-skeleton-warrior, pixel-ghoul, pixel-zombie, pixel-goblin, pixel-demon, pixel-hyena,
+  pixel-raptor, pixel-triceratops, pixel-toad, pixel-cultist

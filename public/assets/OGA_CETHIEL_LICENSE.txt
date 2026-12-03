@@ -1,0 +1,16 @@
+OpenGameArt packs by Cethiel - license record
+
+The two archives (Dragon - Fully Animated.zip and zombie_-_fully_animated.zip) carry no licence statement: their read-me
+files give links and credits only. This notice was written for this project (it is not a copy of a file from the
+archives). It records what the OpenGameArt pages showed when they were checked on 2026-12-04: author "Cethiel",
+License(s): CC0 on each page.
+
+License: Creative Commons Zero 1.0 Universal (CC0-1.0)
+https://creativecommons.org/publicdomain/zero/1.0/
+You may use, modify and redistribute these assets in personal and commercial projects. Credit is not
+required.
+
+Pages and the characters taken from them:
+
+  https://opengameart.org/content/dragon-fully-animated      dragon
+  https://opengameart.org/content/zombie-fully-animated      zombie-walker
