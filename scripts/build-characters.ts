@@ -256,6 +256,8 @@ type Character = Frames & {
   head?: Head;
   // How "auto" frames are found (see sliceSheet); key "top-left" first makes the sheet's top-left colour transparent.
   slice?: SliceOptions & { key?: "top-left" };
+  // Mirror every frame left to right before it is cropped and placed, for a figure drawn facing left.
+  flip?: boolean;
 };
 
 // scale: {height: px} fits the walk/idle height to px (area-average downscale), {smooth: n} integer bilinear upscale,
@@ -905,7 +907,8 @@ function slicedFrame(c: Character, name: string): png.Image | undefined {
 // One source frame: its canvas size, the bounds of its opaque pixels and the decoded image.
 type Frame = { canvas: { w: number; h: number }; box: png.Rect; img: png.Image };
 function loadFrame(c: Character, name: string): Frame {
-  const img = slicedFrame(c, name) ?? open(c.pack).image(name);
+  const source = slicedFrame(c, name) ?? open(c.pack).image(name);
+  const img = c.flip ? png.flipX(source) : source;
   const box = png.alphaBounds(img);
   if (!box) throw new Error(c.pack + ": " + name + " is empty");
   return { canvas: { w: img.width, h: img.height }, box, img };

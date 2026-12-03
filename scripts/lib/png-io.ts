@@ -133,6 +133,13 @@ export function alphaBounds({ width, height, data }: Image): Rect | null {
   return x1 < 0 ? null : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
 }
 
+// A copy of img mirrored left to right (a figure drawn facing left, turned to face right).
+export function flipX({ width, height, data }: Image): Image {
+  const out = blank(width, height);
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) data.copy(out.data, (y * width + width - 1 - x) * 4, (y * width + x) * 4, (y * width + x) * 4 + 4);
+  return out;
+}
 export function crop(img: Image, r: Rect): Image {
   const out = blank(r.w, r.h);
   for (let y = 0; y < r.h; y++)
