@@ -61,6 +61,10 @@ export const CHARACTER_GROUPS = [
       "cowboy-gunslinger",
       "gangster",
       "margery",
+      "archer",
+      "super-clown-bro",
+      "segel-mini-boxing",
+      "ruberboy-wizard",
     ],
   },
   {
@@ -68,6 +72,8 @@ export const CHARACTER_GROUPS = [
     label: "Animals",
     ids: [
       "cat",
+      "cow",
+      "goose",
       "dog",
       "dino",
       "bunny-brown",
@@ -113,6 +119,7 @@ export const CHARACTER_GROUPS = [
       "goblin-assassin",
       "goblin-samurai",
       "goblin-centurion",
+      "crypt-spider",
     ],
   },
 ];

@@ -1,0 +1,14 @@
+CC0 notice for itch.io packs by IvoryRed
+
+None of the archives of these packs carries a licence statement. This notice was written for this project
+(it is not a copy of a file from the archives). It records what the itch.io pages showed when they were
+checked on 2026-12-04: author "IvoryRed", licence "Creative Commons Zero v1.0 Universal" (CC0).
+
+License: Creative Commons Zero 1.0 Universal (CC0-1.0)
+https://creativecommons.org/publicdomain/zero/1.0/
+You may use, modify and redistribute these assets in personal and commercial projects. Credit is not
+required.
+
+Pages and the characters taken from them:
+
+  https://ivoryred.itch.io/rpg-miniatures-the-archer              archer

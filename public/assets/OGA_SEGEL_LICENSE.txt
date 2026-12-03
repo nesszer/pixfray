@@ -14,3 +14,4 @@ Pages and the characters taken from them:
   https://opengameart.org/content/samurai-character                       ronin
   https://opengameart.org/content/trainee-knight-character               trainee-knight
   https://opengameart.org/content/adventurer-and-slime-game-sprites      sword-adventurer
+  https://opengameart.org/content/mini-boxing-character                  mini-boxer

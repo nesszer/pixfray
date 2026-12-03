@@ -1,0 +1,16 @@
+CC0 notice for itch.io packs by Duckhive
+
+None of the archives of these packs carries a licence statement. This notice was written for this project
+(it is not a copy of a file from the archives). It records what the itch.io pages showed when they were
+checked on 2026-12-04: author "Duckhive", licence "Creative Commons Zero v1.0 Universal" (CC0).
+
+License: Creative Commons Zero 1.0 Universal (CC0-1.0)
+https://creativecommons.org/publicdomain/zero/1.0/
+You may use, modify and redistribute these assets in personal and commercial projects. Credit is not
+required.
+
+Pages and the characters taken from them:
+
+  https://duckhive.itch.io/super-clown-bro                        super-clown-bro
+  https://duckhive.itch.io/cow                                    cow
+  https://duckhive.itch.io/goose                                  goose
