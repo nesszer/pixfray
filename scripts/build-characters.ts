@@ -78,6 +78,12 @@ f4a9221088be4cf5235fe131778cbd11a5be812800991b86c3748668eae5ec08  oga_GentlemanS
 f7b19f54339214e935aa575a36cf98452e07805852e164c389bef2f975f86954  oga_samurai1.zip
 5b100f92dd678cb3b266d49768a9958d90929837990fb7723e143314658cd288  oga_tffree1.zip
 8a2449cfa2a9051424ff63f4d3ca11d05c0de885701a47dbde4c81e7d605421c  oga_free_rpg_sprites.zip
+da315c1c8d75148db9986f45b03c3a75fe8c23d59a941827d8afb68f495530c5  oga_FighterMoustacheMan.zip
+ad71a3bb3ff6b52acb69948b28e7831a8f29a0160e2d1313578e199ea7d5f6f9  oga_dog-platformer-fighter.zip
+4efed813723e60f19579a2bf7b8868a232c0ab9eca19b85ee553d8260a2421f8  oga_AdvFormalGuy.zip
+dab5d11e018739233be1dbc58433272f30547982deba9ebd521e0b3c4861bd8f  oga_cowboy-4-hires.zip
+3e70fcaa33dc8263e99b52d863506cfce9219e1fdf9ae515e7221ed2e6540411  oga_cowboy-2-hires.zip
+c700759ccc895a72b4414962648e7c76834bffc2cbbf87fb48fb88ca76934896  oga_Margery_Limited_0.zip
 `
     .trim()
     .split("\n")
@@ -176,6 +182,16 @@ const PACK_TABLE = {
   "oga-samurai-segel": oga("samurai-character", "samurai1.zip"),
   "oga-trainee-knight": oga("trainee-knight-character", "tffree1.zip"),
   "oga-rpg-adventurer": oga("adventurer-and-slime-game-sprites", "free_rpg_sprites.zip"),
+  // nemezes's OpenGameArt packs (CC0): full-size cartoon frames, scaled down to 104 px tall. Notice by hand: OGA_NEMEZES_LICENSE.txt.
+  "oga-moustache-man": oga("fighter-moustache-man", "FighterMoustacheMan.zip"),
+  "oga-dog-fighter": oga("dog-platformer-fighter", "dog-platformer-fighter.zip", {
+    url: OGA + "dog%20platformer%20fighter.zip",
+  }),
+  "oga-formal-adventurer": oga("formal-adventurer-guy", "AdvFormalGuy.zip"),
+  // software_atelier's OpenGameArt packs (CC0): 24 px and 45 px pixel art, read as whole frames. Notice by hand: OGA_SOFTWARE_ATELIER_LICENSE.txt.
+  "oga-cowboy-gunslinger": oga("cowboy", "cowboy-4-hires.zip", { url: OGA + "Cowboy%204%20HiRes_0.zip" }),
+  "oga-gangster": oga("gangster", "cowboy-2-hires.zip", { url: OGA + "Cowboy%202%20HiRes_0.zip" }),
+  "oga-margery": oga("margery-limited", "Margery_Limited_0.zip"),
 } satisfies Record<string, Pack>;
 type PackId = keyof typeof PACK_TABLE;
 const PACKS: Record<PackId, Pack> = PACK_TABLE;
@@ -629,6 +645,53 @@ const CHARACTERS: Character[] = [
     ],
     attack: seq(RPG + "03-Slash/", "FR_Adventurer_Slash", range(0, 7)),
     ko: seq(RPG + "07-Dead/", "FR_Adventurer_Dead", range(0, 8)),
+  }),
+  // nemezes: full frames facing right, scaled to 104 px tall. Walk is walking1; attack is the atack set; cheer is jump then fall.
+  char("oga-moustache-man", 10, { height: 104 }, "moustache-man", "Moustache Man", {
+    walk: seq("FighterMoustacheMan/walking1/", "walking1", range(0, 14)),
+    idle: seq("FighterMoustacheMan/StandIdle1/", "StandIdle1", range(0, 7)),
+    jump: seq("FighterMoustacheMan/", "jump", [0]),
+    cheer: [...seq("FighterMoustacheMan/", "jump", [0]), ...seq("FighterMoustacheMan/", "falling", [0])],
+    attack: seq("FighterMoustacheMan/atack/", "atack", range(0, 7)),
+  }),
+  char("oga-dog-fighter", 10, { height: 104 }, "dog-fighter", "Dog Fighter", {
+    walk: seq("dog platformer fighter/walking/", "walking", range(0, 14)),
+    idle: seq("dog platformer fighter/Idle1/", "idle1", range(0, 7)),
+    jump: seq("dog platformer fighter/jump1/", "jump1", [0]),
+    cheer: [
+      ...seq("dog platformer fighter/jump1/", "jump1", [0]),
+      ...seq("dog platformer fighter/jump2/", "jump2", [0]),
+    ],
+    attack: seq("dog platformer fighter/Punch/", "punch", range(0, 7)),
+  }),
+  char("oga-formal-adventurer", 10, { height: 104 }, "formal-adventurer", "Formal Adventurer", {
+    walk: seq("AdvFormalGuy/", "walking", range(0, 13)),
+    idle: seq("AdvFormalGuy/", "idle-stand", range(0, 7)),
+    jump: seq("AdvFormalGuy/", "jump", [0]),
+    cheer: [...seq("AdvFormalGuy/", "jump", [0]), ...seq("AdvFormalGuy/", "falling", [0])],
+    attack: seq("AdvFormalGuy/", "atack", range(0, 5)),
+  }),
+  // software_atelier: 45 px frames whose figure is about 42 px tall, scaled up 2x with nearest neighbour (4x would overflow the 128 px cell).
+  char("oga-cowboy-gunslinger", 10, { pixel: 2 }, "cowboy-gunslinger", "Cowboy Gunslinger", {
+    walk: range(0, 3).map((i) => "Cowboy 4 HiRes/Cowboy4_walk with gun_" + i + ".png"),
+    idle: range(0, 3).map((i) => "Cowboy 4 HiRes/Cowboy4_idle with gun_" + i + ".png"),
+    jump: ["Cowboy 4 HiRes/Cowboy4_jump without gun_0.png"],
+    cheer: range(0, 3).map((i) => "Cowboy 4 HiRes/Cowboy4_jump shoot_" + i + ".png"),
+    attack: range(0, 3).map((i) => "Cowboy 4 HiRes/Cowboy4_shoot_" + i + ".png"),
+  }),
+  char("oga-gangster", 10, { pixel: 2 }, "gangster", "Gangster", {
+    walk: range(0, 3).map((i) => "Cowboy2_walk with gun_" + i + ".png"),
+    idle: range(0, 3).map((i) => "Cowboy2_idle with gun_" + i + ".png"),
+    jump: ["Cowboy2_jump without gun_0.png"],
+    cheer: range(0, 3).map((i) => "Cowboy2_jump shoot_" + i + ".png"),
+    attack: range(0, 3).map((i) => "Cowboy2_shoot_" + i + ".png"),
+  }),
+  // software_atelier's 24 x 26 pixel figure, scaled up 4x with nearest neighbour.
+  char("oga-margery", 10, { pixel: 4 }, "margery", "Margery", {
+    walk: range(0, 5).map((i) => "Margery_Run Right_" + i + ".png"),
+    idle: ["Margery_Idle Right_0.png", "Margery_Idle Right_1.png"],
+    jump: ["Margery_Jump Right_0.png"],
+    cheer: ["Margery_Jump Right_0.png", "Margery_Idle Right_1.png"],
   }),
 ];
 

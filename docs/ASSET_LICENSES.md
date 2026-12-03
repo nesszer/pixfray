@@ -2,7 +2,7 @@
 
 Every image in `public/assets/` is listed below with its source, author and license. All 15 launch
 characters are by **Kenney Vleugels (Kenney.nl)**. The 24 characters added in v3 are by **Kenney** and by
-**pzUH** (OpenGameArt); v4 adds the turtle by **Sogomn** and 16 more by Kenney and pzUH; v5 adds 20 by **MoikMellah** (OpenGameArt); v6 adds 6 by **DezrasDragons** and **Chasersgaming** (OpenGameArt); v7 adds 6 by **drakzlin**, **ashuuya**, **ImogiaGames** and **Chasersgaming** (OpenGameArt); v8 adds 4 by **PixiVan** and **Segel** (OpenGameArt), 92 in all. Everything is licensed **Creative Commons Zero 1.0 Universal (CC0-1.0)**:
+**pzUH** (OpenGameArt); v4 adds the turtle by **Sogomn** and 16 more by Kenney and pzUH; v5 adds 20 by **MoikMellah** (OpenGameArt); v6 adds 6 by **DezrasDragons** and **Chasersgaming** (OpenGameArt); v7 adds 6 by **drakzlin**, **ashuuya**, **ImogiaGames** and **Chasersgaming** (OpenGameArt); v8 adds 4 by **PixiVan** and **Segel** (OpenGameArt); v9 adds 6 by **nemezes** and **software_atelier** (OpenGameArt), 98 in all. Everything is licensed **Creative Commons Zero 1.0 Universal (CC0-1.0)**:
 https://creativecommons.org/publicdomain/zero/1.0/
 
 Attribution is optional under CC0; this project credits Kenney as a courtesy. The assets may be used
@@ -325,6 +325,36 @@ or fonts.
 | `ronin` | Ronin | `ronin.png` | samurai1.zip, Samurai1 frames (595 x 483) | 128 x 72 | walk run 0-7; idle 0-9; jump 0; cheer jump 0, fall 0; attack Attack1 0-7; ko dead 0-7 | attack + ko |
 | `trainee-knight` | Trainee Knight | `trainee-knight.png` | tffree1.zip, Trainee Knight frames (1250 x 1141) | 126 x 75 | walk run 0-9; idle 0-11; jump 0; cheer jump 0, fall 0; attack no-effect 0-7; ko dead 0-7 | attack + ko |
 | `sword-adventurer` | Sword Adventurer | `sword-adventurer.png` | free_rpg_sprites.zip, Adventurer frames (1333 x 936) | 128 x 62 | walk run 0-9; idle 0-11; jump up 0; cheer up 0, fall 0; attack slash 0-7; ko dead 0-8 | attack + ko |
+
+## nemezes and software_atelier on OpenGameArt (6 characters, added in v9)
+
+- Authors on OpenGameArt: nemezes (3 characters) and software_atelier (3); license CC0-1.0 (each page lists "License(s): CC0" alone,
+  checked 2026-12-04)
+- Pages: https://opengameart.org/content/fighter-moustache-man (nemezes), https://opengameart.org/content/dog-platformer-fighter (nemezes),
+  https://opengameart.org/content/formal-adventurer-guy (nemezes), https://opengameart.org/content/cowboy (software_atelier),
+  https://opengameart.org/content/gangster (software_atelier), https://opengameart.org/content/margery-limited (software_atelier)
+- Files, fetched by `--download` and checked against the SHA-256 in the script, all under https://opengameart.org/sites/default/files/:
+  FighterMoustacheMan.zip, dog%20platformer%20fighter.zip, AdvFormalGuy.zip, Cowboy%204%20HiRes_0.zip, Cowboy%202%20HiRes_0.zip,
+  Margery_Limited_0.zip
+- Licence notices: `public/assets/OGA_NEMEZES_LICENSE.txt` and `public/assets/OGA_SOFTWARE_ATELIER_LICENSE.txt`, written for this project
+  (the archives carry no CC0 statement).
+- Moustache Man, Dog Fighter and Formal Adventurer: full frames facing right, scaled down to 104 px tall. Walk is the walking set (the run
+  sets are not used), jump is the first jump frame, cheer is jump then fall, attack is the attack set.
+- Cowboy Gunslinger and Gangster: 45 px pixel art scaled up 2x with nearest neighbour; 4x would overflow the 128 px cell, so they are
+  shorter (84 and 76 px tall). Margery: 24 x 26 pixel art, scaled up 4x. All sets are right-facing frames only.
+- Not imported (checked 2026-12-04): nemezes' Jampa Beat'em up Guys (the frames sit on two labelled sheets with text between them, so
+  they need hand-cut rectangles); veeru5656's Ninja Character (near-black figure, dropped under the dark-art rule); ChiliGames' Knight and
+  knight animation (front-facing 3/4 figures with the sword across the body, not right-facing, so its Blue, Bronze, Green and Red
+  knights are out); sonild's Chibi Swordman (3/4 front view, not right-facing).
+
+| Catalog id | Label | File | Archive frames | Cell | Frames (in order) | Combat |
+|---|---|---|---|---|---|---|
+| `moustache-man` | Moustache Man | `moustache-man.png` | FighterMoustacheMan.zip, walking1, StandIdle1, atack, jump, falling | 112 x 115 | walk walking1 0-14; idle 0-7; jump 0; cheer jump 0, fall 0; attack atack 0-7 | attack; no ko |
+| `dog-fighter` | Dog Fighter | `dog-fighter.png` | dog platformer fighter.zip, walking, Idle1, Punch, jump1, jump2 | 114 x 126 | walk 0-14; idle 0-7; jump 0; cheer jump1 0, jump2 0; attack punch 0-7 | attack; no ko |
+| `formal-adventurer` | Formal Adventurer | `formal-adventurer.png` | AdvFormalGuy.zip, walking, idle-stand, atack, jump, falling | 106 x 115 | walk 0-13; idle 0-7; jump 0; cheer jump 0, fall 0; attack atack 0-5 | attack; no ko |
+| `cowboy-gunslinger` | Cowboy Gunslinger | `cowboy-gunslinger.png` | Cowboy 4 HiRes.zip, walk/idle with gun, jump without gun, shoot, jump shoot | 86 x 84 | walk 0-3; idle 0-3; jump 0; cheer jump shoot 0-3; attack shoot 0-3 | attack; no ko |
+| `gangster` | Gangster | `gangster.png` | Cowboy 2 HiRes.zip, walk/idle with gun, jump without gun, shoot, jump shoot | 108 x 76 | walk 0-3; idle 0-3; jump 0; cheer jump shoot 0-3; attack shoot 0-3 | attack; no ko |
+| `margery` | Margery | `margery.png` | Margery_Limited_0.zip, Run Right, Idle Right, Jump Right | 92 x 104 | walk run right 0-5; idle right 0-1; jump 0; cheer jump 0, idle 1 | effects (no attack, no ko) |
 
 ## Scene backdrops
 
