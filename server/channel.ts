@@ -42,7 +42,7 @@ import {
 } from "./room-bot.ts";
 import { currentStream, payDuels, streamNews, syncPetBoosts } from "./room-economy.ts";
 import { ensureSentrySchema } from "./sentry.ts";
-import { LOOT_LINE_GAP_MS, lootChannels } from "./loot.ts";
+import { LOOT_LINE_GAP_MS, LOOT_SUMMARY_RETRY_MS, lootChannels } from "./loot.ts";
 import type { pingLimiter } from "./discord.ts";
 
 type BotStatusRow = {
@@ -848,8 +848,9 @@ export class ChannelRoom extends DurableObject<Env> {
       if (row.next_at) sql.exec("UPDATE loot_drop SET next_at = 0 WHERE id = 1");
       return due;
     }
-    if (row.next_at) return [...due, row.next_at];
     const at = now + every * 60000;
+    // A shorter interval applies now: a drop already set further out than one interval moves in.
+    if (row.next_at && row.next_at <= at) return [...due, row.next_at];
     sql.exec("UPDATE loot_drop SET next_at = ? WHERE id = 1", at);
     return [...due, at];
   }
@@ -862,6 +863,12 @@ export class ChannelRoom extends DurableObject<Env> {
       summarySent = await postLootClose(this, channel, now);
     } catch (error) {
       logRoomError(this, error, { path: "alarm", method: "ALARM" });
+      // An owed summary whose send threw waits for its next try, so the alarm isn't set in the past again.
+      this.ctx.storage.sql.exec(
+        "UPDATE loot_drop SET summary_next = ? WHERE id = 1 AND summary IS NOT NULL AND summary_next <= ?",
+        now + LOOT_SUMMARY_RETRY_MS,
+        now,
+      );
     }
     const every = Number(this.readState(channel).config.lootEveryMin) || 0;
     const row = this.ctx.storage.sql

@@ -1754,6 +1754,21 @@ test("loot: a window that is already past its close can't loop the alarm", async
   assert.ok(!r.ctx.storage.alarm || r.ctx.storage.alarm > Date.now() + 60_000, "no alarm stuck in the past");
 });
 
+test("loot: a shorter interval moves the next automatic drop in at once", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
+  await r.say("u1", "alice", "!elo");
+  assert.equal((await r.admin("config", { patch: { lootEveryMin: 240 } }, OWNER)).body.ok, true);
+  r.ctx.storage.sql.exec("UPDATE loot_drop SET next_at = 0 WHERE id = 1"); // as if the 4-hour timer had been set first
+  await r.scheduleAlarm(r.state());
+  const far = Number(r.sql("SELECT next_at FROM loot_drop WHERE id = 1")[0]!.next_at);
+  assert.ok(far > Date.now() + 239 * 60000, "due in 4 hours");
+  assert.equal((await r.admin("config", { patch: { lootEveryMin: 10 } }, OWNER)).body.ok, true);
+  await r.scheduleAlarm(r.state());
+  const near = Number(r.sql("SELECT next_at FROM loot_drop WHERE id = 1")[0]!.next_at);
+  assert.ok(near <= Date.now() + 10 * 60000, "due within 10 minutes, not after the old 4 hours");
+});
+
 test("loot: the admin sets the interval (0 or 10 to 240 minutes) and the window (10 to 300 seconds)", async () => {
   const r = room({ ...LOOT });
   await r.saveAll("alice");
