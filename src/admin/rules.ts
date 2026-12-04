@@ -77,6 +77,13 @@ const GROUPS: { title: string; visible?: (config: Config, admin: Admin) => boole
         hint: "Off: the bot ignores every command and posts nothing. The broadcaster or a mod can also type !fray off or !fray on in chat",
       },
       { key: "reminderMin", label: "!fray reminder every (0 = off)", unit: "min", min: 0, max: 240 },
+    ],
+  },
+  // The loot drops (server/loot.ts): shown only in the channels that run them (the admin snapshot's lootOn).
+  {
+    title: "Loot drops",
+    visible: (_, a) => Boolean(a.chatBot) && liveChat(a).connected === true && a.lootOn === true,
+    fields: [
       { key: "lootEveryMin", label: "Loot drop every (0 = off)", unit: "min", min: 0, max: 240 },
       { key: "lootWindowSec", label: "Loot window", unit: "s", min: 10, max: 300 },
     ],

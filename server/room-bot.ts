@@ -71,6 +71,7 @@ import {
 } from "./room-economy.ts";
 import { cosmeticItem } from "./cosmetics.ts";
 import {
+  LOOT_DROP_COOLDOWN_MS,
   LOOT_OPEN_STALE_MS,
   LOOT_SUMMARY_GIVE_UP_MS,
   LOOT_SUMMARY_RETRY_MS,
@@ -388,7 +389,11 @@ export async function botCommand(
   }
   if (off) return json({ ok: true, reason: "bot_off", reply: "" });
   await postResults(room, channel, Date.now());
-  if (lootWord) return json(sendBotLines(room, [lootCommand(room, channel, ev, origin, Date.now())], channel));
+  if (lootWord) {
+    // The bot's chat path doesn't look up account ages (checkAccountAge runs only for other chat lines), so this one does.
+    await checkAccountAge(room, ev.chatter_user_id);
+    return json(sendBotLines(room, [lootCommand(room, channel, ev, origin, Date.now())], channel));
+  }
   if (custom) {
     // A reply the cap would drop doesn't start the cooldown or add to its counters.
     if (!botReplyRoom(room, Date.now())) return say(custom.name);
@@ -416,8 +421,12 @@ export async function botCommand(
   if (dropWord) {
     if (!boss) return say("Only the broadcaster or a mod can use !drop.");
     // The window opens once Twitch takes its line (openLootDrop), as the automatic drop does.
-    const why = await openLootDrop(room, channel, Date.now());
+    const why = await openLootDrop(room, channel, Date.now(), true);
     if (!why) return json({ ok: true, reason: "loot_opened", reply: "" });
+    if (why === "cooldown")
+      return say(
+        `The next loot drop can start in ${Math.max(1, Math.ceil(lootCooldownMs(room, Date.now()) / 60_000))} min.`,
+      );
     return say(
       why === "unavailable"
         ? "A loot drop can't open now: one is already open, or the stream is offline."
@@ -1121,20 +1130,31 @@ function lootPending(room: ChannelRoom, now: number): boolean {
       (row.opening_at !== 0 && now - row.opening_at < LOOT_OPEN_STALE_MS)),
   );
 }
+// Ms left before a manual !drop may open: LOOT_DROP_COOLDOWN_MS after the last window opened (opened_at); 0 when it may.
+function lootCooldownMs(room: ChannelRoom, now: number): number {
+  const opened =
+    room.ctx.storage.sql.exec<{ opened_at: number }>("SELECT opened_at FROM loot_drop WHERE id = 1").toArray()[0]
+      ?.opened_at ?? 0;
+  return opened ? Math.max(0, opened + LOOT_DROP_COOLDOWN_MS - now) : 0;
+}
 // Reserves the open before its line goes out. Checked and set in one transaction, so a concurrent !drop or alarm refuses.
-function reserveLootOpen(room: ChannelRoom, now: number): boolean {
-  return room.ctx.storage.transactionSync((): boolean => {
-    if (lootPending(room, now)) return false;
+// "" when reserved, else why not: "unavailable" (a window, summary or open line is pending) or "cooldown" (a manual drop
+// within LOOT_DROP_COOLDOWN_MS of the last one).
+function reserveLootOpen(room: ChannelRoom, now: number, manual: boolean): string {
+  return room.ctx.storage.transactionSync((): string => {
+    if (lootPending(room, now)) return "unavailable";
+    if (manual && lootCooldownMs(room, now) > 0) return "cooldown";
     room.ctx.storage.sql.exec("UPDATE loot_drop SET opening_at = ? WHERE id = 1", now);
-    return true;
+    return "";
   });
 }
 // Opens a window of config.lootWindowSec and empties the rolls of the drop before. Sync; the caller holds the reservation.
 function openLootWindow(room: ChannelRoom, channel: string, now: number): void {
   const sql = room.ctx.storage.sql;
   sql.exec(
-    "UPDATE loot_drop SET closes_at = ?, opening_at = 0 WHERE id = 1",
+    "UPDATE loot_drop SET closes_at = ?, opening_at = 0, opened_at = ? WHERE id = 1",
     now + room.readState(channel).config.lootWindowSec * 1000,
+    now,
   );
   sql.exec("DELETE FROM loot_roll");
 }
@@ -1159,11 +1179,24 @@ function lootCommand(room: ChannelRoom, channel: string, ev: Partial<ChatEvent>,
     if (!lootOpen(room, now)) return "";
     if (sql.exec("SELECT 1 FROM loot_roll WHERE user_id = ?", userId).toArray().length) return "";
     const config = room.readState(channel).config;
-    if (!getProfile(room, userId, config)) return noFighter(username, true, origin, channel);
+    // A Twitch account younger than NEW_ACCOUNT_MS rolls nothing and gets no reply (duels pay it nothing either).
+    if (newAccounts(room, [userId], now).length) return "";
+    if (!getProfile(room, userId, config)) {
+      // The viewer's one reply for this drop: a marker row that pays nothing and is left out of the summary, so their
+      // next !loot is silent (the check above).
+      sql.exec(
+        "INSERT INTO loot_roll (user_id, login, outcome, kind, item_id, dollars, rolled_at) VALUES (?, ?, 'no_fighter', '', '', 0, ?)",
+        userId,
+        username,
+        now,
+      );
+      return noFighter(username, true, origin, channel);
+    }
     const roll = rollLoot(Math.random, owned(room, userId), config);
     const kind = roll.outcome === "cosmetic" ? roll.kind : "",
       id = roll.outcome === "cosmetic" ? roll.id : "",
       dollars = roll.outcome === "cosmetic" ? 0 : roll.dollars;
+    let credited = 0; // the dollars the wallet gained, after MAX_DOLLARS (logged)
     if (roll.outcome === "cosmetic") {
       if (ownsItem(room, userId, kind, id)) return "";
       sql.exec(
@@ -1174,8 +1207,16 @@ function lootCommand(room: ChannelRoom, channel: string, ev: Partial<ChatEvent>,
         roll.price,
         now,
       );
-    } else
+    } else {
+      const before =
+        sql.exec<{ dollars: number }>("SELECT dollars FROM profiles WHERE user_id = ?", userId).toArray()[0]?.dollars ??
+        0;
       sql.exec("UPDATE profiles SET dollars = MIN(?, dollars + ?) WHERE user_id = ?", MAX_DOLLARS, dollars, userId);
+      const after =
+        sql.exec<{ dollars: number }>("SELECT dollars FROM profiles WHERE user_id = ?", userId).toArray()[0]?.dollars ??
+        before;
+      credited = Math.max(0, after - before);
+    }
     sql.exec(
       "INSERT INTO loot_roll (user_id, login, outcome, kind, item_id, dollars, rolled_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
       userId,
@@ -1193,7 +1234,7 @@ function lootCommand(room: ChannelRoom, channel: string, ev: Partial<ChatEvent>,
       outcome: roll.outcome,
       kind,
       id,
-      dollars,
+      dollars: credited,
     });
     return "";
   });
@@ -1210,7 +1251,7 @@ export async function postLootClose(room: ChannelRoom, channel: string, now: num
     sql.exec("UPDATE loot_drop SET closes_at = 0 WHERE id = 1");
     const rows = sql
       .exec<{ login: string; outcome: string; kind: string; item_id: string; dollars: number }>(
-        "SELECT login, outcome, kind, item_id, dollars FROM loot_roll ORDER BY rolled_at",
+        "SELECT login, outcome, kind, item_id, dollars FROM loot_roll WHERE outcome <> 'no_fighter' ORDER BY rolled_at",
       )
       .toArray();
     // As postExpired: with the bot off it posts nothing.
@@ -1276,7 +1317,7 @@ async function postLootSummary(room: ChannelRoom, channel: string, now: number):
 // Opens a drop's window with its line, posted as the bot (the automatic drop and !drop). The open is reserved before the line
 // goes out (reserveLootOpen); the window opens only once Twitch accepts the line, and the alarm is set for its close. Returns
 // "" when it opened, else "unavailable" (not live, or a window, summary or open line is pending) or "not_sent" (no reply slot,
-// or Twitch refused the line).
+// or Twitch refused the line), or "cooldown" (a manual !drop within LOOT_DROP_COOLDOWN_MS of the last open).
 // Whether this open still holds its reservation (stamp), rather than one a later open took over after it went stale.
 function ownsLootOpen(room: ChannelRoom, stamp: number): boolean {
   return (
@@ -1284,11 +1325,12 @@ function ownsLootOpen(room: ChannelRoom, stamp: number): boolean {
       ?.opening_at === stamp
   );
 }
-async function openLootDrop(room: ChannelRoom, channel: string, now: number): Promise<string> {
+async function openLootDrop(room: ChannelRoom, channel: string, now: number, manual = false): Promise<string> {
   const sender = botSender(room);
   if (!sender || !(await lootLive(room, channel, now))) return "unavailable";
   const stamp = Date.now();
-  if (!reserveLootOpen(room, stamp)) return "unavailable";
+  const refused = reserveLootOpen(room, stamp, manual);
+  if (refused) return refused;
   let why = "not_sent";
   try {
     const { replies } = sendBotLines(room, [lootOpenText(room.readState(channel).config.lootWindowSec)], channel, 1);

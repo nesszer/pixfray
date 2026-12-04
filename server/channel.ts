@@ -190,13 +190,14 @@ export class ChannelRoom extends DurableObject<Env> {
     addColumns(sql, "bot_reminder", [int("results_through")]);
     // Loot drops (server/loot.ts): the open window (closes_at, 0 = none), the next automatic drop (next_at, 0 = not set), the
     // open line in flight (opening_at, 0 = none) and a summary chat is still owed (summary, NULL = none; summary_since is when
-    // it was owed and summary_next its next try).
+    // it was owed and summary_next its next try). opened_at is when the last window opened (a manual !drop waits after it).
     sql.exec(
       "CREATE TABLE IF NOT EXISTS loot_drop (id INTEGER PRIMARY KEY CHECK (id = 1), closes_at INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL DEFAULT 0)",
     );
     sql.exec("INSERT OR IGNORE INTO loot_drop (id) VALUES (1)");
     addColumns(sql, "loot_drop", [
       "opening_at INTEGER NOT NULL DEFAULT 0",
+      "opened_at INTEGER NOT NULL DEFAULT 0",
       "summary TEXT",
       "summary_since INTEGER NOT NULL DEFAULT 0",
       "summary_next INTEGER NOT NULL DEFAULT 0",

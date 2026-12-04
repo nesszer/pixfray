@@ -25,6 +25,8 @@ export const LOOT_SUMMARY_RETRY_MS = 15_000;
 export const LOOT_SUMMARY_GIVE_UP_MS = 180_000;
 export const LOOT_OPEN_STALE_MS = 30_000;
 export const LOOT_LINE_GAP_MS = 1100;
+// A manual !drop waits this long after the last window opened (automatic drops don't wait).
+export const LOOT_DROP_COOLDOWN_MS = 5 * 60_000;
 
 /** The loot channels: LOOT_CHANNELS (JSON array of logins, set from site.config.js), else none. */
 export function lootChannels(env: Pick<Env, "LOOT_CHANNELS"> | undefined): string[] {

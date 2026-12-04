@@ -65,6 +65,7 @@ import { bodyJson, httpError, json, postJson } from "./http.ts";
 import type { Env } from "./env.ts";
 import type { Access, TwitchUser } from "./auth.ts";
 import type { ChatStatus } from "./game.ts";
+import { lootChannels } from "./loot.ts";
 export { ChannelRoom, AuthStore };
 import type { JsonObject } from "./parse.ts";
 import type { HttpError } from "./http.ts";
@@ -812,6 +813,7 @@ async function adminView({ request, env, channel, state }: RouteArgs, roles: Acc
     access: roles,
     checkinTestAllowed: channel === site.defaultChannel,
     chatBot: env.CHAT_BOT === "1" ? { login: bot?.login || "", debug: env.BOT_DEBUG === "1" } : null,
+    lootOn: lootChannels(env).includes(channel),
     modsReady,
     modsLapsed,
     pointsLogin: pointsLoginUrl(channel),

@@ -15,6 +15,7 @@ import { tierBoost, petOf, PETS, boostText, cleanBoost, parseRoll, rollLegendary
 import { asEnv, fakeCtx, fullStats, must } from "./fakes.ts";
 import type { FakeSocketLike, FakeState, Loose } from "./fakes.ts";
 import type { Duel, GameState } from "../server/model.ts";
+import { MAX_DOLLARS } from "../server/room-shared.ts";
 import { BOT_WORDS } from "../server/replies.ts";
 
 const SECRET = "test-only-internal-secret-0123456789";
@@ -1620,7 +1621,8 @@ test("loot: one roll per fighter per drop; a viewer with no fighter is told so a
     "one roll for alice",
   );
   assert.match(await r.line("u3", "bob", "!loot"), /^@bob, you have no fighter in the arena yet!/);
-  assert.equal(lootRolls(r).length, 1, "bob rolled nothing");
+  assert.equal(await r.line("u3", "bob", "!loot"), "", "bob is told once");
+  assert.equal(lootRolls(r).filter((x) => x.outcome !== "no_fighter").length, 1, "bob rolled nothing");
 });
 
 test("loot: the window's close posts one summary as the bot; a later !loot is silent", async (t) => {
@@ -1634,6 +1636,91 @@ test("loot: the window's close posts one summary as the bot; a later !loot is si
   assert.match(tw.sent[1].message, /^Loot drop closed\./);
   assert.equal(lootOpenAt(r), 0, "closed");
   assert.equal(await r.line("u2", "bob", "!loot"), "", "after the close: silent");
+});
+
+test("loot: a viewer with no fighter is told once per drop, and leaves nothing in the summary", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
+  await r.devLive(true);
+  await r.line("u2", "modmia", "!drop", { mod: true });
+  assert.match(await r.line("u3", "bob", "!loot"), /^@bob, you have no fighter/, "the first !loot is answered");
+  assert.equal(await r.line("u3", "bob", "!loot"), "", "the second is silent");
+  await r.postLoot("nesszerra", lootOpenAt(r));
+  assert.equal(tw.sent.length, 1, "no summary: nobody rolled");
+  assert.equal(lootOpenAt(r), 0, "closed");
+});
+
+test("loot: a Twitch account under 7 days old gets no roll and no reply", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
+  await r.devLive(true);
+  await r.line("u2", "modmia", "!drop", { mod: true });
+  r.ctx.storage.sql.exec("UPDATE profiles SET account_created_at = ? WHERE user_id = ?", Date.now() - 86_400_000, "u1");
+  assert.equal(await r.line("u1", "alice", "!loot"), "", "a day old: silent");
+  assert.equal(lootRolls(r).length, 0, "no roll");
+  r.ctx.storage.sql.exec(
+    "UPDATE profiles SET account_created_at = ? WHERE user_id = ?",
+    Date.now() - 30 * 86_400_000,
+    "u1",
+  );
+  assert.equal(await r.line("u1", "alice", "!loot"), "", "a month old: the roll is silent too");
+  assert.deepEqual(
+    lootRolls(r).map((x) => x.user_id),
+    ["u1"],
+    "a month old: rolls",
+  );
+});
+
+test("loot: a new account's !loot is silent even before its age is known", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom({ ...tw.env, ...LOOT, TWITCH_CLIENT_ID: "cid" }, "alice");
+  await r.devLive(true);
+  await r.line("u2", "modmia", "!drop", { mod: true });
+  r.lookupAccount = async () => Date.now() - 86_400_000;
+  assert.equal(await r.line("u1", "alice", "!loot"), "", "a day old: silent");
+  assert.equal(lootRolls(r).length, 0, "no roll");
+  assert.ok(
+    Number(r.sql("SELECT account_created_at FROM profiles WHERE user_id = 'u1'")[0]!.account_created_at) > 0,
+    "the age was looked up",
+  );
+});
+
+test("loot: a manual !drop waits 5 minutes after the last window opened; an automatic drop doesn't wait", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
+  await r.say("u1", "alice", "!elo"); // the room learns the bot and the channel, as the timed-drop test does
+  await r.devLive(true);
+  await r.line("u2", "modmia", "!drop", { mod: true });
+  await r.postLoot("nesszerra", lootOpenAt(r));
+  assert.equal(
+    await r.line("u2", "modmia", "!drop", { mod: true }),
+    "The next loot drop can start in 5 min.",
+    "refused",
+  );
+  assert.equal(tw.sent.length, 1, "refused: no line went out");
+  await r.scheduleAlarm(r.state());
+  const next = Number(r.sql("SELECT next_at FROM loot_drop WHERE id = 1")[0]!.next_at);
+  await r.postLoot("nesszerra", next);
+  assert.equal(tw.sent.length, 2, "the automatic drop opens inside the cooldown");
+  assert.match(tw.sent[1].message, /^A loot drop appeared!/);
+  await r.postLoot("nesszerra", lootOpenAt(r));
+  r.ctx.storage.sql.exec("UPDATE loot_drop SET opened_at = ? WHERE id = 1", Date.now() - 5 * 60_000 - 1000);
+  assert.equal(await r.line("u2", "modmia", "!drop", { mod: true }), "", "five minutes on: opens");
+  assert.equal(tw.sent.length, 3, "the manual drop's line");
+});
+
+test("loot: the log credits the dollars a wallet gained, after the MAX_DOLLARS cap", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
+  await r.devLive(true);
+  await r.line("u2", "modmia", "!drop", { mod: true });
+  r.ctx.storage.sql.exec("UPDATE profiles SET dollars = ? WHERE user_id = ?", MAX_DOLLARS - 1, "u1");
+  t.mock.method(Math, "random", () => 0); // the roll pays $3
+  await r.line("u1", "alice", "!loot");
+  const logged = (await r.logs("command")).filter((x) => x.context.action === "loot");
+  assert.equal(logged.length, 1);
+  assert.equal(logged[0]!.context.dollars, 1, "one dollar fit under the cap, not the $3 rolled");
+  assert.equal(r.sql("SELECT dollars FROM profiles WHERE user_id = 'u1'")[0]!.dollars, MAX_DOLLARS);
 });
 
 test("loot: the automatic drop posts only while live, and moves its timer on either way", async (t) => {
