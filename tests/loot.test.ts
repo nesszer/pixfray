@@ -141,7 +141,7 @@ test("lootSummary: nothing, one named rare win, the grouped rest, the overflow, 
   const common: LootRow = { login: "cy", outcome: "cosmetic", kind: "taunt", label: "GG!", dollars: 0 };
   assert.equal(
     lootSummary([effect, money(5), common, common]),
-    "Loot drop closed. @bo got the Confetti win effect! 1 others got $5, and 2 got common cosmetics.",
+    "Loot drop closed. @bo got the Confetti win effect! 1 other got $5, and 2 got common cosmetics.",
   );
   const ten = Array.from({ length: 10 }, (_, i) => trail("u" + i));
   const text = lootSummary(ten)!;

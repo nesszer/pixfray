@@ -90,7 +90,8 @@ export function lootSummary(rows: LootRow[]): string | null {
     const min = Math.min(...paid),
       max = Math.max(...paid);
     const range = min === max ? `$${min}` : `$${min}-${max}`;
-    grouped.push(`${paid.length} ${named.length ? "others" : "viewers"} got ${range}`);
+    const who = named.length ? (paid.length === 1 ? "other" : "others") : paid.length === 1 ? "viewer" : "viewers";
+    grouped.push(`${paid.length} ${who} got ${range}`);
   }
   if (common) grouped.push(`${common} got ${common === 1 ? "a common cosmetic" : "common cosmetics"}`);
   if (grouped.length) sentences.push(grouped.join(", and ") + ".");
