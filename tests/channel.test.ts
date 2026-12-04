@@ -1586,13 +1586,14 @@ test("loot: !loot is silent with no drop open; !drop is for the broadcaster and 
   assert.match(await r.line("u2", "modmia", "!drop", { mod: true }), /^A loot drop can't open now/, "offline: refused");
   assert.equal(lootOpenAt(r), 0, "nothing open");
   await r.devLive(true);
-  assert.equal(
-    await r.line("u2", "modmia", "!drop", { mod: true }),
-    "A loot drop appeared! Type !loot in the next 60 seconds.",
-  );
+  assert.equal(await r.line("u2", "modmia", "!drop", { mod: true }), "", "the line goes out as the bot");
+  assert.equal(tw.sent[0].message, "A loot drop appeared! Type !loot in the next 60 seconds.");
   assert.ok(lootOpenAt(r) > Date.now() + 59_000 && lootOpenAt(r) <= Date.now() + 60_000, "a 60 second window");
   assert.match(await r.line("u2", "modmia", "!drop", { mod: true }), /^A loot drop can't open now/, "one at a time");
   assert.equal(lootRolls(r).length, 0, "no roll from the drop itself");
+  // In a loot channel the two words are PixFray's, so a mod can't save them as commands.
+  assert.equal((await r.admin("saveCommand", { name: "!drop", reply: "x" }, OWNER)).body.error, "command_name_taken");
+  assert.equal((await r.admin("saveCommand", { name: "!loot", reply: "x" }, OWNER)).body.error, "command_name_taken");
 });
 
 test("loot: one roll per fighter per drop; a viewer with no fighter is told so and rolls nothing", async (t) => {
@@ -1618,8 +1619,8 @@ test("loot: the window's close posts one summary as the bot; a later !loot is si
   await r.line("u7", "modmia", "!drop", { mod: true });
   await r.line("u1", "alice", "!loot");
   await r.postLoot("nesszerra", lootOpenAt(r));
-  assert.equal(tw.sent.length, 1, "one summary");
-  assert.match(tw.sent[0].message, /^Loot drop closed\./);
+  assert.equal(tw.sent.length, 2, "the open line, then one summary");
+  assert.match(tw.sent[1].message, /^Loot drop closed\./);
   assert.equal(lootOpenAt(r), 0, "closed");
   assert.equal(await r.line("u2", "bob", "!loot"), "", "after the close: silent");
 });
@@ -1673,6 +1674,9 @@ test("loot: without LOOT_CHANNELS the room runs no drops", async (t) => {
   assert.equal(await r.line("u1", "alice", "!loot"), "");
   assert.equal(lootOpenAt(r), 0);
   assert.equal(lootRolls(r).length, 0);
+  // Outside the loot channels the words are free: a mod can save !drop, and it answers as a custom command.
+  assert.equal((await r.admin("saveCommand", { name: "!drop", reply: "dropped" }, OWNER)).body.ok, true);
+  assert.equal(await r.line("u2", "modmia", "!drop", { mod: true }), "dropped");
 });
 
 test("loot and reminder share the alarm: the earlier of the two is set", async (t) => {
@@ -1684,6 +1688,47 @@ test("loot and reminder share the alarm: the earlier of the two is set", async (
   r.edit((s) => (s.config.reminderMin = 30));
   await r.scheduleAlarm(r.state());
   assert.ok(must(r.ctx.storage.alarm) <= lootOpenAt(r), "the 60 second window wakes the alarm first");
+});
+
+test("loot: a !drop whose line Twitch refuses opens no window; the next !drop can open one", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
+  await r.devLive(true);
+  tw.down = true;
+  assert.match(await r.line("u2", "modmia", "!drop", { mod: true }), /^The loot drop didn't open/, "refused");
+  assert.equal(lootOpenAt(r), 0, "no window without its line");
+  tw.down = false;
+  assert.equal(await r.line("u2", "modmia", "!drop", { mod: true }), "", "the line goes out as the bot");
+  assert.ok(lootOpenAt(r) > Date.now(), "the window opens once the line is sent");
+});
+
+test("loot: a !drop wakes the alarm at its close, and that alarm posts the summary", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
+  await r.devLive(true);
+  const start = Date.now();
+  t.mock.timers.enable({ apis: ["Date"], now: start });
+  await r.line("u2", "modmia", "!drop", { mod: true }); // no scheduleAlarm by hand
+  assert.equal(lootOpenAt(r), start + 60_000);
+  assert.equal(r.ctx.storage.alarm, start + 60_000, "the alarm wakes at the close");
+  await r.line("u1", "alice", "!loot");
+  t.mock.timers.tick(60_000);
+  await r.alarm();
+  assert.equal(tw.sent.length, 2, "the open line, then the summary");
+  assert.match(tw.sent[1].message, /^Loot drop closed\./);
+  assert.equal(lootOpenAt(r), 0, "closed");
+});
+
+test("loot: a window that closes with the bot off posts no summary", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
+  await r.devLive(true);
+  await r.line("u2", "modmia", "!drop", { mod: true });
+  await r.line("u1", "alice", "!loot");
+  r.edit((s) => (s.config.botEnabled = false));
+  await r.postLoot("nesszerra", lootOpenAt(r));
+  assert.equal(tw.sent.length, 1, "only the open line went out");
+  assert.equal(lootOpenAt(r), 0, "closed");
 });
 
 test('chat bot: an unanswered challenge gets a "challenge expired" line, from the alarm or the next command, once', async (t) => {

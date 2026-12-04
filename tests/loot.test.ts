@@ -53,6 +53,15 @@ test("rollLoot bands: 75 percent $3-8, 18 percent $10-25, 4 percent $50, then th
   assert.equal(dollars(9999).outcome, "cosmetic");
 });
 
+test("rollLoot band endpoints: $3 and $8 in band 1, $10 and $25 in band 2", () => {
+  const roll = (n: number, rest: number) => rollLoot(at(n, rest), {}, PRICES);
+  assert.deepEqual(roll(0, 0), { outcome: "dollars", dollars: 3 });
+  assert.deepEqual(roll(0, 0.9999), { outcome: "dollars", dollars: 8 });
+  assert.deepEqual(roll(7500, 0), { outcome: "dollars", dollars: 10 });
+  assert.deepEqual(roll(7500, 0.9999), { outcome: "dollars", dollars: 25 });
+  assert.deepEqual(roll(9299, 0.9999), { outcome: "dollars", dollars: 25 });
+});
+
 test("rollLoot frequencies over all 10000 bands: 7500, 1800, 400, 250 and 50", () => {
   const counts = { band1: 0, band2: 0, band3: 0, common: 0, rare: 0 };
   for (let n = 0; n < 10000; n++) {
@@ -67,17 +76,23 @@ test("rollLoot frequencies over all 10000 bands: 7500, 1800, 400, 250 and 50", (
 
 test("rollLoot owned: a fully owned tier pays the shop price of a pick across the tier", () => {
   const commonOwned = all(COMMON_KINDS);
-  for (const n of [9700, 9800, 9949]) {
-    const r = rollLoot(at(n), commonOwned, PRICES);
-    assert.equal(r.outcome, "owned_all");
-    assert.ok(r.outcome === "owned_all" && [10, 15, 20, 25].includes(r.dollars), "a common shop price at " + n);
-  }
+  // The pick is the first item of the tier's list (taunt, 10) at rest 0, and the last (accessory, 25) at rest 0.9999.
+  assert.deepEqual(rollLoot(at(9700, 0), commonOwned, PRICES), { outcome: "owned_all", dollars: 10, tier: "common" });
+  assert.deepEqual(rollLoot(at(9700, 0.9999), commonOwned, PRICES), {
+    outcome: "owned_all",
+    dollars: 25,
+    tier: "common",
+  });
+  const shop: Record<string, number> = { taunt: 10, title: 15, recolor: 20, accessory: 25 };
+  const commonList = COMMON_KINDS.flatMap((k) => COSMETICS[k].map(() => shop[k]!));
+  assert.deepEqual(rollLoot(at(9800, 0.5), commonOwned, PRICES), {
+    outcome: "owned_all",
+    dollars: commonList[Math.floor(0.5 * commonList.length)],
+    tier: "common",
+  });
   const rareOwned = all(RARE_KINDS);
-  for (const n of [9950, 9999]) {
-    const r = rollLoot(at(n), rareOwned, PRICES);
-    assert.equal(r.outcome, "owned_all");
-    assert.ok(r.outcome === "owned_all" && [40, 50].includes(r.dollars) && r.tier === "rare", "a rare shop price");
-  }
+  assert.deepEqual(rollLoot(at(9950, 0), rareOwned, PRICES), { outcome: "owned_all", dollars: 40, tier: "rare" });
+  assert.deepEqual(rollLoot(at(9999, 0.9999), rareOwned, PRICES), { outcome: "owned_all", dollars: 50, tier: "rare" });
   // one item left in the common tier: that one is the cosmetic
   const left = { ...commonOwned, taunt: COSMETICS.taunt.slice(1).map((x) => x.id) };
   assert.deepEqual(

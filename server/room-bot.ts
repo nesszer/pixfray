@@ -407,14 +407,14 @@ export async function botCommand(
   }
   if (dropWord) {
     if (!boss) return say("Only the broadcaster or a mod can use !drop.");
-    // The window opens only when its line gets a reply slot. The live lookup is the last await before that, so nothing can
-    // interleave between the check, the slot and the window.
-    const now = Date.now();
-    if (!(await lootLive(room, channel, now)) || lootOpen(room, now))
-      return say("A loot drop can't open now: one is already open, or the stream is offline.");
-    const out = sendBotLines(room, [lootOpenText(room.readState(channel).config.lootWindowSec)], channel, 1);
-    if (out.replies.length) openLootWindow(room, channel, Date.now());
-    return json(out);
+    // The window opens once Twitch takes its line (openLootDrop), as the automatic drop does.
+    const why = await openLootDrop(room, channel, Date.now());
+    if (!why) return json({ ok: true, reason: "loot_opened", reply: "" });
+    return say(
+      why === "unavailable"
+        ? "A loot drop can't open now: one is already open, or the stream is offline."
+        : "The loot drop didn't open: its line wasn't sent. Try !drop again.",
+    );
   }
   // "!fray debug" (broadcaster, mods or the bot account): the bot's health in one line, as the admin page shows it.
   if (sub === "debug")
@@ -834,7 +834,9 @@ export function editBotCommands(
   if (!reply) return { ok: false, reason: "empty_command_reply" };
   if (reply.length > MAX_COMMAND_REPLY) return { ok: false, reason: "command_reply_too_long" };
   // !challenge was the old word for !fight, so it stays taken too.
-  const taken = new Set(["!pay", "!challenge", "!loot", "!drop", ...Object.values(BOT_WORDS)]);
+  const taken = new Set(["!pay", "!challenge", ...Object.values(BOT_WORDS)]);
+  // !loot and !drop are PixFray's only in the channels that run loot drops; elsewhere a mod can save them.
+  if (lootChannels(room.env).includes(channel)) taken.add("!loot").add("!drop");
   if (taken.has(name)) return { ok: false, reason: "command_name_taken" };
   const oldName = commandName(payload.oldName);
   const exists = sql.exec("SELECT 1 FROM bot_commands WHERE name = ?", name).toArray().length > 0;
@@ -1096,6 +1098,13 @@ function lootOpen(room: ChannelRoom, now: number): boolean {
     .toArray()[0];
   return Boolean(row && row.closes_at > now);
 }
+// A window is open, or a closed one's summary is still due (closes_at clears when the summary posts): a new drop waits.
+function lootPending(room: ChannelRoom): boolean {
+  const row = room.ctx.storage.sql
+    .exec<{ closes_at: number }>("SELECT closes_at FROM loot_drop WHERE id = 1")
+    .toArray()[0];
+  return Boolean(row && row.closes_at !== 0);
+}
 // Opens a window of config.lootWindowSec and empties the rolls of the drop before. Sync; the caller checks lootOpen first.
 function openLootWindow(room: ChannelRoom, channel: string, now: number): void {
   const sql = room.ctx.storage.sql;
@@ -1178,6 +1187,8 @@ export async function postLootClose(room: ChannelRoom, channel: string, now: num
     )
     .toArray();
   sql.exec("UPDATE loot_drop SET closes_at = 0 WHERE id = 1");
+  // As postExpired: with the bot off it posts nothing.
+  if (room.readState(channel).config.botEnabled === false) return;
   const summary = lootSummary(
     rows.map((r) => ({
       login: r.login,
@@ -1193,17 +1204,26 @@ export async function postLootClose(room: ChannelRoom, channel: string, now: num
   for (const message of replies) noteBotSent(room, channel, [(await sendAsBot(room, sender, message)).out], "loot");
 }
 
-// The automatic drop, when it's due: only while Twitch says the channel is live. The window opens after its line is sent.
-export async function postLootOpen(room: ChannelRoom, channel: string, now: number): Promise<void> {
+// Opens a drop's window with its line, posted as the bot (the automatic drop and !drop). The window opens only after Twitch
+// accepts the line, and the alarm is set for its close. Returns "" when it opened, else "unavailable" (not live, or a
+// window or its summary is still pending) or "not_sent" (no reply slot, or Twitch refused the line).
+async function openLootDrop(room: ChannelRoom, channel: string, now: number): Promise<string> {
   const sender = botSender(room);
-  if (!sender || !(await lootLive(room, channel, now))) return;
-  if (lootOpen(room, now)) return;
+  if (!sender || !(await lootLive(room, channel, now)) || lootPending(room)) return "unavailable";
   const { replies } = sendBotLines(room, [lootOpenText(room.readState(channel).config.lootWindowSec)], channel, 1);
-  if (!replies.length) return;
+  if (!replies.length) return "not_sent";
   const { out, failed } = await sendAsBot(room, sender, replies[0]!); // checked non-empty above
   noteBotSent(room, channel, [out], "loot");
-  if (failed || !out.sent || lootOpen(room, Date.now())) return;
+  if (failed || !out.sent) return "not_sent";
+  if (lootPending(room)) return "unavailable"; // another drop opened while this line was in flight
   openLootWindow(room, channel, Date.now());
+  await room.scheduleAlarm(room.readState(channel));
+  return "";
+}
+
+// The automatic drop, when it's due (channel.ts postLoot).
+export async function postLootOpen(room: ChannelRoom, channel: string, now: number): Promise<void> {
+  await openLootDrop(room, channel, now);
 }
 
 // The result of each duel the stream has now played (revealAt in the last 2 minutes), once, so chat never spoils the
