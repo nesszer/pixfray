@@ -20,6 +20,7 @@ export type Env = {
   BOT_DEBUG?: string; // test site only
   SENTRY_DISCORD_WEBHOOK?: string; // Worker secret: the owner's Discord webhook for sentry pings (server/discord.ts)
   SENTRY_CHANNELS?: string; // JSON: the channels whose chat is recorded per chatter (server/sentry.ts)
+  LOOT_CHANNELS?: string; // JSON: the channels that run loot drops (server/loot.ts)
   MINI_LOCAL_TEST?: string; // cf dev under scripts/test-all.ts only
   CHANNEL_NAME?: string;
   GITHUB_TOKEN?: string;

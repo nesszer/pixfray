@@ -49,6 +49,8 @@ const config = {
   giveMinDuels: 5,
   reminderMin: 0,
   botEnabled: true,
+  lootEveryMin: 30,
+  lootWindowSec: 60,
   petPriceCommon: 30,
   petPriceUncommon: 75,
   petPriceRare: 180,

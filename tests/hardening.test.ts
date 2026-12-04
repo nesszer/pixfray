@@ -226,6 +226,16 @@ test("admin snapshot: modsLapsed is true only when mod access was connected and 
   assert.deepEqual(await mods(), [false, true], "and lapsed again once it expires");
 });
 
+test("admin snapshot: lootOn is true only in the channels that run loot drops", async () => {
+  const f = environment(),
+    snapshot = await snapshotter(f);
+  assert.equal((await snapshot()).lootOn, false, "no loot channels set");
+  f.env.LOOT_CHANNELS = '["miolafff"]';
+  assert.equal((await snapshot()).lootOn, false, "another channel runs them");
+  f.env.LOOT_CHANNELS = '["nesszerra"]';
+  assert.equal((await snapshot()).lootOn, true, "this channel runs them");
+});
+
 test("admin snapshot: pointsReady is true only when the stored token has channel:manage:redemptions", async () => {
   const f = environment(),
     snapshot = await snapshotter(f);

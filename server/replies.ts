@@ -61,7 +61,7 @@ const gearUp = (origin: string, channel: string, lead = "Gear up at") => {
   const link = siteLink(origin, channel);
   return link ? ` ${lead} ${link}` : "";
 };
-const noFighter = (who: string, self: boolean, origin: string, channel: string) =>
+export const noFighter = (who: string, self: boolean, origin: string, channel: string) =>
   self
     ? `@${who}, you have no fighter in the arena yet!${gearUp(origin, channel)}`
     : `@${who} has no fighter in the arena yet!${gearUp(origin, channel, "Send them to")}`;

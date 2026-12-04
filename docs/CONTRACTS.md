@@ -558,6 +558,8 @@ Viewer sprites (server/sprites.ts):
 | giveMaxPerStream | 100 | 0 to 10000 (dollars one viewer can give per stream) |
 | giveMinDuels | 5 | 0 to 1000 (finished duels before a viewer can give) |
 | reminderMin | 0 | 0 (off) or 10 to 240 (the PixFray bot posts the `!fray` line plus a command list every this many minutes while Twitch says the channel is live; only while the bot reads the channel's chat. The first one is a full interval after it's turned on. The room learns the bot and broadcaster ids from the bot's commands, in `bot_reminder`) |
+| lootEveryMin | 30 | 0 (off) or 10 to 240: minutes between automatic loot drops while Twitch says the channel is live (server/loot.ts; only on the channels in `LOOT_CHANNELS`, and only while the bot reads the channel's chat). The first is one interval after the room first sees the bot. |
+| lootWindowSec | 60 | 10 to 300: seconds the drop's `!loot` window stays open. Each fighter gets one roll per drop; the bot posts one summary line when it closes; a summary Twitch refuses is tried again every 15 s for 3 minutes. A manual `!drop` waits 5 minutes after the last window opened; automatic drops don't wait. |
 | botEnabled | true | boolean (off: the bot ignores every other command and posts nothing except its one-line reply to `!fray on` or `!fray off` from the broadcaster or a mod; chatters still walk on the overlay; `!fray off` and `!fray on` from the broadcaster or a mod set it) |
 | petPriceCommon, petPriceUncommon, petPriceRare, petPriceEpic, petPriceLegendary | 10, 25, 60, 140, 300 | 1 to 100000 (dollars per pet of that tier) |
 | hatPricePerWin | 3 | 0 to 1000 (a locked hat costs this times the wins it needs; 0 = hats aren't sold) |
@@ -594,6 +596,7 @@ The channel Durable Object is split along these seams; each room module takes th
 | `server/room-bot.ts` | `botCommand` (the one `BOT_TARGET_ACTIONS` check), `QUICK_COMMANDS` shared by the bot and dev chat, `processChatMessage`, custom commands, result and expiry lines |
 | `server/room-economy.ts` | `checkin`, wallet, `give`, shop `buy` and builds, pets, `payDuels`, the live-stream lookup |
 | `server/sentry.ts` | sentry mode (section 2, Sentry record and step 2 rules): `sentryChannels`, the sentry tables, `recordSentryChat` (the live check, the upsert, `checkRules`), `sentryList` (with `pings` and `settings`), `sentrySettings`, `setSentrySettings`, `sentryForget` |
+| `server/loot.ts`, `tests/loot.test.ts` | loot drops (server/loot.ts): `rollLoot` (the odds, the owned and sold-out rules), `lootSummary`, `lootChannels` (`LOOT_CHANNELS`); the `loot_drop` (the open window, the next automatic drop, the open line in flight and any summary still owed to chat) and `loot_roll` (one row per fighter per drop) tables live in channel.ts, and the chat and timer paths in room-bot.ts (`!loot`, `!drop`, `postLootClose`, `postLootOpen`) |
 | `server/sentry-rules.ts`, `server/discord.ts` | sentry rules (`sentryFeatures`, `sentryRules`) and the Discord ping and notices, each one embed with no content line (`sendSentryPing`, `pingLimiter`, `sentryPingEmbed`, `sentryStatusEmbed`, `sentryUsageEmbed`) |
 | `server/room-shared.ts` | Row and message types, profile reads and writes, `own`, `errorText` |
 | `src/served/overlay.ts` | Overlay entry; `overlay-stage`, `-sprites`, `-move`, `-duels`, `-fx`, `-draw`, `-sync` (version reload), `-demo`; `pixels.ts` canvas helpers (`opaqueBox`, `drawGrid`, `Frame`), also used by `src/ui.ts` |
@@ -710,7 +713,7 @@ bun run test:all           # everything below, in order (scripts/test-all.ts)
   stay as they are; `src/dev.ts` is the owner page's bundled entry (`admin/dev/index.html`).
 - Bindings (`cloudflare.config.ts`): ASSETS, ROOMS, AUTH, `BACKUPS` (D1 `<worker>-backups`, filled
   daily at 09:00 UTC by server/backups.ts; not under `cf dev`), `CF_VERSION_METADATA`, `PUBLIC_ORIGIN` (the EventSub callback and OAuth redirect origin), the secrets
-  `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET`, `AUTH_SECRET` and `INTERNAL_SECRET`, `CHAT_BOT` and `BOT_LOGIN`, `SENTRY_CHANNELS` (the sentry list as JSON, set only when non-empty), `SENTRY_DISCORD_WEBHOOK` (a Worker secret: the owner's Discord webhook for sentry pings; unset means no pings)
+  `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET`, `AUTH_SECRET` and `INTERNAL_SECRET`, `CHAT_BOT` and `BOT_LOGIN`, `SENTRY_CHANNELS` (the sentry list as JSON, set only when non-empty), `LOOT_CHANNELS` (the loot-drop list as JSON, set only when non-empty), `SENTRY_DISCORD_WEBHOOK` (a Worker secret: the owner's Discord webhook for sentry pings; unset means no pings)
   (from `site.config.js` `bot`), and on the test site only `BOT_DEBUG` and the secret `DEV_TOOLS_TOKEN`.
   `OWNER_TWITCH_ID` (the owner's Twitch id) and `CHANNEL_ORIGINS` (JSON text from `channelDomains`; anything but a
   JSON object of URLs means no channel domains) are left out under `MINI_LOCAL_TEST=1`. `GITHUB_TOKEN`,

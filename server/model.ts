@@ -55,6 +55,9 @@ export const DEFAULT_CONFIG = {
   // Minutes between the bot's !fray lines while live (0 = off, else 10 to 240).
   reminderMin: 0,
   botEnabled: true,
+  // Minutes between automatic loot drops while live (0 = off, else 10 to 240), and the seconds a drop's !loot window stays open.
+  lootEveryMin: 30,
+  lootWindowSec: 60,
   // A duel pays about $4, so a common pet is ~3 duels, a recolor ~5 and a legendary pet ~75.
   petPriceCommon: 10,
   petPriceUncommon: 25,

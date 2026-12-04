@@ -846,6 +846,8 @@ const CONFIG_CHECKS: { [key in Exclude<keyof Config, "abilities">]: Check } = {
   giveMinDuels: int(0, 1_000),
   reminderMin: (value) => value === 0 || int(10, 240)(value),
   botEnabled: flag,
+  lootEveryMin: (value) => value === 0 || int(10, 240)(value),
+  lootWindowSec: int(10, 300),
   petPriceCommon: price,
   petPriceUncommon: price,
   petPriceRare: price,

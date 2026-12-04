@@ -385,6 +385,7 @@ const ADMIN = {
   chatStatus: opt(fits(CHAT_STATUS)),
   chat: opt(fits(CHAT_STATUS)),
   chatBot: opt(orNull(fits({ login: opt(str), debug: opt(bool) }))),
+  lootOn: opt(bool),
   modsReady: opt(bool),
   modsLapsed: opt(bool),
   checkinTestAllowed: opt(bool),

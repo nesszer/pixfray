@@ -30,9 +30,19 @@ import {
 import { json } from "./http.ts";
 import type { BotMessage, ChatOutcome, Look, ProfileRow, ProfileTable } from "./room-shared.ts";
 import { route } from "./room-routes.ts";
-import { botCommand, checkAccountAge, noteBotSent, postExpired, postResults, processChatMessage } from "./room-bot.ts";
+import {
+  botCommand,
+  checkAccountAge,
+  noteBotSent,
+  postExpired,
+  postLootClose,
+  postLootOpen,
+  postResults,
+  processChatMessage,
+} from "./room-bot.ts";
 import { currentStream, payDuels, streamNews, syncPetBoosts } from "./room-economy.ts";
 import { ensureSentrySchema } from "./sentry.ts";
+import { LOOT_LINE_GAP_MS, LOOT_SUMMARY_RETRY_MS, lootChannels } from "./loot.ts";
 import type { pingLimiter } from "./discord.ts";
 
 type BotStatusRow = {
@@ -178,6 +188,24 @@ export class ChannelRoom extends DurableObject<Env> {
     );
     // results_through: the latest duel revealAt the bot has announced, so a result line goes out once.
     addColumns(sql, "bot_reminder", [int("results_through")]);
+    // Loot drops (server/loot.ts): the open window (closes_at, 0 = none), the next automatic drop (next_at, 0 = not set), the
+    // open line in flight (opening_at, 0 = none) and a summary chat is still owed (summary, NULL = none; summary_since is when
+    // it was owed and summary_next its next try). opened_at is when the last window opened (a manual !drop waits after it).
+    sql.exec(
+      "CREATE TABLE IF NOT EXISTS loot_drop (id INTEGER PRIMARY KEY CHECK (id = 1), closes_at INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL DEFAULT 0)",
+    );
+    sql.exec("INSERT OR IGNORE INTO loot_drop (id) VALUES (1)");
+    addColumns(sql, "loot_drop", [
+      "opening_at INTEGER NOT NULL DEFAULT 0",
+      "opened_at INTEGER NOT NULL DEFAULT 0",
+      "summary TEXT",
+      "summary_since INTEGER NOT NULL DEFAULT 0",
+      "summary_next INTEGER NOT NULL DEFAULT 0",
+    ]);
+    // One row per fighter per drop (user_id is the key); emptied when a drop opens.
+    sql.exec(
+      "CREATE TABLE IF NOT EXISTS loot_roll (user_id TEXT PRIMARY KEY, login TEXT NOT NULL, outcome TEXT NOT NULL, kind TEXT NOT NULL, item_id TEXT NOT NULL, dollars INTEGER NOT NULL, rolled_at INTEGER NOT NULL)",
+    );
     sql.exec(
       "CREATE TABLE IF NOT EXISTS bot_commands (name TEXT PRIMARY KEY, reply TEXT NOT NULL, updated_at INTEGER NOT NULL, updated_by TEXT NOT NULL DEFAULT '')",
     );
@@ -653,6 +681,7 @@ export class ChannelRoom extends DurableObject<Env> {
     if (this.dueResults(state, now).length) due.push({ at: now + RESULT_RETRY_MS, why: "result_retry" }); // one that couldn't go out yet
     const reminder = this.reminderDue(state);
     if (reminder) due.push({ at: reminder, why: "reminder" });
+    for (const at of this.lootDue(state, now)) due.push({ at, why: "loot" });
     return due;
   }
 
@@ -723,6 +752,7 @@ export class ChannelRoom extends DurableObject<Env> {
     } catch (error) {
       logRoomError(this, error, { path: "alarm", method: "ALARM" });
     }
+    await this.postLoot(channel, Date.now());
     await this.scheduleAlarm(this.readState(channel));
     settleCounts(this, true);
   }
@@ -792,6 +822,66 @@ export class ChannelRoom extends DurableObject<Env> {
       noteBotSent(this, channel, [out], "reminder");
     } catch (error) {
       noteBotSent(this, channel, [{ sent: false, reason: errorText(error) }], "reminder");
+    }
+  }
+
+  // When the loot timers are next due: the open window's close (closes_at), the next try at a summary chat is owed (summary_next)
+  // and the next automatic drop (next_at). next_at is set one interval out the first time, and only while the channel runs
+  // drops, the bot is connected and on, and lootEveryMin > 0.
+  lootDue(state: GameState, now = Date.now()): number[] {
+    const sql = this.ctx.storage.sql;
+    const row = sql
+      .exec<{ closes_at: number; next_at: number; summary: string | null; summary_next: number }>(
+        "SELECT closes_at, next_at, summary, summary_next FROM loot_drop WHERE id = 1",
+      )
+      .toArray()[0];
+    if (!row) return [];
+    const due = row.closes_at ? [row.closes_at] : [];
+    if (row.summary !== null) due.push(row.summary_next);
+    const every = Number(state.config.lootEveryMin) || 0;
+    if (
+      !every ||
+      !lootChannels(this.env).includes(state.channel) ||
+      !this.botSource(state) ||
+      state.config.botEnabled === false
+    ) {
+      if (row.next_at) sql.exec("UPDATE loot_drop SET next_at = 0 WHERE id = 1");
+      return due;
+    }
+    const at = now + every * 60000;
+    // A shorter interval applies now: a drop already set further out than one interval moves in.
+    if (row.next_at && row.next_at <= at) return [...due, row.next_at];
+    sql.exec("UPDATE loot_drop SET next_at = ? WHERE id = 1", at);
+    return [...due, at];
+  }
+
+  // Closes an open loot window (posts its summary, or keeps it owed until Twitch takes it) and runs the automatic drop when
+  // it's due. Each timer is moved before its await, so an alarm can't run the same step twice.
+  async postLoot(channel: string, now: number): Promise<void> {
+    let summarySent = false;
+    try {
+      summarySent = await postLootClose(this, channel, now);
+    } catch (error) {
+      logRoomError(this, error, { path: "alarm", method: "ALARM" });
+      // An owed summary whose send threw waits for its next try, so the alarm isn't set in the past again.
+      this.ctx.storage.sql.exec(
+        "UPDATE loot_drop SET summary_next = ? WHERE id = 1 AND summary IS NOT NULL AND summary_next <= ?",
+        now + LOOT_SUMMARY_RETRY_MS,
+        now,
+      );
+    }
+    const every = Number(this.readState(channel).config.lootEveryMin) || 0;
+    const row = this.ctx.storage.sql
+      .exec<{ next_at: number }>("SELECT next_at FROM loot_drop WHERE id = 1")
+      .toArray()[0];
+    if (!every || !row?.next_at || now < row.next_at) return;
+    this.ctx.storage.sql.exec("UPDATE loot_drop SET next_at = ? WHERE id = 1", now + every * 60000);
+    // A summary and an open line in one alarm go out about a second apart, as the room's other lines do.
+    if (summarySent) await new Promise((resolve) => setTimeout(resolve, LOOT_LINE_GAP_MS));
+    try {
+      await postLootOpen(this, channel, now);
+    } catch (error) {
+      logRoomError(this, error, { path: "alarm", method: "ALARM" });
     }
   }
 }
