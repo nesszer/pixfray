@@ -95,6 +95,9 @@ a6bc5d94913c9b27049381dc26373de05a5e2fd4eaee67b12e531e9224812732  itch-duckhive-
 41f3bdcaa035636ca464da5fc388aa4ffb054ff676e00fe0af7f7d43b56f991b  oga_cethiel_zombie.zip
 76775e5876789a03168362ee343ff5672898e683f99d92b3af8bd9c784fad7b4  itch-duckhive-bunny.zip
 d46811ae40dea67cdae4715b04cfb0d2a162543d32c90c26588508e9b501a963  itch-elesrech-pixel-monsters.zip
+9373196b2ac3525a98fc29f210b7ccde715e001119f77af956461e0e1c6547e1  itch-spritecanvas-fantasy-sheets.zip
+4f2aaf5918adc64b7c7b5ecffe1dd41537d083fa57d1a236e0eb72a94ff3bba6  itch-spritecanvas-monsters.zip
+4b10e4c95da7c045a416b9d821071669d4eb9d27c60c63aa564bb12d0f41bb0c  LootStrike_Assets.zip
 `
     .trim()
     .split("\n")
@@ -133,6 +136,17 @@ const kenney = (slug: string, dir: string, name: string, version = ""): Pack => 
   url: `https://kenney.nl/media/pages/assets/${slug}/${dir}/kenney_${slug}${version}.zip`,
   license: { entry: "License.txt", out: `KENNEY_${name}_LICENSE.txt` },
 });
+// LootStrike Assets by willyee (itch.io, CC0; the page discloses AI generation). One archive holds every sprite.
+// The licence is the archive's own LICENSE.txt, copied byte-for-byte.
+const willyee = (w: number, h: number): Pack =>
+  itch(
+    "https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons",
+    "LootStrike_Assets.zip",
+    {
+      sheet: { w, h },
+      license: { entry: "LootStrike_Assets/LICENSE.txt", out: "ITCH_WILLYEE_LICENSE.txt" },
+    },
+  );
 const PACK_TABLE = {
   "kenney-new-platformer": kenney("new-platformer-pack", "1896103897-1764756702", "NEW_PLATFORMER", "-1.1"),
   "kenney-pixel-platformer": kenney("pixel-platformer", "33bb4921eb-1696667883", "PIXEL_PLATFORMER"),
@@ -248,6 +262,67 @@ const PACK_TABLE = {
     "https://elesrech.itch.io/pixel-monsters-enemies-asset-pack",
     "itch-elesrech-pixel-monsters.zip",
   ),
+  // SpriteCanvas (itch.io, CC0, free at $0; the art is AI-generated and the pages say so). Each archive holds one PNG per
+  // animation in a uniform 8-column grid, so each pack names its cell size and reads "<entry> tile <n>". The archive's own
+  // LICENSE.txt (identical in every folder) is copied byte-for-byte to ITCH_SPRITECANVAS_LICENSE.txt.
+  "itch-spritecanvas-swordsman": itch(
+    "https://spritecanvas.itch.io/free-cc0-fantasy-sprite-sheets",
+    "itch-spritecanvas-fantasy-sheets.zip",
+    {
+      sheet: { w: 384, h: 256 },
+      license: { entry: "swordsman/LICENSE.txt", out: "ITCH_SPRITECANVAS_LICENSE.txt" },
+    },
+  ),
+  "itch-spritecanvas-moss-knight": itch(
+    "https://spritecanvas.itch.io/free-cc0-fantasy-sprite-sheets",
+    "itch-spritecanvas-fantasy-sheets.zip",
+    {
+      sheet: { w: 256, h: 256 },
+      license: { entry: "moss-knight/LICENSE.txt", out: "ITCH_SPRITECANVAS_LICENSE.txt" },
+    },
+  ),
+  "itch-spritecanvas-slime": itch(
+    "https://spritecanvas.itch.io/free-cc0-monster-sprites",
+    "itch-spritecanvas-monsters.zip",
+    {
+      sheet: { w: 178, h: 164 },
+      license: { entry: "monster-slime/LICENSE.txt", out: "ITCH_SPRITECANVAS_LICENSE.txt" },
+    },
+  ),
+  "itch-spritecanvas-mushroom": itch(
+    "https://spritecanvas.itch.io/free-cc0-monster-sprites",
+    "itch-spritecanvas-monsters.zip",
+    {
+      sheet: { w: 221, h: 156 },
+      license: { entry: "monster-mushroom/LICENSE.txt", out: "ITCH_SPRITECANVAS_LICENSE.txt" },
+    },
+  ),
+  "itch-spritecanvas-goblin": itch(
+    "https://spritecanvas.itch.io/free-cc0-monster-sprites",
+    "itch-spritecanvas-monsters.zip",
+    {
+      sheet: { w: 298, h: 291 },
+      license: { entry: "monster-goblin/LICENSE.txt", out: "ITCH_SPRITECANVAS_LICENSE.txt" },
+    },
+  ),
+  "itch-spritecanvas-golem": itch(
+    "https://spritecanvas.itch.io/free-cc0-monster-sprites",
+    "itch-spritecanvas-monsters.zip",
+    {
+      sheet: { w: 288, h: 301 },
+      license: { entry: "monster-golem/LICENSE.txt", out: "ITCH_SPRITECANVAS_LICENSE.txt" },
+    },
+  ),
+  "itch-willyee-characters": willyee(144, 112),
+  "itch-willyee-grave-ghoul": willyee(90, 100),
+  "itch-willyee-hellhound": willyee(74, 76),
+  "itch-willyee-lizardman": willyee(86, 98),
+  "itch-willyee-ogre": willyee(94, 120),
+  "itch-willyee-armored-skeleton": willyee(78, 92),
+  "itch-willyee-gargoyle": willyee(60, 80),
+  "itch-willyee-ancient-treant": willyee(94, 110),
+  "itch-willyee-frost-dragon": willyee(274, 192),
+  "itch-willyee-plague-broodmother": willyee(298, 212),
 } satisfies Record<string, Pack>;
 type PackId = keyof typeof PACK_TABLE;
 const PACKS: Record<PackId, Pack> = PACK_TABLE;
@@ -479,6 +554,75 @@ const pixelMonster = (strip: string, w: number, n: number): string[] =>
   range(0, n - 1).map((i) => `auto Pixel_Monsters&Enemies-Asset_Pack/${strip}@${(i * w) / n},0,${w / n},32#0.0`);
 // Sprites that face left in their art: the frames are mirrored (Character.flip).
 const faceRight = (c: Character): Character => ({ ...c, flip: true });
+// SpriteCanvas (itch.io, CC0, AI-generated). Frames are "tile <n>" in row-major order (8 per row). The swordsman and Moss Knight
+// face right; the four monsters face left in their art and are mirrored (faceRight). Monsters have no jump strip, so jump and cheer are empty.
+const scTiles = (entry: string, list: number[]): string[] => list.map((i) => `${entry} tile ${i}`);
+const scMonster = (pack: PackId, dir: string, id: string, label: string): Character =>
+  faceRight(
+    char(pack, 10, { height: 104 }, id, label, {
+      walk: scTiles(dir + "walk.png", range(0, 11)),
+      idle: scTiles(dir + "idle.png", range(0, 7)),
+      jump: [],
+      cheer: [],
+      attack: scTiles(dir + "attack.png", range(0, 11)),
+      ko: scTiles(dir + "death.png", [0, 3, 6, 9, 12, 15]),
+    }),
+  );
+const scSwordsman = char("itch-spritecanvas-swordsman", 12, { height: 104 }, "swordsman", "Swordsman", {
+  walk: scTiles("swordsman/swordsman-run.png", range(0, 8)),
+  idle: scTiles("swordsman/swordsman-idle.png", range(0, 11)),
+  jump: scTiles("swordsman/swordsman-jump.png", [4]),
+  cheer: scTiles("swordsman/swordsman-jump.png", [4, 6]),
+  attack: scTiles("swordsman/swordsman-attack.png", range(0, 7)),
+});
+const scMoss = char("itch-spritecanvas-moss-knight", 8, { height: 104 }, "moss-knight", "Moss Knight", {
+  walk: scTiles("moss-knight/moss-knight-walk.png", range(0, 7)),
+  idle: scTiles("moss-knight/moss-knight-idle.png", range(0, 7)),
+  jump: scTiles("moss-knight/moss-knight-jump.png", [3]),
+  cheer: scTiles("moss-knight/moss-knight-jump.png", [2, 4]),
+  attack: scTiles("moss-knight/moss-knight-attack.png", range(0, 7)),
+});
+
+// LootStrike Assets (willyee): one horizontal strip per animation, frame n at x = n * frame width. Each strip is read as
+// "<entry> tile <n>" on a pack whose sheet is that cell size. The 21 characters share one 144 x 112 cell; each monster
+// has its own cell size, so each one is a pack of its own. The art faces right.
+const wzTiles = (entry: string, n: number): string[] => range(0, n - 1).map((i) => `${entry} tile ${i}`);
+const wzHuman = (
+  id: string,
+  label: string,
+  dir: string,
+  n: { walk: number; idle: number; attack: number; death: number },
+): Character => {
+  const e = (anim: string) => `LootStrike_Assets/characters/${dir}/${anim}.png`;
+  return char("itch-willyee-characters", 10, { height: 104 }, id, label, {
+    walk: wzTiles(e("walk"), n.walk),
+    idle: wzTiles(e("idle"), n.idle),
+    jump: [`${e("jump")} tile 1`], // the peak frame of the 3-frame jump strip
+    cheer: [],
+    attack: wzTiles(e("attack1"), n.attack),
+    ko: wzTiles(e("death"), n.death),
+  });
+};
+const wzBeast = (
+  pack: PackId,
+  id: string,
+  label: string,
+  dir: string,
+  scale: Character["scale"],
+  n: { walk: number; idle: number; attack: number; ko: number },
+  atk: string,
+  ko: string,
+): Character => {
+  const e = (anim: string) => `LootStrike_Assets/${dir}/${anim}.png`;
+  return char(pack, 10, scale, id, label, {
+    walk: wzTiles(e("walk"), n.walk),
+    idle: wzTiles(e("idle"), n.idle),
+    jump: [],
+    cheer: [],
+    attack: wzTiles(e(atk), n.attack),
+    ko: wzTiles(e(ko), n.ko),
+  });
+};
 const CHARACTERS: Character[] = [
   pz("oga-knight", "knight", "Knight", p("png/"), ["Walk", range(1, 10)], range(1, 10), 5, {
     attack: ["Attack", [1, 3, 5, 7, 9]],
@@ -942,6 +1086,123 @@ const CHARACTERS: Character[] = [
       jump: [],
       cheer: [],
     }),
+  ),
+  scSwordsman,
+  scMoss,
+  scMonster("itch-spritecanvas-slime", "monster-slime/monster-slime-", "slime", "Slime"),
+  scMonster("itch-spritecanvas-mushroom", "monster-mushroom/monster-mushroom-", "mushroom", "Mushroom"),
+  scMonster("itch-spritecanvas-goblin", "monster-goblin/monster-goblin-", "goblin", "Goblin"),
+  scMonster("itch-spritecanvas-golem", "monster-golem/monster-golem-", "golem", "Golem"),
+  wzHuman("forest-archer", "Forest Archer", "char_01", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("blue-wizard", "Blue Wizard", "char_02", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("backpack-scout", "Backpack Scout", "char_03", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("gold-templar", "Gold Templar", "char_04", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("red-cape-knight", "Red Cape Knight", "char_07", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("bard", "Bard", "char_10", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("hammer-barbarian", "Hammer Barbarian", "char_11", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("crimson-huntress", "Crimson Huntress", "char_13", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("orb-mage", "Orb Mage", "char_18", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("winged-cleric", "Winged Cleric", "char_21", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("orange-monk", "Orange Monk", "char_23", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("potion-alchemist", "Potion Alchemist", "char_24", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("green-hat-ranger", "Green Hat Ranger", "char_28", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("gilded-knight", "Gilded Knight", "char_31", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("red-mage", "Red Mage", "char_34", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("goggled-gunner", "Goggled Gunner", "char_37", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("hooded-assassin", "Hooded Assassin", "char_38", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("red-brawler", "Red Brawler", "char_43", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("green-sorcerer", "Green Sorcerer", "char_47", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("bronze-giant", "Bronze Giant", "char_52", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzHuman("scarf-archer", "Scarf Archer", "char_54", { walk: 5, idle: 5, attack: 4, death: 7 }),
+  wzBeast(
+    "itch-willyee-grave-ghoul",
+    "grave-ghoul",
+    "Grave Ghoul",
+    "enemies/ghoul",
+    { pixel: 1 },
+    { walk: 5, idle: 10, attack: 10, ko: 10 },
+    "attack",
+    "death",
+  ),
+  wzBeast(
+    "itch-willyee-hellhound",
+    "hellhound",
+    "Hellhound",
+    "enemies/hellhound",
+    { pixel: 1 },
+    { walk: 10, idle: 10, attack: 10, ko: 5 },
+    "attack",
+    "death",
+  ),
+  wzBeast(
+    "itch-willyee-lizardman",
+    "lizardman",
+    "Lizardman",
+    "enemies/lizardman",
+    { pixel: 1 },
+    { walk: 10, idle: 10, attack: 10, ko: 5 },
+    "attack",
+    "death",
+  ),
+  wzBeast(
+    "itch-willyee-ogre",
+    "ogre",
+    "Ogre",
+    "enemies/ogre",
+    { pixel: 1 },
+    { walk: 10, idle: 10, attack: 10, ko: 5 },
+    "attack",
+    "death",
+  ),
+  wzBeast(
+    "itch-willyee-armored-skeleton",
+    "armored-skeleton",
+    "Armored Skeleton",
+    "enemies/skeleton_warrior",
+    { pixel: 1 },
+    { walk: 10, idle: 10, attack: 10, ko: 5 },
+    "attack",
+    "death",
+  ),
+  wzBeast(
+    "itch-willyee-gargoyle",
+    "gargoyle",
+    "Gargoyle",
+    "enemies/gargoyle",
+    { pixel: 1 },
+    { walk: 10, idle: 10, attack: 10, ko: 10 },
+    "attack",
+    "death",
+  ),
+  wzBeast(
+    "itch-willyee-ancient-treant",
+    "ancient-treant",
+    "Ancient Treant",
+    "enemies/treant",
+    { pixel: 1 },
+    { walk: 10, idle: 10, attack: 10, ko: 5 },
+    "attack",
+    "death",
+  ),
+  wzBeast(
+    "itch-willyee-frost-dragon",
+    "frost-dragon",
+    "Frost Dragon",
+    "bosses/frost_dragon",
+    { height: 104 },
+    { walk: 6, idle: 6, attack: 5, ko: 4 },
+    "cleave",
+    "death",
+  ),
+  wzBeast(
+    "itch-willyee-plague-broodmother",
+    "plague-broodmother",
+    "Plague Broodmother",
+    "bosses/plague_broodmother",
+    { height: 104 },
+    { walk: 6, idle: 6, attack: 6, ko: 4 },
+    "cleave",
+    "death",
   ),
 ];
 
