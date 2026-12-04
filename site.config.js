@@ -10,6 +10,6 @@ export default {
   origins: { production: "https://pixfray.xyz", test: "https://staging.pixfray.xyz" },
   channelDomains: { production: {}, test: {} }, // miolafff moved to pixfray.xyz; the old chat.miolaf.xyz Workers were deleted on 2026-10-08
   sentry: { production: ["nesszerra", "miolafff"], test: ["nesszerra"] }, // sentry mode: channels whose chat is recorded per chatter (server/sentry.ts); omit an env to record nothing
-  loot: { production: ["nesszerra"], test: ["nesszerra"] }, // loot drops: channels that run them (server/loot.ts); omit an env to run none
+  loot: { production: ["nesszerra", "miolafff", "itskrillzz"], test: ["nesszerra"] }, // loot drops: channels that run them (server/loot.ts); omit an env to run none
   bot: { production: "pixfray", test: "pixfray" }, // PixFray chat bot account per environment (CHAT_BOT); omit an env to keep the bot off there
 };

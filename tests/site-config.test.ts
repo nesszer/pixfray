@@ -14,7 +14,7 @@ test("site config keeps the deployment defaults and built-in channel identity", 
     channelDomains: { production: {}, test: {} },
     bot: { production: "pixfray", test: "pixfray" },
     sentry: { production: ["nesszerra", "miolafff"], test: ["nesszerra"] },
-    loot: { production: ["nesszerra"], test: ["nesszerra"] },
+    loot: { production: ["nesszerra", "miolafff", "itskrillzz"], test: ["nesszerra"] },
   });
   assert.strictEqual(CHANNELS, site.builtinChannels);
 });
