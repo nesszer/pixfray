@@ -36,6 +36,7 @@ import {
   chatTarget,
   chatTopText,
   chatWalletText,
+  noFighter,
 } from "./replies.ts";
 import type { BotAction } from "./replies.ts";
 import type { ChatEvent, GameEvent, GameResult, GameState, ReduceOutput, SendResult } from "./model.ts";
@@ -44,6 +45,7 @@ import {
   BOT_REPLIES_PER_30S,
   getProfile,
   getProfileByUsername,
+  MAX_DOLLARS,
   normalizeUsername,
   errorText,
   randomHex,
@@ -54,7 +56,21 @@ import { json } from "./http.ts";
 import type { BotMessage, ChatOutcome, JsonObject, Profile, ProfileTable } from "./room-shared.ts";
 import { leaderboard, spriteHooks } from "./room-routes.ts";
 import { reviewSprite, SPRITE_LIMITS, spriteOfLogin, waitingLogins } from "./sprites.ts";
-import { checkin, give, payDuels, petInfo, resetPair, statsInfo, streamNews, wallet } from "./room-economy.ts";
+import {
+  checkin,
+  currentStream,
+  give,
+  owned,
+  ownsItem,
+  payDuels,
+  petInfo,
+  resetPair,
+  statsInfo,
+  streamNews,
+  wallet,
+} from "./room-economy.ts";
+import { cosmeticItem } from "./cosmetics.ts";
+import { lootChannels, lootOpenText, lootSummary, rollLoot } from "./loot.ts";
 import type { ChannelRoom } from "./channel.ts";
 
 /** How a bot command reached the room, for its replies and the command log. */
@@ -309,7 +325,12 @@ export async function botCommand(
   // !resetpair @a @b and !charac (broadcaster or a mod) have fixed names, like !fray debug.
   const pairReset = first === "!resetpair" && !action && !custom,
     charac = first === "!charac" && !action && !custom;
-  if (!action && !custom && !pairReset && !charac) return json({ ok: true, reason: "not_command", reply: "" });
+  // !loot and !drop (fixed names, like !resetpair), in the channels that run loot drops (server/loot.ts) only.
+  const lootOn = lootChannels(room.env).includes(channel),
+    lootWord = lootOn && first === "!loot" && !action && !custom,
+    dropWord = lootOn && first === "!drop" && !action && !custom;
+  if (!action && !custom && !pairReset && !charac && !lootWord && !dropWord)
+    return json({ ok: true, reason: "not_command", reply: "" });
   const subscriptionId = String(msg.subscription?.id || "");
   const state = room.readState(channel);
   if (!subscriptionId || subscriptionId !== state.chat.subscriptionId) {
@@ -359,6 +380,7 @@ export async function botCommand(
   }
   if (off) return json({ ok: true, reason: "bot_off", reply: "" });
   await postResults(room, channel, Date.now());
+  if (lootWord) return json(sendBotLines(room, [lootCommand(room, channel, ev, origin, Date.now())], channel));
   if (custom) {
     // A reply the cap would drop doesn't start the cooldown or add to its counters.
     if (!botReplyRoom(room, Date.now())) return say(custom.name);
@@ -382,6 +404,17 @@ export async function botCommand(
   if (charac) {
     if (!boss) return say("Only the broadcaster or a mod can review characters.");
     return say(characReply(room, channel, words, String(ev.chatter_user_login || "")));
+  }
+  if (dropWord) {
+    if (!boss) return say("Only the broadcaster or a mod can use !drop.");
+    // The window opens only when its line gets a reply slot. The live lookup is the last await before that, so nothing can
+    // interleave between the check, the slot and the window.
+    const now = Date.now();
+    if (!(await lootLive(room, channel, now)) || lootOpen(room, now))
+      return say("A loot drop can't open now: one is already open, or the stream is offline.");
+    const out = sendBotLines(room, [lootOpenText(room.readState(channel).config.lootWindowSec)], channel, 1);
+    if (out.replies.length) openLootWindow(room, channel, Date.now());
+    return json(out);
   }
   // "!fray debug" (broadcaster, mods or the bot account): the bot's health in one line, as the admin page shows it.
   if (sub === "debug")
@@ -801,7 +834,7 @@ export function editBotCommands(
   if (!reply) return { ok: false, reason: "empty_command_reply" };
   if (reply.length > MAX_COMMAND_REPLY) return { ok: false, reason: "command_reply_too_long" };
   // !challenge was the old word for !fight, so it stays taken too.
-  const taken = new Set(["!pay", "!challenge", ...Object.values(BOT_WORDS)]);
+  const taken = new Set(["!pay", "!challenge", "!loot", "!drop", ...Object.values(BOT_WORDS)]);
   if (taken.has(name)) return { ok: false, reason: "command_name_taken" };
   const oldName = commandName(payload.oldName);
   const exists = sql.exec("SELECT 1 FROM bot_commands WHERE name = ?", name).toArray().length > 0;
@@ -1054,6 +1087,123 @@ export async function postExpired(room: ChannelRoom, channel: string, since: num
   if (!sender) return;
   for (const message of sendBotLines(room, lines, channel, lines.length).replies)
     noteBotSent(room, channel, [(await sendAsBot(room, sender, message)).out]);
+}
+
+// Loot drops (server/loot.ts). One window at a time: lootOpen says whether one is open, openLootWindow opens one.
+function lootOpen(room: ChannelRoom, now: number): boolean {
+  const row = room.ctx.storage.sql
+    .exec<{ closes_at: number }>("SELECT closes_at FROM loot_drop WHERE id = 1")
+    .toArray()[0];
+  return Boolean(row && row.closes_at > now);
+}
+// Opens a window of config.lootWindowSec and empties the rolls of the drop before. Sync; the caller checks lootOpen first.
+function openLootWindow(room: ChannelRoom, channel: string, now: number): void {
+  const sql = room.ctx.storage.sql;
+  sql.exec(
+    "UPDATE loot_drop SET closes_at = ? WHERE id = 1",
+    now + room.readState(channel).config.lootWindowSec * 1000,
+  );
+  sql.exec("DELETE FROM loot_roll");
+}
+// Twitch's answer on whether the channel is live (currentStream keeps it a minute). A failed lookup counts as offline.
+async function lootLive(room: ChannelRoom, channel: string, now: number): Promise<boolean> {
+  try {
+    return Boolean(await currentStream(room, channel, now));
+  } catch (error) {
+    logRoomEvent(room, "warn", "twitch stream lookup failed", { channel, via: "loot", error: errorText(error, 200) });
+    return false;
+  }
+}
+
+// !loot: one roll per fighter per open window, silent (the summary reports the results) except the line for a viewer
+// with no fighter. The roll, the reward and the roll row commit together.
+function lootCommand(room: ChannelRoom, channel: string, ev: Partial<ChatEvent>, origin: string, now: number): string {
+  const userId = validUserId(ev.chatter_user_id),
+    username = normalizeUsername(ev.chatter_user_login);
+  if (!userId || !username) return "";
+  const sql = room.ctx.storage.sql;
+  return room.ctx.storage.transactionSync((): string => {
+    if (!lootOpen(room, now)) return "";
+    if (sql.exec("SELECT 1 FROM loot_roll WHERE user_id = ?", userId).toArray().length) return "";
+    const config = room.readState(channel).config;
+    if (!getProfile(room, userId, config)) return noFighter(username, true, origin, channel);
+    const roll = rollLoot(Math.random, owned(room, userId), config);
+    const kind = roll.outcome === "cosmetic" ? roll.kind : "",
+      id = roll.outcome === "cosmetic" ? roll.id : "",
+      dollars = roll.outcome === "cosmetic" ? 0 : roll.dollars;
+    if (roll.outcome === "cosmetic") {
+      if (ownsItem(room, userId, kind, id)) return "";
+      sql.exec(
+        "INSERT INTO owned_items (user_id, kind, item_id, price, bought_at, roll) VALUES (?, ?, ?, ?, ?, '')",
+        userId,
+        kind,
+        id,
+        roll.price,
+        now,
+      );
+    } else
+      sql.exec("UPDATE profiles SET dollars = MIN(?, dollars + ?) WHERE user_id = ?", MAX_DOLLARS, dollars, userId);
+    sql.exec(
+      "INSERT INTO loot_roll (user_id, login, outcome, kind, item_id, dollars, rolled_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      userId,
+      username,
+      roll.outcome,
+      kind,
+      id,
+      dollars,
+      now,
+    );
+    logRoomEvent(room, "command", username + " loot -> " + roll.outcome, {
+      channel,
+      action: "loot",
+      userId,
+      outcome: roll.outcome,
+      kind,
+      id,
+      dollars,
+    });
+    return "";
+  });
+}
+
+// Posts the summary once a window has closed. closes_at is cleared before the first await, so it posts once.
+export async function postLootClose(room: ChannelRoom, channel: string, now: number): Promise<void> {
+  const sql = room.ctx.storage.sql;
+  const closesAt =
+    sql.exec<{ closes_at: number }>("SELECT closes_at FROM loot_drop WHERE id = 1").toArray()[0]?.closes_at ?? 0;
+  if (!closesAt || now < closesAt) return;
+  const rows = sql
+    .exec<{ login: string; outcome: string; kind: string; item_id: string; dollars: number }>(
+      "SELECT login, outcome, kind, item_id, dollars FROM loot_roll ORDER BY rolled_at",
+    )
+    .toArray();
+  sql.exec("UPDATE loot_drop SET closes_at = 0 WHERE id = 1");
+  const summary = lootSummary(
+    rows.map((r) => ({
+      login: r.login,
+      outcome: r.outcome,
+      kind: r.kind,
+      label: cosmeticItem(r.kind, r.item_id)?.label ?? r.item_id,
+      dollars: r.dollars,
+    })),
+  );
+  const sender = botSender(room);
+  if (!summary || !sender) return;
+  const { replies } = sendBotLines(room, [summary], channel, 1);
+  for (const message of replies) noteBotSent(room, channel, [(await sendAsBot(room, sender, message)).out], "loot");
+}
+
+// The automatic drop, when it's due: only while Twitch says the channel is live. The window opens after its line is sent.
+export async function postLootOpen(room: ChannelRoom, channel: string, now: number): Promise<void> {
+  const sender = botSender(room);
+  if (!sender || !(await lootLive(room, channel, now))) return;
+  if (lootOpen(room, now)) return;
+  const { replies } = sendBotLines(room, [lootOpenText(room.readState(channel).config.lootWindowSec)], channel, 1);
+  if (!replies.length) return;
+  const { out, failed } = await sendAsBot(room, sender, replies[0]!); // checked non-empty above
+  noteBotSent(room, channel, [out], "loot");
+  if (failed || !out.sent || lootOpen(room, Date.now())) return;
+  openLootWindow(room, channel, Date.now());
 }
 
 // The result of each duel the stream has now played (revealAt in the last 2 minutes), once, so chat never spoils the

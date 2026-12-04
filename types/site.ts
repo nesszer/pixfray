@@ -9,5 +9,6 @@ export type SiteConfig = {
   origins: Record<Environment, string>;
   channelDomains: Record<Environment, Record<string, string>>;
   sentry?: Partial<Record<Environment, string[]>>;
+  loot?: Partial<Record<Environment, string[]>>;
   bot: Partial<Record<Environment, string>>;
 };

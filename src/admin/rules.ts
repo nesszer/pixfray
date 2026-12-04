@@ -77,6 +77,8 @@ const GROUPS: { title: string; visible?: (config: Config, admin: Admin) => boole
         hint: "Off: the bot ignores every command and posts nothing. The broadcaster or a mod can also type !fray off or !fray on in chat",
       },
       { key: "reminderMin", label: "!fray reminder every (0 = off)", unit: "min", min: 0, max: 240 },
+      { key: "lootEveryMin", label: "Loot drop every (0 = off)", unit: "min", min: 0, max: 240 },
+      { key: "lootWindowSec", label: "Loot window", unit: "s", min: 10, max: 300 },
     ],
   },
   // The shop (server/pets.ts): pet prices by tier, and locked hats cost this much per win they need (0 = not for sale).

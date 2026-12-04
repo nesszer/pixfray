@@ -22,6 +22,8 @@ export default defineConfig(({ mode }) => {
   const bot = localTest || process.argv.includes("dev") ? "" : site.bot[environment]; // no chat bot on a local server
   // Sentry mode (server/sentry.ts): the channels whose chat is recorded; none on a local server, like the bot.
   const sentry: string[] = localTest || process.argv.includes("dev") ? [] : site.sentry?.[environment] || [];
+  // Loot drops (server/loot.ts): the channels that run them; none on a local server.
+  const loot: string[] = localTest || process.argv.includes("dev") ? [] : site.loot?.[environment] || [];
   return {
     worker: defineWorker({
       name,
@@ -94,6 +96,7 @@ export default defineConfig(({ mode }) => {
             }
           : {}),
         ...(sentry.length ? { SENTRY_CHANNELS: bindings.text(JSON.stringify(sentry)) } : {}),
+        ...(loot.length ? { LOOT_CHANNELS: bindings.text(JSON.stringify(loot)) } : {}),
         // Workers AI for the optional sprite redraw (server/sprites.ts); a local server goes without it.
         ...(localTest || process.argv.includes("dev") ? {} : { AI: bindings.ai() }),
         ...(localTest ? { MINI_LOCAL_TEST: bindings.text("1") } : {}),
