@@ -98,6 +98,8 @@ d46811ae40dea67cdae4715b04cfb0d2a162543d32c90c26588508e9b501a963  itch-elesrech-
 9373196b2ac3525a98fc29f210b7ccde715e001119f77af956461e0e1c6547e1  itch-spritecanvas-fantasy-sheets.zip
 4f2aaf5918adc64b7c7b5ecffe1dd41537d083fa57d1a236e0eb72a94ff3bba6  itch-spritecanvas-monsters.zip
 4b10e4c95da7c045a416b9d821071669d4eb9d27c60c63aa564bb12d0f41bb0c  LootStrike_Assets.zip
+136d5aa9fd6eea4b754aac0d97314664a40fc9355b236b44a74924c5dc958093  Sengoku_Pixel_Pack.zip
+76b73304cb3f961fc071b5cb4e15d9da9ab247c1e68bb98dd97211f5b50b2d8f  Xianxia_Pixel_Pack_v2.1.zip
 `
     .trim()
     .split("\n")
@@ -323,6 +325,13 @@ const PACK_TABLE = {
   "itch-willyee-ancient-treant": willyee(94, 110),
   "itch-willyee-frost-dragon": willyee(274, 192),
   "itch-willyee-plague-broodmother": willyee(298, 212),
+  // Sengoku Pixel Pack and Xianxia Pixel Pack by willyee (itch.io, CC0; AI-generated, disclosed on both pages). One PNG per frame.
+  "itch-willyee-sengoku": itch("https://willyee.itch.io/sengoku-pixel-pack", "Sengoku_Pixel_Pack.zip", {
+    license: { entry: "Sengoku_Pixel_Pack/LICENSE.txt", out: "ITCH_WILLYEE_LICENSE.txt" },
+  }),
+  "itch-willyee-xianxia": itch("https://willyee.itch.io/xianxia-pixel-pack", "Xianxia_Pixel_Pack_v2.1.zip", {
+    license: { entry: "Xianxia_Pixel_Pack/LICENSE.txt", out: "ITCH_WILLYEE_LICENSE.txt" },
+  }),
 } satisfies Record<string, Pack>;
 type PackId = keyof typeof PACK_TABLE;
 const PACKS: Record<PackId, Pack> = PACK_TABLE;
@@ -1204,6 +1213,1015 @@ const CHARACTERS: Character[] = [
     "cleave",
     "death",
   ),
+  char("itch-willyee-sengoku", 8, { height: 104 }, "crimson-warlord", "Crimson Warlord", {
+    walk: [
+      "Sengoku_Pixel_Pack/characters/jp_hero_nobunaga_walk_frames/jp_hero_nobunaga_walk_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_nobunaga_walk_frames/jp_hero_nobunaga_walk_01.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_nobunaga_walk_frames/jp_hero_nobunaga_walk_02.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_nobunaga_walk_frames/jp_hero_nobunaga_walk_03.png",
+    ],
+    idle: [
+      "Sengoku_Pixel_Pack/characters/jp_hero_nobunaga_idle_frames/jp_hero_nobunaga_idle_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_nobunaga_idle_frames/jp_hero_nobunaga_idle_01.png",
+    ],
+    jump: ["Sengoku_Pixel_Pack/characters/jp_hero_nobunaga_jump_frames/jp_hero_nobunaga_jump_00.png"],
+    cheer: [],
+    attack: [
+      "Sengoku_Pixel_Pack/characters/jp_hero_nobunaga_attack_frames/jp_hero_nobunaga_attack_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_nobunaga_attack_frames/jp_hero_nobunaga_attack_01.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_nobunaga_attack_frames/jp_hero_nobunaga_attack_02.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_nobunaga_attack_frames/jp_hero_nobunaga_attack_03.png",
+    ],
+    ko: [
+      "Sengoku_Pixel_Pack/characters/jp_hero_nobunaga_death_frames/jp_hero_nobunaga_death_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_nobunaga_death_frames/jp_hero_nobunaga_death_01.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_nobunaga_death_frames/jp_hero_nobunaga_death_02.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_nobunaga_death_frames/jp_hero_nobunaga_death_03.png",
+    ],
+  }),
+  char("itch-willyee-sengoku", 8, { height: 104 }, "coin-crest-lancer", "Coin Crest Lancer", {
+    walk: [
+      "Sengoku_Pixel_Pack/characters/jp_hero_yukimura_walk_frames/jp_hero_yukimura_walk_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_yukimura_walk_frames/jp_hero_yukimura_walk_01.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_yukimura_walk_frames/jp_hero_yukimura_walk_02.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_yukimura_walk_frames/jp_hero_yukimura_walk_03.png",
+    ],
+    idle: [
+      "Sengoku_Pixel_Pack/characters/jp_hero_yukimura_idle_frames/jp_hero_yukimura_idle_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_yukimura_idle_frames/jp_hero_yukimura_idle_01.png",
+    ],
+    jump: ["Sengoku_Pixel_Pack/characters/jp_hero_yukimura_jump_frames/jp_hero_yukimura_jump_00.png"],
+    cheer: [],
+    attack: [
+      "Sengoku_Pixel_Pack/characters/jp_hero_yukimura_attack_frames/jp_hero_yukimura_attack_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_yukimura_attack_frames/jp_hero_yukimura_attack_01.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_yukimura_attack_frames/jp_hero_yukimura_attack_02.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_yukimura_attack_frames/jp_hero_yukimura_attack_03.png",
+    ],
+    ko: [
+      "Sengoku_Pixel_Pack/characters/jp_hero_yukimura_death_frames/jp_hero_yukimura_death_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_yukimura_death_frames/jp_hero_yukimura_death_01.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_yukimura_death_frames/jp_hero_yukimura_death_02.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_yukimura_death_frames/jp_hero_yukimura_death_03.png",
+    ],
+  }),
+  char("itch-willyee-sengoku", 8, { height: 104 }, "crescent-helm-warlord", "Crescent Helm Warlord", {
+    walk: [
+      "Sengoku_Pixel_Pack/characters/jp_hero_masamune_walk_frames/jp_hero_masamune_walk_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_masamune_walk_frames/jp_hero_masamune_walk_01.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_masamune_walk_frames/jp_hero_masamune_walk_02.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_masamune_walk_frames/jp_hero_masamune_walk_03.png",
+    ],
+    idle: [
+      "Sengoku_Pixel_Pack/characters/jp_hero_masamune_idle_frames/jp_hero_masamune_idle_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_masamune_idle_frames/jp_hero_masamune_idle_01.png",
+    ],
+    jump: ["Sengoku_Pixel_Pack/characters/jp_hero_masamune_jump_frames/jp_hero_masamune_jump_00.png"],
+    cheer: [],
+    attack: [
+      "Sengoku_Pixel_Pack/characters/jp_hero_masamune_attack_frames/jp_hero_masamune_attack_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_masamune_attack_frames/jp_hero_masamune_attack_01.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_masamune_attack_frames/jp_hero_masamune_attack_02.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_masamune_attack_frames/jp_hero_masamune_attack_03.png",
+    ],
+    ko: [
+      "Sengoku_Pixel_Pack/characters/jp_hero_masamune_death_frames/jp_hero_masamune_death_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_masamune_death_frames/jp_hero_masamune_death_01.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_masamune_death_frames/jp_hero_masamune_death_02.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_masamune_death_frames/jp_hero_masamune_death_03.png",
+    ],
+  }),
+  char("itch-willyee-sengoku", 8, { height: 104 }, "antler-helm-warlord", "Antler Helm Warlord", {
+    walk: [
+      "Sengoku_Pixel_Pack/characters/jp_hero_tadakatsu_walk_frames/jp_hero_tadakatsu_walk_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_tadakatsu_walk_frames/jp_hero_tadakatsu_walk_01.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_tadakatsu_walk_frames/jp_hero_tadakatsu_walk_02.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_tadakatsu_walk_frames/jp_hero_tadakatsu_walk_03.png",
+    ],
+    idle: [
+      "Sengoku_Pixel_Pack/characters/jp_hero_tadakatsu_idle_frames/jp_hero_tadakatsu_idle_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_tadakatsu_idle_frames/jp_hero_tadakatsu_idle_01.png",
+    ],
+    jump: ["Sengoku_Pixel_Pack/characters/jp_hero_tadakatsu_jump_frames/jp_hero_tadakatsu_jump_00.png"],
+    cheer: [],
+    attack: [
+      "Sengoku_Pixel_Pack/characters/jp_hero_tadakatsu_attack_frames/jp_hero_tadakatsu_attack_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_tadakatsu_attack_frames/jp_hero_tadakatsu_attack_01.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_tadakatsu_attack_frames/jp_hero_tadakatsu_attack_02.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_tadakatsu_attack_frames/jp_hero_tadakatsu_attack_03.png",
+    ],
+    ko: [
+      "Sengoku_Pixel_Pack/characters/jp_hero_tadakatsu_death_frames/jp_hero_tadakatsu_death_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_tadakatsu_death_frames/jp_hero_tadakatsu_death_01.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_tadakatsu_death_frames/jp_hero_tadakatsu_death_02.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_tadakatsu_death_frames/jp_hero_tadakatsu_death_03.png",
+    ],
+  }),
+  char("itch-willyee-sengoku", 8, { height: 104 }, "spear-warlord", "Spear Warlord", {
+    walk: [
+      "Sengoku_Pixel_Pack/characters/jp_hero_tomoe_walk_frames/jp_hero_tomoe_walk_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_tomoe_walk_frames/jp_hero_tomoe_walk_01.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_tomoe_walk_frames/jp_hero_tomoe_walk_02.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_tomoe_walk_frames/jp_hero_tomoe_walk_03.png",
+    ],
+    idle: [
+      "Sengoku_Pixel_Pack/characters/jp_hero_tomoe_idle_frames/jp_hero_tomoe_idle_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_tomoe_idle_frames/jp_hero_tomoe_idle_01.png",
+    ],
+    jump: ["Sengoku_Pixel_Pack/characters/jp_hero_tomoe_jump_frames/jp_hero_tomoe_jump_00.png"],
+    cheer: [],
+    attack: [
+      "Sengoku_Pixel_Pack/characters/jp_hero_tomoe_attack_frames/jp_hero_tomoe_attack_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_tomoe_attack_frames/jp_hero_tomoe_attack_01.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_tomoe_attack_frames/jp_hero_tomoe_attack_02.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_tomoe_attack_frames/jp_hero_tomoe_attack_03.png",
+    ],
+    ko: [
+      "Sengoku_Pixel_Pack/characters/jp_hero_tomoe_death_frames/jp_hero_tomoe_death_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_tomoe_death_frames/jp_hero_tomoe_death_01.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_tomoe_death_frames/jp_hero_tomoe_death_02.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_tomoe_death_frames/jp_hero_tomoe_death_03.png",
+    ],
+  }),
+  char("itch-willyee-sengoku", 8, { height: 104 }, "red-samurai", "Red Samurai", {
+    walk: [
+      "Sengoku_Pixel_Pack/characters/jp_hero_samurai_walk_frames/jp_hero_samurai_walk_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_samurai_walk_frames/jp_hero_samurai_walk_01.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_samurai_walk_frames/jp_hero_samurai_walk_02.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_samurai_walk_frames/jp_hero_samurai_walk_03.png",
+    ],
+    idle: [
+      "Sengoku_Pixel_Pack/characters/jp_hero_samurai_idle_frames/jp_hero_samurai_idle_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_samurai_idle_frames/jp_hero_samurai_idle_01.png",
+    ],
+    jump: ["Sengoku_Pixel_Pack/characters/jp_hero_samurai_jump_frames/jp_hero_samurai_jump_00.png"],
+    cheer: [],
+    attack: [
+      "Sengoku_Pixel_Pack/characters/jp_hero_samurai_attack_frames/jp_hero_samurai_attack_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_samurai_attack_frames/jp_hero_samurai_attack_01.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_samurai_attack_frames/jp_hero_samurai_attack_02.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_samurai_attack_frames/jp_hero_samurai_attack_03.png",
+    ],
+    ko: [
+      "Sengoku_Pixel_Pack/characters/jp_hero_samurai_death_frames/jp_hero_samurai_death_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_samurai_death_frames/jp_hero_samurai_death_01.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_samurai_death_frames/jp_hero_samurai_death_02.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_samurai_death_frames/jp_hero_samurai_death_03.png",
+    ],
+  }),
+  char("itch-willyee-sengoku", 8, { height: 104 }, "scarf-ninja", "Scarf Ninja", {
+    walk: [
+      "Sengoku_Pixel_Pack/characters/jp_hero_ninja_walk_frames/jp_hero_ninja_walk_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_ninja_walk_frames/jp_hero_ninja_walk_01.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_ninja_walk_frames/jp_hero_ninja_walk_02.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_ninja_walk_frames/jp_hero_ninja_walk_03.png",
+    ],
+    idle: [
+      "Sengoku_Pixel_Pack/characters/jp_hero_ninja_idle_frames/jp_hero_ninja_idle_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_ninja_idle_frames/jp_hero_ninja_idle_01.png",
+    ],
+    jump: ["Sengoku_Pixel_Pack/characters/jp_hero_ninja_jump_frames/jp_hero_ninja_jump_00.png"],
+    cheer: [],
+    attack: [
+      "Sengoku_Pixel_Pack/characters/jp_hero_ninja_attack_frames/jp_hero_ninja_attack_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_ninja_attack_frames/jp_hero_ninja_attack_01.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_ninja_attack_frames/jp_hero_ninja_attack_02.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_ninja_attack_frames/jp_hero_ninja_attack_03.png",
+    ],
+    ko: [
+      "Sengoku_Pixel_Pack/characters/jp_hero_ninja_death_frames/jp_hero_ninja_death_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_ninja_death_frames/jp_hero_ninja_death_01.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_ninja_death_frames/jp_hero_ninja_death_02.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_ninja_death_frames/jp_hero_ninja_death_03.png",
+    ],
+  }),
+  char("itch-willyee-sengoku", 8, { height: 104 }, "shrine-maiden", "Shrine Maiden", {
+    walk: [
+      "Sengoku_Pixel_Pack/characters/jp_hero_miko_walk_frames/jp_hero_miko_walk_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_miko_walk_frames/jp_hero_miko_walk_01.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_miko_walk_frames/jp_hero_miko_walk_02.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_miko_walk_frames/jp_hero_miko_walk_03.png",
+    ],
+    idle: [
+      "Sengoku_Pixel_Pack/characters/jp_hero_miko_idle_frames/jp_hero_miko_idle_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_miko_idle_frames/jp_hero_miko_idle_01.png",
+    ],
+    jump: ["Sengoku_Pixel_Pack/characters/jp_hero_miko_jump_frames/jp_hero_miko_jump_00.png"],
+    cheer: [],
+    attack: [
+      "Sengoku_Pixel_Pack/characters/jp_hero_miko_attack_frames/jp_hero_miko_attack_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_miko_attack_frames/jp_hero_miko_attack_01.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_miko_attack_frames/jp_hero_miko_attack_02.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_miko_attack_frames/jp_hero_miko_attack_03.png",
+    ],
+    ko: [
+      "Sengoku_Pixel_Pack/characters/jp_hero_miko_death_frames/jp_hero_miko_death_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_miko_death_frames/jp_hero_miko_death_01.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_miko_death_frames/jp_hero_miko_death_02.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_miko_death_frames/jp_hero_miko_death_03.png",
+    ],
+  }),
+  char("itch-willyee-sengoku", 8, { height: 104 }, "kunoichi", "Kunoichi", {
+    walk: [
+      "Sengoku_Pixel_Pack/characters/jp_hero_kunoichi_walk_frames/jp_hero_kunoichi_walk_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_kunoichi_walk_frames/jp_hero_kunoichi_walk_01.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_kunoichi_walk_frames/jp_hero_kunoichi_walk_02.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_kunoichi_walk_frames/jp_hero_kunoichi_walk_03.png",
+    ],
+    idle: [
+      "Sengoku_Pixel_Pack/characters/jp_hero_kunoichi_idle_frames/jp_hero_kunoichi_idle_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_kunoichi_idle_frames/jp_hero_kunoichi_idle_01.png",
+    ],
+    jump: ["Sengoku_Pixel_Pack/characters/jp_hero_kunoichi_jump_frames/jp_hero_kunoichi_jump_00.png"],
+    cheer: [],
+    attack: [
+      "Sengoku_Pixel_Pack/characters/jp_hero_kunoichi_attack_frames/jp_hero_kunoichi_attack_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_kunoichi_attack_frames/jp_hero_kunoichi_attack_01.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_kunoichi_attack_frames/jp_hero_kunoichi_attack_02.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_kunoichi_attack_frames/jp_hero_kunoichi_attack_03.png",
+    ],
+    ko: [
+      "Sengoku_Pixel_Pack/characters/jp_hero_kunoichi_death_frames/jp_hero_kunoichi_death_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_kunoichi_death_frames/jp_hero_kunoichi_death_01.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_kunoichi_death_frames/jp_hero_kunoichi_death_02.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_kunoichi_death_frames/jp_hero_kunoichi_death_03.png",
+    ],
+  }),
+  char("itch-willyee-sengoku", 8, { height: 104 }, "onmyoji-mage", "Onmyoji Mage", {
+    walk: [
+      "Sengoku_Pixel_Pack/characters/jp_hero_onmyoji_walk_frames/jp_hero_onmyoji_walk_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_onmyoji_walk_frames/jp_hero_onmyoji_walk_01.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_onmyoji_walk_frames/jp_hero_onmyoji_walk_02.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_onmyoji_walk_frames/jp_hero_onmyoji_walk_03.png",
+    ],
+    idle: [
+      "Sengoku_Pixel_Pack/characters/jp_hero_onmyoji_idle_frames/jp_hero_onmyoji_idle_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_onmyoji_idle_frames/jp_hero_onmyoji_idle_01.png",
+    ],
+    jump: ["Sengoku_Pixel_Pack/characters/jp_hero_onmyoji_jump_frames/jp_hero_onmyoji_jump_00.png"],
+    cheer: [],
+    attack: [
+      "Sengoku_Pixel_Pack/characters/jp_hero_onmyoji_attack_frames/jp_hero_onmyoji_attack_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_onmyoji_attack_frames/jp_hero_onmyoji_attack_01.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_onmyoji_attack_frames/jp_hero_onmyoji_attack_02.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_onmyoji_attack_frames/jp_hero_onmyoji_attack_03.png",
+    ],
+    ko: [
+      "Sengoku_Pixel_Pack/characters/jp_hero_onmyoji_death_frames/jp_hero_onmyoji_death_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_onmyoji_death_frames/jp_hero_onmyoji_death_01.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_onmyoji_death_frames/jp_hero_onmyoji_death_02.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_onmyoji_death_frames/jp_hero_onmyoji_death_03.png",
+    ],
+  }),
+  char("itch-willyee-sengoku", 8, { height: 104 }, "blue-samurai", "Blue Samurai", {
+    walk: [
+      "Sengoku_Pixel_Pack/characters/jp_hero_samurai_v_blue_walk_frames/jp_hero_samurai_v_blue_walk_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_samurai_v_blue_walk_frames/jp_hero_samurai_v_blue_walk_01.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_samurai_v_blue_walk_frames/jp_hero_samurai_v_blue_walk_02.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_samurai_v_blue_walk_frames/jp_hero_samurai_v_blue_walk_03.png",
+    ],
+    idle: [
+      "Sengoku_Pixel_Pack/characters/jp_hero_samurai_v_blue_idle_frames/jp_hero_samurai_v_blue_idle_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_samurai_v_blue_idle_frames/jp_hero_samurai_v_blue_idle_01.png",
+    ],
+    jump: ["Sengoku_Pixel_Pack/characters/jp_hero_samurai_v_blue_jump_frames/jp_hero_samurai_v_blue_jump_00.png"],
+    cheer: [],
+    attack: [
+      "Sengoku_Pixel_Pack/characters/jp_hero_samurai_v_blue_attack_frames/jp_hero_samurai_v_blue_attack_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_samurai_v_blue_attack_frames/jp_hero_samurai_v_blue_attack_01.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_samurai_v_blue_attack_frames/jp_hero_samurai_v_blue_attack_02.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_samurai_v_blue_attack_frames/jp_hero_samurai_v_blue_attack_03.png",
+    ],
+    ko: [
+      "Sengoku_Pixel_Pack/characters/jp_hero_samurai_v_blue_death_frames/jp_hero_samurai_v_blue_death_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_samurai_v_blue_death_frames/jp_hero_samurai_v_blue_death_01.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_samurai_v_blue_death_frames/jp_hero_samurai_v_blue_death_02.png",
+      "Sengoku_Pixel_Pack/characters/jp_hero_samurai_v_blue_death_frames/jp_hero_samurai_v_blue_death_03.png",
+    ],
+  }),
+  char("itch-willyee-sengoku", 6, { height: 104 }, "spear-ashigaru", "Spear Ashigaru", {
+    walk: [
+      "Sengoku_Pixel_Pack/characters/jp_mob_ashigaru_move_frames/jp_mob_ashigaru_move_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_mob_ashigaru_move_frames/jp_mob_ashigaru_move_01.png",
+      "Sengoku_Pixel_Pack/characters/jp_mob_ashigaru_move_frames/jp_mob_ashigaru_move_02.png",
+    ],
+    idle: [
+      "Sengoku_Pixel_Pack/characters/jp_mob_ashigaru_idle_frames/jp_mob_ashigaru_idle_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_mob_ashigaru_idle_frames/jp_mob_ashigaru_idle_01.png",
+      "Sengoku_Pixel_Pack/characters/jp_mob_ashigaru_idle_frames/jp_mob_ashigaru_idle_02.png",
+    ],
+    jump: [],
+    cheer: [],
+    attack: [
+      "Sengoku_Pixel_Pack/characters/jp_mob_ashigaru_attack_frames/jp_mob_ashigaru_attack_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_mob_ashigaru_attack_frames/jp_mob_ashigaru_attack_01.png",
+      "Sengoku_Pixel_Pack/characters/jp_mob_ashigaru_attack_frames/jp_mob_ashigaru_attack_02.png",
+    ],
+    ko: [
+      "Sengoku_Pixel_Pack/characters/jp_mob_ashigaru_death_frames/jp_mob_ashigaru_death_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_mob_ashigaru_death_frames/jp_mob_ashigaru_death_01.png",
+      "Sengoku_Pixel_Pack/characters/jp_mob_ashigaru_death_frames/jp_mob_ashigaru_death_02.png",
+      "Sengoku_Pixel_Pack/characters/jp_mob_ashigaru_death_frames/jp_mob_ashigaru_death_03.png",
+    ],
+  }),
+  char("itch-willyee-sengoku", 6, { height: 104 }, "warrior-monk", "Warrior Monk", {
+    walk: [
+      "Sengoku_Pixel_Pack/characters/jp_mob_warrior_monk_move_frames/jp_mob_warrior_monk_move_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_mob_warrior_monk_move_frames/jp_mob_warrior_monk_move_01.png",
+      "Sengoku_Pixel_Pack/characters/jp_mob_warrior_monk_move_frames/jp_mob_warrior_monk_move_02.png",
+    ],
+    idle: [
+      "Sengoku_Pixel_Pack/characters/jp_mob_warrior_monk_idle_frames/jp_mob_warrior_monk_idle_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_mob_warrior_monk_idle_frames/jp_mob_warrior_monk_idle_01.png",
+      "Sengoku_Pixel_Pack/characters/jp_mob_warrior_monk_idle_frames/jp_mob_warrior_monk_idle_02.png",
+    ],
+    jump: [],
+    cheer: [],
+    attack: [
+      "Sengoku_Pixel_Pack/characters/jp_mob_warrior_monk_attack_frames/jp_mob_warrior_monk_attack_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_mob_warrior_monk_attack_frames/jp_mob_warrior_monk_attack_01.png",
+      "Sengoku_Pixel_Pack/characters/jp_mob_warrior_monk_attack_frames/jp_mob_warrior_monk_attack_02.png",
+    ],
+    ko: [
+      "Sengoku_Pixel_Pack/characters/jp_mob_warrior_monk_death_frames/jp_mob_warrior_monk_death_00.png",
+      "Sengoku_Pixel_Pack/characters/jp_mob_warrior_monk_death_frames/jp_mob_warrior_monk_death_01.png",
+      "Sengoku_Pixel_Pack/characters/jp_mob_warrior_monk_death_frames/jp_mob_warrior_monk_death_02.png",
+      "Sengoku_Pixel_Pack/characters/jp_mob_warrior_monk_death_frames/jp_mob_warrior_monk_death_03.png",
+    ],
+  }),
+  faceRight(
+    char("itch-willyee-sengoku", 6, { height: 104 }, "kappa", "Kappa", {
+      walk: [
+        "Sengoku_Pixel_Pack/characters/jp_mob_kappa_move_frames/jp_mob_kappa_move_00.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_kappa_move_frames/jp_mob_kappa_move_01.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_kappa_move_frames/jp_mob_kappa_move_02.png",
+      ],
+      idle: [
+        "Sengoku_Pixel_Pack/characters/jp_mob_kappa_idle_frames/jp_mob_kappa_idle_00.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_kappa_idle_frames/jp_mob_kappa_idle_01.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_kappa_idle_frames/jp_mob_kappa_idle_02.png",
+      ],
+      jump: [],
+      cheer: [],
+      attack: [
+        "Sengoku_Pixel_Pack/characters/jp_mob_kappa_attack_frames/jp_mob_kappa_attack_00.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_kappa_attack_frames/jp_mob_kappa_attack_01.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_kappa_attack_frames/jp_mob_kappa_attack_02.png",
+      ],
+      ko: [
+        "Sengoku_Pixel_Pack/characters/jp_mob_kappa_death_frames/jp_mob_kappa_death_00.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_kappa_death_frames/jp_mob_kappa_death_01.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_kappa_death_frames/jp_mob_kappa_death_02.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_kappa_death_frames/jp_mob_kappa_death_03.png",
+      ],
+    }),
+  ),
+  faceRight(
+    char("itch-willyee-sengoku", 6, { height: 104 }, "crow-tengu", "Crow Tengu", {
+      walk: [
+        "Sengoku_Pixel_Pack/characters/jp_mob_tengu_move_frames/jp_mob_tengu_move_00.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_tengu_move_frames/jp_mob_tengu_move_01.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_tengu_move_frames/jp_mob_tengu_move_02.png",
+      ],
+      idle: [
+        "Sengoku_Pixel_Pack/characters/jp_mob_tengu_idle_frames/jp_mob_tengu_idle_00.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_tengu_idle_frames/jp_mob_tengu_idle_01.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_tengu_idle_frames/jp_mob_tengu_idle_02.png",
+      ],
+      jump: [],
+      cheer: [],
+      attack: [
+        "Sengoku_Pixel_Pack/characters/jp_mob_tengu_attack_frames/jp_mob_tengu_attack_00.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_tengu_attack_frames/jp_mob_tengu_attack_01.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_tengu_attack_frames/jp_mob_tengu_attack_02.png",
+      ],
+      ko: [
+        "Sengoku_Pixel_Pack/characters/jp_mob_tengu_death_frames/jp_mob_tengu_death_00.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_tengu_death_frames/jp_mob_tengu_death_01.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_tengu_death_frames/jp_mob_tengu_death_02.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_tengu_death_frames/jp_mob_tengu_death_03.png",
+      ],
+    }),
+  ),
+  faceRight(
+    char("itch-willyee-sengoku", 6, { height: 104 }, "lantern-ghost", "Lantern Ghost", {
+      walk: [
+        "Sengoku_Pixel_Pack/characters/jp_mob_chochin_move_frames/jp_mob_chochin_move_00.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_chochin_move_frames/jp_mob_chochin_move_01.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_chochin_move_frames/jp_mob_chochin_move_02.png",
+      ],
+      idle: [
+        "Sengoku_Pixel_Pack/characters/jp_mob_chochin_idle_frames/jp_mob_chochin_idle_00.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_chochin_idle_frames/jp_mob_chochin_idle_01.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_chochin_idle_frames/jp_mob_chochin_idle_02.png",
+      ],
+      jump: [],
+      cheer: [],
+      attack: [
+        "Sengoku_Pixel_Pack/characters/jp_mob_chochin_attack_frames/jp_mob_chochin_attack_00.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_chochin_attack_frames/jp_mob_chochin_attack_01.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_chochin_attack_frames/jp_mob_chochin_attack_02.png",
+      ],
+      ko: [
+        "Sengoku_Pixel_Pack/characters/jp_mob_chochin_death_frames/jp_mob_chochin_death_00.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_chochin_death_frames/jp_mob_chochin_death_01.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_chochin_death_frames/jp_mob_chochin_death_02.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_chochin_death_frames/jp_mob_chochin_death_03.png",
+      ],
+    }),
+  ),
+  faceRight(
+    char("itch-willyee-sengoku", 6, { height: 104 }, "fox-spirit", "Fox Spirit", {
+      walk: [
+        "Sengoku_Pixel_Pack/characters/jp_mob_kitsune_move_frames/jp_mob_kitsune_move_00.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_kitsune_move_frames/jp_mob_kitsune_move_01.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_kitsune_move_frames/jp_mob_kitsune_move_02.png",
+      ],
+      idle: [
+        "Sengoku_Pixel_Pack/characters/jp_mob_kitsune_idle_frames/jp_mob_kitsune_idle_00.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_kitsune_idle_frames/jp_mob_kitsune_idle_01.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_kitsune_idle_frames/jp_mob_kitsune_idle_02.png",
+      ],
+      jump: [],
+      cheer: [],
+      attack: [
+        "Sengoku_Pixel_Pack/characters/jp_mob_kitsune_attack_frames/jp_mob_kitsune_attack_00.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_kitsune_attack_frames/jp_mob_kitsune_attack_01.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_kitsune_attack_frames/jp_mob_kitsune_attack_02.png",
+      ],
+      ko: [
+        "Sengoku_Pixel_Pack/characters/jp_mob_kitsune_death_frames/jp_mob_kitsune_death_00.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_kitsune_death_frames/jp_mob_kitsune_death_01.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_kitsune_death_frames/jp_mob_kitsune_death_02.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_kitsune_death_frames/jp_mob_kitsune_death_03.png",
+      ],
+    }),
+  ),
+  faceRight(
+    char("itch-willyee-sengoku", 6, { height: 104 }, "yuki-onna", "Yuki-onna", {
+      walk: [
+        "Sengoku_Pixel_Pack/characters/jp_mob_yukionna_move_frames/jp_mob_yukionna_move_00.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_yukionna_move_frames/jp_mob_yukionna_move_01.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_yukionna_move_frames/jp_mob_yukionna_move_02.png",
+      ],
+      idle: [
+        "Sengoku_Pixel_Pack/characters/jp_mob_yukionna_idle_frames/jp_mob_yukionna_idle_00.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_yukionna_idle_frames/jp_mob_yukionna_idle_01.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_yukionna_idle_frames/jp_mob_yukionna_idle_02.png",
+      ],
+      jump: [],
+      cheer: [],
+      attack: [
+        "Sengoku_Pixel_Pack/characters/jp_mob_yukionna_attack_frames/jp_mob_yukionna_attack_00.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_yukionna_attack_frames/jp_mob_yukionna_attack_01.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_yukionna_attack_frames/jp_mob_yukionna_attack_02.png",
+      ],
+      ko: [
+        "Sengoku_Pixel_Pack/characters/jp_mob_yukionna_death_frames/jp_mob_yukionna_death_00.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_yukionna_death_frames/jp_mob_yukionna_death_01.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_yukionna_death_frames/jp_mob_yukionna_death_02.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_yukionna_death_frames/jp_mob_yukionna_death_03.png",
+      ],
+    }),
+  ),
+  faceRight(
+    char("itch-willyee-sengoku", 6, { height: 104 }, "umibozu", "Umibozu", {
+      walk: [
+        "Sengoku_Pixel_Pack/characters/jp_mob_umibozu_move_frames/jp_mob_umibozu_move_00.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_umibozu_move_frames/jp_mob_umibozu_move_01.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_umibozu_move_frames/jp_mob_umibozu_move_02.png",
+      ],
+      idle: [
+        "Sengoku_Pixel_Pack/characters/jp_mob_umibozu_idle_frames/jp_mob_umibozu_idle_00.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_umibozu_idle_frames/jp_mob_umibozu_idle_01.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_umibozu_idle_frames/jp_mob_umibozu_idle_02.png",
+      ],
+      jump: [],
+      cheer: [],
+      attack: [
+        "Sengoku_Pixel_Pack/characters/jp_mob_umibozu_attack_frames/jp_mob_umibozu_attack_00.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_umibozu_attack_frames/jp_mob_umibozu_attack_01.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_umibozu_attack_frames/jp_mob_umibozu_attack_02.png",
+      ],
+      ko: [
+        "Sengoku_Pixel_Pack/characters/jp_mob_umibozu_death_frames/jp_mob_umibozu_death_00.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_umibozu_death_frames/jp_mob_umibozu_death_01.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_umibozu_death_frames/jp_mob_umibozu_death_02.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_umibozu_death_frames/jp_mob_umibozu_death_03.png",
+      ],
+    }),
+  ),
+  faceRight(
+    char("itch-willyee-sengoku", 6, { height: 104 }, "spider-yokai", "Spider Yokai", {
+      walk: [
+        "Sengoku_Pixel_Pack/characters/jp_mob_jorogumo_move_frames/jp_mob_jorogumo_move_00.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_jorogumo_move_frames/jp_mob_jorogumo_move_01.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_jorogumo_move_frames/jp_mob_jorogumo_move_02.png",
+      ],
+      idle: [
+        "Sengoku_Pixel_Pack/characters/jp_mob_jorogumo_idle_frames/jp_mob_jorogumo_idle_00.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_jorogumo_idle_frames/jp_mob_jorogumo_idle_01.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_jorogumo_idle_frames/jp_mob_jorogumo_idle_02.png",
+      ],
+      jump: [],
+      cheer: [],
+      attack: [
+        "Sengoku_Pixel_Pack/characters/jp_mob_jorogumo_attack_frames/jp_mob_jorogumo_attack_00.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_jorogumo_attack_frames/jp_mob_jorogumo_attack_01.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_jorogumo_attack_frames/jp_mob_jorogumo_attack_02.png",
+      ],
+      ko: [
+        "Sengoku_Pixel_Pack/characters/jp_mob_jorogumo_death_frames/jp_mob_jorogumo_death_00.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_jorogumo_death_frames/jp_mob_jorogumo_death_01.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_jorogumo_death_frames/jp_mob_jorogumo_death_02.png",
+        "Sengoku_Pixel_Pack/characters/jp_mob_jorogumo_death_frames/jp_mob_jorogumo_death_03.png",
+      ],
+    }),
+  ),
+  faceRight(
+    char("itch-willyee-sengoku", 6, { height: 104 }, "great-tengu", "Great Tengu", {
+      walk: [
+        "Sengoku_Pixel_Pack/characters/jp_boss_daitengu_move_frames/jp_boss_daitengu_move_00.png",
+        "Sengoku_Pixel_Pack/characters/jp_boss_daitengu_move_frames/jp_boss_daitengu_move_01.png",
+      ],
+      idle: [
+        "Sengoku_Pixel_Pack/characters/jp_boss_daitengu_idle_frames/jp_boss_daitengu_idle_00.png",
+        "Sengoku_Pixel_Pack/characters/jp_boss_daitengu_idle_frames/jp_boss_daitengu_idle_01.png",
+      ],
+      jump: [],
+      cheer: [],
+      attack: [
+        "Sengoku_Pixel_Pack/characters/jp_boss_daitengu_attack_a_frames/jp_boss_daitengu_attack_a_00.png",
+        "Sengoku_Pixel_Pack/characters/jp_boss_daitengu_attack_a_frames/jp_boss_daitengu_attack_a_01.png",
+        "Sengoku_Pixel_Pack/characters/jp_boss_daitengu_attack_a_frames/jp_boss_daitengu_attack_a_02.png",
+      ],
+      ko: [
+        "Sengoku_Pixel_Pack/characters/jp_boss_daitengu_death_frames/jp_boss_daitengu_death_00.png",
+        "Sengoku_Pixel_Pack/characters/jp_boss_daitengu_death_frames/jp_boss_daitengu_death_01.png",
+        "Sengoku_Pixel_Pack/characters/jp_boss_daitengu_death_frames/jp_boss_daitengu_death_02.png",
+        "Sengoku_Pixel_Pack/characters/jp_boss_daitengu_death_frames/jp_boss_daitengu_death_03.png",
+      ],
+    }),
+  ),
+  faceRight(
+    char("itch-willyee-sengoku", 6, { height: 104 }, "shuten-oni", "Shuten Oni", {
+      walk: [
+        "Sengoku_Pixel_Pack/characters/jp_boss_shutendoji_move_frames/jp_boss_shutendoji_move_00.png",
+        "Sengoku_Pixel_Pack/characters/jp_boss_shutendoji_move_frames/jp_boss_shutendoji_move_01.png",
+      ],
+      idle: [
+        "Sengoku_Pixel_Pack/characters/jp_boss_shutendoji_idle_frames/jp_boss_shutendoji_idle_00.png",
+        "Sengoku_Pixel_Pack/characters/jp_boss_shutendoji_idle_frames/jp_boss_shutendoji_idle_01.png",
+      ],
+      jump: [],
+      cheer: [],
+      attack: [
+        "Sengoku_Pixel_Pack/characters/jp_boss_shutendoji_attack_a_frames/jp_boss_shutendoji_attack_a_00.png",
+        "Sengoku_Pixel_Pack/characters/jp_boss_shutendoji_attack_a_frames/jp_boss_shutendoji_attack_a_01.png",
+        "Sengoku_Pixel_Pack/characters/jp_boss_shutendoji_attack_a_frames/jp_boss_shutendoji_attack_a_02.png",
+      ],
+      ko: [
+        "Sengoku_Pixel_Pack/characters/jp_boss_shutendoji_death_frames/jp_boss_shutendoji_death_00.png",
+        "Sengoku_Pixel_Pack/characters/jp_boss_shutendoji_death_frames/jp_boss_shutendoji_death_01.png",
+        "Sengoku_Pixel_Pack/characters/jp_boss_shutendoji_death_frames/jp_boss_shutendoji_death_02.png",
+        "Sengoku_Pixel_Pack/characters/jp_boss_shutendoji_death_frames/jp_boss_shutendoji_death_03.png",
+      ],
+    }),
+  ),
+  faceRight(
+    char("itch-willyee-sengoku", 6, { height: 104 }, "eight-head-serpent", "Eight Head Serpent", {
+      walk: [
+        "Sengoku_Pixel_Pack/characters/jp_boss_orochi_move_frames/jp_boss_orochi_move_00.png",
+        "Sengoku_Pixel_Pack/characters/jp_boss_orochi_move_frames/jp_boss_orochi_move_01.png",
+      ],
+      idle: [
+        "Sengoku_Pixel_Pack/characters/jp_boss_orochi_idle_frames/jp_boss_orochi_idle_00.png",
+        "Sengoku_Pixel_Pack/characters/jp_boss_orochi_idle_frames/jp_boss_orochi_idle_01.png",
+      ],
+      jump: [],
+      cheer: [],
+      attack: [
+        "Sengoku_Pixel_Pack/characters/jp_boss_orochi_attack_a_frames/jp_boss_orochi_attack_a_00.png",
+        "Sengoku_Pixel_Pack/characters/jp_boss_orochi_attack_a_frames/jp_boss_orochi_attack_a_01.png",
+        "Sengoku_Pixel_Pack/characters/jp_boss_orochi_attack_a_frames/jp_boss_orochi_attack_a_02.png",
+      ],
+      ko: [
+        "Sengoku_Pixel_Pack/characters/jp_boss_orochi_death_frames/jp_boss_orochi_death_00.png",
+        "Sengoku_Pixel_Pack/characters/jp_boss_orochi_death_frames/jp_boss_orochi_death_01.png",
+        "Sengoku_Pixel_Pack/characters/jp_boss_orochi_death_frames/jp_boss_orochi_death_02.png",
+        "Sengoku_Pixel_Pack/characters/jp_boss_orochi_death_frames/jp_boss_orochi_death_03.png",
+      ],
+    }),
+  ),
+  faceRight(
+    char("itch-willyee-sengoku", 6, { height: 104 }, "nine-tail-fox", "Nine Tail Fox", {
+      walk: [
+        "Sengoku_Pixel_Pack/characters/jp_boss_tamamo_move_frames/jp_boss_tamamo_move_00.png",
+        "Sengoku_Pixel_Pack/characters/jp_boss_tamamo_move_frames/jp_boss_tamamo_move_01.png",
+      ],
+      idle: [
+        "Sengoku_Pixel_Pack/characters/jp_boss_tamamo_idle_frames/jp_boss_tamamo_idle_00.png",
+        "Sengoku_Pixel_Pack/characters/jp_boss_tamamo_idle_frames/jp_boss_tamamo_idle_01.png",
+      ],
+      jump: [],
+      cheer: [],
+      attack: [
+        "Sengoku_Pixel_Pack/characters/jp_boss_tamamo_attack_a_frames/jp_boss_tamamo_attack_a_00.png",
+        "Sengoku_Pixel_Pack/characters/jp_boss_tamamo_attack_a_frames/jp_boss_tamamo_attack_a_01.png",
+        "Sengoku_Pixel_Pack/characters/jp_boss_tamamo_attack_a_frames/jp_boss_tamamo_attack_a_02.png",
+      ],
+      ko: [
+        "Sengoku_Pixel_Pack/characters/jp_boss_tamamo_death_frames/jp_boss_tamamo_death_00.png",
+        "Sengoku_Pixel_Pack/characters/jp_boss_tamamo_death_frames/jp_boss_tamamo_death_01.png",
+        "Sengoku_Pixel_Pack/characters/jp_boss_tamamo_death_frames/jp_boss_tamamo_death_02.png",
+        "Sengoku_Pixel_Pack/characters/jp_boss_tamamo_death_frames/jp_boss_tamamo_death_03.png",
+      ],
+    }),
+  ),
+  faceRight(
+    char("itch-willyee-sengoku", 6, { height: 104 }, "serpent-maiden", "Serpent Maiden", {
+      walk: [
+        "Sengoku_Pixel_Pack/characters/jp_boss_kiyohime_move_frames/jp_boss_kiyohime_move_00.png",
+        "Sengoku_Pixel_Pack/characters/jp_boss_kiyohime_move_frames/jp_boss_kiyohime_move_01.png",
+      ],
+      idle: [
+        "Sengoku_Pixel_Pack/characters/jp_boss_kiyohime_idle_frames/jp_boss_kiyohime_idle_00.png",
+        "Sengoku_Pixel_Pack/characters/jp_boss_kiyohime_idle_frames/jp_boss_kiyohime_idle_01.png",
+      ],
+      jump: [],
+      cheer: [],
+      attack: [
+        "Sengoku_Pixel_Pack/characters/jp_boss_kiyohime_attack_a_frames/jp_boss_kiyohime_attack_a_00.png",
+        "Sengoku_Pixel_Pack/characters/jp_boss_kiyohime_attack_a_frames/jp_boss_kiyohime_attack_a_01.png",
+        "Sengoku_Pixel_Pack/characters/jp_boss_kiyohime_attack_a_frames/jp_boss_kiyohime_attack_a_02.png",
+      ],
+      ko: [
+        "Sengoku_Pixel_Pack/characters/jp_boss_kiyohime_death_frames/jp_boss_kiyohime_death_00.png",
+        "Sengoku_Pixel_Pack/characters/jp_boss_kiyohime_death_frames/jp_boss_kiyohime_death_01.png",
+        "Sengoku_Pixel_Pack/characters/jp_boss_kiyohime_death_frames/jp_boss_kiyohime_death_02.png",
+        "Sengoku_Pixel_Pack/characters/jp_boss_kiyohime_death_frames/jp_boss_kiyohime_death_03.png",
+      ],
+    }),
+  ),
+  char("itch-willyee-xianxia", 8, { height: 104 }, "robed-archer", "Robed Archer", {
+    walk: [
+      "Xianxia_Pixel_Pack/characters/xf_hero_archer_walk_frames/xf_hero_archer_walk_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_archer_walk_frames/xf_hero_archer_walk_01.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_archer_walk_frames/xf_hero_archer_walk_02.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_archer_walk_frames/xf_hero_archer_walk_03.png",
+    ],
+    idle: [
+      "Xianxia_Pixel_Pack/characters/xf_hero_archer_idle_frames/xf_hero_archer_idle_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_archer_idle_frames/xf_hero_archer_idle_01.png",
+    ],
+    jump: ["Xianxia_Pixel_Pack/characters/xf_hero_archer_jump_frames/xf_hero_archer_jump_00.png"],
+    cheer: [],
+    attack: [
+      "Xianxia_Pixel_Pack/characters/xf_hero_archer_attack_frames/xf_hero_archer_attack_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_archer_attack_frames/xf_hero_archer_attack_01.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_archer_attack_frames/xf_hero_archer_attack_02.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_archer_attack_frames/xf_hero_archer_attack_03.png",
+    ],
+    ko: [
+      "Xianxia_Pixel_Pack/characters/xf_hero_archer_death_frames/xf_hero_archer_death_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_archer_death_frames/xf_hero_archer_death_01.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_archer_death_frames/xf_hero_archer_death_02.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_archer_death_frames/xf_hero_archer_death_03.png",
+    ],
+  }),
+  char("itch-willyee-xianxia", 8, { height: 104 }, "fan-scholar", "Fan Scholar", {
+    walk: [
+      "Xianxia_Pixel_Pack/characters/xf_hero_fanscholar_walk_frames/xf_hero_fanscholar_walk_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_fanscholar_walk_frames/xf_hero_fanscholar_walk_01.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_fanscholar_walk_frames/xf_hero_fanscholar_walk_02.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_fanscholar_walk_frames/xf_hero_fanscholar_walk_03.png",
+    ],
+    idle: [
+      "Xianxia_Pixel_Pack/characters/xf_hero_fanscholar_idle_frames/xf_hero_fanscholar_idle_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_fanscholar_idle_frames/xf_hero_fanscholar_idle_01.png",
+    ],
+    jump: ["Xianxia_Pixel_Pack/characters/xf_hero_fanscholar_jump_frames/xf_hero_fanscholar_jump_00.png"],
+    cheer: [],
+    attack: [
+      "Xianxia_Pixel_Pack/characters/xf_hero_fanscholar_attack_frames/xf_hero_fanscholar_attack_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_fanscholar_attack_frames/xf_hero_fanscholar_attack_01.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_fanscholar_attack_frames/xf_hero_fanscholar_attack_02.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_fanscholar_attack_frames/xf_hero_fanscholar_attack_03.png",
+    ],
+    ko: [
+      "Xianxia_Pixel_Pack/characters/xf_hero_fanscholar_death_frames/xf_hero_fanscholar_death_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_fanscholar_death_frames/xf_hero_fanscholar_death_01.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_fanscholar_death_frames/xf_hero_fanscholar_death_02.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_fanscholar_death_frames/xf_hero_fanscholar_death_03.png",
+    ],
+  }),
+  char("itch-willyee-xianxia", 8, { height: 104 }, "red-swordswoman", "Red Swordswoman", {
+    walk: [
+      "Xianxia_Pixel_Pack/characters/xf_hero_heroine_walk_frames/xf_hero_heroine_walk_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_heroine_walk_frames/xf_hero_heroine_walk_01.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_heroine_walk_frames/xf_hero_heroine_walk_02.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_heroine_walk_frames/xf_hero_heroine_walk_03.png",
+    ],
+    idle: [
+      "Xianxia_Pixel_Pack/characters/xf_hero_heroine_idle_frames/xf_hero_heroine_idle_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_heroine_idle_frames/xf_hero_heroine_idle_01.png",
+    ],
+    jump: ["Xianxia_Pixel_Pack/characters/xf_hero_heroine_jump_frames/xf_hero_heroine_jump_00.png"],
+    cheer: [],
+    attack: [
+      "Xianxia_Pixel_Pack/characters/xf_hero_heroine_attack_frames/xf_hero_heroine_attack_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_heroine_attack_frames/xf_hero_heroine_attack_01.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_heroine_attack_frames/xf_hero_heroine_attack_02.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_heroine_attack_frames/xf_hero_heroine_attack_03.png",
+    ],
+    ko: [
+      "Xianxia_Pixel_Pack/characters/xf_hero_heroine_death_frames/xf_hero_heroine_death_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_heroine_death_frames/xf_hero_heroine_death_01.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_heroine_death_frames/xf_hero_heroine_death_02.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_heroine_death_frames/xf_hero_heroine_death_03.png",
+    ],
+  }),
+  char("itch-willyee-xianxia", 8, { height: 104 }, "staff-monk", "Staff Monk", {
+    walk: [
+      "Xianxia_Pixel_Pack/characters/xf_hero_monk_walk_frames/xf_hero_monk_walk_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_monk_walk_frames/xf_hero_monk_walk_01.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_monk_walk_frames/xf_hero_monk_walk_02.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_monk_walk_frames/xf_hero_monk_walk_03.png",
+    ],
+    idle: [
+      "Xianxia_Pixel_Pack/characters/xf_hero_monk_idle_frames/xf_hero_monk_idle_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_monk_idle_frames/xf_hero_monk_idle_01.png",
+    ],
+    jump: ["Xianxia_Pixel_Pack/characters/xf_hero_monk_jump_frames/xf_hero_monk_jump_00.png"],
+    cheer: [],
+    attack: [
+      "Xianxia_Pixel_Pack/characters/xf_hero_monk_attack_frames/xf_hero_monk_attack_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_monk_attack_frames/xf_hero_monk_attack_01.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_monk_attack_frames/xf_hero_monk_attack_02.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_monk_attack_frames/xf_hero_monk_attack_03.png",
+    ],
+    ko: [
+      "Xianxia_Pixel_Pack/characters/xf_hero_monk_death_frames/xf_hero_monk_death_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_monk_death_frames/xf_hero_monk_death_01.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_monk_death_frames/xf_hero_monk_death_02.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_monk_death_frames/xf_hero_monk_death_03.png",
+    ],
+  }),
+  char("itch-willyee-xianxia", 8, { height: 104 }, "sabre-duelist", "Sabre Duelist", {
+    walk: [
+      "Xianxia_Pixel_Pack/characters/xf_hero_saber_walk_frames/xf_hero_saber_walk_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_saber_walk_frames/xf_hero_saber_walk_01.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_saber_walk_frames/xf_hero_saber_walk_02.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_saber_walk_frames/xf_hero_saber_walk_03.png",
+    ],
+    idle: [
+      "Xianxia_Pixel_Pack/characters/xf_hero_saber_idle_frames/xf_hero_saber_idle_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_saber_idle_frames/xf_hero_saber_idle_01.png",
+    ],
+    jump: ["Xianxia_Pixel_Pack/characters/xf_hero_saber_jump_frames/xf_hero_saber_jump_00.png"],
+    cheer: [],
+    attack: [
+      "Xianxia_Pixel_Pack/characters/xf_hero_saber_attack_frames/xf_hero_saber_attack_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_saber_attack_frames/xf_hero_saber_attack_01.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_saber_attack_frames/xf_hero_saber_attack_02.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_saber_attack_frames/xf_hero_saber_attack_03.png",
+    ],
+    ko: [
+      "Xianxia_Pixel_Pack/characters/xf_hero_saber_death_frames/xf_hero_saber_death_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_saber_death_frames/xf_hero_saber_death_01.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_saber_death_frames/xf_hero_saber_death_02.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_saber_death_frames/xf_hero_saber_death_03.png",
+    ],
+  }),
+  char("itch-willyee-xianxia", 8, { height: 104 }, "spear-guard", "Spear Guard", {
+    walk: [
+      "Xianxia_Pixel_Pack/characters/xf_hero_spearman_walk_frames/xf_hero_spearman_walk_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_spearman_walk_frames/xf_hero_spearman_walk_01.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_spearman_walk_frames/xf_hero_spearman_walk_02.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_spearman_walk_frames/xf_hero_spearman_walk_03.png",
+    ],
+    idle: [
+      "Xianxia_Pixel_Pack/characters/xf_hero_spearman_idle_frames/xf_hero_spearman_idle_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_spearman_idle_frames/xf_hero_spearman_idle_01.png",
+    ],
+    jump: ["Xianxia_Pixel_Pack/characters/xf_hero_spearman_jump_frames/xf_hero_spearman_jump_00.png"],
+    cheer: [],
+    attack: [
+      "Xianxia_Pixel_Pack/characters/xf_hero_spearman_attack_frames/xf_hero_spearman_attack_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_spearman_attack_frames/xf_hero_spearman_attack_01.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_spearman_attack_frames/xf_hero_spearman_attack_02.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_spearman_attack_frames/xf_hero_spearman_attack_03.png",
+    ],
+    ko: [
+      "Xianxia_Pixel_Pack/characters/xf_hero_spearman_death_frames/xf_hero_spearman_death_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_spearman_death_frames/xf_hero_spearman_death_01.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_spearman_death_frames/xf_hero_spearman_death_02.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_spearman_death_frames/xf_hero_spearman_death_03.png",
+    ],
+  }),
+  char("itch-willyee-xianxia", 8, { height: 104 }, "twin-blade", "Twin Blade", {
+    walk: [
+      "Xianxia_Pixel_Pack/characters/xf_hero_twinblade_walk_frames/xf_hero_twinblade_walk_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_twinblade_walk_frames/xf_hero_twinblade_walk_01.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_twinblade_walk_frames/xf_hero_twinblade_walk_02.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_twinblade_walk_frames/xf_hero_twinblade_walk_03.png",
+    ],
+    idle: [
+      "Xianxia_Pixel_Pack/characters/xf_hero_twinblade_idle_frames/xf_hero_twinblade_idle_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_twinblade_idle_frames/xf_hero_twinblade_idle_01.png",
+    ],
+    jump: ["Xianxia_Pixel_Pack/characters/xf_hero_twinblade_jump_frames/xf_hero_twinblade_jump_00.png"],
+    cheer: [],
+    attack: [
+      "Xianxia_Pixel_Pack/characters/xf_hero_twinblade_attack_frames/xf_hero_twinblade_attack_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_twinblade_attack_frames/xf_hero_twinblade_attack_01.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_twinblade_attack_frames/xf_hero_twinblade_attack_02.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_twinblade_attack_frames/xf_hero_twinblade_attack_03.png",
+    ],
+    ko: [
+      "Xianxia_Pixel_Pack/characters/xf_hero_twinblade_death_frames/xf_hero_twinblade_death_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_twinblade_death_frames/xf_hero_twinblade_death_01.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_twinblade_death_frames/xf_hero_twinblade_death_02.png",
+      "Xianxia_Pixel_Pack/characters/xf_hero_twinblade_death_frames/xf_hero_twinblade_death_03.png",
+    ],
+  }),
+  char("itch-willyee-xianxia", 6, { height: 104 }, "fox-demon", "Fox Demon", {
+    walk: [
+      "Xianxia_Pixel_Pack/characters/xf_mob_foxdemon_move_frames/xf_mob_foxdemon_move_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_foxdemon_move_frames/xf_mob_foxdemon_move_01.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_foxdemon_move_frames/xf_mob_foxdemon_move_02.png",
+    ],
+    idle: [
+      "Xianxia_Pixel_Pack/characters/xf_mob_foxdemon_idle_frames/xf_mob_foxdemon_idle_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_foxdemon_idle_frames/xf_mob_foxdemon_idle_01.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_foxdemon_idle_frames/xf_mob_foxdemon_idle_02.png",
+    ],
+    jump: [],
+    cheer: [],
+    attack: [
+      "Xianxia_Pixel_Pack/characters/xf_mob_foxdemon_attack_frames/xf_mob_foxdemon_attack_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_foxdemon_attack_frames/xf_mob_foxdemon_attack_01.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_foxdemon_attack_frames/xf_mob_foxdemon_attack_02.png",
+    ],
+    ko: [
+      "Xianxia_Pixel_Pack/characters/xf_mob_foxdemon_death_frames/xf_mob_foxdemon_death_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_foxdemon_death_frames/xf_mob_foxdemon_death_01.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_foxdemon_death_frames/xf_mob_foxdemon_death_02.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_foxdemon_death_frames/xf_mob_foxdemon_death_03.png",
+    ],
+  }),
+  faceRight(
+    char("itch-willyee-xianxia", 6, { height: 104 }, "hopping-corpse", "Hopping Corpse", {
+      walk: [
+        "Xianxia_Pixel_Pack/characters/xf_mob_jiangshi_move_frames/xf_mob_jiangshi_move_00.png",
+        "Xianxia_Pixel_Pack/characters/xf_mob_jiangshi_move_frames/xf_mob_jiangshi_move_01.png",
+        "Xianxia_Pixel_Pack/characters/xf_mob_jiangshi_move_frames/xf_mob_jiangshi_move_02.png",
+      ],
+      idle: [
+        "Xianxia_Pixel_Pack/characters/xf_mob_jiangshi_idle_frames/xf_mob_jiangshi_idle_00.png",
+        "Xianxia_Pixel_Pack/characters/xf_mob_jiangshi_idle_frames/xf_mob_jiangshi_idle_01.png",
+        "Xianxia_Pixel_Pack/characters/xf_mob_jiangshi_idle_frames/xf_mob_jiangshi_idle_02.png",
+      ],
+      jump: [],
+      cheer: [],
+      attack: [
+        "Xianxia_Pixel_Pack/characters/xf_mob_jiangshi_attack_frames/xf_mob_jiangshi_attack_00.png",
+        "Xianxia_Pixel_Pack/characters/xf_mob_jiangshi_attack_frames/xf_mob_jiangshi_attack_01.png",
+        "Xianxia_Pixel_Pack/characters/xf_mob_jiangshi_attack_frames/xf_mob_jiangshi_attack_02.png",
+      ],
+      ko: [
+        "Xianxia_Pixel_Pack/characters/xf_mob_jiangshi_death_frames/xf_mob_jiangshi_death_00.png",
+        "Xianxia_Pixel_Pack/characters/xf_mob_jiangshi_death_frames/xf_mob_jiangshi_death_01.png",
+        "Xianxia_Pixel_Pack/characters/xf_mob_jiangshi_death_frames/xf_mob_jiangshi_death_02.png",
+        "Xianxia_Pixel_Pack/characters/xf_mob_jiangshi_death_frames/xf_mob_jiangshi_death_03.png",
+      ],
+    }),
+  ),
+  char("itch-willyee-xianxia", 6, { height: 104 }, "shadow-wolf", "Shadow Wolf", {
+    walk: [
+      "Xianxia_Pixel_Pack/characters/xf_mob_wolf_move_frames/xf_mob_wolf_move_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_wolf_move_frames/xf_mob_wolf_move_01.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_wolf_move_frames/xf_mob_wolf_move_02.png",
+    ],
+    idle: [
+      "Xianxia_Pixel_Pack/characters/xf_mob_wolf_idle_frames/xf_mob_wolf_idle_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_wolf_idle_frames/xf_mob_wolf_idle_01.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_wolf_idle_frames/xf_mob_wolf_idle_02.png",
+    ],
+    jump: [],
+    cheer: [],
+    attack: [
+      "Xianxia_Pixel_Pack/characters/xf_mob_wolf_attack_frames/xf_mob_wolf_attack_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_wolf_attack_frames/xf_mob_wolf_attack_01.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_wolf_attack_frames/xf_mob_wolf_attack_02.png",
+    ],
+    ko: [
+      "Xianxia_Pixel_Pack/characters/xf_mob_wolf_death_frames/xf_mob_wolf_death_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_wolf_death_frames/xf_mob_wolf_death_01.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_wolf_death_frames/xf_mob_wolf_death_02.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_wolf_death_frames/xf_mob_wolf_death_03.png",
+    ],
+  }),
+  char("itch-willyee-xianxia", 6, { height: 104 }, "pale-ghost", "Pale Ghost", {
+    walk: [
+      "Xianxia_Pixel_Pack/characters/xf_mob_ghost_move_frames/xf_mob_ghost_move_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_ghost_move_frames/xf_mob_ghost_move_01.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_ghost_move_frames/xf_mob_ghost_move_02.png",
+    ],
+    idle: [
+      "Xianxia_Pixel_Pack/characters/xf_mob_ghost_idle_frames/xf_mob_ghost_idle_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_ghost_idle_frames/xf_mob_ghost_idle_01.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_ghost_idle_frames/xf_mob_ghost_idle_02.png",
+    ],
+    jump: [],
+    cheer: [],
+    attack: [
+      "Xianxia_Pixel_Pack/characters/xf_mob_ghost_attack_frames/xf_mob_ghost_attack_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_ghost_attack_frames/xf_mob_ghost_attack_01.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_ghost_attack_frames/xf_mob_ghost_attack_02.png",
+    ],
+    ko: [
+      "Xianxia_Pixel_Pack/characters/xf_mob_ghost_death_frames/xf_mob_ghost_death_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_ghost_death_frames/xf_mob_ghost_death_01.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_ghost_death_frames/xf_mob_ghost_death_02.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_ghost_death_frames/xf_mob_ghost_death_03.png",
+    ],
+  }),
+  char("itch-willyee-xianxia", 6, { height: 104 }, "thunder-bird", "Thunder Bird", {
+    walk: [
+      "Xianxia_Pixel_Pack/characters/xf_mob_thunderbird_move_frames/xf_mob_thunderbird_move_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_thunderbird_move_frames/xf_mob_thunderbird_move_01.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_thunderbird_move_frames/xf_mob_thunderbird_move_02.png",
+    ],
+    idle: [
+      "Xianxia_Pixel_Pack/characters/xf_mob_thunderbird_idle_frames/xf_mob_thunderbird_idle_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_thunderbird_idle_frames/xf_mob_thunderbird_idle_01.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_thunderbird_idle_frames/xf_mob_thunderbird_idle_02.png",
+    ],
+    jump: [],
+    cheer: [],
+    attack: [
+      "Xianxia_Pixel_Pack/characters/xf_mob_thunderbird_attack_frames/xf_mob_thunderbird_attack_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_thunderbird_attack_frames/xf_mob_thunderbird_attack_01.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_thunderbird_attack_frames/xf_mob_thunderbird_attack_02.png",
+    ],
+    ko: [
+      "Xianxia_Pixel_Pack/characters/xf_mob_thunderbird_death_frames/xf_mob_thunderbird_death_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_thunderbird_death_frames/xf_mob_thunderbird_death_01.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_thunderbird_death_frames/xf_mob_thunderbird_death_02.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_thunderbird_death_frames/xf_mob_thunderbird_death_03.png",
+    ],
+  }),
+  char("itch-willyee-xianxia", 6, { height: 104 }, "river-snake", "River Snake", {
+    walk: [
+      "Xianxia_Pixel_Pack/characters/xf_mob_snake_move_frames/xf_mob_snake_move_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_snake_move_frames/xf_mob_snake_move_01.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_snake_move_frames/xf_mob_snake_move_02.png",
+    ],
+    idle: [
+      "Xianxia_Pixel_Pack/characters/xf_mob_snake_idle_frames/xf_mob_snake_idle_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_snake_idle_frames/xf_mob_snake_idle_01.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_snake_idle_frames/xf_mob_snake_idle_02.png",
+    ],
+    jump: [],
+    cheer: [],
+    attack: [
+      "Xianxia_Pixel_Pack/characters/xf_mob_snake_attack_frames/xf_mob_snake_attack_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_snake_attack_frames/xf_mob_snake_attack_01.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_snake_attack_frames/xf_mob_snake_attack_02.png",
+    ],
+    ko: [
+      "Xianxia_Pixel_Pack/characters/xf_mob_snake_death_frames/xf_mob_snake_death_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_snake_death_frames/xf_mob_snake_death_01.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_snake_death_frames/xf_mob_snake_death_02.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_snake_death_frames/xf_mob_snake_death_03.png",
+    ],
+  }),
+  char("itch-willyee-xianxia", 6, { height: 104 }, "toad-spirit", "Toad Spirit", {
+    walk: [
+      "Xianxia_Pixel_Pack/characters/xf_mob_toad_move_frames/xf_mob_toad_move_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_toad_move_frames/xf_mob_toad_move_01.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_toad_move_frames/xf_mob_toad_move_02.png",
+    ],
+    idle: [
+      "Xianxia_Pixel_Pack/characters/xf_mob_toad_idle_frames/xf_mob_toad_idle_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_toad_idle_frames/xf_mob_toad_idle_01.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_toad_idle_frames/xf_mob_toad_idle_02.png",
+    ],
+    jump: [],
+    cheer: [],
+    attack: [
+      "Xianxia_Pixel_Pack/characters/xf_mob_toad_attack_frames/xf_mob_toad_attack_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_toad_attack_frames/xf_mob_toad_attack_01.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_toad_attack_frames/xf_mob_toad_attack_02.png",
+    ],
+    ko: [
+      "Xianxia_Pixel_Pack/characters/xf_mob_toad_death_frames/xf_mob_toad_death_00.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_toad_death_frames/xf_mob_toad_death_01.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_toad_death_frames/xf_mob_toad_death_02.png",
+      "Xianxia_Pixel_Pack/characters/xf_mob_toad_death_frames/xf_mob_toad_death_03.png",
+    ],
+  }),
 ];
 
 // ---------------------------------------------------------------- sources
