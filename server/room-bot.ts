@@ -70,7 +70,15 @@ import {
   wallet,
 } from "./room-economy.ts";
 import { cosmeticItem } from "./cosmetics.ts";
-import { lootChannels, lootOpenText, lootSummary, rollLoot } from "./loot.ts";
+import {
+  LOOT_OPEN_STALE_MS,
+  LOOT_SUMMARY_GIVE_UP_MS,
+  LOOT_SUMMARY_RETRY_MS,
+  lootChannels,
+  lootOpenText,
+  lootSummary,
+  rollLoot,
+} from "./loot.ts";
 import type { ChannelRoom } from "./channel.ts";
 
 /** How a bot command reached the room, for its replies and the command log. */
@@ -1098,18 +1106,34 @@ function lootOpen(room: ChannelRoom, now: number): boolean {
     .toArray()[0];
   return Boolean(row && row.closes_at > now);
 }
-// A window is open, or a closed one's summary is still due (closes_at clears when the summary posts): a new drop waits.
-function lootPending(room: ChannelRoom): boolean {
+// A new drop waits while a window is open or closed but not yet summed (closes_at), a summary is owed to chat, or an open
+// line is in flight (opening_at; one older than LOOT_OPEN_STALE_MS was left by a restart and counts as cleared).
+function lootPending(room: ChannelRoom, now: number): boolean {
   const row = room.ctx.storage.sql
-    .exec<{ closes_at: number }>("SELECT closes_at FROM loot_drop WHERE id = 1")
+    .exec<{ closes_at: number; opening_at: number; summary: string | null }>(
+      "SELECT closes_at, opening_at, summary FROM loot_drop WHERE id = 1",
+    )
     .toArray()[0];
-  return Boolean(row && row.closes_at !== 0);
+  return Boolean(
+    row &&
+    (row.closes_at !== 0 ||
+      row.summary !== null ||
+      (row.opening_at !== 0 && now - row.opening_at < LOOT_OPEN_STALE_MS)),
+  );
 }
-// Opens a window of config.lootWindowSec and empties the rolls of the drop before. Sync; the caller checks lootOpen first.
+// Reserves the open before its line goes out. Checked and set in one transaction, so a concurrent !drop or alarm refuses.
+function reserveLootOpen(room: ChannelRoom, now: number): boolean {
+  return room.ctx.storage.transactionSync((): boolean => {
+    if (lootPending(room, now)) return false;
+    room.ctx.storage.sql.exec("UPDATE loot_drop SET opening_at = ? WHERE id = 1", now);
+    return true;
+  });
+}
+// Opens a window of config.lootWindowSec and empties the rolls of the drop before. Sync; the caller holds the reservation.
 function openLootWindow(room: ChannelRoom, channel: string, now: number): void {
   const sql = room.ctx.storage.sql;
   sql.exec(
-    "UPDATE loot_drop SET closes_at = ? WHERE id = 1",
+    "UPDATE loot_drop SET closes_at = ?, opening_at = 0 WHERE id = 1",
     now + room.readState(channel).config.lootWindowSec * 1000,
   );
   sql.exec("DELETE FROM loot_roll");
@@ -1175,48 +1199,113 @@ function lootCommand(room: ChannelRoom, channel: string, ev: Partial<ChatEvent>,
   });
 }
 
-// Posts the summary once a window has closed. closes_at is cleared before the first await, so it posts once.
-export async function postLootClose(room: ChannelRoom, channel: string, now: number): Promise<void> {
+// Closes an open window: its summary becomes owed to chat (kept in loot_drop.summary until Twitch takes it), then posts what
+// is due. Returns true when a summary line went out. closes_at clears in the same transaction, so the close runs once.
+export async function postLootClose(room: ChannelRoom, channel: string, now: number): Promise<boolean> {
   const sql = room.ctx.storage.sql;
   const closesAt =
     sql.exec<{ closes_at: number }>("SELECT closes_at FROM loot_drop WHERE id = 1").toArray()[0]?.closes_at ?? 0;
-  if (!closesAt || now < closesAt) return;
-  const rows = sql
-    .exec<{ login: string; outcome: string; kind: string; item_id: string; dollars: number }>(
-      "SELECT login, outcome, kind, item_id, dollars FROM loot_roll ORDER BY rolled_at",
-    )
-    .toArray();
-  sql.exec("UPDATE loot_drop SET closes_at = 0 WHERE id = 1");
-  // As postExpired: with the bot off it posts nothing.
-  if (room.readState(channel).config.botEnabled === false) return;
-  const summary = lootSummary(
-    rows.map((r) => ({
-      login: r.login,
-      outcome: r.outcome,
-      kind: r.kind,
-      label: cosmeticItem(r.kind, r.item_id)?.label ?? r.item_id,
-      dollars: r.dollars,
-    })),
-  );
-  const sender = botSender(room);
-  if (!summary || !sender) return;
-  const { replies } = sendBotLines(room, [summary], channel, 1);
-  for (const message of replies) noteBotSent(room, channel, [(await sendAsBot(room, sender, message)).out], "loot");
+  if (closesAt && now >= closesAt) {
+    // First, as before: a throw while the summary is built can't leave the window due (the alarm would re-arm at once).
+    sql.exec("UPDATE loot_drop SET closes_at = 0 WHERE id = 1");
+    const rows = sql
+      .exec<{ login: string; outcome: string; kind: string; item_id: string; dollars: number }>(
+        "SELECT login, outcome, kind, item_id, dollars FROM loot_roll ORDER BY rolled_at",
+      )
+      .toArray();
+    // As postExpired: with the bot off it posts nothing.
+    const summary =
+      room.readState(channel).config.botEnabled === false
+        ? null
+        : lootSummary(
+            rows.map((r) => ({
+              login: r.login,
+              outcome: r.outcome,
+              kind: r.kind,
+              label: cosmeticItem(r.kind, r.item_id)?.label ?? r.item_id,
+              dollars: r.dollars,
+            })),
+          );
+    if (summary)
+      sql.exec("UPDATE loot_drop SET summary = ?, summary_since = ?, summary_next = ? WHERE id = 1", summary, now, now);
+  }
+  return postLootSummary(room, channel, now);
 }
 
-// Opens a drop's window with its line, posted as the bot (the automatic drop and !drop). The window opens only after Twitch
-// accepts the line, and the alarm is set for its close. Returns "" when it opened, else "unavailable" (not live, or a
-// window or its summary is still pending) or "not_sent" (no reply slot, or Twitch refused the line).
+// Posts the owed summary once it is due. Twitch takes it, or it is tried again every LOOT_SUMMARY_RETRY_MS until
+// LOOT_SUMMARY_GIVE_UP_MS after the close, then it is dropped with a warning. Returns true when the line went out.
+async function postLootSummary(room: ChannelRoom, channel: string, now: number): Promise<boolean> {
+  const sql = room.ctx.storage.sql;
+  const owed = sql
+    .exec<{ summary: string | null; summary_since: number; summary_next: number }>(
+      "SELECT summary, summary_since, summary_next FROM loot_drop WHERE id = 1",
+    )
+    .toArray()[0];
+  if (!owed || owed.summary === null || now < owed.summary_next) return false;
+  const clear = (): void => {
+    sql.exec("UPDATE loot_drop SET summary = NULL, summary_since = 0, summary_next = 0 WHERE id = 1");
+  };
+  // The bot was turned off after the close: nothing posts.
+  if (room.readState(channel).config.botEnabled === false) {
+    clear();
+    return false;
+  }
+  const sender = botSender(room);
+  let sent = false;
+  if (sender) {
+    const { replies } = sendBotLines(room, [owed.summary], channel, 1);
+    for (const message of replies) {
+      const { out } = await sendAsBot(room, sender, message);
+      noteBotSent(room, channel, [out], "loot");
+      if (out.sent) sent = true;
+    }
+  }
+  if (sent) {
+    clear();
+    return true;
+  }
+  if (now - owed.summary_since >= LOOT_SUMMARY_GIVE_UP_MS) {
+    clear();
+    logRoomEvent(room, "warn", "loot summary dropped: not sent after 3 minutes", { channel, via: "loot" });
+    return false;
+  }
+  sql.exec("UPDATE loot_drop SET summary_next = ? WHERE id = 1", now + LOOT_SUMMARY_RETRY_MS);
+  return false;
+}
+
+// Opens a drop's window with its line, posted as the bot (the automatic drop and !drop). The open is reserved before the line
+// goes out (reserveLootOpen); the window opens only once Twitch accepts the line, and the alarm is set for its close. Returns
+// "" when it opened, else "unavailable" (not live, or a window, summary or open line is pending) or "not_sent" (no reply slot,
+// or Twitch refused the line).
+// Whether this open still holds its reservation (stamp), rather than one a later open took over after it went stale.
+function ownsLootOpen(room: ChannelRoom, stamp: number): boolean {
+  return (
+    room.ctx.storage.sql.exec<{ opening_at: number }>("SELECT opening_at FROM loot_drop WHERE id = 1").toArray()[0]
+      ?.opening_at === stamp
+  );
+}
 async function openLootDrop(room: ChannelRoom, channel: string, now: number): Promise<string> {
   const sender = botSender(room);
-  if (!sender || !(await lootLive(room, channel, now)) || lootPending(room)) return "unavailable";
-  const { replies } = sendBotLines(room, [lootOpenText(room.readState(channel).config.lootWindowSec)], channel, 1);
-  if (!replies.length) return "not_sent";
-  const { out, failed } = await sendAsBot(room, sender, replies[0]!); // checked non-empty above
-  noteBotSent(room, channel, [out], "loot");
-  if (failed || !out.sent) return "not_sent";
-  if (lootPending(room)) return "unavailable"; // another drop opened while this line was in flight
-  openLootWindow(room, channel, Date.now());
+  if (!sender || !(await lootLive(room, channel, now))) return "unavailable";
+  const stamp = Date.now();
+  if (!reserveLootOpen(room, stamp)) return "unavailable";
+  let why = "not_sent";
+  try {
+    const { replies } = sendBotLines(room, [lootOpenText(room.readState(channel).config.lootWindowSec)], channel, 1);
+    if (replies.length) {
+      const { out, failed } = await sendAsBot(room, sender, replies[0]!); // checked non-empty above
+      noteBotSent(room, channel, [out], "loot");
+      if (!failed && out.sent) why = "";
+    }
+    if (!why) {
+      // A send slower than LOOT_OPEN_STALE_MS can see its reservation taken by a later open: then this one opens nothing.
+      if (ownsLootOpen(room, stamp)) openLootWindow(room, channel, Date.now());
+      else why = "unavailable";
+    }
+  } finally {
+    if (why) room.ctx.storage.sql.exec("UPDATE loot_drop SET opening_at = 0 WHERE id = 1 AND opening_at = ?", stamp);
+  }
+  if (why) return why;
   await room.scheduleAlarm(room.readState(channel));
   return "";
 }

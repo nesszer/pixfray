@@ -18,6 +18,13 @@ export const COMMON_KINDS: CosmeticKind[] = ["taunt", "title", "recolor", "acces
 export const RARE_KINDS: CosmeticKind[] = ["trail", "effect"];
 const LOGIN = /^[a-z0-9_]{1,25}$/;
 const SUMMARY_MAX = 300; // the Twitch cap is 480; a summary this long still reads in one line
+// Timing. A summary Twitch refuses is retried every LOOT_SUMMARY_RETRY_MS and dropped LOOT_SUMMARY_GIVE_UP_MS after the close.
+// An open line older than LOOT_OPEN_STALE_MS (left by a restart) counts as cleared. A summary and an open line from one alarm
+// are LOOT_LINE_GAP_MS apart (as sendChatMessages spaces the room's lines).
+export const LOOT_SUMMARY_RETRY_MS = 15_000;
+export const LOOT_SUMMARY_GIVE_UP_MS = 180_000;
+export const LOOT_OPEN_STALE_MS = 30_000;
+export const LOOT_LINE_GAP_MS = 1100;
 
 /** The loot channels: LOOT_CHANNELS (JSON array of logins, set from site.config.js), else none. */
 export function lootChannels(env: Pick<Env, "LOOT_CHANNELS"> | undefined): string[] {

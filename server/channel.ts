@@ -42,7 +42,7 @@ import {
 } from "./room-bot.ts";
 import { currentStream, payDuels, streamNews, syncPetBoosts } from "./room-economy.ts";
 import { ensureSentrySchema } from "./sentry.ts";
-import { lootChannels } from "./loot.ts";
+import { LOOT_LINE_GAP_MS, lootChannels } from "./loot.ts";
 import type { pingLimiter } from "./discord.ts";
 
 type BotStatusRow = {
@@ -188,11 +188,19 @@ export class ChannelRoom extends DurableObject<Env> {
     );
     // results_through: the latest duel revealAt the bot has announced, so a result line goes out once.
     addColumns(sql, "bot_reminder", [int("results_through")]);
-    // Loot drops (server/loot.ts): the open window (closes_at, 0 = none) and the next automatic drop (next_at, 0 = not set).
+    // Loot drops (server/loot.ts): the open window (closes_at, 0 = none), the next automatic drop (next_at, 0 = not set), the
+    // open line in flight (opening_at, 0 = none) and a summary chat is still owed (summary, NULL = none; summary_since is when
+    // it was owed and summary_next its next try).
     sql.exec(
       "CREATE TABLE IF NOT EXISTS loot_drop (id INTEGER PRIMARY KEY CHECK (id = 1), closes_at INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL DEFAULT 0)",
     );
     sql.exec("INSERT OR IGNORE INTO loot_drop (id) VALUES (1)");
+    addColumns(sql, "loot_drop", [
+      "opening_at INTEGER NOT NULL DEFAULT 0",
+      "summary TEXT",
+      "summary_since INTEGER NOT NULL DEFAULT 0",
+      "summary_next INTEGER NOT NULL DEFAULT 0",
+    ]);
     // One row per fighter per drop (user_id is the key); emptied when a drop opens.
     sql.exec(
       "CREATE TABLE IF NOT EXISTS loot_roll (user_id TEXT PRIMARY KEY, login TEXT NOT NULL, outcome TEXT NOT NULL, kind TEXT NOT NULL, item_id TEXT NOT NULL, dollars INTEGER NOT NULL, rolled_at INTEGER NOT NULL)",
@@ -816,15 +824,19 @@ export class ChannelRoom extends DurableObject<Env> {
     }
   }
 
-  // When the loot timers are next due: the open window's close (closes_at) and the next automatic drop (next_at). next_at is
-  // set one interval out the first time, and only while the channel runs drops, the bot is connected and on, and lootEveryMin > 0.
+  // When the loot timers are next due: the open window's close (closes_at), the next try at a summary chat is owed (summary_next)
+  // and the next automatic drop (next_at). next_at is set one interval out the first time, and only while the channel runs
+  // drops, the bot is connected and on, and lootEveryMin > 0.
   lootDue(state: GameState, now = Date.now()): number[] {
     const sql = this.ctx.storage.sql;
     const row = sql
-      .exec<{ closes_at: number; next_at: number }>("SELECT closes_at, next_at FROM loot_drop WHERE id = 1")
+      .exec<{ closes_at: number; next_at: number; summary: string | null; summary_next: number }>(
+        "SELECT closes_at, next_at, summary, summary_next FROM loot_drop WHERE id = 1",
+      )
       .toArray()[0];
     if (!row) return [];
     const due = row.closes_at ? [row.closes_at] : [];
+    if (row.summary !== null) due.push(row.summary_next);
     const every = Number(state.config.lootEveryMin) || 0;
     if (
       !every ||
@@ -841,11 +853,12 @@ export class ChannelRoom extends DurableObject<Env> {
     return [...due, at];
   }
 
-  // Closes an open loot window (posts its summary) and runs the automatic drop when it's due. Each timer is moved before
-  // its await, so an alarm can't run the same step twice.
+  // Closes an open loot window (posts its summary, or keeps it owed until Twitch takes it) and runs the automatic drop when
+  // it's due. Each timer is moved before its await, so an alarm can't run the same step twice.
   async postLoot(channel: string, now: number): Promise<void> {
+    let summarySent = false;
     try {
-      await postLootClose(this, channel, now);
+      summarySent = await postLootClose(this, channel, now);
     } catch (error) {
       logRoomError(this, error, { path: "alarm", method: "ALARM" });
     }
@@ -855,6 +868,8 @@ export class ChannelRoom extends DurableObject<Env> {
       .toArray()[0];
     if (!every || !row?.next_at || now < row.next_at) return;
     this.ctx.storage.sql.exec("UPDATE loot_drop SET next_at = ? WHERE id = 1", now + every * 60000);
+    // A summary and an open line in one alarm go out about a second apart, as the room's other lines do.
+    if (summarySent) await new Promise((resolve) => setTimeout(resolve, LOOT_LINE_GAP_MS));
     try {
       await postLootOpen(this, channel, now);
     } catch (error) {
