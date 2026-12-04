@@ -2,7 +2,7 @@
 
 Every image in `public/assets/` is listed below with its source, author and license. All 15 launch
 characters are by **Kenney Vleugels (Kenney.nl)**. The 24 characters added in v3 are by **Kenney** and by
-**pzUH** (OpenGameArt); v4 adds the turtle by **Sogomn** and 16 more by Kenney and pzUH; v5 adds 20 by **MoikMellah** (OpenGameArt); v6 adds 6 by **DezrasDragons** and **Chasersgaming** (OpenGameArt); v7 adds 6 by **drakzlin**, **ashuuya**, **ImogiaGames** and **Chasersgaming** (OpenGameArt); v8 adds 4 by **PixiVan** and **Segel** (OpenGameArt); v9 adds 6 by **nemezes** and **software_atelier** (OpenGameArt); v10 adds 3 by **IvoryRed**, **Duckhive** and **This But Dragons** (itch.io), v11 adds 4 by **Segel**, **ruberboy** and **Duckhive** (OpenGameArt and itch.io); v12 adds 14 by **Cethiel**, **Duckhive** and **elesrech** (OpenGameArt and itch.io), v13 adds 6 by **SpriteCanvas** (itch.io, AI-generated), v14 adds 30 by **willyee** (itch.io, AI-generated), 155 in all. Everything is licensed **Creative Commons Zero 1.0 Universal (CC0-1.0)**:
+**pzUH** (OpenGameArt); v4 adds the turtle by **Sogomn** and 16 more by Kenney and pzUH; v5 adds 20 by **MoikMellah** (OpenGameArt); v6 adds 6 by **DezrasDragons** and **Chasersgaming** (OpenGameArt); v7 adds 6 by **drakzlin**, **ashuuya**, **ImogiaGames** and **Chasersgaming** (OpenGameArt); v8 adds 4 by **PixiVan** and **Segel** (OpenGameArt); v9 adds 6 by **nemezes** and **software_atelier** (OpenGameArt); v10 adds 3 by **IvoryRed**, **Duckhive** and **This But Dragons** (itch.io), v11 adds 4 by **Segel**, **ruberboy** and **Duckhive** (OpenGameArt and itch.io); v12 adds 14 by **Cethiel**, **Duckhive** and **elesrech** (OpenGameArt and itch.io), v13 adds 6 by **SpriteCanvas** (itch.io, AI-generated), v14 adds 30 by **willyee** (itch.io, AI-generated), v15 adds 39 more by **willyee** (itch.io, AI-generated), 194 in all. Everything is licensed **Creative Commons Zero 1.0 Universal (CC0-1.0)**:
 https://creativecommons.org/publicdomain/zero/1.0/
 
 Attribution is optional under CC0; this project credits Kenney as a courtesy. The assets may be used
@@ -524,3 +524,64 @@ Not imported (checked 2026-12-04):
 | `ancient-treant` | Ancient Treant | `ancient-treant.png` | enemies/treant, walk, idle, attack, death | 88 x 103 | walk 0-9; idle 0-9; attack 0-9; ko death 0-4 | attack + ko |
 | `frost-dragon` | Frost Dragon | `frost-dragon.png` | bosses/frost_dragon, walk, idle, cleave, death | 126 x 89 | walk 0-5; idle 0-5; attack 0-4; ko death 0-3 | attack + ko |
 | `plague-broodmother` | Plague Broodmother | `plague-broodmother.png` | bosses/plague_broodmother, walk, idle, cleave, death | 128 x 89 | walk 0-5; idle 0-5; attack 0-5; ko death 0-3 | attack + ko |
+
+## Willyee Sengoku and Xianxia pixel packs (39 fighters, added in v15)
+
+- Sources: https://willyee.itch.io/sengoku-pixel-pack (Sengoku, 41 characters and 8 warlords; 25 curated) and https://willyee.itch.io/xianxia-pixel-pack (Xianxia, 9 heroes and 20 monsters; 14 curated). Both pages: licence line CC0, "name your own price" with a $0 minimum, downloaded at $0; checked 2026-12-04.
+- AI disclosure: both pages and both archives' README say the art was generated with AI, then cut and cleaned by hand.
+- Notice: `public/assets/ITCH_WILLYEE_LICENSE.txt`. Both archives' LICENSE.txt is the same CC0 1.0 text (SHA-256 of the copy matches the LootStrike copy), so the existing notice covers these packs and stays byte-for-byte.
+- Archives (SHA-256 pinned, saved from each page's $0 download into `.asset-src/`): `Sengoku_Pixel_Pack.zip`, `Xianxia_Pixel_Pack_v2.1.zip`. Weapon, FX, terrain and backgrounds are not served.
+- Layout: one PNG per frame in `characters/<name>_<action>_frames/`, each animation on one canvas. Frames are read by zip entry name. Sengoku heroes use the frame folders, not the Sengoku 'skills' sheets, and the Xianxia 'smooth' AI-video set is not used.
+- Facing: Sengoku heroes face right, and its yokai and bosses face left (per the pack README), so those are mirrored (`faceRight`). Hopping Corpse faces left in its art and is mirrored; the other Xianxia figures face right.
+- Scale: every fighter is fitted to 104 px tall (`height`, area average).
+- Not used: the Sengoku warlords Kenshin, Musashi and Hanzo (names and looks too close to known franchises), Xianxia bosses (no walk or idle set), the front-facing Stone Golem and Wood Treant, and the Bat and Water Ghost (too dark on the near-black background).
+- No cheer strip, so cheer is empty. Monsters and bosses have no jump frame, so the overlay moves the sprite for jump.
+
+### Sengoku (25 fighters)
+
+| Catalog id | Label | File | Archive frames | Cell | Frames (in order) | Combat |
+|---|---|---|---|---|---|---|
+| `crimson-warlord` | Crimson Warlord | `crimson-warlord.png` | jp_hero_nobunaga (frame folders) | 128 x 83 | walk 0-3; idle 0-1; jump 0 (peak); attack 0-3; ko death 0-3 | jump + attack + ko |
+| `coin-crest-lancer` | Coin Crest Lancer | `coin-crest-lancer.png` | jp_hero_yukimura (frame folders) | 128 x 77 | walk 0-3; idle 0-1; jump 0 (peak); attack 0-3; ko death 0-3 | jump + attack + ko |
+| `crescent-helm-warlord` | Crescent Helm Warlord | `crescent-helm-warlord.png` | jp_hero_masamune (frame folders) | 128 x 88 | walk 0-3; idle 0-1; jump 0 (peak); attack 0-3; ko death 0-3 | jump + attack + ko |
+| `antler-helm-warlord` | Antler Helm Warlord | `antler-helm-warlord.png` | jp_hero_tadakatsu (frame folders) | 126 x 77 | walk 0-3; idle 0-1; jump 0 (peak); attack 0-3; ko death 0-3 | jump + attack + ko |
+| `spear-warlord` | Spear Warlord | `spear-warlord.png` | jp_hero_tomoe (frame folders) | 128 x 84 | walk 0-3; idle 0-1; jump 0 (peak); attack 0-3; ko death 0-3 | jump + attack + ko |
+| `red-samurai` | Red Samurai | `red-samurai.png` | jp_hero_samurai (frame folders) | 128 x 78 | walk 0-3; idle 0-1; jump 0 (peak); attack 0-3; ko death 0-3 | jump + attack + ko |
+| `scarf-ninja` | Scarf Ninja | `scarf-ninja.png` | jp_hero_ninja (frame folders) | 128 x 70 | walk 0-3; idle 0-1; jump 0 (peak); attack 0-3; ko death 0-3 | jump + attack + ko |
+| `shrine-maiden` | Shrine Maiden | `shrine-maiden.png` | jp_hero_miko (frame folders) | 124 x 124 | walk 0-3; idle 0-1; jump 0 (peak); attack 0-3; ko death 0-3 | jump + attack + ko |
+| `kunoichi` | Kunoichi | `kunoichi.png` | jp_hero_kunoichi (frame folders) | 128 x 96 | walk 0-3; idle 0-1; jump 0 (peak); attack 0-3; ko death 0-3 | jump + attack + ko |
+| `onmyoji-mage` | Onmyoji Mage | `onmyoji-mage.png` | jp_hero_onmyoji (frame folders) | 128 x 72 | walk 0-3; idle 0-1; jump 0 (peak); attack 0-3; ko death 0-3 | jump + attack + ko |
+| `blue-samurai` | Blue Samurai | `blue-samurai.png` | jp_hero_samurai_v_blue (frame folders) | 128 x 78 | walk 0-3; idle 0-1; jump 0 (peak); attack 0-3; ko death 0-3 | jump + attack + ko |
+| `spear-ashigaru` | Spear Ashigaru | `spear-ashigaru.png` | jp_mob_ashigaru (frame folders) | 128 x 80 | walk 0-2; idle 0-2; attack 0-2; ko death 0-3 | attack + ko |
+| `warrior-monk` | Warrior Monk | `warrior-monk.png` | jp_mob_warrior_monk (frame folders) | 128 x 80 | walk 0-2; idle 0-2; attack 0-2; ko death 0-3 | attack + ko |
+| `kappa` | Kappa | `kappa.png` | jp_mob_kappa (frame folders) | 128 x 84 | walk 0-2; idle 0-2; attack 0-2; ko death 0-3 | attack + ko |
+| `crow-tengu` | Crow Tengu | `crow-tengu.png` | jp_mob_tengu (frame folders) | 128 x 74 | walk 0-2; idle 0-2; attack 0-2; ko death 0-3 | attack + ko |
+| `lantern-ghost` | Lantern Ghost | `lantern-ghost.png` | jp_mob_chochin (frame folders) | 126 x 82 | walk 0-2; idle 0-2; attack 0-2; ko death 0-3 | attack + ko |
+| `fox-spirit` | Fox Spirit | `fox-spirit.png` | jp_mob_kitsune (frame folders) | 128 x 76 | walk 0-2; idle 0-2; attack 0-2; ko death 0-3 | attack + ko |
+| `yuki-onna` | Yuki-onna | `yuki-onna.png` | jp_mob_yukionna (frame folders) | 126 x 54 | walk 0-2; idle 0-2; attack 0-2; ko death 0-3 | attack + ko |
+| `umibozu` | Umibozu | `umibozu.png` | jp_mob_umibozu (frame folders) | 128 x 73 | walk 0-2; idle 0-2; attack 0-2; ko death 0-3 | attack + ko |
+| `spider-yokai` | Spider Yokai | `spider-yokai.png` | jp_mob_jorogumo (frame folders) | 128 x 52 | walk 0-2; idle 0-2; attack 0-2; ko death 0-3 | attack + ko |
+| `great-tengu` | Great Tengu | `great-tengu.png` | jp_boss_daitengu (frame folders) | 128 x 71 | walk 0-1; idle 0-1; attack 0-2; ko death 0-3 | attack + ko |
+| `shuten-oni` | Shuten Oni | `shuten-oni.png` | jp_boss_shutendoji (frame folders) | 128 x 84 | walk 0-1; idle 0-1; attack 0-2; ko death 0-3 | attack + ko |
+| `eight-head-serpent` | Eight Head Serpent | `eight-head-serpent.png` | jp_boss_orochi (frame folders) | 126 x 50 | walk 0-1; idle 0-1; attack 0-2; ko death 0-3 | attack + ko |
+| `nine-tail-fox` | Nine Tail Fox | `nine-tail-fox.png` | jp_boss_tamamo (frame folders) | 128 x 73 | walk 0-1; idle 0-1; attack 0-2; ko death 0-3 | attack + ko |
+| `serpent-maiden` | Serpent Maiden | `serpent-maiden.png` | jp_boss_kiyohime (frame folders) | 126 x 74 | walk 0-1; idle 0-1; attack 0-2; ko death 0-3 | attack + ko |
+
+### Xianxia (14 fighters)
+
+| Catalog id | Label | File | Archive frames | Cell | Frames (in order) | Combat |
+|---|---|---|---|---|---|---|
+| `robed-archer` | Robed Archer | `robed-archer.png` | xf_hero_archer (frame folders) | 128 x 79 | walk 0-3; idle 0-1; jump 0 (peak); attack 0-3; ko death 0-3 | jump + attack + ko |
+| `fan-scholar` | Fan Scholar | `fan-scholar.png` | xf_hero_fanscholar (frame folders) | 128 x 70 | walk 0-3; idle 0-1; jump 0 (peak); attack 0-3; ko death 0-3 | jump + attack + ko |
+| `red-swordswoman` | Red Swordswoman | `red-swordswoman.png` | xf_hero_heroine (frame folders) | 128 x 89 | walk 0-3; idle 0-1; jump 0 (peak); attack 0-3; ko death 0-3 | jump + attack + ko |
+| `staff-monk` | Staff Monk | `staff-monk.png` | xf_hero_monk (frame folders) | 128 x 69 | walk 0-3; idle 0-1; jump 0 (peak); attack 0-3; ko death 0-3 | jump + attack + ko |
+| `sabre-duelist` | Sabre Duelist | `sabre-duelist.png` | xf_hero_saber (frame folders) | 126 x 74 | walk 0-3; idle 0-1; jump 0 (peak); attack 0-3; ko death 0-3 | jump + attack + ko |
+| `spear-guard` | Spear Guard | `spear-guard.png` | xf_hero_spearman (frame folders) | 128 x 63 | walk 0-3; idle 0-1; jump 0 (peak); attack 0-3; ko death 0-3 | jump + attack + ko |
+| `twin-blade` | Twin Blade | `twin-blade.png` | xf_hero_twinblade (frame folders) | 126 x 98 | walk 0-3; idle 0-1; jump 0 (peak); attack 0-3; ko death 0-3 | jump + attack + ko |
+| `fox-demon` | Fox Demon | `fox-demon.png` | xf_mob_foxdemon (frame folders) | 128 x 53 | walk 0-2; idle 0-2; attack 0-2; ko death 0-3 | attack + ko |
+| `hopping-corpse` | Hopping Corpse | `hopping-corpse.png` | xf_mob_jiangshi (frame folders) | 128 x 71 | walk 0-2; idle 0-2; attack 0-2; ko death 0-3 | attack + ko |
+| `shadow-wolf` | Shadow Wolf | `shadow-wolf.png` | xf_mob_wolf (frame folders) | 128 x 63 | walk 0-2; idle 0-2; attack 0-2; ko death 0-3 | attack + ko |
+| `pale-ghost` | Pale Ghost | `pale-ghost.png` | xf_mob_ghost (frame folders) | 128 x 75 | walk 0-2; idle 0-2; attack 0-2; ko death 0-3 | attack + ko |
+| `thunder-bird` | Thunder Bird | `thunder-bird.png` | xf_mob_thunderbird (frame folders) | 126 x 52 | walk 0-2; idle 0-2; attack 0-2; ko death 0-3 | attack + ko |
+| `river-snake` | River Snake | `river-snake.png` | xf_mob_snake (frame folders) | 128 x 48 | walk 0-2; idle 0-2; attack 0-2; ko death 0-3 | attack + ko |
+| `toad-spirit` | Toad Spirit | `toad-spirit.png` | xf_mob_toad (frame folders) | 128 x 44 | walk 0-2; idle 0-2; attack 0-2; ko death 0-3 | attack + ko |
