@@ -117,7 +117,7 @@ const E2E_STEPS: [who: "B" | "O", action: string, target: "" | "O", want: string
   ["B", "challenge", "O", ["challenge"], true],
   ["O", "accept", "", ["quick_duel"], true],
   ["B", "rematch", "", ["challenge", "rematch_cooldown", "respawning", "result_hidden"]],
-  ["B", "give", "O", ["given", "not_live", "too_few_duels", "not_enough", "give_off", "give_cap", "over_cap"]],
+  ["B", "give", "O", ["given", "not_live", "too_few_duels", "not_enough", "give_off"]],
   ["B", "decline", "", ["challenge_not_found"]],
   ["B", "accept", "", ["challenge_not_found"]],
 ];

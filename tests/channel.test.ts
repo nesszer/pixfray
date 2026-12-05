@@ -815,7 +815,7 @@ test("dollars: paid once per finished duel and hidden until the stream shows it;
   await r.admin("resetRank", { userId: "u3" });
   assert.equal((await r.save("u3", "cara")).body.profile.dollars, 50, "a rank reset and a save keep dollars");
   // !give: usage, targets and the live check come first.
-  assert.equal(await give("alice"), "Give who, and how much? Type !give @name 10");
+  assert.equal(await give("alice"), "Give who, and how much? Type !give @name 10, or !give @name all");
   assert.equal(await give("nobody", "5"), noRival("nobody"));
   assert.equal(await give("cara", "5"), "@cara, you can't give dollars to yourself!");
   assert.equal(await give("alice", "5", ["u9", "zed"]), noFighter("zed"));
@@ -829,19 +829,21 @@ test("dollars: paid once per finished duel and hidden until the stream shows it;
   assert.equal(await give("alice", "$30"), "@cara gave $30 to @alice. You have $20 left.");
   assert.deepEqual([dollars().cara, dollars().alice], [20, before + 30]);
   await gift("cara", 200);
-  assert.equal(await give("alice", "80"), "@cara, you can give $70 more this stream.");
-  assert.equal(await give("alice", "70"), "@cara gave $70 to @alice. You have $150 left.");
-  assert.equal(await give("bob", "1"), "@cara, you gave the most for this stream ($100). Give more next stream!");
+  // No limit per stream: $220 in one stream, then "all" gives the rest.
+  assert.equal(await give("alice", "190"), "@cara gave $190 to @alice. You have $30 left.");
+  assert.equal(await give("alice", "ALL"), "@cara gave $30 to @alice. You have $0 left.");
+  assert.equal(await give("alice", "all"), "@cara, you only have $0.", "nothing left to give");
+  await gift("cara", 150);
   await r.devLive(true, "s2");
   const fresh = await give("bob", "10");
-  assert.equal(fresh, "@cara gave $10 to @bob. You have $140 left.", "a new stream starts a new limit");
+  assert.equal(fresh, "@cara gave $10 to @bob. You have $140 left.");
   const log = await r.logs("command");
   assert.deepEqual([log[0].context.reason, log[0].context.amount], ["given", 10]);
   // The dev chat (test site) answers like the bot would.
   const dev = async (text: string) => (quiet(), (await r.devChat("u3", "cara", text)).body.reply);
   assert.equal(
     await dev("!wallet"),
-    "@cara: $140 PixFray dollars (#1 richest here), 3 upgrade points, 0-stream streak.",
+    "@cara: $140 PixFray dollars (#2 richest here), 3 upgrade points, 0-stream streak.",
   );
   assert.equal(await dev("!pay @bob 5"), "@cara gave $5 to @bob. You have $135 left.");
   // A wallet at the $1,000,000 cap: a gift that wouldn't fit is refused, and nobody loses dollars.

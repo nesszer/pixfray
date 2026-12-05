@@ -19,7 +19,7 @@ and ranks today.
 | Streak | Streams in a row checked in, with 1 free miss per week. Bonus +1 point at 3, 7, 14 and 30. |
 | Upgrade points | One pool from wins (1 each) and check-ins. Cap raised from 10 to 20 total and from 5 to 8 per stat. Respec stays free outside a duel. Still power, guard and luck; no new stats. |
 | Mini Chat dollars | Win a duel $5, lose $3. Mods can gift dollars from the admin page. Check-ins give points, not dollars. |
-| `!give @name amount` (`!pay` is a hidden alias) | At most $100 given per stream, only after 5 finished duels, and the streamer can turn it off. |
+| `!give @name amount` or `all` (`!pay` is a hidden alias) | No limit per stream (removed 2026-12-05), only after 5 finished duels, and the streamer can turn it off. |
 | Pets | Bought with dollars. Collect many, 1 active. Shown next to the fighter on stream. |
 | Builds | 1 build slot free; more cost $200, then $400, up to 5. Each build keeps its own character, recolor, stats, hat, pet, accessory, trail, taunt and title. Every build can spend the full point pool. |
 | Rank reset | Resets Elo and wins only. Dollars, pets, cosmetics and check-in points stay. |

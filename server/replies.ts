@@ -39,9 +39,11 @@ export function chatTarget(raw: unknown): string {
   return m ? m[1]!.toLowerCase() : "";
 }
 
-// !give's amount: a whole number of dollars ("20" or "$20"), or null.
-export function chatAmount(raw: unknown): number | null {
-  const m = /^\$?(\d{1,7})$/.exec(bare(String(raw ?? "")));
+// !give's amount: a whole number of dollars ("20" or "$20"), "all" (every dollar the giver can spend), or null.
+export function chatAmount(raw: unknown): number | "all" | null {
+  const text = bare(String(raw ?? ""));
+  if (text.toLowerCase() === "all") return "all";
+  const m = /^\$?(\d{1,7})$/.exec(text);
   return m ? Number(m[1]) : null;
 }
 
@@ -324,8 +326,6 @@ export type GiveReply = {
   dollars?: number;
   duels?: number;
   need?: number;
-  max?: number;
-  left?: number;
   room?: number;
 };
 
@@ -342,7 +342,7 @@ export function chatGiveText(
     case "no_fighter":
       return noFighter(me, true, origin, channel);
     case "give_usage":
-      return `Give who, and how much? Type ${chatName("give")} @name 10`;
+      return `Give who, and how much? Type ${chatName("give")} @name 10, or ${chatName("give")} @name all`;
     case "target_not_found":
       return noFighter(target, false, origin, channel);
     case "self_give":
@@ -351,10 +351,6 @@ export function chatGiveText(
       return `Giving opens while ${channel || "the stream"} is live. See you next stream!`;
     case "too_few_duels":
       return `@${me}, finish ${r.need} duels before giving dollars. You have ${r.duels} so far.`;
-    case "give_cap":
-      return `@${me}, you gave the most for this stream ($${r.max}). Give more next stream!`;
-    case "over_cap":
-      return `@${me}, you can give $${r.left} more this stream.`;
     case "not_enough":
       return `@${me}, you only have $${r.dollars}.`;
     case "target_full":

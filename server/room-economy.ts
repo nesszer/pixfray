@@ -125,19 +125,20 @@ export function wallet(room: ChannelRoom, channel: string, userId: string) {
   };
 }
 
-// !give @name amount: dollars from one saved fighter to another, only while the channel is live. Limits (config):
-// giveEnabled, giveMinDuels finished duels first, and at most giveMaxPerStream given per stream.
+// !give @name amount: dollars from one saved fighter to another, only while the channel is live, after giveMinDuels
+// finished duels (config, with giveEnabled). No limit per stream; "all" gives every dollar the giver can spend.
 export async function give(
   room: ChannelRoom,
   channel: string,
-  { userId, target, amount }: { userId: string; target: string; amount: number | null },
+  { userId, target, amount: asked }: { userId: string; target: string; amount: number | "all" | null },
   now = Date.now(),
 ): Promise<GiveReply> {
   const config = room.readState(channel).config;
   if (!config.giveEnabled) return { reason: "give_off" };
   const giver = userId && getProfile(room, userId, config);
   if (!giver) return { reason: "no_fighter" };
-  if (!target || !Number.isInteger(amount) || amount < 1) return { reason: "give_usage" };
+  if (!target || (asked !== "all" && (!Number.isInteger(asked) || asked === null || asked < 1)))
+    return { reason: "give_usage" };
   const to = getProfileByUsername(room, target, config);
   if (!to) return { reason: "target_not_found" };
   if (to.userId === giver.userId) return { reason: "self_give" };
@@ -149,8 +150,8 @@ export async function give(
       state = room.readState(channel),
       cfg = state.config;
     const row = sql
-      .exec<Pick<ProfileTable, "wins" | "losses" | "dollars" | "give_stream" | "given_in_stream">>(
-        "SELECT wins, losses, dollars, give_stream, given_in_stream FROM profiles WHERE user_id = ?",
+      .exec<Pick<ProfileTable, "wins" | "losses" | "dollars">>(
+        "SELECT wins, losses, dollars FROM profiles WHERE user_id = ?",
         giver.userId,
       )
       .toArray()[0];
@@ -160,31 +161,21 @@ export async function give(
     const duels = row.wins + row.losses - h.wins - h.losses,
       dollars = Math.max(0, row.dollars - h.dollars);
     if (duels < cfg.giveMinDuels) return { reason: "too_few_duels", duels, need: cfg.giveMinDuels };
-    const given = row.give_stream === stream.id ? row.given_in_stream : 0,
-      left = Math.max(0, cfg.giveMaxPerStream - given);
-    if (!left) return { reason: "give_cap", max: cfg.giveMaxPerStream };
-    if (amount > left) return { reason: "over_cap", left, max: cfg.giveMaxPerStream };
-    if (amount > dollars) return { reason: "not_enough", dollars };
+    const amount = asked === "all" ? dollars : (asked as number); // a number: checked above
+    if (amount < 1 || amount > dollars) return { reason: "not_enough", dollars };
     // A wallet holds at most MAX_DOLLARS; a gift that wouldn't fit is refused rather than losing the rest.
     const space =
       MAX_DOLLARS -
       (sql.exec<{ dollars: number }>("SELECT dollars FROM profiles WHERE user_id = ?", to.userId).toArray()[0]
         ?.dollars || 0);
     if (amount > space) return { reason: "target_full", to: to.displayName || to.username, room: Math.max(0, space) };
-    sql.exec(
-      "UPDATE profiles SET dollars = dollars - ?, give_stream = ?, given_in_stream = ? WHERE user_id = ?",
-      amount,
-      stream.id,
-      given + amount,
-      giver.userId,
-    );
+    sql.exec("UPDATE profiles SET dollars = dollars - ? WHERE user_id = ?", amount, giver.userId);
     sql.exec("UPDATE profiles SET dollars = dollars + ? WHERE user_id = ?", amount, to.userId);
     return {
       reason: "given",
       amount,
       to: to.displayName || to.username,
       dollars: dollars - amount,
-      left: left - amount,
     };
   });
 }
