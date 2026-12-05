@@ -2037,7 +2037,7 @@ test('chat bot: an unanswered challenge gets a "challenge expired" line, from th
   assert.equal(tw.sent.length, 1);
 });
 
-test("chat bot: after the stream has played a duel, the bot says who won and the Elo change, once", async (t) => {
+test("chat bot: after the stream has played a duel, the bot says who won, the Elo change and the pay, once", async (t) => {
   const tw = fakeTwitch(t);
   const r = await botRoom(tw.env, "alice", "bob");
   await r.say("u1", "alice", "!challenge @bob");
@@ -2052,8 +2052,9 @@ test("chat bot: after the stream has played a duel, the bot says who won and the
   await r.alarm();
   const [w, l] = duel.winnerId === "u1" ? ["alice", "bob"] : ["bob", "alice"];
   assert.equal(tw.sent.length, 1);
-  const elo = (who: string, sign: string) => `${who} \\d+ Elo \\(${sign}\\d+\\)`;
-  const result = `^${w} beat ${l}(?: on HP| in sudden death)?(?:, flawless)?! ${elo(w, "\\+")}, ${elo(l, "-")}\\.$`;
+  // the default pay: $5 for the win, $3 for the loss
+  const elo = (who: string, sign: string, pay: number) => `${who} \\d+ Elo \\(${sign}\\d+, \\+\\$${pay}\\)`;
+  const result = `^${w} beat ${l}(?: on HP| in sudden death)?(?:, flawless)?! ${elo(w, "\\+", 5)}, ${elo(l, "-", 3)}\\.$`;
   assert.match(tw.sent[0].message, new RegExp(result));
   await r.alarm();
   assert.equal(tw.sent.length, 1, "said once");

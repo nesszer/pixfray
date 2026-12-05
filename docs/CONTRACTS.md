@@ -346,7 +346,7 @@ Bot replies and status (room table `bot_status`, one row):
   (counted as a sent or dropped reply); if a chat command notices the expiry first, the line goes
   before that command's reply.
 - Once the stream has played a duel (its `revealAt`: the replay plus the stream delay), the bot posts the
-  result: "a beat b! a 1012 Elo (+12), b 988 Elo (-12)." ("a beat b on HP" or "in sudden death" when it went
+  result: "a beat b! a 1012 Elo (+12, +$5), b 988 Elo (-12, +$3)." (the dollars each got, from duel.payout, left out for a fighter paid nothing; an unrated duel that paid lists them after its note, as "a +$2, b +$1." Then "a beat b on HP" or "in sudden death" when it went
   to time, and ", flawless" when a took no damage.) The overlay shows no winner banner, so this line is the announcement.
   The snapshot's `chat.bot` is true on such a channel. The room alarm wakes for it and posts each
   result once (`bot_reminder.results_through`). A result line the cap holds back, or whose Helix call
