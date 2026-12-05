@@ -597,7 +597,7 @@ try {
       await textHas(page, "#stat-elo", /1012/);
       assert.equal((await text(page, "#stat-streak")).trim(), "3");
       await textIs(page, "#stat-dollars", "$12");
-      await textHas(page, "#cmd-give", /up to \$100 per stream, after your first 5 duels/);
+      await textHas(page, "#cmd-give", /any amount, or all of them, after your first 5 duels/);
       await page.waitForSelector("#leaderboard tr.me", { state: "attached" });
       await page.locator("label[for=char-adventurer]").click();
       await page.locator('.swatch[data-color="#34d399"]').click();
