@@ -3,11 +3,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { COSMETICS } from "../server/cosmetics.ts";
 import type { CosmeticKind } from "../server/cosmetics.ts";
-import { COMMON_KINDS, lootChannels, lootSummary, rollLoot, RARE_KINDS } from "../server/loot.ts";
+import { COMMON_KINDS, lootChannels, lootClaimText, lootSummary, rollLoot, RARE_KINDS } from "../server/loot.ts";
 import type { LootRow } from "../server/loot.ts";
 
-// The shop prices from DEFAULT_CONFIG (server/model.ts).
+// The shop prices and the owned payouts from DEFAULT_CONFIG (server/model.ts).
 const PRICES = {
+  lootOwnedCommon: 25,
+  lootOwnedRare: 50,
   tauntPrice: 10,
   titlePrice: 15,
   recolorPrice: 20,
@@ -74,25 +76,28 @@ test("rollLoot frequencies over all 10000 bands: 7500, 1800, 400, 250 and 50", (
   assert.deepEqual(counts, { band1: 7500, band2: 1800, band3: 400, common: 250, rare: 50 });
 });
 
-test("rollLoot owned: a fully owned tier pays the shop price of a pick across the tier", () => {
+test("rollLoot owned: a fully owned tier pays the tier's set payout, whatever the shop prices", () => {
   const commonOwned = all(COMMON_KINDS);
-  // The pick is the first item of the tier's list (taunt, 10) at rest 0, and the last (accessory, 25) at rest 0.9999.
-  assert.deepEqual(rollLoot(at(9700, 0), commonOwned, PRICES), { outcome: "owned_all", dollars: 10, tier: "common" });
-  assert.deepEqual(rollLoot(at(9700, 0.9999), commonOwned, PRICES), {
-    outcome: "owned_all",
-    dollars: 25,
-    tier: "common",
-  });
-  const shop: Record<string, number> = { taunt: 10, title: 15, recolor: 20, accessory: 25 };
-  const commonList = COMMON_KINDS.flatMap((k) => COSMETICS[k].map(() => shop[k]!));
-  assert.deepEqual(rollLoot(at(9800, 0.5), commonOwned, PRICES), {
-    outcome: "owned_all",
-    dollars: commonList[Math.floor(0.5 * commonList.length)],
-    tier: "common",
-  });
   const rareOwned = all(RARE_KINDS);
-  assert.deepEqual(rollLoot(at(9950, 0), rareOwned, PRICES), { outcome: "owned_all", dollars: 40, tier: "rare" });
-  assert.deepEqual(rollLoot(at(9999, 0.9999), rareOwned, PRICES), { outcome: "owned_all", dollars: 50, tier: "rare" });
+  for (const rest of [0, 0.5, 0.9999]) {
+    assert.deepEqual(rollLoot(at(9700, rest), commonOwned, PRICES), {
+      outcome: "owned_all",
+      dollars: 25,
+      tier: "common",
+    });
+    assert.deepEqual(rollLoot(at(9950, rest), rareOwned, PRICES), { outcome: "owned_all", dollars: 50, tier: "rare" });
+  }
+  // A mod's shop price, however high, doesn't reach the payout; the payout setting does.
+  const steep = { ...PRICES, trailPrice: 100_000, effectPrice: 100_000, accessoryPrice: 100_000 };
+  assert.deepEqual(rollLoot(at(9999, 0.9999), rareOwned, steep), { outcome: "owned_all", dollars: 50, tier: "rare" });
+  assert.deepEqual(rollLoot(at(9800), commonOwned, { ...steep, lootOwnedCommon: 7 }), {
+    outcome: "owned_all",
+    dollars: 7,
+    tier: "common",
+  });
+  // A tier with nothing for sale pays its payout too.
+  const { trailPrice: _t, effectPrice: _e, ...noRare } = PRICES;
+  assert.deepEqual(rollLoot(at(9950), {}, noRare), { outcome: "owned_all", dollars: 50, tier: "rare" });
   // one item left in the common tier: that one is the cosmetic
   const left = { ...commonOwned, taunt: COSMETICS.taunt.slice(1).map((x) => x.id) };
   assert.deepEqual(
@@ -109,7 +114,15 @@ test("rollLoot never gives pets or pet colors, and a kind with no price is never
     if (r.outcome === "cosmetic") seen.add(r.kind);
   }
   assert.ok(!seen.has("petcolor") && seen.size > 0);
-  const noRecolor = { tauntPrice: 10, titlePrice: 15, accessoryPrice: 25, trailPrice: 40, effectPrice: 50 };
+  const noRecolor = {
+    lootOwnedCommon: 25,
+    lootOwnedRare: 50,
+    tauntPrice: 10,
+    titlePrice: 15,
+    accessoryPrice: 25,
+    trailPrice: 40,
+    effectPrice: 50,
+  };
   const seenNoRecolor = new Set<string>();
   const rand2 = lcg(9);
   for (let i = 0; i < 5000; i++) {
@@ -120,39 +133,48 @@ test("rollLoot never gives pets or pet colors, and a kind with no price is never
   assert.ok(seenNoRecolor.has("accessory"));
 });
 
-test("lootSummary: nothing, one named rare win, the grouped rest, the overflow, and under 300 characters", () => {
+test("lootSummary: nothing, every winner named with the prize, then 'and N more' within 300 characters", () => {
   assert.equal(lootSummary([]), null);
-  const trail = (login: string): LootRow => ({
+  const money = (login: string, dollars: number): LootRow => ({
     login,
-    outcome: "cosmetic",
-    kind: "trail",
-    label: "Flames",
-    dollars: 0,
+    outcome: "dollars",
+    kind: "",
+    label: "",
+    dollars,
   });
-  assert.equal(lootSummary([trail("ann")]), "Loot drop closed. @ann got the Flames trail!");
-  const money = (dollars: number): LootRow => ({ login: "x", outcome: "dollars", kind: "", label: "", dollars });
-  const fourteen = [3, 25, ...Array(12).fill(10)].map(money);
+  assert.equal(lootSummary([money("bxrrysxm", 3)]), "Loot drop closed. @bxrrysxm got $3.");
+  const trail: LootRow = { login: "ann", outcome: "cosmetic", kind: "trail", label: "Flames", dollars: 0 };
+  const taunt: LootRow = { login: "cy", outcome: "cosmetic", kind: "taunt", label: "GG!", dollars: 0 };
+  const owned: LootRow = { login: "di", outcome: "owned_all", kind: "", label: "", dollars: 25 };
   assert.equal(
-    lootSummary([trail("ann"), ...fourteen]),
-    "Loot drop closed. @ann got the Flames trail! 14 others got $3-25.",
+    lootSummary([trail, money("bo", 7), taunt, owned]),
+    'Loot drop closed. @ann got the Flames trail, @bo got $7, @cy got the "GG!" taunt, @di got $25.',
   );
-  assert.equal(lootSummary([money(50), money(50)]), "Loot drop closed. 2 viewers got $50.");
-  const effect: LootRow = { login: "bo", outcome: "cosmetic", kind: "effect", label: "Confetti", dollars: 0 };
-  const common: LootRow = { login: "cy", outcome: "cosmetic", kind: "taunt", label: "GG!", dollars: 0 };
+  const many = Array.from({ length: 40 }, (_, i) => money("viewer_number_" + String(i).padStart(2, "0"), 10));
+  const text = lootSummary(many)!;
+  const named = text.split("@").length - 1;
+  assert.ok(text.length <= 300, "under 300: " + text.length);
+  assert.ok(named >= 5, "names as many as fit: " + named);
+  assert.ok(text.endsWith(`, and ${40 - named} more.`), text);
+  // The longest logins still end on "and N more" under the cap.
+  const long = Array.from({ length: 30 }, (_, i) => ({ ...trail, login: "a".repeat(23) + String(i).padStart(2, "0") }));
+  assert.ok(lootSummary(long)!.length <= 300 && lootSummary(long)!.endsWith(" more."));
+});
+
+test("lootClaimText: the reply names the prize; a fully owned tier says why it paid dollars", () => {
+  assert.equal(lootClaimText("ann", { outcome: "dollars", dollars: 7 }, ""), "@ann grabbed $7 from the loot drop!");
   assert.equal(
-    lootSummary([effect, money(5), common, common]),
-    "Loot drop closed. @bo got the Confetti win effect! 1 other got $5, and 2 got common cosmetics.",
+    lootClaimText("ann", { outcome: "cosmetic", kind: "effect", id: "confetti", tier: "rare", price: 50 }, "Confetti"),
+    "@ann grabbed the Confetti win effect from the loot drop!",
   );
-  const ten = Array.from({ length: 10 }, (_, i) => trail("u" + i));
-  const text = lootSummary(ten)!;
-  assert.ok(text.endsWith("and 5 more got rare wins."), text);
-  assert.equal(text.split("@").length - 1, 5, "five named");
-  const long = [
-    ...Array.from({ length: 5 }, (_, i) => ({ ...trail("a".repeat(25 - String(i).length) + i), label: "Music notes" })),
-    ...Array.from({ length: 30 }, () => money(3)),
-    ...Array.from({ length: 30 }, () => common),
-  ];
-  assert.ok(lootSummary(long)!.length <= 300);
+  assert.equal(
+    lootClaimText("ann", { outcome: "cosmetic", kind: "title", id: "legend", tier: "common", price: 15 }, "Legend"),
+    '@ann grabbed the "Legend" title from the loot drop!',
+  );
+  assert.equal(
+    lootClaimText("ann", { outcome: "owned_all", dollars: 25, tier: "common" }, ""),
+    "@ann already owns every common cosmetic, so the loot drop paid $25!",
+  );
 });
 
 test("lootChannels: a JSON list of logins, lowercased; anything else runs no drops", () => {

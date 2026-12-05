@@ -848,6 +848,8 @@ const CONFIG_CHECKS: { [key in Exclude<keyof Config, "abilities">]: Check } = {
   botEnabled: flag,
   lootEveryMin: (value) => value === 0 || int(10, 240)(value),
   lootWindowSec: int(10, 300),
+  lootOwnedCommon: int(1, 500),
+  lootOwnedRare: int(1, 500),
   petPriceCommon: price,
   petPriceUncommon: price,
   petPriceRare: price,

@@ -206,6 +206,8 @@ export class ChannelRoom extends DurableObject<Env> {
     sql.exec(
       "CREATE TABLE IF NOT EXISTS loot_roll (user_id TEXT PRIMARY KEY, login TEXT NOT NULL, outcome TEXT NOT NULL, kind TEXT NOT NULL, item_id TEXT NOT NULL, dollars INTEGER NOT NULL, rolled_at INTEGER NOT NULL)",
     );
+    // The viewers told no drop is open since the last one opened (one reply each); emptied when a drop opens.
+    sql.exec("CREATE TABLE IF NOT EXISTS loot_closed (user_id TEXT PRIMARY KEY)");
     sql.exec(
       "CREATE TABLE IF NOT EXISTS bot_commands (name TEXT PRIMARY KEY, reply TEXT NOT NULL, updated_at INTEGER NOT NULL, updated_by TEXT NOT NULL DEFAULT '')",
     );

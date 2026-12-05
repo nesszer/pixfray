@@ -1588,11 +1588,16 @@ const LOOT = { LOOT_CHANNELS: '["nesszerra"]' };
 const lootOpenAt = (r: TestRoom) => Number(r.sql("SELECT closes_at FROM loot_drop WHERE id = 1")[0]!.closes_at);
 const lootRolls = (r: TestRoom) => r.sql("SELECT user_id, outcome FROM loot_roll ORDER BY user_id");
 
-test("loot: !loot is silent with no drop open; !drop is for the broadcaster and mods, and opens one only while live", async (t) => {
+test("loot: !loot with no drop open is told so once; !drop is for the broadcaster and mods, and opens one only while live", async (t) => {
   const tw = fakeTwitch(t);
   const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
-  assert.equal(await r.line("u1", "alice", "!loot"), "", "no window: silent");
-  assert.equal(lootRolls(r).length, 0);
+  assert.match(
+    await r.line("u1", "alice", "!loot"),
+    /^@alice, no loot drop is open right now\. Watch chat for the next one\.$/,
+    "no window: told once",
+  );
+  assert.equal(await r.line("u1", "alice", "!loot"), "", "then silent");
+  assert.equal(lootRolls(r).length, 0, "no roll");
   assert.equal(await r.line("u1", "alice", "!drop"), "Only the broadcaster or a mod can use !drop.");
   await r.devLive(false);
   assert.match(await r.line("u2", "modmia", "!drop", { mod: true }), /^A loot drop can't open now/, "offline: refused");
@@ -1613,7 +1618,11 @@ test("loot: one roll per fighter per drop; a viewer with no fighter is told so a
   const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
   await r.devLive(true);
   await r.line("u2", "modmia", "!drop", { mod: true });
-  assert.equal(await r.line("u1", "alice", "!loot"), "", "the roll is silent");
+  assert.match(
+    await r.line("u1", "alice", "!loot"),
+    /^@alice grabbed (\$\d+|the .+) from the loot drop!$/,
+    "the roll is answered",
+  );
   assert.equal(await r.line("u1", "alice", "!loot"), "", "a second roll is silent");
   assert.deepEqual(
     lootRolls(r).map((x) => x.user_id),
@@ -1625,17 +1634,34 @@ test("loot: one roll per fighter per drop; a viewer with no fighter is told so a
   assert.equal(lootRolls(r).filter((x) => x.outcome !== "no_fighter").length, 1, "bob rolled nothing");
 });
 
-test("loot: the window's close posts one summary as the bot; a later !loot is silent", async (t) => {
+test("loot: the window's close posts one summary naming the winners; a later !loot is told once", async (t) => {
   const tw = fakeTwitch(t);
   const r = await botRoom({ ...tw.env, ...LOOT }, "alice", "bob");
   await r.devLive(true);
   await r.line("u7", "modmia", "!drop", { mod: true });
-  await r.line("u1", "alice", "!loot");
+  t.mock.method(Math, "random", () => 0); // the roll pays $3
+  assert.equal(await r.line("u1", "alice", "!loot"), "@alice grabbed $3 from the loot drop!");
   await r.postLoot("nesszerra", lootOpenAt(r));
   assert.equal(tw.sent.length, 2, "the open line, then one summary");
-  assert.match(tw.sent[1].message, /^Loot drop closed\./);
+  assert.equal(tw.sent[1].message, "Loot drop closed. @alice got $3.");
   assert.equal(lootOpenAt(r), 0, "closed");
-  assert.equal(await r.line("u2", "bob", "!loot"), "", "after the close: silent");
+  assert.match(
+    await r.line("u2", "bob", "!loot"),
+    /^@bob, no loot drop is open right now\. Watch chat for the next one\.$/,
+    "after the close: told once",
+  );
+  assert.equal(await r.line("u2", "bob", "!loot"), "", "then silent");
+  assert.match(
+    await r.line("u1", "alice", "!loot"),
+    /^@alice, no loot drop is open right now\./,
+    "alice rolled, and is told once too",
+  );
+  assert.equal(await r.line("u1", "alice", "!loot"), "", "then silent");
+  // The next drop opens: everyone may be told again after it.
+  r.ctx.storage.sql.exec("UPDATE loot_drop SET opened_at = ? WHERE id = 1", Date.now() - 5 * 60_000 - 1000);
+  await r.line("u7", "modmia", "!drop", { mod: true });
+  assert.equal(r.sql("SELECT user_id FROM loot_closed").length, 0, "emptied at the open");
+  assert.match(await r.line("u2", "bob", "!loot"), /^@bob grabbed /, "bob rolls in the new drop");
 });
 
 test("loot: a viewer with no fighter is told once per drop, and leaves nothing in the summary", async (t) => {
@@ -1650,20 +1676,26 @@ test("loot: a viewer with no fighter is told once per drop, and leaves nothing i
   assert.equal(lootOpenAt(r), 0, "closed");
 });
 
-test("loot: a Twitch account under 7 days old gets no roll and no reply", async (t) => {
+test("loot: a Twitch account under 7 days old gets no roll and is told why once", async (t) => {
   const tw = fakeTwitch(t);
   const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
   await r.devLive(true);
   await r.line("u2", "modmia", "!drop", { mod: true });
   r.ctx.storage.sql.exec("UPDATE profiles SET account_created_at = ? WHERE user_id = ?", Date.now() - 86_400_000, "u1");
-  assert.equal(await r.line("u1", "alice", "!loot"), "", "a day old: silent");
-  assert.equal(lootRolls(r).length, 0, "no roll");
+  assert.equal(await r.line("u1", "alice", "!loot"), "@alice, Twitch accounts under 7 days old can't claim loot yet.");
+  assert.equal(await r.line("u1", "alice", "!loot"), "", "told once");
+  assert.deepEqual(
+    lootRolls(r).map((x) => x.outcome),
+    ["new_account"],
+    "no roll",
+  );
   r.ctx.storage.sql.exec(
     "UPDATE profiles SET account_created_at = ? WHERE user_id = ?",
     Date.now() - 30 * 86_400_000,
     "u1",
   );
-  assert.equal(await r.line("u1", "alice", "!loot"), "", "a month old: the roll is silent too");
+  r.ctx.storage.sql.exec("DELETE FROM loot_roll"); // as the next drop's open empties it
+  assert.match(await r.line("u1", "alice", "!loot"), /^@alice grabbed /, "a month old: rolls");
   assert.deepEqual(
     lootRolls(r).map((x) => x.user_id),
     ["u1"],
@@ -1671,14 +1703,18 @@ test("loot: a Twitch account under 7 days old gets no roll and no reply", async 
   );
 });
 
-test("loot: a new account's !loot is silent even before its age is known", async (t) => {
+test("loot: a new account's !loot rolls nothing even before its age is known", async (t) => {
   const tw = fakeTwitch(t);
   const r = await botRoom({ ...tw.env, ...LOOT, TWITCH_CLIENT_ID: "cid" }, "alice");
   await r.devLive(true);
   await r.line("u2", "modmia", "!drop", { mod: true });
   r.lookupAccount = async () => Date.now() - 86_400_000;
-  assert.equal(await r.line("u1", "alice", "!loot"), "", "a day old: silent");
-  assert.equal(lootRolls(r).length, 0, "no roll");
+  assert.match(await r.line("u1", "alice", "!loot"), /under 7 days old/, "a day old: told why");
+  assert.deepEqual(
+    lootRolls(r).map((x) => x.outcome),
+    ["new_account"],
+    "no roll",
+  );
   assert.ok(
     Number(r.sql("SELECT account_created_at FROM profiles WHERE user_id = 'u1'")[0]!.account_created_at) > 0,
     "the age was looked up",
@@ -1769,7 +1805,7 @@ test("loot: a shorter interval moves the next automatic drop in at once", async 
   assert.ok(near <= Date.now() + 10 * 60000, "due within 10 minutes, not after the old 4 hours");
 });
 
-test("loot: the admin sets the interval (0 or 10 to 240 minutes) and the window (10 to 300 seconds)", async () => {
+test("loot: the admin sets the interval (0 or 10 to 240 minutes), the window (10 to 300 seconds) and the owned payouts ($1 to $500)", async () => {
   const r = room({ ...LOOT });
   await r.saveAll("alice");
   const cfg = (patch: Extra) => r.admin("config", { patch }, OWNER);
@@ -1777,6 +1813,11 @@ test("loot: the admin sets the interval (0 or 10 to 240 minutes) and the window 
   for (const v of [0, 10, 240]) assert.equal((await cfg({ lootEveryMin: v })).body.ok, true, "every " + v);
   assert.equal((await cfg({ lootWindowSec: 9 })).body.reason, "invalid_config_lootWindowSec");
   for (const v of [10, 300]) assert.equal((await cfg({ lootWindowSec: v })).body.ok, true, "window " + v);
+  for (const key of ["lootOwnedCommon", "lootOwnedRare"]) {
+    for (const v of [0, 501])
+      assert.equal((await cfg({ [key]: v })).body.reason, "invalid_config_" + key, key + " " + v);
+    for (const v of [1, 500]) assert.equal((await cfg({ [key]: v })).body.ok, true, key + " " + v);
+  }
 });
 
 test("loot: without LOOT_CHANNELS the room runs no drops", async (t) => {
