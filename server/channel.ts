@@ -128,6 +128,8 @@ export class ChannelRoom extends DurableObject<Env> {
   declare postingResults: Promise<void> | null | undefined;
   /** The alarm this instance last set (null: none), undefined until it sets or clears one. */
   declare alarmAt: number | null | undefined;
+  /** True while an alarm that ran only an idle loot timer sets the next one: neither is traced (alarm()). */
+  declare quietAlarm: boolean | undefined;
 
   constructor(ctx: DurableObjectState<{}>, env: Env) {
     super(ctx, env);
@@ -699,7 +701,7 @@ export class ChannelRoom extends DurableObject<Env> {
     const next = due.reduce((a, b) => (b.at < a.at ? b : a)),
       at = Math.max(now + 1, next.at);
     // traced only when the target moves; the same alarm set again by every command would flood the log
-    if (at !== this.alarmAt)
+    if (at !== this.alarmAt && !(this.quietAlarm && next.why === "loot"))
       trace(this, "alarm", "set " + next.why, { channel: state.channel, inMs: at - now, due: due.length });
     this.alarmAt = at;
     await this.ctx.storage.setAlarm(at);
@@ -715,12 +717,12 @@ export class ChannelRoom extends DurableObject<Env> {
     const now = Date.now(),
       ran = this.alarmDue(this.readState(channel), now).filter((d) => d.at <= now);
     this.alarmAt = undefined;
-    noteAlarm(
-      this,
-      [...new Set(ran.map((d) => d.why))],
-      ran.length ? now - Math.min(...ran.map((d) => d.at)) : null,
-      channel,
-    );
+    const reasons = [...new Set(ran.map((d) => d.why))],
+      lateMs = ran.length ? now - Math.min(...ran.map((d) => d.at)) : null;
+    // An offline channel's loot timer wakes the room every few minutes for nothing; that run is traced only if it acted,
+    // so it can't crowd the alarm log's daily store cap.
+    const lootOnly = reasons.length === 1 && reasons[0] === "loot";
+    noteAlarm(this, reasons, lateMs, channel, lootOnly);
     try {
       const since = this.readState(channel).revision;
       let result = this.advance(channel, { type: "tick" }, Date.now());
@@ -754,8 +756,14 @@ export class ChannelRoom extends DurableObject<Env> {
     } catch (error) {
       logRoomError(this, error, { path: "alarm", method: "ALARM" });
     }
-    await this.postLoot(channel, Date.now());
-    await this.scheduleAlarm(this.readState(channel));
+    const acted = await this.postLoot(channel, Date.now());
+    if (lootOnly && acted) trace(this, "alarm", "ran loot", { channel, reasons, lateMs });
+    this.quietAlarm = lootOnly && !acted;
+    try {
+      await this.scheduleAlarm(this.readState(channel));
+    } finally {
+      this.quietAlarm = false;
+    }
     settleCounts(this, true);
   }
 
@@ -858,8 +866,8 @@ export class ChannelRoom extends DurableObject<Env> {
   }
 
   // Closes an open loot window (posts its summary, or keeps it owed until Twitch takes it) and runs the automatic drop when
-  // it's due. Each timer is moved before its await, so an alarm can't run the same step twice.
-  async postLoot(channel: string, now: number): Promise<void> {
+  // it's due. Each timer is moved before its await, so an alarm can't run the same step twice. True when it did anything.
+  async postLoot(channel: string, now: number): Promise<boolean> {
     let summarySent = false;
     try {
       summarySent = await postLootClose(this, channel, now);
@@ -876,14 +884,15 @@ export class ChannelRoom extends DurableObject<Env> {
     const row = this.ctx.storage.sql
       .exec<{ next_at: number }>("SELECT next_at FROM loot_drop WHERE id = 1")
       .toArray()[0];
-    if (!every || !row?.next_at || now < row.next_at) return;
+    if (!every || !row?.next_at || now < row.next_at) return summarySent;
     this.ctx.storage.sql.exec("UPDATE loot_drop SET next_at = ? WHERE id = 1", now + every * 60000);
     // A summary and an open line in one alarm go out about a second apart, as the room's other lines do.
     if (summarySent) await new Promise((resolve) => setTimeout(resolve, LOOT_LINE_GAP_MS));
     try {
-      await postLootOpen(this, channel, now);
+      return (await postLootOpen(this, channel, now)) || summarySent;
     } catch (error) {
       logRoomError(this, error, { path: "alarm", method: "ALARM" });
+      return true;
     }
   }
 }

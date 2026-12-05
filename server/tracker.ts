@@ -177,9 +177,10 @@ function storeLog(room: Room, t: Tracker, source: string, message: string, conte
 
 /**
  * Counts one alarm run, traces why it ran and how late, and warns on a burst: BURST_RUN alarms in a row, each under a
- * second after the last, is the loop that once spent the request budget. Never throws.
+ * second after the last, is the loop that once spent the request budget. quiet skips the trace (still counted). Never
+ * throws.
  */
-export function noteAlarm(room: Room, reasons: string[], lateMs: number | null, channel: string): void {
+export function noteAlarm(room: Room, reasons: string[], lateMs: number | null, channel: string, quiet = false): void {
   try {
     const now = Date.now(),
       t = tracker(room, now);
@@ -187,7 +188,13 @@ export function noteAlarm(room: Room, reasons: string[], lateMs: number | null, 
     t.lastAlarmAt = now;
     count(room, "alarms");
     if (!reasons.length) count(room, "alarms_idle");
-    trace(room, "alarm", "ran " + (reasons.join(",") || "nothing due"), { channel, reasons, lateMs, run: t.alarmRun });
+    if (!quiet)
+      trace(room, "alarm", "ran " + (reasons.join(",") || "nothing due"), {
+        channel,
+        reasons,
+        lateMs,
+        run: t.alarmRun,
+      });
     if (t.alarmRun >= BURST_RUN && now - t.burstAlertAt >= BURST_ALERT_MS) {
       t.burstAlertAt = now;
       trace(room, "warn", `alarm burst: ${t.alarmRun} alarms under a second apart`, { channel, reasons });

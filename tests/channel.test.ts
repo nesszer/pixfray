@@ -1801,6 +1801,48 @@ test("loot: the automatic drop posts only while live, and moves its timer on eit
   assert.ok(lootOpenAt(r) > Date.now() && lootOpenAt(r) <= Date.now() + 60_000, "the window is open for 60 seconds");
 });
 
+test("loot: an offline channel's idle loot timer leaves no alarm log rows; one that opens a drop is traced", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
+  await r.say("u1", "alice", "!elo");
+  await r.scheduleAlarm(r.state());
+  const alarmLog = () =>
+    r.sql("SELECT message FROM error_log WHERE source = 'alarm' ORDER BY id").map((x) => String(x.message));
+  const due = () => r.sql("UPDATE loot_drop SET next_at = ? WHERE id = 1", Date.now() - 1);
+  await r.devLive(false);
+  due();
+  const before = alarmLog().length;
+  await r.alarm();
+  assert.deepEqual(alarmLog().slice(before), [], "offline: nothing stored");
+  assert.ok(Number(r.sql("SELECT next_at FROM loot_drop WHERE id = 1")[0]!.next_at) > Date.now(), "the timer moved on");
+  await r.devLive(true);
+  due();
+  await r.alarm();
+  assert.equal(tw.sent.length, 1, "live: the drop opened");
+  assert.ok(alarmLog().includes("ran loot"), alarmLog().join(" | "));
+});
+
+test("loot: every !loot that pays nothing is logged with why", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
+  await r.line("u1", "alice", "!loot");
+  await r.line("u1", "alice", "!loot");
+  await r.devLive(true);
+  await r.line("u2", "modmia", "!drop", { mod: true });
+  await r.line("u3", "nobody", "!loot");
+  await r.line("u3", "nobody", "!loot");
+  const outcomes = (await r.logs("command"))
+    .filter((x) => x.context.action === "loot")
+    .map((x) => x.message)
+    .reverse();
+  assert.deepEqual(outcomes, [
+    "alice loot -> closed",
+    "alice loot -> closed_again",
+    "nobody loot -> no_fighter",
+    "nobody loot -> already_rolled",
+  ]);
+});
+
 test("loot: a window that is already past its close can't loop the alarm", async (t) => {
   const tw = fakeTwitch(t);
   const r = await botRoom({ ...tw.env, ...LOOT }, "alice");

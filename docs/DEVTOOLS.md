@@ -83,6 +83,24 @@ doesn't arrive within 20 seconds, the script stops and says so.
 
 `chat <message>` sends any single line as the alt.
 
+## Owner checks on the deployed sites
+
+`scripts/ops.ts` uses a Chrome profile signed in to Twitch as the broadcaster and to the site as the owner
+(`PIXFRAY_CHROME_PROFILE`, the Chrome user data folder) and the test secrets (`MINI_SECRETS`, default
+`~/.pixfray/secrets.test.json`). It prints no secret.
+
+```sh
+node scripts/ops.ts postdeploy           # after a production deploy: chat and loot status of every channel that is on
+node scripts/ops.ts postdeploy --test    # the same for the test site
+node scripts/ops.ts stage-chat --live "!fray" "!checkin" "!wallet"
+```
+
+`postdeploy` fails when a built-in or loot channel's chat isn't connected. `stage-chat` refuses while the default
+channel is live. It lets the test site's bot take that channel's chat, types each line in the real popout chat
+(after a throwaway line: the first one typed after the popout loads never arrives) and prints the bot's answers.
+Then, even after a failure, it ends the pretend stream (`--live`), hands the chat back to the production bot and
+types `!elo`, and fails unless production heard it (`botStatus.heardAt` moves even while the bot is off).
+
 ## OBS
 
 `work/obs-devtools-run.mjs` (local, outside the repo) refreshes the test-site browser source, runs a
