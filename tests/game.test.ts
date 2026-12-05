@@ -667,8 +667,9 @@ test("bot words: fixed, !fight challenges, !accept accepts, and the leaderboard 
 });
 
 test("bot command input: chatAmount and chatTarget clean the input", () => {
-  const amounts = ["20", "$20", " 7 ", "-", "", "2.5", "-3", "12345678", "ten"];
-  assert.deepEqual(amounts.map(chatAmount), [20, 20, 7, null, null, null, null, null, null], "20 or $20 only");
+  const amounts = ["20", "$20", " 7 ", "all", "ALL", "-", "", "2.5", "-3", "12345678", "ten", "$all"];
+  const want = [20, 20, 7, "all", "all", null, null, null, null, null, null, null];
+  assert.deepEqual(amounts.map(chatAmount), want, "20, $20 or all only");
   for (const raw of ["\u{E0000}", "-", "bad-name"]) assert.equal(chatTarget(raw), "", raw);
   for (const raw of ["@Bob\u{E0000}", "@bob,", "@@bob", "bob!", "@Bob?", "bob."])
     assert.equal(chatTarget(raw), "bob", raw);

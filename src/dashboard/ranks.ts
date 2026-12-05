@@ -19,7 +19,7 @@ export function renderCommands() {
     c.giveEnabled === false
       ? "Giving dollars is off on this channel."
       : "Gives dollars to another fighter while the stream is live: " +
-        `up to ${money(c.giveMaxPerStream ?? 100)} per stream, after your first ${c.giveMinDuels ?? 5} duels.`;
+        `any amount, or all of them, after your first ${c.giveMinDuels ?? 5} duels.`;
   $("#lb-note").textContent = "Ranked duels need a saved profile. Everyone starts at " + c.initialElo + " Elo.";
   $("#hp-mode-note").hidden = c.quickDuel !== false;
 }

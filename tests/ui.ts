@@ -45,7 +45,6 @@ const config = {
   winDollars: 5,
   lossDollars: 3,
   giveEnabled: true,
-  giveMaxPerStream: 100,
   giveMinDuels: 5,
   reminderMin: 0,
   botEnabled: true,

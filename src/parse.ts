@@ -235,7 +235,6 @@ const parseConfig = shape(
     winDollars: opt(num),
     lossDollars: opt(num),
     giveEnabled: opt(bool),
-    giveMaxPerStream: opt(num),
     giveMinDuels: opt(num),
     quickDuel: opt(bool),
   },

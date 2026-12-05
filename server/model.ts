@@ -50,7 +50,6 @@ export const DEFAULT_CONFIG = {
   // 0 = no limit. Past it a pair duels unrated for half the dollars.
   pairRankedPerStream: 0,
   giveEnabled: true,
-  giveMaxPerStream: 100,
   giveMinDuels: 5,
   // Minutes between the bot's !fray lines while live (0 = off, else 10 to 240).
   reminderMin: 0,

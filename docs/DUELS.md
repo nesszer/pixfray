@@ -81,8 +81,8 @@ The duel is rolled at once, the moment the challenge is accepted.
 - Ranked duels pay saved fighters: $5 a win, $3 a loss. Past a pair limit (if mods set one, below), a
   duel pays half ($2 and $1). Other unrated duels pay nothing.
 - `!wallet` shows your dollars, and your style dollars if you have any.
-- `!give @name 10` passes them on (`!pay` is a hidden alias of `!give`). You can give after
-  5 finished duels, at most $100 per stream, and only while the stream is live.
+- `!give @name 10` passes them on, and `!give @name all` passes on every dollar (`!pay` is a hidden alias of
+  `!give`). You can give any amount after 5 finished duels, only while the stream is live.
 - On a channel that has PixFray channel point rewards, redeeming one adds **style dollars** to your saved fighter
   and the bot says your style balance. Without a saved fighter the redemption is refunded and the bot links the
   fighter page. The broadcaster sets these rewards up on the mod page (docs/STREAMER_SETUP.md).

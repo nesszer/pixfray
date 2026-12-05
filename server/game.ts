@@ -146,6 +146,7 @@ function normalizeConfig(config: { [key: string]: unknown } | null | undefined):
     }
   }
   delete merged.relayLeaseMs;
+  delete merged.giveMaxPerStream; // !give's per-stream limit, removed 2026-12-05
   // every field was checked above, or reset to its default
   return merged as Config;
 }
@@ -858,7 +859,6 @@ const CONFIG_CHECKS: { [key in Exclude<keyof Config, "abilities">]: Check } = {
   lossDollars: int(0, 100),
   pairRankedPerStream: int(0, 50),
   giveEnabled: flag,
-  giveMaxPerStream: int(0, 10_000),
   giveMinDuels: int(0, 1_000),
   reminderMin: (value) => value === 0 || int(10, 240)(value),
   botEnabled: flag,
