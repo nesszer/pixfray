@@ -48,8 +48,12 @@ export function lootChannels(env: Pick<Env, "LOOT_CHANNELS"> | undefined): strin
 export const lootOpenText = (windowSec: number): string =>
   `A loot drop appeared! Type !loot in the next ${windowSec} seconds before it flies away.`;
 
+// The good bands in 10000ths, after $3-8 (which takes the rest): $10-25, $50, a common cosmetic, a rare one.
+const GOOD_BANDS = [1800, 400, 250, 50];
+
 /**
- * One roll. Odds in 10000ths: 75% $3-8, 18% $10-25, 4% $50, 2.5% a common cosmetic, 0.5% a rare one.
+ * One roll. Odds in 10000ths: 75% $3-8, 18% $10-25, 4% $50, 2.5% a common cosmetic, 0.5% a rare one. luck (0 to 100,
+ * the channel's lootStreamerLuck for its broadcaster) makes each good band that many percent wider, out of $3-8.
  * A tier pick is uniform over its items that are for sale and not owned; when none is left, it pays the tier's
  * set payout instead (lootOwnedCommon or lootOwnedRare), never a shop price. Pets and pet colors are never in a tier.
  */
@@ -57,12 +61,18 @@ export function rollLoot(
   rand: () => number,
   owned: Partial<Record<CosmeticKind, string[]>>,
   config: LootConfig,
+  luck = 0,
 ): LootRoll {
   const n = Math.floor(rand() * 10000);
-  if (n < 7500) return { outcome: "dollars", dollars: 3 + Math.floor(rand() * 6) };
-  if (n < 9300) return { outcome: "dollars", dollars: 10 + Math.floor(rand() * 16) };
-  if (n < 9700) return { outcome: "dollars", dollars: 50 };
-  const tier: LootTier = n < 9950 ? "common" : "rare";
+  const good = GOOD_BANDS.map((w) => (w * (100 + luck)) / 100);
+  const edges: number[] = [];
+  let edge = 10000 - good.reduce((a, b) => a + b, 0);
+  for (const w of good) edges.push((edge += w) - w); // each good band's start
+  const [two = 0, fifty = 0, common = 0, rare = 0] = edges;
+  if (n < two) return { outcome: "dollars", dollars: 3 + Math.floor(rand() * 6) };
+  if (n < fifty) return { outcome: "dollars", dollars: 10 + Math.floor(rand() * 16) };
+  if (n < common) return { outcome: "dollars", dollars: 50 };
+  const tier: LootTier = n < rare ? "common" : "rare";
   const kinds = tier === "common" ? COMMON_KINDS : RARE_KINDS;
   const full: { kind: CosmeticKind; id: string; price: number }[] = [];
   for (const kind of kinds) {

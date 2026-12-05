@@ -51,6 +51,7 @@ const config = {
   lootEveryMin: 30,
   lootWindowSec: 60,
   lootDropWaitMin: 5,
+  lootStreamerLuck: 25,
   lootOwnedCommon: 25,
   lootOwnedRare: 50,
   petPriceCommon: 30,

@@ -1214,7 +1214,9 @@ function lootCommand(room: ChannelRoom, channel: string, ev: Partial<ChatEvent>,
     // A Twitch account younger than NEW_ACCOUNT_MS rolls nothing (duels pay it nothing either).
     if (newAccounts(room, [userId], now).length) return mark("new_account", lootNewAccountText(username));
     if (!getProfile(room, userId, config)) return mark("no_fighter", noFighter(username, true, origin, channel));
-    const roll = rollLoot(Math.random, owned(room, userId), config);
+    // The broadcaster's own !loot rolls with the channel's streamer luck.
+    const luck = userId === validUserId(ev.broadcaster_user_id) ? config.lootStreamerLuck : 0;
+    const roll = rollLoot(Math.random, owned(room, userId), config, luck);
     const kind = roll.outcome === "cosmetic" ? roll.kind : "",
       id = roll.outcome === "cosmetic" ? roll.id : "",
       dollars = roll.outcome === "cosmetic" ? 0 : roll.dollars;
@@ -1257,6 +1259,7 @@ function lootCommand(room: ChannelRoom, channel: string, ev: Partial<ChatEvent>,
       kind,
       id,
       dollars: credited,
+      ...(luck ? { luck } : {}),
     });
     const label = roll.outcome === "cosmetic" ? (cosmeticItem(kind, id)?.label ?? id) : "";
     return { line: lootClaimText(username, roll, label), outcome: "" };
