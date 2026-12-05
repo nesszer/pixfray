@@ -657,7 +657,7 @@ try {
       await checkedIs(page, "#pet-mouse", true);
       await textIs(page, "#stat-dollars", "$1");
       await textHas(page, "#pet-note", /you own 1, you have \$1/);
-      await countIs(page, "#items-petcolor input", 9, "eight pet colors and none");
+      await countIs(page, "#items-petcolor input", 12, "eleven pet colors (no Rainbow: fighters only) and none");
       await page.evaluate(() => scrollTo(0, 0));
       await page.screenshot({ path: shots + "/viewer-pets-" + s.name + ".png", fullPage: true });
       await page.locator("#tab-fighter").click();

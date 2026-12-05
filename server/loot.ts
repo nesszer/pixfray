@@ -51,10 +51,10 @@ export const lootOpenText = (windowSec: number): string =>
 
 // The good bands in 10000ths, after $3-8 (which takes the rest): $10-25, $50, a loot-only item, a common cosmetic, a
 // rare one.
-const GOOD_BANDS = [1800, 400, 50, 250, 50];
+const GOOD_BANDS = [1800, 400, 100, 250, 50];
 
 /**
- * One roll. Odds in 10000ths: 74.5% $3-8, 18% $10-25, 4% $50, 0.5% a loot-only item, 2.5% a common cosmetic, 0.5% a
+ * One roll. Odds in 10000ths: 74% $3-8, 18% $10-25, 4% $50, 1% a loot-only item, 2.5% a common cosmetic, 0.5% a
  * rare one. luck (0 to 100, the channel's lootStreamerLuck for its broadcaster) makes each good band that many percent
  * wider, out of $3-8. A common or rare pick is uniform over the tier's items that are for sale and not owned; a loot pick
  * over the loot-only items not owned (price 0: never sold). When none is left, it pays the tier's set payout instead

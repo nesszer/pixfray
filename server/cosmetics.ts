@@ -42,11 +42,15 @@ const COLORS: CosmeticItem[] = [
   { id: "ghost", label: "Ghost" },
   { id: "shadow", label: "Shadow" },
   { id: "negative", label: "Negative" },
+  { id: "ice", label: "Ice" },
+  { id: "toxic", label: "Toxic" },
+  { id: "rose", label: "Rose" },
+  { id: "rainbow", label: "Rainbow", loot: true },
 ];
 
 export const COSMETICS: Record<CosmeticKind, CosmeticItem[]> = {
   recolor: COLORS,
-  petcolor: COLORS,
+  petcolor: COLORS.filter((x) => !x.loot), // Rainbow is for fighters only
   accessory: [
     { id: "glasses", label: "Glasses" },
     { id: "shades", label: "Shades" },
@@ -54,6 +58,10 @@ export const COSMETICS: Record<CosmeticKind, CosmeticItem[]> = {
     { id: "bowtie", label: "Bow tie" },
     { id: "scarf", label: "Scarf" },
     { id: "cape", label: "Cape" },
+    { id: "eyepatch", label: "Eyepatch" },
+    { id: "mustache", label: "Mustache" },
+    { id: "chain", label: "Gold chain" },
+    { id: "wings", label: "Wings", loot: true },
   ],
   trail: [
     { id: "sparkles", label: "Sparkles" },
@@ -62,11 +70,19 @@ export const COSMETICS: Record<CosmeticKind, CosmeticItem[]> = {
     { id: "bubbles", label: "Bubbles" },
     { id: "stars", label: "Stars" },
     { id: "notes", label: "Music notes" },
+    { id: "snow", label: "Snowflakes" },
+    { id: "leaves", label: "Leaves" },
+    { id: "pixels", label: "Pixels" },
+    { id: "coins", label: "Gold coins", loot: true },
   ],
   effect: [
     { id: "confetti", label: "Confetti" },
     { id: "fireworks", label: "Fireworks" },
     { id: "banner", label: "Victory banner" },
+    { id: "balloons", label: "Balloons" },
+    { id: "lightning", label: "Lightning" },
+    { id: "coinshower", label: "Coin shower", loot: true },
+    { id: "chest", label: "Treasure chest", loot: true },
   ],
   taunt: [
     { id: "gg", label: "GG!" },

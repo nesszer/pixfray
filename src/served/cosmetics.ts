@@ -47,8 +47,18 @@ const RECOLORS: Record<string, string> = {
   ghost: "grayscale(1) brightness(1.7) opacity(.72)",
   shadow: "grayscale(.6) brightness(.38)",
   negative: "invert(1) hue-rotate(180deg)",
+  ice: "sepia(1) saturate(1.6) hue-rotate(160deg) brightness(1.3)",
+  toxic: "sepia(1) saturate(8) hue-rotate(45deg) brightness(1.15)",
+  rose: "sepia(1) saturate(2.6) hue-rotate(295deg) brightness(1.12)",
+  rainbow: "sepia(1) saturate(4) brightness(1.05)", // the hue turns with the clock (recolorFilter)
 };
-export const recolorFilter = (id: string) => RECOLORS[id] || "";
+// Rainbow steps through RAINBOW_STEPS hues, one every RAINBOW_STEP_MS, so recoloredFrame caches a few frames, not one per tick.
+const RAINBOW_STEPS = 12,
+  RAINBOW_STEP_MS = 140;
+export const recolorFilter = (id: string, now = Date.now()) =>
+  id === "rainbow"
+    ? `${RECOLORS.rainbow} hue-rotate(${(Math.floor(now / RAINBOW_STEP_MS) % RAINBOW_STEPS) * (360 / RAINBOW_STEPS)}deg)`
+    : RECOLORS[id] || "";
 // One sprite frame with a recolor (and the overlay's hit flash, if any) baked in, cached (pixels.ts filtered says why).
 const recolored = perSource<HTMLCanvasElement | OffscreenCanvas | null>();
 export function recoloredFrame(image: CanvasImageSource, frame: Frame, id: string, extra = "") {
@@ -61,8 +71,8 @@ export function recoloredFrame(image: CanvasImageSource, frame: Frame, id: strin
 }
 
 // ---------- accessories ----------
-// Drawn in the sprite's own box, facing right; callers mirror for left. The cape is behind the body (layer "back"),
-// the rest in front. Placement follows the head found by hats.ts: x0 and hw are its left edge and width.
+// Drawn in the sprite's own box, facing right; callers mirror for left. The cape and wings are behind the body (layer
+// "back", BACK), the rest in front. Placement follows the head found by hats.ts: x0 and hw are its left edge and width.
 type Wear = { x0: number; hw: number; cx: number; eyeY: number; neckY: number; line: number; bottom: number };
 type Sway = { t: number; moving: boolean };
 type Wearing = { headHint?: Head | null | undefined; layer?: string; t?: number; moving?: boolean };
@@ -172,7 +182,105 @@ const ACCESSORIES: Record<string, (ctx: Ctx, w: Wear, s: Sway) => void> = {
     ctx.fillStyle = "#f2c94c";
     dot(ctx, cx - hw * 0.08, neckY, hw * 0.06); // the clasp
   },
+  eyepatch(ctx, { x0, hw, eyeY, line }) {
+    const ex = x0 + hw * 0.82,
+      r = hw * 0.13;
+    ctx.strokeStyle = "#111318";
+    ctx.lineWidth = line * 0.8;
+    ctx.beginPath();
+    ctx.moveTo(x0 + hw * 0.04, eyeY - hw * 0.3);
+    ctx.lineTo(ex + r * 0.9, eyeY - r * 0.9);
+    ctx.stroke(); // the strap, across the forehead
+    ctx.fillStyle = "#111318";
+    ctx.beginPath();
+    ctx.ellipse(ex, eyeY, r * 1.05, r * 0.95, 0.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,.18)";
+    dot(ctx, ex - r * 0.35, eyeY - r * 0.35, r * 0.25);
+  },
+  mustache(ctx, { hw, cx, eyeY }) {
+    const mx = cx + hw * 0.18,
+      my = eyeY + hw * 0.33,
+      w = hw * 0.2,
+      t = hw * 0.07;
+    ctx.fillStyle = "#3b2414";
+    for (const s of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(mx, my - t * 0.6);
+      ctx.quadraticCurveTo(mx + s * w * 0.6, my - t * 1.3, mx + s * w, my - t * 0.2);
+      ctx.quadraticCurveTo(mx + s * w * 1.25, my - t * 1.1, mx + s * w * 1.1, my - t * 1.6); // the curl
+      ctx.quadraticCurveTo(mx + s * w * 1.45, my - t * 0.4, mx + s * w * 0.95, my + t * 0.45);
+      ctx.quadraticCurveTo(mx + s * w * 0.45, my + t * 0.7, mx, my + t * 0.2);
+      ctx.closePath();
+      ctx.fill();
+    }
+  },
+  chain(ctx, { hw, cx, neckY }) {
+    const ax = cx - hw * 0.3,
+      bx = cx + hw * 0.36,
+      sag = hw * 0.46,
+      at = (k: number) => [
+        (1 - k) * (1 - k) * ax + 2 * k * (1 - k) * (cx + hw * 0.03) + k * k * bx,
+        neckY + 2 * k * (1 - k) * sag,
+      ];
+    const n = 11;
+    for (let i = 0; i <= n; i++) {
+      const [px = 0, py = 0] = at(i / n);
+      ctx.fillStyle = i % 2 ? "#b7791f" : "#f6c945";
+      dot(ctx, px, py, hw * 0.045);
+    }
+    const [mx = 0, my = 0] = at(0.5),
+      r = hw * 0.1;
+    ctx.fillStyle = "#b7791f";
+    dot(ctx, mx, my + r * 0.9, r * 1.15);
+    ctx.fillStyle = "#f6c945";
+    dot(ctx, mx, my + r * 0.9, r * 0.85);
+    ctx.fillStyle = "#fff7d6";
+    dot(ctx, mx - r * 0.3, my + r * 0.6, r * 0.25);
+  },
+  // Behind the body like the cape: two wings at the shoulders, beating faster while walking.
+  wings(ctx, { hw, cx, neckY }, { t, moving }) {
+    const sx = cx - hw * 0.1,
+      sy = neckY + hw * 0.2,
+      span = hw * 1.2,
+      beat = Math.sin(t / (moving ? 90 : 220)) * (moving ? 0.3 : 0.1);
+    // the far wing first, darker, a little higher and further up
+    for (const [dx, dy, tilt, fill] of [
+      [hw * 0.22, -hw * 0.1, 0.3, "#d8d2bd"],
+      [0, 0, 0, "#fdfcf5"],
+    ] satisfies [number, number, number, string][]) {
+      ctx.save();
+      ctx.translate(sx + dx, sy + dy);
+      ctx.rotate(beat + tilt);
+      ctx.fillStyle = fill;
+      ctx.strokeStyle = "#c99a2e";
+      ctx.lineWidth = Math.max(1, hw * 0.03);
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.quadraticCurveTo(-span * 0.2, -span * 0.95, -span, -span * 0.95); // the top edge, out to the tip
+      ctx.quadraticCurveTo(-span * 0.95, -span * 0.6, -span * 0.82, -span * 0.52); // feather scallops back in
+      ctx.quadraticCurveTo(-span * 0.85, -span * 0.25, -span * 0.62, -span * 0.25);
+      ctx.quadraticCurveTo(-span * 0.62, 0, -span * 0.4, -span * 0.04);
+      ctx.quadraticCurveTo(-span * 0.3, span * 0.15, 0, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath(); // the feather lines
+      for (const [ex, ey] of [
+        [-0.82, -0.52],
+        [-0.62, -0.25],
+        [-0.4, -0.04],
+      ] satisfies [number, number][]) {
+        ctx.moveTo(span * ex, span * ey);
+        ctx.lineTo(-span * 0.12, -span * 0.3);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+  },
 };
+// The accessories drawn behind the body (layer "back"); the rest are drawn in front.
+const BACK = new Set(["cape", "wings"]);
 export function drawAccessory(
   ctx: Ctx,
   id: string,
@@ -185,7 +293,7 @@ export function drawAccessory(
   { headHint = null, layer = "front", t = 0, moving = false }: Wearing = {},
 ) {
   const draw = ACCESSORIES[id];
-  if (!draw || !image || !frame || (id === "cape") !== (layer === "back")) return;
+  if (!draw || !image || !frame || BACK.has(id) !== (layer === "back")) return;
   const head = headFor(image, frame, headHint);
   const x0 = dx + head.left * dw,
     hw = Math.max(4, (head.right - head.left) * dw),
@@ -257,7 +365,74 @@ const TRAILS: Record<string, TrailKind> = {
       ctx.stroke();
     },
   },
+  snow: {
+    vy: 0.18,
+    sway: true,
+    draw(ctx, r, _k, seed) {
+      ctx.strokeStyle = "#e0f2fe";
+      ctx.lineWidth = Math.max(1, r * 0.22);
+      ctx.rotate(seed);
+      ctx.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const a = (i * Math.PI) / 3,
+          c = Math.cos(a),
+          s = Math.sin(a);
+        ctx.moveTo(0, 0);
+        ctx.lineTo(c * r * 1.15, s * r * 1.15);
+        // a small V near each tip
+        ctx.moveTo(c * r * 0.7 + s * r * 0.3, s * r * 0.7 - c * r * 0.3);
+        ctx.lineTo(c * r * 0.85, s * r * 0.85);
+        ctx.lineTo(c * r * 0.7 - s * r * 0.3, s * r * 0.7 + c * r * 0.3);
+      }
+      ctx.stroke();
+    },
+  },
+  leaves: {
+    vy: 0.22,
+    sway: true,
+    draw(ctx, r, _k, seed, age) {
+      ctx.rotate(seed + age / 260);
+      ctx.fillStyle = LEAF_COLORS[seed % LEAF_COLORS.length]!; // the index wraps inside the list
+      ctx.beginPath();
+      ctx.moveTo(-r * 1.5, 0);
+      ctx.quadraticCurveTo(0, -r * 1.2, r * 1.5, 0);
+      ctx.quadraticCurveTo(0, r * 1.2, -r * 1.5, 0);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(60,30,5,.55)";
+      ctx.lineWidth = Math.max(1, r * 0.14);
+      ctx.beginPath();
+      ctx.moveTo(-r * 1.7, 0);
+      ctx.lineTo(r * 1.2, 0);
+      ctx.stroke();
+    },
+  },
+  pixels: {
+    draw(ctx, r, k, seed) {
+      const s = Math.max(3, Math.round(r * 1.8 * (1 - k * 0.4)));
+      ctx.fillStyle = CONFETTI[seed % CONFETTI.length]!; // the index wraps inside the list
+      ctx.fillRect(-s / 2, -s / 2, s, s);
+    },
+  },
+  coins: {
+    vy: 0.3,
+    draw(ctx, r, _k, seed, age) {
+      coin(ctx, r * 1.3, Math.cos(age / 80 + seed));
+    },
+  },
 };
+const LEAF_COLORS = ["#f59e0b", "#ea580c", "#ef4444", "#eab308"];
+// A gold coin at the origin, turned: spin is its width as a cosine (1 face on, 0 edge on).
+function coin(ctx: Ctx, r: number, spin: number) {
+  ctx.save();
+  ctx.scale(Math.max(0.12, Math.abs(spin)), 1);
+  ctx.fillStyle = "#b7791f";
+  dot(ctx, 0, 0, r);
+  ctx.fillStyle = "#f6c945";
+  dot(ctx, 0, 0, r * 0.78);
+  ctx.fillStyle = "#fff3b0";
+  ctx.fillRect(-r * 0.4, -r * 0.5, r * 0.22, r * 0.5);
+  ctx.restore();
+}
 export function createTrail(limit = 400) {
   const parts: TrailPart[] = [];
   const last = new Map<string, number>();
@@ -443,7 +618,164 @@ const WIN_EFFECTS: Record<string, (ctx: Ctx, w: Win) => void> = {
       ctx.restore();
     }
   },
+  balloons(ctx, { x, groundY, size, seed, sec, fade }) {
+    for (let i = 0; i < 8; i++) {
+      const t = sec - i * 0.1;
+      if (t <= 0) continue;
+      const r = size * (0.1 + rnd(seed, i + 20) * 0.03),
+        bx = x + (rnd(seed, i) - 0.5) * size * 1.7 + Math.sin(sec * 2.2 + i) * size * 0.05,
+        by = groundY - size * 0.45 - t * size * (0.55 + rnd(seed, i + 40) * 0.35);
+      ctx.globalAlpha = fade;
+      ctx.strokeStyle = "rgba(230,230,235,.8)";
+      ctx.lineWidth = Math.max(1, size * 0.008);
+      ctx.beginPath();
+      ctx.moveTo(bx, by + r * 1.2);
+      ctx.quadraticCurveTo(bx + Math.sin(sec * 4 + i) * r * 0.6, by + r * 2, bx, by + r * 2.9);
+      ctx.stroke(); // the string
+      ctx.fillStyle = CONFETTI[i % CONFETTI.length]!; // the index wraps inside the list
+      ctx.beginPath();
+      ctx.ellipse(bx, by, r, r * 1.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(bx - r * 0.2, by + r * 1.3);
+      ctx.lineTo(bx + r * 0.2, by + r * 1.3);
+      ctx.lineTo(bx, by + r * 1.1);
+      ctx.fill(); // the knot
+      ctx.fillStyle = "rgba(255,255,255,.45)";
+      ctx.beginPath();
+      ctx.ellipse(bx - r * 0.38, by - r * 0.45, r * 0.18, r * 0.32, 0.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  },
+  // Two strikes beside the winner, each a jagged bolt with a glow, then sparks where it hit.
+  lightning(ctx, { x, groundY, size, k, seed, fade }) {
+    for (const [s, at] of [
+      [0, 0.06],
+      [1, 0.3],
+    ] satisfies [number, number][]) {
+      const local = (k - at) / 0.12;
+      if (local < 0) continue;
+      const bx = x + (s ? -1 : 1) * size * 0.55,
+        top = groundY - size * 2.3;
+      if (local <= 1) {
+        const flicker = local < 0.5 || Math.sin(local * 40) > 0 ? 1 : 0.35;
+        const glow = ctx.createRadialGradient(bx, groundY - size * 0.4, 0, bx, groundY - size * 0.4, size * 1.1);
+        glow.addColorStop(0, `rgba(255,250,200,${0.45 * (1 - local) * fade})`);
+        glow.addColorStop(1, "rgba(255,250,200,0)");
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = glow;
+        ctx.fillRect(bx - size * 1.1, groundY - size * 1.5, size * 2.2, size * 1.6);
+        const pts: [number, number][] = [];
+        for (let i = 0; i <= 7; i++)
+          pts.push([
+            bx + (i && i < 7 ? (rnd(seed, s * 20 + i) - 0.5) * size * 0.4 : 0),
+            top + ((groundY - top) * i) / 7,
+          ]);
+        for (const [color, width] of [
+          ["rgba(253,224,71,.55)", size * 0.07],
+          ["#fffbe6", size * 0.025],
+        ] satisfies [string, number][]) {
+          ctx.globalAlpha = flicker * fade;
+          ctx.strokeStyle = color;
+          ctx.lineWidth = Math.max(1.5, width);
+          ctx.beginPath();
+          for (const [px, py] of pts) ctx.lineTo(px, py);
+          ctx.stroke();
+        }
+      }
+      // sparks fly out from where it hit
+      const q = Math.min(1, (k - at) / 0.35);
+      if (q >= 1) continue;
+      ctx.globalAlpha = (1 - q) * fade;
+      ctx.fillStyle = "#fde047";
+      for (let i = 0; i < 10; i++) {
+        const a = Math.PI + (i / 9) * Math.PI,
+          d = size * 0.45 * q;
+        dot(
+          ctx,
+          bx + Math.cos(a) * d,
+          groundY + Math.sin(a) * d * 0.7 + q * q * size * 0.3,
+          Math.max(1.2, size * 0.02),
+        );
+      }
+    }
+  },
+  // Coins rain down around the winner, bounce once and settle.
+  coinshower(ctx, { x, groundY, size, seed, sec, fade }) {
+    const g = size * 6;
+    for (let i = 0; i < 34; i++) {
+      const t = sec - rnd(seed, i + 70) * 1.1;
+      if (t <= 0) continue;
+      const cx = x + (rnd(seed, i) - 0.5) * size * 2.2,
+        y0 = groundY - size * (1.6 + rnd(seed, i + 35) * 0.9),
+        rest = groundY - size * 0.05,
+        hit = Math.sqrt((2 * (rest - y0)) / g); // when it reaches the ground
+      let y = y0 + (g * t * t) / 2;
+      if (t > hit) {
+        const b = t - hit,
+          up = g * hit * 0.3; // a third of the speed on the bounce
+        y = Math.min(rest, rest - up * b + (g * b * b) / 2);
+      }
+      ctx.globalAlpha = fade;
+      ctx.save();
+      ctx.translate(cx, y);
+      coin(ctx, size * 0.055, y >= rest ? 1 : Math.cos(sec * 9 + i));
+      ctx.restore();
+    }
+  },
+  // A chest pops up beside the winner, its lid flies open and gold and gems spill out.
+  chest(ctx, { x, groundY, size, k, seed, sec, fade }) {
+    const pop = Math.min(1, k / 0.07),
+      w = size * 0.5 * pop,
+      hgt = size * 0.3 * pop,
+      cx = x + size * 0.7,
+      lid = Math.min(1, Math.max(0, (k - 0.1) / 0.06)) * 1.25;
+    if (pop <= 0) return;
+    ctx.globalAlpha = fade;
+    if (lid > 0) {
+      const glow = ctx.createRadialGradient(cx, groundY - hgt, 0, cx, groundY - hgt, size * 0.8);
+      glow.addColorStop(0, `rgba(255,220,120,${0.55 * fade})`);
+      glow.addColorStop(1, "rgba(255,220,120,0)");
+      ctx.fillStyle = glow;
+      ctx.fillRect(cx - size * 0.8, groundY - hgt - size * 0.8, size * 1.6, size * 1.1);
+    }
+    ctx.fillStyle = "#7c3f12";
+    ctx.fillRect(cx - w / 2, groundY - hgt, w, hgt); // the body
+    ctx.fillStyle = "#f6c945";
+    for (const f of [0.18, 0.82]) ctx.fillRect(cx - w / 2 + w * f - w * 0.04, groundY - hgt, w * 0.08, hgt);
+    ctx.fillRect(cx - w * 0.06, groundY - hgt * 0.8, w * 0.12, hgt * 0.3); // the lock
+    ctx.save();
+    ctx.translate(cx + w / 2, groundY - hgt); // the lid, hinged on the side away from the winner
+    ctx.rotate(lid);
+    ctx.fillStyle = "#93501c";
+    ctx.beginPath();
+    ctx.roundRect(-w, -hgt * 0.45, w, hgt * 0.45, [hgt * 0.3, hgt * 0.3, 0, 0]);
+    ctx.fill();
+    ctx.fillStyle = "#f6c945";
+    for (const f of [0.18, 0.82]) ctx.fillRect(-w + w * f - w * 0.04, -hgt * 0.45, w * 0.08, hgt * 0.45);
+    ctx.restore();
+    if (lid <= 0) return;
+    const out = sec - 0.48; // seconds since the lid opened
+    for (let i = 0; i < 16; i++) {
+      const t = out - (i % 5) * 0.12;
+      if (t <= 0) continue;
+      const vx = (rnd(seed, i) - 0.5) * size * 1.4,
+        vy = -size * (1.6 + rnd(seed, i + 30) * 0.8),
+        px = cx + vx * t,
+        py = groundY - hgt + vy * t + size * 2.4 * t * t;
+      if (py > groundY) continue;
+      ctx.save();
+      ctx.translate(px, py);
+      if (i % 3) coin(ctx, size * 0.05, Math.cos(sec * 8 + i));
+      else {
+        ctx.rotate(sec * 3 + i);
+        star(ctx, 4, size * 0.06, 0.55, GEMS[i % GEMS.length]!); // the index wraps inside the list
+      }
+      ctx.restore();
+    }
+  },
 };
+const GEMS = ["#60a5fa", "#f472b6", "#34d399"];
 export function drawWinEffect(ctx: Ctx, id: string, x: number, groundY: number, size: number, k: number, seed = 1) {
   const draw = WIN_EFFECTS[id];
   if (!draw || !(k >= 0 && k <= 1)) return;
@@ -455,7 +787,7 @@ export function drawWinEffect(ctx: Ctx, id: string, x: number, groundY: number, 
 // The ids of each kind, in the server's order (server/cosmetics.ts; tests/cosmetics.test.ts).
 export const COSMETIC_IDS = {
   recolor: Object.keys(RECOLORS),
-  petcolor: Object.keys(RECOLORS),
+  petcolor: Object.keys(RECOLORS).filter((id) => id !== "rainbow"), // Rainbow is for fighters only
   accessory: Object.keys(ACCESSORIES),
   trail: Object.keys(TRAILS),
   effect: Object.keys(WIN_EFFECTS),

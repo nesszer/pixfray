@@ -34,19 +34,19 @@ function lcg(seed: number) {
 }
 const all = (kinds: CosmeticKind[]) => Object.fromEntries(kinds.map((k) => [k, COSMETICS[k].map((x) => x.id)]));
 
-test("rollLoot bands: 74.5 percent $3-8, 18 percent $10-25, 4 percent $50, then the loot-only, common and rare cosmetics", () => {
+test("rollLoot bands: 74 percent $3-8, 18 percent $10-25, 4 percent $50, then the loot-only, common and rare cosmetics", () => {
   const dollars = (n: number) => rollLoot(at(n), {}, PRICES);
-  for (const n of [0, 7449]) {
+  for (const n of [0, 7399]) {
     const r = dollars(n);
     assert.equal(r.outcome, "dollars");
     assert.ok(r.outcome === "dollars" && r.dollars >= 3 && r.dollars <= 8, "band 1 at " + n);
   }
-  for (const n of [7450, 9249]) {
+  for (const n of [7400, 9199]) {
     const r = dollars(n);
     assert.ok(r.outcome === "dollars" && r.dollars >= 10 && r.dollars <= 25, "band 2 at " + n);
   }
-  for (const n of [9250, 9649]) assert.deepEqual(dollars(n), { outcome: "dollars", dollars: 50 }, "band 3 at " + n);
-  for (const n of [9650, 9699]) {
+  for (const n of [9200, 9599]) assert.deepEqual(dollars(n), { outcome: "dollars", dollars: 50 }, "band 3 at " + n);
+  for (const n of [9600, 9699]) {
     const r = dollars(n);
     assert.ok(r.outcome === "cosmetic" && r.tier === "loot" && r.price === 0, "loot-only at " + n);
   }
@@ -63,12 +63,12 @@ test("rollLoot band endpoints: $3 and $8 in band 1, $10 and $25 in band 2", () =
   const roll = (n: number, rest: number) => rollLoot(at(n, rest), {}, PRICES);
   assert.deepEqual(roll(0, 0), { outcome: "dollars", dollars: 3 });
   assert.deepEqual(roll(0, 0.9999), { outcome: "dollars", dollars: 8 });
-  assert.deepEqual(roll(7450, 0), { outcome: "dollars", dollars: 10 });
-  assert.deepEqual(roll(7450, 0.9999), { outcome: "dollars", dollars: 25 });
-  assert.deepEqual(roll(9249, 0.9999), { outcome: "dollars", dollars: 25 });
+  assert.deepEqual(roll(7400, 0), { outcome: "dollars", dollars: 10 });
+  assert.deepEqual(roll(7400, 0.9999), { outcome: "dollars", dollars: 25 });
+  assert.deepEqual(roll(9199, 0.9999), { outcome: "dollars", dollars: 25 });
 });
 
-test("rollLoot frequencies over all 10000 bands: 7450, 1800, 400, 50, 250 and 50", () => {
+test("rollLoot frequencies over all 10000 bands: 7400, 1800, 400, 100, 250 and 50", () => {
   const counts = { band1: 0, band2: 0, band3: 0, loot: 0, common: 0, rare: 0 };
   for (let n = 0; n < 10000; n++) {
     const r = rollLoot(at(n), {}, PRICES);
@@ -77,10 +77,10 @@ test("rollLoot frequencies over all 10000 bands: 7450, 1800, 400, 50, 250 and 50
     else if (r.dollars <= 25) counts.band2 += 1;
     else counts.band3 += 1;
   }
-  assert.deepEqual(counts, { band1: 7450, band2: 1800, band3: 400, loot: 50, common: 250, rare: 50 });
+  assert.deepEqual(counts, { band1: 7400, band2: 1800, band3: 400, loot: 100, common: 250, rare: 50 });
 });
 
-test("rollLoot luck: 25 widens each good band by a quarter (6813, 2250, 500, 62, 313, 62); 100 doubles them; 0 is the default", () => {
+test("rollLoot luck: 25 widens each good band by a quarter (6750, 2250, 500, 125, 313, 62); 100 doubles them; 0 is the default", () => {
   const count = (luck: number) => {
     const c = { band1: 0, band2: 0, band3: 0, loot: 0, common: 0, rare: 0 };
     for (let n = 0; n < 10000; n++) {
@@ -92,9 +92,9 @@ test("rollLoot luck: 25 widens each good band by a quarter (6813, 2250, 500, 62,
     }
     return c;
   };
-  assert.deepEqual(count(0), { band1: 7450, band2: 1800, band3: 400, loot: 50, common: 250, rare: 50 });
-  assert.deepEqual(count(25), { band1: 6813, band2: 2250, band3: 500, loot: 62, common: 313, rare: 62 });
-  assert.deepEqual(count(100), { band1: 4900, band2: 3600, band3: 800, loot: 100, common: 500, rare: 100 });
+  assert.deepEqual(count(0), { band1: 7400, band2: 1800, band3: 400, loot: 100, common: 250, rare: 50 });
+  assert.deepEqual(count(25), { band1: 6750, band2: 2250, band3: 500, loot: 125, common: 313, rare: 62 });
+  assert.deepEqual(count(100), { band1: 4800, band2: 3600, band3: 800, loot: 200, common: 500, rare: 100 });
 });
 
 test("rollLoot owned: a fully owned tier pays the tier's set payout, whatever the shop prices", () => {
@@ -129,17 +129,26 @@ test("rollLoot owned: a fully owned tier pays the tier's set payout, whatever th
 
 test("rollLoot loot-only band: only the loot-only items, any shop price; all owned pays lootOwnedRare", () => {
   const lootIds = (kind: CosmeticKind) => COSMETICS[kind].filter((x) => x.loot).map((x) => x.id);
-  assert.deepEqual(lootIds("title"), ["goblin", "hunter", "chaser", "grab"]);
-  assert.deepEqual(lootIds("taunt"), ["box", "finders", "lootskill"]);
+  const LOOT = {
+    recolor: ["rainbow"],
+    accessory: ["wings"],
+    trail: ["coins"],
+    effect: ["coinshower", "chest"],
+    taunt: ["box", "finders", "lootskill"],
+    title: ["goblin", "hunter", "chaser", "grab"],
+  };
+  for (const kind of Object.keys(COSMETICS) as CosmeticKind[])
+    assert.deepEqual(lootIds(kind), LOOT[kind as keyof typeof LOOT] ?? [], kind);
+  assert.ok(!COSMETICS.petcolor.some((x) => x.id === "rainbow"), "Rainbow is not a pet color");
   const won = new Set<string>();
-  for (const rest of [0, 0.15, 0.3, 0.45, 0.6, 0.75, 0.9, 0.9999]) {
-    const r = rollLoot(at(9650, rest), {}, { lootOwnedCommon: 25, lootOwnedRare: 50 }); // no shop prices at all
+  for (let i = 0; i < 12; i++) {
+    const r = rollLoot(at(9600, (i + 0.5) / 12), {}, { lootOwnedCommon: 25, lootOwnedRare: 50 }); // no shop prices
     assert.ok(r.outcome === "cosmetic" && r.tier === "loot" && r.price === 0, JSON.stringify(r));
     if (r.outcome === "cosmetic") won.add(r.kind + ":" + r.id);
   }
-  assert.equal(won.size, 7, "every loot-only item can come up: " + [...won].join(" "));
+  assert.equal(won.size, 12, "every loot-only item can come up: " + [...won].join(" "));
   // one left: that one
-  const allButGrab = { title: ["goblin", "hunter", "chaser"], taunt: lootIds("taunt") };
+  const allButGrab = { ...LOOT, title: ["goblin", "hunter", "chaser"] };
   assert.deepEqual(rollLoot(at(9699, 0.9999), allButGrab, PRICES), {
     outcome: "cosmetic",
     kind: "title",
@@ -147,8 +156,7 @@ test("rollLoot loot-only band: only the loot-only items, any shop price; all own
     tier: "loot",
     price: 0,
   });
-  const allLoot = { title: lootIds("title"), taunt: lootIds("taunt") };
-  assert.deepEqual(rollLoot(at(9650), allLoot, { ...PRICES, lootOwnedRare: 70 }), {
+  assert.deepEqual(rollLoot(at(9600), LOOT, { ...PRICES, lootOwnedRare: 70 }), {
     outcome: "owned_all",
     dollars: 70,
     tier: "loot",
@@ -261,6 +269,14 @@ test("lootClaimText: the reply names the prize; a fully owned tier says why it p
       "Found this in a box.",
     ),
     '@ann grabbed the loot-only "Found this in a box." taunt from the loot drop!',
+  );
+  assert.equal(
+    lootClaimText(
+      "ann",
+      { outcome: "cosmetic", kind: "effect", id: "chest", tier: "loot", price: 0 },
+      "Treasure chest",
+    ),
+    "@ann grabbed the loot-only Treasure chest win effect from the loot drop!",
   );
   assert.equal(
     lootClaimText("ann", { outcome: "owned_all", dollars: 50, tier: "loot" }, ""),
