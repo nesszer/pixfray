@@ -346,8 +346,11 @@ Bot replies and status (room table `bot_status`, one row):
   (counted as a sent or dropped reply); if a chat command notices the expiry first, the line goes
   before that command's reply.
 - Once the stream has played a duel (its `revealAt`: the replay plus the stream delay), the bot posts the
-  result: "a beat b! a 1012 Elo (+12, +$5), b 988 Elo (-12, +$3)." (the dollars each got, from duel.payout, left out for a fighter paid nothing; an unrated duel that paid lists them after its note, as "a +$2, b +$1." Then "a beat b on HP" or "in sudden death" when it went
-  to time, and ", flawless" when a took no damage.) The overlay shows no winner banner, so this line is the announcement.
+  result: "a beat b! a 1012 Elo (+12, +$5), b 988 Elo (-12, +$3)." (the dollars each got, from duel.payout, left out for a fighter paid nothing; an unrated duel that paid lists them after its note, as "a +$2, b +$1." The opening names the duel's most notable moment, the first that applies: "a beat b in sudden death!", "a came back from 16 HP
+  to beat b!" (a trailed by half a health bar or more; duel.play.behindHp), "a countered b for the knockout!", "a knocked out b in one
+  blow!", "a finished b with a critical hit!", "a beat b without taking a hit!", "a beat b with just 4 HP left!" (10% or less),
+  "a beat b on HP!", else "a beat b!". "Upset! " goes in front when a ranked winner was 100+ Elo below the loser. A quick duel
+  stores what this needs in duel.play when it settles.) The overlay shows no winner banner, so this line is the announcement.
   The snapshot's `chat.bot` is true on such a channel. The room alarm wakes for it and posts each
   result once (`bot_reminder.results_through`). A result line the cap holds back, or whose Helix call
   failed, stays due and is retried every 5 s in reveal order until it is 2 minutes past `revealAt`, then

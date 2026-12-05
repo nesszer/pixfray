@@ -1585,6 +1585,8 @@ test("chat bot reminder: off by default; on, it posts the !fray line as the bot 
 // Loot drops in the room (server/loot.ts, room-bot.ts): !drop opens a window, !loot rolls once per fighter, the summary
 // and the timed drop post as the bot. Twitch is fake (fakeTwitch); the live state comes from devLive.
 const LOOT = { LOOT_CHANNELS: '["nesszerra"]' };
+// A bot result line: it opens with the winner and one of the result line's verbs (replies.ts resultHeadline).
+const RESULT_LINE = /^(?:Upset! )?\S+ (?:beat|came back|countered|knocked out|finished) /;
 const lootOpenAt = (r: TestRoom) => Number(r.sql("SELECT closes_at FROM loot_drop WHERE id = 1")[0]!.closes_at);
 const lootRolls = (r: TestRoom) => r.sql("SELECT user_id, outcome FROM loot_roll ORDER BY user_id");
 
@@ -2054,7 +2056,8 @@ test("chat bot: after the stream has played a duel, the bot says who won, the El
   assert.equal(tw.sent.length, 1);
   // the default pay: $5 for the win, $3 for the loss
   const elo = (who: string, sign: string, pay: number) => `${who} \\d+ Elo \\(${sign}\\d+, \\+\\$${pay}\\)`;
-  const result = `^${w} beat ${l}(?: on HP| in sudden death)?(?:, flawless)?! ${elo(w, "\\+", 5)}, ${elo(l, "-", 3)}\\.$`;
+  // the opening names both fighters and the duel's moment ("came back", "in one blow", ...)
+  const result = `^(?:Upset! )?${w} [^!]*${l}[^!]*! ${elo(w, "\\+", 5)}, ${elo(l, "-", 3)}\\.$`;
   assert.match(tw.sent[0].message, new RegExp(result));
   await r.alarm();
   assert.equal(tw.sent.length, 1, "said once");
@@ -2073,7 +2076,7 @@ test("chat bot: a result line survives a full reply cap, a Twitch outage, a miss
     r.rested();
     if (shown) reveal();
   };
-  const results = () => tw.sent.filter((m) => / beat /.test(m.message)).length;
+  const results = () => tw.sent.filter((m) => RESULT_LINE.test(m.message)).length;
   // A viewer spamming commands fills only the command share of the cap; the result still goes out.
   await duel({ shown: false });
   for (let i = 0; i < 20; i++) await r.say("u3", "cara", "!elo");
@@ -2098,7 +2101,7 @@ test("chat bot: a result line survives a full reply cap, a Twitch outage, a miss
   const before = tw.sent.length;
   await r.say("u3", "cara", "!look");
   assert.equal(results(), 3);
-  assert.match(tw.sent[before].message, / beat /);
+  assert.match(tw.sent[before].message, RESULT_LINE);
   // An error inside the alarm is logged and the next alarm is still set.
   const real = r.postReminder;
   r.postReminder = async () => {

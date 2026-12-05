@@ -168,6 +168,9 @@ export type Duel = {
   payout?: Record<string, number>;
   /** How a quick duel ended when not by knockout: "hp" or "sudden_death". */
   decision?: string;
+  /** How a quick duel played out, for the chat result line (settleQuickDuel): the swings rolled, the last one's outcome,
+   * oneBlow when the loser took a single blow, and behindHp, the winner's HP when they trailed by half their health or more. */
+  play?: { swings: number; finish: Swing["outcome"]; oneBlow?: true; behindHp?: number };
   /** Until this time chat keeps the result hidden (hiddenResults). */
   revealAt?: number;
 };

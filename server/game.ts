@@ -486,6 +486,8 @@ function settleQuickDuel(state: GameState, duel: Duel, rolls: unknown, now: numb
   const look = (id: string): string => player(state, id)?.defaultAbility || "strike"; // cosmetic: picks the attack effect on the overlay
   const stats = duelStats(state, duel);
   const swings: Swing[] = [];
+  // After each swing: both fighters' HP and who took the blow (for duel.play)
+  const after: { hp: Record<string, number>; target: string }[] = [];
   let attacker = duel.a,
     defender = duel.b,
     winnerId = "",
@@ -528,6 +530,7 @@ function settleQuickDuel(state: GameState, duel: Duel, rolls: unknown, now: numb
         : Math.min(left, scaledDamage(Math.round(blow[outcome] * bonus * spread), stats(dealer), stats(target)));
       duel.hp[target] = left - amount;
     }
+    after.push({ hp: { ...duel.hp }, target: amount > 0 ? target : "" });
     // beginDuel gave both fighters an hp entry
     const finisher = duel.hp[target]! <= 0;
     swings.push({
@@ -565,6 +568,19 @@ function settleQuickDuel(state: GameState, duel: Duel, rolls: unknown, now: numb
   }
   const flawless = duel.hp[winnerId] === fullHp(duel, winnerId);
   finishDuel(state, duel, winnerId, now, { decision, bonus: flawless ? QUICK_FLAWLESS_BONUS : 0 });
+  // The winner's worst moment: their HP when they trailed the loser by the most, if by half a health bar or more.
+  let gap = 0.5,
+    behindHp: number | undefined;
+  for (const s of after) {
+    const behind = s.hp[loserId]! / fullHp(duel, loserId) - s.hp[winnerId]! / fullHp(duel, winnerId);
+    if (behind >= gap) [gap, behindHp] = [behind, s.hp[winnerId]];
+  }
+  duel.play = {
+    swings: swings.length,
+    finish: swings.at(-1)!.outcome, // the loop rolls at least one swing
+    ...(after.filter((s) => s.target === loserId).length === 1 ? { oneBlow: true as const } : {}),
+    ...(behindHp === undefined ? {} : { behindHp }),
+  };
   duel.revealAt = now + replayMs(swings.length) + state.config.streamDelayMs;
   return {
     ok: true,
