@@ -1827,6 +1827,14 @@ test("loot: a loot-only item is never sold; a loot drop gives it, and then it ca
   await r.admin("giftDollars", { username: "alice", amount: 500 });
   const refused = await r.shop("u1", "title", "grab");
   assert.deepEqual([refused.status, refused.body.error], [400, "loot_only"]);
+  for (const [kind, id] of [
+    ["accessory", "wings"],
+    ["trail", "coins"],
+    ["effect", "chest"],
+    ["recolor", "rainbow"],
+  ])
+    assert.equal((await r.shop("u1", kind!, id!)).body.error, "loot_only", id);
+  assert.equal((await r.shop("u1", "petcolor", "rainbow")).body.error, "unknown_item", "Rainbow is no pet color");
   assert.equal((await r.save("u1", "alice", { title: "grab" })).body.error, "item_locked");
   await r.devLive(true);
   await r.line("u7", "modmia", "!drop", { mod: true });

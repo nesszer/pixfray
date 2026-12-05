@@ -353,12 +353,20 @@ export function addPet(
   if (pet?.url) image(pet.url).addEventListener("load", draw, { once: true });
   draw();
 }
-// A still sample of a trail or a win effect for the shop lists.
+// A still sample of a trail or a win effect for the shop lists, at the moment of the effect that shows it best.
+const SAMPLE_PHASE: Record<string, number> = {
+  fireworks: 0.42,
+  banner: 0.5,
+  balloons: 0.3,
+  lightning: 0.1,
+  coinshower: 0.32,
+  chest: 0.32,
+};
 export function addCosmeticSample(canvas: HTMLCanvasElement, kind: string, id: string) {
   const draw = () => {
     const ctx = paint(canvas);
     const { width: w, height: hgt } = canvas;
-    const phase = id === "fireworks" ? 0.42 : id === "banner" ? 0.5 : 0.12;
+    const phase = SAMPLE_PHASE[id] ?? 0.12;
     if (!cosmetics || !id) return;
     if (kind === "trail") cosmetics.drawTrailSample(ctx, id, w * 0.78, hgt * 0.78, hgt * 0.9);
     else if (kind === "effect") cosmetics.drawWinEffect(ctx, id, w / 2, hgt * 1.25, hgt * 0.42, phase, 7);
