@@ -276,7 +276,7 @@ function must(rows: Row[], name: string): Row {
 }
 
 // The duel reply names both fighters, challenger first, and never the winner: the stream shows that first.
-const FIGHT_ON = /^Fight on: (\S+) vs (\S+)! Watch the stream for the winner\.$/;
+const FIGHT_ON = /^Fight on: (\S+)(?: \(\d+\))? vs (\S+)(?: \(\d+\))?! Watch the stream for the winner\.$/;
 const nums = (rows: Row[], name: string) => {
   const r = row(rows, name);
   return r ? [r.elo, r.wins, r.losses].join("/") : "missing";
@@ -442,7 +442,7 @@ try {
       say(
         who,
         "!fray",
-        /^PixFray duels: gear up at \S+, then name your rival with !fight @name\. They answer !accept\. Again\? !rematch\. More: !checkin !wallet !ranks !look$/,
+        /^PixFray duels: !fight @name, they answer !accept\. Again\? !rematch\. Also: !checkin !wallet !ranks !look(?:, and !loot when a drop appears)?\. Gear up at \S+$/,
       ),
     );
     await step(`${who.login}: !elo`, () =>

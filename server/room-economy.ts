@@ -106,9 +106,23 @@ export function wallet(room: ChannelRoom, channel: string, userId: string) {
   const state = room.readState(channel);
   const saved = userId ? getProfile(room, userId, state.config) : null;
   const profile = saved && shownProfile(saved, hiddenResults(state, Date.now()));
-  return profile
-    ? { dollars: profile.dollars, style: profile.styleDollars, points: pointsFor(profile), streak: profile.streak }
-    : null;
+  if (!profile) return null;
+  // Rank by stored dollars among the channel's saved fighters (others' hidden payouts count, a few dollars at most).
+  const richer =
+    room.ctx.storage.sql
+      .exec<{ n: number }>(
+        "SELECT COUNT(*) AS n FROM profiles WHERE dollars > ? AND user_id <> ?",
+        profile.dollars,
+        userId,
+      )
+      .toArray()[0]?.n ?? 0;
+  return {
+    dollars: profile.dollars,
+    style: profile.styleDollars,
+    points: pointsFor(profile),
+    streak: profile.streak,
+    rank: richer + 1,
+  };
 }
 
 // !give @name amount: dollars from one saved fighter to another, only while the channel is live. Limits (config):

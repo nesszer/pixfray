@@ -32,7 +32,7 @@ The duel is rolled at once, the moment the challenge is accepted.
 
 ## What chat sees
 
-- The bot only says "Fight on: A vs B! Watch the stream for the winner."
+- The bot only says "Fight on: A (1012) vs B (988)! Watch the stream for the winner." (Elo from before the fight).
 - The overlay replays the duel in about 8-25 s, then shows the Elo change.
 - On a channel with the PixFray chat bot, the bot then announces the winner in chat.
 - `!elo`, `!ranks` and the website hold back the new numbers until the replay has played (plus the

@@ -579,7 +579,10 @@ test("bot quick duel: !fight settles it at once, but chat sees the result only a
   const r = await benchRoom(tw.env, { quick: true });
   await r.saveAll("alice", "bob");
   await r.reply("u1", "alice", "challenge", "bob");
-  assert.equal(await r.reply("u2", "bob", "accept"), "Fight on: alice vs bob! Watch the stream for the winner.");
+  assert.equal(
+    await r.reply("u2", "bob", "accept"),
+    "Fight on: alice (1000) vs bob (1000)! Watch the stream for the winner.",
+  );
   assert.equal(await r.reply("u2", "bob", "accept"), "bob, nobody has challenged you yet. Start one: !fight @name");
   // Until the overlay has played the duel (plus stream delay), every read shows the pre-fight numbers.
   const duel = r.completed();
@@ -647,7 +650,7 @@ test("bot !rematch challenges the last opponent, saved with the profile; two !re
   const nobody = "alice, you have nobody to rematch yet. Start one: !fight @name";
   assert.equal(await r.reply("u1", "alice", "rematch"), nobody);
   await r.reply("u1", "alice", "challenge", "bob");
-  assert.match(await r.reply("u2", "bob", "accept"), /^Fight on: alice vs bob!/);
+  assert.match(await r.reply("u2", "bob", "accept"), /^Fight on: alice \(\d+\) vs bob \(\d+\)!/);
   const rows = r.sql("SELECT user_id, last_opponent FROM profiles ORDER BY user_id");
   const opponents = rows.flatMap((x) => [x.user_id, x.last_opponent]);
   assert.deepEqual(opponents, ["u1", "u2", "u2", "u1", "u3", ""]);
@@ -666,8 +669,9 @@ test("bot !rematch challenges the last opponent, saved with the profile; two !re
   assert.equal(await r.reply("u2", "bob", "rematch", "cara"), named, "a name after !rematch is ignored");
   const fighting = "One of you is already fighting! Wait for the bell, then try again.";
   assert.equal(await r.reply("u3", "cara", "challenge", "alice"), fighting);
-  const started = "Fight on: bob vs alice! Watch the stream for the winner.";
-  assert.equal(await r.reply("u1", "alice", "rematch"), started, "answering !rematch with !rematch starts it");
+  // the Elo each had after their first duel
+  const started = /^Fight on: bob \(\d+\) vs alice \(\d+\)! Watch the stream for the winner\.$/;
+  assert.match(await r.reply("u1", "alice", "rematch"), started, "answering !rematch with !rematch starts it");
   clock.mock.restore();
   const logs = (await r.logs("command")).filter((x) => x.context.action !== "save");
   const reasons = logs.map((x) => x.context.reason).reverse();
@@ -680,7 +684,7 @@ test("bot !ranks, !elo, !fray and !look work even while duels are paused", async
   const r = await benchRoom();
   const alice = (action: string, target = "") => r.reply("u1", "alice", action, target);
   // Nothing follows the link: Twitch would take it into the link.
-  const helpLine = `PixFray duels: name your rival with !fight @name. They answer !accept. Again? !rematch. More: !checkin !wallet !ranks !look. Gear up at ${SITE}`;
+  const helpLine = `PixFray duels: !fight @name, they answer !accept. Again? !rematch. Also: !checkin !wallet !ranks !look. Gear up at ${SITE}`;
   assert.equal(await alice("help"), helpLine);
   assert.equal(await alice("top"), `The arena has no champions yet! Gear up at ${SITE} and win a duel.`);
   assert.equal(await alice("elo"), noFighter("alice"));
@@ -704,18 +708,18 @@ test("!checkin: once per stream while live, streaks with one free miss a week, m
   assert.deepEqual((await r.devLive(false)).body, { ok: true, live: false, streamId: "" });
   assert.equal(await say("u1", "alice"), "Check-ins open while nesszerra is live. See you next stream!");
   await r.devLive(true, "s1");
-  const first = `@alice checked in: +1 point (1-stream streak). 1 point, 1 unspent. Spend them at ${SITE}#upgrades`;
+  const first = `@alice checked in! +1 point, 1 point to spend at ${SITE}#upgrades`;
   assert.equal(await say("u1", "alice"), first);
   const again = "@alice, you already checked in this stream (1-stream streak). Come back next stream!";
   assert.equal(await say("u1", "alice"), again);
   // Alice misses s4: the free miss keeps her streak. Missing s6 too, within the week, starts it over.
   for (const [stream, who, want] of [
-    ["s2", ["u1", "alice"], "+1 point (2-stream streak). 2 points, 2 unspent."],
-    ["s3", ["u1", "alice"], "+2 points (3-stream streak, streak bonus). 4 points, 4 unspent."],
+    ["s2", ["u1", "alice"], "checked in, 2 streams in a row! +1 point, 2 points to spend at "],
+    ["s3", ["u1", "alice"], "checked in, 3 streams in a row! +2 points with a streak bonus, 4 points to spend at "],
     ["s4", ["u2", "bob"], ""],
-    ["s5", ["u1", "alice"], "+1 point (4-stream streak, free miss used). 5 points, 5 unspent."],
+    ["s5", ["u1", "alice"], "checked in, 4 streams in a row! +1 point (free miss used), 5 points to spend at "],
     ["s6", ["u2", "bob"], ""],
-    ["s7", ["u1", "alice"], "+1 point (1-stream streak). 6 points, 6 unspent."],
+    ["s7", ["u1", "alice"], "@alice checked in! +1 point, 6 points to spend at "],
   ] satisfies [string, [string, string], string][]) {
     await r.devLive(true, stream);
     const reply = await say(...who);
@@ -740,17 +744,17 @@ test("!checkin: once per stream while live, streaks with one free miss a week, m
   }
   assert.equal((await r.cfg({ checkinPoints: 0, streakBonus: false })).status, 200);
   await r.devLive(true, "s8");
-  assert.equal(await say("u1", "alice"), "@alice checked in: 2-stream streak. 6 points, all spent.");
+  assert.equal(await say("u1", "alice"), "@alice checked in, 2 streams in a row!", "no points, none to spend");
   // Long streaks give more at each milestone: +2 at 60 and +3 at 100.
   assert.equal((await r.cfg({ streakBonus: true })).status, 200);
   r.sql("UPDATE profiles SET streak = 59 WHERE user_id = 'u1'");
   await r.devLive(true, "s9");
-  const sixty = "@alice checked in: +2 points (60-stream streak, streak bonus). 8 points, all spent.";
+  const sixty = "@alice checked in, 60 streams in a row! +2 points with a streak bonus.";
   assert.equal(await say("u1", "alice"), sixty);
   r.sql("UPDATE profiles SET streak = 99 WHERE user_id = 'u1'");
   await r.devLive(true, "s10");
-  const hundred = "@alice checked in: +3 points (100-stream streak, streak bonus). 11 points, 2 unspent.";
-  assert.equal(await say("u1", "alice"), `${hundred} Spend them at ${SITE}#upgrades`);
+  const hundred = "@alice checked in, 100 streams in a row! +3 points with a streak bonus, 2 points to spend at ";
+  assert.equal(await say("u1", "alice"), `${hundred}${SITE}#upgrades`, "the link ends the line");
   assert.equal((await r.cfg({ maxStatLevel: 24 })).status, 200);
   assert.equal((await r.profile("u1")).upgrades.maxLevel, 24);
 });
@@ -785,9 +789,18 @@ test("dollars: paid once per finished duel and hidden until the stream shows it;
   assert.equal(early, "invalid_upgrades", "a save cannot spend (or reveal) a win the stream has not shown");
   const clock = t.mock.method(Date, "now", () => duel.revealAt + 1);
   assert.equal((await r.save(winId, win, point)).body.profile.stats.power, 1, "the point is spendable once shown");
-  assert.equal(await r.reply(winId, win, "wallet"), `@${win}: $5 PixFray dollars, 1 upgrade point, 0-stream streak.`);
+  assert.equal(
+    await r.reply(winId, win, "wallet"),
+    `@${win}: $5 PixFray dollars (#1 richest here), 1 upgrade point, 0-stream streak.`,
+  );
   r.advance("nesszerra", { type: "tick" }, Date.now());
   assert.deepEqual([dollars()[win], dollars()[lose]], [5, 3], "never paid twice");
+  const loseId = winId === "u1" ? "u2" : "u1";
+  assert.match(
+    await r.reply(loseId, lose, "wallet"),
+    /^@\w+: \$3 PixFray dollars \(#2 richest here\), /,
+    "the loser is second",
+  );
   clock.mock.restore();
   // A website save and a rank reset keep dollars.
   assert.equal((await r.save("u3", "cara")).body.profile.dollars, 0);
@@ -826,7 +839,10 @@ test("dollars: paid once per finished duel and hidden until the stream shows it;
   assert.deepEqual([log[0].context.reason, log[0].context.amount], ["given", 10]);
   // The dev chat (test site) answers like the bot would.
   const dev = async (text: string) => (quiet(), (await r.devChat("u3", "cara", text)).body.reply);
-  assert.equal(await dev("!wallet"), "@cara: $140 PixFray dollars, 3 upgrade points, 0-stream streak.");
+  assert.equal(
+    await dev("!wallet"),
+    "@cara: $140 PixFray dollars (#1 richest here), 3 upgrade points, 0-stream streak.",
+  );
   assert.equal(await dev("!pay @bob 5"), "@cara gave $5 to @bob. You have $135 left.");
   // A wallet at the $1,000,000 cap: a gift that wouldn't fit is refused, and nobody loses dollars.
   await r.devLive(true, "s3");
@@ -859,7 +875,7 @@ test("!checkin asks Twitch whether the channel is live, keeps the answer a minut
   assert.equal((await r.profile("u1")).bonus, 0);
   assert.equal((await r.devLive(true)).status, 404, "no pretend streams without the dev token");
   fake.helix = () => Response.json({ data: [{ id: "4242", type: "live", started_at: "2026-10-04T10:00:00Z" }] });
-  assert.ok((await say("u1", "alice")).includes("@alice checked in: +1 point"));
+  assert.ok((await say("u1", "alice")).includes("@alice checked in! +1 point"));
   assert.match(await say("u2", "bob"), /^@bob checked in/);
   const lookups = calls.filter((u) => u.includes("/helix/streams?user_login=nesszerra")).length;
   assert.equal(lookups, 3, "the failed lookup was retried once and not cached; the live answer is");
@@ -876,7 +892,7 @@ test("!checkin rides out a single Twitch 5xx: the lookup is retried once", async
     return Response.json({ data: [{ id: "4343", type: "live", started_at: "2026-10-04T10:00:00Z" }] });
   };
   await r.saveAll("alice");
-  assert.ok((await r.reply("u1", "alice", "checkin")).includes("@alice checked in: +1 point"));
+  assert.ok((await r.reply("u1", "alice", "checkin")).includes("@alice checked in! +1 point"));
   const lookups = fake.calls.filter((u) => u.includes("/helix/streams?user_login=nesszerra")).length;
   assert.equal(lookups, 2);
 });
@@ -906,13 +922,13 @@ test("dev-chat (test site only): refused without DEV_TOOLS_TOKEN; with it, a lin
   const ch = await r.devChat("b1", "testbot_a", "!challenge @testbot_b");
   assert.deepEqual([ch.status, ch.body.ok], [200, true]);
   const fight = (await r.devChat("b2", "testbot_b", "!accept")).body;
-  const fightOn = "Fight on: testbot_a vs testbot_b! Watch the stream for the winner.";
+  const fightOn = "Fight on: testbot_a (1000) vs testbot_b (1000)! Watch the stream for the winner.";
   assert.deepEqual([fight.reason, fight.reply], ["quick_duel", fightOn]);
   const fought = r.sql("SELECT wins, losses FROM profiles").filter((p) => p.wins + p.losses === 1);
   assert.equal(fought.length, 2, "Elo and records are saved");
   await r.devLive(true, "s1");
   const checked = (await r.devChat("b1", "testbot_a", "!checkin")).body;
-  assert.deepEqual([checked.reason, checked.reply.startsWith("@testbot_a checked in: +1 point")], ["checked_in", true]);
+  assert.deepEqual([checked.reason, checked.reply.startsWith("@testbot_a checked in! +1 point")], ["checked_in", true]);
 });
 
 test("account age: looked up once per fighter; a duel with an account under 7 days old is just for fun", async () => {
@@ -1391,7 +1407,10 @@ test("style dollars: buy hats, cosmetics and build slots before dollars, never p
   const profile = await r.profile("u1");
   assert.deepEqual([profile.dollars, profile.styleDollars], [11, 30]);
   const wallet = await r.reply("u1", "alice", "wallet");
-  assert.equal(wallet, "@alice: $11 PixFray dollars, $30 style dollars, 0 upgrade points, 0-stream streak.");
+  assert.equal(
+    wallet,
+    "@alice: $11 PixFray dollars (#1 richest here), $30 style dollars, 0 upgrade points, 0-stream streak.",
+  );
   assert.equal(await r.reply("u2", "bob", "wallet"), "@bob: $0 PixFray dollars, 0 upgrade points, 0-stream streak.");
   const balances = (await r.board()).map((p) => ["dollars", "styleDollars"].filter((k) => k in p));
   assert.deepEqual(balances, [[], []], "the public board shows neither balance");
@@ -1573,7 +1592,7 @@ test("chat bot reminder: off by default; on, it posts the !fray line as the bot 
   assert.equal(tw.sent.length, 1);
   assert.deepEqual([tw.sent[0].broadcaster_id, tw.sent[0].sender_id], ["owner1", "u9"]);
   const reminder =
-    /^PixFray duels: name your rival.*Again\? !rematch\. More: !checkin !wallet !ranks !look\. Gear up at https:\/\/staging\.example\/\?channel=nesszerra$/;
+    /^PixFray duels: !fight @name, they answer !accept\. Again\? !rematch\. Also: !checkin !wallet !ranks !look\. Gear up at https:\/\/staging\.example\/\?channel=nesszerra$/;
   assert.match(tw.sent[0].message, reminder);
   await r.postReminder("nesszerra", due + 30 * 60000 + 1000);
   assert.equal(tw.sent.length, 1, "not again until the next interval");
@@ -2129,7 +2148,7 @@ test("chat bot: !fight challenges, !accept accepts, and a bare !fight never acce
     1,
     "the bare !fight leaves the challenge open",
   );
-  assert.match(await r.line("u2", "bob", "!ACCEPT"), /^Fight on: alice vs bob!/);
+  assert.match(await r.line("u2", "bob", "!ACCEPT"), /^Fight on: alice \(\d+\) vs bob \(\d+\)!/);
 });
 
 test("chat bot: a bare !fight with no challenge to the viewer keeps the name prompt", async () => {
@@ -2148,7 +2167,7 @@ test("chat bot: !challenge, !duel and !top are hidden aliases, unless the channe
     "@bob, type !accept to fight alice or !decline to back out.",
     "a bare !duel with a challenge to bob names the answer",
   );
-  assert.match(await r.line("u2", "bob", "!accept"), /^Fight on: alice vs bob!/);
+  assert.match(await r.line("u2", "bob", "!accept"), /^Fight on: alice \(\d+\) vs bob \(\d+\)!/);
   assert.match(await r.line("u1", "alice", "!top"), /^Top \d: /);
   assert.match(await r.line("u1", "alice", "!elo @bob,"), /^bob: /);
   // A custom !top command wins over the alias.
@@ -2165,7 +2184,7 @@ test("!checkin does not count a win the stream has not shown yet", async () => {
   const d = r.completed();
   assert.ok(d.revealAt > Date.now());
   const [id, login] = d.winnerId === "u1" ? ["u1", "alice"] : ["u2", "bob"];
-  assert.match(await r.line(id, login, "!checkin"), / 1 point, 1 unspent\./, "the hidden win is not counted");
+  assert.match(await r.line(id, login, "!checkin"), / 1 point to spend /, "the hidden win is not counted");
 });
 
 test("debug bot: a challenge aimed at the bot is fought back, !fray spar challenges you; off without BOT_DEBUG", async () => {
@@ -2284,7 +2303,7 @@ test("!checkin test mode: answers while offline with what a check-in would give,
   const checkinTest = async () => (await r.adminView()).checkinTest;
   await r.save("u1", "alice");
   await r.devLive(true, "s1");
-  assert.match(await say("u1", "alice"), /^@alice checked in: \+1 point \(1-stream streak\)/);
+  assert.match(await say("u1", "alice"), /^@alice checked in! \+1 point/);
   await r.devLive(false);
   assert.equal(await checkinTest(), null);
   const on = (await test(true)).body.checkinTest;
@@ -2292,7 +2311,7 @@ test("!checkin test mode: answers while offline with what a check-in would give,
   assert.ok(on.until > Date.now() + 14 * 60_000 && on.until <= Date.now() + 15 * 60_000);
   assert.deepEqual(await checkinTest(), on);
   const before = await r.profile("u1");
-  const reply = "[Test, not saved] @alice would check in: +1 point (2-stream streak). 2 points, 2 unspent.";
+  const reply = "[Test, not saved] @alice would check in, 2 streams in a row! +1 point, 2 points to spend.";
   assert.equal(await say("u1", "alice"), reply, "the next stream continues the streak");
   assert.equal(await say("u1", "alice"), reply, "repeatable: nothing was saved");
   const after = await r.profile("u1");
@@ -2301,7 +2320,7 @@ test("!checkin test mode: answers while offline with what a check-in would give,
   assert.match(await say("u2", "bob"), /no fighter/, "a viewer without a fighter still hears how to get one");
   // live wins over test mode: a real check-in, saved
   await r.devLive(true, "s2");
-  assert.match(await say("u1", "alice"), /^@alice checked in: \+1 point \(2-stream streak\)/);
+  assert.match(await say("u1", "alice"), /^@alice checked in, 2 streams in a row! \+1 point/);
   await r.devLive(false);
   assert.equal((await test(false)).body.checkinTest, null);
   const closed = "Check-ins open while nesszerra is live. See you next stream!";
