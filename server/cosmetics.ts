@@ -6,8 +6,9 @@ import type { Cosmetics } from "./model.ts";
 // kind -> the profile field that wears it, and the config key with its price (every item of a kind costs the same).
 export const COSMETIC_KINDS = ["recolor", "petcolor", "accessory", "trail", "effect", "taunt", "title"] as const; // const: each kind a literal
 export type CosmeticKind = (typeof COSMETIC_KINDS)[number];
-/** One item of a kind: its id (stored on the profile) and the label the shop and chat show. */
-type CosmeticItem = { id: string; label: string };
+/** One item of a kind: its id (stored on the profile) and the label the shop and chat show. loot: only a loot drop
+ * gives it (server/loot.ts); the shop never sells it. */
+type CosmeticItem = { id: string; label: string; loot?: true };
 /** Prices from the channel config (DEFAULT_CONFIG in server/model.ts); a missing key means not for sale. */
 type CosmeticPriceConfig = {
   [key in (typeof COSMETIC_PRICE_KEYS)[CosmeticKind] | "buildSlotPrice" | "buildSlotPriceMore"]?: number;
@@ -76,6 +77,9 @@ export const COSMETICS: Record<CosmeticKind, CosmeticItem[]> = {
     { id: "nap", label: "That was my warm-up." },
     { id: "luck", label: "Better luck next time!" },
     { id: "chat", label: "Chat, did you see that?" },
+    { id: "box", label: "Found this in a box.", loot: true },
+    { id: "finders", label: "Finders keepers!", loot: true },
+    { id: "lootskill", label: "Loot beats skill.", loot: true },
   ],
   title: [
     { id: "rookie", label: "Rookie" },
@@ -87,6 +91,10 @@ export const COSMETICS: Record<CosmeticKind, CosmeticItem[]> = {
     { id: "menace", label: "Chat Menace" },
     { id: "champion", label: "Champion" },
     { id: "legend", label: "Legend" },
+    { id: "goblin", label: "Loot Goblin", loot: true },
+    { id: "hunter", label: "Treasure Hunter", loot: true },
+    { id: "chaser", label: "Drop Chaser", loot: true },
+    { id: "grab", label: "Lucky Grab", loot: true },
   ],
 };
 const BY_KIND = Object.fromEntries(COSMETIC_KINDS.map((k) => [k, new Map(COSMETICS[k].map((x) => [x.id, x]))]));
@@ -121,9 +129,12 @@ export const buildOf = (profile: { readonly [field: string]: unknown } | null | 
     BUILD_FIELDS.map((f) => [f, f === "stats" ? { ...(profile?.stats as object | undefined) } : (profile?.[f] ?? "")]),
   );
 
-// The public shop list with this channel's prices (GET /api/shop).
+// The public shop list with this channel's prices (GET /api/shop). A loot-only item is listed with no price.
 export function cosmeticCatalog(config: CosmeticPriceConfig | null | undefined) {
   return Object.fromEntries(
-    COSMETIC_KINDS.map((kind) => [kind, COSMETICS[kind].map((x) => ({ ...x, price: cosmeticPrice(kind, config) }))]),
+    COSMETIC_KINDS.map((kind) => [
+      kind,
+      COSMETICS[kind].map((x) => ({ ...x, price: x.loot ? null : cosmeticPrice(kind, config) })),
+    ]),
   );
 }

@@ -16,6 +16,9 @@ export const TAUNTS: Record<string, string> = {
   nap: "That was my warm-up.",
   luck: "Better luck next time!",
   chat: "Chat, did you see that?",
+  box: "Found this in a box.",
+  finders: "Finders keepers!",
+  lootskill: "Loot beats skill.",
 };
 export const TITLES: Record<string, string> = {
   rookie: "Rookie",
@@ -27,6 +30,10 @@ export const TITLES: Record<string, string> = {
   menace: "Chat Menace",
   champion: "Champion",
   legend: "Legend",
+  goblin: "Loot Goblin",
+  hunter: "Treasure Hunter",
+  chaser: "Drop Chaser",
+  grab: "Lucky Grab",
 };
 
 // Recolors are canvas filters on the body only (hats and accessories keep their colors). Sepia first evens out

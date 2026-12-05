@@ -283,8 +283,11 @@ export function buy(
       price = slotPrice(slots, config);
       id = String(slots + 1); // the slot number it adds, so each bought slot is its own owned_items row
       // includes() is true only for a cosmetic kind; cosmeticItem finds no item for an id that isn't a string
-    } else if (COSMETIC_KINDS.includes(kind as CosmeticKind))
-      price = cosmeticItem(kind as CosmeticKind, id as string) ? cosmeticPrice(kind as CosmeticKind, config) : null;
+    } else if (COSMETIC_KINDS.includes(kind as CosmeticKind)) {
+      const item = cosmeticItem(kind as CosmeticKind, id as string);
+      if (item?.loot) return { ok: false, reason: "loot_only" };
+      price = item ? cosmeticPrice(kind as CosmeticKind, config) : null;
+    }
     if (price === null) return { ok: false, reason: "unknown_item" };
     if (ownsItem(room, userId, kind, id)) return { ok: false, reason: "owned" };
     // The page sends the price it showed; a mod may have changed it since, and the viewer should see the new one first.

@@ -159,7 +159,8 @@ export const buyButton = (
   );
 };
 // One picker tile: a radio (name = kind) with its picture and words, plus a Buy button while it isn't owned.
-// Anything can be picked to try it on in the preview; Save asks for the unowned ones to be bought first.
+// Anything can be picked to try it on in the preview; Save asks for the unowned ones to be bought first. A loot-only
+// item can't be bought, so it can't be picked until a loot drop gives it.
 function tile({
   kind,
   id,
@@ -171,6 +172,7 @@ function tile({
   buyLabel,
   out,
   onPick,
+  loot,
 }: {
   kind: ItemKind;
   id: string;
@@ -179,6 +181,7 @@ function tile({
   tag?: string | null;
   tier?: string | undefined;
   price?: number | null | undefined; // null: not for sale (server/cosmetics.ts cosmeticPrice)
+  loot?: boolean | undefined; // only a loot drop gives it: never sold, and can't be tried on until won
   buyLabel?: string;
   out: Element;
   onPick: (id: string) => void;
@@ -186,6 +189,7 @@ function tile({
   const inputId = kind + "-" + (id || "none"),
     have = owns(kind, id);
   const input = h("input", { type: "radio", name: kind, id: inputId, value: id });
+  input.disabled = Boolean(loot && !have);
   input.addEventListener("change", () => {
     onPick(id);
     const how = canShop()
@@ -202,7 +206,8 @@ function tile({
   // Signed out, nothing can be bought yet, so the price is a quiet line instead of a row of disabled Buy buttons.
   const quiet = forSale && !signedIn(),
     shown = quiet ? h("b", { class: "price" }, (tag && kind === "hat" ? "or " : "") + money(price)) : "",
-    note = tag || quiet ? [tag, shown].filter(Boolean) : null;
+    lootTag = loot && !have ? "Loot drop only" : null,
+    note = tag || quiet || lootTag ? [tag, lootTag, shown].filter(Boolean) : null;
   const option = h(
     "div",
     { class: "char-option" + (have ? "" : " locked") + (tier ? " tier-" + tier : "") },
@@ -215,7 +220,7 @@ function tile({
       note
         ? h("span", { class: "tag" }, ...note)
         : id && have
-          ? h("span", { class: "tag" }, signedIn() && (price as number) > 0 ? "Owned" : "Free") // as: undefined > 0 is false
+          ? h("span", { class: "tag" }, signedIn() && (loot || (price as number) > 0) ? "Owned" : "Free") // as: undefined > 0 is false
           : null,
     ),
     // as number: forSale checked the price is above 0
@@ -317,6 +322,7 @@ export function renderItems(kind: KindKey) {
         label: text(item),
         visual: visual(item.id),
         price: item.price,
+        loot: item.loot,
         buyLabel: item.label + (kind === "accessory" || kind === "trail" || kind === "effect" ? "" : " " + k.noun),
         out,
         onPick,
