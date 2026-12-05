@@ -708,7 +708,7 @@ test("the bot result line says how the duel was won and what each fighter got", 
   const elo = "Bean 1014 Elo (+14), Aria 989 Elo (-11).";
   const cases: [Partial<Parameters<typeof chatResultText>[0]>, string][] = [
     [{}, `Bean beat Aria! ${elo}`],
-    [{ flawless: true }, `Bean beat Aria, flawless! ${elo}`],
+    [{ flawless: true }, `Bean beat Aria without taking a hit! ${elo}`],
     [{ decision: "hp" }, `Bean beat Aria on HP! ${elo}`],
     [{ decision: "sudden_death" }, `Bean beat Aria in sudden death! ${elo}`],
     [
@@ -731,6 +731,38 @@ test("the bot result line says how the duel was won and what each fighter got", 
     ],
   ];
   for (const [extra, text] of cases) assert.equal(chatResultText({ ...base, ...extra }), text);
+});
+
+test("the bot result line opens with the duel's most notable moment, in priority order", () => {
+  const base = { winner: "Bean", loser: "Aria", w: { after: 1014, delta: 14 }, l: { after: 989, delta: -11 } };
+  const head = (extra: Partial<Parameters<typeof chatResultText>[0]>) =>
+    chatResultText({ ...base, ...extra }).split("! ")[0] + "!";
+  const play = (p: Partial<NonNullable<Duel["play"]>>) => ({ play: { swings: 6, finish: "hit" as const, ...p } });
+  // Each moment alone, then each beaten by the one above it.
+  assert.equal(head({ decision: "sudden_death", ...play({ behindHp: 8 }) }), "Bean beat Aria in sudden death!");
+  assert.equal(head(play({ behindHp: 8, finish: "counter" })), "Bean came back from 8 HP to beat Aria!");
+  assert.equal(head(play({ finish: "counter", oneBlow: true })), "Bean countered Aria for the knockout!");
+  assert.equal(head(play({ finish: "crit", oneBlow: true })), "Bean knocked out Aria in one blow!");
+  assert.equal(head({ ...play({ finish: "crit" }), flawless: true }), "Bean finished Aria with a critical hit!");
+  assert.equal(head({ ...play({}), flawless: true, wHp: 100, wMax: 100 }), "Bean beat Aria without taking a hit!");
+  assert.equal(head({ ...play({}), decision: "hp", wHp: 4, wMax: 100 }), "Bean beat Aria with just 4 HP left!");
+  assert.equal(
+    head({ ...play({}), decision: "hp", wHp: 11, wMax: 100 }),
+    "Bean beat Aria on HP!",
+    "11 of 100 isn't close",
+  );
+  assert.equal(head({ ...play({}), wHp: 40, wMax: 100 }), "Bean beat Aria!");
+  // A finishing blow only counts for a knockout; a duel with no play (not quick) reads as before.
+  assert.equal(head({ ...play({ finish: "crit" }), decision: "hp" }), "Bean beat Aria on HP!");
+  assert.equal(head({}), "Bean beat Aria!");
+  // An upset: a ranked winner 100+ Elo below the loser before the duel.
+  const upset = { w: { before: 900, after: 914, delta: 14 }, l: { before: 1000, after: 989, delta: -11 } };
+  assert.equal(
+    chatResultText({ ...base, ...upset, ...play({ finish: "crit" }) }),
+    "Upset! Bean finished Aria with a critical hit! Bean 914 Elo (+14), Aria 989 Elo (-11).",
+  );
+  assert.equal(head({ ...upset, l: { ...upset.l, before: 999 } }), "Bean beat Aria!", "99 below isn't an upset");
+  assert.equal(head({ ...upset, unrated: "bot" }), "Bean beat Aria!", "an unrated duel is never an upset");
 });
 
 test("bot fight replies: the waits name their seconds, and a bot duel reads as a quick duel with the bot's note", () => {
@@ -807,6 +839,19 @@ test("quick duels: slot 5 spreads each blow by up to 20% either way", () => {
   assert.deepEqual(at(0.5).slice(0, 2), [34, 34], "the middle roll is the plain blow");
   assert.deepEqual(at(0).slice(0, 2), [27, 27], "the lowest roll takes off 20%");
   assert.equal(at(0.9999)[0], 41, "the highest roll adds 20%");
+});
+
+test("quick duels record how they played out for the result line (duel.play)", () => {
+  // crit, miss, crit: alice wins on a crit, bob took two blows
+  assert.deepEqual(quick([0.9, 0.5, 0.9]).duel.play, { swings: 3, finish: "crit" });
+  // five counters, each by the defender: bob's third lands last
+  assert.deepEqual(quick(Array(5).fill(0.1)).duel.play, { swings: 5, finish: "counter" });
+  // alice misses, bob crits (alice 50), alice misses, bob hits (alice 16 to bob's 100), then alice crits twice
+  const back = quick([0.5, 0.9, 0.5, 0.75, 0.9, 0.5, 0.9]);
+  assert.equal(back.r.winnerId, "id-alice");
+  assert.deepEqual(back.duel.play, { swings: 7, finish: "crit", behindHp: 16 });
+  // sudden death: alice falls to bob's one blow
+  assert.deepEqual(quick([...Array(12).fill(0.5), 0.5, 0.75]).duel.play, { swings: 14, finish: "hit", oneBlow: true });
 });
 
 test("quick duels: after 12 rolls more HP wins; equal HP goes to sudden death", () => {
