@@ -71,7 +71,6 @@ import {
 } from "./room-economy.ts";
 import { cosmeticItem } from "./cosmetics.ts";
 import {
-  LOOT_DROP_COOLDOWN_MS,
   LOOT_OPEN_STALE_MS,
   LOOT_SUMMARY_GIVE_UP_MS,
   LOOT_MARKERS,
@@ -432,12 +431,14 @@ export async function botCommand(
     if (!why) return json({ ok: true, reason: "loot_opened", reply: "" });
     if (why === "cooldown")
       return say(
-        `The next loot drop can start in ${Math.max(1, Math.ceil(lootCooldownMs(room, Date.now()) / 60_000))} min.`,
+        `The next loot drop can start in ${Math.max(1, Math.ceil(lootCooldownMs(room, channel, Date.now()) / 60_000))} min.`,
       );
     return say(
-      why === "unavailable"
-        ? "A loot drop can't open now: one is already open, or the stream is offline."
-        : "The loot drop didn't open: its line wasn't sent. Try !drop again.",
+      why === "offline"
+        ? "A loot drop can't open while the stream is offline."
+        : why === "unavailable"
+          ? "A loot drop is still going. Try !drop again once it flies away."
+          : "The loot drop didn't open: its line wasn't sent. Try !drop again.",
     );
   }
   // "!fray debug" (broadcaster, mods or the bot account): the bot's health in one line, as the admin page shows it.
@@ -1137,20 +1138,21 @@ function lootPending(room: ChannelRoom, now: number): boolean {
       (row.opening_at !== 0 && now - row.opening_at < LOOT_OPEN_STALE_MS)),
   );
 }
-// Ms left before a manual !drop may open: LOOT_DROP_COOLDOWN_MS after the last window opened (opened_at); 0 when it may.
-function lootCooldownMs(room: ChannelRoom, now: number): number {
+// Ms left before a manual !drop may open: config.lootDropWaitMin after the last window opened (opened_at); 0 when it may.
+function lootCooldownMs(room: ChannelRoom, channel: string, now: number): number {
+  const wait = room.readState(channel).config.lootDropWaitMin * 60_000;
   const opened =
     room.ctx.storage.sql.exec<{ opened_at: number }>("SELECT opened_at FROM loot_drop WHERE id = 1").toArray()[0]
       ?.opened_at ?? 0;
-  return opened ? Math.max(0, opened + LOOT_DROP_COOLDOWN_MS - now) : 0;
+  return opened ? Math.max(0, opened + wait - now) : 0;
 }
 // Reserves the open before its line goes out. Checked and set in one transaction, so a concurrent !drop or alarm refuses.
 // "" when reserved, else why not: "unavailable" (a window, summary or open line is pending) or "cooldown" (a manual drop
-// within LOOT_DROP_COOLDOWN_MS of the last one).
-function reserveLootOpen(room: ChannelRoom, now: number, manual: boolean): string {
+// within config.lootDropWaitMin of the last one).
+function reserveLootOpen(room: ChannelRoom, channel: string, now: number, manual: boolean): string {
   return room.ctx.storage.transactionSync((): string => {
     if (lootPending(room, now)) return "unavailable";
-    if (manual && lootCooldownMs(room, now) > 0) return "cooldown";
+    if (manual && lootCooldownMs(room, channel, now) > 0) return "cooldown";
     room.ctx.storage.sql.exec("UPDATE loot_drop SET opening_at = ? WHERE id = 1", now);
     return "";
   });
@@ -1350,8 +1352,9 @@ async function postLootSummary(room: ChannelRoom, channel: string, now: number):
 
 // Opens a drop's window with its line, posted as the bot (the automatic drop and !drop). The open is reserved before the line
 // goes out (reserveLootOpen); the window opens only once Twitch accepts the line, and the alarm is set for its close. Returns
-// "" when it opened, else "unavailable" (not live, or a window, summary or open line is pending) or "not_sent" (no reply slot,
-// or Twitch refused the line), or "cooldown" (a manual !drop within LOOT_DROP_COOLDOWN_MS of the last open).
+// "" when it opened, else "offline" (Twitch says the channel isn't live), "unavailable" (a window, summary or open line is
+// pending), "not_sent" (no reply slot, or Twitch refused the line), or "cooldown" (a manual !drop within
+// config.lootDropWaitMin of the last open).
 // Whether this open still holds its reservation (stamp), rather than one a later open took over after it went stale.
 function ownsLootOpen(room: ChannelRoom, stamp: number): boolean {
   return (
@@ -1361,9 +1364,10 @@ function ownsLootOpen(room: ChannelRoom, stamp: number): boolean {
 }
 async function openLootDrop(room: ChannelRoom, channel: string, now: number, manual = false): Promise<string> {
   const sender = botSender(room);
-  if (!sender || !(await lootLive(room, channel, now))) return "unavailable";
+  if (!sender) return "unavailable";
+  if (!(await lootLive(room, channel, now))) return "offline";
   const stamp = Date.now();
-  const refused = reserveLootOpen(room, stamp, manual);
+  const refused = reserveLootOpen(room, channel, stamp, manual);
   if (refused) return refused;
   let why = "not_sent";
   try {

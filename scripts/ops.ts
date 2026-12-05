@@ -23,6 +23,7 @@ type AdminView = {
     botEnabled?: boolean;
     lootEveryMin?: number;
     lootWindowSec?: number;
+    lootDropWaitMin?: number;
     lootOwnedCommon?: number;
     lootOwnedRare?: number;
   };
@@ -142,7 +143,7 @@ async function postdeploy() {
         ? "chat ok"
         : `chat NOT connected${v?.chatStatus?.error ? " (" + v.chatStatus.error + ")" : ""}`;
       const drops = v?.lootOn
-        ? `loot every ${c.lootEveryMin} min, ${c.lootWindowSec} s, owned $${c.lootOwnedCommon}/$${c.lootOwnedRare}`
+        ? `loot every ${c.lootEveryMin} min, ${c.lootWindowSec} s, !drop wait ${c.lootDropWaitMin} min, owned ${c.lootOwnedCommon}/${c.lootOwnedRare}`
         : "no loot";
       console.log(
         `${must && !connected ? "FAIL" : "ok  "} ${login.padEnd(16)} ${status} ${chat}, bot ${c.botEnabled === false ? "off" : "on"}, ${drops}`,

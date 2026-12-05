@@ -50,6 +50,7 @@ const config = {
   botEnabled: true,
   lootEveryMin: 30,
   lootWindowSec: 60,
+  lootDropWaitMin: 5,
   lootOwnedCommon: 25,
   lootOwnedRare: 50,
   petPriceCommon: 30,

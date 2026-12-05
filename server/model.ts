@@ -57,6 +57,8 @@ export const DEFAULT_CONFIG = {
   // Minutes between automatic loot drops while live (0 = off, else 10 to 240), and the seconds a drop's !loot window stays open.
   lootEveryMin: 30,
   lootWindowSec: 60,
+  // Minutes a mod's !drop waits after the last drop opened (0 = none; automatic drops never wait).
+  lootDropWaitMin: 5,
   // What a loot roll pays a viewer who already owns every cosmetic of the tier it landed on (common, rare).
   lootOwnedCommon: 25,
   lootOwnedRare: 50,

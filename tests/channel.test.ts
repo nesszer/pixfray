@@ -1623,13 +1623,21 @@ test("loot: !loot with no drop open is told so once; !drop is for the broadcaste
   assert.equal(lootRolls(r).length, 0, "no roll");
   assert.equal(await r.line("u1", "alice", "!drop"), "Only the broadcaster or a mod can use !drop.");
   await r.devLive(false);
-  assert.match(await r.line("u2", "modmia", "!drop", { mod: true }), /^A loot drop can't open now/, "offline: refused");
+  assert.equal(
+    await r.line("u2", "modmia", "!drop", { mod: true }),
+    "A loot drop can't open while the stream is offline.",
+    "offline: refused",
+  );
   assert.equal(lootOpenAt(r), 0, "nothing open");
   await r.devLive(true);
   assert.equal(await r.line("u2", "modmia", "!drop", { mod: true }), "", "the line goes out as the bot");
   assert.equal(tw.sent[0].message, "A loot drop appeared! Type !loot in the next 60 seconds before it flies away.");
   assert.ok(lootOpenAt(r) > Date.now() + 59_000 && lootOpenAt(r) <= Date.now() + 60_000, "a 60 second window");
-  assert.match(await r.line("u2", "modmia", "!drop", { mod: true }), /^A loot drop can't open now/, "one at a time");
+  assert.match(
+    await r.line("u2", "modmia", "!drop", { mod: true }),
+    /^A loot drop is still going\. Try !drop again once it flies away\.$/,
+    "one at a time",
+  );
   assert.equal(lootRolls(r).length, 0, "no roll from the drop itself");
   // In a loot channel the two words are PixFray's, so a mod can't save them as commands.
   assert.equal((await r.admin("saveCommand", { name: "!drop", reply: "x" }, OWNER)).body.error, "command_name_taken");
@@ -1745,7 +1753,7 @@ test("loot: a new account's !loot rolls nothing even before its age is known", a
   );
 });
 
-test("loot: a manual !drop waits 5 minutes after the last window opened; an automatic drop doesn't wait", async (t) => {
+test("loot: a manual !drop waits lootDropWaitMin (5 by default, 0 = none) after the last window opened; an automatic drop doesn't wait", async (t) => {
   const tw = fakeTwitch(t);
   const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
   await r.say("u1", "alice", "!elo"); // the room learns the bot and the channel, as the timed-drop test does
@@ -1767,6 +1775,14 @@ test("loot: a manual !drop waits 5 minutes after the last window opened; an auto
   r.ctx.storage.sql.exec("UPDATE loot_drop SET opened_at = ? WHERE id = 1", Date.now() - 5 * 60_000 - 1000);
   assert.equal(await r.line("u2", "modmia", "!drop", { mod: true }), "", "five minutes on: opens");
   assert.equal(tw.sent.length, 5, "its unclaimed line, then the manual drop's line");
+  // Mods set the wait: 0 lets the next !drop open as soon as the last one has flown away.
+  await r.postLoot("nesszerra", lootOpenAt(r));
+  assert.equal((await r.admin("config", { patch: { lootDropWaitMin: 0 } }, OWNER)).body.ok, true);
+  assert.equal(await r.line("u2", "modmia", "!drop", { mod: true }), "", "no wait: opens at once");
+  assert.equal(tw.sent.length, 7);
+  await r.postLoot("nesszerra", lootOpenAt(r));
+  assert.equal((await r.admin("config", { patch: { lootDropWaitMin: 20 } }, OWNER)).body.ok, true);
+  assert.equal(await r.line("u2", "modmia", "!drop", { mod: true }), "The next loot drop can start in 20 min.");
 });
 
 test("loot: the log credits the dollars a wallet gained, after the MAX_DOLLARS cap", async (t) => {
@@ -1871,7 +1887,7 @@ test("loot: a shorter interval moves the next automatic drop in at once", async 
   assert.ok(near <= Date.now() + 10 * 60000, "due within 10 minutes, not after the old 4 hours");
 });
 
-test("loot: the admin sets the interval (0 or 10 to 240 minutes), the window (10 to 300 seconds) and the owned payouts ($1 to $500)", async () => {
+test("loot: the admin sets the interval (0 or 10 to 240 minutes), the window (10 to 300 seconds), the !drop wait (0 to 60 minutes) and the owned payouts ($1 to $500)", async () => {
   const r = room({ ...LOOT });
   await r.saveAll("alice");
   const cfg = (patch: Extra) => r.admin("config", { patch }, OWNER);
@@ -1879,6 +1895,9 @@ test("loot: the admin sets the interval (0 or 10 to 240 minutes), the window (10
   for (const v of [0, 10, 240]) assert.equal((await cfg({ lootEveryMin: v })).body.ok, true, "every " + v);
   assert.equal((await cfg({ lootWindowSec: 9 })).body.reason, "invalid_config_lootWindowSec");
   for (const v of [10, 300]) assert.equal((await cfg({ lootWindowSec: v })).body.ok, true, "window " + v);
+  for (const v of [-1, 61, 2.5])
+    assert.equal((await cfg({ lootDropWaitMin: v })).body.reason, "invalid_config_lootDropWaitMin", "wait " + v);
+  for (const v of [0, 60]) assert.equal((await cfg({ lootDropWaitMin: v })).body.ok, true, "wait " + v);
   for (const key of ["lootOwnedCommon", "lootOwnedRare"]) {
     for (const v of [0, 501])
       assert.equal((await cfg({ [key]: v })).body.reason, "invalid_config_" + key, key + " " + v);
@@ -1970,7 +1989,11 @@ test("loot: a summary Twitch refuses stays pending, holds the next drop, and goe
   await r.postLoot("nesszerra", close);
   assert.equal(tw.sent.length, 1, "only the open line went out");
   assert.match(String(lootSummaryOwed(r)), LOOT_CLOSED, "the summary is kept");
-  assert.match(await r.line("u2", "modmia", "!drop", { mod: true }), /^A loot drop can't open now/, "a new drop waits");
+  assert.match(
+    await r.line("u2", "modmia", "!drop", { mod: true }),
+    /^A loot drop is still going\. Try !drop again once it flies away\.$/,
+    "a new drop waits",
+  );
   tw.down = false;
   await r.postLoot("nesszerra", close + 15_000);
   assert.equal(tw.sent.length, 2, "the retry sends it");
@@ -2020,7 +2043,7 @@ test("loot: two !drops at once open one window; the second is refused while the 
     r.line("u3", "modbo", "!drop", { mod: true }),
   ]);
   assert.equal(replies.filter((x) => x === "").length, 1, "one drop opened");
-  assert.equal(replies.filter((x) => x.startsWith("A loot drop can't open now")).length, 1, "the other was refused");
+  assert.equal(replies.filter((x) => x.startsWith("A loot drop is still going")).length, 1, "the other was refused");
   assert.equal(tw.sent.length, 1, "one open line");
 });
 
@@ -2066,7 +2089,11 @@ test("loot: a drop whose line was still in flight when a later open took the res
   const later = Date.now() + 1;
   r.ctx.storage.sql.exec("UPDATE loot_drop SET opening_at = ? WHERE id = 1", later);
   release();
-  assert.match(await first, /^A loot drop can't open now/, "the first is refused");
+  assert.match(
+    await first,
+    /^A loot drop is still going\. Try !drop again once it flies away\.$/,
+    "the first is refused",
+  );
   assert.equal(lootOpenAt(r), 0, "no window from the first open");
   assert.equal(
     Number(r.sql("SELECT opening_at FROM loot_drop WHERE id = 1")[0]!.opening_at),
