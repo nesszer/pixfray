@@ -15,6 +15,8 @@ export type LootRoll =
 /** One stored roll, as the summary reads it (kind and label are "" for dollars). */
 export type LootRow = { login: string; outcome: string; kind: string; label: string; dollars: number };
 
+/** loot_roll outcomes that pay nothing and stay out of the summary: each marks the one reply a viewer got. */
+export const LOOT_MARKERS = ["no_fighter", "new_account", "closed"] as const;
 export const COMMON_KINDS: CosmeticKind[] = ["taunt", "title", "recolor", "accessory"];
 export const RARE_KINDS: CosmeticKind[] = ["trail", "effect"];
 const LOGIN = /^[a-z0-9_]{1,25}$/;
@@ -78,31 +80,57 @@ export function rollLoot(
   return { outcome: "owned_all", dollars: tier === "common" ? config.lootOwnedCommon : config.lootOwnedRare, tier };
 }
 
+// Chat's words for each cosmetic kind; taunts and titles are lines, so they're quoted.
+const KIND_WORD: Record<CosmeticKind, string> = {
+  recolor: "recolor",
+  petcolor: "pet color",
+  accessory: "accessory",
+  trail: "trail",
+  effect: "win effect",
+  taunt: "taunt",
+  title: "title",
+};
+
+/** What a roll won, as chat reads it: "$7", or "the Flames trail". */
+export function lootPrize(r: Pick<LootRow, "outcome" | "kind" | "label" | "dollars">): string {
+  if (r.outcome !== "cosmetic") return `$${r.dollars}`;
+  const label = r.kind === "taunt" || r.kind === "title" ? `"${r.label}"` : r.label;
+  return `the ${label} ${KIND_WORD[r.kind as CosmeticKind] ?? r.kind}`;
+}
+
+/** The reply to a !loot that rolled; label is the cosmetic's (unused for dollars). */
+export function lootClaimText(login: string, roll: LootRoll, label: string): string {
+  if (roll.outcome === "owned_all")
+    return `@${login} already owns every ${roll.tier} cosmetic, so the loot drop paid $${roll.dollars}!`;
+  const prize =
+    roll.outcome === "cosmetic"
+      ? lootPrize({ outcome: "cosmetic", kind: roll.kind, label, dollars: 0 })
+      : lootPrize({ outcome: "dollars", kind: "", label: "", dollars: roll.dollars });
+  return `@${login} grabbed ${prize} from the loot drop!`;
+}
+
+/** The one reply a viewer gets for a !loot with no drop open, until the next drop opens. */
+export const lootClosedText = (login: string): string =>
+  `@${login}, no loot drop is open right now. Watch chat for the next one.`;
+
+/** The one reply per drop for a Twitch account under NEW_ACCOUNT_MS old (server/game.ts). */
+export const lootNewAccountText = (login: string): string =>
+  `@${login}, Twitch accounts under 7 days old can't claim loot yet.`;
+
 /**
- * The line that closes a drop, or null with no rolls. Rare wins are named (up to five); the rest are grouped
- * as the dollars paid (the range of amounts) and the common cosmetics.
+ * The line that closes a drop, or null with no rolls: every winner by name with what they got, in roll order, then
+ * "and N more" for those past SUMMARY_MAX.
  */
 export function lootSummary(rows: LootRow[]): string | null {
   if (!rows.length) return null;
-  const rare = rows.filter((r) => r.outcome === "cosmetic" && RARE_KINDS.includes(r.kind as CosmeticKind));
-  const rest = rows.filter((r) => !rare.includes(r));
-  const named = rare
-    .slice(0, 5)
-    .map((r) => `@${r.login} got the ${r.label} ${r.kind === "trail" ? "trail" : "win effect"}!`);
-  const sentences = ["Loot drop closed.", ...named];
-  if (rare.length > named.length) sentences.push(`and ${rare.length - named.length} more got rare wins.`);
-  const paid = rest.filter((r) => r.outcome !== "cosmetic").map((r) => r.dollars);
-  const common = rest.length - paid.length;
-  const grouped: string[] = [];
-  if (paid.length) {
-    const min = Math.min(...paid),
-      max = Math.max(...paid);
-    const range = min === max ? `$${min}` : `$${min}-${max}`;
-    const who = named.length ? (paid.length === 1 ? "other" : "others") : paid.length === 1 ? "viewer" : "viewers";
-    grouped.push(`${paid.length} ${who} got ${range}`);
+  let text = "Loot drop closed.";
+  for (let i = 0; i < rows.length; i++) {
+    const next = text + (i ? ", " : " ") + `@${rows[i]!.login} got ${lootPrize(rows[i]!)}`;
+    const left = rows.length - i - 1;
+    // Each name keeps room for the "and N more" of the rest, so the line can always end there.
+    if ((next + (left ? `, and ${left} more.` : ".")).length > SUMMARY_MAX)
+      return i ? `${text}, and ${rows.length - i} more.` : `Loot drop closed. ${rows.length} viewers got loot.`;
+    text = next;
   }
-  if (common) grouped.push(`${common} got ${common === 1 ? "a common cosmetic" : "common cosmetics"}`);
-  if (grouped.length) sentences.push(grouped.join(", and ") + ".");
-  const text = sentences.join(" ");
-  return text.length > SUMMARY_MAX ? text.slice(0, SUMMARY_MAX - 3) + "..." : text;
+  return text + ".";
 }

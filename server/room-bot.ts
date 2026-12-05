@@ -74,8 +74,12 @@ import {
   LOOT_DROP_COOLDOWN_MS,
   LOOT_OPEN_STALE_MS,
   LOOT_SUMMARY_GIVE_UP_MS,
+  LOOT_MARKERS,
   LOOT_SUMMARY_RETRY_MS,
   lootChannels,
+  lootClaimText,
+  lootClosedText,
+  lootNewAccountText,
   lootOpenText,
   lootSummary,
   rollLoot,
@@ -1168,30 +1172,33 @@ async function lootLive(room: ChannelRoom, channel: string, now: number): Promis
   }
 }
 
-// !loot: one roll per fighter per open window, silent (the summary reports the results) except the line for a viewer
-// with no fighter. The roll, the reward and the roll row commit together.
+// !loot: one roll per fighter per open window, answered with what it won. A viewer who can't roll (no drop open, a new
+// account, no fighter) is told why once, until the next drop opens (a marker row, LOOT_MARKERS); any further !loot is
+// silent. The roll, the reward and the roll row commit together.
 function lootCommand(room: ChannelRoom, channel: string, ev: Partial<ChatEvent>, origin: string, now: number): string {
   const userId = validUserId(ev.chatter_user_id),
     username = normalizeUsername(ev.chatter_user_login);
   if (!userId || !username) return "";
   const sql = room.ctx.storage.sql;
   return room.ctx.storage.transactionSync((): string => {
-    if (!lootOpen(room, now)) return "";
     if (sql.exec("SELECT 1 FROM loot_roll WHERE user_id = ?", userId).toArray().length) return "";
-    const config = room.readState(channel).config;
-    // A Twitch account younger than NEW_ACCOUNT_MS rolls nothing and gets no reply (duels pay it nothing either).
-    if (newAccounts(room, [userId], now).length) return "";
-    if (!getProfile(room, userId, config)) {
-      // The viewer's one reply for this drop: a marker row that pays nothing and is left out of the summary, so their
-      // next !loot is silent (the check above).
+    // The viewer's one reply until the next drop opens (which empties loot_roll): a marker row that pays nothing and is
+    // left out of the summary, so their next !loot is silent (the check above).
+    const mark = (outcome: (typeof LOOT_MARKERS)[number], line: string): string => {
       sql.exec(
-        "INSERT INTO loot_roll (user_id, login, outcome, kind, item_id, dollars, rolled_at) VALUES (?, ?, 'no_fighter', '', '', 0, ?)",
+        "INSERT INTO loot_roll (user_id, login, outcome, kind, item_id, dollars, rolled_at) VALUES (?, ?, ?, '', '', 0, ?)",
         userId,
         username,
+        outcome,
         now,
       );
-      return noFighter(username, true, origin, channel);
-    }
+      return line;
+    };
+    if (!lootOpen(room, now)) return mark("closed", lootClosedText(username));
+    const config = room.readState(channel).config;
+    // A Twitch account younger than NEW_ACCOUNT_MS rolls nothing (duels pay it nothing either).
+    if (newAccounts(room, [userId], now).length) return mark("new_account", lootNewAccountText(username));
+    if (!getProfile(room, userId, config)) return mark("no_fighter", noFighter(username, true, origin, channel));
     const roll = rollLoot(Math.random, owned(room, userId), config);
     const kind = roll.outcome === "cosmetic" ? roll.kind : "",
       id = roll.outcome === "cosmetic" ? roll.id : "",
@@ -1236,7 +1243,7 @@ function lootCommand(room: ChannelRoom, channel: string, ev: Partial<ChatEvent>,
       id,
       dollars: credited,
     });
-    return "";
+    return lootClaimText(username, roll, roll.outcome === "cosmetic" ? (cosmeticItem(kind, id)?.label ?? id) : "");
   });
 }
 
@@ -1251,7 +1258,7 @@ export async function postLootClose(room: ChannelRoom, channel: string, now: num
     sql.exec("UPDATE loot_drop SET closes_at = 0 WHERE id = 1");
     const rows = sql
       .exec<{ login: string; outcome: string; kind: string; item_id: string; dollars: number }>(
-        "SELECT login, outcome, kind, item_id, dollars FROM loot_roll WHERE outcome <> 'no_fighter' ORDER BY rolled_at",
+        `SELECT login, outcome, kind, item_id, dollars FROM loot_roll WHERE outcome NOT IN (${LOOT_MARKERS.map((m) => `'${m}'`).join(", ")}) ORDER BY rolled_at`,
       )
       .toArray();
     // As postExpired: with the bot off it posts nothing.

@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { COSMETICS } from "../server/cosmetics.ts";
 import type { CosmeticKind } from "../server/cosmetics.ts";
-import { COMMON_KINDS, lootChannels, lootSummary, rollLoot, RARE_KINDS } from "../server/loot.ts";
+import { COMMON_KINDS, lootChannels, lootClaimText, lootSummary, rollLoot, RARE_KINDS } from "../server/loot.ts";
 import type { LootRow } from "../server/loot.ts";
 
 // The shop prices and the owned payouts from DEFAULT_CONFIG (server/model.ts).
@@ -133,39 +133,48 @@ test("rollLoot never gives pets or pet colors, and a kind with no price is never
   assert.ok(seenNoRecolor.has("accessory"));
 });
 
-test("lootSummary: nothing, one named rare win, the grouped rest, the overflow, and under 300 characters", () => {
+test("lootSummary: nothing, every winner named with the prize, then 'and N more' within 300 characters", () => {
   assert.equal(lootSummary([]), null);
-  const trail = (login: string): LootRow => ({
+  const money = (login: string, dollars: number): LootRow => ({
     login,
-    outcome: "cosmetic",
-    kind: "trail",
-    label: "Flames",
-    dollars: 0,
+    outcome: "dollars",
+    kind: "",
+    label: "",
+    dollars,
   });
-  assert.equal(lootSummary([trail("ann")]), "Loot drop closed. @ann got the Flames trail!");
-  const money = (dollars: number): LootRow => ({ login: "x", outcome: "dollars", kind: "", label: "", dollars });
-  const fourteen = [3, 25, ...Array(12).fill(10)].map(money);
+  assert.equal(lootSummary([money("bxrrysxm", 3)]), "Loot drop closed. @bxrrysxm got $3.");
+  const trail: LootRow = { login: "ann", outcome: "cosmetic", kind: "trail", label: "Flames", dollars: 0 };
+  const taunt: LootRow = { login: "cy", outcome: "cosmetic", kind: "taunt", label: "GG!", dollars: 0 };
+  const owned: LootRow = { login: "di", outcome: "owned_all", kind: "", label: "", dollars: 25 };
   assert.equal(
-    lootSummary([trail("ann"), ...fourteen]),
-    "Loot drop closed. @ann got the Flames trail! 14 others got $3-25.",
+    lootSummary([trail, money("bo", 7), taunt, owned]),
+    'Loot drop closed. @ann got the Flames trail, @bo got $7, @cy got the "GG!" taunt, @di got $25.',
   );
-  assert.equal(lootSummary([money(50), money(50)]), "Loot drop closed. 2 viewers got $50.");
-  const effect: LootRow = { login: "bo", outcome: "cosmetic", kind: "effect", label: "Confetti", dollars: 0 };
-  const common: LootRow = { login: "cy", outcome: "cosmetic", kind: "taunt", label: "GG!", dollars: 0 };
+  const many = Array.from({ length: 40 }, (_, i) => money("viewer_number_" + String(i).padStart(2, "0"), 10));
+  const text = lootSummary(many)!;
+  const named = text.split("@").length - 1;
+  assert.ok(text.length <= 300, "under 300: " + text.length);
+  assert.ok(named >= 5, "names as many as fit: " + named);
+  assert.ok(text.endsWith(`, and ${40 - named} more.`), text);
+  // The longest logins still end on "and N more" under the cap.
+  const long = Array.from({ length: 30 }, (_, i) => ({ ...trail, login: "a".repeat(23) + String(i).padStart(2, "0") }));
+  assert.ok(lootSummary(long)!.length <= 300 && lootSummary(long)!.endsWith(" more."));
+});
+
+test("lootClaimText: the reply names the prize; a fully owned tier says why it paid dollars", () => {
+  assert.equal(lootClaimText("ann", { outcome: "dollars", dollars: 7 }, ""), "@ann grabbed $7 from the loot drop!");
   assert.equal(
-    lootSummary([effect, money(5), common, common]),
-    "Loot drop closed. @bo got the Confetti win effect! 1 other got $5, and 2 got common cosmetics.",
+    lootClaimText("ann", { outcome: "cosmetic", kind: "effect", id: "confetti", tier: "rare", price: 50 }, "Confetti"),
+    "@ann grabbed the Confetti win effect from the loot drop!",
   );
-  const ten = Array.from({ length: 10 }, (_, i) => trail("u" + i));
-  const text = lootSummary(ten)!;
-  assert.ok(text.endsWith("and 5 more got rare wins."), text);
-  assert.equal(text.split("@").length - 1, 5, "five named");
-  const long = [
-    ...Array.from({ length: 5 }, (_, i) => ({ ...trail("a".repeat(25 - String(i).length) + i), label: "Music notes" })),
-    ...Array.from({ length: 30 }, () => money(3)),
-    ...Array.from({ length: 30 }, () => common),
-  ];
-  assert.ok(lootSummary(long)!.length <= 300);
+  assert.equal(
+    lootClaimText("ann", { outcome: "cosmetic", kind: "title", id: "legend", tier: "common", price: 15 }, "Legend"),
+    '@ann grabbed the "Legend" title from the loot drop!',
+  );
+  assert.equal(
+    lootClaimText("ann", { outcome: "owned_all", dollars: 25, tier: "common" }, ""),
+    "@ann already owns every common cosmetic, so the loot drop paid $25!",
+  );
 });
 
 test("lootChannels: a JSON list of logins, lowercased; anything else runs no drops", () => {
