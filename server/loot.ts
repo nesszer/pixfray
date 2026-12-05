@@ -16,7 +16,7 @@ export type LootRoll =
 export type LootRow = { login: string; outcome: string; kind: string; label: string; dollars: number };
 
 /** loot_roll outcomes that pay nothing and stay out of the summary: each marks the one reply a viewer got. */
-export const LOOT_MARKERS = ["no_fighter", "new_account", "closed"] as const;
+export const LOOT_MARKERS = ["no_fighter", "new_account"] as const;
 export const COMMON_KINDS: CosmeticKind[] = ["taunt", "title", "recolor", "accessory"];
 export const RARE_KINDS: CosmeticKind[] = ["trail", "effect"];
 const LOGIN = /^[a-z0-9_]{1,25}$/;
@@ -109,7 +109,7 @@ export function lootClaimText(login: string, roll: LootRoll, label: string): str
   return `@${login} grabbed ${prize} from the loot drop!`;
 }
 
-/** The one reply a viewer gets for a !loot with no drop open, until the next drop opens. */
+/** The one reply a viewer gets for a !loot with no drop open, until the next drop opens (loot_closed). */
 export const lootClosedText = (login: string): string =>
   `@${login}, no loot drop is open right now. Watch chat for the next one.`;
 

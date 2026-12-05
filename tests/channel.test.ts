@@ -1597,11 +1597,7 @@ test("loot: !loot with no drop open is told so once; !drop is for the broadcaste
     "no window: told once",
   );
   assert.equal(await r.line("u1", "alice", "!loot"), "", "then silent");
-  assert.deepEqual(
-    lootRolls(r).map((x) => x.outcome),
-    ["closed"],
-    "a marker, no roll",
-  );
+  assert.equal(lootRolls(r).length, 0, "no roll");
   assert.equal(await r.line("u1", "alice", "!drop"), "Only the broadcaster or a mod can use !drop.");
   await r.devLive(false);
   assert.match(await r.line("u2", "modmia", "!drop", { mod: true }), /^A loot drop can't open now/, "offline: refused");
@@ -1655,7 +1651,17 @@ test("loot: the window's close posts one summary naming the winners; a later !lo
     "after the close: told once",
   );
   assert.equal(await r.line("u2", "bob", "!loot"), "", "then silent");
-  assert.equal(await r.line("u1", "alice", "!loot"), "", "alice rolled this drop: silent");
+  assert.match(
+    await r.line("u1", "alice", "!loot"),
+    /^@alice, no loot drop is open right now\./,
+    "alice rolled, and is told once too",
+  );
+  assert.equal(await r.line("u1", "alice", "!loot"), "", "then silent");
+  // The next drop opens: everyone may be told again after it.
+  r.ctx.storage.sql.exec("UPDATE loot_drop SET opened_at = ? WHERE id = 1", Date.now() - 5 * 60_000 - 1000);
+  await r.line("u7", "modmia", "!drop", { mod: true });
+  assert.equal(r.sql("SELECT user_id FROM loot_closed").length, 0, "emptied at the open");
+  assert.match(await r.line("u2", "bob", "!loot"), /^@bob grabbed /, "bob rolls in the new drop");
 });
 
 test("loot: a viewer with no fighter is told once per drop, and leaves nothing in the summary", async (t) => {

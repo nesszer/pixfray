@@ -1161,6 +1161,7 @@ function openLootWindow(room: ChannelRoom, channel: string, now: number): void {
     now,
   );
   sql.exec("DELETE FROM loot_roll");
+  sql.exec("DELETE FROM loot_closed");
 }
 // Twitch's answer on whether the channel is live (currentStream keeps it a minute). A failed lookup counts as offline.
 async function lootLive(room: ChannelRoom, channel: string, now: number): Promise<boolean> {
@@ -1172,18 +1173,24 @@ async function lootLive(room: ChannelRoom, channel: string, now: number): Promis
   }
 }
 
-// !loot: one roll per fighter per open window, answered with what it won. A viewer who can't roll (no drop open, a new
-// account, no fighter) is told why once, until the next drop opens (a marker row, LOOT_MARKERS); any further !loot is
-// silent. The roll, the reward and the roll row commit together.
+// !loot: one roll per fighter per open window, answered with what it won. With no drop open, each viewer is told so once
+// until the next drop opens (loot_closed), whether or not they rolled in the last one. In a window, a viewer who can't
+// roll (a new account, no fighter) is told why once (a marker row, LOOT_MARKERS). Any further !loot is silent. The roll,
+// the reward and the roll row commit together.
 function lootCommand(room: ChannelRoom, channel: string, ev: Partial<ChatEvent>, origin: string, now: number): string {
   const userId = validUserId(ev.chatter_user_id),
     username = normalizeUsername(ev.chatter_user_login);
   if (!userId || !username) return "";
   const sql = room.ctx.storage.sql;
   return room.ctx.storage.transactionSync((): string => {
+    if (!lootOpen(room, now)) {
+      if (sql.exec("SELECT 1 FROM loot_closed WHERE user_id = ?", userId).toArray().length) return "";
+      sql.exec("INSERT INTO loot_closed (user_id) VALUES (?)", userId);
+      return lootClosedText(username);
+    }
     if (sql.exec("SELECT 1 FROM loot_roll WHERE user_id = ?", userId).toArray().length) return "";
-    // The viewer's one reply until the next drop opens (which empties loot_roll): a marker row that pays nothing and is
-    // left out of the summary, so their next !loot is silent (the check above).
+    // The viewer's one reply for this drop: a marker row that pays nothing and is left out of the summary, so their
+    // next !loot in it is silent (the check above).
     const mark = (outcome: (typeof LOOT_MARKERS)[number], line: string): string => {
       sql.exec(
         "INSERT INTO loot_roll (user_id, login, outcome, kind, item_id, dollars, rolled_at) VALUES (?, ?, ?, '', '', 0, ?)",
@@ -1194,7 +1201,6 @@ function lootCommand(room: ChannelRoom, channel: string, ev: Partial<ChatEvent>,
       );
       return line;
     };
-    if (!lootOpen(room, now)) return mark("closed", lootClosedText(username));
     const config = room.readState(channel).config;
     // A Twitch account younger than NEW_ACCOUNT_MS rolls nothing (duels pay it nothing either).
     if (newAccounts(room, [userId], now).length) return mark("new_account", lootNewAccountText(username));
