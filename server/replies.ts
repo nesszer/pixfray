@@ -113,7 +113,8 @@ const LAST_RANKED_TEXT = "Last ranked duel between them this stream.";
 /** One fighter's Elo change, as in duel.ratings; missing fields print as "undefined" and +0. */
 type ResultRating = { after?: number | undefined; delta?: number | undefined } | undefined;
 
-// The bot's line once the stream has played a duel (duel.revealAt): who won, how, and both Elo changes. Never earlier, so
+// The bot's line once the stream has played a duel (duel.revealAt): who won, how, both Elo changes and the dollars each
+// fighter got (wPay, lPay). Never earlier, so
 // chat doesn't spoil the stream. On a bot channel this line is the winner announcement (the overlay shows no banner).
 export function chatResultText(
   r: Pick<Duel, "decision" | "flawless" | "unrated" | "lastRanked"> & {
@@ -121,17 +122,24 @@ export function chatResultText(
     loser?: string;
     w?: ResultRating;
     l?: ResultRating;
+    wPay?: number | undefined;
+    lPay?: number | undefined;
   } = {},
 ): string {
-  const { winner = "someone", loser = "someone", w = {}, l = {} } = r;
+  const { winner = "someone", loser = "someone", w = {}, l = {}, wPay = 0, lPay = 0 } = r;
+  // The dollars each fighter got (duel.payout); a fighter paid nothing shows none.
+  const pay = (dollars: number) => (dollars > 0 ? `, +$${dollars}` : "");
   // x as number: undefined < 0 is false, so a missing delta prints as +0
   const d = (x: number | undefined) => ((x as number) < 0 ? "-" : "+") + Math.abs(Number(x) || 0);
   const how =
     (r.decision === "hp" ? " on HP" : r.decision === "sudden_death" ? " in sudden death" : "") +
     (r.flawless ? ", flawless" : "");
-  if (r.unrated) return `${winner} beat ${loser}${how}! ${unratedText(r.unrated)}`;
+  if (r.unrated) {
+    const paid = [wPay > 0 ? `${winner} +$${wPay}` : "", lPay > 0 ? `${loser} +$${lPay}` : ""].filter(Boolean);
+    return `${winner} beat ${loser}${how}! ${unratedText(r.unrated)}` + (paid.length ? ` ${paid.join(", ")}.` : "");
+  }
   return (
-    `${winner} beat ${loser}${how}! ${winner} ${w.after} Elo (${d(w.delta)}), ${loser} ${l.after} Elo (${d(l.delta)}).` +
+    `${winner} beat ${loser}${how}! ${winner} ${w.after} Elo (${d(w.delta)}${pay(wPay)}), ${loser} ${l.after} Elo (${d(l.delta)}${pay(lPay)}).` +
     (r.lastRanked ? " " + LAST_RANKED_TEXT : "")
   );
 }

@@ -703,7 +703,7 @@ test('"seeing stars" names the knocked-out fighter, not the one who asked', () =
   assert.equal(reply({ userId: "u2" }), "That fight is still playing on stream. Give it a few seconds!");
 });
 
-test("the bot result line says how the duel was won", () => {
+test("the bot result line says how the duel was won and what each fighter got", () => {
   const base = { winner: "Bean", loser: "Aria", w: { after: 1014, delta: 14 }, l: { after: 989, delta: -11 } };
   const elo = "Bean 1014 Elo (+14), Aria 989 Elo (-11).";
   const cases: [Partial<Parameters<typeof chatResultText>[0]>, string][] = [
@@ -721,6 +721,13 @@ test("the bot result line says how the duel was won", () => {
     [
       { unrated: "new_account" },
       "Bean beat Aria! Just for fun (a Twitch account under 7 days old): no Elo or dollars.",
+    ],
+    // The dollars each fighter got, beside the Elo; a fighter paid nothing shows none.
+    [{ wPay: 5, lPay: 3 }, "Bean beat Aria! Bean 1014 Elo (+14, +$5), Aria 989 Elo (-11, +$3)."],
+    [{ wPay: 5 }, "Bean beat Aria! Bean 1014 Elo (+14, +$5), Aria 989 Elo (-11)."],
+    [
+      { unrated: "pair_cap", wPay: 2, lPay: 1 },
+      "Bean beat Aria! Just for fun (ranked limit for this pair reached): no Elo, pays half, ranked again next stream. Bean +$2, Aria +$1.",
     ],
   ];
   for (const [extra, text] of cases) assert.equal(chatResultText({ ...base, ...extra }), text);

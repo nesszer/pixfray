@@ -1402,6 +1402,8 @@ async function postResultsOnce(room: ChannelRoom, channel: string, now: number):
       loser: name(loser),
       w: d.ratings[d.winnerId as string], // as above
       l: d.ratings[loser],
+      wPay: d.payout?.[d.winnerId as string],
+      lPay: d.payout?.[loser],
     });
     const { replies } = sendBotLines(room, [line], channel, 1);
     if (!replies.length) return;
