@@ -86,6 +86,8 @@ const GROUPS: { title: string; visible?: (config: Config, admin: Admin) => boole
     fields: [
       { key: "lootEveryMin", label: "Loot drop every (0 = off)", unit: "min", min: 0, max: 240 },
       { key: "lootWindowSec", label: "Loot window", unit: "s", min: 10, max: 300 },
+      { key: "lootOwnedCommon", label: "Common win, all owned", unit: "$", min: 1, max: 500 },
+      { key: "lootOwnedRare", label: "Rare win, all owned", unit: "$", min: 1, max: 500 },
     ],
   },
   // The shop (server/pets.ts): pet prices by tier, and locked hats cost this much per win they need (0 = not for sale).

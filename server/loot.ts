@@ -4,9 +4,10 @@ import { COSMETICS, cosmeticPrice } from "./cosmetics.ts";
 import type { CosmeticKind } from "./cosmetics.ts";
 import type { Env } from "./env.ts";
 
-type PriceConfig = Parameters<typeof cosmeticPrice>[1];
+/** The shop prices (a tier's kinds with no price are never rolled) and the payouts for a fully owned tier. */
+type LootConfig = NonNullable<Parameters<typeof cosmeticPrice>[1]> & { lootOwnedCommon: number; lootOwnedRare: number };
 export type LootTier = "common" | "rare";
-/** One roll: dollars, a cosmetic the fighter doesn't own yet, or (when the tier is all owned) its shop price in dollars. */
+/** One roll: dollars, a cosmetic the fighter doesn't own yet, or (when the tier is all owned) the tier's owned payout. */
 export type LootRoll =
   | { outcome: "dollars"; dollars: number }
   | { outcome: "cosmetic"; kind: CosmeticKind; id: string; tier: LootTier; price: number }
@@ -49,13 +50,13 @@ export const lootOpenText = (windowSec: number): string =>
 
 /**
  * One roll. Odds in 10000ths: 75% $3-8, 18% $10-25, 4% $50, 2.5% a common cosmetic, 0.5% a rare one.
- * A tier pick is uniform over its items that are for sale and not owned; when all are owned, it pays the
- * shop price of a uniform pick across the tier instead. Pets and pet colors are never in a tier.
+ * A tier pick is uniform over its items that are for sale and not owned; when none is left, it pays the tier's
+ * set payout instead (lootOwnedCommon or lootOwnedRare), never a shop price. Pets and pet colors are never in a tier.
  */
 export function rollLoot(
   rand: () => number,
   owned: Partial<Record<CosmeticKind, string[]>>,
-  config: PriceConfig,
+  config: LootConfig,
 ): LootRoll {
   const n = Math.floor(rand() * 10000);
   if (n < 7500) return { outcome: "dollars", dollars: 3 + Math.floor(rand() * 6) };
@@ -74,9 +75,7 @@ export function rollLoot(
     const pick = pool[Math.floor(rand() * pool.length)]!; // rand() < 1, so the index is in range
     return { outcome: "cosmetic", kind: pick.kind, id: pick.id, tier, price: pick.price };
   }
-  if (!full.length) return { outcome: "owned_all", dollars: 3, tier };
-  const pick = full[Math.floor(rand() * full.length)]!;
-  return { outcome: "owned_all", dollars: pick.price, tier };
+  return { outcome: "owned_all", dollars: tier === "common" ? config.lootOwnedCommon : config.lootOwnedRare, tier };
 }
 
 /**

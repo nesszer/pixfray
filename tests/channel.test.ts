@@ -1769,7 +1769,7 @@ test("loot: a shorter interval moves the next automatic drop in at once", async 
   assert.ok(near <= Date.now() + 10 * 60000, "due within 10 minutes, not after the old 4 hours");
 });
 
-test("loot: the admin sets the interval (0 or 10 to 240 minutes) and the window (10 to 300 seconds)", async () => {
+test("loot: the admin sets the interval (0 or 10 to 240 minutes), the window (10 to 300 seconds) and the owned payouts ($1 to $500)", async () => {
   const r = room({ ...LOOT });
   await r.saveAll("alice");
   const cfg = (patch: Extra) => r.admin("config", { patch }, OWNER);
@@ -1777,6 +1777,11 @@ test("loot: the admin sets the interval (0 or 10 to 240 minutes) and the window 
   for (const v of [0, 10, 240]) assert.equal((await cfg({ lootEveryMin: v })).body.ok, true, "every " + v);
   assert.equal((await cfg({ lootWindowSec: 9 })).body.reason, "invalid_config_lootWindowSec");
   for (const v of [10, 300]) assert.equal((await cfg({ lootWindowSec: v })).body.ok, true, "window " + v);
+  for (const key of ["lootOwnedCommon", "lootOwnedRare"]) {
+    for (const v of [0, 501])
+      assert.equal((await cfg({ [key]: v })).body.reason, "invalid_config_" + key, key + " " + v);
+    for (const v of [1, 500]) assert.equal((await cfg({ [key]: v })).body.ok, true, key + " " + v);
+  }
 });
 
 test("loot: without LOOT_CHANNELS the room runs no drops", async (t) => {
