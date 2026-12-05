@@ -1604,7 +1604,7 @@ test("loot: !loot with no drop open is told so once; !drop is for the broadcaste
   assert.equal(lootOpenAt(r), 0, "nothing open");
   await r.devLive(true);
   assert.equal(await r.line("u2", "modmia", "!drop", { mod: true }), "", "the line goes out as the bot");
-  assert.equal(tw.sent[0].message, "A loot drop appeared! Type !loot in the next 60 seconds.");
+  assert.equal(tw.sent[0].message, "A loot drop appeared! Type !loot in the next 60 seconds before it flies away.");
   assert.ok(lootOpenAt(r) > Date.now() + 59_000 && lootOpenAt(r) <= Date.now() + 60_000, "a 60 second window");
   assert.match(await r.line("u2", "modmia", "!drop", { mod: true }), /^A loot drop can't open now/, "one at a time");
   assert.equal(lootRolls(r).length, 0, "no roll from the drop itself");
@@ -1643,7 +1643,7 @@ test("loot: the window's close posts one summary naming the winners; a later !lo
   assert.equal(await r.line("u1", "alice", "!loot"), "@alice grabbed $3 from the loot drop!");
   await r.postLoot("nesszerra", lootOpenAt(r));
   assert.equal(tw.sent.length, 2, "the open line, then one summary");
-  assert.equal(tw.sent[1].message, "Loot drop closed. @alice got $3.");
+  assert.match(tw.sent[1].message, /^The loot drop flew away\. @alice got \$3\. Back in about \d+ min\.$/);
   assert.equal(lootOpenAt(r), 0, "closed");
   assert.match(
     await r.line("u2", "bob", "!loot"),
@@ -1672,7 +1672,8 @@ test("loot: a viewer with no fighter is told once per drop, and leaves nothing i
   assert.match(await r.line("u3", "bob", "!loot"), /^@bob, you have no fighter/, "the first !loot is answered");
   assert.equal(await r.line("u3", "bob", "!loot"), "", "the second is silent");
   await r.postLoot("nesszerra", lootOpenAt(r));
-  assert.equal(tw.sent.length, 1, "no summary: nobody rolled");
+  assert.equal(tw.sent.length, 2, "the open line, then the unclaimed line");
+  assert.match(tw.sent[1].message, /^Nobody grabbed the loot drop and it flew away\. Back in about \d+ min\.$/);
   assert.equal(lootOpenAt(r), 0, "closed");
 });
 
@@ -1733,16 +1734,16 @@ test("loot: a manual !drop waits 5 minutes after the last window opened; an auto
     "The next loot drop can start in 5 min.",
     "refused",
   );
-  assert.equal(tw.sent.length, 1, "refused: no line went out");
+  assert.equal(tw.sent.length, 2, "refused: only the open and unclaimed lines went out");
   await r.scheduleAlarm(r.state());
   const next = Number(r.sql("SELECT next_at FROM loot_drop WHERE id = 1")[0]!.next_at);
   await r.postLoot("nesszerra", next);
-  assert.equal(tw.sent.length, 2, "the automatic drop opens inside the cooldown");
-  assert.match(tw.sent[1].message, /^A loot drop appeared!/);
+  assert.equal(tw.sent.length, 3, "the automatic drop opens inside the cooldown");
+  assert.match(tw.sent[2].message, /^A loot drop appeared!/);
   await r.postLoot("nesszerra", lootOpenAt(r));
   r.ctx.storage.sql.exec("UPDATE loot_drop SET opened_at = ? WHERE id = 1", Date.now() - 5 * 60_000 - 1000);
   assert.equal(await r.line("u2", "modmia", "!drop", { mod: true }), "", "five minutes on: opens");
-  assert.equal(tw.sent.length, 3, "the manual drop's line");
+  assert.equal(tw.sent.length, 5, "its unclaimed line, then the manual drop's line");
 });
 
 test("loot: the log credits the dollars a wallet gained, after the MAX_DOLLARS cap", async (t) => {
@@ -1775,7 +1776,7 @@ test("loot: the automatic drop posts only while live, and moves its timer on eit
   await r.postLoot("nesszerra", moved);
   assert.equal(tw.sent.length, 1);
   assert.deepEqual([tw.sent[0].broadcaster_id, tw.sent[0].sender_id], ["owner1", "u9"]);
-  assert.equal(tw.sent[0].message, "A loot drop appeared! Type !loot in the next 60 seconds.");
+  assert.equal(tw.sent[0].message, "A loot drop appeared! Type !loot in the next 60 seconds before it flies away.");
   assert.ok(lootOpenAt(r) > Date.now() && lootOpenAt(r) <= Date.now() + 60_000, "the window is open for 60 seconds");
 });
 
@@ -1869,7 +1870,7 @@ test("loot: a !drop wakes the alarm at its close, and that alarm posts the summa
   t.mock.timers.tick(60_000);
   await r.alarm();
   assert.equal(tw.sent.length, 2, "the open line, then the summary");
-  assert.match(tw.sent[1].message, /^Loot drop closed\./);
+  assert.match(tw.sent[1].message, /^The loot drop flew away\./);
   assert.equal(lootOpenAt(r), 0, "closed");
 });
 
@@ -1887,7 +1888,7 @@ test("loot: a window that closes with the bot off posts no summary", async (t) =
 
 // The summary a closed window still owes chat (loot_drop.summary), or null.
 const lootSummaryOwed = (r: TestRoom) => r.sql("SELECT summary FROM loot_drop WHERE id = 1")[0]!.summary ?? null;
-const LOOT_CLOSED = /^Loot drop closed\./;
+const LOOT_CLOSED = /^The loot drop flew away\./;
 // A drop opened by a mod, with one roll; returns the room and the window's close.
 async function lootWindowWithRoll(tw: ReturnType<typeof fakeTwitch>) {
   const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
@@ -1941,6 +1942,7 @@ test("loot: a summary and the next automatic open line in one alarm go out about
   assert.ok(Date.now() - started >= 1000, "a second between the summary and the open line");
   assert.equal(tw.sent.length, 3, "the first open line, the summary, the next open line");
   assert.match(tw.sent[1].message, LOOT_CLOSED);
+  assert.match(tw.sent[1].message, / Back in about 1 min\.$/, "the next drop is due now");
   assert.match(tw.sent[2].message, /^A loot drop appeared!/);
 });
 

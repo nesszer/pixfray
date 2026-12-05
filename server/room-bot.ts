@@ -1267,6 +1267,10 @@ export async function postLootClose(room: ChannelRoom, channel: string, now: num
         `SELECT login, outcome, kind, item_id, dollars FROM loot_roll WHERE outcome NOT IN (${LOOT_MARKERS.map((m) => `'${m}'`).join(", ")}) ORDER BY rolled_at`,
       )
       .toArray();
+    // When the next automatic drop is due, in whole minutes (at least 1); none when no timer is set.
+    const nextAt =
+      sql.exec<{ next_at: number }>("SELECT next_at FROM loot_drop WHERE id = 1").toArray()[0]?.next_at ?? 0;
+    const backIn = nextAt ? Math.max(1, Math.ceil((nextAt - now) / 60_000)) : null;
     // As postExpired: with the bot off it posts nothing.
     const summary =
       room.readState(channel).config.botEnabled === false
@@ -1279,6 +1283,7 @@ export async function postLootClose(room: ChannelRoom, channel: string, now: num
               label: cosmeticItem(r.kind, r.item_id)?.label ?? r.item_id,
               dollars: r.dollars,
             })),
+            backIn,
           );
     if (summary)
       sql.exec("UPDATE loot_drop SET summary = ?, summary_since = ?, summary_next = ? WHERE id = 1", summary, now, now);
