@@ -16,6 +16,7 @@
     "scripts/lib/sprite-slice.ts",
     "scripts/build-characters.ts",
     "scripts/live-chat-e2e.ts",
+    "scripts/ops.ts",
     "tests/arena-client.test.ts",
     "tests/atlas.test.ts",
     "tests/cosmetics.test.ts",

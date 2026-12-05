@@ -1185,16 +1185,20 @@ function lootCommand(room: ChannelRoom, channel: string, ev: Partial<ChatEvent>,
     username = normalizeUsername(ev.chatter_user_login);
   if (!userId || !username) return "";
   const sql = room.ctx.storage.sql;
-  return room.ctx.storage.transactionSync((): string => {
+  // outcome: why a !loot paid nothing, logged after the transaction (a paid roll logs itself, with what it paid).
+  type Said = { line: string; outcome: string };
+  const said = room.ctx.storage.transactionSync((): Said => {
     if (!lootOpen(room, now)) {
-      if (sql.exec("SELECT 1 FROM loot_closed WHERE user_id = ?", userId).toArray().length) return "";
+      if (sql.exec("SELECT 1 FROM loot_closed WHERE user_id = ?", userId).toArray().length)
+        return { line: "", outcome: "closed_again" };
       sql.exec("INSERT INTO loot_closed (user_id) VALUES (?)", userId);
-      return lootClosedText(username);
+      return { line: lootClosedText(username), outcome: "closed" };
     }
-    if (sql.exec("SELECT 1 FROM loot_roll WHERE user_id = ?", userId).toArray().length) return "";
+    if (sql.exec("SELECT 1 FROM loot_roll WHERE user_id = ?", userId).toArray().length)
+      return { line: "", outcome: "already_rolled" };
     // The viewer's one reply for this drop: a marker row that pays nothing and is left out of the summary, so their
     // next !loot in it is silent (the check above).
-    const mark = (outcome: (typeof LOOT_MARKERS)[number], line: string): string => {
+    const mark = (outcome: (typeof LOOT_MARKERS)[number], line: string): Said => {
       sql.exec(
         "INSERT INTO loot_roll (user_id, login, outcome, kind, item_id, dollars, rolled_at) VALUES (?, ?, ?, '', '', 0, ?)",
         userId,
@@ -1202,7 +1206,7 @@ function lootCommand(room: ChannelRoom, channel: string, ev: Partial<ChatEvent>,
         outcome,
         now,
       );
-      return line;
+      return { line, outcome };
     };
     const config = room.readState(channel).config;
     // A Twitch account younger than NEW_ACCOUNT_MS rolls nothing (duels pay it nothing either).
@@ -1214,7 +1218,7 @@ function lootCommand(room: ChannelRoom, channel: string, ev: Partial<ChatEvent>,
       dollars = roll.outcome === "cosmetic" ? 0 : roll.dollars;
     let credited = 0; // the dollars the wallet gained, after MAX_DOLLARS (logged)
     if (roll.outcome === "cosmetic") {
-      if (ownsItem(room, userId, kind, id)) return "";
+      if (ownsItem(room, userId, kind, id)) return { line: "", outcome: "owned_item" };
       sql.exec(
         "INSERT INTO owned_items (user_id, kind, item_id, price, bought_at, roll) VALUES (?, ?, ?, ?, ?, '')",
         userId,
@@ -1252,8 +1256,17 @@ function lootCommand(room: ChannelRoom, channel: string, ev: Partial<ChatEvent>,
       id,
       dollars: credited,
     });
-    return lootClaimText(username, roll, roll.outcome === "cosmetic" ? (cosmeticItem(kind, id)?.label ?? id) : "");
+    const label = roll.outcome === "cosmetic" ? (cosmeticItem(kind, id)?.label ?? id) : "";
+    return { line: lootClaimText(username, roll, label), outcome: "" };
   });
+  if (said.outcome)
+    logRoomEvent(room, "command", username + " loot -> " + said.outcome, {
+      channel,
+      action: "loot",
+      userId,
+      outcome: said.outcome,
+    });
+  return said.line;
 }
 
 // Closes an open window: its summary becomes owed to chat (kept in loot_drop.summary until Twitch takes it), then posts what
@@ -1373,9 +1386,9 @@ async function openLootDrop(room: ChannelRoom, channel: string, now: number, man
   return "";
 }
 
-// The automatic drop, when it's due (channel.ts postLoot).
-export async function postLootOpen(room: ChannelRoom, channel: string, now: number): Promise<void> {
-  await openLootDrop(room, channel, now);
+// The automatic drop, when it's due (channel.ts postLoot); true when it opened.
+export async function postLootOpen(room: ChannelRoom, channel: string, now: number): Promise<boolean> {
+  return !(await openLootDrop(room, channel, now));
 }
 
 // The result of each duel the stream has now played (revealAt in the last 2 minutes), once, so chat never spoils the
