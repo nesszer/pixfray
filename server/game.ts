@@ -865,6 +865,7 @@ const CONFIG_CHECKS: { [key in Exclude<keyof Config, "abilities">]: Check } = {
   lootEveryMin: (value) => value === 0 || int(10, 240)(value),
   lootWindowSec: int(10, 300),
   lootDropWaitMin: int(0, 60),
+  lootStreamerLuck: int(0, 100),
   lootOwnedCommon: int(1, 500),
   lootOwnedRare: int(1, 500),
   petPriceCommon: price,

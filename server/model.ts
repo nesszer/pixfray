@@ -59,6 +59,8 @@ export const DEFAULT_CONFIG = {
   lootWindowSec: 60,
   // Minutes a mod's !drop waits after the last drop opened (0 = none; automatic drops never wait).
   lootDropWaitMin: 5,
+  // Percent wider good bands (everything but $3-8) for the channel's broadcaster's own !loot (0 = none).
+  lootStreamerLuck: 25,
   // What a loot roll pays a viewer who already owns every cosmetic of the tier it landed on (common, rare).
   lootOwnedCommon: 25,
   lootOwnedRare: 50,

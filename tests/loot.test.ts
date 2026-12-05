@@ -76,6 +76,23 @@ test("rollLoot frequencies over all 10000 bands: 7500, 1800, 400, 250 and 50", (
   assert.deepEqual(counts, { band1: 7500, band2: 1800, band3: 400, common: 250, rare: 50 });
 });
 
+test("rollLoot luck: 25 widens each good band by a quarter (6875, 2250, 500, 313, 62); 100 doubles them; 0 is the default", () => {
+  const count = (luck: number) => {
+    const c = { band1: 0, band2: 0, band3: 0, common: 0, rare: 0 };
+    for (let n = 0; n < 10000; n++) {
+      const r = rollLoot(at(n), {}, PRICES, luck);
+      if (r.outcome === "cosmetic") c[r.tier] += 1;
+      else if (r.dollars <= 8) c.band1 += 1;
+      else if (r.dollars <= 25) c.band2 += 1;
+      else c.band3 += 1;
+    }
+    return c;
+  };
+  assert.deepEqual(count(0), { band1: 7500, band2: 1800, band3: 400, common: 250, rare: 50 });
+  assert.deepEqual(count(25), { band1: 6875, band2: 2250, band3: 500, common: 313, rare: 62 });
+  assert.deepEqual(count(100), { band1: 5000, band2: 3600, band3: 800, common: 500, rare: 100 });
+});
+
 test("rollLoot owned: a fully owned tier pays the tier's set payout, whatever the shop prices", () => {
   const commonOwned = all(COMMON_KINDS);
   const rareOwned = all(RARE_KINDS);
