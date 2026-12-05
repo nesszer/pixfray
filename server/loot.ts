@@ -48,7 +48,7 @@ export function lootChannels(env: Pick<Env, "LOOT_CHANNELS"> | undefined): strin
 
 /** The line that opens a window (chat says it once per drop). */
 export const lootOpenText = (windowSec: number): string =>
-  `A loot drop appeared! Type !loot in the next ${windowSec} seconds.`;
+  `A loot drop appeared! Type !loot in the next ${windowSec} seconds before it flies away.`;
 
 /**
  * One roll. Odds in 10000ths: 75% $3-8, 18% $10-25, 4% $50, 2.5% a common cosmetic, 0.5% a rare one.
@@ -118,19 +118,25 @@ export const lootNewAccountText = (login: string): string =>
   `@${login}, Twitch accounts under 7 days old can't claim loot yet.`;
 
 /**
- * The line that closes a drop, or null with no rolls: every winner by name with what they got, in roll order, then
- * "and N more" for those past SUMMARY_MAX.
+ * The line that closes a drop: every winner by name with what they got, in roll order, then "and N more" for those past
+ * SUMMARY_MAX; with no winners, that it flew away unclaimed. backInMin (when the next automatic drop is due, null when none
+ * is set) ends the line.
  */
-export function lootSummary(rows: LootRow[]): string | null {
-  if (!rows.length) return null;
-  let text = "Loot drop closed.";
+export function lootSummary(rows: LootRow[], backInMin: number | null): string {
+  const back = backInMin ? ` Back in about ${backInMin} min.` : "";
+  if (!rows.length) return `Nobody grabbed the loot drop and it flew away.${back}`;
+  const max = SUMMARY_MAX - back.length;
+  let text = "The loot drop flew away.";
   for (let i = 0; i < rows.length; i++) {
     const next = text + (i ? ", " : " ") + `@${rows[i]!.login} got ${lootPrize(rows[i]!)}`;
     const left = rows.length - i - 1;
     // Each name keeps room for the "and N more" of the rest, so the line can always end there.
-    if ((next + (left ? `, and ${left} more.` : ".")).length > SUMMARY_MAX)
-      return i ? `${text}, and ${rows.length - i} more.` : `Loot drop closed. ${rows.length} viewers got loot.`;
+    if ((next + (left ? `, and ${left} more.` : ".")).length > max)
+      return (
+        (i ? `${text}, and ${rows.length - i} more.` : `The loot drop flew away. ${rows.length} viewers got loot.`) +
+        back
+      );
     text = next;
   }
-  return text + ".";
+  return text + "." + back;
 }

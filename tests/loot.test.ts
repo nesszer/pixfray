@@ -133,8 +133,9 @@ test("rollLoot never gives pets or pet colors, and a kind with no price is never
   assert.ok(seenNoRecolor.has("accessory"));
 });
 
-test("lootSummary: nothing, every winner named with the prize, then 'and N more' within 300 characters", () => {
-  assert.equal(lootSummary([]), null);
+test("lootSummary: every winner named with the prize, 'and N more' within 300 characters, or nobody; then when it's back", () => {
+  assert.equal(lootSummary([], null), "Nobody grabbed the loot drop and it flew away.");
+  assert.equal(lootSummary([], 15), "Nobody grabbed the loot drop and it flew away. Back in about 15 min.");
   const money = (login: string, dollars: number): LootRow => ({
     login,
     outcome: "dollars",
@@ -142,23 +143,27 @@ test("lootSummary: nothing, every winner named with the prize, then 'and N more'
     label: "",
     dollars,
   });
-  assert.equal(lootSummary([money("bxrrysxm", 3)]), "Loot drop closed. @bxrrysxm got $3.");
+  assert.equal(lootSummary([money("bxrrysxm", 3)], null), "The loot drop flew away. @bxrrysxm got $3.");
+  assert.equal(
+    lootSummary([money("bxrrysxm", 3)], 14),
+    "The loot drop flew away. @bxrrysxm got $3. Back in about 14 min.",
+  );
   const trail: LootRow = { login: "ann", outcome: "cosmetic", kind: "trail", label: "Flames", dollars: 0 };
   const taunt: LootRow = { login: "cy", outcome: "cosmetic", kind: "taunt", label: "GG!", dollars: 0 };
   const owned: LootRow = { login: "di", outcome: "owned_all", kind: "", label: "", dollars: 25 };
   assert.equal(
-    lootSummary([trail, money("bo", 7), taunt, owned]),
-    'Loot drop closed. @ann got the Flames trail, @bo got $7, @cy got the "GG!" taunt, @di got $25.',
+    lootSummary([trail, money("bo", 7), taunt, owned], null),
+    'The loot drop flew away. @ann got the Flames trail, @bo got $7, @cy got the "GG!" taunt, @di got $25.',
   );
   const many = Array.from({ length: 40 }, (_, i) => money("viewer_number_" + String(i).padStart(2, "0"), 10));
-  const text = lootSummary(many)!;
+  const text = lootSummary(many, 240);
   const named = text.split("@").length - 1;
   assert.ok(text.length <= 300, "under 300: " + text.length);
   assert.ok(named >= 5, "names as many as fit: " + named);
-  assert.ok(text.endsWith(`, and ${40 - named} more.`), text);
+  assert.ok(text.endsWith(`, and ${40 - named} more. Back in about 240 min.`), text);
   // The longest logins still end on "and N more" under the cap.
   const long = Array.from({ length: 30 }, (_, i) => ({ ...trail, login: "a".repeat(23) + String(i).padStart(2, "0") }));
-  assert.ok(lootSummary(long)!.length <= 300 && lootSummary(long)!.endsWith(" more."));
+  assert.ok(lootSummary(long, 240).length <= 300 && lootSummary(long, 240).endsWith(" more. Back in about 240 min."));
 });
 
 test("lootClaimText: the reply names the prize; a fully owned tier says why it paid dollars", () => {
