@@ -626,6 +626,10 @@ try {
       await page.locator('.jump a[href="#shop-title"]').click();
       await textIs(page, ".jump a[aria-current]", "Titles");
       await buttonOff(page, "Buy Iron Wall title for $15");
+      // A loot-only title: no price or Buy button, and it can't be tried on until a loot drop gives it.
+      await textHas(page, "label[for=title-goblin]", /Loot drop only/);
+      assert.equal(await page.locator("#title-goblin").isDisabled(), true, "a loot-only title can't be picked");
+      assert.equal(await page.getByRole("button", { name: /^Buy Loot Goblin/ }).count(), 0, "never for sale");
       await page.locator("label[for=title-wall]").click();
       await textHas(page, "#save-status", /Trying on Iron Wall\. Buy it to save this look\./);
       await page.locator("#save").click();

@@ -1817,6 +1817,30 @@ test("loot: the broadcaster's own !loot rolls with lootStreamerLuck (25 by defau
   for (const v of [0, 100]) assert.equal((await cfg(v)).body.ok, true, String(v));
 });
 
+test("loot: a loot-only item is never sold; a loot drop gives it, and then it can be worn", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
+  const titles = (await r.call("/shop")).body.items.title;
+  const listed = (id: string) => titles.find((x: { id: string }) => x.id === id);
+  assert.deepEqual(listed("grab"), { id: "grab", label: "Lucky Grab", loot: true, price: null });
+  assert.deepEqual(listed("legend"), { id: "legend", label: "Legend", price: 15 });
+  await r.admin("giftDollars", { username: "alice", amount: 500 });
+  const refused = await r.shop("u1", "title", "grab");
+  assert.deepEqual([refused.status, refused.body.error], [400, "loot_only"]);
+  assert.equal((await r.save("u1", "alice", { title: "grab" })).body.error, "item_locked");
+  await r.devLive(true);
+  await r.line("u7", "modmia", "!drop", { mod: true });
+  t.mock.method(Math, "random", () => 0.9675); // the loot-only band (9650 to 9699), then its last item
+  assert.equal(
+    await r.line("u1", "alice", "!loot"),
+    '@alice grabbed the loot-only "Lucky Grab" title from the loot drop!',
+  );
+  assert.equal((await r.save("u1", "alice", { title: "grab" })).body.profile.title, "grab");
+  assert.equal((await r.shop("u1", "title", "grab")).body.error, "loot_only", "owned or not, never sold");
+  await r.postLoot("nesszerra", lootOpenAt(r));
+  assert.match(tw.sent[1].message, /^The loot drop flew away\. @alice got the loot-only "Lucky Grab" title\./);
+});
+
 test("loot: the automatic drop posts only while live, and moves its timer on either way", async (t) => {
   const tw = fakeTwitch(t);
   const r = await botRoom({ ...tw.env, ...LOOT }, "alice");

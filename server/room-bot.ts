@@ -1303,6 +1303,7 @@ export async function postLootClose(room: ChannelRoom, channel: string, now: num
               kind: r.kind,
               label: cosmeticItem(r.kind, r.item_id)?.label ?? r.item_id,
               dollars: r.dollars,
+              loot: Boolean(cosmeticItem(r.kind, r.item_id)?.loot),
             })),
             backIn,
           );

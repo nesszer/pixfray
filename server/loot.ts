@@ -1,19 +1,20 @@
 // Loot drops (chat only, version 1): the odds of one roll, the summary line and the channels that run drops.
 // Pure: the roll takes its random source and the owned cosmetics as arguments; storage and chat live in room-bot.ts.
-import { COSMETICS, cosmeticPrice } from "./cosmetics.ts";
+import { COSMETIC_KINDS, COSMETICS, cosmeticPrice } from "./cosmetics.ts";
 import type { CosmeticKind } from "./cosmetics.ts";
 import type { Env } from "./env.ts";
 
 /** The shop prices (a tier's kinds with no price are never rolled) and the payouts for a fully owned tier. */
 type LootConfig = NonNullable<Parameters<typeof cosmeticPrice>[1]> & { lootOwnedCommon: number; lootOwnedRare: number };
-export type LootTier = "common" | "rare";
+/** loot: the loot-only items (COSMETICS entries with loot set), which the shop never sells. */
+export type LootTier = "common" | "rare" | "loot";
 /** One roll: dollars, a cosmetic the fighter doesn't own yet, or (when the tier is all owned) the tier's owned payout. */
 export type LootRoll =
   | { outcome: "dollars"; dollars: number }
   | { outcome: "cosmetic"; kind: CosmeticKind; id: string; tier: LootTier; price: number }
   | { outcome: "owned_all"; dollars: number; tier: LootTier };
-/** One stored roll, as the summary reads it (kind and label are "" for dollars). */
-export type LootRow = { login: string; outcome: string; kind: string; label: string; dollars: number };
+/** One stored roll, as the summary reads it (kind and label are "" for dollars; loot marks a loot-only item). */
+export type LootRow = { login: string; outcome: string; kind: string; label: string; dollars: number; loot?: boolean };
 
 /** loot_roll outcomes that pay nothing and stay out of the summary: each marks the one reply a viewer got. */
 export const LOOT_MARKERS = ["no_fighter", "new_account"] as const;
@@ -48,14 +49,16 @@ export function lootChannels(env: Pick<Env, "LOOT_CHANNELS"> | undefined): strin
 export const lootOpenText = (windowSec: number): string =>
   `A loot drop appeared! Type !loot in the next ${windowSec} seconds before it flies away.`;
 
-// The good bands in 10000ths, after $3-8 (which takes the rest): $10-25, $50, a common cosmetic, a rare one.
-const GOOD_BANDS = [1800, 400, 250, 50];
+// The good bands in 10000ths, after $3-8 (which takes the rest): $10-25, $50, a loot-only item, a common cosmetic, a
+// rare one.
+const GOOD_BANDS = [1800, 400, 50, 250, 50];
 
 /**
- * One roll. Odds in 10000ths: 75% $3-8, 18% $10-25, 4% $50, 2.5% a common cosmetic, 0.5% a rare one. luck (0 to 100,
- * the channel's lootStreamerLuck for its broadcaster) makes each good band that many percent wider, out of $3-8.
- * A tier pick is uniform over its items that are for sale and not owned; when none is left, it pays the tier's
- * set payout instead (lootOwnedCommon or lootOwnedRare), never a shop price. Pets and pet colors are never in a tier.
+ * One roll. Odds in 10000ths: 74.5% $3-8, 18% $10-25, 4% $50, 0.5% a loot-only item, 2.5% a common cosmetic, 0.5% a
+ * rare one. luck (0 to 100, the channel's lootStreamerLuck for its broadcaster) makes each good band that many percent
+ * wider, out of $3-8. A common or rare pick is uniform over the tier's items that are for sale and not owned; a loot pick
+ * over the loot-only items not owned (price 0: never sold). When none is left, it pays the tier's set payout instead
+ * (lootOwnedCommon, or lootOwnedRare for rare and loot), never a shop price. Pets and pet colors are never in a tier.
  */
 export function rollLoot(
   rand: () => number,
@@ -68,18 +71,21 @@ export function rollLoot(
   const edges: number[] = [];
   let edge = 10000 - good.reduce((a, b) => a + b, 0);
   for (const w of good) edges.push((edge += w) - w); // each good band's start
-  const [two = 0, fifty = 0, common = 0, rare = 0] = edges;
+  const [two = 0, fifty = 0, only = 0, common = 0, rare = 0] = edges;
   if (n < two) return { outcome: "dollars", dollars: 3 + Math.floor(rand() * 6) };
   if (n < fifty) return { outcome: "dollars", dollars: 10 + Math.floor(rand() * 16) };
-  if (n < common) return { outcome: "dollars", dollars: 50 };
-  const tier: LootTier = n < rare ? "common" : "rare";
-  const kinds = tier === "common" ? COMMON_KINDS : RARE_KINDS;
+  if (n < only) return { outcome: "dollars", dollars: 50 };
+  const tier: LootTier = n < common ? "loot" : n < rare ? "common" : "rare";
   const full: { kind: CosmeticKind; id: string; price: number }[] = [];
-  for (const kind of kinds) {
-    const price = cosmeticPrice(kind, config);
-    if (price === null) continue;
-    for (const item of COSMETICS[kind]) full.push({ kind, id: item.id, price });
-  }
+  if (tier === "loot") {
+    for (const kind of COSMETIC_KINDS)
+      for (const item of COSMETICS[kind]) if (item.loot) full.push({ kind, id: item.id, price: 0 });
+  } else
+    for (const kind of tier === "common" ? COMMON_KINDS : RARE_KINDS) {
+      const price = cosmeticPrice(kind, config);
+      if (price === null) continue;
+      for (const item of COSMETICS[kind]) if (!item.loot) full.push({ kind, id: item.id, price });
+    }
   const pool = full.filter((x) => !(owned[x.kind] || []).includes(x.id));
   if (pool.length) {
     const pick = pool[Math.floor(rand() * pool.length)]!; // rand() < 1, so the index is in range
@@ -99,20 +105,21 @@ const KIND_WORD: Record<CosmeticKind, string> = {
   title: "title",
 };
 
-/** What a roll won, as chat reads it: "$7", or "the Flames trail". */
-export function lootPrize(r: Pick<LootRow, "outcome" | "kind" | "label" | "dollars">): string {
+/** What a roll won, as chat reads it: "$7", "the Flames trail", or 'the loot-only "Loot Goblin" title'. */
+export function lootPrize(r: Pick<LootRow, "outcome" | "kind" | "label" | "dollars" | "loot">): string {
   if (r.outcome !== "cosmetic") return `$${r.dollars}`;
   const label = r.kind === "taunt" || r.kind === "title" ? `"${r.label}"` : r.label;
-  return `the ${label} ${KIND_WORD[r.kind as CosmeticKind] ?? r.kind}`;
+  return `the ${r.loot ? "loot-only " : ""}${label} ${KIND_WORD[r.kind as CosmeticKind] ?? r.kind}`;
 }
+const TIER_WORD: Record<LootTier, string> = { common: "common", rare: "rare", loot: "loot-only" };
 
 /** The reply to a !loot that rolled; label is the cosmetic's (unused for dollars). */
 export function lootClaimText(login: string, roll: LootRoll, label: string): string {
   if (roll.outcome === "owned_all")
-    return `@${login} already owns every ${roll.tier} cosmetic, so the loot drop paid $${roll.dollars}!`;
+    return `@${login} already owns every ${TIER_WORD[roll.tier]} cosmetic, so the loot drop paid $${roll.dollars}!`;
   const prize =
     roll.outcome === "cosmetic"
-      ? lootPrize({ outcome: "cosmetic", kind: roll.kind, label, dollars: 0 })
+      ? lootPrize({ outcome: "cosmetic", kind: roll.kind, label, dollars: 0, loot: roll.tier === "loot" })
       : lootPrize({ outcome: "dollars", kind: "", label: "", dollars: roll.dollars });
   return `@${login} grabbed ${prize} from the loot drop!`;
 }

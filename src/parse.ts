@@ -204,8 +204,8 @@ export const parseBought = shape({ dollars: num, styleDollars: opt(num), owned: 
 /** A shop pet: its id, words, price (null when not for sale), tier, stat boost and, for an upload, its picture. */
 const SHOP_PET = { id: str, label: str, tier: str, price: opt(orNull(num)), boost: opt(numMap), url: opt(str) };
 export type ShopPet = Omit<Infer<typeof SHOP_PET>, "boost"> & { boost?: Partial<Stats> };
-/** A cosmetic for sale; price null when it isn't. */
-const SHOP_ITEM = { id: str, label: str, price: opt(orNull(num)) };
+/** A cosmetic for sale; price null when it isn't. loot: only a loot drop gives it. */
+const SHOP_ITEM = { id: str, label: str, price: opt(orNull(num)), loot: opt(bool) };
 export type ShopItem = Infer<typeof SHOP_ITEM>;
 /** GET /api/shop/:channel, or GET /api/pets/:channel (pets only) when the shop list isn't there. */
 export type Shop = {
