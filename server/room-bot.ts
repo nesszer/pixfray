@@ -217,7 +217,10 @@ export const QUICK_COMMANDS: {
       data: given,
     };
   },
-  help: (_room, { origin, channel }) => ({ reply: chatHelpText({ origin, channel }), reason: "help" }),
+  help: (room, { origin, channel }) => ({
+    reply: chatHelpText({ origin, channel, loot: lootChannels(room.env).includes(channel) }),
+    reason: "help",
+  }),
   changelog: (_room, { origin }) => ({ reply: chatChangelogText({ origin }), reason: "changelog" }),
   look(room, { channel, userId, who, origin }) {
     const hasFighter = Boolean(getProfile(room, userId, room.readState(channel).config));

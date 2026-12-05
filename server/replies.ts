@@ -74,12 +74,17 @@ type ChatTextOptions = {
   channel?: string | undefined;
 };
 
-// !fray: how to join, naming the bot's command words.
-export function chatHelpText({ origin = "", channel = "" }: ChatTextOptions = {}): string {
+// !fray: how to join, naming the bot's command words; loot names !loot (the channels that run loot drops).
+export function chatHelpText({
+  origin = "",
+  channel = "",
+  loot = false,
+}: ChatTextOptions & { loot?: boolean } = {}): string {
   const n = chatName;
   const link = siteLink(origin, channel);
+  const more = `${n("checkin")} ${n("wallet")} ${n("top")} ${n("look")}${loot ? ", and !loot when a drop appears" : ""}`;
   // The link goes last: Twitch takes punctuation right after a link into it, and the page then can't tell the channel.
-  return `PixFray duels: name your rival with ${n("challenge")} @name. They answer ${n("accept")}. Again? ${n("rematch")}. More: ${n("checkin")} ${n("wallet")} ${n("top")} ${n("look")}. Gear up ${link ? "at " + link : "on the PixFray site"}`;
+  return `PixFray duels: ${n("challenge")} @name, they answer ${n("accept")}. Again? ${n("rematch")}. Also: ${more}. Gear up ${link ? "at " + link : "on the PixFray site"}`;
 }
 
 // !changelog: the newest release and a link to every change. The link goes last, as in !fray.
@@ -239,15 +244,20 @@ export function chatCheckinText(
   const me = short(who) || "you";
   switch (r?.reason) {
     case "checked_in": {
-      const extras = [`${r.streak}-stream streak`];
-      if (r.milestone) extras.push("streak bonus");
-      if (r.freeMiss) extras.push("free miss used");
-      const gain = r.points ? `+${plural(r.points, "point")} (${extras.join(", ")})` : extras.join(", ");
-      const link = siteLink(origin, channel, "#upgrades");
+      const streak = r.streak || 0;
+      const head = `@${me} ${r.test ? "would check in" : "checked in"}${streak > 1 ? `, ${streak} streams in a row!` : "!"}`;
+      const gain = r.points
+        ? `+${plural(r.points, "point")}${r.milestone ? " with a streak bonus" : ""}${r.freeMiss ? " (free miss used)" : ""}`
+        : r.freeMiss
+          ? "Free miss used"
+          : "";
       const unspent = r.unspent || 0;
-      const total = `${plural(r.total, "point")}, ${unspent ? unspent + " unspent." : "all spent."}`;
-      if (r.test) return `[Test, not saved] @${me} would check in: ${gain}. ${total}`;
-      return `@${me} checked in: ${gain}. ${total}${unspent && link ? " Spend them at " + link : ""}`;
+      const link = r.test ? "" : siteLink(origin, channel, "#upgrades");
+      const spend = unspent ? `${plural(unspent, "point")} to spend${link ? " at " + link : ""}` : "";
+      const body = [gain, spend].filter(Boolean).join(", ");
+      // The link goes last with nothing after it (Twitch would take the punctuation into the link).
+      const line = `${head}${body ? " " + body + (link && spend ? "" : ".") : ""}`;
+      return r.test ? `[Test, not saved] ${line}` : line;
     }
     case "already_checked_in":
       return `@${me}, you already checked in this stream (${r.streak}-stream streak). Come back next stream!`;
@@ -259,15 +269,17 @@ export function chatCheckinText(
       return "Couldn't reach Twitch to check the stream. Try again in a minute!";
   }
 }
-// !wallet: w = wallet() (server/room-economy.ts), or null (no fighter). Style dollars show only when there are some.
+// !wallet: w = wallet() (server/room-economy.ts), or null (no fighter). Style dollars show only when there are some; the
+// rank by dollars on the channel only with some dollars.
 export function chatWalletText(
-  w: { dollars: number; style?: number; points: number; streak: number } | null | undefined,
+  w: { dollars: number; style?: number; points: number; streak: number; rank?: number } | null | undefined,
   { who = "", origin = "", channel = "" }: ChatTextOptions = {},
 ): string {
   const me = short(who) || "you";
   if (!w) return noFighter(me, true, origin, channel);
   const style = w.style ? `, $${w.style} style dollars` : "";
-  return `@${me}: $${w.dollars} PixFray dollars${style}, ${plural(w.points, "upgrade point")}, ${w.streak}-stream streak.`;
+  const rank = w.dollars > 0 && w.rank ? ` (#${w.rank} richest here)` : "";
+  return `@${me}: $${w.dollars} PixFray dollars${rank}${style}, ${plural(w.points, "upgrade point")}, ${w.streak}-stream streak.`;
 }
 
 // !pet [@name]: p = petInfo() -> { name, pet: {label, tier, boost} | null }, or null (no fighter).
@@ -384,14 +396,21 @@ export function chatReplyText(o: {
       // No result here: chat is ahead of the stream, so the overlay shows the winner first. Challenger first,
       // never winner first, so the order gives nothing away.
       const [a, b] = duel ? [duel.a, duel.b] : [actorId, other];
+      // A ranked duel shows both Elo from before it (the duel has settled; the new ones stay hidden until the reveal).
+      const elo = (id: string) => (duel && !duel.unrated && duel.ratings?.[id] ? ` (${duel.ratings[id].before})` : "");
       return (
-        `Fight on: ${nameOf(state, a)} vs ${nameOf(state, b)}! Watch the stream for the winner.` +
+        `Fight on: ${nameOf(state, a)}${elo(a)} vs ${nameOf(state, b)}${elo(b)}! Watch the stream for the winner.` +
         (duel?.unrated ? " " + unratedText(duel.unrated) : duel?.lastRanked ? " " + LAST_RANKED_TEXT : "")
       );
     }
     if (!duel) return MISSED_TEXT; // ok but no duel = the text didn't parse as a command
-    if (action === "accept" || reason === "duel_started")
-      return `Duel on: ${nameOf(state, duel.a)} vs ${nameOf(state, duel.b)}!`;
+    if (action === "accept" || reason === "duel_started") {
+      const elo = (id: string) => {
+        const p = duel.unrated ? null : state.players.find((x) => x.userId === id);
+        return p ? ` (${p.elo})` : "";
+      };
+      return `Duel on: ${nameOf(state, duel.a)}${elo(duel.a)} vs ${nameOf(state, duel.b)}${elo(duel.b)}!`;
+    }
     if (action === "rematch") {
       const o = nameOf(state, other);
       return `${me} wants a rematch with @${o}! @${o}, type ${n("rematch")} or ${n("accept")} to fight, or ${n("decline")} to back out within ${secs(state.config.challengeTimeoutMs || 30000)} s.`;
