@@ -1321,6 +1321,11 @@ export function normalizeGameState(input: StoredState): GameState {
       if (state.config[key] === old) state.config[key] = DEFAULT_CONFIG[key];
     state.priceSchema = 2;
   }
+  // Streamer luck's default rose from 25 to 100 on 2026-12-06: a channel still at 25 moves once (lootLuckSchema 2).
+  if (state.lootLuckSchema !== 2) {
+    if (state.config.lootStreamerLuck === 25) state.config.lootStreamerLuck = DEFAULT_CONFIG.lootStreamerLuck;
+    state.lootLuckSchema = 2;
+  }
   const list = <T>(value: T[]): T[] => (Array.isArray(value) ? value : []);
   state.players = list(state.players)
     .filter((p) => p && typeof p.userId === "string")
