@@ -1,9 +1,12 @@
 // The demo (?demo=1): made-up chat, and with arena=1 a local duel every few seconds. Nothing is saved.
-import type { ArenaDuel, ArenaEvent, Rating } from "./parse.ts";
+import type { ArenaDuel, ArenaEvent, LootShow, Rating } from "./parse.ts";
 import { arenaEnabled, channel, debug, replays } from "./overlay-stage.ts";
 import { ids } from "./overlay-sprites.ts";
 import { duelQueues, queueArenaEvent } from "./overlay-duels.ts";
 import { acceptArenaSnapshot, onMessage } from "./overlay-sync.ts";
+import { acceptLoot } from "./overlay-loot.ts";
+
+const DEMO_PRIZES = ["$4", "$7", "$12", "$3", "the Ocean recolor", "$50", "the Sparkles trail", "$6"];
 
 // A local-only duel preview, shaped like real server snapshots and events; returns its timer.
 export function setupDemoArena() {
@@ -201,8 +204,35 @@ export function setupDemoArena() {
     snapshot();
     events.forEach(queueArenaEvent);
   }
+  // A loot drop now and then, shaped like the server's (server/room-bot.ts lootShow): three fighters grab one each.
+  let lootAt = Date.now() + 6000,
+    loot: LootShow | null = null,
+    grabAt: number[] = [];
+  function demoLoot(now: number) {
+    if (!loot && now >= lootAt) {
+      loot = { openedAt: now, closesAt: now + 16_000, grabs: [] };
+      grabAt = [3500, 6500, 9500].map((d) => now + d);
+      acceptLoot(loot, now);
+    }
+    if (!loot) return;
+    if (grabAt.length && now >= grabAt[0]!) {
+      grabAt.shift();
+      const open = loot,
+        free = demoProfiles.filter((p) => !open.grabs.some((g) => g.userId === p.userId)),
+        who = free[Math.floor(Math.random() * free.length)];
+      const prize = DEMO_PRIZES[Math.floor(Math.random() * DEMO_PRIZES.length)]!; // the index is inside the list
+      if (who) loot = { ...open, grabs: [...open.grabs, { userId: who.userId, login: who.username, prize }] };
+      acceptLoot(loot, now);
+    }
+    if (now >= loot.closesAt) {
+      acceptLoot({ openedAt: 0, closesAt: 0, grabs: [] }, now);
+      loot = null;
+      lootAt = now + 40_000;
+    }
+  }
   // The next duel starts a few seconds after the last replay ends, once the knockout and the result have played.
   return setInterval(() => {
+    demoLoot(Date.now());
     if (duelQueues.size || replays.size) {
       nextAt = Date.now() + 3500;
       return;

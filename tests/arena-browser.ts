@@ -42,6 +42,7 @@ type ArenaDebug = {
   sparks: number;
   glows: number;
   push: boolean;
+  loot: { shown: boolean; open: boolean; x: number; grabs: number; flying: number };
 };
 /**
  * The page globals this test reads in browser callbacks: the hooks its init scripts add and the overlay's ?debug=1
@@ -640,6 +641,16 @@ try {
     won.players.some((p) => p.bubble),
     "the winner says its taunt in a bubble",
   );
+  // A loot drop (the demo runs one about every minute): the chest comes down, three fighters grab, each prize floats
+  // over its fighter, then the chest leaves.
+  await demoPage.waitForFunction(() => window.__arenaDebug().loot.open, null, { timeout: 60000 });
+  await demoPage.waitForFunction(
+    () => window.__arenaDebug().players.some((p) => /^\+\$\d+$|recolor|trail/.test(p.float)),
+    null,
+    { timeout: 15000 },
+  );
+  await demoPage.waitForFunction(() => window.__arenaDebug().loot.grabs === 3, null, { timeout: 15000 });
+  await demoPage.waitForFunction(() => !window.__arenaDebug().loot.open, null, { timeout: 20000 });
   assert.equal(
     await demoPage.evaluate(() => window.__arenaSockets.length + window.__chatSockets.length),
     0,

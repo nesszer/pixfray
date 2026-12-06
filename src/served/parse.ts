@@ -176,6 +176,8 @@ export type ArenaSnapshot = {
   players?: ArenaProfile[] | undefined;
   duels?: ArenaDuel[] | undefined;
   events?: ArenaEvent[] | undefined;
+  /** Read with parseLootShow where it arrives (arena-client.ts). */
+  loot?: unknown;
   // The demo writes this like the server; not read here.
   channel?: string;
 };
@@ -234,6 +236,22 @@ export function parseLooksMessage(value: unknown): Parsed<LooksMessage> {
   warnOnce("a pushed look", "a look field has the wrong type");
   // the filter above kept only null or looks that pass isLook
   return ok({ ...value, looks: Object.fromEntries(good) as Record<string, ArenaProfile | null> });
+}
+
+/** A loot drop as the overlay shows it (the live { type: "loot" } message and the snapshot's loot; server/model.ts LootShow). */
+export type LootShow = {
+  openedAt: number;
+  closesAt: number;
+  grabs: { userId: string; login: string; prize: string }[];
+};
+const isGrab = (v: unknown): v is LootShow["grabs"][number] =>
+  isObject(v) && typeof v.userId === "string" && typeof v.login === "string" && typeof v.prize === "string";
+export function parseLootShow(value: unknown): Parsed<LootShow> {
+  if (!isObject(value)) return bad("loot is not an object");
+  const { openedAt, closesAt, grabs } = value;
+  if (typeof openedAt !== "number" || typeof closesAt !== "number" || !Array.isArray(grabs))
+    return bad("a loot field has the wrong type");
+  return ok({ openedAt, closesAt, grabs: grabs.filter(isGrab) });
 }
 
 // ---------- the overlay's own inputs ----------

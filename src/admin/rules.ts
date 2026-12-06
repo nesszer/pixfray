@@ -89,6 +89,12 @@ const GROUPS: { title: string; visible?: (config: Config, admin: Admin) => boole
       { key: "lootStreamerLuck", label: "Streamer's better loot odds (0 = none)", unit: "%", min: 0, max: 100 },
       { key: "lootOwnedCommon", label: "Common win, all owned", unit: "$", min: 1, max: 500 },
       { key: "lootOwnedRare", label: "Rare win, all owned", unit: "$", min: 1, max: 500 },
+      {
+        key: "lootOverlay",
+        label: "Show loot drops on the overlay",
+        bool: true,
+        hint: "A chest parachutes onto the arena while a drop is open, and each grab flies to that viewer's fighter",
+      },
     ],
   },
   // The shop (server/pets.ts): pet prices by tier, and locked hats cost this much per win they need (0 = not for sale).

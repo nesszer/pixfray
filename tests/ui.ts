@@ -54,6 +54,7 @@ const config = {
   lootStreamerLuck: 25,
   lootOwnedCommon: 25,
   lootOwnedRare: 50,
+  lootOverlay: true,
   petPriceCommon: 30,
   petPriceUncommon: 75,
   petPriceRare: 180,

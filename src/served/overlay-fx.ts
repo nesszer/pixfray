@@ -102,7 +102,7 @@ export function outlined(text: string, x: number, y: number, maxWidth?: number) 
 }
 // &sound=1: short synthesized blips, no audio files. Browsers and OBS allow this without a click.
 let audio: AudioContext | null = null;
-export function playSound(kind: "hit" | "parry" | "ko" | "miss") {
+export function playSound(kind: "hit" | "parry" | "ko" | "miss" | "chime" | "coin") {
   if (!sound) return;
   try {
     audio ||= new AudioContext();
@@ -131,6 +131,8 @@ export function playSound(kind: "hit" | "parry" | "ko" | "miss") {
         hit: ["square", 190, 55, 0.13, 0.07],
         parry: ["triangle", 1100, 1500, 0.09, 0.08],
         ko: ["sawtooth", 240, 50, 0.6, 0.06],
+        chime: ["triangle", 880, 1320, 0.35, 0.07], // a loot drop opens (overlay-loot.ts)
+        coin: ["square", 1300, 1900, 0.08, 0.04], // someone grabbed it
       } satisfies Record<string, [OscillatorType, number, number, number, number]>
     )[kind];
     const osc = audio.createOscillator();

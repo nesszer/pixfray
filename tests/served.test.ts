@@ -115,6 +115,7 @@ test("served sources: the repo serves the overlay modules from src/served/", () 
       "overlay-draw",
       "overlay-duels",
       "overlay-fx",
+      "overlay-loot",
       "overlay-move",
       "overlay-sprites",
       "overlay-stage",
