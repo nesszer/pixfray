@@ -11,6 +11,20 @@ scripted duels, and an alt account that types in real Twitch chat. Production ha
 - A request with `Authorization: Bearer <token>` acts as the owner for `/api/dev/*` and
   `/api/admin/*`, and is the only way into `/api/devtools/<channel>/(profile|chat|live|shop|style|export)`. A wrong or short
   token gets 401; an owner session without the token gets 404 from `/api/devtools`.
+- On `/api/dev/*` and `/api/admin/*` the token may do only what the scripts that send it use (server/developer.ts
+  `DEV_TOKEN_ALLOWED`); everything else gets 403 `dev_token_not_allowed`, before any room or GitHub call:
+
+  | Request | Used by |
+  | --- | --- |
+  | `GET /api/admin/<channel>` | scripts/ops.ts `stage-chat` (waits for the test bot's chat) |
+  | `POST /api/admin/<channel>` `removePlayer` | scripts/devtools.ts `clean` |
+  | `POST /api/admin/<channel>` `giftDollars` | scripts/devtools.ts `gift` |
+  | `POST /api/dev/settings` `connectChat` | scripts/ops.ts `stage-chat` (the test bot takes the chat over) |
+  | `POST /api/dev/rollback` `target:"test"` | tests/dev-api.test.ts |
+
+  Repo reads (`code/tree`, `code/file`), `code/pr`, `restore`, `diagnostics`, config changes and every other admin
+  action need the owner signed in with Twitch. `scripts/ops.ts postdeploy` uses the owner's browser session, not the
+  token. To let a new script use another op, add it to the list with the script that needs it.
 - The token can't change production or the code: promote, hotfix and rollback to production, `code/save` and the
   test `deploy` return 403 `owner_session_required`; only the owner signed in with Twitch in the last 10 minutes can
   run them (an older session gets 403 `fresh_login_required`; other `/api/dev` routes, the ones scripts/ops.ts calls,

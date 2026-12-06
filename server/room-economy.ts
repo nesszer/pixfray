@@ -10,6 +10,7 @@ import type { CheckinReply, GiveReply } from "./replies.ts";
 import type { Duel, GameState } from "./model.ts";
 import { errorText, getProfile, getProfileByUsername, MAX_DOLLARS, safeJsonParse } from "./room-shared.ts";
 import type { JsonObject, ProfileTable } from "./room-shared.ts";
+import type { ActorRole } from "./parse.ts";
 import type { ChannelRoom } from "./channel.ts";
 
 type Owned = { pets: string[]; hats: string[]; slots: number; rolls: { [pet: string]: Stat[] }; rerolled: string[] } & {
@@ -34,6 +35,7 @@ const STREAK_MILESTONES = new Map([
 ]);
 const MAX_BONUS = 1_000_000; // stored check-in points; a sanity bound, far past any real streak
 const MAX_GIFT = 10_000; // the most a mod can add or take back in one gift
+const MOD_GIFT_PER_DAY = 2_000; // the most one mod (not the broadcaster or the owner) adds on a channel per UTC day
 
 // !checkin: once per live stream. A streak counts this channel's streams with check-ins in a row (one missed stream a
 // week is forgiven); points are kept apart from wins (bonus_points), so a rank reset keeps them.
@@ -443,21 +445,53 @@ export function petInfo(
   };
 }
 
+/** giftDollars' answer: error and left only on a mod's limits. */
+type GiftOutcome =
+  | { ok: false; reason: string; error?: string; left?: number }
+  | { ok: true; reason: "dollars_gifted"; username: string; displayName: string; amount: number; dollars: number };
 // Mod gift from the admin page: adds dollars to a saved fighter, or takes them back with a negative amount (never below 0).
+// A mod (role "mod") can't gift themselves, and adds at most MOD_GIFT_PER_DAY a UTC day on this channel, counted in
+// mod_gifts; taking dollars back isn't counted. The broadcaster and the owner have neither limit.
 export function giftDollars(
   room: ChannelRoom,
   channel: string,
   payload: JsonObject,
   actorId: string,
   actorName: string,
-) {
+  actorRole: ActorRole = "mod",
+  now: number = Date.now(),
+): GiftOutcome {
   const amount = Number(payload.amount);
   if (!Number.isInteger(amount) || amount === 0 || Math.abs(amount) > MAX_GIFT)
     return { ok: false, reason: "invalid_amount" };
   const row = getProfileByUsername(room, payload.username, room.readState(channel).config);
   if (!row) return { ok: false, reason: "profile_not_found" };
+  const sql = room.ctx.storage.sql,
+    mod = actorRole === "mod",
+    day = new Date(now).toISOString().slice(0, 10);
+  if (mod && row.userId === actorId)
+    return { ok: false, reason: "self_gift", error: "Mods can't gift dollars to themselves" };
+  if (mod && amount > 0) {
+    const given = Number(
+      sql
+        .exec<{ amount: number }>("SELECT amount FROM mod_gifts WHERE actor_id = ? AND day = ?", actorId, day)
+        .toArray()[0]?.amount || 0,
+    );
+    if (given + amount > MOD_GIFT_PER_DAY) {
+      const left = Math.max(0, MOD_GIFT_PER_DAY - given);
+      const error = `A mod can add at most $${MOD_GIFT_PER_DAY.toLocaleString("en-US")} a day here; you have $${left.toLocaleString("en-US")} left today`;
+      return { ok: false, reason: "gift_daily_limit", error, left };
+    }
+    sql.exec("DELETE FROM mod_gifts WHERE day <> ?", day); // only today's totals matter
+    sql.exec(
+      "INSERT INTO mod_gifts (actor_id, day, amount) VALUES (?, ?, ?) ON CONFLICT(actor_id, day) DO UPDATE SET amount = amount + excluded.amount",
+      actorId,
+      day,
+      amount,
+    );
+  }
   const dollars = Math.max(0, Math.min(MAX_DOLLARS, row.dollars + amount));
-  room.ctx.storage.sql.exec("UPDATE profiles SET dollars = ? WHERE user_id = ?", dollars, row.userId);
+  sql.exec("UPDATE profiles SET dollars = ? WHERE user_id = ?", dollars, row.userId);
   logRoomEvent(room, "command", `${actorName || actorId} gift ${amount} -> ${row.username}`, {
     channel,
     action: "giftDollars",

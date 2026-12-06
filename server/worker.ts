@@ -15,7 +15,7 @@ import {
   unseal,
   POINTS_SCOPE,
 } from "./auth.ts";
-import { handleDeveloper, logWorkerError } from "./developer.ts";
+import { devTokenAllowed, devTokenRefused, handleDeveloper, logWorkerError } from "./developer.ts";
 import { backupChannels } from "./backups.ts";
 import { handleUploads } from "./uploads.ts";
 import { handlePets } from "./pets.ts";
@@ -645,6 +645,7 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
       state,
       user,
       owner,
+      dev,
       id: id || "",
       bodyJson,
       access: () => access(env, user, channel),
@@ -676,6 +677,8 @@ type RouteArgs = {
   state: Awaited<ReturnType<typeof channelState>>;
   user: TwitchUser | null;
   owner: boolean;
+  /** The test site's dev token sent this (it acts as the owner, for the ops in developer.ts DEV_TOKEN_ALLOWED only). */
+  dev: boolean;
   id: string;
   bodyJson: typeof bodyJson;
   access: () => Promise<Access>;
@@ -794,6 +797,7 @@ async function admin(a: RouteArgs): Promise<Response> {
   if (a.request.method !== "GET" && a.request.method !== "POST") return json({ error: "Use GET or POST" }, 405);
   const roles = await a.access();
   if (!roles.canManage) return json({ error: roles.reason || "Moderator role required" }, a.user ? 403 : 401);
+  if (a.dev && a.request.method === "GET" && !devTokenAllowed("GET", "admin")) return devTokenRefused();
   // canManage means a signed-in user
   return a.request.method === "GET" ? adminView(a, roles) : adminAction(a, roles, a.user!);
 }
@@ -838,13 +842,14 @@ async function adminView({ request, env, channel, state }: RouteArgs, roles: Acc
 }
 
 async function adminAction(
-  { request, env, url, channel, roomFetch: room }: RouteArgs,
+  { request, env, url, channel, dev, roomFetch: room }: RouteArgs,
   roles: Access,
   user: TwitchUser,
 ): Promise<Response> {
   const actor = user.displayName || user.login;
   // Until the role checks below pass, data.action and data.takeover are only compared; then the body is parsed.
   const data = await bodyJson(request, 12000);
+  if (dev && !devTokenAllowed("POST", "admin", data.action)) return devTokenRefused();
   // Turn PixFray off or back on: the broadcaster or the owner, never a mod. Fighters and ranks are kept.
   if (data.action === "pauseChannel" || data.action === "resumeChannel") {
     if (!roles.owner && !roles.broadcaster)
@@ -859,7 +864,8 @@ async function adminAction(
   const only =
     (data.action === "resetAllRanks" && "reset all ranks") ||
     (data.takeover === true && "move chat from another site") ||
-    ((data.action === "createPointReward" || data.action === "deletePointReward") && "change channel point rewards");
+    ((data.action === "createPointReward" || data.action === "deletePointReward") && "change channel point rewards") ||
+    (data.action === "removePlayer" && "remove a fighter's saved profile");
   if (only && !roles.owner && !roles.broadcaster)
     return json({ error: `Only ${channel} can ${only}`, reason: "broadcaster_only" }, 403);
   const parsed = parseAdminBody(data);
@@ -884,7 +890,13 @@ async function adminAction(
     env,
     channel,
     "/admin",
-    { ...parsed.value.fields, actorId: user.id, actorName: actor },
+    // after the fields, so a role sent in the body can't replace the one access() found (mods have gift limits)
+    {
+      ...parsed.value.fields,
+      actorId: user.id,
+      actorName: actor,
+      actorRole: roles.owner ? "owner" : roles.broadcaster ? "broadcaster" : "mod",
+    },
     user.id,
   );
 }

@@ -61,13 +61,19 @@ export function parseAdminBody(body: JsonObject): Parsed<AdminBody> {
     fields: body,
   });
 }
-/** The room's /admin: the Worker's checks plus the actor name it adds. */
-export function parseRoomAdminBody(body: JsonObject): Parsed<AdminBody & { actorName: string }> {
+/** Who sent an admin action, as the Worker's access() found it. */
+export type ActorRole = "owner" | "broadcaster" | "mod";
+/**
+ * The room's /admin: the Worker's checks plus the actor name and role it adds. A missing or unknown role counts as
+ * a mod, the role with the most limits.
+ */
+export function parseRoomAdminBody(body: JsonObject): Parsed<AdminBody & { actorName: string; actorRole: ActorRole }> {
   const parsed = parseAdminBody(body);
   if (!parsed.ok) return bad(parsed.error);
-  const { actorName } = body;
+  const { actorName, actorRole } = body;
   if (!optString(actorName)) return bad(INVALID_BODY);
-  return ok({ ...parsed.value, actorName: actorName || "" });
+  const role: ActorRole = actorRole === "owner" || actorRole === "broadcaster" ? actorRole : "mod";
+  return ok({ ...parsed.value, actorName: actorName || "", actorRole: role });
 }
 
 // ---------- Profile saves ----------

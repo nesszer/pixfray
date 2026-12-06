@@ -15,6 +15,7 @@
 //   POST   /api/sprites/:channel/:id     {action:"approve"|"reject"|"remove"} -> {ok, id, status}
 // Approved PNGs are public at /api/assets/:channel/:id (server/uploads.ts forwards v- ids to the room).
 import { readPng, slugId } from "./uploads.ts";
+import { siteAiLimit } from "./ratelimit.ts";
 import { bodyOr, fromBase64, json, png, postJson, refuse as fail } from "./http.ts";
 import {
   isObject,
@@ -244,7 +245,9 @@ export async function handleSprites(request: Request, env: Env, c: SpritesContex
   return json({ error: "Method not allowed" }, 405);
 }
 
-// AI redraw: take one from the daily quota in the room, run the model, give it back if the model fails.
+// AI redraw: take one from the daily quota in the room, then one from the site's (AuthStore, fails closed), run the
+// model, and give the room's back if the site refuses or the model fails. The room goes first so a viewer already at
+// their own limit can't use up the site's. The site's one is not given back: a failed call may still be billed.
 async function redraw(
   request: Request,
   env: Env,
@@ -266,6 +269,11 @@ async function redraw(
   // The room's /sprites/ai answer: {ok, left} or a refusal
   const q = await quota.json<{ left?: number }>();
   if (!quota.ok) return json(q, quota.status);
+  const site = await siteAiLimit(env);
+  if (site) {
+    await post("/sprites/ai", { userId: c.user!.id, op: "refund" }).catch(() => {});
+    return site;
+  }
   try {
     const form = new FormData();
     form.append("input_image_0", new Blob([image.bytes], { type: image.type }));

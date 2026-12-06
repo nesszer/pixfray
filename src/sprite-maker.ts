@@ -184,7 +184,7 @@ aiBtn.addEventListener("click", async () => {
     }
   } else {
     // s.info!: the AI button is enabled only after refresh() stored the info
-    if (r.data?.reason === "ai_daily_limit" || r.data?.reason === "ai_channel_limit") s.info!.ai.left = 0;
+    if (["ai_daily_limit", "ai_channel_limit", "ai_site_limit"].includes(r.data?.reason)) s.info!.ai.left = 0;
     setStatus(status, errorText(r), "error");
   }
   s.busy = false;

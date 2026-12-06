@@ -2,6 +2,8 @@ import type { Env } from "./env.ts";
 
 /** What hit() returns and AuthStore sends back from POST /hit. */
 export type HitResult = { limited: boolean; retryAfter: number };
+/** What dailyHit() returns and AuthStore sends back from POST /daily: limited, and today's count after this call. */
+export type DailyResult = { limited: boolean; used: number };
 
 // Per-user write limit: 30 writes per minute for profile saves, shop buys, uploads and admin changes.
 // The counter lives in AuthStore (one global Durable Object, so the count follows the user across isolates and channels):
@@ -82,5 +84,72 @@ export async function writeLimit(
       status: 429,
       headers: { "Retry-After": String(retryAfter), "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
     },
+  );
+}
+
+// Site-wide AI redraws per UTC day, across every channel and viewer (server/sprites.ts redraw). The per-viewer (3) and
+// per-channel (60) limits live in each room; this one caps the Workers AI bill when many channels redraw at once:
+// 250 is about 7,900 of the 10,000 free daily neurons (60 a channel is about 1,900).
+export const AI_SITE_PER_DAY = 250;
+const DAY_MS = 86400000;
+
+// Inside AuthStore (POST /daily?key=<name>): one more for today (UTC) unless today already holds limit. The read and
+// the write run in one synchronous step, so two requests at once can't both take the last one. The row lives until a
+// day after its day ends, then the hourly alarm removes it. Returns { limited, used }.
+export async function dailyHit(
+  ctx: Pick<DurableObjectState, "storage">,
+  key: string,
+  limit: number,
+  now: number = Date.now(),
+): Promise<DailyResult> {
+  limit = Math.min(Math.max(Math.floor(limit) || 1, 1), 100000);
+  const sql = ctx.storage.sql,
+    day = Math.floor(now / DAY_MS),
+    slot = "day:" + key + ":" + new Date(day * DAY_MS).toISOString().slice(0, 10);
+  const used =
+    Number(
+      sql.exec<{ value: string }>("SELECT value FROM entries WHERE key=? AND expires>?", slot, now).toArray()[0]?.value,
+    ) || 0;
+  if (used >= limit) return { limited: true, used };
+  sql.exec(
+    "INSERT INTO entries(key,value,expires) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,expires=excluded.expires",
+    slot,
+    String(used + 1),
+    (day + 2) * DAY_MS,
+  );
+  if ((await ctx.storage.getAlarm()) === null) await ctx.storage.setAlarm(now + 3600000);
+  return { limited: false, used: used + 1 };
+}
+
+// In the Worker, before an AI redraw runs: null when the site may spend one more today, else the response to return.
+// Unlike writeLimit this fails closed: if AuthStore can't be reached or answers anything but { limited: false }, no
+// redraw runs, so an outage can't turn into an unbounded bill.
+export async function siteAiLimit(
+  env: Pick<Env, "AUTH" | "INTERNAL_SECRET">,
+  now: number = Date.now(),
+): Promise<Response | null> {
+  let result: Partial<DailyResult> | null = null;
+  try {
+    const res = await env.AUTH.get(env.AUTH.idFromName("auth")).fetch("https://auth/daily?key=ai:site", {
+      method: "POST",
+      headers: { "X-Mini-Internal": env.INTERNAL_SECRET, "Content-Type": "application/json" },
+      body: JSON.stringify({ limit: AI_SITE_PER_DAY }),
+    });
+    if (res.ok) result = await res.json<Partial<DailyResult>>();
+  } catch (error) {
+    // A thrown value of any kind: ?. reads undefined when it has no message
+    console.warn("AI site limit check failed", (error as Error | undefined)?.message);
+  }
+  if (result?.limited === false) return null;
+  const headers = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
+  if (result?.limited !== true)
+    return Response.json(
+      { error: "AI redraw isn't available right now. Try again later.", reason: "ai_unavailable" },
+      { status: 503, headers },
+    );
+  const retryAfter = Math.max(1, Math.ceil(((Math.floor(now / DAY_MS) + 1) * DAY_MS - now) / 1000));
+  return Response.json(
+    { error: "AI redraws are used up for today. Try again tomorrow.", reason: "ai_site_limit", retryAfter },
+    { status: 429, headers: { ...headers, "Retry-After": String(retryAfter) } },
   );
 }

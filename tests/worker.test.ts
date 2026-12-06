@@ -16,7 +16,18 @@ import {
 } from "../server/eventsub.ts";
 import { asEnv, asExecutionContext, must, type Loose } from "./fakes.ts";
 import { makePng } from "./upload-helpers.ts";
-import { ORIGIN, SECRETS, memoryAuth, namespace, signedIn, req, call, status, twitchApi } from "./worker-fakes.ts";
+import {
+  ORIGIN,
+  SECRETS,
+  memoryAuth,
+  namespace,
+  signedIn,
+  sqliteAuth,
+  req,
+  call,
+  status,
+  twitchApi,
+} from "./worker-fakes.ts";
 import type { StubInit } from "./worker-fakes.ts";
 
 type Fixture = ReturnType<typeof environment>;
@@ -593,6 +604,51 @@ test("dev token (test site only): a missing binding, a wrong token or no token i
   assert.equal(f.forwarded.length, 0, "nothing reached a room");
 });
 
+test("dev token (test site only): only the ops the scripts use; everything else on /api/dev and /api/admin is refused", async (t) => {
+  const twitch: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    twitch.push(String(url));
+    return new Response("{}", { status: 500 }); // Twitch down: the takeover gets as far as asking for an app token
+  });
+  const f = environment();
+  f.entries.set("owner:nesszerra", { id: "1" });
+  f.env.DEV_TOOLS_TOKEN = DEV;
+  const refused = async (path: string, data?: unknown) => {
+    const r = await worker.fetch(devReq(path, data), f.env);
+    return [r.status, (await r.json<Loose>()).reason]; // Loose: the refusal body
+  };
+  const no = [403, "dev_token_not_allowed"];
+  const before = f.forwarded.length;
+  for (const [path, data] of [
+    ["/api/dev/diagnostics", undefined],
+    ["/api/dev/code/tree", undefined],
+    ["/api/dev/code/file?path=README.md", undefined],
+    ["/api/dev/code/pr", { branch: "live-fix/a", title: "x" }],
+    ["/api/dev/restore", { bookmark: "0000007b-0000b26e" }],
+    ["/api/dev/settings", { action: "config", payload: { patch: { quickDuel: false } } }],
+    ["/api/dev/settings", { action: "disconnectChat" }],
+    ["/api/dev/rollback", { target: "staging" }],
+    ["/api/dev/channels", { action: "pause", login: "miolafff" }],
+    ["/api/admin/nesszerra", { action: "resetAllRanks" }],
+    ["/api/admin/nesszerra", { action: "restoreRank", payload: { userId: "2", elo: 3000 } }],
+    ["/api/admin/nesszerra", { action: "giftDollars ", payload: { username: "alice", amount: 5 } }],
+  ] as const)
+    assert.deepEqual(await refused(path, data), no, path + " " + JSON.stringify(data));
+  assert.equal(f.forwarded.length, before, "nothing refused reached a room");
+  // The listed ones still work: the stage-chat takeover and wait, the gift, the bot cleanup.
+  const takeover = await refused("/api/dev/settings", { action: "connectChat", takeover: true });
+  assert.deepEqual(takeover, [502, "chat_error"], "stage-chat's takeover passes the list and the Origin check");
+  assert.deepEqual(twitch, ["https://id.twitch.tv/oauth2/token"]);
+  assert.equal(await dev(f, "/api/admin/nesszerra"), 200);
+  assert.equal(
+    await dev(f, "/api/admin/nesszerra", { action: "giftDollars", payload: { username: "a", amount: 5 } }),
+    200,
+  );
+  assert.equal(await dev(f, "/api/admin/nesszerra", { action: "removePlayer", userId: "testbot:a" }), 200);
+  // The owner's own session is not limited by the list.
+  assert.equal(await f.st("/api/dev/diagnostics", "GET", undefined, await signedIn(f, true)), 200);
+});
+
 test("channel export (dev token only): room tables plus mod access, for a site of its own", async () => {
   const f = environment();
   const session = await f.st("/api/devtools/miolafff/export", "GET", undefined, await signedIn(f, true));
@@ -622,12 +678,10 @@ test("dev token (test site only): the right token acts as the owner and can seed
   f.entries.set("owner:nesszerra", { id: "1" });
   f.env.DEV_TOOLS_TOKEN = DEV;
   const last = () => f.forwarded.at(-1);
-  assert.equal(await dev(f, "/api/dev/diagnostics"), 200);
+  assert.equal(await dev(f, "/api/admin/nesszerra"), 200);
   const removed = await dev(f, "/api/admin/nesszerra", { action: "removePlayer", userId: "testbot:a" });
   assert.equal(removed, 200, "no Origin needed");
   assert.equal(last().body.actorId, "1");
-  const settings = await dev(f, "/api/dev/settings", { action: "config", payload: { patch: { quickDuel: false } } });
-  assert.notEqual(settings, 403, "dev routes skip the Origin check with a token too");
   const seeded = {
     userId: "testbot:a",
     username: "TestBot_A",
@@ -1015,4 +1069,51 @@ test("viewer sprites: only the owner may wear one; sends need sign-in, reviews n
   assert.equal((await redraw(64)).status, 502);
   const ops = f.forwarded.filter((x) => x.path === "/sprites/ai").map((x) => x.body.op);
   assert.deepEqual(ops, ["take", "take", "refund"]);
+});
+
+test("AI redraw: the site's 250 a day (UTC) stop every channel, and an AuthStore it can't reach refuses too", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const f = environment(),
+    cookie = await signedIn(f);
+  // The site counter runs on the real AuthStore; sessions stay in the in-memory one.
+  const real = sqliteAuth(),
+    memory = f.env.AUTH;
+  let down = false;
+  f.env.AUTH = namespace(async (name, url, init) => {
+    if (new URL(url).pathname !== "/daily") return memory.get(memory.idFromName(name)).fetch(url, init);
+    if (down) throw new Error("down");
+    return real.store.fetch(new Request(url, init));
+  });
+  f.rooms(async (channel, url, options, next) => {
+    if (new URL(url).pathname !== "/sprites/ai") return next(channel, url, options);
+    f.forwarded.push({ path: "/sprites/ai", body: JSON.parse(String(options.body)) }); // redraw calls always carry a body
+    return Response.json({ ok: true, left: 2 });
+  });
+  let runs = 0;
+  f.env.AI = {
+    run: async () => {
+      runs++;
+      return { image: "QUJD" };
+    },
+  } as unknown as Ai; // a fake with only run, the one Ai call the redraw makes
+  const day = new Date().toISOString().slice(0, 10);
+  real.ctx.storage.sql.exec(
+    "INSERT INTO entries(key,value,expires) VALUES(?,?,?)",
+    "day:ai:site:" + day,
+    "249",
+    Date.now() + 86400000,
+  );
+  const redraw = () => call(f.env, "/api/sprite/nesszerra/redraw", "POST", { image: b64png(64, 64) }, cookie);
+  assert.equal((await redraw()).status, 200, "the 250th redraw of the day runs");
+  const capped = await redraw();
+  assert.deepEqual([capped.status, capped.body.reason], [429, "ai_site_limit"]);
+  assert.equal(capped.body.error, "AI redraws are used up for today. Try again tomorrow.");
+  assert.ok(capped.body.retryAfter >= 1 && capped.body.retryAfter <= 86400, "until the next UTC day");
+  down = true;
+  const broken = await redraw();
+  assert.deepEqual([broken.status, broken.body.reason], [503, "ai_unavailable"], "fails closed");
+  assert.equal(runs, 1, "the model ran only for the redraw the site allowed");
+  // The room's take is given back each time the site says no, so the viewer's own 3 aren't spent on it.
+  const ops = f.forwarded.filter((x) => x.path === "/sprites/ai").map((x) => x.body.op);
+  assert.deepEqual(ops, ["take", "take", "refund", "take", "refund"]);
 });

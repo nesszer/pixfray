@@ -43,7 +43,7 @@ function keeps<T>(parse: (input: T) => unknown, inputs: T[]) {
   );
 }
 
-test("admin parsers: action a string, payload an object, switches booleans, the actor name a string", () => {
+test("admin parsers: action a string, payload an object, switches booleans, the actor name a string, the role known or mod", () => {
   const body = { action: "resetRound", payload: { note: "fresh round" } };
   // Older pages send the action's fields at the top level: the body is the payload, extra fields ride along.
   const flat = { action: "giftDollars", userId: "7", amount: 5 };
@@ -62,9 +62,24 @@ test("admin parsers: action a string, payload an object, switches booleans, the 
 
   const room = { actorId: "1", actorName: "Mod", action: "resetRound", value: true };
   const extra = { action: "resetRound", extra: [1] };
+  const lead = { action: "resetRound", actorRole: "broadcaster" },
+    forged = { action: "resetRound", actorRole: "admin" };
   accepts(p.parseRoomAdminBody, [
-    [room, { action: "resetRound", payload: room, ...parsed, value: true, fields: room, actorName: "Mod" }],
-    [extra, { action: "resetRound", payload: extra, ...parsed, fields: extra, actorName: "" }, "extra field kept"],
+    [
+      room,
+      { action: "resetRound", payload: room, ...parsed, value: true, fields: room, actorName: "Mod", actorRole: "mod" },
+    ],
+    [
+      extra,
+      { action: "resetRound", payload: extra, ...parsed, fields: extra, actorName: "", actorRole: "mod" },
+      "extra field kept",
+    ],
+    [lead, { action: "resetRound", payload: lead, ...parsed, fields: lead, actorName: "", actorRole: "broadcaster" }],
+    [
+      forged,
+      { action: "resetRound", payload: forged, ...parsed, fields: forged, actorName: "", actorRole: "mod" },
+      "an unknown role counts as a mod",
+    ],
   ]);
   refuses(p.parseRoomAdminBody, "invalid_body", [{ action: "resetRound", actorName: 5 }, { actorName: "Mod" }]);
 });

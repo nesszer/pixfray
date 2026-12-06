@@ -4,7 +4,7 @@ import test from "node:test";
 import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
 import type { SQLInputValue } from "node:sqlite";
-import { ChannelRoom } from "../server/channel.ts";
+import { ChannelRoom, clientNetwork } from "../server/channel.ts";
 import { AuthStore } from "../server/auth.ts";
 import { logRoomError } from "../server/developer.ts";
 import { createInitialState, defaultConfig } from "../server/game.ts";
@@ -61,7 +61,7 @@ function fakeSocket(attachment: unknown, tag: string): FakeSocket {
 
 type CallOptions = { method?: string; body?: unknown; userId?: string | undefined; secret?: string };
 type Extra = Record<string, unknown>;
-type Actor = { actorId?: string; actorName?: string };
+type Actor = { actorId?: string; actorName?: string; actorRole?: string };
 // Loose: a leaderboard or player row from a JSON reply; tests read whichever fields they assert on
 type Ranked = Loose;
 // Loose: a console.error or dev-log record; tests read message and context fields
@@ -149,8 +149,9 @@ class TestRoom extends ChannelRoom {
   // Loose: SQL rows, read by column
   sql = (query: string, ...params: SQLInputValue[]): Loose[] => this.ctx.storage.sql.exec(query, ...params).toArray();
   profile = async (userId: string) => (await this.call("/profile?userId=" + userId)).body;
-  admin = (action: string, payload?: unknown, { actorId = "mod1", actorName }: Actor = {}) =>
-    this.post("/admin", { actorId, actorName, action, payload });
+  // The broadcaster's role unless a test asks for another: a mod's gifts have limits of their own.
+  admin = (action: string, payload?: unknown, { actorId = "mod1", actorName, actorRole = "broadcaster" }: Actor = {}) =>
+    this.post("/admin", { actorId, actorName, actorRole, action, payload });
   adminView = async () => (await this.call("/admin")).body;
   cfg = (patch: Extra) => this.admin("config", { patch });
   logs = async (source?: string): Promise<LogRow[]> =>
@@ -457,6 +458,55 @@ test("versioned config editor: history, optimistic version check, rollback", asy
   const { config } = await r.adminView();
   const prices = [config.trailPrice, config.buildSlotPrice];
   assert.deepEqual(prices, [40, 60], "a setting missing from the old version goes back to its default");
+});
+
+test("mod gifts: at most $2,000 added a day per mod on a channel, never to themselves; the broadcaster has neither limit", async () => {
+  const r = room();
+  for (const [id, name] of [
+    ["u1", "alice"],
+    ["u2", "bob"],
+    ["m1", "modmax"],
+  ])
+    await r.save(must(id), must(name));
+  const asMod = (username: string, amount: number, actorId = "m1") =>
+    r.admin("giftDollars", { username, amount }, { actorId, actorRole: "mod" });
+  const self = await asMod("modmax", 5);
+  assert.deepEqual([self.status, self.body.reason], [403, "self_gift"]);
+  assert.equal(self.body.error, "Mods can't gift dollars to themselves");
+  assert.equal((await asMod("alice", 1500)).status, 200);
+  const over = await asMod("bob", 600);
+  assert.deepEqual([over.status, over.body.reason, over.body.left], [429, "gift_daily_limit", 500]);
+  assert.equal(over.body.error, "A mod can add at most $2,000 a day here; you have $500 left today");
+  assert.equal((await asMod("alice", -300)).status, 200, "taking dollars back isn't capped");
+  assert.equal((await asMod("bob", 500)).status, 200, "and doesn't give the mod more to add");
+  assert.equal((await asMod("bob", 1)).body.reason, "gift_daily_limit");
+  assert.equal((await asMod("bob", 2000, "m2")).status, 200, "each mod has their own $2,000");
+  // A body with no role (or one the room doesn't know) counts as a mod.
+  const bare = await r.post("/admin", {
+    actorId: "m1",
+    action: "giftDollars",
+    payload: { username: "bob", amount: 1 },
+  });
+  assert.equal(bare.body.reason, "gift_daily_limit");
+  // The broadcaster (and the owner) keep today's rules: any amount up to 10,000 a gift, themselves included.
+  assert.equal((await r.admin("giftDollars", { username: "alice", amount: 5000 }, { actorId: "m1" })).status, 200);
+  assert.equal((await r.admin("giftDollars", { username: "modmax", amount: 50 }, { actorId: "m1" })).status, 200);
+  assert.equal(
+    (await r.admin("giftDollars", { username: "modmax", amount: 50 }, { actorRole: "owner", actorId: "m1" })).status,
+    200,
+  );
+  assert.deepEqual(
+    r.sql("SELECT actor_id, amount FROM mod_gifts ORDER BY actor_id"),
+    [
+      { actor_id: "m1", amount: 2000 },
+      { actor_id: "m2", amount: 2000 },
+    ],
+    "only mods' additions are counted",
+  );
+  // A new UTC day starts over, and older days are cleared.
+  r.sql("UPDATE mod_gifts SET day = '2000-01-01'");
+  assert.equal((await asMod("bob", 2000)).status, 200);
+  assert.deepEqual(r.sql("SELECT actor_id, amount FROM mod_gifts"), [{ actor_id: "m1", amount: 2000 }]);
 });
 
 test("rank reset reaches stored profiles; removePlayer deletes the profile", async () => {
@@ -990,6 +1040,32 @@ test("overlay sockets: one network is capped; a full room drops the oldest viewe
   await withFakePair(() => upgrade(r, "192.0.2.1")); // the eviction happens before the 101
   assert.deepEqual([must(obs).closed, must(oldestViewer).closed], [null, [1013, "room full"]], "the overlay stays");
   assert.ok(must(r.ctx.sockets.at(-1)).tags.includes("ip:192.0.2.1"), "the new socket is tagged with its network");
+});
+
+test("overlay sockets: IPv6 addresses in one /64 count as one network; IPv4 is unchanged", async () => {
+  const upgrade = (target: TestRoom, ip: string) => {
+    const headers = { Upgrade: "websocket", "X-Mini-Client-Ip": ip };
+    return target.upgrade(new Request("https://room/live", { headers }), "live", "nesszerra");
+  };
+  for (const [ip, key] of [
+    ["2001:db8:1:2::1", "2001:db8:1:2::/64"],
+    ["2001:0DB8:0001:0002:ffff:aaaa:bbbb:cccc", "2001:db8:1:2::/64"],
+    ["2001:db8::1", "2001:db8:0:0::/64"],
+    ["fe80::1%eth0", "fe80:0:0:0::/64"],
+    ["::ffff:192.0.2.5", "192.0.2.5"],
+    ["198.51.100.7", "198.51.100.7"],
+    ["not-an-ip", "not-an-ip"],
+    ["1:2:3:4:5:6:7:8:9", "1:2:3:4:5:6:7:8:9"],
+  ])
+    assert.equal(clientNetwork(must(ip)), key, ip);
+  const r = room();
+  // 15 sockets from one address, then one from another address in the same /64: the 16th fits, the 17th is refused.
+  for (let i = 1; i < 16; i++) r.ctx.acceptWebSocket(fakeSocket(null, "live"), ["live", "ip:2001:db8:1:2::/64"]);
+  await withFakePair(() => upgrade(r, "2001:db8:1:2::beef"));
+  assert.ok(must(r.ctx.sockets.at(-1)).tags.includes("ip:2001:db8:1:2::/64"), "tagged with its /64");
+  assert.equal((await upgrade(r, "2001:db8:1:2:aaaa:bbbb:cccc:dddd")).status, 429, "another address in the /64");
+  await withFakePair(() => upgrade(r, "2001:db8:1:3::1")); // the next /64 is another network
+  assert.ok(must(r.ctx.sockets.at(-1)).tags.includes("ip:2001:db8:1:3::/64"));
 });
 
 test("a stranger's role=overlay sockets cannot fill a room: only 8 are protected, the rest drop like viewers", async () => {

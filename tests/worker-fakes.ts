@@ -71,13 +71,14 @@ export async function roomCall(
 const DAY = 86400000;
 /**
  * AuthStore as two maps (values and expiry times), with the real store's expiry cap: years only for channel rows.
- * Write limits always pass.
+ * Write limits and the site's daily AI cap always pass.
  */
 export function memoryAuth(entries = new Map<string, Loose>(), expires = new Map<string, number>()) {
   return namespace(async (_, url, init) => {
     const u = new URL(url),
       key = u.searchParams.get("key") ?? "";
     if (u.pathname === "/hit") return Response.json({ limited: false, retryAfter: 0 });
+    if (u.pathname === "/daily") return Response.json({ limited: false, used: 1 });
     if (u.pathname === "/list")
       return Response.json([...entries].filter(([k]) => k.startsWith(key)).map(([k, value]) => ({ key: k, value })));
     const value = entries.get(key) ?? null;
