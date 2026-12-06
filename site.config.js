@@ -5,6 +5,7 @@
 export default {
   owner: { login: "nesszerra", twitchId: "445610108" }, // the only account that opens /admin/dev
   builtinChannels: ["nesszerra", "miolafff"], // always on; others sign up on /start
+  builtinChannelIds: { nesszerra: "445610108", miolafff: "951906189" }, // each built-in channel's Twitch id: only that account is its broadcaster
   defaultChannel: "nesszerra", // used when a URL names no channel; the only channel that may use the broadcaster EventSub connect=1 flow
   workers: { production: "nesszerra-mini-chat", test: "nesszerra-mini-chat-test" }, // Durable Object data is tied to these names
   origins: { production: "https://pixfray.xyz", test: "https://staging.pixfray.xyz" },

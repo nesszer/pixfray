@@ -45,6 +45,8 @@ export type DevContext = {
   owner: boolean;
   /** The test site's dev token: no Origin check; no production changes, code saves or test deploys. */
   dev: boolean;
+  /** The owner's session signed in within the last 10 minutes (auth.ts isFresh); false for the dev token. */
+  fresh: boolean;
   url: URL;
   path: string;
   roomFetch: (channel: string, path: string, init?: RequestInit) => Promise<Response>;
@@ -117,6 +119,8 @@ const productionChange = (op: string, body: JsonObject | null): boolean =>
 // Code saves and test deploys need the owner's session too. The Worker holds GITHUB_TOKEN when it is set, so a leaked
 // dev token must not be able to ship its own code to the test Worker.
 const ownerSessionOnly = (op: string): boolean => op === "code/save" || op === "deploy";
+// Ops that change what runs need a recent Twitch sign-in, so a stolen long-lived session cookie can't ship code.
+const FRESH_OPS = ["code/save", "deploy", "promote", "hotfix", "rollback"];
 const fail = (status: number, error: string, reason: string, extra: JsonObject = {}): Response =>
   json({ error, reason, ...extra }, status);
 
@@ -138,6 +142,8 @@ export async function handleDeveloper(request: Request, env: Env, c: DevContext)
       "Saving code and test deploys need the owner signed in with Twitch, not the dev token",
       "owner_session_required",
     );
+  if (!c.dev && FRESH_OPS.includes(op) && !c.fresh)
+    return fail(403, "Sign in again to do this (within the last 10 minutes).", "fresh_login_required");
   let body: JsonObject | null = null;
   // Caught here so a bad body gets its own reason rather than the generic upstream error.
   if (method === "POST")

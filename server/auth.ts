@@ -11,8 +11,14 @@ import type { Parsed, TwitchTokens } from "./parse.ts";
 
 /** A signed-in Twitch account: the immutable id, the login and the display name Twitch gave at sign-in. */
 export type TwitchUser = { id: string; login: string; displayName: string };
-/** The session:<sha256 of the mini_session cookie> record in AuthStore, written at sign-in. */
-export type Session = { user: TwitchUser; createdAt: number };
+/**
+ * The session:<sha256 of the mini_session cookie> record in AuthStore, written at sign-in. signedInAt is when Twitch
+ * sign-in finished (fresh-login checks); gen is the user's sign-out generation then (sessgen:<id>). Records from before
+ * both fields existed have neither: they stay signed in, are never fresh, and count as generation 0.
+ */
+export type Session = { user: TwitchUser; createdAt: number; signedInAt?: number; gen?: number };
+/** sessgen:<user id>: bumped to the current time by "Sign out everywhere"; sessions with a lower gen are gone. */
+export type SessionGen = { gen: number };
 /**
  * What access() decides for a user on a channel. `owner` and `broadcaster` tell the roles apart; a refusal and a
  * moderator check carry `reason` ('' for a moderator). Every member names every key, so callers can read any of them.
@@ -93,8 +99,15 @@ export class AuthStore extends DurableObject<Env, unknown> {
       return Response.json(rows.map((r) => ({ key: r.key, value: JSON.parse(r.value) })));
     }
     if (request.method === "GET") {
-      const rows = [...sql.exec<EntryRow>("SELECT value,expires FROM entries WHERE key=?", key)];
-      return Response.json(rows[0] && rows[0].expires > Date.now() ? JSON.parse(rows[0].value) : null);
+      const read = (k: string) => {
+        const rows = [...sql.exec<EntryRow>("SELECT value,expires FROM entries WHERE key=?", k)];
+        return rows[0] && rows[0].expires > Date.now() ? JSON.parse(rows[0].value) : null;
+      };
+      const value = read(key);
+      // A session is read with its user's sign-out generation in the same call, so session() stays one round trip.
+      return Response.json(
+        key.startsWith("session:") && value?.user?.id ? liveSession(value, read("sessgen:" + value.user.id)) : value,
+      );
     }
     if (request.method === "POST") {
       // expires is checked with Number.isFinite below before it is used
@@ -138,6 +151,15 @@ export const digest = async (value: string): Promise<string> =>
   hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)));
 // Sign-in lasts 30 days, so a viewer coming back for the next stream still sees their own fighter. Signing out ends it.
 export const SESSION_S = 30 * 86400;
+// Changing production (owner code saves, deploys, promote, hotfix, rollback) needs a sign-in this recent.
+export const FRESH_MS = 10 * 60000;
+export const isFresh = (s: Session | null | undefined, now = Date.now()): boolean =>
+  typeof s?.signedInAt === "number" && now - s.signedInAt >= 0 && now - s.signedInAt < FRESH_MS;
+// sessgen:<id> outlives every session older than its bump (30 days), so an expired one never brings them back.
+const SESSGEN_MS = 2 * SESSION_S * 1000;
+/** The session, or null when "Sign out everywhere" ran after it was made (a missing gen counts as 0). */
+export const liveSession = (s: Session | null, current: SessionGen | null): Session | null =>
+  s && (s.gen || 0) >= (current?.gen || 0) ? s : null;
 // T is what the caller knows the key holds (null when it is missing or expired). The default is any for the .js
 // callers (worker.ts, developer.ts), which read fields straight off the result; .ts callers pass T.
 export async function record<T = any>(env: Env, key: string, value?: unknown, expires?: number): Promise<T> {
@@ -220,6 +242,8 @@ export async function unseal<T = unknown>(env: Env, value: Sealed): Promise<T> {
 // connect=1 (the default channel only): mod checks plus the chat-read scopes the EventSub channel.chat.message webhook needs.
 // Built-in channels. Only the default channel can use EventSub; every other channel chats through the PixFray bot.
 export const CHANNELS = site.builtinChannels;
+// Each built-in channel's Twitch id: only that account is its broadcaster (isBroadcaster). Tests set their own ids here.
+export const BUILTIN_IDS: Record<string, string> = site.builtinChannelIds;
 export const CONNECT_SCOPES = ["moderation:read", "user:read:chat", "user:bot", "channel:bot"];
 // bot=1 (test site, CHAT_BOT): the BOT_LOGIN account lets the app read and send chat as it. Only its id is stored
 // (bot:twitch); the app token does the rest. connect=bot: a broadcaster allows the bot in their chat (channel:bot).
@@ -283,6 +307,17 @@ export async function handleAuth(request: Request, env: Env): Promise<Response> 
     // the page reloads itself, so signing out stays on the same page and channel
     return Response.json({ ok: true }, { headers: { "Set-Cookie": cookie("mini_session", "", 0) } });
   }
+  // Sign out everywhere: every session of this account made before now is gone (the same-origin check is worker.ts's).
+  if (path === "/auth/logout-everywhere") {
+    if (request.method !== "POST") return new Response("Use POST", { status: 405 });
+    const s = await session(request, env);
+    if (!s) return fail("Sign in with Twitch", 401);
+    const now = Date.now(),
+      current = await record<SessionGen | null>(env, "sessgen:" + s.user.id);
+    await record(env, "sessgen:" + s.user.id, { gen: Math.max(now, (current?.gen || 0) + 1) }, now + SESSGEN_MS);
+    await record(env, "session:" + (await digest(sessionCookie(request)!)), null); // !: session() found it
+    return Response.json({ ok: true }, { headers: { "Set-Cookie": cookie("mini_session", "", 0) } });
+  }
   if (!configured(env))
     return fail("Twitch app is not configured yet. Add the app client ID and secret to the Worker.", 503);
   const callback = authOrigin(env, url) + "/auth/callback";
@@ -335,14 +370,15 @@ export async function handleAuth(request: Request, env: Env): Promise<Response> 
     }
     const nonce = await sealState(env, pending);
     const target = new URL("https://id.twitch.tv/oauth2/authorize");
-    // Only sign-up asks Twitch to show the account picker (it decides which channel gets PixFray); other sign-ins go straight through.
+    // Sign-up asks Twitch to show the account picker (it decides which channel gets PixFray), and fresh=1 asks again
+    // before the owner changes production; other sign-ins go straight through.
     Object.entries({
       client_id: env.TWITCH_CLIENT_ID,
       redirect_uri: callback,
       response_type: "code",
       scope,
       state: nonce,
-      ...(pending.signup ? { force_verify: "true" } : {}),
+      ...(pending.signup || url.searchParams.get("fresh") === "1" ? { force_verify: "true" } : {}),
     }).forEach(([k, v]) => target.searchParams.set(k, v));
     return new Response(null, {
       status: 302,
@@ -445,8 +481,11 @@ export async function handleAuth(request: Request, env: Env): Promise<Response> 
       return adminPage(channel, "mods=denied");
     await keepToken(channel, { scopes: validation.scopes || [] });
   }
-  const key = randomToken();
-  await record(env, "session:" + (await digest(key)), { user, createdAt: Date.now() }, Date.now() + SESSION_S * 1000);
+  const key = randomToken(),
+    gen = (await record<SessionGen | null>(env, "sessgen:" + user.id))?.gen || 0,
+    now = Date.now();
+  const made: Session = { user, createdAt: now, signedInAt: now, gen };
+  await record(env, "session:" + (await digest(key)), made, now + SESSION_S * 1000);
   // Back to the page the sign-in started on; the viewer and mod pages get the channel when the address lacks it.
   const to = new URL(safeNext(pending.next || "/"), url.origin);
   for (const k of ["signed_in", "mods", "bot", "points"]) to.searchParams.delete(k);

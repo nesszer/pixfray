@@ -11,7 +11,7 @@ import {
   parseVersions,
 } from "./parse.ts";
 import type { Channel, Channels, Progress, TargetVersions } from "./parse.ts";
-import { $, api, busy, button, emptyRow, errorText, h, on, row, setStatus, signOut } from "./ui.ts";
+import { $, api, busy, button, emptyRow, errorText, h, on, row, setStatus, signOut, signOutEverywhere } from "./ui.ts";
 // The /api/dev/* answers the page lists from are parsed where they arrive (src/parse.ts); the smaller ones (diagnostics,
 // code tree, save, pr, restore) are read with the shapes below or checked where they are read.
 type Integration = { configured?: boolean; repo?: string; missing?: string[]; versionMetadata?: boolean };
@@ -43,6 +43,8 @@ const SITE = {
   testOrigin: data.siteTestOrigin,
 };
 const LOGIN = "/auth/login?next=%2Fadmin%2Fdev%2F"; // come back here after signing in, not to the viewer page
+// Saving code, deploys, promote, hotfix and rollback need a sign-in from the last 10 minutes; Twitch asks again.
+const FRESH_LOGIN = LOGIN + "&fresh=1";
 
 const status = (id: string, msg: string, kind = "") => setStatus($(id), msg, kind);
 const fmtTime = (v: number | string | null | undefined) => {
@@ -76,7 +78,9 @@ async function start() {
   if (s.ok && s.data.user)
     who.append(
       h("span", {}, "Signed in as " + (s.data.user.displayName || s.data.user.login)),
+      h("a", { class: "btn btn-small", href: FRESH_LOGIN }, "Sign in again"),
       h("button", { class: "btn btn-small", type: "button", onclick: signOut }, "Sign out"),
+      h("button", { class: "btn btn-small", type: "button", onclick: signOutEverywhere }, "Sign out everywhere"),
     );
   // signed out: the gate holds the one sign-in button
   if (!s.ok) return gate(errorText(s, "The server is unreachable"), []);

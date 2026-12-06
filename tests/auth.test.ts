@@ -2,10 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { TestContext } from "node:test";
 import worker from "../server/worker.ts";
-import { digest, seal, unseal, openState, safeNext, CONNECT_SCOPES } from "../server/auth.ts";
+import { access, digest, record, seal, unseal, openState, safeNext, CONNECT_SCOPES } from "../server/auth.ts";
+import { isBroadcaster } from "../server/channels.ts";
 import { asEnv, must, type Loose } from "./fakes.ts";
 import { ORIGIN, OWNER, SECRETS, memoryAuth, namespace, signIn, signedIn, req, call, status } from "./worker-fakes.ts";
-import { twitchSignIn, type StubInit } from "./worker-fakes.ts";
+import { builtinIds, sqliteAuth, twitchSignIn, type StubInit } from "./worker-fakes.ts";
 
 // An in-memory AuthStore and rooms that echo the body they were sent; `forwarded` lists the room calls.
 function environment(extra: Record<string, unknown> = {}) {
@@ -59,8 +60,9 @@ test("channels that are not enabled stay inaccessible", async () => {
   assert.equal(f.forwarded.length, 0);
   assert.equal(await status(f.env, "/auth/login?channel=somechannel"), 403);
 });
-test("miolafff: the broadcaster manages their own channel, with no Twitch chat connection", async () => {
+test("miolafff: the broadcaster manages their own channel, with no Twitch chat connection", async (t) => {
   const f = environment();
+  builtinIds(t, { miolafff: MIO.id });
   f.entries.set("owner:nesszerra", { id: "1" });
   const s = await signIn(f.env, MIO),
     admin = (channel: string, action: string, cookie = s) =>
@@ -173,6 +175,33 @@ test("connect=1 asks for the chat scopes the EventSub webhook needs", async () =
   assert.deepEqual(CONNECT_SCOPES, ["moderation:read", "user:read:chat", "user:bot", "channel:bot"]);
   assert.equal((await login("")).get("scope"), "", "plain sign-in asks for nothing");
   assert.equal((await login("?connect=1")).has("force_verify"), false, "only sign-up shows the account picker");
+  assert.equal(
+    (await login("?fresh=1&next=%2Fadmin%2Fdev%2F")).get("force_verify"),
+    "true",
+    "fresh=1 asks Twitch again",
+  );
+});
+test("a built-in channel's broadcaster is the account with its Twitch id, not any account holding the login", async (t) => {
+  const f = environment();
+  builtinIds(t, { miolafff: MIO.id });
+  const renamed = { ...MIO, id: "8" };
+  assert.equal(await isBroadcaster(f.env, MIO, "miolafff"), true);
+  assert.equal(await isBroadcaster(f.env, renamed, "miolafff"), false, "same login, another account");
+  assert.deepEqual(await access(f.env, renamed, "miolafff"), {
+    owner: false,
+    moderator: false,
+    canManage: false,
+    reason: "Broadcaster must connect moderator authorization",
+  });
+  builtinIds(t, { miolafff: "" });
+  assert.equal(await isBroadcaster(f.env, MIO, "miolafff"), false, "a built-in with no id has no broadcaster");
+  // A signed-up channel record always carries the id; one without it (or no record) grants nothing.
+  const dan = { id: "40", login: "dan", displayName: "dan" };
+  assert.equal(await isBroadcaster(f.env, dan, "dan"), false, "no record");
+  f.entries.set("channel:dan", { login: "dan", enabledAt: 1 });
+  assert.equal(await isBroadcaster(f.env, dan, "dan"), false, "a record with no id");
+  f.entries.set("channel:dan", { id: "40", login: "dan", enabledAt: 1 });
+  assert.equal(await isBroadcaster(f.env, dan, "dan"), true);
 });
 test("a connect=1 callback without every chat scope is refused with a restart hint", async (t) => {
   const f = environment();
@@ -277,6 +306,39 @@ test("sign-out reads only the cookie named mini_session, not one that ends in it
   assert.equal(await status(f.env, "/auth/logout", "POST", {}, "x" + other + "; " + cookie), 200);
   assert.equal(f.entries.has(await sessionKey(cookie)), false, "the real session is gone");
   assert.equal(f.entries.has(await sessionKey(other)), true, "the look-alike cookie's session stays");
+});
+test("a session record from before sign-out generations and sign-in times still signs in", async () => {
+  const f = environment({ AUTH: sqliteAuth().AUTH }),
+    cookie = "mini_session=" + "e".repeat(64);
+  await record(f.env, await sessionKey(cookie), { user: MIO, createdAt: Date.now() - 86400000 }, Date.now() + 60000);
+  assert.equal((await call(f.env, "/api/session", "GET", undefined, cookie)).body.user.id, MIO.id);
+});
+test("sign out everywhere ends every session of the account, older records included, and later sign-ins work", async (t) => {
+  const store = sqliteAuth(),
+    f = environment({ AUTH: store.AUTH });
+  const here = await signIn(f.env, MIO),
+    there = "mini_session=" + "a".repeat(64),
+    old = "mini_session=" + "b".repeat(64),
+    someoneElse = await signIn(f.env, { id: "9", login: "other", displayName: "Other" });
+  await record(f.env, await sessionKey(there), { user: MIO, createdAt: 1, signedInAt: 1, gen: 0 }, Date.now() + 60000);
+  await record(f.env, await sessionKey(old), { user: MIO, createdAt: 1 }, Date.now() + 60000);
+  const who = async (cookie: string) => (await call(f.env, "/api/session", "GET", undefined, cookie)).body.user?.id;
+  assert.deepEqual([await who(here), await who(there), await who(old)], [MIO.id, MIO.id, MIO.id]);
+  assert.equal(
+    await status(f.env, "/auth/logout-everywhere", "POST", {}, there, { Origin: "https://evil.example" }),
+    403,
+  );
+  assert.equal(await status(f.env, "/auth/logout-everywhere", "POST", {}), 401, "signed out: nothing to end");
+  assert.equal(await status(f.env, "/auth/logout-everywhere", "GET", undefined, there), 405);
+  const r = await worker.fetch(req("/auth/logout-everywhere", "POST", {}, there), f.env);
+  assert.equal(r.status, 200);
+  assert.match(must(r.headers.get("Set-Cookie")), /mini_session=;.*Max-Age=0/);
+  assert.deepEqual([await who(here), await who(there), await who(old)], [undefined, undefined, undefined]);
+  assert.equal(await who(someoneElse), "9", "another account stays signed in");
+  // A new sign-in records the current generation, so it stays signed in.
+  const fresh = await twitchSignIn(t, f.env, "next=/", { as: MIO });
+  const key = must(fresh.headers.getSetCookie().find((c) => c.startsWith("mini_session=")));
+  assert.equal(await who(key.split(";")[0] as string), MIO.id);
 });
 test("a room or auth route whose binding throws gets the Worker's error answer, not a rejected fetch", async () => {
   const down = namespace(async () => {
