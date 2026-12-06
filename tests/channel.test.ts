@@ -1665,6 +1665,23 @@ test("loot: one roll per fighter per drop; a viewer with no fighter is told so a
   assert.equal(lootRolls(r).filter((x) => x.outcome !== "no_fighter").length, 1, "bob rolled nothing");
 });
 
+test("loot: the typos !loor, !lot and !lott roll like !loot, unless the channel has a custom command with that name", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
+  await r.devLive(true);
+  await r.line("u2", "modmia", "!drop", { mod: true });
+  assert.match(
+    await r.line("u1", "alice", "!loor"),
+    /^@alice grabbed (\$\d+|the .+) from the loot drop!$/,
+    "!loor rolls",
+  );
+  assert.equal(await r.line("u1", "alice", "!lott"), "", "!lott is a second try, so it is silent");
+  assert.equal(lootRolls(r).length, 1, "one roll");
+  const saved = await r.admin("saveCommand", { name: "!lot", reply: "custom lot" }, OWNER);
+  assert.equal(saved.body.ok, true);
+  assert.equal(await r.line("u1", "alice", "!lot"), "custom lot", "the custom command wins");
+});
+
 test("loot: the window's close posts one summary naming the winners; a later !loot is told once", async (t) => {
   const tw = fakeTwitch(t);
   const r = await botRoom({ ...tw.env, ...LOOT }, "alice", "bob");
