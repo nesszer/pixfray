@@ -60,7 +60,7 @@ export const DEFAULT_CONFIG = {
   // Minutes a mod's !drop waits after the last drop opened (0 = none; automatic drops never wait).
   lootDropWaitMin: 5,
   // Percent wider good bands (everything but $3-8) for the channel's broadcaster's own !loot (0 = none).
-  lootStreamerLuck: 25,
+  lootStreamerLuck: 100,
   // What a loot roll pays a viewer who already owns every cosmetic of the tier it landed on (common, rare).
   lootOwnedCommon: 25,
   lootOwnedRare: 50,
@@ -214,6 +214,8 @@ export type GameState = {
   nextDuelId: number;
   /** 2 once the 2026-10-06 price cut has been applied. */
   priceSchema?: number;
+  /** 2 once a lootStreamerLuck still at the old default 25 has moved to 100 (2026-12-06). */
+  lootLuckSchema?: number;
   /** Removed with the relay; normalizeGameState deletes it from old stored states. */
   relay?: unknown;
 };

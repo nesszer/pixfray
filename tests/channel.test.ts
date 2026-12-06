@@ -1834,18 +1834,18 @@ test("loot: the log credits the dollars a wallet gained, after the MAX_DOLLARS c
   assert.equal(r.sql("SELECT dollars FROM profiles WHERE user_id = 'u1'")[0]!.dollars, MAX_DOLLARS);
 });
 
-test("loot: the broadcaster's own !loot rolls with lootStreamerLuck (25 by default); viewers' rolls don't", async (t) => {
+test("loot: the broadcaster's own !loot rolls with lootStreamerLuck (100 by default); viewers' rolls don't", async (t) => {
   const tw = fakeTwitch(t);
   const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
   await r.save("owner1", "nesszerra");
   await r.devLive(true);
   await r.line("u2", "modmia", "!drop", { mod: true });
-  // 0.7 lands in $3-8 at even odds, and in $10-25 once that band starts at 6875 (luck 25).
+  // 0.7 lands in $3-8 at even odds, and in $10-25 once that band starts at 4800 (luck 100).
   t.mock.method(Math, "random", () => 0.7);
   assert.match(await r.line("u1", "alice", "!loot"), /^@alice grabbed \$7 from/);
   assert.match(await r.line("owner1", "nesszerra", "!loot"), /^@nesszerra grabbed \$21 from/);
   const luck = (await r.logs("command")).filter((x) => x.context.action === "loot").map((x) => x.context.luck);
-  assert.deepEqual(luck, [25, undefined], "logged on the broadcaster's roll only");
+  assert.deepEqual(luck, [100, undefined], "logged on the broadcaster's roll only");
   const cfg = (v: unknown) => r.admin("config", { patch: { lootStreamerLuck: v } }, OWNER);
   for (const v of [-1, 101, 2.5])
     assert.equal((await cfg(v)).body.reason, "invalid_config_lootStreamerLuck", String(v));

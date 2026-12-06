@@ -530,6 +530,17 @@ test("stored state from older versions: relay state and relayLeaseMs are dropped
   // once migrated, a mod may set an old default on purpose
   const later = normalizeGameState({ ...state, config: { ...state.config, petPriceCommon: 30 } });
   assert.equal(later.config.petPriceCommon, 30);
+  // The 2026-12-06 streamer luck rise moves a channel still at 25 to 100, once, and keeps a value a mod set.
+  const lucky = (lootStreamerLuck: number) =>
+    normalizeGameState({
+      ...createInitialState("x"),
+      config: { ...defaultConfig(), lootStreamerLuck },
+      configVersion: 4,
+    });
+  assert.deepEqual([lucky(25).config.lootStreamerLuck, lucky(25).lootLuckSchema], [100, 2]);
+  assert.equal(lucky(40).config.lootStreamerLuck, 40, "a mod's value stays");
+  const kept = normalizeGameState({ ...lucky(25), config: { ...lucky(25).config, lootStreamerLuck: 25 } });
+  assert.equal(kept.config.lootStreamerLuck, 25, "once migrated, 25 set on purpose stays");
 });
 
 test("mods can cancel duels (unscored) and disabling duels cancels all of them", () => {
