@@ -216,7 +216,11 @@ async function stub(page: Page, { configured, calls = { progress: [] } }: StubOp
 }
 async function open(size: Size, setup?: OpenSetup) {
   const ctx = await browser.newContext({ viewport: { width: size.width, height: size.height } });
-  if (setup?.cookie) await ctx.addCookies([{ name: "mini_session", value: setup.cookie, url: base }]);
+  // __Host- needs Secure and no Domain: the { url } form sets secure only for https, and a dotless domain is host-only
+  if (setup?.cookie)
+    await ctx.addCookies([
+      { name: "__Host-mini_session", value: setup.cookie, domain: new URL(base).hostname, path: "/", secure: true },
+    ]);
   const page = await ctx.newPage();
   page.on("pageerror", (e) => errors.push(size.name + ": " + e.message));
   page.on("console", (m) => {

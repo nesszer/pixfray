@@ -34,10 +34,14 @@ a GET of `admin`, `leaderboard`, `catalog`, `shop` or `profile`, and a GET of th
   `CHANNEL_ORIGINS`, daily backups and custom character `meta`. One that is not JSON, or has a field of the wrong type
   or missing, gets the error that route already gives when that upstream fails (the rows below), never a crash or a
   coerced value. A valid answer behaves as before. Exports made before StreamElements was retired still import: the streamelements and se_settings keys are ignored (tests/parse.test.ts).
-- Auth uses the `mini_session` cookie (HttpOnly), set by `/auth/callback`. It and its AuthStore `session:<hash>` record
-  last 30 days (`SESSION_S` in server/auth.ts), so viewers stay signed in between streams; signing out ends it. Only
-  a cookie named exactly `mini_session` counts, when reading the session and when signing out: one whose name ends in
-  it (`xmini_session`) is ignored.
+- Auth uses the `__Host-mini_session` cookie (HttpOnly; Secure; SameSite=Lax; Path=/; no Domain, so another
+  pixfray.xyz host such as staging can't set it), set by `/auth/callback`. It and its AuthStore `session:<hash>` record
+  last 30 days (`SESSION_S` in server/auth.ts), so viewers stay signed in between streams; signing out ends it and
+  clears both names. Only a cookie named exactly `__Host-mini_session` counts, when reading the session and when signing
+  out: one whose name ends in it (`xmini_session`) is ignored. Until 2027-01-07 the old name `mini_session` is still
+  read when the new one is absent, and the Worker's answer to such a signed-in request moves it to `__Host-mini_session`
+  (same value, the session's remaining lifetime) and clears `mini_session`; WebSocket upgrades, `Cache-Control: public`
+  answers and the sign-in and sign-out answers are skipped, so in practice the page's first `/api` call does it.
 - The session record is `{user, createdAt, signedInAt, gen}`. `signedInAt` is when the Twitch sign-in finished;
   the owner's production-changing `/api/dev` routes need it within the last 10 minutes (`FRESH_MS`). `gen` is the
   account's `sessgen:<id>` = `{gen}` at sign-in (0 when there is none). "Sign out everywhere" sets `sessgen` to the

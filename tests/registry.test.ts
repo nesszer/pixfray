@@ -105,7 +105,7 @@ test("sign-up: any streamer signs in with moderation:read and their own channel 
   const done = await signUp(t, env, STREAMER);
   assert.equal(done.status, 303);
   assert.equal(done.headers.get("Location"), BACK);
-  assert.match(must(done.headers.get("Set-Cookie")), /mini_session=[a-f0-9]{64}/);
+  assert.match(must(done.headers.get("Set-Cookie")), /__Host-mini_session=[a-f0-9]{64}/);
   const channel = await record(env, "channel:newstreamer");
   assert.deepEqual([channel.id, channel.login], ["55", "newstreamer"]);
   assert.ok(await record(env, "broadcaster:newstreamer"), "mods can be checked");

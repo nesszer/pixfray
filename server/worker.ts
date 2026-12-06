@@ -8,6 +8,7 @@ import {
   isFresh,
   configured,
   handleAuth,
+  migrateSessionCookie,
   access,
   CHANNELS,
   touchBroadcaster,
@@ -486,7 +487,8 @@ export default {
   async fetch(request: Request, env: Env, ctx?: ExecutionContext) {
     const r = await handle(request, env, ctx),
       url = new URL(request.url);
-    return secure(r, url, API_PATH.test(url.pathname) ? API_CSP : "");
+    // One place for all routes: a session still under the old cookie name moves to the __Host- one (until 2027-01-07).
+    return migrateSessionCookie(request, env, secure(r, url, API_PATH.test(url.pathname) ? API_CSP : ""));
   },
   // The daily cron (cloudflare.config.ts): back up every channel into D1 (server/backups.ts).
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext) {

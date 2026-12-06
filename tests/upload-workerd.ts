@@ -73,7 +73,7 @@ try {
     ).status,
     200,
   );
-  const cookie = "mini_session=" + cookieValue;
+  const cookie = "__Host-mini_session=" + cookieValue;
   const call = (path: string, method = "GET", data?: unknown, extra: Record<string, string> = {}) =>
     mf.dispatchFetch(ORIGIN + path, {
       method,

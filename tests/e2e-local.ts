@@ -60,7 +60,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const log = (...a: unknown[]) => console.log("[e2e]", ...a);
 async function api(path: string, { cookie, method = "GET", body }: ApiOptions = {}) {
   const headers: Record<string, string> = { Origin: base };
-  if (cookie) headers.Cookie = "mini_session=" + cookie;
+  if (cookie) headers.Cookie = "__Host-mini_session=" + cookie;
   if (body !== undefined) headers["Content-Type"] = "application/json";
   const res = await fetch(base + path, { method, headers, body: body === undefined ? null : JSON.stringify(body) });
   const text = await res.text();
@@ -211,7 +211,7 @@ try {
   await saveProfile("bob");
   const noOrigin = await fetch(base + "/api/profile/" + ch, {
     method: "POST",
-    headers: { Cookie: "mini_session=" + cookies.alice, "Content-Type": "application/json" },
+    headers: { Cookie: "__Host-mini_session=" + cookies.alice, "Content-Type": "application/json" },
     body: "{}",
   });
   assert.equal(noOrigin.status, 403, "mutation without Origin is refused");
@@ -418,14 +418,20 @@ try {
     await page.waitForFunction(() => window.__arenaDebug?.().revision > 0);
     await page.waitForTimeout(800);
     await page.screenshot({ path: shots + "/e2e-overlay-" + size + ".png" });
-    await ctx.addCookies([{ name: "mini_session", value: cookies.alice, url: base }]);
+    // A __Host- cookie must be Secure with no Domain: Playwright's { url } form sets secure only for https and Chrome
+    // refuses it, while a domain without a leading dot is stored host-only (Chrome takes Secure on http loopback).
+    await ctx.addCookies([
+      { name: "__Host-mini_session", value: cookies.alice, domain: new URL(base).hostname, path: "/", secure: true },
+    ]);
     await page.goto(base + "/?channel=" + ch);
     await page.waitForFunction(() => !document.querySelector("#leaderboard tbody")?.textContent?.includes("Loading"));
     await page.waitForTimeout(500);
     assert.match((await page.locator("#leaderboard").textContent()) ?? "", /Alice_E2E|alice_e2e/);
     await page.screenshot({ path: shots + "/e2e-dashboard-" + size + ".png", fullPage: true });
     await ctx.clearCookies();
-    await ctx.addCookies([{ name: "mini_session", value: cookies.owner, url: base }]);
+    await ctx.addCookies([
+      { name: "__Host-mini_session", value: cookies.owner, domain: new URL(base).hostname, path: "/", secure: true },
+    ]);
     for (const [name, path] of [
       ["admin", "/admin/"],
       ["dev", "/admin/dev/"],

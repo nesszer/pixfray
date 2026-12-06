@@ -74,7 +74,7 @@ try {
   run("upload (workerd)", "node tests/upload-workerd.ts");
   if (!external) {
     await start(); // first start creates the local AuthStore, then sessions are seeded with the server stopped
-    await fetch(base + "/api/session", { headers: { Cookie: "mini_session=" + "0".repeat(64) } });
+    await fetch(base + "/api/session", { headers: { Cookie: "__Host-mini_session=" + "0".repeat(64) } });
     stop();
     await sleep(1500);
     const cookies = seed(path.join(root, persist));

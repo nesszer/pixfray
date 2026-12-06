@@ -12,7 +12,7 @@ import type { Parsed, TwitchTokens } from "./parse.ts";
 /** A signed-in Twitch account: the immutable id, the login and the display name Twitch gave at sign-in. */
 export type TwitchUser = { id: string; login: string; displayName: string };
 /**
- * The session:<sha256 of the mini_session cookie> record in AuthStore, written at sign-in. signedInAt is when Twitch
+ * The session:<sha256 of the session cookie's value> record in AuthStore, written at sign-in. signedInAt is when Twitch
  * sign-in finished (fresh-login checks); gen is the user's sign-out generation then (sessgen:<id>). Records from before
  * both fields existed have neither: they stay signed in, are never fresh, and count as generation 0.
  */
@@ -277,9 +277,17 @@ const fail = (error: string, status: number): Response => Response.json({ error 
 export function configured(env: Env): boolean {
   return !!(env.TWITCH_CLIENT_ID && env.TWITCH_CLIENT_SECRET && env.AUTH_SECRET && env.INTERNAL_SECRET);
 }
-// The raw mini_session cookie, matched at a cookie-name boundary so a cookie such as xmini_session isn't read as it.
+// The session cookie. The __Host- prefix makes browsers keep it only when it is Secure, Path=/ and has no Domain, so
+// another pixfray.xyz host (staging) can't plant a session on this site.
+export const SESSION_COOKIE = "__Host-mini_session";
+// The session cookie's name before 2026-12-07, read only when SESSION_COOKIE is absent and moved to it by
+// migrateSessionCookie. Sessions last 30 days: remove it, migrateSessionCookie and its call after 2027-01-07.
+export const OLD_SESSION_COOKIE = "mini_session";
+// A session cookie's raw value, matched at a cookie-name boundary so a cookie such as xmini_session isn't read as it.
+const cookieValue = (request: Request, name: string) =>
+  request.headers.get("Cookie")?.match(new RegExp("(?:^|;\\s*)" + name + "=([a-f0-9]{64})(?:;|$)"))?.[1];
 const sessionCookie = (request: Request) =>
-  request.headers.get("Cookie")?.match(/(?:^|;\s*)mini_session=([a-f0-9]{64})(?:;|$)/)?.[1];
+  cookieValue(request, SESSION_COOKIE) ?? cookieValue(request, OLD_SESSION_COOKIE);
 export async function session(request: Request, env: Env): Promise<Session | null> {
   const raw = sessionCookie(request);
   return raw ? record<Session | null>(env, "session:" + (await digest(raw))) : null;
@@ -302,6 +310,34 @@ export function safeNext(v: unknown): string {
 export function cookie(name: string, value: string, age: number): string {
   return name + "=" + value + "; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=" + age;
 }
+/** Sign-out's answer: both session cookie names cleared. */
+function signedOut(): Response {
+  const headers = new Headers();
+  headers.append("Set-Cookie", cookie(SESSION_COOKIE, "", 0));
+  headers.append("Set-Cookie", cookie(OLD_SESSION_COOKIE, "", 0));
+  return Response.json({ ok: true }, { headers });
+}
+/**
+ * A request signed in under OLD_SESSION_COOKIE only gets SESSION_COOKIE with the same value (for the session's
+ * remaining lifetime) and the old one cleared. Skipped for a WebSocket upgrade, a publicly cacheable answer and one
+ * that sets a session cookie itself (sign-in, sign-out). Remove after 2027-01-07 (see OLD_SESSION_COOKIE).
+ */
+export async function migrateSessionCookie(request: Request, env: Env, response: Response): Promise<Response> {
+  const raw = cookieValue(request, OLD_SESSION_COOKIE);
+  if (!raw || cookieValue(request, SESSION_COOKIE) || response.status === 101 || response.webSocket) return response;
+  if (/\bpublic\b/.test(response.headers.get("Cache-Control") || "")) return response;
+  const named = (c: string) => c.startsWith(SESSION_COOKIE + "=") || c.startsWith(OLD_SESSION_COOKIE + "=");
+  if (response.headers.getSetCookie().some(named)) return response;
+  const s = await session(request, env).catch(() => null);
+  if (!s) return response;
+  const left = Math.ceil((s.createdAt + SESSION_S * 1000 - Date.now()) / 1000);
+  response.headers.append(
+    "Set-Cookie",
+    cookie(SESSION_COOKIE, raw, Number.isFinite(left) ? Math.min(SESSION_S, Math.max(3600, left)) : SESSION_S),
+  );
+  response.headers.append("Set-Cookie", cookie(OLD_SESSION_COOKIE, "", 0));
+  return response;
+}
 export async function handleAuth(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url),
     path = url.pathname;
@@ -310,7 +346,7 @@ export async function handleAuth(request: Request, env: Env): Promise<Response> 
     const raw = sessionCookie(request);
     if (raw) await record(env, "session:" + (await digest(raw)), null);
     // the page reloads itself, so signing out stays on the same page and channel
-    return Response.json({ ok: true }, { headers: { "Set-Cookie": cookie("mini_session", "", 0) } });
+    return signedOut();
   }
   // Sign out everywhere: every session of this account made before now is gone (the same-origin check is worker.ts's).
   if (path === "/auth/logout-everywhere") {
@@ -321,7 +357,7 @@ export async function handleAuth(request: Request, env: Env): Promise<Response> 
       current = await record<SessionGen | null>(env, "sessgen:" + s.user.id);
     await record(env, "sessgen:" + s.user.id, { gen: Math.max(now, (current?.gen || 0) + 1) }, now + SESSGEN_MS);
     await record(env, "session:" + (await digest(sessionCookie(request)!)), null); // !: session() found it
-    return Response.json({ ok: true }, { headers: { "Set-Cookie": cookie("mini_session", "", 0) } });
+    return signedOut();
   }
   if (!configured(env))
     return fail("Twitch app is not configured yet. Add the app client ID and secret to the Worker.", 503);
@@ -504,7 +540,7 @@ export async function handleAuth(request: Request, env: Env): Promise<Response> 
   if (pending.bot) to.searchParams.set("bot", "connected");
   if (pending.signup || pending.connectMods) to.hash = "chat";
   const response = new Response(null, { status: 303, headers: { Location: to.pathname + to.search + to.hash } });
-  response.headers.append("Set-Cookie", cookie("mini_session", key, SESSION_S));
+  response.headers.append("Set-Cookie", cookie(SESSION_COOKIE, key, SESSION_S));
   response.headers.append("Set-Cookie", cookie("mini_oauth", "", 0));
   return response;
 }
