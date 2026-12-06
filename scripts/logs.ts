@@ -63,9 +63,10 @@ while (events.length < limit) {
   ).events?.events;
   if (!page?.length) break;
   events.push(...page);
-  if (page.length < 200) break;
-  offset = page.at(-1)?.$metadata?.id;
-  if (!offset) break;
+  // The API answers at most 50 events a page, whatever the limit asks, so only an empty page or no new id ends the walk.
+  const next = page.at(-1)?.$metadata?.id;
+  if (!next || next === offset) break;
+  offset = next;
 }
 
 events.sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));

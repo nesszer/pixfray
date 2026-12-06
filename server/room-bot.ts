@@ -94,6 +94,8 @@ type CommandReply = { reply: string; reason: string };
 const BOT_RESERVED_LINES = 4; // of BOT_REPLIES_PER_30S, kept for the bot's own result and expired-challenge lines
 // Hidden bot-channel aliases: !challenge (the old word for !fight), !duel, and !top.
 const BOT_ALIASES: { [word: string]: string } = { "!challenge": "challenge", "!duel": "challenge", "!top": "top" };
+// Typos of !loot that roll like it (chat typed !loor three times in one stream on 2026-12-06), unless a custom command has the name.
+const LOOT_TYPOS = new Set(["!loor", "!lot", "!lott"]);
 // Commands that refuse the bot account as their target, with the reply (outside the BOT_DEBUG test site).
 const BOT_TARGET_ACTIONS: { [action: string]: string } = {
   give: "The bot doesn't take dollars. Give them to a rival!",
@@ -343,7 +345,7 @@ export async function botCommand(
     charac = first === "!charac" && !action && !custom;
   // !loot and !drop (fixed names, like !resetpair), in the channels that run loot drops (server/loot.ts) only.
   const lootOn = lootChannels(room.env).includes(channel),
-    lootWord = lootOn && first === "!loot" && !action && !custom,
+    lootWord = lootOn && (first === "!loot" || LOOT_TYPOS.has(first)) && !action && !custom,
     dropWord = lootOn && first === "!drop" && !action && !custom;
   if (!action && !custom && !pairReset && !charac && !lootWord && !dropWord)
     return json({ ok: true, reason: "not_command", reply: "" });
