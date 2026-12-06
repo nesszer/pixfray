@@ -858,7 +858,7 @@ test("code saves, deploys, promote, hotfix and rollback need a sign-in from the 
   // The owner's session as an older sign-in left it (11 minutes ago), and as a record from before sign-in times.
   const session = async (cookie: string, value: object) => {
     f.entries.set("session:" + (await digest(cookie)), { user: OWNER, ...value });
-    return "mini_session=" + cookie;
+    return "__Host-mini_session=" + cookie;
   };
   const stale = await session("a".repeat(64), { createdAt: 1, signedInAt: Date.now() - 11 * 60000, gen: 0 }),
     old = await session("b".repeat(64), { createdAt: Date.now() - 60000 });

@@ -271,7 +271,7 @@ test("viewers can still sign in when Twitch fails to look up the channel owner",
   const r = await twitchSignIn(t, environment().env, "", { owner: new Response("busy", { status: 503 }) });
   assert.equal(r.status, 303);
   const cookie = must(r.headers.get("Set-Cookie"));
-  assert.match(cookie, /mini_session=[a-f0-9]{64};[^,]*Max-Age=2592000/, "sign-in lasts 30 days");
+  assert.match(cookie, /__Host-mini_session=[a-f0-9]{64};[^,]*Max-Age=2592000/, "sign-in lasts 30 days");
 });
 
 // Signs in through /auth/login?<query> as a viewer and returns where the callback sends the browser.
@@ -315,17 +315,24 @@ test("sign-in comes back to the page, channel and tab it started on, never to an
     assert.equal(safeNext(bad), "/", String(bad));
   assert.equal(safeNext("/start/?a=1#b"), "/start/?a=1#b");
 });
-const sessionKey = async (cookie: string) => "session:" + (await digest(cookie.replace("mini_session=", "")));
+// Sign-out clears the session cookie under both names (the old mini_session is read until 2027-01-07).
+function clearsBoth(r: Response) {
+  const set = r.headers.getSetCookie();
+  for (const name of ["__Host-mini_session=", "mini_session="])
+    assert.match(must(set.find((c) => c.startsWith(name))), /^[^=]+=;.*Max-Age=0/, name);
+}
+const sessionKey = async (cookie: string) =>
+  "session:" + (await digest(cookie.replace(/^(__Host-)?mini_session=/, "")));
 test("sign-out clears the session and leaves the page where it is (the page reloads itself)", async () => {
   const f = environment(),
     cookie = await signedIn(f);
   const r = await worker.fetch(req("/auth/logout", "POST", {}, cookie), f.env);
   assert.equal(r.status, 200);
   assert.deepEqual(await r.json(), { ok: true });
-  assert.match(must(r.headers.get("Set-Cookie")), /mini_session=;.*Max-Age=0/);
+  clearsBoth(r);
   assert.equal(f.entries.has(await sessionKey(cookie)), false);
 });
-test("sign-out reads only the cookie named mini_session, not one that ends in it", async () => {
+test("sign-out reads only the cookie named __Host-mini_session, not one that ends in it", async () => {
   const f = environment(),
     cookie = await signedIn(f),
     other = await signIn(f.env, { id: "9", login: "other", displayName: "Other" });
@@ -335,7 +342,7 @@ test("sign-out reads only the cookie named mini_session, not one that ends in it
 });
 test("a session record from before sign-out generations and sign-in times still signs in", async () => {
   const f = environment({ AUTH: sqliteAuth().AUTH }),
-    cookie = "mini_session=" + "e".repeat(64);
+    cookie = "__Host-mini_session=" + "e".repeat(64);
   await record(f.env, await sessionKey(cookie), { user: MIO, createdAt: Date.now() - 86400000 }, Date.now() + 60000);
   assert.equal((await call(f.env, "/api/session", "GET", undefined, cookie)).body.user.id, MIO.id);
 });
@@ -343,8 +350,8 @@ test("sign out everywhere ends every session of the account, older records inclu
   const store = sqliteAuth(),
     f = environment({ AUTH: store.AUTH });
   const here = await signIn(f.env, MIO),
-    there = "mini_session=" + "a".repeat(64),
-    old = "mini_session=" + "b".repeat(64),
+    there = "__Host-mini_session=" + "a".repeat(64),
+    old = "__Host-mini_session=" + "b".repeat(64),
     someoneElse = await signIn(f.env, { id: "9", login: "other", displayName: "Other" });
   await record(f.env, await sessionKey(there), { user: MIO, createdAt: 1, signedInAt: 1, gen: 0 }, Date.now() + 60000);
   await record(f.env, await sessionKey(old), { user: MIO, createdAt: 1 }, Date.now() + 60000);
@@ -358,13 +365,71 @@ test("sign out everywhere ends every session of the account, older records inclu
   assert.equal(await status(f.env, "/auth/logout-everywhere", "GET", undefined, there), 405);
   const r = await worker.fetch(req("/auth/logout-everywhere", "POST", {}, there), f.env);
   assert.equal(r.status, 200);
-  assert.match(must(r.headers.get("Set-Cookie")), /mini_session=;.*Max-Age=0/);
+  clearsBoth(r);
   assert.deepEqual([await who(here), await who(there), await who(old)], [undefined, undefined, undefined]);
   assert.equal(await who(someoneElse), "9", "another account stays signed in");
   // A new sign-in records the current generation, so it stays signed in.
   const fresh = await twitchSignIn(t, f.env, "next=/", { as: MIO });
-  const key = must(fresh.headers.getSetCookie().find((c) => c.startsWith("mini_session=")));
+  const key = must(fresh.headers.getSetCookie().find((c) => c.startsWith("__Host-mini_session=")));
   assert.equal(await who(key.split(";")[0] as string), MIO.id);
+});
+test("sign-in sets the __Host- session cookie: Secure, Path=/, no Domain", async (t) => {
+  const r = await twitchSignIn(t, environment().env, "next=/");
+  const set = must(r.headers.getSetCookie().find((c) => c.startsWith("__Host-mini_session=")));
+  assert.match(set, /^__Host-mini_session=[a-f0-9]{64}; HttpOnly; Secure; SameSite=Lax; Path=\/; Max-Age=2592000$/);
+  assert.doesNotMatch(set, /Domain=/i);
+  assert.equal(r.headers.getSetCookie().filter((c) => c.startsWith("mini_session=")).length, 0);
+});
+test("a session under the old mini_session name stays signed in and moves to __Host-mini_session", async () => {
+  const f = environment(),
+    value = "d".repeat(64),
+    createdAt = Date.now() - 10 * 86400000;
+  await record(
+    f.env,
+    "session:" + (await digest(value)),
+    { user: MIO, createdAt, signedInAt: createdAt, gen: 0 },
+    createdAt + 2592000000,
+  );
+  const r = await worker.fetch(req("/api/session", "GET", undefined, "mini_session=" + value), f.env);
+  assert.equal(((await r.json()) as Loose).user.id, MIO.id);
+  const set = r.headers.getSetCookie(),
+    moved = must(set.find((c) => c.startsWith("__Host-mini_session=")));
+  assert.equal(moved.split(";")[0], "__Host-mini_session=" + value, "same value, so the same AuthStore record");
+  assert.match(moved, /HttpOnly; Secure; SameSite=Lax; Path=\/; Max-Age=\d+$/);
+  const age = Number(/Max-Age=(\d+)/.exec(moved)?.[1]);
+  assert.ok(Math.abs(age - 20 * 86400) < 5, "the session's remaining 20 days, not a fresh 30: " + age);
+  assert.match(must(set.find((c) => c.startsWith("mini_session="))), /^mini_session=;.*Max-Age=0/);
+  // The browser now sends only the new name: signed in, and nothing more to set.
+  const next = await worker.fetch(req("/api/session", "GET", undefined, moved.split(";")[0]), f.env);
+  assert.equal(((await next.json()) as Loose).user.id, MIO.id);
+  assert.deepEqual(next.headers.getSetCookie(), []);
+});
+test("an old-name cookie with no live session, or next to the new one, sets no cookie", async () => {
+  const f = environment(),
+    cookie = await signedIn(f),
+    gone = "mini_session=" + "f".repeat(64);
+  const r = await worker.fetch(req("/api/session", "GET", undefined, gone), f.env);
+  assert.equal(((await r.json()) as Loose).user, null);
+  assert.deepEqual(r.headers.getSetCookie(), []);
+  const both = await worker.fetch(req("/api/session", "GET", undefined, cookie + "; " + gone), f.env);
+  assert.equal(((await both.json()) as Loose).user.id, "2", "the __Host- cookie wins");
+  assert.deepEqual(both.headers.getSetCookie(), []);
+});
+test("sign-out under the old name ends that session and clears both names, without moving it", async () => {
+  const f = environment(),
+    value = "9".repeat(64),
+    now = Date.now();
+  await record(
+    f.env,
+    "session:" + (await digest(value)),
+    { user: MIO, createdAt: now, signedInAt: now, gen: 0 },
+    now + 60000,
+  );
+  const r = await worker.fetch(req("/auth/logout", "POST", {}, "mini_session=" + value), f.env);
+  assert.equal(r.status, 200);
+  clearsBoth(r);
+  assert.equal(r.headers.getSetCookie().length, 2, "no __Host- cookie carrying the ended session");
+  assert.equal(f.entries.has("session:" + (await digest(value))), false);
 });
 test("a room or auth route whose binding throws gets the Worker's error answer, not a rejected fetch", async () => {
   const down = namespace(async () => {

@@ -126,7 +126,7 @@ export async function signIn(env: Env, user: User = VIEWER): Promise<string> {
     { user, createdAt: now, signedInAt: now, gen: 0 },
     now + 3600000,
   );
-  return "mini_session=" + cookie;
+  return "__Host-mini_session=" + cookie;
 }
 /** Built-in channel Twitch ids (site.config.js builtinChannelIds) for one test, put back after it. */
 export function builtinIds(t: TestContext, ids: Record<string, string>): void {

@@ -23,7 +23,7 @@ export function seed(stateDir = ".cloudflare/e2e-state") {
     throw new Error(
       "No local AuthStore yet in " +
         dir +
-        ": start the dev server once and request /api/session with any mini_session cookie",
+        ": start the dev server once and request /api/session with any __Host-mini_session cookie",
     );
   const db = new DatabaseSync(path.join(dir, file));
   db.exec("CREATE TABLE IF NOT EXISTS entries (key TEXT PRIMARY KEY, value TEXT NOT NULL, expires INTEGER NOT NULL)");
