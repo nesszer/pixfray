@@ -3,7 +3,7 @@ import site from "../site.config.js";
 import { channelState, signUp, isBroadcaster, reviewReasons } from "./channels.ts";
 import { authOrigin } from "./hosts.ts";
 import { fromBase64, toBase64 } from "./http.ts";
-import { hit } from "./ratelimit.ts";
+import { dailyHit, hit } from "./ratelimit.ts";
 import { parseHelixPage, parseHelixUsers, parseModerators, parseTwitchTokens, parseTwitchValidation } from "./parse.ts";
 import type { HelixPage } from "./channels.ts";
 import type { Env } from "./env.ts";
@@ -78,6 +78,11 @@ export class AuthStore extends DurableObject<Env, unknown> {
         .catch((): { limit?: number; windowMs?: number } => ({}));
       return Response.json(await hit(this.ctx, key, limit, windowMs));
     } // per-user write limit (server/ratelimit.ts)
+    if (url.pathname === "/daily" && request.method === "POST") {
+      // sent by siteAiLimit (ratelimit.ts) as a number; dailyHit() clamps whatever arrives
+      const { limit } = await request.json<{ limit?: number }>().catch((): { limit?: number } => ({}));
+      return Response.json(await dailyHit(this.ctx, key, Number(limit)));
+    } // site-wide daily AI redraw cap (server/ratelimit.ts)
     if (url.pathname === "/consume" && request.method === "POST") {
       // One statement: the row is removed and returned atomically, so a code can only ever be read once.
       const row = sql.exec<EntryRow>("DELETE FROM entries WHERE key=? RETURNING value,expires", key).toArray()[0];

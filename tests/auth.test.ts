@@ -107,6 +107,32 @@ test("a moderator cannot reset every rank or take chat over from another site", 
   const cleared = await status(f.env, "/api/admin/nesszerra", "POST", { action: "resetAll" }, cookie);
   assert.equal(cleared, 200, "clearing the arena stays with mods");
 });
+test("only the broadcaster or the owner removes a fighter's profile; gifts reach the room with the sender's real role", async (t) => {
+  const f = environment();
+  builtinIds(t, { miolafff: MIO.id });
+  const mod = await signedIn(f);
+  f.entries.set("mod:miolafff:2", true);
+  const post = (body: object, cookie: string) => call(f.env, "/api/admin/miolafff", "POST", body, cookie);
+  const remove = { action: "removePlayer", userId: "9" };
+  const refused = await post(remove, mod);
+  assert.deepEqual(refused.body, {
+    error: "Only miolafff can remove a fighter's saved profile",
+    reason: "broadcaster_only",
+  });
+  assert.equal(refused.status, 403);
+  assert.equal(f.forwarded.length, 0, "a mod's removal never reaches the room");
+  const broadcaster = await signIn(f.env, MIO);
+  assert.equal((await post(remove, broadcaster)).status, 200);
+  assert.equal(new URL(must(f.forwarded.at(-1)).url).pathname, "/admin");
+  // The role comes from access(), after the body's fields, so a mod can't claim another.
+  const gift = { action: "giftDollars", payload: { username: "alice", amount: 5 }, actorRole: "owner" };
+  const roles = [];
+  for (const cookie of [mod, broadcaster, await signedIn(f, true)]) {
+    assert.equal((await post(gift, cookie)).status, 200);
+    roles.push(JSON.parse(must(f.forwarded.at(-1)?.init.body)).actorRole);
+  }
+  assert.deepEqual(roles, ["mod", "broadcaster", "owner"]);
+});
 test("the leaderboard with dollars (?private=1) is for mods and the owner; the public one never asks for them", async () => {
   const f = environment(),
     path = "/api/leaderboard/nesszerra?private=",

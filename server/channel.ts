@@ -70,12 +70,45 @@ type RoomEvent = GameEvent & { actorId?: unknown; actorName?: unknown; note?: un
 const INTERNAL_HEADER = "X-Mini-Internal";
 const CHANNEL_HEADER = "X-Mini-Channel";
 const MAX_LIVE_SOCKETS = 200;
-const MAX_SOCKETS_PER_CLIENT = 16; // one network can't fill the room and lock OBS out
+const MAX_SOCKETS_PER_CLIENT = 16; // one network (an IPv4 address or an IPv6 /64) can't fill the room and lock OBS out
 const MAX_PROTECTED_OVERLAYS = 8; // role=overlay sockets a room keeps when full (a streamer's several OBS sources); extras are viewers
 const RESULT_WINDOW_MS = 120000; // a result line not sent within 2 minutes of its reveal is given up
 const MAX_EVENTSUB_IDS = 5_000;
 const CHAT_CHECK_MS = 60 * 60_000; // the alarm re-checks the Helix subscription at most hourly
 const CHAT_PENDING_CHECK_MS = 3 * 60_000; // a subscription still awaiting webhook verification is re-checked sooner
+
+// The key the per-client socket cap counts by: an IPv4 address as it is, an IPv6 address as its /64. One home or
+// server usually holds a whole /64, so counting each IPv6 address apart would let one network take every slot.
+// An IPv4-mapped address (::ffff:a.b.c.d) counts as its IPv4; anything that doesn't parse is kept as sent.
+export function clientNetwork(ip: string): string {
+  const raw = ip.trim().toLowerCase().slice(0, 64);
+  if (!raw.includes(":")) return raw;
+  let addr = raw.replace(/%.*$/, ""); // a zone id (fe80::1%eth0) names an interface, not a network
+  const v4 = /(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(addr);
+  if (v4) {
+    const b = v4.slice(1).map(Number);
+    if (b.some((n) => n > 255)) return raw;
+    addr = addr.slice(0, v4.index) + ((b[0]! << 8) | b[1]!).toString(16) + ":" + ((b[2]! << 8) | b[3]!).toString(16);
+  }
+  const halves = addr.split("::");
+  if (halves.length > 2) return raw;
+  const groups = (s: string | undefined) => (s ? s.split(":") : []);
+  const head = groups(halves[0]),
+    tail = groups(halves[1]),
+    gap = 8 - head.length - tail.length;
+  if (halves.length === 2 ? gap < 1 : gap !== 0) return raw;
+  const all = [...head, ...Array<string>(halves.length === 2 ? gap : 0).fill("0"), ...tail];
+  if (!all.every((g) => /^[0-9a-f]{1,4}$/.test(g))) return raw;
+  const n = all.map((g) => parseInt(g, 16));
+  if (n.slice(0, 5).every((x) => x === 0) && n[5] === 0xffff)
+    return [n[6]! >> 8, n[6]! & 255, n[7]! >> 8, n[7]! & 255].join(".");
+  return (
+    n
+      .slice(0, 4)
+      .map((x) => x.toString(16))
+      .join(":") + "::/64"
+  );
+}
 
 function normalizeChannel(value: unknown): string {
   const channel = String(value || "")
@@ -216,6 +249,10 @@ export class ChannelRoom extends DurableObject<Env> {
       "CREATE TABLE IF NOT EXISTS bot_commands (name TEXT PRIMARY KEY, reply TEXT NOT NULL, updated_at INTEGER NOT NULL, updated_by TEXT NOT NULL DEFAULT '')",
     );
     sql.exec("CREATE TABLE IF NOT EXISTS bot_counters (name TEXT PRIMARY KEY, value INTEGER NOT NULL DEFAULT 0)");
+    // Dollars each mod added with giftDollars today (UTC); older days are cleared on the next gift.
+    sql.exec(
+      "CREATE TABLE IF NOT EXISTS mod_gifts (actor_id TEXT NOT NULL, day TEXT NOT NULL, amount INTEGER NOT NULL, PRIMARY KEY (actor_id, day))",
+    );
     // The bot's health for the admin page and "!fray debug".
     sql.exec(
       "CREATE TABLE IF NOT EXISTS bot_status (id INTEGER PRIMARY KEY CHECK (id = 1), heard_at INTEGER NOT NULL DEFAULT 0, heard TEXT NOT NULL DEFAULT '', sent_at INTEGER NOT NULL DEFAULT 0, sent_total INTEGER NOT NULL DEFAULT 0, failed_at INTEGER NOT NULL DEFAULT 0, failed_total INTEGER NOT NULL DEFAULT 0, failed_reason TEXT NOT NULL DEFAULT '', held_at INTEGER NOT NULL DEFAULT 0, held_reason TEXT NOT NULL DEFAULT '')",
@@ -476,7 +513,7 @@ export class ChannelRoom extends DurableObject<Env> {
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket")
       return json({ error: "websocket upgrade required" }, 426);
     const ip = request.headers.get("X-Mini-Client-Ip"),
-      clientTag = ip ? "ip:" + ip.slice(0, 64) : null;
+      clientTag = ip ? "ip:" + clientNetwork(ip) : null;
     if (clientTag && this.ctx.getWebSockets(clientTag).length >= MAX_SOCKETS_PER_CLIENT) {
       return json({ error: "too many overlay connections from this network" }, 429);
     }

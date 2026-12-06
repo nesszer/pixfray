@@ -59,6 +59,8 @@ test("script policy: scripts load from this origin only, with no hashes, inline 
       assert.match(csp, rule);
   }
   assert.match(PAGE_CSP, /frame-ancestors 'none'/);
+  assert.match(PAGE_CSP, /(^|; )form-action 'self'(;|$)/, "a form injected into a page can only post to this site");
+  assert.doesNotMatch(OVERLAY_CSP, /form-action/);
   assert.doesNotMatch(
     OVERLAY_CSP,
     /frame-ancestors/,
@@ -238,9 +240,16 @@ test("shop buys, uploads and admin changes share the user's 30 writes a minute, 
 test("dev-token requests and signed-out requests are not counted", async () => {
   const f = environment({ DEV_TOKEN_UNUSED: 1, DEV_TOOLS_TOKEN: DEV_TOKEN });
   for (let i = 0; i < 40; i++) {
-    const code = await status(f.env, "/api/admin/nesszerra", "POST", { action: "resetRound" }, undefined, {
-      Authorization: "Bearer " + DEV_TOKEN,
-    });
+    const code = await status(
+      f.env,
+      "/api/admin/nesszerra",
+      "POST",
+      { action: "removePlayer", userId: "testbot:a" },
+      undefined,
+      {
+        Authorization: "Bearer " + DEV_TOKEN,
+      },
+    );
     assert.equal(code, 200, "dev write " + (i + 1));
   }
   assert.equal(f.hits.length, 0);

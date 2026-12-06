@@ -119,6 +119,26 @@ const productionChange = (op: string, body: JsonObject | null): boolean =>
 // Code saves and test deploys need the owner's session too. The Worker holds GITHUB_TOKEN when it is set, so a leaked
 // dev token must not be able to ship its own code to the test Worker.
 const ownerSessionOnly = (op: string): boolean => op === "code/save" || op === "deploy";
+// The test site's dev token may do only what the scripts that send it use; anything else on /api/dev/* and
+// /api/admin/* gets 403 dev_token_not_allowed (docs/DEVTOOLS.md). Entries are "<method> <route> [<action>]": the
+// admin action, the settings action, or the rollback target. Repo reads, PRs and restores are left out on purpose.
+const DEV_TOKEN_ALLOWED = new Set([
+  "GET admin", // scripts/ops.ts stage-chat: waits until the test site's bot has chat
+  "POST admin removePlayer", // scripts/devtools.ts clean
+  "POST admin giftDollars", // scripts/devtools.ts gift
+  "POST dev/settings connectChat", // scripts/ops.ts stage-chat: the test site's bot takes the chat over
+  "POST dev/rollback test", // tests/dev-api.test.ts: rolls the test site back (production needs the owner's session)
+]);
+export function devTokenAllowed(method: string, route: string, action: unknown = ""): boolean {
+  const key = [
+    method === "HEAD" ? "GET" : method,
+    route,
+    action == null ? "" : typeof action === "string" ? action : "?",
+  ];
+  return DEV_TOKEN_ALLOWED.has(key.filter(Boolean).join(" "));
+}
+export const devTokenRefused = (): Response =>
+  fail(403, "The dev token can't do this; sign in as the owner", "dev_token_not_allowed");
 // Ops that change what runs need a recent Twitch sign-in, so a stolen long-lived session cookie can't ship code.
 const FRESH_OPS = ["code/save", "deploy", "promote", "hotfix", "rollback"];
 const fail = (status: number, error: string, reason: string, extra: JsonObject = {}): Response =>
@@ -158,6 +178,8 @@ export async function handleDeveloper(request: Request, env: Env, c: DevContext)
     const error = "Production deploys need the owner signed in with Twitch, not the dev token";
     return fail(403, error, "owner_session_required");
   }
+  if (c.dev && !devTokenAllowed(method, "dev/" + op, op === "rollback" ? body?.target : body?.action))
+    return devTokenRefused();
   // ?channel= picks which channel's room to read (logs, diagnostics); Worker errors land in the default channel.
   const asked = c.url.searchParams.get("channel") || "",
     channel = asked && (await channelState(env, asked)) ? asked : site.defaultChannel;

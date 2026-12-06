@@ -32,7 +32,7 @@ import {
   parseSentryForget,
   parseSentrySettings,
 } from "./parse.ts";
-import type { DevAccount, Parsed, ProfileInput } from "./parse.ts";
+import type { ActorRole, DevAccount, Parsed, ProfileInput } from "./parse.ts";
 import { recordSentryChat, sentryForget, sentryList, setSentrySettings } from "./sentry.ts";
 import type { AdminEvent, Cosmetics, GameEvent, GameState, Player } from "./model.ts";
 import {
@@ -89,7 +89,14 @@ type SaveResult =
 type Ctx = { request: Request; url: URL; path: string; channel: string };
 type Handler = (room: ChannelRoom, ctx: Ctx) => Response | Promise<Response>;
 type BodyHandler<T> = (room: ChannelRoom, ctx: Ctx, body: T) => Response | Promise<Response>;
-type AdminAsk = { channel: string; action: string; actorId: string; actorName: string; payload: JsonObject };
+type AdminAsk = {
+  channel: string;
+  action: string;
+  actorId: string;
+  actorName: string;
+  actorRole: ActorRole;
+  payload: JsonObject;
+};
 const USER_HEADER = "X-Mini-User-Id";
 const MAX_CONFIG_HISTORY = 50;
 const CHECKIN_TEST_MS = 15 * 60_000; // check-in test mode switches itself off after this
@@ -112,6 +119,7 @@ const SHOP_STATUS = {
   ),
 };
 const PROFILE_STATUS = { profile_not_found: 404 };
+const GIFT_STATUS = { ...PROFILE_STATUS, self_gift: 403, gift_daily_limit: 429 };
 
 function withBody(handler: BodyHandler<JsonObject>): Handler {
   return async (room, ctx) => {
@@ -296,7 +304,14 @@ const ROUTES: { [route: string]: Handler } = {
     const admin = parseRoomAdminBody(body);
     if (!admin.ok) return refuse(400, admin.error, admin.error);
     const { action } = admin.value,
-      ask = { channel, action, actorId, actorName: admin.value.actorName.slice(0, 48), payload: admin.value.payload };
+      ask = {
+        channel,
+        action,
+        actorId,
+        actorName: admin.value.actorName.slice(0, 48),
+        actorRole: admin.value.actorRole,
+        payload: admin.value.payload,
+      };
     const special = own(ADMIN_ACTIONS, action);
     if (special) return special(room, ask);
     const rewritten = own(ADMIN_PAYLOADS, action)?.(room, ask.payload) ?? { payload: ask.payload };
@@ -498,8 +513,13 @@ const PREFIXES: [RegExp, Handler][] = [
 
 // Admin actions the room answers itself instead of the game reducer.
 const ADMIN_ACTIONS: { [action: string]: (room: ChannelRoom, ask: AdminAsk) => Response } = {
-  giftDollars: (room, { channel, payload, actorId, actorName }) =>
-    answer(giftDollars(room, channel, payload, actorId, actorName), PROFILE_STATUS),
+  giftDollars: (room, { channel, payload, actorId, actorName, actorRole }) => {
+    const out = giftDollars(room, channel, payload, actorId, actorName, actorRole);
+    // A mod's limits say why in a sentence (the admin page shows it); other refusals carry their reason as the error.
+    return out.ok || !out.error
+      ? answer(out, GIFT_STATUS)
+      : json(out, GIFT_STATUS[out.reason as keyof typeof GIFT_STATUS]);
+  },
   resetPair: (room, { channel, payload, actorId, actorName }) =>
     answer(resetPair(room, channel, payload.a, payload.b, actorId, actorName), PROFILE_STATUS),
   saveCommand: editCommands,

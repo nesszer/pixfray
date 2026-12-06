@@ -21,6 +21,8 @@ export const PAGE_CSP = [
   "script-src 'self' https://static.cloudflareinsights.com",
   ...BASE,
   "connect-src 'self' https://cloudflareinsights.com",
+  // No page posts a form (sign-in uses links), so a form injected into a page can't post anywhere else.
+  "form-action 'self'",
   "frame-ancestors 'none'",
 ].join("; ");
 // The OBS overlay: src/served/chat.ts reads Twitch chat over IRC (wss), and the page stays frameable (the start page
