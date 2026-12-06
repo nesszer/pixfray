@@ -64,6 +64,8 @@ export const DEFAULT_CONFIG = {
   // What a loot roll pays a viewer who already owns every cosmetic of the tier it landed on (common, rare).
   lootOwnedCommon: 25,
   lootOwnedRare: 50,
+  // Whether open overlays show the drop: a chest on the arena floor while its window is open, and each grab.
+  lootOverlay: true,
   // A duel pays about $4, so a common pet is ~3 duels, a recolor ~5 and a legendary pet ~75.
   petPriceCommon: 10,
   petPriceUncommon: 25,
@@ -359,6 +361,17 @@ export type Snapshot = {
   events: GameLogEvent[];
   /** Server clock when sent. */
   serverNow: number;
+  /** The loot drop as overlays show it. */
+  loot: LootShow;
+};
+
+/** A loot drop as overlays show it (the snapshot's loot and the live { type: "loot" } message): when its window opened and
+ * closes, both 0 while none is open or the channel's lootOverlay is off, and each paying grab, with the prize as chat reads
+ * it ("$7", "the Ocean recolor"). */
+export type LootShow = {
+  openedAt: number;
+  closesAt: number;
+  grabs: { userId: string; login: string; prize: string }[];
 };
 
 /** Whether Twitch posted a line, and its drop_reason code (or the error) when it didn't. */

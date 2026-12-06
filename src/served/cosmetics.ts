@@ -422,7 +422,7 @@ const TRAILS: Record<string, TrailKind> = {
 };
 const LEAF_COLORS = ["#f59e0b", "#ea580c", "#ef4444", "#eab308"];
 // A gold coin at the origin, turned: spin is its width as a cosine (1 face on, 0 edge on).
-function coin(ctx: Ctx, r: number, spin: number) {
+export function coin(ctx: Ctx, r: number, spin: number) {
   ctx.save();
   ctx.scale(Math.max(0.12, Math.abs(spin)), 1);
   ctx.fillStyle = "#b7791f";
@@ -739,21 +739,7 @@ const WIN_EFFECTS: Record<string, (ctx: Ctx, w: Win) => void> = {
       ctx.fillStyle = glow;
       ctx.fillRect(cx - size * 0.8, groundY - hgt - size * 0.8, size * 1.6, size * 1.1);
     }
-    ctx.fillStyle = "#7c3f12";
-    ctx.fillRect(cx - w / 2, groundY - hgt, w, hgt); // the body
-    ctx.fillStyle = "#f6c945";
-    for (const f of [0.18, 0.82]) ctx.fillRect(cx - w / 2 + w * f - w * 0.04, groundY - hgt, w * 0.08, hgt);
-    ctx.fillRect(cx - w * 0.06, groundY - hgt * 0.8, w * 0.12, hgt * 0.3); // the lock
-    ctx.save();
-    ctx.translate(cx + w / 2, groundY - hgt); // the lid, hinged on the side away from the winner
-    ctx.rotate(lid);
-    ctx.fillStyle = "#93501c";
-    ctx.beginPath();
-    ctx.roundRect(-w, -hgt * 0.45, w, hgt * 0.45, [hgt * 0.3, hgt * 0.3, 0, 0]);
-    ctx.fill();
-    ctx.fillStyle = "#f6c945";
-    for (const f of [0.18, 0.82]) ctx.fillRect(-w + w * f - w * 0.04, -hgt * 0.45, w * 0.08, hgt * 0.45);
-    ctx.restore();
+    drawChest(ctx, cx, groundY, w, hgt, lid); // the lid hinges on the side away from the winner
     if (lid <= 0) return;
     const out = sec - 0.48; // seconds since the lid opened
     for (let i = 0; i < 16; i++) {
@@ -776,6 +762,25 @@ const WIN_EFFECTS: Record<string, (ctx: Ctx, w: Win) => void> = {
   },
 };
 const GEMS = ["#60a5fa", "#f472b6", "#34d399"];
+// A treasure chest standing on groundY, centered on cx, w wide and hgt tall; its lid hinges on the right edge and is open
+// lid radians (0 shut). The chest win effect and the overlay's loot drop (overlay-loot.ts) draw it.
+export function drawChest(ctx: Ctx, cx: number, groundY: number, w: number, hgt: number, lid: number) {
+  ctx.fillStyle = "#7c3f12";
+  ctx.fillRect(cx - w / 2, groundY - hgt, w, hgt); // the body
+  ctx.fillStyle = "#f6c945";
+  for (const f of [0.18, 0.82]) ctx.fillRect(cx - w / 2 + w * f - w * 0.04, groundY - hgt, w * 0.08, hgt);
+  ctx.fillRect(cx - w * 0.06, groundY - hgt * 0.8, w * 0.12, hgt * 0.3); // the lock
+  ctx.save();
+  ctx.translate(cx + w / 2, groundY - hgt);
+  ctx.rotate(lid);
+  ctx.fillStyle = "#93501c";
+  ctx.beginPath();
+  ctx.roundRect(-w, -hgt * 0.45, w, hgt * 0.45, [hgt * 0.3, hgt * 0.3, 0, 0]);
+  ctx.fill();
+  ctx.fillStyle = "#f6c945";
+  for (const f of [0.18, 0.82]) ctx.fillRect(-w + w * f - w * 0.04, -hgt * 0.45, w * 0.08, hgt * 0.45);
+  ctx.restore();
+}
 export function drawWinEffect(ctx: Ctx, id: string, x: number, groundY: number, size: number, k: number, seed = 1) {
   const draw = WIN_EFFECTS[id];
   if (!draw || !(k >= 0 && k <= 1)) return;

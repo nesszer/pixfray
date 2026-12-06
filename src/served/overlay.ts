@@ -23,6 +23,7 @@ import { banners, glows, push, sparks } from "./overlay-fx.ts";
 import { liveAnnouncements, results } from "./overlay-duels.ts";
 import { build, connect, ownVersion, updateStatus, watchBuild } from "./overlay-sync.ts";
 import { nameColor, startDrawing } from "./overlay-draw.ts";
+import { lootDebug } from "./overlay-loot.ts";
 
 // The server's reason when the channel is off ('paused' | 'not_enabled'); '' (any other answer) lets the overlay run.
 async function channelOff() {
@@ -100,6 +101,7 @@ function exposeDebug() {
     buildChanged: build.changed,
     banners: banners.filter((b) => Date.now() < b.until).map((b) => b.text),
     results: results.map((r) => ({ ...r })),
+    loot: lootDebug(),
   });
 }
 

@@ -207,7 +207,8 @@ Snapshot = {
   type:"snapshot", channel, revision:int, paused:bool,   // paused = chat not connected or config.enabled false
   chat:{connected:bool, lastSeen:ms, status, bot:bool}, config:Config, configVersion:int, round:int,
   players:Player[], duels:Duel[], events:Event[],         // events: the last 50, oldest first
-  serverNow:ms                                            // server clock when sent
+  serverNow:ms,                                           // server clock when sent
+  loot:Loot                                               // the loot drop as overlays show it (below)
 }
 Player = {userId, username, displayName, avatar, color, defaultAbility, hp, elo, wins, losses,
           lastSeen, registered:bool, respawnAt:ms,         // respawnAt > now means KO'd
@@ -244,6 +245,20 @@ removed sprite, rank reset, deleted profile) for viewers who are **not** in `pla
 `reset:true` (all ranks reset) means every cached look is stale. A looks push has no revision and no events. On top of
 it, the overlay asks `/api/looks` again once a minute for everyone on stage the server doesn't list, so a missed push
 fixes itself.
+
+In the loot channels the server also sends a loot push (`lootShow` in `server/room-bot.ts`) when a drop's window opens,
+after each `!loot` that pays, and when the window closes:
+
+```
+Loot = {openedAt:ms, closesAt:ms, grabs:[{userId, login, prize}]}   // the push is {type:"loot", ...Loot}
+```
+
+`openedAt` and `closesAt` are both 0 while no window is open, or while the channel's `lootOverlay` is off. `prize` is
+the chat's wording (`$7`, `the Ocean recolor`); a `!loot` that pays nothing (no fighter, a new account, a second try)
+sends no push. `arena-client.ts` shifts both times by the clock offset like the event times. The overlay
+(`src/served/overlay-loot.ts`) parachutes a chest onto the floor while the window is open, sends a coin from it to each
+grabber's fighter with the prize over them, and at `closesAt` floats the chest off with how many grabbed. An overlay
+that loads mid-drop shows the chest already down and doesn't replay earlier grabs. Its sounds play only with `sound=1`.
 
 Event types and their fields:
 
@@ -566,6 +581,7 @@ Viewer sprites (server/sprites.ts):
 | lootStreamerLuck | 25 | 0 to 100: percent wider odds for every prize but $3-8 on the broadcaster's own `!loot` in their channel (25: $10-25 18% to 22.5%, $50 4% to 5%, loot-only item 1% to 1.25%, common cosmetic 2.5% to 3.125%, rare 0.5% to 0.625%; $3-8 74% to 67.5%). The normal odds: $3-8 74%, $10-25 18%, $50 4%, a loot-only item 1%, a common cosmetic 2.5%, a rare one 0.5%. Viewers and guests roll at the normal odds; the roll's `command` log row carries `luck`. Nothing in chat says it. |
 | lootOwnedCommon | 25 | 1 to 500: dollars a loot roll pays when it lands on the common cosmetics (taunt, title, recolor, accessory) and the viewer owns every one for sale. Not tied to the shop prices. |
 | lootOwnedRare | 50 | 1 to 500: the same for the rare cosmetics (trail, win effect), and for the loot-only items (which the shop never sells) once the viewer owns all of them. |
+| lootOverlay | true | boolean (open overlays show the drop: a chest on the arena floor while its window is open, and each grab; see the loot push above) |
 | botEnabled | true | boolean (off: the bot ignores every other command and posts nothing except its one-line reply to `!fray on` or `!fray off` from the broadcaster or a mod; chatters still walk on the overlay; `!fray off` and `!fray on` from the broadcaster or a mod set it) |
 | petPriceCommon, petPriceUncommon, petPriceRare, petPriceEpic, petPriceLegendary | 10, 25, 60, 140, 300 | 1 to 100000 (dollars per pet of that tier) |
 | hatPricePerWin | 3 | 0 to 1000 (a locked hat costs this times the wins it needs; 0 = hats aren't sold) |

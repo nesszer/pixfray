@@ -42,6 +42,7 @@ import {
 import type { Player } from "./overlay-stage.ts";
 import { lastCatalogFetch, loadArenaCatalog, missingAvatars, sprites } from "./overlay-sprites.ts";
 import { queueArenaEvent } from "./overlay-duels.ts";
+import { acceptLoot } from "./overlay-loot.ts";
 import { demoChat, setupDemoArena } from "./overlay-demo.ts";
 
 export function updateStatus(detail = "") {
@@ -393,6 +394,7 @@ export function connect() {
           onSnapshot: acceptArenaSnapshot,
           onEvent: queueArenaEvent,
           onLooks: acceptLooks,
+          onLoot: (loot) => acceptLoot(loot),
           // the new build id sits inside the frames this client can't read, so ask the page for its version instead
           onDrop() {
             if (ownVersion) build.changed = true;

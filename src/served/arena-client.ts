@@ -1,5 +1,13 @@
-import { isArenaChat, isObject, parseArenaEvent, parseArenaSnapshot, parseLooksMessage, warnOnce } from "./parse.ts";
-import type { ArenaChat, ArenaEvent, ArenaSnapshot, LooksMessage } from "./parse.ts";
+import {
+  isArenaChat,
+  isObject,
+  parseArenaEvent,
+  parseArenaSnapshot,
+  parseLooksMessage,
+  parseLootShow,
+  warnOnce,
+} from "./parse.ts";
+import type { ArenaChat, ArenaEvent, ArenaSnapshot, LooksMessage, LootShow } from "./parse.ts";
 import { channelName } from "./text.ts";
 
 type SnapshotMeta = { revision: number | null; source: string };
@@ -18,6 +26,7 @@ type ArenaClientOptions = {
   onSnapshot?: (snapshot: ArenaSnapshot, meta: SnapshotMeta) => void;
   onEvent?: (event: ArenaEvent) => void;
   onLooks?: (message: LooksMessage) => void;
+  onLoot?: (loot: LootShow) => void;
   onDrop?: () => void;
   onStatus?: (status: ArenaStatus) => void;
   pingMs?: number;
@@ -41,6 +50,7 @@ export function createArenaClient({
   onSnapshot = () => {},
   onEvent = () => {},
   onLooks = () => {}, // {type:'looks'} pushes: saved fighters changed for viewers the snapshot doesn't list
+  onLoot = () => {}, // the loot drop, in local time: from {type:'loot'} pushes and each snapshot's loot
   // A dropped snapshot may come from a newer server than this client reads; the overlay then asks for its page again.
   onDrop = () => {},
   onStatus = () => {},
@@ -125,7 +135,14 @@ export function createArenaClient({
     if (incomingRevision !== null) revision = incomingRevision;
     onSnapshot(snapshot, { revision, source });
     for (const event of snapshot.events ?? []) if (rememberEvent(event)) onEvent(event);
+    if (raw.loot !== undefined) receiveLoot(raw.loot);
     return snapshot;
+  }
+
+  function receiveLoot(value: unknown) {
+    const loot = parseLootShow(value);
+    if (!loot.ok) return warnOnce("a loot drop", loot.error);
+    onLoot({ ...loot.value, openedAt: local(loot.value.openedAt), closesAt: local(loot.value.closesAt) });
   }
 
   async function fetchSnapshot(reason: string) {
@@ -218,6 +235,10 @@ export function createArenaClient({
       return;
     }
 
+    if (payload.type === "loot") {
+      receiveLoot(payload); // not a snapshot or an event either
+      return;
+    }
     if (payload.type === "looks") {
       // not a snapshot or an event: it carries no revision
       const looks = parseLooksMessage(payload);

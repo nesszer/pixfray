@@ -13,7 +13,7 @@ import { ensurePointsSchema } from "./points.ts";
 import { ensurePetSchema } from "./pets.ts";
 import { ensureSpriteSchema } from "./sprites.ts";
 import { chatReminderText } from "./replies.ts";
-import type { Duel, GameEvent, GameState, ReduceOutput, Snapshot } from "./model.ts";
+import type { Duel, GameEvent, GameState, LootShow, ReduceOutput, Snapshot } from "./model.ts";
 import type { Env } from "./env.ts";
 import {
   BOT_REPLIES_PER_30S,
@@ -35,6 +35,7 @@ import {
   checkAccountAge,
   noteBotSent,
   postExpired,
+  lootShow,
   postLootClose,
   postLootOpen,
   postResults,
@@ -60,7 +61,8 @@ type BotStatusRow = {
 /** What the overlay sockets get: the state, or the saved looks that changed. */
 type LiveMessage =
   | (Snapshot & { build: string })
-  | { type: "looks"; looks: { [login: string]: Look | null }; reset?: boolean };
+  | { type: "looks"; looks: { [login: string]: Look | null }; reset?: boolean }
+  | ({ type: "loot" } & LootShow);
 /** A duel whose result chat may now hear (dueResults): completed, rated and revealed. */
 type DueDuel = Duel & { ratings: NonNullable<Duel["ratings"]>; revealAt: number };
 /** Any reducer event; the admin fields advance logs are absent on the others. */
@@ -466,6 +468,7 @@ export class ChannelRoom extends DurableObject<Env> {
       events: state.events.slice(-50).map((event) => ({ ...event })),
       build: String(this.env?.CF_VERSION_METADATA?.id || ""), // overlays reload themselves when a new deploy lands
       serverNow: Date.now(), // lets overlays on a PC with a wrong clock convert event times (arena-client.js)
+      loot: lootShow(this, state.config),
     };
   }
 

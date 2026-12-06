@@ -9,6 +9,7 @@ import {
   WIN_EFFECT_MS,
 } from "./cosmetics.ts";
 import { drawHat } from "./hats.ts";
+import { drawLootBack, drawLootFront } from "./overlay-loot.ts";
 import { drawPet } from "./pets.ts";
 import { dot } from "./pixels.ts";
 import { parseDemoMessage, warnOnce } from "./parse.ts";
@@ -280,6 +281,7 @@ function draw(now: number) {
     bars: Box[] = [],
     wins: { fx: WinFx; x: number; y: number; s: number }[] = [];
   trail.draw(ctx, clock); // behind every fighter
+  drawLootBack(clock);
   const zones = duelZones();
   for (const p of players.values()) {
     const duel = duelFor(p);
@@ -327,6 +329,7 @@ function draw(now: number) {
   drawLabels(labels, bubbles, bars);
   drawParticles(clock, dt);
   drawImpacts(clock, dt);
+  drawLootFront(clock);
   for (const w of wins) drawWinEffect(ctx, w.fx.id, w.x, w.y, w.s, (clock - w.fx.start) / WIN_EFFECT_MS, w.fx.seed);
   drawBanners(clock);
   ctx.restore();

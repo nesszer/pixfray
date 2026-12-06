@@ -1695,6 +1695,41 @@ test("loot: the window's close posts one summary naming the winners; a later !lo
   assert.match(await r.line("u2", "bob", "!loot"), /^@bob grabbed /, "bob rolls in the new drop");
 });
 
+test("loot overlay: the open, each paying grab and the close reach open overlays, and the snapshot carries an open drop", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
+  const live = r.live();
+  const shown = () => live.sent.filter((m) => m.type === "loot");
+  const closed = { type: "loot", openedAt: 0, closesAt: 0, grabs: [] };
+  assert.deepEqual((await r.call("/state")).body.loot, { openedAt: 0, closesAt: 0, grabs: [] }, "no drop open");
+  await r.devLive(true);
+  await r.line("u7", "modmia", "!drop", { mod: true });
+  const opened = shown().at(-1);
+  assert.equal(shown().length, 1, "the open");
+  assert.ok(opened.openedAt <= Date.now() && opened.closesAt === opened.openedAt + 60_000, "a 60 s window");
+  assert.deepEqual(opened.grabs, []);
+  t.mock.method(Math, "random", () => 0); // the roll pays $3
+  await r.line("u1", "alice", "!loot");
+  assert.deepEqual(shown().at(-1).grabs, [{ userId: "u1", login: "alice", prize: "$3" }], "alice's grab");
+  await r.line("u3", "bob", "!loot"); // no fighter: told so in chat, nothing on the overlay
+  await r.line("u1", "alice", "!loot"); // a second roll: silent
+  assert.equal(shown().length, 2, "only a paying grab is sent");
+  const state = (await r.call("/state")).body.loot;
+  assert.deepEqual([state.closesAt, state.grabs.length], [opened.closesAt, 1], "a reloaded overlay sees the open drop");
+  await r.postLoot("nesszerra", lootOpenAt(r));
+  assert.deepEqual(shown().at(-1), closed, "the close");
+  // Off: a drop still runs in chat, and overlays show nothing.
+  assert.equal((await r.admin("config", { patch: { lootOverlay: false } }, OWNER)).body.ok, true);
+  r.ctx.storage.sql.exec("UPDATE loot_drop SET opened_at = ? WHERE id = 1", Date.now() - 5 * 60_000 - 1000);
+  await r.line("u7", "modmia", "!drop", { mod: true });
+  assert.ok(lootOpenAt(r) > Date.now(), "the drop opened");
+  assert.deepEqual(shown().at(-1), closed, "the overlay is told nothing is open");
+  assert.equal(
+    (await r.admin("config", { patch: { lootOverlay: "yes" } }, OWNER)).body.reason,
+    "invalid_config_lootOverlay",
+  );
+});
+
 test("loot: a viewer with no fighter is told once per drop, and leaves nothing in the summary", async (t) => {
   const tw = fakeTwitch(t);
   const r = await botRoom({ ...tw.env, ...LOOT }, "alice");

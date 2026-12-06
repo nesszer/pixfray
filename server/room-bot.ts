@@ -39,7 +39,7 @@ import {
   noFighter,
 } from "./replies.ts";
 import type { BotAction } from "./replies.ts";
-import type { ChatEvent, GameEvent, GameResult, GameState, ReduceOutput, SendResult } from "./model.ts";
+import type { ChatEvent, GameEvent, GameResult, GameState, LootShow, ReduceOutput, SendResult } from "./model.ts";
 import {
   boardOrder,
   BOT_REPLIES_PER_30S,
@@ -80,6 +80,7 @@ import {
   lootClosedText,
   lootNewAccountText,
   lootOpenText,
+  lootPrize,
   lootSummary,
   rollLoot,
 } from "./loot.ts";
@@ -1271,7 +1272,34 @@ function lootCommand(room: ChannelRoom, channel: string, ev: Partial<ChatEvent>,
       userId,
       outcome: said.outcome,
     });
+  else sendLootShow(room, channel); // a paying roll: open overlays show the grab
   return said.line;
+}
+
+// The rolls of the last drop that paid (markers left out), oldest first, with each cosmetic's label.
+function paidRolls(room: ChannelRoom) {
+  return room.ctx.storage.sql
+    .exec<{ user_id: string; login: string; outcome: string; kind: string; item_id: string; dollars: number }>(
+      `SELECT user_id, login, outcome, kind, item_id, dollars FROM loot_roll WHERE outcome NOT IN (${LOOT_MARKERS.map((m) => `'${m}'`).join(", ")}) ORDER BY rolled_at`,
+    )
+    .toArray()
+    .map((r) => {
+      const item = cosmeticItem(r.kind, r.item_id);
+      return { ...r, label: item?.label ?? r.item_id, loot: Boolean(item?.loot) };
+    });
+}
+
+// The drop as overlays show it (LootShow): nothing while no window is open or when the channel's lootOverlay is off.
+export function lootShow(room: ChannelRoom, config: GameState["config"]): LootShow {
+  const row = room.ctx.storage.sql
+    .exec<{ closes_at: number; opened_at: number }>("SELECT closes_at, opened_at FROM loot_drop WHERE id = 1")
+    .toArray()[0];
+  if (!row?.closes_at || config.lootOverlay === false) return { openedAt: 0, closesAt: 0, grabs: [] };
+  const grabs = paidRolls(room).map((r) => ({ userId: r.user_id, login: r.login, prize: lootPrize(r) }));
+  return { openedAt: row.opened_at, closesAt: row.closes_at, grabs };
+}
+function sendLootShow(room: ChannelRoom, channel: string): void {
+  room.sendLive({ type: "loot", ...lootShow(room, room.readState(channel).config) });
 }
 
 // Closes an open window: its summary becomes owed to chat (kept in loot_drop.summary until Twitch takes it), then posts what
@@ -1283,30 +1311,14 @@ export async function postLootClose(room: ChannelRoom, channel: string, now: num
   if (closesAt && now >= closesAt) {
     // First, as before: a throw while the summary is built can't leave the window due (the alarm would re-arm at once).
     sql.exec("UPDATE loot_drop SET closes_at = 0 WHERE id = 1");
-    const rows = sql
-      .exec<{ login: string; outcome: string; kind: string; item_id: string; dollars: number }>(
-        `SELECT login, outcome, kind, item_id, dollars FROM loot_roll WHERE outcome NOT IN (${LOOT_MARKERS.map((m) => `'${m}'`).join(", ")}) ORDER BY rolled_at`,
-      )
-      .toArray();
+    sendLootShow(room, channel); // overlays: the chest flies away
+    const rows = paidRolls(room);
     // When the next automatic drop is due, in whole minutes (at least 1); none when no timer is set.
     const nextAt =
       sql.exec<{ next_at: number }>("SELECT next_at FROM loot_drop WHERE id = 1").toArray()[0]?.next_at ?? 0;
     const backIn = nextAt ? Math.max(1, Math.ceil((nextAt - now) / 60_000)) : null;
     // As postExpired: with the bot off it posts nothing.
-    const summary =
-      room.readState(channel).config.botEnabled === false
-        ? null
-        : lootSummary(
-            rows.map((r) => ({
-              login: r.login,
-              outcome: r.outcome,
-              kind: r.kind,
-              label: cosmeticItem(r.kind, r.item_id)?.label ?? r.item_id,
-              dollars: r.dollars,
-              loot: Boolean(cosmeticItem(r.kind, r.item_id)?.loot),
-            })),
-            backIn,
-          );
+    const summary = room.readState(channel).config.botEnabled === false ? null : lootSummary(rows, backIn);
     if (summary)
       sql.exec("UPDATE loot_drop SET summary = ?, summary_since = ?, summary_next = ? WHERE id = 1", summary, now, now);
   }
@@ -1383,8 +1395,10 @@ async function openLootDrop(room: ChannelRoom, channel: string, now: number, man
     }
     if (!why) {
       // A send slower than LOOT_OPEN_STALE_MS can see its reservation taken by a later open: then this one opens nothing.
-      if (ownsLootOpen(room, stamp)) openLootWindow(room, channel, Date.now());
-      else why = "unavailable";
+      if (ownsLootOpen(room, stamp)) {
+        openLootWindow(room, channel, Date.now());
+        sendLootShow(room, channel);
+      } else why = "unavailable";
     }
   } finally {
     if (why) room.ctx.storage.sql.exec("UPDATE loot_drop SET opening_at = 0 WHERE id = 1 AND opening_at = ?", stamp);
