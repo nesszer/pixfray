@@ -212,11 +212,12 @@ export function timeAgo(ms: number | null | undefined) {
 export const dateTime = (ms: number | null | undefined) =>
   ms ? new Date(ms).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "";
 
-// Fills the signed-in area of the top bar on both pages.
+// Fills the signed-in area of the top bar on both pages. onSignOutEverywhere adds a "Sign out everywhere" button.
 export function renderWho(
   container: Element,
   session: { user?: { login: string; displayName?: string } | null; configured?: boolean } | null | undefined,
   onSignOut: () => void,
+  onSignOutEverywhere?: () => void,
 ) {
   container.replaceChildren();
   if (session?.user) {
@@ -224,15 +225,23 @@ export function renderWho(
       h("span", {}, "Signed in as ", h("strong", {}, session.user.displayName || session.user.login)),
       h("button", { class: "btn btn-small", type: "button", onclick: onSignOut }, "Sign out"),
     );
+    if (onSignOutEverywhere)
+      container.append(
+        h("button", { class: "btn btn-small", type: "button", onclick: onSignOutEverywhere }, "Sign out everywhere"),
+      );
   } else if (session && session.configured === false) {
     container.append(h("span", {}, "Twitch sign-in isn't set up on this server yet"));
   } else {
     container.append(h("a", { class: "btn", href: loginHref(), "data-login": "" }, "Sign in with Twitch"));
   }
 }
-// Signing out stays on this page and channel (minus the sign-in flags).
-export async function signOut() {
-  await api("/auth/logout", { method: "POST" });
+// Signing out stays on this page and channel (minus the sign-in flags). Both are used as click handlers, so neither
+// takes an argument.
+export const signOut = () => leave("/auth/logout");
+// Ends every session of this account on every device and browser, this one included.
+export const signOutEverywhere = () => leave("/auth/logout-everywhere");
+async function leave(path: string) {
+  await api(path, { method: "POST" });
   const to = here();
   if (to === location.pathname + location.search + location.hash) location.reload();
   else location.replace(to);

@@ -1,7 +1,19 @@
 // Mod controls ("/admin/"): broadcaster and moderators only (GET /api/access/:channel -> canManage).
 // Uses GET/POST /api/admin/:channel (docs/CONTRACTS.md section 2) and the read-only live socket for updates.
 // Each tab lives in src/admin/; this entry checks access, then loads and draws them in page order.
-import { api, h, $, setStatus, renderWho, signOut, CHANNEL, withChannel, loginHref, applyChannel } from "./ui.ts";
+import {
+  api,
+  h,
+  $,
+  setStatus,
+  renderWho,
+  signOut,
+  signOutEverywhere,
+  CHANNEL,
+  withChannel,
+  loginHref,
+  applyChannel,
+} from "./ui.ts";
 import { skyBackdrop } from "./scrub.ts";
 import site from "../site.config.js";
 import { parseAccess, parseAnswer, parseSession } from "./parse.ts";
@@ -88,7 +100,7 @@ async function init() {
   const session = parseAnswer(await api("/api/session"), parseSession, "the session");
   clearTimeout(slow);
   S.session = session.ok ? session.data : null;
-  renderWho($("#who"), S.session, signOut);
+  renderWho($("#who"), S.session, signOut, signOutEverywhere);
   if (!S.session) return retry("We can't check sign-in right now. Try again in a minute.");
   if (!S.session.user) {
     if (S.session.configured === false)

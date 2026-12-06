@@ -8,6 +8,7 @@ test("site config keeps the deployment defaults and built-in channel identity", 
   assert.deepEqual(site, {
     owner: { login: "nesszerra", twitchId: "445610108" },
     builtinChannels: ["nesszerra", "miolafff"],
+    builtinChannelIds: { nesszerra: "445610108", miolafff: "951906189" },
     defaultChannel: "nesszerra",
     workers: { production: "nesszerra-mini-chat", test: "nesszerra-mini-chat-test" },
     origins: { production: "https://pixfray.xyz", test: "https://staging.pixfray.xyz" },

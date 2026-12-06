@@ -6,7 +6,8 @@ import worker from "../server/worker.ts";
 import { seal, unseal, isOwner, access } from "../server/auth.ts";
 import { forgetChannel } from "../server/channels.ts";
 import { asEnv, must, type Loose } from "./fakes.ts";
-import { INTERNAL, ORIGIN, SECRETS, memoryAuth, namespace, signIn, sqliteAuth, twitchSignIn } from "./worker-fakes.ts";
+import { INTERNAL, ORIGIN, SECRETS, builtinIds, memoryAuth, namespace, signIn, sqliteAuth } from "./worker-fakes.ts";
+import { twitchSignIn } from "./worker-fakes.ts";
 import type { StubInit } from "./worker-fakes.ts";
 
 const DAY = 86400000;
@@ -109,6 +110,7 @@ const broadcasterToken = (f: Fixture, extra: object = {}) =>
 test("connecting mod access writes the non-expiring modsconnected marker next to the 90-day token", async (t) => {
   const f = environment(),
     mio = { id: "123", login: "miolafff", displayName: "miolafff" };
+  builtinIds(t, { miolafff: mio.id });
   const before = Date.now();
   const r = await twitchSignIn(t, f.env, "channel=miolafff&connect=mods", {
     as: mio,

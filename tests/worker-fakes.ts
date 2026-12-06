@@ -1,7 +1,7 @@
 // Shared doubles for the Worker tests: the bindings every test sets, AuthStore in memory or on real SQLite, room
 // namespaces, a signed-in session, and requests shaped like the browser's.
 import worker from "../server/worker.ts";
-import { AuthStore, digest, record } from "../server/auth.ts";
+import { AuthStore, BUILTIN_IDS, digest, liveSession, record } from "../server/auth.ts";
 import { ChannelRoom } from "../server/channel.ts";
 import type { TestContext } from "node:test";
 import type { Env } from "../server/env.ts";
@@ -86,7 +86,13 @@ export function memoryAuth(entries = new Map<string, Loose>(), expires = new Map
       expires.delete(key);
       return Response.json(u.pathname === "/consume" ? value : { ok: true });
     }
-    if (init.method === "GET") return Response.json(value);
+    // a session comes back with its user's sign-out generation applied, as the real store does
+    if (init.method === "GET")
+      return Response.json(
+        key.startsWith("session:") && value?.user?.id
+          ? liveSession(value, entries.get("sessgen:" + value.user.id) ?? null)
+          : value,
+      );
     const body = JSON.parse(String(init.body));
     if (
       !Number.isFinite(body.expires) ||
@@ -106,14 +112,29 @@ export function sqliteAuth() {
   return { store, ctx, AUTH: namespace((_, url, init) => store.fetch(new Request(url, init))) };
 }
 
-/** A session cookie for `user`, stored the way sign-in stores it. */
+/** A session cookie for `user`, stored the way sign-in stores it (signed in now, generation 0). */
 export async function signIn(env: Env, user: User = VIEWER): Promise<string> {
   const cookie = user.id
     .padStart(64, "c")
     .slice(-64)
     .replace(/[^a-f0-9]/g, "c");
-  await record(env, "session:" + (await digest(cookie)), { user }, Date.now() + 3600000);
+  const now = Date.now();
+  await record(
+    env,
+    "session:" + (await digest(cookie)),
+    { user, createdAt: now, signedInAt: now, gen: 0 },
+    now + 3600000,
+  );
   return "mini_session=" + cookie;
+}
+/** Built-in channel Twitch ids (site.config.js builtinChannelIds) for one test, put back after it. */
+export function builtinIds(t: TestContext, ids: Record<string, string>): void {
+  const before = { ...BUILTIN_IDS };
+  Object.assign(BUILTIN_IDS, ids);
+  t.after(() => {
+    for (const k of Object.keys(BUILTIN_IDS)) delete BUILTIN_IDS[k];
+    Object.assign(BUILTIN_IDS, before);
+  });
 }
 /** Signs in the owner or the viewer on an in-memory store, with the owner record set. */
 export async function signedIn(f: { env: Env; entries: Map<string, Loose> }, owner = false): Promise<string> {

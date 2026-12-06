@@ -5,6 +5,7 @@ import {
   record,
   session,
   isOwner,
+  isFresh,
   configured,
   handleAuth,
   access,
@@ -139,12 +140,18 @@ async function fightersElsewhere(request: Request, env: Env, user: TwitchUser, c
   // filter(Boolean) drops the nulls
   return (found.filter(Boolean) as Fighter[]).sort((a, b) => b.lastSeen - a.lastSeen);
 }
-function internal(request: Request | null, env: Env, channel: string, path: string, body?: JsonObject) {
+// userId: the signed-in user's Twitch id (or the dev tools' checked account), sent as X-Mini-User-Id; never read
+// from the body, which can hold whatever the page sent.
+function internal(
+  request: Request | null,
+  env: Env,
+  channel: string,
+  path: string,
+  body?: JsonObject,
+  userId?: string,
+) {
   const h: { [name: string]: string } = {};
-  // a Twitch id string from the session or a checked profile; /admin spreads the client's data first, so a userId
-  // there is whatever the page sent, and the room reads actorId instead
-  if (body?.userId) h["X-Mini-User-Id"] = body.userId as string;
-  else if (body?.actorId) h["X-Mini-User-Id"] = body.actorId as string; // as above
+  if (userId) h["X-Mini-User-Id"] = userId;
   if (body !== undefined) h["Content-Type"] = "application/json";
   return roomFetch(request, env, channel, path, {
     method: body === undefined ? "GET" : "POST",
@@ -419,13 +426,13 @@ async function devtoolsRoute(request: Request, env: Env, path: string, dev: bool
     if (!look.ok) return json({ error: "Invalid profile fields" }, 400);
     const { avatar, color, defaultAbility, pet, loadout } = look.value;
     const profile = { userId, username, displayName, avatar, color, defaultAbility, pet, ...loadout };
-    return internal(request, env, channel, "/profile", profile);
+    return internal(request, env, channel, "/profile", profile, userId);
   }
   // A bot buys a pet, a hat, a cosmetic or a build slot, the same room call as POST /api/shop.
   if (action === "shop") {
     const item = parseShopBuy(data);
     if (!item.ok) return json({ error: "Invalid item" }, 400);
-    return internal(request, env, channel, "/shop", { userId, ...item.value });
+    return internal(request, env, channel, "/shop", { userId, ...item.value }, userId);
   }
   // Style dollars as a channel point redemption adds them (server/points.ts), so the shop split can be tried without a
   // real reward; a negative amount takes them back.
@@ -591,6 +598,7 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
         user,
         owner,
         dev,
+        fresh: isFresh(s),
         url,
         path,
         bodyJson,
@@ -723,7 +731,7 @@ async function shop({ request, env, channel, user, id }: RouteArgs): Promise<Res
   if (!user) return json({ error: "Sign in to shop" }, 401);
   const item = parseShopBuy(await bodyJson(request, 1000));
   if (!item.ok) return json({ error: "Invalid item" }, 400);
-  return internal(request, env, channel, "/shop", { userId: user.id, ...item.value });
+  return internal(request, env, channel, "/shop", { userId: user.id, ...item.value }, user.id);
 }
 
 async function profile({ request, env, url, channel, user, id }: RouteArgs): Promise<Response> {
@@ -753,18 +761,25 @@ async function profile({ request, env, url, channel, user, id }: RouteArgs): Pro
   // An approved viewer sprite belongs to the viewer who made it.
   if (character.owner && character.owner !== user.id)
     return refused("sprite_not_owned", "That sprite belongs to another viewer", 403);
-  const saved = await internal(request, env, channel, "/profile", {
-    userId: user.id,
-    username: user.login,
-    displayName: user.displayName,
-    avatar,
-    color,
-    defaultAbility,
-    stats,
-    hat,
-    pet,
-    ...loadout,
-  });
+  const saved = await internal(
+    request,
+    env,
+    channel,
+    "/profile",
+    {
+      userId: user.id,
+      username: user.login,
+      displayName: user.displayName,
+      avatar,
+      color,
+      defaultAbility,
+      stats,
+      hat,
+      pet,
+      ...loadout,
+    },
+    user.id,
+  );
   if (saved.ok) {
     const channels = [channel, ...(await fighterIndex(env, user.id)).filter((c) => c !== channel)];
     const until = Date.now() + FIGHTER_INDEX_MS;
@@ -864,5 +879,12 @@ async function adminAction(
     return json({ error: "This channel needs the PixFray chat bot for chat." }, 400);
   if (action === "connectChat" || action === "disconnectChat")
     return chatAction(env, url, channel, action, { takeover });
-  return internal(request, env, channel, "/admin", { ...parsed.value.fields, actorId: user.id, actorName: actor });
+  return internal(
+    request,
+    env,
+    channel,
+    "/admin",
+    { ...parsed.value.fields, actorId: user.id, actorName: actor },
+    user.id,
+  );
 }

@@ -10,7 +10,8 @@ import { ChannelRoom } from "../server/channel.ts";
 import { validPath, usage, logRoomEvent } from "../server/developer.ts";
 import { asEnv, asExecutionContext, fakeCtx, must } from "./fakes.ts";
 import type { FakeState, Loose } from "./fakes.ts";
-import { INTERNAL, SECRETS, memoryAuth, namespace, realRooms, signedIn, req, call } from "./worker-fakes.ts";
+import { INTERNAL, OWNER, SECRETS, memoryAuth, namespace, realRooms, signedIn, req, call } from "./worker-fakes.ts";
+import { digest } from "../server/auth.ts";
 
 /** A ChannelRoom built on fakeCtx(), so its storage reads come back as plain rows. */
 type DevRoom = Omit<ChannelRoom, "ctx"> & { ctx: FakeState };
@@ -848,6 +849,40 @@ test("the dev token can't save code or deploy, or touch production; rollback to 
   const owner = await f.owner();
   assert.equal((await post(f, "deploy", { ref: "live-fix/a" }, owner)).status, 202);
   assert.equal((await dev("rollback", { target: "test" })).status, 202);
+});
+
+test("code saves, deploys, promote, hotfix and rollback need a sign-in from the last 10 minutes", async (t) => {
+  const calls = stubFetch(t, [["POST", /\/actions\/workflows\/deploy\.yml\/dispatches$/, 204, null]]);
+  const f = environment(GITHUB),
+    fresh = await f.owner();
+  // The owner's session as an older sign-in left it (11 minutes ago), and as a record from before sign-in times.
+  const session = async (cookie: string, value: object) => {
+    f.entries.set("session:" + (await digest(cookie)), { user: OWNER, ...value });
+    return "mini_session=" + cookie;
+  };
+  const stale = await session("a".repeat(64), { createdAt: 1, signedInAt: Date.now() - 11 * 60000, gen: 0 }),
+    old = await session("b".repeat(64), { createdAt: Date.now() - 60000 });
+  for (const cookie of [stale, old]) {
+    for (const [p, body] of [
+      ["code/save", { path: "README.md", content: "x", branch: "live-fix/a" }],
+      ["deploy", { ref: "live-fix/a" }],
+      ["promote", {}],
+      ["hotfix", { branch: "hotfix/a" }],
+      ["rollback", { target: "test" }],
+    ] satisfies [string, object][]) {
+      const r = await post(f, p, body, cookie);
+      assert.deepEqual(
+        [r.status, r.body.reason, r.body.error],
+        [403, "fresh_login_required", "Sign in again to do this (within the last 10 minutes)."],
+        p,
+      );
+    }
+    // Still the owner's session: the other owner routes (scripts/ops.ts) keep working.
+    assert.equal((await get(f, "channels", cookie)).status, 200);
+    assert.equal((await call(f.env, "/api/session", "GET", undefined, cookie)).body.owner, true);
+  }
+  assert.equal(calls.length, 0, "a refused request never reaches GitHub");
+  assert.equal((await post(f, "deploy", { ref: "live-fix/a" }, fresh)).status, 202, "a fresh sign-in deploys");
 });
 
 test("save creates the live-fix branch from main, then commits the file", async (t) => {

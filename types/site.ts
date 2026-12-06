@@ -4,6 +4,7 @@ export type Environment = "production" | "test";
 export type SiteConfig = {
   owner: { login: string; twitchId: string };
   builtinChannels: string[];
+  builtinChannelIds: Record<string, string>;
   defaultChannel: string;
   workers: Record<Environment, string>;
   origins: Record<Environment, string>;
