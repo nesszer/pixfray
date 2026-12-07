@@ -1,5 +1,10 @@
-// Runs every check in order and stops at the first failure: format, lint, type checks and unit tests, both cf builds, the workerd upload test,
-// then a local `cf dev` (own port, own state folder, seeded test sessions) for the browser and end-to-end tests.
+// Runs every check and stops at the first failure. Format, lint, type checks and unit tests run beside both cf builds
+// and the start of a local `cf dev` (own port, own state folder, seeded test sessions); the workerd upload test waits
+// for the unit tests, because its workerd dropped connections twice while they ran.
+// Then the browser and end-to-end tests in two rounds. ui reads the real channel's state, and e2e resets and pauses that
+// channel, so e2e waits for ui. The arena test stubs every API it reads, smoke's overlay talks to no room and dev-ui only
+// reads the owner page, so those three run beside e2e, one at a time: with all four at once, arena's quick-duel replay
+// missed its 5 s window.
 // Usage: bun run test:all          (MINI_PORT=5199 by default; set MINI_BASE_URL to reuse a running, seeded server
 //                                   that was started with MINI_LOCAL_TEST=1, and MINI_AUTH_SECRET to its AUTH_SECRET)
 // Nothing here deploys or talks to Twitch or a deployed site. The local `cf dev` runs with MINI_LOCAL_TEST=1, so
@@ -28,16 +33,42 @@ function devVar(name: string) {
   return value.trim().replace(/^(["'])(.*)\1$/, "$2");
 }
 function finish(code: number): never {
+  for (const child of steps) kill(child);
   stop();
   summary();
   process.exit(code);
 }
-function run(name: string, cmd: string, env: Record<string, string | undefined> = {}) {
+// Ends a child and everything it started.
+function kill(child: ChildProcess) {
+  if (process.platform === "win32") spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+  else child.kill();
+}
+const steps = new Set<ChildProcess>();
+// One step; a failure ends the run. A step that runs beside another (quiet) holds its output until it ends, so the
+// logs don't interleave.
+function run(name: string, cmd: string, env: Record<string, string | undefined> = {}, quiet = false) {
   const started = Date.now();
-  console.log("\n=== " + name + ": " + cmd);
-  const r = spawnSync(cmd, { cwd: root, shell: true, stdio: "inherit", env: { ...process.env, ...env } });
-  results.push([name, r.status === 0 ? "PASS" : "FAIL", Math.round((Date.now() - started) / 1000) + " s"]);
-  if (r.status !== 0) finish(1);
+  const header = "\n=== " + name + ": " + cmd;
+  if (!quiet) console.log(header);
+  const child = spawn(cmd, {
+    cwd: root,
+    shell: true,
+    stdio: quiet ? ["ignore", "pipe", "pipe"] : "inherit",
+    env: { ...process.env, ...env },
+  });
+  steps.add(child);
+  const out: Buffer[] = [];
+  child.stdout?.on("data", (d: Buffer) => out.push(d));
+  child.stderr?.on("data", (d: Buffer) => out.push(d));
+  return new Promise<void>((resolve) =>
+    child.on("close", (code) => {
+      steps.delete(child);
+      if (quiet) console.log(header + "\n" + Buffer.concat(out).toString().trimEnd());
+      results.push([name, code === 0 ? "PASS" : "FAIL", Math.round((Date.now() - started) / 1000) + " s"]);
+      if (code !== 0) finish(1);
+      resolve();
+    }),
+  );
 }
 let server: ChildProcess | null = null;
 async function start() {
@@ -61,32 +92,48 @@ function stop() {
   spawnSync("taskkill", ["/PID", String(server.pid), "/T", "/F"], { stdio: "ignore" }); // only the tree this script started
   server = null;
 }
+const began = Date.now();
 function summary() {
   console.log("\n=== summary");
   for (const [name, status, time] of results) console.log(status.padEnd(5) + name.padEnd(22) + time);
+  console.log("total".padEnd(27) + Math.round((Date.now() - began) / 1000) + " s");
 }
 process.on("exit", stop);
 try {
-  run("format, lint, types, unit tests", "bun run check");
-  run("cf build", "bunx cf build");
-  run("cf build (test)", "bunx cf build --mode test");
-  run("module versions", "node tests/build-versions.ts");
-  run("upload (workerd)", "node tests/upload-workerd.ts");
-  if (!external) {
-    await start(); // first start creates the local AuthStore, then sessions are seeded with the server stopped
-    await fetch(base + "/api/session", { headers: { Cookie: "__Host-mini_session=" + "0".repeat(64) } });
-    stop();
-    await sleep(1500);
-    const cookies = seed(path.join(root, persist));
-    process.env.MINI_OWNER_COOKIE = cookies.owner;
-    await start();
-  }
+  const built = (async () => {
+    await run("cf build", "bunx cf build");
+    await run("cf build (test)", "bunx cf build --mode test");
+    await run("module versions", "node tests/build-versions.ts");
+  })();
+  await Promise.all([
+    (async () => {
+      await run("format, lint, types, unit tests", "bun run check", {}, true);
+      await built;
+      await run("upload (workerd)", "node tests/upload-workerd.ts");
+    })(),
+    (async () => {
+      await built;
+      if (!external) {
+        await start(); // first start creates the local AuthStore, then sessions are seeded with the server stopped
+        await fetch(base + "/api/session", { headers: { Cookie: "__Host-mini_session=" + "0".repeat(64) } });
+        stop();
+        await sleep(1500);
+        const cookies = seed(path.join(root, persist));
+        process.env.MINI_OWNER_COOKIE = cookies.owner;
+        await start();
+      }
+    })(),
+  ]);
   const env = { MINI_BASE_URL: base };
-  run("smoke (v1 overlay)", "node tests/smoke.ts", env);
-  run("ui (dashboard/admin)", "node tests/ui.ts", env);
-  run("dev-ui (owner page)", "node tests/dev-ui.ts", env);
-  run("arena browser", "node tests/arena-browser.ts", env);
-  run("e2e local", "node tests/e2e-local.ts", { ...env, MINI_AUTH_SECRET: devVar("AUTH_SECRET") });
+  await run("ui (dashboard/admin)", "node tests/ui.ts", env);
+  await Promise.all([
+    run("e2e local", "node tests/e2e-local.ts", { ...env, MINI_AUTH_SECRET: devVar("AUTH_SECRET") }),
+    (async () => {
+      await run("smoke (v1 overlay)", "node tests/smoke.ts", env, true);
+      await run("dev-ui (owner page)", "node tests/dev-ui.ts", env, true);
+      await run("arena browser", "node tests/arena-browser.ts", env, true);
+    })(),
+  ]);
 } catch (error) {
   console.error(error);
   results.push(["harness", "FAIL", ""]);

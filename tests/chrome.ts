@@ -97,7 +97,13 @@ export async function launchChrome(extra: string[] = []): Promise<Browser> {
       const context = await newContext(options);
       const id = (await contextIds()).find((c) => !before.has(c));
       if (!id) throw new Error("the new browser context has no CDP id");
-      context.newPage = () => backgroundPage(cdp, context, id);
+      // one page at a time: backgroundPage takes the context's next new page as its own
+      let pages: Promise<unknown> = Promise.resolve();
+      context.newPage = () => {
+        const page = pages.then(() => backgroundPage(cdp, context, id));
+        pages = page.catch(() => {});
+        return page;
+      };
       return context;
     });
     queue = made.then(

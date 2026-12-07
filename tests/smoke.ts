@@ -34,21 +34,24 @@ try {
   await page.screenshot({ path: out + "/setup-preview.png", fullPage: true });
   await page.goto(base + "/overlay.html?demo=1&debug=1&cap=50&size=64");
   await statusHas(page, "8/50");
-  await page.waitForTimeout(700);
-  const pixels = await page.evaluate(() => {
-    // !: the overlay page always has the #stage canvas, and a canvas always gives a 2d context here
-    const c = document.querySelector<HTMLCanvasElement>("#stage")!,
-      ctx = c.getContext("2d")!;
-    const d = ctx.getImageData(0, 0, c.width, c.height).data;
-    let bottom = 0;
-    for (let i = 3; i < d.length; i += 4) if (d[i]) bottom++;
-    return { top: ctx.getImageData(20, 20, 1, 1).data[3], painted: bottom };
-  });
+  // Sprites load and frames render asynchronously: wait for the fighters to paint instead of sampling after a pause.
+  const pixels = await page
+    .waitForFunction(() => {
+      // !: the overlay page always has the #stage canvas, and a canvas always gives a 2d context here
+      const c = document.querySelector<HTMLCanvasElement>("#stage")!,
+        ctx = c.getContext("2d")!;
+      const d = ctx.getImageData(0, 0, c.width, c.height).data;
+      let bottom = 0;
+      for (let i = 3; i < d.length; i += 4) if (d[i]) bottom++;
+      return bottom > 1000 && { top: ctx.getImageData(20, 20, 1, 1).data[3], painted: bottom };
+    })
+    .then((handle) => handle.jsonValue());
+  assert.ok(pixels, "the demo fighters paint the stage");
   assert.equal(pixels.top, 0);
   assert.ok(pixels.painted > 1000);
   await page.screenshot({ path: out + "/overlay-preview.png", omitBackground: true });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.waitForTimeout(200);
+  await page.waitForFunction(() => document.querySelector<HTMLCanvasElement>("#stage")?.width === 390);
   assert.equal(await page.locator("#stage").evaluate((c: HTMLCanvasElement) => c.width), 390);
   const context = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
   await enforceCsp(context);

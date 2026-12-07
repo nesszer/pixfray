@@ -146,13 +146,30 @@ async function newPage(viewport: { width: number; height: number }) {
   });
   return { context, page };
 }
+// Each test below opens its own context, and none shares state with another (signed-out pages only read the server,
+// the rest stub /api), so up to UI_JOBS tests (default 4) run side by side. withPage waits for a free slot and starts the
+// test without waiting for it; allPages() waits for every test, and the first failure stops the run.
+const jobs = Math.max(1, Number(process.env.UI_JOBS) || 4);
+const running = new Set<Promise<void>>();
+let failure: { error: unknown } | null = null;
 async function withPage(
   size: { width: number; height: number },
   fn: (page: Page, context: BrowserContext) => Promise<void>,
 ) {
-  const { context, page } = await newPage(size);
-  await fn(page, context);
-  await context.close();
+  while (running.size >= jobs && !failure) await Promise.race(running);
+  if (failure) throw failure.error;
+  const test = (async () => {
+    const { context, page } = await newPage(size);
+    await fn(page, context);
+    await context.close();
+  })()
+    .catch((error: unknown) => void (failure ??= { error }))
+    .finally(() => running.delete(test));
+  running.add(test);
+}
+async function allPages() {
+  while (running.size && !failure) await Promise.race(running);
+  if (failure) throw failure.error;
 }
 type Where = Page | Locator;
 async function text(w: Where, sel: string) {
@@ -1132,10 +1149,11 @@ try {
         await page.locator("#duels tbody tr").first().getByRole("button", { name: "Cancel duel" }).click();
         await waitText(page, "#action-status", /cancelled/);
         assert.deepEqual(posts.at(-1), { action: "cancelDuel", payload: { duelId: "d1" } });
-        // These leave no status text to wait for, so a short pause lets the POST land.
-        const posted = async (button: Locator, want: object, ms = 150) => {
+        // These leave no status text to wait for, so wait (up to 2 s) for the click's POST to land.
+        const posted = async (button: Locator, want: object) => {
+          const before = posts.length;
           await button.click();
-          await page.waitForTimeout(ms);
+          for (let i = 0; i < 80 && posts.length === before; i++) await page.waitForTimeout(25);
           assert.deepEqual(posts.at(-1), want);
         };
         await posted(page.locator("#reset-health"), { action: "resetHealth" });
@@ -1199,7 +1217,7 @@ try {
         await page.locator("#config-form").screenshot({ path: shots + "/admin-config-conflict-1280.png" });
         await page.click("#history-title");
         const revert = page.locator("#history tbody tr >> nth=1").getByRole("button", { name: /Revert to v2/ });
-        await posted(revert, { action: "rollbackConfig", payload: { version: 2 } }, 200);
+        await posted(revert, { action: "rollbackConfig", payload: { version: 2 } });
         await page.click("#tab-chat");
         // Duel announcements save to the channel config (live overlays follow it); the link stays the same.
         await page.click("#obs-setup details > summary"); // overlay options start folded
@@ -1842,6 +1860,7 @@ try {
         await noOverflow(page, `intro ${size.name} at ${y}`);
       }
     });
+  await allPages();
   // a browser without WebGL2 gets the text-only page and this one deliberate error
   // (in dev, Vite's client also logs when it can't forward that error to the server)
   assert.deepEqual(
