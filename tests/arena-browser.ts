@@ -158,6 +158,107 @@ try {
   }
   const logRead = (route: Route) =>
     apiReads.push({ path: new URL(route.request().url()).pathname, method: route.request().method() });
+  // The two demo pages (fx on, then fx=off) run on the demo's own clock and share nothing with the stubbed-socket pages
+  // below, so they run beside them; the run waits for them before its last checks.
+  async function demoChecks() {
+    const demoApiReads: string[] = [];
+    const demoPage = await openOverlay("arena=1&demo=1&debug=1", {
+      "**/api/**": (route) => {
+        demoApiReads.push(route.request().method() + " " + new URL(route.request().url()).pathname);
+        return route.fulfill({ status: 500, contentType: "application/json", body: "{}" });
+      },
+    });
+    // !: an element's textContent is a string; lib.dom types it nullable for documents and doctypes
+    await demoPage.waitForFunction(() => document.querySelector("#arena-mode")?.textContent!.includes("not saved"));
+    // A loot drop (the demo runs one about every minute): the chest comes down, three fighters grab, each prize floats
+    // over its fighter, then the chest leaves. Wait for a drop with a grab still to come or a prize still floating: the last
+    // prize floats from about 10 s to 13 s into the 16 s window, so a drop found later has no float left and the next one
+    // is 40 s away. The duel checks below can outlast the first drop, so this watches beside them from the start.
+    const loot = (async () => {
+      await demoPage.waitForFunction(
+        () => {
+          const d = window.__arenaDebug?.();
+          return d?.loot.open && (d.loot.grabs < 3 || d.players.some((p) => /^\+\$\d+$|recolor|trail/.test(p.float)));
+        },
+        null,
+        { timeout: 60000 },
+      );
+      await demoPage.waitForFunction(
+        () => window.__arenaDebug().players.some((p) => /^\+\$\d+$|recolor|trail/.test(p.float)),
+        null,
+        { timeout: 15000 },
+      );
+      await demoPage.waitForFunction(() => window.__arenaDebug().loot.grabs === 3, null, { timeout: 15000 });
+      await demoPage.waitForFunction(() => !window.__arenaDebug().loot.open, null, { timeout: 20000 });
+    })();
+    loot.catch(() => {}); // a failure surfaces from the await below
+    await demoPage.waitForFunction(() =>
+      window.__arenaDebug?.().duels.some((duel) => Object.values<number>(duel.hp || {}).some((hp) => hp < 100)),
+    );
+    // The demo plays quick duels like the channel: dice above the fighters, then the result once the replay ends.
+    await demoPage.waitForFunction(() => window.__arenaDebug?.().players.some((p) => p.die >= 1 && p.die <= 6), null, {
+      timeout: 10000,
+    });
+    const demo = await debugOf(demoPage);
+    assert.equal(demo.duels[0].status, "completed", "a demo duel arrives settled, like a real !accept");
+    assert.ok(
+      Object.values<Rating>(demo.duels[0].ratings).every((r) => r.after - r.before === r.delta),
+      "demo ratings carry before, after and delta",
+    );
+    // Landed blows flash and throw sparks; the knockout pushes the view in.
+    assert.equal(demo.fx, "on");
+    await demoPage.waitForFunction(() => window.__arenaDebug().sparks > 0 && window.__arenaDebug().glows > 0, null, {
+      timeout: 15000,
+    });
+    // A crit or the knockout shakes the struck fighter only, never the whole stage.
+    await demoPage.waitForFunction(() => window.__arenaDebug().players.filter((p) => p.shake).length === 1, null, {
+      timeout: 45000,
+    });
+    await demoPage.waitForFunction(() => window.__arenaDebug().push, null, { timeout: 45000 });
+    assert.deepEqual(
+      await demoPage.evaluate(() => window.__stageFilters),
+      [],
+      "hit flashes are baked into cached frames, not ctx.filter",
+    );
+    await demoPage.waitForFunction(() => window.__arenaDebug?.().results.some((r) => /wins/.test(r.text)), null, {
+      timeout: 45000,
+    });
+    const won = await debugOf(demoPage);
+    assert.ok(!won.banners.some((b) => /wins/.test(b)), "the demo shows no winner banner");
+    assert.ok(
+      won.players.some((p) => p.bubble),
+      "the winner says its taunt in a bubble",
+    );
+    await loot;
+    assert.equal(
+      await demoPage.evaluate(() => window.__arenaSockets.length + window.__chatSockets.length),
+      0,
+      "arena demo uses no arena or Twitch websocket",
+    );
+    assert.deepEqual(demoApiReads, [], "arena demo does not write or read arena APIs");
+    assert.equal(await demoPage.evaluate(() => localStorage.getItem("mini-chat:cosmetics:nesszerra")), null);
+    // fx=off: blows still land (dice, numbers, burst) without the glow, sparks or push-in.
+    const flatPage = await openOverlay("arena=1&demo=1&debug=1&fx=off&bubbles=0", {
+      "**/api/**": (route) => route.fulfill({ status: 500, contentType: "application/json", body: "{}" }),
+    });
+    await flatPage.waitForFunction(
+      () => window.__arenaDebug?.().duels.some((duel) => Object.values<number>(duel.hp || {}).some((hp) => hp < 100)),
+      null,
+      { timeout: 20000 },
+    );
+    const flat = await debugOf(flatPage);
+    assert.equal(flat.fx, "off");
+    assert.deepEqual([flat.sparks, flat.glows, flat.push], [0, 0, false]);
+    // bubbles=0: the winner's taunt shows no bubble either.
+    await flatPage.waitForFunction(() => window.__arenaDebug().results.length > 0, null, { timeout: 45000 });
+    assert.deepEqual(
+      (await debugOf(flatPage)).players.filter((p) => p.bubble),
+      [],
+      "no bubbles with bubbles=0",
+    );
+  }
+  const demoRun = demoChecks();
+  demoRun.catch(() => {}); // a failure surfaces from the await below
 
   const initial = {
     channel: "nesszerra",
@@ -593,97 +694,7 @@ try {
   assert.deepEqual(lookReads.slice(readsBefore), ["cleo,dan"], "a reset refetches everyone on stage in one batch");
   await looksPage.close();
 
-  const demoApiReads: string[] = [];
-  const demoPage = await openOverlay("arena=1&demo=1&debug=1", {
-    "**/api/**": (route) => {
-      demoApiReads.push(route.request().method() + " " + new URL(route.request().url()).pathname);
-      return route.fulfill({ status: 500, contentType: "application/json", body: "{}" });
-    },
-  });
-  // !: an element's textContent is a string; lib.dom types it nullable for documents and doctypes
-  await demoPage.waitForFunction(() => document.querySelector("#arena-mode")?.textContent!.includes("not saved"));
-  await demoPage.waitForFunction(() =>
-    window.__arenaDebug?.().duels.some((duel) => Object.values<number>(duel.hp || {}).some((hp) => hp < 100)),
-  );
-  // The demo plays quick duels like the channel: dice above the fighters, then the result once the replay ends.
-  await demoPage.waitForFunction(() => window.__arenaDebug?.().players.some((p) => p.die >= 1 && p.die <= 6), null, {
-    timeout: 10000,
-  });
-  const demo = await debugOf(demoPage);
-  assert.equal(demo.duels[0].status, "completed", "a demo duel arrives settled, like a real !accept");
-  assert.ok(
-    Object.values<Rating>(demo.duels[0].ratings).every((r) => r.after - r.before === r.delta),
-    "demo ratings carry before, after and delta",
-  );
-  // Landed blows flash and throw sparks; the knockout pushes the view in.
-  assert.equal(demo.fx, "on");
-  await demoPage.waitForFunction(() => window.__arenaDebug().sparks > 0 && window.__arenaDebug().glows > 0, null, {
-    timeout: 15000,
-  });
-  // A crit or the knockout shakes the struck fighter only, never the whole stage.
-  await demoPage.waitForFunction(() => window.__arenaDebug().players.filter((p) => p.shake).length === 1, null, {
-    timeout: 45000,
-  });
-  await demoPage.waitForFunction(() => window.__arenaDebug().push, null, { timeout: 45000 });
-  assert.deepEqual(
-    await demoPage.evaluate(() => window.__stageFilters),
-    [],
-    "hit flashes are baked into cached frames, not ctx.filter",
-  );
-  await demoPage.waitForFunction(() => window.__arenaDebug?.().results.some((r) => /wins/.test(r.text)), null, {
-    timeout: 45000,
-  });
-  const won = await debugOf(demoPage);
-  assert.ok(!won.banners.some((b) => /wins/.test(b)), "the demo shows no winner banner");
-  assert.ok(
-    won.players.some((p) => p.bubble),
-    "the winner says its taunt in a bubble",
-  );
-  // A loot drop (the demo runs one about every minute): the chest comes down, three fighters grab, each prize floats
-  // over its fighter, then the chest leaves. Wait for a drop with a grab still to come or a prize still floating: the last
-  // prize floats from about 10 s to 13 s into the 16 s window, so a drop found later has no float left and the next one
-  // is 40 s away.
-  await demoPage.waitForFunction(
-    () => {
-      const d = window.__arenaDebug();
-      return d.loot.open && (d.loot.grabs < 3 || d.players.some((p) => /^\+\$\d+$|recolor|trail/.test(p.float)));
-    },
-    null,
-    { timeout: 60000 },
-  );
-  await demoPage.waitForFunction(
-    () => window.__arenaDebug().players.some((p) => /^\+\$\d+$|recolor|trail/.test(p.float)),
-    null,
-    { timeout: 15000 },
-  );
-  await demoPage.waitForFunction(() => window.__arenaDebug().loot.grabs === 3, null, { timeout: 15000 });
-  await demoPage.waitForFunction(() => !window.__arenaDebug().loot.open, null, { timeout: 20000 });
-  assert.equal(
-    await demoPage.evaluate(() => window.__arenaSockets.length + window.__chatSockets.length),
-    0,
-    "arena demo uses no arena or Twitch websocket",
-  );
-  assert.deepEqual(demoApiReads, [], "arena demo does not write or read arena APIs");
-  assert.equal(await demoPage.evaluate(() => localStorage.getItem("mini-chat:cosmetics:nesszerra")), null);
-  // fx=off: blows still land (dice, numbers, burst) without the glow, sparks or push-in.
-  const flatPage = await openOverlay("arena=1&demo=1&debug=1&fx=off&bubbles=0", {
-    "**/api/**": (route) => route.fulfill({ status: 500, contentType: "application/json", body: "{}" }),
-  });
-  await flatPage.waitForFunction(
-    () => window.__arenaDebug?.().duels.some((duel) => Object.values<number>(duel.hp || {}).some((hp) => hp < 100)),
-    null,
-    { timeout: 20000 },
-  );
-  const flat = await debugOf(flatPage);
-  assert.equal(flat.fx, "off");
-  assert.deepEqual([flat.sparks, flat.glows, flat.push], [0, 0, false]);
-  // bubbles=0: the winner's taunt shows no bubble either.
-  await flatPage.waitForFunction(() => window.__arenaDebug().results.length > 0, null, { timeout: 45000 });
-  assert.deepEqual(
-    (await debugOf(flatPage)).players.filter((p) => p.bubble),
-    [],
-    "no bubbles with bubbles=0",
-  );
+  await demoRun;
   assert.deepEqual(errors, []);
   await context.close();
   console.log(
