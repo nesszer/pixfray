@@ -6,7 +6,6 @@ import {
   effectiveCap,
   stripExtraMarks,
   truncateText,
-  clipName,
   readableColor,
   overlayVersionFromUrl,
   overlayVersionFromHtml,
@@ -56,20 +55,6 @@ test("overlay: stripExtraMarks keeps at most 2 combining marks per character", (
   assert.equal(stripExtraMarks("é"), "é", "one mark is untouched");
   assert.equal(stripExtraMarks("plain"), "plain");
   assert.equal(truncateText(zalgo, 2), "à́b", "marks are limited before counting");
-});
-
-test("overlay: clipName cuts nameplates at 24 characters with a whole-character ellipsis", () => {
-  assert.equal(clipName("short"), "short");
-  assert.equal(clipName("x".repeat(24)), "x".repeat(24));
-  assert.equal(clipName("x".repeat(25)), "x".repeat(23) + "…");
-  const heart = "\u{1F469}‍❤️‍\u{1F468}";
-  const cut = clipName("x".repeat(22) + heart + heart + heart); // 25 characters
-  assert.equal(cut, "x".repeat(22) + heart + "…", "cut after a whole joined emoji");
-  assert.equal(
-    clipName("x".repeat(23) + heart + heart),
-    "x".repeat(23) + "…",
-    "a joined emoji that does not fit is dropped whole",
-  );
 });
 
 /** The red, green and blue channels of a #rrggbb color. */

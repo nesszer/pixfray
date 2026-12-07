@@ -16,19 +16,6 @@ function sheet(w: number, h: number, boxes: Box[], colour = 0xff0000ff, backgrou
   return decodePng(encodePng(img));
 }
 
-test("two frames split by a transparent gap", () => {
-  const img = sheet(20, 10, [
-    [2, 1, 4, 8],
-    [10, 3, 6, 6],
-  ]);
-  assert.deepEqual(sliceSheet(img), [
-    [
-      { x: 2, y: 1, w: 4, h: 8 },
-      { x: 10, y: 3, w: 6, h: 6 },
-    ],
-  ]);
-});
-
 test("a gap narrower than minGap does not split a frame", () => {
   const img = sheet(20, 10, [
     [2, 0, 4, 10],

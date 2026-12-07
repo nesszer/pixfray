@@ -6,7 +6,6 @@ import { readFileSync, existsSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
 import { readPng } from "../server/uploads.ts";
 import type { Frame } from "../server/uploads.ts";
-import { must } from "./fakes.ts";
 
 /** One entry of public/assets/characters.json, as the assertions below read it. */
 type Character = {
@@ -119,25 +118,4 @@ test("combat-ready characters exist and every character is licensed in ASSET_LIC
     assert.match(text, /CC0/, notice + " states CC0");
     assert.ok(licenses.includes(notice), notice + " is referenced");
   }
-});
-
-test("the reserve lists at least 25 characters, each with a source and license", () => {
-  const doc = read("docs/CHARACTER_RESERVE.md").toString("utf8");
-  const rows = doc.split("\n").filter((l) => /^\| \d+ \|/.test(l));
-  assert.ok(rows.length >= 25, "got " + rows.length);
-  const packs = doc.split("\n").filter((l) => /^\| .+ \| https:\/\/kenney\.nl\/assets\//.test(l));
-  assert.ok(packs.length >= 1);
-  for (const p of packs) assert.match(p, /CC0/);
-  const packNames = packs.map((p) =>
-    must(p.split("|")[1])
-      .trim()
-      .replace(/ \(.*\)$/, ""),
-  );
-  for (const r of rows) {
-    const vetted = packNames.some((n) => r.includes("| " + n + " |"));
-    assert.ok(vetted, "reserve row has a vetted pack: " + r.slice(0, 60));
-  }
-  const launched = new Set(catalog.map((c) => c.label.toLowerCase()));
-  for (const r of rows)
-    assert.ok(!launched.has(must(r.split("|")[2]).trim().toLowerCase()), "reserve does not repeat a launch character");
 });

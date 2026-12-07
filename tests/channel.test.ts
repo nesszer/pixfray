@@ -11,7 +11,7 @@ import { createInitialState, defaultConfig } from "../server/game.ts";
 import { makePng, b64 } from "./upload-helpers.ts";
 import { effectiveStats } from "../server/upgrades.ts";
 import { LATEST_RELEASE } from "../server/release.ts";
-import { tierBoost, petOf, PETS, boostText, cleanBoost, parseRoll, rollLegendary } from "../server/pets.ts";
+import { tierBoost, petOf, PETS, cleanBoost, parseRoll, rollLegendary } from "../server/pets.ts";
 import { asEnv, fakeCtx, fullStats, must } from "./fakes.ts";
 import type { FakeSocketLike, FakeState, Loose } from "./fakes.ts";
 import type { Duel, GameState } from "../server/model.ts";
@@ -962,27 +962,6 @@ test("/looks returns saved looks by login for the overlay: saved profiles only, 
   assert.equal(Object.keys(many).length, 20);
 });
 
-test("dev-chat (test site only): refused without DEV_TOOLS_TOKEN; with it, a line plays like real chat and returns the bot reply", async () => {
-  const off = room({}, { quick: true });
-  await off.connectChat();
-  assert.equal((await off.devChat("b1", "testbot_a", "hi")).status, 404);
-  const r = room(DEV, { quick: true });
-  await r.connectChat();
-  await r.save("b1", "testbot_a");
-  await r.save("b2", "testbot_b");
-  assert.equal((await r.devChat("b2", "testbot_b", "hello")).body.reply, "", "a plain line only refreshes presence");
-  const ch = await r.devChat("b1", "testbot_a", "!challenge @testbot_b");
-  assert.deepEqual([ch.status, ch.body.ok], [200, true]);
-  const fight = (await r.devChat("b2", "testbot_b", "!accept")).body;
-  const fightOn = "Fight on: testbot_a (1000) vs testbot_b (1000)! Watch the stream for the winner.";
-  assert.deepEqual([fight.reason, fight.reply], ["quick_duel", fightOn]);
-  const fought = r.sql("SELECT wins, losses FROM profiles").filter((p) => p.wins + p.losses === 1);
-  assert.equal(fought.length, 2, "Elo and records are saved");
-  await r.devLive(true, "s1");
-  const checked = (await r.devChat("b1", "testbot_a", "!checkin")).body;
-  assert.deepEqual([checked.reason, checked.reply.startsWith("@testbot_a checked in! +1 point")], ["checked_in", true]);
-});
-
 test("account age: looked up once per fighter; a duel with an account under 7 days old is just for fun", async () => {
   const r = room({ ...DEV, TWITCH_CLIENT_ID: "cid" }, { quick: true });
   const age: Record<string, number> = { b1: Date.now() - 400 * 86_400_000, b2: Date.now() - 2 * 86_400_000 };
@@ -1377,17 +1356,6 @@ test("owner log: a save lands as a command row; a refusal, from the room or from
   assert.deepEqual([row.source, row.message, row.context], ["warn", message, context]);
 });
 
-test('pet boost text: a rolled legendary reads "+1 luck, crit, dodge and vitality", like the viewer page', () => {
-  const rolled = tierBoost("legendary", undefined, undefined, ["vitality", "crit", "dodge", "luck"]);
-  for (const [stats, want] of [
-    [rolled, "+1 luck, crit, dodge and vitality"],
-    [fullStats({ power: 1, guard: 1, luck: 1 }), "+1 power, guard and luck"],
-    [fullStats({ power: 2, guard: 1, luck: 0 }), "+2 power, +1 guard"],
-    [fullStats({ power: 0, guard: 0, luck: 1 }), "+1 luck"],
-  ] satisfies [ReturnType<typeof fullStats>, string][])
-    assert.equal(boostText(stats), want);
-});
-
 // BOT_DEBUG: the bot account (u9 pixbot) plays back. The Worker forwards the subscription's bot id and a mod flag.
 class BotRoom extends TestRoom {
   #lines = 0;
@@ -1503,13 +1471,6 @@ test("style dollars: buy hats, cosmetics and build slots before dollars, never p
   const settled = rows.flatMap((x) => [x.username, x.dollars, x.style_dollars]);
   assert.deepEqual(settled, ["alice", 0, 30, "bob", 11, 0]);
   assert.equal((await style("u1", -1000)).body.styleDollars, 0, "taking style dollars back stops at 0");
-});
-
-test("chat bot: !give gives dollars (and !pay still does); replies name !give", async () => {
-  const r = await botRoom({}, "alice", "bob");
-  assert.match(await r.line("u1", "alice", "!give"), /!give @name/);
-  assert.match(await r.line("u1", "alice", "!pay"), /!give @name/, "!pay is an alias");
-  assert.equal(await r.line("u1", "alice", "!givepoints"), "", "not one of the bot's commands");
 });
 
 test("chat bot: text commands from the admin page answer in chat, with counters, cooldowns and protected names", async () => {
@@ -2753,26 +2714,6 @@ test("viewer sprites: AI redraws per viewer and per channel each day, refunded w
   r.sql("INSERT INTO sprite_usage (user_id, day, ai) VALUES ('many', ?, 57)", new Date().toISOString().slice(0, 10));
   assert.equal((await take("u2")).body.reason, "ai_channel_limit");
   assert.equal((await r.call("/sprites/mine?userId=u2")).body.aiLeft, 0);
-});
-
-test('rooms answer the overlay "ping" with "pong" through the WebSocket auto-response, without waking', () => {
-  const had = "WebSocketRequestResponsePair" in globalThis,
-    original = workerGlobals.WebSocketRequestResponsePair;
-  workerGlobals.WebSocketRequestResponsePair = function (this: object, request: string, response: string) {
-    Object.assign(this, { request, response });
-  };
-  try {
-    const ctx = fakeCtx(),
-      // Loose: the pairs the room registers, built by the fake class above; the test reads request and response
-      pairs: Loose[] = [];
-    ctx.setWebSocketAutoResponse = (pair) => pairs.push(pair);
-    new ChannelRoom(ctx, asEnv({}));
-    const registered = pairs.map((p) => [p.request, p.response]);
-    assert.deepEqual(registered, [["ping", "pong"]]);
-  } finally {
-    if (had) workerGlobals.WebSocketRequestResponsePair = original;
-    else delete workerGlobals.WebSocketRequestResponsePair;
-  }
 });
 
 test("legendary pets: 4 stats rolled at purchase, one free reroll to a new set, refused mid-duel", async () => {

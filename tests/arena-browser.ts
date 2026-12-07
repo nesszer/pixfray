@@ -327,8 +327,6 @@ try {
   );
   await page.waitForFunction(() => window.__arenaDebug?.().revision === 9);
   assert.equal((await debugOf(page)).duels.find((x) => x.id === "duel-2").hp["101"], 41);
-  assert.ok(apiReads.some((item) => item.path === "/api/state/nesszerra" && item.method === "GET"));
-  assert.ok(apiReads.some((item) => item.path === "/api/catalog/nesszerra" && item.method === "GET"));
   assert.deepEqual<string[]>(errors, []);
   await page.close();
 

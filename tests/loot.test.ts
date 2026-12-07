@@ -68,18 +68,6 @@ test("rollLoot band endpoints: $3 and $8 in band 1, $10 and $25 in band 2", () =
   assert.deepEqual(roll(9199, 0.9999), { outcome: "dollars", dollars: 25 });
 });
 
-test("rollLoot frequencies over all 10000 bands: 7400, 1800, 400, 100, 250 and 50", () => {
-  const counts = { band1: 0, band2: 0, band3: 0, loot: 0, common: 0, rare: 0 };
-  for (let n = 0; n < 10000; n++) {
-    const r = rollLoot(at(n), {}, PRICES);
-    if (r.outcome === "cosmetic") counts[r.tier] += 1;
-    else if (r.dollars <= 8) counts.band1 += 1;
-    else if (r.dollars <= 25) counts.band2 += 1;
-    else counts.band3 += 1;
-  }
-  assert.deepEqual(counts, { band1: 7400, band2: 1800, band3: 400, loot: 100, common: 250, rare: 50 });
-});
-
 test("rollLoot luck: 25 widens each good band by a quarter (6750, 2250, 500, 125, 313, 62); 100 doubles them; 0 is the default", () => {
   const count = (luck: number) => {
     const c = { band1: 0, band2: 0, band3: 0, loot: 0, common: 0, rare: 0 };

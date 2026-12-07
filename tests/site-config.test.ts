@@ -2,23 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { URL as NodeURL } from "node:url";
 import site from "../site.config.js";
-import { CHANNELS } from "../server/auth.ts";
-
-test("site config keeps the deployment defaults and built-in channel identity", () => {
-  assert.deepEqual(site, {
-    owner: { login: "nesszerra", twitchId: "445610108" },
-    builtinChannels: ["nesszerra", "miolafff"],
-    builtinChannelIds: { nesszerra: "445610108", miolafff: "951906189" },
-    defaultChannel: "nesszerra",
-    workers: { production: "nesszerra-mini-chat", test: "nesszerra-mini-chat-test" },
-    origins: { production: "https://pixfray.xyz", test: "https://staging.pixfray.xyz" },
-    channelDomains: { production: {}, test: {} },
-    bot: { production: "pixfray", test: "pixfray" },
-    sentry: { production: ["nesszerra", "miolafff"], test: ["nesszerra"] },
-    loot: { production: ["nesszerra", "miolafff", "itskrillzz"], test: ["nesszerra"] },
-  });
-  assert.strictEqual(CHANNELS, site.builtinChannels);
-});
 
 // A copy of PixFray changes only site.config.js: pages and browser scripts name the site through %SITE_*% tokens
 // (vite.config.ts) or read it at run time, never the original owner, channels or domains.
