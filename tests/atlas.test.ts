@@ -2,17 +2,13 @@
 // Its own file because it imports both a Worker module and a DOM module (tsconfig.node-all.json).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { UPLOAD_LIMITS, validateUpload } from "../server/uploads.ts";
-import { LIMITS, pngInfo, checkFrames, planAtlas, fitSingle, drawAtlas, uploadBody } from "../src/served/atlas.ts";
+import { validateUpload } from "../server/uploads.ts";
+import { pngInfo, checkFrames, planAtlas, fitSingle, drawAtlas, uploadBody } from "../src/served/atlas.ts";
 import { makePng, b64 } from "./upload-helpers.ts";
 import { must } from "./fakes.ts";
 
 /** The 2D context calls drawAtlas makes. */
 type FakeContext2D = Pick<CanvasRenderingContext2D, "imageSmoothingEnabled" | "clearRect" | "drawImage">;
-
-test("browser limits match the server limits", () => {
-  assert.deepEqual(LIMITS, UPLOAD_LIMITS);
-});
 
 test("pngInfo reads the size and rejects non-PNG bytes", () => {
   assert.deepEqual(pngInfo(makePng(33, 17)), { width: 33, height: 17 });

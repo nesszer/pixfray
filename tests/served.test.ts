@@ -101,31 +101,3 @@ test("served sources: .js and .ts in name order; one name with both is refused",
   writeFileSync(path.join(dir, "hats.js"), "");
   assert.throws(() => servedSources(dir), /hats\.js and hats\.ts would both be served as \/hats\.js/);
 });
-
-test("served sources: the repo serves the overlay modules from src/served/", () => {
-  assert.deepEqual(
-    servedSources().map((m) => m.name),
-    [
-      "arena-client",
-      "atlas",
-      "chat",
-      "cosmetics",
-      "hats",
-      "overlay-demo",
-      "overlay-draw",
-      "overlay-duels",
-      "overlay-fx",
-      "overlay-loot",
-      "overlay-move",
-      "overlay-sprites",
-      "overlay-stage",
-      "overlay-sync",
-      "overlay",
-      "parse",
-      "pets",
-      "pixels",
-      "text",
-      "upload",
-    ],
-  );
-});

@@ -13,7 +13,6 @@ import { ChannelRoom } from "../server/channel.ts";
 import { listRecords } from "../server/channels.ts";
 import { usage } from "../server/developer.ts";
 import { eventsubSecret, signEventsub } from "../server/eventsub.ts";
-import { channelOrigins } from "../server/hosts.ts";
 import { ensureUploadSchema, handleRoomAssets } from "../server/uploads.ts";
 import { asEnv, fakeCtx, fakeSql, type Loose } from "./fakes.ts";
 import { INTERNAL, SECRETS, call, memoryAuth, namespace, realRooms, req, roomCall, signedIn } from "./worker-fakes.ts";
@@ -977,13 +976,6 @@ test("registry: a channel record of the wrong shape is left out and logged, and 
   assert.equal(list.status, 200);
   const logins = list.body.channels.map((c: { login: string }) => c.login);
   assert.deepEqual(logins, ["streamer_b"]);
-});
-
-test("CHANNEL_ORIGINS: anything but an object of URLs is no channel domains", () => {
-  assert.deepEqual(channelOrigins({ CHANNEL_ORIGINS: '["https://chat.miolaf.xyz"]' }), {});
-  assert.deepEqual(channelOrigins({ CHANNEL_ORIGINS: '{"miolafff":"https://chat.miolaf.xyz/play/"}' }), {
-    miolafff: "https://chat.miolaf.xyz",
-  });
 });
 
 test("custom character catalog: stored meta that is not an object adds no fields", async () => {

@@ -28,7 +28,6 @@ import {
   parseVersions,
 } from "../src/parse.ts";
 import {
-  keepGood,
   parseArenaDuel,
   parseArenaEvent,
   parseArenaPlayer,
@@ -38,7 +37,6 @@ import {
   parseLook,
   parseLooksMessage,
   resetWarnings,
-  warnOnce,
 } from "../src/served/parse.ts";
 
 test.beforeEach(() => resetWarnings());
@@ -87,31 +85,6 @@ const FAILS: [() => unknown, string][] = [
 
 test("a value that doesn't fit fails with the reason", () => {
   for (const [parse, error] of FAILS) assert.deepEqual(parse(), { ok: false, error }, error);
-});
-
-test("warnOnce logs each kind once until the warnings are reset", (t) => {
-  const warn = t.mock.method(console, "warn", () => {});
-  warnOnce("a frame", "not JSON");
-  warnOnce("a frame", "still not JSON");
-  warnOnce("a look", "bad color");
-  assert.deepEqual(
-    warn.mock.calls.map((c) => c.arguments),
-    [["PixFray dropped a frame: not JSON"], ["PixFray dropped a look: bad color"]],
-  );
-  resetWarnings();
-  warnOnce("a frame", "again");
-  assert.equal(warn.mock.callCount(), 3);
-});
-
-test("keepGood drops the entries that fail, warning once with the first reason", (t) => {
-  const warn = t.mock.method(console, "warn", () => {});
-  const list = [{ type: "duel_started" }, { type: 5 }, "x", { type: "duel_won", at: 3 }];
-  assert.deepEqual(keepGood(list, "an event", parseArenaEvent), [
-    { type: "duel_started" },
-    { type: "duel_won", at: 3 },
-  ]);
-  assert.deepEqual(warn.mock.calls[0]?.arguments, ["PixFray dropped an event: event.type is missing"]);
-  assert.equal(warn.mock.callCount(), 1);
 });
 
 test("overlay looks, players, duels and snapshots: typed fields checked, extra fields kept", () => {

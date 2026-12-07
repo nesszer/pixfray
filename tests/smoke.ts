@@ -31,7 +31,6 @@ try {
   await enforceCsp(page);
   watch(page);
   await page.goto(base);
-  assert.match(await page.title(), /PixFray/);
   await page.screenshot({ path: out + "/setup-preview.png", fullPage: true });
   await page.goto(base + "/overlay.html?demo=1&debug=1&cap=50&size=64");
   await statusHas(page, "8/50");

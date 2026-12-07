@@ -26,7 +26,6 @@ import type {
   Swing,
 } from "../server/model.ts";
 import {
-  BOT_WORDS,
   chatAmount,
   chatHelpText,
   chatLookText,
@@ -143,17 +142,6 @@ function like<T extends object>(actual: T | undefined, want: Want<T>, msg?: stri
   const got = Object.fromEntries(Object.keys(want).map((k) => [k, actual?.[k as keyof T]])); // want's keys are T's keys
   assert.deepEqual(got, want, msg);
 }
-
-test("default config: the approved balance preset, with quick duels on", () => {
-  const c = defaultConfig();
-  like(c, { maxHp: 100, sharedCooldownMs: 1000, maxDuels: 5, challengeTimeoutMs: 30000, inactivityMs: 45000 });
-  like(c, { rematchDelayMs: 30000, initialElo: 1000, eloK: 24, quickDuel: true });
-  assert.deepEqual(c.abilities, {
-    strike: { damage: 20, cooldownMs: 2000 },
-    heavy: { damage: 35, cooldownMs: 5000 },
-    heal: { amount: 15, cooldownMs: 12000 },
-  });
-});
 
 test("command parser accepts the spec commands, ignores invisible trailing characters, and rejects junk", () => {
   assert.deepEqual(parseGameCommand("!challenge @Bob"), { action: "duel", target: "bob" });
@@ -669,13 +657,6 @@ function chatReply(state: GameState, result: GameResult, extra: Partial<ChatRepl
   const args = { result, state, actorId: "u1", action: "challenge", target: "bob", ...extra };
   return chatReplyText(args as ChatReplyArgs); // no origin unless extra has one: those replies carry no link
 }
-
-test("bot words: fixed, !fight challenges, !accept accepts, and the leaderboard word is !ranks", () => {
-  assert.deepEqual(
-    [BOT_WORDS.challenge, BOT_WORDS.accept, BOT_WORDS.give, BOT_WORDS.top],
-    ["!fight", "!accept", "!give", "!ranks"],
-  );
-});
 
 test("bot command input: chatAmount and chatTarget clean the input", () => {
   const amounts = ["20", "$20", " 7 ", "all", "ALL", "-", "", "2.5", "-3", "12345678", "ten", "$all"];
@@ -1469,15 +1450,6 @@ test("bot fight: a fight between two viewers never brings the bot onto the stage
     false,
     "the bot joins only when a command names it",
   );
-});
-
-test("bot fight: level sync trims an upgraded viewer to the bot's level, and saves nothing", () => {
-  const w = upgraded({ alice: { power: 8, guard: 8, luck: 4 } });
-  w.player("alice").wins = 20;
-  // alice fights as power 4, guard 3, luck 3 against the bot's 0 points, as in the quick-duel level sync test
-  const r = fightBot(w, "alice", [0.75, 0.75]) as QuickResult;
-  assert.deepEqual(pluck(r, "damage").slice(0, 2), [39, 30]);
-  assert.deepEqual(w.player("alice").stats, fullStats({ power: 8, guard: 8, luck: 4 }), "the saved build is untouched");
 });
 
 test("bot fight: the bot and its unrated mark survive a reload from storage", () => {

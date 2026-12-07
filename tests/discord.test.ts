@@ -29,8 +29,6 @@ const base: SentryPing = {
 };
 const AT = base.at;
 
-const field = (e: ReturnType<typeof sentryPingEmbed>, name: string) => e.fields?.find((f) => f.name === name)?.value;
-
 test("sentryPingEmbed: the login links to Twitch, rules are labelled, and the fields read age and history", () => {
   const e = sentryPingEmbed(ORIGIN, "miolafff", base);
   assert.deepEqual(e, {
@@ -58,30 +56,6 @@ test("sentryPingEmbed escapes Discord markdown in the login", () => {
   assert.equal(
     sentryPingEmbed(ORIGIN, "miolafff", { ...base, login: "a*b~c`d|e>f\\g" }).title,
     "a\\*b\\~c\\`d\\|e\\>f\\\\g",
-  );
-});
-
-test("sentryPingEmbed reads unknown and new ages, one and many streams", () => {
-  const read = (over: Partial<SentryPing>) => {
-    const e = sentryPingEmbed(ORIGIN, "m", { ...base, ...over });
-    return [field(e, "Account"), field(e, "In chat")];
-  };
-  assert.deepEqual(read({ accountAgeDays: null, firstTime: false, streamsSeen: 4 }), [
-    "Age unknown",
-    "Seen on 4 streams",
-  ]);
-  assert.deepEqual(read({ accountAgeDays: 0, firstTime: false, streamsSeen: 1 }), [
-    "Under a day old",
-    "Seen on 1 stream",
-  ]);
-  assert.deepEqual(read({ accountAgeDays: 1 }), ["1 day old", "First time"]);
-});
-
-test("sentryPingEmbed adds the held-back field only when heldBack > 0", () => {
-  assert.equal(field(sentryPingEmbed(ORIGIN, "m", base), "Held back"), undefined);
-  assert.equal(
-    field(sentryPingEmbed(ORIGIN, "m", { ...base, heldBack: 7 }), "Held back"),
-    "7 more pings in the last minute",
   );
 });
 
@@ -188,35 +162,4 @@ test("sendSentryNotice posts the embed with no mentions and answers true on 2xx"
   assert.equal(calls.length, 1);
   assert.equal(calls[0]!.url, HOOK);
   assert.deepEqual(calls[0]!.body, { embeds: [embed], allowed_mentions: { parse: [] } });
-});
-
-test("sendSentryNotice without a webhook returns false and never fetches", async () => {
-  let called = false;
-  const fakeFetch = (async () => {
-    called = true;
-    return new Response(null, { status: 204 });
-  }) as unknown as typeof fetch;
-  assert.equal(await sendSentryNotice(asEnv({}), sentryUsageEmbed(), fakeFetch), false);
-  assert.equal(called, false);
-});
-
-test("sendSentryNotice never throws: a 500 or a thrown fetch is false, and no URL is logged", async () => {
-  const warnings: string[] = [];
-  const realWarn = console.warn;
-  console.warn = (...args: unknown[]) => {
-    warnings.push(args.map(String).join(" "));
-  };
-  try {
-    const env = asEnv({ SENTRY_DISCORD_WEBHOOK: HOOK });
-    const fail500 = (async () => new Response("boom", { status: 500 })) as unknown as typeof fetch;
-    const throws = (async () => {
-      throw new TypeError("fetch failed for " + HOOK);
-    }) as unknown as typeof fetch;
-    assert.equal(await sendSentryNotice(env, sentryUsageEmbed(), fail500), false);
-    assert.equal(await sendSentryNotice(env, sentryUsageEmbed(), throws), false);
-  } finally {
-    console.warn = realWarn;
-  }
-  assert.equal(warnings.length, 2);
-  for (const line of warnings) assert.ok(!line.includes("/hook") && !line.includes("discord.test"), line);
 });

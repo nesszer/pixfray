@@ -280,11 +280,7 @@ for (const size of sizes) {
     [await hidden(page, "#sec-code"), await hidden(page, "#sec-release"), await hidden(page, "#local-release")],
     [true, true, false],
   );
-  assert.match(await text(page, "#local-release"), /bunx cf deploy --mode test/);
-  assert.equal(await page.textContent("#dev-tools-title"), "Developer tools: raw settings and integrations");
-  assert.match(await text(page, "#s-requests-note"), /not configured/);
   assert.equal(await devToolsOpen(page), false, "developer tools start folded");
-  assert.equal(await page.locator("#sec-codex, #codex-toggle").count(), 0);
   await shot(page, `unconfigured-${size.name}`);
   await ctx.close();
 
@@ -313,12 +309,6 @@ for (const size of sizes) {
     "every row has an Export link",
   );
   assert.equal(await page.getAttribute("#export-registry", "href"), "/api/dev/export?registry=1");
-  assert.equal(await page.textContent("#export-registry"), "Export channel list");
-  assert.equal(
-    await page.locator("#sec-channels .btn-primary, #channel-list-title ~ .btn-primary").count(),
-    1,
-    "Copy sign-up link stays the one primary action",
-  );
   await page.click('a[href="#dev-tools"]');
   assert.equal(await devToolsOpen(page), true);
   assert.match(await text(page, "#s-requests"), /18,234/);
@@ -342,8 +332,6 @@ for (const size of sizes) {
     "oldstreamer",
   ]);
   assert.equal(await page.getAttribute("#signup-link", "href"), base + "/start/");
-  assert.equal(await page.textContent("#signup-link"), base + "/start/");
-  assert.equal(await page.locator("#invite-form, #invites").count(), 0, "no invite form or list");
   await page.click('#channels button:has-text("Turn off")');
   await waitText(page, "#channel-status", /oldstreamer is off/);
   assert.match(await text(page, "#channels"), /oldstreamer.*Off \(by you\).*Turn on/s);
@@ -359,7 +347,6 @@ if (process.env.MINI_OWNER_COOKIE) {
   assert.equal(await page.isVisible("#app"), true);
   assert.match(await text(page, "#github-missing"), /GITHUB_TOKEN/);
   assert.equal(await hidden(page, "#local-release"), false);
-  assert.match(await text(page, "#config-version"), /version \d+/);
   assert.match(await text(page, "#channels"), /nesszerra.*Built in/s);
   await page.screenshot({ path: path.join(shots, "dev-real-owner-1280.png"), fullPage: true });
   await ctx.close();

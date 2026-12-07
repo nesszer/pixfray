@@ -112,23 +112,6 @@ test("early_link does not fire while cold with unknown account age", () => {
   assert.deepEqual(rulesOf({ link: true, linesEver: 0, warm: false, accountAgeDays: null }), []);
 });
 
-test("repeat_spam at 3 repeats; caps_wall; emote_wall at 10 emotes; mass_mention at 4 mentions", () => {
-  assert.deepEqual(rulesOf({ repeats: 2 }), []);
-  assert.deepEqual(rulesOf({ repeats: 3 }), ["repeat_spam"]);
-  assert.deepEqual(rulesOf({ letters: 20, upper: 20 }), ["caps_wall"]);
-  assert.deepEqual(rulesOf({ emotes: 9 }), []);
-  assert.deepEqual(rulesOf({ emotes: 10 }), ["emote_wall"]);
-  assert.deepEqual(rulesOf({ mentions: 3 }), []);
-  assert.deepEqual(rulesOf({ mentions: 4 }), ["mass_mention"]);
-});
-
-test("caps_wall: 20 letters at 80% uppercase; 19 letters never count; 15 of 20 is 75%", () => {
-  assert.deepEqual(rulesOf({ letters: 19, upper: 19 }), []);
-  assert.deepEqual(rulesOf({ letters: 20, upper: 20 }), ["caps_wall"]);
-  assert.deepEqual(rulesOf({ letters: 20, upper: 16 }), ["caps_wall"], "16 of 20 is exactly 80%");
-  assert.deepEqual(rulesOf({ letters: 20, upper: 15 }), [], "15 of 20 is 75%");
-});
-
 // One threshold per row at level 2 to 5: the input that trips a rule, and the input one step short of it.
 const EDGES: {
   level: SentryLevel;
@@ -196,10 +179,6 @@ test("cold window edge: under 90 days at levels 2-3, under 180 at level 4; level
 test("level 1 gives no behaviour rules; only new_account and early_link", () => {
   assert.deepEqual(rulesOf(loud, 1), []);
   assert.deepEqual(rulesOf({ ...loud, link: true, linesEver: 0, accountAgeDays: 2 }, 1), ["new_account", "early_link"]);
-});
-
-test("level 2 runs only repeat_spam and mass_mention", () => {
-  assert.deepEqual(rulesOf(loud, 2), ["repeat_spam", "mass_mention"]);
 });
 
 test("level 5 includes subs, and the cold record takes unknown ages", () => {

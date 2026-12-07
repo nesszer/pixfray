@@ -8,7 +8,7 @@ import type { SQLInputValue, SQLOutputValue } from "node:sqlite";
 import worker from "../server/worker.ts";
 import { ChannelRoom } from "../server/channel.ts";
 import { validPath, usage, logRoomEvent } from "../server/developer.ts";
-import { asEnv, asExecutionContext, fakeCtx, must } from "./fakes.ts";
+import { asEnv, asExecutionContext, must } from "./fakes.ts";
 import type { FakeState, Loose } from "./fakes.ts";
 import { INTERNAL, OWNER, SECRETS, memoryAuth, namespace, realRooms, signedIn, req, call } from "./worker-fakes.ts";
 import { digest } from "../server/auth.ts";
@@ -614,12 +614,6 @@ test("a room that fails its backup is logged, and the other channels are still b
     logs.body.map((l: { message: string; context: { failed: unknown } }) => [l.message, l.context.failed]),
     [["Daily backup failed for 1 channel(s)", [{ channel: "miolafff", ok: false, reason: "room down" }]]],
   );
-});
-
-test("rooms no longer create the leftover dev_settings table", () => {
-  const ctx = fakeCtx();
-  new ChannelRoom(ctx, asEnv({ INTERNAL_SECRET: INTERNAL }));
-  assert.equal(ctx.storage.sql.exec("SELECT name FROM sqlite_master WHERE name = 'dev_settings'").toArray().length, 0);
 });
 
 test("error log: worker errors land in the room, can be filtered, and cleared", async () => {

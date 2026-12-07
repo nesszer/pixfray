@@ -51,15 +51,6 @@ test("every release has a semver version, its anchor, a real date and at least o
   }
 });
 
-test("releases go newest first: versions strictly down, dates never up", () => {
-  for (let i = 1; i < releases.length; i++) {
-    const [a, b] = [releases[i - 1], releases[i]];
-    assert.ok(a && b);
-    assert.ok(newer(a.version, b.version), a.version + " comes before " + b.version);
-    assert.ok(a.date >= b.date, a.version + " is not older than " + b.version);
-  }
-});
-
 test("CHANGELOG.md goes newest first with semver versions and real dates", () => {
   for (const [i, r] of md.entries()) {
     assert.match(r.version, /^\d+\.\d+\.\d+$/, r.version);

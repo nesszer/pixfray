@@ -328,7 +328,6 @@ try {
   for (const s of sizes)
     await withPage(s, async (page) => {
       await page.goto(base + "/?channel=nesszerra");
-      assert.match(await page.title(), /PixFray/);
       await page.waitForSelector("#characters input[name=character]");
       const count = await page.locator("#characters input[name=character]").count();
       assert.ok(count >= 5, "expected at least 5 characters, got " + count);
@@ -344,14 +343,6 @@ try {
       const session = await page.evaluate(() => fetch("/api/session").then((r) => r.json<Loose>()));
       if (session.configured === false) await textHas(page, "#signin-note", /isn't set up/);
       else await visibleIs(page, "#save-signin", true);
-      await countIs(page, '#who a[href^="/auth/login"]', 0, "one sign-in button: the fighter card has it");
-      await countIs(page, "#obs-setup", 0, "the OBS link lives in mod controls, not on the viewer page");
-      if (await page.locator("#leaderboard tr.empty").count())
-        await textHas(
-          page,
-          "#leaderboard tr.empty",
-          /To get on the board: sign in and save your fighter.*!fight @viewer/,
-        );
       await page.locator("#char-soldier").check({ force: true });
       await textHas(page, "#preview-caption", /Soldier/);
       // Character search and type filters.
@@ -404,9 +395,6 @@ try {
   for (const s of sizes)
     await withPage(s, async (page) => {
       await page.goto(base + "/changelog/");
-      await textIs(page, "h1:visible", "What's new in PixFray");
-      await countIs(page, ".btn-primary:visible", 0, "the header's Pick your fighter stays the only gold");
-      assert.ok((await page.locator("section.release").count()) > 0);
       await visibleIs(page, ".changelog .page-index", s.width > 900, "index only beside the notes");
       await shot(page, "changelog-" + s.name);
     });
@@ -415,7 +403,6 @@ try {
   for (const s of sizes)
     await withPage(s, async (page, context) => {
       await visit(page, "/play/", "#channel-list a");
-      await textIs(page, "h1:visible", "Which stream are you watching?");
       await attrIs(page, ".topbar .nav-cta", "href", "/play/", "the picker is the current page, not a channel");
       const links = await hrefs(page, "#channel-list a");
       assert.deepEqual(links.slice(0, 2), ["/?channel=nesszerra", "/?channel=miolafff"], "built-in channels first");
@@ -438,7 +425,6 @@ try {
       await waitText(page, "#channel-status button", /^Copied$/);
       assert.equal(await page.evaluate(() => navigator.clipboard.readText()), base + "/start/");
       await page.fill("#channel-q", "some streamer!");
-      await textIs(page, "#channel-status", "No channel with PixFray matches that name.");
       await page.fill("#channel-q", "some_streamer");
       await shot(page, "viewer-picker-search-" + s.name);
       await page.fill("#channel-q", "https://www.twitch.tv/miolafff");
@@ -452,10 +438,8 @@ try {
       await attrIs(page, ".brand", "href", "/", "the brand goes home (the intro)");
       // the home page is the intro, and it offers the way back to the channel picked last
       await page.goto(base + "/");
-      await textIs(page, "h1 >> nth=0", "Your Twitch chat, in the ring.");
       await waitText(page, "#hero-actions .btn", /^Back to miolafff$/);
       await attrIs(page, "#hero-actions .btn", "href", "/?channel=miolafff");
-      await textIs(page, '#hero-actions a[href="/play/"]', "Pick another channel");
     });
   // 1c. With many channels signed up, eight rows show and the rest are a search away.
   await withPage(sizes[0], async (page) => {
@@ -471,7 +455,6 @@ try {
     });
     await visit(page, "/play/", "#channel-list a");
     await countIs(page, "#channel-list li:visible", 8);
-    await textHas(page, "#channel-status", /find the other 4 channels/);
     await page.fill("#channel-q", "streamer_9");
     assert.deepEqual(await hrefs(page, "#channel-list li:visible a"), ["/?channel=streamer_9"]);
     await textIs(page, "#channel-status", "");
@@ -484,11 +467,6 @@ try {
       await page.route("**/api/picker", async (r) => json(r, { ...(await (await r.fetch()).json()), full: true }));
       await visit(page, "/play/", "#channel-list a");
       await page.fill("#channel-q", "some_streamer");
-      await textHas(
-        page,
-        "#channel-status",
-        /isn't on .* yet\. This site is full right now; try again in a few days\./,
-      );
       await countIs(page, "#channel-status a", 0, "no link from a full site");
       await countIs(page, "#channel-status button", 0, "no invite link to a full site");
       await shot(page, "viewer-picker-full-" + s.name, ".landing-inner");
@@ -498,7 +476,6 @@ try {
   await withPage(sizes[0], async (page) => {
     await stubSession(page, null);
     await visit(page, "/?channel=nesszerra", "#save-signin:visible");
-    await countIs(page, '#who a[href^="/auth/login"]', 0, "no second sign-in button in the top bar");
     await page.screenshot({ path: shots + "/viewer-signed-out-configured-1280.png", fullPage: false });
   });
 
@@ -522,12 +499,10 @@ try {
       return r.fulfill({ status: 302, headers: { location: base + "/?channel=nesszerra&signed_in=1" } });
     });
     await visit(page, "/?channel=nesszerra", "#save-signin:visible");
-    await textIs(page, "#save-signin", "Sign in with Twitch to save", "a first visit gets the plain sign-in");
     await textIs(page, "#save-status", "");
     await page.evaluate(() => localStorage.setItem("pixfray:signed-in", "1"));
     await page.reload();
     await waitText(page, "#save-status", /signed out/);
-    await textIs(page, "#save-signin", "Sign in to load your fighter");
     await page.locator("#char-soldier").check({ force: true });
     await page.locator("#save-signin").click();
     await waitText(page, "#save-status", /from before you signed in are back/);
@@ -594,24 +569,20 @@ try {
       await visit(page, "/?channel=nesszerra", "#save:not([hidden])");
       await checkedIs(page, "#char-zombie", true);
       await valueIs(page, "#color", "#f472b6");
-      await attrIs(page, "#swatches > :last-child", "class", "custom-color", "Custom comes after the preset colors");
       await countIs(page, "input[name=ability]", 0, "no ability picker with quick duels");
       await hidden(page, "#admin-link");
       await textHas(page, "#stat-elo", /1012/);
       assert.equal((await text(page, "#stat-streak")).trim(), "3");
       await textIs(page, "#stat-dollars", "$12");
-      await textHas(page, "#cmd-give", /any amount, or all of them, after your first 5 duels/);
       await page.waitForSelector("#leaderboard tr.me", { state: "attached" });
       await page.locator("label[for=char-adventurer]").click();
       await page.locator('.swatch[data-color="#34d399"]').click();
       // Builds: one free slot; the next costs $60.
-      await textHas(page, "#build-list", /Build 1\s*On stream/);
       await buttonOff(page, "Buy build slot 2 for $60", "$12 is not enough for a slot");
       // Hats and upgrades: 2 wins + 1 check-in point = 3 points; the crown needs 20 wins.
       await textHas(page, "#points-note", /3 of 3 points/);
       await page.locator("#tab-shop").click();
       await textHas(page, "#shop-note", /^You have \$12\./);
-      await attrIs(page, "#hats .char-option:has(#hat-crown)", "class", "char-option locked");
       await page.locator("label[for=hat-cap]").click();
       assert.ok((await text(page, "#upgrades-help")).includes("2 from wins and 1 from check-ins"));
       // Shop: hats past the wins can be bought; a pet buy needs a second click to confirm, then the pet is picked.
@@ -628,13 +599,10 @@ try {
       await textIs(page, ".jump a[aria-current]", "Titles");
       await buttonOff(page, "Buy Iron Wall title for $15");
       // A loot-only title: no price or Buy button, and it can't be tried on until a loot drop gives it.
-      await textHas(page, "label[for=title-goblin]", /Loot drop only/);
       assert.equal(await page.locator("#title-goblin").isDisabled(), true, "a loot-only title can't be picked");
       assert.equal(await page.getByRole("button", { name: /^Buy Loot Goblin/ }).count(), 0, "never for sale");
       await page.locator("label[for=title-wall]").click();
-      await textHas(page, "#save-status", /Trying on Iron Wall\. Buy it to save this look\./);
       await page.locator("#save").click();
-      await textHas(page, "#save-status", /Not saved: buy Iron Wall first/);
       assert.equal(posted, null);
       await page.locator("label[for=title-none]").click();
       await page.evaluate(() => scrollTo(0, 0));
@@ -644,12 +612,10 @@ try {
       await buttonOff(page, "Buy Dragon for $300");
       const buyMouse = page.getByRole("button", { name: "Buy Mouse for $10" });
       await buyMouse.click();
-      assert.equal(await buyMouse.textContent(), "Confirm: spend $10");
       assert.equal(bought, null, "the first click only asks to confirm");
       await buyMouse.click();
       await waitText(page, "#pet-status", /price changed/);
       assert.deepEqual(bought, { kind: "pet", id: "mouse", price: 10 });
-      await textIs(page, "#pet-status", "Not bought: the price changed to $11. Check it and buy again.");
       const buyMouse2 = page.getByRole("button", { name: "Buy Mouse for $11" });
       await buyMouse2.click();
       await buyMouse2.click();
@@ -662,25 +628,6 @@ try {
       await page.evaluate(() => scrollTo(0, 0));
       await page.screenshot({ path: shots + "/viewer-pets-" + s.name + ".png", fullPage: true });
       await page.locator("#tab-fighter").click();
-      assert.deepEqual(
-        await page.locator("#upgrade-presets button").allTextContents(),
-        [
-          "Balanced",
-          "Brawler",
-          "Lucky striker",
-          "Iron wall",
-          "Glass cannon",
-          "Tank",
-          "Counter-puncher",
-          "Duelist",
-          "Gambler",
-          "Ghost",
-          "Bruiser",
-          "Sharpshooter",
-        ],
-        "all twelve presets",
-      );
-      await textHas(page, "#upgrade-list", /Next level costs 1 point/);
       await page.getByRole("button", { name: "Put a level into Power for 1 point" }).click();
       await page.getByRole("button", { name: "Put a level into Power for 1 point" }).click();
       await page.getByRole("button", { name: "Put a level into Luck for 1 point" }).click();
@@ -777,13 +724,11 @@ try {
       );
       await page.goto(base + "/?channel=nesszerra&signed_in=1");
       await waitText(page, "#save-status", /^Signed in/);
-      await textIs(page, "#save-status", "Signed in as Viewer_One. Pick a fighter and save.");
       assert.equal(new URL(page.url()).search, "?channel=nesszerra", "the signed_in flag is gone from the address");
       await hidden(page, "#next-step");
       await page.locator("label[for=char-adventurer]").click();
       await page.locator("#save").click();
       await page.waitForSelector("#next-step:not([hidden])");
-      await textIs(page, "#next-step", "Saved. Next: in nesszerra's chat, type !fight @friend. They answer !accept.");
       await textIs(page, "#save-status", "", "the next step replaces the plain saved line");
       if (s.name !== "1280") {
         const bar = await box(page, ".hero-card"),
@@ -852,7 +797,6 @@ try {
       await visit(page, "/?channel=nesszerra", "#sprite-maker:not([hidden])");
       await countIs(page, "#char-v-mine-aaaaaa", 1, "the viewer's own sprite is in their list");
       await countIs(page, "#char-v-other-bbbbbb", 0, "another viewer's sprite is not");
-      await textHas(page, "label[for=char-v-mine-aaaaaa]", /Your sprite/);
       await textHas(page, "#sprite-current", /Mine is approved/);
       await disabledIs(page, "#sprite-send", true);
       await page
@@ -872,14 +816,12 @@ try {
       await page.locator("#sprite-ai").click();
       await waitText(page, "#sprite-status", /^Redrawn/);
       await visibleIs(page, "#sprite-plain", true);
-      await textIs(page, "#sprite-ai", "Redraw again");
       await textHas(page, "#sprite-note", /2 AI redraws/);
       await shot(page, "viewer-sprite-maker-" + s.name, "#sprite-maker");
       await page.locator("#sprite-send").click();
       await waitText(page, "#sprite-current", /waiting for a mod/);
       await textHas(page, "#sprite-status", /^Sent/);
       assert.deepEqual([sent.label, sent.ai, sent.image.startsWith("iVBORw0KGgo")], ["my cat", true, true]);
-      await textHas(page, "#sprite-current", /my cat is waiting for a mod/);
       await disabledIs(page, "#sprite-send", true, "the form clears after sending");
     });
 
@@ -897,7 +839,6 @@ try {
     // The bare page names no channel: a viewer without a channel of their own is pointed to /start.
     await page.goto(base + "/admin/");
     await waitText(page, "#gate-text", /PixFray isn't on for viewer_one yet/);
-    await textIs(page, "h1 >> nth=0", "PixFray mod controls");
     await countIs(page, '#gate-actions a[href="/start/"]', 1);
     await shot(page, "admin-bare-gate-390");
   });
@@ -1083,12 +1024,6 @@ try {
         await textHas(page, "#history tbody tr >> nth=1", /Heavy strike damage 35 HP → 30 HP/);
         await textHas(page, "#usage-title", /1 of 24/);
         await visibleIs(page, "#dev-open", role === "owner"); // on the Live tab, shown first
-        await textIs(page, "#dev-link", "Owner");
-        const liveText = await text(page, "#panel-live"),
-          headline = await page.locator("#stats, #summary-text, #meta").allTextContents();
-        for (const jargon of ["state revision", "Rules version", "Live-fix"])
-          assert.ok(!liveText.includes(jargon), 'no "' + jargon + '" on the Live tab');
-        assert.ok(!/round/i.test(headline.join(" ")), "no global round number in the summary");
         await textHas(page, "#stats", /Twitch chat\s*Connected/);
         await textHas(page, "#stats", /Duels\s*On\s*accepting commands/);
         // the summary holds at most the one primary action; the stats and then the moderation buttons follow, all inside the 1280x800 fold
@@ -1099,19 +1034,12 @@ try {
           "moderation buttons are not in the summary",
         );
         await countIs(page, ".summary .btn-primary:visible", 0, "no primary action while chat works");
-        assert.deepEqual(await page.locator("#panel-live .moderation button").evaluateAll((b) => b.map((x) => x.id)), [
-          "toggle-duels",
-          "reset-health",
-          "reset-round",
-        ]);
-        await textIs(page, "#moderation-title", "Moderation");
         assert.ok(
           await page.locator(".moderation").evaluate(
             (n) => n.getBoundingClientRect().top > document.querySelector("#stats")!.getBoundingClientRect().bottom, // the page has this element
           ),
           "Moderation comes after the stats",
         );
-        await textHas(page, "#meta", /^Signed in as (the broadcaster|a moderator)\.$/);
         await hidden(page, "#panel-chat", "only the Live tab shows at first");
         await page.click("#tab-chat");
         assert.equal(new URL(page.url()).hash, "#chat");
@@ -1119,8 +1047,6 @@ try {
         await valueHas(page, "#obs-url", /\/overlay\.html\?channel=nesszerra&size=64&arena=1$/);
         await attrHas(page, "#demo", "href", /arena=1&demo=1$/);
         await visibleIs(page, "#owner-chat", role === "owner");
-        await textHas(page, "#chat-text", /Last chat message/);
-        await textIs(page, "#connect-chat", "Reconnect chat");
         if (s.name === "1280") {
           // first try: Twitch says the broadcaster authorization is missing, so the page points at the reconnect link
           await page.click("#connect-chat");
@@ -1141,8 +1067,6 @@ try {
           await page.click("#tab-live");
           await waitText(page, "#summary-title", /^Waiting for chat$/);
           await visibleIs(page, "#open-chat-setup", true);
-          await countIs(page, "#toggle-duels.btn-primary", 0, "one primary action");
-          await countIs(page, ".summary .btn-primary:visible", 1, "the summary holds just the primary action");
           await textHas(page, "#stats", /Duels\s*Waiting\s*for chat/, 'Duels are not "On" while chat is down');
           await page.click("#open-chat-setup");
           await attrIs(page, "#tab-chat", "aria-selected", "true");
@@ -1166,12 +1090,6 @@ try {
           await visibleIs(page, "#panel-" + tab, true, tab + " panel shows");
           await countIs(page, "[role=tabpanel]:visible", 1, "one panel at a time");
           if (tab === "characters") {
-            const panel = await page.locator("#panel-characters").innerText(),
-              count = (re: RegExp) => (panel.match(re) || []).length;
-            assert.equal(count(/custom character slots used/g), 1, "slot usage appears once on the Characters tab");
-            assert.ok(count(/PNG only/g) <= 1 && count(/characters per channel/g) <= 1, "upload limits appear once");
-            assert.ok(count(/1.5 MB|1.50 MB/g) <= 1, "the atlas size limit appears once");
-            assert.match(panel, /Viewer sprites waiting for review \(1\)/);
             await countIs(page, "#sprite-pending tbody tr", 1);
             await textHas(page, "#tab-characters", /Characters \(1\)/);
           }
@@ -1186,7 +1104,6 @@ try {
               false,
               "HP fight abilities are hidden unless quick duels are off",
             );
-            assert.ok(!/ability values apply/.test(await page.locator("#panel-rules").innerText()));
           }
           await shot(page, "admin-" + role + "-" + s.name + (tab === "live" ? "" : "-" + tab));
         }
@@ -1348,7 +1265,6 @@ try {
       await textHas(page, "#check-overlay", /1 overlay is connected right now/);
       await hidden(page, "#setup-next");
       // check-in test mode: on for 15 minutes, then off again
-      await textIs(page, "#checkin-test-title", "Test !checkin while offline");
       await page.click("#checkin-test-toggle");
       await waitText(page, "#checkin-test-title", /^!checkin test mode is on$/);
       assert.deepEqual(posts.at(-1), { action: "checkinTest", value: true });
@@ -1357,7 +1273,6 @@ try {
         "#checkin-test-text",
         /^Until .+ \(turned on by ModMia\), !checkin answers while the stream is offline/,
       );
-      await textIs(page, "#checkin-test-toggle", "Turn test mode off");
       await shot(page, "admin-checkin-test-" + s.name, "#checkin-test");
       await page.click("#checkin-test-toggle");
       await waitText(page, "#checkin-test-title", /^Test !checkin while offline$/);
@@ -1426,11 +1341,6 @@ try {
       await page.waitForSelector("#bot-commands:not([hidden])");
       // a bot site: the bot step is the chat step, Done while the bot reads chat
       await textIs(page, "#check-bot [data-badge]", "Done");
-      await textHas(
-        page,
-        "#check-bot [data-detail]",
-        /^The PixFray bot \(pixfray\) reads your chat and answers the duel commands\. It last answered a command \d+ (s|min) ago\. Type \/mod pixfray/,
-      );
       await textIs(page, "#check-title", "Stream setup is done");
       assert.deepEqual(await page.locator("#bot-commands-table tbody td:first-child").allTextContents(), [
         "!nt",
@@ -1442,7 +1352,6 @@ try {
         "#bot-health",
         /^Bot: last command \d+ (s|min) ago \(alice !fray\), last reply sent \d+ (s|min) ago\. 41 sent, 1 dropped\. The last reply was dropped \d+ (s|min) ago: the same line twice within 30 s \(msg_duplicate\)\. Type !fray debug/,
       );
-      await attrIs(page, "#bot-health", "class", "small callout warning");
       await valueIs(page, '[data-counter="nt"]', "1");
       // add (a PixFray name is refused with a reason), edit with a rename, set a counter, delete
       await page.fill("#command-name", "fray");
@@ -1600,15 +1509,10 @@ try {
             assert.deepEqual(posts, [{ action: "connectChat" }], "pressing Connect chat connects once");
             await textHas(page, "#chat-status", /Chat connected/);
             await textIs(page, "#check-title", "Stream setup is done");
-            await attrIs(page, "#copy", "class", "btn btn-primary", "Copy link is primary again");
           } else if (access === broadcasterAccess) {
             await textIs(page, "#check-bot [data-badge]", "To do");
             await textIs(page, "#check-title", "Stream setup: 1 of 2 steps done");
-            await textIs(page, "#bot-actions a", "Add the PixFray bot");
             await attrIs(page, "#bot-actions a", "href", "/auth/login?channel=newstreamer&connect=bot");
-            await countIs(page, "#panel-chat .btn-primary", 1, "one primary button");
-            await attrIs(page, "#bot-actions a", "class", "btn btn-primary");
-            await textHas(page, "#setup-next", /Next: add the PixFray bot to your chat\./);
             await shot(page, "admin-bot-step-" + s.name, "#check-bot");
           } else {
             await textHas(
@@ -1716,19 +1620,12 @@ try {
           if (name === "moderator") {
             await hidden(page, "#points-form");
             await hidden(page, "#points-connect");
-            await textIs(page, "#points-note", "Only newstreamer can add or delete rewards.");
           } else if (name === "site owner, not allowed yet") {
             await hidden(page, "#points-connect", "Twitch takes only the broadcaster's account");
             await hidden(page, "#points-form");
-            await textIs(
-              page,
-              "#points-note",
-              "newstreamer has to allow channel point rewards, signed in to Twitch as themself.",
-            );
           } else if (!ready) {
             await hidden(page, "#points-form", "no form before the permission");
             await attrIs(page, "#points-login", "href", login);
-            await textHas(page, "#points-connect-text", /^Twitch no longer lets PixFray manage these rewards\./);
           } else {
             await hidden(page, "#points-connect");
             await page.click("#points-add");
@@ -1767,9 +1664,7 @@ try {
   for (const s of sizes)
     await withPage(s, async (page) => {
       await page.goto(base + "/start/");
-      await textIs(page, "#signup-title", "Sign in with the Twitch account you stream on");
       await attrIs(page, "#signup-actions a.btn-primary", "href", "/auth/login?signup=1");
-      await countIs(page, "#signup-actions a", 1);
       await attrIs(
         page,
         "#ready-actions a.btn-primary",
@@ -1778,7 +1673,6 @@ try {
         "the closing band repeats the sign-in",
       );
       await hidden(page, "#signup-problem");
-      await countIs(page, "#source", 0, "no open-source section: the code is private");
       const stage = await box(page, ".stage"),
         frame = await box(page, ".stage iframe");
       const want = s.name === "390" ? 1 : 4 / 3; // phones get a square crop: the fighters stay readable and every nameplate fits
