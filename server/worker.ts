@@ -375,9 +375,9 @@ async function sentryRoute(
   const r = await roomFetch(null, env, channel, "/sentry/forget", postJson(data));
   return json(await r.json(), r.status);
 }
-// Dev-token routes (/api/devtools/<channel>/<action>), the test site's scripts only: save a profile for any account
-// (test bots, an alt), or feed one chat line through the room as if Twitch had delivered it. The room repeats the
-// DEV_TOOLS_TOKEN check.
+// Dev-token routes (/api/devtools/<channel>/<action>), the test site's scripts only: save a profile for any test account,
+// or feed one fake chat line through the room (the bot's reply comes back in the JSON; nothing is posted to Twitch). The
+// room repeats the DEV_TOOLS_TOKEN check.
 async function devtoolsRoute(request: Request, env: Env, path: string, dev: boolean): Promise<Response> {
   // both groups are required in the pattern, so a match has them
   const m = /^\/api\/devtools\/([a-z0-9_]{1,25})\/(profile|chat|live|shop|style|export)$/.exec(path) as
@@ -445,7 +445,8 @@ async function devtoolsRoute(request: Request, env: Env, path: string, dev: bool
   }
   const text = account.value.text.slice(0, 500);
   if (!text.trim()) return json({ error: "text required" }, 400);
-  return room("/dev-chat", { userId, username, displayName, text });
+  if (data.mod !== undefined && typeof data.mod !== "boolean") return json({ error: "mod: true or false" }, 400);
+  return room("/dev-chat", { userId, username, displayName, text, mod: data.mod === true });
 }
 async function staticCatalog(env: Env, url: URL): Promise<CatalogEntry[]> {
   const r = await env.ASSETS.fetch(new Request(url.origin + "/assets/characters.json"));

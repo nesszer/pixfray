@@ -281,10 +281,13 @@ export function parseRoomEventsub(body: JsonObject): Parsed<RoomEventsub> {
   if (!event.ok) return bad(event.error);
   return ok({ ...body, subscription, event: event.value });
 }
-/** A test-site chat line (/dev-chat): parseDevAccount with userId and username required. */
-export function parseDevChat(body: JsonObject): Parsed<DevAccount> {
+/** A test-site chat line (/dev-chat): parseDevAccount with userId and username required; mod (optional) is a mod badge. */
+export type DevChat = DevAccount & { mod: boolean };
+export function parseDevChat(body: JsonObject): Parsed<DevChat> {
   if (typeof body.userId !== "string" || typeof body.username !== "string") return bad(INVALID_BODY);
-  return parseDevAccount(body);
+  if (body.mod !== undefined && typeof body.mod !== "boolean") return bad(INVALID_BODY);
+  const account = parseDevAccount(body);
+  return account.ok ? ok({ ...account.value, mod: body.mod === true }) : account;
 }
 export const parseRoomDevLive = parseDevLive;
 

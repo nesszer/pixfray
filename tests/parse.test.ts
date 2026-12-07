@@ -180,8 +180,8 @@ test("room route parsers: check-in test, bot-sent, dev chat", () => {
   ]);
   refuses(p.parseBotSent, "invalid_body", [{ results: {} }, {}]);
 
-  const line = { userId: "7", username: "bob", displayName: "Bob", text: "!fight" };
-  keeps(p.parseDevChat, [line]);
+  const line = { userId: "7", username: "bob", displayName: "Bob", text: "!fight", mod: false };
+  keeps(p.parseDevChat, [line, { ...line, mod: true }]);
   accepts(p.parseDevChat, [
     [
       { userId: "7", username: "bob", x: 1 },
@@ -190,6 +190,7 @@ test("room route parsers: check-in test, bot-sent, dev chat", () => {
   ]);
   refuses(p.parseDevChat, "invalid_body", [
     { ...line, text: 5 },
+    { ...line, mod: "yes" },
     { username: "bob", text: "hi" },
     { userId: "7", text: "hi" },
     {},

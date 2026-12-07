@@ -123,10 +123,9 @@ const ownerSessionOnly = (op: string): boolean => op === "code/save" || op === "
 // /api/admin/* gets 403 dev_token_not_allowed (docs/DEVTOOLS.md). Entries are "<method> <route> [<action>]": the
 // admin action, the settings action, or the rollback target. Repo reads, PRs and restores are left out on purpose.
 const DEV_TOKEN_ALLOWED = new Set([
-  "GET admin", // scripts/ops.ts stage-chat: waits until the test site's bot has chat
+  "GET admin", // the owner's local status checks: reads the test site's admin view
   "POST admin removePlayer", // scripts/devtools.ts clean
   "POST admin giftDollars", // scripts/devtools.ts gift
-  "POST dev/settings connectChat", // scripts/ops.ts stage-chat: the test site's bot takes the chat over
   "POST dev/rollback test", // tests/dev-api.test.ts: rolls the test site back (production needs the owner's session)
 ]);
 export function devTokenAllowed(method: string, route: string, action: unknown = ""): boolean {

@@ -608,7 +608,7 @@ test("dev token (test site only): only the ops the scripts use; everything else 
   const twitch: string[] = [];
   t.mock.method(globalThis, "fetch", async (url: string) => {
     twitch.push(String(url));
-    return new Response("{}", { status: 500 }); // Twitch down: the takeover gets as far as asking for an app token
+    return new Response("{}", { status: 500 }); // nothing here may reach Twitch (asserted below)
   });
   const f = environment();
   f.entries.set("owner:nesszerra", { id: "1" });
@@ -627,6 +627,7 @@ test("dev token (test site only): only the ops the scripts use; everything else 
     ["/api/dev/restore", { bookmark: "0000007b-0000b26e" }],
     ["/api/dev/settings", { action: "config", payload: { patch: { quickDuel: false } } }],
     ["/api/dev/settings", { action: "disconnectChat" }],
+    ["/api/dev/settings", { action: "connectChat", takeover: true }], // the test site never takes real chat over
     ["/api/dev/rollback", { target: "staging" }],
     ["/api/dev/channels", { action: "pause", login: "miolafff" }],
     ["/api/admin/nesszerra", { action: "resetAllRanks" }],
@@ -635,10 +636,8 @@ test("dev token (test site only): only the ops the scripts use; everything else 
   ] as const)
     assert.deepEqual(await refused(path, data), no, path + " " + JSON.stringify(data));
   assert.equal(f.forwarded.length, before, "nothing refused reached a room");
-  // The listed ones still work: the stage-chat takeover and wait, the gift, the bot cleanup.
-  const takeover = await refused("/api/dev/settings", { action: "connectChat", takeover: true });
-  assert.deepEqual(takeover, [502, "chat_error"], "stage-chat's takeover passes the list and the Origin check");
-  assert.deepEqual(twitch, ["https://id.twitch.tv/oauth2/token"]);
+  assert.deepEqual(twitch, [], "no Twitch call");
+  // The listed ones still work: the admin read, the gift, the bot cleanup.
   assert.equal(await dev(f, "/api/admin/nesszerra"), 200);
   assert.equal(
     await dev(f, "/api/admin/nesszerra", { action: "giftDollars", payload: { username: "a", amount: 5 } }),
@@ -696,6 +695,9 @@ test("dev token (test site only): the right token acts as the owner and can seed
   );
   assert.equal(await dev(f, "/api/devtools/miolafff/chat", { ...bot, text: "!fight" }), 200);
   assert.deepEqual([last().channel, last().path, last().body.text], ["miolafff", "/dev-chat", "!fight"]);
+  assert.equal(await dev(f, "/api/devtools/miolafff/chat", { ...bot, text: "!drop", mod: true }), 200);
+  assert.equal(last().body.mod, true, "a fake line may wear a mod badge");
+  assert.equal(await dev(f, "/api/devtools/miolafff/chat", { ...bot, text: "!drop", mod: "yes" }), 400);
   // Bots buy and bring pets through the same room calls as signed-in viewers.
   assert.equal(await dev(f, "/api/devtools/nesszerra/shop", { ...bot, kind: "pet", id: "fox" }), 200);
   assert.deepEqual([last().path, last().body], ["/shop", { userId: "testbot:a", kind: "pet", id: "fox" }]);
