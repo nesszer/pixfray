@@ -1036,6 +1036,13 @@ try {
         await valueHas(page, "#obs-url", /\/overlay\.html\?channel=nesszerra&size=64&arena=1$/);
         await attrHas(page, "#demo", "href", /arena=1&demo=1$/);
         await visibleIs(page, "#owner-chat", role === "owner");
+        // the server refuses a mod's removePlayer (broadcaster or owner only), so a mod gets no Remove button on the
+        // players or ranks rows; the owner does
+        assert.equal(
+          (await page.locator('[data-key^="remove:"], [data-key^="rank-remove:"]').count()) > 0,
+          role === "owner",
+          "Remove buttons for " + role,
+        );
         if (s.name === "1280") {
           // first try: Twitch says the broadcaster authorization is missing, so the page points at the reconnect link
           await page.click("#connect-chat");

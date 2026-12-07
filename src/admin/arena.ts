@@ -178,21 +178,25 @@ export function renderPlayers() {
   );
   fillTable("players", rows, 7, "Nobody is in the arena. Characters appear after a viewer's first chat message.");
 }
+// Deleting a fighter's profile is the broadcaster's or the owner's (server/room-economy.ts removePlayer), so a mod gets
+// no button.
 const removeButton = (p: AdminPlayer | LeaderRow, key: string) =>
-  button(
-    "Remove",
-    (b) =>
-      act(
-        "removePlayer",
-        { userId: p.userId },
-        {
-          button: b,
-          confirmText: "Remove " + who(p) + " from the arena and delete their saved profile?",
-          done: "Viewer removed.",
-        },
-      ),
-    { class: "btn btn-small btn-danger", "data-key": key + p.userId, "aria-label": "Remove " + who(p) },
-  );
+  !mayBroadcast()
+    ? ""
+    : button(
+        "Remove",
+        (b) =>
+          act(
+            "removePlayer",
+            { userId: p.userId },
+            {
+              button: b,
+              confirmText: "Remove " + who(p) + " from the arena and delete their saved profile?",
+              done: "Viewer removed.",
+            },
+          ),
+        { class: "btn btn-small btn-danger", "data-key": key + p.userId, "aria-label": "Remove " + who(p) },
+      );
 export function renderRanks() {
   const rows = S.leaderboard.map((p, i) =>
     row(
