@@ -132,15 +132,6 @@ branch's commits, copies them to `~/ness` on the `imac` host, detaches the iMac 
 The log is `~/ness/imac-test-<branch>.log` on the iMac. It stops on a dirty iMac working tree and never stashes,
 resets or cleans it. Only committed work is tested.
 
-### Live test
-
-`bun run test:live` plays real duels through Twitch chat on a live deployment.
-
-- It needs two Chromes with remote debugging, each signed in to Twitch and PixFray (`LIVE_A_CDP`,
-  `LIVE_B_CDP`).
-- It refuses to post while the channel (`LIVE_CHANNEL`) is live.
-- It changes both accounts' ranks.
-
 ## README banner
 
 [banner.svg](banner.svg) is built by `python scripts/readme-banner.py` (needs Pillow) from the

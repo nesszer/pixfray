@@ -1,7 +1,10 @@
 # Test-site devtools
 
-`scripts/devtools.ts` drives the **test site** (staging.pixfray.xyz) from a terminal: bot fighters,
-scripted duels, and an alt account that types in real Twitch chat. Production has none of this.
+`scripts/devtools.ts` drives the **test site** (staging.pixfray.xyz) from a terminal: bot fighters
+and scripted duels through the test site's fake chat. Production has none of this.
+
+**Rule: nothing posts in Twitch chat as a person's account.** Staging chat tests use fake chat (`devtools.ts say`,
+below); a check that needs real Twitch chat is typed by hand.
 
 ## How it is locked down
 
@@ -16,10 +19,9 @@ scripted duels, and an alt account that types in real Twitch chat. Production ha
 
   | Request | Used by |
   | --- | --- |
-  | `GET /api/admin/<channel>` | scripts/ops.ts `stage-chat` (waits for the test bot's chat) |
+  | `GET /api/admin/<channel>` | the owner's local status checks (read only) |
   | `POST /api/admin/<channel>` `removePlayer` | scripts/devtools.ts `clean` |
   | `POST /api/admin/<channel>` `giftDollars` | scripts/devtools.ts `gift` |
-  | `POST /api/dev/settings` `connectChat` | scripts/ops.ts `stage-chat` (the test bot takes the chat over) |
   | `POST /api/dev/rollback` `target:"test"` | tests/dev-api.test.ts |
 
   Repo reads (`code/tree`, `code/file`), `code/pr`, `restore`, `diagnostics`, config changes and every other admin
@@ -38,8 +40,8 @@ scripted duels, and an alt account that types in real Twitch chat. Production ha
   normal test deploy uploads it:
   `bunx cf deploy --mode test --secrets-file ~/.pixfray/secrets.test.json`. `cf deploy` uploads every key in the secrets file, so the production file
   (`~/.pixfray/secrets.json`) must not hold it.
-- Chat posts go out only after Twitch confirms the channel is offline. If that check fails, nothing is
-  sent.
+- Fake chat lines never reach Twitch: the reply comes back in the JSON, and the room posts nothing on its own for them
+  (see Fake chat below).
 
 ## Bots
 
@@ -59,11 +61,14 @@ node scripts/devtools.ts style a 200
 node scripts/devtools.ts buy a pet fox
 node scripts/devtools.ts equip a fox
 node scripts/devtools.ts say a "!pet"
+node scripts/devtools.ts say c "!drop" --mod
+node scripts/devtools.ts say a "!loot"
 node scripts/devtools.ts clean
 ```
 
-- Chat lines always go through the test site's chat route, the way a Twitch chat message arrives.
-  `duel`, `say` and `real-duel` take no `--via` flag.
+- Chat lines always go through the test site's fake chat route (`POST /api/devtools/<channel>/chat`). `duel` and
+  `say` take no `--via` flag. `say` prints the bot's reply lines.
+- `--mod` (last on the line) gives the line a mod badge, for `!drop`, `!fray on|off|debug`, `!resetpair` and `!charac`.
 - `clean` removes the bots from the arena and deletes their profiles and ranks.
 - `live on` makes `!checkin` see a live stream with a new stream id, so each `live on` is the next
   stream for streaks (`--stream <id>` reuses one). `!pay` needs it too. `live off` answers "not live", and `live real`
@@ -75,47 +80,33 @@ node scripts/devtools.ts clean
   (`recolor`, `petColor`, `accessory`, `trail`, `winEffect`, `taunt`, `title`, `build`). It keeps the
   character, color and hat.
 
-## Alt account in real chat
+## Fake chat
 
-Use a second Twitch account, never the main one. It signs in once with a device code (scope
-`user:write:chat` only), using the test Twitch app. Tokens are saved in `~/.pixfray/devtools.json`
-(outside the repo) and refreshed automatically.
+The room reads a fake line as the PixFray bot reads chat, so every chat command answers: duels, `!wallet`,
+`!give`, `!pet`, `!checkin`, `!fray` (and `on`, `off`, `debug`), `!loot` (and its typos), `!drop`,
+`!resetpair`, `!charac`, the hidden aliases and the channel's custom commands. Each line runs once, through one path.
 
-```bash
-node scripts/devtools.ts login
-node scripts/devtools.ts alt-profile
-node scripts/devtools.ts real-duel --bot a
-```
-
-- `login`: open the printed twitch.tv/activate link signed in as the alt, then enter the code.
-- `alt-profile`: gives the alt a saved fighter on the test site.
-- `real-duel`: the alt sends `!fight @<bot>` in real Twitch chat. Twitch chat posts only while the
-  channel is offline. The script waits until the challenge reaches the test site, then the bot answers
-  `!accept` through the chat route. Bots cannot type in Twitch chat, so their answers go through the
-  test site route.
-
-The test channel needs the PixFray bot turned on, and the alt signed in with `login`. If the challenge
-doesn't arrive within 20 seconds, the script stops and says so.
-
-`chat <message>` sends any single line as the alt.
+- A room with no chat subscription gets a local one (`local-dev-…`) on its first fake line. The room never treats
+  a `local-` subscription as Twitch, so it posts no results, expired challenges, reminders or automatic drops.
+- A `!drop` from fake chat answers with the drop's open line instead of posting it, and the drop's summary goes to
+  the room log (`fake chat loot summary (not posted)`) instead of chat. A fake line never changes the bot account
+  the room saved from real chat.
+- If the room is connected to a real Twitch subscription, fake lines run on it, and the alarm still posts as the bot
+  the results of duels they finish and their expired challenges. Disconnect chat on the admin page first.
+- Lines read as the bot reads them (`!fray`, `!loot`, `!drop`, custom commands …) count toward the room's cap of
+  14 command replies per 30 s; a line over it answers `reply_limit`.
 
 ## Owner checks on the deployed sites
 
 `scripts/ops.ts` uses a Chrome profile signed in to Twitch as the broadcaster and to the site as the owner
-(`PIXFRAY_CHROME_PROFILE`, the Chrome user data folder) and the test secrets (`MINI_SECRETS`, default
-`~/.pixfray/secrets.test.json`). It prints no secret.
+(`PIXFRAY_CHROME_PROFILE`, the Chrome user data folder). It only reads, never types in chat, and prints no secret.
 
 ```sh
 node scripts/ops.ts postdeploy           # after a production deploy: chat and loot status of every channel that is on
 node scripts/ops.ts postdeploy --test    # the same for the test site
-node scripts/ops.ts stage-chat --live "!fray" "!checkin" "!wallet"
 ```
 
-`postdeploy` fails when a built-in or loot channel's chat isn't connected. `stage-chat` refuses while the default
-channel is live. It lets the test site's bot take that channel's chat, types each line in the real popout chat
-(after a throwaway line: the first one typed after the popout loads never arrives) and prints the bot's answers.
-Then, even after a failure, it ends the pretend stream (`--live`), hands the chat back to the production bot and
-types `!elo`, and fails unless production heard it (`botStatus.heardAt` moves even while the bot is off).
+`postdeploy` fails when a built-in or loot channel's chat isn't connected.
 
 ## OBS
 

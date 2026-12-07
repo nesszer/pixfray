@@ -17,7 +17,7 @@
 ## For the site owner
 
 - [DEVTOOLS.md](DEVTOOLS.md): drive the test site from a terminal: bot fighters, scripted duels and
-  an alt account in real chat.
+  fake chat.
 - [LIVE_FIX.md](LIVE_FIX.md): how releases work today, and the owner page's fix, deploy and rollback
   tools.
 

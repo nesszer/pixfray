@@ -32,7 +32,7 @@ import {
   parseSentryForget,
   parseSentrySettings,
 } from "./parse.ts";
-import type { ActorRole, DevAccount, Parsed, ProfileInput } from "./parse.ts";
+import type { ActorRole, DevChat, Parsed, ProfileInput } from "./parse.ts";
 import { recordSentryChat, sentryForget, sentryList, setSentrySettings } from "./sentry.ts";
 import type { AdminEvent, Cosmetics, GameEvent, GameState, Player } from "./model.ts";
 import {
@@ -53,6 +53,7 @@ import {
 import { json, refuse } from "./http.ts";
 import type { BotMessage, JsonObject, Look, ProfileRow, SavedProfile } from "./room-shared.ts";
 import {
+  botCommand,
   botCommands,
   checkAccountAge,
   editBotCommands,
@@ -368,7 +369,7 @@ const ROUTES: { [route: string]: Handler } = {
     else room.ctx.storage.sql.exec("DELETE FROM checkin_test");
     return json({ ok: true, checkinTest: checkinTest(room) });
   }),
-  // One chat line as if Twitch had delivered it on the current subscription.
+  // One fake chat line, answered in the JSON and never posted (devChat).
   "POST /dev-chat": devOnly(parsed(parseDevChat, devChat)),
   // Add style dollars to a saved fighter (or take them back), as a channel point redemption would.
   "POST /dev-style": devOnly(
@@ -557,32 +558,57 @@ const ADMIN_PAYLOADS: {
   },
 };
 
-// Test site: the reply is the line the PixFray bot would post.
-async function devChat(room: ChannelRoom, { channel }: Ctx, body: DevAccount): Promise<Response> {
-  const { userId, username, displayName, text: line } = body;
+// Test site: one fake chat line, read as the PixFray bot reads chat. The bot's reply comes back in the JSON (reply, and
+// replies when there are several); nothing is posted to Twitch. A room with no chat subscription first gets a local one
+// (local-dev-…): the room never treats local- ids as Twitch (botSource, the Helix check and disconnectChat skip them), so
+// fake chat needs no real chat and the bot posts nothing on its own for it. Each line takes one path: !wallet, !give,
+// !pay, !pet, !checkin and game commands as below; any other ! line through botCommand (fake), as the bot would read it;
+// plain lines (and ! lines that aren't commands) as presence. mod: the chatter wears a mod badge (!drop, !fray on/off).
+// The bot account the room saved from real chat (bot_reminder, read only) is the bot here too (!fray debug, spar, e2e).
+async function devChat(room: ChannelRoom, { channel }: Ctx, body: DevChat): Promise<Response> {
+  const { userId, username, displayName, text: line, mod } = body;
   const now = Date.now(),
     messageId = "dev:" + randomHex().slice(0, 24);
+  let subscriptionId = room.readState(channel).chat.subscriptionId || "";
+  if (!subscriptionId) {
+    subscriptionId = "local-dev-" + randomHex().slice(0, 16);
+    const event: GameEvent = { type: "chat_subscription", subscriptionId, status: "enabled", createdAt: now };
+    const connected = room.advance(channel, event, now);
+    if (connected.visible) room.broadcast(connected.state);
+    await room.scheduleAlarm(connected.state);
+  }
+  const botId =
+    room.ctx.storage.sql.exec<{ bot_id: string }>("SELECT bot_id FROM bot_reminder WHERE id = 1").toArray()[0]
+      ?.bot_id || "";
   const msg: BotMessage = {
     messageId,
     timestamp: now,
-    subscription: { id: room.readState(channel).chat.subscriptionId || "" },
+    ...(botId ? { botId } : {}),
+    subscription: { id: subscriptionId },
     event: {
       chatter_user_id: userId,
       chatter_user_login: username,
       chatter_user_name: displayName,
       message_id: messageId,
       message: { text: line },
+      ...(mod ? { mod: true } : {}),
     },
   };
+  const quick =
+    /^!(wallet|give|pay|pet)(?:\s+(\S+))?(?:\s+(\S+))?\s*$/i.exec(line.trim()) ??
+    /^!(checkin)(?:\s|$)/i.exec(line.trim());
+  const parsed = parseGameCommand(line);
+  if (!quick && !parsed && line.trim().startsWith("!")) {
+    const bot = await botCommand(room, channel, msg, "", true);
+    // not_command: botCommand did nothing, so the line is plain chat below
+    if ((await bot.clone().json<{ reason?: string }>()).reason !== "not_command") return bot;
+  }
   await checkAccountAge(room, userId);
   const result = processChatMessage(room, channel, msg, now, await streamNews(room, channel, line, now));
   if (result.visible) room.broadcast(result.state);
   if (result.changed) await room.scheduleAlarm(result.state);
   const r = result.result;
   if (r.reason === "quick_duel" || r.reason === "duel_completed") room.checkSavedProfiles(result.state, r.duelId);
-  const quick =
-    /^!(wallet|give|pay|pet)(?:\s+(\S+))?(?:\s+(\S+))?\s*$/i.exec(line.trim()) ??
-    /^!(checkin)(?:\s|$)/i.exec(line.trim());
   if (quick) {
     const action = String(quick[1]).toLowerCase();
     const out = await QUICK_COMMANDS[action === "pay" ? "give" : action]?.(room, {
@@ -597,7 +623,6 @@ async function devChat(room: ChannelRoom, { channel }: Ctx, body: DevAccount): P
     });
     if (out) return json({ ...out.data, reply: out.reply });
   }
-  const parsed = parseGameCommand(line);
   return json({
     ...r,
     revision: result.state.revision,

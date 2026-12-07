@@ -159,8 +159,8 @@ class TestRoom extends ChannelRoom {
   board = async (mods?: boolean): Promise<Ranked[]> =>
     (await this.call(mods ? "/leaderboard?private=1" : "/leaderboard")).body;
   devLive = (live: boolean, streamId?: string) => this.post("/dev-live", live ? { live, streamId } : { live });
-  devChat = (id: string, login: string, text: string) =>
-    this.post("/dev-chat", { userId: id, username: login, displayName: login, text });
+  devChat = (id: string, login: string, text: string, extra: Extra = {}) =>
+    this.post("/dev-chat", { userId: id, username: login, displayName: login, text, ...extra });
 }
 
 // HP-fight tests run with quick duels off; pass { quick: true } for the one-hit mode.
@@ -1756,6 +1756,71 @@ test("loot: the typos !loor, !lot and !lott roll like !loot, unless the channel 
   const saved = await r.admin("saveCommand", { name: "!lot", reply: "custom lot" }, OWNER);
   assert.equal(saved.body.ok, true);
   assert.equal(await r.line("u1", "alice", "!lot"), "custom lot", "the custom command wins");
+});
+
+test("dev-chat (test site) with no chat subscription: every command answers in the JSON, once, and nothing goes to Twitch", async (t) => {
+  const tw = fakeTwitch(t);
+  const off = newBotRoom({ ...tw.env, ...LOOT });
+  assert.equal((await off.devChat("u1", "alice", "!loot")).status, 404, "production (no dev token): no fake chat");
+  const r = newBotRoom({ ...DEV, ...tw.env, ...LOOT });
+  r.lookupAccount = async () => Date.now() - 400 * 86_400_000;
+  await r.saveAll("alice", "bob");
+  // The bot account and channel a real bot command saved earlier (staging has them): fake chat posts as neither and keeps them.
+  r.sql(
+    "INSERT INTO bot_reminder (id, broadcaster_id, bot_id, origin) VALUES (1, 'owner1', 'u9', 'https://staging.example')",
+  );
+  const reminder = r.sql("SELECT broadcaster_id, bot_id, origin FROM bot_reminder");
+  await r.devLive(true, "s1");
+  assert.equal(r.state().chat.subscriptionId, "", "no chat subscription");
+  const say = async (id: string, login: string, text: string, mod = false) =>
+    (await r.devChat(id, login, text, mod ? { mod } : {})).body;
+  assert.match((await say("u1", "alice", "!fray")).reply, /^PixFray duels: !fight @name/);
+  assert.match(r.state().chat.subscriptionId, /^local-dev-/, "the room got a local subscription");
+  assert.equal(r.state().chat.connected, true);
+  // !drop: mods only; it opens the window and its line comes back instead of going to Twitch.
+  assert.equal((await say("u3", "cara", "!drop")).reply, "Only the broadcaster or a mod can use !drop.");
+  const drop = await say("u3", "cara", "!drop", true);
+  assert.deepEqual(
+    [drop.reason, drop.reply],
+    ["loot_opened", "A loot drop appeared! Type !loot in the next 60 seconds before it flies away."],
+  );
+  assert.ok(lootOpenAt(r) > Date.now(), "the window is open");
+  assert.match((await say("u1", "alice", "!loot")).reply, /^@alice grabbed (\$\d+|the .+) from the loot drop!$/);
+  assert.equal((await say("u1", "alice", "!lott")).reply, "", "a typo is a second roll: silent");
+  assert.match((await say("u2", "bob", "!loor")).reply, /^@bob grabbed /);
+  assert.match((await say("u3", "cara", "!fray debug", true)).reply, /^PixFray debug: chat connected/);
+  assert.match(
+    (await say("u9", "pixbot", "!fray debug")).reply,
+    /^PixFray debug: /,
+    "the saved bot account is the bot",
+  );
+  // A custom command from the admin page.
+  assert.equal((await r.admin("saveCommand", { name: "sens", reply: "0.14 3600dpi" }, OWNER)).body.ok, true);
+  assert.equal((await say("u1", "alice", "!sens")).reply, "0.14 3600dpi");
+  // !give pays once, on either path: the quick form, and a line with extra words (read as the bot reads it).
+  r.sql("UPDATE profiles SET wins = 3, losses = 2, dollars = 50 WHERE user_id = 'u1'");
+  const dollars = () => r.sql("SELECT dollars FROM profiles ORDER BY user_id").map((p) => p.dollars);
+  const [, bob] = dollars();
+  assert.equal((await say("u1", "alice", "!give @bob 10")).reply, "@alice gave $10 to @bob. You have $40 left.");
+  assert.equal((await say("u1", "alice", "!give @bob 5 thanks")).reply, "@alice gave $5 to @bob. You have $35 left.");
+  assert.deepEqual(dollars(), [35, bob + 15]);
+  // A duel plays without real chat.
+  await say("u1", "alice", "!fight @bob");
+  assert.equal((await say("u2", "bob", "!accept")).reason, "quick_duel");
+  // The window closes and the duel's result is due: the alarm posts neither.
+  r.sql("UPDATE loot_drop SET closes_at = ? WHERE id = 1", Date.now() - 1);
+  r.edit((s) => s.duels.forEach((d) => (d.revealAt = Date.now() - 1000)));
+  await r.alarm();
+  assert.equal(lootOpenAt(r), 0, "the window closed");
+  const logged = (await r.logs("command")).some((l) => /^fake chat loot summary \(not posted\): ./.test(l.message));
+  assert.ok(logged, "the summary went to the room log");
+  assert.equal(r.sql("SELECT summary FROM loot_drop WHERE id = 1")[0]!.summary, null, "no summary owed to chat");
+  assert.deepEqual(tw.sent, [], "no Helix chat message");
+  assert.deepEqual(
+    r.sql("SELECT broadcaster_id, bot_id, origin FROM bot_reminder"),
+    reminder,
+    "the saved bot is unchanged",
+  );
 });
 
 test("loot: the window's close posts one summary naming the winners; a later !loot is told once", async (t) => {

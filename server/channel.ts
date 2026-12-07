@@ -228,6 +228,7 @@ export class ChannelRoom extends DurableObject<Env> {
     // Loot drops (server/loot.ts): the open window (closes_at, 0 = none), the next automatic drop (next_at, 0 = not set), the
     // open line in flight (opening_at, 0 = none) and a summary chat is still owed (summary, NULL = none; summary_since is when
     // it was owed and summary_next its next try). opened_at is when the last window opened (a manual !drop waits after it).
+    // fake = 1: the window was opened from the test site's fake chat, so its summary is logged, never posted.
     sql.exec(
       "CREATE TABLE IF NOT EXISTS loot_drop (id INTEGER PRIMARY KEY CHECK (id = 1), closes_at INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL DEFAULT 0)",
     );
@@ -238,6 +239,7 @@ export class ChannelRoom extends DurableObject<Env> {
       "summary TEXT",
       "summary_since INTEGER NOT NULL DEFAULT 0",
       "summary_next INTEGER NOT NULL DEFAULT 0",
+      "fake INTEGER NOT NULL DEFAULT 0",
     ]);
     // One row per fighter per drop (user_id is the key); emptied when a drop opens.
     sql.exec(

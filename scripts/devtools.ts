@@ -1,27 +1,19 @@
 #!/usr/bin/env node
-// Test-site tooling: bot fighters, scripted duels and an alt account in real Twitch chat. See docs/DEVTOOLS.md.
-// Talks only to the test site (DEV_TOOLS_TOKEN exists only there) and posts to Twitch chat only while the channel is offline.
+// Test-site tooling: bot fighters and scripted duels through the test site's fake chat. See docs/DEVTOOLS.md.
+// Talks only to the test site (DEV_TOOLS_TOKEN exists only there) and never posts in Twitch chat.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import siteConfig from "../site.config.js";
-import type { Duel, Snapshot } from "../server/model.ts";
+import type { Snapshot } from "../server/model.ts";
 
-/** A test bot or the alt, as the devtools routes take a chatter. */
+/** A test bot, as the devtools routes take a chatter. */
 type Who = { userId: string; username: string; displayName: string };
 /** ~/.pixfray/secrets.test.json, as far as devtools reads it. */
-type Secrets = { DEV_TOOLS_TOKEN?: string; TWITCH_CLIENT_ID?: string; TWITCH_CLIENT_SECRET?: string };
-/** The alt account's tokens, saved by `login`. */
-type Alt = { access_token: string; refresh_token: string; expires_at: number; user_id: string; login: string };
-/** A Twitch OAuth token answer (a 200); a refused one carries only `message`. */
-type TokenReply = { access_token: string; refresh_token: string; expires_in: number; message?: string };
-
-/** Helix answers list their results under `data`. */
-type HelixList<T> = { data?: T[] };
+type Secrets = { DEV_TOOLS_TOKEN?: string };
 
 // Real secrets stay outside the repo folder, in ~/.pixfray/ (docs/SELF_HOSTING.md).
-const SECRETS = process.env.MINI_SECRETS || path.join(os.homedir(), ".pixfray", "secrets.test.json"); // DEV_TOOLS_TOKEN, TWITCH_CLIENT_ID, TWITCH_CLIENT_SECRET
-const ALT_FILE = process.env.MINI_DEVTOOLS_FILE || path.join(os.homedir(), ".pixfray", "devtools.json"); // alt account tokens from `login`
+const SECRETS = process.env.MINI_SECRETS || path.join(os.homedir(), ".pixfray", "secrets.test.json"); // DEV_TOOLS_TOKEN
 const BASE = (process.env.MINI_DEVTOOLS_BASE || siteConfig.origins.test).replace(/\/$/, "");
 const BOT_LETTERS = "abcd";
 const SELF = "scripts/devtools.ts";
@@ -96,10 +88,11 @@ function botByName(name: string | true | undefined) {
   return bot(letter.toLowerCase());
 }
 
-// One chat line as a bot, through the test site's chat route (the path a Twitch message takes).
-async function say(who: Who, line: string) {
-  const r = await dev<{ reply?: string; reason?: string }>("chat", { ...who, text: line });
-  return r.reply || r.reason || "";
+// One fake chat line as a bot, through the test site's fake chat route: the room reads it as the PixFray bot reads chat and
+// answers with the bot's reply lines, which go nowhere else. mod: the bot wears a mod badge (!drop, !fray on/off).
+async function say(who: Who, line: string, mod = false) {
+  const r = await dev<{ reply?: string; replies?: string[]; reason?: string }>("chat", { ...who, text: line, mod });
+  return (r.replies?.length ? r.replies.join("\n  ") : r.reply) || r.reason || "";
 }
 
 async function seed() {
@@ -160,165 +153,6 @@ async function show() {
     console.log(`  duel ${d.id} ${d.status} ${d.a} vs ${d.b}`);
 }
 
-// ---- alt account: Twitch device code sign-in and chat ----
-const TWITCH_SCOPES = "user:write:chat";
-function twitchApp() {
-  const s = secrets();
-  if (!s.TWITCH_CLIENT_ID) fail(`TWITCH_CLIENT_ID not found in ${path.basename(SECRETS)}`);
-  return { id: s.TWITCH_CLIENT_ID, secret: s.TWITCH_CLIENT_SECRET };
-}
-async function twitch<T>(url: string, init: RequestInit) {
-  const res = await fetch(url, init);
-  // T is the answer's shape on a 200; an answer that isn't JSON reads as {}, and callers check the status first
-  return { status: res.status, data: await res.json<T>().catch(() => ({}) as T) };
-}
-const oauth = <T>(endpoint: string, params: Record<string, string>) =>
-  twitch<T>("https://id.twitch.tv/oauth2/" + endpoint, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams(params),
-  });
-// A Helix GET, or a JSON POST when there is a body.
-const helix = <T>(pathname: string, token: string, body?: unknown) =>
-  twitch<T>("https://api.twitch.tv/helix" + pathname, {
-    ...(body !== undefined ? { method: "POST", body: JSON.stringify(body) } : {}),
-    headers: {
-      Authorization: "Bearer " + token,
-      "Client-Id": twitchApp().id,
-      ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
-    },
-  });
-function saveAlt(alt: Alt) {
-  fs.writeFileSync(ALT_FILE, JSON.stringify({ alt }, null, 2) + "\n");
-}
-function savedAlt(): Alt {
-  const alt = readJson<{ alt?: Alt }>(ALT_FILE)?.alt;
-  if (!alt) fail("no alt account yet; run `node " + SELF + " login` first");
-  return alt;
-}
-
-async function login() {
-  const app = twitchApp();
-  const start = await oauth<{
-    device_code: string;
-    user_code: string;
-    verification_uri: string;
-    interval?: number;
-    expires_in?: number;
-  }>("device", { client_id: app.id, scopes: TWITCH_SCOPES });
-  if (start.status !== 200) fail("device code request failed: " + JSON.stringify(start.data));
-  const { device_code, user_code, verification_uri, interval = 5, expires_in = 1800 } = start.data;
-  console.log(`Sign in with the ALT account (not your main):\n  ${verification_uri}\n  code: ${user_code}\nWaiting…`);
-  const until = Date.now() + expires_in * 1000;
-  let withSecret = false;
-  while (Date.now() < until) {
-    await sleep(interval * 1000);
-    const r = await oauth<TokenReply>("token", {
-      client_id: app.id,
-      scopes: TWITCH_SCOPES,
-      device_code,
-      grant_type: "urn:ietf:params:oauth:grant-type:device_code",
-      ...(withSecret && app.secret ? { client_secret: app.secret } : {}),
-    });
-    if (r.status === 200) {
-      const user = (await helix<HelixList<{ id: string; login: string }>>("/users", r.data.access_token)).data
-        .data?.[0];
-      if (!user) fail("signed in, but could not read the account");
-      saveAlt({
-        access_token: r.data.access_token,
-        refresh_token: r.data.refresh_token,
-        expires_at: Date.now() + r.data.expires_in * 1000,
-        user_id: user.id,
-        login: user.login,
-      });
-      console.log(`Signed in as ${user.login} (${user.id}). Tokens saved to ${path.basename(ALT_FILE)}.`);
-      return;
-    }
-    const msg = String(r.data.message || "");
-    if (/authorization_pending|slow_down/i.test(msg)) continue;
-    if (!withSecret && app.secret && /secret/i.test(msg)) {
-      withSecret = true;
-      continue;
-    }
-    fail("sign-in failed: " + msg);
-  }
-  fail("the code expired; run login again");
-}
-
-async function altToken() {
-  const alt = savedAlt();
-  if (alt.expires_at - Date.now() > 60_000) return alt;
-  const app = twitchApp();
-  const r = await oauth<TokenReply>("token", {
-    client_id: app.id,
-    ...(app.secret ? { client_secret: app.secret } : {}),
-    grant_type: "refresh_token",
-    refresh_token: alt.refresh_token,
-  });
-  if (r.status !== 200) fail("refreshing the alt token failed (" + (r.data.message || r.status) + "); run login again");
-  const next: Alt = {
-    ...alt,
-    access_token: r.data.access_token,
-    refresh_token: r.data.refresh_token || alt.refresh_token,
-    expires_at: Date.now() + r.data.expires_in * 1000,
-  };
-  saveAlt(next);
-  return next;
-}
-
-// Posts one line as the alt, and refuses unless Twitch confirms the channel is offline (an unreadable answer counts
-// as live).
-async function chat(line: string) {
-  if (!line) fail("usage: chat <message>");
-  const alt = await altToken();
-  const streams = await helix<HelixList<unknown>>("/streams?user_login=" + CHANNEL, alt.access_token);
-  if (streams.status !== 200 || !Array.isArray(streams.data.data))
-    fail(`could not confirm ${CHANNEL} is offline (${streams.status}); not posting`);
-  if (streams.data.data.length) fail(`${CHANNEL} is live; devtools never post in chat during a stream`);
-  const ch = await helix<HelixList<{ id: string }>>("/users?login=" + CHANNEL, alt.access_token);
-  const broadcaster = ch.data.data?.[0]?.id;
-  if (!broadcaster) fail("channel not found: " + CHANNEL);
-  const r = await helix<HelixList<{ is_sent: boolean; drop_reason?: unknown }>>("/chat/messages", alt.access_token, {
-    broadcaster_id: broadcaster,
-    sender_id: alt.user_id,
-    message: line,
-  });
-  const sent = r.data.data?.[0];
-  if (r.status !== 200 || !sent?.is_sent) fail("message not sent: " + JSON.stringify(sent?.drop_reason || r.data));
-  console.log(`${alt.login}: ${line}`);
-}
-
-async function altProfile() {
-  const alt = savedAlt();
-  await dev("profile", {
-    userId: alt.user_id,
-    username: alt.login,
-    displayName: alt.login,
-    avatar: flags.avatar || "adventurer",
-    color: flags.color || "#FFB020",
-    defaultAbility: flags.ability || "strike",
-  });
-  console.log(`saved a fighter for ${alt.login} on the test site (${CHANNEL})`);
-}
-
-// Real chat end to end: the alt challenges a bot in Twitch chat, the PixFray bot passes it to the test site,
-// then the bot answers through the test site's chat route (bots cannot type in Twitch chat).
-async function realDuel() {
-  const target = botByName(flags.bot || "a");
-  const alt = savedAlt();
-  if (!(await state()).players.some((p) => p.userId === target.userId)) await say(target, "hi");
-  await chat("!fight @" + target.username);
-  let pending: Duel | undefined;
-  for (let i = 0; i < 20 && !pending; i++) {
-    await sleep(1000);
-    pending = (await state()).duels.find((d) => d.status === "pending" && d.a === alt.user_id && d.b === target.userId);
-  }
-  const missed = `no challenge reached ${BASE} within 20 s. Check that the PixFray bot is on for ${CHANNEL} and that ${alt.login} has a fighter (run alt-profile).`;
-  if (!pending) fail(missed);
-  console.log(`challenge arrived through Twitch chat (${pending.id}); ${target.username} answers`);
-  console.log(`${target.username}: !accept\n  -> ${await say(target, "!accept")}`);
-}
-
 async function equip() {
   const b = botByName(args[0]),
     p = (await state()).players.find((x) => x.userId === b.userId);
@@ -347,7 +181,8 @@ const usage = `Usage: node ${SELF} <command> [--channel ${siteConfig.defaultChan
 Bots on the test site
   seed [--bots 2..4]          save fighters for testbot_a… and put them in the arena
   duel [a] [b]                testbot_a challenges testbot_b, testbot_b answers !accept
-  say <bot> <line>            one chat line as a bot, e.g. say a "!fight @testbot_b"
+  say <bot> <line> [--mod]    one fake chat line as a bot, answered with the bot's reply (never posted to Twitch),
+                              e.g. say a "!fight @testbot_b", say c "!drop" --mod (--mod last: a mod badge)
   state                       players and open duels
   live on|off|real [--stream id]  pretend the channel is live for !checkin and !pay (real = ask Twitch)
   buy <bot> <kind> [id]       the bot buys with its dollars: pet|hat|recolor|petcolor|accessory|trail|effect|taunt|title <id>, or slot
@@ -358,11 +193,7 @@ Bots on the test site
   style <bot> <amount>        style dollars as a channel point reward adds them (negative takes them back)
   clean                       remove the bots and their profiles
 
-Alt account in real Twitch chat (posts only while the channel is offline)
-  login                       Twitch device code sign-in for the alt (scope user:write:chat)
-  alt-profile [--avatar id]   save a fighter for the alt on the test site
-  chat <message>              send one message as the alt
-  real-duel [--bot a]         alt challenges a bot in chat with !fight; the bot answers !accept`;
+Nothing here posts in Twitch chat. Checks in real chat are typed by hand.`;
 
 const commands: Record<string, () => Promise<unknown>> = {
   seed,
@@ -390,11 +221,7 @@ const commands: Record<string, () => Promise<unknown>> = {
     const r = await dev<{ styleDollars: number }>("style", { ...b, amount: Number(args[1]) });
     console.log(`${b.username}: style $${r.styleDollars}`);
   },
-  say: async () => console.log(await say(botByName(args[0]), args.slice(1).join(" "))),
-  login,
-  "alt-profile": altProfile,
-  chat: () => chat(args.join(" ")),
-  "real-duel": realDuel,
+  say: async () => console.log(await say(botByName(args[0]), args.slice(1).join(" "), flags.mod === true)),
   help: async () => console.log(usage),
 };
 const run = commands[command];

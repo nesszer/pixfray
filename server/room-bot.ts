@@ -319,11 +319,14 @@ function characReply(room: ChannelRoom, channel: string, words: string[], actor:
 }
 
 // A chat line read by the PixFray bot: only the channel's command names get a reply, capped per 30 s.
+// fake: a line from the test site's fake chat (room-routes.ts devChat). Its reply lines come back in the JSON like any
+// other, and it posts nothing itself (no due results, no !drop line) and leaves the saved bot account (bot_reminder) alone.
 export async function botCommand(
   room: ChannelRoom,
   channel: string,
   msg: BotMessage,
   origin: string,
+  fake = false,
 ): Promise<Response> {
   const ev: Partial<ChatEvent> = msg.event && typeof msg.event === "object" ? msg.event : {};
   const words = String(ev.message?.text || "")
@@ -358,8 +361,8 @@ export async function botCommand(
   const before = room.botStatus();
   const heard = `${normalizeUsername(ev.chatter_user_login) || "?"} ${first}`.slice(0, 80);
   room.ctx.storage.sql.exec("UPDATE bot_status SET heard_at = ?, heard = ? WHERE id = 1", Date.now(), heard);
-  rememberReminder(room, String(ev.broadcaster_user_id || ""), validUserId(msg.botId), origin);
-  if (!state.chat.connected) {
+  if (!fake) rememberReminder(room, String(ev.broadcaster_user_id || ""), validUserId(msg.botId), origin);
+  if (!fake && !state.chat.connected) {
     // Twitch only notifies enabled subscriptions, so this confirms a pending one
     const verified = room.advance(channel, { type: "chat_verified", subscriptionId }, Date.now());
     if (verified.visible) room.broadcast(verified.state);
@@ -397,7 +400,7 @@ export async function botCommand(
     );
   }
   if (off) return json({ ok: true, reason: "bot_off", reply: "" });
-  await postResults(room, channel, Date.now());
+  if (!fake) await postResults(room, channel, Date.now());
   if (lootWord) {
     // The bot's chat path doesn't look up account ages (checkAccountAge runs only for other chat lines), so this one does.
     await checkAccountAge(room, ev.chatter_user_id);
@@ -429,9 +432,10 @@ export async function botCommand(
   }
   if (dropWord) {
     if (!boss) return say("Only the broadcaster or a mod can use !drop.");
-    // The window opens once Twitch takes its line (openLootDrop), as the automatic drop does.
-    const why = await openLootDrop(room, channel, Date.now(), true);
-    if (!why) return json({ ok: true, reason: "loot_opened", reply: "" });
+    // The window opens once Twitch takes its line (openLootDrop), as the automatic drop does. Fake chat gets the line back.
+    const opened: string[] = [];
+    const why = await openLootDrop(room, channel, Date.now(), true, fake ? opened : null);
+    if (!why) return json({ ok: true, reason: "loot_opened", reply: opened[0] || "", replies: opened });
     if (why === "cooldown")
       return say(
         `The next loot drop can start in ${Math.max(1, Math.ceil(lootCooldownMs(room, channel, Date.now()) / 60_000))} min.`,
@@ -479,7 +483,7 @@ export async function botCommand(
   } else {
     const since = room.readState(channel).revision;
     const out = await runCommand(room, channel, input, origin, {
-      kind: "bot",
+      kind: fake ? "dev" : "bot",
       subscriptionId,
       botId: validUserId(msg.botId),
     });
@@ -1161,12 +1165,14 @@ function reserveLootOpen(room: ChannelRoom, channel: string, now: number, manual
   });
 }
 // Opens a window of config.lootWindowSec and empties the rolls of the drop before. Sync; the caller holds the reservation.
-function openLootWindow(room: ChannelRoom, channel: string, now: number): void {
+// fake: opened from the test site's fake chat, so its summary is never posted (postLootClose).
+function openLootWindow(room: ChannelRoom, channel: string, now: number, fake: boolean): void {
   const sql = room.ctx.storage.sql;
   sql.exec(
-    "UPDATE loot_drop SET closes_at = ?, opening_at = 0, opened_at = ? WHERE id = 1",
+    "UPDATE loot_drop SET closes_at = ?, opening_at = 0, opened_at = ?, fake = ? WHERE id = 1",
     now + room.readState(channel).config.lootWindowSec * 1000,
     now,
+    fake ? 1 : 0,
   );
   sql.exec("DELETE FROM loot_roll");
   sql.exec("DELETE FROM loot_closed");
@@ -1308,8 +1314,10 @@ function sendLootShow(room: ChannelRoom, channel: string): void {
 // is due. Returns true when a summary line went out. closes_at clears in the same transaction, so the close runs once.
 export async function postLootClose(room: ChannelRoom, channel: string, now: number): Promise<boolean> {
   const sql = room.ctx.storage.sql;
-  const closesAt =
-    sql.exec<{ closes_at: number }>("SELECT closes_at FROM loot_drop WHERE id = 1").toArray()[0]?.closes_at ?? 0;
+  const drop = sql
+    .exec<{ closes_at: number; fake: number }>("SELECT closes_at, fake FROM loot_drop WHERE id = 1")
+    .toArray()[0];
+  const closesAt = drop?.closes_at ?? 0;
   if (closesAt && now >= closesAt) {
     // First, as before: a throw while the summary is built can't leave the window due (the alarm would re-arm at once).
     sql.exec("UPDATE loot_drop SET closes_at = 0 WHERE id = 1");
@@ -1321,7 +1329,10 @@ export async function postLootClose(room: ChannelRoom, channel: string, now: num
     const backIn = nextAt ? Math.max(1, Math.ceil((nextAt - now) / 60_000)) : null;
     // As postExpired: with the bot off it posts nothing.
     const summary = room.readState(channel).config.botEnabled === false ? null : lootSummary(rows, backIn);
-    if (summary)
+    // A drop opened from fake chat: its summary goes to the room log only, never to Twitch.
+    if (summary && drop?.fake)
+      logRoomEvent(room, "command", "fake chat loot summary (not posted): " + summary, { channel, via: "loot" });
+    else if (summary)
       sql.exec("UPDATE loot_drop SET summary = ?, summary_since = ?, summary_next = ? WHERE id = 1", summary, now, now);
   }
   return postLootSummary(room, channel, now);
@@ -1372,7 +1383,8 @@ async function postLootSummary(room: ChannelRoom, channel: string, now: number):
 // goes out (reserveLootOpen); the window opens only once Twitch accepts the line, and the alarm is set for its close. Returns
 // "" when it opened, else "offline" (Twitch says the channel isn't live), "unavailable" (a window, summary or open line is
 // pending), "not_sent" (no reply slot, or Twitch refused the line), or "cooldown" (a manual !drop within
-// config.lootDropWaitMin of the last open).
+// config.lootDropWaitMin of the last open). fake (a !drop from the test site's fake chat): the open line is pushed onto it
+// instead of going to Twitch, and the window opens as fake.
 // Whether this open still holds its reservation (stamp), rather than one a later open took over after it went stale.
 function ownsLootOpen(room: ChannelRoom, stamp: number): boolean {
   return (
@@ -1380,9 +1392,15 @@ function ownsLootOpen(room: ChannelRoom, stamp: number): boolean {
       ?.opening_at === stamp
   );
 }
-async function openLootDrop(room: ChannelRoom, channel: string, now: number, manual = false): Promise<string> {
-  const sender = botSender(room);
-  if (!sender) return "unavailable";
+async function openLootDrop(
+  room: ChannelRoom,
+  channel: string,
+  now: number,
+  manual = false,
+  fake: string[] | null = null,
+): Promise<string> {
+  const sender = fake ? null : botSender(room);
+  if (!fake && !sender) return "unavailable";
   if (!(await lootLive(room, channel, now))) return "offline";
   const stamp = Date.now();
   const refused = reserveLootOpen(room, channel, stamp, manual);
@@ -1390,15 +1408,18 @@ async function openLootDrop(room: ChannelRoom, channel: string, now: number, man
   let why = "not_sent";
   try {
     const { replies } = sendBotLines(room, [lootOpenText(room.readState(channel).config.lootWindowSec)], channel, 1);
-    if (replies.length) {
+    if (replies.length && sender) {
       const { out, failed } = await sendAsBot(room, sender, replies[0]!); // checked non-empty above
       noteBotSent(room, channel, [out], "loot");
       if (!failed && out.sent) why = "";
+    } else if (replies.length && fake) {
+      fake.push(replies[0]!); // checked non-empty above
+      why = "";
     }
     if (!why) {
       // A send slower than LOOT_OPEN_STALE_MS can see its reservation taken by a later open: then this one opens nothing.
       if (ownsLootOpen(room, stamp)) {
-        openLootWindow(room, channel, Date.now());
+        openLootWindow(room, channel, Date.now(), Boolean(fake));
         sendLootShow(room, channel);
       } else why = "unavailable";
     }

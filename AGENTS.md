@@ -35,9 +35,8 @@ It is not wrangler: never `wrangler deploy` or `--env`.
 - **Cloudflare Free only:** SQLite Durable Objects, no paid products.
 - **`site.config.js` is the only place** for the owner, built-in channels, domains, Worker names and the bot account.
   Never hard-code a channel, login or domain anywhere else.
-- **Real Twitch chat:** post only while that channel is offline. Check
-  `curl -s https://decapi.me/twitch/uptime/<login>` (it must say offline) right before posting. `bun run test:live`
-  refuses on its own.
+- **Never post in Twitch chat as a person's account** (the owner, a broadcaster or an alt), by script, test or
+  agent. Staging chat tests use the test site's fake chat (docs/DEVTOOLS.md); real-chat checks are typed by hand.
 - **Every behavior change gets a unit test** in `tests/*.test.ts` and a doc update: routes, rules and config in
   `docs/CONTRACTS.md`; anything a streamer sees in `docs/STREAMER_SETUP.md` or `docs/DUELS.md`.
 - **Strict TypeScript.** New code is `.ts` with `.ts` imports, and `bun run typecheck` fails a TS
@@ -91,15 +90,15 @@ Each one has happened here. Check for it by name before calling work done.
 |CONTRACTS.md: §1 conventions|§2 routes, registry, admin actions|§3 /api/live|§4 /api/eventsub|§5 characters|§6 game rules|§7 config|§8 modules, signatures|§9 tests, build
 |TWITCH_SETUP.md: Twitch app, EventSub chat, PixFray bot account
 |SELF_HOSTING.md: site.config.js, Twitch app, secrets, deploy, limits
-|DEVELOPMENT.md: local dev, test suites, TypeScript programs, live chat env vars
-|DEVTOOLS.md: test-site tools (bot fighters, scripted duels, alt account in real chat, OBS)
+|DEVELOPMENT.md: local dev, test suites, TypeScript programs
+|DEVTOOLS.md: test-site tools (bot fighters, scripted duels, fake chat, OBS)
 |LIVE_FIX.md: release flow, owner page fix/deploy/rollback, backups
 |ASSET_LICENSES.md, CHARACTER_RESERVE.md: character and font sources|PROGRESSION_PLAN.md: historical
 [Code]|server/: worker.ts routes|http.ts replies|channel.ts ChannelRoom|room-routes.ts routes, admin|room-bot.ts chat|room-economy.ts shop|room-shared.ts|game.ts rules, config|eventsub.ts webhooks, slimEvent, sendChat|auth.ts sessions, Helix mod checks|channels.ts registry|botcommands.ts|uploads.ts sprites.ts developer.ts security.ts ratelimit.ts dedupe.ts tracker.ts points.ts upgrades.ts pets.ts cosmetics.ts
 |src/: admin.ts admin/ mod page|dashboard.ts dashboard/ fighter page|start.ts sign-up|setup.ts|intro/ home page 3D|scrub.ts|sprite-maker.ts spritify.ts autosprite.ts|fighter3d.ts voxthumb.ts
 |src/served/: overlay.ts entry, overlay-*.ts|pixels.ts canvas|text.ts helpers|arena-client.ts|chat.ts IRC|public/: overlay.html|dashboard.css tokens
 |tests/: *.test.ts unit|fakes.ts worker-fakes.ts doubles|smoke.ts|ui.ts arena-browser.ts|e2e-local.ts|chrome.ts
-|scripts/: strict-check.ts|devtools.ts|logs.ts|release.ts|live-chat-e2e.ts|test-all.ts|configure-twitch.ps1
+|scripts/: strict-check.ts|devtools.ts|logs.ts|release.ts|ops.ts|test-all.ts|configure-twitch.ps1
 ```
 
 ## Changing this file
