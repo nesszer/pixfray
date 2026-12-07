@@ -640,8 +640,17 @@ try {
     "the winner says its taunt in a bubble",
   );
   // A loot drop (the demo runs one about every minute): the chest comes down, three fighters grab, each prize floats
-  // over its fighter, then the chest leaves.
-  await demoPage.waitForFunction(() => window.__arenaDebug().loot.open, null, { timeout: 60000 });
+  // over its fighter, then the chest leaves. Wait for a drop with a grab still to come or a prize still floating: the last
+  // prize floats from about 10 s to 13 s into the 16 s window, so a drop found later has no float left and the next one
+  // is 40 s away.
+  await demoPage.waitForFunction(
+    () => {
+      const d = window.__arenaDebug();
+      return d.loot.open && (d.loot.grabs < 3 || d.players.some((p) => /^\+\$\d+$|recolor|trail/.test(p.float)));
+    },
+    null,
+    { timeout: 60000 },
+  );
   await demoPage.waitForFunction(
     () => window.__arenaDebug().players.some((p) => /^\+\$\d+$|recolor|trail/.test(p.float)),
     null,

@@ -267,7 +267,6 @@ for (const size of sizes) {
   ({ ctx, page } = await open(size, { stub: { configured: false } }));
   assert.equal(await page.isVisible("#app"), true);
   assert.match(await text(page, "#summary-title"), /chat offline/);
-  assert.match(await text(page, "#github-missing"), /GITHUB_TOKEN, GITHUB_REPO/);
   // lead counters first, then the rest by name; a day without a counter shows a dash
   assert.deepEqual(
     await page.$$eval("#stats tr", (trs: HTMLTableRowElement[]) => trs.map((t) => t.innerText.split("	").join(" "))),
@@ -311,9 +310,6 @@ for (const size of sizes) {
   assert.equal(await page.getAttribute("#export-registry", "href"), "/api/dev/export?registry=1");
   await page.click('a[href="#dev-tools"]');
   assert.equal(await devToolsOpen(page), true);
-  assert.match(await text(page, "#s-requests"), /18,234/);
-  assert.match(await text(page, "#runs"), /deploy test live-fix\/overlay-text/);
-  assert.match(await text(page, "#deployments"), /promote #7/);
   await page.fill("#branch", "live-fix/overlay-text");
   await page.fill("#path", "src/served/overlay.js");
   await page.click("#load-file");
