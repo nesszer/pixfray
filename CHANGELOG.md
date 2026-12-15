@@ -12,6 +12,17 @@ Rules (checked by `tests/changelog.test.ts`):
   and behind-the-scenes work.
   0.1.0 to 0.7.1 were cut after the fact from git history.
 
+## 0.18.1 - 2026-12-15
+
+Fixes from the agent-safety audit: money can't go negative, and the test tooling stops misleading agents.
+
+- `!give` re-reads the receiver inside the transaction and answers `target_not_found` if they were removed during the Helix lookup, so the giver keeps the dollars (`server/room-economy.ts`).
+- `profiles` gets triggers that abort any write leaving `dollars` or `style_dollars` negative; the room clamps old negative rows once on start (`server/channel.ts`).
+- `alarm()` runs each step (advance, expired challenges, results, reminder) in its own guard and logs which one failed.
+- `openLootDrop` takes a clock and opens the window when it is called; one `CHAT_BOTS` list in `server/chat-bots.ts` (the overlay keeps a copy in `src/served/chat-bots.ts`, checked equal by a test); one `MOD_BADGES` in `server/badges.ts`; EventSub dedupe uses `EVENTSUB_DEDUPE_MS`.
+- The worker hands its error log to `waitUntil` instead of awaiting it.
+- Tooling: `scripts/doctor.ts` runs first in `check` and `test:unit`; `test:all` stops the whole dev-server process group and names a missing `.dev.vars`; `HEADLESS` is refused by `launchChrome()`; `bun.lock` installs from registry.npmjs.org; `@cloudflare/vite-plugin` is pinned exactly.
+
 ## 0.18.0 - 2026-11-29
 
 Fight the PixFray bot: `!fight @<bot login>` starts an instant, unrated duel against the bot in chat.
