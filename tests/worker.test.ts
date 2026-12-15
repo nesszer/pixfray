@@ -4,6 +4,7 @@ import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import worker from "../server/worker.ts";
+import { EVENTSUB_DEDUPE_MS } from "../server/dedupe.ts";
 import type { Env } from "../server/env.ts";
 import { forgetChannel } from "../server/channels.ts";
 import {
@@ -287,9 +288,9 @@ test("eventsub: bad signatures, stale or future timestamps, missing headers and 
     [{ sign: false }, 403, "unsigned"],
     [{ signature: "nonsense" }, 403, "nonsense signature"],
     [{ id: "x", signature: other }, 403, "another body's signature"],
-    [{ at: NOW - 601_000 }, 403, "older than 10 minutes"],
+    [{ at: NOW - EVENTSUB_DEDUPE_MS - 1000 }, 403, "older than the dedupe window"],
     [{ at: NOW + 61_000 }, 403, "more than 1 minute in the future"],
-    [{ at: NOW - 590_000 }, 204, "inside the window"],
+    [{ at: NOW - (EVENTSUB_DEDUPE_MS - 60_000) }, 204, "inside the window"],
     [{ headers: { "Twitch-Eventsub-Message-Id": "" } }, 400, "no message id"],
   ] satisfies [Delivery, number, string][])
     assert.equal((await eventsub(f, chatBody(), options)).status, code, why);

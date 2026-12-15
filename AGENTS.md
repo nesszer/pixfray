@@ -54,9 +54,8 @@ It is not wrangler: never `wrangler deploy` or `--env`.
 - **Bot chat command:** `botCommand` or `QUICK_COMMANDS` in `server/room-bot.ts`; command words and reply
   texts in `server/replies.ts` (`BOT_WORDS`, reply builders). Mods' own text commands are
   `server/botcommands.ts`.
-- **Who is a mod in chat:** `ev.mod`, set once from the badges (`MOD_BADGES`: broadcaster, moderator,
-  lead_moderator) in `slimEvent` in `server/eventsub.ts`.
-  Don't read badges anywhere else. Admin-page access is a separate Helix check in `server/auth.ts`.
+- **Who is a mod in chat:** `ev.mod`, set once in `slimEvent` (`server/eventsub.ts`) from `MOD_BADGES` in
+  `server/badges.ts`; Sentry's `badgeOf` reads the same set. Admin-page access is a separate Helix check in `server/auth.ts`.
 - **Refusing the bot as a target:** the single `BOT_TARGET_ACTIONS` check in `server/room-bot.ts`. Keep it one check;
   the bot may become a co-op boss later.
 

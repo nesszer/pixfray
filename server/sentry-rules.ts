@@ -1,6 +1,8 @@
 // Sentry rule checks (pure). Features come from Twitch's raw channel.chat.message event; the rules decide which
 // of them trip. Text is read here and never returned, so the only output is booleans, counts, a hash and a badge.
 
+import { MOD_BADGES } from "./badges.ts";
+
 export type SentryBadge = "mod" | "vip" | "sub" | "";
 
 export type SentryFeatures = {
@@ -126,7 +128,7 @@ function badgeOf(raw: unknown): SentryBadge {
   let best: SentryBadge = "";
   for (const b of raw) {
     const set = isObj(b) && typeof b.set_id === "string" ? b.set_id : "";
-    if (set === "broadcaster" || set === "moderator" || set === "lead_moderator") return "mod";
+    if (MOD_BADGES.has(set)) return "mod";
     if (set === "vip") best = "vip";
     else if ((set === "subscriber" || set === "founder") && best === "") best = "sub";
   }

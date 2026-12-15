@@ -2,6 +2,7 @@
 import { connectChat } from "./chat.ts";
 import type { ChatMessage, ModerationEvent } from "./chat.ts";
 import { createArenaClient } from "./arena-client.ts";
+import { CHAT_BOTS } from "../../server/chat-bots.ts";
 import {
   clipName,
   effectiveCap,
@@ -301,19 +302,6 @@ export function watchBuild() {
   }, 5000);
 }
 
-const CHAT_BOTS = new Set([
-  "streamelements",
-  "nightbot",
-  "moobot",
-  "fossabot",
-  "streamlabs",
-  "wizebot",
-  "sery_bot",
-  "soundalerts",
-  "kofistreambot",
-  "botrixoficial",
-  "pixfray",
-]); // same list as server/channel.ts
 export function onMessage(message: { [K in keyof ChatMessage]?: ChatMessage[K] | undefined }) {
   const username = loginOf(message.username || message.userId);
   if (!username || CHAT_BOTS.has(username)) return;

@@ -17,6 +17,7 @@ import type { FakeSocketLike, FakeState, Loose } from "./fakes.ts";
 import type { Duel, GameState } from "../server/model.ts";
 import { MAX_DOLLARS } from "../server/room-shared.ts";
 import { BOT_WORDS } from "../server/replies.ts";
+import { openLootDrop } from "../server/room-bot.ts";
 
 const SECRET = "test-only-internal-secret-0123456789";
 const SITE = "https://test.example/?channel=nesszerra";
@@ -1713,6 +1714,21 @@ const LOOT = { LOOT_CHANNELS: '["nesszerra"]' };
 const RESULT_LINE = /^(?:Upset! )?\S+ (?:beat|came back|countered|knocked out|finished) /;
 const lootOpenAt = (r: TestRoom) => Number(r.sql("SELECT closes_at FROM loot_drop WHERE id = 1")[0]!.closes_at);
 const lootRolls = (r: TestRoom) => r.sql("SELECT user_id, outcome FROM loot_roll ORDER BY user_id");
+
+test("loot: an open is stamped with its call's now, and its window opens at the clock's time", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
+  await r.devLive(true);
+  const now = Date.now();
+  let stampWhileOpening = 0;
+  const later = () => {
+    stampWhileOpening = Number(r.sql("SELECT opening_at FROM loot_drop WHERE id = 1")[0]!.opening_at);
+    return now + 5000;
+  };
+  assert.equal(await openLootDrop(r, "nesszerra", now, false, [], later), "");
+  assert.equal(stampWhileOpening, now, "the reservation carries the call's now");
+  assert.equal(lootOpenAt(r), now + 5000 + 60_000, "the 60 second window starts at the clock's time");
+});
 
 test("loot: !loot with no drop open is told so once; !drop is for the broadcaster and mods, and opens one only while live", async (t) => {
   const tw = fakeTwitch(t);

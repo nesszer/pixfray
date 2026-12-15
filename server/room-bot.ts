@@ -1,6 +1,7 @@
 import { hiddenResults, NEW_ACCOUNT_MS, parseGameCommand, QUICK_ROLLS, reduceGame, shownProfile } from "./game.ts";
 import { logRoomEvent } from "./developer.ts";
 import { count, trace } from "./tracker.ts";
+import { CHAT_BOTS } from "./chat-bots.ts";
 import { botDropText, sendChatMessage } from "./eventsub.ts";
 import {
   COMMAND_COOLDOWN_MS,
@@ -134,20 +135,6 @@ function chatLines(parts: string[], sep: string, max: number): string[] {
   }
   return out;
 }
-// Chat bots never walk into the arena or duel.
-const CHAT_BOTS = new Set([
-  "streamelements",
-  "nightbot",
-  "moobot",
-  "fossabot",
-  "streamlabs",
-  "wizebot",
-  "sery_bot",
-  "soundalerts",
-  "kofistreambot",
-  "botrixoficial",
-  "pixfray",
-]);
 const PRESENCE_REFRESH_MS = 30_000; // chat-only viewers refresh their arena presence at most this often
 const LAST_SEEN_WRITE_MS = 60_000; // chat.lastSeen alone is persisted at most once a minute
 const ACCOUNT_RETRY_MS = 3_600_000; // a failed Twitch account-age lookup is retried after an hour
@@ -1392,17 +1379,19 @@ function ownsLootOpen(room: ChannelRoom, stamp: number): boolean {
       ?.opening_at === stamp
   );
 }
-async function openLootDrop(
+// Exported for tests: `clock` reads the time the window opens (after the line is sent), `now` is the caller's time.
+export async function openLootDrop(
   room: ChannelRoom,
   channel: string,
   now: number,
   manual = false,
   fake: string[] | null = null,
+  clock: () => number = Date.now,
 ): Promise<string> {
   const sender = fake ? null : botSender(room);
   if (!fake && !sender) return "unavailable";
   if (!(await lootLive(room, channel, now))) return "offline";
-  const stamp = Date.now();
+  const stamp = now;
   const refused = reserveLootOpen(room, channel, stamp, manual);
   if (refused) return refused;
   let why = "not_sent";
@@ -1419,7 +1408,7 @@ async function openLootDrop(
     if (!why) {
       // A send slower than LOOT_OPEN_STALE_MS can see its reservation taken by a later open: then this one opens nothing.
       if (ownsLootOpen(room, stamp)) {
-        openLootWindow(room, channel, Date.now(), Boolean(fake));
+        openLootWindow(room, channel, clock(), Boolean(fake));
         sendLootShow(room, channel);
       } else why = "unavailable";
     }
