@@ -637,7 +637,10 @@ export async function handleRoomSprites(
   if (path === "/sprites/mine" && request.method === "GET") {
     const userId = url.searchParams.get("userId") || "";
     const rows = sql
-      .exec<SpriteDbRow>(`SELECT ${ROW} FROM viewer_sprites WHERE user_id = ? ORDER BY created_at DESC`, userId)
+      .exec<SpriteDbRow>(
+        `SELECT ${ROW} FROM viewer_sprites WHERE user_id = ? ORDER BY created_at DESC, rowid DESC`,
+        userId,
+      )
       .toArray()
       .map(shape);
     const live = rows.find((r) => r.status === "live") || null,
@@ -720,7 +723,9 @@ export async function handleRoomSprites(
   }
   if (path === "/sprites/list" && request.method === "GET") {
     const rows = sql
-      .exec<SpriteDbRow>(`SELECT ${ROW} FROM viewer_sprites WHERE status IN ('pending', 'live') ORDER BY created_at`)
+      .exec<SpriteDbRow>(
+        `SELECT ${ROW} FROM viewer_sprites WHERE status IN ('pending', 'live') ORDER BY created_at, rowid`,
+      )
       .toArray()
       .map(shape);
     return json({

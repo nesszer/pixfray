@@ -14,7 +14,7 @@
     "format": "bun fmt --no-script",
     "format:check": "bun fmt --no-script --check",
     "lint": "bun lint --no-script --threads=4 --type-aware --max-warnings=0",
-    "typecheck": "bun check --no-script -p tsconfig.worker.json && bun check --no-script -p tsconfig.web.json && bun check --no-script -p tsconfig.node.json && bun check --no-script -p tsconfig.node-dom.json && bun check --no-script -p tsconfig.node-all.json && bun scripts/strict-check.ts",
+    "typecheck": "bun check --no-script -p tsconfig.worker.json && bun check --no-script -p tsconfig.web.json && bun check --no-script -p tsconfig.node.json && bun check --no-script -p tsconfig.node-dom.json && bun check --no-script -p tsconfig.node-all.json && bun scripts/strict-check.ts && node scripts/agent-rules.ts",
     "audit": "bun audit --audit-level=high",
     "check:fast": "bun run format:check && bun run lint && bun run typecheck",
     "check": "node scripts/doctor.ts && bun run check:fast && bun run test:unit:run",

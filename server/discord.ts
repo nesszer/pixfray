@@ -1,6 +1,7 @@
 // Sentry mode, step 2 (PR A): the Discord webhook that pings the owner when a chatter trips a rule. Sentry pings
 // carry the login and the rule names only, never message text; !feedback embeds do carry the viewer's feedback text.
 // Every failure here is logged, never thrown.
+import site from "../site.config.js";
 import type { Env } from "./env.ts";
 
 export type SentryPing = {
@@ -26,7 +27,7 @@ export type DiscordEmbed = {
   timestamp?: string;
 };
 
-export const DEFAULT_ORIGIN = "https://pixfray.xyz";
+export const DEFAULT_ORIGIN = site.origins.production;
 const TIMEOUT_MS = 5_000;
 const PING_LIMIT = 5;
 const PING_WINDOW_MS = 60_000;

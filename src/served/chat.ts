@@ -40,7 +40,6 @@ export type ChatMessage = {
   username: string;
   displayName: string;
   color: string | null | undefined;
-  badges: string[];
   text: string;
   timestamp: number;
 };
@@ -108,7 +107,6 @@ export function connectChat(
       username,
       displayName: tags["display-name"] || username,
       color: /^#[0-9a-f]{6}$/i.test(tags.color ?? "") ? tags.color : null,
-      badges: (tags.badges || "").split(",").filter(Boolean),
       text: trailing.slice(0, 1000),
       timestamp: Number(tags["tmi-sent-ts"]) || Date.now(),
     });

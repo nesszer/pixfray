@@ -1280,7 +1280,7 @@ function lootCommand(room: ChannelRoom, channel: string, ev: Partial<ChatEvent>,
 function paidRolls(room: ChannelRoom) {
   return room.ctx.storage.sql
     .exec<{ user_id: string; login: string; outcome: string; kind: string; item_id: string; dollars: number }>(
-      `SELECT user_id, login, outcome, kind, item_id, dollars FROM loot_roll WHERE outcome NOT IN (${LOOT_MARKERS.map((m) => `'${m}'`).join(", ")}) ORDER BY rolled_at`,
+      `SELECT user_id, login, outcome, kind, item_id, dollars FROM loot_roll WHERE outcome NOT IN (${LOOT_MARKERS.map((m) => `'${m}'`).join(", ")}) ORDER BY rolled_at, rowid`,
     )
     .toArray()
     .map((r) => {

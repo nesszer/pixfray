@@ -211,3 +211,24 @@ This is Sentry the error tracker, not the game's `!sentry` chat command (`SENTRY
 
 [banner.svg](banner.svg) is built by `python scripts/readme-banner.py` (needs Pillow) from the
 knight and ninja sprites.
+
+## Agent rules
+
+`node scripts/agent-rules.ts` runs as the last step of `bun run typecheck` and checks the repo rules that code review keeps catching:
+
+- **mod-badges:** mod badge ids (`moderator`, `lead_moderator`) appear only in `server/badges.ts`; `.badges` is read only in `server/eventsub.ts` and `server/sentry-rules.ts`.
+- **casts-need-why:** an `as` cast, `any` or postfix `!` in `server/`, `src/`, `scripts/` or `tests/` needs a `//` or `/*` comment on its line or the line above. Ratchet: a file's count may not rise above its baseline.
+- **wall-clock:** `Date.now()` and `Math.random()` in `server/game.ts` and `server/room-*.ts` are ratchets; take now or rng as a parameter.
+- **file-size:** a `server/` or `src/` `.ts` file over 800 lines may not grow past its baseline; a file under 800 may not cross 800 without a baseline entry.
+- **server-imports-src:** nothing under `server/` imports from a path containing `/src/`.
+- **site-literals:** no builtin channel, owner, bot login or listed domain as a string literal in `server/` or `src/`; read `site.config.js`.
+- **no-wrangler:** the word "wrangler" stays out of `package.json` scripts, `scripts/` and `.github/workflows/`.
+- **order-by-tiebreak:** an `ORDER BY` on one timestamp-like key (ending in `_at`, `at`, `_seen` or `time`) adds a second key such as `, rowid`.
+- **exact-deps:** every dependency and devDependency version is exact (no `^`, `~`, `*`, `x`, tags or ranges).
+- **agents-size:** `AGENTS.md` is at most 8,192 bytes.
+- **coderabbit-names:** every `name()` in `.coderabbit.yaml` is defined as a function, const, let, var or class in a repo `.ts` file.
+
+Ratchet baselines live in `scripts/agent-rules.baseline.json` (per rule, per file). When a count drops, the checker prints a note to run `--update`.
+
+- `node scripts/agent-rules.ts --update` rewrites the baseline with current counts. It refuses any increase.
+- `node scripts/agent-rules.ts --update --allow-increase` also accepts increases; use it only with a reason in the PR.

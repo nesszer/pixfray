@@ -108,4 +108,4 @@ Each one has happened here. Check for it by name before calling work done.
 
 Add a rule when an agent repeats a mistake or a review catches a known gap. Put it in
 the narrowest place that enforces it: a test or code check first, this file for judgment. Name new failure
-patterns in the list above. Keep this file under 8 KB and the index pointing at real files.
+patterns in the list above. Keep this file at most 8,192 bytes (checked by scripts/agent-rules.ts) and the index pointing at real files.

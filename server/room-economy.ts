@@ -198,7 +198,7 @@ export function owned(room: ChannelRoom, userId: string): Owned {
   };
   for (const r of room.ctx.storage.sql
     .exec<{ kind: string; item_id: string; roll: string; rerolled: number }>(
-      "SELECT kind, item_id, roll, rerolled FROM owned_items WHERE user_id = ? ORDER BY bought_at",
+      "SELECT kind, item_id, roll, rerolled FROM owned_items WHERE user_id = ? ORDER BY bought_at, rowid",
       userId,
     )
     .toArray()) {
