@@ -76,6 +76,7 @@ async function start() {
   server = spawn("bunx cf dev", {
     cwd: root,
     shell: true,
+    detached: process.platform !== "win32", // its own process group, so stop() ends sh, bunx and cf dev together
     stdio: "ignore",
     env: { ...process.env, MINI_PORT: port, MINI_PERSIST: persist, MINI_LOCAL_TEST: "1" },
   });
@@ -89,7 +90,15 @@ async function start() {
 }
 function stop() {
   if (!server) return;
-  spawnSync("taskkill", ["/PID", String(server.pid), "/T", "/F"], { stdio: "ignore" }); // only the tree this script started
+  const pid = server.pid;
+  if (process.platform === "win32") spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore" }); // only the tree this script started
+  else {
+    try {
+      process.kill(-pid!, "SIGTERM");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error; // already gone
+    }
+  }
   server = null;
 }
 const began = Date.now();

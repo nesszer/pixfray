@@ -2,7 +2,8 @@
 # Tests the current branch on the iMac (see docs/DEVELOPMENT.md). Run from the Razer, in Git Bash, in the repo.
 # It bundles the branch's commits, copies the bundle to ~/ness on the iMac, fetches it into the iMac repo as
 # refs/remotes/razer/<branch> and detaches HEAD there. Then it runs `bun run check` and
-# `HEADLESS=1 MINI_PORT=8795 bun run test:all`. Only committed work is tested. Nothing is merged, stashed,
+# `MINI_PORT=8795 bun run test:all` under launchctl asuser (the logged-in GUI session, so headed Chrome can open).
+# Only committed work is tested. Nothing is merged, stashed,
 # reset or cleaned: a dirty iMac working tree stops the run. Everything on the iMac stays under ~/ness.
 # Log: ~/ness/imac-test-<branch>.log on the iMac. Exit status: 0 pass, otherwise the failing step's status.
 set -u
@@ -56,8 +57,9 @@ commit=$(git rev-parse --short HEAD)
     set -e
     echo "== bun run check"
     bun run check </dev/null
-    echo "== HEADLESS=1 MINI_PORT=8795 bun run test:all"
-    HEADLESS=1 MINI_PORT=8795 bun run test:all </dev/null
+    echo "== MINI_PORT=8795 launchctl asuser \$(id -u) bun run test:all"
+    # launchctl asuser keeps headed Chrome in the logged-in user's GUI session (the test is headed, see tests/chrome.ts)
+    MINI_PORT=8795 launchctl asuser "$(id -u)" bun run test:all </dev/null
   )
 } > "$log" 2>&1
 rc=$?

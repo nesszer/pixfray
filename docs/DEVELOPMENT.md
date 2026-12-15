@@ -9,6 +9,8 @@ scripts; the tools themselves (`cf`, Vite, Playwright, the tests) run on Node.
 bun install
 ```
 
+Packages install from registry.npmjs.org, and versions are pinned exactly (no floating tags such as `beta`).
+
 `bun install` also points git at the hooks in `.githooks/` (`scripts/install-hooks.ts`). Before
 each commit they run [gitleaks](https://github.com/gitleaks/gitleaks) over the staged changes and
 `bun run check`; before each push they scan the commits being pushed for secrets. Install gitleaks
@@ -128,7 +130,7 @@ and `MINI_PERSIST` change the dev port and the local state folder.
 
 To run the same checks on the iMac, run `scripts/imac-test.sh` from the Razer in Git Bash. It bundles the current
 branch's commits, copies them to `~/ness` on the `imac` host, detaches the iMac repo at that commit (a
-`refs/remotes/razer/<branch>` ref, never merged) and runs `bun run check` and `HEADLESS=1 MINI_PORT=8795 bun run test:all`.
+`refs/remotes/razer/<branch>` ref, never merged) and runs `bun run check` and `MINI_PORT=8795 bun run test:all`.
 The log is `~/ness/imac-test-<branch>.log` on the iMac. It stops on a dirty iMac working tree and never stashes,
 resets or cleans it. Only committed work is tested.
 

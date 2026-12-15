@@ -171,6 +171,21 @@ test("unknown routes and channels that are not enabled", async () => {
   assert.equal(await f.st("/api/state/nesszerra", "DELETE"), 405);
 });
 
+test("an unexpected error with no execution context is still logged", async (t) => {
+  const logged = t.mock.method(console, "error", () => {});
+  const f = environment();
+  f.env.ROOMS = namespace(async () => {
+    throw new Error("room down");
+  });
+  const r = await call(f.env, "/api/admin/nesszerra", "GET", undefined, await signedIn(f, true));
+  assert.equal(r.status, 503);
+  const lines = logged.mock.calls.map((c) => String(c.arguments[0]));
+  assert.ok(
+    lines.some((line) => line.includes('"log":"worker"') && line.includes("room down")),
+    lines.join("\n") || "nothing was logged",
+  );
+});
+
 // ---------- Twitch EventSub webhook ----------
 const NOW = Date.parse("2026-10-01T12:00:00Z");
 type Delivery = {

@@ -14,9 +14,9 @@
     "lint": "oxlint --deny-warnings",
     "typecheck": "tsc -p tsconfig.worker.json && tsc -p tsconfig.web.json && tsc -p tsconfig.node.json && tsc -p tsconfig.node-dom.json && tsc -p tsconfig.node-all.json && node scripts/strict-check.ts",
     "audit": "bun audit --audit-level=high",
-    "check": "bun run format:check && bun run lint && bun run typecheck && bun run test:unit",
+    "check": "node scripts/doctor.ts && bun run format:check && bun run lint && bun run typecheck && bun run test:unit",
     "test": "node tests/smoke.ts",
-    "test:unit": "node --import ./tests/register.ts --test \"tests/*.test.ts\"",
+    "test:unit": "node scripts/doctor.ts && node --import ./tests/register.ts --test \"tests/*.test.ts\"",
     "test:ui": "node tests/ui.ts && node tests/arena-browser.ts",
     "test:dev-ui": "node tests/dev-ui.ts",
     "test:upload": "node tests/upload-workerd.ts",
@@ -29,7 +29,7 @@
     "three": "0.186.1"
   },
   "devDependencies": {
-    "@cloudflare/vite-plugin": "beta",
+    "@cloudflare/vite-plugin": "2.0.0-beta.sha-ad79608dd",
     "@cloudflare/workers-types": "5.20261001.1",
     "@playwright/test": "1.63.0",
     "@types/node": "22.20.4",

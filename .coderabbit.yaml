@@ -44,7 +44,7 @@ reviews:
         only. Flag every any, as cast or ! assertion without a reason in a comment on that line or the line above.
     - path: "tests/**"
       instructions: >-
-        node:test unit tests. Browser tests must use chromeOptions() from tests/chrome.ts (headed, GPU flags),
+        node:test unit tests. Browser tests must use launchChrome() from tests/chrome.ts (headed, GPU flags),
         never HEADLESS=1. Tests must not need real secrets or post in real Twitch chat.
     - path: ".github/workflows/**"
       instructions: >-

@@ -1,7 +1,7 @@
 // Every browser test runs in headed Chrome with WebGL on the GPU, and never takes focus from the window the owner is
 // using: Chrome starts without a window, each page opens as a background window on the second monitor (BROWSER_POS="x,y"
 // moves it) through CDP, and Playwright drives it over connectOverCDP. --hide-scrollbars keeps widths like a phone's
-// overlay scrollbars. HEADLESS=1 hides it.
+// overlay scrollbars. HEADLESS is refused: launchChrome() throws when it is set.
 import { chromium } from "@playwright/test";
 import type { Browser, BrowserContext, BrowserContextOptions, CDPSession, Page } from "@playwright/test";
 import { spawn } from "node:child_process";
@@ -53,6 +53,8 @@ async function backgroundPage(cdp: CDPSession, context: BrowserContext, browserC
 // A Playwright Browser on a Chrome that never activates a window. newContext, context.newPage and browser.newPage open
 // background windows; close() also ends the Chrome it started. The profile folder is per debugging port and reused.
 export async function launchChrome(extra: string[] = []): Promise<Browser> {
+  if (process.env.HEADLESS !== undefined)
+    throw new Error("HEADLESS is not supported: browser tests run headed with GPU flags (AGENTS.md)");
   const port = await freePort();
   const profile = path.join(os.tmpdir(), "pixfray-test-chrome-" + port);
   fs.mkdirSync(profile, { recursive: true });
@@ -71,7 +73,6 @@ export async function launchChrome(extra: string[] = []): Promise<Browser> {
       "--disable-backgrounding-occluded-windows",
       "--disable-renderer-backgrounding",
       "--disable-background-timer-throttling",
-      ...(process.env.HEADLESS === "1" ? ["--headless=new"] : []),
       ...extra,
     ],
     { stdio: "ignore" },
