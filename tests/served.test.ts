@@ -107,8 +107,12 @@ test("served sources: .js and .ts in name order; one name with both is refused",
 test("served modules import only other served modules: the browser loads each as /<name>.js, so ../ paths 404", () => {
   for (const { name, file } of servedSources()) {
     const code = readFileSync(file, "utf8");
-    for (const [, spec] of code.matchAll(/^\s*import\b[^;]*?from\s+["']([^"']+)["']/gm))
+    for (const [, a, b, c] of code.matchAll(
+      /^\s*(?:import|export)\b[^;]*?from\s+["']([^"']+)["']|^\s*import\s+["']([^"']+)["']|\bimport\(\s*["']([^"']+)["']/gm,
+    )) {
+      const spec = a ?? b ?? c;
       assert.match(spec ?? "", /^\.\/[\w-]+\.(?:ts|js)$/, `${name} imports ${spec}`);
+    }
   }
 });
 
