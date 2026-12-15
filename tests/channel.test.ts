@@ -694,6 +694,72 @@ test("bot quick duel: !fight settles it at once, but chat sees the result only a
   assert.match((await r.logs("warn"))[0].message, /profile for alice not saved/);
 });
 
+test("!give: a receiver whose fighter is gone after the live check is refused, and the giver keeps the dollars", async (t) => {
+  const sent: Loose[] = [];
+  const AUTH = { idFromName: () => "auth", get: () => ({ fetch: async () => Response.json(null) }) };
+  const r = await benchRoom({ AUTH, AUTH_SECRET: "test-auth-secret", TWITCH_CLIENT_ID: "cid" }, { quick: true });
+  // No DEV_TOOLS_TOKEN here, so the live check awaits Helix; the stream answer removes the receiver's fighter mid-lookup.
+  t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init: RequestInit = {}) => {
+    const url = String(input);
+    if (url.startsWith("https://id.twitch.tv/oauth2/token"))
+      return Response.json({ access_token: "app", expires_in: 3600 });
+    if (url.includes("/helix/streams")) {
+      r.sql("DELETE FROM profiles WHERE user_id = 'u2'");
+      return Response.json({
+        data: [{ id: "s9", type: "live", started_at: new Date().toISOString() }],
+        pagination: {},
+      });
+    }
+    if (url.endsWith("/helix/chat/messages")) {
+      sent.push(JSON.parse(init.body as string));
+      return Response.json({ data: [{ is_sent: true }] });
+    }
+    throw new Error("unexpected fetch " + url);
+  });
+  await r.saveAll("alice", "bob");
+  r.sql("UPDATE profiles SET wins = 3, losses = 2, dollars = 100 WHERE user_id = 'u1'");
+  assert.equal(await r.reply("u1", "alice", "give", "bob", { amount: "10" }), noRival("bob"));
+  assert.equal(
+    r.sql("SELECT dollars FROM profiles WHERE user_id = 'u1'")[0].dollars,
+    100,
+    "the giver keeps the dollars",
+  );
+});
+
+test("storage: dollars and style dollars can't go negative, even by a direct write", async () => {
+  const r = room({});
+  await r.saveAll("alice");
+  assert.throws(() => r.sql("UPDATE profiles SET dollars = -1 WHERE user_id = 'u1'"), /negative balance/);
+  assert.throws(() => r.sql("UPDATE profiles SET style_dollars = -1 WHERE user_id = 'u1'"), /negative balance/);
+  assert.equal(r.sql("SELECT dollars FROM profiles WHERE user_id = 'u1'")[0].dollars, 0);
+});
+
+test("alarm: a failing step doesn't stop a due duel's result line from posting", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await benchRoom(tw.env, { quick: true });
+  await r.saveAll("alice", "bob");
+  await r.reply("u1", "alice", "challenge", "bob");
+  await r.reply("u2", "bob", "accept");
+  const duel = r.completed();
+  const advance = r.advance.bind(r);
+  let failed = false;
+  t.mock.method(r, "advance", (...args: Parameters<typeof advance>) => {
+    if (!failed) {
+      failed = true;
+      throw new Error("forced alarm step failure");
+    }
+    return advance(...args);
+  });
+  t.mock.method(Date, "now", () => duel.revealAt + 1);
+  tw.sent.length = 0;
+  await r.alarm();
+  assert.ok(failed, "the tick step ran and failed");
+  assert.ok(
+    tw.sent.some((m) => RESULT_LINE.test(String(m.message))),
+    "the result line still posted",
+  );
+});
+
 test("bot !rematch challenges the last opponent, saved with the profile; two !rematch start the duel", async (t) => {
   const r = await benchRoom({}, { quick: true });
   await r.saveAll("alice", "bob", "cara");
