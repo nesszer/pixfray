@@ -81,9 +81,14 @@ async function start() {
     env: { ...process.env, MINI_PORT: port, MINI_PERSIST: persist, MINI_LOCAL_TEST: "1" },
   });
   for (let i = 0; i < 120; i++) {
+    let status = 0;
     try {
-      if ((await fetch(base + "/api/health")).ok) return;
+      status = (await fetch(base + "/api/health")).status;
     } catch {}
+    if (status === 200) return;
+    // /api/health is 503 only when INTERNAL_SECRET or AUTH_SECRET is missing: a fresh worktree has no .dev.vars
+    if (status === 503)
+      throw new Error(".dev.vars is missing or incomplete in " + root + ": copy it from the main checkout");
     await sleep(500);
   }
   throw new Error("dev server did not answer on " + base);
