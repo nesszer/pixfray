@@ -1,11 +1,13 @@
 // The served modules step (scripts/lib/served.ts, vite.config.ts): import rewriting, the one ?v= hash, and the
 // .js / .ts sources in src/served/.
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { linkServed, servedSources, servedVersion, stripServed } from "../scripts/lib/served.ts";
+import { CHAT_BOTS as SERVER_CHAT_BOTS } from "../server/chat-bots.ts";
+import { CHAT_BOTS as OVERLAY_CHAT_BOTS } from "../src/served/chat-bots.ts";
 import { overlayVersionFromHtml, overlayVersionFromUrl } from "../src/served/text.ts";
 
 const NAMES = ["overlay", "hats", "arena-client"];
@@ -100,4 +102,16 @@ test("served sources: .js and .ts in name order; one name with both is refused",
   ]);
   writeFileSync(path.join(dir, "hats.js"), "");
   assert.throws(() => servedSources(dir), /hats\.js and hats\.ts would both be served as \/hats\.js/);
+});
+
+test("served modules import only other served modules: the browser loads each as /<name>.js, so ../ paths 404", () => {
+  for (const { name, file } of servedSources()) {
+    const code = readFileSync(file, "utf8");
+    for (const [, spec] of code.matchAll(/^\s*import\b[^;]*?from\s+["']([^"']+)["']/gm))
+      assert.match(spec ?? "", /^\.\/[\w-]+\.(?:ts|js)$/, `${name} imports ${spec}`);
+  }
+});
+
+test("the overlay's chat-bot list matches the server's", () => {
+  assert.deepEqual([...OVERLAY_CHAT_BOTS].sort(), [...SERVER_CHAT_BOTS].sort());
 });

@@ -2,7 +2,7 @@
 import { connectChat } from "./chat.ts";
 import type { ChatMessage, ModerationEvent } from "./chat.ts";
 import { createArenaClient } from "./arena-client.ts";
-import { CHAT_BOTS } from "../../server/chat-bots.ts";
+import { CHAT_BOTS } from "./chat-bots.ts";
 import {
   clipName,
   effectiveCap,
