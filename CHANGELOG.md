@@ -12,7 +12,7 @@ Rules (checked by `tests/changelog.test.ts`):
   and behind-the-scenes work.
   0.1.0 to 0.7.1 were cut after the fact from git history.
 
-## 0.18.11 - 2026-12-18
+## 0.18.10 - 2026-12-18
 
 Tooling: `tests/arena-browser.ts` no longer fails on a busy machine because of fixed waits.
 
@@ -24,6 +24,18 @@ Tooling: `tests/arena-browser.ts` no longer fails on a busy machine because of f
   The read now happens 1.5 s after the duel's result time, timed in the page and started before the screenshot.
 - The duel screenshot now runs while the test watches for the next 1 s die instead of before it, and the wait for
   the finisher's 4 s KO allows 5 s instead of 2 s.
+
+## 0.18.8 - 2026-12-17
+
+Fix: an HP duel's idle timeout no longer changes under it when a mod edits `inactivityMs` mid-fight.
+
+- `server/model.ts` `duelInactivityMs`: the duel's start rules (`duel.rules.inactivityMs`), else the channel config.
+  `expireState` cancels on it and `alarmDue` in `server/channel.ts` wakes on it. Before, the cancel read the current
+  config: raising the timeout made the alarm fire at the old deadline, cancel nothing, and re-arm 1 ms out until the new
+  one passed (back-to-back Durable Object alarms and log lines for up to 10 minutes); lowering it left the duel open.
+- `src/admin/arena.ts`: the mod page's countdown calls the same helper.
+- Tests in `tests/game.test.ts`, `tests/channel.test.ts` and `tests/browser-parse.test.ts`; `docs/CONTRACTS.md` §6
+  and `docs/DUELS.md` (a balance change applies from the next duel).
 
 ## 0.18.7 - 2026-12-17
 

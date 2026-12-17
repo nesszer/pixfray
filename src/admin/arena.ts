@@ -1,6 +1,7 @@
 // The Live and Players tabs: the summary and stats, open duels, who is in the arena, ranks and the arena actions.
 import { errorText, h, $, setStatus, seconds, timeAgo, on, onSubmit, busy, button, row, CHANNEL } from "../ui.ts";
 import type { AdminPlayer, LeaderRow } from "../parse.ts";
+import { duelInactivityMs } from "../../server/model.ts";
 import {
   S,
   admin,
@@ -116,7 +117,7 @@ export function renderDuels() {
       const fighting = d.status === "active",
         names = nameOf(d.a) + " vs " + nameOf(d.b);
       const left = fighting
-        ? Math.max(0, (d.lastActionAt || d.startedAt || 0) + a.config.inactivityMs - now)
+        ? Math.max(0, (d.lastActionAt || d.startedAt || 0) + duelInactivityMs(a.config, d) - now)
         : Math.max(0, d.expiresAt - now);
       return row(
         [

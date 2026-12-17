@@ -309,7 +309,7 @@ const parseAdminDuel = shape(
     a: str,
     b: str,
     status: str,
-    rules: opt(fits({ maxHp: opt(num) })),
+    rules: opt(fits({ maxHp: opt(num), inactivityMs: opt(num) })),
     maxHp: opt(numMap),
     expiresAt: num,
     startedAt: opt(num),

@@ -13,6 +13,7 @@ import { ensurePointsSchema } from "./points.ts";
 import { ensurePetSchema } from "./pets.ts";
 import { ensureSpriteSchema } from "./sprites.ts";
 import { chatReminderText } from "./replies.ts";
+import { duelInactivityMs } from "./model.ts";
 import type { Duel, GameEvent, GameState, LootShow, ReduceOutput, Snapshot } from "./model.ts";
 import type { Env } from "./env.ts";
 import {
@@ -801,7 +802,7 @@ export class ChannelRoom extends DurableObject<Env> {
       if (duel.status === "pending") due.push({ at: duel.expiresAt + 1, why: "challenge_expiry" });
       else if (duel.status === "active" && duel.lastActionAt !== undefined)
         due.push({
-          at: duel.lastActionAt + (duel.rules?.inactivityMs || state.config.inactivityMs) + 1,
+          at: duel.lastActionAt + duelInactivityMs(state.config, duel) + 1,
           why: "duel_inactivity",
         });
     }
