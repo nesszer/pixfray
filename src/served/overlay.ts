@@ -17,6 +17,7 @@ import {
   replays,
   resize,
   stage,
+  stageCap,
 } from "./overlay-stage.ts";
 import { addCatalog, ids, loadArenaCatalog, sprites } from "./overlay-sprites.ts";
 import { banners, glows, push, sparks } from "./overlay-fx.ts";
@@ -86,6 +87,7 @@ function exposeDebug() {
     })),
     announce: arena.announce,
     cap: arena.cap,
+    stageCap: stageCap(), // arena.cap, or fewer when the stage is too narrow for them all
     build: build.first,
     staleBuild: build.stale,
     fx: fxOn ? "on" : "off",

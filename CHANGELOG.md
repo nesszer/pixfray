@@ -27,6 +27,34 @@ recolours of one silhouette (pixel adventurers, npp people, goblins, samurai, sk
   `spawn`, so later random picks in the same batch see a registered fighter's chosen character, not its placeholder.
 - `tests/lookalikes.test.ts` checks the family list against `public/assets/characters.json` and the pick's fallbacks.
 
+## 0.18.12 - 2026-12-18
+
+The overlay stops piling fighters on top of each other: spawns were a random x, nothing pushed overlapping fighters
+apart, fighters drew in roster order, and 50 fighters at size 60 need about 50 x 44 px, more than a 1920 px stage.
+
+- New pure module `src/served/crowd.ts`: `FIGHTER_SPACE` (0.75 of `size` per fighter), `stageFit(width, size)`,
+  `openSpot(xs, left, right, rand)` (the point farthest from everyone, walls count) and `separate(list, opts)` (one
+  frame of push-apart for same-lane-band pairs closer than `minGap`; fixed fighters never move).
+- `src/served/overlay-stage.ts`: `spawn` places newcomers with `openSpot`; `stageCap()` is the lower of `arena.cap`
+  and `stageFit(width, size)`; `makeRoom`, the snapshot fill (`overlay-sync.ts`) and the new `trimToCap()` (called
+  when the cap changes and from `resize()`) use it. `arena.cap` still means the link and channel limit.
+- `src/served/overlay-draw.ts`: `draw()` moves everyone first, runs `separate` on everyone not in a duel (duelists sit
+  out the push, their duel zones already clear bystanders; knocked-out and held fighters are fixed; `minGap` = size x `FIGHTER_SPACE`, band `LABEL_ROW`, step `min(1, dt x 6)`), then
+  draws back to front by lane. The debug status and `__arenaDebug().stageCap` show the stage cap.
+- `crowd.ts` `blocked(p, others, size, band)` is `moveFighter`'s turn rule: it now counts knocked-out neighbours and
+  turns at the larger of the nameplate distance and `size x FIGHTER_SPACE`, plus 12 px, so the push-apart doesn't
+  hold a lone pair of walkers in place.
+- `crowd.ts` `stillWalking(p, step, dt)`: after `separate`, `draw()` keeps a free fighter's walk cycle (and trail)
+  only while its real speed, push included and smoothed over about 0.25 s (`Player.pace`), is at least half its walk
+  speed. `moveFighter`'s answer came before the push, so on a stage full at the cap (42 at 1920 px, size 60) a
+  boxed-in walker walked on the spot for up to 25 s; now it stands. It can still stand that long: a full stage has no
+  slack (`tests/crowd.test.ts` keeps that as a todo test).
+- `trimToCap()` drops with `dropPlayer(p, false)`, outside `droppedAt`, so chatters a narrower window or a lower
+  limit sent off come back with the next snapshot once the stage holds more.
+- `tests/crowd.test.ts` covers the helpers and runs `blocked`, `separate` and `stillWalking` together, also on a
+  42-fighter stage; `tests/arena-browser.ts`
+  checks that co-spawned fighters stand apart and that a 150 px window holds 3, then 4 again after widening.
+
 ## 0.18.11 - 2026-12-18
 
 Elo is zero-sum: a ranked duel no longer makes a point when the rating change ends on exactly .5 (an odd `eloK` at

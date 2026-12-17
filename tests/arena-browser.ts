@@ -30,6 +30,7 @@ type ArenaDebug = {
   announce: string;
   build: string;
   cap: number;
+  stageCap: number;
   staleBuild: boolean;
   players: ArenaRow[];
   duels: ArenaRow[];
@@ -316,6 +317,7 @@ try {
   assert.equal(live.announce, "top", "the channel setting in the snapshot turns the banner on without a new link");
   assert.equal(live.build, "build-1");
   assert.equal(live.cap, 8, "the lower of ?cap=8 in the link and the channel limit (15) applies");
+  assert.equal(live.stageCap, 8, "a 1280 px stage at size 64 fits 26 side by side, so the cap of 8 holds");
   assert.equal(live.staleBuild, false, "the first build seen is the one this page runs");
 
   await sendIrc(page, [
@@ -579,6 +581,21 @@ try {
     "**/api/catalog/**": (route) => route.fulfill(json([])),
   });
   await crowd.waitForFunction(() => window.__arenaSockets.length === 1 && window.__arenaDebug?.().players.length === 4);
+  // The four joined in one snapshot: each walked on at the most open spot, so no two stand inside each other.
+  const joined = (await debugOf(crowd)).players.map((p) => Number(p.x)).sort((a, b) => a - b);
+  for (let i = 1; i < joined.length; i++)
+    assert.ok(
+      (joined[i] ?? 0) - (joined[i - 1] ?? 0) >= 64 * 0.75,
+      `co-spawned fighters stand apart (${joined.join(", ")})`,
+    );
+  // A window too narrow for the cap holds fewer (150 px at size 64 fits 3 side by side); widening it again lets the
+  // next snapshot bring the sent-off chatter back.
+  await crowd.setViewportSize({ width: 150, height: 720 });
+  await crowd.waitForFunction(() => window.__arenaDebug().stageCap === 3 && window.__arenaDebug().players.length === 3);
+  await crowd.setViewportSize({ width: 1280, height: 720 });
+  await crowd.waitForFunction(() => window.__arenaDebug().stageCap === 8);
+  await sendArena(crowd, { ...initial, type: "snapshot", revision: 10, players: cast, duels: [] });
+  await crowd.waitForFunction(() => window.__arenaDebug().players.length === 4, null, { timeout: 5000 });
   await crowd.evaluate(() => {
     window.__arenaMove("101", 500);
     window.__arenaMove("202", 700);
