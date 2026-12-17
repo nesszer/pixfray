@@ -1830,12 +1830,40 @@ test("dev-chat after real chat was revoked runs on a local subscription; a real 
   await r.devChat("u1", "alice", "!fight @bob");
   assert.equal((await r.devChat("u2", "bob", "!accept")).body.reason, "quick_duel");
   assert.match(r.state().chat.subscriptionId, /^local-dev-/);
-  r.edit((s) => s.duels.forEach((d) => (d.revealAt = Date.now() - 1000)));
-  assert.equal(r.dueResults(r.state(), Date.now()).length, 0, "a local subscription posts nothing");
+  // The fake duel is revealed only after the connect (its replay and the stream delay still run).
+  const later = Date.now() + 30_000;
+  r.edit((s) => s.duels.forEach((d) => (d.revealAt = later)));
+  assert.equal(r.dueResults(r.state(), later + 1).length, 0, "a local subscription posts nothing");
   await r.connectChat("sub-new");
   assert.equal(r.botSource(r.state()), true);
-  assert.equal(r.dueResults(r.state(), Date.now()).length, 0, "the fake duel's result is never announced");
+  assert.equal(r.dueResults(r.state(), later + 1).length, 0, "the fake duel's result is never announced");
+  t.mock.method(Date, "now", () => later + 1);
+  await r.alarm();
   assert.deepEqual(tw.sent, [], "no Helix chat message");
+});
+
+test("dev-chat: a fake challenge still open when real chat connects is cancelled, so it never expires into real chat", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom(tw.env, "alice", "bob");
+  r.lookupAccount = async () => Date.now() - 400 * 86_400_000;
+  await r.say("u1", "alice", "!elo"); // the room learns the bot account (bot_reminder)
+  await r.post("/chat", { action: "disconnected", reason: "authorization_revoked" });
+  assert.match((await r.devChat("u1", "alice", "!fight @bob")).body.reply, /alice challenges @bob/);
+  assert.match(r.state().chat.subscriptionId, /^local-dev-/);
+  await r.connectChat("sub-bot");
+  assert.deepEqual(
+    r.state().duels.map((d) => [d.status, d.cancelReason]),
+    [["cancelled", "chat_disconnected"]],
+    "the fake challenge is cancelled at the connect",
+  );
+  r.edit((s) => s.duels.forEach((d) => (d.expiresAt = Date.now() - 1)));
+  await r.alarm();
+  assert.deepEqual(tw.sent, [], "no challenge expired line in real chat");
+  // A real challenge on the real subscription still expires with its line.
+  await r.line("u1", "alice", "!challenge @bob");
+  r.edit((s) => s.duels.forEach((d) => d.status === "pending" && (d.expiresAt = Date.now() - 1)));
+  await r.alarm();
+  assert.equal(tw.sent.length, 1, "a real challenge's expiry is still said");
 });
 
 test("loot: the window's close posts one summary naming the winners; a later !loot is told once", async (t) => {
