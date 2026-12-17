@@ -91,10 +91,39 @@ The room reads a fake line as the PixFray bot reads chat, so every chat command 
 - A `!drop` from fake chat answers with the drop's open line instead of posting it, and the drop's summary goes to
   the room log (`fake chat loot summary (not posted)`) instead of chat. A fake line never changes the bot account
   the room saved from real chat.
-- If the room is connected to a real Twitch subscription, fake lines run on it, and the alarm still posts as the bot
-  the results of duels they finish and their expired challenges. Disconnect chat on the admin page first.
+- A room on a real Twitch chat subscription (connected, or still waiting for Twitch to confirm it) refuses fake lines
+  with 409 `real_chat_connected` and changes nothing: its alarm would post the results and expired challenges of
+  fake duels as the bot in real chat. Use a channel whose chat is off (`--channel`), or disconnect chat on the admin
+  page first. A revoked or missing subscription is cleared, so that room takes fake lines on a local one. When real
+  chat is connected again after fake lines, the bot skips the result of every duel that ended before the connect,
+  even one the stream hasn't revealed yet, while a real duel played after it is announced. Fake challenges still
+  open are cancelled, so none expires into real chat.
 - Lines read as the bot reads them (`!fray`, `!loot`, `!drop`, custom commands …) count toward the room's cap of
   14 command replies per 30 s; a line over it answers `reply_limit`.
+
+## No-browser staging check
+
+```sh
+bun run test:staging                          # sections 1-2 on the default channel, fake chat on a picked one
+bun run test:staging -- --chat-channel <c>    # fake chat on this channel (refused if its chat is real)
+bun run test:staging -- --no-chat             # pages, API and live socket only, no token needed
+bun run test:staging:overlay                  # one headed look at the deployed demo overlay
+```
+
+- It talks to `MINI_BASE_URL`, else the test origin in `site.config.js`, and refuses production. It prints one
+  PASS, FAIL or SKIP line per check and exits 1 on any FAIL.
+- Reads only, with fetch: health, channels, pages and their `public/_headers` headers, edge cache hits, and the live
+  socket (snapshot, `ping`/`pong`).
+- Fake chat needs the token (`DEV_TOOLS_TOKEN`, else `MINI_SECRETS` or `~/.pixfray/secrets.test.json`), which it
+  never prints and redacts from errors; without it that section is SKIP. It never posts in Twitch chat: lines go
+  to `/api/devtools/<channel>/chat` only. It picks `--chat-channel`, else the first channel in `/api/channels` whose
+  public chat is the local fake one, or off and not pending (no bot, not connected to Twitch). A 409
+  `real_chat_connected` stops the section as FAIL-SAFE, and it doesn't try another channel. It seeds `testbot_a`
+  and `testbot_b`, plays `!fight` / `!accept` to a finished duel, asks `!wallet` and `!fray`, checks the live socket
+  got coalesced snapshots, then removes both bots (`removePlayer`).
+- If the room refuses mid-seed, the cleanup still removes every test bot whose profile was saved.
+- The overlay check opens `/overlay.html?demo=1` (fake chatters, no Twitch connection) in headed Chrome and blocks
+  every request and WebSocket to Twitch (the IRC socket included), failing if the page tries one.
 
 ## Owner checks on the deployed sites
 

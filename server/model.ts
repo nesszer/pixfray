@@ -353,7 +353,8 @@ export type Snapshot = {
   revision: number;
   /** Chat not connected, or config.enabled false. */
   paused: boolean;
-  chat: { connected: boolean; lastSeen: number; status: string; bot: boolean };
+  /** local: the test site's fake chat subscription (local-dev-…), which never posts to Twitch. */
+  chat: { connected: boolean; lastSeen: number; status: string; bot: boolean; local: boolean };
   config: Config;
   configVersion: number;
   round: number;

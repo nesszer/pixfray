@@ -115,7 +115,7 @@ included. JSON answers, refusals, thrown HTTP errors and body reads come from se
 | GET | `/api/channels` | none | none | `{channels:[login,...], defaultChannel}` (`defaultChannel` is what a URL without `?channel=` falls back to; the overlay uses it): the built-ins first, then the enabled (not paused) registry channels in sign-up order. Cached 60 s per isolate. The picker at `/play/` (the viewer page without `?channel=`) shows "Which stream are you watching?" with one button per channel; every link the site, sign-in and `!fray` hand out carries `?channel=` so a fighter is never saved to the wrong channel by default. Bot lines never put punctuation right after a link (Twitch chat takes it into the link), and the pages drop characters a login can't hold from the end of `?channel=` and show the clean address (`channelParam` in src/channel-param.ts), so `?channel=miolafff,` still opens miolafff | |
 | GET | `/api/picker` | none | none | `{channels:[{login, top:[{displayName, username, elo, avatar}], catalog?}], catalog}`: the `/play/` picker in one request. Same channels and order as `/api/channels`; `top` is up to three fighters with at least one ranked duel, `catalog` per channel lists only the uploaded looks they wear, and the top-level `catalog` is the built-in list. Cached 60 s per isolate. | |
 | GET | `/robots.txt`, `/sitemap.xml` | none | none | robots: `Disallow: /api/` and `/auth/` on the production host, `Disallow: /` on the staging and test hosts. sitemap: production host only, lists `/`, `/play/`, `/start/`, `/changelog/`; 404 elsewhere | |
-| POST (GET for export) | `/api/devtools/:channel/profile\|chat\|live\|shop\|style\|export` | dev token (test site only) | as the matching site route; see docs/DEVTOOLS.md | the same room call as the matching site route; `chat` (`{userId, username, displayName?, text, mod?}`) plays one fake chat line through the room's `/dev-chat` (read as the PixFray bot reads chat; `mod` is a mod badge) and returns the bot's reply as `{reply, replies?, reason}`, never posted to Twitch (a room with no chat subscription first gets a local `local-dev-…` one; docs/DEVTOOLS.md); `export` returns the raw room tables; `style` (`{userId, amount}`, a whole number up to ±100,000) adds style dollars as a channel point reward would (the room's `/dev-style`, clamped to 0 to 1,000,000), returning `{ok, userId, styleDollars}`, 404 `no_fighter` | 400 `invalid_body` (`text`, `userId`, `username`, `displayName`, `mod`, `live` or `streamId` of the wrong type), 400 `{error:"Invalid profile fields"}` (a profile field of the wrong type), 401 without the token (an owner session gets 404), 403 channel off |
+| POST (GET for export) | `/api/devtools/:channel/profile\|chat\|live\|shop\|style\|export` | dev token (test site only) | as the matching site route; see docs/DEVTOOLS.md | the same room call as the matching site route; `chat` (`{userId, username, displayName?, text, mod?}`) plays one fake chat line through the room's `/dev-chat` (read as the PixFray bot reads chat; `mod` is a mod badge) and returns the bot's reply as `{reply, replies?, reason}`, never posted to Twitch (a room with no chat subscription first gets a local `local-dev-…` one; a room on a real Twitch chat subscription, connected or pending, answers 409 `real_chat_connected` and changes nothing; docs/DEVTOOLS.md); `export` returns the raw room tables; `style` (`{userId, amount}`, a whole number up to ±100,000) adds style dollars as a channel point reward would (the room's `/dev-style`, clamped to 0 to 1,000,000), returning `{ok, userId, styleDollars}`, 404 `no_fighter` | 400 `invalid_body` (`text`, `userId`, `username`, `displayName`, `mod`, `live` or `streamId` of the wrong type), 400 `{error:"Invalid profile fields"}` (a profile field of the wrong type), 401 without the token (an owner session gets 404), 403 channel off, 409 `real_chat_connected` (`chat` on a room on real Twitch chat) |
 | GET | `/api/health` | none | none | `{ok:true}`; nothing else, so the public answer reveals no version or configuration (the owner's `/api/dev/diagnostics` has `worker.version` and `twitchConfigured`) | 503 `{ok:false}` when secrets are missing |
 | GET | `/api/access/:channel` | optional | none | `{owner, broadcaster, moderator, canManage, reason}` | 403 for a channel that isn't set up |
 | GET | `/api/state/:channel` | none | none | Snapshot (section 3) | 403, 405 |
@@ -257,7 +257,8 @@ after each (re)connect.
 ```
 Snapshot = {
   type:"snapshot", channel, revision:int, paused:bool,   // paused = chat not connected or config.enabled false
-  chat:{connected:bool, lastSeen:ms, status, bot:bool}, config:Config, configVersion:int, round:int,
+  chat:{connected:bool, lastSeen:ms, status, bot:bool, local:bool}, config:Config, configVersion:int, round:int,
+                                                          // local: the test site's fake chat subscription (local-dev-…), never Twitch
   players:Player[], duels:Duel[], events:Event[],         // events: the last 50, oldest first
   serverNow:ms,                                           // server clock when sent
   loot:Loot                                               // the loot drop as overlays show it (below)
@@ -422,7 +423,12 @@ Bot replies and status (room table `bot_status`, one row):
   The snapshot's `chat.bot` is true on such a channel. The room alarm wakes for it and posts each
   result once (`bot_reminder.results_through`). A result line the cap holds back, or whose Helix call
   failed, stays due and is retried every 5 s in reveal order until it is 2 minutes past `revealAt`, then
-  skipped; a bot command also posts any due result before its own reply. A line Twitch accepted and then
+  skipped; a bot command also posts any due result before its own reply. On the test site, once fake chat
+  (`/api/devtools/<channel>/chat`) has run, the next connect to a real Twitch subscription (`POST /chat`, from none or
+  the local one) stores its time in `dev_chat.skip_through`, and the bot never announces a duel that ended by then,
+  even one whose `revealAt` is still ahead; a real duel settled after the connect is announced as usual. The local
+  subscription's open duels are cancelled at that connect (`chat_disconnected`), so no fake challenge expires into
+  real chat. Without fake chat (always in production) a reconnect changes no result. A line Twitch accepted and then
   dropped (AutoMod, chat settings) counts as done. Alarm errors are logged and never stop the next alarm.
   The alarm's tick saves every expiry it applies (rematch locks included), so nothing past due stays stored and
   re-arms the alarm for the current moment.
@@ -795,10 +801,22 @@ node tests/build-versions.ts   # after a build: each served module is at the out
                                 # between them and from public/*.html carries the same ?v=<10 lowercase hex>
 bunx cf dev                # local only; reads .dev.vars. Never deploy from a lane.
 bun run test:all           # everything below, in order (scripts/test-all.ts)
+bun run test:staging       # the deployed test site, no browser (tests/staging-check.ts); not in test:all
+bun run test:staging:overlay  # one headed check of the deployed demo overlay (tests/staging-overlay.ts)
 ```
 
 - `bun.lock` downloads every package from `https://registry.npmjs.org/` (an entry's URL may also be empty, the
   default registry); `tests/lockfile.test.ts` fails on any other host, such as a local mirror's.
+- `test:staging` reads `MINI_BASE_URL` (default `site.config.js` `origins.test`) and refuses the production origin and
+  production channel domains. It checks `/api/health`, `/api/channels`, the pages and `public/_headers` headers, the
+  `/overlay.html` redirect, 426 on `/api/live` without Upgrade, `X-PixFray-Edge: hit` on repeat reads of
+  `/api/picker`, `/api/catalog/:channel` and `/api/state/:channel` (none with `?fresh=1`), the live socket's snapshot
+  and ping/pong, then a fake chat duel and bot replies with the dev token on a channel whose chat isn't real
+  (`--chat-channel`, else the first listed one whose public chat is local, or off and not pending). It removes the test
+  bots after. Flags: `--channel`, `--chat-channel`, `--no-chat`. Pure helpers: `scripts/lib/staging-check.ts`.
+- `test:staging:overlay` opens `/overlay.html?demo=1` headed (`launchChrome()`), blocks every Twitch request, and checks
+  a transparent corner, painted fighters and a canvas that follows a resize.
+
 - `MINI_PORT` (default 5173) and `MINI_PERSIST` (a local state folder) are read by `vite.config.ts`, so
   `MINI_PORT=5199 MINI_PERSIST=.cloudflare/e2e-state bunx cf dev` runs beside another dev server.
 - `tests/seed-local.ts` writes test-only sessions (owner 900001 nesszerra, alice_e2e, bob_e2e,
