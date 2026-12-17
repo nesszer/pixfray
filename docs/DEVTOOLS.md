@@ -99,6 +99,29 @@ The room reads a fake line as the PixFray bot reads chat, so every chat command 
 - Lines read as the bot reads them (`!fray`, `!loot`, `!drop`, custom commands …) count toward the room's cap of
   14 command replies per 30 s; a line over it answers `reply_limit`.
 
+## No-browser staging check
+
+```sh
+bun run test:staging                          # sections 1-2 on the default channel, fake chat on a picked one
+bun run test:staging -- --chat-channel <c>    # fake chat on this channel (refused if its chat is real)
+bun run test:staging -- --no-chat             # pages, API and live socket only, no token needed
+bun run test:staging:overlay                  # one headed look at the deployed demo overlay
+```
+
+- It talks to `MINI_BASE_URL`, else the test origin in `site.config.js`, and refuses production. It prints one
+  PASS, FAIL or SKIP line per check and exits 1 on any FAIL.
+- Reads only, with fetch: health, channels, pages and their `public/_headers` headers, edge cache hits, and the live
+  socket (snapshot, `ping`/`pong`).
+- Fake chat needs the token (`DEV_TOOLS_TOKEN`, else `MINI_SECRETS` or `~/.pixfray/secrets.test.json`), which it
+  never prints and redacts from errors; without it that section is SKIP. It never posts in Twitch chat: lines go
+  to `/api/devtools/<channel>/chat` only. It picks `--chat-channel`, else the first channel in `/api/channels` whose
+  public chat is the local fake one, or off and not pending (no bot, not connected to Twitch). A 409
+  `real_chat_connected` stops the section as FAIL-SAFE, and it doesn't try another channel. It seeds `testbot_a`
+  and `testbot_b`, plays `!fight` / `!accept` to a finished duel, asks `!wallet` and `!fray`, checks the live socket
+  got coalesced snapshots, then removes both bots (`removePlayer`).
+- The overlay check opens `/overlay.html?demo=1` (fake chatters, no Twitch connection) in headed Chrome and blocks
+  every request to Twitch.
+
 ## Owner checks on the deployed sites
 
 `scripts/ops.ts` uses a Chrome profile signed in to Twitch as the broadcaster and to the site as the owner

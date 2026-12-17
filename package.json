@@ -23,7 +23,9 @@
     "test:e2e": "node tests/e2e-local.ts",
     "seed:local": "node tests/seed-local.ts",
     "build:characters": "node scripts/build-characters.ts",
-    "test:all": "node scripts/test-all.ts"
+    "test:all": "node scripts/test-all.ts",
+    "test:staging": "node tests/staging-check.ts",
+    "test:staging:overlay": "node tests/staging-overlay.ts"
   },
   "dependencies": {
     "three": "0.186.1"

@@ -547,6 +547,7 @@ export class ChannelRoom extends DurableObject<Env> {
         lastSeen: Number(state.chat.lastSeen) || 0,
         status: String(state.chat.status || "disconnected"),
         bot: this.botSource(state),
+        local: String(state.chat.subscriptionId || "").startsWith("local-"),
       },
       config: state.config,
       configVersion: state.configVersion,
