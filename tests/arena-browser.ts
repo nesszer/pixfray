@@ -543,19 +543,21 @@ try {
   assert.deepEqual(q.banners, [], "no winner banner");
   assert.equal(byId(q.players, "202").float, "+12 Elo", "Elo change floats above the winner");
   assert.equal(byId(q.players, "101").float, "−12 Elo", "Elo change floats above the loser");
-  await quick.screenshot({ path: "screenshots/overlay-quick-ko-1280.png" });
   // The KO hold runs 2500 ms on the page clock from the result's time. Read 1500 ms after that time, timed in the page,
-  // so a slow screenshot or CDP round trip on a loaded machine doesn't push the read past the hold.
-  const [held, sinceResult] = await quick.evaluate(() => {
-    // !: the duel above recorded one result
-    const at = window.__arenaDebug().results[0]!.at;
-    return new Promise<[ArenaRow, number]>((resolve) =>
-      setTimeout(
-        () => resolve([window.__arenaDebug().players.find((p) => p.userId === "101"), Date.now() - at]),
-        Math.max(0, at + 1500 - Date.now()),
-      ),
-    );
-  });
+  // and start the read before the screenshot, so a slow screenshot or CDP round trip doesn't push it past the hold.
+  const [[held, sinceResult]] = await Promise.all([
+    quick.evaluate(() => {
+      // !: the duel above recorded one result
+      const at = window.__arenaDebug().results[0]!.at;
+      return new Promise<[ArenaRow, number]>((resolve) =>
+        setTimeout(
+          () => resolve([window.__arenaDebug().players.find((p) => p.userId === "101"), Date.now() - at]),
+          Math.max(0, at + 1500 - Date.now()),
+        ),
+      );
+    }),
+    quick.screenshot({ path: "screenshots/overlay-quick-ko-1280.png" }),
+  ]);
   assert.equal(held.ko, true, `KO is held after the replay (read ${sinceResult} ms after the result)`);
   assert.equal(held.shownElo, 1708, "new Elo after the knockout");
   await quick.close();
@@ -604,20 +606,29 @@ try {
     "the round line replaces that duel's challenge line",
   );
   await crowd.evaluate(() => window.__arenaMove("303", 600)); // put the bystander back on the meeting point
-  // Wait for the position, not a fixed time: each frame's step is capped at 50 ms, so below 20 fps fighters walk
-  // slower than the clock. On failure the assert below reports where Cy stopped.
-  await crowd
-    .waitForFunction(
-      () => {
-        const d = window.__arenaDebug(),
-          x = d.players.find((p) => p.userId === "303")?.x,
-          m = d.meets[0];
-        return x !== undefined && m !== undefined && Math.abs(x - m) > 95 + 120;
-      },
-      null,
-      { timeout: 15000 },
-    )
-    .catch(() => {});
+  // Budget step time, not wall time: the overlay caps each frame's step at 50 ms, so below 20 fps fighters walk slower
+  // than the clock. Sum the same capped step per frame in the page and stop at 4 s of it. The walk-out rule (90 px/s)
+  // clears 215 px in about 2.4 s; idle wandering (34 px/s at most) covers under 140 px, so a broken rule still fails.
+  // The 30 s wall limit only guards against a page that stops drawing. On failure the assert reports where Cy stopped.
+  const stepped = await crowd.evaluate(
+    () =>
+      new Promise<number>((resolve) => {
+        const start = performance.now();
+        let last = start,
+          step = 0;
+        const tick = (now: number) => {
+          step += Math.min(0.05, Math.max(0, (now - last) / 1000));
+          last = now;
+          const d = window.__arenaDebug(),
+            x = d.players.find((p) => p.userId === "303")?.x,
+            m = d.meets[0];
+          const clear = x !== undefined && m !== undefined && Math.abs(x - m) > 95 + 120;
+          if (clear || step >= 4 || now - start > 30000) resolve(step);
+          else requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      }),
+  );
   const c = await debugOf(crowd);
   const cy = byId(c.players, "303").x,
     meet = c.meets[0]!; // !: the duel started above has a meeting point
@@ -625,7 +636,7 @@ try {
   // and 'Cy · 1000' need well over 64 px between their centers
   assert.ok(
     Math.abs(cy - meet) > 95 + 120,
-    `bystander walked clear of the duel and its nameplates (cy ${cy}, meet ${meet})`,
+    `bystander walked clear of the duel and its nameplates (cy ${cy}, meet ${meet}, ${stepped.toFixed(2)} s of steps)`,
   );
   await crowd.screenshot({ path: "screenshots/overlay-two-duels-1280.png" });
   await crowd.close();
