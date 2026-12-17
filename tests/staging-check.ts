@@ -296,7 +296,7 @@ if (chatChannel) {
         await sleep(1500);
         const accept = await say(B, "!accept");
         expect(replyOf(accept), "no reply to !accept: " + JSON.stringify(accept));
-        return `${fight.reason}, ${accept.reason}: ${replyOf(accept).slice(0, 80)}`;
+        return `${fight.reason ?? "no reason"}, ${accept.reason ?? "no reason"}: ${replyOf(accept).slice(0, 80)}`;
       });
     if (duelStart && !refused)
       await check("fake chat: the duel ends in /api/state", async () => {
