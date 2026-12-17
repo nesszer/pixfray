@@ -116,7 +116,7 @@ export function renderDuels() {
       const fighting = d.status === "active",
         names = nameOf(d.a) + " vs " + nameOf(d.b);
       const left = fighting
-        ? Math.max(0, (d.lastActionAt || d.startedAt || 0) + a.config.inactivityMs - now)
+        ? Math.max(0, (d.lastActionAt || d.startedAt || 0) + (d.rules?.inactivityMs || a.config.inactivityMs) - now)
         : Math.max(0, d.expiresAt - now);
       return row(
         [
