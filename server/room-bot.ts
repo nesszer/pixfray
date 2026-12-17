@@ -985,7 +985,7 @@ export function processChatMessage(
   const color = /^#[0-9a-f]{6}$/i.test(ev.color || "") ? ev.color!.toUpperCase() : ""; // test() passed, so it is set
   const subscriptionId = String(msg.subscription?.id || "");
   let since = 0;
-  const outcome = room.ctx.storage.transactionSync((): ChatOutcome => {
+  const outcome = room.transaction((): ChatOutcome => {
     let state = room.readState(channel);
     since = state.revision;
     if (!subscriptionId || subscriptionId !== state.chat.subscriptionId)
@@ -1157,7 +1157,7 @@ function lootCooldownMs(room: ChannelRoom, channel: string, now: number): number
 // "" when reserved, else why not: "unavailable" (a window, summary or open line is pending) or "cooldown" (a manual drop
 // within config.lootDropWaitMin of the last one).
 function reserveLootOpen(room: ChannelRoom, channel: string, now: number, manual: boolean): string {
-  return room.ctx.storage.transactionSync((): string => {
+  return room.transaction((): string => {
     if (lootPending(room, now)) return "unavailable";
     if (manual && lootCooldownMs(room, channel, now) > 0) return "cooldown";
     room.ctx.storage.sql.exec("UPDATE loot_drop SET opening_at = ? WHERE id = 1", now);
@@ -1198,7 +1198,7 @@ function lootCommand(room: ChannelRoom, channel: string, ev: Partial<ChatEvent>,
   const sql = room.ctx.storage.sql;
   // outcome: why a !loot paid nothing, logged after the transaction (a paid roll logs itself, with what it paid).
   type Said = { line: string; outcome: string };
-  const said = room.ctx.storage.transactionSync((): Said => {
+  const said = room.transaction((): Said => {
     if (!lootOpen(room, now)) {
       if (sql.exec("SELECT 1 FROM loot_closed WHERE user_id = ?", userId).toArray().length)
         return { line: "", outcome: "closed_again" };

@@ -12,6 +12,9 @@ import { asEnv, asExecutionContext, must } from "./fakes.ts";
 import type { FakeState, Loose } from "./fakes.ts";
 import { INTERNAL, OWNER, SECRETS, memoryAuth, namespace, realRooms, signedIn, req, call } from "./worker-fakes.ts";
 import { digest } from "../server/auth.ts";
+import { BACKUP_RETRY, BackupWorkflow } from "../server/backup-workflow.ts";
+import type { BackupParams } from "../server/backup-workflow.ts";
+import type { WorkflowEvent, WorkflowStep, WorkflowStepConfig } from "cloudflare:workers";
 
 /** A ChannelRoom built on fakeCtx(), so its storage reads come back as plain rows. */
 type DevRoom = Omit<ChannelRoom, "ctx"> & { ctx: FakeState };
@@ -1126,4 +1129,94 @@ test("an upstream network failure returns 503 and is logged, never thrown", asyn
   await Promise.all(pending);
   const logs = await get(f, "logs", owner);
   assert.deepEqual([logs.body[0].message, logs.body[0].context.path], ["network down", "/api/dev/runs"]);
+});
+
+// ---------- backups as a Workflow (server/backup-workflow.ts) ----------
+/** A WorkflowStep stand-in: runs each callback, retrying it config.retries.limit more times, and records the tries. */
+function fakeStep() {
+  const tries: string[] = [];
+  const step = {
+    async do(name: string, ...rest: unknown[]) {
+      // do(name, callback) or do(name, config, callback), as WorkflowStep.do takes them
+      const callback = rest.at(-1) as () => Promise<unknown>,
+        config = (rest.length > 1 ? rest[0] : {}) as WorkflowStepConfig;
+      for (let left = config.retries?.limit ?? 0; ; left--) {
+        tries.push(name);
+        try {
+          return await callback();
+        } catch (e) {
+          if (left <= 0) throw e;
+        }
+      }
+    },
+  };
+  // only do() is used by BackupWorkflow
+  return { step: step as unknown as WorkflowStep, tries };
+}
+const flowEvent = (at: number) =>
+  // BackupWorkflow reads only the payload
+  ({ payload: { at } }) as WorkflowEvent<BackupParams>;
+
+test("the backup Workflow backs up each channel in its own retried step, then prunes and reports failures", async () => {
+  const f = environment({ BACKUPS: fakeD1() }),
+    owner = await f.owner(),
+    at = Date.UTC(2026, 9, 9, 9);
+  f.entries.set("channel:paused_one", { id: "9", login: "paused_one", enabledAt: 1, pausedAt: 2 });
+  f.down.add("miolafff");
+  const { step, tries } = fakeStep(),
+    flow = new BackupWorkflow(asExecutionContext({}), f.env);
+  const results = await flow.run(flowEvent(at), step);
+  assert.deepEqual(
+    results.map((r) => [r.channel, r.ok]),
+    [
+      ["nesszerra", true],
+      ["miolafff", false],
+      ["paused_one", true],
+    ],
+  );
+  assert.deepEqual(tries, [
+    "list channels",
+    "backup nesszerra",
+    ...Array(1 + BACKUP_RETRY.retries!.limit).fill("backup miolafff"), // !: BACKUP_RETRY sets retries
+    "backup paused_one",
+    "prune",
+    "report",
+  ]);
+  assert.equal((await get(f, "backups?channel=paused_one", owner)).body.backups.length, 1);
+  const logs = await get(f, "logs?source=worker", owner);
+  assert.deepEqual(
+    logs.body.map((l: { message: string }) => l.message),
+    ["Daily backup failed for 1 channel(s)"],
+  );
+  // prune: a run 91 days later drops the first day
+  f.down.clear();
+  await new BackupWorkflow(asExecutionContext({}), f.env).run(flowEvent(at + 91 * 86400000), fakeStep().step);
+  const days = (await get(f, "backups?channel=nesszerra", owner)).body.backups.map((b: Backup) => b.day);
+  assert.deepEqual(days, ["2027-01-08"]);
+});
+
+test("the cron starts one Workflow instance per day when BACKUP_FLOW is bound, and backs up itself when it can't", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const created: unknown[] = [];
+  let fail = "";
+  const flow = {
+    async create(options: unknown) {
+      if (fail) throw new Error(fail);
+      created.push(options);
+    },
+  };
+  const f = environment({ BACKUPS: fakeD1(), BACKUP_FLOW: flow }),
+    owner = await f.owner(),
+    at = Date.UTC(2026, 9, 9, 9);
+  f.reads.length = 0;
+  await cron(f, at);
+  assert.deepEqual(created, [{ id: "backup-2026-10-09", params: { at } }]);
+  assert.deepEqual(f.reads, [], "the Workflow does the backups, not the cron");
+  fail = "instance.not_unique: Workflow instance already exists";
+  await cron(f, at + 60000);
+  assert.deepEqual(f.reads, [], "a second start the same day does nothing");
+  fail = "workflow unreachable";
+  await cron(f, at);
+  assert.deepEqual(f.reads.slice(0, 2), ["nesszerra", "miolafff"], "falls back to channel by channel");
+  assert.equal((await get(f, "backups?channel=nesszerra", owner)).body.backups.length, 1);
 });

@@ -39,42 +39,56 @@ export async function writeBackup(db: D1Database, channel: string, at: number, d
   return packed.byteLength;
 }
 
-// Backs up every channel (paused ones too), or only `only`, then drops rows older than BACKUP_DAYS. A room that fails
-// is reported and the rest still run. Callers check env.BACKUPS first.
-export async function backupChannels(
-  env: Env,
-  at: number,
-  roomFetch: (channel: string, path: string, init: RequestInit) => Promise<Response>,
-  only = "",
-): Promise<BackupResult[]> {
+/** A channel to back up and how it stands in the registry. */
+export type BackupTarget = [channel: string, status: "builtin" | "paused" | "on"];
+type RoomCall = (channel: string, path: string, init: RequestInit) => Promise<Response>;
+
+// Every channel to back up: the built-in ones, then each registered channel (paused ones too).
+export async function backupTargets(env: Env): Promise<BackupTarget[]> {
   const records = await listRecords(env, "channel:");
-  const status = new Map<string, "builtin" | "paused" | "on">(CHANNELS.map((login) => [login, "builtin"]));
+  const status = new Map<string, BackupTarget[1]>(CHANNELS.map((login) => [login, "builtin"]));
   for (const { value } of records)
     if (value?.login && !status.has(value.login)) status.set(value.login, value.pausedAt ? "paused" : "on");
-  const results: BackupResult[] = [];
-  for (const [channel, state] of status) {
-    if (only && channel !== only) continue;
-    try {
-      const r = await roomFetch(channel, "/dev/backup", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ at, status: state }),
-      });
-      const body = await r.json<BackupReply>().catch((): BackupReply => ({}));
-      results.push(
-        r.ok
-          ? { channel, ok: true, bytes: body.bytes }
-          : { channel, ok: false, reason: body.reason || body.error || "HTTP " + r.status },
-      );
-    } catch (e) {
-      results.push({ channel, ok: false, reason: e instanceof Error ? e.message : String(e) });
-    }
+  return [...status];
+}
+
+// One room writes its backup (POST /dev/backup). Never throws: a room that fails comes back as { ok: false }.
+export async function backupOne(
+  [channel, status]: BackupTarget,
+  at: number,
+  roomFetch: RoomCall,
+): Promise<BackupResult> {
+  try {
+    const r = await roomFetch(channel, "/dev/backup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ at, status }),
+    });
+    const body = await r.json<BackupReply>().catch((): BackupReply => ({}));
+    return r.ok
+      ? { channel, ok: true, bytes: body.bytes }
+      : { channel, ok: false, reason: body.reason || body.error || "HTTP " + r.status };
+  } catch (e) {
+    return { channel, ok: false, reason: e instanceof Error ? e.message : String(e) };
   }
-  const db = env.BACKUPS!; // !: worker.ts scheduled() and developer.ts backupsRun check env.BACKUPS first
+}
+
+/** Drops the rows older than BACKUP_DAYS before `at`. */
+export async function pruneBackups(db: D1Database, at: number): Promise<void> {
   await db.batch([
     db.prepare(SCHEMA),
     db.prepare("DELETE FROM backups WHERE day < ?").bind(backupDay(at - BACKUP_DAYS * DAY_MS)),
   ]);
+}
+
+// Backs up every channel, or only `only`, one after another, then prunes. A room that fails is reported and the rest
+// still run. The daily cron uses this only when the BACKUP_FLOW Workflow isn't bound (server/backup-workflow.ts does
+// the same in steps); the owner's "back up now" always does. Callers check env.BACKUPS first.
+export async function backupChannels(env: Env, at: number, roomFetch: RoomCall, only = ""): Promise<BackupResult[]> {
+  const results: BackupResult[] = [];
+  for (const target of await backupTargets(env))
+    if (!only || target[0] === only) results.push(await backupOne(target, at, roomFetch));
+  await pruneBackups(env.BACKUPS!, at); // !: worker.ts scheduled() and developer.ts backupsRun check env.BACKUPS first
   return results;
 }
 

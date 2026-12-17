@@ -67,9 +67,16 @@ type LiveMessage =
 type DueDuel = Duel & { ratings: NonNullable<Duel["ratings"]>; revealAt: number };
 /** Any reducer event; the admin fields advance logs are absent on the others. */
 type RoomEvent = GameEvent & { actorId?: unknown; actorName?: unknown; note?: unknown };
+/** The game_state document as parsed back: any field may be missing or out of date until readState normalizes it. */
+type StoredDocument = { channel?: unknown; [field: string]: unknown };
+/** A stored document (or a state about to be stored) as readState hands it out for `channel`. */
+const normalizedState = (channel: string, stored: StoredDocument | GameState): GameState =>
+  normalizeGameState({ ...createInitialState(channel), ...stored, channel });
 const INTERNAL_HEADER = "X-Mini-Internal";
 const CHANNEL_HEADER = "X-Mini-Channel";
 const MAX_LIVE_SOCKETS = 200;
+/** How long a snapshot waits for more changes, so a burst of chat commands goes out to overlays as one (broadcast). */
+export const LIVE_FLUSH_MS = 100;
 const MAX_SOCKETS_PER_CLIENT = 16; // one network (an IPv4 address or an IPv6 /64) can't fill the room and lock OBS out
 const MAX_PROTECTED_OVERLAYS = 8; // role=overlay sockets a room keeps when full (a streamer's several OBS sources); extras are viewers
 const RESULT_WINDOW_MS = 120000; // a result line not sent within 2 minutes of its reveal is given up
@@ -156,6 +163,12 @@ export class ChannelRoom extends DurableObject<Env> {
   declare looksReset: boolean;
   /** The pending setTimeout handle (a number in Workers, a Timeout under Node types), 0 once flushed. */
   declare lookFlush: unknown;
+  /** The latest state broadcast() was given that hasn't gone to the live sockets yet. */
+  declare liveState: GameState | undefined;
+  /** The pending snapshot setTimeout handle, 0 once flushed (like lookFlush). */
+  declare liveFlush: unknown;
+  /** The last snapshot sent to the live sockets, as JSON without serverNow: the same one again is not resent. */
+  declare liveSent: string | undefined;
   declare botReplies: number[] | undefined;
   declare liveCache: { at: number; stream: { id: string; startedAt: number } | null } | undefined;
   /** Duel ids whose expired-challenge line went out. */
@@ -163,6 +176,14 @@ export class ChannelRoom extends DurableObject<Env> {
   declare postingResults: Promise<void> | null | undefined;
   /** The alarm this instance last set (null: none), undefined until it sets or clears one. */
   declare alarmAt: number | null | undefined;
+  /**
+   * The game_state row as this instance last read or wrote it (document null: no row), its parsed form, and readState's
+   * normalized state for one channel. Only this object writes game_state, so the cache stays right for its lifetime;
+   * undefined until the first read and after a rolled-back transaction.
+   */
+  declare stateCache:
+    | { document: string | null; stored?: StoredDocument | null; state?: { channel: string; value: GameState } }
+    | undefined;
   /** True while an alarm that ran only an idle loot timer sets the next one: neither is traced (alarm()). */
   declare quietAlarm: boolean | undefined;
 
@@ -308,31 +329,59 @@ export class ChannelRoom extends DurableObject<Env> {
     return normalizeChannel(request.headers.get(CHANNEL_HEADER) || this.env.CHANNEL_NAME || site.defaultChannel);
   }
 
-  readStoredState() {
-    const row = this.ctx.storage.sql
-      .exec<{ channel: string; document: string }>("SELECT channel, document FROM game_state WHERE id = 1")
-      .toArray()[0];
-    if (!row) return null;
-    return safeJsonParse<{ channel?: unknown; [field: string]: unknown }, null>(row.document, null);
+  /** The parsed game_state document (null: no row). Served from stateCache after the first read; a shallow copy. */
+  readStoredState(): StoredDocument | null {
+    let cache = this.stateCache;
+    if (!cache) {
+      const row = this.ctx.storage.sql
+        .exec<{ channel: string; document: string }>("SELECT channel, document FROM game_state WHERE id = 1")
+        .toArray()[0];
+      cache = this.stateCache = { document: row ? row.document : null };
+    }
+    if (cache.document === null) return null;
+    if (cache.stored === undefined) cache.stored = safeJsonParse<StoredDocument, null>(cache.document, null);
+    return cache.stored && { ...cache.stored };
   }
 
+  /** A fresh copy of the normalized state: the caller may change it freely; only writeState saves it. */
   readState(channel: string): GameState {
-    const stored = this.readStoredState();
-    if (!stored) return createInitialState(channel);
-    return normalizeGameState({ ...createInitialState(channel), ...stored, channel });
+    const cached = this.stateCache?.state;
+    if (cached && cached.channel === channel) return structuredClone(cached.value);
+    const stored = this.readStoredState(),
+      value = stored ? normalizedState(channel, stored) : createInitialState(channel);
+    if (this.stateCache) this.stateCache.state = { channel, value }; // readStoredState just filled it
+    return structuredClone(value);
   }
 
+  // The cache takes the saved text only once the SQL write returned; inside room.transaction a throw clears it. It also
+  // keeps the state as readState would rebuild it from that text (normalizeGameState copies it through JSON, so
+  // undefined and NaN read back as they would from SQLite), so the read after a write skips parsing the text again.
   writeState(state: GameState): void {
+    const document = JSON.stringify(state);
     this.ctx.storage.sql.exec(
       "INSERT INTO game_state (id, channel, document) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET channel = excluded.channel, document = excluded.document",
       state.channel,
-      JSON.stringify(state),
+      document,
     );
+    this.stateCache = { document, state: { channel: state.channel, value: normalizedState(state.channel, state) } };
+  }
+
+  /**
+   * ctx.storage.transactionSync for any work that may call writeState: when `fn` throws, storage rolls back and the
+   * state cache is dropped, so the next readState reads the committed row instead of the write that never happened.
+   */
+  transaction<T>(fn: () => T): T {
+    try {
+      return this.ctx.storage.transactionSync(fn);
+    } catch (error) {
+      this.stateCache = undefined;
+      throw error;
+    }
   }
 
   advance(channel: string, event: RoomEvent, now: number): ReduceOutput {
     let since = 0;
-    const out = this.ctx.storage.transactionSync(() => {
+    const out = this.transaction(() => {
       const state = this.readState(channel);
       since = state.revision;
       if (event.type === "admin" && event.action === "config") this.seedConfigHistory(state);
@@ -545,8 +594,9 @@ export class ChannelRoom extends DurableObject<Env> {
     ]); // "overlay": a protected OBS browser source, counted for /admin
     server.serializeAttachment({ kind, channel });
     const result = this.advance(channel, { type: "tick" }, Date.now());
-    server.send(JSON.stringify(this.publicState(result.state)));
-    if (result.changed) this.broadcast(result.state);
+    server.send(JSON.stringify(this.publicState(result.state))); // a new socket never waits for the coalesced send
+    // A snapshot still waiting would be older than the one this socket just got: the others get this one instead.
+    if (result.changed || this.liveState) this.broadcast(result.state);
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -696,12 +746,41 @@ export class ChannelRoom extends DurableObject<Env> {
     } catch {}
   }
 
+  // Snapshots are coalesced: the first change starts a LIVE_FLUSH_MS wait, later ones only replace the state, and the
+  // flush sends the latest once. A burst of chat commands costs one send per socket instead of one per command.
   broadcast(state: GameState): void {
-    this.sendLive(this.publicState(state));
+    this.liveState = state;
+    if (!this.liveFlush)
+      this.liveFlush = setTimeout(() => {
+        this.liveFlush = 0;
+        this.flushLive();
+      }, LIVE_FLUSH_MS);
   }
 
+  // Sends the waiting snapshot now, unless it is the same as the last one sent (serverNow aside).
+  flushLive(): void {
+    if (this.liveFlush) {
+      clearTimeout(this.liveFlush as number); // the handle broadcast() got from setTimeout
+      this.liveFlush = 0;
+    }
+    const state = this.liveState;
+    if (!state) return;
+    this.liveState = undefined;
+    const { serverNow, ...rest } = this.publicState(state),
+      same = JSON.stringify(rest);
+    if (same === this.liveSent) return;
+    this.liveSent = same;
+    // serverNow goes last, so the text without it is the comparison key and the whole frame costs one stringify
+    this.sendText(same.slice(0, -1) + ',"serverNow":' + serverNow + "}", this.ctx.getWebSockets("live"));
+  }
+
+  // Looks and loot pushes go out at once, after any snapshot still waiting: a push never overtakes the state it follows.
   sendLive(message: LiveMessage, sockets = this.ctx.getWebSockets("live")): void {
-    const text = JSON.stringify(message);
+    if (message.type !== "snapshot") this.flushLive();
+    this.sendText(JSON.stringify(message), sockets);
+  }
+
+  sendText(text: string, sockets: WebSocket[]): void {
     for (const ws of sockets) {
       if (ws.readyState !== WebSocket.OPEN) continue;
       try {
@@ -740,22 +819,36 @@ export class ChannelRoom extends DurableObject<Env> {
     const now = Date.now(),
       due = this.alarmDue(state, now);
     if (!due.length) {
-      if (this.alarmAt !== null) trace(this, "alarm", "cleared", { channel: state.channel });
+      if (this.alarmAt === null) return; // already cleared: deleteAlarm again would only cost a storage call
+      trace(this, "alarm", "cleared", { channel: state.channel });
       this.alarmAt = null;
-      await this.ctx.storage.deleteAlarm();
+      try {
+        await this.ctx.storage.deleteAlarm();
+      } catch (error) {
+        this.alarmAt = undefined;
+        throw error;
+      }
       return;
     }
     const next = due.reduce((a, b) => (b.at < a.at ? b : a)),
       at = Math.max(now + 1, next.at);
+    // Same target as this instance last set: setAlarm again would write a row for nothing (alarm() resets alarmAt).
+    if (at === this.alarmAt) return;
     // traced only when the target moves; the same alarm set again by every command would flood the log
-    if (at !== this.alarmAt && !(this.quietAlarm && next.why === "loot"))
+    if (!(this.quietAlarm && next.why === "loot"))
       trace(this, "alarm", "set " + next.why, { channel: state.channel, inMs: at - now, due: due.length });
-    this.alarmAt = at;
-    await this.ctx.storage.setAlarm(at);
+    this.alarmAt = at; // before the await, so a schedule while this one is in flight sees it
+    try {
+      await this.ctx.storage.setAlarm(at);
+    } catch (error) {
+      this.alarmAt = undefined; // not set after all: the next schedule must write
+      throw error;
+    }
   }
 
   // Errors are logged (owner diagnostics) and the next alarm is always set, so one failure can't stall result lines.
   async alarm(): Promise<void> {
+    this.alarmAt = undefined; // the runtime cleared the alarm that just fired
     const row = this.readStoredState();
     if (!row) return;
     const channel = normalizeChannel(row.channel);
@@ -763,7 +856,6 @@ export class ChannelRoom extends DurableObject<Env> {
     // why it ran, from the state itself: a woken room has none of the reasons scheduleAlarm saw
     const now = Date.now(),
       ran = this.alarmDue(this.readState(channel), now).filter((d) => d.at <= now);
-    this.alarmAt = undefined;
     const reasons = [...new Set(ran.map((d) => d.why))],
       lateMs = ran.length ? now - Math.min(...ran.map((d) => d.at)) : null;
     // An offline channel's loot timer wakes the room every few minutes for nothing; that run is traced only if it acted,
