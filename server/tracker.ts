@@ -1,9 +1,14 @@
 // Debug traces and per-room daily counters (docs/CONTRACTS.md §2, owner logs and stats).
 // Every trace prints one JSON line to Workers Logs (free, 3 days). SQLite rows are the scarce budget (100k writes a
 // day for the whole account), so the room keeps only a capped tail of the busy sources and one counter row per day.
+// With the ANALYTICS binding (Workers Analytics Engine, its own 100k points a day, kept 3 months with no way to delete a
+// row) each stored trace of a busy source is also one data point there, and those sources keep a shorter SQLite tail
+// (ANALYTICS_STORE_CAP). A data point holds only the source, the message, the channel and four numbers: busy messages
+// are fixed texts (an event type, alarm reasons), never a viewer's login or id. The other sources name viewers
+// ("<login> loot -> <outcome>") and stay in SQLite and Workers Logs.
 import type { JsonObject } from "./parse.ts";
 
-type Room = { ctx: DurableObjectState };
+type Room = { ctx: DurableObjectState; env?: { ANALYTICS?: AnalyticsEngineDataset | undefined } };
 
 /** Every source the room log stores; the owner page filters by these. */
 export const LOG_SOURCES = ["room", "worker", "command", "warn", "alarm", "duel", "chat", "points"];
@@ -12,6 +17,13 @@ export const KEEP_ROWS: { [source: string]: number } = { alarm: 200, duel: 200, 
 const KEEP_DEFAULT = 500;
 /** Busy sources store at most this many rows a day; the rest go to Workers Logs only. */
 export const DAILY_STORE_CAP = 300;
+/** With ANALYTICS bound, busy sources store this many rows a day in SQLite; Analytics Engine has the rest. */
+export const ANALYTICS_STORE_CAP = 50;
+/** Data points a busy source sends a day per room, so one runaway room can't spend the account's 100k points. Only busy
+ * sources send any, so this caps every point a room sends: 3,000 a day at most. */
+export const ANALYTICS_DAILY_CAP = 1000;
+/** Context numbers sent as the data point's doubles, in this order (0 when missing). */
+export const ANALYTICS_DOUBLES = ["lateMs", "inMs", "ms", "run"];
 const TRIM_EVERY = 25;
 /** Counters reach SQLite at least this often while a room is busy. */
 export const FLUSH_MS = 30_000;
@@ -140,7 +152,9 @@ export function readCounts(room: Room, days = 7): { day: string; counts: Counts 
 
 /**
  * One debug line. Always printed to Workers Logs as JSON ({log, message, ...context}). Stored in the room's log
- * unless `store` is false; the busy sources (KEEP_ROWS) store at most DAILY_STORE_CAP rows a day. Never throws.
+ * unless `store` is false; the busy sources (KEEP_ROWS) store at most DAILY_STORE_CAP rows a day. With ANALYTICS bound
+ * the first ANALYTICS_DAILY_CAP stored traces a day of each busy source are also Analytics Engine data points (no context
+ * JSON), and busy sources store at most ANALYTICS_STORE_CAP rows. Never throws.
  */
 export function trace(room: Room, source: string, message: string, context: JsonObject = {}, store = true): void {
   try {
@@ -151,10 +165,36 @@ export function trace(room: Room, source: string, message: string, context: Json
   } catch {}
   try {
     count(room, "log_" + source);
-    const t = tracker(room, Date.now());
-    if (!store || (source in KEEP_ROWS && (t.counts["log_" + source] || 0) > DAILY_STORE_CAP)) return;
+    const t = tracker(room, Date.now()),
+      n = t.counts["log_" + source] || 0,
+      busy = source in KEEP_ROWS,
+      analytics = room.env?.ANALYTICS;
+    if (!store) return;
+    if (analytics && busy && n <= ANALYTICS_DAILY_CAP && writePoint(analytics, source, message, context))
+      count(room, "analytics_points");
+    if (busy && n > (analytics ? ANALYTICS_STORE_CAP : DAILY_STORE_CAP)) return;
     storeLog(room, t, source, message, context);
   } catch {}
+}
+
+// One Analytics Engine data point: index the channel; blobs source, message, channel; doubles ANALYTICS_DOUBLES. The
+// context JSON stays out (a duel event carries the fighters' logins and ids). writeDataPoint queues the write and
+// returns at once. False when it threw.
+function writePoint(analytics: AnalyticsEngineDataset, source: string, message: string, context: JsonObject): boolean {
+  try {
+    const channel = typeof context?.channel === "string" ? context.channel : "";
+    analytics.writeDataPoint({
+      indexes: [channel.slice(0, 96)],
+      blobs: [source, String(message || "unknown").slice(0, 500), channel],
+      doubles: ANALYTICS_DOUBLES.map((k) => {
+        const v = context?.[k];
+        return typeof v === "number" && Number.isFinite(v) ? v : 0;
+      }),
+    });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function storeLog(room: Room, t: Tracker, source: string, message: string, context: JsonObject): void {

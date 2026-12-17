@@ -1,5 +1,5 @@
 # Static responses only; /api/* and /auth/* set their own headers in server/worker.ts.
-# The Content-Security-Policy lines repeat server/security.ts (PAGE_CSP, OVERLAY_CSP); tests/security.test.ts checks they match.
+# The Content-Security-Policy lines repeat server/security.ts (PAGE_CSP, START_CSP, OVERLAY_CSP); tests/security.test.ts checks they match.
 /*
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
@@ -8,6 +8,14 @@
 # Vite's bundles have a content hash in the name (vite.config.ts assetsDir), so a new build gets new URLs.
 /assets/build/*
   Cache-Control: public, max-age=31536000, immutable
+
+# The character sprite sheets keep their names across builds, so they get a day (and a week served stale while the
+# browser or edge checks again). :name matches one path segment, so this never matches /assets/build/ (two rules that
+# both set Cache-Control would join their values). The character list changes with new characters: 5 minutes.
+/assets/:name.png
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+/assets/characters.json
+  Cache-Control: public, max-age=300, stale-while-revalidate=86400
 
 # Pages with sign-in and mod actions can't be framed by other sites (clickjacking). The overlay stays frameable for OBS
 # and for the demo on /start. The pages in runWorkerFirst now pass through the Worker, which sets these itself
@@ -19,7 +27,7 @@
   Content-Security-Policy: default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; object-src 'none'; base-uri 'self'; connect-src 'self' https://cloudflareinsights.com; form-action 'self'; frame-ancestors 'none'
   X-Frame-Options: DENY
 /start/*
-  Content-Security-Policy: default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; object-src 'none'; base-uri 'self'; connect-src 'self' https://cloudflareinsights.com; form-action 'self'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://static.cloudflareinsights.com https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; object-src 'none'; base-uri 'self'; connect-src 'self' https://cloudflareinsights.com; frame-src 'self' https://challenges.cloudflare.com; form-action 'self'; frame-ancestors 'none'
   X-Frame-Options: DENY
 /play/*
   Content-Security-Policy: default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; object-src 'none'; base-uri 'self'; connect-src 'self' https://cloudflareinsights.com; form-action 'self'; frame-ancestors 'none'

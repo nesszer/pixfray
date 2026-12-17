@@ -3,7 +3,7 @@
 // viewer's fighter, with the prize over them. At the close the chest floats off under its parachute, leaving how many grabbed.
 import { coin, drawChest } from "./cosmetics.ts";
 import type { LootShow } from "./parse.ts";
-import { ctx, findPlayer, FLOOR, height, size, width } from "./overlay-stage.ts";
+import { ctx, findPlayer, FLOOR, height, size, wake, width } from "./overlay-stage.ts";
 import { floatText, outlined, playSound } from "./overlay-fx.ts";
 
 const FALL_MS = 1600, // the parachute down to the floor
@@ -32,11 +32,15 @@ const flights: Flight[] = [];
 const notes: { text: string; start: number }[] = [];
 
 // "$7" reads "+$7"; "the Ocean recolor" reads "Ocean recolor".
+/** A chest, a coin in flight or a prize note is still on screen. */
+export const lootShowing = () => drop !== null || flights.length > 0 || notes.length > 0;
+
 const shown = (prize: string) => (prize.startsWith("$") ? "+" + prize : prize.replace(/^the /, ""));
 const clamp = (v: number) => Math.min(1, Math.max(0, v));
 
 /** The server's word on the drop (local times). A window still open shows; anything else closes the shown one. */
 export function acceptLoot(show: LootShow, now = Date.now()) {
+  wake();
   if (show.closesAt > now) {
     if (!drop || drop.openedAt !== show.openedAt) {
       const fresh = now - show.openedAt < FRESH_MS;

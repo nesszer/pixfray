@@ -181,7 +181,7 @@ function applyArenaProfile(p: Player) {
     (!missingAvatars.has(avatar) || Date.now() - lastCatalogFetch > 30_000) &&
     missingAvatars.add(avatar)
   )
-    void loadArenaCatalog().then(() => {
+    void loadArenaCatalog(true).then(() => {
       for (const q of players.values()) applyArenaProfile(q);
     });
   p.defaultAbility = String(profile.defaultAbility || "").slice(0, 20);

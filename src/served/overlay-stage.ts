@@ -122,6 +122,7 @@ export function resize() {
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
   ctx.imageSmoothingEnabled = false;
   for (const p of players.values()) p.x = Math.max(size / 2, Math.min(width - size / 2, p.x));
+  wake(); // the resized canvas is blank until the next frame
 }
 
 export let channel = "";
@@ -155,6 +156,13 @@ export function persist() {
     localStorage.setItem(storageKey, JSON.stringify(settings));
   } catch {} // storage is optional
 }
+
+// The draw loop (overlay-draw.ts) stops while the stage is empty and still; whatever puts something on it calls wake().
+let waker = () => {};
+export const onWake = (fn: () => void) => {
+  waker = fn;
+};
+export const wake = () => waker();
 
 export const players = new Map<string, Player>();
 export const profilesById = new Map<string, ArenaProfile>();
@@ -226,5 +234,6 @@ export function spawn(key: string, init: Partial<Player>) {
     ...init,
   } as Player;
   players.set(key, p);
+  wake();
   return p;
 }

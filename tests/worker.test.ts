@@ -6,6 +6,7 @@ import { createHmac } from "node:crypto";
 import worker from "../server/worker.ts";
 import type { Env } from "../server/env.ts";
 import { forgetChannel } from "../server/channels.ts";
+import { edgeCached } from "../server/edge-cache.ts";
 import {
   eventsubSecret,
   signEventsub,
@@ -1118,4 +1119,92 @@ test("AI redraw: the site's 250 a day (UTC) stop every channel, and an AuthStore
   // The room's take is given back each time the site says no, so the viewer's own 3 aren't spent on it.
   const ops = f.forwarded.filter((x) => x.path === "/sprites/ai").map((x) => x.body.op);
   assert.deepEqual(ops, ["take", "take", "refund", "take", "refund"]);
+});
+
+// ---------- edge cache (server/edge-cache.ts) ----------
+/** A caches.default kept in a Map by URL, installed as the global for one test. */
+function fakeCaches(t: TestContext) {
+  const stored = new Map<string, Response>();
+  const cache = {
+    match: async (key: Request) => stored.get(key.url)?.clone(),
+    put: async (key: Request, r: Response) => {
+      stored.set(key.url, r);
+    },
+  };
+  Object.defineProperty(globalThis, "caches", { value: { default: cache }, configurable: true });
+  t.after(() => Reflect.deleteProperty(globalThis, "caches"));
+  return stored;
+}
+const roomCalls = (f: Fixture, path: string) => f.forwarded.filter((x) => x.path === path).length;
+
+test("public state, catalog and picker reads are stored in caches.default and served from it", async (t) => {
+  const stored = fakeCaches(t),
+    f = environment();
+  f.rooms(async (c, u, o, next) =>
+    new URL(u).pathname === "/state" ? Response.json({ revision: 4, serverNow: 5 }) : next(c, u, o),
+  );
+  const first = await worker.fetch(req("/api/state/nesszerra"), f.env);
+  assert.deepEqual([first.status, (await first.json<Loose>()).serverNow], [200, 5]);
+  assert.equal(stored.get(ORIGIN + "/api/state/nesszerra")?.headers.get("Cache-Control"), "public, max-age=2");
+  const again = await worker.fetch(req("/api/state/nesszerra", "GET", undefined, await signedIn(f, true)), f.env);
+  const body = await again.json<Loose>();
+  assert.deepEqual([again.status, again.headers.get("X-PixFray-Edge"), body.revision], [200, "hit", 4]);
+  assert.ok(body.serverNow > 5, "a cached snapshot says the current server time");
+  assert.equal(again.headers.get("Cache-Control"), "no-store", "the browser doesn't keep it");
+  f.forwarded.length = 0;
+
+  const ids = async () => (await f.json("/api/catalog/nesszerra")).map((x: { id: string }) => x.id);
+  assert.deepEqual(
+    [await ids(), await ids()],
+    [
+      ["player", "c-robot"],
+      ["player", "c-robot"],
+    ],
+  );
+  assert.equal(roomCalls(f, "/catalog"), 1, "the second catalog read came from the cache");
+  assert.equal(stored.get(ORIGIN + "/api/catalog/nesszerra")?.headers.get("Cache-Control"), "public, max-age=10");
+  // ?fresh=1 (the overlay after an unknown sprite id) asks the room and replaces the cached copy
+  stored.set(ORIGIN + "/api/catalog/nesszerra", Response.json([{ id: "stale" }]));
+  assert.deepEqual(await ids(), ["stale"]);
+  const fresh = (await f.json("/api/catalog/nesszerra?fresh=1")).map((x: { id: string }) => x.id);
+  assert.deepEqual(fresh, ["player", "c-robot"]);
+  assert.equal(roomCalls(f, "/catalog"), 2, "fresh skipped the cache");
+  assert.deepEqual(await ids(), ["player", "c-robot"], "and the next plain read gets the new copy");
+
+  assert.equal(await f.st("/api/picker"), 200);
+  assert.equal(stored.get(ORIGIN + "/api/picker")?.headers.get("Cache-Control"), "public, max-age=30");
+  stored.set(ORIGIN + "/api/picker", Response.json({ channels: [], catalog: [], full: true }));
+  assert.equal((await f.json("/api/picker")).full, true, "the picker answers from the cache");
+});
+
+test("the edge cache never stores the owner's state, errors, admin or cookie answers", async (t) => {
+  const stored = fakeCaches(t),
+    f = environment();
+  const owner = await signedIn(f, true);
+  assert.equal(await f.st("/api/state/nesszerra", "GET", undefined, owner), 200);
+  assert.equal(stored.size, 0, "the owner passes a paused channel's gate, so its answer is not shared");
+  assert.equal(await f.st("/api/admin/nesszerra", "GET", undefined, owner), 200);
+  assert.equal(await f.st("/api/leaderboard/nesszerra"), 200);
+  assert.equal(stored.size, 0, "only the routes that opt in are cached");
+  f.rooms(async (c, u, o, next) => {
+    const path = new URL(u).pathname;
+    if (path === "/state") return Response.json({ error: "busy" }, { status: 503 });
+    return next(c, u, o);
+  });
+  assert.equal(await f.st("/api/state/nesszerra"), 503);
+  assert.equal(stored.size, 0, "a non-200 answer is not stored");
+  assert.equal(await f.st("/api/state/nesszerra"), 503, "and the next read asks the room again");
+});
+
+test("edgeCached skips Set-Cookie answers and works without caches", async (t) => {
+  let made = 0;
+  const produce = async () => (made++, Response.json({ ok: true }, { headers: { "Set-Cookie": "s=1" } }));
+  assert.equal((await edgeCached(ORIGIN + "/x", 5, undefined, produce)).status, 200, "no caches: produced");
+  const stored = fakeCaches(t);
+  await edgeCached(ORIGIN + "/x", 5, undefined, produce);
+  assert.deepEqual([made, stored.size], [2, 0]);
+  const waited: Promise<unknown>[] = [];
+  await edgeCached(ORIGIN + "/y", 5, { waitUntil: (p) => waited.push(p) }, async () => Response.json({}));
+  await Promise.all(waited);
+  assert.deepEqual([waited.length, [...stored.keys()]], [1, [ORIGIN + "/y"]], "the put runs under waitUntil");
 });

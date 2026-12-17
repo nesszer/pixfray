@@ -30,6 +30,7 @@ Put the deploy secrets in two files outside the repo folder, `~/.pixfray/secrets
 
 - `AUTH_SECRET` and `INTERNAL_SECRET`: long random strings, for example `openssl rand -hex 32`.
 - `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET`.
+- `TURNSTILE_SECRET` (optional): the secret key of a Turnstile widget, for the bot check before sign-up (section 5).
 - `DEV_TOOLS_TOKEN`, in the test file only. `cf deploy` uploads every key in the file it's given, so a token in
   the production file would let scripts act as the owner on the live site.
 
@@ -50,6 +51,48 @@ The first deploy of each Worker also creates its D1 database for the daily backu
 `<worker name>-backups`, and the 09:00 UTC cron that fills it. The Free plan allows 10 D1 databases
 and 5 cron triggers per account.
 
+It also needs the `REGISTRY` Workers KV namespace, declared as `bindings.kv()` with no id so `cf` can create it on the
+first deploy, as it does the D1 database (`cf build` accepts it; check the binding on the test site after deploying). It
+holds one copy of the channel list for the `/play/` picker, rewritten only when a channel signs up, pauses or resumes,
+so it stays far under the Free plan's 1,000 KV writes and 100,000 reads a day. AuthStore stays the source of truth, and
+a local `cf dev` runs without it.
+
+It also writes room traces to a Workers Analytics Engine dataset, `ANALYTICS`, named `<worker name>_events` (the
+Worker name with every character other than a letter, digit or `_` turned into `_`, since the name is a SQL table
+name). Nothing needs creating: the dataset appears with its first data point. Analytics Engine has its own Free budget
+(100,000 data points written a day, 3 months kept), separate from the 100,000 SQLite rows a day, so with it the busy
+trace sources (`alarm`, `duel`, `chat`) keep only 50 rows a day each in the room and every room sends at most 1,000
+points a day per busy source. Only those three sources go there, as the source, the message, the channel and four
+numbers. Their messages are event types and alarm reasons. Commands, warnings and errors name viewers, and Analytics
+Engine can't delete a row, so they stay in the room log and Workers Logs. Read it with the SQL API and an API token that has Account Analytics Read:
+
+```
+curl "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/analytics_engine/sql" \
+  -H "Authorization: Bearer $API_TOKEN" \
+  -d "SELECT timestamp, blob1 AS source, blob2 AS message, double1 AS lateMs FROM pixfray_events
+      WHERE index1 = 'nesszers' AND timestamp > NOW() - INTERVAL '1' DAY ORDER BY timestamp DESC LIMIT 50"
+```
+
+Use your own dataset name in place of `pixfray_events`. A local `cf dev` runs without it and keeps 300 rows a day.
+
+The daily backup runs as a Workflow, `<worker name>-backups` (class `BackupWorkflow`, bound as `BACKUP_FLOW`), created
+on deploy. The cron starts one instance a day and each channel's backup is its own step, retried on its own. The Free
+plan allows 1,024 steps an instance (the run takes one per channel plus three, so 200 channels fit), 10 ms of CPU a
+step (a step only asks the room to write its row) and 100 instances running at once per account. Instances are kept 3
+days on Free; see them under **Workers & Pages > Workflows** in the dashboard. Without the binding the cron backs up
+channel by channel itself.
+
+Profile saves, shop buys, uploads and admin changes are limited to 30 a minute per user by a Workers rate limiter,
+`WRITE_LIMIT`. Its `namespace` in `cloudflare.config.ts` is an integer you choose that must be unique on your Cloudflare
+account (`7301` production, `7302` test); change it if another Worker on your account already uses those. Its count is
+per Cloudflare location and approximate. A local `cf dev` counts in AuthStore instead.
+
+Turnstile (optional) puts Cloudflare's "not a bot" check on /start before **Sign in with Twitch**. In the dashboard,
+open **Turnstile > Add widget**, name it, add your site's host names (the production and test hosts from `origins`),
+pick **Managed** mode and create it. Put its site key, which is public, in `site.config.js` as
+`turnstile: { production: "<site key>", test: "<site key>" }`, and its secret key as `TURNSTILE_SECRET` in the secrets
+file of the same environment, then deploy. The check runs only where both are set; leave either out to turn it off.
+
 ## 6. Go live
 
 Sign in on `/admin/` as the owner. Send streamers to `/start/`.
@@ -60,6 +103,9 @@ from `site.config.js`.
 ## Limits and security
 
 - Each signed-in user can make 30 changes a minute (more gets 429).
+- Durable Objects on Workers Free answer 100,000 requests a day. Sessions and the registry live in the `auth`
+  AuthStore object; the write limits and the AI cap are counted on 8 more AuthStore objects (`auth:0` .. `auth:7`), and
+  the bot's app token and account are kept in memory per isolate, so a bot reply costs no AuthStore request.
 - Dollars show only to mods and the owner, and the public `/health` says only ok.
 - Pages send HSTS and a Content-Security-Policy that allows Cloudflare's analytics beacon; the
   overlay's allows only the Twitch chat socket. Adding a script or embed means changing

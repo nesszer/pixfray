@@ -25,6 +25,19 @@ export const PAGE_CSP = [
   "form-action 'self'",
   "frame-ancestors 'none'",
 ].join("; ");
+// /start: the page policy plus Cloudflare Turnstile (the optional bot check before sign-up, server/turnstile.ts), whose
+// script and frame come from challenges.cloudflare.com. frame-src keeps 'self' for the overlay demo the page embeds.
+// The same policy whether or not Turnstile is configured, so public/_headers can repeat it.
+const TURNSTILE = "https://challenges.cloudflare.com";
+export const START_CSP = [
+  "default-src 'self'",
+  "script-src 'self' https://static.cloudflareinsights.com " + TURNSTILE,
+  ...BASE,
+  "connect-src 'self' https://cloudflareinsights.com",
+  "frame-src 'self' " + TURNSTILE,
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join("; ");
 // The OBS overlay: src/served/chat.ts reads Twitch chat over IRC (wss), and the page stays frameable (the start page
 // demo embeds it).
 export const OVERLAY_CSP = [
