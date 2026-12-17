@@ -63,7 +63,8 @@ The duel is rolled at once, the moment the challenge is accepted.
   fresh fighter against a top build wins about 2 in 5 instead of about 1 in 40.
 - Comeback sync (hidden from players): a fighter on a run of rated losses gets a tighter margin, so
   their opponent is trimmed closer: 2 losses in a row 6 points, 3 losses 4, 4 or more 0. A rated win,
-  a rank reset or a rank restore ends the run; unrated duels don't change it. The run is
+  a rank reset or a rank restore ends the run (on stage or off; the saved
+  row clears too); unrated duels don't change it. The run is
   `lossStreak` on the player and `loss_streak` on the profile row, and overlays never receive it.
   Measured with the duel reducer and the 0.15.0 blow spread (5,000 duels per side): the strongest
   10-point build (guard 9) wins 69% against a fresh fighter at margin 10, 63% at 6, 58% at 4 and 50%
