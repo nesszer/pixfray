@@ -730,6 +730,8 @@ bunx cf dev                # local only; reads .dev.vars. Never deploy from a la
 bun run test:all           # everything below, in order (scripts/test-all.ts)
 ```
 
+- `bun.lock` downloads every package from `https://registry.npmjs.org/` (an entry's URL may also be empty, the
+  default registry); `tests/lockfile.test.ts` fails on any other host, such as a local mirror's.
 - `MINI_PORT` (default 5173) and `MINI_PERSIST` (a local state folder) are read by `vite.config.ts`, so
   `MINI_PORT=5199 MINI_PERSIST=.cloudflare/e2e-state bunx cf dev` runs beside another dev server.
 - `tests/seed-local.ts` writes test-only sessions (owner 900001 nesszerra, alice_e2e, bob_e2e,
