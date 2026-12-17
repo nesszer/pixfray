@@ -12,6 +12,17 @@ Rules (checked by `tests/changelog.test.ts`):
   and behind-the-scenes work.
   0.1.0 to 0.7.1 were cut after the fact from git history.
 
+## 0.18.10 - 2026-12-17
+
+Elo is zero-sum: a ranked duel no longer makes a point when the rating change ends on exactly .5 (an odd `eloK` at
+equal ratings, e.g. K=25 gave 1013/988).
+
+- `server/game.ts` `finishDuel` rounds the change once and applies it as +change to one fighter and -change to the
+  other; the flawless bonus is still added to the winner after. The overlay demo (`src/served/overlay-demo.ts`)
+  rounds the same way.
+- `tests/game.test.ts`: K=25 at equal ratings gives 1013/987, and a loop over K and rating gaps checks the deltas sum
+  to 0; a flawless quick win at K=25 gives 1016/987.
+
 ## 0.18.7 - 2026-12-17
 
 Tooling: faster commits. Nothing players or streamers see.

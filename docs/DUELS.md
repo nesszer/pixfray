@@ -28,7 +28,8 @@ The duel is rolled at once, the moment the challenge is accepted.
 - Each blow lands up to 20% lighter or heavier, at random: a hit does 27 to 41, a crit 40 to 60.
   Power and guard then scale it.
 - After 12 rolls, the fighter with more HP wins. Equal HP goes to sudden death.
-- A winner who took no damage gets +3 Elo.
+- A ranked winner gains exactly the Elo the loser loses (the channel's Elo K-factor sets the size).
+- A winner who took no damage gets +3 Elo on top.
 
 ## What chat sees
 

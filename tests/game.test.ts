@@ -344,6 +344,40 @@ test("completed duels rate Elo (start 1000, K=24); an upset gains more", () => {
   assert.ok(must(must(w.duel(id2).ratings)["id-bob"]).delta > 12);
 });
 
+test("Elo is zero-sum without a flawless bonus, even when the change lands on .5 (odd K)", () => {
+  // K=25 at equal ratings is a 12.5 change: rounding each side alone gave 1013/988, one point out of nowhere.
+  const w = new Arena();
+  assert.equal(w.config({ eloK: 25 }).ok, true);
+  const id = w.fight("alice", "bob");
+  knockOut(w, "alice");
+  like(must(w.duel(id).ratings)["id-alice"], { before: 1000, after: 1013, delta: 13 }, "winner");
+  like(must(w.duel(id).ratings)["id-bob"], { before: 1000, after: 987, delta: -13 }, "loser");
+  assert.equal(w.player("alice").elo + w.player("bob").elo, 2000);
+  for (const k of [1, 7, 16, 24, 25, 33, 100])
+    for (const gap of [0, 1, 13, 50, 137, 400, 801]) {
+      const v = new Arena();
+      assert.equal(v.config({ eloK: k }).ok, true);
+      v.player("alice").elo = 1000;
+      v.player("bob").elo = 1000 + gap;
+      const d = v.fight("alice", "bob");
+      knockOut(v, gap % 2 ? "alice" : "bob");
+      const r = must(v.duel(d).ratings);
+      const name = `K=${k} gap=${gap}`;
+      assert.equal(must(r["id-alice"]).delta + must(r["id-bob"]).delta, 0, name);
+      assert.equal(v.player("alice").elo + v.player("bob").elo, 2000 + gap, name);
+    }
+});
+
+test("a flawless quick win adds its 3 Elo on top of the zero-sum change, to the winner only", () => {
+  const w = new Arena({ quick: true });
+  assert.equal(w.config({ eloK: 25 }).ok, true);
+  like(quickWith(w, [0.9, 0.5, 0.9]), { winnerId: "id-alice", flawless: true }, "flawless");
+  const r = must(must(w.state.duels.at(-1)).ratings);
+  like(r["id-alice"], { before: 1000, after: 1016, delta: 16, bonus: 3 }, "winner");
+  like(r["id-bob"], { before: 1000, after: 987, delta: -13 }, "loser");
+  assert.equal(must(r["id-bob"]).bonus, undefined);
+});
+
 test("rematches between the same pair wait 30 s", () => {
   const w = new Arena();
   w.fight("alice", "bob");

@@ -625,8 +625,10 @@ function finishDuel(
   else {
     const expectedA = 1 / (1 + Math.pow(10, (ratingB - ratingA) / 400));
     const scoreA = winner === a ? 1 : 0;
-    a.elo = Math.round(ratingA + state.config.eloK * (scoreA - expectedA));
-    b.elo = Math.round(ratingB + state.config.eloK * (1 - scoreA - (1 - expectedA)));
+    // Round the change once and apply it both ways: rounding each side alone made a point when it ended on .5.
+    const change = Math.round(state.config.eloK * (scoreA - expectedA));
+    a.elo = ratingA + change;
+    b.elo = ratingB - change;
     winner.elo += bonus;
     winner.wins += 1;
     loser.losses += 1;

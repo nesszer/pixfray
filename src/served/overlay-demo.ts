@@ -169,10 +169,11 @@ export function setupDemoArena() {
       lost = loser!;
     const flawless = hp[won.userId] === 100,
       expectedA = 1 / (1 + Math.pow(10, (b.elo - a.elo) / 400)),
-      scoreA = won === a ? 1 : 0;
+      scoreA = won === a ? 1 : 0,
+      change = Math.round(24 * (scoreA - expectedA)); // rounded once so the demo matches finishDuel: zero-sum
     const next = {
-      [a.userId]: Math.round(a.elo + 24 * (scoreA - expectedA)),
-      [b.userId]: Math.round(b.elo + 24 * (expectedA - scoreA)),
+      [a.userId]: a.elo + change,
+      [b.userId]: b.elo - change,
     };
     if (flawless) next[won.userId]! += 3; // next holds both fighters' ids
     const ratings: Record<string, Rating> = {};
