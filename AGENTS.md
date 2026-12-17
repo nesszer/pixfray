@@ -14,7 +14,7 @@ before relying on memory. Don't guess commands, flags or file locations: they ar
 |---|---|
 | Install | `bun install` (Bun runs packages and scripts; tools need Node 22.18+) |
 | Dev server | `bun run dev`, then http://127.0.0.1:5173 (`.dev.vars` holds throwaway local values only) |
-| Before every commit | `bun run check` (format, lint, types, unit tests; hooks: gitleaks + check:fast, push: unit) |
+| Before every commit | `bun run check` (format, lint, types, unit tests). The commit hook runs gitleaks and `check:fast`; the push hook runs the unit tests |
 | Unit tests | `bun run test:unit` |
 | Smoke test | `bun run test` (needs the dev server) |
 | Everything | `bun run test:all` (unit, builds, workerd upload, browser tests, local e2e duel) |

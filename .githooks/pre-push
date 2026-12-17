@@ -1,6 +1,8 @@
 #!/bin/sh
 # Installed by `bun install` (scripts/install-hooks.ts). Scans the commits being pushed for secrets, including
 # commits made with --no-verify, then runs the unit tests (`bun run test:unit`). Skip once with `git push --no-verify`.
+# The unit tests run on the files on disk (the working tree, with any uncommitted edits), not on the commits being
+# pushed; only the gitleaks scan reads the pushed commits.
 set -e
 command -v gitleaks >/dev/null 2>&1 || { echo "pre-push: gitleaks is not installed (see .githooks/pre-commit)." >&2; exit 1; }
 zero=0000000000000000000000000000000000000000
