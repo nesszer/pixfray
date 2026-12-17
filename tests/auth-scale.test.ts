@@ -106,6 +106,35 @@ test("an AuthStore RPC that rejects: the write limit lets the write through, the
   assert.equal((await refused?.json<{ reason: string }>())?.reason, "ai_unavailable");
 });
 
+test("with the WRITE_LIMIT binding the write limit asks the Workers rate limiter, not AuthStore", async (t) => {
+  const auth = sqliteAuth(),
+    keys: string[] = [];
+  let success = true;
+  const WRITE_LIMIT = {
+    async limit({ key }: { key: string }) {
+      keys.push(key);
+      return { success };
+    },
+  };
+  const env = asEnv({ ...SECRETS, AUTH: auth.AUTH, WRITE_LIMIT });
+  assert.equal(await writeLimit(env, "u1"), null);
+  success = false;
+  const refused = await writeLimit(env, "u1");
+  assert.equal(refused?.status, 429);
+  assert.equal(refused?.headers.get("Retry-After"), "60", "a whole window: the binding doesn't say when it ends");
+  assert.equal((await refused?.json<{ reason: string }>())?.reason, "rate_limited");
+  assert.deepEqual(keys, ["w:u1", "w:u1"]);
+  assert.deepEqual(auth.calls, [], "no AuthStore request");
+  // other limits than the binding's, or a binding that throws, count in the AuthStore shard
+  assert.equal(await writeLimit(env, "u2", { limit: 5 }), null);
+  t.mock.method(console, "warn", () => {});
+  WRITE_LIMIT.limit = async () => {
+    throw new Error("limiter down");
+  };
+  assert.equal(await writeLimit(env, "u3"), null);
+  assert.deepEqual(auth.calls, ["auth:" + shardOf("w:u2") + " hit w:u2", "auth:" + shardOf("w:u3") + " hit w:u3"]);
+});
+
 /** The real AuthStore plus a KV registry, with one channel already signed up. */
 async function registry(kv = memoryKv()) {
   const auth = sqliteAuth(),

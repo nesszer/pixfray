@@ -96,6 +96,12 @@ channel, the whole export for one day, or one fighter on that day. That last one
 put back a single fighter's rank (`restoreRank` on `/api/admin`) without rolling back the whole
 channel. `POST /api/dev/backups` saves one now, for example before a risky change.
 
+On Cloudflare the daily run is a Workflow, `<worker name>-backups`: one instance a day named `backup-<YYYY-MM-DD>`,
+with a step per channel that is retried 3 times before it counts as failed. To see a run, open **Workers & Pages >
+Workflows > <worker name>-backups** in the dashboard and pick the day's instance: each step shows its tries and error.
+Instances are kept 3 days on the Free plan. A channel that still failed is logged as "Daily backup failed for N
+channel(s)" in the owner page's error log. If the Workflow can't be started, the cron backs up channel by channel.
+
 ## Settings to add
 
 ### Worker secrets and vars (both Workers: production and test)

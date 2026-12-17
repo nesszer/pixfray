@@ -7,7 +7,7 @@ export type HitResult = { limited: boolean; retryAfter: number };
 export type DailyResult = { limited: boolean; used: number };
 
 // Per-user write limit: 30 writes per minute for profile saves, shop buys, uploads and admin changes.
-// The counter lives in an AuthStore shard (authShard: one of AUTH_SHARDS objects picked by the key, so the count follows
+// On Cloudflare the WRITE_LIMIT rate limiter binding counts them (writeLimit below). Otherwise the counter lives in an AuthStore shard (authShard: one of AUTH_SHARDS objects picked by the key, so the count follows
 // the user across isolates and channels): the Worker makes one extra DO request per write (the hit RPC), and the shard
 // updates the count in a single synchronous step, so two requests at once can't both read the same count. Counts are
 // rows in the shard's `entries` table with a short expiry, so its hourly alarm removes them.
@@ -67,20 +67,34 @@ export async function hit(
 }
 
 // In the Worker: null when the user may write, else the 429 to return. Dev-token requests never get here (worker.ts).
-// If the shard can't be reached the write goes through: the same outage already stops sign-in and every other call.
+// With the WRITE_LIMIT binding (Workers rate limiter, cloudflare.config.ts: 30 a minute) the count costs no Durable
+// Object request. That count is kept per Cloudflare location and is approximate, so a user whose writes reach several
+// locations, or a fast burst, can get a few more than 30 through in a minute; that is fine for a spam guard. Without the
+// binding (local servers), with other limits, or when the binding throws, the AuthStore shard counts exactly.
+// If neither can be reached the write goes through: the same outage already stops sign-in and every other call.
 export async function writeLimit(
-  env: Pick<Env, "AUTH">,
+  env: Pick<Env, "AUTH" | "WRITE_LIMIT">,
   userId: string,
   { limit = WRITE_LIMIT, windowMs = WINDOW_MS }: { limit?: number; windowMs?: number } = {},
 ): Promise<Response | null> {
   let result: Partial<HitResult> | null = null;
-  try {
-    const key = "w:" + userId;
-    result = await authShard(env, key).hit(key, limit, windowMs);
-  } catch (error) {
-    // A thrown value of any kind: ?. reads undefined when it has no message
-    console.warn("write limit check failed", (error as Error | undefined)?.message);
-  }
+  const key = "w:" + userId;
+  if (env.WRITE_LIMIT && limit === WRITE_LIMIT && windowMs === WINDOW_MS)
+    try {
+      const { success } = await env.WRITE_LIMIT.limit({ key });
+      // the binding doesn't say when its window ends: a whole window is the longest wait
+      result = success ? { limited: false, retryAfter: 0 } : { limited: true, retryAfter: windowMs / 1000 };
+    } catch (error) {
+      // A thrown value of any kind: ?. reads undefined when it has no message
+      console.warn("write rate limiter failed", (error as Error | undefined)?.message);
+    }
+  if (!result)
+    try {
+      result = await authShard(env, key).hit(key, limit, windowMs);
+    } catch (error) {
+      // A thrown value of any kind: ?. reads undefined when it has no message
+      console.warn("write limit check failed", (error as Error | undefined)?.message);
+    }
   if (!result?.limited) return null;
   const retryAfter = Number(result.retryAfter) || 1;
   return Response.json(

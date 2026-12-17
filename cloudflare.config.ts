@@ -24,6 +24,10 @@ export default defineConfig(({ mode }) => {
   const sentry: string[] = localTest || process.argv.includes("dev") ? [] : site.sentry?.[environment] || [];
   // Loot drops (server/loot.ts): the channels that run them; none on a local server.
   const loot: string[] = localTest || process.argv.includes("dev") ? [] : site.loot?.[environment] || [];
+  // Turnstile on sign-up (server/turnstile.ts): the public site key; off for the local test server.
+  const turnstile: string = localTest ? "" : site.turnstile?.[environment] || "";
+  // Cloud-only bindings: a local server (cf dev or the local test server) goes without them.
+  const cloud = !localTest && !process.argv.includes("dev");
   return {
     worker: defineWorker({
       name,
@@ -62,6 +66,9 @@ export default defineConfig(({ mode }) => {
       exports: {
         ChannelRoom: exports.durableObject({ storage: "sqlite" }),
         AuthStore: exports.durableObject({ storage: "sqlite" }),
+        // The daily backup as a Workflow (server/backup-workflow.ts): one retried step per channel. Steps stay under
+        // the Free plan's 1,024 a Workflow: MAX_CHANNELS (200, server/channels.ts) plus the built-in ones and 3 more.
+        ...(cloud ? { BackupWorkflow: exports.workflow({ name: name + "-backups" }) } : {}),
       },
       env: {
         ASSETS: bindings.assets(),
@@ -69,20 +76,38 @@ export default defineConfig(({ mode }) => {
         AUTH: bindings.durableObject({ worker: name, exportName: "AuthStore" }),
         // Daily backups, kept 90 days (server/backups.ts). One D1 database per Worker, named after it. A local server goes
         // without, and the owner routes answer backups_unavailable.
-        ...(localTest || process.argv.includes("dev") ? {} : { BACKUPS: bindings.d1({ name: name + "-backups" }) }),
+        ...(cloud ? { BACKUPS: bindings.d1({ name: name + "-backups" }) } : {}),
+        // The cron starts one BackupWorkflow instance a day; without it (local) the cron backs up channel by channel.
+        ...(cloud
+          ? { BACKUP_FLOW: bindings.workflow({ name: name + "-backups", worker: name, exportName: "BackupWorkflow" }) }
+          : {}),
+        // Workers rate limiter for profile saves, shop buys, uploads and admin changes (server/ratelimit.ts writeLimit):
+        // 30 a minute, the same as WRITE_LIMIT there, counted per Cloudflare location. The namespace id is an account-
+        // wide integer, one per site so test writes never use up production counts. Local servers count in AuthStore.
+        ...(cloud
+          ? {
+              WRITE_LIMIT: bindings.rateLimit({
+                namespace: testing ? "7302" : "7301",
+                simple: { limit: 30, period: 60 },
+              }),
+            }
+          : {}),
         // A Workers KV copy of the channel registry for the /play/ picker (server/channels.ts registryRows), made on the
         // first deploy. AuthStore stays the source of truth; a local server goes without and lists AuthStore.
-        ...(localTest || process.argv.includes("dev") ? {} : { REGISTRY: bindings.kv() }),
+        ...(cloud ? { REGISTRY: bindings.kv() } : {}),
         // Workers Analytics Engine (its own 100k points a day): every room trace (server/tracker.ts), so the busy trace
         // sources keep only a short tail in SQLite. The dataset name is a SQL table name, so only letters, digits and _.
         // A local server goes without and keeps the longer SQLite tail.
-        ...(localTest || process.argv.includes("dev")
-          ? {}
-          : { ANALYTICS: bindings.analyticsEngineDataset({ name: name.replace(/\W/g, "_") + "_events" }) }),
+        ...(cloud
+          ? { ANALYTICS: bindings.analyticsEngineDataset({ name: name.replace(/\W/g, "_") + "_events" }) }
+          : {}),
         AUTH_SECRET: bindings.secret(),
         INTERNAL_SECRET: bindings.secret(),
         TWITCH_CLIENT_ID: bindings.secret(),
         TWITCH_CLIENT_SECRET: bindings.secret(),
+        // Turnstile before sign-up: the public site key from site.config.js. The check runs only when the optional
+        // TURNSTILE_SECRET secret is also in the secrets file (not declared here, for the reason below).
+        ...(turnstile ? { TURNSTILE_SITE_KEY: bindings.text(turnstile) } : {}),
         // Live-fix (/admin/dev): current version id. GITHUB_TOKEN, GITHUB_REPO, CF_API_TOKEN and CF_ACCOUNT_ID are optional:
         // add them to the file `cf deploy --secrets-file` uploads (docs/SELF_HOSTING.md); declaring them here would make
         // them required (docs/LIVE_FIX.md).

@@ -4,6 +4,7 @@ import { channelState, signUp, isBroadcaster, reviewReasons } from "./channels.t
 import { authOrigin } from "./hosts.ts";
 import { fromBase64, toBase64 } from "./http.ts";
 import { dailyHit, hit } from "./ratelimit.ts";
+import { turnstileOn, verifyTurnstile } from "./turnstile.ts";
 import type { DailyResult, HitResult } from "./ratelimit.ts";
 import { parseHelixPage, parseHelixUsers, parseModerators, parseTwitchTokens, parseTwitchValidation } from "./parse.ts";
 import type { HelixPage } from "./channels.ts";
@@ -446,6 +447,12 @@ export async function handleAuth(request: Request, env: Env): Promise<Response> 
       pending = { bot: true, channel: site.defaultChannel, next: "/admin/" };
       scope = BOT_SCOPES.join(" ");
     } else if (url.searchParams.get("signup") === "1") {
+      // The optional Turnstile check (server/turnstile.ts): /start sends its token as ?turnstile=.
+      if (
+        turnstileOn(env) &&
+        !(await verifyTurnstile(env, url.searchParams.get("turnstile"), request.headers.get("CF-Connecting-IP")))
+      )
+        return startPage("turnstile_failed");
       // Sign-up from /start turns on the signed-in account's own channel. moderation:read lets its mods open the
       // admin page; on bot sites channel:bot lets the PixFray bot read and answer its chat. mods=0 asks for neither.
       const mods = url.searchParams.get("mods") !== "0";
@@ -623,7 +630,7 @@ export async function handleAuth(request: Request, env: Env): Promise<Response> 
 // Back to a page, with the sign-in's state cookie cleared.
 const backTo = (location: string): Response =>
   new Response(null, { status: 303, headers: { Location: location, "Set-Cookie": cookie("mini_oauth", "", 0) } });
-// Back to /start with the reason sign-up didn't finish (full, denied, failed).
+// Back to /start with the reason sign-up didn't finish (full, denied, failed, turnstile_failed, ...).
 const startPage = (error: string) => backTo("/start/?error=" + encodeURIComponent(error));
 const adminPage = (channel: string, query: string) => backTo("/admin/?channel=" + channel + "&" + query + "#chat");
 /** A channel's stored broadcaster token (broadcaster:<login>), from openBroadcaster. */

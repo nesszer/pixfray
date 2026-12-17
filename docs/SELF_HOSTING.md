@@ -30,6 +30,7 @@ Put the deploy secrets in two files outside the repo folder, `~/.pixfray/secrets
 
 - `AUTH_SECRET` and `INTERNAL_SECRET`: long random strings, for example `openssl rand -hex 32`.
 - `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET`.
+- `TURNSTILE_SECRET` (optional): the secret key of a Turnstile widget, for the bot check before sign-up (section 5).
 - `DEV_TOOLS_TOKEN`, in the test file only. `cf deploy` uploads every key in the file it's given, so a token in
   the production file would let scripts act as the owner on the live site.
 
@@ -71,6 +72,24 @@ curl "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/analytics_engine
 ```
 
 Use your own dataset name in place of `pixfray_events`. A local `cf dev` runs without it and keeps 300 rows a day.
+
+The daily backup runs as a Workflow, `<worker name>-backups` (class `BackupWorkflow`, bound as `BACKUP_FLOW`), created
+on deploy. The cron starts one instance a day and each channel's backup is its own step, retried on its own. The Free
+plan allows 1,024 steps an instance (the run takes one per channel plus three, so 200 channels fit), 10 ms of CPU a
+step (a step only asks the room to write its row) and 100 instances running at once per account. Instances are kept 3
+days on Free; see them under **Workers & Pages > Workflows** in the dashboard. Without the binding the cron backs up
+channel by channel itself.
+
+Profile saves, shop buys, uploads and admin changes are limited to 30 a minute per user by a Workers rate limiter,
+`WRITE_LIMIT`. Its `namespace` in `cloudflare.config.ts` is an integer you choose that must be unique on your Cloudflare
+account (`7301` production, `7302` test); change it if another Worker on your account already uses those. Its count is
+per Cloudflare location and approximate. A local `cf dev` counts in AuthStore instead.
+
+Turnstile (optional) puts Cloudflare's "not a bot" check on /start before **Sign in with Twitch**. In the dashboard,
+open **Turnstile > Add widget**, name it, add your site's host names (the production and test hosts from `origins`),
+pick **Managed** mode and create it. Put its site key, which is public, in `site.config.js` as
+`turnstile: { production: "<site key>", test: "<site key>" }`, and its secret key as `TURNSTILE_SECRET` in the secrets
+file of the same environment, then deploy. The check runs only where both are set; leave either out to turn it off.
 
 ## 6. Go live
 

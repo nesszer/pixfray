@@ -18,6 +18,7 @@ import {
 } from "./auth.ts";
 import { devTokenAllowed, devTokenRefused, handleDeveloper, logWorkerError } from "./developer.ts";
 import { backupChannels } from "./backups.ts";
+import { BackupWorkflow, startBackupFlow } from "./backup-workflow.ts";
 import { handleUploads } from "./uploads.ts";
 import { handlePets } from "./pets.ts";
 import { handleSprites } from "./sprites.ts";
@@ -61,7 +62,7 @@ import { siteOrigin, channelPageRedirect, isPage } from "./hosts.ts";
 import { sentryChannels } from "./sentry.ts";
 import { sendSentryNotice, sentryStatusEmbed, sentryUsageEmbed } from "./discord.ts";
 import type { SentryCommand } from "./eventsub.ts";
-import { secure, PAGE_CSP, API_CSP } from "./security.ts";
+import { secure, PAGE_CSP, START_CSP, API_CSP } from "./security.ts";
 import { writeLimit } from "./ratelimit.ts";
 import { EDGE_TTL, edgeCached, restampState } from "./edge-cache.ts";
 import { bodyJson, httpError, json, postJson } from "./http.ts";
@@ -69,7 +70,7 @@ import type { Env } from "./env.ts";
 import type { Access, TwitchUser } from "./auth.ts";
 import type { ChatStatus } from "./game.ts";
 import { lootChannels } from "./loot.ts";
-export { ChannelRoom, AuthStore };
+export { ChannelRoom, AuthStore, BackupWorkflow };
 import type { JsonObject } from "./parse.ts";
 import type { HttpError } from "./http.ts";
 
@@ -251,6 +252,8 @@ async function page(request: Request, env: Env, url: URL): Promise<Response> {
   if (!isPage(path)) return r;
   const out = new Response(r.body, r);
   for (const [name, value] of Object.entries(PAGE_HEADERS)) out.headers.set(name, value);
+  // /start also loads the optional Turnstile check (server/security.ts START_CSP)
+  if (path === "/start" || path.startsWith("/start/")) out.headers.set("Content-Security-Policy", START_CSP);
   if (/^(staging|test)\./.test(url.hostname)) out.headers.set("X-Robots-Tag", "noindex, nofollow");
   return out;
 }
@@ -492,17 +495,20 @@ export default {
     // One place for all routes: a session still under the old cookie name moves to the __Host- one (until 2027-01-07).
     return migrateSessionCookie(request, env, secure(r, url, API_PATH.test(url.pathname) ? API_CSP : ""));
   },
-  // The daily cron (cloudflare.config.ts): back up every channel into D1 (server/backups.ts).
+  // The daily cron (cloudflare.config.ts): back up every channel into D1. With the BACKUP_FLOW binding it starts
+  // today's BackupWorkflow (server/backup-workflow.ts, one retried step per channel); without it, or when the Workflow
+  // can't be reached, it backs up channel by channel here (server/backups.ts).
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext) {
     if (!env.BACKUPS || !env.INTERNAL_SECRET) return;
-    const run = backupChannels(env, controller.scheduledTime, (channel, p, init) =>
-      roomFetch(null, env, channel, p, init),
-    )
-      .then((results) => {
+    const at = controller.scheduledTime;
+    const serial = () =>
+      backupChannels(env, at, (channel, p, init) => roomFetch(null, env, channel, p, init)).then((results) => {
         const failed = results.filter((r) => !r.ok);
         if (failed.length)
           return logWorkerError(env, new Error(`Daily backup failed for ${failed.length} channel(s)`), { failed });
-      })
+      });
+    const run = (env.BACKUP_FLOW ? startBackupFlow(env.BACKUP_FLOW, at) : Promise.resolve(false))
+      .then((started) => (started ? undefined : serial()))
       .catch((e) => logWorkerError(env, e, { source: "backup" }));
     ctx.waitUntil(run);
   },

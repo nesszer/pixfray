@@ -8,6 +8,10 @@ export type Env = {
   AI?: Ai; // not on a local server
   REGISTRY?: KVNamespace; // copy of the channel registry for the /play/ picker (server/channels.ts); not on a local server
   ANALYTICS?: AnalyticsEngineDataset; // room traces (server/tracker.ts); not on a local server
+  BACKUP_FLOW?: Workflow<{ at: number }>; // the daily backup as a Workflow (server/backup-workflow.ts); not on a local server
+  WRITE_LIMIT?: RateLimit; // Workers rate limiter for writes (server/ratelimit.ts writeLimit); not on a local server
+  TURNSTILE_SITE_KEY?: string; // public Turnstile key from site.config.js turnstile (server/turnstile.ts)
+  TURNSTILE_SECRET?: string; // optional Worker secret: the Turnstile secret key; sign-up checks only with both
   AUTH_SECRET: string;
   INTERNAL_SECRET: string;
   TWITCH_CLIENT_ID: string;
