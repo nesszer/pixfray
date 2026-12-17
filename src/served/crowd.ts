@@ -29,6 +29,20 @@ export function openSpot(xs: number[], left: number, right: number, rand: () => 
   return best;
 }
 
+export type Walker = { x: number; lane: number; direction: number; labelWidth?: number | undefined };
+// True when a walker is about to run into a same-band neighbour (knocked out or not) and should turn around: the
+// neighbour is ahead and closer than their two nameplates need, or than the floor space separate() keeps between them,
+// plus 12 px. Turning before separate() pushes keeps a walker from standing pinned against the push, walking in place.
+export function blocked(p: Walker, others: Iterable<Walker>, size: number, band: number) {
+  for (const q of others) {
+    if (q === p || Math.abs(q.lane - p.lane) >= band) continue;
+    const dx = q.x - p.x;
+    const reach = Math.max(((p.labelWidth || size) + (q.labelWidth || size)) / 2, size * FIGHTER_SPACE) + 12;
+    if (Math.sign(dx) === p.direction && Math.abs(dx) < reach) return true;
+  }
+  return false;
+}
+
 export type Spaced = { x: number; lane: number; fixed: boolean };
 export type SpaceOptions = { minGap: number; band: number; step: number; left: number; right: number };
 // One frame of push-apart, in place: two fighters closer than minGap whose lanes differ by less than band step apart

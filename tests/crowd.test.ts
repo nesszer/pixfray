@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { FIGHTER_SPACE, openSpot, separate, stageFit } from "../src/served/crowd.ts";
-import type { Spaced } from "../src/served/crowd.ts";
+import { FIGHTER_SPACE, blocked, openSpot, separate, stageFit } from "../src/served/crowd.ts";
+import type { Spaced, Walker } from "../src/served/crowd.ts";
 
 test("stageFit: fighters that fit side by side at this size, at least one", () => {
   assert.equal(FIGHTER_SPACE, 0.75);
@@ -105,4 +105,73 @@ test("separate: a crowd of 100 for 1000 frames stays on stage and spreads out", 
   for (const f of list) assert.ok(f.x >= 30 && f.x <= 1890 && Number.isFinite(f.x));
   const xs = list.map((f) => f.x);
   assert.ok(Math.max(...xs) - Math.min(...xs) > 500, "the clump spread out");
+});
+
+// The overlay's frame, cut to what spacing needs: each walker turns when blocked() (at most every 1.5 s) and walks,
+// turning at the walls, then separate() runs with the draw loop's options. Returns each fighter's longest stretch, in
+// seconds, of standing still while it should be walking (moved under 2 px in a whole second).
+type Sim = Walker & Spaced & { speed: number; ko: boolean; turnedAt: number };
+function longestStall(size: number, list: Sim[], secs = 20, fps = 30) {
+  const dt = 1 / fps,
+    band = 20,
+    left = size / 2,
+    right = 1920 - size / 2;
+  const stall = list.map(() => 0),
+    worst = list.map(() => 0);
+  let marks = list.map((p) => p.x);
+  for (let f = 1; f <= secs * fps; f++) {
+    const clock = f * dt * 1000;
+    for (const p of list) {
+      if (p.ko) continue;
+      if (clock - p.turnedAt > 1500 && blocked(p, list, size, band)) {
+        p.direction = -p.direction;
+        p.turnedAt = clock;
+      }
+      p.x += p.speed * p.direction * dt;
+      if (p.x < left) [p.x, p.direction] = [left, 1];
+      if (p.x > right) [p.x, p.direction] = [right, -1];
+    }
+    for (const p of list) p.fixed = p.ko;
+    separate(list, { minGap: size * FIGHTER_SPACE, band, step: Math.min(1, dt * 6), left, right });
+    if (f % fps) continue;
+    list.forEach((p, i) => {
+      stall[i] = !p.ko && Math.abs(p.x - (marks[i] ?? 0)) < 2 ? (stall[i] ?? 0) + 1 : 0;
+      worst[i] = Math.max(worst[i] ?? 0, stall[i] ?? 0);
+    });
+    marks = list.map((p) => p.x);
+  }
+  return worst;
+}
+const sim = (x: number, direction: number, labelWidth: number, ko = false): Sim => ({
+  x,
+  lane: 10,
+  direction,
+  labelWidth,
+  speed: 20,
+  ko,
+  fixed: ko,
+  turnedAt: -1e9,
+});
+
+test("blocked + separate: a walker never stands pinned against a neighbour, walking in place", () => {
+  const cases: [string, number, Sim[]][] = [
+    ["walker into a knocked-out body, size 60", 60, [sim(900, 0, 80, true), sim(700, 1, 80)]],
+    ["head-on at size 96, 45 px nameplates", 96, [sim(800, 1, 45), sim(1000, -1, 45)]],
+    ["head-on at size 60, 25 px nameplates", 60, [sim(800, 1, 25), sim(1000, -1, 25)]],
+    ["head-on at size 60, 60 px nameplates", 60, [sim(800, 1, 60), sim(1000, -1, 60)]],
+  ];
+  for (const [name, size, list] of cases) {
+    const worst = longestStall(size, list);
+    // a turn waits at most 1.5 s after the last one, so a walker may stand for one sampled second, never longer
+    for (const [i, s] of worst.entries()) if (!list[i]?.ko) assert.ok(s <= 1, `${name}: stood still ${s} s`);
+  }
+});
+
+test("blocked: turns for a same-band neighbour ahead, knocked out or not, within nameplates or floor space", () => {
+  const me = { x: 500, lane: 10, direction: 1, labelWidth: 20 };
+  assert.ok(blocked(me, [me, { x: 550, lane: 12, direction: -1, labelWidth: 20 }], 60, 20), "57 px of floor space");
+  assert.ok(!blocked(me, [{ x: 450, lane: 10, direction: 1, labelWidth: 20 }], 60, 20), "behind it");
+  assert.ok(!blocked(me, [{ x: 520, lane: 30, direction: 1, labelWidth: 20 }], 60, 20), "another lane band");
+  assert.ok(blocked(me, [{ x: 600, lane: 10, direction: 1, labelWidth: 200 }], 60, 20), "a wide nameplate");
+  assert.ok(!blocked(me, [{ x: 600, lane: 10, direction: 1, labelWidth: 20 }], 60, 20), "far enough");
 });

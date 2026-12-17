@@ -197,22 +197,25 @@ export function duelFor(p: Player) {
 // sent off stage is remembered with its server lastSeen, so the next snapshot doesn't bring it straight back.
 export const isFighter = (p: Player) => inReplay(p) || duelFor(p) !== null;
 export const droppedAt = new Map<string, number>(); // userId -> the profile's server lastSeen when it left the stage
-export function dropPlayer(p: Player) {
+// remember=false (the stage cap shrank, nobody took the place) lets a later snapshot bring it back as room frees.
+export function dropPlayer(p: Player, remember = true) {
   players.delete(p.key);
-  if (p.userId) droppedAt.set(p.userId, Number(profilesById.get(p.userId)?.lastSeen) || 0);
+  if (remember && p.userId) droppedAt.set(p.userId, Number(profilesById.get(p.userId)?.lastSeen) || 0);
   if (droppedAt.size > 2000) droppedAt.delete(droppedAt.keys().next().value!); // over 2000 entries, so a first one exists
 }
 // Most fighters on stage now: the link and channel limit (arena.cap), or fewer when the stage is too narrow to hold
 // them side by side at this size (crowd.ts). The rest wait off stage and come back by recency as room frees.
 export const stageCap = () => Math.min(arena.cap, stageFit(width, size));
 // Over the stage cap (a lower limit or a narrower window) the longest-quiet chatters go off first; fighters stay.
+// They aren't remembered in droppedAt: the snapshot fill stops at the cap, so they come back only once the stage
+// holds more again (a wider window or a higher limit).
 export function trimToCap() {
   const cap = stageCap();
   if (players.size <= cap) return;
   const quiet = [...players.values()].filter((p) => !isFighter(p)).sort((a, b) => a.lastSeen - b.lastSeen);
   for (const p of quiet) {
     if (players.size <= cap) break;
-    dropPlayer(p);
+    dropPlayer(p, false);
   }
 }
 // A real chat join sends off the least recently active non-fighter; false if everyone on stage is fighting.

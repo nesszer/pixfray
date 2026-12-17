@@ -26,7 +26,13 @@ apart, fighters drew in roster order, and 50 fighters at size 60 need about 50 x
 - `src/served/overlay-draw.ts`: `draw()` moves everyone first, runs `separate` on everyone not in a duel (duelists sit
   out the push, their duel zones already clear bystanders; knocked-out and held fighters are fixed; `minGap` = size x `FIGHTER_SPACE`, band `LABEL_ROW`, step `min(1, dt x 6)`), then
   draws back to front by lane. The debug status and `__arenaDebug().stageCap` show the stage cap.
-- `tests/crowd.test.ts` covers the three helpers.
+- `crowd.ts` `blocked(p, others, size, band)` is `moveFighter`'s turn rule: it now counts knocked-out neighbours and
+  turns at the larger of the nameplate distance and `size x FIGHTER_SPACE`, plus 12 px, so the push-apart never holds
+  a walker in place walking into a neighbour.
+- `trimToCap()` drops with `dropPlayer(p, false)`, outside `droppedAt`, so chatters a narrower window or a lower
+  limit sent off come back with the next snapshot once the stage holds more.
+- `tests/crowd.test.ts` covers the helpers and runs `blocked` and `separate` together; `tests/arena-browser.ts`
+  checks that co-spawned fighters stand apart and that a 150 px window holds 3, then 4 again after widening.
 
 ## 0.18.11 - 2026-12-18
 

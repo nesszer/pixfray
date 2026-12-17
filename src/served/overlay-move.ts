@@ -3,6 +3,7 @@ import type { ArenaDuel } from "./parse.ts";
 import { DUEL_GROW, findPlayer, meetPoints, openDuels, players, size, width } from "./overlay-stage.ts";
 import type { Player } from "./overlay-stage.ts";
 import { placeMeet } from "./overlay-duels.ts";
+import { blocked } from "./crowd.ts";
 
 export const LABEL_ROW = 20; // nameplate line height; fighters whose lanes differ by this much pass each other
 type Zone = { x: number; gap: number; label: number };
@@ -41,21 +42,12 @@ export function moveFighter(p: Player, duel: ArenaDuel | null, clock: number, dt
   } else if (duel?.status === "pending" && opponent) {
     p.direction = opponent.x >= p.x ? 1 : -1;
   } else if (!ko && !(p.holdUntil > clock)) {
-    // Personal space: a walker about to run into a neighbour's nameplate turns around (at most every 1.5 s, so a dense
-    // crowd doesn't jitter). Fighters in different lanes have nameplates at different heights and pass.
-    if (clock - (p.turnedAt || 0) > 1500) {
-      for (const q of players.values()) {
-        if (q === p || q.koUntil > clock || Math.abs(q.lane - p.lane) >= LABEL_ROW) continue;
-        const dx = q.x - p.x;
-        if (
-          Math.sign(dx) === p.direction &&
-          Math.abs(dx) < ((p.labelWidth || size) + (q.labelWidth || size)) / 2 + 12
-        ) {
-          p.direction = -p.direction;
-          p.turnedAt = clock;
-          break;
-        }
-      }
+    // Personal space: a walker about to run into a neighbour (its nameplate, or a knocked-out body) turns around (at
+    // most every 1.5 s, so a dense crowd doesn't jitter). Fighters in different lanes have nameplates at different
+    // heights and pass.
+    if (clock - (p.turnedAt || 0) > 1500 && blocked(p, players.values(), size, LABEL_ROW)) {
+      p.direction = -p.direction;
+      p.turnedAt = clock;
     }
     p.x += p.speed * p.direction * dt;
     moving = true;
