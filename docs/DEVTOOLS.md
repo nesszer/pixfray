@@ -95,8 +95,9 @@ The room reads a fake line as the PixFray bot reads chat, so every chat command 
   with 409 `real_chat_connected` and changes nothing: its alarm would post the results and expired challenges of
   fake duels as the bot in real chat. Use a channel whose chat is off (`--channel`), or disconnect chat on the admin
   page first. A revoked or missing subscription is cleared, so that room takes fake lines on a local one. When real
-  chat is connected again, the bot skips the result of every duel decided before the connect, even one the stream
-  hasn't revealed yet, and fake challenges still open are cancelled, so none expires into real chat.
+  chat is connected again after fake lines, the bot skips the result of every duel that ended before the connect,
+  even one the stream hasn't revealed yet, while a real duel played after it is announced. Fake challenges still
+  open are cancelled, so none expires into real chat.
 - Lines read as the bot reads them (`!fray`, `!loot`, `!drop`, custom commands …) count toward the room's cap of
   14 command replies per 30 s; a line over it answers `reply_limit`.
 

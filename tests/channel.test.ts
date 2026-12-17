@@ -1837,9 +1837,33 @@ test("dev-chat after real chat was revoked runs on a local subscription; a real 
   await r.connectChat("sub-new");
   assert.equal(r.botSource(r.state()), true);
   assert.equal(r.dueResults(r.state(), later + 1).length, 0, "the fake duel's result is never announced");
+  // A real duel settled after the connect, with a shorter replay, is revealed before the fake one: it is announced.
+  const fake = must(r.state().duels[0]);
+  r.edit((s) => s.duels.push({ ...fake, id: "real-1", endedAt: Date.now() + 1000, revealAt: later - 10_000 }));
+  assert.deepEqual(
+    r.dueResults(r.state(), later + 1).map((d) => d.id),
+    ["real-1"],
+    "only the real duel is due",
+  );
   t.mock.method(Date, "now", () => later + 1);
   await r.alarm();
-  assert.deepEqual(tw.sent, [], "no Helix chat message");
+  assert.equal(tw.sent.length, 1, "the real duel's result is said");
+  await r.alarm();
+  assert.equal(tw.sent.length, 1, "said once; the fake one never");
+});
+
+test("chat bot: reconnecting real chat without fake chat still announces a duel that just finished", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom(tw.env, "alice", "bob");
+  await r.say("u1", "alice", "!challenge @bob");
+  await r.say("u2", "bob", "!accept");
+  const duel = r.completed();
+  await r.disconnect();
+  await r.connectChat();
+  r.edit((s) => (must(s.duels.find((d) => d.id === duel.id)).revealAt = Date.now() - 1));
+  assert.equal(r.dueResults(r.state(), Date.now()).length, 1, "the result is still due after the reconnect");
+  await r.alarm();
+  assert.equal(tw.sent.length, 1, "the bot says the result");
 });
 
 test("dev-chat: a fake challenge still open when real chat connects is cancelled, so it never expires into real chat", async (t) => {

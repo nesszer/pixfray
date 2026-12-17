@@ -424,18 +424,15 @@ const ROUTES: { [route: string]: Handler } = {
           ? { type: "chat_disconnected", reason: body.reason }
           : null;
     if (!event) return json({ error: "unknown chat action" }, 400);
-    const before = room.readState(channel).chat;
-    const result = room.advance(channel, event, Date.now());
-    // To a real subscription from none or the test site's local one: the bot skips every result already decided, up to
-    // the latest revealAt (a duel's result is revealed after its replay and the stream delay), so a fake duel's result is
-    // never announced in real chat (dueResults reads results_through). The reducer cancelled fake chat's open duels.
-    if (!realChatSubscription(before) && realChatSubscription(result.state.chat)) {
-      const decided = result.state.duels.map((d) => Number(d.revealAt) || 0);
-      room.ctx.storage.sql.exec(
-        "UPDATE bot_reminder SET results_through = MAX(results_through, ?) WHERE id = 1",
-        Math.max(Date.now(), ...decided),
-      );
-    }
+    const before = room.readState(channel).chat,
+      now = Date.now();
+    const result = room.advance(channel, event, now);
+    // To a real subscription after fake chat ran (dev_chat.used, test site only): the bot never announces a duel that
+    // ended by now (dueResults reads skip_through), even one whose reveal is still ahead, while a real duel settled
+    // after the connect is announced as usual. The reducer cancelled fake chat's open duels. Without fake chat (always
+    // in production) a reconnect leaves results alone.
+    if (!realChatSubscription(before) && realChatSubscription(result.state.chat))
+      room.ctx.storage.sql.exec("UPDATE dev_chat SET used = 0, skip_through = ? WHERE id = 1 AND used = 1", now);
     if (result.visible) room.broadcast(result.state);
     await room.scheduleAlarm(result.state);
     return json({ ...result.result, revision: result.state.revision, chatStatus: chatStatus(result.state) });
@@ -590,6 +587,10 @@ const ADMIN_PAYLOADS: {
 async function devChat(room: ChannelRoom, { channel }: Ctx, body: DevChat): Promise<Response> {
   const chat = room.readState(channel).chat;
   if (realChatSubscription(chat)) return refuse(409, "real_chat_connected", "real_chat_connected");
+  // A later real chat connect skips the results of every duel ended by then (POST /chat, dueResults).
+  room.ctx.storage.sql.exec(
+    "INSERT INTO dev_chat (id, used) VALUES (1, 1) ON CONFLICT(id) DO UPDATE SET used = 1 WHERE used = 0",
+  );
   const { userId, username, displayName, text: line, mod } = body;
   const now = Date.now(),
     messageId = "dev:" + randomHex().slice(0, 24);
