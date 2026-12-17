@@ -38,6 +38,7 @@ import {
   parseLooksMessage,
   resetWarnings,
 } from "../src/served/parse.ts";
+import { duelInactivityMs } from "../server/model.ts";
 
 test.beforeEach(() => resetWarnings());
 
@@ -266,4 +267,16 @@ test("mod page: the admin answer and live snapshots", () => {
     ok: false,
     error: "snapshot.type has the wrong type",
   });
+});
+
+test("mod page: an active duel's countdown uses the idle timeout it started with, as the room's alarm does", () => {
+  const old = { ...MOD_DUEL, id: "old", status: "active", startedAt: 1, lastActionAt: 1 };
+  const started = { ...old, id: "d", rules: { inactivityMs: 45000 } };
+  const read = parseAdmin({ ...ADMIN, duels: [started, old] });
+  assert.ok(read.ok);
+  const [own, saved] = read.value.duels;
+  assert.ok(own && saved);
+  // the mod changed the channel's timeout to 30 s mid-fight: the duel still runs on its 45 s, like the alarm
+  assert.equal(duelInactivityMs(read.value.config, own), 45000);
+  assert.equal(duelInactivityMs(read.value.config, saved), 30000, "a duel saved without rules: the config");
 });

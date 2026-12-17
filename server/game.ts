@@ -33,7 +33,7 @@ import type {
   Swing,
   Untrusted,
 } from "./model.ts";
-import { DEFAULT_CONFIG } from "./model.ts";
+import { DEFAULT_CONFIG, duelInactivityMs } from "./model.ts";
 
 // Shop prices before the 2026-10-06 cut. A stored config still at one of these moves to the new default once
 // (priceSchema 2); a price a mod changed is kept.
@@ -302,7 +302,7 @@ function expireState(state: GameState, now: number): boolean {
       setDuel(duel, { status: "expired", endedAt: now });
       addEvent(state, "challenge_expired", now, { duelId: duel.id, a: duel.a, b: duel.b });
       // an active duel has lastActionAt (beginDuel sets it)
-    } else if (duel.status === "active" && now - duel.lastActionAt! >= state.config.inactivityMs)
+    } else if (duel.status === "active" && now - duel.lastActionAt! >= duelInactivityMs(state.config, duel))
       cancelDuel(state, duel, now, "inactivity");
   }
   for (const p of state.players) {

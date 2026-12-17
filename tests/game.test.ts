@@ -375,6 +375,64 @@ test("45 s of inactivity cancels a duel without scoring; each action resets the 
   assert.equal(v.duel(vid).status, "active");
 });
 
+test("an idle duel keeps the inactivity timeout it started with when a mod changes it mid-fight", () => {
+  const raised = new Arena();
+  const id = raised.fight("alice", "bob");
+  const start = raised.now;
+  assert.equal(raised.config({ inactivityMs: 120_000 }).ok, true);
+  raised.now = start + 45_000;
+  raised.apply({ type: "tick" });
+  like(raised.duel(id), { status: "cancelled", cancelReason: "inactivity", winnerId: null }, "the start rules: 45 s");
+  const next = raised.fight("alice", "cara");
+  raised.advance(119_999);
+  assert.equal(raised.duel(next).status, "active", "a duel started after the change gets 120 s");
+  raised.advance(1);
+  assert.equal(raised.duel(next).status, "cancelled");
+
+  const lowered = new Arena();
+  lowered.config({ inactivityMs: 120_000 });
+  const lid = lowered.fight("alice", "bob");
+  const lstart = lowered.now;
+  lowered.config({ inactivityMs: 20_000 });
+  lowered.now = lstart + 20_001;
+  lowered.apply({ type: "tick" });
+  assert.equal(lowered.duel(lid).status, "active", "not the new 20 s");
+  lowered.now = lstart + 119_999;
+  lowered.apply({ type: "tick" });
+  assert.equal(lowered.duel(lid).status, "active");
+  lowered.say("bob", "!strike");
+  lowered.now += 119_999;
+  lowered.apply({ type: "tick" });
+  assert.equal(lowered.duel(lid).status, "active", "an action restarts the duel's own 120 s");
+  lowered.now += 1;
+  lowered.apply({ type: "tick" });
+  like(lowered.duel(lid), { status: "cancelled", cancelReason: "inactivity" });
+});
+
+test("an idle duel whose fighters stopped chatting is still cancelled at its own deadline", () => {
+  const w = new Arena();
+  w.config({ inactivityMs: 600_000 });
+  const id = w.fight("alice", "bob");
+  w.config({ inactivityMs: 10_000 });
+  // the fighters' presence (10 min) runs out with the duel's 600 s: the open duel keeps them on stage until it ends
+  w.advance(599_999);
+  assert.equal(w.duel(id).status, "active");
+  assert.ok(w.player("alice") && w.player("bob"), "both still on stage");
+  w.advance(1);
+  like(w.duel(id), { status: "cancelled", cancelReason: "inactivity", winnerId: null });
+});
+
+test("a duel saved before rules were snapshotted times out on the channel's config", () => {
+  const w = new Arena();
+  const id = w.fight("alice", "bob");
+  delete w.duel(id).rules;
+  w.config({ inactivityMs: 60_000 });
+  w.advance(59_999);
+  assert.equal(w.duel(id).status, "active");
+  w.advance(1);
+  like(w.duel(id), { status: "cancelled", cancelReason: "inactivity" });
+});
+
 test("ranked duels require a signed-in profile", () => {
   const w = new Arena({ viewers: ["alice"] });
   // guest chats but never signed in on the website

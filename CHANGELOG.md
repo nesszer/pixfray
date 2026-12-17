@@ -21,6 +21,18 @@ Rank resets clear the saved loss run.
   old run from the profile row (and a fighter off stage kept it), and comeback sync kept favouring them.
 - Tests in `tests/channel.test.ts`; docs: `docs/CONTRACTS.md`, `docs/DUELS.md`.
 
+## 0.18.8 - 2026-12-17
+
+Fix: an HP duel's idle timeout no longer changes under it when a mod edits `inactivityMs` mid-fight.
+
+- `server/model.ts` `duelInactivityMs`: the duel's start rules (`duel.rules.inactivityMs`), else the channel config.
+  `expireState` cancels on it and `alarmDue` in `server/channel.ts` wakes on it. Before, the cancel read the current
+  config: raising the timeout made the alarm fire at the old deadline, cancel nothing, and re-arm 1 ms out until the new
+  one passed (back-to-back Durable Object alarms and log lines for up to 10 minutes); lowering it left the duel open.
+- `src/admin/arena.ts`: the mod page's countdown calls the same helper.
+- Tests in `tests/game.test.ts`, `tests/channel.test.ts` and `tests/browser-parse.test.ts`; `docs/CONTRACTS.md` §6
+  and `docs/DUELS.md` (a balance change applies from the next duel).
+
 ## 0.18.7 - 2026-12-17
 
 Tooling: faster commits. Nothing players or streamers see.

@@ -402,6 +402,29 @@ test("a subscription stuck awaiting verification is re-checked within minutes an
   assert.equal((await r.call("/chat")).body.connected, true);
 });
 
+test("a mod raising the idle timeout mid-duel can't spin the alarm: the duel ends at its own deadline", async (t) => {
+  for (const level of ["log", "warn", "error"] as const) t.mock.method(console, level, () => {});
+  const r = room();
+  await r.saveAll("alice", "bob");
+  await r.connectChat();
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  await r.chat("u1", "alice", "!challenge @bob");
+  await r.chat("u2", "bob", "!accept");
+  const duel = must(r.state().duels.find((d) => d.status === "active"));
+  const deadline = must(duel.lastActionAt) + must(duel.rules).inactivityMs + 1;
+  assert.equal((await r.cfg({ inactivityMs: 120_000 })).status, 200);
+  assert.equal(r.ctx.storage.alarm, deadline, "the alarm wakes at the duel's start-rules deadline");
+  t.mock.timers.tick(deadline - Date.now());
+  await r.alarm();
+  const next = r.ctx.storage.alarm;
+  assert.ok(
+    next === null || next > Date.now() + 1000,
+    `no alarm due again right away (in ${(next ?? 0) - Date.now()} ms)`,
+  );
+  const after = must(r.state().duels.find((d) => d.id === duel.id));
+  assert.deepEqual([after.status, after.cancelReason], ["cancelled", "inactivity"]);
+});
+
 test("an expired rematch lock is saved away, so the alarm doesn't re-arm for now", async () => {
   const r = room();
   await r.save("u1", "alice");
