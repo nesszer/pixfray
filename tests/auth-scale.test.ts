@@ -149,14 +149,14 @@ test("the registry: a KV miss lists AuthStore and fills KV once; later isolates 
   const { auth, env, kv } = await registry();
   const listed = await publicChannels(env);
   assert.ok(listed.includes("first"));
-  assert.equal(lists(auth.calls), 1);
+  assert.equal(lists(auth.calls), 2, "listed, then listed again after the put");
   assert.deepEqual(kv.calls, ["get " + REGISTRY_KEY, "put " + REGISTRY_KEY]);
   const now = Date.now();
   t.mock.method(Date, "now", () => now + 61000); // this isolate's copies are over a minute old
   kv.calls.length = 0;
   assert.deepEqual(await publicChannels(env), listed);
   assert.equal(await isFull(env), false);
-  assert.equal(lists(auth.calls), 1, "read from KV, not AuthStore");
+  assert.equal(lists(auth.calls), 2, "read from KV, not AuthStore");
   assert.deepEqual(kv.calls, ["get " + REGISTRY_KEY]);
 });
 
@@ -192,6 +192,27 @@ test("the registry: KV is checked against AuthStore hourly and rewritten only wh
   await publicChannels(env);
   assert.equal(lists(auth.calls), 1, "checked again");
   assert.deepEqual(kv.calls, ["get " + REGISTRY_KEY], "the same list isn't written again");
+});
+
+test("the registry: a change another isolate made during the put is written over the older list", async () => {
+  const { env, kv } = await registry();
+  await publicChannels(env);
+  const put = kv.kv.put.bind(kv.kv);
+  let raced = false;
+  // the first put lands after another isolate saved "racer" and wrote its list: this put carries the older list
+  kv.kv.put = async (...args: Parameters<KVNamespace["put"]>) => {
+    if (!raced) {
+      raced = true;
+      await record(env, "channel:racer", { id: "8", login: "racer", enabledAt: 3 }, Date.now() + DAY);
+    }
+    return put(...args);
+  };
+  await signUp(env, { id: "6", login: "second", displayName: "second" });
+  // as: the KV value is the JSON list putRegistry wrote
+  const stored = JSON.parse(kv.values.get(REGISTRY_KEY) as string).map((r: { key: string }) => r.key);
+  assert.ok(stored.includes("channel:racer"), "the recheck wrote the newer list");
+  assert.ok(stored.includes("channel:second"));
+  assert.equal(kv.calls.filter((c) => c.startsWith("put")).length, 3, "the fill, the stale put, the fix");
 });
 
 test("the registry: without REGISTRY, or when KV fails, it lists AuthStore", async (t) => {

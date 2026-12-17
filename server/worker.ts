@@ -725,12 +725,19 @@ const ROUTES = {
   looks: getOnly(({ request, env, url, channel }) =>
     internal(request, env, channel, "/looks?u=" + encodeURIComponent((url.searchParams.get("u") || "").slice(0, 600))),
   ),
-  // Built-in characters plus the channel's own, the same for every viewer: kept 10 s in the colo's cache.
+  // Built-in characters plus the channel's own, the same for every viewer: kept 10 s in the colo's cache. ?fresh=1
+  // skips the cached copy (and replaces it): the overlay after an unknown sprite id, the fighter page after a change.
   catalog: getOnly(({ request, env, url, channel, ctx }) =>
-    edgeCached(url.origin + url.pathname, EDGE_TTL.catalog, ctx, async () => {
-      const [s, d] = await Promise.all([staticCatalog(env, url), internal(request, env, channel, "/catalog")]);
-      return json([...s, ...(d.ok ? await d.json<CatalogEntry[]>() : [])]);
-    }),
+    edgeCached(
+      url.origin + url.pathname,
+      EDGE_TTL.catalog,
+      ctx,
+      async () => {
+        const [s, d] = await Promise.all([staticCatalog(env, url), internal(request, env, channel, "/catalog")]);
+        return json([...s, ...(d.ok ? await d.json<CatalogEntry[]>() : [])]);
+      },
+      { fresh: url.searchParams.get("fresh") === "1" },
+    ),
   ),
   access: async (a) => json(await a.access()),
   admin,

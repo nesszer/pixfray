@@ -81,20 +81,38 @@ export async function listRecords(env: Env, prefix: string): Promise<ChannelRow[
 
 // The registry list for readers that may lag a minute (the /play/ picker and its "full" flag), so the hot page loads
 // don't list AuthStore: this isolate's copy (a minute), then the REGISTRY Workers KV key, then AuthStore. AuthStore
-// stays the source of truth: saveChannel rewrites the KV key once per change (KV Free allows 1,000 writes a day), and
-// each isolate compares KV with AuthStore at most hourly, rewriting it only when they differ (a missed write-through).
+// stays the source of truth: saveChannel rewrites the KV key once per change (KV Free allows 1,000 writes a day) and
+// lists AuthStore once more to catch a change another isolate made meanwhile (putRegistry), and each isolate compares
+// KV with AuthStore at most hourly, rewriting it only when they differ (a missed write-through).
 // KV can take up to 60 s to show a change in other locations. Readers where that lag matters stay on listRecords: the
 // sign-up and turn-on "full" checks, EventSub routing (findChannel), backups, the owner pages, and channelState.
 export const REGISTRY_KEY = "channels";
 const VERIFY_MS = 3600000;
 let rowsCache: { rows: ChannelRow[]; at: number } | null = null,
   verifiedAt = 0;
-const putRegistry = async (env: Env, rows: ChannelRow[]): Promise<void> => {
-  try {
-    await env.REGISTRY?.put(REGISTRY_KEY, JSON.stringify(rows));
-  } catch (e) {
-    // A thrown value of any kind: ?. reads undefined when it has no message
-    console.warn("registry KV write failed", (e as Error | undefined)?.message);
+/** Times putRegistry writes KV again when AuthStore changed while it wrote. */
+export const REGISTRY_RECHECKS = 2;
+// KV has no compare-and-set: an isolate that listed before another isolate's change could write the older list last.
+// So every writer lists AuthStore again after its put and writes once more when the list moved on. The last put then
+// always comes from a list taken after the change. Returns the rows KV last got.
+const putRegistry = async (env: Env, rows: ChannelRow[]): Promise<ChannelRow[]> => {
+  for (let round = 0; ; round++) {
+    try {
+      await env.REGISTRY?.put(REGISTRY_KEY, JSON.stringify(rows));
+    } catch (e) {
+      // A thrown value of any kind: ?. reads undefined when it has no message
+      console.warn("registry KV write failed", (e as Error | undefined)?.message);
+      verifiedAt = 0; // the next read compares KV with AuthStore again
+      return rows;
+    }
+    if (round >= REGISTRY_RECHECKS) return rows;
+    const now = await listRecords(env, "channel:").catch(() => null);
+    if (!now) {
+      verifiedAt = 0;
+      return rows;
+    }
+    if (JSON.stringify(now) === JSON.stringify(rows)) return rows;
+    rows = now;
   }
 };
 export async function registryRows(env: Env): Promise<ChannelRow[]> {
@@ -122,7 +140,7 @@ export async function registryRows(env: Env): Promise<ChannelRow[]> {
     if (fresh) {
       rows = fresh;
       verifiedAt = now;
-      if (readable && JSON.stringify(fresh) !== JSON.stringify(kept)) await putRegistry(env, fresh);
+      if (readable && JSON.stringify(fresh) !== JSON.stringify(kept)) rows = await putRegistry(env, fresh);
     }
   }
   if (!rows) throw new Error("Auth storage unavailable"); // unreachable: listRecords answered or threw above
@@ -156,9 +174,8 @@ const saveChannel = async (env: Env, rec: ChannelRecord): Promise<void> => {
     return null;
   });
   if (!rows) return;
-  rowsCache = { rows, at: Date.now() };
   verifiedAt = Date.now();
-  await putRegistry(env, rows);
+  rowsCache = { rows: await putRegistry(env, rows), at: Date.now() };
 };
 const enabledCount = (rows: ChannelRow[]): number => rows.filter((r) => !r.value.pausedAt).length;
 // No room for another channel that is on: the /play/ search stops inviting streamers here (may lag a minute)...

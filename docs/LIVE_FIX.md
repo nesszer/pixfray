@@ -62,7 +62,8 @@ The owner page's **Room log** filters by source (errors, commands, warnings, ala
 **Room counters by day** shows each channel's daily counts, up to 10 seconds behind. Every log line also goes to
 Workers Logs for 3 days, with more detail than the room keeps. With the `ANALYTICS` binding (every deployed Worker)
 alarms, duels and chat delivery keep only their first 50 rows a UTC day in the Room log; the rest are in Workers Logs
-and Analytics Engine (docs/SELF_HOSTING.md has the SQL query). Errors, commands and warnings are kept as before. Read
+and Analytics Engine (docs/SELF_HOSTING.md has the SQL query), without their context JSON. Errors, commands and
+warnings are kept as before and never reach Analytics Engine. Read
 the logs from a terminal:
 
 ```

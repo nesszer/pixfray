@@ -62,3 +62,63 @@ export const sceneIdle = (s: Scene) =>
 
 /** The overlay's shared width cache (overlay-draw.ts nameplates, bubbles and announcements, overlay-fx.ts banners). */
 export const textWidth = createTextWidths();
+
+/** What the draw loop needs from the page (overlay-draw.ts passes requestAnimationFrame and setTimeout; tests fakes). */
+export type LoopHooks<T> = {
+  /** Draws one frame and ends it with the loop's next(). */
+  draw: (now: number) => void;
+  /** The stage after the last frame is empty and still (sceneIdle). */
+  idle: () => boolean;
+  /** The demo is scrolled out of view: wake() does nothing. */
+  paused: () => boolean;
+  frame: (draw: (now: number) => void) => unknown;
+  later: (check: () => void, ms: number) => T;
+  cancel: (timer: T | undefined) => void;
+  /** Runs as the loop starts again (the frame clock resets, so the first dt isn't the whole idle time). */
+  onWake: () => void;
+  /** Runs on each check while stopped (the status line still updates). */
+  onIdleCheck: () => void;
+  /** How often a stopped loop looks for anything that should start it again. */
+  checkMs: number;
+};
+
+/**
+ * The overlay draw loop's start and stop. A frame that leaves the stage idle stops asking for frames and checks every
+ * checkMs instead; wake() (called by whatever puts something on stage) or a check that finds the stage busy starts it
+ * again with one frame. The loop starts out drawing.
+ */
+export function createDrawLoop<T>(h: LoopHooks<T>) {
+  let drawing = true,
+    timer: T | undefined;
+  const check = () => {
+    timer = undefined;
+    if (drawing) return;
+    if (!h.idle()) return wake();
+    h.onIdleCheck();
+    timer = h.later(check, h.checkMs);
+  };
+  const wake = () => {
+    if (drawing || h.paused()) return;
+    h.cancel(timer);
+    timer = undefined;
+    drawing = true;
+    h.onWake();
+    h.frame(h.draw);
+  };
+  return {
+    wake,
+    /** The end of a drawn frame: ask for the next one, or stop while the stage is idle. */
+    next() {
+      if (!h.idle()) return void h.frame(h.draw);
+      drawing = false;
+      timer = h.later(check, h.checkMs);
+    },
+    /** No more frames until wake() (the paused demo). */
+    stop() {
+      drawing = false;
+    },
+    get drawing() {
+      return drawing;
+    },
+  };
+}

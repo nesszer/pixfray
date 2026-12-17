@@ -69,6 +69,9 @@ type DueDuel = Duel & { ratings: NonNullable<Duel["ratings"]>; revealAt: number 
 type RoomEvent = GameEvent & { actorId?: unknown; actorName?: unknown; note?: unknown };
 /** The game_state document as parsed back: any field may be missing or out of date until readState normalizes it. */
 type StoredDocument = { channel?: unknown; [field: string]: unknown };
+/** A stored document (or a state about to be stored) as readState hands it out for `channel`. */
+const normalizedState = (channel: string, stored: StoredDocument | GameState): GameState =>
+  normalizeGameState({ ...createInitialState(channel), ...stored, channel });
 const INTERNAL_HEADER = "X-Mini-Internal";
 const CHANNEL_HEADER = "X-Mini-Channel";
 const MAX_LIVE_SOCKETS = 200;
@@ -345,14 +348,14 @@ export class ChannelRoom extends DurableObject<Env> {
     const cached = this.stateCache?.state;
     if (cached && cached.channel === channel) return structuredClone(cached.value);
     const stored = this.readStoredState(),
-      value = stored
-        ? normalizeGameState({ ...createInitialState(channel), ...stored, channel })
-        : createInitialState(channel);
+      value = stored ? normalizedState(channel, stored) : createInitialState(channel);
     if (this.stateCache) this.stateCache.state = { channel, value }; // readStoredState just filled it
     return structuredClone(value);
   }
 
-  // The cache takes the saved text only once the SQL write returned; inside room.transaction a throw clears it.
+  // The cache takes the saved text only once the SQL write returned; inside room.transaction a throw clears it. It also
+  // keeps the state as readState would rebuild it from that text (normalizeGameState copies it through JSON, so
+  // undefined and NaN read back as they would from SQLite), so the read after a write skips parsing the text again.
   writeState(state: GameState): void {
     const document = JSON.stringify(state);
     this.ctx.storage.sql.exec(
@@ -360,7 +363,7 @@ export class ChannelRoom extends DurableObject<Env> {
       state.channel,
       document,
     );
-    this.stateCache = { document };
+    this.stateCache = { document, state: { channel: state.channel, value: normalizedState(state.channel, state) } };
   }
 
   /**

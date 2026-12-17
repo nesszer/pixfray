@@ -10,7 +10,7 @@ import {
 } from "./cosmetics.ts";
 import { drawHat } from "./hats.ts";
 import { drawLootBack, drawLootFront, lootShowing } from "./overlay-loot.ts";
-import { sceneIdle, setFont, textWidth } from "./overlay-frame.ts";
+import { createDrawLoop, sceneIdle, setFont, textWidth } from "./overlay-frame.ts";
 import { drawPet } from "./pets.ts";
 import { dot } from "./pixels.ts";
 import { parseDemoMessage, warnOnce } from "./parse.ts";
@@ -259,10 +259,7 @@ function drawFighter(p: Player, y: number, s: number, clock: number, now: number
 }
 
 function draw(now: number) {
-  if (demoPaused) {
-    drawing = false;
-    return;
-  }
+  if (demoPaused) return loop.stop();
   if (demo && now - lastFrame < 30) {
     requestAnimationFrame(draw);
     return;
@@ -340,10 +337,7 @@ function draw(now: number) {
   ctx.restore();
   drawAnnouncement();
   // An empty, still stage stops asking for frames (the canvas stays as cleared); wake() or the idle check restarts it.
-  if (!demo && sceneIdle(scene())) {
-    drawing = false;
-    idleTimer = setTimeout(idleCheck, IDLE_CHECK_MS);
-  } else requestAnimationFrame(draw);
+  loop.next();
 }
 
 const scene = () => ({
@@ -356,31 +350,28 @@ const scene = () => ({
   loot: lootShowing(),
   push: push !== null,
 });
-// The stopped loop's backstop: anything that came on stage without a wake() (a timer in a module, say) starts it.
-function idleCheck() {
-  idleTimer = 0;
-  if (drawing) return;
-  if (!sceneIdle(scene())) return wake();
-  if (Date.now() - lastCleanup > 1000) {
-    lastCleanup = Date.now();
-    updateStatus();
-  }
-  idleTimer = setTimeout(idleCheck, IDLE_CHECK_MS);
-}
-function wake() {
-  if (drawing || demoPaused) return;
-  clearTimeout(idleTimer);
-  idleTimer = 0;
-  drawing = true;
-  lastFrame = performance.now();
-  requestAnimationFrame(draw);
-}
 
 // The demo embedded on the site (?demo=1) draws at 30 fps and stops while its page scrolls it out of view (the page
 // posts { demoPaused }); the overlay on stream keeps the full frame rate.
-let demoPaused = false,
-  drawing = true,
-  idleTimer = 0; // the stopped loop's idleCheck timer, 0 while none waits
+let demoPaused = false;
+// Stops on an idle stage (overlay-frame.ts). The idle check is the backstop: anything that came on stage without a
+// wake() (a timer in a module, say) starts it within IDLE_CHECK_MS.
+const loop = createDrawLoop({
+  draw,
+  idle: () => !demo && sceneIdle(scene()),
+  paused: () => demoPaused,
+  frame: (next) => requestAnimationFrame(next),
+  later: (check, ms) => setTimeout(check, ms),
+  cancel: (timer) => clearTimeout(timer),
+  onWake: () => (lastFrame = performance.now()),
+  onIdleCheck: () => {
+    if (Date.now() - lastCleanup <= 1000) return;
+    lastCleanup = Date.now();
+    updateStatus();
+  },
+  checkMs: IDLE_CHECK_MS,
+});
+const wake = loop.wake;
 export function startDrawing() {
   if (demo)
     addEventListener("message", (e) => {

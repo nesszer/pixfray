@@ -1,7 +1,7 @@
 // The overlay draw loop's savings (src/served/overlay-frame.ts): the text width cache, font changes and idle detection.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createTextWidths, sceneIdle, setFont } from "../src/served/overlay-frame.ts";
+import { createDrawLoop, createTextWidths, sceneIdle, setFont } from "../src/served/overlay-frame.ts";
 import type { Scene } from "../src/served/overlay-frame.ts";
 
 /** A canvas that counts font assignments and measureText calls; each character is 10 px wide at any font. */
@@ -74,4 +74,87 @@ test("overlay frame: an empty, still stage is idle; a fighter or anything still 
     { demo: true },
   ];
   for (const change of busy) assert.equal(sceneIdle({ ...still, ...change }), false, JSON.stringify(change));
+});
+
+/** createDrawLoop with a fake frame queue and timers: `stage` is what the next idle() sees. */
+function fakeLoop() {
+  const f = {
+    stage: 0, // things on stage; 0 is idle
+    paused: false,
+    frames: [] as ((now: number) => void)[], // as: an empty queue typed for the pushes below
+    timers: new Map<number, () => void>(),
+    nextTimer: 1,
+    drawn: 0,
+    woken: 0,
+    checks: 0,
+  };
+  const loop = createDrawLoop({
+    draw: () => {
+      f.drawn++;
+      loop.next();
+    },
+    idle: () => f.stage === 0,
+    paused: () => f.paused,
+    frame: (draw) => f.frames.push(draw),
+    later: (check) => {
+      const id = f.nextTimer++;
+      f.timers.set(id, check);
+      return id;
+    },
+    cancel: (id) => void (id !== undefined && f.timers.delete(id)),
+    onWake: () => f.woken++,
+    onIdleCheck: () => f.checks++,
+    checkMs: 250,
+  });
+  /** Runs the frames now queued (one browser repaint). */
+  const repaint = () => f.frames.splice(0).forEach((draw) => draw(0));
+  /** Fires the timers now waiting. */
+  const tick = () => {
+    const due = [...f.timers.values()];
+    f.timers.clear();
+    due.forEach((fn) => fn());
+  };
+  return { f, loop, repaint, tick };
+}
+
+test("overlay draw loop: an idle stage stops asking for frames; wake() starts it with one frame", () => {
+  const { f, loop, repaint, tick } = fakeLoop();
+  f.stage = 1;
+  f.frames.push(() => loop.next()); // startDrawing's first frame
+  repaint();
+  assert.equal(f.frames.length, 1, "a busy stage asks for the next frame");
+  f.stage = 0;
+  repaint();
+  assert.deepEqual([loop.drawing, f.frames.length, f.timers.size], [false, 0, 1], "stopped, one idle check waiting");
+  tick();
+  assert.deepEqual([f.checks, f.frames.length, f.timers.size], [1, 0, 1], "a still-idle check waits again");
+  // a fighter spawns, a socket event or a loot push arrives: each calls wake()
+  f.stage = 1;
+  loop.wake();
+  assert.deepEqual([loop.drawing, f.woken, f.frames.length, f.timers.size], [true, 1, 1, 0], "the check is cancelled");
+  loop.wake();
+  assert.equal(f.frames.length, 1, "a second wake() while drawing asks for no extra frame");
+  repaint();
+  assert.equal(f.drawn, 2, "the idle frame, then the woken one");
+  assert.equal(f.frames.length, 1, "and the loop keeps going while the stage is busy");
+});
+
+test("overlay draw loop: the idle check starts a loop nothing woke; a paused demo stays stopped", () => {
+  const { f, loop, repaint, tick } = fakeLoop();
+  loop.next(); // an idle frame
+  assert.equal(loop.drawing, false);
+  f.stage = 2; // something came on stage without wake()
+  tick();
+  assert.deepEqual([loop.drawing, f.woken, f.frames.length, f.checks], [true, 1, 1, 0]);
+  repaint();
+  assert.equal(f.drawn, 1);
+  // the demo scrolled out of view: no frames, and wake() does nothing until it is back
+  f.paused = true;
+  loop.stop();
+  f.frames.length = 0;
+  loop.wake();
+  assert.deepEqual([loop.drawing, f.frames.length], [false, 0]);
+  f.paused = false;
+  loop.wake();
+  assert.deepEqual([loop.drawing, f.frames.length], [true, 1]);
 });

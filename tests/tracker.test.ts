@@ -155,13 +155,13 @@ test("alarms in a burst save counters at most every SETTLE_MS, not on every run"
   assert.deepEqual([...inBurst], [BURST_RUN - 1, 119], "100 burst alarms over 10 s save once, after SETTLE_MS");
 });
 
-test("with ANALYTICS bound, a trace is one data point and busy sources keep a short SQLite tail", (t) => {
+test("with ANALYTICS bound, a busy trace is one data point and busy sources keep a short SQLite tail", (t) => {
   quiet(t);
   const analytics = fakeAnalytics(),
     r = room(fakeSql(), { ANALYTICS: analytics });
   noteAlarm(r, ["duels"], 42, "nesszers");
   assert.deepEqual(analytics.points[0]?.indexes, ["nesszers"]);
-  assert.deepEqual(analytics.points[0]?.blobs?.slice(0, 3), ["alarm", "ran duels", "nesszers"]);
+  assert.deepEqual(analytics.points[0]?.blobs, ["alarm", "ran duels", "nesszers"], "no context JSON");
   assert.deepEqual(analytics.points[0]?.doubles, [42, 0, 0, 1], "lateMs, inMs, ms, run");
   for (let i = 1; i < ANALYTICS_STORE_CAP + 10; i++) trace(r, "alarm", "set x " + i, { channel: "nesszers" });
   const kept = rows(r, "alarm");
@@ -169,7 +169,16 @@ test("with ANALYTICS bound, a trace is one data point and busy sources keep a sh
   assert.equal(analytics.points.length, ANALYTICS_STORE_CAP + 10);
   trace(r, "room", "boom", { channel: "nesszers" });
   assert.deepEqual(rows(r, "room"), ["boom"], "errors still land in error_log");
+  trace(r, "duel", "duel_resolved", { channel: "nesszers", winnerName: "alice", winnerId: "u1" });
+  const duel = analytics.points.at(-1);
+  assert.deepEqual(duel?.blobs, ["duel", "duel_resolved", "nesszers"], "a viewer's login or id never goes out");
   assert.equal(analytics.points.length, ANALYTICS_STORE_CAP + 11);
+  // the other sources name viewers in the message and context ("<login> loot -> <outcome>"): SQLite and Workers Logs only
+  trace(r, "command", "alice loot -> closed", { channel: "nesszers", userId: "u1" });
+  trace(r, "warn", "bot reply held back: cooldown", { channel: "nesszers" });
+  trace(r, "points", "alice +5", { channel: "nesszers" });
+  assert.equal(analytics.points.length, ANALYTICS_STORE_CAP + 11, "room, command, warn and points send no point");
+  assert.deepEqual(rows(r, "command"), ["alice loot -> closed"]);
   trace(r, "chat", "heard", { channel: "nesszers" }, false);
   assert.equal(analytics.points.length, ANALYTICS_STORE_CAP + 11, "store=false stays in Workers Logs only");
   assert.equal(readCounts(r)[0]?.counts.analytics_points, ANALYTICS_STORE_CAP + 11);
@@ -182,7 +191,7 @@ test("a busy source sends at most ANALYTICS_DAILY_CAP points a day; a throwing d
   for (let i = 0; i < ANALYTICS_DAILY_CAP + 5; i++) trace(r, "duel", "duel_action " + i);
   assert.equal(analytics.points.length, ANALYTICS_DAILY_CAP);
   const broken = room(fakeSql(), { ANALYTICS: fakeAnalytics(true) });
-  trace(broken, "room", "still stored");
-  assert.deepEqual(rows(broken, "room"), ["still stored"]);
+  trace(broken, "duel", "still stored");
+  assert.deepEqual(rows(broken, "duel"), ["still stored"]);
   assert.equal(readCounts(broken)[0]?.counts.analytics_points, undefined);
 });

@@ -2964,6 +2964,24 @@ test("state cache: game_state is read once per room instance; each read is a fre
   assert.equal(r.state().round, 5);
   const restarted = new TestRoom(fakeCtx({ sql }), asEnv({ INTERNAL_SECRET: SECRET }));
   assert.deepEqual(restarted.state(), r.state());
+  // The read after a write is served from memory, not parsed from the saved text, and matches what SQLite returns:
+  // a value JSON can't keep (NaN) reads back as the stored text has it.
+  const readsAtWrite = reads;
+  r.writeState({ ...r.state(), round: 6, nextDuelId: Number.NaN });
+  const parse = JSON.parse;
+  let parsed = 0;
+  JSON.parse = (...args: Parameters<typeof JSON.parse>) => (parsed++, parse(...args));
+  let afterWrite: unknown;
+  try {
+    afterWrite = r.state();
+  } finally {
+    JSON.parse = parse;
+  }
+  assert.equal(parsed, 0, "a cache hit: no JSON.parse");
+  assert.equal(reads, readsAtWrite, "and no game_state read");
+  const reread = new TestRoom(fakeCtx({ sql }), asEnv({ INTERNAL_SECRET: SECRET }));
+  assert.deepEqual(afterWrite, reread.state());
+  assert.equal(reread.state().nextDuelId, 1, "NaN reads back as the default");
 });
 
 test("state cache: a transaction that throws rolls the write back, and the next read has the state from before it", () => {

@@ -62,7 +62,9 @@ Worker name with every character other than a letter, digit or `_` turned into `
 name). Nothing needs creating: the dataset appears with its first data point. Analytics Engine has its own Free budget
 (100,000 data points written a day, 3 months kept), separate from the 100,000 SQLite rows a day, so with it the busy
 trace sources (`alarm`, `duel`, `chat`) keep only 50 rows a day each in the room and every room sends at most 1,000
-points a day per busy source. Read it with the SQL API and an API token that has Account Analytics Read:
+points a day per busy source. Only those three sources go there, as the source, the message, the channel and four
+numbers. Their messages are event types and alarm reasons. Commands, warnings and errors name viewers, and Analytics
+Engine can't delete a row, so they stay in the room log and Workers Logs. Read it with the SQL API and an API token that has Account Analytics Read:
 
 ```
 curl "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/analytics_engine/sql" \

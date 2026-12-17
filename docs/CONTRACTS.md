@@ -91,8 +91,11 @@ Edge cache (server/edge-cache.ts, `caches.default`, `EDGE_TTL`): `GET /api/picke
 so a cold isolate or a burst of overlays doesn't wake every room. Only a 200 without `Set-Cookie` is stored; a state
 answer for the owner or the dev token (they pass a paused channel's gate) is served from the cache but never stored. A
 cached answer goes out with `Cache-Control: no-store` and `X-PixFray-Edge: hit`, and a cached snapshot's `serverNow`
-is set to the current time. The gates in `handle()` still run first. Admin, auth, profile, shop and every other route
-are never cached. Without `caches` (Node, unit tests) every read asks the room.
+is set to the current time. `GET /api/catalog/:channel?fresh=1` skips the cached copy, asks the room and stores its
+answer in place of it: the overlay sends it when a fighter wears a sprite id it doesn't know (a just-approved sprite)
+and the fighter page after the viewer's sprite changes, so neither waits out a copy from before the change. Nothing
+else purges the cache (`caches.default` is per colo). The gates in `handle()` still run first. Admin, auth, profile,
+shop and every other route are never cached. Without `caches` (Node, unit tests) every read asks the room.
 
 Channel routes `/api/<route>/<channel>[/<id>]` dispatch through one `ROUTES` table in server/worker.ts, whose keys
 also build the path pattern (`CHANNEL_ROUTE`). The gates in `handle()` run first (channel state, the WebSocket
@@ -193,7 +196,10 @@ channel of that account only, so nobody can turn on someone else's channel.
 - Registry copy in Workers KV (`REGISTRY` binding, optional; key `channels`, the whole `listRecords` list as JSON).
   `registryRows` answers this isolate's copy (a minute), then KV, then AuthStore on a KV miss, an unreadable value or a
   KV error; a miss or a stale value is written back (never on a KV error). Each registry change (`saveChannel`: sign-up,
-  pause, resume, review approval) replaces this isolate's copies at once and rewrites the KV key once. Each isolate
+  pause, resume, review approval) replaces this isolate's copies at once and rewrites the KV key once. KV has no
+  compare-and-set, so every KV write lists AuthStore again afterwards and writes the newer list when it changed meanwhile
+  (at most twice more, `REGISTRY_RECHECKS`): an isolate whose list predates another isolate's change can't leave the
+  older list in KV. A failed KV write or recheck makes the next read compare KV with AuthStore again. Each isolate
   also compares KV with AuthStore at most hourly and rewrites it only when they differ. KV may show a change up to 60 s
   later in other locations, so only readers that can lag use it: `publicChannels` (`/api/channels`, the `/play/`
   picker) and `isFull` (the picker's `full` flag). Sign-up's and resume's "full" checks, EventSub routing by Twitch id
@@ -664,7 +670,7 @@ The channel Durable Object is split along these seams; each room module takes th
 | `server/room-routes.ts` | `route(room, request)`: the DO's paths in one `ROUTES` table plus `PREFIXES`; `ADMIN_ACTIONS` and `ADMIN_PAYLOADS` tables for `POST /admin`; profile save, sprites, leaderboard |
 | `server/room-bot.ts` | `botCommand` (the one `BOT_TARGET_ACTIONS` check), `QUICK_COMMANDS` shared by the bot and dev chat, `processChatMessage`, custom commands, result and expiry lines |
 | `server/room-economy.ts` | `checkin`, wallet, `give`, shop `buy` and builds, pets, `payDuels`, the live-stream lookup |
-| `server/tracker.ts` | `trace`, `count`, `noteAlarm`, `settleCounts`: one JSON line per trace in Workers Logs; the room's `error_log` tail and one `daily_stats` row per day (counters batched in memory, saved after an alarm, every 10 s after a request and every 30 s while busy). With the optional `ANALYTICS` binding every stored trace is also one Workers Analytics Engine data point (index the channel; blobs source, message, channel, context JSON up to 2,000 characters; doubles `lateMs`, `inMs`, `ms`, `run`), at most 1,000 a day per busy source (`alarm`, `duel`, `chat`) and room, and the busy sources then keep only 50 SQLite rows a day (300 without it). Errors and the other sources are stored as before. `store=false` traces stay in Workers Logs only |
+| `server/tracker.ts` | `trace`, `count`, `noteAlarm`, `settleCounts`: one JSON line per trace in Workers Logs; the room's `error_log` tail and one `daily_stats` row per day (counters batched in memory, saved after an alarm, every 10 s after a request and every 30 s while busy). With the optional `ANALYTICS` binding each stored trace of a busy source (`alarm`, `duel`, `chat`) is also one Workers Analytics Engine data point, at most 1,000 a day per busy source and room (so at most 3,000 a room), and the busy sources then keep only 50 SQLite rows a day (300 without it). A data point is the index channel, blobs source, message and channel, and doubles `lateMs`, `inMs`, `ms`, `run`: no context JSON, because Analytics Engine keeps rows 3 months and can't delete one, and a duel event's context names the fighters. Busy messages are fixed texts (event types, alarm reasons). `room`, `worker`, `command`, `warn` and `points` traces name viewers (`<login> loot -> <outcome>`, `restoreRank` with user ids) and never go to Analytics Engine; they are stored as before. `store=false` traces stay in Workers Logs only |
 | `server/edge-cache.ts` | `edgeCached` (section 2, edge cache), `EDGE_TTL`, `restampState` |
 | `server/backups.ts`, `server/backup-workflow.ts` | `backupTargets`, `backupOne`, `pruneBackups`, `backupChannels` (serial: the owner's run and the cron without the Workflow), `writeBackup`, `listBackups`, `readBackup`; `BackupWorkflow` (exported from worker.ts), `BACKUP_RETRY`, `startBackupFlow(flow, at)` |
 | `server/ratelimit.ts` | `writeLimit` (the `WRITE_LIMIT` binding, else the AuthStore shard), `siteAiLimit` (always the AuthStore shard, fail closed), `hit`, `dailyHit`, `authShard`, `shardOf` |
@@ -674,13 +680,14 @@ The channel Durable Object is split along these seams; each room module takes th
 | `server/loot.ts`, `tests/loot.test.ts` | loot drops (server/loot.ts): `rollLoot` (the odds, the owned and sold-out rules), `lootSummary`, `lootChannels` (`LOOT_CHANNELS`); the `loot_drop` (the open window, the next automatic drop, the open line in flight and any summary still owed to chat) and `loot_roll` (one row per fighter per drop, plus the no-pay markers in `LOOT_MARKERS`) tables live in channel.ts, and the chat and timer paths in room-bot.ts (`!loot`, `!drop`, `postLootClose`, `postLootOpen`) |
 | `server/sentry-rules.ts`, `server/discord.ts` | sentry rules (`sentryFeatures`, `sentryRules`) and the Discord ping and notices, each one embed with no content line (`sendSentryPing`, `pingLimiter`, `sentryPingEmbed`, `sentryStatusEmbed`, `sentryUsageEmbed`) |
 | `server/room-shared.ts` | Row and message types, profile reads and writes, `own`, `errorText` |
-| `src/served/overlay.ts` | Overlay entry; `overlay-stage`, `-sprites`, `-move`, `-duels`, `-fx`, `-draw`, `-frame` (text width cache, `sceneIdle`: the draw loop stops on an empty, still stage and `wake()` in `overlay-stage` or a 250 ms check restarts it), `-sync` (version reload), `-demo`; `pixels.ts` canvas helpers (`opaqueBox`, `drawGrid`, `Frame`), also used by `src/ui.ts` |
+| `src/served/overlay.ts` | Overlay entry; `overlay-stage`, `-sprites`, `-move`, `-duels`, `-fx`, `-draw`, `-frame` (text width cache, `sceneIdle`, `createDrawLoop`: the draw loop stops on an empty, still stage and `wake()` in `overlay-stage` or a 250 ms check restarts it), `-sync` (version reload), `-demo`; `pixels.ts` canvas helpers (`opaqueBox`, `drawGrid`, `Frame`), also used by `src/ui.ts` |
 | `src/intro/main.ts` | Home page entry; `page.ts` the page without 3D (loader, ladder, scroll mapping), `film.ts` the post-processing pass, `world.ts` the arena scene |
 | `src/admin/characters.ts` | Uploads; takes `formatBytes` and `LIMITS` from `src/served/atlas.ts` |
 
 `ChannelRoom` keeps the `game_state` row in memory (`stateCache`): `readStoredState` and `readState` select it once per
 instance, and `readState` hands each caller a `structuredClone` of the normalized state, so a caller may change it and
-only `writeState` saves it. Any transaction that may call `writeState` goes through `room.transaction(fn)`, which wraps
+only `writeState` saves it. `writeState` keeps the state it saved, normalized the way `readState` rebuilds it from the
+text (`normalizeGameState` copies through JSON), so the read after a write is a cache hit with no parse. Any transaction that may call `writeState` goes through `room.transaction(fn)`, which wraps
 `ctx.storage.transactionSync` and drops the cache when `fn` throws, so a rolled-back write is never read back (a unit
 test checks no other server file calls `transactionSync` beside `writeState`). `scheduleAlarm` skips `setAlarm` when the
 target equals the one this instance last set (`alarmAt`), and skips `deleteAlarm` when it already cleared it: each call

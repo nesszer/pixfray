@@ -14,6 +14,9 @@ type EdgeOptions = {
   store?: boolean;
   /** Rewrites a cached answer before it goes out (the state's serverNow). */
   restamp?: (cached: Response) => Promise<Response>;
+  /** True: skip the cached copy and produce the answer, then store it for the next reader (a client that knows the
+   * cached one may be out of date, such as the overlay after seeing a sprite id it doesn't know). */
+  fresh?: boolean;
 };
 
 // caches.default, or null where there is none (Node; the type says it always exists, the runtime check is the point)
@@ -31,12 +34,12 @@ export async function edgeCached(
   ttl: number,
   waiter: Waiter,
   produce: () => Promise<Response>,
-  { store = true, restamp }: EdgeOptions = {},
+  { store = true, restamp, fresh = false }: EdgeOptions = {},
 ): Promise<Response> {
   const cache = edgeCache();
   if (!cache) return produce();
   const keyRequest = new Request(key);
-  const hit = await cache.match(keyRequest).catch(() => undefined);
+  const hit = fresh ? undefined : await cache.match(keyRequest).catch(() => undefined);
   if (hit) {
     const out = new Response(hit.body, hit);
     // what json() sends: the browser must not keep it beyond this answer

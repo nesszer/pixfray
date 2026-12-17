@@ -1163,6 +1163,13 @@ test("public state, catalog and picker reads are stored in caches.default and se
   );
   assert.equal(roomCalls(f, "/catalog"), 1, "the second catalog read came from the cache");
   assert.equal(stored.get(ORIGIN + "/api/catalog/nesszerra")?.headers.get("Cache-Control"), "public, max-age=10");
+  // ?fresh=1 (the overlay after an unknown sprite id) asks the room and replaces the cached copy
+  stored.set(ORIGIN + "/api/catalog/nesszerra", Response.json([{ id: "stale" }]));
+  assert.deepEqual(await ids(), ["stale"]);
+  const fresh = (await f.json("/api/catalog/nesszerra?fresh=1")).map((x: { id: string }) => x.id);
+  assert.deepEqual(fresh, ["player", "c-robot"]);
+  assert.equal(roomCalls(f, "/catalog"), 2, "fresh skipped the cache");
+  assert.deepEqual(await ids(), ["player", "c-robot"], "and the next plain read gets the new copy");
 
   assert.equal(await f.st("/api/picker"), 200);
   assert.equal(stored.get(ORIGIN + "/api/picker")?.headers.get("Cache-Control"), "public, max-age=30");
