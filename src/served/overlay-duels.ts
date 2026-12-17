@@ -13,6 +13,7 @@ import {
   profilesById,
   replays,
   size,
+  wake,
   width,
 } from "./overlay-stage.ts";
 import type { Meet, Player } from "./overlay-stage.ts";
@@ -36,6 +37,7 @@ const CANCEL_TEXT: Record<string, string> = {
 const announcements: { key: string; text: string; color: string; until: number }[] = [];
 function announceArena(text: string, color = "#fde68a", key = "arena") {
   if (!text) return;
+  wake();
   const i = announcements.findIndex((a) => a.key === key);
   if (i >= 0) announcements.splice(i, 1);
   announcements.push({ key, text: truncateText(text, 100), color, until: Date.now() + 5500 });
@@ -313,6 +315,7 @@ const ON_EVENT: Partial<Record<string, (event: ArenaEvent, now: number) => void>
   },
 };
 function handleArenaEvent(event: ArenaEvent) {
+  wake(); // an event may bring a banner, an announcement or a fighter back on stage
   if (Number.isFinite(event.at) && Date.now() - event.at > EVENT_FRESH_MS) return;
   const now = Date.now(),
     line = ANNOUNCED[event.type]?.(event);

@@ -60,7 +60,11 @@ request id (`r` + 10 hex digits), so a click can be matched to its run.
 
 The owner page's **Room log** filters by source (errors, commands, warnings, alarms, duels, chat delivery), and
 **Room counters by day** shows each channel's daily counts, up to 10 seconds behind. Every log line also goes to
-Workers Logs for 3 days, with more detail than the room keeps. Read them from a terminal:
+Workers Logs for 3 days, with more detail than the room keeps. With the `ANALYTICS` binding (every deployed Worker)
+alarms, duels and chat delivery keep only their first 50 rows a UTC day in the Room log; the rest are in Workers Logs
+and Analytics Engine (docs/SELF_HOSTING.md has the SQL query), without their context JSON. Errors, commands and
+warnings are kept as before and never reach Analytics Engine. Read
+the logs from a terminal:
 
 ```
 node scripts/logs.ts --mode test --channel nesszers --source alarm --hours 6
@@ -92,6 +96,12 @@ kept 90 days. The owner reads it through `/api/dev/backups` (docs/CONTRACTS.md):
 channel, the whole export for one day, or one fighter on that day. That last one is the quick way to
 put back a single fighter's rank (`restoreRank` on `/api/admin`) without rolling back the whole
 channel. `POST /api/dev/backups` saves one now, for example before a risky change.
+
+On Cloudflare the daily run is a Workflow, `<worker name>-backups`: one instance a day named `backup-<YYYY-MM-DD>`,
+with a step per channel that is retried 3 times before it counts as failed. To see a run, open **Workers & Pages >
+Workflows > <worker name>-backups** in the dashboard and pick the day's instance: each step shows its tries and error.
+Instances are kept 3 days on the Free plan. A channel that still failed is logged as "Daily backup failed for N
+channel(s)" in the owner page's error log. If the Workflow can't be started, the cron backs up channel by channel.
 
 ## Settings to add
 
