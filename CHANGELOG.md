@@ -12,6 +12,19 @@ Rules (checked by `tests/changelog.test.ts`):
   and behind-the-scenes work.
   0.1.0 to 0.7.1 were cut after the fact from git history.
 
+## 0.18.10 - 2026-12-18
+
+Tooling: `tests/arena-browser.ts` no longer fails on a busy machine because of fixed waits.
+
+- The bystander check waited 3 s and then read Cy's position. The overlay caps each frame's step at 50 ms, so below
+  20 fps fighters walk slower than the clock (at 10-20 fps Cy needed more than 3 s to clear the duel). The test now
+  sums the same capped step in the page and gives Cy 4 s of it to stand more than 215 px from the meeting point, so
+  idle wandering can't pass for the walk-out rule.
+- The KO hold check waited 1.5 s after a screenshot, and a slow screenshot could push the read past the 2.5 s hold.
+  The read now happens 1.5 s after the duel's result time, timed in the page and started before the screenshot.
+- The duel screenshot now runs while the test watches for the next 1 s die instead of before it, and the wait for
+  the finisher's 4 s KO allows 5 s instead of 2 s.
+
 ## 0.18.9 - 2026-12-17
 
 Rank resets clear the saved loss run.

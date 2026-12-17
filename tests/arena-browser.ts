@@ -34,7 +34,7 @@ type ArenaDebug = {
   players: ArenaRow[];
   duels: ArenaRow[];
   replays: ArenaRow[];
-  results: { text: string }[];
+  results: { text: string; at: number }[];
   banners: string[];
   announcement: string;
   meets: number[];
@@ -521,14 +521,17 @@ try {
     "fighters grow during the duel",
   );
   await waitRoll("202", 6, "101", "CRIT! -50", 3000);
-  await quick.screenshot({ path: "screenshots/overlay-quick-duel-1280.png" });
+  // The next die shows for 1 s; a screenshot on a loaded machine can take longer, so watch for it while it runs.
+  const duelShot = quick.screenshot({ path: "screenshots/overlay-quick-duel-1280.png" });
   await waitRoll("101", 2, "202", "COUNTER", 3000);
+  await duelShot;
   await quick.waitForFunction(() => window.__arenaDebug().replays[0]?.hp["101"] === 0, null, { timeout: 5000 });
   const xs = (await debugOf(quick)).players.filter((p) => p.userId === "101" || p.userId === "202").map((p) => p.x);
   assert.ok(Math.abs(xs[0] - xs[1]) < 230, "fighters have met before the deciding roll (" + xs.join(" vs ") + ")");
-  // The finishing blow knocks aria down before the result arrives.
+  // The finishing blow knocks aria down before the result arrives. The KO lasts 4 s, so a long timeout can't miss it;
+  // page timers run late on a loaded machine.
   await quick.waitForFunction(() => window.__arenaDebug().players.find((p) => p.userId === "101").ko, null, {
-    timeout: 2000,
+    timeout: 5000,
   });
   await quick.waitForFunction(() => window.__arenaDebug().replays.length === 0, null, { timeout: 3000 });
   q = await debugOf(quick);
@@ -540,10 +543,22 @@ try {
   assert.deepEqual(q.banners, [], "no winner banner");
   assert.equal(byId(q.players, "202").float, "+12 Elo", "Elo change floats above the winner");
   assert.equal(byId(q.players, "101").float, "−12 Elo", "Elo change floats above the loser");
-  await quick.screenshot({ path: "screenshots/overlay-quick-ko-1280.png" });
-  await quick.waitForTimeout(1500);
-  const held = byId((await debugOf(quick)).players, "101");
-  assert.equal(held.ko, true, "KO is held after the replay");
+  // The KO hold runs 2500 ms on the page clock from the result's time. Read 1500 ms after that time, timed in the page,
+  // and start the read before the screenshot, so a slow screenshot or CDP round trip doesn't push it past the hold.
+  const [[held, sinceResult]] = await Promise.all([
+    quick.evaluate(() => {
+      // !: the duel above recorded one result
+      const at = window.__arenaDebug().results[0]!.at;
+      return new Promise<[ArenaRow, number]>((resolve) =>
+        setTimeout(
+          () => resolve([window.__arenaDebug().players.find((p) => p.userId === "101"), Date.now() - at]),
+          Math.max(0, at + 1500 - Date.now()),
+        ),
+      );
+    }),
+    quick.screenshot({ path: "screenshots/overlay-quick-ko-1280.png" }),
+  ]);
+  assert.equal(held.ko, true, `KO is held after the replay (read ${sinceResult} ms after the result)`);
   assert.equal(held.shownElo, 1708, "new Elo after the knockout");
   await quick.close();
 
@@ -591,7 +606,30 @@ try {
     "the round line replaces that duel's challenge line",
   );
   await crowd.evaluate(() => window.__arenaMove("303", 600)); // put the bystander back on the meeting point
-  await crowd.waitForTimeout(3000);
+  // Budget step time, not wall time: the overlay caps each frame's step at 50 ms, so below 20 fps fighters walk slower
+  // than the clock. Sum the same capped step per frame in the page and stop at 4 s of it. The walk-out rule (90 px/s)
+  // clears 215 px in about 2.4 s; idle wandering (34 px/s at most) covers under 140 px, so a broken rule still fails.
+  // A 30 s timer ends the wait if frames stall or crawl (below about 2.7 fps), so the evaluate always settles.
+  // On failure the assert reports where Cy stopped.
+  const stepped = await crowd.evaluate(
+    () =>
+      new Promise<number>((resolve) => {
+        let last = performance.now(),
+          step = 0;
+        setTimeout(() => resolve(step), 30000);
+        const tick = (now: number) => {
+          step += Math.min(0.05, Math.max(0, (now - last) / 1000));
+          last = now;
+          const d = window.__arenaDebug(),
+            x = d.players.find((p) => p.userId === "303")?.x,
+            m = d.meets[0];
+          const clear = x !== undefined && m !== undefined && Math.abs(x - m) > 95 + 120;
+          if (clear || step >= 4) resolve(step);
+          else requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      }),
+  );
   const c = await debugOf(crowd);
   const cy = byId(c.players, "303").x,
     meet = c.meets[0]!; // !: the duel started above has a meeting point
@@ -599,7 +637,7 @@ try {
   // and 'Cy · 1000' need well over 64 px between their centers
   assert.ok(
     Math.abs(cy - meet) > 95 + 120,
-    `bystander walked clear of the duel and its nameplates (cy ${cy}, meet ${meet})`,
+    `bystander walked clear of the duel and its nameplates (cy ${cy}, meet ${meet}, ${stepped.toFixed(2)} s of steps)`,
   );
   await crowd.screenshot({ path: "screenshots/overlay-two-duels-1280.png" });
   await crowd.close();
