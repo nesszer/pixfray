@@ -6,6 +6,7 @@ export type Env = {
   AUTH: DurableObjectNamespace;
   BACKUPS?: D1Database; // not on a local server
   AI?: Ai; // not on a local server
+  REGISTRY?: KVNamespace; // copy of the channel registry for the /play/ picker (server/channels.ts); not on a local server
   AUTH_SECRET: string;
   INTERNAL_SECRET: string;
   TWITCH_CLIENT_ID: string;

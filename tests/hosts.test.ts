@@ -26,6 +26,11 @@ function environment(): Env {
           entries.set(key, JSON.parse(options.body).value);
           return Response.json({ ok: true });
         },
+        read: async (key: string) => entries.get(key) ?? null,
+        async write(key: string, value: unknown) {
+          entries.set(key, value);
+          return { ok: true };
+        },
       }),
     },
     ROOMS: { idFromName: (x: string) => x, get: () => ({ fetch: async () => Response.json({}) }) },

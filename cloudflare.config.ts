@@ -70,6 +70,9 @@ export default defineConfig(({ mode }) => {
         // Daily backups, kept 90 days (server/backups.ts). One D1 database per Worker, named after it. A local server goes
         // without, and the owner routes answer backups_unavailable.
         ...(localTest || process.argv.includes("dev") ? {} : { BACKUPS: bindings.d1({ name: name + "-backups" }) }),
+        // A Workers KV copy of the channel registry for the /play/ picker (server/channels.ts registryRows), made on the
+        // first deploy. AuthStore stays the source of truth; a local server goes without and lists AuthStore.
+        ...(localTest || process.argv.includes("dev") ? {} : { REGISTRY: bindings.kv() }),
         AUTH_SECRET: bindings.secret(),
         INTERNAL_SECRET: bindings.secret(),
         TWITCH_CLIENT_ID: bindings.secret(),

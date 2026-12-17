@@ -1,3 +1,4 @@
+import { authStub } from "./auth.ts";
 import type { Env } from "./env.ts";
 
 /** What hit() returns and AuthStore sends back from POST /hit. */
@@ -6,14 +7,25 @@ export type HitResult = { limited: boolean; retryAfter: number };
 export type DailyResult = { limited: boolean; used: number };
 
 // Per-user write limit: 30 writes per minute for profile saves, shop buys, uploads and admin changes.
-// The counter lives in AuthStore (one global Durable Object, so the count follows the user across isolates and channels):
-// the Worker makes one extra DO request per write (POST /hit), and AuthStore updates the count in a single synchronous
-// step, so two requests at once can't both read the same count. Counts are rows in AuthStore's `entries` table with a
-// short expiry, so its hourly alarm removes them with everything else that has expired.
+// The counter lives in an AuthStore shard (authShard: one of AUTH_SHARDS objects picked by the key, so the count follows
+// the user across isolates and channels): the Worker makes one extra DO request per write (the hit RPC), and the shard
+// updates the count in a single synchronous step, so two requests at once can't both read the same count. Counts are
+// rows in the shard's `entries` table with a short expiry, so its hourly alarm removes them.
 export const WRITE_LIMIT = 30,
   WINDOW_MS = 60000;
 
-// Inside AuthStore (POST /hit?key=<user>): a sliding window made of two fixed windows. The previous window counts for
+// Rate-limit counters carry nothing long-lived, so they stay off the 'auth' object that holds sessions and the registry:
+// each key lands on one of 8 AuthStore objects named auth:0 .. auth:7 by a stable hash (FNV-1a), which spreads the load
+// and keeps one key's count in one place (the single ai:site key stays global). Changing AUTH_SHARDS only resets counts.
+export const AUTH_SHARDS = 8;
+export function shardOf(key: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 0x01000193);
+  return (h >>> 0) % AUTH_SHARDS;
+}
+export const authShard = (env: Pick<Env, "AUTH">, key: string) => authStub(env, "auth:" + shardOf(key));
+
+// Inside an AuthStore shard (the hit RPC, or POST /hit?key=<user>): a sliding window made of two fixed windows. The previous window counts for
 // the share of it that still lies inside the last windowMs, so a burst split across a minute boundary can't double up.
 // A refused request is not counted, so waiting retryAfter seconds is enough. Returns { limited, retryAfter }.
 export async function hit(
@@ -55,23 +67,16 @@ export async function hit(
 }
 
 // In the Worker: null when the user may write, else the 429 to return. Dev-token requests never get here (worker.ts).
-// If AuthStore can't be reached the write goes through: the same outage already stops sign-in and every other call.
+// If the shard can't be reached the write goes through: the same outage already stops sign-in and every other call.
 export async function writeLimit(
-  env: Pick<Env, "AUTH" | "INTERNAL_SECRET">,
+  env: Pick<Env, "AUTH">,
   userId: string,
   { limit = WRITE_LIMIT, windowMs = WINDOW_MS }: { limit?: number; windowMs?: number } = {},
 ): Promise<Response | null> {
   let result: Partial<HitResult> | null = null;
   try {
-    const res = await env.AUTH.get(env.AUTH.idFromName("auth")).fetch(
-      "https://auth/hit?key=" + encodeURIComponent("w:" + userId),
-      {
-        method: "POST",
-        headers: { "X-Mini-Internal": env.INTERNAL_SECRET, "Content-Type": "application/json" },
-        body: JSON.stringify({ limit, windowMs }),
-      },
-    );
-    if (res.ok) result = await res.json<Partial<HitResult>>();
+    const key = "w:" + userId;
+    result = await authShard(env, key).hit(key, limit, windowMs);
   } catch (error) {
     // A thrown value of any kind: ?. reads undefined when it has no message
     console.warn("write limit check failed", (error as Error | undefined)?.message);
@@ -93,7 +98,7 @@ export async function writeLimit(
 export const AI_SITE_PER_DAY = 250;
 const DAY_MS = 86400000;
 
-// Inside AuthStore (POST /daily?key=<name>): one more for today (UTC) unless today already holds limit. The read and
+// Inside an AuthStore shard (the daily RPC, or POST /daily?key=<name>): one more for today (UTC) unless today already holds limit. The read and
 // the write run in one synchronous step, so two requests at once can't both take the last one. The row lives until a
 // day after its day ends, then the hourly alarm removes it. Returns { limited, used }.
 export async function dailyHit(
@@ -122,20 +127,12 @@ export async function dailyHit(
 }
 
 // In the Worker, before an AI redraw runs: null when the site may spend one more today, else the response to return.
-// Unlike writeLimit this fails closed: if AuthStore can't be reached or answers anything but { limited: false }, no
+// Unlike writeLimit this fails closed: if its shard can't be reached or answers anything but { limited: false }, no
 // redraw runs, so an outage can't turn into an unbounded bill.
-export async function siteAiLimit(
-  env: Pick<Env, "AUTH" | "INTERNAL_SECRET">,
-  now: number = Date.now(),
-): Promise<Response | null> {
+export async function siteAiLimit(env: Pick<Env, "AUTH">, now: number = Date.now()): Promise<Response | null> {
   let result: Partial<DailyResult> | null = null;
   try {
-    const res = await env.AUTH.get(env.AUTH.idFromName("auth")).fetch("https://auth/daily?key=ai:site", {
-      method: "POST",
-      headers: { "X-Mini-Internal": env.INTERNAL_SECRET, "Content-Type": "application/json" },
-      body: JSON.stringify({ limit: AI_SITE_PER_DAY }),
-    });
-    if (res.ok) result = await res.json<Partial<DailyResult>>();
+    result = await authShard(env, "ai:site").daily("ai:site", AI_SITE_PER_DAY);
   } catch (error) {
     // A thrown value of any kind: ?. reads undefined when it has no message
     console.warn("AI site limit check failed", (error as Error | undefined)?.message);

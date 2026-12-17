@@ -50,6 +50,12 @@ The first deploy of each Worker also creates its D1 database for the daily backu
 `<worker name>-backups`, and the 09:00 UTC cron that fills it. The Free plan allows 10 D1 databases
 and 5 cron triggers per account.
 
+It also needs the `REGISTRY` Workers KV namespace, declared as `bindings.kv()` with no id so `cf` can create it on the
+first deploy, as it does the D1 database (`cf build` accepts it; check the binding on the test site after deploying). It
+holds one copy of the channel list for the `/play/` picker, rewritten only when a channel signs up, pauses or resumes,
+so it stays far under the Free plan's 1,000 KV writes and 100,000 reads a day. AuthStore stays the source of truth, and
+a local `cf dev` runs without it.
+
 ## 6. Go live
 
 Sign in on `/admin/` as the owner. Send streamers to `/start/`.
@@ -60,6 +66,9 @@ from `site.config.js`.
 ## Limits and security
 
 - Each signed-in user can make 30 changes a minute (more gets 429).
+- Durable Objects on Workers Free answer 100,000 requests a day. Sessions and the registry live in the `auth`
+  AuthStore object; the write limits and the AI cap are counted on 8 more AuthStore objects (`auth:0` .. `auth:7`), and
+  the bot's app token and account are kept in memory per isolate, so a bot reply costs no AuthStore request.
 - Dollars show only to mods and the owner, and the public `/health` says only ok.
 - Pages send HSTS and a Content-Security-Policy that allows Cloudflare's analytics beacon; the
   overlay's allows only the Twitch chat socket. Adding a script or embed means changing

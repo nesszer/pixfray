@@ -55,7 +55,7 @@ a GET of `admin`, `leaderboard`, `catalog`, `shop` or `profile`, and a GET of th
   Cloudflare doesn't inject the beacon there. `/api/*` and `/auth/*` get a policy that
   allows nothing. The policies live in server/security.ts and are repeated in `public/_headers` (a test keeps them equal).
 - Writes (POST/PUT/DELETE on `/api/profile`, `/api/shop`, `/api/assets`, `/api/pets`, `/api/admin`) are limited to 30 a
-  minute per signed-in user across all channels (sliding window kept in AuthStore, server/ratelimit.ts). Over the limit:
+  minute per signed-in user across all channels (sliding window kept in an AuthStore rate-limit shard, server/ratelimit.ts). Over the limit:
   429 `{error, reason:"rate_limited", retryAfter}` plus a `Retry-After` header (seconds). Reads and dev-token requests
   are not counted. If AuthStore can't count, the write goes through.
 - Roles come from `GET /api/access/:channel`: `owner` (the nesszerra account: its Twitch id must equal
@@ -172,10 +172,19 @@ channel of that account only, so nobody can turn on someone else's channel.
   with `review.reasons` from `young`, `never_streamed` and `unchecked` (the past-broadcast lookup failed),
   and the signup lands on `/start/?error=review` (again on a repeat signup). The owner's `resume` on
   `/api/dev/channels` approves it: the note is dropped and the channel turns on.
-- AuthStore `GET /list?key=channel:` returns `[{key, value}]` (500 max). Any other prefix is 400. `listRecords` leaves out a row whose value is not of the shape above and logs its key (`registry records skipped`), so one bad record never hides the other channels.
+- AuthStore `list("channel:")` (RPC; the HTTP form is `GET /list?key=channel:`) returns `[{key, value}]` (500 max). Any other prefix is refused (400 over HTTP). `listRecords` leaves out a row whose value is not of the shape above and logs its key (`registry records skipped`), so one bad record never hides the other channels.
   Old `invite:` records from before 2026-10-06 are no longer read and expire on their own.
 - `channelState(env, ch)` is cached per isolate (60 s for a hit, 10 s for a miss), so pausing reaches
-  every isolate within about a minute. `/api/session` lists the built-ins only. Where the PixFray bot
+  every isolate within about a minute. It reads `channel:<login>` from AuthStore, never from KV.
+- Registry copy in Workers KV (`REGISTRY` binding, optional; key `channels`, the whole `listRecords` list as JSON).
+  `registryRows` answers this isolate's copy (a minute), then KV, then AuthStore on a KV miss, an unreadable value or a
+  KV error; a miss or a stale value is written back (never on a KV error). Each registry change (`saveChannel`: sign-up,
+  pause, resume, review approval) replaces this isolate's copies at once and rewrites the KV key once. Each isolate
+  also compares KV with AuthStore at most hourly and rewrites it only when they differ. KV may show a change up to 60 s
+  later in other locations, so only readers that can lag use it: `publicChannels` (`/api/channels`, the `/play/`
+  picker) and `isFull` (the picker's `full` flag). Sign-up's and resume's "full" checks, EventSub routing by Twitch id
+  (`findChannel`), backups, the owner pages and `channelState` (a paused channel's bot must stop) list or read AuthStore.
+  Without `REGISTRY` (local dev, tests) every reader uses AuthStore. `/api/session` lists the built-ins only. Where the PixFray bot
   is configured (`CHAT_BOT=1`), EventSub serves every channel that is on (the webhook finds the room by
   Twitch id in the registry); without the bot, only the default channel can connect to chat.
 - `fighters:<userId>` = `{channels:[login]}`, the channels where the viewer saved a fighter, newest save first, at most 8. A successful `POST /api/profile/:channel` moves the channel to the front; kept 90 days from the last save. Read by `GET /api/profile/:channel/others`.
@@ -306,7 +315,8 @@ Worker. There is no local process, no socket to Twitch and no heartbeat: everyth
 Cloudflare. Each chat message costs 1 Worker request and 1 Durable Object request.
 
 Subscription (created by `connectChat` with an app access token from `client_credentials`, cached
-sealed in AuthStore as `app-token:twitch`):
+sealed in AuthStore as `app-token:twitch`, and per isolate in memory until a minute before it expires, so a bot reply
+doesn't read AuthStore; a Helix 401 drops the memory copy and fetches a new token once):
 ```
 {type:"channel.chat.message", version:"1",
  condition:{broadcaster_user_id:<nesszerra id>, user_id:<nesszerra id>},
@@ -651,6 +661,23 @@ test checks no other server file calls `transactionSync` beside `writeState`). `
 target equals the one this instance last set (`alarmAt`), and skips `deleteAlarm` when it already cleared it: each call
 writes a storage row. `alarm()` resets `alarmAt` first, so the first schedule after a wake always writes; no `getAlarm`
 read is added per command.
+
+AuthStore (server/auth.ts) is called over Durable Object RPC (`authStub(env, name)`); its `fetch` routes (`/entry`,
+`/consume`, `/hit`, `/daily`, `/list`) stay as the HTTP form of the same methods for the deploy window and the tests.
+`AuthApi`: `read(key)` (a session with its sign-out generation applied), `write(key, value, expires)` ->
+`{ok:true} | {ok:false, error, status:400|413}`, `remove(key)`, `take(key)` (read once, the old `/consume`),
+`hit(key, limit?, windowMs?)`, `daily(key, limit)`, `list(prefix)` (only `channel:`); each throws `Invalid key` for an
+empty key or one over 200 characters. `record()` and `consume()` keep their behavior: a rejected call rejects, a
+refused write throws `Auth storage unavailable`. Objects: `auth` holds every durable key (`session:`, `sessgen:`,
+`channel:`, `broadcaster:`, `modsconnected:`, `fighters:`, `mod:`, `bot:twitch`, `owner:`, `app-token:twitch`), so no
+data moved. Rate-limit counters carry nothing long-lived and go to `auth:0` .. `auth:7` (`authShard`, FNV-1a of the key
+mod `AUTH_SHARDS`): `writeLimit` (`w:<user>`, fails open) and `siteAiLimit` (the single `ai:site` key, so the cap stays
+global; fails closed). Per-isolate caches: `bot:twitch` and `owner:<login>` in `record()` for 5 minutes (a missing record
+isn't kept; a write in this isolate replaces the copy), the app token in `appToken`, and the registry above.
+ChannelRoom keeps `stub.fetch`: its routes read the channel and user from the internal headers and the body from the
+request, and the internal-only calls (backups' `/dev/backup`, EventSub delivery, developer.ts reads) go through the same
+routes, so RPC wrappers would only rebuild a Request around the same dispatch; an RPC call and a fetch each count as one
+Durable Object request.
 Keep these signatures; worker.ts and the room modules call them.
 
 ```js

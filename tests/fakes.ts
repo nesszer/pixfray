@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import type { SQLInputValue } from "node:sqlite";
+import type { AuthApi, AuthRpc } from "../server/auth.ts";
 import type { Env } from "../server/env.ts";
 import { emptyStats } from "../server/upgrades.ts";
 import type { Stats } from "../server/upgrades.ts";
@@ -127,3 +128,14 @@ export function must<T>(value: T | null | undefined, message?: string): T {
 
 /** A whole build from the stats a test names; the rest are 0. */
 export const fullStats = (stats: Partial<Stats>): Stats => ({ ...emptyStats(), ...stats });
+
+/** An AuthStore's RPC methods called straight on the instance, as the Worker's stub reaches them. */
+export const rpcOf = (store: AuthApi): AuthRpc => ({
+  read: async (key) => store.read(key),
+  write: async (key, value, expires) => store.write(key, value, expires),
+  remove: async (key) => store.remove(key),
+  take: async (key) => store.take(key),
+  hit: async (key, limit, windowMs) => store.hit(key, limit, windowMs),
+  daily: async (key, limit) => store.daily(key, limit),
+  list: async (prefix) => store.list(prefix),
+});

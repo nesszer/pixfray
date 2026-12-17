@@ -13,7 +13,8 @@ import { makePng, b64 } from "./upload-helpers.ts";
 import { effectiveStats } from "../server/upgrades.ts";
 import { LATEST_RELEASE } from "../server/release.ts";
 import { tierBoost, petOf, PETS, cleanBoost, parseRoll, rollLegendary } from "../server/pets.ts";
-import { asEnv, fakeCtx, fakeSql, fullStats, must } from "./fakes.ts";
+import { asEnv, fakeCtx, fakeSql, fullStats, must, rpcOf } from "./fakes.ts";
+import { forgetAppToken } from "../server/eventsub.ts";
 import type { FakeSocketLike, FakeSql, FakeState, Loose } from "./fakes.ts";
 import type { Duel, GameState } from "../server/model.ts";
 import { MAX_DOLLARS } from "../server/room-shared.ts";
@@ -332,7 +333,8 @@ function helixRoom(t: TestContext, bot = false) {
   const store = new AuthStore(fakeCtx(), asEnv({ INTERNAL_SECRET: SECRET }));
   const fetch = (url: string, init?: RequestInit) => store.fetch(new Request(url, init));
   const app = { AUTH_SECRET: "a".repeat(64), TWITCH_CLIENT_ID: "client-id", TWITCH_CLIENT_SECRET: "client-secret" };
-  const env = { AUTH: { idFromName: () => "auth", get: () => ({ fetch }) }, ...app };
+  const env = { AUTH: { idFromName: () => "auth", get: () => ({ fetch, ...rpcOf(store) }) }, ...app };
+  forgetAppToken(); // a fresh store: the token comes from Twitch again, as in a new isolate
   const r = bot ? newBotRoom(env) : room(env);
   const calls: string[] = [];
   const fake = { r, calls, helix: (): Response => Response.json({ data: [], pagination: {} }) };
@@ -1584,7 +1586,12 @@ test("chat bot: !fray off / !fray on (broadcaster or mod) silences the whole bot
 function fakeTwitch(t: TestContext) {
   // Loose: the Helix chat bodies the room sent; tests read message and reply fields
   const sent: Loose[] = [];
-  const AUTH = { idFromName: () => "auth", get: () => ({ fetch: async () => Response.json(null) }) };
+  // an AuthStore that holds nothing and takes every write (the app token is fetched from Twitch each time)
+  const AUTH = {
+    idFromName: () => "auth",
+    get: () => ({ fetch: async () => Response.json(null), read: async () => null, write: async () => ({ ok: true }) }),
+  };
+  forgetAppToken();
   // hold: when set, each send waits on it (waiting counts the sends that are waiting).
   const tw = {
     sent,

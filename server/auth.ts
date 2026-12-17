@@ -4,6 +4,7 @@ import { channelState, signUp, isBroadcaster, reviewReasons } from "./channels.t
 import { authOrigin } from "./hosts.ts";
 import { fromBase64, toBase64 } from "./http.ts";
 import { dailyHit, hit } from "./ratelimit.ts";
+import type { DailyResult, HitResult } from "./ratelimit.ts";
 import { parseHelixPage, parseHelixUsers, parseModerators, parseTwitchTokens, parseTwitchValidation } from "./parse.ts";
 import type { HelixPage } from "./channels.ts";
 import type { Env } from "./env.ts";
@@ -54,8 +55,39 @@ export type HelixUser = {
   broadcaster_type?: string | undefined;
 };
 type EntryRow = { value: string; expires: number };
+/** What AuthStore.write answers: ok, or the refusal with the HTTP status the fetch route gives it. */
+export type WriteResult = { ok: true } | { ok: false; error: string; status: 400 | 413 };
+/** One row from AuthStore.list. */
+export type ListedRow = { key: string; value: unknown };
+/**
+ * AuthStore's RPC methods (the Worker calls them on the stub; docs/CONTRACTS.md §8). Each throws "Invalid key" for an
+ * empty key or one over 200 characters.
+ */
+export interface AuthApi {
+  /** The live value (null when missing or expired); a session comes back with its sign-out generation applied. */
+  read(key: string): unknown;
+  /** Stores value until expires (ms); refuses a bad expiry (400) or a value over 20,000 JSON characters (413). */
+  write(key: string, value: unknown, expires: number): Promise<WriteResult>;
+  remove(key: string): void;
+  /** Removes the row and answers its live value in one statement, so a code can only ever be read once. */
+  take(key: string): unknown;
+  /** One more write in the sliding window (ratelimit.ts hit). */
+  hit(key: string, limit?: number, windowMs?: number): Promise<HitResult>;
+  /** One more for today, UTC (ratelimit.ts dailyHit). */
+  daily(key: string, limit: number): Promise<DailyResult>;
+  /** Live rows under 'channel:' (the only prefix allowed), at most 500. */
+  list(prefix: string): ListedRow[];
+}
+/** The AuthStore stub as the Worker calls it: every method answers a promise. */
+export type AuthRpc = {
+  [K in keyof AuthApi]: (...args: Parameters<AuthApi[K]>) => Promise<Awaited<ReturnType<AuthApi[K]>>>;
+};
+const checkKey = (key: unknown): string => {
+  if (typeof key !== "string" || !key || key.length > 200) throw new Error("Invalid key");
+  return key;
+};
 
-export class AuthStore extends DurableObject<Env, unknown> {
+export class AuthStore extends DurableObject<Env, unknown> implements AuthApi {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.ctx = ctx;
@@ -64,78 +96,100 @@ export class AuthStore extends DurableObject<Env, unknown> {
       "CREATE TABLE IF NOT EXISTS entries (key TEXT PRIMARY KEY, value TEXT NOT NULL, expires INTEGER NOT NULL)",
     );
   }
+  read(key: string): unknown {
+    checkKey(key);
+    const sql = this.ctx.storage.sql;
+    const get = (k: string) => {
+      const rows = [...sql.exec<EntryRow>("SELECT value,expires FROM entries WHERE key=?", k)];
+      return rows[0] && rows[0].expires > Date.now() ? JSON.parse(rows[0].value) : null;
+    };
+    const value = get(key);
+    // A session is read with its user's sign-out generation in the same call, so session() stays one round trip.
+    return key.startsWith("session:") && value?.user?.id ? liveSession(value, get("sessgen:" + value.user.id)) : value;
+  }
+  async write(key: string, value: unknown, expires: number): Promise<WriteResult> {
+    checkKey(key);
+    // Channel registry rows and the modsconnected markers live ~20 years; everything else at most 100 days.
+    if (
+      !Number.isFinite(expires) ||
+      expires > Date.now() + (/^(channel|modsconnected|bot):/.test(key) ? 21 * 365 : 100) * 86400000
+    )
+      return { ok: false, error: "Invalid expiry", status: 400 };
+    const text = JSON.stringify(value);
+    if (text === undefined || text.length > 20000) return { ok: false, error: "Record too large", status: 413 };
+    this.ctx.storage.sql.exec(
+      "INSERT INTO entries(key,value,expires) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,expires=excluded.expires",
+      key,
+      text,
+      expires,
+    );
+    // Only when none is pending: pushing it back on every write would keep it from ever running under steady traffic.
+    if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + 3600000);
+    return { ok: true };
+  }
+  remove(key: string): void {
+    this.ctx.storage.sql.exec("DELETE FROM entries WHERE key=?", checkKey(key));
+  }
+  take(key: string): unknown {
+    // One statement: the row is removed and returned atomically, so a code can only ever be read once.
+    const row = this.ctx.storage.sql
+      .exec<EntryRow>("DELETE FROM entries WHERE key=? RETURNING value,expires", checkKey(key))
+      .toArray()[0];
+    return row && row.expires > Date.now() ? JSON.parse(row.value) : null;
+  }
+  // per-user write limit (server/ratelimit.ts); hit() clamps whatever numbers arrive
+  hit(key: string, limit?: number, windowMs?: number): Promise<HitResult> {
+    return hit(this.ctx, checkKey(key), limit, windowMs);
+  }
+  // site-wide daily AI redraw cap (server/ratelimit.ts); dailyHit() clamps whatever arrives
+  daily(key: string, limit: number): Promise<DailyResult> {
+    return dailyHit(this.ctx, checkKey(key), Number(limit));
+  }
+  list(prefix: string): ListedRow[] {
+    // Owner listings only: the channel registry (server/channels.ts). Never sessions or tokens.
+    if (checkKey(prefix) !== "channel:") throw new Error("Invalid prefix");
+    const end = prefix.slice(0, -1) + ";"; // ';' sorts right after ':'
+    const rows = [
+      ...this.ctx.storage.sql.exec<{ key: string; value: string }>(
+        "SELECT key,value FROM entries WHERE key>=? AND key<? AND expires>? ORDER BY key LIMIT 500",
+        prefix,
+        end,
+        Date.now(),
+      ),
+    ];
+    return rows.map((r) => ({ key: r.key, value: JSON.parse(r.value) }));
+  }
+  // The HTTP form of the methods above, for the deploy window and the tests that drive it; the Worker uses RPC.
   async fetch(request: Request): Promise<Response> {
     if (!this.env.INTERNAL_SECRET || request.headers.get("X-Mini-Internal") !== this.env.INTERNAL_SECRET)
       return Response.json({ error: "Forbidden" }, { status: 403 });
     const url = new URL(request.url),
       key = url.searchParams.get("key");
     if (!key || key.length > 200) return Response.json({ error: "Invalid key" }, { status: 400 });
-    const sql = this.ctx.storage.sql;
     if (url.pathname === "/hit" && request.method === "POST") {
-      // sent by writeLimit (ratelimit.ts) as numbers; hit() clamps whatever arrives
       const { limit, windowMs } = await request
         .json<{ limit?: number; windowMs?: number }>()
         .catch((): { limit?: number; windowMs?: number } => ({}));
-      return Response.json(await hit(this.ctx, key, limit, windowMs));
-    } // per-user write limit (server/ratelimit.ts)
+      return Response.json(await this.hit(key, limit, windowMs));
+    }
     if (url.pathname === "/daily" && request.method === "POST") {
-      // sent by siteAiLimit (ratelimit.ts) as a number; dailyHit() clamps whatever arrives
       const { limit } = await request.json<{ limit?: number }>().catch((): { limit?: number } => ({}));
-      return Response.json(await dailyHit(this.ctx, key, Number(limit)));
-    } // site-wide daily AI redraw cap (server/ratelimit.ts)
-    if (url.pathname === "/consume" && request.method === "POST") {
-      // One statement: the row is removed and returned atomically, so a code can only ever be read once.
-      const row = sql.exec<EntryRow>("DELETE FROM entries WHERE key=? RETURNING value,expires", key).toArray()[0];
-      const value = row && row.expires > Date.now() ? JSON.parse(row.value) : null;
-      return Response.json(value);
+      return Response.json(await this.daily(key, Number(limit)));
     }
+    if (url.pathname === "/consume" && request.method === "POST") return Response.json(this.take(key));
     if (url.pathname === "/list" && request.method === "GET") {
-      // Owner listings only: the channel registry (server/channels.ts). Never sessions or tokens.
       if (key !== "channel:") return Response.json({ error: "Invalid prefix" }, { status: 400 });
-      const end = key.slice(0, -1) + ";"; // ';' sorts right after ':'
-      const rows = [
-        ...sql.exec<{ key: string; value: string }>(
-          "SELECT key,value FROM entries WHERE key>=? AND key<? AND expires>? ORDER BY key LIMIT 500",
-          key,
-          end,
-          Date.now(),
-        ),
-      ];
-      return Response.json(rows.map((r) => ({ key: r.key, value: JSON.parse(r.value) })));
+      return Response.json(this.list(key));
     }
-    if (request.method === "GET") {
-      const read = (k: string) => {
-        const rows = [...sql.exec<EntryRow>("SELECT value,expires FROM entries WHERE key=?", k)];
-        return rows[0] && rows[0].expires > Date.now() ? JSON.parse(rows[0].value) : null;
-      };
-      const value = read(key);
-      // A session is read with its user's sign-out generation in the same call, so session() stays one round trip.
-      return Response.json(
-        key.startsWith("session:") && value?.user?.id ? liveSession(value, read("sessgen:" + value.user.id)) : value,
-      );
-    }
+    if (request.method === "GET") return Response.json(this.read(key));
     if (request.method === "POST") {
-      // expires is checked with Number.isFinite below before it is used
+      // write() checks expires with Number.isFinite before it is used
       const { value, expires } = await request.json<{ value: unknown; expires: number }>();
-      // Channel registry rows and the modsconnected markers live ~20 years; everything else at most 100 days.
-      if (
-        !Number.isFinite(expires) ||
-        expires > Date.now() + (/^(channel|modsconnected|bot):/.test(key) ? 21 * 365 : 100) * 86400000
-      )
-        return Response.json({ error: "Invalid expiry" }, { status: 400 });
-      if (JSON.stringify(value).length > 20000) return Response.json({ error: "Record too large" }, { status: 413 });
-      sql.exec(
-        "INSERT INTO entries(key,value,expires) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,expires=excluded.expires",
-        key,
-        JSON.stringify(value),
-        expires,
-      );
-      // Only when none is pending: pushing it back on every write would keep it from ever running under steady traffic.
-      if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + 3600000);
-      return Response.json({ ok: true });
+      const done = await this.write(key, value, expires);
+      return done.ok ? Response.json({ ok: true }) : Response.json({ error: done.error }, { status: done.status });
     }
     if (request.method === "DELETE") {
-      sql.exec("DELETE FROM entries WHERE key=?", key);
+      this.remove(key);
       return Response.json({ ok: true });
     }
     return new Response("Method not allowed", { status: 405 });
@@ -165,17 +219,45 @@ const SESSGEN_MS = 2 * SESSION_S * 1000;
 /** The session, or null when "Sign out everywhere" ran after it was made (a missing gen counts as 0). */
 export const liveSession = (s: Session | null, current: SessionGen | null): Session | null =>
   s && (s.gen || 0) >= (current?.gen || 0) ? s : null;
+// The AuthStore object `name` as its RPC stub. Durable keys (sessions, tokens, the channel registry, bot and owner
+// records) live in 'auth'; rate-limit counters live in shard objects (ratelimit.ts authShard).
+export const authStub = (env: Pick<Env, "AUTH">, name = "auth"): AuthRpc =>
+  // as: the binding is untyped (env.ts); AuthStore implements AuthApi, and its methods are what the stub exposes
+  env.AUTH.get(env.AUTH.idFromName(name)) as unknown as AuthRpc;
+// Per-isolate copies of the records read on hot paths that change only at a sign-in: bot:twitch (read on every bot
+// command) and owner:<login>. A write through record() in this isolate updates the copy at once; another isolate sees a
+// new bot sign-in within 5 minutes. A missing record isn't kept, so the first sign-in counts at once everywhere.
+// memoryAuth and sqliteAuth (tests) clear the copies.
+const RECORD_MS = 300000;
+const cachedRecords = new Map<string, { value: unknown; at: number }>();
+const cachedKey = (key: string): boolean => key === "bot:twitch" || key.startsWith("owner:");
+export function forgetAuthCaches(): void {
+  cachedRecords.clear();
+}
 // T is what the caller knows the key holds (null when it is missing or expired). The default is any for the .js
 // callers (worker.ts, developer.ts), which read fields straight off the result; .ts callers pass T.
+// A rejected call (AuthStore unreachable) rejects; a refused write throws "Auth storage unavailable".
 export async function record<T = any>(env: Env, key: string, value?: unknown, expires?: number): Promise<T> {
-  const stub = env.AUTH.get(env.AUTH.idFromName("auth"));
-  const res = await stub.fetch("https://auth/entry?key=" + encodeURIComponent(key), {
-    method: value === undefined ? "GET" : value === null ? "DELETE" : "POST",
-    headers: { "X-Mini-Internal": env.INTERNAL_SECRET, "Content-Type": "application/json" },
-    ...(value !== undefined && value !== null ? { body: JSON.stringify({ value, expires }) } : {}),
-  });
-  if (!res.ok) throw new Error("Auth storage unavailable");
-  return res.json<T>();
+  const stub = authStub(env),
+    cached = cachedKey(key);
+  if (value === undefined) {
+    const hit = cached ? cachedRecords.get(key) : undefined;
+    // as: the copy holds what AuthStore answered for this key, which the caller's T describes
+    if (hit && Date.now() - hit.at < RECORD_MS) return hit.value as T;
+    const read = await stub.read(key);
+    if (cached && read !== null && read !== undefined) cachedRecords.set(key, { value: read, at: Date.now() });
+    return read as T; // as: AuthStore answers the stored JSON value, which the caller's T describes
+  }
+  if (cached) cachedRecords.delete(key);
+  if (value === null) {
+    await stub.remove(key);
+    return { ok: true } as T; // as: the fetch form answered { ok: true } for a delete, and no caller reads it
+  }
+  // expires is checked with Number.isFinite inside write()
+  const done = await stub.write(key, value, Number(expires));
+  if (!done.ok) throw new Error("Auth storage unavailable");
+  if (cached) cachedRecords.set(key, { value: JSON.parse(JSON.stringify(value)), at: Date.now() }); // as stored
+  return { ok: true } as T; // as: the fetch form answered { ok: true } for a write, and no caller reads it
 }
 // Broadcaster token (Helix moderator checks): kept 90 days from its last use. `touched` sits beside the sealed fields, so
 // a successful check or an admin page view can push the expiry out without opening the token.
@@ -191,13 +273,7 @@ export const touchBroadcaster = (env: Env, channel: string, sealed: StoredSeal):
 export const markModsConnected = (env: Env, channel: string): Promise<unknown> =>
   record(env, "modsconnected:" + channel, { at: Date.now() }, Date.now() + MARKER_MS);
 export async function consume(env: Env, key: string): Promise<unknown> {
-  const stub = env.AUTH.get(env.AUTH.idFromName("auth"));
-  const r = await stub.fetch("https://auth/consume?key=" + encodeURIComponent(key), {
-    method: "POST",
-    headers: { "X-Mini-Internal": env.INTERNAL_SECRET },
-  });
-  if (!r.ok) throw new Error("Auth storage unavailable");
-  return r.json();
+  return authStub(env).take(key);
 }
 /** The AES-GCM key derived from AUTH_SECRET. */
 const sealKey = async (env: Env, use: "encrypt" | "decrypt"): Promise<CryptoKey> =>
