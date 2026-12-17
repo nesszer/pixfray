@@ -222,7 +222,12 @@ channel of that account only, so nobody can turn on someone else's channel.
 
 ## 3. Overlay socket `/api/live/:channel`
 
-The server sends a snapshot as soon as the socket opens and after every visible change. The only
+The server sends a snapshot as soon as the socket opens and after visible changes. Changes are coalesced: the first
+one starts a 100 ms wait (`LIVE_FLUSH_MS` in `server/channel.ts`), later ones inside it only replace the state, and
+the room then sends the latest state once. So a burst of chat commands reaches each socket as one snapshot. A snapshot
+equal to the last one sent (`serverNow` aside) is not sent again. A socket that opens gets its snapshot at once,
+without the wait. A looks or loot push sends any waiting snapshot first, so a push never arrives ahead of the state
+before it. The only
 message a client may send is the text `ping`, which the room's WebSocket auto-response answers with
 `pong` without waking the Durable Object; any other client message closes the socket with 1008.
 `src/served/arena-client.ts` pings every 20 s and replaces a socket that has received nothing, not even
@@ -649,7 +654,7 @@ The channel Durable Object is split along these seams; each room module takes th
 | `server/loot.ts`, `tests/loot.test.ts` | loot drops (server/loot.ts): `rollLoot` (the odds, the owned and sold-out rules), `lootSummary`, `lootChannels` (`LOOT_CHANNELS`); the `loot_drop` (the open window, the next automatic drop, the open line in flight and any summary still owed to chat) and `loot_roll` (one row per fighter per drop, plus the no-pay markers in `LOOT_MARKERS`) tables live in channel.ts, and the chat and timer paths in room-bot.ts (`!loot`, `!drop`, `postLootClose`, `postLootOpen`) |
 | `server/sentry-rules.ts`, `server/discord.ts` | sentry rules (`sentryFeatures`, `sentryRules`) and the Discord ping and notices, each one embed with no content line (`sendSentryPing`, `pingLimiter`, `sentryPingEmbed`, `sentryStatusEmbed`, `sentryUsageEmbed`) |
 | `server/room-shared.ts` | Row and message types, profile reads and writes, `own`, `errorText` |
-| `src/served/overlay.ts` | Overlay entry; `overlay-stage`, `-sprites`, `-move`, `-duels`, `-fx`, `-draw`, `-sync` (version reload), `-demo`; `pixels.ts` canvas helpers (`opaqueBox`, `drawGrid`, `Frame`), also used by `src/ui.ts` |
+| `src/served/overlay.ts` | Overlay entry; `overlay-stage`, `-sprites`, `-move`, `-duels`, `-fx`, `-draw`, `-frame` (text width cache, `sceneIdle`: the draw loop stops on an empty, still stage and `wake()` in `overlay-stage` or a 250 ms check restarts it), `-sync` (version reload), `-demo`; `pixels.ts` canvas helpers (`opaqueBox`, `drawGrid`, `Frame`), also used by `src/ui.ts` |
 | `src/intro/main.ts` | Home page entry; `page.ts` the page without 3D (loader, ladder, scroll mapping), `film.ts` the post-processing pass, `world.ts` the arena scene |
 | `src/admin/characters.ts` | Uploads; takes `formatBytes` and `LIMITS` from `src/served/atlas.ts` |
 

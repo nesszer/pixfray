@@ -5,7 +5,7 @@ import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import type { SQLInputValue } from "node:sqlite";
-import { ChannelRoom, clientNetwork } from "../server/channel.ts";
+import { ChannelRoom, clientNetwork, LIVE_FLUSH_MS } from "../server/channel.ts";
 import { AuthStore } from "../server/auth.ts";
 import { logRoomError } from "../server/developer.ts";
 import { createInitialState, defaultConfig } from "../server/game.ts";
@@ -233,7 +233,8 @@ test("chat commands run a full duel; Elo persists to the leaderboard; overlays g
   assert.ok(!board.some((p) => "dollars" in p), "dollars stay off the public leaderboard");
   const modsSee = (await r.board(true)).every((p) => Number.isInteger(p.dollars));
   assert.ok(modsSee, "mods see them");
-  assert.ok(live.sent.length > 3);
+  r.flushLive(); // the commands ran inside one LIVE_FLUSH_MS window: their snapshots go out as one
+  assert.ok(live.sent.length >= 1);
   const last = live.sent.at(-1);
   assert.deepEqual([last.type, last.revision], ["snapshot", state.revision]);
   assert.equal("appliedMessageIds" in last, false, "internal bookkeeping is not broadcast");
@@ -2654,6 +2655,7 @@ test("viewer sprites: send, mod approves, worn and in the catalog with its owner
   const ws = r.live();
   assert.deepEqual((await review(id1, "approve")).body, { ok: true, id: id1, status: "live" });
   assert.deepEqual(await worn(), [id1, id1, null]);
+  r.flushLive(); // the snapshot would go out LIVE_FLUSH_MS later
   assert.ok(ws.sent.length > 0);
   const entry = (await catalog())[0];
   const frames = [{ x: 0, y: 0, w: 64, h: 96 }];
@@ -2853,6 +2855,7 @@ test("!charac: mods list, approve (with a rename), reject and remove viewer char
   );
   assert.deepEqual(status("u1"), { status: "live", label: "Iron Knight" });
   assert.deepEqual([(await r.profile("u1")).avatar, r.player("u1").avatar], [id1, id1]);
+  r.flushLive(); // the snapshot would go out LIVE_FLUSH_MS later
   assert.ok(ws.sent.length > 0, "the overlay hears the new look");
   assert.equal(await mod("!charac approve @alice"), "@alice has no character waiting.");
   // zed has no saved fighter: approved, but nothing to wear it yet.
@@ -3019,4 +3022,59 @@ test("alarm: setAlarm runs only when the target moves, and again after the alarm
   await r.scheduleAlarm(r.state());
   assert.equal(writes(), fired + 2);
   assert.equal(r.ctx.storage.alarm, null);
+});
+
+test("live snapshots: a burst inside LIVE_FLUSH_MS goes out once with the latest revision; the same one is not resent", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] }); // before the saves, whose snapshots would start a real timer
+  const r = room();
+  await r.saveAll("alice", "bob");
+  const live = r.live();
+  const snapshots = () => live.sent.filter((m) => m.type === "snapshot");
+  await r.connectChat();
+  await r.chat("u1", "alice", "!challenge @bob");
+  await r.chat("u2", "bob", "!accept");
+  assert.equal(snapshots().length, 0, "nothing goes out before the window ends");
+  t.mock.timers.tick(LIVE_FLUSH_MS);
+  assert.equal(snapshots().length, 1, "three changes, one send");
+  assert.equal(must(snapshots()[0]).revision, r.state().revision, "the latest state");
+  assert.equal(must(snapshots()[0]).duels[0].status, "active");
+  r.broadcast(r.state());
+  t.mock.timers.tick(LIVE_FLUSH_MS);
+  assert.equal(snapshots().length, 1, "the same snapshot is not sent again");
+  await r.chat("u1", "alice", "!strike");
+  t.mock.timers.tick(LIVE_FLUSH_MS);
+  assert.deepEqual(
+    [snapshots().length, must(snapshots()[1]).revision],
+    [2, r.state().revision],
+    "a new change goes out",
+  );
+  assert.ok(Number.isFinite(must(snapshots()[1]).serverNow), "serverNow is still sent");
+});
+
+test("live snapshots: a new socket gets one at once; a push sent after a waiting snapshot arrives after it", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const r = room();
+  await r.saveAll("alice");
+  const live = r.live();
+  r.broadcast(r.state());
+  const open = () =>
+    r.upgrade(new Request("https://room/live", { headers: { Upgrade: "websocket" } }), "live", "nesszerra");
+  await withFakePair(open);
+  // as: every socket this room accepted is a fakeSocket, which records what it was sent
+  const joined = must(r.ctx.sockets.at(-1)) as FakeSocket;
+  assert.notEqual(joined, live);
+  assert.deepEqual(
+    joined.sent.map((m) => [m.type, m.revision]),
+    [["snapshot", r.state().revision]],
+    "no wait for a new socket",
+  );
+  assert.equal(live.sent.length, 0, "the others still wait for the window");
+  r.sendLive({ type: "looks", looks: {} });
+  assert.deepEqual(
+    live.sent.map((m) => m.type),
+    ["snapshot", "looks"],
+    "the waiting snapshot goes first",
+  );
+  t.mock.timers.tick(LIVE_FLUSH_MS);
+  assert.equal(live.sent.length, 2, "and only once");
 });

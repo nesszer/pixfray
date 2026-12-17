@@ -72,6 +72,8 @@ type StoredDocument = { channel?: unknown; [field: string]: unknown };
 const INTERNAL_HEADER = "X-Mini-Internal";
 const CHANNEL_HEADER = "X-Mini-Channel";
 const MAX_LIVE_SOCKETS = 200;
+/** How long a snapshot waits for more changes, so a burst of chat commands goes out to overlays as one (broadcast). */
+export const LIVE_FLUSH_MS = 100;
 const MAX_SOCKETS_PER_CLIENT = 16; // one network (an IPv4 address or an IPv6 /64) can't fill the room and lock OBS out
 const MAX_PROTECTED_OVERLAYS = 8; // role=overlay sockets a room keeps when full (a streamer's several OBS sources); extras are viewers
 const RESULT_WINDOW_MS = 120000; // a result line not sent within 2 minutes of its reveal is given up
@@ -158,6 +160,12 @@ export class ChannelRoom extends DurableObject<Env> {
   declare looksReset: boolean;
   /** The pending setTimeout handle (a number in Workers, a Timeout under Node types), 0 once flushed. */
   declare lookFlush: unknown;
+  /** The latest state broadcast() was given that hasn't gone to the live sockets yet. */
+  declare liveState: GameState | undefined;
+  /** The pending snapshot setTimeout handle, 0 once flushed (like lookFlush). */
+  declare liveFlush: unknown;
+  /** The last snapshot sent to the live sockets, as JSON without serverNow: the same one again is not resent. */
+  declare liveSent: string | undefined;
   declare botReplies: number[] | undefined;
   declare liveCache: { at: number; stream: { id: string; startedAt: number } | null } | undefined;
   /** Duel ids whose expired-challenge line went out. */
@@ -578,8 +586,9 @@ export class ChannelRoom extends DurableObject<Env> {
     ]); // "overlay": a protected OBS browser source, counted for /admin
     server.serializeAttachment({ kind, channel });
     const result = this.advance(channel, { type: "tick" }, Date.now());
-    server.send(JSON.stringify(this.publicState(result.state)));
-    if (result.changed) this.broadcast(result.state);
+    server.send(JSON.stringify(this.publicState(result.state))); // a new socket never waits for the coalesced send
+    // A snapshot still waiting would be older than the one this socket just got: the others get this one instead.
+    if (result.changed || this.liveState) this.broadcast(result.state);
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -729,12 +738,41 @@ export class ChannelRoom extends DurableObject<Env> {
     } catch {}
   }
 
+  // Snapshots are coalesced: the first change starts a LIVE_FLUSH_MS wait, later ones only replace the state, and the
+  // flush sends the latest once. A burst of chat commands costs one send per socket instead of one per command.
   broadcast(state: GameState): void {
-    this.sendLive(this.publicState(state));
+    this.liveState = state;
+    if (!this.liveFlush)
+      this.liveFlush = setTimeout(() => {
+        this.liveFlush = 0;
+        this.flushLive();
+      }, LIVE_FLUSH_MS);
   }
 
+  // Sends the waiting snapshot now, unless it is the same as the last one sent (serverNow aside).
+  flushLive(): void {
+    if (this.liveFlush) {
+      clearTimeout(this.liveFlush as number); // the handle broadcast() got from setTimeout
+      this.liveFlush = 0;
+    }
+    const state = this.liveState;
+    if (!state) return;
+    this.liveState = undefined;
+    const { serverNow, ...rest } = this.publicState(state),
+      same = JSON.stringify(rest);
+    if (same === this.liveSent) return;
+    this.liveSent = same;
+    // serverNow goes last, so the text without it is the comparison key and the whole frame costs one stringify
+    this.sendText(same.slice(0, -1) + ',"serverNow":' + serverNow + "}", this.ctx.getWebSockets("live"));
+  }
+
+  // Looks and loot pushes go out at once, after any snapshot still waiting: a push never overtakes the state it follows.
   sendLive(message: LiveMessage, sockets = this.ctx.getWebSockets("live")): void {
-    const text = JSON.stringify(message);
+    if (message.type !== "snapshot") this.flushLive();
+    this.sendText(JSON.stringify(message), sockets);
+  }
+
+  sendText(text: string, sockets: WebSocket[]): void {
     for (const ws of sockets) {
       if (ws.readyState !== WebSocket.OPEN) continue;
       try {
