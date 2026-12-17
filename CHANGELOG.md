@@ -25,6 +25,15 @@ Tooling: `tests/arena-browser.ts` no longer fails on a busy machine because of f
 - The duel screenshot now runs while the test watches for the next 1 s die instead of before it, and the wait for
   the finisher's 4 s KO allows 5 s instead of 2 s.
 
+## 0.18.9 - 2026-12-17
+
+Rank resets clear the saved loss run.
+
+- `server/channel.ts` `advance`: the `resetRank`, `resetAllRanks` and `restoreRank` profile updates also set
+  `loss_streak = 0`. Before, only the on-stage fighter's `lossStreak` was cleared, so the next chat line reloaded the
+  old run from the profile row (and a fighter off stage kept it), and comeback sync kept favouring them.
+- Tests in `tests/channel.test.ts`; docs: `docs/CONTRACTS.md`, `docs/DUELS.md`.
+
 ## 0.18.8 - 2026-12-17
 
 Fix: an HP duel's idle timeout no longer changes under it when a mod edits `inactivityMs` mid-fight.
