@@ -1168,6 +1168,10 @@ const EVENTS: {
   chat_subscription(state, event, step) {
     const subscriptionId = safeString(event.subscriptionId, 100);
     const wasConnected = state.chat.connected;
+    // From the test site's local subscription to a real one: fake chat's open duels are cancelled (as on a disconnect),
+    // so none expires or finishes into real chat as the bot. Completed ones are skipped by POST /chat (results_through).
+    if (String(state.chat.subscriptionId || "").startsWith("local-") && realChatSubscription({ subscriptionId }))
+      for (const duel of openDuels(state)) cancelDuel(state, duel, step.now, "chat_disconnected");
     let status = safeString(event.status, 64) || "pending";
     if (subscriptionId && subscriptionId === state.chat.verifiedId) status = "enabled";
     state.chat = {

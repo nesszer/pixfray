@@ -424,15 +424,18 @@ const ROUTES: { [route: string]: Handler } = {
           ? { type: "chat_disconnected", reason: body.reason }
           : null;
     if (!event) return json({ error: "unknown chat action" }, 400);
-    const before = room.readState(channel).chat.subscriptionId || "";
+    const before = room.readState(channel).chat;
     const result = room.advance(channel, event, Date.now());
-    // From the test site's local subscription to a real one: the fake duels' results are skipped, so the bot never
-    // announces them in real chat (dueResults reads results_through).
-    if (before.startsWith("local-") && realChatSubscription(result.state.chat))
+    // To a real subscription from none or the test site's local one: the bot skips every result already decided, up to
+    // the latest revealAt (a duel's result is revealed after its replay and the stream delay), so a fake duel's result is
+    // never announced in real chat (dueResults reads results_through). The reducer cancelled fake chat's open duels.
+    if (!realChatSubscription(before) && realChatSubscription(result.state.chat)) {
+      const decided = result.state.duels.map((d) => Number(d.revealAt) || 0);
       room.ctx.storage.sql.exec(
         "UPDATE bot_reminder SET results_through = MAX(results_through, ?) WHERE id = 1",
-        Date.now(),
+        Math.max(Date.now(), ...decided),
       );
+    }
     if (result.visible) room.broadcast(result.state);
     await room.scheduleAlarm(result.state);
     return json({ ...result.result, revision: result.state.revision, chatStatus: chatStatus(result.state) });

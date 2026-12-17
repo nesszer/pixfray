@@ -94,8 +94,9 @@ The room reads a fake line as the PixFray bot reads chat, so every chat command 
 - A room on a real Twitch chat subscription (connected, or still waiting for Twitch to confirm it) refuses fake lines
   with 409 `real_chat_connected` and changes nothing: its alarm would post the results and expired challenges of
   fake duels as the bot in real chat. Use a channel whose chat is off (`--channel`), or disconnect chat on the admin
-  page first. A revoked or missing subscription is cleared, so that room takes fake lines on a local one, and when
-  real chat is connected again the bot skips the results of the fake duels.
+  page first. A revoked or missing subscription is cleared, so that room takes fake lines on a local one. When real
+  chat is connected again, the bot skips the result of every duel decided before the connect, even one the stream
+  hasn't revealed yet, and fake challenges still open are cancelled, so none expires into real chat.
 - Lines read as the bot reads them (`!fray`, `!loot`, `!drop`, custom commands …) count toward the room's cap of
   14 command replies per 30 s; a line over it answers `reply_limit`.
 
@@ -119,8 +120,9 @@ bun run test:staging:overlay                  # one headed look at the deployed 
   `real_chat_connected` stops the section as FAIL-SAFE, and it doesn't try another channel. It seeds `testbot_a`
   and `testbot_b`, plays `!fight` / `!accept` to a finished duel, asks `!wallet` and `!fray`, checks the live socket
   got coalesced snapshots, then removes both bots (`removePlayer`).
+- If the room refuses mid-seed, the cleanup still removes every test bot whose profile was saved.
 - The overlay check opens `/overlay.html?demo=1` (fake chatters, no Twitch connection) in headed Chrome and blocks
-  every request to Twitch.
+  every request and WebSocket to Twitch (the IRC socket included), failing if the page tries one.
 
 ## Owner checks on the deployed sites
 

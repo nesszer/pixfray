@@ -259,6 +259,8 @@ await check("fake chat: channel without real chat", async () => {
 if (chatChannel) {
   const live = openLive(chatChannel);
   let refused = false;
+  /** Bots whose profile the room saved: the cleanup removes exactly these, whatever stopped the run. */
+  const saved: (typeof BOTS)[number][] = [];
   /** One fake chat line; a 409 real_chat_connected stops the section (fail-safe, never retried elsewhere). */
   const say = async (who: (typeof BOTS)[number], text: string): Promise<ChatAnswer> => {
     const r = await call(`/api/devtools/${chatChannel}/chat`, { body: { ...who, text }, token: true });
@@ -284,6 +286,7 @@ if (chatChannel) {
       for (const bot of BOTS) {
         const r = await call(`/api/devtools/${chatChannel}/profile`, { body: bot, token: true });
         expect(r.ok, `profile ${bot.username}: ${r.status} ${(await r.text()).slice(0, 120)}`);
+        saved.push(bot);
         await say(bot, `hi from the staging check ${RUN}`);
       }
     });
@@ -339,10 +342,11 @@ if (chatChannel) {
       });
   } finally {
     await live.close();
-    // The token may remove a player (server/developer.ts DEV_TOKEN_ALLOWED); a 409 run left nothing to remove.
-    if (!refused)
+    // The token may remove a player (server/developer.ts DEV_TOKEN_ALLOWED). Every bot whose profile was saved is
+    // removed, even after a 409 mid-seed: removePlayer is an admin action, allowed on a room on real chat too.
+    if (saved.length)
       await check("fake chat: clean up the test bots", async () => {
-        for (const bot of BOTS) {
+        for (const bot of saved) {
           const r = await call(`/api/admin/${chatChannel}`, {
             body: { action: "removePlayer", userId: bot.userId },
             token: true,
