@@ -90,6 +90,18 @@ export const DEFAULT_CONFIG = {
 };
 export type Config = typeof DEFAULT_CONFIG;
 
+/**
+ * An active duel's idle timeout: the one in force when it started (beginDuel snapshots it in `rules`), so a mod's
+ * change mid-fight can't make the alarm, the cancel and the mod page countdown disagree. A duel saved before rules
+ * existed uses the channel's config. Shared by server/game.ts, server/channel.ts and src/admin/arena.ts.
+ */
+export function duelInactivityMs(
+  config: { inactivityMs: number },
+  duel: { rules?: { inactivityMs?: number } | undefined },
+): number {
+  return duel.rules?.inactivityMs || config.inactivityMs;
+}
+
 /** The cosmetics a fighter wears (server/cosmetics.ts cleanCosmetics); "" = none. */
 export type Cosmetics = {
   recolor: string;
