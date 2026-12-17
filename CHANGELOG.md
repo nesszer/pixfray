@@ -12,6 +12,17 @@ Rules (checked by `tests/changelog.test.ts`):
   and behind-the-scenes work.
   0.1.0 to 0.7.1 were cut after the fact from git history.
 
+## 0.18.6 - 2026-12-17
+
+Tooling: the unit tests no longer damage the repo when the pre-commit hook runs them from a linked worktree.
+
+- `tests/strict-check.test.ts` ran `git init` and `scripts/strict-check.ts` in a scratch folder with the hook's
+  `GIT_DIR` and `GIT_INDEX_FILE` still set. From a linked worktree, `git init` re-initialized the real repo instead
+  and wrote `core.bare = true` into its config, so `git status` failed until it was set back. Both calls now get an
+  env without `GIT_*` (`gitFreeEnv`), and a new test runs the scenario with a hook's env against a throwaway repo
+  and checks its config is unchanged.
+- Docs: `docs/DEVELOPMENT.md`.
+
 ## 0.18.0 - 2026-11-29
 
 Fight the PixFray bot: `!fight @<bot login>` starts an instant, unrated duel against the bot in chat.
