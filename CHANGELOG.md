@@ -12,6 +12,18 @@ Rules (checked by `tests/changelog.test.ts`):
   and behind-the-scenes work.
   0.1.0 to 0.7.1 were cut after the fact from git history.
 
+## 0.18.11 - 2026-12-18
+
+Elo is zero-sum: a ranked duel no longer makes a point when the rating change ends on exactly .5 (an odd `eloK` at
+equal ratings, e.g. K=25 gave 1013/988).
+
+- `server/game.ts` `finishDuel` rounds the winner's gain once (from the winner's expected score) and takes the same
+  from the loser, so the result doesn't depend on who challenged; the flawless bonus is still added to the winner
+  after. The overlay demo (`src/served/overlay-demo.ts`) rounds the same way.
+- `tests/game.test.ts`: K=25 at equal ratings gives 1013/987 whether the challenger or the accepter wins, and a loop
+  over K and rating gaps checks the deltas sum to 0 and that a winner gains the same whichever side challenged; a
+  flawless quick win at K=25 gives 1016/987.
+
 ## 0.18.10 - 2026-12-18
 
 Tooling: `tests/arena-browser.ts` no longer fails on a busy machine because of fixed waits.

@@ -344,6 +344,57 @@ test("completed duels rate Elo (start 1000, K=24); an upset gains more", () => {
   assert.ok(must(must(w.duel(id2).ratings)["id-bob"]).delta > 12);
 });
 
+test("Elo is zero-sum without a flawless bonus, even when the change lands on .5 (odd K)", () => {
+  // K=25 at equal ratings is a 12.5 change: rounding each side alone gave 1013/988, one point out of nowhere.
+  const w = new Arena();
+  assert.equal(w.config({ eloK: 25 }).ok, true);
+  const id = w.fight("alice", "bob");
+  knockOut(w, "alice");
+  like(must(w.duel(id).ratings)["id-alice"], { before: 1000, after: 1013, delta: 13 }, "winner");
+  like(must(w.duel(id).ratings)["id-bob"], { before: 1000, after: 987, delta: -13 }, "loser");
+  assert.equal(w.player("alice").elo + w.player("bob").elo, 2000);
+  // The accepter winning on .5 gets the same 13: who typed !fight doesn't pick the side that rounds up.
+  const u = new Arena();
+  assert.equal(u.config({ eloK: 25 }).ok, true);
+  const id2 = u.fight("alice", "bob");
+  knockOut(u, "bob");
+  like(must(u.duel(id2).ratings)["id-alice"], { before: 1000, after: 987, delta: -13 }, "challenger loses");
+  like(must(u.duel(id2).ratings)["id-bob"], { before: 1000, after: 1013, delta: 13 }, "accepter wins");
+  for (const k of [1, 7, 16, 24, 25, 33, 100])
+    for (const gap of [0, 1, 13, 50, 137, 400, 801]) {
+      const name = `K=${k} gap=${gap}`;
+      // The same winner, loser and ratings, once with the winner challenging and once with the winner accepting.
+      for (const upset of [false, true]) {
+        const deltas = [true, false].map((winnerChallenges) => {
+          const v = new Arena();
+          assert.equal(v.config({ eloK: k }).ok, true);
+          const winnerName = winnerChallenges ? "alice" : "bob";
+          const loserName = winnerChallenges ? "bob" : "alice";
+          v.player(winnerName).elo = upset ? 1000 : 1000 + gap;
+          v.player(loserName).elo = upset ? 1000 + gap : 1000;
+          const d = v.fight("alice", "bob");
+          knockOut(v, winnerName);
+          const r = must(v.duel(d).ratings);
+          const won = must(r[`id-${winnerName}`]).delta;
+          assert.equal(won + must(r[`id-${loserName}`]).delta, 0, `${name} zero-sum`);
+          assert.equal(v.player("alice").elo + v.player("bob").elo, 2000 + gap, `${name} total`);
+          return won;
+        });
+        assert.equal(deltas[0], deltas[1], `${name} upset=${upset}: same gain whoever challenged`);
+      }
+    }
+});
+
+test("a flawless quick win adds its 3 Elo on top of the zero-sum change, to the winner only", () => {
+  const w = new Arena({ quick: true });
+  assert.equal(w.config({ eloK: 25 }).ok, true);
+  like(quickWith(w, [0.9, 0.5, 0.9]), { winnerId: "id-alice", flawless: true }, "flawless");
+  const r = must(must(w.state.duels.at(-1)).ratings);
+  like(r["id-alice"], { before: 1000, after: 1016, delta: 16, bonus: 3 }, "winner");
+  like(r["id-bob"], { before: 1000, after: 987, delta: -13 }, "loser");
+  assert.equal(must(r["id-bob"]).bonus, undefined);
+});
+
 test("rematches between the same pair wait 30 s", () => {
   const w = new Arena();
   w.fight("alice", "bob");
