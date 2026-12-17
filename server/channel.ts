@@ -240,6 +240,12 @@ export class ChannelRoom extends DurableObject<Env> {
     sql.exec(
       "CREATE TABLE IF NOT EXISTS checkin_test (id INTEGER PRIMARY KEY CHECK (id = 1), until INTEGER NOT NULL, by_name TEXT NOT NULL)",
     );
+    // Test site only (fake chat, devChat): used = 1 once a fake line ran since the last real chat connect; skip_through
+    // is that connect's time, and the bot never announces a duel that ended by then (dueResults), so a fake duel's
+    // result never reaches real chat. Production never writes it (DEV_TOOLS_TOKEN), so its results are untouched.
+    sql.exec(
+      "CREATE TABLE IF NOT EXISTS dev_chat (id INTEGER PRIMARY KEY CHECK (id = 1), used INTEGER NOT NULL DEFAULT 0, skip_through INTEGER NOT NULL DEFAULT 0)",
+    );
     // The bot's !fray reminder (config.reminderMin): who to post as and where, learned from the bot's last command, and when it's next due.
     sql.exec(
       "CREATE TABLE IF NOT EXISTS bot_reminder (id INTEGER PRIMARY KEY CHECK (id = 1), broadcaster_id TEXT NOT NULL, bot_id TEXT NOT NULL, origin TEXT NOT NULL, next_at INTEGER NOT NULL DEFAULT 0)",
@@ -912,12 +918,17 @@ export class ChannelRoom extends DurableObject<Env> {
       if (row.results_through < now) sql.exec("UPDATE bot_reminder SET results_through = ? WHERE id = 1", now);
       return [];
     }
+    // Fake chat's duels, ended by the real chat connect that followed them (dev_chat), are never announced.
+    const fakeThrough =
+      sql.exec<{ skip_through: number }>("SELECT skip_through FROM dev_chat WHERE id = 1").toArray()[0]?.skip_through ||
+      0;
     // read as due: the filter drops a duel without ratings, and one without revealAt compares false
     return (state.duels as DueDuel[])
       .filter(
         (d) =>
           d.status === "completed" &&
           d.ratings &&
+          !(fakeThrough && (Number(d.endedAt) || 0) <= fakeThrough) &&
           d.revealAt > row.results_through &&
           d.revealAt <= now &&
           now - d.revealAt < RESULT_WINDOW_MS,

@@ -423,10 +423,12 @@ Bot replies and status (room table `bot_status`, one row):
   The snapshot's `chat.bot` is true on such a channel. The room alarm wakes for it and posts each
   result once (`bot_reminder.results_through`). A result line the cap holds back, or whose Helix call
   failed, stays due and is retried every 5 s in reveal order until it is 2 minutes past `revealAt`, then
-  skipped; a bot command also posts any due result before its own reply. When chat connects to a real Twitch
-  subscription from none or the test site's local one (`POST /chat`), `results_through` moves to the latest `revealAt`
-  of the stored duels, so no result decided before the connect (a fake chat duel's included) is announced, and the
-  local subscription's open duels are cancelled (`chat_disconnected`), so no fake challenge expires into real chat. A line Twitch accepted and then
+  skipped; a bot command also posts any due result before its own reply. On the test site, once fake chat
+  (`/api/devtools/<channel>/chat`) has run, the next connect to a real Twitch subscription (`POST /chat`, from none or
+  the local one) stores its time in `dev_chat.skip_through`, and the bot never announces a duel that ended by then,
+  even one whose `revealAt` is still ahead; a real duel settled after the connect is announced as usual. The local
+  subscription's open duels are cancelled at that connect (`chat_disconnected`), so no fake challenge expires into
+  real chat. Without fake chat (always in production) a reconnect changes no result. A line Twitch accepted and then
   dropped (AutoMod, chat settings) counts as done. Alarm errors are logged and never stop the next alarm.
   The alarm's tick saves every expiry it applies (rematch locks included), so nothing past due stays stored and
   re-arms the alarm for the current moment.
