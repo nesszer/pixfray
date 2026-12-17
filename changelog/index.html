@@ -18,11 +18,12 @@
 <main class="page">
   <header class="page-header">
     <h1>What's new in PixFray</h1>
-    <p class="subtitle">What changed for players and streamers, newest first. PixFray is on version <span class="num" id="current-version">0.18.11</span>.</p>
+    <p class="subtitle">What changed for players and streamers, newest first. PixFray is on version <span class="num" id="current-version">0.18.12</span>.</p>
   </header>
 
   <div class="with-index changelog">
     <nav class="page-index" aria-label="Releases"><ol>
+      <li><a href="#v0.18.12">0.18.12 Fighters spread out</a></li>
       <li><a href="#v0.18.0">0.18.0 Fight the PixFray bot</a></li>
       <li><a href="#v0.17.0">0.17.0 The PixFray bot runs chat</a></li>
       <li><a href="#v0.16.1">0.16.1 Clearer !fight hint</a></li>
@@ -48,6 +49,16 @@
     </ol></nav>
 
     <div>
+      <section class="release" id="v0.18.12" aria-labelledby="v0.18.12-title">
+        <h2 id="v0.18.12-title"><span class="num">0.18.12</span> Fighters spread out</h2>
+        <p class="meta"><time datetime="2026-12-18">18 December 2026</time></p>
+        <ul>
+          <li><span class="badge">Fixed</span> A chatter's fighter walks on at the most open spot on stage instead of a random one.</li>
+          <li><span class="badge">Fixed</span> Fighters standing inside each other step apart over a moment, and a walker turns around before it runs into a neighbour, a knocked-out one too. Fighters in a duel stay where they are. A fighter boxed in on a full stage stands still instead of walking on the spot.</li>
+          <li><span class="badge">Fixed</span> Fighters further back are drawn behind the ones in front.</li>
+          <li><span class="badge">Changed</span> The stage holds only as many fighters as fit side by side, about 42 at 1920 px and the default size. It keeps the most recent chatters. A chatter sent off to make room for a newer one comes back when they chat again; the others walk on once there is room. A smaller <code>size=</code> in the overlay link fits more.</li>
+        </ul>
+      </section>
       <section class="release" id="v0.18.0" aria-labelledby="v0.18.0-title">
         <h2 id="v0.18.0-title"><span class="num">0.18.0</span> Fight the PixFray bot</h2>
         <p class="meta"><time datetime="2026-11-29">29 November 2026</time></p>

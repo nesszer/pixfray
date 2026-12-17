@@ -3,6 +3,7 @@ import { channelName, parseCap, sanitizeColor } from "./text.ts";
 import { parseCosmeticSettings, warnOnce } from "./parse.ts";
 import type { ArenaChat, ArenaConfig, ArenaDuel, ArenaProfile, CosmeticField, CosmeticSettings } from "./parse.ts";
 import { ids, sprites } from "./overlay-sprites.ts";
+import { openSpot, stageFit } from "./crowd.ts";
 
 const params = new URLSearchParams(location.search);
 export const demo = params.get("demo") === "1";
@@ -91,6 +92,7 @@ export type Player = Record<CosmeticField, string> & {
   bubbleUntil: number;
   koStart?: number;
   turnedAt?: number;
+  pace?: number; // real speed after the push-apart, smoothed (crowd.ts stillWalking)
   lastReaction?: number;
   die?: Span & { value: number };
   fx?: Span & { look: string };
@@ -122,6 +124,7 @@ export function resize() {
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
   ctx.imageSmoothingEnabled = false;
   for (const p of players.values()) p.x = Math.max(size / 2, Math.min(width - size / 2, p.x));
+  trimToCap(); // a narrower window holds fewer fighters
   wake(); // the resized canvas is blank until the next frame
 }
 
@@ -195,14 +198,30 @@ export function duelFor(p: Player) {
 // sent off stage is remembered with its server lastSeen, so the next snapshot doesn't bring it straight back.
 export const isFighter = (p: Player) => inReplay(p) || duelFor(p) !== null;
 export const droppedAt = new Map<string, number>(); // userId -> the profile's server lastSeen when it left the stage
-export function dropPlayer(p: Player) {
+// remember=false (the stage cap shrank, nobody took the place) lets a later snapshot bring it back as room frees.
+export function dropPlayer(p: Player, remember = true) {
   players.delete(p.key);
-  if (p.userId) droppedAt.set(p.userId, Number(profilesById.get(p.userId)?.lastSeen) || 0);
+  if (remember && p.userId) droppedAt.set(p.userId, Number(profilesById.get(p.userId)?.lastSeen) || 0);
   if (droppedAt.size > 2000) droppedAt.delete(droppedAt.keys().next().value!); // over 2000 entries, so a first one exists
+}
+// Most fighters on stage now: the link and channel limit (arena.cap), or fewer when the stage is too narrow to hold
+// them side by side at this size (crowd.ts). The rest wait off stage and come back by recency as room frees.
+export const stageCap = () => Math.min(arena.cap, stageFit(width, size));
+// Over the stage cap (a lower limit or a narrower window) the longest-quiet chatters go off first; fighters stay.
+// They aren't remembered in droppedAt: the snapshot fill stops at the cap, so they come back only once the stage
+// holds more again (a wider window or a higher limit).
+export function trimToCap() {
+  const cap = stageCap();
+  if (players.size <= cap) return;
+  const quiet = [...players.values()].filter((p) => !isFighter(p)).sort((a, b) => a.lastSeen - b.lastSeen);
+  for (const p of quiet) {
+    if (players.size <= cap) break;
+    dropPlayer(p, false);
+  }
 }
 // A real chat join sends off the least recently active non-fighter; false if everyone on stage is fighting.
 function makeRoom() {
-  if (players.size < arena.cap) return true;
+  if (players.size < stageCap()) return true;
   let oldest: Player | null = null;
   for (const q of players.values()) if (!isFighter(q) && (!oldest || q.lastSeen < oldest.lastSeen)) oldest = q;
   if (!oldest) return false;
@@ -218,7 +237,13 @@ export function spawn(key: string, init: Partial<Player>) {
     userId: "",
     label: key,
     chatLabel: key,
-    x: size / 2 + Math.random() * Math.max(0, width - size),
+    // the most open spot, so a new fighter doesn't walk on inside someone else
+    x: openSpot(
+      [...players.values()].map((q) => q.x),
+      size / 2,
+      Math.max(size / 2, width - size / 2),
+      Math.random,
+    ),
     speed: 14 + Math.random() * 20,
     direction: Math.random() < 0.5 ? -1 : 1,
     lane: Math.random() * 28,
