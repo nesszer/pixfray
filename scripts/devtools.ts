@@ -71,6 +71,17 @@ async function site<T = unknown>(pathname: string, body?: unknown): Promise<T> {
     data = text;
   }
   const shown = typeof data === "string" ? data.slice(0, 200) : JSON.stringify(data);
+  if (
+    res.status === 409 &&
+    typeof data === "object" &&
+    data &&
+    "reason" in data &&
+    data.reason === "real_chat_connected"
+  )
+    fail(
+      `${CHANNEL} is on real Twitch chat, so fake chat refuses it (409 real_chat_connected); ` +
+        "pick a channel whose chat is off with --channel, or disconnect chat on the admin page",
+    );
   if (!res.ok) fail(`${method} ${pathname} -> ${res.status} ${shown}`);
   return data as T; // the route's JSON answer; each caller names the fields it reads
 }

@@ -1357,6 +1357,13 @@ export type ChatStatus = {
   lastRevocationReason: string;
   checkedAt: number;
 };
+/** A Twitch chat subscription, not the test site's local one (local-…). A dead one is cleared (chat_disconnected), so a
+ * real id means chat is connected or about to be, and the room may post results, expired challenges and reminders. */
+export function realChatSubscription(chat: { subscriptionId?: string | null | undefined }): boolean {
+  const id = String(chat.subscriptionId || "");
+  return Boolean(id) && !id.startsWith("local-");
+}
+
 export function chatStatus(state: { chat?: Partial<GameState["chat"]> | null | undefined }): ChatStatus {
   const chat = state.chat || {};
   const subscriptionId = String(chat.subscriptionId || "");

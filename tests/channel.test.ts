@@ -893,7 +893,8 @@ test("dollars: paid once per finished duel and hidden until the stream shows it;
   assert.equal(fresh, "@cara gave $10 to @bob. You have $140 left.");
   const log = await r.logs("command");
   assert.deepEqual([log[0].context.reason, log[0].context.amount], ["given", 10]);
-  // The dev chat (test site) answers like the bot would.
+  // The dev chat (test site) answers like the bot would, once the room is off real chat (it refuses one that is on).
+  await r.disconnect();
   const dev = async (text: string) => (quiet(), (await r.devChat("u3", "cara", text)).body.reply);
   assert.equal(
     await dev("!wallet"),
@@ -907,6 +908,7 @@ test("dollars: paid once per finished duel and hidden until the stream shows it;
   assert.deepEqual([dollars().cara, dollars().bob], [135, 999990]);
   assert.equal(await dev("!pay @bob 10"), "@cara gave $10 to @bob. You have $125 left.");
   assert.equal(await dev("!pay @bob 1"), "@bob already holds the most dollars a fighter can.");
+  await r.connectChat("sub-bot");
   // Mods tune it or turn !give off; payouts follow the config.
   assert.equal((await r.cfg({ winDollars: 101 })).body.error, "invalid_config_winDollars");
   assert.equal((await r.cfg({ giveEnabled: "no" })).body.error, "invalid_config_giveEnabled");
@@ -975,7 +977,6 @@ test("account age: looked up once per fighter; a duel with an account under 7 da
     if (id === "b3") throw new Error("helix down");
     return age[id] ?? 0;
   };
-  await r.connectChat();
   for (const n of ["1", "2", "3"]) await r.save("b" + n, "testbot_" + "abc"[Number(n) - 1]);
   await r.devChat("b1", "testbot_a", "!challenge @testbot_b");
   const fight = (await r.devChat("b2", "testbot_b", "!accept")).body;
@@ -1201,7 +1202,9 @@ test("shop: buy pets and hats with shown dollars, equip on save, !pet, custom pe
   assert.equal(await pet("u2", "bob", "alice"), foxLine);
   assert.equal(await pet("u1", "alice", "bob"), "@bob has no pet yet.");
   assert.equal(await pet("u1", "alice", "nobody"), noRival("nobody"));
+  await r.disconnect(); // fake chat refuses a room on real chat
   assert.equal((await r.devChat("u2", "bob", "!pet @alice")).body.reply, foxLine);
+  await r.connectChat("sub-bot");
   // A duel's result write keeps the pet (upsertProfile from the game state).
   await r.reply("u1", "alice", "challenge", "bob");
   await r.reply("u2", "bob", "accept");
@@ -1791,6 +1794,45 @@ test("dev-chat (test site) with no chat subscription: every command answers in t
     reminder,
     "the saved bot is unchanged",
   );
+});
+
+test("dev-chat on real Twitch chat (connected or pending): 409 real_chat_connected, nothing changes, nothing posts", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom(tw.env, "alice", "bob");
+  r.lookupAccount = async () => Date.now() - 400 * 86_400_000;
+  const live = r.live();
+  for (const status of ["enabled", "webhook_callback_verification_pending"]) {
+    await r.connectChat("sub-" + status, status);
+    r.flushLive();
+    const [before, sent] = [r.state(), live.sent.length];
+    for (const line of ["!fight @bob", "hello there"]) {
+      const { status: code, body } = await r.devChat("u1", "alice", line);
+      assert.deepEqual([code, body.reason], [409, "real_chat_connected"], status + ": " + line);
+    }
+    r.flushLive();
+    assert.deepEqual(r.state(), before, status + ": no duel, presence or local subscription");
+    assert.equal(live.sent.length, sent, status + ": no snapshot");
+  }
+  assert.deepEqual(tw.sent, [], "no Helix chat message");
+});
+
+test("dev-chat after real chat was revoked runs on a local subscription; a real one connected later skips its results", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom(tw.env, "alice", "bob");
+  r.lookupAccount = async () => Date.now() - 400 * 86_400_000;
+  await r.say("u1", "alice", "!elo"); // the room learns the bot account (bot_reminder)
+  await r.devLive(true, "s1");
+  await r.post("/chat", { action: "disconnected", reason: "authorization_revoked" });
+  assert.deepEqual([r.state().chat.subscriptionId, r.state().chat.status], ["", "authorization_revoked"]);
+  await r.devChat("u1", "alice", "!fight @bob");
+  assert.equal((await r.devChat("u2", "bob", "!accept")).body.reason, "quick_duel");
+  assert.match(r.state().chat.subscriptionId, /^local-dev-/);
+  r.edit((s) => s.duels.forEach((d) => (d.revealAt = Date.now() - 1000)));
+  assert.equal(r.dueResults(r.state(), Date.now()).length, 0, "a local subscription posts nothing");
+  await r.connectChat("sub-new");
+  assert.equal(r.botSource(r.state()), true);
+  assert.equal(r.dueResults(r.state(), Date.now()).length, 0, "the fake duel's result is never announced");
+  assert.deepEqual(tw.sent, [], "no Helix chat message");
 });
 
 test("loot: the window's close posts one summary naming the winners; a later !loot is told once", async (t) => {

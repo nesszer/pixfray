@@ -1,4 +1,12 @@
-import { chatStatus, defaultConfig, hiddenResults, parseGameCommand, reduceGame, shownProfile } from "./game.ts";
+import {
+  chatStatus,
+  defaultConfig,
+  hiddenResults,
+  parseGameCommand,
+  realChatSubscription,
+  reduceGame,
+  shownProfile,
+} from "./game.ts";
 import type { HiddenResult } from "./game.ts";
 import { customUsage, handleRoomAssets } from "./uploads.ts";
 import type { CatalogEntry } from "./uploads.ts";
@@ -416,7 +424,15 @@ const ROUTES: { [route: string]: Handler } = {
           ? { type: "chat_disconnected", reason: body.reason }
           : null;
     if (!event) return json({ error: "unknown chat action" }, 400);
+    const before = room.readState(channel).chat.subscriptionId || "";
     const result = room.advance(channel, event, Date.now());
+    // From the test site's local subscription to a real one: the fake duels' results are skipped, so the bot never
+    // announces them in real chat (dueResults reads results_through).
+    if (before.startsWith("local-") && realChatSubscription(result.state.chat))
+      room.ctx.storage.sql.exec(
+        "UPDATE bot_reminder SET results_through = MAX(results_through, ?) WHERE id = 1",
+        Date.now(),
+      );
     if (result.visible) room.broadcast(result.state);
     await room.scheduleAlarm(result.state);
     return json({ ...result.result, revision: result.state.revision, chatStatus: chatStatus(result.state) });
@@ -559,17 +575,22 @@ const ADMIN_PAYLOADS: {
 };
 
 // Test site: one fake chat line, read as the PixFray bot reads chat. The bot's reply comes back in the JSON (reply, and
-// replies when there are several); nothing is posted to Twitch. A room with no chat subscription first gets a local one
-// (local-dev-…): the room never treats local- ids as Twitch (botSource, the Helix check and disconnectChat skip them), so
-// fake chat needs no real chat and the bot posts nothing on its own for it. Each line takes one path: !wallet, !give,
+// replies when there are several); nothing is posted to Twitch. A room on a real Twitch subscription (connected or still
+// pending; a dead one is cleared by chat_disconnected) refuses with 409 real_chat_connected and changes nothing: its
+// alarm would post the fake duels' results and expired challenges as the bot in real chat. A room with no chat
+// subscription first gets a local one (local-dev-…): the room never treats local- ids as Twitch (botSource, the Helix
+// check and disconnectChat skip them), so fake chat needs no real chat and the bot posts nothing on its own for it. A
+// real subscription connected later skips the fake duels' results (POST /chat). Each line takes one path: !wallet, !give,
 // !pay, !pet, !checkin and game commands as below; any other ! line through botCommand (fake), as the bot would read it;
 // plain lines (and ! lines that aren't commands) as presence. mod: the chatter wears a mod badge (!drop, !fray on/off).
 // The bot account the room saved from real chat (bot_reminder, read only) is the bot here too (!fray debug, spar, e2e).
 async function devChat(room: ChannelRoom, { channel }: Ctx, body: DevChat): Promise<Response> {
+  const chat = room.readState(channel).chat;
+  if (realChatSubscription(chat)) return refuse(409, "real_chat_connected", "real_chat_connected");
   const { userId, username, displayName, text: line, mod } = body;
   const now = Date.now(),
     messageId = "dev:" + randomHex().slice(0, 24);
-  let subscriptionId = room.readState(channel).chat.subscriptionId || "";
+  let subscriptionId = chat.subscriptionId || "";
   if (!subscriptionId) {
     subscriptionId = "local-dev-" + randomHex().slice(0, 16);
     const event: GameEvent = { type: "chat_subscription", subscriptionId, status: "enabled", createdAt: now };

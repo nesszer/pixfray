@@ -91,8 +91,11 @@ The room reads a fake line as the PixFray bot reads chat, so every chat command 
 - A `!drop` from fake chat answers with the drop's open line instead of posting it, and the drop's summary goes to
   the room log (`fake chat loot summary (not posted)`) instead of chat. A fake line never changes the bot account
   the room saved from real chat.
-- If the room is connected to a real Twitch subscription, fake lines run on it, and the alarm still posts as the bot
-  the results of duels they finish and their expired challenges. Disconnect chat on the admin page first.
+- A room on a real Twitch chat subscription (connected, or still waiting for Twitch to confirm it) refuses fake lines
+  with 409 `real_chat_connected` and changes nothing: its alarm would post the results and expired challenges of
+  fake duels as the bot in real chat. Use a channel whose chat is off (`--channel`), or disconnect chat on the admin
+  page first. A revoked or missing subscription is cleared, so that room takes fake lines on a local one, and when
+  real chat is connected again the bot skips the results of the fake duels.
 - Lines read as the bot reads them (`!fray`, `!loot`, `!drop`, custom commands …) count toward the room's cap of
   14 command replies per 30 s; a line over it answers `reply_limit`.
 
