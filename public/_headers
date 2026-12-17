@@ -9,6 +9,14 @@
 /assets/build/*
   Cache-Control: public, max-age=31536000, immutable
 
+# The character sprite sheets keep their names across builds, so they get a day (and a week served stale while the
+# browser or edge checks again). :name matches one path segment, so this never matches /assets/build/ (two rules that
+# both set Cache-Control would join their values). The character list changes with new characters: 5 minutes.
+/assets/:name.png
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+/assets/characters.json
+  Cache-Control: public, max-age=300, stale-while-revalidate=86400
+
 # Pages with sign-in and mod actions can't be framed by other sites (clickjacking). The overlay stays frameable for OBS
 # and for the demo on /start. The pages in runWorkerFirst now pass through the Worker, which sets these itself
 # (server/worker.ts page()); these rules cover them if assets ever answer directly. The home page (/) serves the intro.

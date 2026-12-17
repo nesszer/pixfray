@@ -56,6 +56,22 @@ holds one copy of the channel list for the `/play/` picker, rewritten only when 
 so it stays far under the Free plan's 1,000 KV writes and 100,000 reads a day. AuthStore stays the source of truth, and
 a local `cf dev` runs without it.
 
+It also writes room traces to a Workers Analytics Engine dataset, `ANALYTICS`, named `<worker name>_events` (the
+Worker name with every character other than a letter, digit or `_` turned into `_`, since the name is a SQL table
+name). Nothing needs creating: the dataset appears with its first data point. Analytics Engine has its own Free budget
+(100,000 data points written a day, 3 months kept), separate from the 100,000 SQLite rows a day, so with it the busy
+trace sources (`alarm`, `duel`, `chat`) keep only 50 rows a day each in the room and every room sends at most 1,000
+points a day per busy source. Read it with the SQL API and an API token that has Account Analytics Read:
+
+```
+curl "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/analytics_engine/sql" \
+  -H "Authorization: Bearer $API_TOKEN" \
+  -d "SELECT timestamp, blob1 AS source, blob2 AS message, double1 AS lateMs FROM pixfray_events
+      WHERE index1 = 'nesszers' AND timestamp > NOW() - INTERVAL '1' DAY ORDER BY timestamp DESC LIMIT 50"
+```
+
+Use your own dataset name in place of `pixfray_events`. A local `cf dev` runs without it and keeps 300 rows a day.
+
 ## 6. Go live
 
 Sign in on `/admin/` as the owner. Send streamers to `/start/`.

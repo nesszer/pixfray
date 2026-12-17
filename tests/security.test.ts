@@ -121,6 +121,37 @@ test("public/_headers repeats the Worker policies for pages assets serve without
   assert.equal(rules["/*"]["strict-transport-security"], HSTS);
 });
 
+test("public/_headers gives sprites and the character list lifetimes, and only one Cache-Control rule matches a path", () => {
+  const rules: { path: string; cache: string }[] = [];
+  let at = "";
+  for (const line of readFileSync(new NodeURL("../public/_headers", import.meta.url), "utf8").split(/\r?\n/)) {
+    if (!line.trim() || line.startsWith("#")) continue;
+    if (!/^\s/.test(line)) at = line.trim();
+    else if (/^\s*cache-control:/i.test(line))
+      rules.push({ path: at, cache: line.slice(line.indexOf(":") + 1).trim() });
+  }
+  // The static assets rules engine's matcher: regex characters escaped, * any run, :name one path segment.
+  const matcher = (rule: string) =>
+    new RegExp(
+      "^" +
+        rule
+          .replace(/[-/\\^$*+?.()|[\]{}]/g, "\\$&")
+          .replace(/\\\*/g, ".*")
+          .replace(/:([A-Za-z]\w*)/g, "[^/]+") +
+        "$",
+    );
+  const cacheOf = (path: string) => {
+    const hits = rules.filter((r) => matcher(r.path).test(path));
+    assert.ok(hits.length <= 1, path + " matches " + hits.map((r) => r.path).join(" and "));
+    return hits[0]?.cache;
+  };
+  assert.equal(cacheOf("/assets/knight.png"), "public, max-age=86400, stale-while-revalidate=604800");
+  assert.equal(cacheOf("/assets/characters.json"), "public, max-age=300, stale-while-revalidate=86400");
+  assert.equal(cacheOf("/assets/build/logo-abc123.png"), "public, max-age=31536000, immutable");
+  assert.equal(cacheOf("/assets/build/overlay-abc123.js"), "public, max-age=31536000, immutable");
+  assert.equal(cacheOf("/overlay.html"), "public, max-age=0, must-revalidate, no-transform");
+});
+
 test("HSTS goes on every https response, a locked-down CSP on /api and /auth, the page CSP on pages", async () => {
   const { env } = environment();
   assert.equal(HSTS, "max-age=31536000; includeSubDomains");

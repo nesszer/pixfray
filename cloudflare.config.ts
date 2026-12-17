@@ -73,6 +73,12 @@ export default defineConfig(({ mode }) => {
         // A Workers KV copy of the channel registry for the /play/ picker (server/channels.ts registryRows), made on the
         // first deploy. AuthStore stays the source of truth; a local server goes without and lists AuthStore.
         ...(localTest || process.argv.includes("dev") ? {} : { REGISTRY: bindings.kv() }),
+        // Workers Analytics Engine (its own 100k points a day): every room trace (server/tracker.ts), so the busy trace
+        // sources keep only a short tail in SQLite. The dataset name is a SQL table name, so only letters, digits and _.
+        // A local server goes without and keeps the longer SQLite tail.
+        ...(localTest || process.argv.includes("dev")
+          ? {}
+          : { ANALYTICS: bindings.analyticsEngineDataset({ name: name.replace(/\W/g, "_") + "_events" }) }),
         AUTH_SECRET: bindings.secret(),
         INTERNAL_SECRET: bindings.secret(),
         TWITCH_CLIENT_ID: bindings.secret(),
