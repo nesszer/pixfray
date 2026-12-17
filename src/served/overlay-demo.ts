@@ -168,12 +168,11 @@ export function setupDemoArena() {
     const won = winner!,
       lost = loser!;
     const flawless = hp[won.userId] === 100,
-      expectedA = 1 / (1 + Math.pow(10, (b.elo - a.elo) / 400)),
-      scoreA = won === a ? 1 : 0,
-      change = Math.round(24 * (scoreA - expectedA)); // rounded once so the demo matches finishDuel: zero-sum
+      expectedWon = 1 / (1 + Math.pow(10, (lost.elo - won.elo) / 400)),
+      gain = Math.round(24 * (1 - expectedWon)); // the winner's gain, rounded once, as in finishDuel: zero-sum
     const next = {
-      [a.userId]: a.elo + change,
-      [b.userId]: b.elo - change,
+      [won.userId]: won.elo + gain,
+      [lost.userId]: lost.elo - gain,
     };
     if (flawless) next[won.userId]! += 3; // next holds both fighters' ids
     const ratings: Record<string, Rating> = {};

@@ -17,11 +17,12 @@ Rules (checked by `tests/changelog.test.ts`):
 Elo is zero-sum: a ranked duel no longer makes a point when the rating change ends on exactly .5 (an odd `eloK` at
 equal ratings, e.g. K=25 gave 1013/988).
 
-- `server/game.ts` `finishDuel` rounds the change once and applies it as +change to one fighter and -change to the
-  other; the flawless bonus is still added to the winner after. The overlay demo (`src/served/overlay-demo.ts`)
-  rounds the same way.
-- `tests/game.test.ts`: K=25 at equal ratings gives 1013/987, and a loop over K and rating gaps checks the deltas sum
-  to 0; a flawless quick win at K=25 gives 1016/987.
+- `server/game.ts` `finishDuel` rounds the winner's gain once (from the winner's expected score) and takes the same
+  from the loser, so the result doesn't depend on who challenged; the flawless bonus is still added to the winner
+  after. The overlay demo (`src/served/overlay-demo.ts`) rounds the same way.
+- `tests/game.test.ts`: K=25 at equal ratings gives 1013/987 whether the challenger or the accepter wins, and a loop
+  over K and rating gaps checks the deltas sum to 0 and that a winner gains the same whichever side challenged; a
+  flawless quick win at K=25 gives 1016/987.
 
 ## 0.18.0 - 2026-11-29
 

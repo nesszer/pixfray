@@ -353,18 +353,35 @@ test("Elo is zero-sum without a flawless bonus, even when the change lands on .5
   like(must(w.duel(id).ratings)["id-alice"], { before: 1000, after: 1013, delta: 13 }, "winner");
   like(must(w.duel(id).ratings)["id-bob"], { before: 1000, after: 987, delta: -13 }, "loser");
   assert.equal(w.player("alice").elo + w.player("bob").elo, 2000);
+  // The accepter winning on .5 gets the same 13: who typed !fight doesn't pick the side that rounds up.
+  const u = new Arena();
+  assert.equal(u.config({ eloK: 25 }).ok, true);
+  const id2 = u.fight("alice", "bob");
+  knockOut(u, "bob");
+  like(must(u.duel(id2).ratings)["id-alice"], { before: 1000, after: 987, delta: -13 }, "challenger loses");
+  like(must(u.duel(id2).ratings)["id-bob"], { before: 1000, after: 1013, delta: 13 }, "accepter wins");
   for (const k of [1, 7, 16, 24, 25, 33, 100])
     for (const gap of [0, 1, 13, 50, 137, 400, 801]) {
-      const v = new Arena();
-      assert.equal(v.config({ eloK: k }).ok, true);
-      v.player("alice").elo = 1000;
-      v.player("bob").elo = 1000 + gap;
-      const d = v.fight("alice", "bob");
-      knockOut(v, gap % 2 ? "alice" : "bob");
-      const r = must(v.duel(d).ratings);
       const name = `K=${k} gap=${gap}`;
-      assert.equal(must(r["id-alice"]).delta + must(r["id-bob"]).delta, 0, name);
-      assert.equal(v.player("alice").elo + v.player("bob").elo, 2000 + gap, name);
+      // The same winner, loser and ratings, once with the winner challenging and once with the winner accepting.
+      for (const upset of [false, true]) {
+        const deltas = [true, false].map((winnerChallenges) => {
+          const v = new Arena();
+          assert.equal(v.config({ eloK: k }).ok, true);
+          const winnerName = winnerChallenges ? "alice" : "bob";
+          const loserName = winnerChallenges ? "bob" : "alice";
+          v.player(winnerName).elo = upset ? 1000 : 1000 + gap;
+          v.player(loserName).elo = upset ? 1000 + gap : 1000;
+          const d = v.fight("alice", "bob");
+          knockOut(v, winnerName);
+          const r = must(v.duel(d).ratings);
+          const won = must(r[`id-${winnerName}`]).delta;
+          assert.equal(won + must(r[`id-${loserName}`]).delta, 0, `${name} zero-sum`);
+          assert.equal(v.player("alice").elo + v.player("bob").elo, 2000 + gap, `${name} total`);
+          return won;
+        });
+        assert.equal(deltas[0], deltas[1], `${name} upset=${upset}: same gain whoever challenged`);
+      }
     }
 });
 

@@ -623,13 +623,12 @@ function finishDuel(
   const rated = !duel.unrated;
   if (!rated) bonus = 0;
   else {
-    const expectedA = 1 / (1 + Math.pow(10, (ratingB - ratingA) / 400));
-    const scoreA = winner === a ? 1 : 0;
-    // Round the change once and apply it both ways: rounding each side alone made a point when it ended on .5.
-    const change = Math.round(state.config.eloK * (scoreA - expectedA));
-    a.elo = ratingA + change;
-    b.elo = ratingB - change;
-    winner.elo += bonus;
+    // Round the winner's gain once and take the same from the loser: rounding each side alone made a point on .5,
+    // and rounding from the challenger's side would hand the .5 to whoever typed !fight.
+    const expectedWinner = 1 / (1 + Math.pow(10, (loser.elo - winner.elo) / 400));
+    const gain = Math.round(state.config.eloK * (1 - expectedWinner));
+    winner.elo += gain + bonus;
+    loser.elo -= gain;
     winner.wins += 1;
     loser.losses += 1;
     winner.lossStreak = 0;
