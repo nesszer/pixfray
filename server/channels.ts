@@ -2,7 +2,7 @@
 // their channel lives in AuthStore:
 //   channel:<login> = { id, login, enabledAt, pausedAt?, pausedBy?, review? }   kept ~20 years; paused keeps fighters and ranks
 //   review = { reasons, at }: sign-up didn't pass the streamer check and waits, off, for the owner to turn it on.
-import { record, CHANNELS, BUILTIN_IDS } from "./auth.ts";
+import { authStub, record, CHANNELS, BUILTIN_IDS } from "./auth.ts";
 import { httpError } from "./http.ts";
 import { parseChannelRows } from "./parse.ts";
 import type { TwitchUser, HelixUser } from "./auth.ts";
@@ -36,9 +36,13 @@ export const STREAMER_MIN_AGE_MS = 30 * 86400000;
 const cache = new Map<string, { state: ChannelState; at: number }>();
 const HIT_MS = 60000,
   MISS_MS = 10000;
+// forgetChannel() with no channel also drops the registry list copies below (tests start each store with it).
 export function forgetChannel(channel?: string): void {
-  if (channel) cache.delete(channel);
-  else cache.clear();
+  if (channel) return void cache.delete(channel);
+  cache.clear();
+  rowsCache = null;
+  channelList = null;
+  verifiedAt = 0;
 }
 
 export async function channelState(env: Env, channel: string): Promise<ChannelState> {
@@ -65,25 +69,90 @@ export const offError = (state: ChannelState): { error: string; off: "paused" | 
     ? { error: "PixFray is off on this channel right now", off: "paused" }
     : { error: "PixFray is not enabled for this channel", off: "not_enabled" };
 
-// Live rows under a prefix ('channel:'), at most 500.
+// Live rows under a prefix ('channel:'), at most 500, from AuthStore (the source of truth).
 export async function listRecords(env: Env, prefix: string): Promise<ChannelRow[]> {
-  const stub = env.AUTH.get(env.AUTH.idFromName("auth"));
-  const r = await stub.fetch("https://auth/list?key=" + encodeURIComponent(prefix), {
-    headers: { "X-Mini-Internal": env.INTERNAL_SECRET },
-  });
-  if (!r.ok) throw new Error("Auth storage unavailable");
+  const listed = await authStub(env).list(prefix);
   // AuthStore lists only the channel: prefix; a record of the wrong shape is left out and logged, the rest still list
-  const parsed = parseChannelRows(await r.json<unknown>().catch(() => undefined));
+  const parsed = parseChannelRows(listed);
   if (!parsed.ok) throw new Error("Auth storage unavailable");
   if (parsed.value.skipped.length) console.warn("registry records skipped", parsed.value.skipped.join(","));
   return parsed.value.rows;
+}
+
+// The registry list for readers that may lag a minute (the /play/ picker and its "full" flag), so the hot page loads
+// don't list AuthStore: this isolate's copy (a minute), then the REGISTRY Workers KV key, then AuthStore. AuthStore
+// stays the source of truth: saveChannel rewrites the KV key once per change (KV Free allows 1,000 writes a day) and
+// lists AuthStore once more to catch a change another isolate made meanwhile (putRegistry), and each isolate compares
+// KV with AuthStore at most hourly, rewriting it only when they differ (a missed write-through).
+// KV can take up to 60 s to show a change in other locations. Readers where that lag matters stay on listRecords: the
+// sign-up and turn-on "full" checks, EventSub routing (findChannel), backups, the owner pages, and channelState.
+export const REGISTRY_KEY = "channels";
+const VERIFY_MS = 3600000;
+let rowsCache: { rows: ChannelRow[]; at: number } | null = null,
+  verifiedAt = 0;
+/** Times putRegistry writes KV again when AuthStore changed while it wrote. */
+export const REGISTRY_RECHECKS = 2;
+// KV has no compare-and-set: an isolate that listed before another isolate's change could write the older list last.
+// So every writer lists AuthStore again after its put and writes once more when the list moved on. The last put then
+// always comes from a list taken after the change. Returns the rows KV last got.
+const putRegistry = async (env: Env, rows: ChannelRow[]): Promise<ChannelRow[]> => {
+  for (let round = 0; ; round++) {
+    try {
+      await env.REGISTRY?.put(REGISTRY_KEY, JSON.stringify(rows));
+    } catch (e) {
+      // A thrown value of any kind: ?. reads undefined when it has no message
+      console.warn("registry KV write failed", (e as Error | undefined)?.message);
+      verifiedAt = 0; // the next read compares KV with AuthStore again
+      return rows;
+    }
+    if (round >= REGISTRY_RECHECKS) return rows;
+    const now = await listRecords(env, "channel:").catch(() => null);
+    if (!now) {
+      verifiedAt = 0;
+      return rows;
+    }
+    if (JSON.stringify(now) === JSON.stringify(rows)) return rows;
+    rows = now;
+  }
+};
+export async function registryRows(env: Env): Promise<ChannelRow[]> {
+  const now = Date.now();
+  if (rowsCache && now - rowsCache.at < HIT_MS) return rowsCache.rows;
+  let kept: ChannelRow[] | null = null,
+    readable = !!env.REGISTRY;
+  if (env.REGISTRY) {
+    try {
+      const parsed = parseChannelRows(await env.REGISTRY.get(REGISTRY_KEY, "json"));
+      if (parsed.ok) kept = parsed.value.rows;
+    } catch (e) {
+      readable = false;
+      // A thrown value of any kind: ?. reads undefined when it has no message
+      console.warn("registry KV read failed", (e as Error | undefined)?.message);
+    }
+  }
+  let rows = kept;
+  if (!rows || now - verifiedAt >= VERIFY_MS) {
+    // the hourly check falls back to the KV copy when AuthStore can't answer; with no copy the failure is the caller's
+    const fresh = await listRecords(env, "channel:").catch((e) => {
+      if (!kept) throw e;
+      return null;
+    });
+    if (fresh) {
+      rows = fresh;
+      verifiedAt = now;
+      if (readable && JSON.stringify(fresh) !== JSON.stringify(kept)) rows = await putRegistry(env, fresh);
+    }
+  }
+  if (!rows) throw new Error("Auth storage unavailable"); // unreachable: listRecords answered or threw above
+  rowsCache = { rows, at: now };
+  return rows;
 }
 
 // Public: the logins a viewer can pick on the /play/ picker (built-in channels first, then by sign-up). Cached a minute.
 let channelList: { logins: string[]; at: number } | null = null;
 export async function publicChannels(env: Env): Promise<string[]> {
   if (channelList && Date.now() - channelList.at < HIT_MS) return channelList.logins;
-  const rows = (await listRecords(env, "channel:"))
+  const rows = (await registryRows(env))
     .map((r) => r.value)
     .filter((c) => c && !c.pausedAt && LOGIN.test(c.login || "") && !CHANNELS.includes(c.login));
   const logins = [...CHANNELS, ...rows.sort((a, b) => (a.enabledAt || 0) - (b.enabledAt || 0)).map((c) => c.login)];
@@ -91,14 +160,28 @@ export async function publicChannels(env: Env): Promise<string[]> {
   return logins;
 }
 
-const saveChannel = (env: Env, rec: ChannelRecord): Promise<unknown> => {
+// A registry change takes effect in this isolate at once (its copies are replaced) and is written through to KV.
+const saveChannel = async (env: Env, rec: ChannelRecord): Promise<void> => {
   forgetChannel(rec.login);
-  return record(env, "channel:" + rec.login, rec, Date.now() + CHANNEL_MS);
+  await record(env, "channel:" + rec.login, rec, Date.now() + CHANNEL_MS);
+  channelList = null;
+  rowsCache = null;
+  if (!env.REGISTRY) return;
+  const rows = await listRecords(env, "channel:").catch((e) => {
+    // A thrown value of any kind: ?. reads undefined when it has no message
+    console.warn("registry refresh failed", (e as Error | undefined)?.message);
+    verifiedAt = 0; // the next read compares KV with AuthStore again
+    return null;
+  });
+  if (!rows) return;
+  verifiedAt = Date.now();
+  rowsCache = { rows: await putRegistry(env, rows), at: Date.now() };
 };
 const enabledCount = (rows: ChannelRow[]): number => rows.filter((r) => !r.value.pausedAt).length;
-// No room for another channel that is on: sign-up says 'full', and the /play/ search stops inviting streamers here.
-export const isFull = async (env: Env): Promise<boolean> =>
-  enabledCount(await listRecords(env, "channel:")) >= MAX_CHANNELS;
+// No room for another channel that is on: the /play/ search stops inviting streamers here (may lag a minute)...
+export const isFull = async (env: Env): Promise<boolean> => enabledCount(await registryRows(env)) >= MAX_CHANNELS;
+// ...while sign-up and turning a channel back on check AuthStore itself, so the cap holds.
+const fullNow = async (env: Env): Promise<boolean> => enabledCount(await listRecords(env, "channel:")) >= MAX_CHANNELS;
 const fail = (status: number, error: string, reason: string) => httpError(error, status, { reason });
 
 // The streamer check for a new sign-up, from the signed-in Helix user: why it needs the owner's approval, [] when it
@@ -135,7 +218,7 @@ export async function signUp(env: Env, user: TwitchUser, check = async (): Promi
     throw fail(403, "This channel name was set up by another Twitch account", "taken");
   if (existing?.review) throw fail(403, "This channel is waiting for the site owner to approve it", "review");
   if (existing) return login;
-  if (await isFull(env)) throw fail(403, "PixFray is full right now", "full");
+  if (await fullNow(env)) throw fail(403, "PixFray is full right now", "full");
   const reasons = await check();
   if (reasons.length) {
     const now = Date.now();
@@ -170,7 +253,7 @@ export async function setPaused(
   if (!rec) throw fail(404, login + " is not set up", "not_found");
   if (!paused && rec.pausedBy === "owner" && by !== "owner")
     throw fail(403, "The site owner turned PixFray off for this channel", "owner_off");
-  if (!paused && rec.pausedAt && (await isFull(env))) throw fail(403, "PixFray is full right now", "full");
+  if (!paused && rec.pausedAt && (await fullNow(env))) throw fail(403, "PixFray is full right now", "full");
   // turning it on approves a channel waiting for review
   const { pausedAt, pausedBy, review, ...rest } = rec;
   const next: ChannelRecord = paused

@@ -84,10 +84,12 @@ export async function addCatalog(url: string) {
     return false;
   }
 }
-// Custom characters can be uploaded while OBS is running; fetch the merged catalog again when one is missing.
-export async function loadArenaCatalog() {
+// Custom characters can be uploaded while OBS is running; fetch the merged catalog again when one is missing. A refetch
+// (fresh) skips the server's 10 s edge copy, which may predate the approval that made the id.
+export async function loadArenaCatalog(fresh = false) {
   lastCatalogFetch = Date.now();
-  await addCatalog(`/api/catalog/${encodeURIComponent(channel)}`); // on failure the bundled sprite set stays
+  // on failure the bundled sprite set stays
+  await addCatalog(`/api/catalog/${encodeURIComponent(channel)}${fresh ? "?fresh=1" : ""}`);
 }
 
 // Uploaded pets are PNGs served by /api/pets/<channel>/<id>; built-in pets are drawn in code (src/served/pets.ts).

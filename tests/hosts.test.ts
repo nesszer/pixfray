@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../server/worker.ts";
 import { hostChannel, siteOrigin, authOrigin, channelPageRedirect } from "../server/hosts.ts";
-import { PAGE_CSP } from "../server/security.ts";
+import { PAGE_CSP, START_CSP } from "../server/security.ts";
 import type { Env } from "../server/env.ts";
 import { asEnv } from "./fakes.ts";
 
@@ -25,6 +25,11 @@ function environment(): Env {
           if (options.method === "GET") return Response.json(entries.get(key) ?? null);
           entries.set(key, JSON.parse(options.body).value);
           return Response.json({ ok: true });
+        },
+        read: async (key: string) => entries.get(key) ?? null,
+        async write(key: string, value: unknown) {
+          entries.set(key, value);
+          return { ok: true };
         },
       }),
     },
@@ -84,7 +89,8 @@ test("pages keep their no-framing headers when they pass through the Worker", as
   ]) {
     const r = await get(url);
     assert.equal(r.headers.get("X-Frame-Options"), "DENY", url);
-    assert.equal(r.headers.get("Content-Security-Policy"), PAGE_CSP, url);
+    // /start adds the optional Turnstile check's origin (server/security.ts START_CSP)
+    assert.equal(r.headers.get("Content-Security-Policy"), url.includes("/start/") ? START_CSP : PAGE_CSP, url);
     assert.equal(r.headers.get("X-Robots-Tag"), null, url);
   }
   for (const site of ["https://staging.pixfray.xyz/", "https://test.chat.miolaf.xyz/?channel=miolafff"])
