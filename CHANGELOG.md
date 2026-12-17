@@ -12,6 +12,19 @@ Rules (checked by `tests/changelog.test.ts`):
   and behind-the-scenes work.
   0.1.0 to 0.7.1 were cut after the fact from git history.
 
+## 0.18.13 - 2026-12-18
+
+A chatter without a chosen character got `ids[random]`, so the stage often showed two of the same character or two
+recolours of one silhouette (pixel adventurers, npp people, goblins, samurai, skeletons, aliens) side by side.
+
+- New pure module `src/served/lookalikes.ts`: `LOOKALIKES` (9 recolour families, found by comparing first-frame
+  alpha masks cropped to their opaque box: members differ in at most 5% of opaque pixels, the next closest pair over
+  10%), `familyOf(id)` and `pickAvatar(ids, onStage, rand)` (a random id whose family has nobody on stage, else one not
+  on stage, else any).
+- `src/served/overlay-stage.ts` `spawn` uses `pickAvatar` against everyone on stage (`renderAvatar || avatar`) for the
+  random default only; a saved chat look still wins, and a saved fighter's `renderAvatar` is applied as before.
+- `tests/lookalikes.test.ts` checks the family list against `public/assets/characters.json` and the pick's fallbacks.
+
 ## 0.18.11 - 2026-12-18
 
 Elo is zero-sum: a ranked duel no longer makes a point when the rating change ends on exactly .5 (an odd `eloK` at

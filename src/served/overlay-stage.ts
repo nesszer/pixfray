@@ -3,6 +3,7 @@ import { channelName, parseCap, sanitizeColor } from "./text.ts";
 import { parseCosmeticSettings, warnOnce } from "./parse.ts";
 import type { ArenaChat, ArenaConfig, ArenaDuel, ArenaProfile, CosmeticField, CosmeticSettings } from "./parse.ts";
 import { ids, sprites } from "./overlay-sprites.ts";
+import { pickAvatar } from "./lookalikes.ts";
 
 const params = new URLSearchParams(location.search);
 export const demo = params.get("demo") === "1";
@@ -224,7 +225,14 @@ export function spawn(key: string, init: Partial<Player>) {
     lane: Math.random() * 28,
     y: 0,
     vy: 0,
-    avatar: saved.avatar && sprites.has(saved.avatar) ? saved.avatar : ids[Math.floor(Math.random() * ids.length)],
+    avatar:
+      saved.avatar && sprites.has(saved.avatar)
+        ? saved.avatar
+        : pickAvatar(
+            ids,
+            [...players.values()].map((q) => q.renderAvatar || q.avatar),
+            Math.random,
+          ),
     color: sanitizeColor(saved.color) || "#a78bfa",
     chatColor: null,
     lastJump: 0,
