@@ -12,6 +12,22 @@ Rules (checked by `tests/changelog.test.ts`):
   and behind-the-scenes work.
   0.1.0 to 0.7.1 were cut after the fact from git history.
 
+## 0.18.12 - 2026-12-18
+
+The overlay stops piling fighters on top of each other: spawns were a random x, nothing pushed overlapping fighters
+apart, fighters drew in roster order, and 50 fighters at size 60 need about 50 x 44 px, more than a 1920 px stage.
+
+- New pure module `src/served/crowd.ts`: `FIGHTER_SPACE` (0.75 of `size` per fighter), `stageFit(width, size)`,
+  `openSpot(xs, left, right, rand)` (the point farthest from everyone, walls count) and `separate(list, opts)` (one
+  frame of push-apart for same-lane-band pairs closer than `minGap`; fixed fighters never move).
+- `src/served/overlay-stage.ts`: `spawn` places newcomers with `openSpot`; `stageCap()` is the lower of `arena.cap`
+  and `stageFit(width, size)`; `makeRoom`, the snapshot fill (`overlay-sync.ts`) and the new `trimToCap()` (called
+  when the cap changes and from `resize()`) use it. `arena.cap` still means the link and channel limit.
+- `src/served/overlay-draw.ts`: `draw()` moves everyone first, runs `separate` on everyone not in a duel (duelists sit
+  out the push, their duel zones already clear bystanders; knocked-out and held fighters are fixed; `minGap` = size x `FIGHTER_SPACE`, band `LABEL_ROW`, step `min(1, dt x 6)`), then
+  draws back to front by lane. The debug status and `__arenaDebug().stageCap` show the stage cap.
+- `tests/crowd.test.ts` covers the three helpers.
+
 ## 0.18.11 - 2026-12-18
 
 Elo is zero-sum: a ranked duel no longer makes a point when the rating change ends on exactly .5 (an odd `eloK` at

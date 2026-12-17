@@ -23,11 +23,9 @@ import {
   debug,
   demo,
   droppedAt,
-  dropPlayer,
   duelFor,
   findPlayer,
   inReplay,
-  isFighter,
   meetPoints,
   openDuels,
   persist,
@@ -36,7 +34,9 @@ import {
   replays,
   settings,
   spawn,
+  stageCap,
   status,
+  trimToCap,
   urlCap,
 } from "./overlay-stage.ts";
 import type { Player } from "./overlay-stage.ts";
@@ -53,7 +53,7 @@ export function updateStatus(detail = "") {
     status.hidden = true;
     return;
   }
-  const chatStatus = `${channel} · ${arena.connection} · ${players.size}/${arena.cap} characters`;
+  const chatStatus = `${channel} · ${arena.connection} · ${players.size}/${stageCap()} characters`;
   const chatOnline = arenaDemo || (arena.chat?.connected === true && ["connected", "live"].includes(arena.transport));
   const chatAge =
     Number(arena.chat?.lastSeen) > 0
@@ -203,9 +203,7 @@ export function acceptArenaSnapshot(snapshot: ArenaSnapshot, metadata: { revisio
   const wanted = effectiveCap(urlCap, arena.config.maxOnStream); // the lower of the link's ?cap= and the channel setting
   if (wanted !== arena.cap) {
     arena.cap = wanted;
-    // A lower limit sends the longest-quiet chatters off first; fighters (open duel or replay) stay.
-    const quiet = [...players.values()].filter((p) => !isFighter(p)).sort((a, b) => a.lastSeen - b.lastSeen);
-    while (players.size > arena.cap && quiet.length) dropPlayer(quiet.shift()!); // the loop checks quiet.length
+    trimToCap(); // a lower limit sends the longest-quiet chatters off first; fighters (open duel or replay) stay
   }
   if (snapshot.build) {
     if (!build.first) build.first = build.last = snapshot.build;
@@ -254,7 +252,7 @@ export function acceptArenaSnapshot(snapshot: ArenaSnapshot, metadata: { revisio
   }
   candidates.sort((a, b) => b.seen - a.seen);
   for (const { userId, profile, key } of candidates) {
-    if (players.size >= arena.cap) break;
+    if (players.size >= stageCap()) break;
     droppedAt.delete(userId);
     const label = clipName(profile.displayName || key);
     spawn(key, { userId, fromArena: true, label, chatLabel: label, lastSeen: activity(profile) });

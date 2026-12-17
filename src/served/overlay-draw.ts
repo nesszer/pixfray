@@ -46,6 +46,7 @@ import {
 import { barWidthOf, duelQueues, liveAnnouncements } from "./overlay-duels.ts";
 import { duelZones, LABEL_ROW, moveFighter } from "./overlay-move.ts";
 import { updateStatus } from "./overlay-sync.ts";
+import { FIGHTER_SPACE, separate } from "./crowd.ts";
 
 type Box = { lo: number; hi: number; top: number; bottom: number };
 type Label = { text: string; color: string; x: number; y: number; w: number; rank: number; title: string };
@@ -287,9 +288,25 @@ function draw(now: number) {
   trail.draw(ctx, clock); // behind every fighter
   drawLootBack(clock);
   const zones = duelZones();
+  // Everyone moves first; then fighters standing inside a same-band neighbour drift apart, and the stage draws back to
+  // front: a bigger lane stands higher, so further back. Duelists sit out the push entirely (their duel zone already
+  // walks bystanders clear); knocked-out and held fighters stay put but still push their neighbours.
+  type Entry = { p: Player; duel: ArenaDuel | null; moving: boolean; x: number; lane: number; fixed: boolean };
+  const crowd: Entry[] = [];
+  const free: Entry[] = [];
   for (const p of players.values()) {
     const duel = duelFor(p);
     const moving = moveFighter(p, duel, clock, dt, zones);
+    const entry = { p, duel, moving, x: p.x, lane: p.lane, fixed: p.koUntil > clock || p.holdUntil > clock };
+    crowd.push(entry);
+    if (!duel) free.push(entry);
+  }
+  const left = Math.min(size / 2, width / 2);
+  const right = Math.max(left, width - size / 2);
+  separate(free, { minGap: size * FIGHTER_SPACE, band: LABEL_ROW, step: Math.min(1, dt * 6), left, right });
+  crowd.sort((a, b) => b.lane - a.lane);
+  for (const { p, duel, moving, x } of crowd) {
+    p.x = x;
     const y = height - FLOOR - p.lane + p.y;
     const grow = duel?.status === "active" || p.bigUntil > clock ? DUEL_GROW : 1;
     p.grow = (p.grow || 1) + (grow - (p.grow || 1)) * Math.min(1, dt * 6);

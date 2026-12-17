@@ -30,6 +30,7 @@ type ArenaDebug = {
   announce: string;
   build: string;
   cap: number;
+  stageCap: number;
   staleBuild: boolean;
   players: ArenaRow[];
   duels: ArenaRow[];
@@ -316,6 +317,7 @@ try {
   assert.equal(live.announce, "top", "the channel setting in the snapshot turns the banner on without a new link");
   assert.equal(live.build, "build-1");
   assert.equal(live.cap, 8, "the lower of ?cap=8 in the link and the channel limit (15) applies");
+  assert.equal(live.stageCap, 8, "a 1280 px stage at size 64 fits 26 side by side, so the cap of 8 holds");
   assert.equal(live.staleBuild, false, "the first build seen is the one this page runs");
 
   await sendIrc(page, [
