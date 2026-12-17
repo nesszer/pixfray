@@ -19,8 +19,8 @@ before relying on memory. Don't guess commands, flags or file locations: they ar
 | Smoke test | `bun run test` (needs the dev server) |
 | Everything | `bun run test:all` (unit, builds, workerd upload, browser tests, local e2e duel) |
 | Staging check | `bun run test:staging` (no browser, fake chat only) |
-| Deploy to staging | `bunx cf deploy --mode test --secrets-file ~/.pixfray/secrets.test.json` |
-| Deploy to production | `bunx cf deploy --secrets-file ~/.pixfray/secrets.json` |
+| Deploy to staging | `bunx cf deploy --mode test` (keeps the Worker's secrets) |
+| Deploy to production | `bunx cf deploy` (same) |
 
 It is not wrangler: never `wrangler deploy` or `--env`.
 
@@ -30,9 +30,10 @@ It is not wrangler: never `wrangler deploy` or `--env`.
   owner's explicit go for that specific change; an earlier approval doesn't carry over.
 - **Changes land by pull request.** Push a branch and open a PR to `main`; CI and CodeRabbit review it. Fix or
   answer every finding, then squash-merge (docs/DEVELOPMENT.md).
-- **Secrets stay out of the repo.** Deploy secrets live in `~/.pixfray/secrets.json` (production) and
-  `~/.pixfray/secrets.test.json` (the same plus `DEV_TOOLS_TOKEN`; `cf deploy` uploads every key). Never copy them into
-  `.dev.vars`, a test, a doc, a commit or command output. `.gitleaks.toml` allowlists only `.dev.vars`.
+- **Secrets stay out of the repo.** Each Worker already holds its secrets; `cf deploy` without `--secrets-file`
+  keeps them. `~/.pixfray/secrets.test.json` holds only `DEV_TOOLS_TOKEN`, read by `scripts/devtools.ts` and
+  `bun run test:staging`. Never copy a secret into `.dev.vars`, a test, a doc, a commit or command output.
+  `.gitleaks.toml` allowlists only `.dev.vars`.
 - **Cloudflare Free only:** SQLite Durable Objects, no paid products.
 - **`site.config.js` is the only place** for the owner, built-in channels, domains, Worker names and the bot account.
   Never hard-code a channel, login or domain anywhere else.

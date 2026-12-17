@@ -47,6 +47,9 @@ bunx cf deploy --mode test --secrets-file ~/.pixfray/secrets.test.json
 Check the test site, then deploy production with the same command without `--mode test`. The hosts
 in `origins` and `channelDomains` must be zones on your Cloudflare account.
 
+Once a Worker holds its secrets, later deploys can leave out `--secrets-file`: `bunx cf deploy --mode test` and
+`bunx cf deploy` keep the secrets already set. Pass a file again only to add or change a secret.
+
 The first deploy of each Worker also creates its D1 database for the daily backups,
 `<worker name>-backups`, and the 09:00 UTC cron that fills it. The Free plan allows 10 D1 databases
 and 5 cron triggers per account.

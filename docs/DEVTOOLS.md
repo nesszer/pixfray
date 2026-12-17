@@ -36,10 +36,10 @@ below); a check that needs real Twitch chat is typed by hand.
   `postcss.config.{js,mjs,cjs,ts,mts,cts}`, `.postcssrc`, `.postcssrc.{json,yaml,yml,js,cjs,mjs,ts,cts,mts}`,
   `wrangler.{json,jsonc,toml}`, `tsconfig.json`, `tsconfig.<name>.json`, `types/`, `scripts/`): `code/save`
   returns 403 `build_file`, reading them still works.
-- The token lives in `~/.pixfray/secrets.test.json` (outside the repo) next to the Twitch app credentials, so the
-  normal test deploy uploads it:
-  `bunx cf deploy --mode test --secrets-file ~/.pixfray/secrets.test.json`. `cf deploy` uploads every key in the secrets file, so the production file
-  (`~/.pixfray/secrets.json`) must not hold it.
+- The test Worker already holds the token as a secret, and a deploy without `--secrets-file`
+  (`bunx cf deploy --mode test`) keeps it. `~/.pixfray/secrets.test.json` (outside the repo) holds only
+  `DEV_TOOLS_TOKEN`, which `scripts/devtools.ts` and `bun run test:staging` read. A deploy given a secrets file uploads
+  every key in it, so never pass the token in a production deploy.
 - Fake chat lines never reach Twitch: the reply comes back in the JSON, and the room posts nothing on its own for them
   (see Fake chat below).
 
