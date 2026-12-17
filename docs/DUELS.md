@@ -115,6 +115,8 @@ The duel is rolled at once, the moment the challenge is accepted.
 
 - Mods tune every number in the balance editor on the mod controls page. Every change is versioned
   and can be undone.
+- A duel keeps the rules it started with. A change to "Idle duel cancelled after" (or HP, cooldowns, respawn and
+  rematch wait) applies from the next duel; a fight already on stage keeps its own countdown on the mod page.
 - Mods reset one pair's ranked duels for this stream with `!resetpair @name @name` in chat or
   "Reset pair count" on the mod page.
 - Mods review viewer sprites with `!charac` (who is waiting) and `!charac approve|reject|remove @name`
