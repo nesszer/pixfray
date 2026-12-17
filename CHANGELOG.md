@@ -12,6 +12,17 @@ Rules (checked by `tests/changelog.test.ts`):
   and behind-the-scenes work.
   0.1.0 to 0.7.1 were cut after the fact from git history.
 
+## 0.18.3 - 2026-12-17
+
+Fix: an HP duel's idle timeout no longer changes under it when a mod edits `inactivityMs` mid-fight.
+
+- `server/game.ts` `duelInactivityMs`: the duel's start rules (`duel.rules.inactivityMs`), else the channel config.
+  `expireState` cancels on it and `alarmDue` in `server/channel.ts` wakes on it. Before, the cancel read the current
+  config: raising the timeout made the alarm fire at the old deadline, cancel nothing, and re-arm 1 ms out until the new
+  one passed (back-to-back Durable Object alarms and log lines for up to 10 minutes); lowering it left the duel open.
+- `src/admin/arena.ts`: the mod page's countdown uses the same value.
+- Tests in `tests/game.test.ts` and `tests/channel.test.ts`; `docs/CONTRACTS.md` §6.
+
 ## 0.18.0 - 2026-11-29
 
 Fight the PixFray bot: `!fight @<bot login>` starts an instant, unrated duel against the bot in chat.

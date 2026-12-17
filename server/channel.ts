@@ -1,6 +1,13 @@
 import { DurableObject } from "cloudflare:workers";
 import site from "../site.config.js";
-import { createInitialState, hiddenResults, normalizeGameState, reduceGame, shownProfile } from "./game.ts";
+import {
+  createInitialState,
+  duelInactivityMs,
+  hiddenResults,
+  normalizeGameState,
+  reduceGame,
+  shownProfile,
+} from "./game.ts";
 import { ensureUploadSchema } from "./uploads.ts";
 import { ensureRankLogSchema } from "./ranklog.ts";
 import { ensureDeveloperSchema, logRoomError, logRoomEvent } from "./developer.ts";
@@ -714,7 +721,7 @@ export class ChannelRoom extends DurableObject<Env> {
       if (duel.status === "pending") due.push({ at: duel.expiresAt + 1, why: "challenge_expiry" });
       else if (duel.status === "active" && duel.lastActionAt !== undefined)
         due.push({
-          at: duel.lastActionAt + (duel.rules?.inactivityMs || state.config.inactivityMs) + 1,
+          at: duel.lastActionAt + duelInactivityMs(state, duel) + 1,
           why: "duel_inactivity",
         });
     }
