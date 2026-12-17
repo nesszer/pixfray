@@ -27,11 +27,17 @@ apart, fighters drew in roster order, and 50 fighters at size 60 need about 50 x
   out the push, their duel zones already clear bystanders; knocked-out and held fighters are fixed; `minGap` = size x `FIGHTER_SPACE`, band `LABEL_ROW`, step `min(1, dt x 6)`), then
   draws back to front by lane. The debug status and `__arenaDebug().stageCap` show the stage cap.
 - `crowd.ts` `blocked(p, others, size, band)` is `moveFighter`'s turn rule: it now counts knocked-out neighbours and
-  turns at the larger of the nameplate distance and `size x FIGHTER_SPACE`, plus 12 px, so the push-apart never holds
-  a walker in place walking into a neighbour.
+  turns at the larger of the nameplate distance and `size x FIGHTER_SPACE`, plus 12 px, so the push-apart doesn't
+  hold a lone pair of walkers in place.
+- `crowd.ts` `stillWalking(p, step, dt)`: after `separate`, `draw()` keeps a free fighter's walk cycle (and trail)
+  only while its real speed, push included and smoothed over about 0.25 s (`Player.pace`), is at least half its walk
+  speed. `moveFighter`'s answer came before the push, so on a stage full at the cap (42 at 1920 px, size 60) a
+  boxed-in walker walked on the spot for up to 25 s; now it stands. It can still stand that long: a full stage has no
+  slack (`tests/crowd.test.ts` keeps that as a todo test).
 - `trimToCap()` drops with `dropPlayer(p, false)`, outside `droppedAt`, so chatters a narrower window or a lower
   limit sent off come back with the next snapshot once the stage holds more.
-- `tests/crowd.test.ts` covers the helpers and runs `blocked` and `separate` together; `tests/arena-browser.ts`
+- `tests/crowd.test.ts` covers the helpers and runs `blocked`, `separate` and `stillWalking` together, also on a
+  42-fighter stage; `tests/arena-browser.ts`
   checks that co-spawned fighters stand apart and that a 150 px window holds 3, then 4 again after widening.
 
 ## 0.18.11 - 2026-12-18

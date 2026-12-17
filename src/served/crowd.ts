@@ -43,6 +43,16 @@ export function blocked(p: Walker, others: Iterable<Walker>, size: number, band:
   return false;
 }
 
+export type Pacer = { speed: number; pace?: number };
+// After separate(): whether a walker still reads as walking. `step` is how far it really went this frame, push
+// included; `pace` keeps that speed (px/s) smoothed over about a quarter second, so a walker the push holds in place,
+// or rocks back and forth on the spot, draws standing instead of playing its walk cycle. Walking means at least half
+// its own walk speed.
+export function stillWalking(p: Pacer, step: number, dt: number) {
+  if (dt > 0) p.pace = (p.pace || 0) + (step / dt - (p.pace || 0)) * Math.min(1, dt * 4);
+  return Math.abs(p.pace || 0) >= p.speed / 2;
+}
+
 export type Spaced = { x: number; lane: number; fixed: boolean };
 export type SpaceOptions = { minGap: number; band: number; step: number; left: number; right: number };
 // One frame of push-apart, in place: two fighters closer than minGap whose lanes differ by less than band step apart

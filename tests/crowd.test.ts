@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { FIGHTER_SPACE, blocked, openSpot, separate, stageFit } from "../src/served/crowd.ts";
-import type { Spaced, Walker } from "../src/served/crowd.ts";
+import { FIGHTER_SPACE, blocked, openSpot, separate, stageFit, stillWalking } from "../src/served/crowd.ts";
+import type { Pacer, Spaced, Walker } from "../src/served/crowd.ts";
 
 test("stageFit: fighters that fit side by side at this size, at least one", () => {
   assert.equal(FIGHTER_SPACE, 0.75);
@@ -175,3 +175,97 @@ test("blocked: turns for a same-band neighbour ahead, knocked out or not, within
   assert.ok(blocked(me, [{ x: 600, lane: 10, direction: 1, labelWidth: 200 }], 60, 20), "a wide nameplate");
   assert.ok(!blocked(me, [{ x: 600, lane: 10, direction: 1, labelWidth: 20 }], 60, 20), "far enough");
 });
+
+// A stage full at its cap: stageFit(1920, 60) = 42 fighters spread evenly, spawned like spawn() (lanes 0-28, speeds
+// 14-34, nameplates 40-120 px) from a seeded random, run through the draw loop's frame for 30 s at 30 fps: blocked()
+// turns, walk, walls, separate(), then stillWalking() decides what draws. A walker counts as held on a frame when its x
+// stayed within 2 px over the last 0.5 s. Returns, in frames, the longest held stretch and the held frames drawn with
+// the walk cycle under `walks` (the draw loop's rule by default).
+type Packed = Walker & Spaced & Pacer & { turnedAt: number };
+function fullStage(seed: number, walks = (p: Packed, step: number, dt: number) => stillWalking(p, step, dt)) {
+  const size = 60,
+    n = stageFit(1920, size),
+    fps = 30,
+    dt = 1 / fps,
+    band = 20,
+    left = size / 2,
+    right = 1920 - size / 2,
+    window = fps / 2;
+  const rand = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const list: Packed[] = Array.from({ length: n }, (_, i) => ({
+    x: left + ((i + 0.5) / n) * (right - left),
+    lane: rand() * 28,
+    direction: rand() < 0.5 ? -1 : 1,
+    labelWidth: 40 + rand() * 80,
+    speed: 14 + rand() * 20,
+    turnedAt: -1e9,
+    fixed: false,
+  }));
+  const seen = list.map(() => [] as number[]),
+    run = list.map(() => 0);
+  let held = 0,
+    walkingHeld = 0;
+  for (let f = 1; f <= 30 * fps; f++) {
+    const clock = f * dt * 1000,
+      from = list.map((p) => p.x);
+    for (const p of list) {
+      if (clock - p.turnedAt > 1500 && blocked(p, list, size, band)) {
+        p.direction = -p.direction;
+        p.turnedAt = clock;
+      }
+      p.x += p.speed * p.direction * dt;
+      if (p.x < left) [p.x, p.direction] = [left, 1];
+      if (p.x > right) [p.x, p.direction] = [right, -1];
+    }
+    separate(list, { minGap: size * FIGHTER_SPACE, band, step: Math.min(1, dt * 6), left, right });
+    list.forEach((p, i) => {
+      const walking = walks(p, p.x - (from[i] ?? 0), dt),
+        xs = seen[i] ?? [];
+      xs.push(p.x);
+      if (xs.length > window) xs.shift();
+      const still = xs.length === window && Math.max(...xs) - Math.min(...xs) < 2;
+      run[i] = still ? (run[i] ?? 0) + 1 : 0;
+      held = Math.max(held, run[i] ?? 0);
+      if (still && walking) walkingHeld++;
+    });
+  }
+  return { held, walkingHeld };
+}
+
+test("full stage at the cap: a walker the crowd holds in place draws standing, never walking on the spot", () => {
+  let held = 0;
+  for (const seed of [1, 2, 3, 4, 5]) {
+    const run = fullStage(seed);
+    held = Math.max(held, run.held);
+    assert.equal(run.walkingHeld, 0, `seed ${seed}: ${run.walkingHeld} held frames drew the walk cycle`);
+  }
+  // the case is real: moveFighter's own answer (always walking for a free walker) plays the walk cycle while held
+  assert.ok(held > 0, "the packed stage holds someone in place");
+  assert.ok(fullStage(4, () => true).walkingHeld > 0, "the old rule walks on the spot");
+});
+
+test("stillWalking: walks at its speed, stands when pushed back to where it was, follows a real push", () => {
+  const p: Pacer = { speed: 20 };
+  for (let i = 0; i < 30; i++) stillWalking(p, 20 / 30, 1 / 30);
+  assert.ok(stillWalking(p, 20 / 30, 1 / 30), "walking freely");
+  for (let i = 0; i < 15; i++) stillWalking(p, 0, 1 / 30);
+  assert.ok(!stillWalking(p, 0, 1 / 30), "held in place for half a second: standing");
+  assert.equal(stillWalking({ speed: 20 }, 0, 0), false, "a zero-length first frame keeps it standing");
+  const q: Pacer = { speed: 20 };
+  for (let i = 0; i < 30; i++) stillWalking(q, i % 2 ? 1 : -1, 1 / 30);
+  assert.ok(!stillWalking(q, 1, 1 / 30), "rocking 1 px a frame on the spot reads as standing");
+  assert.ok(!stillWalking(q, -1, 1 / 30), "both ways");
+});
+
+// Known limit (todo, reported to the owner): at the cap the stage has no slack (42 x 45 px > the 1860 px between the
+// walls), so a walker boxed in on both sides can stand for seconds (up to 6.1 s on these seeds, 25 s on the
+// review's repro). Bound: the 1.5 s turn cooldown plus the 0.5 s held
+// window, 2 s.
+test(
+  "full stage at the cap: nobody is held in place over 2 s",
+  { todo: "boxed-in walkers still stand for seconds" },
+  () => {
+    const held = [1, 2, 3, 4, 5].map((seed) => fullStage(seed).held / 30);
+    assert.ok(Math.max(...held) <= 2, `held in place up to ${held.map((s) => s.toFixed(1)).join(", ")} s by seed`);
+  },
+);

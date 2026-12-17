@@ -127,7 +127,8 @@ The same answers are under "If something doesn't work" at the bottom of Stream s
 - **The mod page says "Couldn't load the arena":** the controls stay hidden until the arena loads.
   Click **Try again** in a minute.
 - **Fighters crowd the stage:** fighters walk on at the most open spot, step apart when they
-  stand inside each other and turn around before walking into a neighbour. A full stage keeps the
+  stand inside each other and turn around before walking into a neighbour. On a full stage a
+  fighter boxed in by its neighbours stands still until there is room. A full stage keeps the
   most recent chatters. A chatter sent off to make room for a newer one comes back when they chat
   again. Chatters who don't fit yet, or who left because the window got narrower or the limit
   dropped, walk on once there is room (with `arena=1`). The stage holds about 42 fighters at
