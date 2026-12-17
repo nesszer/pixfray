@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
 import worker from "../server/worker.ts";
 import { hit, WRITE_LIMIT } from "../server/ratelimit.ts";
-import { secure, PAGE_CSP, OVERLAY_CSP, API_CSP, HSTS } from "../server/security.ts";
+import { secure, PAGE_CSP, START_CSP, OVERLAY_CSP, API_CSP, HSTS } from "../server/security.ts";
 import { forgetChannel } from "../server/channels.ts";
 import { asEnv, must, type Loose } from "./fakes.ts";
 import { ORIGIN, OWNER, VIEWER, SECRETS, namespace, sqliteAuth, signIn, req, call, status } from "./worker-fakes.ts";
@@ -111,8 +111,9 @@ test("public/_headers repeats the Worker policies for pages assets serve without
     const i = line.indexOf(":");
     rules[at][line.slice(0, i).trim().toLowerCase()] = line.slice(i + 1).trim();
   }
-  for (const path of ["/", "/admin/*", "/start/*", "/play/*", "/changelog/*", "/privacy/*"])
+  for (const path of ["/", "/admin/*", "/play/*", "/changelog/*", "/privacy/*"])
     assert.equal(rules[path]["content-security-policy"], PAGE_CSP, path);
+  assert.equal(rules["/start/*"]["content-security-policy"], START_CSP, "/start/* allows Turnstile");
   assert.equal(rules["/overlay*"]["content-security-policy"], OVERLAY_CSP);
   const overlay = rules["/overlay*"]["cache-control"],
     bundles = rules["/assets/build/*"]["cache-control"];
@@ -121,12 +122,60 @@ test("public/_headers repeats the Worker policies for pages assets serve without
   assert.equal(rules["/*"]["strict-transport-security"], HSTS);
 });
 
+test("public/_headers gives sprites and the character list lifetimes, and only one Cache-Control rule matches a path", () => {
+  const rules: { path: string; cache: string }[] = [];
+  let at = "";
+  for (const line of readFileSync(new NodeURL("../public/_headers", import.meta.url), "utf8").split(/\r?\n/)) {
+    if (!line.trim() || line.startsWith("#")) continue;
+    if (!/^\s/.test(line)) at = line.trim();
+    else if (/^\s*cache-control:/i.test(line))
+      rules.push({ path: at, cache: line.slice(line.indexOf(":") + 1).trim() });
+  }
+  // The static assets rules engine's matcher: regex characters escaped, * any run, :name one path segment.
+  const matcher = (rule: string) =>
+    new RegExp(
+      "^" +
+        rule
+          .replace(/[-/\\^$*+?.()|[\]{}]/g, "\\$&")
+          .replace(/\\\*/g, ".*")
+          .replace(/:([A-Za-z]\w*)/g, "[^/]+") +
+        "$",
+    );
+  const cacheOf = (path: string) => {
+    const hits = rules.filter((r) => matcher(r.path).test(path));
+    assert.ok(hits.length <= 1, path + " matches " + hits.map((r) => r.path).join(" and "));
+    return hits[0]?.cache;
+  };
+  assert.equal(cacheOf("/assets/knight.png"), "public, max-age=86400, stale-while-revalidate=604800");
+  assert.equal(cacheOf("/assets/characters.json"), "public, max-age=300, stale-while-revalidate=86400");
+  assert.equal(cacheOf("/assets/build/logo-abc123.png"), "public, max-age=31536000, immutable");
+  assert.equal(cacheOf("/assets/build/overlay-abc123.js"), "public, max-age=31536000, immutable");
+  assert.equal(cacheOf("/overlay.html"), "public, max-age=0, must-revalidate, no-transform");
+});
+
+test("/start alone may load Turnstile: its script and frame from challenges.cloudflare.com", () => {
+  const turnstile = "https://challenges.cloudflare.com";
+  assert.match(
+    START_CSP,
+    /(^|; )script-src 'self' https:\/\/static\.cloudflareinsights\.com https:\/\/challenges\.cloudflare\.com(;|$)/,
+  );
+  assert.match(
+    START_CSP,
+    /(^|; )frame-src 'self' https:\/\/challenges\.cloudflare\.com(;|$)/,
+    "and the same-origin overlay demo",
+  );
+  assert.equal(START_CSP.replace(" " + turnstile, "").replace("; frame-src 'self' " + turnstile, ""), PAGE_CSP);
+  for (const csp of [PAGE_CSP, OVERLAY_CSP, API_CSP]) assert.doesNotMatch(csp, /challenges\.cloudflare\.com/);
+  assert.doesNotMatch(START_CSP, /script-src[^;]*('unsafe-inline'|'unsafe-eval'|'wasm-unsafe-eval'|sha256-|nonce-)/);
+});
+
 test("HSTS goes on every https response, a locked-down CSP on /api and /auth, the page CSP on pages", async () => {
   const { env } = environment();
   assert.equal(HSTS, "max-age=31536000; includeSubDomains");
   // [request, status (0: not checked), CSP ("": not checked), HSTS]
   const cases: [Request, number, string, string | null][] = [
     [req("/"), 0, PAGE_CSP, HSTS],
+    [req("/start/"), 0, START_CSP, HSTS],
     [req("/api/session"), 200, API_CSP, HSTS],
     [req("/api/nope"), 404, API_CSP, HSTS], // errors too
     [req("/auth/login?channel=nesszerra"), 0, API_CSP, HSTS], // redirects too

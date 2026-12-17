@@ -4603,6 +4603,11 @@ body:has(.hero-card.has-3d) .page .caveat {
 .hero-grid .signup-card #signup-text {
   color: var(--text-2);
 }
+/* the optional Turnstile check (src/start.ts): its space is held at the widget's fixed 65px height, so the sign-in
+   button doesn't jump down when it loads */
+.signup-check {
+  min-height: 65px;
+}
 /* /start phones: the scene is a strip pinned along the top, with its caption, and the steps scroll by beneath it */
 @media (max-width: 960px) {
   .story-stage figcaption {

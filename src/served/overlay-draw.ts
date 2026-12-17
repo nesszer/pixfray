@@ -9,7 +9,8 @@ import {
   WIN_EFFECT_MS,
 } from "./cosmetics.ts";
 import { drawHat } from "./hats.ts";
-import { drawLootBack, drawLootFront } from "./overlay-loot.ts";
+import { drawLootBack, drawLootFront, lootShowing } from "./overlay-loot.ts";
+import { createDrawLoop, sceneIdle, setFont, textWidth } from "./overlay-frame.ts";
 import { drawPet } from "./pets.ts";
 import { dot } from "./pixels.ts";
 import { parseDemoMessage, warnOnce } from "./parse.ts";
@@ -23,6 +24,7 @@ import {
   duelFor,
   FLOOR,
   height,
+  onWake,
   players,
   replayRatings,
   size,
@@ -35,12 +37,13 @@ import {
   drawEffects,
   drawImpacts,
   drawParticles,
+  effectCount,
   outlined,
   push,
   pushZoom,
   shakeOffset,
 } from "./overlay-fx.ts";
-import { barWidthOf, liveAnnouncements } from "./overlay-duels.ts";
+import { barWidthOf, duelQueues, liveAnnouncements } from "./overlay-duels.ts";
 import { duelZones, LABEL_ROW, moveFighter } from "./overlay-move.ts";
 import { updateStatus } from "./overlay-sync.ts";
 
@@ -49,7 +52,11 @@ type Label = { text: string; color: string; x: number; y: number; w: number; ran
 type Bubble = { text: string; x: number; top: number; w: number; until: number };
 
 const TITLE_ROW = 16,
-  BUBBLE_H = 25;
+  BUBBLE_H = 25,
+  IDLE_CHECK_MS = 250; // how often a stopped loop looks for anything that should start it again
+const NAME_FONT = "bold 20px system-ui, sans-serif",
+  SMALL_FONT = "bold 14px system-ui, sans-serif",
+  ANNOUNCE_FONT = "700 24px system-ui, sans-serif";
 const trail = createTrail(); // walking trails, in screen space
 let lastFrame = performance.now(),
   lastCleanup = 0;
@@ -96,11 +103,11 @@ function drawAnnouncement() {
   if (!lines.length || arena.announce === "off") return;
   const above = height - FLOOR - 28 - size * DUEL_GROW - 150 - 64; // clear of the win effects and the fighters
   ctx.save();
-  ctx.font = "700 24px system-ui, sans-serif";
+  setFont(ctx, ANNOUNCE_FONT);
   ctx.textAlign = "center";
   lines.forEach((line, i) => {
     const top = arena.announce === "bottom" ? Math.max(8, above - (lines.length - 1 - i) * 56) : 26 + i * 56;
-    const boxWidth = Math.min(width - 24, Math.max(260, ctx.measureText(line.text).width + 40));
+    const boxWidth = Math.min(width - 24, Math.max(260, textWidth(ctx, ANNOUNCE_FONT, line.text) + 40));
     const left = (width - boxWidth) / 2;
     ctx.fillStyle = "rgba(12,16,25,.82)";
     ctx.fillRect(left, top, boxWidth, 48);
@@ -140,7 +147,7 @@ const overlaps = (a: Box, b: Box) => a.lo < b.hi && a.hi > b.lo && a.top < b.bot
 function drawLabels(labels: Label[], bubbles: Bubble[], bars: Box[]) {
   ctx.save();
   ctx.textAlign = "center";
-  ctx.font = "bold 20px system-ui, sans-serif";
+  setFont(ctx, NAME_FONT);
   ctx.lineWidth = 4;
   ctx.strokeStyle = "rgba(0,0,0,.85)";
   const placed: Box[] = [];
@@ -158,15 +165,15 @@ function drawLabels(labels: Label[], bubbles: Bubble[], bars: Box[]) {
     ctx.fillStyle = l.color;
     outlined(l.text, x, l.y);
     if (l.title) {
-      ctx.font = "bold 14px system-ui, sans-serif";
+      setFont(ctx, SMALL_FONT);
       ctx.lineWidth = 3;
       ctx.fillStyle = "#fde68a";
       outlined(l.title, x, l.y + TITLE_ROW);
-      ctx.font = "bold 20px system-ui, sans-serif";
+      setFont(ctx, NAME_FONT);
       ctx.lineWidth = 4;
     }
   }
-  ctx.font = "bold 14px system-ui, sans-serif";
+  setFont(ctx, SMALL_FONT);
   const stacked = [...bars];
   for (const b of bubbles.sort((a, c) => a.until - c.until)) {
     const x = Math.max(b.w / 2, Math.min(width - b.w / 2, b.x));
@@ -252,10 +259,7 @@ function drawFighter(p: Player, y: number, s: number, clock: number, now: number
 }
 
 function draw(now: number) {
-  if (demoPaused) {
-    drawing = false;
-    return;
-  }
+  if (demoPaused) return loop.stop();
   if (demo && now - lastFrame < 30) {
     requestAnimationFrame(draw);
     return;
@@ -299,11 +303,10 @@ function draw(now: number) {
       const half = barWidthOf(s) / 2 + 4; // the bar and its "hp/max" text: bubbles stay clear
       bars.push({ lo: p.x - half, hi: p.x + half, top: y - s - 40, bottom: y - s - 8 });
     }
-    ctx.font = "bold 20px system-ui, sans-serif";
     const shownElo = replayRatings(p.userId)?.before ?? p.arenaProfile?.elo;
     const ranked = p.arenaProfile?.registered;
     const text = ranked && Number.isFinite(Number(shownElo)) ? `${p.label} · ${Math.round(Number(shownElo))}` : p.label;
-    p.labelWidth = ctx.measureText(text).width;
+    p.labelWidth = textWidth(ctx, NAME_FONT, text); // measured once per text, not every frame
     const title = ranked ? TITLES[p.title] || "" : "";
     labels.push({
       text,
@@ -317,12 +320,11 @@ function draw(now: number) {
     if (p.winFx && clock - p.winFx.start < WIN_EFFECT_MS) wins.push({ fx: p.winFx, x: p.x, y, s });
     else p.winFx = null;
     if (p.text && clock < p.bubbleUntil && !health) {
-      ctx.font = "bold 14px system-ui, sans-serif";
       if (p.shortFor !== p.text) {
         p.shortFor = p.text;
         p.short = truncateText(p.text, 38, "…"); // cut once per message, by whole characters
       }
-      const w = Math.min(width, ctx.measureText(p.short).width + 16);
+      const w = Math.min(width, textWidth(ctx, SMALL_FONT, p.short) + 16);
       bubbles.push({ text: p.short, x: p.x, top: y - s - 33, w, until: p.bubbleUntil });
     }
   }
@@ -334,13 +336,42 @@ function draw(now: number) {
   drawBanners(clock);
   ctx.restore();
   drawAnnouncement();
-  requestAnimationFrame(draw);
+  // An empty, still stage stops asking for frames (the canvas stays as cleared); wake() or the idle check restarts it.
+  loop.next();
 }
+
+const scene = () => ({
+  demo,
+  fighters: players.size,
+  trail: trail.size,
+  effects: effectCount(),
+  announcements: arena.announce === "off" ? 0 : liveAnnouncements().length,
+  queued: duelQueues.size,
+  loot: lootShowing(),
+  push: push !== null,
+});
 
 // The demo embedded on the site (?demo=1) draws at 30 fps and stops while its page scrolls it out of view (the page
 // posts { demoPaused }); the overlay on stream keeps the full frame rate.
-let demoPaused = false,
-  drawing = true;
+let demoPaused = false;
+// Stops on an idle stage (overlay-frame.ts). The idle check is the backstop: anything that came on stage without a
+// wake() (a timer in a module, say) starts it within IDLE_CHECK_MS.
+const loop = createDrawLoop({
+  draw,
+  idle: () => !demo && sceneIdle(scene()),
+  paused: () => demoPaused,
+  frame: (next) => requestAnimationFrame(next),
+  later: (check, ms) => setTimeout(check, ms),
+  cancel: (timer) => clearTimeout(timer),
+  onWake: () => (lastFrame = performance.now()),
+  onIdleCheck: () => {
+    if (Date.now() - lastCleanup <= 1000) return;
+    lastCleanup = Date.now();
+    updateStatus();
+  },
+  checkMs: IDLE_CHECK_MS,
+});
+const wake = loop.wake;
 export function startDrawing() {
   if (demo)
     addEventListener("message", (e) => {
@@ -349,11 +380,8 @@ export function startDrawing() {
       if (!message) return; // not the demo's message (an extension's, say)
       if (!message.ok) return warnOnce("a demo message", message.error);
       demoPaused = message.value.demoPaused;
-      if (!demoPaused && !drawing) {
-        drawing = true;
-        lastFrame = performance.now();
-        requestAnimationFrame(draw);
-      }
+      if (!demoPaused) wake();
     });
+  onWake(wake);
   requestAnimationFrame(draw);
 }
