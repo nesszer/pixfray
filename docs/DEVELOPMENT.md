@@ -51,6 +51,9 @@ workflow runs it before uploading a version.
   critical one. When the fix sits behind a dependency that pins the old version, add an exact version to
   `overrides` in `package.json` (as for `sharp`) once that release is 7 days old. Before bumping a package,
   `bun pm diff <pkg>@<old> <pkg>@<new>` shows what its code changed.
+- `bun.lock` must download from `https://registry.npmjs.org/` only (`tests/lockfile.test.ts`). Bun writes the
+  registry it installed from into each URL, so a lockfile updated behind a mirror pins that mirror, and CI's
+  `bun install --frozen-lockfile` fails while the mirror is down. Rewrite the host; the integrity hashes stay.
 - The one whole-repo format commit is listed in `.git-blame-ignore-revs`; run
   `git config blame.ignoreRevsFile .git-blame-ignore-revs` once so `git blame` skips it.
 
