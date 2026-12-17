@@ -23,6 +23,8 @@ recolours of one silhouette (pixel adventurers, npp people, goblins, samurai, sk
   on stage, else any).
 - `src/served/overlay-stage.ts` `spawn` uses `pickAvatar` against everyone on stage (`renderAvatar || avatar`) for the
   random default only; a saved chat look still wins, and a saved fighter's `renderAvatar` is applied as before.
+- `src/served/overlay-sync.ts` `acceptArenaSnapshot`: the fill applies each new fighter's profile right after its
+  `spawn`, so later random picks in the same batch see a registered fighter's chosen character, not its placeholder.
 - `tests/lookalikes.test.ts` checks the family list against `public/assets/characters.json` and the pick's fallbacks.
 
 ## 0.18.11 - 2026-12-18

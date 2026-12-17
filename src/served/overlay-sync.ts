@@ -257,7 +257,9 @@ export function acceptArenaSnapshot(snapshot: ArenaSnapshot, metadata: { revisio
     if (players.size >= arena.cap) break;
     droppedAt.delete(userId);
     const label = clipName(profile.displayName || key);
-    spawn(key, { userId, fromArena: true, label, chatLabel: label, lastSeen: activity(profile) });
+    const p = spawn(key, { userId, fromArena: true, label, chatLabel: label, lastSeen: activity(profile) });
+    // the chosen character now, so the next random pick in this batch sees it instead of the placeholder
+    if (p) applyArenaProfile(p);
   }
   const now = Date.now();
   for (const p of players.values()) {
