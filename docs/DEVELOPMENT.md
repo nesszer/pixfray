@@ -11,7 +11,8 @@ bun install
 
 `bun install` also points git at the hooks in `.githooks/` (`scripts/install-hooks.ts`). Before
 each commit they run [gitleaks](https://github.com/gitleaks/gitleaks) over the staged changes and
-`bun run check`; before each push they scan the commits being pushed for secrets. Install gitleaks
+`bun run check:fast` (format, lint and types); before each push they scan the commits being pushed for secrets
+and run `bun run test:unit` (with git's `GIT_*` variables removed, so a test's `git init` can't touch this repo). Install gitleaks
 first (`winget install Gitleaks.Gitleaks`, `brew install gitleaks`), or the hooks refuse.
 `git commit --no-verify` skips them once; the push scan still catches a secret (CI's scan runs on pull requests into `main`, or when started by hand).
 
@@ -33,7 +34,8 @@ bun run dev
 
 ## Format, lint and types
 
-`bun run check` runs everything below plus the unit tests. The pre-commit hook runs it, and CI
+`bun run check` runs everything below plus the unit tests. The pre-commit hook runs `bun run check:fast`
+(everything below, no unit tests), the pre-push hook runs the unit tests, and CI
 (`.github/workflows/ci.yml`) runs it in one job, next to a production build, a gitleaks scan of the
 whole history and `bun run audit`. The repo is private, so Actions minutes are metered: CI runs on each pull
 request into `main`, and when started by hand (the Actions tab, or `gh workflow run ci.yml --ref <branch>`). The deploy
@@ -111,7 +113,7 @@ scripts with no flags, and Vite and `cf build` strip the types from the pages an
 Changes reach `main` through a pull request:
 
 1. Commit on a branch (the hooks run), push it and open a PR against `main` (`gh pr create`).
-2. CI runs on the PR (build, audit, history scan; the pre-commit hook already ran `bun run check`). For a branch without a
+2. CI runs on the PR (build, audit, history scan; the hooks already ran `bun run check:fast` and the unit tests). For a branch without a
    PR, start it with `gh workflow run ci.yml --ref <branch>`. [CodeRabbit](https://coderabbit.ai) reviews when a PR comment asks for it
    (`@coderabbitai review`; automatic reviews need 10 stars, and the free plan allows one an hour).
    `.coderabbit.yaml` points it at `AGENTS.md` and `DESIGN.md`.

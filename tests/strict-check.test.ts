@@ -18,7 +18,8 @@ const STRICT = {
   types: [],
 };
 
-// Git hooks export GIT_DIR, GIT_INDEX_FILE and more, and the pre-commit hook runs these tests. A child git that
+// Git hooks export GIT_DIR, GIT_INDEX_FILE and more. The pre-push hook strips them before it runs these tests, but a
+// hook or tool that doesn't would leak them here. A child git that
 // inherits them works on the repo being committed, not the scratch folder: from a linked worktree, `git init` wrote
 // core.bare = true into the real repo's config. Every git call here, direct or through strict-check, gets this env.
 function gitFreeEnv(from: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {

@@ -1,6 +1,6 @@
 {
-  "name": "mini-chat",
-  "version": "0.18.6",
+  "name": "pixfray",
+  "version": "0.18.7",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -14,7 +14,8 @@
     "lint": "oxlint --deny-warnings",
     "typecheck": "tsc -p tsconfig.worker.json && tsc -p tsconfig.web.json && tsc -p tsconfig.node.json && tsc -p tsconfig.node-dom.json && tsc -p tsconfig.node-all.json && node scripts/strict-check.ts",
     "audit": "bun audit --audit-level=high",
-    "check": "bun run format:check && bun run lint && bun run typecheck && bun run test:unit",
+    "check:fast": "bun run format:check && bun run lint && bun run typecheck",
+    "check": "bun run check:fast && bun run test:unit",
     "test": "node tests/smoke.ts",
     "test:unit": "node --import ./tests/register.ts --test \"tests/*.test.ts\"",
     "test:ui": "node tests/ui.ts && node tests/arena-browser.ts",

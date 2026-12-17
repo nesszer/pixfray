@@ -12,6 +12,15 @@ Rules (checked by `tests/changelog.test.ts`):
   and behind-the-scenes work.
   0.1.0 to 0.7.1 were cut after the fact from git history.
 
+## 0.18.7 - 2026-12-17
+
+Tooling: faster commits. Nothing players or streamers see.
+
+- `.githooks/pre-commit` runs gitleaks and the new `bun run check:fast` (format, lint, types) instead of the full `bun run check`; `check` is now `check:fast` plus `test:unit`.
+- `.githooks/pre-push` runs `bun run test:unit` after the gitleaks scan (skipped when the push only deletes refs), with every `GIT_*` variable removed from the tests' env so a test's `git init` can't rewrite this repo's config (the tests also strip them themselves since 0.18.6). CI still runs the full `bun run check`.
+- The pre-commit gitleaks hint names `brew install gitleaks` for macOS next to winget.
+- `package.json` (and the `bun.lock` root workspace) is named `pixfray` instead of `mini-chat`. Cookie names, the EventSub HMAC label, Worker names and storage keys keep `mini`.
+
 ## 0.18.6 - 2026-12-17
 
 Tooling: the unit tests no longer damage the repo when the pre-commit hook runs them from a linked worktree.
