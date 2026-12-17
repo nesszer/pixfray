@@ -3,7 +3,7 @@
   "configVersion": 0,
   "workspaces": {
     "": {
-      "name": "mini-chat",
+      "name": "pixfray",
       "dependencies": {
         "three": "0.186.1",
       },
