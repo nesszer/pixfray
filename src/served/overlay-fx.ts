@@ -2,6 +2,7 @@
 import { ctx, DUEL_GROW, FLOOR, fxOn, height, players, size, sound, width } from "./overlay-stage.ts";
 import type { Player, Span } from "./overlay-stage.ts";
 import { dot } from "./pixels.ts";
+import { textWidth } from "./overlay-frame.ts";
 
 // A particle, a spark or a glow; x and y are relative to the owner's lane.
 type Fx = { owner: Player; color: string; y: number; born: number; life: number };
@@ -14,6 +15,8 @@ export const glows: Glow[] = []; // light flashes where blows land
 export const sparks: Particle[] = []; // bright streaks thrown off by blows; they hold still during hit stop
 export const banners: Banner[] = []; // the "Sudden death!" banner above a duel that goes to sudden death
 export let push: { x: number; y: number; start: number } | null = null; // knockout push-in: the view zooms toward it
+/** Effects still on screen; the draw loop keeps running while any are (overlay-frame.ts sceneIdle). */
+export const effectCount = () => particles.length + glows.length + sparks.length + banners.length;
 const PUSH = 0.18,
   PUSH_IN = 250,
   PUSH_HOLD = 1600,
@@ -259,8 +262,9 @@ export function drawBanners(now: number) {
     const pop = 1 + 0.35 * (1 - t) * (1 - t) - 0.06 * Math.sin(Math.PI * t);
     ctx.save();
     ctx.globalAlpha = Math.min(1, age / 80) * (1 - out);
-    ctx.font = "800 34px system-ui, sans-serif";
-    const w = Math.min(width - 16, ctx.measureText(b.title).width + 16),
+    const font = "800 34px system-ui, sans-serif";
+    ctx.font = font;
+    const w = Math.min(width - 16, textWidth(ctx, font, b.title) + 16),
       x = Math.max(w / 2 + 8, Math.min(width - w / 2 - 8, b.x));
     const top = height - FLOOR - 28 - size * DUEL_GROW - 150 - out * 8;
     ctx.translate(x, top + 24);

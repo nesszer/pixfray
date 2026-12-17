@@ -652,7 +652,7 @@ function saveProfile(room: ChannelRoom, channel: string, userId: string, input: 
 
   const now = Date.now();
   let since = 0;
-  const out = room.ctx.storage.transactionSync((): SaveResult => {
+  const out = room.transaction((): SaveResult => {
     const state = room.readState(channel);
     since = state.revision;
     const existing = getProfile(room, userId, state.config);

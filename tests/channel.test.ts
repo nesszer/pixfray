@@ -3,8 +3,9 @@
 import test from "node:test";
 import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import type { SQLInputValue } from "node:sqlite";
-import { ChannelRoom, clientNetwork } from "../server/channel.ts";
+import { ChannelRoom, clientNetwork, LIVE_FLUSH_MS } from "../server/channel.ts";
 import { AuthStore } from "../server/auth.ts";
 import { logRoomError } from "../server/developer.ts";
 import { createInitialState, defaultConfig } from "../server/game.ts";
@@ -12,8 +13,9 @@ import { makePng, b64 } from "./upload-helpers.ts";
 import { effectiveStats } from "../server/upgrades.ts";
 import { LATEST_RELEASE } from "../server/release.ts";
 import { tierBoost, petOf, PETS, cleanBoost, parseRoll, rollLegendary } from "../server/pets.ts";
-import { asEnv, fakeCtx, fullStats, must } from "./fakes.ts";
-import type { FakeSocketLike, FakeState, Loose } from "./fakes.ts";
+import { asEnv, fakeCtx, fakeSql, fullStats, must, rpcOf } from "./fakes.ts";
+import { forgetAppToken } from "../server/eventsub.ts";
+import type { FakeSocketLike, FakeSql, FakeState, Loose } from "./fakes.ts";
 import type { Duel, GameState } from "../server/model.ts";
 import { MAX_DOLLARS } from "../server/room-shared.ts";
 import { BOT_WORDS } from "../server/replies.ts";
@@ -231,7 +233,8 @@ test("chat commands run a full duel; Elo persists to the leaderboard; overlays g
   assert.ok(!board.some((p) => "dollars" in p), "dollars stay off the public leaderboard");
   const modsSee = (await r.board(true)).every((p) => Number.isInteger(p.dollars));
   assert.ok(modsSee, "mods see them");
-  assert.ok(live.sent.length > 3);
+  r.flushLive(); // the commands ran inside one LIVE_FLUSH_MS window: their snapshots go out as one
+  assert.ok(live.sent.length >= 1);
   const last = live.sent.at(-1);
   assert.deepEqual([last.type, last.revision], ["snapshot", state.revision]);
   assert.equal("appliedMessageIds" in last, false, "internal bookkeeping is not broadcast");
@@ -331,7 +334,8 @@ function helixRoom(t: TestContext, bot = false) {
   const store = new AuthStore(fakeCtx(), asEnv({ INTERNAL_SECRET: SECRET }));
   const fetch = (url: string, init?: RequestInit) => store.fetch(new Request(url, init));
   const app = { AUTH_SECRET: "a".repeat(64), TWITCH_CLIENT_ID: "client-id", TWITCH_CLIENT_SECRET: "client-secret" };
-  const env = { AUTH: { idFromName: () => "auth", get: () => ({ fetch }) }, ...app };
+  const env = { AUTH: { idFromName: () => "auth", get: () => ({ fetch, ...rpcOf(store) }) }, ...app };
+  forgetAppToken(); // a fresh store: the token comes from Twitch again, as in a new isolate
   const r = bot ? newBotRoom(env) : room(env);
   const calls: string[] = [];
   const fake = { r, calls, helix: (): Response => Response.json({ data: [], pagination: {} }) };
@@ -1583,7 +1587,12 @@ test("chat bot: !fray off / !fray on (broadcaster or mod) silences the whole bot
 function fakeTwitch(t: TestContext) {
   // Loose: the Helix chat bodies the room sent; tests read message and reply fields
   const sent: Loose[] = [];
-  const AUTH = { idFromName: () => "auth", get: () => ({ fetch: async () => Response.json(null) }) };
+  // an AuthStore that holds nothing and takes every write (the app token is fetched from Twitch each time)
+  const AUTH = {
+    idFromName: () => "auth",
+    get: () => ({ fetch: async () => Response.json(null), read: async () => null, write: async () => ({ ok: true }) }),
+  };
+  forgetAppToken();
   // hold: when set, each send waits on it (waiting counts the sends that are waiting).
   const tw = {
     sent,
@@ -2646,6 +2655,7 @@ test("viewer sprites: send, mod approves, worn and in the catalog with its owner
   const ws = r.live();
   assert.deepEqual((await review(id1, "approve")).body, { ok: true, id: id1, status: "live" });
   assert.deepEqual(await worn(), [id1, id1, null]);
+  r.flushLive(); // the snapshot would go out LIVE_FLUSH_MS later
   assert.ok(ws.sent.length > 0);
   const entry = (await catalog())[0];
   const frames = [{ x: 0, y: 0, w: 64, h: 96 }];
@@ -2845,6 +2855,7 @@ test("!charac: mods list, approve (with a rename), reject and remove viewer char
   );
   assert.deepEqual(status("u1"), { status: "live", label: "Iron Knight" });
   assert.deepEqual([(await r.profile("u1")).avatar, r.player("u1").avatar], [id1, id1]);
+  r.flushLive(); // the snapshot would go out LIVE_FLUSH_MS later
   assert.ok(ws.sent.length > 0, "the overlay hears the new look");
   assert.equal(await mod("!charac approve @alice"), "@alice has no character waiting.");
   // zed has no saved fighter: approved, but nothing to wear it yet.
@@ -2921,4 +2932,167 @@ test("legendary rolls: 4 different stats in STATS order, never the set it replac
   assert.deepEqual(rolled, fullStats({ luck: 1, crit: 1, dodge: 1, vitality: 1 }));
   assert.deepEqual(petOf("dragon")?.boost, fullStats({}), "an unrolled legendary boosts nothing");
   assert.deepEqual(cleanBoost({ vitality: 1, counter: 5, crit: "x" }), fullStats({ vitality: 1, counter: 2 }));
+});
+
+test("state cache: game_state is read once per room instance; each read is a fresh copy of the saved state", async () => {
+  const base = fakeSql();
+  let reads = 0;
+  const sql: FakeSql = {
+    exec(query, ...params) {
+      if (/FROM game_state/.test(query)) reads++;
+      return base.exec(query, ...params);
+    },
+  };
+  const r = new TestRoom(fakeCtx({ sql }), asEnv({ INTERNAL_SECRET: SECRET }));
+  await r.saveAll("alice");
+  const first = r.state();
+  assert.deepEqual(r.state(), first, "the same state each read");
+  await r.call("/state");
+  const readsBefore = reads;
+  for (let i = 0; i < 5; i++) r.state();
+  await r.call("/leaderboard");
+  assert.equal(reads, readsBefore, "reads and requests after the first come from memory");
+  assert.ok(reads <= 1, "game_state selected at most once, got " + reads);
+  // A caller may change what it got: the next read still has the saved state.
+  const mine = r.state();
+  mine.round = 777;
+  must(mine.players[0]).username = "changed";
+  assert.equal(r.state().round, first.round);
+  assert.equal(r.player("u1").username, "alice");
+  // A write is what the next read returns, and what a restarted room reads back from SQLite.
+  r.edit((s) => (s.round = 5));
+  assert.equal(r.state().round, 5);
+  const restarted = new TestRoom(fakeCtx({ sql }), asEnv({ INTERNAL_SECRET: SECRET }));
+  assert.deepEqual(restarted.state(), r.state());
+  // The read after a write is served from memory, not parsed from the saved text, and matches what SQLite returns:
+  // a value JSON can't keep (NaN) reads back as the stored text has it.
+  const readsAtWrite = reads;
+  r.writeState({ ...r.state(), round: 6, nextDuelId: Number.NaN });
+  const parse = JSON.parse;
+  let parsed = 0;
+  JSON.parse = (...args: Parameters<typeof JSON.parse>) => (parsed++, parse(...args));
+  let afterWrite: unknown;
+  try {
+    afterWrite = r.state();
+  } finally {
+    JSON.parse = parse;
+  }
+  assert.equal(parsed, 0, "a cache hit: no JSON.parse");
+  assert.equal(reads, readsAtWrite, "and no game_state read");
+  const reread = new TestRoom(fakeCtx({ sql }), asEnv({ INTERNAL_SECRET: SECRET }));
+  assert.deepEqual(afterWrite, reread.state());
+  assert.equal(reread.state().nextDuelId, 1, "NaN reads back as the default");
+});
+
+test("state cache: a transaction that throws rolls the write back, and the next read has the state from before it", () => {
+  const r = room();
+  r.edit((s) => (s.round = 3));
+  const before = r.state();
+  assert.throws(
+    () =>
+      r.transaction(() => {
+        r.writeState({ ...r.state(), round: 99 });
+        assert.equal(r.state().round, 99, "inside the transaction the write is seen");
+        throw new Error("boom");
+      }),
+    /boom/,
+  );
+  assert.deepEqual(r.state(), before);
+  assert.equal(r.sql("SELECT document FROM game_state")[0].document.includes('"round":3'), true);
+});
+
+test("state cache: every server transaction that may write game_state goes through room.transaction", () => {
+  const dir = import.meta.dirname + "/../server/";
+  for (const file of readdirSync(dir).filter((f) => f.endsWith(".ts"))) {
+    const text = readFileSync(dir + file, "utf8");
+    if (!/\bwriteState\(/.test(text)) continue;
+    const direct = text.match(/storage\.transactionSync\(/g)?.length ?? 0;
+    // channel.ts holds room.transaction itself, the one direct call
+    assert.equal(direct, file === "channel.ts" ? 1 : 0, file + " calls ctx.storage.transactionSync directly");
+  }
+});
+
+test("alarm: setAlarm runs only when the target moves, and again after the alarm fired; deleteAlarm only once", async () => {
+  const r = room();
+  await r.saveAll("alice");
+  const at = Date.now() + 60_000;
+  r.edit((s) => (must(s.players[0]).respawnAt = at));
+  const writes = () => r.ctx.storage.alarmWrites;
+  await r.scheduleAlarm(r.state());
+  const once = writes();
+  await r.scheduleAlarm(r.state());
+  await r.call("/leaderboard");
+  await r.scheduleAlarm(r.state());
+  assert.equal(writes(), once, "the same target again writes nothing");
+  assert.equal(r.ctx.storage.alarm, at);
+  r.edit((s) => (must(s.players[0]).respawnAt = at + 1000));
+  await r.scheduleAlarm(r.state());
+  assert.equal(writes(), once + 1, "a moved target is set");
+  assert.equal(r.ctx.storage.alarm, at + 1000);
+  // The runtime clears an alarm once it fires, so the first schedule after a wake always writes.
+  const fired = writes();
+  await r.alarm();
+  assert.equal(writes(), fired + 1, "the alarm sets its next one even when the target didn't move");
+  assert.equal(r.ctx.storage.alarm, at + 1000);
+  // Nothing due: cleared once, then not again.
+  r.edit((s) => (must(s.players[0]).respawnAt = 0));
+  await r.scheduleAlarm(r.state());
+  await r.scheduleAlarm(r.state());
+  assert.equal(writes(), fired + 2);
+  assert.equal(r.ctx.storage.alarm, null);
+});
+
+test("live snapshots: a burst inside LIVE_FLUSH_MS goes out once with the latest revision; the same one is not resent", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] }); // before the saves, whose snapshots would start a real timer
+  const r = room();
+  await r.saveAll("alice", "bob");
+  const live = r.live();
+  const snapshots = () => live.sent.filter((m) => m.type === "snapshot");
+  await r.connectChat();
+  await r.chat("u1", "alice", "!challenge @bob");
+  await r.chat("u2", "bob", "!accept");
+  assert.equal(snapshots().length, 0, "nothing goes out before the window ends");
+  t.mock.timers.tick(LIVE_FLUSH_MS);
+  assert.equal(snapshots().length, 1, "three changes, one send");
+  assert.equal(must(snapshots()[0]).revision, r.state().revision, "the latest state");
+  assert.equal(must(snapshots()[0]).duels[0].status, "active");
+  r.broadcast(r.state());
+  t.mock.timers.tick(LIVE_FLUSH_MS);
+  assert.equal(snapshots().length, 1, "the same snapshot is not sent again");
+  await r.chat("u1", "alice", "!strike");
+  t.mock.timers.tick(LIVE_FLUSH_MS);
+  assert.deepEqual(
+    [snapshots().length, must(snapshots()[1]).revision],
+    [2, r.state().revision],
+    "a new change goes out",
+  );
+  assert.ok(Number.isFinite(must(snapshots()[1]).serverNow), "serverNow is still sent");
+});
+
+test("live snapshots: a new socket gets one at once; a push sent after a waiting snapshot arrives after it", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const r = room();
+  await r.saveAll("alice");
+  const live = r.live();
+  r.broadcast(r.state());
+  const open = () =>
+    r.upgrade(new Request("https://room/live", { headers: { Upgrade: "websocket" } }), "live", "nesszerra");
+  await withFakePair(open);
+  // as: every socket this room accepted is a fakeSocket, which records what it was sent
+  const joined = must(r.ctx.sockets.at(-1)) as FakeSocket;
+  assert.notEqual(joined, live);
+  assert.deepEqual(
+    joined.sent.map((m) => [m.type, m.revision]),
+    [["snapshot", r.state().revision]],
+    "no wait for a new socket",
+  );
+  assert.equal(live.sent.length, 0, "the others still wait for the window");
+  r.sendLive({ type: "looks", looks: {} });
+  assert.deepEqual(
+    live.sent.map((m) => m.type),
+    ["snapshot", "looks"],
+    "the waiting snapshot goes first",
+  );
+  t.mock.timers.tick(LIVE_FLUSH_MS);
+  assert.equal(live.sent.length, 2, "and only once");
 });

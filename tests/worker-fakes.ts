@@ -1,11 +1,15 @@
 // Shared doubles for the Worker tests: the bindings every test sets, AuthStore in memory or on real SQLite, room
 // namespaces, a signed-in session, and requests shaped like the browser's.
 import worker from "../server/worker.ts";
-import { AuthStore, BUILTIN_IDS, digest, liveSession, record } from "../server/auth.ts";
+import { AuthStore, BUILTIN_IDS, digest, forgetAuthCaches, liveSession, record } from "../server/auth.ts";
+import type { AuthRpc, WriteResult } from "../server/auth.ts";
+import { forgetChannel } from "../server/channels.ts";
+import { forgetAppToken } from "../server/eventsub.ts";
 import { ChannelRoom } from "../server/channel.ts";
+import type { DailyResult, HitResult } from "../server/ratelimit.ts";
 import type { TestContext } from "node:test";
 import type { Env } from "../server/env.ts";
-import { asEnv, fakeCtx, must, type Loose } from "./fakes.ts";
+import { asEnv, fakeCtx, must, rpcOf, type Loose } from "./fakes.ts";
 
 export const ORIGIN = "https://chat.miolaf.xyz",
   INTERNAL = "test-only-internal-key";
@@ -22,14 +26,51 @@ export const OWNER: User = { id: "1", login: "nesszerra", displayName: "nesszerr
 
 /** What a stub receives from the Worker: JSON bodies arrive as strings. */
 export type StubInit = { method?: string; body?: string; headers?: HeadersInit };
-export type Stub = { fetch(url: string, init?: StubInit): Promise<Response> };
+export type Stub = { fetch(url: string, init?: StubInit): Promise<Response> } & AuthRpc;
 /** A namespace fake: ids are the names themselves, and get returns a stub for that name. */
 export type Namespace = { idFromName(name: string): string; get(name: string): Stub };
-/** A namespace whose stubs answer with `fetch`, typed as the binding it stands in for. */
+/**
+ * AuthStore's RPC methods carried over its HTTP form (the routes AuthStore.fetch answers), so a fake written as a
+ * fetch handler also serves the Worker's RPC calls. A refused call rejects, as a failed RPC does.
+ */
+export function rpcOverFetch(fetch: (url: string, init: StubInit) => Promise<Response>): AuthRpc {
+  const headers = { "X-Mini-Internal": INTERNAL, "Content-Type": "application/json" };
+  const ask = async (path: string, key: string, init: StubInit = {}): Promise<unknown> => {
+    const r = await fetch("https://auth" + path + "?key=" + encodeURIComponent(key), { headers, ...init });
+    if (!r.ok) throw new Error("AuthStore answered " + r.status);
+    return r.json<unknown>();
+  };
+  const post = (path: string, key: string, body: object) =>
+    ask(path, key, { method: "POST", body: JSON.stringify(body) });
+  return {
+    read: (key) => ask("/entry", key, { method: "GET" }),
+    async write(key, value, expires): Promise<WriteResult> {
+      const r = await fetch("https://auth/entry?key=" + encodeURIComponent(key), {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ value, expires }),
+      });
+      if (r.ok) return { ok: true };
+      const { error } = await r.json<{ error?: string }>().catch(() => ({ error: "" }));
+      return { ok: false, error: error || "refused", status: r.status === 413 ? 413 : 400 };
+    },
+    remove: async (key) => void (await ask("/entry", key, { method: "DELETE" })),
+    take: (key) => post("/consume", key, {}),
+    // as: the fake answers what AuthStore's /hit and /daily routes answer
+    hit: async (key, limit, windowMs) => (await post("/hit", key, { limit, windowMs })) as HitResult,
+    daily: async (key, limit) => (await post("/daily", key, { limit })) as DailyResult, // as: see hit
+    // as: the fake answers what AuthStore's /list route answers
+    list: async (prefix) => (await ask("/list", prefix, { method: "GET" })) as { key: string; value: unknown }[],
+  };
+}
+/** A namespace whose stubs answer with `fetch` (and AuthStore's RPC over it), typed as the binding it stands in for. */
 export const namespace = (fetch: (name: string, url: string, init: StubInit) => Promise<Response>) =>
   ({
     idFromName: (x: string) => x,
-    get: (name: string) => ({ fetch: (url: string, init: StubInit = {}) => fetch(name, url, init) }),
+    get: (name: string): Stub => {
+      const own = (url: string, init: StubInit = {}) => fetch(name, url, init);
+      return { fetch: own, ...rpcOverFetch(own) };
+    },
   }) satisfies Namespace as Namespace & DurableObjectNamespace; // a fake in place of the binding
 
 /** Real ChannelRooms, one per name, made on first use over fresh storage with INTERNAL plus `env`. */
@@ -74,6 +115,7 @@ const DAY = 86400000;
  * Write limits and the site's daily AI cap always pass.
  */
 export function memoryAuth(entries = new Map<string, Loose>(), expires = new Map<string, number>()) {
+  forgetStoreCaches();
   return namespace(async (_, url, init) => {
     const u = new URL(url),
       key = u.searchParams.get("key") ?? "";
@@ -106,11 +148,65 @@ export function memoryAuth(entries = new Map<string, Loose>(), expires = new Map
   });
 }
 
-/** The real AuthStore on node:sqlite; `ctx.storage.alarm` shows the alarm it set. */
+/**
+ * A fresh store starts with empty per-isolate copies (records, app token, registry), as a new isolate would: they
+ * would otherwise carry one test's records into the next.
+ */
+export function forgetStoreCaches(): void {
+  forgetAuthCaches();
+  forgetAppToken();
+  forgetChannel();
+}
+
+/**
+ * The real AuthStore on node:sqlite; `ctx.storage.alarm` shows the alarm it set. Every object name (auth and the
+ * rate-limit shards auth:0..7) is the same store, and `calls` lists each RPC call as "name method key".
+ */
 export function sqliteAuth() {
+  forgetStoreCaches();
   const ctx = fakeCtx(),
-    store = new AuthStore(ctx, asEnv({ INTERNAL_SECRET: INTERNAL }));
-  return { store, ctx, AUTH: namespace((_, url, init) => store.fetch(new Request(url, init))) };
+    store = new AuthStore(ctx, asEnv({ INTERNAL_SECRET: INTERNAL })),
+    calls: string[] = [],
+    rpc = rpcOf(store);
+  // rpc's methods, each listing its call as "name method key" first
+  const logged = (name: string): AuthRpc => {
+    const log = (method: string, key: string) => calls.push(name + " " + method + " " + key);
+    return {
+      read: (key) => (log("read", key), rpc.read(key)),
+      write: (key, value, expires) => (log("write", key), rpc.write(key, value, expires)),
+      remove: (key) => (log("remove", key), rpc.remove(key)),
+      take: (key) => (log("take", key), rpc.take(key)),
+      hit: (key, limit, windowMs) => (log("hit", key), rpc.hit(key, limit, windowMs)),
+      daily: (key, limit) => (log("daily", key), rpc.daily(key, limit)),
+      list: (prefix) => (log("list", prefix), rpc.list(prefix)),
+    };
+  };
+  const AUTH = {
+    idFromName: (x: string) => x,
+    get: (name: string): Stub => ({
+      fetch: (url: string, init: StubInit = {}) => store.fetch(new Request(url, init)),
+      ...logged(name),
+    }),
+  } satisfies Namespace as Namespace & DurableObjectNamespace; // a fake in place of the binding
+  return { store, ctx, calls, AUTH };
+}
+
+/** Workers KV as a Map: get (text or json) and put, each call listed in `calls`; `down` makes get reject. */
+export function memoryKv(values = new Map<string, string>(), { down = false } = {}) {
+  const calls: string[] = [];
+  const kv = {
+    async get(key: string, type?: "text" | "json") {
+      if (down) throw new Error("kv down");
+      calls.push("get " + key);
+      const v = values.get(key);
+      return v === undefined ? null : type === "json" ? JSON.parse(v) : v;
+    },
+    async put(key: string, value: string) {
+      calls.push("put " + key);
+      values.set(key, value);
+    },
+  };
+  return { values, calls, kv: kv as unknown as KVNamespace }; // as: only get and put are called (server/channels.ts)
 }
 
 /** A session cookie for `user`, stored the way sign-in stores it (signed in now, generation 0). */
