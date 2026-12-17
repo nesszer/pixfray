@@ -12,7 +12,7 @@ Rules (checked by `tests/changelog.test.ts`):
   and behind-the-scenes work.
   0.1.0 to 0.7.1 were cut after the fact from git history.
 
-## 0.18.10 - 2026-12-17
+## 0.18.11 - 2026-12-18
 
 Elo is zero-sum: a ranked duel no longer makes a point when the rating change ends on exactly .5 (an odd `eloK` at
 equal ratings, e.g. K=25 gave 1013/988).
@@ -23,6 +23,40 @@ equal ratings, e.g. K=25 gave 1013/988).
 - `tests/game.test.ts`: K=25 at equal ratings gives 1013/987 whether the challenger or the accepter wins, and a loop
   over K and rating gaps checks the deltas sum to 0 and that a winner gains the same whichever side challenged; a
   flawless quick win at K=25 gives 1016/987.
+
+## 0.18.10 - 2026-12-18
+
+Tooling: `tests/arena-browser.ts` no longer fails on a busy machine because of fixed waits.
+
+- The bystander check waited 3 s and then read Cy's position. The overlay caps each frame's step at 50 ms, so below
+  20 fps fighters walk slower than the clock (at 10-20 fps Cy needed more than 3 s to clear the duel). The test now
+  sums the same capped step in the page and gives Cy 4 s of it to stand more than 215 px from the meeting point, so
+  idle wandering can't pass for the walk-out rule.
+- The KO hold check waited 1.5 s after a screenshot, and a slow screenshot could push the read past the 2.5 s hold.
+  The read now happens 1.5 s after the duel's result time, timed in the page and started before the screenshot.
+- The duel screenshot now runs while the test watches for the next 1 s die instead of before it, and the wait for
+  the finisher's 4 s KO allows 5 s instead of 2 s.
+
+## 0.18.9 - 2026-12-17
+
+Rank resets clear the saved loss run.
+
+- `server/channel.ts` `advance`: the `resetRank`, `resetAllRanks` and `restoreRank` profile updates also set
+  `loss_streak = 0`. Before, only the on-stage fighter's `lossStreak` was cleared, so the next chat line reloaded the
+  old run from the profile row (and a fighter off stage kept it), and comeback sync kept favouring them.
+- Tests in `tests/channel.test.ts`; docs: `docs/CONTRACTS.md`, `docs/DUELS.md`.
+
+## 0.18.8 - 2026-12-17
+
+Fix: an HP duel's idle timeout no longer changes under it when a mod edits `inactivityMs` mid-fight.
+
+- `server/model.ts` `duelInactivityMs`: the duel's start rules (`duel.rules.inactivityMs`), else the channel config.
+  `expireState` cancels on it and `alarmDue` in `server/channel.ts` wakes on it. Before, the cancel read the current
+  config: raising the timeout made the alarm fire at the old deadline, cancel nothing, and re-arm 1 ms out until the new
+  one passed (back-to-back Durable Object alarms and log lines for up to 10 minutes); lowering it left the duel open.
+- `src/admin/arena.ts`: the mod page's countdown calls the same helper.
+- Tests in `tests/game.test.ts`, `tests/channel.test.ts` and `tests/browser-parse.test.ts`; `docs/CONTRACTS.md` §6
+  and `docs/DUELS.md` (a balance change applies from the next duel).
 
 ## 0.18.7 - 2026-12-17
 

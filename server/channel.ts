@@ -13,6 +13,7 @@ import { ensurePointsSchema } from "./points.ts";
 import { ensurePetSchema } from "./pets.ts";
 import { ensureSpriteSchema } from "./sprites.ts";
 import { chatReminderText } from "./replies.ts";
+import { duelInactivityMs } from "./model.ts";
 import type { Duel, GameEvent, GameState, LootShow, ReduceOutput, Snapshot } from "./model.ts";
 import type { Env } from "./env.ts";
 import {
@@ -398,14 +399,19 @@ export class ChannelRoom extends DurableObject<Env> {
         if (profile?.registered && !profile.bot) upsertProfile(this, profile);
       }
       if (payDuels(this, result.state) || result.changed) this.writeState(result.state);
+      // A rank reset or restore also clears the saved loss run (comeback sync, server/upgrades.ts); otherwise the next
+      // chat line reloads it onto the fighter.
       if (result.resetAllRanks) {
-        this.ctx.storage.sql.exec("UPDATE profiles SET elo = ?, wins = 0, losses = 0", result.state.config.initialElo);
+        this.ctx.storage.sql.exec(
+          "UPDATE profiles SET elo = ?, wins = 0, losses = 0, loss_streak = 0",
+          result.state.config.initialElo,
+        );
         this.looksReset = true;
         this.flushLooksSoon();
       }
       for (const userId of result.rankResetIds || []) {
         this.ctx.storage.sql.exec(
-          "UPDATE profiles SET elo = ?, wins = 0, losses = 0 WHERE user_id = ?",
+          "UPDATE profiles SET elo = ?, wins = 0, losses = 0, loss_streak = 0 WHERE user_id = ?",
           result.state.config.initialElo,
           userId,
         );
@@ -414,7 +420,7 @@ export class ChannelRoom extends DurableObject<Env> {
       const set = result.result?.rankSet;
       if (set) {
         this.ctx.storage.sql.exec(
-          "UPDATE profiles SET elo = ?, wins = ?, losses = ? WHERE user_id = ?",
+          "UPDATE profiles SET elo = ?, wins = ?, losses = ?, loss_streak = 0 WHERE user_id = ?",
           set.elo,
           set.wins,
           set.losses,
@@ -801,7 +807,7 @@ export class ChannelRoom extends DurableObject<Env> {
       if (duel.status === "pending") due.push({ at: duel.expiresAt + 1, why: "challenge_expiry" });
       else if (duel.status === "active" && duel.lastActionAt !== undefined)
         due.push({
-          at: duel.lastActionAt + (duel.rules?.inactivityMs || state.config.inactivityMs) + 1,
+          at: duel.lastActionAt + duelInactivityMs(state.config, duel) + 1,
           why: "duel_inactivity",
         });
     }

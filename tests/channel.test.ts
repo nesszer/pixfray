@@ -402,6 +402,29 @@ test("a subscription stuck awaiting verification is re-checked within minutes an
   assert.equal((await r.call("/chat")).body.connected, true);
 });
 
+test("a mod raising the idle timeout mid-duel can't spin the alarm: the duel ends at its own deadline", async (t) => {
+  for (const level of ["log", "warn", "error"] as const) t.mock.method(console, level, () => {});
+  const r = room();
+  await r.saveAll("alice", "bob");
+  await r.connectChat();
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  await r.chat("u1", "alice", "!challenge @bob");
+  await r.chat("u2", "bob", "!accept");
+  const duel = must(r.state().duels.find((d) => d.status === "active"));
+  const deadline = must(duel.lastActionAt) + must(duel.rules).inactivityMs + 1;
+  assert.equal((await r.cfg({ inactivityMs: 120_000 })).status, 200);
+  assert.equal(r.ctx.storage.alarm, deadline, "the alarm wakes at the duel's start-rules deadline");
+  t.mock.timers.tick(deadline - Date.now());
+  await r.alarm();
+  const next = r.ctx.storage.alarm;
+  assert.ok(
+    next === null || next > Date.now() + 1000,
+    `no alarm due again right away (in ${(next ?? 0) - Date.now()} ms)`,
+  );
+  const after = must(r.state().duels.find((d) => d.id === duel.id));
+  assert.deepEqual([after.status, after.cancelReason], ["cancelled", "inactivity"]);
+});
+
 test("an expired rematch lock is saved away, so the alarm doesn't re-arm for now", async () => {
   const r = room();
   await r.save("u1", "alice");
@@ -523,6 +546,59 @@ test("rank reset reaches stored profiles; removePlayer deletes the profile", asy
   assert.equal((await r.admin("removePlayer", { userId: "u2" })).status, 200);
   assert.equal(await r.profile("u2"), null);
   assert.equal((await r.post("/admin", { action: "resetAll" })).status, 403);
+});
+
+test("rank resets clear the stored loss run, so the next chat line can't bring the comeback sync back", async () => {
+  const r = room({}, { quick: true });
+  await r.saveAll("alice", "bob", "cara");
+  await r.connectChat();
+  const streaks = () => r.sql("SELECT user_id, loss_streak FROM profiles ORDER BY user_id").map((x) => x.loss_streak);
+  const losing = (...ids: string[]) => {
+    for (const id of ids)
+      r.sql("UPDATE profiles SET loss_streak = 4, dollars = 50, bonus_points = 2 WHERE user_id = ?", id);
+    r.edit((s) => {
+      for (const p of s.players) if (ids.includes(p.userId)) p.lossStreak = 4;
+    });
+  };
+  losing("u1", "u2", "u3");
+  // cara is off stage: only her saved row has the run.
+  r.edit((s) => (s.players = s.players.filter((p) => p.userId !== "u3")));
+  assert.equal((await r.admin("resetRank", { userId: "u1" })).status, 200);
+  const restore = await r.admin("restoreRank", { userId: "u2", elo: 1042, wins: 5, losses: 1 });
+  assert.equal(restore.status, 200);
+  assert.deepEqual(streaks(), [0, 0, 4]);
+  await r.chat("u1", "alice", "hello arena");
+  await r.chat("u2", "bob", "hi there");
+  assert.deepEqual([r.player("u1").lossStreak, r.player("u2").lossStreak], [0, 0], "chat reloads the saved profile");
+  losing("u1", "u2", "u3");
+  assert.equal((await r.admin("resetAllRanks")).status, 200);
+  assert.deepEqual(streaks(), [0, 0, 0], "on stage and off stage");
+  await r.chat("u3", "cara", "back again");
+  assert.equal(r.player("u3").lossStreak, 0);
+  const kept = r.sql("SELECT dollars, bonus_points FROM profiles WHERE user_id = 'u3'");
+  assert.deepEqual(kept, [{ dollars: 50, bonus_points: 2 }], "a rank reset keeps dollars and bonus");
+  // A loss after the reset starts the run again at 1.
+  await r.chat("u1", "alice", "!fight @bob");
+  await r.chat("u2", "bob", "!accept");
+  const duel = r.completed();
+  const loser = duel.winnerId === "u1" ? "u2" : "u1";
+  assert.deepEqual(r.sql("SELECT loss_streak FROM profiles WHERE user_id = ?", loser), [{ loss_streak: 1 }]);
+  assert.equal(r.player(loser).lossStreak, 1);
+});
+
+test("a rank reset during an open duel clears the saved loss run too", async () => {
+  const r = room();
+  await r.saveAll("alice", "bob");
+  await r.connectChat();
+  await r.chat("u1", "alice", "!fight @bob");
+  await r.chat("u2", "bob", "!accept");
+  assert.ok(r.state().duels.some((d) => d.status === "active"));
+  r.sql("UPDATE profiles SET loss_streak = 3 WHERE user_id = 'u1'");
+  r.edit((s) => (must(s.players.find((p) => p.userId === "u1")).lossStreak = 3));
+  assert.equal((await r.admin("resetRank", { userId: "u1" })).status, 200);
+  assert.deepEqual(r.sql("SELECT loss_streak FROM profiles WHERE user_id = 'u1'"), [{ loss_streak: 0 }]);
+  await r.chat("u1", "alice", "!strike");
+  assert.equal(r.player("u1").lossStreak, 0);
 });
 
 test("restoreRank sets a fighter's stored rank, offline or active, and logs who did it", async () => {
