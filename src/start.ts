@@ -3,8 +3,11 @@ import { h, $ } from "./ui.ts";
 import { scrub, skyBackdrop } from "./scrub.ts";
 import site from "../site.config.js";
 
+const ENV = location.origin === site.origins.test ? "test" : "production";
 // Sites with a PixFray chat bot (site.config.js bot) get the bot's wording in the copy below.
-const BOT = Boolean(site.bot?.[location.origin === site.origins.test ? "test" : "production"]);
+const BOT = Boolean(site.bot?.[ENV]);
+// Sites with a Turnstile site key (site.config.js turnstile) show Cloudflare's bot check before sign-in.
+const TURNSTILE_KEY = site.turnstile?.[ENV] || "";
 const error = new URLSearchParams(location.search).get("error") || "";
 
 // The overlay lays fighters out in the pixels it gets. Narrow stages render it at least 640px wide (in the stage's own
@@ -50,6 +53,7 @@ const PROBLEMS: Record<string, string | undefined> = {
     "Your channel is waiting for the site owner's approval. PixFray turns on at once for Twitch accounts at least 30 days old that have streamed before (a saved past broadcast, or Affiliate or Partner). Sign in here again later to check.",
   taken:
     "This channel name was set up by a different Twitch account (an earlier owner of the name). Ask the site owner to move it to you.",
+  turnstile_failed: "The check that you're not a bot didn't pass or ran out of time. Finish it again, then sign in.",
 };
 
 function show(title: string, text: string, actions: HTMLAnchorElement[] = [], problem = "") {
@@ -82,6 +86,69 @@ show(
   PROBLEMS[error] || "",
 );
 if (error) history.replaceState(null, "", location.pathname);
+if (TURNSTILE_KEY) botCheck(TURNSTILE_KEY);
+
+// Turnstile (server/turnstile.ts): the widget sits above the sign-in button, and each sign-in link carries its token
+// as ?turnstile=. Until the check passes, a sign-in link says so instead of leaving; a token is good for one sign-in
+// and 5 minutes, so an expired one blocks the links again until Turnstile renews it.
+type Turnstile = {
+  render: (
+    el: HTMLElement,
+    options: {
+      sitekey: string;
+      theme: "dark";
+      action: string;
+      callback: (token: string) => void;
+      "expired-callback": () => void;
+      "error-callback": () => void;
+    },
+  ) => string;
+};
+function botCheck(sitekey: string) {
+  let token = "";
+  const box = h("div", { class: "signup-check" }),
+    hint = h("p", { class: "hint", hidden: true }),
+    links = () => [...document.querySelectorAll<HTMLAnchorElement>('a[href^="/auth/login?"]')];
+  $("#signup-actions").before(box, hint);
+  const update = (next: string) => {
+    token = next;
+    for (const a of links()) {
+      const url = new URL(a.href);
+      if (token) url.searchParams.set("turnstile", token);
+      else url.searchParams.delete("turnstile");
+      a.href = url.pathname + url.search;
+    }
+    if (token) hint.hidden = true;
+  };
+  document.addEventListener("click", (e) => {
+    // a click lands on an element; closest() finds the sign-in link it is in, if any
+    const a = (e.target as Element | null)?.closest?.('a[href^="/auth/login?"]');
+    if (!a || token) return;
+    e.preventDefault();
+    hint.textContent = "Finish the check above, then sign in with Twitch.";
+    hint.hidden = false;
+    $("#signup").scrollIntoView({ block: "center" });
+  });
+  const script = h("script", { src: "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" });
+  script.addEventListener("load", () => {
+    // api.js defines window.turnstile when it loads
+    const api = (window as Window & { turnstile?: Turnstile }).turnstile;
+    api?.render(box, {
+      sitekey,
+      theme: "dark",
+      action: "signup",
+      callback: update,
+      "expired-callback": () => update(""),
+      "error-callback": () => update(""),
+    });
+  });
+  script.addEventListener("error", () => {
+    hint.textContent =
+      "The check that you're not a bot didn't load. Reload the page, or allow challenges.cloudflare.com in your blocker.";
+    hint.hidden = false;
+  });
+  document.head.append(script);
+}
 
 // The setup steps scroll past a scene that shows each one: the overlay framed as an OBS source, a bot reply in chat,
 // !fight and !accept starting a duel, then the ranking pillars. The middle of the window picks the step.

@@ -50,7 +50,7 @@ export async function checkin(
   if (stream === "error") return { reason: "twitch_error" };
   // Test mode while offline: the check-in a next stream would give, worked out the same way but never saved.
   if (!stream && !checkinTest(room, now)) return { reason: "not_live" };
-  return room.ctx.storage.transactionSync((): CheckinReply => {
+  return room.transaction((): CheckinReply => {
     const sql = room.ctx.storage.sql,
       state = room.readState(channel),
       config = state.config;
@@ -147,7 +147,7 @@ export async function give(
   const stream = await liveOrError(room, channel, now);
   if (stream === "error") return { reason: "twitch_error" };
   if (!stream) return { reason: "not_live" };
-  return room.ctx.storage.transactionSync((): GiveReply => {
+  return room.transaction((): GiveReply => {
     const sql = room.ctx.storage.sql,
       state = room.readState(channel),
       cfg = state.config;
@@ -258,7 +258,7 @@ export function buy(
   userId: string,
   { kind, id, price: expected }: { kind?: unknown; id?: unknown; price?: unknown },
 ) {
-  return room.ctx.storage.transactionSync(() => {
+  return room.transaction(() => {
     const sql = room.ctx.storage.sql,
       state = room.readState(channel),
       config = state.config,
@@ -339,7 +339,7 @@ export function buy(
 // A legendary pet's one free reroll (shop kind "reroll"): new rolled stats, never the same set. Refused while that pet
 // is in an open duel, like a build change. state is the stage to broadcast when the pet is out.
 export function reroll(room: ChannelRoom, channel: string, userId: string, id: string) {
-  return room.ctx.storage.transactionSync(() => {
+  return room.transaction(() => {
     const sql = room.ctx.storage.sql,
       state = room.readState(channel);
     const fighter = sql

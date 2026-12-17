@@ -371,3 +371,40 @@ test("connect=mods: only the broadcaster can store the mod-list permission later
   assert.equal(connected, "/admin/?channel=newstreamer&signed_in=1&mods=connected#chat");
   assert.ok(await record(env, "broadcaster:newstreamer"));
 });
+
+test("Turnstile: with both keys sign-up needs a token siteverify accepts; with either missing there is no check", async (t) => {
+  const { env } = environment();
+  const verify: URLSearchParams[] = [];
+  let success = false;
+  const mock = t.mock.method(globalThis, "fetch", async (url: RequestInfo | URL, init: RequestInit = {}) => {
+    assert.equal(String(url), "https://challenges.cloudflare.com/turnstile/v0/siteverify");
+    // verifyTurnstile posts a URLSearchParams form
+    verify.push(new URLSearchParams(init.body as URLSearchParams));
+    return Response.json({ success });
+  });
+  const signup = (query: string) =>
+    worker.fetch(req("/auth/login?signup=1" + query, "GET", undefined, "", { "CF-Connecting-IP": "203.0.113.7" }), env);
+  const to = async (query: string) => must((await signup(query)).headers.get("Location"));
+
+  env.TURNSTILE_SITE_KEY = "site-key";
+  assert.match(await to(""), /^https:\/\/id\.twitch\.tv\//, "no secret: no check");
+  env.TURNSTILE_SECRET = "test-only-turnstile-secret";
+  delete env.TURNSTILE_SITE_KEY;
+  assert.match(await to(""), /^https:\/\/id\.twitch\.tv\//, "no site key: no check");
+  assert.equal(mock.mock.callCount(), 0);
+
+  env.TURNSTILE_SITE_KEY = "site-key";
+  const refused = await signup("&turnstile=bad-token");
+  assert.equal(refused.status, 303);
+  assert.equal(refused.headers.get("Location"), "/start/?error=turnstile_failed");
+  assert.deepEqual(Object.fromEntries(must(verify[0])), {
+    secret: "test-only-turnstile-secret",
+    response: "bad-token",
+    remoteip: "203.0.113.7",
+  });
+  assert.equal(await to(""), "/start/?error=turnstile_failed", "no token: refused without asking Cloudflare");
+  assert.equal(verify.length, 1);
+  success = true;
+  assert.match(await to("&turnstile=good-token"), /^https:\/\/id\.twitch\.tv\//);
+  assert.equal(verify[1]?.get("response"), "good-token");
+});
