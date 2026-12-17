@@ -12,6 +12,21 @@ Rules (checked by `tests/changelog.test.ts`):
   and behind-the-scenes work.
   0.1.0 to 0.7.1 were cut after the fact from git history.
 
+## 0.18.13 - 2026-12-18
+
+A chatter without a chosen character got `ids[random]`, so the stage often showed two of the same character or two
+recolours of one silhouette (pixel adventurers, npp people, goblins, samurai, skeletons, aliens) side by side.
+
+- New pure module `src/served/lookalikes.ts`: `LOOKALIKES` (9 recolour families, found by comparing first-frame
+  alpha masks cropped to their opaque box: members differ in at most 5% of opaque pixels, the next closest pair over
+  10%), `familyOf(id)` and `pickAvatar(ids, onStage, rand)` (a random id whose family has nobody on stage, else one not
+  on stage, else any).
+- `src/served/overlay-stage.ts` `spawn` uses `pickAvatar` against everyone on stage (`renderAvatar || avatar`) for the
+  random default only; a saved chat look still wins, and a saved fighter's `renderAvatar` is applied as before.
+- `src/served/overlay-sync.ts` `acceptArenaSnapshot`: the fill applies each new fighter's profile right after its
+  `spawn`, so later random picks in the same batch see a registered fighter's chosen character, not its placeholder.
+- `tests/lookalikes.test.ts` checks the family list against `public/assets/characters.json` and the pick's fallbacks.
+
 ## 0.18.12 - 2026-12-18
 
 The overlay stops piling fighters on top of each other: spawns were a random x, nothing pushed overlapping fighters

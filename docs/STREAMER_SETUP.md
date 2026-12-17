@@ -37,6 +37,10 @@ link and set 1920 × 1080 at 30 FPS. Turn off "Shutdown source when not visible"
 
 The step **Add the overlay to OBS** turns to Done within 10 seconds of the source loading.
 
+A chatter who hasn't chosen a character walks on as a random one that nobody on stage is wearing and that isn't
+a recolour of one on stage (the pick repeats only when every character family is taken). Characters viewers
+chose on the fighter page or with `!avatar` are never changed.
+
 ## 3. Add the PixFray bot to your chat
 
 If you allowed the bot when you signed up, or when you click **Add the PixFray bot** and approve on
