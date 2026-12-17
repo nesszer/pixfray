@@ -18,6 +18,7 @@ import {
 } from "./auth.ts";
 import { devTokenAllowed, devTokenRefused, handleDeveloper, logWorkerError } from "./developer.ts";
 import { backupChannels } from "./backups.ts";
+import { BackupWorkflow, startBackupFlow } from "./backup-workflow.ts";
 import { handleUploads } from "./uploads.ts";
 import { handlePets } from "./pets.ts";
 import { handleSprites } from "./sprites.ts";
@@ -61,14 +62,15 @@ import { siteOrigin, channelPageRedirect, isPage } from "./hosts.ts";
 import { sentryChannels } from "./sentry.ts";
 import { sendSentryNotice, sentryStatusEmbed, sentryUsageEmbed } from "./discord.ts";
 import type { SentryCommand } from "./eventsub.ts";
-import { secure, PAGE_CSP, API_CSP } from "./security.ts";
+import { secure, PAGE_CSP, START_CSP, API_CSP } from "./security.ts";
 import { writeLimit } from "./ratelimit.ts";
+import { EDGE_TTL, edgeCached, restampState } from "./edge-cache.ts";
 import { bodyJson, httpError, json, postJson } from "./http.ts";
 import type { Env } from "./env.ts";
 import type { Access, TwitchUser } from "./auth.ts";
 import type { ChatStatus } from "./game.ts";
 import { lootChannels } from "./loot.ts";
-export { ChannelRoom, AuthStore };
+export { ChannelRoom, AuthStore, BackupWorkflow };
 import type { JsonObject } from "./parse.ts";
 import type { HttpError } from "./http.ts";
 
@@ -250,6 +252,8 @@ async function page(request: Request, env: Env, url: URL): Promise<Response> {
   if (!isPage(path)) return r;
   const out = new Response(r.body, r);
   for (const [name, value] of Object.entries(PAGE_HEADERS)) out.headers.set(name, value);
+  // /start also loads the optional Turnstile check (server/security.ts START_CSP)
+  if (path === "/start" || path.startsWith("/start/")) out.headers.set("Content-Security-Policy", START_CSP);
   if (/^(staging|test)\./.test(url.hostname)) out.headers.set("X-Robots-Tag", "noindex, nofollow");
   return out;
 }
@@ -491,17 +495,20 @@ export default {
     // One place for all routes: a session still under the old cookie name moves to the __Host- one (until 2027-01-07).
     return migrateSessionCookie(request, env, secure(r, url, API_PATH.test(url.pathname) ? API_CSP : ""));
   },
-  // The daily cron (cloudflare.config.ts): back up every channel into D1 (server/backups.ts).
+  // The daily cron (cloudflare.config.ts): back up every channel into D1. With the BACKUP_FLOW binding it starts
+  // today's BackupWorkflow (server/backup-workflow.ts, one retried step per channel); without it, or when the Workflow
+  // can't be reached, it backs up channel by channel here (server/backups.ts).
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext) {
     if (!env.BACKUPS || !env.INTERNAL_SECRET) return;
-    const run = backupChannels(env, controller.scheduledTime, (channel, p, init) =>
-      roomFetch(null, env, channel, p, init),
-    )
-      .then((results) => {
+    const at = controller.scheduledTime;
+    const serial = () =>
+      backupChannels(env, at, (channel, p, init) => roomFetch(null, env, channel, p, init)).then((results) => {
         const failed = results.filter((r) => !r.ok);
         if (failed.length)
           return logWorkerError(env, new Error(`Daily backup failed for ${failed.length} channel(s)`), { failed });
-      })
+      });
+    const run = (env.BACKUP_FLOW ? startBackupFlow(env.BACKUP_FLOW, at) : Promise.resolve(false))
+      .then((started) => (started ? undefined : serial()))
       .catch((e) => logWorkerError(env, e, { source: "backup" }));
     ctx.waitUntil(run);
   },
@@ -594,7 +601,11 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
     // /play/ asks which stream the viewer watches, so nobody saves a fighter on the wrong channel.
     if (path === "/api/channels")
       return json({ channels: await publicChannels(env), defaultChannel: site.defaultChannel });
-    if (path === "/api/picker") return json(await picker(request, env, url));
+    // Also kept in the colo's cache, so a cold isolate doesn't ask every channel's room again (server/edge-cache.ts).
+    if (path === "/api/picker")
+      return await edgeCached(url.origin + path, EDGE_TTL.picker, ctx, async () =>
+        json(await picker(request, env, url)),
+      );
     if (path.startsWith("/api/sentry/")) return await sentryRoute(request, env, path, user, owner);
     if (path.startsWith("/api/dev/"))
       return await handleDeveloper(request, env, {
@@ -653,6 +664,7 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
       bodyJson,
       access: () => access(env, user, channel),
       roomFetch: (p, init) => rooms(channel, p, init),
+      ctx,
     });
   } catch (error) {
     // what bodyJson, setPaused and chatAction throw; another Error has no status (a thrown null or undefined would
@@ -686,6 +698,8 @@ type RouteArgs = {
   bodyJson: typeof bodyJson;
   access: () => Promise<Access>;
   roomFetch: (path: string, init?: RequestInit) => Promise<Response>;
+  /** Keeps a cache put alive after the answer (absent in tests, which then await it). */
+  ctx: ExecutionContext | undefined;
 };
 type Route = (a: RouteArgs) => Promise<Response>;
 // Read-only routes answer any other method, HEAD included, with 405.
@@ -694,7 +708,14 @@ const getOnly =
   async (a) =>
     a.request.method === "GET" ? route(a) : json({ error: "Method not allowed" }, 405);
 const ROUTES = {
-  state: getOnly(({ request, env, channel }) => internal(request, env, channel, "/state")),
+  // The public snapshot, the same for every viewer, kept 2 s in the colo's cache (server/edge-cache.ts). The owner and
+  // the dev token pass a paused channel's gate, so their answer is never stored.
+  state: getOnly(({ request, env, url, channel, owner, dev, ctx }) =>
+    edgeCached(url.origin + url.pathname, EDGE_TTL.state, ctx, () => internal(request, env, channel, "/state"), {
+      store: !owner && !dev,
+      restamp: restampState,
+    }),
+  ),
   // Saved looks for the overlay: public, the same fields the leaderboard shows.
   live: getOnly(({ request, env, url, channel }) =>
     internal(request, env, channel, url.searchParams.get("role") === "overlay" ? "/live?role=overlay" : "/live"),
@@ -704,10 +725,20 @@ const ROUTES = {
   looks: getOnly(({ request, env, url, channel }) =>
     internal(request, env, channel, "/looks?u=" + encodeURIComponent((url.searchParams.get("u") || "").slice(0, 600))),
   ),
-  catalog: getOnly(async ({ request, env, url, channel }) => {
-    const [s, d] = await Promise.all([staticCatalog(env, url), internal(request, env, channel, "/catalog")]);
-    return json([...s, ...(d.ok ? await d.json<CatalogEntry[]>() : [])]);
-  }),
+  // Built-in characters plus the channel's own, the same for every viewer: kept 10 s in the colo's cache. ?fresh=1
+  // skips the cached copy (and replaces it): the overlay after an unknown sprite id, the fighter page after a change.
+  catalog: getOnly(({ request, env, url, channel, ctx }) =>
+    edgeCached(
+      url.origin + url.pathname,
+      EDGE_TTL.catalog,
+      ctx,
+      async () => {
+        const [s, d] = await Promise.all([staticCatalog(env, url), internal(request, env, channel, "/catalog")]);
+        return json([...s, ...(d.ok ? await d.json<CatalogEntry[]>() : [])]);
+      },
+      { fresh: url.searchParams.get("fresh") === "1" },
+    ),
+  ),
   access: async (a) => json(await a.access()),
   admin,
   assets: (a) => handleUploads(a.request, a.env, a),
