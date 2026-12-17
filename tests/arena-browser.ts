@@ -609,13 +609,14 @@ try {
   // Budget step time, not wall time: the overlay caps each frame's step at 50 ms, so below 20 fps fighters walk slower
   // than the clock. Sum the same capped step per frame in the page and stop at 4 s of it. The walk-out rule (90 px/s)
   // clears 215 px in about 2.4 s; idle wandering (34 px/s at most) covers under 140 px, so a broken rule still fails.
-  // The 30 s wall limit only guards against a page that stops drawing. On failure the assert reports where Cy stopped.
+  // A 30 s timer ends the wait if frames stall or crawl (below about 2.7 fps), so the evaluate always settles.
+  // On failure the assert reports where Cy stopped.
   const stepped = await crowd.evaluate(
     () =>
       new Promise<number>((resolve) => {
-        const start = performance.now();
-        let last = start,
+        let last = performance.now(),
           step = 0;
+        setTimeout(() => resolve(step), 30000);
         const tick = (now: number) => {
           step += Math.min(0.05, Math.max(0, (now - last) / 1000));
           last = now;
@@ -623,7 +624,7 @@ try {
             x = d.players.find((p) => p.userId === "303")?.x,
             m = d.meets[0];
           const clear = x !== undefined && m !== undefined && Math.abs(x - m) > 95 + 120;
-          if (clear || step >= 4 || now - start > 30000) resolve(step);
+          if (clear || step >= 4) resolve(step);
           else requestAnimationFrame(tick);
         };
         requestAnimationFrame(tick);
