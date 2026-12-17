@@ -42,6 +42,8 @@ type FakeStorage = {
   transactionSync<T>(fn: () => T): T;
   /** The time the last setAlarm asked for, or null. */
   alarm: number | null;
+  /** setAlarm and deleteAlarm calls so far: each one is a storage write on Cloudflare. */
+  alarmWrites: number;
   getAlarm(): Promise<number | null>;
   setAlarm(time: number): Promise<void>;
   deleteAlarm(): Promise<void>;
@@ -60,7 +62,7 @@ export type FakeState = FakeContext & DurableObjectState<{}>;
 
 /**
  * A Durable Object context on real SQLite. transactionSync commits, or rolls back when `fn` throws, and a nested call
- * joins the outer transaction. The alarm is recorded in `storage.alarm`. Accepted sockets are tagged and listed;
+ * joins the outer transaction. The alarm is recorded in `storage.alarm`, and each set or delete counts in `storage.alarmWrites`. Accepted sockets are tagged and listed;
  * getWebSockets returns the open ones with a tag. Pass `sql` to share one database between contexts (a restart).
  */
 export function fakeCtx({ sql = fakeSql() }: { sql?: FakeSql } = {}): FakeState {
@@ -84,14 +86,17 @@ export function fakeCtx({ sql = fakeSql() }: { sql?: FakeSql } = {}): FakeState 
       }
     },
     alarm: null,
+    alarmWrites: 0,
     async setAlarm(t) {
       this.alarm = t;
+      this.alarmWrites++;
     },
     async getAlarm() {
       return this.alarm ?? null;
     },
     async deleteAlarm() {
       this.alarm = null;
+      this.alarmWrites++;
     },
   };
   const ctx: FakeContext = {

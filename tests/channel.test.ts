@@ -3,6 +3,7 @@
 import test from "node:test";
 import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import type { SQLInputValue } from "node:sqlite";
 import { ChannelRoom, clientNetwork } from "../server/channel.ts";
 import { AuthStore } from "../server/auth.ts";
@@ -12,8 +13,8 @@ import { makePng, b64 } from "./upload-helpers.ts";
 import { effectiveStats } from "../server/upgrades.ts";
 import { LATEST_RELEASE } from "../server/release.ts";
 import { tierBoost, petOf, PETS, cleanBoost, parseRoll, rollLegendary } from "../server/pets.ts";
-import { asEnv, fakeCtx, fullStats, must } from "./fakes.ts";
-import type { FakeSocketLike, FakeState, Loose } from "./fakes.ts";
+import { asEnv, fakeCtx, fakeSql, fullStats, must } from "./fakes.ts";
+import type { FakeSocketLike, FakeSql, FakeState, Loose } from "./fakes.ts";
 import type { Duel, GameState } from "../server/model.ts";
 import { MAX_DOLLARS } from "../server/room-shared.ts";
 import { BOT_WORDS } from "../server/replies.ts";
@@ -2921,4 +2922,94 @@ test("legendary rolls: 4 different stats in STATS order, never the set it replac
   assert.deepEqual(rolled, fullStats({ luck: 1, crit: 1, dodge: 1, vitality: 1 }));
   assert.deepEqual(petOf("dragon")?.boost, fullStats({}), "an unrolled legendary boosts nothing");
   assert.deepEqual(cleanBoost({ vitality: 1, counter: 5, crit: "x" }), fullStats({ vitality: 1, counter: 2 }));
+});
+
+test("state cache: game_state is read once per room instance; each read is a fresh copy of the saved state", async () => {
+  const base = fakeSql();
+  let reads = 0;
+  const sql: FakeSql = {
+    exec(query, ...params) {
+      if (/FROM game_state/.test(query)) reads++;
+      return base.exec(query, ...params);
+    },
+  };
+  const r = new TestRoom(fakeCtx({ sql }), asEnv({ INTERNAL_SECRET: SECRET }));
+  await r.saveAll("alice");
+  const first = r.state();
+  assert.deepEqual(r.state(), first, "the same state each read");
+  await r.call("/state");
+  const readsBefore = reads;
+  for (let i = 0; i < 5; i++) r.state();
+  await r.call("/leaderboard");
+  assert.equal(reads, readsBefore, "reads and requests after the first come from memory");
+  assert.ok(reads <= 1, "game_state selected at most once, got " + reads);
+  // A caller may change what it got: the next read still has the saved state.
+  const mine = r.state();
+  mine.round = 777;
+  must(mine.players[0]).username = "changed";
+  assert.equal(r.state().round, first.round);
+  assert.equal(r.player("u1").username, "alice");
+  // A write is what the next read returns, and what a restarted room reads back from SQLite.
+  r.edit((s) => (s.round = 5));
+  assert.equal(r.state().round, 5);
+  const restarted = new TestRoom(fakeCtx({ sql }), asEnv({ INTERNAL_SECRET: SECRET }));
+  assert.deepEqual(restarted.state(), r.state());
+});
+
+test("state cache: a transaction that throws rolls the write back, and the next read has the state from before it", () => {
+  const r = room();
+  r.edit((s) => (s.round = 3));
+  const before = r.state();
+  assert.throws(
+    () =>
+      r.transaction(() => {
+        r.writeState({ ...r.state(), round: 99 });
+        assert.equal(r.state().round, 99, "inside the transaction the write is seen");
+        throw new Error("boom");
+      }),
+    /boom/,
+  );
+  assert.deepEqual(r.state(), before);
+  assert.equal(r.sql("SELECT document FROM game_state")[0].document.includes('"round":3'), true);
+});
+
+test("state cache: every server transaction that may write game_state goes through room.transaction", () => {
+  const dir = import.meta.dirname + "/../server/";
+  for (const file of readdirSync(dir).filter((f) => f.endsWith(".ts"))) {
+    const text = readFileSync(dir + file, "utf8");
+    if (!/\bwriteState\(/.test(text)) continue;
+    const direct = text.match(/storage\.transactionSync\(/g)?.length ?? 0;
+    // channel.ts holds room.transaction itself, the one direct call
+    assert.equal(direct, file === "channel.ts" ? 1 : 0, file + " calls ctx.storage.transactionSync directly");
+  }
+});
+
+test("alarm: setAlarm runs only when the target moves, and again after the alarm fired; deleteAlarm only once", async () => {
+  const r = room();
+  await r.saveAll("alice");
+  const at = Date.now() + 60_000;
+  r.edit((s) => (must(s.players[0]).respawnAt = at));
+  const writes = () => r.ctx.storage.alarmWrites;
+  await r.scheduleAlarm(r.state());
+  const once = writes();
+  await r.scheduleAlarm(r.state());
+  await r.call("/leaderboard");
+  await r.scheduleAlarm(r.state());
+  assert.equal(writes(), once, "the same target again writes nothing");
+  assert.equal(r.ctx.storage.alarm, at);
+  r.edit((s) => (must(s.players[0]).respawnAt = at + 1000));
+  await r.scheduleAlarm(r.state());
+  assert.equal(writes(), once + 1, "a moved target is set");
+  assert.equal(r.ctx.storage.alarm, at + 1000);
+  // The runtime clears an alarm once it fires, so the first schedule after a wake always writes.
+  const fired = writes();
+  await r.alarm();
+  assert.equal(writes(), fired + 1, "the alarm sets its next one even when the target didn't move");
+  assert.equal(r.ctx.storage.alarm, at + 1000);
+  // Nothing due: cleared once, then not again.
+  r.edit((s) => (must(s.players[0]).respawnAt = 0));
+  await r.scheduleAlarm(r.state());
+  await r.scheduleAlarm(r.state());
+  assert.equal(writes(), fired + 2);
+  assert.equal(r.ctx.storage.alarm, null);
 });

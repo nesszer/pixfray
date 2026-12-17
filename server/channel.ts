@@ -67,6 +67,8 @@ type LiveMessage =
 type DueDuel = Duel & { ratings: NonNullable<Duel["ratings"]>; revealAt: number };
 /** Any reducer event; the admin fields advance logs are absent on the others. */
 type RoomEvent = GameEvent & { actorId?: unknown; actorName?: unknown; note?: unknown };
+/** The game_state document as parsed back: any field may be missing or out of date until readState normalizes it. */
+type StoredDocument = { channel?: unknown; [field: string]: unknown };
 const INTERNAL_HEADER = "X-Mini-Internal";
 const CHANNEL_HEADER = "X-Mini-Channel";
 const MAX_LIVE_SOCKETS = 200;
@@ -163,6 +165,14 @@ export class ChannelRoom extends DurableObject<Env> {
   declare postingResults: Promise<void> | null | undefined;
   /** The alarm this instance last set (null: none), undefined until it sets or clears one. */
   declare alarmAt: number | null | undefined;
+  /**
+   * The game_state row as this instance last read or wrote it (document null: no row), its parsed form, and readState's
+   * normalized state for one channel. Only this object writes game_state, so the cache stays right for its lifetime;
+   * undefined until the first read and after a rolled-back transaction.
+   */
+  declare stateCache:
+    | { document: string | null; stored?: StoredDocument | null; state?: { channel: string; value: GameState } }
+    | undefined;
   /** True while an alarm that ran only an idle loot timer sets the next one: neither is traced (alarm()). */
   declare quietAlarm: boolean | undefined;
 
@@ -308,31 +318,59 @@ export class ChannelRoom extends DurableObject<Env> {
     return normalizeChannel(request.headers.get(CHANNEL_HEADER) || this.env.CHANNEL_NAME || site.defaultChannel);
   }
 
-  readStoredState() {
-    const row = this.ctx.storage.sql
-      .exec<{ channel: string; document: string }>("SELECT channel, document FROM game_state WHERE id = 1")
-      .toArray()[0];
-    if (!row) return null;
-    return safeJsonParse<{ channel?: unknown; [field: string]: unknown }, null>(row.document, null);
+  /** The parsed game_state document (null: no row). Served from stateCache after the first read; a shallow copy. */
+  readStoredState(): StoredDocument | null {
+    let cache = this.stateCache;
+    if (!cache) {
+      const row = this.ctx.storage.sql
+        .exec<{ channel: string; document: string }>("SELECT channel, document FROM game_state WHERE id = 1")
+        .toArray()[0];
+      cache = this.stateCache = { document: row ? row.document : null };
+    }
+    if (cache.document === null) return null;
+    if (cache.stored === undefined) cache.stored = safeJsonParse<StoredDocument, null>(cache.document, null);
+    return cache.stored && { ...cache.stored };
   }
 
+  /** A fresh copy of the normalized state: the caller may change it freely; only writeState saves it. */
   readState(channel: string): GameState {
-    const stored = this.readStoredState();
-    if (!stored) return createInitialState(channel);
-    return normalizeGameState({ ...createInitialState(channel), ...stored, channel });
+    const cached = this.stateCache?.state;
+    if (cached && cached.channel === channel) return structuredClone(cached.value);
+    const stored = this.readStoredState(),
+      value = stored
+        ? normalizeGameState({ ...createInitialState(channel), ...stored, channel })
+        : createInitialState(channel);
+    if (this.stateCache) this.stateCache.state = { channel, value }; // readStoredState just filled it
+    return structuredClone(value);
   }
 
+  // The cache takes the saved text only once the SQL write returned; inside room.transaction a throw clears it.
   writeState(state: GameState): void {
+    const document = JSON.stringify(state);
     this.ctx.storage.sql.exec(
       "INSERT INTO game_state (id, channel, document) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET channel = excluded.channel, document = excluded.document",
       state.channel,
-      JSON.stringify(state),
+      document,
     );
+    this.stateCache = { document };
+  }
+
+  /**
+   * ctx.storage.transactionSync for any work that may call writeState: when `fn` throws, storage rolls back and the
+   * state cache is dropped, so the next readState reads the committed row instead of the write that never happened.
+   */
+  transaction<T>(fn: () => T): T {
+    try {
+      return this.ctx.storage.transactionSync(fn);
+    } catch (error) {
+      this.stateCache = undefined;
+      throw error;
+    }
   }
 
   advance(channel: string, event: RoomEvent, now: number): ReduceOutput {
     let since = 0;
-    const out = this.ctx.storage.transactionSync(() => {
+    const out = this.transaction(() => {
       const state = this.readState(channel);
       since = state.revision;
       if (event.type === "admin" && event.action === "config") this.seedConfigHistory(state);
@@ -735,22 +773,36 @@ export class ChannelRoom extends DurableObject<Env> {
     const now = Date.now(),
       due = this.alarmDue(state, now);
     if (!due.length) {
-      if (this.alarmAt !== null) trace(this, "alarm", "cleared", { channel: state.channel });
+      if (this.alarmAt === null) return; // already cleared: deleteAlarm again would only cost a storage call
+      trace(this, "alarm", "cleared", { channel: state.channel });
       this.alarmAt = null;
-      await this.ctx.storage.deleteAlarm();
+      try {
+        await this.ctx.storage.deleteAlarm();
+      } catch (error) {
+        this.alarmAt = undefined;
+        throw error;
+      }
       return;
     }
     const next = due.reduce((a, b) => (b.at < a.at ? b : a)),
       at = Math.max(now + 1, next.at);
+    // Same target as this instance last set: setAlarm again would write a row for nothing (alarm() resets alarmAt).
+    if (at === this.alarmAt) return;
     // traced only when the target moves; the same alarm set again by every command would flood the log
-    if (at !== this.alarmAt && !(this.quietAlarm && next.why === "loot"))
+    if (!(this.quietAlarm && next.why === "loot"))
       trace(this, "alarm", "set " + next.why, { channel: state.channel, inMs: at - now, due: due.length });
-    this.alarmAt = at;
-    await this.ctx.storage.setAlarm(at);
+    this.alarmAt = at; // before the await, so a schedule while this one is in flight sees it
+    try {
+      await this.ctx.storage.setAlarm(at);
+    } catch (error) {
+      this.alarmAt = undefined; // not set after all: the next schedule must write
+      throw error;
+    }
   }
 
   // Errors are logged (owner diagnostics) and the next alarm is always set, so one failure can't stall result lines.
   async alarm(): Promise<void> {
+    this.alarmAt = undefined; // the runtime cleared the alarm that just fired
     const row = this.readStoredState();
     if (!row) return;
     const channel = normalizeChannel(row.channel);
@@ -758,7 +810,6 @@ export class ChannelRoom extends DurableObject<Env> {
     // why it ran, from the state itself: a woken room has none of the reasons scheduleAlarm saw
     const now = Date.now(),
       ran = this.alarmDue(this.readState(channel), now).filter((d) => d.at <= now);
-    this.alarmAt = undefined;
     const reasons = [...new Set(ran.map((d) => d.why))],
       lateMs = ran.length ? now - Math.min(...ran.map((d) => d.at)) : null;
     // An offline channel's loot timer wakes the room every few minutes for nothing; that run is traced only if it acted,

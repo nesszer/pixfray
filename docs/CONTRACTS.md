@@ -643,6 +643,14 @@ The channel Durable Object is split along these seams; each room module takes th
 | `src/intro/main.ts` | Home page entry; `page.ts` the page without 3D (loader, ladder, scroll mapping), `film.ts` the post-processing pass, `world.ts` the arena scene |
 | `src/admin/characters.ts` | Uploads; takes `formatBytes` and `LIMITS` from `src/served/atlas.ts` |
 
+`ChannelRoom` keeps the `game_state` row in memory (`stateCache`): `readStoredState` and `readState` select it once per
+instance, and `readState` hands each caller a `structuredClone` of the normalized state, so a caller may change it and
+only `writeState` saves it. Any transaction that may call `writeState` goes through `room.transaction(fn)`, which wraps
+`ctx.storage.transactionSync` and drops the cache when `fn` throws, so a rolled-back write is never read back (a unit
+test checks no other server file calls `transactionSync` beside `writeState`). `scheduleAlarm` skips `setAlarm` when the
+target equals the one this instance last set (`alarmAt`), and skips `deleteAlarm` when it already cleared it: each call
+writes a storage row. `alarm()` resets `alarmAt` first, so the first schedule after a wake always writes; no `getAlarm`
+read is added per command.
 Keep these signatures; worker.ts and the room modules call them.
 
 ```js
