@@ -24,6 +24,10 @@
     "tests/e2e-local.ts",
     "tests/smoke.ts",
     "tests/ui.ts",
-    "tests/arena-browser.ts"
+    "tests/arena-browser.ts",
+    "scripts/lib/staging-check.ts",
+    "tests/staging-check.ts",
+    "tests/staging-check.test.ts",
+    "tests/staging-overlay.ts"
   ]
 }

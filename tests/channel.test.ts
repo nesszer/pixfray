@@ -1750,6 +1750,8 @@ test("dev-chat (test site) with no chat subscription: every command answers in t
   assert.match((await say("u1", "alice", "!fray")).reply, /^PixFray duels: !fight @name/);
   assert.match(r.state().chat.subscriptionId, /^local-dev-/, "the room got a local subscription");
   assert.equal(r.state().chat.connected, true);
+  const shown = r.publicState(r.state()).chat;
+  assert.deepEqual([shown.bot, shown.local], [false, true], "public state: a local subscription, not the bot");
   // !drop: mods only; it opens the window and its line comes back instead of going to Twitch.
   assert.equal((await say("u3", "cara", "!drop")).reply, "Only the broadcaster or a mod can use !drop.");
   const drop = await say("u3", "cara", "!drop", true);
@@ -1812,6 +1814,7 @@ test("dev-chat on real Twitch chat (connected or pending): 409 real_chat_connect
     r.flushLive();
     assert.deepEqual(r.state(), before, status + ": no duel, presence or local subscription");
     assert.equal(live.sent.length, sent, status + ": no snapshot");
+    assert.equal(r.publicState(r.state()).chat.local, false, status + ": public state shows real chat");
   }
   assert.deepEqual(tw.sent, [], "no Helix chat message");
 });

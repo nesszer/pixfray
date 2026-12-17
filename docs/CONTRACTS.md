@@ -257,7 +257,8 @@ after each (re)connect.
 ```
 Snapshot = {
   type:"snapshot", channel, revision:int, paused:bool,   // paused = chat not connected or config.enabled false
-  chat:{connected:bool, lastSeen:ms, status, bot:bool}, config:Config, configVersion:int, round:int,
+  chat:{connected:bool, lastSeen:ms, status, bot:bool, local:bool}, config:Config, configVersion:int, round:int,
+                                                          // local: the test site's fake chat subscription (local-dev-…), never Twitch
   players:Player[], duels:Duel[], events:Event[],         // events: the last 50, oldest first
   serverNow:ms,                                           // server clock when sent
   loot:Loot                                               // the loot drop as overlays show it (below)
@@ -795,10 +796,22 @@ node tests/build-versions.ts   # after a build: each served module is at the out
                                 # between them and from public/*.html carries the same ?v=<10 lowercase hex>
 bunx cf dev                # local only; reads .dev.vars. Never deploy from a lane.
 bun run test:all           # everything below, in order (scripts/test-all.ts)
+bun run test:staging       # the deployed test site, no browser (tests/staging-check.ts); not in test:all
+bun run test:staging:overlay  # one headed check of the deployed demo overlay (tests/staging-overlay.ts)
 ```
 
 - `bun.lock` downloads every package from `https://registry.npmjs.org/` (an entry's URL may also be empty, the
   default registry); `tests/lockfile.test.ts` fails on any other host, such as a local mirror's.
+- `test:staging` reads `MINI_BASE_URL` (default `site.config.js` `origins.test`) and refuses the production origin and
+  production channel domains. It checks `/api/health`, `/api/channels`, the pages and `public/_headers` headers, the
+  `/overlay.html` redirect, 426 on `/api/live` without Upgrade, `X-PixFray-Edge: hit` on repeat reads of
+  `/api/picker`, `/api/catalog/:channel` and `/api/state/:channel` (none with `?fresh=1`), the live socket's snapshot
+  and ping/pong, then a fake chat duel and bot replies with the dev token on a channel whose chat isn't real
+  (`--chat-channel`, else the first listed one whose public chat is local, or off and not pending). It removes the test
+  bots after. Flags: `--channel`, `--chat-channel`, `--no-chat`. Pure helpers: `scripts/lib/staging-check.ts`.
+- `test:staging:overlay` opens `/overlay.html?demo=1` headed (`launchChrome()`), blocks every Twitch request, and checks
+  a transparent corner, painted fighters and a canvas that follows a resize.
+
 - `MINI_PORT` (default 5173) and `MINI_PERSIST` (a local state folder) are read by `vite.config.ts`, so
   `MINI_PORT=5199 MINI_PERSIST=.cloudflare/e2e-state bunx cf dev` runs beside another dev server.
 - `tests/seed-local.ts` writes test-only sessions (owner 900001 nesszerra, alice_e2e, bob_e2e,
