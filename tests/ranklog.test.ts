@@ -3,18 +3,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ensureRankLogSchema, rankHistory, rankBefore, RANK_LOG_DAYS } from "../server/ranklog.ts";
+import { PROFILES_TABLE } from "../server/channel.ts";
 import { fakeSql } from "./fakes.ts";
 import type { Loose } from "./fakes.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NOW = Date.UTC(2026, 11, 17);
 
-/** A database with the profiles table as server/channel.ts first creates it. */
+/** A database with the profiles table as server/channel.ts first creates it (its own statement, not a copy). */
 function profilesDb() {
   const sql = fakeSql();
-  sql.exec(
-    "CREATE TABLE IF NOT EXISTS profiles (user_id TEXT PRIMARY KEY, username TEXT NOT NULL, display_name TEXT NOT NULL, avatar TEXT NOT NULL, color TEXT NOT NULL, default_ability TEXT NOT NULL, elo INTEGER NOT NULL, wins INTEGER NOT NULL, losses INTEGER NOT NULL, last_seen INTEGER NOT NULL DEFAULT 0)",
-  );
+  sql.exec(PROFILES_TABLE);
   return sql;
 }
 
