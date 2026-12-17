@@ -18,6 +18,7 @@ before relying on memory. Don't guess commands, flags or file locations: they ar
 | Unit tests | `bun run test:unit` |
 | Smoke test | `bun run test` (needs the dev server) |
 | Everything | `bun run test:all` (unit, builds, workerd upload, browser tests, local e2e duel) |
+| Staging check | `bun run test:staging` (no browser, fake chat only) |
 | Deploy to staging | `bunx cf deploy --mode test --secrets-file ~/.pixfray/secrets.test.json` |
 | Deploy to production | `bunx cf deploy --secrets-file ~/.pixfray/secrets.json` |
 

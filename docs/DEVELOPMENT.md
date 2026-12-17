@@ -54,8 +54,10 @@ workflow runs it before uploading a version.
   `overrides` in `package.json` (as for `sharp`) once that release is 7 days old. Before bumping a package,
   `bun pm diff <pkg>@<old> <pkg>@<new>` shows what its code changed.
 - `bun.lock` must download from `https://registry.npmjs.org/` only (`tests/lockfile.test.ts`). Bun writes the
-  registry it installed from into each URL, so a lockfile updated behind a mirror pins that mirror, and CI's
-  `bun install --frozen-lockfile` fails while the mirror is down. Rewrite the host; the integrity hashes stay.
+  registry it installed from into each URL (an empty URL when that is the default registry, npmjs.org), so a
+  lockfile updated behind a mirror pins that mirror, and CI's `bun install --frozen-lockfile` fails while the mirror
+  is down. Rewrite the host, or run `BUN_CONFIG_REGISTRY=https://registry.npmjs.org bun install`; the integrity
+  hashes stay.
 - The one whole-repo format commit is listed in `.git-blame-ignore-revs`; run
   `git config blame.ignoreRevsFile .git-blame-ignore-revs` once so `git blame` skips it.
 
@@ -128,8 +130,15 @@ Changes reach `main` through a pull request:
 - the browser tests,
 - a local end-to-end duel against a `cf dev` it starts on port 5199 with its own state folder.
 
+`bun run test:staging` checks the deployed test site without a browser and `bun run test:staging:overlay` opens its
+demo overlay headed. Neither is in `test:all`, since both use the network (docs/DEVTOOLS.md).
+
 The end-to-end test signs EventSub webhooks with the `AUTH_SECRET` from `.dev.vars`. `MINI_PORT`
 and `MINI_PERSIST` change the dev port and the local state folder.
+
+A test that runs git in a scratch folder passes it an env without the `GIT_*` variables (see
+`gitFreeEnv` in `tests/strict-check.test.ts`). Hooks export `GIT_DIR`, so from a linked worktree a
+child `git init` would re-initialize the real repo and set `core.bare = true`.
 
 To run the same checks on the iMac, run `scripts/imac-test.sh` from the Razer in Git Bash. It bundles the current
 branch's commits, copies them to `~/ness` on the `imac` host, detaches the iMac repo at that commit (a

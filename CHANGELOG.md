@@ -17,9 +17,20 @@ Rules (checked by `tests/changelog.test.ts`):
 Tooling: faster commits. Nothing players or streamers see.
 
 - `.githooks/pre-commit` runs gitleaks and the new `bun run check:fast` (format, lint, types) instead of the full `bun run check`; `check` is now `check:fast` plus `test:unit`.
-- `.githooks/pre-push` runs `bun run test:unit` after the gitleaks scan (skipped when the push only deletes refs), with every `GIT_*` variable removed from the tests' env so a test's `git init` can't rewrite this repo's config. CI still runs the full `bun run check`.
+- `.githooks/pre-push` runs `bun run test:unit` after the gitleaks scan (skipped when the push only deletes refs), with every `GIT_*` variable removed from the tests' env so a test's `git init` can't rewrite this repo's config (the tests also strip them themselves since 0.18.6). CI still runs the full `bun run check`.
 - The pre-commit gitleaks hint names `brew install gitleaks` for macOS next to winget.
 - `package.json` (and the `bun.lock` root workspace) is named `pixfray` instead of `mini-chat`. Cookie names, the EventSub HMAC label, Worker names and storage keys keep `mini`.
+
+## 0.18.6 - 2026-12-17
+
+Tooling: the unit tests no longer damage the repo when the pre-commit hook runs them from a linked worktree.
+
+- `tests/strict-check.test.ts` ran `git init` and `scripts/strict-check.ts` in a scratch folder with the hook's
+  `GIT_DIR` and `GIT_INDEX_FILE` still set. From a linked worktree, `git init` re-initialized the real repo instead
+  and wrote `core.bare = true` into its config, so `git status` failed until it was set back. Both calls now get an
+  env without `GIT_*` (`gitFreeEnv`), and a new test runs the scenario with a hook's env against a throwaway repo
+  and checks its config is unchanged.
+- Docs: `docs/DEVELOPMENT.md`.
 
 ## 0.18.0 - 2026-11-29
 

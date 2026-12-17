@@ -83,6 +83,9 @@ const RESULT_WINDOW_MS = 120000; // a result line not sent within 2 minutes of i
 const MAX_EVENTSUB_IDS = 5_000;
 const CHAT_CHECK_MS = 60 * 60_000; // the alarm re-checks the Helix subscription at most hourly
 const CHAT_PENDING_CHECK_MS = 3 * 60_000; // a subscription still awaiting webhook verification is re-checked sooner
+/** The profiles table as a room first creates it; later columns come from addColumns. Exported for tests/ranklog.test.ts. */
+export const PROFILES_TABLE =
+  "CREATE TABLE IF NOT EXISTS profiles (user_id TEXT PRIMARY KEY, username TEXT NOT NULL, display_name TEXT NOT NULL, avatar TEXT NOT NULL, color TEXT NOT NULL, default_ability TEXT NOT NULL, elo INTEGER NOT NULL, wins INTEGER NOT NULL, losses INTEGER NOT NULL, last_seen INTEGER NOT NULL DEFAULT 0)";
 
 // The key the per-client socket cap counts by: an IPv4 address as it is, an IPv6 address as its /64. One home or
 // server usually holds a whole /64, so counting each IPv6 address apart would let one network take every slot.
@@ -196,9 +199,7 @@ export class ChannelRoom extends DurableObject<Env> {
     sql.exec(
       "CREATE TABLE IF NOT EXISTS game_state (id INTEGER PRIMARY KEY CHECK (id = 1), channel TEXT NOT NULL, document TEXT NOT NULL)",
     );
-    sql.exec(
-      "CREATE TABLE IF NOT EXISTS profiles (user_id TEXT PRIMARY KEY, username TEXT NOT NULL, display_name TEXT NOT NULL, avatar TEXT NOT NULL, color TEXT NOT NULL, default_ability TEXT NOT NULL, elo INTEGER NOT NULL, wins INTEGER NOT NULL, losses INTEGER NOT NULL, last_seen INTEGER NOT NULL DEFAULT 0)",
-    );
+    sql.exec(PROFILES_TABLE);
     const int = (column: string) => column + " INTEGER NOT NULL DEFAULT 0";
     const str = (column: string) => column + " TEXT NOT NULL DEFAULT ''";
     // bonus_points live apart from wins so a rank reset keeps them; upsertProfile never writes them or dollars.
@@ -239,6 +240,12 @@ export class ChannelRoom extends DurableObject<Env> {
     );
     sql.exec(
       "CREATE TABLE IF NOT EXISTS checkin_test (id INTEGER PRIMARY KEY CHECK (id = 1), until INTEGER NOT NULL, by_name TEXT NOT NULL)",
+    );
+    // Test site only (fake chat, devChat): used = 1 once a fake line ran since the last real chat connect; skip_through
+    // is that connect's time, and the bot never announces a duel that ended by then (dueResults), so a fake duel's
+    // result never reaches real chat. Production never writes it (DEV_TOOLS_TOKEN), so its results are untouched.
+    sql.exec(
+      "CREATE TABLE IF NOT EXISTS dev_chat (id INTEGER PRIMARY KEY CHECK (id = 1), used INTEGER NOT NULL DEFAULT 0, skip_through INTEGER NOT NULL DEFAULT 0)",
     );
     // The bot's !fray reminder (config.reminderMin): who to post as and where, learned from the bot's last command, and when it's next due.
     sql.exec(
@@ -547,6 +554,7 @@ export class ChannelRoom extends DurableObject<Env> {
         lastSeen: Number(state.chat.lastSeen) || 0,
         status: String(state.chat.status || "disconnected"),
         bot: this.botSource(state),
+        local: String(state.chat.subscriptionId || "").startsWith("local-"),
       },
       config: state.config,
       configVersion: state.configVersion,
@@ -911,12 +919,17 @@ export class ChannelRoom extends DurableObject<Env> {
       if (row.results_through < now) sql.exec("UPDATE bot_reminder SET results_through = ? WHERE id = 1", now);
       return [];
     }
+    // Fake chat's duels, ended by the real chat connect that followed them (dev_chat), are never announced.
+    const fakeThrough =
+      sql.exec<{ skip_through: number }>("SELECT skip_through FROM dev_chat WHERE id = 1").toArray()[0]?.skip_through ||
+      0;
     // read as due: the filter drops a duel without ratings, and one without revealAt compares false
     return (state.duels as DueDuel[])
       .filter(
         (d) =>
           d.status === "completed" &&
           d.ratings &&
+          !(fakeThrough && (Number(d.endedAt) || 0) <= fakeThrough) &&
           d.revealAt > row.results_through &&
           d.revealAt <= now &&
           now - d.revealAt < RESULT_WINDOW_MS,

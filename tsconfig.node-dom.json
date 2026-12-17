@@ -19,6 +19,10 @@
     "scripts/lib/sprite-slice.ts",
     "tests/sprite-slice.test.ts",
     "scripts/build-characters.ts",
-    "scripts/ops.ts"
+    "scripts/ops.ts",
+    "scripts/lib/staging-check.ts",
+    "tests/staging-check.ts",
+    "tests/staging-check.test.ts",
+    "tests/staging-overlay.ts"
   ]
 }
