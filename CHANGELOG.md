@@ -12,6 +12,15 @@ Rules (checked by `tests/changelog.test.ts`):
   and behind-the-scenes work.
   0.1.0 to 0.7.1 were cut after the fact from git history.
 
+## 0.18.4 - 2026-12-17
+
+Rank resets clear the saved loss run.
+
+- `server/channel.ts` `advance`: the `resetRank`, `resetAllRanks` and `restoreRank` profile updates also set
+  `loss_streak = 0`. Before, only the on-stage fighter's `lossStreak` was cleared, so the next chat line reloaded the
+  old run from the profile row (and a fighter off stage kept it), and comeback sync kept favouring them.
+- Tests in `tests/channel.test.ts`; docs: `docs/CONTRACTS.md`, `docs/DUELS.md`.
+
 ## 0.18.0 - 2026-11-29
 
 Fight the PixFray bot: `!fight @<bot login>` starts an instant, unrated duel against the bot in chat.

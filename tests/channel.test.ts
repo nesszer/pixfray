@@ -521,6 +521,59 @@ test("rank reset reaches stored profiles; removePlayer deletes the profile", asy
   assert.equal((await r.post("/admin", { action: "resetAll" })).status, 403);
 });
 
+test("rank resets clear the stored loss run, so the next chat line can't bring the comeback sync back", async () => {
+  const r = room({}, { quick: true });
+  await r.saveAll("alice", "bob", "cara");
+  await r.connectChat();
+  const streaks = () => r.sql("SELECT user_id, loss_streak FROM profiles ORDER BY user_id").map((x) => x.loss_streak);
+  const losing = (...ids: string[]) => {
+    for (const id of ids)
+      r.sql("UPDATE profiles SET loss_streak = 4, dollars = 50, bonus_points = 2 WHERE user_id = ?", id);
+    r.edit((s) => {
+      for (const p of s.players) if (ids.includes(p.userId)) p.lossStreak = 4;
+    });
+  };
+  losing("u1", "u2", "u3");
+  // cara is off stage: only her saved row has the run.
+  r.edit((s) => (s.players = s.players.filter((p) => p.userId !== "u3")));
+  assert.equal((await r.admin("resetRank", { userId: "u1" })).status, 200);
+  const restore = await r.admin("restoreRank", { userId: "u2", elo: 1042, wins: 5, losses: 1 });
+  assert.equal(restore.status, 200);
+  assert.deepEqual(streaks(), [0, 0, 4]);
+  await r.chat("u1", "alice", "hello arena");
+  await r.chat("u2", "bob", "hi there");
+  assert.deepEqual([r.player("u1").lossStreak, r.player("u2").lossStreak], [0, 0], "chat reloads the saved profile");
+  losing("u1", "u2", "u3");
+  assert.equal((await r.admin("resetAllRanks")).status, 200);
+  assert.deepEqual(streaks(), [0, 0, 0], "on stage and off stage");
+  await r.chat("u3", "cara", "back again");
+  assert.equal(r.player("u3").lossStreak, 0);
+  const kept = r.sql("SELECT dollars, bonus_points FROM profiles WHERE user_id = 'u3'");
+  assert.deepEqual(kept, [{ dollars: 50, bonus_points: 2 }], "a rank reset keeps dollars and bonus");
+  // A loss after the reset starts the run again at 1.
+  await r.chat("u1", "alice", "!fight @bob");
+  await r.chat("u2", "bob", "!accept");
+  const duel = r.completed();
+  const loser = duel.winnerId === "u1" ? "u2" : "u1";
+  assert.deepEqual(r.sql("SELECT loss_streak FROM profiles WHERE user_id = ?", loser), [{ loss_streak: 1 }]);
+  assert.equal(r.player(loser).lossStreak, 1);
+});
+
+test("a rank reset during an open duel clears the saved loss run too", async () => {
+  const r = room();
+  await r.saveAll("alice", "bob");
+  await r.connectChat();
+  await r.chat("u1", "alice", "!fight @bob");
+  await r.chat("u2", "bob", "!accept");
+  assert.ok(r.state().duels.some((d) => d.status === "active"));
+  r.sql("UPDATE profiles SET loss_streak = 3 WHERE user_id = 'u1'");
+  r.edit((s) => (must(s.players.find((p) => p.userId === "u1")).lossStreak = 3));
+  assert.equal((await r.admin("resetRank", { userId: "u1" })).status, 200);
+  assert.deepEqual(r.sql("SELECT loss_streak FROM profiles WHERE user_id = 'u1'"), [{ loss_streak: 0 }]);
+  await r.chat("u1", "alice", "!strike");
+  assert.equal(r.player("u1").lossStreak, 0);
+});
+
 test("restoreRank sets a fighter's stored rank, offline or active, and logs who did it", async () => {
   const r = room();
   await r.saveAll("alice", "bob");
