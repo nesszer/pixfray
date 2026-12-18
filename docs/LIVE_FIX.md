@@ -112,9 +112,9 @@ split was not verified rather than naming somebody else's deploy. The create is 
 re-read that fails (a transient `cf` error or output the parser rejects) says the create returned and nothing was
 verified, instead of ending on a "deployments list failed" line that reads as a run that moved no traffic - rerunning
 `step` or `promote` after that moves it twice. The list is read once more before a split is called missing from it,
-since a read taken the moment the create returned can still lag it, and our entry is matched on that second list too.
-The
-split itself stays live; nothing is undone automatically, because the other session may be mid-rollback of a version
+since a read taken the moment the create returned can still lag it, and our entry is matched on that second list too;
+a second read that itself fails is reported as a read that failed, not as a list the split was missing from. The split
+itself stays live; nothing is undone automatically, because the other session may be mid-rollback of a version
 we shouldn't put back on traffic without reading it. When a deployment landed *after* ours, the message says theirs
 is what serves traffic now.
 

@@ -21,9 +21,10 @@
 // (https://dev.twitch.tv/docs/eventsub/handling-webhook-events), without saying which of the two a retry restamps. A
 // retry stamped fresh is acceptable however old the first delivery was, and no window keyed on the timestamp can
 // cover it. What does is the game's own list of the command message ids it applied (server/game.ts,
-// appliedMessageIds), and that covers only the commands that run through the game reducer (!fight, !accept,
-// !decline, !rematch, !fray). A QUICK_COMMANDS line - !give, !pay, !checkin, !wallet - never reaches that list or the
-// reducer's own staleness check, so this window is its only defense against a fresh-stamped retry.
+// appliedMessageIds), and that covers only the commands that run through the game reducer (!fight, with its hidden
+// aliases !challenge and !duel, plus !accept, !decline, !rematch). A QUICK_COMMANDS line - !fray, !give, !pay,
+// !checkin, !wallet - never reaches that list or the reducer's own staleness check, so this window is its only defense
+// against a fresh-stamped retry.
 export const EVENTSUB_MAX_AGE_MS = 10 * 60_000;
 export const EVENTSUB_MAX_SKEW_MS = 60_000;
 /** How much longer than the Worker's age limit a row lives: the room's clock and hop against the Worker's. */

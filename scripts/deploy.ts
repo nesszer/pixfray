@@ -34,6 +34,8 @@ import {
 import {
   changedSince,
   checkFailureHint,
+  type CfRunner,
+  deploymentsListArgs,
   describe,
   findVersionByTag,
   guardChanged,
@@ -51,6 +53,7 @@ import {
   planDeploy,
   planRollback,
   raceAfterCreate,
+  readDeployments,
   replacedBy,
   rollbackRefusal,
   shown,
@@ -197,8 +200,8 @@ async function rollout(r: RolloutOpts) {
     origin = site.origins[opts.mode],
     profile = ["--profile", opts.profile];
   const label = opts.mode === "test" ? "staging" : "production";
-  const deployments = (): Deployment[] =>
-    parseDeploymentList(cfJson([...profile, "workers", "deployments", "list", "--worker", worker, "--per-page", "10"]));
+  const deployments = (): Deployment[] => parseDeploymentList(cfJson(deploymentsListArgs(opts.profile, worker)));
+  const cfRead: CfRunner = (args) => run("bunx", ["cf", ...args]);
   const versionOf = (id: string): RolloutVersion =>
     parseRolloutVersion(cfJson([...profile, "workers", "versions", "get", id, "--worker-id", worker]));
   const say = (v: RolloutVersion, share: number | string) =>
@@ -220,33 +223,22 @@ async function rollout(r: RolloutOpts) {
     // `rollback` replan from the newest deployment, and a run that ends in a plain "deployments list failed" after
     // the split landed reads as one that moved nothing - rerunning it moves traffic a second time.
     console.log(`${label} ${worker}: deployment ${printed || "cf printed no id"}: ${describe(versions)}`);
-    // The after-image is read without cfJson's exit: its failure is a report, not a command that did nothing.
-    const again = (): Deployment[] | undefined => {
-      const r = run("bunx", [
-        "cf",
-        ...profile,
-        "workers",
-        "deployments",
-        "list",
-        "--worker",
-        worker,
-        "--per-page",
-        "10",
-      ]);
-      if (r.status !== 0) return undefined;
-      try {
-        return parseDeploymentList(r.stdout);
-      } catch {
-        return undefined;
-      }
-    };
+    // The after-image is read without cfJson's exit (readDeployments, scripts/lib/rollout.ts): its failure is a
+    // report about a create that landed, not a command that did nothing.
+    const again = () => readDeployments(cfRead, opts.profile, worker);
     // the new deployment's id: what cf printed, else the single entry newer than `seen` carrying exactly this split
     // under exactly this message. "?" when the list can't pick ours out - naming the newest entry would name
-    // another session's deployment as ours (ourDeploymentId).
-    const identify = (list: Deployment[]) => ourDeploymentId(printed, versions, message, seen.id, list);
+    // another session's deployment as ours (ourDeploymentId). The re-read raceAfterCreate does can still name it, so
+    // `named` keeps whatever a list did pin down and the run says which entry was ours.
+    let named = "";
+    const namedOn = (list: Deployment[]) => {
+      const found = ourDeploymentId(printed, versions, message, seen.id, list);
+      if (found !== "?") named = found;
+      return found;
+    };
     const after = again();
     if (!after) fail(unverifiedCreate(printed, versions));
-    const id = identify(after);
+    const id = namedOn(after);
     if (id !== (printed || "?")) console.log(`  the deployments list names this create ${id}`);
     // The create has no expected-deployment precondition, so the check above can shrink the race window but not close
     // it: name what landed inside it (scripts/lib/rollout.ts, raceAfterCreate), reading the list once more and naming
@@ -257,9 +249,10 @@ async function rollout(r: RolloutOpts) {
       after,
       { mode: opts.mode, profile: opts.profile, worker },
       again,
-      identify,
+      namedOn,
     );
     if (raced) fail(raced);
+    else if (named && named !== id) console.log(`  the deployments list names this create ${named}`);
   };
   const rolesOf = (list: Deployment[]) => {
     const latest = list[0];

@@ -1,6 +1,7 @@
 // Traffic planning for Worker versions, shared by the GitHub release job (scripts/release.ts, which re-exports the
-// planners) and the local gradual rollout (`node scripts/deploy.ts rollout ...`, docs/LIVE_FIX.md). Pure: no git, no
-// network, no Cloudflare. tests/dev-release.test.ts and tests/rollout.test.ts cover it.
+// planners) and the local gradual rollout (`node scripts/deploy.ts rollout ...`, docs/LIVE_FIX.md). Pure: it runs no
+// git, network or Cloudflare call itself; a caller hands readDeployments the command runner.
+// tests/dev-release.test.ts and tests/rollout.test.ts cover it.
 import { parseDeployArgs, parseVersion, type DeployOpts, type Mode } from "./deploy.ts";
 
 /** One traffic split of a deployment. */
@@ -173,6 +174,37 @@ export function parseDeploymentList(output: string): Deployment[] {
   );
 }
 
+/** A `bunx cf <args>` call that reports its exit status and stdout instead of ending the process. */
+export type CfRunner = (args: string[]) => { status: number | null; stdout: string };
+
+/** The `workers deployments list` arguments a rollout read uses, so the re-read after a create can't ask for a
+ *  different list than the check before it. */
+export const deploymentsListArgs = (profile: string, worker: string): string[] => [
+  "--profile",
+  profile,
+  "workers",
+  "deployments",
+  "list",
+  "--worker",
+  worker,
+  "--per-page",
+  "10",
+];
+
+/** The deployments list, or undefined when the call failed or its output isn't a list. The rollout re-reads the list
+ *  after a split's create, and that read is a report, not a command that did nothing: a non-zero `cf` exit or output
+ *  the parser rejects must reach the caller as a failed read (scripts/deploy.ts, raceAfterCreate), never as an exit
+ *  that swallows the create's id. */
+export function readDeployments(run: CfRunner, profile: string, worker: string): Deployment[] | undefined {
+  const r = run(deploymentsListArgs(profile, worker));
+  if (r.status !== 0) return undefined;
+  try {
+    return parseDeploymentList(r.stdout);
+  } catch {
+    return undefined;
+  }
+}
+
 /** `bunx cf workers versions list --worker-id <name>` output (a bare array, newest first) in the Version shape
  *  findVersionByTag reads. */
 export function parseVersionList(output: string): Version[] {
@@ -323,7 +355,8 @@ export function unverifiedCreate(printed: string | undefined, versions: Split[])
  *  re-read after the create, `oursId` the split's own id ("?" when the caller couldn't pin it down, see
  *  ourDeploymentId) and `seenId` the deployment it was planned from; `reload` reads the list again, used only before
  *  reporting the split missing, and `identify` names our entry on that second list (ourDeploymentId against it) for
- *  the case where the first list lagged so badly that nothing pinned ours down. `changedSince` narrows the window
+ *  the case where the first list lagged so badly that nothing pinned ours down. A reload that returns nothing is
+ *  reported as a read that failed, not as a split missing from a list it never got. `changedSince` narrows the window
  *  between the read and the write but can't close it:
  *  the create API takes only `strategy`, `versions` and annotations, with no expected-deployment field, no ETag and no
  *  If-Match
@@ -345,6 +378,7 @@ export function raceAfterCreate(
   let list = read;
   let mine = oursId;
   let at = list.findIndex((d) => d.id === mine);
+  let unread = false;
   if (at === -1 && reload) {
     const again = reload();
     if (again) {
@@ -357,12 +391,15 @@ export function raceAfterCreate(
         mine = wanted;
         at = found;
       }
-    }
+    } else unread = true;
   }
   if (at === -1)
     return (
-      `check rollout status: this split (${mine === "?" ? "its id was not in cf's output" : mine}) is not in the ` +
-      "deployments list read after the create, so nothing was verified about it. A traffic move that did land stays live"
+      `check rollout status: this split (${mine === "?" ? "its id was not in cf's output" : mine}) ` +
+      (unread
+        ? "could not be checked: the deployments list was read again after the create and that read failed"
+        : "is not in the deployments list read after the create") +
+      ", so nothing was verified about it. A traffic move that did land stays live"
     );
   const anchor = seenId ? list.findIndex((d) => d.id === seenId) : -1;
   const lost = seenId ? list.slice(at + 1, anchor === -1 ? list.length : anchor) : [];

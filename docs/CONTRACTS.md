@@ -393,10 +393,10 @@ Request checks, in order:
    Twitch sent the notification, https://dev.twitch.tv/docs/eventsub/handling-webhook-events; neither says which fields
    a retry restamps). A retry stamped fresh passes step 3 however old the first delivery was, and no window keyed on the
    timestamp can cover it. What covers it is the game's own durable list of the command message ids it applied
-   (`appliedMessageIds`, server/game.ts, the last 1 000) plus its `stale_command` refusal, and those only guard the
-   commands that run through the reducer (`!fight`, `!accept`, `!decline`, `!rematch`, `!fray`). A `QUICK_COMMANDS`
-   line (`!give`, `!pay`, `!checkin`, `!wallet`, server/room-bot.ts) reaches neither, so this window is its only
-   defense against a fresh-stamped retry. Ids of command messages (a line
+   (`appliedMessageIds`, server/game.ts, the last 1 000), and that only guards the commands that run through the
+   reducer (`!fight`, with its hidden aliases `!challenge` and `!duel`, plus `!accept`, `!decline`, `!rematch`). A
+   `QUICK_COMMANDS` line (`!fray`, `!give`, `!pay`, `!checkin`, `!wallet`, server/room-bot.ts) reaches neither, so this
+   window is its only defense against a fresh-stamped retry. Ids of command messages (a line
    starting with `!`, or anything read as the bot) are kept in the
    room's SQLite table `eventsub_seen` (server/dedupe.ts, swept at most once a minute), so a redelivery
    that lands on a restarted room is still a duplicate; plain chat lines are only remembered in memory. The claim is
@@ -850,7 +850,10 @@ bun run release:cut        # release PR only: roll changes/*.md into package.jso
   The rollout's own rules (`parseRolloutArgs`, `splitRefusal`, `changedSince` (traffic moves only when the newest
   deployment is the one planned from), `raceAfterCreate` and `restoreCommand` (what a create replaced inside the
   window `changedSince` can't close, named after it with the command that puts it back; the list is read once more
-  before a split is called missing, and a lost entry whose shares no create can express is described in words),
+  before a split is called missing, and a read that fails there is said as a failed read, not as a missing split; a
+  lost entry whose shares no create can express is described in words),
+  `readDeployments` and `deploymentsListArgs` (the deployments list read without the command's exit: a `cf` failure or
+  unreadable output comes back as nothing, so the run after a create reports instead of ending),
   `ourDeploymentId` (which deployment the create made: what `cf` printed, else the single newer entry matching the
   versions and message sent, so another session's deploy is never named as ours), `shown` (how a `cf` command is
   printed, shared by the dry-run lines and the restore line), `guardChanged` (`rollout start`

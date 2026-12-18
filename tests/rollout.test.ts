@@ -6,6 +6,8 @@ import { readFileSync } from "node:fs";
 import {
   changedSince,
   checkFailureHint,
+  type CfRunner,
+  deploymentsListArgs,
   findVersionByTag,
   fragmentRefusal,
   guardChanged,
@@ -23,6 +25,7 @@ import {
   planDeploy,
   planRollback,
   raceAfterCreate,
+  readDeployments,
   replacedBy,
   restoreCommand,
   rollbackRefusal,
@@ -506,7 +509,58 @@ test("a split missing from the first re-read is looked for once more before it i
     "an id cf printed is found on the second list",
   );
   assert.equal(reads, 1);
+  reads = 0;
+  // a second read that failed is said as a failed read, not as a list that lacks the split
+  assert.match(
+    raceAfterCreate("d1", "d3", [seen], target, () => {
+      reads += 1;
+      return undefined;
+    }),
+    /the deployments list was read again after the create and that read failed/,
+    "the text says the read failed",
+  );
+  assert.equal(reads, 1);
+  assert.doesNotMatch(
+    raceAfterCreate("d1", "d3", [seen], target, () => undefined),
+    /is not in the deployments list read after the create/,
+    "never as a list that was read and came back without it",
+  );
   assert.equal(raceAfterCreate("d1", "d3", [ours, seen], target, undefined), "", "no reload given: the old behaviour");
+});
+
+// The re-read after a split's create must not end the command: a cf call that fails and output the parser rejects both
+// reach the caller as undefined, which is what lets it print the create first and then unverifiedCreate.
+test("readDeployments reports a failed read as nothing, never as a throw or an exit", () => {
+  const body = JSON.stringify({
+    deployments: [
+      {
+        id: "d2",
+        created_on: at(2),
+        versions: [{ version_id: NEW, percentage: 100 }],
+        annotations: { "workers/message": "rollout step" },
+      },
+    ],
+  });
+  const calls: string[][] = [];
+  const run =
+    (status: number | null, stdout: string): CfRunner =>
+    (args) => {
+      calls.push(args);
+      return { status, stdout };
+    };
+  assert.deepEqual(readDeployments(run(0, body), "prof", "pixfray"), [
+    { id: "d2", created_on: at(2), message: "rollout step", versions: [{ version_id: NEW, percentage: 100 }] },
+  ]);
+  assert.deepEqual(calls[0], deploymentsListArgs("prof", "pixfray"), "the arguments come from the shared list");
+  assert.deepEqual(
+    calls[0],
+    ["--profile", "prof", "workers", "deployments", "list", "--worker", "pixfray", "--per-page", "10"],
+    "the same list the pre-create read asks for",
+  );
+  assert.equal(readDeployments(run(1, ""), "prof", "pixfray"), undefined, "a non-zero cf exit is a failed read");
+  assert.equal(readDeployments(run(null, ""), "prof", "pixfray"), undefined, "so is a call that never ran");
+  assert.equal(readDeployments(run(0, "not json"), "prof", "pixfray"), undefined, "so is output that isn't JSON");
+  assert.equal(readDeployments(run(0, "{}"), "prof", "pixfray"), undefined, "so is JSON with no deployments array");
 });
 
 // The create is the one-way step: a list read that fails after it is reported as an unverified create, never as a
@@ -624,7 +678,8 @@ test("scripts/deploy.ts verifies the list again after the create it planned", ()
   );
   assert.ok(split.indexOf("const after = again()") > split.indexOf("deployment ${printed"), "then the list is re-read");
   assert.match(split, /if \(!after\) fail\(unverifiedCreate\(/, "a failed re-read says the create returned");
-  assert.ok(!split.includes("const after = deployments()"), "the post-create read is the one that doesn't exit");
+  // which read that is: the one that reports instead of exiting, tested in readDeployments above
+  assert.match(split, /const again = \(\) => readDeployments\(cfRead/, "the post-create read is the non-exiting one");
   assert.match(split, /raceAfterCreate\(\s*seen\.id,\s*id,\s*after,/, "named against the list read after the create");
   // the id it reports with: ours by content (versions + message among the entries newer than the anchor), not
   // "the newest entry", and the list is read once more before the split is called missing
@@ -633,8 +688,13 @@ test("scripts/deploy.ts verifies the list again after the create it planned", ()
   assert.match(split, /printed,\s*versions,\s*message,\s*seen\.id,\s*list\)/, "matched against what the create sent");
   assert.match(
     split,
-    /raceAfterCreate\([\s\S]*?again,\s*identify,?\s*\)/,
+    /raceAfterCreate\([\s\S]*?again,\s*namedOn,?\s*\)/,
     "the re-read and the matcher are handed to the checker",
+  );
+  assert.match(
+    split,
+    /named !== id\) console\.log\(`  the deployments list names this create \$\{named\}`\)/,
+    "an id the second read names is still reported",
   );
 });
 
