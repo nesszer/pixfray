@@ -16,4 +16,4 @@ everyone is in reach both ways, so neighbours flipped in step and a walker betwe
   and leaving at the cap, small stages at their caps and a four-walker case, all driving `walkStep`.
 
 <!-- page -->
-- Fixed: fighters on a full stage keep walking instead of standing stuck between neighbours.
+- Fixed: Fighters on a full stage keep walking instead of standing stuck between neighbours.
