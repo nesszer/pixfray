@@ -52,7 +52,12 @@ wrangler. Before that it:
    --version <uuid>`, or deploy a commit that contains both). When the other deploy lands after this one instead,
    step 5 fails.
 
-`--dry-run` runs every check and prints the `bunx cf deploy` command without deploying. `GET /api/health` answers
+`--dry-run` runs every check and prints the `bunx cf deploy` command without deploying. To undo a full deploy, run
+`node scripts/deploy.ts rollout rollback --version <uuid>` with the version that served before it (`rollout status`
+and the deploy's step 3 lines name it), or `rollout rollback --force` to send 100% to the previous deployment's
+version after reading the printed commits. A bare `rollout rollback` refuses here: it only undoes a rollout
+("Gradual rollout" below), and a failing `rollout check` prints the `--version` command with the version filled in.
+`GET /api/health` answers
 `{ok, version, commit}`: the `package.json` version and the git commit the build came from (`<sha>-dirty` for a
 build with local changes, `unknown` without git), set by `cloudflare.config.ts` as public text bindings.
 

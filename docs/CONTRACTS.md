@@ -833,7 +833,8 @@ bun run release:cut        # release PR only: roll changes/*.md into package.jso
   The rollout's own rules (`parseRolloutArgs`, `splitRefusal`, `changedSince` (traffic moves only when the newest
   deployment is the one planned from), `guardChanged` (`rollout start` plans only from the deployment the deploy
   guard checked), `replacedBy` (deploys a full deploy replaced during its build),
-  `rollbackRefusal` (a bare rollback undoes only a rollout), `lifecycleExports`, `lifecycleRefusal`,
+  `rollbackRefusal` (a bare rollback undoes only a rollout), `checkFailureHint` (the rollback `rollout check`
+  suggests, with `--version` when a bare one would refuse), `lifecycleExports`, `lifecycleRefusal`,
   `lifecycleFailure`, `uploadArgs`, `splitArgs`, the cf output parsers) are covered by `tests/rollout.test.ts`.
   `tests/dev-release.test.ts` keeps its GitHub-job tests; the job's rollback during a split changed with
   `planRollback` (now the version that served before the split).

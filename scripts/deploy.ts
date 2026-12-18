@@ -33,6 +33,7 @@ import {
 } from "./lib/deploy.ts";
 import {
   changedSince,
+  checkFailureHint,
   describe,
   findVersionByTag,
   guardChanged,
@@ -323,10 +324,7 @@ async function rollout(r: RolloutOpts) {
       console.log(`  ${lines.length} error line(s) in the last ${r.hours} h`);
       if (lines.length) failed++;
     }
-    if (failed)
-      fail(
-        `\nrollout check: ${failed} problem(s); roll back with node scripts/deploy.ts rollout rollback${opts.mode === "test" ? " --mode test" : ""}`,
-      );
+    if (failed) fail(`\nrollout check: ${failed} problem(s); ${checkFailureHint(opts.mode, list)}`);
     console.log("\nrollout check: smoke tests pass on every live version and the new version logged no errors");
     return;
   }

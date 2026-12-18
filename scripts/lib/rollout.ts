@@ -269,6 +269,20 @@ export function guardChanged(guardId: string | undefined, now: Deployment[]): st
   );
 }
 
+/** The command `rollout check` suggests when a check fails: a bare rollback when rollbackRefusal lets it run (a
+ *  split, or right after a promote). After a full deploy, another session's change or an earlier rollback a bare
+ *  rollback refuses, so it names the one that runs there: `--version` with the version a bare rollback would pick,
+ *  or `--force`. */
+export function checkFailureHint(mode: Mode, deployments: Deployment[] | undefined): string {
+  const cmd = `node scripts/deploy.ts rollout rollback${mode === "test" ? " --mode test" : ""}`;
+  if (!rollbackRefusal(deployments, "", false)) return `roll back with ${cmd}`;
+  const target = planRollback(deployments).target;
+  return (
+    "the serving version didn't come from a rollout promote, so a bare rollback refuses; read rollout status, then " +
+    `roll back with ${cmd} --version ${target || "<uuid>"} (or ${cmd} --force)`
+  );
+}
+
 /** After a full deploy: the deployments that landed between the one the guard read (`seenId`) and ours (the
  *  newest), which ours replaced without their commits being checked. A `seenId` not in the list counts everything
  *  before ours, so the lines over-report rather than miss one. */

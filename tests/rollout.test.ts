@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   changedSince,
+  checkFailureHint,
   findVersionByTag,
   fragmentRefusal,
   guardChanged,
@@ -368,4 +369,28 @@ test("a bare rollback undoes only a rollout: a split, or the promote right after
   assert.match(rollbackRefusal(rolledBack, "", false), /not from a rollout promote/);
   assert.match(rollbackRefusal(history, "", false), /not from a rollout promote/);
   assert.equal(rollbackRefusal([], "", false), "");
+});
+
+// After a full deploy the check's failure line suggested a bare rollback, which then refused (review
+// 2026-12-18-231552). The hint names a command that runs in each state.
+test("rollout check's failure hint names a rollback that runs: bare in a rollout, --version after a full deploy", () => {
+  const history = [single(OLD, 1), single(OLDER, 0)];
+  const during = [splitOf(2, [NEW, 10], [OLD, 90]), ...history];
+  const promoted = [withId("p", single(NEW, 3), "rollout promote"), ...during];
+  for (const list of [during, promoted]) {
+    assert.equal(checkFailureHint("production", list), "roll back with node scripts/deploy.ts rollout rollback");
+    assert.equal(rollbackRefusal(list, "", false), "", "the suggested bare rollback runs");
+  }
+  assert.equal(checkFailureHint("test", during), "roll back with node scripts/deploy.ts rollout rollback --mode test");
+  const fullDeploy = [withId("f", single(NEW, 2), "production: main 5c1e0a3 (0.18.15)"), ...history];
+  const hint = checkFailureHint("production", fullDeploy);
+  assert.match(hint, /bare rollback refuses/);
+  assert.ok(hint.includes(`node scripts/deploy.ts rollout rollback --version ${OLD} `), hint);
+  assert.ok(hint.includes("node scripts/deploy.ts rollout rollback --force"), hint);
+  assert.equal(rollbackRefusal(fullDeploy, OLD, false), "", "the suggested --version rollback runs");
+  assert.match(checkFailureHint("test", fullDeploy), /rollback --mode test --version /);
+  assert.match(checkFailureHint("production", [single(NEW, 1)]), /--version <uuid>/, "no earlier version to name");
+  // the check prints this hint, not a fixed bare rollback
+  const source = readFileSync("scripts/deploy.ts", "utf8");
+  assert.match(source, /rollout check: \$\{failed\} problem\(s\); \$\{checkFailureHint\(opts\.mode, list\)\}/);
 });
