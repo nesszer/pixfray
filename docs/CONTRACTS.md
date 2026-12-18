@@ -377,12 +377,16 @@ Request checks, in order:
 2. Signature: `sha256=` + hex(HMAC-SHA256(secret, id + timestamp + raw body)), compared in
    constant time (403). The secret is derived, not stored:
    hex(HMAC-SHA256(AUTH_SECRET, "mini-chat:eventsub:v1")).
-3. Timestamp: at most 10 minutes old and at most 1 minute in the future (403).
+3. Timestamp: at most 10 minutes old and at most 1 minute in the future (403). Both limits are `EVENTSUB_MAX_AGE_MS`
+   and `EVENTSUB_MAX_SKEW_MS` in server/dedupe.ts, which builds the dedupe window below from them.
 4. Body shape: a body that is not a JSON object is 400 `Invalid JSON`; `subscription`, `subscription.condition`
    and `event` must each be an object when sent (`null` counts as left out), else 400 text `invalid_body`.
-5. Message ids are deduplicated in the room for about 10 minutes; a duplicate returns 204 and
-   changes nothing. Ids of command messages (a line starting with `!`, or anything read as the bot) are kept in the
-   room's SQLite table `eventsub_seen` (server/dedupe.ts, 10 minutes, swept at most once a minute), so a redelivery
+5. Message ids are deduplicated in the room for 11 minutes; a duplicate returns 204 and
+   changes nothing. The window is `EVENTSUB_DEDUPE_MS` = the age limit plus the future-skew limit of step 3, so an id is
+   still remembered for every redelivery the Worker can still accept: a first delivery up to the skew in the future of
+   its own arrival time, and a redelivery up to the age limit past that timestamp. Ids of command messages (a line
+   starting with `!`, or anything read as the bot) are kept in the
+   room's SQLite table `eventsub_seen` (server/dedupe.ts, swept at most once a minute), so a redelivery
    that lands on a restarted room is still a duplicate; plain chat lines are only remembered in memory. The claim is
    released if handling throws, so Twitch's retry after a 5xx plays. Commands are also deduplicated durably by the chat `message_id`.
 
@@ -831,7 +835,9 @@ bun run release:cut        # release PR only: roll changes/*.md into package.jso
   the same splits. `planDeploy` keeps the newest split's version order when raising a share (Durable Objects already
   on the new version stay there); `planRollback` during a split goes back to the version that served before it.
   The rollout's own rules (`parseRolloutArgs`, `splitRefusal`, `changedSince` (traffic moves only when the newest
-  deployment is the one planned from), `guardChanged` (`rollout start` plans only from the deployment the deploy
+  deployment is the one planned from), `raceAfterCreate` and `restoreCommand` (what a create replaced inside the
+  window `changedSince` can't close, named after it with the command that puts it back), `guardChanged` (`rollout start`
+  plans only from the deployment the deploy
   guard checked), `replacedBy` (deploys a full deploy replaced during its build),
   `rollbackRefusal` (a bare rollback undoes only a rollout), `checkFailureHint` (the rollback `rollout check`
   suggests, with `--version` when a bare one would refuse), `lifecycleExports`, `lifecycleRefusal`,

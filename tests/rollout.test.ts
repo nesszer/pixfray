@@ -21,7 +21,9 @@ import {
   parseVersionList,
   planDeploy,
   planRollback,
+  raceAfterCreate,
   replacedBy,
+  restoreCommand,
   rollbackRefusal,
   splitArgs,
   splitRefusal,
@@ -345,6 +347,85 @@ test("after a full deploy: the deploys that landed between the guard's read and 
   assert.match(replacedBy(undefined, [ours, theirs]).join("\n"), /deployment d2/);
   assert.match(replacedBy("d1", [seen]).join("\n"), /still shows d1 as the newest/);
   assert.match(replacedBy("gone", [ours, theirs]).join("\n"), /deployment d2/, "an unlisted guard read over-reports");
+});
+
+// The window changedSince can't close: `workers deployments create` has no expected-deployment precondition (its body
+// is strategy, versions, annotations; no ETag, no If-Match), so a deployment that lands between the last read and the
+// create is already off traffic when the create returns. It gets named there, with the command that puts it back.
+const target = { mode: "production" as const, profile: "ness", worker: "pixfray" };
+test("after a create: what landed between the plan and the split is named, with the way back", () => {
+  const seen = withId("d1", single(OLD, 1)),
+    ours = withId("d3", splitOf(3, [NEW, 10], [OLD, 90])),
+    theirs = withId("d2", single(OLDER, 2), "production: branch 1234567 (0.18.14)");
+  assert.equal(
+    raceAfterCreate("d1", "d3", [ours, seen], target),
+    "",
+    "our split landed on the deployment it planned from",
+  );
+  const lost = raceAfterCreate("d1", "d3", [ours, theirs, seen], target);
+  assert.match(lost, /moved traffic off a deployment that landed between the plan and the create/);
+  assert.match(lost, /deployment d2 2026-12-18T12:00:00Z: 99b366c3.*100%, "production: branch 1234567/);
+  assert.match(
+    lost,
+    /put the newest one back: node scripts\/deploy\.ts rollout rollback --profile ness --version 99b366c3-487b-41da-bde9-f38c3afd456f/,
+  );
+  assert.ok(!lost.includes("deployment d1"), "the deployment the plan came from is the one we meant to replace");
+  assert.ok(!lost.includes("deployment d3"), "our own split is not the lost one");
+  // two of them landed in the window
+  const middle = withId("d3", splitOf(3, [NEW, 20], [OLD, 80]));
+  assert.match(
+    raceAfterCreate("d1", "d4", [withId("d4", single(NEW, 4)), middle, theirs, seen], target),
+    /2 deployments that landed between the plan and the create/,
+  );
+  // a lost split can't be named by `--version` (one version), so its exact create is printed
+  const theirSplit = withId("d2", splitOf(2, [OLDER, 40], [NEW, 60]), "another rollout");
+  assert.match(
+    raceAfterCreate("d1", "d3", [ours, theirSplit, seen], target),
+    /bunx cf --profile ness workers deployments create --worker pixfray --body '\{"strategy":"percentage","versions":\[\{"version_id":"99b366c3[^"]*","percentage":40\},\{"version_id":"5c1e0a3b[^"]*","percentage":60\}\],"annotations":\{"workers\/message":"restore deployment d2"\}\}'/,
+  );
+  // a deployment newer than ours: theirs is live now, so nothing is put back over it
+  const after = withId("d4", single(OLDER, 4), "production: main 9999999 (0.18.13)");
+  const outran = raceAfterCreate("d1", "d3", [after, ours, seen], target);
+  assert.match(outran, /a deployment landed after this split, so that one serves traffic now/);
+  assert.match(outran, /deployment d4 .*0\.18\.13/);
+  assert.ok(!outran.includes("put the newest one back"), "no restore: that session won and its traffic stands");
+  // the split is live but unlisted (a cf output without an id, or a list that hasn't caught up): say what wasn't checked
+  assert.match(raceAfterCreate("d1", "d9", [ours, seen], target), /is not in the deployments list read after/);
+  // no anchor to compare against (the plan came from nothing): only a newer deployment is worth naming
+  assert.equal(raceAfterCreate(undefined, "d3", [ours, theirs, seen], target), "");
+  assert.match(raceAfterCreate(undefined, "d3", [after, ours, theirs, seen], target), /landed after this split/);
+  // a `seen` that has already scrolled out of the list over-reports rather than misses one
+  assert.match(raceAfterCreate("d0", "d3", [ours, theirs], target), /deployment d2/);
+});
+
+test("the way back names a command that runs: rollback for one version, the exact split for two", () => {
+  const staging = { mode: "test" as const, profile: "ness", worker: "pixfray-test" };
+  assert.equal(
+    restoreCommand(target, withId("d2", single(OLDER, 2))),
+    "node scripts/deploy.ts rollout rollback --profile ness --version 99b366c3-487b-41da-bde9-f38c3afd456f",
+  );
+  assert.equal(
+    restoreCommand(staging, withId("d2", single(OLDER, 2))),
+    "node scripts/deploy.ts rollout rollback --mode test --profile ness --version 99b366c3-487b-41da-bde9-f38c3afd456f",
+  );
+  const back = restoreCommand(staging, withId("d2", splitOf(2, [OLDER, 40], [NEW, 60])));
+  assert.match(back, /^bunx cf --profile ness workers deployments create --worker pixfray-test --body '/);
+  // the printed body is a create the wrapper itself would send, with the lost split's own shares
+  assert.deepEqual(JSON.parse(back.slice(back.indexOf("'{") + 1, -1)).versions, [
+    { version_id: OLDER, percentage: 40 },
+    { version_id: NEW, percentage: 60 },
+  ]);
+});
+
+// The check runs after the create, so it can't be the pre-create one (review 2026-12-18-224806 left the window open).
+test("scripts/deploy.ts verifies the list again after the create it planned", () => {
+  const source = readFileSync("scripts/deploy.ts", "utf8");
+  const split = /const split = \(versions[\s\S]*?\n {2}\};/.exec(source)?.[0] || "";
+  assert.ok(split, "the rollout's split helper is still the one place traffic moves");
+  assert.match(split, /changedSince\(seen\.id, deployments\(\)\)/, "the narrow window is checked before the create");
+  assert.ok(split.indexOf("changedSince(") < split.indexOf("cfJson(args"), "before the create");
+  assert.ok(split.indexOf("cfJson(args") < split.indexOf("raceAfterCreate("), "and the rest after it");
+  assert.match(split, /raceAfterCreate\(seen\.id, id, after/, "named against the list read after the create");
 });
 
 // Session A promotes NEW, session B full-deploys LATER (which contains NEW): A's bare rollback would have sent 100% to

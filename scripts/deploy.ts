@@ -49,6 +49,7 @@ import {
   parseVersionList,
   planDeploy,
   planRollback,
+  raceAfterCreate,
   replacedBy,
   rollbackRefusal,
   splitArgs,
@@ -201,7 +202,8 @@ async function rollout(r: RolloutOpts) {
   const say = (v: RolloutVersion, share: number | string) =>
     console.log(`  ${v.id} ${share}%: ${v.commit || "unknown commit"} (${v.version || "?"}), tag ${v.tag || "none"}`);
   // Move traffic, or print what would move on --dry-run. `seen` is the deployment the plan came from: when the
-  // newest deployment is another one now, traffic doesn't move (changedSince).
+  // newest deployment is another one now, traffic doesn't move (changedSince), and when one moved in between the two
+  // calls, the create still took it off traffic, so the list is read again after it (raceAfterCreate).
   const split = (versions: { version_id: string; percentage: number }[], message: string, seen: Deployment) => {
     const args = splitArgs(opts.profile, worker, versions, message);
     if (opts.dryRun) {
@@ -211,8 +213,14 @@ async function rollout(r: RolloutOpts) {
     const changed = changedSince(seen.id, deployments());
     if (changed) fail(changed);
     const out = cfJson(args.slice(1));
-    const id = /"id"\s*:\s*"([^"]+)"/.exec(out)?.[1] || "?"; // the new deployment's id, when cf prints it
+    const after = deployments();
+    // the new deployment's id, when cf prints it; otherwise the newest one in the re-read list is ours
+    const id = /"id"\s*:\s*"([^"]+)"/.exec(out)?.[1] || after[0]?.id || "?";
     console.log(`${label} ${worker}: deployment ${id}: ${describe(versions)}`);
+    // The create has no expected-deployment precondition, so the check above can shrink the race window but not close
+    // it: name what landed inside it (scripts/lib/rollout.ts, raceAfterCreate).
+    const raced = raceAfterCreate(seen.id, id, after, { mode: opts.mode, profile: opts.profile, worker });
+    if (raced) fail(raced);
   };
   const rolesOf = (list: Deployment[]) => {
     const latest = list[0];

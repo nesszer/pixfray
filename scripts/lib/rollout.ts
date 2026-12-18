@@ -255,6 +255,66 @@ export function changedSince(seenId: string | undefined, now: Deployment[]): str
   );
 }
 
+/** The pieces of a `cf workers deployments create` that its message has to name. */
+export type RolloutTarget = { mode: Mode; profile: string; worker: string };
+
+/** The command that puts the lost deployment `lost` back on traffic. One version: the wrapper's rollback, which takes
+ *  a version. A split: its exact `cf` create, since `rollout rollback --version` names one version and would drop the
+ *  other half of that split. */
+export function restoreCommand(o: RolloutTarget, lost: Deployment): string {
+  const versions = lost.versions || [];
+  const only = versions.length === 1 ? versions[0]?.version_id : "";
+  if (only)
+    return `node scripts/deploy.ts rollout rollback${o.mode === "test" ? " --mode test" : ""} --profile ${o.profile} --version ${only}`;
+  const args = splitArgs(o.profile, o.worker, versions, `restore deployment ${lost.id || ""}`);
+  // the same quoting scripts/deploy.ts prints a planned command with, so this line pastes into a shell
+  return "bunx " + args.map((a) => (/[\s"{]/.test(a) ? `'${a}'` : a)).join(" ");
+}
+
+/** Why a split that already landed has to be reported ("" when it didn't race): the deployments re-read after the
+ *  create, the split's own id, and the deployment it was planned from. `changedSince` narrows the window between the
+ *  read and the write but can't close it: the create API takes only `strategy`, `versions` and annotations, with no
+ *  expected-deployment field, no ETag and no If-Match
+ *  (https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/deployments/methods/create/),
+ *  so a deployment that lands inside the window is moved off traffic by a plan that never saw it. This names it, with
+ *  the command that puts it back, and says so when a deployment landed after ours instead (theirs is live now). */
+export function raceAfterCreate(
+  seenId: string | undefined,
+  oursId: string,
+  list: Deployment[],
+  o: RolloutTarget,
+): string {
+  const at = list.findIndex((d) => d.id === oursId);
+  if (at === -1)
+    return (
+      `check rollout status: this split (${oursId}) is not in the deployments list read after the create, so nothing ` +
+      "was verified about it. A traffic move that did land stays live"
+    );
+  const anchor = seenId ? list.findIndex((d) => d.id === seenId) : -1;
+  const lost = seenId ? list.slice(at + 1, anchor === -1 ? list.length : anchor) : [];
+  const newer = list.slice(0, at);
+  if (!lost.length && !newer.length) return "";
+  const shown = (d: Deployment | undefined) =>
+    `deployment ${d?.id || "?"} ${d?.created_on || ""}: ${describe(d?.versions || [])}, "${d?.message || ""}"`;
+  const lines = [];
+  const [newest] = lost;
+  if (lost.length) {
+    lines.push(
+      `this split (${describe(list[at]?.versions || [])}) moved traffic off ` +
+        `${lost.length === 1 ? "a deployment" : `${lost.length} deployments`} that landed between the plan and the create:`,
+      ...lost.map((d) => `  ${shown(d)}`),
+    );
+    if (newest) lines.push(`  put the newest one back: ${restoreCommand(o, newest)}`);
+  }
+  if (newer.length)
+    lines.push(
+      `${newer.length === 1 ? "a deployment landed" : `${newer.length} deployments landed`} after this split, so that one serves traffic now:`,
+      ...newer.map((d) => `  ${shown(d)}`),
+    );
+  lines.push("run rollout status, check HEAD against the commit it names, then move traffic again");
+  return lines.join("\n");
+}
+
 /** Why `rollout start` must not plan from the list it just read ("" when it may): the newest deployment is no longer
  *  `guardId`, the one the deploy guard checked live commits against. Between the guard's read and this one another
  *  session can deploy; planning from that deploy would split it with a version whose commit the guard never compared

@@ -10,6 +10,7 @@ import type { JsonObject } from "./parse.ts";
 import type { ChatEvent, SendResult } from "./model.ts";
 import { parseRedemption, REDEMPTION_TYPE } from "./points.ts";
 import type { Mark, Redemption } from "./points.ts";
+import { EVENTSUB_MAX_AGE_MS, EVENTSUB_MAX_SKEW_MS } from "./dedupe.ts"; // the room remembers each id at least this long (server/dedupe.ts)
 import { sentryFeatures } from "./sentry-rules.ts";
 import type { SentryFeatures, SentryLevel } from "./sentry-rules.ts";
 
@@ -204,7 +205,8 @@ export async function handleEventsub(
   const raw = await readBody(request, MAX_EVENTSUB_BYTES); // read once
   if (!(await verify(env, id, timestamp, raw, signature))) return text("Invalid signature", 403);
   const at = parseTwitchTime(timestamp);
-  if (!Number.isFinite(at) || now - at > 600000 || at - now > 60000) return text("Stale message", 403);
+  if (!Number.isFinite(at) || now - at > EVENTSUB_MAX_AGE_MS || at - now > EVENTSUB_MAX_SKEW_MS)
+    return text("Stale message", 403);
   let parsed: unknown;
   try {
     parsed = JSON.parse(new TextDecoder().decode(raw));

@@ -80,7 +80,8 @@ version ids and shares, and the commands to run next.
   `INTERNAL_SECRET` or reports another commit, reads the deployments list again and refuses to move traffic when the
   newest deployment is no longer the one it planned from (another session deployed during the build), and creates
   the split (`workers deployments create --worker <name>
-  --body '{"strategy":"percentage","versions":[new, current]}'`).
+  --body '{"strategy":"percentage","versions":[new, current]}'`), then reads the list once more for a deployment that
+  landed between that read and the create (below).
 - `status` prints the newest deployment, each version's commit, version and tag, and which one is rolling out.
 - `check [--hours 1]` reads only: `tests/prod-check.ts` pinned with `--version-id` to each live version (expecting
   that version's own commit and version), then `node scripts/logs.ts --version <new> --errors`. It exits 1 on a
@@ -98,7 +99,16 @@ version ids and shares, and the commands to run next.
   printed commits, then pass `--version <uuid>` or `--force`.
 
 `step`, `promote` and `rollback` also re-read the deployments list just before moving traffic and refuse when it
-changed since they planned.
+changed since they planned. That check can't be the last word: `workers deployments create` has no precondition
+(nor ETag or If-Match header) naming the deployment it may replace, so another session's deployment can land in the
+millisecond between the read and the create, and the new deployment takes it off traffic. So each of the four actions
+re-reads the list **after** the create too: when a deployment sits between ours and the one we planned from, the
+command exits 1, names that deployment (id, time, versions, message) and prints the command that puts it back
+(`rollout rollback --profile <p> --version <uuid>` for a deployment that served one version, its exact
+`bunx cf workers deployments create --body ...` for a split, which a one-version rollback can't reproduce). The
+split itself stays live; nothing is undone automatically, because the other session may be mid-rollback of a version
+we shouldn't put back on traffic without reading it. When a deployment landed *after* ours, the message says theirs
+is what serves traffic now.
 
 During a split two versions serve at once. A page loaded from one version can fetch modules from the other (the
 served modules carry `?v=<hash>`, so a module never mixes with a different build's copy under one URL), and each
