@@ -19,6 +19,23 @@ export const optBoolean = (v: unknown): v is boolean | undefined => v === undefi
 const isNumberMap = (v: unknown): v is Record<string, number> =>
   isObject(v) && Object.values(v).every((n) => typeof n === "number" && Number.isFinite(n));
 
+/**
+ * The error body for a 403 or 429 that isn't JSON: Cloudflare's edge rate limit (20 requests per 10 s per IP,
+ * docs/CONTRACTS.md §2) answers with its own HTML page before the Worker runs. Every Worker 403 and 429 is JSON, so
+ * this is null for those. The fetch helpers report it as a 429 with this body, so a page never reads an HTML 403 as
+ * lost access or shows a bare HTTP code.
+ */
+export function edgeLimited(status: number, contentType: string | null, retryAfter: string | null) {
+  if ((status !== 403 && status !== 429) || /json/i.test(contentType || "")) return null;
+  const wait = Number(retryAfter);
+  const seconds = Number.isInteger(wait) && wait > 0 && wait <= 60 ? wait : 10;
+  return {
+    error: `Too many requests in a few seconds. Wait ${seconds} seconds and try again`,
+    reason: "edge_rate_limited",
+    retryAfter: seconds,
+  };
+}
+
 const warned = new Set<string>();
 /** Logs a dropped input once per kind per page load: a broken stream would otherwise log on every frame. */
 export function warnOnce(kind: string, error: string) {

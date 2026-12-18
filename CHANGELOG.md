@@ -12,6 +12,22 @@ Rules (checked by `tests/changelog.test.ts`):
   and behind-the-scenes work.
   0.1.0 to 0.7.1 were cut after the fact from git history.
 
+## 0.18.14 - 2026-12-18
+
+The mod page says to wait and try again when clicks come too fast. Cloudflare's edge rate limit (20 requests per 10 s
+per IP, docs/CONTRACTS.md §2) answers a burst with its own HTML page (429, sometimes 403) before the Worker runs; the
+page read no JSON from it, so a mod saw "Too many requests right now. Try again in a minute" for a 10 s block, an
+HTML 403 read as "Your access changed" when the arena reloaded, and the upload tool showed a bare "HTTP 429".
+
+- `src/served/parse.ts` `edgeLimited`: a 403 or 429 that isn't JSON becomes `{ error: "Too many requests in a few
+  seconds. Wait 10 seconds and try again", reason: "edge_rate_limited", retryAfter }` (the wait from `Retry-After`,
+  1-60 s, else 10). Every Worker 403 and 429 is JSON, so those pass through as sent.
+- `api()` and the upload tool's own fetch (`src/served/upload.ts`) report it as a 429 with that body. `api()` and
+  `errorText` move from `src/ui.ts` to `src/api.ts` (re-exported by `src/ui.ts`), so a unit test loads them without a
+  page.
+- `tests/edge-limit.test.ts`: an HTML 429 and an HTML 403 give the 429 and the message; the Worker's JSON 429 and 403
+  are unchanged.
+
 ## 0.18.13 - 2026-12-18
 
 A chatter without a chosen character got `ids[random]`, so the stage often showed two of the same character or two

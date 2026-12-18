@@ -130,6 +130,9 @@ The same answers are under "If something doesn't work" at the bottom of Stream s
 - **A command answers "wrong key":** copy that row's reply again and replace the old one.
 - **The mod page says "Couldn't load the arena":** the controls stay hidden until the arena loads.
   Click **Try again** in a minute.
+- **The mod page says "Too many requests in a few seconds":** clicks came faster than the site allows
+  from one network (about 20 requests in 10 seconds, the page's own refreshes included). Wait 10 seconds and
+  try again; nothing from the refused clicks was saved.
 - **Fighters crowd the stage:** fighters walk on at the most open spot, step apart when they
   stand inside each other and turn around before walking into a neighbour. On a full stage a
   fighter boxed in by its neighbours stands still until there is room. A full stage keeps the
