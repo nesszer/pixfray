@@ -30,17 +30,60 @@ export function openSpot(xs: number[], left: number, right: number, rand: () => 
 }
 
 export type Walker = { x: number; lane: number; direction: number; labelWidth?: number | undefined };
-// True when a walker is about to run into a same-band neighbour (knocked out or not) and should turn around: the
-// neighbour is ahead and closer than their two nameplates need, or than the floor space separate() keeps between them,
-// plus 12 px. Turning before separate() pushes keeps a walker from standing pinned against the push, walking in place.
-export function blocked(p: Walker, others: Iterable<Walker>, size: number, band: number) {
+// True when a walker is about to run into a same-band neighbour and should turn around: the neighbour is ahead, closer
+// than their two nameplates need or than the floor space separate() keeps between them, plus 12 px, and not walking
+// away (`walks` says whether it walks at all: knocked-out, held and duelling fighters stand). Turning before separate()
+// pushes keeps a walker from standing pinned against the push, walking in place. A neighbour walking away the same way
+// doesn't block: on a full stage everyone is in reach both ways, and turning for it made a walker boxed in by two
+// head-on neighbours flip between them in step with them, held for seconds; following it moves the pair as one.
+export function blocked<T extends Walker>(
+  p: T,
+  others: Iterable<T>,
+  size: number,
+  band: number,
+  walks: (q: T) => boolean,
+) {
   for (const q of others) {
     if (q === p || Math.abs(q.lane - p.lane) >= band) continue;
     const dx = q.x - p.x;
     const reach = Math.max(((p.labelWidth || size) + (q.labelWidth || size)) / 2, size * FIGHTER_SPACE) + 12;
-    if (Math.sign(dx) === p.direction && Math.abs(dx) < reach) return true;
+    if (Math.sign(dx) !== p.direction || Math.abs(dx) >= reach) continue;
+    if (q.direction !== p.direction || !walks(q)) return true;
   }
   return false;
+}
+
+// The 1.5 s between turns, so a dense crowd doesn't jitter.
+export const TURN_EVERY = 1500;
+export type Stepper = Walker & { speed: number; turnedAt?: number | undefined };
+// One free walker's frame, the overlay's (moveFighter) and the tests' alike: turn when blocked(), at most every
+// TURN_EVERY ms, then walk at its speed.
+export function walkStep<T extends Stepper>(
+  p: T,
+  others: Iterable<T>,
+  clock: number,
+  dt: number,
+  size: number,
+  band: number,
+  walks: (q: T) => boolean,
+) {
+  if (clock - (p.turnedAt || 0) > TURN_EVERY && blocked(p, others, size, band, walks)) {
+    p.direction = -p.direction;
+    p.turnedAt = clock;
+  }
+  p.x += p.speed * p.direction * dt;
+}
+
+// Walls: a fighter past one stands at it, facing the stage.
+export function keepOnStage(p: { x: number; direction: number }, left: number, right: number) {
+  if (p.x < left) {
+    p.x = left;
+    p.direction = 1;
+  }
+  if (p.x > right) {
+    p.x = right;
+    p.direction = -1;
+  }
 }
 
 export type Pacer = { speed: number; pace?: number };
