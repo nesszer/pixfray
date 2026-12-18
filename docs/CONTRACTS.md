@@ -812,6 +812,9 @@ bun run test:prod          # read-only production smoke test (tests/prod-check.t
                            # --expect-version, --no-expect, --version-id; not in test:all
 bun run deploy:test        # node scripts/deploy.ts --mode test: clean tree, live commit an ancestor of HEAD
                            # (--force, --dry-run), tag main-<sha7>/branch-<sha7>; deploy:prod for production
+node scripts/deploy.ts rollout start [--percent 10] [--mode test]   # gradual: upload a version, check its secrets,
+                           # split traffic; then rollout status | check | step --percent N | promote | rollback
+node scripts/logs.ts       # Workers Logs: --mode test, --profile P (else CF_PROFILE), --version <uuid>, --errors
 bun run release:cut        # release PR only: roll changes/*.md into package.json, CHANGELOG.md,
                            # changelog/index.html, server/release.ts and bump once (--dry-run, --date YYYY-MM-DD)
 ```
@@ -821,6 +824,13 @@ bun run release:cut        # release PR only: roll changes/*.md into package.jso
   files and on `cutRelease` output; `pendingFragments(dir)` lists unreleased fragments.
 - `scripts/deploy.ts` keeps its rules in `scripts/lib/deploy.ts` (`parseDeployArgs`, `dirtyFiles`, `deployTag`,
   `parseDeployments`, `parseVersion`, `liveCommit`, `ancestry`, `decide`), covered by `tests/deploy.test.ts`.
+- The traffic planners live in `scripts/lib/rollout.ts` (`planDeploy`, `planRollback`, `mainVersion`,
+  `findVersionByTag`, `missingSecrets`), re-exported by `scripts/release.ts` for the GitHub job, so both flows plan
+  the same splits. `planDeploy` keeps the newest split's version order when raising a share (Durable Objects already
+  on the new version stay there); `planRollback` during a split goes back to the version that served before it.
+  The rollout's own rules (`parseRolloutArgs`, `fragmentRefusal`, `splitRefusal`, `lifecycleExports`,
+  `lifecycleRefusal`, `lifecycleFailure`, `uploadArgs`, `splitArgs`, the cf output parsers) are covered by
+  `tests/rollout.test.ts`; `tests/dev-release.test.ts` covers the GitHub job unchanged.
 
 - `bun.lock` downloads every package from `https://registry.npmjs.org/` (an entry's URL may also be empty, the
   default registry); `tests/lockfile.test.ts` fails on any other host, such as a local mirror's.

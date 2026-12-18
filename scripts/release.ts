@@ -11,6 +11,19 @@ import { appendFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import site from "../site.config.js";
 import type { Environment } from "../types/site.ts";
+import { findVersionByTag, missingSecrets, planDeploy, planRollback } from "./lib/rollout.ts";
+import type { Deployment, Split, Version, VersionDetail } from "./lib/rollout.ts";
+
+// The planners live in scripts/lib/rollout.ts, shared with the local rollout (node scripts/deploy.ts rollout).
+export {
+  REQUIRED_SECRETS,
+  findVersionByTag,
+  mainVersion,
+  missingSecrets,
+  planDeploy,
+  planRollback,
+} from "./lib/rollout.ts";
+export type { Deployment, Split, Version, VersionDetail } from "./lib/rollout.ts";
 
 /** Checked release options, as parseArgs returns them. */
 export type ReleaseOpts = {
@@ -22,14 +35,6 @@ export type ReleaseOpts = {
   version?: string;
   dryRun?: boolean;
 };
-/** One traffic split of a deployment. */
-export type Split = { version_id: string; percentage: number };
-/** A Worker deployment, as the Cloudflare API lists it (only the fields read here). */
-export type Deployment = { created_on?: string; versions?: Split[] };
-/** A Worker version, as the Cloudflare API lists it (only the fields read here). */
-export type Version = { id: string; metadata?: { created_on?: string }; annotations?: Record<string, string> };
-/** One version's detail: its bindings, which include the secrets. */
-export type VersionDetail = { resources?: { bindings?: { name: string; type?: string }[] } };
 /** What api() passes to fetch. */
 export type ApiInit = { method?: string; body?: string };
 export type FetchLike = (url: string, init: ApiInit & { headers: Record<string, string> }) => Promise<Response>;
@@ -45,7 +50,6 @@ export type ReleaseDeps = {
 };
 
 export const SCRIPTS = { production: site.workers.production, test: site.workers.test };
-export const REQUIRED_SECRETS = ["AUTH_SECRET", "INTERNAL_SECRET"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export function parseArgs(argv: string[]): ReleaseOpts {
@@ -76,47 +80,6 @@ export function parseArgs(argv: string[]): ReleaseOpts {
     ...(version !== undefined ? { version } : {}),
     ...(dryRun ? { dryRun } : {}),
   };
-}
-
-// The main version of a deployment is the one carrying the most traffic.
-export const mainVersion = (deployment: Deployment | undefined): string | null =>
-  [...(deployment?.versions || [])].sort((a, b) => b.percentage - a.percentage)[0]?.version_id || null;
-const newestFirst = <T extends { created_on?: unknown }>(list: T[]): T[] =>
-  [...list].sort((a, b) => String(b.created_on).localeCompare(String(a.created_on)));
-
-export function findVersionByTag(versions: Version[] | undefined, tag: string): string | null {
-  return (
-    newestFirst((versions || []).map((v) => ({ ...v, created_on: v.metadata?.created_on }))).find(
-      (v) => v.annotations?.["workers/tag"] === tag,
-    )?.id || null
-  );
-}
-
-export function planDeploy(
-  deployments: Deployment[] | undefined,
-  newVersion: string,
-  percentage: number,
-): { previous: string | null; versions: Split[] } {
-  const current = mainVersion(newestFirst(deployments || [])[0]);
-  const whole = percentage === 100 || !current || current === newVersion;
-  const versions = [{ version_id: newVersion, percentage: whole ? 100 : percentage }];
-  if (!whole) versions.push({ version_id: current, percentage: 100 - percentage });
-  return { previous: current, versions };
-}
-
-export function planRollback(
-  deployments: Deployment[] | undefined,
-  requested?: string,
-): { previous: string | null; target: string | null } {
-  const list = newestFirst(deployments || []),
-    current = mainVersion(list[0]);
-  const earlier = list.slice(1).map(mainVersion);
-  return { previous: current, target: requested || earlier.find((id) => id && id !== current) || null };
-}
-
-export function missingSecrets(versionDetail: VersionDetail | null | undefined): string[] {
-  const names = new Set((versionDetail?.resources?.bindings || []).map((b) => b.name));
-  return REQUIRED_SECRETS.filter((n) => !names.has(n));
 }
 
 export function api(env: ApiEnv, fetchImpl: FetchLike = fetch) {

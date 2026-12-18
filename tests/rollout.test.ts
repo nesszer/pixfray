@@ -1,0 +1,290 @@
+// scripts/lib/rollout.ts: the gradual rollout's plans, refusals and cf output parsing (node scripts/deploy.ts rollout,
+// docs/LIVE_FIX.md). No Cloudflare call: the cf outputs below are recorded from staging and trimmed.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import {
+  findVersionByTag,
+  fragmentRefusal,
+  isSplit,
+  lifecycleExports,
+  lifecycleFailure,
+  lifecycleRefusal,
+  missingSecrets,
+  nextCommands,
+  parseDeploymentList,
+  parseRolloutArgs,
+  parseRolloutVersion,
+  parseVersionList,
+  planDeploy,
+  planRollback,
+  splitArgs,
+  splitRefusal,
+  splitRoles,
+  uploadArgs,
+  type Deployment,
+} from "../scripts/lib/rollout.ts";
+import * as release from "../scripts/release.ts";
+
+const OLD = "318f590d-6cea-4647-94c1-8d780229923a",
+  NEW = "5c1e0a3b-0000-4000-8000-00000000000a",
+  OLDER = "99b366c3-487b-41da-bde9-f38c3afd456f";
+const at = (n: number) => `2026-12-18T1${n}:00:00Z`;
+const single = (id: string, n: number): Deployment => ({
+  created_on: at(n),
+  versions: [{ version_id: id, percentage: 100 }],
+});
+const splitOf = (n: number, ...versions: [string, number][]): Deployment => ({
+  created_on: at(n),
+  versions: versions.map(([version_id, percentage]) => ({ version_id, percentage })),
+});
+const sum = (d: { versions: { percentage: number }[] }) => d.versions.reduce((n, v) => n + v.percentage, 0);
+
+test("release.ts re-exports the shared planners, so the GitHub job and the rollout run the same code", () => {
+  assert.equal(release.planDeploy, planDeploy);
+  assert.equal(release.planRollback, planRollback);
+  assert.equal(release.missingSecrets, missingSecrets);
+  assert.equal(release.findVersionByTag, findVersionByTag);
+});
+
+test("start, step and promote keep the split's order and sum to 100", () => {
+  const history = [single(OLD, 1), single(OLDER, 0)];
+  const start = planDeploy(history, NEW, 10);
+  assert.deepEqual(start.versions, [
+    { version_id: NEW, percentage: 10 },
+    { version_id: OLD, percentage: 90 },
+  ]);
+  assert.equal(start.previous, OLD);
+  const after10 = [splitOf(2, [NEW, 10], [OLD, 90]), ...history];
+  const to60 = planDeploy(after10, NEW, 60);
+  assert.deepEqual(to60.versions, [
+    { version_id: NEW, percentage: 60 },
+    { version_id: OLD, percentage: 40 },
+  ]);
+  // Past 50% the new version is the split's main one; before the fix that read as "already current" and jumped to 100%.
+  const after60 = [splitOf(3, [NEW, 60], [OLD, 40]), ...after10];
+  const to80 = planDeploy(after60, NEW, 80);
+  assert.deepEqual(to80, {
+    previous: OLD,
+    versions: [
+      { version_id: NEW, percentage: 80 },
+      { version_id: OLD, percentage: 20 },
+    ],
+  });
+  // a split someone made in the other order keeps that order
+  const reversed = planDeploy([splitOf(2, [OLD, 70], [NEW, 30]), ...history], NEW, 50);
+  assert.deepEqual(
+    reversed.versions.map((v) => v.version_id),
+    [OLD, NEW],
+  );
+  assert.deepEqual(planDeploy(after60, NEW, 100).versions, [{ version_id: NEW, percentage: 100 }]);
+  for (const plan of [start, to60, to80, reversed]) assert.equal(sum(plan), 100);
+});
+
+test("rollback: during a split back to the version that served before it; after promote, the one before that", () => {
+  const history = [single(OLD, 1), single(OLDER, 0)];
+  // before the fix this skipped OLD (the split's main version) and went to OLDER
+  assert.deepEqual(planRollback([splitOf(2, [NEW, 10], [OLD, 90]), ...history]), { previous: OLD, target: OLD });
+  assert.equal(
+    planRollback([splitOf(3, [NEW, 60], [OLD, 40]), splitOf(2, [NEW, 10], [OLD, 90]), ...history]).target,
+    OLD,
+  );
+  const promoted = [single(NEW, 4), splitOf(3, [NEW, 60], [OLD, 40]), splitOf(2, [NEW, 10], [OLD, 90]), ...history];
+  assert.deepEqual(planRollback(promoted), { previous: NEW, target: OLD });
+  assert.equal(planRollback(promoted, OLDER).target, OLDER);
+  assert.equal(planRollback([single(NEW, 1)]).target, null);
+});
+
+test("arguments: actions, percent 1 to 99, version, hours and which flags each action takes", () => {
+  const start = parseRolloutArgs(["rollout", "start"]);
+  assert.equal(start.action, "start");
+  assert.equal(start.percent, 10);
+  assert.equal(start.deploy.mode, "production");
+  assert.equal(start.deploy.profile, "ness");
+  const test2 = parseRolloutArgs(["rollout", "start", "--mode", "test", "--percent", "25", "--force"], {
+    CF_PROFILE: "p",
+  });
+  assert.deepEqual(
+    [test2.deploy.mode, test2.percent, test2.deploy.force, test2.deploy.profile],
+    ["test", 25, true, "p"],
+  );
+  assert.equal(parseRolloutArgs(["rollout", "step", "--percent", "99"]).percent, 99);
+  assert.equal(parseRolloutArgs(["rollout", "rollback", "--version", OLD]).version, OLD);
+  assert.equal(parseRolloutArgs(["rollout", "check", "--hours", "0.5"]).hours, 0.5);
+  for (const argv of [
+    ["rollout"],
+    ["rollout", "ship"],
+    ["deploy", "start"],
+    ["rollout", "start", "--percent", "0"],
+    ["rollout", "start", "--percent", "100"],
+    ["rollout", "start", "--percent", "12.5"],
+    ["rollout", "step"],
+    ["rollout", "step", "--percent", "100"],
+    ["rollout", "promote", "--percent", "50"],
+    ["rollout", "promote", "--force"],
+    ["rollout", "status", "--dry-run"],
+    ["rollout", "rollback", "--version", "v1"],
+    ["rollout", "rollback", "--percent", "5"],
+    ["rollout", "check", "--hours", "100"],
+    ["rollout", "start", "--mode", "staging"],
+  ])
+    // node:assert treats an undefined matcher as "any error"; @types/node's overloads leave undefined out
+    assert.throws(() => parseRolloutArgs(argv), undefined as never, argv.join(" "));
+});
+
+test("refusals: pending fragments on production only, an active split, a Durable Object or Workflow change", () => {
+  assert.match(
+    fragmentRefusal("production", ["gradual-rollout.md"]),
+    /release cut first.*gradual-rollout\.md|gradual-rollout\.md.*release cut/,
+  );
+  assert.equal(fragmentRefusal("test", ["gradual-rollout.md"]), "");
+  assert.equal(fragmentRefusal("production", []), "");
+
+  assert.equal(splitRefusal(single(OLD, 1)), "");
+  assert.match(splitRefusal(splitOf(2, [NEW, 10], [OLD, 90])), /already active.*promote or rollout rollback/);
+  assert.match(splitRefusal(splitOf(2, [NEW, 100], [OLD, 0])), /already active/);
+  assert.equal(isSplit(null), false);
+
+  const config = readFileSync("cloudflare.config.ts", "utf8");
+  assert.deepEqual(lifecycleExports(config), [
+    'AuthStore:durableObject({storage:"sqlite"})',
+    'BackupWorkflow:workflow({name:name+"-backups"})',
+    'ChannelRoom:durableObject({storage:"sqlite"})',
+  ]);
+  assert.equal(lifecycleRefusal(config, config.replace("ChannelRoom: exports", "ChannelRoom:   exports")), "");
+  const added = config.replace(
+    'AuthStore: exports.durableObject({ storage: "sqlite" }),',
+    'AuthStore: exports.durableObject({ storage: "sqlite" }),\n        Lobby: exports.durableObject({ storage: "sqlite" }),',
+  );
+  assert.match(
+    lifecycleRefusal(config, added),
+    /\+ Lobby:durableObject.*use the full deploy: node scripts\/deploy\.ts/,
+  );
+  const renamed = config.replace("ChannelRoom: exports", "Room: exports");
+  assert.match(lifecycleRefusal(config, renamed), /- ChannelRoom.*\+ Room/);
+  assert.match(lifecycleRefusal(config, config.replace('name + "-backups"', 'name + "-daily"')), /BackupWorkflow/);
+  assert.match(lifecycleRefusal(null, config), /can't read the live commit's cloudflare\.config\.ts/);
+
+  assert.match(lifecycleFailure("✘ [ERROR] A request to the Cloudflare API failed. [code: 10211]"), /full deploy/);
+  assert.match(lifecycleFailure("Version upload not allowed: Durable Object migration pending"), /full deploy/);
+  assert.equal(lifecycleFailure("Authentication error [code: 10000]"), "");
+});
+
+test("upload and split commands: no secrets file, a version list summing to 100", () => {
+  const up = uploadArgs({ mode: "test", profile: "ness" }, "branch-abc1234", "staging: branch abc1234 (0.18.14)");
+  assert.deepEqual(up, [
+    "cf",
+    "--profile",
+    "ness",
+    "workers",
+    "versions",
+    "create",
+    "--mode",
+    "test",
+    "--tag",
+    "branch-abc1234",
+    "--message",
+    "staging: branch abc1234 (0.18.14)",
+  ]);
+  assert.ok(!uploadArgs({ mode: "production", profile: "ness" }, "t", "m").includes("--mode"));
+  const versions = planDeploy([single(OLD, 1)], NEW, 10).versions;
+  const args = splitArgs("ness", "nesszerra-mini-chat-test", versions, "rollout 10%");
+  assert.deepEqual(args.slice(0, 8), [
+    "cf",
+    "--profile",
+    "ness",
+    "workers",
+    "deployments",
+    "create",
+    "--worker",
+    "nesszerra-mini-chat-test",
+  ]);
+  assert.deepEqual(JSON.parse(args.at(-1) ?? ""), {
+    strategy: "percentage",
+    versions,
+    annotations: { "workers/message": "rollout 10%" },
+  });
+  for (const a of [up, args]) assert.ok(!a.some((x) => /secrets-file|wrangler/.test(x)));
+  assert.throws(() => splitArgs("ness", "w", [{ version_id: NEW, percentage: 90 }], "m"), /summing to 100/);
+  assert.throws(() => splitArgs("ness", "w", [{ version_id: "v1", percentage: 100 }], "m"), /UUIDs/);
+  const hints = nextCommands("test", "split", NEW, "https://staging.pixfray.xyz").join("\n");
+  assert.match(hints, /MINI_BASE_URL=https:\/\/staging\.pixfray\.xyz bun run test:prod -- --version-id 5c1e0a3b/);
+  assert.match(hints, /node scripts\/logs\.ts --mode test --version 5c1e0a3b-\S+ --errors/);
+  assert.match(
+    nextCommands("production", "promoted", NEW, "https://pixfray.xyz").join("\n"),
+    /^check: +bun run test:prod$/m,
+  );
+});
+
+// Recorded on staging 2026-12-18: `workers deployments list --worker nesszerra-mini-chat-test` (one entry shown),
+// `workers versions list --worker-id ... --per-page 2` (a bare array) and `workers versions get` (trimmed).
+const DEPLOYMENTS = JSON.stringify({
+  deployments: [
+    {
+      id: "aaaa0000-0000-4000-8000-000000000001",
+      source: "cf_cli",
+      strategy: "percentage",
+      annotations: { "workers/message": "rollout start", "workers/triggered_by": "deployment" },
+      versions: [
+        { version_id: NEW, percentage: 10 },
+        { version_id: OLD, percentage: 90 },
+      ],
+      created_on: "2026-12-18T15:00:00.000000Z",
+    },
+    {
+      id: "12c7f0d0-8210-47ff-a4d2-191a5eaf2a53",
+      source: "cf_cli",
+      strategy: "percentage",
+      annotations: { "workers/message": "staging: branch 72acfba (0.18.14)", "workers/triggered_by": "upload" },
+      versions: [{ version_id: OLD, percentage: 100 }],
+      created_on: "2026-12-18T14:08:43.600841Z",
+    },
+  ],
+});
+const VERSION = (id: string, created: string, secrets: string[]) =>
+  JSON.stringify({
+    id,
+    number: 307,
+    annotations: { "workers/message": "staging: branch 72acfba (0.18.14)", "workers/tag": "branch-72acfba" },
+    exports: { ChannelRoom: { type: "durable-object", storage: "sqlite" } },
+    created_on: created,
+    bindings: [
+      { name: "ASSETS", type: "assets" },
+      ...secrets.map((name) => ({ name, type: "secret_text" })),
+      { name: "BUILD_VERSION", type: "plain_text", text: "0.18.14" },
+    ],
+    env: {
+      BUILD_COMMIT: { type: "plain_text", text: "72acfba46b720fb9cb380da7be23c2d40fc41294" },
+      BUILD_VERSION: { type: "plain_text", text: "0.18.14" },
+    },
+  });
+
+test("parses the deployments list, versions list and versions get output", () => {
+  const list = parseDeploymentList(DEPLOYMENTS);
+  assert.equal(list.length, 2);
+  assert.equal(list[0]?.message, "rollout start");
+  assert.deepEqual(list[1]?.versions, [{ version_id: OLD, percentage: 100 }]);
+  assert.equal(planRollback(list).target, OLD);
+  assert.throws(() => parseDeploymentList("{}"), /no deployments array/);
+
+  const versions = parseVersionList(
+    JSON.stringify([
+      { id: NEW, created_on: "2026-12-18T15:00:00Z", annotations: { "workers/tag": "branch-1f4da4c" } },
+      { id: OLD, created_on: "2026-12-18T14:08:43Z", annotations: { "workers/tag": "branch-72acfba" } },
+    ]),
+  );
+  assert.equal(findVersionByTag(versions, "branch-1f4da4c"), NEW);
+  assert.equal(findVersionByTag(versions, "branch-0000000"), null);
+  assert.throws(() => parseVersionList("{}"), /not an array/);
+
+  const old = parseRolloutVersion(VERSION(OLD, "2026-12-18T14:08:43Z", ["AUTH_SECRET", "INTERNAL_SECRET"]));
+  assert.deepEqual(
+    [old.commit, old.version, old.tag],
+    ["72acfba46b720fb9cb380da7be23c2d40fc41294", "0.18.14", "branch-72acfba"],
+  );
+  assert.deepEqual(missingSecrets(old.detail), []);
+  const bare = parseRolloutVersion(VERSION(NEW, "2026-12-18T15:00:00Z", ["AUTH_SECRET"]));
+  assert.deepEqual(missingSecrets(bare.detail), ["INTERNAL_SECRET"]);
+  assert.deepEqual(splitRoles(list[0], { [NEW]: bare.createdOn, [OLD]: old.createdOn }), { next: NEW, old: OLD });
+  assert.equal(splitRoles(list[1], {}), null);
+});
