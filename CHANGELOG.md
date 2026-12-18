@@ -15,6 +15,70 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.18.15 - 2026-12-18
+
+Overlay: on a stage full at its cap, a walker no longer stands stuck for seconds between two neighbours. A walker
+turned for any same-band neighbour ahead within nameplate reach, even one walking away the same way; at the cap
+everyone is in reach both ways, so neighbours flipped in step and a walker between two head-on ones stood up to 6.1 s
+(23 s on one of 100 seeds). Now it follows a neighbour walking away and turns only for one coming its way or standing
+(knocked out, held, duelling). Longest hold on the full-stage test: 0.6 s (100 seeds: 1.2 s, none over 2 s).
+
+- `src/served/crowd.ts`: `blocked()` takes a `walks` predicate and skips a neighbour walking away; `walkStep()`
+  (turn at most every `TURN_EVERY` = 1.5 s, then walk) and `keepOnStage()` are the free walker's frame step, shared
+  by `moveFighter` and the tests.
+- `src/served/overlay-move.ts`: `moveFighter` calls `walkStep` and `keepOnStage`.
+- `tests/crowd.test.ts`: the full-stage todo is a real test; new tests for duels on a full stage, fighters joining
+  and leaving at the cap, small stages at their caps and a four-walker case, all driving `walkStep`.
+
+Gradual production rollout from a local checkout: `node scripts/deploy.ts rollout start` uploads a version and sends
+it 10% of traffic, `rollout check` runs the pinned smoke test on both versions and reads the new version's errors,
+`rollout step --percent N` raises the share, `rollout promote` moves it to 100% and `rollout rollback` puts 100% back
+on the previous version without a build. After a full deploy, `rollout rollback` takes `--version <uuid>` or
+`--force`, and a failing `rollout check` prints that command.
+
+- `start` runs the deploy wrapper's checks and refuses pending `changes/` fragments on production, an active split,
+  a newest deployment other than the one the guard checked, and a Durable Object or Workflow export change (those
+  need the full `node scripts/deploy.ts`).
+- `scripts/lib/rollout.ts`: the traffic planners, now shared with `scripts/release.ts`. Raising a share keeps the
+  split's version order (past 50% it used to jump to 100%), and a rollback during a split goes back to the version
+  that served before it (it used to skip to the one before that).
+- `scripts/logs.ts`: `--profile`, `--version <uuid>` and `--errors`.
+
+Nothing recorded which commit was live, so deploys from parallel sessions silently undid each other. The build now
+carries its version and commit, and a local deploy wrapper refuses to replace a live commit it doesn't contain.
+
+- `cloudflare.config.ts`: `BUILD_VERSION` (package.json) and `BUILD_COMMIT` (`git rev-parse HEAD`, `-dirty` with
+  local changes, `unknown` without git) as public text bindings in every mode.
+- `server/build.ts`, `server/worker.ts`: `/api/health` answers `{ok, version, commit}`, values checked before they
+  are echoed; `/api/dev/diagnostics` `worker.version` reads the same binding instead of a stale constant.
+- `scripts/deploy.ts` (`bun run deploy:test`, `deploy:prod`, `deploy`): refuses a dirty tree, tags `main-<sha7>` or
+  `branch-<sha7>`, refuses when a live version's commit is not an ancestor of HEAD unless `--force`, runs
+  `bunx cf deploy` without `--secrets-file`, then waits for `/api/health` to report HEAD. Pure rules in
+  `scripts/lib/deploy.ts`, tested in `tests/deploy.test.ts`.
+
+A read-only production smoke test, `bun run test:prod`, to run after each production deploy from the deployed
+commit. It checks that `/api/health` reports the expected commit and version, the main pages and their security
+headers, the built-in channels, edge-cache hits on the picker and catalog, the changelog version and a static asset.
+
+- `tests/prod-check.ts`: the checks; flags `--expect-commit`, `--expect-version`, `--no-expect` and `--version-id`
+  (pins one version of a gradual deployment with `Cloudflare-Workers-Version-Overrides`).
+- `scripts/lib/prod-check.ts`: `readOnlyGet`, the only request path, sends GET or HEAD only and refuses other
+  origins and the dev, admin, state, live and sign-in routes; `tests/prod-check.test.ts` covers it.
+
+The version bump moves to release time, so parallel pull requests stop conflicting on the version lines. A PR adds
+one fragment file in `changes/`; `bun run release:cut` rolls every fragment into `package.json`, this file,
+`changelog/index.html` and `server/release.ts`, bumps the version once and deletes the fragments (docs/LIVE_FIX.md
+"Versions").
+
+- `scripts/lib/changes.ts`: `parseFragment` (front matter `bump: patch|minor`, optional `page:` with
+  `<!-- page -->` items), `nextVersion`, `cutRelease`, `consistencyProblems` (the agreement checks
+  `tests/changelog.test.ts` runs on the repo and on a cut) and `pendingFragments(dir)` for a later production
+  deploy guard.
+- `scripts/cut-release.ts` (`bun run release:cut`, `--dry-run`, `--date YYYY-MM-DD`): refuses with no fragments or a
+  dirty tree; never commits, pushes or deploys.
+- `tests/changelog.test.ts`: every fragment in `changes/` parses; a minor cut with a page fragment and a patch-only
+  cut both give files with no disagreement.
+
 ## 0.18.14 - 2026-12-18
 
 The mod page says to wait and try again when clicks come too fast. Cloudflare's edge rate limit (20 requests per 10 s
