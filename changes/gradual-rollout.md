@@ -6,8 +6,9 @@ it 10% of traffic, `rollout check` runs the pinned smoke test on both versions a
 `rollout step --percent N` raises the share, `rollout promote` moves it to 100% and `rollout rollback` puts 100% back
 on the previous version without a build.
 
-- `start` runs the deploy wrapper's checks and refuses pending `changes/` fragments on production, an active split
-  and a Durable Object or Workflow export change (those need the full `node scripts/deploy.ts`).
+- `start` runs the deploy wrapper's checks and refuses pending `changes/` fragments on production, an active split,
+  a newest deployment other than the one the guard checked, and a Durable Object or Workflow export change (those
+  need the full `node scripts/deploy.ts`).
 - `scripts/lib/rollout.ts`: the traffic planners, now shared with `scripts/release.ts`. Raising a share keeps the
   split's version order (past 50% it used to jump to 100%), and a rollback during a split goes back to the version
   that served before it (it used to skip to the one before that).

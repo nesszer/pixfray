@@ -255,6 +255,20 @@ export function changedSince(seenId: string | undefined, now: Deployment[]): str
   );
 }
 
+/** Why `rollout start` must not plan from the list it just read ("" when it may): the newest deployment is no longer
+ *  `guardId`, the one the deploy guard checked live commits against. Between the guard's read and this one another
+ *  session can deploy; planning from that deploy would split it with a version whose commit the guard never compared
+ *  to it, and changedSince (anchored on this read) would not notice. */
+export function guardChanged(guardId: string | undefined, now: Deployment[]): string {
+  const latest = newestFirst(now)[0];
+  if ((latest?.id || "") === (guardId || "")) return "";
+  return (
+    `refusing: the newest deployment changed after the deploy guard checked it (guard read ${guardId || "none"}, now ` +
+    `${latest?.id || "none"}: ${describe(latest?.versions || [])}, "${latest?.message || ""}"); nothing was uploaded. ` +
+    "Run rollout status, then start again"
+  );
+}
+
 /** After a full deploy: the deployments that landed between the one the guard read (`seenId`) and ours (the
  *  newest), which ours replaced without their commits being checked. A `seenId` not in the list counts everything
  *  before ours, so the lines over-report rather than miss one. */

@@ -831,7 +831,8 @@ bun run release:cut        # release PR only: roll changes/*.md into package.jso
   the same splits. `planDeploy` keeps the newest split's version order when raising a share (Durable Objects already
   on the new version stay there); `planRollback` during a split goes back to the version that served before it.
   The rollout's own rules (`parseRolloutArgs`, `splitRefusal`, `changedSince` (traffic moves only when the newest
-  deployment is the one planned from), `replacedBy` (deploys a full deploy replaced during its build),
+  deployment is the one planned from), `guardChanged` (`rollout start` plans only from the deployment the deploy
+  guard checked), `replacedBy` (deploys a full deploy replaced during its build),
   `rollbackRefusal` (a bare rollback undoes only a rollout), `lifecycleExports`, `lifecycleRefusal`,
   `lifecycleFailure`, `uploadArgs`, `splitArgs`, the cf output parsers) are covered by `tests/rollout.test.ts`.
   `tests/dev-release.test.ts` keeps its GitHub-job tests; the job's rollback during a split changed with

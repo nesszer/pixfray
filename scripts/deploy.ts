@@ -35,6 +35,7 @@ import {
   changedSince,
   describe,
   findVersionByTag,
+  guardChanged,
   isSplit,
   lifecycleFailure,
   lifecycleRefusal,
@@ -225,7 +226,8 @@ async function rollout(r: RolloutOpts) {
     const list = deployments();
     const latest = list[0];
     if (!latest) fail("refusing: no live deployment; the first deploy is the full one: node scripts/deploy.ts");
-    const refusals = [splitRefusal(latest)];
+    // the guard checked live commits against g.deployment; plan only from that same deployment
+    const refusals = [guardChanged(g.deployment?.id, list) || splitRefusal(latest)];
     // the version serving all traffic now (a split was refused above); its commit's config is the one to compare
     const liveSha = (g.live[0]?.commit || "").replace(/-dirty$/, "");
     const liveConfig = liveSha ? git(["show", `${liveSha}:cloudflare.config.ts`]) : null;

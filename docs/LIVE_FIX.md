@@ -63,6 +63,8 @@ version ids and shares, and the commands to run next.
   no pending fragment on production (staging doesn't refuse, since branches carry fragments), production only from
   `origin/main`, every live commit an ancestor of HEAD, `--force` as there), then refuses:
   - while a split is already active: promote it or roll it back first.
+  - when the newest deployment is no longer the one the deploy guard checked (another session deployed in the
+    seconds between the guard's read and the plan's): nothing is uploaded; run `rollout status`, then start again.
   - when the Durable Object or Workflow exports in `cloudflare.config.ts` differ between the live commit (`git show
     <live>:cloudflare.config.ts`) and HEAD, or when Cloudflare rejects the upload for a Durable Object lifecycle
     change (error 10211): a version upload can't change those classes ("Before the first use"), so it says to use

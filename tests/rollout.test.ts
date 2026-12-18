@@ -7,6 +7,7 @@ import {
   changedSince,
   findVersionByTag,
   fragmentRefusal,
+  guardChanged,
   isSplit,
   lifecycleExports,
   lifecycleFailure,
@@ -304,6 +305,27 @@ test("traffic moves only when the newest deployment is still the one the plan ca
   assert.match(changedSince("d1", raced), /changed while this ran \(planned from d1, now d2.*0\.18\.15.*not moved/);
   assert.match(changedSince("d1", []), /now none/);
   assert.equal(changedSince(undefined, []), "");
+});
+
+// The guard reads the newest deployment, then start reads the list again to plan. A deploy landing between the two
+// reads became the plan's base and its own anchor, so changedSince couldn't see it (review 2026-12-18-231552).
+test("rollout start refuses when the newest deployment changed since the deploy guard checked it", () => {
+  const guarded = withId("d1", single(OLD, 1));
+  assert.equal(guardChanged("d1", [guarded, withId("d0", single(OLDER, 0))]), "");
+  const raced = [withId("d2", single(NEW, 2), "production: branch 5c1e0a3 (0.18.15)"), guarded];
+  assert.match(
+    guardChanged("d1", raced),
+    /changed after the deploy guard checked it \(guard read d1, now d2: 5c1e0a3b.*100%.*0\.18\.15.*nothing was uploaded/,
+  );
+  assert.match(guardChanged(undefined, raced), /guard read none, now d2/);
+  assert.equal(guardChanged(undefined, []), "");
+  // start runs the check on the list it plans from, before the upload; the split's own re-read then compares
+  // against that same list's newest deployment
+  const source = readFileSync("scripts/deploy.ts", "utf8");
+  const start = /if \(r\.action === "start"\) \{[\s\S]*?\n {2}\}\n/.exec(source)?.[0] || "";
+  assert.match(start, /const list = deployments\(\);[\s\S]*guardChanged\(g\.deployment\?\.id, list\)/);
+  assert.ok(start.indexOf("guardChanged(") < start.indexOf("uploadArgs("), "checked before anything is uploaded");
+  assert.match(start, /split\(planDeploy\(list, [\s\S]*?, latest\)/);
 });
 
 // The full deploy can't re-check between its build and its deploy (one cf command), so it names what it replaced
