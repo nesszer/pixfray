@@ -195,7 +195,10 @@ test("blocked: turns for a same-band neighbour ahead, coming its way or standing
 // still push. A free walker counts as held on a frame when its x stayed within 2 px over the last 0.5 s. Returns, in
 // frames, the longest held stretch, the held frames drawn with the walk cycle under `draws` (the draw loop's rule by
 // default), fighter-frames off the stage, and how often a free walker got to the other side of a same-band fixed one.
-type Packed = Stepper & Spaced & Pacer & { turnedAt: number };
+// `pending`: a fighter with a pending duel whose opponent is off stage. moveFighter walks it like a free walker, but
+// the overlay's walksFree() (src/served/overlay-move.ts) counts any open duel as standing, so its neighbours turn for
+// it instead of following it.
+type Packed = Stepper & Spaced & Pacer & { turnedAt: number; pending?: boolean };
 const seeded = (seed: number) => () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
 // Spawned like spawn(): lanes 0-28, speeds 14-34, nameplates 40-120 px.
 const spawnAt = (x: number, rand: () => number): Packed => ({
@@ -238,7 +241,7 @@ function runStage({ size, width, list, secs = 30, draws = (p, s, dt) => stillWal
     const from = new Map(list.map((p) => [p, p.x]));
     for (const p of list) {
       if (p.fixed) continue;
-      walkStep(p, list, clock, dt, size, band, (q) => !q.fixed);
+      walkStep(p, list, clock, dt, size, band, (q) => !q.fixed && !q.pending); // walksFree's rule
       keepOnStage(p, left, right);
     }
     separate(list, { minGap: size * FIGHTER_SPACE, band, step: Math.min(1, dt * 6), left, right });
@@ -346,6 +349,22 @@ test("full stage at the cap with duels: free walkers keep moving, nobody goes th
     assert.equal(r.passedFixed, 0, `seed ${SEEDS[i]}: walked or was pushed through a duelist`);
     assert.equal(r.offStage, 0, `seed ${SEEDS[i]}: off the stage`);
   }
+});
+
+// walksFree() is stricter than moveFighter: a pending duelist whose opponent is off stage walks, but its neighbours
+// read it as standing and turn (review 2026-12-18-224806, issue 6). The 2 s bound still holds with six of them.
+test("full stage at the cap with walkers waiting on a duel: nobody held in place over 2 s", () => {
+  const runs = SEEDS.map((seed) => {
+    const list = spread(stageFit(1920, 60), 60, 1920, seeded(seed));
+    for (const i of [3, 9, 17, 24, 30, 38]) {
+      const p = list[i];
+      if (p) p.pending = true;
+    }
+    return runStage({ size: 60, width: 1920, list });
+  });
+  const held = runs.map((r) => r.held);
+  assert.ok(Math.max(...held) <= 60, `held in place up to ${secs(held)} s by seed`);
+  for (const r of runs) assert.equal(r.offStage, 0);
 });
 
 test("fighters joining up to the cap and leaving at it: nobody held over 2 s, everyone on stage", () => {
