@@ -92,7 +92,7 @@ export type RolloutOpts = {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const ROLLOUT_USAGE =
   "usage: node scripts/deploy.ts rollout start [--percent 10] | status | check [--hours 1] | step --percent N |" +
-  " promote | rollback [--version <uuid>]  (each also takes --mode test, --profile P; start, step, promote and" +
+  " promote | rollback [--version <uuid>] [--force]  (each also takes --mode test, --profile P; start, step, promote and" +
   " rollback take --dry-run and --message M; start takes --force)";
 
 /** `rollout <action>` and its flags; the shared flags go through parseDeployArgs. */
@@ -123,7 +123,7 @@ export function parseRolloutArgs(argv: string[], env: Record<string, string | un
     check: ["hours"],
     step: ["percent", "dryRun", "message"],
     promote: ["dryRun", "message"],
-    rollback: ["version", "dryRun", "message"],
+    rollback: ["version", "force", "dryRun", "message"],
   };
   const given: Record<string, boolean> = {
     percent: percent !== "",
@@ -240,13 +240,57 @@ export function splitRefusal(d: Deployment | null | undefined): string {
   return `refusing: a split is already active (${shares}); run rollout promote or rollout rollback first`;
 }
 
-/** Production starts only once the release cut has rolled every changes/ fragment into a version (docs/LIVE_FIX.md
- *  "Versions"). Staging rehearsals run from branches, which carry fragments, so test never refuses. */
-export function fragmentRefusal(mode: Mode, pending: string[]): string {
-  if (mode !== "production" || !pending.length) return "";
+/** Pending fragments refuse production; it lives with the full deploy's checks, which `rollout start` runs too. */
+export { fragmentRefusal } from "./deploy.ts";
+
+/** Why traffic must not move ("" when it may): the newest deployment is no longer `seenId`, the one this command
+ *  read and planned from. `rollout start` builds and uploads between the two reads, so another session's deploy can
+ *  land meanwhile; moving traffic from the old plan would silently drop it. */
+export function changedSince(seenId: string | undefined, now: Deployment[]): string {
+  const latest = newestFirst(now)[0];
+  if ((latest?.id || "") === (seenId || "")) return "";
   return (
-    `refusing: changes/ still has ${pending.length} fragment(s) (${pending.join(", ")}); ` +
-    "run the release cut first (bun run release:cut, merge that PR), then start from main"
+    `refusing: the newest deployment changed while this ran (planned from ${seenId || "none"}, now ${latest?.id || "none"}` +
+    `: ${describe(latest?.versions || [])}, "${latest?.message || ""}"); traffic was not moved. Run rollout status, then start again`
+  );
+}
+
+/** After a full deploy: the deployments that landed between the one the guard read (`seenId`) and ours (the
+ *  newest), which ours replaced without their commits being checked. A `seenId` not in the list counts everything
+ *  before ours, so the lines over-report rather than miss one. */
+export function replacedBy(seenId: string | undefined, after: Deployment[]): string[] {
+  const list = newestFirst(after);
+  const at = seenId ? list.findIndex((d) => d.id === seenId) : list.length;
+  if (at === 0)
+    return [`the deployments list still shows ${seenId} as the newest; run rollout status to see this deploy`];
+  const between = (at === -1 ? list : list.slice(0, at)).slice(1);
+  if (!between.length) return [];
+  return [
+    `another deploy landed between the guard and this one, and this one replaced it:`,
+    ...between.map((d) => `  deployment ${d.id} ${d.created_on}: ${describe(d.versions || [])}, "${d.message || ""}"`),
+    "check that HEAD contains its commit (rollout status, git log); put it back with rollout rollback --version <uuid>",
+  ];
+}
+
+/** Why `rollout rollback` without --version must not run ("" when it may). It undoes only a rollout: during a
+ *  split, or when the version serving all traffic got there by promoting the split right before it. Otherwise the
+ *  serving version came from a full deploy or another session's change, so "the version before it" may undo someone
+ *  else's work: pass --version <uuid> to name the target, or --force after reading the printed commits. */
+export function rollbackRefusal(deployments: Deployment[] | undefined, requested: string, force: boolean): string {
+  if (requested || force) return "";
+  const [latest, before] = newestFirst(deployments || []);
+  if (!latest || isSplit(latest)) return "";
+  const serving = mainVersion(latest);
+  // promoted: the serving version was in the split right before, and isn't the one that served before that split
+  // (a rollback lands there)
+  const prior = newestFirst(deployments || [])
+    .slice(2)
+    .find((d) => !isSplit(d));
+  const inSplit = isSplit(before) && (before?.versions || []).some((v) => v.version_id === serving);
+  if (inSplit && mainVersion(prior) !== serving) return "";
+  return (
+    `refusing: ${serving} serves all traffic from deployment ${latest.id} ("${latest.message || ""}"), not from a ` +
+    "rollout promote, so rolling back may undo another deploy; read the commits above, then pass --version <uuid> or --force"
   );
 }
 

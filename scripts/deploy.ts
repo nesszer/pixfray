@@ -1,11 +1,13 @@
 // Local deploy wrapper around `bunx cf` (docs/LIVE_FIX.md "How releases work today"):
 //   node scripts/deploy.ts [--mode test] [--force] [--dry-run] [--message M] [--profile P]
 //   node scripts/deploy.ts rollout start [--percent 10] | status | check | step --percent N | promote | rollback
-// The full deploy refuses a dirty tree, tags the version `main-<sha7>` (or `branch-<sha7>`), and refuses when a live
-// version's commit is not an ancestor of HEAD, so a deploy never silently undoes another session's work; --force
-// overrides that and the production-from-main rule, never the dirty tree. `rollout` runs the same checks, then
-// uploads a version without deploying it and moves traffic in steps (scripts/lib/rollout.ts plans each split, shared
-// with scripts/release.ts). It never passes --secrets-file and never runs wrangler. Worker names and origins come
+// The full deploy refuses a dirty tree and, on production, pending changes/ fragments; tags the version
+// `main-<sha7>` (or `branch-<sha7>`); and refuses when a live version's commit is not an ancestor of HEAD, so a
+// deploy never silently undoes another session's work; --force overrides that and the production-from-main rule,
+// never the dirty tree or the fragments. After the deploy it names any deploy that landed during the build. `rollout`
+// runs the same checks, then uploads a version without deploying it and moves traffic in steps (scripts/lib/rollout.ts
+// plans each split, shared with scripts/release.ts), refusing when the deployment it planned from changed meanwhile.
+// It never passes --secrets-file and never runs wrangler. Worker names and origins come
 // from site.config.js; pure helpers live in scripts/lib/deploy.ts and scripts/lib/rollout.ts.
 import { spawnSync } from "node:child_process";
 import path from "node:path";
@@ -19,18 +21,20 @@ import {
   defaultMessage,
   deployArgs,
   deployTag,
-  dirtyFiles,
+  fetchOrigin,
   liveCommit,
+  localRefusal,
   parseDeployArgs,
   parseDeployments,
   parseVersion,
   type DeployOpts,
   type Git,
+  type Runner,
 } from "./lib/deploy.ts";
 import {
+  changedSince,
   describe,
   findVersionByTag,
-  fragmentRefusal,
   isSplit,
   lifecycleFailure,
   lifecycleRefusal,
@@ -43,6 +47,8 @@ import {
   parseVersionList,
   planDeploy,
   planRollback,
+  replacedBy,
+  rollbackRefusal,
   splitArgs,
   splitRefusal,
   splitRoles,
@@ -53,11 +59,12 @@ import {
 } from "./lib/rollout.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
-const run = (cmd: string, args: string[], env?: NodeJS.ProcessEnv) => {
-  const r = spawnSync(cmd, args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env });
+const run = (cmd: string, args: string[], env?: NodeJS.ProcessEnv, timeout?: number) => {
+  const r = spawnSync(cmd, args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env, timeout });
   return { status: r.status, stdout: r.stdout || "", stderr: r.stderr || "" };
 };
 const git: Git = (args) => run("git", args);
+const runLimited: Runner = (cmd, args, o) => run(cmd, args, o.env, o.timeoutMs);
 function fail(message: string): never {
   console.error(message);
   process.exit(1);
@@ -107,14 +114,20 @@ async function guard(opts: DeployOpts) {
     origin = site.origins[opts.mode];
   const label = opts.mode === "test" ? "staging" : "production";
 
-  // 1. a clean tree: tracked changes and untracked files that are not ignored would both reach the build
-  const dirty = dirtyFiles(git(["status", "--porcelain"]).stdout);
-  if (dirty.length) fail(`refusing: the tree has changes that would reach the build:\n  ${dirty.join("\n  ")}`);
+  // 1. a clean tree (tracked changes and untracked files that are not ignored would both reach the build), and on
+  // production no pending changes/ fragment, so production always runs a cut version
+  const local = localRefusal(
+    opts.mode,
+    git(["status", "--porcelain"]).stdout,
+    pendingFragments(path.join(root, "changes")),
+  );
+  if (local) fail(local);
 
   // 2. HEAD and its tag
   // A failed fetch (offline, no access) leaves local refs: a stale origin/main can only make the guard stricter
   // (production refuses, staging tags branch-, a live commit git lacks refuses), so it warns and goes on.
-  if (git(["fetch", "--quiet", "origin"]).status !== 0)
+  // The fetch can't wait on a credential prompt and gives up after 30 s (fetchOrigin).
+  if (!fetchOrigin(runLimited, process.env))
     console.warn("warning: git fetch origin failed; using local refs (origin/main and commits may be stale)");
   const head = git(["rev-parse", "HEAD"]).stdout.trim();
   const onMain = git(["merge-base", "--is-ancestor", "HEAD", "origin/main"]).status === 0;
@@ -163,6 +176,14 @@ async function fullDeploy(opts: DeployOpts) {
   if (deployed.status !== 0) fail(`bunx cf deploy failed (${deployed.status})`);
   // 6. wait for the site to report HEAD
   await waitForHealth(g.origin, g.head, g.version);
+  // 7. `cf deploy` builds and deploys in one command, so the guard can't re-check right before the deploy. A deploy
+  // that landed during the build was replaced by this one: name it instead of letting it vanish.
+  const worker = site.workers[opts.mode];
+  const after = parseDeploymentList(
+    cfJson(["--profile", opts.profile, "workers", "deployments", "list", "--worker", worker, "--per-page", "10"]),
+  );
+  const replaced = replacedBy(g.deployment?.id, after);
+  if (replaced.length) fail(replaced.join("\n"));
 }
 
 async function rollout(r: RolloutOpts) {
@@ -177,13 +198,16 @@ async function rollout(r: RolloutOpts) {
     parseRolloutVersion(cfJson([...profile, "workers", "versions", "get", id, "--worker-id", worker]));
   const say = (v: RolloutVersion, share: number | string) =>
     console.log(`  ${v.id} ${share}%: ${v.commit || "unknown commit"} (${v.version || "?"}), tag ${v.tag || "none"}`);
-  // Move traffic, or print what would move on --dry-run.
-  const split = (versions: { version_id: string; percentage: number }[], message: string) => {
+  // Move traffic, or print what would move on --dry-run. `seen` is the deployment the plan came from: when the
+  // newest deployment is another one now, traffic doesn't move (changedSince).
+  const split = (versions: { version_id: string; percentage: number }[], message: string, seen: Deployment) => {
     const args = splitArgs(opts.profile, worker, versions, message);
     if (opts.dryRun) {
       console.log(`dry run: would run ${shown(args)}`);
       process.exit(0);
     }
+    const changed = changedSince(seen.id, deployments());
+    if (changed) fail(changed);
     const out = cfJson(args.slice(1));
     const id = /"id"\s*:\s*"([^"]+)"/.exec(out)?.[1] || "?"; // the new deployment's id, when cf prints it
     console.log(`${label} ${worker}: deployment ${id}: ${describe(versions)}`);
@@ -197,12 +221,11 @@ async function rollout(r: RolloutOpts) {
   };
 
   if (r.action === "start") {
-    const g = await guard(opts);
-    const refusals = [fragmentRefusal(opts.mode, pendingFragments(path.join(root, "changes")))];
+    const g = await guard(opts); // includes the pending-fragment refusal on production
     const list = deployments();
     const latest = list[0];
     if (!latest) fail("refusing: no live deployment; the first deploy is the full one: node scripts/deploy.ts");
-    refusals.push(splitRefusal(latest));
+    const refusals = [splitRefusal(latest)];
     // the version serving all traffic now (a split was refused above); its commit's config is the one to compare
     const liveSha = (g.live[0]?.commit || "").replace(/-dirty$/, "");
     const liveConfig = liveSha ? git(["show", `${liveSha}:cloudflare.config.ts`]) : null;
@@ -239,7 +262,7 @@ async function rollout(r: RolloutOpts) {
     if (info.commit !== g.head)
       fail(`new version ${id} reports commit ${info.commit}, not HEAD ${g.head}; traffic was not moved`);
     console.log(`uploaded ${id} (tag ${g.tag}, ${info.commit}); secrets present`);
-    split(planDeploy(list, id, r.percent).versions, message);
+    split(planDeploy(list, id, r.percent).versions, message, latest);
     for (const line of nextCommands(opts.mode, "split", id, origin)) console.log(line);
     return;
   }
@@ -311,7 +334,7 @@ async function rollout(r: RolloutOpts) {
     if (!roles) fail(`refusing: no rollout split is active (${describe(latest.versions || [])}); start one first`);
     const share = r.action === "promote" ? 100 : r.percent;
     const plan = planDeploy(list, roles.next, share);
-    split(plan.versions, opts.message || `rollout ${r.action}: ${roles.next} ${share}%`);
+    split(plan.versions, opts.message || `rollout ${r.action}: ${roles.next} ${share}%`, latest);
     if (r.action === "step") {
       for (const line of nextCommands(opts.mode, "split", roles.next, origin)) console.log(line);
       return;
@@ -326,8 +349,19 @@ async function rollout(r: RolloutOpts) {
   const plan = planRollback(list, r.version || undefined);
   if (!plan.target) fail("no earlier version to roll back to; pass --version <uuid>");
   console.log(`${label} ${worker}: rollback from ${describe(latest.versions || [])} to ${plan.target} 100%`);
-  split([{ version_id: plan.target, percentage: 100 }], opts.message || `rollout rollback to ${plan.target}`);
   const info = versionOf(plan.target);
+  console.log(`  serving (deployment ${latest.id}, "${latest.message}"):`);
+  for (const v of latest.versions || []) {
+    const s = versionOf(v.version_id);
+    say(s, v.percentage);
+    console.log(`    message "${s.message}"`);
+  }
+  console.log("  rolling back to:");
+  say(info, 100);
+  console.log(`    message "${info.message}"`);
+  const refused = rollbackRefusal(list, r.version, opts.force);
+  if (refused) fail(refused);
+  split([{ version_id: plan.target, percentage: 100 }], opts.message || `rollout rollback to ${plan.target}`, latest);
   if (/^[0-9a-f]{40}$/.test(info.commit)) await waitForHealth(origin, info.commit, info.version, 10);
   for (const line of nextCommands(opts.mode, "rolled-back", plan.target, origin)) console.log(line);
 }

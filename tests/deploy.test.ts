@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
@@ -13,7 +13,10 @@ import {
   deployArgs,
   deployTag,
   dirtyFiles,
+  FETCH_TIMEOUT_MS,
+  fetchOrigin,
   liveCommit,
+  localRefusal,
   parseDeployArgs,
   parseDeployments,
   parseVersion,
@@ -21,6 +24,7 @@ import {
   type Ancestry,
   type Git,
   type LiveCommit,
+  type Runner,
 } from "../scripts/lib/deploy.ts";
 
 const A = "45dcb99e31a6e10840204dd5342d9aa7521f9bf0";
@@ -125,6 +129,48 @@ test("production deploys only commits on origin/main unless --force; staging tak
   assert.equal(branchRefusal("production", false, true), "");
   assert.equal(branchRefusal("production", true, false), "");
   assert.equal(branchRefusal("test", false, false), "");
+});
+
+// Before this, only `rollout start` refused pending fragments, so `bun run deploy:prod` from a main with merged PRs but
+// no release cut shipped an unbumped version (review 2026-12-18-224806, issue 1).
+test("the full deploy's local checks: a dirty tree, then pending fragments on production, neither forceable", () => {
+  assert.match(localRefusal("production", "", ["gradual-rollout.md"]), /changes\/ still has 1 fragment.*release:cut/);
+  assert.equal(localRefusal("test", "", ["gradual-rollout.md"]), "");
+  assert.equal(localRefusal("production", "", []), "");
+  assert.match(
+    localRefusal("production", " M server/worker.ts\n", ["a.md"]),
+    /tree has changes[\s\S]*server\/worker\.ts/,
+  );
+  // the wrapper's guard (run by the full deploy and by rollout start) is where the check runs, before any network call
+  const source = readFileSync("scripts/deploy.ts", "utf8");
+  const guard = /async function guard\([\s\S]*?\n}\n/.exec(source)?.[0] || "";
+  assert.match(guard, /localRefusal\(\s*opts\.mode,[\s\S]*pendingFragments\(/);
+  assert.ok(guard.indexOf("localRefusal(") < guard.indexOf("fetchOrigin("), "local checks come before the fetch");
+  assert.match(/async function fullDeploy\([\s\S]*?\n}\n/.exec(source)?.[0] || "", /await guard\(opts\)/);
+});
+
+// Git asks for credentials on /dev/tty, not stdin, so the fetch must fail instead of waiting on a prompt (issue 5).
+test("the origin fetch can't prompt and has a time limit", () => {
+  const calls: Parameters<Runner>[] = [];
+  const ok: Runner = (...args) => (calls.push(args), { status: 0 });
+  assert.equal(fetchOrigin(ok, { PATH: "/bin", GIT_TERMINAL_PROMPT: "1" }), true);
+  const [cmd, args, o] = calls[0] ?? [];
+  assert.equal(cmd, "git");
+  assert.deepEqual(args, ["fetch", "--quiet", "origin"]);
+  assert.equal(o?.env.GIT_TERMINAL_PROMPT, "0");
+  assert.equal(o?.env.GCM_INTERACTIVE, "never");
+  assert.equal(o?.env.PATH, "/bin");
+  assert.equal(o?.timeoutMs, FETCH_TIMEOUT_MS);
+  assert.ok(FETCH_TIMEOUT_MS > 0 && FETCH_TIMEOUT_MS <= 60_000);
+  // a timed-out fetch (spawnSync status null) counts as failed, so the guard warns and uses local refs
+  assert.equal(
+    fetchOrigin(() => ({ status: null }), {}),
+    false,
+  );
+  assert.equal(
+    fetchOrigin(() => ({ status: 128 }), {}),
+    false,
+  );
 });
 
 test("reads the deployments list and versions get output shapes", () => {

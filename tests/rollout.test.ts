@@ -4,6 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
+  changedSince,
   findVersionByTag,
   fragmentRefusal,
   isSplit,
@@ -18,6 +19,8 @@ import {
   parseVersionList,
   planDeploy,
   planRollback,
+  replacedBy,
+  rollbackRefusal,
   splitArgs,
   splitRefusal,
   splitRoles,
@@ -110,6 +113,7 @@ test("arguments: actions, percent 1 to 99, version, hours and which flags each a
   );
   assert.equal(parseRolloutArgs(["rollout", "step", "--percent", "99"]).percent, 99);
   assert.equal(parseRolloutArgs(["rollout", "rollback", "--version", OLD]).version, OLD);
+  assert.equal(parseRolloutArgs(["rollout", "rollback", "--force"]).deploy.force, true);
   assert.equal(parseRolloutArgs(["rollout", "check", "--hours", "0.5"]).hours, 0.5);
   for (const argv of [
     ["rollout"],
@@ -287,4 +291,59 @@ test("parses the deployments list, versions list and versions get output", () =>
   assert.deepEqual(missingSecrets(bare.detail), ["INTERNAL_SECRET"]);
   assert.deepEqual(splitRoles(list[0], { [NEW]: bare.createdOn, [OLD]: old.createdOn }), { next: NEW, old: OLD });
   assert.equal(splitRoles(list[1], {}), null);
+});
+
+const withId = (id: string, d: Deployment, message = ""): Deployment => ({ ...d, id, message });
+
+// rollout start plans its split from a list read before the build and upload; a deploy that landed meanwhile would
+// lose its traffic without a word (review 2026-12-18-224806, issue 2). step, promote and rollback re-read too.
+test("traffic moves only when the newest deployment is still the one the plan came from", () => {
+  const seen = withId("d1", single(OLD, 1));
+  assert.equal(changedSince("d1", [seen, withId("d0", single(OLDER, 0))]), "");
+  const raced = [withId("d2", single(NEW, 2), "production: main abc1234 (0.18.15)"), seen];
+  assert.match(changedSince("d1", raced), /changed while this ran \(planned from d1, now d2.*0\.18\.15.*not moved/);
+  assert.match(changedSince("d1", []), /now none/);
+  assert.equal(changedSince(undefined, []), "");
+});
+
+// The full deploy can't re-check between its build and its deploy (one cf command), so it names what it replaced
+// (issue 4).
+test("after a full deploy: the deploys that landed between the guard's read and this one", () => {
+  const seen = withId("d1", single(OLD, 1)),
+    ours = withId("d3", single(NEW, 3));
+  assert.deepEqual(replacedBy("d1", [ours, seen]), []);
+  const theirs = withId("d2", single(OLDER, 2), "production: branch 1234567 (0.18.14)");
+  const lines = replacedBy("d1", [ours, theirs, seen]);
+  assert.match(lines[0] || "", /landed between the guard and this one/);
+  assert.equal(lines.filter((l) => l.includes("deployment d2")).length, 1);
+  assert.ok(!lines.some((l) => l.includes("deployment d1") || l.includes("deployment d3")));
+  assert.match(lines.at(-1) || "", /rollback --version/);
+  assert.equal(replacedBy(undefined, [ours]).length, 0, "the Worker's first deploy");
+  assert.match(replacedBy(undefined, [ours, theirs]).join("\n"), /deployment d2/);
+  assert.match(replacedBy("d1", [seen]).join("\n"), /still shows d1 as the newest/);
+  assert.match(replacedBy("gone", [ours, theirs]).join("\n"), /deployment d2/, "an unlisted guard read over-reports");
+});
+
+// Session A promotes NEW, session B full-deploys LATER (which contains NEW): A's bare rollback would have sent 100% to
+// NEW and undone B's deploy (issue 3).
+test("a bare rollback undoes only a rollout: a split, or the promote right after one", () => {
+  const LATER = "7a7a7a7a-0000-4000-8000-00000000000b";
+  const history = [single(OLD, 1), single(OLDER, 0)];
+  const during = [splitOf(2, [NEW, 10], [OLD, 90]), ...history];
+  assert.equal(rollbackRefusal(during, "", false), "");
+  const promoted = [withId("p", single(NEW, 3), "rollout promote"), ...during];
+  assert.equal(rollbackRefusal(promoted, "", false), "");
+  const fullOver = [withId("z", single(LATER, 4), "production: main 7a7a7a7 (0.18.16)"), ...promoted];
+  assert.equal(planRollback(fullOver).target, NEW);
+  assert.match(
+    rollbackRefusal(fullOver, "", false),
+    /7a7a7a7a-0000-4000-8000-00000000000b serves all traffic from deployment z.*0\.18\.16.*--version <uuid> or --force/,
+  );
+  assert.equal(rollbackRefusal(fullOver, NEW, false), "", "--version names the target");
+  assert.equal(rollbackRefusal(fullOver, "", true), "", "--force after reading the commits");
+  // a second bare rollback (the serving version came from the first one) refuses too
+  const rolledBack = [withId("r", single(OLD, 3), "rollout rollback"), ...promoted.slice(1)];
+  assert.match(rollbackRefusal(rolledBack, "", false), /not from a rollout promote/);
+  assert.match(rollbackRefusal(history, "", false), /not from a rollout promote/);
+  assert.equal(rollbackRefusal([], "", false), "");
 });

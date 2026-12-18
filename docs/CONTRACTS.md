@@ -822,15 +822,20 @@ bun run release:cut        # release PR only: roll changes/*.md into package.jso
 - A PR adds one `changes/<slug>.md` fragment instead of bumping (`changes/README.md`, docs/LIVE_FIX.md "Versions").
   `tests/changelog.test.ts` parses every fragment and runs `consistencyProblems` (scripts/lib/changes.ts) on the repo
   files and on `cutRelease` output; `pendingFragments(dir)` lists unreleased fragments.
-- `scripts/deploy.ts` keeps its rules in `scripts/lib/deploy.ts` (`parseDeployArgs`, `dirtyFiles`, `deployTag`,
-  `parseDeployments`, `parseVersion`, `liveCommit`, `ancestry`, `decide`), covered by `tests/deploy.test.ts`.
+- `scripts/deploy.ts` keeps its rules in `scripts/lib/deploy.ts` (`parseDeployArgs`, `dirtyFiles`, `localRefusal`
+  with `fragmentRefusal` (pending fragments refuse production, full deploy and `rollout start` alike), `fetchOrigin`
+  (no prompt, 30 s limit), `deployTag`, `parseDeployments`, `parseVersion`, `liveCommit`, `ancestry`, `decide`),
+  covered by `tests/deploy.test.ts`.
 - The traffic planners live in `scripts/lib/rollout.ts` (`planDeploy`, `planRollback`, `mainVersion`,
   `findVersionByTag`, `missingSecrets`), re-exported by `scripts/release.ts` for the GitHub job, so both flows plan
   the same splits. `planDeploy` keeps the newest split's version order when raising a share (Durable Objects already
   on the new version stay there); `planRollback` during a split goes back to the version that served before it.
-  The rollout's own rules (`parseRolloutArgs`, `fragmentRefusal`, `splitRefusal`, `lifecycleExports`,
-  `lifecycleRefusal`, `lifecycleFailure`, `uploadArgs`, `splitArgs`, the cf output parsers) are covered by
-  `tests/rollout.test.ts`; `tests/dev-release.test.ts` covers the GitHub job unchanged.
+  The rollout's own rules (`parseRolloutArgs`, `splitRefusal`, `changedSince` (traffic moves only when the newest
+  deployment is the one planned from), `replacedBy` (deploys a full deploy replaced during its build),
+  `rollbackRefusal` (a bare rollback undoes only a rollout), `lifecycleExports`, `lifecycleRefusal`,
+  `lifecycleFailure`, `uploadArgs`, `splitArgs`, the cf output parsers) are covered by `tests/rollout.test.ts`.
+  `tests/dev-release.test.ts` keeps its GitHub-job tests; the job's rollback during a split changed with
+  `planRollback` (now the version that served before the split).
 
 - `bun.lock` downloads every package from `https://registry.npmjs.org/` (an entry's URL may also be empty, the
   default registry); `tests/lockfile.test.ts` fails on any other host, such as a local mirror's.

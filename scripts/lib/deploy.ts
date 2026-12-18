@@ -38,6 +38,42 @@ export function dirtyFiles(porcelain: string): string[] {
     .map((line) => line.slice(3));
 }
 
+/** Production deploys only once the release cut has rolled every changes/ fragment into a version (docs/LIVE_FIX.md
+ *  "Versions"); "" when it may. Staging rehearsals run from branches, which carry fragments, so test never refuses.
+ *  The full deploy and `rollout start` both check it (localRefusal); --force doesn't override it. */
+export function fragmentRefusal(mode: Mode, pending: string[]): string {
+  if (mode !== "production" || !pending.length) return "";
+  return (
+    `refusing: changes/ still has ${pending.length} fragment(s) (${pending.join(", ")}); ` +
+    "run the release cut first (bun run release:cut, merge that PR), then deploy from main"
+  );
+}
+
+/** The checks on the checkout alone, before any network call: a dirty tree (`git status --porcelain`), then pending
+ *  fragments on production. "" when the deploy may go on; --force overrides neither. */
+export function localRefusal(mode: Mode, porcelain: string, pending: string[]): string {
+  const dirty = dirtyFiles(porcelain);
+  if (dirty.length) return `refusing: the tree has changes that would reach the build:\n  ${dirty.join("\n  ")}`;
+  return fragmentRefusal(mode, pending);
+}
+
+/** Runs a command with extra environment and a time limit; status null when it timed out or couldn't start. */
+export type Runner = (
+  cmd: string,
+  args: string[],
+  o: { env: Record<string, string | undefined>; timeoutMs: number },
+) => { status: number | null };
+
+export const FETCH_TIMEOUT_MS = 30_000;
+
+/** `git fetch --quiet origin` that can't wait on a prompt: git asks for credentials on /dev/tty, not stdin, so
+ *  GIT_TERMINAL_PROMPT=0 (and GCM_INTERACTIVE=never for Git Credential Manager) makes it fail instead, and the time
+ *  limit stops an SSH passphrase prompt or a stalled network. true when the fetch worked. */
+export function fetchOrigin(run: Runner, env: Record<string, string | undefined>): boolean {
+  const quiet = { ...env, GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never" };
+  return run("git", ["fetch", "--quiet", "origin"], { env: quiet, timeoutMs: FETCH_TIMEOUT_MS }).status === 0;
+}
+
 /** The version tag: `main-<sha7>` for a commit on origin/main, else `branch-<sha7>`; within release.ts's 25 chars. */
 export function deployTag(sha: string, onMain: boolean): string {
   if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error("not a commit sha: " + sha);
