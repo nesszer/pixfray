@@ -43,6 +43,7 @@ import {
   mainVersion,
   missingSecrets,
   nextCommands,
+  ourDeploymentId,
   parseDeploymentList,
   parseRolloutArgs,
   parseRolloutVersion,
@@ -52,6 +53,7 @@ import {
   raceAfterCreate,
   replacedBy,
   rollbackRefusal,
+  shown,
   splitArgs,
   splitRefusal,
   splitRoles,
@@ -78,7 +80,6 @@ function cfJson(args: string[]): string {
   if (r.status !== 0) fail(`bunx cf ${args.join(" ")} failed (${r.status}):\n${r.stderr.trim()}`);
   return r.stdout;
 }
-const shown = (args: string[]) => "bunx " + args.map((a) => (/[\s"{]/.test(a) ? `'${a}'` : a)).join(" ");
 
 async function healthCommit(origin: string): Promise<string> {
   try {
@@ -214,12 +215,15 @@ async function rollout(r: RolloutOpts) {
     if (changed) fail(changed);
     const out = cfJson(args.slice(1));
     const after = deployments();
-    // the new deployment's id, when cf prints it; otherwise the newest one in the re-read list is ours
-    const id = /"id"\s*:\s*"([^"]+)"/.exec(out)?.[1] || after[0]?.id || "?";
+    // the new deployment's id: what cf printed, else the single entry newer than `seen` carrying exactly this split
+    // under exactly this message. "?" when the list can't pick ours out - naming the newest entry would name
+    // another session's deployment as ours (ourDeploymentId).
+    const id = ourDeploymentId(/"id"\s*:\s*"([^"]+)"/.exec(out)?.[1], versions, message, seen.id, after);
     console.log(`${label} ${worker}: deployment ${id}: ${describe(versions)}`);
     // The create has no expected-deployment precondition, so the check above can shrink the race window but not close
-    // it: name what landed inside it (scripts/lib/rollout.ts, raceAfterCreate).
-    const raced = raceAfterCreate(seen.id, id, after, { mode: opts.mode, profile: opts.profile, worker });
+    // it: name what landed inside it (scripts/lib/rollout.ts, raceAfterCreate), reading the list once more before
+    // reporting our own split missing from it.
+    const raced = raceAfterCreate(seen.id, id, after, { mode: opts.mode, profile: opts.profile, worker }, deployments);
     if (raced) fail(raced);
   };
   const rolesOf = (list: Deployment[]) => {

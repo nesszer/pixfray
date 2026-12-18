@@ -105,7 +105,11 @@ millisecond between the read and the create, and the new deployment takes it off
 re-reads the list **after** the create too: when a deployment sits between ours and the one we planned from, the
 command exits 1, names that deployment (id, time, versions, message) and prints the command that puts it back
 (`rollout rollback --profile <p> --version <uuid>` for a deployment that served one version, its exact
-`bunx cf workers deployments create --body ...` for a split, which a one-version rollback can't reproduce). The
+`bunx cf workers deployments create --body ...` for a split, which a one-version rollback can't reproduce, and the
+versions spelled out in words for a list entry no create can be built from). Ours is the id `cf` printed, or the
+single newer entry carrying exactly the versions and message we sent: when neither pins it down the message says the
+split was not verified rather than naming somebody else's deploy. The list is read once more before a split is called
+missing from it, since a read taken the moment the create returned can still lag it. The
 split itself stays live; nothing is undone automatically, because the other session may be mid-rollback of a version
 we shouldn't put back on traffic without reading it. When a deployment landed *after* ours, the message says theirs
 is what serves traffic now.

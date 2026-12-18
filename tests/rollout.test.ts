@@ -15,6 +15,7 @@ import {
   lifecycleRefusal,
   missingSecrets,
   nextCommands,
+  ourDeploymentId,
   parseDeploymentList,
   parseRolloutArgs,
   parseRolloutVersion,
@@ -352,6 +353,7 @@ test("after a full deploy: the deploys that landed between the guard's read and 
 // The window changedSince can't close: `workers deployments create` has no expected-deployment precondition (its body
 // is strategy, versions, annotations; no ETag, no If-Match), so a deployment that lands between the last read and the
 // create is already off traffic when the create returns. It gets named there, with the command that puts it back.
+// `as const` on mode: RolloutTarget.mode is the literal union Mode, and a bare property would widen it to string here.
 const target = { mode: "production" as const, profile: "ness", worker: "pixfray" };
 test("after a create: what landed between the plan and the split is named, with the way back", () => {
   const seen = withId("d1", single(OLD, 1)),
@@ -367,7 +369,8 @@ test("after a create: what landed between the plan and the split is named, with 
   assert.match(lost, /deployment d2 2026-12-18T12:00:00Z: 99b366c3.*100%, "production: branch 1234567/);
   assert.match(
     lost,
-    /put the newest one back: node scripts\/deploy\.ts rollout rollback --profile ness --version 99b366c3-487b-41da-bde9-f38c3afd456f/,
+    /once rollout status shows d3 is still the newest, this puts d2 back: node scripts\/deploy\.ts rollout rollback --profile ness --version 99b366c3-487b-41da-bde9-f38c3afd456f/,
+    "the line says which deployment it checks first, and which one the command puts back",
   );
   assert.ok(!lost.includes("deployment d1"), "the deployment the plan came from is the one we meant to replace");
   assert.ok(!lost.includes("deployment d3"), "our own split is not the lost one");
@@ -388,7 +391,7 @@ test("after a create: what landed between the plan and the split is named, with 
   const outran = raceAfterCreate("d1", "d3", [after, ours, seen], target);
   assert.match(outran, /a deployment landed after this split, so that one serves traffic now/);
   assert.match(outran, /deployment d4 .*0\.18\.13/);
-  assert.ok(!outran.includes("put the newest one back"), "no restore: that session won and its traffic stands");
+  assert.ok(!outran.includes("this puts"), "no restore: that session won and its traffic stands");
   // the split is live but unlisted (a cf output without an id, or a list that hasn't caught up): say what wasn't checked
   assert.match(raceAfterCreate("d1", "d9", [ours, seen], target), /is not in the deployments list read after/);
   // no anchor to compare against (the plan came from nothing): only a newer deployment is worth naming
@@ -398,7 +401,104 @@ test("after a create: what landed between the plan and the split is named, with 
   assert.match(raceAfterCreate("d0", "d3", [ours, theirs], target), /deployment d2/);
 });
 
+// The list read the moment the create returned can lag the create (eventual consistency), which would report a split
+// that did land as missing. It is read once more before that is said, and only before that.
+test("a split missing from the first re-read is looked for once more before it is called unverified", () => {
+  const seen = withId("d1", single(OLD, 1)),
+    ours = withId("d3", splitOf(3, [NEW, 10], [OLD, 90]));
+  let reads = 0;
+  const late = () => {
+    reads += 1;
+    return [ours, seen];
+  };
+  assert.equal(
+    raceAfterCreate("d1", "d3", [seen], target, late),
+    "",
+    "the second read shows the split, so the create is verified and nothing is reported",
+  );
+  assert.equal(reads, 1, "one extra read, only because the first missed");
+  reads = 0;
+  assert.match(
+    raceAfterCreate("d1", "d3", [seen], target, () => {
+      reads += 1;
+      return [seen];
+    }),
+    /is not in the deployments list read after the create/,
+  );
+  assert.equal(reads, 1, "and the second read still misses it");
+  reads = 0;
+  assert.match(
+    raceAfterCreate("d1", "d9", [ours, seen], target, () => {
+      reads += 1;
+      return [];
+    }),
+    /is not in the deployments list read after the create/,
+    "the second read misses it too, so the split is called unverified",
+  );
+  assert.equal(reads, 1, "the reload runs for a missing id");
+  reads = 0;
+  // an id the caller couldn't pin down is already reported as unverified; a second list can't name it either
+  assert.match(
+    raceAfterCreate("d1", "?", [ours, seen], target, () => {
+      reads += 1;
+      return [];
+    }),
+    /nothing was verified/,
+  );
+  assert.equal(reads, 0, "an id that was never known can't be found by reading again");
+  assert.equal(raceAfterCreate("d1", "d3", [ours, seen], target, undefined), "", "no reload given: the old behaviour");
+});
+
+// cf's create output doesn't always carry the new deployment's id. Taking the newest list entry for ours would name
+// another session's deployment as ours, and the restore line built on it points at traffic that is live on purpose.
+test("the split's own id: what cf printed, else the one entry that matches what we sent", () => {
+  const versions = [
+      { version_id: NEW, percentage: 10 },
+      { version_id: OLD, percentage: 90 },
+    ],
+    seen = withId("d1", single(OLD, 1)),
+    mine = splitOf(3, [NEW, 10], [OLD, 90]),
+    theirs = withId("d2", single(OLDER, 2), "production: branch 1234567 (0.18.14)");
+  assert.equal(ourDeploymentId("d9", versions, "rollout start", "d1", [theirs, seen]), "d9", "cf printed it");
+  assert.equal(
+    ourDeploymentId(undefined, versions, "rollout start", "d1", [withId("d3", mine, "rollout start"), theirs, seen]),
+    "d3",
+    "ours is the entry that matches, not the newest one",
+  );
+  assert.equal(
+    ourDeploymentId(undefined, versions, "rollout start", "d1", [theirs, withId("d3", mine, "rollout start"), seen]),
+    "d3",
+    "however the two are ordered",
+  );
+  assert.equal(ourDeploymentId(undefined, versions, "rollout start", "d1", [theirs, seen]), "?", "none matches");
+  assert.equal(
+    ourDeploymentId(undefined, versions, "rollout start", "d1", [
+      withId("d4", mine, "rollout start"),
+      withId("d3", mine, "rollout start"),
+      seen,
+    ]),
+    "?",
+    "two match: the create can't be told from a twin, so nothing is claimed",
+  );
+  assert.equal(
+    ourDeploymentId(undefined, versions, "rollout step", "d1", [withId("d3", mine, "rollout start"), seen]),
+    "?",
+    "same traffic split, another message: not enough to call it ours",
+  );
+  assert.equal(
+    ourDeploymentId(undefined, versions, "rollout start", "gone", [withId("d3", mine, "rollout start"), theirs]),
+    "?",
+    "the anchor isn't in the list, so nothing is known about which entries are newer than it",
+  );
+  assert.equal(
+    ourDeploymentId(undefined, versions, "rollout start", undefined, [withId("d3", mine, "rollout start"), theirs]),
+    "d3",
+    "no anchor: the whole list is searched",
+  );
+});
+
 test("the way back names a command that runs: rollback for one version, the exact split for two", () => {
+  // `as const`: RolloutTarget.mode is the literal union Mode (see `target` above)
   const staging = { mode: "test" as const, profile: "ness", worker: "pixfray-test" };
   assert.equal(
     restoreCommand(target, withId("d2", single(OLDER, 2))),
@@ -415,6 +515,26 @@ test("the way back names a command that runs: rollback for one version, the exac
     { version_id: OLDER, percentage: 40 },
     { version_id: NEW, percentage: 60 },
   ]);
+  // a list entry no create can be built from (its shares don't sum to 100, or an id that isn't a version uuid) is said
+  // in words: this line goes into a race report, and throwing here would lose the rest of it
+  const broken = restoreCommand(target, withId("d2", splitOf(2, [OLDER, 40], [NEW, 40])));
+  assert.match(broken, /^restore it by hand: /, broken);
+  assert.ok(broken.includes(`${OLDER} 40%`) && broken.includes(`${NEW} 40%`), "it still names both halves");
+  assert.equal(
+    restoreCommand(target, withId("d2", { created_on: at(2), versions: [] })),
+    "restore it by hand: no versions listed",
+  );
+  const racedBroken = raceAfterCreate(
+    "d1",
+    "d3",
+    [
+      withId("d3", splitOf(3, [NEW, 10], [OLD, 90])),
+      withId("d2", splitOf(2, [OLDER, 40], [NEW, 40]), "another rollout"),
+      withId("d1", single(OLD, 1)),
+    ],
+    target,
+  );
+  assert.match(racedBroken, /restore it by hand: /, "the race report carries the wording instead of a command");
 });
 
 // The check runs after the create, so it can't be the pre-create one (review 2026-12-18-224806 left the window open).
@@ -425,7 +545,13 @@ test("scripts/deploy.ts verifies the list again after the create it planned", ()
   assert.match(split, /changedSince\(seen\.id, deployments\(\)\)/, "the narrow window is checked before the create");
   assert.ok(split.indexOf("changedSince(") < split.indexOf("cfJson(args"), "before the create");
   assert.ok(split.indexOf("cfJson(args") < split.indexOf("raceAfterCreate("), "and the rest after it");
-  assert.match(split, /raceAfterCreate\(seen\.id, id, after/, "named against the list read after the create");
+  assert.match(split, /raceAfterCreate\(\s*seen\.id,\s*id,\s*after,/, "named against the list read after the create");
+  // the id it reports with: ours by content (versions + message among the entries newer than the anchor), not
+  // "the newest entry", and the list is read once more before the split is called missing
+  assert.ok(split.includes("ourDeploymentId("), "the id is matched, not assumed");
+  assert.ok(!split.includes("after[0]?.id"), "the newest entry is never taken for ours");
+  assert.match(split, /versions,\s*message,\s*seen\.id,\s*after\)/, "matched against what the create sent");
+  assert.match(split, /raceAfterCreate\([\s\S]*?deployments,?\s*\)/, "the re-read is handed to the checker");
 });
 
 // Session A promotes NEW, session B full-deploys LATER (which contains NEW): A's bare rollback would have sent 100% to

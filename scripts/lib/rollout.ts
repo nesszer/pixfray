@@ -258,43 +258,92 @@ export function changedSince(seenId: string | undefined, now: Deployment[]): str
 /** The pieces of a `cf workers deployments create` that its message has to name. */
 export type RolloutTarget = { mode: Mode; profile: string; worker: string };
 
+/** A `bunx cf ...` argument list as one line, quoted the way the rollout prints a planned command, so it pastes into
+ *  a shell. */
+export const shown = (args: string[]): string => "bunx " + args.map((a) => (/[\s"{]/.test(a) ? `'${a}'` : a)).join(" ");
+
+/** The same traffic split, however the two lists are ordered or built. */
+const sameSplit = (a: Split[], b: Split[]): boolean => {
+  const key = (v: Split[]) =>
+    JSON.stringify(v.map((x) => [x.version_id, x.percentage]).sort((x, y) => String(x[0]).localeCompare(String(y[0]))));
+  return key(a) === key(b);
+};
+
+/** Which deployment our create made: `printed` when cf said, otherwise the one entry newer than the anchor
+ *  `seenId` that carries exactly the versions we sent under exactly the message we sent. `seenId` missing from the
+ *  list means the list can't say which side of our create an entry is on, and a tie or a miss is left as "?":
+ *  naming the newest entry would name another session's deployment as ours, and the race report built on it points
+ *  a restore command at a deployment that is live on purpose. */
+export function ourDeploymentId(
+  printed: string | undefined,
+  versions: Split[],
+  message: string,
+  seenId: string | undefined,
+  list: Deployment[],
+): string {
+  if (printed) return printed;
+  const anchor = seenId ? list.findIndex((d) => d.id === seenId) : -1;
+  if (seenId && anchor === -1) return "?";
+  const newer = anchor === -1 ? list : list.slice(0, anchor);
+  const mine = newer.filter((d) => d.message === message && sameSplit(d.versions || [], versions));
+  return mine.length === 1 ? mine[0]?.id || "?" : "?";
+}
+
 /** The command that puts the lost deployment `lost` back on traffic. One version: the wrapper's rollback, which takes
  *  a version. A split: its exact `cf` create, since `rollout rollback --version` names one version and would drop the
- *  other half of that split. */
+ *  other half of that split. A deployment the list describes so badly that no create can be built from it is said in
+ *  words instead: this line goes into a failure report, and a throw here would hide the rest of it. */
 export function restoreCommand(o: RolloutTarget, lost: Deployment): string {
   const versions = lost.versions || [];
   const only = versions.length === 1 ? versions[0]?.version_id : "";
   if (only)
     return `node scripts/deploy.ts rollout rollback${o.mode === "test" ? " --mode test" : ""} --profile ${o.profile} --version ${only}`;
-  const args = splitArgs(o.profile, o.worker, versions, `restore deployment ${lost.id || ""}`);
-  // the same quoting scripts/deploy.ts prints a planned command with, so this line pastes into a shell
-  return "bunx " + args.map((a) => (/[\s"{]/.test(a) ? `'${a}'` : a)).join(" ");
+  try {
+    return shown(splitArgs(o.profile, o.worker, versions, `restore deployment ${lost.id || ""}`));
+  } catch {
+    // a list entry we can't build a create from (its shares don't sum to 100); say what to put back in words
+    // rather than lose the race report this line belongs to
+    return `restore it by hand: ${describe(versions) || "no versions listed"}`;
+  }
 }
 
-/** Why a split that already landed has to be reported ("" when it didn't race): the deployments re-read after the
- *  create, the split's own id, and the deployment it was planned from. `changedSince` narrows the window between the
- *  read and the write but can't close it: the create API takes only `strategy`, `versions` and annotations, with no
- *  expected-deployment field, no ETag and no If-Match
+/** Why a split that already landed has to be reported ("" when it didn't race): `read` is the deployments list
+ *  re-read after the create, `oursId` the split's own id ("?" when the caller couldn't pin it down, see
+ *  ourDeploymentId) and `seenId` the deployment it was planned from; `reload` reads the list again, used only before
+ *  reporting the split missing. `changedSince` narrows the window between the read and the write but can't close it:
+ *  the create API takes only `strategy`, `versions` and annotations, with no expected-deployment field, no ETag and no
+ *  If-Match
  *  (https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/deployments/methods/create/),
  *  so a deployment that lands inside the window is moved off traffic by a plan that never saw it. This names it, with
  *  the command that puts it back, and says so when a deployment landed after ours instead (theirs is live now). */
 export function raceAfterCreate(
   seenId: string | undefined,
   oursId: string,
-  list: Deployment[],
+  read: Deployment[],
   o: RolloutTarget,
+  reload?: () => Deployment[],
 ): string {
-  const at = list.findIndex((d) => d.id === oursId);
+  // A list read the moment the create returned can still lag the create, which would report a split that did land as
+  // missing. Ask once more before saying nothing was verified.
+  let list = read;
+  let at = list.findIndex((d) => d.id === oursId);
+  if (at === -1 && oursId !== "?" && reload) {
+    const again = reload();
+    if (again.some((d) => d.id === oursId)) {
+      list = again;
+      at = again.findIndex((d) => d.id === oursId);
+    }
+  }
   if (at === -1)
     return (
-      `check rollout status: this split (${oursId}) is not in the deployments list read after the create, so nothing ` +
-      "was verified about it. A traffic move that did land stays live"
+      `check rollout status: this split (${oursId === "?" ? "its id was not in cf's output" : oursId}) is not in the ` +
+      "deployments list read after the create, so nothing was verified about it. A traffic move that did land stays live"
     );
   const anchor = seenId ? list.findIndex((d) => d.id === seenId) : -1;
   const lost = seenId ? list.slice(at + 1, anchor === -1 ? list.length : anchor) : [];
   const newer = list.slice(0, at);
   if (!lost.length && !newer.length) return "";
-  const shown = (d: Deployment | undefined) =>
+  const listed = (d: Deployment | undefined) =>
     `deployment ${d?.id || "?"} ${d?.created_on || ""}: ${describe(d?.versions || [])}, "${d?.message || ""}"`;
   const lines = [];
   const [newest] = lost;
@@ -302,14 +351,18 @@ export function raceAfterCreate(
     lines.push(
       `this split (${describe(list[at]?.versions || [])}) moved traffic off ` +
         `${lost.length === 1 ? "a deployment" : `${lost.length} deployments`} that landed between the plan and the create:`,
-      ...lost.map((d) => `  ${shown(d)}`),
+      ...lost.map((d) => `  ${listed(d)}`),
     );
-    if (newest) lines.push(`  put the newest one back: ${restoreCommand(o, newest)}`);
+    if (newest)
+      lines.push(
+        `  once rollout status shows ${oursId} is still the newest, this puts ${newest.id || "?"} back: ` +
+          `${restoreCommand(o, newest)}`,
+      );
   }
   if (newer.length)
     lines.push(
       `${newer.length === 1 ? "a deployment landed" : `${newer.length} deployments landed`} after this split, so that one serves traffic now:`,
-      ...newer.map((d) => `  ${shown(d)}`),
+      ...newer.map((d) => `  ${listed(d)}`),
     );
   lines.push("run rollout status, check HEAD against the commit it names, then move traffic again");
   return lines.join("\n");

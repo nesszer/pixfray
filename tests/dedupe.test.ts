@@ -7,10 +7,12 @@ import { ChannelRoom } from "../server/channel.ts";
 import {
   claimMessage,
   releaseMessage,
+  EVENTSUB_CLOCK_MARGIN_MS,
   EVENTSUB_DEDUPE_MS,
   EVENTSUB_MAX_AGE_MS,
   EVENTSUB_MAX_SKEW_MS,
 } from "../server/dedupe.ts";
+import { isObject } from "../server/parse.ts";
 import { eventsubSecret, handleEventsub, signEventsub } from "../server/eventsub.ts";
 import { asEnv, fakeCtx, fakeSql } from "./fakes.ts";
 import { ORIGIN, roomCall, SECRETS } from "./worker-fakes.ts";
@@ -59,26 +61,45 @@ const rows = (ctx: FakeState) =>
     .exec("SELECT id FROM eventsub_seen ORDER BY id")
     .toArray()
     .map((r) => r.id);
+const rowsOf = (sql: ReturnType<typeof fakeSql>) =>
+  sql
+    .exec("SELECT id FROM eventsub_seen ORDER BY id")
+    .toArray()
+    .map((r) => r.id);
+/** Whether the room's answer is its duplicate reply `{ok:true, duplicate:true}` (ChannelRoom.eventsub). The clone
+ *  keeps the body for server/eventsub.ts, which reads the same response for the bot's reply lines. */
+const wasDuplicate = async (r: Response): Promise<boolean> => {
+  const body: unknown = await r.clone().json();
+  return isObject(body) && body.duplicate === true;
+};
 
 test("claimMessage(): new ids are claimed once and expire only past every redelivery the Worker accepts", () => {
   const sql = fakeSql(),
     T = 1_000_000;
   assert.equal(
     EVENTSUB_DEDUPE_MS,
-    EVENTSUB_MAX_AGE_MS + EVENTSUB_MAX_SKEW_MS,
-    "the window is built from the two timestamp limits, not a number of its own",
+    EVENTSUB_MAX_AGE_MS + EVENTSUB_CLOCK_MARGIN_MS,
+    "the window is the Worker's age limit plus a stated margin, not a number of its own",
   );
-  assert.equal(claimMessage(sql, "a", T), true);
-  assert.equal(claimMessage(sql, "a", T + 1), false, "a redelivery");
-  assert.equal(claimMessage(sql, "b", T + 1), true, "another message");
-  assert.equal(claimMessage(sql, "a", T + EVENTSUB_DEDUPE_MS), false, "the last redelivery its timestamp still allows");
+  assert.ok(
+    EVENTSUB_CLOCK_MARGIN_MS >= EVENTSUB_MAX_SKEW_MS,
+    "the margin is at least the future-skew limit, so a first delivery stamped ahead of the room still fits",
+  );
+  assert.equal(claimMessage(sql, "a", T, T), true);
+  assert.equal(claimMessage(sql, "a", T, T + 1), false, "a redelivery");
+  assert.equal(claimMessage(sql, "b", T + 1, T + 1), true, "another message");
   assert.equal(
-    claimMessage(sql, "a", T + EVENTSUB_DEDUPE_MS + 1),
+    claimMessage(sql, "a", T, T + EVENTSUB_DEDUPE_MS),
+    false,
+    "the last redelivery its timestamp still allows",
+  );
+  assert.equal(
+    claimMessage(sql, "a", T, T + EVENTSUB_DEDUPE_MS + 1),
     true,
     "forgotten past it (server/eventsub.ts refuses such an old message by its timestamp anyway)",
   );
   releaseMessage(sql, "b");
-  assert.equal(claimMessage(sql, "b", T + 2), true, "a released id may be claimed again");
+  assert.equal(claimMessage(sql, "b", T + 2, T + 2), true, "a released id may be claimed again");
 });
 
 // The counterexamples a model of the two windows produced, before the fix: for a message first delivered at T and
@@ -90,14 +111,16 @@ test("no redelivery the Worker still forwards reaches a forgotten id", () => {
     for (const delay of [600_000, 600_001, 659_999, 660_000, 660_001]) {
       const sql = fakeSql(),
         T = 2_000_000_000,
+        // the message's own stamp, which both deliveries carry: server/eventsub.ts forwards `at` from the header
+        stamp = T + skew,
         // server/eventsub.ts: `now - at > EVENTSUB_MAX_AGE_MS || at - now > EVENTSUB_MAX_SKEW_MS` refuses
         forwarded = delay - skew <= EVENTSUB_MAX_AGE_MS && skew - delay <= EVENTSUB_MAX_SKEW_MS,
         at = `skew ${skew}, redelivery ${delay} ms after the first delivery`;
-      assert.equal(claimMessage(sql, "m", T), true, "the first delivery claims the id");
-      const replay = claimMessage(sql, "m", T + delay);
+      assert.equal(claimMessage(sql, "m", stamp, T), true, "the first delivery claims the id");
+      const replay = claimMessage(sql, "m", stamp, T + delay);
       if (forwarded) assert.equal(replay, false, `${at}: the Worker forwards it, so the room must still know the id`);
       // the window does end, or a busy channel's table would grow forever; it may only end where the Worker refuses
-      if (delay > EVENTSUB_DEDUPE_MS) {
+      if (delay - skew > EVENTSUB_DEDUPE_MS) {
         assert.equal(replay, true, `${at}: forgotten past the window`);
         assert.equal(forwarded, false, `${at}: forgotten only where its timestamp is refused`);
       }
@@ -108,8 +131,8 @@ test("no redelivery the Worker still forwards reaches a forgotten id", () => {
 test("claimMessage(): expired rows are swept so the table stays small", () => {
   const sql = fakeSql(),
     T = 5_000_000;
-  for (let i = 0; i < 20; i++) claimMessage(sql, "old" + i, T);
-  claimMessage(sql, "new", T + EVENTSUB_DEDUPE_MS + 120_000);
+  for (let i = 0; i < 20; i++) claimMessage(sql, "old" + i, T, T);
+  claimMessage(sql, "new", T + EVENTSUB_DEDUPE_MS + 120_000, T + EVENTSUB_DEDUPE_MS + 120_000);
   const ids = sql
     .exec("SELECT id FROM eventsub_seen")
     .toArray()
@@ -117,14 +140,35 @@ test("claimMessage(): expired rows are swept so the table stays small", () => {
   assert.deepEqual(ids, ["new"]);
 });
 
+// The sweep and the takeover agree on where the window ends: `<`, not `<=`. A row sitting exactly on the boundary
+// survives the DELETE and is still a duplicate; one millisecond later it is gone from both.
+test("the sweep keeps a row up to the boundary the takeover forgets it", () => {
+  const sql = fakeSql(),
+    T = 7_000_000,
+    W = EVENTSUB_DEDUPE_MS;
+  assert.equal(claimMessage(sql, "a", T, T), true, "the first delivery, stamped T");
+  // this claim is > SWEEP_MS after the last one, so it sweeps with the same boundary it takes over on
+  assert.equal(claimMessage(sql, "b", T + W, T + W), true, "a second message, at the far end of the window");
+  assert.deepEqual(rowsOf(sql), ["a", "b"], "the sweep left the boundary row alone");
+  assert.equal(claimMessage(sql, "a", T, T + W), false, "a redelivery exactly at the boundary is still a duplicate");
+  assert.equal(claimMessage(sql, "a", T, T + W + 1), true, "one ms past it both the sweep and the takeover forget it");
+});
+
 // The same two windows seen from the outside: a byte-identical signed redelivery at the oldest timestamp the Worker
 // takes still reaches the room, and the room runs the command once.
-test("a signed redelivery at the exact age limit is answered as a duplicate, one past it is refused", async () => {
+test("a signed redelivery at the exact age limit is answered as a duplicate, one past it is refused", async (t) => {
   const ctx = fakeCtx(),
     room = roomOn(ctx),
     env = asEnv(SECRETS),
     sent: Loose[] = [],
+    // whether each room call answered {ok:true, duplicate:true}
+    duplicate: boolean[] = [],
     at = Date.now(); // Twitch's own timestamp, the same in both deliveries
+  // The room reads Date.now() for its own clock, so the test moves it along with the Worker's `now`. Frozen at the
+  // real instant, the redelivery below reaches the room a few milliseconds after the first one and the window is
+  // never tested - which is why this test passed before the fix.
+  let roomNow = at;
+  t.mock.method(Date, "now", () => roomNow);
   await profile(room, "u1", "alice");
   await connect(room);
   const raw = JSON.stringify({
@@ -153,18 +197,28 @@ test("a signed redelivery at the exact age limit is answered as a duplicate, one
       },
       body: raw,
     });
-  const deliver = async (now: number) =>
-    handleEventsub(await request(), env, {
+  const deliver = async (now: number) => {
+    roomNow = now;
+    return handleEventsub(await request(), env, {
       channels: ["nesszerra"],
       origin: () => ORIGIN,
-      roomFetch: (channel, _path, init) =>
-        room.eventsub(channel, JSON.parse(String((init as RequestInit)?.body)), ORIGIN),
+      roomFetch: async (channel, _path, init) => {
+        // the body is the only thing that reaches the room: server/eventsub.ts hands it to postJson (deps typed as
+        // RequestInit, so the cast names where the message came from rather than what the checker needs)
+        const r = await room.eventsub(channel, JSON.parse(String((init as RequestInit)?.body)), ORIGIN);
+        duplicate.push(await wasDuplicate(r));
+        return r;
+      },
       sendChat: (args) => sent.push(args),
       now,
     });
+  };
   assert.equal((await deliver(at)).status, 204);
   assert.equal(sent.length, 1, "the first delivery answers in chat");
+  assert.equal(duplicate[0], false, "and the room ran it");
+  // the oldest redelivery server/eventsub.ts takes, with the room's clock a full window behind the first claim
   assert.equal((await deliver(at + EVENTSUB_MAX_AGE_MS)).status, 204, "the oldest acceptable timestamp still arrives");
+  assert.equal(duplicate[1], true, "and the room knew the id: it answered duplicate, it did not run the command");
   assert.equal(sent.length, 1, "and the room played the command once");
   assert.equal((await deliver(at + EVENTSUB_MAX_AGE_MS + 1)).status, 403, "one ms older the Worker refuses it");
   assert.equal((await deliver(at - EVENTSUB_MAX_SKEW_MS - 1)).status, 403, "a timestamp past the skew limit too");
