@@ -1,7 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { FIGHTER_SPACE, blocked, openSpot, separate, stageFit, stillWalking } from "../src/served/crowd.ts";
-import type { Pacer, Spaced, Walker } from "../src/served/crowd.ts";
+import {
+  FIGHTER_SPACE,
+  TURN_EVERY,
+  blocked,
+  keepOnStage,
+  openSpot,
+  separate,
+  stageFit,
+  stillWalking,
+  walkStep,
+} from "../src/served/crowd.ts";
+import type { Pacer, Spaced, Stepper, Walker } from "../src/served/crowd.ts";
 
 test("stageFit: fighters that fit side by side at this size, at least one", () => {
   assert.equal(FIGHTER_SPACE, 0.75);
@@ -107,10 +117,11 @@ test("separate: a crowd of 100 for 1000 frames stays on stage and spreads out", 
   assert.ok(Math.max(...xs) - Math.min(...xs) > 500, "the clump spread out");
 });
 
-// The overlay's frame, cut to what spacing needs: each walker turns when blocked() (at most every 1.5 s) and walks,
-// turning at the walls, then separate() runs with the draw loop's options. Returns each fighter's longest stretch, in
-// seconds, of standing still while it should be walking (moved under 2 px in a whole second).
-type Sim = Walker & Spaced & { speed: number; ko: boolean; turnedAt: number };
+// The overlay's frame, cut to what spacing needs: each walker takes moveFighter's step (walkStep: turn when blocked(),
+// at most every 1.5 s, then walk; keepOnStage at the walls), then separate() runs with the draw loop's options. Returns
+// each fighter's longest stretch, in seconds, of standing still while it should be walking (moved under 2 px in a
+// whole second).
+type Sim = Stepper & Spaced & { ko: boolean; turnedAt: number };
 function longestStall(size: number, list: Sim[], secs = 20, fps = 30) {
   const dt = 1 / fps,
     band = 20,
@@ -123,13 +134,8 @@ function longestStall(size: number, list: Sim[], secs = 20, fps = 30) {
     const clock = f * dt * 1000;
     for (const p of list) {
       if (p.ko) continue;
-      if (clock - p.turnedAt > 1500 && blocked(p, list, size, band)) {
-        p.direction = -p.direction;
-        p.turnedAt = clock;
-      }
-      p.x += p.speed * p.direction * dt;
-      if (p.x < left) [p.x, p.direction] = [left, 1];
-      if (p.x > right) [p.x, p.direction] = [right, -1];
+      walkStep(p, list, clock, dt, size, band, (q) => !q.ko);
+      keepOnStage(p, left, right);
     }
     for (const p of list) p.fixed = p.ko;
     separate(list, { minGap: size * FIGHTER_SPACE, band, step: Math.min(1, dt * 6), left, right });
@@ -167,69 +173,106 @@ test("blocked + separate: a walker never stands pinned against a neighbour, walk
   }
 });
 
-test("blocked: turns for a same-band neighbour ahead, knocked out or not, within nameplates or floor space", () => {
-  const me = { x: 500, lane: 10, direction: 1, labelWidth: 20 };
-  assert.ok(blocked(me, [me, { x: 550, lane: 12, direction: -1, labelWidth: 20 }], 60, 20), "57 px of floor space");
-  assert.ok(!blocked(me, [{ x: 450, lane: 10, direction: 1, labelWidth: 20 }], 60, 20), "behind it");
-  assert.ok(!blocked(me, [{ x: 520, lane: 30, direction: 1, labelWidth: 20 }], 60, 20), "another lane band");
-  assert.ok(blocked(me, [{ x: 600, lane: 10, direction: 1, labelWidth: 200 }], 60, 20), "a wide nameplate");
-  assert.ok(!blocked(me, [{ x: 600, lane: 10, direction: 1, labelWidth: 20 }], 60, 20), "far enough");
+test("blocked: turns for a same-band neighbour ahead, coming its way or standing, within nameplates or floor space", () => {
+  const me: Walker = { x: 500, lane: 10, direction: 1, labelWidth: 20 };
+  const walks = () => true;
+  assert.ok(blocked(me, [me, { x: 550, lane: 12, direction: -1, labelWidth: 20 }], 60, 20, walks), "57 px of floor");
+  assert.ok(!blocked(me, [{ x: 450, lane: 10, direction: -1, labelWidth: 20 }], 60, 20, walks), "behind it");
+  assert.ok(!blocked(me, [{ x: 520, lane: 30, direction: -1, labelWidth: 20 }], 60, 20, walks), "another lane band");
+  assert.ok(blocked(me, [{ x: 600, lane: 10, direction: -1, labelWidth: 200 }], 60, 20, walks), "a wide nameplate");
+  assert.ok(!blocked(me, [{ x: 600, lane: 10, direction: -1, labelWidth: 20 }], 60, 20, walks), "far enough");
+  const ahead = { x: 540, lane: 10, direction: 1, labelWidth: 20 };
+  assert.ok(!blocked(me, [ahead], 60, 20, walks), "walking away the same way: follow it");
+  assert.ok(
+    blocked(me, [ahead], 60, 20, () => false),
+    "facing away but standing (knocked out, held, duelling)",
+  );
+  assert.ok(blocked(me, [{ ...ahead, direction: 0 }], 60, 20, walks), "facing neither way");
 });
 
-// A stage full at its cap: stageFit(1920, 60) = 42 fighters spread evenly, spawned like spawn() (lanes 0-28, speeds
-// 14-34, nameplates 40-120 px) from a seeded random, run through the draw loop's frame for 30 s at 30 fps: blocked()
-// turns, walk, walls, separate(), then stillWalking() decides what draws. A walker counts as held on a frame when its x
-// stayed within 2 px over the last 0.5 s. Returns, in frames, the longest held stretch and the held frames drawn with
-// the walk cycle under `walks` (the draw loop's rule by default).
-type Packed = Walker & Spaced & Pacer & { turnedAt: number };
-function fullStage(seed: number, walks = (p: Packed, step: number, dt: number) => stillWalking(p, step, dt)) {
-  const size = 60,
-    n = stageFit(1920, size),
-    fps = 30,
+// A stage run through the draw loop's frame for `secs` at 30 fps: every free walker takes moveFighter's step (walkStep,
+// keepOnStage), then separate() and stillWalking() decide what draws; fixed fighters (knocked out, duelling) stand and
+// still push. A free walker counts as held on a frame when its x stayed within 2 px over the last 0.5 s. Returns, in
+// frames, the longest held stretch, the held frames drawn with the walk cycle under `draws` (the draw loop's rule by
+// default), fighter-frames off the stage, and how often a free walker got to the other side of a same-band fixed one.
+type Packed = Stepper & Spaced & Pacer & { turnedAt: number };
+const seeded = (seed: number) => () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+// Spawned like spawn(): lanes 0-28, speeds 14-34, nameplates 40-120 px.
+const spawnAt = (x: number, rand: () => number): Packed => ({
+  x,
+  lane: rand() * 28,
+  direction: rand() < 0.5 ? -1 : 1,
+  labelWidth: 40 + rand() * 80,
+  speed: 14 + rand() * 20,
+  turnedAt: -1e9,
+  fixed: false,
+});
+// n fighters spread evenly between the walls of a stage `width` px wide.
+const spread = (n: number, size: number, width: number, rand: () => number) =>
+  Array.from({ length: n }, (_, i) => spawnAt(size / 2 + ((i + 0.5) / n) * (width - size), rand));
+type StageRun = {
+  size: number;
+  width: number;
+  list: Packed[];
+  secs?: number;
+  draws?: (p: Packed, step: number, dt: number) => boolean;
+  tick?: (clock: number, list: Packed[], left: number, right: number) => void; // fighters join and leave here
+};
+function runStage({ size, width, list, secs = 30, draws = (p, s, dt) => stillWalking(p, s, dt), tick }: StageRun) {
+  const fps = 30,
     dt = 1 / fps,
     band = 20,
     left = size / 2,
-    right = 1920 - size / 2,
+    right = width - size / 2,
     window = fps / 2;
-  const rand = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
-  const list: Packed[] = Array.from({ length: n }, (_, i) => ({
-    x: left + ((i + 0.5) / n) * (right - left),
-    lane: rand() * 28,
-    direction: rand() < 0.5 ? -1 : 1,
-    labelWidth: 40 + rand() * 80,
-    speed: 14 + rand() * 20,
-    turnedAt: -1e9,
-    fixed: false,
-  }));
-  const seen = list.map(() => [] as number[]),
-    run = list.map(() => 0);
+  const seen = new Map<Packed, number[]>(),
+    run = new Map<Packed, number>(),
+    sides = new Map<Packed, Map<Packed, number>>();
   let held = 0,
-    walkingHeld = 0;
-  for (let f = 1; f <= 30 * fps; f++) {
-    const clock = f * dt * 1000,
-      from = list.map((p) => p.x);
+    walkingHeld = 0,
+    offStage = 0,
+    passedFixed = 0;
+  for (let f = 1; f <= secs * fps; f++) {
+    const clock = f * dt * 1000;
+    tick?.(clock, list, left, right);
+    const from = new Map(list.map((p) => [p, p.x]));
     for (const p of list) {
-      if (clock - p.turnedAt > 1500 && blocked(p, list, size, band)) {
-        p.direction = -p.direction;
-        p.turnedAt = clock;
-      }
-      p.x += p.speed * p.direction * dt;
-      if (p.x < left) [p.x, p.direction] = [left, 1];
-      if (p.x > right) [p.x, p.direction] = [right, -1];
+      if (p.fixed) continue;
+      walkStep(p, list, clock, dt, size, band, (q) => !q.fixed);
+      keepOnStage(p, left, right);
     }
     separate(list, { minGap: size * FIGHTER_SPACE, band, step: Math.min(1, dt * 6), left, right });
-    list.forEach((p, i) => {
-      const walking = walks(p, p.x - (from[i] ?? 0), dt),
-        xs = seen[i] ?? [];
+    for (const p of list) {
+      if (p.x < left || p.x > right) offStage++;
+      if (p.fixed) continue;
+      const walking = draws(p, p.x - (from.get(p) ?? p.x), dt),
+        xs = seen.get(p) ?? [];
+      seen.set(p, xs);
       xs.push(p.x);
       if (xs.length > window) xs.shift();
-      const still = xs.length === window && Math.max(...xs) - Math.min(...xs) < 2;
-      run[i] = still ? (run[i] ?? 0) + 1 : 0;
-      held = Math.max(held, run[i] ?? 0);
+      const still = xs.length === window && Math.max(...xs) - Math.min(...xs) < 2,
+        stretch = still ? (run.get(p) ?? 0) + 1 : 0;
+      run.set(p, stretch);
+      held = Math.max(held, stretch);
       if (still && walking) walkingHeld++;
-    });
+      const mine = sides.get(p) ?? new Map<Packed, number>();
+      sides.set(p, mine);
+      for (const q of list) {
+        if (!q.fixed || Math.abs(q.lane - p.lane) >= band) continue;
+        const side = Math.sign(p.x - q.x),
+          was = mine.get(q);
+        if (was !== undefined && side !== was) passedFixed++;
+        mine.set(q, side);
+      }
+    }
   }
-  return { held, walkingHeld };
+  return { held, walkingHeld, offStage, passedFixed };
+}
+
+// A stage full at its cap: stageFit(1920, 60) = 42 fighters spread evenly, run for 30 s.
+function fullStage(seed: number, draws?: StageRun["draws"]) {
+  const list = spread(stageFit(1920, 60), 60, 1920, seeded(seed));
+  return runStage({ size: 60, width: 1920, list, ...(draws ? { draws } : {}) });
 }
 
 test("full stage at the cap: a walker the crowd holds in place draws standing, never walking on the spot", () => {
@@ -257,15 +300,97 @@ test("stillWalking: walks at its speed, stands when pushed back to where it was,
   assert.ok(!stillWalking(q, -1, 1 / 30), "both ways");
 });
 
-// Known limit (todo, reported to the owner): at the cap the stage has no slack (42 x 45 px > the 1860 px between the
-// walls), so a walker boxed in on both sides can stand for seconds (up to 6.1 s on these seeds, 25 s on the
-// review's repro). Bound: the 1.5 s turn cooldown plus the 0.5 s held
-// window, 2 s.
-test(
-  "full stage at the cap: nobody is held in place over 2 s",
-  { todo: "boxed-in walkers still stand for seconds" },
-  () => {
-    const held = [1, 2, 3, 4, 5].map((seed) => fullStage(seed).held / 30);
-    assert.ok(Math.max(...held) <= 2, `held in place up to ${held.map((s) => s.toFixed(1)).join(", ")} s by seed`);
-  },
-);
+// Bound: the 1.5 s turn cooldown plus the 0.5 s held window, 2 s. Before walkStep let a walker follow a neighbour
+// walking away, it turned for it too: at the cap everyone is in reach both ways, so a walker between two head-on
+// neighbours flipped in step with them and stood up to 6.1 s on these seeds.
+test("full stage at the cap: nobody is held in place over 2 s", () => {
+  assert.equal(TURN_EVERY, 1500);
+  const held = [1, 2, 3, 4, 5].map((seed) => fullStage(seed).held / 30);
+  assert.ok(Math.max(...held) <= 2, `held in place up to ${held.map((s) => s.toFixed(1)).join(", ")} s by seed`);
+});
+
+const SEEDS = [1, 2, 3, 4, 5];
+const secs = (frames: number[]) => frames.map((f) => (f / 30).toFixed(1)).join(", ");
+
+// The smallest case found (a seeded search over 3-4 fighters): four walkers in one lane band on a 215 px stage, all in
+// nameplate reach of each other. Turning for a neighbour walking away the same way held one for 2.2 s here.
+test("four walkers boxed between the walls: nobody held in place over 2 s", () => {
+  const list = [
+    [49.4, 4.7, -1, 48, 21.5],
+    [88.1, 10.3, -1, 115, 16.6],
+    [126.9, 9.2, 1, 46, 15.3],
+    [165.6, 9.9, 1, 47, 20.3],
+  ].map(([x = 0, lane = 0, direction = 1, labelWidth = 0, speed = 0]) => ({
+    ...spawnAt(x, () => 0),
+    lane,
+    direction,
+    labelWidth,
+    speed,
+  }));
+  const { held } = runStage({ size: 60, width: 215, list });
+  assert.ok(held <= 60, `held in place ${secs([held])} s`);
+});
+
+test("full stage at the cap with duels: free walkers keep moving, nobody goes through a duelist", () => {
+  const runs = SEEDS.map((seed) => {
+    const list = spread(stageFit(1920, 60), 60, 1920, seeded(seed));
+    for (const i of [5, 6, 20, 21, 33, 34]) {
+      const p = list[i];
+      if (p) p.fixed = true; // three duelling pairs stand where they met
+    }
+    return runStage({ size: 60, width: 1920, list });
+  });
+  const held = runs.map((r) => r.held);
+  assert.ok(Math.max(...held) <= 60, `held in place up to ${secs(held)} s by seed`);
+  for (const [i, r] of runs.entries()) {
+    assert.equal(r.passedFixed, 0, `seed ${SEEDS[i]}: walked or was pushed through a duelist`);
+    assert.equal(r.offStage, 0, `seed ${SEEDS[i]}: off the stage`);
+  }
+});
+
+test("fighters joining up to the cap and leaving at it: nobody held over 2 s, everyone on stage", () => {
+  const runs = SEEDS.map((seed) => {
+    const rand = seeded(seed),
+      cap = stageFit(1920, 60);
+    let next = 0;
+    // one walks on every 0.5 s while there is room (at openSpot, like the overlay); at the cap one leaves every 3 s
+    const tick = (clock: number, list: Packed[], left: number, right: number) => {
+      if (clock < next) return;
+      if (list.length < cap) {
+        list.push(
+          spawnAt(
+            openSpot(
+              list.map((p) => p.x),
+              left,
+              right,
+              rand,
+            ),
+            rand,
+          ),
+        );
+        next = clock + 500;
+      } else {
+        list.splice(Math.floor(rand() * list.length), 1);
+        next = clock + 3000;
+      }
+    };
+    return runStage({ size: 60, width: 1920, list: [], secs: 60, tick });
+  });
+  const held = runs.map((r) => r.held);
+  assert.ok(Math.max(...held) <= 60, `held in place up to ${secs(held)} s by seed`);
+  for (const r of runs) assert.equal(r.offStage, 0);
+});
+
+test("small stages at their caps: nobody held in place over 2 s", () => {
+  for (const [width, size] of [
+    [400, 64],
+    [640, 60],
+  ] as const) {
+    const runs = SEEDS.map((seed) =>
+      runStage({ size, width, list: spread(stageFit(width, size), size, width, seeded(seed)) }),
+    );
+    const held = runs.map((r) => r.held);
+    assert.ok(Math.max(...held) <= 60, `${width} px at size ${size}: held up to ${secs(held)} s by seed`);
+    for (const r of runs) assert.equal(r.offStage, 0);
+  }
+});
