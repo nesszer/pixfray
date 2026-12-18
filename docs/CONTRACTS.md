@@ -808,7 +808,13 @@ bunx cf dev                # local only; reads .dev.vars. Never deploy from a la
 bun run test:all           # everything below, in order (scripts/test-all.ts)
 bun run test:staging       # the deployed test site, no browser (tests/staging-check.ts); not in test:all
 bun run test:staging:overlay  # one headed check of the deployed demo overlay (tests/staging-overlay.ts)
+bun run release:cut        # release PR only: roll changes/*.md into package.json, CHANGELOG.md,
+                           # changelog/index.html, server/release.ts and bump once (--dry-run, --date YYYY-MM-DD)
 ```
+
+- A PR adds one `changes/<slug>.md` fragment instead of bumping (`changes/README.md`, docs/LIVE_FIX.md "Versions").
+  `tests/changelog.test.ts` parses every fragment and runs `consistencyProblems` (scripts/lib/changes.ts) on the repo
+  files and on `cutRelease` output; `pendingFragments(dir)` lists unreleased fragments.
 
 - `bun.lock` downloads every package from `https://registry.npmjs.org/` (an entry's URL may also be empty, the
   default registry); `tests/lockfile.test.ts` fails on any other host, such as a local mirror's.

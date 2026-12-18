@@ -112,7 +112,9 @@ scripts with no flags, and Vite and `cf build` strip the types from the pages an
 
 Changes reach `main` through a pull request:
 
-1. Commit on a branch (the hooks run), push it and open a PR against `main` (`gh pr create`).
+1. Commit on a branch (the hooks run), push it and open a PR against `main` (`gh pr create`). Add one change
+   fragment, `changes/<slug>.md` (format in `changes/README.md`), instead of bumping the version; the release PR
+   runs `bun run release:cut` to bump and roll the fragments up (docs/LIVE_FIX.md "Versions").
 2. CI runs on the PR (build, audit, history scan; the hooks already ran `bun run check:fast` and the unit tests). For a branch without a
    PR, start it with `gh workflow run ci.yml --ref <branch>`. [CodeRabbit](https://coderabbit.ai) reviews when a PR comment asks for it
    (`@coderabbitai review`; automatic reviews need 10 stars, and the free plan allows one an hour).

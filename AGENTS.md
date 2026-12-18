@@ -5,22 +5,23 @@ commands answered by the PixFray bot. One Cloudflare Worker (`server/worker.ts`)
 channel is a SQLite Durable Object (`ChannelRoom` in `server/channel.ts`). Pages build with Vite from `src/`.
 
 IMPORTANT: Prefer retrieval-led reasoning over pre-training-led reasoning. Twitch EventSub, the `cf` deploy CLI and
-this codebase change faster than model training data. Explore the code first, then read the doc from the index below
-before relying on memory. Don't guess commands, flags or file locations: they are listed here.
+this code change faster than training data. Explore the code first, then read the doc from the index below before
+relying on memory. Don't guess commands, flags or paths: they are listed here.
 
 ## Commands
 
 | Task | Command |
 |---|---|
-| Install | `bun install` (Bun runs packages and scripts; tools need Node 22.18+) |
+| Install | `bun install` (Bun runs scripts; tools need Node 22.18+) |
 | Dev server | `bun run dev`, then http://127.0.0.1:5173 (`.dev.vars` holds throwaway local values only) |
-| Before every commit | `bun run check` (format, lint, types, unit tests). The commit hook runs gitleaks and `check:fast`; the push hook runs the unit tests |
+| Before every commit | `bun run check` (format, lint, types, unit tests). Commit hook: gitleaks, `check:fast`; push hook: unit tests |
 | Unit tests | `bun run test:unit` |
 | Smoke test | `bun run test` (needs the dev server) |
 | Everything | `bun run test:all` (unit, builds, workerd upload, browser tests, local e2e duel) |
 | Staging check | `bun run test:staging` (no browser, fake chat only) |
 | Deploy to staging | `bunx cf deploy --mode test` (keeps the Worker's secrets) |
 | Deploy to production | `bunx cf deploy` (same) |
+| Version bump | PRs add `changes/<slug>.md`; the release PR runs `bun run release:cut` |
 
 It is not wrangler: never `wrangler deploy` or `--env`.
 
@@ -41,8 +42,8 @@ It is not wrangler: never `wrangler deploy` or `--env`.
   agent. Staging chat tests use the test site's fake chat (docs/DEVTOOLS.md); real-chat checks are typed by hand.
 - **Every behavior change gets a unit test** in `tests/*.test.ts` and a doc update: routes, rules and config in
   `docs/CONTRACTS.md`; anything a streamer sees in `docs/STREAMER_SETUP.md` or `docs/DUELS.md`.
-- **Strict TypeScript.** New code is `.ts` with `.ts` imports, and `bun run typecheck` fails a TS
-  file outside the strict programs. Each `any`, `as` or `!` says why on that line or above (docs/DEVELOPMENT.md).
+- **Strict TypeScript.** New code is `.ts` with `.ts` imports; `bun run typecheck` fails a TS file outside
+  the strict programs. Each `any`, `as` or `!` says why on that line or above (docs/DEVELOPMENT.md).
 - **Browser tests run headed with GPU flags** via `launchChrome()` in `tests/chrome.ts`. Don't set `HEADLESS=1`.
 - **Design:** read `DESIGN.md` before changing any page or the overlay. It documents the system in
   `public/dashboard.css` (tokens, classes, one gold accent, lock-on selection) and the patterns reviews keep catching.
@@ -50,12 +51,11 @@ It is not wrangler: never `wrangler deploy` or `--env`.
 
 ## Where things go
 
-- **Channel setting (mods change it on the mod page):** `DEFAULT_CONFIG` in `server/model.ts`,
+- **Channel setting (on the mod page):** `DEFAULT_CONFIG` in `server/model.ts`,
   `CONFIG_CHECKS` in `server/game.ts`; a `GROUPS` field in `src/admin/rules.ts`; reads in `server/room-*.ts`, `channel.ts`;
   a test with a valid patch and an `invalid_config_<key>` rejection; `docs/CONTRACTS.md` §7.
 - **Bot chat command:** `botCommand` or `QUICK_COMMANDS` in `server/room-bot.ts`; command words and reply
-  texts in `server/replies.ts` (`BOT_WORDS`, reply builders). Mods' own text commands are
-  `server/botcommands.ts`.
+  texts in `server/replies.ts` (`BOT_WORDS`, reply builders). Mods' own text commands: `server/botcommands.ts`.
 - **Who is a mod in chat:** `ev.mod`, set once from the badges (`MOD_BADGES`: broadcaster, moderator,
   lead_moderator) in `slimEvent` in `server/eventsub.ts`.
   Don't read badges anywhere else. Admin-page access is a separate Helix check in `server/auth.ts`.

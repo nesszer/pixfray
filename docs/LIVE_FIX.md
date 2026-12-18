@@ -22,12 +22,23 @@ settings work without any of them.
 ## Versions
 
 PixFray uses semver below 1.0: a minor bump (`0.8.0` to `0.9.0`) for anything a viewer or streamer can
-see, a patch bump for fixes and behind-the-scenes work. `package.json` `version` is the one source. Before a
-production deploy from `main`, bump it, add an entry at the top of `CHANGELOG.md` (code changes) and set the
-version in the subtitle of `changelog/index.html`. When players or streamers would notice the release, also add an
-entry at the top of the page, with the same version and date; a code-only release stays off the page.
-`bun run check` fails when these disagree (tests/changelog.test.ts). A live fix or hotfix that reaches production
-gets a patch entry the same way, in its PR.
+see, a patch bump for fixes and behind-the-scenes work. `package.json` `version` is the one source, and the version
+moves only at release time, so parallel pull requests never edit the same version lines.
+
+1. **Each PR adds a fragment.** One file, `changes/<slug>.md`: front matter with `bump: patch` or `bump: minor`
+   (and `page: <release name>` when players or streamers would notice), the `CHANGELOG.md` text, and for a page
+   release a `<!-- page -->` line followed by the page items (format in `changes/README.md`). A PR doesn't touch
+   `package.json` `version`, `CHANGELOG.md` headings, `changelog/index.html` or `server/release.ts`.
+2. **The release PR cuts.** On a clean release branch from `main`, `bun run release:cut` (try `-- --dry-run` first;
+   `-- --date YYYY-MM-DD` overrides today in UTC) rolls every fragment into those four files: the new version
+   (minor when any fragment says minor), a `## <version> - <date>` entry at the top of `CHANGELOG.md`, the page
+   subtitle, and, when a fragment sets `page:`, a new release on the page with `LATEST_RELEASE` for `!changelog`.
+   It deletes the fragments it used and never commits, pushes or deploys. Commit, open the PR, merge it.
+3. **Production deploys from `main` after the release PR merges.**
+
+`bun run check` fails when a fragment doesn't parse or when the four files disagree (tests/changelog.test.ts runs
+the same checks on the repo and on a cut). **Hotfix:** the hotfix PR adds its fragment like any PR, and the cut
+runs on that hotfix branch (or as its own release PR) before its production deploy.
 
 ## The flow
 

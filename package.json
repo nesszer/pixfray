@@ -26,7 +26,8 @@
     "build:characters": "node scripts/build-characters.ts",
     "test:all": "node scripts/test-all.ts",
     "test:staging": "node tests/staging-check.ts",
-    "test:staging:overlay": "node tests/staging-overlay.ts"
+    "test:staging:overlay": "node tests/staging-overlay.ts",
+    "release:cut": "node scripts/cut-release.ts"
   },
   "dependencies": {
     "three": "0.186.1"
