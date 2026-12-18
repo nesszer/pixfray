@@ -66,6 +66,9 @@ Frame columns: **walk** and **idle** are movement frames; **attack** and **ko** 
 
 ## Checked and left out
 
+A new character that recolours one already bundled (same silhouette, other colours) goes into its family in
+`LOOKALIKES` in `src/served/lookalikes.ts`, so the overlay doesn't put two of them on stage at random.
+
 - Already bundled from the reserve: Blue, Green and Red Blob (Abstract Platformer); Frog, Ladybug, Mouse and
   Snail (the New Platformer Pack versions, drawn at higher resolution, replace the Extended Enemies ones); and
   the four Pixel Platformer astronauts (shown as Pixel Green, Pixel Blue, Pixel Pink and Pixel Yellow).

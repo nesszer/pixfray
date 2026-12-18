@@ -37,6 +37,10 @@ link and set 1920 × 1080 at 30 FPS. Turn off "Shutdown source when not visible"
 
 The step **Add the overlay to OBS** turns to Done within 10 seconds of the source loading.
 
+A chatter who hasn't chosen a character walks on as a random one that nobody on stage is wearing and that isn't
+a recolour of one on stage (the pick repeats only when every character family is taken). Characters viewers
+chose on the fighter page or with `!avatar` are never changed.
+
 ## 3. Add the PixFray bot to your chat
 
 If you allowed the bot when you signed up, or when you click **Add the PixFray bot** and approve on
@@ -129,6 +133,13 @@ The same answers are under "If something doesn't work" at the bottom of Stream s
 - **The mod page says "Too many requests in a few seconds":** clicks came faster than the site allows
   from one network (about 20 requests in 10 seconds, the page's own refreshes included). Wait 10 seconds and
   try again; nothing from the refused clicks was saved.
+- **Fighters crowd the stage:** fighters walk on at the most open spot, step apart when they
+  stand inside each other and turn around before walking into a neighbour. On a full stage a
+  fighter boxed in by its neighbours stands still until there is room. A full stage keeps the
+  most recent chatters. A chatter sent off to make room for a newer one comes back when they chat
+  again. Chatters who don't fit yet, or who left because the window got narrower or the limit
+  dropped, walk on once there is room (with `arena=1`). The stage holds about 42 fighters at
+  1920 px and the default size; a smaller `size=` in the overlay link (docs/PAGES.md) fits more.
 - **Mod access expired:** your moderators can't open the mod controls. Click **Reconnect mod
   access** under **Let your moderators help** while signed in to Twitch as yourself.
 
