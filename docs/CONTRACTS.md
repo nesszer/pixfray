@@ -116,7 +116,7 @@ included. JSON answers, refusals, thrown HTTP errors and body reads come from se
 | GET | `/api/picker` | none | none | `{channels:[{login, top:[{displayName, username, elo, avatar}], catalog?}], catalog}`: the `/play/` picker in one request. Same channels and order as `/api/channels`; `top` is up to three fighters with at least one ranked duel, `catalog` per channel lists only the uploaded looks they wear, and the top-level `catalog` is the built-in list. Cached 60 s per isolate. | |
 | GET | `/robots.txt`, `/sitemap.xml` | none | none | robots: `Disallow: /api/` and `/auth/` on the production host, `Disallow: /` on the staging and test hosts. sitemap: production host only, lists `/`, `/play/`, `/start/`, `/changelog/`; 404 elsewhere | |
 | POST (GET for export) | `/api/devtools/:channel/profile\|chat\|live\|shop\|style\|export` | dev token (test site only) | as the matching site route; see docs/DEVTOOLS.md | the same room call as the matching site route; `chat` (`{userId, username, displayName?, text, mod?}`) plays one fake chat line through the room's `/dev-chat` (read as the PixFray bot reads chat; `mod` is a mod badge) and returns the bot's reply as `{reply, replies?, reason}`, never posted to Twitch (a room with no chat subscription first gets a local `local-dev-…` one; a room on a real Twitch chat subscription, connected or pending, answers 409 `real_chat_connected` and changes nothing; docs/DEVTOOLS.md); `export` returns the raw room tables; `style` (`{userId, amount}`, a whole number up to ±100,000) adds style dollars as a channel point reward would (the room's `/dev-style`, clamped to 0 to 1,000,000), returning `{ok, userId, styleDollars}`, 404 `no_fighter` | 400 `invalid_body` (`text`, `userId`, `username`, `displayName`, `mod`, `live` or `streamId` of the wrong type), 400 `{error:"Invalid profile fields"}` (a profile field of the wrong type), 401 without the token (an owner session gets 404), 403 channel off, 409 `real_chat_connected` (`chat` on a room on real Twitch chat) |
-| GET | `/api/health` | none | none | `{ok:true}`; nothing else, so the public answer reveals no version or configuration (the owner's `/api/dev/diagnostics` has `worker.version` and `twitchConfigured`) | 503 `{ok:false}` when secrets are missing |
+| GET | `/api/health` | none | none | `{ok:true, version, commit}`: the `package.json` version and the git commit (40 hex, `-dirty` when built with local changes) from the `BUILD_VERSION` / `BUILD_COMMIT` text bindings `cloudflare.config.ts` sets at build time; each reads `unknown` when unset or of the wrong shape (server/build.ts). Safe to show: the version is on `/changelog/` and the commit is a build id, never a secret. `scripts/deploy.ts` reads it. Nothing else, so no configuration shows (the owner's `/api/dev/diagnostics` has `twitchConfigured`, and `worker.version` from the same binding) | 503 `{ok:false, version, commit}` when secrets are missing |
 | GET | `/api/access/:channel` | optional | none | `{owner, broadcaster, moderator, canManage, reason}` | 403 for a channel that isn't set up |
 | GET | `/api/state/:channel` | none | none | Snapshot (section 3) | 403, 405 |
 | GET | `/api/leaderboard/:channel` | none | none | Up to 100 `Profile` rows without `dollars` and `styleDollars` (`?private=1`, canManage only, keeps them; the mod page uses it), ordered by elo desc, then wins desc, then username (quick-duel results still on stream are not shown yet; see Game rules) | 403 |
@@ -808,6 +808,8 @@ bunx cf dev                # local only; reads .dev.vars. Never deploy from a la
 bun run test:all           # everything below, in order (scripts/test-all.ts)
 bun run test:staging       # the deployed test site, no browser (tests/staging-check.ts); not in test:all
 bun run test:staging:overlay  # one headed check of the deployed demo overlay (tests/staging-overlay.ts)
+bun run deploy:test        # node scripts/deploy.ts --mode test: clean tree, live commit an ancestor of HEAD
+                           # (--force, --dry-run), tag main-<sha7>/branch-<sha7>; deploy:prod for production
 bun run release:cut        # release PR only: roll changes/*.md into package.json, CHANGELOG.md,
                            # changelog/index.html, server/release.ts and bump once (--dry-run, --date YYYY-MM-DD)
 ```
@@ -815,6 +817,8 @@ bun run release:cut        # release PR only: roll changes/*.md into package.jso
 - A PR adds one `changes/<slug>.md` fragment instead of bumping (`changes/README.md`, docs/LIVE_FIX.md "Versions").
   `tests/changelog.test.ts` parses every fragment and runs `consistencyProblems` (scripts/lib/changes.ts) on the repo
   files and on `cutRelease` output; `pendingFragments(dir)` lists unreleased fragments.
+- `scripts/deploy.ts` keeps its rules in `scripts/lib/deploy.ts` (`parseDeployArgs`, `dirtyFiles`, `deployTag`,
+  `parseDeployments`, `parseVersion`, `liveCommit`, `ancestry`, `decide`), covered by `tests/deploy.test.ts`.
 
 - `bun.lock` downloads every package from `https://registry.npmjs.org/` (an entry's URL may also be empty, the
   default registry); `tests/lockfile.test.ts` fails on any other host, such as a local mirror's.

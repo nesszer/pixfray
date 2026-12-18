@@ -120,7 +120,8 @@ Changes reach `main` through a pull request:
    (`@coderabbitai review`; automatic reviews need 10 stars, and the free plan allows one an hour).
    `.coderabbit.yaml` points it at `AGENTS.md` and `DESIGN.md`.
 3. Fix each finding with a new commit, or answer it in the thread when it doesn't apply.
-4. Deploy the branch to staging and check it, then squash-merge. Production deploys from `main`;
+4. Deploy the branch to staging with `bun run deploy:test` and check it, then squash-merge. The wrapper refuses a dirty
+   tree and a live commit that isn't an ancestor of yours (docs/LIVE_FIX.md). Production deploys from `main`;
    the one exception is a `hotfix/*` branch deployed with `hotfix=true` (docs/LIVE_FIX.md).
 
 ## Tests

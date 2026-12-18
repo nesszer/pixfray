@@ -3,6 +3,7 @@ import site from "../site.config.js";
 import { CHANNELS, hex, record } from "./auth.ts";
 import { channelState, overview, listRecords, setPaused, LOGIN } from "./channels.ts";
 import { rankHistory } from "./ranklog.ts";
+import { buildInfo } from "./build.ts";
 import { LOG_SOURCES, readCounts, trace } from "./tracker.ts";
 import {
   ignoreAnswer,
@@ -96,7 +97,6 @@ export type DevRoom = {
   looksReset: boolean;
   flushLooksSoon(): void;
 };
-const VERSION = "0.2.0";
 const DAILY_REQUEST_LIMIT = 100000;
 const SCRIPTS = site.workers;
 const MAX_FILE_BYTES = 512 * 1024;
@@ -454,7 +454,7 @@ async function diagnostics({ env, room }: RouteArgs): Promise<Response> {
     gh = githubConfig(env);
   return json({
     worker: {
-      version: VERSION,
+      version: buildInfo(env).version, // package.json at build time, "unknown" when unset
       twitchConfigured: !!(env.TWITCH_CLIENT_ID && env.TWITCH_CLIENT_SECRET),
       productionEnabled: false,
       deployedVersion: meta?.id ? { id: meta.id, tag: meta.tag || "", timestamp: meta.timestamp || "" } : null,

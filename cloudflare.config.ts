@@ -1,8 +1,24 @@
 import { defineConfig, defineWorker, bindings, exports, triggers } from "cf/config";
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 // site.config.js is read as text, not imported: under cf dev the Worker can't load a file this config process has loaded.
 const site = (await import("data:text/javascript," + encodeURIComponent(readFileSync("site.config.js", "utf8"))))
   .default;
+// The app version and git commit this build comes from, for /api/health (server/build.ts) and scripts/deploy.ts. Public
+// text bindings, not secrets: they also show in the Cloudflare version detail, so tools can read a version's commit
+// without a request. Changed tracked files mark the commit `-dirty`; no git (a tarball) gives `unknown`.
+const buildVersion: string = JSON.parse(readFileSync("package.json", "utf8")).version;
+function buildCommit(): string {
+  const git = (...args: string[]) =>
+    execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); // cwd, as site.config.js
+  try {
+    const sha = git("rev-parse", "HEAD");
+    return git("status", "--porcelain", "--untracked-files=no") ? sha + "-dirty" : sha;
+  } catch {
+    return "unknown";
+  }
+}
+const buildCommitId = buildCommit();
 export default defineConfig(({ mode }) => {
   const testing = mode === "test";
   const environment = testing ? "test" : "production";
@@ -113,6 +129,8 @@ export default defineConfig(({ mode }) => {
         // them required (docs/LIVE_FIX.md).
         CF_VERSION_METADATA: bindings.versionMetadata(),
         PUBLIC_ORIGIN: bindings.text(origin),
+        BUILD_VERSION: bindings.text(buildVersion),
+        BUILD_COMMIT: bindings.text(buildCommitId),
         ...(localTest ? {} : { CHANNEL_ORIGINS: bindings.text(JSON.stringify(channelOrigins)) }),
         // The configured owner's Twitch user id (public, not a secret): owner access no longer depends on the owner record,
         // which expires 90 days after the last sign-in. Sign-in still refreshes that record. Not declared for the local

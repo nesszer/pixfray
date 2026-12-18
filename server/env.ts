@@ -18,6 +18,8 @@ export type Env = {
   TWITCH_CLIENT_SECRET: string;
   CF_VERSION_METADATA: WorkerVersionMetadata;
   PUBLIC_ORIGIN: string;
+  BUILD_VERSION?: string; // package.json version at build time (server/build.ts); public
+  BUILD_COMMIT?: string; // git commit at build time, `<sha>-dirty` or `unknown` (server/build.ts); public
   CHANNEL_ORIGINS?: string; // JSON: channel -> https origin
   OWNER_TWITCH_ID?: string;
   DEV_TOOLS_TOKEN?: string; // test site only

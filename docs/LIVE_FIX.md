@@ -5,11 +5,34 @@ owner page (`/admin/dev/`) to fix the live game without a laptop build. The top 
 for the sign-up link and following each streamer's setup; the tools below are folded until opened. What's needed: which secrets to add, how a fix reaches production, and how
 to undo it.
 
-**How releases work today (2026-10-06):** from a local checkout, with the `gh` and `cf`
-command-line tools. Deploy to staging with `bunx cf deploy --mode test`, check
-https://staging.pixfray.xyz, then deploy to production with `bunx cf deploy`. GitHub isn't set up
-on the Worker, so the owner page hides the code editor and release steps and shows this flow
-instead. The rest of this file describes the in-browser flow for when `GITHUB_TOKEN` is set.
+**How releases work today (2026-12-18):** from a local checkout, with the `gh` and `cf`
+command-line tools. Deploy to staging with `bun run deploy:test`, check https://staging.pixfray.xyz, then deploy
+to production with `bun run deploy:prod`. GitHub isn't set up on the Worker, so the owner page hides the code editor
+and release steps and shows this flow instead. The rest of this file describes the in-browser flow for when
+`GITHUB_TOKEN` is set.
+
+**The deploy wrapper** (`scripts/deploy.ts`, `node scripts/deploy.ts [--mode test] [--force] [--dry-run]
+[--message M] [--profile P]`; the profile defaults to `CF_PROFILE`, else `ness`) runs `bunx cf --profile <p> deploy
+[--mode test] --tag <tag> --message <msg>`, never with `--secrets-file` (the Worker keeps its secrets) and never
+wrangler. Before that it:
+
+1. Refuses a dirty tree: a changed tracked file or an untracked file that is not git-ignored. `--force` doesn't
+   override this, because the build would not match any commit.
+2. Fetches `origin` and tags the version `main-<sha7>` when HEAD is on `origin/main`, else `branch-<sha7>`.
+   Production refuses a commit that is not on `origin/main` unless `--force` (a hotfix).
+3. Finds the live commit of every version in the Worker's current deployment (`bunx cf workers deployments list`,
+   then `workers versions get <id>`): the version's `BUILD_COMMIT` text binding; for a version built before that
+   binding existed, the `commit` of `<origin>/api/health` when that version serves all traffic, else the sha in its
+   `main-<sha7>` / `branch-<sha7>` tag when git knows it; otherwise the commit is unknown.
+4. Refuses when any live commit is not an ancestor of HEAD (`git merge-base --is-ancestor`), printing the live
+   version id, its message, both shas and the commits deploying would undo (`git log --oneline HEAD..<live>`). An
+   unknown commit and a `-dirty` build count as not an ancestor. `--force` deploys anyway, after you have read those
+   lines and know the live version is one you mean to replace (your own earlier branch, or an approved `main`).
+5. After the deploy, reads `<origin>/api/health` until it reports HEAD's commit (up to 60 s).
+
+`--dry-run` runs every check and prints the `bunx cf deploy` command without deploying. `GET /api/health` answers
+`{ok, version, commit}`: the `package.json` version and the git commit the build came from (`<sha>-dirty` for a
+build with local changes, `unknown` without git), set by `cloudflare.config.ts` as public text bindings.
 
 **Status on 2026-10-03:** the site is deployed (now https://pixfray.xyz), and the project's git
 `origin` is https://github.com/nesszer/pixfray.git. The flow below has only been tested

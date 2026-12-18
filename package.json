@@ -7,7 +7,9 @@
   "scripts": {
     "dev": "cf dev",
     "build": "cf build",
-    "deploy": "cf deploy",
+    "deploy": "node scripts/deploy.ts",
+    "deploy:test": "node scripts/deploy.ts --mode test",
+    "deploy:prod": "node scripts/deploy.ts",
     "prepare": "node scripts/install-hooks.ts",
     "format": "oxfmt",
     "format:check": "oxfmt --check",

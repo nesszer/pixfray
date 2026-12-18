@@ -16,11 +16,11 @@ relying on memory. Don't guess commands, flags or paths: they are listed here.
 | Dev server | `bun run dev`, then http://127.0.0.1:5173 (`.dev.vars` holds throwaway local values only) |
 | Before every commit | `bun run check` (format, lint, types, unit tests). Commit hook: gitleaks, `check:fast`; push hook: unit tests |
 | Unit tests | `bun run test:unit` |
-| Smoke test | `bun run test` (needs the dev server) |
+| Smoke test | `bun run test` (needs dev server) |
 | Everything | `bun run test:all` (unit, builds, workerd upload, browser tests, local e2e duel) |
 | Staging check | `bun run test:staging` (no browser, fake chat only) |
-| Deploy to staging | `bunx cf deploy --mode test` (keeps the Worker's secrets) |
-| Deploy to production | `bunx cf deploy` (same) |
+| Deploy to staging | `bun run deploy:test` (guarded, keeps secrets) |
+| Deploy to production | `bun run deploy:prod` (same) |
 | Version bump | PRs add `changes/<slug>.md`; the release PR runs `bun run release:cut` |
 
 It is not wrangler: never `wrangler deploy` or `--env`.
