@@ -5,11 +5,23 @@ owner page (`/admin/dev/`) to fix the live game without a laptop build. The top 
 for the sign-up link and following each streamer's setup; the tools below are folded until opened. What's needed: which secrets to add, how a fix reaches production, and how
 to undo it.
 
-**How releases work today (2026-12-18):** from a local checkout, with the `gh` and `cf`
-command-line tools. Deploy to staging with `bun run deploy:test`, check https://staging.pixfray.xyz, then deploy
-to production with `bun run deploy:prod`, then run `bun run test:prod` from the same commit. GitHub isn't set up on the Worker, so the owner page hides the code editor
-and release steps and shows this flow instead. The rest of this file describes the in-browser flow for when
-`GITHUB_TOKEN` is set.
+**How releases work today (2026-12-18):** from a local checkout, with the `gh` and `cf` command-line tools.
+Deploy the branch to staging with `bun run deploy:test` and check https://staging.pixfray.xyz. After the release cut
+PR merges, production goes out gradually from `main` (each step below needs the owner's go for that change):
+
+1. `node scripts/deploy.ts rollout start` uploads a version and sends it 10% of traffic (`--percent N` for another
+   share).
+2. `node scripts/deploy.ts rollout check` runs the smoke test pinned to the new and the old version and lists the
+   new version's error lines and exceptions in Workers Logs (the same as `bun run test:prod -- --version-id <new>`
+   and `node scripts/logs.ts --version <new> --errors`). Optionally raise the share with `rollout step --percent 50`.
+3. `node scripts/deploy.ts rollout promote` moves it to 100% and waits for `/api/health` to report its commit; then
+   run `bun run test:prod` from the same commit.
+4. `node scripts/deploy.ts rollout rollback`, at any point of a rollout, puts 100% back on the previous version.
+
+A release that changes a Durable Object or Workflow class uses the full deploy, `bun run deploy:prod`, instead (see
+"Gradual rollout" below). GitHub isn't set up on the Worker, so the owner page hides the code editor and release
+steps and shows this flow instead. The in-browser flow further down, for when `GITHUB_TOKEN` is set, plans its
+splits and rollbacks with the same code (`scripts/lib/rollout.ts`, through `scripts/release.ts`).
 
 **The deploy wrapper** (`scripts/deploy.ts`, `node scripts/deploy.ts [--mode test] [--force] [--dry-run]
 [--message M] [--profile P]`; the profile defaults to `CF_PROFILE`, else `ness`) runs `bunx cf --profile <p> deploy
@@ -17,8 +29,11 @@ and release steps and shows this flow instead. The rest of this file describes t
 wrangler. Before that it:
 
 1. Refuses a dirty tree: a changed tracked file or an untracked file that is not git-ignored. `--force` doesn't
-   override this, because the build would not match any commit.
-2. Fetches `origin` (when that fails it warns and uses local refs, which can only make it stricter) and tags the
+   override this, because the build would not match any commit. On production it also refuses while
+   `changes/*.md` fragments are pending: the release cut runs first ("Versions" below), so production never serves a
+   version whose number and changelog miss its changes. `--force` doesn't override that either.
+2. Fetches `origin` with `GIT_TERMINAL_PROMPT=0` and a 30 s limit, so it never waits on a credential prompt (when
+   the fetch fails it warns and uses local refs, which can only make it stricter) and tags the
    version `main-<sha7>` when HEAD is on `origin/main`, else `branch-<sha7>`.
    Production refuses a commit that is not on `origin/main` unless `--force` (a hotfix).
 3. Finds the live commit of every version in the Worker's current deployment (`bunx cf workers deployments list`,
@@ -30,10 +45,66 @@ wrangler. Before that it:
    unknown commit and a `-dirty` build count as not an ancestor. `--force` deploys anyway, after you have read those
    lines and know the live version is one you mean to replace (your own earlier branch, or an approved `main`).
 5. After the deploy, reads `<origin>/api/health` until it reports HEAD's commit (up to 60 s).
+6. Then reads the deployments list again and exits 1, naming each one, when another deploy landed between step 3
+   and this deploy. `bunx cf deploy` builds and deploys in one command, so the guard can't check again right before
+   the deploy itself: two sessions deploying within one build time can both pass the guard, and the later one
+   replaces the earlier. Step 6 makes that loud instead of silent (put the replaced one back with `rollout rollback
+   --version <uuid>`, or deploy a commit that contains both). When the other deploy lands after this one instead,
+   step 5 fails.
 
-`--dry-run` runs every check and prints the `bunx cf deploy` command without deploying. `GET /api/health` answers
+`--dry-run` runs every check and prints the `bunx cf deploy` command without deploying. To undo a full deploy, run
+`node scripts/deploy.ts rollout rollback --version <uuid>` with the version that served before it (`rollout status`
+and the deploy's step 3 lines name it), or `rollout rollback --force` to send 100% to the previous deployment's
+version after reading the printed commits. A bare `rollout rollback` refuses here: it only undoes a rollout
+("Gradual rollout" below), and a failing `rollout check` prints the `--version` command with the version filled in.
+`GET /api/health` answers
 `{ok, version, commit}`: the `package.json` version and the git commit the build came from (`<sha>-dirty` for a
 build with local changes, `unknown` without git), set by `cloudflare.config.ts` as public text bindings.
+
+**Gradual rollout** (`node scripts/deploy.ts rollout <action> [--mode test] [--profile P]`). Each action prints the
+version ids and shares, and the commands to run next.
+
+- `start [--percent 10] [--force] [--dry-run] [--message M]` runs every check of the full deploy above (clean tree,
+  no pending fragment on production (staging doesn't refuse, since branches carry fragments), production only from
+  `origin/main`, every live commit an ancestor of HEAD, `--force` as there), then refuses:
+  - while a split is already active: promote it or roll it back first.
+  - when the newest deployment is no longer the one the deploy guard checked (another session deployed in the
+    seconds between the guard's read and the plan's): nothing is uploaded; run `rollout status`, then start again.
+  - when the Durable Object or Workflow exports in `cloudflare.config.ts` differ between the live commit (`git show
+    <live>:cloudflare.config.ts`) and HEAD, or when Cloudflare rejects the upload for a Durable Object lifecycle
+    change (error 10211): a version upload can't change those classes ("Before the first use"), so it says to use
+    the full deploy, `node scripts/deploy.ts`.
+
+  Then it uploads a version without deploying it (`bunx cf --profile <p> workers versions create [--mode test] --tag
+  <tag> --message <m>`, no `--secrets-file`), finds it by tag, refuses to move traffic when it lacks `AUTH_SECRET` or
+  `INTERNAL_SECRET` or reports another commit, reads the deployments list again and refuses to move traffic when the
+  newest deployment is no longer the one it planned from (another session deployed during the build), and creates
+  the split (`workers deployments create --worker <name>
+  --body '{"strategy":"percentage","versions":[new, current]}'`).
+- `status` prints the newest deployment, each version's commit, version and tag, and which one is rolling out.
+- `check [--hours 1]` reads only: `tests/prod-check.ts` pinned with `--version-id` to each live version (expecting
+  that version's own commit and version), then `node scripts/logs.ts --version <new> --errors`. It exits 1 on a
+  failed check or any error line.
+- `step --percent N` (1 to 99) changes the new version's share, keeping the versions in the split's order, so
+  Cloudflare keeps each Durable Object already on the new version there.
+- `promote` sends 100% to the new version and waits for `/api/health` to report its commit 10 reads in a row (a
+  traffic change takes seconds to reach every Cloudflare location; `rollback` waits the same way). On staging an odd
+  read from the other version still came up to about 30 s later, so check again a minute after.
+- `rollback [--version <uuid>] [--force]` sends 100% to the version that served before the split (after a promote:
+  the one before it), or to `--version`. It uploads nothing and builds nothing. It prints the serving and target
+  versions' commits, versions, tags and messages first. Without `--version` it refuses unless a split is active or
+  the serving version got there by promoting the split right before it: otherwise the serving version came from a
+  full deploy, another session or an earlier rollback, and "the version before it" could undo that work. Read the
+  printed commits, then pass `--version <uuid>` or `--force`.
+
+`step`, `promote` and `rollback` also re-read the deployments list just before moving traffic and refuse when it
+changed since they planned.
+
+During a split two versions serve at once. A page loaded from one version can fetch modules from the other (the
+served modules carry `?v=<hash>`, so a module never mixes with a different build's copy under one URL), and each
+Durable Object runs one version for the whole deployment: a channel moved to the new version resets once and moves
+back on rollback. So a storage or message format change must stay readable by both versions. The rehearsal runs on
+staging with `--mode test`; `scripts/release.ts` (the GitHub job) still refuses a gradual deploy to test.
 
 **Production smoke test** (`bun run test:prod`, tests/prod-check.ts). Run it after each production deploy, from
 the commit you deployed: by default it expects this checkout's `git rev-parse HEAD` and `package.json` version.
@@ -138,7 +209,9 @@ node scripts/logs.ts --mode test --channel nesszers --source alarm --hours 6
 node scripts/logs.ts --channel miolafff --source duel --limit 300
 ```
 
-Without `--mode test` it reads production. It needs `bunx cf` signed in, and prints only the log fields.
+Without `--mode test` it reads production. It needs `bunx cf` signed in (`--profile P`, else `CF_PROFILE`, picks the
+profile when there is more than one), and prints only the log fields. `--version <uuid>` keeps one Worker version's
+events; `--errors` reads error-level lines and exceptions instead of the debug lines.
 The routes and every counter name are in [CONTRACTS.md](CONTRACTS.md) §2.
 
 ## Backups
@@ -202,7 +275,7 @@ rules apply to them. `check` has no environment, so its checks run before anyone
 
 - Run the **first** deploy of each Worker locally with `cf deploy` (and `cf deploy --mode test`).
   Do the same for any release that adds a Durable Object migration. Version uploads can't apply
-  DO migrations, so the workflow isn't the right tool for those.
+  DO migrations, so the workflow and `rollout start` aren't the right tools for those (`rollout start` refuses them).
 - `AUTH_SECRET`, `INTERNAL_SECRET` and the Twitch secrets must already be set on each Worker.
   `scripts/release.ts` checks that the uploaded version has `AUTH_SECRET` and `INTERNAL_SECRET`,
   and refuses to move traffic if either is missing.

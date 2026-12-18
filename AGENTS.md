@@ -13,7 +13,7 @@ relying on memory. Don't guess commands, flags or paths: they are listed here.
 | Task | Command |
 |---|---|
 | Install | `bun install` (Bun runs scripts; tools need Node 22.18+) |
-| Dev server | `bun run dev`, then http://127.0.0.1:5173 (`.dev.vars`: throwaway local values only) |
+| Dev server | `bun run dev`, then http://127.0.0.1:5173 (`.dev.vars`: throwaway values) |
 | Before every commit | `bun run check` (format, lint, types, unit tests). Commit hook: gitleaks, `check:fast`; push hook: unit tests |
 | Unit tests | `bun run test:unit` |
 | Smoke test | `bun run test` (needs dev server) |
@@ -21,7 +21,7 @@ relying on memory. Don't guess commands, flags or paths: they are listed here.
 | Staging check | `bun run test:staging` (no browser, fake chat only) |
 | Production check | `bun run test:prod` (read-only) |
 | Deploy to staging | `bun run deploy:test` (guarded, keeps secrets) |
-| Deploy to production | `bun run deploy:prod` (same) |
+| Deploy to production | `node scripts/deploy.ts rollout start`, then `promote` (DO class change: `deploy:prod`) |
 | Version bump | PRs add `changes/<slug>.md`; the release PR runs `bun run release:cut` |
 
 It is not wrangler: never `wrangler deploy` or `--env`.
@@ -60,8 +60,8 @@ It is not wrangler: never `wrangler deploy` or `--env`.
 - **Who is a mod in chat:** `ev.mod`, set once from the badges (`MOD_BADGES`: broadcaster, moderator,
   lead_moderator) in `slimEvent` in `server/eventsub.ts`.
   Don't read badges anywhere else. Admin-page access is a separate Helix check in `server/auth.ts`.
-- **Refusing the bot as a target:** the single `BOT_TARGET_ACTIONS` check in `server/room-bot.ts`. Keep it one check;
-  the bot may become a co-op boss later.
+- **Refusing the bot as a target:** the single `BOT_TARGET_ACTIONS` check in `server/room-bot.ts`. Keep it one check
+  (a future co-op boss).
 
 ## Known failure patterns
 
@@ -76,7 +76,7 @@ Each one has happened here. Check for it by name before calling work done.
 5. **Expired session read as a broken deploy:** the `__Host-mini_session` cookie lasts 30 days, so a 401 from
    `/api/admin` after a deploy usually means sign in again.
 6. **Duplicate chat line:** Twitch drops a message identical to the same user's previous one within 30 s (a trailing
-   space doesn't count). Live tests vary their lines.
+   space doesn't count). Vary test lines.
 7. **Hidden chat tab:** Twitch chat ignores input in a background tab, and Playwright's `connectOverCDP` lands in an
    ad iframe on popout chat. Drive chat with raw CDP plus `Emulation.setFocusEmulationEnabled`.
 8. **Winner banner:** the overlay has none; the bot names the winner in chat.
