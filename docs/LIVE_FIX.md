@@ -70,7 +70,9 @@ version ids and shares, and the commands to run next.
   failed check or any error line.
 - `step --percent N` (1 to 99) changes the new version's share, keeping the versions in the split's order, so
   Cloudflare keeps each Durable Object already on the new version there.
-- `promote` sends 100% to the new version and waits for `/api/health` to report its commit.
+- `promote` sends 100% to the new version and waits for `/api/health` to report its commit 10 reads in a row (a
+  traffic change takes seconds to reach every Cloudflare location; `rollback` waits the same way). On staging an odd
+  read from the other version still came up to about 30 s later, so check again a minute after.
 - `rollback [--version <uuid>]` sends 100% to the version that served before the split (after a promote: the one
   before it), or to `--version`. It uploads nothing and builds nothing.
 

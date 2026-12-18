@@ -80,17 +80,23 @@ async function healthCommit(origin: string): Promise<string> {
   }
 }
 
-// Read /api/health until it reports `commit` (up to 60 s).
-async function waitForHealth(origin: string, commit: string, version: string) {
+// Read /api/health until it reports `commit` `streak` times in a row (up to 60 s). A traffic change reaches every
+// Cloudflare location within seconds, not at once: on staging the first matching read after a promote was followed
+// by an old one, so the rollout steps ask for 10 in a row.
+async function waitForHealth(origin: string, commit: string, version: string, streak = 1) {
   const until = Date.now() + 60_000;
+  let run = 0;
   for (;;) {
     const now = await healthCommit(origin);
-    if (now === commit) {
-      console.log(`${origin}/api/health reports ${commit} (${version})`);
+    run = now === commit ? run + 1 : 0;
+    if (run >= streak) {
+      console.log(
+        `${origin}/api/health reports ${commit} (${version})${streak > 1 ? `, ${streak} reads in a row` : ""}`,
+      );
       return;
     }
     if (Date.now() > until) fail(`${origin}/api/health still reports ${now || "no commit"} after 60 s, not ${commit}`);
-    await new Promise((resolve) => setTimeout(resolve, 3000));
+    await new Promise((resolve) => setTimeout(resolve, run ? 1000 : 3000));
   }
 }
 
@@ -311,7 +317,7 @@ async function rollout(r: RolloutOpts) {
       return;
     }
     const info = versionOf(roles.next);
-    if (/^[0-9a-f]{40}$/.test(info.commit)) await waitForHealth(origin, info.commit, info.version);
+    if (/^[0-9a-f]{40}$/.test(info.commit)) await waitForHealth(origin, info.commit, info.version, 10);
     for (const line of nextCommands(opts.mode, "promoted", roles.next, origin)) console.log(line);
     return;
   }
@@ -322,7 +328,7 @@ async function rollout(r: RolloutOpts) {
   console.log(`${label} ${worker}: rollback from ${describe(latest.versions || [])} to ${plan.target} 100%`);
   split([{ version_id: plan.target, percentage: 100 }], opts.message || `rollout rollback to ${plan.target}`);
   const info = versionOf(plan.target);
-  if (/^[0-9a-f]{40}$/.test(info.commit)) await waitForHealth(origin, info.commit, info.version);
+  if (/^[0-9a-f]{40}$/.test(info.commit)) await waitForHealth(origin, info.commit, info.version, 10);
   for (const line of nextCommands(opts.mode, "rolled-back", plan.target, origin)) console.log(line);
 }
 
