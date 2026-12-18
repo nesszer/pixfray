@@ -134,7 +134,8 @@ Changes reach `main` through a pull request:
 - a local end-to-end duel against a `cf dev` it starts on port 5199 with its own state folder.
 
 `bun run test:staging` checks the deployed test site without a browser and `bun run test:staging:overlay` opens its
-demo overlay headed. Neither is in `test:all`, since both use the network (docs/DEVTOOLS.md).
+demo overlay headed. `bun run test:prod` is the read-only production smoke test to run after each production
+deploy (docs/LIVE_FIX.md). None of them is in `test:all`, since they use the network (docs/DEVTOOLS.md).
 
 The end-to-end test signs EventSub webhooks with the `AUTH_SECRET` from `.dev.vars`. `MINI_PORT`
 and `MINI_PERSIST` change the dev port and the local state folder.
