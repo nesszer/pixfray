@@ -13,12 +13,13 @@ relying on memory. Don't guess commands, flags or paths: they are listed here.
 | Task | Command |
 |---|---|
 | Install | `bun install` (Bun runs scripts; tools need Node 22.18+) |
-| Dev server | `bun run dev`, then http://127.0.0.1:5173 (`.dev.vars` holds throwaway local values only) |
+| Dev server | `bun run dev`, then http://127.0.0.1:5173 (`.dev.vars`: throwaway local values only) |
 | Before every commit | `bun run check` (format, lint, types, unit tests). Commit hook: gitleaks, `check:fast`; push hook: unit tests |
 | Unit tests | `bun run test:unit` |
 | Smoke test | `bun run test` (needs dev server) |
-| Everything | `bun run test:all` (unit, builds, workerd upload, browser tests, local e2e duel) |
+| Everything | `bun run test:all` (unit, builds, upload, browser, local e2e) |
 | Staging check | `bun run test:staging` (no browser, fake chat only) |
+| Production check | `bun run test:prod` (read-only) |
 | Deploy to staging | `bun run deploy:test` (guarded, keeps secrets) |
 | Deploy to production | `bun run deploy:prod` (same) |
 | Version bump | PRs add `changes/<slug>.md`; the release PR runs `bun run release:cut` |
@@ -55,7 +56,7 @@ It is not wrangler: never `wrangler deploy` or `--env`.
   `CONFIG_CHECKS` in `server/game.ts`; a `GROUPS` field in `src/admin/rules.ts`; reads in `server/room-*.ts`, `channel.ts`;
   a test with a valid patch and an `invalid_config_<key>` rejection; `docs/CONTRACTS.md` §7.
 - **Bot chat command:** `botCommand` or `QUICK_COMMANDS` in `server/room-bot.ts`; command words and reply
-  texts in `server/replies.ts` (`BOT_WORDS`, reply builders). Mods' own text commands: `server/botcommands.ts`.
+  texts in `server/replies.ts` (`BOT_WORDS`, reply builders). Mods' text commands: `server/botcommands.ts`.
 - **Who is a mod in chat:** `ev.mod`, set once from the badges (`MOD_BADGES`: broadcaster, moderator,
   lead_moderator) in `slimEvent` in `server/eventsub.ts`.
   Don't read badges anywhere else. Admin-page access is a separate Helix check in `server/auth.ts`.
@@ -75,10 +76,10 @@ Each one has happened here. Check for it by name before calling work done.
 5. **Expired session read as a broken deploy:** the `__Host-mini_session` cookie lasts 30 days, so a 401 from
    `/api/admin` after a deploy usually means sign in again.
 6. **Duplicate chat line:** Twitch drops a message identical to the same user's previous one within 30 s (a trailing
-   space doesn't make it different). Live tests vary their lines.
+   space doesn't count). Live tests vary their lines.
 7. **Hidden chat tab:** Twitch chat ignores input in a background tab, and Playwright's `connectOverCDP` lands in an
    ad iframe on popout chat. Drive chat with raw CDP plus `Emulation.setFocusEmulationEnabled`.
-8. **Winner banner:** the overlay shows no winner banner; the bot names the winner in chat.
+8. **Winner banner:** the overlay has none; the bot names the winner in chat.
 
 ## Docs index
 
@@ -105,6 +106,6 @@ Each one has happened here. Check for it by name before calling work done.
 
 ## Changing this file
 
-Add a rule when an agent repeats a mistake or a review catches what it should have known. Put it in
+Add a rule when an agent repeats a mistake or a review catches a known gap. Put it in
 the narrowest place that enforces it: a test or code check first, this file for judgment. Name new failure
 patterns in the list above. Keep this file under 8 KB and the index pointing at real files.

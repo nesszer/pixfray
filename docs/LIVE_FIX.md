@@ -7,7 +7,7 @@ to undo it.
 
 **How releases work today (2026-12-18):** from a local checkout, with the `gh` and `cf`
 command-line tools. Deploy to staging with `bun run deploy:test`, check https://staging.pixfray.xyz, then deploy
-to production with `bun run deploy:prod`. GitHub isn't set up on the Worker, so the owner page hides the code editor
+to production with `bun run deploy:prod`, then run `bun run test:prod` from the same commit. GitHub isn't set up on the Worker, so the owner page hides the code editor
 and release steps and shows this flow instead. The rest of this file describes the in-browser flow for when
 `GITHUB_TOKEN` is set.
 
@@ -34,6 +34,38 @@ wrangler. Before that it:
 `--dry-run` runs every check and prints the `bunx cf deploy` command without deploying. `GET /api/health` answers
 `{ok, version, commit}`: the `package.json` version and the git commit the build came from (`<sha>-dirty` for a
 build with local changes, `unknown` without git), set by `cloudflare.config.ts` as public text bindings.
+
+**Production smoke test** (`bun run test:prod`, tests/prod-check.ts). Run it after each production deploy, from
+the commit you deployed: by default it expects this checkout's `git rev-parse HEAD` and `package.json` version.
+
+```sh
+bun run test:prod                                   # https://pixfray.xyz, expects HEAD and package.json's version
+bun run test:prod -- --expect-commit <sha7+>        # another commit (prefix match, 7 to 40 hex)
+bun run test:prod -- --expect-version <x.y.z>       # another version
+bun run test:prod -- --no-expect                    # print what is live, match nothing
+bun run test:prod -- --version-id <uuid>            # pin one version of a gradual deployment
+MINI_BASE_URL=https://staging.pixfray.xyz bun run test:prod   # rehearse on staging
+```
+
+- It checks `/api/health` (200, `ok`, and `version` and `commit` equal the expected ones; a `-dirty` or `unknown`
+  commit never matches), the pages `/`, `/play/`, `/admin/` and `/changelog/` (200 HTML with the security headers
+  from `public/_headers`), `/changelog/`'s `#current-version`, `/api/channels` (lists every `builtinChannels`
+  entry), `/api/picker` and `/api/catalog/<defaultChannel>` (`Cache-Control: no-store` and `X-PixFray-Edge: hit` on
+  one of three repeat reads, since each colo has its own cache) and `/assets/adventurer.png` with its `_headers`
+  cache rule. One PASS or FAIL line per check; exit 0 when all pass, 1 otherwise.
+- Read-only by construction: every request goes through `readOnlyGet` (scripts/lib/prod-check.ts), which sends
+  only GET or HEAD, no cookie and no credentials header, follows redirects itself, and refuses another origin and
+  `/api/devtools`, `/api/admin`, `/api/dev`, `/api/state`, `/api/live` and `/auth/` before any request is made. It
+  reads no token or key file, never opens the live socket and never touches chat. `tests/prod-check.test.ts` covers
+  the refusals and fails if the script's source names `DEV_TOOLS_TOKEN`, a secrets file, `Authorization` or a write
+  method.
+- `--version-id` sends `Cloudflare-Workers-Version-Overrides: <worker>="<uuid>"` on every request (the Worker from
+  `site.config.js` `workers.production`, or `workers.test` on the test origin). Cloudflare applies it only when that
+  version is in the current deployment, even at 0%; otherwise the request follows the split, which the health
+  commit check then catches. Edge-cached reads are keyed by URL, so within their few seconds a hit may come from the
+  other version.
+- A production build from before version and commit were on `/api/health` reports both as `unknown`: use
+  `--no-expect` there.
 
 **Status on 2026-10-03:** the site is deployed (now https://pixfray.xyz), and the project's git
 `origin` is https://github.com/nesszer/pixfray.git. The flow below has only been tested

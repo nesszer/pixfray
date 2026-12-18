@@ -808,6 +808,8 @@ bunx cf dev                # local only; reads .dev.vars. Never deploy from a la
 bun run test:all           # everything below, in order (scripts/test-all.ts)
 bun run test:staging       # the deployed test site, no browser (tests/staging-check.ts); not in test:all
 bun run test:staging:overlay  # one headed check of the deployed demo overlay (tests/staging-overlay.ts)
+bun run test:prod          # read-only production smoke test (tests/prod-check.ts); --expect-commit,
+                           # --expect-version, --no-expect, --version-id; not in test:all
 bun run deploy:test        # node scripts/deploy.ts --mode test: clean tree, live commit an ancestor of HEAD
                            # (--force, --dry-run), tag main-<sha7>/branch-<sha7>; deploy:prod for production
 bun run release:cut        # release PR only: roll changes/*.md into package.json, CHANGELOG.md,
@@ -831,6 +833,14 @@ bun run release:cut        # release PR only: roll changes/*.md into package.jso
   bots after. Flags: `--channel`, `--chat-channel`, `--no-chat`. Pure helpers: `scripts/lib/staging-check.ts`.
 - `test:staging:overlay` opens `/overlay.html?demo=1` headed (`launchChrome()`), blocks every Twitch request, and checks
   a transparent corner, painted fighters and a canvas that follows a resize.
+- `test:prod` reads `MINI_BASE_URL` (default `site.config.js` `origins.production`) and makes GET requests only,
+  through `readOnlyGet`, which refuses other methods, other origins and `/api/devtools`, `/api/admin`, `/api/dev`,
+  `/api/state`, `/api/live` and `/auth/`. It expects `/api/health` to report HEAD's commit and `package.json`'s
+  version unless told otherwise, and checks the pages and their headers, `/changelog/`'s `#current-version`, the
+  built-in channels in `/api/channels`, edge hits on `/api/picker` and `/api/catalog/:defaultChannel`, and a static
+  asset. Exit 0 pass, 1 fail. Pure helpers (`parseProdArgs`, `prodBaseUrl`, `workerFor`, `overrideHeader`,
+  `commitMatches`, `versionMatches`, `healthProblems`, `changelogVersion`, `missingChannels`, `requestRefusal`,
+  `readOnlyGet`): `scripts/lib/prod-check.ts`, covered by `tests/prod-check.test.ts`. docs/LIVE_FIX.md has the flags.
 
 - `MINI_PORT` (default 5173) and `MINI_PERSIST` (a local state folder) are read by `vite.config.ts`, so
   `MINI_PORT=5199 MINI_PERSIST=.cloudflare/e2e-state bunx cf dev` runs beside another dev server.
