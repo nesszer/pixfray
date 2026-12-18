@@ -18,7 +18,8 @@ wrangler. Before that it:
 
 1. Refuses a dirty tree: a changed tracked file or an untracked file that is not git-ignored. `--force` doesn't
    override this, because the build would not match any commit.
-2. Fetches `origin` and tags the version `main-<sha7>` when HEAD is on `origin/main`, else `branch-<sha7>`.
+2. Fetches `origin` (when that fails it warns and uses local refs, which can only make it stricter) and tags the
+   version `main-<sha7>` when HEAD is on `origin/main`, else `branch-<sha7>`.
    Production refuses a commit that is not on `origin/main` unless `--force` (a hotfix).
 3. Finds the live commit of every version in the Worker's current deployment (`bunx cf workers deployments list`,
    then `workers versions get <id>`): the version's `BUILD_COMMIT` text binding; for a version built before that
