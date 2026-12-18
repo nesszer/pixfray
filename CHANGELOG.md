@@ -11,6 +11,9 @@ Rules (checked by `tests/changelog.test.ts`):
 - Versions are semver below 1.0: a minor bump for new things players or streamers can see, a patch bump for fixes
   and behind-the-scenes work.
   0.1.0 to 0.7.1 were cut after the fact from git history.
+- A pull request doesn't edit this file's headings: it adds a fragment in `changes/` (`changes/README.md`), and
+  every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
+  (docs/LIVE_FIX.md "Versions").
 
 ## 0.18.14 - 2026-12-18
 
