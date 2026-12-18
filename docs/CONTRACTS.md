@@ -392,8 +392,11 @@ Request checks, in order:
    id is documented as reused, https://dev.twitch.tv/docs/eventsub#handling-duplicate-events; the timestamp is when
    Twitch sent the notification, https://dev.twitch.tv/docs/eventsub/handling-webhook-events; neither says which fields
    a retry restamps). A retry stamped fresh passes step 3 however old the first delivery was, and no window keyed on the
-   timestamp can cover it. What does is the game's own durable list of the command message ids it applied
-   (`appliedMessageIds`, server/game.ts), which also holds the last 1 000 of them. Ids of command messages (a line
+   timestamp can cover it. What covers it is the game's own durable list of the command message ids it applied
+   (`appliedMessageIds`, server/game.ts, the last 1 000) plus its `stale_command` refusal, and those only guard the
+   commands that run through the reducer (`!fight`, `!accept`, `!decline`, `!rematch`, `!fray`). A `QUICK_COMMANDS`
+   line (`!give`, `!pay`, `!checkin`, `!wallet`, server/room-bot.ts) reaches neither, so this window is its only
+   defense against a fresh-stamped retry. Ids of command messages (a line
    starting with `!`, or anything read as the bot) are kept in the
    room's SQLite table `eventsub_seen` (server/dedupe.ts, swept at most once a minute), so a redelivery
    that lands on a restarted room is still a duplicate; plain chat lines are only remembered in memory. The claim is

@@ -151,7 +151,7 @@ export class ChannelRoom extends DurableObject<Env> {
   /** Last time each held-duel reason was logged. */
   declare heldLogged: Record<string, number> | undefined;
   declare commandCooldowns: Map<string, number> | undefined;
-  /** EventSub Message-Id -> receivedAt. */
+  /** EventSub Message-Id -> the message's Twitch timestamp (server/dedupe.ts). */
   declare seenMessages: Map<string, number>;
   /** Sentry mode: the chat line ids counted lately, so a redelivered line counts once (server/sentry.ts). */
   declare sentrySeen: Map<string, number> | undefined;
@@ -622,7 +622,8 @@ export class ChannelRoom extends DurableObject<Env> {
     const id = String(msg.messageId || "").slice(0, 100);
     if (!id) return json({ error: "messageId required" }, 400);
     // Both dedupe layers age from the message's own Twitch timestamp, the number the Worker's acceptance check read
-    // (server/dedupe.ts). A call that carries none (the test site's chat, a bot line) ages from arrival.
+    // (server/dedupe.ts). server/eventsub.ts always forwards it; a call that carries none (a test or a hand-made
+    // internal one) ages from arrival.
     const stamp = Number(msg.timestamp);
     const at = Number.isFinite(stamp) && stamp > 0 ? stamp : now;
     for (const [key, seen] of this.seenMessages) {

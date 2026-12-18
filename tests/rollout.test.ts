@@ -29,6 +29,7 @@ import {
   splitArgs,
   splitRefusal,
   splitRoles,
+  unverifiedCreate,
   uploadArgs,
   type Deployment,
 } from "../scripts/lib/rollout.ts";
@@ -437,16 +438,87 @@ test("a split missing from the first re-read is looked for once more before it i
   );
   assert.equal(reads, 1, "the reload runs for a missing id");
   reads = 0;
-  // an id the caller couldn't pin down is already reported as unverified; a second list can't name it either
+  // The caller couldn't pin our id down, which is what a list that lags the create looks like when cf printed no id
+  // either: the second list is matched too (`identify`, the same ourDeploymentId the first read got).
+  const versions = [
+    { version_id: NEW, percentage: 10 },
+    { version_id: OLD, percentage: 90 },
+  ];
+  const identify = (again: Deployment[]) => ourDeploymentId(undefined, versions, "", "d1", again);
+  assert.equal(
+    raceAfterCreate(
+      "d1",
+      "?",
+      [seen],
+      target,
+      () => {
+        reads += 1;
+        return [ours, seen];
+      },
+      identify,
+    ),
+    "",
+    "the second list carries the entry that matches what we sent, so the create is verified",
+  );
+  assert.equal(reads, 1, 'the reload runs for "?" as well: that is the lagging-list case it exists for');
+  reads = 0;
   assert.match(
     raceAfterCreate("d1", "?", [ours, seen], target, () => {
       reads += 1;
       return [];
     }),
     /nothing was verified/,
+    "without a matcher a second read still can't name it",
   );
-  assert.equal(reads, 0, "an id that was never known can't be found by reading again");
+  assert.equal(reads, 1, "and the id is looked for once more rather than skipped");
+  reads = 0;
+  assert.match(
+    raceAfterCreate(
+      "d1",
+      "?",
+      [ours, seen],
+      target,
+      () => {
+        reads += 1;
+        return [];
+      },
+      identify,
+    ),
+    /nothing was verified/,
+    "the second list misses it too, so the split stays unverified",
+  );
+  assert.equal(reads, 1);
+  reads = 0;
+  // a printed id survives the re-read unchanged: identify returns what cf said, so the search is the same one
+  assert.equal(
+    raceAfterCreate(
+      "d1",
+      "d3",
+      [seen],
+      target,
+      () => {
+        reads += 1;
+        return [ours, seen];
+      },
+      () => "d3",
+    ),
+    "",
+    "an id cf printed is found on the second list",
+  );
+  assert.equal(reads, 1);
   assert.equal(raceAfterCreate("d1", "d3", [ours, seen], target, undefined), "", "no reload given: the old behaviour");
+});
+
+// The create is the one-way step: a list read that fails after it is reported as an unverified create, never as a
+// command that might not have moved traffic (scripts/deploy.ts prints the create before this line can run).
+test("a create whose after-image could not be read says the create returned", () => {
+  const named = unverifiedCreate("d7", [{ version_id: NEW, percentage: 10 }]);
+  assert.match(named, /the create returned .* as d7/);
+  assert.match(named, /could not be read afterwards, so nothing was verified/);
+  assert.match(named, /A traffic move that did land stays live/);
+  const unnamed = unverifiedCreate(undefined, [{ version_id: NEW, percentage: 10 }]);
+  assert.match(unnamed, /as a deployment cf did not name/);
+  assert.ok(!unnamed.includes("undefined"), "the missing id is said in words");
 });
 
 // cf's create output doesn't always carry the new deployment's id. Taking the newest list entry for ours would name
@@ -545,13 +617,25 @@ test("scripts/deploy.ts verifies the list again after the create it planned", ()
   assert.match(split, /changedSince\(seen\.id, deployments\(\)\)/, "the narrow window is checked before the create");
   assert.ok(split.indexOf("changedSince(") < split.indexOf("cfJson(args"), "before the create");
   assert.ok(split.indexOf("cfJson(args") < split.indexOf("raceAfterCreate("), "and the rest after it");
+  // the create is printed before the after-image is read, and that read cannot exit the command
+  assert.ok(
+    split.indexOf("cfJson(args") < split.indexOf("deployment ${printed"),
+    "the create is reported before anything that can still fail",
+  );
+  assert.ok(split.indexOf("const after = again()") > split.indexOf("deployment ${printed"), "then the list is re-read");
+  assert.match(split, /if \(!after\) fail\(unverifiedCreate\(/, "a failed re-read says the create returned");
+  assert.ok(!split.includes("const after = deployments()"), "the post-create read is the one that doesn't exit");
   assert.match(split, /raceAfterCreate\(\s*seen\.id,\s*id,\s*after,/, "named against the list read after the create");
   // the id it reports with: ours by content (versions + message among the entries newer than the anchor), not
   // "the newest entry", and the list is read once more before the split is called missing
   assert.ok(split.includes("ourDeploymentId("), "the id is matched, not assumed");
   assert.ok(!split.includes("after[0]?.id"), "the newest entry is never taken for ours");
-  assert.match(split, /versions,\s*message,\s*seen\.id,\s*after\)/, "matched against what the create sent");
-  assert.match(split, /raceAfterCreate\([\s\S]*?deployments,?\s*\)/, "the re-read is handed to the checker");
+  assert.match(split, /printed,\s*versions,\s*message,\s*seen\.id,\s*list\)/, "matched against what the create sent");
+  assert.match(
+    split,
+    /raceAfterCreate\([\s\S]*?again,\s*identify,?\s*\)/,
+    "the re-read and the matcher are handed to the checker",
+  );
 });
 
 // Session A promotes NEW, session B full-deploys LATER (which contains NEW): A's bare rollback would have sent 100% to

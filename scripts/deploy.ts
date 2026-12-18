@@ -57,6 +57,7 @@ import {
   splitArgs,
   splitRefusal,
   splitRoles,
+  unverifiedCreate,
   uploadArgs,
   type Deployment,
   type RolloutOpts,
@@ -214,16 +215,50 @@ async function rollout(r: RolloutOpts) {
     const changed = changedSince(seen.id, deployments());
     if (changed) fail(changed);
     const out = cfJson(args.slice(1));
-    const after = deployments();
+    const printed = /"id"\s*:\s*"([^"]+)"/.exec(out)?.[1];
+    // The create is the one-way step, so it is reported before anything that can still fail: `step`, `promote` and
+    // `rollback` replan from the newest deployment, and a run that ends in a plain "deployments list failed" after
+    // the split landed reads as one that moved nothing - rerunning it moves traffic a second time.
+    console.log(`${label} ${worker}: deployment ${printed || "cf printed no id"}: ${describe(versions)}`);
+    // The after-image is read without cfJson's exit: its failure is a report, not a command that did nothing.
+    const again = (): Deployment[] | undefined => {
+      const r = run("bunx", [
+        "cf",
+        ...profile,
+        "workers",
+        "deployments",
+        "list",
+        "--worker",
+        worker,
+        "--per-page",
+        "10",
+      ]);
+      if (r.status !== 0) return undefined;
+      try {
+        return parseDeploymentList(r.stdout);
+      } catch {
+        return undefined;
+      }
+    };
     // the new deployment's id: what cf printed, else the single entry newer than `seen` carrying exactly this split
     // under exactly this message. "?" when the list can't pick ours out - naming the newest entry would name
     // another session's deployment as ours (ourDeploymentId).
-    const id = ourDeploymentId(/"id"\s*:\s*"([^"]+)"/.exec(out)?.[1], versions, message, seen.id, after);
-    console.log(`${label} ${worker}: deployment ${id}: ${describe(versions)}`);
+    const identify = (list: Deployment[]) => ourDeploymentId(printed, versions, message, seen.id, list);
+    const after = again();
+    if (!after) fail(unverifiedCreate(printed, versions));
+    const id = identify(after);
+    if (id !== (printed || "?")) console.log(`  the deployments list names this create ${id}`);
     // The create has no expected-deployment precondition, so the check above can shrink the race window but not close
-    // it: name what landed inside it (scripts/lib/rollout.ts, raceAfterCreate), reading the list once more before
-    // reporting our own split missing from it.
-    const raced = raceAfterCreate(seen.id, id, after, { mode: opts.mode, profile: opts.profile, worker }, deployments);
+    // it: name what landed inside it (scripts/lib/rollout.ts, raceAfterCreate), reading the list once more and naming
+    // our entry on it before reporting the split missing.
+    const raced = raceAfterCreate(
+      seen.id,
+      id,
+      after,
+      { mode: opts.mode, profile: opts.profile, worker },
+      again,
+      identify,
+    );
     if (raced) fail(raced);
   };
   const rolesOf = (list: Deployment[]) => {

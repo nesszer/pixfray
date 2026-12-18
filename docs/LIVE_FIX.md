@@ -108,8 +108,12 @@ command exits 1, names that deployment (id, time, versions, message) and prints 
 `bunx cf workers deployments create --body ...` for a split, which a one-version rollback can't reproduce, and the
 versions spelled out in words for a list entry no create can be built from). Ours is the id `cf` printed, or the
 single newer entry carrying exactly the versions and message we sent: when neither pins it down the message says the
-split was not verified rather than naming somebody else's deploy. The list is read once more before a split is called
-missing from it, since a read taken the moment the create returned can still lag it. The
+split was not verified rather than naming somebody else's deploy. The create is printed before that re-read, and a
+re-read that fails (a transient `cf` error or output the parser rejects) says the create returned and nothing was
+verified, instead of ending on a "deployments list failed" line that reads as a run that moved no traffic - rerunning
+`step` or `promote` after that moves it twice. The list is read once more before a split is called missing from it,
+since a read taken the moment the create returned can still lag it, and our entry is matched on that second list too.
+The
 split itself stays live; nothing is undone automatically, because the other session may be mid-rollback of a version
 we shouldn't put back on traffic without reading it. When a deployment landed *after* ours, the message says theirs
 is what serves traffic now.
@@ -117,7 +121,11 @@ is what serves traffic now.
 During a split two versions serve at once. A page loaded from one version can fetch modules from the other (the
 served modules carry `?v=<hash>`, so a module never mixes with a different build's copy under one URL), and each
 Durable Object runs one version for the whole deployment: a channel moved to the new version resets once and moves
-back on rollback. So a storage or message format change must stay readable by both versions. The rehearsal runs on
+back on rollback. So a storage or message format change must stay readable by both versions. One to expect while a
+split is up, or right after a rollback: a room still running the previous version sweeps the `eventsub_seen` rows the
+new one wrote at timestamp + 10 minutes, so for the ids still in flight (up to about 11 minutes) the old
+boundary race between the Worker's acceptance window and the room's is back. It is never worse than that version was
+on its own, and it needs no action. The rehearsal runs on
 staging with `--mode test`; `scripts/release.ts` (the GitHub job) still refuses a gradual deploy to test.
 
 **Production smoke test** (`bun run test:prod`, tests/prod-check.ts). Run it after each production deploy, from

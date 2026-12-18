@@ -307,10 +307,24 @@ export function restoreCommand(o: RolloutTarget, lost: Deployment): string {
   }
 }
 
+/** The line for a create that returned while its after-image could not be read: say the traffic move was asked for,
+ *  so the run doesn't end as a bare "deployments list failed" that reads as a command that never moved anything.
+ *  `step`, `promote` and `rollback` replan from the newest deployment, and a rerun of one of those after such a line
+ *  moves traffic a second time. */
+export function unverifiedCreate(printed: string | undefined, versions: Split[]): string {
+  return (
+    `check rollout status: the create returned ${describe(versions)}` +
+    ` as ${printed || "a deployment cf did not name"}, but the deployments list could not be read afterwards, so ` +
+    "nothing was verified about it. A traffic move that did land stays live"
+  );
+}
+
 /** Why a split that already landed has to be reported ("" when it didn't race): `read` is the deployments list
  *  re-read after the create, `oursId` the split's own id ("?" when the caller couldn't pin it down, see
  *  ourDeploymentId) and `seenId` the deployment it was planned from; `reload` reads the list again, used only before
- *  reporting the split missing. `changedSince` narrows the window between the read and the write but can't close it:
+ *  reporting the split missing, and `identify` names our entry on that second list (ourDeploymentId against it) for
+ *  the case where the first list lagged so badly that nothing pinned ours down. `changedSince` narrows the window
+ *  between the read and the write but can't close it:
  *  the create API takes only `strategy`, `versions` and annotations, with no expected-deployment field, no ETag and no
  *  If-Match
  *  (https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/deployments/methods/create/),
@@ -321,22 +335,33 @@ export function raceAfterCreate(
   oursId: string,
   read: Deployment[],
   o: RolloutTarget,
-  reload?: () => Deployment[],
+  reload?: () => Deployment[] | undefined,
+  identify?: (again: Deployment[]) => string,
 ): string {
   // A list read the moment the create returned can still lag the create, which would report a split that did land as
-  // missing. Ask once more before saying nothing was verified.
+  // missing, and it can lag so far that the entry `ourDeploymentId` matches is missing too - the "?" the caller
+  // handed us is exactly that case. Ask once more, and name ourselves on that second list, before saying nothing was
+  // verified.
   let list = read;
-  let at = list.findIndex((d) => d.id === oursId);
-  if (at === -1 && oursId !== "?" && reload) {
+  let mine = oursId;
+  let at = list.findIndex((d) => d.id === mine);
+  if (at === -1 && reload) {
     const again = reload();
-    if (again.some((d) => d.id === oursId)) {
-      list = again;
-      at = again.findIndex((d) => d.id === oursId);
+    if (again) {
+      // the re-read may pin an id the first list couldn't; a "?" there leaves the one we came with
+      const probe = identify?.(again) || "?";
+      const wanted = probe !== "?" ? probe : oursId;
+      const found = again.findIndex((d) => d.id === wanted);
+      if (found !== -1) {
+        list = again;
+        mine = wanted;
+        at = found;
+      }
     }
   }
   if (at === -1)
     return (
-      `check rollout status: this split (${oursId === "?" ? "its id was not in cf's output" : oursId}) is not in the ` +
+      `check rollout status: this split (${mine === "?" ? "its id was not in cf's output" : mine}) is not in the ` +
       "deployments list read after the create, so nothing was verified about it. A traffic move that did land stays live"
     );
   const anchor = seenId ? list.findIndex((d) => d.id === seenId) : -1;
@@ -355,7 +380,7 @@ export function raceAfterCreate(
     );
     if (newest)
       lines.push(
-        `  once rollout status shows ${oursId} is still the newest, this puts ${newest.id || "?"} back: ` +
+        `  once rollout status shows ${mine} is still the newest, this puts ${newest.id || "?"} back: ` +
           `${restoreCommand(o, newest)}`,
       );
   }

@@ -128,6 +128,27 @@ test("no redelivery the Worker still forwards reaches a forgotten id", () => {
   }
 });
 
+// The row stores the message's own stamp, not the room's arrival time. Only a stamp ahead of the room's clock tells
+// the two apart: stored at arrival, the row dies EVENTSUB_MAX_AGE_MS after the delivery arrived - exactly where the
+// Worker stops accepting the message - so any hop delay replays it. Writing `now` instead of `at` in claimMessage's
+// INSERT fails this test and no other in the suite.
+test("claimMessage(): a row ages from the message's stamp, not from the room's arrival", () => {
+  const sql = fakeSql(),
+    T = 3_000_000_000;
+  // the first delivery is stamped the skew limit ahead of the room's clock, which server/eventsub.ts takes
+  assert.equal(claimMessage(sql, "m", T, T - EVENTSUB_MAX_SKEW_MS), true, "the first delivery claims the id");
+  assert.equal(
+    claimMessage(sql, "m", T, T + EVENTSUB_MAX_AGE_MS + 1_000),
+    false,
+    "a redelivery the Worker still takes, later than arrival + the age limit but inside stamp + the window",
+  );
+  assert.equal(
+    claimMessage(sql, "m", T, T + EVENTSUB_DEDUPE_MS + 1),
+    true,
+    "and it still ends one margin after the Worker's limit, so the table stays bounded",
+  );
+});
+
 test("claimMessage(): expired rows are swept so the table stays small", () => {
   const sql = fakeSql(),
     T = 5_000_000;
@@ -216,7 +237,7 @@ test("a signed redelivery at the exact age limit is answered as a duplicate, one
   assert.equal((await deliver(at)).status, 204);
   assert.equal(sent.length, 1, "the first delivery answers in chat");
   assert.equal(duplicate[0], false, "and the room ran it");
-  // the oldest redelivery server/eventsub.ts takes, with the room's clock a full window behind the first claim
+  // the oldest redelivery server/eventsub.ts takes, with the room's clock one age limit past the first claim
   assert.equal((await deliver(at + EVENTSUB_MAX_AGE_MS)).status, 204, "the oldest acceptable timestamp still arrives");
   assert.equal(duplicate[1], true, "and the room knew the id: it answered duplicate, it did not run the command");
   assert.equal(sent.length, 1, "and the room played the command once");
@@ -279,6 +300,29 @@ test("plain chat lines are not written to storage; only commands are", async () 
   assert.deepEqual(again.body, { ok: true, duplicate: true }, "still deduped in memory");
   await deliver(r, "cmd-1", "!ranks");
   assert.deepEqual(rows(ctx), ["cmd-1"]);
+});
+
+// The in-memory layer for plain lines ages from the same value (server/channel.ts, seenMessages). Changing
+// `this.seenMessages.set(id, at)` to `now` fails this test and no other.
+test("a plain chat line stamped ahead of the room stays a duplicate to the oldest redelivery the Worker takes", async (t) => {
+  const ctx = fakeCtx(),
+    r = roomOn(ctx),
+    T = Date.now();
+  let roomNow = T - EVENTSUB_MAX_SKEW_MS; // the room's clock lags the stamp by the skew limit the Worker allows
+  t.mock.method(Date, "now", () => roomNow);
+  await connect(r);
+  assert.equal((await deliver(r, "line-1", "hello there", { bot: false, timestamp: T })).status, 200);
+  assert.deepEqual(
+    ctx.storage.sql.exec("SELECT name FROM sqlite_master WHERE name='eventsub_seen'").toArray(),
+    [],
+    "a plain line is deduped in memory only",
+  );
+  roomNow = T + EVENTSUB_MAX_AGE_MS + 1_000;
+  assert.deepEqual(
+    (await deliver(r, "line-1", "hello there", { bot: false, timestamp: T })).body,
+    { ok: true, duplicate: true },
+    "remembered from the stamp: arrival + the age limit has passed, stamp + the window has not",
+  );
 });
 
 test("a message that failed before it was handled is not taken for a duplicate when Twitch retries it", async () => {
