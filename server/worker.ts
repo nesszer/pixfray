@@ -19,6 +19,7 @@ import {
 import { devTokenAllowed, devTokenRefused, handleDeveloper, logWorkerError } from "./developer.ts";
 import { backupChannels } from "./backups.ts";
 import { BackupWorkflow, startBackupFlow } from "./backup-workflow.ts";
+import { buildInfo } from "./build.ts";
 import { handleUploads } from "./uploads.ts";
 import { handlePets } from "./pets.ts";
 import { handleSprites } from "./sprites.ts";
@@ -588,9 +589,12 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
     if (path.startsWith("/auth/")) return await handleAuth(request, env);
     if (path === "/robots.txt" || path === "/sitemap.xml") return seoFile(url, path);
     if (!path.startsWith("/api/")) return channelPageRedirect(env, url) || (await page(request, env, url));
-    // Public health check: up or not, nothing else. Version and Twitch setup are in the owner's /api/dev/diagnostics (worker.version, worker.twitchConfigured).
-    if (path === "/api/health")
-      return env.INTERNAL_SECRET && env.AUTH_SECRET ? json({ ok: true }) : json({ ok: false }, 503);
+    // Public health check: up or not, plus the build's app version and commit (public: the version is on /changelog/,
+    // the commit is a build id) so scripts/deploy.ts can tell what is live. Twitch setup stays in /api/dev/diagnostics.
+    if (path === "/api/health") {
+      const ok = !!(env.INTERNAL_SECRET && env.AUTH_SECRET);
+      return json({ ok, ...buildInfo(env) }, ok ? 200 : 503);
+    }
     if (!env.INTERNAL_SECRET || !env.AUTH_SECRET) return json({ error: "Server secrets are not configured" }, 503);
     const s = dev ? null : await session(request, env),
       user = dev ? await devUser(env) : s?.user || null,

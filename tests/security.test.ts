@@ -208,12 +208,38 @@ test("secure() leaves WebSocket upgrades alone and copes with immutable headers"
 });
 
 // ---------- health ----------
-test("public health check says only whether the server is up", async () => {
+test("public health check says whether the server is up and which build it runs, nothing else", async () => {
   const { env } = environment();
-  assert.deepEqual(await call(env, "/api/health"), { status: 200, body: { ok: true } });
-  // a missing secret on purpose: the test checks the 503
-  for (const broken of [asEnv({ ...env, AUTH_SECRET: undefined }), { ...env, INTERNAL_SECRET: "" }])
-    assert.deepEqual(await call(broken, "/api/health"), { status: 503, body: { ok: false } });
+  const sha = "45dcb99e31a6e10840204dd5342d9aa7521f9bf0";
+  const built = { ...env, BUILD_VERSION: "0.18.14", BUILD_COMMIT: sha };
+  assert.deepEqual(await call(built, "/api/health"), {
+    status: 200,
+    body: { ok: true, version: "0.18.14", commit: sha },
+  });
+  // a build from a tree with local changes says so
+  assert.equal((await call({ ...built, BUILD_COMMIT: sha + "-dirty" }, "/api/health")).body.commit, sha + "-dirty");
+  // a Worker built before the bindings existed: both read unknown
+  assert.deepEqual(await call(env, "/api/health"), {
+    status: 200,
+    body: { ok: true, version: "unknown", commit: "unknown" },
+  });
+  // a value of the wrong shape is never echoed
+  for (const [BUILD_VERSION, BUILD_COMMIT] of [
+    ["<script>", "abc"],
+    ["1.2", sha.toUpperCase()],
+    ["0.18.14\n", sha + "-dirtyx"],
+  ] as const)
+    assert.deepEqual((await call({ ...env, BUILD_VERSION, BUILD_COMMIT }, "/api/health")).body, {
+      ok: true,
+      version: "unknown",
+      commit: "unknown",
+    });
+  // a missing secret on purpose: the test checks the 503, which still names the build
+  for (const broken of [asEnv({ ...built, AUTH_SECRET: undefined }), { ...built, INTERNAL_SECRET: "" }])
+    assert.deepEqual(await call(broken, "/api/health"), {
+      status: 503,
+      body: { ok: false, version: "0.18.14", commit: sha },
+    });
 });
 
 // ---------- per-user write limit ----------
