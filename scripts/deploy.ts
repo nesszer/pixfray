@@ -58,7 +58,10 @@ const dirty = dirtyFiles(git(["status", "--porcelain"]).stdout);
 if (dirty.length) fail(`refusing: the tree has changes that would reach the build:\n  ${dirty.join("\n  ")}`);
 
 // 2. HEAD and its tag
-if (git(["fetch", "--quiet", "origin"]).status !== 0) fail("git fetch origin failed");
+// A failed fetch (offline, no access) leaves local refs: a stale origin/main can only make the guard stricter
+// (production refuses, staging tags branch-, a live commit git lacks refuses), so it warns and goes on.
+if (git(["fetch", "--quiet", "origin"]).status !== 0)
+  console.warn("warning: git fetch origin failed; using local refs (origin/main and commits may be stale)");
 const head = git(["rev-parse", "HEAD"]).stdout.trim();
 const onMain = git(["merge-base", "--is-ancestor", "HEAD", "origin/main"]).status === 0;
 const tag = deployTag(head, onMain);
