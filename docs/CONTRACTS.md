@@ -645,7 +645,7 @@ Viewer sprites (server/sprites.ts):
 | lootOwnedCommon | 25 | 1 to 500: dollars a loot roll pays when it lands on the common cosmetics (taunt, title, recolor, accessory) and the viewer owns every one for sale. Not tied to the shop prices. |
 | lootOwnedRare | 50 | 1 to 500: the same for the rare cosmetics (trail, win effect), and for the loot-only items (which the shop never sells) once the viewer owns all of them. |
 | lootOverlay | true | boolean (open overlays show the drop: a chest on the arena floor while its window is open, and each grab; see the loot push above) |
-| overlayBubbles | true | boolean (chat bubbles and win taunts on the overlay; off also when the overlay link has `bubbles=0`: either one off hides them. An overlay switch: listed in `OVERLAY_SWITCHES`, `src/served/switches.ts`, and flipped on the Stream setup tab or the Rules tab) |
+| overlayBubbles | true | boolean (chat bubbles and win taunts on the overlay; off also when the overlay link has `bubbles=0`: either one off hides them. An overlay switch: listed in `OVERLAY_SWITCHES`, `src/served/switches.ts`, and flipped on the Stream setup tab or the Rules tab. Only overlays with `arena=1` receive the config; without it the link alone decides) |
 | botEnabled | true | boolean (off: the bot ignores every other command and posts nothing except its one-line reply to `!fray on` or `!fray off` from the broadcaster or a mod; chatters still walk on the overlay; `!fray off` and `!fray on` from the broadcaster or a mod set it) |
 | petPriceCommon, petPriceUncommon, petPriceRare, petPriceEpic, petPriceLegendary | 10, 25, 60, 140, 300 | 1 to 100000 (dollars per pet of that tier) |
 | hatPricePerWin | 3 | 0 to 1000 (a locked hat costs this times the wins it needs; 0 = hats aren't sold) |

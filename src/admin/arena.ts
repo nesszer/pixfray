@@ -64,10 +64,8 @@ export function renderSummary() {
     cap = $<HTMLInputElement>("#cap");
   if (document.activeElement !== announce) announce.value = c.announce || "off";
   if (document.activeElement !== cap) cap.value = String(c.maxOnStream || 50);
-  for (const s of OVERLAY_SWITCHES) {
-    const input = $<HTMLInputElement>("#" + switchId(s.key));
-    if (document.activeElement !== input) input.checked = c[s.key] !== false; // unset reads as the default, on
-  }
+  // no focus guard here: a checkbox saves the moment it flips, so there is no half-made edit to keep
+  for (const s of OVERLAY_SWITCHES) $<HTMLInputElement>("#" + switchId(s.key)).checked = c[s.key] !== false; // unset reads as the default, on
 }
 // Where chat comes from and whether it works: the PixFray bot reads Twitch chat, so Twitch chat being connected is the signal.
 function chatHealth():
@@ -273,7 +271,14 @@ $("#overlay-switch-list").replaceChildren(
       "div",
       {},
       h("label", { class: "check", for: id }, input, " " + s.label),
-      h("p", { class: "hint" }, s.hint + "."),
+      // the link's off value wins over this switch (switchOn), so say so: the page can't see the streamer's link
+      h(
+        "p",
+        { class: "hint" },
+        `${s.hint}. A link with `,
+        h("code", {}, `${s.param}=${s.off}`),
+        " keeps it off; copy the link again.",
+      ),
       h("p", { class: "status", id: id + "-status", role: "status" }),
     );
   }),
