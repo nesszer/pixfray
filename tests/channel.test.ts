@@ -1207,6 +1207,14 @@ test("snapshots carry the deploy build id and the announce setting so open overl
   assert.equal(room().publicState(createInitialState("nesszerra")).build, "");
 });
 
+test("the chat bubbles switch: on by default, a saved off reaches the next overlay snapshot", async () => {
+  const r = room();
+  assert.equal(r.publicState(r.state()).config.overlayBubbles, true);
+  assert.equal((await r.admin("config", { patch: { overlayBubbles: false } }, OWNER)).body.ok, true);
+  assert.equal(r.state().config.overlayBubbles, false, "stored");
+  assert.equal((await r.call("/state")).body.config.overlayBubbles, false, "the overlay snapshot carries it");
+});
+
 test("pets: tier boosts, added after the upgrade cap", () => {
   const none = { power: 0, guard: 0, luck: 0 };
   for (const [tier, stat, stat2, want] of [

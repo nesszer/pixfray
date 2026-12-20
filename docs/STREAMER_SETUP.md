@@ -37,6 +37,11 @@ link and set 1920 × 1080 at 30 FPS. Turn off "Shutdown source when not visible"
 
 The step **Add the overlay to OBS** turns to Done within 10 seconds of the source loading.
 
+Below the link, **Overlay switches** turn overlay features on or off for your channel, so the link stays short.
+**Chat bubbles over fighters** shows each chat message and win taunt above the chatter's fighter. Flip a switch
+and open overlays change within seconds, with no new link (a hand-made link without `arena=1` doesn't follow them). Your mods can flip the same switches on the Rules tab.
+An older link with `bubbles=0` keeps bubbles hidden whatever the switch says; copy the link again to drop it.
+
 A chatter who hasn't chosen a character walks on as a random one that nobody on stage is wearing and that isn't
 a recolour of one on stage (the pick repeats only when every character family is taken). Characters viewers
 chose on the fighter page or with `!avatar` are never changed.

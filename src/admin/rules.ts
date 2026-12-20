@@ -2,9 +2,19 @@
 import { errorText, h, $, setStatus, seconds, dateTime, onSubmit, on, button, row } from "../ui.ts";
 import type { Admin, AdminConfig as Config } from "../parse.ts";
 import { S, admin, liveChat, nameOf, act, post, load, fillTable } from "./state.ts";
+import { OVERLAY_SWITCHES } from "../served/switches.ts";
 
 type NumberField = { key: string; label: string; unit: string; min: number; max: number; ms?: true; bool?: never };
-type BoolField = { key: string; label: string; bool: true; hint: string; ms?: never; unit?: never };
+type BoolField = {
+  key: string;
+  label: string;
+  bool: true;
+  hint: string;
+  /** A setting whose saved value is on when the field is missing (the overlay switches default to true). */
+  defaultOn?: true;
+  ms?: never;
+  unit?: never;
+};
 type Field = NumberField | BoolField;
 type Label = { key?: string; label: string; unit?: string; min?: number; max?: number; ms?: true; bool?: true };
 // Editable config fields. `ms` fields are edited in seconds and sent as integer ms.
@@ -96,6 +106,17 @@ const GROUPS: { title: string; visible?: (config: Config, admin: Admin) => boole
         hint: "A chest parachutes onto the arena while a drop is open, and each grab flies to that viewer's fighter",
       },
     ],
+  },
+  // The overlay switches (src/served/switches.ts), also on the Stream setup tab: the same channel settings.
+  {
+    title: "Overlay",
+    fields: OVERLAY_SWITCHES.map((s): BoolField => ({
+      key: s.key,
+      label: s.label,
+      bool: true,
+      hint: s.hint,
+      defaultOn: true,
+    })),
   },
   // The shop (server/pets.ts): pet prices by tier, and locked hats cost this much per win they need (0 = not for sale).
   {
@@ -190,7 +211,13 @@ export function renderConfig() {
                 h(
                   "label",
                   { class: "check", for: id },
-                  h("input", { id, type: "checkbox", "data-key": f.key, checked: Boolean(value) }),
+                  h("input", {
+                    id,
+                    type: "checkbox",
+                    "data-key": f.key,
+                    // a switch the server didn't send yet is on, like the Stream setup tab (src/admin/arena.ts)
+                    checked: f.defaultOn ? value !== false : Boolean(value),
+                  }),
                   " " + f.label,
                 ),
                 h("p", { class: "hint" }, f.hint),
