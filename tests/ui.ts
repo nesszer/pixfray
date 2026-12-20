@@ -1109,7 +1109,8 @@ try {
             await textHas(page, "#tab-characters", /Characters \(1\)/);
           }
           if (tab === "rules") {
-            await countIs(page, "#config-fields .config-group:visible", 5, "only the groups that apply show");
+            // Health and duels, Ranking, Check-ins, Dollars, Overlay (always, #129), Shop; chat and HP-fight groups hidden
+            await countIs(page, "#config-fields .config-group:visible", 6, "only the groups that apply show");
             await countIs(page, "#cfg-abilities-strike-damage", 1, "the HP fight inputs stay in the form");
             await visibleIs(
               page,
