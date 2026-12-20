@@ -667,6 +667,16 @@ test("dev token (test site only): it is nobody on viewer sprite routes, and stil
     const status = await dev(f, path, data);
     assert.ok(status === 401 || status === 403, `${path} ${JSON.stringify(data)} -> ${status}`);
   }
+  // Path tricks that spell /api/admin/ somewhere but land on a viewer route, or only look like /api/admin.
+  for (const [path, data] of [
+    ["/api/admin/../sprite/nesszerra", sprite],
+    ["/api/admin/%2e%2e/sprites/nesszerra/abcdef0123456789", { action: "approve" }],
+    ["/api/sprite/nesszerra?x=/api/admin/", sprite],
+    ["/api/admin-x/nesszerra", undefined],
+  ] as const) {
+    const status = await dev(f, path, data);
+    assert.ok(status === 401 || status === 404, `${path} ${JSON.stringify(data)} -> ${status}`);
+  }
   assert.equal(f.forwarded.length, before, "no refused call reached a room");
   const session = await (await worker.fetch(devReq("/api/session"), f.env)).json<Loose>(); // Loose: read by field
   assert.deepEqual([session.user, session.owner], [null, false], "the token signs nobody in outside its routes");
