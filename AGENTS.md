@@ -30,8 +30,8 @@ It is not wrangler: never `wrangler deploy` or `--env`.
 
 - **Staging first.** Every change deploys to staging (`--mode test`) and is checked there. Production needs the
   owner's explicit go for that specific change; an earlier approval doesn't carry over.
-- **Changes land by pull request.** Push a branch and open a PR to `main`; CI and CodeRabbit review it. Fix or
-  answer every finding, then squash-merge (docs/DEVELOPMENT.md).
+- **Changes land by pull request.** Push a branch, open a PR to `main`; CI and a fresh reviewer agent review it.
+  Fix or answer every finding, then squash-merge (docs/DEVELOPMENT.md).
 - **Secrets stay out of the repo.** Each Worker already holds its secrets; `cf deploy` without `--secrets-file`
   keeps them. `~/.pixfray/secrets.test.json` holds only `DEV_TOOLS_TOKEN`, read by `scripts/devtools.ts` and
   `bun run test:staging`. Never copy a secret into `.dev.vars`, a test, a doc, a commit or command output.
@@ -70,7 +70,7 @@ Each one has happened here. Check for it by name before calling work done.
 1. **Lead-mod blind spot:** Twitch gives a lead moderator only the `lead_moderator` badge, not `moderator`.
    Mod checks go through `MOD_BADGES`.
 2. **Prod first:** deploying to production before staging, or on a stale approval.
-3. **Guessed deploy:** `wrangler`, `--env staging` or a made-up secrets path instead of the commands above.
+3. **Guessed deploy:** `wrangler`, `--env staging` or a made-up secrets path, not the commands above.
 4. **Domain leak:** a production deploy claiming a custom domain that another Worker serves. `channelDomains` stays
    empty unless the owner says otherwise.
 5. **Expired session read as a broken deploy:** the `__Host-mini_session` cookie lasts 30 days, so a 401 from
