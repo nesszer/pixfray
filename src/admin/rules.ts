@@ -2,6 +2,7 @@
 import { errorText, h, $, setStatus, seconds, dateTime, onSubmit, on, button, row } from "../ui.ts";
 import type { Admin, AdminConfig as Config } from "../parse.ts";
 import { S, admin, liveChat, nameOf, act, post, load, fillTable } from "./state.ts";
+import { OVERLAY_SWITCHES } from "../served/switches.ts";
 
 type NumberField = { key: string; label: string; unit: string; min: number; max: number; ms?: true; bool?: never };
 type BoolField = { key: string; label: string; bool: true; hint: string; ms?: never; unit?: never };
@@ -96,6 +97,11 @@ const GROUPS: { title: string; visible?: (config: Config, admin: Admin) => boole
         hint: "A chest parachutes onto the arena while a drop is open, and each grab flies to that viewer's fighter",
       },
     ],
+  },
+  // The overlay switches (src/served/switches.ts), also on the Stream setup tab: the same channel settings.
+  {
+    title: "Overlay",
+    fields: OVERLAY_SWITCHES.map((s): BoolField => ({ key: s.key, label: s.label, bool: true, hint: s.hint })),
   },
   // The shop (server/pets.ts): pet prices by tier, and locked hats cost this much per win they need (0 = not for sale).
   {

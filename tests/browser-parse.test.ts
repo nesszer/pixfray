@@ -61,6 +61,7 @@ const FAILS: [() => unknown, string][] = [
   [() => parseArenaEvent([]), "event is not an object"],
   [() => parseArenaSnapshot({ revision: "4" }), "a snapshot field has the wrong type"],
   [() => parseArenaSnapshot({ players: {} }), "a snapshot field has the wrong type"],
+  [() => parseArenaSnapshot({ config: { overlayBubbles: "off" } }), "a snapshot field has the wrong type"],
   [() => parseArenaSnapshot("snap"), "snapshot is not an object"],
   [() => parseLooksMessage({ type: "looks" }), "looks push has no looks"],
   [() => parseCosmeticSettings("{oops"), "saved chat looks are not JSON"],
@@ -94,6 +95,8 @@ test("overlay looks, players, duels and snapshots: typed fields checked, extra f
   fits(parseArenaDuel, DUEL);
   const snapshot = { revision: 4, paused: false, chat: null, build: "abc", players: [], duels: [], events: [] };
   assert.equal(parseArenaSnapshot(snapshot).value, snapshot, "a snapshot that fits passes as itself");
+  const off = { revision: 5, config: { maxHp: 100, overlayBubbles: false } };
+  assert.deepEqual(parseArenaSnapshot(off).value?.config, { maxHp: 100, overlayBubbles: false }, "the bubbles switch");
 });
 
 test("overlay looks push, saved chat looks and demo messages", () => {

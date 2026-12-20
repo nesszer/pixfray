@@ -182,6 +182,8 @@ export type ArenaConfig = {
   maxHp?: number | undefined;
   announce?: string | undefined;
   maxOnStream?: number | undefined;
+  /** The chat bubbles switch (switches.ts): false hides bubbles on every overlay of the channel. */
+  overlayBubbles?: boolean | undefined;
 };
 export type ArenaSnapshot = {
   chat?: ArenaChat | null | undefined;
@@ -202,7 +204,12 @@ export type ArenaSnapshot = {
 export const isArenaChat = (v: unknown): v is ArenaChat | null | undefined =>
   v == null || (isObject(v) && optBoolean(v.connected) && optNumber(v.lastSeen) && optString(v.status));
 const isConfig = (v: unknown): v is ArenaConfig | undefined =>
-  v === undefined || (isObject(v) && optNumber(v.maxHp) && optString(v.announce) && optNumber(v.maxOnStream));
+  v === undefined ||
+  (isObject(v) &&
+    optNumber(v.maxHp) &&
+    optString(v.announce) &&
+    optNumber(v.maxOnStream) &&
+    optBoolean(v.overlayBubbles));
 const isSnapshotTop = (
   v: JsonObject,
 ): v is Omit<ArenaSnapshot, "players" | "duels" | "events"> & {

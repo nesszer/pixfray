@@ -287,6 +287,7 @@ const ADMIN_CONFIG = {
   inactivityMs: num,
   announce: opt(str),
   maxOnStream: opt(num),
+  overlayBubbles: opt(bool),
   botEnabled: opt(bool),
   quickDuel: opt(bool),
   abilities: opt(mapOf(numMap)),

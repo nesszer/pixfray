@@ -864,6 +864,7 @@ const CONFIG_CHECKS: { [key in Exclude<keyof Config, "abilities">]: Check } = {
   reminderMin: (value) => value === 0 || int(10, 240)(value),
   botEnabled: flag,
   lootOverlay: flag,
+  overlayBubbles: flag,
   lootEveryMin: (value) => value === 0 || int(10, 240)(value),
   lootWindowSec: int(10, 300),
   lootDropWaitMin: int(0, 60),

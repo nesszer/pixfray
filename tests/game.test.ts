@@ -667,6 +667,16 @@ test("config edits are validated, versioned, and only affect new duels", () => {
   assert.equal(w.say("alice", "!strike").amount, 40);
 });
 
+test("the chat bubbles switch: on by default, a mod can turn it off and on", () => {
+  const w = new Arena();
+  assert.equal(defaultConfig().overlayBubbles, true);
+  assert.equal(w.state.config.overlayBubbles, true);
+  assert.equal(w.config({ overlayBubbles: false }).ok, true);
+  assert.equal(w.state.config.overlayBubbles, false);
+  assert.equal(w.config({ overlayBubbles: true }).ok, true);
+  assert.equal(w.state.config.overlayBubbles, true);
+});
+
 test("config patches out of range are refused without bumping the version", () => {
   const w = new Arena();
   type Row = [AdminPayload["patch"], string];
@@ -678,6 +688,7 @@ test("config patches out of range are refused without bumping the version", () =
     [{ abilities: { strike: { amount: 5 } } }, "invalid_config_ability_field"],
     [{ quickDuel: "yes" }, "invalid_config_quickDuel"],
     [{ announce: "left" }, "invalid_config_announce"],
+    ...["no", 0].map((v): Row => [{ overlayBubbles: v }, "invalid_config_overlayBubbles"]),
     ...[14, 101, 30.5, "30"].map((v): Row => [{ maxOnStream: v }, "invalid_config_maxOnStream"]),
     ...[-1, 60_001, 1.5, "9000"].map((v): Row => [{ streamDelayMs: v }, "invalid_config_streamDelayMs"]),
   ];

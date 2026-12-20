@@ -55,6 +55,7 @@ const config = {
   lootOwnedCommon: 25,
   lootOwnedRare: 50,
   lootOverlay: true,
+  overlayBubbles: true,
   petPriceCommon: 30,
   petPriceUncommon: 75,
   petPriceRare: 180,
