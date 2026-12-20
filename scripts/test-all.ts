@@ -38,10 +38,17 @@ function finish(code: number): never {
   summary();
   process.exit(code);
 }
-// Ends a child and everything it started.
+// Ends a child and everything it started. Elsewhere than Windows the dev server runs in its own process group
+// (detached), so the whole group goes; a step's shell has no group of its own, so only the shell is signalled.
 function kill(child: ChildProcess) {
   if (process.platform === "win32") spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore" });
-  else child.kill();
+  else if (child.pid === undefined) return;
+  else
+    try {
+      process.kill(-child.pid, "SIGTERM");
+    } catch {
+      child.kill();
+    }
 }
 const steps = new Set<ChildProcess>();
 // One step; a failure ends the run. A step that runs beside another (quiet) holds its output until it ends, so the
@@ -77,6 +84,7 @@ async function start() {
     cwd: root,
     shell: true,
     stdio: "ignore",
+    detached: process.platform !== "win32", // its own process group, so stop() ends cf dev and its workerd too
     env: { ...process.env, MINI_PORT: port, MINI_PERSIST: persist, MINI_LOCAL_TEST: "1" },
   });
   for (let i = 0; i < 120; i++) {
@@ -89,7 +97,7 @@ async function start() {
 }
 function stop() {
   if (!server) return;
-  spawnSync("taskkill", ["/PID", String(server.pid), "/T", "/F"], { stdio: "ignore" }); // only the tree this script started
+  kill(server); // only the tree this script started
   server = null;
 }
 const began = Date.now();
@@ -99,6 +107,8 @@ function summary() {
   console.log("total".padEnd(27) + Math.round((Date.now() - began) / 1000) + " s");
 }
 process.on("exit", stop);
+// Ctrl-C no longer reaches the detached dev server's group, so the run ends it here.
+for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => finish(130));
 try {
   const built = (async () => {
     await run("cf build", "bunx cf build");

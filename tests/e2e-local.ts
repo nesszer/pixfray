@@ -72,10 +72,15 @@ async function api(path: string, { cookie, method = "GET", body }: ApiOptions = 
   }
   return { status: res.status, data };
 }
+// /api/state is kept EDGE_TTL.state (2 s) in the colo's cache, local `cf dev` included, so a read right after a webhook
+// can be the snapshot from before it. A command's outcome is read from the owner's mod page instead: the same
+// publicState (revision, last 50 events), never cached, and without waiting out the cache, which would shift the
+// duel's cooldown timing below.
 const state = async (): Promise<RoomState> => (await api("/api/state/" + ch)).data;
+const roomNow = async (): Promise<RoomState> => (await adminApi(cookies.owner)).data;
 // Loose: leaderboard rows from the JSON reply, read by field
 const leaderboard = async (): Promise<Loose[]> => (await api("/api/leaderboard/" + ch)).data;
-const activeDuel = async () => (await state()).duels.find((x) => x.status === "active");
+const activeDuel = async () => (await roomNow()).duels.find((x) => x.status === "active");
 /** The mod page's answer for `cookie`, or with a body, that admin action. */
 const adminApi = (cookie: string, body?: unknown) =>
   api("/api/admin/" + ch, body === undefined ? { cookie } : { cookie, method: "POST", body });
@@ -160,9 +165,9 @@ async function say(user: User, text: string) {
 }
 // Twitch gets no reply, so a command's outcome is read back from the room event list (rejections are logged there).
 async function command(user: User, text: string): Promise<Ack> {
-  const before = (await state()).revision;
+  const before = (await roomNow()).revision;
   await say(user, text);
-  const added = (await state()).events.filter((e) => Number(e.id) > before);
+  const added = (await roomNow()).events.filter((e) => Number(e.id) > before);
   const rejected = added.find((e) => e.type === "command_rejected" && e.userId === user.id);
   if (rejected) return { ok: false, reason: rejected.reason, retryAt: rejected.retryAt };
   if (!added.length) return { ok: false, reason: "no_effect" };
@@ -290,10 +295,10 @@ try {
   log("overlay shows 2 characters:", d.players.map((p) => p.label + "/" + p.avatar).join(", "));
 
   const challengeBody = chatMessage(users.alice, "!challenge @bob_e2e", "chat-challenge-" + Date.now());
-  let r0 = (await state()).revision;
+  let r0 = (await roomNow()).revision;
   const first = await eventsubPost("notification", challengeBody);
   assert.equal(first.status, 204);
-  let s = await state();
+  let s = await roomNow();
   assert.ok(
     s.events.some((e) => Number(e.id) > r0 && e.type === "challenge_created"),
     JSON.stringify(s.events.slice(-3)),
@@ -302,7 +307,7 @@ try {
   r0 = s.revision;
   assert.equal((await eventsubPost("notification", challengeBody, { id: first.id })).status, 204);
   assert.equal((await eventsubPost("notification", challengeBody)).status, 204);
-  s = await state();
+  s = await roomNow();
   assert.equal(s.revision, r0, "replayed message changed nothing");
   assert.equal(s.duels.filter((x) => x.status === "pending").length, 1, "still exactly one challenge");
   log("replayed EventSub message ignored (same Message-Id and same chat message_id)");
@@ -334,7 +339,7 @@ try {
   } while (!ack.ok && ++tries < 10);
   assert.equal(ack.ok, true, JSON.stringify(ack));
   assert.equal(ack.reason, "duel_completed");
-  s = await state();
+  s = await roomNow();
   const done = s.events.find((e) => e.type === "duel_completed" && e.duelId === duel1.id);
   assert.ok(done, "duel_completed event");
   assert.equal(done.winnerId, users.alice.id);
