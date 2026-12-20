@@ -24,12 +24,12 @@ import {
   DUEL_GROW,
   duelFor,
   FLOOR,
-  fxOn,
   height,
   onWake,
   players,
   replayRatings,
   size,
+  switches,
   width,
 } from "./overlay-stage.ts";
 import type { Player, WinFx } from "./overlay-stage.ts";
@@ -257,10 +257,10 @@ function drawFighter(p: Player, y: number, s: number, clock: number, now: number
       if (body) ctx.drawImage(body, 0, 0, body.width, body.height, x, -h, w, h);
       else ctx.drawImage(sprite.image, frame.x, frame.y, frame.w, frame.h, x, -h, w, h);
     };
-    // Heavy-strike afterimages trail behind the body (fx=off hides them); they reuse the cached body canvas and add
-    // no particles, so effectCount() and the idle loop don't change. Drawn before the lean, so they stay upright on
-    // the floor line instead of rising along the tilted body's axis.
-    if (fxOn && pose?.ghosts) {
+    // Heavy-strike afterimages trail behind the body (fx=off or the Hit effects switch off hides them); they reuse
+    // the cached body canvas and add no particles, so effectCount() and the idle loop don't change. Drawn before the
+    // lean, so they stay upright on the floor line instead of rising along the tilted body's axis.
+    if (switches.overlayFx && pose?.ghosts) {
       const alpha = ctx.globalAlpha;
       for (const ghost of ghostTrail(pose.ghosts, lunge, p.direction)) {
         ctx.save();

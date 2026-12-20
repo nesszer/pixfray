@@ -649,6 +649,9 @@ Viewer sprites (server/sprites.ts):
 | lootOwnedCommon | 25 | 1 to 500: dollars a loot roll pays when it lands on the common cosmetics (taunt, title, recolor, accessory) and the viewer owns every one for sale. Not tied to the shop prices. |
 | lootOwnedRare | 50 | 1 to 500: the same for the rare cosmetics (trail, win effect), and for the loot-only items (which the shop never sells) once the viewer owns all of them. |
 | lootOverlay | true | boolean (open overlays show the drop: a chest on the arena floor while its window is open, and each grab; see the loot push above) |
+| overlayBubbles | true | boolean (chat bubbles and win taunts on the overlay; off also when the overlay link has `bubbles=0`: either one off hides them. An overlay switch: one entry in `OVERLAY_SWITCHES` (`src/served/switches.ts`), the list the Stream setup tab, the Rules tab, the overlay and both page parsers read, so its key needs no type or check written elsewhere. Only overlays with `arena=1` receive the config; without it the link alone decides) |
+| overlayFx | true | boolean (hit glow, sparks, shake and the knockout push-in on the overlay; off also when the overlay link has `fx=off`: either one off stops drawing new effects, and ones already on screen finish. An overlay switch like `overlayBubbles` above, and an overlay with `arena=1` follows it within seconds) |
+| overlaySound | false | boolean (the synthesized duel blips. Opt-in, unlike the other overlay switches: it plays when the overlay link has `sound=1` **or** the channel turns it on, so an old link with `sound=1` keeps its sounds whatever the switch says and turning it off starts no new sound. `OVERLAY_SWITCHES` carries it as the one entry with `defaultOn: false`, whose link value turns a switch on instead of off) |
 | botEnabled | true | boolean (off: the bot ignores every other command and posts nothing except its one-line reply to `!fray on` or `!fray off` from the broadcaster or a mod; chatters still walk on the overlay; `!fray off` and `!fray on` from the broadcaster or a mod set it) |
 | petPriceCommon, petPriceUncommon, petPriceRare, petPriceEpic, petPriceLegendary | 10, 25, 60, 140, 300 | 1 to 100000 (dollars per pet of that tier) |
 | hatPricePerWin | 3 | 0 to 1000 (a locked hat costs this times the wins it needs; 0 = hats aren't sold) |
@@ -658,7 +661,7 @@ Viewer sprites (server/sprites.ts):
 | abilities.heavy | `{damage:35, cooldownMs:5000}` | same as strike |
 | abilities.heal | `{amount:15, cooldownMs:12000}` | amount 1 to 1000, cooldownMs 250 to 600000 |
 
-Values must be integers (except `enabled`, `quickDuel`, `streakBonus`, `giveEnabled` and `botEnabled`, which are booleans, and `announce`, which is text). Unknown fields are rejected, except `relayLeaseMs`,
+Values must be integers (except `enabled`, `quickDuel`, `streakBonus`, `giveEnabled`, `botEnabled`, `lootOverlay`, `overlayBubbles`, `overlayFx` and `overlaySound`, which are booleans, and `announce`, which is text). Unknown fields are rejected, except `relayLeaseMs`,
 which belonged to the removed chat relay and which older history versions still carry; it is ignored (and dropped when a config is read) so those versions can still be rolled back. A patch may contain any
 subset of fields. Versioning works like this:
 - The first preset was strike 10 / heavy 25 / heal 15 with `inactivityMs` 60000. A channel still at `configVersion` 1 with exactly that config moves to the current defaults when its room loads; a channel whose config was edited keeps its values.
