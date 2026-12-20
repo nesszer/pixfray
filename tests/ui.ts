@@ -183,19 +183,26 @@ async function text(w: Where, sel: string) {
 async function hidden(w: Where, sel: string, message?: string) {
   assert.equal(await w.locator(sel).isHidden(), true, message ?? sel + " hidden");
 }
-// One check on w.locator(sel) each; leaving out the message keeps assert's own.
-const textIs = async (w: Where, sel: string, want: string, msg?: string) => assert.equal(await text(w, sel), want, msg);
-const textHas = async (w: Where, sel: string, re: RegExp, msg?: string) => assert.match(await text(w, sel), re, msg);
-const countIs = async (w: Where, sel: string, n: number, msg?: string) =>
-  assert.equal(await w.locator(sel).count(), n, msg);
+// One check on w.locator(sel) each; leaving out the message keeps assert's own. Node 26 throws
+// ERR_INVALID_ARG_TYPE on an explicit undefined message, so `m(msg)` passes it only when set.
+const m = (msg?: string): [] | [string] => (msg === undefined ? [] : [msg]);
+const textIs = async (w: Where, sel: string, want: string, msg?: string) =>
+  assert.equal(await text(w, sel), want, ...m(msg));
+const textHas = async (w: Where, sel: string, re: RegExp, msg?: string) =>
+  assert.match(await text(w, sel), re, ...m(msg));
+// The message always names the selector and both counts, since a custom message hides assert's own.
+const countIs = async (w: Where, sel: string, n: number, msg?: string) => {
+  const got = await w.locator(sel).count();
+  assert.equal(got, n, `${msg ?? sel}: counted ${got}, expected ${n}`);
+};
 const visibleIs = async (w: Where, sel: string, want: boolean, msg?: string) =>
-  assert.equal(await w.locator(sel).isVisible(), want, msg);
+  assert.equal(await w.locator(sel).isVisible(), want, ...m(msg));
 const disabledIs = async (w: Where, sel: string, want: boolean, msg?: string) =>
-  assert.equal(await w.locator(sel).isDisabled(), want, msg);
+  assert.equal(await w.locator(sel).isDisabled(), want, ...m(msg));
 const checkedIs = async (w: Where, sel: string, want: boolean, msg?: string) =>
-  assert.equal(await w.locator(sel).isChecked(), want, msg);
+  assert.equal(await w.locator(sel).isChecked(), want, ...m(msg));
 const valueIs = async (w: Where, sel: string, want: string, msg?: string) =>
-  assert.equal(await w.locator(sel).inputValue(), want, msg);
+  assert.equal(await w.locator(sel).inputValue(), want, ...m(msg));
 const hrefs = (w: Where, sel: string) => w.locator(sel).evaluateAll((a) => a.map((x) => x.getAttribute("href")));
 // The element's parent (its .table-wrap) shows it whole, with no sideways scroll.
 const fitsWrap = (w: Where, sel: string) =>
@@ -204,13 +211,13 @@ const fitsWrap = (w: Where, sel: string) =>
     .locator("xpath=..")
     .evaluate((n) => n.scrollWidth <= n.clientWidth + 1);
 const attrIs = async (w: Where, sel: string, name: string, want: string | null, msg?: string) =>
-  assert.equal(await w.locator(sel).getAttribute(name), want, msg);
+  assert.equal(await w.locator(sel).getAttribute(name), want, ...m(msg));
 const attrHas = async (w: Where, sel: string, name: string, re: RegExp) =>
   assert.match((await w.locator(sel).getAttribute(name)) ?? "", re);
 const valueHas = async (w: Where, sel: string, re: RegExp, msg?: string) =>
-  assert.match(await w.locator(sel).inputValue(), re, msg);
+  assert.match(await w.locator(sel).inputValue(), re, ...m(msg));
 const buttonOff = async (page: Page, name: string, msg?: string) =>
-  assert.equal(await page.getByRole("button", { name }).isDisabled(), true, msg);
+  assert.equal(await page.getByRole("button", { name }).isDisabled(), true, ...m(msg));
 // Waits until the element's text matches; the pattern travels as source and flags.
 const waitText = (page: Page, sel: string, re: RegExp, options?: { timeout: number }) =>
   page.waitForFunction(
@@ -1188,12 +1195,12 @@ try {
         await page.locator("#cfg-streakBonus").uncheck();
         await save();
         assert.deepEqual(posts.at(-1).payload.patch, { streakBonus: false });
-        // with quick duels off the HP-fight group shows
+        // with quick duels off the HP-fight group shows too (7 with the always-on Overlay group, #129)
         quickOff = true;
         await page.reload();
         await page.waitForSelector("#app:not([hidden])");
         await page.click("#tab-rules");
-        await countIs(page, "#config-fields .config-group:visible", 6);
+        await countIs(page, "#config-fields .config-group:visible", 7, "the HP fight group joins the six");
         await textHas(page, "#config-fields .config-group:visible >> nth=-1 >> legend", /HP fight abilities/);
         const strike = page.locator("#cfg-abilities-strike-damage");
         await strike.fill("5000");
