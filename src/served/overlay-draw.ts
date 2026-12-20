@@ -11,7 +11,7 @@ import {
 import { drawHat } from "./hats.ts";
 import { drawLootBack, drawLootFront, lootShowing } from "./overlay-loot.ts";
 import { createDrawLoop, sceneIdle, setFont, textWidth } from "./overlay-frame.ts";
-import { FLASH_FILTER, singlePose } from "./overlay-motion.ts";
+import { FLASH_FILTER, ghostTrail, singlePose } from "./overlay-motion.ts";
 import { drawPet } from "./pets.ts";
 import { dot } from "./pixels.ts";
 import { parseDemoMessage, warnOnce } from "./parse.ts";
@@ -201,9 +201,6 @@ const SWAY: Partial<Record<string, [number, number]>> = {
   hit: [-0.16, -0.3],
   dodge: [-0.4, -0.4],
 };
-const GHOST_ALPHA = [0.35, 0.18], // afterimage opacity, nearest first
-  GHOST_FAINT = 0.18, // any afterimage past the list
-  GHOST_STEP = 0.35; // each afterimage sits this share of the lunge further back
 // Draws one fighter (pet, trail, body, hat, accessory) at its feet position; the canvas state is restored after.
 function drawFighter(p: Player, y: number, s: number, clock: number, now: number, ac: number, moving: boolean) {
   const ko = p.koUntil > clock;
@@ -246,7 +243,6 @@ function drawFighter(p: Player, y: number, s: number, clock: number, now: number
       ctx.globalAlpha = 0.55;
       ctx.rotate((-p.direction * fall * Math.PI) / 2);
     }
-    if (pose?.tilt) ctx.rotate(pose.tilt); // around the feet, in screen space: positive leans right
     const flash = pose
       ? pose.flash && FLASH_FILTER[pose.flash]
       : anim?.kind === "hit" && progress > 0 && progress < 0.6
@@ -254,9 +250,6 @@ function drawFighter(p: Player, y: number, s: number, clock: number, now: number
         : anim?.kind === "attack" && !drawn && progress > 0
           ? "brightness(1.35)"
           : "";
-    ctx.scale(p.direction, 1); // sources face right; mirror left walking
-    const look = { headHint: sprite.head, t: clock + p.phase, moving };
-    const place = [sprite.image, frame, left, -h, w, h] as const; // as const: a fixed tuple spread into the draw calls
     // The recolor and the hit flash tint the body only, from a cached tinted frame: ctx.filter on the stage costs a
     // filter pass over the whole 1920x1080 canvas, felt on stream as a hitch on every hit. A cape hangs behind the body.
     const body = recoloredFrame(sprite.image, frame, p.recolor, flash);
@@ -265,15 +258,23 @@ function drawFighter(p: Player, y: number, s: number, clock: number, now: number
       else ctx.drawImage(sprite.image, frame.x, frame.y, frame.w, frame.h, x, -h, w, h);
     };
     // Heavy-strike afterimages trail behind the body (fx=off hides them); they reuse the cached body canvas and add
-    // no particles, so effectCount() and the idle loop don't change. Facing is already mirrored, so behind is -x.
+    // no particles, so effectCount() and the idle loop don't change. Drawn before the lean, so they stay upright on
+    // the floor line instead of rising along the tilted body's axis.
     if (fxOn && pose?.ghosts) {
       const alpha = ctx.globalAlpha;
-      for (let i = pose.ghosts; i >= 1; i--) {
-        ctx.globalAlpha = alpha * (GHOST_ALPHA[i - 1] ?? GHOST_FAINT);
-        drawBody(left - Math.round(Math.abs(lunge) * GHOST_STEP * i));
+      for (const ghost of ghostTrail(pose.ghosts, lunge, p.direction)) {
+        ctx.save();
+        ctx.globalAlpha = alpha * ghost.alpha;
+        ctx.translate(ghost.dx, 0);
+        ctx.scale(p.direction, 1);
+        drawBody(left);
+        ctx.restore();
       }
-      ctx.globalAlpha = alpha;
     }
+    if (pose?.tilt) ctx.rotate(pose.tilt); // around the feet, in screen space: positive leans right
+    ctx.scale(p.direction, 1); // sources face right; mirror left walking
+    const look = { headHint: sprite.head, t: clock + p.phase, moving };
+    const place = [sprite.image, frame, left, -h, w, h] as const; // as const: a fixed tuple spread into the draw calls
     if (p.accessory) drawAccessory(ctx, p.accessory, ...place, { ...look, layer: "back" });
     drawBody(left);
     if (p.hat) drawHat(ctx, p.hat, ...place, sprite.head);

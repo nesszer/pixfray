@@ -48,6 +48,27 @@ const HIT_FLASH = 0.6; // the hit flash lasts the first 60% of a hit, as for eve
 const HEAVY_GHOSTS = 2; // afterimages behind a heavy strike
 const GHOST_PART = 0.5; // afterimages show in the first half of the strike
 const DEG = Math.PI / 180;
+const GHOST_ALPHA = [0.35, 0.18]; // afterimage opacity, nearest first
+const GHOST_FAINT = 0.18; // any afterimage past the list
+const GHOST_STEP = 0.35; // each afterimage sits this share of the lunge further back
+
+/** One afterimage: its feet offset from the body's feet, in screen pixels, and its opacity. */
+export type Ghost = { dx: number; alpha: number };
+
+/**
+ * Where a heavy strike's afterimages stand, farthest first (the draw order). The offset is horizontal in screen space,
+ * so overlay-draw.ts draws them before the lean: they stay on the floor line and upright whatever the body's tilt.
+ * Behind is away from the facing side.
+ */
+export function ghostTrail(ghosts: number, lunge: number, direction: number): Ghost[] {
+  const out: Ghost[] = [];
+  for (let i = ghosts; i >= 1; i--)
+    out.push({
+      dx: snapPx(-direction * Math.abs(lunge) * GHOST_STEP * i),
+      alpha: GHOST_ALPHA[i - 1] ?? GHOST_FAINT,
+    });
+  return out;
+}
 
 /**
  * The body tints: fixed strings, because recoloredFrame (cosmetics.ts) caches one canvas per filter string and frame.
@@ -77,22 +98,24 @@ export function singlePose({ t, phase, moving, anim, progress, direction, s, ko 
   if (ko) return { ...NEUTRAL };
   const arc = Math.sin(Math.max(0, Math.min(1, progress)) * Math.PI);
   const live = progress > 0 && progress < 1;
-  if (anim?.kind === "attack") {
+  // A scheduled anim that hasn't started yet (a hit queued behind the swing, progress <= 0) keeps the walk or breath.
+  const started = anim && progress > 0 ? anim : null;
+  if (started?.kind === "attack") {
     const stretch = 1 + STRIKE_STRETCH * arc;
     return {
       dx: 0,
       dy: 0,
       scaleX: stretch,
       scaleY: 1 / stretch,
-      tilt: wholeDegrees(direction * arc * STRIKE_TILT[anim.heavy ? 1 : 0]),
+      tilt: wholeDegrees(direction * arc * STRIKE_TILT[started.heavy ? 1 : 0]),
       flash: live && progress < STRIKE_FLASH ? "strike" : "",
-      ghosts: anim.heavy && live && progress < GHOST_PART ? HEAVY_GHOSTS : 0,
+      ghosts: started.heavy && live && progress < GHOST_PART ? HEAVY_GHOSTS : 0,
     };
   }
-  if (anim?.kind === "hit") {
+  if (started?.kind === "hit") {
     return {
       ...NEUTRAL,
-      tilt: wholeDegrees(-direction * arc * HIT_TILT[anim.heavy ? 1 : 0]),
+      tilt: wholeDegrees(-direction * arc * HIT_TILT[started.heavy ? 1 : 0]),
       flash: live && progress < HIT_FLASH ? "hit" : "",
     };
   }

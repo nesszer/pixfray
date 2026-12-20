@@ -1,7 +1,7 @@
 // Procedural motion for single-frame sprites (src/served/overlay-motion.ts): breath, walk, strike, hit and afterimages.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { FLASH_FILTER, singlePose } from "../src/served/overlay-motion.ts";
+import { FLASH_FILTER, ghostTrail, singlePose } from "../src/served/overlay-motion.ts";
 import type { PoseInput } from "../src/served/overlay-motion.ts";
 
 const base: PoseInput = { t: 0, phase: 0, moving: false, anim: null, progress: 0, direction: 1, s: 128, ko: false };
@@ -103,6 +103,41 @@ test("other anims keep breathing or walking with no tilt", () => {
     assert.deepEqual(pose({ anim: { kind }, progress: 0.5, t: 300 }), pose({ t: 300 }));
     assert.deepEqual(pose({ anim: { kind }, progress: 0.5, t: 300, moving: true }), pose({ t: 300, moving: true }));
   }
+});
+
+test("a scheduled hit or strike keeps breathing or walking until it starts", () => {
+  // A hit is queued IMPACT_MS behind the swing (more on a counter), so progress is negative until the blow lands.
+  for (const kind of ["hit", "attack"])
+    for (const heavy of [false, true])
+      for (const progress of [-1.5, -0.4, 0]) {
+        const anim = { kind, heavy };
+        assert.deepEqual(pose({ anim, progress, t: 450 }), pose({ t: 450 }), `${kind} ${progress} standing`);
+        assert.deepEqual(
+          pose({ anim, progress, t: 220, moving: true }),
+          pose({ t: 220, moving: true }),
+          `${kind} ${progress} walking`,
+        );
+      }
+  assert.notEqual(pose({ anim: { kind: "hit" }, progress: -0.4, t: 220, moving: true }).dy, 0, "the bob goes on");
+});
+
+test("afterimages stand on the floor behind the body in screen space", () => {
+  // ghostTrail gives a horizontal screen offset only, so the draw puts them down before the lean: at a 14 degree heavy
+  // lean they stay on the feet line instead of rising along the tilted axis.
+  const lunge = 128 * 0.45;
+  for (const direction of [1, -1]) {
+    const trail = ghostTrail(2, lunge * direction, direction);
+    assert.equal(trail.length, 2);
+    for (const g of trail) {
+      assert.deepEqual(Object.keys(g).sort(), ["alpha", "dx"], "no vertical offset or tilt");
+      assert.ok(Number.isInteger(g.dx));
+      assert.equal(Math.sign(g.dx), -direction, "behind the facing side");
+    }
+    assert.ok(Math.abs(trail[0]!.dx) > Math.abs(trail[1]!.dx), "farthest drawn first"); // !: length checked above
+    assert.ok(trail[0]!.alpha < trail[1]!.alpha, "the far one is fainter"); // !: length checked above
+    assert.equal(Math.abs(trail[0]!.dx), Math.round(lunge * 0.35 * 2)); // !: length checked above
+  }
+  assert.deepEqual(ghostTrail(0, 50, 1), []);
 });
 
 test("tilt lands on whole degrees", () => {
