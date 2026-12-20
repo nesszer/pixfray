@@ -15,6 +15,37 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.21.0 - 2026-12-20
+
+The test site's dev token no longer acts as the owner on every route. It is the owner only on `/api/dev/*`,
+`/api/admin/*`, `/api/sentry/*` and `/api/assets/*`; elsewhere it signs nobody in, so it can't upload or approve a
+viewer sprite, save a profile or buy.
+
+- `server/worker.ts`: `DEV_OWNER_PATHS` limits where the token's owner identity applies.
+- `tests/worker.test.ts`: the token gets 401 on `/api/sprite`, `/api/sprites`, `/api/profile` and `/api/shop`, and
+  still works on `/api/admin` and `/api/dev`.
+- `docs/DEVTOOLS.md`, `docs/CONTRACTS.md`: the routes the token reaches.
+
+`bun run test:all` passes on macOS again and leaves no dev server behind.
+
+- `tests/smoke.ts`: the demo overlay at 1920 px and size 64 shows `8/40`, the stage-width cap (1920 / (0.75 × 64)),
+  not the link's `cap=50`.
+- `tests/e2e-local.ts`: a command's outcome is read from the owner's `/api/admin` (never cached) instead of
+  `/api/state`, which the colo keeps 2 s (local `cf dev` too), so a read right after the webhook could be the copy from
+  before it and report `no_effect` or a missing `challenge_created`.
+- `scripts/test-all.ts`: outside Windows the dev server runs in its own process group and the whole group is ended
+  (before, only the shell was, so `cf dev` and its workerd kept port 5199); Ctrl-C and SIGTERM end it too.
+
+Single-frame sprites (every approved viewer sprite) now move on stream instead of standing still: a walk bob and
+squash, an idle breath, a lean and white flash on a strike, a tilt back on a hit, and afterimages behind a heavy
+strike when `fx` is on. The overlay computes each pose from its own clock; nothing new is stored, fetched or run on
+the Worker.
+
+- `src/served/overlay-motion.ts`: `singlePose`, a pure pose for single-frame sprites on whole pixels and whole
+  degrees, and the fixed `FLASH_FILTER` set so the tinted-frame cache stays bounded.
+- `src/served/overlay-draw.ts`: `drawFighter` draws single-frame sprites with the pose and the afterimages;
+  multi-frame characters draw as before.
+
 ## 0.20.0 - 2026-12-20
 
 Two more overlay switches beside chat bubbles, so a streamer turns hit effects and duel sounds on the website instead
