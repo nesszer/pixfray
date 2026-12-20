@@ -14,6 +14,12 @@ below); a check that needs real Twitch chat is typed by hand.
 - A request with `Authorization: Bearer <token>` acts as the owner for `/api/dev/*` and
   `/api/admin/*`, and is the only way into `/api/devtools/<channel>/(profile|chat|live|shop|style|export)`. A wrong or short
   token gets 401; an owner session without the token gets 404 from `/api/devtools`.
+- Two more routes take the token as the owner because something uses them that way (server/worker.ts
+  `DEV_OWNER_PATHS`): `/api/sentry/<channel>` (the owner's sentry view, tests/sentry.test.ts) and
+  `/api/assets/<channel>` (tests/upload-workerd.ts uploads 25 characters in bulk, past the write limit). On every
+  other route the token signs nobody in: viewer sprite uploads (`/api/sprite`), sprite review and approval
+  (`/api/sprites`), `/api/profile` and `/api/shop` answer it 401, and `/api/session` shows no user. Bots get their
+  profiles through `/api/devtools/<channel>/profile` instead.
 - On `/api/dev/*` and `/api/admin/*` the token may do only what the scripts that send it use (server/developer.ts
   `DEV_TOKEN_ALLOWED`); everything else gets 403 `dev_token_not_allowed`, before any room or GitHub call:
 
