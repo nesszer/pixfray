@@ -20,11 +20,11 @@ a GET of `admin`, `leaderboard`, `catalog`, `shop` or `profile`, and a GET of th
 - Mutations (`POST`, `DELETE`, ...) must send `Origin` equal to the site origin, or they get 403.
   The exceptions are `POST /api/eventsub`, which Twitch calls (its HMAC signature authenticates it), and the
   test site's dev-token requests (`Authorization: Bearer`, docs/DEVTOOLS.md); a Bearer that doesn't match gets
-  401 `{error:"Invalid dev token"}`. On `/api/dev/*` and `/api/admin/*` the token may do only what the test-site
-  scripts use (docs/DEVTOOLS.md lists them); anything else gets 403 `{error, reason:"dev_token_not_allowed"}`.
-  The token is the owner only on `/api/dev/*`, `/api/admin/*`, `/api/sentry/*` and `/api/assets/*` (and opens
-  `/api/devtools/*`); on any other route it signs nobody in, so `/api/sprite`, `/api/sprites`, `/api/profile` and
-  `/api/shop` answer it as a signed-out caller (401).
+  401 `{error:"Invalid dev token"}`. On `/api/dev/*`, `/api/admin/*` and `/api/assets/*` writes the token may do
+  only what the test-site scripts use (docs/DEVTOOLS.md lists them; on `/api/assets/*` that is `POST` and `DELETE`);
+  anything else gets 403 `{error, reason:"dev_token_not_allowed"}`. The token is the owner only on `/api/dev/*`,
+  `/api/admin/*` and `/api/assets/*` (and opens `/api/devtools/*`); on any other route it signs nobody in, so
+  `/api/sentry`, `/api/sprite`, `/api/sprites`, `/api/profile` and `/api/shop` answer it as a signed-out caller (401).
 - Request bodies must be a JSON object. Malformed JSON, `null` or an array returns 400; a body
   over the route's limit returns 413.
 - Routes whose body goes through server/parse.ts check the type of each field they read before using it. A field of the
