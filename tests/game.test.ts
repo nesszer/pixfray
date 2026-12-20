@@ -677,6 +677,22 @@ test("the chat bubbles switch: on by default, a mod can turn it off and on", () 
   assert.equal(w.state.config.overlayBubbles, true);
 });
 
+// src/served/switches.ts: every switch is a boolean channel setting with the default its list entry says.
+test("the hit effects and duel sounds switches: the list default, and a mod can set either way", () => {
+  const w = new Arena();
+  for (const [key, on] of [
+    ["overlayFx", true],
+    ["overlaySound", false],
+  ] as const) {
+    assert.equal(defaultConfig()[key], on, key + " default");
+    assert.equal(w.state.config[key], on, key + " on a channel that never saved it");
+    assert.equal(w.config({ [key]: !on }).ok, true, key + " accepts the other value");
+    assert.equal(w.state.config[key], !on, key + " saved");
+    assert.equal(w.config({ [key]: on }).ok, true, key + " accepts its default too");
+    assert.equal(w.state.config[key], on, key + " saved back");
+  }
+});
+
 test("config patches out of range are refused without bumping the version", () => {
   const w = new Arena();
   type Row = [AdminPayload["patch"], string];
@@ -689,6 +705,8 @@ test("config patches out of range are refused without bumping the version", () =
     [{ quickDuel: "yes" }, "invalid_config_quickDuel"],
     [{ announce: "left" }, "invalid_config_announce"],
     ...["no", 0].map((v): Row => [{ overlayBubbles: v }, "invalid_config_overlayBubbles"]),
+    ...["no", 0].map((v): Row => [{ overlayFx: v }, "invalid_config_overlayFx"]),
+    ...["no", 0].map((v): Row => [{ overlaySound: v }, "invalid_config_overlaySound"]),
     ...[14, 101, 30.5, "30"].map((v): Row => [{ maxOnStream: v }, "invalid_config_maxOnStream"]),
     ...[-1, 60_001, 1.5, "9000"].map((v): Row => [{ streamDelayMs: v }, "invalid_config_streamDelayMs"]),
   ];

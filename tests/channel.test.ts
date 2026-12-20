@@ -1215,6 +1215,18 @@ test("the chat bubbles switch: on by default, a saved off reaches the next overl
   assert.equal((await r.call("/state")).body.config.overlayBubbles, false, "the overlay snapshot carries it");
 });
 
+test("the hit effects and duel sounds switches: their defaults and a saved value reach the overlay snapshot", async () => {
+  const r = room();
+  assert.equal(r.publicState(r.state()).config.overlayFx, true, "effects show until the channel says otherwise");
+  assert.equal(r.publicState(r.state()).config.overlaySound, false, "sounds stay opt-in");
+  assert.equal((await r.admin("config", { patch: { overlayFx: false, overlaySound: true } }, OWNER)).body.ok, true);
+  assert.equal(r.state().config.overlayFx, false, "stored");
+  assert.equal(r.state().config.overlaySound, true, "stored");
+  const sent = (await r.call("/state")).body.config;
+  assert.equal(sent.overlayFx, false, "the overlay snapshot carries the effects switch");
+  assert.equal(sent.overlaySound, true, "and the sounds switch");
+});
+
 test("pets: tier boosts, added after the upgrade cap", () => {
   const none = { power: 0, guard: 0, luck: 0 };
   for (const [tier, stat, stat2, want] of [
