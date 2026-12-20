@@ -93,7 +93,8 @@ Viewers can turn any picture into a pixel sprite on your fighter page. Nothing r
 until you or a moderator approves it under **Viewer sprites waiting for review** on the
 Characters tab. Approving puts the viewer in their sprite; **Turn down** drops the picture; an
 approved sprite can be removed later. Each viewer can send 6 a day; the AI redraw is limited to
-3 per viewer and 60 per channel a day.
+3 per viewer and 60 per channel a day. On stream, an approved sprite walks, breathes while it stands, leans
+into its strikes and rocks back when it takes a hit.
 
 On channels that use the PixFray bot, you and your mods can also review from chat: `!charac`
 lists who is waiting, `!charac approve @name` approves (add a new name after it to rename the

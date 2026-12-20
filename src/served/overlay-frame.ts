@@ -49,6 +49,7 @@ export type Scene = {
 /**
  * True when the last frame drew nothing that moves: no fighters (they always walk or play an idle animation), no
  * effects, trails, announcements, queued duel events, loot or zoom. Anything unknown keeps the loop running.
+ * A standing single-frame fighter breathes (overlay-motion.ts), which is one more reason any fighter keeps it drawing.
  */
 export const sceneIdle = (s: Scene) =>
   !s.demo &&

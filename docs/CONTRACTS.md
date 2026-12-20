@@ -519,7 +519,11 @@ Frame = {x, y, w, h}   // pixel rectangle in the atlas at `url`
 ```
 
 Fallbacks: `idle` and `walk` fall back to `frames`. `combatFallback:"effects"` marks a custom upload
-without attack frames; `mode:"single"` (one PNG) is animated by the engine with bob and squash. If `attack` or `ko` is missing, the overlay
+without attack frames; `mode:"single"` (one PNG), and any sprite with one frame, is posed by the overlay (`src/served/overlay-motion.ts`):
+a walk bob and squash, an idle breath while standing, a lean toward the target with a white flash on a strike, a tilt
+back on a hit, and afterimages behind a heavy strike when `fx` is on. A queued hit or strike keeps the breath or walk
+until it starts, and afterimages stand upright on the floor line behind the body. Poses land on whole pixels and whole degrees,
+and all of it is drawn in the overlay: nothing is stored or fetched. If `attack` or `ko` is missing, the overlay
 plays an effect (flash, shake, fade) over `idle`. Static characters live in
 `public/assets/characters.json`; every asset must be listed in `docs/ASSET_LICENSES.md`.
 
