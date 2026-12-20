@@ -180,8 +180,9 @@ export function parseArenaEvent(value: unknown): Parsed<ArenaEvent> {
 }
 
 export type ArenaChat = { connected?: boolean | undefined; lastSeen?: number | undefined; status?: string | undefined };
-/** The channel config as the overlay reads it, plus one boolean per overlay switch (switches.ts): false turns that
- * feature off on every overlay of the channel, and an absent key is its default, on. */
+/** The channel config as the overlay reads it, plus one boolean per overlay switch (switches.ts): it settles
+ * against the link's value, and an absent key is that switch's own default (on for bubbles and hit effects,
+ * off for duel sounds). */
 export type ArenaConfig = {
   maxHp?: number | undefined;
   announce?: string | undefined;

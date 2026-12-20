@@ -2,7 +2,7 @@
 import { errorText, h, $, setStatus, seconds, dateTime, onSubmit, on, button, row } from "../ui.ts";
 import type { Admin, AdminConfig as Config } from "../parse.ts";
 import { S, admin, liveChat, nameOf, act, post, load, fillTable } from "./state.ts";
-import { OVERLAY_SWITCHES } from "../served/switches.ts";
+import { OVERLAY_SWITCHES, settingOn } from "../served/switches.ts";
 
 type NumberField = { key: string; label: string; unit: string; min: number; max: number; ms?: true; bool?: never };
 type BoolField = {
@@ -10,8 +10,8 @@ type BoolField = {
   label: string;
   bool: true;
   hint: string;
-  /** A setting whose saved value is on when the field is missing (the overlay switches default to true). */
-  defaultOn?: true;
+  /** The setting an absent saved value reads as (src/served/switches.ts `settingOn`); off when unset. */
+  defaultOn?: boolean | undefined;
   ms?: never;
   unit?: never;
 };
@@ -115,7 +115,7 @@ const GROUPS: { title: string; visible?: (config: Config, admin: Admin) => boole
       label: s.label,
       bool: true,
       hint: s.hint,
-      defaultOn: true,
+      defaultOn: s.defaultOn,
     })),
   },
   // The shop (server/pets.ts): pet prices by tier, and locked hats cost this much per win they need (0 = not for sale).
@@ -215,8 +215,8 @@ export function renderConfig() {
                     id,
                     type: "checkbox",
                     "data-key": f.key,
-                    // a switch the server didn't send yet is on, like the Stream setup tab (src/admin/arena.ts)
-                    checked: f.defaultOn ? value !== false : Boolean(value),
+                    // an unset switch reads as its own default, like the Stream setup tab (src/admin/arena.ts)
+                    checked: settingOn(value, f),
                   }),
                   " " + f.label,
                 ),

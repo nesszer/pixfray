@@ -2,7 +2,7 @@
 import { errorText, h, $, setStatus, seconds, timeAgo, on, onSubmit, busy, button, row, CHANNEL } from "../ui.ts";
 import type { AdminPlayer, LeaderRow } from "../parse.ts";
 import { duelInactivityMs } from "../../server/model.ts";
-import { OVERLAY_SWITCHES } from "../served/switches.ts";
+import { OVERLAY_SWITCHES, settingOn } from "../served/switches.ts";
 import {
   S,
   admin,
@@ -65,7 +65,7 @@ export function renderSummary() {
   if (document.activeElement !== announce) announce.value = c.announce || "off";
   if (document.activeElement !== cap) cap.value = String(c.maxOnStream || 50);
   // no focus guard here: a checkbox saves the moment it flips, so there is no half-made edit to keep
-  for (const s of OVERLAY_SWITCHES) $<HTMLInputElement>("#" + switchId(s.key)).checked = c[s.key] !== false; // unset reads as the default, on
+  for (const s of OVERLAY_SWITCHES) $<HTMLInputElement>("#" + switchId(s.key)).checked = settingOn(c[s.key], s);
 }
 // Where chat comes from and whether it works: the PixFray bot reads Twitch chat, so Twitch chat being connected is the signal.
 function chatHealth():
@@ -256,7 +256,7 @@ const switchId = (key: string) => "switch-" + key;
 $("#overlay-switch-list").replaceChildren(
   ...OVERLAY_SWITCHES.map((s) => {
     const id = switchId(s.key);
-    const input = h("input", { id, type: "checkbox", checked: true });
+    const input = h("input", { id, type: "checkbox", checked: s.defaultOn });
     input.addEventListener("change", () =>
       saveSetting(
         input,
@@ -264,20 +264,20 @@ $("#overlay-switch-list").replaceChildren(
         s.note + (input.checked ? " on" : " off"),
         (input.checked ? s.label + " on." : s.label + " off.") +
           " Open overlays change within seconds, no new link needed.",
-        () => admin().config[s.key] !== false,
+        () => settingOn(admin().config[s.key], s),
       ),
     );
     return h(
       "div",
       {},
       h("label", { class: "check", for: id }, input, " " + s.label),
-      // the link's off value wins over this switch (switchOn), so say so: the page can't see the streamer's link
+      // the link's value wins over this switch either way (switchOn), so say so: the page can't see the streamer's link
       h(
         "p",
         { class: "hint" },
         `${s.hint}. A link with `,
-        h("code", {}, `${s.param}=${s.off}`),
-        " keeps it off; copy the link again.",
+        h("code", {}, `${s.param}=${s.force}`),
+        s.defaultOn ? " keeps it off; copy the link again." : " keeps it on, whatever this says; copy the link again.",
       ),
       h("p", { class: "status", id: id + "-status", role: "status" }),
     );

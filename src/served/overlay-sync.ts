@@ -203,7 +203,7 @@ export function acceptArenaSnapshot(snapshot: ArenaSnapshot, metadata: { revisio
   arena.chat = snapshot.chat || null;
   if (snapshot.config) arena.config = snapshot.config;
   if (ANNOUNCE.includes(arena.config.announce)) arena.announce = arena.config.announce;
-  // Overlay switches: either the link or the channel setting turning one off wins (switches.ts).
+  // Overlay switches: each link value settles against the channel setting, so a snapshot never fights the link (switches.ts).
   for (const s of OVERLAY_SWITCHES) switches[s.key] = switchOn(switchParams[s.key], arena.config[s.key], s);
   hideBubbles(switches.overlayBubbles, players.values()); // gone now, not after its 4 s
   const wanted = effectiveCap(urlCap, arena.config.maxOnStream); // the lower of the link's ?cap= and the channel setting
