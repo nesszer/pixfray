@@ -649,6 +649,45 @@ test("dev token (test site only): only the ops the scripts use; everything else 
   assert.equal(await f.st("/api/dev/diagnostics", "GET", undefined, await signedIn(f, true)), 200);
 });
 
+test("dev token (test site only): it is nobody on viewer sprite routes, and still the owner on /api/dev and /api/admin", async () => {
+  const f = environment();
+  f.entries.set("owner:nesszerra", { id: "1" });
+  f.env.DEV_TOOLS_TOKEN = DEV;
+  const before = f.forwarded.length;
+  const sprite = { label: "Knight", image: "data:image/png;base64,iVBORw0KGgo=" };
+  for (const [path, data] of [
+    ["/api/sprite/nesszerra", sprite], // a viewer's upload
+    ["/api/sprite/nesszerra/redraw", { image: sprite.image }],
+    ["/api/sprites/nesszerra", undefined], // the mods' review list
+    ["/api/sprites/nesszerra/abcdef0123456789", { action: "approve" }],
+    ["/api/sprites/nesszerra/abcdef0123456789", { action: "reject" }],
+    ["/api/profile/nesszerra", { avatar: "player", color: "#22aa44", defaultAbility: "heavy" }],
+    ["/api/shop/nesszerra", { kind: "hat", id: "crown" }],
+  ] as const) {
+    const status = await dev(f, path, data);
+    assert.ok(status === 401 || status === 403, `${path} ${JSON.stringify(data)} -> ${status}`);
+  }
+  // Path tricks that spell /api/admin/ somewhere but land on a viewer route, or only look like /api/admin.
+  for (const [path, data] of [
+    ["/api/admin/../sprite/nesszerra", sprite],
+    ["/api/admin/%2e%2e/sprites/nesszerra/abcdef0123456789", { action: "approve" }],
+    ["/api/sprite/nesszerra?x=/api/admin/", sprite],
+    ["/api/admin-x/nesszerra", undefined],
+  ] as const) {
+    const status = await dev(f, path, data);
+    assert.ok(status === 401 || status === 404, `${path} ${JSON.stringify(data)} -> ${status}`);
+  }
+  assert.equal(f.forwarded.length, before, "no refused call reached a room");
+  const session = await (await worker.fetch(devReq("/api/session"), f.env)).json<Loose>(); // Loose: read by field
+  assert.deepEqual([session.user, session.owner], [null, false], "the token signs nobody in outside its routes");
+  // Its own routes still take it as the owner.
+  assert.equal(await dev(f, "/api/admin/nesszerra"), 200);
+  assert.equal(await dev(f, "/api/admin/nesszerra", { action: "removePlayer", userId: "testbot:a" }), 200);
+  // /api/dev still sees the owner: an unlisted op is refused by DEV_TOKEN_ALLOWED, not with sign_in_required.
+  const diag = await worker.fetch(devReq("/api/dev/diagnostics"), f.env);
+  assert.deepEqual([diag.status, (await diag.json<Loose>()).reason], [403, "dev_token_not_allowed"]); // Loose: the body
+});
+
 test("channel export (dev token only): room tables plus mod access, for a site of its own", async () => {
   const f = environment();
   const session = await f.st("/api/devtools/miolafff/export", "GET", undefined, await signedIn(f, true));

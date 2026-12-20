@@ -305,7 +305,11 @@ function seoFile(url: URL, path: string): Response {
 }
 // Test site only: DEV_TOOLS_TOKEN is declared only by `cf deploy --mode test`, and only the test secrets file holds it
 // (cf deploy uploads every key in the file, declared or not), so production has no token to match.
-// A matching "Authorization: Bearer" acts as the owner, for scripts/devtools.ts (docs/DEVTOOLS.md).
+// A matching "Authorization: Bearer" acts as the owner, for scripts/devtools.ts (docs/DEVTOOLS.md), only on
+// DEV_OWNER_PATHS: /api/dev/* and /api/admin/* (each op also on DEV_TOKEN_ALLOWED), /api/sentry/* (the owner's view)
+// and /api/assets/* (tests/upload-workerd.ts uploads in bulk with it). On every other route, viewer sprites included,
+// it signs in nobody, so it can't upload or approve a viewer sprite, save a profile or buy.
+const DEV_OWNER_PATHS = /^\/api\/(dev|admin|sentry|assets)\//;
 async function devToken(request: Request, env: Env): Promise<boolean> {
   const m = /^Bearer ([A-Za-z0-9_-]{32,200})$/.exec(request.headers.get("Authorization") || "");
   if (!env.DEV_TOOLS_TOKEN || env.DEV_TOOLS_TOKEN.length < 32 || !m) return false;
@@ -596,8 +600,9 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
       return json({ ok, ...buildInfo(env) }, ok ? 200 : 503);
     }
     if (!env.INTERNAL_SECRET || !env.AUTH_SECRET) return json({ error: "Server secrets are not configured" }, 503);
+    // The dev token is the owner only on DEV_OWNER_PATHS; elsewhere it is nobody (and reads no session cookie).
     const s = dev ? null : await session(request, env),
-      user = dev ? await devUser(env) : s?.user || null,
+      user = dev ? (DEV_OWNER_PATHS.test(path) ? await devUser(env) : null) : s?.user || null,
       owner = await isOwner(env, user);
     if (path.startsWith("/api/devtools/")) return await devtoolsRoute(request, env, path, dev);
     if (path === "/api/session")
@@ -696,7 +701,8 @@ type RouteArgs = {
   state: Awaited<ReturnType<typeof channelState>>;
   user: TwitchUser | null;
   owner: boolean;
-  /** The test site's dev token sent this (it acts as the owner, for the ops in developer.ts DEV_TOKEN_ALLOWED only). */
+  /** The test site's dev token sent this. It is the owner only on DEV_OWNER_PATHS, and on /api/dev and /api/admin
+   * only for the ops in developer.ts DEV_TOKEN_ALLOWED; elsewhere it is nobody. */
   dev: boolean;
   id: string;
   bodyJson: typeof bodyJson;
