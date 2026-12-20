@@ -14,6 +14,7 @@ import {
 import { COSMETIC_FIELDS, isObject, LOOK_STRINGS, parseLook, warnOnce } from "./parse.ts";
 import type { ArenaProfile, ArenaSnapshot, LooksMessage } from "./parse.ts";
 import { OVERLAY_SWITCHES, switchOn } from "./switches.ts";
+import { clearBubble, hideBubbles } from "./overlay-bubbles.ts";
 import {
   ANNOUNCE,
   arena,
@@ -204,7 +205,7 @@ export function acceptArenaSnapshot(snapshot: ArenaSnapshot, metadata: { revisio
   if (ANNOUNCE.includes(arena.config.announce)) arena.announce = arena.config.announce;
   // Overlay switches: either the link or the channel setting turning one off wins (switches.ts).
   for (const s of OVERLAY_SWITCHES) switches[s.key] = switchOn(switchParams[s.key], arena.config[s.key], s);
-  if (!switches.overlayBubbles) for (const p of players.values()) clearBubble(p); // gone now, not after its 4 s
+  hideBubbles(switches.overlayBubbles, players.values()); // gone now, not after its 4 s
   const wanted = effectiveCap(urlCap, arena.config.maxOnStream); // the lower of the link's ?cap= and the channel setting
   if (wanted !== arena.cap) {
     arena.cap = wanted;
@@ -319,10 +320,6 @@ const CHAT_BOTS = new Set([
   "botrixoficial",
   "pixfray",
 ]); // same list as server/channel.ts
-function clearBubble(p: Player) {
-  p.text = "";
-  p.bubbleUntil = 0;
-}
 export function onMessage(message: { [K in keyof ChatMessage]?: ChatMessage[K] | undefined }) {
   const username = loginOf(message.username || message.userId);
   if (!username || CHAT_BOTS.has(username)) return;

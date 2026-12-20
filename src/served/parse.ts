@@ -3,6 +3,8 @@
 // { ok: true, value } or { ok: false, error }, checks only the fields the browser reads, and passes the input itself
 // through, narrowed. One bad entry in a list drops only that entry, so an odd old event can't freeze the overlay;
 // warnOnce logs each kind of drop once per page load. Served as /parse.js, so no runtime imports from outside src/served/.
+import { OVERLAY_SWITCHES } from "./switches.ts";
+import type { SwitchFlags } from "./switches.ts";
 
 /** A JSON object, as JSON.parse returns it. */
 export type JsonObject = { [field: string]: unknown };
@@ -178,13 +180,13 @@ export function parseArenaEvent(value: unknown): Parsed<ArenaEvent> {
 }
 
 export type ArenaChat = { connected?: boolean | undefined; lastSeen?: number | undefined; status?: string | undefined };
+/** The channel config as the overlay reads it, plus one boolean per overlay switch (switches.ts): false turns that
+ * feature off on every overlay of the channel, and an absent key is its default, on. */
 export type ArenaConfig = {
   maxHp?: number | undefined;
   announce?: string | undefined;
   maxOnStream?: number | undefined;
-  /** The chat bubbles switch (switches.ts): false hides bubbles on every overlay of the channel. */
-  overlayBubbles?: boolean | undefined;
-};
+} & SwitchFlags;
 export type ArenaSnapshot = {
   chat?: ArenaChat | null | undefined;
   config?: ArenaConfig | undefined;
@@ -209,7 +211,8 @@ const isConfig = (v: unknown): v is ArenaConfig | undefined =>
     optNumber(v.maxHp) &&
     optString(v.announce) &&
     optNumber(v.maxOnStream) &&
-    optBoolean(v.overlayBubbles));
+    // every switch key of the one list (switches.ts), boolean or absent
+    OVERLAY_SWITCHES.every((s) => optBoolean(v[s.key])));
 const isSnapshotTop = (
   v: JsonObject,
 ): v is Omit<ArenaSnapshot, "players" | "duels" | "events"> & {

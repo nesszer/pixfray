@@ -7,6 +7,7 @@ import type { CosmeticKind } from "../server/cosmetics.ts";
 import type { Stats } from "../server/upgrades.ts";
 import { bad, isObject, keepGood, ok, warnOnce } from "./served/parse.ts";
 import type { JsonObject, Parsed } from "./served/parse.ts";
+import { switchMap } from "./served/switches.ts";
 
 // ---------- answers ----------
 
@@ -287,10 +288,11 @@ const ADMIN_CONFIG = {
   inactivityMs: num,
   announce: opt(str),
   maxOnStream: opt(num),
-  overlayBubbles: opt(bool),
   botEnabled: opt(bool),
   quickDuel: opt(bool),
   abilities: opt(mapOf(numMap)),
+  // one opt(bool) field per overlay switch key, so misfit checks each one (src/served/switches.ts)
+  ...switchMap(() => opt(bool)),
 };
 export type AdminConfig = Infer<typeof ADMIN_CONFIG>;
 const CHAT_STATUS = {
