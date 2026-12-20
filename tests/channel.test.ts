@@ -2883,6 +2883,75 @@ test("viewer sprites: send, mod approves, worn and in the catalog with its owner
     assert.equal((await send(userId, label, extra)).body.reason, reason, label);
 });
 
+test("dev-sprite (test site): a bot's sprite is checked, approved, worn and in the catalog; DELETE removes it; bots only", async () => {
+  const off = room();
+  const bot = { userId: "testbot:a", username: "testbot_a", displayName: "testbot_a" };
+  const seed = { ...bot, label: "Knight", image: b64(makePng(32, 48)) };
+  // Off the test site (no DEV_TOOLS_TOKEN): the route doesn't exist, and nothing is stored.
+  assert.equal((await off.post("/dev-sprite", seed)).status, 404);
+  assert.equal((await off.call("/dev-sprite?userId=testbot:a", { method: "DELETE" })).status, 404);
+  assert.equal(off.sql("SELECT COUNT(*) AS n FROM viewer_sprites")[0].n, 0);
+
+  const r = room(DEV);
+  await r.save("testbot:a", "testbot_a");
+  const ws = r.live();
+  const made = await r.post("/dev-sprite", seed);
+  assert.equal(made.status, 201);
+  const { id, status, worn, url } = made.body;
+  assert.match(id, /^v-knight-[0-9a-f]{6}$/);
+  assert.deepEqual([status, worn, url], ["live", true, "/api/assets/nesszerra/" + id]);
+  const row = r.sql("SELECT user_id, username, status, reviewed_by, width, height FROM viewer_sprites")[0];
+  assert.deepEqual(
+    [row.user_id, row.username, row.status, row.reviewed_by, row.width, row.height],
+    ["testbot:a", "testbot_a", "live", "devtools", 32, 48],
+  );
+  // The same catalog entry and public PNG a mod's approval gives, worn by the bot on its fighter and on stage.
+  const entry = (await r.call("/catalog")).body[0];
+  assert.deepEqual(
+    [entry.id, entry.owner, entry.source, entry.license],
+    [id, "testbot:a", "viewer", "Uploaded by testbot_a"],
+  );
+  const asset = await r.fetch(
+    new Request("https://room/asset/" + id, { headers: { "X-Mini-Internal": SECRET, "X-Mini-Channel": "nesszerra" } }),
+  );
+  assert.deepEqual([asset.status, asset.headers.get("content-type")], [200, "image/png"]);
+  assert.deepEqual([(await r.profile("testbot:a")).avatar, r.player("testbot:a").avatar], [id, id]);
+  r.flushLive();
+  assert.ok(ws.sent.length > 0, "the stage was broadcast");
+  assert.equal(r.sql("SELECT COUNT(*) AS n FROM sprite_usage")[0].n, 0, "no daily send counted");
+
+  // The viewer checks still apply, and only the devtools bots may own one.
+  for (const [body, reason] of [
+    [{ ...seed, image: b64(makePng(129, 64)) }, "image_dimensions"],
+    [{ ...seed, image: b64(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0])) }, "not_png"],
+    [{ ...seed, label: "  " }, "invalid_label"],
+    [{ ...seed, userId: "12345", username: "alice" }, "not_a_bot"],
+    [{ ...seed, userId: "testbot:a", username: "testbot_b" }, "not_a_bot"],
+  ] satisfies [Extra, string][])
+    assert.equal((await r.post("/dev-sprite", body)).body.reason, reason, reason);
+  assert.equal(r.sql("SELECT COUNT(*) AS n FROM viewer_sprites")[0].n, 1, "a refused seed stores nothing");
+
+  // A second seed replaces the first everywhere, as a second approval does.
+  const id2 = (await r.post("/dev-sprite", { ...seed, label: "Mage" })).body.id;
+  assert.deepEqual(
+    (await r.call("/catalog")).body.map((e: { id: string }) => e.id),
+    [id2],
+  );
+  // A bot with no saved fighter: catalog only.
+  const b = await r.post("/dev-sprite", { ...seed, userId: "testbot:b", username: "testbot_b", label: "Rogue" });
+  assert.deepEqual([b.status, b.body.worn], [201, false]);
+
+  // DELETE (scripts/devtools.ts clean): the bot's sprite is gone and its fighter is back on the default character.
+  const del = (userId: string) => r.call("/dev-sprite?userId=" + encodeURIComponent(userId), { method: "DELETE" });
+  assert.deepEqual((await del("testbot:a")).body, { ok: true, userId: "testbot:a", removed: [id2] });
+  assert.deepEqual([(await r.profile("testbot:a")).avatar, r.player("testbot:a").avatar], ["player", "player"]);
+  assert.deepEqual((await del("testbot:a")).body.removed, []);
+  assert.equal((await del("12345")).body.reason, "not_a_bot");
+  assert.deepEqual((await del("testbot:b")).body.removed, [b.body.id]);
+  assert.deepEqual((await r.call("/catalog")).body, []);
+  assert.equal(r.sql("SELECT COUNT(*) AS n FROM viewer_sprites")[0].n, 0);
+});
+
 test("viewer sprites: AI redraws per viewer and per channel each day, refunded when the model fails", async () => {
   const r = room();
   const take = (userId: string) => r.post("/sprites/ai", { userId, op: "take" });

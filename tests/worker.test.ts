@@ -39,8 +39,8 @@ function environment() {
   const entries = new Map<string, Loose>(),
     forwarded: Loose[] = [];
   const room: RoomFetch = async (channel, url, options) => {
-    const path = new URL(url).pathname;
-    forwarded.push({ channel, path, options, body: options.body ? JSON.parse(options.body) : undefined });
+    const { pathname: path, search } = new URL(url);
+    forwarded.push({ channel, path, search, options, body: options.body ? JSON.parse(options.body) : undefined });
     if (path === "/catalog") return Response.json([{ id: "c-robot" }]);
     if (path === "/admin" && (options.method || "GET") === "GET") return Response.json({ revision: 3, history: [] });
     return Response.json({ path });
@@ -748,6 +748,63 @@ test("dev token (test site only): the right token acts as the owner and can seed
     ["nesszerra/profile", { ...bot, pet: 7 }, 400],
   ] as const)
     assert.equal(await dev(f, "/api/devtools/" + path, data), code, path + " " + JSON.stringify(data));
+});
+
+test("devtools sprite (test site only): a bot's PNG goes to the room's /dev-sprite after the viewer checks; bad ones and non-bots stop here", async () => {
+  const f = environment();
+  f.entries.set("owner:nesszerra", { id: "1" });
+  const seed = { login: "TestBot_A", label: "Knight", image: "data:image/png;base64," + b64png(32, 48) };
+  const del = (login: unknown, token = DEV) =>
+    worker.fetch(
+      new Request("https://test.chat.miolaf.xyz/api/devtools/nesszerra/sprite", {
+        method: "DELETE",
+        headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+        body: JSON.stringify({ login }),
+      }),
+      f.env,
+    );
+  // Off the test site (production has no DEV_TOOLS_TOKEN binding), or without the token: refused before any room.
+  assert.equal(await dev(f, "/api/devtools/nesszerra/sprite", seed), 401, "no binding: production");
+  assert.equal((await del("testbot_a")).status, 401);
+  const cookie = await signedIn(f, true);
+  assert.equal(await f.st("/api/devtools/nesszerra/sprite", "POST", seed, cookie), 404, "an owner session alone");
+  f.env.DEV_TOOLS_TOKEN = DEV;
+  assert.equal(await dev(f, "/api/devtools/nesszerra/sprite", seed, DEV.slice(0, -1) + "x"), 401, "a wrong token");
+  assert.equal(f.forwarded.length, 0, "nothing refused reached a room");
+
+  const refused = async (data: unknown) => {
+    const r = await worker.fetch(devReq("/api/devtools/nesszerra/sprite", data), f.env);
+    return [r.status, (await r.json<Loose>()).reason]; // Loose: the refusal body
+  };
+  for (const [data, want] of [
+    [{ ...seed, login: "alice" }, [400, "not_a_bot"]], // a real viewer never owns one
+    [{ ...seed, login: "testbot_e" }, [400, "not_a_bot"]],
+    [{ ...seed, login: 7 }, [400, "not_a_bot"]],
+    [{ ...seed, image: Buffer.from("GIF89a....").toString("base64") }, [415, "not_png"]],
+    [{ ...seed, image: b64png(129, 64) }, [400, "image_dimensions"]],
+    [{ ...seed, image: "A".repeat(90_000) }, [413, "image_too_large"]],
+    [{ ...seed, label: "x".repeat(25) }, [400, "invalid_label"]],
+    [{ ...seed, label: 5 }, [400, "invalid_label"]],
+  ] as const)
+    assert.deepEqual(await refused(data), want, JSON.stringify(data).slice(0, 80));
+  assert.equal(f.forwarded.length, 0, "no bad seed reached a room");
+
+  assert.equal(await dev(f, "/api/devtools/nesszerra/sprite", seed), 200);
+  const sent = f.forwarded.at(-1);
+  assert.deepEqual(
+    [sent.channel, sent.path, sent.body.userId, sent.body.username, sent.body.label, sent.body.image],
+    ["nesszerra", "/dev-sprite", "testbot:a", "testbot_a", "Knight", seed.image],
+  );
+  assert.equal((await del("testbot_b")).status, 200);
+  const removed = f.forwarded.at(-1);
+  assert.deepEqual(
+    [removed.path, removed.search, removed.options.method],
+    ["/dev-sprite", "?userId=testbot%3Ab", "DELETE"],
+  );
+  assert.equal((await del("alice")).status, 400);
+  assert.equal(await f.st("/api/devtools/nesszerra/sprite", "GET", undefined, cookie), 404);
+  const get = await worker.fetch(devReq("/api/devtools/nesszerra/sprite"), f.env);
+  assert.equal(get.status, 405);
 });
 
 test("dev token binding: declared for the test deploy only, never for production", async () => {

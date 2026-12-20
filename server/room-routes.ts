@@ -15,7 +15,7 @@ import { handleRoomDeveloper, logRoomEvent } from "./developer.ts";
 import { cleanStats, emptyStats, hatUnlocked, knownHat, upgradeRules, validStats } from "./upgrades.ts";
 import { handleRoomPoints, pointsView } from "./points.ts";
 import { handleRoomPets, petCatalog, petOf } from "./pets.ts";
-import { handleRoomSprites, spriteCatalog } from "./sprites.ts";
+import { handleRoomSprites, removeDevSprites, seedDevSprite, spriteCatalog } from "./sprites.ts";
 import type { SpriteHooks } from "./sprites.ts";
 import {
   buildOf,
@@ -394,6 +394,16 @@ const ROUTES: { [route: string]: Handler } = {
       return json({ ok: true, userId, styleDollars });
     }),
   ),
+  // A devtools bot's viewer sprite, checked and approved as a viewer's send and a mod's approval are (seedDevSprite).
+  "POST /dev-sprite": devOnly(
+    withBody((room, { channel }, body) =>
+      withSpriteHooks(room, channel, (hooks) => seedDevSprite(room, hooks, { body, channel, now: Date.now() })),
+    ),
+  ),
+  // Every sprite a devtools bot owns, removed as a mod's remove is (removeDevSprites).
+  "DELETE /dev-sprite": devOnly((room, { url, channel }) =>
+    withSpriteHooks(room, channel, (hooks) => removeDevSprites(room, hooks, url.searchParams.get("userId") || "")),
+  ),
   // Pretend the channel is live ({live:true}, a new stream id unless streamId is given), offline ({live:false}), or
   // ask Twitch again ({live:null}).
   "POST /dev-live": devOnly(
@@ -487,17 +497,25 @@ export function spriteHooks(
   return { hooks, changed: () => changed };
 }
 
+// Runs one sprite call with spriteHooks, then broadcasts the stage if a fighter's look changed.
+async function withSpriteHooks(
+  room: ChannelRoom,
+  channel: string,
+  run: (hooks: SpriteHooks) => Response | Promise<Response>,
+): Promise<Response> {
+  const sprites = spriteHooks(room, channel);
+  const response = await run(sprites.hooks);
+  const changed = sprites.changed();
+  if (changed) room.broadcast(changed);
+  return response;
+}
+
 // Path families that own their methods and subpaths, tried in this order after the exact routes.
 const PREFIXES: [RegExp, Handler][] = [
   [
     /^\/(sprites(\/|$)|asset\/v-)/,
-    async (room, { request, url, path, channel }) => {
-      const sprites = spriteHooks(room, channel);
-      const response = await handleRoomSprites(room, request, { path, url, channel, hooks: sprites.hooks });
-      const changed = sprites.changed();
-      if (changed) room.broadcast(changed);
-      return response;
-    },
+    (room, { request, url, path, channel }) =>
+      withSpriteHooks(room, channel, (hooks) => handleRoomSprites(room, request, { path, url, channel, hooks })),
   ],
   [
     /^\/(catalog$|asset(\/|$))/,
