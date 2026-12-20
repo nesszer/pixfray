@@ -15,6 +15,71 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.21.0 - 2026-12-20
+
+The test site's dev token no longer acts as the owner on every route. It is the owner only on `/api/dev/*`,
+`/api/admin/*`, `/api/sentry/*` and `/api/assets/*`; elsewhere it signs nobody in, so it can't upload or approve a
+viewer sprite, save a profile or buy.
+
+- `server/worker.ts`: `DEV_OWNER_PATHS` limits where the token's owner identity applies.
+- `tests/worker.test.ts`: the token gets 401 on `/api/sprite`, `/api/sprites`, `/api/profile` and `/api/shop`, and
+  still works on `/api/admin` and `/api/dev`.
+- `docs/DEVTOOLS.md`, `docs/CONTRACTS.md`: the routes the token reaches.
+
+`bun run test:all` passes on macOS again and leaves no dev server behind.
+
+- `tests/smoke.ts`: the demo overlay at 1920 px and size 64 shows `8/40`, the stage-width cap (1920 / (0.75 × 64)),
+  not the link's `cap=50`.
+- `tests/e2e-local.ts`: a command's outcome is read from the owner's `/api/admin` (never cached) instead of
+  `/api/state`, which the colo keeps 2 s (local `cf dev` too), so a read right after the webhook could be the copy from
+  before it and report `no_effect` or a missing `challenge_created`.
+- `scripts/test-all.ts`: outside Windows the dev server runs in its own process group and the whole group is ended
+  (before, only the shell was, so `cf dev` and its workerd kept port 5199); Ctrl-C and SIGTERM end it too.
+
+Single-frame sprites (every approved viewer sprite) now move on stream instead of standing still: a walk bob and
+squash, an idle breath, a lean and white flash on a strike, a tilt back on a hit, and afterimages behind a heavy
+strike when `fx` is on. The overlay computes each pose from its own clock; nothing new is stored, fetched or run on
+the Worker.
+
+- `src/served/overlay-motion.ts`: `singlePose`, a pure pose for single-frame sprites on whole pixels and whole
+  degrees, and the fixed `FLASH_FILTER` set so the tinted-frame cache stays bounded.
+- `src/served/overlay-draw.ts`: `drawFighter` draws single-frame sprites with the pose and the afterimages;
+  multi-frame characters draw as before.
+
+## 0.20.0 - 2026-12-20
+
+Two more overlay switches beside chat bubbles, so a streamer turns hit effects and duel sounds on the website instead
+of in the OBS link: **Hit effects** (`fx=off`) and **Duel sounds** (`sound=1`), both on the "Add the overlay to OBS"
+step of the Stream setup tab and on the Rules tab. Open overlays follow them from their next snapshot, with no new
+link. Duel sounds is the first opt-in switch: a link that already has `sound=1` keeps its sounds even after the switch
+is turned off, and turning the switch on plays them for a link that never mentioned sound.
+
+- `src/served/switches.ts`: `overlayFx` and `overlaySound` entries, and each entry now carries its own `defaultOn`
+  plus the link value that settles it, so `switchOn` covers both directions (either source off hides bubbles and
+  effects; either source on plays sounds). `settingOn` is how a mod page reads an unset switch, so both tabs show the
+  same state the overlay renders.
+- `overlayFx` (default true) and `overlaySound` (default false) channel settings in `server/model.ts` and
+  `server/game.ts`.
+- `src/served/overlay-stage.ts`: the link's `fx` and `sound` values join the `switches` record instead of their own
+  constants; `src/served/overlay-fx.ts` and `overlay.ts` read `switches.overlayFx` and `switches.overlaySound`, so
+  turning effects off stops drawing new glows, sparks, shakes and push-ins and turning sounds off starts no new blip.
+
+## 0.19.0 - 2026-12-20
+
+Overlay switches: overlay features a streamer turns on or off on the website instead of in the OBS link, so the link
+stays short. The first one is chat bubbles (chat messages and win taunts over fighters), until now only `bubbles=0`
+in the link. The switch sits in the "Add the overlay to OBS" step of the Stream setup tab, and mods get the same
+setting on the Rules tab. Open overlays follow it from their next snapshot, with no new link; an existing link with
+`bubbles=0` keeps bubbles hidden.
+
+- `src/served/switches.ts`: `OVERLAY_SWITCHES`, the one list the overlay, both mod-page tabs and the page parsers
+  (`src/parse.ts`, `src/served/parse.ts`) read, and `switchOn` (either the link or the channel setting off wins).
+  A new switch is one entry there plus its `DEFAULT_CONFIG` and `CONFIG_CHECKS` lines (typecheck fails if either is
+  missing or extra); then the code that acts on it, its row in `docs/CONTRACTS.md` §7 and its line in `tests/ui.ts`.
+- `overlayBubbles` channel setting (default true) in `server/model.ts` and `server/game.ts`.
+- `src/served/overlay-stage.ts`, `overlay-sync.ts`, `overlay-duels.ts`: a live `switches` value updated from each
+  snapshot; turning bubbles off clears any bubble already showing (`src/served/overlay-bubbles.ts`).
+
 ## 0.18.15 - 2026-12-18
 
 Overlay: on a stage full at its cap, a walker no longer stands stuck for seconds between two neighbours. A walker

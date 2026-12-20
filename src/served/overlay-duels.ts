@@ -4,7 +4,6 @@ import { clipName, truncateText } from "./text.ts";
 import type { ArenaDuel, ArenaEvent } from "./parse.ts";
 import {
   arena,
-  bubblesOn,
   DUEL_GROW,
   findPlayer,
   inReplay,
@@ -13,6 +12,7 @@ import {
   profilesById,
   replays,
   size,
+  switches,
   wake,
   width,
 } from "./overlay-stage.ts";
@@ -278,9 +278,9 @@ const ON_EVENT: Partial<Record<string, (event: ArenaEvent, now: number) => void>
       winner.anim = { kind: "cheer", start: now, until: now + 1400 };
       winner.vy = -220;
     }
-    // The winner's win effect and taunt (preset lines only; no taunt bubble with bubbles=0).
+    // The winner's win effect and taunt (preset lines only; no taunt bubble while the bubbles switch is off).
     if (winner?.winEffect) winner.winFx = { id: winner.winEffect, start: now, seed: (now % 997) + 1 };
-    if (bubblesOn && winner && TAUNTS[winner.taunt]) {
+    if (switches.overlayBubbles && winner && TAUNTS[winner.taunt]) {
       winner.text = TAUNTS[winner.taunt];
       winner.messageId = "";
       winner.bubbleUntil = now + 4500;

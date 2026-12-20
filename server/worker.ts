@@ -725,7 +725,8 @@ type RouteArgs = {
   state: Awaited<ReturnType<typeof channelState>>;
   user: TwitchUser | null;
   owner: boolean;
-  /** The test site's dev token sent this (it acts as the owner, for the ops in developer.ts DEV_TOKEN_ALLOWED only). */
+  /** The test site's dev token sent this. It is the owner only on DEV_OWNER_PATHS, and on /api/dev and /api/admin
+   * only for the ops in developer.ts DEV_TOKEN_ALLOWED; elsewhere it is nobody. */
   dev: boolean;
   id: string;
   bodyJson: typeof bodyJson;

@@ -5,6 +5,7 @@ import type { ArenaChat, ArenaConfig, ArenaDuel, ArenaProfile, CosmeticField, Co
 import { ids, sprites } from "./overlay-sprites.ts";
 import { openSpot, stageFit } from "./crowd.ts";
 import { pickAvatar } from "./lookalikes.ts";
+import { switchMap, switchOn } from "./switches.ts";
 
 const params = new URLSearchParams(location.search);
 export const demo = params.get("demo") === "1";
@@ -12,9 +13,15 @@ export const arenaEnabled = params.get("arena") === "1";
 export const arenaDemo = arenaEnabled && demo;
 export const debug = params.get("debug") === "1";
 export const size = Math.max(24, Math.min(96, Number(params.get("size")) || 60));
-export const sound = params.get("sound") === "1"; // quiet duel sounds, off unless asked for
-export const bubblesOn = params.get("bubbles") !== "0"; // bubbles=0 hides chat messages and win taunts
-export const fxOn = params.get("fx") !== "off"; // fx=off: no hit glow, sparks or knockout push-in
+/** The link's value for each overlay switch (switches.ts), e.g. bubbles=0; null when the link doesn't say. */
+export const switchParams = switchMap((s) => params.get(s.param));
+/**
+ * Each overlay switch as it stands now: settled by the link's value and the channel setting (switchOn). Seeded from
+ * the link; acceptArenaSnapshot (overlay-sync.ts) updates it from every snapshot. overlayBubbles off hides chat
+ * messages and win taunts, overlayFx off stops drawing hit glow, sparks, shake and the knockout push-in, and
+ * overlaySound (off unless the link has sound=1 or the channel turned it on) plays the duel blips.
+ */
+export const switches = switchMap((s) => switchOn(switchParams[s.key], undefined, s));
 export const urlCap = parseCap(params.get("cap"));
 // includes() is handed the raw values (null or undefined when unset) and lets only these three strings through
 export const ANNOUNCE: (string | null | undefined)[] = ["off", "top", "bottom"];

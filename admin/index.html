@@ -203,6 +203,11 @@
               <div class="toolbar"><button class="btn btn-primary" id="copy" type="button">Copy link</button><a class="btn" id="preview-link" target="_blank" rel="noopener">Open live overlay</a><a class="btn" id="demo" target="_blank" rel="noopener">Open demo overlay</a></div>
               <p class="status" id="copy-status" role="status"></p>
               <p class="hint">The background is transparent. The demo plays made-up duels and saves nothing.</p>
+              <fieldset class="stack" id="overlay-switches">
+                <legend>Overlay switches</legend>
+                <p class="hint">Saved for the channel, not the link: open overlays change within seconds, and mods can flip these on the Rules tab.</p>
+                <div class="stack" id="overlay-switch-list"></div>
+              </fieldset>
               <details class="small"><summary>Overlay options: size, how many characters, announcements</summary>
                 <div class="controls">
                   <div><label for="size">Character size <output id="size-label">64px</output></label><input id="size" type="range" min="24" max="96" value="64"><p class="hint">Part of the link: copy it again after changing.</p></div>

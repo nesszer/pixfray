@@ -11,6 +11,7 @@ import {
 import { drawHat } from "./hats.ts";
 import { drawLootBack, drawLootFront, lootShowing } from "./overlay-loot.ts";
 import { createDrawLoop, sceneIdle, setFont, textWidth } from "./overlay-frame.ts";
+import { FLASH_FILTER, ghostTrail, singlePose } from "./overlay-motion.ts";
 import { drawPet } from "./pets.ts";
 import { dot } from "./pixels.ts";
 import { parseDemoMessage, warnOnce } from "./parse.ts";
@@ -28,6 +29,7 @@ import {
   players,
   replayRatings,
   size,
+  switches,
   width,
 } from "./overlay-stage.ts";
 import type { Player, WinFx } from "./overlay-stage.ts";
@@ -223,31 +225,58 @@ function drawFighter(p: Player, y: number, s: number, clock: number, now: number
   if (sprite?.loaded) {
     const { frame, drawn } = frameFor(sprite, p, ac, moving);
     const single = sprite.mode === "single" || sprite.frames.length === 1;
-    const bob = single && moving ? Math.abs(Math.sin((clock + p.phase) / 140)) * s * 0.06 : 0;
-    const squash = single && moving ? 1 + Math.sin((clock + p.phase) / 70) * 0.04 : 1;
-    const h = s * (sprite.fit || 1),
-      w = (h * frame.w) / frame.h;
-    ctx.translate(p.x + offset, y - bob);
+    // A single-frame sprite has no drawn walk, idle or strike, so overlay-motion.ts poses it. Its box, offsets and
+    // tilt land on whole pixels and whole degrees so the pixel art stays crisp; multi-frame sprites draw as drawn.
+    const pose =
+      single && !drawn
+        ? singlePose({ t: ac, phase: p.phase, moving, anim, progress, direction: p.direction, s, ko })
+        : null;
+    const h0 = s * (sprite.fit || 1),
+      w0 = (h0 * frame.w) / frame.h;
+    const h = pose ? Math.round(h0 * pose.scaleY) : h0,
+      w = pose ? Math.round(w0 * pose.scaleX) : w0,
+      left = pose ? -Math.round(w / 2) : -w / 2;
+    if (pose) ctx.translate(Math.round(p.x + offset + pose.dx), Math.round(y + pose.dy));
+    else ctx.translate(p.x + offset, y);
     if (ko && !drawn) {
       const fall = Math.min(1, (clock - (p.koStart || clock - 400)) / 400);
       ctx.globalAlpha = 0.55;
       ctx.rotate((-p.direction * fall * Math.PI) / 2);
     }
-    const flash =
-      anim?.kind === "hit" && progress > 0 && progress < 0.6
-        ? "brightness(2.2) saturate(0.4)"
+    const flash = pose
+      ? pose.flash && FLASH_FILTER[pose.flash]
+      : anim?.kind === "hit" && progress > 0 && progress < 0.6
+        ? FLASH_FILTER.hit
         : anim?.kind === "attack" && !drawn && progress > 0
           ? "brightness(1.35)"
           : "";
-    ctx.scale(p.direction / squash, squash); // sources face right; mirror left walking
-    const look = { headHint: sprite.head, t: clock + p.phase, moving };
-    const place = [sprite.image, frame, -w / 2, -h, w, h] as const; // as const: a fixed tuple spread into the draw calls
     // The recolor and the hit flash tint the body only, from a cached tinted frame: ctx.filter on the stage costs a
     // filter pass over the whole 1920x1080 canvas, felt on stream as a hitch on every hit. A cape hangs behind the body.
-    if (p.accessory) drawAccessory(ctx, p.accessory, ...place, { ...look, layer: "back" });
     const body = recoloredFrame(sprite.image, frame, p.recolor, flash);
-    if (body) ctx.drawImage(body, 0, 0, body.width, body.height, -w / 2, -h, w, h);
-    else ctx.drawImage(sprite.image, frame.x, frame.y, frame.w, frame.h, -w / 2, -h, w, h);
+    const drawBody = (x: number) => {
+      if (body) ctx.drawImage(body, 0, 0, body.width, body.height, x, -h, w, h);
+      else ctx.drawImage(sprite.image, frame.x, frame.y, frame.w, frame.h, x, -h, w, h);
+    };
+    // Heavy-strike afterimages trail behind the body (fx=off or the Hit effects switch off hides them); they reuse
+    // the cached body canvas and add no particles, so effectCount() and the idle loop don't change. Drawn before the
+    // lean, so they stay upright on the floor line instead of rising along the tilted body's axis.
+    if (switches.overlayFx && pose?.ghosts) {
+      const alpha = ctx.globalAlpha;
+      for (const ghost of ghostTrail(pose.ghosts, lunge, p.direction)) {
+        ctx.save();
+        ctx.globalAlpha = alpha * ghost.alpha;
+        ctx.translate(ghost.dx, 0);
+        ctx.scale(p.direction, 1);
+        drawBody(left);
+        ctx.restore();
+      }
+    }
+    if (pose?.tilt) ctx.rotate(pose.tilt); // around the feet, in screen space: positive leans right
+    ctx.scale(p.direction, 1); // sources face right; mirror left walking
+    const look = { headHint: sprite.head, t: clock + p.phase, moving };
+    const place = [sprite.image, frame, left, -h, w, h] as const; // as const: a fixed tuple spread into the draw calls
+    if (p.accessory) drawAccessory(ctx, p.accessory, ...place, { ...look, layer: "back" });
+    drawBody(left);
     if (p.hat) drawHat(ctx, p.hat, ...place, sprite.head);
     if (p.accessory) drawAccessory(ctx, p.accessory, ...place, look);
   } else {
