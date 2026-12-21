@@ -600,7 +600,7 @@ const ADMIN_PAYLOADS: {
 // subscription first gets a local one (local-dev-…): the room never treats local- ids as Twitch (botSource, the Helix
 // check and disconnectChat skip them), so fake chat needs no real chat and the bot posts nothing on its own for it. A
 // real subscription connected later skips the fake duels' results (POST /chat). Each line takes one path: !wallet, !give,
-// !pay, !pet, !daily, !checkin and game commands as below; any other ! line through botCommand (fake), as the bot would read it;
+// !pay, !daily, !checkin and game commands as below; any other ! line through botCommand (fake), as the bot would read it;
 // plain lines (and ! lines that aren't commands) as presence. mod: the chatter wears a mod badge (!drop, !fray on/off).
 // The bot account the room saved from real chat (bot_reminder, read only) is the bot here too (!fray debug, spar, e2e).
 async function devChat(room: ChannelRoom, { channel }: Ctx, body: DevChat): Promise<Response> {
@@ -639,7 +639,7 @@ async function devChat(room: ChannelRoom, { channel }: Ctx, body: DevChat): Prom
     },
   };
   const quick =
-    /^!(wallet|give|pay|pet)(?:\s+(\S+))?(?:\s+(\S+))?\s*$/i.exec(line.trim()) ??
+    /^!(wallet|give|pay)(?:\s+(\S+))?(?:\s+(\S+))?\s*$/i.exec(line.trim()) ??
     /^!(checkin|daily)(?:\s|$)/i.exec(line.trim());
   const parsed = parseGameCommand(line);
   const customCheckin =

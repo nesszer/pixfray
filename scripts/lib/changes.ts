@@ -13,7 +13,7 @@ export type Badge = (typeof BADGES)[number];
 export type PageItem = { badge: Badge; text: string };
 /** A parsed fragment. `page` is the release name when players or streamers would notice the change. */
 export type Fragment = { name: string; bump: Bump; page?: string; body: string; pageItems: PageItem[] };
-/** The release the !changelog chat line names (server/release.ts LATEST_RELEASE). */
+/** The release the !new chat line names (server/release.ts LATEST_RELEASE). */
 export type LatestRelease = { version: string; name: string };
 /** The four files a cut rewrites, as text. */
 export type ReleaseFiles = { packageJson: string; changelogMd: string; changelogHtml: string; releaseTs: string };

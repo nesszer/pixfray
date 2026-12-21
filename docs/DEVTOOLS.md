@@ -70,7 +70,7 @@ node scripts/devtools.ts gift a 300
 node scripts/devtools.ts style a 200
 node scripts/devtools.ts buy a pet fox
 node scripts/devtools.ts equip a fox
-node scripts/devtools.ts say a "!pet"
+node scripts/devtools.ts say a "!ranks"
 node scripts/devtools.ts say c "!drop" --mod
 node scripts/devtools.ts say a "!loot"
 node scripts/devtools.ts sprite a knight.png Knight
@@ -113,8 +113,9 @@ viewer upload or a mod approval, which the token can't do. It calls `POST /api/d
 ## Fake chat
 
 The room reads a fake line as the PixFray bot reads chat, so every chat command answers: duels, `!wallet`,
-`!give`, `!pet`, `!daily`, `!fray` (and `on`, `off`, `debug`), `!loot` (and its typos), `!drop`,
-`!resetpair`, `!charac`, the hidden aliases and the channel's custom commands. Each line runs once, through one path.
+`!give`, `!daily`, `!new`, `!ranks`, `!fray` (and `on`, `off`, `debug`), `!loot` (and its typos), `!drop`,
+`!resetpair`, `!charac`, the legacy hints (`!checkin`, `!changelog`, `!top`), the retired notices (`!pet`,
+`!stats`, `!look`, `!elo`) and the channel's custom commands. Each line runs once, through one path.
 
 - A room with no chat subscription gets a local one (`local-dev-…`) on its first fake line. The room never treats
   a `local-` subscription as Twitch, so it posts no results, expired challenges, reminders or automatic drops.
