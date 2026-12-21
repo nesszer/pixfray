@@ -15,6 +15,37 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.21.1 - 2026-12-21
+
+The test site's dev token no longer acts as the owner on `/api/sentry/*`: nothing sends it there, so it now gets
+401 like any signed-out caller. On `/api/assets/*` its writes go through `DEV_TOKEN_ALLOWED` like `/api/dev` and
+`/api/admin`: `POST` and `DELETE` (the bulk uploads in tests/upload-workerd.ts) still work, any other method gets
+403 `dev_token_not_allowed`, and reads are unchanged.
+
+The test site can give a devtools bot a real approved viewer sprite, so visual tests cover the viewer sprite path now
+that the dev token can't upload or approve one on `/api/sprite` and `/api/sprites`.
+
+- `server/worker.ts`: `POST /api/devtools/:channel/sprite` `{login, label, image}` and `DELETE` `{login}`, dev token
+  only, for `testbot_a` to `testbot_d` only.
+- `server/sprites.ts`: `seedDevSprite` checks the PNG as a viewer's send (`validateSprite`) and approves it with
+  `reviewSprite`; `removeDevSprites` removes a bot's sprites as a mod's remove does.
+- `server/room-routes.ts`: the room's `/dev-sprite` routes, which exist only with `DEV_TOOLS_TOKEN`.
+- `scripts/devtools.ts`: `sprite <bot> <file.png> [label]`, `sprite <bot> remove`; `clean` removes the bots' sprites.
+- `tests/channel.test.ts`, `tests/worker.test.ts`: a valid seed, bad PNGs and non-bots refused, refused without the
+  token and off the test site, removal.
+- `docs/DEVTOOLS.md`, `docs/CONTRACTS.md`: the route and the command.
+
+The nesszer org's CodeRabbit subscription is cancelled, so a fresh reviewer agent (one that didn't write the change)
+now reviews each pull request alongside CI. Findings still get fixed or answered before squash-merge.
+
+- `AGENTS.md`, `docs/DEVELOPMENT.md`: the PR review step names the reviewer agent instead of CodeRabbit.
+- `.coderabbit.yaml`: kept, marked unused.
+
+The admin-page browser test expects six rule groups on the Rules tab: the Overlay group (the overlay switches, added
+in 0.19.0) always shows.
+
+- `tests/ui.ts`: the visible group count is 6.
+
 ## 0.21.0 - 2026-12-20
 
 The test site's dev token no longer acts as the owner on every route. It is the owner only on `/api/dev/*`,
