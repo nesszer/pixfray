@@ -2033,9 +2033,13 @@ try {
     });
   await allPages();
   // a browser without WebGL2 gets the text-only page and this one deliberate error
-  // (in dev, Vite's client also logs when it can't forward that error to the server)
+  // (in dev, Vite's client also logs when it can't forward that error to the server, and the worker's dev HMR client
+  // logs a failed websocket connection when the test serves the worker with its CSP header)
   assert.deepEqual(
-    errors.filter((e) => !/WebGL2 is not available|Failed to send error to Vite server/.test(e)),
+    errors.filter(
+      (e) =>
+        !/WebGL2 is not available|Failed to send error to Vite server|\[vite\] failed to connect to websocket/.test(e),
+    ),
     [],
   );
   console.log(
