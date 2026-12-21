@@ -61,8 +61,11 @@ turns Done once chat is connected.
 - Type `/mod pixfray` in your chat. Twitch lets a bot that isn't a moderator answer only about one
   command a second.
 - Type `!fray` to test. The bot answers 14 commands: `!fight`, `!accept`, `!decline`,
-  `!rematch`, `!checkin`, `!wallet`, `!pay`, `!pet`, `!stats`, `!elo`, `!ranks`, `!fray`, `!look` and `!changelog`. The
-  **Chat commands** section below the checklist adds your own text commands.
+  `!rematch`, `!daily`, `!wallet`, `!pay`, `!pet`, `!stats`, `!elo`, `!ranks`, `!fray`, `!look` and `!changelog`. The
+  **Chat commands** section below the checklist adds your own text commands. `!checkin` still runs
+  `!daily` once, with "!checkin is now !daily." before the normal reply; the reward is still once
+  per live stream, not per calendar day. An existing custom `!checkin` reply keeps working, but
+  mods can't save a new command with that name.
 
 A moderator, or the site owner looking at your channel, sees **Connect chat** instead. It works
 once you allowed the bot or made it a moderator.

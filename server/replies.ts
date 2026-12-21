@@ -17,7 +17,7 @@ export const BOT_WORDS = {
   elo: "!elo",
   help: "!fray",
   look: "!look",
-  checkin: "!checkin",
+  checkin: "!daily",
   wallet: "!wallet",
   give: "!give",
   pet: "!pet",
@@ -226,7 +226,7 @@ export function chatEloText(
   const { profile: p, rank, total } = found;
   return `${short(p.displayName || p.username)}: ${p.elo} Elo, rank ${rank} of ${total}, ${plural(p.wins, "win")} and ${plural(p.losses, "loss", "losses")}.`;
 }
-/** !checkin: checkin's answer (server/room-economy.ts); the fields beside `reason` depend on it. */
+/** !daily: checkin's answer (server/room-economy.ts); the fields beside `reason` depend on it. */
 export type CheckinReply = {
   reason: string;
   streak?: number;

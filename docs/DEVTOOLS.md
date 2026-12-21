@@ -63,7 +63,7 @@ node scripts/devtools.ts seed --bots 2
 node scripts/devtools.ts duel a b
 node scripts/devtools.ts state
 node scripts/devtools.ts live on
-node scripts/devtools.ts say a "!checkin"
+node scripts/devtools.ts say a "!daily"
 node scripts/devtools.ts say a "!wallet"
 node scripts/devtools.ts say a "!pay @testbot_b 10"
 node scripts/devtools.ts gift a 300
@@ -82,7 +82,7 @@ node scripts/devtools.ts clean
   `say` take no `--via` flag. `say` prints the bot's reply lines.
 - `--mod` (last on the line) gives the line a mod badge, for `!drop`, `!fray on|off|debug`, `!resetpair` and `!charac`.
 - `clean` removes the bots' viewer sprites, then the bots from the arena, and deletes their profiles and ranks.
-- `live on` makes `!checkin` see a live stream with a new stream id, so each `live on` is the next
+- `live on` makes `!daily` see a live stream with a new stream id, so each `live on` is the next
   stream for streaks (`--stream <id>` reuses one). `!pay` needs it too. `live off` answers "not live", and `live real`
   goes back to asking Twitch. Only the test Worker reads this, because only it has the token.
 - `buy <bot> <pet|hat|recolor|petcolor|accessory|trail|effect|taunt|title> <id>` (or `buy <bot> slot`)
@@ -113,7 +113,7 @@ viewer upload or a mod approval, which the token can't do. It calls `POST /api/d
 ## Fake chat
 
 The room reads a fake line as the PixFray bot reads chat, so every chat command answers: duels, `!wallet`,
-`!give`, `!pet`, `!checkin`, `!fray` (and `on`, `off`, `debug`), `!loot` (and its typos), `!drop`,
+`!give`, `!pet`, `!daily`, `!fray` (and `on`, `off`, `debug`), `!loot` (and its typos), `!drop`,
 `!resetpair`, `!charac`, the hidden aliases and the channel's custom commands. Each line runs once, through one path.
 
 - A room with no chat subscription gets a local one (`local-dev-…`) on its first fake line. The room never treats

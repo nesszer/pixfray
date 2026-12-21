@@ -161,7 +161,7 @@ async function duel() {
   console.log(`${b.username}: !accept\n  -> ${await say(b, "!accept")}`);
 }
 
-// Pretend live state for !checkin: on (a new stream id each time unless --stream), off, or real (ask Twitch).
+// Pretend live state for !daily: on (a new stream id each time unless --stream), off, or real (ask Twitch).
 async function live() {
   const mode = args[0] || "on";
   if (!["on", "off", "real"].includes(mode)) fail("usage: live on|off|real [--stream id]");
@@ -221,7 +221,7 @@ Bots on the test site
   say <bot> <line> [--mod]    one fake chat line as a bot, answered with the bot's reply (never posted to Twitch),
                               e.g. say a "!fight @testbot_b", say c "!drop" --mod (--mod last: a mod badge)
   state                       players and open duels
-  live on|off|real [--stream id]  pretend the channel is live for !checkin and !pay (real = ask Twitch)
+  live on|off|real [--stream id]  pretend the channel is live for !daily and !pay (real = ask Twitch)
   buy <bot> <kind> [id]       the bot buys with its dollars: pet|hat|recolor|petcolor|accessory|trail|effect|taunt|title <id>, or slot
   equip <bot> <pet|none|-> [field=id ...]
                               the bot brings a pet it owns (- keeps it) and wears cosmetics it owns, e.g.

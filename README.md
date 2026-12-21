@@ -30,7 +30,7 @@ Step-by-step guide: [docs/STREAMER_SETUP.md](docs/STREAMER_SETUP.md).
 | `!accept` / `!decline` | Accept or refuse a challenge |
 | `!rematch` | Challenge your last opponent again |
 | `!elo` / `!ranks` | Your rank, and the top fighters |
-| `!checkin` | Once per stream: earn an upgrade point |
+| `!daily` | Once per live stream: earn an upgrade point (`!checkin` still works with a rename hint) |
 | `!wallet` / `!pay @name 10` | Your PixFray dollars, and sending some |
 | `!look` / `!pet` / `!fray` | Your fighter's page, its pet, how to join |
 

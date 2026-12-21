@@ -72,8 +72,10 @@ The duel is rolled at once, the moment the challenge is accepted.
   10-point build (guard 9) wins 69% against a fresh fighter at margin 10, 63% at 6, 58% at 4 and 50%
   at 0 (73%, 64%, 59% and 50% before the spread). A guard-heavy fighter on a run can win about 56% of
   the next duel against a stronger build trimmed to 0 (58% before the spread).
-- `!checkin`, once per live stream, adds a point too, with streak bonuses: +1 at 3, 7, 14 and 30
-  streams, +2 at 60, +3 at 100, +5 at 200 and +10 at 365.
+- `!daily`, once per live stream (not per calendar day), adds a point too, with streak bonuses: +1 at 3, 7, 14 and 30
+  streams, +2 at 60, +3 at 100, +5 at 200 and +10 at 365. `!checkin` still runs it once and prefixes
+  the normal reply with "!checkin is now !daily."; using both words never gives a second reward.
+  An existing saved custom `!checkin` command still wins; mods can't save a new one with that name.
 - `!changelog` names the newest PixFray release and links to the changelog page.
 - `!pet` shows a fighter's pet. `!stats` (or `!stats @name`) shows the upgrade levels that count, unspent points and the pet's boost.
 - A legendary pet gives +1 to 4 different stats, rolled at random when you buy it. You can reroll them

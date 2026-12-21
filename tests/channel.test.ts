@@ -814,7 +814,7 @@ test("bot !ranks, !elo, !fray and !look work even while duels are paused", async
   const r = await benchRoom();
   const alice = (action: string, target = "") => r.reply("u1", "alice", action, target);
   // Nothing follows the link: Twitch would take it into the link.
-  const helpLine = `PixFray duels: !fight @name, they answer !accept. Again? !rematch. Also: !checkin !wallet !ranks !look. Gear up at ${SITE}`;
+  const helpLine = `PixFray duels: !fight @name, they answer !accept. Again? !rematch. Also: !daily !wallet !ranks !look. Gear up at ${SITE}`;
   assert.equal(await alice("help"), helpLine);
   assert.equal(await alice("top"), `The arena has no champions yet! Gear up at ${SITE} and win a duel.`);
   assert.equal(await alice("elo"), noFighter("alice"));
@@ -830,7 +830,198 @@ test("bot !ranks, !elo, !fray and !look work even while duels are paused", async
   assert.equal((await r.logs("command"))[0].context.reason, "elo_not_found");
 });
 
-test("!checkin: once per stream while live, streaks with one free miss a week, milestone bonus; points survive a rank reset", async () => {
+test("!daily and !checkin share exactly one SQL award per live stream in both orders", async () => {
+  const hint = "!checkin is now !daily. ";
+  for (const words of [
+    ["!checkin", "!daily"],
+    ["!DAILY", "!CHECKIN"],
+  ]) {
+    const r = await benchRoom(DEV, { quick: true });
+    await r.saveAll("alice");
+    await r.cfg({ enabled: false });
+    await r.devLive(true, "s1");
+    const reward = `@alice checked in! +1 point, 1 point to spend at ${SITE}#upgrades`;
+    const claimed = "@alice, you already checked in this stream (1-stream streak). Come back next stream!";
+    for (const [i, word] of words.entries()) {
+      const out = await r.say("u1", "alice", word);
+      const reply = (word.toLowerCase() === "!checkin" ? hint : "") + (i === 0 ? reward : claimed);
+      assert.deepEqual(out.replies, [reply], word);
+      assert.equal(out.reply, reply);
+      assert.deepEqual(r.sql("SELECT bonus_points, checkins, streak, last_stream FROM profiles"), [
+        { bonus_points: 1, checkins: 1, streak: 1, last_stream: "dev-s1" },
+      ]);
+    }
+    assert.deepEqual(
+      (await r.logs("command")).slice(0, 2).map((x) => x.context.reason),
+      ["already_checked_in", "checked_in"],
+    );
+  }
+});
+
+test("!checkin prefixes missing-fighter and offline replies; !daily stays clean", async () => {
+  const r = await benchRoom(DEV, { quick: true });
+  const hint = "!checkin is now !daily. ";
+  assert.equal(await r.line("u1", "alice", "!checkin"), hint + noFighter("alice"));
+  assert.equal(await r.line("u1", "alice", "!daily"), noFighter("alice"));
+  await r.saveAll("alice");
+  await r.devLive(false);
+  const offline = "Check-ins open while nesszerra is live. See you next stream!";
+  assert.equal(await r.line("u1", "alice", "!checkin"), hint + offline);
+  assert.equal(await r.line("u1", "alice", "!daily"), offline);
+  assert.equal(r.sql("SELECT checkins FROM profiles")[0].checkins, 0);
+});
+
+test("!checkin prefixes the Twitch failure reply without awarding points", async (t) => {
+  const fake = helixRoom(t, true);
+  const r = fake.r;
+  assert.ok(r instanceof BotRoom);
+  await r.connectChat("sub-bot");
+  await r.saveAll("alice");
+  fake.helix = () => new Response("down", { status: 503 });
+  const error = "Couldn't reach Twitch to check the stream. Try again in a minute!";
+  assert.equal(await r.line("u1", "alice", "!checkin"), "!checkin is now !daily. " + error);
+  assert.equal(await r.line("u1", "alice", "!daily"), error);
+  assert.deepEqual(r.sql("SELECT bonus_points, checkins FROM profiles"), [{ bonus_points: 0, checkins: 0 }]);
+});
+
+test("saved custom !checkin still wins, but both daily words reject new custom saves", async () => {
+  const r = await benchRoom(DEV, { quick: true });
+  await r.saveAll("alice");
+  await r.devLive(true, "s1");
+  r.sql(
+    "INSERT INTO bot_commands (name, reply, updated_at, updated_by) VALUES (?, ?, ?, ?)",
+    "!checkin",
+    "custom check-in ${count visits}",
+    1,
+    "mod",
+  );
+  const row = r.sql("SELECT * FROM bot_commands");
+  assert.equal(await r.line("u1", "alice", "!checkin"), "custom check-in 1");
+  assert.deepEqual(r.sql("SELECT * FROM bot_commands"), row);
+  assert.equal(r.sql("SELECT value FROM bot_counters WHERE name = 'visits'")[0].value, 1);
+  assert.equal(r.sql("SELECT checkins FROM profiles")[0].checkins, 0);
+  for (const name of ["!checkin", "!daily"]) {
+    assert.equal((await r.admin("saveCommand", { name, reply: "new reply" }, OWNER)).body.error, "command_name_taken");
+  }
+  assert.match(await r.line("u1", "alice", "!daily"), /^@alice checked in!/);
+  assert.equal(r.sql("SELECT checkins FROM profiles")[0].checkins, 1);
+  assert.equal(
+    (await r.admin("saveCommand", { name: "!visit", oldName: "!checkin", reply: row[0].reply }, OWNER)).body.ok,
+    true,
+  );
+  assert.equal(await r.line("u1", "alice", "!visit"), "custom check-in 2");
+  assert.match(await r.line("u1", "alice", "!checkin"), /^!checkin is now !daily\. @alice, you already checked in/);
+});
+
+test("fake chat preserves a saved custom !checkin without granting a daily reward", async () => {
+  const r = room(DEV, { quick: true });
+  await r.saveAll("alice");
+  await r.devLive(true, "s1");
+  r.sql(
+    "INSERT INTO bot_commands (name, reply, updated_at, updated_by) VALUES (?, ?, ?, ?)",
+    "!checkin",
+    "custom check-in",
+    1,
+    "mod",
+  );
+  const out = (await r.devChat("u1", "alice", "!CHECKIN")).body;
+  assert.deepEqual(out.replies, ["custom check-in"]);
+  assert.equal(r.sql("SELECT checkins FROM profiles")[0].checkins, 0);
+  const daily = (await r.devChat("u1", "alice", "!daily")).body;
+  assert.equal(daily.reason, "checked_in");
+  assert.match(daily.reply, /^@alice checked in!/);
+  assert.equal(r.sql("SELECT checkins FROM profiles")[0].checkins, 1);
+});
+
+test("fake chat accepts both daily words, preserves reward JSON and offline test mode", async () => {
+  for (const words of [
+    ["!checkin", "!daily"],
+    ["!DAILY", "!CHECKIN"],
+  ]) {
+    const r = room(DEV, { quick: true });
+    const hint = "!checkin is now !daily. ";
+    assert.equal((await r.devChat("u1", "alice", "!checkin")).body.reason, "no_fighter");
+    await r.saveAll("alice");
+    await r.devLive(false);
+    for (const word of words) {
+      const out = (await r.devChat("u1", "alice", word)).body;
+      assert.deepEqual(out, {
+        reason: "not_live",
+        reply:
+          (word.toLowerCase() === "!checkin" ? hint : "") +
+          "Check-ins open while nesszerra is live. See you next stream!",
+      });
+    }
+    await r.post("/checkin-test", { on: true, by: "Mod" });
+    for (const word of words) {
+      const out = (await r.devChat("u1", "alice", word)).body;
+      const prefix = word.toLowerCase() === "!checkin" ? hint : "";
+      assert.equal(out.reason, "checked_in");
+      assert.deepEqual([out.test, out.points, out.streak, out.total, out.unspent], [true, 1, 1, 1, 1]);
+      assert.equal(out.reply, prefix + "[Test, not saved] @alice would check in! +1 point, 1 point to spend.");
+      assert.equal(r.sql("SELECT checkins FROM profiles")[0].checkins, 0);
+      assert.equal(r.sql("SELECT COUNT(*) AS n FROM streams")[0].n, 0);
+    }
+    await r.devLive(true, "s1");
+    for (const [i, word] of words.entries()) {
+      const out = (await r.devChat("u1", "alice", word)).body;
+      const prefix = word.toLowerCase() === "!checkin" ? hint : "";
+      assert.equal(out.reason, i === 0 ? "checked_in" : "already_checked_in");
+      assert.equal(out.streak, 1);
+      if (i === 0) {
+        assert.deepEqual([out.points, out.milestone, out.freeMiss, out.total, out.unspent], [1, false, false, 1, 1]);
+        assert.equal(out.reply, prefix + "@alice checked in! +1 point, 1 point to spend.");
+      } else
+        assert.equal(
+          out.reply,
+          prefix + "@alice, you already checked in this stream (1-stream streak). Come back next stream!",
+        );
+      assert.deepEqual(r.sql("SELECT bonus_points, checkins, streak FROM profiles"), [
+        { bonus_points: 1, checkins: 1, streak: 1 },
+      ]);
+    }
+  }
+});
+
+test("daily words obey subscription, bot-off and the ordinary reply budget", async () => {
+  const r = await benchRoom(DEV, { quick: true });
+  await r.saveAll("alice");
+  await r.devLive(true, "s1");
+  for (const word of ["!daily", "!checkin"]) {
+    assert.equal((await r.say("u1", "alice", word, { sub: "old-sub" })).reason, "unknown_subscription");
+  }
+  await r.cfg({ botEnabled: false });
+  for (const word of ["!daily", "!checkin"]) {
+    assert.equal((await r.say("u1", "alice", word)).reason, "bot_off");
+  }
+  assert.equal(r.sql("SELECT checkins FROM profiles")[0].checkins, 0);
+  await r.cfg({ botEnabled: true });
+  for (let i = 0; i < 13; i++) await r.line("u2", "bob", "!daily");
+  const out = await r.say("u1", "alice", "!checkin");
+  assert.equal(out.replies.length, 1);
+  assert.match(out.reply, /^!checkin is now !daily\. @alice checked in!/);
+  assert.equal((await r.say("u1", "alice", "!daily")).reason, "reply_limit");
+  assert.equal(must(r.botReplies).length, 14);
+  assert.equal(r.sql("SELECT checkins FROM profiles")[0].checkins, 1);
+});
+
+test("long legacy daily reward keeps its hint and final link below 480 characters", async () => {
+  const r = await benchRoom(DEV, { quick: true });
+  await r.saveAll("alice", "bob");
+  await r.devLive(true, "s1");
+  await r.line("u1", "alice", "!daily");
+  r.sql("UPDATE profiles SET streak = 364, bonus_points = 999989 WHERE user_id = 'u1'");
+  await r.devLive(true, "s2");
+  await r.line("u2", "bob", "!daily");
+  await r.devLive(true, "s3");
+  const name = "a".repeat(25);
+  const out = await r.say("u1", name, "!checkin");
+  const reply = `!checkin is now !daily. @${name} checked in, 365 streams in a row! +11 points with a streak bonus (free miss used), 1000000 points to spend at ${SITE}#upgrades`;
+  assert.deepEqual(out.replies, [reply]);
+  assert.ok(reply.length <= 480, `${reply.length} characters`);
+});
+
+test("!daily: once per stream while live, streaks with one free miss a week, milestone bonus; points survive a rank reset", async () => {
   const r = await benchRoom(DEV, { quick: true });
   const say = (id: string, login: string) => r.reply(id, login, "checkin");
   assert.equal(await say("u1", "alice"), noFighter("alice"));
@@ -1739,7 +1930,7 @@ test("chat bot reminder: off by default; on, it posts the !fray line as the bot 
   assert.equal(tw.sent.length, 1);
   assert.deepEqual([tw.sent[0].broadcaster_id, tw.sent[0].sender_id], ["owner1", "u9"]);
   const reminder =
-    /^PixFray duels: !fight @name, they answer !accept\. Again\? !rematch\. Also: !checkin !wallet !ranks !look\. Gear up at https:\/\/staging\.example\/\?channel=nesszerra$/;
+    /^PixFray duels: !fight @name, they answer !accept\. Again\? !rematch\. Also: !daily !wallet !ranks !look\. Gear up at https:\/\/staging\.example\/\?channel=nesszerra$/;
   assert.match(tw.sent[0].message, reminder);
   await r.postReminder("nesszerra", due + 30 * 60000 + 1000);
   assert.equal(tw.sent.length, 1, "not again until the next interval");
@@ -2755,7 +2946,7 @@ test("debug bot: !fray e2e plays every command once against the asker and posts 
   assert.match(run.replies[0], /^PixFray e2e, pixbot vs alice: 19 of 19 steps passed\.$/);
   const detail = run.replies.slice(1).join(" · ");
   assert.doesNotMatch(detail, /FAIL/);
-  assert.match(detail, /checkin ok \(not_live\)/);
+  assert.match(detail, /daily ok \(not_live\)/);
   assert.match(detail, /accept by alice ok \(quick_duel\)/);
   assert.ok(run.replies.every((line: string) => line.length <= 480));
   const open = r.state().duels.filter((d) => d.status === "pending" || d.status === "active");
