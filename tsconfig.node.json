@@ -26,6 +26,7 @@
     "tests/atlas.test.ts",
     "tests/cosmetics.test.ts",
     "tests/spritify.test.ts",
+    "tests/rig.test.ts",
     "tests/sprite-slice.test.ts",
     "tests/e2e-local.ts",
     "tests/smoke.ts",
