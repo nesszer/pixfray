@@ -13,6 +13,8 @@
 //   GET    /api/sprites/:channel         -> {pending:[Row], live:[Row], limits}
 //   GET    /api/sprites/:channel/:id     -> that sprite's PNG, waiting or approved
 //   POST   /api/sprites/:channel/:id     {action:"approve"|"reject"|"remove"} -> {ok, id, status}
+// Test site only (DEV_TOOLS_TOKEN, server/worker.ts devtoolsRoute): seedDevSprite and removeDevSprites give a devtools
+// bot (testbot_a to testbot_d) an approved sprite through the same checks and approval, for visual tests.
 // Approved PNGs are public at /api/assets/:channel/:id (server/uploads.ts forwards v- ids to the room).
 import { readPng, slugId } from "./uploads.ts";
 import { siteAiLimit } from "./ratelimit.ts";
@@ -29,7 +31,7 @@ import {
 import type { PngSize } from "./uploads.ts";
 import type { OrRefusal, PetsContext } from "./pets.ts";
 import type { Env } from "./env.ts";
-import type { SpriteAction, SpriteSubmit } from "./parse.ts";
+import type { JsonObject, SpriteAction, SpriteSubmit } from "./parse.ts";
 
 /** A refused image or sprite: the HTTP status and the reason the page shows. */
 export type SpriteRefusal = {
@@ -96,7 +98,15 @@ export const AI_PROMPT =
   "Redraw the main subject of image 0 as a single full-body 16-bit pixel art game character sprite, " +
   "facing right, standing, chunky pixels, bold dark outline, limited color palette, centered, plain flat white background, " +
   "no text, no shadow, no scenery.";
-const BODY_LIMIT = Math.ceil(SPRITE_LIMITS.maxBytes / 3) * 4 + 2_000;
+/** A sprite submission's body limit: the base64 of a 64 KB PNG plus the other fields. */
+export const BODY_LIMIT = Math.ceil(SPRITE_LIMITS.maxBytes / 3) * 4 + 2_000;
+/**
+ * Test site only (POST /api/devtools/:channel/sprite): the devtools bot fighters that may own a seeded sprite, logins
+ * testbot_a to testbot_d with ids testbot:a to testbot:d (scripts/devtools.ts). Twitch ids are numeric, so no real
+ * viewer can match.
+ */
+export const DEV_SPRITE_BOT = /^testbot_([a-d])$/;
+const DEV_SPRITE_BOT_ID = /^testbot:[a-d]$/;
 const AI_BODY_LIMIT = Math.ceil(SPRITE_LIMITS.aiMaxBytes / 3) * 4 + 2_000;
 const JPEG = [0xff, 0xd8, 0xff];
 const LABEL_ERROR = `Name your sprite (1-${SPRITE_LIMITS.maxLabel} characters)`;
@@ -416,6 +426,76 @@ export function reviewSprite(
   return { ok: true, status: "removed", row: shape(row), worn: false };
 }
 
+type SpriteOwner = { userId: string; username: string; displayName: string };
+// A checked sprite as a waiting row (the viewer's send, and the test site's seed before it approves it).
+function insertPending(sql: SqlStorage, id: string, who: SpriteOwner, sprite: SpriteUpload, now: number): void {
+  sql.exec(
+    "INSERT INTO viewer_sprites (id, user_id, username, display_name, label, status, png, bytes, width, height, ai, created_at) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)",
+    id,
+    who.userId,
+    who.username,
+    who.displayName,
+    sprite.label,
+    sprite.bytes,
+    sprite.bytes.byteLength,
+    sprite.width,
+    sprite.height,
+    sprite.ai ? 1 : 0,
+    now,
+  );
+}
+
+// Test site only (the room's POST /dev-sprite, DEV_TOOLS_TOKEN): a devtools bot's sprite, checked by validateSprite as
+// a viewer's send is, stored as a waiting row and approved by reviewSprite as a mod's approval is, so it lands live, in
+// the catalog with the bot as owner, and on the bot's saved fighter. It replaces the bot's waiting sprite; the daily
+// send limit and the waiting-list cap don't apply (it never waits), the 300 approved per channel does.
+export function seedDevSprite(
+  room: { ctx: DurableObjectState },
+  hooks: SpriteHooks,
+  { body, channel, now }: { body: JsonObject; channel: string; now: number },
+): Response {
+  const input = parseRoomSpriteSubmit(body);
+  if (!input.ok) return fail(400, input.error, submitError(input.error));
+  const { userId, username } = input.value;
+  if (!DEV_SPRITE_BOT_ID.test(userId) || DEV_SPRITE_BOT.exec(username)?.[1] !== userId.slice(8))
+    return fail(400, "not_a_bot", "Only the devtools bots testbot_a to testbot_d may own a seeded sprite");
+  const sprite = validateSprite({ label: input.value.label, image: input.value.image });
+  if (sprite.reason) return fail(sprite.status, sprite.reason, sprite.error);
+  const sql = room.ctx.storage.sql,
+    id = slugId("v-", sprite.label, "sprite");
+  room.ctx.storage.transactionSync(() => {
+    sql.exec("DELETE FROM viewer_sprites WHERE user_id = ? AND status IN ('pending', 'rejected')", userId);
+    insertPending(sql, id, { userId, username, displayName: username }, sprite, now);
+  });
+  const out = reviewSprite(room, hooks, { id, action: "approve", actor: "devtools" }, now);
+  if (!out.ok) {
+    sql.exec("DELETE FROM viewer_sprites WHERE id = ?", id);
+    return fail(out.status, out.reason, out.error);
+  }
+  return json({ ok: true, id, status: out.status, worn: out.worn, url: `/api/assets/${channel}/${id}` }, 201);
+}
+
+// Test site only (the room's DELETE /dev-sprite?userId=testbot:x): every sprite a devtools bot owns. An approved one is
+// removed as a mod's remove is (fighters wearing it go back to the default character); a waiting or rejected one is
+// dropped. Answers the ids removed, [] when the bot had none.
+export function removeDevSprites(room: { ctx: DurableObjectState }, hooks: SpriteHooks, userId: string): Response {
+  if (!DEV_SPRITE_BOT_ID.test(userId))
+    return fail(400, "not_a_bot", "Only the devtools bots testbot_a to testbot_d own seeded sprites");
+  const sql = room.ctx.storage.sql,
+    removed: string[] = [];
+  const rows = sql.exec<{ id: string; status: string }>(
+    "SELECT id, status FROM viewer_sprites WHERE user_id = ? ORDER BY created_at, id",
+    userId,
+  );
+  for (const row of rows.toArray()) {
+    if (row.status === "live")
+      reviewSprite(room, hooks, { id: row.id, action: "remove", actor: "devtools" }, Date.now());
+    else sql.exec("DELETE FROM viewer_sprites WHERE id = ?", row.id);
+    removed.push(row.id);
+  }
+  return json({ ok: true, userId, removed });
+}
+
 // The newest sprite of a viewer (by Twitch login, as stored) in one status, for !charac.
 export function spriteOfLogin(room: { ctx: DurableObjectState }, login: string, status: "pending" | "live"): string {
   const query =
@@ -501,20 +581,7 @@ export async function handleRoomSprites(
       sql.exec("DELETE FROM viewer_sprites WHERE user_id = ? AND status IN ('pending', 'rejected')", userId);
       if (count(sql, "SELECT COUNT(*) AS n FROM viewer_sprites WHERE status = 'pending'") >= SPRITE_LIMITS.maxPending)
         return fail(409, "queue_full", "The mods have a full review list right now. Try again later.");
-      sql.exec(
-        "INSERT INTO viewer_sprites (id, user_id, username, display_name, label, status, png, bytes, width, height, ai, created_at) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)",
-        id,
-        userId,
-        username,
-        displayName,
-        sprite.label,
-        sprite.bytes,
-        sprite.bytes.byteLength,
-        sprite.width,
-        sprite.height,
-        sprite.ai ? 1 : 0,
-        now,
-      );
+      insertPending(sql, id, { userId, username, displayName }, sprite, now);
       const bump =
         "INSERT INTO sprite_usage (user_id, day, submits) VALUES (?, ?, 1) ON CONFLICT(user_id, day) DO UPDATE SET submits = submits + 1";
       sql.exec(bump, userId, day);

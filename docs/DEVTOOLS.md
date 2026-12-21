@@ -12,7 +12,7 @@ below); a check that needs real Twitch chat is typed by hand.
   (`cloudflare.config.ts`). The production Worker has no such binding, so no token can match there.
   `tests/worker.test.ts` checks both configs and the token gates below; `tests/dev-api.test.ts` covers `/api/dev/*`.
 - A request with `Authorization: Bearer <token>` acts as the owner for `/api/dev/*` and
-  `/api/admin/*`, and is the only way into `/api/devtools/<channel>/(profile|chat|live|shop|style|export)`. A wrong or short
+  `/api/admin/*`, and is the only way into `/api/devtools/<channel>/(profile|chat|live|shop|style|sprite|export)`. A wrong or short
   token gets 401; an owner session without the token gets 404 from `/api/devtools`.
 - One more route takes the token as the owner because something uses it that way (server/worker.ts
   `DEV_OWNER_PATHS`): `/api/assets/<channel>`, where tests/upload-workerd.ts uploads 25 characters in bulk, past the
@@ -20,7 +20,8 @@ below); a check that needs real Twitch chat is typed by hand.
   `DELETE` (`DEV_TOKEN_ALLOWED`), and any other method gets 403 `dev_token_not_allowed`. On every other route the
   token signs nobody in: the owner's sentry view (`/api/sentry`), viewer sprite uploads (`/api/sprite`), sprite review
   and approval (`/api/sprites`), `/api/profile` and `/api/shop` answer it 401, and `/api/session` shows no user. Bots get their
-  profiles through `/api/devtools/<channel>/profile` instead.
+  profiles through `/api/devtools/<channel>/profile` instead, and their viewer sprites through
+  `/api/devtools/<channel>/sprite` (Viewer sprites for bots, below).
 - On `/api/dev/*` and `/api/admin/*` the token may do only what the scripts that send it use (server/developer.ts
   `DEV_TOKEN_ALLOWED`); everything else gets 403 `dev_token_not_allowed`, before any room or GitHub call:
 
@@ -72,13 +73,15 @@ node scripts/devtools.ts equip a fox
 node scripts/devtools.ts say a "!pet"
 node scripts/devtools.ts say c "!drop" --mod
 node scripts/devtools.ts say a "!loot"
+node scripts/devtools.ts sprite a knight.png Knight
+node scripts/devtools.ts sprite a remove
 node scripts/devtools.ts clean
 ```
 
 - Chat lines always go through the test site's fake chat route (`POST /api/devtools/<channel>/chat`). `duel` and
   `say` take no `--via` flag. `say` prints the bot's reply lines.
 - `--mod` (last on the line) gives the line a mod badge, for `!drop`, `!fray on|off|debug`, `!resetpair` and `!charac`.
-- `clean` removes the bots from the arena and deletes their profiles and ranks.
+- `clean` removes the bots' viewer sprites, then the bots from the arena, and deletes their profiles and ranks.
 - `live on` makes `!checkin` see a live stream with a new stream id, so each `live on` is the next
   stream for streaks (`--stream <id>` reuses one). `!pay` needs it too. `live off` answers "not live", and `live real`
   goes back to asking Twitch. Only the test Worker reads this, because only it has the token.
@@ -88,6 +91,24 @@ node scripts/devtools.ts clean
   brings a pet the bot owns (`-` keeps the current one) and takes `field=id` pairs for cosmetics it owns
   (`recolor`, `petColor`, `accessory`, `trail`, `winEffect`, `taunt`, `title`, `build`). It keeps the
   character, color and hat.
+
+## Viewer sprites for bots
+
+`sprite <bot> <file.png> [label]` gives a bot a real approved viewer sprite, so visual tests cover the viewer sprite
+path (catalog entry with `owner`, the public PNG at `/api/assets/<channel>/<id>`, the fighter wearing it) without a
+viewer upload or a mod approval, which the token can't do. It calls `POST /api/devtools/<channel>/sprite` with
+`{login, label, image}`:
+
+- Only `testbot_a` … `testbot_d` may own one (ids `testbot:a` …); any other login gets 400 `not_a_bot`, in the
+  Worker and again in the room. A real viewer never owns a seeded sprite.
+- The image gets the same checks as a viewer's send (`validateSprite`, `SPRITE_LIMITS`): a PNG at most 128 by 128 px
+  and 64 KB, a label of 1-24 characters. It is stored as a waiting row and approved by `reviewSprite`, the same step as
+  a mod's approval (`reviewed_by` is `devtools`), so it replaces the bot's earlier sprite and a bot with a saved
+  fighter wears it at once. The daily send limit and the 40-waiting cap don't apply; the 300-approved cap does.
+- `sprite <bot> remove` (`DELETE /api/devtools/<channel>/sprite` with `{login}`) removes every sprite the bot owns,
+  as a mod's remove does: fighters wearing it go back to the default character. `clean` runs it for every bot.
+- The room route behind it (`/dev-sprite`) exists only on a Worker with `DEV_TOOLS_TOKEN`, so production has neither
+  half.
 
 ## Fake chat
 

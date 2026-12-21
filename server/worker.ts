@@ -22,7 +22,7 @@ import { BackupWorkflow, startBackupFlow } from "./backup-workflow.ts";
 import { buildInfo } from "./build.ts";
 import { handleUploads } from "./uploads.ts";
 import { handlePets } from "./pets.ts";
-import { handleSprites } from "./sprites.ts";
+import { BODY_LIMIT as SPRITE_BODY_LIMIT, DEV_SPRITE_BOT, handleSprites, validateSprite } from "./sprites.ts";
 import {
   createReward,
   deleteReward,
@@ -58,6 +58,7 @@ import {
   parseProfileSave,
   parseSentrySettingsAction,
   parseShopBuy,
+  parseSpriteSubmit,
 } from "./parse.ts";
 import { siteOrigin, channelPageRedirect, isPage } from "./hosts.ts";
 import { sentryChannels } from "./sentry.ts";
@@ -66,7 +67,7 @@ import type { SentryCommand } from "./eventsub.ts";
 import { secure, PAGE_CSP, START_CSP, API_CSP } from "./security.ts";
 import { writeLimit } from "./ratelimit.ts";
 import { EDGE_TTL, edgeCached, restampState } from "./edge-cache.ts";
-import { bodyJson, httpError, json, postJson } from "./http.ts";
+import { bodyJson, bodyOr, httpError, json, postJson, refuse } from "./http.ts";
 import type { Env } from "./env.ts";
 import type { Access, TwitchUser } from "./auth.ts";
 import type { ChatStatus } from "./game.ts";
@@ -390,7 +391,7 @@ async function sentryRoute(
 // room repeats the DEV_TOOLS_TOKEN check.
 async function devtoolsRoute(request: Request, env: Env, path: string, dev: boolean): Promise<Response> {
   // both groups are required in the pattern, so a match has them
-  const m = /^\/api\/devtools\/([a-z0-9_]{1,25})\/(profile|chat|live|shop|style|export)$/.exec(path) as
+  const m = /^\/api\/devtools\/([a-z0-9_]{1,25})\/(profile|chat|live|shop|style|sprite|export)$/.exec(path) as
     | (RegExpExecArray & [string, string, string])
     | null;
   if (!dev || !m) return json({ error: "Not found" }, 404);
@@ -409,6 +410,7 @@ async function devtoolsRoute(request: Request, env: Env, path: string, dev: bool
     ]);
     return json({ channel, at: Date.now(), tables: await r.json(), auth: { broadcaster, modsconnected } });
   }
+  if (action === "sprite") return devSprite(request, env, channel);
   if (request.method !== "POST") return json({ error: "Use POST" }, 405);
   const data = await bodyJson(request, 4000);
   // {live:true} starts a pretend stream for !checkin (a new stream id each time), {live:false} ends it, {live:null} asks Twitch again.
@@ -457,6 +459,28 @@ async function devtoolsRoute(request: Request, env: Env, path: string, dev: bool
   if (!text.trim()) return json({ error: "text required" }, 400);
   if (data.mod !== undefined && typeof data.mod !== "boolean") return json({ error: "mod: true or false" }, 400);
   return room("/dev-chat", { userId, username, displayName, text, mod: data.mod === true });
+}
+// A devtools bot's approved viewer sprite (devtoolsRoute, so the dev token and an open channel are already checked).
+// POST {login:"testbot_a", label, image:"<base64 PNG>"} goes through validateSprite and the room's approval
+// (seedDevSprite) -> 201 {ok, id, status:"live", worn, url}; DELETE {login} removes every sprite that bot owns ->
+// {ok, userId, removed:[id]}. Only testbot_a to testbot_d may own one (DEV_SPRITE_BOT), never a real viewer.
+async function devSprite(request: Request, env: Env, channel: string): Promise<Response> {
+  if (request.method !== "POST" && request.method !== "DELETE") return json({ error: "Use POST or DELETE" }, 405);
+  const limit = request.method === "POST" ? SPRITE_BODY_LIMIT : 1000;
+  const body = await bodyOr(bodyJson(request, limit), ["image_too_large", "The sprite is larger than 64 KB"]);
+  if (body instanceof Response) return body;
+  const letter = typeof body.login === "string" ? DEV_SPRITE_BOT.exec(body.login.toLowerCase())?.[1] : undefined;
+  if (!letter) return refuse(400, "not_a_bot", "login: a devtools bot, testbot_a to testbot_d");
+  const userId = "testbot:" + letter,
+    username = "testbot_" + letter;
+  if (request.method === "DELETE")
+    return roomFetch(null, env, channel, "/dev-sprite?userId=" + encodeURIComponent(userId), { method: "DELETE" });
+  const input = parseSpriteSubmit({ label: body.label, image: body.image });
+  if (!input.ok) return refuse(400, input.error, "Send {login, label, image}");
+  const checked = validateSprite(input.value);
+  if (checked.reason) return refuse(checked.status, checked.reason, checked.error);
+  const sprite = { userId, username, displayName: username, label: checked.label, image: input.value.image };
+  return roomFetch(null, env, channel, "/dev-sprite", postJson(sprite));
 }
 async function staticCatalog(env: Env, url: URL): Promise<CatalogEntry[]> {
   const r = await env.ASSETS.fetch(new Request(url.origin + "/assets/characters.json"));

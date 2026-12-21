@@ -52,12 +52,12 @@ const productionHosts = Object.keys(siteConfig.channelDomains.production || {}).
 if ([siteConfig.origins.production, ...productionHosts].includes(BASE))
   fail("refusing to run against production; devtools are test-site only");
 
-// ---- test site API (dev token): a GET, or a POST when there is a body ----
-async function site<T = unknown>(pathname: string, body?: unknown): Promise<T> {
+// ---- test site API (dev token): a GET, or a POST when there is a body (DELETE when asked) ----
+async function site<T = unknown>(pathname: string, body?: unknown, verb?: "DELETE"): Promise<T> {
   const token = secrets().DEV_TOOLS_TOKEN;
   if (!token) fail(`DEV_TOOLS_TOKEN not found in ${path.basename(SECRETS)} or the environment`);
   const post = body !== undefined,
-    method = post ? "POST" : "GET";
+    method = verb || (post ? "POST" : "GET");
   const res = await fetch(BASE + pathname, {
     method,
     headers: { Authorization: "Bearer " + token, ...(post ? { "Content-Type": "application/json" } : {}) },
@@ -123,9 +123,35 @@ async function seed() {
 
 async function clean() {
   const bots = (await state()).players.map((p) => String(p.userId)).filter((id) => id.startsWith("testbot:"));
+  // Seeded viewer sprites first (the room puts a fighter wearing one back on the default character), then the bots.
+  for (const letter of BOT_LETTERS.split(""))
+    await site(`/api/devtools/${CHANNEL}/sprite`, { login: bot(letter).username }, "DELETE");
   for (const userId of new Set([...bots, ...BOT_LETTERS.split("").map((l) => bot(l).userId)]))
     await admin({ action: "removePlayer", userId });
-  console.log("removed test bots and their profiles from " + CHANNEL);
+  console.log("removed test bots, their profiles and their viewer sprites from " + CHANNEL);
+}
+
+// A real approved viewer sprite owned by a bot (a PNG at most 128x128 px and 64 KB), or `remove` to take it away.
+async function sprite() {
+  const b = botByName(args[0]),
+    file = args[1];
+  if (!file) fail("usage: sprite <bot> <file.png> [label] | sprite <bot> remove");
+  if (file === "remove") {
+    const r = await site<{ removed: string[] }>(`/api/devtools/${CHANNEL}/sprite`, { login: b.username }, "DELETE");
+    console.log(`${b.username}: removed ${r.removed.length ? r.removed.join(", ") : "nothing"}`);
+    return;
+  }
+  const image = Buffer.from(fs.readFileSync(file)).toString("base64"),
+    label =
+      args[2] ||
+      path
+        .basename(file)
+        .replace(/\.[^.]*$/, "")
+        .slice(0, 24);
+  const r = await dev<{ id: string; worn: boolean; url: string }>("sprite", { login: b.username, label, image });
+  console.log(
+    `${b.username}: approved ${r.id}${r.worn ? ", worn" : " (no saved fighter, catalog only)"} ${BASE}${r.url}`,
+  );
 }
 
 async function duel() {
@@ -202,7 +228,9 @@ Bots on the test site
                               recolor=crimson petColor=gold accessory=cape trail=flames winEffect=confetti taunt=gg title=legend build=1
   gift <bot> <amount>         a mod gift of PixFray dollars (negative takes them back)
   style <bot> <amount>        style dollars as a channel point reward adds them (negative takes them back)
-  clean                       remove the bots and their profiles
+  sprite <bot> <file.png> [label]  a real approved viewer sprite the bot owns and wears (PNG, at most 128x128 px, 64 KB)
+  sprite <bot> remove         remove the bot's viewer sprite
+  clean                       remove the bots, their profiles and their viewer sprites
 
 Nothing here posts in Twitch chat. Checks in real chat are typed by hand.`;
 
@@ -222,6 +250,7 @@ const commands: Record<string, () => Promise<unknown>> = {
     console.log(`${b.username}: ${r.reason} ${r.kind || args[1]} ${r.id || args[2]} -> $${r.dollars}`);
   },
   equip,
+  sprite,
   gift: async () => {
     const payload = { username: botByName(args[0]).username, amount: Number(args[1]) };
     const r = await admin<{ username: string; amount: number; dollars: number }>({ action: "giftDollars", payload });
