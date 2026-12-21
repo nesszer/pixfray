@@ -720,7 +720,6 @@ test("bot quick duel: !fight settles it at once, but chat sees the result only a
   assert.ok(wait > 6000 && wait < 40_000, "revealed after the replay and the stream delay");
   const before = await r.board();
   assert.deepEqual(ranks(before), [1000, 0, 0, 1000, 0, 0], "leaderboard holds the result back");
-  assert.equal(await r.reply("u1", "alice", "elo"), "alice: 1000 Elo, rank 1 of 2, 0 wins and 0 losses.");
   assert.match(await r.reply("u2", "bob", "top"), /^Top 2: 1\. alice 1000 · 2\. bob 1000\./);
   assert.equal((await r.profile("u2")).wins, 0);
   assert.equal((await r.call("/looks?u=alice")).body.alice.elo, 1000);
@@ -742,8 +741,7 @@ test("bot quick duel: !fight settles it at once, but chat sees the result only a
   const tally = [after[0].wins, after.at(-1).losses, after[0].elo > 1000, after.at(-1).elo < 1000];
   assert.deepEqual(tally, [1, 1, true, true], "shown once the stream has shown it");
   const rank = after.findIndex((p) => p.username === "alice");
-  const elo = await r.reply("u1", "alice", "elo");
-  assert.match(elo, new RegExp(`^alice: ${after[rank].elo} Elo, rank ${rank + 1} of 3`));
+  assert.match(await r.reply("u1", "alice", "top"), new RegExp(`alice ${after[rank].elo}`));
   clock.mock.restore();
   // The result is saved, so the next command (which reloads the stored profile) keeps it. A flawless win adds 3 Elo.
   const [a, b] = r.sql("SELECT elo, wins, losses FROM profiles WHERE user_id IN ('u1', 'u2') ORDER BY user_id");
@@ -751,16 +749,7 @@ test("bot quick duel: !fight settles it at once, but chat sees the result only a
   assert.notEqual(a.elo, 1000);
   // Every command lands in the dev log with what came in, the game's decision and the reply.
   const log = (await r.logs("command")).filter((x) => x.context.action !== "save");
-  const trail = [
-    "challenge",
-    "quick_duel",
-    "challenge_not_found",
-    "elo",
-    "top",
-    "result_hidden",
-    "result_hidden",
-    "elo",
-  ];
+  const trail = ["challenge", "quick_duel", "challenge_not_found", "top", "result_hidden", "result_hidden", "top"];
   assert.deepEqual(log.map((x) => x.context.reason).reverse(), trail);
   const quick = log.find((x) => x.context.reason === "quick_duel");
   assert.match(quick.context.swings, /^([1-6][hxcm] ?)+$/);
@@ -810,27 +799,350 @@ test("bot !rematch challenges the last opponent, saved with the profile; two !re
   assert.match(reasons[3], /^(rematch_cooldown|respawning)$/);
 });
 
-test("bot !ranks, !elo, !fray and !look work even while duels are paused", async () => {
+test("bot !ranks, !new, !fray, legacy hints and retired notices work even while duels are paused", async () => {
   const r = await benchRoom();
   const alice = (action: string, target = "") => r.reply("u1", "alice", action, target);
   // Nothing follows the link: Twitch would take it into the link.
-  const helpLine = `PixFray duels: !fight @name, they answer !accept. Again? !rematch. Also: !checkin !wallet !ranks !look. Gear up at ${SITE}`;
+  const helpLine = `PixFray duels: !fight @name, they answer !accept. Again? !rematch. Also: !daily !wallet !ranks !new. Gear up at ${SITE}`;
   assert.equal(await alice("help"), helpLine);
-  assert.equal(await alice("top"), `The arena has no champions yet! Gear up at ${SITE} and win a duel.`);
-  assert.equal(await alice("elo"), noFighter("alice"));
-  assert.equal(await alice("look"), `@alice, pick your fighter here: ${SITE}#fighter`);
+  const emptyTop = `The arena has no champions yet! Gear up at ${SITE} and win a duel.`;
+  assert.equal(await alice("top"), emptyTop);
+  assert.equal(await r.line("u1", "alice", "!top"), `Use !ranks instead of !top. ${emptyTop}`);
+  assert.equal(await r.line("u1", "alice", "!elo"), "!elo is retired. Use !ranks for the leaderboard.");
+  assert.equal(await r.line("u1", "alice", "!look"), `!look is retired. See your fighter on ${SITE}`);
   await r.saveAll("alice", "bob", "cara");
-  assert.equal(await alice("look"), `@alice, change your look here: ${SITE}#fighter`);
   r.sql("UPDATE profiles SET elo = 1040, wins = 3, losses = 1 WHERE user_id = 'u2'");
   r.sql("UPDATE profiles SET elo = 990, wins = 0, losses = 1 WHERE user_id = 'u3'");
-  assert.equal(await alice("top"), `Top 3: 1. bob 1040 · 2. alice 1000 · 3. cara 990. Full list: ${SITE}#ranks`);
-  assert.equal(await alice("elo"), "alice: 1000 Elo, rank 2 of 3, 0 wins and 0 losses.");
-  assert.equal(await alice("elo", "bob"), "bob: 1040 Elo, rank 1 of 3, 3 wins and 1 loss.");
-  assert.equal(await alice("elo", "zed"), noRival("zed"));
-  assert.equal((await r.logs("command"))[0].context.reason, "elo_not_found");
+  const top = `Top 3: 1. bob 1040 · 2. alice 1000 · 3. cara 990. Full list: ${SITE}#ranks`;
+  assert.equal(await alice("top"), top);
+  assert.equal(await r.line("u1", "alice", "!top"), `Use !ranks instead of !top. ${top}`);
+  const release = `PixFray ${LATEST_RELEASE.version}: ${LATEST_RELEASE.name}. Every change: https://test.example/changelog/`;
+  assert.equal(await alice("changelog"), release);
+  assert.equal(await r.line("u1", "alice", "!changelog"), `!changelog is now !new. ${release}`);
+  assert.equal((await r.logs("command"))[0].context.reason, "changelog");
 });
 
-test("!checkin: once per stream while live, streaks with one free miss a week, milestone bonus; points survive a rank reset", async () => {
+test("!daily and !checkin share exactly one SQL award per live stream in both orders", async () => {
+  const hint = "!checkin is now !daily. ";
+  for (const words of [
+    ["!checkin", "!daily"],
+    ["!DAILY", "!CHECKIN"],
+  ]) {
+    const r = await benchRoom(DEV, { quick: true });
+    await r.saveAll("alice");
+    await r.cfg({ enabled: false });
+    await r.devLive(true, "s1");
+    const reward = `@alice checked in! +1 point, 1 point to spend at ${SITE}#upgrades`;
+    const claimed = "@alice, you already checked in this stream (1-stream streak). Come back next stream!";
+    for (const [i, word] of words.entries()) {
+      const out = await r.say("u1", "alice", word);
+      const reply = (word.toLowerCase() === "!checkin" ? hint : "") + (i === 0 ? reward : claimed);
+      assert.deepEqual(out.replies, [reply], word);
+      assert.equal(out.reply, reply);
+      assert.deepEqual(r.sql("SELECT bonus_points, checkins, streak, last_stream FROM profiles"), [
+        { bonus_points: 1, checkins: 1, streak: 1, last_stream: "dev-s1" },
+      ]);
+    }
+    assert.deepEqual(
+      (await r.logs("command")).slice(0, 2).map((x) => x.context.reason),
+      ["already_checked_in", "checked_in"],
+    );
+  }
+});
+
+test("!checkin prefixes missing-fighter and offline replies; !daily stays clean", async () => {
+  const r = await benchRoom(DEV, { quick: true });
+  const hint = "!checkin is now !daily. ";
+  assert.equal(await r.line("u1", "alice", "!checkin"), hint + noFighter("alice"));
+  assert.equal(await r.line("u1", "alice", "!daily"), noFighter("alice"));
+  await r.saveAll("alice");
+  await r.devLive(false);
+  const offline = "Check-ins open while nesszerra is live. See you next stream!";
+  assert.equal(await r.line("u1", "alice", "!checkin"), hint + offline);
+  assert.equal(await r.line("u1", "alice", "!daily"), offline);
+  assert.equal(r.sql("SELECT checkins FROM profiles")[0].checkins, 0);
+});
+
+test("!checkin prefixes the Twitch failure reply without awarding points", async (t) => {
+  const fake = helixRoom(t, true);
+  const r = fake.r;
+  assert.ok(r instanceof BotRoom);
+  await r.connectChat("sub-bot");
+  await r.saveAll("alice");
+  fake.helix = () => new Response("down", { status: 503 });
+  const error = "Couldn't reach Twitch to check the stream. Try again in a minute!";
+  assert.equal(await r.line("u1", "alice", "!checkin"), "!checkin is now !daily. " + error);
+  assert.equal(await r.line("u1", "alice", "!daily"), error);
+  assert.deepEqual(r.sql("SELECT bonus_points, checkins FROM profiles"), [{ bonus_points: 0, checkins: 0 }]);
+});
+
+test("saved custom !checkin still wins, but both daily words reject new custom saves", async () => {
+  const r = await benchRoom(DEV, { quick: true });
+  await r.saveAll("alice");
+  await r.devLive(true, "s1");
+  r.sql(
+    "INSERT INTO bot_commands (name, reply, updated_at, updated_by) VALUES (?, ?, ?, ?)",
+    "!checkin",
+    "custom check-in ${count visits}",
+    1,
+    "mod",
+  );
+  const row = r.sql("SELECT * FROM bot_commands");
+  assert.equal(await r.line("u1", "alice", "!checkin"), "custom check-in 1");
+  assert.deepEqual(r.sql("SELECT * FROM bot_commands"), row);
+  assert.equal(r.sql("SELECT value FROM bot_counters WHERE name = 'visits'")[0].value, 1);
+  assert.equal(r.sql("SELECT checkins FROM profiles")[0].checkins, 0);
+  for (const name of ["!checkin", "!daily"]) {
+    assert.equal((await r.admin("saveCommand", { name, reply: "new reply" }, OWNER)).body.error, "command_name_taken");
+  }
+  assert.match(await r.line("u1", "alice", "!daily"), /^@alice checked in!/);
+  assert.equal(r.sql("SELECT checkins FROM profiles")[0].checkins, 1);
+  assert.equal(
+    (await r.admin("saveCommand", { name: "!visit", oldName: "!checkin", reply: row[0].reply }, OWNER)).body.ok,
+    true,
+  );
+  assert.equal(await r.line("u1", "alice", "!visit"), "custom check-in 2");
+  assert.match(await r.line("u1", "alice", "!checkin"), /^!checkin is now !daily\. @alice, you already checked in/);
+});
+
+test("fake chat preserves a saved custom !checkin without granting a daily reward", async () => {
+  const r = room(DEV, { quick: true });
+  await r.saveAll("alice");
+  await r.devLive(true, "s1");
+  r.sql(
+    "INSERT INTO bot_commands (name, reply, updated_at, updated_by) VALUES (?, ?, ?, ?)",
+    "!checkin",
+    "custom check-in",
+    1,
+    "mod",
+  );
+  const out = (await r.devChat("u1", "alice", "!CHECKIN")).body;
+  assert.deepEqual(out.replies, ["custom check-in"]);
+  assert.equal(r.sql("SELECT checkins FROM profiles")[0].checkins, 0);
+  const daily = (await r.devChat("u1", "alice", "!daily")).body;
+  assert.equal(daily.reason, "checked_in");
+  assert.match(daily.reply, /^@alice checked in!/);
+  assert.equal(r.sql("SELECT checkins FROM profiles")[0].checkins, 1);
+});
+
+test("fake chat accepts both daily words, preserves reward JSON and offline test mode", async () => {
+  for (const words of [
+    ["!checkin", "!daily"],
+    ["!DAILY", "!CHECKIN"],
+  ]) {
+    const r = room(DEV, { quick: true });
+    const hint = "!checkin is now !daily. ";
+    assert.equal((await r.devChat("u1", "alice", "!checkin")).body.reason, "no_fighter");
+    await r.saveAll("alice");
+    await r.devLive(false);
+    for (const word of words) {
+      const out = (await r.devChat("u1", "alice", word)).body;
+      assert.deepEqual(out, {
+        reason: "not_live",
+        reply:
+          (word.toLowerCase() === "!checkin" ? hint : "") +
+          "Check-ins open while nesszerra is live. See you next stream!",
+      });
+    }
+    await r.post("/checkin-test", { on: true, by: "Mod" });
+    for (const word of words) {
+      const out = (await r.devChat("u1", "alice", word)).body;
+      const prefix = word.toLowerCase() === "!checkin" ? hint : "";
+      assert.equal(out.reason, "checked_in");
+      assert.deepEqual([out.test, out.points, out.streak, out.total, out.unspent], [true, 1, 1, 1, 1]);
+      assert.equal(out.reply, prefix + "[Test, not saved] @alice would check in! +1 point, 1 point to spend.");
+      assert.equal(r.sql("SELECT checkins FROM profiles")[0].checkins, 0);
+      assert.equal(r.sql("SELECT COUNT(*) AS n FROM streams")[0].n, 0);
+    }
+    await r.devLive(true, "s1");
+    for (const [i, word] of words.entries()) {
+      const out = (await r.devChat("u1", "alice", word)).body;
+      const prefix = word.toLowerCase() === "!checkin" ? hint : "";
+      assert.equal(out.reason, i === 0 ? "checked_in" : "already_checked_in");
+      assert.equal(out.streak, 1);
+      if (i === 0) {
+        assert.deepEqual([out.points, out.milestone, out.freeMiss, out.total, out.unspent], [1, false, false, 1, 1]);
+        assert.equal(out.reply, prefix + "@alice checked in! +1 point, 1 point to spend.");
+      } else
+        assert.equal(
+          out.reply,
+          prefix + "@alice, you already checked in this stream (1-stream streak). Come back next stream!",
+        );
+      assert.deepEqual(r.sql("SELECT bonus_points, checkins, streak FROM profiles"), [
+        { bonus_points: 1, checkins: 1, streak: 1 },
+      ]);
+    }
+  }
+});
+
+test("daily words obey subscription, bot-off and the ordinary reply budget", async () => {
+  const r = await benchRoom(DEV, { quick: true });
+  await r.saveAll("alice");
+  await r.devLive(true, "s1");
+  for (const word of ["!daily", "!checkin"]) {
+    assert.equal((await r.say("u1", "alice", word, { sub: "old-sub" })).reason, "unknown_subscription");
+  }
+  await r.cfg({ botEnabled: false });
+  for (const word of ["!daily", "!checkin"]) {
+    assert.equal((await r.say("u1", "alice", word)).reason, "bot_off");
+  }
+  assert.equal(r.sql("SELECT checkins FROM profiles")[0].checkins, 0);
+  await r.cfg({ botEnabled: true });
+  for (let i = 0; i < 13; i++) await r.line("u2", "bob", "!daily");
+  const out = await r.say("u1", "alice", "!checkin");
+  assert.equal(out.replies.length, 1);
+  assert.match(out.reply, /^!checkin is now !daily\. @alice checked in!/);
+  assert.equal((await r.say("u1", "alice", "!daily")).reason, "reply_limit");
+  assert.equal(must(r.botReplies).length, 14);
+  assert.equal(r.sql("SELECT checkins FROM profiles")[0].checkins, 1);
+});
+
+test("long legacy daily reward keeps its hint and final link below 480 characters", async () => {
+  const r = await benchRoom(DEV, { quick: true });
+  await r.saveAll("alice", "bob");
+  await r.devLive(true, "s1");
+  await r.line("u1", "alice", "!daily");
+  r.sql("UPDATE profiles SET streak = 364, bonus_points = 999989 WHERE user_id = 'u1'");
+  await r.devLive(true, "s2");
+  await r.line("u2", "bob", "!daily");
+  await r.devLive(true, "s3");
+  const name = "a".repeat(25);
+  const out = await r.say("u1", name, "!checkin");
+  const reply = `!checkin is now !daily. @${name} checked in, 365 streams in a row! +11 points with a streak bonus (free miss used), 1000000 points to spend at ${SITE}#upgrades`;
+  assert.deepEqual(out.replies, [reply]);
+  assert.ok(reply.length <= 480, `${reply.length} characters`);
+});
+
+test("!top hints once and runs the ranks action once", async () => {
+  const r = await benchRoom(DEV, { quick: true });
+  await r.saveAll("alice", "bob");
+  const canonical = await r.line("u1", "alice", "!ranks");
+  assert.match(canonical, /^Top 2: /);
+  const legacy = await r.say("u1", "alice", "!top");
+  assert.deepEqual(legacy.replies, [`Use !ranks instead of !top. ${canonical}`]);
+  assert.equal(legacy.replies[0].match(/Use !ranks/g)?.length, 1);
+  const topLogs = (await r.logs("command")).filter((x) => x.context.action === "top");
+  assert.equal(topLogs.length, 2);
+  assert.ok(topLogs.every((x) => x.context.reason === "top"));
+});
+
+test("retired commands give one notice and no old output, with and without targets", async () => {
+  const r = await benchRoom(DEV, { quick: true });
+  await r.saveAll("alice", "bob");
+  const notices: [string, string][] = [
+    ["!elo", "!elo is retired. Use !ranks for the leaderboard."],
+    ["!pet", `!pet is retired. See your fighter on ${SITE}`],
+    ["!stats", `!stats is retired. See your fighter on ${SITE}`],
+    ["!look", `!look is retired. See your fighter on ${SITE}`],
+  ];
+  const oldOutput = /Elo, rank|\(rare\)|points unspent|has no pet yet|pick your fighter here|change your look here/;
+  for (const [word, notice] of notices) {
+    for (const line of [word, `${word} @bob`, `${word.toUpperCase()} @nobody`]) {
+      const out = await r.say("u1", "alice", line);
+      assert.deepEqual(out.replies, [notice], line);
+      assert.equal(out.reply, notice, line);
+      assert.doesNotMatch(out.reply, oldOutput, line);
+    }
+  }
+  assert.equal((await r.say("u9", "nofighter", "!pet")).reply, `!pet is retired. See your fighter on ${SITE}`);
+  assert.equal((await r.profile("u1")).pet, "");
+  assert.equal((await r.profile("u1")).upgrades.points, 0);
+});
+
+test("retired notices obey subscription, bot-off and the ordinary reply budget", async () => {
+  const r = await benchRoom(DEV, { quick: true });
+  await r.saveAll("alice", "bob");
+  const words = ["!pet", "!stats", "!look", "!elo"];
+  for (const word of words) {
+    assert.equal((await r.say("u1", "alice", word, { sub: "old-sub" })).reason, "unknown_subscription", word);
+  }
+  await r.cfg({ botEnabled: false });
+  for (const word of words) {
+    assert.equal((await r.say("u1", "alice", word)).reason, "bot_off", word);
+    assert.equal((await r.say("u1", "alice", `${word} @bob`)).reason, "bot_off", word);
+  }
+  await r.cfg({ botEnabled: true });
+  for (let i = 0; i < 14; i++) assert.notEqual(await r.line("u2", "bob", "!ranks"), "");
+  const capped = await r.say("u1", "alice", "!pet");
+  assert.deepEqual([capped.reason, capped.reply, capped.replies], ["reply_limit", "", []]);
+  assert.equal(must(r.botReplies).length, 14);
+  r.botReplies = [];
+  assert.equal(await r.line("u1", "alice", "!pet"), `!pet is retired. See your fighter on ${SITE}`);
+});
+
+test("custom rows win over legacy and retired words; retired names stay free", async () => {
+  const r = await benchRoom(DEV, { quick: true });
+  await r.saveAll("alice", "bob");
+  for (const word of ["!pet", "!stats", "!look", "!elo"]) {
+    const saved = await r.admin("saveCommand", { name: word, reply: `custom ${word}` }, OWNER);
+    assert.equal(saved.body.ok, true, word);
+    for (const line of [word, `${word} @bob`]) {
+      r.commandCooldowns?.clear();
+      assert.equal(await r.line("u1", "alice", line), `custom ${word}`, line);
+    }
+  }
+  for (const name of ["!checkin", "!changelog", "!top", "!daily", "!new", "!ranks"]) {
+    assert.equal((await r.admin("saveCommand", { name, reply: "x" }, OWNER)).body.error, "command_name_taken", name);
+  }
+  for (const [name, reply] of [
+    ["!top", "custom top"],
+    ["!changelog", "custom changelog"],
+  ] as [string, string][]) {
+    r.sql("INSERT INTO bot_commands (name, reply, updated_at, updated_by) VALUES (?, ?, ?, ?)", name, reply, 1, "mod");
+    r.commandCooldowns?.clear();
+    assert.equal(await r.line("u1", "alice", name), reply, name);
+  }
+});
+
+test("fake chat matches current, legacy and retired bot behavior", async () => {
+  const r = room(DEV, { quick: true });
+  await r.saveAll("alice", "bob");
+  const release = `PixFray ${LATEST_RELEASE.version}: ${LATEST_RELEASE.name}. Every change: the changelog on the PixFray site`;
+  assert.equal((await r.devChat("u1", "alice", "!new")).body.reply, release);
+  assert.equal((await r.devChat("u1", "alice", "!changelog")).body.reply, `!changelog is now !new. ${release}`);
+  const ranks = (await r.devChat("u1", "alice", "!ranks")).body.reply;
+  assert.equal((await r.devChat("u1", "alice", "!top")).body.reply, `Use !ranks instead of !top. ${ranks}`);
+  for (const [word, notice] of [
+    ["!elo", "!elo is retired. Use !ranks for the leaderboard."],
+    ["!pet", "!pet is retired. See your fighter on the PixFray site"],
+    ["!stats", "!stats is retired. See your fighter on the PixFray site"],
+    ["!look", "!look is retired. See your fighter on the PixFray site"],
+  ] as [string, string][]) {
+    for (const line of [word, `${word} @bob`]) {
+      const out = (await r.devChat("u1", "alice", line)).body;
+      assert.deepEqual(out.replies, [notice], line);
+      assert.equal(out.reply, notice, line);
+    }
+  }
+  r.sql(
+    "INSERT INTO bot_commands (name, reply, updated_at, updated_by) VALUES (?, ?, ?, ?)",
+    "!pet",
+    "custom pet",
+    1,
+    "mod",
+  );
+  assert.equal((await r.devChat("u1", "alice", "!pet @bob")).body.reply, "custom pet");
+});
+
+test("legacy hints keep every reply under 480 characters", async () => {
+  const r = await benchRoom(DEV, { quick: true });
+  const long = "a".repeat(25);
+  await r.saveAll("alice", "bob", "cara", "dan");
+  await r.save("u5", "erin");
+  r.sql("UPDATE profiles SET display_name = ?", long);
+  const top = await r.say("u1", "alice", "!top");
+  assert.equal(top.replies.length, 1);
+  assert.ok(top.reply.startsWith("Use !ranks instead of !top. "), top.reply);
+  assert.ok(top.reply.length <= 480, `${top.reply.length} characters`);
+  const release = await r.say("u1", "alice", "!changelog");
+  assert.equal(release.replies.length, 1);
+  assert.ok(release.reply.startsWith("!changelog is now !new. "), release.reply);
+  assert.ok(release.reply.length <= 480, `${release.reply.length} characters`);
+  const checkin = await r.say("u1", "alice", "!checkin");
+  assert.ok(checkin.reply.length <= 480, `${checkin.reply.length} characters`);
+});
+
+test("!daily: once per stream while live, streaks with one free miss a week, milestone bonus; points survive a rank reset", async () => {
   const r = await benchRoom(DEV, { quick: true });
   const say = (id: string, login: string) => r.reply(id, login, "checkin");
   assert.equal(await say("u1", "alice"), noFighter("alice"));
@@ -1249,11 +1561,10 @@ test("pets: tier boosts, added after the upgrade cap", () => {
   assert.deepEqual(effectiveStats({ power: 8 }, { wins: 3 }, null), fullStats({ power: 3, guard: 0, luck: 0 }));
 });
 
-test("shop: buy pets and hats with shown dollars, equip on save, !pet, custom pet uploads and deletes", async () => {
+test("shop: buy pets and hats with shown dollars, equip on save, custom pet uploads and deletes", async () => {
   const r = await benchRoom(DEV, { quick: true });
   await r.saveAll("alice", "bob");
   const gift = (username: string, amount: number) => r.admin("giftDollars", { username, amount });
-  const pet = (id: string, login: string, target = "") => r.reply(id, login, "pet", target);
   // The catalog: built-ins with the config prices, and the hat price per win.
   const catalog = (await r.call("/pets")).body;
   assert.equal(catalog.pets.length, 14);
@@ -1281,7 +1592,8 @@ test("shop: buy pets and hats with shown dollars, equip on save, !pet, custom pe
   assert.equal((await r.cfg({ hatPricePerWin: 0 })).status, 200);
   assert.equal((await r.shop("u1", "hat", "crown")).body.error, "hats_not_for_sale");
   // Equip: only owned pets; the profile, the game state and /looks carry it.
-  assert.equal(await pet("u1", "alice"), `@alice, you have no pet yet. Buy one with PixFray dollars at ${SITE}#pets`);
+  const petNotice = `!pet is retired. See your fighter on ${SITE}`;
+  assert.equal(await r.line("u1", "alice", "!pet"), petNotice);
   assert.equal((await r.save("u1", "alice", { pet: "wolf" })).body.error, "pet_locked");
   assert.equal((await r.save("u1", "alice", { pet: 7 })).body.error, "invalid_profile");
   const saved = (await r.save("u1", "alice", { pet: "fox" })).body.profile;
@@ -1293,13 +1605,13 @@ test("shop: buy pets and hats with shown dollars, equip on save, !pet, custom pe
   assert.deepEqual([looks.pet, looks.petTier], ["fox", "rare"]);
   const kept = (await r.save("u1", "alice", { avatar: "toon-ghoul" })).body.profile.pet;
   assert.equal(kept, "fox", "a save without pet keeps it");
-  const foxLine = "@alice's pet: Fox (rare), +2 power.";
-  assert.equal(await pet("u1", "alice"), foxLine);
-  assert.equal(await pet("u2", "bob", "alice"), foxLine);
-  assert.equal(await pet("u1", "alice", "bob"), "@bob has no pet yet.");
-  assert.equal(await pet("u1", "alice", "nobody"), noRival("nobody"));
+  assert.equal(await r.line("u1", "alice", "!pet @alice"), petNotice);
+  assert.equal(await r.line("u1", "alice", "!pet @nobody"), petNotice);
   await r.disconnect(); // fake chat refuses a room on real chat
-  assert.equal((await r.devChat("u2", "bob", "!pet @alice")).body.reply, foxLine);
+  assert.equal(
+    (await r.devChat("u2", "bob", "!pet @alice")).body.reply,
+    "!pet is retired. See your fighter on the PixFray site",
+  );
   await r.connectChat("sub-bot");
   // A duel's result write keeps the pet (upsertProfile from the game state).
   await r.reply("u1", "alice", "challenge", "bob");
@@ -1327,7 +1639,7 @@ test("shop: buy pets and hats with shown dollars, equip on save, !pet, custom pe
   await gift("bob", 500);
   assert.equal((await r.shop("u2", "pet", item.id)).body.price, 140);
   assert.equal((await r.save("u2", "bob", { pet: item.id })).body.profile.petTier, "epic");
-  assert.equal(await pet("u2", "bob"), "@bob's pet: Blob (epic), +1 guard, +2 luck.");
+  assert.equal(await r.line("u2", "bob", "!pet"), petNotice);
   assert.equal((await r.call("/pets/" + item.id, { method: "DELETE" })).body.ok, true);
   const bob = await r.profile("u2");
   assert.deepEqual([bob.pet, bob.owned.pets], ["", []]);
@@ -1520,7 +1832,7 @@ test("chat bot: commands by the channel names get a reply; chat, other commands 
   assert.ok(settled, "a quick duel through the bot");
   // Command replies stop BOT_RESERVED_LINES (4) short of the 18-line cap; 3 were sent above.
   const replies = [];
-  for (let i = 0; i < 20; i++) replies.push(await r.line("u1", "alice", "!elo"));
+  for (let i = 0; i < 20; i++) replies.push(await r.line("u1", "alice", "!ranks"));
   assert.equal(replies.filter(Boolean).length, 11);
 });
 
@@ -1628,11 +1940,11 @@ test("chat bot status: heard, sent and dropped replies, held-back replies and !f
   const r = await botRoom({}, "alice");
   const status = async () => (await r.adminView()).botStatus;
   assert.deepEqual((({ heardAt, sent, failed }) => [heardAt, sent, failed])(await status()), [0, 0, 0]);
-  await r.say("u1", "alice", "!elo");
+  await r.say("u1", "alice", "!ranks");
   await r.post("/bot-sent", { results: [{ sent: true, reason: "" }] });
   await r.post("/bot-sent", { results: [{ sent: false, reason: "msg_duplicate" }] });
   const s = await status();
-  assert.equal(s.heard, "alice !elo");
+  assert.equal(s.heard, "alice !ranks");
   assert.ok(s.heardAt > 0 && s.sentAt > 0 && s.failedAt >= s.sentAt);
   const dup = "the same line twice within 30 s (msg_duplicate)";
   assert.deepEqual([s.sent, s.failed, s.failedReason, s.failedText], [1, 1, "msg_duplicate", dup]);
@@ -1640,15 +1952,15 @@ test("chat bot status: heard, sent and dropped replies, held-back replies and !f
   // !fray debug: broadcaster, mods and the bot get the status line; viewers get a no
   const line = await r.line("u2", "modmia", "!fray debug", { mod: true });
   const debug =
-    /^PixFray debug: chat connected · last command alice !elo \d+ s · replies 1 sent, 1 dropped \(last drop \d+ s: the same line twice within 30 s \(msg_duplicate\)\) · \d+\/18 replies in 30 s · reminder off$/;
+    /^PixFray debug: chat connected · last command alice !ranks \d+ s · replies 1 sent, 1 dropped \(last drop \d+ s: the same line twice within 30 s \(msg_duplicate\)\) · \d+\/18 replies in 30 s · reminder off$/;
   assert.match(line, debug);
   assert.match(await r.line("u1", "alice", "!fray debug"), /only the broadcaster or a mod/);
   // An old subscription's line, and the reply cap, are held back, noted and logged.
-  const event = { chatter_user_id: "u1", chatter_user_login: "alice", message_id: "o1", message: { text: "!elo" } };
+  const event = { chatter_user_id: "u1", chatter_user_login: "alice", message_id: "o1", message: { text: "!ranks" } };
   const old = { messageId: "old1", messageType: "notification", bot: true, botId: "u9", timestamp: Date.now() };
   await r.post("/eventsub", { ...old, subscription: { id: "sub-old" }, event });
   assert.equal((await status()).heldReason, "unknown_subscription");
-  for (let i = 0; i < 20; i++) await r.say("u1", "alice", "!elo");
+  for (let i = 0; i < 20; i++) await r.say("u1", "alice", "!ranks");
   assert.equal((await status()).heldReason, "reply_limit");
   const warns = (await r.logs("warn")).map((x) => x.message);
   const held = (reason: string) => warns.filter((m) => m === "bot reply held back: " + reason).length;
@@ -1664,7 +1976,7 @@ test("chat bot: !fray off / !fray on (broadcaster or mod) silences the whole bot
   const s = r.state();
   assert.equal(s.config.botEnabled, false);
   assert.deepEqual(r.dueResults(s, Date.now()), [], "no result lines while off");
-  for (const text of ["!fray", "!challenge @bob", "!elo", "!fray debug", "!fray on"])
+  for (const text of ["!fray", "!challenge @bob", "!ranks", "!fray debug", "!fray on"])
     assert.equal(await r.line("u1", "alice", text), "", "silent for " + text);
   assert.equal(r.state().duels.length, s.duels.length, "no duel started");
   const now = r.state();
@@ -1679,7 +1991,7 @@ test("chat bot: !fray off / !fray on (broadcaster or mod) silences the whole bot
   assert.equal(await r.line("u2", "bob", "!fight"), "");
   assert.equal((await cfg({ botEnabled: "no" })).body.reason, "invalid_config_botEnabled");
   assert.equal((await cfg({ botEnabled: true })).body.ok, true);
-  assert.notEqual(await r.line("u2", "bob", "!elo"), "");
+  assert.notEqual(await r.line("u2", "bob", "!ranks"), "");
 });
 
 // Twitch for the bot's Helix posts: an app token, then each chat line recorded; down: true fails every send (503).
@@ -1721,7 +2033,7 @@ function fakeTwitch(t: TestContext) {
 test("chat bot reminder: off by default; on, it posts the !fray line as the bot each interval, only while live", async (t) => {
   const tw = fakeTwitch(t);
   const r = await botRoom(tw.env, "alice");
-  await r.say("u1", "alice", "!elo"); // the room learns the bot (u9) and the channel (owner1)
+  await r.say("u1", "alice", "!ranks"); // the room learns the bot (u9) and the channel (owner1)
   assert.equal(r.reminderDue(r.state()), 0, "off by default");
   r.edit((s) => (s.config.reminderMin = 30));
   const due = r.reminderDue(r.state());
@@ -1739,7 +2051,7 @@ test("chat bot reminder: off by default; on, it posts the !fray line as the bot 
   assert.equal(tw.sent.length, 1);
   assert.deepEqual([tw.sent[0].broadcaster_id, tw.sent[0].sender_id], ["owner1", "u9"]);
   const reminder =
-    /^PixFray duels: !fight @name, they answer !accept\. Again\? !rematch\. Also: !checkin !wallet !ranks !look\. Gear up at https:\/\/staging\.example\/\?channel=nesszerra$/;
+    /^PixFray duels: !fight @name, they answer !accept\. Again\? !rematch\. Also: !daily !wallet !ranks !new\. Gear up at https:\/\/staging\.example\/\?channel=nesszerra$/;
   assert.match(tw.sent[0].message, reminder);
   await r.postReminder("nesszerra", due + 30 * 60000 + 1000);
   assert.equal(tw.sent.length, 1, "not again until the next interval");
@@ -1919,7 +2231,7 @@ test("dev-chat after real chat was revoked runs on a local subscription; a real 
   const tw = fakeTwitch(t);
   const r = await botRoom(tw.env, "alice", "bob");
   r.lookupAccount = async () => Date.now() - 400 * 86_400_000;
-  await r.say("u1", "alice", "!elo"); // the room learns the bot account (bot_reminder)
+  await r.say("u1", "alice", "!ranks"); // the room learns the bot account (bot_reminder)
   await r.devLive(true, "s1");
   await r.post("/chat", { action: "disconnected", reason: "authorization_revoked" });
   assert.deepEqual([r.state().chat.subscriptionId, r.state().chat.status], ["", "authorization_revoked"]);
@@ -1966,7 +2278,7 @@ test("dev-chat: a fake challenge still open when real chat connects is cancelled
   const tw = fakeTwitch(t);
   const r = await botRoom(tw.env, "alice", "bob");
   r.lookupAccount = async () => Date.now() - 400 * 86_400_000;
-  await r.say("u1", "alice", "!elo"); // the room learns the bot account (bot_reminder)
+  await r.say("u1", "alice", "!ranks"); // the room learns the bot account (bot_reminder)
   await r.post("/chat", { action: "disconnected", reason: "authorization_revoked" });
   assert.match((await r.devChat("u1", "alice", "!fight @bob")).body.reply, /alice challenges @bob/);
   assert.match(r.state().chat.subscriptionId, /^local-dev-/);
@@ -2112,7 +2424,7 @@ test("loot: a new account's !loot rolls nothing even before its age is known", a
 test("loot: a manual !drop waits lootDropWaitMin (5 by default, 0 = none) after the last window opened; an automatic drop doesn't wait", async (t) => {
   const tw = fakeTwitch(t);
   const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
-  await r.say("u1", "alice", "!elo"); // the room learns the bot and the channel, as the timed-drop test does
+  await r.say("u1", "alice", "!ranks"); // the room learns the bot and the channel, as the timed-drop test does
   await r.devLive(true);
   await r.line("u2", "modmia", "!drop", { mod: true });
   await r.postLoot("nesszerra", lootOpenAt(r));
@@ -2208,7 +2520,7 @@ test("loot: a loot-only item is never sold; a loot drop gives it, and then it ca
 test("loot: the automatic drop posts only while live, and moves its timer on either way", async (t) => {
   const tw = fakeTwitch(t);
   const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
-  await r.say("u1", "alice", "!elo"); // the room learns the bot (u9) and the channel (owner1)
+  await r.say("u1", "alice", "!ranks"); // the room learns the bot (u9) and the channel (owner1)
   await r.scheduleAlarm(r.state()); // the first automatic drop is set a full interval out
   const next = Number(r.sql("SELECT next_at FROM loot_drop WHERE id = 1")[0]!.next_at);
   assert.ok(next > Date.now() + 29 * 60000 && next <= Date.now() + 30 * 60000, "due in 30 minutes");
@@ -2228,7 +2540,7 @@ test("loot: the automatic drop posts only while live, and moves its timer on eit
 test("loot: an offline channel's idle loot timer leaves no alarm log rows; one that opens a drop is traced", async (t) => {
   const tw = fakeTwitch(t);
   const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
-  await r.say("u1", "alice", "!elo");
+  await r.say("u1", "alice", "!ranks");
   await r.scheduleAlarm(r.state());
   const alarmLog = () =>
     r.sql("SELECT message FROM error_log WHERE source = 'alarm' ORDER BY id").map((x) => String(x.message));
@@ -2270,7 +2582,7 @@ test("loot: every !loot that pays nothing is logged with why", async (t) => {
 test("loot: a window that is already past its close can't loop the alarm", async (t) => {
   const tw = fakeTwitch(t);
   const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
-  await r.say("u1", "alice", "!elo");
+  await r.say("u1", "alice", "!ranks");
   await r.devLive(true);
   r.ctx.storage.sql.exec("UPDATE loot_drop SET closes_at = ? WHERE id = 1", Date.now() - 1000);
   await r.alarm();
@@ -2281,7 +2593,7 @@ test("loot: a window that is already past its close can't loop the alarm", async
 test("loot: a shorter interval moves the next automatic drop in at once", async (t) => {
   const tw = fakeTwitch(t);
   const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
-  await r.say("u1", "alice", "!elo");
+  await r.say("u1", "alice", "!ranks");
   assert.equal((await r.admin("config", { patch: { lootEveryMin: 240 } }, OWNER)).body.ok, true);
   r.ctx.storage.sql.exec("UPDATE loot_drop SET next_at = 0 WHERE id = 1"); // as if the 4-hour timer had been set first
   await r.scheduleAlarm(r.state());
@@ -2327,7 +2639,7 @@ test("loot: without LOOT_CHANNELS the room runs no drops", async (t) => {
 test("loot and reminder share the alarm: the earlier of the two is set", async (t) => {
   const tw = fakeTwitch(t);
   const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
-  await r.say("u1", "alice", "!elo");
+  await r.say("u1", "alice", "!ranks");
   await r.devLive(true);
   await r.line("u2", "modmia", "!drop", { mod: true });
   r.edit((s) => (s.config.reminderMin = 30));
@@ -2425,7 +2737,7 @@ test("loot: a summary Twitch keeps refusing is dropped after 3 minutes, with a w
 test("loot: a summary and the next automatic open line in one alarm go out about a second apart", async (t) => {
   const tw = fakeTwitch(t);
   const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
-  await r.say("u1", "alice", "!elo"); // the room learns the bot (u9) and the channel (owner1)
+  await r.say("u1", "alice", "!ranks"); // the room learns the bot (u9) and the channel (owner1)
   await r.devLive(true);
   await r.line("u2", "modmia", "!drop", { mod: true });
   await r.line("u1", "alice", "!loot");
@@ -2575,7 +2887,7 @@ test("chat bot: a result line survives a full reply cap, a Twitch outage, a miss
   const results = () => tw.sent.filter((m) => RESULT_LINE.test(m.message)).length;
   // A viewer spamming commands fills only the command share of the cap; the result still goes out.
   await duel({ shown: false });
-  for (let i = 0; i < 20; i++) await r.say("u3", "cara", "!elo");
+  for (let i = 0; i < 20; i++) await r.say("u3", "cara", "!ranks");
   assert.equal(r.botStatus().heldReason, "reply_limit", "commands hit their share of the cap");
   reveal();
   await r.alarm();
@@ -2595,7 +2907,7 @@ test("chat bot: a result line survives a full reply cap, a Twitch outage, a miss
   // The alarm never ran: the next command posts the result before its own reply.
   await duel();
   const before = tw.sent.length;
-  await r.say("u3", "cara", "!look");
+  await r.say("u3", "cara", "!ranks");
   assert.equal(results(), 3);
   assert.match(tw.sent[before].message, RESULT_LINE);
   // An error inside the alarm is logged and the next alarm is still set.
@@ -2636,7 +2948,7 @@ test("chat bot: a bare !fight with no challenge to the viewer keeps the name pro
   assert.equal(await r.line("u1", "alice", "!fight"), "Challenge who? Name your rival: !fight @name");
 });
 
-test("chat bot: !challenge, !duel and !top are hidden aliases, unless the channel uses those names", async () => {
+test("chat bot: !challenge and !duel are hidden aliases; !top is a legacy hint and a custom row wins", async () => {
   const r = await botRoom({}, "alice", "bob");
   assert.match(await r.line("u1", "alice", "!challenge @bob"), /^alice challenges @bob!/);
   assert.equal(
@@ -2645,11 +2957,16 @@ test("chat bot: !challenge, !duel and !top are hidden aliases, unless the channe
     "a bare !duel with a challenge to bob names the answer",
   );
   assert.match(await r.line("u2", "bob", "!accept"), /^Fight on: alice \(\d+\) vs bob \(\d+\)!/);
-  assert.match(await r.line("u1", "alice", "!top"), /^Top \d: /);
-  assert.match(await r.line("u1", "alice", "!elo @bob,"), /^bob: /);
-  // A custom !top command wins over the alias.
-  const saved = await r.admin("saveCommand", { name: "!top", reply: "custom top" }, OWNER);
-  assert.equal(saved.body.ok, true);
+  assert.match(await r.line("u1", "alice", "!top"), /^Use !ranks instead of !top\. Top \d: /);
+  assert.equal(await r.line("u1", "alice", "!elo @bob,"), "!elo is retired. Use !ranks for the leaderboard.");
+  // A saved custom !top row wins over the legacy word.
+  r.sql(
+    "INSERT INTO bot_commands (name, reply, updated_at, updated_by) VALUES (?, ?, ?, ?)",
+    "!top",
+    "custom top",
+    1,
+    "mod",
+  );
   assert.equal(await r.line("u1", "alice", "!top"), "custom top");
 });
 
@@ -2737,7 +3054,7 @@ test("debug bot: the real bot login (pixfray, a known chat bot) still plays ever
   const r = await botRoom({ BOT_DEBUG: "1" }, "alice", "bob", "pixfray");
   await r.devLive(false);
   const run = await r.say("u1", "alice", "!fray e2e", { mod: true });
-  assert.match(run.replies[0], /^PixFray e2e, pixfray vs alice: 19 of 19 steps passed\.$/);
+  assert.match(run.replies[0], /^PixFray e2e, pixfray vs alice: 14 of 14 steps passed\.$/);
   // Outside the bot's own commands, a chat line from pixfray is still ignored.
   const open = () => r.state().duels.filter((d) => d.status === "pending").length;
   const before = open();
@@ -2752,10 +3069,10 @@ test("debug bot: !fray e2e plays every command once against the asker and posts 
   await r.devLive(false);
   assert.match(await r.line("u1", "alice", "!fray e2e"), /only the broadcaster or a mod/);
   const run = await r.say("u1", "alice", "!fray e2e", { mod: true });
-  assert.match(run.replies[0], /^PixFray e2e, pixbot vs alice: 19 of 19 steps passed\.$/);
+  assert.match(run.replies[0], /^PixFray e2e, pixbot vs alice: 14 of 14 steps passed\.$/);
   const detail = run.replies.slice(1).join(" · ");
   assert.doesNotMatch(detail, /FAIL/);
-  assert.match(detail, /checkin ok \(not_live\)/);
+  assert.match(detail, /daily ok \(not_live\)/);
   assert.match(detail, /accept by alice ok \(quick_duel\)/);
   assert.ok(run.replies.every((line: string) => line.length <= 480));
   const open = r.state().duels.filter((d) => d.status === "pending" || d.status === "active");
@@ -3033,7 +3350,7 @@ test("legendary pets bought before rolls get one when the room starts", async ()
   assert.equal(String(rows.phoenix).split(",").length, 4);
 });
 
-test("!stats: own levels that count, unspent points and the pet; @name for someone else", async () => {
+test("saved upgrades keep working while !stats answers a retired notice", async () => {
   const r = await benchRoom({}, { quick: true });
   await r.saveAll("alice", "bob");
   // Ten wins, in the database and in the live game state (duels keep the two in step).
@@ -3042,24 +3359,35 @@ test("!stats: own levels that count, unspent points and the pet; @name for someo
   const saved = await r.save("u1", "alice", { stats: { power: 2, vitality: 3 } });
   assert.equal(saved.status, 200, saved.body.error);
   assert.equal(r.sql("SELECT vitality FROM profiles WHERE user_id = 'u1'")[0]?.vitality, 3);
-  const stats = (target = "") => r.reply("u1", "alice", "stats", target);
-  assert.equal(await stats(), "@alice: Power 2, Vitality 3. 5 points unspent.");
-  assert.equal(await stats("bob"), "@bob: no upgrades yet. 0 points unspent.", "no limit by default");
-  r.edit((s) => (s.config.pairRankedPerStream = 5));
-  const capped = "@bob: no upgrades yet. 0 points unspent. 5 ranked duels left between you this stream.";
-  assert.equal(await stats("bob"), capped);
-  assert.match(await stats("nobody"), /nobody/);
+  const profile = await r.profile("u1");
+  assert.deepEqual([profile.stats.power, profile.stats.vitality, profile.upgrades.points], [2, 3, 10]);
+  assert.equal((await r.profile("u2")).upgrades.points, 0);
+  assert.equal((await r.cfg({ pairRankedPerStream: 5 })).status, 200);
+  const notice = `!stats is retired. See your fighter on ${SITE}`;
+  assert.equal(await r.line("u1", "alice", "!stats"), notice);
+  assert.equal(await r.line("u1", "alice", "!stats @bob"), notice);
+  assert.equal(await r.line("u1", "alice", "!stats @nobody"), notice);
 });
 
-test("!changelog: the newest release and the changelog link, from the bot, even while paused", async () => {
+test("!new and !changelog return the same current release while paused", async () => {
   const line = (origin: string) =>
     `PixFray ${LATEST_RELEASE.version}: ${LATEST_RELEASE.name}. Every change: ${origin}/changelog/`;
   const bot = await botRoom({});
-  assert.equal(await bot.line("u1", "alice", "!changelog"), line("https://staging.example"));
+  assert.equal(await bot.line("u1", "alice", "!new"), line("https://staging.example"));
+  assert.equal(
+    await bot.line("u1", "alice", "!changelog"),
+    `!changelog is now !new. ${line("https://staging.example")}`,
+  );
   const r = await benchRoom({}, { quick: true });
   r.edit((s) => (s.config.enabled = false));
   const paused = "no fighter needed, and it works while duels are paused";
   assert.equal(await r.reply("u9", "nofighter", "changelog"), line("https://test.example"), paused);
+  assert.equal(await r.line("u9", "nofighter", "!new"), line("https://test.example"), paused);
+  assert.equal(
+    await r.line("u9", "nofighter", "!changelog"),
+    `!changelog is now !new. ${line("https://test.example")}`,
+    paused,
+  );
 });
 
 test("!resetpair @a @b: mods start a pair's ranked count for this stream over; the mod page does the same", async () => {
