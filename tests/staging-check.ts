@@ -9,6 +9,7 @@ import {
   baseUrl,
   devToken,
   edgeHit,
+  edgeWaitMs,
   formatResult,
   headerProblems,
   headersFor,
@@ -83,13 +84,20 @@ async function call(
   const headers: Record<string, string> = {};
   if (token) headers.Authorization = "Bearer " + TOKEN;
   if (body !== undefined) headers["Content-Type"] = "application/json";
-  return fetch(BASE + pathname, {
-    method: body === undefined ? "GET" : "POST",
-    headers,
-    redirect,
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-  });
+  // The edge rate limit answers HTML 403/429 (docs/CONTRACTS.md §2): wait its Retry-After and try again, twice.
+  for (let tries = 0; ; tries++) {
+    const r = await fetch(BASE + pathname, {
+      method: body === undefined ? "GET" : "POST",
+      headers,
+      redirect,
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    });
+    const wait = edgeWaitMs(r.status, r.headers.get("content-type"), r.headers.get("retry-after"));
+    if (!wait || tries >= 2) return r;
+    if (r.body) await r.body.cancel().catch(() => {});
+    await sleep(wait);
+  }
 }
 // JSON answers are typed by the caller, which names the fields it reads
 async function jsonOf<T>(r: Response): Promise<T> {

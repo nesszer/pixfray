@@ -8,6 +8,7 @@ import {
   baseUrl,
   devToken,
   edgeHit,
+  edgeWaitMs,
   formatResult,
   headerProblems,
   headersFor,
@@ -137,6 +138,16 @@ test("staging check: fake chat picks the first channel whose chat isn't real; co
     channel: "",
     passed: ["alpha: the PixFray bot posts in its chat", "beta: its Twitch subscription is pending"],
   });
+});
+
+test("staging check: waits out the edge's HTML 403/429, never the Worker's JSON answers", () => {
+  assert.equal(edgeWaitMs(429, "text/html", "10"), 10_000);
+  assert.equal(edgeWaitMs(403, "text/html; charset=UTF-8", null), 10_000);
+  assert.equal(edgeWaitMs(429, "text/html", "3600"), 10_000);
+  assert.equal(edgeWaitMs(429, "application/json", "60"), 0);
+  assert.equal(edgeWaitMs(429, null, "7"), 7_000);
+  assert.equal(edgeWaitMs(500, "text/html", "10"), 0);
+  assert.equal(edgeWaitMs(200, "text/html", null), 0);
 });
 
 test("staging check: flags, report lines and the summary's exit status", () => {

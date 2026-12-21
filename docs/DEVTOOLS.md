@@ -152,7 +152,8 @@ bun run test:staging:overlay                  # one headed look at the deployed 
   `real_chat_connected` stops the section as FAIL-SAFE, and it doesn't try another channel. It seeds `testbot_a`
   and `testbot_b`, plays `!fight` / `!accept` to a finished duel, asks `!wallet`, `!fray`, `!new`, `!changelog`,
   `!top` and `!elo` (no hint on `!new`, the legacy hints and the retired notice), checks the live socket got
-  coalesced snapshots, then removes both bots (`removePlayer`).
+  coalesced snapshots, then removes both bots (`removePlayer`). A request that hits the zone's edge rate limit
+  (HTML 403/429, docs/CONTRACTS.md §2) waits its `Retry-After` and retries, up to twice.
 - If the room refuses mid-seed, the cleanup still removes every test bot whose profile was saved.
 - The overlay check opens `/overlay.html?demo=1` (fake chatters, no Twitch connection) in headed Chrome and blocks
   every request and WebSocket to Twitch (the IRC socket included), failing if the page tries one.
