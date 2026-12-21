@@ -688,6 +688,35 @@ test("dev token (test site only): it is nobody on viewer sprite routes, and stil
   assert.deepEqual([diag.status, (await diag.json<Loose>()).reason], [403, "dev_token_not_allowed"]); // Loose: the body
 });
 
+test("dev token (test site only): nobody on /api/sentry; on /api/assets only the listed writes", async () => {
+  const f = environment();
+  f.entries.set("owner:nesszerra", { id: "1" });
+  f.env.DEV_TOOLS_TOKEN = DEV;
+  const send = (path: string, method: string, data?: unknown) =>
+    worker.fetch(
+      new Request("https://test.chat.miolaf.xyz" + path, {
+        method,
+        headers: { Authorization: "Bearer " + DEV, "Content-Type": "application/json" },
+        ...(data !== undefined ? { body: JSON.stringify(data) } : {}),
+      }),
+      f.env,
+    );
+  const before = f.forwarded.length;
+  assert.equal((await send("/api/sentry/nesszerra", "GET")).status, 401);
+  assert.equal((await send("/api/sentry/nesszerra", "POST", { action: "forget", login: "bob" })).status, 401);
+  for (const method of ["PUT", "PATCH"]) {
+    const r = await send("/api/assets/nesszerra", method, {});
+    assert.deepEqual([r.status, (await r.json<Loose>()).reason], [403, "dev_token_not_allowed"], method); // Loose: the body
+  }
+  assert.equal(f.forwarded.length, before, "nothing refused reached a room");
+  // The writes tests/upload-workerd.ts sends still pass the gate as the owner (here the upload fails validation,
+  // and the delete reaches the room).
+  const upload = await send("/api/assets/nesszerra", "POST", {});
+  assert.deepEqual([upload.status, (await upload.json<Loose>()).reason], [400, "invalid_label"]); // Loose: the body
+  assert.equal((await send("/api/assets/nesszerra/c-robot", "DELETE")).status, 200);
+  assert.equal(f.forwarded.length, before + 1, "the delete reached the room");
+});
+
 test("channel export (dev token only): room tables plus mod access, for a site of its own", async () => {
   const f = environment();
   const session = await f.st("/api/devtools/miolafff/export", "GET", undefined, await signedIn(f, true));

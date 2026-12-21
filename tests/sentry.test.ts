@@ -426,14 +426,14 @@ test("sentry API: a channel off the sentry list is 404, and no room is made for 
   assert.equal(f.real.rooms.has("miolafff"), false);
 });
 
-test("sentry API: the test site's dev token passes as the owner, as it does on /api/dev/", async () => {
+test("sentry API: the test site's dev token is nobody here, so it can't read the chatter list", async () => {
   const f = apiFixture({ DEV_TOOLS_TOKEN: DEV });
-  await signedIn(f, true); // the owner record the dev token resolves to
+  await signedIn(f, true); // the owner record exists, but the token doesn't resolve to it on /api/sentry/
   const r = await apiCall(f.env, "/api/sentry/nesszerra", "GET", undefined, undefined, {
     Authorization: "Bearer " + DEV,
   });
-  assert.equal(r.status, 200);
-  assert.equal(r.body.count, 0);
+  assert.equal(r.status, 401);
+  assert.equal(r.body.reason, "sign_in_required");
 });
 
 test("sentry: two deliveries of one line at the same time count once", async () => {
