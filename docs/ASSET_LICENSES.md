@@ -634,5 +634,7 @@ Fetched 2026-12-21.
 Apache License 2.0 per its [model card](https://storage.googleapis.com/mediapipe-assets/Model%20Card%20MagicTouch.pdf)
 ("Licensed under Apache License, Version 2.0", dated Mar 13, 2023), linked from the
 [Interactive Segmenter docs](https://developers.google.com/edge/mediapipe/solutions/vision/interactive_segmenter).
-It is cached in the git-ignored `.asset-src/mediapipe/` and not in the repo. The runtime is the npm package
+The fighter page fetches the model from that URL at the viewer's first tap and serves the runtime's wasm from its
+own origin (copied from node_modules at build time). `scripts/sprite-score-tap.ts` caches the model in the git-ignored
+`.asset-src/mediapipe/` and not in the repo. The runtime is the npm package
 `@mediapipe/tasks-vision` 0.10.35 (Apache-2.0). Checked 2026-12-21.

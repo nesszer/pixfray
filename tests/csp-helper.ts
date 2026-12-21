@@ -1,16 +1,25 @@
-// `cf dev` (Vite) does not apply public/_headers, so the overlay would load with no Content-Security-Policy in
-// the browser tests. This adds the policy the deployed site sends (server/security.ts), so a violation fails the test.
-import type { BrowserContext, Page } from "@playwright/test";
-import { OVERLAY_CSP } from "../server/security.ts";
+// `cf dev` (Vite) does not apply public/_headers, so the overlay and the page's workers would load with no
+// Content-Security-Policy in the browser tests. This adds the policies the deployed site sends (server/security.ts):
+// OVERLAY_CSP on the overlay document and WORKER_CSP on a worker's own script (Vite serves those with ?worker_file,
+// a build under /assets/build/), so a violation fails the test.
+import type { BrowserContext, Page, Request } from "@playwright/test";
+import { OVERLAY_CSP, WORKER_CSP } from "../server/security.ts";
+function policyFor(url: URL, request: Request) {
+  if (url.pathname.endsWith("/overlay.html")) return request.resourceType() === "document" ? OVERLAY_CSP : "";
+  return url.searchParams.has("worker_file") || /^\/assets\/build\/[\w-]*worker[\w-]*\.js$/.test(url.pathname)
+    ? WORKER_CSP
+    : "";
+}
 export async function enforceCsp(target: BrowserContext | Page): Promise<void> {
   await target.route(
-    (url) => url.pathname.endsWith("/overlay.html"),
+    (url) => url.pathname.endsWith("/overlay.html") || url.pathname.includes("worker"),
     async (route) => {
-      if (route.request().resourceType() !== "document") return route.fallback();
+      const csp = policyFor(new URL(route.request().url()), route.request());
+      if (!csp) return route.fallback();
       try {
         const response = await route.fetch(),
           headers = response.headers();
-        if (!headers["content-security-policy"]) headers["content-security-policy"] = OVERLAY_CSP;
+        if (!headers["content-security-policy"]) headers["content-security-policy"] = csp;
         await route.fulfill({ response, headers });
       } catch (e) {
         // the page navigated or closed while the document was in flight; nothing is left to fulfill

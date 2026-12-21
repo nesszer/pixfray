@@ -1,9 +1,9 @@
-// Finds the subject of a picture for src/spritify.ts, by default with no AI and no input from the viewer. On a copy at most
+// Finds the subject of a picture with no AI and no input from the viewer, for src/spritify.ts. On a copy at most
 // SEG_MAX a side: the border's colors that sit on the top or both sides are the background, a geodesic distance
 // through color change plus the color distance to that background gives a first guess, a bust's body is widened
 // below the head, and a graph cut with color models (GrabCut style) refines it. A scene with no clear subject keeps
-// the whole picture. With a viewer's tap (TapHint), a segmentation model's confidence seeds and steers the same cut.
-// Every `!` in this file reads a typed array or list at an index its loop or bounds check keeps in range.
+// the whole picture. Every `!` in this file reads a typed array or list at an index its loop or bounds check keeps
+// in range.
 import type { Img } from "./spritify.ts";
 
 const SEG_MAX = 160;
@@ -14,16 +14,6 @@ const LEAK_TAU = 0.06,
   LEAK_RUN = 3,
   LEAK_MAX = 0.35,
   LEAK_RIM = 0.3;
-// A viewer's tap (TapHint): model confidence at or above TAP_HI is surely subject and at or below TAP_LO surely
-// background (hard seeds of the graph cut); in between, TAP_WEIGHT is the confidence's share of the saliency prior.
-// Tuned on the cutout score set (scripts/sprite-score-tap.ts).
-export const TAP_HI = 0.9,
-  TAP_LO = 0.1,
-  TAP_WEIGHT = 0.5;
-
-/** A tap's segmentation: prob is the model's subject confidence (0-1) per pixel, at the picture's own size. hi, lo
- * and weight override TAP_HI, TAP_LO and TAP_WEIGHT (the score script tries settings with them). */
-export type TapHint = { prob: Float32Array; hi?: number; lo?: number; weight?: number };
 
 // ---------- color: Oklab, so distances match what the eye sees ----------
 const lin = (c: number) => ((c /= 255) <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
@@ -139,29 +129,6 @@ function resize(img: Img, width: number, height: number): Img {
       for (let c = 0; c < 4; c++) out[(y * width + x) * 4 + c] = acc[c]! / n;
     }
   return { width, height, data: out };
-}
-
-// Area-average resize of one value a pixel (a tap's confidence), shrink only, the same boxes as resize.
-function resizeProb(v: Float32Array, W: number, H: number, width: number, height: number) {
-  const out = new Float32Array(width * height),
-    sx = W / width,
-    sy = H / height;
-  for (let y = 0; y < height; y++)
-    for (let x = 0; x < width; x++) {
-      let acc = 0,
-        n = 0;
-      const ya = Math.floor(y * sy),
-        yb = Math.max(ya + 1, Math.floor((y + 1) * sy)),
-        xa = Math.floor(x * sx),
-        xb = Math.max(xa + 1, Math.floor((x + 1) * sx));
-      for (let yy = ya; yy < yb && yy < H; yy++)
-        for (let xx = xa; xx < xb && xx < W; xx++) {
-          acc += v[yy * W + xx]!;
-          n++;
-        }
-      out[y * width + x] = acc / n;
-    }
-  return out;
 }
 
 // Max flow (Dinic) on edge lists. run() returns BFS levels: level >= 0 is the source side of the minimum cut.
@@ -340,17 +307,11 @@ function components(mask: Uint8Array, w: number, h: number, value: number) {
   return { id, sizes, boxes, edge };
 }
 
-// Keeps the biggest piece and the pieces inside its box (an emote sheet gives one emote, not four). With weight (a
-// tap's confidence), the main piece is the one holding the most confidence instead of the biggest.
-function keepMain(fg: Uint8Array, w: number, h: number, weight?: Float32Array) {
+// Keeps the biggest piece and the pieces inside its box (an emote sheet gives one emote, not four).
+function keepMain(fg: Uint8Array, w: number, h: number) {
   const fc = components(fg, w, h, 1);
   if (!fc.sizes.length) return;
-  let score = fc.sizes;
-  if (weight) {
-    score = fc.sizes.map(() => 0);
-    for (let p = 0; p < w * h; p++) if (fc.id[p]! >= 0) score[fc.id[p]!]! += weight[p]!;
-  }
-  const big = score.indexOf(Math.max(...score)),
+  const big = fc.sizes.indexOf(Math.max(...fc.sizes)),
     [bx0, by0, bx1, by1] = fc.boxes[big]!;
   const keep = fc.sizes.map((s, c) => {
     const [x0, y0, x1, y1] = fc.boxes[c]!;
@@ -456,21 +417,14 @@ export function rim(w: number, h: number) {
   return { border, side };
 }
 
-/** The subject at the image's own size (1 = subject, 0 = background). whole: no clear subject, so all of it. With a
- * tap's hint the viewer chose the subject: its sure pixels become hard seeds, its confidence joins the saliency
- * prior, and the picture is never kept whole. */
-export function subjectMask(img: Img, hint?: TapHint): { mask: Uint8Array; whole: boolean } {
+/** The subject at the image's own size (1 = subject, 0 = background). whole: no clear subject, so all of it. */
+export function subjectMask(img: Img): { mask: Uint8Array; whole: boolean } {
   const k0 = Math.min(1, SEG_MAX / Math.max(img.width, img.height)),
     w = Math.max(8, Math.round(img.width * k0)),
     h = Math.max(8, Math.round(img.height * k0)),
     small = resize(img, w, h),
     n = w * h,
     lab = labOf(small);
-  if (hint && hint.prob.length !== img.width * img.height) throw new Error("tap hint size");
-  const prob = hint && resizeProb(hint.prob, img.width, img.height, w, h),
-    hi = hint?.hi ?? TAP_HI,
-    lo = hint?.lo ?? TAP_LO,
-    tapW = hint?.weight ?? TAP_WEIGHT;
   const { border, side } = rim(w, h);
   const filled = (v: 0 | 1) => ({ mask: new Uint8Array(img.width * img.height).fill(v), whole: v === 1 });
 
@@ -525,11 +479,6 @@ export function subjectMask(img: Img, hint?: TapHint): { mask: Uint8Array; whole
       }
     }
   }
-  // a tap's sure pixels are hard seeds too (2 = subject); the model's sure subject beats the border's guess
-  if (prob)
-    for (let p = 0; p < n; p++)
-      if (prob[p]! >= hi) seed[p] = 2;
-      else if (prob[p]! <= lo) seed[p] = 1;
   // the color distance to the nearest background color
   const con = new Float32Array(n);
   for (let p = 0; p < n; p++) con[p] = Math.min(...bg.map((c) => d3(lab, p * 3, bc, c * 3)));
@@ -546,20 +495,17 @@ export function subjectMask(img: Img, hint?: TapHint): { mask: Uint8Array; whole
 
   // nothing differs from the background in color: a blank picture has no subject at all, and a scene whose every
   // color is background (sky over a field) keeps the whole picture
-  if (!prob && Math.max(...con) < 0.03) {
+  if (Math.max(...con) < 0.03) {
     const spread = Math.max(...Array.from({ length: n }, (_, p) => d3(lab, p * 3, bc, bg[0]! * 3)));
     return filled(spread < 0.03 ? 0 : 1);
   }
   const mean = sal0.reduce((s, v) => s + v / n, 0),
     tv = sal0.reduce((s, v) => s + (v - mean) ** 2, 0);
-  if (!prob && tv < 1e-9) return filled(1);
+  if (tv < 1e-9) return filled(1);
 
-  // a tap: the model's confidence takes its share of the prior, centered on the same threshold (0.5 confidence
-  // weighs like the saliency threshold), in place of the body prior
-  if (prob) for (let p = 0; p < n; p++) sal[p] = t + (1 - tapW) * (sal[p]! - t) + tapW * (prob[p]! - 0.5);
   // body prior: when the first guess reaches the bottom edge near its middle (a bust), the body widens below the
   // head and runs to the bottom even where it matches the background's color
-  else {
+  {
     const g0 = Uint8Array.from(sal, (v) => (v > t ? 1 : 0)),
       rowW = new Float32Array(h);
     keepMain(g0, w, h);
@@ -631,8 +577,7 @@ export function subjectMask(img: Img, hint?: TapHint): { mask: Uint8Array; whole
       const prior = 2.5 * (sal[p]! - t),
         cf = Ufg(p) - prior,
         cb = Ubg(p) + prior;
-      if (seed[p] === 1) g.add(p, T, 1e9);
-      else if (seed[p] === 2) g.add(S, p, 1e9);
+      if (seed[p]) g.add(p, T, 1e9);
       else if (cb > cf) g.add(S, p, cb - cf);
       else g.add(p, T, cf - cb);
       for (const q of pairsOf(p)) {
@@ -646,23 +591,13 @@ export function subjectMask(img: Img, hint?: TapHint): { mask: Uint8Array; whole
 
   // cut thin streaks (cloud wisps, light rays) loose so keepMain drops them, then fill small holes
   fg = open(fg, w, h, Math.max(1, Math.round(Math.min(w, h) / 80)));
-  // a tap's sure subject stays, even where the opening thinned it, and picks the main piece
-  if (prob) for (let p = 0; p < n; p++) if (seed[p] === 2) fg[p] = 1;
-  keepMain(fg, w, h, prob);
+  keepMain(fg, w, h);
 
   const area = fg.reduce((s, v) => s + v, 0),
     holes = components(fg, w, h, 0);
   for (let p = 0; p < n; p++) {
     const c = holes.id[p]!;
     if (c >= 0 && !holes.edge[c] && holes.sizes[c]! < 0.06 * area) fg[p] = 1;
-  }
-
-  // the viewer chose a subject: no whole-picture fallback, and edge leaks go only when no sure subject goes with them
-  if (prob) {
-    const before = fg.slice();
-    dropEdgeLeak(fg, lab, w, h);
-    if (seed.some((s, p) => s === 2 && before[p] && !fg[p])) fg.set(before);
-    return { mask: upsample(fg, w, h, img.width, img.height), whole: false };
   }
 
   // nothing sensible found (a scene with no subject): keep the whole picture. Signs: tiny or near-total cover, a cut

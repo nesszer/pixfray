@@ -161,14 +161,14 @@ names each picture that fell by more than 0.05. When a change improves the score
 JPEGs are converted with `sips` on macOS or ImageMagick `magick` elsewhere); add pictures there, never by hand.
 
 `bun run score:cutout:tap` (`node scripts/sprite-score-tap.ts`) scores tap-to-select on the same set: MediaPipe's
-Interactive Segmenter (`@mediapipe/tasks-vision`, MagicTouch model) runs in headed Chrome on each subject picture,
-tapped at the truth pixel farthest from the background, and prints the baseline, the raw model mask (confidence >= 0.5)
-and the fused cut (`subjectMask` with the model's confidence as its hint) per picture, with model times and the
+Interactive Segmenter (`@mediapipe/tasks-vision` 0.10.35, MagicTouch model) runs in headed Chrome on each subject
+picture, tapped at the truth pixel farthest from the background, and prints the baseline and the raw model mask
+(confidence >= 0.5, the cut the fighter page uses: `TAP_CUT` in src/spritify.ts) per picture, with model times and the
 means; landscapes are not tapped and keep their baseline scores. The 6.2 MB model downloads once to
 `.asset-src/mediapipe/` (checked by size and SHA-256, git-ignored). `--sheet <path>` writes a contact sheet (input with
-the tap, truth, raw, fused), `--write tests/fixtures/cutout/tap-scores.json` updates the checked-in run (rerun it when
-the baseline changes; `tests/cutout-score.test.ts` checks it matches), `--tune` compares 3 hint settings, `--cpu`
-runs the model without WebGL. It needs Chrome and the GPU, so it isn't part of `test:all`.
+the tap, truth, raw), `--write tests/fixtures/cutout/tap-scores.json` updates the checked-in run (rerun it when the
+baseline changes; `tests/cutout-score.test.ts` checks it matches and records which variant ships), `--cpu` runs the
+model without WebGL. It needs Chrome and the GPU, so it isn't part of `test:all`.
 
 To run the same checks on the iMac, run `scripts/imac-test.sh` from the Razer in Git Bash. It bundles the current
 branch's commits, copies them to `~/ness` on the `imac` host, detaches the iMac repo at that commit (a

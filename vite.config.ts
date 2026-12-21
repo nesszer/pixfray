@@ -1,10 +1,11 @@
 import { cloudflare } from "@cloudflare/vite-plugin";
 import { defineConfig } from "vite";
 import type { Plugin } from "vite";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import site from "./site.config.js";
 import { linkServed, servedSources, servedVersion, stripServed } from "./scripts/lib/served.ts";
+import { MEDIAPIPE_DIR, MEDIAPIPE_FILES, MEDIAPIPE_VERSION } from "./src/tap-files.ts";
 // Multi-page build: index.html (viewer dashboard: /?channel= and the /play/ picker), "/admin/", "/admin/dev/", "/start/" (streamer sign-up), "/changelog/",
 // intro/index.html (3D showcase, served at "/" by server/worker.ts page()).
 // Add new pages here as extra inputs; files in public/ are copied as-is.
@@ -77,12 +78,43 @@ const servedBuild = {
     }
   },
 } satisfies Plugin;
+// Tap-to-select (src/tap-worker.ts) loads MediaPipe's wasm runtime from this origin at MEDIAPIPE_DIR. The build copies
+// only the files the worker loads from node_modules next to the bundles (not checked into git), and the dev server
+// serves them from there. The installed package must be the version src/tap-files.ts names.
+const MEDIAPIPE_SRC = join("node_modules", "@mediapipe", "tasks-vision");
+function mediapipeFiles() {
+  const installed: string = JSON.parse(readFileSync(join(MEDIAPIPE_SRC, "package.json"), "utf8")).version;
+  if (installed !== MEDIAPIPE_VERSION)
+    throw new Error(`mediapipe: node_modules has ${installed}, src/tap-files.ts names ${MEDIAPIPE_VERSION}`);
+  return MEDIAPIPE_FILES.map((name) => ({ name, file: join(MEDIAPIPE_SRC, "wasm", name) }));
+}
+const mediapipe = {
+  name: "mediapipe-wasm",
+  configureServer(server) {
+    const files = mediapipeFiles();
+    server.middlewares.use((req, res, next) => {
+      const url = (req.url || "").split("?")[0] || "",
+        hit = files.find((f) => url === MEDIAPIPE_DIR + "/" + f.name);
+      if (!hit) return next();
+      res.setHeader("Content-Type", hit.name.endsWith(".wasm") ? "application/wasm" : "text/javascript");
+      res.end(readFileSync(hit.file));
+    });
+  },
+  closeBundle() {
+    if (this.environment && this.environment.name !== "client") return;
+    if (this.meta.watchMode) return;
+    const out = join(this.environment ? this.environment.config.build.outDir : "dist", MEDIAPIPE_DIR);
+    mkdirSync(out, { recursive: true });
+    for (const { name, file } of mediapipeFiles()) copyFileSync(file, join(out, name));
+  },
+} satisfies Plugin;
 export default defineConfig({
   // MINI_PERSIST points local DO/KV state at another folder (tests/e2e use .cloudflare/e2e-state so they never share a dev server's state).
   plugins: [
     siteTokens,
     servedDev,
     servedBuild,
+    mediapipe,
     cloudflare(process.env.MINI_PERSIST ? { persistState: { path: process.env.MINI_PERSIST } } : {}),
   ],
   // Hashed bundles go to /assets/build/, which public/_headers caches for a year; public/assets/ (sprites, characters.json)
@@ -106,4 +138,7 @@ export default defineConfig({
     },
   },
   server: { host: "127.0.0.1", port: Number(process.env.MINI_PORT) || 5173, strictPort: true },
+  // src/tap-worker.ts is only reached at a tap, after the dev server scanned the pages: listed here, its dependency is
+  // bundled at start instead of on the first tap (which would reload the page mid-tap).
+  optimizeDeps: { include: ["@mediapipe/tasks-vision"] },
 });

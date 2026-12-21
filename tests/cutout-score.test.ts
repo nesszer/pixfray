@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { subjectMask } from "../src/autosprite.ts";
+import { TAP_CUT } from "../src/spritify.ts";
 import {
   CUTOUT_DIR,
   GROUPS,
@@ -64,8 +65,10 @@ test("cutout score: subjectMask stays at or above the pinned baseline", () => {
 test("cutout score: the checked-in tap run covers every subject picture against the current baseline", () => {
   // our own file, written by `node scripts/sprite-score-tap.ts --write tests/fixtures/cutout/tap-scores.json`
   const run = JSON.parse(readFileSync(path.join(CUTOUT_DIR, "tap-scores.json"), "utf8")) as {
-    per_picture: { name: string; baseline: number; raw: number; fused: number }[];
+    ships: { mask: string; cut: number };
+    per_picture: { name: string; baseline: number; raw: number }[];
   };
+  assert.deepEqual(run.ships, { mask: "raw", cut: TAP_CUT }, "the run scores the cut the fighter page uses");
   const base = readBaseline(),
     subjects = loadSet().filter((p) => !p.entry.expected_whole);
   assert.deepEqual(
@@ -74,6 +77,6 @@ test("cutout score: the checked-in tap run covers every subject picture against 
   );
   for (const r of run.per_picture) {
     assert.equal(r.baseline, base.per_picture[r.name], `${r.name}: rerun the tap score after a baseline change`);
-    assert.ok(r.raw >= 0 && r.raw <= 1 && r.fused >= 0 && r.fused <= 1, r.name);
+    assert.ok(r.raw >= 0 && r.raw <= 1, r.name);
   }
 });

@@ -4,6 +4,7 @@ import { api, errorText, h, $, setStatus, CHANNEL } from "./ui.ts";
 import { decodeFile, decodeBase64, encode, paint, REDRAW_MAX, shrink } from "./spritify.ts";
 import type { Img } from "./spritify.ts";
 import type { SpriteDone, SpriteJob } from "./sprite-worker.ts";
+import type { TapDone, TapJob } from "./tap-worker.ts";
 
 const box = $<HTMLFieldSetElement>("#sprite-maker"),
   canvas = $<HTMLCanvasElement>("#sprite-canvas"),
@@ -13,7 +14,14 @@ const box = $<HTMLFieldSetElement>("#sprite-maker"),
   bgInput = $<HTMLInputElement>("#sprite-bg"),
   aiBtn = $<HTMLButtonElement>("#sprite-ai"),
   plainBtn = $<HTMLButtonElement>("#sprite-plain"),
-  sendBtn = $<HTMLButtonElement>("#sprite-send");
+  sendBtn = $<HTMLButtonElement>("#sprite-send"),
+  pick = $("#sprite-pick"),
+  sourceCanvas = $<HTMLCanvasElement>("#sprite-source"),
+  tapBtn = $<HTMLButtonElement>("#sprite-tap"),
+  untapBtn = $<HTMLButtonElement>("#sprite-untap");
+// the tap picture's largest side in canvas pixels, and the tap mark's radius
+const PICK_MAX = 256,
+  MARK = 6;
 /** GET /api/sprite/:channel (server/sprites.ts), the fields read here. */
 type SpriteInfo = {
   live?: { url: string; label: string } | null;
@@ -28,8 +36,22 @@ const s: {
   sprite: Img | null;
   info: SpriteInfo | null;
   busy: boolean;
+  // the viewer's tap (0-1 across the picture), the model's answer to it, and whether that answer is still coming
+  tap: { x: number; y: number } | null;
+  prob: Float32Array | null;
+  tapping: boolean;
   onChange: () => void;
-} = { source: null, redrawn: null, sprite: null, info: null, busy: false, onChange: () => {} };
+} = {
+  source: null,
+  redrawn: null,
+  sprite: null,
+  info: null,
+  busy: false,
+  tap: null,
+  prob: null,
+  tapping: false,
+  onChange: () => {},
+};
 
 const base = "/api/sprite/" + CHANNEL;
 const name = (file: File) =>
@@ -56,6 +78,33 @@ function render() {
   $("#sprite-note").textContent = s.info
     ? "(" + left + " sends left today" + (ai.available ? ", " + ai.left + " AI redraws" : "") + ")"
     : "";
+  // tapping picks the subject in the viewer's own picture, so it shows only while the background is being removed
+  // from that picture (not the AI's redraw)
+  pick.hidden = !s.source || Boolean(s.redrawn) || !bgInput.checked;
+  sourceCanvas.setAttribute("aria-busy", String(s.tapping));
+  untapBtn.hidden = !s.tap;
+}
+
+// The viewer's picture on the tap canvas, with the tap marked by a ring in the accent color.
+function drawSource() {
+  if (!s.source) return;
+  const img = shrink(s.source, PICK_MAX),
+    ctx = sourceCanvas.getContext("2d") as CanvasRenderingContext2D; // a canvas only drawn in 2D always has one
+  sourceCanvas.width = img.width;
+  sourceCanvas.height = img.height;
+  ctx.putImageData(new ImageData(new Uint8ClampedArray(img.data), img.width, img.height), 0, 0);
+  if (!s.tap) return;
+  const css = getComputedStyle(sourceCanvas),
+    x = s.tap.x * img.width,
+    y = s.tap.y * img.height;
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = css.getPropertyValue("--bg").trim();
+  ctx.beginPath();
+  ctx.arc(x, y, MARK, 0, 2 * Math.PI);
+  ctx.stroke();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = css.getPropertyValue("--accent").trim();
+  ctx.stroke();
 }
 
 // Finding the subject can take a second, so the sprite is built in a worker and the page stays responsive. A newer
@@ -69,7 +118,9 @@ worker.onmessage = ({ data }: MessageEvent<SpriteDone>) => {
   if (!s.sprite)
     setStatus(
       status,
-      "Nothing was left after removing the background. Untick Remove the background, or try another picture.",
+      s.prob
+        ? "Nothing was found where you tapped. Tap your subject again, or clear the tap."
+        : "Nothing was left after removing the background. Untick Remove the background, or try another picture.",
       "warning",
     );
   render();
@@ -88,11 +139,81 @@ function rebuild() {
   s.busy = Boolean(from);
   if (from) {
     const { width, height, data } = from,
-      msg: SpriteJob = { id, img: { width, height, data }, removeBg: Boolean(s.redrawn) || bgInput.checked };
+      removeBg = Boolean(s.redrawn) || bgInput.checked,
+      tap = !s.redrawn && removeBg && s.prob,
+      msg: SpriteJob = { id, img: { width, height, data }, removeBg, ...(tap && { tap }) };
     worker.postMessage(msg);
   }
   render();
 }
+
+// Tap-to-select: the viewer taps their subject and a segmentation model (src/tap-worker.ts) cuts it out in place of
+// the automatic cutout. The worker, and with it the model and its runtime (about 9 MB over the network), loads only at
+// the first tap. A newer tap replaces an older one still running: only the answer to the latest is used.
+let tapWorker: Worker | null = null,
+  tapJob = 0;
+function tapTool() {
+  if (tapWorker) return tapWorker;
+  const w = new Worker(new URL("./tap-worker.ts", import.meta.url), { type: "module" });
+  w.onmessage = ({ data }: MessageEvent<TapDone>) => {
+    if (data.id !== tapJob) return;
+    if (!data.prob) return tapFailed();
+    s.prob = data.prob;
+    s.tapping = false;
+    setStatus(status, "Cut out what you tapped. Tap again to pick something else.", "ok");
+    rebuild();
+  };
+  w.onerror = (e) => {
+    e.preventDefault();
+    tapFailed();
+  };
+  return (tapWorker = w);
+}
+// The tap tool couldn't load or run: back to the automatic cutout, and the next tap starts a fresh worker.
+function tapFailed() {
+  tapWorker?.terminate();
+  tapWorker = null;
+  clearTap();
+  setStatus(status, "The tap tool could not load. Your picture uses the automatic cutout.", "warning");
+  rebuild();
+}
+function clearTap() {
+  tapJob++;
+  s.tap = s.prob = null;
+  s.tapping = false;
+  drawSource();
+}
+function tapAt(x: number, y: number) {
+  if (!s.source || s.redrawn) return;
+  const first = !tapWorker,
+    id = ++tapJob;
+  job++; // a sprite still being built from the earlier cut is not shown
+  s.tap = { x, y };
+  s.prob = null;
+  s.tapping = s.busy = true;
+  drawSource();
+  render();
+  setStatus(
+    status,
+    first ? "Loading the tap tool. The first tap downloads about 9 MB…" : "Cutting out what you tapped…",
+  );
+  const { width, height, data } = s.source,
+    msg: TapJob = { id, img: { width, height, data }, x, y };
+  tapTool().postMessage(msg);
+}
+sourceCanvas.addEventListener("click", (e) => {
+  const r = sourceCanvas.getBoundingClientRect();
+  if (!r.width || !r.height) return;
+  const clamp = (v: number) => Math.min(1, Math.max(0, v));
+  tapAt(clamp((e.clientX - r.left) / r.width), clamp((e.clientY - r.top) / r.height));
+});
+// the keyboard path: the middle of the picture, where most subjects are
+tapBtn.addEventListener("click", () => tapAt(0.5, 0.5));
+untapBtn.addEventListener("click", () => {
+  clearTap();
+  setStatus(status, "");
+  rebuild();
+});
 
 async function refresh() {
   const r = await api(base);
@@ -157,9 +278,13 @@ fileInput.addEventListener("change", async () => {
     setStatus(status, (error as Error).message, "error"); // decodeFile throws only Errors
   }
   s.busy = false;
+  clearTap(); // a new picture starts with the automatic cutout
   rebuild();
 });
-bgInput.addEventListener("change", rebuild);
+bgInput.addEventListener("change", () => {
+  if (!bgInput.checked) clearTap();
+  rebuild();
+});
 nameInput.addEventListener("input", render);
 plainBtn.addEventListener("click", () => {
   s.redrawn = null;
@@ -177,6 +302,7 @@ aiBtn.addEventListener("click", async () => {
   if (r.ok) {
     try {
       s.redrawn = await decodeBase64(r.data.image);
+      clearTap(); // the redraw is cut out automatically; going back to the picture starts untapped
       s.info!.ai.left = r.data.left; // the AI button is enabled only after refresh() stored the info
       setStatus(status, "Redrawn. Send it, redraw again, or use your picture.", "ok");
     } catch {
@@ -207,6 +333,7 @@ sendBtn.addEventListener("click", async () => {
   }
   setStatus(status, "Sent. A mod will check it; it shows in your character list once approved.", "ok");
   s.source = s.redrawn = s.sprite = null;
+  clearTap();
   fileInput.value = "";
   nameInput.value = "";
   await refresh();

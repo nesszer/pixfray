@@ -546,11 +546,23 @@ Viewer sprites (server/sprites.ts):
   than 35% of the subject), then the page crops it to 56 px tall with
   at most 14 Oklab colors, adds a shaded outline and doubles the pixels. The subject finder's score on the picture
   set in `tests/fixtures/cutout/` is pinned by `tests/cutout-score.test.ts` (docs/DEVELOPMENT.md "Cutout score set").
-  `subjectMask(img, hint?)` takes an optional tap hint `{prob}` (a segmentation model's subject confidence, 0-1 per
-  pixel at the picture's size; the page doesn't send one yet): confidence >= `TAP_HI` (0.9) is a hard subject seed,
-  <= `TAP_LO` (0.1) a hard background seed, in between it takes `TAP_WEIGHT` (0.5) of the saliency prior, the main
-  piece is the one holding the most confidence, and the picture is never kept whole. Without a hint the result is
-  unchanged. `spritify(img, {hint})`, `removeBackground(img, hint)` and the worker's `SpriteJob.hint` pass it on. An optional AI redraw goes
+  Tap-to-select: once a picture is loaded, the page shows it on a canvas ("Tap what should become your fighter")
+  and a tap (or **Pick the subject**, which taps the picture's center) marks the point and sends the picture and
+  point to a module Web Worker (`src/tap-worker.ts`). The worker loads MediaPipe's Interactive Segmenter
+  (`@mediapipe/tasks-vision` 0.10.35, MagicTouch model from storage.googleapis.com, Apache-2.0) only at the first
+  tap, runs it with the GPU delegate when WebGL is available and the CPU otherwise, and returns its subject
+  confidence per pixel. The page cuts the sprite with that raw mask (`removeBackground(img, tap)` / `spritify({tap})`
+  keep pixels with confidence >= `TAP_CUT` (0.5) and drop the rest; the earlier graph-cut hint was removed because
+  the raw mask scored higher: subject mean IoU 0.934 against 0.922, tests/fixtures/cutout/tap-scores.json).
+  A second tap replaces the first; **Clear tap**, a new file, unticking **Remove the background**, or an AI redraw
+  returns to the automatic cutout. If the worker, wasm or model fails, the page says "The tap tool could not load.
+  Your picture uses the automatic cutout." and rebuilds automatically. A viewer who never taps downloads none of the
+  tap tool: its worker chunk and wasm files are built under `/assets/build/` (`vite.config.ts` copies
+  `vision_wasm_module_internal.js` and `.wasm` from node_modules) and only requested by the worker; the wasm binary
+  and model are about 9 MB over the wire. The worker's own Content-Security-Policy (`WORKER_CSP` in
+  server/security.ts, repeated for `/assets/build/*` in public/_headers) allows `'wasm-unsafe-eval'` in script-src
+  and `https://storage.googleapis.com` (plus `blob:` for the model bytes) in connect-src; pages keep `PAGE_CSP`
+  without either. `SpriteJob.tap` carries the mask to the sprite worker. An optional AI redraw goes
   through `/api/sprite/:channel/redraw` first. The steps run in a Web Worker (src/sprite-worker.ts), so the page
   stays responsive while a picture is turned into a sprite; only the latest build is shown. A mod approves it on `/admin/` (Characters tab).
 - Ids match `^v-[a-z0-9-]{1,48}$`; each approval makes a new id, so the overlay refetches the catalog. `url` is

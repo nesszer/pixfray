@@ -1,19 +1,21 @@
 // Scores tap-to-select on the cutout picture set (`bun run score:cutout:tap`): MediaPipe's Interactive Segmenter runs
 // in headed Chrome (tests/chrome.ts) on every picture with a subject, tapped where the truth mask is farthest from the
-// background, and its confidence mask is scored two ways against the truth: raw (confidence >= 0.5) and fused (the
-// hint of subjectMask in src/autosprite.ts, which feeds it to the graph cut). Landscapes are not tapped (a viewer
-// keeps the whole picture) and keep their baseline scores in the all-picture means. The model downloads once to the
-// git-ignored .asset-src/mediapipe/ and is checked by size and SHA-256.
-// --sheet <path> writes a contact sheet (input with the tap / truth / raw / fused), --json prints the results,
-// --write <path> saves them (tests/fixtures/cutout/tap-scores.json is the checked-in run), --tune scores 3 settings
-// of the hint's thresholds and weight, --cpu runs the model on the CPU instead of WebGL.
+// background, and its confidence mask is cut the way the fighter page cuts it (src/spritify.ts TAP_CUT) and scored
+// against the truth. Landscapes are not tapped (a viewer keeps the whole picture) and keep their baseline scores in the
+// all-picture means. The model downloads once to the git-ignored .asset-src/mediapipe/ and is checked by size and
+// SHA-256. An earlier run also scored the model's confidence fed to the graph cut as seeds; it scored lower (subject
+// mean 0.922 against 0.934 raw), so that path was removed and only the raw mask ships.
+// --sheet <path> writes a contact sheet (input with the tap / truth / raw), --json prints the results, --write <path>
+// saves them (tests/fixtures/cutout/tap-scores.json is the checked-in run), --cpu runs the model on the CPU instead of
+// WebGL.
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import type { InteractiveSegmenter } from "@mediapipe/tasks-vision";
-import { subjectMask, TAP_HI, TAP_LO, TAP_WEIGHT, type TapHint } from "../src/autosprite.ts";
+import { TAP_CUT } from "../src/spritify.ts";
+import { MEDIAPIPE_VERSION, MODEL_BYTES, MODEL_SHA256, MODEL_URL } from "../src/tap-files.ts";
 import { launchChrome } from "../tests/chrome.ts";
 import { blank, blit, encodePng, resizeArea } from "./lib/png-io.ts";
 import {
@@ -31,21 +33,10 @@ import {
 
 const ROOT = path.join(import.meta.dirname, "..");
 const MP_DIR = path.join(ROOT, "node_modules", "@mediapipe", "tasks-vision");
-// MagicTouch, the 6.2 MB float32 model from Google's model bucket. tasks-vision 1.x needs the 30.5 MB int8 .task
+// The model is the one the fighter page loads (src/tap-files.ts). tasks-vision 1.x needs the 30.5 MB int8 .task
 // bundle instead, which on this set scored about the same but took 9-18 s a tap on the CPU, and its WebGL path fails
 // on Chrome's Metal backend, so the package stays on 0.10.35.
-const MODEL_URL =
-    "https://storage.googleapis.com/mediapipe-models/interactive_segmenter/magic_touch/float32/1/magic_touch.tflite",
-  MODEL_BYTES = 6227884,
-  MODEL_SHA256 = "e24338a717c1b7ad8d159666677ef400babb7f33b8ad60c4d96db4ecf694cd25",
-  MODEL_FILE = path.join(ROOT, ".asset-src", "mediapipe", "magic_touch.tflite");
-// the raw model mask's cut, and the hint settings --tune compares (the first is the shipped default)
-const RAW_CUT = 0.5;
-const SETTINGS: Required<Omit<TapHint, "prob">>[] = [
-  { hi: TAP_HI, lo: TAP_LO, weight: TAP_WEIGHT },
-  { hi: 0.8, lo: 0.2, weight: 0.7 },
-  { hi: 0.95, lo: 0.05, weight: 0.3 },
-];
+const MODEL_FILE = path.join(ROOT, ".asset-src", "mediapipe", "magic_touch.tflite");
 // contact sheet: cell height, gap between cells, width of the label column, the tap dot's radius
 const CELL_H = 128,
   GAP = 4,
@@ -169,12 +160,9 @@ type TapScore = {
   tap: [number, number];
   baseline: number;
   raw: number;
-  fused: number;
   segment_ms: number;
   read_ms: number;
   again_ms: number;
-  fused_ms: number;
-  tune?: number[];
 };
 
 const set = loadSet(),
@@ -241,24 +229,17 @@ try {
     if (out.width !== w || out.height !== h) throw new Error(`${pic.entry.name}: mask ${out.width}x${out.height}`);
     const prob = Float32Array.from(out.data);
     probs.set(pic.entry.name, prob);
-    const raw = Uint8Array.from(prob, (v) => (v >= RAW_CUT ? 1 : 0));
-    const t0 = performance.now(),
-      fused = subjectMask(pic.img, { prob }).mask,
-      fusedMs = performance.now() - t0;
+    const raw = Uint8Array.from(prob, (v) => (v >= TAP_CUT ? 1 : 0));
     const score: TapScore = {
       name: pic.entry.name,
       group: pic.entry.group,
       tap: [tap.x, tap.y],
       baseline: base.per_picture[pic.entry.name] ?? 0,
       raw: iou(raw, pic.truth),
-      fused: iou(fused, pic.truth),
       segment_ms: out.segmentMs,
       read_ms: out.readMs,
       again_ms: out.againMs,
-      fused_ms: fusedMs,
     };
-    if (args.includes("--tune"))
-      score.tune = SETTINGS.map((s) => iou(subjectMask(pic.img, { prob, ...s }).mask, pic.truth));
     results.push(score);
   }
 } finally {
@@ -268,19 +249,17 @@ try {
 
 // ---------- means ----------
 const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
-const kinds = ["baseline", "raw", "fused"] as const;
-type Means = Record<(typeof kinds)[number], number>;
-const meansOf = (rows: { baseline: number; raw: number; fused: number }[]): Means => ({
+type Means = { baseline: number; raw: number };
+const meansOf = (rows: { baseline: number; raw: number }[]): Means => ({
   baseline: round3(mean(rows.map((r) => r.baseline))),
   raw: round3(mean(rows.map((r) => r.raw))),
-  fused: round3(mean(rows.map((r) => r.fused))),
 });
-// landscapes are not tapped: their raw and fused scores are the baseline's
+// landscapes are not tapped: their raw scores are the baseline's
 const untapped = set
   .filter((p) => p.entry.expected_whole)
   .map((p) => {
     const b = base.per_picture[p.entry.name] ?? 0;
-    return { group: p.entry.group, baseline: b, raw: b, fused: b };
+    return { group: p.entry.group, baseline: b, raw: b };
   });
 const all = [...results, ...untapped];
 const groups: Partial<Record<CutoutGroup, Means>> = {};
@@ -292,44 +271,37 @@ const summary = {
   subject: meansOf(results),
   all: meansOf(all),
   groups,
-  tune: args.includes("--tune")
-    ? SETTINGS.map((s, i) => ({ ...s, subject_mean: round3(mean(results.map((r) => r.tune?.[i] ?? 0))) }))
-    : undefined,
 };
 const report = {
   model: { url: MODEL_URL, bytes: MODEL_BYTES, sha256: MODEL_SHA256 },
+  runtime: "@mediapipe/tasks-vision " + MEDIAPIPE_VERSION,
   delegate,
-  hint: SETTINGS[0],
+  // what the fighter page ships: the model's confidence >= TAP_CUT is the subject
+  ships: { mask: "raw", cut: TAP_CUT },
   load_ms: Math.round(loadMs),
   summary,
   per_picture: results.map((r) => ({
     ...r,
     baseline: round3(r.baseline),
     raw: round3(r.raw),
-    fused: round3(r.fused),
     segment_ms: Math.round(r.segment_ms),
     read_ms: Math.round(r.read_ms),
     again_ms: Math.round(r.again_ms),
-    fused_ms: Math.round(r.fused_ms),
-    tune: r.tune?.map(round3),
   })),
 };
 
 if (args.includes("--json")) console.log(JSON.stringify(report, null, 2));
 else {
   console.log(`model ${delegate}, loaded in ${Math.round(loadMs)} ms`);
-  console.log("#  name                           group      base   raw    fused  segment  re-tap  fused-ms");
+  console.log("#  name                           group      base   raw    segment  re-tap");
   results.forEach((r, i) =>
     console.log(
       `${String(i + 1).padEnd(3)}${r.name.padEnd(31)}${r.group.padEnd(11)}${r.baseline.toFixed(3)}  ` +
-        `${r.raw.toFixed(3)}  ${r.fused.toFixed(3)}  ${String(Math.round(r.segment_ms)).padEnd(9)}` +
-        `${String(Math.round(r.again_ms)).padEnd(8)}${Math.round(r.fused_ms)}`,
+        `${r.raw.toFixed(3)}  ${String(Math.round(r.segment_ms)).padEnd(9)}${Math.round(r.again_ms)}`,
     ),
   );
   const line = (name: string, m: Means) =>
-    console.log(
-      `${name.padEnd(28)}base ${m.baseline.toFixed(3)}  raw ${m.raw.toFixed(3)}  fused ${m.fused.toFixed(3)}`,
-    );
+    console.log(`${name.padEnd(28)}base ${m.baseline.toFixed(3)}  raw ${m.raw.toFixed(3)}`);
   console.log("");
   line("subject pictures (tapped)", summary.subject);
   line("all pictures (+ landscapes)", summary.all);
@@ -337,15 +309,13 @@ else {
     const m = groups[g];
     if (m) line("  " + g, m);
   }
-  for (const t of summary.tune ?? [])
-    console.log(`tune hi ${t.hi} lo ${t.lo} weight ${t.weight}: fused subject mean ${t.subject_mean.toFixed(3)}`);
 }
 if (writePath) {
   writeFileSync(path.resolve(writePath), JSON.stringify(report, null, 2) + "\n");
   console.log("wrote", writePath);
 }
 
-// ---------- contact sheet: input with the tap dot, truth, raw model, fused ----------
+// ---------- contact sheet: input with the tap dot, truth, raw model ----------
 function withDot(pic: CutoutPicture, x: number, y: number) {
   const out = shade(pic.img, new Uint8Array(pic.truth.length).fill(1));
   for (let dy = -DOT; dy <= DOT; dy++)
@@ -359,7 +329,7 @@ function withDot(pic: CutoutPicture, x: number, y: number) {
 }
 if (sheetPath) {
   const cellW = Math.max(...tapped.map((p) => Math.round((CELL_H * p.img.width) / p.img.height)));
-  const sheet = blank(LABEL_W + 4 * (cellW + GAP), tapped.length * (CELL_H + GAP));
+  const sheet = blank(LABEL_W + 3 * (cellW + GAP), tapped.length * (CELL_H + GAP));
   sheet.data.fill(24);
   for (let p = 3; p < sheet.data.length; p += 4) sheet.data[p] = 255;
   tapped.forEach((pic, i) => {
@@ -373,14 +343,12 @@ if (sheetPath) {
       shade(pic.img, pic.truth),
       shade(
         pic.img,
-        Uint8Array.from(prob, (v) => (v >= RAW_CUT ? 1 : 0)),
+        Uint8Array.from(prob, (v) => (v >= TAP_CUT ? 1 : 0)),
       ),
-      shade(pic.img, subjectMask(pic.img, { prob }).mask),
     ];
     cells.forEach((c, k) => blit(sheet, resizeArea(c, w, CELL_H), LABEL_W + k * (cellW + GAP), y));
     label(sheet, String(i + 1), 4, y + 8, 3);
     label(sheet, r.raw.toFixed(2), 4, y + 40, 3);
-    label(sheet, r.fused.toFixed(2), 4, y + 72, 3);
   });
   mkdirSync(path.dirname(path.resolve(sheetPath)), { recursive: true });
   writeFileSync(path.resolve(sheetPath), encodePng(sheet));
