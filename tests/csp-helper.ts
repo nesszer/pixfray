@@ -6,9 +6,13 @@ import type { BrowserContext, Page, Request } from "@playwright/test";
 import { OVERLAY_CSP, WORKER_CSP } from "../server/security.ts";
 function policyFor(url: URL, request: Request) {
   if (url.pathname.endsWith("/overlay.html")) return request.resourceType() === "document" ? OVERLAY_CSP : "";
-  return url.searchParams.has("worker_file") || /^\/assets\/build\/[\w-]*worker[\w-]*\.js$/.test(url.pathname)
-    ? WORKER_CSP
-    : "";
+  if (url.searchParams.has("worker_file")) {
+    // In dev Vite serves the worker with its HMR client, which opens a same-origin websocket. The deployed worker has
+    // no client, so only the dev worker's policy gets that origin; production builds keep WORKER_CSP unchanged.
+    const ws = (url.protocol === "https:" ? "wss://" : "ws://") + url.host;
+    return WORKER_CSP.replace("connect-src 'self'", `connect-src 'self' ${ws}`);
+  }
+  return /^\/assets\/build\/[\w-]*worker[\w-]*\.js$/.test(url.pathname) ? WORKER_CSP : "";
 }
 export async function enforceCsp(target: BrowserContext | Page): Promise<void> {
   await target.route(
