@@ -151,12 +151,25 @@ function rebuild() {
 // the automatic cutout. The worker, and with it the model and its runtime (about 9 MB over the network), loads only at
 // the first tap. A newer tap replaces an older one still running: only the answer to the latest is used.
 let tapWorker: Worker | null = null,
-  tapJob = 0;
+  tapJob = 0,
+  tapLoaded = false,
+  tapTimer: ReturnType<typeof setTimeout> = 0; // a number in the browser, so 0 means none
+const TAP_TIMEOUT_MS = 30000;
+function clearTapTimer() {
+  if (tapTimer) clearTimeout(tapTimer);
+  tapTimer = 0;
+}
 function tapTool() {
   if (tapWorker) return tapWorker;
   const w = new Worker(new URL("./tap-worker.ts", import.meta.url), { type: "module" });
+  tapLoaded = false;
   w.onmessage = ({ data }: MessageEvent<TapDone>) => {
+    if (data.prob) {
+      tapLoaded = true;
+      clearTapTimer();
+    }
     if (data.id !== tapJob) return;
+    clearTapTimer();
     if (!data.prob) return tapFailed();
     s.prob = data.prob;
     s.tapping = false;
@@ -171,13 +184,16 @@ function tapTool() {
 }
 // The tap tool couldn't load or run: back to the automatic cutout, and the next tap starts a fresh worker.
 function tapFailed() {
+  clearTapTimer();
   tapWorker?.terminate();
   tapWorker = null;
+  tapLoaded = false;
   clearTap();
   setStatus(status, "The tap tool could not load. Your picture uses the automatic cutout.", "warning");
   rebuild();
 }
 function clearTap() {
+  clearTapTimer();
   tapJob++;
   s.tap = s.prob = null;
   s.tapping = false;
@@ -199,7 +215,13 @@ function tapAt(x: number, y: number) {
   );
   const { width, height, data } = s.source,
     msg: TapJob = { id, img: { width, height, data }, x, y };
-  tapTool().postMessage(msg);
+  const w = tapTool();
+  if (!tapLoaded) {
+    // the first answer proves the runtime and model loaded; a hang gives up with the same fallback as a failure
+    clearTapTimer();
+    tapTimer = setTimeout(tapFailed, TAP_TIMEOUT_MS);
+  }
+  w.postMessage(msg);
 }
 sourceCanvas.addEventListener("click", (e) => {
   const r = sourceCanvas.getBoundingClientRect();

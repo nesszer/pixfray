@@ -5,6 +5,7 @@
 import { InteractiveSegmenter } from "@mediapipe/tasks-vision";
 import type { Img } from "./spritify.ts";
 import { MEDIAPIPE_DIR, MEDIAPIPE_FILES, MODEL_BYTES, MODEL_SHA256, MODEL_URL } from "./tap-files.ts";
+import { sharedLoader } from "./shared-load.ts";
 
 /** x, y: the tap, 0-1 across the picture. */
 export type TapJob = { id: number; img: Img; x: number; y: number };
@@ -60,7 +61,7 @@ const open = async (bytes: Uint8Array<ArrayBuffer>, delegate: "GPU" | "CPU") => 
 let bytes: Promise<Uint8Array<ArrayBuffer>> | null = null,
   segmenter: { seg: InteractiveSegmenter; delegate: "GPU" | "CPU" } | null = null;
 // WebGL first; the CPU when the worker has no WebGL2 or the GPU graph fails.
-async function load(cpu = false) {
+async function openSegmenter(cpu: boolean) {
   bytes ??= model();
   const b = await bytes.catch((error: unknown) => {
     bytes = null; // a later tap tries the download again
@@ -78,6 +79,9 @@ async function load(cpu = false) {
   segmenter = { seg: await open(b, "CPU"), delegate: "CPU" };
   return segmenter;
 }
+// Taps that arrive while the first load is still running wait on the same promise instead of starting the runtime
+// again; a failed load clears it so a later tap can retry.
+const load = sharedLoader(openSegmenter, (s) => s.delegate);
 function run(seg: InteractiveSegmenter, { img, x, y }: TapJob) {
   const result = seg.segment(new ImageData(new Uint8ClampedArray(img.data), img.width, img.height), {
     keypoint: { x, y },

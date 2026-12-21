@@ -78,7 +78,7 @@ Pages (server/worker.ts `page()`): `/` is the intro (intro/index.html); `/?chann
 `/play/` is the channel picker (`/play/?channel=x` moves to `/?channel=x`, `/play` to `/play/`); `/changelog/` is the release notes
 (changelog/index.html, static, game changes only; its subtitle names `package.json` `version`, and each release on it has
 a `CHANGELOG.md` heading with the same date, whose newest equals `package.json`, checked by tests/changelog.test.ts);
-`/privacy/` is the plain-language privacy page (privacy/index.html, static; `%SITE_OWNER%` names the owner from site.config.js).
+`/privacy/` is the plain-language privacy page (privacy/index.html, static; `%SITE_OWNER%` names the owner from site.config.js). It also says the first tap on the fighter page's sprite maker downloads the cutout model from Google's storage.googleapis.com, which sees the viewer's IP address, and that viewers who never tap download nothing from it.
 `/intro/` moves to `/` (301).
 `/admin/` without `?channel=` sends a signed-in streamer whose own channel is set up (on or turned off) and who can manage
 it to `/admin/?channel=<their login>` (302); anyone else
@@ -555,8 +555,10 @@ Viewer sprites (server/sprites.ts):
   keep pixels with confidence >= `TAP_CUT` (0.5) and drop the rest; the earlier graph-cut hint was removed because
   the raw mask scored higher: subject mean IoU 0.934 against 0.922, tests/fixtures/cutout/tap-scores.json).
   A second tap replaces the first; **Clear tap**, a new file, unticking **Remove the background**, or an AI redraw
-  returns to the automatic cutout. If the worker, wasm or model fails, the page says "The tap tool could not load.
-  Your picture uses the automatic cutout." and rebuilds automatically. A viewer who never taps downloads none of the
+  returns to the automatic cutout. Taps while the first load is still running share one load, and a failed load lets a
+  later tap retry. If the worker, wasm or model fails, or the first answer does not come within 30 seconds, the page
+  says "The tap tool could not load. Your picture uses the automatic cutout." and rebuilds automatically; later taps
+  after a successful load have no timeout. A viewer who never taps downloads none of the
   tap tool: its worker chunk and wasm files are built under `/assets/build/` (`vite.config.ts` copies
   `vision_wasm_module_internal.js` and `.wasm` from node_modules) and only requested by the worker; the wasm binary
   and model are about 9 MB over the wire. The worker's own Content-Security-Policy (`WORKER_CSP` in

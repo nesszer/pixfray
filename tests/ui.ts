@@ -121,18 +121,31 @@ async function tapToSelect(page: Page, seen: string[], mode: "works" | "fails") 
   );
   await visibleIs(page, "#sprite-pick", true, "the tap picture shows once a picture is loaded");
   await hidden(page, "#sprite-untap");
-  await page.context().route(MODEL_URL, (r) =>
-    mode === "fails"
-      ? r.fulfill({ status: 503, body: "" })
-      : fs.existsSync(MODEL_CACHE)
-        ? r.fulfill({
-            status: 200,
-            contentType: "application/octet-stream",
-            headers: { "access-control-allow-origin": "*" },
-            body: fs.readFileSync(MODEL_CACHE),
-          })
-        : r.continue(),
-  );
+  let modelMode: "works" | "fails" | "hang" = mode,
+    modelHits = 0,
+    releaseModel = () => {},
+    hangStarted = () => {};
+  const modelGate = new Promise<void>((r) => {
+    releaseModel = r;
+  });
+  await page.context().route(MODEL_URL, async (r) => {
+    modelHits++;
+    if (modelMode === "fails") return r.fulfill({ status: 503, body: "" });
+    if (modelMode === "hang") {
+      hangStarted();
+      await new Promise<void>(() => {});
+      return;
+    }
+    if (modelMode === "works") await modelGate;
+    return fs.existsSync(MODEL_CACHE)
+      ? r.fulfill({
+          status: 200,
+          contentType: "application/octet-stream",
+          headers: { "access-control-allow-origin": "*" },
+          body: fs.readFileSync(MODEL_CACHE),
+        })
+      : r.continue();
+  });
   // a big blue ball on the left and a small red one on the right
   const W = 320,
     H = 160,
@@ -175,6 +188,22 @@ async function tapToSelect(page: Page, seen: string[], mode: "works" | "fails") 
       seen.some((u) => u.endsWith(".wasm") || u.includes("tap-worker")),
       "the tap loaded the tool",
     );
+    // a hanging load gives up after 30 s with the same message and fallback
+    modelMode = "hang";
+    const hung = new Promise<void>((r) => {
+      hangStarted = r;
+    });
+    await page.clock.install();
+    await page.locator("#sprite-tap").click();
+    await waitText(page, "#sprite-status", /^Loading the tap tool/);
+    await hung;
+    await page.clock.fastForward(30000);
+    await page.clock.resume();
+    await waitText(page, "#sprite-status", /^The tap tool could not load\. Your picture uses the automatic cutout\./);
+    await page.waitForSelector("#sprite-send:enabled");
+    assert.equal((await sprite()).key, auto.key, "the sprite is the automatic cutout again");
+    await hidden(page, "#sprite-untap");
+    assert.ok(modelHits >= 2, "the timed-out tap requested the model");
     return;
   }
   await page.evaluate(() => {
@@ -194,9 +223,19 @@ async function tapToSelect(page: Page, seen: string[], mode: "works" | "fails") 
     await page.waitForSelector("#sprite-send:enabled");
     return Date.now() - t0;
   };
-  const firstMs = await tapped(250 / W, 80 / H),
+  const firstMs = await (async () => {
+      const t0 = Date.now();
+      await at(250 / W, 80 / H); // starts the first load, held at the model download
+      await at(250 / W, 80 / H); // a second tap while the first load is still running
+      releaseModel();
+      await page.waitForSelector("#sprite-send:disabled", { timeout: 5000 }).catch(() => {});
+      await waitText(page, "#sprite-status", /^Cut out what you tapped/, { timeout: 60000 });
+      await page.waitForSelector("#sprite-send:enabled");
+      return Date.now() - t0;
+    })(),
     first = await sprite(),
     firstLong = await longTasks();
+  assert.equal(modelHits, 1, "taps during the first load share one model download");
   assert.ok(
     first.red > 200 && first.blue === 0,
     `the tap on the red ball cuts out the red ball: ${JSON.stringify({ red: first.red, blue: first.blue })}`,
