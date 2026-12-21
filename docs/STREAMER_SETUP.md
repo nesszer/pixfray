@@ -49,7 +49,7 @@ keeps playing sounds after you turn **Duel sounds** off. Copy the link again to 
 
 A chatter who hasn't chosen a character walks on as a random one that nobody on stage is wearing and that isn't
 a recolour of one on stage (the pick repeats only when every character family is taken). Characters viewers
-chose on the fighter page are never changed.
+chose on the fighter page or with `!avatar` are never changed.
 
 ## 3. Add the PixFray bot to your chat
 

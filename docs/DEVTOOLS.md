@@ -150,8 +150,9 @@ bun run test:staging:overlay                  # one headed look at the deployed 
   to `/api/devtools/<channel>/chat` only. It picks `--chat-channel`, else the first channel in `/api/channels` whose
   public chat is the local fake one, or off and not pending (no bot, not connected to Twitch). A 409
   `real_chat_connected` stops the section as FAIL-SAFE, and it doesn't try another channel. It seeds `testbot_a`
-  and `testbot_b`, plays `!fight` / `!accept` to a finished duel, asks `!wallet` and `!fray`, checks the live socket
-  got coalesced snapshots, then removes both bots (`removePlayer`).
+  and `testbot_b`, plays `!fight` / `!accept` to a finished duel, asks `!wallet`, `!fray`, `!new`, `!changelog`,
+  `!top` and `!elo` (no hint on `!new`, the legacy hints and the retired notice), checks the live socket got
+  coalesced snapshots, then removes both bots (`removePlayer`).
 - If the room refuses mid-seed, the cleanup still removes every test bot whose profile was saved.
 - The overlay check opens `/overlay.html?demo=1` (fake chatters, no Twitch connection) in headed Chrome and blocks
   every request and WebSocket to Twitch (the IRC socket included), failing if the page tries one.
