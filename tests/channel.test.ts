@@ -19,6 +19,7 @@ import type { FakeSocketLike, FakeSql, FakeState, Loose } from "./fakes.ts";
 import type { Duel, GameState } from "../server/model.ts";
 import { MAX_DOLLARS } from "../server/room-shared.ts";
 import { BOT_WORDS } from "../server/replies.ts";
+import { SPRITE_LIMITS } from "../server/sprites.ts";
 
 const SECRET = "test-only-internal-secret-0123456789";
 const SITE = "https://test.example/?channel=nesszerra";
@@ -2970,6 +2971,25 @@ test("dev-sprite (test site): a bot's sprite is checked, approved, worn and in t
   assert.deepEqual((await del("testbot:b")).body.removed, [b.body.id]);
   assert.deepEqual((await r.call("/catalog")).body, []);
   assert.equal(r.sql("SELECT COUNT(*) AS n FROM viewer_sprites")[0].n, 0);
+});
+
+test("dev-sprite (test site): a seed at the channel's approved-sprite cap is refused and leaves no row", async () => {
+  const r = room(DEV);
+  await r.save("testbot:a", "testbot_a");
+  const max = SPRITE_LIMITS.maxLive;
+  r.sql(
+    "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?) INSERT INTO viewer_sprites (id, user_id, username, display_name, label, status, png, bytes, width, height, ai, created_at) SELECT 'v-seed-' || i, 's' || i, 's' || i, 'S', 'Seed', 'live', X'', 0, 64, 96, 0, i FROM n",
+    max,
+  );
+  const seed = { userId: "testbot:a", username: "testbot_a", displayName: "testbot_a", label: "Knight" };
+  const out = await r.post("/dev-sprite", { ...seed, image: b64(makePng(32, 48)) });
+  assert.deepEqual(
+    [out.status, out.body.reason, out.body.error],
+    [409, "live_limit", `This channel has ${max} approved sprites; remove one first`],
+  );
+  assert.equal(r.sql("SELECT COUNT(*) AS n FROM viewer_sprites WHERE user_id = 'testbot:a'")[0].n, 0, "no row left");
+  assert.equal(r.sql("SELECT COUNT(*) AS n FROM viewer_sprites WHERE status = 'live'")[0].n, max);
+  assert.equal((await r.profile("testbot:a")).avatar, "player", "the bot wears nothing new");
 });
 
 test("viewer sprites: AI redraws per viewer and per channel each day, refunded when the model fails", async () => {

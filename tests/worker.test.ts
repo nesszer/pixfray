@@ -827,6 +827,30 @@ test("devtools sprite (test site only): a bot's PNG goes to the room's /dev-spri
   ] as const)
     assert.deepEqual(await refused(data), want, JSON.stringify(data).slice(0, 80));
   assert.equal(f.forwarded.length, 0, "no bad seed reached a room");
+  // An oversized body: a POST's is a sprite over 64 KB; a DELETE's holds only {login}, so its answer says so.
+  const big = async (method: string, data: unknown) => {
+    const r = await worker.fetch(
+      new Request("https://test.chat.miolaf.xyz/api/devtools/nesszerra/sprite", {
+        method,
+        headers: { Authorization: "Bearer " + DEV, "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      }),
+      f.env,
+    );
+    const out = await r.json<Loose>(); // Loose: the refusal body
+    return [r.status, out.reason, out.error];
+  };
+  assert.deepEqual(await big("POST", { ...seed, image: "A".repeat(100_000) }), [
+    413,
+    "image_too_large",
+    "The sprite is larger than 64 KB",
+  ]);
+  assert.deepEqual(await big("DELETE", { login: "testbot_a", pad: "x".repeat(1200) }), [
+    413,
+    "body_too_large",
+    "Send only {login}: the body is larger than 1 KB",
+  ]);
+  assert.equal(f.forwarded.length, 0, "no oversized body reached a room");
 
   assert.equal(await dev(f, "/api/devtools/nesszerra/sprite", seed), 200);
   const sent = f.forwarded.at(-1);
