@@ -1,5 +1,6 @@
 // Minimal PNG decoder/encoder and image helpers on top of node:zlib, so the character build adds no dependency.
-// Decodes what the pinned source archives hold: non-interlaced 8-bit RGB and RGBA, and 1-8-bit palette images.
+// Decodes what the pinned source archives hold: non-interlaced 8-bit RGB and RGBA, 8-bit gray and gray+alpha (the
+// cutout score set's Commons thumbnails), and 1-8-bit palette images.
 import zlib from "node:zlib";
 
 // An RGBA8 image: 4 bytes per pixel, rows top to bottom.
@@ -8,7 +9,7 @@ export type Image = { width: number; height: number; data: Buffer };
 export type Rect = { x: number; y: number; w: number; h: number };
 
 const SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-const CHANNELS: Record<number, number> = { 2: 3, 3: 1, 6: 4 };
+const CHANNELS: Record<number, number> = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
 
 const CRC = Array.from({ length: 256 }, (_, n) => {
   for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1;
@@ -85,6 +86,10 @@ export function decodePng(buf: Buffer): Image {
         const i = sample(y * stride, x);
         palette.copy(out, o, i * 3, i * 3 + 3);
         out[o + 3] = trns[i] ?? 255;
+      } else if (ctype === 0 || ctype === 4) {
+        const v = sample(y * stride, x * channels);
+        out.fill(v, o, o + 3);
+        out[o + 3] = ctype === 4 ? sample(y * stride, x * channels + 1) : 255;
       } else {
         for (let k = 0; k < channels; k++) out[o + k] = sample(y * stride, x * channels + k);
         if (channels === 3) out[o + 3] = 255;
@@ -93,9 +98,8 @@ export function decodePng(buf: Buffer): Image {
   return { width, height, data: out };
 }
 
-export function encodePng({ width, height, data }: Image): Buffer {
-  const raw = Buffer.alloc((width * 4 + 1) * height);
-  for (let y = 0; y < height; y++) data.copy(raw, y * (width * 4 + 1) + 1, y * width * 4, (y + 1) * width * 4);
+// Wraps filtered scanlines (raw) into a PNG file of 8-bit colour type ctype.
+function pngFile(width: number, height: number, ctype: number, raw: Buffer): Buffer {
   const chunk = (type: string, body: Uint8Array): Buffer => {
     const head = Buffer.alloc(8);
     head.writeUInt32BE(body.length, 0);
@@ -104,7 +108,7 @@ export function encodePng({ width, height, data }: Image): Buffer {
     tail.writeUInt32BE(crc32(Buffer.concat([head.subarray(4), body])), 0);
     return Buffer.concat([head, body, tail]);
   };
-  const ihdr = Buffer.from([0, 0, 0, 0, 0, 0, 0, 0, 8, 6, 0, 0, 0]); // 8-bit RGBA
+  const ihdr = Buffer.from([0, 0, 0, 0, 0, 0, 0, 0, 8, ctype, 0, 0, 0]);
   ihdr.writeUInt32BE(width, 0);
   ihdr.writeUInt32BE(height, 4);
   return Buffer.concat([
@@ -113,6 +117,44 @@ export function encodePng({ width, height, data }: Image): Buffer {
     chunk("IDAT", zlib.deflateSync(raw, { level: 9 })),
     chunk("IEND", Buffer.alloc(0)),
   ]);
+}
+
+// An 8-bit RGBA PNG with unfiltered rows.
+export function encodePng({ width, height, data }: Image): Buffer {
+  const raw = Buffer.alloc((width * 4 + 1) * height);
+  for (let y = 0; y < height; y++) data.copy(raw, y * (width * 4 + 1) + 1, y * width * 4, (y + 1) * width * 4);
+  return pngFile(width, height, 6, raw);
+}
+
+// An 8-bit RGB PNG (alpha dropped) with each row's filter picked by the smallest sum of absolute bytes, the usual
+// heuristic; photos come out about a third smaller than encodePng's.
+export function encodePngRgb({ width, height, data }: Image): Buffer {
+  const stride = width * 3,
+    px = Buffer.alloc(stride * height);
+  for (let p = 0; p < width * height; p++) data.copy(px, p * 3, p * 4, p * 4 + 3);
+  const raw = Buffer.alloc((stride + 1) * height),
+    row = Buffer.alloc(stride);
+  for (let y = 0; y < height; y++) {
+    let best = Infinity;
+    for (const [f, filter] of FILTERS.entries()) {
+      let sum = 0;
+      for (let i = 0; i < stride; i++) {
+        const o = y * stride + i,
+          a = i >= 3 ? (px[o - 3] ?? 0) : 0,
+          b = y ? (px[o - stride] ?? 0) : 0,
+          c = i >= 3 && y ? (px[o - stride - 3] ?? 0) : 0,
+          v = ((px[o] ?? 0) - filter(a, b, c)) & 255;
+        row[i] = v;
+        sum += v < 128 ? v : 256 - v;
+      }
+      if (sum < best) {
+        best = sum;
+        raw[y * (stride + 1)] = f;
+        row.copy(raw, y * (stride + 1) + 1);
+      }
+    }
+  }
+  return pngFile(width, height, 2, raw);
 }
 
 export const blank = (width: number, height: number): Image => ({

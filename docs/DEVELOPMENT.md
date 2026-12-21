@@ -144,6 +144,22 @@ A test that runs git in a scratch folder passes it an env without the `GIT_*` va
 `gitFreeEnv` in `tests/strict-check.test.ts`). Hooks export `GIT_DIR`, so from a linked worktree a
 child `git init` would re-initialize the real repo and set `core.bare = true`.
 
+### Cutout score set
+
+`tests/fixtures/cutout/` holds 26 pictures with a known subject mask for the automatic cutout (`subjectMask` in
+`src/autosprite.ts`): busts, full-body people, animals, drawings, landscapes (kept whole) and subjects on a flat
+background, each a `<name>.png` with a `<name>.mask.png` (white = subject) and a line in `manifest.json` naming its
+source, license and how the mask was made. `bun run score:cutout` prints each picture's IoU against its mask and
+whether the keep-whole decision was right, then the means; `--sheet <path>` also writes a contact sheet (input, truth,
+ours; default `screenshots/cutout-sheet.png`, git-ignored) and `--json` prints the results as JSON.
+
+`tests/cutout-score.test.ts` pins the numbers in `tests/fixtures/cutout/baseline.json`: a cutout change must not lower
+the mean IoU or the subject-only mean IoU by more than 0.01, nor get fewer keep-whole decisions right, and the failure
+names each picture that fell by more than 0.05. When a change improves the score, raise the pin in the same PR with
+`node scripts/sprite-score.ts --write-baseline`. `node scripts/cutout-set.ts` rebuilds the set from Wikimedia Commons
+(public-domain and CC0 files only, checked against each file page's license; downloads cached in `.asset-src/cutout/`;
+JPEGs are converted with `sips` on macOS or ImageMagick `magick` elsewhere); add pictures there, never by hand.
+
 To run the same checks on the iMac, run `scripts/imac-test.sh` from the Razer in Git Bash. It bundles the current
 branch's commits, copies them to `~/ness` on the `imac` host, detaches the iMac repo at that commit (a
 `refs/remotes/razer/<branch>` ref, never merged) and runs `bun run check` and `HEADLESS=1 MINI_PORT=8795 bun run test:all`.

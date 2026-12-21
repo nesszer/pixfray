@@ -20,6 +20,7 @@
     "check": "bun run check:fast && bun run test:unit",
     "test": "node tests/smoke.ts",
     "test:unit": "node --import ./tests/register.ts --test \"tests/*.test.ts\"",
+    "score:cutout": "node scripts/sprite-score.ts",
     "test:ui": "node tests/ui.ts && node tests/arena-browser.ts",
     "test:dev-ui": "node tests/dev-ui.ts",
     "test:upload": "node tests/upload-workerd.ts",
