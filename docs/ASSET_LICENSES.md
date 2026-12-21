@@ -625,3 +625,14 @@ above. Licenses were read from each Commons file page on the fetched date; `mani
 | `flat-pixel-archer-teal` | repo art `public/assets/forest-archer.png (https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons)`, willyee (itch.io), CC0, AI-generated, CC0-1.0 | flat color rgb(40,140,130) | alpha |
 
 Fetched 2026-12-21.
+
+## Tap-to-select model (MediaPipe MagicTouch)
+
+`scripts/sprite-score-tap.ts` downloads the MagicTouch interactive segmentation model
+[magic_touch.tflite](https://storage.googleapis.com/mediapipe-models/interactive_segmenter/magic_touch/float32/1/magic_touch.tflite)
+(float32, 6,227,884 bytes, SHA-256 `e24338a717c1b7ad8d159666677ef400babb7f33b8ad60c4d96db4ecf694cd25`) by Google,
+Apache License 2.0 per its [model card](https://storage.googleapis.com/mediapipe-assets/Model%20Card%20MagicTouch.pdf)
+("Licensed under Apache License, Version 2.0", dated Mar 13, 2023), linked from the
+[Interactive Segmenter docs](https://developers.google.com/edge/mediapipe/solutions/vision/interactive_segmenter).
+It is cached in the git-ignored `.asset-src/mediapipe/` and not in the repo. The runtime is the npm package
+`@mediapipe/tasks-vision` 0.10.35 (Apache-2.0). Checked 2026-12-21.

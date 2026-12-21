@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { fitSize, hasCutout, removeBackground, contentBox, enlarge, spritify, SPRITE_MAX } from "../src/spritify.ts";
 import { validateSprite, validateRedrawImage, jpegSize, spriteDay, SPRITE_LIMITS } from "../server/sprites.ts";
 import type { Img } from "../src/spritify.ts";
-import { dropEdgeLeak, labOf } from "../src/autosprite.ts";
+import { dropEdgeLeak, labOf, subjectMask } from "../src/autosprite.ts";
 import { makePng, b64 } from "./upload-helpers.ts";
 import { must } from "./fakes.ts";
 
@@ -14,6 +14,16 @@ function picture(w: number, h: number, pixel: (x: number, y: number) => readonly
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) data.set(pixel(x, y), (y * w + x) * 4);
   return { width: w, height: h, data };
 }
+// Intersection over union of two 0/1 masks.
+const iou = (a: Uint8Array, b: Uint8Array) => {
+  let both = 0,
+    either = 0;
+  a.forEach((v, p) => {
+    both += v & (b[p] ?? 0);
+    either += v | (b[p] ?? 0);
+  });
+  return either ? both / either : 1;
+};
 const at = (img: Img, x: number, y: number) => [...img.data.subarray((y * img.width + x) * 4).subarray(0, 4)];
 // A red ball with a blue stripe on a white photo background, touching nothing.
 const ball = (w = 300, h = 200) =>
@@ -100,6 +110,34 @@ test("autosprite: background the cut kept stuck to the subject goes, the subject
   const all = new Uint8Array(60 * 60).fill(1);
   dropEdgeLeak(all, labOf(ice), 60, 60);
   assert.ok(all.every((v) => v === 1));
+});
+
+test("autosprite: a tap's hint picks the tapped object and never keeps the whole picture", () => {
+  // Two equal red balls on grey: without a tap the cut can't know which one the viewer means.
+  const W = 200,
+    H = 120,
+    inBall = (x: number, y: number, cx: number) => (x - cx) ** 2 + (y - 60) ** 2 < 28 ** 2;
+  const img = picture(W, H, (x, y) =>
+    inBall(x, y, 55) || inBall(x, y, 145) ? [210, 40, 40, 255] : [200, 200, 196, 255],
+  );
+  const right = new Uint8Array(W * H).map((_, p) => (inBall(p % W, Math.floor(p / W), 145) ? 1 : 0));
+  // the model's answer to a tap on the right ball: sure inside, unsure on a 3 px rim, sure background elsewhere
+  const prob = new Float32Array(W * H).map((_, p) => {
+    const d = Math.hypot((p % W) - 145, Math.floor(p / W) - 60);
+    return d < 25 ? 0.97 : d < 31 ? 0.5 : 0.02;
+  });
+  const plain = subjectMask(img);
+  assert.ok(iou(plain.mask, right) < 0.9, "without the hint the cut takes the left ball or both");
+  const tapped = subjectMask(img, { prob });
+  assert.equal(tapped.whole, false);
+  assert.ok(iou(tapped.mask, right) > 0.9, `tapped IoU ${iou(tapped.mask, right).toFixed(3)}`);
+  // spritify passes the hint on: the left ball goes, the right one stays
+  const cut = removeBackground(img, { prob });
+  assert.deepEqual([at(cut, 55, 60)[3], at(cut, 145, 60)[3]], [0, 255]);
+  // a hint with no opinion (all 0.5) leaves the automatic cut nearly as it was
+  const unsure = subjectMask(img, { prob: new Float32Array(W * H).fill(0.5) });
+  assert.ok(iou(unsure.mask, plain.mask) > 0.9, `unsure IoU ${iou(unsure.mask, plain.mask).toFixed(3)}`);
+  assert.throws(() => subjectMask(img, { prob: new Float32Array(10) }), /tap hint size/);
 });
 
 test("spritify: shaded outline and pixel doubling", () => {

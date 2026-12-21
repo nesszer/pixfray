@@ -1,0 +1,366 @@
+{
+  "model": {
+    "url": "https://storage.googleapis.com/mediapipe-models/interactive_segmenter/magic_touch/float32/1/magic_touch.tflite",
+    "bytes": 6227884,
+    "sha256": "e24338a717c1b7ad8d159666677ef400babb7f33b8ad60c4d96db4ecf694cd25"
+  },
+  "delegate": "GPU",
+  "hint": {
+    "hi": 0.9,
+    "lo": 0.1,
+    "weight": 0.5
+  },
+  "load_ms": 667,
+  "summary": {
+    "subject": {
+      "baseline": 0.452,
+      "raw": 0.934,
+      "fused": 0.922
+    },
+    "all": {
+      "baseline": 0.453,
+      "raw": 0.862,
+      "fused": 0.851
+    },
+    "groups": {
+      "bust": {
+        "baseline": 0.699,
+        "raw": 0.988,
+        "fused": 0.977
+      },
+      "full-body": {
+        "baseline": 0.255,
+        "raw": 0.967,
+        "fused": 0.941
+      },
+      "pet": {
+        "baseline": 0.199,
+        "raw": 0.944,
+        "fused": 0.909
+      },
+      "drawing": {
+        "baseline": 0.394,
+        "raw": 0.888,
+        "fused": 0.889
+      },
+      "landscape": {
+        "baseline": 0.463,
+        "raw": 0.463,
+        "fused": 0.463
+      },
+      "flat": {
+        "baseline": 0.672,
+        "raw": 0.904,
+        "fused": 0.905
+      }
+    },
+    "tune": [
+      {
+        "hi": 0.9,
+        "lo": 0.1,
+        "weight": 0.5,
+        "subject_mean": 0.922
+      },
+      {
+        "hi": 0.8,
+        "lo": 0.2,
+        "weight": 0.7,
+        "subject_mean": 0.921
+      },
+      {
+        "hi": 0.95,
+        "lo": 0.05,
+        "weight": 0.3,
+        "subject_mean": 0.922
+      }
+    ]
+  },
+  "per_picture": [
+    {
+      "name": "bust-einstein-brick",
+      "group": "bust",
+      "tap": [87, 121],
+      "baseline": 0.696,
+      "raw": 0.973,
+      "fused": 0.965,
+      "segment_ms": 970,
+      "read_ms": 33,
+      "again_ms": 4,
+      "fused_ms": 751,
+      "tune": [0.965, 0.965, 0.964]
+    },
+    {
+      "name": "bust-judge-kitchen",
+      "group": "bust",
+      "tap": [133, 139],
+      "baseline": 0.869,
+      "raw": 0.996,
+      "fused": 0.983,
+      "segment_ms": 10,
+      "read_ms": 36,
+      "again_ms": 3,
+      "fused_ms": 567,
+      "tune": [0.983, 0.983, 0.983]
+    },
+    {
+      "name": "bust-uniform-street",
+      "group": "bust",
+      "tap": [96, 208],
+      "baseline": 0.357,
+      "raw": 0.993,
+      "fused": 0.983,
+      "segment_ms": 7,
+      "read_ms": 38,
+      "again_ms": 4,
+      "fused_ms": 562,
+      "tune": [0.983, 0.984, 0.984]
+    },
+    {
+      "name": "bust-sailor-beeches",
+      "group": "bust",
+      "tap": [95, 213],
+      "baseline": 0.873,
+      "raw": 0.99,
+      "fused": 0.977,
+      "segment_ms": 28,
+      "read_ms": 14,
+      "again_ms": 3,
+      "fused_ms": 596,
+      "tune": [0.977, 0.979, 0.977]
+    },
+    {
+      "name": "full-sailor-park",
+      "group": "full-body",
+      "tap": [96, 124],
+      "baseline": 0.293,
+      "raw": 0.987,
+      "fused": 0.963,
+      "segment_ms": 3,
+      "read_ms": 40,
+      "again_ms": 3,
+      "fused_ms": 589,
+      "tune": [0.963, 0.964, 0.962]
+    },
+    {
+      "name": "full-sailor-sand",
+      "group": "full-body",
+      "tap": [78, 116],
+      "baseline": 0.231,
+      "raw": 0.984,
+      "fused": 0.958,
+      "segment_ms": 4,
+      "read_ms": 43,
+      "again_ms": 3,
+      "fused_ms": 645,
+      "tune": [0.958, 0.959, 0.956]
+    },
+    {
+      "name": "full-sailor-back-beeches",
+      "group": "full-body",
+      "tap": [115, 125],
+      "baseline": 0.365,
+      "raw": 0.92,
+      "fused": 0.902,
+      "segment_ms": 29,
+      "read_ms": 47,
+      "again_ms": 3,
+      "fused_ms": 1048,
+      "tune": [0.902, 0.901, 0.902]
+    },
+    {
+      "name": "full-sailor-side-yellow-brick",
+      "group": "full-body",
+      "tap": [94, 100],
+      "baseline": 0.131,
+      "raw": 0.975,
+      "fused": 0.941,
+      "segment_ms": 3,
+      "read_ms": 44,
+      "again_ms": 3,
+      "fused_ms": 604,
+      "tune": [0.941, 0.943, 0.94]
+    },
+    {
+      "name": "pet-terrier-kitchen",
+      "group": "pet",
+      "tap": [135, 150],
+      "baseline": 0.621,
+      "raw": 0.993,
+      "fused": 0.975,
+      "segment_ms": 9,
+      "read_ms": 15,
+      "again_ms": 28,
+      "fused_ms": 649,
+      "tune": [0.975, 0.976, 0.974]
+    },
+    {
+      "name": "pet-cat-plaster",
+      "group": "pet",
+      "tap": [91, 160],
+      "baseline": 0.076,
+      "raw": 0.904,
+      "fused": 0.858,
+      "segment_ms": 32,
+      "read_ms": 16,
+      "again_ms": 3,
+      "fused_ms": 599,
+      "tune": [0.858, 0.863, 0.854]
+    },
+    {
+      "name": "pet-chameleon-beeches",
+      "group": "pet",
+      "tap": [97, 127],
+      "baseline": 0.099,
+      "raw": 0.93,
+      "fused": 0.898,
+      "segment_ms": 14,
+      "read_ms": 42,
+      "again_ms": 3,
+      "fused_ms": 716,
+      "tune": [0.898, 0.902, 0.896]
+    },
+    {
+      "name": "pet-vulture-desert",
+      "group": "pet",
+      "tap": [125, 83],
+      "baseline": 0,
+      "raw": 0.948,
+      "fused": 0.904,
+      "segment_ms": 3,
+      "read_ms": 40,
+      "again_ms": 3,
+      "fused_ms": 560,
+      "tune": [0.904, 0.903, 0.905]
+    },
+    {
+      "name": "drawing-anime-brick",
+      "group": "drawing",
+      "tap": [82, 104],
+      "baseline": 0.408,
+      "raw": 0.953,
+      "fused": 0.941,
+      "segment_ms": 35,
+      "read_ms": 13,
+      "again_ms": 28,
+      "fused_ms": 562,
+      "tune": [0.941, 0.941, 0.941]
+    },
+    {
+      "name": "drawing-singer-park",
+      "group": "drawing",
+      "tap": [85, 67],
+      "baseline": 0.426,
+      "raw": 0.922,
+      "fused": 0.914,
+      "segment_ms": 3,
+      "read_ms": 43,
+      "again_ms": 3,
+      "fused_ms": 659,
+      "tune": [0.914, 0.915, 0.915]
+    },
+    {
+      "name": "drawing-collie-street",
+      "group": "drawing",
+      "tap": [103, 64],
+      "baseline": 0.194,
+      "raw": 0.67,
+      "fused": 0.709,
+      "segment_ms": 9,
+      "read_ms": 33,
+      "again_ms": 3,
+      "fused_ms": 698,
+      "tune": [0.709, 0.702, 0.71]
+    },
+    {
+      "name": "drawing-pixel-ogre-sand",
+      "group": "drawing",
+      "tap": [130, 136],
+      "baseline": 0.2,
+      "raw": 0.956,
+      "fused": 0.941,
+      "segment_ms": 3,
+      "read_ms": 19,
+      "again_ms": 28,
+      "fused_ms": 593,
+      "tune": [0.941, 0.939, 0.94]
+    },
+    {
+      "name": "drawing-toon-kitchen",
+      "group": "drawing",
+      "tap": [98, 102],
+      "baseline": 0.74,
+      "raw": 0.94,
+      "fused": 0.942,
+      "segment_ms": 34,
+      "read_ms": 13,
+      "again_ms": 3,
+      "fused_ms": 608,
+      "tune": [0.942, 0.94, 0.942]
+    },
+    {
+      "name": "flat-sailor-white",
+      "group": "flat",
+      "tap": [95, 118],
+      "baseline": 0.962,
+      "raw": 0.963,
+      "fused": 0.963,
+      "segment_ms": 2,
+      "read_ms": 40,
+      "again_ms": 4,
+      "fused_ms": 551,
+      "tune": [0.963, 0.962, 0.964]
+    },
+    {
+      "name": "flat-collie-white",
+      "group": "flat",
+      "tap": [93, 122],
+      "baseline": 0.272,
+      "raw": 0.678,
+      "fused": 0.727,
+      "segment_ms": 28,
+      "read_ms": 16,
+      "again_ms": 2,
+      "fused_ms": 550,
+      "tune": [0.727, 0.709, 0.734]
+    },
+    {
+      "name": "flat-books-grey",
+      "group": "flat",
+      "tap": [108, 188],
+      "baseline": 0.937,
+      "raw": 0.937,
+      "fused": 0.962,
+      "segment_ms": 3,
+      "read_ms": 15,
+      "again_ms": 2,
+      "fused_ms": 601,
+      "tune": [0.962, 0.961, 0.961]
+    },
+    {
+      "name": "flat-schoolgirl-blue",
+      "group": "flat",
+      "tap": [78, 171],
+      "baseline": 0.342,
+      "raw": 0.982,
+      "fused": 0.965,
+      "segment_ms": 2,
+      "read_ms": 16,
+      "again_ms": 2,
+      "fused_ms": 548,
+      "tune": [0.965, 0.965, 0.964]
+    },
+    {
+      "name": "flat-pixel-archer-teal",
+      "group": "flat",
+      "tap": [118, 126],
+      "baseline": 0.846,
+      "raw": 0.961,
+      "fused": 0.907,
+      "segment_ms": 8,
+      "read_ms": 40,
+      "again_ms": 2,
+      "fused_ms": 517,
+      "tune": [0.907, 0.909, 0.906]
+    }
+  ]
+}

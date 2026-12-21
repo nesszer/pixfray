@@ -20,6 +20,7 @@
     "scripts/lib/cutout-score.ts",
     "scripts/cutout-set.ts",
     "scripts/sprite-score.ts",
+    "scripts/sprite-score-tap.ts",
     "tests/cutout-score.test.ts",
     "scripts/lib/sprite-slice.ts",
     "tests/sprite-slice.test.ts",
