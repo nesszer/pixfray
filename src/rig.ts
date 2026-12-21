@@ -430,10 +430,14 @@ export function rig(art: SpriteArt, poses: RigPose[]): RigResult {
   const renderPlan = (plan: FramePlan): Img | null => {
     const pal = new Int32Array(cw * ch).fill(-1);
     for (const p of plan.behind) drawPart(pal, p);
-    // Torso and head stay in place (the body's 1 px forward shift is applied to the whole frame below).
+    // Torso and head stay in place, shifted forward by the body's lunge (limbs keep their anchors).
+    const bodyDx = Math.round(plan.bodyDx);
     for (let i = 0; i < cw * ch; i++) {
       const o = owner[i] ?? -1;
-      if (o === P_TORSO || o === P_HEAD) pal[i] = basePal[i] ?? -1;
+      if (o !== P_TORSO && o !== P_HEAD) continue;
+      const x = (i % cw) + bodyDx;
+      if (x < 0 || x >= cw) continue;
+      pal[(i - (i % cw) + x) | 0] = basePal[i] ?? -1;
     }
     for (const p of plan.front) drawPart(pal, p);
     // Cells a moved arm uncovered inside the torso capsule take the nearest torso colour.
@@ -455,18 +459,7 @@ export function rig(art: SpriteArt, poses: RigPose[]): RigResult {
           }
           if (best >= 0) pal[i] = best;
         }
-    // Body forward shift (strike hit).
-    let grid = pal;
-    if (plan.bodyDx) {
-      const shifted = new Int32Array(cw * ch).fill(-1),
-        dx = Math.round(plan.bodyDx);
-      for (let y = 0; y < ch; y++)
-        for (let x = 0; x < cw; x++) {
-          const c = pal[y * cw + x] ?? -1;
-          if (c >= 0 && x + dx >= 0 && x + dx < cw) shifted[y * cw + x + dx] = c;
-        }
-      grid = shifted;
-    }
+    const grid = pal;
     // Shift down so the lowest pixel is on the bottom row, then outline.
     let maxY = -1;
     for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) if ((grid[y * cw + x] ?? -1) >= 0 && y > maxY) maxY = y;
@@ -529,6 +522,13 @@ export function rig(art: SpriteArt, poses: RigPose[]): RigResult {
   };
   const frontNearArm: Side = Jc.lSh.x > Jc.rSh.x ? "L" : "R";
   const frontOtherArm = other(frontNearArm);
+  // Strike arm aims are absolute in screen degrees (down = 90, +x = 0): the strike is the same pose whatever the
+  // picture's arms were doing, so the delta from the arm's current direction is what the rig rotates by.
+  const armAim = (s: Side, targetDeg: number) => {
+    const prox = s === "L" ? Jc.lSh : Jc.rSh,
+      distal = s === "L" ? Jc.lWr : Jc.rWr;
+    return targetDeg - (Math.atan2(distal.y - prox.y, distal.x - prox.x) * 180) / Math.PI;
+  };
 
   const plans: FramePlan[] = [];
   if (side) {
@@ -556,12 +556,12 @@ export function rig(art: SpriteArt, poses: RigPose[]): RigResult {
       },
     );
     // Strike, near arm: 35 back with elbow 70; straight horizontal toward +x, body 1 px forward; 45.
-    const strike = (a: number, bend: number, bodyDx: number): FramePlan => ({
+    const strike = (target: number, bend: number, bodyDx: number): FramePlan => ({
       behind: [sideLeg(false, 0, 0), sideArm(false, 0, 0)],
-      front: [sideLeg(true, 0, 0), sideArm(true, a, bend)],
+      front: [sideLeg(true, 0, 0), sideArm(true, armAim(armNear, target), bend)],
       bodyDx,
     });
-    plans.push(strike(35, -70, 0), strike(-90, 0, 1), strike(-45, 0, 0));
+    plans.push(strike(125, -70, 0), strike(0, 0, 1), strike(45, 0, 0));
   } else {
     // Front walk: left leg shortened 3 px, neutral, right leg lifted, neutral; arms 8 outward.
     const walk = (liftL: number, liftR: number): FramePlan => ({
@@ -571,12 +571,12 @@ export function rig(art: SpriteArt, poses: RigPose[]): RigResult {
     });
     plans.push(walk(3, 0), walk(0, 0), walk(0, 3), walk(0, 0));
     // Strike, near arm (front view: the arm on the +x side).
-    const strike = (a: number, bend: number, bodyDx: number): FramePlan => ({
+    const strike = (target: number, bend: number, bodyDx: number): FramePlan => ({
       behind: [frontLeg("L"), frontLeg("R")],
-      front: [frontArm(frontOtherArm, 0, 0), frontArm(frontNearArm, a, bend)],
+      front: [frontArm(frontOtherArm, 0, 0), frontArm(frontNearArm, armAim(frontNearArm, target), bend)],
       bodyDx,
     });
-    plans.push(strike(35, -70, 0), strike(-90, 0, 1), strike(-45, 0, 0));
+    plans.push(strike(125, -70, 0), strike(0, 0, 1), strike(45, 0, 0));
   }
   // The still in a cell, placed the same way, for the walk-difference gate.
   const neutralPlan: FramePlan = side
