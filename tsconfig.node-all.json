@@ -13,6 +13,7 @@
     "tests/atlas.test.ts",
     "tests/cosmetics.test.ts",
     "tests/spritify.test.ts",
+    "tests/rig.test.ts",
     "tests/e2e-local.ts",
     "tests/smoke.ts",
     "tests/ui.ts",
