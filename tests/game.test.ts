@@ -10,6 +10,7 @@ import {
   replayMs,
   normalizeGameState,
   pairRankedLeft,
+  queueNextAt,
   BOT_FIGHT_COOLDOWN_MS,
 } from "../server/game.ts";
 import type {
@@ -28,6 +29,7 @@ import type {
 import {
   chatAmount,
   chatHelpText,
+  chatQueueTurnText,
   chatReplyText,
   chatResultText,
   chatRetiredText,
@@ -652,6 +654,10 @@ test("stored state from older versions: relay state and relayLeaseMs are dropped
   assert.equal(chosen.config.challengeTimeoutMs, 30_000, "once migrated, 30 s set on purpose stays");
   const oldV1 = { ...v1, config: { ...v1.config, challengeTimeoutMs: 30_000 }, configVersion: 1 };
   assert.deepEqual(normalizeGameState(oldV1).config, defaultConfig(), "the first preset still moves");
+  // Stored states from before the fight line have no queue; it normalizes to an empty list.
+  const noQueue: Record<string, unknown> = { ...createInitialState("nesszerra") };
+  delete noQueue.queue;
+  assert.deepEqual(normalizeGameState(noQueue).queue, []);
 });
 
 test("mods can cancel duels (unscored) and disabling duels cancels all of them", () => {
@@ -841,6 +847,383 @@ test("bot replies: the sign-up link names the channel; help advertises current c
     );
     assert.equal(chatRetiredText(word), `${word} is retired. See your fighter on the PixFray site`);
   }
+});
+
+test("bot replies: fight line joins, leaves and the queue turn call line", () => {
+  const state = createInitialState("nesszerra");
+  state.players.push(
+    // partial players on purpose: the reply reads only the names
+    { userId: "u1", username: "alice", displayName: "Alice" } as Player,
+    { userId: "u2", username: "bob", displayName: "Bob" } as Player,
+    { userId: "u3", username: "cara", displayName: "Cara" } as Player,
+  );
+  assert.equal(
+    chatReply(state, { ok: true, reason: "queued", queued: { a: "u3", b: "u2" } }),
+    "Cara is in line to fight Bob. The challenge goes out when the arena is ready (held 2 min). !decline leaves the line.",
+  );
+  assert.equal(chatReply(state, { ok: true, reason: "queue_left" }), "Alice is out of the fight line.");
+  assert.equal(
+    chatQueueTurnText({ a: "cara", b: "bob", timeoutMs: 30000 }),
+    "@bob, cara's fight is up! Type !accept to fight or !decline to back out within 30 s.",
+  );
+});
+
+test("fight line: a refused quick !fight waits in line; repeats and reverse pairs add nothing", () => {
+  const w = new Arena({ quick: true });
+  w.say("alice", "!challenge @bob"); // alice's pending challenge keeps her busy
+  like(w.say("alice", "!challenge @cara"), { ok: true, reason: "queued", queued: { a: "id-alice", b: "id-cara" } });
+  assert.deepEqual(w.state.queue, [{ a: "id-alice", b: "id-cara", expiresAt: w.now + 120_000 }]);
+  // the same pair in either direction gets the queued reply and adds nothing
+  like(w.say("alice", "!challenge @cara"), { ok: true, reason: "queued", queued: { a: "id-alice", b: "id-cara" } });
+  like(w.say("cara", "!challenge @alice"), { ok: true, reason: "queued", queued: { a: "id-cara", b: "id-alice" } });
+  assert.equal(w.state.queue.length, 1);
+});
+
+test("fight line: caps of 2 per challenger, 2 per target and 10 per channel keep the old refusal", () => {
+  // per challenger
+  const byChallenger = new Arena({ quick: true, viewers: ["alice", "bob", "cara", "dan", "eve", "fin"] });
+  byChallenger.config({ maxDuels: 1 });
+  byChallenger.say("alice", "!challenge @bob"); // the one ring is taken
+  assert.equal(byChallenger.say("cara", "!challenge @dan").reason, "queued");
+  assert.equal(byChallenger.say("cara", "!challenge @eve").reason, "queued");
+  like(byChallenger.say("cara", "!challenge @fin"), { ok: false, reason: "channel_full" });
+  assert.equal(byChallenger.state.queue.length, 2);
+  // per target
+  const byTarget = new Arena({ quick: true, viewers: ["alice", "bob", "cara", "dan", "eve", "fin"] });
+  byTarget.config({ maxDuels: 1 });
+  byTarget.say("alice", "!challenge @bob");
+  assert.equal(byTarget.say("cara", "!challenge @fin").reason, "queued");
+  assert.equal(byTarget.say("dan", "!challenge @fin").reason, "queued");
+  like(byTarget.say("eve", "!challenge @fin"), { ok: false, reason: "channel_full" });
+  assert.equal(byTarget.state.queue.length, 2);
+  // per channel
+  const names = ["alice", "bob", ...Array.from({ length: 12 }, (_, i) => `v${i + 1}`)];
+  const byChannel = new Arena({ quick: true, viewers: names });
+  byChannel.config({ maxDuels: 1 });
+  byChannel.say("alice", "!challenge @bob");
+  const pairs = [
+    ["v1", "v2"],
+    ["v3", "v4"],
+    ["v5", "v6"],
+    ["v7", "v8"],
+    ["v9", "v10"],
+    ["v11", "v12"],
+    ["v1", "v4"],
+    ["v3", "v6"],
+    ["v5", "v8"],
+    ["v7", "v10"],
+  ];
+  for (const [a, b] of pairs) assert.equal(byChannel.say(must(a), `!challenge @${must(b)}`).reason, "queued");
+  assert.equal(byChannel.state.queue.length, 10);
+  like(byChannel.say("v9", "!challenge @v12"), { ok: false, reason: "channel_full" });
+  assert.equal(byChannel.state.queue.length, 10);
+});
+
+test("fight line: a rematch-locked pair and a pair with an open duel are not queued", () => {
+  // an open duel between the pair keeps the old refusal
+  const open = new Arena({ quick: true });
+  open.say("alice", "!challenge @bob");
+  like(open.say("alice", "!challenge @bob"), { ok: false, reason: "player_busy" });
+  assert.equal(open.state.queue.length, 0);
+  // a rematch lock keeps the refusal even when another block (channel_full) comes first
+  const locked = new Arena({ quick: true });
+  locked.fight("alice", "bob");
+  locked.advance(5_000); // past the knock-out, inside the 30 s rematch wait
+  locked.config({ maxDuels: 1 });
+  locked.say("cara", "!challenge @dan"); // fills the ring, so challenges are channel_full
+  like(locked.say("alice", "!challenge @bob"), { ok: false, reason: "channel_full" });
+  assert.equal(locked.state.queue.length, 0);
+});
+
+test("fight line: HP fights and bot fights keep the old refusal", () => {
+  const hp = new Arena();
+  hp.say("alice", "!challenge @bob");
+  like(hp.say("alice", "!challenge @cara"), { ok: false, reason: "player_busy" });
+  assert.equal(hp.state.queue.length, 0);
+  const bot = new Arena({ quick: true });
+  bot.say("alice", "!challenge @bob");
+  like(fightBot(bot, "alice"), { ok: false, reason: "player_busy" });
+  assert.equal(bot.state.queue.length, 0);
+});
+
+test("fight line: an early !accept repeats the queued reply and starts nothing", () => {
+  const w = new Arena({ quick: true, viewers: ["alice", "bob", "cara", "dan", "eve", "fin"] });
+  w.config({ maxDuels: 1 });
+  w.say("alice", "!challenge @bob");
+  assert.equal(w.say("cara", "!challenge @dan").reason, "queued");
+  const duels = w.state.duels.length;
+  like(w.say("dan", "!accept"), { ok: true, reason: "queued", queued: { a: "id-cara", b: "id-dan" } });
+  like(w.say("dan", "!accept @cara"), { ok: true, reason: "queued", queued: { a: "id-cara", b: "id-dan" } });
+  assert.equal(w.state.duels.length, duels, "no challenge or duel started");
+  assert.equal(w.state.queue.length, 1);
+  assert.equal(w.say("eve", "!accept").reason, "challenge_not_found");
+});
+
+test("fight line: !decline and !decline @name remove entries on either side", () => {
+  const w = new Arena({ quick: true, viewers: ["alice", "bob", "cara", "dan", "eve", "fin"] });
+  w.config({ maxDuels: 1 });
+  w.say("alice", "!challenge @bob");
+  assert.equal(w.say("cara", "!challenge @dan").reason, "queued");
+  assert.equal(w.say("eve", "!challenge @cara").reason, "queued");
+  assert.equal(w.say("fin", "!challenge @cara").reason, "queued");
+  assert.equal(w.state.queue.length, 3);
+  assert.equal(w.say("cara", "!decline @dan").reason, "queue_left");
+  assert.deepEqual(
+    w.state.queue.map((e) => [e.a, e.b]),
+    [
+      ["id-eve", "id-cara"],
+      ["id-fin", "id-cara"],
+    ],
+  );
+  assert.equal(w.say("cara", "!decline @eve").reason, "queue_left");
+  assert.deepEqual(
+    w.state.queue.map((e) => [e.a, e.b]),
+    [["id-fin", "id-cara"]],
+  );
+  assert.equal(w.say("cara", "!decline").reason, "queue_left");
+  assert.equal(w.state.queue.length, 0);
+  assert.equal(w.say("cara", "!decline").reason, "challenge_not_found");
+});
+
+test("fight line: opening a challenge between the pair removes its entry", () => {
+  const w = new Arena({ quick: true, viewers: ["alice", "bob", "cara", "dan", "eve", "fin"] });
+  w.config({ maxDuels: 1 });
+  const id = must(w.say("alice", "!challenge @bob").duelId);
+  assert.equal(w.say("cara", "!challenge @dan").reason, "queued");
+  assert.equal(w.state.queue.length, 1);
+  assert.equal(w.admin("cancelDuel", { duelId: id }).ok, true);
+  assert.equal(w.state.queue.length, 1, "cancelling another duel keeps the line");
+  const c = w.say("cara", "!challenge @dan");
+  assert.equal(c.ok, true);
+  assert.equal(w.duel(c.duelId).status, "pending");
+  assert.equal(w.state.queue.length, 0);
+});
+
+test("fight line: an entry expires after 120 s and is dropped when the channel or a fighter can't fight", () => {
+  const setup = () => {
+    const w = new Arena({ quick: true, viewers: ["alice", "bob", "cara", "dan", "eve", "fin"] });
+    w.config({ maxDuels: 1 });
+    w.say("alice", "!challenge @bob");
+    assert.equal(w.say("cara", "!challenge @dan").reason, "queued");
+    return w;
+  };
+  // 120 s
+  const expiring = setup();
+  const expiresAt = must(expiring.state.queue[0]).expiresAt;
+  expiring.now = expiresAt - 1;
+  expiring.apply({ type: "tick" });
+  assert.equal(expiring.state.queue.length, 1, "still in line just before 120 s");
+  expiring.now = expiresAt;
+  expiring.apply({ type: "tick" });
+  assert.equal(expiring.state.queue.length, 0, "gone at 120 s");
+  // duels off
+  const off = setup();
+  off.config({ enabled: false });
+  assert.equal(off.state.queue.length, 0);
+  // bot off
+  const noBot = setup();
+  noBot.config({ botEnabled: false });
+  assert.equal(noBot.state.queue.length, 0);
+  // chat disconnected
+  const offline = setup();
+  offline.apply({ type: "chat_disconnected", reason: "disconnected" });
+  assert.equal(offline.state.queue.length, 0);
+  // a fighter removed
+  const removed = setup();
+  removed.admin("removePlayer", { userId: "id-cara" });
+  assert.equal(removed.state.queue.length, 0);
+  // reset all
+  const reset = setup();
+  reset.admin("resetAll");
+  assert.equal(reset.state.queue.length, 0);
+  // local-to-real chat switch
+  const local = new Arena({ quick: true, chat: false, viewers: ["alice", "bob", "cara", "dan", "eve", "fin"] });
+  local.apply({ type: "chat_subscription", subscriptionId: "local-1", status: "enabled", createdAt: local.now });
+  local.config({ maxDuels: 1 });
+  local.say("alice", "!challenge @bob");
+  assert.equal(local.say("cara", "!challenge @dan").reason, "queued");
+  assert.equal(local.state.queue.length, 1);
+  local.apply({ type: "chat_subscription", subscriptionId: "sub-real", status: "enabled", createdAt: local.now });
+  assert.equal(local.state.queue.length, 0);
+});
+
+test("fight line: cancelling a duel or resetting health, round, pair or ranks keeps the line", () => {
+  const w = new Arena({ quick: true, viewers: ["alice", "bob", "cara", "dan", "eve", "fin"] });
+  w.config({ maxDuels: 1 });
+  const id = must(w.say("alice", "!challenge @bob").duelId);
+  assert.equal(w.say("cara", "!challenge @dan").reason, "queued");
+  const kept = () => assert.equal(w.state.queue.length, 1);
+  assert.equal(w.admin("cancelDuel", { duelId: id }).ok, true);
+  kept();
+  assert.equal(w.admin("resetHealth").ok, true);
+  kept();
+  assert.equal(w.admin("resetRound").ok, true);
+  kept();
+  assert.equal(w.admin("resetPair", { a: "id-cara", b: "id-dan" }).ok, true);
+  kept();
+  assert.equal(w.admin("resetAllRanks").ok, true);
+  kept();
+});
+
+test("fight line: a busy pair opens when free with queued: true, and !accept settles it", () => {
+  const w = new Arena({ quick: true });
+  const first = must(w.say("alice", "!challenge @bob").duelId);
+  assert.equal(w.say("cara", "!challenge @alice").reason, "queued");
+  assert.equal(w.state.queue.length, 1);
+  // bob declines, freeing alice
+  assert.equal(w.say("bob", "!decline").reason, "challenge_declined");
+  assert.equal(w.duel(first).status, "declined");
+  const out = w.apply({ type: "tick", openQueue: true });
+  assert.equal(out.ok, true);
+  assert.equal(out.reason, "queue_turn");
+  assert.equal(w.state.queue.length, 0);
+  const opened = must(w.state.duels.at(-1));
+  like(opened, { a: "id-cara", b: "id-alice", status: "pending" });
+  const created = w.state.events.filter((e) => e.type === "challenge_created").at(-1);
+  assert.equal(created?.queued, true);
+  // the opponent accepts: a quick duel starts and settles at once
+  assert.equal(w.say("alice", "!accept").reason, "quick_duel");
+  assert.equal(w.duel(opened.id).status, "completed");
+});
+
+test("fight line: a turn waits out a hidden result or a knocked-out fighter, then opens", () => {
+  // a hidden result
+  const hidden = new Arena({ quick: true });
+  const hiddenId = hidden.fight("alice", "bob");
+  hidden.admin("resetHealth"); // clears the knock-out, leaving only the hidden result
+  assert.equal(hidden.say("cara", "!challenge @alice").reason, "queued");
+  const duelsBefore = hidden.state.duels.length;
+  assert.equal(hidden.apply({ type: "tick", openQueue: true }).reason, "no_change");
+  assert.equal(hidden.state.duels.length, duelsBefore);
+  assert.equal(hidden.state.queue.length, 1);
+  hidden.now = must(hidden.duel(hiddenId).revealAt);
+  assert.equal(hidden.apply({ type: "tick", openQueue: true }).reason, "queue_turn");
+  assert.equal(hidden.state.queue.length, 0);
+  like(must(hidden.state.duels.at(-1)), { a: "id-cara", b: "id-alice", status: "pending" });
+
+  // a knocked-out fighter
+  const down = new Arena({ quick: true });
+  const downId = down.fight("alice", "bob");
+  const duel = down.duel(downId);
+  const loserId = duel.winnerId === duel.a ? duel.b : duel.a;
+  const loser = must(down.state.players.find((p) => p.userId === loserId));
+  duel.revealAt = down.now - 1; // no hidden result, only the knock-out remains
+  assert.equal(down.say("cara", `!challenge @${loser.username}`).reason, "queued");
+  assert.equal(down.apply({ type: "tick", openQueue: true }).reason, "no_change");
+  assert.equal(down.state.queue.length, 1);
+  down.now = loser.respawnAt;
+  assert.equal(down.apply({ type: "tick", openQueue: true }).reason, "queue_turn");
+  assert.equal(down.state.queue.length, 0);
+  like(must(down.state.duels.at(-1)), { a: "id-cara", b: loser.userId, status: "pending" });
+});
+
+test("fight line: a blocked first entry keeps its place and the second opens", () => {
+  const w = new Arena({ quick: true, viewers: ["alice", "bob", "cara", "dan", "eve", "fin"] });
+  const firstId = w.fight("alice", "bob");
+  const secondId = w.fight("dan", "eve");
+  w.admin("resetHealth");
+  assert.equal(w.say("cara", "!challenge @alice").reason, "queued");
+  assert.equal(w.say("fin", "!challenge @dan").reason, "queued");
+  assert.equal(w.state.queue.length, 2);
+  // free dan only: alice still has a hidden result, so the first entry keeps its place
+  w.duel(secondId).revealAt = w.now - 1;
+  assert.equal(w.apply({ type: "tick", openQueue: true }).reason, "queue_turn");
+  assert.deepEqual(
+    w.state.queue.map((e) => [e.a, e.b]),
+    [["id-cara", "id-alice"]],
+    "the blocked first entry is still in line",
+  );
+  const opened = must(w.state.duels.at(-1));
+  like(opened, { a: "id-fin", b: "id-dan", status: "pending" });
+  assert.equal(w.state.events.filter((e) => e.type === "challenge_created").at(-1)?.queued, true);
+  // once the first entry's blocker lifts, its turn comes
+  w.now = must(w.duel(firstId).revealAt);
+  assert.equal(w.apply({ type: "tick", openQueue: true }).reason, "queue_turn");
+  assert.equal(w.state.queue.length, 0);
+  like(must(w.state.duels.at(-1)), { a: "id-cara", b: "id-alice", status: "pending" });
+});
+
+test("fight line: one challenge opens per tick and a tick without openQueue opens nothing", () => {
+  const w = new Arena({ quick: true });
+  w.say("alice", "!challenge @bob");
+  assert.equal(w.say("cara", "!challenge @alice").reason, "queued");
+  assert.equal(w.say("dan", "!challenge @bob").reason, "queued");
+  assert.equal(w.say("bob", "!decline").reason, "challenge_declined");
+  const before = w.state.duels.length;
+  assert.equal(w.apply({ type: "tick" }).reason, "no_change");
+  assert.equal(w.state.duels.length, before);
+  assert.equal(w.state.queue.length, 2);
+  assert.equal(w.apply({ type: "tick", openQueue: true }).reason, "queue_turn");
+  assert.equal(w.state.duels.length, before + 1);
+  assert.equal(w.state.queue.length, 1);
+  like(must(w.state.duels.at(-1)), { a: "id-cara", b: "id-alice", status: "pending" });
+  assert.equal(w.apply({ type: "tick", openQueue: true }).reason, "queue_turn");
+  assert.equal(w.state.queue.length, 0);
+  like(must(w.state.duels.at(-1)), { a: "id-dan", b: "id-bob", status: "pending" });
+  assert.equal(w.apply({ type: "tick", openQueue: true }).reason, "no_change");
+  assert.equal(w.state.duels.length, before + 2);
+});
+
+test("fight line: nothing opens at 120 s; the entry expires", () => {
+  const w = new Arena({ quick: true });
+  w.config({ challengeTimeoutMs: 300_000 });
+  w.say("alice", "!challenge @bob");
+  assert.equal(w.say("cara", "!challenge @alice").reason, "queued");
+  w.now = must(w.state.queue[0]).expiresAt;
+  const out = w.apply({ type: "tick", openQueue: true });
+  assert.notEqual(out.reason, "queue_turn");
+  assert.equal(w.state.queue.length, 0);
+  assert.ok(!w.state.duels.some((d) => d.a === "id-cara" && d.b === "id-alice"));
+});
+
+test("fight line: queueNextAt names the next blocker lift and repeated ticks at one now settle", () => {
+  const empty = new Arena({ quick: true });
+  assert.equal(queueNextAt(empty.state, empty.now), null);
+
+  // a hidden result's revealAt
+  const hidden = new Arena({ quick: true });
+  const hiddenId = hidden.fight("alice", "bob");
+  hidden.admin("resetHealth");
+  hidden.say("cara", "!challenge @alice");
+  const revealAt = must(hidden.duel(hiddenId).revealAt);
+  assert.equal(queueNextAt(hidden.state, hidden.now), revealAt);
+  assert.equal(queueNextAt(hidden.state, revealAt), revealAt, "openable now");
+
+  // a knocked-out fighter's respawnAt
+  const down = new Arena({ quick: true });
+  const downId = down.fight("alice", "bob");
+  const d = down.duel(downId);
+  const loserId = d.winnerId === d.a ? d.b : d.a;
+  const loser = must(down.state.players.find((p) => p.userId === loserId));
+  d.revealAt = down.now - 1;
+  down.say("cara", `!challenge @${loser.username}`);
+  assert.equal(queueNextAt(down.state, down.now), loser.respawnAt);
+
+  // a rematch lock's until
+  const locked = new Arena({ quick: true });
+  locked.state.queue.push({ a: "id-cara", b: "id-dan", expiresAt: locked.now + 120_000 });
+  locked.state.rematchLocks.push({ pair: "id-cara:id-dan", until: locked.now + 5_000 });
+  assert.equal(queueNextAt(locked.state, locked.now), locked.now + 5_000);
+
+  // a dead entry wants attention now
+  const dead = new Arena({ quick: true });
+  dead.state.queue.push({ a: "id-cara", b: "id-dan", expiresAt: dead.now });
+  assert.equal(queueNextAt(dead.state, dead.now), dead.now);
+
+  // repeated ticks at one now open everything that can, then queueNextAt is null or in the future
+  const w = new Arena({ quick: true });
+  w.say("alice", "!challenge @bob");
+  w.say("cara", "!challenge @alice");
+  w.say("dan", "!challenge @bob");
+  w.say("bob", "!decline");
+  let ticks = 0;
+  while (queueNextAt(w.state, w.now) === w.now && ticks < 10) {
+    assert.equal(w.apply({ type: "tick", openQueue: true }).reason, "queue_turn");
+    ticks += 1;
+  }
+  assert.equal(ticks, 2);
+  const next = queueNextAt(w.state, w.now);
+  assert.ok(next === null || next > w.now, String(next));
 });
 
 test('"seeing stars" names the knocked-out fighter, not the one who asked', () => {
@@ -1064,8 +1447,8 @@ test("quick duels hide the result until the stream has played it out (revealAt)"
   // Until then a challenge touching either fighter gets one answer, so it can't tell the winner from the loser.
   w.advance(3_500);
   assert.ok(w.now < duel.revealAt);
-  assert.equal(w.say("alice", "!challenge @cara").reason, "result_hidden");
-  assert.equal(w.say("bob", "!challenge @cara").reason, "result_hidden");
+  assert.equal(w.say("alice", "!challenge @cara").reason, "queued");
+  assert.equal(w.say("bob", "!challenge @cara").reason, "queued");
   assert.equal(w.say("alice", "!challenge @bob").reason, "rematch_cooldown", "the same pair hears the rematch wait");
   w.now = duel.revealAt;
   assert.equal(w.say("cara", "!challenge @" + winner.slice(3)).ok, true, "open again once the stream has shown it");
