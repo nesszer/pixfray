@@ -222,7 +222,8 @@ const PETS: Record<string, PetArt> = {
 const RARE_SPARKLE: Record<string, string> = { epic: "#c4b5fd", legendary: "#fde047" };
 
 // Each built-in pet frame is painted once into a small canvas (CELL px per pixel-art cell) and then drawn as one
-// image; a pet color is baked into its own copy the same way (pixels.ts filtered).
+// image; a pet color is baked into its own copy the same way (pixels.ts filtered says why
+// both stay in main memory).
 const CELL = 8,
   frames = perSource<PetCanvas | null>(),
   tinted = perSource<CanvasImageSource>();
@@ -232,7 +233,7 @@ function petFrame(art: PetArt, rows: string[], cols: number, tint: string): PetC
       const plain = petFrame(art, rows, cols, "none");
       return plain && filtered(plain, { x: 0, y: 0, w: plain.width, h: plain.height }, tint);
     }
-    const g = blank(cols * CELL, rows.length * CELL);
+    const g = blank(cols * CELL, rows.length * CELL, true);
     if (g) drawGrid(g, rows, art.colors, 0, 0, CELL, 0);
     return g?.canvas || null;
   });

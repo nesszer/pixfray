@@ -35,6 +35,7 @@
     "tests/smoke.ts",
     "tests/ui.ts",
     "tests/arena-browser.ts",
+    "tests/overlay-gpu-restart.ts",
     "scripts/lib/staging-check.ts",
     "tests/staging-check.ts",
     "tests/staging-check.test.ts",
