@@ -28,6 +28,7 @@ import type {
   GameState,
   Player,
   ProfileInput,
+  QueuedFight,
   RankSet,
   ReduceOutput,
   Swing,
@@ -80,6 +81,10 @@ export const NEW_ACCOUNT_MS = 7 * 86_400_000;
 export const BOT_FIGHT_COOLDOWN_MS = 30_000;
 const BOT_COLOR = "#4FA3FF";
 const MAX_PAIR_PLAYS = 2_000;
+const QUEUE_TTL_MS = 120_000;
+const QUEUE_PER_FIGHTER = 2;
+const QUEUE_MAX = 10;
+const QUEUEABLE = new Set(["player_busy", "result_hidden", "respawning", "channel_full"]);
 // Set<unknown> so has() can test values nobody has checked yet.
 const ABILITIES = new Set<unknown>(["strike", "heavy", "heal"]);
 const isAbility = (value: unknown): value is AbilityName => ABILITIES.has(value);
@@ -171,6 +176,7 @@ export function createInitialState(channel: unknown = site.defaultChannel): Game
     players: [],
     duels: [],
     rematchLocks: [],
+    queue: [],
     pairPlays: [],
     events: [],
     appliedMessageIds: [],
@@ -294,7 +300,7 @@ function ensureBotFighter(state: GameState, bot: { userId: string; username: str
 
 function expireState(state: GameState, now: number): boolean {
   const revision = state.revision;
-  const size = (): number => state.rematchLocks.length + state.players.length + state.duels.length;
+  const size = (): number => state.rematchLocks.length + state.players.length + state.duels.length + state.queue.length;
   const before = size();
   state.config = normalizeConfig(state.config);
   for (const duel of state.duels) {
@@ -317,6 +323,7 @@ function expireState(state: GameState, now: number): boolean {
   state.players = state.players.filter(
     (p) => inDuel.has(p.userId) || p.respawnAt > now || now - p.lastSeen <= ACTIVE_TTL_MS,
   );
+  dropDeadQueue(state, now);
   const terminal = state.duels.filter((duel) => !isOpen(duel));
   if (terminal.length > MAX_DUEL_HISTORY) {
     const keep = new Set(terminal.slice(-MAX_DUEL_HISTORY).map((duel) => duel.id));
@@ -325,7 +332,23 @@ function expireState(state: GameState, now: number): boolean {
   return state.revision !== revision || size() !== before;
 }
 
-function createChallenge(state: GameState, actor: Player, target: Player, now: number): GameResult {
+// A queue entry is dead when it expires, or when the channel, the bot, chat or either fighter can't take a fight.
+function queueDead(state: GameState, entry: QueuedFight, now: number): boolean {
+  return (
+    now >= entry.expiresAt ||
+    !state.config.enabled ||
+    state.config.botEnabled === false ||
+    !state.chat.connected ||
+    !player(state, entry.a)?.registered ||
+    !player(state, entry.b)?.registered
+  );
+}
+
+function dropDeadQueue(state: GameState, now: number): void {
+  state.queue = state.queue.filter((entry) => !queueDead(state, entry, now));
+}
+
+function challengeBlock(state: GameState, actor: Player, target: Player, now: number): GameResult | null {
   if (!state.config.enabled) return { ok: false, reason: "duels_disabled" };
   if (actor.userId === target.userId) return { ok: false, reason: "self_duel" };
   if (hasOpenDuel(state, actor.userId) || hasOpenDuel(state, target.userId))
@@ -341,11 +364,35 @@ function createChallenge(state: GameState, actor: Player, target: Player, now: n
   if (down) return { ok: false, reason: "respawning", userId: down.userId, retryAt: down.respawnAt }; // name who is knocked out, not who asked
   if (openDuels(state).length >= state.config.maxDuels) return { ok: false, reason: "channel_full" };
   if (lock) return { ok: false, reason: "rematch_cooldown", retryAt: lock.until };
-  const duel = openChallenge(state, actor, target, now);
-  return { ok: true, duelId: duel.id };
+  return null;
 }
 
-function openChallenge(state: GameState, actor: Player, target: Player, now: number): Duel {
+function createChallenge(state: GameState, actor: Player, target: Player, now: number): GameResult {
+  const block = challengeBlock(state, actor, target, now);
+  if (block) return block;
+  return { ok: true, duelId: openChallenge(state, actor, target, now).id };
+}
+
+// Puts a refused quick challenge in line, or returns the refusal unchanged when it doesn't queue.
+function joinQueue(state: GameState, a: string, b: string, refused: GameResult, now: number): GameResult {
+  if (!QUEUEABLE.has(refused.reason || "")) return refused;
+  const pair = pairKey(a, b);
+  if (state.rematchLocks.some((lock) => lock.pair === pair && lock.until > now)) return refused;
+  if (openDuels(state).some((duel) => (duel.a === a || duel.b === a) && (duel.a === b || duel.b === b))) return refused;
+  if (state.queue.some((e) => pairKey(e.a, e.b) === pair)) return { ok: true, reason: "queued", queued: { a, b } };
+  if (
+    state.queue.filter((e) => e.a === a).length >= QUEUE_PER_FIGHTER ||
+    state.queue.filter((e) => e.b === b).length >= QUEUE_PER_FIGHTER ||
+    state.queue.length >= QUEUE_MAX
+  )
+    return refused;
+  state.queue.push({ a, b, expiresAt: now + QUEUE_TTL_MS });
+  return { ok: true, reason: "queued", queued: { a, b } };
+}
+
+function openChallenge(state: GameState, actor: Player, target: Player, now: number, queued = false): Duel {
+  const pair = pairKey(actor.userId, target.userId);
+  state.queue = state.queue.filter((entry) => pairKey(entry.a, entry.b) !== pair);
   const duel: Duel = {
     id: "duel-" + state.nextDuelId++,
     a: actor.userId,
@@ -357,8 +404,56 @@ function openChallenge(state: GameState, actor: Player, target: Player, now: num
     winnerId: null,
   };
   state.duels.push(duel);
-  addEvent(state, "challenge_created", now, { duelId: duel.id, a: duel.a, b: duel.b, expiresAt: duel.expiresAt });
+  addEvent(state, "challenge_created", now, {
+    duelId: duel.id,
+    a: duel.a,
+    b: duel.b,
+    expiresAt: duel.expiresAt,
+    ...(queued ? { queued: true } : {}),
+  });
   return duel;
+}
+
+// Opens the first queue entry whose pair can fight now. Blocked entries keep their place; dead ones are skipped.
+function openQueued(state: GameState, now: number): boolean {
+  for (const entry of state.queue) {
+    if (queueDead(state, entry, now)) continue;
+    const a = player(state, entry.a);
+    const b = player(state, entry.b);
+    if (!a || !b) continue;
+    if (challengeBlock(state, a, b, now)) continue;
+    openChallenge(state, a, b, now, true);
+    return true;
+  }
+  return false;
+}
+
+/** When the fight line next needs the alarm: now if an entry can open or is dead, else the earliest blocker lift
+ * (a hidden result's revealAt, a knockout's respawnAt or a rematch lock's until), or null when there is none. */
+export function queueNextAt(state: GameState, now: number): number | null {
+  let next: number | null = null;
+  const sooner = (at: number): void => {
+    if (at > now && (next === null || at < next)) next = at;
+  };
+  for (const entry of state.queue) {
+    if (queueDead(state, entry, now)) return now;
+    const a = player(state, entry.a);
+    const b = player(state, entry.b);
+    if (!a || !b) return now;
+    if (!challengeBlock(state, a, b, now)) return now;
+    const pair = pairKey(entry.a, entry.b);
+    const lock = state.rematchLocks.find((item) => item.pair === pair && item.until > now);
+    if (lock) sooner(lock.until);
+    for (const id of [entry.a, entry.b]) {
+      const fighter = id === entry.a ? a : b;
+      sooner(fighter.respawnAt);
+      for (const duel of state.duels) {
+        if (duel.status !== "completed" || !duelHasUser(duel, id)) continue;
+        if (typeof duel.revealAt === "number") sooner(duel.revealAt);
+      }
+    }
+  }
+  return next;
 }
 
 // A fight with the PixFray bot: no accept step, settled at once and unrated. Each viewer waits BOT_FIGHT_COOLDOWN_MS
@@ -802,7 +897,8 @@ function applyCommand(
       const started = beginDuel(state, mutual, now, event, quick);
       return started.reason ? started : { ...started, reason: "duel_started" };
     }
-    return createChallenge(state, actor, target, now);
+    const made = createChallenge(state, actor, target, now);
+    return quick && !made.ok ? joinQueue(state, actor.userId, target.userId, made, now) : made;
   }
 
   if (parsed.action === "accept" || parsed.action === "decline") {
@@ -812,7 +908,24 @@ function applyCommand(
         item.b === actor.userId &&
         (!parsed.target || player(state, item.a)?.username === parsed.target),
     );
-    if (!duel) return { ok: false, reason: "challenge_not_found" };
+    if (!duel) {
+      if (parsed.action === "accept") {
+        const entry = state.queue.find(
+          (e) => e.b === actor.userId && (!parsed.target || player(state, e.a)?.username === parsed.target),
+        );
+        if (entry) return { ok: true, reason: "queued", queued: { a: entry.a, b: entry.b } };
+      } else {
+        const before = state.queue.length;
+        state.queue = state.queue.filter((e) => {
+          if (e.a !== actor.userId && e.b !== actor.userId) return true;
+          if (!parsed.target) return false;
+          const other = e.a === actor.userId ? e.b : e.a;
+          return player(state, other)?.username !== parsed.target;
+        });
+        if (state.queue.length < before) return { ok: true, reason: "queue_left" };
+      }
+      return { ok: false, reason: "challenge_not_found" };
+    }
     if (parsed.action === "accept") return beginDuel(state, duel, now, event, quick);
     setDuel(duel, { status: "declined", endedAt: now });
     addEvent(state, "challenge_declined", now, { duelId: duel.id, declinedBy: actor.userId });
@@ -1174,8 +1287,10 @@ const EVENTS: {
     const wasConnected = state.chat.connected;
     // From the test site's local subscription to a real one: fake chat's open duels are cancelled (as on a disconnect),
     // so none expires or finishes into real chat as the bot. Completed ones are skipped by POST /chat (dev_chat).
-    if (String(state.chat.subscriptionId || "").startsWith("local-") && realChatSubscription({ subscriptionId }))
+    if (String(state.chat.subscriptionId || "").startsWith("local-") && realChatSubscription({ subscriptionId })) {
       for (const duel of openDuels(state)) cancelDuel(state, duel, step.now, "chat_disconnected");
+      state.queue = [];
+    }
     let status = safeString(event.status, 64) || "pending";
     if (subscriptionId && subscriptionId === state.chat.verifiedId) status = "enabled";
     state.chat = {
@@ -1283,7 +1398,10 @@ const EVENTS: {
       ids: { dirtyProfileIds: [], deletedProfileIds: [] },
     });
   },
-  tick: (_state, _event, { didExpire }) => ({ ok: true, reason: didExpire ? "state_advanced" : "no_change" }),
+  tick: (state, event, { now, didExpire }) => {
+    if (event.openQueue && openQueued(state, now)) return { ok: true, reason: "queue_turn" };
+    return { ok: true, reason: didExpire ? "state_advanced" : "no_change" };
+  },
 };
 
 export function reduceGame(inputState: StoredState, event: GameEvent, now: number = Date.now()): ReduceOutput {
@@ -1296,6 +1414,7 @@ export function reduceGame(inputState: StoredState, event: GameEvent, now: numbe
       (EVENTS[event.type] as (state: GameState, event: GameEvent, step: Step) => GameResult)
     : null;
   const result: GameResult = handler ? handler(state, event, step) : { ok: false, reason: "unknown_event" };
+  dropDeadQueue(state, now);
   const visible = state.revision !== beforeRevision || step.didExpire;
   return {
     state,
@@ -1321,6 +1440,12 @@ export function normalizeGameState(input: StoredState): GameState {
   state.chat = { ...initial.chat, ...(state.chat && typeof state.chat === "object" ? state.chat : {}) };
   delete state.relay;
   state.config = normalizeConfig(state.config);
+  // The challenge timeout's default rose from 30 s to 60 s on 2026-12-23: a channel still at 30 s moves once
+  // (challengeTimeoutSchema 2). It runs before the LEGACY_CONFIG check, which compares against today's default.
+  if (state.challengeTimeoutSchema !== 2) {
+    if (state.config.challengeTimeoutMs === 30_000) state.config.challengeTimeoutMs = DEFAULT_CONFIG.challengeTimeoutMs;
+    state.challengeTimeoutSchema = 2;
+  }
   if (state.configVersion === 1 && JSON.stringify(state.config) === JSON.stringify(normalizeConfig(LEGACY_CONFIG)))
     state.config = clone(DEFAULT_CONFIG);
   if (state.priceSchema !== 2) {
@@ -1340,6 +1465,7 @@ export function normalizeGameState(input: StoredState): GameState {
     .slice(-MAX_ACTIVE_PLAYERS);
   state.duels = list(state.duels);
   state.rematchLocks = list(state.rematchLocks);
+  state.queue = list(state.queue);
   state.pairPlays = list(state.pairPlays);
   if (state.stream && typeof state.stream.id !== "string") delete state.stream;
   state.events = list(state.events).slice(-MAX_RECENT_EVENTS);

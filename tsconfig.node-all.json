@@ -18,6 +18,7 @@
     "tests/e2e-local.ts",
     "tests/smoke.ts",
     "tests/ui.ts",
-    "tests/arena-browser.ts"
+    "tests/arena-browser.ts",
+    "tests/overlay-gpu-restart.ts"
   ]
 }

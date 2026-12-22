@@ -1,6 +1,6 @@
 {
   "name": "pixfray",
-  "version": "0.24.0",
+  "version": "0.25.1",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -24,7 +24,7 @@
     "score:cutout": "node scripts/sprite-score.ts",
     "score:cutout:tap": "node scripts/sprite-score-tap.ts",
     "score:rig": "node scripts/rig-score.ts",
-    "test:ui": "node tests/ui.ts && node tests/arena-browser.ts",
+    "test:ui": "node tests/ui.ts && node tests/arena-browser.ts && node tests/overlay-gpu-restart.ts",
     "test:dev-ui": "node tests/dev-ui.ts",
     "test:upload": "node tests/upload-workerd.ts",
     "test:e2e": "node tests/e2e-local.ts",

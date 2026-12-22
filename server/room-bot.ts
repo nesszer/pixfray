@@ -32,6 +32,7 @@ import {
   chatFeedbackThanksText,
   chatFeedbackUsageText,
   chatGiveText,
+  chatQueueTurnText,
   chatHelpText,
   chatReplyText,
   chatResultText,
@@ -1062,19 +1063,26 @@ export function processChatMessage(
   return outcome;
 }
 
-// "Challenge expired" lines for challenges that ran out after revision `since`, on a channel the bot reads. Each is said
-// once: the alarm and a later command can both notice the same one.
+// "Challenge expired" lines for challenges that ran out after revision `since`, and the call line when a queued
+// fight's turn opened a challenge, on a channel the bot reads. Each is said once: the alarm and a later command can
+// both notice the same one.
 function expiredLines(room: ChannelRoom, state: GameState, since: number): string[] {
   if (!room.botSource(state)) return [];
   room.expiredSaid ||= new Set();
   const lines: string[] = [];
   const name = (id: string) => fighterName(room, state, id);
   for (const e of state.events) {
-    if (e.type !== "challenge_expired" || Number(e.id) <= since || room.expiredSaid.has(e.id)) continue;
+    const expired = e.type === "challenge_expired";
+    const queuedTurn = e.type === "challenge_created" && e.queued === true;
+    if ((!expired && !queuedTurn) || Number(e.id) <= since || room.expiredSaid.has(e.id)) continue;
     room.expiredSaid.add(e.id);
-    // a challenge_expired event names both fighters' ids
+    // a challenge_expired or challenge_created event names both fighters' ids
     const [a, b] = [name(e.a as string), name(e.b as string)];
-    lines.push(chatExpiredText({ a, b, timeoutMs: state.config.challengeTimeoutMs }));
+    lines.push(
+      queuedTurn
+        ? chatQueueTurnText({ a, b, timeoutMs: state.config.challengeTimeoutMs })
+        : chatExpiredText({ a, b, timeoutMs: state.config.challengeTimeoutMs }),
+    );
   }
   if (room.expiredSaid.size > 200) room.expiredSaid = new Set([...room.expiredSaid].slice(-100));
   return lines;
@@ -1089,6 +1097,22 @@ export async function postExpired(room: ChannelRoom, channel: string, since: num
   if (!sender) return;
   for (const message of sendBotLines(room, lines, channel, lines.length).replies)
     noteBotSent(room, channel, [(await sendAsBot(room, sender, message)).out]);
+}
+
+// A queued fight's turn waits while a result line is due or fewer than 2 bot replies fit under the cap.
+export function queueHeld(room: ChannelRoom, state: GameState, now: number): boolean {
+  return room.botSource(state) && (room.dueResults(state, now).length > 0 || botReplyRoom(room, now) < 2);
+}
+
+// Opens the next queued fight's turn from the alarm, after the result lines have gone out, and posts its call line.
+export async function postQueueTurn(room: ChannelRoom, channel: string): Promise<void> {
+  const now = Date.now(),
+    state = room.readState(channel);
+  if (!state.queue.length || queueHeld(room, state, now)) return;
+  const since = state.revision;
+  const out = room.advance(channel, { type: "tick", openQueue: true }, now);
+  if (out.visible) room.broadcast(out.state);
+  await postExpired(room, channel, since);
 }
 
 // Loot drops (server/loot.ts). One window at a time: lootOpen says whether one is open, openLootWindow opens one.

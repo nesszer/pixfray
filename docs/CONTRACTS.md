@@ -324,7 +324,7 @@ Event types and their fields:
 
 | type | fields |
 |---|---|
-| `challenge_created` | duelId, a, b, expiresAt |
+| `challenge_created` | duelId, a, b, expiresAt; `queued: true` is set when a queued fight's turn opened it |
 | `challenge_declined` | duelId, declinedBy |
 | `challenge_expired` | duelId, a, b |
 | `duel_started` | duelId, a, b, round, hp, maxHp (`{userId: full hp}`, base `maxHp` plus vitality) |
@@ -418,7 +418,7 @@ Bot replies and status (room table `bot_status`, one row):
   minute per reason: `reply_limit` (command replies stop at 14 in 30 s; the last 4 of the cap of 18 are kept for the bot's own result and expired-challenge lines), `unknown_subscription` (a message
   from an old chat subscription). A custom command on its cooldown is counted but not logged.
 - A challenge that runs out unanswered gets one line from the bot: "Challenge expired: @b didn't
-  answer a within 30 s. a, try again with !fight @b". The room alarm posts it through Helix
+  answer a within 60 s. a, try again with !fight @b". The room alarm posts it through Helix
   (counted as a sent or dropped reply); if a chat command notices the expiry first, the line goes
   before that command's reply.
 - Once the stream has played a duel (its `revealAt`: the replay plus the stream delay), the bot posts the
@@ -665,6 +665,7 @@ Viewer sprites (server/sprites.ts):
   `profile_not_found`, `ranked_sign_in_required`, `chat_offline`, `rematch_cooldown` (+`retryAt`), `bot_cooldown` (+`retryAt`), `bot_busy` (+`retryAt`),
   `respawning`, `result_hidden`, `self_duel`, `stale_command`, `target_not_found`, `unknown_subscription`, `in_duel`, `invalid_profile`,
   `target_required`, `unauthorized`, `invalid_amount`, `dollars_gifted`, `item_locked`, `invalid_build`, `max_slots`, `price_changed`, the `give` reasons above, `unknown_admin_action`, `unknown_config_field`, `wrong_opponent`.
+- Fight line: stored in `game_state` as `queue: {a, b, expiresAt}[]` (missing means empty). Refusals that queue: player_busy, result_hidden, respawning, channel_full, quick fights only. Caps: 2 per challenger, 2 per target, 10 per channel. Entries last 120 s and expire silently. First in first out; blocked entries keep their place. Only the alarm opens a turn (`tick` with `openQueue`), after the result lines, and only while no result line is unsent and at least 2 bot replies fit; otherwise it retries in 5 s. Dropped when duels or the bot are off, chat disconnects, a fighter leaves the stage, or chat switches from local to real.
 
 ## 7. Config and balance
 
@@ -676,7 +677,7 @@ Viewer sprites (server/sprites.ts):
 | maxOnStream | 50 | 15 to 100 (characters walking on the overlay) |
 | maxHp | 100 | 1 to 1000 |
 | maxDuels | 5 | 1 to 5 |
-| challengeTimeoutMs | 30000 | 5000 to 300000 |
+| challengeTimeoutMs | 60000 | 5000 to 300000 (30000 until 2026-12-23, and a channel still at 30000 then moved to 60000 once) |
 | inactivityMs | 45000 | 10000 to 600000 |
 | respawnMs | 3000 | 0 to 60000 |
 | rematchDelayMs | 30000 | 0 to 600000 |
