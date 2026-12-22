@@ -160,7 +160,7 @@ function diffFraction(a: Img, b: Img) {
 }
 
 /** Rigs one 1x sprite art from the pose list (exactly one pose): the still and its seven sheet frames, or why not. */
-export function rig(art: SpriteArt, poses: RigPose[]): RigResult {
+export function rig(art: SpriteArt, poses: RigPose[], opts: { minLegs?: number } = {}): RigResult {
   if (!Array.isArray(poses) || poses.length !== 1) return { reason: "pose_count" };
   const pose = poses[0];
   if (!pose) return { reason: "pose_count" };
@@ -202,7 +202,8 @@ export function rig(art: SpriteArt, poses: RigPose[]): RigResult {
     an0 = mid(A.lAn, A.rAn);
   // Upright: shoulders above hips above ankles (image y grows downward).
   if (!(sh0.y < hip0.y && hip0.y < an0.y)) return { reason: "not_upright" };
-  if (dist(hip0, an0) < 0.2 * H) return { reason: "short_legs" };
+  const minLegs = opts.minLegs ?? 0.2;
+  if (dist(hip0, an0) < minLegs * H) return { reason: "short_legs" };
 
   // At least 10 of the 13 used joints must sit on the art (within 3 art px of an opaque cell).
   const opaque: Cell[] = [];
