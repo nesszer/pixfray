@@ -129,28 +129,24 @@ test("inertText: links, mentions and markdown print as typed", () => {
   assert.equal(inertText("1. first"), "1\\. first");
 });
 
-test("feedbackEmbed: viewer as title, escaped text as a quote, channel and list links, gray test, held back", () => {
+test("feedbackEmbed: who on top, the escaped words as a heading, links below, gray test, held back", () => {
   const note: FeedbackNotice = { login: "nes_zerra", text: "**hi** @everyone", at: NOW, heldBack: 0, test: false };
-  const channelField = { name: "Channel", value: "[some\\_one](https://www.twitch.tv/some_one)", inline: true };
-  const listField = { name: "Saved list", value: "[Open](https://pixfray.test/api/feedback/some_one)", inline: true };
+  const links =
+    "\n-# [Channel](https://www.twitch.tv/some_one) · [All feedback](https://pixfray.test/api/feedback/some_one)";
   assert.deepEqual(feedbackEmbed("https://pixfray.test", "some_one", note), {
-    title: "nes\\_zerra",
-    url: "https://www.twitch.tv/nes_zerra",
-    description: "> \\*\\*hi\\*\\* \\@\u200Beveryone",
-    color: 0x5865f2,
-    fields: [channelField, listField],
-    footer: { text: "PixFray Feedback" },
+    author: { name: "nes_zerra in some_one", url: "https://www.twitch.tv/nes_zerra" },
+    description: "### \\*\\*hi\\*\\* \\@\u200Beveryone" + links,
+    color: 0xc9a45c,
     timestamp: new Date(NOW).toISOString(),
   });
   const testEmbed = feedbackEmbed("https://pixfray.test", "some_one", { ...note, test: true, heldBack: 2 });
-  assert.equal(testEmbed.title, "TEST · nes\\_zerra");
+  assert.equal(testEmbed.author?.name, "TEST · nes_zerra in some_one");
   assert.equal(testEmbed.color, 0x8b8d98);
-  assert.equal(testEmbed.footer?.text, "PixFray Feedback · fake chat");
-  assert.deepEqual(testEmbed.fields, [
-    channelField,
-    listField,
-    { name: "Held back", value: "2 more saved without a ping", inline: false },
-  ]);
+  assert.equal(testEmbed.footer?.text, "+2 more saved without a ping");
+  const at120 = feedbackEmbed("https://pixfray.test", "some_one", { ...note, text: "a".repeat(120) });
+  assert.equal(at120.description, "### " + "a".repeat(120) + links);
+  const long = feedbackEmbed("https://pixfray.test", "some_one", { ...note, text: "a".repeat(121) });
+  assert.equal(long.description, "a".repeat(121) + links, "long feedback is not one big heading");
 });
 
 test("pingFeedback: posts one embed with no mentions and marks fake chat as a test", async (t) => {
@@ -183,9 +179,8 @@ test("pingFeedback: posts one embed with no mentions and marks fake chat as a te
   // as: the body is the JSON sendFeedbackNotice posted, where embeds is an array of objects.
   const embeds = call.body.embeds as Record<string, unknown>[];
   assert.ok(Array.isArray(embeds) && embeds.length === 1);
-  assert.ok(String(embeds[0]?.title).startsWith("TEST · "));
-  assert.equal(embeds[0]?.url, "https://www.twitch.tv/user1");
-  assert.ok(JSON.stringify(embeds[0]?.fields).includes("https://pixfray.test/api/feedback/nesszerra"));
+  assert.deepEqual(embeds[0]?.author, { name: "TEST · user1 in nesszerra", url: "https://www.twitch.tv/user1" });
+  assert.ok(String(embeds[0]?.description).includes("https://pixfray.test/api/feedback/nesszerra"));
 });
 
 test("pingFeedback: 5 a minute per channel, held rows counted on the next ping", async (t) => {
@@ -210,7 +205,7 @@ test("pingFeedback: 5 a minute per channel, held rows counted on the next ping",
   assert.equal(calls.length, 6);
   // as: the sixth posted body has the same shape, an array of embed objects.
   const embeds = calls[5]?.body.embeds as Record<string, unknown>[];
-  assert.ok(JSON.stringify(embeds[0]?.fields).includes("2 more saved without a ping"));
+  assert.ok(JSON.stringify(embeds[0]?.footer).includes("2 more saved without a ping"));
 });
 
 // --- !feedback through the room's chat path (bot EventSub deliveries and the dev tools' fake chat) ---
@@ -406,7 +401,7 @@ test("chat !feedback: fake chat saves and marks its Discord embed as a test", as
   assert.deepEqual(texts(ctx), ["fake chat idea"]);
   assert.equal(calls.length, 1);
   const embeds = calls[0]?.embeds;
-  assert.ok(String(embeds[0]?.title).startsWith("TEST · "), String(embeds[0]?.title));
+  assert.equal(embeds[0]?.author?.name, "TEST · alice in nesszerra");
 });
 
 test("pingFeedback: no webhook, a 500 and a thrown fetch never throw", async (t) => {
