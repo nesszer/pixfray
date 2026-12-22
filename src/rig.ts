@@ -63,8 +63,17 @@ type Cell = { x: number; y: number; c: number };
 type LimbCell = { x: number; y: number };
 type Side = "L" | "R";
 type LimbKind = "arm" | "leg";
-type DrawPart = { kind: LimbKind; source: Side; a: number; bend: number; scale: number; dark: boolean };
-type FramePlan = { behind: DrawPart[]; front: DrawPart[]; bodyDx: number };
+type DrawPart = {
+  kind: LimbKind;
+  source: Side;
+  a: number;
+  bend: number;
+  scale: number;
+  dark: boolean;
+  dx?: number;
+  dy?: number;
+};
+type FramePlan = { behind: DrawPart[]; front: DrawPart[]; bodyDx: number; bodyDy: number };
 
 const rad = (deg: number) => (deg * Math.PI) / 180;
 const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -389,7 +398,13 @@ export function rig(art: SpriteArt, poses: RigPose[], opts: { minLegs?: number }
       sinB = Math.sin(b),
       distal1 = rotate(distal, prox, part.a),
       scale = part.scale,
-      darkAdd = part.dark ? K : 0;
+      darkAdd = part.dark ? K : 0,
+      ox = part.dx ?? 0,
+      oy = part.dy ?? 0,
+      ax = prox.x + ox,
+      ay = prox.y + oy,
+      d1x = distal1.x + ox,
+      d1y = distal1.y + oy;
     const sample = (sx: number, sy: number, ownerId: number, x: number, y: number) => {
       const ix = Math.round(sx),
         iy = Math.round(sy);
@@ -401,29 +416,25 @@ export function rig(art: SpriteArt, poses: RigPose[], opts: { minLegs?: number }
     };
     for (let y = 0; y < ch; y++)
       for (let x = 0; x < cw; x++) {
-        // Upper segment: inverse rotation about the proximal joint.
-        const dx = x - prox.x,
-          dy = y - prox.y;
-        let sx = prox.x + dx * cosA + dy * sinA,
-          sy = prox.y - dx * sinA + dy * cosA;
-        if (scale !== 1) {
-          sx = prox.x + (sx - prox.x) / scale;
-          sy = prox.y + (sy - prox.y) / scale;
-        }
+        // Upper segment: inverse rotation about the proximal joint (the part may be shifted with the body).
+        const dx = x - ax,
+          dy = y - ay,
+          rx = dx * cosA + dy * sinA,
+          ry = -dx * sinA + dy * cosA,
+          sx = prox.x + rx / scale,
+          sy = prox.y + ry / scale;
         sample(sx, sy, uOwner, x, y);
         // Lower segment: undo the bend about the moved distal joint, then the upper rotation, then the scale.
-        const dx1 = x - distal1.x,
-          dy1 = y - distal1.y,
-          p1x = distal1.x + dx1 * cosB + dy1 * sinB,
-          p1y = distal1.y - dx1 * sinB + dy1 * cosB,
-          dx2 = p1x - prox.x,
-          dy2 = p1y - prox.y;
-        let sx2 = prox.x + dx2 * cosA + dy2 * sinA,
-          sy2 = prox.y - dx2 * sinA + dy2 * cosA;
-        if (scale !== 1) {
-          sx2 = prox.x + (sx2 - prox.x) / scale;
-          sy2 = prox.y + (sy2 - prox.y) / scale;
-        }
+        const dx1 = x - d1x,
+          dy1 = y - d1y,
+          p1x = d1x + dx1 * cosB + dy1 * sinB,
+          p1y = d1y - dx1 * sinB + dy1 * cosB,
+          dx2 = p1x - ox - prox.x,
+          dy2 = p1y - oy - prox.y,
+          rx2 = dx2 * cosA + dy2 * sinA,
+          ry2 = -dx2 * sinA + dy2 * cosA,
+          sx2 = prox.x + rx2 / scale,
+          sy2 = prox.y + ry2 / scale;
         sample(sx2, sy2, lOwner, x, y);
       }
   };
@@ -431,14 +442,16 @@ export function rig(art: SpriteArt, poses: RigPose[], opts: { minLegs?: number }
   const renderPlan = (plan: FramePlan): Img | null => {
     const pal = new Int32Array(cw * ch).fill(-1);
     for (const p of plan.behind) drawPart(pal, p);
-    // Torso and head stay in place, shifted forward by the body's lunge (limbs keep their anchors).
-    const bodyDx = Math.round(plan.bodyDx);
+    // Torso and head shift by the body offset; walk arms carry the same offset, strike limbs keep their anchors.
+    const bodyDx = Math.round(plan.bodyDx),
+      bodyDy = Math.round(plan.bodyDy);
     for (let i = 0; i < cw * ch; i++) {
       const o = owner[i] ?? -1;
       if (o !== P_TORSO && o !== P_HEAD) continue;
-      const x = (i % cw) + bodyDx;
-      if (x < 0 || x >= cw) continue;
-      pal[(i - (i % cw) + x) | 0] = basePal[i] ?? -1;
+      const x = (i % cw) + bodyDx,
+        y = Math.floor(i / cw) + bodyDy;
+      if (x < 0 || x >= cw || y < 0 || y >= ch) continue;
+      pal[y * cw + x] = basePal[i] ?? -1;
     }
     for (const p of plan.front) drawPart(pal, p);
     // Cells a moved arm uncovered inside the torso capsule take the nearest torso colour.
@@ -496,8 +509,9 @@ export function rig(art: SpriteArt, poses: RigPose[], opts: { minLegs?: number }
     dark: near ? false : farArmDark,
   });
   // Front-view parts (no depth order): legs behind torso, arms in front.
+  const legLen = (s: Side) => dist(s === "L" ? Jc.lHip : Jc.rHip, s === "L" ? Jc.lAn : Jc.rAn);
   const legScale = (s: Side, lift: number) => {
-    const len = dist(s === "L" ? Jc.lHip : Jc.rHip, s === "L" ? Jc.lAn : Jc.rAn);
+    const len = legLen(s);
     return len > 0 ? Math.max(0.1, 1 - lift / len) : 1;
   };
   const frontLeg = (s: Side, lift = 0): DrawPart => ({
@@ -508,13 +522,15 @@ export function rig(art: SpriteArt, poses: RigPose[], opts: { minLegs?: number }
     scale: lift ? legScale(s, lift) : 1,
     dark: false,
   });
-  const frontArm = (s: Side, a = 0, bend = 0, scale = 1): DrawPart => ({
+  const frontArm = (s: Side, a = 0, bend = 0, scale = 1, dx = 0, dy = 0): DrawPart => ({
     kind: "arm",
     source: s,
     a,
     bend,
     scale,
     dark: false,
+    dx,
+    dy,
   });
   const outward = (s: Side) => {
     const own = s === "L" ? Jc.lSh : Jc.rSh,
@@ -523,6 +539,14 @@ export function rig(art: SpriteArt, poses: RigPose[], opts: { minLegs?: number }
   };
   const frontNearArm: Side = Jc.lSh.x > Jc.rSh.x ? "L" : "R";
   const frontOtherArm = other(frontNearArm);
+  // 1 px toward the planted foot, decided from joint x positions (a back view swaps the picture sides).
+  const toward = (s: Side) => {
+    const footX = s === "L" ? Jc.lAn.x : Jc.rAn.x;
+    const d = footX - hip.x;
+    if (d !== 0) return d > 0 ? 1 : -1;
+    const otherX = s === "L" ? Jc.rAn.x : Jc.lAn.x;
+    return otherX > footX ? -1 : 1;
+  };
   // Strike arm aims are absolute in screen degrees (down = 90, +x = 0): the strike is the same pose whatever the
   // picture's arms were doing, so the delta from the arm's current direction is what the rig rotates by.
   const armAim = (s: Side, targetDeg: number) => {
@@ -546,27 +570,32 @@ export function rig(art: SpriteArt, poses: RigPose[], opts: { minLegs?: number }
 
   const plans: FramePlan[] = [];
   if (side) {
-    // Walk: hips near/far +22/-22; 0/0 far knee bent 40; -22/+22; 0/0 near knee bent 40. Arms opposite, 15.
+    // Walk: hips near/far +28/-28; 0/0 far knee bent 40; -28/+28; 0/0 near knee bent 40. Arms opposite, 22.
+    // The trailing knee bends 15 in frames 0 and 2; the passing frames keep their 40 degree knee bend.
     plans.push(
       {
-        behind: [sideLeg(false, -22, 0), sideArm(false, 15, 0)],
-        front: [sideLeg(true, 22, 0), sideArm(true, -15, 0)],
+        behind: [sideLeg(false, -28, 0), sideArm(false, 22, 0)],
+        front: [sideLeg(true, 28, 15), sideArm(true, -22, 0)],
         bodyDx: 0,
+        bodyDy: 0,
       },
       {
         behind: [sideLeg(false, 0, 40), sideArm(false, 0, 0)],
         front: [sideLeg(true, 0, 0), sideArm(true, 0, 0)],
         bodyDx: 0,
+        bodyDy: 0,
       },
       {
-        behind: [sideLeg(false, 22, 0), sideArm(false, -15, 0)],
-        front: [sideLeg(true, -22, 0), sideArm(true, 15, 0)],
+        behind: [sideLeg(false, 28, 15), sideArm(false, -22, 0)],
+        front: [sideLeg(true, -28, 0), sideArm(true, 22, 0)],
         bodyDx: 0,
+        bodyDy: 0,
       },
       {
         behind: [sideLeg(false, 0, 0), sideArm(false, 0, 0)],
         front: [sideLeg(true, 0, 40), sideArm(true, 0, 0)],
         bodyDx: 0,
+        bodyDy: 0,
       },
     );
     // Strike, near arm: 35 back with elbow 70; straight horizontal toward +x, body 1 px forward; 45.
@@ -574,16 +603,32 @@ export function rig(art: SpriteArt, poses: RigPose[], opts: { minLegs?: number }
       behind: [sideLeg(false, 0, 0), sideArm(false, 0, 0)],
       front: [sideLeg(true, 0, 0), sideArm(true, armAim(armNear, target), bend, strikeArmScale(armNear, target))],
       bodyDx,
+      bodyDy: 0,
     });
     plans.push(strike(125, -70, 0), strike(0, 0, 1), strike(45, 0, 0));
   } else {
-    // Front walk: left leg shortened 3 px, neutral, right leg lifted, neutral; arms 8 outward.
-    const walk = (liftL: number, liftR: number): FramePlan => ({
-      behind: [frontLeg("L", liftL), frontLeg("R", liftR)],
+    // Front walk: one leg lifted, body 1 px toward the planted foot and 1 px down, opposite arm scaled 0.85;
+    // neutral, mirrored, neutral. Arms carry the body offset so the shoulders stay attached; feet stay planted.
+    const neutralWalk = (): FramePlan => ({
+      behind: [frontLeg("L"), frontLeg("R")],
       front: [frontArm("L", outward("L")), frontArm("R", outward("R"))],
       bodyDx: 0,
+      bodyDy: 0,
     });
-    plans.push(walk(3, 0), walk(0, 0), walk(0, 3), walk(0, 0));
+    const walk = (lifted: Side): FramePlan => {
+      const planted = other(lifted),
+        dx = toward(planted),
+        dy = 1,
+        lift = Math.round(Math.max(4, 0.22 * legLen(lifted))),
+        arm = (s: Side) => frontArm(s, outward(s), 0, s === planted ? 0.85 : 1, dx, dy);
+      return {
+        behind: [frontLeg("L", lifted === "L" ? lift : 0), frontLeg("R", lifted === "R" ? lift : 0)],
+        front: [arm("L"), arm("R")],
+        bodyDx: dx,
+        bodyDy: dy,
+      };
+    };
+    plans.push(walk("L"), neutralWalk(), walk("R"), neutralWalk());
     // Strike, near arm (front view: the arm on the +x side).
     const strike = (target: number, bend: number, bodyDx: number): FramePlan => ({
       behind: [frontLeg("L"), frontLeg("R")],
@@ -592,6 +637,7 @@ export function rig(art: SpriteArt, poses: RigPose[], opts: { minLegs?: number }
         frontArm(frontNearArm, armAim(frontNearArm, target), bend, strikeArmScale(frontNearArm, target)),
       ],
       bodyDx,
+      bodyDy: 0,
     });
     plans.push(strike(125, -70, 0), strike(0, 0, 1), strike(45, 0, 0));
   }
@@ -601,8 +647,14 @@ export function rig(art: SpriteArt, poses: RigPose[], opts: { minLegs?: number }
         behind: [sideLeg(false, 0, 0), sideArm(false, 0, 0)],
         front: [sideLeg(true, 0, 0), sideArm(true, 0, 0)],
         bodyDx: 0,
+        bodyDy: 0,
       }
-    : { behind: [frontLeg("L"), frontLeg("R")], front: [frontArm("L"), frontArm("R")], bodyDx: 0 };
+    : {
+        behind: [frontLeg("L"), frontLeg("R")],
+        front: [frontArm("L"), frontArm("R")],
+        bodyDx: 0,
+        bodyDy: 0,
+      };
   const stillCell = renderPlan(neutralPlan);
   if (!stillCell) return { reason: "empty_frame" };
 
