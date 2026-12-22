@@ -424,9 +424,9 @@ async function newPage(viewport: { width: number; height: number }) {
   return { context, page };
 }
 // Each test below opens its own context, and none shares state with another (signed-out pages only read the server,
-// the rest stub /api), so up to UI_JOBS tests (default 4) run side by side. withPage waits for a free slot and starts the
+// the rest stub /api), so up to UI_JOBS tests (default 2) run side by side. withPage waits for a free slot and starts the
 // test without waiting for it; allPages() waits for every test, and the first failure stops the run.
-const jobs = Math.max(1, Number(process.env.UI_JOBS) || 4);
+const jobs = Math.max(1, Number(process.env.UI_JOBS) || 2);
 const running = new Set<Promise<void>>();
 let failure: { error: unknown } | null = null;
 async function withPage(

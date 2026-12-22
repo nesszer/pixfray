@@ -4,7 +4,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { leftoverPort, modeFlags, removeLeftovers } from "./chrome.ts";
+import { leftoverPort, modeFlags, removeLeftovers, takeTurn } from "./chrome.ts";
 
 const DAY = 86_400_000;
 
@@ -82,4 +82,23 @@ test("cleanup removes old folders nothing listens on, and keeps the rest", async
       "pixfray-test-chrome-" + ports.file,
     ].toSorted(),
   );
+});
+
+test("a second browser test waits for the first, and gives up after its limit", async () => {
+  const probe = await listen();
+  const { port } = probe.address() as net.AddressInfo; // a listening TCP server's address is an AddressInfo
+  await close(probe);
+  const leave = await takeTurn(port, 1000, 10);
+  await assert.rejects(takeTurn(port, 50, 10), /still taken/);
+  let entered = false;
+  const next = takeTurn(port, 5000, 10).then((done) => {
+    entered = true;
+    return done;
+  });
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.equal(entered, false, "it waits while the first holds the port");
+  await leave();
+  const done = await next;
+  await done();
+  assert.equal(entered, true);
 });
