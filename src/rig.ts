@@ -1,9 +1,9 @@
-// Rig for PixFray's "Add walk and strike moves": cuts 1x sprite art into torso/head and limb parts by a pose
-// skeleton, rotates the parts into seven frames (0-3 walk, 4 wind-up, 5 hit, 6 recover) and outlines each. Pure
-// TypeScript, no DOM, deterministic; the geometry comes from the still and the joints.
+// Rig for PixFray's walk sprites: cuts 1x sprite art into torso/head and limb parts by a pose skeleton, rotates
+// the parts into four walk frames (0-3) and outlines each. Pure TypeScript, no DOM, deterministic; the geometry
+// comes from the still and the joints.
 import { outline, outlineCells, type Img, type SpriteArt } from "./spritify.ts";
 
-export const FRAMES = 7;
+export const FRAMES = 4;
 export const PAD = 16;
 
 /** One pose landmark in picture pixels, as src/pose-worker.ts returns it. */
@@ -168,8 +168,8 @@ function diffFraction(a: Img, b: Img) {
   return opaque ? diff / opaque : 0;
 }
 
-/** Rigs one 1x sprite art from the pose list (exactly one pose): the still and its seven sheet frames, or why not. */
-export function rig(art: SpriteArt, poses: RigPose[], opts: { minLegs?: number } = {}): RigResult {
+/** Rigs one 1x sprite art from the pose list (exactly one pose): the still and its four walk frames, or why not. */
+export function rig(art: SpriteArt, poses: RigPose[]): RigResult {
   if (!Array.isArray(poses) || poses.length !== 1) return { reason: "pose_count" };
   const pose = poses[0];
   if (!pose) return { reason: "pose_count" };
@@ -211,8 +211,7 @@ export function rig(art: SpriteArt, poses: RigPose[], opts: { minLegs?: number }
     an0 = mid(A.lAn, A.rAn);
   // Upright: shoulders above hips above ankles (image y grows downward).
   if (!(sh0.y < hip0.y && hip0.y < an0.y)) return { reason: "not_upright" };
-  const minLegs = opts.minLegs ?? 0.2;
-  if (dist(hip0, an0) < minLegs * H) return { reason: "short_legs" };
+  if (dist(hip0, an0) < 0.2 * H) return { reason: "short_legs" };
 
   // At least 10 of the 13 used joints must sit on the art (within 3 art px of an opaque cell).
   const opaque: Cell[] = [];
@@ -442,7 +441,7 @@ export function rig(art: SpriteArt, poses: RigPose[], opts: { minLegs?: number }
   const renderPlan = (plan: FramePlan): Img | null => {
     const pal = new Int32Array(cw * ch).fill(-1);
     for (const p of plan.behind) drawPart(pal, p);
-    // Torso and head shift by the body offset; walk arms carry the same offset, strike limbs keep their anchors.
+    // Torso and head shift by the body offset; walk arms carry the same offset.
     const bodyDx = Math.round(plan.bodyDx),
       bodyDy = Math.round(plan.bodyDy);
     for (let i = 0; i < cw * ch; i++) {
@@ -491,7 +490,7 @@ export function rig(art: SpriteArt, poses: RigPose[], opts: { minLegs?: number }
     return outlineCells(placed, cw, ch, rgbExt, centersExt, true);
   };
 
-  // Side walk/strike parts; a reused far limb keeps its dark palette and is drawn behind the torso.
+  // Side walk parts; a reused far limb keeps its dark palette and is drawn behind the torso.
   const sideLeg = (near: boolean, a: number, bend: number): DrawPart => ({
     kind: "leg",
     source: near ? legNear : farLeg,
@@ -537,8 +536,6 @@ export function rig(art: SpriteArt, poses: RigPose[], opts: { minLegs?: number }
       otherSh = s === "L" ? Jc.rSh : Jc.lSh;
     return own.x > otherSh.x ? -8 : 8;
   };
-  const frontNearArm: Side = Jc.lSh.x > Jc.rSh.x ? "L" : "R";
-  const frontOtherArm = other(frontNearArm);
   // 1 px toward the planted foot, decided from joint x positions (a back view swaps the picture sides).
   const toward = (s: Side) => {
     const footX = s === "L" ? Jc.lAn.x : Jc.rAn.x;
@@ -547,27 +544,6 @@ export function rig(art: SpriteArt, poses: RigPose[], opts: { minLegs?: number }
     const otherX = s === "L" ? Jc.rAn.x : Jc.lAn.x;
     return otherX > footX ? -1 : 1;
   };
-  // Strike arm aims are absolute in screen degrees (down = 90, +x = 0): the strike is the same pose whatever the
-  // picture's arms were doing, so the delta from the arm's current direction is what the rig rotates by.
-  const armAim = (s: Side, targetDeg: number) => {
-    const prox = s === "L" ? Jc.lSh : Jc.rSh,
-      distal = s === "L" ? Jc.lWr : Jc.rWr;
-    return targetDeg - (Math.atan2(distal.y - prox.y, distal.x - prox.x) * 180) / Math.PI;
-  };
-  // Scale the aimed strike arm so the wrist plus a 0.06*H hand allowance stays 2 px inside the cell's side edge.
-  const strikeArmScale = (s: Side, targetDeg: number) => {
-    const prox = s === "L" ? Jc.lSh : Jc.rSh,
-      distal = s === "L" ? Jc.lWr : Jc.rWr,
-      len = dist(prox, distal) + 0.06 * H,
-      dx = Math.cos(rad(targetDeg));
-    if (!dx) return 1;
-    const limit = dx > 0 ? cw - 2 : 2,
-      ex = prox.x + dx * len;
-    if (dx > 0 ? ex <= limit : ex >= limit) return 1;
-    const scale = (limit - prox.x) / (dx * len);
-    return scale < 0.7 ? 1 : scale;
-  };
-
   const plans: FramePlan[] = [];
   if (side) {
     // Walk: hips near/far +28/-28; 0/0 far knee bent 40; -28/+28; 0/0 near knee bent 40. Arms opposite, 22.
@@ -598,14 +574,6 @@ export function rig(art: SpriteArt, poses: RigPose[], opts: { minLegs?: number }
         bodyDy: 0,
       },
     );
-    // Strike, near arm: 35 back with elbow 70; straight horizontal toward +x, body 1 px forward; 45.
-    const strike = (target: number, bend: number, bodyDx: number): FramePlan => ({
-      behind: [sideLeg(false, 0, 0), sideArm(false, 0, 0)],
-      front: [sideLeg(true, 0, 0), sideArm(true, armAim(armNear, target), bend, strikeArmScale(armNear, target))],
-      bodyDx,
-      bodyDy: 0,
-    });
-    plans.push(strike(125, -70, 0), strike(0, 0, 1), strike(45, 0, 0));
   } else {
     // Front walk: one leg lifted, body 1 px toward the planted foot and 1 px down, opposite arm scaled 0.85;
     // neutral, mirrored, neutral. Arms carry the body offset so the shoulders stay attached; feet stay planted.
@@ -629,17 +597,6 @@ export function rig(art: SpriteArt, poses: RigPose[], opts: { minLegs?: number }
       };
     };
     plans.push(walk("L"), neutralWalk(), walk("R"), neutralWalk());
-    // Strike, near arm (front view: the arm on the +x side).
-    const strike = (target: number, bend: number, bodyDx: number): FramePlan => ({
-      behind: [frontLeg("L"), frontLeg("R")],
-      front: [
-        frontArm(frontOtherArm, 0, 0),
-        frontArm(frontNearArm, armAim(frontNearArm, target), bend, strikeArmScale(frontNearArm, target)),
-      ],
-      bodyDx,
-      bodyDy: 0,
-    });
-    plans.push(strike(125, -70, 0), strike(0, 0, 1), strike(45, 0, 0));
   }
   // The still in a cell, placed the same way, for the walk-difference gate.
   const neutralPlan: FramePlan = side

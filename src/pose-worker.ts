@@ -1,4 +1,4 @@
-// Pose for src/sprite-maker.ts's "Add walk and strike moves": MediaPipe's Pose Landmarker finds one or two people's
+// Pose for src/sprite-maker.ts's "Add walk moves": MediaPipe's Pose Landmarker finds one or two people's
 // joints in the viewer's picture. It runs in this worker so the model's first run never blocks the fighter page, and
 // the page creates the worker only when the viewer ticks the box, so a viewer who never ticks downloads none of it.
 import { PoseLandmarker } from "@mediapipe/tasks-vision";

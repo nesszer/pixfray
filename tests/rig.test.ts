@@ -2,8 +2,6 @@
 // feet on the bottom row and the darkened reused far leg.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
-import path from "node:path";
 import { FRAMES, PAD, rig, type RigJoint, type RigPose } from "../src/rig.ts";
 import { outline, type Img, type SpriteArt } from "../src/spritify.ts";
 
@@ -160,7 +158,8 @@ function hasColor(img: Img, rgb: readonly number[]) {
   return false;
 }
 
-test("rig: a front figure gets seven cw x ch frames, feet on the bottom row, and is deterministic", () => {
+test("rig: a front figure gets four cw x ch frames, feet on the bottom row, and is deterministic", () => {
+  assert.equal(FRAMES, 4);
   const art = makeArt(FRONT.w, FRONT.h, FRONT.draw),
     result = rig(art, [FRONT.pose()]);
   assert.ok("frames" in result, "reason" in result ? result.reason : "");
@@ -168,6 +167,7 @@ test("rig: a front figure gets seven cw x ch frames, feet on the bottom row, and
   const still = result.still;
   assert.equal(still.width, art.w + art.pad);
   assert.equal(still.height, art.h + art.pad);
+  assert.equal(result.frames.length, 4);
   assert.equal(result.frames.length, FRAMES);
   for (const frame of result.frames) {
     assert.equal(frame.width, still.width + 2 * PAD);
@@ -238,7 +238,7 @@ test("rig: gates return their reasons in order", () => {
   if (!("frames" in few)) assert.equal(few.reason, "few_joints");
 });
 
-test("rig: frame gates return their reasons (detached blob, edge, too-still walk)", () => {
+test("rig: frame gates return their reasons (detached blob, too-still walk)", () => {
   const gap = makeArt(FRONT.w, FRONT.h, (set) => {
     rect(set, 12, 2, 16, 4, 0);
     rect(set, 11, 8, 17, 22, 1);
@@ -254,36 +254,6 @@ test("rig: frame gates return their reasons (detached blob, edge, too-still walk
   const blob = rig(gap, [FRONT.pose()]);
   assert.ok(!("frames" in blob));
   if (!("frames" in blob)) assert.ok(blob.reason.startsWith("frame_detached_"), blob.reason);
-
-  // A tall, narrow figure whose strike arm reaches past the cell's right edge.
-  const edge = makeArt(30, 90, (set) => {
-    rect(set, 10, 10, 19, 40, 1);
-    rect(set, 11, 2, 18, 9, 0);
-    line(set, 5, 12, 10, 12, 2);
-    line(set, 19, 12, 25, 12, 2);
-    line(set, 5, 12, 5, 62, 2);
-    line(set, 25, 12, 25, 62, 2);
-    line(set, 12, 40, 12, 85, 3);
-    line(set, 17, 40, 17, 85, 3);
-  });
-  const edgePose = makePose({
-    nose: [14, 5],
-    lSh: [5, 12],
-    rSh: [25, 12],
-    lEl: [5, 37],
-    rEl: [25, 37],
-    lWr: [5, 62],
-    rWr: [25, 62],
-    lHip: [12, 40],
-    rHip: [17, 40],
-    lKn: [12, 62],
-    rKn: [17, 62],
-    lAn: [12, 85],
-    rAn: [17, 85],
-  });
-  const edgeResult = rig(edge, [edgePose]);
-  assert.ok(!("frames" in edgeResult));
-  if (!("frames" in edgeResult)) assert.ok(edgeResult.reason.startsWith("frame_edge_"), edgeResult.reason);
 
   // A giant head with small limbs: the walk moves under 3% of the opaque pixels.
   const stillish = makeArt(420, 600, (set) => {
@@ -381,35 +351,6 @@ function diffFraction(a: Img, b: Img) {
   return opaque ? diff / opaque : 0;
 }
 
-test("rig: hand-joints fixture has 13 joints inside each picture", () => {
-  const rigDir = path.join(import.meta.dirname, "fixtures", "rig");
-  const cutoutDir = path.join(import.meta.dirname, "fixtures", "cutout");
-  const all = JSON.parse(readFileSync(path.join(rigDir, "hand-joints.json"), "utf8")) as Record<
-    string,
-    Record<string, [number, number, number]>
-  >;
-  const names = Object.keys(all);
-  assert.equal(names.length, 6);
-  for (const name of names) {
-    const joints = all[name];
-    assert.ok(joints);
-    if (!joints) continue;
-    const entries = Object.entries(joints);
-    assert.equal(entries.length, 13, name);
-    const inRig = path.join(rigDir, `${name}.png`),
-      file = existsSync(inRig) ? inRig : path.join(cutoutDir, `${name}.png`);
-    const png = readFileSync(file);
-    assert.equal(png.subarray(1, 4).toString(), "PNG", file);
-    const view = new DataView(png.buffer, png.byteOffset, png.byteLength),
-      width = view.getUint32(16),
-      height = view.getUint32(20);
-    for (const [joint, [x, y, z]] of entries) {
-      assert.ok(Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z), `${name}.${joint}`);
-      assert.ok(x >= 0 && x < width && y >= 0 && y < height, `${name}.${joint} (${x},${y}) outside ${width}x${height}`);
-    }
-  }
-});
-
 test("rig: front walk frame 0 differs from the still by at least 0.08", () => {
   const art = makeArt(FRONT.w, FRONT.h, FRONT.draw),
     result = rig(art, [FRONT.pose()]);
@@ -420,77 +361,4 @@ test("rig: front walk frame 0 differs from the still by at least 0.08", () => {
   assert.ok(still && walk);
   if (!still || !walk) return;
   assert.ok(diffFraction(walk, still) >= 0.08, `frame 0 differs by ${diffFraction(walk, still)}`);
-});
-
-test("rig: a long strike arm is scaled to stay inside the cell", () => {
-  // The right arm is long enough to cross the cell's right edge in the straight strike frame without scaling.
-  const art = makeArt(30, 90, (set) => {
-    rect(set, 10, 10, 19, 40, 1);
-    rect(set, 11, 2, 18, 9, 0);
-    line(set, 5, 12, 10, 12, 2);
-    line(set, 19, 12, 25, 12, 2);
-    line(set, 5, 12, 5, 34, 2);
-    line(set, 25, 12, 25, 34, 2);
-    line(set, 12, 40, 12, 85, 3);
-    line(set, 17, 40, 17, 85, 3);
-  });
-  const pose = makePose({
-    nose: [14, 5],
-    lSh: [5, 12],
-    rSh: [25, 12],
-    lEl: [5, 23],
-    rEl: [25, 23],
-    lWr: [5, 34],
-    rWr: [25, 34],
-    lHip: [12, 40],
-    rHip: [17, 40],
-    lKn: [12, 62],
-    rKn: [17, 62],
-    lAn: [12, 85],
-    rAn: [17, 85],
-  });
-  const result = rig(art, [pose]);
-  assert.ok("frames" in result, "reason" in result ? result.reason : "");
-});
-
-test("rig: minLegs changes only the short_legs decision", () => {
-  const art = makeArt(FRONT.w, FRONT.h, FRONT.draw);
-  const ok = FRONT.pose();
-  const base = rig(art, [ok]);
-  assert.ok("frames" in base, "reason" in base ? base.reason : "");
-  if (!("frames" in base)) return;
-  assert.deepEqual(rig(art, [ok], { minLegs: 0.1 }), base);
-
-  const short = FRONT.pose();
-  const hipL = short[23],
-    hipR = short[24],
-    kneeL = short[25],
-    kneeR = short[26];
-  assert.ok(hipL && hipR && kneeL && kneeR);
-  if (!hipL || !hipR || !kneeL || !kneeR) return;
-  hipL.y = 32;
-  hipR.y = 32;
-  kneeL.y = 35;
-  kneeR.y = 35;
-  const shortDefault = rig(art, [short]);
-  assert.ok(!("frames" in shortDefault));
-  if (!("frames" in shortDefault)) assert.equal(shortDefault.reason, "short_legs");
-  assert.ok("frames" in rig(art, [short], { minLegs: 0.1 }));
-
-  const hidden = FRONT.pose();
-  const shoulder = hidden[11];
-  assert.ok(shoulder);
-  if (shoulder) shoulder.visibility = 0.4;
-  const hiddenDefault = rig(art, [hidden]),
-    hiddenRelaxed = rig(art, [hidden], { minLegs: 0.1 });
-  assert.ok(!("frames" in hiddenDefault) && !("frames" in hiddenRelaxed));
-  if (!("frames" in hiddenDefault) && !("frames" in hiddenRelaxed))
-    assert.equal(hiddenRelaxed.reason, hiddenDefault.reason);
-
-  const off = FRONT.pose();
-  for (const p of off) if (p.visibility) p.x += 100;
-  const offDefault = rig(art, [off]),
-    offRelaxed = rig(art, [off], { minLegs: 0.1 });
-  assert.ok(!("frames" in offDefault) && !("frames" in offRelaxed));
-  if (!("frames" in offDefault) && !("frames" in offRelaxed)) assert.equal(offRelaxed.reason, offDefault.reason);
 });

@@ -2,7 +2,7 @@
 // new full-body pictures in tests/fixtures/rig/. The truth mask is the cut, so only pose + rig is measured; the pose
 // model runs on the raw picture and on the subject over mid grey. Chrome comes from tests/chrome.ts (HEADLESS=1), the
 // model is checked by size and SHA-256 and cached in .asset-src/mediapipe/. Writes tests/fixtures/rig/scores.json,
-// screenshots/rig-sheet.png (still + 7 frames at 4x) and screenshots/rig-preview.html (looping preview of the 15 rig
+// screenshots/rig-sheet.png (still + 4 frames at 4x) and screenshots/rig-preview.html (looping preview of the 15 rig
 // pictures).
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -10,7 +10,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { POSE_MODEL_BYTES, POSE_MODEL_SHA256, POSE_MODEL_URL } from "../src/pose-files.ts";
-import { FRAMES, rig, type RigJoint, type RigPose } from "../src/rig.ts";
+import { FRAMES, rig, type RigPose } from "../src/rig.ts";
 import { spritifyArt, type Img } from "../src/spritify.ts";
 import { MEDIAPIPE_VERSION } from "../src/tap-files.ts";
 import { launchChrome } from "../tests/chrome.ts";
@@ -25,19 +25,14 @@ const MP_DIR = path.join(ROOT, "node_modules", "@mediapipe", "tasks-vision");
 const MODEL_FILE = path.join(ROOT, ".asset-src", "mediapipe", "pose_landmarker_lite.task");
 const SHEET_FILE = path.join(ROOT, "screenshots", "rig-sheet.png");
 const PREVIEW_FILE = path.join(ROOT, "screenshots", "rig-preview.html");
-const HAND_JOINTS_FILE = path.join(RIG_DIR, "hand-joints.json");
-const HAND_SCORES_FILE = path.join(RIG_DIR, "hand-scores.json");
-const HAND_SHEET_FILE = path.join(ROOT, "screenshots", "rig-hand-sheet.png");
-const HAND_PREVIEW_FILE = path.join(ROOT, "screenshots", "rig-hand-preview.html");
 const args = process.argv.slice(2);
 const argAfter = (flag: string) => {
   const i = args.indexOf(flag);
   return i >= 0 ? args[i + 1] : undefined;
 };
-const handMode = args.includes("--hand");
-const writePath = argAfter("--write") ?? (handMode ? HAND_SCORES_FILE : SCORES_FILE);
-const sheetPath = argAfter("--sheet") ?? (handMode ? HAND_SHEET_FILE : SHEET_FILE);
-const previewPath = handMode ? HAND_PREVIEW_FILE : PREVIEW_FILE;
+const writePath = argAfter("--write") ?? SCORES_FILE;
+const sheetPath = argAfter("--sheet") ?? SHEET_FILE;
+const previewPath = PREVIEW_FILE;
 const wantJson = args.includes("--json");
 const wantCpu = args.includes("--cpu");
 
@@ -409,7 +404,7 @@ async function runModel() {
       `cut: ${r.cut.sheet ? "sheet" : esc(r.cut.reason ?? "-")} (${r.cut.pose_ms}+${r.cut.rig_ms} ms)`;
     blocks.push(previewBlock(r.name, meta, kept.get(r.name)));
   }
-  writePreview("Pose rig pilot — the 15 rig pictures (still, then walk + strike loop)", blocks, previewPath);
+  writePreview("Pose rig pilot — the 15 rig pictures (still, then walk loop)", blocks, previewPath);
 }
 
 function paste(dst: Image, src: Image, dx: number, dy: number) {
@@ -489,7 +484,7 @@ function writePreview(title: string, blocks: string[], out: string) {
 ${blocks.join("\n")}
 <script>
   const els = [...document.querySelectorAll('.anim')];
-  const seq = [0,1,2,3,0,1,2,3,4,5,6,5,4];
+  const seq = [0,1,2,3];
   let i = 0;
   setInterval(() => {
     i = (i + 1) % seq.length;
@@ -505,105 +500,4 @@ ${blocks.join("\n")}
   console.log("preview", out);
 }
 
-type HandJoints = Record<string, Record<string, [number, number, number]>>;
-const HAND_JOINT: Record<string, number> = {
-  nose: 0,
-  l_shoulder: 11,
-  r_shoulder: 12,
-  l_elbow: 13,
-  r_elbow: 14,
-  l_wrist: 15,
-  r_wrist: 16,
-  l_hip: 23,
-  r_hip: 24,
-  l_knee: 25,
-  r_knee: 26,
-  l_ankle: 27,
-  r_ankle: 28,
-};
-type HandRow = {
-  name: string;
-  decision: "sheet" | "single";
-  reason: string | null;
-  relaxed: boolean;
-  default_reason: string | null;
-  rig_ms: number;
-};
-async function runHand() {
-  // as: our own fixture file written by the lead
-  const all = JSON.parse(readFileSync(HAND_JOINTS_FILE, "utf8")) as HandJoints;
-  const rows: HandRow[] = [];
-  const kept = new Map<string, { still: Img; frames: Img[] }>();
-  for (const [name, joints] of Object.entries(all)) {
-    const { img, truth } = loadPicture(name);
-    const art = cutArt(img, truth);
-    if (!art) throw new Error(`${name}: no art`);
-    const pose: RigJoint[] = Array.from({ length: 33 }, () => ({ x: 0, y: 0, z: 0, visibility: 0 }));
-    for (const [joint, xyz] of Object.entries(joints)) {
-      const idx = HAND_JOINT[joint];
-      if (idx === undefined) throw new Error(`${name}: unknown joint ${joint}`);
-      pose[idx] = { x: xyz[0], y: xyz[1], z: xyz[2], visibility: 1 };
-    }
-    const t0 = performance.now();
-    let result = rig(art, [pose]);
-    const defaultReason = "frames" in result ? null : result.reason;
-    let relaxed = false;
-    if (!("frames" in result) && result.reason === "short_legs") {
-      relaxed = true;
-      result = rig(art, [pose], { minLegs: 0.1 });
-    }
-    const rigMs = Math.round(performance.now() - t0);
-    if ("frames" in result) {
-      rows.push({ name, decision: "sheet", reason: null, relaxed, default_reason: defaultReason, rig_ms: rigMs });
-      kept.set(name, { still: result.still, frames: result.frames });
-    } else {
-      rows.push({
-        name,
-        decision: "single",
-        reason: result.reason,
-        relaxed,
-        default_reason: defaultReason,
-        rig_ms: rigMs,
-      });
-    }
-  }
-  const summary = {
-    total: rows.length,
-    sheet: rows.filter((r) => r.decision === "sheet").length,
-    relaxed: rows.filter((r) => r.relaxed).length,
-  };
-  const report = { source: "hand-joints.json", summary, per_picture: rows };
-  if (wantJson) console.log(JSON.stringify(report, null, 2));
-  else {
-    console.log("#  name                           decision reason                          relaxed ms");
-    rows.forEach((r, i) =>
-      console.log(
-        `${String(i + 1).padEnd(3)}${r.name.padEnd(31)}${r.decision.padEnd(9)}` +
-          `${(r.reason ?? "-").padEnd(31)}${r.relaxed ? "relaxed" : "default"} ${r.rig_ms}`,
-      ),
-    );
-    console.log("");
-    console.log(`hand pictures: ${summary.sheet}/${summary.total} got a sheet (${summary.relaxed} relaxed)`);
-  }
-  mkdirSync(path.dirname(path.resolve(writePath)), { recursive: true });
-  writeFileSync(path.resolve(writePath), JSON.stringify(report, null, 2) + "\n");
-  if (!wantJson) console.log("wrote", writePath);
-  writeSheet(
-    rows.flatMap((r) => {
-      const k = kept.get(r.name);
-      return k ? [k] : [];
-    }),
-    sheetPath,
-  );
-  const blocks: string[] = [];
-  for (const r of rows) {
-    const meta =
-      `<b>${esc(r.name)}</b><br>${r.decision} · ${r.rig_ms} ms · ${r.relaxed ? "relaxed (minLegs 0.1)" : "default"}<br>` +
-      `reason: ${esc(r.reason ?? "-")}`;
-    blocks.push(previewBlock(r.name, meta, kept.get(r.name)));
-  }
-  writePreview("Pose rig hand joints — 6 hand-jointed pictures (still, then walk + strike loop)", blocks, previewPath);
-}
-
-if (handMode) await runHand();
-else await runModel();
+await runModel();

@@ -641,7 +641,7 @@ own origin (copied from node_modules at build time). `scripts/sprite-score-tap.t
 
 ## Pose model (MediaPipe Pose Landmarker lite)
 
-`src/pose-files.ts` names the model for "Add walk and strike moves" and `scripts/rig-score.ts`: Google's
+`src/pose-files.ts` names the model for "Add walk moves" and `scripts/rig-score.ts`: Google's
 [pose_landmarker_lite.task](https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task)
 (float16, 5,777,746 bytes, SHA-256 `59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a`), Apache
 License 2.0 per its [model card](https://storage.googleapis.com/mediapipe-assets/Model%20Card%20Pose%20Landmarker.pdf),
