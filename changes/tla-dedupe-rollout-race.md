@@ -1,8 +1,9 @@
 ---
 bump: patch
 ---
-One Twitch message can no longer run its command twice, and a rollout says out loud when it cut another session's
-deploy out of traffic. Both came from a model check of the dedupe windows and the rollout guard.
+A late Twitch retry that keeps its timestamp can no longer run a room command twice, and a rollout says out loud when
+it cut another session's deploy out of traffic. `!sentry` runs in the Worker before the room's dedupe, so a retry can
+still repeat it, as before. Both came from a model check of the dedupe windows and the rollout guard.
 
 - `server/dedupe.ts`: a message id is now remembered from the message's own Twitch timestamp, the number
   `server/eventsub.ts` checked, instead of from when the room received it, and the window is

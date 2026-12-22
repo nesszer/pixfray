@@ -402,7 +402,7 @@ Request checks, in order:
    timestamp can cover it. What covers it is the game's own durable list of the command message ids it applied
    (`appliedMessageIds`, server/game.ts, the last 1 000), and that only guards the commands that run through the
    reducer (`!fight`, with its hidden aliases `!challenge` and `!duel`, plus `!accept`, `!decline`, `!rematch`). A
-   `QUICK_COMMANDS` line (`!fray`, `!give`, `!pay`, `!checkin`, `!wallet`, server/room-bot.ts) reaches neither, so this
+   `QUICK_COMMANDS` line (`!fray`, `!give`, `!pay`, `!wallet` and the rest listed in server/room-bot.ts) reaches neither, so this
    window is its only defense against a fresh-stamped retry. Ids of command messages (a line
    starting with `!`, or anything read as the bot) are kept in the
    room's SQLite table `eventsub_seen` (server/dedupe.ts, swept at most once a minute), so a redelivery

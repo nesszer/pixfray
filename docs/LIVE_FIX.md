@@ -124,8 +124,8 @@ Durable Object runs one version for the whole deployment: a channel moved to the
 back on rollback. So a storage or message format change must stay readable by both versions. One to expect while a
 split is up, or right after a rollback: a room still running the previous version sweeps the `eventsub_seen` rows the
 new one wrote at timestamp + 10 minutes, so for the ids still in flight (up to about 11 minutes) the old
-boundary race between the Worker's acceptance window and the room's is back. It is never worse than that version was
-on its own, and it needs no action. The rehearsal runs on
+boundary race between the Worker's acceptance window and the room's is back. For those ids it can be slightly worse
+than that version was on its own, by the first delivery's latency, and it needs no action. The rehearsal runs on
 staging with `--mode test`; `scripts/release.ts` (the GitHub job) still refuses a gradual deploy to test.
 
 **Production smoke test** (`bun run test:prod`, tests/prod-check.ts). Run it after each production deploy, from
