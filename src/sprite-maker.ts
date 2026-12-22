@@ -201,7 +201,7 @@ function clearTap() {
 }
 function tapAt(x: number, y: number) {
   if (!s.source || s.redrawn) return;
-  const first = !tapWorker,
+  const first = !tapLoaded,
     id = ++tapJob;
   job++; // a sprite still being built from the earlier cut is not shown
   s.tap = { x, y };
@@ -217,9 +217,9 @@ function tapAt(x: number, y: number) {
     msg: TapJob = { id, img: { width, height, data }, x, y };
   const w = tapTool();
   if (!tapLoaded) {
-    // the first answer proves the runtime and model loaded; a hang gives up with the same fallback as a failure
-    clearTapTimer();
-    tapTimer = setTimeout(tapFailed, TAP_TIMEOUT_MS);
+    // the first answer proves the runtime and model loaded; a hang gives up with the same fallback as a failure.
+    // Counted from the first tap, so tapping again doesn't start the wait over.
+    tapTimer ||= setTimeout(tapFailed, TAP_TIMEOUT_MS);
   }
   w.postMessage(msg);
 }

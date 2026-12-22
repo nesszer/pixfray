@@ -197,9 +197,15 @@ async function tapToSelect(page: Page, seen: string[], mode: "works" | "fails") 
     await page.locator("#sprite-tap").click();
     await waitText(page, "#sprite-status", /^Loading the tap tool/);
     await hung;
-    await page.clock.fastForward(30000);
+    // tapping again while it hangs doesn't start the 30 s over
+    await page.clock.fastForward(20000);
+    await page.locator("#sprite-tap").click();
+    await waitText(page, "#sprite-status", /^Loading the tap tool/);
+    await page.clock.fastForward(10000);
     await page.clock.resume();
-    await waitText(page, "#sprite-status", /^The tap tool could not load\. Your picture uses the automatic cutout\./);
+    await waitText(page, "#sprite-status", /^The tap tool could not load\. Your picture uses the automatic cutout\./, {
+      timeout: 5000, // well under the 20 s a restarted wait would still have left
+    });
     await page.waitForSelector("#sprite-send:enabled");
     assert.equal((await sprite()).key, auto.key, "the sprite is the automatic cutout again");
     await hidden(page, "#sprite-untap");
@@ -2033,9 +2039,13 @@ try {
     });
   await allPages();
   // a browser without WebGL2 gets the text-only page and this one deliberate error
-  // (in dev, Vite's client also logs when it can't forward that error to the server)
+  // (in dev, Vite's client also logs when it can't forward that error to the server, and the worker's dev HMR client
+  // logs a failed websocket connection when the test serves the worker with its CSP header)
   assert.deepEqual(
-    errors.filter((e) => !/WebGL2 is not available|Failed to send error to Vite server/.test(e)),
+    errors.filter(
+      (e) =>
+        !/WebGL2 is not available|Failed to send error to Vite server|\[vite\] failed to connect to websocket/.test(e),
+    ),
     [],
   );
   console.log(
