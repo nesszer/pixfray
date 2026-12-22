@@ -487,12 +487,12 @@ export function rig(art: SpriteArt, poses: RigPose[], opts: { minLegs?: number }
     scale: 1,
     dark: near ? false : farLegDark,
   });
-  const sideArm = (near: boolean, a: number, bend: number): DrawPart => ({
+  const sideArm = (near: boolean, a: number, bend: number, scale = 1): DrawPart => ({
     kind: "arm",
     source: near ? armNear : farArm,
     a,
     bend,
-    scale: 1,
+    scale,
     dark: near ? false : farArmDark,
   });
   // Front-view parts (no depth order): legs behind torso, arms in front.
@@ -508,12 +508,12 @@ export function rig(art: SpriteArt, poses: RigPose[], opts: { minLegs?: number }
     scale: lift ? legScale(s, lift) : 1,
     dark: false,
   });
-  const frontArm = (s: Side, a = 0, bend = 0): DrawPart => ({
+  const frontArm = (s: Side, a = 0, bend = 0, scale = 1): DrawPart => ({
     kind: "arm",
     source: s,
     a,
     bend,
-    scale: 1,
+    scale,
     dark: false,
   });
   const outward = (s: Side) => {
@@ -529,6 +529,19 @@ export function rig(art: SpriteArt, poses: RigPose[], opts: { minLegs?: number }
     const prox = s === "L" ? Jc.lSh : Jc.rSh,
       distal = s === "L" ? Jc.lWr : Jc.rWr;
     return targetDeg - (Math.atan2(distal.y - prox.y, distal.x - prox.x) * 180) / Math.PI;
+  };
+  // Scale the aimed strike arm so the wrist plus a 0.06*H hand allowance stays 2 px inside the cell's side edge.
+  const strikeArmScale = (s: Side, targetDeg: number) => {
+    const prox = s === "L" ? Jc.lSh : Jc.rSh,
+      distal = s === "L" ? Jc.lWr : Jc.rWr,
+      len = dist(prox, distal) + 0.06 * H,
+      dx = Math.cos(rad(targetDeg));
+    if (!dx) return 1;
+    const limit = dx > 0 ? cw - 2 : 2,
+      ex = prox.x + dx * len;
+    if (dx > 0 ? ex <= limit : ex >= limit) return 1;
+    const scale = (limit - prox.x) / (dx * len);
+    return scale < 0.7 ? 1 : scale;
   };
 
   const plans: FramePlan[] = [];
@@ -559,7 +572,7 @@ export function rig(art: SpriteArt, poses: RigPose[], opts: { minLegs?: number }
     // Strike, near arm: 35 back with elbow 70; straight horizontal toward +x, body 1 px forward; 45.
     const strike = (target: number, bend: number, bodyDx: number): FramePlan => ({
       behind: [sideLeg(false, 0, 0), sideArm(false, 0, 0)],
-      front: [sideLeg(true, 0, 0), sideArm(true, armAim(armNear, target), bend)],
+      front: [sideLeg(true, 0, 0), sideArm(true, armAim(armNear, target), bend, strikeArmScale(armNear, target))],
       bodyDx,
     });
     plans.push(strike(125, -70, 0), strike(0, 0, 1), strike(45, 0, 0));
@@ -574,7 +587,10 @@ export function rig(art: SpriteArt, poses: RigPose[], opts: { minLegs?: number }
     // Strike, near arm (front view: the arm on the +x side).
     const strike = (target: number, bend: number, bodyDx: number): FramePlan => ({
       behind: [frontLeg("L"), frontLeg("R")],
-      front: [frontArm(frontOtherArm, 0, 0), frontArm(frontNearArm, armAim(frontNearArm, target), bend)],
+      front: [
+        frontArm(frontOtherArm, 0, 0),
+        frontArm(frontNearArm, armAim(frontNearArm, target), bend, strikeArmScale(frontNearArm, target)),
+      ],
       bodyDx,
     });
     plans.push(strike(125, -70, 0), strike(0, 0, 1), strike(45, 0, 0));

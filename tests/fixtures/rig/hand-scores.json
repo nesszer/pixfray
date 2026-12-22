@@ -2,7 +2,7 @@
   "source": "hand-joints.json",
   "summary": {
     "total": 6,
-    "sheet": 5,
+    "sheet": 6,
     "relaxed": 2
   },
   "per_picture": [
@@ -12,7 +12,7 @@
       "reason": null,
       "relaxed": false,
       "default_reason": null,
-      "rig_ms": 50
+      "rig_ms": 94
     },
     {
       "name": "full-sailor-side-yellow-brick",
@@ -20,7 +20,7 @@
       "reason": null,
       "relaxed": false,
       "default_reason": null,
-      "rig_ms": 37
+      "rig_ms": 36
     },
     {
       "name": "drawing-singer-park",
@@ -28,7 +28,7 @@
       "reason": null,
       "relaxed": false,
       "default_reason": null,
-      "rig_ms": 19
+      "rig_ms": 52
     },
     {
       "name": "drawing-toon-kitchen",
@@ -36,15 +36,15 @@
       "reason": null,
       "relaxed": true,
       "default_reason": "short_legs",
-      "rig_ms": 12
+      "rig_ms": 15
     },
     {
       "name": "flat-sailor-white",
-      "decision": "single",
-      "reason": "frame_edge_5",
+      "decision": "sheet",
+      "reason": null,
       "relaxed": false,
-      "default_reason": "frame_edge_5",
-      "rig_ms": 5
+      "default_reason": null,
+      "rig_ms": 36
     },
     {
       "name": "cartoon-soccer-boy",
@@ -52,7 +52,7 @@
       "reason": null,
       "relaxed": true,
       "default_reason": "short_legs",
-      "rig_ms": 40
+      "rig_ms": 39
     }
   ]
 }
