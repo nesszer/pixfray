@@ -21,11 +21,16 @@ import {
 import {
   BOT_WORDS,
   BOT_ACTIONS,
+  FEEDBACK_WORDS,
   chatAmount,
   chatChangelogText,
   chatCheckinText,
   chatCommandText,
   chatExpiredText,
+  chatFeedbackDayText,
+  chatFeedbackMinuteText,
+  chatFeedbackThanksText,
+  chatFeedbackUsageText,
   chatGiveText,
   chatHelpText,
   chatReplyText,
@@ -36,6 +41,7 @@ import {
   chatRetiredText,
   noFighter,
 } from "./replies.ts";
+import { cleanFeedback, pingFeedback, saveFeedback } from "./feedback.ts";
 import type { BotAction } from "./replies.ts";
 import type { ChatEvent, GameEvent, GameResult, GameState, LootShow, ReduceOutput, SendResult } from "./model.ts";
 import {
@@ -280,12 +286,13 @@ export async function botCommand(
   const retired = !action && !custom && BOT_RETIRED_WORDS.has(first);
   // !resetpair @a @b and !charac (broadcaster or a mod) have fixed names, like !fray debug.
   const pairReset = first === "!resetpair" && !action && !custom,
-    charac = first === "!charac" && !action && !custom;
+    charac = first === "!charac" && !action && !custom,
+    feedbackWord = FEEDBACK_WORDS.includes(first) && !action && !custom;
   // !loot and !drop (fixed names, like !resetpair), in the channels that run loot drops (server/loot.ts) only.
   const lootOn = lootChannels(room.env).includes(channel),
     lootWord = lootOn && (first === "!loot" || LOOT_TYPOS.has(first)) && !action && !custom,
     dropWord = lootOn && first === "!drop" && !action && !custom;
-  if (!action && !custom && !pairReset && !charac && !lootWord && !dropWord && !retired)
+  if (!action && !custom && !pairReset && !charac && !feedbackWord && !lootWord && !dropWord && !retired)
     return json({ ok: true, reason: "not_command", reply: "" });
   const subscriptionId = String(msg.subscription?.id || "");
   const state = room.readState(channel);
@@ -336,6 +343,25 @@ export async function botCommand(
   }
   if (off) return json({ ok: true, reason: "bot_off", reply: "" });
   if (!fake) await postResults(room, channel, Date.now());
+  if (feedbackWord) {
+    // Every viewer, live or offline, with no saved fighter. The row is saved before say(), so a full reply cap still saves.
+    const userId = validUserId(ev.chatter_user_id),
+      login = normalizeUsername(ev.chatter_user_login);
+    if (!userId || !login) return json({ ok: true, reason: "no_user", reply: "" });
+    const text = cleanFeedback(String(ev.message?.text || ""));
+    if (!text) return say(chatFeedbackUsageText(login));
+    const at = Date.now();
+    const result = saveFeedback(
+      room,
+      { userId, login, text, messageId: String(ev.message_id || msg.messageId || "") },
+      at,
+    );
+    if (result === "duplicate") return json({ ok: true, reason: "duplicate", reply: "" });
+    if (result === "minute_limit") return say(chatFeedbackMinuteText(login));
+    if (result === "day_limit") return say(chatFeedbackDayText(login));
+    pingFeedback(room, channel, origin, { login, text, at, test: fake });
+    return say(chatFeedbackThanksText(login));
+  }
   if (retired) return say(chatRetiredText(first, { origin, channel }));
   if (lootWord) {
     // The bot's chat path doesn't look up account ages (checkAccountAge runs only for other chat lines), so this one does.
@@ -802,7 +828,13 @@ export function editBotCommands(
   if (!reply) return { ok: false, reason: "empty_command_reply" };
   if (reply.length > MAX_COMMAND_REPLY) return { ok: false, reason: "command_reply_too_long" };
   // !challenge was the old word for !fight, and the legacy words stay taken; retired words stay free.
-  const taken = new Set(["!pay", "!challenge", ...Object.values(BOT_WORDS), ...Object.keys(BOT_LEGACY_WORDS)]);
+  const taken = new Set([
+    "!pay",
+    "!challenge",
+    "!feedback",
+    ...Object.values(BOT_WORDS),
+    ...Object.keys(BOT_LEGACY_WORDS),
+  ]);
   // !loot and !drop are PixFray's only in the channels that run loot drops; elsewhere a mod can save them.
   if (lootChannels(room.env).includes(channel)) taken.add("!loot").add("!drop");
   if (taken.has(name)) return { ok: false, reason: "command_name_taken" };

@@ -811,13 +811,13 @@ test("bot replies: the sign-up link names the channel; help advertises current c
     const reply = chatReply(createInitialState(channel), { ok: false, reason: "target_not_found" }, { origin });
     assert.equal(reply, `@bob has no fighter in the arena yet! Send them to https://chat.example/?channel=${channel}`);
   }
-  const again = / Again\? !rematch\. Also: !daily !wallet !ranks !new\. Gear up on the PixFray site$/;
+  const again = / Again\? !rematch\. Also: !daily !wallet !ranks !new !feedback\. Gear up on the PixFray site$/;
   assert.match(chatHelpText(), again);
   assert.doesNotMatch(chatHelpText(), /!checkin|!look|!pet|!stats|!elo|!changelog|!top/);
   // A loot channel's help names !loot too.
   assert.match(
     chatHelpText({ loot: true }),
-    / Also: !daily !wallet !ranks !new, and !loot when a drop appears\. Gear up /,
+    / Also: !daily !wallet !ranks !new !feedback, and !loot when a drop appears\. Gear up /,
   );
   assert.equal(chatRetiredText("!elo"), "!elo is retired. Use !ranks for the leaderboard.");
   for (const word of ["!pet", "!stats", "!look"]) {

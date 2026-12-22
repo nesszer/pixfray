@@ -121,6 +121,10 @@ The duel is rolled at once, the moment the challenge is accepted.
 - The bot is never knocked out and has no saved profile, so it never shows in `!ranks` or on the leaderboard. Level
   sync still applies: a viewer more than 10 points ahead plays with the extra levels taken off.
 
+## Feedback
+
+`!feedback <your idea>` in chat sends feedback or a feature request to the PixFray site owner (`!suggest` works too). It needs no fighter and works live or offline while the bot is on. The message is saved with your Twitch login and sent to the PixFray owner. One a minute and five a day (UTC) per viewer in each channel; up to 400 characters.
+
 ## What mods and the broadcaster control
 
 - Mods tune every number in the balance editor on the mod controls page. Every change is versioned

@@ -1,5 +1,6 @@
-// Sentry mode, step 2 (PR A): the Discord webhook that pings the owner when a chatter trips a rule. The ping
-// is one embed with the login and the rule names only, never message text. Every failure here is logged, never thrown.
+// Sentry mode, step 2 (PR A): the Discord webhook that pings the owner when a chatter trips a rule. Sentry pings
+// carry the login and the rule names only, never message text; !feedback embeds do carry the viewer's feedback text.
+// Every failure here is logged, never thrown.
 import type { Env } from "./env.ts";
 
 export type SentryPing = {
@@ -24,7 +25,7 @@ export type DiscordEmbed = {
   timestamp?: string;
 };
 
-const DEFAULT_ORIGIN = "https://pixfray.xyz";
+export const DEFAULT_ORIGIN = "https://pixfray.xyz";
 const TIMEOUT_MS = 5_000;
 const PING_LIMIT = 5;
 const PING_WINDOW_MS = 60_000;
@@ -122,6 +123,35 @@ export function sentryUsageEmbed(): DiscordEmbed {
       "`!sentry` status\n`!sentry on` / `!sentry off`\n`!sentry level 1-5` strength, 3 is the default\n\n" + levels,
     color: COLOR.off,
     footer: { text: FOOTER },
+  };
+}
+
+export type FeedbackNotice = {
+  login: string;
+  text: string;
+  at: number;
+  heldBack: number;
+  test: boolean;
+};
+
+/** Make viewer text inert in a Discord embed: links, mentions and markdown print as typed, nothing clicks or pings. */
+export const inertText = (text: string): string =>
+  text
+    .replace(/:\/\//g, "\u200B://")
+    .replace(/@/g, "@\u200B")
+    .replace(/[\\*_~`|<>[\]()#@:-]/g, "\\$&")
+    .replace(/^(\d+)\./, "$1\\.");
+
+/** The embed for one !feedback message: who, which channel, the escaped text, and a link to the owner's list. */
+export function feedbackEmbed(origin: string, channel: string, n: FeedbackNotice): DiscordEmbed {
+  const footer = `PixFray Feedback${n.test ? " · test" : ""}${n.heldBack > 0 ? ` · ${n.heldBack} more saved without a ping` : ""}`;
+  return {
+    title: `${n.test ? "TEST (fake chat): " : ""}Feedback from ${escapeMarkdown(n.login)} in ${escapeMarkdown(channel)}`,
+    url: `${origin}/api/feedback/${channel}`,
+    description: `${inertText(n.text)}\n\n[All feedback](${origin}/api/feedback/${channel})`,
+    color: 0x5865f2,
+    footer: { text: footer },
+    timestamp: new Date(n.at).toISOString(),
   };
 }
 

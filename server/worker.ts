@@ -308,9 +308,9 @@ function seoFile(url: URL, path: string): Response {
 // (cf deploy uploads every key in the file, declared or not), so production has no token to match.
 // A matching "Authorization: Bearer" acts as the owner, for scripts/devtools.ts (docs/DEVTOOLS.md), only on
 // DEV_OWNER_PATHS: /api/dev/* and /api/admin/* (each op also on DEV_TOKEN_ALLOWED) and /api/assets/* (tests/upload-workerd.ts
-// uploads and deletes in bulk with it; its writes also on DEV_TOKEN_ALLOWED). On every other route, /api/sentry/* and
-// viewer sprites included, it signs in nobody, so it can't read the sentry list, upload or approve a viewer sprite, save
-// a profile or buy.
+// uploads and deletes in bulk with it; its writes also on DEV_TOKEN_ALLOWED). On every other route, /api/sentry/*,
+// /api/feedback/* and viewer sprites included, it signs in nobody, so it can't read the sentry list or the feedback,
+// upload or approve a viewer sprite, save a profile or buy.
 const DEV_OWNER_PATHS = /^\/api\/(dev|admin|assets)\//;
 async function devToken(request: Request, env: Env): Promise<boolean> {
   const m = /^Bearer ([A-Za-z0-9_-]{32,200})$/.exec(request.headers.get("Authorization") || "");
@@ -384,6 +384,24 @@ async function sentryRoute(
     return json(await r.json(), r.status);
   }
   const r = await roomFetch(null, env, channel, "/sentry/forget", postJson(data));
+  return json(await r.json(), r.status);
+}
+// The owner's viewer feedback (server/feedback.ts): GET lists the newest 200 rows, newest first, for any registered
+// channel (built-in, on or paused). The site owner only, so a mod gets 403; an unregistered channel is 404 before any
+// room is made.
+async function feedbackRoute(
+  request: Request,
+  env: Env,
+  path: string,
+  user: TwitchUser | null,
+  owner: boolean,
+): Promise<Response> {
+  if (!user) return json({ error: "Sign in with Twitch", reason: "sign_in_required" }, 401);
+  if (!owner) return json({ error: "Owner only", reason: "owner_only" }, 403);
+  const channel = /^\/api\/feedback\/([a-z0-9_]{1,25})$/.exec(path)?.[1] ?? "";
+  if (!channel || (await channelState(env, channel)) === null) return json({ error: "Not found" }, 404);
+  if (request.method !== "GET") return json({ error: "Use GET" }, 405);
+  const r = await roomFetch(null, env, channel, "/feedback");
   return json(await r.json(), r.status);
 }
 // Dev-token routes (/api/devtools/<channel>/<action>), the test site's scripts only: save a profile for any test account,
@@ -645,6 +663,7 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
         json(await picker(request, env, url)),
       );
     if (path.startsWith("/api/sentry/")) return await sentryRoute(request, env, path, user, owner);
+    if (path.startsWith("/api/feedback/")) return await feedbackRoute(request, env, path, user, owner);
     if (path.startsWith("/api/dev/"))
       return await handleDeveloper(request, env, {
         user,

@@ -42,6 +42,7 @@ import {
 } from "./parse.ts";
 import type { ActorRole, DevChat, Parsed, ProfileInput } from "./parse.ts";
 import { recordSentryChat, sentryForget, sentryList, setSentrySettings } from "./sentry.ts";
+import { feedbackList } from "./feedback.ts";
 import type { AdminEvent, Cosmetics, GameEvent, GameState, Player } from "./model.ts";
 import {
   boardOrder,
@@ -353,6 +354,8 @@ const ROUTES: { [route: string]: Handler } = {
   ),
   // The owner's sentry record (GET and POST /api/sentry/<channel>, server/worker.ts): the chatters, and one login forgotten.
   "GET /sentry": (room) => json(sentryList(room)),
+  // The owner's viewer feedback (GET /api/feedback/<channel>, server/worker.ts): the newest rows, newest first.
+  "GET /feedback": (room) => json(feedbackList(room)),
   "POST /sentry/forget": parsed(parseSentryForget, (room, _ctx, { login }) => json(sentryForget(room, login))),
   // The owner's or broadcaster's sentry settings (server/sentry.ts); an empty patch only reads them.
   "POST /sentry/settings": parsed(parseSentrySettings, (room, _ctx, { by, ...patch }) =>
