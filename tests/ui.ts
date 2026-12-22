@@ -1424,8 +1424,14 @@ try {
         height = 64,
         frameW = width + 64,
         still = spritePng([120, 200, 60, 255]),
+        frameColors = [
+          [220, 60, 60, 255],
+          [60, 190, 80, 255],
+          [60, 90, 220, 255],
+          [230, 200, 50, 255],
+        ],
         walk = makePng(4 * frameW, height, {
-          pixel: (x) => [x < 2 * frameW ? 220 : 60, 120, 200, 255],
+          pixel: (x) => frameColors[Math.floor(x / frameW)] ?? [0, 0, 0, 255],
         });
       const pending: Loose[] = [],
         live: Loose[] = [],
@@ -1525,6 +1531,22 @@ try {
         src: img.getAttribute("src"),
       }));
       assert.deepEqual(strip, { w: 4 * frameW, h: height, src: "/api/sprites/nesszerra/" + id + "_walk" });
+      const edges = await page.locator("#sprite-pending img.sprite-walk-strip").evaluate((img: HTMLImageElement) => {
+        const r = img.getBoundingClientRect(),
+          wrapEl = img.closest(".table-wrap");
+        if (!wrapEl) throw new Error("the walk strip is not inside its table wrap");
+        const w = wrapEl.getBoundingClientRect(),
+          vw = document.documentElement.clientWidth;
+        return { left: r.left, right: r.right, wrapLeft: w.left, wrapRight: w.right, vw };
+      });
+      assert.ok(
+        edges.left >= edges.wrapLeft - 1 && edges.right <= edges.wrapRight + 1,
+        `the walk strip fits its scroll container at ${s.name}px: ${JSON.stringify(edges)}`,
+      );
+      assert.ok(
+        edges.left >= -1 && edges.right <= edges.vw + 1,
+        `the walk strip fits the viewport at ${s.name}px: ${JSON.stringify(edges)}`,
+      );
       await countIs(page, "#sprite-pending .toolbar button", 3, "three review buttons");
       await visibleIs(page, "#sprite-pending >> text=Approve without walk", true);
       await shot(page, "admin-walk-review-" + s.name);
