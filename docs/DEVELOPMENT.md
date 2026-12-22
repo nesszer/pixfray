@@ -2,7 +2,7 @@
 
 ## Run it locally
 
-Requires [Bun](https://bun.sh) 1.4+ and Node 22.18+. Bun installs the packages and runs the
+Requires [Bun](https://bun.sh) 1.5.0+ and Node 22.18+. Bun installs the packages and runs the
 scripts; the tools themselves (`cf`, Vite, Playwright, the tests) run on Node.
 
 ```bash
@@ -43,14 +43,23 @@ whole history and `bun run audit`. The repo is private, so Actions minutes are m
 request into `main`, and when started by hand (the Actions tab, or `gh workflow run ci.yml --ref <branch>`). The deploy
 workflow runs it before uploading a version.
 
-- `bun run format` formats the code with [oxfmt](https://oxc.rs/docs/guide/usage/formatter) (`.oxfmtrc.json`,
-  120 columns); `bun run format:check` only reports. HTML, Markdown and `public/assets` are left alone.
-- `bun run lint` runs [oxlint](https://oxc.rs/docs/guide/usage/linter) with type-aware rules
-  (`.oxlintrc.json`). Warnings fail it. In `server/` every promise must be awaited or handed to
-  `waitUntil`, because the Worker can cancel one that is dropped.
-- `bun run typecheck` runs `tsc` on five strict programs, then `node scripts/strict-check.ts` (below).
-  `tsconfig.base.json` sets the strict options for all of them. The one JavaScript file in a program
-  is `site.config.js`, which has tsc check it through its own `// @ts-check`.
+Bun 1.5.0 runs formatting, linting and type checking with its built-in `bun fmt`, `bun lint` and `bun check`; older
+versions have no `bun lint`, so install that version locally. It is pinned in `package.json` (`packageManager`), in
+every `setup-bun` step and on the cloud box (`scripts/check-box.ts`), and `tests/toolchain.test.ts` fails when a pin
+drifts or an old tool comes back. The scripts pass `--no-script` because `package.json` has its own `lint` and `check`
+scripts. Tests, the build, deploy and the other `.ts` scripts stay on Node: `bun test` fails the tests that need the
+Node module loader in `tests/register.ts`, and `bun --bun cf build` exits with an error.
+
+- `bun run format` formats the code with `bun fmt` (`.oxfmtrc.json`, 120 columns); `bun run format:check` only reports.
+  HTML, Markdown and `public/assets` are left alone.
+- `bun run lint` runs `bun lint` with type-aware rules (`.oxlintrc.json`) on 4 threads. Warnings fail it. In
+  `server/` every promise must be awaited or handed to `waitUntil`, because the Worker can cancel one that is dropped.
+- `bun run typecheck` runs `bun check` on five strict programs, then `bun scripts/strict-check.ts` (below).
+  `tsconfig.base.json` sets the strict options for all of them. The one JavaScript file in a program is
+  `site.config.js`, which is type checked through its own `// @ts-check`.
+- The `typescript` package stays installed for `scripts/strict-check.ts`, which needs `tsc --showConfig` (`bun check`
+  has no such flag) and `tsc --listFilesOnly`.
+- Keep `.oxlintrc.json` and `.oxfmtrc.json` at the repo root: without them Bun looks in parent folders for a config.
 - `bun run audit` checks every installed package against the advisory database and fails on a high or
   critical one. When the fix sits behind a dependency that pins the old version, add an exact version to
   `overrides` in `package.json` (as for `sharp`) once that release is 7 days old. Before bumping a package,
@@ -91,7 +100,7 @@ scripts with no flags, and Vite and `cf build` strip the types from the pages an
   To move a file to a DOM program, add it to that program's `files` and to the `exclude` list in
   `tsconfig.node.json`. `types/lib-guards.ts`, `types/site.ts` and `site.config.js` are in every
   program.
-- `bun run typecheck` ends with `node scripts/strict-check.ts`, which fails when a TypeScript file
+- `bun run typecheck` ends with `bun scripts/strict-check.ts`, which fails when a TypeScript file
   in the working tree (tracked, or new and not ignored) is in none of the five programs, when a
   program turns off `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`,
   `verbatimModuleSyntax`, `erasableSyntaxOnly` or any other `strict*` or `no*` check (as

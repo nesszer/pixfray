@@ -854,9 +854,10 @@ bun run check              # format:check + lint + typecheck + test:unit (CI, de
 bun run check:fast         # format:check + lint + typecheck (pre-commit hook; pre-push runs test:unit)
 gitleaks git --config .gitleaks.toml --redact .   # secret scan; CI scans the whole history on every push
 bun run audit              # bun audit --audit-level=high; CI fails on a high or critical advisory
-bun run format             # oxfmt (.oxfmtrc.json); format:check only reports
-bun run lint               # oxlint --deny-warnings, type-aware (.oxlintrc.json)
-bun run typecheck          # tsc on the five strict programs, then node scripts/strict-check.ts, which fails a
+                           # format, lint and types run on Bun 1.5.0; tests, build and deploy run on Node (docs/DEVELOPMENT.md)
+bun run format             # bun fmt (.oxfmtrc.json); format:check only reports
+bun run lint               # bun lint, type-aware, warnings fail (.oxlintrc.json)
+bun run typecheck          # bun check on the five strict programs, then bun scripts/strict-check.ts, which fails a
                            # TypeScript file in no program, a strict option off, a .d.ts in a program, and
                            # @ts-nocheck or an eslint-disable / oxlint-disable comment (docs/DEVELOPMENT.md)
 bun run test:unit          # node --import ./tests/register.ts --test "tests/*.test.ts"
