@@ -100,6 +100,15 @@ export function chatExpiredText({
   return `Challenge expired: @${b} didn't answer ${a} within ${secs(timeoutMs)} s. ${a}, try again with ${chatName("challenge")} @${b}`;
 }
 
+// The bot's line when a queued fight's turn opens: the opponent is called to answer.
+export function chatQueueTurnText({
+  a = "someone",
+  b = "someone",
+  timeoutMs = 60000,
+}: { a?: string | undefined; b?: string | undefined; timeoutMs?: number | undefined } & ChatTextOptions = {}): string {
+  return `@${b}, ${a}'s fight is up! Type ${chatName("accept")} to fight or ${chatName("decline")} to back out within ${secs(timeoutMs)} s.`;
+}
+
 // Why a duel moved no rank (server/game.ts beginDuel), and what it still pays (finishDuel).
 const UNRATED_TEXT: { [reason: string]: string } = {
   offline: "Just for fun (stream offline): no rank or dollars.",
@@ -331,6 +340,9 @@ export function chatReplyText(o: {
   const me = nameOf(state, actorId);
   const reason = result?.reason || "";
   if (result?.ok) {
+    if (reason === "queued" && result.queued)
+      return `${nameOf(state, result.queued.a)} is in line to fight ${nameOf(state, result.queued.b)}. The challenge goes out when the arena is ready (held 2 min). ${n("decline")} leaves the line.`;
+    if (reason === "queue_left") return `${me} is out of the fight line.`;
     const duel = state.duels.find((d) => d.id === result.duelId);
     const other = duel ? (duel.a === actorId ? duel.b : duel.a) : "";
     if (reason === "quick_duel") {
