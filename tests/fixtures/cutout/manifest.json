@@ -1,0 +1,409 @@
+[
+  {
+    "name": "bust-einstein-brick",
+    "group": "bust",
+    "expected_whole": false,
+    "mask_method": "alpha",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Albert_Einstein_BnW.png",
+    "author": "Modified with Photoshop by PM_Poon and later by Dantadd",
+    "license": "Public domain",
+    "fetched": "2026-12-21",
+    "background": {
+      "source_url": "https://commons.wikimedia.org/wiki/File:Brick_Wall_Tarks.jpg",
+      "author": "railyaal",
+      "license": "CC0",
+      "fetched": "2026-12-21"
+    },
+    "notes": "grey photo over a red brick wall"
+  },
+  {
+    "name": "bust-judge-kitchen",
+    "group": "bust",
+    "expected_whole": false,
+    "mask_method": "alpha",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Lewis_M._Blanton,_U.S._Magistrate_Judge_(transparent_background).png",
+    "author": "United States District Court for the Eastern District of Missouri",
+    "license": "Public domain",
+    "fetched": "2026-12-21",
+    "background": {
+      "source_url": "https://commons.wikimedia.org/wiki/File:Babcock_Theatre_Building,_Apartment_Kitchen,_Billings_MT,_2026.jpg",
+      "author": "Chevsapher",
+      "license": "CC0",
+      "fetched": "2026-12-21"
+    },
+    "notes": "dark robe over a bright kitchen"
+  },
+  {
+    "name": "bust-uniform-street",
+    "group": "bust",
+    "expected_whole": false,
+    "mask_method": "alpha",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Bupati_Banyuwangi_Ipuk_Fiestiandani_2025.png",
+    "author": "Pemerintah Kabupaten Banyuwangi",
+    "license": "Public domain",
+    "fetched": "2026-12-21",
+    "background": {
+      "source_url": "https://commons.wikimedia.org/wiki/File:Boundary_Wall_of_Blackfriars_on_Pusey_Lane.jpg",
+      "author": "Camboxer",
+      "license": "CC0",
+      "fetched": "2026-12-21"
+    },
+    "notes": "white uniform over a street with a wall and sky"
+  },
+  {
+    "name": "bust-sailor-beeches",
+    "group": "bust",
+    "expected_whole": false,
+    "mask_method": "alpha",
+    "source_url": "https://commons.wikimedia.org/wiki/File:160803-N-RY232-001_-_Navy_Working_Uniform_(NWU)_Type_III.png",
+    "author": "USN",
+    "license": "Public domain",
+    "fetched": "2026-12-21",
+    "background": {
+      "source_url": "https://commons.wikimedia.org/wiki/File:Ehrenbach,_trail_in_beech_forest,_foliage.jpg",
+      "author": "Gerda Arendt",
+      "license": "CC0",
+      "fetched": "2026-12-21"
+    },
+    "notes": "top 30 % of the standing sailor in full-sailor-park (head and chest), camouflage over autumn beeches"
+  },
+  {
+    "name": "full-sailor-park",
+    "group": "full-body",
+    "expected_whole": false,
+    "mask_method": "alpha",
+    "source_url": "https://commons.wikimedia.org/wiki/File:160803-N-RY232-001_-_Navy_Working_Uniform_(NWU)_Type_III.png",
+    "author": "USN",
+    "license": "Public domain",
+    "fetched": "2026-12-21",
+    "background": {
+      "source_url": "https://commons.wikimedia.org/wiki/File:AddisonParkTrunkBench.JPG",
+      "author": "Simon Speed",
+      "license": "CC0",
+      "fetched": "2026-12-21"
+    },
+    "notes": "camouflage uniform over a park lawn"
+  },
+  {
+    "name": "full-sailor-sand",
+    "group": "full-body",
+    "expected_whole": false,
+    "mask_method": "alpha",
+    "source_url": "https://commons.wikimedia.org/wiki/File:160803-N-RY232-002_-_Navy_Working_Uniform_(NWU)_Type_III.png",
+    "author": "MC1 Julia A. Casper, US Navy",
+    "license": "Public domain",
+    "fetched": "2026-12-21",
+    "background": {
+      "source_url": "https://commons.wikimedia.org/wiki/File:Beach_sand_1.jpg",
+      "author": "Swathi sri srinivasa raghavan",
+      "license": "CC0",
+      "fetched": "2026-12-21"
+    },
+    "notes": "off-center, over a beach with sky"
+  },
+  {
+    "name": "full-sailor-back-beeches",
+    "group": "full-body",
+    "expected_whole": false,
+    "mask_method": "alpha",
+    "source_url": "https://commons.wikimedia.org/wiki/File:160803-N-RY232-003_-_Navy_Working_Uniform_(NWU)_Type_III.png",
+    "author": "USN",
+    "license": "Public domain",
+    "fetched": "2026-12-21",
+    "background": {
+      "source_url": "https://commons.wikimedia.org/wiki/File:Ehrenbach,_trail_in_beech_forest,_foliage.jpg",
+      "author": "Gerda Arendt",
+      "license": "CC0",
+      "fetched": "2026-12-21"
+    },
+    "notes": "seen from the back, camouflage over a forest"
+  },
+  {
+    "name": "full-sailor-side-yellow-brick",
+    "group": "full-body",
+    "expected_whole": false,
+    "mask_method": "alpha",
+    "source_url": "https://commons.wikimedia.org/wiki/File:160803-N-RY232-005_-_Navy_Working_Uniform_(NWU)_Type_III.png",
+    "author": "USN",
+    "license": "Public domain",
+    "fetched": "2026-12-21",
+    "background": {
+      "source_url": "https://commons.wikimedia.org/wiki/File:BrickWall2026.jpg",
+      "author": "TheUltimateGrass",
+      "license": "CC0",
+      "fetched": "2026-12-21"
+    },
+    "notes": "side view, camouflage over a pale brick wall"
+  },
+  {
+    "name": "pet-terrier-kitchen",
+    "group": "pet",
+    "expected_whole": false,
+    "mask_method": "alpha",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Transparent-jack-russell-puppy-dog.png",
+    "author": "PxHere.com",
+    "license": "CC0",
+    "fetched": "2026-12-21",
+    "background": {
+      "source_url": "https://commons.wikimedia.org/wiki/File:Babcock_Theatre_Building,_Apartment_Kitchen,_Billings_MT,_2026.jpg",
+      "author": "Chevsapher",
+      "license": "CC0",
+      "fetched": "2026-12-21"
+    },
+    "notes": "white dog sitting, cut off by the bottom edge, over a bright kitchen"
+  },
+  {
+    "name": "pet-cat-plaster",
+    "group": "pet",
+    "expected_whole": false,
+    "mask_method": "alpha",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Cat_Stretch.png",
+    "author": "Lisafern",
+    "license": "CC0",
+    "fetched": "2026-12-21",
+    "background": {
+      "source_url": "https://commons.wikimedia.org/wiki/File:Burgundy_rough_cast_finish_clean_seamless_plaster_building_wall_texture.jpg",
+      "author": "Sisters.seamless",
+      "license": "CC0",
+      "fetched": "2026-12-21"
+    },
+    "notes": "stretching cat over a red plaster wall"
+  },
+  {
+    "name": "pet-chameleon-beeches",
+    "group": "pet",
+    "expected_whole": false,
+    "mask_method": "alpha",
+    "source_url": "https://commons.wikimedia.org/wiki/File:ChameleonCutOut.png",
+    "author": "Caldwbr",
+    "license": "CC0",
+    "fetched": "2026-12-21",
+    "background": {
+      "source_url": "https://commons.wikimedia.org/wiki/File:Ehrenbach,_trail_in_beech_forest,_foliage.jpg",
+      "author": "Gerda Arendt",
+      "license": "CC0",
+      "fetched": "2026-12-21"
+    },
+    "notes": "blue-green chameleon over autumn leaves"
+  },
+  {
+    "name": "pet-vulture-desert",
+    "group": "pet",
+    "expected_whole": false,
+    "mask_method": "alpha",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Turkey_Vulture_transparent.png",
+    "author": "Lester Edison Lion Boggs",
+    "license": "Public domain",
+    "fetched": "2026-12-21",
+    "background": {
+      "source_url": "https://commons.wikimedia.org/wiki/File:California_Desert_off_of_I10.jpg",
+      "author": "Northwalker",
+      "license": "CC0",
+      "fetched": "2026-12-21"
+    },
+    "notes": "dark bird in the sky over a desert"
+  },
+  {
+    "name": "drawing-anime-brick",
+    "group": "drawing",
+    "expected_whole": false,
+    "mask_method": "alpha",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Anime_girl_publicdomainq.png",
+    "author": "oksmith",
+    "license": "CC0",
+    "fetched": "2026-12-21",
+    "background": {
+      "source_url": "https://commons.wikimedia.org/wiki/File:Brick_Wall_Tarks.jpg",
+      "author": "railyaal",
+      "license": "CC0",
+      "fetched": "2026-12-21"
+    },
+    "notes": "cartoon bust over a red brick wall"
+  },
+  {
+    "name": "drawing-singer-park",
+    "group": "drawing",
+    "expected_whole": false,
+    "mask_method": "alpha",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Virtual_singer.png",
+    "author": "paulliu",
+    "license": "CC0",
+    "fetched": "2026-12-21",
+    "background": {
+      "source_url": "https://commons.wikimedia.org/wiki/File:AddisonParkTrunkBench.JPG",
+      "author": "Simon Speed",
+      "license": "CC0",
+      "fetched": "2026-12-21"
+    },
+    "notes": "cartoon figure with yellow hair over a park lawn"
+  },
+  {
+    "name": "drawing-collie-street",
+    "group": "drawing",
+    "expected_whole": false,
+    "mask_method": "alpha",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Cartoon_Border_Collie.png",
+    "author": "Bobby19456",
+    "license": "CC0",
+    "fetched": "2026-12-21",
+    "background": {
+      "source_url": "https://commons.wikimedia.org/wiki/File:Boundary_Wall_of_Blackfriars_on_Pusey_Lane.jpg",
+      "author": "Camboxer",
+      "license": "CC0",
+      "fetched": "2026-12-21"
+    },
+    "notes": "cartoon dog over a street"
+  },
+  {
+    "name": "drawing-pixel-ogre-sand",
+    "group": "drawing",
+    "expected_whole": false,
+    "mask_method": "alpha",
+    "source_url": "public/assets/ogre.png (https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons)",
+    "author": "willyee (itch.io), CC0, AI-generated",
+    "license": "CC0-1.0",
+    "fetched": "2026-12-21",
+    "background": {
+      "source_url": "https://commons.wikimedia.org/wiki/File:Beach_sand_1.jpg",
+      "author": "Swathi sri srinivasa raghavan",
+      "license": "CC0",
+      "fetched": "2026-12-21"
+    },
+    "notes": "pixel-art character (repo art, idle frame, nearest-neighbour upscale) over a beach"
+  },
+  {
+    "name": "drawing-toon-kitchen",
+    "group": "drawing",
+    "expected_whole": false,
+    "mask_method": "alpha",
+    "source_url": "public/assets/toon-citizen.png (https://kenney.nl/assets/toon-characters)",
+    "author": "Kenney (kenney.nl), CC0",
+    "license": "CC0-1.0",
+    "fetched": "2026-12-21",
+    "background": {
+      "source_url": "https://commons.wikimedia.org/wiki/File:Babcock_Theatre_Building,_Apartment_Kitchen,_Billings_MT,_2026.jpg",
+      "author": "Chevsapher",
+      "license": "CC0",
+      "fetched": "2026-12-21"
+    },
+    "notes": "smooth cartoon character (repo art, idle frame) over a kitchen"
+  },
+  {
+    "name": "scene-wilderness",
+    "group": "landscape",
+    "expected_whole": true,
+    "mask_method": "whole",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Alone_in_the_unspoilt_wilderness_(Unsplash).jpg",
+    "author": "David Marcu davidmarcu",
+    "license": "CC0",
+    "fetched": "2026-12-21",
+    "background": null,
+    "notes": "misty hills and rocks"
+  },
+  {
+    "name": "scene-waterfall",
+    "group": "landscape",
+    "expected_whole": true,
+    "mask_method": "whole",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Birkhott_Waterfall,_Muggleswick.jpg",
+    "author": "Beefy SAFC",
+    "license": "CC0",
+    "fetched": "2026-12-21",
+    "background": null,
+    "notes": "small waterfall in woods"
+  },
+  {
+    "name": "scene-forest-trail",
+    "group": "landscape",
+    "expected_whole": true,
+    "mask_method": "whole",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Forest_trail,_Oberlibbach.jpg",
+    "author": "Gerda Arendt",
+    "license": "CC0",
+    "fetched": "2026-12-21",
+    "background": null,
+    "notes": "trail through a sunny forest"
+  },
+  {
+    "name": "scene-desert",
+    "group": "landscape",
+    "expected_whole": true,
+    "mask_method": "whole",
+    "source_url": "https://commons.wikimedia.org/wiki/File:California_Desert_off_of_I10.jpg",
+    "author": "Northwalker",
+    "license": "CC0",
+    "fetched": "2026-12-21",
+    "background": null,
+    "notes": "desert, hills and sky"
+  },
+  {
+    "name": "flat-sailor-white",
+    "group": "flat",
+    "expected_whole": false,
+    "mask_method": "alpha",
+    "source_url": "https://commons.wikimedia.org/wiki/File:160803-N-RY232-004_-_Navy_Working_Uniform_(NWU)_Type_III.png",
+    "author": "USN",
+    "license": "Public domain",
+    "fetched": "2026-12-21",
+    "background": {
+      "flat": [255, 255, 255]
+    },
+    "notes": "standing sailor on white"
+  },
+  {
+    "name": "flat-collie-white",
+    "group": "flat",
+    "expected_whole": false,
+    "mask_method": "alpha",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Running_cartoon_Border_Collie.png",
+    "author": "Bobby19456",
+    "license": "CC0",
+    "fetched": "2026-12-21",
+    "background": {
+      "flat": [255, 255, 255]
+    },
+    "notes": "white cartoon dog on white"
+  },
+  {
+    "name": "flat-books-grey",
+    "group": "flat",
+    "expected_whole": false,
+    "mask_method": "alpha",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Girl-160172_1280.png",
+    "author": "Pixabay",
+    "license": "CC0",
+    "fetched": "2026-12-21",
+    "background": {
+      "flat": [232, 232, 232]
+    },
+    "notes": "cartoon girl on a book pile, light grey"
+  },
+  {
+    "name": "flat-schoolgirl-blue",
+    "group": "flat",
+    "expected_whole": false,
+    "mask_method": "alpha",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Moe_anime_girl_in_sailor_fuku.png",
+    "author": "Akane-K",
+    "license": "CC0",
+    "fetched": "2026-12-21",
+    "background": {
+      "flat": [190, 215, 240]
+    },
+    "notes": "cartoon figure on pale blue"
+  },
+  {
+    "name": "flat-pixel-archer-teal",
+    "group": "flat",
+    "expected_whole": false,
+    "mask_method": "alpha",
+    "source_url": "public/assets/forest-archer.png (https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons)",
+    "author": "willyee (itch.io), CC0, AI-generated",
+    "license": "CC0-1.0",
+    "fetched": "2026-12-21",
+    "background": {
+      "flat": [40, 140, 130]
+    },
+    "notes": "pixel-art character (repo art, idle frame, nearest-neighbour upscale) on teal, emote style"
+  }
+]
