@@ -15,6 +15,13 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.26.0 - 2026-12-22
+
+A refused `!fight` now waits in line and the challenge goes out by itself when the arena is ready.
+
+- `server/game.ts`: the fight line, joining, leaving and turns.
+- `server/channel.ts`, `server/room-bot.ts`: the alarm opens a turn after the result lines and posts the call line.
+
 ## 0.25.1 - 2026-12-22
 
 Recolored fighters no longer turn invisible on stream after the browser's graphics process restarts.
