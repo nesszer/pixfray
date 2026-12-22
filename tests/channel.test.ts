@@ -3851,6 +3851,30 @@ test("!charac: mods list, approve (with a rename), reject and remove viewer char
   assert.equal(await mod("!charac"), "No characters waiting.");
 });
 
+test("!charac approve points to the mod page for a walk sprite; reject still works", async () => {
+  const r = await botRoom({}, "alice");
+  const sent = await r.post("/sprites", {
+    userId: "u1",
+    username: "alice",
+    displayName: "alice",
+    label: "Walker",
+    image: b64(makePng(64, 96)),
+    walk: b64(makePng(512, 96)),
+  });
+  const id = sent.body.pending.id;
+  const mod = (text: string) => r.line("u9", "modmia", text, { mod: true });
+  const reply = await mod("!charac approve @alice");
+  assert.equal(reply, "@alice's character has a walk. Check and approve it on the mod page's Characters tab.");
+  assert.ok(reply.length < 480, `${reply.length} characters`);
+  const row = r.sql("SELECT status, walk FROM viewer_sprites WHERE id = ?", id)[0];
+  assert.equal(row.status, "pending");
+  assert.ok(row.walk, "the walk is kept");
+  assert.equal(await mod("!charac reject @alice"), "Rejected @alice's character.");
+  const after = r.sql("SELECT status, walk FROM viewer_sprites WHERE id = ?", id)[0];
+  assert.equal(after.status, "rejected");
+  assert.equal(after.walk, null);
+});
+
 test("!charac approve: the channel's approved-sprite limit holds in chat too", async () => {
   const r = await botRoom({}, "bob");
   await r.post("/sprites", {

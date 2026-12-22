@@ -252,7 +252,9 @@ function characReply(room: ChannelRoom, channel: string, words: string[], actor:
       ? `Character names are 1-${SPRITE_LIMITS.maxLabel} characters.`
       : out.reason === "live_limit"
         ? `This channel has ${SPRITE_LIMITS.maxLive} approved characters; remove one first.`
-        : `@${login}'s character was already reviewed.`;
+        : out.reason === "walk_unseen"
+          ? `@${login}'s character has a walk. Check and approve it on the mod page's Characters tab.`
+          : `@${login}'s character was already reviewed.`;
   if (out.status === "rejected") return `Rejected @${login}'s character.`;
   if (out.status === "removed") return `Removed @${login}'s character; they're back to the default.`;
   // The viewer's own label stays out of chat unless the mod typed it.
