@@ -1,7 +1,7 @@
 // Procedural motion for single-frame sprites (src/served/overlay-motion.ts): breath, walk, strike, hit and afterimages.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { FLASH_FILTER, ghostTrail, singlePose } from "../src/served/overlay-motion.ts";
+import { FLASH_FILTER, ghostTrail, singlePose, walkIndex } from "../src/served/overlay-motion.ts";
 import type { PoseInput } from "../src/served/overlay-motion.ts";
 
 const base: PoseInput = { t: 0, phase: 0, moving: false, anim: null, progress: 0, direction: 1, s: 128, ko: false };
@@ -153,4 +153,43 @@ test("flash filters are a fixed set of constant strings", () => {
   assert.equal(FLASH_FILTER.hit, "brightness(2.2) saturate(0.4)");
   assert.equal(FLASH_FILTER.strike, "brightness(0) invert(1)");
   assert.ok(Object.isFrozen(FLASH_FILTER));
+});
+
+test("walk frames: no bob or squash while moving", () => {
+  for (let t = 0; t < 800; t += 37) {
+    const p = pose({ t, moving: true, walkFrames: true });
+    assert.deepEqual(p, { dx: 0, dy: 0, scaleX: 1, scaleY: 1, tilt: 0, flash: "", ghosts: 0 });
+  }
+  assert.notDeepEqual(
+    pose({ t: 70 * (Math.PI / 2), moving: true }),
+    pose({ t: 70 * (Math.PI / 2), moving: true, walkFrames: true }),
+  );
+});
+
+test("a started hit or strike is the same pose with or without walk frames", () => {
+  for (const kind of ["attack", "hit"])
+    for (const progress of [0.1, 0.3, 0.7])
+      for (const moving of [true, false]) {
+        const anim = { kind, heavy: true };
+        assert.deepEqual(
+          pose({ anim, progress, moving, t: 300, walkFrames: true }),
+          pose({ anim, progress, moving, t: 300 }),
+          `${kind} ${progress} moving=${moving}`,
+        );
+      }
+  // a queued anim (progress <= 0) still takes the neutral walk pose while moving
+  assert.deepEqual(pose({ anim: { kind: "hit" }, progress: -0.4, moving: true, t: 220, walkFrames: true }), {
+    dx: 0,
+    dy: 0,
+    scaleX: 1,
+    scaleY: 1,
+    tilt: 0,
+    flash: "",
+    ghosts: 0,
+  });
+});
+
+test("walkIndex cycles 0 to 3", () => {
+  assert.deepEqual([0, 119, 120, 239, 240, 359, 360, 479, 480].map(walkIndex), [0, 0, 1, 1, 2, 2, 3, 3, 0]);
+  assert.equal(walkIndex(120 * 1000 + 5), 0);
 });

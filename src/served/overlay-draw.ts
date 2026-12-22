@@ -11,7 +11,7 @@ import {
 import { drawHat } from "./hats.ts";
 import { drawLootBack, drawLootFront, lootShowing } from "./overlay-loot.ts";
 import { createDrawLoop, sceneIdle, setFont, textWidth } from "./overlay-frame.ts";
-import { FLASH_FILTER, ghostTrail, singlePose } from "./overlay-motion.ts";
+import { FLASH_FILTER, ghostTrail, singlePose, walkIndex } from "./overlay-motion.ts";
 import { drawPet } from "./pets.ts";
 import { dot } from "./pixels.ts";
 import { parseDemoMessage, warnOnce } from "./parse.ts";
@@ -223,13 +223,27 @@ function drawFighter(p: Player, y: number, s: number, clock: number, now: number
   if (p.trail && moving && !ko) trail.spawn(p.key, p.trail, p.x, y, s, p.direction, clock);
   ctx.save();
   if (sprite?.loaded) {
-    const { frame, drawn } = frameFor(sprite, p, ac, moving);
+    const picked = frameFor(sprite, p, ac, moving);
+    const drawn = picked.drawn;
     const single = sprite.mode === "single" || sprite.frames.length === 1;
+    const walking = Boolean(sprite.walk?.ready && moving && !ko && !(anim && progress > 0) && p.y >= 0);
+    const image = walking && sprite.walk ? sprite.walk.image : sprite.image;
+    const frame = walking && sprite.walk ? sprite.walk.frames[walkIndex(ac + p.phase)]! : picked.frame; // !: walk has 4 frames
     // A single-frame sprite has no drawn walk, idle or strike, so overlay-motion.ts poses it. Its box, offsets and
     // tilt land on whole pixels and whole degrees so the pixel art stays crisp; multi-frame sprites draw as drawn.
     const pose =
       single && !drawn
-        ? singlePose({ t: ac, phase: p.phase, moving, anim, progress, direction: p.direction, s, ko })
+        ? singlePose({
+            t: ac,
+            phase: p.phase,
+            moving,
+            anim,
+            progress,
+            direction: p.direction,
+            s,
+            ko,
+            walkFrames: walking,
+          })
         : null;
     const h0 = s * (sprite.fit || 1),
       w0 = (h0 * frame.w) / frame.h;
@@ -252,10 +266,10 @@ function drawFighter(p: Player, y: number, s: number, clock: number, now: number
           : "";
     // The recolor and the hit flash tint the body only, from a cached tinted frame: ctx.filter on the stage costs a
     // filter pass over the whole 1920x1080 canvas, felt on stream as a hitch on every hit. A cape hangs behind the body.
-    const body = recoloredFrame(sprite.image, frame, p.recolor, flash);
+    const body = recoloredFrame(image, frame, p.recolor, flash);
     const drawBody = (x: number) => {
       if (body) ctx.drawImage(body, 0, 0, body.width, body.height, x, -h, w, h);
-      else ctx.drawImage(sprite.image, frame.x, frame.y, frame.w, frame.h, x, -h, w, h);
+      else ctx.drawImage(image, frame.x, frame.y, frame.w, frame.h, x, -h, w, h);
     };
     // Heavy-strike afterimages trail behind the body (fx=off or the Hit effects switch off hides them); they reuse
     // the cached body canvas and add no particles, so effectCount() and the idle loop don't change. Drawn before the
@@ -274,7 +288,7 @@ function drawFighter(p: Player, y: number, s: number, clock: number, now: number
     if (pose?.tilt) ctx.rotate(pose.tilt); // around the feet, in screen space: positive leans right
     ctx.scale(p.direction, 1); // sources face right; mirror left walking
     const look = { headHint: sprite.head, t: clock + p.phase, moving };
-    const place = [sprite.image, frame, left, -h, w, h] as const; // as const: a fixed tuple spread into the draw calls
+    const place = [image, frame, left, -h, w, h] as const; // as const: a fixed tuple spread into the draw calls
     if (p.accessory) drawAccessory(ctx, p.accessory, ...place, { ...look, layer: "back" });
     drawBody(left);
     if (p.hat) drawHat(ctx, p.hat, ...place, sprite.head);
