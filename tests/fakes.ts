@@ -56,6 +56,9 @@ type FakeContext = {
   getWebSockets(tag: string): FakeSocketLike[];
   /** Every socket accepted, open or closed, in order. */
   sockets: FakeSocketLike[];
+  /** Promises handed to waitUntil, in order, so tests can await background posts. */
+  waited: Promise<unknown>[];
+  waitUntil(p: Promise<unknown>): void;
 };
 
 /** The fake, typed as the DurableObjectState the rooms take, with its own fields still readable. */
@@ -110,6 +113,10 @@ export function fakeCtx({ sql = fakeSql() }: { sql?: FakeSql } = {}): FakeState 
       return sockets.filter((s) => s.tags.includes(tag) && s.readyState === 1);
     },
     sockets,
+    waited: [],
+    waitUntil(p) {
+      ctx.waited.push(p);
+    },
   };
   return ctx as FakeState; // the fake implements only the storage and socket calls the rooms make
 }

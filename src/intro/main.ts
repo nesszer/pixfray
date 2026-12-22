@@ -365,7 +365,7 @@ scene.add(beam);
 const T = {
   helpReply: makeTag(
     "tag-line tag-log",
-    `<span><b style="color:#c9a45c">you</b> !fray</span><span><b style="color:#e7c27c">PixFray</b> duels: !fight @name, they answer !accept. Again? !rematch. Also: !daily !wallet !ranks !new. Gear up at ${location.host}/?channel=yourchannel</span>`,
+    `<span><b style="color:#c9a45c">you</b> !fray</span><span><b style="color:#e7c27c">PixFray</b> duels: !fight @name, they answer !accept. Again? !rematch. Also: !daily !wallet !ranks !new !feedback. Gear up at ${location.host}/?channel=yourchannel</span>`,
   ),
   challenge: makeTag("tag-line", '<b style="color:#c9a45c">challenger</b> !fight @rival'),
   fight: makeTag("tag-line", '<b style="color:#7fa7d9">rival</b> !accept'),
