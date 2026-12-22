@@ -463,11 +463,15 @@ async function devtoolsRoute(request: Request, env: Env, path: string, dev: bool
 // A devtools bot's approved viewer sprite (devtoolsRoute, so the dev token and an open channel are already checked).
 // POST {login:"testbot_a", label, image:"<base64 PNG>"} goes through validateSprite and the room's approval
 // (seedDevSprite) -> 201 {ok, id, status:"live", worn, url}; DELETE {login} removes every sprite that bot owns ->
-// {ok, userId, removed:[id]}. Only testbot_a to testbot_d may own one (DEV_SPRITE_BOT), never a real viewer.
+// {ok, userId, removed:[id]}; a DELETE body over 1 KB -> 413 body_too_large. Only testbot_a to testbot_d may own
+// one (DEV_SPRITE_BOT), never a real viewer.
 async function devSprite(request: Request, env: Env, channel: string): Promise<Response> {
   if (request.method !== "POST" && request.method !== "DELETE") return json({ error: "Use POST or DELETE" }, 405);
-  const limit = request.method === "POST" ? SPRITE_BODY_LIMIT : 1000;
-  const body = await bodyOr(bodyJson(request, limit), ["image_too_large", "The sprite is larger than 64 KB"]);
+  const post = request.method === "POST";
+  const tooLarge: [string, string] = post
+    ? ["image_too_large", "The sprite is larger than 64 KB"]
+    : ["body_too_large", "Send only {login}: the body is larger than 1 KB"];
+  const body = await bodyOr(bodyJson(request, post ? SPRITE_BODY_LIMIT : 1000), tooLarge);
   if (body instanceof Response) return body;
   const letter = typeof body.login === "string" ? DEV_SPRITE_BOT.exec(body.login.toLowerCase())?.[1] : undefined;
   if (!letter) return refuse(400, "not_a_bot", "login: a devtools bot, testbot_a to testbot_d");

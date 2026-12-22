@@ -104,9 +104,12 @@ viewer upload or a mod approval, which the token can't do. It calls `POST /api/d
 - The image gets the same checks as a viewer's send (`validateSprite`, `SPRITE_LIMITS`): a PNG at most 128 by 128 px
   and 64 KB, a label of 1-24 characters. It is stored as a waiting row and approved by `reviewSprite`, the same step as
   a mod's approval (`reviewed_by` is `devtools`), so it replaces the bot's earlier sprite and a bot with a saved
-  fighter wears it at once. The daily send limit and the 40-waiting cap don't apply; the 300-approved cap does.
+  fighter wears it at once. The daily send limit and the 40-waiting cap don't apply; the 300-approved cap does: when other owners
+  already hold 300 approved sprites, the seed gets 409 `live_limit` and nothing is stored (a bot replacing its own
+  sprite is not blocked).
 - `sprite <bot> remove` (`DELETE /api/devtools/<channel>/sprite` with `{login}`) removes every sprite the bot owns,
-  as a mod's remove does: fighters wearing it go back to the default character. `clean` runs it for every bot.
+  as a mod's remove does: fighters wearing it go back to the default character. `clean` runs it for every bot. Its
+  body holds only `{login}`; one over 1 KB gets 413 `body_too_large`.
 - The room route behind it (`/dev-sprite`) exists only on a Worker with `DEV_TOOLS_TOKEN`, so production has neither
   half.
 
