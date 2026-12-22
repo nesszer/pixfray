@@ -1,0 +1,58 @@
+{
+  "source": "hand-joints.json",
+  "summary": {
+    "total": 6,
+    "sheet": 5,
+    "relaxed": 2
+  },
+  "per_picture": [
+    {
+      "name": "full-sailor-back-beeches",
+      "decision": "sheet",
+      "reason": null,
+      "relaxed": false,
+      "default_reason": null,
+      "rig_ms": 50
+    },
+    {
+      "name": "full-sailor-side-yellow-brick",
+      "decision": "sheet",
+      "reason": null,
+      "relaxed": false,
+      "default_reason": null,
+      "rig_ms": 37
+    },
+    {
+      "name": "drawing-singer-park",
+      "decision": "sheet",
+      "reason": null,
+      "relaxed": false,
+      "default_reason": null,
+      "rig_ms": 19
+    },
+    {
+      "name": "drawing-toon-kitchen",
+      "decision": "sheet",
+      "reason": null,
+      "relaxed": true,
+      "default_reason": "short_legs",
+      "rig_ms": 12
+    },
+    {
+      "name": "flat-sailor-white",
+      "decision": "single",
+      "reason": "frame_edge_5",
+      "relaxed": false,
+      "default_reason": "frame_edge_5",
+      "rig_ms": 5
+    },
+    {
+      "name": "cartoon-soccer-boy",
+      "decision": "sheet",
+      "reason": null,
+      "relaxed": true,
+      "default_reason": "short_legs",
+      "rig_ms": 40
+    }
+  ]
+}
