@@ -1,5 +1,5 @@
 // Scores tap-to-select on the cutout picture set (`bun run score:cutout:tap`): MediaPipe's Interactive Segmenter runs
-// in headed Chrome (tests/chrome.ts) on every picture with a subject, tapped where the truth mask is farthest from the
+// in headless Chrome (tests/chrome.ts) on every picture with a subject, tapped where the truth mask is farthest from the
 // background, and its confidence mask is cut the way the fighter page cuts it (src/spritify.ts TAP_CUT) and scored
 // against the truth. Landscapes are not tapped (a viewer keeps the whole picture) and keep their baseline scores in the
 // all-picture means. The model downloads once to the git-ignored .asset-src/mediapipe/ and is checked by size and
