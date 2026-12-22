@@ -5,7 +5,7 @@ import { launchChrome } from "./chrome.ts";
 import type { BrowserContext, Locator, Page, Route } from "@playwright/test";
 import assert from "node:assert/strict";
 import { enforceCsp } from "./csp-helper.ts";
-import { makePng } from "./upload-helpers.ts";
+import { b64, makePng } from "./upload-helpers.ts";
 import type { Loose } from "./fakes.ts";
 import { MODEL_URL } from "../src/tap-files.ts";
 import fs from "node:fs";
@@ -1415,6 +1415,130 @@ try {
         assert.deepEqual(posts.at(-1).payload.patch, { maxOnStream: 30 });
       });
     }
+  // 6b. Mod page walk review: a pending sprite with a walk shows its still, an animated canvas and the full four-frame
+  //     strip; Approve with walk posts walk:true and the catalog lists the walk entry.
+  for (const s of sizes)
+    await withPage(s, async (page) => {
+      page.on("dialog", (d) => d.accept());
+      const width = 48,
+        height = 64,
+        frameW = width + 64,
+        still = spritePng([120, 200, 60, 255]),
+        walk = makePng(4 * frameW, height, {
+          pixel: (x) => [x < 2 * frameW ? 220 : 60, 120, 200, 255],
+        });
+      const pending: Loose[] = [],
+        live: Loose[] = [],
+        catalog: Loose[] = [],
+        reviewPosts: Loose[] = [];
+      const id = "v-walk-aaaaaa";
+      await stubAdmin(page, { who: mod });
+      // Viewer API: seed the pending walk sprite by sending it as a viewer would.
+      await page.route("**/api/sprite/nesszerra", (r) => {
+        if (r.request().method() !== "POST") return json(r, { error: "Method not allowed" }, 405);
+        const body = r.request().postDataJSON();
+        const row = {
+          id,
+          userId: user.id,
+          username: user.login,
+          displayName: user.displayName,
+          label: body.label,
+          status: "pending",
+          ai: false,
+          width,
+          height,
+          createdAt: now,
+          reviewedBy: "",
+          reviewedAt: 0,
+          hasWalk: Boolean(body.walk),
+          walkOk: false,
+        };
+        pending.splice(0, pending.length, row);
+        return json(r, { ok: true, pending: row }, 201);
+      });
+      await page.route("**/api/sprites/nesszerra", (r) =>
+        json(r, { pending, live, limits: { maxBytes: 65536, walkMaxBytes: 65536 } }),
+      );
+      await page.route("**/api/sprites/nesszerra/*", (r) => {
+        const key = new URL(r.request().url()).pathname.split("/").pop() || "";
+        if (r.request().method() === "POST") {
+          const body = r.request().postDataJSON();
+          reviewPosts.push(body);
+          const row = pending.find((x) => x.id === key);
+          if (body.action === "approve" && row) {
+            pending.splice(pending.indexOf(row), 1);
+            const walkOk = body.walk === true;
+            live.push({ ...row, status: "live", reviewedBy: mod.displayName, reviewedAt: now, walkOk });
+            catalog.push({
+              id: row.id,
+              label: row.label,
+              url: "/api/assets/nesszerra/" + row.id,
+              frames: [{ x: 0, y: 0, w: width, h: height }],
+              ...(walkOk && {
+                walk: {
+                  url: "/api/assets/nesszerra/" + row.id + "_walk",
+                  frames: [0, 1, 2, 3].map((i) => ({ x: i * frameW, y: 0, w: frameW, h: height })),
+                },
+              }),
+            });
+          }
+          const status = body.action === "approve" ? "live" : body.action === "reject" ? "rejected" : "removed";
+          return json(r, { ok: true, id: key, status });
+        }
+        return r.fulfill({ status: 200, contentType: "image/png", body: key.endsWith("_walk") ? walk : still });
+      });
+      await page.route("**/api/catalog/nesszerra", (r) => json(r, catalog));
+      await page.route("**/seed-walk", (r) => r.fulfill({ status: 200, contentType: "text/plain", body: "ok" }));
+      await page.goto(base + "/seed-walk");
+      const sent = await page.evaluate(
+        async (data) => {
+          const res = await fetch("/api/sprite/nesszerra", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(data),
+          });
+          return res.status;
+        },
+        { label: "Walker", image: b64(still), walk: b64(walk) },
+      );
+      assert.equal(sent, 201, "the viewer API accepted the sprite with its walk");
+      await visit(page, "/admin/?channel=nesszerra", "#app:not([hidden])");
+      await page.click("#tab-characters");
+      await page.waitForSelector("#sprite-pending img.sprite-walk-strip");
+      await textHas(page, "#panel-characters", /A walk shows its four frames; check each one\./);
+      await countIs(page, "#sprite-pending img.sprite-thumb", 1, "the still stays");
+      await countIs(page, "#sprite-pending canvas.sprite-walk", 1, "the animated canvas shows");
+      await countIs(page, "#sprite-pending img.sprite-walk-strip", 1, "the full strip shows");
+      await page.waitForFunction(() => {
+        const b = [...document.querySelectorAll("#sprite-pending button")].find(
+          (x) => x.textContent === "Approve with walk",
+        );
+        return b instanceof HTMLButtonElement && !b.disabled;
+      });
+      const canvas = await page
+        .locator("#sprite-pending canvas.sprite-walk")
+        .evaluate((c: HTMLCanvasElement) => ({ w: c.width, h: c.height }));
+      assert.deepEqual(canvas, { w: frameW, h: height });
+      const strip = await page.locator("#sprite-pending img.sprite-walk-strip").evaluate((img: HTMLImageElement) => ({
+        w: img.naturalWidth,
+        h: img.naturalHeight,
+        src: img.getAttribute("src"),
+      }));
+      assert.deepEqual(strip, { w: 4 * frameW, h: height, src: "/api/sprites/nesszerra/" + id + "_walk" });
+      await countIs(page, "#sprite-pending .toolbar button", 3, "three review buttons");
+      await visibleIs(page, "#sprite-pending >> text=Approve without walk", true);
+      await shot(page, "admin-walk-review-" + s.name);
+      await page.getByRole("button", { name: "Approve with walk" }).click();
+      await waitText(page, "#sprite-review-status", /approved and put on Viewer_One's fighter\./);
+      assert.deepEqual(reviewPosts.at(-1), { action: "approve", walk: true });
+      await waitText(page, "#sprite-pending", /Nothing waiting\./);
+      const listed = await page.evaluate(() => fetch("/api/catalog/nesszerra").then((r) => r.json<Loose[]>()));
+      assert.equal(listed.length, 1);
+      assert.deepEqual(listed[0].walk, {
+        url: "/api/assets/nesszerra/" + id + "_walk",
+        frames: [0, 1, 2, 3].map((i) => ({ x: i * frameW, y: 0, w: frameW, h: height })),
+      });
+    });
   // 7. Setup checklist on a bot site: live states from /api/admin, the Live tab points at the first unfinished step.
   for (const s of sizes)
     await withPage(s, async (page) => {

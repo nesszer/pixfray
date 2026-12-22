@@ -5016,6 +5016,25 @@ img.sprite-thumb {
 .sprite-preview p {
   margin: var(--space-1) 0 0;
 }
+.sprite-cell,
+.sprite-walk-cell {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+}
+.sprite-walk-cell {
+  max-width: 100%;
+}
+canvas.sprite-walk,
+img.sprite-walk-strip {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  image-rendering: pixelated;
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
 /* tap-to-select: the viewer's picture, tapped on the subject (src/sprite-maker.ts draws it and the tap mark) */
 .sprite-pick {
   display: grid;

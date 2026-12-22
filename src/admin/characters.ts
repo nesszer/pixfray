@@ -1,6 +1,7 @@
 // The Characters tab: custom character slots, viewer sprites to review, custom pets, and the upload tool.
 import { api, errorText, h, $, setStatus, dateTime, on, onSubmit, busy, button, dataTable, CHANNEL } from "../ui.ts";
 import { formatBytes, LIMITS } from "../served/atlas.ts";
+import { playWalk } from "../walk-preview.ts";
 import { admin, load } from "./state.ts";
 // Shapes of the /api/assets, /api/pets and /api/sprites bodies; each place that keeps one casts it once.
 type CustomItem = {
@@ -26,6 +27,10 @@ type Sprite = {
   displayName?: string;
   username?: string;
   ai?: boolean;
+  width: number;
+  height: number;
+  hasWalk: boolean;
+  walkOk: boolean;
   createdAt: number;
   reviewedBy?: string;
   reviewedAt?: number;
@@ -96,6 +101,35 @@ export async function loadSprites() {
       height: 64,
       loading: "lazy",
     });
+  const walkCell = (x: Sprite, onReady?: () => void) => {
+    const frameW = x.width + 64,
+      frameH = x.height,
+      canvas = h("canvas", {
+        class: "sprite-walk",
+        width: frameW,
+        height: frameH,
+        "aria-hidden": "true",
+      }),
+      note = h("span", { class: "status error small", role: "status" }),
+      strip = h("img", {
+        class: "sprite-walk-strip",
+        alt: x.label + " walk frames",
+        loading: "lazy",
+      });
+    let stop: (() => void) | null = null;
+    const fail = () => {
+      stop?.();
+      note.textContent = "Walk frames did not load";
+    };
+    strip.addEventListener("load", () => {
+      if (strip.naturalWidth !== 4 * frameW || strip.naturalHeight !== frameH) return fail();
+      stop = playWalk(canvas, strip, frameW, frameH);
+      onReady?.();
+    });
+    strip.addEventListener("error", fail);
+    strip.src = "/api/sprites/" + CHANNEL + "/" + x.id + "_walk";
+    return h("div", { class: "sprite-walk-cell" }, canvas, strip, note);
+  };
   // the login only when it isn't just the display name in other letter case
   const who = (x: Sprite) => [
     x.displayName || x.username,
@@ -109,19 +143,39 @@ export async function loadSprites() {
     pending.length
       ? dataTable(
           ["Sprite", "Name", "Viewer", "Made with", "Sent", ""],
-          pending.map((x) => [
-            thumb(x),
-            x.label,
-            who(x),
-            x.ai ? "AI redraw" : "Pixel filter",
-            dateTime(x.createdAt),
-            h(
-              "div",
-              { class: "toolbar" },
-              review(x, "approve", "Approve"),
-              review(x, "reject", "Turn down", "btn btn-small btn-danger"),
-            ),
-          ]),
+          pending.map((x) => {
+            const approveWalk = x.hasWalk
+                ? button("Approve with walk", (b) => reviewSprite(x, "approve", b, true), {
+                    class: "btn btn-small",
+                    disabled: true,
+                  })
+                : null,
+              actions = x.hasWalk
+                ? [
+                    approveWalk,
+                    button("Approve without walk", (b) => reviewSprite(x, "approve", b, false)),
+                    review(x, "reject", "Turn down", "btn btn-small btn-danger"),
+                  ]
+                : [review(x, "approve", "Approve"), review(x, "reject", "Turn down", "btn btn-small btn-danger")],
+              cell = x.hasWalk
+                ? h(
+                    "div",
+                    { class: "sprite-cell" },
+                    thumb(x),
+                    walkCell(x, () => {
+                      if (approveWalk) approveWalk.disabled = false;
+                    }),
+                  )
+                : thumb(x);
+            return [
+              cell,
+              x.label,
+              who(x),
+              x.ai ? "AI redraw" : "Pixel filter",
+              dateTime(x.createdAt),
+              h("div", { class: "toolbar" }, actions),
+            ];
+          }),
         )
       : h("p", { class: "muted small" }, "Nothing waiting."),
   );
@@ -130,7 +184,7 @@ export async function loadSprites() {
       ? dataTable(
           ["Sprite", "Name", "Viewer", "Approved by", "Approved", ""],
           live.map((x) => [
-            thumb(x),
+            x.walkOk ? h("div", { class: "sprite-cell" }, thumb(x), walkCell(x)) : thumb(x),
             x.label,
             who(x),
             x.reviewedBy,
@@ -141,10 +195,11 @@ export async function loadSprites() {
       : h("p", { class: "muted small" }, "None yet."),
   );
 }
-async function reviewSprite(x: Sprite, action: "approve" | "reject" | "remove", b: HTMLButtonElement) {
+async function reviewSprite(x: Sprite, action: "approve" | "reject" | "remove", b: HTMLButtonElement, walk?: boolean) {
   const ask = `Remove ${x.label}? ${x.displayName} goes back to the default character if they wear it.`;
   if (action === "remove" && !confirm(ask)) return;
-  const r = await busy(b, () => api("/api/sprites/" + CHANNEL + "/" + x.id, { method: "POST", body: { action } }));
+  const body = walk === undefined ? { action } : { action, walk };
+  const r = await busy(b, () => api("/api/sprites/" + CHANNEL + "/" + x.id, { method: "POST", body }));
   const done = {
     approve: x.label + " approved and put on " + x.displayName + "'s fighter.",
     reject: x.label + " turned down.",
