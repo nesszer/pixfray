@@ -5,21 +5,24 @@ commands answered by the PixFray bot. One Cloudflare Worker (`server/worker.ts`)
 channel is a SQLite Durable Object (`ChannelRoom` in `server/channel.ts`). Pages build with Vite from `src/`.
 
 IMPORTANT: Prefer retrieval-led reasoning over pre-training-led reasoning. Twitch EventSub, the `cf` deploy CLI and
-this codebase change faster than model training data. Explore the code first, then read the doc from the index below
-before relying on memory. Don't guess commands, flags or file locations: they are listed here.
+this code change faster than training data. Explore the code first, then read the doc from the index below before
+relying on memory. Don't guess commands, flags or paths: they are listed here.
 
 ## Commands
 
 | Task | Command |
 |---|---|
-| Install | `bun install` (Bun runs packages and scripts; tools need Node 22.18+) |
-| Dev server | `bun run dev`, then http://127.0.0.1:5173 (`.dev.vars` holds throwaway local values only) |
-| Before every commit | `bun run check` (format, lint, types, unit tests; the pre-commit hook adds gitleaks) |
+| Install | `bun install` (Bun runs scripts; tools need Node 22.18+) |
+| Dev server | `bun run dev`, then http://127.0.0.1:5173 (`.dev.vars`: throwaway values) |
+| Before every commit | `bun run check` (format, lint, types, unit tests). Commit hook: gitleaks, `check:fast`; push hook: unit tests |
 | Unit tests | `bun run test:unit` |
-| Smoke test | `bun run test` (needs the dev server) |
-| Everything | `bun run test:all` (unit, builds, workerd upload, browser tests, local e2e duel) |
-| Deploy to staging | `bunx cf deploy --mode test --secrets-file ~/.pixfray/secrets.test.json` |
-| Deploy to production | `bunx cf deploy --secrets-file ~/.pixfray/secrets.json` |
+| Smoke test | `bun run test` (needs dev server) |
+| Everything | `bun run test:all` (unit, builds, upload, browser, local e2e) |
+| Staging check | `bun run test:staging` (no browser, fake chat only) |
+| Production check | `bun run test:prod` (read-only) |
+| Deploy to staging | `bun run deploy:test` (guarded, keeps secrets) |
+| Deploy to production | `node scripts/deploy.ts rollout start`, then `promote` (DO class change: `deploy:prod`) |
+| Version bump | PRs add `changes/<slug>.md`; the release PR runs `bun run release:cut` |
 
 It is not wrangler: never `wrangler deploy` or `--env`.
 
@@ -27,11 +30,12 @@ It is not wrangler: never `wrangler deploy` or `--env`.
 
 - **Staging first.** Every change deploys to staging (`--mode test`) and is checked there. Production needs the
   owner's explicit go for that specific change; an earlier approval doesn't carry over.
-- **Changes land by pull request.** Push a branch and open a PR to `main`; CI and CodeRabbit review it. Fix or
-  answer every finding, then squash-merge (docs/DEVELOPMENT.md).
-- **Secrets stay out of the repo.** Deploy secrets live in `~/.pixfray/secrets.json` (production) and
-  `~/.pixfray/secrets.test.json` (the same plus `DEV_TOOLS_TOKEN`; `cf deploy` uploads every key). Never copy them into
-  `.dev.vars`, a test, a doc, a commit or command output. `.gitleaks.toml` allowlists only `.dev.vars`.
+- **Changes land by pull request.** Push a branch, open a PR to `main`; CI and a fresh reviewer agent review it.
+  Fix or answer every finding, then squash-merge (docs/DEVELOPMENT.md).
+- **Secrets stay out of the repo.** Each Worker already holds its secrets; `cf deploy` without `--secrets-file`
+  keeps them. `~/.pixfray/secrets.test.json` holds only `DEV_TOOLS_TOKEN`, read by `scripts/devtools.ts` and
+  `bun run test:staging`. Never copy a secret into `.dev.vars`, a test, a doc, a commit or command output.
+  `.gitleaks.toml` allowlists only `.dev.vars`.
 - **Cloudflare Free only:** SQLite Durable Objects, no paid products.
 - **`site.config.js` is the only place** for the owner, built-in channels, domains, Worker names and the bot account.
   Never hard-code a channel, login or domain anywhere else.
@@ -39,25 +43,25 @@ It is not wrangler: never `wrangler deploy` or `--env`.
   agent. Staging chat tests use the test site's fake chat (docs/DEVTOOLS.md); real-chat checks are typed by hand.
 - **Every behavior change gets a unit test** in `tests/*.test.ts` and a doc update: routes, rules and config in
   `docs/CONTRACTS.md`; anything a streamer sees in `docs/STREAMER_SETUP.md` or `docs/DUELS.md`.
-- **Strict TypeScript.** New code is `.ts` with `.ts` imports, and `bun run typecheck` fails a TS
-  file outside the strict programs. Each `any`, `as` or `!` says why on that line or above (docs/DEVELOPMENT.md).
-- **Browser tests run headed with GPU flags** via `launchChrome()` in `tests/chrome.ts`. Don't set `HEADLESS=1`.
+- **Strict TypeScript.** New code is `.ts` with `.ts` imports; `bun run typecheck` fails a TS file outside
+  the strict programs. Each `any`, `as` or `!` says why on that line or above (docs/DEVELOPMENT.md).
+- **Browser tests run hidden with GPU flags** via `launchChrome()` in `tests/chrome.ts`. `HEADLESS=0` shows them.
 - **Design:** read `DESIGN.md` before changing any page or the overlay. It documents the system in
   `public/dashboard.css` (tokens, classes, one gold accent, lock-on selection) and the patterns reviews keep catching.
   Claude Code loads it here: @DESIGN.md
 
 ## Where things go
 
-- **Channel setting (mods change it on the mod page):** `DEFAULT_CONFIG` in `server/model.ts`,
+- **Channel setting (on the mod page):** `DEFAULT_CONFIG` in `server/model.ts`,
   `CONFIG_CHECKS` in `server/game.ts`; a `GROUPS` field in `src/admin/rules.ts`; reads in `server/room-*.ts`, `channel.ts`;
   a test with a valid patch and an `invalid_config_<key>` rejection; `docs/CONTRACTS.md` §7.
 - **Bot chat command:** `botCommand` or `QUICK_COMMANDS` in `server/room-bot.ts`; command words and reply
-  texts in `server/replies.ts` (`BOT_WORDS`, reply builders). Mods' own text commands are
-  `server/botcommands.ts`.
-- **Who is a mod in chat:** `ev.mod`, set once in `slimEvent` (`server/eventsub.ts`) from `MOD_BADGES` in
-  `server/badges.ts`; Sentry's `badgeOf` reads the same set. Admin-page access is a separate Helix check in `server/auth.ts`.
-- **Refusing the bot as a target:** the single `BOT_TARGET_ACTIONS` check in `server/room-bot.ts`. Keep it one check;
-  the bot may become a co-op boss later.
+  texts in `server/replies.ts` (`BOT_WORDS`, reply builders). Mods' text commands: `server/botcommands.ts`.
+- **Who is a mod in chat:** `ev.mod`, set once in `slimEvent` (`server/eventsub.ts`) from `MOD_BADGES`
+  (`server/badges.ts`; Sentry reads it too). Don't read badges anywhere else.
+  Admin-page access is a separate Helix check in `server/auth.ts`.
+- **Refusing the bot as a target:** the single `BOT_TARGET_ACTIONS` check in `server/room-bot.ts`. Keep it one check
+  (a future co-op boss).
 
 ## Known failure patterns
 
@@ -66,16 +70,16 @@ Each one has happened here. Check for it by name before calling work done.
 1. **Lead-mod blind spot:** Twitch gives a lead moderator only the `lead_moderator` badge, not `moderator`.
    Mod checks go through `MOD_BADGES`.
 2. **Prod first:** deploying to production before staging, or on a stale approval.
-3. **Guessed deploy:** `wrangler`, `--env staging` or a made-up secrets path instead of the commands above.
+3. **Guessed deploy:** `wrangler`, `--env staging` or a made-up secrets path, not the commands above.
 4. **Domain leak:** a production deploy claiming a custom domain that another Worker serves. `channelDomains` stays
    empty unless the owner says otherwise.
 5. **Expired session read as a broken deploy:** the `__Host-mini_session` cookie lasts 30 days, so a 401 from
    `/api/admin` after a deploy usually means sign in again.
 6. **Duplicate chat line:** Twitch drops a message identical to the same user's previous one within 30 s (a trailing
-   space doesn't make it different). Live tests vary their lines.
+   space doesn't count). Vary test lines.
 7. **Hidden chat tab:** Twitch chat ignores input in a background tab, and Playwright's `connectOverCDP` lands in an
    ad iframe on popout chat. Drive chat with raw CDP plus `Emulation.setFocusEmulationEnabled`.
-8. **Winner banner:** the overlay shows no winner banner; the bot names the winner in chat.
+8. **Winner banner:** the overlay has none; the bot names the winner in chat.
 
 ## Docs index
 
@@ -102,6 +106,6 @@ Each one has happened here. Check for it by name before calling work done.
 
 ## Changing this file
 
-Add a rule when an agent repeats a mistake or a review catches what it should have known. Put it in
+Add a rule when an agent repeats a mistake or a review catches a known gap. Put it in
 the narrowest place that enforces it: a test or code check first, this file for judgment. Name new failure
 patterns in the list above. Keep this file under 8 KB and the index pointing at real files.

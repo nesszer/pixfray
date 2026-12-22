@@ -5,7 +5,7 @@
 | Page | What it is |
 |---|---|
 | `/` | What PixFray is, with a duel playing. A returning viewer gets a "Back to <channel>" button. |
-| `/?channel=<login>` | That channel's fighter page. A signed-in viewer can turn a picture into their own sprite under **Your own sprite** (an optional AI redraw first). It joins their character list once a mod approves it. Fighters are saved per channel: with none saved here, the page offers the look the viewer saved on another channel. Signed out, the page says the fighter shown is a starting one, and edits made before signing in come back after it. When a save reaches the server but the page can't read the answer, it says the profile may have saved and to reload the page to check, instead of "Not saved". Punctuation after the login (`?channel=miolafff,`, as a chat app may add to a link) is dropped. |
+| `/?channel=<login>` | That channel's fighter page. A signed-in viewer can turn a picture into their own sprite under **Your own sprite** (an optional AI redraw first). After picking a picture they can tap the subject to cut it out (or press **Pick the subject** for the middle); the tap tool loads only on the first tap, downloading about 9 MB, and **Clear tap** returns to the automatic cutout. It joins their character list once a mod approves it. Fighters are saved per channel: with none saved here, the page offers the look the viewer saved on another channel. Signed out, the page says the fighter shown is a starting one, and edits made before signing in come back after it. When a save reaches the server but the page can't read the answer, it says the profile may have saved and to reload the page to check, instead of "Not saved". Punctuation after the login (`?channel=miolafff,`, as a chat app may add to a link) is dropped. |
 | `/play/` | Picks the channel. |
 | `/changelog/` | What changed for players and streamers in each PixFray version, newest first. The subtitle names the version in `package.json`, which is what production runs; code-only releases are in `CHANGELOG.md`. |
 | `/intro/` | Redirects to `/`. |
@@ -21,13 +21,13 @@ The overlay link is `/overlay.html?channel=<login>` plus any of these:
 | Option | What it does |
 |---|---|
 | `channel` | The channel to show. Without it, the overlay shows `defaultChannel` from `site.config.js`. |
-| `size=24..96` | Fighter size in pixels (clamped; default 60). |
-| `cap=1..100` | At most this many fighters (whole numbers; anything else means no limit of its own). With `arena=1`, the lower of this and the channel's on-stream limit applies. |
+| `size=24..96` | Fighter size in pixels (clamped; default 60). A smaller size fits more fighters side by side (see `cap`). |
+| `cap=1..100` | At most this many fighters (whole numbers; anything else means no limit of its own). With `arena=1`, the lower of this and the channel's on-stream limit applies. The stage also holds at most what fits its width side by side, about width / (0.75 × size): 42 at 1920 px and size 60, 26 at size 96. A new fighter walks on at the most open spot, and fighters that stand inside each other in the same lane step apart. A walker close behind a neighbour walking the same way follows it, and turns around only for one coming its way or standing still, so nobody stands stuck between neighbours on a full stage. |
 | `arena=1` | Show duels. |
 | `announce=off\|top\|bottom` | Where the duel banner shows. `off`, the default, shows none. The channel setting in the mod controls overrides it. |
-| `sound=1` | Quiet synthesized duel sounds. |
-| `bubbles=0` | No speech bubbles (chat messages or win taunts). Duels still show. |
-| `fx=off` | No hit glow, sparks, shake or knockout push-in. A crit or knockout shakes only the struck fighter, never the whole overlay. |
+| `sound=1` | Quiet synthesized duel sounds. The **Duel sounds** switch on the mod page's Stream setup tab (and its Rules tab) turns the same sounds on for the channel without changing the link: either one on plays them, and a link with `sound=1` keeps playing them whatever the switch says, so copy the link again to drop it. Open overlays with `arena=1` pick the switch up within seconds; without it the link alone decides. |
+| `bubbles=0` | No speech bubbles (chat messages or win taunts). Duels still show. The **Chat bubbles over fighters** switch on the mod page's Stream setup tab (and its Rules tab) does the same without changing the link; either one off hides bubbles, and open overlays with `arena=1` (the copied link always has it) follow the switch within seconds. Without `arena=1` the overlay gets no channel settings, so only the link decides. |
+| `fx=off` | No hit glow, sparks, shake, knockout push-in or strike afterimages. A crit or knockout shakes only the struck fighter, never the whole overlay. The **Hit effects** switch on the mod page's Stream setup tab (and its Rules tab) does the same without changing the link; either one off stops drawing new effects, and open overlays with `arena=1` (the copied link always has it) follow the switch within seconds. Without `arena=1` the overlay gets no channel settings, so only the link decides. |
 | `demo=1` | A preview with fake chatters. |
 | `debug=1` | Debug readout. |
 

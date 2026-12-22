@@ -1,11 +1,15 @@
 // Where fighters walk: duelists to their meeting point, everyone else along their lane and clear of running duels.
 import type { ArenaDuel } from "./parse.ts";
-import { DUEL_GROW, findPlayer, meetPoints, openDuels, players, size, width } from "./overlay-stage.ts";
+import { DUEL_GROW, duelFor, findPlayer, meetPoints, openDuels, players, size, width } from "./overlay-stage.ts";
 import type { Player } from "./overlay-stage.ts";
 import { placeMeet } from "./overlay-duels.ts";
+import { keepOnStage, walkStep } from "./crowd.ts";
 
 export const LABEL_ROW = 20; // nameplate line height; fighters whose lanes differ by this much pass each other
 type Zone = { x: number; gap: number; label: number };
+
+// Whether a fighter walks its lane this frame (moveFighter's free branch): not knocked out, held or in a duel.
+const walksFree = (q: Player, clock: number) => !(q.koUntil > clock) && !(q.holdUntil > clock) && !duelFor(q);
 
 // Ground taken by running duels: where the two fighters stand, plus room for their nameplates (fixed 20px text, often
 // wider than the sprite). labelWidth is measured when the nameplate is drawn (last frame).
@@ -41,23 +45,9 @@ export function moveFighter(p: Player, duel: ArenaDuel | null, clock: number, dt
   } else if (duel?.status === "pending" && opponent) {
     p.direction = opponent.x >= p.x ? 1 : -1;
   } else if (!ko && !(p.holdUntil > clock)) {
-    // Personal space: a walker about to run into a neighbour's nameplate turns around (at most every 1.5 s, so a dense
-    // crowd doesn't jitter). Fighters in different lanes have nameplates at different heights and pass.
-    if (clock - (p.turnedAt || 0) > 1500) {
-      for (const q of players.values()) {
-        if (q === p || q.koUntil > clock || Math.abs(q.lane - p.lane) >= LABEL_ROW) continue;
-        const dx = q.x - p.x;
-        if (
-          Math.sign(dx) === p.direction &&
-          Math.abs(dx) < ((p.labelWidth || size) + (q.labelWidth || size)) / 2 + 12
-        ) {
-          p.direction = -p.direction;
-          p.turnedAt = clock;
-          break;
-        }
-      }
-    }
-    p.x += p.speed * p.direction * dt;
+    // Personal space: a walker about to run into a neighbour (its nameplate, a knocked-out body, a duelist) turns
+    // around (crowd.ts walkStep). Fighters in different lanes have nameplates at different heights and pass.
+    walkStep(p, players.values(), clock, dt, size, LABEL_ROW, (q) => walksFree(q, clock));
     moving = true;
   }
   const left = Math.min(size / 2, width / 2),
@@ -77,14 +67,7 @@ export function moveFighter(p: Player, duel: ArenaDuel | null, clock: number, dt
       moving = true;
     }
   }
-  if (p.x < left) {
-    p.x = left;
-    p.direction = 1;
-  }
-  if (p.x > right) {
-    p.x = right;
-    p.direction = -1;
-  }
+  keepOnStage(p, left, right);
   p.vy += 750 * dt;
   p.y += p.vy * dt;
   if (p.y >= 0) {

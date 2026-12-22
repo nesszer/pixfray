@@ -14,21 +14,20 @@ import {
 } from "./text.ts";
 import { COSMETIC_FIELDS, isObject, LOOK_STRINGS, parseLook, warnOnce } from "./parse.ts";
 import type { ArenaProfile, ArenaSnapshot, LooksMessage } from "./parse.ts";
+import { OVERLAY_SWITCHES, switchOn } from "./switches.ts";
+import { clearBubble, hideBubbles } from "./overlay-bubbles.ts";
 import {
   ANNOUNCE,
   arena,
   arenaDemo,
   arenaEnabled,
-  bubblesOn,
   channel,
   debug,
   demo,
   droppedAt,
-  dropPlayer,
   duelFor,
   findPlayer,
   inReplay,
-  isFighter,
   meetPoints,
   openDuels,
   persist,
@@ -37,7 +36,11 @@ import {
   replays,
   settings,
   spawn,
+  stageCap,
   status,
+  switches,
+  switchParams,
+  trimToCap,
   urlCap,
 } from "./overlay-stage.ts";
 import type { Player } from "./overlay-stage.ts";
@@ -54,7 +57,7 @@ export function updateStatus(detail = "") {
     status.hidden = true;
     return;
   }
-  const chatStatus = `${channel} · ${arena.connection} · ${players.size}/${arena.cap} characters`;
+  const chatStatus = `${channel} · ${arena.connection} · ${players.size}/${stageCap()} characters`;
   const chatOnline = arenaDemo || (arena.chat?.connected === true && ["connected", "live"].includes(arena.transport));
   const chatAge =
     Number(arena.chat?.lastSeen) > 0
@@ -182,7 +185,7 @@ function applyArenaProfile(p: Player) {
     (!missingAvatars.has(avatar) || Date.now() - lastCatalogFetch > 30_000) &&
     missingAvatars.add(avatar)
   )
-    void loadArenaCatalog().then(() => {
+    void loadArenaCatalog(true).then(() => {
       for (const q of players.values()) applyArenaProfile(q);
     });
   p.defaultAbility = String(profile.defaultAbility || "").slice(0, 20);
@@ -201,12 +204,13 @@ export function acceptArenaSnapshot(snapshot: ArenaSnapshot, metadata: { revisio
   arena.chat = snapshot.chat || null;
   if (snapshot.config) arena.config = snapshot.config;
   if (ANNOUNCE.includes(arena.config.announce)) arena.announce = arena.config.announce;
+  // Overlay switches: each link value settles against the channel setting, so a snapshot never fights the link (switches.ts).
+  for (const s of OVERLAY_SWITCHES) switches[s.key] = switchOn(switchParams[s.key], arena.config[s.key], s);
+  hideBubbles(switches.overlayBubbles, players.values()); // gone now, not after its 4 s
   const wanted = effectiveCap(urlCap, arena.config.maxOnStream); // the lower of the link's ?cap= and the channel setting
   if (wanted !== arena.cap) {
     arena.cap = wanted;
-    // A lower limit sends the longest-quiet chatters off first; fighters (open duel or replay) stay.
-    const quiet = [...players.values()].filter((p) => !isFighter(p)).sort((a, b) => a.lastSeen - b.lastSeen);
-    while (players.size > arena.cap && quiet.length) dropPlayer(quiet.shift()!); // the loop checks quiet.length
+    trimToCap(); // a lower limit sends the longest-quiet chatters off first; fighters (open duel or replay) stay
   }
   if (snapshot.build) {
     if (!build.first) build.first = build.last = snapshot.build;
@@ -255,10 +259,12 @@ export function acceptArenaSnapshot(snapshot: ArenaSnapshot, metadata: { revisio
   }
   candidates.sort((a, b) => b.seen - a.seen);
   for (const { userId, profile, key } of candidates) {
-    if (players.size >= arena.cap) break;
+    if (players.size >= stageCap()) break;
     droppedAt.delete(userId);
     const label = clipName(profile.displayName || key);
-    spawn(key, { userId, fromArena: true, label, chatLabel: label, lastSeen: activity(profile) });
+    const p = spawn(key, { userId, fromArena: true, label, chatLabel: label, lastSeen: activity(profile) });
+    // the chosen character now, so the next random pick in this batch sees it instead of the placeholder
+    if (p) applyArenaProfile(p);
   }
   const now = Date.now();
   for (const p of players.values()) {
@@ -327,7 +333,7 @@ export function onMessage(message: { [K in keyof ChatMessage]?: ChatMessage[K] |
   const ranked = Boolean(p.arenaProfile?.registered);
   p.lastSeen = now;
   p.messageId = message.id || "";
-  p.text = bubblesOn ? truncateText(message.text || "", 72) : "";
+  p.text = switches.overlayBubbles ? truncateText(message.text || "", 72) : "";
   p.bubbleUntil = now + 4000;
   const command = parseCommand(message.text || "");
   if (command?.type === "jump") {
@@ -355,11 +361,7 @@ function onModeration(event: ModerationEvent) {
   if (event.type === "clear") {
     for (const [key, p] of players) if (!p.fromArena) players.delete(key);
   } else if (event.type === "delete") {
-    for (const p of players.values())
-      if (p.messageId === event.messageId) {
-        p.text = "";
-        p.bubbleUntil = 0;
-      }
+    for (const p of players.values()) if (p.messageId === event.messageId) clearBubble(p);
   } else {
     for (const [key, p] of players)
       if (

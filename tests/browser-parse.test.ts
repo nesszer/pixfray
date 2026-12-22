@@ -38,6 +38,8 @@ import {
   parseLooksMessage,
   resetWarnings,
 } from "../src/served/parse.ts";
+import { duelInactivityMs } from "../server/model.ts";
+import { OVERLAY_SWITCHES } from "../src/served/switches.ts";
 
 test.beforeEach(() => resetWarnings());
 
@@ -93,6 +95,8 @@ test("overlay looks, players, duels and snapshots: typed fields checked, extra f
   fits(parseArenaDuel, DUEL);
   const snapshot = { revision: 4, paused: false, chat: null, build: "abc", players: [], duels: [], events: [] };
   assert.equal(parseArenaSnapshot(snapshot).value, snapshot, "a snapshot that fits passes as itself");
+  const off = { revision: 5, config: { maxHp: 100, overlayBubbles: false } };
+  assert.deepEqual(parseArenaSnapshot(off).value?.config, { maxHp: 100, overlayBubbles: false }, "the bubbles switch");
 });
 
 test("overlay looks push, saved chat looks and demo messages", () => {
@@ -266,4 +270,43 @@ test("mod page: the admin answer and live snapshots", () => {
     ok: false,
     error: "snapshot.type has the wrong type",
   });
+});
+
+// The parsers list no switch key by hand (src/served/switches.ts); this is what a new entry gets checked against.
+test("every overlay switch key is a boolean or absent on the overlay, mod page and snapshot parsers", () => {
+  for (const s of OVERLAY_SWITCHES) {
+    assert.deepEqual(
+      parseArenaSnapshot({ revision: 5, config: { [s.key]: "off" } }),
+      { ok: false, error: "a snapshot field has the wrong type" },
+      s.key + " as text on the overlay",
+    );
+    fits(parseArenaSnapshot, { revision: 5, config: { [s.key]: false } });
+    const config = { ...CONFIG, [s.key]: "off" };
+    assert.deepEqual(
+      parseAdmin({ ...ADMIN, config }),
+      { ok: false, error: "admin.config has the wrong type" },
+      s.key + " as text on the mod page",
+    );
+    fits(parseAdmin, { ...ADMIN, config: { ...CONFIG, [s.key]: false } });
+    fits(parseAdminSnapshot, {
+      ...ROOM,
+      type: "snapshot",
+      revision: 2,
+      duels: [],
+      events: [],
+      config: { ...CONFIG, [s.key]: false },
+    });
+  }
+});
+
+test("mod page: an active duel's countdown uses the idle timeout it started with, as the room's alarm does", () => {
+  const old = { ...MOD_DUEL, id: "old", status: "active", startedAt: 1, lastActionAt: 1 };
+  const started = { ...old, id: "d", rules: { inactivityMs: 45000 } };
+  const read = parseAdmin({ ...ADMIN, duels: [started, old] });
+  assert.ok(read.ok);
+  const [own, saved] = read.value.duels;
+  assert.ok(own && saved);
+  // the mod changed the channel's timeout to 30 s mid-fight: the duel still runs on its 45 s, like the alarm
+  assert.equal(duelInactivityMs(read.value.config, own), 45000);
+  assert.equal(duelInactivityMs(read.value.config, saved), 30000, "a duel saved without rules: the config");
 });

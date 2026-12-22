@@ -1,5 +1,6 @@
 # yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
-# CodeRabbit reviews every pull request to main (free for public repositories). The repo rules it reviews against
+# Unused: the nesszer org's CodeRabbit subscription is cancelled, and a fresh reviewer agent reviews PRs instead
+# (docs/DEVELOPMENT.md "Pull requests and review"). Kept in case CodeRabbit comes back. The repo rules it reviews against
 # are AGENTS.md and DESIGN.md; CI (.github/workflows/ci.yml) already runs format, lint, types, tests and gitleaks,
 # so the review is for what those can't see.
 language: en-US
@@ -44,8 +45,8 @@ reviews:
         only. Flag every any, as cast or ! assertion without a reason in a comment on that line or the line above.
     - path: "tests/**"
       instructions: >-
-        node:test unit tests. Browser tests must use launchChrome() from tests/chrome.ts (headed, GPU flags),
-        never HEADLESS=1. Tests must not need real secrets or post in real Twitch chat.
+        node:test unit tests. Browser tests must use launchChrome() from tests/chrome.ts (headless by default, GPU
+        flags; HEADLESS=0 shows windows). Tests must not need real secrets or post in real Twitch chat.
     - path: ".github/workflows/**"
       instructions: >-
         Workflow inputs reach shell only through env, never ${{ }} inside run. CI must never see repository

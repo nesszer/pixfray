@@ -1,17 +1,85 @@
-// launchChrome refuses HEADLESS before it starts Chrome (AGENTS.md: browser tests run headed).
-import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { leftoverPort, modeFlags, removeLeftovers } from "./chrome.ts";
 
-test("HEADLESS is refused before Chrome starts", async () => {
-  // CHROME_PATH is read when chrome.ts loads; a binary that exits at once keeps the run cheap if the guard is missing
-  process.env.CHROME_PATH = "/usr/bin/false";
-  process.env.HEADLESS = "1";
-  try {
-    const { launchChrome } = await import("./chrome.ts");
-    await assert.rejects(launchChrome(), {
-      message: "HEADLESS is not supported: browser tests run headed with GPU flags (AGENTS.md)",
-    });
-  } finally {
-    delete process.env.HEADLESS;
+const DAY = 86_400_000;
+
+function listen() {
+  return new Promise<net.Server>((resolve) => {
+    const server = net.createServer();
+    server.once("listening", () => resolve(server));
+    server.listen(0, "127.0.0.1");
+  });
+}
+
+function close(server: net.Server) {
+  return new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
+}
+
+test("Chrome is hidden unless HEADLESS=0", () => {
+  for (const value of [undefined, "", "1"]) assert.deepEqual(modeFlags(value), ["--headless=new"]);
+  assert.deepEqual(modeFlags("0"), []);
+});
+
+test("a leftover is an exact profile name older than a day", () => {
+  const now = Date.now();
+  const old = now - 2 * DAY;
+  assert.equal(leftoverPort("pixfray-test-chrome-49235", old, now), 49235);
+  assert.equal(leftoverPort("pixfray-test-chrome-49235", now - 3_600_000, now), null);
+  for (const name of [
+    "pixfray-test-chrome-",
+    "pixfray-test-chrome-49235-old",
+    "x-pixfray-test-chrome-49235",
+    "pixfray-test-chrome-99999",
+    "pixfray-other-49235",
+  ])
+    assert.equal(leftoverPort(name, old, now), null, name);
+});
+
+test("cleanup removes old folders nothing listens on, and keeps the rest", async (t) => {
+  const live = await listen();
+  const stale = await listen();
+  const fresh = await listen();
+  const file = await listen();
+  // as: a listening TCP server's address is an AddressInfo
+  const port = (server: net.Server) => (server.address() as net.AddressInfo).port;
+  const ports = { live: port(live), stale: port(stale), fresh: port(fresh), file: port(file) };
+  await close(stale);
+  await close(fresh);
+  await close(file);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pf-profiles-"));
+  t.after(async () => {
+    await close(live);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const then = new Date(Date.now() - 2 * DAY);
+  const folders = [
+    "pixfray-test-chrome-" + ports.live,
+    "pixfray-test-chrome-" + ports.stale,
+    "pixfray-test-chrome-" + ports.fresh,
+    "pixfray-test-chrome-" + ports.stale + "-old",
+  ];
+  for (const name of folders) {
+    fs.mkdirSync(path.join(dir, name));
+    fs.writeFileSync(path.join(dir, name, "Local State"), "{}");
   }
+  fs.writeFileSync(path.join(dir, "pixfray-test-chrome-" + ports.file), "not a folder");
+  // every entry except the fresh folder is two days old
+  for (const name of folders.filter((n) => n !== "pixfray-test-chrome-" + ports.fresh))
+    fs.utimesSync(path.join(dir, name), then, then);
+  fs.utimesSync(path.join(dir, "pixfray-test-chrome-" + ports.file), then, then);
+  await removeLeftovers(dir);
+  assert.deepEqual(
+    fs.readdirSync(dir).toSorted(),
+    [
+      "pixfray-test-chrome-" + ports.live,
+      "pixfray-test-chrome-" + ports.fresh,
+      "pixfray-test-chrome-" + ports.stale + "-old",
+      "pixfray-test-chrome-" + ports.file,
+    ].toSorted(),
+  );
 });

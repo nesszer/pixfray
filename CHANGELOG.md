@@ -11,17 +11,352 @@ Rules (checked by `tests/changelog.test.ts`):
 - Versions are semver below 1.0: a minor bump for new things players or streamers can see, a patch bump for fixes
   and behind-the-scenes work.
   0.1.0 to 0.7.1 were cut after the fact from git history.
+- A pull request doesn't edit this file's headings: it adds a fragment in `changes/` (`changes/README.md`), and
+  every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
+  (docs/LIVE_FIX.md "Versions").
 
-## 0.18.1 - 2026-12-15
+## 0.23.0 - 2026-12-22
 
-Fixes from the agent-safety audit: money can't go negative, and the test tooling stops misleading agents.
+A scored picture set for the automatic sprite cutout, so a change to it can't make cutouts worse unnoticed.
 
-- `!give` re-reads the receiver inside the transaction and answers `target_not_found` if they were removed during the Helix lookup, so the giver keeps the dollars (`server/room-economy.ts`).
-- `profiles` gets triggers that abort any write leaving `dollars` or `style_dollars` negative; the room clamps old negative rows once on start (`server/channel.ts`).
-- `alarm()` runs each step (advance, expired challenges, results, reminder) in its own guard and logs which one failed.
-- `openLootDrop` takes a clock and opens the window when it is called; one `CHAT_BOTS` list in `server/chat-bots.ts` (the overlay keeps a copy in `src/served/chat-bots.ts`, checked equal by a test); one `MOD_BADGES` in `server/badges.ts`; EventSub dedupe uses `EVENTSUB_DEDUPE_MS`.
-- The worker hands its error log to `waitUntil` instead of awaiting it.
-- Tooling: `scripts/doctor.ts` runs first in `check` and `test:unit`; `test:all` stops the whole dev-server process group and names a missing `.dev.vars`; `HEADLESS` is refused by `launchChrome()`; `bun.lock` installs from registry.npmjs.org; `@cloudflare/vite-plugin` is pinned exactly.
+- `tests/fixtures/cutout/`: 26 public-domain and CC0 pictures (busts, full-body people, animals, drawings,
+  landscapes, flat backgrounds) with truth masks from alpha cutouts, built by `scripts/cutout-set.ts`.
+- `scripts/sprite-score.ts` (`bun run score:cutout`): per-picture IoU and keep-whole decisions, the means,
+  `--sheet` contact sheet, `--write-baseline`.
+- `tests/cutout-score.test.ts`: pins the baseline (mean IoU 0.453, subject pictures 0.452, 16/26 keep-whole
+  decisions right).
+- `scripts/lib/png-io.ts`: decodes 8-bit grey and grey+alpha PNGs; `encodePngRgb` writes filtered RGB PNGs.
+
+Follow-ups to the test site's devtools sprite seed (`/api/devtools/:channel/sprite`).
+
+- `server/worker.ts`: a DELETE body over 1 KB now gets 413 `body_too_large` ("Send only {login}: the body is larger
+  than 1 KB") instead of the POST's "The sprite is larger than 64 KB".
+- `tests/channel.test.ts`: a seed at the channel's 300-approved cap is refused with 409 `live_limit` and leaves no
+  row behind.
+
+Viewers can tap the subject of their picture to cut out their fighter sprite on the fighter page.
+
+- `src/sprite-maker.ts`, `src/tap-worker.ts`: the source picture is shown on a canvas once loaded; a tap (or
+  **Pick the subject** for the picture's center) marks the point and a module Web Worker runs MediaPipe's Interactive
+  Segmenter (MagicTouch) on the GPU when available, else the CPU, returning a per-pixel confidence mask. A second tap
+  replaces the first; **Clear tap**, a new file, unticking **Remove the background**, or an AI redraw goes back to
+  the automatic cutout. A failed load shows "The tap tool could not load. Your picture uses the automatic cutout."
+  and keeps the automatic cutout.
+- `src/spritify.ts`, `src/sprite-worker.ts`: `removeBackground(img, tap?)` / `spritify({tap})` cut with the raw
+  model mask (`TAP_CUT` 0.5), the variant that scored higher (subject mean IoU 0.934 against 0.922 fused); the fused
+  hint path in `src/autosprite.ts` is removed as dead code.
+- `src/tap-files.ts`, `vite.config.ts`: `@mediapipe/tasks-vision` 0.10.35 is pinned; the tap worker is its own
+  chunk and the wasm files are copied from node_modules into `/assets/build/mediapipe-0.10.35/` at build time (not
+  checked in). Nothing is requested until the first tap; the 6.2 MB model comes from storage.googleapis.com and is
+  checked by size and SHA-256.
+- `server/security.ts`, `public/_headers`: `WORKER_CSP` on `/assets/build/*` allows `'wasm-unsafe-eval'` and
+  `https://storage.googleapis.com` for the tap worker; pages keep `PAGE_CSP` without either.
+- `scripts/sprite-score-tap.ts`, `tests/fixtures/cutout/tap-scores.json`: scores only the raw mask that ships, and
+  records `ships: {mask:"raw", cut:0.5}`.
+- `tests/spritify.test.ts`, `tests/security.test.ts`, `tests/cutout-score.test.ts`, `tests/ui.ts`,
+  `tests/csp-helper.ts`: unit and browser coverage (no tap-tool request before the first tap, tap changes the sprite
+  and loads wasm, clear returns to automatic, failed model falls back with the message, long tasks <= 200 ms).
+- Docs: `docs/STREAMER_SETUP.md`, `docs/PAGES.md`, `docs/CONTRACTS.md`, `docs/ASSET_LICENSES.md`,
+  `docs/DEVELOPMENT.md`.
+
+## 0.22.0 - 2026-12-21
+
+The bot's command names match what the site advertises, with old names kept as hints or retirement notices.
+
+- `server/replies.ts`, `server/room-bot.ts`: `!new` replaces `!changelog` (legacy hint "!changelog is now !new. "); `!top` moves to the legacy hints ("Use !ranks instead of !top. ") and still runs `!ranks` once.
+- `!pet`, `!stats`, `!look` and `!elo` are retired: they answer one notice line ("!elo is retired. Use !ranks for the leaderboard.", "!<word> is retired. See your fighter on <link>") with no old output, with or without a target. Pets, boosts, Elo, upgrades and the fighter page are unchanged.
+- Legacy words keep their existing custom-command precedence and stay reserved; retired names stay free, and existing custom rows with those names still win. Retired notices share the ordinary reply cap and obey bot-off and subscription checks.
+- `server/room-routes.ts`: fake chat drops the `!pet` quick path and gives the same hints and notices.
+- `!daily` replaces `!checkin` in chat and current setup instructions. Rewards still count once per live stream, not per calendar day; points, streaks and offline test mode are unchanged.
+- `!checkin` executes the same action once and prefixes the normal reply with "!checkin is now !daily."; links stay last.
+- Existing saved custom `!checkin` commands keep precedence. Both daily words are reserved against new custom commands.
+- Test-site fake chat accepts both daily words and keeps the reward JSON fields.
+- Help, reminders, pages and docs advertise only current commands.
+
+## 0.21.1 - 2026-12-21
+
+The test site's dev token no longer acts as the owner on `/api/sentry/*`: nothing sends it there, so it now gets
+401 like any signed-out caller. On `/api/assets/*` its writes go through `DEV_TOKEN_ALLOWED` like `/api/dev` and
+`/api/admin`: `POST` and `DELETE` (the bulk uploads in tests/upload-workerd.ts) still work, any other method gets
+403 `dev_token_not_allowed`, and reads are unchanged.
+
+The test site can give a devtools bot a real approved viewer sprite, so visual tests cover the viewer sprite path now
+that the dev token can't upload or approve one on `/api/sprite` and `/api/sprites`.
+
+- `server/worker.ts`: `POST /api/devtools/:channel/sprite` `{login, label, image}` and `DELETE` `{login}`, dev token
+  only, for `testbot_a` to `testbot_d` only.
+- `server/sprites.ts`: `seedDevSprite` checks the PNG as a viewer's send (`validateSprite`) and approves it with
+  `reviewSprite`; `removeDevSprites` removes a bot's sprites as a mod's remove does.
+- `server/room-routes.ts`: the room's `/dev-sprite` routes, which exist only with `DEV_TOOLS_TOKEN`.
+- `scripts/devtools.ts`: `sprite <bot> <file.png> [label]`, `sprite <bot> remove`; `clean` removes the bots' sprites.
+- `tests/channel.test.ts`, `tests/worker.test.ts`: a valid seed, bad PNGs and non-bots refused, refused without the
+  token and off the test site, removal.
+- `docs/DEVTOOLS.md`, `docs/CONTRACTS.md`: the route and the command.
+
+The nesszer org's CodeRabbit subscription is cancelled, so a fresh reviewer agent (one that didn't write the change)
+now reviews each pull request alongside CI. Findings still get fixed or answered before squash-merge.
+
+- `AGENTS.md`, `docs/DEVELOPMENT.md`: the PR review step names the reviewer agent instead of CodeRabbit.
+- `.coderabbit.yaml`: kept, marked unused.
+
+The admin-page browser test expects six rule groups on the Rules tab: the Overlay group (the overlay switches, added
+in 0.19.0) always shows.
+
+- `tests/ui.ts`: the visible group count is 6.
+
+## 0.21.0 - 2026-12-20
+
+The test site's dev token no longer acts as the owner on every route. It is the owner only on `/api/dev/*`,
+`/api/admin/*`, `/api/sentry/*` and `/api/assets/*`; elsewhere it signs nobody in, so it can't upload or approve a
+viewer sprite, save a profile or buy.
+
+- `server/worker.ts`: `DEV_OWNER_PATHS` limits where the token's owner identity applies.
+- `tests/worker.test.ts`: the token gets 401 on `/api/sprite`, `/api/sprites`, `/api/profile` and `/api/shop`, and
+  still works on `/api/admin` and `/api/dev`.
+- `docs/DEVTOOLS.md`, `docs/CONTRACTS.md`: the routes the token reaches.
+
+`bun run test:all` passes on macOS again and leaves no dev server behind.
+
+- `tests/smoke.ts`: the demo overlay at 1920 px and size 64 shows `8/40`, the stage-width cap (1920 / (0.75 × 64)),
+  not the link's `cap=50`.
+- `tests/e2e-local.ts`: a command's outcome is read from the owner's `/api/admin` (never cached) instead of
+  `/api/state`, which the colo keeps 2 s (local `cf dev` too), so a read right after the webhook could be the copy from
+  before it and report `no_effect` or a missing `challenge_created`.
+- `scripts/test-all.ts`: outside Windows the dev server runs in its own process group and the whole group is ended
+  (before, only the shell was, so `cf dev` and its workerd kept port 5199); Ctrl-C and SIGTERM end it too.
+
+Single-frame sprites (every approved viewer sprite) now move on stream instead of standing still: a walk bob and
+squash, an idle breath, a lean and white flash on a strike, a tilt back on a hit, and afterimages behind a heavy
+strike when `fx` is on. The overlay computes each pose from its own clock; nothing new is stored, fetched or run on
+the Worker.
+
+- `src/served/overlay-motion.ts`: `singlePose`, a pure pose for single-frame sprites on whole pixels and whole
+  degrees, and the fixed `FLASH_FILTER` set so the tinted-frame cache stays bounded.
+- `src/served/overlay-draw.ts`: `drawFighter` draws single-frame sprites with the pose and the afterimages;
+  multi-frame characters draw as before.
+
+## 0.20.0 - 2026-12-20
+
+Two more overlay switches beside chat bubbles, so a streamer turns hit effects and duel sounds on the website instead
+of in the OBS link: **Hit effects** (`fx=off`) and **Duel sounds** (`sound=1`), both on the "Add the overlay to OBS"
+step of the Stream setup tab and on the Rules tab. Open overlays follow them from their next snapshot, with no new
+link. Duel sounds is the first opt-in switch: a link that already has `sound=1` keeps its sounds even after the switch
+is turned off, and turning the switch on plays them for a link that never mentioned sound.
+
+- `src/served/switches.ts`: `overlayFx` and `overlaySound` entries, and each entry now carries its own `defaultOn`
+  plus the link value that settles it, so `switchOn` covers both directions (either source off hides bubbles and
+  effects; either source on plays sounds). `settingOn` is how a mod page reads an unset switch, so both tabs show the
+  same state the overlay renders.
+- `overlayFx` (default true) and `overlaySound` (default false) channel settings in `server/model.ts` and
+  `server/game.ts`.
+- `src/served/overlay-stage.ts`: the link's `fx` and `sound` values join the `switches` record instead of their own
+  constants; `src/served/overlay-fx.ts` and `overlay.ts` read `switches.overlayFx` and `switches.overlaySound`, so
+  turning effects off stops drawing new glows, sparks, shakes and push-ins and turning sounds off starts no new blip.
+
+## 0.19.0 - 2026-12-20
+
+Overlay switches: overlay features a streamer turns on or off on the website instead of in the OBS link, so the link
+stays short. The first one is chat bubbles (chat messages and win taunts over fighters), until now only `bubbles=0`
+in the link. The switch sits in the "Add the overlay to OBS" step of the Stream setup tab, and mods get the same
+setting on the Rules tab. Open overlays follow it from their next snapshot, with no new link; an existing link with
+`bubbles=0` keeps bubbles hidden.
+
+- `src/served/switches.ts`: `OVERLAY_SWITCHES`, the one list the overlay, both mod-page tabs and the page parsers
+  (`src/parse.ts`, `src/served/parse.ts`) read, and `switchOn` (either the link or the channel setting off wins).
+  A new switch is one entry there plus its `DEFAULT_CONFIG` and `CONFIG_CHECKS` lines (typecheck fails if either is
+  missing or extra); then the code that acts on it, its row in `docs/CONTRACTS.md` §7 and its line in `tests/ui.ts`.
+- `overlayBubbles` channel setting (default true) in `server/model.ts` and `server/game.ts`.
+- `src/served/overlay-stage.ts`, `overlay-sync.ts`, `overlay-duels.ts`: a live `switches` value updated from each
+  snapshot; turning bubbles off clears any bubble already showing (`src/served/overlay-bubbles.ts`).
+
+## 0.18.15 - 2026-12-18
+
+Overlay: on a stage full at its cap, a walker no longer stands stuck for seconds between two neighbours. A walker
+turned for any same-band neighbour ahead within nameplate reach, even one walking away the same way; at the cap
+everyone is in reach both ways, so neighbours flipped in step and a walker between two head-on ones stood up to 6.1 s
+(23 s on one of 100 seeds). Now it follows a neighbour walking away and turns only for one coming its way or standing
+(knocked out, held, duelling). Longest hold on the full-stage test: 0.6 s (100 seeds: 1.2 s, none over 2 s).
+
+- `src/served/crowd.ts`: `blocked()` takes a `walks` predicate and skips a neighbour walking away; `walkStep()`
+  (turn at most every `TURN_EVERY` = 1.5 s, then walk) and `keepOnStage()` are the free walker's frame step, shared
+  by `moveFighter` and the tests.
+- `src/served/overlay-move.ts`: `moveFighter` calls `walkStep` and `keepOnStage`.
+- `tests/crowd.test.ts`: the full-stage todo is a real test; new tests for duels on a full stage, fighters joining
+  and leaving at the cap, small stages at their caps and a four-walker case, all driving `walkStep`.
+
+Gradual production rollout from a local checkout: `node scripts/deploy.ts rollout start` uploads a version and sends
+it 10% of traffic, `rollout check` runs the pinned smoke test on both versions and reads the new version's errors,
+`rollout step --percent N` raises the share, `rollout promote` moves it to 100% and `rollout rollback` puts 100% back
+on the previous version without a build. After a full deploy, `rollout rollback` takes `--version <uuid>` or
+`--force`, and a failing `rollout check` prints that command.
+
+- `start` runs the deploy wrapper's checks and refuses pending `changes/` fragments on production, an active split,
+  a newest deployment other than the one the guard checked, and a Durable Object or Workflow export change (those
+  need the full `node scripts/deploy.ts`).
+- `scripts/lib/rollout.ts`: the traffic planners, now shared with `scripts/release.ts`. Raising a share keeps the
+  split's version order (past 50% it used to jump to 100%), and a rollback during a split goes back to the version
+  that served before it (it used to skip to the one before that).
+- `scripts/logs.ts`: `--profile`, `--version <uuid>` and `--errors`.
+
+Nothing recorded which commit was live, so deploys from parallel sessions silently undid each other. The build now
+carries its version and commit, and a local deploy wrapper refuses to replace a live commit it doesn't contain.
+
+- `cloudflare.config.ts`: `BUILD_VERSION` (package.json) and `BUILD_COMMIT` (`git rev-parse HEAD`, `-dirty` with
+  local changes, `unknown` without git) as public text bindings in every mode.
+- `server/build.ts`, `server/worker.ts`: `/api/health` answers `{ok, version, commit}`, values checked before they
+  are echoed; `/api/dev/diagnostics` `worker.version` reads the same binding instead of a stale constant.
+- `scripts/deploy.ts` (`bun run deploy:test`, `deploy:prod`, `deploy`): refuses a dirty tree, tags `main-<sha7>` or
+  `branch-<sha7>`, refuses when a live version's commit is not an ancestor of HEAD unless `--force`, runs
+  `bunx cf deploy` without `--secrets-file`, then waits for `/api/health` to report HEAD. Pure rules in
+  `scripts/lib/deploy.ts`, tested in `tests/deploy.test.ts`.
+
+A read-only production smoke test, `bun run test:prod`, to run after each production deploy from the deployed
+commit. It checks that `/api/health` reports the expected commit and version, the main pages and their security
+headers, the built-in channels, edge-cache hits on the picker and catalog, the changelog version and a static asset.
+
+- `tests/prod-check.ts`: the checks; flags `--expect-commit`, `--expect-version`, `--no-expect` and `--version-id`
+  (pins one version of a gradual deployment with `Cloudflare-Workers-Version-Overrides`).
+- `scripts/lib/prod-check.ts`: `readOnlyGet`, the only request path, sends GET or HEAD only and refuses other
+  origins and the dev, admin, state, live and sign-in routes; `tests/prod-check.test.ts` covers it.
+
+The version bump moves to release time, so parallel pull requests stop conflicting on the version lines. A PR adds
+one fragment file in `changes/`; `bun run release:cut` rolls every fragment into `package.json`, this file,
+`changelog/index.html` and `server/release.ts`, bumps the version once and deletes the fragments (docs/LIVE_FIX.md
+"Versions").
+
+- `scripts/lib/changes.ts`: `parseFragment` (front matter `bump: patch|minor`, optional `page:` with
+  `<!-- page -->` items), `nextVersion`, `cutRelease`, `consistencyProblems` (the agreement checks
+  `tests/changelog.test.ts` runs on the repo and on a cut) and `pendingFragments(dir)` for a later production
+  deploy guard.
+- `scripts/cut-release.ts` (`bun run release:cut`, `--dry-run`, `--date YYYY-MM-DD`): refuses with no fragments or a
+  dirty tree; never commits, pushes or deploys.
+- `tests/changelog.test.ts`: every fragment in `changes/` parses; a minor cut with a page fragment and a patch-only
+  cut both give files with no disagreement.
+
+## 0.18.14 - 2026-12-18
+
+The mod page says to wait and try again when clicks come too fast. Cloudflare's edge rate limit (20 requests per 10 s
+per IP, docs/CONTRACTS.md §2) answers a burst with its own HTML page (429, sometimes 403) before the Worker runs; the
+page read no JSON from it, so a mod saw "Too many requests right now. Try again in a minute" for a 10 s block, an
+HTML 403 read as "Your access changed" when the arena reloaded, and the upload tool showed a bare "HTTP 429".
+
+- `src/served/parse.ts` `edgeLimited`: a 403 or 429 that isn't JSON becomes `{ error: "Too many requests in a few
+  seconds. Wait 10 seconds and try again", reason: "edge_rate_limited", retryAfter }` (the wait from `Retry-After`,
+  1-60 s, else 10). Every Worker 403 and 429 is JSON, so those pass through as sent.
+- `api()` and the upload tool's own fetch (`src/served/upload.ts`) report it as a 429 with that body. `api()` and
+  `errorText` move from `src/ui.ts` to `src/api.ts` (re-exported by `src/ui.ts`), so a unit test loads them without a
+  page.
+- `tests/edge-limit.test.ts`: an HTML 429 and an HTML 403 give the 429 and the message; the Worker's JSON 429 and 403
+  are unchanged.
+
+## 0.18.13 - 2026-12-18
+
+A chatter without a chosen character got `ids[random]`, so the stage often showed two of the same character or two
+recolours of one silhouette (pixel adventurers, npp people, goblins, samurai, skeletons, aliens) side by side.
+
+- New pure module `src/served/lookalikes.ts`: `LOOKALIKES` (9 recolour families, found by comparing first-frame
+  alpha masks cropped to their opaque box: members differ in at most 5% of opaque pixels, the next closest pair over
+  10%), `familyOf(id)` and `pickAvatar(ids, onStage, rand)` (a random id whose family has nobody on stage, else one not
+  on stage, else any).
+- `src/served/overlay-stage.ts` `spawn` uses `pickAvatar` against everyone on stage (`renderAvatar || avatar`) for the
+  random default only; a saved chat look still wins, and a saved fighter's `renderAvatar` is applied as before.
+- `src/served/overlay-sync.ts` `acceptArenaSnapshot`: the fill applies each new fighter's profile right after its
+  `spawn`, so later random picks in the same batch see a registered fighter's chosen character, not its placeholder.
+- `tests/lookalikes.test.ts` checks the family list against `public/assets/characters.json` and the pick's fallbacks.
+
+## 0.18.12 - 2026-12-18
+
+The overlay stops piling fighters on top of each other: spawns were a random x, nothing pushed overlapping fighters
+apart, fighters drew in roster order, and 50 fighters at size 60 need about 50 x 44 px, more than a 1920 px stage.
+
+- New pure module `src/served/crowd.ts`: `FIGHTER_SPACE` (0.75 of `size` per fighter), `stageFit(width, size)`,
+  `openSpot(xs, left, right, rand)` (the point farthest from everyone, walls count) and `separate(list, opts)` (one
+  frame of push-apart for same-lane-band pairs closer than `minGap`; fixed fighters never move).
+- `src/served/overlay-stage.ts`: `spawn` places newcomers with `openSpot`; `stageCap()` is the lower of `arena.cap`
+  and `stageFit(width, size)`; `makeRoom`, the snapshot fill (`overlay-sync.ts`) and the new `trimToCap()` (called
+  when the cap changes and from `resize()`) use it. `arena.cap` still means the link and channel limit.
+- `src/served/overlay-draw.ts`: `draw()` moves everyone first, runs `separate` on everyone not in a duel (duelists sit
+  out the push, their duel zones already clear bystanders; knocked-out and held fighters are fixed; `minGap` = size x `FIGHTER_SPACE`, band `LABEL_ROW`, step `min(1, dt x 6)`), then
+  draws back to front by lane. The debug status and `__arenaDebug().stageCap` show the stage cap.
+- `crowd.ts` `blocked(p, others, size, band)` is `moveFighter`'s turn rule: it now counts knocked-out neighbours and
+  turns at the larger of the nameplate distance and `size x FIGHTER_SPACE`, plus 12 px, so the push-apart doesn't
+  hold a lone pair of walkers in place.
+- `crowd.ts` `stillWalking(p, step, dt)`: after `separate`, `draw()` keeps a free fighter's walk cycle (and trail)
+  only while its real speed, push included and smoothed over about 0.25 s (`Player.pace`), is at least half its walk
+  speed. `moveFighter`'s answer came before the push, so on a stage full at the cap (42 at 1920 px, size 60) a
+  boxed-in walker walked on the spot for up to 25 s; now it stands. It can still stand that long: a full stage has no
+  slack (`tests/crowd.test.ts` keeps that as a todo test).
+- `trimToCap()` drops with `dropPlayer(p, false)`, outside `droppedAt`, so chatters a narrower window or a lower
+  limit sent off come back with the next snapshot once the stage holds more.
+- `tests/crowd.test.ts` covers the helpers and runs `blocked`, `separate` and `stillWalking` together, also on a
+  42-fighter stage; `tests/arena-browser.ts`
+  checks that co-spawned fighters stand apart and that a 150 px window holds 3, then 4 again after widening.
+
+## 0.18.11 - 2026-12-18
+
+Elo is zero-sum: a ranked duel no longer makes a point when the rating change ends on exactly .5 (an odd `eloK` at
+equal ratings, e.g. K=25 gave 1013/988).
+
+- `server/game.ts` `finishDuel` rounds the winner's gain once (from the winner's expected score) and takes the same
+  from the loser, so the result doesn't depend on who challenged; the flawless bonus is still added to the winner
+  after. The overlay demo (`src/served/overlay-demo.ts`) rounds the same way.
+- `tests/game.test.ts`: K=25 at equal ratings gives 1013/987 whether the challenger or the accepter wins, and a loop
+  over K and rating gaps checks the deltas sum to 0 and that a winner gains the same whichever side challenged; a
+  flawless quick win at K=25 gives 1016/987.
+
+## 0.18.10 - 2026-12-18
+
+Tooling: `tests/arena-browser.ts` no longer fails on a busy machine because of fixed waits.
+
+- The bystander check waited 3 s and then read Cy's position. The overlay caps each frame's step at 50 ms, so below
+  20 fps fighters walk slower than the clock (at 10-20 fps Cy needed more than 3 s to clear the duel). The test now
+  sums the same capped step in the page and gives Cy 4 s of it to stand more than 215 px from the meeting point, so
+  idle wandering can't pass for the walk-out rule.
+- The KO hold check waited 1.5 s after a screenshot, and a slow screenshot could push the read past the 2.5 s hold.
+  The read now happens 1.5 s after the duel's result time, timed in the page and started before the screenshot.
+- The duel screenshot now runs while the test watches for the next 1 s die instead of before it, and the wait for
+  the finisher's 4 s KO allows 5 s instead of 2 s.
+
+## 0.18.9 - 2026-12-17
+
+Rank resets clear the saved loss run.
+
+- `server/channel.ts` `advance`: the `resetRank`, `resetAllRanks` and `restoreRank` profile updates also set
+  `loss_streak = 0`. Before, only the on-stage fighter's `lossStreak` was cleared, so the next chat line reloaded the
+  old run from the profile row (and a fighter off stage kept it), and comeback sync kept favouring them.
+- Tests in `tests/channel.test.ts`; docs: `docs/CONTRACTS.md`, `docs/DUELS.md`.
+
+## 0.18.8 - 2026-12-17
+
+Fix: an HP duel's idle timeout no longer changes under it when a mod edits `inactivityMs` mid-fight.
+
+- `server/model.ts` `duelInactivityMs`: the duel's start rules (`duel.rules.inactivityMs`), else the channel config.
+  `expireState` cancels on it and `alarmDue` in `server/channel.ts` wakes on it. Before, the cancel read the current
+  config: raising the timeout made the alarm fire at the old deadline, cancel nothing, and re-arm 1 ms out until the new
+  one passed (back-to-back Durable Object alarms and log lines for up to 10 minutes); lowering it left the duel open.
+- `src/admin/arena.ts`: the mod page's countdown calls the same helper.
+- Tests in `tests/game.test.ts`, `tests/channel.test.ts` and `tests/browser-parse.test.ts`; `docs/CONTRACTS.md` §6
+  and `docs/DUELS.md` (a balance change applies from the next duel).
+
+## 0.18.7 - 2026-12-17
+
+Tooling: faster commits. Nothing players or streamers see.
+
+- `.githooks/pre-commit` runs gitleaks and the new `bun run check:fast` (format, lint, types) instead of the full `bun run check`; `check` is now `check:fast` plus `test:unit`.
+- `.githooks/pre-push` runs `bun run test:unit` after the gitleaks scan (skipped when the push only deletes refs), with every `GIT_*` variable removed from the tests' env so a test's `git init` can't rewrite this repo's config (the tests also strip them themselves since 0.18.6). CI still runs the full `bun run check`.
+- The pre-commit gitleaks hint names `brew install gitleaks` for macOS next to winget.
+- `package.json` (and the `bun.lock` root workspace) is named `pixfray` instead of `mini-chat`. Cookie names, the EventSub HMAC label, Worker names and storage keys keep `mini`.
+
+## 0.18.6 - 2026-12-17
+
+Tooling: the unit tests no longer damage the repo when the pre-commit hook runs them from a linked worktree.
+
+- `tests/strict-check.test.ts` ran `git init` and `scripts/strict-check.ts` in a scratch folder with the hook's
+  `GIT_DIR` and `GIT_INDEX_FILE` still set. From a linked worktree, `git init` re-initialized the real repo instead
+  and wrote `core.bare = true` into its config, so `git status` failed until it was set back. Both calls now get an
+  env without `GIT_*` (`gitFreeEnv`), and a new test runs the scenario with a hook's env against a throwaway repo
+  and checks its config is unchanged.
+- Docs: `docs/DEVELOPMENT.md`.
 
 ## 0.18.0 - 2026-11-29
 

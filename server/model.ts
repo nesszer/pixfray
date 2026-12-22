@@ -66,6 +66,12 @@ export const DEFAULT_CONFIG = {
   lootOwnedRare: 50,
   // Whether open overlays show the drop: a chest on the arena floor while its window is open, and each grab.
   lootOverlay: true,
+  // Whether open overlays show chat bubbles and win taunts over fighters (also off when the link has bubbles=0).
+  overlayBubbles: true,
+  // Whether open overlays draw hit glow, sparks, shake and the knockout push-in (also off when the link has fx=off).
+  overlayFx: true,
+  // Whether open overlays play the duel blips; opt-in, and a link with sound=1 still plays them (switches.ts).
+  overlaySound: false,
   // A duel pays about $4, so a common pet is ~3 duels, a recolor ~5 and a legendary pet ~75.
   petPriceCommon: 10,
   petPriceUncommon: 25,
@@ -89,6 +95,18 @@ export const DEFAULT_CONFIG = {
   },
 };
 export type Config = typeof DEFAULT_CONFIG;
+
+/**
+ * An active duel's idle timeout: the one in force when it started (beginDuel snapshots it in `rules`), so a mod's
+ * change mid-fight can't make the alarm, the cancel and the mod page countdown disagree. A duel saved before rules
+ * existed uses the channel's config. Shared by server/game.ts, server/channel.ts and src/admin/arena.ts.
+ */
+export function duelInactivityMs(
+  config: { inactivityMs: number },
+  duel: { rules?: { inactivityMs?: number } | undefined },
+): number {
+  return duel.rules?.inactivityMs || config.inactivityMs;
+}
 
 /** The cosmetics a fighter wears (server/cosmetics.ts cleanCosmetics); "" = none. */
 export type Cosmetics = {
@@ -353,7 +371,8 @@ export type Snapshot = {
   revision: number;
   /** Chat not connected, or config.enabled false. */
   paused: boolean;
-  chat: { connected: boolean; lastSeen: number; status: string; bot: boolean };
+  /** local: the test site's fake chat subscription (local-dev-…), which never posts to Twitch. */
+  chat: { connected: boolean; lastSeen: number; status: string; bot: boolean; local: boolean };
   config: Config;
   configVersion: number;
   round: number;

@@ -11,6 +11,9 @@ once it works. Setup takes about 10 minutes.
 Open `https://pixfray.xyz/start/` and click **Sign in with Twitch**, as the Twitch account you
 stream on. PixFray turns on for that channel only; nobody can turn it on for someone else's.
 
+- Some sites show Cloudflare's "not a bot" check above the button. Finish it first; if sign-in sends you back with
+  "The check that you're not a bot didn't pass or ran out of time", finish it again and sign in.
+
 - Up to 200 channels can be on. If PixFray is full, /start says so; try again in a few days.
 - PixFray turns on at once if your Twitch account is at least 30 days old and you are Affiliate or
   Partner or have a saved past broadcast. Otherwise, or if Twitch can't be asked about past
@@ -34,6 +37,20 @@ link and set 1920 × 1080 at 30 FPS. Turn off "Shutdown source when not visible"
 
 The step **Add the overlay to OBS** turns to Done within 10 seconds of the source loading.
 
+Below the link, **Overlay switches** turn overlay features on or off for your channel, so the link stays short.
+**Chat bubbles over fighters** shows each chat message and win taunt above the chatter's fighter, **Hit effects**
+draws the glow, sparks, shake and knockout push-in on a landed blow, and **Duel sounds** plays the short synthesized
+blips (off until you or the link turns it on). Flip a switch and open overlays change within seconds, with no new
+link (a hand-made link without `arena=1` doesn't follow them). Your mods can flip the same switches on the Rules tab.
+
+A link that already names one of these wins over the switch, because the page can't see the links you pasted: an
+older link with `bubbles=0` or `fx=off` keeps that feature hidden whatever the switch says, and one with `sound=1`
+keeps playing sounds after you turn **Duel sounds** off. Copy the link again to drop the old one.
+
+A chatter who hasn't chosen a character walks on as a random one that nobody on stage is wearing and that isn't
+a recolour of one on stage (the pick repeats only when every character family is taken). Characters viewers
+chose on the fighter page or with `!avatar` are never changed.
+
 ## 3. Add the PixFray bot to your chat
 
 If you allowed the bot when you signed up, or when you click **Add the PixFray bot** and approve on
@@ -43,9 +60,15 @@ turns Done once chat is connected.
 
 - Type `/mod pixfray` in your chat. Twitch lets a bot that isn't a moderator answer only about one
   command a second.
-- Type `!fray` to test. The bot answers 14 commands: `!fight`, `!accept`, `!decline`,
-  `!rematch`, `!checkin`, `!wallet`, `!pay`, `!pet`, `!stats`, `!elo`, `!ranks`, `!fray`, `!look` and `!changelog`. The
-  **Chat commands** section below the checklist adds your own text commands.
+- Type `!fray` to test. The bot answers 10 commands: `!fight`, `!accept`, `!decline`,
+  `!rematch`, `!daily`, `!wallet`, `!give` (`!pay` also works), `!ranks`, `!fray` and `!new`. The
+  **Chat commands** section below the checklist adds your own text commands. `!checkin` still runs
+  `!daily` once with "!checkin is now !daily." before the normal reply, `!changelog` runs `!new`
+  with "!changelog is now !new.", and `!top` runs `!ranks` with "Use !ranks instead of !top.";
+  rewards still count once per live stream, not per calendar day. Existing custom replies for those
+  words keep working, but mods can't save new commands with those names. `!pet`, `!stats`, `!look`
+  and `!elo` are retired: they answer one notice line pointing to the fighter page (or `!ranks` for
+  `!elo`), show no old output, and an existing custom command with one of those names still wins.
 
 A moderator, or the site owner looking at your channel, sees **Connect chat** instead. It works
 once you allowed the bot or made it a moderator.
@@ -76,7 +99,11 @@ Viewers can turn any picture into a pixel sprite on your fighter page. Nothing r
 until you or a moderator approves it under **Viewer sprites waiting for review** on the
 Characters tab. Approving puts the viewer in their sprite; **Turn down** drops the picture; an
 approved sprite can be removed later. Each viewer can send 6 a day; the AI redraw is limited to
-3 per viewer and 60 per channel a day.
+3 per viewer and 60 per channel a day. On stream, an approved sprite walks, breathes while it stands, leans
+into its strikes and rocks back when it takes a hit. On the fighter page, a viewer can also tap the subject in
+their picture (or press **Pick the subject** for the middle of the picture) to cut it out; **Clear tap** goes back
+to the automatic cutout. The tap tool is not loaded until the first tap, when it downloads about 9 MB (about 18 MB
+uncompressed). If it can't load, the picture uses the automatic cutout.
 
 On channels that use the PixFray bot, you and your mods can also review from chat: `!charac`
 lists who is waiting, `!charac approve @name` approves (add a new name after it to rename the
@@ -123,6 +150,16 @@ The same answers are under "If something doesn't work" at the bottom of Stream s
 - **A command answers "wrong key":** copy that row's reply again and replace the old one.
 - **The mod page says "Couldn't load the arena":** the controls stay hidden until the arena loads.
   Click **Try again** in a minute.
+- **The mod page says "Too many requests in a few seconds":** clicks came faster than the site allows
+  from one network (about 20 requests in 10 seconds, the page's own refreshes included). Wait 10 seconds and
+  try again; nothing from the refused clicks was saved.
+- **Fighters crowd the stage:** fighters walk on at the most open spot, step apart when they
+  stand inside each other and turn around before walking into a neighbour. On a full stage a
+  fighter boxed in by its neighbours stands still until there is room. A full stage keeps the
+  most recent chatters. A chatter sent off to make room for a newer one comes back when they chat
+  again. Chatters who don't fit yet, or who left because the window got narrower or the limit
+  dropped, walk on once there is room (with `arena=1`). The stage holds about 42 fighters at
+  1920 px and the default size; a smaller `size=` in the overlay link (docs/PAGES.md) fits more.
 - **Mod access expired:** your moderators can't open the mod controls. Click **Reconnect mod
   access** under **Let your moderators help** while signed in to Twitch as yourself.
 

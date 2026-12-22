@@ -4,6 +4,9 @@
 import { subjectMask, labOf, kmeans, nearest, rim, toRgb } from "./autosprite.ts";
 
 export const SPRITE_MAX = 128;
+// A viewer's tap (src/tap-worker.ts): pixels whose model confidence is at least TAP_CUT are the subject. The raw
+// model mask beat the graph cut fed with it on the cutout score set (tests/fixtures/cutout/tap-scores.json).
+export const TAP_CUT = 0.5;
 const SOURCE_MAX = 512; // pictures are decoded at most this size before any step
 export const REDRAW_MAX = 504; // the AI model takes images under 512 px a side
 const FILE_MAX = 10 * 1024 * 1024;
@@ -32,10 +35,12 @@ export function hasCutout(img: Img) {
 
 // Clears the background: the subject finder in src/autosprite.ts decides what is subject, and everything else turns
 // see-through. A scene with no clear subject keeps the whole picture, and a picture that already has a cut-out keeps
-// its own.
-export function removeBackground(img: Img) {
-  if (hasCutout(img)) return img;
-  const { mask } = subjectMask(img),
+// its own. tap: the model's subject confidence (0-1 a pixel, at the picture's size) for the viewer's tap; it replaces
+// the subject finder, and pixels under TAP_CUT go, on top of any cut-out the picture has.
+export function removeBackground(img: Img, tap?: Float32Array) {
+  if (tap && tap.length !== img.width * img.height) throw new Error("tap mask size");
+  if (!tap && hasCutout(img)) return img;
+  const mask = tap ? Uint8Array.from(tap, (v) => (v >= TAP_CUT ? 1 : 0)) : subjectMask(img).mask,
     d = new Uint8ClampedArray(img.data);
   for (let p = 0; p < mask.length; p++) if (!mask[p]) d[p * 4 + 3] = 0;
   return { width: img.width, height: img.height, data: d };
@@ -97,9 +102,10 @@ export function spritify(
     height = 56,
     colors = 14,
     edge = true,
-  }: { removeBg?: boolean; height?: number; colors?: number; edge?: boolean } = {},
+    tap,
+  }: { removeBg?: boolean; height?: number; colors?: number; edge?: boolean; tap?: Float32Array } = {},
 ) {
-  const cut = removeBg ? removeBackground(img) : img;
+  const cut = removeBg ? removeBackground(img, tap) : img;
   const box = contentBox(cut);
   if (!box) return null;
   const W = cut.width,

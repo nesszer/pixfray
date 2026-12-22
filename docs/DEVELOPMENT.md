@@ -13,7 +13,8 @@ Packages install from registry.npmjs.org, and versions are pinned exactly (no fl
 
 `bun install` also points git at the hooks in `.githooks/` (`scripts/install-hooks.ts`). Before
 each commit they run [gitleaks](https://github.com/gitleaks/gitleaks) over the staged changes and
-`bun run check`; before each push they scan the commits being pushed for secrets. Install gitleaks
+`bun run check:fast` (format, lint and types); before each push they scan the commits being pushed for secrets
+and run `bun run test:unit` (with git's `GIT_*` variables removed, so a test's `git init` can't touch this repo). Install gitleaks
 first (`winget install Gitleaks.Gitleaks`, `brew install gitleaks`), or the hooks refuse.
 `git commit --no-verify` skips them once; the push scan still catches a secret (CI's scan runs on pull requests into `main`, or when started by hand).
 
@@ -35,7 +36,8 @@ bun run dev
 
 ## Format, lint and types
 
-`bun run check` runs everything below plus the unit tests. The pre-commit hook runs it, and CI
+`bun run check` runs everything below plus the unit tests. The pre-commit hook runs `bun run check:fast`
+(everything below, no unit tests), the pre-push hook runs the unit tests, and CI
 (`.github/workflows/ci.yml`) runs it in one job, next to a production build, a gitleaks scan of the
 whole history and `bun run audit`. The repo is private, so Actions minutes are metered: CI runs on each pull
 request into `main`, and when started by hand (the Actions tab, or `gh workflow run ci.yml --ref <branch>`). The deploy
@@ -53,6 +55,11 @@ workflow runs it before uploading a version.
   critical one. When the fix sits behind a dependency that pins the old version, add an exact version to
   `overrides` in `package.json` (as for `sharp`) once that release is 7 days old. Before bumping a package,
   `bun pm diff <pkg>@<old> <pkg>@<new>` shows what its code changed.
+- `bun.lock` must download from `https://registry.npmjs.org/` only (`tests/lockfile.test.ts`). Bun writes the
+  registry it installed from into each URL (an empty URL when that is the default registry, npmjs.org), so a
+  lockfile updated behind a mirror pins that mirror, and CI's `bun install --frozen-lockfile` fails while the mirror
+  is down. Rewrite the host, or run `BUN_CONFIG_REGISTRY=https://registry.npmjs.org bun install`; the integrity
+  hashes stay.
 - The one whole-repo format commit is listed in `.git-blame-ignore-revs`; run
   `git config blame.ignoreRevsFile .git-blame-ignore-revs` once so `git blame` skips it.
 
@@ -107,14 +114,17 @@ scripts with no flags, and Vite and `cf build` strip the types from the pages an
 
 Changes reach `main` through a pull request:
 
-1. Commit on a branch (the hooks run), push it and open a PR against `main` (`gh pr create`).
-2. CI runs on the PR (build, audit, history scan; the pre-commit hook already ran `bun run check`). For a branch without a
-   PR, start it with `gh workflow run ci.yml --ref <branch>`. [CodeRabbit](https://coderabbit.ai) reviews when a PR comment asks for it
-   (`@coderabbitai review`; automatic reviews need 10 stars, and the free plan allows one an hour).
-   `.coderabbit.yaml` points it at `AGENTS.md` and `DESIGN.md`.
+1. Commit on a branch (the hooks run), push it and open a PR against `main` (`gh pr create`). Add one change
+   fragment, `changes/<slug>.md` (format in `changes/README.md`), instead of bumping the version; the release PR
+   runs `bun run release:cut` to bump and roll the fragments up (docs/LIVE_FIX.md "Versions").
+2. CI runs on the PR (build, audit, history scan; the hooks already ran `bun run check:fast` and the unit tests). For a branch without a
+   PR, start it with `gh workflow run ci.yml --ref <branch>`. A fresh reviewer agent, one that didn't write the
+   change, reviews the PR against `AGENTS.md` and `DESIGN.md` and posts its findings on the PR. CodeRabbit no longer
+   reviews: the nesszer org's subscription is cancelled. `.coderabbit.yaml` stays in the repo unused.
 3. Fix each finding with a new commit, or answer it in the thread when it doesn't apply.
-4. Deploy the branch to staging and check it, then squash-merge. Production deploys from `main`;
-   the one exception is a `hotfix/*` branch deployed with `hotfix=true` (docs/LIVE_FIX.md).
+4. Deploy the branch to staging with `bun run deploy:test` and check it, then squash-merge. The wrapper refuses a dirty
+   tree and a live commit that isn't an ancestor of yours (docs/LIVE_FIX.md). Production deploys from `main`, gradually
+   (`node scripts/deploy.ts rollout start`, then `rollout promote`; docs/LIVE_FIX.md "Gradual rollout"); the one exception is a `hotfix/*` branch deployed with `hotfix=true` (docs/LIVE_FIX.md).
 
 ## Tests
 
@@ -125,12 +135,51 @@ Changes reach `main` through a pull request:
 - the browser tests,
 - a local end-to-end duel against a `cf dev` it starts on port 5199 with its own state folder.
 
+`bun run test:staging` checks the deployed test site without a browser and `bun run test:staging:overlay` opens its
+demo overlay in headless Chrome. `bun run test:prod` is the read-only production smoke test to run after each production
+deploy (docs/LIVE_FIX.md). None of them is in `test:all`, since they use the network (docs/DEVTOOLS.md).
+
+Browser tests run in headless Chrome through `launchChrome()` (tests/chrome.ts); `HEADLESS=0` shows the windows on
+the second monitor (`BROWSER_POS="x,y"` moves them). Chrome exits when the test process ends, even when it is killed,
+and `close()` removes its profile folder. Each launch also removes leftover `pixfray-test-chrome-<port>` folders in the
+temp folder that are older than a day and whose port nothing listens on.
+
 The end-to-end test signs EventSub webhooks with the `AUTH_SECRET` from `.dev.vars`. `MINI_PORT`
 and `MINI_PERSIST` change the dev port and the local state folder.
 
+A test that runs git in a scratch folder passes it an env without the `GIT_*` variables (see
+`gitFreeEnv` in `tests/strict-check.test.ts`). Hooks export `GIT_DIR`, so from a linked worktree a
+child `git init` would re-initialize the real repo and set `core.bare = true`.
+
+### Cutout score set
+
+`tests/fixtures/cutout/` holds 26 pictures with a known subject mask for the automatic cutout (`subjectMask` in
+`src/autosprite.ts`): busts, full-body people, animals, drawings, landscapes (kept whole) and subjects on a flat
+background, each a `<name>.png` with a `<name>.mask.png` (white = subject) and a line in `manifest.json` naming its
+source, license and how the mask was made. `bun run score:cutout` prints each picture's IoU against its mask and
+whether the keep-whole decision was right, then the means; `--sheet <path>` also writes a contact sheet (input, truth,
+ours; default `screenshots/cutout-sheet.png`, git-ignored) and `--json` prints the results as JSON.
+
+`tests/cutout-score.test.ts` pins the numbers in `tests/fixtures/cutout/baseline.json`: a cutout change must not lower
+the mean IoU or the subject-only mean IoU by more than 0.01, nor get fewer keep-whole decisions right, and the failure
+names each picture that fell by more than 0.05. When a change improves the score, raise the pin in the same PR with
+`node scripts/sprite-score.ts --write-baseline`. `node scripts/cutout-set.ts` rebuilds the set from Wikimedia Commons
+(public-domain and CC0 files only, checked against each file page's license; downloads cached in `.asset-src/cutout/`;
+JPEGs are converted with `sips` on macOS or ImageMagick `magick` elsewhere); add pictures there, never by hand.
+
+`bun run score:cutout:tap` (`node scripts/sprite-score-tap.ts`) scores tap-to-select on the same set: MediaPipe's
+Interactive Segmenter (`@mediapipe/tasks-vision` 0.10.35, MagicTouch model) runs in headless Chrome on each subject
+picture, tapped at the truth pixel farthest from the background, and prints the baseline and the raw model mask
+(confidence >= 0.5, the cut the fighter page uses: `TAP_CUT` in src/spritify.ts) per picture, with model times and the
+means; landscapes are not tapped and keep their baseline scores. The 6.2 MB model downloads once to
+`.asset-src/mediapipe/` (checked by size and SHA-256, git-ignored). `--sheet <path>` writes a contact sheet (input with
+the tap, truth, raw), `--write tests/fixtures/cutout/tap-scores.json` updates the checked-in run (rerun it when the
+baseline changes; `tests/cutout-score.test.ts` checks it matches and records which variant ships), `--cpu` runs the
+model without WebGL. It needs Chrome and the GPU, so it isn't part of `test:all`.
+
 To run the same checks on the iMac, run `scripts/imac-test.sh` from the Razer in Git Bash. It bundles the current
 branch's commits, copies them to `~/ness` on the `imac` host, detaches the iMac repo at that commit (a
-`refs/remotes/razer/<branch>` ref, never merged) and runs `bun run check` and `MINI_PORT=8795 bun run test:all`.
+`refs/remotes/razer/<branch>` ref, never merged) and runs `bun run check` and `HEADLESS=1 MINI_PORT=8795 bun run test:all`.
 The log is `~/ness/imac-test-<branch>.log` on the iMac. It stops on a dirty iMac working tree and never stashes,
 resets or cleans it. Only committed work is tested.
 

@@ -119,3 +119,11 @@ test("combat-ready characters exist and every character is licensed in ASSET_LIC
     assert.ok(licenses.includes(notice), notice + " is referenced");
   }
 });
+
+test("the privacy page says the first tap downloads the cutout model from Google", () => {
+  const html = read("privacy/index.html").toString("utf8");
+  assert.match(
+    html,
+    /The first tap on the fighter page's sprite maker downloads the cutout model from Google's storage\.googleapis\.com, which sees your IP address; viewers who never tap download nothing from it\./,
+  );
+});

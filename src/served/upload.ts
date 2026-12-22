@@ -14,6 +14,7 @@ import {
   formatBytes,
 } from "./atlas.ts";
 import type { AtlasPlan, Slot } from "./atlas.ts";
+import { edgeLimited } from "./parse.ts";
 
 type AttrValue = string | number | boolean | null | undefined | EventListener;
 type Child = Node | string | number | false | null | undefined;
@@ -90,6 +91,8 @@ async function api(path: string, { method = "GET", body }: { method?: string; bo
       headers: body ? { "Content-Type": "application/json" } : {},
       body: body ? JSON.stringify(body) : undefined,
     } as RequestInit);
+    const edge = edgeLimited(res.status, res.headers.get("Content-Type"), res.headers.get("Retry-After"));
+    if (edge) return { ok: false, status: 429, data: edge };
     const data = await res.json().catch(() => null);
     return { ok: res.ok, status: res.status, data };
   } catch (error: any) {

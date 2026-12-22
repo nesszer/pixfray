@@ -1,10 +1,19 @@
 // The browser's picture-to-sprite steps (src/spritify.ts) on plain images, and the server checks they must pass.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fitSize, hasCutout, removeBackground, contentBox, enlarge, spritify, SPRITE_MAX } from "../src/spritify.ts";
+import {
+  fitSize,
+  hasCutout,
+  removeBackground,
+  contentBox,
+  enlarge,
+  spritify,
+  SPRITE_MAX,
+  TAP_CUT,
+} from "../src/spritify.ts";
 import { validateSprite, validateRedrawImage, jpegSize, spriteDay, SPRITE_LIMITS } from "../server/sprites.ts";
 import type { Img } from "../src/spritify.ts";
-import { dropEdgeLeak, labOf } from "../src/autosprite.ts";
+import { dropEdgeLeak, labOf, subjectMask } from "../src/autosprite.ts";
 import { makePng, b64 } from "./upload-helpers.ts";
 import { must } from "./fakes.ts";
 
@@ -14,6 +23,16 @@ function picture(w: number, h: number, pixel: (x: number, y: number) => readonly
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) data.set(pixel(x, y), (y * w + x) * 4);
   return { width: w, height: h, data };
 }
+// Intersection over union of two 0/1 masks.
+const iou = (a: Uint8Array, b: Uint8Array) => {
+  let both = 0,
+    either = 0;
+  a.forEach((v, p) => {
+    both += v & (b[p] ?? 0);
+    either += v | (b[p] ?? 0);
+  });
+  return either ? both / either : 1;
+};
 const at = (img: Img, x: number, y: number) => [...img.data.subarray((y * img.width + x) * 4).subarray(0, 4)];
 // A red ball with a blue stripe on a white photo background, touching nothing.
 const ball = (w = 300, h = 200) =>
@@ -100,6 +119,48 @@ test("autosprite: background the cut kept stuck to the subject goes, the subject
   const all = new Uint8Array(60 * 60).fill(1);
   dropEdgeLeak(all, labOf(ice), 60, 60);
   assert.ok(all.every((v) => v === 1));
+});
+
+test("spritify: a tap's model mask replaces the automatic cutout", () => {
+  // Two equal red balls on grey: without a tap the cut can't know which one the viewer means.
+  const W = 200,
+    H = 120,
+    inBall = (x: number, y: number, cx: number) => (x - cx) ** 2 + (y - 60) ** 2 < 28 ** 2;
+  const img = picture(W, H, (x, y) =>
+    inBall(x, y, 55) || inBall(x, y, 145) ? [210, 40, 40, 255] : [200, 200, 196, 255],
+  );
+  const right = new Uint8Array(W * H).map((_, p) => (inBall(p % W, Math.floor(p / W), 145) ? 1 : 0));
+  // the model's answer to a tap on the right ball: sure inside, unsure on the rim, sure background elsewhere
+  const tap = new Float32Array(W * H).map((_, p) => {
+    const d = Math.hypot((p % W) - 145, Math.floor(p / W) - 60);
+    return d < 25 ? 0.97 : d < 28 ? 0.6 : d < 31 ? 0.3 : 0.02;
+  });
+  const solid = (cut: Img) => new Uint8Array(W * H).map((_, p) => (cut.data[p * 4 + 3]! >= 128 ? 1 : 0)); // in range
+  assert.ok(iou(subjectMask(img).mask, right) < 0.9, "without the tap the cut takes the left ball or both");
+  const cut = removeBackground(img, tap);
+  assert.ok(iou(solid(cut), right) > 0.95, `tapped IoU ${iou(solid(cut), right).toFixed(3)}`);
+  // exactly the pixels at or over TAP_CUT stay, colors untouched
+  assert.deepEqual(
+    solid(cut),
+    Uint8Array.from(tap, (v) => (v >= TAP_CUT ? 1 : 0)),
+  );
+  assert.deepEqual(
+    [at(cut, 55, 60), at(cut, 145, 60)],
+    [
+      [210, 40, 40, 0],
+      [210, 40, 40, 255],
+    ],
+  );
+  // spritify passes it on: one round ball, as wide as it is tall (two balls side by side would be twice as wide)
+  const one = must(spritify(img, { tap }));
+  assert.ok(Math.abs(one.width - one.height) <= 4, `sprite ${one.width}x${one.height}`);
+  // a picture that already has a cut-out keeps it, and the tap cuts on top of it
+  const cutout = picture(W, H, (x, y) => (inBall(x, y, 55) || inBall(x, y, 145) ? [210, 40, 40, 255] : [0, 0, 0, 0]));
+  assert.equal(removeBackground(cutout), cutout);
+  assert.deepEqual(solid(removeBackground(cutout, tap)), solid(cut));
+  // a tap that found nothing leaves nothing; a mask of the wrong size is refused
+  assert.equal(spritify(img, { tap: new Float32Array(W * H) }), null);
+  assert.throws(() => removeBackground(img, new Float32Array(10)), /tap mask size/);
 });
 
 test("spritify: shaded outline and pixel doubling", () => {

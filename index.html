@@ -112,6 +112,14 @@
                 <div><label for="sprite-file">Picture</label><input id="sprite-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></div>
                 <div><label for="sprite-name">Name</label><input id="sprite-name" type="text" maxlength="24" autocomplete="off" spellcheck="false"></div>
                 <label class="check small"><input type="checkbox" id="sprite-bg" checked> Remove the background</label>
+                <div class="sprite-pick" id="sprite-pick" hidden>
+                  <p class="muted small">Tap what should become your fighter.</p>
+                  <canvas id="sprite-source" width="256" height="256" role="img" aria-label="Your picture. Tap what should become your fighter"></canvas>
+                  <div class="toolbar">
+                    <button class="btn btn-small" id="sprite-tap" type="button" title="Picks what is in the middle of your picture">Pick the subject</button>
+                    <button class="btn btn-small" id="sprite-untap" type="button" hidden>Clear tap</button>
+                  </div>
+                </div>
                 <div class="toolbar">
                   <button class="btn btn-small" id="sprite-ai" type="button" hidden disabled>Redraw with AI</button>
                   <button class="btn btn-small" id="sprite-plain" type="button" hidden>Use my picture</button>
@@ -135,7 +143,7 @@
           </fieldset>
           <fieldset id="upgrades">
             <legend>Upgrades <span class="muted small" id="points-note"></span></legend>
-            <p class="muted small" id="upgrades-help">Each win, each stream check-in (!checkin in chat) and every 3 losses give a point. Move points between stats whenever you're not in a duel.</p>
+            <p class="muted small" id="upgrades-help">Each win, each stream check-in (!daily in chat) and every 3 losses give a point. Move points between stats whenever you're not in a duel.</p>
             <div class="upgrade-list" id="upgrade-list"></div>
             <div class="filter-buttons" id="upgrade-presets" role="group" aria-label="Suggested builds" hidden></div>
           </fieldset>
@@ -226,14 +234,12 @@
             <tr><td><code>!accept</code></td><td>Accepts a challenge sent to you. The duel is rolled right away and plays out on stream.</td></tr>
             <tr><td><code>!decline</code></td><td>Turns a challenge down.</td></tr>
             <tr><td><code>!rematch</code></td><td>Challenges the last viewer you fought. If they type <code>!rematch</code> too, the duel starts. Rematches open 30 s after a duel.</td></tr>
-            <tr><td><code>!checkin</code></td><td>Once per stream, while it's live: <span id="cmd-checkin">+1 upgrade point</span>. Check in on streams in a row for +1 more at 3, 7, 14 and 30, +2 at 60, +3 at 100, +5 at 200 and +10 at 365. One missed stream a week doesn't break the streak.</td></tr>
+            <tr><td><code>!daily</code></td><td>Once per stream, while it's live: <span id="cmd-checkin">+1 upgrade point</span>. Check in on streams in a row for +1 more at 3, 7, 14 and 30, +2 at 60, +3 at 100, +5 at 200 and +10 at 365. One missed stream a week doesn't break the streak.</td></tr>
             <tr><td><code>!wallet</code></td><td>Posts your PixFray dollars, upgrade points and streak. Each finished duel pays <span id="cmd-dollars">$5 for a win and $3 for a loss</span>.</td></tr>
             <tr><td><code>!pay @viewer 10</code></td><td id="cmd-give">Gives dollars to another fighter while the stream is live: up to $100 per stream, after your first 5 duels.</td></tr>
-            <tr><td><code>!pet</code></td><td>Posts the pet you bring and its boost. Add <code>@viewer</code> to see someone else's.</td></tr>
-            <tr><td><code>!elo</code></td><td>Posts your Elo, rank and record in chat. Add <code>@viewer</code> to check someone else.</td></tr>
             <tr><td><code>!ranks</code></td><td>Posts the top 5 of the leaderboard in chat.</td></tr>
             <tr><td><code>!fray</code></td><td>Posts how to join, with a link to this page.</td></tr>
-            <tr><td><code>!changelog</code></td><td>Posts the newest PixFray version and a link to everything that changed.</td></tr>
+            <tr><td><code>!new</code></td><td>Posts the newest PixFray version and a link to everything that changed.</td></tr>
           </tbody>
         </table></div>
     <p class="hint" id="hp-mode-note" hidden>Duels started from Twitch chat on this channel use the HP fight right now: after <code>!accept</code>, both fighters trade <code>!attack</code>, <code>!strike</code>, <code>!heavy</code> and <code>!heal</code> until one runs out of health.</p>

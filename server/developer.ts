@@ -3,6 +3,7 @@ import site from "../site.config.js";
 import { CHANNELS, hex, record } from "./auth.ts";
 import { channelState, overview, listRecords, setPaused, LOGIN } from "./channels.ts";
 import { rankHistory } from "./ranklog.ts";
+import { buildInfo } from "./build.ts";
 import { LOG_SOURCES, readCounts, trace } from "./tracker.ts";
 import {
   ignoreAnswer,
@@ -96,7 +97,6 @@ export type DevRoom = {
   looksReset: boolean;
   flushLooksSoon(): void;
 };
-const VERSION = "0.2.0";
 const DAILY_REQUEST_LIMIT = 100000;
 const SCRIPTS = site.workers;
 const MAX_FILE_BYTES = 512 * 1024;
@@ -119,14 +119,16 @@ const productionChange = (op: string, body: JsonObject | null): boolean =>
 // Code saves and test deploys need the owner's session too. The Worker holds GITHUB_TOKEN when it is set, so a leaked
 // dev token must not be able to ship its own code to the test Worker.
 const ownerSessionOnly = (op: string): boolean => op === "code/save" || op === "deploy";
-// The test site's dev token may do only what the scripts that send it use; anything else on /api/dev/* and
-// /api/admin/* gets 403 dev_token_not_allowed (docs/DEVTOOLS.md). Entries are "<method> <route> [<action>]": the
+// The test site's dev token may do only what the scripts that send it use; anything else on /api/dev/*,
+// /api/admin/* and /api/assets/* writes gets 403 dev_token_not_allowed (docs/DEVTOOLS.md). Entries are "<method> <route> [<action>]": the
 // admin action, the settings action, or the rollback target. Repo reads, PRs and restores are left out on purpose.
 const DEV_TOKEN_ALLOWED = new Set([
   "GET admin", // the owner's local status checks: reads the test site's admin view
   "POST admin removePlayer", // scripts/devtools.ts clean
   "POST admin giftDollars", // scripts/devtools.ts gift
   "POST dev/rollback test", // tests/dev-api.test.ts: rolls the test site back (production needs the owner's session)
+  "POST assets", // tests/upload-workerd.ts: uploads characters in bulk, past the write limit
+  "DELETE assets", // tests/upload-workerd.ts: frees a slot
 ]);
 export function devTokenAllowed(method: string, route: string, action: unknown = ""): boolean {
   const key = [
@@ -454,7 +456,7 @@ async function diagnostics({ env, room }: RouteArgs): Promise<Response> {
     gh = githubConfig(env);
   return json({
     worker: {
-      version: VERSION,
+      version: buildInfo(env).version, // package.json at build time, "unknown" when unset
       twitchConfigured: !!(env.TWITCH_CLIENT_ID && env.TWITCH_CLIENT_SECRET),
       productionEnabled: false,
       deployedVersion: meta?.id ? { id: meta.id, tag: meta.tag || "", timestamp: meta.timestamp || "" } : null,

@@ -113,10 +113,10 @@ export function renderUpgrades() {
   ].filter(Boolean);
   const from = parts.length > 1 ? " You have " + parts.slice(0, -1).join(", ") + " and " + parts.at(-1) + "." : "";
   $("#upgrades-help").textContent = canEdit
-    ? `Each win, each stream check-in (!checkin in chat) and every ${r.lossesPerPoint} losses give a point. ` +
+    ? `Each win, each stream check-in (!daily in chat) and every ${r.lossesPerPoint} losses give a point. ` +
       `Levels 1 to 8 cost 1 point each, and the cost doubles every 8 levels after that. Levels above ${r.maxLevel} ` +
       `don't count on this channel.${from} Move points between stats whenever you're not in a duel.`
-    : `Save your fighter, then each win, each stream check-in (!checkin in chat) and every ${r.lossesPerPoint} ` +
+    : `Save your fighter, then each win, each stream check-in (!daily in chat) and every ${r.lossesPerPoint} ` +
       "losses give an upgrade point.";
   const shown = canEdit ? state.d.stats : emptyStats();
   const link = $<HTMLAnchorElement>("#points-link");

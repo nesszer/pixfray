@@ -3,6 +3,9 @@ import { channelName, parseCap, sanitizeColor } from "./text.ts";
 import { parseCosmeticSettings, warnOnce } from "./parse.ts";
 import type { ArenaChat, ArenaConfig, ArenaDuel, ArenaProfile, CosmeticField, CosmeticSettings } from "./parse.ts";
 import { ids, sprites } from "./overlay-sprites.ts";
+import { openSpot, stageFit } from "./crowd.ts";
+import { pickAvatar } from "./lookalikes.ts";
+import { switchMap, switchOn } from "./switches.ts";
 
 const params = new URLSearchParams(location.search);
 export const demo = params.get("demo") === "1";
@@ -10,9 +13,15 @@ export const arenaEnabled = params.get("arena") === "1";
 export const arenaDemo = arenaEnabled && demo;
 export const debug = params.get("debug") === "1";
 export const size = Math.max(24, Math.min(96, Number(params.get("size")) || 60));
-export const sound = params.get("sound") === "1"; // quiet duel sounds, off unless asked for
-export const bubblesOn = params.get("bubbles") !== "0"; // bubbles=0 hides chat messages and win taunts
-export const fxOn = params.get("fx") !== "off"; // fx=off: no hit glow, sparks or knockout push-in
+/** The link's value for each overlay switch (switches.ts), e.g. bubbles=0; null when the link doesn't say. */
+export const switchParams = switchMap((s) => params.get(s.param));
+/**
+ * Each overlay switch as it stands now: settled by the link's value and the channel setting (switchOn). Seeded from
+ * the link; acceptArenaSnapshot (overlay-sync.ts) updates it from every snapshot. overlayBubbles off hides chat
+ * messages and win taunts, overlayFx off stops drawing hit glow, sparks, shake and the knockout push-in, and
+ * overlaySound (off unless the link has sound=1 or the channel turned it on) plays the duel blips.
+ */
+export const switches = switchMap((s) => switchOn(switchParams[s.key], undefined, s));
 export const urlCap = parseCap(params.get("cap"));
 // includes() is handed the raw values (null or undefined when unset) and lets only these three strings through
 export const ANNOUNCE: (string | null | undefined)[] = ["off", "top", "bottom"];
@@ -91,6 +100,7 @@ export type Player = Record<CosmeticField, string> & {
   bubbleUntil: number;
   koStart?: number;
   turnedAt?: number;
+  pace?: number; // real speed after the push-apart, smoothed (crowd.ts stillWalking)
   lastReaction?: number;
   die?: Span & { value: number };
   fx?: Span & { look: string };
@@ -122,6 +132,8 @@ export function resize() {
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
   ctx.imageSmoothingEnabled = false;
   for (const p of players.values()) p.x = Math.max(size / 2, Math.min(width - size / 2, p.x));
+  trimToCap(); // a narrower window holds fewer fighters
+  wake(); // the resized canvas is blank until the next frame
 }
 
 export let channel = "";
@@ -156,6 +168,13 @@ export function persist() {
   } catch {} // storage is optional
 }
 
+// The draw loop (overlay-draw.ts) stops while the stage is empty and still; whatever puts something on it calls wake().
+let waker = () => {};
+export const onWake = (fn: () => void) => {
+  waker = fn;
+};
+export const wake = () => waker();
+
 export const players = new Map<string, Player>();
 export const profilesById = new Map<string, ArenaProfile>();
 export const meetPoints = new Map<string, Meet>();
@@ -187,14 +206,30 @@ export function duelFor(p: Player) {
 // sent off stage is remembered with its server lastSeen, so the next snapshot doesn't bring it straight back.
 export const isFighter = (p: Player) => inReplay(p) || duelFor(p) !== null;
 export const droppedAt = new Map<string, number>(); // userId -> the profile's server lastSeen when it left the stage
-export function dropPlayer(p: Player) {
+// remember=false (the stage cap shrank, nobody took the place) lets a later snapshot bring it back as room frees.
+export function dropPlayer(p: Player, remember = true) {
   players.delete(p.key);
-  if (p.userId) droppedAt.set(p.userId, Number(profilesById.get(p.userId)?.lastSeen) || 0);
+  if (remember && p.userId) droppedAt.set(p.userId, Number(profilesById.get(p.userId)?.lastSeen) || 0);
   if (droppedAt.size > 2000) droppedAt.delete(droppedAt.keys().next().value!); // over 2000 entries, so a first one exists
+}
+// Most fighters on stage now: the link and channel limit (arena.cap), or fewer when the stage is too narrow to hold
+// them side by side at this size (crowd.ts). The rest wait off stage and come back by recency as room frees.
+export const stageCap = () => Math.min(arena.cap, stageFit(width, size));
+// Over the stage cap (a lower limit or a narrower window) the longest-quiet chatters go off first; fighters stay.
+// They aren't remembered in droppedAt: the snapshot fill stops at the cap, so they come back only once the stage
+// holds more again (a wider window or a higher limit).
+export function trimToCap() {
+  const cap = stageCap();
+  if (players.size <= cap) return;
+  const quiet = [...players.values()].filter((p) => !isFighter(p)).sort((a, b) => a.lastSeen - b.lastSeen);
+  for (const p of quiet) {
+    if (players.size <= cap) break;
+    dropPlayer(p, false);
+  }
 }
 // A real chat join sends off the least recently active non-fighter; false if everyone on stage is fighting.
 function makeRoom() {
-  if (players.size < arena.cap) return true;
+  if (players.size < stageCap()) return true;
   let oldest: Player | null = null;
   for (const q of players.values()) if (!isFighter(q) && (!oldest || q.lastSeen < oldest.lastSeen)) oldest = q;
   if (!oldest) return false;
@@ -210,13 +245,26 @@ export function spawn(key: string, init: Partial<Player>) {
     userId: "",
     label: key,
     chatLabel: key,
-    x: size / 2 + Math.random() * Math.max(0, width - size),
+    // the most open spot, so a new fighter doesn't walk on inside someone else
+    x: openSpot(
+      [...players.values()].map((q) => q.x),
+      size / 2,
+      Math.max(size / 2, width - size / 2),
+      Math.random,
+    ),
     speed: 14 + Math.random() * 20,
     direction: Math.random() < 0.5 ? -1 : 1,
     lane: Math.random() * 28,
     y: 0,
     vy: 0,
-    avatar: saved.avatar && sprites.has(saved.avatar) ? saved.avatar : ids[Math.floor(Math.random() * ids.length)],
+    avatar:
+      saved.avatar && sprites.has(saved.avatar)
+        ? saved.avatar
+        : pickAvatar(
+            ids,
+            [...players.values()].map((q) => q.renderAvatar || q.avatar),
+            Math.random,
+          ),
     color: sanitizeColor(saved.color) || "#a78bfa",
     chatColor: null,
     lastJump: 0,
@@ -226,5 +274,6 @@ export function spawn(key: string, init: Partial<Player>) {
     ...init,
   } as Player;
   players.set(key, p);
+  wake();
   return p;
 }

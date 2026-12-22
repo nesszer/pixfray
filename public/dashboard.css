@@ -4603,6 +4603,11 @@ body:has(.hero-card.has-3d) .page .caveat {
 .hero-grid .signup-card #signup-text {
   color: var(--text-2);
 }
+/* the optional Turnstile check (src/start.ts): its space is held at the widget's fixed 65px height, so the sign-in
+   button doesn't jump down when it loads */
+.signup-check {
+  min-height: 65px;
+}
 /* /start phones: the scene is a strip pinned along the top, with its caption, and the steps scroll by beneath it */
 @media (max-width: 960px) {
   .story-stage figcaption {
@@ -5010,6 +5015,28 @@ img.sprite-thumb {
 }
 .sprite-preview p {
   margin: var(--space-1) 0 0;
+}
+/* tap-to-select: the viewer's picture, tapped on the subject (src/sprite-maker.ts draws it and the tap mark) */
+.sprite-pick {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+}
+.sprite-pick p {
+  margin: 0;
+}
+.sprite-pick canvas {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  cursor: crosshair;
+  touch-action: manipulation;
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.sprite-pick canvas[aria-busy="true"] {
+  cursor: progress;
 }
 .sprite-current {
   display: flex;

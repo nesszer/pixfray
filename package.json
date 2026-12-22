@@ -1,31 +1,42 @@
 {
-  "name": "mini-chat",
-  "version": "0.18.1",
+  "name": "pixfray",
+  "version": "0.23.0",
   "private": true,
   "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "cf dev",
     "build": "cf build",
-    "deploy": "cf deploy",
+    "deploy": "node scripts/deploy.ts",
+    "deploy:test": "node scripts/deploy.ts --mode test",
+    "deploy:prod": "node scripts/deploy.ts",
     "prepare": "node scripts/install-hooks.ts",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "lint": "oxlint --deny-warnings",
     "typecheck": "tsc -p tsconfig.worker.json && tsc -p tsconfig.web.json && tsc -p tsconfig.node.json && tsc -p tsconfig.node-dom.json && tsc -p tsconfig.node-all.json && node scripts/strict-check.ts",
     "audit": "bun audit --audit-level=high",
-    "check": "node scripts/doctor.ts && bun run format:check && bun run lint && bun run typecheck && bun run test:unit",
+    "check:fast": "bun run format:check && bun run lint && bun run typecheck",
+    "check": "node scripts/doctor.ts && bun run check:fast && bun run test:unit:run",
     "test": "node tests/smoke.ts",
-    "test:unit": "node scripts/doctor.ts && node --import ./tests/register.ts --test \"tests/*.test.ts\"",
+    "test:unit": "node scripts/doctor.ts && bun run test:unit:run",
+    "test:unit:run": "node --import ./tests/register.ts --test \"tests/*.test.ts\"",
+    "score:cutout": "node scripts/sprite-score.ts",
+    "score:cutout:tap": "node scripts/sprite-score-tap.ts",
     "test:ui": "node tests/ui.ts && node tests/arena-browser.ts",
     "test:dev-ui": "node tests/dev-ui.ts",
     "test:upload": "node tests/upload-workerd.ts",
     "test:e2e": "node tests/e2e-local.ts",
     "seed:local": "node tests/seed-local.ts",
     "build:characters": "node scripts/build-characters.ts",
-    "test:all": "node scripts/test-all.ts"
+    "test:all": "node scripts/test-all.ts",
+    "test:staging": "node tests/staging-check.ts",
+    "test:staging:overlay": "node tests/staging-overlay.ts",
+    "test:prod": "node tests/prod-check.ts",
+    "release:cut": "node scripts/cut-release.ts"
   },
   "dependencies": {
+    "@mediapipe/tasks-vision": "0.10.35",
     "three": "0.186.1"
   },
   "devDependencies": {
@@ -39,7 +50,7 @@
     "oxlint": "1.86.0",
     "oxlint-tsgolint": "7.0.2003",
     "typescript": "7.0.2",
-    "vite": "8.3.3"
+    "vite": "8.3.8"
   },
   "overrides": {
     "sharp": "0.35.5",

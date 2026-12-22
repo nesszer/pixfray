@@ -1,7 +1,8 @@
 // Duel effects: hit sparks and glows, the knockout push-in, shakes, floating text, dice, banners and sounds.
-import { ctx, DUEL_GROW, FLOOR, fxOn, height, players, size, sound, width } from "./overlay-stage.ts";
+import { ctx, DUEL_GROW, FLOOR, height, players, size, switches, width } from "./overlay-stage.ts";
 import type { Player, Span } from "./overlay-stage.ts";
 import { dot } from "./pixels.ts";
+import { textWidth } from "./overlay-frame.ts";
 
 // A particle, a spark or a glow; x and y are relative to the owner's lane.
 type Fx = { owner: Player; color: string; y: number; born: number; life: number };
@@ -14,6 +15,8 @@ export const glows: Glow[] = []; // light flashes where blows land
 export const sparks: Particle[] = []; // bright streaks thrown off by blows; they hold still during hit stop
 export const banners: Banner[] = []; // the "Sudden death!" banner above a duel that goes to sudden death
 export let push: { x: number; y: number; start: number } | null = null; // knockout push-in: the view zooms toward it
+/** Effects still on screen; the draw loop keeps running while any are (overlay-frame.ts sceneIdle). */
+export const effectCount = () => particles.length + glows.length + sparks.length + banners.length;
 const PUSH = 0.18,
   PUSH_IN = 250,
   PUSH_HOLD = 1600,
@@ -43,7 +46,7 @@ export function burst(p: Player | null, color: string, count: number, rise: bool
 // A landed blow: a flash of light on the target and a spray of sparks away from the attacker.
 // power: 1 a normal blow, 2 heavy or crit, 3 the finishing blow.
 export function landBlow(target: Player | null, dealer: Player | null, color: string, power: number) {
-  if (!fxOn || !target) return;
+  if (!switches.overlayFx || !target) return;
   const now = Date.now(),
     s = size * (target.grow || 1);
   const dir = dealer ? Math.sign(target.x - dealer.x) || 1 : 0;
@@ -69,7 +72,7 @@ export function landBlow(target: Player | null, dealer: Player | null, color: st
 }
 // The knockout: the fallen fighter shakes hard, and the view pushes in on it, holds, and eases back.
 export function knockout(p: Player | null, at: number) {
-  if (!fxOn || !p) return;
+  if (!switches.overlayFx || !p) return;
   p.shake = { start: at, until: at + 450, mag: 9 };
   push = { x: p.x, y: height - FLOOR - p.lane, start: at };
 }
@@ -100,10 +103,11 @@ export function outlined(text: string, x: number, y: number, maxWidth?: number) 
   ctx.strokeText(text, x, y, maxWidth);
   ctx.fillText(text, x, y, maxWidth);
 }
-// &sound=1: short synthesized blips, no audio files. Browsers and OBS allow this without a click.
+// The Duel sounds switch, or &sound=1 in the link (src/served/switches.ts): short synthesized blips, no audio
+// files. Browsers and OBS allow this without a click.
 let audio: AudioContext | null = null;
 export function playSound(kind: "hit" | "parry" | "ko" | "miss" | "chime" | "coin") {
-  if (!sound) return;
+  if (!switches.overlaySound) return;
   try {
     audio ||= new AudioContext();
     const t = audio.currentTime,
@@ -259,8 +263,9 @@ export function drawBanners(now: number) {
     const pop = 1 + 0.35 * (1 - t) * (1 - t) - 0.06 * Math.sin(Math.PI * t);
     ctx.save();
     ctx.globalAlpha = Math.min(1, age / 80) * (1 - out);
-    ctx.font = "800 34px system-ui, sans-serif";
-    const w = Math.min(width - 16, ctx.measureText(b.title).width + 16),
+    const font = "800 34px system-ui, sans-serif";
+    ctx.font = font;
+    const w = Math.min(width - 16, textWidth(ctx, font, b.title) + 16),
       x = Math.max(w / 2 + 8, Math.min(width - w / 2 - 8, b.x));
     const top = height - FLOOR - 28 - size * DUEL_GROW - 150 - out * 8;
     ctx.translate(x, top + 24);

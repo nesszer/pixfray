@@ -9,7 +9,9 @@ import {
   WIN_EFFECT_MS,
 } from "./cosmetics.ts";
 import { drawHat } from "./hats.ts";
-import { drawLootBack, drawLootFront } from "./overlay-loot.ts";
+import { drawLootBack, drawLootFront, lootShowing } from "./overlay-loot.ts";
+import { createDrawLoop, sceneIdle, setFont, textWidth } from "./overlay-frame.ts";
+import { FLASH_FILTER, ghostTrail, singlePose } from "./overlay-motion.ts";
 import { drawPet } from "./pets.ts";
 import { dot } from "./pixels.ts";
 import { parseDemoMessage, warnOnce } from "./parse.ts";
@@ -23,9 +25,11 @@ import {
   duelFor,
   FLOOR,
   height,
+  onWake,
   players,
   replayRatings,
   size,
+  switches,
   width,
 } from "./overlay-stage.ts";
 import type { Player, WinFx } from "./overlay-stage.ts";
@@ -35,21 +39,27 @@ import {
   drawEffects,
   drawImpacts,
   drawParticles,
+  effectCount,
   outlined,
   push,
   pushZoom,
   shakeOffset,
 } from "./overlay-fx.ts";
-import { barWidthOf, liveAnnouncements } from "./overlay-duels.ts";
+import { barWidthOf, duelQueues, liveAnnouncements } from "./overlay-duels.ts";
 import { duelZones, LABEL_ROW, moveFighter } from "./overlay-move.ts";
 import { updateStatus } from "./overlay-sync.ts";
+import { FIGHTER_SPACE, separate, stillWalking } from "./crowd.ts";
 
 type Box = { lo: number; hi: number; top: number; bottom: number };
 type Label = { text: string; color: string; x: number; y: number; w: number; rank: number; title: string };
 type Bubble = { text: string; x: number; top: number; w: number; until: number };
 
 const TITLE_ROW = 16,
-  BUBBLE_H = 25;
+  BUBBLE_H = 25,
+  IDLE_CHECK_MS = 250; // how often a stopped loop looks for anything that should start it again
+const NAME_FONT = "bold 20px system-ui, sans-serif",
+  SMALL_FONT = "bold 14px system-ui, sans-serif",
+  ANNOUNCE_FONT = "700 24px system-ui, sans-serif";
 const trail = createTrail(); // walking trails, in screen space
 let lastFrame = performance.now(),
   lastCleanup = 0;
@@ -96,11 +106,11 @@ function drawAnnouncement() {
   if (!lines.length || arena.announce === "off") return;
   const above = height - FLOOR - 28 - size * DUEL_GROW - 150 - 64; // clear of the win effects and the fighters
   ctx.save();
-  ctx.font = "700 24px system-ui, sans-serif";
+  setFont(ctx, ANNOUNCE_FONT);
   ctx.textAlign = "center";
   lines.forEach((line, i) => {
     const top = arena.announce === "bottom" ? Math.max(8, above - (lines.length - 1 - i) * 56) : 26 + i * 56;
-    const boxWidth = Math.min(width - 24, Math.max(260, ctx.measureText(line.text).width + 40));
+    const boxWidth = Math.min(width - 24, Math.max(260, textWidth(ctx, ANNOUNCE_FONT, line.text) + 40));
     const left = (width - boxWidth) / 2;
     ctx.fillStyle = "rgba(12,16,25,.82)";
     ctx.fillRect(left, top, boxWidth, 48);
@@ -140,7 +150,7 @@ const overlaps = (a: Box, b: Box) => a.lo < b.hi && a.hi > b.lo && a.top < b.bot
 function drawLabels(labels: Label[], bubbles: Bubble[], bars: Box[]) {
   ctx.save();
   ctx.textAlign = "center";
-  ctx.font = "bold 20px system-ui, sans-serif";
+  setFont(ctx, NAME_FONT);
   ctx.lineWidth = 4;
   ctx.strokeStyle = "rgba(0,0,0,.85)";
   const placed: Box[] = [];
@@ -158,15 +168,15 @@ function drawLabels(labels: Label[], bubbles: Bubble[], bars: Box[]) {
     ctx.fillStyle = l.color;
     outlined(l.text, x, l.y);
     if (l.title) {
-      ctx.font = "bold 14px system-ui, sans-serif";
+      setFont(ctx, SMALL_FONT);
       ctx.lineWidth = 3;
       ctx.fillStyle = "#fde68a";
       outlined(l.title, x, l.y + TITLE_ROW);
-      ctx.font = "bold 20px system-ui, sans-serif";
+      setFont(ctx, NAME_FONT);
       ctx.lineWidth = 4;
     }
   }
-  ctx.font = "bold 14px system-ui, sans-serif";
+  setFont(ctx, SMALL_FONT);
   const stacked = [...bars];
   for (const b of bubbles.sort((a, c) => a.until - c.until)) {
     const x = Math.max(b.w / 2, Math.min(width - b.w / 2, b.x));
@@ -215,31 +225,58 @@ function drawFighter(p: Player, y: number, s: number, clock: number, now: number
   if (sprite?.loaded) {
     const { frame, drawn } = frameFor(sprite, p, ac, moving);
     const single = sprite.mode === "single" || sprite.frames.length === 1;
-    const bob = single && moving ? Math.abs(Math.sin((clock + p.phase) / 140)) * s * 0.06 : 0;
-    const squash = single && moving ? 1 + Math.sin((clock + p.phase) / 70) * 0.04 : 1;
-    const h = s * (sprite.fit || 1),
-      w = (h * frame.w) / frame.h;
-    ctx.translate(p.x + offset, y - bob);
+    // A single-frame sprite has no drawn walk, idle or strike, so overlay-motion.ts poses it. Its box, offsets and
+    // tilt land on whole pixels and whole degrees so the pixel art stays crisp; multi-frame sprites draw as drawn.
+    const pose =
+      single && !drawn
+        ? singlePose({ t: ac, phase: p.phase, moving, anim, progress, direction: p.direction, s, ko })
+        : null;
+    const h0 = s * (sprite.fit || 1),
+      w0 = (h0 * frame.w) / frame.h;
+    const h = pose ? Math.round(h0 * pose.scaleY) : h0,
+      w = pose ? Math.round(w0 * pose.scaleX) : w0,
+      left = pose ? -Math.round(w / 2) : -w / 2;
+    if (pose) ctx.translate(Math.round(p.x + offset + pose.dx), Math.round(y + pose.dy));
+    else ctx.translate(p.x + offset, y);
     if (ko && !drawn) {
       const fall = Math.min(1, (clock - (p.koStart || clock - 400)) / 400);
       ctx.globalAlpha = 0.55;
       ctx.rotate((-p.direction * fall * Math.PI) / 2);
     }
-    const flash =
-      anim?.kind === "hit" && progress > 0 && progress < 0.6
-        ? "brightness(2.2) saturate(0.4)"
+    const flash = pose
+      ? pose.flash && FLASH_FILTER[pose.flash]
+      : anim?.kind === "hit" && progress > 0 && progress < 0.6
+        ? FLASH_FILTER.hit
         : anim?.kind === "attack" && !drawn && progress > 0
           ? "brightness(1.35)"
           : "";
-    ctx.scale(p.direction / squash, squash); // sources face right; mirror left walking
-    const look = { headHint: sprite.head, t: clock + p.phase, moving };
-    const place = [sprite.image, frame, -w / 2, -h, w, h] as const; // as const: a fixed tuple spread into the draw calls
     // The recolor and the hit flash tint the body only, from a cached tinted frame: ctx.filter on the stage costs a
     // filter pass over the whole 1920x1080 canvas, felt on stream as a hitch on every hit. A cape hangs behind the body.
-    if (p.accessory) drawAccessory(ctx, p.accessory, ...place, { ...look, layer: "back" });
     const body = recoloredFrame(sprite.image, frame, p.recolor, flash);
-    if (body) ctx.drawImage(body, 0, 0, body.width, body.height, -w / 2, -h, w, h);
-    else ctx.drawImage(sprite.image, frame.x, frame.y, frame.w, frame.h, -w / 2, -h, w, h);
+    const drawBody = (x: number) => {
+      if (body) ctx.drawImage(body, 0, 0, body.width, body.height, x, -h, w, h);
+      else ctx.drawImage(sprite.image, frame.x, frame.y, frame.w, frame.h, x, -h, w, h);
+    };
+    // Heavy-strike afterimages trail behind the body (fx=off or the Hit effects switch off hides them); they reuse
+    // the cached body canvas and add no particles, so effectCount() and the idle loop don't change. Drawn before the
+    // lean, so they stay upright on the floor line instead of rising along the tilted body's axis.
+    if (switches.overlayFx && pose?.ghosts) {
+      const alpha = ctx.globalAlpha;
+      for (const ghost of ghostTrail(pose.ghosts, lunge, p.direction)) {
+        ctx.save();
+        ctx.globalAlpha = alpha * ghost.alpha;
+        ctx.translate(ghost.dx, 0);
+        ctx.scale(p.direction, 1);
+        drawBody(left);
+        ctx.restore();
+      }
+    }
+    if (pose?.tilt) ctx.rotate(pose.tilt); // around the feet, in screen space: positive leans right
+    ctx.scale(p.direction, 1); // sources face right; mirror left walking
+    const look = { headHint: sprite.head, t: clock + p.phase, moving };
+    const place = [sprite.image, frame, left, -h, w, h] as const; // as const: a fixed tuple spread into the draw calls
+    if (p.accessory) drawAccessory(ctx, p.accessory, ...place, { ...look, layer: "back" });
+    drawBody(left);
     if (p.hat) drawHat(ctx, p.hat, ...place, sprite.head);
     if (p.accessory) drawAccessory(ctx, p.accessory, ...place, look);
   } else {
@@ -252,10 +289,7 @@ function drawFighter(p: Player, y: number, s: number, clock: number, now: number
 }
 
 function draw(now: number) {
-  if (demoPaused) {
-    drawing = false;
-    return;
-  }
+  if (demoPaused) return loop.stop();
   if (demo && now - lastFrame < 30) {
     requestAnimationFrame(draw);
     return;
@@ -283,9 +317,36 @@ function draw(now: number) {
   trail.draw(ctx, clock); // behind every fighter
   drawLootBack(clock);
   const zones = duelZones();
+  // Everyone moves first; then fighters standing inside a same-band neighbour drift apart, and the stage draws back to
+  // front: a bigger lane stands higher, so further back. Duelists sit out the push entirely (their duel zone already
+  // walks bystanders clear); knocked-out and held fighters stay put but still push their neighbours. A free fighter
+  // draws walking only while it really moves once pushed (stillWalking), so one the crowd holds in place stands.
+  type Entry = {
+    p: Player;
+    duel: ArenaDuel | null;
+    moving: boolean;
+    from: number;
+    x: number;
+    lane: number;
+    fixed: boolean;
+  };
+  const crowd: Entry[] = [];
+  const free: Entry[] = [];
   for (const p of players.values()) {
     const duel = duelFor(p);
+    const from = p.x;
     const moving = moveFighter(p, duel, clock, dt, zones);
+    const entry = { p, duel, moving, from, x: p.x, lane: p.lane, fixed: p.koUntil > clock || p.holdUntil > clock };
+    crowd.push(entry);
+    if (!duel) free.push(entry);
+  }
+  const left = Math.min(size / 2, width / 2);
+  const right = Math.max(left, width - size / 2);
+  separate(free, { minGap: size * FIGHTER_SPACE, band: LABEL_ROW, step: Math.min(1, dt * 6), left, right });
+  for (const e of free) e.moving = stillWalking(e.p, e.x - e.from, dt) && e.moving;
+  crowd.sort((a, b) => b.lane - a.lane);
+  for (const { p, duel, moving, x } of crowd) {
+    p.x = x;
     const y = height - FLOOR - p.lane + p.y;
     const grow = duel?.status === "active" || p.bigUntil > clock ? DUEL_GROW : 1;
     p.grow = (p.grow || 1) + (grow - (p.grow || 1)) * Math.min(1, dt * 6);
@@ -299,11 +360,10 @@ function draw(now: number) {
       const half = barWidthOf(s) / 2 + 4; // the bar and its "hp/max" text: bubbles stay clear
       bars.push({ lo: p.x - half, hi: p.x + half, top: y - s - 40, bottom: y - s - 8 });
     }
-    ctx.font = "bold 20px system-ui, sans-serif";
     const shownElo = replayRatings(p.userId)?.before ?? p.arenaProfile?.elo;
     const ranked = p.arenaProfile?.registered;
     const text = ranked && Number.isFinite(Number(shownElo)) ? `${p.label} · ${Math.round(Number(shownElo))}` : p.label;
-    p.labelWidth = ctx.measureText(text).width;
+    p.labelWidth = textWidth(ctx, NAME_FONT, text); // measured once per text, not every frame
     const title = ranked ? TITLES[p.title] || "" : "";
     labels.push({
       text,
@@ -317,12 +377,11 @@ function draw(now: number) {
     if (p.winFx && clock - p.winFx.start < WIN_EFFECT_MS) wins.push({ fx: p.winFx, x: p.x, y, s });
     else p.winFx = null;
     if (p.text && clock < p.bubbleUntil && !health) {
-      ctx.font = "bold 14px system-ui, sans-serif";
       if (p.shortFor !== p.text) {
         p.shortFor = p.text;
         p.short = truncateText(p.text, 38, "…"); // cut once per message, by whole characters
       }
-      const w = Math.min(width, ctx.measureText(p.short).width + 16);
+      const w = Math.min(width, textWidth(ctx, SMALL_FONT, p.short) + 16);
       bubbles.push({ text: p.short, x: p.x, top: y - s - 33, w, until: p.bubbleUntil });
     }
   }
@@ -334,13 +393,42 @@ function draw(now: number) {
   drawBanners(clock);
   ctx.restore();
   drawAnnouncement();
-  requestAnimationFrame(draw);
+  // An empty, still stage stops asking for frames (the canvas stays as cleared); wake() or the idle check restarts it.
+  loop.next();
 }
+
+const scene = () => ({
+  demo,
+  fighters: players.size,
+  trail: trail.size,
+  effects: effectCount(),
+  announcements: arena.announce === "off" ? 0 : liveAnnouncements().length,
+  queued: duelQueues.size,
+  loot: lootShowing(),
+  push: push !== null,
+});
 
 // The demo embedded on the site (?demo=1) draws at 30 fps and stops while its page scrolls it out of view (the page
 // posts { demoPaused }); the overlay on stream keeps the full frame rate.
-let demoPaused = false,
-  drawing = true;
+let demoPaused = false;
+// Stops on an idle stage (overlay-frame.ts). The idle check is the backstop: anything that came on stage without a
+// wake() (a timer in a module, say) starts it within IDLE_CHECK_MS.
+const loop = createDrawLoop({
+  draw,
+  idle: () => !demo && sceneIdle(scene()),
+  paused: () => demoPaused,
+  frame: (next) => requestAnimationFrame(next),
+  later: (check, ms) => setTimeout(check, ms),
+  cancel: (timer) => clearTimeout(timer),
+  onWake: () => (lastFrame = performance.now()),
+  onIdleCheck: () => {
+    if (Date.now() - lastCleanup <= 1000) return;
+    lastCleanup = Date.now();
+    updateStatus();
+  },
+  checkMs: IDLE_CHECK_MS,
+});
+const wake = loop.wake;
 export function startDrawing() {
   if (demo)
     addEventListener("message", (e) => {
@@ -349,11 +437,8 @@ export function startDrawing() {
       if (!message) return; // not the demo's message (an extension's, say)
       if (!message.ok) return warnOnce("a demo message", message.error);
       demoPaused = message.value.demoPaused;
-      if (!demoPaused && !drawing) {
-        drawing = true;
-        lastFrame = performance.now();
-        requestAnimationFrame(draw);
-      }
+      if (!demoPaused) wake();
     });
+  onWake(wake);
   requestAnimationFrame(draw);
 }

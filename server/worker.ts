@@ -18,9 +18,11 @@ import {
 } from "./auth.ts";
 import { devTokenAllowed, devTokenRefused, handleDeveloper, logWorkerError } from "./developer.ts";
 import { backupChannels } from "./backups.ts";
+import { BackupWorkflow, startBackupFlow } from "./backup-workflow.ts";
+import { buildInfo } from "./build.ts";
 import { handleUploads } from "./uploads.ts";
 import { handlePets } from "./pets.ts";
-import { handleSprites } from "./sprites.ts";
+import { BODY_LIMIT as SPRITE_BODY_LIMIT, DEV_SPRITE_BOT, handleSprites, validateSprite } from "./sprites.ts";
 import {
   createReward,
   deleteReward,
@@ -56,19 +58,21 @@ import {
   parseProfileSave,
   parseSentrySettingsAction,
   parseShopBuy,
+  parseSpriteSubmit,
 } from "./parse.ts";
 import { siteOrigin, channelPageRedirect, isPage } from "./hosts.ts";
 import { sentryChannels } from "./sentry.ts";
 import { sendSentryNotice, sentryStatusEmbed, sentryUsageEmbed } from "./discord.ts";
 import type { SentryCommand } from "./eventsub.ts";
-import { secure, PAGE_CSP, API_CSP } from "./security.ts";
+import { secure, PAGE_CSP, START_CSP, API_CSP } from "./security.ts";
 import { writeLimit } from "./ratelimit.ts";
-import { bodyJson, httpError, json, postJson } from "./http.ts";
+import { EDGE_TTL, edgeCached, restampState } from "./edge-cache.ts";
+import { bodyJson, bodyOr, httpError, json, postJson, refuse } from "./http.ts";
 import type { Env } from "./env.ts";
 import type { Access, TwitchUser } from "./auth.ts";
 import type { ChatStatus } from "./game.ts";
 import { lootChannels } from "./loot.ts";
-export { ChannelRoom, AuthStore };
+export { ChannelRoom, AuthStore, BackupWorkflow };
 import type { JsonObject } from "./parse.ts";
 import type { HttpError } from "./http.ts";
 
@@ -250,6 +254,8 @@ async function page(request: Request, env: Env, url: URL): Promise<Response> {
   if (!isPage(path)) return r;
   const out = new Response(r.body, r);
   for (const [name, value] of Object.entries(PAGE_HEADERS)) out.headers.set(name, value);
+  // /start also loads the optional Turnstile check (server/security.ts START_CSP)
+  if (path === "/start" || path.startsWith("/start/")) out.headers.set("Content-Security-Policy", START_CSP);
   if (/^(staging|test)\./.test(url.hostname)) out.headers.set("X-Robots-Tag", "noindex, nofollow");
   return out;
 }
@@ -300,7 +306,12 @@ function seoFile(url: URL, path: string): Response {
 }
 // Test site only: DEV_TOOLS_TOKEN is declared only by `cf deploy --mode test`, and only the test secrets file holds it
 // (cf deploy uploads every key in the file, declared or not), so production has no token to match.
-// A matching "Authorization: Bearer" acts as the owner, for scripts/devtools.ts (docs/DEVTOOLS.md).
+// A matching "Authorization: Bearer" acts as the owner, for scripts/devtools.ts (docs/DEVTOOLS.md), only on
+// DEV_OWNER_PATHS: /api/dev/* and /api/admin/* (each op also on DEV_TOKEN_ALLOWED) and /api/assets/* (tests/upload-workerd.ts
+// uploads and deletes in bulk with it; its writes also on DEV_TOKEN_ALLOWED). On every other route, /api/sentry/* and
+// viewer sprites included, it signs in nobody, so it can't read the sentry list, upload or approve a viewer sprite, save
+// a profile or buy.
+const DEV_OWNER_PATHS = /^\/api\/(dev|admin|assets)\//;
 async function devToken(request: Request, env: Env): Promise<boolean> {
   const m = /^Bearer ([A-Za-z0-9_-]{32,200})$/.exec(request.headers.get("Authorization") || "");
   if (!env.DEV_TOOLS_TOKEN || env.DEV_TOOLS_TOKEN.length < 32 || !m) return false;
@@ -380,7 +391,7 @@ async function sentryRoute(
 // room repeats the DEV_TOOLS_TOKEN check.
 async function devtoolsRoute(request: Request, env: Env, path: string, dev: boolean): Promise<Response> {
   // both groups are required in the pattern, so a match has them
-  const m = /^\/api\/devtools\/([a-z0-9_]{1,25})\/(profile|chat|live|shop|style|export)$/.exec(path) as
+  const m = /^\/api\/devtools\/([a-z0-9_]{1,25})\/(profile|chat|live|shop|style|sprite|export)$/.exec(path) as
     | (RegExpExecArray & [string, string, string])
     | null;
   if (!dev || !m) return json({ error: "Not found" }, 404);
@@ -399,6 +410,7 @@ async function devtoolsRoute(request: Request, env: Env, path: string, dev: bool
     ]);
     return json({ channel, at: Date.now(), tables: await r.json(), auth: { broadcaster, modsconnected } });
   }
+  if (action === "sprite") return devSprite(request, env, channel);
   if (request.method !== "POST") return json({ error: "Use POST" }, 405);
   const data = await bodyJson(request, 4000);
   // {live:true} starts a pretend stream for !checkin (a new stream id each time), {live:false} ends it, {live:null} asks Twitch again.
@@ -448,6 +460,32 @@ async function devtoolsRoute(request: Request, env: Env, path: string, dev: bool
   if (data.mod !== undefined && typeof data.mod !== "boolean") return json({ error: "mod: true or false" }, 400);
   return room("/dev-chat", { userId, username, displayName, text, mod: data.mod === true });
 }
+// A devtools bot's approved viewer sprite (devtoolsRoute, so the dev token and an open channel are already checked).
+// POST {login:"testbot_a", label, image:"<base64 PNG>"} goes through validateSprite and the room's approval
+// (seedDevSprite) -> 201 {ok, id, status:"live", worn, url}; DELETE {login} removes every sprite that bot owns ->
+// {ok, userId, removed:[id]}; a DELETE body over 1 KB -> 413 body_too_large. Only testbot_a to testbot_d may own
+// one (DEV_SPRITE_BOT), never a real viewer.
+async function devSprite(request: Request, env: Env, channel: string): Promise<Response> {
+  if (request.method !== "POST" && request.method !== "DELETE") return json({ error: "Use POST or DELETE" }, 405);
+  const post = request.method === "POST";
+  const tooLarge: [string, string] = post
+    ? ["image_too_large", "The sprite is larger than 64 KB"]
+    : ["body_too_large", "Send only {login}: the body is larger than 1 KB"];
+  const body = await bodyOr(bodyJson(request, post ? SPRITE_BODY_LIMIT : 1000), tooLarge);
+  if (body instanceof Response) return body;
+  const letter = typeof body.login === "string" ? DEV_SPRITE_BOT.exec(body.login.toLowerCase())?.[1] : undefined;
+  if (!letter) return refuse(400, "not_a_bot", "login: a devtools bot, testbot_a to testbot_d");
+  const userId = "testbot:" + letter,
+    username = "testbot_" + letter;
+  if (request.method === "DELETE")
+    return roomFetch(null, env, channel, "/dev-sprite?userId=" + encodeURIComponent(userId), { method: "DELETE" });
+  const input = parseSpriteSubmit({ label: body.label, image: body.image });
+  if (!input.ok) return refuse(400, input.error, "Send {login, label, image}");
+  const checked = validateSprite(input.value);
+  if (checked.reason) return refuse(checked.status, checked.reason, checked.error);
+  const sprite = { userId, username, displayName: username, label: checked.label, image: input.value.image };
+  return roomFetch(null, env, channel, "/dev-sprite", postJson(sprite));
+}
 async function staticCatalog(env: Env, url: URL): Promise<CatalogEntry[]> {
   const r = await env.ASSETS.fetch(new Request(url.origin + "/assets/characters.json"));
   return r.ok ? r.json<CatalogEntry[]>() : [];
@@ -491,17 +529,20 @@ export default {
     // One place for all routes: a session still under the old cookie name moves to the __Host- one (until 2027-01-07).
     return migrateSessionCookie(request, env, secure(r, url, API_PATH.test(url.pathname) ? API_CSP : ""));
   },
-  // The daily cron (cloudflare.config.ts): back up every channel into D1 (server/backups.ts).
+  // The daily cron (cloudflare.config.ts): back up every channel into D1. With the BACKUP_FLOW binding it starts
+  // today's BackupWorkflow (server/backup-workflow.ts, one retried step per channel); without it, or when the Workflow
+  // can't be reached, it backs up channel by channel here (server/backups.ts).
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext) {
     if (!env.BACKUPS || !env.INTERNAL_SECRET) return;
-    const run = backupChannels(env, controller.scheduledTime, (channel, p, init) =>
-      roomFetch(null, env, channel, p, init),
-    )
-      .then((results) => {
+    const at = controller.scheduledTime;
+    const serial = () =>
+      backupChannels(env, at, (channel, p, init) => roomFetch(null, env, channel, p, init)).then((results) => {
         const failed = results.filter((r) => !r.ok);
         if (failed.length)
           return logWorkerError(env, new Error(`Daily backup failed for ${failed.length} channel(s)`), { failed });
-      })
+      });
+    const run = (env.BACKUP_FLOW ? startBackupFlow(env.BACKUP_FLOW, at) : Promise.resolve(false))
+      .then((started) => (started ? undefined : serial()))
       .catch((e) => logWorkerError(env, e, { source: "backup" }));
     ctx.waitUntil(run);
   },
@@ -581,12 +622,16 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
     if (path.startsWith("/auth/")) return await handleAuth(request, env);
     if (path === "/robots.txt" || path === "/sitemap.xml") return seoFile(url, path);
     if (!path.startsWith("/api/")) return channelPageRedirect(env, url) || (await page(request, env, url));
-    // Public health check: up or not, nothing else. Version and Twitch setup are in the owner's /api/dev/diagnostics (worker.version, worker.twitchConfigured).
-    if (path === "/api/health")
-      return env.INTERNAL_SECRET && env.AUTH_SECRET ? json({ ok: true }) : json({ ok: false }, 503);
+    // Public health check: up or not, plus the build's app version and commit (public: the version is on /changelog/,
+    // the commit is a build id) so scripts/deploy.ts can tell what is live. Twitch setup stays in /api/dev/diagnostics.
+    if (path === "/api/health") {
+      const ok = !!(env.INTERNAL_SECRET && env.AUTH_SECRET);
+      return json({ ok, ...buildInfo(env) }, ok ? 200 : 503);
+    }
     if (!env.INTERNAL_SECRET || !env.AUTH_SECRET) return json({ error: "Server secrets are not configured" }, 503);
+    // The dev token is the owner only on DEV_OWNER_PATHS; elsewhere it is nobody (and reads no session cookie).
     const s = dev ? null : await session(request, env),
-      user = dev ? await devUser(env) : s?.user || null,
+      user = dev ? (DEV_OWNER_PATHS.test(path) ? await devUser(env) : null) : s?.user || null,
       owner = await isOwner(env, user);
     if (path.startsWith("/api/devtools/")) return await devtoolsRoute(request, env, path, dev);
     if (path === "/api/session")
@@ -594,7 +639,11 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
     // /play/ asks which stream the viewer watches, so nobody saves a fighter on the wrong channel.
     if (path === "/api/channels")
       return json({ channels: await publicChannels(env), defaultChannel: site.defaultChannel });
-    if (path === "/api/picker") return json(await picker(request, env, url));
+    // Also kept in the colo's cache, so a cold isolate doesn't ask every channel's room again (server/edge-cache.ts).
+    if (path === "/api/picker")
+      return await edgeCached(url.origin + path, EDGE_TTL.picker, ctx, async () =>
+        json(await picker(request, env, url)),
+      );
     if (path.startsWith("/api/sentry/")) return await sentryRoute(request, env, path, user, owner);
     if (path.startsWith("/api/dev/"))
       return await handleDeveloper(request, env, {
@@ -653,6 +702,7 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
       bodyJson,
       access: () => access(env, user, channel),
       roomFetch: (p, init) => rooms(channel, p, init),
+      ctx,
     });
   } catch (error) {
     // what bodyJson, setPaused and chatAction throw; another Error has no status (a thrown null or undefined would
@@ -684,12 +734,15 @@ type RouteArgs = {
   state: Awaited<ReturnType<typeof channelState>>;
   user: TwitchUser | null;
   owner: boolean;
-  /** The test site's dev token sent this (it acts as the owner, for the ops in developer.ts DEV_TOKEN_ALLOWED only). */
+  /** The test site's dev token sent this. It is the owner only on DEV_OWNER_PATHS, and on /api/dev, /api/admin and
+   * /api/assets writes only for the ops in developer.ts DEV_TOKEN_ALLOWED; elsewhere it is nobody. */
   dev: boolean;
   id: string;
   bodyJson: typeof bodyJson;
   access: () => Promise<Access>;
   roomFetch: (path: string, init?: RequestInit) => Promise<Response>;
+  /** Keeps a cache put alive after the answer (absent in tests, which then await it). */
+  ctx: ExecutionContext | undefined;
 };
 type Route = (a: RouteArgs) => Promise<Response>;
 // Read-only routes answer any other method, HEAD included, with 405.
@@ -698,7 +751,14 @@ const getOnly =
   async (a) =>
     a.request.method === "GET" ? route(a) : json({ error: "Method not allowed" }, 405);
 const ROUTES = {
-  state: getOnly(({ request, env, channel }) => internal(request, env, channel, "/state")),
+  // The public snapshot, the same for every viewer, kept 2 s in the colo's cache (server/edge-cache.ts). The owner and
+  // the dev token pass a paused channel's gate, so their answer is never stored.
+  state: getOnly(({ request, env, url, channel, owner, dev, ctx }) =>
+    edgeCached(url.origin + url.pathname, EDGE_TTL.state, ctx, () => internal(request, env, channel, "/state"), {
+      store: !owner && !dev,
+      restamp: restampState,
+    }),
+  ),
   // Saved looks for the overlay: public, the same fields the leaderboard shows.
   live: getOnly(({ request, env, url, channel }) =>
     internal(request, env, channel, url.searchParams.get("role") === "overlay" ? "/live?role=overlay" : "/live"),
@@ -708,13 +768,27 @@ const ROUTES = {
   looks: getOnly(({ request, env, url, channel }) =>
     internal(request, env, channel, "/looks?u=" + encodeURIComponent((url.searchParams.get("u") || "").slice(0, 600))),
   ),
-  catalog: getOnly(async ({ request, env, url, channel }) => {
-    const [s, d] = await Promise.all([staticCatalog(env, url), internal(request, env, channel, "/catalog")]);
-    return json([...s, ...(d.ok ? await d.json<CatalogEntry[]>() : [])]);
-  }),
+  // Built-in characters plus the channel's own, the same for every viewer: kept 10 s in the colo's cache. ?fresh=1
+  // skips the cached copy (and replaces it): the overlay after an unknown sprite id, the fighter page after a change.
+  catalog: getOnly(({ request, env, url, channel, ctx }) =>
+    edgeCached(
+      url.origin + url.pathname,
+      EDGE_TTL.catalog,
+      ctx,
+      async () => {
+        const [s, d] = await Promise.all([staticCatalog(env, url), internal(request, env, channel, "/catalog")]);
+        return json([...s, ...(d.ok ? await d.json<CatalogEntry[]>() : [])]);
+      },
+      { fresh: url.searchParams.get("fresh") === "1" },
+    ),
+  ),
   access: async (a) => json(await a.access()),
   admin,
-  assets: (a) => handleUploads(a.request, a.env, a),
+  // Reads stay as handleUploads answers them; a dev-token write must be on DEV_TOKEN_ALLOWED (tests/upload-workerd.ts).
+  assets: (a) =>
+    a.dev && !["GET", "HEAD"].includes(a.request.method) && !devTokenAllowed(a.request.method, "assets")
+      ? Promise.resolve(devTokenRefused())
+      : handleUploads(a.request, a.env, a),
   // Pets (server/pets.ts): the public catalog and images; mods upload and delete their own.
   pets: (a) => handlePets(a.request, a),
   shop,

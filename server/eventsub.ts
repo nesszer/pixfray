@@ -346,13 +346,26 @@ export function localTestMode(env: Env, url: URL): boolean {
     return false;
   }
 }
+// The app token in this isolate's memory, so a bot reply doesn't read AuthStore for it: served until a minute before it
+// expires. A Helix 401 asks again with fresh = true, which drops this copy and fetches a new token from Twitch.
+let appTokenCache: { clientId: string; token: string; expiresAt: number } | null = null;
+export function forgetAppToken(): void {
+  appTokenCache = null;
+}
 export async function appToken(env: Env, fresh = false): Promise<string> {
+  if (fresh) appTokenCache = null;
+  const live = (t: { expiresAt: number }) => t.expiresAt > Date.now() + 60000;
+  if (appTokenCache && appTokenCache.clientId === env.TWITCH_CLIENT_ID && live(appTokenCache))
+    return appTokenCache.token;
   if (!fresh) {
     const sealed = await record<Sealed | null>(env, "app-token:twitch");
     if (sealed) {
       try {
         const t = await unseal<{ access_token: string; expiresAt: number }>(env, sealed);
-        if (t.expiresAt > Date.now() + 60000) return t.access_token;
+        if (live(t)) {
+          appTokenCache = { clientId: env.TWITCH_CLIENT_ID, token: t.access_token, expiresAt: t.expiresAt };
+          return t.access_token;
+        }
       } catch {}
     }
   }
@@ -369,6 +382,7 @@ export async function appToken(env: Env, fresh = false): Promise<string> {
   if (!t.access_token) throw fail("Twitch app token request failed", 502);
   const expiresAt = Date.now() + Math.min(Number(t.expires_in) || 3600, 99 * 86400) * 1000;
   await record(env, "app-token:twitch", await seal(env, { access_token: t.access_token, expiresAt }), expiresAt);
+  appTokenCache = { clientId: env.TWITCH_CLIENT_ID, token: t.access_token, expiresAt };
   return t.access_token;
 }
 /** A Helix call with the app access token; a 401 fetches a fresh token once. */

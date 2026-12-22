@@ -9,7 +9,7 @@ Everything a viewer or mod needs to know about a duel, from the challenge to the
 - On a channel with the PixFray chat bot, `!fight @<bot login>` fights the PixFray bot at once. There is no accept
   step. `!challenge` and `!duel` also work, and so does `!rematch` after a bot fight. See
   [Ranked and unrated duels](#ranked-and-unrated-duels).
-- `!fray` explains how to join, and `!look` links to your fighter on the site.
+- `!fray` explains how to join and links to your fighter page.
 
 ## How a duel is rolled
 
@@ -28,14 +28,16 @@ The duel is rolled at once, the moment the challenge is accepted.
 - Each blow lands up to 20% lighter or heavier, at random: a hit does 27 to 41, a crit 40 to 60.
   Power and guard then scale it.
 - After 12 rolls, the fighter with more HP wins. Equal HP goes to sudden death.
-- A winner who took no damage gets +3 Elo.
+- A ranked winner gains exactly the Elo the loser loses (the channel's Elo K-factor sets the size). The numbers
+  don't depend on who typed `!fight`.
+- A winner who took no damage gets +3 Elo on top.
 
 ## What chat sees
 
 - The bot only says "Fight on: A (1012) vs B (988)! Watch the stream for the winner." (Elo from before the fight).
 - The overlay replays the duel in about 8-25 s, then shows the Elo change.
 - On a channel with the PixFray chat bot, the bot then announces the winner in chat.
-- `!elo`, `!ranks` and the website hold back the new numbers until the replay has played (plus the
+- `!ranks` and the website hold back the new numbers until the replay has played (plus the
   channel's stream delay), so chat doesn't spoil the stream.
 
 ## Upgrades, hats and check-ins
@@ -63,16 +65,26 @@ The duel is rolled at once, the moment the challenge is accepted.
   fresh fighter against a top build wins about 2 in 5 instead of about 1 in 40.
 - Comeback sync (hidden from players): a fighter on a run of rated losses gets a tighter margin, so
   their opponent is trimmed closer: 2 losses in a row 6 points, 3 losses 4, 4 or more 0. A rated win,
-  a rank reset or a rank restore ends the run; unrated duels don't change it. The run is
+  a rank reset or a rank restore ends the run (on stage or off; the saved
+  row clears too); unrated duels don't change it. The run is
   `lossStreak` on the player and `loss_streak` on the profile row, and overlays never receive it.
   Measured with the duel reducer and the 0.15.0 blow spread (5,000 duels per side): the strongest
   10-point build (guard 9) wins 69% against a fresh fighter at margin 10, 63% at 6, 58% at 4 and 50%
   at 0 (73%, 64%, 59% and 50% before the spread). A guard-heavy fighter on a run can win about 56% of
   the next duel against a stronger build trimmed to 0 (58% before the spread).
-- `!checkin`, once per live stream, adds a point too, with streak bonuses: +1 at 3, 7, 14 and 30
-  streams, +2 at 60, +3 at 100, +5 at 200 and +10 at 365.
-- `!changelog` names the newest PixFray release and links to the changelog page.
-- `!pet` shows a fighter's pet. `!stats` (or `!stats @name`) shows the upgrade levels that count, unspent points and the pet's boost.
+- `!daily`, once per live stream (not per calendar day), adds a point too, with streak bonuses: +1 at 3, 7, 14 and 30
+  streams, +2 at 60, +3 at 100, +5 at 200 and +10 at 365. `!checkin` still runs it once and prefixes
+  the normal reply with "!checkin is now !daily."; using both words never gives a second reward.
+  An existing saved custom `!checkin` command still wins; mods can't save a new one with that name.
+- `!new` names the newest PixFray release and links to the changelog page. `!changelog` still runs it
+  once with "!changelog is now !new." in front; an existing saved custom `!changelog` command wins, and
+  mods can't save a new one with that name.
+- `!top` still runs `!ranks` once with "Use !ranks instead of !top." in front; an existing saved custom
+  `!top` command wins, and mods can't save a new one with that name.
+- `!pet`, `!stats`, `!look` and `!elo` are retired. They answer one notice line instead of their old
+  output, with or without `@name`: `!elo` points to `!ranks`, and the other three point to your fighter
+  page (where pets, upgrades and looks live). An existing saved custom command with one of those names
+  still wins, and those names stay free for new custom commands.
 - A legendary pet gives +1 to 4 different stats, rolled at random when you buy it. You can reroll them
   once for free on the Fighter tab; the new set is always different. Not during a challenge or duel.
 
@@ -99,8 +111,6 @@ The duel is rolled at once, the moment the challenge is accepted.
   the balance editor (0 means no limit). With one, the last ranked result says "Last ranked duel
   between them this stream." After that the pair still fights, unrated, for half the dollars, and
   they're ranked again next stream.
-- With a limit set, `!stats @name` adds how many ranked duels you have left against that fighter this
-  stream.
 - A Twitch account under 7 days old also duels unrated. If Twitch can't say how old an account is,
   the duel is ranked.
 - An unrated duel moves no Elo, wins or losses. The reply starts "Just for fun" and says why.
@@ -115,6 +125,8 @@ The duel is rolled at once, the moment the challenge is accepted.
 
 - Mods tune every number in the balance editor on the mod controls page. Every change is versioned
   and can be undone.
+- A duel keeps the rules it started with. A change to "Idle duel cancelled after" (or HP, cooldowns, respawn and
+  rematch wait) applies from the next duel; a fight already on stage keeps its own countdown on the mod page.
 - Mods reset one pair's ranked duels for this stream with `!resetpair @name @name` in chat or
   "Reset pair count" on the mod page.
 - Mods review viewer sprites with `!charac` (who is waiting) and `!charac approve|reject|remove @name`

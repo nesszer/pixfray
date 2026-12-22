@@ -5,11 +5,138 @@ owner page (`/admin/dev/`) to fix the live game without a laptop build. The top 
 for the sign-up link and following each streamer's setup; the tools below are folded until opened. What's needed: which secrets to add, how a fix reaches production, and how
 to undo it.
 
-**How releases work today (2026-10-06):** from a local checkout, with the `gh` and `cf`
-command-line tools. Deploy to staging with `bunx cf deploy --mode test`, check
-https://staging.pixfray.xyz, then deploy to production with `bunx cf deploy`. GitHub isn't set up
-on the Worker, so the owner page hides the code editor and release steps and shows this flow
-instead. The rest of this file describes the in-browser flow for when `GITHUB_TOKEN` is set.
+**How releases work today (2026-12-18):** from a local checkout, with the `gh` and `cf` command-line tools.
+Deploy the branch to staging with `bun run deploy:test` and check https://staging.pixfray.xyz. After the release cut
+PR merges, production goes out gradually from `main` (each step below needs the owner's go for that change):
+
+1. `node scripts/deploy.ts rollout start` uploads a version and sends it 10% of traffic (`--percent N` for another
+   share).
+2. `node scripts/deploy.ts rollout check` runs the smoke test pinned to the new and the old version and lists the
+   new version's error lines and exceptions in Workers Logs (the same as `bun run test:prod -- --version-id <new>`
+   and `node scripts/logs.ts --version <new> --errors`). Optionally raise the share with `rollout step --percent 50`.
+3. `node scripts/deploy.ts rollout promote` moves it to 100% and waits for `/api/health` to report its commit; then
+   run `bun run test:prod` from the same commit.
+4. `node scripts/deploy.ts rollout rollback`, at any point of a rollout, puts 100% back on the previous version.
+
+A release that changes a Durable Object or Workflow class uses the full deploy, `bun run deploy:prod`, instead (see
+"Gradual rollout" below). GitHub isn't set up on the Worker, so the owner page hides the code editor and release
+steps and shows this flow instead. The in-browser flow further down, for when `GITHUB_TOKEN` is set, plans its
+splits and rollbacks with the same code (`scripts/lib/rollout.ts`, through `scripts/release.ts`).
+
+**The deploy wrapper** (`scripts/deploy.ts`, `node scripts/deploy.ts [--mode test] [--force] [--dry-run]
+[--message M] [--profile P]`; the profile defaults to `CF_PROFILE`, else `ness`) runs `bunx cf --profile <p> deploy
+[--mode test] --tag <tag> --message <msg>`, never with `--secrets-file` (the Worker keeps its secrets) and never
+wrangler. Before that it:
+
+1. Refuses a dirty tree: a changed tracked file or an untracked file that is not git-ignored. `--force` doesn't
+   override this, because the build would not match any commit. On production it also refuses while
+   `changes/*.md` fragments are pending: the release cut runs first ("Versions" below), so production never serves a
+   version whose number and changelog miss its changes. `--force` doesn't override that either.
+2. Fetches `origin` with `GIT_TERMINAL_PROMPT=0` and a 30 s limit, so it never waits on a credential prompt (when
+   the fetch fails it warns and uses local refs, which can only make it stricter) and tags the
+   version `main-<sha7>` when HEAD is on `origin/main`, else `branch-<sha7>`.
+   Production refuses a commit that is not on `origin/main` unless `--force` (a hotfix).
+3. Finds the live commit of every version in the Worker's current deployment (`bunx cf workers deployments list`,
+   then `workers versions get <id>`): the version's `BUILD_COMMIT` text binding; for a version built before that
+   binding existed, the `commit` of `<origin>/api/health` when that version serves all traffic, else the sha in its
+   `main-<sha7>` / `branch-<sha7>` tag when git knows it; otherwise the commit is unknown.
+4. Refuses when any live commit is not an ancestor of HEAD (`git merge-base --is-ancestor`), printing the live
+   version id, its message, both shas and the commits deploying would undo (`git log --oneline HEAD..<live>`). An
+   unknown commit and a `-dirty` build count as not an ancestor. `--force` deploys anyway, after you have read those
+   lines and know the live version is one you mean to replace (your own earlier branch, or an approved `main`).
+5. After the deploy, reads `<origin>/api/health` until it reports HEAD's commit (up to 60 s).
+6. Then reads the deployments list again and exits 1, naming each one, when another deploy landed between step 3
+   and this deploy. `bunx cf deploy` builds and deploys in one command, so the guard can't check again right before
+   the deploy itself: two sessions deploying within one build time can both pass the guard, and the later one
+   replaces the earlier. Step 6 makes that loud instead of silent (put the replaced one back with `rollout rollback
+   --version <uuid>`, or deploy a commit that contains both). When the other deploy lands after this one instead,
+   step 5 fails.
+
+`--dry-run` runs every check and prints the `bunx cf deploy` command without deploying. To undo a full deploy, run
+`node scripts/deploy.ts rollout rollback --version <uuid>` with the version that served before it (`rollout status`
+and the deploy's step 3 lines name it), or `rollout rollback --force` to send 100% to the previous deployment's
+version after reading the printed commits. A bare `rollout rollback` refuses here: it only undoes a rollout
+("Gradual rollout" below), and a failing `rollout check` prints the `--version` command with the version filled in.
+`GET /api/health` answers
+`{ok, version, commit}`: the `package.json` version and the git commit the build came from (`<sha>-dirty` for a
+build with local changes, `unknown` without git), set by `cloudflare.config.ts` as public text bindings.
+
+**Gradual rollout** (`node scripts/deploy.ts rollout <action> [--mode test] [--profile P]`). Each action prints the
+version ids and shares, and the commands to run next.
+
+- `start [--percent 10] [--force] [--dry-run] [--message M]` runs every check of the full deploy above (clean tree,
+  no pending fragment on production (staging doesn't refuse, since branches carry fragments), production only from
+  `origin/main`, every live commit an ancestor of HEAD, `--force` as there), then refuses:
+  - while a split is already active: promote it or roll it back first.
+  - when the newest deployment is no longer the one the deploy guard checked (another session deployed in the
+    seconds between the guard's read and the plan's): nothing is uploaded; run `rollout status`, then start again.
+  - when the Durable Object or Workflow exports in `cloudflare.config.ts` differ between the live commit (`git show
+    <live>:cloudflare.config.ts`) and HEAD, or when Cloudflare rejects the upload for a Durable Object lifecycle
+    change (error 10211): a version upload can't change those classes ("Before the first use"), so it says to use
+    the full deploy, `node scripts/deploy.ts`.
+
+  Then it uploads a version without deploying it (`bunx cf --profile <p> workers versions create [--mode test] --tag
+  <tag> --message <m>`, no `--secrets-file`), finds it by tag, refuses to move traffic when it lacks `AUTH_SECRET` or
+  `INTERNAL_SECRET` or reports another commit, reads the deployments list again and refuses to move traffic when the
+  newest deployment is no longer the one it planned from (another session deployed during the build), and creates
+  the split (`workers deployments create --worker <name>
+  --body '{"strategy":"percentage","versions":[new, current]}'`).
+- `status` prints the newest deployment, each version's commit, version and tag, and which one is rolling out.
+- `check [--hours 1]` reads only: `tests/prod-check.ts` pinned with `--version-id` to each live version (expecting
+  that version's own commit and version), then `node scripts/logs.ts --version <new> --errors`. It exits 1 on a
+  failed check or any error line.
+- `step --percent N` (1 to 99) changes the new version's share, keeping the versions in the split's order, so
+  Cloudflare keeps each Durable Object already on the new version there.
+- `promote` sends 100% to the new version and waits for `/api/health` to report its commit 10 reads in a row (a
+  traffic change takes seconds to reach every Cloudflare location; `rollback` waits the same way). On staging an odd
+  read from the other version still came up to about 30 s later, so check again a minute after.
+- `rollback [--version <uuid>] [--force]` sends 100% to the version that served before the split (after a promote:
+  the one before it), or to `--version`. It uploads nothing and builds nothing. It prints the serving and target
+  versions' commits, versions, tags and messages first. Without `--version` it refuses unless a split is active or
+  the serving version got there by promoting the split right before it: otherwise the serving version came from a
+  full deploy, another session or an earlier rollback, and "the version before it" could undo that work. Read the
+  printed commits, then pass `--version <uuid>` or `--force`.
+
+`step`, `promote` and `rollback` also re-read the deployments list just before moving traffic and refuse when it
+changed since they planned.
+
+During a split two versions serve at once. A page loaded from one version can fetch modules from the other (the
+served modules carry `?v=<hash>`, so a module never mixes with a different build's copy under one URL), and each
+Durable Object runs one version for the whole deployment: a channel moved to the new version resets once and moves
+back on rollback. So a storage or message format change must stay readable by both versions. The rehearsal runs on
+staging with `--mode test`; `scripts/release.ts` (the GitHub job) still refuses a gradual deploy to test.
+
+**Production smoke test** (`bun run test:prod`, tests/prod-check.ts). Run it after each production deploy, from
+the commit you deployed: by default it expects this checkout's `git rev-parse HEAD` and `package.json` version.
+
+```sh
+bun run test:prod                                   # https://pixfray.xyz, expects HEAD and package.json's version
+bun run test:prod -- --expect-commit <sha7+>        # another commit (prefix match, 7 to 40 hex)
+bun run test:prod -- --expect-version <x.y.z>       # another version
+bun run test:prod -- --no-expect                    # print what is live, match nothing
+bun run test:prod -- --version-id <uuid>            # pin one version of a gradual deployment
+MINI_BASE_URL=https://staging.pixfray.xyz bun run test:prod   # rehearse on staging
+```
+
+- It checks `/api/health` (200, `ok`, and `version` and `commit` equal the expected ones; a `-dirty` or `unknown`
+  commit never matches), the pages `/`, `/play/`, `/admin/` and `/changelog/` (200 HTML with the security headers
+  from `public/_headers`), `/changelog/`'s `#current-version`, `/api/channels` (lists every `builtinChannels`
+  entry), `/api/picker` and `/api/catalog/<defaultChannel>` (`Cache-Control: no-store` and `X-PixFray-Edge: hit` on
+  one of three repeat reads, since each colo has its own cache) and `/assets/adventurer.png` with its `_headers`
+  cache rule. One PASS or FAIL line per check; exit 0 when all pass, 1 otherwise.
+- Read-only by construction: every request goes through `readOnlyGet` (scripts/lib/prod-check.ts), which sends
+  only GET or HEAD, no cookie and no credentials header, follows redirects itself, and refuses another origin and
+  `/api/devtools`, `/api/admin`, `/api/dev`, `/api/state`, `/api/live` and `/auth/` before any request is made. It
+  reads no token or key file, never opens the live socket and never touches chat. `tests/prod-check.test.ts` covers
+  the refusals and fails if the script's source names `DEV_TOOLS_TOKEN`, a secrets file, `Authorization` or a write
+  method.
+- `--version-id` sends `Cloudflare-Workers-Version-Overrides: <worker>="<uuid>"` on every request (the Worker from
+  `site.config.js` `workers.production`, or `workers.test` on the test origin). Cloudflare applies it only when that
+  version is in the current deployment, even at 0%; otherwise the request follows the split, which the health
+  commit check then catches. Edge-cached reads are keyed by URL, so within their few seconds a hit may come from the
+  other version.
+- A production build from before version and commit were on `/api/health` reports both as `unknown`: use
+  `--no-expect` there.
 
 **Status on 2026-10-03:** the site is deployed (now https://pixfray.xyz), and the project's git
 `origin` is https://github.com/nesszer/pixfray.git. The flow below has only been tested
@@ -22,12 +149,23 @@ settings work without any of them.
 ## Versions
 
 PixFray uses semver below 1.0: a minor bump (`0.8.0` to `0.9.0`) for anything a viewer or streamer can
-see, a patch bump for fixes and behind-the-scenes work. `package.json` `version` is the one source. Before a
-production deploy from `main`, bump it, add an entry at the top of `CHANGELOG.md` (code changes) and set the
-version in the subtitle of `changelog/index.html`. When players or streamers would notice the release, also add an
-entry at the top of the page, with the same version and date; a code-only release stays off the page.
-`bun run check` fails when these disagree (tests/changelog.test.ts). A live fix or hotfix that reaches production
-gets a patch entry the same way, in its PR.
+see, a patch bump for fixes and behind-the-scenes work. `package.json` `version` is the one source, and the version
+moves only at release time, so parallel pull requests never edit the same version lines.
+
+1. **Each PR adds a fragment.** One file, `changes/<slug>.md`: front matter with `bump: patch` or `bump: minor`
+   (and `page: <release name>` when players or streamers would notice), the `CHANGELOG.md` text, and for a page
+   release a `<!-- page -->` line followed by the page items (format in `changes/README.md`). A PR doesn't touch
+   `package.json` `version`, `CHANGELOG.md` headings, `changelog/index.html` or `server/release.ts`.
+2. **The release PR cuts.** On a clean release branch from `main`, `bun run release:cut` (try `-- --dry-run` first;
+   `-- --date YYYY-MM-DD` overrides today in UTC) rolls every fragment into those four files: the new version
+   (minor when any fragment says minor), a `## <version> - <date>` entry at the top of `CHANGELOG.md`, the page
+   subtitle, and, when a fragment sets `page:`, a new release on the page with `LATEST_RELEASE` for `!new`.
+   It deletes the fragments it used and never commits, pushes or deploys. Commit, open the PR, merge it.
+3. **Production deploys from `main` after the release PR merges.**
+
+`bun run check` fails when a fragment doesn't parse or when the four files disagree (tests/changelog.test.ts runs
+the same checks on the repo and on a cut). **Hotfix:** the hotfix PR adds its fragment like any PR, and the cut
+runs on that hotfix branch (or as its own release PR) before its production deploy.
 
 ## The flow
 
@@ -60,14 +198,20 @@ request id (`r` + 10 hex digits), so a click can be matched to its run.
 
 The owner page's **Room log** filters by source (errors, commands, warnings, alarms, duels, chat delivery), and
 **Room counters by day** shows each channel's daily counts, up to 10 seconds behind. Every log line also goes to
-Workers Logs for 3 days, with more detail than the room keeps. Read them from a terminal:
+Workers Logs for 3 days, with more detail than the room keeps. With the `ANALYTICS` binding (every deployed Worker)
+alarms, duels and chat delivery keep only their first 50 rows a UTC day in the Room log; the rest are in Workers Logs
+and Analytics Engine (docs/SELF_HOSTING.md has the SQL query), without their context JSON. Errors, commands and
+warnings are kept as before and never reach Analytics Engine. Read
+the logs from a terminal:
 
 ```
 node scripts/logs.ts --mode test --channel nesszers --source alarm --hours 6
 node scripts/logs.ts --channel miolafff --source duel --limit 300
 ```
 
-Without `--mode test` it reads production. It needs `bunx cf` signed in, and prints only the log fields.
+Without `--mode test` it reads production. It needs `bunx cf` signed in (`--profile P`, else `CF_PROFILE`, picks the
+profile when there is more than one), and prints only the log fields. `--version <uuid>` keeps one Worker version's
+events; `--errors` reads error-level lines and exceptions instead of the debug lines.
 The routes and every counter name are in [CONTRACTS.md](CONTRACTS.md) §2.
 
 ## Backups
@@ -92,6 +236,12 @@ kept 90 days. The owner reads it through `/api/dev/backups` (docs/CONTRACTS.md):
 channel, the whole export for one day, or one fighter on that day. That last one is the quick way to
 put back a single fighter's rank (`restoreRank` on `/api/admin`) without rolling back the whole
 channel. `POST /api/dev/backups` saves one now, for example before a risky change.
+
+On Cloudflare the daily run is a Workflow, `<worker name>-backups`: one instance a day named `backup-<YYYY-MM-DD>`,
+with a step per channel that is retried 3 times before it counts as failed. To see a run, open **Workers & Pages >
+Workflows > <worker name>-backups** in the dashboard and pick the day's instance: each step shows its tries and error.
+Instances are kept 3 days on the Free plan. A channel that still failed is logged as "Daily backup failed for N
+channel(s)" in the owner page's error log. If the Workflow can't be started, the cron backs up channel by channel.
 
 ## Settings to add
 
@@ -125,7 +275,7 @@ rules apply to them. `check` has no environment, so its checks run before anyone
 
 - Run the **first** deploy of each Worker locally with `cf deploy` (and `cf deploy --mode test`).
   Do the same for any release that adds a Durable Object migration. Version uploads can't apply
-  DO migrations, so the workflow isn't the right tool for those.
+  DO migrations, so the workflow and `rollout start` aren't the right tools for those (`rollout start` refuses them).
 - `AUTH_SECRET`, `INTERNAL_SECRET` and the Twitch secrets must already be set on each Worker.
   `scripts/release.ts` checks that the uploaded version has `AUTH_SECRET` and `INTERNAL_SECRET`,
   and refuses to move traffic if either is missing.

@@ -33,7 +33,7 @@ import type {
   Swing,
   Untrusted,
 } from "./model.ts";
-import { DEFAULT_CONFIG } from "./model.ts";
+import { DEFAULT_CONFIG, duelInactivityMs } from "./model.ts";
 
 // Shop prices before the 2026-10-06 cut. A stored config still at one of these moves to the new default once
 // (priceSchema 2); a price a mod changed is kept.
@@ -302,7 +302,7 @@ function expireState(state: GameState, now: number): boolean {
       setDuel(duel, { status: "expired", endedAt: now });
       addEvent(state, "challenge_expired", now, { duelId: duel.id, a: duel.a, b: duel.b });
       // an active duel has lastActionAt (beginDuel sets it)
-    } else if (duel.status === "active" && now - duel.lastActionAt! >= state.config.inactivityMs)
+    } else if (duel.status === "active" && now - duel.lastActionAt! >= duelInactivityMs(state.config, duel))
       cancelDuel(state, duel, now, "inactivity");
   }
   for (const p of state.players) {
@@ -469,7 +469,7 @@ const freshCooldowns = (duel: Duel): Record<string, Cooldowns> => ({
 // (docs/DUELS.md).
 const QUICK_MAX_ROLLS = 12;
 // The overlay plays a quick duel out over seconds and the stream runs config.streamDelayMs behind chat, so until
-// revealAt chat, !elo, !ranks and the leaderboard keep pre-fight numbers (hiddenResults). Pacing mirrors
+// revealAt chat, !ranks and the leaderboard keep pre-fight numbers (hiddenResults). Pacing mirrors
 // src/served/overlay-duels.ts: walk-in up to 2.2 s, ~1.8 s per roll, and 0.5 s slack for a long 12-roll fight.
 export const replayMs = (rolls: number): number => 2200 + 1800 * Math.max(1, rolls) + 500;
 const QUICK_FLAWLESS_BONUS = 3;
@@ -623,11 +623,12 @@ function finishDuel(
   const rated = !duel.unrated;
   if (!rated) bonus = 0;
   else {
-    const expectedA = 1 / (1 + Math.pow(10, (ratingB - ratingA) / 400));
-    const scoreA = winner === a ? 1 : 0;
-    a.elo = Math.round(ratingA + state.config.eloK * (scoreA - expectedA));
-    b.elo = Math.round(ratingB + state.config.eloK * (1 - scoreA - (1 - expectedA)));
-    winner.elo += bonus;
+    // Round the winner's gain once and take the same from the loser: rounding each side alone made a point on .5,
+    // and rounding from the challenger's side would hand the .5 to whoever typed !fight.
+    const expectedWinner = 1 / (1 + Math.pow(10, (loser.elo - winner.elo) / 400));
+    const gain = Math.round(state.config.eloK * (1 - expectedWinner));
+    winner.elo += gain + bonus;
+    loser.elo -= gain;
     winner.wins += 1;
     loser.losses += 1;
     winner.lossStreak = 0;
@@ -863,6 +864,9 @@ const CONFIG_CHECKS: { [key in Exclude<keyof Config, "abilities">]: Check } = {
   reminderMin: (value) => value === 0 || int(10, 240)(value),
   botEnabled: flag,
   lootOverlay: flag,
+  overlayBubbles: flag,
+  overlayFx: flag,
+  overlaySound: flag,
   lootEveryMin: (value) => value === 0 || int(10, 240)(value),
   lootWindowSec: int(10, 300),
   lootDropWaitMin: int(0, 60),
@@ -1168,6 +1172,10 @@ const EVENTS: {
   chat_subscription(state, event, step) {
     const subscriptionId = safeString(event.subscriptionId, 100);
     const wasConnected = state.chat.connected;
+    // From the test site's local subscription to a real one: fake chat's open duels are cancelled (as on a disconnect),
+    // so none expires or finishes into real chat as the bot. Completed ones are skipped by POST /chat (dev_chat).
+    if (String(state.chat.subscriptionId || "").startsWith("local-") && realChatSubscription({ subscriptionId }))
+      for (const duel of openDuels(state)) cancelDuel(state, duel, step.now, "chat_disconnected");
     let status = safeString(event.status, 64) || "pending";
     if (subscriptionId && subscriptionId === state.chat.verifiedId) status = "enabled";
     state.chat = {
@@ -1357,6 +1365,13 @@ export type ChatStatus = {
   lastRevocationReason: string;
   checkedAt: number;
 };
+/** A Twitch chat subscription, not the test site's local one (local-…). A dead one is cleared (chat_disconnected), so a
+ * real id means chat is connected or about to be, and the room may post results, expired challenges and reminders. */
+export function realChatSubscription(chat: { subscriptionId?: string | null | undefined }): boolean {
+  const id = String(chat.subscriptionId || "");
+  return Boolean(id) && !id.startsWith("local-");
+}
+
 export function chatStatus(state: { chat?: Partial<GameState["chat"]> | null | undefined }): ChatStatus {
   const chat = state.chat || {};
   const subscriptionId = String(chat.subscriptionId || "");

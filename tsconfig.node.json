@@ -9,10 +9,16 @@
     "tests/browser-parse.test.ts",
     "tests/overlay.test.ts",
     "tests/served.test.ts",
+    "tests/edge-limit.test.ts",
     "tests/dev-ui.ts",
     "scripts/og-image.ts",
     "scripts/lib/zip-read.ts",
     "scripts/lib/png-io.ts",
+    "scripts/lib/cutout-score.ts",
+    "scripts/cutout-set.ts",
+    "scripts/sprite-score.ts",
+    "scripts/sprite-score-tap.ts",
+    "tests/cutout-score.test.ts",
     "scripts/lib/sprite-slice.ts",
     "scripts/build-characters.ts",
     "scripts/ops.ts",
@@ -24,6 +30,10 @@
     "tests/e2e-local.ts",
     "tests/smoke.ts",
     "tests/ui.ts",
-    "tests/arena-browser.ts"
+    "tests/arena-browser.ts",
+    "scripts/lib/staging-check.ts",
+    "tests/staging-check.ts",
+    "tests/staging-check.test.ts",
+    "tests/staging-overlay.ts"
   ]
 }

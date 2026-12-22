@@ -197,8 +197,9 @@ async function init() {
   if (signedIn() && !state.off) initSpriteMaker({ onChange: reloadCharacters });
 }
 // The viewer removed their approved sprite: the server put fighters wearing it back on the default character.
+// ?fresh=1: the edge copy of the catalog may still list the removed sprite.
 async function reloadCharacters() {
-  const [catalog, profile] = await Promise.all([api("/api/catalog/" + CHANNEL), loadProfile()]);
+  const [catalog, profile] = await Promise.all([api("/api/catalog/" + CHANNEL + "?fresh=1"), loadProfile()]);
   if (catalog.ok && Array.isArray(catalog.data) && catalog.data.length) state.catalog = catalog.data;
   if (profile.ok) state.profile = profile.data;
   applyProfile(state.profile);

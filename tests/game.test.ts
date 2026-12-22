@@ -28,9 +28,9 @@ import type {
 import {
   chatAmount,
   chatHelpText,
-  chatLookText,
   chatReplyText,
   chatResultText,
+  chatRetiredText,
   chatTarget,
 } from "../server/replies.ts";
 import * as u from "../server/upgrades.ts";
@@ -344,6 +344,57 @@ test("completed duels rate Elo (start 1000, K=24); an upset gains more", () => {
   assert.ok(must(must(w.duel(id2).ratings)["id-bob"]).delta > 12);
 });
 
+test("Elo is zero-sum without a flawless bonus, even when the change lands on .5 (odd K)", () => {
+  // K=25 at equal ratings is a 12.5 change: rounding each side alone gave 1013/988, one point out of nowhere.
+  const w = new Arena();
+  assert.equal(w.config({ eloK: 25 }).ok, true);
+  const id = w.fight("alice", "bob");
+  knockOut(w, "alice");
+  like(must(w.duel(id).ratings)["id-alice"], { before: 1000, after: 1013, delta: 13 }, "winner");
+  like(must(w.duel(id).ratings)["id-bob"], { before: 1000, after: 987, delta: -13 }, "loser");
+  assert.equal(w.player("alice").elo + w.player("bob").elo, 2000);
+  // The accepter winning on .5 gets the same 13: who typed !fight doesn't pick the side that rounds up.
+  const u = new Arena();
+  assert.equal(u.config({ eloK: 25 }).ok, true);
+  const id2 = u.fight("alice", "bob");
+  knockOut(u, "bob");
+  like(must(u.duel(id2).ratings)["id-alice"], { before: 1000, after: 987, delta: -13 }, "challenger loses");
+  like(must(u.duel(id2).ratings)["id-bob"], { before: 1000, after: 1013, delta: 13 }, "accepter wins");
+  for (const k of [1, 7, 16, 24, 25, 33, 100])
+    for (const gap of [0, 1, 13, 50, 137, 400, 801]) {
+      const name = `K=${k} gap=${gap}`;
+      // The same winner, loser and ratings, once with the winner challenging and once with the winner accepting.
+      for (const upset of [false, true]) {
+        const deltas = [true, false].map((winnerChallenges) => {
+          const v = new Arena();
+          assert.equal(v.config({ eloK: k }).ok, true);
+          const winnerName = winnerChallenges ? "alice" : "bob";
+          const loserName = winnerChallenges ? "bob" : "alice";
+          v.player(winnerName).elo = upset ? 1000 : 1000 + gap;
+          v.player(loserName).elo = upset ? 1000 + gap : 1000;
+          const d = v.fight("alice", "bob");
+          knockOut(v, winnerName);
+          const r = must(v.duel(d).ratings);
+          const won = must(r[`id-${winnerName}`]).delta;
+          assert.equal(won + must(r[`id-${loserName}`]).delta, 0, `${name} zero-sum`);
+          assert.equal(v.player("alice").elo + v.player("bob").elo, 2000 + gap, `${name} total`);
+          return won;
+        });
+        assert.equal(deltas[0], deltas[1], `${name} upset=${upset}: same gain whoever challenged`);
+      }
+    }
+});
+
+test("a flawless quick win adds its 3 Elo on top of the zero-sum change, to the winner only", () => {
+  const w = new Arena({ quick: true });
+  assert.equal(w.config({ eloK: 25 }).ok, true);
+  like(quickWith(w, [0.9, 0.5, 0.9]), { winnerId: "id-alice", flawless: true }, "flawless");
+  const r = must(must(w.state.duels.at(-1)).ratings);
+  like(r["id-alice"], { before: 1000, after: 1016, delta: 16, bonus: 3 }, "winner");
+  like(r["id-bob"], { before: 1000, after: 987, delta: -13 }, "loser");
+  assert.equal(must(r["id-bob"]).bonus, undefined);
+});
+
 test("rematches between the same pair wait 30 s", () => {
   const w = new Arena();
   w.fight("alice", "bob");
@@ -373,6 +424,64 @@ test("45 s of inactivity cancels a duel without scoring; each action resets the 
   v.say("alice", "!strike");
   v.advance(40_000);
   assert.equal(v.duel(vid).status, "active");
+});
+
+test("an idle duel keeps the inactivity timeout it started with when a mod changes it mid-fight", () => {
+  const raised = new Arena();
+  const id = raised.fight("alice", "bob");
+  const start = raised.now;
+  assert.equal(raised.config({ inactivityMs: 120_000 }).ok, true);
+  raised.now = start + 45_000;
+  raised.apply({ type: "tick" });
+  like(raised.duel(id), { status: "cancelled", cancelReason: "inactivity", winnerId: null }, "the start rules: 45 s");
+  const next = raised.fight("alice", "cara");
+  raised.advance(119_999);
+  assert.equal(raised.duel(next).status, "active", "a duel started after the change gets 120 s");
+  raised.advance(1);
+  assert.equal(raised.duel(next).status, "cancelled");
+
+  const lowered = new Arena();
+  lowered.config({ inactivityMs: 120_000 });
+  const lid = lowered.fight("alice", "bob");
+  const lstart = lowered.now;
+  lowered.config({ inactivityMs: 20_000 });
+  lowered.now = lstart + 20_001;
+  lowered.apply({ type: "tick" });
+  assert.equal(lowered.duel(lid).status, "active", "not the new 20 s");
+  lowered.now = lstart + 119_999;
+  lowered.apply({ type: "tick" });
+  assert.equal(lowered.duel(lid).status, "active");
+  lowered.say("bob", "!strike");
+  lowered.now += 119_999;
+  lowered.apply({ type: "tick" });
+  assert.equal(lowered.duel(lid).status, "active", "an action restarts the duel's own 120 s");
+  lowered.now += 1;
+  lowered.apply({ type: "tick" });
+  like(lowered.duel(lid), { status: "cancelled", cancelReason: "inactivity" });
+});
+
+test("an idle duel whose fighters stopped chatting is still cancelled at its own deadline", () => {
+  const w = new Arena();
+  w.config({ inactivityMs: 600_000 });
+  const id = w.fight("alice", "bob");
+  w.config({ inactivityMs: 10_000 });
+  // the fighters' presence (10 min) runs out with the duel's 600 s: the open duel keeps them on stage until it ends
+  w.advance(599_999);
+  assert.equal(w.duel(id).status, "active");
+  assert.ok(w.player("alice") && w.player("bob"), "both still on stage");
+  w.advance(1);
+  like(w.duel(id), { status: "cancelled", cancelReason: "inactivity", winnerId: null });
+});
+
+test("a duel saved before rules were snapshotted times out on the channel's config", () => {
+  const w = new Arena();
+  const id = w.fight("alice", "bob");
+  delete w.duel(id).rules;
+  w.config({ inactivityMs: 60_000 });
+  w.advance(59_999);
+  assert.equal(w.duel(id).status, "active");
+  w.advance(1);
+  like(w.duel(id), { status: "cancelled", cancelReason: "inactivity" });
 });
 
 test("ranked duels require a signed-in profile", () => {
@@ -558,6 +667,32 @@ test("config edits are validated, versioned, and only affect new duels", () => {
   assert.equal(w.say("alice", "!strike").amount, 40);
 });
 
+test("the chat bubbles switch: on by default, a mod can turn it off and on", () => {
+  const w = new Arena();
+  assert.equal(defaultConfig().overlayBubbles, true);
+  assert.equal(w.state.config.overlayBubbles, true);
+  assert.equal(w.config({ overlayBubbles: false }).ok, true);
+  assert.equal(w.state.config.overlayBubbles, false);
+  assert.equal(w.config({ overlayBubbles: true }).ok, true);
+  assert.equal(w.state.config.overlayBubbles, true);
+});
+
+// src/served/switches.ts: every switch is a boolean channel setting with the default its list entry says.
+test("the hit effects and duel sounds switches: the list default, and a mod can set either way", () => {
+  const w = new Arena();
+  for (const [key, on] of [
+    ["overlayFx", true],
+    ["overlaySound", false],
+  ] as const) {
+    assert.equal(defaultConfig()[key], on, key + " default");
+    assert.equal(w.state.config[key], on, key + " on a channel that never saved it");
+    assert.equal(w.config({ [key]: !on }).ok, true, key + " accepts the other value");
+    assert.equal(w.state.config[key], !on, key + " saved");
+    assert.equal(w.config({ [key]: on }).ok, true, key + " accepts its default too");
+    assert.equal(w.state.config[key], on, key + " saved back");
+  }
+});
+
 test("config patches out of range are refused without bumping the version", () => {
   const w = new Arena();
   type Row = [AdminPayload["patch"], string];
@@ -569,6 +704,9 @@ test("config patches out of range are refused without bumping the version", () =
     [{ abilities: { strike: { amount: 5 } } }, "invalid_config_ability_field"],
     [{ quickDuel: "yes" }, "invalid_config_quickDuel"],
     [{ announce: "left" }, "invalid_config_announce"],
+    ...["no", 0].map((v): Row => [{ overlayBubbles: v }, "invalid_config_overlayBubbles"]),
+    ...["no", 0].map((v): Row => [{ overlayFx: v }, "invalid_config_overlayFx"]),
+    ...["no", 0].map((v): Row => [{ overlaySound: v }, "invalid_config_overlaySound"]),
     ...[14, 101, 30.5, "30"].map((v): Row => [{ maxOnStream: v }, "invalid_config_maxOnStream"]),
     ...[-1, 60_001, 1.5, "9000"].map((v): Row => [{ streamDelayMs: v }, "invalid_config_streamDelayMs"]),
   ];
@@ -667,20 +805,28 @@ test("bot command input: chatAmount and chatTarget clean the input", () => {
     assert.equal(chatTarget(raw), "bob", raw);
 });
 
-test("bot replies: the sign-up link names the channel; help and look texts", () => {
+test("bot replies: the sign-up link names the channel; help advertises current commands; retired notices", () => {
   const origin = "https://chat.example";
   for (const channel of ["miolafff", "nesszerra"]) {
     const reply = chatReply(createInitialState(channel), { ok: false, reason: "target_not_found" }, { origin });
     assert.equal(reply, `@bob has no fighter in the arena yet! Send them to https://chat.example/?channel=${channel}`);
   }
-  const again = / Again\? !rematch\. Also: !checkin !wallet !ranks !look\. Gear up on the PixFray site$/;
+  const again = / Again\? !rematch\. Also: !daily !wallet !ranks !new\. Gear up on the PixFray site$/;
   assert.match(chatHelpText(), again);
+  assert.doesNotMatch(chatHelpText(), /!checkin|!look|!pet|!stats|!elo|!changelog|!top/);
   // A loot channel's help names !loot too.
   assert.match(
     chatHelpText({ loot: true }),
-    / Also: !checkin !wallet !ranks !look, and !loot when a drop appears\. Gear up /,
+    / Also: !daily !wallet !ranks !new, and !loot when a drop appears\. Gear up /,
   );
-  assert.equal(chatLookText({ who: "Alice", hasFighter: true }), "@Alice, change your look on the PixFray site");
+  assert.equal(chatRetiredText("!elo"), "!elo is retired. Use !ranks for the leaderboard.");
+  for (const word of ["!pet", "!stats", "!look"]) {
+    assert.equal(
+      chatRetiredText(word, { origin, channel: "nesszerra" }),
+      `${word} is retired. See your fighter on https://chat.example/?channel=nesszerra`,
+    );
+    assert.equal(chatRetiredText(word), `${word} is retired. See your fighter on the PixFray site`);
+  }
 });
 
 test('"seeing stars" names the knocked-out fighter, not the one who asked', () => {

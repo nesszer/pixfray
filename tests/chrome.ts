@@ -1,7 +1,8 @@
-// Every browser test runs in headed Chrome with WebGL on the GPU, and never takes focus from the window the owner is
-// using: Chrome starts without a window, each page opens as a background window on the second monitor (BROWSER_POS="x,y"
-// moves it) through CDP, and Playwright drives it over connectOverCDP. --hide-scrollbars keeps widths like a phone's
-// overlay scrollbars. HEADLESS is refused: launchChrome() throws when it is set.
+// Every browser test runs in hidden (headless) Chrome with WebGL on the GPU; HEADLESS=0 shows the windows. Either way
+// it never takes focus from the window the owner is using: Chrome starts without a window, each page opens as a
+// background window (on the second monitor when shown; BROWSER_POS="x,y" moves it) through CDP, and Playwright drives
+// it over connectOverCDP. --hide-scrollbars keeps widths like a phone's overlay scrollbars. Chrome is ended when the
+// test process ends, however it ends, by a small watcher process.
 import { chromium } from "@playwright/test";
 import type { Browser, BrowserContext, BrowserContextOptions, CDPSession, Page } from "@playwright/test";
 import { spawn } from "node:child_process";
@@ -9,6 +10,7 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
 const CHROME =
   process.env.CHROME_PATH ||
@@ -18,6 +20,53 @@ const CHROME =
 // The GPU backend: Direct3D 11 on Windows, Metal on macOS (both give hardware WebGL2, even headless).
 const ANGLE = process.platform === "darwin" ? "metal" : "d3d11";
 const [left = -3400, top = -1000] = (process.env.BROWSER_POS || "").split(",").filter(Boolean).map(Number);
+
+const PROFILE = "pixfray-test-chrome-";
+const PROFILE_NAME = /^pixfray-test-chrome-(\d{1,5})$/;
+const DAY = 24 * 60 * 60 * 1000;
+
+// Hidden unless HEADLESS=0.
+export function modeFlags(headless: string | undefined): string[] {
+  return headless === "0" ? [] : ["--headless=new"];
+}
+
+// The port of a profile folder old enough to remove (exact name, older than a day), else null.
+export function leftoverPort(name: string, mtimeMs: number, now: number): number | null {
+  const port = Number(PROFILE_NAME.exec(name)?.[1] ?? NaN);
+  return port <= 65535 && now - mtimeMs > DAY ? port : null;
+}
+
+// Whether something may be listening on a local port: only a refused connection counts as nothing there.
+function listening(port: number) {
+  return new Promise<boolean>((resolve) => {
+    const socket = net.connect(port, "127.0.0.1");
+    socket.once("connect", () => {
+      socket.destroy();
+      resolve(true);
+    });
+    socket.once("error", (error: NodeJS.ErrnoException) => resolve(error.code !== "ECONNREFUSED"));
+  });
+}
+
+// Removes the profile folders under `dir` that earlier runs left: old, and no Chrome listening on their port. One at a
+// time and best effort, so a folder that cannot be removed is skipped.
+export async function removeLeftovers(dir: string, now = Date.now()) {
+  for (const name of await fs.promises.readdir(dir)) {
+    if (!PROFILE_NAME.test(name)) continue;
+    try {
+      const folder = path.join(dir, name);
+      const stat = await fs.promises.lstat(folder);
+      const port = leftoverPort(name, stat.mtimeMs, now);
+      if (port === null || !stat.isDirectory() || (await listening(port))) continue;
+      await fs.promises.rm(folder, { recursive: true, force: true });
+    } catch {
+      // another run removed it, or it cannot be removed: try again next launch
+    }
+  }
+}
+
+// Run by a second node process: its stdin closes when this process ends, however it ends, and then it ends Chrome.
+const WATCH = 'process.stdin.resume().on("end", () => { try { process.kill(Number(process.argv[1])); } catch {} });';
 
 function freePort() {
   return new Promise<number>((resolve, reject) => {
@@ -51,13 +100,15 @@ async function backgroundPage(cdp: CDPSession, context: BrowserContext, browserC
 }
 
 // A Playwright Browser on a Chrome that never activates a window. newContext, context.newPage and browser.newPage open
-// background windows; close() also ends the Chrome it started. The profile folder is per debugging port and reused.
+// background windows; close() also ends the Chrome it started and removes its profile folder (one per debugging port).
 export async function launchChrome(extra: string[] = []): Promise<Browser> {
-  if (process.env.HEADLESS !== undefined)
-    throw new Error("HEADLESS is not supported: browser tests run headed with GPU flags (AGENTS.md)");
   const port = await freePort();
-  const profile = path.join(os.tmpdir(), "pixfray-test-chrome-" + port);
+  const profile = path.join(os.tmpdir(), PROFILE + port);
   fs.mkdirSync(profile, { recursive: true });
+  // a reused folder keeps its old time; touch it so another run's cleanup leaves it alone while this Chrome starts
+  fs.utimesSync(profile, new Date(), new Date());
+  // not awaited: removing gigabytes must not hold up the launch
+  void removeLeftovers(os.tmpdir()).catch(() => {});
   const child = spawn(
     CHROME,
     [
@@ -73,10 +124,21 @@ export async function launchChrome(extra: string[] = []): Promise<Browser> {
       "--disable-backgrounding-occluded-windows",
       "--disable-renderer-backgrounding",
       "--disable-background-timer-throttling",
+      ...modeFlags(process.env.HEADLESS),
       ...extra,
     ],
     { stdio: "ignore" },
   );
+  const exited = new Promise<boolean>((resolve) => child.once("exit", () => resolve(true)));
+  // detached: Ctrl-C or a closed terminal signals the whole process group and must not end the watcher first
+  const watcher = spawn(process.execPath, ["-e", WATCH, String(child.pid)], {
+    stdio: ["pipe", "ignore", "ignore"],
+    detached: true,
+    windowsHide: true,
+  });
+  watcher.unref();
+  // Chrome is gone: stop the watcher, so it never signals a reused pid
+  child.once("exit", () => watcher.kill());
   const stop = () => child.kill();
   process.on("exit", stop);
   let connected: Browser | null = null;
@@ -126,6 +188,9 @@ export async function launchChrome(extra: string[] = []): Promise<Browser> {
     await disconnect().catch(() => {});
     stop();
     process.off("exit", stop);
+    // only once Chrome has really exited; if it has not after 5 s, a later launch removes the folder
+    if (await Promise.race([exited, sleep(5000, false, { ref: false })]))
+      await fs.promises.rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
   };
   return browser;
 }

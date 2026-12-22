@@ -3,6 +3,8 @@
 // { ok: true, value } or { ok: false, error }, checks only the fields the browser reads, and passes the input itself
 // through, narrowed. One bad entry in a list drops only that entry, so an odd old event can't freeze the overlay;
 // warnOnce logs each kind of drop once per page load. Served as /parse.js, so no runtime imports from outside src/served/.
+import { OVERLAY_SWITCHES } from "./switches.ts";
+import type { SwitchFlags } from "./switches.ts";
 
 /** A JSON object, as JSON.parse returns it. */
 export type JsonObject = { [field: string]: unknown };
@@ -18,6 +20,23 @@ export const optNumber = (v: unknown): v is number | undefined =>
 export const optBoolean = (v: unknown): v is boolean | undefined => v === undefined || typeof v === "boolean";
 const isNumberMap = (v: unknown): v is Record<string, number> =>
   isObject(v) && Object.values(v).every((n) => typeof n === "number" && Number.isFinite(n));
+
+/**
+ * The error body for a 403 or 429 that isn't JSON: Cloudflare's edge rate limit (20 requests per 10 s per IP,
+ * docs/CONTRACTS.md §2) answers with its own HTML page before the Worker runs. Every Worker 403 and 429 is JSON, so
+ * this is null for those. The fetch helpers report it as a 429 with this body, so a page never reads an HTML 403 as
+ * lost access or shows a bare HTTP code.
+ */
+export function edgeLimited(status: number, contentType: string | null, retryAfter: string | null) {
+  if ((status !== 403 && status !== 429) || /json/i.test(contentType || "")) return null;
+  const wait = Number(retryAfter);
+  const seconds = Number.isInteger(wait) && wait > 0 && wait <= 60 ? wait : 10;
+  return {
+    error: `Too many requests in a few seconds. Wait ${seconds} seconds and try again`,
+    reason: "edge_rate_limited",
+    retryAfter: seconds,
+  };
+}
 
 const warned = new Set<string>();
 /** Logs a dropped input once per kind per page load: a broken stream would otherwise log on every frame. */
@@ -161,11 +180,14 @@ export function parseArenaEvent(value: unknown): Parsed<ArenaEvent> {
 }
 
 export type ArenaChat = { connected?: boolean | undefined; lastSeen?: number | undefined; status?: string | undefined };
+/** The channel config as the overlay reads it, plus one boolean per overlay switch (switches.ts): it settles
+ * against the link's value, and an absent key is that switch's own default (on for bubbles and hit effects,
+ * off for duel sounds). */
 export type ArenaConfig = {
   maxHp?: number | undefined;
   announce?: string | undefined;
   maxOnStream?: number | undefined;
-};
+} & SwitchFlags;
 export type ArenaSnapshot = {
   chat?: ArenaChat | null | undefined;
   config?: ArenaConfig | undefined;
@@ -185,7 +207,13 @@ export type ArenaSnapshot = {
 export const isArenaChat = (v: unknown): v is ArenaChat | null | undefined =>
   v == null || (isObject(v) && optBoolean(v.connected) && optNumber(v.lastSeen) && optString(v.status));
 const isConfig = (v: unknown): v is ArenaConfig | undefined =>
-  v === undefined || (isObject(v) && optNumber(v.maxHp) && optString(v.announce) && optNumber(v.maxOnStream));
+  v === undefined ||
+  (isObject(v) &&
+    optNumber(v.maxHp) &&
+    optString(v.announce) &&
+    optNumber(v.maxOnStream) &&
+    // every switch key of the one list (switches.ts), boolean or absent
+    OVERLAY_SWITCHES.every((s) => optBoolean(v[s.key])));
 const isSnapshotTop = (
   v: JsonObject,
 ): v is Omit<ArenaSnapshot, "players" | "duels" | "events"> & {
