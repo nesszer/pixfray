@@ -3,8 +3,7 @@
 // for the unit tests, because its workerd dropped connections twice while they ran.
 // Then the browser and end-to-end tests in two rounds. ui reads the real channel's state, and e2e resets and pauses that
 // channel, so e2e waits for ui. The arena test stubs every API it reads, smoke's overlay talks to no room and dev-ui only
-// reads the owner page, so those three run beside e2e, one at a time: with all four at once, arena's quick-duel replay
-// missed its 5 s window.
+// reads the owner page, so those three need no order with e2e. launchChrome() lets one of the four have Chrome at a time.
 // Usage: bun run test:all          (MINI_PORT=5199 by default; set MINI_BASE_URL to reuse a running, seeded server
 //                                   that was started with MINI_LOCAL_TEST=1, and MINI_AUTH_SECRET to its AUTH_SECRET)
 // Nothing here deploys or talks to Twitch or a deployed site. The local `cf dev` runs with MINI_LOCAL_TEST=1, so

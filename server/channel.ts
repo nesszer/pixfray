@@ -1,6 +1,13 @@
 import { DurableObject } from "cloudflare:workers";
 import site from "../site.config.js";
-import { createInitialState, hiddenResults, normalizeGameState, reduceGame, shownProfile } from "./game.ts";
+import {
+  createInitialState,
+  hiddenResults,
+  normalizeGameState,
+  queueNextAt,
+  reduceGame,
+  shownProfile,
+} from "./game.ts";
 import { ensureUploadSchema } from "./uploads.ts";
 import { ensureRankLogSchema } from "./ranklog.ts";
 import { ensureDeveloperSchema, logRoomError, logRoomEvent } from "./developer.ts";
@@ -39,8 +46,10 @@ import {
   lootShow,
   postLootClose,
   postLootOpen,
+  postQueueTurn,
   postResults,
   processChatMessage,
+  queueHeld,
 } from "./room-bot.ts";
 import { currentStream, payDuels, streamNews, syncPetBoosts } from "./room-economy.ts";
 import { ensureSentrySchema } from "./sentry.ts";
@@ -830,6 +839,12 @@ export class ChannelRoom extends DurableObject<Env> {
         if (status === "completed" && revealAt !== undefined && revealAt > now)
           due.push({ at: revealAt + 1, why: "result_reveal" });
     if (this.dueResults(state, now).length) due.push({ at: now + RESULT_RETRY_MS, why: "result_retry" }); // one that couldn't go out yet
+    const turn = queueNextAt(state, now);
+    if (turn !== null)
+      due.push({
+        at: turn <= now && queueHeld(this, state, now) ? now + RESULT_RETRY_MS : turn,
+        why: "queue",
+      });
     const reminder = this.reminderDue(state);
     if (reminder) due.push({ at: reminder, why: "reminder" });
     for (const at of this.lootDue(state, now)) due.push({ at, why: "loot" });
@@ -923,6 +938,11 @@ export class ChannelRoom extends DurableObject<Env> {
       await postResults(this, channel, Date.now());
     } catch (error) {
       logRoomError(this, error, { path: "alarm:results", method: "ALARM" });
+    }
+    try {
+      await postQueueTurn(this, channel);
+    } catch (error) {
+      logRoomError(this, error, { path: "alarm:queue", method: "ALARM" });
     }
     try {
       await this.postReminder(channel, Date.now());
