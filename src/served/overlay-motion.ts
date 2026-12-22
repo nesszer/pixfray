@@ -31,8 +31,35 @@ export type PoseInput = {
   /** Fighter size in pixels. */
   s: number;
   ko: boolean;
+  /** A ready walk sheet replaces the bob and squash with its own frames. */
+  walkFrames?: boolean;
 };
 
+const WALK_FRAME_MS = 120; // each walk sheet frame lasts this long
+/** Which of the 4 walk sheet frames shows at clock t. */
+export function walkIndex(t: number) {
+  return Math.floor(t / WALK_FRAME_MS) % 4;
+}
+/** A walk sheet shows only while ready, moving, standing, not striking and on stage. */
+export function showWalk({
+  ready,
+  moving,
+  ko,
+  striking,
+  y,
+}: {
+  ready: boolean;
+  moving: boolean;
+  ko: boolean;
+  striking: boolean;
+  y: number;
+}) {
+  return ready && moving && !ko && !striking && y >= 0;
+}
+/** A walk sheet is exactly four frames wide and one frame high. */
+export function walkSheetFits(naturalWidth: number, naturalHeight: number, frame: { w: number; h: number }) {
+  return naturalWidth === 4 * frame.w && naturalHeight === frame.h;
+}
 const WALK_BOB_MS = 140; // the walk bob's sine divisor: one hop per step
 const WALK_BOB = 0.06; // walk bob height as a share of the size
 const WALK_SQUASH_MS = 70; // the walk squash's sine divisor: twice the bob rate
@@ -94,7 +121,7 @@ const NEUTRAL: Pose = Object.freeze({
   ghosts: 0,
 });
 
-export function singlePose({ t, phase, moving, anim, progress, direction, s, ko }: PoseInput): Pose {
+export function singlePose({ t, phase, moving, anim, progress, direction, s, ko, walkFrames }: PoseInput): Pose {
   if (ko) return { ...NEUTRAL };
   const arc = Math.sin(Math.max(0, Math.min(1, progress)) * Math.PI);
   const live = progress > 0 && progress < 1;
@@ -119,6 +146,7 @@ export function singlePose({ t, phase, moving, anim, progress, direction, s, ko 
       flash: live && progress < HIT_FLASH ? "hit" : "",
     };
   }
+  if (moving && walkFrames) return { ...NEUTRAL };
   if (moving) {
     const squash = 1 + Math.sin((t + phase) / WALK_SQUASH_MS) * WALK_SQUASH;
     return {

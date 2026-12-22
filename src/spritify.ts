@@ -92,10 +92,24 @@ function mode(v: number[]) {
   return best;
 }
 
-// The whole recipe. height = the subject's height in sprite pixels before doubling (the overlay scales sprites to the
-// same bulk anyway). Returns null when nothing is left after the background goes. Every `!` below reads a typed array
-// or list at an index its loop or bounds check keeps in range.
-export function spritify(
+/** 1x sprite art: palette-index cells (w x h, -1 empty), its palette and the source box it was cut from. A source
+ * point maps to art as (x - box.x) * k + pad/2. */
+export type SpriteArt = {
+  w: number;
+  h: number;
+  cells: Int32Array;
+  rgb: [number, number, number][];
+  centers: number[];
+  box: Box;
+  k: number;
+  pad: number;
+};
+
+// The whole recipe's first half: cut, shrink to 1x palette cells and clean them up. Returns null when nothing is
+// left after the background goes. height = the subject's height in sprite pixels before doubling (the overlay scales
+// sprites to the same bulk anyway). Every `!` below reads a typed array or list at an index its loop or bounds check
+// keeps in range.
+export function spritifyArt(
   img: Img,
   {
     removeBg = true,
@@ -104,7 +118,7 @@ export function spritify(
     edge = true,
     tap,
   }: { removeBg?: boolean; height?: number; colors?: number; edge?: boolean; tap?: Float32Array } = {},
-) {
+): SpriteArt | null {
   const cut = removeBg ? removeBackground(img, tap) : img;
   const box = contentBox(cut);
   if (!box) return null;
@@ -204,33 +218,64 @@ export function spritify(
       }
     }
   if (!fixed.some((c) => c >= 0)) return null;
+  const rgb = [...Array(K).keys()].map(
+    (c) => toRgb(centers[c * 3]!, centers[c * 3 + 1]!, centers[c * 3 + 2]!) as [number, number, number],
+  );
+  return { w: ow, h: oh, cells: fixed, rgb, centers, box, k, pad };
+}
 
-  // draw, with a one-pixel outline in a dark shade of the colors it borders (corners stay clear: a rounder outline)
-  const p0 = pad / 2,
-    OW = ow + pad,
-    OH = oh + pad,
-    out = image(OW, OH),
-    rgb = [...Array(K).keys()].map((c) => toRgb(centers[c * 3]!, centers[c * 3 + 1]!, centers[c * 3 + 2]!)),
-    get = (x: number, y: number) => (x < 0 || y < 0 || x >= ow || y >= oh ? -1 : fixed[y * ow + x]!);
-  for (let y = 0; y < OH; y++)
-    for (let x = 0; x < OW; x++) {
-      const o = (y * OW + x) * 4,
-        cx = x - p0,
-        cy = y - p0,
-        c = get(cx, cy);
+// Draws a palette-index grid (cells, -1 empty) with a one-pixel outline in a dark shade of the colors it borders
+// (corners stay clear: a rounder outline). The grid is the whole output, so the outline is clipped at its edges.
+export function outlineCells(
+  cells: Int32Array,
+  w: number,
+  h: number,
+  rgb: [number, number, number][],
+  centers: number[],
+  edge = true,
+): Img {
+  const out = image(w, h),
+    get = (x: number, y: number) => (x < 0 || y < 0 || x >= w || y >= h ? -1 : cells[y * w + x]!);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const o = (y * w + x) * 4,
+        c = get(x, y);
       if (c >= 0) {
         out.data.set(rgb[c]!, o);
         out.data[o + 3] = 255;
         continue;
       }
       if (!edge) continue;
-      const nb = [get(cx - 1, cy), get(cx + 1, cy), get(cx, cy - 1), get(cx, cy + 1)].filter((v) => v >= 0);
+      const nb = [get(x - 1, y), get(x + 1, y), get(x, y - 1), get(x, y + 1)].filter((v) => v >= 0);
       if (!nb.length) continue;
       const avg = (j: number) => nb.reduce((s, v) => s + centers[v * 3 + j]!, 0) / nb.length;
       out.data.set(toRgb(Math.min(0.22, avg(0) * 0.3), avg(1) * 0.5, avg(2) * 0.5), o);
       out.data[o + 3] = 255;
     }
-  return enlarge(out, 2);
+  return out;
+}
+
+// The 1x outlined image: the art cells placed inside its pad, outlined when the art has a pad.
+export function outline(art: SpriteArt): Img {
+  const p0 = art.pad / 2,
+    OW = art.w + art.pad,
+    OH = art.h + art.pad,
+    cells = new Int32Array(OW * OH).fill(-1);
+  for (let y = 0; y < art.h; y++)
+    for (let x = 0; x < art.w; x++) {
+      const c = art.cells[y * art.w + x]!;
+      if (c >= 0) cells[(y + p0) * OW + x + p0] = c;
+    }
+  return outlineCells(cells, OW, OH, art.rgb, art.centers, art.pad > 0);
+}
+
+// The whole recipe: 1x art outlined, then every pixel doubled for the fighter-size still.
+export function spritify(
+  img: Img,
+  opts: { removeBg?: boolean; height?: number; colors?: number; edge?: boolean; tap?: Float32Array } = {},
+) {
+  const art = spritifyArt(img, opts);
+  return art ? enlarge(outline(art), 2) : null;
 }
 
 // ---- browser only below ----

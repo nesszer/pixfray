@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { enforceCsp } from "./csp-helper.ts";
 import { launchChrome } from "./chrome.ts";
 import type { Loose } from "./fakes.ts";
+import { makePng } from "./upload-helpers.ts";
 
 /** The stub socket the init script puts in place of WebSocket; tests push frames through its handlers. */
 type FakeSocket = {
@@ -58,6 +59,7 @@ type ArenaWindow = {
   __arenaDebug: () => ArenaDebug;
   __arenaMove(userId: string, x: number): void;
   __stageFilters: string[];
+  __tick(ms: number): void; // handClock below
   WebSocket: unknown; // replaced by the init script's FakeWebSocket
 };
 declare const window: ArenaWindow;
@@ -146,8 +148,9 @@ try {
       get: Object.getOwnPropertyDescriptor(CanvasRenderingContext2D.prototype, "filter")!.get!,
     });
   });
-  async function openOverlay(query: string, routes: Record<string, (route: Route) => unknown>) {
+  async function openOverlay(query: string, routes: Record<string, (route: Route) => unknown>, init?: () => void) {
     const page = await context.newPage();
+    if (init) await page.addInitScript(init);
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("console", (m) => {
       if (/Content Security Policy|Refused to (load|execute|apply|connect|create)/.test(m.text()))
@@ -749,6 +752,271 @@ try {
   assert.deepEqual(lookReads.slice(readsBefore), ["cleo,dan"], "a reset refetches everyone on stage in one batch");
   await looksPage.close();
 
+  // Walk sheets: four flat walk frames draw only while moving and only when the sheet is exactly 4 frames wide and one
+  // frame high. The still is magenta, the walk sheet green.
+  {
+    const stillPng = makePng(16, 16, { pixel: () => [255, 0, 255, 255] });
+    const walkPng = makePng(64, 16, { pixel: () => [0, 255, 0, 255] });
+    const walkCatalog = [
+      {
+        id: "walker",
+        label: "Walker",
+        url: "/assets/walker-still.png",
+        frames: [{ x: 0, y: 0, w: 16, h: 16 }],
+        fps: 8,
+        walk: {
+          url: "/assets/walker-walk.png",
+          frames: [0, 1, 2, 3].map((i) => ({ x: i * 16, y: 0, w: 16, h: 16 })),
+        },
+      },
+      ...NEON,
+    ];
+    const walkState = {
+      channel: "nesszerra",
+      revision: 1,
+      paused: false,
+      chat: { connected: true, lastSeen: Date.now(), status: "enabled" },
+      config: { maxHp: 100 },
+      players: [
+        {
+          userId: "505",
+          username: "walker",
+          displayName: "Walker",
+          avatar: "walker",
+          color: "#ffffff",
+          registered: true,
+          defaultAbility: "strike",
+          hp: 100,
+          elo: 1000,
+          wins: 0,
+          losses: 0,
+        },
+      ],
+      duels: [],
+      events: [],
+    };
+    const counts = (page: Page) =>
+      page.evaluate(() => {
+        const c = document.querySelector<HTMLCanvasElement>("#stage")!; // the overlay has this canvas
+        const d = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data; // a 2d canvas
+        let still = 0,
+          walk = 0;
+        for (let i = 0; i < d.length; i += 4) {
+          if (d[i + 3] === 0) continue;
+          if (d[i] === 255 && d[i + 1] === 0 && d[i + 2] === 255) still++;
+          if (d[i] === 0 && d[i + 1] === 255 && d[i + 2] === 0) walk++;
+        }
+        return { still, walk };
+      });
+    const waitStill = (page: Page) =>
+      page.waitForFunction(
+        () => {
+          const c = document.querySelector<HTMLCanvasElement>("#stage")!; // the overlay has this canvas
+          const d = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data; // a 2d canvas
+          for (let i = 0; i < d.length; i += 4)
+            if (d[i + 3] && d[i] === 255 && d[i + 1] === 0 && d[i + 2] === 255) return true;
+          return false;
+        },
+        null,
+        { timeout: 10000 },
+      );
+    const openWalk = (walkRoute: (route: Route) => unknown, state: unknown = walkState, init?: () => void) => {
+      const routes = {
+        "**/api/state/**": (route: Route) => route.fulfill(json(state)),
+        "**/api/catalog/**": (route: Route) => route.fulfill(json(walkCatalog)),
+        "**/assets/walker-still.png": (route: Route) =>
+          route.fulfill({ status: 200, contentType: "image/png", body: stillPng }),
+        "**/assets/walker-walk.png": walkRoute,
+      };
+      return openOverlay(ARENA, routes, init);
+    };
+    // Moving with a valid walk sheet: the walk colour is on the canvas.
+    const walkPage = await openWalk((route) => route.fulfill({ status: 200, contentType: "image/png", body: walkPng }));
+    await walkPage.waitForFunction(
+      () => {
+        const c = document.querySelector<HTMLCanvasElement>("#stage")!; // the overlay has this canvas
+        const d = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data; // a 2d canvas
+        for (let i = 0; i < d.length; i += 4)
+          if (d[i + 3] && d[i] === 0 && d[i + 1] === 255 && d[i + 2] === 0) return true;
+        return false;
+      },
+      null,
+      { timeout: 10000 },
+    );
+    await walkPage.close();
+    // The walk URL answers 404: the still stays and the walk colour never shows.
+    const missingPage = await openWalk((route) => route.fulfill({ status: 404, body: "" }));
+    await waitStill(missingPage);
+    await new Promise((r) => setTimeout(r, 500));
+    const missing = await counts(missingPage);
+    assert.ok(missing.still > 0, "404 walk: the still colour is on the canvas");
+    assert.equal(missing.walk, 0, "404 walk: the walk colour never shows");
+    await missingPage.close();
+    // A wrong-sized walk sheet: the still stays and the walk colour never shows.
+    const wrongPng = makePng(32, 16, { pixel: () => [0, 255, 0, 255] });
+    const wrongPage = await openWalk((route) =>
+      route.fulfill({ status: 200, contentType: "image/png", body: wrongPng }),
+    );
+    await waitStill(wrongPage);
+    await new Promise((r) => setTimeout(r, 500));
+    const wrong = await counts(wrongPage);
+    assert.ok(wrong.still > 0, "wrong-size walk: the still colour is on the canvas");
+    assert.equal(wrong.walk, 0, "wrong-size walk: the walk colour never shows");
+    await wrongPage.close();
+
+    // The walk stays off while the fighter strikes, is in the air, stands or is knocked out. The page's frames and clock
+    // are stepped by hand, so a busy machine can't skip the short states. An active duel moves its fighters to their
+    // meeting point even mid-strike, in the air or knocked out, so only the state under test keeps the walk off.
+    const handClock = () => {
+      let now = Date.now(),
+        frames: FrameRequestCallback[] = [];
+      const start = now;
+      Date.now = () => now;
+      performance.now = () => now - start;
+      Object.assign(window, {
+        requestAnimationFrame: (f: FrameRequestCallback) => frames.push(f),
+        __tick: (ms: number) => {
+          now += ms;
+          const due = frames;
+          frames = [];
+          for (const f of due) f(now - start);
+        },
+      });
+    };
+    const [walker] = walkState.players;
+    const rival = {
+      ...walker,
+      userId: "606",
+      username: "rival",
+      displayName: "Rival",
+      avatar: "neon",
+    };
+    const duel = {
+      id: "wd-1",
+      a: "505",
+      b: "606",
+      hp: { 505: 100, 606: 100 },
+      status: "active",
+      round: 1,
+    };
+    const duelState = {
+      ...walkState,
+      players: [walker, rival],
+      duels: [{ ...duel, rules: { maxHp: 100 } }],
+    };
+    const statePage = await openWalk(
+      (route) => route.fulfill({ status: 200, contentType: "image/png", body: walkPng }),
+      duelState,
+      handClock,
+    );
+    // Puts the walker at x, hands the overlay a payload, then draws frames 32 ms apart and reads each one.
+    const steps = (frames: number, x: number, payload?: { type: string; [key: string]: unknown }) =>
+      statePage.evaluate(
+        ({ frames, x, payload }) => {
+          window.__arenaMove("505", x);
+          if (payload)
+            window.__sendArena(
+              0,
+              payload.event ? { ...payload, event: { at: Date.now(), ...payload.event } } : payload,
+            );
+          const c = document.querySelector<HTMLCanvasElement>("#stage")!; // the overlay has this canvas
+          const at = () => window.__arenaDebug().players.find((p) => p.userId === "505")!; // !: the state above has it
+          return Array.from({ length: frames }, () => {
+            const from = at().x;
+            window.__tick(32);
+            const p = at(),
+              d = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data; // a 2d canvas
+            let still = 0,
+              walk = 0,
+              feet = 0;
+            for (let i = 0; i < d.length; i += 4) {
+              if (d[i + 3]! < 100) continue; // a knocked-out fighter is drawn at 55% alpha, which shifts its colours a little
+              const magenta = d[i]! > 230 && d[i + 1]! < 25 && d[i + 2]! > 230,
+                green = d[i]! < 25 && d[i + 1]! > 230 && d[i + 2]! < 25;
+              if (magenta) still++;
+              if (green) walk++;
+              if (magenta || green) feet = Math.floor(i / 4 / c.width);
+            }
+            return {
+              still,
+              walk,
+              feet,
+              moved: p.x !== from,
+              ko: p.ko,
+              anim: p.anim,
+            };
+          });
+        },
+        { frames, x, payload },
+      );
+    type Step = Awaited<ReturnType<typeof steps>>[number];
+    const walkOff = (state: string, seen: Step[], least: number) => {
+      assert.ok(seen.length >= least, `${state}: ${seen.length} frames in that state, wanted ${least}`);
+      for (const s of seen) {
+        assert.ok(s.still > 0, `${state}: the still colour is on the canvas`);
+        assert.equal(s.walk, 0, `${state}: the walk colour never shows`);
+      }
+    };
+    await statePage.waitForFunction(() => window.__arenaDebug?.().players.length === 2, null, { polling: 50 });
+    // Both sheets load in real time; frames are drawn by hand until the walk shows.
+    let walking: Step[] = [];
+    for (let i = 0; i < 100 && !walking.some((s) => s.walk > 0); i++) {
+      walking = await steps(2, 60);
+      await statePage.waitForTimeout(50);
+    }
+    walking = await steps(10, 60);
+    assert.ok(
+      walking.every((s) => s.moved && s.walk > 0 && s.still === 0),
+      "walking to the duel: every frame shows the walk",
+    );
+    const floor = Math.max(...walking.map((s) => s.feet));
+    const action = (event: Record<string, unknown>) => ({
+      type: "event",
+      revision: 2,
+      event: { type: "duel_action", ability: "strike", ...event },
+    });
+    const strike = action({
+      id: "walk-strike",
+      userId: "505",
+      targetId: "606",
+      amount: 5,
+      hp: { 505: 100, 606: 95 },
+    });
+    const striking = (await steps(20, 60, strike)).filter((s) => s.anim === "attack" && s.moved);
+    walkOff("striking", striking.slice(5), 8); // the first 30% of a strike flashes the body white
+    // A miss makes its target hop.
+    const miss = action({
+      id: "walk-miss",
+      userId: "606",
+      targetId: "505",
+      amount: 0,
+      miss: true,
+    });
+    const hop = await steps(20, 60, { ...miss, revision: 3 });
+    walkOff(
+      "above the stage",
+      hop.filter((s) => s.feet < floor - 8 && s.moved && !s.anim),
+      5,
+    );
+    const { meets } = await debugOf(statePage);
+    walkOff(
+      "standing",
+      (await steps(150, meets[0]!)).slice(-10).filter((s) => !s.moved && !s.anim), // !: one running duel
+      10,
+    );
+    const down = { ...duelState, type: "snapshot", revision: 10 };
+    const respawnAt = (await statePage.evaluate(() => Date.now())) + 60000;
+    const ko = await steps(10, 60, {
+      ...down,
+      players: [{ ...walker, respawnAt }, rival],
+    });
+    walkOff(
+      "knocked out",
+      ko.filter((s) => s.ko && s.moved),
+      8,
+    );
+    await statePage.close();
+  }
   await demoRun;
   assert.deepEqual(errors, []);
   await context.close();

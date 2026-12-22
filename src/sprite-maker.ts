@@ -3,8 +3,11 @@
 import { api, errorText, h, $, setStatus, CHANNEL } from "./ui.ts";
 import { decodeFile, decodeBase64, encode, paint, REDRAW_MAX, shrink } from "./spritify.ts";
 import type { Img } from "./spritify.ts";
-import type { SpriteDone, SpriteJob } from "./sprite-worker.ts";
+import type { SpriteJob, SpriteReply } from "./sprite-worker.ts";
 import type { TapDone, TapJob } from "./tap-worker.ts";
+import type { Pose, PoseDone, PoseJob } from "./pose-worker.ts";
+import { playWalk } from "./walk-preview.ts";
+import { WALK_FRAMES } from "./walk.ts";
 
 const box = $<HTMLFieldSetElement>("#sprite-maker"),
   canvas = $<HTMLCanvasElement>("#sprite-canvas"),
@@ -15,6 +18,9 @@ const box = $<HTMLFieldSetElement>("#sprite-maker"),
   aiBtn = $<HTMLButtonElement>("#sprite-ai"),
   plainBtn = $<HTMLButtonElement>("#sprite-plain"),
   sendBtn = $<HTMLButtonElement>("#sprite-send"),
+  walkInput = $<HTMLInputElement>("#sprite-walk"),
+  walkCanvas = $<HTMLCanvasElement>("#sprite-walk-canvas"),
+  walkStatus = $("#sprite-walk-status"),
   pick = $("#sprite-pick"),
   sourceCanvas = $<HTMLCanvasElement>("#sprite-source"),
   tapBtn = $<HTMLButtonElement>("#sprite-tap"),
@@ -35,23 +41,33 @@ const s: {
   redrawn: Img | null;
   sprite: Img | null;
   info: SpriteInfo | null;
-  busy: boolean;
   // the viewer's tap (0-1 across the picture), the model's answer to it, and whether that answer is still coming
   tap: { x: number; y: number } | null;
   prob: Float32Array | null;
   tapping: boolean;
+  reading: boolean;
+  walk: { still: Img; sheet: Img } | null;
+  walkBusy: boolean;
+  sending: boolean;
+  redrawing: boolean;
   onChange: () => void;
 } = {
   source: null,
   redrawn: null,
   sprite: null,
   info: null,
-  busy: false,
   tap: null,
   prob: null,
   tapping: false,
+  reading: false,
+  walk: null,
+  walkBusy: false,
+  sending: false,
+  redrawing: false,
   onChange: () => {},
 };
+// Worked out from the jobs still running, never stored: no click or late answer can turn Send on while one is open.
+const busy = () => s.reading || s.tapping || s.sending || s.redrawing || currentBuild !== null;
 
 const base = "/api/sprite/" + CHANNEL;
 const name = (file: File) =>
@@ -63,18 +79,24 @@ const name = (file: File) =>
     .slice(0, 24);
 
 function render() {
-  paint(canvas, s.sprite);
-  $("#sprite-size").textContent = s.sprite ? s.sprite.width + " x " + s.sprite.height + " px" : "";
+  const shown = s.walk ? s.walk.still : s.sprite;
+  paint(canvas, shown);
+  $("#sprite-size").textContent = shown ? shown.width + " x " + shown.height + " px" : "";
   const ai = s.info?.ai || { available: false, left: 0 };
   aiBtn.hidden = !ai.available;
   aiBtn.textContent = s.redrawn ? "Redraw again" : "Redraw with AI";
-  aiBtn.disabled = s.busy || !s.source || ai.left <= 0;
+  aiBtn.disabled = busy() || !s.source || ai.left <= 0;
   aiBtn.title = ai.left <= 0 ? "No AI redraws left today" : ai.left + " AI redraws left today";
   plainBtn.hidden = !s.redrawn;
-  plainBtn.disabled = s.busy;
-  bgInput.disabled = s.busy || Boolean(s.redrawn); // the AI draws on plain white, which always goes
+  plainBtn.disabled = busy();
+  bgInput.disabled = busy() || Boolean(s.redrawn); // the AI draws on plain white, which always goes
+  const locked = s.sending || s.redrawing;
+  fileInput.disabled = locked;
+  walkInput.disabled = locked;
+  tapBtn.disabled = locked;
+  untapBtn.disabled = locked;
   const left = s.info?.submitsLeft ?? 0;
-  sendBtn.disabled = s.busy || !s.sprite || !nameInput.value.trim() || left <= 0;
+  sendBtn.disabled = busy() || s.walkBusy || !s.sprite || !nameInput.value.trim() || left <= 0;
   $("#sprite-note").textContent = s.info
     ? "(" + left + " sends left today" + (ai.available ? ", " + ai.left + " AI redraws" : "") + ")"
     : "";
@@ -83,6 +105,7 @@ function render() {
   pick.hidden = !s.source || Boolean(s.redrawn) || !bgInput.checked;
   sourceCanvas.setAttribute("aria-busy", String(s.tapping));
   untapBtn.hidden = !s.tap;
+  walkCanvas.hidden = !s.walk;
 }
 
 // The viewer's picture on the tap canvas, with the tap marked by a ring in the accent color.
@@ -110,12 +133,165 @@ function drawSource() {
 // Finding the subject can take a second, so the sprite is built in a worker and the page stays responsive. A newer
 // build replaces an older one still running: only the answer to the latest job is used.
 const worker = new Worker(new URL("./sprite-worker.ts", import.meta.url), { type: "module" });
-let job = 0;
-worker.onmessage = ({ data }: MessageEvent<SpriteDone>) => {
+let job = 0,
+  readSeq = 0;
+type Walk = { still: Img; sheet: Img };
+type WalkBuild = {
+  id: number;
+  img: Img;
+  tap: Float32Array;
+  cut: Img;
+  stage: "raw" | "cut";
+  raw?: Pose[];
+};
+let currentBuild: { id: number; img: Img; tap?: Float32Array; wantWalk: boolean } | null = null,
+  walkBuild: WalkBuild | null = null,
+  poseWorker: Worker | null = null,
+  poseTimer: ReturnType<typeof setTimeout> = 0,
+  stopWalk = () => {};
+const POSE_TIMEOUT_MS = 90000,
+  WALK_WAITING = "Tap your character in the picture first.",
+  WALK_BUILDING = "Building your walk…",
+  WALK_REDRAWN = "An AI redraw can't walk. Use your picture to add a walk.",
+  WALK_NO_BG = "Turn on Remove the background to add a walk.",
+  WALK_REFUSED = "This picture can't walk. You can still send it; it moves as sprites do today.",
+  WALK_LOAD_FAIL = "The walk tool could not load. You can still send it; it moves as sprites do today.";
+function clearPoseTimer() {
+  if (poseTimer) clearTimeout(poseTimer);
+  poseTimer = 0;
+}
+function armPoseTimer(id: number) {
+  clearPoseTimer();
+  poseTimer = setTimeout(() => {
+    poseTimer = 0;
+    if (walkBuild && walkBuild.id === id) poseFailed(WALK_LOAD_FAIL);
+  }, POSE_TIMEOUT_MS);
+}
+// The walk preview draws the sheet the worker returned; a canvas image source is all playWalk needs.
+function showWalk(walk: Walk) {
+  stopWalk();
+  const sheet = document.createElement("canvas");
+  sheet.width = walk.sheet.width;
+  sheet.height = walk.sheet.height;
+  const ctx = sheet.getContext("2d") as CanvasRenderingContext2D; // a canvas only drawn in 2D always has one
+  ctx.putImageData(new ImageData(new Uint8ClampedArray(walk.sheet.data), walk.sheet.width, walk.sheet.height), 0, 0);
+  walkCanvas.hidden = false;
+  stopWalk = playWalk(walkCanvas, sheet, walk.sheet.width / WALK_FRAMES, walk.sheet.height);
+}
+function cancelWalk() {
+  clearPoseTimer();
+  stopWalk();
+  stopWalk = () => {};
+  walkBuild = null;
+  s.walk = null;
+  s.walkBusy = false;
+  walkCanvas.hidden = true;
+}
+function walkWanted() {
+  return (
+    walkInput.checked && !s.reading && Boolean(s.source) && !s.redrawn && bgInput.checked && Boolean(s.tap && s.prob)
+  );
+}
+function syncWalkStatus() {
+  if (!walkInput.checked || s.redrawing) setStatus(walkStatus, "");
+  else if (s.redrawn) setStatus(walkStatus, WALK_REDRAWN);
+  else if (!bgInput.checked) setStatus(walkStatus, WALK_NO_BG);
+  else if (s.walk) return; // the success or failure line stays until the next change
+  else if (s.tapping || s.walkBusy || (busy() && walkWanted())) setStatus(walkStatus, WALK_BUILDING);
+  else setStatus(walkStatus, WALK_WAITING);
+}
+function poseFailed(message: string) {
+  clearPoseTimer();
+  poseWorker?.terminate();
+  poseWorker = null;
+  walkBuild = null;
+  s.walkBusy = false;
+  s.walk = null;
+  stopWalk();
+  stopWalk = () => {};
+  walkCanvas.hidden = true;
+  setStatus(walkStatus, message, "warning");
+  render();
+}
+// The pose tool is created only when a walk is actually built (after a tap), so a viewer who never ticks Add a walk
+// downloads none of it. Its model and runtime are about 5 MB compressed on top of the tap tool.
+function poseTool() {
+  if (poseWorker) return poseWorker;
+  const w = new Worker(new URL("./pose-worker.ts", import.meta.url), { type: "module" });
+  w.onmessage = ({ data }: MessageEvent<PoseDone>) => {
+    if (!walkBuild || data.id !== job || walkBuild.id !== data.id) return;
+    clearPoseTimer();
+    if (!data.poses) {
+      poseFailed(WALK_LOAD_FAIL);
+      return;
+    }
+    if (walkBuild.stage === "raw") {
+      walkBuild.raw = data.poses;
+      walkBuild.stage = "cut";
+      armPoseTimer(walkBuild.id);
+      w.postMessage({ id: walkBuild.id, img: walkBuild.cut } satisfies PoseJob);
+      return;
+    }
+    const b = walkBuild;
+    walkBuild = null;
+    worker.postMessage({
+      kind: "walk",
+      id: b.id,
+      img: b.img,
+      tap: b.tap,
+      raw: b.raw ?? [],
+      cut: data.poses,
+    } satisfies SpriteJob);
+  };
+  w.onerror = (e) => {
+    e.preventDefault();
+    if (poseWorker === w) {
+      poseWorker = null;
+      w.terminate();
+    }
+    if (walkBuild && walkBuild.id === job) poseFailed(WALK_LOAD_FAIL);
+  };
+  return (poseWorker = w);
+}
+function startWalk(build: { id: number; img: Img; tap: Float32Array }, cut: Img) {
+  clearPoseTimer();
+  stopWalk();
+  stopWalk = () => {};
+  s.walk = null;
+  s.walkBusy = true;
+  walkCanvas.hidden = true;
+  setStatus(walkStatus, WALK_BUILDING);
+  walkBuild = { id: build.id, img: build.img, tap: build.tap, cut, stage: "raw" };
+  render();
+  const w = poseTool();
+  armPoseTimer(build.id);
+  w.postMessage({ id: build.id, img: build.img } satisfies PoseJob);
+}
+worker.onmessage = ({ data }: MessageEvent<SpriteReply>) => {
+  if (data.kind === "walk") {
+    if (data.id !== job) return;
+    clearPoseTimer();
+    walkBuild = null;
+    s.walkBusy = false;
+    if (data.walk) {
+      s.walk = data.walk;
+      showWalk(data.walk);
+      setStatus(walkStatus, "Walk ready. A mod checks it before it shows.", "ok");
+    } else {
+      s.walk = null;
+      stopWalk();
+      stopWalk = () => {};
+      walkCanvas.hidden = true;
+      setStatus(walkStatus, WALK_REFUSED, "warning");
+    }
+    render();
+    return;
+  }
   if (data.id !== job) return;
-  s.busy = false;
+  const build = currentBuild;
+  currentBuild = null;
   s.sprite = data.sprite;
-  if (!s.sprite)
+  if (!s.sprite) {
     setStatus(
       status,
       s.prob
@@ -123,11 +299,20 @@ worker.onmessage = ({ data }: MessageEvent<SpriteDone>) => {
         : "Nothing was left after removing the background. Untick Remove the background, or try another picture.",
       "warning",
     );
+    syncWalkStatus();
+  } else if (build?.wantWalk && build.tap && data.cut) {
+    startWalk({ id: build.id, img: build.img, tap: build.tap }, data.cut);
+  } else {
+    syncWalkStatus();
+  }
   render();
 };
 worker.onerror = () => {
   job++;
-  s.busy = false;
+  currentBuild = null;
+  cancelWalk();
+  syncWalkStatus();
+  setStatus(walkStatus, ""); // a failed build is not a walk in progress
   setStatus(status, "The sprite couldn't be made. Reload the page and try again.", "error");
   render();
 };
@@ -135,15 +320,26 @@ worker.onerror = () => {
 function rebuild() {
   const from = s.redrawn || s.source,
     id = ++job;
+  cancelWalk();
+  currentBuild = null;
   s.sprite = null;
-  s.busy = Boolean(from);
-  if (from) {
+  if (from && !s.reading) {
     const { width, height, data } = from,
       removeBg = Boolean(s.redrawn) || bgInput.checked,
       tap = !s.redrawn && removeBg && s.prob,
-      msg: SpriteJob = { id, img: { width, height, data }, removeBg, ...(tap && { tap }) };
+      wantWalk = walkInput.checked && Boolean(tap) && bgInput.checked;
+    currentBuild = { id, img: from, ...(tap && { tap }), wantWalk };
+    const msg: SpriteJob = {
+      kind: "sprite",
+      id,
+      img: { width, height, data },
+      removeBg,
+      ...(tap && { tap }),
+      ...(wantWalk && { wantCut: true }),
+    };
     worker.postMessage(msg);
   }
+  syncWalkStatus();
   render();
 }
 
@@ -200,13 +396,16 @@ function clearTap() {
   drawSource();
 }
 function tapAt(x: number, y: number) {
-  if (!s.source || s.redrawn) return;
+  if (!s.source || s.redrawn || s.sending || s.redrawing) return;
   const first = !tapLoaded,
     id = ++tapJob;
-  job++; // a sprite still being built from the earlier cut is not shown
+  job++; // a sprite or walk still being built from the earlier cut is not shown
+  currentBuild = null;
+  cancelWalk();
   s.tap = { x, y };
   s.prob = null;
-  s.tapping = s.busy = true;
+  s.tapping = true;
+  syncWalkStatus();
   drawSource();
   render();
   setStatus(
@@ -287,19 +486,29 @@ async function drop(kind: string, ask?: string) {
 fileInput.addEventListener("change", async () => {
   const file = fileInput.files?.[0];
   if (!file) return;
-  s.busy = true;
+  const seq = ++readSeq;
+  job++;
+  currentBuild = null;
+  cancelWalk();
+  s.reading = true;
+  s.redrawn = null;
+  s.sprite = null;
+  clearTap();
+  syncWalkStatus();
   render();
   setStatus(status, "Reading the picture…");
   try {
-    s.source = await decodeFile(file);
-    s.redrawn = null;
+    const decoded = await decodeFile(file);
+    if (seq !== readSeq) return;
+    s.source = decoded;
     if (!nameInput.value.trim()) nameInput.value = name(file);
     setStatus(status, "");
   } catch (error) {
+    if (seq !== readSeq) return;
     s.source = null;
     setStatus(status, (error as Error).message, "error"); // decodeFile throws only Errors
   }
-  s.busy = false;
+  s.reading = false;
   clearTap(); // a new picture starts with the automatic cutout
   rebuild();
 });
@@ -315,8 +524,12 @@ plainBtn.addEventListener("click", () => {
 });
 
 aiBtn.addEventListener("click", async () => {
-  if (!s.source) return;
-  s.busy = true;
+  if (!s.source || busy()) return;
+  s.redrawing = true;
+  job++;
+  currentBuild = null;
+  cancelWalk();
+  syncWalkStatus();
   render();
   setStatus(status, "Redrawing with AI. This takes about 10 seconds…");
   const image = await encode(shrink(s.source, REDRAW_MAX), "image/jpeg");
@@ -335,27 +548,57 @@ aiBtn.addEventListener("click", async () => {
     if (["ai_daily_limit", "ai_channel_limit", "ai_site_limit"].includes(r.data?.reason)) s.info!.ai.left = 0;
     setStatus(status, errorText(r), "error");
   }
-  s.busy = false;
+  s.redrawing = false;
   rebuild();
 });
 
+walkInput.addEventListener("change", () => {
+  if (!walkInput.checked) {
+    if (s.source && !s.reading && !s.tapping) rebuild();
+    else {
+      cancelWalk();
+      syncWalkStatus();
+      render();
+    }
+  } else if (walkWanted()) {
+    rebuild();
+  } else {
+    syncWalkStatus();
+    render();
+  }
+});
+
 sendBtn.addEventListener("click", async () => {
-  if (!s.sprite) return;
-  s.busy = true;
+  if (!s.sprite || busy() || s.walkBusy) return;
+  s.sending = true;
   render();
-  const r = await api(base, {
-    method: "POST",
-    body: { label: nameInput.value.trim(), image: await encode(s.sprite), ai: Boolean(s.redrawn) },
-  });
-  s.busy = false;
+  const walk = walkInput.checked ? s.walk : null;
+  const body = walk
+    ? {
+        label: nameInput.value.trim(),
+        image: await encode(walk.still),
+        walk: await encode(walk.sheet),
+        ai: Boolean(s.redrawn),
+      }
+    : { label: nameInput.value.trim(), image: await encode(s.sprite), ai: Boolean(s.redrawn) };
+  const r = await api(base, { method: "POST", body });
+  s.sending = false;
   if (!r.ok) {
     setStatus(status, errorText(r), "error");
     render();
     return;
   }
-  setStatus(status, "Sent. A mod will check it; it shows in your character list once approved.", "ok");
+  setStatus(
+    status,
+    walk && r.data?.pending?.hasWalk !== true
+      ? "Sent without the walk. Try again in a few minutes."
+      : "Sent. A mod will check it; it shows in your character list once approved.",
+    walk && r.data?.pending?.hasWalk !== true ? "warning" : "ok",
+  );
   s.source = s.redrawn = s.sprite = null;
+  cancelWalk();
   clearTap();
+  syncWalkStatus();
   fileInput.value = "";
   nameInput.value = "";
   await refresh();

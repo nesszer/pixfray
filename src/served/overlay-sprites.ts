@@ -1,4 +1,5 @@
 // Character sprites from the catalogs, uploaded pet images, and the frame a fighter shows.
+import { walkSheetFits } from "./overlay-motion.ts";
 import { opaqueBox } from "./pixels.ts";
 import type { Frame } from "./pixels.ts";
 import type { Head } from "./hats.ts";
@@ -15,14 +16,16 @@ type CatalogItem = {
   mode?: unknown;
   combatFallback?: unknown;
   head?: Head | null;
+  walk?: unknown;
 };
-export type Sprite = Omit<CatalogItem, "frames" | "animations" | "fps"> & {
+export type Sprite = Omit<CatalogItem, "frames" | "animations" | "fps" | "walk"> & {
   frames: Frame[];
   animations: Record<string, Frame[]>;
   image: HTMLImageElement;
   loaded: boolean;
   fps: number;
   fit?: number;
+  walk?: { image: HTMLImageElement; frames: Frame[]; ready: boolean };
 };
 export const sprites = new Map<string, Sprite>();
 /** The built-in characters a chatter without a saved look gets at random; the entry fills it. */
@@ -41,6 +44,17 @@ function bulkFit(image: HTMLImageElement, frame: Frame) {
   const b = opaqueBox(image, frame);
   return b ? Math.min(1, 0.78 / (Math.sqrt((b.right - b.left + 1) * (b.bottom - b.top + 1)) / frame.h)) : 1;
 }
+// A walk entry (docs/CONTRACTS.md section 5): same-origin url and 4 frames; anything else is ignored.
+function readWalk(raw: unknown): (Frame[] & { url: string }) | null {
+  if (!raw || typeof raw !== "object") return null;
+  const { url, frames } = raw as { url?: unknown; frames?: unknown };
+  if (typeof url !== "string") return null;
+  const parsed = new URL(url, location.href);
+  if (parsed.origin !== location.origin) return null;
+  const list = validFrames(frames);
+  if (list.length !== 4) return null;
+  return Object.assign(list, { url: parsed.href });
+}
 function addSprite(id: string, item: CatalogItem) {
   if (!item || typeof item.url !== "string" || sprites.has(id)) return;
   const url = new URL(item.url, location.href);
@@ -51,8 +65,9 @@ function addSprite(id: string, item: CatalogItem) {
     if (frames.length) animations[name] = frames;
   }
   const image = new Image();
+  const { walk: rawWalk, ...rest } = item;
   const sprite: Sprite = {
-    ...item,
+    ...rest,
     frames: validFrames(item.frames),
     animations,
     image,
@@ -69,6 +84,18 @@ function addSprite(id: string, item: CatalogItem) {
     sprite.loaded = false;
   };
   image.src = url.href;
+  const walk = readWalk(rawWalk);
+  if (walk) {
+    const w = { image: new Image(), frames: walk, ready: false };
+    w.image.onload = () => {
+      w.ready = walkSheetFits(w.image.naturalWidth, w.image.naturalHeight, walk[0]!); // !: readWalk gave 4 frames
+    };
+    w.image.onerror = () => {
+      w.ready = false;
+    };
+    w.image.src = walk.url;
+    sprite.walk = w;
+  }
   sprites.set(id, sprite);
 }
 // Adds every character of a catalog (an array, docs/CONTRACTS.md section 5); false when it could not be read.

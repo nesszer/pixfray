@@ -112,6 +112,10 @@
                 <div><label for="sprite-file">Picture</label><input id="sprite-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></div>
                 <div><label for="sprite-name">Name</label><input id="sprite-name" type="text" maxlength="24" autocomplete="off" spellcheck="false"></div>
                 <label class="check small"><input type="checkbox" id="sprite-bg" checked> Remove the background</label>
+                <label class="check small"><input type="checkbox" id="sprite-walk"> Add a walk</label>
+                <p class="muted small" id="sprite-walk-note">Works for full-body people. The first time downloads about 6 MB more (about 15 MB with the tap tool), including a model from Google. If it shows a real person, only use a picture you have permission to use. A moderator checks the walk.</p>
+                <canvas class="sprite-walk" id="sprite-walk-canvas" hidden role="img" aria-label="Walk preview"></canvas>
+                <p class="status" id="sprite-walk-status" role="status"></p>
                 <div class="sprite-pick" id="sprite-pick" hidden>
                   <p class="muted small">Tap what should become your fighter.</p>
                   <canvas id="sprite-source" width="256" height="256" role="img" aria-label="Your picture. Tap what should become your fighter"></canvas>

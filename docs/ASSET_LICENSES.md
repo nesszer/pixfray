@@ -638,3 +638,33 @@ The fighter page fetches the model from that URL at the viewer's first tap and s
 own origin (copied from node_modules at build time). `scripts/sprite-score-tap.ts` caches the model in the git-ignored
 `.asset-src/mediapipe/` and not in the repo. The runtime is the npm package
 `@mediapipe/tasks-vision` 0.10.35 (Apache-2.0). Checked 2026-12-21.
+
+## Pose model (MediaPipe Pose Landmarker lite)
+
+`src/pose-files.ts` names the model for "Add walk moves" and `scripts/rig-score.ts`: Google's
+[pose_landmarker_lite.task](https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task)
+(float16, 5,777,746 bytes, SHA-256 `59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a`), Apache
+License 2.0 per its [model card](https://storage.googleapis.com/mediapipe-assets/Model%20Card%20Pose%20Landmarker.pdf),
+linked from the [Pose Landmarker docs](https://developers.google.com/edge/mediapipe/solutions/vision/pose_landmarker).
+The fighter page fetches the model from that URL at the viewer's first use and serves the runtime's wasm from its own
+origin. `scripts/rig-score.ts` caches the model in the git-ignored `.asset-src/mediapipe/` and not in the repo. The
+runtime is `@mediapipe/tasks-vision` 0.10.35 (Apache-2.0). Checked 2026-12-22.
+
+## Rig score set (tests/fixtures/rig/)
+
+Test pictures for the pose+rig pilot (`scripts/rig-score.ts`), never shipped to the site. The 26 pictures in
+`tests/fixtures/cutout/` are listed above. Six new full-body pictures are public domain or CC0 cutouts from Wikimedia
+Commons, fitted to 192 x 256 over a flat color; their truth masks (`<name>.mask.png`) are the cutout's alpha >= 128
+(`mask_method` `alpha`). Licenses were read from each Commons file page on 2026-12-22.
+
+| Picture | Subject (source, author, license) | Mask |
+|---|---|---|
+| `side-amblett-left` | [Amblett-cutout-left.png](https://commons.wikimedia.org/wiki/File:Amblett-cutout-left.png), unknown author (Hamlet by Thompson and Taylor), Public domain | alpha |
+| `side-amblett-right` | [Amblett-cutout-right.png](https://commons.wikimedia.org/wiki/File:Amblett-cutout-right.png), unknown author (Hamlet by Thompson and Taylor), Public domain | alpha |
+| `arms-meter-man` | [Meter Man transparent.png](https://commons.wikimedia.org/wiki/File:Meter_Man_transparent.png), National Institute of Standards and Technology, Public domain | alpha |
+| `cartoon-soccer-boy` | [Dibujo-20-2.png](https://commons.wikimedia.org/wiki/File:Dibujo-20-2.png), stilg4r (Open Clipart Library), CC0 | alpha |
+| `cartoon-walking-girl` | [Paulliu a walking girl.png](https://commons.wikimedia.org/wiki/File:Paulliu_a_walking_girl.png), paulliu (Open Clip Art Library), CC0 | alpha |
+| `photo-hitchcock` | [Alfred Hitchcock - 1960, no late admissions (transparent).png](https://commons.wikimedia.org/wiki/File:Alfred_Hitchcock_-_1960,_no_late_admissions_(transparent).png), photographer unknown (film promotion), Public domain | alpha |
+
+`expect.json` labels the 15 `rig` pictures (the 4 full-sailor, `drawing-singer-park`, `drawing-toon-kitchen`,
+`drawing-pixel-ogre-sand`, `flat-sailor-white`, `flat-pixel-archer-teal` and the 6 new) and the rest `single`.
