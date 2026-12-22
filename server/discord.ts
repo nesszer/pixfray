@@ -142,15 +142,23 @@ export const inertText = (text: string): string =>
     .replace(/[\\*_~`|<>[\]()#@:-]/g, "\\$&")
     .replace(/^(\d+)\./, "$1\\.");
 
-/** The embed for one !feedback message: who, which channel, the escaped text, and a link to the owner's list. */
+/** The embed for one !feedback message: the viewer on top, their escaped words as a quote, then the channel and the
+ * owner's list. Laid out like a sentry ping; a fake chat test is gray and says so. */
 export function feedbackEmbed(origin: string, channel: string, n: FeedbackNotice): DiscordEmbed {
-  const footer = `PixFray Feedback${n.test ? " · test" : ""}${n.heldBack > 0 ? ` · ${n.heldBack} more saved without a ping` : ""}`;
+  const twitch = "https://www.twitch.tv/";
+  const fields = [
+    { name: "Channel", value: `[${escapeMarkdown(channel)}](${twitch}${encodeURIComponent(channel)})`, inline: true },
+    { name: "Saved list", value: `[Open](${origin}/api/feedback/${channel})`, inline: true },
+  ];
+  if (n.heldBack > 0)
+    fields.push({ name: "Held back", value: `${n.heldBack} more saved without a ping`, inline: false });
   return {
-    title: `${n.test ? "TEST (fake chat): " : ""}Feedback from ${escapeMarkdown(n.login)} in ${escapeMarkdown(channel)}`,
-    url: `${origin}/api/feedback/${channel}`,
-    description: `${inertText(n.text)}\n\n[All feedback](${origin}/api/feedback/${channel})`,
-    color: 0x5865f2,
-    footer: { text: footer },
+    title: `${n.test ? "TEST · " : ""}${escapeMarkdown(n.login)}`,
+    url: twitch + encodeURIComponent(n.login),
+    description: `> ${inertText(n.text)}`,
+    color: n.test ? COLOR.off : 0x5865f2,
+    fields,
+    footer: { text: `PixFray Feedback${n.test ? " · fake chat" : ""}` },
     timestamp: new Date(n.at).toISOString(),
   };
 }
