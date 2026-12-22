@@ -15,6 +15,14 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.25.0 - 2026-12-22
+
+A challenge now waits 60 s for an answer by default, up from 30 s.
+
+- `server/model.ts`: `challengeTimeoutMs` defaults to 60000.
+- `server/game.ts` `normalizeGameState`: a channel still at 30 s moves to 60 s once (`challengeTimeoutSchema` 2). Any
+  other value stays, and a mod can set 30 s again afterwards.
+
 ## 0.24.0 - 2026-12-22
 
 Fixes from the agent-safety audit: money can't go negative, and the test tooling stops misleading agents.
