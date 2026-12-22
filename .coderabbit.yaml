@@ -72,7 +72,7 @@ reviews:
           Fail if the pull request hard-codes a Twitch channel login, bot login, Worker name or the site's
           domain outside site.config.js, docs/, tests/, AGENTS.md or .coderabbit.yaml. Pass otherwise.
   tools:
-    # oxlint matches CI (.oxlintrc.json); gitleaks, actionlint and shellcheck cover secrets, workflows and .githooks.
+    # oxc reads .oxlintrc.json, as bun lint does in CI; gitleaks, actionlint and shellcheck cover secrets, workflows and .githooks.
     oxc:
       enabled: true
     gitleaks:
@@ -81,7 +81,7 @@ reviews:
       enabled: true
     shellcheck:
       enabled: true
-    # No config for these in the repo; they would contradict oxfmt/oxlint or flag the docs' style.
+    # No config for these in the repo; they would contradict bun fmt/bun lint or flag the docs' style.
     biome:
       enabled: false
     eslint:

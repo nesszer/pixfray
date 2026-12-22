@@ -12,7 +12,7 @@ relying on memory. Don't guess commands, flags or paths: they are listed here.
 
 | Task | Command |
 |---|---|
-| Install | `bun install` (Bun runs scripts; tools need Node 22.18+) |
+| Install | `bun install` (Bun 1.5.0 runs scripts, format, lint and types; tests, build and deploy need Node 22.18+) |
 | Dev server | `bun run dev`, then http://127.0.0.1:5173 (`.dev.vars`: throwaway values) |
 | Before every commit | `bun run check:box` (format, lint, types, unit tests on a cloud box; here if there is none; `bun run check` is always here). Commit hook: gitleaks, `check:fast`; push hook: unit tests |
 | Unit tests | `bun run test:unit` |
