@@ -105,11 +105,19 @@ their picture (or press **Pick the subject** for the middle of the picture) to c
 to the automatic cutout. The tap tool is not loaded until the first tap, when it downloads about 9 MB (about 18 MB
 uncompressed). If it can't load, the picture uses the automatic cutout.
 
+A viewer can also tick **Add a walk** to have their full-body sprite walk with moving legs. It is off by
+default and needs a tap cutout with **Remove the background** on; the first walk downloads a pose model
+from Google (about 6 MB more). A walk sprite shows its four frames on the Characters tab with three
+buttons: **Approve with walk**, **Approve without walk** (keeps the still, drops the walk) and
+**Turn down**. Check each frame before approving with the walk. Chat cannot approve a walk sprite:
+`!charac approve @name` points to the Characters tab instead.
+
 On channels that use the PixFray bot, you and your mods can also review from chat: `!charac`
 lists who is waiting, `!charac approve @name` approves (add a new name after it to rename the
 sprite, for example `!charac approve @name Iron Knight`), `!charac reject @name` turns it down
 and `!charac remove @name` takes an approved sprite away. Chat shows no link to the picture, so
-check it on the Characters tab first.
+check it on the Characters tab first. A sprite with walk frames can only be approved on the Characters
+tab, where the four frames are shown; `!charac reject` and `!charac remove` still work from chat.
 
 ## 6. Channel point rewards (optional)
 

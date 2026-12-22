@@ -131,7 +131,8 @@ The duel is rolled at once, the moment the challenge is accepted.
   "Reset pair count" on the mod page.
 - Mods review viewer sprites with `!charac` (who is waiting) and `!charac approve|reject|remove @name`
   in chat (PixFray bot channels only), or on the mod page's Characters tab. `!charac approve @name New name`
-  renames the sprite as it goes live.
+  renames the sprite as it goes live. A sprite with a walk can only be approved on the mod page's Characters
+  tab, where its four frames are shown; `!charac approve` from chat points there.
 - Only the broadcaster (or the site owner) can reset all ranks, turn
   PixFray off or move chat from another site.
 - Turning PixFray off keeps every fighter and rank.
