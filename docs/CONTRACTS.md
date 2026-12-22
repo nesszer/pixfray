@@ -378,20 +378,37 @@ Request checks, in order:
 1. Headers `Twitch-Eventsub-Message-Id`, `-Message-Timestamp`, `-Message-Signature`,
    `-Message-Type` and `-Subscription-Type` must be present (400). The body is read once, max 64 KB
    (413). Only the fields the room reads are forwarded to it (chatter id/login/name, color,
-   message_id, message.text cut to 512 chars, broadcaster login); fragments, badges, reply and
+   message_id, message.text cut to 512 chars, broadcaster login, and the `-Message-Timestamp` of step 3 parsed to ms as
+   `timestamp`, which the room deduplicates on); fragments, badges, reply and
    cheer are dropped, so the room payload stays a few hundred bytes. A room 4xx for a validly
    signed message is acknowledged with 204 (no Twitch retry loop); only a room 5xx answers 503.
 2. Signature: `sha256=` + hex(HMAC-SHA256(secret, id + timestamp + raw body)), compared in
    constant time (403). The secret is derived, not stored:
    hex(HMAC-SHA256(AUTH_SECRET, "mini-chat:eventsub:v1")).
-3. Timestamp: at most 10 minutes old and at most 1 minute in the future (403).
+3. Timestamp: at most 10 minutes old and at most 1 minute in the future (403). Both limits are `EVENTSUB_MAX_AGE_MS`
+   and `EVENTSUB_MAX_SKEW_MS` in server/dedupe.ts, the module that also holds the room's dedupe window below.
 4. Body shape: a body that is not a JSON object is 400 `Invalid JSON`; `subscription`, `subscription.condition`
    and `event` must each be an object when sent (`null` counts as left out), else 400 text `invalid_body`.
-5. Message ids are deduplicated in the room for about 10 minutes; a duplicate returns 204 and
-   changes nothing. Ids of command messages (a line starting with `!`, or anything read as the bot) are kept in the
-   room's SQLite table `eventsub_seen` (server/dedupe.ts, 10 minutes, swept at most once a minute), so a redelivery
+5. Message ids are deduplicated in the room for 11 minutes; a duplicate returns 204 and
+   changes nothing. A record stores the message's own Twitch timestamp (the number step 3 checked) and ages from it, so
+   both checks count from one value instead of one from the Worker's clock read and one from the room's arrival time.
+   The window is `EVENTSUB_DEDUPE_MS` = the age limit + `EVENTSUB_CLOCK_MARGIN_MS` (1 minute), which covers the room's
+   clock and the Worker->room hop against the clock step 3 read. The margin is a stated safety factor, not a measured
+   one, and the window is not exactly the Worker's acceptance window: it is one margin wider. One assumption is stated
+   rather than enforced: a Twitch retry carries the original `Message-Timestamp` and only the retry counters move (the
+   id is documented as reused, https://dev.twitch.tv/docs/eventsub#handling-duplicate-events; the timestamp is when
+   Twitch sent the notification, https://dev.twitch.tv/docs/eventsub/handling-webhook-events; neither says which fields
+   a retry restamps). A retry stamped fresh passes step 3 however old the first delivery was, and no window keyed on the
+   timestamp can cover it. What covers it is the game's own durable list of the command message ids it applied
+   (`appliedMessageIds`, server/game.ts, the last 1 000), and that only guards the commands that run through the
+   reducer (`!fight`, with its hidden aliases `!challenge` and `!duel`, plus `!accept`, `!decline`, `!rematch`). A
+   `QUICK_COMMANDS` line (`!fray`, `!give`, `!pay`, `!wallet` and the rest listed in server/room-bot.ts) reaches neither, so this
+   window is its only defense against a fresh-stamped retry. Ids of command messages (a line
+   starting with `!`, or anything read as the bot) are kept in the
+   room's SQLite table `eventsub_seen` (server/dedupe.ts, swept at most once a minute), so a redelivery
    that lands on a restarted room is still a duplicate; plain chat lines are only remembered in memory. The claim is
-   released if handling throws, so Twitch's retry after a 5xx plays. Commands are also deduplicated durably by the chat `message_id`.
+   released if handling throws, so Twitch's retry after a 5xx plays. Both the takeover and the sweep forget an id only
+   strictly past the window, so a row and a redelivery never disagree by one millisecond.
 
 Message types:
 - `webhook_callback_verification`: answers 200 `text/plain` with `challenge`. Chat counts as
@@ -892,7 +909,16 @@ bun run release:cut        # release PR only: roll changes/*.md into package.jso
   the same splits. `planDeploy` keeps the newest split's version order when raising a share (Durable Objects already
   on the new version stay there); `planRollback` during a split goes back to the version that served before it.
   The rollout's own rules (`parseRolloutArgs`, `splitRefusal`, `changedSince` (traffic moves only when the newest
-  deployment is the one planned from), `guardChanged` (`rollout start` plans only from the deployment the deploy
+  deployment is the one planned from), `raceAfterCreate` and `restoreCommand` (what a create replaced inside the
+  window `changedSince` can't close, named after it with the command that puts it back; the list is read once more
+  before a split is called missing, and a read that fails there is said as a failed read, not as a missing split; a
+  lost entry whose shares no create can express is described in words),
+  `readDeployments` and `deploymentsListArgs` (the deployments list read without the command's exit: a `cf` failure or
+  unreadable output comes back as nothing, so the run after a create reports instead of ending),
+  `ourDeploymentId` (which deployment the create made: what `cf` printed, else the single newer entry matching the
+  versions and message sent, so another session's deploy is never named as ours), `shown` (how a `cf` command is
+  printed, shared by the dry-run lines and the restore line), `guardChanged` (`rollout start`
+  plans only from the deployment the deploy
   guard checked), `replacedBy` (deploys a full deploy replaced during its build),
   `rollbackRefusal` (a bare rollback undoes only a rollout), `checkFailureHint` (the rollback `rollout check`
   suggests, with `--version` when a bare one would refuse), `lifecycleExports`, `lifecycleRefusal`,

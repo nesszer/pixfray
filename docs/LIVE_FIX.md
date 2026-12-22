@@ -80,7 +80,8 @@ version ids and shares, and the commands to run next.
   `INTERNAL_SECRET` or reports another commit, reads the deployments list again and refuses to move traffic when the
   newest deployment is no longer the one it planned from (another session deployed during the build), and creates
   the split (`workers deployments create --worker <name>
-  --body '{"strategy":"percentage","versions":[new, current]}'`).
+  --body '{"strategy":"percentage","versions":[new, current]}'`), then reads the list once more for a deployment that
+  landed between that read and the create (below).
 - `status` prints the newest deployment, each version's commit, version and tag, and which one is rolling out.
 - `check [--hours 1]` reads only: `tests/prod-check.ts` pinned with `--version-id` to each live version (expecting
   that version's own commit and version), then `node scripts/logs.ts --version <new> --errors`. It exits 1 on a
@@ -98,12 +99,33 @@ version ids and shares, and the commands to run next.
   printed commits, then pass `--version <uuid>` or `--force`.
 
 `step`, `promote` and `rollback` also re-read the deployments list just before moving traffic and refuse when it
-changed since they planned.
+changed since they planned. That check can't be the last word: `workers deployments create` has no precondition
+(nor ETag or If-Match header) naming the deployment it may replace, so another session's deployment can land in the
+millisecond between the read and the create, and the new deployment takes it off traffic. So each of the four actions
+re-reads the list **after** the create too: when a deployment sits between ours and the one we planned from, the
+command exits 1, names that deployment (id, time, versions, message) and prints the command that puts it back
+(`rollout rollback --profile <p> --version <uuid>` for a deployment that served one version, its exact
+`bunx cf workers deployments create --body ...` for a split, which a one-version rollback can't reproduce, and the
+versions spelled out in words for a list entry no create can be built from). Ours is the id `cf` printed, or the
+single newer entry carrying exactly the versions and message we sent: when neither pins it down the message says the
+split was not verified rather than naming somebody else's deploy. The create is printed before that re-read, and a
+re-read that fails (a transient `cf` error or output the parser rejects) says the create returned and nothing was
+verified, instead of ending on a "deployments list failed" line that reads as a run that moved no traffic - rerunning
+`step` or `promote` after that moves it twice. The list is read once more before a split is called missing from it,
+since a read taken the moment the create returned can still lag it, and our entry is matched on that second list too;
+a second read that itself fails is reported as a read that failed, not as a list the split was missing from. The split
+itself stays live; nothing is undone automatically, because the other session may be mid-rollback of a version
+we shouldn't put back on traffic without reading it. When a deployment landed *after* ours, the message says theirs
+is what serves traffic now.
 
 During a split two versions serve at once. A page loaded from one version can fetch modules from the other (the
 served modules carry `?v=<hash>`, so a module never mixes with a different build's copy under one URL), and each
 Durable Object runs one version for the whole deployment: a channel moved to the new version resets once and moves
-back on rollback. So a storage or message format change must stay readable by both versions. The rehearsal runs on
+back on rollback. So a storage or message format change must stay readable by both versions. One to expect while a
+split is up, or right after a rollback: a room still running the previous version sweeps the `eventsub_seen` rows the
+new one wrote at timestamp + 10 minutes, so for the ids still in flight (up to about 11 minutes) the old
+boundary race between the Worker's acceptance window and the room's is back. For those ids it can be slightly worse
+than that version was on its own, by the first delivery's latency, and it needs no action. The rehearsal runs on
 staging with `--mode test`; `scripts/release.ts` (the GitHub job) still refuses a gradual deploy to test.
 
 **Production smoke test** (`bun run test:prod`, tests/prod-check.ts). Run it after each production deploy, from
