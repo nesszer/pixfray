@@ -141,7 +141,7 @@ function rebuild() {
     const { width, height, data } = from,
       removeBg = Boolean(s.redrawn) || bgInput.checked,
       tap = !s.redrawn && removeBg && s.prob,
-      msg: SpriteJob = { id, img: { width, height, data }, removeBg, ...(tap && { tap }) };
+      msg: SpriteJob = { kind: "sprite", id, img: { width, height, data }, removeBg, ...(tap && { tap }) };
     worker.postMessage(msg);
   }
   render();
