@@ -15,6 +15,13 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.25.1 - 2026-12-22
+
+Recolored fighters no longer turn invisible on stream after the browser's graphics process restarts.
+
+- `src/served/pixels.ts`, `src/served/pets.ts`: the cached copies of recolored fighters and of pets stay in main memory. On the graphics card they went blank with a restart and the overlay kept drawing the blank copy until it was reloaded.
+- `tests/overlay-gpu-restart.ts`: crashes the graphics process of a test Chrome and checks every cached copy still has pixels.
+
 ## 0.25.0 - 2026-12-22
 
 A challenge now waits 60 s for an answer by default, up from 30 s.
