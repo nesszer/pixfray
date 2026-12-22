@@ -19,6 +19,8 @@ export const BOT_WORDS = {
 } as const; // hidden aliases (server/room-bot.ts BOT_ALIASES) still answer: !challenge, !duel; legacy words (!checkin, !changelog, !top) and !pay also answer
 export const BOT_ACTIONS: string[] = Object.keys(BOT_WORDS); // quick duels need no attack commands
 export type BotAction = keyof typeof BOT_WORDS;
+// !feedback and its hidden alias !suggest (server/room-bot.ts). Not BOT_WORDS: a saved custom command with either name wins.
+export const FEEDBACK_WORDS: readonly string[] = ["!feedback", "!suggest"];
 const chatName = (action: BotAction): string => BOT_WORDS[action];
 const MISSED_TEXT = "That move didn't land. Try again in a moment!";
 const MAX_REPLY = 380; // the longest reply the chat line takes
@@ -77,7 +79,7 @@ export function chatHelpText({
 }: ChatTextOptions & { loot?: boolean } = {}): string {
   const n = chatName;
   const link = siteLink(origin, channel);
-  const more = `${n("checkin")} ${n("wallet")} ${n("top")} ${n("changelog")}${loot ? ", and !loot when a drop appears" : ""}`;
+  const more = `${n("checkin")} ${n("wallet")} ${n("top")} ${n("changelog")} !feedback${loot ? ", and !loot when a drop appears" : ""}`;
   // The link goes last: Twitch takes punctuation right after a link into it, and the page then can't tell the channel.
   return `PixFray duels: ${n("challenge")} @name, they answer ${n("accept")}. Again? ${n("rematch")}. Also: ${more}. Gear up ${link ? "at " + link : "on the PixFray site"}`;
 }
@@ -213,6 +215,16 @@ export function chatRetiredText(word: string, { origin = "", channel = "" }: Cha
   const link = siteLink(origin, channel);
   return `${word} is retired. See your fighter on ${link || "the PixFray site"}`;
 }
+
+// !feedback: the reply lines. Never repeat the viewer's text in chat.
+export const chatFeedbackUsageText = (login: string): string =>
+  `@${login} type !feedback <your idea or request> to send it to the PixFray owner.`;
+export const chatFeedbackThanksText = (login: string): string =>
+  `@${login} thanks, your feedback was saved for the PixFray owner.`;
+export const chatFeedbackMinuteText = (login: string): string =>
+  `@${login} one !feedback a minute, please try again shortly.`;
+export const chatFeedbackDayText = (login: string): string =>
+  `@${login} that is 5 today, thank you! You can send more after midnight UTC.`;
 
 /** !daily: checkin's answer (server/room-economy.ts); the fields beside `reason` depend on it. */
 export type CheckinReply = {

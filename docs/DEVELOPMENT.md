@@ -132,7 +132,8 @@ Changes reach `main` through a pull request:
 
 `bun run test:all` runs:
 
-- `bun run check` (format, lint, types and the unit tests; `bun run test:unit` on its own),
+- `bun run check` (format, lint, types and the unit tests; `bun run test:unit` on its own; `bun run check:box` runs it
+  on a cloud box, or here when there is none),
 - both builds and the workerd upload test,
 - the browser tests,
 - a local end-to-end duel against a `cf dev` it starts on port 5199 with its own state folder.

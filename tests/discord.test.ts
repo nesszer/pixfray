@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import {
   LEVEL_SUMMARY,
   pingLimiter,
+  sendFeedbackNotice,
   sendSentryNotice,
   sendSentryPing,
   sentryPingEmbed,
@@ -162,4 +163,23 @@ test("sendSentryNotice posts the embed with no mentions and answers true on 2xx"
   assert.equal(calls.length, 1);
   assert.equal(calls[0]!.url, HOOK);
   assert.deepEqual(calls[0]!.body, { embeds: [embed], allowed_mentions: { parse: [] } });
+});
+
+test("sendFeedbackNotice uses its own webhook, falls back to the sentry one, and sentry pings never use it", async () => {
+  const FEEDBACK = "https://discord.test/feedback";
+  const urls: string[] = [];
+  // as: only the call shape the sender uses is implemented.
+  const fakeFetch = (async (url: string | URL | Request) => {
+    urls.push(String(url));
+    return new Response(null, { status: 204 });
+  }) as unknown as typeof fetch;
+  const embed = sentryUsageEmbed();
+  const both = asEnv({ SENTRY_DISCORD_WEBHOOK: HOOK, FEEDBACK_DISCORD_WEBHOOK: FEEDBACK });
+  assert.equal(await sendFeedbackNotice(both, embed, fakeFetch), true);
+  assert.equal(await sendSentryNotice(both, embed, fakeFetch), true);
+  assert.equal(await sendFeedbackNotice(asEnv({ SENTRY_DISCORD_WEBHOOK: HOOK }), embed, fakeFetch), true);
+  assert.deepEqual(urls, [FEEDBACK, HOOK, HOOK]);
+  assert.equal(await sendSentryNotice(asEnv({ FEEDBACK_DISCORD_WEBHOOK: FEEDBACK }), embed, fakeFetch), false);
+  assert.equal(await sendFeedbackNotice(asEnv({}), embed, fakeFetch), false);
+  assert.equal(urls.length, 3);
 });

@@ -53,6 +53,7 @@ import {
 } from "./room-bot.ts";
 import { currentStream, payDuels, streamNews, syncPetBoosts } from "./room-economy.ts";
 import { ensureSentrySchema } from "./sentry.ts";
+import { ensureFeedbackSchema } from "./feedback.ts";
 import { LOOT_LINE_GAP_MS, LOOT_SUMMARY_RETRY_MS, lootChannels } from "./loot.ts";
 import type { pingLimiter } from "./discord.ts";
 
@@ -169,6 +170,7 @@ export class ChannelRoom extends DurableObject<Env> {
   declare sentryRepeats: Map<string, { hash: string; at: number }[]> | undefined;
   declare sentryLookups: number[] | undefined;
   declare sentryLimiter: ReturnType<typeof pingLimiter> | undefined;
+  declare feedbackLimiter: ReturnType<typeof pingLimiter> | undefined;
   /** Users whose saved look changed and logins whose look went away since the last "looks" push. */
   declare dirtyLooks: Set<string> | undefined;
   declare goneLooks: Set<string> | undefined;
@@ -256,6 +258,7 @@ export class ChannelRoom extends DurableObject<Env> {
     );
     // Sentry mode: who chatted on how many live streams (server/sentry.ts). Its own table, never part of the game state.
     ensureSentrySchema(sql);
+    ensureFeedbackSchema(sql);
     // Test site only (DEV_TOOLS_TOKEN): a pretend live stream for !checkin. stream_id '' = pretend offline.
     sql.exec(
       "CREATE TABLE IF NOT EXISTS dev_live (id INTEGER PRIMARY KEY CHECK (id = 1), stream_id TEXT NOT NULL, started_at INTEGER NOT NULL)",
