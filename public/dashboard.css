@@ -5034,6 +5034,9 @@ input[type="file"]::file-selector-button:hover {
 .sprite-fields input[type="file"] {
   padding: var(--space-1);
 }
+#sprite-walk-note {
+  margin: 0;
+}
 .sprite-preview canvas,
 img.sprite-thumb {
   display: block;

@@ -8,6 +8,7 @@ import { enforceCsp } from "./csp-helper.ts";
 import { b64, makePng } from "./upload-helpers.ts";
 import type { Loose } from "./fakes.ts";
 import { MODEL_URL } from "../src/tap-files.ts";
+import { POSE_MODEL_URL } from "../src/pose-files.ts";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 const base = process.env.MINI_BASE_URL || "http://127.0.0.1:5173";
@@ -110,7 +111,7 @@ const spritePng = (rgba: number[]) =>
 // out the tapped ball, a second tap replaces the first, and clearing the tap brings back the automatic cutout; the
 // page's long tasks during the taps are logged and capped. "fails": the model download fails, and the page says so
 // and keeps the automatic cutout.
-const TAP_FILES = /mediapipe|tasks-vision|tap-worker|\.wasm|\.tflite/;
+const TAP_FILES = /mediapipe|tasks-vision|tap-worker|pose-worker|pose_landmarker|\.wasm|\.tflite/;
 const MODEL_CACHE = fileURLToPath(new URL("../.asset-src/mediapipe/magic_touch.tflite", import.meta.url));
 const LONG_TASK_MAX = 200;
 async function tapToSelect(page: Page, seen: string[], mode: "works" | "fails") {
@@ -266,6 +267,117 @@ async function tapToSelect(page: Page, seen: string[], mode: "works" | "fails") 
   await hidden(page, "#sprite-untap");
   assert.equal((await sprite()).key, auto.key, "clearing the tap brings back the automatic cutout");
 }
+
+// Fake tap/pose workers for the Add a walk UI checks: the tap worker marks the whole picture as subject, and the pose
+// worker answers with the front figure's joints in picture pixels after `delay` ms. Real model downloads are not needed.
+const FAKE_TAP_JS = `
+self.onmessage = ({ data }) => {
+  const { id, img } = data;
+  const prob = new Float32Array(img.width * img.height).fill(1);
+  self.postMessage({ id, prob, delegate: "CPU", loadMs: 0, segmentMs: 0 }, [prob.buffer]);
+};
+`;
+const FAILING_TAP_JS = (delay: number) => `
+self.onmessage = () => { setTimeout(() => { throw new Error("tap failed"); }, ${delay}); };
+`;
+const FAKE_POSE_JS = (delay: number) => `
+const JOINT = { nose: 0, lSh: 11, rSh: 12, lEl: 13, rEl: 14, lWr: 15, rWr: 16, lHip: 23, rHip: 24, lKn: 25, rKn: 26, lAn: 27, rAn: 28 };
+const FRONT = { nose: [14, 4], lSh: [10, 8], rSh: [18, 8], lEl: [7, 15], rEl: [21, 15], lWr: [5, 22], rWr: [23, 22], lHip: [12, 23], rHip: [16, 23], lKn: [12, 31], rKn: [16, 31], lAn: [12, 39], rAn: [16, 39] };
+self.onmessage = ({ data }) => {
+  const { id, img } = data;
+  const pose = Array.from({ length: 33 }, () => ({ x: 0, y: 0, z: 0, visibility: 0 }));
+  for (const [k, p] of Object.entries(FRONT)) pose[JOINT[k]] = { x: p[0] * img.width / 28, y: p[1] * img.height / 42, z: 0, visibility: 1 };
+  setTimeout(() => self.postMessage({ id, poses: [pose], delegate: "CPU", loadMs: 0, poseMs: 0 }), ${delay});
+};
+`;
+const fakeTapWorker = (page: Page, failAfter?: number) =>
+  page.route(/tap-worker/, (r) =>
+    r.fulfill({
+      status: 200,
+      contentType: "text/javascript",
+      body: failAfter === undefined ? FAKE_TAP_JS : FAILING_TAP_JS(failAfter),
+    }),
+  );
+const fakePoseWorker = (page: Page, delay = 0) =>
+  page.route(/pose-worker/, (r) =>
+    r.fulfill({ status: 200, contentType: "text/javascript", body: FAKE_POSE_JS(delay) }),
+  );
+// The 28 x 42 front figure from tests/rig.test.ts as a real PNG for the walk UI checks.
+function figurePng() {
+  const W = 28,
+    H = 42,
+    px: number[][] = Array.from({ length: W * H }, () => [0, 0, 0, 0]);
+  const set = (x: number, y: number, c: number[]) => {
+    if (x >= 0 && y >= 0 && x < W && y < H) px[y * W + x] = c;
+  };
+  const rect = (x0: number, y0: number, x1: number, y1: number, c: number[]) => {
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) set(x, y, c);
+  };
+  const line = (x0: number, y0: number, x1: number, y1: number, c: number[], thick = 1) => {
+    const steps = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0), 1);
+    for (let i = 0; i <= steps; i++) {
+      const x = Math.round(x0 + ((x1 - x0) * i) / steps),
+        y = Math.round(y0 + ((y1 - y0) * i) / steps);
+      for (let dy = 0; dy < thick; dy++) for (let dx = 0; dx < thick; dx++) set(x + dx, y + dy, c);
+    }
+  };
+  const skin = [220, 170, 120, 255],
+    blue = [60, 90, 200, 255],
+    green = [40, 170, 90, 255],
+    red = [200, 50, 50, 255];
+  rect(12, 2, 16, 6, skin);
+  rect(11, 7, 17, 22, blue);
+  line(10, 8, 7, 15, green, 2);
+  line(7, 15, 5, 22, green, 2);
+  line(18, 8, 21, 15, green, 2);
+  line(21, 15, 23, 22, green, 2);
+  line(12, 23, 12, 31, red, 2);
+  line(12, 31, 12, 39, red, 2);
+  line(16, 23, 16, 31, red, 2);
+  line(16, 31, 16, 39, red, 2);
+  return makePng(W, H, { pixel: (x, y) => px[y * W + x] ?? [0, 0, 0, 0] });
+}
+async function stubSpriteMaker(page: Page, redraw?: () => unknown, sendDelay = 0) {
+  const sent: Loose[] = [];
+  await stubViewer(page, myFighter({ bonus: 0, checkins: 0, streak: 0, dollars: 0 }), board);
+  if (redraw) await page.route("**/api/sprite/nesszerra/redraw", (r) => json(r, redraw()));
+  await page.route("**/api/sprite/nesszerra", async (r) => {
+    if (r.request().method() === "POST") {
+      const body = r.request().postDataJSON();
+      sent.push(body);
+      if (sendDelay) await new Promise((resolve) => setTimeout(resolve, sendDelay));
+      return json(
+        r,
+        {
+          ok: true,
+          pending: {
+            id: "v-test-cccccc",
+            label: body.label,
+            status: "pending",
+            createdAt: now,
+            hasWalk: Boolean(body.walk),
+          },
+        },
+        201,
+      );
+    }
+    return json(r, {
+      live: null,
+      pending: null,
+      rejected: null,
+      submitsLeft: 6,
+      aiLeft: redraw ? 3 : 0,
+      ai: { available: Boolean(redraw), left: redraw ? 3 : 0 },
+      limits: { maxSide: 128, maxLabel: 24 },
+    });
+  });
+  return sent;
+}
+async function loadFigure(page: Page) {
+  await page.locator("#sprite-file").setInputFiles({ name: "figure.png", mimeType: "image/png", buffer: figurePng() });
+  await page.waitForSelector("#sprite-send:enabled");
+}
+
 async function noOverflow(page: Page, label: string) {
   const { sw, cw, wide } = await page.evaluate(() => ({
     sw: document.documentElement.scrollWidth,
@@ -1010,6 +1122,128 @@ try {
       assert.deepEqual([sent.label, sent.ai, sent.image.startsWith("iVBORw0KGgo")], ["my cat", true, true]);
       await disabledIs(page, "#sprite-send", true, "the form clears after sending");
     });
+
+  // 3d. Add a walk: ticked without a tap downloads nothing and sends the still; after a tap the walk is built and sent.
+  await withPage(sizes[0], async (page) => {
+    await fakeTapWorker(page);
+    await fakePoseWorker(page, 0);
+    const seen: string[] = [];
+    page.context().on("request", (r) => void seen.push(r.url()));
+    const sent = await stubSpriteMaker(page, undefined, 300);
+    await visit(page, "/?channel=nesszerra", "#sprite-maker:not([hidden])");
+    await loadFigure(page);
+    await checkedIs(page, "#sprite-walk", false);
+    await page.locator("#sprite-walk").check();
+    await textIs(page, "#sprite-walk-status", "Tap your character in the picture first.");
+    await page.waitForSelector("#sprite-send:enabled");
+    assert.deepEqual(
+      seen.filter((u) => /pose-worker|pose_landmarker/.test(u)),
+      [],
+      "no pose request while ticked without a tap",
+    );
+    await page.locator("#sprite-send").click();
+    await waitText(page, "#sprite-status", /^Sent/);
+    assert.equal(sent.length, 1);
+    assert.equal("walk" in (sent[0] ?? {}), false, "ticked without a tap sends the still only");
+    await loadFigure(page);
+    await page.locator("#sprite-walk").check();
+    await page.locator("#sprite-tap").click();
+    await waitText(page, "#sprite-status", /^Cut out what you tapped/);
+    await page.waitForSelector("#sprite-walk-canvas:not([hidden])");
+    assert.ok(
+      seen.some((u) => /pose-worker|pose_landmarker/.test(u)),
+      "after a tap the walk tool is asked for",
+    );
+    await page.waitForSelector("#sprite-send:enabled");
+    await page.locator("#sprite-untap").click();
+    await textIs(page, "#sprite-walk-status", "Tap your character in the picture first.");
+    await hidden(page, "#sprite-walk-canvas");
+    await page.waitForSelector("#sprite-send:enabled");
+    await page.locator("#sprite-tap").click();
+    await waitText(page, "#sprite-status", /^Cut out what you tapped/);
+    await page.waitForSelector("#sprite-walk-canvas:not([hidden])");
+    await page.waitForSelector("#sprite-send:enabled");
+    await page.locator("#sprite-send").click();
+    await disabledIs(page, "#sprite-walk", true, "the walk box is locked while sending");
+    await waitText(page, "#sprite-status", /^Sent/);
+    assert.equal(sent.length, 2);
+    assert.equal(typeof sent[1]?.walk, "string", "a built walk is sent with the still");
+  });
+
+  // 3e. The walk model request is aborted: the message shows, Send stays available and sends the still only.
+  await withPage(sizes[0], async (page) => {
+    await fakeTapWorker(page);
+    await page.context().route(POSE_MODEL_URL, (r) => r.abort());
+    const sent = await stubSpriteMaker(page);
+    await visit(page, "/?channel=nesszerra", "#sprite-maker:not([hidden])");
+    await loadFigure(page);
+    await page.locator("#sprite-tap").click();
+    await waitText(page, "#sprite-status", /^Cut out what you tapped/);
+    await page.waitForSelector("#sprite-send:enabled");
+    await page.locator("#sprite-walk").check();
+    await waitText(
+      page,
+      "#sprite-walk-status",
+      /^The walk tool could not load\. You can still send it; it moves as sprites do today\./,
+    );
+    await page.waitForSelector("#sprite-send:enabled");
+    await page.locator("#sprite-send").click();
+    await waitText(page, "#sprite-status", /^Sent/);
+    assert.equal("walk" in (sent[0] ?? {}), false, "a failed walk sends the still only");
+  });
+
+  // 3f. A tap failure while a new picture is still being read never turns Send back on for the old picture.
+  await withPage(sizes[0], async (page) => {
+    await fakeTapWorker(page, 800);
+    const sent = await stubSpriteMaker(page);
+    await visit(page, "/?channel=nesszerra", "#sprite-maker:not([hidden])");
+    await loadFigure(page);
+    await page.evaluate(() => {
+      const w = window as unknown as { __releaseDecode?: () => void };
+      const orig = window.createImageBitmap.bind(window);
+      // as: the test wraps createImageBitmap with the same signature, held until the test releases the decode
+      window.createImageBitmap = (async (...args: Parameters<typeof createImageBitmap>) => {
+        await new Promise<void>((r) => {
+          w.__releaseDecode = r;
+        });
+        return orig(...args);
+      }) as typeof createImageBitmap;
+    });
+    await page.locator("#sprite-tap").click();
+    await page.locator("#sprite-file").setInputFiles({ name: "next.png", mimeType: "image/png", buffer: figurePng() });
+    await waitText(page, "#sprite-status", /^The tap tool could not load\./);
+    await page.waitForTimeout(200); // an old sprite job started by tapFailed would finish here
+    await disabledIs(page, "#sprite-send", true, "Send stays off while the new picture is still being read");
+    await page.evaluate(() => (window as unknown as { __releaseDecode?: () => void }).__releaseDecode?.());
+    await page.waitForSelector("#sprite-send:enabled");
+    await page.locator("#sprite-send").click();
+    await waitText(page, "#sprite-status", /^Sent/);
+    assert.equal(sent.length, 1, "the new picture can be sent once it is ready");
+  });
+
+  // 3g. A new picture during a walk build drops the old walk, so the body matches the preview.
+  await withPage(sizes[0], async (page) => {
+    await fakeTapWorker(page);
+    await fakePoseWorker(page, 400);
+    const sent = await stubSpriteMaker(page);
+    await visit(page, "/?channel=nesszerra", "#sprite-maker:not([hidden])");
+    await loadFigure(page);
+    await page.locator("#sprite-walk").check();
+    await page.locator("#sprite-tap").click();
+    await waitText(page, "#sprite-status", /^Cut out what you tapped/);
+    await waitText(page, "#sprite-walk-status", /^Building your walk/);
+    await page
+      .locator("#sprite-file")
+      .setInputFiles({ name: "second.png", mimeType: "image/png", buffer: figurePng() });
+    await page.waitForSelector("#sprite-send:enabled");
+    await page.waitForTimeout(1000); // the old pose/walk answers land here and must be ignored
+    await hidden(page, "#sprite-walk-canvas");
+    await textIs(page, "#sprite-walk-status", "Tap your character in the picture first.");
+    await page.locator("#sprite-send").click();
+    await waitText(page, "#sprite-status", /^Sent/);
+    assert.equal(sent.length, 1);
+    assert.equal("walk" in (sent[0] ?? {}), false, "a new picture during a walk build sends the still only");
+  });
 
   // 4. Signed in but not a moderator -> admin gate.
   await withPage(sizes[0], async (page) => {
