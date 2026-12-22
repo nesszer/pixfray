@@ -50,6 +50,7 @@ const s: {
   walk: { still: Img; sheet: Img } | null;
   walkBusy: boolean;
   sending: boolean;
+  redrawing: boolean;
   onChange: () => void;
 } = {
   source: null,
@@ -64,6 +65,7 @@ const s: {
   walk: null,
   walkBusy: false,
   sending: false,
+  redrawing: false,
   onChange: () => {},
 };
 
@@ -88,7 +90,11 @@ function render() {
   plainBtn.hidden = !s.redrawn;
   plainBtn.disabled = s.busy;
   bgInput.disabled = s.busy || Boolean(s.redrawn); // the AI draws on plain white, which always goes
-  walkInput.disabled = s.sending;
+  const locked = s.sending || s.redrawing;
+  fileInput.disabled = locked;
+  walkInput.disabled = locked;
+  tapBtn.disabled = locked;
+  untapBtn.disabled = locked;
   const left = s.info?.submitsLeft ?? 0;
   sendBtn.disabled = s.busy || s.walkBusy || !s.sprite || !nameInput.value.trim() || left <= 0;
   $("#sprite-note").textContent = s.info
@@ -146,6 +152,8 @@ let currentBuild: { id: number; img: Img; tap?: Float32Array; wantWalk: boolean 
 const POSE_TIMEOUT_MS = 90000,
   WALK_WAITING = "Tap your character in the picture first.",
   WALK_BUILDING = "Building your walk…",
+  WALK_REDRAWN = "An AI redraw can't walk. Use your picture to add a walk.",
+  WALK_NO_BG = "Turn on Remove the background to add a walk.",
   WALK_REFUSED = "This picture can't walk. You can still send it; it moves as sprites do today.",
   WALK_LOAD_FAIL = "The walk tool could not load. You can still send it; it moves as sprites do today.";
 function clearPoseTimer() {
@@ -185,9 +193,11 @@ function walkWanted() {
   );
 }
 function syncWalkStatus() {
-  if (!walkInput.checked) setStatus(walkStatus, "");
+  if (!walkInput.checked || s.redrawing) setStatus(walkStatus, "");
+  else if (s.redrawn) setStatus(walkStatus, WALK_REDRAWN);
+  else if (!bgInput.checked) setStatus(walkStatus, WALK_NO_BG);
   else if (s.walk) return; // the success or failure line stays until the next change
-  else if (s.walkBusy || walkWanted()) setStatus(walkStatus, WALK_BUILDING);
+  else if (s.tapping || s.walkBusy || (s.busy && walkWanted())) setStatus(walkStatus, WALK_BUILDING);
   else setStatus(walkStatus, WALK_WAITING);
 }
 function poseFailed(message: string) {
@@ -289,7 +299,7 @@ worker.onmessage = ({ data }: MessageEvent<SpriteReply>) => {
         : "Nothing was left after removing the background. Untick Remove the background, or try another picture.",
       "warning",
     );
-    if (walkInput.checked) setStatus(walkStatus, walkWanted() ? WALK_REFUSED : WALK_WAITING);
+    syncWalkStatus();
   } else if (build?.wantWalk && build.tap && data.cut) {
     startWalk({ id: build.id, img: build.img, tap: build.tap }, data.cut);
   } else {
@@ -301,6 +311,8 @@ worker.onerror = () => {
   job++;
   s.busy = false;
   cancelWalk();
+  syncWalkStatus();
+  setStatus(walkStatus, ""); // a failed build is not a walk in progress
   setStatus(status, "The sprite couldn't be made. Reload the page and try again.", "error");
   render();
 };
@@ -385,7 +397,7 @@ function clearTap() {
   drawSource();
 }
 function tapAt(x: number, y: number) {
-  if (!s.source || s.redrawn) return;
+  if (!s.source || s.redrawn || s.sending || s.redrawing) return;
   const first = !tapLoaded,
     id = ++tapJob;
   job++; // a sprite or walk still being built from the earlier cut is not shown
@@ -515,10 +527,12 @@ plainBtn.addEventListener("click", () => {
 });
 
 aiBtn.addEventListener("click", async () => {
-  if (!s.source) return;
+  if (!s.source || s.sending || s.redrawing) return;
+  s.redrawing = true;
   job++;
   currentBuild = null;
   cancelWalk();
+  syncWalkStatus();
   s.busy = true;
   render();
   setStatus(status, "Redrawing with AI. This takes about 10 seconds…");
@@ -538,6 +552,7 @@ aiBtn.addEventListener("click", async () => {
     if (["ai_daily_limit", "ai_channel_limit", "ai_site_limit"].includes(r.data?.reason)) s.info!.ai.left = 0;
     setStatus(status, errorText(r), "error");
   }
+  s.redrawing = false;
   s.busy = false;
   rebuild();
 });

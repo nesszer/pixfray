@@ -1245,6 +1245,119 @@ try {
     assert.equal("walk" in (sent[0] ?? {}), false, "a new picture during a walk build sends the still only");
   });
 
+  // 3h. An AI redraw locks the walk maker until its answer arrives.
+  await withPage(sizes[0], async (page) => {
+    await fakeTapWorker(page);
+    await fakePoseWorker(page, 0);
+    const sent = await stubSpriteMaker(page, () => ({ ok: true, image: "", left: 2 }));
+    let redraws = 0,
+      started = () => {};
+    const began = new Promise<void>((r) => {
+      started = r;
+    });
+    let release = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    await page.route("**/api/sprite/nesszerra/redraw", async (r) => {
+      redraws++;
+      started();
+      await gate;
+      return json(r, { ok: true, image: Buffer.from(spritePng([30, 40, 220, 255])).toString("base64"), left: 2 });
+    });
+    await visit(page, "/?channel=nesszerra", "#sprite-maker:not([hidden])");
+    await loadFigure(page);
+    await page.locator("#sprite-walk").check();
+    await page.locator("#sprite-tap").click();
+    await page.waitForSelector("#sprite-walk-canvas:not([hidden])");
+    await page.locator("#sprite-ai").click();
+    await began;
+    await textIs(page, "#sprite-walk-status", "");
+    await disabledIs(page, "#sprite-walk", true, "walk box locked during redraw");
+    await disabledIs(page, "#sprite-file", true, "file picker locked during redraw");
+    await disabledIs(page, "#sprite-tap", true, "tap button locked during redraw");
+    await disabledIs(page, "#sprite-untap", true, "untap button locked during redraw");
+    await disabledIs(page, "#sprite-send", true, "Send locked during redraw");
+    await disabledIs(page, "#sprite-ai", true, "Redraw locked during redraw");
+    assert.equal(redraws, 1, "one redraw request");
+    release();
+    await waitText(page, "#sprite-walk-status", /^An AI redraw can't walk\. Use your picture to add a walk\.$/);
+    await page.waitForSelector("#sprite-send:enabled");
+    await page.locator("#sprite-send").click();
+    await waitText(page, "#sprite-status", /^Sent/);
+    assert.equal(sent.length, 1, "Send works after the redraw");
+  });
+
+  // 3i. A tap held open with the box ticked says the walk is being built.
+  await withPage(sizes[0], async (page) => {
+    let releaseTap = () => {};
+    const tapGate = new Promise<void>((r) => {
+      releaseTap = r;
+    });
+    await page.route(/tap-worker/, async (r) => {
+      await tapGate;
+      return r.fulfill({ status: 200, contentType: "text/javascript", body: FAKE_TAP_JS });
+    });
+    await stubSpriteMaker(page);
+    await visit(page, "/?channel=nesszerra", "#sprite-maker:not([hidden])");
+    await loadFigure(page);
+    await page.locator("#sprite-walk").check();
+    await page.locator("#sprite-tap").click();
+    await textIs(page, "#sprite-walk-status", "Building your walk…");
+    releaseTap();
+  });
+
+  // 3j. Unticking Remove the background after a walk drops the walk and says why.
+  await withPage(sizes[0], async (page) => {
+    await fakeTapWorker(page);
+    await fakePoseWorker(page, 0);
+    const sent = await stubSpriteMaker(page);
+    await visit(page, "/?channel=nesszerra", "#sprite-maker:not([hidden])");
+    await loadFigure(page);
+    await page.locator("#sprite-walk").check();
+    await page.locator("#sprite-tap").click();
+    await page.waitForSelector("#sprite-walk-canvas:not([hidden])");
+    await page.locator("#sprite-bg").uncheck();
+    await textIs(page, "#sprite-walk-status", "Turn on Remove the background to add a walk.");
+    await page.waitForSelector("#sprite-send:enabled");
+    await page.locator("#sprite-send").click();
+    await waitText(page, "#sprite-status", /^Sent/);
+    assert.equal(sent.length, 1);
+    assert.equal("walk" in (sent[0] ?? {}), false, "no walk sent after the background option is off");
+  });
+
+  // 3k. A real tap with the box unticked finishes without loading the pose tool.
+  await withPage(sizes[0], async (page) => {
+    const seen: string[] = [];
+    page.context().on("request", (r) => void seen.push(r.url()));
+    await page.context().route(MODEL_URL, (r) =>
+      fs.existsSync(MODEL_CACHE)
+        ? r.fulfill({
+            status: 200,
+            contentType: "application/octet-stream",
+            headers: { "access-control-allow-origin": "*" },
+            body: fs.readFileSync(MODEL_CACHE),
+          })
+        : r.continue(),
+    );
+    await stubSpriteMaker(page);
+    await visit(page, "/?channel=nesszerra", "#sprite-maker:not([hidden])");
+    const ball = makePng(120, 120, {
+      pixel: (x, y) => ((x - 60) ** 2 + (y - 60) ** 2 < 40 ** 2 ? [40, 60, 220, 255] : [250, 250, 248, 255]),
+    });
+    await page.locator("#sprite-file").setInputFiles({ name: "ball.png", mimeType: "image/png", buffer: ball });
+    await page.waitForSelector("#sprite-send:enabled");
+    await checkedIs(page, "#sprite-walk", false);
+    await page.locator("#sprite-tap").click();
+    await waitText(page, "#sprite-status", /^Cut out what you tapped/, { timeout: 60000 });
+    await page.waitForSelector("#sprite-send:enabled");
+    assert.deepEqual(
+      seen.filter((u) => /pose-worker|pose_landmarker/.test(u)),
+      [],
+      "no pose tool request for a tap with the box unticked",
+    );
+  });
+
   // 4. Signed in but not a moderator -> admin gate.
   await withPage(sizes[0], async (page) => {
     await stubSession(page, user);

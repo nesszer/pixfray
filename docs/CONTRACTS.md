@@ -78,7 +78,7 @@ Pages (server/worker.ts `page()`): `/` is the intro (intro/index.html); `/?chann
 `/play/` is the channel picker (`/play/?channel=x` moves to `/?channel=x`, `/play` to `/play/`); `/changelog/` is the release notes
 (changelog/index.html, static, game changes only; its subtitle names `package.json` `version`, and each release on it has
 a `CHANGELOG.md` heading with the same date, whose newest equals `package.json`, checked by tests/changelog.test.ts);
-`/privacy/` is the plain-language privacy page (privacy/index.html, static; `%SITE_OWNER%` names the owner from site.config.js). It also says the first tap on the fighter page's sprite maker downloads the cutout model from Google's storage.googleapis.com, which sees the viewer's IP address, and that viewers who never tap download nothing from it; and under "Adding a walk" that ticking Add a walk downloads a pose model from storage.googleapis.com (which sees the viewer's IP address; viewers who never tick it download nothing for it), that the browser finds the pose itself, and that walk frames are stored with the sprite for moderators and shown on stream once approved.
+`/privacy/` is the plain-language privacy page (privacy/index.html, static; `%SITE_OWNER%` names the owner from site.config.js). It also says the first tap on the fighter page's sprite maker downloads the cutout model from Google's storage.googleapis.com, which sees the viewer's IP address, and that viewers who never tap download nothing from it; and under "Adding a walk" that ticking Add a walk and tapping your character downloads a pose model from storage.googleapis.com (which sees the viewer's IP address; viewers who never tick it download nothing for it), that the browser finds the pose itself, and that walk frames are stored with the sprite for moderators and shown on stream once approved.
 `/intro/` moves to `/` (301).
 `/admin/` without `?channel=` sends a signed-in streamer whose own channel is set up (on or turned off) and who can manage
 it to `/admin/?channel=<their login>` (302); anyone else
@@ -575,7 +575,7 @@ Viewer sprites (server/sprites.ts):
   requested and Send sends the still only; once a tap cutout is ready the page loads MediaPipe's pose model from
   storage.googleapis.com (5.8 MB; the wasm runtime is the tap tool's, already cached; in its own module Web Worker), poses the source
   and the cut-out image, and builds a 4-frame walk sheet in the sprite worker. Clear tap, a new picture, unticking
-  **Remove the background** or an AI redraw drops the walk and shows the tap line again; Send is off while the walk is
+  **Remove the background** or an AI redraw drops the walk and the line under the box says why ("An AI redraw can't walk. Use your picture to add a walk." after an AI redraw, "Turn on Remove the background to add a walk." when Remove the background is off, else the tap line); Send is off while the walk is
   built. The still sent is the walk's still (as previewed) and the sheet is `walk` in the POST body. A refused build
   or failed tool keeps the still and Send works.
 - Ids match `^v-[a-z0-9-]{1,48}$`; each approval makes a new id, so the overlay refetches the catalog. `url` is
