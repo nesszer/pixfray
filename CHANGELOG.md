@@ -15,6 +15,20 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.27.1 - 2026-12-22
+
+Format, lint and type checks now run on Bun 1.5.0's built-in tools, which are faster and use less memory. Tests, the
+build, deploy and the other scripts stay on Node.
+
+- `package.json`: `bun fmt`, `bun lint`, `bun check`; `packageManager` pins `bun@1.5.0`; `oxfmt`, `oxlint` and
+  `oxlint-tsgolint` removed.
+- `.github/workflows`, `scripts/check-box.ts`: use the same Bun version.
+- `tests/toolchain.test.ts`: fails when a pin drifts or an old tool comes back.
+
+`!feedback` messages are easier to read in Discord.
+
+- `server/discord.ts`: the viewer's words are the biggest thing on the card, with who and where above and small links below.
+
 ## 0.27.0 - 2026-12-22
 
 `bun run check:box` runs the full check on a cloud box, so several checkouts can check at once without slowing the Mac.
