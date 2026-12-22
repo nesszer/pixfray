@@ -48,7 +48,9 @@ workflow runs it before uploading a version.
 - `bun run lint` runs [oxlint](https://oxc.rs/docs/guide/usage/linter) with type-aware rules
   (`.oxlintrc.json`). Warnings fail it. In `server/` every promise must be awaited or handed to
   `waitUntil`, because the Worker can cancel one that is dropped.
-- `bun run typecheck` runs `tsc` on five strict programs, then `node scripts/strict-check.ts` (below).
+- `bun run typecheck` runs `tsc` on five strict programs and `node scripts/strict-check.ts` (below), side by side
+  (the `types:*` scripts in `package.json`). `check:fast` runs those next to format and lint and prints each one's output
+  under its name; one failure doesn't stop the others.
   `tsconfig.base.json` sets the strict options for all of them. The one JavaScript file in a program
   is `site.config.js`, which has tsc check it through its own `// @ts-check`.
 - `bun run audit` checks every installed package against the advisory database and fails on a high or
@@ -91,7 +93,7 @@ scripts with no flags, and Vite and `cf build` strip the types from the pages an
   To move a file to a DOM program, add it to that program's `files` and to the `exclude` list in
   `tsconfig.node.json`. `types/lib-guards.ts`, `types/site.ts` and `site.config.js` are in every
   program.
-- `bun run typecheck` ends with `node scripts/strict-check.ts`, which fails when a TypeScript file
+- `bun run typecheck` includes `node scripts/strict-check.ts`, which fails when a TypeScript file
   in the working tree (tracked, or new and not ignored) is in none of the five programs, when a
   program turns off `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`,
   `verbatimModuleSyntax`, `erasableSyntaxOnly` or any other `strict*` or `no*` check (as

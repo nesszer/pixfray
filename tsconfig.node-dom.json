@@ -18,6 +18,7 @@
     "scripts/lib/zip-read.ts",
     "scripts/lib/png-io.ts",
     "scripts/lib/cutout-score.ts",
+    "scripts/lib/cutout-threads.ts",
     "scripts/lib/tap-model.ts",
     "scripts/cutout-set.ts",
     "scripts/sprite-score.ts",

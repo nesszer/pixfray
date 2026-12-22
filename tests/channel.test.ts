@@ -16,12 +16,14 @@ import { tierBoost, petOf, PETS, cleanBoost, parseRoll, rollLegendary } from "..
 import { asEnv, fakeCtx, fakeSql, fullStats, must, rpcOf } from "./fakes.ts";
 import { forgetAppToken } from "../server/eventsub.ts";
 import type { FakeSocketLike, FakeSql, FakeState, Loose } from "./fakes.ts";
+import { realSetTimeout, shortWaits } from "./short-waits.ts";
 import type { Duel, GameState } from "../server/model.ts";
 import { MAX_DOLLARS } from "../server/room-shared.ts";
 import { BOT_WORDS } from "../server/replies.ts";
 import { openLootDrop } from "../server/room-bot.ts";
 import { SPRITE_LIMITS } from "../server/sprites.ts";
 
+shortWaits();
 const SECRET = "test-only-internal-secret-0123456789";
 const SITE = "https://test.example/?channel=nesszerra";
 const DEV = { DEV_TOOLS_TOKEN: "x".repeat(40) };
@@ -2879,6 +2881,7 @@ test("loot: a summary and the next automatic open line in one alarm go out about
   await r.line("u1", "alice", "!loot");
   const close = lootOpenAt(r);
   r.ctx.storage.sql.exec("UPDATE loot_drop SET next_at = ? WHERE id = 1", close); // the automatic drop is due now
+  t.mock.method(globalThis, "setTimeout", realSetTimeout);
   const started = Date.now();
   await r.postLoot("nesszerra", close);
   assert.ok(Date.now() - started >= 1000, "a second between the summary and the open line");
