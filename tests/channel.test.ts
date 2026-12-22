@@ -904,7 +904,7 @@ test("bot !rematch challenges the last opponent, saved with the profile; two !re
   const realNow = Date.now;
   const clock = t.mock.method(Date, "now", () => realNow() + 60_000); // past the respawn and the stream reveal
   const named =
-    "bob wants a rematch with @alice! @alice, type !rematch or !accept to fight, or !decline to back out within 30 s.";
+    "bob wants a rematch with @alice! @alice, type !rematch or !accept to fight, or !decline to back out within 60 s.";
   assert.equal(await r.reply("u2", "bob", "rematch", "cara"), named, "a name after !rematch is ignored");
   const fighting = "One of you is already fighting! Wait for the bell, then try again.";
   assert.equal(await r.reply("u3", "cara", "challenge", "alice"), fighting);
@@ -3004,7 +3004,7 @@ test('chat bot: an unanswered challenge gets a "challenge expired" line, from th
   assert.match(await r.line("u1", "alice", "!challenge @bob"), /alice challenges @bob/);
   expire();
   await r.alarm();
-  const expired = "Challenge expired: @bob didn't answer alice within 30 s. alice, try again with !fight @bob";
+  const expired = "Challenge expired: @bob didn't answer alice within 60 s. alice, try again with !fight @bob";
   const posted = tw.sent.map((m) => [m.sender_id, m.message]);
   assert.deepEqual(posted, [["u9", expired]]);
   assert.equal((await r.adminView()).botStatus.sent, 1);

@@ -1321,6 +1321,12 @@ export function normalizeGameState(input: StoredState): GameState {
   state.chat = { ...initial.chat, ...(state.chat && typeof state.chat === "object" ? state.chat : {}) };
   delete state.relay;
   state.config = normalizeConfig(state.config);
+  // The challenge timeout's default rose from 30 s to 60 s on 2026-12-23: a channel still at 30 s moves once
+  // (challengeTimeoutSchema 2). It runs before the LEGACY_CONFIG check, which compares against today's default.
+  if (state.challengeTimeoutSchema !== 2) {
+    if (state.config.challengeTimeoutMs === 30_000) state.config.challengeTimeoutMs = DEFAULT_CONFIG.challengeTimeoutMs;
+    state.challengeTimeoutSchema = 2;
+  }
   if (state.configVersion === 1 && JSON.stringify(state.config) === JSON.stringify(normalizeConfig(LEGACY_CONFIG)))
     state.config = clone(DEFAULT_CONFIG);
   if (state.priceSchema !== 2) {
