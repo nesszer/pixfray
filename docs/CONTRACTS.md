@@ -433,7 +433,7 @@ Bot replies and status (room table `bot_status`, one row):
   even one whose `revealAt` is still ahead; a real duel settled after the connect is announced as usual. The local
   subscription's open duels are cancelled at that connect (`chat_disconnected`), so no fake challenge expires into
   real chat. Without fake chat (always in production) a reconnect changes no result. A line Twitch accepted and then
-  dropped (AutoMod, chat settings) counts as done. Alarm errors are logged and never stop the next alarm.
+  dropped (AutoMod, chat settings) counts as done. Alarm errors are logged and never stop the next alarm; each alarm step is guarded on its own (the tick, expired challenges, results and reminder log as `alarm:<step>`, loot as `alarm`), and a database trigger rejects any write that would make `profiles.dollars` or `style_dollars` negative.
   The alarm's tick saves every expiry it applies (rematch locks included), so nothing past due stays stored and
   re-arms the alarm for the current moment.
   An unrated duel's line ends with its "Just for fun" text (Game rules). The pair's last ranked duel this stream ends

@@ -9,6 +9,8 @@ scripts; the tools themselves (`cf`, Vite, Playwright, the tests) run on Node.
 bun install
 ```
 
+Packages install from registry.npmjs.org, and versions are pinned exactly (no floating tags such as `beta`).
+
 `bun install` also points git at the hooks in `.githooks/` (`scripts/install-hooks.ts`). Before
 each commit they run [gitleaks](https://github.com/gitleaks/gitleaks) over the staged changes and
 `bun run check:fast` (format, lint and types); before each push they scan the commits being pushed for secrets

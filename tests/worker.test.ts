@@ -4,6 +4,7 @@ import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import worker from "../server/worker.ts";
+import { EVENTSUB_DEDUPE_MS } from "../server/dedupe.ts";
 import type { Env } from "../server/env.ts";
 import { forgetChannel } from "../server/channels.ts";
 import { edgeCached } from "../server/edge-cache.ts";
@@ -172,6 +173,21 @@ test("unknown routes and channels that are not enabled", async () => {
   assert.equal(await f.st("/api/state/nesszerra", "DELETE"), 405);
 });
 
+test("an unexpected error with no execution context is still logged", async (t) => {
+  const logged = t.mock.method(console, "error", () => {});
+  const f = environment();
+  f.env.ROOMS = namespace(async () => {
+    throw new Error("room down");
+  });
+  const r = await call(f.env, "/api/admin/nesszerra", "GET", undefined, await signedIn(f, true));
+  assert.equal(r.status, 503);
+  const lines = logged.mock.calls.map((c) => String(c.arguments[0]));
+  assert.ok(
+    lines.some((line) => line.includes('"log":"worker"') && line.includes("room down")),
+    lines.join("\n") || "nothing was logged",
+  );
+});
+
 // ---------- Twitch EventSub webhook ----------
 const NOW = Date.parse("2026-10-01T12:00:00Z");
 type Delivery = {
@@ -273,9 +289,9 @@ test("eventsub: bad signatures, stale or future timestamps, missing headers and 
     [{ sign: false }, 403, "unsigned"],
     [{ signature: "nonsense" }, 403, "nonsense signature"],
     [{ id: "x", signature: other }, 403, "another body's signature"],
-    [{ at: NOW - 601_000 }, 403, "older than 10 minutes"],
+    [{ at: NOW - EVENTSUB_DEDUPE_MS - 1000 }, 403, "older than the dedupe window"],
     [{ at: NOW + 61_000 }, 403, "more than 1 minute in the future"],
-    [{ at: NOW - 590_000 }, 204, "inside the window"],
+    [{ at: NOW - (EVENTSUB_DEDUPE_MS - 60_000) }, 204, "inside the window"],
     [{ headers: { "Twitch-Eventsub-Message-Id": "" } }, 400, "no message id"],
   ] satisfies [Delivery, number, string][])
     assert.equal((await eventsub(f, chatBody(), options)).status, code, why);

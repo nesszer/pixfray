@@ -217,6 +217,17 @@ export class ChannelRoom extends DurableObject<Env> {
       int("style_dollars"),
       str("pet"),
     ]);
+    // Balances must never go negative, even from a direct write: the give and shop paths check first, but one bad UPDATE
+    // would otherwise be stored. The one-time UPDATE clamps rows written before this trigger existed.
+    sql.exec(
+      "UPDATE profiles SET dollars = MAX(dollars, 0), style_dollars = MAX(style_dollars, 0) WHERE dollars < 0 OR style_dollars < 0",
+    );
+    sql.exec(
+      "CREATE TRIGGER IF NOT EXISTS profiles_money_nonneg_update BEFORE UPDATE OF dollars, style_dollars ON profiles WHEN NEW.dollars < 0 OR NEW.style_dollars < 0 BEGIN SELECT RAISE(ABORT, 'negative balance'); END;",
+    );
+    sql.exec(
+      "CREATE TRIGGER IF NOT EXISTS profiles_money_nonneg_insert BEFORE INSERT ON profiles WHEN NEW.dollars < 0 OR NEW.style_dollars < 0 BEGIN SELECT RAISE(ABORT, 'negative balance'); END;",
+    );
     const rolled = ensurePetSchema(sql);
     ensureSpriteSchema(sql);
     // Each build slot's loadout is a builds row; the profile columns hold the active one. 0 = account age unknown.
@@ -871,8 +882,9 @@ export class ChannelRoom extends DurableObject<Env> {
     // so it can't crowd the alarm log's daily store cap.
     const lootOnly = reasons.length === 1 && reasons[0] === "loot";
     noteAlarm(this, reasons, lateMs, channel, lootOnly);
+    // Each step is guarded on its own, so a failing tick or chat check can't stop the result lines after it.
+    const since = this.readState(channel).revision;
     try {
-      const since = this.readState(channel).revision;
       let result = this.advance(channel, { type: "tick" }, Date.now());
       if (result.changed) this.broadcast(result.state);
       const state = result.state;
@@ -898,11 +910,23 @@ export class ChannelRoom extends DurableObject<Env> {
           if (visible) this.broadcast(result.state);
         }
       }
+    } catch (error) {
+      logRoomError(this, error, { path: "alarm:advance", method: "ALARM" });
+    }
+    try {
       await postExpired(this, channel, since);
+    } catch (error) {
+      logRoomError(this, error, { path: "alarm:expired", method: "ALARM" });
+    }
+    try {
       await postResults(this, channel, Date.now());
+    } catch (error) {
+      logRoomError(this, error, { path: "alarm:results", method: "ALARM" });
+    }
+    try {
       await this.postReminder(channel, Date.now());
     } catch (error) {
-      logRoomError(this, error, { path: "alarm", method: "ALARM" });
+      logRoomError(this, error, { path: "alarm:reminder", method: "ALARM" });
     }
     const acted = await this.postLoot(channel, Date.now());
     if (lootOnly && acted) trace(this, "alarm", "ran loot", { channel, reasons, lateMs });

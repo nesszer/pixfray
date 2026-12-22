@@ -708,7 +708,11 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
     // what bodyJson, setPaused and chatAction throw; another Error has no status (a thrown null or undefined would
     // fail here, as it does on main)
     const e = error as HttpError;
-    if (!e.status) ctx?.waitUntil?.(logWorkerError(env, error, { path }));
+    if (!e.status) {
+      const logged = logWorkerError(env, error, { path });
+      if (ctx?.waitUntil) ctx.waitUntil(logged);
+      else await logged;
+    }
     return json(
       {
         error: e.status ? e.message : "Service unavailable; check owner diagnostics",

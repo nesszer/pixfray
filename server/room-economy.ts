@@ -166,10 +166,12 @@ export async function give(
     const amount = asked === "all" ? dollars : (asked as number); // a number: checked above
     if (amount < 1 || amount > dollars) return { reason: "not_enough", dollars };
     // A wallet holds at most MAX_DOLLARS; a gift that wouldn't fit is refused rather than losing the rest.
-    const space =
-      MAX_DOLLARS -
-      (sql.exec<{ dollars: number }>("SELECT dollars FROM profiles WHERE user_id = ?", to.userId).toArray()[0]
-        ?.dollars || 0);
+    // The receiver is read here, inside the transaction: the live check above awaits Helix, and their fighter may be gone by now.
+    const receiver = sql
+      .exec<Pick<ProfileTable, "dollars">>("SELECT dollars FROM profiles WHERE user_id = ?", to.userId)
+      .toArray()[0];
+    if (!receiver) return { reason: "target_not_found" };
+    const space = MAX_DOLLARS - receiver.dollars;
     if (amount > space) return { reason: "target_full", to: to.displayName || to.username, room: Math.max(0, space) };
     sql.exec("UPDATE profiles SET dollars = dollars - ? WHERE user_id = ?", amount, giver.userId);
     sql.exec("UPDATE profiles SET dollars = dollars + ? WHERE user_id = ?", amount, to.userId);
