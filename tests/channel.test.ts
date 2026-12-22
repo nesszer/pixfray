@@ -908,7 +908,7 @@ test("bot !rematch challenges the last opponent, saved with the profile; two !re
   const realNow = Date.now;
   const clock = t.mock.method(Date, "now", () => realNow() + 60_000); // past the respawn and the stream reveal
   const named =
-    "bob wants a rematch with @alice! @alice, type !rematch or !accept to fight, or !decline to back out within 30 s.";
+    "bob wants a rematch with @alice! @alice, type !rematch or !accept to fight, or !decline to back out within 60 s.";
   assert.equal(await r.reply("u2", "bob", "rematch", "cara"), named, "a name after !rematch is ignored");
   assert.equal(
     await r.reply("u3", "cara", "challenge", "alice"),
@@ -3010,7 +3010,7 @@ test('chat bot: an unanswered challenge gets a "challenge expired" line, from th
   assert.match(await r.line("u1", "alice", "!challenge @bob"), /alice challenges @bob/);
   expire();
   await r.alarm();
-  const expired = "Challenge expired: @bob didn't answer alice within 30 s. alice, try again with !fight @bob";
+  const expired = "Challenge expired: @bob didn't answer alice within 60 s. alice, try again with !fight @bob";
   const posted = tw.sent.map((m) => [m.sender_id, m.message]);
   assert.deepEqual(posted, [["u9", expired]]);
   assert.equal((await r.adminView()).botStatus.sent, 1);
@@ -3123,7 +3123,7 @@ test("chat bot: a queued fight's turn opens after the result line, and its call 
   assert.match(tw.sent[0].message, RESULT_LINE);
   assert.equal(
     tw.sent[1].message,
-    "@bob, cara's fight is up! Type !accept to fight or !decline to back out within 30 s.",
+    "@bob, cara's fight is up! Type !accept to fight or !decline to back out within 60 s.",
   );
   await r.alarm();
   assert.equal(tw.sent.length, 2, "said once");
@@ -3147,7 +3147,7 @@ test("chat bot: the reply cap holds a queued turn, and the alarm retries it soon
   assert.equal(tw.sent.length, 1);
   assert.equal(
     tw.sent[0].message,
-    "@bob, cara's fight is up! Type !accept to fight or !decline to back out within 30 s.",
+    "@bob, cara's fight is up! Type !accept to fight or !decline to back out within 60 s.",
   );
   await r.alarm();
   assert.equal(tw.sent.length, 1, "said once");

@@ -95,7 +95,7 @@ export const chatReminderText = chatHelpText;
 export function chatExpiredText({
   a = "someone",
   b = "someone",
-  timeoutMs = 30000,
+  timeoutMs = 60000,
 }: { a?: string | undefined; b?: string | undefined; timeoutMs?: number | undefined } & ChatTextOptions = {}): string {
   return `Challenge expired: @${b} didn't answer ${a} within ${secs(timeoutMs)} s. ${a}, try again with ${chatName("challenge")} @${b}`;
 }
@@ -104,7 +104,7 @@ export function chatExpiredText({
 export function chatQueueTurnText({
   a = "someone",
   b = "someone",
-  timeoutMs = 30000,
+  timeoutMs = 60000,
 }: { a?: string | undefined; b?: string | undefined; timeoutMs?: number | undefined } & ChatTextOptions = {}): string {
   return `@${b}, ${a}'s fight is up! Type ${chatName("accept")} to fight or ${chatName("decline")} to back out within ${secs(timeoutMs)} s.`;
 }
@@ -366,10 +366,10 @@ export function chatReplyText(o: {
     }
     if (action === "rematch") {
       const o = nameOf(state, other);
-      return `${me} wants a rematch with @${o}! @${o}, type ${n("rematch")} or ${n("accept")} to fight, or ${n("decline")} to back out within ${secs(state.config.challengeTimeoutMs || 30000)} s.`;
+      return `${me} wants a rematch with @${o}! @${o}, type ${n("rematch")} or ${n("accept")} to fight, or ${n("decline")} to back out within ${secs(state.config.challengeTimeoutMs || 60000)} s.`;
     }
     if (action === "challenge")
-      return `${me} challenges @${target}! @${target}, type ${n("accept")} to fight or ${n("decline")} to back out within ${secs(state.config.challengeTimeoutMs || 30000)} s.`;
+      return `${me} challenges @${target}! @${target}, type ${n("accept")} to fight or ${n("decline")} to back out within ${secs(state.config.challengeTimeoutMs || 60000)} s.`;
     if (reason === "challenge_declined") return `${me} backs out of the duel.`;
     if (reason === "duel_completed") {
       const w = state.players.find((p) => p.userId === actorId),

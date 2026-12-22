@@ -32,7 +32,7 @@ const config = {
   enabled: true,
   maxHp: 100,
   maxDuels: 5,
-  challengeTimeoutMs: 30000,
+  challengeTimeoutMs: 60000,
   inactivityMs: 45000,
   respawnMs: 3000,
   rematchDelayMs: 30000,
