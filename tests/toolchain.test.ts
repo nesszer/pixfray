@@ -13,10 +13,12 @@ interface Repo {
 }
 
 const RETIRED_PACKAGE = /^(?:oxfmt|oxlint|oxlint-tsgolint|prettier|eslint|eslint-.+|@typescript-eslint\/.+)$/;
-const RETIRED_COMMAND = /(?:^|[\s;&|("'`/])(oxfmt|oxlint|prettier|eslint|tsc)(?=$|[\s;&|)"'`@])/m;
-const BUN_TOOL = /\bbunx?\s+(?:--\S+\s+)*(fmt|lint|check)(?=$|\s)/;
+const RETIRED_COMMAND = /(?:^|[\s;&|("'`/])(oxfmt|oxlint|prettier|eslint|tsc)(?=$|[\s;&|)"'`@<>])/m;
+const BUN_TOOL = /\bbunx?\s+(?:--\S+\s+)*(fmt|lint|check)(?=$|[\s)"'`<>])/;
 const OTHER_CONFIG = /^(?:\.prettierrc|\.eslintrc|eslint\.config\.|prettier\.config\.)/;
 const CONFIGS = [".oxlintrc.json", ".oxfmtrc.json"];
+// Comments do not count: a # at the start of a line or after a space, outside quotes, runs to the end of the line.
+const COMMENT = /^((?:[^"'#\n]|"(?:\\.|[^"\\\n])*"|'[^'\n]*'|(?<!^)(?<![ \t])#)*)(?<=^|[ \t])#.*$/gm;
 
 function problems({ root, files }: Repo): string[] {
   const found: string[] = [];
@@ -44,8 +46,7 @@ function problems({ root, files }: Repo): string[] {
   let setups = 0;
   for (const [file, text] of Object.entries(files)) {
     if (file === "package.json") continue;
-    // Comments do not count: whole lines, then a trailing one with no quote in it.
-    const code = text.replace(/^\s*#.*$/gm, "").replace(/[ \t]#[^"'`\n]*$/gm, "");
+    const code = text.replace(COMMENT, "$1");
     commands.push([file, code]);
     for (const step of code.split(/^\s*- /m).filter((s) => s.includes("oven-sh/setup-bun@"))) {
       setups++;
@@ -59,11 +60,11 @@ function problems({ root, files }: Repo): string[] {
   for (const [where, text] of commands) {
     const retired = RETIRED_COMMAND.exec(text)?.[1];
     if (retired) found.push(`${where}: runs the retired command ${retired}`);
-    for (const part of text.split(/&&|\|\||[;|\n]/)) {
+    for (const part of text.split(/&&|\|\||[;&|\n]/)) {
       const tool = BUN_TOOL.exec(part)?.[1];
       if (!tool) continue;
-      if (!/\s--no-script(?=$|\s)/.test(part)) found.push(`${where}: bun ${tool} needs --no-script`);
-      const threads = Number(/\s--threads=(\d+)(?=$|\s)/.exec(part)?.[1]);
+      if (!/\s--no-script(?=$|[\s)"'`<>])/.test(part)) found.push(`${where}: bun ${tool} needs --no-script`);
+      const threads = Number(/\s--threads=(\d+)(?=$|[\s)"'`<>])/.exec(part)?.[1]);
       if (tool === "lint" && !(threads >= 1 && threads <= 4)) found.push(`${where}: bun lint needs --threads=1 to 4`);
     }
   }
@@ -139,4 +140,16 @@ test("comments and a newer pinned Bun are accepted", () => {
     ]),
   );
   assert.deepEqual(problems({ ...repo, files: newer }), []);
+});
+
+test("quoted, substituted and redirected commands are still read, and quoted comments are not", () => {
+  const hook = ".githooks/pre-push";
+  const plus = (line: string) =>
+    problems({ ...repo, files: { ...repo.files, [hook]: (repo.files[hook] ?? "") + line + "\n" } }).join("\n");
+  for (const line of ['run: "bun lint"', "run: 'bun fmt'", "out=$(bun check)", "bun lint>log"])
+    assert.match(plus(line), /needs --no-script/, line);
+  assert.match(plus("tsc>log"), /retired command tsc/);
+  assert.match(plus('echo "a #b" && tsc'), /retired command tsc/);
+  for (const line of ["set -e # don't run tsc here", 'bun run check # was "tsc"', "# isn't oxlint"])
+    assert.equal(plus(line), "", line);
 });
