@@ -219,6 +219,7 @@ export class ChannelRoom extends DurableObject<Env> {
     ]);
     const rolled = ensurePetSchema(sql);
     ensureSpriteSchema(sql);
+    addColumns(sql, "viewer_sprites", ["walk BLOB", "walk_ok INTEGER NOT NULL DEFAULT 0"]);
     // Each build slot's loadout is a builds row; the profile columns hold the active one. 0 = account age unknown.
     addColumns(sql, "profiles", [
       ...["recolor", "pet_color", "accessory", "trail", "win_effect", "taunt", "title"].map(str),

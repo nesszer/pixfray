@@ -313,16 +313,26 @@ test("owner route parsers: channels, restore, backups, settings, code PR and the
 });
 
 test("sprite parsers: uploads, redraws, reviews and the room's sprite routes", () => {
-  keeps(p.parseSpriteSubmit, [{ label: "Cat", image: "AAAA", ai: true }]);
+  keeps(p.parseSpriteSubmit, [
+    { label: "Cat", image: "AAAA", ai: true },
+    { label: "Cat", image: "AAAA", ai: false, walk: "BBBB" },
+  ]);
   accepts(p.parseSpriteSubmit, [
     [{}, { label: "", image: "", ai: false }, "validateSprite refuses the blanks"],
     [
       { label: "Cat", image: "AAAA", userId: "1" },
       { label: "Cat", image: "AAAA", ai: false },
     ],
+    [
+      { label: "Cat", image: "AAAA", walk: "BBBB" },
+      { label: "Cat", image: "AAAA", ai: false, walk: "BBBB" },
+    ],
   ]);
   refuses(p.parseSpriteSubmit, "invalid_label", [{ label: 5, image: "AAAA" }]);
-  refuses(p.parseSpriteSubmit, "invalid_image", [{ label: "Cat", image: {} }]);
+  refuses(p.parseSpriteSubmit, "invalid_image", [
+    { label: "Cat", image: {} },
+    { label: "Cat", image: "AAAA", walk: 5 },
+  ]);
   refuses(p.parseSpriteSubmit, "invalid_upload", [{ label: "Cat", ai: "yes" }]);
 
   keeps(p.parseRedraw, [{ image: "AAAA" }]);
@@ -339,9 +349,14 @@ test("sprite parsers: uploads, redraws, reviews and the room's sprite routes", (
     [upload, viewer],
     [{ label: "Cat" }, { ...viewer, image: "", userId: "", username: "" }],
     [{ ...upload, x: 1 }, viewer],
+    [
+      { ...upload, walk: "BBBB" },
+      { ...viewer, walk: "BBBB" },
+    ],
   ]);
   refuses(p.parseRoomSpriteSubmit, "invalid_upload", [{ ...upload, username: 5 }]);
   refuses(p.parseRoomSpriteSubmit, "invalid_label", [{ ...upload, label: true }]);
+  refuses(p.parseRoomSpriteSubmit, "invalid_image", [{ ...upload, walk: 5 }]);
 
   keeps(p.parseRoomSpriteAi, [{ userId: "u1", op: "take" }]);
   accepts(p.parseRoomSpriteAi, [

@@ -22,7 +22,7 @@ import { BackupWorkflow, startBackupFlow } from "./backup-workflow.ts";
 import { buildInfo } from "./build.ts";
 import { handleUploads } from "./uploads.ts";
 import { handlePets } from "./pets.ts";
-import { BODY_LIMIT as SPRITE_BODY_LIMIT, DEV_SPRITE_BOT, handleSprites, validateSprite } from "./sprites.ts";
+import { STILL_BODY_LIMIT as SPRITE_BODY_LIMIT, DEV_SPRITE_BOT, handleSprites, validateSprite } from "./sprites.ts";
 import {
   createReward,
   deleteReward,

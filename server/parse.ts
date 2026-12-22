@@ -350,13 +350,14 @@ export function parseRoomRestored(body: unknown): Parsed<{ revision: number }> {
 
 // ---------- Viewer sprites (server/sprites.ts); each refusal keeps the code the route used for that field ----------
 
-export type SpriteSubmit = { label: string; image: string; ai: boolean };
+export type SpriteSubmit = { label: string; image: string; ai: boolean; walk?: string };
 export function parseSpriteSubmit(body: JsonObject): Parsed<SpriteSubmit> {
-  const { label = "", image = "", ai } = body;
+  const { label = "", image = "", ai, walk } = body;
   if (typeof label !== "string") return bad("invalid_label");
   if (typeof image !== "string") return bad("invalid_image");
   if (!optBoolean(ai)) return bad("invalid_upload");
-  return ok({ label, image, ai: ai === true });
+  if (walk !== undefined && typeof walk !== "string") return bad("invalid_image");
+  return ok({ label, image, ai: ai === true, ...(walk !== undefined && { walk }) });
 }
 export function parseRedraw(body: JsonObject): Parsed<{ image: string }> {
   const { image = "" } = body;

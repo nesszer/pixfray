@@ -3221,6 +3221,135 @@ test("viewer sprites: send, mod approves, worn and in the catalog with its owner
     assert.equal((await send(userId, label, extra)).body.reason, reason, label);
 });
 
+test("sprite walks: refuses a 3-frame walk", async () => {
+  const r = room();
+  const sent = await r.post("/sprites", {
+    userId: "u1",
+    username: "alice",
+    displayName: "Alice",
+    label: "Walk",
+    image: b64(makePng(64, 96)),
+    walk: b64(makePng(384, 96)),
+  });
+  assert.equal(sent.status, 400);
+  assert.equal(sent.body.reason, "image_dimensions");
+  assert.equal(sent.body.error, "The walk frames don't match the sprite");
+  assert.equal(r.sql("SELECT COUNT(*) AS n FROM viewer_sprites")[0].n, 0, "nothing stored");
+  assert.equal(r.sql("SELECT COUNT(*) AS n FROM sprite_usage")[0].n, 0, "no send counted");
+});
+
+test("sprite walks: refuses a walk over 64 KB", async () => {
+  const r = room();
+  const still = makePng(64, 96),
+    base = makePng(512, 96),
+    cap = SPRITE_LIMITS.walkMaxBytes;
+  assert.equal(cap, 65_536);
+  const walk = makePng(512, 96, { extra: [["tEXt", Buffer.alloc(cap + 1 - base.length - 12)]] });
+  assert.equal(walk.length, cap + 1, "the PNG is valid and exactly one byte over the cap");
+  const sent = await r.post("/sprites", {
+    userId: "u1",
+    username: "alice",
+    displayName: "Alice",
+    label: "Walk",
+    image: b64(still),
+    walk: b64(walk),
+  });
+  assert.equal(sent.status, 413);
+  assert.equal(sent.body.reason, "image_too_large");
+  assert.equal(sent.body.error, "The image is larger than 64 KB");
+  assert.equal(r.sql("SELECT COUNT(*) AS n FROM viewer_sprites")[0].n, 0, "nothing stored");
+});
+
+test("sprite walks: refuses an animated still or walk", async () => {
+  const r = room();
+  const still = makePng(64, 96),
+    walk = makePng(512, 96),
+    chunks = ["acTL", "fcTL", "fdAT"] as const;
+  const send = (image: string, walkImage: string) =>
+    r.post("/sprites", {
+      userId: "u1",
+      username: "alice",
+      displayName: "Alice",
+      label: "Anim",
+      image,
+      walk: walkImage,
+    });
+  for (const chunk of chunks) {
+    const animated = makePng(64, 96, { extra: [[chunk, Buffer.alloc(chunk === "fcTL" ? 26 : 8)]] });
+    for (const sent of [
+      await send(b64(animated), b64(walk)),
+      await send(b64(still), b64(makePng(512, 96, { extra: [[chunk, Buffer.alloc(chunk === "fcTL" ? 26 : 8)]] }))),
+    ]) {
+      assert.equal(sent.status, 415, chunk);
+      assert.equal(sent.body.reason, "not_png", chunk);
+      assert.equal(sent.body.error, "Animated PNGs are not allowed", chunk);
+    }
+  }
+  assert.equal(r.sql("SELECT COUNT(*) AS n FROM viewer_sprites")[0].n, 0, "nothing stored");
+});
+
+test("sprite walks: a send with a walk stores it and reports hasWalk", async () => {
+  const r = room();
+  const walk = makePng(512, 96);
+  const sent = await r.post("/sprites", {
+    userId: "u1",
+    username: "alice",
+    displayName: "Alice",
+    label: "Walker",
+    image: b64(makePng(64, 96)),
+    walk: b64(walk),
+  });
+  assert.equal(sent.status, 201);
+  assert.equal(sent.body.pending.hasWalk, true);
+  assert.equal(sent.body.pending.walkOk, false);
+  const row = r.sql("SELECT walk, walk_ok FROM viewer_sprites")[0];
+  assert.deepEqual(Buffer.from(row.walk), walk);
+  assert.equal(row.walk_ok, 0);
+  const mine = (await r.call("/sprites/mine?userId=u1")).body;
+  assert.equal(mine.pending.hasWalk, true);
+  assert.equal(mine.pending.walkOk, false);
+  const listed = (await r.call("/sprites/list")).body;
+  assert.equal(listed.pending[0].hasWalk, true);
+  assert.equal(listed.pending[0].walkOk, false);
+});
+
+test("sprite walks: a send without walk has hasWalk false", async () => {
+  const r = room();
+  const sent = await r.post("/sprites", {
+    userId: "u1",
+    username: "alice",
+    displayName: "Alice",
+    label: "Still",
+    image: b64(makePng(64, 96)),
+  });
+  assert.equal(sent.status, 201);
+  assert.equal(sent.body.pending.hasWalk, false);
+  assert.equal(sent.body.pending.walkOk, false);
+  const row = r.sql("SELECT walk, walk_ok FROM viewer_sprites")[0];
+  assert.equal(row.walk, null);
+  assert.equal(row.walk_ok, 0);
+});
+
+test("an existing viewer_sprites table gains the two columns", () => {
+  const ctx = fakeCtx();
+  ctx.storage.sql.exec(
+    "CREATE TABLE viewer_sprites (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, username TEXT NOT NULL, display_name TEXT NOT NULL, label TEXT NOT NULL, status TEXT NOT NULL, png BLOB NOT NULL, bytes INTEGER NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL, ai INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, reviewed_by TEXT NOT NULL DEFAULT '', reviewed_at INTEGER NOT NULL DEFAULT 0)",
+  );
+  ctx.storage.sql.exec(
+    "INSERT INTO viewer_sprites (id, user_id, username, display_name, label, status, png, bytes, width, height, ai, created_at) VALUES ('v-old-aaaaaa', 'u1', 'alice', 'Alice', 'Old', 'pending', X'', 0, 64, 96, 0, 1)",
+  );
+  new ChannelRoom(ctx, asEnv({ INTERNAL_SECRET: SECRET }));
+  const cols = ctx.storage.sql
+    .exec("PRAGMA table_info(viewer_sprites)")
+    .toArray()
+    .map((c) => c.name);
+  assert.ok(cols.includes("walk"), "walk column added");
+  assert.ok(cols.includes("walk_ok"), "walk_ok column added");
+  const row = ctx.storage.sql.exec("SELECT walk, walk_ok FROM viewer_sprites WHERE id = 'v-old-aaaaaa'").toArray()[0];
+  assert.equal(row.walk, null);
+  assert.equal(row.walk_ok, 0);
+});
+
 test("dev-sprite (test site): a bot's sprite is checked, approved, worn and in the catalog; DELETE removes it; bots only", async () => {
   const off = room();
   const bot = { userId: "testbot:a", username: "testbot_a", displayName: "testbot_a" };

@@ -46,6 +46,7 @@ export type SpriteUpload = {
   width: number;
   height: number;
   ai: boolean;
+  walk?: Uint8Array<ArrayBuffer>;
 };
 /** A checked redraw input (validateRedrawImage). */
 export type RedrawImage = { bytes: Uint8Array<ArrayBuffer>; type: "image/jpeg" | "image/png" };
@@ -68,9 +69,15 @@ type SpriteDbRow = {
   createdAt: number;
   reviewedBy: string;
   reviewedAt: number;
+  hasWalk: number;
+  walkOk: number;
 };
-/** A sprite as the room answers it (and passes to hooks.approved): ai as a boolean. */
-export type SpriteRow = Omit<SpriteDbRow, "ai"> & { ai: boolean };
+/** A sprite as the room answers it (and passes to hooks.approved): ai, hasWalk and walkOk as booleans. */
+export type SpriteRow = Omit<SpriteDbRow, "ai" | "hasWalk" | "walkOk"> & {
+  ai: boolean;
+  hasWalk: boolean;
+  walkOk: boolean;
+};
 /** channel.ts callbacks: approved puts the sprite on the fighter, removed takes it off. */
 export type SpriteHooks = {
   /** true when the sprite is now on the uploader's saved fighter (a viewer with no saved fighter has none). */
@@ -84,6 +91,7 @@ export const SPRITE_ID = /^v-[a-z0-9-]{1,48}$/;
 export const SPRITE_LIMITS = Object.freeze({
   maxSide: 128,
   maxBytes: 65_536,
+  walkMaxBytes: 65_536,
   maxLabel: 24,
   maxPending: 40, // waiting sprites per channel
   maxLive: 300, // approved sprites per channel (each one is a catalog entry the overlay loads)
@@ -93,13 +101,19 @@ export const SPRITE_LIMITS = Object.freeze({
   aiMaxSide: 511,
   aiMaxBytes: 786_432,
 });
+export const WALK_FRAMES = 4,
+  WALK_PAD = 64,
+  WALK_SUFFIX = "_walk";
 export const AI_MODEL = "@cf/black-forest-labs/flux-2-klein-4b";
 export const AI_PROMPT =
   "Redraw the main subject of image 0 as a single full-body 16-bit pixel art game character sprite, " +
   "facing right, standing, chunky pixels, bold dark outline, limited color palette, centered, plain flat white background, " +
   "no text, no shadow, no scenery.";
-/** A sprite submission's body limit: the base64 of a 64 KB PNG plus the other fields. */
-export const BODY_LIMIT = Math.ceil(SPRITE_LIMITS.maxBytes / 3) * 4 + 2_000;
+/** A still-only sprite submission's body limit: the base64 of a 64 KB PNG plus the other fields. */
+export const STILL_BODY_LIMIT = Math.ceil(SPRITE_LIMITS.maxBytes / 3) * 4 + 2_000;
+/** A sprite submission's body limit: the base64 of a 64 KB PNG and a 64 KB walk PNG plus the other fields. */
+export const BODY_LIMIT =
+  (Math.ceil(SPRITE_LIMITS.maxBytes / 3) + Math.ceil(SPRITE_LIMITS.walkMaxBytes / 3)) * 4 + 2_000;
 /**
  * Test site only (POST /api/devtools/:channel/sprite): the devtools bot fighters that may own a seeded sprite, logins
  * testbot_a to testbot_d with ids testbot:a to testbot:d (scripts/devtools.ts). Twitch ids are numeric, so no real
@@ -119,10 +133,27 @@ function decodeB64(value: unknown, maxBytes: number): OrRefusal<{ bytes: Uint8Ar
   const error = `The image is larger than ${Math.round(maxBytes / 1024)} KB`;
   if (b64.length > Math.ceil(maxBytes / 3) * 4) return { status: 413, reason: "image_too_large", error };
   try {
-    return { bytes: fromBase64(b64) };
+    const bytes = fromBase64(b64);
+    if (bytes.byteLength > maxBytes) return { status: 413, reason: "image_too_large", error };
+    return { bytes };
   } catch {
     return { status: 400, reason: "invalid_image", error: "The image is not valid base64" };
   }
+}
+
+/** True when the PNG carries APNG animation chunks (acTL, fcTL or fdAT). */
+export function isAnimatedPng(bytes: Uint8Array): boolean {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let at = 8;
+  while (at + 12 <= bytes.length) {
+    const len = view.getUint32(at);
+    // at + 12 <= bytes.length, so the four type bytes are inside bytes
+    const name = String.fromCharCode(bytes[at + 4]!, bytes[at + 5]!, bytes[at + 6]!, bytes[at + 7]!);
+    if (name === "acTL" || name === "fcTL" || name === "fdAT") return true;
+    if (name === "IEND" || len > bytes.length - at - 12) return false;
+    at += 12 + len;
+  }
+  return false;
 }
 
 // Submit body (label and image already strings, parseSpriteSubmit) -> { label, bytes, width, height, ai } or
@@ -150,10 +181,34 @@ export function validateSprite(
     // readPng throws only UploadError (an Error)
     return { status: 415, reason: "not_png", error: (error as Error).message };
   }
+  if (isAnimatedPng(image.bytes)) return { status: 415, reason: "not_png", error: "Animated PNGs are not allowed" };
   const { maxSide } = SPRITE_LIMITS;
   const error = `Sprites are at most ${maxSide}x${maxSide} pixels`;
   if (size.width > maxSide || size.height > maxSide) return { status: 400, reason: "image_dimensions", error };
-  return { label, bytes: image.bytes, width: size.width, height: size.height, ai: body.ai === true };
+  let walk: Uint8Array<ArrayBuffer> | undefined;
+  if (body.walk !== undefined) {
+    const decoded = decodeB64(body.walk, SPRITE_LIMITS.walkMaxBytes);
+    if (decoded.reason) return decoded;
+    let walkSize: PngSize;
+    try {
+      walkSize = readPng(decoded.bytes);
+    } catch (e) {
+      // readPng throws only UploadError (an Error)
+      return { status: 415, reason: "not_png", error: (e as Error).message };
+    }
+    if (isAnimatedPng(decoded.bytes)) return { status: 415, reason: "not_png", error: "Animated PNGs are not allowed" };
+    if (walkSize.width !== WALK_FRAMES * (size.width + WALK_PAD) || walkSize.height !== size.height)
+      return { status: 400, reason: "image_dimensions", error: "The walk frames don't match the sprite" };
+    walk = decoded.bytes;
+  }
+  return {
+    label,
+    bytes: image.bytes,
+    width: size.width,
+    height: size.height,
+    ai: body.ai === true,
+    ...(walk && { walk }),
+  };
 }
 
 // The message for a parseSpriteSubmit refusal, the same one validateSprite gives for that field.
@@ -230,7 +285,13 @@ export async function handleSprites(request: Request, env: Env, c: SpritesContex
       if (!input.ok) return fail(400, input.error, submitError(input.error));
       const checked = validateSprite(input.value);
       if (checked.reason) return fail(checked.status, checked.reason, checked.error);
-      return post("/sprites", { ...who, label: checked.label, image: input.value.image, ai: checked.ai });
+      return post("/sprites", {
+        ...who,
+        label: checked.label,
+        image: input.value.image,
+        ai: checked.ai,
+        ...(input.value.walk !== undefined && { walk: input.value.walk }),
+      });
     }
     if (request.method === "POST" && c.id === "redraw") return redraw(request, env, c, post);
     return json({ error: "Method not allowed" }, 405);
@@ -345,8 +406,9 @@ const catalogEntry = (channel: string) => (r: CatalogRow) => ({
 
 const PNG_OF = "SELECT png FROM viewer_sprites WHERE ";
 const ROW =
-  "id, user_id AS userId, username, display_name AS displayName, label, status, bytes, width, height, ai, created_at AS createdAt, reviewed_by AS reviewedBy, reviewed_at AS reviewedAt";
-const shape = (r: SpriteDbRow): SpriteRow => r && { ...r, ai: Boolean(r.ai) };
+  "id, user_id AS userId, username, display_name AS displayName, label, status, bytes, width, height, ai, created_at AS createdAt, reviewed_by AS reviewedBy, reviewed_at AS reviewedAt, walk IS NOT NULL AS hasWalk, walk_ok AS walkOk";
+const shape = (r: SpriteDbRow): SpriteRow =>
+  r && { ...r, ai: Boolean(r.ai), hasWalk: Boolean(r.hasWalk), walkOk: Boolean(r.walkOk) };
 /** The first row of a query, or undefined. */
 const first = <T extends Record<string, SqlStorageValue>>(sql: SqlStorage, query: string, ...args: SqlStorageValue[]) =>
   sql.exec<T>(query, ...args).toArray()[0];
@@ -430,7 +492,7 @@ type SpriteOwner = { userId: string; username: string; displayName: string };
 // A checked sprite as a waiting row (the viewer's send, and the test site's seed before it approves it).
 function insertPending(sql: SqlStorage, id: string, who: SpriteOwner, sprite: SpriteUpload, now: number): void {
   sql.exec(
-    "INSERT INTO viewer_sprites (id, user_id, username, display_name, label, status, png, bytes, width, height, ai, created_at) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO viewer_sprites (id, user_id, username, display_name, label, status, png, bytes, width, height, ai, created_at, walk) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?)",
     id,
     who.userId,
     who.username,
@@ -442,6 +504,7 @@ function insertPending(sql: SqlStorage, id: string, who: SpriteOwner, sprite: Sp
     sprite.height,
     sprite.ai ? 1 : 0,
     now,
+    sprite.walk ?? null,
   );
 }
 

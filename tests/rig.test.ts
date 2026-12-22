@@ -4,6 +4,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { FRAMES, PAD, rig, type RigJoint, type RigPose } from "../src/rig.ts";
 import { outline, type Img, type SpriteArt } from "../src/spritify.ts";
+import { SPRITE_LIMITS, WALK_FRAMES, WALK_PAD } from "../server/sprites.ts";
+
+test("sprite walk limits match the rig frame count and padding", () => {
+  assert.equal(WALK_FRAMES, FRAMES);
+  assert.equal(WALK_PAD, PAD * 4);
+  assert.equal(SPRITE_LIMITS.walkMaxBytes, 65_536);
+});
 
 type SetCell = (x: number, y: number, c: number) => void;
 type JointSpec = [x: number, y: number, z?: number];
