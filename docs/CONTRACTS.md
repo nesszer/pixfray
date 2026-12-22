@@ -78,7 +78,7 @@ Pages (server/worker.ts `page()`): `/` is the intro (intro/index.html); `/?chann
 `/play/` is the channel picker (`/play/?channel=x` moves to `/?channel=x`, `/play` to `/play/`); `/changelog/` is the release notes
 (changelog/index.html, static, game changes only; its subtitle names `package.json` `version`, and each release on it has
 a `CHANGELOG.md` heading with the same date, whose newest equals `package.json`, checked by tests/changelog.test.ts);
-`/privacy/` is the plain-language privacy page (privacy/index.html, static; `%SITE_OWNER%` names the owner from site.config.js).
+`/privacy/` is the plain-language privacy page (privacy/index.html, static; `%SITE_OWNER%` names the owner from site.config.js). It also says the first tap on the fighter page's sprite maker downloads the cutout model from Google's storage.googleapis.com, which sees the viewer's IP address, and that viewers who never tap download nothing from it.
 `/intro/` moves to `/` (301).
 `/admin/` without `?channel=` sends a signed-in streamer whose own channel is set up (on or turned off) and who can manage
 it to `/admin/?channel=<their login>` (302); anyone else
@@ -545,7 +545,26 @@ Viewer sprites (server/sprites.ts):
   touching the top or side edge and the matching patches cut off beside the head, is dropped unless that would take more
   than 35% of the subject), then the page crops it to 56 px tall with
   at most 14 Oklab colors, adds a shaded outline and doubles the pixels. The subject finder's score on the picture
-  set in `tests/fixtures/cutout/` is pinned by `tests/cutout-score.test.ts` (docs/DEVELOPMENT.md "Cutout score set"). An optional AI redraw goes
+  set in `tests/fixtures/cutout/` is pinned by `tests/cutout-score.test.ts` (docs/DEVELOPMENT.md "Cutout score set").
+  Tap-to-select: once a picture is loaded, the page shows it on a canvas ("Tap what should become your fighter")
+  and a tap (or **Pick the subject**, which taps the picture's center) marks the point and sends the picture and
+  point to a module Web Worker (`src/tap-worker.ts`). The worker loads MediaPipe's Interactive Segmenter
+  (`@mediapipe/tasks-vision` 0.10.35, MagicTouch model from storage.googleapis.com, Apache-2.0) only at the first
+  tap, runs it with the GPU delegate when WebGL is available and the CPU otherwise, and returns its subject
+  confidence per pixel. The page cuts the sprite with that raw mask (`removeBackground(img, tap)` / `spritify({tap})`
+  keep pixels with confidence >= `TAP_CUT` (0.5) and drop the rest; the earlier graph-cut hint was removed because
+  the raw mask scored higher: subject mean IoU 0.934 against 0.922, tests/fixtures/cutout/tap-scores.json).
+  A second tap replaces the first; **Clear tap**, a new file, unticking **Remove the background**, or an AI redraw
+  returns to the automatic cutout. Taps while the first load is still running share one load, and a failed load lets a
+  later tap retry. If the worker, wasm or model fails, or the first answer does not come within 30 seconds, the page
+  says "The tap tool could not load. Your picture uses the automatic cutout." and rebuilds automatically; later taps
+  after a successful load have no timeout. A viewer who never taps downloads none of the
+  tap tool: its worker chunk and wasm files are built under `/assets/build/` (`vite.config.ts` copies
+  `vision_wasm_module_internal.js` and `.wasm` from node_modules) and only requested by the worker; the wasm binary
+  and model are about 9 MB over the wire. The worker's own Content-Security-Policy (`WORKER_CSP` in
+  server/security.ts, repeated for `/assets/build/*` in public/_headers) allows `'wasm-unsafe-eval'` in script-src
+  and `https://storage.googleapis.com` (plus `blob:` for the model bytes) in connect-src; pages keep `PAGE_CSP`
+  without either. `SpriteJob.tap` carries the mask to the sprite worker. An optional AI redraw goes
   through `/api/sprite/:channel/redraw` first. The steps run in a Web Worker (src/sprite-worker.ts), so the page
   stays responsive while a picture is turned into a sprite; only the latest build is shown. A mod approves it on `/admin/` (Characters tab).
 - Ids match `^v-[a-z0-9-]{1,48}$`; each approval makes a new id, so the overlay refetches the catalog. `url` is

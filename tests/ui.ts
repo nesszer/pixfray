@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { enforceCsp } from "./csp-helper.ts";
 import { makePng } from "./upload-helpers.ts";
 import type { Loose } from "./fakes.ts";
+import { MODEL_URL } from "../src/tap-files.ts";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 const base = process.env.MINI_BASE_URL || "http://127.0.0.1:5173";
@@ -104,6 +105,167 @@ const noItems = Object.fromEntries(
 // A 48x64 sprite: one solid block of this color on a transparent sheet.
 const spritePng = (rgba: number[]) =>
   makePng(48, 64, { pixel: (x, y) => (x > 8 && x < 40 && y > 4 ? rgba : [0, 0, 0, 0]) });
+// Tap-to-select in the sprite maker (src/sprite-maker.ts, src/tap-worker.ts). Before the first tap no file of the tap
+// tool loads. "works": the model (from the score script's local cache when it has one, else Google's bucket) cuts
+// out the tapped ball, a second tap replaces the first, and clearing the tap brings back the automatic cutout; the
+// page's long tasks during the taps are logged and capped. "fails": the model download fails, and the page says so
+// and keeps the automatic cutout.
+const TAP_FILES = /mediapipe|tasks-vision|tap-worker|\.wasm|\.tflite/;
+const MODEL_CACHE = fileURLToPath(new URL("../.asset-src/mediapipe/magic_touch.tflite", import.meta.url));
+const LONG_TASK_MAX = 200;
+async function tapToSelect(page: Page, seen: string[], mode: "works" | "fails") {
+  assert.deepEqual(
+    seen.filter((u) => TAP_FILES.test(u)),
+    [],
+    "no tap tool file loads before the first tap",
+  );
+  await visibleIs(page, "#sprite-pick", true, "the tap picture shows once a picture is loaded");
+  await hidden(page, "#sprite-untap");
+  let modelMode: "works" | "fails" | "hang" = mode,
+    modelHits = 0,
+    releaseModel = () => {},
+    hangStarted = () => {};
+  const modelGate = new Promise<void>((r) => {
+    releaseModel = r;
+  });
+  await page.context().route(MODEL_URL, async (r) => {
+    modelHits++;
+    if (modelMode === "fails") return r.fulfill({ status: 503, body: "" });
+    if (modelMode === "hang") {
+      hangStarted();
+      await new Promise<void>(() => {});
+      return;
+    }
+    if (modelMode === "works") await modelGate;
+    return fs.existsSync(MODEL_CACHE)
+      ? r.fulfill({
+          status: 200,
+          contentType: "application/octet-stream",
+          headers: { "access-control-allow-origin": "*" },
+          body: fs.readFileSync(MODEL_CACHE),
+        })
+      : r.continue();
+  });
+  // a big blue ball on the left and a small red one on the right
+  const W = 320,
+    H = 160,
+    balls = makePng(W, H, {
+      pixel: (x, y) =>
+        (x - 100) ** 2 + (y - 80) ** 2 < 55 ** 2
+          ? [40, 60, 220, 255]
+          : (x - 250) ** 2 + (y - 80) ** 2 < 35 ** 2
+            ? [220, 30, 30, 255]
+            : [250, 250, 248, 255],
+    });
+  await page.locator("#sprite-file").setInputFiles({ name: "two_balls.png", mimeType: "image/png", buffer: balls });
+  await page.waitForSelector("#sprite-send:enabled");
+  // the sprite preview's pixels, and how many of them are red and blue
+  const sprite = () =>
+    page.locator("#sprite-canvas").evaluate((c: HTMLCanvasElement) => {
+      const d = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data; // a 2d canvas, so the context exists
+      let red = 0,
+        blue = 0;
+      for (let i = 0; i < d.length; i += 4)
+        if (d[i + 3]) {
+          if (d[i]! > d[i + 2]! + 60) red++; // in range: i + 2 is inside the pixel
+          if (d[i + 2]! > d[i]! + 60) blue++; // in range: as above
+        }
+      return { red, blue, key: Array.from(d).join(",") };
+    });
+  const auto = await sprite();
+  assert.ok(auto.red + auto.blue > 500, "the automatic cutout shows a sprite");
+  const at = async (fx: number, fy: number) => {
+    const b = await box(page, "#sprite-source");
+    await page.locator("#sprite-source").click({ position: { x: b.width * fx, y: b.height * fy } });
+  };
+  if (mode === "fails") {
+    await page.locator("#sprite-tap").click(); // the keyboard path: the middle of the picture
+    await waitText(page, "#sprite-status", /^The tap tool could not load\. Your picture uses the automatic cutout\./);
+    await page.waitForSelector("#sprite-send:enabled");
+    assert.equal((await sprite()).key, auto.key, "the sprite is the automatic cutout again");
+    await hidden(page, "#sprite-untap");
+    assert.ok(
+      seen.some((u) => u.endsWith(".wasm") || u.includes("tap-worker")),
+      "the tap loaded the tool",
+    );
+    // a hanging load gives up after 30 s with the same message and fallback
+    modelMode = "hang";
+    const hung = new Promise<void>((r) => {
+      hangStarted = r;
+    });
+    await page.clock.install();
+    await page.locator("#sprite-tap").click();
+    await waitText(page, "#sprite-status", /^Loading the tap tool/);
+    await hung;
+    // tapping again while it hangs doesn't start the 30 s over
+    await page.clock.fastForward(20000);
+    await page.locator("#sprite-tap").click();
+    await waitText(page, "#sprite-status", /^Loading the tap tool/);
+    await page.clock.fastForward(10000);
+    await page.clock.resume();
+    await waitText(page, "#sprite-status", /^The tap tool could not load\. Your picture uses the automatic cutout\./, {
+      timeout: 5000, // well under the 20 s a restarted wait would still have left
+    });
+    await page.waitForSelector("#sprite-send:enabled");
+    assert.equal((await sprite()).key, auto.key, "the sprite is the automatic cutout again");
+    await hidden(page, "#sprite-untap");
+    assert.ok(modelHits >= 2, "the timed-out tap requested the model");
+    return;
+  }
+  await page.evaluate(() => {
+    // the page's own list of long tasks, read back below
+    const w = window as unknown as { longTasks: number[] };
+    w.longTasks = [];
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) w.longTasks.push(Math.round(e.duration));
+    }).observe({ type: "longtask" });
+  });
+  const longTasks = () => page.evaluate(() => (window as unknown as { longTasks: number[] }).longTasks.splice(0));
+  const tapped = async (fx: number, fy: number) => {
+    const t0 = Date.now();
+    await at(fx, fy);
+    await page.waitForSelector("#sprite-send:disabled", { timeout: 5000 }).catch(() => {});
+    await waitText(page, "#sprite-status", /^Cut out what you tapped/, { timeout: 60000 });
+    await page.waitForSelector("#sprite-send:enabled");
+    return Date.now() - t0;
+  };
+  const firstMs = await (async () => {
+      const t0 = Date.now();
+      await at(250 / W, 80 / H); // starts the first load, held at the model download
+      await at(250 / W, 80 / H); // a second tap while the first load is still running
+      releaseModel();
+      await page.waitForSelector("#sprite-send:disabled", { timeout: 5000 }).catch(() => {});
+      await waitText(page, "#sprite-status", /^Cut out what you tapped/, { timeout: 60000 });
+      await page.waitForSelector("#sprite-send:enabled");
+      return Date.now() - t0;
+    })(),
+    first = await sprite(),
+    firstLong = await longTasks();
+  assert.equal(modelHits, 1, "taps during the first load share one model download");
+  assert.ok(
+    first.red > 200 && first.blue === 0,
+    `the tap on the red ball cuts out the red ball: ${JSON.stringify({ red: first.red, blue: first.blue })}`,
+  );
+  assert.notEqual(first.key, auto.key, "the sprite changed");
+  assert.ok(
+    seen.some((u) => u.endsWith(".wasm")),
+    "the first tap loaded the wasm runtime",
+  );
+  await visibleIs(page, "#sprite-untap", true);
+  const secondMs = await tapped(100 / W, 80 / H),
+    second = await sprite(),
+    secondLong = await longTasks();
+  assert.ok(second.blue > 200 && second.red === 0, "a second tap, on the blue ball, replaces the first");
+  console.log(
+    `tap-to-select: first tap ${firstMs} ms, second ${secondMs} ms; long tasks ${JSON.stringify(firstLong)} / ${JSON.stringify(secondLong)}`,
+  );
+  for (const ms of [...firstLong, ...secondLong])
+    assert.ok(ms <= LONG_TASK_MAX, `a ${ms} ms long task on the page during a tap`);
+  await page.locator("#sprite-untap").click();
+  await page.waitForSelector("#sprite-send:enabled");
+  await hidden(page, "#sprite-untap");
+  assert.equal((await sprite()).key, auto.key, "clearing the tap brings back the automatic cutout");
+}
 async function noOverflow(page: Page, label: string) {
   const { sw, cw, wide } = await page.evaluate(() => ({
     sw: document.documentElement.scrollWidth,
@@ -814,6 +976,9 @@ try {
         }
         return json(r, status());
       });
+      // every request of the page and its workers, for the tap tool's "nothing before the first tap" check
+      const seen: string[] = [];
+      page.context().on("request", (r) => void seen.push(r.url()));
       await visit(page, "/?channel=nesszerra", "#sprite-maker:not([hidden])");
       await countIs(page, "#char-v-mine-aaaaaa", 1, "the viewer's own sprite is in their list");
       await countIs(page, "#char-v-other-bbbbbb", 0, "another viewer's sprite is not");
@@ -833,6 +998,7 @@ try {
           return n;
         });
       assert.ok((await painted()) > 1000, "the preview shows the sprite");
+      await tapToSelect(page, seen, s.name === "1280" ? "works" : "fails");
       await page.locator("#sprite-ai").click();
       await waitText(page, "#sprite-status", /^Redrawn/);
       await visibleIs(page, "#sprite-plain", true);
@@ -1873,9 +2039,13 @@ try {
     });
   await allPages();
   // a browser without WebGL2 gets the text-only page and this one deliberate error
-  // (in dev, Vite's client also logs when it can't forward that error to the server)
+  // (in dev, Vite's client also logs when it can't forward that error to the server, and the worker's dev HMR client
+  // logs a failed websocket connection when the test serves the worker with its CSP header)
   assert.deepEqual(
-    errors.filter((e) => !/WebGL2 is not available|Failed to send error to Vite server/.test(e)),
+    errors.filter(
+      (e) =>
+        !/WebGL2 is not available|Failed to send error to Vite server|\[vite\] failed to connect to websocket/.test(e),
+    ),
     [],
   );
   console.log(

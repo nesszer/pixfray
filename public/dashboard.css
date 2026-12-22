@@ -5016,6 +5016,28 @@ img.sprite-thumb {
 .sprite-preview p {
   margin: var(--space-1) 0 0;
 }
+/* tap-to-select: the viewer's picture, tapped on the subject (src/sprite-maker.ts draws it and the tap mark) */
+.sprite-pick {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+}
+.sprite-pick p {
+  margin: 0;
+}
+.sprite-pick canvas {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  cursor: crosshair;
+  touch-action: manipulation;
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.sprite-pick canvas[aria-busy="true"] {
+  cursor: progress;
+}
 .sprite-current {
   display: flex;
   flex-wrap: wrap;

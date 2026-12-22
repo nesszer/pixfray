@@ -1,0 +1,272 @@
+{
+  "model": {
+    "url": "https://storage.googleapis.com/mediapipe-models/interactive_segmenter/magic_touch/float32/1/magic_touch.tflite",
+    "bytes": 6227884,
+    "sha256": "e24338a717c1b7ad8d159666677ef400babb7f33b8ad60c4d96db4ecf694cd25"
+  },
+  "runtime": "@mediapipe/tasks-vision 0.10.35",
+  "delegate": "GPU",
+  "ships": {
+    "mask": "raw",
+    "cut": 0.5
+  },
+  "load_ms": 430,
+  "summary": {
+    "subject": {
+      "baseline": 0.452,
+      "raw": 0.934
+    },
+    "all": {
+      "baseline": 0.453,
+      "raw": 0.862
+    },
+    "groups": {
+      "bust": {
+        "baseline": 0.699,
+        "raw": 0.988
+      },
+      "full-body": {
+        "baseline": 0.255,
+        "raw": 0.967
+      },
+      "pet": {
+        "baseline": 0.199,
+        "raw": 0.944
+      },
+      "drawing": {
+        "baseline": 0.394,
+        "raw": 0.888
+      },
+      "landscape": {
+        "baseline": 0.463,
+        "raw": 0.463
+      },
+      "flat": {
+        "baseline": 0.672,
+        "raw": 0.904
+      }
+    }
+  },
+  "per_picture": [
+    {
+      "name": "bust-einstein-brick",
+      "group": "bust",
+      "tap": [87, 121],
+      "baseline": 0.696,
+      "raw": 0.973,
+      "segment_ms": 575,
+      "read_ms": 15,
+      "again_ms": 5
+    },
+    {
+      "name": "bust-judge-kitchen",
+      "group": "bust",
+      "tap": [133, 139],
+      "baseline": 0.869,
+      "raw": 0.996,
+      "segment_ms": 11,
+      "read_ms": 16,
+      "again_ms": 4
+    },
+    {
+      "name": "bust-uniform-street",
+      "group": "bust",
+      "tap": [96, 208],
+      "baseline": 0.357,
+      "raw": 0.993,
+      "segment_ms": 10,
+      "read_ms": 15,
+      "again_ms": 4
+    },
+    {
+      "name": "bust-sailor-beeches",
+      "group": "bust",
+      "tap": [95, 213],
+      "baseline": 0.873,
+      "raw": 0.99,
+      "segment_ms": 3,
+      "read_ms": 15,
+      "again_ms": 3
+    },
+    {
+      "name": "full-sailor-park",
+      "group": "full-body",
+      "tap": [96, 124],
+      "baseline": 0.293,
+      "raw": 0.987,
+      "segment_ms": 3,
+      "read_ms": 25,
+      "again_ms": 3
+    },
+    {
+      "name": "full-sailor-sand",
+      "group": "full-body",
+      "tap": [78, 116],
+      "baseline": 0.231,
+      "raw": 0.984,
+      "segment_ms": 3,
+      "read_ms": 17,
+      "again_ms": 3
+    },
+    {
+      "name": "full-sailor-back-beeches",
+      "group": "full-body",
+      "tap": [115, 125],
+      "baseline": 0.365,
+      "raw": 0.92,
+      "segment_ms": 3,
+      "read_ms": 34,
+      "again_ms": 3
+    },
+    {
+      "name": "full-sailor-side-yellow-brick",
+      "group": "full-body",
+      "tap": [94, 100],
+      "baseline": 0.131,
+      "raw": 0.975,
+      "segment_ms": 4,
+      "read_ms": 21,
+      "again_ms": 18
+    },
+    {
+      "name": "pet-terrier-kitchen",
+      "group": "pet",
+      "tap": [135, 150],
+      "baseline": 0.621,
+      "raw": 0.993,
+      "segment_ms": 11,
+      "read_ms": 17,
+      "again_ms": 3
+    },
+    {
+      "name": "pet-cat-plaster",
+      "group": "pet",
+      "tap": [91, 160],
+      "baseline": 0.076,
+      "raw": 0.904,
+      "segment_ms": 8,
+      "read_ms": 26,
+      "again_ms": 3
+    },
+    {
+      "name": "pet-chameleon-beeches",
+      "group": "pet",
+      "tap": [97, 127],
+      "baseline": 0.099,
+      "raw": 0.93,
+      "segment_ms": 9,
+      "read_ms": 17,
+      "again_ms": 3
+    },
+    {
+      "name": "pet-vulture-desert",
+      "group": "pet",
+      "tap": [125, 83],
+      "baseline": 0,
+      "raw": 0.948,
+      "segment_ms": 3,
+      "read_ms": 17,
+      "again_ms": 3
+    },
+    {
+      "name": "drawing-anime-brick",
+      "group": "drawing",
+      "tap": [82, 104],
+      "baseline": 0.408,
+      "raw": 0.953,
+      "segment_ms": 8,
+      "read_ms": 12,
+      "again_ms": 3
+    },
+    {
+      "name": "drawing-singer-park",
+      "group": "drawing",
+      "tap": [85, 67],
+      "baseline": 0.426,
+      "raw": 0.922,
+      "segment_ms": 15,
+      "read_ms": 18,
+      "again_ms": 3
+    },
+    {
+      "name": "drawing-collie-street",
+      "group": "drawing",
+      "tap": [103, 64],
+      "baseline": 0.194,
+      "raw": 0.67,
+      "segment_ms": 8,
+      "read_ms": 13,
+      "again_ms": 15
+    },
+    {
+      "name": "drawing-pixel-ogre-sand",
+      "group": "drawing",
+      "tap": [130, 136],
+      "baseline": 0.2,
+      "raw": 0.956,
+      "segment_ms": 15,
+      "read_ms": 15,
+      "again_ms": 3
+    },
+    {
+      "name": "drawing-toon-kitchen",
+      "group": "drawing",
+      "tap": [98, 102],
+      "baseline": 0.74,
+      "raw": 0.94,
+      "segment_ms": 11,
+      "read_ms": 15,
+      "again_ms": 3
+    },
+    {
+      "name": "flat-sailor-white",
+      "group": "flat",
+      "tap": [95, 118],
+      "baseline": 0.962,
+      "raw": 0.963,
+      "segment_ms": 14,
+      "read_ms": 19,
+      "again_ms": 2
+    },
+    {
+      "name": "flat-collie-white",
+      "group": "flat",
+      "tap": [93, 122],
+      "baseline": 0.272,
+      "raw": 0.678,
+      "segment_ms": 2,
+      "read_ms": 19,
+      "again_ms": 2
+    },
+    {
+      "name": "flat-books-grey",
+      "group": "flat",
+      "tap": [108, 188],
+      "baseline": 0.937,
+      "raw": 0.937,
+      "segment_ms": 14,
+      "read_ms": 18,
+      "again_ms": 2
+    },
+    {
+      "name": "flat-schoolgirl-blue",
+      "group": "flat",
+      "tap": [78, 171],
+      "baseline": 0.342,
+      "raw": 0.982,
+      "segment_ms": 2,
+      "read_ms": 27,
+      "again_ms": 2
+    },
+    {
+      "name": "flat-pixel-archer-teal",
+      "group": "flat",
+      "tap": [118, 126],
+      "baseline": 0.846,
+      "raw": 0.961,
+      "segment_ms": 8,
+      "read_ms": 15,
+      "again_ms": 2
+    }
+  ]
+}

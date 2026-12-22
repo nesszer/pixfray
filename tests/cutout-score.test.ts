@@ -4,8 +4,12 @@
 // (tsconfig.node-dom.json).
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { subjectMask } from "../src/autosprite.ts";
+import { TAP_CUT } from "../src/spritify.ts";
 import {
+  CUTOUT_DIR,
   GROUPS,
   iou,
   loadSet,
@@ -56,4 +60,23 @@ test("cutout score: subjectMask stays at or above the pinned baseline", () => {
     `subject mean IoU ${sum.subject_mean_iou.toFixed(3)} < ${base.subject_mean_iou}; ${why}`,
   );
   assert.ok(sum.whole_right >= base.whole_right, `whole decisions ${sum.whole_right} < ${base.whole_right}; ${why}`);
+});
+
+test("cutout score: the checked-in tap run covers every subject picture against the current baseline", () => {
+  // our own file, written by `node scripts/sprite-score-tap.ts --write tests/fixtures/cutout/tap-scores.json`
+  const run = JSON.parse(readFileSync(path.join(CUTOUT_DIR, "tap-scores.json"), "utf8")) as {
+    ships: { mask: string; cut: number };
+    per_picture: { name: string; baseline: number; raw: number }[];
+  };
+  assert.deepEqual(run.ships, { mask: "raw", cut: TAP_CUT }, "the run scores the cut the fighter page uses");
+  const base = readBaseline(),
+    subjects = loadSet().filter((p) => !p.entry.expected_whole);
+  assert.deepEqual(
+    run.per_picture.map((r) => r.name),
+    subjects.map((p) => p.entry.name),
+  );
+  for (const r of run.per_picture) {
+    assert.equal(r.baseline, base.per_picture[r.name], `${r.name}: rerun the tap score after a baseline change`);
+    assert.ok(r.raw >= 0 && r.raw <= 1, r.name);
+  }
 });

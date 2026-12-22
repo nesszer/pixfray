@@ -100,7 +100,10 @@ until you or a moderator approves it under **Viewer sprites waiting for review**
 Characters tab. Approving puts the viewer in their sprite; **Turn down** drops the picture; an
 approved sprite can be removed later. Each viewer can send 6 a day; the AI redraw is limited to
 3 per viewer and 60 per channel a day. On stream, an approved sprite walks, breathes while it stands, leans
-into its strikes and rocks back when it takes a hit.
+into its strikes and rocks back when it takes a hit. On the fighter page, a viewer can also tap the subject in
+their picture (or press **Pick the subject** for the middle of the picture) to cut it out; **Clear tap** goes back
+to the automatic cutout. The tap tool is not loaded until the first tap, when it downloads about 9 MB (about 18 MB
+uncompressed). If it can't load, the picture uses the automatic cutout.
 
 On channels that use the PixFray bot, you and your mods can also review from chat: `!charac`
 lists who is waiting, `!charac approve @name` approves (add a new name after it to rename the

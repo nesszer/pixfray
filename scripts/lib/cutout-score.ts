@@ -3,7 +3,7 @@
 // should. Shared by scripts/sprite-score.ts and tests/cutout-score.test.ts so both count the same way.
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { decodePng } from "./png-io.ts";
+import { blank, decodePng, type Image } from "./png-io.ts";
 import type { Img } from "../../src/spritify.ts";
 
 export const CUTOUT_DIR = path.join(import.meta.dirname, "..", "..", "tests", "fixtures", "cutout");
@@ -130,4 +130,48 @@ export function regressions(scores: PictureScore[], base: Baseline, drop = 0.05)
     .filter((r): r is { s: PictureScore; was: number } => r.was !== undefined && r.was - r.s.iou > drop)
     .sort((a, b) => b.was - b.s.iou - (a.was - a.s.iou))
     .map(({ s, was }) => `${s.name} ${was.toFixed(3)} -> ${s.iou.toFixed(3)}`);
+}
+
+// ---------- contact sheets (scripts/sprite-score.ts, scripts/sprite-score-tap.ts) ----------
+// how bright the background stays in a shaded cell
+const DIM = 0.25;
+// 3 x 5 pixel digits for the labels, one string of rows per character
+const GLYPHS: Record<string, string> = {
+  "0": "111101101101111",
+  "1": "010110010010111",
+  "2": "111001111100111",
+  "3": "111001111001111",
+  "4": "101101111001001",
+  "5": "111100111001111",
+  "6": "111100111101111",
+  "7": "111001001001001",
+  "8": "111101111101111",
+  "9": "111101111001111",
+  ".": "000000000000010",
+};
+// Writes the digits of s in white at x, y, each glyph pixel scale x scale.
+export function label(img: Image, s: string, x: number, y: number, scale: number) {
+  for (const [i, ch] of s.split("").entries()) {
+    const g = GLYPHS[ch] ?? "";
+    for (let k = 0; k < g.length; k++)
+      if (g[k] === "1")
+        for (let dy = 0; dy < scale; dy++)
+          for (let dx = 0; dx < scale; dx++) {
+            const px = x + i * 4 * scale + (k % 3) * scale + dx,
+              py = y + Math.floor(k / 3) * scale + dy;
+            img.data.set([255, 255, 255, 255], (py * img.width + px) * 4);
+          }
+  }
+}
+
+// The picture with the pixels outside mask dimmed.
+export function shade(img: Img, mask: Uint8Array): Image {
+  const { width, height, data } = img,
+    out = blank(width, height);
+  for (let p = 0; p < width * height; p++) {
+    const k = mask[p] === 1 ? 1 : DIM;
+    for (let c = 0; c < 3; c++) out.data[p * 4 + c] = Math.round((data[p * 4 + c] ?? 0) * k);
+    out.data[p * 4 + 3] = 255;
+  }
+  return out;
 }
