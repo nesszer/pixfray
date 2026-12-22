@@ -40,6 +40,26 @@ const WALK_FRAME_MS = 120; // each walk sheet frame lasts this long
 export function walkIndex(t: number) {
   return Math.floor(t / WALK_FRAME_MS) % 4;
 }
+/** A walk sheet shows only while ready, moving, standing, not striking and on stage. */
+export function showWalk({
+  ready,
+  moving,
+  ko,
+  striking,
+  y,
+}: {
+  ready: boolean;
+  moving: boolean;
+  ko: boolean;
+  striking: boolean;
+  y: number;
+}) {
+  return ready && moving && !ko && !striking && y >= 0;
+}
+/** A walk sheet is exactly four frames wide and one frame high. */
+export function walkSheetFits(naturalWidth: number, naturalHeight: number, frame: { w: number; h: number }) {
+  return naturalWidth === 4 * frame.w && naturalHeight === frame.h;
+}
 const WALK_BOB_MS = 140; // the walk bob's sine divisor: one hop per step
 const WALK_BOB = 0.06; // walk bob height as a share of the size
 const WALK_SQUASH_MS = 70; // the walk squash's sine divisor: twice the bob rate

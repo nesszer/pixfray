@@ -11,7 +11,7 @@ import {
 import { drawHat } from "./hats.ts";
 import { drawLootBack, drawLootFront, lootShowing } from "./overlay-loot.ts";
 import { createDrawLoop, sceneIdle, setFont, textWidth } from "./overlay-frame.ts";
-import { FLASH_FILTER, ghostTrail, singlePose, walkIndex } from "./overlay-motion.ts";
+import { FLASH_FILTER, ghostTrail, showWalk, singlePose, walkIndex } from "./overlay-motion.ts";
 import { drawPet } from "./pets.ts";
 import { dot } from "./pixels.ts";
 import { parseDemoMessage, warnOnce } from "./parse.ts";
@@ -226,7 +226,13 @@ function drawFighter(p: Player, y: number, s: number, clock: number, now: number
     const picked = frameFor(sprite, p, ac, moving);
     const drawn = picked.drawn;
     const single = sprite.mode === "single" || sprite.frames.length === 1;
-    const walking = Boolean(sprite.walk?.ready && moving && !ko && !(anim && progress > 0) && p.y >= 0);
+    const walking = showWalk({
+      ready: Boolean(sprite.walk?.ready),
+      moving,
+      ko,
+      striking: Boolean(anim && progress > 0),
+      y: p.y,
+    });
     const image = walking && sprite.walk ? sprite.walk.image : sprite.image;
     const frame = walking && sprite.walk ? sprite.walk.frames[walkIndex(ac + p.phase)]! : picked.frame; // !: walk has 4 frames
     // A single-frame sprite has no drawn walk, idle or strike, so overlay-motion.ts poses it. Its box, offsets and

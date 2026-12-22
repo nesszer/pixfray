@@ -1,4 +1,5 @@
 // Character sprites from the catalogs, uploaded pet images, and the frame a fighter shows.
+import { walkSheetFits } from "./overlay-motion.ts";
 import { opaqueBox } from "./pixels.ts";
 import type { Frame } from "./pixels.ts";
 import type { Head } from "./hats.ts";
@@ -87,7 +88,7 @@ function addSprite(id: string, item: CatalogItem) {
   if (walk) {
     const w = { image: new Image(), frames: walk, ready: false };
     w.image.onload = () => {
-      w.ready = w.image.naturalWidth === 4 * walk[0]!.w && w.image.naturalHeight === walk[0]!.h; // !: readWalk gave 4 frames
+      w.ready = walkSheetFits(w.image.naturalWidth, w.image.naturalHeight, walk[0]!); // !: readWalk gave 4 frames
     };
     w.image.onerror = () => {
       w.ready = false;

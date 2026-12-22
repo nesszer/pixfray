@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { enforceCsp } from "./csp-helper.ts";
 import { launchChrome } from "./chrome.ts";
 import type { Loose } from "./fakes.ts";
+import { makePng } from "./upload-helpers.ts";
 
 /** The stub socket the init script puts in place of WebSocket; tests push frames through its handlers. */
 type FakeSocket = {
@@ -749,6 +750,115 @@ try {
   assert.deepEqual(lookReads.slice(readsBefore), ["cleo,dan"], "a reset refetches everyone on stage in one batch");
   await looksPage.close();
 
+  // Walk sheets: four flat walk frames draw only while moving and only when the sheet is exactly 4 frames wide and one
+  // frame high. The still is magenta, the walk sheet green.
+  {
+    const stillPng = makePng(16, 16, { pixel: () => [255, 0, 255, 255] });
+    const walkPng = makePng(64, 16, { pixel: () => [0, 255, 0, 255] });
+    const walkCatalog = [
+      {
+        id: "walker",
+        label: "Walker",
+        url: "/assets/walker-still.png",
+        frames: [{ x: 0, y: 0, w: 16, h: 16 }],
+        fps: 8,
+        walk: {
+          url: "/assets/walker-walk.png",
+          frames: [0, 1, 2, 3].map((i) => ({ x: i * 16, y: 0, w: 16, h: 16 })),
+        },
+      },
+    ];
+    const walkState = {
+      channel: "nesszerra",
+      revision: 1,
+      paused: false,
+      chat: { connected: true, lastSeen: Date.now(), status: "enabled" },
+      config: { maxHp: 100 },
+      players: [
+        {
+          userId: "505",
+          username: "walker",
+          displayName: "Walker",
+          avatar: "walker",
+          color: "#ffffff",
+          registered: true,
+          defaultAbility: "strike",
+          hp: 100,
+          elo: 1000,
+          wins: 0,
+          losses: 0,
+        },
+      ],
+      duels: [],
+      events: [],
+    };
+    const counts = (page: Page) =>
+      page.evaluate(() => {
+        const c = document.querySelector<HTMLCanvasElement>("#stage")!; // the overlay has this canvas
+        const d = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data; // a 2d canvas
+        let still = 0,
+          walk = 0;
+        for (let i = 0; i < d.length; i += 4) {
+          if (d[i + 3] === 0) continue;
+          if (d[i] === 255 && d[i + 1] === 0 && d[i + 2] === 255) still++;
+          if (d[i] === 0 && d[i + 1] === 255 && d[i + 2] === 0) walk++;
+        }
+        return { still, walk };
+      });
+    const waitStill = (page: Page) =>
+      page.waitForFunction(
+        () => {
+          const c = document.querySelector<HTMLCanvasElement>("#stage")!; // the overlay has this canvas
+          const d = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data; // a 2d canvas
+          for (let i = 0; i < d.length; i += 4)
+            if (d[i + 3] && d[i] === 255 && d[i + 1] === 0 && d[i + 2] === 255) return true;
+          return false;
+        },
+        null,
+        { timeout: 10000 },
+      );
+    const openWalk = (walkRoute: (route: Route) => unknown) =>
+      openOverlay(ARENA, {
+        "**/api/state/**": (route) => route.fulfill(json(walkState)),
+        "**/api/catalog/**": (route) => route.fulfill(json(walkCatalog)),
+        "**/assets/walker-still.png": (route) =>
+          route.fulfill({ status: 200, contentType: "image/png", body: stillPng }),
+        "**/assets/walker-walk.png": walkRoute,
+      });
+    // Moving with a valid walk sheet: the walk colour is on the canvas.
+    const walkPage = await openWalk((route) => route.fulfill({ status: 200, contentType: "image/png", body: walkPng }));
+    await walkPage.waitForFunction(
+      () => {
+        const c = document.querySelector<HTMLCanvasElement>("#stage")!; // the overlay has this canvas
+        const d = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data; // a 2d canvas
+        for (let i = 0; i < d.length; i += 4)
+          if (d[i + 3] && d[i] === 0 && d[i + 1] === 255 && d[i + 2] === 0) return true;
+        return false;
+      },
+      null,
+      { timeout: 10000 },
+    );
+    await walkPage.close();
+    // The walk URL answers 404: the still stays and the walk colour never shows.
+    const missingPage = await openWalk((route) => route.fulfill({ status: 404, body: "" }));
+    await waitStill(missingPage);
+    await new Promise((r) => setTimeout(r, 500));
+    const missing = await counts(missingPage);
+    assert.ok(missing.still > 0, "404 walk: the still colour is on the canvas");
+    assert.equal(missing.walk, 0, "404 walk: the walk colour never shows");
+    await missingPage.close();
+    // A wrong-sized walk sheet: the still stays and the walk colour never shows.
+    const wrongPng = makePng(32, 16, { pixel: () => [0, 255, 0, 255] });
+    const wrongPage = await openWalk((route) =>
+      route.fulfill({ status: 200, contentType: "image/png", body: wrongPng }),
+    );
+    await waitStill(wrongPage);
+    await new Promise((r) => setTimeout(r, 500));
+    const wrong = await counts(wrongPage);
+    assert.ok(wrong.still > 0, "wrong-size walk: the still colour is on the canvas");
+    assert.equal(wrong.walk, 0, "wrong-size walk: the walk colour never shows");
+    await wrongPage.close();
+  }
   await demoRun;
   assert.deepEqual(errors, []);
   await context.close();

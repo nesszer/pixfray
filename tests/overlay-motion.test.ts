@@ -1,7 +1,14 @@
 // Procedural motion for single-frame sprites (src/served/overlay-motion.ts): breath, walk, strike, hit and afterimages.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { FLASH_FILTER, ghostTrail, singlePose, walkIndex } from "../src/served/overlay-motion.ts";
+import {
+  FLASH_FILTER,
+  ghostTrail,
+  showWalk,
+  singlePose,
+  walkIndex,
+  walkSheetFits,
+} from "../src/served/overlay-motion.ts";
 import type { PoseInput } from "../src/served/overlay-motion.ts";
 
 const base: PoseInput = { t: 0, phase: 0, moving: false, anim: null, progress: 0, direction: 1, s: 128, ko: false };
@@ -192,4 +199,23 @@ test("a started hit or strike is the same pose with or without walk frames", () 
 test("walkIndex cycles 0 to 3", () => {
   assert.deepEqual([0, 119, 120, 239, 240, 359, 360, 479, 480].map(walkIndex), [0, 0, 1, 1, 2, 2, 3, 3, 0]);
   assert.equal(walkIndex(120 * 1000 + 5), 0);
+});
+
+test("showWalk: true only while ready, moving, standing, not striking and on stage", () => {
+  const base = { ready: true, moving: true, ko: false, striking: false, y: 0 };
+  assert.equal(showWalk(base), true);
+  assert.equal(showWalk({ ...base, ready: false }), false);
+  assert.equal(showWalk({ ...base, moving: false }), false);
+  assert.equal(showWalk({ ...base, ko: true }), false);
+  assert.equal(showWalk({ ...base, striking: true }), false);
+  assert.equal(showWalk({ ...base, y: -1 }), false);
+  assert.equal(showWalk({ ...base, y: 40 }), true);
+});
+
+test("walkSheetFits: exact 4-frame sheet size", () => {
+  const frame = { w: 16, h: 24 };
+  assert.equal(walkSheetFits(64, 24, frame), true);
+  assert.equal(walkSheetFits(63, 24, frame), false);
+  assert.equal(walkSheetFits(64, 25, frame), false);
+  assert.equal(walkSheetFits(0, 0, frame), false);
 });
