@@ -365,9 +365,12 @@ export function parseRedraw(body: JsonObject): Parsed<{ image: string }> {
 }
 export type SpriteAction = "approve" | "reject" | "remove";
 const SPRITE_ACTIONS: readonly SpriteAction[] = ["approve", "reject", "remove"];
-export function parseSpriteReview(body: JsonObject): Parsed<{ action: SpriteAction }> {
+export function parseSpriteReview(body: JsonObject): Parsed<{ action: SpriteAction; walk?: boolean }> {
   const action = SPRITE_ACTIONS.find((a) => a === body.action);
-  return action ? ok({ action }) : bad("invalid_action");
+  if (!action) return bad("invalid_action");
+  const { walk } = body;
+  if (walk !== undefined && typeof walk !== "boolean") return bad("invalid_action");
+  return ok({ action, ...(walk !== undefined && { walk }) });
 }
 /** The room's /sprites: the upload plus the viewer the Worker adds. */
 export function parseRoomSpriteSubmit(
@@ -388,13 +391,19 @@ export function parseRoomSpriteAi(body: unknown): Parsed<{ userId: string; op: s
 }
 export function parseRoomSpriteReview(
   body: unknown,
-): Parsed<{ id: string; action: SpriteAction; actorName: string; actorId: string }> {
+): Parsed<{ id: string; action: SpriteAction; actorName: string; actorId: string; walk?: boolean }> {
   if (!isObject(body)) return bad(INVALID_BODY);
   const { id = "", actorName = "", actorId = "" } = body;
   if (typeof id !== "string" || typeof actorName !== "string" || typeof actorId !== "string") return bad(INVALID_BODY);
   const review = parseSpriteReview(body);
   if (!review.ok) return bad(review.error);
-  return ok({ id, action: review.value.action, actorName, actorId });
+  return ok({
+    id,
+    action: review.value.action,
+    actorName,
+    actorId,
+    ...(review.value.walk !== undefined && { walk: review.value.walk }),
+  });
 }
 
 // ---------- Outside answers: Twitch, the registry, GitHub, Cloudflare and stored data ----------

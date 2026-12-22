@@ -339,9 +339,24 @@ test("sprite parsers: uploads, redraws, reviews and the room's sprite routes", (
   accepts(p.parseRedraw, [[{ x: 1 }, { image: "" }]]);
   refuses(p.parseRedraw, "invalid_image", [{ image: 5 }]);
 
-  keeps(p.parseSpriteReview, [{ action: "approve" }]);
-  accepts(p.parseSpriteReview, [[{ action: "remove", x: 1 }, { action: "remove" }]]);
-  refuses(p.parseSpriteReview, "invalid_action", [{ action: 5 }, {}]);
+  keeps(p.parseSpriteReview, [
+    { action: "approve" },
+    { action: "approve", walk: true },
+    { action: "approve", walk: false },
+  ]);
+  accepts(p.parseSpriteReview, [
+    [{ action: "remove", x: 1 }, { action: "remove" }],
+    [
+      { action: "approve", walk: true, x: 1 },
+      { action: "approve", walk: true },
+    ],
+  ]);
+  refuses(p.parseSpriteReview, "invalid_action", [
+    { action: 5 },
+    {},
+    { action: "approve", walk: "yes" },
+    { action: "approve", walk: null },
+  ]);
 
   const upload = { userId: "u1", username: "alice", label: "Cat", image: "AAAA" };
   const viewer = { label: "Cat", image: "AAAA", ai: false, userId: "u1", username: "alice", displayName: "" };
@@ -368,10 +383,21 @@ test("sprite parsers: uploads, redraws, reviews and the room's sprite routes", (
   refuses(p.parseRoomSpriteAi, "invalid_request", [{ userId: "u1", op: 5 }, null]);
 
   const review = { id: "v-x", action: "approve", actorId: "1", actorName: "Mod" };
-  keeps(p.parseRoomSpriteReview, [review]);
-  accepts(p.parseRoomSpriteReview, [[{ ...review, x: 1 }, review]]);
+  keeps(p.parseRoomSpriteReview, [review, { ...review, walk: true }, { ...review, walk: false }]);
+  accepts(p.parseRoomSpriteReview, [
+    [{ ...review, x: 1 }, review],
+    [
+      { ...review, walk: true, x: 1 },
+      { ...review, walk: true },
+    ],
+  ]);
   refuses(p.parseRoomSpriteReview, "invalid_body", [{ ...review, id: 5 }]);
-  refuses(p.parseRoomSpriteReview, "invalid_action", [{ ...review, action: 5 }, { id: "v-x" }]);
+  refuses(p.parseRoomSpriteReview, "invalid_action", [
+    { ...review, action: 5 },
+    { id: "v-x" },
+    { ...review, walk: "yes" },
+    { ...review, walk: 1 },
+  ]);
 });
 
 // ---------- Outside answers ----------

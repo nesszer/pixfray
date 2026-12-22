@@ -1223,6 +1223,35 @@ test("viewer sprites: only the owner may wear one; sends need sign-in, reviews n
   assert.deepEqual(ops, ["take", "take", "refund"]);
 });
 
+test("mod sprite walk routes: a viewer cannot read the walk image, and a mod gets the _walk suffix forwarded", async () => {
+  const f = environment(),
+    viewer = await signedIn(f),
+    mod = await signedIn(f, true);
+  assert.equal(await f.st("/api/sprites/nesszerra/v-cat-abcdef_walk"), 401);
+  assert.equal(await f.st("/api/sprites/nesszerra/v-cat-abcdef_walk", "GET", undefined, viewer), 403);
+  assert.equal(await f.st("/api/sprites/nesszerra/v-cat-abcdef_walk", "GET", undefined, mod), 200);
+  assert.equal(f.forwarded.at(-1).path, "/sprites/png/v-cat-abcdef_walk");
+  assert.equal(await f.st("/api/sprites/nesszerra/v-cat-abcdef_walk_walk", "GET", undefined, mod), 404);
+  assert.equal(await f.st("/api/sprites/nesszerra/not-a-sprite_walk", "GET", undefined, mod), 404);
+  const reviewed = await call(
+    f.env,
+    "/api/sprites/nesszerra/v-cat-abcdef",
+    "POST",
+    { action: "approve", walk: true },
+    mod,
+  );
+  assert.equal(reviewed.status, 200);
+  assert.equal(f.forwarded.at(-1).path, "/sprites/review");
+  assert.deepEqual(
+    [f.forwarded.at(-1).body.id, f.forwarded.at(-1).body.action, f.forwarded.at(-1).body.walk],
+    ["v-cat-abcdef", "approve", true],
+  );
+  const bad = await call(f.env, "/api/sprites/nesszerra/v-cat-abcdef", "POST", { action: "approve", walk: "yes" }, mod);
+  assert.deepEqual([bad.status, bad.body.reason], [400, "invalid_action"]);
+  assert.equal(await f.st("/api/assets/nesszerra/v-cat-abcdef_walk"), 200);
+  assert.equal(f.forwarded.at(-1).path, "/asset/v-cat-abcdef_walk");
+});
+
 test("AI redraw: the site's 250 a day (UTC) stop every channel, and an AuthStore it can't reach refuses too", async (t) => {
   t.mock.method(console, "warn", () => {});
   const f = environment(),

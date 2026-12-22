@@ -3350,6 +3350,243 @@ test("an existing viewer_sprites table gains the two columns", () => {
   assert.equal(row.walk_ok, 0);
 });
 
+test("sprite walks: approve without a walk flag is refused and stays pending", async () => {
+  const r = room();
+  const headers = { "X-Mini-Internal": SECRET, "X-Mini-Channel": "nesszerra" };
+  const raw = (path: string) => r.fetch(new Request("https://room" + path, { headers }));
+  const sent = await r.post("/sprites", {
+    userId: "u1",
+    username: "alice",
+    displayName: "Alice",
+    label: "Walker",
+    image: b64(makePng(64, 96)),
+    walk: b64(makePng(512, 96)),
+  });
+  const id = sent.body.pending.id;
+  const review = (extra: Extra = {}) =>
+    r.post("/sprites/review", { id, action: "approve", actorId: "mod1", actorName: "Mod", ...extra });
+  const refused = await review();
+  assert.equal(refused.status, 409);
+  assert.deepEqual(
+    [refused.body.reason, refused.body.error],
+    ["walk_unseen", "This sprite has walk frames. Reload the mod page and check them before approving."],
+  );
+  const badFlag = await review({ walk: "yes" });
+  assert.deepEqual([badFlag.status, badFlag.body.reason], [400, "invalid_action"]);
+  const row = r.sql("SELECT status, walk, walk_ok FROM viewer_sprites WHERE id = ?", id)[0];
+  assert.equal(row.status, "pending");
+  assert.ok(row.walk, "the walk is kept");
+  assert.equal(row.walk_ok, 0);
+  assert.deepEqual((await r.call("/catalog")).body, []);
+  assert.equal((await raw("/asset/" + id + "_walk")).status, 404);
+});
+
+test("sprite walks: walk:false approves and drops the walk", async () => {
+  const r = room();
+  const headers = { "X-Mini-Internal": SECRET, "X-Mini-Channel": "nesszerra" };
+  const raw = (path: string) => r.fetch(new Request("https://room" + path, { headers }));
+  const sent = await r.post("/sprites", {
+    userId: "u1",
+    username: "alice",
+    displayName: "Alice",
+    label: "Walker",
+    image: b64(makePng(64, 96)),
+    walk: b64(makePng(512, 96)),
+  });
+  const id = sent.body.pending.id;
+  const approved = await r.post("/sprites/review", {
+    id,
+    action: "approve",
+    walk: false,
+    actorId: "mod1",
+    actorName: "Mod",
+  });
+  assert.deepEqual([approved.status, approved.body.status], [200, "live"]);
+  const row = r.sql("SELECT walk, walk_ok FROM viewer_sprites WHERE id = ?", id)[0];
+  assert.equal(row.walk, null);
+  assert.equal(row.walk_ok, 0);
+  const entry = (await r.call("/catalog")).body[0];
+  assert.equal("walk" in entry, false, "no walk in the catalog entry");
+  assert.deepEqual(entry.frames, [{ x: 0, y: 0, w: 64, h: 96 }]);
+  assert.equal((await raw("/asset/" + id)).status, 200);
+  assert.equal((await raw("/asset/" + id + "_walk")).status, 404);
+  assert.equal((await raw("/sprites/png/" + id + "_walk")).status, 404);
+});
+
+test("sprite walks: walk:true serves <id>_walk and lists it in the catalog", async () => {
+  const r = room();
+  const headers = { "X-Mini-Internal": SECRET, "X-Mini-Channel": "nesszerra" };
+  const raw = (path: string) => r.fetch(new Request("https://room" + path, { headers }));
+  const still = makePng(64, 96),
+    walk = makePng(512, 96);
+  const sent = await r.post("/sprites", {
+    userId: "u1",
+    username: "alice",
+    displayName: "Alice",
+    label: "Walker",
+    image: b64(still),
+    walk: b64(walk),
+  });
+  const id = sent.body.pending.id;
+  const approved = await r.post("/sprites/review", {
+    id,
+    action: "approve",
+    walk: true,
+    actorId: "mod1",
+    actorName: "Mod",
+  });
+  assert.deepEqual([approved.status, approved.body.status], [200, "live"]);
+  const row = r.sql("SELECT walk, walk_ok FROM viewer_sprites WHERE id = ?", id)[0];
+  assert.deepEqual(Buffer.from(row.walk), walk);
+  assert.equal(row.walk_ok, 1);
+  const entry = (await r.call("/catalog")).body[0];
+  assert.deepEqual(entry.walk, {
+    url: "/api/assets/nesszerra/" + id + "_walk",
+    frames: [0, 1, 2, 3].map((i) => ({ x: i * (64 + 64), y: 0, w: 64 + 64, h: 96 })),
+  });
+  const pub = await raw("/asset/" + id + "_walk");
+  assert.deepEqual([pub.status, pub.headers.get("content-type")], [200, "image/png"]);
+  assert.equal(pub.headers.get("cache-control"), "public, max-age=86400, immutable");
+  assert.deepEqual(Buffer.from(await pub.arrayBuffer()), walk);
+  const mod = await raw("/sprites/png/" + id + "_walk");
+  assert.deepEqual([mod.status, mod.headers.get("cache-control")], [200, "private, no-store"]);
+  assert.deepEqual(Buffer.from(await mod.arrayBuffer()), walk);
+});
+
+test("sprite walks: pending or rejected walk is 404 in public", async () => {
+  const r = room();
+  const headers = { "X-Mini-Internal": SECRET, "X-Mini-Channel": "nesszerra" };
+  const raw = (path: string) => r.fetch(new Request("https://room" + path, { headers }));
+  const sent = await r.post("/sprites", {
+    userId: "u1",
+    username: "alice",
+    displayName: "Alice",
+    label: "Walker",
+    image: b64(makePng(64, 96)),
+    walk: b64(makePng(512, 96)),
+  });
+  const id = sent.body.pending.id;
+  assert.equal((await raw("/asset/" + id + "_walk")).status, 404);
+  assert.equal((await raw("/sprites/png/" + id + "_walk")).status, 200, "mods see a pending walk");
+  const rejected = await r.post("/sprites/review", {
+    id,
+    action: "reject",
+    actorId: "mod1",
+    actorName: "Mod",
+  });
+  assert.equal(rejected.status, 200);
+  const row = r.sql("SELECT walk, walk_ok FROM viewer_sprites WHERE id = ?", id)[0];
+  assert.equal(row.walk, null);
+  assert.equal(row.walk_ok, 0);
+  assert.equal((await raw("/asset/" + id + "_walk")).status, 404);
+  assert.equal((await raw("/sprites/png/" + id + "_walk")).status, 404);
+});
+
+test("sprite walks: a row with walk but walk_ok 0 (old approve) has no catalog walk and 404", async () => {
+  const r = room();
+  const headers = { "X-Mini-Internal": SECRET, "X-Mini-Channel": "nesszerra" };
+  const raw = (path: string) => r.fetch(new Request("https://room" + path, { headers }));
+  const sent = await r.post("/sprites", {
+    userId: "u1",
+    username: "alice",
+    displayName: "Alice",
+    label: "Walker",
+    image: b64(makePng(64, 96)),
+    walk: b64(makePng(512, 96)),
+  });
+  const id = sent.body.pending.id;
+  r.sql("UPDATE viewer_sprites SET status = 'live', reviewed_by = 'old', reviewed_at = 1 WHERE id = ?", id);
+  const entry = (await r.call("/catalog")).body[0];
+  assert.equal("walk" in entry, false, "an old approve leaves no catalog walk");
+  assert.equal((await raw("/asset/" + id + "_walk")).status, 404);
+  assert.equal((await raw("/asset/" + id)).status, 200);
+  r.sql("UPDATE viewer_sprites SET walk_ok = 1 WHERE id = ?", id);
+  const gated = (await r.call("/catalog")).body[0];
+  assert.ok(gated.walk, "walk_ok 1 is what exposes the walk");
+  assert.equal((await raw("/asset/" + id + "_walk")).status, 200);
+});
+
+test("sprite walks: approving the replaced id is 404", async () => {
+  const r = room();
+  const headers = { "X-Mini-Internal": SECRET, "X-Mini-Channel": "nesszerra" };
+  const raw = (path: string) => r.fetch(new Request("https://room" + path, { headers }));
+  const send = (label: string) =>
+    r.post("/sprites", {
+      userId: "u1",
+      username: "alice",
+      displayName: "Alice",
+      label,
+      image: b64(makePng(64, 96)),
+      walk: b64(makePng(512, 96)),
+    });
+  const first = await send("First"),
+    second = await send("Second");
+  const id1 = first.body.pending.id,
+    id2 = second.body.pending.id;
+  assert.notEqual(id1, id2);
+  const stale = await r.post("/sprites/review", {
+    id: id1,
+    action: "approve",
+    walk: true,
+    actorId: "mod1",
+    actorName: "Mod",
+  });
+  assert.deepEqual([stale.status, stale.body.reason], [404, "not_found"]);
+  assert.deepEqual(
+    r.sql("SELECT id, status FROM viewer_sprites").map((row) => [row.id, row.status]),
+    [[id2, "pending"]],
+  );
+  const fresh = await r.post("/sprites/review", {
+    id: id2,
+    action: "approve",
+    walk: true,
+    actorId: "mod1",
+    actorName: "Mod",
+  });
+  assert.equal(fresh.status, 200);
+  assert.equal((await raw("/asset/" + id1 + "_walk")).status, 404);
+  assert.equal((await raw("/asset/" + id2 + "_walk")).status, 200);
+});
+
+test("sprite walks: remove and withdraw leave nothing", async () => {
+  const r = room();
+  const headers = { "X-Mini-Internal": SECRET, "X-Mini-Channel": "nesszerra" };
+  const raw = (path: string) => r.fetch(new Request("https://room" + path, { headers }));
+  const send = (label: string) =>
+    r.post("/sprites", {
+      userId: "u1",
+      username: "alice",
+      displayName: "Alice",
+      label,
+      image: b64(makePng(64, 96)),
+      walk: b64(makePng(512, 96)),
+    });
+  const review = (id: string, action: string) =>
+    r.post("/sprites/review", { id, action, walk: true, actorId: "mod1", actorName: "Mod" });
+  const live1 = (await send("Live One")).body.pending.id;
+  assert.equal((await review(live1, "approve")).status, 200);
+  assert.equal((await raw("/asset/" + live1 + "_walk")).status, 200);
+  const waiting = (await send("Waiting")).body.pending.id;
+  assert.equal((await r.call("/sprites/mine?kind=pending&userId=u1", { method: "DELETE" })).body.ok, true);
+  assert.equal((await raw("/asset/" + waiting + "_walk")).status, 404);
+  assert.equal((await raw("/sprites/png/" + waiting + "_walk")).status, 404);
+  assert.equal(r.sql("SELECT COUNT(*) AS n FROM viewer_sprites WHERE id = ?", waiting)[0].n, 0);
+  assert.equal(
+    (await raw("/asset/" + live1 + "_walk")).status,
+    200,
+    "withdrawing the waiting sprite leaves live alone",
+  );
+  const live2 = (await send("Live Two")).body.pending.id;
+  assert.equal((await review(live2, "approve")).status, 200);
+  assert.equal((await raw("/asset/" + live1 + "_walk")).status, 404, "a replacement drops the old walk");
+  assert.equal((await raw("/sprites/png/" + live1 + "_walk")).status, 404);
+  assert.equal((await raw("/asset/" + live2 + "_walk")).status, 200);
+  assert.equal((await review(live2, "remove")).status, 200);
+  assert.equal((await raw("/asset/" + live2 + "_walk")).status, 404);
+  assert.equal((await raw("/sprites/png/" + live2 + "_walk")).status, 404);
+  assert.equal(r.sql("SELECT COUNT(*) AS n FROM viewer_sprites WHERE id = ?", live2)[0].n, 0);
+});
+
 test("dev-sprite (test site): a bot's sprite is checked, approved, worn and in the catalog; DELETE removes it; bots only", async () => {
   const off = room();
   const bot = { userId: "testbot:a", username: "testbot_a", displayName: "testbot_a" };

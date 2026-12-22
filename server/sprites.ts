@@ -85,7 +85,15 @@ export type SpriteHooks = {
   removed?: (id: string, userId: string) => void;
 };
 /** A live viewer_sprites row as spriteCatalog selects it. */
-type CatalogRow = { id: string; user_id: string; display_name: string; label: string; width: number; height: number };
+type CatalogRow = {
+  id: string;
+  user_id: string;
+  display_name: string;
+  label: string;
+  width: number;
+  height: number;
+  walkOk: number;
+};
 
 export const SPRITE_ID = /^v-[a-z0-9-]{1,48}$/;
 export const SPRITE_LIMITS = Object.freeze({
@@ -299,7 +307,8 @@ export async function handleSprites(request: Request, env: Env, c: SpritesContex
   const roles = await c.access();
   if (!roles.canManage) return json({ error: roles.reason || "Moderator role required" }, 403);
   if (request.method === "GET" && !c.id) return c.roomFetch("/sprites/list");
-  if (!SPRITE_ID.test(c.id || "")) return fail(404, "not_found", "Sprite not found");
+  const spriteId = c.id?.endsWith(WALK_SUFFIX) ? c.id.slice(0, -WALK_SUFFIX.length) : c.id || "";
+  if (!SPRITE_ID.test(spriteId)) return fail(404, "not_found", "Sprite not found");
   if (request.method === "GET") return c.roomFetch("/sprites/png/" + c.id);
   if (request.method === "POST") {
     const body = await bodyOr(c.bodyJson(request, 1000), null, "invalid_request");
@@ -311,6 +320,7 @@ export async function handleSprites(request: Request, env: Env, c: SpritesContex
       action: review.value.action,
       actorId: c.user.id,
       actorName: c.user.displayName || c.user.login,
+      ...(review.value.walk !== undefined && { walk: review.value.walk }),
     });
   }
   return json({ error: "Method not allowed" }, 405);
@@ -383,26 +393,40 @@ export function ensureSpriteSchema(sql: SqlStorage): void {
 export function spriteCatalog(sql: SqlStorage, channel: string) {
   return sql
     .exec<CatalogRow>(
-      "SELECT id, user_id, display_name, label, width, height FROM viewer_sprites WHERE status = 'live' ORDER BY reviewed_at, id",
+      "SELECT id, user_id, display_name, label, width, height, walk_ok AS walkOk FROM viewer_sprites WHERE status = 'live' ORDER BY reviewed_at, id",
     )
     .toArray()
     .map(catalogEntry(channel));
 }
-const catalogEntry = (channel: string) => (r: CatalogRow) => ({
-  id: r.id,
-  label: r.label,
-  url: `/api/assets/${channel}/${r.id}`,
-  frames: [{ x: 0, y: 0, w: r.width, h: r.height }],
-  fps: 8,
-  anchor: { x: 0.5, y: 1 },
-  mode: "single",
-  combatFallback: "effects",
-  animations: {},
-  license: "Uploaded by " + r.display_name,
-  source: "viewer",
-  custom: true,
-  owner: r.user_id,
-});
+const catalogEntry = (channel: string) => (r: CatalogRow) => {
+  const url = `/api/assets/${channel}/${r.id}`;
+  return {
+    id: r.id,
+    label: r.label,
+    url,
+    frames: [{ x: 0, y: 0, w: r.width, h: r.height }],
+    fps: 8,
+    anchor: { x: 0.5, y: 1 },
+    mode: "single",
+    combatFallback: "effects",
+    animations: {},
+    license: "Uploaded by " + r.display_name,
+    source: "viewer",
+    custom: true,
+    owner: r.user_id,
+    ...(r.walkOk && {
+      walk: {
+        url: url + WALK_SUFFIX,
+        frames: Array.from({ length: WALK_FRAMES }, (_, i) => ({
+          x: i * (r.width + WALK_PAD),
+          y: 0,
+          w: r.width + WALK_PAD,
+          h: r.height,
+        })),
+      },
+    }),
+  };
+};
 
 const PNG_OF = "SELECT png FROM viewer_sprites WHERE ";
 const ROW =
@@ -429,7 +453,7 @@ function aiLeft(sql: SqlStorage, userId: string, day: string): number {
   );
 }
 
-export type SpriteReview = { id: string; action: SpriteAction; actor: string; label?: string };
+export type SpriteReview = { id: string; action: SpriteAction; actor: string; label?: string; walk?: boolean };
 export type ReviewOutcome =
   | { ok: true; status: "live" | "rejected" | "removed"; row: SpriteRow; worn: boolean }
   | { ok: false; status: 400 | 404 | 409; reason: string; error: string };
@@ -439,7 +463,7 @@ export type ReviewOutcome =
 export function reviewSprite(
   room: { ctx: DurableObjectState },
   hooks: SpriteHooks,
-  { id, action, actor, label }: SpriteReview,
+  { id, action, actor, label, walk }: SpriteReview,
   now: number,
 ): ReviewOutcome {
   const sql = room.ctx.storage.sql,
@@ -454,9 +478,17 @@ export function reviewSprite(
       reason: "wrong_status",
       error: "That sprite was already reviewed; reload the list",
     };
+  if (action === "approve" && row.hasWalk && walk === undefined)
+    return {
+      ok: false,
+      status: 409,
+      reason: "walk_unseen",
+      error: "This sprite has walk frames. Reload the mod page and check them before approving.",
+    };
   const name = label === undefined ? row.label : cleanLabel(label);
   if (!name) return { ok: false, status: 400, reason: "invalid_label", error: LABEL_ERROR };
   if (action === "approve") {
+    const keepWalk = row.hasWalk && walk === true ? 1 : 0;
     const result = room.ctx.storage.transactionSync(() => {
       const othersLive = "SELECT COUNT(*) AS n FROM viewer_sprites WHERE status = 'live' AND user_id <> ?";
       if (count(sql, othersLive, row.userId) >= SPRITE_LIMITS.maxLive) return null;
@@ -464,22 +496,30 @@ export function reviewSprite(
       const previous = first<{ id: string }>(sql, query, row.userId)?.id || "";
       if (previous) sql.exec("DELETE FROM viewer_sprites WHERE id = ?", previous);
       const approve =
-        "UPDATE viewer_sprites SET status = 'live', label = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ?";
-      sql.exec(approve, name, by, now, id);
+        "UPDATE viewer_sprites SET status = 'live', label = ?, reviewed_by = ?, reviewed_at = ?, walk_ok = ?, walk = CASE WHEN ? THEN walk ELSE NULL END WHERE id = ?";
+      sql.exec(approve, name, by, now, keepWalk, keepWalk, id);
       return { previous };
     });
     if (!result) {
       const error = `This channel has ${SPRITE_LIMITS.maxLive} approved sprites; remove one first`;
       return { ok: false, status: 409, reason: "live_limit", error };
     }
-    const live = shape({ ...row, label: name, status: "live", reviewedBy: by, reviewedAt: now });
+    const live = shape({
+      ...row,
+      label: name,
+      status: "live",
+      reviewedBy: by,
+      reviewedAt: now,
+      hasWalk: keepWalk,
+      walkOk: keepWalk,
+    });
     // Outside the transaction: the hook saves the profile, which runs its own.
     const worn = hooks.approved?.(live, result.previous) ?? false;
     return { ok: true, status: "live", row: live, worn };
   }
   if (action === "reject") {
     const reject =
-      "UPDATE viewer_sprites SET status = 'rejected', png = X'', bytes = 0, reviewed_by = ?, reviewed_at = ? WHERE id = ?";
+      "UPDATE viewer_sprites SET status = 'rejected', png = X'', bytes = 0, walk = NULL, walk_ok = 0, reviewed_by = ?, reviewed_at = ? WHERE id = ?";
     sql.exec(reject, by, now, id);
     return { ok: true, status: "rejected", row: shape(row), worn: false };
   }
@@ -692,11 +732,23 @@ export async function handleRoomSprites(
   if (path.startsWith("/sprites/png/") && request.method === "GET") {
     const key = path.slice(13),
       userId = url.searchParams.get("userId");
+    if (key === "pending") {
+      const row = first<{ png: ArrayBuffer }>(sql, PNG_OF + "user_id = ? AND status = 'pending'", userId || "");
+      return row ? png(row.png, "private, no-store") : json({ error: "Not found" }, 404);
+    }
+    if (key.endsWith(WALK_SUFFIX)) {
+      const id = key.slice(0, -WALK_SUFFIX.length);
+      const row =
+        SPRITE_ID.test(id) &&
+        first<{ walk: ArrayBuffer }>(
+          sql,
+          "SELECT walk FROM viewer_sprites WHERE id = ? AND status IN ('pending', 'live') AND walk IS NOT NULL",
+          id,
+        );
+      return row ? png(row.walk, "private, no-store") : json({ error: "Not found" }, 404);
+    }
     const row =
-      key === "pending"
-        ? first<{ png: ArrayBuffer }>(sql, PNG_OF + "user_id = ? AND status = 'pending'", userId || "")
-        : SPRITE_ID.test(key) &&
-          first<{ png: ArrayBuffer }>(sql, PNG_OF + "id = ? AND status IN ('pending', 'live')", key);
+      SPRITE_ID.test(key) && first<{ png: ArrayBuffer }>(sql, PNG_OF + "id = ? AND status IN ('pending', 'live')", key);
     return row ? png(row.png, "private, no-store") : json({ error: "Not found" }, 404);
   }
   if (path === "/sprites/review" && request.method === "POST") {
@@ -704,13 +756,29 @@ export async function handleRoomSprites(
     if (!body.ok) return fail(400, body.error, "Send {id, action}");
     const { id, action } = body.value,
       actor = body.value.actorName || body.value.actorId || "mod";
-    const out = reviewSprite(room, hooks, { id, action, actor }, now);
+    const out = reviewSprite(
+      room,
+      hooks,
+      { id, action, actor, ...(body.value.walk !== undefined && { walk: body.value.walk }) },
+      now,
+    );
     if (!out.ok) return fail(out.status, out.reason, out.error);
     return json({ ok: true, id, status: out.status });
   }
   // An approved sprite's PNG (public, through /api/assets/:channel/:id). The id changes with every approval.
   if (path.startsWith("/asset/v-") && request.method === "GET") {
     const id = path.slice(7);
+    if (id.endsWith(WALK_SUFFIX)) {
+      const base = id.slice(0, -WALK_SUFFIX.length);
+      const row =
+        SPRITE_ID.test(base) &&
+        first<{ walk: ArrayBuffer }>(
+          sql,
+          "SELECT walk FROM viewer_sprites WHERE id = ? AND status = 'live' AND walk_ok = 1 AND walk IS NOT NULL",
+          base,
+        );
+      return row ? png(row.walk, "public, max-age=86400, immutable") : json({ error: "Not found" }, 404);
+    }
     const row = SPRITE_ID.test(id) && first<{ png: ArrayBuffer }>(sql, PNG_OF + "id = ? AND status = 'live'", id);
     return row ? png(row.png, "public, max-age=86400, immutable") : json({ error: "Not found" }, 404);
   }
