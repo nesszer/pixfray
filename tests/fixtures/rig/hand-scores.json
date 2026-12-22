@@ -12,7 +12,7 @@
       "reason": null,
       "relaxed": false,
       "default_reason": null,
-      "rig_ms": 94
+      "rig_ms": 53
     },
     {
       "name": "full-sailor-side-yellow-brick",
@@ -20,7 +20,7 @@
       "reason": null,
       "relaxed": false,
       "default_reason": null,
-      "rig_ms": 36
+      "rig_ms": 39
     },
     {
       "name": "drawing-singer-park",
@@ -28,7 +28,7 @@
       "reason": null,
       "relaxed": false,
       "default_reason": null,
-      "rig_ms": 52
+      "rig_ms": 43
     },
     {
       "name": "drawing-toon-kitchen",
@@ -36,7 +36,7 @@
       "reason": null,
       "relaxed": true,
       "default_reason": "short_legs",
-      "rig_ms": 15
+      "rig_ms": 39
     },
     {
       "name": "flat-sailor-white",
@@ -44,7 +44,7 @@
       "reason": null,
       "relaxed": false,
       "default_reason": null,
-      "rig_ms": 36
+      "rig_ms": 33
     },
     {
       "name": "cartoon-soccer-boy",
@@ -52,7 +52,7 @@
       "reason": null,
       "relaxed": true,
       "default_reason": "short_legs",
-      "rig_ms": 39
+      "rig_ms": 37
     }
   ]
 }
