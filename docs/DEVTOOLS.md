@@ -141,7 +141,7 @@ The room reads a fake line as the PixFray bot reads chat, so every chat command 
 bun run test:staging                          # sections 1-2 on the default channel, fake chat on a picked one
 bun run test:staging -- --chat-channel <c>    # fake chat on this channel (refused if its chat is real)
 bun run test:staging -- --no-chat             # pages, API and live socket only, no token needed
-bun run test:staging:overlay                  # one headed look at the deployed demo overlay
+bun run test:staging:overlay                  # one headless look at the deployed demo overlay
 ```
 
 - It talks to `MINI_BASE_URL`, else the test origin in `site.config.js`, and refuses production. It prints one
@@ -158,7 +158,7 @@ bun run test:staging:overlay                  # one headed look at the deployed 
   coalesced snapshots, then removes both bots (`removePlayer`). A request that hits the zone's edge rate limit
   (HTML 403/429, docs/CONTRACTS.md §2) waits its `Retry-After` and retries, up to twice.
 - If the room refuses mid-seed, the cleanup still removes every test bot whose profile was saved.
-- The overlay check opens `/overlay.html?demo=1` (fake chatters, no Twitch connection) in headed Chrome and blocks
+- The overlay check opens `/overlay.html?demo=1` (fake chatters, no Twitch connection) in headless Chrome and blocks
   every request and WebSocket to Twitch (the IRC socket included), failing if the page tries one.
 
 ## Owner checks on the deployed sites
