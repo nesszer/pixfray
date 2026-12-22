@@ -736,8 +736,12 @@ test("bot quick duel: !fight settles it at once, but chat sees the result only a
   assert.deepEqual(shown, [1000, 0, 0], "a save answers with the shown numbers");
   // A third viewer challenging either fighter hears the same thing, so the reply can't tell the winner from the loser.
   await r.save("u3", "cara");
-  const busy = "That fight is still playing on stream. Give it a few seconds!";
-  for (const target of ["alice", "bob"]) assert.equal(await r.reply("u3", "cara", "challenge", target), busy, target);
+  for (const target of ["alice", "bob"])
+    assert.equal(
+      await r.reply("u3", "cara", "challenge", target),
+      `cara is in line to fight ${target}. The challenge goes out when the arena is ready (held 2 min). !decline leaves the line.`,
+      target,
+    );
   const clock = t.mock.method(Date, "now", () => duel.revealAt + 1);
   const after = await r.board();
   const tally = [after[0].wins, after.at(-1).losses, after[0].elo > 1000, after.at(-1).elo < 1000];
@@ -751,7 +755,7 @@ test("bot quick duel: !fight settles it at once, but chat sees the result only a
   assert.notEqual(a.elo, 1000);
   // Every command lands in the dev log with what came in, the game's decision and the reply.
   const log = (await r.logs("command")).filter((x) => x.context.action !== "save");
-  const trail = ["challenge", "quick_duel", "challenge_not_found", "top", "result_hidden", "result_hidden", "top"];
+  const trail = ["challenge", "quick_duel", "challenge_not_found", "top", "queued", "queued", "top"];
   assert.deepEqual(log.map((x) => x.context.reason).reverse(), trail);
   const quick = log.find((x) => x.context.reason === "quick_duel");
   assert.match(quick.context.swings, /^([1-6][hxcm] ?)+$/);
@@ -906,15 +910,17 @@ test("bot !rematch challenges the last opponent, saved with the profile; two !re
   const named =
     "bob wants a rematch with @alice! @alice, type !rematch or !accept to fight, or !decline to back out within 30 s.";
   assert.equal(await r.reply("u2", "bob", "rematch", "cara"), named, "a name after !rematch is ignored");
-  const fighting = "One of you is already fighting! Wait for the bell, then try again.";
-  assert.equal(await r.reply("u3", "cara", "challenge", "alice"), fighting);
+  assert.equal(
+    await r.reply("u3", "cara", "challenge", "alice"),
+    "cara is in line to fight alice. The challenge goes out when the arena is ready (held 2 min). !decline leaves the line.",
+  );
   // the Elo each had after their first duel
   const started = /^Fight on: bob \(\d+\) vs alice \(\d+\)! Watch the stream for the winner\.$/;
   assert.match(await r.reply("u1", "alice", "rematch"), started, "answering !rematch with !rematch starts it");
   clock.mock.restore();
   const logs = (await r.logs("command")).filter((x) => x.context.action !== "save");
   const reasons = logs.map((x) => x.context.reason).reverse();
-  const want = ["no_previous_opponent", "challenge", "quick_duel", "rematch", "player_busy", "quick_duel"];
+  const want = ["no_previous_opponent", "challenge", "quick_duel", "rematch", "queued", "quick_duel"];
   assert.deepEqual(reasons.toSpliced(3, 1), want);
   assert.match(reasons[3], /^(rematch_cooldown|respawning)$/);
 });
@@ -3095,6 +3101,56 @@ test("chat bot: a result line survives a full reply cap, a Twitch outage, a miss
   assert.equal(results(), 4, "results go out before the failing step");
   assert.match((await r.logs("room"))[0].message, /^boom$/);
   assert.ok(r.ctx.storage.alarm, "the alarm is set again");
+});
+
+test("chat bot: a queued fight's turn opens after the result line, and its call line follows", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom(tw.env, "alice", "bob", "cara");
+  assert.match(await r.line("u1", "alice", "!challenge @bob"), /^alice challenges @bob!/);
+  assert.equal(
+    await r.line("u3", "cara", "!challenge @bob"),
+    "cara is in line to fight bob. The challenge goes out when the arena is ready (held 2 min). !decline leaves the line.",
+  );
+  assert.match((await r.say("u2", "bob", "!accept")).reply, /^Fight on:/);
+  await r.alarm();
+  assert.equal(tw.sent.length, 0, "nothing while the result is hidden and the fight waits in line");
+  r.edit((s) => {
+    for (const d of s.duels) if (d.revealAt !== undefined) d.revealAt = Date.now() - 1;
+    for (const p of s.players) if (p.respawnAt > 0) p.respawnAt = Date.now() - 1;
+  });
+  await r.alarm();
+  assert.equal(tw.sent.length, 2);
+  assert.match(tw.sent[0].message, RESULT_LINE);
+  assert.equal(
+    tw.sent[1].message,
+    "@bob, cara's fight is up! Type !accept to fight or !decline to back out within 30 s.",
+  );
+  await r.alarm();
+  assert.equal(tw.sent.length, 2, "said once");
+});
+
+test("chat bot: the reply cap holds a queued turn, and the alarm retries it soon", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom(tw.env, "alice", "bob", "cara");
+  await r.line("u1", "alice", "!challenge @bob");
+  await r.line("u3", "cara", "!challenge @bob");
+  await r.line("u2", "bob", "!decline");
+  r.botReplies = Array(13).fill(Date.now());
+  await r.alarm();
+  assert.equal(r.state().duels.filter((d) => d.status === "pending").length, 0, "no challenge opened under the cap");
+  assert.equal(tw.sent.length, 0, "no call line under the cap");
+  assert.ok(must(r.ctx.storage.alarm) >= Date.now() + 4000, "the turn retries in 5 s");
+  r.advance("nesszerra", { type: "tick" }, Date.now());
+  assert.equal(r.state().duels.filter((d) => d.status === "pending").length, 0, "a plain tick opens nothing");
+  r.botReplies = [];
+  await r.alarm();
+  assert.equal(tw.sent.length, 1);
+  assert.equal(
+    tw.sent[0].message,
+    "@bob, cara's fight is up! Type !accept to fight or !decline to back out within 30 s.",
+  );
+  await r.alarm();
+  assert.equal(tw.sent.length, 1, "said once");
 });
 
 test("chat bot: !fight challenges, !accept accepts, and a bare !fight never accepts", async () => {
