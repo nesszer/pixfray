@@ -548,7 +548,7 @@ for (const src of SOURCES) {
   entries.push(await build(src));
   console.log("built", src.name);
 }
-// Flat colors on one line, as oxfmt (bun run format:check) writes them.
+// Flat colors on one line, as bun fmt (bun run format:check) writes them.
 const manifest = JSON.stringify(entries, null, 2).replace(/\[\s+(\d+),\s+(\d+),\s+(\d+)\s+\]/g, "[$1, $2, $3]");
 writeFileSync(path.join(CUTOUT_DIR, "manifest.json"), manifest + "\n");
 console.log(`${entries.length} pictures in ${path.relative(ROOT, CUTOUT_DIR)}`);
