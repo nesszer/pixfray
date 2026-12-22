@@ -15,6 +15,16 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.27.0 - 2026-12-22
+
+- `!feedback <text>` (alias `!suggest`) sends the site owner feedback from any channel's chat; rows are read at GET /api/feedback/<channel>.
+
+Browser tests take turns on a machine. Several checkouts testing at once shared one graphics card with the screen and
+made the owner's Mac lag.
+
+- `tests/chrome.ts`: `launchChrome()` waits until no other browser test on the machine has Chrome open.
+- `tests/ui.ts`: opens 2 pages at once instead of 4; `UI_JOBS` still changes it.
+
 ## 0.26.0 - 2026-12-22
 
 A refused `!fight` now waits in line and the challenge goes out by itself when the arena is ready.
