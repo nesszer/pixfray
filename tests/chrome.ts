@@ -79,6 +79,45 @@ function freePort() {
   });
 }
 
+// One browser test at a time on a machine, across every checkout: the process that has Chrome open listens on this port.
+// A port and not a lock file, because the OS frees it however the process ends. It sits below every OS's range of
+// automatic ports, so nothing gets it by chance.
+export const TURN_PORT = 18797;
+const TURN_WAIT_MS = 45 * 60 * 1000;
+
+// Waits until this process holds `port`, then returns the function that gives it up.
+export async function takeTurn(port = TURN_PORT, waitMs = TURN_WAIT_MS, everyMs = 1000): Promise<() => Promise<void>> {
+  const started = Date.now();
+  for (let told = false; ; told = true) {
+    const server = net.createServer((socket) => socket.destroy());
+    const code = await new Promise<string | undefined>((resolve) => {
+      server.once("error", (error: NodeJS.ErrnoException) => resolve(error.code ?? error.message));
+      server.listen(port, "127.0.0.1", () => resolve(undefined));
+    });
+    if (code === undefined) {
+      server.unref(); // holding the turn never keeps a finished test running
+      if (told) console.log("browser turn: started after " + Math.round((Date.now() - started) / 1000) + " s");
+      return () => new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+    if (code !== "EADDRINUSE") throw new Error("browser turn: cannot listen on port " + port + ": " + code);
+    if (Date.now() - started >= waitMs)
+      throw new Error("browser turn: port " + port + " is still taken after " + Math.round(waitMs / 1000) + " s");
+    if (!told) console.log("browser turn: waiting for another browser test on this machine (port " + port + ")");
+    await sleep(everyMs);
+  }
+}
+
+// Every Chrome of this process shares one turn; the last one to close gives it up.
+let turn: Promise<() => Promise<void>> | null = null;
+let open = 0;
+async function leaveTurn() {
+  if (--open > 0 || !turn) return;
+  const held = turn;
+  turn = null;
+  const leave = await held;
+  await leave();
+}
+
 // Opens a page of `context` as a background window. Playwright attaches to the new target and reports it as the
 // context's page, with the context's viewport, routes and cookies applied.
 async function backgroundPage(cdp: CDPSession, context: BrowserContext, browserContextId: string) {
@@ -101,7 +140,10 @@ async function backgroundPage(cdp: CDPSession, context: BrowserContext, browserC
 
 // A Playwright Browser on a Chrome that never activates a window. newContext, context.newPage and browser.newPage open
 // background windows; close() also ends the Chrome it started and removes its profile folder (one per debugging port).
+// It first waits for its turn (takeTurn), so two test runs never share the GPU with each other.
 export async function launchChrome(extra: string[] = []): Promise<Browser> {
+  open++;
+  await (turn ??= takeTurn());
   const port = await freePort();
   const profile = path.join(os.tmpdir(), PROFILE + port);
   fs.mkdirSync(profile, { recursive: true });
@@ -147,7 +189,11 @@ export async function launchChrome(extra: string[] = []): Promise<Browser> {
       await new Promise((r) => setTimeout(r, 250));
       return null;
     });
-  if (!connected) throw new Error("Chrome did not open its debugging port " + port);
+  if (!connected) {
+    stop();
+    await leaveTurn();
+    throw new Error("Chrome did not open its debugging port " + port);
+  }
   const browser = connected;
   const cdp = await browser.newBrowserCDPSession();
   const contextIds = async () => (await cdp.send("Target.getBrowserContexts")).browserContextIds;
@@ -183,11 +229,17 @@ export async function launchChrome(extra: string[] = []): Promise<Browser> {
     return page;
   };
   const disconnect = browser.close.bind(browser);
+  let closed = false;
   browser.close = async () => {
     await cdp.send("Browser.close").catch(() => {});
     await disconnect().catch(() => {});
     stop();
     process.off("exit", stop);
+    if (!closed) {
+      closed = true;
+      await Promise.race([exited, sleep(5000, false, { ref: false })]);
+      await leaveTurn();
+    }
     // only once Chrome has really exited; if it has not after 5 s, a later launch removes the folder
     if (await Promise.race([exited, sleep(5000, false, { ref: false })]))
       await fs.promises.rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
