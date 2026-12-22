@@ -2,7 +2,7 @@
 // outside the game state (/api/state) and outside the exports and backups, which copy named tables only.
 // Never log the message text.
 import type { ChannelRoom } from "./channel.ts";
-import { DEFAULT_ORIGIN, feedbackEmbed, pingLimiter, sendSentryNotice } from "./discord.ts";
+import { DEFAULT_ORIGIN, feedbackEmbed, pingLimiter, sendFeedbackNotice } from "./discord.ts";
 import { stripInvisible } from "./game.ts";
 
 const MINUTE_MS = 60_000;
@@ -93,7 +93,7 @@ export function pingFeedback(
   if (!room.feedbackLimiter.take(note.at)) return;
   const heldBack = room.feedbackLimiter.drain();
   room.ctx.waitUntil(
-    sendSentryNotice(
+    sendFeedbackNotice(
       room.env,
       feedbackEmbed(room.env.PUBLIC_ORIGIN || origin || DEFAULT_ORIGIN, channel, { ...note, heldBack }),
     ),

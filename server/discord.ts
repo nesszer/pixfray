@@ -155,10 +155,14 @@ export function feedbackEmbed(origin: string, channel: string, n: FeedbackNotice
   };
 }
 
-/** POST one embed to the owner's webhook, with no mentions. Pings and notices share it, and neither uses the ping limiter.
- * Returns false on no webhook, non-2xx or any throw. The URL is never logged. */
-export async function sendSentryNotice(env: Env, embed: DiscordEmbed, fetcher: typeof fetch = fetch): Promise<boolean> {
-  const webhook = env.SENTRY_DISCORD_WEBHOOK;
+/** POST one embed to a Discord webhook, with no mentions. Returns false on no webhook, non-2xx or any throw. The URL is
+ * never logged; `kind` names the sender in the log. */
+async function postEmbed(
+  webhook: string | undefined,
+  kind: "sentry" | "feedback",
+  embed: DiscordEmbed,
+  fetcher: typeof fetch,
+): Promise<boolean> {
   if (!webhook) return false;
   try {
     const res = await fetcher(webhook, {
@@ -168,14 +172,24 @@ export async function sendSentryNotice(env: Env, embed: DiscordEmbed, fetcher: t
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (!res.ok) {
-      console.warn(`sentry discord post failed: HTTP ${res.status}`);
+      console.warn(`${kind} discord post failed: HTTP ${res.status}`);
       return false;
     }
     return true;
   } catch {
-    console.warn("sentry discord post failed: request error");
+    console.warn(`${kind} discord post failed: request error`);
     return false;
   }
+}
+
+/** POST one embed to the owner's sentry webhook. Pings and notices share it, and neither uses the ping limiter. */
+export function sendSentryNotice(env: Env, embed: DiscordEmbed, fetcher: typeof fetch = fetch): Promise<boolean> {
+  return postEmbed(env.SENTRY_DISCORD_WEBHOOK, "sentry", embed, fetcher);
+}
+
+/** POST one !feedback embed to the owner's feedback webhook, or to the sentry one while no feedback webhook is set. */
+export function sendFeedbackNotice(env: Env, embed: DiscordEmbed, fetcher: typeof fetch = fetch): Promise<boolean> {
+  return postEmbed(env.FEEDBACK_DISCORD_WEBHOOK || env.SENTRY_DISCORD_WEBHOOK, "feedback", embed, fetcher);
 }
 
 /** POST one sentry ping to the owner's webhook. Returns false on no webhook, non-2xx or any throw. */

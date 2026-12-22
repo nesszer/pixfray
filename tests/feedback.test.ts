@@ -173,7 +173,7 @@ test("pingFeedback: posts one embed with no mentions and marks fake chat as a te
   assert.ok(call);
   assert.equal(call.url, "https://discord.test/hook");
   assert.deepEqual(call.body.allowed_mentions, { parse: [] });
-  // as: the body is the JSON sendSentryNotice posted, where embeds is an array of objects.
+  // as: the body is the JSON sendFeedbackNotice posted, where embeds is an array of objects.
   const embeds = call.body.embeds as Record<string, unknown>[];
   assert.ok(Array.isArray(embeds) && embeds.length === 1);
   assert.ok(String(embeds[0]?.title).startsWith("TEST (fake chat): "));
