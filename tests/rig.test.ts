@@ -284,28 +284,28 @@ test("rig: frame gates return their reasons (detached blob, edge, too-still walk
   if (!("frames" in edgeResult)) assert.ok(edgeResult.reason.startsWith("frame_edge_"), edgeResult.reason);
 
   // A giant head with small limbs: the walk moves under 3% of the opaque pixels.
-  const stillish = makeArt(100, 200, (set) => {
-    rect(set, 20, 18, 78, 90, 0);
-    rect(set, 47, 90, 52, 110, 1);
-    line(set, 46, 100, 46, 120, 2);
-    line(set, 53, 100, 53, 120, 2);
-    line(set, 47, 110, 47, 190, 3);
-    line(set, 52, 110, 52, 190, 3);
+  const stillish = makeArt(420, 600, (set) => {
+    rect(set, 20, 20, 400, 420, 0);
+    rect(set, 190, 421, 230, 450, 1);
+    line(set, 185, 425, 185, 460, 2);
+    line(set, 235, 425, 235, 460, 2);
+    line(set, 195, 450, 195, 595, 3);
+    line(set, 225, 450, 225, 595, 3);
   });
   const stillPose = makePose({
-    nose: [49, 50],
-    lSh: [46, 100],
-    rSh: [53, 100],
-    lEl: [46, 110],
-    rEl: [53, 110],
-    lWr: [46, 120],
-    rWr: [53, 120],
-    lHip: [47, 110],
-    rHip: [52, 110],
-    lKn: [47, 150],
-    rKn: [52, 150],
-    lAn: [47, 190],
-    rAn: [52, 190],
+    nose: [210, 220],
+    lSh: [185, 425],
+    rSh: [235, 425],
+    lEl: [185, 445],
+    rEl: [235, 445],
+    lWr: [185, 460],
+    rWr: [235, 460],
+    lHip: [195, 450],
+    rHip: [225, 450],
+    lKn: [195, 520],
+    rKn: [225, 520],
+    lAn: [195, 595],
+    rAn: [225, 595],
   });
   const stillResult = rig(stillish, [stillPose]);
   assert.ok(!("frames" in stillResult));
