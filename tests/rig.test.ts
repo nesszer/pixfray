@@ -2,6 +2,8 @@
 // feet on the bottom row and the darkened reused far leg.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { FRAMES, PAD, rig, type RigJoint, type RigPose } from "../src/rig.ts";
 import { outline, type Img, type SpriteArt } from "../src/spritify.ts";
 
@@ -355,4 +357,140 @@ test("rig: the still is the 1x outlined art", () => {
   assert.ok("frames" in result);
   if (!("frames" in result)) return;
   assert.deepEqual(result.still, outline(art));
+});
+
+// Same measure as rig.ts diffFraction: share of opaque-union pixels whose color or opacity differs.
+function diffFraction(a: Img, b: Img) {
+  let diff = 0,
+    opaque = 0;
+  for (let p = 0; p < a.width * a.height; p++) {
+    const i = p * 4,
+      aa = (a.data[i + 3] ?? 0) >= 128,
+      ba = (b.data[i + 3] ?? 0) >= 128;
+    if (!aa && !ba) continue;
+    opaque++;
+    if (aa !== ba) diff++;
+    else if (
+      aa &&
+      ((a.data[i] ?? 0) !== (b.data[i] ?? 0) ||
+        (a.data[i + 1] ?? 0) !== (b.data[i + 1] ?? 0) ||
+        (a.data[i + 2] ?? 0) !== (b.data[i + 2] ?? 0))
+    )
+      diff++;
+  }
+  return opaque ? diff / opaque : 0;
+}
+
+test("rig: hand-joints fixture has 13 joints inside each picture", () => {
+  const rigDir = path.join(import.meta.dirname, "fixtures", "rig");
+  const cutoutDir = path.join(import.meta.dirname, "fixtures", "cutout");
+  const all = JSON.parse(readFileSync(path.join(rigDir, "hand-joints.json"), "utf8")) as Record<
+    string,
+    Record<string, [number, number, number]>
+  >;
+  const names = Object.keys(all);
+  assert.equal(names.length, 6);
+  for (const name of names) {
+    const joints = all[name];
+    assert.ok(joints);
+    if (!joints) continue;
+    const entries = Object.entries(joints);
+    assert.equal(entries.length, 13, name);
+    const inRig = path.join(rigDir, `${name}.png`),
+      file = existsSync(inRig) ? inRig : path.join(cutoutDir, `${name}.png`);
+    const png = readFileSync(file);
+    assert.equal(png.subarray(1, 4).toString(), "PNG", file);
+    const view = new DataView(png.buffer, png.byteOffset, png.byteLength),
+      width = view.getUint32(16),
+      height = view.getUint32(20);
+    for (const [joint, [x, y, z]] of entries) {
+      assert.ok(Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z), `${name}.${joint}`);
+      assert.ok(x >= 0 && x < width && y >= 0 && y < height, `${name}.${joint} (${x},${y}) outside ${width}x${height}`);
+    }
+  }
+});
+
+test("rig: front walk frame 0 differs from the still by at least 0.08", () => {
+  const art = makeArt(FRONT.w, FRONT.h, FRONT.draw),
+    result = rig(art, [FRONT.pose()]);
+  assert.ok("frames" in result, "reason" in result ? result.reason : "");
+  if (!("frames" in result)) return;
+  const still = result.frames[3],
+    walk = result.frames[0];
+  assert.ok(still && walk);
+  if (!still || !walk) return;
+  assert.ok(diffFraction(walk, still) >= 0.08, `frame 0 differs by ${diffFraction(walk, still)}`);
+});
+
+test("rig: a long strike arm is scaled to stay inside the cell", () => {
+  // The right arm is long enough to cross the cell's right edge in the straight strike frame without scaling.
+  const art = makeArt(30, 90, (set) => {
+    rect(set, 10, 10, 19, 40, 1);
+    rect(set, 11, 2, 18, 9, 0);
+    line(set, 5, 12, 10, 12, 2);
+    line(set, 19, 12, 25, 12, 2);
+    line(set, 5, 12, 5, 34, 2);
+    line(set, 25, 12, 25, 34, 2);
+    line(set, 12, 40, 12, 85, 3);
+    line(set, 17, 40, 17, 85, 3);
+  });
+  const pose = makePose({
+    nose: [14, 5],
+    lSh: [5, 12],
+    rSh: [25, 12],
+    lEl: [5, 23],
+    rEl: [25, 23],
+    lWr: [5, 34],
+    rWr: [25, 34],
+    lHip: [12, 40],
+    rHip: [17, 40],
+    lKn: [12, 62],
+    rKn: [17, 62],
+    lAn: [12, 85],
+    rAn: [17, 85],
+  });
+  const result = rig(art, [pose]);
+  assert.ok("frames" in result, "reason" in result ? result.reason : "");
+});
+
+test("rig: minLegs changes only the short_legs decision", () => {
+  const art = makeArt(FRONT.w, FRONT.h, FRONT.draw);
+  const ok = FRONT.pose();
+  const base = rig(art, [ok]);
+  assert.ok("frames" in base, "reason" in base ? base.reason : "");
+  if (!("frames" in base)) return;
+  assert.deepEqual(rig(art, [ok], { minLegs: 0.1 }), base);
+
+  const short = FRONT.pose();
+  const hipL = short[23],
+    hipR = short[24],
+    kneeL = short[25],
+    kneeR = short[26];
+  assert.ok(hipL && hipR && kneeL && kneeR);
+  if (!hipL || !hipR || !kneeL || !kneeR) return;
+  hipL.y = 32;
+  hipR.y = 32;
+  kneeL.y = 35;
+  kneeR.y = 35;
+  const shortDefault = rig(art, [short]);
+  assert.ok(!("frames" in shortDefault));
+  if (!("frames" in shortDefault)) assert.equal(shortDefault.reason, "short_legs");
+  assert.ok("frames" in rig(art, [short], { minLegs: 0.1 }));
+
+  const hidden = FRONT.pose();
+  const shoulder = hidden[11];
+  assert.ok(shoulder);
+  if (shoulder) shoulder.visibility = 0.4;
+  const hiddenDefault = rig(art, [hidden]),
+    hiddenRelaxed = rig(art, [hidden], { minLegs: 0.1 });
+  assert.ok(!("frames" in hiddenDefault) && !("frames" in hiddenRelaxed));
+  if (!("frames" in hiddenDefault) && !("frames" in hiddenRelaxed))
+    assert.equal(hiddenRelaxed.reason, hiddenDefault.reason);
+
+  const off = FRONT.pose();
+  for (const p of off) if (p.visibility) p.x += 100;
+  const offDefault = rig(art, [off]),
+    offRelaxed = rig(art, [off], { minLegs: 0.1 });
+  assert.ok(!("frames" in offDefault) && !("frames" in offRelaxed));
+  if (!("frames" in offDefault) && !("frames" in offRelaxed)) assert.equal(offRelaxed.reason, offDefault.reason);
 });
