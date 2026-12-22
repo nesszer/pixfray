@@ -41,7 +41,6 @@ const s: {
   redrawn: Img | null;
   sprite: Img | null;
   info: SpriteInfo | null;
-  busy: boolean;
   // the viewer's tap (0-1 across the picture), the model's answer to it, and whether that answer is still coming
   tap: { x: number; y: number } | null;
   prob: Float32Array | null;
@@ -57,7 +56,6 @@ const s: {
   redrawn: null,
   sprite: null,
   info: null,
-  busy: false,
   tap: null,
   prob: null,
   tapping: false,
@@ -68,6 +66,8 @@ const s: {
   redrawing: false,
   onChange: () => {},
 };
+// Worked out from the jobs still running, never stored: no click or late answer can turn Send on while one is open.
+const busy = () => s.reading || s.tapping || s.sending || s.redrawing || currentBuild !== null;
 
 const base = "/api/sprite/" + CHANNEL;
 const name = (file: File) =>
@@ -85,18 +85,18 @@ function render() {
   const ai = s.info?.ai || { available: false, left: 0 };
   aiBtn.hidden = !ai.available;
   aiBtn.textContent = s.redrawn ? "Redraw again" : "Redraw with AI";
-  aiBtn.disabled = s.busy || !s.source || ai.left <= 0;
+  aiBtn.disabled = busy() || !s.source || ai.left <= 0;
   aiBtn.title = ai.left <= 0 ? "No AI redraws left today" : ai.left + " AI redraws left today";
   plainBtn.hidden = !s.redrawn;
-  plainBtn.disabled = s.busy;
-  bgInput.disabled = s.busy || Boolean(s.redrawn); // the AI draws on plain white, which always goes
+  plainBtn.disabled = busy();
+  bgInput.disabled = busy() || Boolean(s.redrawn); // the AI draws on plain white, which always goes
   const locked = s.sending || s.redrawing;
   fileInput.disabled = locked;
   walkInput.disabled = locked;
   tapBtn.disabled = locked;
   untapBtn.disabled = locked;
   const left = s.info?.submitsLeft ?? 0;
-  sendBtn.disabled = s.busy || s.walkBusy || !s.sprite || !nameInput.value.trim() || left <= 0;
+  sendBtn.disabled = busy() || s.walkBusy || !s.sprite || !nameInput.value.trim() || left <= 0;
   $("#sprite-note").textContent = s.info
     ? "(" + left + " sends left today" + (ai.available ? ", " + ai.left + " AI redraws" : "") + ")"
     : "";
@@ -197,7 +197,7 @@ function syncWalkStatus() {
   else if (s.redrawn) setStatus(walkStatus, WALK_REDRAWN);
   else if (!bgInput.checked) setStatus(walkStatus, WALK_NO_BG);
   else if (s.walk) return; // the success or failure line stays until the next change
-  else if (s.tapping || s.walkBusy || (s.busy && walkWanted())) setStatus(walkStatus, WALK_BUILDING);
+  else if (s.tapping || s.walkBusy || (busy() && walkWanted())) setStatus(walkStatus, WALK_BUILDING);
   else setStatus(walkStatus, WALK_WAITING);
 }
 function poseFailed(message: string) {
@@ -289,7 +289,7 @@ worker.onmessage = ({ data }: MessageEvent<SpriteReply>) => {
   }
   if (data.id !== job) return;
   const build = currentBuild;
-  s.busy = false;
+  currentBuild = null;
   s.sprite = data.sprite;
   if (!s.sprite) {
     setStatus(
@@ -309,7 +309,7 @@ worker.onmessage = ({ data }: MessageEvent<SpriteReply>) => {
 };
 worker.onerror = () => {
   job++;
-  s.busy = false;
+  currentBuild = null;
   cancelWalk();
   syncWalkStatus();
   setStatus(walkStatus, ""); // a failed build is not a walk in progress
@@ -323,7 +323,6 @@ function rebuild() {
   cancelWalk();
   currentBuild = null;
   s.sprite = null;
-  s.busy = Boolean(from) || s.reading;
   if (from && !s.reading) {
     const { width, height, data } = from,
       removeBg = Boolean(s.redrawn) || bgInput.checked,
@@ -405,7 +404,7 @@ function tapAt(x: number, y: number) {
   cancelWalk();
   s.tap = { x, y };
   s.prob = null;
-  s.tapping = s.busy = true;
+  s.tapping = true;
   syncWalkStatus();
   drawSource();
   render();
@@ -492,7 +491,6 @@ fileInput.addEventListener("change", async () => {
   currentBuild = null;
   cancelWalk();
   s.reading = true;
-  s.busy = true;
   s.redrawn = null;
   s.sprite = null;
   clearTap();
@@ -511,7 +509,6 @@ fileInput.addEventListener("change", async () => {
     setStatus(status, (error as Error).message, "error"); // decodeFile throws only Errors
   }
   s.reading = false;
-  s.busy = false;
   clearTap(); // a new picture starts with the automatic cutout
   rebuild();
 });
@@ -527,13 +524,12 @@ plainBtn.addEventListener("click", () => {
 });
 
 aiBtn.addEventListener("click", async () => {
-  if (!s.source || s.sending || s.redrawing) return;
+  if (!s.source || busy()) return;
   s.redrawing = true;
   job++;
   currentBuild = null;
   cancelWalk();
   syncWalkStatus();
-  s.busy = true;
   render();
   setStatus(status, "Redrawing with AI. This takes about 10 seconds…");
   const image = await encode(shrink(s.source, REDRAW_MAX), "image/jpeg");
@@ -553,13 +549,12 @@ aiBtn.addEventListener("click", async () => {
     setStatus(status, errorText(r), "error");
   }
   s.redrawing = false;
-  s.busy = false;
   rebuild();
 });
 
 walkInput.addEventListener("change", () => {
   if (!walkInput.checked) {
-    if (s.source && !s.reading) rebuild();
+    if (s.source && !s.reading && !s.tapping) rebuild();
     else {
       cancelWalk();
       syncWalkStatus();
@@ -574,8 +569,7 @@ walkInput.addEventListener("change", () => {
 });
 
 sendBtn.addEventListener("click", async () => {
-  if (!s.sprite || s.busy || s.walkBusy) return;
-  s.busy = true;
+  if (!s.sprite || busy() || s.walkBusy) return;
   s.sending = true;
   render();
   const walk = walkInput.checked ? s.walk : null;
@@ -588,7 +582,6 @@ sendBtn.addEventListener("click", async () => {
       }
     : { label: nameInput.value.trim(), image: await encode(s.sprite), ai: Boolean(s.redrawn) };
   const r = await api(base, { method: "POST", body });
-  s.busy = false;
   s.sending = false;
   if (!r.ok) {
     setStatus(status, errorText(r), "error");

@@ -1358,6 +1358,129 @@ try {
     );
   });
 
+  // 3l. Unticking the walk box while a tap is held open keeps Send and Redraw locked; the tap's answer rebuilds.
+  await withPage(sizes[0], async (page) => {
+    let releaseTap = () => {};
+    const tapGate = new Promise<void>((r) => {
+      releaseTap = r;
+    });
+    await page.route(/tap-worker/, async (r) => {
+      await tapGate;
+      return r.fulfill({ status: 200, contentType: "text/javascript", body: FAKE_TAP_JS });
+    });
+    await fakePoseWorker(page, 0);
+    const sent = await stubSpriteMaker(page, () => ({ ok: true, image: "", left: 2 }));
+    await visit(page, "/?channel=nesszerra", "#sprite-maker:not([hidden])");
+    await loadFigure(page);
+    await page.locator("#sprite-walk").check();
+    await page.locator("#sprite-tap").click();
+    await page.locator("#sprite-walk").uncheck();
+    await page.waitForTimeout(1000); // the untick's rebuild answer lands while the tap is still held
+    await disabledIs(page, "#sprite-send", true, "Send stays locked while the tap is held");
+    await disabledIs(page, "#sprite-ai", true, "Redraw stays locked while the tap is held");
+    assert.equal(sent.length, 0, "nothing sent yet");
+    releaseTap();
+    await page.waitForSelector("#sprite-send:enabled");
+    await page.locator("#sprite-send").click();
+    await waitText(page, "#sprite-status", /^Sent/);
+    assert.equal(sent.length, 1, "one click sends one picture");
+    assert.equal("walk" in (sent[0] ?? {}), false, "no walk sent after unticking during the tap");
+  });
+
+  // 3m. The box ticked, unticked and ticked again during a held tap still builds the walk after release.
+  await withPage(sizes[0], async (page) => {
+    let releaseTap = () => {};
+    const tapGate = new Promise<void>((r) => {
+      releaseTap = r;
+    });
+    await page.route(/tap-worker/, async (r) => {
+      await tapGate;
+      return r.fulfill({ status: 200, contentType: "text/javascript", body: FAKE_TAP_JS });
+    });
+    await fakePoseWorker(page, 0);
+    const sent = await stubSpriteMaker(page);
+    await visit(page, "/?channel=nesszerra", "#sprite-maker:not([hidden])");
+    await loadFigure(page);
+    await page.locator("#sprite-walk").check();
+    await page.locator("#sprite-tap").click();
+    await page.locator("#sprite-walk").uncheck();
+    await page.locator("#sprite-walk").check();
+    releaseTap();
+    await page.waitForSelector("#sprite-walk-canvas:not([hidden])");
+    await page.waitForSelector("#sprite-send:enabled");
+    await page.locator("#sprite-send").click();
+    await waitText(page, "#sprite-status", /^Sent/);
+    assert.equal(typeof sent[0]?.walk, "string", "a walk is built and sent after release");
+  });
+
+  // 3n. A new picture during a held tap turns Send on for it; the old tap's late answer changes nothing.
+  await withPage(sizes[0], async (page) => {
+    let releaseTap = () => {};
+    const tapGate = new Promise<void>((r) => {
+      releaseTap = r;
+    });
+    await page.route(/tap-worker/, async (r) => {
+      await tapGate;
+      return r.fulfill({ status: 200, contentType: "text/javascript", body: FAKE_TAP_JS });
+    });
+    await stubSpriteMaker(page);
+    await visit(page, "/?channel=nesszerra", "#sprite-maker:not([hidden])");
+    await loadFigure(page);
+    await page.locator("#sprite-walk").check();
+    await page.locator("#sprite-tap").click();
+    await page.locator("#sprite-file").setInputFiles({
+      name: "second.png",
+      mimeType: "image/png",
+      buffer: figurePng(),
+    });
+    await page.waitForSelector("#sprite-send:enabled");
+    releaseTap();
+    await page.waitForTimeout(500); // the old tap's answer lands here and must be ignored
+    await textIs(page, "#sprite-status", "", "the old tap's late answer changes no status");
+    await page.waitForSelector("#sprite-send:enabled");
+  });
+
+  // 3o. A held send locks the form and ignores extra clicks on Send.
+  await withPage(sizes[0], async (page) => {
+    const sent = await stubSpriteMaker(page, () => ({ ok: true, image: "", left: 2 }));
+    let posts = 0,
+      started = () => {},
+      release = () => {};
+    const began = new Promise<void>((r) => {
+      started = r;
+    });
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    await page.route("**/api/sprite/nesszerra", async (r) => {
+      if (r.request().method() !== "POST") return r.fallback();
+      posts++;
+      started();
+      await gate;
+      return r.fallback();
+    });
+    await visit(page, "/?channel=nesszerra", "#sprite-maker:not([hidden])");
+    await loadFigure(page);
+    await page.waitForSelector("#sprite-ai:enabled");
+    await page.locator("#sprite-send").click();
+    await began;
+    await disabledIs(page, "#sprite-send", true, "Send locked while sending");
+    await disabledIs(page, "#sprite-ai", true, "Redraw locked while sending");
+    await disabledIs(page, "#sprite-walk", true, "walk box locked while sending");
+    await disabledIs(page, "#sprite-file", true, "file picker locked while sending");
+    await disabledIs(page, "#sprite-tap", true, "tap button locked while sending");
+    await disabledIs(page, "#sprite-untap", true, "untap button locked while sending");
+    await page.evaluate(() => {
+      const b = document.querySelector("#sprite-send");
+      b?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      b?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    release();
+    await waitText(page, "#sprite-status", /^Sent/);
+    assert.equal(posts, 1, "extra clicks on Send while it is held send one POST");
+    assert.equal(sent.length, 1, "one picture sent");
+  });
+
   // 4. Signed in but not a moderator -> admin gate.
   await withPage(sizes[0], async (page) => {
     await stubSession(page, user);
