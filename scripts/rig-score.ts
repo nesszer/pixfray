@@ -11,7 +11,7 @@ import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { POSE_MODEL_BYTES, POSE_MODEL_SHA256, POSE_MODEL_URL } from "../src/pose-files.ts";
 import { FRAMES, rig, type RigPose } from "../src/rig.ts";
-import { spritifyArt, type Img } from "../src/spritify.ts";
+import { removeBackground, spritifyArt, type Img } from "../src/spritify.ts";
 import { MEDIAPIPE_VERSION } from "../src/tap-files.ts";
 import { launchChrome } from "../tests/chrome.ts";
 import { CUTOUT_DIR, label } from "./lib/cutout-score.ts";
@@ -35,6 +35,7 @@ const sheetPath = argAfter("--sheet") ?? SHEET_FILE;
 const previewPath = PREVIEW_FILE;
 const wantJson = args.includes("--json");
 const wantCpu = args.includes("--cpu");
+const appCut = args.includes("--app-cut");
 
 async function modelFile() {
   if (!existsSync(MODEL_FILE)) {
@@ -204,70 +205,87 @@ async function runModel() {
 
     for (const name of names) {
       const { img, truth } = loadPicture(name);
-      const art = cutArt(img, truth);
+      const art = appCut ? spritifyArt(img) : cutArt(img, truth);
+      let appMaskB64: string | null = null;
+      if (appCut) {
+        const cut = removeBackground(img);
+        const mask = new Uint8Array(img.width * img.height);
+        for (let p = 0; p < mask.length; p++) mask[p] = (cut.data[p * 4 + 3] ?? 0) >= 128 ? 1 : 0;
+        appMaskB64 = Buffer.from(mask).toString("base64");
+      }
       let out: PictureOut;
       try {
-        out = await page.evaluate(async (name): Promise<PictureOut> => {
-          type St = PageState;
-          const img = new Image();
-          img.src = `/pic/${name}.png`;
-          await img.decode();
-          const w = img.naturalWidth,
-            h = img.naturalHeight;
-          const canvas = document.createElement("canvas");
-          canvas.width = w;
-          canvas.height = h;
-          // as: a canvas always has a 2d context
-          const ctx = canvas.getContext("2d", { willReadFrequently: true }) as CanvasRenderingContext2D;
-          ctx.drawImage(img, 0, 0);
-          const rawData = ctx.getImageData(0, 0, w, h);
-          const maskImg = new Image();
-          maskImg.src = `/mask/${name}.mask.png`;
-          await maskImg.decode();
-          // as: the same canvas always has the same 2d context
-          const mctx = canvas.getContext("2d", { willReadFrequently: true }) as CanvasRenderingContext2D;
-          mctx.drawImage(maskImg, 0, 0);
-          const maskData = mctx.getImageData(0, 0, w, h);
-          const rawImage = new ImageData(new Uint8ClampedArray(rawData.data), w, h);
-          const cutImage = new ImageData(new Uint8ClampedArray(rawData.data), w, h);
-          for (let p = 0; p < w * h; p++) {
-            if ((maskData.data[p * 4] ?? 0) >= 128) continue;
-            cutImage.data[p * 4] = 128;
-            cutImage.data[p * 4 + 1] = 128;
-            cutImage.data[p * 4 + 2] = 128;
-            cutImage.data[p * 4 + 3] = 255;
-          }
-          const run = async (input: ImageData) => {
-            const t0 = performance.now();
-            let state: St = (globalThis as unknown as { poseScore: St }).poseScore;
-            let result: ReturnType<St["pose"]["detect"]>;
-            try {
-              result = state.pose.detect(input);
-            } catch (error) {
-              if (state.delegate === "CPU") throw error;
-              state.pose.close();
-              const pose = await state.mp.PoseLandmarker.createFromOptions(state.files, {
-                baseOptions: { modelAssetPath: "/model.task", delegate: "CPU" },
-                runningMode: "IMAGE",
-                numPoses: 2,
-              });
-              state = { ...state, pose, delegate: "CPU" };
-              // as: the page's own global set by the init evaluate
-              (globalThis as unknown as { poseScore: St }).poseScore = state;
-              result = state.pose.detect(input);
+        out = await page.evaluate(
+          async ({ name, appMaskB64 }): Promise<PictureOut> => {
+            type St = PageState;
+            const img = new Image();
+            img.src = `/pic/${name}.png`;
+            await img.decode();
+            const w = img.naturalWidth,
+              h = img.naturalHeight;
+            const canvas = document.createElement("canvas");
+            canvas.width = w;
+            canvas.height = h;
+            // as: a canvas always has a 2d context
+            const ctx = canvas.getContext("2d", { willReadFrequently: true }) as CanvasRenderingContext2D;
+            ctx.drawImage(img, 0, 0);
+            const rawData = ctx.getImageData(0, 0, w, h);
+            const mask = new Uint8Array(w * h);
+            if (appMaskB64) {
+              const bin = atob(appMaskB64);
+              for (let i = 0; i < bin.length; i++) mask[i] = bin.charCodeAt(i);
+            } else {
+              const maskImg = new Image();
+              maskImg.src = `/mask/${name}.mask.png`;
+              await maskImg.decode();
+              // as: the same canvas always has the same 2d context
+              const mctx = canvas.getContext("2d", { willReadFrequently: true }) as CanvasRenderingContext2D;
+              mctx.drawImage(maskImg, 0, 0);
+              const maskData = mctx.getImageData(0, 0, w, h);
+              for (let p = 0; p < w * h; p++) mask[p] = (maskData.data[p * 4] ?? 0) >= 128 ? 1 : 0;
             }
-            const poseMs = performance.now() - t0;
-            try {
-              const poses = result.landmarks.map((person) =>
-                person.map((p) => ({ x: p.x * w, y: p.y * h, z: p.z * w, visibility: p.visibility ?? 0 })),
-              );
-              return { poses, poseMs, delegate: state.delegate };
-            } finally {
-              result.close();
+            const rawImage = new ImageData(new Uint8ClampedArray(rawData.data), w, h);
+            const cutImage = new ImageData(new Uint8ClampedArray(rawData.data), w, h);
+            for (let p = 0; p < w * h; p++) {
+              if (mask[p]) continue;
+              cutImage.data[p * 4] = 128;
+              cutImage.data[p * 4 + 1] = 128;
+              cutImage.data[p * 4 + 2] = 128;
+              cutImage.data[p * 4 + 3] = 255;
             }
-          };
-          return { raw: await run(rawImage), cut: await run(cutImage) };
-        }, name);
+            const run = async (input: ImageData) => {
+              const t0 = performance.now();
+              let state: St = (globalThis as unknown as { poseScore: St }).poseScore;
+              let result: ReturnType<St["pose"]["detect"]>;
+              try {
+                result = state.pose.detect(input);
+              } catch (error) {
+                if (state.delegate === "CPU") throw error;
+                state.pose.close();
+                const pose = await state.mp.PoseLandmarker.createFromOptions(state.files, {
+                  baseOptions: { modelAssetPath: "/model.task", delegate: "CPU" },
+                  runningMode: "IMAGE",
+                  numPoses: 2,
+                });
+                state = { ...state, pose, delegate: "CPU" };
+                // as: the page's own global set by the init evaluate
+                (globalThis as unknown as { poseScore: St }).poseScore = state;
+                result = state.pose.detect(input);
+              }
+              const poseMs = performance.now() - t0;
+              try {
+                const poses = result.landmarks.map((person) =>
+                  person.map((p) => ({ x: p.x * w, y: p.y * h, z: p.z * w, visibility: p.visibility ?? 0 })),
+                );
+                return { poses, poseMs, delegate: state.delegate };
+              } finally {
+                result.close();
+              }
+            };
+            return { raw: await run(rawImage), cut: await run(cutImage) };
+          },
+          { name, appMaskB64 },
+        );
       } catch (error) {
         const reason = `pose_error: ${String(error)}`;
         const fail: InputScore = { sheet: false, reason, pose_ms: 0, rig_ms: 0, ms: 0, delegate: initDelegate };

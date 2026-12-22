@@ -8,7 +8,7 @@
   "delegate": "GPU",
   "delegates": ["GPU"],
   "renderer": "ANGLE (AMD, ANGLE Metal Renderer: AMD Radeon Pro Vega 64, Unspecified Version)",
-  "load_ms": 3906,
+  "load_ms": 1051,
   "summary": {
     "rig_total": 15,
     "rig_sheet": 9,
@@ -16,9 +16,9 @@
     "rig_sheet_cut": 8,
     "single_total": 17,
     "single_sheet": 1,
-    "mean_ms": 695,
-    "mean_ms_rig": 69,
-    "max_ms": 20435
+    "mean_ms": 35,
+    "mean_ms_rig": 27,
+    "max_ms": 448
   },
   "per_picture": [
     {
@@ -27,21 +27,21 @@
       "decision": "single",
       "input": null,
       "reason": "low_visibility",
-      "ms": 20435,
+      "ms": 448,
       "raw": {
         "sheet": false,
         "reason": "low_visibility",
-        "pose_ms": 40767,
-        "rig_ms": 3,
-        "ms": 40770,
+        "pose_ms": 864,
+        "rig_ms": 1,
+        "ms": 865,
         "delegate": "GPU"
       },
       "cut": {
         "sheet": false,
         "reason": "low_visibility",
-        "pose_ms": 99,
+        "pose_ms": 30,
         "rig_ms": 0,
-        "ms": 99,
+        "ms": 30,
         "delegate": "GPU"
       }
     },
@@ -51,21 +51,21 @@
       "decision": "single",
       "input": null,
       "reason": "low_visibility",
-      "ms": 72,
+      "ms": 28,
       "raw": {
         "sheet": false,
         "reason": "low_visibility",
-        "pose_ms": 84,
+        "pose_ms": 35,
         "rig_ms": 0,
-        "ms": 84,
+        "ms": 35,
         "delegate": "GPU"
       },
       "cut": {
         "sheet": false,
         "reason": "low_visibility",
-        "pose_ms": 59,
+        "pose_ms": 20,
         "rig_ms": 0,
-        "ms": 59,
+        "ms": 20,
         "delegate": "GPU"
       }
     },
@@ -75,21 +75,21 @@
       "decision": "single",
       "input": null,
       "reason": "low_visibility",
-      "ms": 59,
+      "ms": 26,
       "raw": {
         "sheet": false,
         "reason": "low_visibility",
-        "pose_ms": 68,
+        "pose_ms": 33,
         "rig_ms": 0,
-        "ms": 68,
+        "ms": 33,
         "delegate": "GPU"
       },
       "cut": {
         "sheet": false,
         "reason": "low_visibility",
-        "pose_ms": 49,
+        "pose_ms": 18,
         "rig_ms": 0,
-        "ms": 49,
+        "ms": 18,
         "delegate": "GPU"
       }
     },
@@ -99,21 +99,21 @@
       "decision": "single",
       "input": null,
       "reason": "low_visibility",
-      "ms": 69,
+      "ms": 20,
       "raw": {
         "sheet": false,
         "reason": "low_visibility",
-        "pose_ms": 77,
+        "pose_ms": 19,
         "rig_ms": 0,
-        "ms": 77,
+        "ms": 19,
         "delegate": "GPU"
       },
       "cut": {
         "sheet": false,
         "reason": "low_visibility",
-        "pose_ms": 61,
+        "pose_ms": 20,
         "rig_ms": 0,
-        "ms": 61,
+        "ms": 20,
         "delegate": "GPU"
       }
     },
@@ -123,21 +123,21 @@
       "decision": "sheet",
       "input": "cut",
       "reason": null,
-      "ms": 110,
+      "ms": 44,
       "raw": {
         "sheet": true,
         "reason": null,
-        "pose_ms": 56,
-        "rig_ms": 56,
-        "ms": 112,
+        "pose_ms": 18,
+        "rig_ms": 23,
+        "ms": 41,
         "delegate": "GPU"
       },
       "cut": {
         "sheet": true,
         "reason": null,
-        "pose_ms": 56,
-        "rig_ms": 51,
-        "ms": 107,
+        "pose_ms": 28,
+        "rig_ms": 19,
+        "ms": 46,
         "delegate": "GPU"
       }
     },
@@ -147,21 +147,21 @@
       "decision": "sheet",
       "input": "cut",
       "reason": null,
-      "ms": 96,
+      "ms": 35,
       "raw": {
         "sheet": true,
         "reason": null,
-        "pose_ms": 83,
-        "rig_ms": 40,
-        "ms": 123,
+        "pose_ms": 19,
+        "rig_ms": 14,
+        "ms": 33,
         "delegate": "GPU"
       },
       "cut": {
         "sheet": true,
         "reason": null,
-        "pose_ms": 57,
-        "rig_ms": 11,
-        "ms": 68,
+        "pose_ms": 26,
+        "rig_ms": 10,
+        "ms": 36,
         "delegate": "GPU"
       }
     },
@@ -171,21 +171,21 @@
       "decision": "single",
       "input": null,
       "reason": "raw=pose_count; cut=low_visibility",
-      "ms": 47,
+      "ms": 14,
       "raw": {
         "sheet": false,
         "reason": "pose_count",
-        "pose_ms": 38,
+        "pose_ms": 9,
         "rig_ms": 0,
-        "ms": 38,
+        "ms": 9,
         "delegate": "GPU"
       },
       "cut": {
         "sheet": false,
         "reason": "low_visibility",
-        "pose_ms": 55,
+        "pose_ms": 19,
         "rig_ms": 0,
-        "ms": 55,
+        "ms": 19,
         "delegate": "GPU"
       }
     },
@@ -195,21 +195,21 @@
       "decision": "single",
       "input": null,
       "reason": "raw=pose_count; cut=low_visibility",
-      "ms": 54,
+      "ms": 17,
       "raw": {
         "sheet": false,
         "reason": "pose_count",
-        "pose_ms": 17,
+        "pose_ms": 16,
         "rig_ms": 0,
-        "ms": 17,
+        "ms": 16,
         "delegate": "GPU"
       },
       "cut": {
         "sheet": false,
         "reason": "low_visibility",
-        "pose_ms": 91,
+        "pose_ms": 17,
         "rig_ms": 0,
-        "ms": 91,
+        "ms": 17,
         "delegate": "GPU"
       }
     },
@@ -219,21 +219,21 @@
       "decision": "single",
       "input": null,
       "reason": "low_visibility",
-      "ms": 73,
+      "ms": 23,
       "raw": {
         "sheet": false,
         "reason": "low_visibility",
-        "pose_ms": 57,
+        "pose_ms": 28,
         "rig_ms": 0,
-        "ms": 57,
+        "ms": 28,
         "delegate": "GPU"
       },
       "cut": {
         "sheet": false,
         "reason": "low_visibility",
-        "pose_ms": 88,
+        "pose_ms": 17,
         "rig_ms": 0,
-        "ms": 88,
+        "ms": 17,
         "delegate": "GPU"
       }
     },
@@ -243,21 +243,21 @@
       "decision": "sheet",
       "input": "cut",
       "reason": null,
-      "ms": 118,
+      "ms": 36,
       "raw": {
         "sheet": true,
         "reason": null,
-        "pose_ms": 90,
-        "rig_ms": 80,
-        "ms": 169,
+        "pose_ms": 32,
+        "rig_ms": 6,
+        "ms": 38,
         "delegate": "GPU"
       },
       "cut": {
         "sheet": true,
         "reason": null,
-        "pose_ms": 52,
-        "rig_ms": 14,
-        "ms": 66,
+        "pose_ms": 18,
+        "rig_ms": 16,
+        "ms": 33,
         "delegate": "GPU"
       }
     },
@@ -267,199 +267,7 @@
       "decision": "single",
       "input": null,
       "reason": "pose_count",
-      "ms": 26,
-      "raw": {
-        "sheet": false,
-        "reason": "pose_count",
-        "pose_ms": 41,
-        "rig_ms": 0,
-        "ms": 41,
-        "delegate": "GPU"
-      },
-      "cut": {
-        "sheet": false,
-        "reason": "pose_count",
-        "pose_ms": 11,
-        "rig_ms": 0,
-        "ms": 11,
-        "delegate": "GPU"
-      }
-    },
-    {
-      "name": "pet-vulture-desert",
-      "expect": "single",
-      "decision": "single",
-      "input": null,
-      "reason": "raw=pose_count; cut=not_upright",
-      "ms": 30,
-      "raw": {
-        "sheet": false,
-        "reason": "pose_count",
-        "pose_ms": 11,
-        "rig_ms": 0,
-        "ms": 11,
-        "delegate": "GPU"
-      },
-      "cut": {
-        "sheet": false,
-        "reason": "not_upright",
-        "pose_ms": 48,
-        "rig_ms": 0,
-        "ms": 48,
-        "delegate": "GPU"
-      }
-    },
-    {
-      "name": "drawing-anime-brick",
-      "expect": "single",
-      "decision": "single",
-      "input": null,
-      "reason": "pose_count",
-      "ms": 26,
-      "raw": {
-        "sheet": false,
-        "reason": "pose_count",
-        "pose_ms": 15,
-        "rig_ms": 0,
-        "ms": 15,
-        "delegate": "GPU"
-      },
-      "cut": {
-        "sheet": false,
-        "reason": "pose_count",
-        "pose_ms": 37,
-        "rig_ms": 0,
-        "ms": 37,
-        "delegate": "GPU"
-      }
-    },
-    {
-      "name": "drawing-singer-park",
-      "expect": "rig",
-      "decision": "single",
-      "input": null,
-      "reason": "pose_count",
-      "ms": 25,
-      "raw": {
-        "sheet": false,
-        "reason": "pose_count",
-        "pose_ms": 13,
-        "rig_ms": 0,
-        "ms": 13,
-        "delegate": "GPU"
-      },
-      "cut": {
-        "sheet": false,
-        "reason": "pose_count",
-        "pose_ms": 36,
-        "rig_ms": 0,
-        "ms": 36,
-        "delegate": "GPU"
-      }
-    },
-    {
-      "name": "drawing-collie-street",
-      "expect": "single",
-      "decision": "single",
-      "input": null,
-      "reason": "pose_count",
-      "ms": 31,
-      "raw": {
-        "sheet": false,
-        "reason": "pose_count",
-        "pose_ms": 22,
-        "rig_ms": 0,
-        "ms": 22,
-        "delegate": "GPU"
-      },
-      "cut": {
-        "sheet": false,
-        "reason": "pose_count",
-        "pose_ms": 40,
-        "rig_ms": 0,
-        "ms": 40,
-        "delegate": "GPU"
-      }
-    },
-    {
-      "name": "drawing-pixel-ogre-sand",
-      "expect": "rig",
-      "decision": "sheet",
-      "input": "raw",
-      "reason": null,
-      "ms": 51,
-      "raw": {
-        "sheet": true,
-        "reason": null,
-        "pose_ms": 52,
-        "rig_ms": 15,
-        "ms": 66,
-        "delegate": "GPU"
-      },
-      "cut": {
-        "sheet": false,
-        "reason": "pose_count",
-        "pose_ms": 36,
-        "rig_ms": 0,
-        "ms": 36,
-        "delegate": "GPU"
-      }
-    },
-    {
-      "name": "drawing-toon-kitchen",
-      "expect": "rig",
-      "decision": "single",
-      "input": null,
-      "reason": "pose_count",
-      "ms": 31,
-      "raw": {
-        "sheet": false,
-        "reason": "pose_count",
-        "pose_ms": 51,
-        "rig_ms": 0,
-        "ms": 51,
-        "delegate": "GPU"
-      },
-      "cut": {
-        "sheet": false,
-        "reason": "pose_count",
-        "pose_ms": 11,
-        "rig_ms": 0,
-        "ms": 11,
-        "delegate": "GPU"
-      }
-    },
-    {
-      "name": "scene-wilderness",
-      "expect": "single",
-      "decision": "single",
-      "input": null,
-      "reason": "pose_count",
-      "ms": 29,
-      "raw": {
-        "sheet": false,
-        "reason": "pose_count",
-        "pose_ms": 48,
-        "rig_ms": 0,
-        "ms": 48,
-        "delegate": "GPU"
-      },
-      "cut": {
-        "sheet": false,
-        "reason": "pose_count",
-        "pose_ms": 10,
-        "rig_ms": 0,
-        "ms": 10,
-        "delegate": "GPU"
-      }
-    },
-    {
-      "name": "scene-waterfall",
-      "expect": "single",
-      "decision": "single",
-      "input": null,
-      "reason": "pose_count",
-      "ms": 25,
+      "ms": 11,
       "raw": {
         "sheet": false,
         "reason": "pose_count",
@@ -471,217 +279,121 @@
       "cut": {
         "sheet": false,
         "reason": "pose_count",
-        "pose_ms": 38,
+        "pose_ms": 9,
         "rig_ms": 0,
-        "ms": 38,
+        "ms": 9,
         "delegate": "GPU"
       }
     },
     {
-      "name": "scene-forest-trail",
+      "name": "pet-vulture-desert",
+      "expect": "single",
+      "decision": "single",
+      "input": null,
+      "reason": "raw=pose_count; cut=not_upright",
+      "ms": 19,
+      "raw": {
+        "sheet": false,
+        "reason": "pose_count",
+        "pose_ms": 10,
+        "rig_ms": 0,
+        "ms": 10,
+        "delegate": "GPU"
+      },
+      "cut": {
+        "sheet": false,
+        "reason": "not_upright",
+        "pose_ms": 27,
+        "rig_ms": 0,
+        "ms": 27,
+        "delegate": "GPU"
+      }
+    },
+    {
+      "name": "drawing-anime-brick",
       "expect": "single",
       "decision": "single",
       "input": null,
       "reason": "pose_count",
-      "ms": 27,
+      "ms": 11,
       "raw": {
         "sheet": false,
         "reason": "pose_count",
-        "pose_ms": 39,
+        "pose_ms": 13,
         "rig_ms": 0,
-        "ms": 39,
+        "ms": 13,
         "delegate": "GPU"
       },
       "cut": {
         "sheet": false,
         "reason": "pose_count",
-        "pose_ms": 14,
+        "pose_ms": 8,
         "rig_ms": 0,
-        "ms": 14,
+        "ms": 8,
         "delegate": "GPU"
       }
     },
     {
-      "name": "scene-desert",
-      "expect": "single",
+      "name": "drawing-singer-park",
+      "expect": "rig",
       "decision": "single",
       "input": null,
       "reason": "pose_count",
-      "ms": 46,
+      "ms": 14,
       "raw": {
         "sheet": false,
         "reason": "pose_count",
-        "pose_ms": 36,
+        "pose_ms": 18,
         "rig_ms": 0,
-        "ms": 36,
+        "ms": 18,
         "delegate": "GPU"
       },
       "cut": {
         "sheet": false,
         "reason": "pose_count",
-        "pose_ms": 56,
+        "pose_ms": 9,
         "rig_ms": 0,
-        "ms": 56,
+        "ms": 9,
         "delegate": "GPU"
       }
     },
     {
-      "name": "flat-sailor-white",
+      "name": "drawing-collie-street",
+      "expect": "single",
+      "decision": "single",
+      "input": null,
+      "reason": "pose_count",
+      "ms": 11,
+      "raw": {
+        "sheet": false,
+        "reason": "pose_count",
+        "pose_ms": 12,
+        "rig_ms": 0,
+        "ms": 12,
+        "delegate": "GPU"
+      },
+      "cut": {
+        "sheet": false,
+        "reason": "pose_count",
+        "pose_ms": 9,
+        "rig_ms": 0,
+        "ms": 9,
+        "delegate": "GPU"
+      }
+    },
+    {
+      "name": "drawing-pixel-ogre-sand",
       "expect": "rig",
       "decision": "sheet",
-      "input": "cut",
+      "input": "raw",
       "reason": null,
-      "ms": 102,
+      "ms": 22,
       "raw": {
         "sheet": true,
         "reason": null,
-        "pose_ms": 102,
-        "rig_ms": 32,
-        "ms": 133,
-        "delegate": "GPU"
-      },
-      "cut": {
-        "sheet": true,
-        "reason": null,
-        "pose_ms": 62,
+        "pose_ms": 18,
         "rig_ms": 8,
-        "ms": 70,
-        "delegate": "GPU"
-      }
-    },
-    {
-      "name": "flat-collie-white",
-      "expect": "single",
-      "decision": "single",
-      "input": null,
-      "reason": "pose_count",
-      "ms": 27,
-      "raw": {
-        "sheet": false,
-        "reason": "pose_count",
-        "pose_ms": 15,
-        "rig_ms": 0,
-        "ms": 15,
-        "delegate": "GPU"
-      },
-      "cut": {
-        "sheet": false,
-        "reason": "pose_count",
-        "pose_ms": 38,
-        "rig_ms": 0,
-        "ms": 38,
-        "delegate": "GPU"
-      }
-    },
-    {
-      "name": "flat-books-grey",
-      "expect": "single",
-      "decision": "single",
-      "input": null,
-      "reason": "pose_count",
-      "ms": 42,
-      "raw": {
-        "sheet": false,
-        "reason": "pose_count",
-        "pose_ms": 43,
-        "rig_ms": 0,
-        "ms": 43,
-        "delegate": "GPU"
-      },
-      "cut": {
-        "sheet": false,
-        "reason": "pose_count",
-        "pose_ms": 41,
-        "rig_ms": 0,
-        "ms": 41,
-        "delegate": "GPU"
-      }
-    },
-    {
-      "name": "flat-schoolgirl-blue",
-      "expect": "single",
-      "decision": "single",
-      "input": null,
-      "reason": "low_visibility",
-      "ms": 73,
-      "raw": {
-        "sheet": false,
-        "reason": "low_visibility",
-        "pose_ms": 62,
-        "rig_ms": 0,
-        "ms": 62,
-        "delegate": "GPU"
-      },
-      "cut": {
-        "sheet": false,
-        "reason": "low_visibility",
-        "pose_ms": 84,
-        "rig_ms": 0,
-        "ms": 84,
-        "delegate": "GPU"
-      }
-    },
-    {
-      "name": "flat-pixel-archer-teal",
-      "expect": "rig",
-      "decision": "sheet",
-      "input": "cut",
-      "reason": null,
-      "ms": 86,
-      "raw": {
-        "sheet": true,
-        "reason": null,
-        "pose_ms": 63,
-        "rig_ms": 14,
-        "ms": 76,
-        "delegate": "GPU"
-      },
-      "cut": {
-        "sheet": true,
-        "reason": null,
-        "pose_ms": 56,
-        "rig_ms": 40,
-        "ms": 96,
-        "delegate": "GPU"
-      }
-    },
-    {
-      "name": "arms-meter-man",
-      "expect": "rig",
-      "decision": "single",
-      "input": null,
-      "reason": "low_visibility",
-      "ms": 79,
-      "raw": {
-        "sheet": false,
-        "reason": "low_visibility",
-        "pose_ms": 94,
-        "rig_ms": 0,
-        "ms": 94,
-        "delegate": "GPU"
-      },
-      "cut": {
-        "sheet": false,
-        "reason": "low_visibility",
-        "pose_ms": 64,
-        "rig_ms": 0,
-        "ms": 64,
-        "delegate": "GPU"
-      }
-    },
-    {
-      "name": "cartoon-soccer-boy",
-      "expect": "rig",
-      "decision": "single",
-      "input": null,
-      "reason": "pose_count",
-      "ms": 28,
-      "raw": {
-        "sheet": false,
-        "reason": "pose_count",
-        "pose_ms": 38,
-        "rig_ms": 0,
-        "ms": 38,
+        "ms": 26,
         "delegate": "GPU"
       },
       "cut": {
@@ -694,26 +406,314 @@
       }
     },
     {
-      "name": "cartoon-walking-girl",
+      "name": "drawing-toon-kitchen",
+      "expect": "rig",
+      "decision": "single",
+      "input": null,
+      "reason": "pose_count",
+      "ms": 15,
+      "raw": {
+        "sheet": false,
+        "reason": "pose_count",
+        "pose_ms": 12,
+        "rig_ms": 0,
+        "ms": 12,
+        "delegate": "GPU"
+      },
+      "cut": {
+        "sheet": false,
+        "reason": "pose_count",
+        "pose_ms": 17,
+        "rig_ms": 0,
+        "ms": 17,
+        "delegate": "GPU"
+      }
+    },
+    {
+      "name": "scene-wilderness",
+      "expect": "single",
+      "decision": "single",
+      "input": null,
+      "reason": "pose_count",
+      "ms": 15,
+      "raw": {
+        "sheet": false,
+        "reason": "pose_count",
+        "pose_ms": 14,
+        "rig_ms": 0,
+        "ms": 14,
+        "delegate": "GPU"
+      },
+      "cut": {
+        "sheet": false,
+        "reason": "pose_count",
+        "pose_ms": 15,
+        "rig_ms": 0,
+        "ms": 15,
+        "delegate": "GPU"
+      }
+    },
+    {
+      "name": "scene-waterfall",
+      "expect": "single",
+      "decision": "single",
+      "input": null,
+      "reason": "pose_count",
+      "ms": 13,
+      "raw": {
+        "sheet": false,
+        "reason": "pose_count",
+        "pose_ms": 18,
+        "rig_ms": 0,
+        "ms": 18,
+        "delegate": "GPU"
+      },
+      "cut": {
+        "sheet": false,
+        "reason": "pose_count",
+        "pose_ms": 8,
+        "rig_ms": 0,
+        "ms": 8,
+        "delegate": "GPU"
+      }
+    },
+    {
+      "name": "scene-forest-trail",
+      "expect": "single",
+      "decision": "single",
+      "input": null,
+      "reason": "pose_count",
+      "ms": 9,
+      "raw": {
+        "sheet": false,
+        "reason": "pose_count",
+        "pose_ms": 10,
+        "rig_ms": 0,
+        "ms": 10,
+        "delegate": "GPU"
+      },
+      "cut": {
+        "sheet": false,
+        "reason": "pose_count",
+        "pose_ms": 8,
+        "rig_ms": 0,
+        "ms": 8,
+        "delegate": "GPU"
+      }
+    },
+    {
+      "name": "scene-desert",
+      "expect": "single",
+      "decision": "single",
+      "input": null,
+      "reason": "pose_count",
+      "ms": 9,
+      "raw": {
+        "sheet": false,
+        "reason": "pose_count",
+        "pose_ms": 9,
+        "rig_ms": 0,
+        "ms": 9,
+        "delegate": "GPU"
+      },
+      "cut": {
+        "sheet": false,
+        "reason": "pose_count",
+        "pose_ms": 8,
+        "rig_ms": 0,
+        "ms": 8,
+        "delegate": "GPU"
+      }
+    },
+    {
+      "name": "flat-sailor-white",
       "expect": "rig",
       "decision": "sheet",
       "input": "cut",
       "reason": null,
-      "ms": 99,
+      "ms": 28,
       "raw": {
         "sheet": true,
         "reason": null,
-        "pose_ms": 92,
-        "rig_ms": 12,
-        "ms": 103,
+        "pose_ms": 31,
+        "rig_ms": 4,
+        "ms": 35,
         "delegate": "GPU"
       },
       "cut": {
         "sheet": true,
         "reason": null,
-        "pose_ms": 57,
-        "rig_ms": 38,
-        "ms": 94,
+        "pose_ms": 17,
+        "rig_ms": 4,
+        "ms": 21,
+        "delegate": "GPU"
+      }
+    },
+    {
+      "name": "flat-collie-white",
+      "expect": "single",
+      "decision": "single",
+      "input": null,
+      "reason": "pose_count",
+      "ms": 13,
+      "raw": {
+        "sheet": false,
+        "reason": "pose_count",
+        "pose_ms": 10,
+        "rig_ms": 0,
+        "ms": 10,
+        "delegate": "GPU"
+      },
+      "cut": {
+        "sheet": false,
+        "reason": "pose_count",
+        "pose_ms": 15,
+        "rig_ms": 0,
+        "ms": 15,
+        "delegate": "GPU"
+      }
+    },
+    {
+      "name": "flat-books-grey",
+      "expect": "single",
+      "decision": "single",
+      "input": null,
+      "reason": "pose_count",
+      "ms": 9,
+      "raw": {
+        "sheet": false,
+        "reason": "pose_count",
+        "pose_ms": 9,
+        "rig_ms": 0,
+        "ms": 9,
+        "delegate": "GPU"
+      },
+      "cut": {
+        "sheet": false,
+        "reason": "pose_count",
+        "pose_ms": 8,
+        "rig_ms": 0,
+        "ms": 8,
+        "delegate": "GPU"
+      }
+    },
+    {
+      "name": "flat-schoolgirl-blue",
+      "expect": "single",
+      "decision": "single",
+      "input": null,
+      "reason": "low_visibility",
+      "ms": 24,
+      "raw": {
+        "sheet": false,
+        "reason": "low_visibility",
+        "pose_ms": 20,
+        "rig_ms": 0,
+        "ms": 20,
+        "delegate": "GPU"
+      },
+      "cut": {
+        "sheet": false,
+        "reason": "low_visibility",
+        "pose_ms": 27,
+        "rig_ms": 0,
+        "ms": 27,
+        "delegate": "GPU"
+      }
+    },
+    {
+      "name": "flat-pixel-archer-teal",
+      "expect": "rig",
+      "decision": "sheet",
+      "input": "cut",
+      "reason": null,
+      "ms": 50,
+      "raw": {
+        "sheet": true,
+        "reason": null,
+        "pose_ms": 22,
+        "rig_ms": 41,
+        "ms": 63,
+        "delegate": "GPU"
+      },
+      "cut": {
+        "sheet": true,
+        "reason": null,
+        "pose_ms": 26,
+        "rig_ms": 12,
+        "ms": 37,
+        "delegate": "GPU"
+      }
+    },
+    {
+      "name": "arms-meter-man",
+      "expect": "rig",
+      "decision": "single",
+      "input": null,
+      "reason": "low_visibility",
+      "ms": 24,
+      "raw": {
+        "sheet": false,
+        "reason": "low_visibility",
+        "pose_ms": 31,
+        "rig_ms": 0,
+        "ms": 31,
+        "delegate": "GPU"
+      },
+      "cut": {
+        "sheet": false,
+        "reason": "low_visibility",
+        "pose_ms": 17,
+        "rig_ms": 0,
+        "ms": 17,
+        "delegate": "GPU"
+      }
+    },
+    {
+      "name": "cartoon-soccer-boy",
+      "expect": "rig",
+      "decision": "single",
+      "input": null,
+      "reason": "pose_count",
+      "ms": 14,
+      "raw": {
+        "sheet": false,
+        "reason": "pose_count",
+        "pose_ms": 9,
+        "rig_ms": 0,
+        "ms": 9,
+        "delegate": "GPU"
+      },
+      "cut": {
+        "sheet": false,
+        "reason": "pose_count",
+        "pose_ms": 18,
+        "rig_ms": 0,
+        "ms": 18,
+        "delegate": "GPU"
+      }
+    },
+    {
+      "name": "cartoon-walking-girl",
+      "expect": "rig",
+      "decision": "sheet",
+      "input": "cut",
+      "reason": null,
+      "ms": 33,
+      "raw": {
+        "sheet": true,
+        "reason": null,
+        "pose_ms": 28,
+        "rig_ms": 15,
+        "ms": 42,
+        "delegate": "GPU"
+      },
+      "cut": {
+        "sheet": true,
+        "reason": null,
+        "pose_ms": 17,
+        "rig_ms": 6,
+        "ms": 23,
         "delegate": "GPU"
       }
     },
@@ -723,21 +723,21 @@
       "decision": "sheet",
       "input": "cut",
       "reason": null,
-      "ms": 66,
+      "ms": 26,
       "raw": {
         "sheet": true,
         "reason": null,
-        "pose_ms": 56,
-        "rig_ms": 8,
-        "ms": 65,
+        "pose_ms": 19,
+        "rig_ms": 13,
+        "ms": 32,
         "delegate": "GPU"
       },
       "cut": {
         "sheet": true,
         "reason": null,
-        "pose_ms": 56,
-        "rig_ms": 12,
-        "ms": 67,
+        "pose_ms": 17,
+        "rig_ms": 4,
+        "ms": 20,
         "delegate": "GPU"
       }
     },
@@ -747,21 +747,21 @@
       "decision": "sheet",
       "input": "cut",
       "reason": null,
-      "ms": 93,
+      "ms": 39,
       "raw": {
         "sheet": true,
         "reason": null,
-        "pose_ms": 64,
-        "rig_ms": 9,
-        "ms": 73,
+        "pose_ms": 28,
+        "rig_ms": 24,
+        "ms": 52,
         "delegate": "GPU"
       },
       "cut": {
         "sheet": true,
         "reason": null,
-        "pose_ms": 77,
-        "rig_ms": 35,
-        "ms": 113,
+        "pose_ms": 16,
+        "rig_ms": 10,
+        "ms": 26,
         "delegate": "GPU"
       }
     },
@@ -771,21 +771,21 @@
       "decision": "sheet",
       "input": "cut",
       "reason": null,
-      "ms": 73,
+      "ms": 31,
       "raw": {
         "sheet": true,
         "reason": null,
-        "pose_ms": 51,
-        "rig_ms": 8,
-        "ms": 58,
+        "pose_ms": 25,
+        "rig_ms": 6,
+        "ms": 30,
         "delegate": "GPU"
       },
       "cut": {
         "sheet": true,
         "reason": null,
-        "pose_ms": 80,
-        "rig_ms": 8,
-        "ms": 88,
+        "pose_ms": 17,
+        "rig_ms": 15,
+        "ms": 31,
         "delegate": "GPU"
       }
     }
