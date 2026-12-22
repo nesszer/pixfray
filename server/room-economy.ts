@@ -409,42 +409,6 @@ export function syncPetBoosts(room: ChannelRoom, state: GameState, userIds: read
   return changed;
 }
 
-// !stats [@name] and !pet [@name] (below), as the stream has shown them (a quick duel still playing doesn't give its
-// win away, like !wallet); null when there's no such fighter.
-export function statsInfo(
-  room: ChannelRoom,
-  channel: string,
-  { userId = "", username = "", asker = "" }: { userId?: string; username?: string; asker?: string },
-) {
-  const state = room.readState(channel);
-  const found = userId ? getProfile(room, userId, state.config) : getProfileByUsername(room, username, state.config);
-  if (!found) return null;
-  const profile = shownProfile(found, hiddenResults(state, Date.now()));
-  const own = effectiveStats(profile.stats, profile);
-  return {
-    name: profile.displayName || profile.username,
-    stats: effectiveStats(own, profile, null, state.config.maxStatLevel),
-    unspent: Math.max(0, pointsFor(profile) - spentOn(own)),
-    petBoost: profile.petBoost,
-    rankedLeft: asker && asker !== profile.userId ? pairRankedLeft(state, asker, profile.userId) : null,
-  };
-}
-
-export function petInfo(
-  room: ChannelRoom,
-  channel: string,
-  { userId = "", username = "" }: { userId?: string; username?: string },
-) {
-  const config = room.readState(channel).config;
-  const profile = userId ? getProfile(room, userId, config) : getProfileByUsername(room, username, config);
-  if (!profile) return null;
-  const item = profile.pet ? petCatalog(room.ctx.storage.sql, channel, config).find((p) => p.id === profile.pet) : null;
-  return {
-    name: profile.displayName || profile.username,
-    pet: item ? { label: item.label, tier: item.tier, boost: profile.petBoost } : null, // a legendary's own roll
-  };
-}
-
 /** giftDollars' answer: error and left only on a mod's limits. */
 type GiftOutcome =
   | { ok: false; reason: string; error?: string; left?: number }

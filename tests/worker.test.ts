@@ -1002,9 +1002,9 @@ test("chat bot: a signed-up channel gets its verification, and the bot answers o
     Object.assign(body.event, { chatter_user_login: "solo", chatter_user_name: "solo", message_id: "chat-42" });
     return body;
   };
-  assert.equal((await post(line("stranger", "!elo"))).status, 204);
+  assert.equal((await post(line("stranger", "!ranks"))).status, 204);
   assert.equal(f.forwarded.length, 0, "a channel that never signed up is ignored");
-  assert.equal((await post(line("solo", "!elo"))).status, 204);
+  assert.equal((await post(line("solo", "!ranks"))).status, 204);
   assert.equal(f.forwarded.length, 1);
   assert.equal(f.forwarded[0].channel, "solo");
   assert.equal(f.forwarded[0].body.bot, true, "the bot is also the broadcaster here");

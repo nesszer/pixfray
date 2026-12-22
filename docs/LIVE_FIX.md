@@ -159,7 +159,7 @@ moves only at release time, so parallel pull requests never edit the same versio
 2. **The release PR cuts.** On a clean release branch from `main`, `bun run release:cut` (try `-- --dry-run` first;
    `-- --date YYYY-MM-DD` overrides today in UTC) rolls every fragment into those four files: the new version
    (minor when any fragment says minor), a `## <version> - <date>` entry at the top of `CHANGELOG.md`, the page
-   subtitle, and, when a fragment sets `page:`, a new release on the page with `LATEST_RELEASE` for `!changelog`.
+   subtitle, and, when a fragment sets `page:`, a new release on the page with `LATEST_RELEASE` for `!new`.
    It deletes the fragments it used and never commits, pushes or deploys. Commit, open the PR, merge it.
 3. **Production deploys from `main` after the release PR merges.**
 

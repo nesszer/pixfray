@@ -1453,11 +1453,11 @@ try {
       await hidden(page, "#setup-next");
       // check-in test mode: on for 15 minutes, then off again
       await page.click("#checkin-test-toggle");
-      await waitText(page, "#checkin-test-title", /^!checkin test mode is on$/);
+      await waitText(page, "#checkin-test-title", /^!daily test mode is on$/);
       assert.deepEqual(posts.at(-1), { action: "checkinTest", value: true });
       await shot(page, "admin-checkin-test-" + s.name, "#checkin-test");
       await page.click("#checkin-test-toggle");
-      await waitText(page, "#checkin-test-title", /^Test !checkin while offline$/);
+      await waitText(page, "#checkin-test-title", /^Test !daily while offline$/);
       assert.deepEqual(posts.at(-1), { action: "checkinTest", value: false });
     });
   // 7a. Chat commands: shown while the PixFray bot reads chat; add, edit, delete and set a counter.

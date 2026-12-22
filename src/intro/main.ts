@@ -363,9 +363,9 @@ beam.visible = false;
 scene.add(beam);
 
 const T = {
-  lookReply: makeTag(
+  helpReply: makeTag(
     "tag-line tag-log",
-    `<span><b style="color:#c9a45c">you</b> !look</span><span><b style="color:#e7c27c">PixFray</b> @you, change your look here: ${location.host}/?channel=yourchannel#fighter</span>`,
+    `<span><b style="color:#c9a45c">you</b> !fray</span><span><b style="color:#e7c27c">PixFray</b> duels: !fight @name, they answer !accept. Again? !rematch. Also: !daily !wallet !ranks !new. Gear up at ${location.host}/?channel=yourchannel</span>`,
   ),
   challenge: makeTag("tag-line", '<b style="color:#c9a45c">challenger</b> !fight @rival'),
   fight: makeTag("tag-line", '<b style="color:#7fa7d9">rival</b> !accept'),
@@ -836,7 +836,7 @@ function frame() {
   placeTag(T.hpB, v.set(DUEL_X, -0.05, 0.6), duelTags && Boolean(rival));
   placeTag(T.challenge, v.set(heroHome.x, (hero?.height || 2) + 0.25, 0.15), C > 1.5 && C < 2.05 && !portrait);
   placeTag(T.fight, v.set(DUEL_X, (rival?.height || 2) + 0.25, 0.15), C > 1.62 && C < 2.05 && !portrait);
-  placeTag(T.lookReply, v.set(0.9, 0.05, 1.7), C > 0.7 && C < 1.3 && !portrait);
+  placeTag(T.helpReply, v.set(0.9, 0.05, 1.7), C > 0.7 && C < 1.3 && !portrait);
 
   if (gold !== lastGold) {
     lastGold = gold;

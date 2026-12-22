@@ -28,9 +28,9 @@ import type {
 import {
   chatAmount,
   chatHelpText,
-  chatLookText,
   chatReplyText,
   chatResultText,
+  chatRetiredText,
   chatTarget,
 } from "../server/replies.ts";
 import * as u from "../server/upgrades.ts";
@@ -805,20 +805,28 @@ test("bot command input: chatAmount and chatTarget clean the input", () => {
     assert.equal(chatTarget(raw), "bob", raw);
 });
 
-test("bot replies: the sign-up link names the channel; help and look texts", () => {
+test("bot replies: the sign-up link names the channel; help advertises current commands; retired notices", () => {
   const origin = "https://chat.example";
   for (const channel of ["miolafff", "nesszerra"]) {
     const reply = chatReply(createInitialState(channel), { ok: false, reason: "target_not_found" }, { origin });
     assert.equal(reply, `@bob has no fighter in the arena yet! Send them to https://chat.example/?channel=${channel}`);
   }
-  const again = / Again\? !rematch\. Also: !checkin !wallet !ranks !look\. Gear up on the PixFray site$/;
+  const again = / Again\? !rematch\. Also: !daily !wallet !ranks !new\. Gear up on the PixFray site$/;
   assert.match(chatHelpText(), again);
+  assert.doesNotMatch(chatHelpText(), /!checkin|!look|!pet|!stats|!elo|!changelog|!top/);
   // A loot channel's help names !loot too.
   assert.match(
     chatHelpText({ loot: true }),
-    / Also: !checkin !wallet !ranks !look, and !loot when a drop appears\. Gear up /,
+    / Also: !daily !wallet !ranks !new, and !loot when a drop appears\. Gear up /,
   );
-  assert.equal(chatLookText({ who: "Alice", hasFighter: true }), "@Alice, change your look on the PixFray site");
+  assert.equal(chatRetiredText("!elo"), "!elo is retired. Use !ranks for the leaderboard.");
+  for (const word of ["!pet", "!stats", "!look"]) {
+    assert.equal(
+      chatRetiredText(word, { origin, channel: "nesszerra" }),
+      `${word} is retired. See your fighter on https://chat.example/?channel=nesszerra`,
+    );
+    assert.equal(chatRetiredText(word), `${word} is retired. See your fighter on the PixFray site`);
+  }
 });
 
 test('"seeing stars" names the knocked-out fighter, not the one who asked', () => {

@@ -63,14 +63,14 @@ node scripts/devtools.ts seed --bots 2
 node scripts/devtools.ts duel a b
 node scripts/devtools.ts state
 node scripts/devtools.ts live on
-node scripts/devtools.ts say a "!checkin"
+node scripts/devtools.ts say a "!daily"
 node scripts/devtools.ts say a "!wallet"
 node scripts/devtools.ts say a "!pay @testbot_b 10"
 node scripts/devtools.ts gift a 300
 node scripts/devtools.ts style a 200
 node scripts/devtools.ts buy a pet fox
 node scripts/devtools.ts equip a fox
-node scripts/devtools.ts say a "!pet"
+node scripts/devtools.ts say a "!ranks"
 node scripts/devtools.ts say c "!drop" --mod
 node scripts/devtools.ts say a "!loot"
 node scripts/devtools.ts sprite a knight.png Knight
@@ -82,7 +82,7 @@ node scripts/devtools.ts clean
   `say` take no `--via` flag. `say` prints the bot's reply lines.
 - `--mod` (last on the line) gives the line a mod badge, for `!drop`, `!fray on|off|debug`, `!resetpair` and `!charac`.
 - `clean` removes the bots' viewer sprites, then the bots from the arena, and deletes their profiles and ranks.
-- `live on` makes `!checkin` see a live stream with a new stream id, so each `live on` is the next
+- `live on` makes `!daily` see a live stream with a new stream id, so each `live on` is the next
   stream for streaks (`--stream <id>` reuses one). `!pay` needs it too. `live off` answers "not live", and `live real`
   goes back to asking Twitch. Only the test Worker reads this, because only it has the token.
 - `buy <bot> <pet|hat|recolor|petcolor|accessory|trail|effect|taunt|title> <id>` (or `buy <bot> slot`)
@@ -113,8 +113,9 @@ viewer upload or a mod approval, which the token can't do. It calls `POST /api/d
 ## Fake chat
 
 The room reads a fake line as the PixFray bot reads chat, so every chat command answers: duels, `!wallet`,
-`!give`, `!pet`, `!checkin`, `!fray` (and `on`, `off`, `debug`), `!loot` (and its typos), `!drop`,
-`!resetpair`, `!charac`, the hidden aliases and the channel's custom commands. Each line runs once, through one path.
+`!give`, `!daily`, `!new`, `!ranks`, `!fray` (and `on`, `off`, `debug`), `!loot` (and its typos), `!drop`,
+`!resetpair`, `!charac`, the legacy hints (`!checkin`, `!changelog`, `!top`), the retired notices (`!pet`,
+`!stats`, `!look`, `!elo`) and the channel's custom commands. Each line runs once, through one path.
 
 - A room with no chat subscription gets a local one (`local-dev-…`) on its first fake line. The room never treats
   a `local-` subscription as Twitch, so it posts no results, expired challenges, reminders or automatic drops.
@@ -149,8 +150,10 @@ bun run test:staging:overlay                  # one headed look at the deployed 
   to `/api/devtools/<channel>/chat` only. It picks `--chat-channel`, else the first channel in `/api/channels` whose
   public chat is the local fake one, or off and not pending (no bot, not connected to Twitch). A 409
   `real_chat_connected` stops the section as FAIL-SAFE, and it doesn't try another channel. It seeds `testbot_a`
-  and `testbot_b`, plays `!fight` / `!accept` to a finished duel, asks `!wallet` and `!fray`, checks the live socket
-  got coalesced snapshots, then removes both bots (`removePlayer`).
+  and `testbot_b`, plays `!fight` / `!accept` to a finished duel, asks `!wallet`, `!fray`, `!new`, `!changelog`,
+  `!top` and `!elo` (no hint on `!new`, the legacy hints and the retired notice), checks the live socket got
+  coalesced snapshots, then removes both bots (`removePlayer`). A request that hits the zone's edge rate limit
+  (HTML 403/429, docs/CONTRACTS.md §2) waits its `Retry-After` and retries, up to twice.
 - If the room refuses mid-seed, the cleanup still removes every test bot whose profile was saved.
 - The overlay check opens `/overlay.html?demo=1` (fake chatters, no Twitch connection) in headed Chrome and blocks
   every request and WebSocket to Twitch (the IRC socket included), failing if the page tries one.
