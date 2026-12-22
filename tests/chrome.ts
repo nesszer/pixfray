@@ -143,7 +143,14 @@ async function backgroundPage(cdp: CDPSession, context: BrowserContext, browserC
 // It first waits for its turn (takeTurn), so two test runs never share the GPU with each other.
 export async function launchChrome(extra: string[] = []): Promise<Browser> {
   open++;
-  await (turn ??= takeTurn());
+  turn ??= takeTurn();
+  try {
+    await turn;
+  } catch (error) {
+    open--;
+    turn = null; // a later launch asks again
+    throw error;
+  }
   const port = await freePort();
   const profile = path.join(os.tmpdir(), PROFILE + port);
   fs.mkdirSync(profile, { recursive: true });
