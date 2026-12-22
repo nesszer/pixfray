@@ -433,7 +433,7 @@ Bot replies and status (room table `bot_status`, one row):
   even one whose `revealAt` is still ahead; a real duel settled after the connect is announced as usual. The local
   subscription's open duels are cancelled at that connect (`chat_disconnected`), so no fake challenge expires into
   real chat. Without fake chat (always in production) a reconnect changes no result. A line Twitch accepted and then
-  dropped (AutoMod, chat settings) counts as done. Alarm errors are logged and never stop the next alarm.
+  dropped (AutoMod, chat settings) counts as done. Alarm errors are logged and never stop the next alarm; each alarm step is guarded on its own (the tick, expired challenges, results and reminder log as `alarm:<step>`, loot as `alarm`), and a database trigger rejects any write that would make `profiles.dollars` or `style_dollars` negative.
   The alarm's tick saves every expiry it applies (rematch locks included), so nothing past due stays stored and
   re-arms the alarm for the current moment.
   An unrated duel's line ends with its "Just for fun" text (Game rules). The pair's last ranked duel this stream ends
@@ -862,7 +862,7 @@ node tests/build-versions.ts   # after a build: each served module is at the out
 bunx cf dev                # local only; reads .dev.vars. Never deploy from a lane.
 bun run test:all           # everything below, in order (scripts/test-all.ts)
 bun run test:staging       # the deployed test site, no browser (tests/staging-check.ts); not in test:all
-bun run test:staging:overlay  # one headed check of the deployed demo overlay (tests/staging-overlay.ts)
+bun run test:staging:overlay  # one headless check of the deployed demo overlay (tests/staging-overlay.ts)
 bun run test:prod          # read-only production smoke test (tests/prod-check.ts); --expect-commit,
                            # --expect-version, --no-expect, --version-id; not in test:all
 bun run deploy:test        # node scripts/deploy.ts --mode test: clean tree, live commit an ancestor of HEAD
@@ -903,7 +903,7 @@ bun run release:cut        # release PR only: roll changes/*.md into package.jso
   and ping/pong, then a fake chat duel and bot replies with the dev token on a channel whose chat isn't real
   (`--chat-channel`, else the first listed one whose public chat is local, or off and not pending). It removes the test
   bots after. Flags: `--channel`, `--chat-channel`, `--no-chat`. Pure helpers: `scripts/lib/staging-check.ts`.
-- `test:staging:overlay` opens `/overlay.html?demo=1` headed (`launchChrome()`), blocks every Twitch request, and checks
+- `test:staging:overlay` opens `/overlay.html?demo=1` headless (`launchChrome()`), blocks every Twitch request, and checks
   a transparent corner, painted fighters and a canvas that follows a resize.
 - `test:prod` reads `MINI_BASE_URL` (default `site.config.js` `origins.production`) and makes GET requests only,
   through `readOnlyGet`, which refuses other methods, other origins and `/api/devtools`, `/api/admin`, `/api/dev`,

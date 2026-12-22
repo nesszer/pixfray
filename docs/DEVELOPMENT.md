@@ -9,6 +9,8 @@ scripts; the tools themselves (`cf`, Vite, Playwright, the tests) run on Node.
 bun install
 ```
 
+Packages install from registry.npmjs.org, and versions are pinned exactly (no floating tags such as `beta`).
+
 `bun install` also points git at the hooks in `.githooks/` (`scripts/install-hooks.ts`). Before
 each commit they run [gitleaks](https://github.com/gitleaks/gitleaks) over the staged changes and
 `bun run check:fast` (format, lint and types); before each push they scan the commits being pushed for secrets
@@ -134,8 +136,13 @@ Changes reach `main` through a pull request:
 - a local end-to-end duel against a `cf dev` it starts on port 5199 with its own state folder.
 
 `bun run test:staging` checks the deployed test site without a browser and `bun run test:staging:overlay` opens its
-demo overlay headed. `bun run test:prod` is the read-only production smoke test to run after each production
+demo overlay in headless Chrome. `bun run test:prod` is the read-only production smoke test to run after each production
 deploy (docs/LIVE_FIX.md). None of them is in `test:all`, since they use the network (docs/DEVTOOLS.md).
+
+Browser tests run in headless Chrome through `launchChrome()` (tests/chrome.ts); `HEADLESS=0` shows the windows on
+the second monitor (`BROWSER_POS="x,y"` moves them). Chrome exits when the test process ends, even when it is killed,
+and `close()` removes its profile folder. Each launch also removes leftover `pixfray-test-chrome-<port>` folders in the
+temp folder that are older than a day and whose port nothing listens on.
 
 The end-to-end test signs EventSub webhooks with the `AUTH_SECRET` from `.dev.vars`. `MINI_PORT`
 and `MINI_PERSIST` change the dev port and the local state folder.
@@ -161,7 +168,7 @@ names each picture that fell by more than 0.05. When a change improves the score
 JPEGs are converted with `sips` on macOS or ImageMagick `magick` elsewhere); add pictures there, never by hand.
 
 `bun run score:cutout:tap` (`node scripts/sprite-score-tap.ts`) scores tap-to-select on the same set: MediaPipe's
-Interactive Segmenter (`@mediapipe/tasks-vision` 0.10.35, MagicTouch model) runs in headed Chrome on each subject
+Interactive Segmenter (`@mediapipe/tasks-vision` 0.10.35, MagicTouch model) runs in headless Chrome on each subject
 picture, tapped at the truth pixel farthest from the background, and prints the baseline and the raw model mask
 (confidence >= 0.5, the cut the fighter page uses: `TAP_CUT` in src/spritify.ts) per picture, with model times and the
 means; landscapes are not tapped and keep their baseline scores. The 6.2 MB model downloads once to

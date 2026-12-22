@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// One headed browser check of the deployed overlay (docs/DEVTOOLS.md): the demo overlay (?demo=1, fake chatters, no
+// One headless browser check of the deployed overlay (docs/DEVTOOLS.md): the demo overlay (?demo=1, fake chatters, no
 // Twitch connection) paints fighters on a transparent #stage canvas, and the canvas follows a viewport resize. It types
 // in no chat, and every request to Twitch is blocked. Test site only (MINI_BASE_URL, else site.config.js origins.test).
 import assert from "node:assert/strict";
