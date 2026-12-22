@@ -1,7 +1,9 @@
 // Scores the pose+rig pilot on the rig set (`bun run score:rig`): the 26 pictures in tests/fixtures/cutout/ plus the 6
 // new full-body pictures in tests/fixtures/rig/. The truth mask is the cut, so only pose + rig is measured; the pose
 // model runs on the raw picture and on the subject over mid grey. Chrome comes from tests/chrome.ts (HEADLESS=1), the
-// model is checked by size and SHA-256 and cached in .asset-src/mediapipe/. Writes tests/fixtures/rig/scores.json,
+// model is checked by size and SHA-256 and cached in .asset-src/mediapipe/. --app-cut scores the app's automatic
+// cutout and --tap-cut scores the viewer's tap-to-select model (tapPoint + MagicTouch, TAP_CUT). Writes
+// tests/fixtures/rig/scores.json,
 // screenshots/rig-sheet.png (still + 4 frames at 4x) and screenshots/rig-preview.html (looping preview of the 15 rig
 // pictures).
 import { createHash } from "node:crypto";
@@ -11,10 +13,11 @@ import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { POSE_MODEL_BYTES, POSE_MODEL_SHA256, POSE_MODEL_URL } from "../src/pose-files.ts";
 import { FRAMES, rig, type RigPose } from "../src/rig.ts";
-import { removeBackground, spritifyArt, type Img } from "../src/spritify.ts";
+import { removeBackground, spritifyArt, TAP_CUT, type Img } from "../src/spritify.ts";
 import { MEDIAPIPE_VERSION } from "../src/tap-files.ts";
 import { launchChrome } from "../tests/chrome.ts";
-import { CUTOUT_DIR, label } from "./lib/cutout-score.ts";
+import { CUTOUT_DIR, iou, label } from "./lib/cutout-score.ts";
+import { loadSegmenter, modelFile as tapModelFile, segmentMask, tapPoint } from "./lib/tap-model.ts";
 import { blank, blit, decodePng, encodePng, resizeNearest, type Image } from "./lib/png-io.ts";
 
 const ROOT = path.join(import.meta.dirname, "..");
@@ -36,8 +39,9 @@ const previewPath = PREVIEW_FILE;
 const wantJson = args.includes("--json");
 const wantCpu = args.includes("--cpu");
 const appCut = args.includes("--app-cut");
+const tapCut = args.includes("--tap-cut");
 
-async function modelFile() {
+async function poseModelFile() {
   if (!existsSync(MODEL_FILE)) {
     const res = await fetch(POSE_MODEL_URL);
     if (!res.ok) throw new Error(`model download: HTTP ${res.status}`);
@@ -58,13 +62,14 @@ const TYPES: Record<string, string> = {
   ".wasm": "application/wasm",
   ".png": "image/png",
   ".task": "application/octet-stream",
+  ".tflite": "application/octet-stream",
 };
 const PAGE = "<!doctype html><title>rig score</title><body></body>";
 function fixtureFile(name: string, ext: string) {
   const inRig = path.join(RIG_DIR, name + ext);
   return existsSync(inRig) ? inRig : path.join(CUTOUT_DIR, name + ext);
 }
-function serve(model: Buffer) {
+function serve(model: Buffer, tapModel: Buffer | null) {
   const routes: [RegExp, (m: RegExpMatchArray) => string | Buffer][] = [
     [/^\/$/, () => PAGE],
     [/^\/mp\/vision_bundle\.mjs$/, () => readFileSync(path.join(MP_DIR, "vision_bundle.mjs"))],
@@ -73,6 +78,8 @@ function serve(model: Buffer) {
     [/^\/pic\/([a-z0-9-]+)\.png$/, (m) => readFileSync(fixtureFile(m[1] ?? "", ".png"))],
     [/^\/mask\/([a-z0-9-]+)\.mask\.png$/, (m) => readFileSync(fixtureFile(m[1] ?? "", ".mask.png"))],
   ];
+  const tapFile = tapModel;
+  if (tapFile) routes.push([/^\/model\.tflite$/, () => tapFile]);
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://x").pathname;
     for (const [re, body] of routes) {
@@ -122,6 +129,7 @@ type PictureScore = {
   input: "raw" | "cut" | null;
   reason: string | null;
   ms: number;
+  tap_iou: number | null;
   raw: InputScore;
   cut: InputScore;
 };
@@ -155,8 +163,9 @@ function cutArt(img: Img, truth: Uint8Array) {
 }
 
 async function runModel() {
-  const model = await modelFile();
-  const { server, origin } = await serve(model);
+  const model = await poseModelFile();
+  const tapModel = tapCut ? await tapModelFile() : null;
+  const { server, origin } = await serve(model, tapModel);
   const browser = await launchChrome();
   const scores: PictureScore[] = [];
   const kept = new Map<string, Kept>();
@@ -202,21 +211,39 @@ async function runModel() {
     loadMs = init.loadMs;
     initDelegate = init.delegate;
     renderer = init.renderer;
+    if (tapCut) await loadSegmenter(page, wantCpu ? "CPU" : "GPU");
 
     for (const name of names) {
       const { img, truth } = loadPicture(name);
-      const art = appCut ? spritifyArt(img) : cutArt(img, truth);
-      let appMaskB64: string | null = null;
-      if (appCut) {
-        const cut = removeBackground(img);
-        const mask = new Uint8Array(img.width * img.height);
-        for (let p = 0; p < mask.length; p++) mask[p] = (cut.data[p * 4 + 3] ?? 0) >= 128 ? 1 : 0;
-        appMaskB64 = Buffer.from(mask).toString("base64");
+      let art: ReturnType<typeof spritifyArt>;
+      let maskB64: string | null = null;
+      let tapIou: number | null = null;
+      if (tapCut) {
+        let solid = 0;
+        for (const v of truth) if (v) solid++;
+        const tap =
+          solid === 0 || solid === truth.length
+            ? { x: Math.floor(img.width / 2), y: Math.floor(img.height / 2) }
+            : tapPoint(truth, img.width, img.height);
+        const seg = await segmentMask(page, name, tap, img.width, img.height);
+        const confidence = seg.confidence;
+        const mask = Uint8Array.from(confidence, (v) => (v >= TAP_CUT ? 1 : 0));
+        tapIou = Math.round(iou(mask, truth) * 1000) / 1000;
+        art = spritifyArt(img, { tap: confidence });
+        maskB64 = Buffer.from(mask).toString("base64");
+      } else {
+        art = appCut ? spritifyArt(img) : cutArt(img, truth);
+        if (appCut) {
+          const cut = removeBackground(img);
+          const mask = new Uint8Array(img.width * img.height);
+          for (let p = 0; p < mask.length; p++) mask[p] = (cut.data[p * 4 + 3] ?? 0) >= 128 ? 1 : 0;
+          maskB64 = Buffer.from(mask).toString("base64");
+        }
       }
       let out: PictureOut;
       try {
         out = await page.evaluate(
-          async ({ name, appMaskB64 }): Promise<PictureOut> => {
+          async ({ name, maskB64 }): Promise<PictureOut> => {
             type St = PageState;
             const img = new Image();
             img.src = `/pic/${name}.png`;
@@ -231,8 +258,8 @@ async function runModel() {
             ctx.drawImage(img, 0, 0);
             const rawData = ctx.getImageData(0, 0, w, h);
             const mask = new Uint8Array(w * h);
-            if (appMaskB64) {
-              const bin = atob(appMaskB64);
+            if (maskB64) {
+              const bin = atob(maskB64);
               for (let i = 0; i < bin.length; i++) mask[i] = bin.charCodeAt(i);
             } else {
               const maskImg = new Image();
@@ -284,7 +311,7 @@ async function runModel() {
             };
             return { raw: await run(rawImage), cut: await run(cutImage) };
           },
-          { name, appMaskB64 },
+          { name, maskB64 },
         );
       } catch (error) {
         const reason = `pose_error: ${String(error)}`;
@@ -296,6 +323,7 @@ async function runModel() {
           input: null,
           reason,
           ms: 0,
+          tap_iou: tapIou,
           raw: fail,
           cut: fail,
         });
@@ -346,6 +374,7 @@ async function runModel() {
         input,
         reason,
         ms: Math.round((rawRun.score.ms + cutRun.score.ms) / 2),
+        tap_iou: tapIou,
         raw: rawRun.score,
         cut: cutRun.score,
       });
