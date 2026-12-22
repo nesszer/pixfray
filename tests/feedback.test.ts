@@ -173,6 +173,7 @@ test("pingFeedback: posts one embed with no mentions and marks fake chat as a te
   assert.ok(call);
   assert.equal(call.url, "https://discord.test/hook");
   assert.deepEqual(call.body.allowed_mentions, { parse: [] });
+  // as: the body is the JSON sendSentryNotice posted, where embeds is an array of objects.
   const embeds = call.body.embeds as Record<string, unknown>[];
   assert.ok(Array.isArray(embeds) && embeds.length === 1);
   assert.ok(String(embeds[0]?.title).startsWith("TEST (fake chat): "));
@@ -199,7 +200,9 @@ test("pingFeedback: 5 a minute per channel, held rows counted on the next ping",
   pingFeedback(room, "nesszerra", "https://staging.pixfray.xyz", { ...note, at: NOW + 60_000 });
   await Promise.all(ctx.waited);
   assert.equal(calls.length, 6);
+  // as: the sixth posted body has the same shape, an array of embed objects.
   const embeds = calls[5]?.body.embeds as Record<string, unknown>[];
+  // as: feedbackEmbed's footer is an object with a text string.
   const footer = embeds[0]?.footer as { text?: string };
   assert.equal(footer.text, "PixFray Feedback · 2 more saved without a ping");
 });
