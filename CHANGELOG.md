@@ -15,6 +15,50 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.23.0 - 2026-12-22
+
+A scored picture set for the automatic sprite cutout, so a change to it can't make cutouts worse unnoticed.
+
+- `tests/fixtures/cutout/`: 26 public-domain and CC0 pictures (busts, full-body people, animals, drawings,
+  landscapes, flat backgrounds) with truth masks from alpha cutouts, built by `scripts/cutout-set.ts`.
+- `scripts/sprite-score.ts` (`bun run score:cutout`): per-picture IoU and keep-whole decisions, the means,
+  `--sheet` contact sheet, `--write-baseline`.
+- `tests/cutout-score.test.ts`: pins the baseline (mean IoU 0.453, subject pictures 0.452, 16/26 keep-whole
+  decisions right).
+- `scripts/lib/png-io.ts`: decodes 8-bit grey and grey+alpha PNGs; `encodePngRgb` writes filtered RGB PNGs.
+
+Follow-ups to the test site's devtools sprite seed (`/api/devtools/:channel/sprite`).
+
+- `server/worker.ts`: a DELETE body over 1 KB now gets 413 `body_too_large` ("Send only {login}: the body is larger
+  than 1 KB") instead of the POST's "The sprite is larger than 64 KB".
+- `tests/channel.test.ts`: a seed at the channel's 300-approved cap is refused with 409 `live_limit` and leaves no
+  row behind.
+
+Viewers can tap the subject of their picture to cut out their fighter sprite on the fighter page.
+
+- `src/sprite-maker.ts`, `src/tap-worker.ts`: the source picture is shown on a canvas once loaded; a tap (or
+  **Pick the subject** for the picture's center) marks the point and a module Web Worker runs MediaPipe's Interactive
+  Segmenter (MagicTouch) on the GPU when available, else the CPU, returning a per-pixel confidence mask. A second tap
+  replaces the first; **Clear tap**, a new file, unticking **Remove the background**, or an AI redraw goes back to
+  the automatic cutout. A failed load shows "The tap tool could not load. Your picture uses the automatic cutout."
+  and keeps the automatic cutout.
+- `src/spritify.ts`, `src/sprite-worker.ts`: `removeBackground(img, tap?)` / `spritify({tap})` cut with the raw
+  model mask (`TAP_CUT` 0.5), the variant that scored higher (subject mean IoU 0.934 against 0.922 fused); the fused
+  hint path in `src/autosprite.ts` is removed as dead code.
+- `src/tap-files.ts`, `vite.config.ts`: `@mediapipe/tasks-vision` 0.10.35 is pinned; the tap worker is its own
+  chunk and the wasm files are copied from node_modules into `/assets/build/mediapipe-0.10.35/` at build time (not
+  checked in). Nothing is requested until the first tap; the 6.2 MB model comes from storage.googleapis.com and is
+  checked by size and SHA-256.
+- `server/security.ts`, `public/_headers`: `WORKER_CSP` on `/assets/build/*` allows `'wasm-unsafe-eval'` and
+  `https://storage.googleapis.com` for the tap worker; pages keep `PAGE_CSP` without either.
+- `scripts/sprite-score-tap.ts`, `tests/fixtures/cutout/tap-scores.json`: scores only the raw mask that ships, and
+  records `ships: {mask:"raw", cut:0.5}`.
+- `tests/spritify.test.ts`, `tests/security.test.ts`, `tests/cutout-score.test.ts`, `tests/ui.ts`,
+  `tests/csp-helper.ts`: unit and browser coverage (no tap-tool request before the first tap, tap changes the sprite
+  and loads wasm, clear returns to automatic, failed model falls back with the message, long tasks <= 200 ms).
+- Docs: `docs/STREAMER_SETUP.md`, `docs/PAGES.md`, `docs/CONTRACTS.md`, `docs/ASSET_LICENSES.md`,
+  `docs/DEVELOPMENT.md`.
+
 ## 0.22.0 - 2026-12-21
 
 The bot's command names match what the site advertises, with old names kept as hints or retirement notices.
