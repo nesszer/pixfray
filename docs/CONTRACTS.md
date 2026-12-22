@@ -415,7 +415,7 @@ Bot replies and status (room table `bot_status`, one row):
   minute per reason: `reply_limit` (command replies stop at 14 in 30 s; the last 4 of the cap of 18 are kept for the bot's own result and expired-challenge lines), `unknown_subscription` (a message
   from an old chat subscription). A custom command on its cooldown is counted but not logged.
 - A challenge that runs out unanswered gets one line from the bot: "Challenge expired: @b didn't
-  answer a within 30 s. a, try again with !fight @b". The room alarm posts it through Helix
+  answer a within 60 s. a, try again with !fight @b". The room alarm posts it through Helix
   (counted as a sent or dropped reply); if a chat command notices the expiry first, the line goes
   before that command's reply.
 - Once the stream has played a duel (its `revealAt`: the replay plus the stream delay), the bot posts the
@@ -673,7 +673,7 @@ Viewer sprites (server/sprites.ts):
 | maxOnStream | 50 | 15 to 100 (characters walking on the overlay) |
 | maxHp | 100 | 1 to 1000 |
 | maxDuels | 5 | 1 to 5 |
-| challengeTimeoutMs | 30000 | 5000 to 300000 |
+| challengeTimeoutMs | 60000 | 5000 to 300000 (30000 until 2026-12-23, and a channel still at 30000 then moved to 60000 once) |
 | inactivityMs | 45000 | 10000 to 600000 |
 | respawnMs | 3000 | 0 to 60000 |
 | rematchDelayMs | 30000 | 0 to 600000 |

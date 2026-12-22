@@ -168,7 +168,7 @@ test("command parser accepts the spec commands, ignores invisible trailing chara
     assert.equal(parseGameCommand(junk), null, String(junk));
 });
 
-test("a challenge stays pending until the target accepts, declines or 30 s pass; self and unknown targets are refused", () => {
+test("a challenge stays pending until the target accepts, declines or 60 s pass; self and unknown targets are refused", () => {
   const w = new Arena();
   assert.equal(w.say("alice", "!challenge @alice").reason, "self_duel");
   assert.equal(w.say("alice", "!challenge @nobody").reason, "target_not_found");
@@ -185,7 +185,7 @@ test("a challenge stays pending until the target accepts, declines or 30 s pass;
   assert.equal(w.duel(d.duelId).status, "declined");
   const e = w.say("cara", "!challenge @dan");
   assert.equal(e.ok, true, "declining frees both viewers");
-  w.tick(29_999);
+  w.tick(59_999);
   assert.equal(w.duel(e.duelId).status, "pending");
   w.tick(1);
   assert.equal(w.duel(e.duelId).status, "expired");
@@ -638,6 +638,20 @@ test("stored state from older versions: relay state and relayLeaseMs are dropped
   assert.equal(lucky(40).config.lootStreamerLuck, 40, "a mod's value stays");
   const kept = normalizeGameState({ ...lucky(25), config: { ...lucky(25).config, lootStreamerLuck: 25 } });
   assert.equal(kept.config.lootStreamerLuck, 25, "once migrated, 25 set on purpose stays");
+  // The 2026-12-23 challenge timeout rise moves a channel still at 30 s to 60 s, once, and keeps a value a mod set.
+  const timeout = (challengeTimeoutMs: number) =>
+    normalizeGameState({
+      ...createInitialState("x"),
+      config: { ...defaultConfig(), challengeTimeoutMs },
+      configVersion: 4,
+    });
+  const moved = timeout(30_000);
+  assert.deepEqual([moved.config.challengeTimeoutMs, moved.challengeTimeoutSchema], [60_000, 2]);
+  assert.equal(timeout(45_000).config.challengeTimeoutMs, 45_000, "a mod's value stays");
+  const chosen = normalizeGameState({ ...moved, config: { ...moved.config, challengeTimeoutMs: 30_000 } });
+  assert.equal(chosen.config.challengeTimeoutMs, 30_000, "once migrated, 30 s set on purpose stays");
+  const oldV1 = { ...v1, config: { ...v1.config, challengeTimeoutMs: 30_000 }, configVersion: 1 };
+  assert.deepEqual(normalizeGameState(oldV1).config, defaultConfig(), "the first preset still moves");
 });
 
 test("mods can cancel duels (unscored) and disabling duels cancels all of them", () => {

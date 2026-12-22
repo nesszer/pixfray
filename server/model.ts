@@ -32,7 +32,7 @@ export const DEFAULT_CONFIG = {
   maxOnStream: 50,
   maxHp: 100,
   maxDuels: 5,
-  challengeTimeoutMs: 30_000,
+  challengeTimeoutMs: 60_000,
   inactivityMs: 45_000,
   respawnMs: 3_000,
   rematchDelayMs: 30_000,
@@ -234,6 +234,8 @@ export type GameState = {
   priceSchema?: number;
   /** 2 once a lootStreamerLuck still at the old default 25 has moved to 100 (2026-12-06). */
   lootLuckSchema?: number;
+  /** 2 once the challenge timeout's move from 30 s to 60 s has run. */
+  challengeTimeoutSchema?: number;
   /** Removed with the relay; normalizeGameState deletes it from old stored states. */
   relay?: unknown;
 };
