@@ -8,17 +8,17 @@
   "delegate": "GPU",
   "delegates": ["GPU"],
   "renderer": "ANGLE (AMD, ANGLE Metal Renderer: AMD Radeon Pro Vega 64, Unspecified Version)",
-  "load_ms": 366,
+  "load_ms": 3906,
   "summary": {
     "rig_total": 15,
-    "rig_sheet": 8,
-    "rig_sheet_raw": 8,
-    "rig_sheet_cut": 7,
+    "rig_sheet": 9,
+    "rig_sheet_raw": 9,
+    "rig_sheet_cut": 8,
     "single_total": 17,
     "single_sheet": 1,
-    "mean_ms": 35,
-    "mean_ms_rig": 28,
-    "max_ms": 419
+    "mean_ms": 695,
+    "mean_ms_rig": 69,
+    "max_ms": 20435
   },
   "per_picture": [
     {
@@ -27,21 +27,21 @@
       "decision": "single",
       "input": null,
       "reason": "low_visibility",
-      "ms": 419,
+      "ms": 20435,
       "raw": {
         "sheet": false,
         "reason": "low_visibility",
-        "pose_ms": 809,
-        "rig_ms": 1,
-        "ms": 810,
+        "pose_ms": 40767,
+        "rig_ms": 3,
+        "ms": 40770,
         "delegate": "GPU"
       },
       "cut": {
         "sheet": false,
         "reason": "low_visibility",
-        "pose_ms": 27,
+        "pose_ms": 99,
         "rig_ms": 0,
-        "ms": 27,
+        "ms": 99,
         "delegate": "GPU"
       }
     },
@@ -51,21 +51,21 @@
       "decision": "single",
       "input": null,
       "reason": "low_visibility",
-      "ms": 24,
+      "ms": 72,
       "raw": {
         "sheet": false,
         "reason": "low_visibility",
-        "pose_ms": 24,
+        "pose_ms": 84,
         "rig_ms": 0,
-        "ms": 24,
+        "ms": 84,
         "delegate": "GPU"
       },
       "cut": {
         "sheet": false,
         "reason": "low_visibility",
-        "pose_ms": 24,
+        "pose_ms": 59,
         "rig_ms": 0,
-        "ms": 24,
+        "ms": 59,
         "delegate": "GPU"
       }
     },
@@ -75,21 +75,21 @@
       "decision": "single",
       "input": null,
       "reason": "low_visibility",
-      "ms": 23,
+      "ms": 59,
       "raw": {
         "sheet": false,
         "reason": "low_visibility",
-        "pose_ms": 29,
+        "pose_ms": 68,
         "rig_ms": 0,
-        "ms": 29,
+        "ms": 68,
         "delegate": "GPU"
       },
       "cut": {
         "sheet": false,
         "reason": "low_visibility",
-        "pose_ms": 16,
+        "pose_ms": 49,
         "rig_ms": 0,
-        "ms": 16,
+        "ms": 49,
         "delegate": "GPU"
       }
     },
@@ -99,21 +99,21 @@
       "decision": "single",
       "input": null,
       "reason": "low_visibility",
-      "ms": 24,
+      "ms": 69,
       "raw": {
         "sheet": false,
         "reason": "low_visibility",
-        "pose_ms": 29,
+        "pose_ms": 77,
         "rig_ms": 0,
-        "ms": 29,
+        "ms": 77,
         "delegate": "GPU"
       },
       "cut": {
         "sheet": false,
         "reason": "low_visibility",
-        "pose_ms": 19,
+        "pose_ms": 61,
         "rig_ms": 0,
-        "ms": 19,
+        "ms": 61,
         "delegate": "GPU"
       }
     },
@@ -123,21 +123,21 @@
       "decision": "sheet",
       "input": "cut",
       "reason": null,
-      "ms": 48,
+      "ms": 110,
       "raw": {
         "sheet": true,
         "reason": null,
-        "pose_ms": 27,
-        "rig_ms": 35,
-        "ms": 61,
+        "pose_ms": 56,
+        "rig_ms": 56,
+        "ms": 112,
         "delegate": "GPU"
       },
       "cut": {
         "sheet": true,
         "reason": null,
-        "pose_ms": 22,
-        "rig_ms": 13,
-        "ms": 35,
+        "pose_ms": 56,
+        "rig_ms": 51,
+        "ms": 107,
         "delegate": "GPU"
       }
     },
@@ -147,21 +147,21 @@
       "decision": "sheet",
       "input": "cut",
       "reason": null,
-      "ms": 36,
+      "ms": 96,
       "raw": {
         "sheet": true,
         "reason": null,
-        "pose_ms": 21,
-        "rig_ms": 14,
-        "ms": 36,
+        "pose_ms": 83,
+        "rig_ms": 40,
+        "ms": 123,
         "delegate": "GPU"
       },
       "cut": {
         "sheet": true,
         "reason": null,
-        "pose_ms": 25,
-        "rig_ms": 9,
-        "ms": 35,
+        "pose_ms": 57,
+        "rig_ms": 11,
+        "ms": 68,
         "delegate": "GPU"
       }
     },
@@ -171,7 +171,151 @@
       "decision": "single",
       "input": null,
       "reason": "raw=pose_count; cut=low_visibility",
-      "ms": 18,
+      "ms": 47,
+      "raw": {
+        "sheet": false,
+        "reason": "pose_count",
+        "pose_ms": 38,
+        "rig_ms": 0,
+        "ms": 38,
+        "delegate": "GPU"
+      },
+      "cut": {
+        "sheet": false,
+        "reason": "low_visibility",
+        "pose_ms": 55,
+        "rig_ms": 0,
+        "ms": 55,
+        "delegate": "GPU"
+      }
+    },
+    {
+      "name": "full-sailor-side-yellow-brick",
+      "expect": "rig",
+      "decision": "single",
+      "input": null,
+      "reason": "raw=pose_count; cut=low_visibility",
+      "ms": 54,
+      "raw": {
+        "sheet": false,
+        "reason": "pose_count",
+        "pose_ms": 17,
+        "rig_ms": 0,
+        "ms": 17,
+        "delegate": "GPU"
+      },
+      "cut": {
+        "sheet": false,
+        "reason": "low_visibility",
+        "pose_ms": 91,
+        "rig_ms": 0,
+        "ms": 91,
+        "delegate": "GPU"
+      }
+    },
+    {
+      "name": "pet-terrier-kitchen",
+      "expect": "single",
+      "decision": "single",
+      "input": null,
+      "reason": "low_visibility",
+      "ms": 73,
+      "raw": {
+        "sheet": false,
+        "reason": "low_visibility",
+        "pose_ms": 57,
+        "rig_ms": 0,
+        "ms": 57,
+        "delegate": "GPU"
+      },
+      "cut": {
+        "sheet": false,
+        "reason": "low_visibility",
+        "pose_ms": 88,
+        "rig_ms": 0,
+        "ms": 88,
+        "delegate": "GPU"
+      }
+    },
+    {
+      "name": "pet-cat-plaster",
+      "expect": "single",
+      "decision": "sheet",
+      "input": "cut",
+      "reason": null,
+      "ms": 118,
+      "raw": {
+        "sheet": true,
+        "reason": null,
+        "pose_ms": 90,
+        "rig_ms": 80,
+        "ms": 169,
+        "delegate": "GPU"
+      },
+      "cut": {
+        "sheet": true,
+        "reason": null,
+        "pose_ms": 52,
+        "rig_ms": 14,
+        "ms": 66,
+        "delegate": "GPU"
+      }
+    },
+    {
+      "name": "pet-chameleon-beeches",
+      "expect": "single",
+      "decision": "single",
+      "input": null,
+      "reason": "pose_count",
+      "ms": 26,
+      "raw": {
+        "sheet": false,
+        "reason": "pose_count",
+        "pose_ms": 41,
+        "rig_ms": 0,
+        "ms": 41,
+        "delegate": "GPU"
+      },
+      "cut": {
+        "sheet": false,
+        "reason": "pose_count",
+        "pose_ms": 11,
+        "rig_ms": 0,
+        "ms": 11,
+        "delegate": "GPU"
+      }
+    },
+    {
+      "name": "pet-vulture-desert",
+      "expect": "single",
+      "decision": "single",
+      "input": null,
+      "reason": "raw=pose_count; cut=not_upright",
+      "ms": 30,
+      "raw": {
+        "sheet": false,
+        "reason": "pose_count",
+        "pose_ms": 11,
+        "rig_ms": 0,
+        "ms": 11,
+        "delegate": "GPU"
+      },
+      "cut": {
+        "sheet": false,
+        "reason": "not_upright",
+        "pose_ms": 48,
+        "rig_ms": 0,
+        "ms": 48,
+        "delegate": "GPU"
+      }
+    },
+    {
+      "name": "drawing-anime-brick",
+      "expect": "single",
+      "decision": "single",
+      "input": null,
+      "reason": "pose_count",
+      "ms": 26,
       "raw": {
         "sheet": false,
         "reason": "pose_count",
@@ -182,154 +326,10 @@
       },
       "cut": {
         "sheet": false,
-        "reason": "low_visibility",
-        "pose_ms": 21,
-        "rig_ms": 0,
-        "ms": 21,
-        "delegate": "GPU"
-      }
-    },
-    {
-      "name": "full-sailor-side-yellow-brick",
-      "expect": "rig",
-      "decision": "single",
-      "input": null,
-      "reason": "raw=pose_count; cut=low_visibility",
-      "ms": 20,
-      "raw": {
-        "sheet": false,
         "reason": "pose_count",
-        "pose_ms": 17,
+        "pose_ms": 37,
         "rig_ms": 0,
-        "ms": 17,
-        "delegate": "GPU"
-      },
-      "cut": {
-        "sheet": false,
-        "reason": "low_visibility",
-        "pose_ms": 23,
-        "rig_ms": 0,
-        "ms": 23,
-        "delegate": "GPU"
-      }
-    },
-    {
-      "name": "pet-terrier-kitchen",
-      "expect": "single",
-      "decision": "single",
-      "input": null,
-      "reason": "low_visibility",
-      "ms": 24,
-      "raw": {
-        "sheet": false,
-        "reason": "low_visibility",
-        "pose_ms": 28,
-        "rig_ms": 0,
-        "ms": 28,
-        "delegate": "GPU"
-      },
-      "cut": {
-        "sheet": false,
-        "reason": "low_visibility",
-        "pose_ms": 19,
-        "rig_ms": 0,
-        "ms": 19,
-        "delegate": "GPU"
-      }
-    },
-    {
-      "name": "pet-cat-plaster",
-      "expect": "single",
-      "decision": "sheet",
-      "input": "cut",
-      "reason": null,
-      "ms": 32,
-      "raw": {
-        "sheet": true,
-        "reason": null,
-        "pose_ms": 21,
-        "rig_ms": 9,
-        "ms": 29,
-        "delegate": "GPU"
-      },
-      "cut": {
-        "sheet": true,
-        "reason": null,
-        "pose_ms": 27,
-        "rig_ms": 7,
-        "ms": 34,
-        "delegate": "GPU"
-      }
-    },
-    {
-      "name": "pet-chameleon-beeches",
-      "expect": "single",
-      "decision": "single",
-      "input": null,
-      "reason": "pose_count",
-      "ms": 15,
-      "raw": {
-        "sheet": false,
-        "reason": "pose_count",
-        "pose_ms": 19,
-        "rig_ms": 0,
-        "ms": 19,
-        "delegate": "GPU"
-      },
-      "cut": {
-        "sheet": false,
-        "reason": "pose_count",
-        "pose_ms": 10,
-        "rig_ms": 0,
-        "ms": 10,
-        "delegate": "GPU"
-      }
-    },
-    {
-      "name": "pet-vulture-desert",
-      "expect": "single",
-      "decision": "single",
-      "input": null,
-      "reason": "raw=pose_count; cut=not_upright",
-      "ms": 17,
-      "raw": {
-        "sheet": false,
-        "reason": "pose_count",
-        "pose_ms": 10,
-        "rig_ms": 0,
-        "ms": 10,
-        "delegate": "GPU"
-      },
-      "cut": {
-        "sheet": false,
-        "reason": "not_upright",
-        "pose_ms": 22,
-        "rig_ms": 0,
-        "ms": 23,
-        "delegate": "GPU"
-      }
-    },
-    {
-      "name": "drawing-anime-brick",
-      "expect": "single",
-      "decision": "single",
-      "input": null,
-      "reason": "pose_count",
-      "ms": 13,
-      "raw": {
-        "sheet": false,
-        "reason": "pose_count",
-        "pose_ms": 16,
-        "rig_ms": 0,
-        "ms": 16,
-        "delegate": "GPU"
-      },
-      "cut": {
-        "sheet": false,
-        "reason": "pose_count",
-        "pose_ms": 10,
-        "rig_ms": 0,
-        "ms": 10,
+        "ms": 37,
         "delegate": "GPU"
       }
     },
@@ -339,7 +339,7 @@
       "decision": "single",
       "input": null,
       "reason": "pose_count",
-      "ms": 11,
+      "ms": 25,
       "raw": {
         "sheet": false,
         "reason": "pose_count",
@@ -351,9 +351,9 @@
       "cut": {
         "sheet": false,
         "reason": "pose_count",
-        "pose_ms": 8,
+        "pose_ms": 36,
         "rig_ms": 0,
-        "ms": 8,
+        "ms": 36,
         "delegate": "GPU"
       }
     },
@@ -363,21 +363,21 @@
       "decision": "single",
       "input": null,
       "reason": "pose_count",
-      "ms": 15,
+      "ms": 31,
       "raw": {
         "sheet": false,
         "reason": "pose_count",
-        "pose_ms": 16,
+        "pose_ms": 22,
         "rig_ms": 0,
-        "ms": 16,
+        "ms": 22,
         "delegate": "GPU"
       },
       "cut": {
         "sheet": false,
         "reason": "pose_count",
-        "pose_ms": 13,
+        "pose_ms": 40,
         "rig_ms": 0,
-        "ms": 13,
+        "ms": 40,
         "delegate": "GPU"
       }
     },
@@ -387,21 +387,21 @@
       "decision": "sheet",
       "input": "raw",
       "reason": null,
-      "ms": 24,
+      "ms": 51,
       "raw": {
         "sheet": true,
         "reason": null,
-        "pose_ms": 19,
-        "rig_ms": 20,
-        "ms": 39,
+        "pose_ms": 52,
+        "rig_ms": 15,
+        "ms": 66,
         "delegate": "GPU"
       },
       "cut": {
         "sheet": false,
         "reason": "pose_count",
-        "pose_ms": 9,
+        "pose_ms": 36,
         "rig_ms": 0,
-        "ms": 9,
+        "ms": 36,
         "delegate": "GPU"
       }
     },
@@ -411,21 +411,21 @@
       "decision": "single",
       "input": null,
       "reason": "pose_count",
-      "ms": 11,
+      "ms": 31,
       "raw": {
         "sheet": false,
         "reason": "pose_count",
-        "pose_ms": 12,
+        "pose_ms": 51,
         "rig_ms": 0,
-        "ms": 12,
+        "ms": 51,
         "delegate": "GPU"
       },
       "cut": {
         "sheet": false,
         "reason": "pose_count",
-        "pose_ms": 9,
+        "pose_ms": 11,
         "rig_ms": 0,
-        "ms": 9,
+        "ms": 11,
         "delegate": "GPU"
       }
     },
@@ -435,7 +435,31 @@
       "decision": "single",
       "input": null,
       "reason": "pose_count",
-      "ms": 10,
+      "ms": 29,
+      "raw": {
+        "sheet": false,
+        "reason": "pose_count",
+        "pose_ms": 48,
+        "rig_ms": 0,
+        "ms": 48,
+        "delegate": "GPU"
+      },
+      "cut": {
+        "sheet": false,
+        "reason": "pose_count",
+        "pose_ms": 10,
+        "rig_ms": 0,
+        "ms": 10,
+        "delegate": "GPU"
+      }
+    },
+    {
+      "name": "scene-waterfall",
+      "expect": "single",
+      "decision": "single",
+      "input": null,
+      "reason": "pose_count",
+      "ms": 25,
       "raw": {
         "sheet": false,
         "reason": "pose_count",
@@ -447,33 +471,9 @@
       "cut": {
         "sheet": false,
         "reason": "pose_count",
-        "pose_ms": 8,
+        "pose_ms": 38,
         "rig_ms": 0,
-        "ms": 8,
-        "delegate": "GPU"
-      }
-    },
-    {
-      "name": "scene-waterfall",
-      "expect": "single",
-      "decision": "single",
-      "input": null,
-      "reason": "pose_count",
-      "ms": 11,
-      "raw": {
-        "sheet": false,
-        "reason": "pose_count",
-        "pose_ms": 9,
-        "rig_ms": 0,
-        "ms": 9,
-        "delegate": "GPU"
-      },
-      "cut": {
-        "sheet": false,
-        "reason": "pose_count",
-        "pose_ms": 13,
-        "rig_ms": 0,
-        "ms": 13,
+        "ms": 38,
         "delegate": "GPU"
       }
     },
@@ -483,21 +483,21 @@
       "decision": "single",
       "input": null,
       "reason": "pose_count",
-      "ms": 14,
+      "ms": 27,
       "raw": {
         "sheet": false,
         "reason": "pose_count",
-        "pose_ms": 9,
+        "pose_ms": 39,
         "rig_ms": 0,
-        "ms": 9,
+        "ms": 39,
         "delegate": "GPU"
       },
       "cut": {
         "sheet": false,
         "reason": "pose_count",
-        "pose_ms": 18,
+        "pose_ms": 14,
         "rig_ms": 0,
-        "ms": 18,
+        "ms": 14,
         "delegate": "GPU"
       }
     },
@@ -507,45 +507,45 @@
       "decision": "single",
       "input": null,
       "reason": "pose_count",
-      "ms": 13,
+      "ms": 46,
       "raw": {
         "sheet": false,
         "reason": "pose_count",
-        "pose_ms": 9,
+        "pose_ms": 36,
         "rig_ms": 0,
-        "ms": 9,
+        "ms": 36,
         "delegate": "GPU"
       },
       "cut": {
         "sheet": false,
         "reason": "pose_count",
-        "pose_ms": 16,
+        "pose_ms": 56,
         "rig_ms": 0,
-        "ms": 16,
+        "ms": 56,
         "delegate": "GPU"
       }
     },
     {
       "name": "flat-sailor-white",
       "expect": "rig",
-      "decision": "single",
-      "input": null,
-      "reason": "frame_edge_5",
-      "ms": 37,
+      "decision": "sheet",
+      "input": "cut",
+      "reason": null,
+      "ms": 102,
       "raw": {
-        "sheet": false,
-        "reason": "frame_edge_5",
-        "pose_ms": 23,
-        "rig_ms": 24,
-        "ms": 48,
+        "sheet": true,
+        "reason": null,
+        "pose_ms": 102,
+        "rig_ms": 32,
+        "ms": 133,
         "delegate": "GPU"
       },
       "cut": {
-        "sheet": false,
-        "reason": "frame_edge_5",
-        "pose_ms": 16,
-        "rig_ms": 9,
-        "ms": 25,
+        "sheet": true,
+        "reason": null,
+        "pose_ms": 62,
+        "rig_ms": 8,
+        "ms": 70,
         "delegate": "GPU"
       }
     },
@@ -555,21 +555,21 @@
       "decision": "single",
       "input": null,
       "reason": "pose_count",
-      "ms": 11,
+      "ms": 27,
       "raw": {
         "sheet": false,
         "reason": "pose_count",
-        "pose_ms": 9,
+        "pose_ms": 15,
         "rig_ms": 0,
-        "ms": 9,
+        "ms": 15,
         "delegate": "GPU"
       },
       "cut": {
         "sheet": false,
         "reason": "pose_count",
-        "pose_ms": 13,
+        "pose_ms": 38,
         "rig_ms": 0,
-        "ms": 13,
+        "ms": 38,
         "delegate": "GPU"
       }
     },
@@ -579,21 +579,21 @@
       "decision": "single",
       "input": null,
       "reason": "pose_count",
-      "ms": 10,
+      "ms": 42,
       "raw": {
         "sheet": false,
         "reason": "pose_count",
-        "pose_ms": 9,
+        "pose_ms": 43,
         "rig_ms": 0,
-        "ms": 9,
+        "ms": 43,
         "delegate": "GPU"
       },
       "cut": {
         "sheet": false,
         "reason": "pose_count",
-        "pose_ms": 11,
+        "pose_ms": 41,
         "rig_ms": 0,
-        "ms": 11,
+        "ms": 41,
         "delegate": "GPU"
       }
     },
@@ -603,21 +603,21 @@
       "decision": "single",
       "input": null,
       "reason": "low_visibility",
-      "ms": 22,
+      "ms": 73,
       "raw": {
         "sheet": false,
         "reason": "low_visibility",
-        "pose_ms": 26,
+        "pose_ms": 62,
         "rig_ms": 0,
-        "ms": 26,
+        "ms": 62,
         "delegate": "GPU"
       },
       "cut": {
         "sheet": false,
         "reason": "low_visibility",
-        "pose_ms": 17,
+        "pose_ms": 84,
         "rig_ms": 0,
-        "ms": 17,
+        "ms": 84,
         "delegate": "GPU"
       }
     },
@@ -627,21 +627,21 @@
       "decision": "sheet",
       "input": "cut",
       "reason": null,
-      "ms": 42,
+      "ms": 86,
       "raw": {
         "sheet": true,
         "reason": null,
-        "pose_ms": 28,
+        "pose_ms": 63,
         "rig_ms": 14,
-        "ms": 42,
+        "ms": 76,
         "delegate": "GPU"
       },
       "cut": {
         "sheet": true,
         "reason": null,
-        "pose_ms": 23,
-        "rig_ms": 19,
-        "ms": 42,
+        "pose_ms": 56,
+        "rig_ms": 40,
+        "ms": 96,
         "delegate": "GPU"
       }
     },
@@ -651,21 +651,21 @@
       "decision": "single",
       "input": null,
       "reason": "low_visibility",
-      "ms": 26,
+      "ms": 79,
       "raw": {
         "sheet": false,
         "reason": "low_visibility",
-        "pose_ms": 28,
+        "pose_ms": 94,
         "rig_ms": 0,
-        "ms": 28,
+        "ms": 94,
         "delegate": "GPU"
       },
       "cut": {
         "sheet": false,
         "reason": "low_visibility",
-        "pose_ms": 24,
+        "pose_ms": 64,
         "rig_ms": 0,
-        "ms": 24,
+        "ms": 64,
         "delegate": "GPU"
       }
     },
@@ -675,21 +675,21 @@
       "decision": "single",
       "input": null,
       "reason": "pose_count",
-      "ms": 10,
+      "ms": 28,
       "raw": {
         "sheet": false,
         "reason": "pose_count",
-        "pose_ms": 11,
+        "pose_ms": 38,
         "rig_ms": 0,
-        "ms": 11,
+        "ms": 38,
         "delegate": "GPU"
       },
       "cut": {
         "sheet": false,
         "reason": "pose_count",
-        "pose_ms": 8,
+        "pose_ms": 17,
         "rig_ms": 0,
-        "ms": 8,
+        "ms": 17,
         "delegate": "GPU"
       }
     },
@@ -699,21 +699,21 @@
       "decision": "sheet",
       "input": "cut",
       "reason": null,
-      "ms": 37,
+      "ms": 99,
       "raw": {
         "sheet": true,
         "reason": null,
-        "pose_ms": 26,
-        "rig_ms": 8,
-        "ms": 34,
+        "pose_ms": 92,
+        "rig_ms": 12,
+        "ms": 103,
         "delegate": "GPU"
       },
       "cut": {
         "sheet": true,
         "reason": null,
-        "pose_ms": 26,
-        "rig_ms": 14,
-        "ms": 40,
+        "pose_ms": 57,
+        "rig_ms": 38,
+        "ms": 94,
         "delegate": "GPU"
       }
     },
@@ -723,21 +723,21 @@
       "decision": "sheet",
       "input": "cut",
       "reason": null,
-      "ms": 25,
+      "ms": 66,
       "raw": {
         "sheet": true,
         "reason": null,
-        "pose_ms": 24,
-        "rig_ms": 5,
-        "ms": 29,
+        "pose_ms": 56,
+        "rig_ms": 8,
+        "ms": 65,
         "delegate": "GPU"
       },
       "cut": {
         "sheet": true,
         "reason": null,
-        "pose_ms": 16,
-        "rig_ms": 5,
-        "ms": 21,
+        "pose_ms": 56,
+        "rig_ms": 12,
+        "ms": 67,
         "delegate": "GPU"
       }
     },
@@ -747,21 +747,21 @@
       "decision": "sheet",
       "input": "cut",
       "reason": null,
-      "ms": 42,
+      "ms": 93,
       "raw": {
         "sheet": true,
         "reason": null,
-        "pose_ms": 26,
-        "rig_ms": 27,
-        "ms": 53,
+        "pose_ms": 64,
+        "rig_ms": 9,
+        "ms": 73,
         "delegate": "GPU"
       },
       "cut": {
         "sheet": true,
         "reason": null,
-        "pose_ms": 20,
-        "rig_ms": 9,
-        "ms": 30,
+        "pose_ms": 77,
+        "rig_ms": 35,
+        "ms": 113,
         "delegate": "GPU"
       }
     },
@@ -771,21 +771,21 @@
       "decision": "sheet",
       "input": "cut",
       "reason": null,
-      "ms": 29,
+      "ms": 73,
       "raw": {
         "sheet": true,
         "reason": null,
-        "pose_ms": 24,
+        "pose_ms": 51,
         "rig_ms": 8,
-        "ms": 32,
+        "ms": 58,
         "delegate": "GPU"
       },
       "cut": {
         "sheet": true,
         "reason": null,
-        "pose_ms": 17,
+        "pose_ms": 80,
         "rig_ms": 8,
-        "ms": 25,
+        "ms": 88,
         "delegate": "GPU"
       }
     }
