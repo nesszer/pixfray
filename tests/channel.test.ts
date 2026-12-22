@@ -797,12 +797,64 @@ test("!give: a receiver whose fighter is gone after the live check is refused, a
   );
 });
 
+test("!give: two gives at once from one wallet spend it once, and the loser is told what is left", async () => {
+  const r = await benchRoom(DEV, { quick: true });
+  await r.saveAll("alice", "bob", "cara");
+  await r.devLive(true);
+  r.sql("UPDATE profiles SET wins = 3, losses = 2, dollars = 100 WHERE user_id = 'u1'");
+  const replies = await Promise.all([
+    r.reply("u1", "alice", "give", "bob", { amount: "all" }),
+    r.reply("u1", "alice", "give", "cara", { amount: "all" }),
+  ]);
+  assert.equal(replies.filter((x) => x.startsWith("@alice gave $100 to @")).length, 1);
+  assert.equal(replies.filter((x) => x === "@alice, you only have $0.").length, 1);
+  assert.equal(r.sql("SELECT SUM(dollars) AS total FROM profiles")[0]!.total, 100);
+});
+
 test("storage: dollars and style dollars can't go negative, even by a direct write", async () => {
   const r = room({});
   await r.saveAll("alice");
   assert.throws(() => r.sql("UPDATE profiles SET dollars = -1 WHERE user_id = 'u1'"), /negative balance/);
   assert.throws(() => r.sql("UPDATE profiles SET style_dollars = -1 WHERE user_id = 'u1'"), /negative balance/);
   assert.equal(r.sql("SELECT dollars FROM profiles WHERE user_id = 'u1'")[0].dollars, 0);
+});
+
+test("storage: a room that starts on stored negative balances or an older profiles table ends with none negative", async () => {
+  const sql = fakeSql();
+  const start = () => new TestRoom(fakeCtx({ sql }), asEnv({ INTERNAL_SECRET: SECRET }));
+  const r = start();
+  await r.saveAll("alice", "bob");
+  const money = () =>
+    r.sql("SELECT dollars, style_dollars FROM profiles ORDER BY user_id").map((x) => [x.dollars, x.style_dollars]);
+  r.sql("DROP TRIGGER profiles_money_nonneg_update");
+  r.sql("UPDATE profiles SET dollars = -5, style_dollars = -7 WHERE user_id = 'u1'");
+  r.sql("UPDATE profiles SET dollars = 9 WHERE user_id = 'u2'");
+  for (const run of ["first start", "second start"]) {
+    start();
+    assert.deepEqual(
+      money(),
+      [
+        [0, 0],
+        [9, 0],
+      ],
+      run,
+    );
+  }
+  assert.throws(() => r.sql("UPDATE profiles SET dollars = -1 WHERE user_id = 'u1'"), /negative balance/);
+  assert.throws(
+    () => r.sql("INSERT INTO profiles (user_id, username, display_name, dollars) VALUES ('u8', 'h', 'h', -1)"),
+    /negative balance/,
+  );
+  // A table from before style dollars: the column is added before the triggers that name it.
+  r.sql("DROP TRIGGER profiles_money_nonneg_update");
+  r.sql("DROP TRIGGER profiles_money_nonneg_insert");
+  r.sql("ALTER TABLE profiles DROP COLUMN style_dollars");
+  start();
+  assert.deepEqual(money(), [
+    [0, 0],
+    [9, 0],
+  ]);
+  assert.throws(() => r.sql("UPDATE profiles SET style_dollars = -1 WHERE user_id = 'u1'"), /negative balance/);
 });
 
 test("alarm: a failing step doesn't stop a due duel's result line from posting", async (t) => {
@@ -2136,19 +2188,20 @@ const RESULT_LINE = /^(?:Upset! )?\S+ (?:beat|came back|countered|knocked out|fi
 const lootOpenAt = (r: TestRoom) => Number(r.sql("SELECT closes_at FROM loot_drop WHERE id = 1")[0]!.closes_at);
 const lootRolls = (r: TestRoom) => r.sql("SELECT user_id, outcome FROM loot_roll ORDER BY user_id");
 
-test("loot: an open is stamped with its call's now, and its window opens at the clock's time", async (t) => {
+test("loot: an open is stamped and its window opened at the clock's time", async (t) => {
   const tw = fakeTwitch(t);
   const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
   await r.devLive(true);
   const now = Date.now();
+  let calls = 0;
   let stampWhileOpening = 0;
   const later = () => {
     stampWhileOpening = Number(r.sql("SELECT opening_at FROM loot_drop WHERE id = 1")[0]!.opening_at);
-    return now + 5000;
+    return now + 5000 * ++calls;
   };
   assert.equal(await openLootDrop(r, "nesszerra", now, false, [], later), "");
-  assert.equal(stampWhileOpening, now, "the reservation carries the call's now");
-  assert.equal(lootOpenAt(r), now + 5000 + 60_000, "the 60 second window starts at the clock's time");
+  assert.equal(stampWhileOpening, now + 5000, "the reservation carries the clock's time when it was taken");
+  assert.equal(lootOpenAt(r), now + 10_000 + 60_000, "the 60 second window starts at the clock's time");
 });
 
 test("loot: !loot with no drop open is told so once; !drop is for the broadcaster and mods, and opens one only while live", async (t) => {
@@ -2901,6 +2954,43 @@ test("loot: a drop whose line was still in flight when a later open took the res
     later,
     "the later reservation stands",
   );
+});
+
+test("loot: an automatic open after a slow summary send still holds its reservation against a !drop", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
+  await r.devLive(true);
+  // No !drop wait, so only the reservation stands between a !drop and a second open line.
+  r.edit((s) => (s.config.lootDropWaitMin = 0));
+  const start = Date.now();
+  t.mock.timers.enable({ apis: ["Date"], now: start });
+  await r.line("u2", "modmia", "!drop", { mod: true });
+  await r.line("u1", "alice", "!loot");
+  const close = lootOpenAt(r);
+  t.mock.timers.tick(close - start);
+  r.botReplies = [];
+  r.sql("UPDATE loot_drop SET next_at = ? WHERE id = 1", close);
+  const waiting = async (n: number) => {
+    for (let i = 0; i < 600 && tw.waiting < n; i++) await sleep(5);
+  };
+  let releaseSummary = () => {};
+  let releaseOpen = () => {};
+  tw.hold = new Promise<void>((done) => (releaseSummary = done));
+  const alarm = r.postLoot("nesszerra", Date.now());
+  await waiting(1);
+  t.mock.timers.tick(31_000);
+  releaseSummary();
+  tw.hold = new Promise<void>((done) => (releaseOpen = done));
+  await waiting(2);
+  assert.equal(tw.waiting, 2, "the automatic open line is with Twitch");
+  let answer: string | null = null;
+  const drop = r.line("u3", "modbo", "!drop", { mod: true }).then((x) => (answer = x));
+  for (let i = 0; i < 100 && answer === null && tw.waiting < 3; i++) await sleep(5);
+  const sends = tw.waiting;
+  releaseOpen();
+  await Promise.all([alarm, drop]);
+  assert.equal(sends, 2, "no second open line while the first is in flight");
+  assert.match(String(answer), /^A loot drop is still going\./);
 });
 
 test('chat bot: an unanswered challenge gets a "challenge expired" line, from the alarm or the next command, once', async (t) => {

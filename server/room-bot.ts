@@ -1326,7 +1326,7 @@ function ownsLootOpen(room: ChannelRoom, stamp: number): boolean {
       ?.opening_at === stamp
   );
 }
-// Exported for tests: `clock` reads the time the window opens (after the line is sent), `now` is the caller's time.
+// Exported for tests: `clock` stamps the reservation and, after the line is sent, opens the window; `now` is the caller's time.
 export async function openLootDrop(
   room: ChannelRoom,
   channel: string,
@@ -1338,7 +1338,8 @@ export async function openLootDrop(
   const sender = fake ? null : botSender(room);
   if (!fake && !sender) return "unavailable";
   if (!(await lootLive(room, channel, now))) return "offline";
-  const stamp = now;
+  // Read after the live lookup: an older stamp would look stale early and let a later open take this one over.
+  const stamp = clock();
   const refused = reserveLootOpen(room, channel, stamp, manual);
   if (refused) return refused;
   let why = "not_sent";
