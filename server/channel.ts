@@ -1,6 +1,13 @@
 import { DurableObject } from "cloudflare:workers";
 import site from "../site.config.js";
-import { createInitialState, hiddenResults, normalizeGameState, reduceGame, shownProfile } from "./game.ts";
+import {
+  createInitialState,
+  hiddenResults,
+  normalizeGameState,
+  queueNextAt,
+  reduceGame,
+  shownProfile,
+} from "./game.ts";
 import { ensureUploadSchema } from "./uploads.ts";
 import { ensureRankLogSchema } from "./ranklog.ts";
 import { ensureDeveloperSchema, logRoomError, logRoomEvent } from "./developer.ts";
@@ -39,11 +46,14 @@ import {
   lootShow,
   postLootClose,
   postLootOpen,
+  postQueueTurn,
   postResults,
   processChatMessage,
+  queueHeld,
 } from "./room-bot.ts";
 import { currentStream, payDuels, streamNews, syncPetBoosts } from "./room-economy.ts";
 import { ensureSentrySchema } from "./sentry.ts";
+import { ensureFeedbackSchema } from "./feedback.ts";
 import { LOOT_LINE_GAP_MS, LOOT_SUMMARY_RETRY_MS, lootChannels } from "./loot.ts";
 import type { pingLimiter } from "./discord.ts";
 
@@ -160,6 +170,7 @@ export class ChannelRoom extends DurableObject<Env> {
   declare sentryRepeats: Map<string, { hash: string; at: number }[]> | undefined;
   declare sentryLookups: number[] | undefined;
   declare sentryLimiter: ReturnType<typeof pingLimiter> | undefined;
+  declare feedbackLimiter: ReturnType<typeof pingLimiter> | undefined;
   /** Users whose saved look changed and logins whose look went away since the last "looks" push. */
   declare dirtyLooks: Set<string> | undefined;
   declare goneLooks: Set<string> | undefined;
@@ -217,8 +228,20 @@ export class ChannelRoom extends DurableObject<Env> {
       int("style_dollars"),
       str("pet"),
     ]);
+    // Balances must never go negative, even from a direct write: the give and shop paths check first, but one bad UPDATE
+    // would otherwise be stored. The one-time UPDATE clamps rows written before this trigger existed.
+    sql.exec(
+      "UPDATE profiles SET dollars = MAX(dollars, 0), style_dollars = MAX(style_dollars, 0) WHERE dollars < 0 OR style_dollars < 0",
+    );
+    sql.exec(
+      "CREATE TRIGGER IF NOT EXISTS profiles_money_nonneg_update BEFORE UPDATE OF dollars, style_dollars ON profiles WHEN NEW.dollars < 0 OR NEW.style_dollars < 0 BEGIN SELECT RAISE(ABORT, 'negative balance'); END;",
+    );
+    sql.exec(
+      "CREATE TRIGGER IF NOT EXISTS profiles_money_nonneg_insert BEFORE INSERT ON profiles WHEN NEW.dollars < 0 OR NEW.style_dollars < 0 BEGIN SELECT RAISE(ABORT, 'negative balance'); END;",
+    );
     const rolled = ensurePetSchema(sql);
     ensureSpriteSchema(sql);
+    addColumns(sql, "viewer_sprites", ["walk BLOB", "walk_ok INTEGER NOT NULL DEFAULT 0"]);
     // Each build slot's loadout is a builds row; the profile columns hold the active one. 0 = account age unknown.
     addColumns(sql, "profiles", [
       ...["recolor", "pet_color", "accessory", "trail", "win_effect", "taunt", "title"].map(str),
@@ -235,6 +258,7 @@ export class ChannelRoom extends DurableObject<Env> {
     );
     // Sentry mode: who chatted on how many live streams (server/sentry.ts). Its own table, never part of the game state.
     ensureSentrySchema(sql);
+    ensureFeedbackSchema(sql);
     // Test site only (DEV_TOOLS_TOKEN): a pretend live stream for !checkin. stream_id '' = pretend offline.
     sql.exec(
       "CREATE TABLE IF NOT EXISTS dev_live (id INTEGER PRIMARY KEY CHECK (id = 1), stream_id TEXT NOT NULL, started_at INTEGER NOT NULL)",
@@ -823,6 +847,12 @@ export class ChannelRoom extends DurableObject<Env> {
         if (status === "completed" && revealAt !== undefined && revealAt > now)
           due.push({ at: revealAt + 1, why: "result_reveal" });
     if (this.dueResults(state, now).length) due.push({ at: now + RESULT_RETRY_MS, why: "result_retry" }); // one that couldn't go out yet
+    const turn = queueNextAt(state, now);
+    if (turn !== null)
+      due.push({
+        at: turn <= now && queueHeld(this, state, now) ? now + RESULT_RETRY_MS : turn,
+        why: "queue",
+      });
     const reminder = this.reminderDue(state);
     if (reminder) due.push({ at: reminder, why: "reminder" });
     for (const at of this.lootDue(state, now)) due.push({ at, why: "loot" });
@@ -876,8 +906,9 @@ export class ChannelRoom extends DurableObject<Env> {
     // so it can't crowd the alarm log's daily store cap.
     const lootOnly = reasons.length === 1 && reasons[0] === "loot";
     noteAlarm(this, reasons, lateMs, channel, lootOnly);
+    // Each step is guarded on its own, so a failing tick or chat check can't stop the result lines after it.
+    const since = this.readState(channel).revision;
     try {
-      const since = this.readState(channel).revision;
       let result = this.advance(channel, { type: "tick" }, Date.now());
       if (result.changed) this.broadcast(result.state);
       const state = result.state;
@@ -903,11 +934,28 @@ export class ChannelRoom extends DurableObject<Env> {
           if (visible) this.broadcast(result.state);
         }
       }
+    } catch (error) {
+      logRoomError(this, error, { path: "alarm:advance", method: "ALARM" });
+    }
+    try {
       await postExpired(this, channel, since);
+    } catch (error) {
+      logRoomError(this, error, { path: "alarm:expired", method: "ALARM" });
+    }
+    try {
       await postResults(this, channel, Date.now());
+    } catch (error) {
+      logRoomError(this, error, { path: "alarm:results", method: "ALARM" });
+    }
+    try {
+      await postQueueTurn(this, channel);
+    } catch (error) {
+      logRoomError(this, error, { path: "alarm:queue", method: "ALARM" });
+    }
+    try {
       await this.postReminder(channel, Date.now());
     } catch (error) {
-      logRoomError(this, error, { path: "alarm", method: "ALARM" });
+      logRoomError(this, error, { path: "alarm:reminder", method: "ALARM" });
     }
     const acted = await this.postLoot(channel, Date.now());
     if (lootOnly && acted) trace(this, "alarm", "ran loot", { channel, reasons, lateMs });

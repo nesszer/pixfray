@@ -15,7 +15,7 @@ import { handleRoomDeveloper, logRoomEvent } from "./developer.ts";
 import { cleanStats, emptyStats, hatUnlocked, knownHat, upgradeRules, validStats } from "./upgrades.ts";
 import { handleRoomPoints, pointsView } from "./points.ts";
 import { handleRoomPets, petCatalog, petOf } from "./pets.ts";
-import { handleRoomSprites, spriteCatalog } from "./sprites.ts";
+import { handleRoomSprites, removeDevSprites, seedDevSprite, spriteCatalog } from "./sprites.ts";
 import type { SpriteHooks } from "./sprites.ts";
 import {
   buildOf,
@@ -42,6 +42,7 @@ import {
 } from "./parse.ts";
 import type { ActorRole, DevChat, Parsed, ProfileInput } from "./parse.ts";
 import { recordSentryChat, sentryForget, sentryList, setSentrySettings } from "./sentry.ts";
+import { feedbackList } from "./feedback.ts";
 import type { AdminEvent, Cosmetics, GameEvent, GameState, Player } from "./model.ts";
 import {
   boardOrder,
@@ -65,6 +66,7 @@ import {
   botCommands,
   checkAccountAge,
   editBotCommands,
+  legacyCommandReply,
   noteBotSent,
   processChatMessage,
   QUICK_COMMANDS,
@@ -352,6 +354,8 @@ const ROUTES: { [route: string]: Handler } = {
   ),
   // The owner's sentry record (GET and POST /api/sentry/<channel>, server/worker.ts): the chatters, and one login forgotten.
   "GET /sentry": (room) => json(sentryList(room)),
+  // The owner's viewer feedback (GET /api/feedback/<channel>, server/worker.ts): the newest rows, newest first.
+  "GET /feedback": (room) => json(feedbackList(room)),
   "POST /sentry/forget": parsed(parseSentryForget, (room, _ctx, { login }) => json(sentryForget(room, login))),
   // The owner's or broadcaster's sentry settings (server/sentry.ts); an empty patch only reads them.
   "POST /sentry/settings": parsed(parseSentrySettings, (room, _ctx, { by, ...patch }) =>
@@ -393,6 +397,16 @@ const ROUTES: { [route: string]: Handler } = {
       sql.exec("UPDATE profiles SET style_dollars = ? WHERE user_id = ?", styleDollars, userId);
       return json({ ok: true, userId, styleDollars });
     }),
+  ),
+  // A devtools bot's viewer sprite, checked and approved as a viewer's send and a mod's approval are (seedDevSprite).
+  "POST /dev-sprite": devOnly(
+    withBody((room, { channel }, body) =>
+      withSpriteHooks(room, channel, (hooks) => seedDevSprite(room, hooks, { body, channel, now: Date.now() })),
+    ),
+  ),
+  // Every sprite a devtools bot owns, removed as a mod's remove is (removeDevSprites).
+  "DELETE /dev-sprite": devOnly((room, { url, channel }) =>
+    withSpriteHooks(room, channel, (hooks) => removeDevSprites(room, hooks, url.searchParams.get("userId") || "")),
   ),
   // Pretend the channel is live ({live:true}, a new stream id unless streamId is given), offline ({live:false}), or
   // ask Twitch again ({live:null}).
@@ -487,17 +501,25 @@ export function spriteHooks(
   return { hooks, changed: () => changed };
 }
 
+// Runs one sprite call with spriteHooks, then broadcasts the stage if a fighter's look changed.
+async function withSpriteHooks(
+  room: ChannelRoom,
+  channel: string,
+  run: (hooks: SpriteHooks) => Response | Promise<Response>,
+): Promise<Response> {
+  const sprites = spriteHooks(room, channel);
+  const response = await run(sprites.hooks);
+  const changed = sprites.changed();
+  if (changed) room.broadcast(changed);
+  return response;
+}
+
 // Path families that own their methods and subpaths, tried in this order after the exact routes.
 const PREFIXES: [RegExp, Handler][] = [
   [
     /^\/(sprites(\/|$)|asset\/v-)/,
-    async (room, { request, url, path, channel }) => {
-      const sprites = spriteHooks(room, channel);
-      const response = await handleRoomSprites(room, request, { path, url, channel, hooks: sprites.hooks });
-      const changed = sprites.changed();
-      if (changed) room.broadcast(changed);
-      return response;
-    },
+    (room, { request, url, path, channel }) =>
+      withSpriteHooks(room, channel, (hooks) => handleRoomSprites(room, request, { path, url, channel, hooks })),
   ],
   [
     /^\/(catalog$|asset(\/|$))/,
@@ -581,7 +603,7 @@ const ADMIN_PAYLOADS: {
 // subscription first gets a local one (local-dev-…): the room never treats local- ids as Twitch (botSource, the Helix
 // check and disconnectChat skip them), so fake chat needs no real chat and the bot posts nothing on its own for it. A
 // real subscription connected later skips the fake duels' results (POST /chat). Each line takes one path: !wallet, !give,
-// !pay, !pet, !checkin and game commands as below; any other ! line through botCommand (fake), as the bot would read it;
+// !pay, !daily, !checkin and game commands as below; any other ! line through botCommand (fake), as the bot would read it;
 // plain lines (and ! lines that aren't commands) as presence. mod: the chatter wears a mod badge (!drop, !fray on/off).
 // The bot account the room saved from real chat (bot_reminder, read only) is the bot here too (!fray debug, spar, e2e).
 async function devChat(room: ChannelRoom, { channel }: Ctx, body: DevChat): Promise<Response> {
@@ -620,10 +642,13 @@ async function devChat(room: ChannelRoom, { channel }: Ctx, body: DevChat): Prom
     },
   };
   const quick =
-    /^!(wallet|give|pay|pet)(?:\s+(\S+))?(?:\s+(\S+))?\s*$/i.exec(line.trim()) ??
-    /^!(checkin)(?:\s|$)/i.exec(line.trim());
+    /^!(wallet|give|pay)(?:\s+(\S+))?(?:\s+(\S+))?\s*$/i.exec(line.trim()) ??
+    /^!(checkin|daily)(?:\s|$)/i.exec(line.trim());
   const parsed = parseGameCommand(line);
-  if (!quick && !parsed && line.trim().startsWith("!")) {
+  const customCheckin =
+    quick?.[1]?.toLowerCase() === "checkin" &&
+    room.ctx.storage.sql.exec("SELECT 1 FROM bot_commands WHERE name = ?", "!checkin").toArray().length > 0;
+  if ((!quick || customCheckin) && !parsed && line.trim().startsWith("!")) {
     const bot = await botCommand(room, channel, msg, "", true);
     // not_command: botCommand did nothing, so the line is plain chat below
     if ((await bot.clone().json<{ reason?: string }>()).reason !== "not_command") return bot;
@@ -635,8 +660,9 @@ async function devChat(room: ChannelRoom, { channel }: Ctx, body: DevChat): Prom
   const r = result.result;
   if (r.reason === "quick_duel" || r.reason === "duel_completed") room.checkSavedProfiles(result.state, r.duelId);
   if (quick) {
-    const action = String(quick[1]).toLowerCase();
-    const out = await QUICK_COMMANDS[action === "pay" ? "give" : action]?.(room, {
+    const word = String(quick[1]).toLowerCase();
+    const action = word === "daily" ? "checkin" : word === "pay" ? "give" : word;
+    const out = await QUICK_COMMANDS[action]?.(room, {
       channel,
       userId: validUserId(userId),
       username: normalizeUsername(username),
@@ -646,7 +672,7 @@ async function devChat(room: ChannelRoom, { channel }: Ctx, body: DevChat): Prom
       origin: "",
       now,
     });
-    if (out) return json({ ...out.data, reply: out.reply });
+    if (out) return json({ ...out.data, reply: legacyCommandReply("!" + word, action, out.reply) });
   }
   return json({
     ...r,

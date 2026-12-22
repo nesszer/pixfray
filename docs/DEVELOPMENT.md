@@ -2,12 +2,14 @@
 
 ## Run it locally
 
-Requires [Bun](https://bun.sh) 1.4+ and Node 22.18+. Bun installs the packages and runs the
+Requires [Bun](https://bun.sh) 1.5.0+ and Node 22.18+. Bun installs the packages and runs the
 scripts; the tools themselves (`cf`, Vite, Playwright, the tests) run on Node.
 
 ```bash
 bun install
 ```
+
+Packages install from registry.npmjs.org, and versions are pinned exactly (no floating tags such as `beta`).
 
 `bun install` also points git at the hooks in `.githooks/` (`scripts/install-hooks.ts`). Before
 each commit they run [gitleaks](https://github.com/gitleaks/gitleaks) over the staged changes and
@@ -41,14 +43,23 @@ whole history and `bun run audit`. The repo is private, so Actions minutes are m
 request into `main`, and when started by hand (the Actions tab, or `gh workflow run ci.yml --ref <branch>`). The deploy
 workflow runs it before uploading a version.
 
-- `bun run format` formats the code with [oxfmt](https://oxc.rs/docs/guide/usage/formatter) (`.oxfmtrc.json`,
-  120 columns); `bun run format:check` only reports. HTML, Markdown and `public/assets` are left alone.
-- `bun run lint` runs [oxlint](https://oxc.rs/docs/guide/usage/linter) with type-aware rules
-  (`.oxlintrc.json`). Warnings fail it. In `server/` every promise must be awaited or handed to
-  `waitUntil`, because the Worker can cancel one that is dropped.
-- `bun run typecheck` runs `tsc` on five strict programs, then `node scripts/strict-check.ts` (below).
-  `tsconfig.base.json` sets the strict options for all of them. The one JavaScript file in a program
-  is `site.config.js`, which has tsc check it through its own `// @ts-check`.
+Bun 1.5.0 runs formatting, linting and type checking with its built-in `bun fmt`, `bun lint` and `bun check`; older
+versions have no `bun lint`, so install that version locally. It is pinned in `package.json` (`packageManager`), in
+every `setup-bun` step and on the cloud box (`scripts/check-box.ts`), and `tests/toolchain.test.ts` fails when a pin
+drifts or an old tool comes back. The scripts pass `--no-script` because `package.json` has its own `lint` and `check`
+scripts. Tests, the build, deploy and the other `.ts` scripts stay on Node: `bun test` fails the tests that need the
+Node module loader in `tests/register.ts`, and `bun --bun cf build` exits with an error.
+
+- `bun run format` formats the code with `bun fmt` (`.oxfmtrc.json`, 120 columns); `bun run format:check` only reports.
+  HTML, Markdown and `public/assets` are left alone.
+- `bun run lint` runs `bun lint` with type-aware rules (`.oxlintrc.json`) on 4 threads. Warnings fail it. In
+  `server/` every promise must be awaited or handed to `waitUntil`, because the Worker can cancel one that is dropped.
+- `bun run typecheck` runs `bun check` on five strict programs, then `bun scripts/strict-check.ts` (below).
+  `tsconfig.base.json` sets the strict options for all of them. The one JavaScript file in a program is
+  `site.config.js`, which is type checked through its own `// @ts-check`.
+- The `typescript` package stays installed for `scripts/strict-check.ts`, which needs `tsc --showConfig` (`bun check`
+  has no such flag) and `tsc --listFilesOnly`.
+- Keep `.oxlintrc.json` and `.oxfmtrc.json` at the repo root: without them Bun looks in parent folders for a config.
 - `bun run audit` checks every installed package against the advisory database and fails on a high or
   critical one. When the fix sits behind a dependency that pins the old version, add an exact version to
   `overrides` in `package.json` (as for `sharp`) once that release is 7 days old. Before bumping a package,
@@ -89,7 +100,7 @@ scripts with no flags, and Vite and `cf build` strip the types from the pages an
   To move a file to a DOM program, add it to that program's `files` and to the `exclude` list in
   `tsconfig.node.json`. `types/lib-guards.ts`, `types/site.ts` and `site.config.js` are in every
   program.
-- `bun run typecheck` ends with `node scripts/strict-check.ts`, which fails when a TypeScript file
+- `bun run typecheck` ends with `bun scripts/strict-check.ts`, which fails when a TypeScript file
   in the working tree (tracked, or new and not ignored) is in none of the five programs, when a
   program turns off `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`,
   `verbatimModuleSyntax`, `erasableSyntaxOnly` or any other `strict*` or `no*` check (as
@@ -116,9 +127,9 @@ Changes reach `main` through a pull request:
    fragment, `changes/<slug>.md` (format in `changes/README.md`), instead of bumping the version; the release PR
    runs `bun run release:cut` to bump and roll the fragments up (docs/LIVE_FIX.md "Versions").
 2. CI runs on the PR (build, audit, history scan; the hooks already ran `bun run check:fast` and the unit tests). For a branch without a
-   PR, start it with `gh workflow run ci.yml --ref <branch>`. [CodeRabbit](https://coderabbit.ai) reviews when a PR comment asks for it
-   (`@coderabbitai review`; automatic reviews need 10 stars, and the free plan allows one an hour).
-   `.coderabbit.yaml` points it at `AGENTS.md` and `DESIGN.md`.
+   PR, start it with `gh workflow run ci.yml --ref <branch>`. A fresh reviewer agent, one that didn't write the
+   change, reviews the PR against `AGENTS.md` and `DESIGN.md` and posts its findings on the PR. CodeRabbit no longer
+   reviews: the nesszer org's subscription is cancelled. `.coderabbit.yaml` stays in the repo unused.
 3. Fix each finding with a new commit, or answer it in the thread when it doesn't apply.
 4. Deploy the branch to staging with `bun run deploy:test` and check it, then squash-merge. The wrapper refuses a dirty
    tree and a live commit that isn't an ancestor of yours (docs/LIVE_FIX.md). Production deploys from `main`, gradually
@@ -128,14 +139,25 @@ Changes reach `main` through a pull request:
 
 `bun run test:all` runs:
 
-- `bun run check` (format, lint, types and the unit tests; `bun run test:unit` on its own),
+- `bun run check` (format, lint, types and the unit tests; `bun run test:unit` on its own; `bun run check:box` runs it
+  on a cloud box, or here when there is none),
 - both builds and the workerd upload test,
 - the browser tests,
 - a local end-to-end duel against a `cf dev` it starts on port 5199 with its own state folder.
 
 `bun run test:staging` checks the deployed test site without a browser and `bun run test:staging:overlay` opens its
-demo overlay headed. `bun run test:prod` is the read-only production smoke test to run after each production
+demo overlay in headless Chrome. `bun run test:prod` is the read-only production smoke test to run after each production
 deploy (docs/LIVE_FIX.md). None of them is in `test:all`, since they use the network (docs/DEVTOOLS.md).
+
+Browser tests run in headless Chrome through `launchChrome()` (tests/chrome.ts); `HEADLESS=0` shows the windows on
+the second monitor (`BROWSER_POS="x,y"` moves them). Chrome exits when the test process ends, even when it is killed,
+and `close()` removes its profile folder. Each launch also removes leftover `pixfray-test-chrome-<port>` folders in the
+temp folder that are older than a day and whose port nothing listens on.
+
+Only one browser test runs at a time on a machine, across every checkout: `launchChrome()` holds local port 18797 while
+Chrome is open, and a second run prints "browser turn: waiting" until it is free (it gives up after 45 minutes). Count
+that wait in any time limit you put around a browser test. `UI_JOBS` sets how many pages `tests/ui.ts` opens at once
+(default 2).
 
 The end-to-end test signs EventSub webhooks with the `AUTH_SECRET` from `.dev.vars`. `MINI_PORT`
 and `MINI_PERSIST` change the dev port and the local state folder.
@@ -143,6 +165,32 @@ and `MINI_PERSIST` change the dev port and the local state folder.
 A test that runs git in a scratch folder passes it an env without the `GIT_*` variables (see
 `gitFreeEnv` in `tests/strict-check.test.ts`). Hooks export `GIT_DIR`, so from a linked worktree a
 child `git init` would re-initialize the real repo and set `core.bare = true`.
+
+### Cutout score set
+
+`tests/fixtures/cutout/` holds 26 pictures with a known subject mask for the automatic cutout (`subjectMask` in
+`src/autosprite.ts`): busts, full-body people, animals, drawings, landscapes (kept whole) and subjects on a flat
+background, each a `<name>.png` with a `<name>.mask.png` (white = subject) and a line in `manifest.json` naming its
+source, license and how the mask was made. `bun run score:cutout` prints each picture's IoU against its mask and
+whether the keep-whole decision was right, then the means; `--sheet <path>` also writes a contact sheet (input, truth,
+ours; default `screenshots/cutout-sheet.png`, git-ignored) and `--json` prints the results as JSON.
+
+`tests/cutout-score.test.ts` pins the numbers in `tests/fixtures/cutout/baseline.json`: a cutout change must not lower
+the mean IoU or the subject-only mean IoU by more than 0.01, nor get fewer keep-whole decisions right, and the failure
+names each picture that fell by more than 0.05. When a change improves the score, raise the pin in the same PR with
+`node scripts/sprite-score.ts --write-baseline`. `node scripts/cutout-set.ts` rebuilds the set from Wikimedia Commons
+(public-domain and CC0 files only, checked against each file page's license; downloads cached in `.asset-src/cutout/`;
+JPEGs are converted with `sips` on macOS or ImageMagick `magick` elsewhere); add pictures there, never by hand.
+
+`bun run score:cutout:tap` (`node scripts/sprite-score-tap.ts`) scores tap-to-select on the same set: MediaPipe's
+Interactive Segmenter (`@mediapipe/tasks-vision` 0.10.35, MagicTouch model) runs in headless Chrome on each subject
+picture, tapped at the truth pixel farthest from the background, and prints the baseline and the raw model mask
+(confidence >= 0.5, the cut the fighter page uses: `TAP_CUT` in src/spritify.ts) per picture, with model times and the
+means; landscapes are not tapped and keep their baseline scores. The 6.2 MB model downloads once to
+`.asset-src/mediapipe/` (checked by size and SHA-256, git-ignored). `--sheet <path>` writes a contact sheet (input with
+the tap, truth, raw), `--write tests/fixtures/cutout/tap-scores.json` updates the checked-in run (rerun it when the
+baseline changes; `tests/cutout-score.test.ts` checks it matches and records which variant ships), `--cpu` runs the
+model without WebGL. It needs Chrome and the GPU, so it isn't part of `test:all`.
 
 To run the same checks on the iMac, run `scripts/imac-test.sh` from the Razer in Git Bash. It bundles the current
 branch's commits, copies them to `~/ness` on the `imac` host, detaches the iMac repo at that commit (a

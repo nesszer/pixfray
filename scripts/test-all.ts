@@ -3,8 +3,7 @@
 // for the unit tests, because its workerd dropped connections twice while they ran.
 // Then the browser and end-to-end tests in two rounds. ui reads the real channel's state, and e2e resets and pauses that
 // channel, so e2e waits for ui. The arena test stubs every API it reads, smoke's overlay talks to no room and dev-ui only
-// reads the owner page, so those three run beside e2e, one at a time: with all four at once, arena's quick-duel replay
-// missed its 5 s window.
+// reads the owner page, so those three need no order with e2e. launchChrome() lets one of the four have Chrome at a time.
 // Usage: bun run test:all          (MINI_PORT=5199 by default; set MINI_BASE_URL to reuse a running, seeded server
 //                                   that was started with MINI_LOCAL_TEST=1, and MINI_AUTH_SECRET to its AUTH_SECRET)
 // Nothing here deploys or talks to Twitch or a deployed site. The local `cf dev` runs with MINI_LOCAL_TEST=1, so
@@ -38,10 +37,17 @@ function finish(code: number): never {
   summary();
   process.exit(code);
 }
-// Ends a child and everything it started.
+// Ends a child and everything it started. Elsewhere than Windows the dev server runs in its own process group
+// (detached), so the whole group goes; a step's shell has no group of its own, so only the shell is signalled.
 function kill(child: ChildProcess) {
   if (process.platform === "win32") spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore" });
-  else child.kill();
+  else if (child.pid === undefined) return;
+  else
+    try {
+      process.kill(-child.pid, "SIGTERM");
+    } catch {
+      child.kill();
+    }
 }
 const steps = new Set<ChildProcess>();
 // One step; a failure ends the run. A step that runs beside another (quiet) holds its output until it ends, so the
@@ -77,19 +83,25 @@ async function start() {
     cwd: root,
     shell: true,
     stdio: "ignore",
+    detached: process.platform !== "win32", // its own process group, so stop() ends cf dev and its workerd too
     env: { ...process.env, MINI_PORT: port, MINI_PERSIST: persist, MINI_LOCAL_TEST: "1" },
   });
   for (let i = 0; i < 120; i++) {
+    let status = 0;
     try {
-      if ((await fetch(base + "/api/health")).ok) return;
+      status = (await fetch(base + "/api/health")).status;
     } catch {}
+    if (status === 200) return;
+    // /api/health is 503 only when INTERNAL_SECRET or AUTH_SECRET is missing: a fresh worktree has no .dev.vars
+    if (status === 503)
+      throw new Error(".dev.vars is missing or incomplete in " + root + ": copy it from the main checkout");
     await sleep(500);
   }
   throw new Error("dev server did not answer on " + base);
 }
 function stop() {
   if (!server) return;
-  spawnSync("taskkill", ["/PID", String(server.pid), "/T", "/F"], { stdio: "ignore" }); // only the tree this script started
+  kill(server); // only the tree this script started
   server = null;
 }
 const began = Date.now();
@@ -99,6 +111,8 @@ function summary() {
   console.log("total".padEnd(27) + Math.round((Date.now() - began) / 1000) + " s");
 }
 process.on("exit", stop);
+// Ctrl-C no longer reaches the detached dev server's group, so the run ends it here.
+for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => finish(130));
 try {
   const built = (async () => {
     await run("cf build", "bunx cf build");
@@ -132,6 +146,7 @@ try {
       await run("smoke (v1 overlay)", "node tests/smoke.ts", env, true);
       await run("dev-ui (owner page)", "node tests/dev-ui.ts", env, true);
       await run("arena browser", "node tests/arena-browser.ts", env, true);
+      await run("overlay graphics restart", "node tests/overlay-gpu-restart.ts", env, true);
     })(),
   ]);
 } catch (error) {

@@ -15,7 +15,7 @@
 <main class="page">
   <header class="page-header">
     <h1>Privacy: what PixFray keeps</h1>
-    <p class="subtitle">PixFray keeps your fighter and game records. On channels in sentry mode it also keeps a count of who chats and on how many live streams. It reads chat to run commands and doesn't store what you write.</p>
+    <p class="subtitle">PixFray keeps your fighter and game records. On channels in sentry mode it also keeps a count of who chats and on how many live streams. It reads chat to run commands and doesn't store what you write, except a message you send to the owner with !feedback.</p>
   </header>
 
   <section class="section">
@@ -32,8 +32,23 @@
   </section>
 
   <section class="section">
+    <h2>The tap tool downloads a model from Google</h2>
+    <p>The first tap on the fighter page's sprite maker downloads the cutout model from Google's storage.googleapis.com, which sees your IP address; viewers who never tap download nothing from it.</p>
+  </section>
+
+  <section class="section">
+    <h2>Adding a walk</h2>
+    <p>Ticking Add a walk and tapping your character downloads a pose model from Google's storage.googleapis.com, which sees your IP address; viewers who never tick it download nothing for it. Your browser finds the pose itself. The walk frames you send are stored with your sprite for the moderators and, once approved, shown on stream.</p>
+  </section>
+
+  <section class="section">
     <h2>Server logs keep command names, not messages</h2>
-    <p>PixFray reads chat lines to answer commands. Its server logs note who sent a line, how long it was, and the command name when the line was a command. The rest of the line is not kept. Logs that name you are short-lived. Load counts per channel, such as duels and alarms run, are kept for up to three months and name no viewer.</p>
+    <p>PixFray reads chat lines to answer commands. Its server logs note who sent a line, how long it was, and the command name when the line was a command. The logs don't keep the rest of the line. Logs that name you are short-lived. Load counts per channel, such as duels and alarms run, are kept for up to three months and name no viewer.</p>
+  </section>
+
+  <section class="section">
+    <h2>Feedback you send with !feedback is kept</h2>
+    <p>When you type !feedback (or !suggest) and some text in a channel's chat, PixFray saves the text with your Twitch login name, account id, the message id and the time, and sends your login name, the channel, the text and the time to the PixFray owner in a private Discord notice. Only the PixFray owner can read the saved messages. Each channel keeps the newest 200. If the channel has its own command with that name, it runs instead and nothing is saved.</p>
   </section>
 
   <section class="section">

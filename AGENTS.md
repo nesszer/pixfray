@@ -12,9 +12,9 @@ relying on memory. Don't guess commands, flags or paths: they are listed here.
 
 | Task | Command |
 |---|---|
-| Install | `bun install` (Bun runs scripts; tools need Node 22.18+) |
+| Install | `bun install` (Bun 1.5.0 runs scripts, format, lint and types; tests, build and deploy need Node 22.18+) |
 | Dev server | `bun run dev`, then http://127.0.0.1:5173 (`.dev.vars`: throwaway values) |
-| Before every commit | `bun run check` (format, lint, types, unit tests). Commit hook: gitleaks, `check:fast`; push hook: unit tests |
+| Before every commit | `bun run check:box` (format, lint, types, unit tests on a cloud box; here if there is none; `bun run check` is always here). Commit hook: gitleaks, `check:fast`; push hook: unit tests |
 | Unit tests | `bun run test:unit` |
 | Smoke test | `bun run test` (needs dev server) |
 | Everything | `bun run test:all` (unit, builds, upload, browser, local e2e) |
@@ -30,8 +30,8 @@ It is not wrangler: never `wrangler deploy` or `--env`.
 
 - **Staging first.** Every change deploys to staging (`--mode test`) and is checked there. Production needs the
   owner's explicit go for that specific change; an earlier approval doesn't carry over.
-- **Changes land by pull request.** Push a branch and open a PR to `main`; CI and CodeRabbit review it. Fix or
-  answer every finding, then squash-merge (docs/DEVELOPMENT.md).
+- **Changes land by pull request.** Push a branch, open a PR to `main`; CI and a fresh reviewer agent review it.
+  Fix or answer every finding, then squash-merge (docs/DEVELOPMENT.md).
 - **Secrets stay out of the repo.** Each Worker already holds its secrets; `cf deploy` without `--secrets-file`
   keeps them. `~/.pixfray/secrets.test.json` holds only `DEV_TOOLS_TOKEN`, read by `scripts/devtools.ts` and
   `bun run test:staging`. Never copy a secret into `.dev.vars`, a test, a doc, a commit or command output.
@@ -45,7 +45,7 @@ It is not wrangler: never `wrangler deploy` or `--env`.
   `docs/CONTRACTS.md`; anything a streamer sees in `docs/STREAMER_SETUP.md` or `docs/DUELS.md`.
 - **Strict TypeScript.** New code is `.ts` with `.ts` imports; `bun run typecheck` fails a TS file outside
   the strict programs. Each `any`, `as` or `!` says why on that line or above (docs/DEVELOPMENT.md).
-- **Browser tests run headed with GPU flags** via `launchChrome()` in `tests/chrome.ts`. Don't set `HEADLESS=1`.
+- **Browser tests run hidden with GPU flags** via `launchChrome()` in `tests/chrome.ts`. `HEADLESS=0` shows them.
 - **Design:** read `DESIGN.md` before changing any page or the overlay. It documents the system in
   `public/dashboard.css` (tokens, classes, one gold accent, lock-on selection) and the patterns reviews keep catching.
   Claude Code loads it here: @DESIGN.md
@@ -57,9 +57,9 @@ It is not wrangler: never `wrangler deploy` or `--env`.
   a test with a valid patch and an `invalid_config_<key>` rejection; `docs/CONTRACTS.md` §7.
 - **Bot chat command:** `botCommand` or `QUICK_COMMANDS` in `server/room-bot.ts`; command words and reply
   texts in `server/replies.ts` (`BOT_WORDS`, reply builders). Mods' text commands: `server/botcommands.ts`.
-- **Who is a mod in chat:** `ev.mod`, set once from the badges (`MOD_BADGES`: broadcaster, moderator,
-  lead_moderator) in `slimEvent` in `server/eventsub.ts`.
-  Don't read badges anywhere else. Admin-page access is a separate Helix check in `server/auth.ts`.
+- **Who is a mod in chat:** `ev.mod`, set once in `slimEvent` (`server/eventsub.ts`) from `MOD_BADGES`
+  (`server/badges.ts`; Sentry reads it too). Don't read badges anywhere else.
+  Admin-page access is a separate Helix check in `server/auth.ts`.
 - **Refusing the bot as a target:** the single `BOT_TARGET_ACTIONS` check in `server/room-bot.ts`. Keep it one check
   (a future co-op boss).
 
@@ -70,7 +70,7 @@ Each one has happened here. Check for it by name before calling work done.
 1. **Lead-mod blind spot:** Twitch gives a lead moderator only the `lead_moderator` badge, not `moderator`.
    Mod checks go through `MOD_BADGES`.
 2. **Prod first:** deploying to production before staging, or on a stale approval.
-3. **Guessed deploy:** `wrangler`, `--env staging` or a made-up secrets path instead of the commands above.
+3. **Guessed deploy:** `wrangler`, `--env staging` or a made-up secrets path, not the commands above.
 4. **Domain leak:** a production deploy claiming a custom domain that another Worker serves. `channelDomains` stays
    empty unless the owner says otherwise.
 5. **Expired session read as a broken deploy:** the `__Host-mini_session` cookie lasts 30 days, so a 401 from
@@ -100,7 +100,7 @@ Each one has happened here. Check for it by name before calling work done.
 [Code]|server/: worker.ts routes|http.ts replies|channel.ts ChannelRoom|room-routes.ts routes, admin|room-bot.ts chat|room-economy.ts shop|room-shared.ts|game.ts rules, config|eventsub.ts webhooks, slimEvent, sendChat|auth.ts sessions, Helix mod checks|channels.ts registry|botcommands.ts|uploads.ts sprites.ts developer.ts security.ts ratelimit.ts dedupe.ts tracker.ts points.ts upgrades.ts pets.ts cosmetics.ts
 |src/: admin.ts admin/ mod page|dashboard.ts dashboard/ fighter page|start.ts sign-up|setup.ts|intro/ home page 3D|scrub.ts|sprite-maker.ts spritify.ts autosprite.ts|fighter3d.ts voxthumb.ts
 |src/served/: overlay.ts entry, overlay-*.ts|pixels.ts canvas|text.ts helpers|arena-client.ts|chat.ts IRC|public/: overlay.html|dashboard.css tokens
-|tests/: *.test.ts unit|fakes.ts worker-fakes.ts doubles|smoke.ts|ui.ts arena-browser.ts|e2e-local.ts|chrome.ts
+|tests/: *.test.ts unit|fakes.ts worker-fakes.ts doubles|smoke.ts|ui.ts arena-browser.ts overlay-gpu-restart.ts|e2e-local.ts|chrome.ts
 |scripts/: strict-check.ts|devtools.ts|logs.ts|release.ts|ops.ts|test-all.ts|configure-twitch.ps1
 ```
 

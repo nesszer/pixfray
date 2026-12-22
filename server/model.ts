@@ -32,7 +32,7 @@ export const DEFAULT_CONFIG = {
   maxOnStream: 50,
   maxHp: 100,
   maxDuels: 5,
-  challengeTimeoutMs: 30_000,
+  challengeTimeoutMs: 60_000,
   inactivityMs: 45_000,
   respawnMs: 3_000,
   rematchDelayMs: 30_000,
@@ -66,6 +66,12 @@ export const DEFAULT_CONFIG = {
   lootOwnedRare: 50,
   // Whether open overlays show the drop: a chest on the arena floor while its window is open, and each grab.
   lootOverlay: true,
+  // Whether open overlays show chat bubbles and win taunts over fighters (also off when the link has bubbles=0).
+  overlayBubbles: true,
+  // Whether open overlays draw hit glow, sparks, shake and the knockout push-in (also off when the link has fx=off).
+  overlayFx: true,
+  // Whether open overlays play the duel blips; opt-in, and a link with sound=1 still plays them (switches.ts).
+  overlaySound: false,
   // A duel pays about $4, so a common pet is ~3 duels, a recolor ~5 and a legendary pet ~75.
   petPriceCommon: 10,
   petPriceUncommon: 25,
@@ -192,6 +198,9 @@ export type Duel = {
   revealAt?: number;
 };
 
+/** A refused !fight waiting for its turn: challenger a, target b. */
+export type QueuedFight = { a: string; b: string; expiresAt: number };
+
 /** One entry of the event log the overlay plays (docs/CONTRACTS.md §3, event types table). */
 export type GameLogEvent = { id: string; type: string; at: number; [field: string]: unknown };
 
@@ -217,6 +226,8 @@ export type GameState = {
   players: Player[];
   duels: Duel[];
   rematchLocks: { pair: string; until: number }[];
+  /** Refused quick !fight challenges waiting for their turn. */
+  queue: QueuedFight[];
   /** Ranked duels per pair; `stream` is the stream id ("" when never known, missing on entries from before 2026-10-15). */
   pairPlays: { pair: string; at: number; stream?: string }[];
   /** The channel's live stream as the room last saw it: null offline, missing before the first answer (counts as live). */
@@ -228,6 +239,8 @@ export type GameState = {
   priceSchema?: number;
   /** 2 once a lootStreamerLuck still at the old default 25 has moved to 100 (2026-12-06). */
   lootLuckSchema?: number;
+  /** 2 once the challenge timeout's move from 30 s to 60 s has run. */
+  challengeTimeoutSchema?: number;
   /** Removed with the relay; normalizeGameState deletes it from old stored states. */
   relay?: unknown;
 };
@@ -298,7 +311,7 @@ export type GameEvent =
   | CommandEvent
   | { type: "profile_saved"; profile?: ProfileInput | null | undefined }
   | AdminEvent
-  | { type: "tick" };
+  | { type: "tick"; openQueue?: boolean };
 
 /** One roll of a quick duel. */
 export type Swing = {
@@ -342,6 +355,8 @@ export type GameResult = {
   rankResetIds?: string[];
   resetAllRanks?: boolean;
   rankSet?: RankSet;
+  /** The refused fight that was queued: challenger a, target b. */
+  queued?: { a: string; b: string };
 };
 
 /** reduceGame's return: the next state, the result, and what the room must persist or broadcast. */

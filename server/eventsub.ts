@@ -12,6 +12,7 @@ import { parseRedemption, REDEMPTION_TYPE } from "./points.ts";
 import type { Mark, Redemption } from "./points.ts";
 import { EVENTSUB_MAX_AGE_MS, EVENTSUB_MAX_SKEW_MS } from "./dedupe.ts"; // the room remembers each id at least this long (server/dedupe.ts)
 import { sentryFeatures } from "./sentry-rules.ts";
+import { MOD_BADGES } from "./badges.ts";
 import type { SentryFeatures, SentryLevel } from "./sentry-rules.ts";
 
 /** The bot's reply lines for one command, handed to deps.sendChat after the 204. */
@@ -143,8 +144,6 @@ export function parseTwitchTime(value: string): number {
   return Date.parse(value.replace(/\.(\d{1,3})\d*/, ".$1"));
 }
 
-// A lead moderator wears only lead_moderator (no moderator badge), so it has to count on its own.
-const MOD_BADGES = new Set(["broadcaster", "moderator", "lead_moderator"]);
 const str = (v: unknown, n: number): string => (typeof v === "string" ? v.slice(0, n) : "");
 // ev is channel.chat.message's event as Twitch sent it (parseEventsubEnvelope checked it is an object).
 function slimEvent(ev: JsonObject | null): ChatEvent | null {

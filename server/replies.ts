@@ -1,11 +1,8 @@
 // Reply builders for the PixFray chat bot: the lines it posts for each command (server/room-bot.ts) and the
 // command words it answers to (BOT_WORDS). Pure text; no storage and no requests.
 import { hiddenResults, stripInvisible } from "./game.ts";
-import { boostText } from "./pets.ts";
 import { LATEST_RELEASE } from "./release.ts";
 import type { Duel, GameResult, GameState, Player } from "./model.ts";
-import { STATS } from "./upgrades.ts";
-import type { Stats } from "./upgrades.ts";
 
 // The PixFray bot's command words. They are fixed: no channel renames them. Chat, replies and the bot's lookups use these.
 export const BOT_WORDS = {
@@ -14,18 +11,16 @@ export const BOT_WORDS = {
   decline: "!decline",
   rematch: "!rematch",
   top: "!ranks",
-  elo: "!elo",
   help: "!fray",
-  look: "!look",
-  checkin: "!checkin",
+  checkin: "!daily",
   wallet: "!wallet",
   give: "!give",
-  pet: "!pet",
-  stats: "!stats",
-  changelog: "!changelog",
-} as const; // hidden aliases (server/room-bot.ts BOT_ALIASES) still answer: !challenge, !duel, !top, and !pay for give
+  changelog: "!new",
+} as const; // hidden aliases (server/room-bot.ts BOT_ALIASES) still answer: !challenge, !duel; legacy words (!checkin, !changelog, !top) and !pay also answer
 export const BOT_ACTIONS: string[] = Object.keys(BOT_WORDS); // quick duels need no attack commands
 export type BotAction = keyof typeof BOT_WORDS;
+// !feedback and its hidden alias !suggest (server/room-bot.ts). Not BOT_WORDS: a saved custom command with either name wins.
+export const FEEDBACK_WORDS: readonly string[] = ["!feedback", "!suggest"];
 const chatName = (action: BotAction): string => BOT_WORDS[action];
 const MISSED_TEXT = "That move didn't land. Try again in a moment!";
 const MAX_REPLY = 380; // the longest reply the chat line takes
@@ -84,12 +79,12 @@ export function chatHelpText({
 }: ChatTextOptions & { loot?: boolean } = {}): string {
   const n = chatName;
   const link = siteLink(origin, channel);
-  const more = `${n("checkin")} ${n("wallet")} ${n("top")} ${n("look")}${loot ? ", and !loot when a drop appears" : ""}`;
+  const more = `${n("checkin")} ${n("wallet")} ${n("top")} ${n("changelog")} !feedback${loot ? ", and !loot when a drop appears" : ""}`;
   // The link goes last: Twitch takes punctuation right after a link into it, and the page then can't tell the channel.
   return `PixFray duels: ${n("challenge")} @name, they answer ${n("accept")}. Again? ${n("rematch")}. Also: ${more}. Gear up ${link ? "at " + link : "on the PixFray site"}`;
 }
 
-// !changelog: the newest release and a link to every change. The link goes last, as in !fray.
+// !new: the newest release and a link to every change. The link goes last, as in !fray.
 export function chatChangelogText({ origin = "" }: ChatTextOptions = {}): string {
   const { version, name } = LATEST_RELEASE;
   return `PixFray ${version}: ${name}. Every change: ${origin ? origin + "/changelog/" : "the changelog on the PixFray site"}`;
@@ -102,9 +97,18 @@ export const chatReminderText = chatHelpText;
 export function chatExpiredText({
   a = "someone",
   b = "someone",
-  timeoutMs = 30000,
+  timeoutMs = 60000,
 }: { a?: string | undefined; b?: string | undefined; timeoutMs?: number | undefined } & ChatTextOptions = {}): string {
   return `Challenge expired: @${b} didn't answer ${a} within ${secs(timeoutMs)} s. ${a}, try again with ${chatName("challenge")} @${b}`;
+}
+
+// The bot's line when a queued fight's turn opens: the opponent is called to answer.
+export function chatQueueTurnText({
+  a = "someone",
+  b = "someone",
+  timeoutMs = 60000,
+}: { a?: string | undefined; b?: string | undefined; timeoutMs?: number | undefined } & ChatTextOptions = {}): string {
+  return `@${b}, ${a}'s fight is up! Type ${chatName("accept")} to fight or ${chatName("decline")} to back out within ${secs(timeoutMs)} s.`;
 }
 
 // Why a duel moved no rank (server/game.ts beginDuel), and what it still pays (finishDuel).
@@ -188,17 +192,6 @@ export function chatResultText(
   );
 }
 
-// !look: a link straight to the Fighter tab, where the sender picks or changes their fighter.
-export function chatLookText({
-  who = "",
-  hasFighter = false,
-  origin = "",
-  channel = "",
-}: { hasFighter?: boolean | undefined } & ChatTextOptions = {}): string {
-  const link = siteLink(origin, channel, "#fighter");
-  return `@${short(who)}, ${hasFighter ? "change your look" : "pick your fighter"}${link ? " here: " + link : " on the PixFray site"}`;
-}
-
 // !top: the first five of the leaderboard (rows in leaderboard order) on one line.
 export function chatTopText(
   rows: Pick<Player, "displayName" | "username" | "elo">[],
@@ -216,17 +209,24 @@ export function chatTopText(
   return link && line.length + link.length < MAX_REPLY - 12 ? `${line} Full list: ${link}` : line;
 }
 
-type ShownFighter = Pick<Player, "displayName" | "username" | "elo" | "wins" | "losses">;
-// !elo [@name]: one fighter's rating and place, or the asker's or target's missing fighter (found = null).
-export function chatEloText(
-  found: { profile: ShownFighter; rank: number; total: number } | null,
-  { who = "", target = "", origin = "", channel = "" }: ChatTextOptions = {},
-): string {
-  if (!found) return noFighter(target || short(who) || "you", !target, origin, channel);
-  const { profile: p, rank, total } = found;
-  return `${short(p.displayName || p.username)}: ${p.elo} Elo, rank ${rank} of ${total}, ${plural(p.wins, "win")} and ${plural(p.losses, "loss", "losses")}.`;
+// Retired commands: one notice line instead of their old output. The link goes last, as in !fray.
+export function chatRetiredText(word: string, { origin = "", channel = "" }: ChatTextOptions = {}): string {
+  if (word === "!elo") return `!elo is retired. Use ${chatName("top")} for the leaderboard.`;
+  const link = siteLink(origin, channel);
+  return `${word} is retired. See your fighter on ${link || "the PixFray site"}`;
 }
-/** !checkin: checkin's answer (server/room-economy.ts); the fields beside `reason` depend on it. */
+
+// !feedback: the reply lines. Never repeat the viewer's text in chat.
+export const chatFeedbackUsageText = (login: string): string =>
+  `@${login} type !feedback <your idea or request> to send it to the PixFray owner.`;
+export const chatFeedbackThanksText = (login: string): string =>
+  `@${login} thanks, your feedback was saved for the PixFray owner.`;
+export const chatFeedbackMinuteText = (login: string): string =>
+  `@${login} one !feedback a minute, please try again shortly.`;
+export const chatFeedbackDayText = (login: string): string =>
+  `@${login} that is 5 today, thank you! You can send more after midnight UTC.`;
+
+/** !daily: checkin's answer (server/room-economy.ts); the fields beside `reason` depend on it. */
 export type CheckinReply = {
   reason: string;
   streak?: number;
@@ -282,40 +282,6 @@ export function chatWalletText(
   const style = w.style ? `, $${w.style} style dollars` : "";
   const rank = w.dollars > 0 && w.rank ? ` (#${w.rank} richest here)` : "";
   return `@${me}: $${w.dollars} PixFray dollars${rank}${style}, ${plural(w.points, "upgrade point")}, ${w.streak}-stream streak.`;
-}
-
-// !pet [@name]: p = petInfo() -> { name, pet: {label, tier, boost} | null }, or null (no fighter).
-export function chatPetText(
-  p: { name: string; pet: { label: string; tier: string; boost: Stats } | null } | null | undefined,
-  { who = "", target = "", origin = "", channel = "" }: ChatTextOptions = {},
-): string {
-  const me = short(who) || "you";
-  if (!p) return noFighter(target || me, !target, origin, channel);
-  if (!p.pet) {
-    if (target) return `@${short(p.name)} has no pet yet.`;
-    const link = siteLink(origin, channel, "#pets");
-    return `@${me}, you have no pet yet. Buy one with PixFray dollars${link ? " at " + link : " on the PixFray site."}`;
-  }
-  return `@${target ? short(p.name) : me}'s pet: ${p.pet.label} (${p.pet.tier}), ${boostText(p.pet.boost)}.`;
-}
-
-// !stats [@name]: "@x: Power 10, Guard 8, Crit 4. 12 points unspent. Pet: +2 power." s = statsInfo(), or null (no
-// fighter). For someone else, `rankedLeft` (ranked duels left between the two this stream; missing: no limit) follows.
-export function chatStatsText(
-  s: { name: string; stats: Stats; unspent: number; petBoost: Stats; rankedLeft?: number | null } | null | undefined,
-  { who = "", target = "", origin = "", channel = "" }: ChatTextOptions = {},
-): string {
-  const me = short(who) || "you";
-  if (!s) return noFighter(target || me, !target, origin, channel);
-  const levels = STATS.filter((k) => s.stats[k] > 0).map((k) => k[0]!.toUpperCase() + k.slice(1) + " " + s.stats[k]); // k[0]!: stat names aren't empty
-  const pet = boostText(s.petBoost);
-  return (
-    `@${target ? short(s.name) : me}: ${levels.length ? levels.join(", ") : "no upgrades yet"}. ` +
-    `${plural(s.unspent, "point")} unspent.${pet ? " Pet: " + pet + "." : ""}` +
-    (target && typeof s.rankedLeft === "number"
-      ? ` ${plural(s.rankedLeft, "ranked duel")} left between you this stream.`
-      : "")
-  );
 }
 
 /** !give @name amount: give's answer (server/room-economy.ts); the fields beside `reason` depend on it. */
@@ -386,6 +352,9 @@ export function chatReplyText(o: {
   const me = nameOf(state, actorId);
   const reason = result?.reason || "";
   if (result?.ok) {
+    if (reason === "queued" && result.queued)
+      return `${nameOf(state, result.queued.a)} is in line to fight ${nameOf(state, result.queued.b)}. The challenge goes out when the arena is ready (held 2 min). ${n("decline")} leaves the line.`;
+    if (reason === "queue_left") return `${me} is out of the fight line.`;
     const duel = state.duels.find((d) => d.id === result.duelId);
     const other = duel ? (duel.a === actorId ? duel.b : duel.a) : "";
     if (reason === "quick_duel") {
@@ -409,10 +378,10 @@ export function chatReplyText(o: {
     }
     if (action === "rematch") {
       const o = nameOf(state, other);
-      return `${me} wants a rematch with @${o}! @${o}, type ${n("rematch")} or ${n("accept")} to fight, or ${n("decline")} to back out within ${secs(state.config.challengeTimeoutMs || 30000)} s.`;
+      return `${me} wants a rematch with @${o}! @${o}, type ${n("rematch")} or ${n("accept")} to fight, or ${n("decline")} to back out within ${secs(state.config.challengeTimeoutMs || 60000)} s.`;
     }
     if (action === "challenge")
-      return `${me} challenges @${target}! @${target}, type ${n("accept")} to fight or ${n("decline")} to back out within ${secs(state.config.challengeTimeoutMs || 30000)} s.`;
+      return `${me} challenges @${target}! @${target}, type ${n("accept")} to fight or ${n("decline")} to back out within ${secs(state.config.challengeTimeoutMs || 60000)} s.`;
     if (reason === "challenge_declined") return `${me} backs out of the duel.`;
     if (reason === "duel_completed") {
       const w = state.players.find((p) => p.userId === actorId),

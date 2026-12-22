@@ -19,6 +19,8 @@ import type { FakeSocketLike, FakeSql, FakeState, Loose } from "./fakes.ts";
 import type { Duel, GameState } from "../server/model.ts";
 import { MAX_DOLLARS } from "../server/room-shared.ts";
 import { BOT_WORDS } from "../server/replies.ts";
+import { openLootDrop } from "../server/room-bot.ts";
+import { SPRITE_LIMITS } from "../server/sprites.ts";
 
 const SECRET = "test-only-internal-secret-0123456789";
 const SITE = "https://test.example/?channel=nesszerra";
@@ -720,7 +722,6 @@ test("bot quick duel: !fight settles it at once, but chat sees the result only a
   assert.ok(wait > 6000 && wait < 40_000, "revealed after the replay and the stream delay");
   const before = await r.board();
   assert.deepEqual(ranks(before), [1000, 0, 0, 1000, 0, 0], "leaderboard holds the result back");
-  assert.equal(await r.reply("u1", "alice", "elo"), "alice: 1000 Elo, rank 1 of 2, 0 wins and 0 losses.");
   assert.match(await r.reply("u2", "bob", "top"), /^Top 2: 1\. alice 1000 · 2\. bob 1000\./);
   assert.equal((await r.profile("u2")).wins, 0);
   assert.equal((await r.call("/looks?u=alice")).body.alice.elo, 1000);
@@ -735,15 +736,18 @@ test("bot quick duel: !fight settles it at once, but chat sees the result only a
   assert.deepEqual(shown, [1000, 0, 0], "a save answers with the shown numbers");
   // A third viewer challenging either fighter hears the same thing, so the reply can't tell the winner from the loser.
   await r.save("u3", "cara");
-  const busy = "That fight is still playing on stream. Give it a few seconds!";
-  for (const target of ["alice", "bob"]) assert.equal(await r.reply("u3", "cara", "challenge", target), busy, target);
+  for (const target of ["alice", "bob"])
+    assert.equal(
+      await r.reply("u3", "cara", "challenge", target),
+      `cara is in line to fight ${target}. The challenge goes out when the arena is ready (held 2 min). !decline leaves the line.`,
+      target,
+    );
   const clock = t.mock.method(Date, "now", () => duel.revealAt + 1);
   const after = await r.board();
   const tally = [after[0].wins, after.at(-1).losses, after[0].elo > 1000, after.at(-1).elo < 1000];
   assert.deepEqual(tally, [1, 1, true, true], "shown once the stream has shown it");
   const rank = after.findIndex((p) => p.username === "alice");
-  const elo = await r.reply("u1", "alice", "elo");
-  assert.match(elo, new RegExp(`^alice: ${after[rank].elo} Elo, rank ${rank + 1} of 3`));
+  assert.match(await r.reply("u1", "alice", "top"), new RegExp(`alice ${after[rank].elo}`));
   clock.mock.restore();
   // The result is saved, so the next command (which reloads the stored profile) keeps it. A flawless win adds 3 Elo.
   const [a, b] = r.sql("SELECT elo, wins, losses FROM profiles WHERE user_id IN ('u1', 'u2') ORDER BY user_id");
@@ -751,16 +755,7 @@ test("bot quick duel: !fight settles it at once, but chat sees the result only a
   assert.notEqual(a.elo, 1000);
   // Every command lands in the dev log with what came in, the game's decision and the reply.
   const log = (await r.logs("command")).filter((x) => x.context.action !== "save");
-  const trail = [
-    "challenge",
-    "quick_duel",
-    "challenge_not_found",
-    "elo",
-    "top",
-    "result_hidden",
-    "result_hidden",
-    "elo",
-  ];
+  const trail = ["challenge", "quick_duel", "challenge_not_found", "top", "queued", "queued", "top"];
   assert.deepEqual(log.map((x) => x.context.reason).reverse(), trail);
   const quick = log.find((x) => x.context.reason === "quick_duel");
   assert.match(quick.context.swings, /^([1-6][hxcm] ?)+$/);
@@ -772,6 +767,124 @@ test("bot quick duel: !fight settles it at once, but chat sees the result only a
   must(state.players.find((p) => p.userId === "u1")).wins += 5;
   r.checkSavedProfiles(state, quick.context.duelId);
   assert.match((await r.logs("warn"))[0].message, /profile for alice not saved/);
+});
+
+test("!give: a receiver whose fighter is gone after the live check is refused, and the giver keeps the dollars", async (t) => {
+  const sent: Loose[] = [];
+  const AUTH = { idFromName: () => "auth", get: () => ({ fetch: async () => Response.json(null) }) };
+  const r = await benchRoom({ AUTH, AUTH_SECRET: "test-auth-secret", TWITCH_CLIENT_ID: "cid" }, { quick: true });
+  // No DEV_TOOLS_TOKEN here, so the live check awaits Helix; the stream answer removes the receiver's fighter mid-lookup.
+  t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init: RequestInit = {}) => {
+    const url = String(input);
+    if (url.startsWith("https://id.twitch.tv/oauth2/token"))
+      return Response.json({ access_token: "app", expires_in: 3600 });
+    if (url.includes("/helix/streams")) {
+      r.sql("DELETE FROM profiles WHERE user_id = 'u2'");
+      return Response.json({
+        data: [{ id: "s9", type: "live", started_at: new Date().toISOString() }],
+        pagination: {},
+      });
+    }
+    if (url.endsWith("/helix/chat/messages")) {
+      sent.push(JSON.parse(init.body as string));
+      return Response.json({ data: [{ is_sent: true }] });
+    }
+    throw new Error("unexpected fetch " + url);
+  });
+  await r.saveAll("alice", "bob");
+  r.sql("UPDATE profiles SET wins = 3, losses = 2, dollars = 100 WHERE user_id = 'u1'");
+  assert.equal(await r.reply("u1", "alice", "give", "bob", { amount: "10" }), noRival("bob"));
+  assert.equal(
+    r.sql("SELECT dollars FROM profiles WHERE user_id = 'u1'")[0].dollars,
+    100,
+    "the giver keeps the dollars",
+  );
+});
+
+test("!give: two gives at once from one wallet spend it once, and the loser is told what is left", async () => {
+  const r = await benchRoom(DEV, { quick: true });
+  await r.saveAll("alice", "bob", "cara");
+  await r.devLive(true);
+  r.sql("UPDATE profiles SET wins = 3, losses = 2, dollars = 100 WHERE user_id = 'u1'");
+  const replies = await Promise.all([
+    r.reply("u1", "alice", "give", "bob", { amount: "all" }),
+    r.reply("u1", "alice", "give", "cara", { amount: "all" }),
+  ]);
+  assert.equal(replies.filter((x) => x.startsWith("@alice gave $100 to @")).length, 1);
+  assert.equal(replies.filter((x) => x === "@alice, you only have $0.").length, 1);
+  assert.equal(r.sql("SELECT SUM(dollars) AS total FROM profiles")[0]!.total, 100);
+});
+
+test("storage: dollars and style dollars can't go negative, even by a direct write", async () => {
+  const r = room({});
+  await r.saveAll("alice");
+  assert.throws(() => r.sql("UPDATE profiles SET dollars = -1 WHERE user_id = 'u1'"), /negative balance/);
+  assert.throws(() => r.sql("UPDATE profiles SET style_dollars = -1 WHERE user_id = 'u1'"), /negative balance/);
+  assert.equal(r.sql("SELECT dollars FROM profiles WHERE user_id = 'u1'")[0].dollars, 0);
+});
+
+test("storage: a room that starts on stored negative balances or an older profiles table ends with none negative", async () => {
+  const sql = fakeSql();
+  const start = () => new TestRoom(fakeCtx({ sql }), asEnv({ INTERNAL_SECRET: SECRET }));
+  const r = start();
+  await r.saveAll("alice", "bob");
+  const money = () =>
+    r.sql("SELECT dollars, style_dollars FROM profiles ORDER BY user_id").map((x) => [x.dollars, x.style_dollars]);
+  r.sql("DROP TRIGGER profiles_money_nonneg_update");
+  r.sql("UPDATE profiles SET dollars = -5, style_dollars = -7 WHERE user_id = 'u1'");
+  r.sql("UPDATE profiles SET dollars = 9 WHERE user_id = 'u2'");
+  for (const run of ["first start", "second start"]) {
+    start();
+    assert.deepEqual(
+      money(),
+      [
+        [0, 0],
+        [9, 0],
+      ],
+      run,
+    );
+  }
+  assert.throws(() => r.sql("UPDATE profiles SET dollars = -1 WHERE user_id = 'u1'"), /negative balance/);
+  assert.throws(
+    () => r.sql("INSERT INTO profiles (user_id, username, display_name, dollars) VALUES ('u8', 'h', 'h', -1)"),
+    /negative balance/,
+  );
+  // A table from before style dollars: the column is added before the triggers that name it.
+  r.sql("DROP TRIGGER profiles_money_nonneg_update");
+  r.sql("DROP TRIGGER profiles_money_nonneg_insert");
+  r.sql("ALTER TABLE profiles DROP COLUMN style_dollars");
+  start();
+  assert.deepEqual(money(), [
+    [0, 0],
+    [9, 0],
+  ]);
+  assert.throws(() => r.sql("UPDATE profiles SET style_dollars = -1 WHERE user_id = 'u1'"), /negative balance/);
+});
+
+test("alarm: a failing step doesn't stop a due duel's result line from posting", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await benchRoom(tw.env, { quick: true });
+  await r.saveAll("alice", "bob");
+  await r.reply("u1", "alice", "challenge", "bob");
+  await r.reply("u2", "bob", "accept");
+  const duel = r.completed();
+  const advance = r.advance.bind(r);
+  let failed = false;
+  t.mock.method(r, "advance", (...args: Parameters<typeof advance>) => {
+    if (!failed) {
+      failed = true;
+      throw new Error("forced alarm step failure");
+    }
+    return advance(...args);
+  });
+  t.mock.method(Date, "now", () => duel.revealAt + 1);
+  tw.sent.length = 0;
+  await r.alarm();
+  assert.ok(failed, "the tick step ran and failed");
+  assert.ok(
+    tw.sent.some((m) => RESULT_LINE.test(String(m.message))),
+    "the result line still posted",
+  );
 });
 
 test("bot !rematch challenges the last opponent, saved with the profile; two !rematch start the duel", async (t) => {
@@ -795,42 +908,367 @@ test("bot !rematch challenges the last opponent, saved with the profile; two !re
   const realNow = Date.now;
   const clock = t.mock.method(Date, "now", () => realNow() + 60_000); // past the respawn and the stream reveal
   const named =
-    "bob wants a rematch with @alice! @alice, type !rematch or !accept to fight, or !decline to back out within 30 s.";
+    "bob wants a rematch with @alice! @alice, type !rematch or !accept to fight, or !decline to back out within 60 s.";
   assert.equal(await r.reply("u2", "bob", "rematch", "cara"), named, "a name after !rematch is ignored");
-  const fighting = "One of you is already fighting! Wait for the bell, then try again.";
-  assert.equal(await r.reply("u3", "cara", "challenge", "alice"), fighting);
+  assert.equal(
+    await r.reply("u3", "cara", "challenge", "alice"),
+    "cara is in line to fight alice. The challenge goes out when the arena is ready (held 2 min). !decline leaves the line.",
+  );
   // the Elo each had after their first duel
   const started = /^Fight on: bob \(\d+\) vs alice \(\d+\)! Watch the stream for the winner\.$/;
   assert.match(await r.reply("u1", "alice", "rematch"), started, "answering !rematch with !rematch starts it");
   clock.mock.restore();
   const logs = (await r.logs("command")).filter((x) => x.context.action !== "save");
   const reasons = logs.map((x) => x.context.reason).reverse();
-  const want = ["no_previous_opponent", "challenge", "quick_duel", "rematch", "player_busy", "quick_duel"];
+  const want = ["no_previous_opponent", "challenge", "quick_duel", "rematch", "queued", "quick_duel"];
   assert.deepEqual(reasons.toSpliced(3, 1), want);
   assert.match(reasons[3], /^(rematch_cooldown|respawning)$/);
 });
 
-test("bot !ranks, !elo, !fray and !look work even while duels are paused", async () => {
+test("bot !ranks, !new, !fray, legacy hints and retired notices work even while duels are paused", async () => {
   const r = await benchRoom();
   const alice = (action: string, target = "") => r.reply("u1", "alice", action, target);
   // Nothing follows the link: Twitch would take it into the link.
-  const helpLine = `PixFray duels: !fight @name, they answer !accept. Again? !rematch. Also: !checkin !wallet !ranks !look. Gear up at ${SITE}`;
+  const helpLine = `PixFray duels: !fight @name, they answer !accept. Again? !rematch. Also: !daily !wallet !ranks !new !feedback. Gear up at ${SITE}`;
   assert.equal(await alice("help"), helpLine);
-  assert.equal(await alice("top"), `The arena has no champions yet! Gear up at ${SITE} and win a duel.`);
-  assert.equal(await alice("elo"), noFighter("alice"));
-  assert.equal(await alice("look"), `@alice, pick your fighter here: ${SITE}#fighter`);
+  const emptyTop = `The arena has no champions yet! Gear up at ${SITE} and win a duel.`;
+  assert.equal(await alice("top"), emptyTop);
+  assert.equal(await r.line("u1", "alice", "!top"), `Use !ranks instead of !top. ${emptyTop}`);
+  assert.equal(await r.line("u1", "alice", "!elo"), "!elo is retired. Use !ranks for the leaderboard.");
+  assert.equal(await r.line("u1", "alice", "!look"), `!look is retired. See your fighter on ${SITE}`);
   await r.saveAll("alice", "bob", "cara");
-  assert.equal(await alice("look"), `@alice, change your look here: ${SITE}#fighter`);
   r.sql("UPDATE profiles SET elo = 1040, wins = 3, losses = 1 WHERE user_id = 'u2'");
   r.sql("UPDATE profiles SET elo = 990, wins = 0, losses = 1 WHERE user_id = 'u3'");
-  assert.equal(await alice("top"), `Top 3: 1. bob 1040 · 2. alice 1000 · 3. cara 990. Full list: ${SITE}#ranks`);
-  assert.equal(await alice("elo"), "alice: 1000 Elo, rank 2 of 3, 0 wins and 0 losses.");
-  assert.equal(await alice("elo", "bob"), "bob: 1040 Elo, rank 1 of 3, 3 wins and 1 loss.");
-  assert.equal(await alice("elo", "zed"), noRival("zed"));
-  assert.equal((await r.logs("command"))[0].context.reason, "elo_not_found");
+  const top = `Top 3: 1. bob 1040 · 2. alice 1000 · 3. cara 990. Full list: ${SITE}#ranks`;
+  assert.equal(await alice("top"), top);
+  assert.equal(await r.line("u1", "alice", "!top"), `Use !ranks instead of !top. ${top}`);
+  const release = `PixFray ${LATEST_RELEASE.version}: ${LATEST_RELEASE.name}. Every change: https://test.example/changelog/`;
+  assert.equal(await alice("changelog"), release);
+  assert.equal(await r.line("u1", "alice", "!changelog"), `!changelog is now !new. ${release}`);
+  assert.equal((await r.logs("command"))[0].context.reason, "changelog");
 });
 
-test("!checkin: once per stream while live, streaks with one free miss a week, milestone bonus; points survive a rank reset", async () => {
+test("!daily and !checkin share exactly one SQL award per live stream in both orders", async () => {
+  const hint = "!checkin is now !daily. ";
+  for (const words of [
+    ["!checkin", "!daily"],
+    ["!DAILY", "!CHECKIN"],
+  ]) {
+    const r = await benchRoom(DEV, { quick: true });
+    await r.saveAll("alice");
+    await r.cfg({ enabled: false });
+    await r.devLive(true, "s1");
+    const reward = `@alice checked in! +1 point, 1 point to spend at ${SITE}#upgrades`;
+    const claimed = "@alice, you already checked in this stream (1-stream streak). Come back next stream!";
+    for (const [i, word] of words.entries()) {
+      const out = await r.say("u1", "alice", word);
+      const reply = (word.toLowerCase() === "!checkin" ? hint : "") + (i === 0 ? reward : claimed);
+      assert.deepEqual(out.replies, [reply], word);
+      assert.equal(out.reply, reply);
+      assert.deepEqual(r.sql("SELECT bonus_points, checkins, streak, last_stream FROM profiles"), [
+        { bonus_points: 1, checkins: 1, streak: 1, last_stream: "dev-s1" },
+      ]);
+    }
+    assert.deepEqual(
+      (await r.logs("command")).slice(0, 2).map((x) => x.context.reason),
+      ["already_checked_in", "checked_in"],
+    );
+  }
+});
+
+test("!checkin prefixes missing-fighter and offline replies; !daily stays clean", async () => {
+  const r = await benchRoom(DEV, { quick: true });
+  const hint = "!checkin is now !daily. ";
+  assert.equal(await r.line("u1", "alice", "!checkin"), hint + noFighter("alice"));
+  assert.equal(await r.line("u1", "alice", "!daily"), noFighter("alice"));
+  await r.saveAll("alice");
+  await r.devLive(false);
+  const offline = "Check-ins open while nesszerra is live. See you next stream!";
+  assert.equal(await r.line("u1", "alice", "!checkin"), hint + offline);
+  assert.equal(await r.line("u1", "alice", "!daily"), offline);
+  assert.equal(r.sql("SELECT checkins FROM profiles")[0].checkins, 0);
+});
+
+test("!checkin prefixes the Twitch failure reply without awarding points", async (t) => {
+  const fake = helixRoom(t, true);
+  const r = fake.r;
+  assert.ok(r instanceof BotRoom);
+  await r.connectChat("sub-bot");
+  await r.saveAll("alice");
+  fake.helix = () => new Response("down", { status: 503 });
+  const error = "Couldn't reach Twitch to check the stream. Try again in a minute!";
+  assert.equal(await r.line("u1", "alice", "!checkin"), "!checkin is now !daily. " + error);
+  assert.equal(await r.line("u1", "alice", "!daily"), error);
+  assert.deepEqual(r.sql("SELECT bonus_points, checkins FROM profiles"), [{ bonus_points: 0, checkins: 0 }]);
+});
+
+test("saved custom !checkin still wins, but both daily words reject new custom saves", async () => {
+  const r = await benchRoom(DEV, { quick: true });
+  await r.saveAll("alice");
+  await r.devLive(true, "s1");
+  r.sql(
+    "INSERT INTO bot_commands (name, reply, updated_at, updated_by) VALUES (?, ?, ?, ?)",
+    "!checkin",
+    "custom check-in ${count visits}",
+    1,
+    "mod",
+  );
+  const row = r.sql("SELECT * FROM bot_commands");
+  assert.equal(await r.line("u1", "alice", "!checkin"), "custom check-in 1");
+  assert.deepEqual(r.sql("SELECT * FROM bot_commands"), row);
+  assert.equal(r.sql("SELECT value FROM bot_counters WHERE name = 'visits'")[0].value, 1);
+  assert.equal(r.sql("SELECT checkins FROM profiles")[0].checkins, 0);
+  for (const name of ["!checkin", "!daily"]) {
+    assert.equal((await r.admin("saveCommand", { name, reply: "new reply" }, OWNER)).body.error, "command_name_taken");
+  }
+  assert.match(await r.line("u1", "alice", "!daily"), /^@alice checked in!/);
+  assert.equal(r.sql("SELECT checkins FROM profiles")[0].checkins, 1);
+  assert.equal(
+    (await r.admin("saveCommand", { name: "!visit", oldName: "!checkin", reply: row[0].reply }, OWNER)).body.ok,
+    true,
+  );
+  assert.equal(await r.line("u1", "alice", "!visit"), "custom check-in 2");
+  assert.match(await r.line("u1", "alice", "!checkin"), /^!checkin is now !daily\. @alice, you already checked in/);
+});
+
+test("fake chat preserves a saved custom !checkin without granting a daily reward", async () => {
+  const r = room(DEV, { quick: true });
+  await r.saveAll("alice");
+  await r.devLive(true, "s1");
+  r.sql(
+    "INSERT INTO bot_commands (name, reply, updated_at, updated_by) VALUES (?, ?, ?, ?)",
+    "!checkin",
+    "custom check-in",
+    1,
+    "mod",
+  );
+  const out = (await r.devChat("u1", "alice", "!CHECKIN")).body;
+  assert.deepEqual(out.replies, ["custom check-in"]);
+  assert.equal(r.sql("SELECT checkins FROM profiles")[0].checkins, 0);
+  const daily = (await r.devChat("u1", "alice", "!daily")).body;
+  assert.equal(daily.reason, "checked_in");
+  assert.match(daily.reply, /^@alice checked in!/);
+  assert.equal(r.sql("SELECT checkins FROM profiles")[0].checkins, 1);
+});
+
+test("fake chat accepts both daily words, preserves reward JSON and offline test mode", async () => {
+  for (const words of [
+    ["!checkin", "!daily"],
+    ["!DAILY", "!CHECKIN"],
+  ]) {
+    const r = room(DEV, { quick: true });
+    const hint = "!checkin is now !daily. ";
+    assert.equal((await r.devChat("u1", "alice", "!checkin")).body.reason, "no_fighter");
+    await r.saveAll("alice");
+    await r.devLive(false);
+    for (const word of words) {
+      const out = (await r.devChat("u1", "alice", word)).body;
+      assert.deepEqual(out, {
+        reason: "not_live",
+        reply:
+          (word.toLowerCase() === "!checkin" ? hint : "") +
+          "Check-ins open while nesszerra is live. See you next stream!",
+      });
+    }
+    await r.post("/checkin-test", { on: true, by: "Mod" });
+    for (const word of words) {
+      const out = (await r.devChat("u1", "alice", word)).body;
+      const prefix = word.toLowerCase() === "!checkin" ? hint : "";
+      assert.equal(out.reason, "checked_in");
+      assert.deepEqual([out.test, out.points, out.streak, out.total, out.unspent], [true, 1, 1, 1, 1]);
+      assert.equal(out.reply, prefix + "[Test, not saved] @alice would check in! +1 point, 1 point to spend.");
+      assert.equal(r.sql("SELECT checkins FROM profiles")[0].checkins, 0);
+      assert.equal(r.sql("SELECT COUNT(*) AS n FROM streams")[0].n, 0);
+    }
+    await r.devLive(true, "s1");
+    for (const [i, word] of words.entries()) {
+      const out = (await r.devChat("u1", "alice", word)).body;
+      const prefix = word.toLowerCase() === "!checkin" ? hint : "";
+      assert.equal(out.reason, i === 0 ? "checked_in" : "already_checked_in");
+      assert.equal(out.streak, 1);
+      if (i === 0) {
+        assert.deepEqual([out.points, out.milestone, out.freeMiss, out.total, out.unspent], [1, false, false, 1, 1]);
+        assert.equal(out.reply, prefix + "@alice checked in! +1 point, 1 point to spend.");
+      } else
+        assert.equal(
+          out.reply,
+          prefix + "@alice, you already checked in this stream (1-stream streak). Come back next stream!",
+        );
+      assert.deepEqual(r.sql("SELECT bonus_points, checkins, streak FROM profiles"), [
+        { bonus_points: 1, checkins: 1, streak: 1 },
+      ]);
+    }
+  }
+});
+
+test("daily words obey subscription, bot-off and the ordinary reply budget", async () => {
+  const r = await benchRoom(DEV, { quick: true });
+  await r.saveAll("alice");
+  await r.devLive(true, "s1");
+  for (const word of ["!daily", "!checkin"]) {
+    assert.equal((await r.say("u1", "alice", word, { sub: "old-sub" })).reason, "unknown_subscription");
+  }
+  await r.cfg({ botEnabled: false });
+  for (const word of ["!daily", "!checkin"]) {
+    assert.equal((await r.say("u1", "alice", word)).reason, "bot_off");
+  }
+  assert.equal(r.sql("SELECT checkins FROM profiles")[0].checkins, 0);
+  await r.cfg({ botEnabled: true });
+  for (let i = 0; i < 13; i++) await r.line("u2", "bob", "!daily");
+  const out = await r.say("u1", "alice", "!checkin");
+  assert.equal(out.replies.length, 1);
+  assert.match(out.reply, /^!checkin is now !daily\. @alice checked in!/);
+  assert.equal((await r.say("u1", "alice", "!daily")).reason, "reply_limit");
+  assert.equal(must(r.botReplies).length, 14);
+  assert.equal(r.sql("SELECT checkins FROM profiles")[0].checkins, 1);
+});
+
+test("long legacy daily reward keeps its hint and final link below 480 characters", async () => {
+  const r = await benchRoom(DEV, { quick: true });
+  await r.saveAll("alice", "bob");
+  await r.devLive(true, "s1");
+  await r.line("u1", "alice", "!daily");
+  r.sql("UPDATE profiles SET streak = 364, bonus_points = 999989 WHERE user_id = 'u1'");
+  await r.devLive(true, "s2");
+  await r.line("u2", "bob", "!daily");
+  await r.devLive(true, "s3");
+  const name = "a".repeat(25);
+  const out = await r.say("u1", name, "!checkin");
+  const reply = `!checkin is now !daily. @${name} checked in, 365 streams in a row! +11 points with a streak bonus (free miss used), 1000000 points to spend at ${SITE}#upgrades`;
+  assert.deepEqual(out.replies, [reply]);
+  assert.ok(reply.length <= 480, `${reply.length} characters`);
+});
+
+test("!top hints once and runs the ranks action once", async () => {
+  const r = await benchRoom(DEV, { quick: true });
+  await r.saveAll("alice", "bob");
+  const canonical = await r.line("u1", "alice", "!ranks");
+  assert.match(canonical, /^Top 2: /);
+  const legacy = await r.say("u1", "alice", "!top");
+  assert.deepEqual(legacy.replies, [`Use !ranks instead of !top. ${canonical}`]);
+  assert.equal(legacy.replies[0].match(/Use !ranks/g)?.length, 1);
+  const topLogs = (await r.logs("command")).filter((x) => x.context.action === "top");
+  assert.equal(topLogs.length, 2);
+  assert.ok(topLogs.every((x) => x.context.reason === "top"));
+});
+
+test("retired commands give one notice and no old output, with and without targets", async () => {
+  const r = await benchRoom(DEV, { quick: true });
+  await r.saveAll("alice", "bob");
+  const notices: [string, string][] = [
+    ["!elo", "!elo is retired. Use !ranks for the leaderboard."],
+    ["!pet", `!pet is retired. See your fighter on ${SITE}`],
+    ["!stats", `!stats is retired. See your fighter on ${SITE}`],
+    ["!look", `!look is retired. See your fighter on ${SITE}`],
+  ];
+  const oldOutput = /Elo, rank|\(rare\)|points unspent|has no pet yet|pick your fighter here|change your look here/;
+  for (const [word, notice] of notices) {
+    for (const line of [word, `${word} @bob`, `${word.toUpperCase()} @nobody`]) {
+      const out = await r.say("u1", "alice", line);
+      assert.deepEqual(out.replies, [notice], line);
+      assert.equal(out.reply, notice, line);
+      assert.doesNotMatch(out.reply, oldOutput, line);
+    }
+  }
+  assert.equal((await r.say("u9", "nofighter", "!pet")).reply, `!pet is retired. See your fighter on ${SITE}`);
+  assert.equal((await r.profile("u1")).pet, "");
+  assert.equal((await r.profile("u1")).upgrades.points, 0);
+});
+
+test("retired notices obey subscription, bot-off and the ordinary reply budget", async () => {
+  const r = await benchRoom(DEV, { quick: true });
+  await r.saveAll("alice", "bob");
+  const words = ["!pet", "!stats", "!look", "!elo"];
+  for (const word of words) {
+    assert.equal((await r.say("u1", "alice", word, { sub: "old-sub" })).reason, "unknown_subscription", word);
+  }
+  await r.cfg({ botEnabled: false });
+  for (const word of words) {
+    assert.equal((await r.say("u1", "alice", word)).reason, "bot_off", word);
+    assert.equal((await r.say("u1", "alice", `${word} @bob`)).reason, "bot_off", word);
+  }
+  await r.cfg({ botEnabled: true });
+  for (let i = 0; i < 14; i++) assert.notEqual(await r.line("u2", "bob", "!ranks"), "");
+  const capped = await r.say("u1", "alice", "!pet");
+  assert.deepEqual([capped.reason, capped.reply, capped.replies], ["reply_limit", "", []]);
+  assert.equal(must(r.botReplies).length, 14);
+  r.botReplies = [];
+  assert.equal(await r.line("u1", "alice", "!pet"), `!pet is retired. See your fighter on ${SITE}`);
+});
+
+test("custom rows win over legacy and retired words; retired names stay free", async () => {
+  const r = await benchRoom(DEV, { quick: true });
+  await r.saveAll("alice", "bob");
+  for (const word of ["!pet", "!stats", "!look", "!elo"]) {
+    const saved = await r.admin("saveCommand", { name: word, reply: `custom ${word}` }, OWNER);
+    assert.equal(saved.body.ok, true, word);
+    for (const line of [word, `${word} @bob`]) {
+      r.commandCooldowns?.clear();
+      assert.equal(await r.line("u1", "alice", line), `custom ${word}`, line);
+    }
+  }
+  for (const name of ["!checkin", "!changelog", "!top", "!daily", "!new", "!ranks"]) {
+    assert.equal((await r.admin("saveCommand", { name, reply: "x" }, OWNER)).body.error, "command_name_taken", name);
+  }
+  for (const [name, reply] of [
+    ["!top", "custom top"],
+    ["!changelog", "custom changelog"],
+  ] as [string, string][]) {
+    r.sql("INSERT INTO bot_commands (name, reply, updated_at, updated_by) VALUES (?, ?, ?, ?)", name, reply, 1, "mod");
+    r.commandCooldowns?.clear();
+    assert.equal(await r.line("u1", "alice", name), reply, name);
+  }
+});
+
+test("fake chat matches current, legacy and retired bot behavior", async () => {
+  const r = room(DEV, { quick: true });
+  await r.saveAll("alice", "bob");
+  const release = `PixFray ${LATEST_RELEASE.version}: ${LATEST_RELEASE.name}. Every change: the changelog on the PixFray site`;
+  assert.equal((await r.devChat("u1", "alice", "!new")).body.reply, release);
+  assert.equal((await r.devChat("u1", "alice", "!changelog")).body.reply, `!changelog is now !new. ${release}`);
+  const ranks = (await r.devChat("u1", "alice", "!ranks")).body.reply;
+  assert.equal((await r.devChat("u1", "alice", "!top")).body.reply, `Use !ranks instead of !top. ${ranks}`);
+  for (const [word, notice] of [
+    ["!elo", "!elo is retired. Use !ranks for the leaderboard."],
+    ["!pet", "!pet is retired. See your fighter on the PixFray site"],
+    ["!stats", "!stats is retired. See your fighter on the PixFray site"],
+    ["!look", "!look is retired. See your fighter on the PixFray site"],
+  ] as [string, string][]) {
+    for (const line of [word, `${word} @bob`]) {
+      const out = (await r.devChat("u1", "alice", line)).body;
+      assert.deepEqual(out.replies, [notice], line);
+      assert.equal(out.reply, notice, line);
+    }
+  }
+  r.sql(
+    "INSERT INTO bot_commands (name, reply, updated_at, updated_by) VALUES (?, ?, ?, ?)",
+    "!pet",
+    "custom pet",
+    1,
+    "mod",
+  );
+  assert.equal((await r.devChat("u1", "alice", "!pet @bob")).body.reply, "custom pet");
+});
+
+test("legacy hints keep every reply under 480 characters", async () => {
+  const r = await benchRoom(DEV, { quick: true });
+  const long = "a".repeat(25);
+  await r.saveAll("alice", "bob", "cara", "dan");
+  await r.save("u5", "erin");
+  r.sql("UPDATE profiles SET display_name = ?", long);
+  const top = await r.say("u1", "alice", "!top");
+  assert.equal(top.replies.length, 1);
+  assert.ok(top.reply.startsWith("Use !ranks instead of !top. "), top.reply);
+  assert.ok(top.reply.length <= 480, `${top.reply.length} characters`);
+  const release = await r.say("u1", "alice", "!changelog");
+  assert.equal(release.replies.length, 1);
+  assert.ok(release.reply.startsWith("!changelog is now !new. "), release.reply);
+  assert.ok(release.reply.length <= 480, `${release.reply.length} characters`);
+  const checkin = await r.say("u1", "alice", "!checkin");
+  assert.ok(checkin.reply.length <= 480, `${checkin.reply.length} characters`);
+});
+
+test("!daily: once per stream while live, streaks with one free miss a week, milestone bonus; points survive a rank reset", async () => {
   const r = await benchRoom(DEV, { quick: true });
   const say = (id: string, login: string) => r.reply(id, login, "checkin");
   assert.equal(await say("u1", "alice"), noFighter("alice"));
@@ -1207,6 +1645,26 @@ test("snapshots carry the deploy build id and the announce setting so open overl
   assert.equal(room().publicState(createInitialState("nesszerra")).build, "");
 });
 
+test("the chat bubbles switch: on by default, a saved off reaches the next overlay snapshot", async () => {
+  const r = room();
+  assert.equal(r.publicState(r.state()).config.overlayBubbles, true);
+  assert.equal((await r.admin("config", { patch: { overlayBubbles: false } }, OWNER)).body.ok, true);
+  assert.equal(r.state().config.overlayBubbles, false, "stored");
+  assert.equal((await r.call("/state")).body.config.overlayBubbles, false, "the overlay snapshot carries it");
+});
+
+test("the hit effects and duel sounds switches: their defaults and a saved value reach the overlay snapshot", async () => {
+  const r = room();
+  assert.equal(r.publicState(r.state()).config.overlayFx, true, "effects show until the channel says otherwise");
+  assert.equal(r.publicState(r.state()).config.overlaySound, false, "sounds stay opt-in");
+  assert.equal((await r.admin("config", { patch: { overlayFx: false, overlaySound: true } }, OWNER)).body.ok, true);
+  assert.equal(r.state().config.overlayFx, false, "stored");
+  assert.equal(r.state().config.overlaySound, true, "stored");
+  const sent = (await r.call("/state")).body.config;
+  assert.equal(sent.overlayFx, false, "the overlay snapshot carries the effects switch");
+  assert.equal(sent.overlaySound, true, "and the sounds switch");
+});
+
 test("pets: tier boosts, added after the upgrade cap", () => {
   const none = { power: 0, guard: 0, luck: 0 };
   for (const [tier, stat, stat2, want] of [
@@ -1229,11 +1687,10 @@ test("pets: tier boosts, added after the upgrade cap", () => {
   assert.deepEqual(effectiveStats({ power: 8 }, { wins: 3 }, null), fullStats({ power: 3, guard: 0, luck: 0 }));
 });
 
-test("shop: buy pets and hats with shown dollars, equip on save, !pet, custom pet uploads and deletes", async () => {
+test("shop: buy pets and hats with shown dollars, equip on save, custom pet uploads and deletes", async () => {
   const r = await benchRoom(DEV, { quick: true });
   await r.saveAll("alice", "bob");
   const gift = (username: string, amount: number) => r.admin("giftDollars", { username, amount });
-  const pet = (id: string, login: string, target = "") => r.reply(id, login, "pet", target);
   // The catalog: built-ins with the config prices, and the hat price per win.
   const catalog = (await r.call("/pets")).body;
   assert.equal(catalog.pets.length, 14);
@@ -1261,7 +1718,8 @@ test("shop: buy pets and hats with shown dollars, equip on save, !pet, custom pe
   assert.equal((await r.cfg({ hatPricePerWin: 0 })).status, 200);
   assert.equal((await r.shop("u1", "hat", "crown")).body.error, "hats_not_for_sale");
   // Equip: only owned pets; the profile, the game state and /looks carry it.
-  assert.equal(await pet("u1", "alice"), `@alice, you have no pet yet. Buy one with PixFray dollars at ${SITE}#pets`);
+  const petNotice = `!pet is retired. See your fighter on ${SITE}`;
+  assert.equal(await r.line("u1", "alice", "!pet"), petNotice);
   assert.equal((await r.save("u1", "alice", { pet: "wolf" })).body.error, "pet_locked");
   assert.equal((await r.save("u1", "alice", { pet: 7 })).body.error, "invalid_profile");
   const saved = (await r.save("u1", "alice", { pet: "fox" })).body.profile;
@@ -1273,13 +1731,13 @@ test("shop: buy pets and hats with shown dollars, equip on save, !pet, custom pe
   assert.deepEqual([looks.pet, looks.petTier], ["fox", "rare"]);
   const kept = (await r.save("u1", "alice", { avatar: "toon-ghoul" })).body.profile.pet;
   assert.equal(kept, "fox", "a save without pet keeps it");
-  const foxLine = "@alice's pet: Fox (rare), +2 power.";
-  assert.equal(await pet("u1", "alice"), foxLine);
-  assert.equal(await pet("u2", "bob", "alice"), foxLine);
-  assert.equal(await pet("u1", "alice", "bob"), "@bob has no pet yet.");
-  assert.equal(await pet("u1", "alice", "nobody"), noRival("nobody"));
+  assert.equal(await r.line("u1", "alice", "!pet @alice"), petNotice);
+  assert.equal(await r.line("u1", "alice", "!pet @nobody"), petNotice);
   await r.disconnect(); // fake chat refuses a room on real chat
-  assert.equal((await r.devChat("u2", "bob", "!pet @alice")).body.reply, foxLine);
+  assert.equal(
+    (await r.devChat("u2", "bob", "!pet @alice")).body.reply,
+    "!pet is retired. See your fighter on the PixFray site",
+  );
   await r.connectChat("sub-bot");
   // A duel's result write keeps the pet (upsertProfile from the game state).
   await r.reply("u1", "alice", "challenge", "bob");
@@ -1307,7 +1765,7 @@ test("shop: buy pets and hats with shown dollars, equip on save, !pet, custom pe
   await gift("bob", 500);
   assert.equal((await r.shop("u2", "pet", item.id)).body.price, 140);
   assert.equal((await r.save("u2", "bob", { pet: item.id })).body.profile.petTier, "epic");
-  assert.equal(await pet("u2", "bob"), "@bob's pet: Blob (epic), +1 guard, +2 luck.");
+  assert.equal(await r.line("u2", "bob", "!pet"), petNotice);
   assert.equal((await r.call("/pets/" + item.id, { method: "DELETE" })).body.ok, true);
   const bob = await r.profile("u2");
   assert.deepEqual([bob.pet, bob.owned.pets], ["", []]);
@@ -1500,7 +1958,7 @@ test("chat bot: commands by the channel names get a reply; chat, other commands 
   assert.ok(settled, "a quick duel through the bot");
   // Command replies stop BOT_RESERVED_LINES (4) short of the 18-line cap; 3 were sent above.
   const replies = [];
-  for (let i = 0; i < 20; i++) replies.push(await r.line("u1", "alice", "!elo"));
+  for (let i = 0; i < 20; i++) replies.push(await r.line("u1", "alice", "!ranks"));
   assert.equal(replies.filter(Boolean).length, 11);
 });
 
@@ -1608,11 +2066,11 @@ test("chat bot status: heard, sent and dropped replies, held-back replies and !f
   const r = await botRoom({}, "alice");
   const status = async () => (await r.adminView()).botStatus;
   assert.deepEqual((({ heardAt, sent, failed }) => [heardAt, sent, failed])(await status()), [0, 0, 0]);
-  await r.say("u1", "alice", "!elo");
+  await r.say("u1", "alice", "!ranks");
   await r.post("/bot-sent", { results: [{ sent: true, reason: "" }] });
   await r.post("/bot-sent", { results: [{ sent: false, reason: "msg_duplicate" }] });
   const s = await status();
-  assert.equal(s.heard, "alice !elo");
+  assert.equal(s.heard, "alice !ranks");
   assert.ok(s.heardAt > 0 && s.sentAt > 0 && s.failedAt >= s.sentAt);
   const dup = "the same line twice within 30 s (msg_duplicate)";
   assert.deepEqual([s.sent, s.failed, s.failedReason, s.failedText], [1, 1, "msg_duplicate", dup]);
@@ -1620,15 +2078,15 @@ test("chat bot status: heard, sent and dropped replies, held-back replies and !f
   // !fray debug: broadcaster, mods and the bot get the status line; viewers get a no
   const line = await r.line("u2", "modmia", "!fray debug", { mod: true });
   const debug =
-    /^PixFray debug: chat connected · last command alice !elo \d+ s · replies 1 sent, 1 dropped \(last drop \d+ s: the same line twice within 30 s \(msg_duplicate\)\) · \d+\/18 replies in 30 s · reminder off$/;
+    /^PixFray debug: chat connected · last command alice !ranks \d+ s · replies 1 sent, 1 dropped \(last drop \d+ s: the same line twice within 30 s \(msg_duplicate\)\) · \d+\/18 replies in 30 s · reminder off$/;
   assert.match(line, debug);
   assert.match(await r.line("u1", "alice", "!fray debug"), /only the broadcaster or a mod/);
   // An old subscription's line, and the reply cap, are held back, noted and logged.
-  const event = { chatter_user_id: "u1", chatter_user_login: "alice", message_id: "o1", message: { text: "!elo" } };
+  const event = { chatter_user_id: "u1", chatter_user_login: "alice", message_id: "o1", message: { text: "!ranks" } };
   const old = { messageId: "old1", messageType: "notification", bot: true, botId: "u9", timestamp: Date.now() };
   await r.post("/eventsub", { ...old, subscription: { id: "sub-old" }, event });
   assert.equal((await status()).heldReason, "unknown_subscription");
-  for (let i = 0; i < 20; i++) await r.say("u1", "alice", "!elo");
+  for (let i = 0; i < 20; i++) await r.say("u1", "alice", "!ranks");
   assert.equal((await status()).heldReason, "reply_limit");
   const warns = (await r.logs("warn")).map((x) => x.message);
   const held = (reason: string) => warns.filter((m) => m === "bot reply held back: " + reason).length;
@@ -1644,7 +2102,7 @@ test("chat bot: !fray off / !fray on (broadcaster or mod) silences the whole bot
   const s = r.state();
   assert.equal(s.config.botEnabled, false);
   assert.deepEqual(r.dueResults(s, Date.now()), [], "no result lines while off");
-  for (const text of ["!fray", "!challenge @bob", "!elo", "!fray debug", "!fray on"])
+  for (const text of ["!fray", "!challenge @bob", "!ranks", "!fray debug", "!fray on"])
     assert.equal(await r.line("u1", "alice", text), "", "silent for " + text);
   assert.equal(r.state().duels.length, s.duels.length, "no duel started");
   const now = r.state();
@@ -1659,7 +2117,7 @@ test("chat bot: !fray off / !fray on (broadcaster or mod) silences the whole bot
   assert.equal(await r.line("u2", "bob", "!fight"), "");
   assert.equal((await cfg({ botEnabled: "no" })).body.reason, "invalid_config_botEnabled");
   assert.equal((await cfg({ botEnabled: true })).body.ok, true);
-  assert.notEqual(await r.line("u2", "bob", "!elo"), "");
+  assert.notEqual(await r.line("u2", "bob", "!ranks"), "");
 });
 
 // Twitch for the bot's Helix posts: an app token, then each chat line recorded; down: true fails every send (503).
@@ -1701,7 +2159,7 @@ function fakeTwitch(t: TestContext) {
 test("chat bot reminder: off by default; on, it posts the !fray line as the bot each interval, only while live", async (t) => {
   const tw = fakeTwitch(t);
   const r = await botRoom(tw.env, "alice");
-  await r.say("u1", "alice", "!elo"); // the room learns the bot (u9) and the channel (owner1)
+  await r.say("u1", "alice", "!ranks"); // the room learns the bot (u9) and the channel (owner1)
   assert.equal(r.reminderDue(r.state()), 0, "off by default");
   r.edit((s) => (s.config.reminderMin = 30));
   const due = r.reminderDue(r.state());
@@ -1719,7 +2177,7 @@ test("chat bot reminder: off by default; on, it posts the !fray line as the bot 
   assert.equal(tw.sent.length, 1);
   assert.deepEqual([tw.sent[0].broadcaster_id, tw.sent[0].sender_id], ["owner1", "u9"]);
   const reminder =
-    /^PixFray duels: !fight @name, they answer !accept\. Again\? !rematch\. Also: !checkin !wallet !ranks !look\. Gear up at https:\/\/staging\.example\/\?channel=nesszerra$/;
+    /^PixFray duels: !fight @name, they answer !accept\. Again\? !rematch\. Also: !daily !wallet !ranks !new !feedback\. Gear up at https:\/\/staging\.example\/\?channel=nesszerra$/;
   assert.match(tw.sent[0].message, reminder);
   await r.postReminder("nesszerra", due + 30 * 60000 + 1000);
   assert.equal(tw.sent.length, 1, "not again until the next interval");
@@ -1735,6 +2193,22 @@ const LOOT = { LOOT_CHANNELS: '["nesszerra"]' };
 const RESULT_LINE = /^(?:Upset! )?\S+ (?:beat|came back|countered|knocked out|finished) /;
 const lootOpenAt = (r: TestRoom) => Number(r.sql("SELECT closes_at FROM loot_drop WHERE id = 1")[0]!.closes_at);
 const lootRolls = (r: TestRoom) => r.sql("SELECT user_id, outcome FROM loot_roll ORDER BY user_id");
+
+test("loot: an open is stamped and its window opened at the clock's time", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
+  await r.devLive(true);
+  const now = Date.now();
+  let calls = 0;
+  let stampWhileOpening = 0;
+  const later = () => {
+    stampWhileOpening = Number(r.sql("SELECT opening_at FROM loot_drop WHERE id = 1")[0]!.opening_at);
+    return now + 5000 * ++calls;
+  };
+  assert.equal(await openLootDrop(r, "nesszerra", now, false, [], later), "");
+  assert.equal(stampWhileOpening, now + 5000, "the reservation carries the clock's time when it was taken");
+  assert.equal(lootOpenAt(r), now + 10_000 + 60_000, "the 60 second window starts at the clock's time");
+});
 
 test("loot: !loot with no drop open is told so once; !drop is for the broadcaster and mods, and opens one only while live", async (t) => {
   const tw = fakeTwitch(t);
@@ -1899,7 +2373,7 @@ test("dev-chat after real chat was revoked runs on a local subscription; a real 
   const tw = fakeTwitch(t);
   const r = await botRoom(tw.env, "alice", "bob");
   r.lookupAccount = async () => Date.now() - 400 * 86_400_000;
-  await r.say("u1", "alice", "!elo"); // the room learns the bot account (bot_reminder)
+  await r.say("u1", "alice", "!ranks"); // the room learns the bot account (bot_reminder)
   await r.devLive(true, "s1");
   await r.post("/chat", { action: "disconnected", reason: "authorization_revoked" });
   assert.deepEqual([r.state().chat.subscriptionId, r.state().chat.status], ["", "authorization_revoked"]);
@@ -1946,7 +2420,7 @@ test("dev-chat: a fake challenge still open when real chat connects is cancelled
   const tw = fakeTwitch(t);
   const r = await botRoom(tw.env, "alice", "bob");
   r.lookupAccount = async () => Date.now() - 400 * 86_400_000;
-  await r.say("u1", "alice", "!elo"); // the room learns the bot account (bot_reminder)
+  await r.say("u1", "alice", "!ranks"); // the room learns the bot account (bot_reminder)
   await r.post("/chat", { action: "disconnected", reason: "authorization_revoked" });
   assert.match((await r.devChat("u1", "alice", "!fight @bob")).body.reply, /alice challenges @bob/);
   assert.match(r.state().chat.subscriptionId, /^local-dev-/);
@@ -2092,7 +2566,7 @@ test("loot: a new account's !loot rolls nothing even before its age is known", a
 test("loot: a manual !drop waits lootDropWaitMin (5 by default, 0 = none) after the last window opened; an automatic drop doesn't wait", async (t) => {
   const tw = fakeTwitch(t);
   const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
-  await r.say("u1", "alice", "!elo"); // the room learns the bot and the channel, as the timed-drop test does
+  await r.say("u1", "alice", "!ranks"); // the room learns the bot and the channel, as the timed-drop test does
   await r.devLive(true);
   await r.line("u2", "modmia", "!drop", { mod: true });
   await r.postLoot("nesszerra", lootOpenAt(r));
@@ -2188,7 +2662,7 @@ test("loot: a loot-only item is never sold; a loot drop gives it, and then it ca
 test("loot: the automatic drop posts only while live, and moves its timer on either way", async (t) => {
   const tw = fakeTwitch(t);
   const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
-  await r.say("u1", "alice", "!elo"); // the room learns the bot (u9) and the channel (owner1)
+  await r.say("u1", "alice", "!ranks"); // the room learns the bot (u9) and the channel (owner1)
   await r.scheduleAlarm(r.state()); // the first automatic drop is set a full interval out
   const next = Number(r.sql("SELECT next_at FROM loot_drop WHERE id = 1")[0]!.next_at);
   assert.ok(next > Date.now() + 29 * 60000 && next <= Date.now() + 30 * 60000, "due in 30 minutes");
@@ -2208,7 +2682,7 @@ test("loot: the automatic drop posts only while live, and moves its timer on eit
 test("loot: an offline channel's idle loot timer leaves no alarm log rows; one that opens a drop is traced", async (t) => {
   const tw = fakeTwitch(t);
   const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
-  await r.say("u1", "alice", "!elo");
+  await r.say("u1", "alice", "!ranks");
   await r.scheduleAlarm(r.state());
   const alarmLog = () =>
     r.sql("SELECT message FROM error_log WHERE source = 'alarm' ORDER BY id").map((x) => String(x.message));
@@ -2250,7 +2724,7 @@ test("loot: every !loot that pays nothing is logged with why", async (t) => {
 test("loot: a window that is already past its close can't loop the alarm", async (t) => {
   const tw = fakeTwitch(t);
   const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
-  await r.say("u1", "alice", "!elo");
+  await r.say("u1", "alice", "!ranks");
   await r.devLive(true);
   r.ctx.storage.sql.exec("UPDATE loot_drop SET closes_at = ? WHERE id = 1", Date.now() - 1000);
   await r.alarm();
@@ -2261,7 +2735,7 @@ test("loot: a window that is already past its close can't loop the alarm", async
 test("loot: a shorter interval moves the next automatic drop in at once", async (t) => {
   const tw = fakeTwitch(t);
   const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
-  await r.say("u1", "alice", "!elo");
+  await r.say("u1", "alice", "!ranks");
   assert.equal((await r.admin("config", { patch: { lootEveryMin: 240 } }, OWNER)).body.ok, true);
   r.ctx.storage.sql.exec("UPDATE loot_drop SET next_at = 0 WHERE id = 1"); // as if the 4-hour timer had been set first
   await r.scheduleAlarm(r.state());
@@ -2307,7 +2781,7 @@ test("loot: without LOOT_CHANNELS the room runs no drops", async (t) => {
 test("loot and reminder share the alarm: the earlier of the two is set", async (t) => {
   const tw = fakeTwitch(t);
   const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
-  await r.say("u1", "alice", "!elo");
+  await r.say("u1", "alice", "!ranks");
   await r.devLive(true);
   await r.line("u2", "modmia", "!drop", { mod: true });
   r.edit((s) => (s.config.reminderMin = 30));
@@ -2405,7 +2879,7 @@ test("loot: a summary Twitch keeps refusing is dropped after 3 minutes, with a w
 test("loot: a summary and the next automatic open line in one alarm go out about a second apart", async (t) => {
   const tw = fakeTwitch(t);
   const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
-  await r.say("u1", "alice", "!elo"); // the room learns the bot (u9) and the channel (owner1)
+  await r.say("u1", "alice", "!ranks"); // the room learns the bot (u9) and the channel (owner1)
   await r.devLive(true);
   await r.line("u2", "modmia", "!drop", { mod: true });
   await r.line("u1", "alice", "!loot");
@@ -2488,6 +2962,43 @@ test("loot: a drop whose line was still in flight when a later open took the res
   );
 });
 
+test("loot: an automatic open after a slow summary send still holds its reservation against a !drop", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
+  await r.devLive(true);
+  // No !drop wait, so only the reservation stands between a !drop and a second open line.
+  r.edit((s) => (s.config.lootDropWaitMin = 0));
+  const start = Date.now();
+  t.mock.timers.enable({ apis: ["Date"], now: start });
+  await r.line("u2", "modmia", "!drop", { mod: true });
+  await r.line("u1", "alice", "!loot");
+  const close = lootOpenAt(r);
+  t.mock.timers.tick(close - start);
+  r.botReplies = [];
+  r.sql("UPDATE loot_drop SET next_at = ? WHERE id = 1", close);
+  const waiting = async (n: number) => {
+    for (let i = 0; i < 600 && tw.waiting < n; i++) await sleep(5);
+  };
+  let releaseSummary = () => {};
+  let releaseOpen = () => {};
+  tw.hold = new Promise<void>((done) => (releaseSummary = done));
+  const alarm = r.postLoot("nesszerra", Date.now());
+  await waiting(1);
+  t.mock.timers.tick(31_000);
+  releaseSummary();
+  tw.hold = new Promise<void>((done) => (releaseOpen = done));
+  await waiting(2);
+  assert.equal(tw.waiting, 2, "the automatic open line is with Twitch");
+  let answer: string | null = null;
+  const drop = r.line("u3", "modbo", "!drop", { mod: true }).then((x) => (answer = x));
+  for (let i = 0; i < 100 && answer === null && tw.waiting < 3; i++) await sleep(5);
+  const sends = tw.waiting;
+  releaseOpen();
+  await Promise.all([alarm, drop]);
+  assert.equal(sends, 2, "no second open line while the first is in flight");
+  assert.match(String(answer), /^A loot drop is still going\./);
+});
+
 test('chat bot: an unanswered challenge gets a "challenge expired" line, from the alarm or the next command, once', async (t) => {
   const tw = fakeTwitch(t);
   const r = await botRoom(tw.env, "alice", "bob");
@@ -2499,7 +3010,7 @@ test('chat bot: an unanswered challenge gets a "challenge expired" line, from th
   assert.match(await r.line("u1", "alice", "!challenge @bob"), /alice challenges @bob/);
   expire();
   await r.alarm();
-  const expired = "Challenge expired: @bob didn't answer alice within 30 s. alice, try again with !fight @bob";
+  const expired = "Challenge expired: @bob didn't answer alice within 60 s. alice, try again with !fight @bob";
   const posted = tw.sent.map((m) => [m.sender_id, m.message]);
   assert.deepEqual(posted, [["u9", expired]]);
   assert.equal((await r.adminView()).botStatus.sent, 1);
@@ -2555,7 +3066,7 @@ test("chat bot: a result line survives a full reply cap, a Twitch outage, a miss
   const results = () => tw.sent.filter((m) => RESULT_LINE.test(m.message)).length;
   // A viewer spamming commands fills only the command share of the cap; the result still goes out.
   await duel({ shown: false });
-  for (let i = 0; i < 20; i++) await r.say("u3", "cara", "!elo");
+  for (let i = 0; i < 20; i++) await r.say("u3", "cara", "!ranks");
   assert.equal(r.botStatus().heldReason, "reply_limit", "commands hit their share of the cap");
   reveal();
   await r.alarm();
@@ -2575,7 +3086,7 @@ test("chat bot: a result line survives a full reply cap, a Twitch outage, a miss
   // The alarm never ran: the next command posts the result before its own reply.
   await duel();
   const before = tw.sent.length;
-  await r.say("u3", "cara", "!look");
+  await r.say("u3", "cara", "!ranks");
   assert.equal(results(), 3);
   assert.match(tw.sent[before].message, RESULT_LINE);
   // An error inside the alarm is logged and the next alarm is still set.
@@ -2590,6 +3101,56 @@ test("chat bot: a result line survives a full reply cap, a Twitch outage, a miss
   assert.equal(results(), 4, "results go out before the failing step");
   assert.match((await r.logs("room"))[0].message, /^boom$/);
   assert.ok(r.ctx.storage.alarm, "the alarm is set again");
+});
+
+test("chat bot: a queued fight's turn opens after the result line, and its call line follows", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom(tw.env, "alice", "bob", "cara");
+  assert.match(await r.line("u1", "alice", "!challenge @bob"), /^alice challenges @bob!/);
+  assert.equal(
+    await r.line("u3", "cara", "!challenge @bob"),
+    "cara is in line to fight bob. The challenge goes out when the arena is ready (held 2 min). !decline leaves the line.",
+  );
+  assert.match((await r.say("u2", "bob", "!accept")).reply, /^Fight on:/);
+  await r.alarm();
+  assert.equal(tw.sent.length, 0, "nothing while the result is hidden and the fight waits in line");
+  r.edit((s) => {
+    for (const d of s.duels) if (d.revealAt !== undefined) d.revealAt = Date.now() - 1;
+    for (const p of s.players) if (p.respawnAt > 0) p.respawnAt = Date.now() - 1;
+  });
+  await r.alarm();
+  assert.equal(tw.sent.length, 2);
+  assert.match(tw.sent[0].message, RESULT_LINE);
+  assert.equal(
+    tw.sent[1].message,
+    "@bob, cara's fight is up! Type !accept to fight or !decline to back out within 60 s.",
+  );
+  await r.alarm();
+  assert.equal(tw.sent.length, 2, "said once");
+});
+
+test("chat bot: the reply cap holds a queued turn, and the alarm retries it soon", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom(tw.env, "alice", "bob", "cara");
+  await r.line("u1", "alice", "!challenge @bob");
+  await r.line("u3", "cara", "!challenge @bob");
+  await r.line("u2", "bob", "!decline");
+  r.botReplies = Array(13).fill(Date.now());
+  await r.alarm();
+  assert.equal(r.state().duels.filter((d) => d.status === "pending").length, 0, "no challenge opened under the cap");
+  assert.equal(tw.sent.length, 0, "no call line under the cap");
+  assert.ok(must(r.ctx.storage.alarm) >= Date.now() + 4000, "the turn retries in 5 s");
+  r.advance("nesszerra", { type: "tick" }, Date.now());
+  assert.equal(r.state().duels.filter((d) => d.status === "pending").length, 0, "a plain tick opens nothing");
+  r.botReplies = [];
+  await r.alarm();
+  assert.equal(tw.sent.length, 1);
+  assert.equal(
+    tw.sent[0].message,
+    "@bob, cara's fight is up! Type !accept to fight or !decline to back out within 60 s.",
+  );
+  await r.alarm();
+  assert.equal(tw.sent.length, 1, "said once");
 });
 
 test("chat bot: !fight challenges, !accept accepts, and a bare !fight never accepts", async () => {
@@ -2616,7 +3177,7 @@ test("chat bot: a bare !fight with no challenge to the viewer keeps the name pro
   assert.equal(await r.line("u1", "alice", "!fight"), "Challenge who? Name your rival: !fight @name");
 });
 
-test("chat bot: !challenge, !duel and !top are hidden aliases, unless the channel uses those names", async () => {
+test("chat bot: !challenge and !duel are hidden aliases; !top is a legacy hint and a custom row wins", async () => {
   const r = await botRoom({}, "alice", "bob");
   assert.match(await r.line("u1", "alice", "!challenge @bob"), /^alice challenges @bob!/);
   assert.equal(
@@ -2625,11 +3186,16 @@ test("chat bot: !challenge, !duel and !top are hidden aliases, unless the channe
     "a bare !duel with a challenge to bob names the answer",
   );
   assert.match(await r.line("u2", "bob", "!accept"), /^Fight on: alice \(\d+\) vs bob \(\d+\)!/);
-  assert.match(await r.line("u1", "alice", "!top"), /^Top \d: /);
-  assert.match(await r.line("u1", "alice", "!elo @bob,"), /^bob: /);
-  // A custom !top command wins over the alias.
-  const saved = await r.admin("saveCommand", { name: "!top", reply: "custom top" }, OWNER);
-  assert.equal(saved.body.ok, true);
+  assert.match(await r.line("u1", "alice", "!top"), /^Use !ranks instead of !top\. Top \d: /);
+  assert.equal(await r.line("u1", "alice", "!elo @bob,"), "!elo is retired. Use !ranks for the leaderboard.");
+  // A saved custom !top row wins over the legacy word.
+  r.sql(
+    "INSERT INTO bot_commands (name, reply, updated_at, updated_by) VALUES (?, ?, ?, ?)",
+    "!top",
+    "custom top",
+    1,
+    "mod",
+  );
   assert.equal(await r.line("u1", "alice", "!top"), "custom top");
 });
 
@@ -2717,7 +3283,7 @@ test("debug bot: the real bot login (pixfray, a known chat bot) still plays ever
   const r = await botRoom({ BOT_DEBUG: "1" }, "alice", "bob", "pixfray");
   await r.devLive(false);
   const run = await r.say("u1", "alice", "!fray e2e", { mod: true });
-  assert.match(run.replies[0], /^PixFray e2e, pixfray vs alice: 19 of 19 steps passed\.$/);
+  assert.match(run.replies[0], /^PixFray e2e, pixfray vs alice: 14 of 14 steps passed\.$/);
   // Outside the bot's own commands, a chat line from pixfray is still ignored.
   const open = () => r.state().duels.filter((d) => d.status === "pending").length;
   const before = open();
@@ -2732,10 +3298,10 @@ test("debug bot: !fray e2e plays every command once against the asker and posts 
   await r.devLive(false);
   assert.match(await r.line("u1", "alice", "!fray e2e"), /only the broadcaster or a mod/);
   const run = await r.say("u1", "alice", "!fray e2e", { mod: true });
-  assert.match(run.replies[0], /^PixFray e2e, pixbot vs alice: 19 of 19 steps passed\.$/);
+  assert.match(run.replies[0], /^PixFray e2e, pixbot vs alice: 14 of 14 steps passed\.$/);
   const detail = run.replies.slice(1).join(" · ");
   assert.doesNotMatch(detail, /FAIL/);
-  assert.match(detail, /checkin ok \(not_live\)/);
+  assert.match(detail, /daily ok \(not_live\)/);
   assert.match(detail, /accept by alice ok \(quick_duel\)/);
   assert.ok(run.replies.every((line: string) => line.length <= 480));
   const open = r.state().duels.filter((d) => d.status === "pending" || d.status === "active");
@@ -2883,6 +3449,460 @@ test("viewer sprites: send, mod approves, worn and in the catalog with its owner
     assert.equal((await send(userId, label, extra)).body.reason, reason, label);
 });
 
+test("sprite walks: refuses a 3-frame walk", async () => {
+  const r = room();
+  const sent = await r.post("/sprites", {
+    userId: "u1",
+    username: "alice",
+    displayName: "Alice",
+    label: "Walk",
+    image: b64(makePng(64, 96)),
+    walk: b64(makePng(384, 96)),
+  });
+  assert.equal(sent.status, 400);
+  assert.equal(sent.body.reason, "image_dimensions");
+  assert.equal(sent.body.error, "The walk frames don't match the sprite");
+  assert.equal(r.sql("SELECT COUNT(*) AS n FROM viewer_sprites")[0].n, 0, "nothing stored");
+  assert.equal(r.sql("SELECT COUNT(*) AS n FROM sprite_usage")[0].n, 0, "no send counted");
+});
+
+test("sprite walks: refuses a walk over 64 KB", async () => {
+  const r = room();
+  const still = makePng(64, 96),
+    base = makePng(512, 96),
+    cap = SPRITE_LIMITS.walkMaxBytes;
+  assert.equal(cap, 65_536);
+  const walk = makePng(512, 96, { extra: [["tEXt", Buffer.alloc(cap + 1 - base.length - 12)]] });
+  assert.equal(walk.length, cap + 1, "the PNG is valid and exactly one byte over the cap");
+  const sent = await r.post("/sprites", {
+    userId: "u1",
+    username: "alice",
+    displayName: "Alice",
+    label: "Walk",
+    image: b64(still),
+    walk: b64(walk),
+  });
+  assert.equal(sent.status, 413);
+  assert.equal(sent.body.reason, "image_too_large");
+  assert.equal(sent.body.error, "The image is larger than 64 KB");
+  assert.equal(r.sql("SELECT COUNT(*) AS n FROM viewer_sprites")[0].n, 0, "nothing stored");
+});
+
+test("sprite walks: refuses an animated still or walk", async () => {
+  const r = room();
+  const still = makePng(64, 96),
+    walk = makePng(512, 96),
+    chunks = ["acTL", "fcTL", "fdAT"] as const;
+  const send = (image: string, walkImage: string) =>
+    r.post("/sprites", {
+      userId: "u1",
+      username: "alice",
+      displayName: "Alice",
+      label: "Anim",
+      image,
+      walk: walkImage,
+    });
+  for (const chunk of chunks) {
+    const animated = makePng(64, 96, { extra: [[chunk, Buffer.alloc(chunk === "fcTL" ? 26 : 8)]] });
+    for (const sent of [
+      await send(b64(animated), b64(walk)),
+      await send(b64(still), b64(makePng(512, 96, { extra: [[chunk, Buffer.alloc(chunk === "fcTL" ? 26 : 8)]] }))),
+    ]) {
+      assert.equal(sent.status, 415, chunk);
+      assert.equal(sent.body.reason, "not_png", chunk);
+      assert.equal(sent.body.error, "Animated PNGs are not allowed", chunk);
+    }
+  }
+  assert.equal(r.sql("SELECT COUNT(*) AS n FROM viewer_sprites")[0].n, 0, "nothing stored");
+});
+
+test("sprite walks: a send with a walk stores it and reports hasWalk", async () => {
+  const r = room();
+  const walk = makePng(512, 96);
+  const sent = await r.post("/sprites", {
+    userId: "u1",
+    username: "alice",
+    displayName: "Alice",
+    label: "Walker",
+    image: b64(makePng(64, 96)),
+    walk: b64(walk),
+  });
+  assert.equal(sent.status, 201);
+  assert.equal(sent.body.pending.hasWalk, true);
+  assert.equal(sent.body.pending.walkOk, false);
+  const row = r.sql("SELECT walk, walk_ok FROM viewer_sprites")[0];
+  assert.deepEqual(Buffer.from(row.walk), walk);
+  assert.equal(row.walk_ok, 0);
+  const mine = (await r.call("/sprites/mine?userId=u1")).body;
+  assert.equal(mine.pending.hasWalk, true);
+  assert.equal(mine.pending.walkOk, false);
+  const listed = (await r.call("/sprites/list")).body;
+  assert.equal(listed.pending[0].hasWalk, true);
+  assert.equal(listed.pending[0].walkOk, false);
+});
+
+test("sprite walks: a send without walk has hasWalk false", async () => {
+  const r = room();
+  const sent = await r.post("/sprites", {
+    userId: "u1",
+    username: "alice",
+    displayName: "Alice",
+    label: "Still",
+    image: b64(makePng(64, 96)),
+  });
+  assert.equal(sent.status, 201);
+  assert.equal(sent.body.pending.hasWalk, false);
+  assert.equal(sent.body.pending.walkOk, false);
+  const row = r.sql("SELECT walk, walk_ok FROM viewer_sprites")[0];
+  assert.equal(row.walk, null);
+  assert.equal(row.walk_ok, 0);
+});
+
+test("an existing viewer_sprites table gains the two columns", () => {
+  const ctx = fakeCtx();
+  ctx.storage.sql.exec(
+    "CREATE TABLE viewer_sprites (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, username TEXT NOT NULL, display_name TEXT NOT NULL, label TEXT NOT NULL, status TEXT NOT NULL, png BLOB NOT NULL, bytes INTEGER NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL, ai INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, reviewed_by TEXT NOT NULL DEFAULT '', reviewed_at INTEGER NOT NULL DEFAULT 0)",
+  );
+  ctx.storage.sql.exec(
+    "INSERT INTO viewer_sprites (id, user_id, username, display_name, label, status, png, bytes, width, height, ai, created_at) VALUES ('v-old-aaaaaa', 'u1', 'alice', 'Alice', 'Old', 'pending', X'', 0, 64, 96, 0, 1)",
+  );
+  new ChannelRoom(ctx, asEnv({ INTERNAL_SECRET: SECRET }));
+  const cols = ctx.storage.sql
+    .exec("PRAGMA table_info(viewer_sprites)")
+    .toArray()
+    .map((c) => c.name);
+  assert.ok(cols.includes("walk"), "walk column added");
+  assert.ok(cols.includes("walk_ok"), "walk_ok column added");
+  const row = ctx.storage.sql.exec("SELECT walk, walk_ok FROM viewer_sprites WHERE id = 'v-old-aaaaaa'").toArray()[0];
+  assert.equal(row.walk, null);
+  assert.equal(row.walk_ok, 0);
+});
+
+test("sprite walks: approve without a walk flag is refused and stays pending", async () => {
+  const r = room();
+  const headers = { "X-Mini-Internal": SECRET, "X-Mini-Channel": "nesszerra" };
+  const raw = (path: string) => r.fetch(new Request("https://room" + path, { headers }));
+  const sent = await r.post("/sprites", {
+    userId: "u1",
+    username: "alice",
+    displayName: "Alice",
+    label: "Walker",
+    image: b64(makePng(64, 96)),
+    walk: b64(makePng(512, 96)),
+  });
+  const id = sent.body.pending.id;
+  const review = (extra: Extra = {}) =>
+    r.post("/sprites/review", { id, action: "approve", actorId: "mod1", actorName: "Mod", ...extra });
+  const refused = await review();
+  assert.equal(refused.status, 409);
+  assert.deepEqual(
+    [refused.body.reason, refused.body.error],
+    ["walk_unseen", "This sprite has walk frames. Reload the mod page and check them before approving."],
+  );
+  const badFlag = await review({ walk: "yes" });
+  assert.deepEqual([badFlag.status, badFlag.body.reason], [400, "invalid_action"]);
+  const row = r.sql("SELECT status, walk, walk_ok FROM viewer_sprites WHERE id = ?", id)[0];
+  assert.equal(row.status, "pending");
+  assert.ok(row.walk, "the walk is kept");
+  assert.equal(row.walk_ok, 0);
+  assert.deepEqual((await r.call("/catalog")).body, []);
+  assert.equal((await raw("/asset/" + id + "_walk")).status, 404);
+});
+
+test("sprite walks: walk:false approves and drops the walk", async () => {
+  const r = room();
+  const headers = { "X-Mini-Internal": SECRET, "X-Mini-Channel": "nesszerra" };
+  const raw = (path: string) => r.fetch(new Request("https://room" + path, { headers }));
+  const sent = await r.post("/sprites", {
+    userId: "u1",
+    username: "alice",
+    displayName: "Alice",
+    label: "Walker",
+    image: b64(makePng(64, 96)),
+    walk: b64(makePng(512, 96)),
+  });
+  const id = sent.body.pending.id;
+  const approved = await r.post("/sprites/review", {
+    id,
+    action: "approve",
+    walk: false,
+    actorId: "mod1",
+    actorName: "Mod",
+  });
+  assert.deepEqual([approved.status, approved.body.status], [200, "live"]);
+  const row = r.sql("SELECT walk, walk_ok FROM viewer_sprites WHERE id = ?", id)[0];
+  assert.equal(row.walk, null);
+  assert.equal(row.walk_ok, 0);
+  const entry = (await r.call("/catalog")).body[0];
+  assert.equal("walk" in entry, false, "no walk in the catalog entry");
+  assert.deepEqual(entry.frames, [{ x: 0, y: 0, w: 64, h: 96 }]);
+  assert.equal((await raw("/asset/" + id)).status, 200);
+  assert.equal((await raw("/asset/" + id + "_walk")).status, 404);
+  assert.equal((await raw("/sprites/png/" + id + "_walk")).status, 404);
+});
+
+test("sprite walks: walk:true serves <id>_walk and lists it in the catalog", async () => {
+  const r = room();
+  const headers = { "X-Mini-Internal": SECRET, "X-Mini-Channel": "nesszerra" };
+  const raw = (path: string) => r.fetch(new Request("https://room" + path, { headers }));
+  const still = makePng(64, 96),
+    walk = makePng(512, 96);
+  const sent = await r.post("/sprites", {
+    userId: "u1",
+    username: "alice",
+    displayName: "Alice",
+    label: "Walker",
+    image: b64(still),
+    walk: b64(walk),
+  });
+  const id = sent.body.pending.id;
+  const approved = await r.post("/sprites/review", {
+    id,
+    action: "approve",
+    walk: true,
+    actorId: "mod1",
+    actorName: "Mod",
+  });
+  assert.deepEqual([approved.status, approved.body.status], [200, "live"]);
+  const row = r.sql("SELECT walk, walk_ok FROM viewer_sprites WHERE id = ?", id)[0];
+  assert.deepEqual(Buffer.from(row.walk), walk);
+  assert.equal(row.walk_ok, 1);
+  const entry = (await r.call("/catalog")).body[0];
+  assert.deepEqual(entry.walk, {
+    url: "/api/assets/nesszerra/" + id + "_walk",
+    frames: [0, 1, 2, 3].map((i) => ({ x: i * (64 + 64), y: 0, w: 64 + 64, h: 96 })),
+  });
+  const pub = await raw("/asset/" + id + "_walk");
+  assert.deepEqual([pub.status, pub.headers.get("content-type")], [200, "image/png"]);
+  assert.equal(pub.headers.get("cache-control"), "public, max-age=86400, immutable");
+  assert.deepEqual(Buffer.from(await pub.arrayBuffer()), walk);
+  const mod = await raw("/sprites/png/" + id + "_walk");
+  assert.deepEqual([mod.status, mod.headers.get("cache-control")], [200, "private, no-store"]);
+  assert.deepEqual(Buffer.from(await mod.arrayBuffer()), walk);
+});
+
+test("sprite walks: pending or rejected walk is 404 in public", async () => {
+  const r = room();
+  const headers = { "X-Mini-Internal": SECRET, "X-Mini-Channel": "nesszerra" };
+  const raw = (path: string) => r.fetch(new Request("https://room" + path, { headers }));
+  const sent = await r.post("/sprites", {
+    userId: "u1",
+    username: "alice",
+    displayName: "Alice",
+    label: "Walker",
+    image: b64(makePng(64, 96)),
+    walk: b64(makePng(512, 96)),
+  });
+  const id = sent.body.pending.id;
+  assert.equal((await raw("/asset/" + id + "_walk")).status, 404);
+  assert.equal((await raw("/sprites/png/" + id + "_walk")).status, 200, "mods see a pending walk");
+  const rejected = await r.post("/sprites/review", {
+    id,
+    action: "reject",
+    actorId: "mod1",
+    actorName: "Mod",
+  });
+  assert.equal(rejected.status, 200);
+  const row = r.sql("SELECT walk, walk_ok FROM viewer_sprites WHERE id = ?", id)[0];
+  assert.equal(row.walk, null);
+  assert.equal(row.walk_ok, 0);
+  assert.equal((await raw("/asset/" + id + "_walk")).status, 404);
+  assert.equal((await raw("/sprites/png/" + id + "_walk")).status, 404);
+});
+
+test("sprite walks: a row with walk but walk_ok 0 (old approve) has no catalog walk and 404", async () => {
+  const r = room();
+  const headers = { "X-Mini-Internal": SECRET, "X-Mini-Channel": "nesszerra" };
+  const raw = (path: string) => r.fetch(new Request("https://room" + path, { headers }));
+  const sent = await r.post("/sprites", {
+    userId: "u1",
+    username: "alice",
+    displayName: "Alice",
+    label: "Walker",
+    image: b64(makePng(64, 96)),
+    walk: b64(makePng(512, 96)),
+  });
+  const id = sent.body.pending.id;
+  r.sql("UPDATE viewer_sprites SET status = 'live', reviewed_by = 'old', reviewed_at = 1 WHERE id = ?", id);
+  const entry = (await r.call("/catalog")).body[0];
+  assert.equal("walk" in entry, false, "an old approve leaves no catalog walk");
+  assert.equal((await raw("/asset/" + id + "_walk")).status, 404);
+  assert.equal((await raw("/asset/" + id)).status, 200);
+  r.sql("UPDATE viewer_sprites SET walk_ok = 1 WHERE id = ?", id);
+  const gated = (await r.call("/catalog")).body[0];
+  assert.ok(gated.walk, "walk_ok 1 is what exposes the walk");
+  assert.equal((await raw("/asset/" + id + "_walk")).status, 200);
+});
+
+test("sprite walks: approving the replaced id is 404", async () => {
+  const r = room();
+  const headers = { "X-Mini-Internal": SECRET, "X-Mini-Channel": "nesszerra" };
+  const raw = (path: string) => r.fetch(new Request("https://room" + path, { headers }));
+  const send = (label: string) =>
+    r.post("/sprites", {
+      userId: "u1",
+      username: "alice",
+      displayName: "Alice",
+      label,
+      image: b64(makePng(64, 96)),
+      walk: b64(makePng(512, 96)),
+    });
+  const first = await send("First"),
+    second = await send("Second");
+  const id1 = first.body.pending.id,
+    id2 = second.body.pending.id;
+  assert.notEqual(id1, id2);
+  const stale = await r.post("/sprites/review", {
+    id: id1,
+    action: "approve",
+    walk: true,
+    actorId: "mod1",
+    actorName: "Mod",
+  });
+  assert.deepEqual([stale.status, stale.body.reason], [404, "not_found"]);
+  assert.deepEqual(
+    r.sql("SELECT id, status FROM viewer_sprites").map((row) => [row.id, row.status]),
+    [[id2, "pending"]],
+  );
+  const fresh = await r.post("/sprites/review", {
+    id: id2,
+    action: "approve",
+    walk: true,
+    actorId: "mod1",
+    actorName: "Mod",
+  });
+  assert.equal(fresh.status, 200);
+  assert.equal((await raw("/asset/" + id1 + "_walk")).status, 404);
+  assert.equal((await raw("/asset/" + id2 + "_walk")).status, 200);
+});
+
+test("sprite walks: remove and withdraw leave nothing", async () => {
+  const r = room();
+  const headers = { "X-Mini-Internal": SECRET, "X-Mini-Channel": "nesszerra" };
+  const raw = (path: string) => r.fetch(new Request("https://room" + path, { headers }));
+  const send = (label: string) =>
+    r.post("/sprites", {
+      userId: "u1",
+      username: "alice",
+      displayName: "Alice",
+      label,
+      image: b64(makePng(64, 96)),
+      walk: b64(makePng(512, 96)),
+    });
+  const review = (id: string, action: string) =>
+    r.post("/sprites/review", { id, action, walk: true, actorId: "mod1", actorName: "Mod" });
+  const live1 = (await send("Live One")).body.pending.id;
+  assert.equal((await review(live1, "approve")).status, 200);
+  assert.equal((await raw("/asset/" + live1 + "_walk")).status, 200);
+  const waiting = (await send("Waiting")).body.pending.id;
+  assert.equal((await r.call("/sprites/mine?kind=pending&userId=u1", { method: "DELETE" })).body.ok, true);
+  assert.equal((await raw("/asset/" + waiting + "_walk")).status, 404);
+  assert.equal((await raw("/sprites/png/" + waiting + "_walk")).status, 404);
+  assert.equal(r.sql("SELECT COUNT(*) AS n FROM viewer_sprites WHERE id = ?", waiting)[0].n, 0);
+  assert.equal(
+    (await raw("/asset/" + live1 + "_walk")).status,
+    200,
+    "withdrawing the waiting sprite leaves live alone",
+  );
+  const live2 = (await send("Live Two")).body.pending.id;
+  assert.equal((await review(live2, "approve")).status, 200);
+  assert.equal((await raw("/asset/" + live1 + "_walk")).status, 404, "a replacement drops the old walk");
+  assert.equal((await raw("/sprites/png/" + live1 + "_walk")).status, 404);
+  assert.equal((await raw("/asset/" + live2 + "_walk")).status, 200);
+  assert.equal((await review(live2, "remove")).status, 200);
+  assert.equal((await raw("/asset/" + live2 + "_walk")).status, 404);
+  assert.equal((await raw("/sprites/png/" + live2 + "_walk")).status, 404);
+  assert.equal(r.sql("SELECT COUNT(*) AS n FROM viewer_sprites WHERE id = ?", live2)[0].n, 0);
+});
+
+test("dev-sprite (test site): a bot's sprite is checked, approved, worn and in the catalog; DELETE removes it; bots only", async () => {
+  const off = room();
+  const bot = { userId: "testbot:a", username: "testbot_a", displayName: "testbot_a" };
+  const seed = { ...bot, label: "Knight", image: b64(makePng(32, 48)) };
+  // Off the test site (no DEV_TOOLS_TOKEN): the route doesn't exist, and nothing is stored.
+  assert.equal((await off.post("/dev-sprite", seed)).status, 404);
+  assert.equal((await off.call("/dev-sprite?userId=testbot:a", { method: "DELETE" })).status, 404);
+  assert.equal(off.sql("SELECT COUNT(*) AS n FROM viewer_sprites")[0].n, 0);
+
+  const r = room(DEV);
+  await r.save("testbot:a", "testbot_a");
+  const ws = r.live();
+  const made = await r.post("/dev-sprite", seed);
+  assert.equal(made.status, 201);
+  const { id, status, worn, url } = made.body;
+  assert.match(id, /^v-knight-[0-9a-f]{6}$/);
+  assert.deepEqual([status, worn, url], ["live", true, "/api/assets/nesszerra/" + id]);
+  const row = r.sql("SELECT user_id, username, status, reviewed_by, width, height FROM viewer_sprites")[0];
+  assert.deepEqual(
+    [row.user_id, row.username, row.status, row.reviewed_by, row.width, row.height],
+    ["testbot:a", "testbot_a", "live", "devtools", 32, 48],
+  );
+  // The same catalog entry and public PNG a mod's approval gives, worn by the bot on its fighter and on stage.
+  const entry = (await r.call("/catalog")).body[0];
+  assert.deepEqual(
+    [entry.id, entry.owner, entry.source, entry.license],
+    [id, "testbot:a", "viewer", "Uploaded by testbot_a"],
+  );
+  const asset = await r.fetch(
+    new Request("https://room/asset/" + id, { headers: { "X-Mini-Internal": SECRET, "X-Mini-Channel": "nesszerra" } }),
+  );
+  assert.deepEqual([asset.status, asset.headers.get("content-type")], [200, "image/png"]);
+  assert.deepEqual([(await r.profile("testbot:a")).avatar, r.player("testbot:a").avatar], [id, id]);
+  r.flushLive();
+  assert.ok(ws.sent.length > 0, "the stage was broadcast");
+  assert.equal(r.sql("SELECT COUNT(*) AS n FROM sprite_usage")[0].n, 0, "no daily send counted");
+
+  // The viewer checks still apply, and only the devtools bots may own one.
+  for (const [body, reason] of [
+    [{ ...seed, image: b64(makePng(129, 64)) }, "image_dimensions"],
+    [{ ...seed, image: b64(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0])) }, "not_png"],
+    [{ ...seed, label: "  " }, "invalid_label"],
+    [{ ...seed, userId: "12345", username: "alice" }, "not_a_bot"],
+    [{ ...seed, userId: "testbot:a", username: "testbot_b" }, "not_a_bot"],
+  ] satisfies [Extra, string][])
+    assert.equal((await r.post("/dev-sprite", body)).body.reason, reason, reason);
+  assert.equal(r.sql("SELECT COUNT(*) AS n FROM viewer_sprites")[0].n, 1, "a refused seed stores nothing");
+
+  // A second seed replaces the first everywhere, as a second approval does.
+  const id2 = (await r.post("/dev-sprite", { ...seed, label: "Mage" })).body.id;
+  assert.deepEqual(
+    (await r.call("/catalog")).body.map((e: { id: string }) => e.id),
+    [id2],
+  );
+  // A bot with no saved fighter: catalog only.
+  const b = await r.post("/dev-sprite", { ...seed, userId: "testbot:b", username: "testbot_b", label: "Rogue" });
+  assert.deepEqual([b.status, b.body.worn], [201, false]);
+
+  // DELETE (scripts/devtools.ts clean): the bot's sprite is gone and its fighter is back on the default character.
+  const del = (userId: string) => r.call("/dev-sprite?userId=" + encodeURIComponent(userId), { method: "DELETE" });
+  assert.deepEqual((await del("testbot:a")).body, { ok: true, userId: "testbot:a", removed: [id2] });
+  assert.deepEqual([(await r.profile("testbot:a")).avatar, r.player("testbot:a").avatar], ["player", "player"]);
+  assert.deepEqual((await del("testbot:a")).body.removed, []);
+  assert.equal((await del("12345")).body.reason, "not_a_bot");
+  assert.deepEqual((await del("testbot:b")).body.removed, [b.body.id]);
+  assert.deepEqual((await r.call("/catalog")).body, []);
+  assert.equal(r.sql("SELECT COUNT(*) AS n FROM viewer_sprites")[0].n, 0);
+});
+
+test("dev-sprite (test site): a seed at the channel's approved-sprite cap is refused and leaves no row", async () => {
+  const r = room(DEV);
+  await r.save("testbot:a", "testbot_a");
+  const max = SPRITE_LIMITS.maxLive;
+  r.sql(
+    "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?) INSERT INTO viewer_sprites (id, user_id, username, display_name, label, status, png, bytes, width, height, ai, created_at) SELECT 'v-seed-' || i, 's' || i, 's' || i, 'S', 'Seed', 'live', X'', 0, 64, 96, 0, i FROM n",
+    max,
+  );
+  const seed = { userId: "testbot:a", username: "testbot_a", displayName: "testbot_a", label: "Knight" };
+  const out = await r.post("/dev-sprite", { ...seed, image: b64(makePng(32, 48)) });
+  assert.deepEqual(
+    [out.status, out.body.reason, out.body.error],
+    [409, "live_limit", `This channel has ${max} approved sprites; remove one first`],
+  );
+  assert.equal(r.sql("SELECT COUNT(*) AS n FROM viewer_sprites WHERE user_id = 'testbot:a'")[0].n, 0, "no row left");
+  assert.equal(r.sql("SELECT COUNT(*) AS n FROM viewer_sprites WHERE status = 'live'")[0].n, max);
+  assert.equal((await r.profile("testbot:a")).avatar, "player", "the bot wears nothing new");
+});
+
 test("viewer sprites: AI redraws per viewer and per channel each day, refunded when the model fails", async () => {
   const r = room();
   const take = (userId: string) => r.post("/sprites/ai", { userId, op: "take" });
@@ -2944,7 +3964,7 @@ test("legendary pets bought before rolls get one when the room starts", async ()
   assert.equal(String(rows.phoenix).split(",").length, 4);
 });
 
-test("!stats: own levels that count, unspent points and the pet; @name for someone else", async () => {
+test("saved upgrades keep working while !stats answers a retired notice", async () => {
   const r = await benchRoom({}, { quick: true });
   await r.saveAll("alice", "bob");
   // Ten wins, in the database and in the live game state (duels keep the two in step).
@@ -2953,24 +3973,35 @@ test("!stats: own levels that count, unspent points and the pet; @name for someo
   const saved = await r.save("u1", "alice", { stats: { power: 2, vitality: 3 } });
   assert.equal(saved.status, 200, saved.body.error);
   assert.equal(r.sql("SELECT vitality FROM profiles WHERE user_id = 'u1'")[0]?.vitality, 3);
-  const stats = (target = "") => r.reply("u1", "alice", "stats", target);
-  assert.equal(await stats(), "@alice: Power 2, Vitality 3. 5 points unspent.");
-  assert.equal(await stats("bob"), "@bob: no upgrades yet. 0 points unspent.", "no limit by default");
-  r.edit((s) => (s.config.pairRankedPerStream = 5));
-  const capped = "@bob: no upgrades yet. 0 points unspent. 5 ranked duels left between you this stream.";
-  assert.equal(await stats("bob"), capped);
-  assert.match(await stats("nobody"), /nobody/);
+  const profile = await r.profile("u1");
+  assert.deepEqual([profile.stats.power, profile.stats.vitality, profile.upgrades.points], [2, 3, 10]);
+  assert.equal((await r.profile("u2")).upgrades.points, 0);
+  assert.equal((await r.cfg({ pairRankedPerStream: 5 })).status, 200);
+  const notice = `!stats is retired. See your fighter on ${SITE}`;
+  assert.equal(await r.line("u1", "alice", "!stats"), notice);
+  assert.equal(await r.line("u1", "alice", "!stats @bob"), notice);
+  assert.equal(await r.line("u1", "alice", "!stats @nobody"), notice);
 });
 
-test("!changelog: the newest release and the changelog link, from the bot, even while paused", async () => {
+test("!new and !changelog return the same current release while paused", async () => {
   const line = (origin: string) =>
     `PixFray ${LATEST_RELEASE.version}: ${LATEST_RELEASE.name}. Every change: ${origin}/changelog/`;
   const bot = await botRoom({});
-  assert.equal(await bot.line("u1", "alice", "!changelog"), line("https://staging.example"));
+  assert.equal(await bot.line("u1", "alice", "!new"), line("https://staging.example"));
+  assert.equal(
+    await bot.line("u1", "alice", "!changelog"),
+    `!changelog is now !new. ${line("https://staging.example")}`,
+  );
   const r = await benchRoom({}, { quick: true });
   r.edit((s) => (s.config.enabled = false));
   const paused = "no fighter needed, and it works while duels are paused";
   assert.equal(await r.reply("u9", "nofighter", "changelog"), line("https://test.example"), paused);
+  assert.equal(await r.line("u9", "nofighter", "!new"), line("https://test.example"), paused);
+  assert.equal(
+    await r.line("u9", "nofighter", "!changelog"),
+    `!changelog is now !new. ${line("https://test.example")}`,
+    paused,
+  );
 });
 
 test("!resetpair @a @b: mods start a pair's ranked count for this stream over; the mod page does the same", async () => {
@@ -3046,6 +4077,30 @@ test("!charac: mods list, approve (with a rename), reject and remove viewer char
   assert.deepEqual([(await r.profile("u1")).avatar, r.player("u1").avatar], ["player", "player"]);
   assert.equal(status("u1"), undefined);
   assert.equal(await mod("!charac"), "No characters waiting.");
+});
+
+test("!charac approve points to the mod page for a walk sprite; reject still works", async () => {
+  const r = await botRoom({}, "alice");
+  const sent = await r.post("/sprites", {
+    userId: "u1",
+    username: "alice",
+    displayName: "alice",
+    label: "Walker",
+    image: b64(makePng(64, 96)),
+    walk: b64(makePng(512, 96)),
+  });
+  const id = sent.body.pending.id;
+  const mod = (text: string) => r.line("u9", "modmia", text, { mod: true });
+  const reply = await mod("!charac approve @alice");
+  assert.equal(reply, "@alice's character has a walk. Check and approve it on the mod page's Characters tab.");
+  assert.ok(reply.length < 480, `${reply.length} characters`);
+  const row = r.sql("SELECT status, walk FROM viewer_sprites WHERE id = ?", id)[0];
+  assert.equal(row.status, "pending");
+  assert.ok(row.walk, "the walk is kept");
+  assert.equal(await mod("!charac reject @alice"), "Rejected @alice's character.");
+  const after = r.sql("SELECT status, walk FROM viewer_sprites WHERE id = ?", id)[0];
+  assert.equal(after.status, "rejected");
+  assert.equal(after.walk, null);
 });
 
 test("!charac approve: the channel's approved-sprite limit holds in chat too", async () => {

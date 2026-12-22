@@ -578,6 +578,39 @@ table.data img.sprite-thumb {
   .table-wrap > table.data td.num:first-child {
     min-width: 0;
   }
+  /* sprite review rows stack on phones so a moderator sees the whole walk strip and the review buttons */
+  #sprite-pending .table-wrap > table.data,
+  #sprite-live .table-wrap > table.data {
+    display: block;
+    width: 100%;
+    min-width: 0;
+  }
+  #sprite-pending .table-wrap > table.data thead,
+  #sprite-live .table-wrap > table.data thead {
+    display: none;
+  }
+  #sprite-pending .table-wrap > table.data tbody,
+  #sprite-live .table-wrap > table.data tbody {
+    display: block;
+  }
+  #sprite-pending .table-wrap > table.data tr,
+  #sprite-live .table-wrap > table.data tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+    padding: var(--space-3) 0;
+    border-bottom: 1px solid var(--border);
+  }
+  #sprite-pending .table-wrap > table.data td,
+  #sprite-live .table-wrap > table.data td {
+    border-bottom: 0;
+    padding: 0 var(--space-1);
+    min-width: 0;
+  }
+  #sprite-pending .table-wrap > table.data td:first-child,
+  #sprite-live .table-wrap > table.data td:first-child {
+    min-width: 0;
+  }
   /* tables of explanations wrap their text on phones instead of scrolling it out of view */
   .table-wrap > table.data.prose-table {
     width: 100%;
@@ -5001,6 +5034,9 @@ input[type="file"]::file-selector-button:hover {
 .sprite-fields input[type="file"] {
   padding: var(--space-1);
 }
+#sprite-walk-note {
+  margin: 0;
+}
 .sprite-preview canvas,
 img.sprite-thumb {
   display: block;
@@ -5015,6 +5051,53 @@ img.sprite-thumb {
 }
 .sprite-preview p {
   margin: var(--space-1) 0 0;
+}
+.sprite-cell,
+.sprite-walk-cell {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  min-width: 0;
+}
+.sprite-walk-cell {
+  width: 100%;
+  max-width: 100%;
+  grid-template-columns: minmax(0, 1fr);
+}
+canvas.sprite-walk,
+img.sprite-walk-strip {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  image-rendering: pixelated;
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+img.sprite-walk-strip {
+  width: 100%;
+}
+/* tap-to-select: the viewer's picture, tapped on the subject (src/sprite-maker.ts draws it and the tap mark) */
+.sprite-pick {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+}
+.sprite-pick p {
+  margin: 0;
+}
+.sprite-pick canvas {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  cursor: crosshair;
+  touch-action: manipulation;
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.sprite-pick canvas[aria-busy="true"] {
+  cursor: progress;
 }
 .sprite-current {
   display: flex;

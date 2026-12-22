@@ -1,6 +1,7 @@
-import { hiddenResults, NEW_ACCOUNT_MS, parseGameCommand, QUICK_ROLLS, reduceGame, shownProfile } from "./game.ts";
+import { NEW_ACCOUNT_MS, parseGameCommand, QUICK_ROLLS, reduceGame } from "./game.ts";
 import { logRoomEvent } from "./developer.ts";
 import { count, trace } from "./tracker.ts";
+import { CHAT_BOTS } from "./chat-bots.ts";
 import { botDropText, sendChatMessage } from "./eventsub.ts";
 import {
   COMMAND_COOLDOWN_MS,
@@ -20,28 +21,31 @@ import {
 import {
   BOT_WORDS,
   BOT_ACTIONS,
+  FEEDBACK_WORDS,
   chatAmount,
   chatChangelogText,
   chatCheckinText,
   chatCommandText,
-  chatEloText,
   chatExpiredText,
+  chatFeedbackDayText,
+  chatFeedbackMinuteText,
+  chatFeedbackThanksText,
+  chatFeedbackUsageText,
   chatGiveText,
+  chatQueueTurnText,
   chatHelpText,
-  chatLookText,
-  chatPetText,
   chatReplyText,
   chatResultText,
-  chatStatsText,
   chatTarget,
   chatTopText,
   chatWalletText,
+  chatRetiredText,
   noFighter,
 } from "./replies.ts";
+import { cleanFeedback, pingFeedback, saveFeedback } from "./feedback.ts";
 import type { BotAction } from "./replies.ts";
 import type { ChatEvent, GameEvent, GameResult, GameState, LootShow, ReduceOutput, SendResult } from "./model.ts";
 import {
-  boardOrder,
   BOT_REPLIES_PER_30S,
   getProfile,
   getProfileByUsername,
@@ -63,9 +67,7 @@ import {
   owned,
   ownsItem,
   payDuels,
-  petInfo,
   resetPair,
-  statsInfo,
   streamNews,
   wallet,
 } from "./room-economy.ts";
@@ -92,8 +94,20 @@ type BotCtx = { origin: string; subscriptionId: string };
 type CommandReply = { reply: string; reason: string };
 
 const BOT_RESERVED_LINES = 4; // of BOT_REPLIES_PER_30S, kept for the bot's own result and expired-challenge lines
-// Hidden bot-channel aliases: !challenge (the old word for !fight), !duel, and !top.
-const BOT_ALIASES: { [word: string]: string } = { "!challenge": "challenge", "!duel": "challenge", "!top": "top" };
+// Hidden bot-channel aliases: !challenge (the old word for !fight) and !duel.
+const BOT_ALIASES: { [word: string]: string } = { "!challenge": "challenge", "!duel": "challenge" };
+// Legacy words: they run the current action once and prefix its normal reply with the hint, unless a custom row wins.
+const BOT_LEGACY_WORDS: Record<string, { action: BotAction; hint: string }> = {
+  "!checkin": { action: "checkin", hint: "!checkin is now !daily. " },
+  "!changelog": { action: "changelog", hint: "!changelog is now !new. " },
+  "!top": { action: "top", hint: "Use !ranks instead of !top. " },
+};
+export function legacyCommandReply(word: string, action: string, reply: string): string {
+  const legacy = BOT_LEGACY_WORDS[word];
+  return reply && legacy?.action === action && word !== BOT_WORDS[legacy.action] ? `${legacy.hint}${reply}` : reply;
+}
+// Retired commands: one notice line, no old output. A saved custom row with the name still wins; these names stay free.
+const BOT_RETIRED_WORDS = new Set(["!pet", "!stats", "!look", "!elo"]);
 // Typos of !loot that roll like it (chat typed !loor three times in one stream on 2026-12-06), unless a custom command has the name.
 const LOOT_TYPOS = new Set(["!loor", "!lot", "!lott"]);
 // Commands that refuse the bot account as their target, with the reply (outside the BOT_DEBUG test site).
@@ -104,14 +118,9 @@ const BOT_TARGET_ACTIONS: { [action: string]: string } = {
 // starts or answers a duel the next steps need, so the run stops when it fails.
 const E2E_STEPS: [who: "B" | "O", action: string, target: "" | "O", want: string[], gate?: boolean][] = [
   ["B", "help", "", ["help"]],
-  ["B", "look", "", ["look"]],
   ["B", "changelog", "", ["changelog"]],
   ["B", "top", "", ["top"]],
-  ["B", "elo", "", ["elo"]],
-  ["B", "elo", "O", ["elo"]],
   ["B", "wallet", "", ["wallet"]],
-  ["B", "pet", "", ["pet", "no_pet"]],
-  ["B", "stats", "", ["stats"]],
   ["B", "checkin", "", ["checked_in", "already_checked_in", "not_live"]],
   ["B", "challenge", "", ["target_required"]],
   ["B", "challenge", "O", ["challenge"], true],
@@ -134,20 +143,6 @@ function chatLines(parts: string[], sep: string, max: number): string[] {
   }
   return out;
 }
-// Chat bots never walk into the arena or duel.
-const CHAT_BOTS = new Set([
-  "streamelements",
-  "nightbot",
-  "moobot",
-  "fossabot",
-  "streamlabs",
-  "wizebot",
-  "sery_bot",
-  "soundalerts",
-  "kofistreambot",
-  "botrixoficial",
-  "pixfray",
-]);
 const PRESENCE_REFRESH_MS = 30_000; // chat-only viewers refresh their arena presence at most this often
 const LAST_SEEN_WRITE_MS = 60_000; // chat.lastSeen alone is persisted at most once a minute
 const ACCOUNT_RETRY_MS = 3_600_000; // a failed Twitch account-age lookup is retried after an hour
@@ -193,23 +188,6 @@ export const QUICK_COMMANDS: {
       data: { wallet: w },
     };
   },
-  pet(room, { channel, userId, username, who, target, origin }) {
-    const self = !target || target === username,
-      info = petInfo(room, channel, self ? { userId } : { username: target });
-    return {
-      reply: chatPetText(info, { who, target: self ? "" : target, origin, channel }),
-      reason: info ? (info.pet ? "pet" : "no_pet") : "no_fighter",
-      data: { pet: info },
-    };
-  },
-  stats(room, { channel, userId, username, who, target, origin }) {
-    const self = !target || target === username,
-      info = statsInfo(room, channel, self ? { userId } : { username: target, asker: userId });
-    return {
-      reply: chatStatsText(info, { who, target: self ? "" : target, origin, channel }),
-      reason: info ? "stats" : "no_fighter",
-    };
-  },
   async give(room, { channel, userId, who, target, amount, origin, now }) {
     const given = await give(room, channel, { userId, target, amount: chatAmount(amount) }, now);
     return {
@@ -224,51 +202,11 @@ export const QUICK_COMMANDS: {
     reason: "help",
   }),
   changelog: (_room, { origin }) => ({ reply: chatChangelogText({ origin }), reason: "changelog" }),
-  look(room, { channel, userId, who, origin }) {
-    const hasFighter = Boolean(getProfile(room, userId, room.readState(channel).config));
-    return { reply: chatLookText({ who, hasFighter, origin, channel }), reason: "look" };
-  },
   top: (room, { channel, origin }) => ({
     reply: chatTopText(leaderboard(room, channel).slice(0, 5), { origin, channel }),
     reason: "top",
   }),
-  elo(room, { channel, userId, who, target, origin }) {
-    const found = eloLookup(room, channel, userId, target);
-    return { reply: chatEloText(found, { who, target, origin, channel }), reason: found ? "elo" : "elo_not_found" };
-  },
 };
-
-// The asker's (or the target's) saved profile with its leaderboard place (same order as leaderboard()), or null.
-function eloLookup(room: ChannelRoom, channel: string, userId: string, target: string) {
-  const state = room.readState(channel),
-    hidden = hiddenResults(state, Date.now());
-  const saved = target ? getProfileByUsername(room, target, state.config) : getProfile(room, userId, state.config);
-  if (!saved) return null;
-  const profile = shownProfile(saved, hidden),
-    sql = room.ctx.storage.sql;
-  let ahead = Number(
-    sql
-      .exec<{ n: number }>(
-        "SELECT COUNT(*) AS n FROM profiles WHERE user_id != ? AND (elo > ? OR (elo = ? AND wins > ?) OR (elo = ? AND wins = ? AND username COLLATE NOCASE < ?))",
-        profile.userId,
-        profile.elo,
-        profile.elo,
-        profile.wins,
-        profile.elo,
-        profile.wins,
-        profile.username,
-      )
-      .toArray()[0]!.n, // COUNT(*) always returns one row
-  );
-  // The count used everyone's saved numbers; swap in the shown ones for fighters whose result is still hidden.
-  for (const id of hidden.keys()) {
-    const other = id === profile.userId ? null : getProfile(room, id, state.config);
-    if (other)
-      ahead += Number(boardOrder(shownProfile(other, hidden), profile) < 0) - Number(boardOrder(other, profile) < 0);
-  }
-  const total = sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM profiles").toArray()[0]!.n; // one row, as above
-  return { profile, rank: ahead + 1, total: Number(total) };
-}
 
 const CHARAC_USAGE =
   "Type !charac to list waiting characters, or !charac approve|reject|remove @name (approve can rename: !charac approve @name New name).";
@@ -308,7 +246,9 @@ function characReply(room: ChannelRoom, channel: string, words: string[], actor:
       ? `Character names are 1-${SPRITE_LIMITS.maxLabel} characters.`
       : out.reason === "live_limit"
         ? `This channel has ${SPRITE_LIMITS.maxLive} approved characters; remove one first.`
-        : `@${login}'s character was already reviewed.`;
+        : out.reason === "walk_unseen"
+          ? `@${login}'s character has a walk. Check and approve it on the mod page's Characters tab.`
+          : `@${login}'s character was already reviewed.`;
   if (out.status === "rejected") return `Rejected @${login}'s character.`;
   if (out.status === "removed") return `Removed @${login}'s character; they're back to the default.`;
   // The viewer's own label stays out of chat unless the mod typed it.
@@ -341,16 +281,19 @@ export async function botCommand(
       : room.ctx.storage.sql
           .exec<{ name: string; reply: string }>("SELECT name, reply FROM bot_commands WHERE name = ?", first)
           .toArray()[0];
-  // Words new viewers guess (!challenge, !duel, !top) work as hidden aliases, unless a custom command has the name.
-  if (!action && !custom && BOT_ALIASES[first]) action = BOT_ALIASES[first];
+  // Words new viewers guess (!challenge, !duel) work as hidden aliases, unless a custom command has the name.
+  // Legacy words (!checkin, !changelog, !top) run their current action once with a hint; retired words answer a notice.
+  if (!action && !custom) action = BOT_LEGACY_WORDS[first]?.action || BOT_ALIASES[first] || "";
+  const retired = !action && !custom && BOT_RETIRED_WORDS.has(first);
   // !resetpair @a @b and !charac (broadcaster or a mod) have fixed names, like !fray debug.
   const pairReset = first === "!resetpair" && !action && !custom,
-    charac = first === "!charac" && !action && !custom;
+    charac = first === "!charac" && !action && !custom,
+    feedbackWord = FEEDBACK_WORDS.includes(first) && !action && !custom;
   // !loot and !drop (fixed names, like !resetpair), in the channels that run loot drops (server/loot.ts) only.
   const lootOn = lootChannels(room.env).includes(channel),
     lootWord = lootOn && (first === "!loot" || LOOT_TYPOS.has(first)) && !action && !custom,
     dropWord = lootOn && first === "!drop" && !action && !custom;
-  if (!action && !custom && !pairReset && !charac && !lootWord && !dropWord)
+  if (!action && !custom && !pairReset && !charac && !feedbackWord && !lootWord && !dropWord && !retired)
     return json({ ok: true, reason: "not_command", reply: "" });
   const subscriptionId = String(msg.subscription?.id || "");
   const state = room.readState(channel);
@@ -401,6 +344,26 @@ export async function botCommand(
   }
   if (off) return json({ ok: true, reason: "bot_off", reply: "" });
   if (!fake) await postResults(room, channel, Date.now());
+  if (feedbackWord) {
+    // Every viewer, live or offline, with no saved fighter. The row is saved before say(), so a full reply cap still saves.
+    const userId = validUserId(ev.chatter_user_id),
+      login = normalizeUsername(ev.chatter_user_login);
+    if (!userId || !login) return json({ ok: true, reason: "no_user", reply: "" });
+    const text = cleanFeedback(String(ev.message?.text || ""));
+    if (!text) return say(chatFeedbackUsageText(login));
+    const at = Date.now();
+    const result = saveFeedback(
+      room,
+      { userId, login, text, messageId: String(ev.message_id || msg.messageId || "") },
+      at,
+    );
+    if (result === "duplicate") return json({ ok: true, reason: "duplicate", reply: "" });
+    if (result === "minute_limit") return say(chatFeedbackMinuteText(login));
+    if (result === "day_limit") return say(chatFeedbackDayText(login));
+    pingFeedback(room, channel, origin, { login, text, at, test: fake });
+    return say(chatFeedbackThanksText(login));
+  }
+  if (retired) return say(chatRetiredText(first, { origin, channel }));
   if (lootWord) {
     // The bot's chat path doesn't look up account ages (checkAccountAge runs only for other chat lines), so this one does.
     await checkAccountAge(room, ev.chatter_user_id);
@@ -490,7 +453,7 @@ export async function botCommand(
     const expired = expiredLines(room, room.readState(channel), since);
     lines = [
       ...expired,
-      out.reply,
+      legacyCommandReply(first, action, out.reply),
       ...(botId && validUserId(input.userId) !== botId
         ? await botAnswer(room, channel, input, out, { botId, origin, subscriptionId })
         : []),
@@ -865,8 +828,14 @@ export function editBotCommands(
   const reply = commandReplyText(payload.reply);
   if (!reply) return { ok: false, reason: "empty_command_reply" };
   if (reply.length > MAX_COMMAND_REPLY) return { ok: false, reason: "command_reply_too_long" };
-  // !challenge was the old word for !fight, so it stays taken too.
-  const taken = new Set(["!pay", "!challenge", ...Object.values(BOT_WORDS)]);
+  // !challenge was the old word for !fight, and the legacy words stay taken; retired words stay free.
+  const taken = new Set([
+    "!pay",
+    "!challenge",
+    "!feedback",
+    ...Object.values(BOT_WORDS),
+    ...Object.keys(BOT_LEGACY_WORDS),
+  ]);
   // !loot and !drop are PixFray's only in the channels that run loot drops; elsewhere a mod can save them.
   if (lootChannels(room.env).includes(channel)) taken.add("!loot").add("!drop");
   if (taken.has(name)) return { ok: false, reason: "command_name_taken" };
@@ -1094,19 +1063,26 @@ export function processChatMessage(
   return outcome;
 }
 
-// "Challenge expired" lines for challenges that ran out after revision `since`, on a channel the bot reads. Each is said
-// once: the alarm and a later command can both notice the same one.
+// "Challenge expired" lines for challenges that ran out after revision `since`, and the call line when a queued
+// fight's turn opened a challenge, on a channel the bot reads. Each is said once: the alarm and a later command can
+// both notice the same one.
 function expiredLines(room: ChannelRoom, state: GameState, since: number): string[] {
   if (!room.botSource(state)) return [];
   room.expiredSaid ||= new Set();
   const lines: string[] = [];
   const name = (id: string) => fighterName(room, state, id);
   for (const e of state.events) {
-    if (e.type !== "challenge_expired" || Number(e.id) <= since || room.expiredSaid.has(e.id)) continue;
+    const expired = e.type === "challenge_expired";
+    const queuedTurn = e.type === "challenge_created" && e.queued === true;
+    if ((!expired && !queuedTurn) || Number(e.id) <= since || room.expiredSaid.has(e.id)) continue;
     room.expiredSaid.add(e.id);
-    // a challenge_expired event names both fighters' ids
+    // a challenge_expired or challenge_created event names both fighters' ids
     const [a, b] = [name(e.a as string), name(e.b as string)];
-    lines.push(chatExpiredText({ a, b, timeoutMs: state.config.challengeTimeoutMs }));
+    lines.push(
+      queuedTurn
+        ? chatQueueTurnText({ a, b, timeoutMs: state.config.challengeTimeoutMs })
+        : chatExpiredText({ a, b, timeoutMs: state.config.challengeTimeoutMs }),
+    );
   }
   if (room.expiredSaid.size > 200) room.expiredSaid = new Set([...room.expiredSaid].slice(-100));
   return lines;
@@ -1121,6 +1097,22 @@ export async function postExpired(room: ChannelRoom, channel: string, since: num
   if (!sender) return;
   for (const message of sendBotLines(room, lines, channel, lines.length).replies)
     noteBotSent(room, channel, [(await sendAsBot(room, sender, message)).out]);
+}
+
+// A queued fight's turn waits while a result line is due or fewer than 2 bot replies fit under the cap.
+export function queueHeld(room: ChannelRoom, state: GameState, now: number): boolean {
+  return room.botSource(state) && (room.dueResults(state, now).length > 0 || botReplyRoom(room, now) < 2);
+}
+
+// Opens the next queued fight's turn from the alarm, after the result lines have gone out, and posts its call line.
+export async function postQueueTurn(room: ChannelRoom, channel: string): Promise<void> {
+  const now = Date.now(),
+    state = room.readState(channel);
+  if (!state.queue.length || queueHeld(room, state, now)) return;
+  const since = state.revision;
+  const out = room.advance(channel, { type: "tick", openQueue: true }, now);
+  if (out.visible) room.broadcast(out.state);
+  await postExpired(room, channel, since);
 }
 
 // Loot drops (server/loot.ts). One window at a time: lootOpen says whether one is open, openLootWindow opens one.
@@ -1392,17 +1384,20 @@ function ownsLootOpen(room: ChannelRoom, stamp: number): boolean {
       ?.opening_at === stamp
   );
 }
-async function openLootDrop(
+// Exported for tests: `clock` stamps the reservation and, after the line is sent, opens the window; `now` is the caller's time.
+export async function openLootDrop(
   room: ChannelRoom,
   channel: string,
   now: number,
   manual = false,
   fake: string[] | null = null,
+  clock: () => number = Date.now,
 ): Promise<string> {
   const sender = fake ? null : botSender(room);
   if (!fake && !sender) return "unavailable";
   if (!(await lootLive(room, channel, now))) return "offline";
-  const stamp = Date.now();
+  // Read after the live lookup: an older stamp would look stale early and let a later open take this one over.
+  const stamp = clock();
   const refused = reserveLootOpen(room, channel, stamp, manual);
   if (refused) return refused;
   let why = "not_sent";
@@ -1419,7 +1414,7 @@ async function openLootDrop(
     if (!why) {
       // A send slower than LOOT_OPEN_STALE_MS can see its reservation taken by a later open: then this one opens nothing.
       if (ownsLootOpen(room, stamp)) {
-        openLootWindow(room, channel, Date.now(), Boolean(fake));
+        openLootWindow(room, channel, clock(), Boolean(fake));
         sendLootShow(room, channel);
       } else why = "unavailable";
     }

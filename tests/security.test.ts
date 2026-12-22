@@ -6,7 +6,8 @@ import { readFileSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
 import worker from "../server/worker.ts";
 import { hit, WRITE_LIMIT } from "../server/ratelimit.ts";
-import { secure, PAGE_CSP, START_CSP, OVERLAY_CSP, API_CSP, HSTS } from "../server/security.ts";
+import { secure, PAGE_CSP, START_CSP, OVERLAY_CSP, API_CSP, WORKER_CSP, HSTS } from "../server/security.ts";
+import { MODEL_URL } from "../src/tap-files.ts";
 import { forgetChannel } from "../server/channels.ts";
 import { asEnv, must, type Loose } from "./fakes.ts";
 import { ORIGIN, OWNER, VIEWER, SECRETS, namespace, sqliteAuth, signIn, req, call, status } from "./worker-fakes.ts";
@@ -98,6 +99,20 @@ test("no page runs inline script, so script-src needs no hashes", () => {
   }
 });
 
+test("worker policy: the tap tool's WebAssembly and model fetch, and nothing more; pages allow neither", () => {
+  // a dedicated worker takes its policy from its own script's response (/assets/build/*), not from the page
+  assert.match(WORKER_CSP, /(^|; )script-src 'self' 'wasm-unsafe-eval'(;|$)/);
+  assert.match(WORKER_CSP, /(^|; )connect-src 'self' blob: https:\/\/storage\.googleapis\.com(;|$)/);
+  assert.equal(new URL(MODEL_URL).origin, "https://storage.googleapis.com", "the model comes from the allowed origin");
+  assert.doesNotMatch(WORKER_CSP, /'unsafe-eval'|'unsafe-inline'|\*/);
+  for (const rule of [/(^|; )default-src 'self'/, /(^|; )object-src 'none'/, /(^|; )base-uri 'self'/])
+    assert.match(WORKER_CSP, rule);
+  for (const csp of [PAGE_CSP, START_CSP, OVERLAY_CSP]) {
+    assert.doesNotMatch(csp, /wasm-unsafe-eval/, "no page compiles WebAssembly");
+    assert.doesNotMatch(csp, /storage\.googleapis\.com/, "no page fetches the model");
+  }
+});
+
 test("public/_headers repeats the Worker policies for pages assets serve without the Worker", () => {
   const rules: Record<string, Loose> = {}; // Loose: path -> header -> value, read by name below
   let at = "";
@@ -115,6 +130,7 @@ test("public/_headers repeats the Worker policies for pages assets serve without
     assert.equal(rules[path]["content-security-policy"], PAGE_CSP, path);
   assert.equal(rules["/start/*"]["content-security-policy"], START_CSP, "/start/* allows Turnstile");
   assert.equal(rules["/overlay*"]["content-security-policy"], OVERLAY_CSP);
+  assert.equal(rules["/assets/build/*"]["content-security-policy"], WORKER_CSP, "the bundles carry the worker policy");
   const overlay = rules["/overlay*"]["cache-control"],
     bundles = rules["/assets/build/*"]["cache-control"];
   assert.match(overlay, /(^|, )no-transform(,|$)/, "Cloudflare must not inject its analytics beacon into the overlay");

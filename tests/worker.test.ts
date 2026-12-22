@@ -4,6 +4,7 @@ import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import worker from "../server/worker.ts";
+import { EVENTSUB_DEDUPE_MS } from "../server/dedupe.ts";
 import type { Env } from "../server/env.ts";
 import { forgetChannel } from "../server/channels.ts";
 import { edgeCached } from "../server/edge-cache.ts";
@@ -39,8 +40,8 @@ function environment() {
   const entries = new Map<string, Loose>(),
     forwarded: Loose[] = [];
   const room: RoomFetch = async (channel, url, options) => {
-    const path = new URL(url).pathname;
-    forwarded.push({ channel, path, options, body: options.body ? JSON.parse(options.body) : undefined });
+    const { pathname: path, search } = new URL(url);
+    forwarded.push({ channel, path, search, options, body: options.body ? JSON.parse(options.body) : undefined });
     if (path === "/catalog") return Response.json([{ id: "c-robot" }]);
     if (path === "/admin" && (options.method || "GET") === "GET") return Response.json({ revision: 3, history: [] });
     return Response.json({ path });
@@ -172,6 +173,21 @@ test("unknown routes and channels that are not enabled", async () => {
   assert.equal(await f.st("/api/state/nesszerra", "DELETE"), 405);
 });
 
+test("an unexpected error with no execution context is still logged", async (t) => {
+  const logged = t.mock.method(console, "error", () => {});
+  const f = environment();
+  f.env.ROOMS = namespace(async () => {
+    throw new Error("room down");
+  });
+  const r = await call(f.env, "/api/admin/nesszerra", "GET", undefined, await signedIn(f, true));
+  assert.equal(r.status, 503);
+  const lines = logged.mock.calls.map((c) => String(c.arguments[0]));
+  assert.ok(
+    lines.some((line) => line.includes('"log":"worker"') && line.includes("room down")),
+    lines.join("\n") || "nothing was logged",
+  );
+});
+
 // ---------- Twitch EventSub webhook ----------
 const NOW = Date.parse("2026-10-01T12:00:00Z");
 type Delivery = {
@@ -273,9 +289,9 @@ test("eventsub: bad signatures, stale or future timestamps, missing headers and 
     [{ sign: false }, 403, "unsigned"],
     [{ signature: "nonsense" }, 403, "nonsense signature"],
     [{ id: "x", signature: other }, 403, "another body's signature"],
-    [{ at: NOW - 601_000 }, 403, "older than 10 minutes"],
+    [{ at: NOW - EVENTSUB_DEDUPE_MS - 1000 }, 403, "older than the dedupe window"],
     [{ at: NOW + 61_000 }, 403, "more than 1 minute in the future"],
-    [{ at: NOW - 590_000 }, 204, "inside the window"],
+    [{ at: NOW - (EVENTSUB_DEDUPE_MS - 60_000) }, 204, "inside the window"],
     [{ headers: { "Twitch-Eventsub-Message-Id": "" } }, 400, "no message id"],
   ] satisfies [Delivery, number, string][])
     assert.equal((await eventsub(f, chatBody(), options)).status, code, why);
@@ -649,6 +665,74 @@ test("dev token (test site only): only the ops the scripts use; everything else 
   assert.equal(await f.st("/api/dev/diagnostics", "GET", undefined, await signedIn(f, true)), 200);
 });
 
+test("dev token (test site only): it is nobody on viewer sprite routes, and still the owner on /api/dev and /api/admin", async () => {
+  const f = environment();
+  f.entries.set("owner:nesszerra", { id: "1" });
+  f.env.DEV_TOOLS_TOKEN = DEV;
+  const before = f.forwarded.length;
+  const sprite = { label: "Knight", image: "data:image/png;base64,iVBORw0KGgo=" };
+  for (const [path, data] of [
+    ["/api/sprite/nesszerra", sprite], // a viewer's upload
+    ["/api/sprite/nesszerra/redraw", { image: sprite.image }],
+    ["/api/sprites/nesszerra", undefined], // the mods' review list
+    ["/api/sprites/nesszerra/abcdef0123456789", { action: "approve" }],
+    ["/api/sprites/nesszerra/abcdef0123456789", { action: "reject" }],
+    ["/api/profile/nesszerra", { avatar: "player", color: "#22aa44", defaultAbility: "heavy" }],
+    ["/api/shop/nesszerra", { kind: "hat", id: "crown" }],
+  ] as const) {
+    const status = await dev(f, path, data);
+    assert.ok(status === 401 || status === 403, `${path} ${JSON.stringify(data)} -> ${status}`);
+  }
+  // Path tricks that spell /api/admin/ somewhere but land on a viewer route, or only look like /api/admin.
+  for (const [path, data] of [
+    ["/api/admin/../sprite/nesszerra", sprite],
+    ["/api/admin/%2e%2e/sprites/nesszerra/abcdef0123456789", { action: "approve" }],
+    ["/api/sprite/nesszerra?x=/api/admin/", sprite],
+    ["/api/admin-x/nesszerra", undefined],
+  ] as const) {
+    const status = await dev(f, path, data);
+    assert.ok(status === 401 || status === 404, `${path} ${JSON.stringify(data)} -> ${status}`);
+  }
+  assert.equal(f.forwarded.length, before, "no refused call reached a room");
+  const session = await (await worker.fetch(devReq("/api/session"), f.env)).json<Loose>(); // Loose: read by field
+  assert.deepEqual([session.user, session.owner], [null, false], "the token signs nobody in outside its routes");
+  // Its own routes still take it as the owner.
+  assert.equal(await dev(f, "/api/admin/nesszerra"), 200);
+  assert.equal(await dev(f, "/api/admin/nesszerra", { action: "removePlayer", userId: "testbot:a" }), 200);
+  // /api/dev still sees the owner: an unlisted op is refused by DEV_TOKEN_ALLOWED, not with sign_in_required.
+  const diag = await worker.fetch(devReq("/api/dev/diagnostics"), f.env);
+  assert.deepEqual([diag.status, (await diag.json<Loose>()).reason], [403, "dev_token_not_allowed"]); // Loose: the body
+});
+
+test("dev token (test site only): nobody on /api/sentry; on /api/assets only the listed writes", async () => {
+  const f = environment();
+  f.entries.set("owner:nesszerra", { id: "1" });
+  f.env.DEV_TOOLS_TOKEN = DEV;
+  const send = (path: string, method: string, data?: unknown) =>
+    worker.fetch(
+      new Request("https://test.chat.miolaf.xyz" + path, {
+        method,
+        headers: { Authorization: "Bearer " + DEV, "Content-Type": "application/json" },
+        ...(data !== undefined ? { body: JSON.stringify(data) } : {}),
+      }),
+      f.env,
+    );
+  const before = f.forwarded.length;
+  assert.equal((await send("/api/sentry/nesszerra", "GET")).status, 401);
+  assert.equal((await send("/api/sentry/nesszerra", "POST", { action: "forget", login: "bob" })).status, 401);
+  for (const method of ["PUT", "PATCH"]) {
+    const r = await send("/api/assets/nesszerra", method, {});
+    assert.deepEqual([r.status, (await r.json<Loose>()).reason], [403, "dev_token_not_allowed"], method); // Loose: the body
+  }
+  assert.equal(f.forwarded.length, before, "nothing refused reached a room");
+  // The writes tests/upload-workerd.ts sends still pass the gate as the owner (here the upload fails validation,
+  // and the delete reaches the room).
+  const upload = await send("/api/assets/nesszerra", "POST", {});
+  assert.deepEqual([upload.status, (await upload.json<Loose>()).reason], [400, "invalid_label"]); // Loose: the body
+  assert.equal((await send("/api/assets/nesszerra/c-robot", "DELETE")).status, 200);
+  assert.equal(f.forwarded.length, before + 1, "the delete reached the room");
+});
+
 test("channel export (dev token only): room tables plus mod access, for a site of its own", async () => {
   const f = environment();
   const session = await f.st("/api/devtools/miolafff/export", "GET", undefined, await signedIn(f, true));
@@ -719,6 +803,87 @@ test("dev token (test site only): the right token acts as the owner and can seed
     ["nesszerra/profile", { ...bot, pet: 7 }, 400],
   ] as const)
     assert.equal(await dev(f, "/api/devtools/" + path, data), code, path + " " + JSON.stringify(data));
+});
+
+test("devtools sprite (test site only): a bot's PNG goes to the room's /dev-sprite after the viewer checks; bad ones and non-bots stop here", async () => {
+  const f = environment();
+  f.entries.set("owner:nesszerra", { id: "1" });
+  const seed = { login: "TestBot_A", label: "Knight", image: "data:image/png;base64," + b64png(32, 48) };
+  const del = (login: unknown, token = DEV) =>
+    worker.fetch(
+      new Request("https://test.chat.miolaf.xyz/api/devtools/nesszerra/sprite", {
+        method: "DELETE",
+        headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+        body: JSON.stringify({ login }),
+      }),
+      f.env,
+    );
+  // Off the test site (production has no DEV_TOOLS_TOKEN binding), or without the token: refused before any room.
+  assert.equal(await dev(f, "/api/devtools/nesszerra/sprite", seed), 401, "no binding: production");
+  assert.equal((await del("testbot_a")).status, 401);
+  const cookie = await signedIn(f, true);
+  assert.equal(await f.st("/api/devtools/nesszerra/sprite", "POST", seed, cookie), 404, "an owner session alone");
+  f.env.DEV_TOOLS_TOKEN = DEV;
+  assert.equal(await dev(f, "/api/devtools/nesszerra/sprite", seed, DEV.slice(0, -1) + "x"), 401, "a wrong token");
+  assert.equal(f.forwarded.length, 0, "nothing refused reached a room");
+
+  const refused = async (data: unknown) => {
+    const r = await worker.fetch(devReq("/api/devtools/nesszerra/sprite", data), f.env);
+    return [r.status, (await r.json<Loose>()).reason]; // Loose: the refusal body
+  };
+  for (const [data, want] of [
+    [{ ...seed, login: "alice" }, [400, "not_a_bot"]], // a real viewer never owns one
+    [{ ...seed, login: "testbot_e" }, [400, "not_a_bot"]],
+    [{ ...seed, login: 7 }, [400, "not_a_bot"]],
+    [{ ...seed, image: Buffer.from("GIF89a....").toString("base64") }, [415, "not_png"]],
+    [{ ...seed, image: b64png(129, 64) }, [400, "image_dimensions"]],
+    [{ ...seed, image: "A".repeat(90_000) }, [413, "image_too_large"]],
+    [{ ...seed, label: "x".repeat(25) }, [400, "invalid_label"]],
+    [{ ...seed, label: 5 }, [400, "invalid_label"]],
+  ] as const)
+    assert.deepEqual(await refused(data), want, JSON.stringify(data).slice(0, 80));
+  assert.equal(f.forwarded.length, 0, "no bad seed reached a room");
+  // An oversized body: a POST's is a sprite over 64 KB; a DELETE's holds only {login}, so its answer says so.
+  const big = async (method: string, data: unknown) => {
+    const r = await worker.fetch(
+      new Request("https://test.chat.miolaf.xyz/api/devtools/nesszerra/sprite", {
+        method,
+        headers: { Authorization: "Bearer " + DEV, "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      }),
+      f.env,
+    );
+    const out = await r.json<Loose>(); // Loose: the refusal body
+    return [r.status, out.reason, out.error];
+  };
+  assert.deepEqual(await big("POST", { ...seed, image: "A".repeat(100_000) }), [
+    413,
+    "image_too_large",
+    "The sprite is larger than 64 KB",
+  ]);
+  assert.deepEqual(await big("DELETE", { login: "testbot_a", pad: "x".repeat(1200) }), [
+    413,
+    "body_too_large",
+    "Send only {login}: the body is larger than 1 KB",
+  ]);
+  assert.equal(f.forwarded.length, 0, "no oversized body reached a room");
+
+  assert.equal(await dev(f, "/api/devtools/nesszerra/sprite", seed), 200);
+  const sent = f.forwarded.at(-1);
+  assert.deepEqual(
+    [sent.channel, sent.path, sent.body.userId, sent.body.username, sent.body.label, sent.body.image],
+    ["nesszerra", "/dev-sprite", "testbot:a", "testbot_a", "Knight", seed.image],
+  );
+  assert.equal((await del("testbot_b")).status, 200);
+  const removed = f.forwarded.at(-1);
+  assert.deepEqual(
+    [removed.path, removed.search, removed.options.method],
+    ["/dev-sprite", "?userId=testbot%3Ab", "DELETE"],
+  );
+  assert.equal((await del("alice")).status, 400);
+  assert.equal(await f.st("/api/devtools/nesszerra/sprite", "GET", undefined, cookie), 404);
+  const get = await worker.fetch(devReq("/api/devtools/nesszerra/sprite"), f.env);
+  assert.equal(get.status, 405);
 });
 
 test("dev token binding: declared for the test deploy only, never for production", async () => {
@@ -877,9 +1042,9 @@ test("chat bot: a signed-up channel gets its verification, and the bot answers o
     Object.assign(body.event, { chatter_user_login: "solo", chatter_user_name: "solo", message_id: "chat-42" });
     return body;
   };
-  assert.equal((await post(line("stranger", "!elo"))).status, 204);
+  assert.equal((await post(line("stranger", "!ranks"))).status, 204);
   assert.equal(f.forwarded.length, 0, "a channel that never signed up is ignored");
-  assert.equal((await post(line("solo", "!elo"))).status, 204);
+  assert.equal((await post(line("solo", "!ranks"))).status, 204);
   assert.equal(f.forwarded.length, 1);
   assert.equal(f.forwarded[0].channel, "solo");
   assert.equal(f.forwarded[0].body.bot, true, "the bot is also the broadcaster here");
@@ -1072,6 +1237,35 @@ test("viewer sprites: only the owner may wear one; sends need sign-in, reviews n
   assert.equal((await redraw(64)).status, 502);
   const ops = f.forwarded.filter((x) => x.path === "/sprites/ai").map((x) => x.body.op);
   assert.deepEqual(ops, ["take", "take", "refund"]);
+});
+
+test("mod sprite walk routes: a viewer cannot read the walk image, and a mod gets the _walk suffix forwarded", async () => {
+  const f = environment(),
+    viewer = await signedIn(f),
+    mod = await signedIn(f, true);
+  assert.equal(await f.st("/api/sprites/nesszerra/v-cat-abcdef_walk"), 401);
+  assert.equal(await f.st("/api/sprites/nesszerra/v-cat-abcdef_walk", "GET", undefined, viewer), 403);
+  assert.equal(await f.st("/api/sprites/nesszerra/v-cat-abcdef_walk", "GET", undefined, mod), 200);
+  assert.equal(f.forwarded.at(-1).path, "/sprites/png/v-cat-abcdef_walk");
+  assert.equal(await f.st("/api/sprites/nesszerra/v-cat-abcdef_walk_walk", "GET", undefined, mod), 404);
+  assert.equal(await f.st("/api/sprites/nesszerra/not-a-sprite_walk", "GET", undefined, mod), 404);
+  const reviewed = await call(
+    f.env,
+    "/api/sprites/nesszerra/v-cat-abcdef",
+    "POST",
+    { action: "approve", walk: true },
+    mod,
+  );
+  assert.equal(reviewed.status, 200);
+  assert.equal(f.forwarded.at(-1).path, "/sprites/review");
+  assert.deepEqual(
+    [f.forwarded.at(-1).body.id, f.forwarded.at(-1).body.action, f.forwarded.at(-1).body.walk],
+    ["v-cat-abcdef", "approve", true],
+  );
+  const bad = await call(f.env, "/api/sprites/nesszerra/v-cat-abcdef", "POST", { action: "approve", walk: "yes" }, mod);
+  assert.deepEqual([bad.status, bad.body.reason], [400, "invalid_action"]);
+  assert.equal(await f.st("/api/assets/nesszerra/v-cat-abcdef_walk"), 200);
+  assert.equal(f.forwarded.at(-1).path, "/asset/v-cat-abcdef_walk");
 });
 
 test("AI redraw: the site's 250 a day (UTC) stop every channel, and an AuthStore it can't reach refuses too", async (t) => {

@@ -1,5 +1,6 @@
-// Sentry mode, step 2 (PR A): the Discord webhook that pings the owner when a chatter trips a rule. The ping
-// is one embed with the login and the rule names only, never message text. Every failure here is logged, never thrown.
+// Sentry mode, step 2 (PR A): the Discord webhook that pings the owner when a chatter trips a rule. Sentry pings
+// carry the login and the rule names only, never message text; !feedback embeds do carry the viewer's feedback text.
+// Every failure here is logged, never thrown.
 import type { Env } from "./env.ts";
 
 export type SentryPing = {
@@ -15,7 +16,8 @@ export type SentryPing = {
 
 /** One Discord embed, the fields PixFray uses. Every ping and notice is one embed with no content line. */
 export type DiscordEmbed = {
-  title: string;
+  title?: string;
+  author?: { name: string; url?: string };
   url?: string;
   description?: string;
   color: number;
@@ -24,14 +26,15 @@ export type DiscordEmbed = {
   timestamp?: string;
 };
 
-const DEFAULT_ORIGIN = "https://pixfray.xyz";
+export const DEFAULT_ORIGIN = "https://pixfray.xyz";
 const TIMEOUT_MS = 5_000;
 const PING_LIMIT = 5;
 const PING_WINDOW_MS = 60_000;
 const FOOTER = "PixFray Sentry";
 
-// Embed side colours: red for chat behaviour, amber for account signals only, green on, gray off or help.
-const COLOR = { behaviour: 0xe5484d, account: 0xf5a524, on: 0x30a46c, off: 0x8b8d98 } as const;
+// Embed side colours: red for chat behaviour, amber for account signals only, green on, gray off, help or a test,
+// PixFray gold for feedback.
+const COLOR = { behaviour: 0xe5484d, account: 0xf5a524, on: 0x30a46c, off: 0x8b8d98, feedback: 0xc9a45c } as const;
 
 const RULE_LABELS: Record<string, string> = {
   new_account: "New account",
@@ -125,10 +128,53 @@ export function sentryUsageEmbed(): DiscordEmbed {
   };
 }
 
-/** POST one embed to the owner's webhook, with no mentions. Pings and notices share it, and neither uses the ping limiter.
- * Returns false on no webhook, non-2xx or any throw. The URL is never logged. */
-export async function sendSentryNotice(env: Env, embed: DiscordEmbed, fetcher: typeof fetch = fetch): Promise<boolean> {
-  const webhook = env.SENTRY_DISCORD_WEBHOOK;
+export type FeedbackNotice = {
+  login: string;
+  text: string;
+  at: number;
+  heldBack: number;
+  test: boolean;
+};
+
+/** Make viewer text inert in a Discord embed: links, mentions and markdown print as typed, nothing clicks or pings. */
+export const inertText = (text: string): string =>
+  text
+    .replace(/:\/\//g, "\u200B://")
+    .replace(/@/g, "@\u200B")
+    .replace(/[\\*_~`|<>[\]()#@:-]/g, "\\$&")
+    .replace(/^(\d+)\./, "$1\\.");
+
+// Feedback up to this many characters prints as a heading; longer text would be a wall of bold, so it prints plain.
+const FEEDBACK_HEADING_MAX = 120;
+
+/** The embed for one !feedback message: a small line naming the viewer and channel, the escaped words as the biggest
+ * thing on the card, then small links. A fake chat test is gray and says so; held-back pings are counted in the footer. */
+export function feedbackEmbed(origin: string, channel: string, n: FeedbackNotice): DiscordEmbed {
+  const twitch = "https://www.twitch.tv/";
+  const words = inertText(n.text);
+  const idea = Array.from(n.text).length <= FEEDBACK_HEADING_MAX ? `### ${words}` : words;
+  const links = `[Channel](${twitch}${encodeURIComponent(channel)}) · [All feedback](${origin}/api/feedback/${channel})`;
+  return {
+    // Discord prints an author name as plain text, so the logins need no escaping here.
+    author: {
+      name: `${n.test ? "TEST · " : ""}${n.login} in ${channel}`,
+      url: twitch + encodeURIComponent(n.login),
+    },
+    description: `${idea}\n-# ${links}`,
+    color: n.test ? COLOR.off : COLOR.feedback,
+    ...(n.heldBack > 0 ? { footer: { text: `+${n.heldBack} more saved without a ping` } } : {}),
+    timestamp: new Date(n.at).toISOString(),
+  };
+}
+
+/** POST one embed to a Discord webhook, with no mentions. Returns false on no webhook, non-2xx or any throw. The URL is
+ * never logged; `kind` names the sender in the log. */
+async function postEmbed(
+  webhook: string | undefined,
+  kind: "sentry" | "feedback",
+  embed: DiscordEmbed,
+  fetcher: typeof fetch,
+): Promise<boolean> {
   if (!webhook) return false;
   try {
     const res = await fetcher(webhook, {
@@ -138,14 +184,24 @@ export async function sendSentryNotice(env: Env, embed: DiscordEmbed, fetcher: t
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (!res.ok) {
-      console.warn(`sentry discord post failed: HTTP ${res.status}`);
+      console.warn(`${kind} discord post failed: HTTP ${res.status}`);
       return false;
     }
     return true;
   } catch {
-    console.warn("sentry discord post failed: request error");
+    console.warn(`${kind} discord post failed: request error`);
     return false;
   }
+}
+
+/** POST one embed to the owner's sentry webhook. Pings and notices share it, and neither uses the ping limiter. */
+export function sendSentryNotice(env: Env, embed: DiscordEmbed, fetcher: typeof fetch = fetch): Promise<boolean> {
+  return postEmbed(env.SENTRY_DISCORD_WEBHOOK, "sentry", embed, fetcher);
+}
+
+/** POST one !feedback embed to the owner's feedback webhook, or to the sentry one while no feedback webhook is set. */
+export function sendFeedbackNotice(env: Env, embed: DiscordEmbed, fetcher: typeof fetch = fetch): Promise<boolean> {
+  return postEmbed(env.FEEDBACK_DISCORD_WEBHOOK || env.SENTRY_DISCORD_WEBHOOK, "feedback", embed, fetcher);
 }
 
 /** POST one sentry ping to the owner's webhook. Returns false on no webhook, non-2xx or any throw. */

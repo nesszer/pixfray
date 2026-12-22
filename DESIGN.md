@@ -80,8 +80,10 @@ Write one line for yourself before laying anything out: who opens this page and 
 
 - Transparent page at 1920×1080; nothing but fighters, nameplates, speech bubbles and duel effects. No panels,
   no logo, no winner banner (the bot names the winner in chat).
-- Duel effects are 2D (glow, sparks, shake, knockout push-in) and turn off with `fx=off`. Bubbles turn off with
-  `bubbles=0`. Size and cap come from the URL options in `docs/PAGES.md`.
+- Duel effects are 2D (glow, sparks, shake, knockout push-in) and turn off with `fx=off` or the channel's hit
+  effects switch; duel sounds turn on with `sound=1` or the channel's duel sounds switch. Bubbles turn off with
+  `bubbles=0` or the channel's chat bubbles switch (`src/served/switches.ts`, one entry per switch). Size and
+  cap come from the URL options in `docs/PAGES.md`.
 - Nameplates stay readable over any game: solid dark plate, 1px border, 14 px bold text.
 
 ## 7. Responsive

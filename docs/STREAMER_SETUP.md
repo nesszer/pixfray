@@ -37,6 +37,16 @@ link and set 1920 × 1080 at 30 FPS. Turn off "Shutdown source when not visible"
 
 The step **Add the overlay to OBS** turns to Done within 10 seconds of the source loading.
 
+Below the link, **Overlay switches** turn overlay features on or off for your channel, so the link stays short.
+**Chat bubbles over fighters** shows each chat message and win taunt above the chatter's fighter, **Hit effects**
+draws the glow, sparks, shake and knockout push-in on a landed blow, and **Duel sounds** plays the short synthesized
+blips (off until you or the link turns it on). Flip a switch and open overlays change within seconds, with no new
+link (a hand-made link without `arena=1` doesn't follow them). Your mods can flip the same switches on the Rules tab.
+
+A link that already names one of these wins over the switch, because the page can't see the links you pasted: an
+older link with `bubbles=0` or `fx=off` keeps that feature hidden whatever the switch says, and one with `sound=1`
+keeps playing sounds after you turn **Duel sounds** off. Copy the link again to drop the old one.
+
 A chatter who hasn't chosen a character walks on as a random one that nobody on stage is wearing and that isn't
 a recolour of one on stage (the pick repeats only when every character family is taken). Characters viewers
 chose on the fighter page or with `!avatar` are never changed.
@@ -50,9 +60,17 @@ turns Done once chat is connected.
 
 - Type `/mod pixfray` in your chat. Twitch lets a bot that isn't a moderator answer only about one
   command a second.
-- Type `!fray` to test. The bot answers 14 commands: `!fight`, `!accept`, `!decline`,
-  `!rematch`, `!checkin`, `!wallet`, `!pay`, `!pet`, `!stats`, `!elo`, `!ranks`, `!fray`, `!look` and `!changelog`. The
-  **Chat commands** section below the checklist adds your own text commands.
+- Type `!fray` to test. The bot answers 11 commands: `!fight`, `!accept`, `!decline`,
+  `!rematch`, `!daily`, `!wallet`, `!give` (`!pay` also works), `!ranks`, `!fray`, `!new` and `!feedback`. The
+  **Chat commands** section below the checklist adds your own text commands. `!checkin` still runs
+  `!daily` once with "!checkin is now !daily." before the normal reply, `!changelog` runs `!new`
+  with "!changelog is now !new.", and `!top` runs `!ranks` with "Use !ranks instead of !top.";
+  rewards still count once per live stream, not per calendar day. Existing custom replies for those
+  words keep working, but mods can't save new commands with those names. `!pet`, `!stats`, `!look`
+  and `!elo` are retired: they answer one notice line pointing to the fighter page (or `!ranks` for
+  `!elo`), show no old output, and an existing custom command with one of those names still wins.
+
+Viewers' `!feedback <text>` messages are saved with their Twitch login and sent to the PixFray owner.
 
 A moderator, or the site owner looking at your channel, sees **Connect chat** instead. It works
 once you allowed the bot or made it a moderator.
@@ -83,13 +101,25 @@ Viewers can turn any picture into a pixel sprite on your fighter page. Nothing r
 until you or a moderator approves it under **Viewer sprites waiting for review** on the
 Characters tab. Approving puts the viewer in their sprite; **Turn down** drops the picture; an
 approved sprite can be removed later. Each viewer can send 6 a day; the AI redraw is limited to
-3 per viewer and 60 per channel a day.
+3 per viewer and 60 per channel a day. On stream, an approved sprite walks, breathes while it stands, leans
+into its strikes and rocks back when it takes a hit. On the fighter page, a viewer can also tap the subject in
+their picture (or press **Pick the subject** for the middle of the picture) to cut it out; **Clear tap** goes back
+to the automatic cutout. The tap tool is not loaded until the first tap, when it downloads about 9 MB (about 18 MB
+uncompressed). If it can't load, the picture uses the automatic cutout.
+
+A viewer can also tick **Add a walk** to have their full-body sprite walk with moving legs. It is off by
+default and needs a tap cutout with **Remove the background** on; the first walk downloads a pose model
+from Google (about 6 MB more). A walk sprite shows its four frames on the Characters tab with three
+buttons: **Approve with walk**, **Approve without walk** (keeps the still, drops the walk) and
+**Turn down**. Check each frame before approving with the walk. Chat cannot approve a walk sprite:
+`!charac approve @name` points to the Characters tab instead.
 
 On channels that use the PixFray bot, you and your mods can also review from chat: `!charac`
 lists who is waiting, `!charac approve @name` approves (add a new name after it to rename the
 sprite, for example `!charac approve @name Iron Knight`), `!charac reject @name` turns it down
 and `!charac remove @name` takes an approved sprite away. Chat shows no link to the picture, so
-check it on the Characters tab first.
+check it on the Characters tab first. A sprite with walk frames can only be approved on the Characters
+tab, where the four frames are shown; `!charac reject` and `!charac remove` still work from chat.
 
 ## 6. Channel point rewards (optional)
 

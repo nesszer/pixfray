@@ -13,6 +13,8 @@
 //   GET    /api/sprites/:channel         -> {pending:[Row], live:[Row], limits}
 //   GET    /api/sprites/:channel/:id     -> that sprite's PNG, waiting or approved
 //   POST   /api/sprites/:channel/:id     {action:"approve"|"reject"|"remove"} -> {ok, id, status}
+// Test site only (DEV_TOOLS_TOKEN, server/worker.ts devtoolsRoute): seedDevSprite and removeDevSprites give a devtools
+// bot (testbot_a to testbot_d) an approved sprite through the same checks and approval, for visual tests.
 // Approved PNGs are public at /api/assets/:channel/:id (server/uploads.ts forwards v- ids to the room).
 import { readPng, slugId } from "./uploads.ts";
 import { siteAiLimit } from "./ratelimit.ts";
@@ -29,7 +31,7 @@ import {
 import type { PngSize } from "./uploads.ts";
 import type { OrRefusal, PetsContext } from "./pets.ts";
 import type { Env } from "./env.ts";
-import type { SpriteAction, SpriteSubmit } from "./parse.ts";
+import type { JsonObject, SpriteAction, SpriteSubmit } from "./parse.ts";
 
 /** A refused image or sprite: the HTTP status and the reason the page shows. */
 export type SpriteRefusal = {
@@ -44,6 +46,7 @@ export type SpriteUpload = {
   width: number;
   height: number;
   ai: boolean;
+  walk?: Uint8Array<ArrayBuffer>;
 };
 /** A checked redraw input (validateRedrawImage). */
 export type RedrawImage = { bytes: Uint8Array<ArrayBuffer>; type: "image/jpeg" | "image/png" };
@@ -66,9 +69,15 @@ type SpriteDbRow = {
   createdAt: number;
   reviewedBy: string;
   reviewedAt: number;
+  hasWalk: number;
+  walkOk: number;
 };
-/** A sprite as the room answers it (and passes to hooks.approved): ai as a boolean. */
-export type SpriteRow = Omit<SpriteDbRow, "ai"> & { ai: boolean };
+/** A sprite as the room answers it (and passes to hooks.approved): ai, hasWalk and walkOk as booleans. */
+export type SpriteRow = Omit<SpriteDbRow, "ai" | "hasWalk" | "walkOk"> & {
+  ai: boolean;
+  hasWalk: boolean;
+  walkOk: boolean;
+};
 /** channel.ts callbacks: approved puts the sprite on the fighter, removed takes it off. */
 export type SpriteHooks = {
   /** true when the sprite is now on the uploader's saved fighter (a viewer with no saved fighter has none). */
@@ -76,12 +85,21 @@ export type SpriteHooks = {
   removed?: (id: string, userId: string) => void;
 };
 /** A live viewer_sprites row as spriteCatalog selects it. */
-type CatalogRow = { id: string; user_id: string; display_name: string; label: string; width: number; height: number };
+type CatalogRow = {
+  id: string;
+  user_id: string;
+  display_name: string;
+  label: string;
+  width: number;
+  height: number;
+  walkOk: number;
+};
 
 export const SPRITE_ID = /^v-[a-z0-9-]{1,48}$/;
 export const SPRITE_LIMITS = Object.freeze({
   maxSide: 128,
   maxBytes: 65_536,
+  walkMaxBytes: 65_536,
   maxLabel: 24,
   maxPending: 40, // waiting sprites per channel
   maxLive: 300, // approved sprites per channel (each one is a catalog entry the overlay loads)
@@ -91,12 +109,26 @@ export const SPRITE_LIMITS = Object.freeze({
   aiMaxSide: 511,
   aiMaxBytes: 786_432,
 });
+export const WALK_FRAMES = 4,
+  WALK_PAD = 64,
+  WALK_SUFFIX = "_walk";
 export const AI_MODEL = "@cf/black-forest-labs/flux-2-klein-4b";
 export const AI_PROMPT =
   "Redraw the main subject of image 0 as a single full-body 16-bit pixel art game character sprite, " +
   "facing right, standing, chunky pixels, bold dark outline, limited color palette, centered, plain flat white background, " +
   "no text, no shadow, no scenery.";
-const BODY_LIMIT = Math.ceil(SPRITE_LIMITS.maxBytes / 3) * 4 + 2_000;
+/** A still-only sprite submission's body limit: the base64 of a 64 KB PNG plus the other fields. */
+export const STILL_BODY_LIMIT = Math.ceil(SPRITE_LIMITS.maxBytes / 3) * 4 + 2_000;
+/** A sprite submission's body limit: the base64 of a 64 KB PNG and a 64 KB walk PNG plus the other fields. */
+export const BODY_LIMIT =
+  (Math.ceil(SPRITE_LIMITS.maxBytes / 3) + Math.ceil(SPRITE_LIMITS.walkMaxBytes / 3)) * 4 + 2_000;
+/**
+ * Test site only (POST /api/devtools/:channel/sprite): the devtools bot fighters that may own a seeded sprite, logins
+ * testbot_a to testbot_d with ids testbot:a to testbot:d (scripts/devtools.ts). Twitch ids are numeric, so no real
+ * viewer can match.
+ */
+export const DEV_SPRITE_BOT = /^testbot_([a-d])$/;
+const DEV_SPRITE_BOT_ID = /^testbot:[a-d]$/;
 const AI_BODY_LIMIT = Math.ceil(SPRITE_LIMITS.aiMaxBytes / 3) * 4 + 2_000;
 const JPEG = [0xff, 0xd8, 0xff];
 const LABEL_ERROR = `Name your sprite (1-${SPRITE_LIMITS.maxLabel} characters)`;
@@ -109,10 +141,27 @@ function decodeB64(value: unknown, maxBytes: number): OrRefusal<{ bytes: Uint8Ar
   const error = `The image is larger than ${Math.round(maxBytes / 1024)} KB`;
   if (b64.length > Math.ceil(maxBytes / 3) * 4) return { status: 413, reason: "image_too_large", error };
   try {
-    return { bytes: fromBase64(b64) };
+    const bytes = fromBase64(b64);
+    if (bytes.byteLength > maxBytes) return { status: 413, reason: "image_too_large", error };
+    return { bytes };
   } catch {
     return { status: 400, reason: "invalid_image", error: "The image is not valid base64" };
   }
+}
+
+/** True when the PNG carries APNG animation chunks (acTL, fcTL or fdAT). */
+export function isAnimatedPng(bytes: Uint8Array): boolean {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let at = 8;
+  while (at + 12 <= bytes.length) {
+    const len = view.getUint32(at);
+    // at + 12 <= bytes.length, so the four type bytes are inside bytes
+    const name = String.fromCharCode(bytes[at + 4]!, bytes[at + 5]!, bytes[at + 6]!, bytes[at + 7]!);
+    if (name === "acTL" || name === "fcTL" || name === "fdAT") return true;
+    if (name === "IEND" || len > bytes.length - at - 12) return false;
+    at += 12 + len;
+  }
+  return false;
 }
 
 // Submit body (label and image already strings, parseSpriteSubmit) -> { label, bytes, width, height, ai } or
@@ -140,10 +189,34 @@ export function validateSprite(
     // readPng throws only UploadError (an Error)
     return { status: 415, reason: "not_png", error: (error as Error).message };
   }
+  if (isAnimatedPng(image.bytes)) return { status: 415, reason: "not_png", error: "Animated PNGs are not allowed" };
   const { maxSide } = SPRITE_LIMITS;
   const error = `Sprites are at most ${maxSide}x${maxSide} pixels`;
   if (size.width > maxSide || size.height > maxSide) return { status: 400, reason: "image_dimensions", error };
-  return { label, bytes: image.bytes, width: size.width, height: size.height, ai: body.ai === true };
+  let walk: Uint8Array<ArrayBuffer> | undefined;
+  if (body.walk !== undefined) {
+    const decoded = decodeB64(body.walk, SPRITE_LIMITS.walkMaxBytes);
+    if (decoded.reason) return decoded;
+    let walkSize: PngSize;
+    try {
+      walkSize = readPng(decoded.bytes);
+    } catch (e) {
+      // readPng throws only UploadError (an Error)
+      return { status: 415, reason: "not_png", error: (e as Error).message };
+    }
+    if (isAnimatedPng(decoded.bytes)) return { status: 415, reason: "not_png", error: "Animated PNGs are not allowed" };
+    if (walkSize.width !== WALK_FRAMES * (size.width + WALK_PAD) || walkSize.height !== size.height)
+      return { status: 400, reason: "image_dimensions", error: "The walk frames don't match the sprite" };
+    walk = decoded.bytes;
+  }
+  return {
+    label,
+    bytes: image.bytes,
+    width: size.width,
+    height: size.height,
+    ai: body.ai === true,
+    ...(walk && { walk }),
+  };
 }
 
 // The message for a parseSpriteSubmit refusal, the same one validateSprite gives for that field.
@@ -220,7 +293,13 @@ export async function handleSprites(request: Request, env: Env, c: SpritesContex
       if (!input.ok) return fail(400, input.error, submitError(input.error));
       const checked = validateSprite(input.value);
       if (checked.reason) return fail(checked.status, checked.reason, checked.error);
-      return post("/sprites", { ...who, label: checked.label, image: input.value.image, ai: checked.ai });
+      return post("/sprites", {
+        ...who,
+        label: checked.label,
+        image: input.value.image,
+        ai: checked.ai,
+        ...(input.value.walk !== undefined && { walk: input.value.walk }),
+      });
     }
     if (request.method === "POST" && c.id === "redraw") return redraw(request, env, c, post);
     return json({ error: "Method not allowed" }, 405);
@@ -228,7 +307,8 @@ export async function handleSprites(request: Request, env: Env, c: SpritesContex
   const roles = await c.access();
   if (!roles.canManage) return json({ error: roles.reason || "Moderator role required" }, 403);
   if (request.method === "GET" && !c.id) return c.roomFetch("/sprites/list");
-  if (!SPRITE_ID.test(c.id || "")) return fail(404, "not_found", "Sprite not found");
+  const spriteId = c.id?.endsWith(WALK_SUFFIX) ? c.id.slice(0, -WALK_SUFFIX.length) : c.id || "";
+  if (!SPRITE_ID.test(spriteId)) return fail(404, "not_found", "Sprite not found");
   if (request.method === "GET") return c.roomFetch("/sprites/png/" + c.id);
   if (request.method === "POST") {
     const body = await bodyOr(c.bodyJson(request, 1000), null, "invalid_request");
@@ -240,6 +320,7 @@ export async function handleSprites(request: Request, env: Env, c: SpritesContex
       action: review.value.action,
       actorId: c.user.id,
       actorName: c.user.displayName || c.user.login,
+      ...(review.value.walk !== undefined && { walk: review.value.walk }),
     });
   }
   return json({ error: "Method not allowed" }, 405);
@@ -312,31 +393,46 @@ export function ensureSpriteSchema(sql: SqlStorage): void {
 export function spriteCatalog(sql: SqlStorage, channel: string) {
   return sql
     .exec<CatalogRow>(
-      "SELECT id, user_id, display_name, label, width, height FROM viewer_sprites WHERE status = 'live' ORDER BY reviewed_at, id",
+      "SELECT id, user_id, display_name, label, width, height, walk_ok AS walkOk FROM viewer_sprites WHERE status = 'live' ORDER BY reviewed_at, id",
     )
     .toArray()
     .map(catalogEntry(channel));
 }
-const catalogEntry = (channel: string) => (r: CatalogRow) => ({
-  id: r.id,
-  label: r.label,
-  url: `/api/assets/${channel}/${r.id}`,
-  frames: [{ x: 0, y: 0, w: r.width, h: r.height }],
-  fps: 8,
-  anchor: { x: 0.5, y: 1 },
-  mode: "single",
-  combatFallback: "effects",
-  animations: {},
-  license: "Uploaded by " + r.display_name,
-  source: "viewer",
-  custom: true,
-  owner: r.user_id,
-});
+const catalogEntry = (channel: string) => (r: CatalogRow) => {
+  const url = `/api/assets/${channel}/${r.id}`;
+  return {
+    id: r.id,
+    label: r.label,
+    url,
+    frames: [{ x: 0, y: 0, w: r.width, h: r.height }],
+    fps: 8,
+    anchor: { x: 0.5, y: 1 },
+    mode: "single",
+    combatFallback: "effects",
+    animations: {},
+    license: "Uploaded by " + r.display_name,
+    source: "viewer",
+    custom: true,
+    owner: r.user_id,
+    ...(r.walkOk && {
+      walk: {
+        url: url + WALK_SUFFIX,
+        frames: Array.from({ length: WALK_FRAMES }, (_, i) => ({
+          x: i * (r.width + WALK_PAD),
+          y: 0,
+          w: r.width + WALK_PAD,
+          h: r.height,
+        })),
+      },
+    }),
+  };
+};
 
 const PNG_OF = "SELECT png FROM viewer_sprites WHERE ";
 const ROW =
-  "id, user_id AS userId, username, display_name AS displayName, label, status, bytes, width, height, ai, created_at AS createdAt, reviewed_by AS reviewedBy, reviewed_at AS reviewedAt";
-const shape = (r: SpriteDbRow): SpriteRow => r && { ...r, ai: Boolean(r.ai) };
+  "id, user_id AS userId, username, display_name AS displayName, label, status, bytes, width, height, ai, created_at AS createdAt, reviewed_by AS reviewedBy, reviewed_at AS reviewedAt, walk IS NOT NULL AS hasWalk, walk_ok AS walkOk";
+const shape = (r: SpriteDbRow): SpriteRow =>
+  r && { ...r, ai: Boolean(r.ai), hasWalk: Boolean(r.hasWalk), walkOk: Boolean(r.walkOk) };
 /** The first row of a query, or undefined. */
 const first = <T extends Record<string, SqlStorageValue>>(sql: SqlStorage, query: string, ...args: SqlStorageValue[]) =>
   sql.exec<T>(query, ...args).toArray()[0];
@@ -357,7 +453,7 @@ function aiLeft(sql: SqlStorage, userId: string, day: string): number {
   );
 }
 
-export type SpriteReview = { id: string; action: SpriteAction; actor: string; label?: string };
+export type SpriteReview = { id: string; action: SpriteAction; actor: string; label?: string; walk?: boolean };
 export type ReviewOutcome =
   | { ok: true; status: "live" | "rejected" | "removed"; row: SpriteRow; worn: boolean }
   | { ok: false; status: 400 | 404 | 409; reason: string; error: string };
@@ -367,7 +463,7 @@ export type ReviewOutcome =
 export function reviewSprite(
   room: { ctx: DurableObjectState },
   hooks: SpriteHooks,
-  { id, action, actor, label }: SpriteReview,
+  { id, action, actor, label, walk }: SpriteReview,
   now: number,
 ): ReviewOutcome {
   const sql = room.ctx.storage.sql,
@@ -382,9 +478,17 @@ export function reviewSprite(
       reason: "wrong_status",
       error: "That sprite was already reviewed; reload the list",
     };
+  if (action === "approve" && row.hasWalk && walk === undefined)
+    return {
+      ok: false,
+      status: 409,
+      reason: "walk_unseen",
+      error: "This sprite has walk frames. Reload the mod page and check them before approving.",
+    };
   const name = label === undefined ? row.label : cleanLabel(label);
   if (!name) return { ok: false, status: 400, reason: "invalid_label", error: LABEL_ERROR };
   if (action === "approve") {
+    const keepWalk = row.hasWalk && walk === true ? 1 : 0;
     const result = room.ctx.storage.transactionSync(() => {
       const othersLive = "SELECT COUNT(*) AS n FROM viewer_sprites WHERE status = 'live' AND user_id <> ?";
       if (count(sql, othersLive, row.userId) >= SPRITE_LIMITS.maxLive) return null;
@@ -392,28 +496,107 @@ export function reviewSprite(
       const previous = first<{ id: string }>(sql, query, row.userId)?.id || "";
       if (previous) sql.exec("DELETE FROM viewer_sprites WHERE id = ?", previous);
       const approve =
-        "UPDATE viewer_sprites SET status = 'live', label = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ?";
-      sql.exec(approve, name, by, now, id);
+        "UPDATE viewer_sprites SET status = 'live', label = ?, reviewed_by = ?, reviewed_at = ?, walk_ok = ?, walk = CASE WHEN ? THEN walk ELSE NULL END WHERE id = ?";
+      sql.exec(approve, name, by, now, keepWalk, keepWalk, id);
       return { previous };
     });
     if (!result) {
       const error = `This channel has ${SPRITE_LIMITS.maxLive} approved sprites; remove one first`;
       return { ok: false, status: 409, reason: "live_limit", error };
     }
-    const live = shape({ ...row, label: name, status: "live", reviewedBy: by, reviewedAt: now });
+    const live = shape({
+      ...row,
+      label: name,
+      status: "live",
+      reviewedBy: by,
+      reviewedAt: now,
+      hasWalk: keepWalk,
+      walkOk: keepWalk,
+    });
     // Outside the transaction: the hook saves the profile, which runs its own.
     const worn = hooks.approved?.(live, result.previous) ?? false;
     return { ok: true, status: "live", row: live, worn };
   }
   if (action === "reject") {
     const reject =
-      "UPDATE viewer_sprites SET status = 'rejected', png = X'', bytes = 0, reviewed_by = ?, reviewed_at = ? WHERE id = ?";
+      "UPDATE viewer_sprites SET status = 'rejected', png = X'', bytes = 0, walk = NULL, walk_ok = 0, reviewed_by = ?, reviewed_at = ? WHERE id = ?";
     sql.exec(reject, by, now, id);
     return { ok: true, status: "rejected", row: shape(row), worn: false };
   }
   sql.exec("DELETE FROM viewer_sprites WHERE id = ?", id);
   hooks.removed?.(id, row.userId);
   return { ok: true, status: "removed", row: shape(row), worn: false };
+}
+
+type SpriteOwner = { userId: string; username: string; displayName: string };
+// A checked sprite as a waiting row (the viewer's send, and the test site's seed before it approves it).
+function insertPending(sql: SqlStorage, id: string, who: SpriteOwner, sprite: SpriteUpload, now: number): void {
+  sql.exec(
+    "INSERT INTO viewer_sprites (id, user_id, username, display_name, label, status, png, bytes, width, height, ai, created_at, walk) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?)",
+    id,
+    who.userId,
+    who.username,
+    who.displayName,
+    sprite.label,
+    sprite.bytes,
+    sprite.bytes.byteLength,
+    sprite.width,
+    sprite.height,
+    sprite.ai ? 1 : 0,
+    now,
+    sprite.walk ?? null,
+  );
+}
+
+// Test site only (the room's POST /dev-sprite, DEV_TOOLS_TOKEN): a devtools bot's sprite, checked by validateSprite as
+// a viewer's send is, stored as a waiting row and approved by reviewSprite as a mod's approval is, so it lands live, in
+// the catalog with the bot as owner, and on the bot's saved fighter. It replaces the bot's waiting sprite; the daily
+// send limit and the waiting-list cap don't apply (it never waits), the 300 approved per channel does.
+export function seedDevSprite(
+  room: { ctx: DurableObjectState },
+  hooks: SpriteHooks,
+  { body, channel, now }: { body: JsonObject; channel: string; now: number },
+): Response {
+  const input = parseRoomSpriteSubmit(body);
+  if (!input.ok) return fail(400, input.error, submitError(input.error));
+  const { userId, username } = input.value;
+  if (!DEV_SPRITE_BOT_ID.test(userId) || DEV_SPRITE_BOT.exec(username)?.[1] !== userId.slice(8))
+    return fail(400, "not_a_bot", "Only the devtools bots testbot_a to testbot_d may own a seeded sprite");
+  const sprite = validateSprite({ label: input.value.label, image: input.value.image });
+  if (sprite.reason) return fail(sprite.status, sprite.reason, sprite.error);
+  const sql = room.ctx.storage.sql,
+    id = slugId("v-", sprite.label, "sprite");
+  room.ctx.storage.transactionSync(() => {
+    sql.exec("DELETE FROM viewer_sprites WHERE user_id = ? AND status IN ('pending', 'rejected')", userId);
+    insertPending(sql, id, { userId, username, displayName: username }, sprite, now);
+  });
+  const out = reviewSprite(room, hooks, { id, action: "approve", actor: "devtools" }, now);
+  if (!out.ok) {
+    sql.exec("DELETE FROM viewer_sprites WHERE id = ?", id);
+    return fail(out.status, out.reason, out.error);
+  }
+  return json({ ok: true, id, status: out.status, worn: out.worn, url: `/api/assets/${channel}/${id}` }, 201);
+}
+
+// Test site only (the room's DELETE /dev-sprite?userId=testbot:x): every sprite a devtools bot owns. An approved one is
+// removed as a mod's remove is (fighters wearing it go back to the default character); a waiting or rejected one is
+// dropped. Answers the ids removed, [] when the bot had none.
+export function removeDevSprites(room: { ctx: DurableObjectState }, hooks: SpriteHooks, userId: string): Response {
+  if (!DEV_SPRITE_BOT_ID.test(userId))
+    return fail(400, "not_a_bot", "Only the devtools bots testbot_a to testbot_d own seeded sprites");
+  const sql = room.ctx.storage.sql,
+    removed: string[] = [];
+  const rows = sql.exec<{ id: string; status: string }>(
+    "SELECT id, status FROM viewer_sprites WHERE user_id = ? ORDER BY created_at, id",
+    userId,
+  );
+  for (const row of rows.toArray()) {
+    if (row.status === "live")
+      reviewSprite(room, hooks, { id: row.id, action: "remove", actor: "devtools" }, Date.now());
+    else sql.exec("DELETE FROM viewer_sprites WHERE id = ?", row.id);
+    removed.push(row.id);
+  }
+  return json({ ok: true, userId, removed });
 }
 
 // The newest sprite of a viewer (by Twitch login, as stored) in one status, for !charac.
@@ -501,20 +684,7 @@ export async function handleRoomSprites(
       sql.exec("DELETE FROM viewer_sprites WHERE user_id = ? AND status IN ('pending', 'rejected')", userId);
       if (count(sql, "SELECT COUNT(*) AS n FROM viewer_sprites WHERE status = 'pending'") >= SPRITE_LIMITS.maxPending)
         return fail(409, "queue_full", "The mods have a full review list right now. Try again later.");
-      sql.exec(
-        "INSERT INTO viewer_sprites (id, user_id, username, display_name, label, status, png, bytes, width, height, ai, created_at) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)",
-        id,
-        userId,
-        username,
-        displayName,
-        sprite.label,
-        sprite.bytes,
-        sprite.bytes.byteLength,
-        sprite.width,
-        sprite.height,
-        sprite.ai ? 1 : 0,
-        now,
-      );
+      insertPending(sql, id, { userId, username, displayName }, sprite, now);
       const bump =
         "INSERT INTO sprite_usage (user_id, day, submits) VALUES (?, ?, 1) ON CONFLICT(user_id, day) DO UPDATE SET submits = submits + 1";
       sql.exec(bump, userId, day);
@@ -562,11 +732,23 @@ export async function handleRoomSprites(
   if (path.startsWith("/sprites/png/") && request.method === "GET") {
     const key = path.slice(13),
       userId = url.searchParams.get("userId");
+    if (key === "pending") {
+      const row = first<{ png: ArrayBuffer }>(sql, PNG_OF + "user_id = ? AND status = 'pending'", userId || "");
+      return row ? png(row.png, "private, no-store") : json({ error: "Not found" }, 404);
+    }
+    if (key.endsWith(WALK_SUFFIX)) {
+      const id = key.slice(0, -WALK_SUFFIX.length);
+      const row =
+        SPRITE_ID.test(id) &&
+        first<{ walk: ArrayBuffer }>(
+          sql,
+          "SELECT walk FROM viewer_sprites WHERE id = ? AND status IN ('pending', 'live') AND walk IS NOT NULL",
+          id,
+        );
+      return row ? png(row.walk, "private, no-store") : json({ error: "Not found" }, 404);
+    }
     const row =
-      key === "pending"
-        ? first<{ png: ArrayBuffer }>(sql, PNG_OF + "user_id = ? AND status = 'pending'", userId || "")
-        : SPRITE_ID.test(key) &&
-          first<{ png: ArrayBuffer }>(sql, PNG_OF + "id = ? AND status IN ('pending', 'live')", key);
+      SPRITE_ID.test(key) && first<{ png: ArrayBuffer }>(sql, PNG_OF + "id = ? AND status IN ('pending', 'live')", key);
     return row ? png(row.png, "private, no-store") : json({ error: "Not found" }, 404);
   }
   if (path === "/sprites/review" && request.method === "POST") {
@@ -574,13 +756,29 @@ export async function handleRoomSprites(
     if (!body.ok) return fail(400, body.error, "Send {id, action}");
     const { id, action } = body.value,
       actor = body.value.actorName || body.value.actorId || "mod";
-    const out = reviewSprite(room, hooks, { id, action, actor }, now);
+    const out = reviewSprite(
+      room,
+      hooks,
+      { id, action, actor, ...(body.value.walk !== undefined && { walk: body.value.walk }) },
+      now,
+    );
     if (!out.ok) return fail(out.status, out.reason, out.error);
     return json({ ok: true, id, status: out.status });
   }
   // An approved sprite's PNG (public, through /api/assets/:channel/:id). The id changes with every approval.
   if (path.startsWith("/asset/v-") && request.method === "GET") {
     const id = path.slice(7);
+    if (id.endsWith(WALK_SUFFIX)) {
+      const base = id.slice(0, -WALK_SUFFIX.length);
+      const row =
+        SPRITE_ID.test(base) &&
+        first<{ walk: ArrayBuffer }>(
+          sql,
+          "SELECT walk FROM viewer_sprites WHERE id = ? AND status = 'live' AND walk_ok = 1 AND walk IS NOT NULL",
+          base,
+        );
+      return row ? png(row.walk, "public, max-age=86400, immutable") : json({ error: "Not found" }, 404);
+    }
     const row = SPRITE_ID.test(id) && first<{ png: ArrayBuffer }>(sql, PNG_OF + "id = ? AND status = 'live'", id);
     return row ? png(row.png, "public, max-age=86400, immutable") : json({ error: "Not found" }, 404);
   }

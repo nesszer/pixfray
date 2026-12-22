@@ -13,9 +13,12 @@
     "tests/atlas.test.ts",
     "tests/cosmetics.test.ts",
     "tests/spritify.test.ts",
+    "tests/rig.test.ts",
+    "tests/walk.test.ts",
     "tests/e2e-local.ts",
     "tests/smoke.ts",
     "tests/ui.ts",
-    "tests/arena-browser.ts"
+    "tests/arena-browser.ts",
+    "tests/overlay-gpu-restart.ts"
   ]
 }

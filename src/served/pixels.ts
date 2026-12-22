@@ -16,8 +16,10 @@ export function blank(w: number, h: number, willReadFrequently = false) {
 
 // A copy of `frame` of `image` at w x h with a canvas filter baked in. Drawing with ctx.filter set costs a filter pass
 // over the whole stage canvas per sprite: a crowd of 50 recolored fighters ran at about 1 fps.
+// Callers keep the copy for good, so it stays in main memory (willReadFrequently): a canvas on the graphics card goes
+// blank when the browser's graphics process restarts, and the fighter would be invisible until the overlay reloads.
 export function filtered(image: CanvasImageSource, frame: Frame, filter: string, w = frame.w, h = frame.h) {
-  const g = blank(w, h);
+  const g = blank(w, h, true);
   if (!g) return null;
   g.filter = filter;
   g.drawImage(image, frame.x, frame.y, frame.w, frame.h, 0, 0, w, h);

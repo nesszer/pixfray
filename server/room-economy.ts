@@ -166,10 +166,12 @@ export async function give(
     const amount = asked === "all" ? dollars : (asked as number); // a number: checked above
     if (amount < 1 || amount > dollars) return { reason: "not_enough", dollars };
     // A wallet holds at most MAX_DOLLARS; a gift that wouldn't fit is refused rather than losing the rest.
-    const space =
-      MAX_DOLLARS -
-      (sql.exec<{ dollars: number }>("SELECT dollars FROM profiles WHERE user_id = ?", to.userId).toArray()[0]
-        ?.dollars || 0);
+    // The receiver is read here, inside the transaction: the live check above awaits Helix, and their fighter may be gone by now.
+    const receiver = sql
+      .exec<Pick<ProfileTable, "dollars">>("SELECT dollars FROM profiles WHERE user_id = ?", to.userId)
+      .toArray()[0];
+    if (!receiver) return { reason: "target_not_found" };
+    const space = MAX_DOLLARS - receiver.dollars;
     if (amount > space) return { reason: "target_full", to: to.displayName || to.username, room: Math.max(0, space) };
     sql.exec("UPDATE profiles SET dollars = dollars - ? WHERE user_id = ?", amount, giver.userId);
     sql.exec("UPDATE profiles SET dollars = dollars + ? WHERE user_id = ?", amount, to.userId);
@@ -407,42 +409,6 @@ export function syncPetBoosts(room: ChannelRoom, state: GameState, userIds: read
     changed = true;
   }
   return changed;
-}
-
-// !stats [@name] and !pet [@name] (below), as the stream has shown them (a quick duel still playing doesn't give its
-// win away, like !wallet); null when there's no such fighter.
-export function statsInfo(
-  room: ChannelRoom,
-  channel: string,
-  { userId = "", username = "", asker = "" }: { userId?: string; username?: string; asker?: string },
-) {
-  const state = room.readState(channel);
-  const found = userId ? getProfile(room, userId, state.config) : getProfileByUsername(room, username, state.config);
-  if (!found) return null;
-  const profile = shownProfile(found, hiddenResults(state, Date.now()));
-  const own = effectiveStats(profile.stats, profile);
-  return {
-    name: profile.displayName || profile.username,
-    stats: effectiveStats(own, profile, null, state.config.maxStatLevel),
-    unspent: Math.max(0, pointsFor(profile) - spentOn(own)),
-    petBoost: profile.petBoost,
-    rankedLeft: asker && asker !== profile.userId ? pairRankedLeft(state, asker, profile.userId) : null,
-  };
-}
-
-export function petInfo(
-  room: ChannelRoom,
-  channel: string,
-  { userId = "", username = "" }: { userId?: string; username?: string },
-) {
-  const config = room.readState(channel).config;
-  const profile = userId ? getProfile(room, userId, config) : getProfileByUsername(room, username, config);
-  if (!profile) return null;
-  const item = profile.pet ? petCatalog(room.ctx.storage.sql, channel, config).find((p) => p.id === profile.pet) : null;
-  return {
-    name: profile.displayName || profile.username,
-    pet: item ? { label: item.label, tier: item.tier, boost: profile.petBoost } : null, // a legendary's own roll
-  };
 }
 
 /** giftDollars' answer: error and left only on a mod's limits. */

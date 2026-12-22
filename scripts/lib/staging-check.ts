@@ -3,7 +3,7 @@
 // channel fake chat may use, and the PASS/FAIL/SKIP lines. tests/staging-check.test.ts covers them; no network here.
 import os from "node:os";
 import path from "node:path";
-import { parseArenaSnapshot } from "../../src/served/parse.ts";
+import { edgeLimited, parseArenaSnapshot } from "../../src/served/parse.ts";
 import type { SiteConfig } from "../../types/site.ts";
 
 /** One check's line in the report. */
@@ -172,6 +172,11 @@ export function parseFlags(argv: string[], defaultChannel: string): Flags {
   for (const c of [flags.channel, flags.chatChannel])
     if (c && !/^[a-z0-9_]{1,25}$/.test(c)) throw new Error("not a channel name: " + c);
   return flags;
+}
+
+/** How long to wait after an edge rate-limit answer (HTML 403/429, docs/CONTRACTS.md §2), or 0 for any other answer. */
+export function edgeWaitMs(status: number, contentType: string | null, retryAfter: string | null): number {
+  return (edgeLimited(status, contentType, retryAfter)?.retryAfter ?? 0) * 1000;
 }
 
 /** One report line: outcome, name, time and detail. */

@@ -18,11 +18,19 @@
 <main class="page">
   <header class="page-header">
     <h1>What's new in PixFray</h1>
-    <p class="subtitle">What changed for players and streamers, newest first. PixFray is on version <span class="num" id="current-version">0.18.15</span>.</p>
+    <p class="subtitle">What changed for players and streamers, newest first. PixFray is on version <span class="num" id="current-version">0.27.1</span>.</p>
   </header>
 
   <div class="with-index changelog">
     <nav class="page-index" aria-label="Releases"><ol>
+      <li><a href="#v0.27.0">0.27.0 Ideas from chat</a></li>
+      <li><a href="#v0.26.0">0.26.0 Fight line</a></li>
+      <li><a href="#v0.25.1">0.25.1 No more invisible fighters</a></li>
+      <li><a href="#v0.25.0">0.25.0 More time to accept</a></li>
+      <li><a href="#v0.24.0">0.24.0 Walking sprites</a></li>
+      <li><a href="#v0.23.0">0.23.0 Tap-to-select</a></li>
+      <li><a href="#v0.22.0">0.22.0 Command names</a></li>
+      <li><a href="#v0.21.0">0.21.0 Viewer sprites move</a></li>
       <li><a href="#v0.18.15">0.18.15 Crowded stage</a></li>
       <li><a href="#v0.18.13">0.18.13 Fewer look-alikes</a></li>
       <li><a href="#v0.18.12">0.18.12 Fighters spread out</a></li>
@@ -51,6 +59,66 @@
     </ol></nav>
 
     <div>
+      <section class="release" id="v0.27.0" aria-labelledby="v0.27.0-title">
+        <h2 id="v0.27.0-title"><span class="num">0.27.0</span> Ideas from chat</h2>
+        <p class="meta"><time datetime="2026-12-22">22 December 2026</time></p>
+        <ul>
+          <li><span class="badge">New</span> Type <code>!feedback</code> and your idea in chat to send it to the PixFray owner. The message and your Twitch name are saved.</li>
+        </ul>
+      </section>
+      <section class="release" id="v0.26.0" aria-labelledby="v0.26.0-title">
+        <h2 id="v0.26.0-title"><span class="num">0.26.0</span> Fight line</h2>
+        <p class="meta"><time datetime="2026-12-22">22 December 2026</time></p>
+        <ul>
+          <li><span class="badge">New</span> A <code>!fight</code> that can't start yet waits in line for 2 minutes and goes out by itself. <code>!decline</code> leaves the line.</li>
+        </ul>
+      </section>
+      <section class="release" id="v0.25.1" aria-labelledby="v0.25.1-title">
+        <h2 id="v0.25.1-title"><span class="num">0.25.1</span> No more invisible fighters</h2>
+        <p class="meta"><time datetime="2026-12-22">22 December 2026</time></p>
+        <ul>
+          <li><span class="badge">Fixed</span> fighters with a recolor, and pets, could turn invisible on stream until the overlay was refreshed.</li>
+        </ul>
+      </section>
+      <section class="release" id="v0.25.0" aria-labelledby="v0.25.0-title">
+        <h2 id="v0.25.0-title"><span class="num">0.25.0</span> More time to accept</h2>
+        <p class="meta"><time datetime="2026-12-22">22 December 2026</time></p>
+        <ul>
+          <li><span class="badge">Changed</span> Viewers have 60 s to answer a <code>!fight</code> challenge, up from 30 s. Mods can change it under Rules.</li>
+        </ul>
+      </section>
+      <section class="release" id="v0.24.0" aria-labelledby="v0.24.0-title">
+        <h2 id="v0.24.0-title"><span class="num">0.24.0</span> Walking sprites</h2>
+        <p class="meta"><time datetime="2026-12-22">22 December 2026</time></p>
+        <ul>
+          <li><span class="badge">New</span> tick &quot;Add a walk&quot; when you make your sprite to see it walk on stream.</li>
+        </ul>
+      </section>
+      <section class="release" id="v0.23.0" aria-labelledby="v0.23.0-title">
+        <h2 id="v0.23.0-title"><span class="num">0.23.0</span> Tap-to-select</h2>
+        <p class="meta"><time datetime="2026-12-22">22 December 2026</time></p>
+        <ul>
+          <li><span class="badge">New</span> tap your subject on the fighter page to cut out your sprite; the first tap downloads about 9 MB and clearing the tap returns to the automatic cutout.</li>
+        </ul>
+      </section>
+      <section class="release" id="v0.22.0" aria-labelledby="v0.22.0-title">
+        <h2 id="v0.22.0-title"><span class="num">0.22.0</span> Command names</h2>
+        <p class="meta"><time datetime="2026-12-21">21 December 2026</time></p>
+        <ul>
+          <li><span class="badge">New</span> Type <code>!new</code> for the newest PixFray release and changelog link.</li>
+          <li><span class="badge">New</span> Type <code>!daily</code> for your once-per-live-stream upgrade point.</li>
+          <li><span class="badge">Changed</span> <code>!changelog</code> still works with a rename hint; <code>!top</code> still shows the leaderboard with a hint to use <code>!ranks</code>.</li>
+          <li><span class="badge">Changed</span> <code>!checkin</code> still works and reminds you of the new name; using both never grants another reward.</li>
+          <li><span class="badge">Removed</span> <code>!pet</code>, <code>!stats</code>, <code>!look</code> and <code>!elo</code> chat replies now answer one notice pointing to your fighter page or <code>!ranks</code>; the features stay on the site.</li>
+        </ul>
+      </section>
+      <section class="release" id="v0.21.0" aria-labelledby="v0.21.0-title">
+        <h2 id="v0.21.0-title"><span class="num">0.21.0</span> Viewer sprites move</h2>
+        <p class="meta"><time datetime="2026-12-20">20 December 2026</time></p>
+        <ul>
+          <li><span class="badge">New</span> Approved viewer sprites walk, breathe, lean into their strikes and rock back when hit on stream.</li>
+        </ul>
+      </section>
       <section class="release" id="v0.18.15" aria-labelledby="v0.18.15-title">
         <h2 id="v0.18.15-title"><span class="num">0.18.15</span> Crowded stage</h2>
         <p class="meta"><time datetime="2026-12-18">18 December 2026</time></p>

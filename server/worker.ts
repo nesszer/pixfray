@@ -22,7 +22,7 @@ import { BackupWorkflow, startBackupFlow } from "./backup-workflow.ts";
 import { buildInfo } from "./build.ts";
 import { handleUploads } from "./uploads.ts";
 import { handlePets } from "./pets.ts";
-import { handleSprites } from "./sprites.ts";
+import { STILL_BODY_LIMIT as SPRITE_BODY_LIMIT, DEV_SPRITE_BOT, handleSprites, validateSprite } from "./sprites.ts";
 import {
   createReward,
   deleteReward,
@@ -58,6 +58,7 @@ import {
   parseProfileSave,
   parseSentrySettingsAction,
   parseShopBuy,
+  parseSpriteSubmit,
 } from "./parse.ts";
 import { siteOrigin, channelPageRedirect, isPage } from "./hosts.ts";
 import { sentryChannels } from "./sentry.ts";
@@ -66,7 +67,7 @@ import type { SentryCommand } from "./eventsub.ts";
 import { secure, PAGE_CSP, START_CSP, API_CSP } from "./security.ts";
 import { writeLimit } from "./ratelimit.ts";
 import { EDGE_TTL, edgeCached, restampState } from "./edge-cache.ts";
-import { bodyJson, httpError, json, postJson } from "./http.ts";
+import { bodyJson, bodyOr, httpError, json, postJson, refuse } from "./http.ts";
 import type { Env } from "./env.ts";
 import type { Access, TwitchUser } from "./auth.ts";
 import type { ChatStatus } from "./game.ts";
@@ -305,7 +306,12 @@ function seoFile(url: URL, path: string): Response {
 }
 // Test site only: DEV_TOOLS_TOKEN is declared only by `cf deploy --mode test`, and only the test secrets file holds it
 // (cf deploy uploads every key in the file, declared or not), so production has no token to match.
-// A matching "Authorization: Bearer" acts as the owner, for scripts/devtools.ts (docs/DEVTOOLS.md).
+// A matching "Authorization: Bearer" acts as the owner, for scripts/devtools.ts (docs/DEVTOOLS.md), only on
+// DEV_OWNER_PATHS: /api/dev/* and /api/admin/* (each op also on DEV_TOKEN_ALLOWED) and /api/assets/* (tests/upload-workerd.ts
+// uploads and deletes in bulk with it; its writes also on DEV_TOKEN_ALLOWED). On every other route, /api/sentry/*,
+// /api/feedback/* and viewer sprites included, it signs in nobody, so it can't read the sentry list or the feedback,
+// upload or approve a viewer sprite, save a profile or buy.
+const DEV_OWNER_PATHS = /^\/api\/(dev|admin|assets)\//;
 async function devToken(request: Request, env: Env): Promise<boolean> {
   const m = /^Bearer ([A-Za-z0-9_-]{32,200})$/.exec(request.headers.get("Authorization") || "");
   if (!env.DEV_TOOLS_TOKEN || env.DEV_TOOLS_TOKEN.length < 32 || !m) return false;
@@ -380,12 +386,30 @@ async function sentryRoute(
   const r = await roomFetch(null, env, channel, "/sentry/forget", postJson(data));
   return json(await r.json(), r.status);
 }
+// The owner's viewer feedback (server/feedback.ts): GET lists the newest 200 rows, newest first, for any registered
+// channel (built-in, on or paused). The site owner only, so a mod gets 403; an unregistered channel is 404 before any
+// room is made.
+async function feedbackRoute(
+  request: Request,
+  env: Env,
+  path: string,
+  user: TwitchUser | null,
+  owner: boolean,
+): Promise<Response> {
+  if (!user) return json({ error: "Sign in with Twitch", reason: "sign_in_required" }, 401);
+  if (!owner) return json({ error: "Owner only", reason: "owner_only" }, 403);
+  const channel = /^\/api\/feedback\/([a-z0-9_]{1,25})$/.exec(path)?.[1] ?? "";
+  if (!channel || (await channelState(env, channel)) === null) return json({ error: "Not found" }, 404);
+  if (request.method !== "GET") return json({ error: "Use GET" }, 405);
+  const r = await roomFetch(null, env, channel, "/feedback");
+  return json(await r.json(), r.status);
+}
 // Dev-token routes (/api/devtools/<channel>/<action>), the test site's scripts only: save a profile for any test account,
 // or feed one fake chat line through the room (the bot's reply comes back in the JSON; nothing is posted to Twitch). The
 // room repeats the DEV_TOOLS_TOKEN check.
 async function devtoolsRoute(request: Request, env: Env, path: string, dev: boolean): Promise<Response> {
   // both groups are required in the pattern, so a match has them
-  const m = /^\/api\/devtools\/([a-z0-9_]{1,25})\/(profile|chat|live|shop|style|export)$/.exec(path) as
+  const m = /^\/api\/devtools\/([a-z0-9_]{1,25})\/(profile|chat|live|shop|style|sprite|export)$/.exec(path) as
     | (RegExpExecArray & [string, string, string])
     | null;
   if (!dev || !m) return json({ error: "Not found" }, 404);
@@ -404,6 +428,7 @@ async function devtoolsRoute(request: Request, env: Env, path: string, dev: bool
     ]);
     return json({ channel, at: Date.now(), tables: await r.json(), auth: { broadcaster, modsconnected } });
   }
+  if (action === "sprite") return devSprite(request, env, channel);
   if (request.method !== "POST") return json({ error: "Use POST" }, 405);
   const data = await bodyJson(request, 4000);
   // {live:true} starts a pretend stream for !checkin (a new stream id each time), {live:false} ends it, {live:null} asks Twitch again.
@@ -452,6 +477,32 @@ async function devtoolsRoute(request: Request, env: Env, path: string, dev: bool
   if (!text.trim()) return json({ error: "text required" }, 400);
   if (data.mod !== undefined && typeof data.mod !== "boolean") return json({ error: "mod: true or false" }, 400);
   return room("/dev-chat", { userId, username, displayName, text, mod: data.mod === true });
+}
+// A devtools bot's approved viewer sprite (devtoolsRoute, so the dev token and an open channel are already checked).
+// POST {login:"testbot_a", label, image:"<base64 PNG>"} goes through validateSprite and the room's approval
+// (seedDevSprite) -> 201 {ok, id, status:"live", worn, url}; DELETE {login} removes every sprite that bot owns ->
+// {ok, userId, removed:[id]}; a DELETE body over 1 KB -> 413 body_too_large. Only testbot_a to testbot_d may own
+// one (DEV_SPRITE_BOT), never a real viewer.
+async function devSprite(request: Request, env: Env, channel: string): Promise<Response> {
+  if (request.method !== "POST" && request.method !== "DELETE") return json({ error: "Use POST or DELETE" }, 405);
+  const post = request.method === "POST";
+  const tooLarge: [string, string] = post
+    ? ["image_too_large", "The sprite is larger than 64 KB"]
+    : ["body_too_large", "Send only {login}: the body is larger than 1 KB"];
+  const body = await bodyOr(bodyJson(request, post ? SPRITE_BODY_LIMIT : 1000), tooLarge);
+  if (body instanceof Response) return body;
+  const letter = typeof body.login === "string" ? DEV_SPRITE_BOT.exec(body.login.toLowerCase())?.[1] : undefined;
+  if (!letter) return refuse(400, "not_a_bot", "login: a devtools bot, testbot_a to testbot_d");
+  const userId = "testbot:" + letter,
+    username = "testbot_" + letter;
+  if (request.method === "DELETE")
+    return roomFetch(null, env, channel, "/dev-sprite?userId=" + encodeURIComponent(userId), { method: "DELETE" });
+  const input = parseSpriteSubmit({ label: body.label, image: body.image });
+  if (!input.ok) return refuse(400, input.error, "Send {login, label, image}");
+  const checked = validateSprite(input.value);
+  if (checked.reason) return refuse(checked.status, checked.reason, checked.error);
+  const sprite = { userId, username, displayName: username, label: checked.label, image: input.value.image };
+  return roomFetch(null, env, channel, "/dev-sprite", postJson(sprite));
 }
 async function staticCatalog(env: Env, url: URL): Promise<CatalogEntry[]> {
   const r = await env.ASSETS.fetch(new Request(url.origin + "/assets/characters.json"));
@@ -596,8 +647,9 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
       return json({ ok, ...buildInfo(env) }, ok ? 200 : 503);
     }
     if (!env.INTERNAL_SECRET || !env.AUTH_SECRET) return json({ error: "Server secrets are not configured" }, 503);
+    // The dev token is the owner only on DEV_OWNER_PATHS; elsewhere it is nobody (and reads no session cookie).
     const s = dev ? null : await session(request, env),
-      user = dev ? await devUser(env) : s?.user || null,
+      user = dev ? (DEV_OWNER_PATHS.test(path) ? await devUser(env) : null) : s?.user || null,
       owner = await isOwner(env, user);
     if (path.startsWith("/api/devtools/")) return await devtoolsRoute(request, env, path, dev);
     if (path === "/api/session")
@@ -611,6 +663,7 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
         json(await picker(request, env, url)),
       );
     if (path.startsWith("/api/sentry/")) return await sentryRoute(request, env, path, user, owner);
+    if (path.startsWith("/api/feedback/")) return await feedbackRoute(request, env, path, user, owner);
     if (path.startsWith("/api/dev/"))
       return await handleDeveloper(request, env, {
         user,
@@ -674,7 +727,11 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
     // what bodyJson, setPaused and chatAction throw; another Error has no status (a thrown null or undefined would
     // fail here, as it does on main)
     const e = error as HttpError;
-    if (!e.status) ctx?.waitUntil?.(logWorkerError(env, error, { path }));
+    if (!e.status) {
+      const logged = logWorkerError(env, error, { path });
+      if (ctx?.waitUntil) ctx.waitUntil(logged);
+      else await logged;
+    }
     return json(
       {
         error: e.status ? e.message : "Service unavailable; check owner diagnostics",
@@ -696,7 +753,8 @@ type RouteArgs = {
   state: Awaited<ReturnType<typeof channelState>>;
   user: TwitchUser | null;
   owner: boolean;
-  /** The test site's dev token sent this (it acts as the owner, for the ops in developer.ts DEV_TOKEN_ALLOWED only). */
+  /** The test site's dev token sent this. It is the owner only on DEV_OWNER_PATHS, and on /api/dev, /api/admin and
+   * /api/assets writes only for the ops in developer.ts DEV_TOKEN_ALLOWED; elsewhere it is nobody. */
   dev: boolean;
   id: string;
   bodyJson: typeof bodyJson;
@@ -745,7 +803,11 @@ const ROUTES = {
   ),
   access: async (a) => json(await a.access()),
   admin,
-  assets: (a) => handleUploads(a.request, a.env, a),
+  // Reads stay as handleUploads answers them; a dev-token write must be on DEV_TOKEN_ALLOWED (tests/upload-workerd.ts).
+  assets: (a) =>
+    a.dev && !["GET", "HEAD"].includes(a.request.method) && !devTokenAllowed(a.request.method, "assets")
+      ? Promise.resolve(devTokenRefused())
+      : handleUploads(a.request, a.env, a),
   // Pets (server/pets.ts): the public catalog and images; mods upload and delete their own.
   pets: (a) => handlePets(a.request, a),
   shop,

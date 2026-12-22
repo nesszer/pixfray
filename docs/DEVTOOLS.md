@@ -12,8 +12,16 @@ below); a check that needs real Twitch chat is typed by hand.
   (`cloudflare.config.ts`). The production Worker has no such binding, so no token can match there.
   `tests/worker.test.ts` checks both configs and the token gates below; `tests/dev-api.test.ts` covers `/api/dev/*`.
 - A request with `Authorization: Bearer <token>` acts as the owner for `/api/dev/*` and
-  `/api/admin/*`, and is the only way into `/api/devtools/<channel>/(profile|chat|live|shop|style|export)`. A wrong or short
+  `/api/admin/*`, and is the only way into `/api/devtools/<channel>/(profile|chat|live|shop|style|sprite|export)`. A wrong or short
   token gets 401; an owner session without the token gets 404 from `/api/devtools`.
+- One more route takes the token as the owner because something uses it that way (server/worker.ts
+  `DEV_OWNER_PATHS`): `/api/assets/<channel>`, where tests/upload-workerd.ts uploads 25 characters in bulk, past the
+  write limit, and deletes one. Its reads answer as they would for the owner; its writes are limited to `POST` and
+  `DELETE` (`DEV_TOKEN_ALLOWED`), and any other method gets 403 `dev_token_not_allowed`. On every other route the
+  token signs nobody in: the owner's sentry view (`/api/sentry`), viewer sprite uploads (`/api/sprite`), sprite review
+  and approval (`/api/sprites`), `/api/profile` and `/api/shop` answer it 401, and `/api/session` shows no user. Bots get their
+  profiles through `/api/devtools/<channel>/profile` instead, and their viewer sprites through
+  `/api/devtools/<channel>/sprite` (Viewer sprites for bots, below).
 - On `/api/dev/*` and `/api/admin/*` the token may do only what the scripts that send it use (server/developer.ts
   `DEV_TOKEN_ALLOWED`); everything else gets 403 `dev_token_not_allowed`, before any room or GitHub call:
 
@@ -23,6 +31,8 @@ below); a check that needs real Twitch chat is typed by hand.
   | `POST /api/admin/<channel>` `removePlayer` | scripts/devtools.ts `clean` |
   | `POST /api/admin/<channel>` `giftDollars` | scripts/devtools.ts `gift` |
   | `POST /api/dev/rollback` `target:"test"` | tests/dev-api.test.ts |
+  | `POST /api/assets/<channel>` | tests/upload-workerd.ts (bulk uploads) |
+  | `DELETE /api/assets/<channel>/<id>` | tests/upload-workerd.ts (frees a slot) |
 
   Repo reads (`code/tree`, `code/file`), `code/pr`, `restore`, `diagnostics`, config changes and every other admin
   action need the owner signed in with Twitch. `scripts/ops.ts postdeploy` uses the owner's browser session, not the
@@ -53,24 +63,26 @@ node scripts/devtools.ts seed --bots 2
 node scripts/devtools.ts duel a b
 node scripts/devtools.ts state
 node scripts/devtools.ts live on
-node scripts/devtools.ts say a "!checkin"
+node scripts/devtools.ts say a "!daily"
 node scripts/devtools.ts say a "!wallet"
 node scripts/devtools.ts say a "!pay @testbot_b 10"
 node scripts/devtools.ts gift a 300
 node scripts/devtools.ts style a 200
 node scripts/devtools.ts buy a pet fox
 node scripts/devtools.ts equip a fox
-node scripts/devtools.ts say a "!pet"
+node scripts/devtools.ts say a "!ranks"
 node scripts/devtools.ts say c "!drop" --mod
 node scripts/devtools.ts say a "!loot"
+node scripts/devtools.ts sprite a knight.png Knight
+node scripts/devtools.ts sprite a remove
 node scripts/devtools.ts clean
 ```
 
 - Chat lines always go through the test site's fake chat route (`POST /api/devtools/<channel>/chat`). `duel` and
   `say` take no `--via` flag. `say` prints the bot's reply lines.
 - `--mod` (last on the line) gives the line a mod badge, for `!drop`, `!fray on|off|debug`, `!resetpair` and `!charac`.
-- `clean` removes the bots from the arena and deletes their profiles and ranks.
-- `live on` makes `!checkin` see a live stream with a new stream id, so each `live on` is the next
+- `clean` removes the bots' viewer sprites, then the bots from the arena, and deletes their profiles and ranks.
+- `live on` makes `!daily` see a live stream with a new stream id, so each `live on` is the next
   stream for streaks (`--stream <id>` reuses one). `!pay` needs it too. `live off` answers "not live", and `live real`
   goes back to asking Twitch. Only the test Worker reads this, because only it has the token.
 - `buy <bot> <pet|hat|recolor|petcolor|accessory|trail|effect|taunt|title> <id>` (or `buy <bot> slot`)
@@ -80,11 +92,33 @@ node scripts/devtools.ts clean
   (`recolor`, `petColor`, `accessory`, `trail`, `winEffect`, `taunt`, `title`, `build`). It keeps the
   character, color and hat.
 
+## Viewer sprites for bots
+
+`sprite <bot> <file.png> [label]` gives a bot a real approved viewer sprite, so visual tests cover the viewer sprite
+path (catalog entry with `owner`, the public PNG at `/api/assets/<channel>/<id>`, the fighter wearing it) without a
+viewer upload or a mod approval, which the token can't do. It calls `POST /api/devtools/<channel>/sprite` with
+`{login, label, image}`:
+
+- Only `testbot_a` … `testbot_d` may own one (ids `testbot:a` …); any other login gets 400 `not_a_bot`, in the
+  Worker and again in the room. A real viewer never owns a seeded sprite.
+- The image gets the same checks as a viewer's send (`validateSprite`, `SPRITE_LIMITS`): a PNG at most 128 by 128 px
+  and 64 KB, a label of 1-24 characters. It is stored as a waiting row and approved by `reviewSprite`, the same step as
+  a mod's approval (`reviewed_by` is `devtools`), so it replaces the bot's earlier sprite and a bot with a saved
+  fighter wears it at once. The daily send limit and the 40-waiting cap don't apply; the 300-approved cap does: when other owners
+  already hold 300 approved sprites, the seed gets 409 `live_limit` and nothing is stored (a bot replacing its own
+  sprite is not blocked).
+- `sprite <bot> remove` (`DELETE /api/devtools/<channel>/sprite` with `{login}`) removes every sprite the bot owns,
+  as a mod's remove does: fighters wearing it go back to the default character. `clean` runs it for every bot. Its
+  body holds only `{login}`; one over 1 KB gets 413 `body_too_large`.
+- The room route behind it (`/dev-sprite`) exists only on a Worker with `DEV_TOOLS_TOKEN`, so production has neither
+  half.
+
 ## Fake chat
 
 The room reads a fake line as the PixFray bot reads chat, so every chat command answers: duels, `!wallet`,
-`!give`, `!pet`, `!checkin`, `!fray` (and `on`, `off`, `debug`), `!loot` (and its typos), `!drop`,
-`!resetpair`, `!charac`, the hidden aliases and the channel's custom commands. Each line runs once, through one path.
+`!give`, `!daily`, `!new`, `!ranks`, `!fray` (and `on`, `off`, `debug`), `!loot` (and its typos), `!drop`,
+`!resetpair`, `!charac`, the legacy hints (`!checkin`, `!changelog`, `!top`), the retired notices (`!pet`,
+`!stats`, `!look`, `!elo`) and the channel's custom commands. Each line runs once, through one path.
 
 - A room with no chat subscription gets a local one (`local-dev-…`) on its first fake line. The room never treats
   a `local-` subscription as Twitch, so it posts no results, expired challenges, reminders or automatic drops.
@@ -107,7 +141,7 @@ The room reads a fake line as the PixFray bot reads chat, so every chat command 
 bun run test:staging                          # sections 1-2 on the default channel, fake chat on a picked one
 bun run test:staging -- --chat-channel <c>    # fake chat on this channel (refused if its chat is real)
 bun run test:staging -- --no-chat             # pages, API and live socket only, no token needed
-bun run test:staging:overlay                  # one headed look at the deployed demo overlay
+bun run test:staging:overlay                  # one headless look at the deployed demo overlay
 ```
 
 - It talks to `MINI_BASE_URL`, else the test origin in `site.config.js`, and refuses production. It prints one
@@ -119,10 +153,12 @@ bun run test:staging:overlay                  # one headed look at the deployed 
   to `/api/devtools/<channel>/chat` only. It picks `--chat-channel`, else the first channel in `/api/channels` whose
   public chat is the local fake one, or off and not pending (no bot, not connected to Twitch). A 409
   `real_chat_connected` stops the section as FAIL-SAFE, and it doesn't try another channel. It seeds `testbot_a`
-  and `testbot_b`, plays `!fight` / `!accept` to a finished duel, asks `!wallet` and `!fray`, checks the live socket
-  got coalesced snapshots, then removes both bots (`removePlayer`).
+  and `testbot_b`, plays `!fight` / `!accept` to a finished duel, asks `!wallet`, `!fray`, `!new`, `!changelog`,
+  `!top` and `!elo` (no hint on `!new`, the legacy hints and the retired notice), checks the live socket got
+  coalesced snapshots, then removes both bots (`removePlayer`). A request that hits the zone's edge rate limit
+  (HTML 403/429, docs/CONTRACTS.md §2) waits its `Retry-After` and retries, up to twice.
 - If the room refuses mid-seed, the cleanup still removes every test bot whose profile was saved.
-- The overlay check opens `/overlay.html?demo=1` (fake chatters, no Twitch connection) in headed Chrome and blocks
+- The overlay check opens `/overlay.html?demo=1` (fake chatters, no Twitch connection) in headless Chrome and blocks
   every request and WebSocket to Twitch (the IRC socket included), failing if the page tries one.
 
 ## Owner checks on the deployed sites

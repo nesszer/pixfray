@@ -1,13 +1,15 @@
 # Static responses only; /api/* and /auth/* set their own headers in server/worker.ts.
-# The Content-Security-Policy lines repeat server/security.ts (PAGE_CSP, START_CSP, OVERLAY_CSP); tests/security.test.ts checks they match.
+# The Content-Security-Policy lines repeat server/security.ts (PAGE_CSP, START_CSP, OVERLAY_CSP, WORKER_CSP); tests/security.test.ts checks they match.
 /*
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   Strict-Transport-Security: max-age=31536000; includeSubDomains
 
-# Vite's bundles have a content hash in the name (vite.config.ts assetsDir), so a new build gets new URLs.
+# Vite's bundles have a content hash in the name (vite.config.ts assetsDir), so a new build gets new URLs. The
+# policy is server/security.ts WORKER_CSP: the sprite workers live here, and a worker takes its policy from its script.
 /assets/build/*
   Cache-Control: public, max-age=31536000, immutable
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' blob: https://storage.googleapis.com; object-src 'none'; base-uri 'self'
 
 # The character sprite sheets keep their names across builds, so they get a day (and a week served stale while the
 # browser or edge checks again). :name matches one path segment, so this never matches /assets/build/ (two rules that

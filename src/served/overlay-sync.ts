@@ -2,6 +2,7 @@
 import { connectChat } from "./chat.ts";
 import type { ChatMessage, ModerationEvent } from "./chat.ts";
 import { createArenaClient } from "./arena-client.ts";
+import { CHAT_BOTS } from "./chat-bots.ts";
 import {
   clipName,
   effectiveCap,
@@ -13,12 +14,13 @@ import {
 } from "./text.ts";
 import { COSMETIC_FIELDS, isObject, LOOK_STRINGS, parseLook, warnOnce } from "./parse.ts";
 import type { ArenaProfile, ArenaSnapshot, LooksMessage } from "./parse.ts";
+import { OVERLAY_SWITCHES, switchOn } from "./switches.ts";
+import { clearBubble, hideBubbles } from "./overlay-bubbles.ts";
 import {
   ANNOUNCE,
   arena,
   arenaDemo,
   arenaEnabled,
-  bubblesOn,
   channel,
   debug,
   demo,
@@ -36,6 +38,8 @@ import {
   spawn,
   stageCap,
   status,
+  switches,
+  switchParams,
   trimToCap,
   urlCap,
 } from "./overlay-stage.ts";
@@ -200,6 +204,9 @@ export function acceptArenaSnapshot(snapshot: ArenaSnapshot, metadata: { revisio
   arena.chat = snapshot.chat || null;
   if (snapshot.config) arena.config = snapshot.config;
   if (ANNOUNCE.includes(arena.config.announce)) arena.announce = arena.config.announce;
+  // Overlay switches: each link value settles against the channel setting, so a snapshot never fights the link (switches.ts).
+  for (const s of OVERLAY_SWITCHES) switches[s.key] = switchOn(switchParams[s.key], arena.config[s.key], s);
+  hideBubbles(switches.overlayBubbles, players.values()); // gone now, not after its 4 s
   const wanted = effectiveCap(urlCap, arena.config.maxOnStream); // the lower of the link's ?cap= and the channel setting
   if (wanted !== arena.cap) {
     arena.cap = wanted;
@@ -301,19 +308,6 @@ export function watchBuild() {
   }, 5000);
 }
 
-const CHAT_BOTS = new Set([
-  "streamelements",
-  "nightbot",
-  "moobot",
-  "fossabot",
-  "streamlabs",
-  "wizebot",
-  "sery_bot",
-  "soundalerts",
-  "kofistreambot",
-  "botrixoficial",
-  "pixfray",
-]); // same list as server/channel.ts
 export function onMessage(message: { [K in keyof ChatMessage]?: ChatMessage[K] | undefined }) {
   const username = loginOf(message.username || message.userId);
   if (!username || CHAT_BOTS.has(username)) return;
@@ -339,7 +333,7 @@ export function onMessage(message: { [K in keyof ChatMessage]?: ChatMessage[K] |
   const ranked = Boolean(p.arenaProfile?.registered);
   p.lastSeen = now;
   p.messageId = message.id || "";
-  p.text = bubblesOn ? truncateText(message.text || "", 72) : "";
+  p.text = switches.overlayBubbles ? truncateText(message.text || "", 72) : "";
   p.bubbleUntil = now + 4000;
   const command = parseCommand(message.text || "");
   if (command?.type === "jump") {
@@ -367,11 +361,7 @@ function onModeration(event: ModerationEvent) {
   if (event.type === "clear") {
     for (const [key, p] of players) if (!p.fromArena) players.delete(key);
   } else if (event.type === "delete") {
-    for (const p of players.values())
-      if (p.messageId === event.messageId) {
-        p.text = "";
-        p.bubbleUntil = 0;
-      }
+    for (const p of players.values()) if (p.messageId === event.messageId) clearBubble(p);
   } else {
     for (const [key, p] of players)
       if (

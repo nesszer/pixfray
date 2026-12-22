@@ -15,6 +15,228 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.27.1 - 2026-12-22
+
+Format, lint and type checks now run on Bun 1.5.0's built-in tools, which are faster and use less memory. Tests, the
+build, deploy and the other scripts stay on Node.
+
+- `package.json`: `bun fmt`, `bun lint`, `bun check`; `packageManager` pins `bun@1.5.0`; `oxfmt`, `oxlint` and
+  `oxlint-tsgolint` removed.
+- `.github/workflows`, `scripts/check-box.ts`: use the same Bun version.
+- `tests/toolchain.test.ts`: fails when a pin drifts or an old tool comes back.
+
+`!feedback` messages are easier to read in Discord.
+
+- `server/discord.ts`: the viewer's words are the biggest thing on the card, with who and where above and small links below.
+
+## 0.27.0 - 2026-12-22
+
+`bun run check:box` runs the full check on a cloud box, so several checkouts can check at once without slowing the Mac.
+
+- `scripts/check-box.ts`: runs `bun run check` through `box run`, or on this machine when the check never started on a box.
+
+- `!feedback <text>` (alias `!suggest`) sends the site owner feedback from any channel's chat; rows are read at GET /api/feedback/<channel>.
+
+Browser tests take turns on a machine. Several checkouts testing at once shared one graphics card with the screen and
+made the owner's Mac lag.
+
+- `tests/chrome.ts`: `launchChrome()` waits until no other browser test on the machine has Chrome open.
+- `tests/ui.ts`: opens 2 pages at once instead of 4; `UI_JOBS` still changes it.
+
+## 0.26.0 - 2026-12-22
+
+A refused `!fight` now waits in line and the challenge goes out by itself when the arena is ready.
+
+- `server/game.ts`: the fight line, joining, leaving and turns.
+- `server/channel.ts`, `server/room-bot.ts`: the alarm opens a turn after the result lines and posts the call line.
+
+## 0.25.1 - 2026-12-22
+
+Recolored fighters no longer turn invisible on stream after the browser's graphics process restarts.
+
+- `src/served/pixels.ts`, `src/served/pets.ts`: the cached copies of recolored fighters and of pets stay in main memory. On the graphics card they went blank with a restart and the overlay kept drawing the blank copy until it was reloaded.
+- `tests/overlay-gpu-restart.ts`: crashes the graphics process of a test Chrome and checks every cached copy still has pixels.
+
+## 0.25.0 - 2026-12-22
+
+A challenge now waits 60 s for an answer by default, up from 30 s.
+
+- `server/model.ts`: `challengeTimeoutMs` defaults to 60000.
+- `server/game.ts` `normalizeGameState`: a channel still at 30 s moves to 60 s once (`challengeTimeoutSchema` 2). Any
+  other value stays, and a mod can set 30 s again afterwards.
+
+## 0.24.0 - 2026-12-22
+
+Fixes from the agent-safety audit: money can't go negative, and the test tooling stops misleading agents.
+
+- `server/room-economy.ts`: `!give` re-reads the receiver inside the transaction and answers `target_not_found` if they were removed during the Helix lookup, so the giver keeps the dollars.
+- `server/channel.ts`: `profiles` gets triggers that abort any write leaving `dollars` or `style_dollars` negative; the room clamps old negative rows once on start. `alarm()` runs the tick, expired challenges, results and reminder each in its own guard and logs which one failed.
+- `openLootDrop` takes a clock and opens the window when it is called; one `CHAT_BOTS` list in `server/chat-bots.ts` (the overlay keeps a copy in `src/served/chat-bots.ts`, checked equal by a test); one `MOD_BADGES` in `server/badges.ts`; EventSub dedupe uses `EVENTSUB_DEDUPE_MS`.
+- `server/worker.ts`: an unexpected error is still logged when there is no execution context.
+- Tooling: `scripts/doctor.ts` runs first in `check` and `test:unit`; `test:all` names a missing `.dev.vars`; `@cloudflare/vite-plugin` is pinned exactly.
+
+Browser tests no longer leave Chrome or its profile folders behind, and run hidden by default.
+
+- `tests/chrome.ts`: a small watcher process ends Chrome when the test process ends, even when it is killed.
+- `tests/chrome.ts`: headless unless `HEADLESS=0`.
+- `tests/chrome.ts`: `close()` removes its profile folder; each launch removes leftover ones older than a day.
+
+Viewer sprites of full-body people can walk with moving legs; a moderator approves the frames.
+
+## 0.23.0 - 2026-12-22
+
+A scored picture set for the automatic sprite cutout, so a change to it can't make cutouts worse unnoticed.
+
+- `tests/fixtures/cutout/`: 26 public-domain and CC0 pictures (busts, full-body people, animals, drawings,
+  landscapes, flat backgrounds) with truth masks from alpha cutouts, built by `scripts/cutout-set.ts`.
+- `scripts/sprite-score.ts` (`bun run score:cutout`): per-picture IoU and keep-whole decisions, the means,
+  `--sheet` contact sheet, `--write-baseline`.
+- `tests/cutout-score.test.ts`: pins the baseline (mean IoU 0.453, subject pictures 0.452, 16/26 keep-whole
+  decisions right).
+- `scripts/lib/png-io.ts`: decodes 8-bit grey and grey+alpha PNGs; `encodePngRgb` writes filtered RGB PNGs.
+
+Follow-ups to the test site's devtools sprite seed (`/api/devtools/:channel/sprite`).
+
+- `server/worker.ts`: a DELETE body over 1 KB now gets 413 `body_too_large` ("Send only {login}: the body is larger
+  than 1 KB") instead of the POST's "The sprite is larger than 64 KB".
+- `tests/channel.test.ts`: a seed at the channel's 300-approved cap is refused with 409 `live_limit` and leaves no
+  row behind.
+
+Viewers can tap the subject of their picture to cut out their fighter sprite on the fighter page.
+
+- `src/sprite-maker.ts`, `src/tap-worker.ts`: the source picture is shown on a canvas once loaded; a tap (or
+  **Pick the subject** for the picture's center) marks the point and a module Web Worker runs MediaPipe's Interactive
+  Segmenter (MagicTouch) on the GPU when available, else the CPU, returning a per-pixel confidence mask. A second tap
+  replaces the first; **Clear tap**, a new file, unticking **Remove the background**, or an AI redraw goes back to
+  the automatic cutout. A failed load shows "The tap tool could not load. Your picture uses the automatic cutout."
+  and keeps the automatic cutout.
+- `src/spritify.ts`, `src/sprite-worker.ts`: `removeBackground(img, tap?)` / `spritify({tap})` cut with the raw
+  model mask (`TAP_CUT` 0.5), the variant that scored higher (subject mean IoU 0.934 against 0.922 fused); the fused
+  hint path in `src/autosprite.ts` is removed as dead code.
+- `src/tap-files.ts`, `vite.config.ts`: `@mediapipe/tasks-vision` 0.10.35 is pinned; the tap worker is its own
+  chunk and the wasm files are copied from node_modules into `/assets/build/mediapipe-0.10.35/` at build time (not
+  checked in). Nothing is requested until the first tap; the 6.2 MB model comes from storage.googleapis.com and is
+  checked by size and SHA-256.
+- `server/security.ts`, `public/_headers`: `WORKER_CSP` on `/assets/build/*` allows `'wasm-unsafe-eval'` and
+  `https://storage.googleapis.com` for the tap worker; pages keep `PAGE_CSP` without either.
+- `scripts/sprite-score-tap.ts`, `tests/fixtures/cutout/tap-scores.json`: scores only the raw mask that ships, and
+  records `ships: {mask:"raw", cut:0.5}`.
+- `tests/spritify.test.ts`, `tests/security.test.ts`, `tests/cutout-score.test.ts`, `tests/ui.ts`,
+  `tests/csp-helper.ts`: unit and browser coverage (no tap-tool request before the first tap, tap changes the sprite
+  and loads wasm, clear returns to automatic, failed model falls back with the message, long tasks <= 200 ms).
+- Docs: `docs/STREAMER_SETUP.md`, `docs/PAGES.md`, `docs/CONTRACTS.md`, `docs/ASSET_LICENSES.md`,
+  `docs/DEVELOPMENT.md`.
+
+## 0.22.0 - 2026-12-21
+
+The bot's command names match what the site advertises, with old names kept as hints or retirement notices.
+
+- `server/replies.ts`, `server/room-bot.ts`: `!new` replaces `!changelog` (legacy hint "!changelog is now !new. "); `!top` moves to the legacy hints ("Use !ranks instead of !top. ") and still runs `!ranks` once.
+- `!pet`, `!stats`, `!look` and `!elo` are retired: they answer one notice line ("!elo is retired. Use !ranks for the leaderboard.", "!<word> is retired. See your fighter on <link>") with no old output, with or without a target. Pets, boosts, Elo, upgrades and the fighter page are unchanged.
+- Legacy words keep their existing custom-command precedence and stay reserved; retired names stay free, and existing custom rows with those names still win. Retired notices share the ordinary reply cap and obey bot-off and subscription checks.
+- `server/room-routes.ts`: fake chat drops the `!pet` quick path and gives the same hints and notices.
+- `!daily` replaces `!checkin` in chat and current setup instructions. Rewards still count once per live stream, not per calendar day; points, streaks and offline test mode are unchanged.
+- `!checkin` executes the same action once and prefixes the normal reply with "!checkin is now !daily."; links stay last.
+- Existing saved custom `!checkin` commands keep precedence. Both daily words are reserved against new custom commands.
+- Test-site fake chat accepts both daily words and keeps the reward JSON fields.
+- Help, reminders, pages and docs advertise only current commands.
+
+## 0.21.1 - 2026-12-21
+
+The test site's dev token no longer acts as the owner on `/api/sentry/*`: nothing sends it there, so it now gets
+401 like any signed-out caller. On `/api/assets/*` its writes go through `DEV_TOKEN_ALLOWED` like `/api/dev` and
+`/api/admin`: `POST` and `DELETE` (the bulk uploads in tests/upload-workerd.ts) still work, any other method gets
+403 `dev_token_not_allowed`, and reads are unchanged.
+
+The test site can give a devtools bot a real approved viewer sprite, so visual tests cover the viewer sprite path now
+that the dev token can't upload or approve one on `/api/sprite` and `/api/sprites`.
+
+- `server/worker.ts`: `POST /api/devtools/:channel/sprite` `{login, label, image}` and `DELETE` `{login}`, dev token
+  only, for `testbot_a` to `testbot_d` only.
+- `server/sprites.ts`: `seedDevSprite` checks the PNG as a viewer's send (`validateSprite`) and approves it with
+  `reviewSprite`; `removeDevSprites` removes a bot's sprites as a mod's remove does.
+- `server/room-routes.ts`: the room's `/dev-sprite` routes, which exist only with `DEV_TOOLS_TOKEN`.
+- `scripts/devtools.ts`: `sprite <bot> <file.png> [label]`, `sprite <bot> remove`; `clean` removes the bots' sprites.
+- `tests/channel.test.ts`, `tests/worker.test.ts`: a valid seed, bad PNGs and non-bots refused, refused without the
+  token and off the test site, removal.
+- `docs/DEVTOOLS.md`, `docs/CONTRACTS.md`: the route and the command.
+
+The nesszer org's CodeRabbit subscription is cancelled, so a fresh reviewer agent (one that didn't write the change)
+now reviews each pull request alongside CI. Findings still get fixed or answered before squash-merge.
+
+- `AGENTS.md`, `docs/DEVELOPMENT.md`: the PR review step names the reviewer agent instead of CodeRabbit.
+- `.coderabbit.yaml`: kept, marked unused.
+
+The admin-page browser test expects six rule groups on the Rules tab: the Overlay group (the overlay switches, added
+in 0.19.0) always shows.
+
+- `tests/ui.ts`: the visible group count is 6.
+
+## 0.21.0 - 2026-12-20
+
+The test site's dev token no longer acts as the owner on every route. It is the owner only on `/api/dev/*`,
+`/api/admin/*`, `/api/sentry/*` and `/api/assets/*`; elsewhere it signs nobody in, so it can't upload or approve a
+viewer sprite, save a profile or buy.
+
+- `server/worker.ts`: `DEV_OWNER_PATHS` limits where the token's owner identity applies.
+- `tests/worker.test.ts`: the token gets 401 on `/api/sprite`, `/api/sprites`, `/api/profile` and `/api/shop`, and
+  still works on `/api/admin` and `/api/dev`.
+- `docs/DEVTOOLS.md`, `docs/CONTRACTS.md`: the routes the token reaches.
+
+`bun run test:all` passes on macOS again and leaves no dev server behind.
+
+- `tests/smoke.ts`: the demo overlay at 1920 px and size 64 shows `8/40`, the stage-width cap (1920 / (0.75 × 64)),
+  not the link's `cap=50`.
+- `tests/e2e-local.ts`: a command's outcome is read from the owner's `/api/admin` (never cached) instead of
+  `/api/state`, which the colo keeps 2 s (local `cf dev` too), so a read right after the webhook could be the copy from
+  before it and report `no_effect` or a missing `challenge_created`.
+- `scripts/test-all.ts`: outside Windows the dev server runs in its own process group and the whole group is ended
+  (before, only the shell was, so `cf dev` and its workerd kept port 5199); Ctrl-C and SIGTERM end it too.
+
+Single-frame sprites (every approved viewer sprite) now move on stream instead of standing still: a walk bob and
+squash, an idle breath, a lean and white flash on a strike, a tilt back on a hit, and afterimages behind a heavy
+strike when `fx` is on. The overlay computes each pose from its own clock; nothing new is stored, fetched or run on
+the Worker.
+
+- `src/served/overlay-motion.ts`: `singlePose`, a pure pose for single-frame sprites on whole pixels and whole
+  degrees, and the fixed `FLASH_FILTER` set so the tinted-frame cache stays bounded.
+- `src/served/overlay-draw.ts`: `drawFighter` draws single-frame sprites with the pose and the afterimages;
+  multi-frame characters draw as before.
+
+## 0.20.0 - 2026-12-20
+
+Two more overlay switches beside chat bubbles, so a streamer turns hit effects and duel sounds on the website instead
+of in the OBS link: **Hit effects** (`fx=off`) and **Duel sounds** (`sound=1`), both on the "Add the overlay to OBS"
+step of the Stream setup tab and on the Rules tab. Open overlays follow them from their next snapshot, with no new
+link. Duel sounds is the first opt-in switch: a link that already has `sound=1` keeps its sounds even after the switch
+is turned off, and turning the switch on plays them for a link that never mentioned sound.
+
+- `src/served/switches.ts`: `overlayFx` and `overlaySound` entries, and each entry now carries its own `defaultOn`
+  plus the link value that settles it, so `switchOn` covers both directions (either source off hides bubbles and
+  effects; either source on plays sounds). `settingOn` is how a mod page reads an unset switch, so both tabs show the
+  same state the overlay renders.
+- `overlayFx` (default true) and `overlaySound` (default false) channel settings in `server/model.ts` and
+  `server/game.ts`.
+- `src/served/overlay-stage.ts`: the link's `fx` and `sound` values join the `switches` record instead of their own
+  constants; `src/served/overlay-fx.ts` and `overlay.ts` read `switches.overlayFx` and `switches.overlaySound`, so
+  turning effects off stops drawing new glows, sparks, shakes and push-ins and turning sounds off starts no new blip.
+
+## 0.19.0 - 2026-12-20
+
+Overlay switches: overlay features a streamer turns on or off on the website instead of in the OBS link, so the link
+stays short. The first one is chat bubbles (chat messages and win taunts over fighters), until now only `bubbles=0`
+in the link. The switch sits in the "Add the overlay to OBS" step of the Stream setup tab, and mods get the same
+setting on the Rules tab. Open overlays follow it from their next snapshot, with no new link; an existing link with
+`bubbles=0` keeps bubbles hidden.
+
+- `src/served/switches.ts`: `OVERLAY_SWITCHES`, the one list the overlay, both mod-page tabs and the page parsers
+  (`src/parse.ts`, `src/served/parse.ts`) read, and `switchOn` (either the link or the channel setting off wins).
+  A new switch is one entry there plus its `DEFAULT_CONFIG` and `CONFIG_CHECKS` lines (typecheck fails if either is
+  missing or extra); then the code that acts on it, its row in `docs/CONTRACTS.md` §7 and its line in `tests/ui.ts`.
+- `overlayBubbles` channel setting (default true) in `server/model.ts` and `server/game.ts`.
+- `src/served/overlay-stage.ts`, `overlay-sync.ts`, `overlay-duels.ts`: a live `switches` value updated from each
+  snapshot; turning bubbles off clears any bubble already showing (`src/served/overlay-bubbles.ts`).
+
 ## 0.18.15 - 2026-12-18
 
 Overlay: on a stage full at its cap, a walker no longer stands stuck for seconds between two neighbours. A walker

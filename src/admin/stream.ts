@@ -274,7 +274,7 @@ setInterval(() => {
     load();
 }, 10000);
 
-// ---------- check-in test mode: !checkin answers while offline for 15 minutes, saving nothing ----------
+// ---------- check-in test mode: !daily answers while offline for 15 minutes, saving nothing ----------
 const testOn = () => {
   const t = admin().checkinTest;
   return t && t.until > Date.now() ? t : null;
@@ -283,10 +283,10 @@ export function renderCheckinTest() {
   $("#checkin-test").hidden = !admin().checkinTestAllowed;
   const t = testOn(),
     until = t && new Date(t.until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  $("#checkin-test-title").textContent = t ? "!checkin test mode is on" : "Test !checkin while offline";
+  $("#checkin-test-title").textContent = t ? "!daily test mode is on" : "Test !daily while offline";
   $("#checkin-test-text").replaceChildren(
     t ? `Until ${until}${t.by ? ` (turned on by ${t.by})` : ""}, ` : "For 15 minutes, ",
-    h("code", {}, "!checkin"),
+    h("code", {}, "!daily"),
     t
       ? " answers while the stream is offline with a reply that starts [Test, not saved]. Nothing is saved: no points, no streak. While the stream is live, check-ins count as usual."
       : " answers while the stream is offline and shows what a viewer would get. Nothing is saved: no points, no streak.",
@@ -300,5 +300,5 @@ on("#checkin-test-toggle", async (b) => {
   if (!r.ok) return setStatus(status, "Couldn't change it: " + errorText(r) + ".", "error");
   admin().checkinTest = r.data.checkinTest;
   renderCheckinTest();
-  setStatus(status, value ? "Test mode is on. Type !checkin in chat to try it." : "Test mode is off.", "ok");
+  setStatus(status, value ? "Test mode is on. Type !daily in chat to try it." : "Test mode is off.", "ok");
 });

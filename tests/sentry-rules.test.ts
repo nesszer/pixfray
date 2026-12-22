@@ -3,6 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { sentryFeatures, sentryRules } from "../server/sentry-rules.ts";
+import { MOD_BADGES } from "../server/badges.ts";
 import type { SentryLevel, SentryRuleInput, SentryRuleName } from "../server/sentry-rules.ts";
 
 /** A raw channel.chat.message event with the given text, fragments and badge sets. */
@@ -57,6 +58,10 @@ test("emotes and mentions count fragments by type", () => {
   assert.equal(f.emotes, 2);
   assert.equal(f.mentions, 1);
   assert.equal(sentryFeatures(ev("plain")).emotes, 0);
+});
+
+test("badge: every MOD_BADGES set is mod, lead_moderator included", () => {
+  for (const set of MOD_BADGES) assert.equal(sentryFeatures(ev("x", [], [set])).badge, "mod", set);
 });
 
 test("badge: broadcaster, moderator and lead_moderator are mod; vip above sub; subscriber and founder are sub", () => {
