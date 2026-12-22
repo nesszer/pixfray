@@ -573,7 +573,7 @@ Viewer sprites (server/sprites.ts):
   Walk ("Add a walk" on the fighter page, unchecked by default and not remembered): a walk is built and sent only
   while a tap cutout is active and **Remove the background** is on. Ticked without a tap, no pose worker or model is
   requested and Send sends the still only; once a tap cutout is ready the page loads MediaPipe's pose model from
-  storage.googleapis.com (about 9 MB on top of the tap tool's 9 MB, in its own module Web Worker), poses the source
+  storage.googleapis.com (5.8 MB; the wasm runtime is the tap tool's, already cached; in its own module Web Worker), poses the source
   and the cut-out image, and builds a 4-frame walk sheet in the sprite worker. Clear tap, a new picture, unticking
   **Remove the background** or an AI redraw drops the walk and shows the tap line again; Send is off while the walk is
   built. The still sent is the walk's still (as previewed) and the sheet is `walk` in the POST body. A refused build
