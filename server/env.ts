@@ -12,6 +12,7 @@ export type Env = {
   WRITE_LIMIT?: RateLimit; // Workers rate limiter for writes (server/ratelimit.ts writeLimit); not on a local server
   TURNSTILE_SITE_KEY?: string; // public Turnstile key from site.config.js turnstile (server/turnstile.ts)
   TURNSTILE_SECRET?: string; // optional Worker secret: the Turnstile secret key; sign-up checks only with both
+  ERROR_DSN?: string; // public Sentry DSN from site.config.js errors (server/error-report.ts); not on a local server
   AUTH_SECRET: string;
   INTERNAL_SECRET: string;
   TWITCH_CLIENT_ID: string;

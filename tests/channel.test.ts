@@ -22,6 +22,7 @@ import { MAX_DOLLARS } from "../server/room-shared.ts";
 import { BOT_WORDS } from "../server/replies.ts";
 import { openLootDrop } from "../server/room-bot.ts";
 import { SPRITE_LIMITS } from "../server/sprites.ts";
+import { readSteps } from "../server/setup-steps.ts";
 
 shortWaits();
 const SECRET = "test-only-internal-secret-0123456789";
@@ -690,6 +691,19 @@ test("catalog, assets and dev routes answer inside the room; uploads validate", 
   assert.deepEqual(diag.chatStatus, { ...idle, lastNotificationAt: 0, lastRevocationReason: "", checkedAt: 0 });
   logRoomError(r, new Error("boom"), { path: "/x" });
   assert.equal((await r.logs())[0].message, "boom");
+});
+
+test("an alarm that fails outside its guarded steps is logged, and still thrown so the runtime retries it", async (t) => {
+  const r = room();
+  await r.call("/state");
+  const read = t.mock.method(r, "readStoredState", () => {
+    throw new Error("storage gone");
+  });
+  await assert.rejects(r.alarm(), /storage gone/);
+  read.mock.restore();
+  const [row] = await r.logs();
+  assert.equal(row.message, "storage gone");
+  assert.equal(JSON.stringify(row).includes("alarm:uncaught"), true);
 });
 
 test("AuthStore consume returns a value exactly once", async () => {
@@ -1612,6 +1626,7 @@ test("overlay sockets opened with role=overlay are counted for the admin setup c
   const overlayTags = r.ctx.sockets.map((s) => s.tags.includes("overlay"));
   assert.deepEqual(overlayTags, [true, false]);
   assert.equal((await r.adminView()).overlays, 1);
+  assert.ok(readSteps(r).firstOverlayAt > 0, "the owner page's sign-up steps see that an overlay connected");
 });
 
 test("profiles save upgrades and hats within the points and unlocks the saved wins allow", async () => {

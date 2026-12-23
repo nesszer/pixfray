@@ -15,6 +15,101 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.27.5 - 2026-12-23
+
+A local server (`bun run dev`) no longer starts with the live chat bot's settings.
+
+- `cloudflare.config.ts`: `cf dev` is told by its mode, not by a "dev" argument the config never saw. The chat bot,
+  sentry mode, loot drops, Workers AI and the other cloud bindings are off there. A build or deploy with
+  `--mode development` now fails instead of dropping them.
+
+The owner page shows how far new sign-ups get: sign-up page opened, signed in with Twitch, channel turned on, overlay
+connected, first duel finished.
+
+- `server/setup-steps.ts`: page opens and new sign-ins are anonymous totals per day, kept 31 days; each room keeps the
+  time of its first overlay and its first finished duel. Counting starts with this release.
+- New `GET /api/dev/signups`; `GET /api/dev/progress` also answers `firstOverlayAt` and `firstDuelAt`.
+
+## 0.27.4 - 2026-12-23
+
+Unexpected server errors reach Sentry, so they are seen without reading the logs.
+
+- `server/error-report.ts`: sends the scrubbed message, stack and path through `@sentry/core`, at most once per 10
+  minutes for the same error on the same path and 20 an hour per isolate. `logRoomError` and `logWorkerError` call it.
+- `server/channel.ts`: an alarm error outside the guarded steps is now logged before it is thrown on.
+- `site.config.js`: `errors` holds the public DSN per environment (`ERROR_DSN`); a local server sends nothing.
+- `privacy/index.html`: says what an error report contains.
+
+The Sentry CLI targets the right project when run from this repo.
+
+- `.sentryclirc`: default org `nesszer`, project `pixfray`; no token.
+- `docs/DEVELOPMENT.md`: how to sign in.
+
+## 0.27.3 - 2026-12-23
+
+A redelivered `!sentry` no longer runs twice. A late copy of `!sentry off` could undo a newer `!sentry on`, and every copy
+sent another Discord notice.
+
+- `server/worker.ts`, `server/room-routes.ts`: the room claims the chat message id (`sentry:<id>` in `eventsub_seen`)
+  before `POST /sentry/settings` changes anything, and a repeat gets no Discord answer. A change that
+  fails to save gives the id back. This covers the status and usage
+  answers too. The id travels in the query, so a room still on the previous version keeps taking the command during a
+  gradual rollout.
+- `server/eventsub.ts`: `SentryCommand` carries the chat message's id and Twitch timestamp.
+
+## 0.27.2 - 2026-12-22
+
+A late Twitch retry that keeps its timestamp can no longer run a room command twice, and a rollout says out loud when
+it cut another session's deploy out of traffic. `!sentry` runs in the Worker before the room's dedupe, so a retry can
+still repeat it, as before. Both came from a model check of the dedupe windows and the rollout guard.
+
+- `server/dedupe.ts`: a message id is now remembered from the message's own Twitch timestamp, the number
+  `server/eventsub.ts` checked, instead of from when the room received it, and the window is
+  `EVENTSUB_DEDUPE_MS` = `EVENTSUB_MAX_AGE_MS` + `EVENTSUB_CLOCK_MARGIN_MS` (11 minutes) with a stated one-minute margin
+  for the room's clock and hop. Both limits are exported so `server/eventsub.ts` reads them instead of its own numbers.
+  An id used to be forgotten 10 minutes after the first delivery, while a redelivery can legally arrive later than that,
+  so a late retry replayed the command. The takeover and the sweep now forget an id only strictly past the window, so
+  they never disagree with each other about a row on the boundary; the window ends a margin after the Worker's, not on
+  the same millisecond, and it assumes a retry keeps the original timestamp. A retry stamped fresh is covered by the
+  game's own `appliedMessageIds` list, which guards only the reducer commands (`!fight`, `!accept`, `!decline`,
+  `!rematch`) - `!fray`, `!give` and `!pay` run through `QUICK_COMMANDS` and stay exposed to one
+  (`docs/CONTRACTS.md` §4 step 5).
+- `scripts/lib/rollout.ts`: `raceAfterCreate` and `restoreCommand` read the deployments list again after a split's
+  create. `workers deployments create` takes no expected-deployment precondition, so the check before it can narrow the
+  race window but not close it; a deployment that lands inside it is now named, with the command that puts it back.
+  `ourDeploymentId` works out which deployment the create made by matching the versions and message it sent, and the
+  restore line says which deployment to see still-newest in `rollout status` before running it. That after-image comes
+  from `readDeployments`, which takes the `cf` call and answers a failed read or unreadable output with nothing, so the
+  rollout reports an unverified create instead of ending on a "deployments list failed" line.
+
+## 0.27.1 - 2026-12-22
+
+Format, lint and type checks now run on Bun 1.5.0's built-in tools, which are faster and use less memory. Tests, the
+build, deploy and the other scripts stay on Node.
+
+- `package.json`: `bun fmt`, `bun lint`, `bun check`; `packageManager` pins `bun@1.5.0`; `oxfmt`, `oxlint` and
+  `oxlint-tsgolint` removed.
+- `.github/workflows`, `scripts/check-box.ts`: use the same Bun version.
+- `tests/toolchain.test.ts`: fails when a pin drifts or an old tool comes back.
+
+`!feedback` messages are easier to read in Discord.
+
+- `server/discord.ts`: the viewer's words are the biggest thing on the card, with who and where above and small links below.
+
+## 0.27.0 - 2026-12-22
+
+`bun run check:box` runs the full check on a cloud box, so several checkouts can check at once without slowing the Mac.
+
+- `scripts/check-box.ts`: runs `bun run check` through `box run`, or on this machine when the check never started on a box.
+
+- `!feedback <text>` (alias `!suggest`) sends the site owner feedback from any channel's chat; rows are read at GET /api/feedback/<channel>.
+
+Browser tests take turns on a machine. Several checkouts testing at once shared one graphics card with the screen and
+made the owner's Mac lag.
+
+- `tests/chrome.ts`: `launchChrome()` waits until no other browser test on the machine has Chrome open.
+- `tests/ui.ts`: opens 2 pages at once instead of 4; `UI_JOBS` still changes it.
+
 ## 0.26.0 - 2026-12-22
 
 A refused `!fight` now waits in line and the challenge goes out by itself when the arena is ready.

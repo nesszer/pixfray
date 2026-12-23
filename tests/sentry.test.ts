@@ -917,7 +917,13 @@ async function commandFor(text: string, chatter: { id: string; login: string }, 
     deps({ recorded, commands }),
   );
   assert.equal(res.status, 204);
-  return { commands, recorded };
+  // every command carries the chat message's id and Twitch timestamp for the room's dedupe; the tests below check the rest
+  const parsed = commands.map(({ messageId, at, ...cmd }) => {
+    assert.match(messageId, /^msg-\d+$/);
+    assert.equal(at, NOW);
+    return cmd;
+  });
+  return { commands: parsed, recorded };
 }
 const BROADCASTER = { id: "100", login: "nesszerra" };
 const OWNER = { id: OWNER_ID, login: "owner" };
@@ -1014,6 +1020,77 @@ test("sentry command through the Worker: off then on changes the room, is answer
       ["Sentry on in nesszerra", "Set by owner · PixFray Sentry"],
     ],
   );
+});
+
+test("sentry command through the Worker: a redelivery runs nothing again, even after a newer command or a room restart", async (t) => {
+  const web = webFake();
+  t.mock.method(globalThis, "fetch", web.fetch);
+  const rooms = realRooms({ DEV_TOOLS_TOKEN: DEV, SENTRY_CHANNELS: SENTRY });
+  let oldRoom = false; // 0.27.2's room reads no query, so dropping it stands in for that version
+  const workerEnv = asEnv({
+    ...SECRETS,
+    ROOMS: namespace((name, url, init) => rooms.fetch(name, oldRoom ? url.split("?")[0]! : url, init)),
+    DEV_TOOLS_TOKEN: DEV,
+    SENTRY_CHANNELS: SENTRY,
+    SENTRY_DISCORD_WEBHOOK: HOOK,
+    OWNER_TWITCH_ID: OWNER_ID,
+  });
+  const at = Date.now();
+  const deliver = async (...lines: [text: string, messageId: string][]) => {
+    const waits: Promise<unknown>[] = [];
+    const ctx = asExecutionContext({ waitUntil: (p: Promise<unknown>) => void waits.push(p) });
+    for (const [text, messageId] of lines) {
+      const event = chatEvent({
+        message: { text },
+        message_id: messageId,
+        chatter_user_id: OWNER_ID,
+        chatter_user_login: "owner",
+      });
+      // signedChat gives each delivery its own EventSub id: two subscriptions can carry one chat message
+      const res = await worker.fetch(await signedChat(event, { broadcaster_user_id: "100" }, at), workerEnv, ctx);
+      assert.equal(res.status, 204);
+    }
+    await Promise.all(waits);
+  };
+  const enabled = () => sentrySettings(rooms.room("nesszerra")).enabled;
+  await deliver(["!sentry off", "dup-1"], ["!sentry off", "dup-1"]);
+  assert.equal(enabled(), false);
+  assert.equal(web.discordCalls().length, 1, "two deliveries at once are answered once");
+  await deliver(["!sentry on", "dup-2"]);
+  await deliver(["!sentry off", "dup-1"]);
+  assert.equal(enabled(), true, "a late !sentry off doesn't undo the newer !sentry on");
+  rooms.rooms.set("nesszerra", new ChannelRoom(rooms.room("nesszerra").ctx, rooms.room("nesszerra").env));
+  await deliver(["!sentry off", "dup-1"]);
+  assert.equal(enabled(), true, "nor after the room restarted");
+  await deliver(["!sentry banana", "dup-3"], ["!sentry banana", "dup-3"]);
+  await deliver(["!sentry", "dup-4"], ["!sentry", "dup-4"]);
+  assert.equal(web.discordCalls().length, 4, "the usage and status answers go out once each");
+  await deliver(["!sentry off", "dup-5"]);
+  assert.equal(enabled(), false, "a new message still runs");
+  oldRoom = true;
+  await deliver(["!sentry on", "dup-6"]);
+  assert.equal(enabled(), true, "a room on the previous version still takes the command during a rollout");
+});
+
+test("sentry settings: a change that fails to save gives its message id back, so the retry runs", async (t) => {
+  const room = realRooms({ SENTRY_CHANNELS: SENTRY }).room("nesszerra");
+  const off = () =>
+    roomCall(room, "/sentry/settings?message=m-1&at=" + Date.now(), {
+      method: "POST",
+      body: { enabled: false, by: "owner" },
+    });
+  const { sql } = room.ctx.storage;
+  const exec = sql.exec.bind(sql);
+  const broken = t.mock.method(sql, "exec", ((query: string, ...args: SqlStorageValue[]) => {
+    if (query.startsWith("INSERT INTO sentry_settings")) throw new Error("disk full");
+    return exec(query, ...args);
+  }) as typeof sql.exec);
+  assert.equal((await off()).status, 500);
+  broken.mock.restore();
+  const retry = await off();
+  assert.equal(retry.body.duplicate, undefined);
+  assert.equal(retry.body.enabled, false);
+  assert.equal((await off()).body.duplicate, true);
 });
 
 test("sentry settings parser: enabled and level are checked, by is required, and extra keys are refused", () => {

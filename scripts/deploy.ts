@@ -34,6 +34,8 @@ import {
 import {
   changedSince,
   checkFailureHint,
+  type CfRunner,
+  deploymentsListArgs,
   describe,
   findVersionByTag,
   guardChanged,
@@ -43,18 +45,24 @@ import {
   mainVersion,
   missingSecrets,
   nextCommands,
+  ourDeploymentId,
   parseDeploymentList,
   parseRolloutArgs,
   parseRolloutVersion,
   parseVersionList,
   planDeploy,
   planRollback,
+  raceAfterCreate,
+  readDeployments,
   replacedBy,
   rollbackRefusal,
+  shown,
   splitArgs,
   splitRefusal,
   splitRoles,
+  unverifiedCreate,
   uploadArgs,
+  versionLine,
   type Deployment,
   type RolloutOpts,
   type RolloutVersion,
@@ -77,7 +85,6 @@ function cfJson(args: string[]): string {
   if (r.status !== 0) fail(`bunx cf ${args.join(" ")} failed (${r.status}):\n${r.stderr.trim()}`);
   return r.stdout;
 }
-const shown = (args: string[]) => "bunx " + args.map((a) => (/[\s"{]/.test(a) ? `'${a}'` : a)).join(" ");
 
 async function healthCommit(origin: string): Promise<string> {
   try {
@@ -194,14 +201,14 @@ async function rollout(r: RolloutOpts) {
     origin = site.origins[opts.mode],
     profile = ["--profile", opts.profile];
   const label = opts.mode === "test" ? "staging" : "production";
-  const deployments = (): Deployment[] =>
-    parseDeploymentList(cfJson([...profile, "workers", "deployments", "list", "--worker", worker, "--per-page", "10"]));
+  const deployments = (): Deployment[] => parseDeploymentList(cfJson(deploymentsListArgs(opts.profile, worker)));
+  const cfRead: CfRunner = (args) => run("bunx", ["cf", ...args]);
   const versionOf = (id: string): RolloutVersion =>
     parseRolloutVersion(cfJson([...profile, "workers", "versions", "get", id, "--worker-id", worker]));
-  const say = (v: RolloutVersion, share: number | string) =>
-    console.log(`  ${v.id} ${share}%: ${v.commit || "unknown commit"} (${v.version || "?"}), tag ${v.tag || "none"}`);
+  const say = (v: RolloutVersion, share: number | string) => console.log(versionLine(v, share, git));
   // Move traffic, or print what would move on --dry-run. `seen` is the deployment the plan came from: when the
-  // newest deployment is another one now, traffic doesn't move (changedSince).
+  // newest deployment is another one now, traffic doesn't move (changedSince), and when one moved in between the two
+  // calls, the create still took it off traffic, so the list is read again after it (raceAfterCreate).
   const split = (versions: { version_id: string; percentage: number }[], message: string, seen: Deployment) => {
     const args = splitArgs(opts.profile, worker, versions, message);
     if (opts.dryRun) {
@@ -211,8 +218,41 @@ async function rollout(r: RolloutOpts) {
     const changed = changedSince(seen.id, deployments());
     if (changed) fail(changed);
     const out = cfJson(args.slice(1));
-    const id = /"id"\s*:\s*"([^"]+)"/.exec(out)?.[1] || "?"; // the new deployment's id, when cf prints it
-    console.log(`${label} ${worker}: deployment ${id}: ${describe(versions)}`);
+    const printed = /"id"\s*:\s*"([^"]+)"/.exec(out)?.[1];
+    // The create is the one-way step, so it is reported before anything that can still fail: `step`, `promote` and
+    // `rollback` replan from the newest deployment, and a run that ends in a plain "deployments list failed" after
+    // the split landed reads as one that moved nothing - rerunning it moves traffic a second time.
+    console.log(`${label} ${worker}: deployment ${printed || "cf printed no id"}: ${describe(versions)}`);
+    // The after-image is read without cfJson's exit (readDeployments, scripts/lib/rollout.ts): its failure is a
+    // report about a create that landed, not a command that did nothing.
+    const again = () => readDeployments(cfRead, opts.profile, worker);
+    // the new deployment's id: what cf printed, else the single entry newer than `seen` carrying exactly this split
+    // under exactly this message. "?" when the list can't pick ours out - naming the newest entry would name
+    // another session's deployment as ours (ourDeploymentId). The re-read raceAfterCreate does can still name it, so
+    // `named` keeps whatever a list did pin down and the run says which entry was ours.
+    let named = "";
+    const namedOn = (list: Deployment[]) => {
+      const found = ourDeploymentId(printed, versions, message, seen.id, list);
+      if (found !== "?") named = found;
+      return found;
+    };
+    const after = again();
+    if (!after) fail(unverifiedCreate(printed, versions));
+    const id = namedOn(after);
+    if (id !== (printed || "?")) console.log(`  the deployments list names this create ${id}`);
+    // The create has no expected-deployment precondition, so the check above can shrink the race window but not close
+    // it: name what landed inside it (scripts/lib/rollout.ts, raceAfterCreate), reading the list once more and naming
+    // our entry on it before reporting the split missing.
+    const raced = raceAfterCreate(
+      seen.id,
+      id,
+      after,
+      { mode: opts.mode, profile: opts.profile, worker },
+      again,
+      namedOn,
+    );
+    if (raced) fail(raced);
+    else if (named && named !== id) console.log(`  the deployments list names this create ${named}`);
   };
   const rolesOf = (list: Deployment[]) => {
     const latest = list[0];
@@ -283,7 +323,7 @@ async function rollout(r: RolloutOpts) {
     else if (isSplit(latest)) console.log("  a split this tool didn't plan (not two versions)");
     if (r.action === "status") {
       const state = roles ? "split" : "promoted";
-      for (const line of nextCommands(opts.mode, state, roles?.next || mainOf(latest), origin)) console.log(line);
+      for (const line of nextCommands(opts.mode, state, roles?.next || mainOf(latest), origin, list)) console.log(line);
       return;
     }
     // check: the smoke test pinned to each live version, then Workers Logs errors for the new one; reads only

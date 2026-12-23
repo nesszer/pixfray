@@ -895,6 +895,34 @@ test("dev token binding: declared for the test deploy only, never for production
   assert.ok(!("DEV_TOOLS_TOKEN" in env("production")));
 });
 
+test("a local server (cf dev) gets no bot, sentry mode, loot, error reports or cloud bindings; deploys do", async () => {
+  const { default: config } = await import("../cloudflare.config.ts");
+  const env = (mode: string) => config({ mode } as Parameters<typeof config>[0]).worker.env;
+  const deployOnly = [
+    "CHAT_BOT",
+    "BOT_LOGIN",
+    "SENTRY_CHANNELS",
+    "LOOT_CHANNELS",
+    "ERROR_DSN",
+    "AI",
+    "REGISTRY",
+    "ANALYTICS",
+    "BACKUP_FLOW",
+    "WRITE_LIMIT",
+  ];
+  const bound = (mode: string) => deployOnly.filter((name) => name in env(mode));
+  assert.deepEqual(bound("production"), deployOnly);
+  assert.deepEqual(bound("test"), deployOnly);
+  assert.deepEqual(bound("development"), []);
+  process.argv.push("build");
+  try {
+    assert.throws(() => env("development"), /only for cf dev/);
+    assert.deepEqual(bound("production"), deployOnly);
+  } finally {
+    process.argv.pop();
+  }
+});
+
 test("pets: the catalog and images are public; uploads and deletes need a mod; the shop needs sign-in", async () => {
   const f = environment(),
     last = () => f.forwarded.at(-1);

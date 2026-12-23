@@ -1,7 +1,8 @@
 // Traffic planning for Worker versions, shared by the GitHub release job (scripts/release.ts, which re-exports the
-// planners) and the local gradual rollout (`node scripts/deploy.ts rollout ...`, docs/LIVE_FIX.md). Pure: no git, no
-// network, no Cloudflare. tests/dev-release.test.ts and tests/rollout.test.ts cover it.
-import { parseDeployArgs, parseVersion, type DeployOpts, type Mode } from "./deploy.ts";
+// planners) and the local gradual rollout (`node scripts/deploy.ts rollout ...`, docs/LIVE_FIX.md). Pure: it runs no
+// git, network or Cloudflare call itself; a caller hands readDeployments the command runner and versionLine the `Git`
+// function. tests/dev-release.test.ts and tests/rollout.test.ts cover it.
+import { commitFromTag, parseDeployArgs, parseVersion, type DeployOpts, type Git, type Mode } from "./deploy.ts";
 
 /** One traffic split of a deployment. */
 export type Split = { version_id: string; percentage: number };
@@ -173,6 +174,37 @@ export function parseDeploymentList(output: string): Deployment[] {
   );
 }
 
+/** A `bunx cf <args>` call that reports its exit status and stdout instead of ending the process. */
+export type CfRunner = (args: string[]) => { status: number | null; stdout: string };
+
+/** The `workers deployments list` arguments a rollout read uses, so the re-read after a create can't ask for a
+ *  different list than the check before it. */
+export const deploymentsListArgs = (profile: string, worker: string): string[] => [
+  "--profile",
+  profile,
+  "workers",
+  "deployments",
+  "list",
+  "--worker",
+  worker,
+  "--per-page",
+  "10",
+];
+
+/** The deployments list, or undefined when the call failed or its output isn't a list. The rollout re-reads the list
+ *  after a split's create, and that read is a report, not a command that did nothing: a non-zero `cf` exit or output
+ *  the parser rejects must reach the caller as a failed read (scripts/deploy.ts, raceAfterCreate), never as an exit
+ *  that swallows the create's id. */
+export function readDeployments(run: CfRunner, profile: string, worker: string): Deployment[] | undefined {
+  const r = run(deploymentsListArgs(profile, worker));
+  if (r.status !== 0) return undefined;
+  try {
+    return parseDeploymentList(r.stdout);
+  } catch {
+    return undefined;
+  }
+}
+
 /** `bunx cf workers versions list --worker-id <name>` output (a bare array, newest first) in the Version shape
  *  findVersionByTag reads. */
 export function parseVersionList(output: string): Version[] {
@@ -255,6 +287,149 @@ export function changedSince(seenId: string | undefined, now: Deployment[]): str
   );
 }
 
+/** The pieces of a `cf workers deployments create` that its message has to name. */
+export type RolloutTarget = { mode: Mode; profile: string; worker: string };
+
+/** A `bunx cf ...` argument list as one line, quoted the way the rollout prints a planned command, so it pastes into
+ *  a shell. */
+export const shown = (args: string[]): string => "bunx " + args.map((a) => (/[\s"{]/.test(a) ? `'${a}'` : a)).join(" ");
+
+/** The same traffic split, however the two lists are ordered or built. */
+const sameSplit = (a: Split[], b: Split[]): boolean => {
+  const key = (v: Split[]) =>
+    JSON.stringify(v.map((x) => [x.version_id, x.percentage]).sort((x, y) => String(x[0]).localeCompare(String(y[0]))));
+  return key(a) === key(b);
+};
+
+/** Which deployment our create made: `printed` when cf said, otherwise the one entry newer than the anchor
+ *  `seenId` that carries exactly the versions we sent under exactly the message we sent. `seenId` missing from the
+ *  list means the list can't say which side of our create an entry is on, and a tie or a miss is left as "?":
+ *  naming the newest entry would name another session's deployment as ours, and the race report built on it points
+ *  a restore command at a deployment that is live on purpose. */
+export function ourDeploymentId(
+  printed: string | undefined,
+  versions: Split[],
+  message: string,
+  seenId: string | undefined,
+  list: Deployment[],
+): string {
+  if (printed) return printed;
+  const anchor = seenId ? list.findIndex((d) => d.id === seenId) : -1;
+  if (seenId && anchor === -1) return "?";
+  const newer = anchor === -1 ? list : list.slice(0, anchor);
+  const mine = newer.filter((d) => d.message === message && sameSplit(d.versions || [], versions));
+  return mine.length === 1 ? mine[0]?.id || "?" : "?";
+}
+
+/** The command that puts the lost deployment `lost` back on traffic. One version: the wrapper's rollback, which takes
+ *  a version. A split: its exact `cf` create, since `rollout rollback --version` names one version and would drop the
+ *  other half of that split. A deployment the list describes so badly that no create can be built from it is said in
+ *  words instead: this line goes into a failure report, and a throw here would hide the rest of it. */
+export function restoreCommand(o: RolloutTarget, lost: Deployment): string {
+  const versions = lost.versions || [];
+  const only = versions.length === 1 ? versions[0]?.version_id : "";
+  if (only)
+    return `node scripts/deploy.ts rollout rollback${o.mode === "test" ? " --mode test" : ""} --profile ${o.profile} --version ${only}`;
+  try {
+    return shown(splitArgs(o.profile, o.worker, versions, `restore deployment ${lost.id || ""}`));
+  } catch {
+    // a list entry we can't build a create from (its shares don't sum to 100); say what to put back in words
+    // rather than lose the race report this line belongs to
+    return `restore it by hand: ${describe(versions) || "no versions listed"}`;
+  }
+}
+
+/** The line for a create that returned while its after-image could not be read: say the traffic move was asked for,
+ *  so the run doesn't end as a bare "deployments list failed" that reads as a command that never moved anything.
+ *  `step`, `promote` and `rollback` replan from the newest deployment, and a rerun of one of those after such a line
+ *  moves traffic a second time. */
+export function unverifiedCreate(printed: string | undefined, versions: Split[]): string {
+  return (
+    `check rollout status: the create returned ${describe(versions)}` +
+    ` as ${printed || "a deployment cf did not name"}, but the deployments list could not be read afterwards, so ` +
+    "nothing was verified about it. A traffic move that did land stays live"
+  );
+}
+
+/** Why a split that already landed has to be reported ("" when it didn't race): `read` is the deployments list
+ *  re-read after the create, `oursId` the split's own id ("?" when the caller couldn't pin it down, see
+ *  ourDeploymentId) and `seenId` the deployment it was planned from; `reload` reads the list again, used only before
+ *  reporting the split missing, and `identify` names our entry on that second list (ourDeploymentId against it) for
+ *  the case where the first list lagged so badly that nothing pinned ours down. A reload that returns nothing is
+ *  reported as a read that failed, not as a split missing from a list it never got. `changedSince` narrows the window
+ *  between the read and the write but can't close it:
+ *  the create API takes only `strategy`, `versions` and annotations, with no expected-deployment field, no ETag and no
+ *  If-Match
+ *  (https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/deployments/methods/create/),
+ *  so a deployment that lands inside the window is moved off traffic by a plan that never saw it. This names it, with
+ *  the command that puts it back, and says so when a deployment landed after ours instead (theirs is live now). */
+export function raceAfterCreate(
+  seenId: string | undefined,
+  oursId: string,
+  read: Deployment[],
+  o: RolloutTarget,
+  reload?: () => Deployment[] | undefined,
+  identify?: (again: Deployment[]) => string,
+): string {
+  // A list read the moment the create returned can still lag the create, which would report a split that did land as
+  // missing, and it can lag so far that the entry `ourDeploymentId` matches is missing too - the "?" the caller
+  // handed us is exactly that case. Ask once more, and name ourselves on that second list, before saying nothing was
+  // verified.
+  let list = read;
+  let mine = oursId;
+  let at = list.findIndex((d) => d.id === mine);
+  let unread = false;
+  if (at === -1 && reload) {
+    const again = reload();
+    if (again) {
+      // the re-read may pin an id the first list couldn't; a "?" there leaves the one we came with
+      const probe = identify?.(again) || "?";
+      const wanted = probe !== "?" ? probe : oursId;
+      const found = again.findIndex((d) => d.id === wanted);
+      if (found !== -1) {
+        list = again;
+        mine = wanted;
+        at = found;
+      }
+    } else unread = true;
+  }
+  if (at === -1)
+    return (
+      `check rollout status: this split (${mine === "?" ? "its id was not in cf's output" : mine}) ` +
+      (unread
+        ? "could not be checked: the deployments list was read again after the create and that read failed"
+        : "is not in the deployments list read after the create") +
+      ", so nothing was verified about it. A traffic move that did land stays live"
+    );
+  const anchor = seenId ? list.findIndex((d) => d.id === seenId) : -1;
+  const lost = seenId ? list.slice(at + 1, anchor === -1 ? list.length : anchor) : [];
+  const newer = list.slice(0, at);
+  if (!lost.length && !newer.length) return "";
+  const listed = (d: Deployment | undefined) =>
+    `deployment ${d?.id || "?"} ${d?.created_on || ""}: ${describe(d?.versions || [])}, "${d?.message || ""}"`;
+  const lines = [];
+  const [newest] = lost;
+  if (lost.length) {
+    lines.push(
+      `this split (${describe(list[at]?.versions || [])}) moved traffic off ` +
+        `${lost.length === 1 ? "a deployment" : `${lost.length} deployments`} that landed between the plan and the create:`,
+      ...lost.map((d) => `  ${listed(d)}`),
+    );
+    if (newest)
+      lines.push(
+        `  once rollout status shows ${mine} is still the newest, this puts ${newest.id || "?"} back: ` +
+          `${restoreCommand(o, newest)}`,
+      );
+  }
+  if (newer.length)
+    lines.push(
+      `${newer.length === 1 ? "a deployment landed" : `${newer.length} deployments landed`} after this split, so that one serves traffic now:`,
+      ...newer.map((d) => `  ${listed(d)}`),
+    );
+  lines.push("run rollout status, check HEAD against the commit it names, then move traffic again");
+  return lines.join("\n");
+}
+
 /** Why `rollout start` must not plan from the list it just read ("" when it may): the newest deployment is no longer
  *  `guardId`, the one the deploy guard checked live commits against. Between the guard's read and this one another
  *  session can deploy; planning from that deploy would split it with a version whose commit the guard never compared
@@ -269,17 +444,24 @@ export function guardChanged(guardId: string | undefined, now: Deployment[]): st
   );
 }
 
-/** The command `rollout check` suggests when a check fails: a bare rollback when rollbackRefusal lets it run (a
- *  split, or right after a promote). After a full deploy, another session's change or an earlier rollback a bare
- *  rollback refuses, so it names the one that runs there: `--version` with the version a bare rollback would pick,
- *  or `--force`. */
+/** The rollback command that runs now: bare when rollbackRefusal lets it (a split, or right after a promote) and the
+ *  list still names an earlier version, else `--version` with the version a bare rollback would pick (`<uuid>` when
+ *  there is none). */
+export function rollbackCommand(mode: Mode, deployments: Deployment[] | undefined): string {
+  const cmd = `node scripts/deploy.ts rollout rollback${mode === "test" ? " --mode test" : ""}`;
+  const { target } = planRollback(deployments);
+  if (target && !rollbackRefusal(deployments, "", false)) return cmd;
+  return `${cmd} --version ${target || "<uuid>"}`;
+}
+
+/** The command `rollout check` suggests when a check fails: rollbackCommand, and after a full deploy, another
+ *  session's change or an earlier rollback (where a bare rollback refuses) also the `--force` form. */
 export function checkFailureHint(mode: Mode, deployments: Deployment[] | undefined): string {
   const cmd = `node scripts/deploy.ts rollout rollback${mode === "test" ? " --mode test" : ""}`;
-  if (!rollbackRefusal(deployments, "", false)) return `roll back with ${cmd}`;
-  const target = planRollback(deployments).target;
+  if (!rollbackRefusal(deployments, "", false)) return `roll back with ${rollbackCommand(mode, deployments)}`;
   return (
     "the serving version didn't come from a rollout promote, so a bare rollback refuses; read rollout status, then " +
-    `roll back with ${cmd} --version ${target || "<uuid>"} (or ${cmd} --force)`
+    `roll back with ${rollbackCommand(mode, deployments)} (or ${cmd} --force)`
   );
 }
 
@@ -395,24 +577,35 @@ export function splitArgs(profile: string, worker: string, versions: Split[], me
 export const describe = (versions: Split[]): string =>
   versions.map((v) => `${v.version_id} ${v.percentage}%`).join(", ");
 
-/** The commands to run next, printed after each step. */
+/** One version's line in `rollout status`, `check` and `rollback`. A version without a BUILD_COMMIT binding (deployed
+ *  before it existed) shows the commit its `main-`/`branch-` tag names, through the deploy guard's lookup. */
+export function versionLine(v: RolloutVersion, share: number | string, git: Git): string {
+  const fromTag = v.commit ? "" : commitFromTag(v.tag, git);
+  const commit = v.commit || (fromTag ? `${fromTag} (from tag)` : "unknown commit");
+  return `  ${v.id} ${share}%: ${commit} (${v.version || "?"}), tag ${v.tag || "none"}`;
+}
+
+/** The commands to run next, printed after each step. `deployments` (the list `rollout status` read) makes the undo
+ *  line rollbackCommand's, so it never names a bare rollback that refuses; without it (right after start, step
+ *  or promote) the line is the bare rollback. The rolled-back state prints no undo line. */
 export function nextCommands(
   mode: Mode,
   state: "split" | "promoted" | "rolled-back",
   next: string,
   origin: string,
+  deployments?: Deployment[],
 ): string[] {
   const m = mode === "test" ? " --mode test" : "";
   const base = mode === "test" ? `MINI_BASE_URL=${origin} ` : "";
+  const undo = deployments ? rollbackCommand(mode, deployments) : `node scripts/deploy.ts rollout rollback${m}`;
   if (state === "split")
     return [
       `check:    node scripts/deploy.ts rollout check${m}`,
       `  or:     ${base}bun run test:prod -- --version-id ${next}   and   node scripts/logs.ts${m} --version ${next} --errors --hours 1`,
       `raise:    node scripts/deploy.ts rollout step${m} --percent 50`,
       `promote:  node scripts/deploy.ts rollout promote${m}`,
-      `undo:     node scripts/deploy.ts rollout rollback${m}`,
+      `undo:     ${undo}`,
     ];
-  if (state === "promoted")
-    return [`check:    ${base}bun run test:prod`, `undo:     node scripts/deploy.ts rollout rollback${m}`];
+  if (state === "promoted") return [`check:    ${base}bun run test:prod`, `undo:     ${undo}`];
   return [`check:    ${base}bun run test:prod -- --no-expect`, `again:    node scripts/deploy.ts rollout start${m}`];
 }

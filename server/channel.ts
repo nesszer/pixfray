@@ -11,6 +11,7 @@ import {
 import { ensureUploadSchema } from "./uploads.ts";
 import { ensureRankLogSchema } from "./ranklog.ts";
 import { ensureDeveloperSchema, logRoomError, logRoomEvent } from "./developer.ts";
+import { ensureSetupSchema, markStep } from "./setup-steps.ts";
 import { count, ensureTrackerSchema, noteAlarm, settleCounts, trace } from "./tracker.ts";
 import { botDropText, checkChatSubscription, sendChatMessage } from "./eventsub.ts";
 import { accountCreatedAt } from "./accounts.ts";
@@ -161,7 +162,7 @@ export class ChannelRoom extends DurableObject<Env> {
   /** Last time each held-duel reason was logged. */
   declare heldLogged: Record<string, number> | undefined;
   declare commandCooldowns: Map<string, number> | undefined;
-  /** EventSub Message-Id -> receivedAt. */
+  /** EventSub Message-Id -> the message's Twitch timestamp (server/dedupe.ts). */
   declare seenMessages: Map<string, number>;
   /** Sentry mode: the chat line ids counted lately, so a redelivered line counts once (server/sentry.ts). */
   declare sentrySeen: Map<string, number> | undefined;
@@ -322,6 +323,7 @@ export class ChannelRoom extends DurableObject<Env> {
     ensureUploadSchema(sql);
     ensureDeveloperSchema(sql);
     ensureTrackerSchema(sql);
+    ensureSetupSchema(sql);
     ensurePointsSchema(sql);
     // The StreamElements table is retired (chat comes from the PixFray bot only); existing rooms lose it here.
     sql.exec("DROP TABLE IF EXISTS se_settings");
@@ -478,6 +480,7 @@ export class ChannelRoom extends DurableObject<Env> {
     for (const e of state.events) {
       if (Number(e.id) <= since) continue;
       count(this, "event_" + e.type);
+      if (e.type === "duel_completed") markStep(this, "duel");
       const source = /^(challenge|duel|rank|pair)_/.test(e.type)
         ? "duel"
         : e.type.startsWith("chat_")
@@ -625,6 +628,7 @@ export class ChannelRoom extends DurableObject<Env> {
       ...(clientTag ? [clientTag] : []),
       ...(protectedOverlay ? ["overlay"] : []),
     ]); // "overlay": a protected OBS browser source, counted for /admin
+    if (overlay) markStep(this, "overlay");
     server.serializeAttachment({ kind, channel });
     const result = this.advance(channel, { type: "tick" }, Date.now());
     server.send(JSON.stringify(this.publicState(result.state))); // a new socket never waits for the coalesced send
@@ -645,9 +649,14 @@ export class ChannelRoom extends DurableObject<Env> {
     const now = Date.now();
     const id = String(msg.messageId || "").slice(0, 100);
     if (!id) return json({ error: "messageId required" }, 400);
-    for (const [key, at] of this.seenMessages) {
-      // insertion order is arrival order
-      if (now - at <= EVENTSUB_DEDUPE_MS && this.seenMessages.size <= MAX_EVENTSUB_IDS) break;
+    // Both dedupe layers age from the message's own Twitch timestamp, the number the Worker's acceptance check read
+    // (server/dedupe.ts). server/eventsub.ts always forwards it; a call that carries none (a test or a hand-made
+    // internal one) ages from arrival.
+    const stamp = Number(msg.timestamp);
+    const at = Number.isFinite(stamp) && stamp > 0 ? stamp : now;
+    for (const [key, seen] of this.seenMessages) {
+      // insertion order is arrival order; a stamp up to the skew limit in the future only delays its turn
+      if (now - seen <= EVENTSUB_DEDUPE_MS && this.seenMessages.size <= MAX_EVENTSUB_IDS) break;
       this.seenMessages.delete(key);
     }
     const kind = String(msg.messageType || "");
@@ -656,9 +665,9 @@ export class ChannelRoom extends DurableObject<Env> {
     const durable =
       kind === "notification" && (msg.bot === true || /^\s*!/.test(String(msg.event?.message?.text || "")));
     if (kind !== "webhook_callback_verification") {
-      if (durable ? !claimMessage(this.ctx.storage.sql, id, now) : this.seenMessages.has(id))
+      if (durable ? !claimMessage(this.ctx.storage.sql, id, at, now) : this.seenMessages.has(id))
         return json({ ok: true, duplicate: true });
-      this.seenMessages.set(id, now);
+      this.seenMessages.set(id, at);
     }
     try {
       return await this.handleEventsub(channel, msg, origin, kind, now);
@@ -885,8 +894,18 @@ export class ChannelRoom extends DurableObject<Env> {
     }
   }
 
-  // Errors are logged (owner diagnostics) and the next alarm is always set, so one failure can't stall result lines.
+  // What escapes the per-step guards is logged too, then thrown on so the runtime retries the alarm.
   async alarm(): Promise<void> {
+    try {
+      await this.runAlarm();
+    } catch (error) {
+      logRoomError(this, error, { path: "alarm:uncaught", method: "ALARM" });
+      throw error;
+    }
+  }
+
+  // Errors are logged (owner diagnostics) and the next alarm is always set, so one failure can't stall result lines.
+  async runAlarm(): Promise<void> {
     this.alarmAt = undefined; // the runtime cleared the alarm that just fired
     const row = this.readStoredState();
     if (!row) return;

@@ -66,6 +66,7 @@ import { sendSentryNotice, sentryStatusEmbed, sentryUsageEmbed } from "./discord
 import type { SentryCommand } from "./eventsub.ts";
 import { secure, PAGE_CSP, START_CSP, API_CSP } from "./security.ts";
 import { writeLimit } from "./ratelimit.ts";
+import { countStep, opensStart } from "./setup-steps.ts";
 import { EDGE_TTL, edgeCached, restampState } from "./edge-cache.ts";
 import { bodyJson, bodyOr, httpError, json, postJson, refuse } from "./http.ts";
 import type { Env } from "./env.ts";
@@ -237,7 +238,7 @@ async function chatAction(
 // so the page headers are set here: no framing by other sites (clickjacking), and the staging and test sites stay out of search.
 // The home page (/) is the intro; with ?channel= it is that channel's fighter page. /play/ is the channel picker (the
 // viewer page without a channel), and /intro/ was the intro's old address.
-async function page(request: Request, env: Env, url: URL): Promise<Response> {
+async function page(request: Request, env: Env, url: URL, ctx: ExecutionContext | undefined): Promise<Response> {
   const path = url.pathname,
     channel = url.searchParams.get("channel");
   if (/^\/intro(\/(index\.html)?)?$/.test(path)) return Response.redirect(url.origin + "/" + url.search, 301);
@@ -252,6 +253,8 @@ async function page(request: Request, env: Env, url: URL): Promise<Response> {
   const doc = path === "/" && !channel ? "/intro/" : path === "/play/" ? "/" : "";
   const r = await env.ASSETS.fetch(doc ? new Request(url.origin + doc, request) : request);
   if (!isPage(path)) return r;
+  // 304: the browser already had the page
+  if ((r.ok || r.status === 304) && opensStart(request, url)) countStep(env, "start", (p) => ctx?.waitUntil?.(p));
   const out = new Response(r.body, r);
   for (const [name, value] of Object.entries(PAGE_HEADERS)) out.headers.set(name, value);
   // /start also loads the optional Turnstile check (server/security.ts START_CSP)
@@ -330,27 +333,30 @@ async function devUser(env: Env): Promise<TwitchUser | null> {
   return id ? { id, login: site.owner.login, displayName: site.owner.login + " (dev token)" } : null;
 }
 // A !sentry command (server/eventsub.ts): the room changes the setting, then the answer goes to the owner's Discord webhook.
-// Nothing goes to chat, and a failed room call only logs.
+// Nothing goes to chat, and a failed room call only logs. The room claims the message id first, so a redelivery changes and
+// answers nothing. The id goes in the query, not the body: during a gradual rollout a room on the previous version ignores
+// a query but refuses an extra body key.
 async function sentryCommandNotice(
   env: Env,
   rooms: (channel: string, path: string, init?: RequestInit) => Promise<Response>,
   cmd: SentryCommand,
 ): Promise<void> {
   try {
-    if (cmd.usage) {
-      await sendSentryNotice(env, sentryUsageEmbed());
-      return;
-    }
     const r = await rooms(
       cmd.channel,
-      "/sentry/settings",
+      "/sentry/settings?" + new URLSearchParams({ message: cmd.messageId, at: String(cmd.at) }),
       postJson({ enabled: cmd.enabled, level: cmd.level, by: cmd.by }),
     );
     if (!r.ok) {
       console.warn("sentry settings rejected", r.status);
       return;
     }
-    const s = await r.json<{ enabled: boolean; level: number }>();
+    const s = await r.json<{ enabled: boolean; level: number; duplicate?: boolean }>();
+    if (s.duplicate) return;
+    if (cmd.usage) {
+      await sendSentryNotice(env, sentryUsageEmbed());
+      return;
+    }
     const asked = cmd.enabled === undefined && cmd.level === undefined;
     await sendSentryNotice(env, sentryStatusEmbed(cmd.channel, s, cmd.by, asked, Date.now()));
   } catch (e) {
@@ -637,9 +643,9 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
       return json({ error: "Invalid dev token" }, 401);
     if (mutating && !dev && request.headers.get("Origin") !== url.origin)
       return json({ error: "Same-origin request required" }, 403);
-    if (path.startsWith("/auth/")) return await handleAuth(request, env);
+    if (path.startsWith("/auth/")) return await handleAuth(request, env, (p) => ctx?.waitUntil?.(p));
     if (path === "/robots.txt" || path === "/sitemap.xml") return seoFile(url, path);
-    if (!path.startsWith("/api/")) return channelPageRedirect(env, url) || (await page(request, env, url));
+    if (!path.startsWith("/api/")) return channelPageRedirect(env, url) || (await page(request, env, url, ctx));
     // Public health check: up or not, plus the build's app version and commit (public: the version is on /changelog/,
     // the commit is a build id) so scripts/deploy.ts can tell what is live. Twitch setup stays in /api/dev/diagnostics.
     if (path === "/api/health") {

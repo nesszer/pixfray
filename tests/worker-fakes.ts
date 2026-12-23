@@ -61,6 +61,9 @@ export function rpcOverFetch(fetch: (url: string, init: StubInit) => Promise<Res
     daily: async (key, limit) => (await post("/daily", key, { limit })) as DailyResult, // as: see hit
     // as: the fake answers what AuthStore's /list route answers
     list: async (prefix) => (await ask("/list", prefix, { method: "GET" })) as { key: string; value: unknown }[],
+    // RPC only, with no HTTP form: a fake store counts nothing (sqliteAuth has the real ones)
+    addStep: async () => true,
+    sumSteps: async () => ({ from: 0, start: 0, signin: 0 }),
   };
 }
 /** A namespace whose stubs answer with `fetch` (and AuthStore's RPC over it), typed as the binding it stands in for. */
@@ -179,6 +182,8 @@ export function sqliteAuth() {
       hit: (key, limit, windowMs) => (log("hit", key), rpc.hit(key, limit, windowMs)),
       daily: (key, limit) => (log("daily", key), rpc.daily(key, limit)),
       list: (prefix) => (log("list", prefix), rpc.list(prefix)),
+      addStep: (step) => (log("addStep", step), rpc.addStep(step)),
+      sumSteps: () => (log("sumSteps", ""), rpc.sumSteps()),
     };
   };
   const AUTH = {

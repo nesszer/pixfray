@@ -181,7 +181,7 @@ test("a built-in channel signing up stays built in", async (t) => {
 });
 
 test("sign-up: a Twitch account under 30 days old or that never streamed waits, off, for the owner to approve it", async (t) => {
-  const { env } = environment();
+  const { env, store } = environment();
   const young = { ...STREAMER, createdAt: new Date(Date.now() - 5 * DAY).toISOString(), videos: 0 };
   const r = await signUp(t, env, young);
   assert.equal(r.headers.get("Location"), "/start/?error=review");
@@ -205,6 +205,25 @@ test("sign-up: a Twitch account under 30 days old or that never streamed waits, 
   assert.equal(approved.review, undefined);
   assert.equal(approved.pausedAt, undefined);
   assert.equal(await where(t, env, STREAMER), BACK);
+  assert.equal(store.sumSteps().signin, 1, "four sign-ins by one new account count once");
+});
+
+test("a sign-up whose channel can't be saved isn't counted; the retry that saves it is", async (t) => {
+  const { env, store } = environment();
+  const write = store.write.bind(store);
+  const broken = t.mock.method(store, "write", (key: string, value: unknown, expires: number) => {
+    if (key.startsWith("channel:")) throw new Error("storage down");
+    return write(key, value, expires);
+  });
+  await signUp(t, env, STREAMER).catch(() => null); // the answer isn't what this test is about
+  assert.ok(
+    broken.mock.calls.some((c) => c.arguments[0] === "channel:newstreamer"),
+    "the save was tried",
+  );
+  assert.equal(store.sumSteps().signin, 0);
+  broken.mock.restore();
+  assert.equal(await where(t, env, STREAMER), BACK);
+  assert.equal(store.sumSteps().signin, 1);
 });
 
 test("the streamer check: Affiliates and Partners skip the past-broadcast lookup; a failed lookup goes to review", async () => {

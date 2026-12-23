@@ -4,8 +4,10 @@ import { channelState, signUp, isBroadcaster, reviewReasons } from "./channels.t
 import { authOrigin } from "./hosts.ts";
 import { fromBase64, toBase64 } from "./http.ts";
 import { dailyHit, hit } from "./ratelimit.ts";
+import { addStep, countStep, sumSteps } from "./setup-steps.ts";
 import { turnstileOn, verifyTurnstile } from "./turnstile.ts";
 import type { DailyResult, HitResult } from "./ratelimit.ts";
+import type { SiteStep, StepTotals } from "./setup-steps.ts";
 import { parseHelixPage, parseHelixUsers, parseModerators, parseTwitchTokens, parseTwitchValidation } from "./parse.ts";
 import type { HelixPage } from "./channels.ts";
 import type { Env } from "./env.ts";
@@ -78,6 +80,10 @@ export interface AuthApi {
   daily(key: string, limit: number): Promise<DailyResult>;
   /** Live rows under 'channel:' (the only prefix allowed), at most 500. */
   list(prefix: string): ListedRow[];
+  /** One more sign-up step for today, UTC (setup-steps.ts); false when today is full. */
+  addStep(step: SiteStep): Promise<boolean>;
+  /** The sign-up steps of the last 30 days. */
+  sumSteps(): StepTotals;
 }
 /** The AuthStore stub as the Worker calls it: every method answers a promise. */
 export type AuthRpc = {
@@ -160,7 +166,15 @@ export class AuthStore extends DurableObject<Env, unknown> implements AuthApi {
     ];
     return rows.map((r) => ({ key: r.key, value: JSON.parse(r.value) }));
   }
-  // The HTTP form of the methods above, for the deploy window and the tests that drive it; the Worker uses RPC.
+  async addStep(step: SiteStep): Promise<boolean> {
+    const counted = addStep(this.ctx.storage.sql, step);
+    if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + 3600000);
+    return counted;
+  }
+  sumSteps(): StepTotals {
+    return sumSteps(this.ctx.storage.sql);
+  }
+  // The HTTP form of the methods above (not the sign-up steps), for the deploy window and the tests that drive it; the Worker uses RPC.
   async fetch(request: Request): Promise<Response> {
     if (!this.env.INTERNAL_SECRET || request.headers.get("X-Mini-Internal") !== this.env.INTERNAL_SECRET)
       return Response.json({ error: "Forbidden" }, { status: 403 });
@@ -415,7 +429,11 @@ export async function migrateSessionCookie(request: Request, env: Env, response:
   response.headers.append("Set-Cookie", cookie(OLD_SESSION_COOKIE, "", 0));
   return response;
 }
-export async function handleAuth(request: Request, env: Env): Promise<Response> {
+export async function handleAuth(
+  request: Request,
+  env: Env,
+  waitUntil?: (p: Promise<unknown>) => void,
+): Promise<Response> {
   const url = new URL(request.url),
     path = url.pathname;
   if (path === "/auth/logout") {
@@ -588,10 +606,17 @@ export async function handleAuth(request: Request, env: Env): Promise<Response> 
       if (!page.ok) throw new Error("helix " + page.error); // reviewReasons reads a throw as 'unchecked'
       return page.value;
     };
+    // signUp checks only an account with no channel yet; counted once its channel is saved, so each streamer counts once
+    let fresh = false;
     try {
-      pending.channel = await signUp(env, user, () => reviewReasons(identity, helix));
+      pending.channel = await signUp(env, user, () => {
+        fresh = true;
+        return reviewReasons(identity, helix);
+      });
+      if (fresh) countStep(env, "signin", waitUntil);
     } catch (e: any /* any: signUp's fail() Error carries .reason; anything else is rethrown */) {
       if (!e.reason) throw e;
+      if (fresh && e.reason === "review") countStep(env, "signin", waitUntil); // saved, waiting for approval
       return startPage(e.reason);
     }
     if (pending.mods && modScope) await keepToken(pending.channel);

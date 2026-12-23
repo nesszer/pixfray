@@ -10,8 +10,8 @@ import type { JsonObject } from "./parse.ts";
 import type { ChatEvent, SendResult } from "./model.ts";
 import { parseRedemption, REDEMPTION_TYPE } from "./points.ts";
 import type { Mark, Redemption } from "./points.ts";
+import { EVENTSUB_MAX_AGE_MS, EVENTSUB_MAX_SKEW_MS } from "./dedupe.ts"; // the room remembers each id at least this long (server/dedupe.ts)
 import { sentryFeatures } from "./sentry-rules.ts";
-import { EVENTSUB_DEDUPE_MS } from "./dedupe.ts";
 import { MOD_BADGES } from "./badges.ts";
 import type { SentryFeatures, SentryLevel } from "./sentry-rules.ts";
 
@@ -43,8 +43,17 @@ export type EventsubDeps = {
   sentryCommand?: (cmd: SentryCommand) => void;
   now?: number;
 };
-/** A !sentry command for the Worker (sentryCommand): the chatter's login and the parsed value. Never message text. */
-export type SentryCommand = { channel: string; by: string; enabled?: boolean; level?: SentryLevel; usage?: true };
+/** A !sentry command for the Worker (sentryCommand): the chatter's login and the parsed value, plus the chat message's id
+ *  and Twitch timestamp for the room's dedupe. Never message text. */
+export type SentryCommand = {
+  channel: string;
+  by: string;
+  messageId: string;
+  at: number;
+  enabled?: boolean;
+  level?: SentryLevel;
+  usage?: true;
+};
 const SENTRY_COMMAND = /^!sentry(\s|$)/i;
 /** The !sentry arguments: none is status, on or off, "level N" or N (1-5), anything else is usage. Null for other lines. */
 function sentryCommandOf(text: string): Pick<SentryCommand, "enabled" | "level" | "usage"> | null {
@@ -204,7 +213,8 @@ export async function handleEventsub(
   const raw = await readBody(request, MAX_EVENTSUB_BYTES); // read once
   if (!(await verify(env, id, timestamp, raw, signature))) return text("Invalid signature", 403);
   const at = parseTwitchTime(timestamp);
-  if (!Number.isFinite(at) || now - at > EVENTSUB_DEDUPE_MS || at - now > 60000) return text("Stale message", 403);
+  if (!Number.isFinite(at) || now - at > EVENTSUB_MAX_AGE_MS || at - now > EVENTSUB_MAX_SKEW_MS)
+    return text("Stale message", 403);
   let parsed: unknown;
   try {
     parsed = JSON.parse(new TextDecoder().decode(raw));
@@ -305,7 +315,8 @@ export async function handleEventsub(
           const isBot = (await botUserId().catch(() => "")) === chat.chatter_user_id;
           if ((isBroadcaster || isOwner) && !isBot) {
             try {
-              sentryCommand({ channel, by: String(chat.chatter_user_login || "").toLowerCase(), ...cmd });
+              const by = String(chat.chatter_user_login || "").toLowerCase();
+              sentryCommand({ channel, by, messageId: chat.message_id, at, ...cmd });
             } catch {
               // a failing command handler never changes the reply
             }

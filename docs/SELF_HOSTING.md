@@ -96,6 +96,9 @@ pick **Managed** mode and create it. Put its site key, which is public, in `site
 `turnstile: { production: "<site key>", test: "<site key>" }`, and its secret key as `TURNSTILE_SECRET` in the secrets
 file of the same environment, then deploy. The check runs only where both are set; leave either out to turn it off.
 
+Server errors go to the Sentry project in `site.config.js` `errors`. For your own copy, put your project's DSN there
+(it is public: it can only send), or delete `errors` to send none.
+
 ## 6. Go live
 
 Sign in on `/admin/` as the owner. Send streamers to `/start/`.
