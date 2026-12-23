@@ -330,27 +330,30 @@ async function devUser(env: Env): Promise<TwitchUser | null> {
   return id ? { id, login: site.owner.login, displayName: site.owner.login + " (dev token)" } : null;
 }
 // A !sentry command (server/eventsub.ts): the room changes the setting, then the answer goes to the owner's Discord webhook.
-// Nothing goes to chat, and a failed room call only logs.
+// Nothing goes to chat, and a failed room call only logs. The room claims the message id first, so a redelivery changes and
+// answers nothing. The id goes in the query, not the body: during a gradual rollout a room on the previous version ignores
+// a query but refuses an extra body key.
 async function sentryCommandNotice(
   env: Env,
   rooms: (channel: string, path: string, init?: RequestInit) => Promise<Response>,
   cmd: SentryCommand,
 ): Promise<void> {
   try {
-    if (cmd.usage) {
-      await sendSentryNotice(env, sentryUsageEmbed());
-      return;
-    }
     const r = await rooms(
       cmd.channel,
-      "/sentry/settings",
+      "/sentry/settings?" + new URLSearchParams({ message: cmd.messageId, at: String(cmd.at) }),
       postJson({ enabled: cmd.enabled, level: cmd.level, by: cmd.by }),
     );
     if (!r.ok) {
       console.warn("sentry settings rejected", r.status);
       return;
     }
-    const s = await r.json<{ enabled: boolean; level: number }>();
+    const s = await r.json<{ enabled: boolean; level: number; duplicate?: boolean }>();
+    if (s.duplicate) return;
+    if (cmd.usage) {
+      await sendSentryNotice(env, sentryUsageEmbed());
+      return;
+    }
     const asked = cmd.enabled === undefined && cmd.level === undefined;
     await sendSentryNotice(env, sentryStatusEmbed(cmd.channel, s, cmd.by, asked, Date.now()));
   } catch (e) {

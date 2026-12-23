@@ -41,7 +41,8 @@ import {
   parseSentrySettings,
 } from "./parse.ts";
 import type { ActorRole, DevChat, Parsed, ProfileInput } from "./parse.ts";
-import { recordSentryChat, sentryForget, sentryList, setSentrySettings } from "./sentry.ts";
+import { claimMessage, releaseMessage } from "./dedupe.ts";
+import { recordSentryChat, sentryForget, sentryList, sentrySettings, setSentrySettings } from "./sentry.ts";
 import { feedbackList } from "./feedback.ts";
 import type { AdminEvent, Cosmetics, GameEvent, GameState, Player } from "./model.ts";
 import {
@@ -357,10 +358,22 @@ const ROUTES: { [route: string]: Handler } = {
   // The owner's viewer feedback (GET /api/feedback/<channel>, server/worker.ts): the newest rows, newest first.
   "GET /feedback": (room) => json(feedbackList(room)),
   "POST /sentry/forget": parsed(parseSentryForget, (room, _ctx, { login }) => json(sentryForget(room, login))),
-  // The owner's or broadcaster's sentry settings (server/sentry.ts); an empty patch only reads them.
-  "POST /sentry/settings": parsed(parseSentrySettings, (room, _ctx, { by, ...patch }) =>
-    json({ ok: true, ...setSentrySettings(room, patch, by, Date.now()) }),
-  ),
+  // The owner's or broadcaster's sentry settings (server/sentry.ts); an empty patch only reads them. A !sentry command names
+  // its chat message in the query (?message=<id>&at=<Twitch ms>): a redelivery changes nothing and answers duplicate.
+  "POST /sentry/settings": parsed(parseSentrySettings, (room, { url }, { by, ...patch }) => {
+    const now = Date.now(),
+      message = url.searchParams.get("message"),
+      at = Number(url.searchParams.get("at")) || now;
+    // "sentry:" keeps the id apart from the EventSub ids the room's own commands claim
+    if (message && !claimMessage(room.ctx.storage.sql, "sentry:" + message, at, now))
+      return json({ ok: true, duplicate: true, ...sentrySettings(room) });
+    try {
+      return json({ ok: true, ...setSentrySettings(room, patch, by, now) });
+    } catch (error) {
+      if (message) releaseMessage(room.ctx.storage.sql, "sentry:" + message); // nothing changed, so a retry may run
+      throw error;
+    }
+  }),
   // What Twitch said about the bot's replies to one command, posted by the Worker after sending them.
   "POST /bot-sent": parsed(parseBotSent, (room, { channel }, sent) => {
     noteBotSent(room, channel, sent.results.slice(0, 10));
