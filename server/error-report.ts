@@ -17,6 +17,8 @@ export const HOURLY_CAP = 20;
 const HOUR_MS = 3_600_000;
 const SEND_TIMEOUT_MS = 5000;
 
+const parseStack = createStackParser(nodeStackLineParser());
+
 /** The last hour's reports, oldest first. */
 let recent: { key: string; at: number }[] = [];
 export function forgetReports(): void {
@@ -49,7 +51,12 @@ export async function reportError(env: ReportEnv | undefined, error: unknown, ta
       release: "pixfray@" + version,
       platform: "javascript",
       integrations: [],
-      stackParser: createStackParser(nodeStackLineParser()),
+      // The stack repeats the message, and a message line can read as a frame, so the message goes and only real "at"
+      // lines stay, under an empty first line: Sentry skips the first line as the message.
+      stackParser: (stack, ...rest) => {
+        const lines = stack.replace(thrown.message, () => "").split("\n");
+        return parseStack(["", ...lines.filter((line) => /^\s+at /.test(line))].join("\n"), ...rest);
+      },
       transport: (options) =>
         createTransport(options, async ({ body }) => {
           // as: an envelope with no attachment is text, and fetch takes the byte form too

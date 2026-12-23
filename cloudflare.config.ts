@@ -42,8 +42,9 @@ export default defineConfig(({ mode }) => {
   const loot: string[] = localTest || process.argv.includes("dev") ? [] : site.loot?.[environment] || [];
   // Turnstile on sign-up (server/turnstile.ts): the public site key; off for the local test server.
   const turnstile: string = localTest ? "" : site.turnstile?.[environment] || "";
-  // Server errors to Sentry (server/error-report.ts): the public DSN; none on a local server.
-  const errorDsn: string = localTest || process.argv.includes("dev") ? "" : site.errors?.[environment] || "";
+  // Server errors to Sentry (server/error-report.ts): the public DSN; none on a local server. `cf dev` runs this file in
+  // a vite process without "dev" in its arguments, so the mode tells (development there, production or test in a build).
+  const errorDsn: string = localTest || mode === "development" ? "" : site.errors?.[environment] || "";
   // Cloud-only bindings: a local server (cf dev or the local test server) goes without them.
   const cloud = !localTest && !process.argv.includes("dev");
   return {

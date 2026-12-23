@@ -64,6 +64,15 @@ test("viewer ids, quoted input and log context never leave", async (t) => {
   assert.equal(sent.length, 2);
   for (const { body } of sent) assert.doesNotMatch(body, /445610108|viewer_bob/);
   assert.equal(eventOf(sent[0]?.body).tags.path, "/profile/<id>");
+  // a message line that looks like a stack frame is not sent as one
+  for (const text of ["hi\nat viewer_bob", "hi\n    at viewer_bob (x.js:1:2)"]) {
+    const quoted = new SyntaxError(`Unexpected token 'h', "${text}" is not valid JSON`);
+    await reportError(env(), quoted, { source: "room", path: text.length > 20 ? "/b" : "/a" });
+    const last = sent.at(-1)?.body;
+    assert.doesNotMatch(last ?? "", /viewer_bob/);
+    assert.ok(eventOf(last).exception.values[0].stacktrace.frames.length > 0);
+  }
+  assert.equal(sent.length, 4);
 });
 
 test("a repeat waits, and one isolate sends at most HOURLY_CAP an hour", async (t) => {
