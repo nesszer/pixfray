@@ -4,13 +4,14 @@ import {
   parseChannels,
   parseLogs,
   parseProgress,
+  parseSignups,
   parseRuns,
   parseSession,
   parseSettings,
   parseStats,
   parseVersions,
 } from "./parse.ts";
-import type { Channel, Channels, Progress, TargetVersions } from "./parse.ts";
+import type { Channel, Channels, Progress, Signups, TargetVersions } from "./parse.ts";
 import { $, api, busy, button, emptyRow, errorText, h, on, row, setStatus, signOut, signOutEverywhere } from "./ui.ts";
 // The /api/dev/* answers the page lists from are parsed where they arrive (src/parse.ts); the smaller ones (diagnostics,
 // code tree, save, pr, restore) are read with the shapes below or checked where they are read.
@@ -25,6 +26,7 @@ const S: {
   fileRef: string;
   filePath?: string;
   progress: Record<string, Progress>;
+  signups?: Signups;
   progressRun?: number;
   progressTotal?: number;
   progressSeen?: number;
@@ -96,7 +98,7 @@ async function start() {
   $("#app").hidden = false;
   if (!$<HTMLInputElement>("#branch").value)
     $<HTMLInputElement>("#branch").value = "live-fix/" + new Date().toISOString().slice(0, 10);
-  await Promise.all([loadDiagnostics(), loadConfig(), loadLogs(), loadStats(), loadChannels()]);
+  await Promise.all([loadDiagnostics(), loadConfig(), loadLogs(), loadStats(), loadChannels(), loadSignups()]);
   loadRuns();
   loadVersions();
 }
@@ -517,6 +519,70 @@ async function loadProgress(d: Channels, only?: string[]) {
   if (!only) S.progressLoading = false;
   renderChannels(S.channels!); // S.channels!: as above
 }
+// ---------- sign-up steps (server/setup-steps.ts) ----------
+async function loadSignups() {
+  const r = parseAnswer(await api("/api/dev/signups"), parseSignups, "the sign-up steps");
+  if (!r.ok) return rows("#signups", [], errorText(r, "Sign-up steps unavailable"), 3);
+  S.signups = r.data;
+  renderSignups();
+}
+// Page opens and sign-ins are site totals; the other steps come from the channel list and each channel's progress.
+function renderSignups() {
+  const s = S.signups,
+    d = S.channels;
+  if (!s || !d) return;
+  const whole = s.from && Date.now() - s.from > (s.days - 1) * 86400000;
+  $("#signups-title").textContent =
+    "Sign-up steps, " + (whole || !s.from ? `last ${s.days} days` : "since " + fmtTime(s.from));
+  const note = $("#signups-note");
+  if (!s.from) {
+    note.hidden = true;
+    return rows("#signups", [], `No one opened the sign-up page in the last ${s.days} days.`, 3);
+  }
+  const signed = d.channels.filter((c) => (c.enabledAt || 0) >= s.from),
+    on = signed.filter((c) => !c.pausedAt),
+    read = on.flatMap((c) => S.progress[c.login] || []);
+  const reached = (at: "firstOverlayAt" | "firstDuelAt") =>
+    S.progressLoading ? null : read.filter((p) => p[at]).length;
+  const steps: [string, number | null][] = [
+    ["Opened the sign-up page", s.start],
+    ["Signed in with Twitch", s.signin],
+    ["Channel turned on", on.length],
+    ["Overlay connected", reached("firstOverlayAt")],
+    ["First duel finished", reached("firstDuelAt")],
+  ];
+  // a share only where the step before is bigger: page opens stop at a daily cap, and a duel needs no overlay
+  const share = (n: number | null, before: number | null | undefined) => {
+    if (n === null || !before || n > before) return "–";
+    const percent = Math.round((100 * n) / before);
+    return n && !percent ? "<1%" : percent + "%";
+  };
+  rows(
+    "#signups",
+    steps.map(([name, n], i) =>
+      h(
+        "tr",
+        {},
+        h("td", {}, name),
+        h("td", { class: "num" }, n === null ? "Checking…" : fmtNum(n)),
+        h("td", { class: "num" }, share(n, steps[i - 1]?.[1])),
+      ),
+    ),
+    "",
+    3,
+  );
+  const waiting = signed.filter((c) => c.pausedAt && c.review).length,
+    off = signed.length - on.length - waiting,
+    unread = S.progressLoading ? 0 : on.length - read.length;
+  note.textContent = [
+    waiting && `${waiting} waiting for your approval.`,
+    off && `${off} turned off since signing up.`,
+    unread && `${unread} couldn't be checked for the last two steps.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  note.hidden = !note.textContent;
+}
 function channelAction(action: string, login: string, control: HTMLButtonElement, approve = false) {
   const ask = `Turn PixFray off on ${login}? The overlay, commands and viewer page stop; fighters and ranks are kept.`;
   if (action === "pause" && !confirm(ask)) return;
@@ -548,6 +614,7 @@ const REVIEW: Record<string, string | undefined> = {
 const reviewText = (c: Channel) => c.review!.reasons.map((r) => REVIEW[r] || r).join("; ");
 function renderChannels(d: Channels) {
   S.channels = d;
+  renderSignups();
   // element type from the page HTML
   $("#channels-max").textContent = d.max as unknown as string; // as it was: the DOM turns the number into text
   const admin = (login: string) => h("a", { href: "/admin/?channel=" + login + "#chat" }, login);
@@ -788,7 +855,7 @@ $<HTMLAnchorElement>('a[href="#dev-tools"]').addEventListener("click", () => {
 });
 on("#refresh", (b) =>
   busy(b, async () => {
-    await Promise.all([loadDiagnostics(), loadLogs(), loadStats(), loadChannels()]);
+    await Promise.all([loadDiagnostics(), loadLogs(), loadStats(), loadChannels(), loadSignups()]);
     loadRuns();
     loadVersions();
   }),

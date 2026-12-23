@@ -43,7 +43,7 @@
 
   <section class="section">
     <h2>Server logs keep command names, not messages</h2>
-    <p>PixFray reads chat lines to answer commands. Its server logs note who sent a line, how long it was, and the command name when the line was a command. The logs don't keep the rest of the line. Logs that name you are short-lived. Load counts per channel, such as duels and alarms run, are kept for up to three months and name no viewer.</p>
+    <p>PixFray reads chat lines to answer commands. Its server logs note who sent a line, how long it was, and the command name when the line was a command. The logs don't keep the rest of the line. Logs that name you are short-lived. Load counts per channel, such as duels and alarms run, are kept for up to three months and name no viewer. PixFray also counts, per day, how many times the sign-up page is opened and how many new streamers sign in. Those counts hold no names, accounts or IP addresses and are kept for about a month. Each channel also keeps when its first overlay connected and when its first duel finished.</p>
     <p>When the server hits an error, PixFray sends the error message, the code location and the page path, which can name the channel, to Sentry, an error-tracking service. Long numbers such as account ids are removed first, and chat messages are not included.</p>
   </section>
 

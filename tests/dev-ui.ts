@@ -79,11 +79,12 @@ async function stub(page: Page, { configured, calls = { progress: [] } }: StubOp
   const setup: Record<string, ReturnType<typeof progress>> = {
     nesszerra: progress({ overlays: 1, source: "twitch", lastChatAt: now - 60000 }),
     miolafff: progress({ source: "twitch", lastChatAt: now - 120000 }),
-    oldstreamer: progress({}),
+    oldstreamer: progress({ firstOverlayAt: now - 80000000 }),
   };
   // answers for the dev API ops; the GitHub ones need the token (501 below without it)
   const answers: Record<string, unknown> = {
     diagnostics: diag(configured),
+    signups: { days: 30, from: configured ? now - 2 * 86400000 : 0, start: 1240, signin: 4 },
     stats: {
       channel: "nesszerra",
       days: [
@@ -273,6 +274,7 @@ for (const size of sizes) {
     ["requests 1,840 2,310", "alarms 212 260", "bot_sent 31 44", "event_challenge_created 9 –"],
   );
   assert.equal(await page.textContent("#stats-head"), "Counter10-1610-15");
+  assert.equal(await text(page, "#signups"), "No one opened the sign-up page in the last 30 days.");
   assert.equal(await page.isDisabled("#deploy-test"), true);
   assert.equal(await page.isDisabled("#save-file"), true);
   assert.deepEqual(
@@ -298,6 +300,17 @@ for (const size of sizes) {
     /oldstreamer.*On.*Not open.*Not connected.*never/s,
   ])
     assert.match(await text(page, "#channels"), row);
+  // Sign-up steps: the site's totals, then the channels that signed up since counting started (built-in ones left out).
+  const steps = () =>
+    page.$$eval("#signups tr", (trs: HTMLTableRowElement[]) => trs.map((t) => t.innerText.split("\t").join(" | ")));
+  assert.match(await text(page, "#signups-title"), /^Sign-up steps, since /);
+  assert.deepEqual(await steps(), [
+    "Opened the sign-up page | 1,240 | –",
+    "Signed in with Twitch | 4 | <1%",
+    "Channel turned on | 1 | 25%",
+    "Overlay connected | 1 | 100%",
+    "First duel finished | 0 | 0%",
+  ]);
   assert.equal(
     await page.getAttribute("#channels tr:nth-child(3) a >> nth=0", "href"),
     "/admin/?channel=oldstreamer#chat",
@@ -331,6 +344,10 @@ for (const size of sizes) {
   await page.click('#channels button:has-text("Turn off")');
   await waitText(page, "#channel-status", /oldstreamer is off/);
   assert.match(await text(page, "#channels"), /oldstreamer.*Off \(by you\).*Turn on/s);
+  assert.equal(await text(page, "#signups-note"), "1 turned off since signing up.");
+  const cut = await page.$eval("#sec-signups .table-wrap", (x) => x.scrollWidth - x.clientWidth);
+  assert.ok(cut <= 1, "the sign-up steps fit without sideways scroll");
+  await page.locator("#sec-signups").screenshot({ path: path.join(shots, `dev-signups-${size.name}.png`) });
   await page.locator("#sec-channels").screenshot({ path: path.join(shots, `dev-channels-${size.name}.png`) });
   await shot(page, `configured-${size.name}`);
   await ctx.close();

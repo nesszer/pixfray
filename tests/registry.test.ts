@@ -181,7 +181,7 @@ test("a built-in channel signing up stays built in", async (t) => {
 });
 
 test("sign-up: a Twitch account under 30 days old or that never streamed waits, off, for the owner to approve it", async (t) => {
-  const { env } = environment();
+  const { env, store } = environment();
   const young = { ...STREAMER, createdAt: new Date(Date.now() - 5 * DAY).toISOString(), videos: 0 };
   const r = await signUp(t, env, young);
   assert.equal(r.headers.get("Location"), "/start/?error=review");
@@ -205,6 +205,7 @@ test("sign-up: a Twitch account under 30 days old or that never streamed waits, 
   assert.equal(approved.review, undefined);
   assert.equal(approved.pausedAt, undefined);
   assert.equal(await where(t, env, STREAMER), BACK);
+  assert.equal(store.sumSteps().signin, 1, "four sign-ins by one new account count once");
 });
 
 test("the streamer check: Affiliates and Partners skip the past-broadcast lookup; a failed lookup goes to review", async () => {

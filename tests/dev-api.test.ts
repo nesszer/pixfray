@@ -150,6 +150,7 @@ const ROUTES = [
   "settings",
   "channels",
   "progress?logins=nesszerra",
+  "signups",
   "export?channel=nesszerra",
   "export?registry=1",
   "restore?channel=nesszerra",
@@ -255,7 +256,7 @@ test("channels lists the registry without reading any room, and progress answers
   assert.equal(r.status, 200);
   assert.deepEqual(Object.keys(r.body.progress).sort(), [...list.body.builtin].sort());
   const p = r.body.progress.nesszerra;
-  assert.equal(Object.keys(p).sort().join(" "), "lastChatAt overlays players source");
+  assert.equal(Object.keys(p).sort().join(" "), "firstDuelAt firstOverlayAt lastChatAt overlays players source");
   assert.deepEqual([p.overlays, p.source], [0, ""]);
 });
 

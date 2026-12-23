@@ -21,6 +21,7 @@ import { MAX_DOLLARS } from "../server/room-shared.ts";
 import { BOT_WORDS } from "../server/replies.ts";
 import { openLootDrop } from "../server/room-bot.ts";
 import { SPRITE_LIMITS } from "../server/sprites.ts";
+import { readSteps } from "../server/setup-steps.ts";
 
 const SECRET = "test-only-internal-secret-0123456789";
 const SITE = "https://test.example/?channel=nesszerra";
@@ -1623,6 +1624,7 @@ test("overlay sockets opened with role=overlay are counted for the admin setup c
   const overlayTags = r.ctx.sockets.map((s) => s.tags.includes("overlay"));
   assert.deepEqual(overlayTags, [true, false]);
   assert.equal((await r.adminView()).overlays, 1);
+  assert.ok(readSteps(r).firstOverlayAt > 0, "the owner page's sign-up steps see that an overlay connected");
 });
 
 test("profiles save upgrades and hats within the points and unlocks the saved wins allow", async () => {

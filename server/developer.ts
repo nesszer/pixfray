@@ -5,6 +5,7 @@ import { channelState, overview, listRecords, setPaused, LOGIN } from "./channel
 import { rankHistory } from "./ranklog.ts";
 import { buildInfo } from "./build.ts";
 import { reportError } from "./error-report.ts";
+import { readSteps, stepTotals, STEP_DAYS } from "./setup-steps.ts";
 import { LOG_SOURCES, readCounts, trace } from "./tracker.ts";
 import {
   ignoreAnswer,
@@ -207,6 +208,7 @@ const ROUTES: { [op: string]: { [method: string]: Handler } } = {
     POST: channelsAction,
   },
   progress: { GET: progress },
+  signups: { GET: async ({ env }) => json({ days: STEP_DAYS, ...(await stepTotals(env)) }) },
   export: { GET: exportData },
   restore: { GET: restoreInfo, POST: restore },
   logs: {
@@ -1050,6 +1052,7 @@ export async function handleRoomDeveloper(
       source: chat.connected ? chat.source : "",
       lastChatAt: Number(chat.lastNotificationAt) || 0,
       players: state.players.length,
+      ...readSteps(room),
     });
   }
   if (path === "/dev/export" && method === "GET") return json(roomExport(room, channel));
