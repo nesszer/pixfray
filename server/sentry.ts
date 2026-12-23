@@ -7,13 +7,12 @@ import type { ChannelRoom } from "./channel.ts";
 import { currentStream } from "./room-economy.ts";
 import { accountCreatedAt } from "./accounts.ts";
 import { pingLimiter, sendSentryPing } from "./discord.ts";
-import { sentryLevels, sentryRules } from "./sentry-rules.ts";
+import { REPEAT_KEEP, sentryLevels, sentryRules } from "./sentry-rules.ts";
 import type { SentryFeatures, SentryLevel } from "./sentry-rules.ts";
 
 const DAY_MS = 86_400_000;
-// Repeat detection: same-hash lines in the last minute, at most 10 kept per chatter and 2000 chatters per room.
+// Repeat detection: same-hash lines in the last minute, at most REPEAT_KEEP kept per chatter and 2000 chatters per room.
 const REPEAT_MS = 60_000;
-const REPEAT_KEEP = 10;
 const REPEAT_USERS = 2000;
 // Account-age lookups per room per minute; beyond that the account age is unknown for the line.
 const LOOKUPS_PER_MINUTE = 20;

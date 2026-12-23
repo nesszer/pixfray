@@ -127,6 +127,9 @@ export const SENTRY_LEVELS: SentryLevels = {
 
 export type SentryLevels = Record<SentryLevel, LevelRow>;
 
+/** Lines of one chatter a room keeps to count repeats (server/sentry.ts), so a higher `repeats` could never trip. */
+export const REPEAT_KEEP = 10;
+
 const isCount = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0;
 const isRule = (v: unknown): v is BehaviourRule => BEHAVIOUR_RULES.some((rule) => rule === v);
 
@@ -163,6 +166,7 @@ function patchRow(row: LevelRow, patch: Obj): LevelRow | null {
         return null;
     }
   }
+  if (out.repeats > REPEAT_KEEP || out.capsPercent > 100) return null; // the rule could never trip
   // a rule that runs with a limit of 0 would trip on every line
   const limits: Record<BehaviourRule, number> = {
     repeat_spam: out.repeats,
@@ -179,7 +183,7 @@ export function sentryLevels(raw: unknown): SentryLevels | null {
   const out = { ...SENTRY_LEVELS };
   for (const [key, patch] of Object.entries(raw)) {
     const level = ([1, 2, 3, 4, 5] as const).find((n) => String(n) === key);
-    const row = level && isObj(patch) ? patchRow(SENTRY_LEVELS[level], patch) : null;
+    const row = level && isObj(patch) && !Array.isArray(patch) ? patchRow(SENTRY_LEVELS[level], patch) : null;
     if (!level || !row) return null;
     out[level] = row;
   }

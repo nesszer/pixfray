@@ -48,6 +48,19 @@ test("an error is sent with its stack, release, environment and tags", async (t)
   assert.equal(eventOf(sent[1]?.body).environment, "production");
 });
 
+test("a malformed DSN sends nothing and is never printed", async (t) => {
+  const sent = sentry(t);
+  const printed = t.mock.method(console, "error", () => {});
+  const bad = ["https://secretkey@o1.ingest.us.sentry.io/", `"${DSN}"`, "https://secretkey@o1.ingest.us.sentry.io/x"];
+  for (const [i, dsn] of bad.entries())
+    await reportError(env({ ERROR_REPORT_DSN: dsn }), new Error("bad " + "abc"[i]), { source: "worker" });
+  assert.equal(sent.length, 0);
+  assert.deepEqual(
+    printed.mock.calls.map((c) => c.arguments),
+    bad.map(() => ["ERROR_REPORT_DSN is not a Sentry DSN"]),
+  );
+});
+
 test("viewer ids, quoted input and log context never leave", async (t) => {
   const sent = sentry(t);
   assert.equal(

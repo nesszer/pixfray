@@ -17,6 +17,9 @@ export const HOURLY_CAP = 20;
 const HOUR_MS = 3_600_000;
 const SEND_TIMEOUT_MS = 5000;
 
+// The SDK prints a DSN it can't parse to the console, and this one is a secret, so only this shape reaches it.
+const DSN_SHAPE = /^https?:\/\/\w+@[\w.-]+(:\d+)?\/([\w.-]+\/)*\d+$/;
+
 const parseStack = createStackParser(nodeStackLineParser());
 
 /** The last hour's reports, oldest first. */
@@ -44,6 +47,7 @@ export async function reportError(env: ReportEnv | undefined, error: unknown, ta
     const thrown = error instanceof Error ? error : new Error(String(error));
     const path = scrub(typeof tags.path === "string" ? tags.path : "");
     if (!due([tags.source, path, scrub(thrown.message)].join(" "), Date.now())) return;
+    if (!DSN_SHAPE.test(env.ERROR_REPORT_DSN)) return console.error("ERROR_REPORT_DSN is not a Sentry DSN");
     const { version, commit } = buildInfo(env);
     const client = new ServerRuntimeClient({
       dsn: env.ERROR_REPORT_DSN,
