@@ -690,6 +690,19 @@ test("catalog, assets and dev routes answer inside the room; uploads validate", 
   assert.equal((await r.logs())[0].message, "boom");
 });
 
+test("an alarm that fails outside its guarded steps is logged, and still thrown so the runtime retries it", async (t) => {
+  const r = room();
+  await r.call("/state");
+  const read = t.mock.method(r, "readStoredState", () => {
+    throw new Error("storage gone");
+  });
+  await assert.rejects(r.alarm(), /storage gone/);
+  read.mock.restore();
+  const [row] = await r.logs();
+  assert.equal(row.message, "storage gone");
+  assert.equal(JSON.stringify(row).includes("alarm:uncaught"), true);
+});
+
 test("AuthStore consume returns a value exactly once", async () => {
   const store = new AuthStore(fakeCtx(), asEnv({ INTERNAL_SECRET: SECRET }));
   const call = async (path: string, method: string, body?: unknown) => {

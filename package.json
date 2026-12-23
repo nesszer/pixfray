@@ -39,6 +39,7 @@
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "0.10.35",
+    "@sentry/core": "11.29.0",
     "three": "0.186.1"
   },
   "devDependencies": {

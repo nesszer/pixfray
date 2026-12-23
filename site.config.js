@@ -13,5 +13,10 @@ export default {
   sentry: { production: ["nesszerra", "miolafff"], test: ["nesszerra"] }, // sentry mode: channels whose chat is recorded per chatter (server/sentry.ts); omit an env to record nothing
   loot: { production: ["nesszerra", "miolafff", "itskrillzz"], test: ["nesszerra"] }, // loot drops: channels that run them (server/loot.ts); omit an env to run none
   bot: { production: "pixfray", test: "pixfray" }, // PixFray chat bot account per environment (CHAT_BOT); omit an env to keep the bot off there
+  // server errors go to this Sentry project (server/error-report.ts); your own copy: use your DSN, or delete this
+  errors: {
+    production: "https://8ff378ec59d7723fa6c9899977861eb8@o4512635460517888.ingest.us.sentry.io/4512650003546112",
+    test: "https://8ff378ec59d7723fa6c9899977861eb8@o4512635460517888.ingest.us.sentry.io/4512650003546112",
+  },
   // turnstile: { production: "<site key>", test: "<site key>" }, // optional Turnstile check before sign-up; needs the TURNSTILE_SECRET secret (docs/SELF_HOSTING.md)
 };

@@ -890,8 +890,18 @@ export class ChannelRoom extends DurableObject<Env> {
     }
   }
 
-  // Errors are logged (owner diagnostics) and the next alarm is always set, so one failure can't stall result lines.
+  // What escapes the per-step guards is logged too, then thrown on so the runtime retries the alarm.
   async alarm(): Promise<void> {
+    try {
+      await this.runAlarm();
+    } catch (error) {
+      logRoomError(this, error, { path: "alarm:uncaught", method: "ALARM" });
+      throw error;
+    }
+  }
+
+  // Errors are logged (owner diagnostics) and the next alarm is always set, so one failure can't stall result lines.
+  async runAlarm(): Promise<void> {
     this.alarmAt = undefined; // the runtime cleared the alarm that just fired
     const row = this.readStoredState();
     if (!row) return;
