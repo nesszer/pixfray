@@ -93,7 +93,7 @@ Each one has happened here. Check for it by name before calling work done.
 |CONTRACTS.md: §1 conventions|§2 routes, registry, admin actions|§3 /api/live|§4 /api/eventsub|§5 characters|§6 game rules|§7 config|§8 modules, signatures|§9 tests, build
 |TWITCH_SETUP.md: Twitch app, EventSub chat, PixFray bot account
 |SELF_HOSTING.md: site.config.js, Twitch app, secrets, deploy, limits
-|DEVELOPMENT.md: local dev, test suites, TypeScript programs
+|DEVELOPMENT.md: local dev, test suites, TypeScript programs, Sentry CLI
 |DEVTOOLS.md: test-site tools (bot fighters, scripted duels, fake chat, OBS)
 |LIVE_FIX.md: release flow, owner page fix/deploy/rollback, backups
 |ASSET_LICENSES.md, CHARACTER_RESERVE.md: character and font sources|PROGRESSION_PLAN.md: historical

@@ -1,0 +1,4 @@
+; Default target for the Sentry CLI (`sentry`). No token here: sign in with `sentry auth login`.
+[defaults]
+org = nesszer
+project = pixfray
