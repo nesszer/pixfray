@@ -38,6 +38,8 @@ export default defineConfig(({ mode }) => {
   // A local server: the local test server, or `cf dev`. cf dev runs this file in a vite process without "dev" in its
   // arguments, so the mode tells (development there, production or test in a build or a deploy).
   const local = localTest || mode === "development";
+  if (local && process.argv.some((a) => /^(build|deploy|publish|versions)$/.test(a)))
+    throw new Error("--mode development is only for cf dev: a build would lose the bot and the cloud bindings");
   const bot = local ? "" : site.bot[environment]; // no chat bot on a local server
   // Sentry mode (server/sentry.ts): the channels whose chat is recorded; none on a local server, like the bot.
   const sentry: string[] = local ? [] : site.sentry?.[environment] || [];

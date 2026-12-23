@@ -914,6 +914,13 @@ test("a local server (cf dev) gets no bot, sentry mode, loot, error reports or c
   assert.deepEqual(bound("production"), deployOnly);
   assert.deepEqual(bound("test"), deployOnly);
   assert.deepEqual(bound("development"), []);
+  process.argv.push("build");
+  try {
+    assert.throws(() => env("development"), /only for cf dev/);
+    assert.deepEqual(bound("production"), deployOnly);
+  } finally {
+    process.argv.pop();
+  }
 });
 
 test("pets: the catalog and images are public; uploads and deletes need a mod; the shop needs sign-in", async () => {
