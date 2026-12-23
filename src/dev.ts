@@ -29,7 +29,9 @@ const S: {
   signups?: Signups;
   signupsError?: string;
   channelsError?: string;
-  progressSingles?: number;
+  channelsAsk?: number;
+  signupsAsk?: number;
+  progressSingles: number;
   progressRun?: number;
   progressTotal?: number;
   progressSeen?: number;
@@ -37,7 +39,16 @@ const S: {
   versions?: Record<string, TargetVersions> | null;
   channels?: Channels;
   restoreLoaded?: boolean;
-} = { session: null, diag: null, config: null, configVersion: 0, fileSha: "", fileRef: "", progress: {} };
+} = {
+  session: null,
+  diag: null,
+  config: null,
+  configVersion: 0,
+  fileSha: "",
+  fileRef: "",
+  progress: {},
+  progressSingles: 0,
+};
 // Owner, default channel and sites, from site.config.js through the page's <html data-site-*> attributes.
 // as: the page's <html> carries all four data-site-* attributes (vite.config.ts fills them from site.config.js)
 const data = document.documentElement.dataset as Record<`site${"Owner" | "Channel" | "Origin" | "TestOrigin"}`, string>;
@@ -492,49 +503,63 @@ on("#save-config", (b) =>
 );
 
 // ---------- channels (server/channels.ts) ----------
+// renderChannels draws the channel table and the sign-up steps from S alone, so both always agree. An answer
+// that a later request or a turn on or off has overtaken is dropped, so an old list or error can't replace a newer one.
 async function loadChannels() {
+  const ask = (S.channelsAsk = (S.channelsAsk || 0) + 1);
   const r = parseAnswer(await api("/api/dev/channels"), parseChannels, "the channel list");
-  if (!r.ok) {
-    const error = (S.channelsError = errorText(r, "Channels unavailable"));
-    renderSignups();
-    return rows("#channels", [], error, 7);
+  if (ask === S.channelsAsk) {
+    if (!r.ok) {
+      S.channelsError = errorText(r, "Channels unavailable");
+      return renderChannels();
+    }
+    showChannels(r.data);
   }
-  S.channelsError = "";
+  if (!S.channels) return;
   S.progress = {};
-  loadProgress(r.data);
+  loadProgress();
+}
+function showChannels(d: Channels) {
+  S.channelsAsk = (S.channelsAsk || 0) + 1;
+  S.channels = d;
+  S.channelsError = "";
 }
 // Setup progress is one room read per channel, so the server answers for 40 channels at a time (the Free plan
 // allows 50 subrequests per request). The list shows at once and rows fill in as each batch arrives; a newer load
 // cancels an older one. only: the channels just turned on, beside any full load.
-async function loadProgress(d: Channels, only?: string[]) {
-  const size = d.progressBatch || 40,
+async function loadProgress(only?: string[]) {
+  const d = S.channels!, // !: both callers have a list
     run = only ? S.progressRun : (S.progressRun = (S.progressRun || 0) + 1);
   const logins = only || [...d.builtin, ...d.channels.filter((c) => !c.pausedAt).map((c) => c.login)];
-  if (!only) {
+  if (only) S.progressSingles++;
+  else {
     S.progressTotal = logins.length;
     S.progressSeen = 0;
     S.progressLoading = true;
-  } else S.progressSingles = (S.progressSingles || 0) + 1;
-  renderChannels(d); // after the marks above, so the sign-up steps read "Checking…" until the answers are in
+  }
+  renderChannels(); // after the marks above, so the sign-up steps read "Checking…" until the answers are in
+  await readProgress(logins, d.progressBatch || 40, run, !only);
+  // however the reads ended, the marks come off and the page is drawn again
+  if (only) S.progressSingles--;
+  else if (run === S.progressRun) S.progressLoading = false;
+  renderChannels();
+}
+async function readProgress(logins: string[], size: number, run: number | undefined, full: boolean) {
   for (let i = 0; i < logins.length; i += size) {
     const batch = logins.slice(i, i + size).join(",");
     const r = parseAnswer(await api("/api/dev/progress?logins=" + batch), parseProgress, "the setup progress");
-    if (run !== S.progressRun) {
-      if (only) S.progressSingles!--; // !: set above
-      return;
-    }
+    if (run !== S.progressRun) return;
     if (r.ok) Object.assign(S.progress, r.data.progress);
     else status("#channel-status", errorText(r, "Could not read setup progress"), "error");
-    if (!only) S.progressSeen = Math.min(i + size, logins.length);
-    if (i + size < logins.length) renderChannels(S.channels!); // S.channels!: set by renderChannels(d) above
+    if (full) S.progressSeen = Math.min(i + size, logins.length);
+    if (i + size < logins.length) renderChannels();
   }
-  if (only) S.progressSingles!--; // !: as above
-  else S.progressLoading = false;
-  renderChannels(S.channels!); // S.channels!: as above
 }
 // ---------- sign-up steps (server/setup-steps.ts) ----------
 async function loadSignups() {
+  const ask = (S.signupsAsk = (S.signupsAsk || 0) + 1);
   const r = parseAnswer(await api("/api/dev/signups"), parseSignups, "the sign-up steps");
+  if (ask !== S.signupsAsk) return; // a newer request answers instead
   S.signupsError = r.ok ? "" : errorText(r, "Sign-up steps unavailable");
   if (r.ok) S.signups = r.data;
   renderSignups();
@@ -545,7 +570,7 @@ function renderSignups() {
     d = S.channels,
     note = $("#signups-note"),
     error = S.signupsError || S.channelsError,
-    checking = S.progressLoading || !!S.progressSingles;
+    checking = S.progressLoading || S.progressSingles > 0;
   if (error) {
     note.hidden = true;
     return rows("#signups", [], error, 3);
@@ -614,8 +639,9 @@ function channelAction(action: string, login: string, control: HTMLButtonElement
       login + (action === "pause" ? " is off." : approve ? " is approved and on." : " is on."),
       "ok",
     );
-    if (action === "resume") loadProgress(r.data, [login]);
-    else renderChannels(r.data);
+    showChannels(r.data);
+    if (action === "resume") loadProgress([login]);
+    else renderChannels();
   });
 }
 // Chat in the Channels table: Twitch chat once it is connected.
@@ -631,9 +657,11 @@ const REVIEW: Record<string, string | undefined> = {
 };
 // c.review!: only rows waiting for approval show the reasons
 const reviewText = (c: Channel) => c.review!.reasons.map((r) => REVIEW[r] || r).join("; ");
-function renderChannels(d: Channels) {
-  S.channels = d;
+function renderChannels() {
   renderSignups();
+  if (S.channelsError) return rows("#channels", [], S.channelsError, 7);
+  const d = S.channels;
+  if (!d) return;
   // element type from the page HTML
   $("#channels-max").textContent = d.max as unknown as string; // as it was: the DOM turns the number into text
   const admin = (login: string) => h("a", { href: "/admin/?channel=" + login + "#chat" }, login);

@@ -186,14 +186,11 @@ async function stub(page: Page, { configured, calls = { progress: [] } }: StubOp
     if (op === "channels" && method === "POST") {
       // !: the page's channel actions always POST a JSON body
       const b: { action: string; login: string } = JSON.parse(r.request().postData()!);
-      // the test only turns a channel off; !: the page offers Turn off only for rows from the registry above
-      if (b.action === "pause") {
-        Object.assign(
-          reg.channels.find((x) => x.login === b.login)!,
-          { pausedAt: Date.now(), pausedBy: "owner" },
-        );
-        return json(r, { ok: true, ...reg });
-      }
+      // !: the page offers Turn on and Turn off only for rows from the registry above
+      const c = reg.channels.find((x) => x.login === b.login)!;
+      if (b.action === "pause") Object.assign(c, { pausedAt: Date.now(), pausedBy: "owner" });
+      else reg.channels = reg.channels.map((x) => (x === c ? { login: c.login, enabledAt: c.enabledAt } : x));
+      return json(r, { ok: true, ...reg });
     }
     if (op === "channels") return json(r, { ...reg, progressBatch: 2 }); // two per call, so three channels take two calls
     if (op === "progress") {
@@ -311,6 +308,34 @@ for (const size of sizes) {
     await page.click("#refresh");
     await waitText(page, "#signups", /Overlay connected1100%/);
   }
+  // A turn-off that answers after a refresh failed brings both tables back.
+  page.on("dialog", (d) => d.accept());
+  let release = () => {};
+  const hold = () => new Promise<void>((done) => (release = done));
+  let gate = hold();
+  await page.route("**/api/dev/channels", async (r) => {
+    if (r.request().method() === "GET") return json(r, { error: "channels down" }, 500);
+    await gate;
+    return r.fallback();
+  });
+  await page.click('#channels button:has-text("Turn off")');
+  await page.click("#refresh");
+  await waitText(page, "#channels", /^channels down/);
+  await waitText(page, "#signups", /^channels down/);
+  release();
+  await waitText(page, "#channels", /oldstreamer.*Off \(by you\)/s);
+  await waitText(page, "#signups", /Channel turned on00%/);
+  await page.unroute("**/api/dev/channels");
+  // A turn-on whose room read answers after a whole refresh doesn't leave the steps on "Checking…".
+  gate = hold();
+  await page.route("**/api/dev/progress?logins=oldstreamer", async (r) => (await gate, r.fallback()), { times: 1 });
+  await page.click('#channels button:has-text("Turn on")');
+  await waitText(page, "#signups", /Overlay connectedChecking…/);
+  await page.click("#refresh");
+  await waitText(page, "#channels-title", /^3 channels are on, 1 with an overlay open right now$/);
+  assert.match(await text(page, "#signups"), /Overlay connectedChecking…/, "the first read is still out");
+  release();
+  await waitText(page, "#signups", /Overlay connected1100%/);
   await ctx.close();
 
   // 3. Owner, everything configured: channel progress, then load, save and deploy in the developer tools.
