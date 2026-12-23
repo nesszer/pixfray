@@ -11,6 +11,7 @@ import {
 import { ensureUploadSchema } from "./uploads.ts";
 import { ensureRankLogSchema } from "./ranklog.ts";
 import { ensureDeveloperSchema, logRoomError, logRoomEvent } from "./developer.ts";
+import { ensureSetupSchema, markStep } from "./setup-steps.ts";
 import { count, ensureTrackerSchema, noteAlarm, settleCounts, trace } from "./tracker.ts";
 import { botDropText, checkChatSubscription, sendChatMessage } from "./eventsub.ts";
 import { accountCreatedAt } from "./accounts.ts";
@@ -322,6 +323,7 @@ export class ChannelRoom extends DurableObject<Env> {
     ensureUploadSchema(sql);
     ensureDeveloperSchema(sql);
     ensureTrackerSchema(sql);
+    ensureSetupSchema(sql);
     ensurePointsSchema(sql);
     // The StreamElements table is retired (chat comes from the PixFray bot only); existing rooms lose it here.
     sql.exec("DROP TABLE IF EXISTS se_settings");
@@ -478,6 +480,7 @@ export class ChannelRoom extends DurableObject<Env> {
     for (const e of state.events) {
       if (Number(e.id) <= since) continue;
       count(this, "event_" + e.type);
+      if (e.type === "duel_completed") markStep(this, "duel");
       const source = /^(challenge|duel|rank|pair)_/.test(e.type)
         ? "duel"
         : e.type.startsWith("chat_")
@@ -625,6 +628,7 @@ export class ChannelRoom extends DurableObject<Env> {
       ...(clientTag ? [clientTag] : []),
       ...(protectedOverlay ? ["overlay"] : []),
     ]); // "overlay": a protected OBS browser source, counted for /admin
+    if (overlay) markStep(this, "overlay");
     server.serializeAttachment({ kind, channel });
     const result = this.advance(channel, { type: "tick" }, Date.now());
     server.send(JSON.stringify(this.publicState(result.state))); // a new socket never waits for the coalesced send

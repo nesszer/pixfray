@@ -480,7 +480,13 @@ export const parseSettings = shape<Spec, Settings>(
 
 /** A signed-up channel (server/channels.ts): off when pausedAt is set, waiting for approval when review is. */
 const parseChannel = shape(
-  { login: str, pausedAt: opt(orNull(num)), pausedBy: opt(str), review: opt(fits({ reasons: strList, at: num })) },
+  {
+    login: str,
+    enabledAt: opt(num),
+    pausedAt: opt(orNull(num)),
+    pausedBy: opt(str),
+    review: opt(fits({ reasons: strList, at: num })),
+  },
   "channel",
 );
 export type Channel = Value<typeof parseChannel>;
@@ -498,6 +504,8 @@ const isProgress = fits({
   overlays: num,
   lastChatAt: num,
   players: opt(num),
+  firstOverlayAt: opt(num),
+  firstDuelAt: opt(num),
 });
 export type Progress = Of<typeof isProgress>;
 /** { progress } by login; a channel whose progress doesn't read is left out, as if its room didn't answer. */
@@ -506,6 +514,10 @@ export function parseProgress(value: unknown) {
   const why = "a progress field has the wrong type";
   return ok({ progress: goodValues(value.progress, isProgress, "a channel's setup progress", why) });
 }
+
+/** Sign-up page opens and new sign-ins over the last `days` days (GET /api/dev/signups); from: the first count, 0 with none. */
+export const parseSignups = shape({ days: num, from: num, start: num, signin: num }, "sign-up steps");
+export type Signups = Value<typeof parseSignups>;
 
 /** A log row (GET /api/dev/logs). */
 export type LogRow = { at: number; source: string; message: string; context?: unknown };

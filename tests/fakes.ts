@@ -145,4 +145,6 @@ export const rpcOf = (store: AuthApi): AuthRpc => ({
   hit: async (key, limit, windowMs) => store.hit(key, limit, windowMs),
   daily: async (key, limit) => store.daily(key, limit),
   list: async (prefix) => store.list(prefix),
+  addStep: async (step) => store.addStep(step),
+  sumSteps: async () => store.sumSteps(),
 });

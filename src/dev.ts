@@ -4,13 +4,14 @@ import {
   parseChannels,
   parseLogs,
   parseProgress,
+  parseSignups,
   parseRuns,
   parseSession,
   parseSettings,
   parseStats,
   parseVersions,
 } from "./parse.ts";
-import type { Channel, Channels, Progress, TargetVersions } from "./parse.ts";
+import type { Channel, Channels, Progress, Signups, TargetVersions } from "./parse.ts";
 import { $, api, busy, button, emptyRow, errorText, h, on, row, setStatus, signOut, signOutEverywhere } from "./ui.ts";
 // The /api/dev/* answers the page lists from are parsed where they arrive (src/parse.ts); the smaller ones (diagnostics,
 // code tree, save, pr, restore) are read with the shapes below or checked where they are read.
@@ -25,6 +26,12 @@ const S: {
   fileRef: string;
   filePath?: string;
   progress: Record<string, Progress>;
+  signups?: Signups;
+  signupsError?: string;
+  channelsError?: string;
+  channelsAsk?: number;
+  signupsAsk?: number;
+  progressSingles: number;
   progressRun?: number;
   progressTotal?: number;
   progressSeen?: number;
@@ -32,7 +39,16 @@ const S: {
   versions?: Record<string, TargetVersions> | null;
   channels?: Channels;
   restoreLoaded?: boolean;
-} = { session: null, diag: null, config: null, configVersion: 0, fileSha: "", fileRef: "", progress: {} };
+} = {
+  session: null,
+  diag: null,
+  config: null,
+  configVersion: 0,
+  fileSha: "",
+  fileRef: "",
+  progress: {},
+  progressSingles: 0,
+};
 // Owner, default channel and sites, from site.config.js through the page's <html data-site-*> attributes.
 // as: the page's <html> carries all four data-site-* attributes (vite.config.ts fills them from site.config.js)
 const data = document.documentElement.dataset as Record<`site${"Owner" | "Channel" | "Origin" | "TestOrigin"}`, string>;
@@ -96,7 +112,7 @@ async function start() {
   $("#app").hidden = false;
   if (!$<HTMLInputElement>("#branch").value)
     $<HTMLInputElement>("#branch").value = "live-fix/" + new Date().toISOString().slice(0, 10);
-  await Promise.all([loadDiagnostics(), loadConfig(), loadLogs(), loadStats(), loadChannels()]);
+  await Promise.all([loadDiagnostics(), loadConfig(), loadLogs(), loadStats(), loadChannels(), loadSignups()]);
   loadRuns();
   loadVersions();
 }
@@ -487,35 +503,129 @@ on("#save-config", (b) =>
 );
 
 // ---------- channels (server/channels.ts) ----------
+// renderChannels draws the channel table and the sign-up steps from S alone, so both always agree. An answer
+// that a later request or a turn on or off has overtaken is dropped, so an old list or error can't replace a newer one.
 async function loadChannels() {
+  const ask = (S.channelsAsk = (S.channelsAsk || 0) + 1);
   const r = parseAnswer(await api("/api/dev/channels"), parseChannels, "the channel list");
-  if (!r.ok) return rows("#channels", [], errorText(r, "Channels unavailable"), 7);
+  if (ask === S.channelsAsk) {
+    if (!r.ok) {
+      S.channelsError = errorText(r, "Channels unavailable");
+      return renderChannels();
+    }
+    showChannels(r.data);
+  }
+  if (!S.channels) return;
   S.progress = {};
-  renderChannels(r.data);
-  loadProgress(r.data);
+  loadProgress();
+}
+function showChannels(d: Channels) {
+  S.channelsAsk = (S.channelsAsk || 0) + 1;
+  S.channels = d;
+  S.channelsError = "";
 }
 // Setup progress is one room read per channel, so the server answers for 40 channels at a time (the Free plan
-// allows 50 subrequests per request). Rows fill in as each batch arrives; a newer load cancels an older one.
-async function loadProgress(d: Channels, only?: string[]) {
-  const size = d.progressBatch || 40,
+// allows 50 subrequests per request). The list shows at once and rows fill in as each batch arrives; a newer load
+// cancels an older one. only: the channels just turned on, beside any full load.
+async function loadProgress(only?: string[]) {
+  const d = S.channels!, // !: both callers have a list
     run = only ? S.progressRun : (S.progressRun = (S.progressRun || 0) + 1);
   const logins = only || [...d.builtin, ...d.channels.filter((c) => !c.pausedAt).map((c) => c.login)];
-  if (!only) {
+  if (only) S.progressSingles++;
+  else {
     S.progressTotal = logins.length;
     S.progressSeen = 0;
     S.progressLoading = true;
   }
+  renderChannels(); // after the marks above, so the sign-up steps read "Checking…" until the answers are in
+  await readProgress(logins, d.progressBatch || 40, run, !only);
+  // however the reads ended, the marks come off and the page is drawn again
+  if (only) S.progressSingles--;
+  else if (run === S.progressRun) S.progressLoading = false;
+  renderChannels();
+}
+async function readProgress(logins: string[], size: number, run: number | undefined, full: boolean) {
   for (let i = 0; i < logins.length; i += size) {
     const batch = logins.slice(i, i + size).join(",");
     const r = parseAnswer(await api("/api/dev/progress?logins=" + batch), parseProgress, "the setup progress");
     if (run !== S.progressRun) return;
     if (r.ok) Object.assign(S.progress, r.data.progress);
     else status("#channel-status", errorText(r, "Could not read setup progress"), "error");
-    if (!only) S.progressSeen = Math.min(i + size, logins.length);
-    if (i + size < logins.length) renderChannels(S.channels!); // S.channels!: renderChannels(d) ran before any progress load
+    if (full) S.progressSeen = Math.min(i + size, logins.length);
+    if (i + size < logins.length) renderChannels();
   }
-  if (!only) S.progressLoading = false;
-  renderChannels(S.channels!); // S.channels!: as above
+}
+// ---------- sign-up steps (server/setup-steps.ts) ----------
+async function loadSignups() {
+  const ask = (S.signupsAsk = (S.signupsAsk || 0) + 1);
+  const r = parseAnswer(await api("/api/dev/signups"), parseSignups, "the sign-up steps");
+  if (ask !== S.signupsAsk) return; // a newer request answers instead
+  S.signupsError = r.ok ? "" : errorText(r, "Sign-up steps unavailable");
+  if (r.ok) S.signups = r.data;
+  renderSignups();
+}
+// Page opens and sign-ins are site totals; the other steps come from the channel list and each channel's progress.
+function renderSignups() {
+  const s = S.signups,
+    d = S.channels,
+    note = $("#signups-note"),
+    error = S.signupsError || S.channelsError,
+    checking = S.progressLoading || S.progressSingles > 0;
+  if (error) {
+    note.hidden = true;
+    return rows("#signups", [], error, 3);
+  }
+  if (!s || !d) return;
+  const whole = s.from && Date.now() - s.from > (s.days - 1) * 86400000;
+  $("#signups-title").textContent =
+    "Sign-up steps, " + (whole || !s.from ? `last ${s.days} days` : "since " + fmtTime(s.from));
+  if (!s.from) {
+    note.hidden = true;
+    return rows("#signups", [], `No one opened the sign-up page in the last ${s.days} days.`, 3);
+  }
+  // a minute early still counts: a sign-in that is the first count is counted just after its channel is saved
+  const signed = d.channels.filter((c) => (c.enabledAt || 0) >= s.from - 60000),
+    on = signed.filter((c) => !c.pausedAt),
+    read = on.flatMap((c) => S.progress[c.login] || []);
+  const reached = (at: "firstOverlayAt" | "firstDuelAt") => (checking ? null : read.filter((p) => p[at]).length);
+  const steps: [string, number | null][] = [
+    ["Opened the sign-up page", s.start],
+    ["Signed in with Twitch", s.signin],
+    ["Channel turned on", on.length],
+    ["Overlay connected", reached("firstOverlayAt")],
+    ["First duel finished", reached("firstDuelAt")],
+  ];
+  // a share only where the step before is bigger: page opens stop at a daily cap, and a duel needs no overlay
+  const share = (n: number | null, before: number | null | undefined) => {
+    if (n === null || !before || n > before) return "–";
+    const percent = Math.round((100 * n) / before);
+    return n && !percent ? "<1%" : percent + "%";
+  };
+  rows(
+    "#signups",
+    steps.map(([name, n], i) =>
+      h(
+        "tr",
+        {},
+        h("td", {}, name),
+        h("td", { class: "num" }, n === null ? "Checking…" : fmtNum(n)),
+        h("td", { class: "num" }, share(n, steps[i - 1]?.[1])),
+      ),
+    ),
+    "",
+    3,
+  );
+  const waiting = signed.filter((c) => c.pausedAt && c.review).length,
+    off = signed.length - on.length - waiting,
+    unread = checking ? 0 : on.length - read.length;
+  note.textContent = [
+    waiting && `${waiting} waiting for your approval.`,
+    off && `${off} turned off since signing up.`,
+    unread && `${unread} couldn't be checked for the last two steps.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  note.hidden = !note.textContent;
 }
 function channelAction(action: string, login: string, control: HTMLButtonElement, approve = false) {
   const ask = `Turn PixFray off on ${login}? The overlay, commands and viewer page stop; fighters and ranks are kept.`;
@@ -529,8 +639,9 @@ function channelAction(action: string, login: string, control: HTMLButtonElement
       login + (action === "pause" ? " is off." : approve ? " is approved and on." : " is on."),
       "ok",
     );
-    renderChannels(r.data);
-    if (action === "resume") loadProgress(r.data, [login]);
+    showChannels(r.data);
+    if (action === "resume") loadProgress([login]);
+    else renderChannels();
   });
 }
 // Chat in the Channels table: Twitch chat once it is connected.
@@ -546,8 +657,11 @@ const REVIEW: Record<string, string | undefined> = {
 };
 // c.review!: only rows waiting for approval show the reasons
 const reviewText = (c: Channel) => c.review!.reasons.map((r) => REVIEW[r] || r).join("; ");
-function renderChannels(d: Channels) {
-  S.channels = d;
+function renderChannels() {
+  renderSignups();
+  if (S.channelsError) return rows("#channels", [], S.channelsError, 7);
+  const d = S.channels;
+  if (!d) return;
   // element type from the page HTML
   $("#channels-max").textContent = d.max as unknown as string; // as it was: the DOM turns the number into text
   const admin = (login: string) => h("a", { href: "/admin/?channel=" + login + "#chat" }, login);
@@ -788,7 +902,7 @@ $<HTMLAnchorElement>('a[href="#dev-tools"]').addEventListener("click", () => {
 });
 on("#refresh", (b) =>
   busy(b, async () => {
-    await Promise.all([loadDiagnostics(), loadLogs(), loadStats(), loadChannels()]);
+    await Promise.all([loadDiagnostics(), loadLogs(), loadStats(), loadChannels(), loadSignups()]);
     loadRuns();
     loadVersions();
   }),

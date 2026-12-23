@@ -50,6 +50,7 @@
     <div class="with-index">
       <nav class="page-index" aria-label="On this page"><ol>
         <li><a href="#sec-channels">Channels</a></li>
+        <li><a href="#sec-signups">Sign-up steps</a></li>
         <li><a href="#sec-restore">Restore a channel</a></li>
         <li><a href="#sec-health">Site health</a></li>
         <li><a href="#sec-logs">Error log</a></li>
@@ -67,6 +68,16 @@
             <li><strong>They sign in with their own Twitch account.</strong> PixFray turns on for that channel only; nobody can turn it on for someone else's. A Twitch account under 30 days old, or one that has never streamed (no saved past broadcast and not Affiliate or Partner), waits off in the table below until you approve it.</li>
             <li><strong>Watch their row below.</strong> After signing in they follow Stream setup on their mod controls page. Their row shows whether the overlay is open in OBS and whether Twitch chat is connected.</li>
           </ol>
+        </section>
+
+        <section class="section" id="sec-signups" aria-labelledby="signups-title">
+          <h2 id="signups-title">Sign-up steps</h2>
+          <div class="table-wrap"><table class="data" id="signups-table">
+            <thead><tr><th>Step</th><th class="num">Count</th><th class="num">Share</th></tr></thead>
+            <tbody id="signups"><tr><td colspan="3">Loading sign-up steps…</td></tr></tbody>
+          </table></div>
+          <p class="caveat" id="signups-note" role="status" hidden></p>
+          <p class="caveat">Share compares each step with the one before it. Page opens can count one person more than once; sign-ins count each new Twitch account once. The last three steps count channels that signed up in this period and are on now; built-in channels are left out.</p>
         </section>
 
         <section class="section" aria-labelledby="channel-list-title">
