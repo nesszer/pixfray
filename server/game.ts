@@ -14,6 +14,7 @@ import {
 import { cleanBoost, TIERS } from "./pets.ts";
 import { cleanCosmetics } from "./cosmetics.ts";
 import { isObject } from "./parse.ts";
+import { dropDead, QUEUE_MAX, QUEUE_PER_FIGHTER, QUEUE_TTL_MS, QUEUEABLE, queueDead } from "./fight-queue.ts";
 import type { Stats } from "./upgrades.ts";
 import type {
   AbilityName,
@@ -28,7 +29,6 @@ import type {
   GameState,
   Player,
   ProfileInput,
-  QueuedFight,
   RankSet,
   ReduceOutput,
   Swing,
@@ -81,10 +81,6 @@ export const NEW_ACCOUNT_MS = 7 * 86_400_000;
 export const BOT_FIGHT_COOLDOWN_MS = 30_000;
 const BOT_COLOR = "#4FA3FF";
 const MAX_PAIR_PLAYS = 2_000;
-const QUEUE_TTL_MS = 120_000;
-const QUEUE_PER_FIGHTER = 2;
-const QUEUE_MAX = 10;
-const QUEUEABLE = new Set(["player_busy", "result_hidden", "respawning", "channel_full"]);
 // Set<unknown> so has() can test values nobody has checked yet.
 const ABILITIES = new Set<unknown>(["strike", "heavy", "heal"]);
 const isAbility = (value: unknown): value is AbilityName => ABILITIES.has(value);
@@ -332,20 +328,9 @@ function expireState(state: GameState, now: number): boolean {
   return state.revision !== revision || size() !== before;
 }
 
-// A queue entry is dead when it expires, or when the channel, the bot, chat or either fighter can't take a fight.
-function queueDead(state: GameState, entry: QueuedFight, now: number): boolean {
-  return (
-    now >= entry.expiresAt ||
-    !state.config.enabled ||
-    state.config.botEnabled === false ||
-    !state.chat.connected ||
-    !player(state, entry.a)?.registered ||
-    !player(state, entry.b)?.registered
-  );
-}
-
+// Drops dead queue entries. One that only ran out of time adds a queue_expired event, which the bot says in chat.
 function dropDeadQueue(state: GameState, now: number): void {
-  state.queue = state.queue.filter((entry) => !queueDead(state, entry, now));
+  for (const { a, b } of dropDead(state, now)) addEvent(state, "queue_expired", now, { a, b });
 }
 
 function challengeBlock(state: GameState, actor: Player, target: Player, now: number): GameResult | null {
@@ -429,8 +414,9 @@ function openQueued(state: GameState, now: number): boolean {
 }
 
 /** When the fight line next needs the alarm: now if an entry can open or is dead, else the earliest blocker lift
- * (a hidden result's revealAt, a knockout's respawnAt or a rematch lock's until), or null when there is none. */
-export function queueNextAt(state: GameState, now: number): number | null {
+ * (a hidden result's revealAt, a knockout's respawnAt or a rematch lock's until) or expiry, or null for an empty line.
+ * While turns are held (server/room-bot.ts queueHeld), one that could open is tried again after `retryMs`. */
+export function queueNextAt(state: GameState, now: number, retryMs = 0): number | null {
   let next: number | null = null;
   const sooner = (at: number): void => {
     if (at > now && (next === null || at < next)) next = at;
@@ -440,7 +426,11 @@ export function queueNextAt(state: GameState, now: number): number | null {
     const a = player(state, entry.a);
     const b = player(state, entry.b);
     if (!a || !b) return now;
-    if (!challengeBlock(state, a, b, now)) return now;
+    sooner(entry.expiresAt);
+    if (!challengeBlock(state, a, b, now)) {
+      if (!retryMs) return now;
+      sooner(now + retryMs);
+    }
     const pair = pairKey(entry.a, entry.b);
     const lock = state.rematchLocks.find((item) => item.pair === pair && item.until > now);
     if (lock) sooner(lock.until);

@@ -2,7 +2,7 @@
 // command words it answers to (BOT_WORDS). Pure text; no storage and no requests.
 import { hiddenResults, stripInvisible } from "./game.ts";
 import { LATEST_RELEASE } from "./release.ts";
-import type { Duel, GameResult, GameState, Player } from "./model.ts";
+import type { Duel, GameLogEvent, GameResult, GameState, Player } from "./model.ts";
 
 // The PixFray bot's command words. They are fixed: no channel renames them. Chat, replies and the bot's lookups use these.
 export const BOT_WORDS = {
@@ -109,6 +109,28 @@ export function chatQueueTurnText({
   timeoutMs = 60000,
 }: { a?: string | undefined; b?: string | undefined; timeoutMs?: number | undefined } & ChatTextOptions = {}): string {
   return `@${b}, ${a}'s fight is up! Type ${chatName("accept")} to fight or ${chatName("decline")} to back out within ${secs(timeoutMs)} s.`;
+}
+
+// The bot's line when a queued fight runs out of time in line (QUEUE_TTL_MS in server/fight-queue.ts).
+export function chatQueueExpiredText({
+  a = "someone",
+  b = "someone",
+}: { a?: string | undefined; b?: string | undefined } & ChatTextOptions = {}): string {
+  return `@${a}, your fight with ${b} timed out after 2 min in line. Try again with ${chatName("challenge")} @${b}`;
+}
+
+/** The line the bot posts by itself for a logged event, or "" for an event it doesn't say. `name` turns a user id into a name. */
+export function chatEventText(e: GameLogEvent, name: (id: string) => string, timeoutMs: number): string {
+  const text =
+    e.type === "challenge_expired"
+      ? chatExpiredText
+      : e.type === "queue_expired"
+        ? chatQueueExpiredText
+        : e.type === "challenge_created" && e.queued === true
+          ? chatQueueTurnText
+          : null;
+  // these three events name both fighters' ids
+  return text ? text({ a: name(e.a as string), b: name(e.b as string), timeoutMs }) : "";
 }
 
 // Why a duel moved no rank (server/game.ts beginDuel), and what it still pays (finishDuel).
