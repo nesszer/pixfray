@@ -1029,6 +1029,7 @@ test("sentry command through the Worker: a redelivery runs nothing again, even a
   let oldRoom = false; // 0.27.2's room reads no query, so dropping it stands in for that version
   const workerEnv = asEnv({
     ...SECRETS,
+    // !: split always gives at least one part
     ROOMS: namespace((name, url, init) => rooms.fetch(name, oldRoom ? url.split("?")[0]! : url, init)),
     DEV_TOOLS_TOKEN: DEV,
     SENTRY_CHANNELS: SENTRY,
@@ -1084,6 +1085,7 @@ test("sentry settings: a change that fails to save gives its message id back, so
   const broken = t.mock.method(sql, "exec", ((query: string, ...args: SqlStorageValue[]) => {
     if (query.startsWith("INSERT INTO sentry_settings")) throw new Error("disk full");
     return exec(query, ...args);
+    // as: a wrapper can't restate exec's generic row type
   }) as typeof sql.exec);
   assert.equal((await off()).status, 500);
   broken.mock.restore();

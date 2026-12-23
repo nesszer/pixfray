@@ -1140,6 +1140,7 @@ function fakeStep() {
     async do(name: string, ...rest: unknown[]) {
       // do(name, callback) or do(name, config, callback), as WorkflowStep.do takes them
       const callback = rest.at(-1) as () => Promise<unknown>,
+        // as: with three arguments the second is the step config
         config = (rest.length > 1 ? rest[0] : {}) as WorkflowStepConfig;
       for (let left = config.retries?.limit ?? 0; ; left--) {
         tries.push(name);

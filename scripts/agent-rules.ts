@@ -46,7 +46,7 @@ interface Measured extends RatchetResult {
 
 const BASELINE = "scripts/agent-rules.baseline.json";
 const SELF = "scripts/agent-rules.ts";
-const SKIP_DIRS = new Set([".git", "node_modules", "dist", ".wrangler"]);
+const SKIP_DIRS = new Set([".git", "node_modules", "dist", ".wrangler", ".cloudflare"]);
 const BADGE_READERS = new Set(["server/eventsub.ts", "server/sentry-rules.ts"]);
 const LINE_LIMIT = 800;
 const AGENTS_BYTE_LIMIT = 8192;
@@ -56,6 +56,8 @@ const TIE_UNSAFE_KEY = /(^|_)(at|time)$|_seen$/i; // timestamps: two rows can sh
 const CAST = /\sas\s+(?!const\b)[A-Za-z_$]/; // ' as Type' cast, not 'as const'
 const ANY_TYPE = /[:<,|&]\s*any\b(?![\w$])/; // any used as a type
 const NON_NULL = /\)!|\]!|[\w$]!(?=[.);,])/; // postfix ! before . ) ; or ,
+// A regex literal: after a character no division can follow, so "a / b / c" stays code.
+const REGEX = /(^|[(,=:[!&|?{};])(\s*)\/(?![/*])(?:\\.|\[(?:\\.|[^\]\\])*\]|[^/\\[])+\/[a-z]*/g;
 
 const exists = (file: string): boolean => existsSync(path.join(process.cwd(), file));
 const readText = (file: string): string => readFileSync(path.join(process.cwd(), file), "utf8");
@@ -71,7 +73,7 @@ const readJson = (file: string): Record<string, unknown> => (exists(file) ? asRe
 const isComment = (text: string): boolean => /^\s*(\/\/|\/\*|\*)/.test(text);
 const dropComment = (text: string): string => text.replace(/(^|\s)\/\/.*$/, "");
 const codeOf = (text: string): string =>
-  dropComment(text.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`/g, '""'));
+  dropComment(text.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`/g, '""').replace(REGEX, '$1$2""'));
 const stringsOf = (text: string): string[] =>
   [...dropComment(text).matchAll(/"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'/g)].map((m) => m[1] ?? m[2] ?? "");
 const countByFile = (hits: Hit[]): Record<string, number> => {
@@ -120,7 +122,16 @@ const castsNeedWhy: RatchetRule = {
     const hits: Hit[] = [];
     for (const file of tsWhere(/^(server|src|scripts|tests)\//)) {
       const lines = linesOf(file);
+      let inNames = false; // inside a multi-line import { or export { list, where "a as b" renames
       lines.forEach((text, i) => {
+        if (inNames) {
+          inNames = !text.includes("}");
+          return;
+        }
+        if (/^\s*(import|export)\s+(type\s+)?\{[^}]*$/.test(text)) {
+          inNames = true;
+          return;
+        }
         if (isComment(text) || (/^\s*(import|export)\b/.test(text) && !text.includes("="))) return;
         const code = codeOf(text);
         if (!(CAST.test(code) || ANY_TYPE.test(code) || NON_NULL.test(code))) return;

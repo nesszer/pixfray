@@ -459,6 +459,7 @@ export function rig(art: SpriteArt, poses: RigPose[]): RigResult {
         for (let x = 0; x < cw; x++) {
           const i = y * cw + x;
           if ((pal[i] ?? -1) >= 0) continue;
+          // as: includes() on the literal tuple takes only its own members, and owner holds any number
           if (!(ARM_OWNERS as readonly number[]).includes(owner[i] ?? -1)) continue;
           if (segDist(x, y, sh, hip) > rTorso) continue;
           let best = -1,

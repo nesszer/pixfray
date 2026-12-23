@@ -1105,9 +1105,8 @@ export function queueHeld(room: ChannelRoom, state: GameState, now: number): boo
 }
 
 // Opens the next queued fight's turn from the alarm, after the result lines have gone out, and posts its call line.
-export async function postQueueTurn(room: ChannelRoom, channel: string): Promise<void> {
-  const now = Date.now(),
-    state = room.readState(channel);
+export async function postQueueTurn(room: ChannelRoom, channel: string, now: number): Promise<void> {
+  const state = room.readState(channel);
   if (!state.queue.length || queueHeld(room, state, now)) return;
   const since = state.revision;
   const out = room.advance(channel, { type: "tick", openQueue: true }, now);

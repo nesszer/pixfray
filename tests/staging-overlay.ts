@@ -41,7 +41,7 @@ try {
       () => {
         // !: the overlay page always has the #stage canvas, and a canvas always gives a 2d context here
         const c = document.querySelector<HTMLCanvasElement>("#stage")!,
-          ctx = c.getContext("2d")!;
+          ctx = c.getContext("2d")!; // see above
         const d = ctx.getImageData(0, 0, c.width, c.height).data;
         let count = 0;
         for (let i = 3; i < d.length; i += 4) if (d[i]) count++;

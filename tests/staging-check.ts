@@ -75,6 +75,7 @@ function expect(ok: unknown, message: string): asserts ok {
 /** A GET (or POST with a body) to the site; the token goes only on dev-token calls and is never printed. */
 async function call(
   pathname: string,
+  // as: the defaults are typed here, not by a named options type
   { body, token = false, redirect = "follow" as RequestRedirect } = {} as {
     body?: unknown;
     token?: boolean;

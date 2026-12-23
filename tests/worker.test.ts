@@ -897,6 +897,7 @@ test("dev token binding: declared for the test deploy only, never for production
 
 test("a local server (cf dev) gets no bot, sentry mode, loot, error reports or cloud bindings; deploys do", async () => {
   const { default: config } = await import("../cloudflare.config.ts");
+  // as: the config reads only mode
   const env = (mode: string) => config({ mode } as Parameters<typeof config>[0]).worker.env;
   const deployOnly = [
     "CHAT_BOT",

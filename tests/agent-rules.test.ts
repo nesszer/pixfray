@@ -53,6 +53,15 @@ test("mod-badges: mod badge ids only in server/badges.ts, .badges read only by t
 test("casts-need-why: a cast, any or ! needs a reason on its line or the line above", () => {
   expectRule("casts-need-why", { "server/x.ts": "export const n = v as number;\n" });
   expectClean({ "server/x.ts": "// v is a number once parsed\nexport const n = v as number;\n" });
+  // words in a regex and renames in an import list are not casts; a real one after either still counts
+  expectClean({
+    "server/x.ts": 'import {\n  a as b,\n} from "./y.ts";\nexport const hit = b(/still shows d1 as the newest/, 1);\n',
+  });
+  expectRule("casts-need-why", {
+    "server/x.ts": 'import {\n  a as b,\n} from "./y.ts";\nexport const n = b as number;\n',
+  });
+  expectRule("casts-need-why", { "server/x.ts": "export const n = f(/a as b/, v as number);\n" });
+  expectRule("casts-need-why", { "server/x.ts": "export const n = a / (b as number) / c;\n" });
 });
 
 test("wall-clock: Date.now and Math.random stay out of game.ts and room-*.ts", () => {

@@ -931,7 +931,9 @@ try {
               feet = 0;
             for (let i = 0; i < d.length; i += 4) {
               if (d[i + 3]! < 100) continue; // a knocked-out fighter is drawn at 55% alpha, which shifts its colours a little
+              // !: i steps by whole pixels inside d
               const magenta = d[i]! > 230 && d[i + 1]! < 25 && d[i + 2]! > 230,
+                // and green the same way
                 green = d[i]! < 25 && d[i + 1]! > 230 && d[i + 2]! < 25;
               if (magenta) still++;
               if (green) walk++;

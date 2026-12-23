@@ -221,6 +221,7 @@ async function tapToSelect(page: Page, seen: string[], mode: "works" | "fails") 
       for (const e of list.getEntries()) w.longTasks.push(Math.round(e.duration));
     }).observe({ type: "longtask" });
   });
+  // as: the observer above put longTasks on window
   const longTasks = () => page.evaluate(() => (window as unknown as { longTasks: number[] }).longTasks.splice(0));
   const tapped = async (fx: number, fy: number) => {
     const t0 = Date.now();
@@ -1199,7 +1200,7 @@ try {
     await visit(page, "/?channel=nesszerra", "#sprite-maker:not([hidden])");
     await loadFigure(page);
     await page.evaluate(() => {
-      const w = window as unknown as { __releaseDecode?: () => void };
+      const w = window as unknown as { __releaseDecode?: () => void }; // as: a hook only this test adds
       const orig = window.createImageBitmap.bind(window);
       // as: the test wraps createImageBitmap with the same signature, held until the test releases the decode
       window.createImageBitmap = (async (...args: Parameters<typeof createImageBitmap>) => {
@@ -1207,6 +1208,7 @@ try {
           w.__releaseDecode = r;
         });
         return orig(...args);
+        // as: same call shape, the overloads can't be restated
       }) as typeof createImageBitmap;
     });
     await page.locator("#sprite-tap").click();
@@ -1214,6 +1216,7 @@ try {
     await waitText(page, "#sprite-status", /^The tap tool could not load\./);
     await page.waitForTimeout(200); // an old sprite job started by tapFailed would finish here
     await disabledIs(page, "#sprite-send", true, "Send stays off while the new picture is still being read");
+    // as: the hook set above
     await page.evaluate(() => (window as unknown as { __releaseDecode?: () => void }).__releaseDecode?.());
     await page.waitForSelector("#sprite-send:enabled");
     await page.locator("#sprite-send").click();

@@ -50,8 +50,9 @@ export function labOf(img: Img) {
 // Distance between the colors at x[i..i+2] and y[j..j+2]. Not Math.hypot: it guards against overflow that colors
 // can't reach, and this runs millions of times a picture.
 export const d3 = (x: ArrayLike<number>, i: number, y: ArrayLike<number>, j: number) => {
-  const a = x[i]! - y[j]!,
-    b = x[i + 1]! - y[j + 1]!,
+  // !: callers pass the start of a whole color in both arrays
+  const a = x[i]! - y[j]!, // first channel
+    b = x[i + 1]! - y[j + 1]!, // second channel
     c = x[i + 2]! - y[j + 2]!;
   return Math.sqrt(a * a + b * b + c * c);
 };
@@ -158,7 +159,7 @@ class Flow {
     this.to[e + 1] = u;
     this.cap[e] = c;
     this.cap[e + 1] = rc;
-    this.next[e] = this.head[u]!;
+    this.next[e] = this.head[u]!; // !: u and v are node numbers the graph was made for
     this.next[e + 1] = this.head[v]!;
     this.head[u] = e;
     this.head[v] = e + 1;
@@ -275,7 +276,7 @@ function colorModel(lab: Float32Array, pick: (p: number) => boolean, n: number, 
   const comps = [...Array(K).keys()]
     .filter((c) => cnt[c]! > 0)
     .map((c) => {
-      const s2 = Math.max(4e-4, v[c]! / cnt[c]! / 3);
+      const s2 = Math.max(4e-4, v[c]! / cnt[c]! / 3); // !: c < K, the length of both
       return { c, s2, peak: cnt[c]! / idx.length / (2 * Math.PI * s2) ** 1.5 };
     });
   return (p: number) => {

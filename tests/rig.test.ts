@@ -39,6 +39,7 @@ const RGB: [number, number, number][] = [
   [200, 50, 50],
   [240, 240, 240],
 ];
+// !: legs are the fourth color above
 const DARK_LEG = RGB[3]!.map((v) => Math.round(v * 0.75));
 
 function makeArt(w: number, h: number, draw: (set: SetCell) => void): SpriteArt {
@@ -75,7 +76,7 @@ function rect(set: SetCell, x0: number, y0: number, x1: number, y1: number, c: n
 function makePose(joints: Record<string, JointSpec>): RigPose {
   const pose: RigJoint[] = Array.from({ length: 33 }, () => ({ x: 0, y: 0, z: 0, visibility: 0 }));
   for (const [name, spec] of Object.entries(joints)) {
-    const index = JOINT[name as keyof typeof JOINT];
+    const index = JOINT[name as keyof typeof JOINT]; // the tests name joints only from JOINT
     pose[index] = { x: spec[0], y: spec[1], z: spec[2] ?? 0, visibility: 1 };
   }
   return pose;

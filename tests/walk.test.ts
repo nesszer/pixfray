@@ -36,7 +36,7 @@ const RGB: [number, number, number][] = [
 function makePose(joints: Record<string, JointSpec>): RigPose {
   const pose: RigJoint[] = Array.from({ length: 33 }, () => ({ x: 0, y: 0, z: 0, visibility: 0 }));
   for (const [name, spec] of Object.entries(joints)) {
-    const index = JOINT[name as keyof typeof JOINT];
+    const index = JOINT[name as keyof typeof JOINT]; // the tests name joints only from JOINT
     pose[index] = { x: spec[0], y: spec[1], z: spec[2] ?? 0, visibility: 1 };
   }
   return pose;
@@ -94,7 +94,7 @@ function figure(): { img: Img; tap: Float32Array } {
   const set: SetCell = (x, y, c) => {
     if (x < 0 || y < 0 || x >= FRONT.w || y >= FRONT.h) return;
     const i = (y * FRONT.w + x) * 4;
-    img.data.set(RGB[c]!, i);
+    img.data.set(RGB[c]!, i); // !: c is a palette index
     img.data[i + 3] = 255;
   };
   FRONT.draw(set);

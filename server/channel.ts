@@ -962,7 +962,7 @@ export class ChannelRoom extends DurableObject<Env> {
       logRoomError(this, error, { path: "alarm:results", method: "ALARM" });
     }
     try {
-      await postQueueTurn(this, channel);
+      await postQueueTurn(this, channel, Date.now());
     } catch (error) {
       logRoomError(this, error, { path: "alarm:queue", method: "ALARM" });
     }

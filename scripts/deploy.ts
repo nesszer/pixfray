@@ -7,7 +7,7 @@
 // never the dirty tree or the fragments. After the deploy it names any deploy that landed during the build. `rollout`
 // runs the same checks, then uploads a version without deploying it and moves traffic in steps (scripts/lib/rollout.ts
 // plans each split, shared with scripts/release.ts), refusing when the deployment it planned from changed meanwhile.
-// It never passes --secrets-file and never runs wrangler. Worker names and origins come
+// It never passes --secrets-file and runs only the cf CLI. Worker names and origins come
 // from site.config.js; pure helpers live in scripts/lib/deploy.ts and scripts/lib/rollout.ts.
 import { spawnSync } from "node:child_process";
 import path from "node:path";
