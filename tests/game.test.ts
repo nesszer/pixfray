@@ -29,6 +29,7 @@ import type {
 import {
   chatAmount,
   chatHelpText,
+  chatQueueExpiredText,
   chatQueueTurnText,
   chatReplyText,
   chatResultText,
@@ -866,6 +867,10 @@ test("bot replies: fight line joins, leaves and the queue turn call line", () =>
     chatQueueTurnText({ a: "cara", b: "bob", timeoutMs: 30000 }),
     "@bob, cara's fight is up! Type !accept to fight or !decline to back out within 30 s.",
   );
+  assert.equal(
+    chatQueueExpiredText({ a: "cara", b: "bob" }),
+    "@cara, your fight with bob timed out after 2 min in line. Try again with !fight @bob",
+  );
 });
 
 test("fight line: a refused quick !fight waits in line; repeats and reverse pairs add nothing", () => {
@@ -1007,35 +1012,44 @@ test("fight line: an entry expires after 120 s and is dropped when the channel o
     assert.equal(w.say("cara", "!challenge @dan").reason, "queued");
     return w;
   };
+  const said = (w: Arena) => w.state.events.filter((e) => e.type === "queue_expired").map((e) => [e.a, e.b]);
   // 120 s
   const expiring = setup();
   const expiresAt = must(expiring.state.queue[0]).expiresAt;
   expiring.now = expiresAt - 1;
   expiring.apply({ type: "tick" });
   assert.equal(expiring.state.queue.length, 1, "still in line just before 120 s");
+  assert.deepEqual(said(expiring), []);
   expiring.now = expiresAt;
   expiring.apply({ type: "tick" });
   assert.equal(expiring.state.queue.length, 0, "gone at 120 s");
+  expiring.apply({ type: "tick" });
+  assert.deepEqual(said(expiring), [["id-cara", "id-dan"]], "one event for the timeout");
   // duels off
   const off = setup();
   off.config({ enabled: false });
   assert.equal(off.state.queue.length, 0);
+  assert.deepEqual(said(off), []);
   // bot off
   const noBot = setup();
   noBot.config({ botEnabled: false });
   assert.equal(noBot.state.queue.length, 0);
+  assert.deepEqual(said(noBot), []);
   // chat disconnected
   const offline = setup();
   offline.apply({ type: "chat_disconnected", reason: "disconnected" });
   assert.equal(offline.state.queue.length, 0);
+  assert.deepEqual(said(offline), []);
   // a fighter removed
   const removed = setup();
   removed.admin("removePlayer", { userId: "id-cara" });
   assert.equal(removed.state.queue.length, 0);
+  assert.deepEqual(said(removed), []);
   // reset all
   const reset = setup();
   reset.admin("resetAll");
   assert.equal(reset.state.queue.length, 0);
+  assert.deepEqual(said(reset), []);
   // local-to-real chat switch
   const local = new Arena({ quick: true, chat: false, viewers: ["alice", "bob", "cara", "dan", "eve", "fin"] });
   local.apply({ type: "chat_subscription", subscriptionId: "local-1", status: "enabled", createdAt: local.now });
@@ -1045,6 +1059,7 @@ test("fight line: an entry expires after 120 s and is dropped when the channel o
   assert.equal(local.state.queue.length, 1);
   local.apply({ type: "chat_subscription", subscriptionId: "sub-real", status: "enabled", createdAt: local.now });
   assert.equal(local.state.queue.length, 0);
+  assert.deepEqual(said(local), []);
 });
 
 test("fight line: cancelling a duel or resetting health, round, pair or ranks keeps the line", () => {
@@ -1204,6 +1219,19 @@ test("fight line: queueNextAt names the next blocker lift and repeated ticks at 
   locked.state.queue.push({ a: "id-cara", b: "id-dan", expiresAt: locked.now + 120_000 });
   locked.state.rematchLocks.push({ pair: "id-cara:id-dan", until: locked.now + 5_000 });
   assert.equal(queueNextAt(locked.state, locked.now), locked.now + 5_000);
+
+  // an entry blocked only by an open duel wakes the alarm at its own expiry
+  const busy = new Arena({ quick: true });
+  busy.say("alice", "!challenge @bob");
+  busy.say("cara", "!challenge @alice");
+  assert.equal(queueNextAt(busy.state, busy.now), must(busy.state.queue[0]).expiresAt);
+
+  // a held turn is retried, but never later than the entry's expiry
+  const held = new Arena({ quick: true });
+  held.state.queue.push({ a: "id-cara", b: "id-dan", expiresAt: held.now + 120_000 });
+  assert.equal(queueNextAt(held.state, held.now), held.now);
+  assert.equal(queueNextAt(held.state, held.now, 5_000), held.now + 5_000);
+  assert.equal(queueNextAt(held.state, held.now + 118_000, 5_000), held.now + 120_000);
 
   // a dead entry wants attention now
   const dead = new Arena({ quick: true });

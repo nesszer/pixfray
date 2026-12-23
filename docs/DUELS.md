@@ -11,7 +11,7 @@ Everything a viewer or mod needs to know about a duel, from the challenge to the
   [Ranked and unrated duels](#ranked-and-unrated-duels).
 - `!fray` explains how to join and links to your fighter page.
 
-If a quick fight can't start yet (one of you is in a fight, a result is still playing, a fighter is knocked out or every ring is taken), the challenge waits in line for 2 minutes and goes out by itself. The bot then calls the opponent, who has the usual time to `!accept` or `!decline`. Each viewer can have 2 fights waiting as challenger and 2 as opponent, and a channel 10. `!decline` leaves the line. A pair under the rematch wait and fights with the PixFray bot are not queued.
+If a quick fight can't start yet (one of you is in a fight, a result is still playing, a fighter is knocked out or every ring is taken), the challenge waits in line for 2 minutes and goes out by itself. If it can't go out in time, the bot tells the challenger to try again. When it does go out, the bot calls the opponent, who has the usual time to `!accept` or `!decline`. Each viewer can have 2 fights waiting as challenger and 2 as opponent, and a channel 10. `!decline` leaves the line. A pair under the rematch wait and fights with the PixFray bot are not queued.
 
 ## How a duel is rolled
 
