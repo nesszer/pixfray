@@ -15,6 +15,18 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.28.0 - 2026-12-23
+
+A queued fight that ran out of its 2 minutes left the line silently, so the challenger kept waiting. The bot now says so.
+
+- `server/game.ts`: a queue entry that only ran out of time adds a `queue_expired` event; one dropped for another reason
+  (duels or bot off, chat gone, a fighter removed) still adds nothing. `queueNextAt` also returns an entry's
+  `expiresAt`, so the alarm wakes at the 2 minutes instead of at the next unrelated wake.
+- `server/fight-queue.ts` (new): the line's limits and which entries are dead, moved out of `server/game.ts`.
+- `server/replies.ts` (`chatEventText`), `server/room-bot.ts`: the line, said once, under the reply cap.
+- `server/channel.ts` (`unsaidSince`): a page read that noticed a timeout before the alarm did used to swallow its line,
+  for an expired challenge too. The alarm now runs at once and says it.
+
 ## 0.27.6 - 2026-12-23
 
 `bun run typecheck` now ends with `scripts/agent-rules.ts`, a check of the repo rules that reviews keep catching.
