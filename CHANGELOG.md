@@ -15,6 +15,21 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.27.5 - 2026-12-23
+
+A local server (`bun run dev`) no longer starts with the live chat bot's settings.
+
+- `cloudflare.config.ts`: `cf dev` is told by its mode, not by a "dev" argument the config never saw. The chat bot,
+  sentry mode, loot drops, Workers AI and the other cloud bindings are off there. A build or deploy with
+  `--mode development` now fails instead of dropping them.
+
+The owner page shows how far new sign-ups get: sign-up page opened, signed in with Twitch, channel turned on, overlay
+connected, first duel finished.
+
+- `server/setup-steps.ts`: page opens and new sign-ins are anonymous totals per day, kept 31 days; each room keeps the
+  time of its first overlay and its first finished duel. Counting starts with this release.
+- New `GET /api/dev/signups`; `GET /api/dev/progress` also answers `firstOverlayAt` and `firstDuelAt`.
+
 ## 0.27.4 - 2026-12-23
 
 Unexpected server errors reach Sentry, so they are seen without reading the logs.
