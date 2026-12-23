@@ -35,18 +35,20 @@ export default defineConfig(({ mode }) => {
   const channelOrigins = Object.fromEntries(
     Object.entries(channelDomains).map(([channel, domain]) => [channel, "https://" + domain]),
   );
-  const bot = localTest || process.argv.includes("dev") ? "" : site.bot[environment]; // no chat bot on a local server
+  // A local server: the local test server, or `cf dev`. cf dev runs this file in a vite process without "dev" in its
+  // arguments, so the mode tells (development there, production or test in a build or a deploy).
+  const local = localTest || mode === "development";
+  const bot = local ? "" : site.bot[environment]; // no chat bot on a local server
   // Sentry mode (server/sentry.ts): the channels whose chat is recorded; none on a local server, like the bot.
-  const sentry: string[] = localTest || process.argv.includes("dev") ? [] : site.sentry?.[environment] || [];
+  const sentry: string[] = local ? [] : site.sentry?.[environment] || [];
   // Loot drops (server/loot.ts): the channels that run them; none on a local server.
-  const loot: string[] = localTest || process.argv.includes("dev") ? [] : site.loot?.[environment] || [];
+  const loot: string[] = local ? [] : site.loot?.[environment] || [];
   // Turnstile on sign-up (server/turnstile.ts): the public site key; off for the local test server.
   const turnstile: string = localTest ? "" : site.turnstile?.[environment] || "";
-  // Server errors to Sentry (server/error-report.ts): the public DSN; none on a local server. `cf dev` runs this file in
-  // a vite process without "dev" in its arguments, so the mode tells (development there, production or test in a build).
-  const errorDsn: string = localTest || mode === "development" ? "" : site.errors?.[environment] || "";
+  // Server errors to Sentry (server/error-report.ts): the public DSN; none on a local server.
+  const errorDsn: string = local ? "" : site.errors?.[environment] || "";
   // Cloud-only bindings: a local server (cf dev or the local test server) goes without them.
-  const cloud = !localTest && !process.argv.includes("dev");
+  const cloud = !local;
   return {
     worker: defineWorker({
       name,
@@ -154,7 +156,7 @@ export default defineConfig(({ mode }) => {
         ...(sentry.length ? { SENTRY_CHANNELS: bindings.text(JSON.stringify(sentry)) } : {}),
         ...(loot.length ? { LOOT_CHANNELS: bindings.text(JSON.stringify(loot)) } : {}),
         // Workers AI for the optional sprite redraw (server/sprites.ts); a local server goes without it.
-        ...(localTest || process.argv.includes("dev") ? {} : { AI: bindings.ai() }),
+        ...(local ? {} : { AI: bindings.ai() }),
         ...(localTest ? { MINI_LOCAL_TEST: bindings.text("1") } : {}),
       },
     }),
