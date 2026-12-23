@@ -39,7 +39,7 @@ bun run dev
 `bun run check` runs everything below plus the unit tests. The pre-commit hook runs `bun run check:fast`
 (everything below, no unit tests), the pre-push hook runs the unit tests, and CI
 (`.github/workflows/ci.yml`) runs it in one job, next to a production build, a gitleaks scan of the
-whole history and `bun run audit`. The repo is private, so Actions minutes are metered: CI runs on each pull
+whole history and `bun run audit`. CI runs on each pull
 request into `main`, and when started by hand (the Actions tab, or `gh workflow run ci.yml --ref <branch>`). The deploy
 workflow runs it before uploading a version.
 

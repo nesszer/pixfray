@@ -281,7 +281,7 @@ test("CI workflow runs on PRs into main and by hand in one job, scans for secret
   assert.deepEqual(
     Object.keys(on).sort(),
     ["pull_request", "workflow_dispatch"],
-    "no push trigger: Actions minutes are metered on a private repo",
+    "no push trigger: every change reaches main through a PR that already ran CI",
   );
   assert.deepEqual(on.pull_request.branches, ["main"], "only PRs into main start a run");
   assert.deepEqual(Object.keys(wf.jobs), ["test"], "one job, so a run bills one rounded-up minute count");

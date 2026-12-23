@@ -39,6 +39,10 @@ pictures, and two test files and one check script finish sooner.
   one-second gap still does.
 - `scripts/strict-check.ts`: asks `tsc` about its five programs at once.
 
+The GitHub repository is public again, so the docs no longer call the source private.
+
+- `README.md`, `docs/DEVELOPMENT.md`, `.github/workflows/ci.yml`: wording only; CI triggers are unchanged.
+
 Two output fixes in the local rollout tooling, found on the first production release with it (0.18.15).
 
 - `rollout status`, `check` and `rollback` showed a version deployed before the `BUILD_COMMIT` binding as "unknown
