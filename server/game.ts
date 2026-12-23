@@ -414,8 +414,9 @@ function openQueued(state: GameState, now: number): boolean {
 }
 
 /** When the fight line next needs the alarm: now if an entry can open or is dead, else the earliest blocker lift
- * (a hidden result's revealAt, a knockout's respawnAt or a rematch lock's until) or expiry, or null for an empty line. */
-export function queueNextAt(state: GameState, now: number): number | null {
+ * (a hidden result's revealAt, a knockout's respawnAt or a rematch lock's until) or expiry, or null for an empty line.
+ * While turns are held (server/room-bot.ts queueHeld), one that could open is tried again after `retryMs`. */
+export function queueNextAt(state: GameState, now: number, retryMs = 0): number | null {
   let next: number | null = null;
   const sooner = (at: number): void => {
     if (at > now && (next === null || at < next)) next = at;
@@ -425,8 +426,11 @@ export function queueNextAt(state: GameState, now: number): number | null {
     const a = player(state, entry.a);
     const b = player(state, entry.b);
     if (!a || !b) return now;
-    if (!challengeBlock(state, a, b, now)) return now;
     sooner(entry.expiresAt);
+    if (!challengeBlock(state, a, b, now)) {
+      if (!retryMs) return now;
+      sooner(now + retryMs);
+    }
     const pair = pairKey(entry.a, entry.b);
     const lock = state.rematchLocks.find((item) => item.pair === pair && item.until > now);
     if (lock) sooner(lock.until);

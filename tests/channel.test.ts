@@ -3182,6 +3182,35 @@ test("chat bot: a fight that runs out of time in line is said once, and leaving 
   assert.equal(tw.sent.length, 1);
 });
 
+test("chat bot: a page read that notices a timeout first leaves its line to the alarm, said once", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom(tw.env, "alice", "bob", "cara");
+  const texts = () => tw.sent.map((m) => m.message);
+  await r.line("u1", "alice", "!challenge @bob");
+  await r.line("u3", "cara", "!challenge @alice");
+  r.edit((s) => {
+    for (const e of s.queue) e.expiresAt = Date.now() - 1;
+  });
+  await r.call("/state");
+  assert.equal(r.state().queue.length, 0, "the read dropped the entry");
+  assert.deepEqual(texts(), []);
+  assert.ok(must(r.ctx.storage.alarm) <= Date.now() + 1000, "the alarm is set for now");
+  await r.alarm();
+  assert.match(must(texts()[0]), /^@cara, your fight with alice timed out/);
+  // the same for a challenge that ran out
+  r.edit((s) => {
+    for (const d of s.duels) d.expiresAt = Date.now() - 1;
+  });
+  await r.call("/state");
+  await r.alarm();
+  assert.equal(tw.sent.length, 2);
+  assert.match(must(texts()[1]), /^Challenge expired: @bob didn't answer alice/);
+  await r.alarm();
+  assert.equal(tw.sent.length, 2, "each said once");
+  assert.equal(r.unsaidSince, undefined);
+  assert.ok((r.ctx.storage.alarm ?? Infinity) > Date.now() + 1000, "no alarm loop");
+});
+
 test("chat bot: the reply cap holds a queued turn, and the alarm retries it soon", async (t) => {
   const tw = fakeTwitch(t);
   const r = await botRoom(tw.env, "alice", "bob", "cara");

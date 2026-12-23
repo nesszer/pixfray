@@ -1226,6 +1226,13 @@ test("fight line: queueNextAt names the next blocker lift and repeated ticks at 
   busy.say("cara", "!challenge @alice");
   assert.equal(queueNextAt(busy.state, busy.now), must(busy.state.queue[0]).expiresAt);
 
+  // a held turn is retried, but never later than the entry's expiry
+  const held = new Arena({ quick: true });
+  held.state.queue.push({ a: "id-cara", b: "id-dan", expiresAt: held.now + 120_000 });
+  assert.equal(queueNextAt(held.state, held.now), held.now);
+  assert.equal(queueNextAt(held.state, held.now, 5_000), held.now + 5_000);
+  assert.equal(queueNextAt(held.state, held.now + 118_000, 5_000), held.now + 120_000);
+
   // a dead entry wants attention now
   const dead = new Arena({ quick: true });
   dead.state.queue.push({ a: "id-cara", b: "id-dan", expiresAt: dead.now });

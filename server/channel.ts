@@ -20,7 +20,7 @@ import { STATS } from "./upgrades.ts";
 import { ensurePointsSchema } from "./points.ts";
 import { ensurePetSchema } from "./pets.ts";
 import { ensureSpriteSchema } from "./sprites.ts";
-import { chatReminderText } from "./replies.ts";
+import { chatEventText, chatReminderText } from "./replies.ts";
 import { duelInactivityMs } from "./model.ts";
 import type { Duel, GameEvent, GameState, LootShow, ReduceOutput, Snapshot } from "./model.ts";
 import type { Env } from "./env.ts";
@@ -189,6 +189,7 @@ export class ChannelRoom extends DurableObject<Env> {
   declare liveCache: { at: number; stream: { id: string; startedAt: number } | null } | undefined;
   /** Duel ids whose expired-challenge line went out. */
   declare expiredSaid: Set<string> | undefined;
+  declare unsaidSince: number | undefined; // the revision before the first event whose bot line still has to go out
   declare postingResults: Promise<void> | null | undefined;
   /** The alarm this instance last set (null: none), undefined until it sets or clears one. */
   declare alarmAt: number | null | undefined;
@@ -479,6 +480,7 @@ export class ChannelRoom extends DurableObject<Env> {
   traceEvents(channel: string, state: GameState, since: number): void {
     for (const e of state.events) {
       if (Number(e.id) <= since) continue;
+      if (chatEventText(e, String, 0)) this.unsaidSince ??= since;
       count(this, "event_" + e.type);
       if (e.type === "duel_completed") markStep(this, "duel");
       const source = /^(challenge|duel|rank|pair)_/.test(e.type)
@@ -851,12 +853,10 @@ export class ChannelRoom extends DurableObject<Env> {
         if (status === "completed" && revealAt !== undefined && revealAt > now)
           due.push({ at: revealAt + 1, why: "result_reveal" });
     if (this.dueResults(state, now).length) due.push({ at: now + RESULT_RETRY_MS, why: "result_retry" }); // one that couldn't go out yet
-    const turn = queueNextAt(state, now);
-    if (turn !== null)
-      due.push({
-        at: turn <= now && queueHeld(this, state, now) ? now + RESULT_RETRY_MS : turn,
-        why: "queue",
-      });
+    const retry = state.queue.length && queueHeld(this, state, now) ? RESULT_RETRY_MS : 0;
+    const turn = queueNextAt(state, now, retry);
+    if (turn !== null) due.push({ at: turn, why: "queue" });
+    if (this.unsaidSince !== undefined) due.push({ at: now, why: "unsaid" });
     const reminder = this.reminderDue(state);
     if (reminder) due.push({ at: reminder, why: "reminder" });
     for (const at of this.lootDue(state, now)) due.push({ at, why: "loot" });

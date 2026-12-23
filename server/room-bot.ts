@@ -1066,6 +1066,8 @@ export function processChatMessage(
 // ran out of time in line, a queued fight's turn), on a channel the bot reads. Each is said once: the alarm and a later
 // command can both notice the same one.
 function expiredLines(room: ChannelRoom, state: GameState, since: number): string[] {
+  since = Math.min(since, room.unsaidSince ?? since); // a page read can notice one first, and it says nothing itself
+  room.unsaidSince = undefined;
   if (!room.botSource(state)) return [];
   room.expiredSaid ||= new Set();
   const lines: string[] = [];

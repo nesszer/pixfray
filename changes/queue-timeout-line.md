@@ -9,6 +9,8 @@ A queued fight that ran out of its 2 minutes left the line silently, so the chal
   `expiresAt`, so the alarm wakes at the 2 minutes instead of at the next unrelated wake.
 - `server/fight-queue.ts` (new): the line's limits and which entries are dead, moved out of `server/game.ts`.
 - `server/replies.ts` (`chatEventText`), `server/room-bot.ts`: the line, said once, under the reply cap.
+- `server/channel.ts` (`unsaidSince`): a page read that noticed a timeout before the alarm did used to swallow its line,
+  for an expired challenge too. The alarm now runs at once and says it.
 
 <!-- page -->
 - New: if a waiting fight can't start within 2 minutes, the bot tells the challenger to try again.
