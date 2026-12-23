@@ -57,6 +57,8 @@ test("mod-badges: mod badge ids only in server/badges.ts, .badges read only by t
     "const n = x! / ev.badges.length / c;",
     'const list = ev["badges"];',
     "const { badges } = ev;",
+    "const sql = \"SELECT 1 FROM users WHERE role = 'moderator'\";",
+    `const body = '{"set_id":"moderator"}';`,
   ]);
   expectClean({
     "server/badges.ts": 'export const MOD_BADGES = new Set(["moderator", "lead_moderator"]);\n',
@@ -114,6 +116,11 @@ test("server-imports-src: server code never imports from src/", () => {
 test("site-literals: a site login or domain is read from site.config.js, not typed", () => {
   expectRule("site-literals", { "server/x.ts": 'const login = "alice";\n' });
   expectRule("site-literals", { "server/x.ts": "const url = `https://example.test/play/?c=${c}`;\n" });
+  expectEach("site-literals", "src/x", [
+    "const sql = `SELECT * FROM channels WHERE login = 'alice'`;",
+    'const html = `<input value="alice">`;',
+  ]);
+  expectClean({ "server/x.ts": 'const text = "malice, or alice in a sentence";\n' });
   expectClean({ "server/x.ts": "const login = site.owner.login;\n" });
 });
 

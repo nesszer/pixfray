@@ -122,6 +122,9 @@ const stringOf = (node: unknown): string | undefined => {
   const value = node.type === "TemplateElement" ? asRecord(node["value"])["cooked"] : node["value"];
   return (node.type === "Literal" || node.type === "TemplateElement") && typeof value === "string" ? value : undefined;
 };
+// Whether a string is the value, or holds it in quotes of its own, as SQL, HTML and JSON text do.
+const namesValue = (text: string, value: string): boolean =>
+  text === value || ['"', "'", "`"].some((quote) => text.includes(`${quote}${value}${quote}`));
 // The name a member read or a destructured key uses: a.name, a["name"] or { name }.
 const keyOf = (node: Node, field: "property" | "key"): string | undefined => {
   const name = node[field];
@@ -163,7 +166,10 @@ const modBadges: HardRule = {
       const { nodes, lineAt } = sourceOf(file);
       for (const node of nodes) {
         const line = lineAt(node.start);
-        if (file !== "server/badges.ts" && /^(lead_moderator|moderator)$/.test(stringOf(node) ?? ""))
+        if (
+          file !== "server/badges.ts" &&
+          ["lead_moderator", "moderator"].some((id) => namesValue(stringOf(node) ?? "", id))
+        )
           hits.push({ file, line, message: "mod badge id written as a string literal" });
         if (!BADGE_READERS.has(file) && namesRead(node).includes("badges"))
           hits.push({ file, line, message: ".badges read outside the two badge readers" });
@@ -272,7 +278,7 @@ const siteLiterals: HardRule = {
         const literal = stringOf(node)?.toLowerCase();
         if (literal === undefined) continue;
         const value =
-          site.logins.find((login) => login.toLowerCase() === literal) ??
+          site.logins.find((login) => namesValue(literal, login.toLowerCase())) ??
           site.domains.find((domain) => literal.includes(domain.toLowerCase()));
         if (value) hits.push({ file, line: lineAt(node.start), message: `string literal "${value}" is a site value` });
       }
