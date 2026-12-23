@@ -809,6 +809,11 @@ test("rollout status's undo line is a rollback that runs: bare in a rollout, --v
     undoOf("production", "promoted", [single(NEW, 1)]),
     "node scripts/deploy.ts rollout rollback --version <uuid>",
   );
+  // a rollout with so many steps that the list holds only splits: no earlier version to pick, so a bare one can't run
+  const onlySplits = [splitOf(3, [NEW, 20], [OLD, 80]), splitOf(2, [NEW, 10], [OLD, 90])];
+  assert.equal(planRollback(onlySplits).target, null);
+  assert.equal(undoOf("production", "split", onlySplits), "node scripts/deploy.ts rollout rollback --version <uuid>");
+  assert.match(checkFailureHint("production", onlySplits), /^roll back with .* --version <uuid>$/);
   // every suggested command passes rollbackRefusal
   for (const list of [during, promoted, fullDeploy]) {
     const version =

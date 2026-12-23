@@ -444,19 +444,21 @@ export function guardChanged(guardId: string | undefined, now: Deployment[]): st
   );
 }
 
-/** The rollback command that runs now: bare when rollbackRefusal lets it (a split, or right after a promote), else
- *  `--version` with the version a bare rollback would pick (`<uuid>` when there is none). */
+/** The rollback command that runs now: bare when rollbackRefusal lets it (a split, or right after a promote) and the
+ *  list still names an earlier version, else `--version` with the version a bare rollback would pick (`<uuid>` when
+ *  there is none). */
 export function rollbackCommand(mode: Mode, deployments: Deployment[] | undefined): string {
   const cmd = `node scripts/deploy.ts rollout rollback${mode === "test" ? " --mode test" : ""}`;
-  if (!rollbackRefusal(deployments, "", false)) return cmd;
-  return `${cmd} --version ${planRollback(deployments).target || "<uuid>"}`;
+  const { target } = planRollback(deployments);
+  if (target && !rollbackRefusal(deployments, "", false)) return cmd;
+  return `${cmd} --version ${target || "<uuid>"}`;
 }
 
 /** The command `rollout check` suggests when a check fails: rollbackCommand, and after a full deploy, another
  *  session's change or an earlier rollback (where a bare rollback refuses) also the `--force` form. */
 export function checkFailureHint(mode: Mode, deployments: Deployment[] | undefined): string {
   const cmd = `node scripts/deploy.ts rollout rollback${mode === "test" ? " --mode test" : ""}`;
-  if (!rollbackRefusal(deployments, "", false)) return `roll back with ${cmd}`;
+  if (!rollbackRefusal(deployments, "", false)) return `roll back with ${rollbackCommand(mode, deployments)}`;
   return (
     "the serving version didn't come from a rollout promote, so a bare rollback refuses; read rollout status, then " +
     `roll back with ${rollbackCommand(mode, deployments)} (or ${cmd} --force)`
@@ -584,8 +586,8 @@ export function versionLine(v: RolloutVersion, share: number | string, git: Git)
 }
 
 /** The commands to run next, printed after each step. `deployments` (the list `rollout status` read) makes the undo
- *  line rollbackCommand's, so it never names a bare rollback that refuses; without it (right after start, step,
- *  promote or rollback) the bare rollback runs. */
+ *  line rollbackCommand's, so it never names a bare rollback that refuses; without it (right after start, step
+ *  or promote) the line is the bare rollback. The rolled-back state prints no undo line. */
 export function nextCommands(
   mode: Mode,
   state: "split" | "promoted" | "rolled-back",
