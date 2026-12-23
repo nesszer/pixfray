@@ -21,10 +21,17 @@ export type SentryRuleName = "new_account" | "early_link" | "repeat_spam" | "cap
 
 export type SentryLevel = 1 | 2 | 3 | 4 | 5;
 
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null;
+
 type BehaviourRule = "repeat_spam" | "caps_wall" | "emote_wall" | "mass_mention";
 const BEHAVIOUR_RULES: BehaviourRule[] = ["repeat_spam", "caps_wall", "emote_wall", "mass_mention"];
 
 type LevelRow = {
+  /** A link trips early_link within the chatter's first this many lines. */
+  linkLines: number;
+  /** While the record is cold, only from an account younger than this many days. */
+  linkDays: number;
   /** Account younger than this many days trips new_account. */
   newAccountDays: number;
   /** Behaviour rules that run at this level. */
@@ -43,9 +50,12 @@ type LevelRow = {
   repeats: number;
 };
 
-// The level table (spec: Sentry step 3, Levels). Values for rules a level does not run are unused.
-export const SENTRY_LEVELS: Record<SentryLevel, LevelRow> = {
+// The default level table; the SENTRY_CONFIG secret can replace any number in it (sentryLevels), so a site's real limits
+// need not be public. Values for rules a level does not run are unused.
+export const SENTRY_LEVELS: SentryLevels = {
   1: {
+    linkLines: 3,
+    linkDays: 30,
     newAccountDays: 7,
     rules: [],
     skipSubs: true,
@@ -58,6 +68,8 @@ export const SENTRY_LEVELS: Record<SentryLevel, LevelRow> = {
     repeats: 0,
   },
   2: {
+    linkLines: 3,
+    linkDays: 30,
     newAccountDays: 7,
     rules: ["repeat_spam", "mass_mention"],
     skipSubs: true,
@@ -70,6 +82,8 @@ export const SENTRY_LEVELS: Record<SentryLevel, LevelRow> = {
     repeats: 3,
   },
   3: {
+    linkLines: 3,
+    linkDays: 30,
     newAccountDays: 7,
     rules: BEHAVIOUR_RULES,
     skipSubs: true,
@@ -82,6 +96,8 @@ export const SENTRY_LEVELS: Record<SentryLevel, LevelRow> = {
     repeats: 3,
   },
   4: {
+    linkLines: 3,
+    linkDays: 30,
     newAccountDays: 14,
     rules: BEHAVIOUR_RULES,
     skipSubs: true,
@@ -94,6 +110,8 @@ export const SENTRY_LEVELS: Record<SentryLevel, LevelRow> = {
     repeats: 3,
   },
   5: {
+    linkLines: 3,
+    linkDays: 30,
     newAccountDays: 30,
     rules: BEHAVIOUR_RULES,
     skipSubs: false,
@@ -107,6 +125,67 @@ export const SENTRY_LEVELS: Record<SentryLevel, LevelRow> = {
   },
 };
 
+export type SentryLevels = Record<SentryLevel, LevelRow>;
+
+const isCount = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0;
+const isRule = (v: unknown): v is BehaviourRule => BEHAVIOUR_RULES.some((rule) => rule === v);
+
+/** One level's row with the patch applied, or null when a key or value is wrong. */
+function patchRow(row: LevelRow, patch: Obj): LevelRow | null {
+  const out = { ...row };
+  for (const [key, v] of Object.entries(patch)) {
+    switch (key) {
+      case "rules":
+        if (!Array.isArray(v) || !v.every(isRule)) return null;
+        out.rules = v;
+        break;
+      case "skipSubs":
+        if (typeof v !== "boolean") return null;
+        out.skipSubs = v;
+        break;
+      case "maxLines":
+      case "coldDays":
+        if (v !== null && !isCount(v)) return null;
+        out[key] = v;
+        break;
+      case "linkLines":
+      case "linkDays":
+      case "newAccountDays":
+      case "capsLetters":
+      case "capsPercent":
+      case "emotes":
+      case "mentions":
+      case "repeats":
+        if (!isCount(v)) return null;
+        out[key] = v;
+        break;
+      default:
+        return null;
+    }
+  }
+  // a rule that runs with a limit of 0 would trip on every line
+  const limits: Record<BehaviourRule, number> = {
+    repeat_spam: out.repeats,
+    caps_wall: Math.min(out.capsLetters, out.capsPercent),
+    emote_wall: out.emotes,
+    mass_mention: out.mentions,
+  };
+  return out.rules.every((rule) => limits[rule] > 0) ? out : null;
+}
+
+/** SENTRY_LEVELS with the changes in `raw` (`{"3": {"emotes": 12}}`), or null when there are none or any is wrong. */
+export function sentryLevels(raw: unknown): SentryLevels | null {
+  if (!isObj(raw) || Object.keys(raw).length === 0) return null;
+  const out = { ...SENTRY_LEVELS };
+  for (const [key, patch] of Object.entries(raw)) {
+    const level = ([1, 2, 3, 4, 5] as const).find((n) => String(n) === key);
+    const row = level && isObj(patch) ? patchRow(SENTRY_LEVELS[level], patch) : null;
+    if (!level || !row) return null;
+    out[level] = row;
+  }
+  return out;
+}
+
 export type SentryRuleInput = SentryFeatures & {
   /** Lines this chatter had recorded before the current one. */
   linesEver: number;
@@ -116,9 +195,6 @@ export type SentryRuleInput = SentryFeatures & {
   /** Same-hash lines in the last 60 s, including this one. */
   repeats: number;
 };
-
-type Obj = Record<string, unknown>;
-const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null;
 
 // http(s)://, www., or word.tld with a common TLD. Deliberately short; a miss is cheaper than a false ping.
 const LINK = /\bhttps?:\/\/\S|\bwww\.\S|\b[a-z0-9-]+\.(?:com|net|org|gg|tv|io|xyz|me|co|app|dev|ly|gl|be|info|cc)\b/i;
@@ -172,14 +248,19 @@ export function sentryFeatures(ev: unknown): SentryFeatures {
 }
 
 /** The rules that a line trips, in fixed order. Mods and VIPs are exempt. */
-export function sentryRules(input: SentryRuleInput, level: SentryLevel = 3): SentryRuleName[] {
+export function sentryRules(
+  input: SentryRuleInput,
+  level: SentryLevel = 3,
+  levels: SentryLevels = SENTRY_LEVELS,
+): SentryRuleName[] {
   if (input.badge === "mod" || input.badge === "vip") return [];
-  const row = SENTRY_LEVELS[level];
+  const row = levels[level];
   const out: SentryRuleName[] = [];
   const age = input.accountAgeDays;
   if (age !== null && age < row.newAccountDays) out.push("new_account");
   // Cold channels have no record yet, so an early line alone is not enough: wait until warm, or use a young account.
-  if (input.link && input.linesEver < 3 && (input.warm || (age !== null && age < 30))) out.push("early_link");
+  if (input.link && input.linesEver < row.linkLines && (input.warm || (age !== null && age < row.linkDays)))
+    out.push("early_link");
   // Hype in chat (W W W, caps, emote walls) is normal for regulars, so the behaviour rules are for chatters sentry hardly
   // knows: under the level's line limit, and while the record is cold only accounts under its day limit.
   const lowLines = row.maxLines === null || input.linesEver < row.maxLines;

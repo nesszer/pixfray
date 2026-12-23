@@ -27,7 +27,7 @@ import type { DiscordEmbed } from "../server/discord.ts";
 
 const NOW = 1_800_000_000_000;
 const DEV = "x".repeat(40);
-const SENTRY = JSON.stringify(["nesszerra"]);
+const SENTRY = JSON.stringify({ channels: ["nesszerra"] });
 const OWNER_ID = "42";
 const env = asEnv(SECRETS);
 
@@ -36,7 +36,7 @@ function setup(extra: Record<string, string> = {}) {
   const ctx = fakeCtx();
   const room = new ChannelRoom(
     ctx,
-    asEnv({ INTERNAL_SECRET: INTERNAL, DEV_TOOLS_TOKEN: DEV, SENTRY_CHANNELS: SENTRY, ...extra }),
+    asEnv({ INTERNAL_SECRET: INTERNAL, DEV_TOOLS_TOKEN: DEV, SENTRY_CONFIG: SENTRY, ...extra }),
   );
   return { room, sql: ctx.storage.sql };
 }
@@ -52,11 +52,24 @@ const say = (room: ChannelRoom, userId: string, login: string, messageId = "line
 const rows = ({ sql }: Setup) => sql.exec("SELECT * FROM sentry_chatters ORDER BY user_id").toArray() as Loose[];
 
 test("sentry channels: a JSON list of logins, lowercased; anything else records nothing", () => {
-  assert.deepEqual(sentryChannels({ SENTRY_CHANNELS: '["MiolaFFF","nesszerra"]' }), ["miolafff", "nesszerra"]);
-  assert.deepEqual(sentryChannels({ SENTRY_CHANNELS: "not json" }), []);
-  assert.deepEqual(sentryChannels({ SENTRY_CHANNELS: '{"a":1}' }), []);
-  assert.deepEqual(sentryChannels({ SENTRY_CHANNELS: '["bad name!", 3, "ok_1"]' }), ["ok_1"]);
+  assert.deepEqual(sentryChannels({ SENTRY_CONFIG: '{"channels":["MiolaFFF","nesszerra"]}' }), [
+    "miolafff",
+    "nesszerra",
+  ]);
+  assert.deepEqual(sentryChannels({ SENTRY_CONFIG: "not json" }), []);
+  assert.deepEqual(sentryChannels({ SENTRY_CONFIG: '{"a":1}' }), []);
+  assert.deepEqual(sentryChannels({ SENTRY_CONFIG: '{"channels":["bad name!", 3, "ok_1"]}' }), ["ok_1"]);
   assert.deepEqual(sentryChannels({}), []);
+});
+
+test("sentry config: the owner's view says whether the secret's own limits are in use", async () => {
+  const custom = async (levels?: unknown) => {
+    const { room } = setup({ SENTRY_CONFIG: JSON.stringify({ channels: ["nesszerra"], levels }) });
+    return (await call(room, "/sentry")).body.customLevels;
+  };
+  assert.equal(await custom(), false);
+  assert.equal(await custom({ 3: { emotes: 12 } }), true);
+  assert.equal(await custom({ 3: { emotes: "12" } }), false, "a mistake falls back to the defaults");
 });
 
 test("sentry route: the body is ids and a login, and message text is not read", () => {
@@ -67,7 +80,7 @@ test("sentry route: the body is ids and a login, and message text is not read", 
 });
 
 test("sentry room: a line counts only on a listed channel and only while the channel is live", async () => {
-  const other = setup({ SENTRY_CHANNELS: '["miolafff"]' });
+  const other = setup({ SENTRY_CONFIG: '{"channels":["miolafff"]}' });
   await devLive(other.room, true, "s1");
   assert.equal((await say(other.room, "1", "alice")).body.recorded, false, "nesszerra is not on this list");
   assert.deepEqual(rows(other), []);
@@ -202,10 +215,10 @@ test("sentry: a channel off the sentry list, or not built in, records nothing", 
 });
 
 test("sentry through the Worker: a live line is counted in its room after the 204, and the table stays out of the state and exports", async () => {
-  const rooms = realRooms({ DEV_TOOLS_TOKEN: DEV, SENTRY_CHANNELS: SENTRY });
+  const rooms = realRooms({ DEV_TOOLS_TOKEN: DEV, SENTRY_CONFIG: SENTRY });
   const room = rooms.room("nesszerra");
   await roomCall(room, "/dev-live", { method: "POST", body: { live: true, streamId: "s1" } });
-  const workerEnv = asEnv({ ...SECRETS, ROOMS: namespace(rooms.fetch), DEV_TOOLS_TOKEN: DEV, SENTRY_CHANNELS: SENTRY });
+  const workerEnv = asEnv({ ...SECRETS, ROOMS: namespace(rooms.fetch), DEV_TOOLS_TOKEN: DEV, SENTRY_CONFIG: SENTRY });
   const waits: Promise<unknown>[] = [];
   const ctx = asExecutionContext({ waitUntil: (p: Promise<unknown>) => void waits.push(p) });
   const res = await worker.fetch(
@@ -317,12 +330,12 @@ const MOD: User = { id: "3", login: "modder", displayName: "Modder" };
 /** The Worker over in-memory auth and real rooms (the rooms have the test-site dev tools, so a live stream can be set). */
 function apiFixture(extra: Record<string, string> = {}) {
   const entries = new Map<string, Loose>();
-  const real = realRooms({ DEV_TOOLS_TOKEN: DEV, SENTRY_CHANNELS: SENTRY });
+  const real = realRooms({ DEV_TOOLS_TOKEN: DEV, SENTRY_CONFIG: SENTRY });
   const env = asEnv({
     ...SECRETS,
     AUTH: memoryAuth(entries),
     ROOMS: namespace(real.fetch),
-    SENTRY_CHANNELS: SENTRY,
+    SENTRY_CONFIG: SENTRY,
     ...extra,
   });
   return { env, entries, real };
@@ -583,6 +596,19 @@ test("sentry rules: on a cold record a caps line from an unknown-age account pin
   assert.equal(web.discordCalls().length, 1);
 });
 
+test("sentry rules: a room uses the limits in the SENTRY_CONFIG secret", async (t) => {
+  const web = webFake();
+  t.mock.method(globalThis, "fetch", web.fetch);
+  const config = { channels: ["nesszerra"], levels: { 3: { capsLetters: 40 } } };
+  const s = setup({ SENTRY_DISCORD_WEBHOOK: HOOK, SENTRY_CONFIG: JSON.stringify(config) });
+  await devLive(s.room, true, "s1");
+  warmUp(s.room);
+  await sayWith(s.room, "2", "alice", feat({ letters: 30, upper: 30 }));
+  assert.equal(pingRows(s), 0, "30 capital letters trip the default, not the secret's 40");
+  await sayWith(s.room, "2", "alice", feat({ letters: 40, upper: 40 }));
+  assert.equal(pingRows(s), 1);
+});
+
 test("sentry pings: one ping per chatter per stream", async (t) => {
   const web = webFake();
   t.mock.method(globalThis, "fetch", web.fetch);
@@ -762,14 +788,14 @@ test("sentry API: the owner sees the pings newest first, and forget removes that
 });
 
 test("sentry through the Worker: the /sentry/chat body carries the features and no message text", async () => {
-  const rooms = realRooms({ DEV_TOOLS_TOKEN: DEV, SENTRY_CHANNELS: SENTRY });
+  const rooms = realRooms({ DEV_TOOLS_TOKEN: DEV, SENTRY_CONFIG: SENTRY });
   await roomCall(rooms.room("nesszerra"), "/dev-live", { method: "POST", body: { live: true, streamId: "s1" } });
   const bodies: string[] = [];
   const ns = namespace((name, url, init) => {
     if (url.includes("/sentry/chat")) bodies.push(String((init as Loose).body));
     return rooms.fetch(name, url, init);
   });
-  const workerEnv = asEnv({ ...SECRETS, ROOMS: ns, DEV_TOOLS_TOKEN: DEV, SENTRY_CHANNELS: SENTRY });
+  const workerEnv = asEnv({ ...SECRETS, ROOMS: ns, DEV_TOOLS_TOKEN: DEV, SENTRY_CONFIG: SENTRY });
   const waits: Promise<unknown>[] = [];
   const ctx = asExecutionContext({ waitUntil: (p: Promise<unknown>) => void waits.push(p) });
   const res = await worker.fetch(
@@ -983,14 +1009,14 @@ test("sentry command: Shared Chat lines and PixFray's own bot lines call nothing
 test("sentry command through the Worker: off then on changes the room, is answered on Discord, and works while off", async (t) => {
   const web = webFake();
   t.mock.method(globalThis, "fetch", web.fetch);
-  const rooms = realRooms({ DEV_TOOLS_TOKEN: DEV, SENTRY_CHANNELS: SENTRY });
+  const rooms = realRooms({ DEV_TOOLS_TOKEN: DEV, SENTRY_CONFIG: SENTRY });
   const room = rooms.room("nesszerra");
   await roomCall(room, "/dev-live", { method: "POST", body: { live: true, streamId: "s1" } });
   const workerEnv = asEnv({
     ...SECRETS,
     ROOMS: namespace(rooms.fetch),
     DEV_TOOLS_TOKEN: DEV,
-    SENTRY_CHANNELS: SENTRY,
+    SENTRY_CONFIG: SENTRY,
     SENTRY_DISCORD_WEBHOOK: HOOK,
     OWNER_TWITCH_ID: OWNER_ID,
   });
@@ -1025,14 +1051,14 @@ test("sentry command through the Worker: off then on changes the room, is answer
 test("sentry command through the Worker: a redelivery runs nothing again, even after a newer command or a room restart", async (t) => {
   const web = webFake();
   t.mock.method(globalThis, "fetch", web.fetch);
-  const rooms = realRooms({ DEV_TOOLS_TOKEN: DEV, SENTRY_CHANNELS: SENTRY });
+  const rooms = realRooms({ DEV_TOOLS_TOKEN: DEV, SENTRY_CONFIG: SENTRY });
   let oldRoom = false; // 0.27.2's room reads no query, so dropping it stands in for that version
   const workerEnv = asEnv({
     ...SECRETS,
     // !: split always gives at least one part
     ROOMS: namespace((name, url, init) => rooms.fetch(name, oldRoom ? url.split("?")[0]! : url, init)),
     DEV_TOOLS_TOKEN: DEV,
-    SENTRY_CHANNELS: SENTRY,
+    SENTRY_CONFIG: SENTRY,
     SENTRY_DISCORD_WEBHOOK: HOOK,
     OWNER_TWITCH_ID: OWNER_ID,
   });
@@ -1074,7 +1100,7 @@ test("sentry command through the Worker: a redelivery runs nothing again, even a
 });
 
 test("sentry settings: a change that fails to save gives its message id back, so the retry runs", async (t) => {
-  const room = realRooms({ SENTRY_CHANNELS: SENTRY }).room("nesszerra");
+  const room = realRooms({ SENTRY_CONFIG: SENTRY }).room("nesszerra");
   const off = () =>
     roomCall(room, "/sentry/settings?message=m-1&at=" + Date.now(), {
       method: "POST",

@@ -16,4 +16,6 @@ dist/
 
 # local working files
 /ref/
+/.decisions.json
+/semantic-review/
 .claude/

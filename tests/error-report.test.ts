@@ -11,7 +11,7 @@ import site from "../site.config.js";
 const DSN = "https://publickey@o1.ingest.us.sentry.io/42";
 const env = (more = {}) =>
   asEnv({
-    ERROR_DSN: DSN,
+    ERROR_REPORT_DSN: DSN,
     PUBLIC_ORIGIN: site.origins.test,
     BUILD_VERSION: "1.2.3",
     BUILD_COMMIT: "a".repeat(40),
@@ -96,10 +96,10 @@ test("no DSN sends nothing; an unreachable or refusing Sentry never throws", asy
   const sent = sentry(t, () => {
     throw new Error("offline");
   });
-  await reportError(env({ ERROR_DSN: undefined }), new Error("a"), { source: "worker" });
+  await reportError(env({ ERROR_REPORT_DSN: undefined }), new Error("a"), { source: "worker" });
   assert.equal(sent.length, 0);
   await reportError(env(), new Error("b"), { source: "worker" });
   await reportError(env(), null, { source: "worker" });
-  await reportError(env({ ERROR_DSN: "not a dsn" }), new Error("c"), { source: "worker" });
+  await reportError(env({ ERROR_REPORT_DSN: "not a dsn" }), new Error("c"), { source: "worker" });
   assert.equal(sent.length, 2);
 });

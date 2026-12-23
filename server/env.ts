@@ -12,7 +12,7 @@ export type Env = {
   WRITE_LIMIT?: RateLimit; // Workers rate limiter for writes (server/ratelimit.ts writeLimit); not on a local server
   TURNSTILE_SITE_KEY?: string; // public Turnstile key from site.config.js turnstile (server/turnstile.ts)
   TURNSTILE_SECRET?: string; // optional Worker secret: the Turnstile secret key; sign-up checks only with both
-  ERROR_DSN?: string; // public Sentry DSN from site.config.js errors (server/error-report.ts); not on a local server
+  ERROR_REPORT_DSN?: string; // Worker secret: the Sentry DSN server errors go to (server/error-report.ts); unset sends none
   AUTH_SECRET: string;
   INTERNAL_SECRET: string;
   TWITCH_CLIENT_ID: string;
@@ -29,7 +29,7 @@ export type Env = {
   BOT_DEBUG?: string; // test site only
   SENTRY_DISCORD_WEBHOOK?: string; // Worker secret: the owner's Discord webhook for sentry pings (server/discord.ts)
   FEEDBACK_DISCORD_WEBHOOK?: string; // Worker secret: the owner's Discord webhook for !feedback; unset, the sentry one gets it
-  SENTRY_CHANNELS?: string; // JSON: the channels whose chat is recorded per chatter (server/sentry.ts)
+  SENTRY_CONFIG?: string; // Worker secret, JSON: sentry mode's channels and rule limits (server/sentry.ts)
   LOOT_CHANNELS?: string; // JSON: the channels that run loot drops (server/loot.ts)
   MINI_LOCAL_TEST?: string; // cf dev under scripts/test-all.ts only
   CHANNEL_NAME?: string;

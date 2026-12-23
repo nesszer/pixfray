@@ -895,16 +895,14 @@ test("dev token binding: declared for the test deploy only, never for production
   assert.ok(!("DEV_TOOLS_TOKEN" in env("production")));
 });
 
-test("a local server (cf dev) gets no bot, sentry mode, loot, error reports or cloud bindings; deploys do", async () => {
+test("a local server (cf dev) gets no bot, loot or cloud bindings; deploys do", async () => {
   const { default: config } = await import("../cloudflare.config.ts");
   // as: the config reads only mode
   const env = (mode: string) => config({ mode } as Parameters<typeof config>[0]).worker.env;
   const deployOnly = [
     "CHAT_BOT",
     "BOT_LOGIN",
-    "SENTRY_CHANNELS",
     "LOOT_CHANNELS",
-    "ERROR_DSN",
     "AI",
     "REGISTRY",
     "ANALYTICS",
@@ -915,6 +913,8 @@ test("a local server (cf dev) gets no bot, sentry mode, loot, error reports or c
   assert.deepEqual(bound("production"), deployOnly);
   assert.deepEqual(bound("test"), deployOnly);
   assert.deepEqual(bound("development"), []);
+  // secrets set on the Worker: declared here they would be required, or their values public
+  for (const secret of ["SENTRY_CONFIG", "ERROR_REPORT_DSN"]) assert.ok(!(secret in env("production")), secret);
   process.argv.push("build");
   try {
     assert.throws(() => env("development"), /only for cf dev/);

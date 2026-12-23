@@ -224,7 +224,7 @@ request id (`r` + 10 hex digits), so a click can be matched to its run.
 ## Errors in Sentry
 
 Unexpected server errors (the Room log's `room` and `worker` errors) also go to the Sentry project whose DSN is in
-`site.config.js` `errors`, tagged with the environment, release and commit. List them with `sentry issue list`.
+the `ERROR_REPORT_DSN` Worker secret, tagged with the environment, release and commit. List them with `sentry issue list`.
 `server/error-report.ts` sends the error message, the stack and the route path, with long numbers (Twitch ids) and quoted
 input removed; never headers, query strings, bodies, chat text or the log line's other fields. The same error on
 the same path is sent at most every 10 minutes, and 20 errors an hour, per running copy of the Worker or room, so the Room log stays the full
