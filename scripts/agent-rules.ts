@@ -1,9 +1,11 @@
 // Agent rules: checks that keep the guard rails in AGENTS.md and the docs true. A hard rule fails on any hit. A ratchet
 // rule counts hits per file and fails only when a file rises above its entry in scripts/agent-rules.baseline.json, so
-// existing debt can shrink but not grow. Run from the repo root: node scripts/agent-rules.ts [--update [--allow-increase]]
+// existing debt can shrink but not grow. Rules about code read the syntax tree, not the text of a line.
+// Run from the repo root: node scripts/agent-rules.ts [--update [--allow-increase]]
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { parseSync } from "vite";
 
 interface Hit {
   file: string;
@@ -53,11 +55,6 @@ const AGENTS_BYTE_LIMIT = 8192;
 const EXACT_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/; // x.y.z with an optional tag
 const ORDER_BY = /\bORDER\s+BY\b([\s\S]*?)(?=\bLIMIT\b|[`"';)]|$)/gi; // up to LIMIT or the end of the SQL string
 const TIE_UNSAFE_KEY = /(^|_)(at|time)$|_seen$/i; // timestamps: two rows can share one
-const CAST = /\sas\s+(?!const\b)[A-Za-z_$]/; // ' as Type' cast, not 'as const'
-const ANY_TYPE = /[:<,|&]\s*any\b(?![\w$])/; // any used as a type
-const NON_NULL = /\)!|\]!|[\w$]!(?=[.);,])/; // postfix ! before . ) ; or ,
-// A regex literal: after a character no division can follow, so "a / b / c" stays code.
-const REGEX = /(^|[(,=:[!&|?{};])(\s*)\/(?![/*])(?:\\.|\[(?:\\.|[^\]\\])*\]|[^/\\[])+\/[a-z]*/g;
 
 const exists = (file: string): boolean => existsSync(path.join(process.cwd(), file));
 const readText = (file: string): string => readFileSync(path.join(process.cwd(), file), "utf8");
@@ -70,12 +67,66 @@ const lineOf = (file: string, needle: string): number => {
 const asRecord = (value: unknown): Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {}; // JSON object, checked above
 const readJson = (file: string): Record<string, unknown> => (exists(file) ? asRecord(JSON.parse(readText(file))) : {});
-const isComment = (text: string): boolean => /^\s*(\/\/|\/\*|\*)/.test(text);
-const dropComment = (text: string): string => text.replace(/(^|\s)\/\/.*$/, "");
-const codeOf = (text: string): string =>
-  dropComment(text.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`/g, '""').replace(REGEX, '$1$2""'));
-const stringsOf = (text: string): string[] =>
-  [...dropComment(text).matchAll(/"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'/g)].map((m) => m[1] ?? m[2] ?? "");
+
+// One node of the syntax tree. Every node has a type and offsets; a rule checks any other field as it reads it.
+interface Node {
+  type: string;
+  start: number;
+  end: number;
+  [key: string]: unknown;
+}
+interface Source {
+  nodes: Node[]; // every node, parents first
+  commented: Set<number>; // lines a comment touches
+  lineAt: (offset: number) => number;
+}
+const isNode = (value: unknown): value is Node => typeof asRecord(value)["type"] === "string";
+const sources = new Map<string, Source>();
+function sourceOf(file: string): Source {
+  const cached = sources.get(file);
+  if (cached) return cached;
+  const text = readText(file);
+  const { program, comments, errors } = parseSync(file, text);
+  if (errors[0]) throw new Error(`${file} does not parse: ${errors[0].message}`);
+  const starts = [0];
+  for (let at = text.indexOf("\n"); at >= 0; at = text.indexOf("\n", at + 1)) starts.push(at + 1);
+  const lineAt = (offset: number): number => {
+    let low = 0,
+      high = starts.length;
+    while (high - low > 1) {
+      const mid = (low + high) >> 1;
+      if ((starts[mid] ?? 0) <= offset) low = mid;
+      else high = mid;
+    }
+    return low + 1;
+  };
+  const nodes: Node[] = [];
+  const visit = (value: unknown): void => {
+    if (Array.isArray(value)) value.forEach(visit);
+    else if (isNode(value)) {
+      nodes.push(value);
+      Object.values(value).forEach(visit);
+    }
+  };
+  visit(program);
+  const commented = new Set<number>();
+  for (const { start, end } of comments)
+    for (let line = lineAt(start); line <= lineAt(end); line++) commented.add(line);
+  const source = { nodes, commented, lineAt };
+  sources.set(file, source);
+  return source;
+}
+// The text of a string literal, or of one fixed part of a template literal.
+const stringOf = (node: unknown): string | undefined => {
+  if (!isNode(node)) return undefined;
+  const value = node.type === "TemplateElement" ? asRecord(node["value"])["cooked"] : node["value"];
+  return (node.type === "Literal" || node.type === "TemplateElement") && typeof value === "string" ? value : undefined;
+};
+// The name a member read or a destructured key uses: a.name, a["name"] or { name }.
+const keyOf = (node: Node, field: "property" | "key"): string | undefined => {
+  const name = node[field];
+  return isNode(name) && name.type === "Identifier" && !node["computed"] ? String(name["name"]) : stringOf(name);
+};
 const countByFile = (hits: Hit[]): Record<string, number> => {
   const counts: Record<string, number> = {};
   for (const hit of hits) counts[hit.file] = (counts[hit.file] ?? 0) + 1;
@@ -95,6 +146,13 @@ function walk(rel: string, out: string[]): string[] {
 const allFiles = (): string[] => (cachedFiles ??= walk("", []).sort());
 const tsWhere = (pattern: RegExp): string[] => allFiles().filter((file) => file.endsWith(".ts") && pattern.test(file));
 
+// The property names a node reads, by member access or destructuring.
+const namesRead = (node: Node): (string | undefined)[] => {
+  if (node.type === "MemberExpression") return [keyOf(node, "property")];
+  if (node.type !== "ObjectPattern" || !Array.isArray(node["properties"])) return [];
+  return node["properties"].filter(isNode).map((entry) => keyOf(entry, "key"));
+};
+
 const modBadges: HardRule = {
   name: "mod-badges",
   fix: "use MOD_BADGES from server/badges.ts, and read .badges only in server/eventsub.ts or server/sentry-rules.ts",
@@ -102,16 +160,26 @@ const modBadges: HardRule = {
     const hits: Hit[] = [];
     for (const file of tsWhere(/^(?!tests\/)/)) {
       if (file === SELF) continue;
-      linesOf(file).forEach((text, i) => {
-        if (isComment(text)) return;
-        if (file !== "server/badges.ts" && /["'`](lead_moderator|moderator)["'`]/.test(dropComment(text)))
-          hits.push({ file, line: i + 1, message: "mod badge id written as a string literal" });
-        if (/\.badges\b/.test(codeOf(text)) && !BADGE_READERS.has(file))
-          hits.push({ file, line: i + 1, message: ".badges read outside the two badge readers" });
-      });
+      const { nodes, lineAt } = sourceOf(file);
+      for (const node of nodes) {
+        const line = lineAt(node.start);
+        if (file !== "server/badges.ts" && /^(lead_moderator|moderator)$/.test(stringOf(node) ?? ""))
+          hits.push({ file, line, message: "mod badge id written as a string literal" });
+        if (!BADGE_READERS.has(file) && namesRead(node).includes("badges"))
+          hits.push({ file, line, message: ".badges read outside the two badge readers" });
+      }
     }
     return hits;
   },
+};
+
+// Where a cast, any or postfix ! is written, or undefined for any other node. "as const" is not a cast.
+const castAt = (node: Node): number | undefined => {
+  if (node.type === "TSAnyKeyword" || node.type === "TSTypeAssertion") return node.start;
+  if (node.type === "TSNonNullExpression") return node.end - 1;
+  const type = node["typeAnnotation"];
+  if (node.type !== "TSAsExpression" || !isNode(type)) return undefined;
+  return asRecord(type["typeName"])["name"] === "const" ? undefined : type.start;
 };
 
 const castsNeedWhy: RatchetRule = {
@@ -121,23 +189,15 @@ const castsNeedWhy: RatchetRule = {
   run: () => {
     const hits: Hit[] = [];
     for (const file of tsWhere(/^(server|src|scripts|tests)\//)) {
-      const lines = linesOf(file);
-      let inNames = false; // inside a multi-line import { or export { list, where "a as b" renames
-      lines.forEach((text, i) => {
-        if (inNames) {
-          inNames = !text.includes("}");
-          return;
-        }
-        if (/^\s*(import|export)\s+(type\s+)?\{[^}]*$/.test(text)) {
-          inNames = true;
-          return;
-        }
-        if (isComment(text) || (/^\s*(import|export)\b/.test(text) && !text.includes("="))) return;
-        const code = codeOf(text);
-        if (!(CAST.test(code) || ANY_TYPE.test(code) || NON_NULL.test(code))) return;
-        const explained = /\/\/|\/\*/.test(text) || /\/\/|\/\*/.test(lines[i - 1] ?? "");
-        if (!explained) hits.push({ file, line: i + 1, message: "cast, any or ! without a reason" });
-      });
+      const { nodes, commented, lineAt } = sourceOf(file);
+      const lines = new Set<number>(); // one hit a line, however many casts it holds
+      for (const node of nodes) {
+        const at = castAt(node);
+        if (at !== undefined) lines.add(lineAt(at));
+      }
+      for (const line of [...lines].sort((a, b) => a - b))
+        if (!commented.has(line) && !commented.has(line - 1))
+          hits.push({ file, line, message: "cast, any or ! without a reason" });
     }
     return { hits, counts: countByFile(hits) };
   },
@@ -150,11 +210,14 @@ const wallClock: RatchetRule = {
   run: () => {
     const hits: Hit[] = [];
     for (const file of tsWhere(/^server\/(game\.ts|room-[^/]*\.ts)$/)) {
-      linesOf(file).forEach((text, i) => {
-        if (isComment(text)) return;
-        for (const match of codeOf(text).matchAll(/Date\.now\(\)|Math\.random\(\)/g))
-          hits.push({ file, line: i + 1, message: `${match[0]} in a rule file` });
-      });
+      const { nodes, lineAt } = sourceOf(file);
+      for (const node of nodes) {
+        const callee = node["callee"];
+        if (node.type !== "CallExpression" || !isNode(callee) || callee.type !== "MemberExpression") continue;
+        const call = `${String(asRecord(callee["object"])["name"])}.${keyOf(callee, "property")}`;
+        if (call === "Date.now" || call === "Math.random")
+          hits.push({ file, line: lineAt(node.start), message: `${call}() in a rule file` });
+      }
     }
     return { hits, counts: countByFile(hits) };
   },
@@ -183,11 +246,11 @@ const serverImportsSrc: HardRule = {
   run: () => {
     const hits: Hit[] = [];
     for (const file of tsWhere(/^server\//)) {
-      linesOf(file).forEach((text, i) => {
-        const code = dropComment(text);
-        if (/\b(import|from)\b|import\(/.test(code) && /["'][^"']*\/src\//.test(code))
-          hits.push({ file, line: i + 1, message: "imports a path under src/" });
-      });
+      const { nodes, lineAt } = sourceOf(file);
+      for (const node of nodes)
+        // import, export from, import() and import types all keep the path in source
+        if (/\/src\//.test(stringOf(node["source"]) ?? ""))
+          hits.push({ file, line: lineAt(node.start), message: "imports a path under src/" });
     }
     return hits;
   },
@@ -204,15 +267,15 @@ const siteLiterals: HardRule = {
     const hits: Hit[] = [];
     for (const file of tsWhere(/^(server|src)\//)) {
       if (SITE_LITERAL_EXEMPT.has(file)) continue;
-      linesOf(file).forEach((text, i) => {
-        if (isComment(text)) return;
-        for (const literal of stringsOf(text).map((value) => value.toLowerCase())) {
-          const login = site.logins.find((value) => value.toLowerCase() === literal);
-          const domain = site.domains.find((value) => literal.includes(value.toLowerCase()));
-          if (login ?? domain)
-            hits.push({ file, line: i + 1, message: `string literal "${login ?? domain}" is a site value` });
-        }
-      });
+      const { nodes, lineAt } = sourceOf(file);
+      for (const node of nodes) {
+        const literal = stringOf(node)?.toLowerCase();
+        if (literal === undefined) continue;
+        const value =
+          site.logins.find((login) => login.toLowerCase() === literal) ??
+          site.domains.find((domain) => literal.includes(domain.toLowerCase()));
+        if (value) hits.push({ file, line: lineAt(node.start), message: `string literal "${value}" is a site value` });
+      }
     }
     return hits;
   },

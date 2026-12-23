@@ -214,14 +214,14 @@ knight and ninja sprites.
 
 ## Agent rules
 
-`node scripts/agent-rules.ts` runs as the last step of `bun run typecheck` and checks the repo rules that code review keeps catching:
+`node scripts/agent-rules.ts` runs as the last step of `bun run typecheck` and checks the repo rules that code review keeps catching. Rules about code read the syntax tree (Vite's `parseSync`), so text in strings, comments and regexes doesn't count and code inside `${}` does:
 
 - **mod-badges:** mod badge ids (`moderator`, `lead_moderator`) appear only in `server/badges.ts`; `.badges` is read only in `server/eventsub.ts` and `server/sentry-rules.ts`.
 - **casts-need-why:** an `as` cast, `any` or postfix `!` in `server/`, `src/`, `scripts/` or `tests/` needs a `//` or `/*` comment on its line or the line above. Ratchet: a file's count may not rise above its baseline.
 - **wall-clock:** `Date.now()` and `Math.random()` in `server/game.ts` and `server/room-*.ts` are ratchets; take now or rng as a parameter.
 - **file-size:** a `server/` or `src/` `.ts` file over 800 lines may not grow past its baseline; a file under 800 may not cross 800 without a baseline entry.
 - **server-imports-src:** nothing under `server/` imports from a path containing `/src/`.
-- **site-literals:** no builtin channel, owner, bot login or listed domain as a string literal in `server/` or `src/`; read `site.config.js`.
+- **site-literals:** no builtin channel, owner, bot login or listed domain in a string or template literal in `server/` or `src/`; read `site.config.js`. `src/served/chat-bots.ts` is exempt: the browser can't import that file, and `tests/served.test.ts` checks its copy.
 - **no-wrangler:** the word "wrangler" stays out of `package.json` scripts, `scripts/` and `.github/workflows/`.
 - **order-by-tiebreak:** an `ORDER BY` on one timestamp-like key (ending in `_at`, `at`, `_seen` or `time`) adds a second key such as `, rowid`.
 - **exact-deps:** every dependency and devDependency version is exact (no `^`, `~`, `*`, `x`, tags or ranges).

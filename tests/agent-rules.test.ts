@@ -36,6 +36,14 @@ const expectRule = (rule: string, files: Record<string, string>) => {
   assert.notEqual(result.status, 0, "planted violation should fail");
   assert.match(result.stderr, new RegExp(`\\b${rule}:`));
 };
+// Plants each source in a file of its own, <stem>0.ts and up, and expects the rule to name every file.
+const expectEach = (rule: string, stem: string, sources: string[]) => {
+  const result = lint(Object.fromEntries(sources.map((source, i) => [`${stem}${i}.ts`, `${source}\n`])));
+  assert.notEqual(result.status, 0, "planted violations should fail");
+  sources.forEach((source, i) =>
+    assert.match(result.stderr, new RegExp(`^${stem}${i}\\.ts:\\d+ ${rule}:`, "m"), `not caught: ${source}`),
+  );
+};
 const expectClean = (files: Record<string, string>) => {
   const result = lint(files);
   assert.equal(result.status, 0, result.stderr);
@@ -44,6 +52,12 @@ const expectClean = (files: Record<string, string>) => {
 test("mod-badges: mod badge ids only in server/badges.ts, .badges read only by the two readers", () => {
   expectRule("mod-badges", { "server/room.ts": 'const role = "moderator";\n' });
   expectRule("mod-badges", { "server/room.ts": "const list = ev.badges;\n" });
+  expectEach("mod-badges", "server/x", [
+    "const list = `${ev.badges.join()}`;",
+    "const n = x! / ev.badges.length / c;",
+    'const list = ev["badges"];',
+    "const { badges } = ev;",
+  ]);
   expectClean({
     "server/badges.ts": 'export const MOD_BADGES = new Set(["moderator", "lead_moderator"]);\n',
     "server/eventsub.ts": "export const mod = ev.badges.some(Boolean);\n",
@@ -61,12 +75,29 @@ test("casts-need-why: a cast, any or ! needs a reason on its line or the line ab
     "server/x.ts": 'import {\n  a as b,\n} from "./y.ts";\nexport const n = b as number;\n',
   });
   expectRule("casts-need-why", { "server/x.ts": "export const n = f(/a as b/, v as number);\n" });
-  expectRule("casts-need-why", { "server/x.ts": "export const n = a / (b as number) / c;\n" });
+  expectEach("casts-need-why", "server/x", [
+    "export const n = a / (b as number) / c;",
+    "export const n = a! / (b as number) / c;",
+    "export function f(v: any): string {}",
+    'export const n = JSON.parse("{}") as { a: string };',
+    "export const n = v as [number, number];",
+    "export const n = <number>v;",
+    'export const n = new URL("https://a.test") as unknown;',
+    "export const n = `${v as number}`;",
+    "export const n = a[i!];",
+    "export const n = i! + 1;",
+    'const u = "https://a.test";\nexport const n = v as number;',
+  ]);
+  expectClean({ "server/x.ts": 'export const n = ["a"] as const;\nexport const help = "read a as b, or any";\n' });
 });
 
 test("wall-clock: Date.now and Math.random stay out of game.ts and room-*.ts", () => {
   expectRule("wall-clock", { "server/game.ts": "export const t = Date.now();\n" });
-  expectClean({ "server/game.ts": "export const next = (now: number) => now + 1;\n" });
+  expectEach("wall-clock", "server/room-", [
+    "export const t = `at ${Date.now()}`;",
+    "export const t = a! / (b + Math.random()) / c;",
+  ]);
+  expectClean({ "server/game.ts": "// not Date.now()\nexport const next = (now: number) => now + 1;\n" });
 });
 
 test("file-size: a server or src file may not pass 800 lines", () => {
@@ -76,11 +107,13 @@ test("file-size: a server or src file may not pass 800 lines", () => {
 
 test("server-imports-src: server code never imports from src/", () => {
   expectRule("server-imports-src", { "server/x.ts": 'import { f } from "../src/served/x.ts";\n' });
+  expectRule("server-imports-src", { "server/x.ts": 'const m = await import(\n  "../src/served/x.ts"\n);\n' });
   expectClean({ "server/x.ts": 'import { g } from "./y.ts";\n' });
 });
 
 test("site-literals: a site login or domain is read from site.config.js, not typed", () => {
   expectRule("site-literals", { "server/x.ts": 'const login = "alice";\n' });
+  expectRule("site-literals", { "server/x.ts": "const url = `https://example.test/play/?c=${c}`;\n" });
   expectClean({ "server/x.ts": "const login = site.owner.login;\n" });
 });
 
