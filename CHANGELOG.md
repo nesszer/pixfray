@@ -15,6 +15,21 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.27.4 - 2026-12-23
+
+Unexpected server errors reach Sentry, so they are seen without reading the logs.
+
+- `server/error-report.ts`: sends the scrubbed message, stack and path through `@sentry/core`, at most once per 10
+  minutes for the same error on the same path and 20 an hour per isolate. `logRoomError` and `logWorkerError` call it.
+- `server/channel.ts`: an alarm error outside the guarded steps is now logged before it is thrown on.
+- `site.config.js`: `errors` holds the public DSN per environment (`ERROR_DSN`); a local server sends nothing.
+- `privacy/index.html`: says what an error report contains.
+
+The Sentry CLI targets the right project when run from this repo.
+
+- `.sentryclirc`: default org `nesszer`, project `pixfray`; no token.
+- `docs/DEVELOPMENT.md`: how to sign in.
+
 ## 0.27.3 - 2026-12-23
 
 A redelivered `!sentry` no longer runs twice. A late copy of `!sentry off` could undo a newer `!sentry on`, and every copy
