@@ -6,7 +6,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { subjectMask } from "../src/autosprite.ts";
 import { TAP_CUT } from "../src/spritify.ts";
 import {
   CUTOUT_DIR,
@@ -15,10 +14,10 @@ import {
   loadSet,
   readBaseline,
   regressions,
-  scoreSet,
   summarize,
   type PictureScore,
 } from "../scripts/lib/cutout-score.ts";
+import { scoreInThreads } from "../scripts/lib/cutout-threads.ts";
 
 // how far a mean may slip below the pin (float noise across machines), and the per-picture drop the message names
 const SLACK = 0.01,
@@ -47,9 +46,9 @@ test("cutout score: IoU counts the overlap over the union, and two empty masks a
   assert.equal(iou(new Uint8Array(4), new Uint8Array(4)), 1);
 });
 
-test("cutout score: subjectMask stays at or above the pinned baseline", () => {
+test("cutout score: subjectMask stays at or above the pinned baseline", async () => {
   const base = readBaseline();
-  const scores: PictureScore[] = scoreSet(subjectMask);
+  const scores: PictureScore[] = await scoreInThreads();
   const sum = summarize(scores);
   const fell = regressions(scores, base, NAMED_DROP);
   const why = `${fell.length ? "fell by more than " + NAMED_DROP + ": " + fell.join(", ") : "no single picture fell by more than " + NAMED_DROP}`;

@@ -47,9 +47,14 @@ export function labOf(img: Img) {
   }
   return out;
 }
-// Distance between the colors at x[i..i+2] and y[j..j+2].
-export const d3 = (x: ArrayLike<number>, i: number, y: ArrayLike<number>, j: number) =>
-  Math.hypot(x[i]! - y[j]!, x[i + 1]! - y[j + 1]!, x[i + 2]! - y[j + 2]!);
+// Distance between the colors at x[i..i+2] and y[j..j+2]. Not Math.hypot: it guards against overflow that colors
+// can't reach, and this runs millions of times a picture.
+export const d3 = (x: ArrayLike<number>, i: number, y: ArrayLike<number>, j: number) => {
+  const a = x[i]! - y[j]!,
+    b = x[i + 1]! - y[j + 1]!,
+    c = x[i + 2]! - y[j + 2]!;
+  return Math.sqrt(a * a + b * b + c * c);
+};
 // Which of the centers (3 numbers each) is nearest the color at pts[i * 3..].
 export function nearest(pts: ArrayLike<number>, i: number, centers: number[]) {
   let bk = 0,
@@ -131,21 +136,32 @@ function resize(img: Img, width: number, height: number): Img {
   return { width, height, data: out };
 }
 
-// Max flow (Dinic) on edge lists. run() returns BFS levels: level >= 0 is the source side of the minimum cut.
+// Max flow (Dinic) on edge lists, for n nodes and at most `edges` calls to add(). run() returns BFS levels:
+// level >= 0 is the source side of the minimum cut.
 class Flow {
   head: Int32Array;
-  to: number[] = [];
-  next: number[] = [];
-  cap: number[] = [];
-  constructor(n: number) {
+  to: Int32Array;
+  next: Int32Array;
+  cap: Float64Array;
+  used = 0;
+  constructor(n: number, edges: number) {
     this.head = new Int32Array(n).fill(-1);
+    this.to = new Int32Array(edges * 2);
+    this.next = new Int32Array(edges * 2);
+    this.cap = new Float64Array(edges * 2);
   }
   add(u: number, v: number, c: number, rc = 0) {
-    this.to.push(v, u);
-    this.cap.push(c, rc);
-    this.next.push(this.head[u]!, this.head[v]!);
-    this.head[u] = this.to.length - 2;
-    this.head[v] = this.to.length - 1;
+    const e = this.used;
+    if (e >= this.to.length) throw new Error("Flow: more edges than it was made for");
+    this.used = e + 2;
+    this.to[e] = v;
+    this.to[e + 1] = u;
+    this.cap[e] = c;
+    this.cap[e + 1] = rc;
+    this.next[e] = this.head[u]!;
+    this.next[e + 1] = this.head[v]!;
+    this.head[u] = e;
+    this.head[v] = e + 1;
   }
   run(s: number, t: number) {
     const { to, next, cap, head } = this,
@@ -164,10 +180,12 @@ class Flow {
         for (let e = head[u]!; e >= 0; e = next[e]!)
           if (cap[e]! > 1e-9 && level[to[e]!]! < 0) {
             level[to[e]!] = level[u]! + 1;
+            // every node a shortest path can use has its level by now; the last pass never gets here, so it is full
+            if (to[e]! === t) return true;
             q[tl++] = to[e]!;
           }
       }
-      return level[t]! >= 0;
+      return false;
     };
     // an iterative DFS, so a large grid can't overflow the stack
     const stack = new Int32Array(n),
@@ -256,11 +274,13 @@ function colorModel(lab: Float32Array, pick: (p: number) => boolean, n: number, 
   });
   const comps = [...Array(K).keys()]
     .filter((c) => cnt[c]! > 0)
-    .map((c) => ({ c, pi: cnt[c]! / idx.length, s2: Math.max(4e-4, v[c]! / cnt[c]! / 3) }));
+    .map((c) => {
+      const s2 = Math.max(4e-4, v[c]! / cnt[c]! / 3);
+      return { c, s2, peak: cnt[c]! / idx.length / (2 * Math.PI * s2) ** 1.5 };
+    });
   return (p: number) => {
     let like = 1e-12;
-    for (const { c, pi, s2 } of comps)
-      like += (pi / (2 * Math.PI * s2) ** 1.5) * Math.exp(-(d3(lab, p * 3, centers, c * 3) ** 2) / (2 * s2));
+    for (const { c, s2, peak } of comps) like += peak * Math.exp(-(d3(lab, p * 3, centers, c * 3) ** 2) / (2 * s2));
     return -Math.log(like);
   };
 }
@@ -569,7 +589,7 @@ export function subjectMask(img: Img): { mask: Uint8Array; whole: boolean } {
     if (cur.every((v) => v) || !cur.some((v) => v)) break;
     const Ufg = colorModel(lab, (p) => cur[p] === 1, n),
       Ubg = colorModel(lab, (p) => cur[p] === 0, n);
-    const g = new Flow(n + 2),
+    const g = new Flow(n + 2, n * 3), // a pixel adds one edge to S or T and up to two to its neighbors
       S = n,
       T = n + 1;
     for (let p = 0; p < n; p++) {
