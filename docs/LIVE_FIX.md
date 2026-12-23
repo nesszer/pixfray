@@ -82,7 +82,11 @@ version ids and shares, and the commands to run next.
   the split (`workers deployments create --worker <name>
   --body '{"strategy":"percentage","versions":[new, current]}'`), then reads the list once more for a deployment that
   landed between that read and the create (below).
-- `status` prints the newest deployment, each version's commit, version and tag, and which one is rolling out.
+- `status` prints the newest deployment, each version's commit, version and tag, and which one is rolling out. A
+  version deployed before the `BUILD_COMMIT` binding shows the commit its `main-<sha7>` tag names, marked `(from
+  tag)`, the same lookup the deploy guard uses (`check` and `rollback` print versions the same way). Its `undo:` line
+  is a rollback that runs: bare during a split or right after a promote, else `rollout rollback --version <uuid>` with
+  the version a bare one would pick (a bare one refuses there, see `rollback` below).
 - `check [--hours 1]` reads only: `tests/prod-check.ts` pinned with `--version-id` to each live version (expecting
   that version's own commit and version), then `node scripts/logs.ts --version <new> --errors`. It exits 1 on a
   failed check or any error line.
