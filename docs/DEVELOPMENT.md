@@ -198,6 +198,15 @@ branch's commits, copies them to `~/ness` on the `imac` host, detaches the iMac 
 The log is `~/ness/imac-test-<branch>.log` on the iMac. It stops on a dirty iMac working tree and never stashes,
 resets or cleans it. Only committed work is tested.
 
+## Sentry CLI
+
+`.sentryclirc` points the [Sentry CLI](https://cli.sentry.dev) at the `pixfray` project in the `nesszer` Sentry org, so
+`sentry issue list` and `sentry project view` need no target when run from this repo. Sign in once with
+`sentry auth login`; the CLI keeps the token outside the repo, and a token never goes in `.sentryclirc`.
+
+The app does not send errors to Sentry yet: no Sentry SDK is installed, so the project stays empty. This is Sentry
+the error tracker, not the game's `!sentry` chat command (`SENTRY_*` variables belong to the game).
+
 ## README banner
 
 [banner.svg](banner.svg) is built by `python scripts/readme-banner.py` (needs Pillow) from the
