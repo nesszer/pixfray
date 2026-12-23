@@ -25,6 +25,7 @@
     "scripts/sprite-score-tap.ts",
     "scripts/rig-score.ts",
     "tests/cutout-score.test.ts",
+    "tests/autosprite-same.test.ts",
     "scripts/lib/sprite-slice.ts",
     "tests/sprite-slice.test.ts",
     "scripts/build-characters.ts",

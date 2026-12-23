@@ -1,4 +1,4 @@
-// Part of `bun run typecheck`: every TypeScript file in the working tree (tracked, or new and not ignored) is
+// The last step of `bun run typecheck`: every TypeScript file in the working tree (tracked, or new and not ignored) is
 // in one of the strict programs, no program loosens a check, and no file in them turns checking off. A declaration
 // file fails because skipLibCheck leaves it unchecked; a lint directive fails because it could turn off ban-ts-comment.
 import { execFile } from "node:child_process";
