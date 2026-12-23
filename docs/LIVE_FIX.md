@@ -86,7 +86,8 @@ version ids and shares, and the commands to run next.
   version deployed before the `BUILD_COMMIT` binding shows the commit its `main-<sha7>` tag names, marked `(from
   tag)`, the same lookup the deploy guard uses (`check` and `rollback` print versions the same way). Its `undo:` line
   is a rollback that runs: bare during a split or right after a promote, else `rollout rollback --version <uuid>` with
-  the version a bare one would pick (a bare one refuses there, see `rollback` below).
+  the version a bare one would pick (a bare one refuses there, see `rollback` below). When the deployments list names
+  no earlier version, as after a rollout of many steps, it prints `--version <uuid>` for you to fill in.
 - `check [--hours 1]` reads only: `tests/prod-check.ts` pinned with `--version-id` to each live version (expecting
   that version's own commit and version), then `node scripts/logs.ts --version <new> --errors`. It exits 1 on a
   failed check or any error line.

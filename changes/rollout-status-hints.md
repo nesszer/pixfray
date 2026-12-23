@@ -8,4 +8,5 @@ Two output fixes in the local rollout tooling, found on the first production rel
   deploy guard uses (`commitFromTag` in `scripts/lib/deploy.ts`, shared by `liveCommit` and `versionLine`).
 - `rollout status` on a version that a full deploy put at 100% suggested a bare `rollout rollback`, which refuses
   there. Its undo line now comes from `rollbackCommand` (also used by `rollout check`'s failure hint): bare during a
-  split or right after a promote, else `--version <uuid>` with the version a bare rollback would pick.
+  split or right after a promote, else `--version <uuid>` with the version a bare rollback would pick. When
+  the deployments list names no earlier version, it prints a literal `<uuid>` to fill in.
