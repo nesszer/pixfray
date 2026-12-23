@@ -43,8 +43,17 @@ export type EventsubDeps = {
   sentryCommand?: (cmd: SentryCommand) => void;
   now?: number;
 };
-/** A !sentry command for the Worker (sentryCommand): the chatter's login and the parsed value. Never message text. */
-export type SentryCommand = { channel: string; by: string; enabled?: boolean; level?: SentryLevel; usage?: true };
+/** A !sentry command for the Worker (sentryCommand): the chatter's login and the parsed value, plus the chat message's id
+ *  and Twitch timestamp for the room's dedupe. Never message text. */
+export type SentryCommand = {
+  channel: string;
+  by: string;
+  messageId: string;
+  at: number;
+  enabled?: boolean;
+  level?: SentryLevel;
+  usage?: true;
+};
 const SENTRY_COMMAND = /^!sentry(\s|$)/i;
 /** The !sentry arguments: none is status, on or off, "level N" or N (1-5), anything else is usage. Null for other lines. */
 function sentryCommandOf(text: string): Pick<SentryCommand, "enabled" | "level" | "usage"> | null {
@@ -306,7 +315,8 @@ export async function handleEventsub(
           const isBot = (await botUserId().catch(() => "")) === chat.chatter_user_id;
           if ((isBroadcaster || isOwner) && !isBot) {
             try {
-              sentryCommand({ channel, by: String(chat.chatter_user_login || "").toLowerCase(), ...cmd });
+              const by = String(chat.chatter_user_login || "").toLowerCase();
+              sentryCommand({ channel, by, messageId: chat.message_id, at, ...cmd });
             } catch {
               // a failing command handler never changes the reply
             }
