@@ -62,6 +62,7 @@ import {
   splitRoles,
   unverifiedCreate,
   uploadArgs,
+  versionLine,
   type Deployment,
   type RolloutOpts,
   type RolloutVersion,
@@ -204,8 +205,7 @@ async function rollout(r: RolloutOpts) {
   const cfRead: CfRunner = (args) => run("bunx", ["cf", ...args]);
   const versionOf = (id: string): RolloutVersion =>
     parseRolloutVersion(cfJson([...profile, "workers", "versions", "get", id, "--worker-id", worker]));
-  const say = (v: RolloutVersion, share: number | string) =>
-    console.log(`  ${v.id} ${share}%: ${v.commit || "unknown commit"} (${v.version || "?"}), tag ${v.tag || "none"}`);
+  const say = (v: RolloutVersion, share: number | string) => console.log(versionLine(v, share, git));
   // Move traffic, or print what would move on --dry-run. `seen` is the deployment the plan came from: when the
   // newest deployment is another one now, traffic doesn't move (changedSince), and when one moved in between the two
   // calls, the create still took it off traffic, so the list is read again after it (raceAfterCreate).
@@ -323,7 +323,7 @@ async function rollout(r: RolloutOpts) {
     else if (isSplit(latest)) console.log("  a split this tool didn't plan (not two versions)");
     if (r.action === "status") {
       const state = roles ? "split" : "promoted";
-      for (const line of nextCommands(opts.mode, state, roles?.next || mainOf(latest), origin)) console.log(line);
+      for (const line of nextCommands(opts.mode, state, roles?.next || mainOf(latest), origin, list)) console.log(line);
       return;
     }
     // check: the smoke test pinned to each live version, then Workers Logs errors for the new one; reads only

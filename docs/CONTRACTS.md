@@ -924,8 +924,10 @@ bun run release:cut        # release PR only: roll changes/*.md into package.jso
   printed, shared by the dry-run lines and the restore line), `guardChanged` (`rollout start`
   plans only from the deployment the deploy
   guard checked), `replacedBy` (deploys a full deploy replaced during its build),
-  `rollbackRefusal` (a bare rollback undoes only a rollout), `checkFailureHint` (the rollback `rollout check`
-  suggests, with `--version` when a bare one would refuse), `lifecycleExports`, `lifecycleRefusal`,
+  `rollbackRefusal` (a bare rollback undoes only a rollout), `rollbackCommand` (the rollback that runs now: bare, or
+  `--version` when a bare one would refuse; `rollout status`'s undo line), `checkFailureHint` (the rollback `rollout
+  check` suggests: the same command, and where a bare one refuses also the `--force` form), `versionLine` (a version's line, with the commit from its tag
+  when it has no `BUILD_COMMIT` binding, via `commitFromTag` in `scripts/lib/deploy.ts`), `lifecycleExports`, `lifecycleRefusal`,
   `lifecycleFailure`, `uploadArgs`, `splitArgs`, the cf output parsers) are covered by `tests/rollout.test.ts`.
   `tests/dev-release.test.ts` keeps its GitHub-job tests; the job's rollback during a split changed with
   `planRollback` (now the version that served before the split).

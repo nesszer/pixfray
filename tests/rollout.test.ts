@@ -34,8 +34,11 @@ import {
   splitRoles,
   unverifiedCreate,
   uploadArgs,
+  versionLine,
   type Deployment,
+  type RolloutVersion,
 } from "../scripts/lib/rollout.ts";
+import type { Git } from "../scripts/lib/deploy.ts";
 import * as release from "../scripts/release.ts";
 
 const OLD = "318f590d-6cea-4647-94c1-8d780229923a",
@@ -744,4 +747,80 @@ test("rollout check's failure hint names a rollback that runs: bare in a rollout
   // the check prints this hint, not a fixed bare rollback
   const source = readFileSync("scripts/deploy.ts", "utf8");
   assert.match(source, /rollout check: \$\{failed\} problem\(s\); \$\{checkFailureHint\(opts\.mode, list\)\}/);
+});
+
+// Release 0.18.15 (first real use): version 7322536f predates the BUILD_COMMIT binding and printed as "unknown commit
+// (?)" in rollout status and check, while the deploy guard found 45dcb99 from its main-45dcb99 tag.
+test("rollout status and check name a pre-binding version's commit from its tag, as the deploy guard does", () => {
+  const SHA = "45dcb99" + "0".repeat(33);
+  const git: Git = (args) =>
+    args.join(" ") === "rev-parse --verify --quiet 45dcb99^{commit}"
+      ? { status: 0, stdout: SHA + "\n" }
+      : { status: 1, stdout: "" };
+  const v = (commit: string, tag: string): RolloutVersion => ({
+    id: OLD,
+    commit,
+    version: "",
+    tag,
+    message: "",
+    createdOn: "",
+    detail: {},
+  });
+  assert.equal(versionLine(v("", "main-45dcb99"), 90, git), `  ${OLD} 90%: ${SHA} (from tag) (?), tag main-45dcb99`);
+  const bound = "a".repeat(40);
+  assert.equal(
+    versionLine({ ...v(bound, "main-aaaaaaa"), version: "0.18.15" }, 10, git),
+    `  ${OLD} 10%: ${bound} (0.18.15), tag main-aaaaaaa`,
+  );
+  assert.match(
+    versionLine(v("", "main-1234567"), 100, git),
+    /: unknown commit \(\?\), tag main-1234567$/,
+    "git lacks it",
+  );
+  assert.match(versionLine(v("", ""), 100, git), /: unknown commit \(\?\), tag none$/);
+  // status, check and rollback all print through versionLine with the repo's git
+  const source = readFileSync("scripts/deploy.ts", "utf8");
+  assert.match(source, /versionLine\(v, share, git\)/);
+});
+
+// Release 0.18.15: rollout status on a single full-deploy version printed `undo: ... rollout rollback`, which
+// rollbackRefusal refuses there. Status names the rollback that runs in each state.
+test("rollout status's undo line is a rollback that runs: bare in a rollout, --version after a full deploy", () => {
+  const history = [single(OLD, 1), single(OLDER, 0)];
+  const during = [splitOf(2, [NEW, 10], [OLD, 90]), ...history];
+  const promoted = [withId("p", single(NEW, 3), "rollout promote"), ...during];
+  const fullDeploy = [withId("f", single(NEW, 2), "production: main 5c1e0a3 (0.18.15)"), ...history];
+  const undoOf = (mode: "test" | "production", state: "split" | "promoted", list: Deployment[]) =>
+    (nextCommands(mode, state, NEW, "https://pixfray.xyz", list).find((l) => l.startsWith("undo:")) || "").replace(
+      /^undo: +/,
+      "",
+    );
+  assert.equal(undoOf("production", "split", during), "node scripts/deploy.ts rollout rollback");
+  assert.equal(undoOf("production", "promoted", promoted), "node scripts/deploy.ts rollout rollback");
+  assert.equal(
+    undoOf("production", "promoted", fullDeploy),
+    `node scripts/deploy.ts rollout rollback --version ${OLD}`,
+  );
+  assert.equal(
+    undoOf("test", "promoted", fullDeploy),
+    `node scripts/deploy.ts rollout rollback --mode test --version ${OLD}`,
+  );
+  assert.equal(
+    undoOf("production", "promoted", [single(NEW, 1)]),
+    "node scripts/deploy.ts rollout rollback --version <uuid>",
+  );
+  // a rollout with so many steps that the list holds only splits: no earlier version to pick, so a bare one can't run
+  const onlySplits = [splitOf(3, [NEW, 20], [OLD, 80]), splitOf(2, [NEW, 10], [OLD, 90])];
+  assert.equal(planRollback(onlySplits).target, null);
+  assert.equal(undoOf("production", "split", onlySplits), "node scripts/deploy.ts rollout rollback --version <uuid>");
+  assert.match(checkFailureHint("production", onlySplits), /^roll back with .* --version <uuid>$/);
+  // every suggested command passes rollbackRefusal
+  for (const list of [during, promoted, fullDeploy]) {
+    const version =
+      /--version (\S+)/.exec(undoOf("production", isSplit(list[0]) ? "split" : "promoted", list))?.[1] || "";
+    assert.equal(rollbackRefusal(list, version, false), "");
+  }
+  // status passes the deployments list it read
+  const source = readFileSync("scripts/deploy.ts", "utf8");
+  assert.match(source, /nextCommands\(opts\.mode, state, roles\?\.next \|\| mainOf\(latest\), origin, list\)/);
 });

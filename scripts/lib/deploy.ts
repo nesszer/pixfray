@@ -164,6 +164,17 @@ const FULL = /^[0-9a-f]{40}(?:-dirty)?$/;
 /** A Git runner: exit status and stdout of `git <args>` in the repo. */
 export type Git = (args: string[]) => { status: number | null; stdout: string };
 
+/** The full sha of the commit named by a version's `main-`/`branch-` tag, when git knows it; else "". Versions
+ *  deployed before the BUILD_COMMIT binding carry only the tag. The deploy guard (liveCommit) and `rollout status`
+ *  and `check` (versionLine) both read it here. */
+export function commitFromTag(tag: string, git: Git): string {
+  const short = shaFromTag(tag);
+  if (!short) return "";
+  const r = git(["rev-parse", "--verify", "--quiet", short + "^{commit}"]);
+  const sha = r.stdout.trim();
+  return r.status === 0 && /^[0-9a-f]{40}$/.test(sha) ? sha : "";
+}
+
 export type LiveCommit = {
   versionId: string;
   percentage: number;
@@ -181,12 +192,8 @@ export function liveCommit(split: LiveSplit, version: VersionInfo, healthCommit:
   const base = { versionId: split.versionId, percentage: split.percentage, message: version.message };
   if (FULL.test(version.commit)) return { ...base, commit: version.commit, source: "binding" };
   if (split.percentage === 100 && FULL.test(healthCommit)) return { ...base, commit: healthCommit, source: "health" };
-  const short = shaFromTag(version.tag);
-  if (short) {
-    const r = git(["rev-parse", "--verify", "--quiet", short + "^{commit}"]);
-    const sha = r.stdout.trim();
-    if (r.status === 0 && /^[0-9a-f]{40}$/.test(sha)) return { ...base, commit: sha, source: "tag" };
-  }
+  const fromTag = commitFromTag(version.tag, git);
+  if (fromTag) return { ...base, commit: fromTag, source: "tag" };
   return { ...base, commit: "", source: "unknown" };
 }
 
