@@ -14,7 +14,7 @@ const line = { broadcasterId: "1", senderId: "9", message: "hello", sleep: async
 
 /** Twitch for sendChatMessage: each app token fetch answers tok-<n>; `unauthorized` makes the next Helix call a 401. */
 function twitch(t: TestContext) {
-  const tw = { tokens: 0, unauthorized: false, bearers: [] as string[] };
+  const tw = { tokens: 0, unauthorized: false, bearers: [] as string[] }; // as: an empty array has no element type
   t.mock.method(globalThis, "fetch", async (url: RequestInfo | URL, init: RequestInit = {}) => {
     if (String(url).startsWith("https://id.twitch.tv/oauth2/token"))
       return Response.json({ access_token: "tok-" + ++tw.tokens, expires_in: 5000 });

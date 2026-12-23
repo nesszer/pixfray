@@ -184,12 +184,12 @@ export function pointsView(room: Room) {
   return {
     rewards: sql
       .exec<PointReward>(
-        "SELECT reward_id AS rewardId, title, cost, dollars, subscription_id AS subscriptionId, status, created_at AS createdAt FROM point_rewards ORDER BY created_at",
+        "SELECT reward_id AS rewardId, title, cost, dollars, subscription_id AS subscriptionId, status, created_at AS createdAt FROM point_rewards ORDER BY created_at, rowid",
       )
       .toArray(),
     redemptions: sql
       .exec<RedemptionView>(
-        "SELECT id, at, reward_id AS rewardId, user_login AS user, outcome, dollars, marked FROM point_redemptions ORDER BY at DESC LIMIT 20",
+        "SELECT id, at, reward_id AS rewardId, user_login AS user, outcome, dollars, marked FROM point_redemptions ORDER BY at DESC, rowid DESC LIMIT 20",
       )
       .toArray(),
     limits: { ...POINT_LIMITS, maxRewards: MAX_POINT_REWARDS },
@@ -254,7 +254,7 @@ export function redeem(
       unfulfilled ? 0 : -1,
     );
     sql.exec(
-      "DELETE FROM point_redemptions WHERE id IN (SELECT id FROM point_redemptions ORDER BY at DESC LIMIT -1 OFFSET ?)",
+      "DELETE FROM point_redemptions WHERE id IN (SELECT id FROM point_redemptions ORDER BY at DESC, rowid DESC LIMIT -1 OFFSET ?)",
       KEEP_REDEMPTIONS,
     );
   });

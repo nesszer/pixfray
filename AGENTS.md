@@ -5,8 +5,7 @@ commands answered by the PixFray bot. One Cloudflare Worker (`server/worker.ts`)
 channel is a SQLite Durable Object (`ChannelRoom` in `server/channel.ts`). Pages build with Vite from `src/`.
 
 IMPORTANT: Prefer retrieval-led reasoning over pre-training-led reasoning. Twitch EventSub, the `cf` deploy CLI and
-this code change faster than training data. Explore the code first, then read the doc from the index below before
-relying on memory. Don't guess commands, flags or paths: they are listed here.
+this code change faster than training data. Explore the code first, then read the doc from the index below. Commands, flags and paths are listed here.
 
 ## Commands
 
@@ -14,7 +13,7 @@ relying on memory. Don't guess commands, flags or paths: they are listed here.
 |---|---|
 | Install | `bun install` (Bun 1.5.0 runs scripts, format, lint and types; tests, build and deploy need Node 22.18+) |
 | Dev server | `bun run dev`, then http://127.0.0.1:5173 (`.dev.vars`: throwaway values) |
-| Before every commit | `bun run check:box` (format, lint, types, unit tests on a cloud box; here if there is none; `bun run check` is always here). Commit hook: gitleaks, `check:fast`; push hook: unit tests |
+| Before every commit | `bun run check:box` (format, lint, types, unit tests on a cloud box, else here; `bun run check` is always here). Commit hook: gitleaks, `check:fast`; push hook: unit tests |
 | Unit tests | `bun run test:unit` |
 | Smoke test | `bun run test` (needs dev server) |
 | Everything | `bun run test:all` (unit, builds, upload, browser, local e2e) |
@@ -46,8 +45,8 @@ It is not wrangler: never `wrangler deploy` or `--env`.
 - **Strict TypeScript.** New code is `.ts` with `.ts` imports; `bun run typecheck` fails a TS file outside
   the strict programs. Each `any`, `as` or `!` says why on that line or above (docs/DEVELOPMENT.md).
 - **Browser tests run hidden with GPU flags** via `launchChrome()` in `tests/chrome.ts`. `HEADLESS=0` shows them.
-- **Design:** read `DESIGN.md` before changing any page or the overlay. It documents the system in
-  `public/dashboard.css` (tokens, classes, one gold accent, lock-on selection) and the patterns reviews keep catching.
+- **Design:** read `DESIGN.md` before changing any page or the overlay. It covers
+  `public/dashboard.css` and the patterns reviews keep catching.
   Claude Code loads it here: @DESIGN.md
 
 ## Where things go
@@ -58,10 +57,9 @@ It is not wrangler: never `wrangler deploy` or `--env`.
 - **Bot chat command:** `botCommand` or `QUICK_COMMANDS` in `server/room-bot.ts`; command words and reply
   texts in `server/replies.ts` (`BOT_WORDS`, reply builders). Mods' text commands: `server/botcommands.ts`.
 - **Who is a mod in chat:** `ev.mod`, set once in `slimEvent` (`server/eventsub.ts`) from `MOD_BADGES`
-  (`server/badges.ts`; Sentry reads it too). Don't read badges anywhere else.
+  (`server/badges.ts`; Sentry reads it too).
   Admin-page access is a separate Helix check in `server/auth.ts`.
-- **Refusing the bot as a target:** the single `BOT_TARGET_ACTIONS` check in `server/room-bot.ts`. Keep it one check
-  (a future co-op boss).
+- **Refusing the bot as a target:** the single `BOT_TARGET_ACTIONS` check in `server/room-bot.ts`. Keep it one check.
 
 ## Known failure patterns
 
@@ -70,7 +68,7 @@ Each one has happened here. Check for it by name before calling work done.
 1. **Lead-mod blind spot:** Twitch gives a lead moderator only the `lead_moderator` badge, not `moderator`.
    Mod checks go through `MOD_BADGES`.
 2. **Prod first:** deploying to production before staging, or on a stale approval.
-3. **Guessed deploy:** `wrangler`, `--env staging` or a made-up secrets path, not the commands above.
+3. **Guessed deploy:** `wrangler`, `--env` or a made-up secrets path.
 4. **Domain leak:** a production deploy claiming a custom domain that another Worker serves. `channelDomains` stays
    empty unless the owner says otherwise.
 5. **Expired session read as a broken deploy:** the `__Host-mini_session` cookie lasts 30 days, so a 401 from
@@ -101,11 +99,12 @@ Each one has happened here. Check for it by name before calling work done.
 |src/: admin.ts admin/ mod page|dashboard.ts dashboard/ fighter page|start.ts sign-up|setup.ts|intro/ home page 3D|scrub.ts|sprite-maker.ts spritify.ts autosprite.ts|fighter3d.ts voxthumb.ts
 |src/served/: overlay.ts entry, overlay-*.ts|pixels.ts canvas|text.ts helpers|arena-client.ts|chat.ts IRC|public/: overlay.html|dashboard.css tokens
 |tests/: *.test.ts unit|fakes.ts worker-fakes.ts doubles|smoke.ts|ui.ts arena-browser.ts overlay-gpu-restart.ts|e2e-local.ts|chrome.ts
-|scripts/: strict-check.ts|devtools.ts|logs.ts|release.ts|ops.ts|test-all.ts|configure-twitch.ps1
+|scripts/: strict-check.ts|agent-rules.ts|devtools.ts|logs.ts|release.ts|ops.ts|test-all.ts|configure-twitch.ps1
 ```
 
 ## Changing this file
 
 Add a rule when an agent repeats a mistake or a review catches a known gap. Put it in
 the narrowest place that enforces it: a test or code check first, this file for judgment. Name new failure
-patterns in the list above. Keep this file under 8 KB and the index pointing at real files.
+patterns in the list above. `scripts/agent-rules.ts`
+holds this file to 8,192 bytes. Keep the index pointing at real files.

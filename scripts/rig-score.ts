@@ -282,6 +282,7 @@ async function runModel() {
             }
             const run = async (input: ImageData) => {
               const t0 = performance.now();
+              // set by this script's page setup before any run
               let state: St = (globalThis as unknown as { poseScore: St }).poseScore;
               let result: ReturnType<St["pose"]["detect"]>;
               try {

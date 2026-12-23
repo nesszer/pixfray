@@ -219,6 +219,7 @@ export function spritifyArt(
     }
   if (!fixed.some((c) => c >= 0)) return null;
   const rgb = [...Array(K).keys()].map(
+    // !: c < K, and centers holds 3 numbers for each; as: toRgb gives r, g and b
     (c) => toRgb(centers[c * 3]!, centers[c * 3 + 1]!, centers[c * 3 + 2]!) as [number, number, number],
   );
   return { w: ow, h: oh, cells: fixed, rgb, centers, box, k, pad };
@@ -235,6 +236,7 @@ export function outlineCells(
   edge = true,
 ): Img {
   const out = image(w, h),
+    // !: x and y are inside the grid here
     get = (x: number, y: number) => (x < 0 || y < 0 || x >= w || y >= h ? -1 : cells[y * w + x]!);
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
@@ -263,7 +265,7 @@ export function outline(art: SpriteArt): Img {
     cells = new Int32Array(OW * OH).fill(-1);
   for (let y = 0; y < art.h; y++)
     for (let x = 0; x < art.w; x++) {
-      const c = art.cells[y * art.w + x]!;
+      const c = art.cells[y * art.w + x]!; // inside the grid
       if (c >= 0) cells[(y + p0) * OW + x + p0] = c;
     }
   return outlineCells(cells, OW, OH, art.rgb, art.centers, art.pad > 0);

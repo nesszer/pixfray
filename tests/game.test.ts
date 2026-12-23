@@ -854,7 +854,7 @@ test("bot replies: fight line joins, leaves and the queue turn call line", () =>
   state.players.push(
     // partial players on purpose: the reply reads only the names
     { userId: "u1", username: "alice", displayName: "Alice" } as Player,
-    { userId: "u2", username: "bob", displayName: "Bob" } as Player,
+    { userId: "u2", username: "bob", displayName: "Bob" } as Player, // partial too
     { userId: "u3", username: "cara", displayName: "Cara" } as Player,
   );
   assert.equal(

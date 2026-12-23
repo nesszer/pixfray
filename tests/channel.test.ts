@@ -828,6 +828,7 @@ test("!give: two gives at once from one wallet spend it once, and the loser is t
   ]);
   assert.equal(replies.filter((x) => x.startsWith("@alice gave $100 to @")).length, 1);
   assert.equal(replies.filter((x) => x === "@alice, you only have $0.").length, 1);
+  // !: SUM always gives one row
   assert.equal(r.sql("SELECT SUM(dollars) AS total FROM profiles")[0]!.total, 100);
 });
 

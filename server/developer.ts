@@ -1191,11 +1191,11 @@ function roomExport(room: DevRoom, channel: string) {
     data: safeParse(String(x.data)) || {},
   }));
   const pets = rows(`SELECT id, label, tier, stat, stat2, bytes, width, height, created_by AS createdBy,
-    created_at AS createdAt FROM custom_pets ORDER BY created_at`);
+    created_at AS createdAt FROM custom_pets ORDER BY created_at, rowid`);
   const history = rows(`SELECT version, config, actor_id AS actorId, actor_name AS actorName, at, note
     FROM config_history ORDER BY version DESC`).map((h) => ({ ...h, config: safeParse(String(h.config)) || {} }));
   const characters = rows(`SELECT id, meta, bytes, created_by AS createdBy, created_at AS createdAt
-    FROM custom_characters ORDER BY created_at`).map((x) => ({ ...x, meta: safeParse(String(x.meta)) || {} }));
+    FROM custom_characters ORDER BY created_at, rowid`).map((x) => ({ ...x, meta: safeParse(String(x.meta)) || {} }));
   const counted = {
     profiles,
     configVersions: history,

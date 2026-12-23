@@ -1105,9 +1105,8 @@ export function queueHeld(room: ChannelRoom, state: GameState, now: number): boo
 }
 
 // Opens the next queued fight's turn from the alarm, after the result lines have gone out, and posts its call line.
-export async function postQueueTurn(room: ChannelRoom, channel: string): Promise<void> {
-  const now = Date.now(),
-    state = room.readState(channel);
+export async function postQueueTurn(room: ChannelRoom, channel: string, now: number): Promise<void> {
+  const state = room.readState(channel);
   if (!state.queue.length || queueHeld(room, state, now)) return;
   const since = state.revision;
   const out = room.advance(channel, { type: "tick", openQueue: true }, now);
@@ -1280,7 +1279,7 @@ function lootCommand(room: ChannelRoom, channel: string, ev: Partial<ChatEvent>,
 function paidRolls(room: ChannelRoom) {
   return room.ctx.storage.sql
     .exec<{ user_id: string; login: string; outcome: string; kind: string; item_id: string; dollars: number }>(
-      `SELECT user_id, login, outcome, kind, item_id, dollars FROM loot_roll WHERE outcome NOT IN (${LOOT_MARKERS.map((m) => `'${m}'`).join(", ")}) ORDER BY rolled_at`,
+      `SELECT user_id, login, outcome, kind, item_id, dollars FROM loot_roll WHERE outcome NOT IN (${LOOT_MARKERS.map((m) => `'${m}'`).join(", ")}) ORDER BY rolled_at, rowid`,
     )
     .toArray()
     .map((r) => {

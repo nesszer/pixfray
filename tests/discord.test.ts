@@ -168,10 +168,10 @@ test("sendSentryNotice posts the embed with no mentions and answers true on 2xx"
 test("sendFeedbackNotice uses its own webhook, falls back to the sentry one, and sentry pings never use it", async () => {
   const FEEDBACK = "https://discord.test/feedback";
   const urls: string[] = [];
-  // as: only the call shape the sender uses is implemented.
   const fakeFetch = (async (url: string | URL | Request) => {
     urls.push(String(url));
     return new Response(null, { status: 204 });
+    // as: only the call shape the sender uses is implemented
   }) as unknown as typeof fetch;
   const embed = sentryUsageEmbed();
   const both = asEnv({ SENTRY_DISCORD_WEBHOOK: HOOK, FEEDBACK_DISCORD_WEBHOOK: FEEDBACK });
