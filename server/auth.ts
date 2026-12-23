@@ -606,14 +606,17 @@ export async function handleAuth(
       if (!page.ok) throw new Error("helix " + page.error); // reviewReasons reads a throw as 'unchecked'
       return page.value;
     };
+    // signUp checks only an account with no channel yet; counted once its channel is saved, so each streamer counts once
+    let fresh = false;
     try {
-      // signUp checks only an account with no channel yet, so each new streamer counts once
       pending.channel = await signUp(env, user, () => {
-        countStep(env, "signin", waitUntil);
+        fresh = true;
         return reviewReasons(identity, helix);
       });
+      if (fresh) countStep(env, "signin", waitUntil);
     } catch (e: any /* any: signUp's fail() Error carries .reason; anything else is rethrown */) {
       if (!e.reason) throw e;
+      if (fresh && e.reason === "review") countStep(env, "signin", waitUntil); // saved, waiting for approval
       return startPage(e.reason);
     }
     if (pending.mods && modScope) await keepToken(pending.channel);

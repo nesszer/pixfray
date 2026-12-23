@@ -15,7 +15,10 @@ function environment() {
     OWNER_TWITCH_ID: "1",
     AUTH,
     ROOMS: namespace(realRooms().fetch),
-    ASSETS: { fetch: async (q: Request) => new Response("page", { status: q.url.includes("gone") ? 404 : 200 }) },
+    ASSETS: {
+      fetch: async (q: Request) =>
+        q.headers.has("If-None-Match") ? new Response(null, { status: 304 }) : new Response("page"),
+    },
   });
   return { env, store, ctx, calls };
 }
@@ -32,7 +35,7 @@ async function open(env: ReturnType<typeof environment>["env"], path: string, he
 test("only a person opening the sign-up page counts", async () => {
   const { env, store, calls, ctx } = environment();
   assert.equal(await open(env, "/start/"), 200);
-  assert.equal(await open(env, "/start/?ref=discord"), 200);
+  assert.equal(await open(env, "/start/?ref=discord", { "If-None-Match": '"etag"' }), 304, "a repeat visit counts too");
   assert.deepEqual([store.sumSteps().start, ctx.storage.alarm !== null], [2, true], "and old days get cleaned up");
   await open(env, "/start/?error=review"); // back from Twitch
   await open(env, "/start/", { "Sec-Fetch-Dest": "empty" }); // a script's fetch

@@ -285,6 +285,34 @@ for (const size of sizes) {
   await shot(page, `unconfigured-${size.name}`);
   await ctx.close();
 
+  // Sign-up steps while the room reads are out, then after a refresh whose request fails.
+  ({ ctx, page } = await open(size));
+  await stub(page, { configured: true });
+  let answer = () => {};
+  const held = new Promise<void>((done) => (answer = done));
+  await page.route("**/api/dev/progress?*", async (r) => (await held, r.fallback()));
+  await page.reload();
+  await waitText(page, "#signups", /Channel turned on125%Overlay connectedChecking…–First duel finishedChecking…–/);
+  assert.equal(await hidden(page, "#signups-note"), true, "nothing is called unreadable while it loads");
+  answer();
+  await waitText(page, "#signups", /Overlay connected1100%/);
+  for (const [op, error] of [
+    ["signups", /^steps down/],
+    ["channels", /^channels down/],
+  ] as const) {
+    await page.route("**/api/dev/" + op, (r) =>
+      json(r, { error: op === "signups" ? "steps down" : "channels down" }, 500),
+    );
+    await page.click("#refresh");
+    await waitText(page, "#signups", error);
+    await page.waitForLoadState("networkidle");
+    assert.match(await text(page, "#signups"), error, "old numbers don't come back over the error");
+    await page.unroute("**/api/dev/" + op);
+    await page.click("#refresh");
+    await waitText(page, "#signups", /Overlay connected1100%/);
+  }
+  await ctx.close();
+
   // 3. Owner, everything configured: channel progress, then load, save and deploy in the developer tools.
   const calls = { progress: [] };
   ({ ctx, page } = await open(size, { stub: { configured: true, calls } }));

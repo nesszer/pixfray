@@ -253,7 +253,8 @@ async function page(request: Request, env: Env, url: URL, ctx: ExecutionContext 
   const doc = path === "/" && !channel ? "/intro/" : path === "/play/" ? "/" : "";
   const r = await env.ASSETS.fetch(doc ? new Request(url.origin + doc, request) : request);
   if (!isPage(path)) return r;
-  if (r.ok && opensStart(request, url)) countStep(env, "start", (p) => ctx?.waitUntil?.(p));
+  // 304: the browser already had the page
+  if ((r.ok || r.status === 304) && opensStart(request, url)) countStep(env, "start", (p) => ctx?.waitUntil?.(p));
   const out = new Response(r.body, r);
   for (const [name, value] of Object.entries(PAGE_HEADERS)) out.headers.set(name, value);
   // /start also loads the optional Turnstile check (server/security.ts START_CSP)
