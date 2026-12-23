@@ -15,6 +15,44 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.27.6 - 2026-12-23
+
+`bun run typecheck` now ends with `scripts/agent-rules.ts`, a check of the repo rules that reviews keep catching.
+
+- Hard rules: mod badges only through `MOD_BADGES`, no `src/` imports in `server/`, no site values as literals, no
+  wrangler, a second key on time-only `ORDER BY`s, exact dependency versions, `AGENTS.md` within 8,192 bytes, and real
+  names in `.coderabbit.yaml`.
+- Counted rules, which may fall but not rise (`scripts/agent-rules.baseline.json`): casts with no reason, clock and
+  random reads in game rules, and files over 800 lines.
+- Nine queries sort rows with the same time by `rowid`, so their order no longer varies.
+- `server/discord.ts` and `server/chat-bots.ts` read the site origin and bot login from `site.config.js`;
+  `src/served/chat.ts` drops the unused `badges` field; `postQueueTurn` takes `now` from its caller.
+
+The automatic cutout in the sprite maker takes about half the time, with the same masks and sprite art on the test
+pictures, and two test files and one check script finish sooner.
+
+- `src/autosprite.ts`: `d3` no longer uses `Math.hypot`, and `Flow` keeps its edges in typed arrays and stops a search
+  once it reaches the sink.
+- `tests/autosprite-same.test.ts`: fixed synthetic pictures keep the masks and sprite art stored from before the change.
+- `scripts/lib/cutout-threads.ts`: the pinned cutout score is computed on four threads.
+- `tests/short-waits.ts`: `channel.test.ts` no longer sits through the full waits between chat lines; the test of the
+  one-second gap still does.
+- `scripts/strict-check.ts`: asks `tsc` about its five programs at once.
+
+The GitHub repository is public again, so the docs no longer call the source private.
+
+- `README.md`, `docs/DEVELOPMENT.md`, `.github/workflows/ci.yml`: wording only; CI triggers are unchanged.
+
+Two output fixes in the local rollout tooling, found on the first production release with it (0.18.15).
+
+- `rollout status`, `check` and `rollback` showed a version deployed before the `BUILD_COMMIT` binding as "unknown
+  commit". They now name the commit from its `main-<sha7>` tag, marked `(from tag)`, through the same lookup the
+  deploy guard uses (`commitFromTag` in `scripts/lib/deploy.ts`, shared by `liveCommit` and `versionLine`).
+- `rollout status` on a version that a full deploy put at 100% suggested a bare `rollout rollback`, which refuses
+  there. Its undo line now comes from `rollbackCommand` (also used by `rollout check`'s failure hint): bare during a
+  split or right after a promote, else `--version <uuid>` with the version a bare rollback would pick. When
+  the deployments list names no earlier version, it prints a literal `<uuid>` to fill in.
+
 ## 0.27.5 - 2026-12-23
 
 A local server (`bun run dev`) no longer starts with the live chat bot's settings.
