@@ -4,6 +4,7 @@ import { CHANNELS, hex, record } from "./auth.ts";
 import { channelState, overview, listRecords, setPaused, LOGIN } from "./channels.ts";
 import { rankHistory } from "./ranklog.ts";
 import { buildInfo } from "./build.ts";
+import { reportError } from "./error-report.ts";
 import { LOG_SOURCES, readCounts, trace } from "./tracker.ts";
 import {
   ignoreAnswer,
@@ -1119,7 +1120,16 @@ export function ensureDeveloperSchema(sql: SqlStorage): void {
 }
 
 // Called by ChannelRoom when one of its handlers throws. Must never throw.
-export function logRoomError(room: { ctx: DurableObjectState }, error: unknown, context: JsonObject = {}): void {
+// Also sent to Sentry (server/error-report.ts).
+export function logRoomError(
+  room: { ctx: DurableObjectState; env?: Env },
+  error: unknown,
+  context: JsonObject = {},
+): void {
+  try {
+    const { path, method } = context;
+    room.ctx.waitUntil(reportError(room.env, error, { source: "room", path, method }));
+  } catch {}
   try {
     // anything can be thrown; an Error's message reads best
     const thrown = error as { message?: unknown; stack?: unknown } | null | undefined;
@@ -1134,13 +1144,15 @@ export function logRoomError(room: { ctx: DurableObjectState }, error: unknown, 
 // can be traced without a crash. Also printed to Workers Logs (server/tracker.ts). Must never throw.
 export const logRoomEvent = trace;
 
-// Called by the Worker's top-level catch (through ctx.waitUntil). Must never throw.
+// Called by the Worker's top-level catch (through ctx.waitUntil). Also sent to Sentry. Must never throw.
 export async function logWorkerError(env: Env, error: unknown, context: JsonObject = {}): Promise<void> {
   // anything can be thrown; an Error's message reads best
   const thrown = (error as { message?: unknown } | null | undefined)?.message;
   try {
     console.error(JSON.stringify({ log: "worker", message: String(thrown || error), ...context }));
   } catch {}
+  const { path, source } = context;
+  const reported = reportError(env, error, { source: "worker", path: path ?? source });
   try {
     if (!env.INTERNAL_SECRET || !env.ROOMS) return;
     await env.ROOMS.get(env.ROOMS.idFromName(site.defaultChannel)).fetch("https://room/dev/log", {
@@ -1152,7 +1164,10 @@ export async function logWorkerError(env: Env, error: unknown, context: JsonObje
       },
       body: JSON.stringify({ message: thrown || String(error), context }),
     });
-  } catch {}
+  } catch {
+  } finally {
+    await reported;
+  }
 }
 
 // Backup of this room (read only). Custom characters and pets: metadata, not the images.

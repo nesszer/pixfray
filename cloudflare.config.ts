@@ -42,6 +42,9 @@ export default defineConfig(({ mode }) => {
   const loot: string[] = localTest || process.argv.includes("dev") ? [] : site.loot?.[environment] || [];
   // Turnstile on sign-up (server/turnstile.ts): the public site key; off for the local test server.
   const turnstile: string = localTest ? "" : site.turnstile?.[environment] || "";
+  // Server errors to Sentry (server/error-report.ts): the public DSN; none on a local server. `cf dev` runs this file in
+  // a vite process without "dev" in its arguments, so the mode tells (development there, production or test in a build).
+  const errorDsn: string = localTest || mode === "development" ? "" : site.errors?.[environment] || "";
   // Cloud-only bindings: a local server (cf dev or the local test server) goes without them.
   const cloud = !localTest && !process.argv.includes("dev");
   return {
@@ -123,6 +126,7 @@ export default defineConfig(({ mode }) => {
         TWITCH_CLIENT_SECRET: bindings.secret(),
         // Turnstile before sign-up: the public site key from site.config.js. The check runs only when the optional
         // TURNSTILE_SECRET secret is also in the secrets file (not declared here, for the reason below).
+        ...(errorDsn ? { ERROR_DSN: bindings.text(errorDsn) } : {}),
         ...(turnstile ? { TURNSTILE_SITE_KEY: bindings.text(turnstile) } : {}),
         // Live-fix (/admin/dev): current version id. GITHUB_TOKEN, GITHUB_REPO, CF_API_TOKEN and CF_ACCOUNT_ID are optional:
         // add them to the file `cf deploy --secrets-file` uploads (docs/SELF_HOSTING.md); declaring them here would make

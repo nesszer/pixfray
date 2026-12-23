@@ -760,6 +760,7 @@ The channel Durable Object is split along these seams; each room module takes th
 | `server/edge-cache.ts` | `edgeCached` (section 2, edge cache), `EDGE_TTL`, `restampState` |
 | `server/backups.ts`, `server/backup-workflow.ts` | `backupTargets`, `backupOne`, `pruneBackups`, `backupChannels` (serial: the owner's run and the cron without the Workflow), `writeBackup`, `listBackups`, `readBackup`; `BackupWorkflow` (exported from worker.ts), `BACKUP_RETRY`, `startBackupFlow(flow, at)` |
 | `server/ratelimit.ts` | `writeLimit` (the `WRITE_LIMIT` binding, else the AuthStore shard), `siteAiLimit` (always the AuthStore shard, fail closed), `hit`, `dailyHit`, `authShard`, `shardOf` |
+| `server/error-report.ts` | `reportError(env, error, tags)`: one scrubbed, rate-limited error to Sentry (`ERROR_DSN`, from `site.config.js` `errors`; none under `cf dev`), called by `logRoomError` and `logWorkerError` |
 | `server/turnstile.ts` | `turnstileOn(env)`, `verifyTurnstile(env, token, ip)` (section 2, `/auth/login?signup=1`) |
 | `server/security.ts` | `PAGE_CSP`, `START_CSP` (PAGE_CSP plus `https://challenges.cloudflare.com` in `script-src` and `frame-src 'self' https://challenges.cloudflare.com`, for `/start` only), `OVERLAY_CSP`, `API_CSP`, `secure` |
 | `server/sentry.ts` | sentry mode (section 2, Sentry record and step 2 rules): `sentryChannels`, the sentry tables, `recordSentryChat` (the live check, the upsert, `checkRules`), `sentryList` (with `pings` and `settings`), `sentrySettings`, `setSentrySettings`, `sentryForget` |

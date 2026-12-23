@@ -15,4 +15,6 @@ export type SiteConfig = {
   // Cloudflare Turnstile site key (public) per environment: the bot check before sign-up on /start. Needs the
   // TURNSTILE_SECRET Worker secret too; omit an env to keep the check off there.
   turnstile?: Partial<Record<Environment, string>>;
+  // Sentry DSN (public: it can only send) per environment, for server errors; omit an env to send none.
+  errors?: Partial<Record<Environment, string>>;
 };

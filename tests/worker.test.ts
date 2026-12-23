@@ -895,6 +895,14 @@ test("dev token binding: declared for the test deploy only, never for production
   assert.ok(!("DEV_TOOLS_TOKEN" in env("production")));
 });
 
+test("error reports: staging and production builds have a DSN, a local server has none", async () => {
+  const { default: config } = await import("../cloudflare.config.ts");
+  const env = (mode: string) => config({ mode } as Parameters<typeof config>[0]).worker.env;
+  assert.ok("ERROR_DSN" in env("test"));
+  assert.ok("ERROR_DSN" in env("production"));
+  assert.ok(!("ERROR_DSN" in env("development"))); // cf dev
+});
+
 test("pets: the catalog and images are public; uploads and deletes need a mod; the shop needs sign-in", async () => {
   const f = environment(),
     last = () => f.forwarded.at(-1);

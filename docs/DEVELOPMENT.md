@@ -204,8 +204,8 @@ resets or cleans it. Only committed work is tested.
 `sentry issue list` and `sentry project view` need no target when run from this repo. Sign in once with
 `sentry auth login`; the CLI keeps the token outside the repo, and a token never goes in `.sentryclirc`.
 
-The app does not send errors to Sentry yet: no Sentry SDK is installed, so the project stays empty. This is Sentry
-the error tracker, not the game's `!sentry` chat command (`SENTRY_*` variables belong to the game).
+Staging and production send their server errors there (docs/LIVE_FIX.md "Errors in Sentry"); a local server doesn't.
+This is Sentry the error tracker, not the game's `!sentry` chat command (`SENTRY_*` variables belong to the game).
 
 ## README banner
 
