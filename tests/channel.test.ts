@@ -3148,6 +3148,40 @@ test("chat bot: a queued fight's turn opens after the result line, and its call 
   assert.equal(tw.sent.length, 2, "said once");
 });
 
+test("chat bot: a fight that runs out of time in line is said once, and leaving the line says nothing more", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom(tw.env, "alice", "bob", "cara");
+  const expire = () =>
+    r.edit((s) => {
+      for (const d of s.duels) d.expiresAt = Date.now() + 60_000;
+      for (const e of s.queue) e.expiresAt = Date.now() - 1;
+    });
+  const LINE = "@cara, your fight with alice timed out after 2 min in line. Try again with !fight @alice";
+  await r.line("u1", "alice", "!challenge @bob");
+  assert.match(await r.line("u3", "cara", "!challenge @alice"), /^cara is in line/);
+  const wake = must(r.state().queue[0]).expiresAt;
+  r.edit((s) => {
+    for (const d of s.duels) d.expiresAt = Date.now() + 600_000;
+  });
+  await r.alarm();
+  assert.equal(tw.sent.length, 0, "nothing while it waits");
+  assert.ok(must(r.ctx.storage.alarm) <= wake, "the alarm is set for the 2 minutes");
+  expire();
+  await r.alarm();
+  await r.alarm();
+  assert.deepEqual(
+    tw.sent.map((m) => m.message),
+    [LINE],
+    "said once",
+  );
+  // !decline takes it out of the line, so no timeout line follows
+  assert.match(await r.line("u3", "cara", "!challenge @alice"), /^cara is in line/);
+  assert.equal(await r.line("u3", "cara", "!decline"), "cara is out of the fight line.");
+  expire();
+  await r.alarm();
+  assert.equal(tw.sent.length, 1);
+});
+
 test("chat bot: the reply cap holds a queued turn, and the alarm retries it soon", async (t) => {
   const tw = fakeTwitch(t);
   const r = await botRoom(tw.env, "alice", "bob", "cara");

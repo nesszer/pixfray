@@ -26,13 +26,12 @@ import {
   chatChangelogText,
   chatCheckinText,
   chatCommandText,
-  chatExpiredText,
+  chatEventText,
   chatFeedbackDayText,
   chatFeedbackMinuteText,
   chatFeedbackThanksText,
   chatFeedbackUsageText,
   chatGiveText,
-  chatQueueTurnText,
   chatHelpText,
   chatReplyText,
   chatResultText,
@@ -1063,26 +1062,20 @@ export function processChatMessage(
   return outcome;
 }
 
-// "Challenge expired" lines for challenges that ran out after revision `since`, and the call line when a queued
-// fight's turn opened a challenge, on a channel the bot reads. Each is said once: the alarm and a later command can
-// both notice the same one.
+// The lines the bot says by itself for events after revision `since` (chatEventText: an expired challenge, a fight that
+// ran out of time in line, a queued fight's turn), on a channel the bot reads. Each is said once: the alarm and a later
+// command can both notice the same one.
 function expiredLines(room: ChannelRoom, state: GameState, since: number): string[] {
   if (!room.botSource(state)) return [];
   room.expiredSaid ||= new Set();
   const lines: string[] = [];
   const name = (id: string) => fighterName(room, state, id);
   for (const e of state.events) {
-    const expired = e.type === "challenge_expired";
-    const queuedTurn = e.type === "challenge_created" && e.queued === true;
-    if ((!expired && !queuedTurn) || Number(e.id) <= since || room.expiredSaid.has(e.id)) continue;
+    if (Number(e.id) <= since || room.expiredSaid.has(e.id)) continue;
+    const line = chatEventText(e, name, state.config.challengeTimeoutMs);
+    if (!line) continue;
     room.expiredSaid.add(e.id);
-    // a challenge_expired or challenge_created event names both fighters' ids
-    const [a, b] = [name(e.a as string), name(e.b as string)];
-    lines.push(
-      queuedTurn
-        ? chatQueueTurnText({ a, b, timeoutMs: state.config.challengeTimeoutMs })
-        : chatExpiredText({ a, b, timeoutMs: state.config.challengeTimeoutMs }),
-    );
+    lines.push(line);
   }
   if (room.expiredSaid.size > 200) room.expiredSaid = new Set([...room.expiredSaid].slice(-100));
   return lines;

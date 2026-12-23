@@ -328,6 +328,7 @@ Event types and their fields:
 | `challenge_created` | duelId, a, b, expiresAt; `queued: true` is set when a queued fight's turn opened it |
 | `challenge_declined` | duelId, declinedBy |
 | `challenge_expired` | duelId, a, b |
+| `queue_expired` | a, b (a queued fight ran out of its 2 minutes in line) |
 | `duel_started` | duelId, a, b, round, hp, maxHp (`{userId: full hp}`, base `maxHp` plus vitality) |
 | `duel_action` | duelId, userId, targetId (the actor for heal), ability, amount, hp. Also sent for the final blow. A quick-duel roll adds die (1-6) and one of miss, crit or counter (userId is then the defender who counters), and finisher on the last blow; upgrades add lucky (luck turned a miss into a hit), luckyCrit (crit turned a hit into a crit) and dodged (the defender's dodge turned a hit or crit into a miss, which a counter may follow). An HP-fight strike or heavy that crits adds crit. |
 | `duel_completed` | duelId, winnerId, loserId, round, respawnAt, hp, ratings. Quick duels may add flawless (ratings of the winner then include bonus) and decision (`hp` or `sudden_death`); an unrated duel adds `unrated` (`offline`, `new_account`, `pair_cap` or `bot`). |
@@ -683,7 +684,7 @@ Viewer sprites (server/sprites.ts):
   `profile_not_found`, `ranked_sign_in_required`, `chat_offline`, `rematch_cooldown` (+`retryAt`), `bot_cooldown` (+`retryAt`), `bot_busy` (+`retryAt`),
   `respawning`, `result_hidden`, `self_duel`, `stale_command`, `target_not_found`, `unknown_subscription`, `in_duel`, `invalid_profile`,
   `target_required`, `unauthorized`, `invalid_amount`, `dollars_gifted`, `item_locked`, `invalid_build`, `max_slots`, `price_changed`, the `give` reasons above, `unknown_admin_action`, `unknown_config_field`, `wrong_opponent`.
-- Fight line: stored in `game_state` as `queue: {a, b, expiresAt}[]` (missing means empty). Refusals that queue: player_busy, result_hidden, respawning, channel_full, quick fights only. Caps: 2 per challenger, 2 per target, 10 per channel. Entries last 120 s and expire silently. First in first out; blocked entries keep their place. Only the alarm opens a turn (`tick` with `openQueue`), after the result lines, and only while no result line is unsent and at least 2 bot replies fit; otherwise it retries in 5 s. Dropped when duels or the bot are off, chat disconnects, a fighter leaves the stage, or chat switches from local to real.
+- Fight line: stored in `game_state` as `queue: {a, b, expiresAt}[]` (missing means empty). Refusals that queue: player_busy, result_hidden, respawning, channel_full, quick fights only. Caps: 2 per challenger, 2 per target, 10 per channel. Entries last 120 s; one that runs out adds `queue_expired`, wakes the alarm at its `expiresAt`, and the bot tells the challenger once. First in first out; blocked entries keep their place. Only the alarm opens a turn (`tick` with `openQueue`), after the result lines, and only while no result line is unsent and at least 2 bot replies fit; otherwise it retries in 5 s. Dropped without a line when duels or the bot are off, chat disconnects, a fighter leaves the stage, or chat switches from local to real.
 
 ## 7. Config and balance
 
