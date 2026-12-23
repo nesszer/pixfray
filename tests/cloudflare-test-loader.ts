@@ -1,10 +1,6 @@
-import type { ResolveFnOutput, ResolveHook, ResolveHookContext } from "node:module";
+import type { ResolveHookSync } from "node:module";
 
-export async function resolve(
-  specifier: string,
-  context: ResolveHookContext,
-  nextResolve: Parameters<ResolveHook>[2],
-): Promise<ResolveFnOutput> {
+export const resolve: ResolveHookSync = (specifier, context, nextResolve) => {
   if (specifier === "cloudflare:workers") {
     return {
       url:
@@ -14,4 +10,4 @@ export async function resolve(
     };
   }
   return nextResolve(specifier, context);
-}
+};
