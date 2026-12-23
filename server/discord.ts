@@ -52,8 +52,8 @@ export const LEVEL_SUMMARY: Record<number, string> = {
   1: "New accounts and early links only",
   2: "Adds repeat spam and mass mentions",
   3: "Adds caps and emote walls; skips subs and regulars",
-  4: "Stricter: accounts under 14 days count as new, lower limits",
-  5: "Strictest: accounts under 30 days count as new, subs and regulars checked too",
+  4: "Stricter: older accounts count as new too, lower limits",
+  5: "Strictest: lowest limits, subs and regulars checked too",
 };
 
 const plural = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;

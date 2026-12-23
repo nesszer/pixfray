@@ -31,6 +31,9 @@ Put the deploy secrets in two files outside the repo folder, `~/.pixfray/secrets
 - `AUTH_SECRET` and `INTERNAL_SECRET`: long random strings, for example `openssl rand -hex 32`.
 - `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET`.
 - `TURNSTILE_SECRET` (optional): the secret key of a Turnstile widget, for the bot check before sign-up (section 5).
+- `ERROR_REPORT_DSN` (optional): your Sentry project's DSN, to get server errors there. Without it none are sent.
+- `SENTRY_CONFIG` (optional): sentry mode, which counts chatters and pings you on Discord, as JSON text:
+  `{"channels":["yourchannel"]}`. Add `"levels"` to change the limits (docs/CONTRACTS.md, Sentry record).
 - `DEV_TOOLS_TOKEN`, in the test file only. `cf deploy` uploads every key in the file it's given, so a token in
   the production file would let scripts act as the owner on the live site.
 
@@ -95,9 +98,6 @@ open **Turnstile > Add widget**, name it, add your site's host names (the produc
 pick **Managed** mode and create it. Put its site key, which is public, in `site.config.js` as
 `turnstile: { production: "<site key>", test: "<site key>" }`, and its secret key as `TURNSTILE_SECRET` in the secrets
 file of the same environment, then deploy. The check runs only where both are set; leave either out to turn it off.
-
-Server errors go to the Sentry project in `site.config.js` `errors`. For your own copy, put your project's DSN there
-(it is public: it can only send), or delete `errors` to send none.
 
 ## 6. Go live
 

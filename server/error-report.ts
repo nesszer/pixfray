@@ -7,7 +7,7 @@ import site from "../site.config.js";
 import { buildInfo } from "./build.ts";
 import type { Env } from "./env.ts";
 
-type ReportEnv = Pick<Env, "ERROR_DSN" | "PUBLIC_ORIGIN" | "BUILD_VERSION" | "BUILD_COMMIT">;
+type ReportEnv = Pick<Env, "ERROR_REPORT_DSN" | "PUBLIC_ORIGIN" | "BUILD_VERSION" | "BUILD_COMMIT">;
 export type ReportTags = { source: "room" | "worker"; path?: unknown; method?: unknown };
 
 /** The same error on the same path is sent once in this long, per isolate. */
@@ -16,6 +16,9 @@ export const REPEAT_MS = 10 * 60_000;
 export const HOURLY_CAP = 20;
 const HOUR_MS = 3_600_000;
 const SEND_TIMEOUT_MS = 5000;
+
+// The SDK prints a DSN it can't parse to the console, and this one is a secret, so only this shape reaches it.
+const DSN_SHAPE = /^https?:\/\/\w+@[\w.-]+(:\d+)?\/([\w.-]+\/)*\d+$/;
 
 const parseStack = createStackParser(nodeStackLineParser());
 
@@ -36,17 +39,18 @@ function due(key: string, now: number): boolean {
   return true;
 }
 
-/** Sends one error to Sentry, if ERROR_DSN is set. Resolves when it is sent or given up on. Never throws. */
+/** Sends one error to Sentry, if ERROR_REPORT_DSN is set. Resolves when it is sent or given up on. Never throws. */
 export async function reportError(env: ReportEnv | undefined, error: unknown, tags: ReportTags): Promise<void> {
   try {
-    if (!env?.ERROR_DSN) return;
+    if (!env?.ERROR_REPORT_DSN) return;
     // anything can be thrown; Sentry groups by stack, so a thrown non-Error becomes one
     const thrown = error instanceof Error ? error : new Error(String(error));
     const path = scrub(typeof tags.path === "string" ? tags.path : "");
     if (!due([tags.source, path, scrub(thrown.message)].join(" "), Date.now())) return;
+    if (!DSN_SHAPE.test(env.ERROR_REPORT_DSN)) return console.error("ERROR_REPORT_DSN is not a Sentry DSN");
     const { version, commit } = buildInfo(env);
     const client = new ServerRuntimeClient({
-      dsn: env.ERROR_DSN,
+      dsn: env.ERROR_REPORT_DSN,
       environment: env.PUBLIC_ORIGIN === site.origins.production ? "production" : "staging",
       release: "pixfray@" + version,
       platform: "javascript",

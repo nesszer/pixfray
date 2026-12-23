@@ -2,7 +2,7 @@
 // Run with: node --import ./tests/register.ts --test tests/sentry-rules.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { sentryFeatures, sentryRules } from "../server/sentry-rules.ts";
+import { SENTRY_LEVELS, sentryFeatures, sentryLevels, sentryRules } from "../server/sentry-rules.ts";
 import { MOD_BADGES } from "../server/badges.ts";
 import type { SentryLevel, SentryRuleInput, SentryRuleName } from "../server/sentry-rules.ts";
 
@@ -206,6 +206,37 @@ test("exempt: a sub still trips the account rules at level 3", () => {
     ["new_account", "early_link"],
     "subscribers skip only the behaviour rules",
   );
+});
+
+test("sentryLevels: changes only the named numbers, and refuses the whole patch on any mistake", () => {
+  const levels = sentryLevels({ 3: { emotes: 12 }, 1: { linkLines: 1 } });
+  assert.ok(levels);
+  assert.deepEqual(levels[3], { ...SENTRY_LEVELS[3], emotes: 12 });
+  assert.deepEqual(levels[2], SENTRY_LEVELS[2]);
+  assert.equal(SENTRY_LEVELS[3].emotes, 10, "the defaults are not changed");
+  assert.deepEqual(sentryRules({ ...quiet, emotes: 11 }, 3), ["emote_wall"]);
+  assert.deepEqual(sentryRules({ ...quiet, emotes: 11 }, 3, levels), []);
+  const link = { ...quiet, link: true, linesEver: 1 };
+  assert.deepEqual(sentryRules(link, 1), ["early_link"]);
+  assert.deepEqual(sentryRules(link, 1, levels), []);
+  for (const bad of [
+    undefined,
+    {},
+    [],
+    { 6: { emotes: 12 } },
+    { 3: 12 },
+    { 3: [] },
+    { 3: [], 4: { emotes: 12 } },
+    { 3: { repeats: 11 } },
+    { 3: { capsPercent: 101 } },
+    { 3: { emote: 12 } },
+    { 3: { emotes: "12" } },
+    { 3: { emotes: 0 } },
+    { 1: { rules: ["caps_wall"] } },
+    { 3: { rules: ["nope"] } },
+    { 3: { emotes: 12 }, 4: { emotes: -1 } },
+  ])
+    assert.equal(sentryLevels(bad), null, JSON.stringify(bad));
 });
 
 test("default level is 3", () => {

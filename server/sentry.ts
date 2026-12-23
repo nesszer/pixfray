@@ -7,13 +7,12 @@ import type { ChannelRoom } from "./channel.ts";
 import { currentStream } from "./room-economy.ts";
 import { accountCreatedAt } from "./accounts.ts";
 import { pingLimiter, sendSentryPing } from "./discord.ts";
-import { sentryRules } from "./sentry-rules.ts";
+import { REPEAT_KEEP, sentryLevels, sentryRules } from "./sentry-rules.ts";
 import type { SentryFeatures, SentryLevel } from "./sentry-rules.ts";
 
 const DAY_MS = 86_400_000;
-// Repeat detection: same-hash lines in the last minute, at most 10 kept per chatter and 2000 chatters per room.
+// Repeat detection: same-hash lines in the last minute, at most REPEAT_KEEP kept per chatter and 2000 chatters per room.
 const REPEAT_MS = 60_000;
-const REPEAT_KEEP = 10;
 const REPEAT_USERS = 2000;
 // Account-age lookups per room per minute; beyond that the account age is unknown for the line.
 const LOOKUPS_PER_MINUTE = 20;
@@ -28,20 +27,28 @@ const SEEN_MAX = 1000;
 // After a failed Twitch live lookup, lines go uncounted for this long instead of each asking Twitch again.
 const LIVE_RETRY_MS = 60_000;
 
-/** The sentry channels: SENTRY_CHANNELS (JSON array of logins, set from site.config.js), else none. */
-export function sentryChannels(env: Pick<Env, "SENTRY_CHANNELS"> | undefined): string[] {
-  let list: unknown;
+/** The SENTRY_CONFIG secret: `{"channels": [logins], "levels"?: {...}}`. Unset or not a JSON object: empty. */
+function sentryConfig(env: Pick<Env, "SENTRY_CONFIG"> | undefined): { channels?: unknown; levels?: unknown } {
   try {
-    list = JSON.parse(env?.SENTRY_CHANNELS || "[]");
+    const config: unknown = JSON.parse(env?.SENTRY_CONFIG || "{}");
+    return typeof config === "object" && config !== null ? config : {};
   } catch {
-    return [];
+    return {};
   }
-  if (!Array.isArray(list)) return [];
-  return list
+}
+
+/** The sentry channels: SENTRY_CONFIG `channels`, else none. */
+export function sentryChannels(env: Pick<Env, "SENTRY_CONFIG"> | undefined): string[] {
+  const { channels } = sentryConfig(env);
+  if (!Array.isArray(channels)) return [];
+  return channels
     .filter((c): c is string => typeof c === "string")
     .map((c) => c.toLowerCase())
     .filter((c) => LOGIN.test(c));
 }
+
+/** The site's own rule limits: SENTRY_CONFIG `levels`; null means the defaults (SENTRY_LEVELS) apply. */
+const customLevels = (env: Pick<Env, "SENTRY_CONFIG"> | undefined) => sentryLevels(sentryConfig(env).levels);
 
 export function ensureSentrySchema(sql: SqlStorage) {
   sql.exec(
@@ -227,7 +234,8 @@ async function checkRules(
   const repeats = repeatCount(room, line.userId, features.hash, now);
   const warm = Number(sql.exec("SELECT COUNT(*) AS n FROM sentry_streams").toArray()[0]?.n ?? 0) >= WARM_STREAMS;
   const age = await accountAgeDays(room, line, features, linesEver, now);
-  const rules = sentryRules({ ...features, linesEver, accountAgeDays: age, warm, repeats }, level);
+  const input = { ...features, linesEver, accountAgeDays: age, warm, repeats };
+  const rules = sentryRules(input, level, customLevels(room.env) ?? undefined);
   if (rules.length === 0) return;
   const pinged =
     sql.exec("SELECT 1 AS x FROM sentry_pings WHERE user_id = ? AND stream_id = ?", line.userId, streamId).toArray()
@@ -291,7 +299,8 @@ export function sentryList(room: ChannelRoom) {
       at: Number(r.at),
       streamId: String(r.stream_id),
     }));
-  return { count, chatters, pings, settings: sentrySettings(room) };
+  // customLevels says whether the secret's limits are in use: a mistake in them falls back to the defaults
+  return { count, chatters, pings, settings: sentrySettings(room), customLevels: customLevels(room.env) !== null };
 }
 
 /** The owner's forget (POST /api/sentry/<channel>): deletes the row of one login (already lowercased by the parser). */
