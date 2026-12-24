@@ -15,6 +15,29 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.32.0 - 2026-12-24
+
+Fighters on the overlay go their own way instead of bunching up, and the overlay loads far less.
+
+- `src/served/crowd.ts`: `walkStep` strolls each fighter to a spot of its own between its neighbours, then rests.
+  Before, a walker followed a neighbour going its way and turned only when met head-on, so within minutes the stage
+  marched one way in a clump. The gap to keep grows as the stage empties (`roomGap`, `floorGap`), and a stage holds width / (1.1 × size) fighters (29 at 1920 px, was 42).
+- `src/served/overlay-sprites.ts`: a character's pictures load when it first comes on stage, not all 194 (18 MB) at
+  every start. A failed load is retried after 30 s, and one that takes over a
+  second shows the plain figure meanwhile.
+- `src/served/overlay-draw.ts`: everyone stands on one floor line (each had a random height of 0 to 28 px), and a
+  nameplate that would cover another moves a row lower. Names draw at 16 px (was 20) and titles at 13 px (was 14), in Tahoma, a lighter shade of the
+  chat color and a solid black outline, so they stay readable on a phone and on a PC with chat open. Fighters and nameplates draw on whole pixels, so slow walks
+  don't shimmer.
+- `tests/overlay-bench.ts`: what the overlay costs a streamer, per frame and at start.
+
+Signed-in requests make fewer round trips, the overlay's look lookups are cached for 2 seconds, and a viewer whose AI redraws failed 3 times in a channel gets no more there that day, so repeated failures use up less of the site's daily limit.
+
+- `server/request-auth.ts`: a signed-in request to a channel route reads its session, the owner record, the channel record and the cached moderator verdict in one AuthStore call (`readSignedIn`) instead of up to four. An AuthStore without the method gets the old calls.
+- `server/worker.ts`: `GET /api/looks/:channel` is kept 2 s in the edge cache per login list; the owner's and the dev token's answers are not stored.
+- `server/sprite-ai.ts`: after 3 failed AI redraws by one viewer in one channel in one UTC day, the room refuses more until the next day, before the site counter and the model. `sprite_usage` gains `ai_failed`.
+- `server/hosts.ts`: `safeNext` answers `/` for a return path that resolves to one starting with `//`, such as `/x/..//evil.example`. It and `seoFile` moved here.
+
 ## 0.31.0 - 2026-12-24
 
 The setup step "Add the overlay to OBS" now has four quick picks: character size, duel sounds, whether the bot posts by itself (loot drops and the !fray reminder), and whether the bot replies with full or compact lines. Later, change the size under Stream setup, Overlay settings, and the rest on the Rules tab (Chat bot, Loot drops, Overlay). Compact replies (`botCompact`) are off by default, so existing channels keep their lines.
