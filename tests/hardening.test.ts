@@ -236,6 +236,8 @@ test("admin snapshot: lootOn is true only in the channels that run loot drops", 
   assert.equal((await snapshot()).lootOn, false, "another channel runs them");
   f.env.LOOT_CHANNELS = '["nesszerra"]';
   assert.equal((await snapshot()).lootOn, true, "this channel runs them");
+  f.env.LOOT_CHANNELS = '["*"]';
+  assert.equal((await snapshot()).lootOn, true, "every channel runs them");
 });
 
 test("admin snapshot: pointsReady is true only when the stored token has channel:manage:redemptions", async () => {

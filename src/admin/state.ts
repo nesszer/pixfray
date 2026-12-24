@@ -111,8 +111,12 @@ async function gateProof() {
   p.textContent = `Right now in ${CHANNEL}'s arena: ${parts.join("; ")}.`;
   p.hidden = false;
 }
+let asked = 0,
+  drawn = 0;
 export async function load() {
+  const ask = ++asked;
   const r = parseAnswer(await api("/api/admin/" + CHANNEL), parseAdmin, "the arena state");
+  if (ask < drawn) return true; // a newer answer is already on screen
   if (r.status === 401 || r.status === 403)
     return gate("Your access changed: " + errorText(r) + ". Reload to check again.", [
       h("button", { class: "btn", type: "button", onclick: () => location.reload() }, "Reload"),
@@ -121,6 +125,7 @@ export async function load() {
     setStatus(actionStatus, "Couldn't load the arena: " + errorText(r), "error");
     return false;
   }
+  drawn = ask;
   S.admin = r.data;
   renderAll();
   return true;

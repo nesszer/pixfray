@@ -60,6 +60,7 @@ const config = {
   overlayBubbles: true,
   overlayFx: true,
   overlaySound: false,
+  botCompact: false,
   petPriceCommon: 30,
   petPriceUncommon: 75,
   petPriceRare: 180,
@@ -2167,6 +2168,108 @@ try {
       await waitText(page, "#checkin-test-title", /^Test !daily while offline$/);
       assert.deepEqual(posts.at(-1), { action: "checkinTest", value: false });
     });
+  // 7b. Quick picks under "Add the overlay to OBS": each pick saves one config patch, and the radios show the saved config.
+  for (const s of sizes)
+    await withPage(s, async (page) => {
+      let cfg: Loose = config,
+        version = 1,
+        overlays = 0,
+        refuse = false;
+      const posts = await stubAdmin(page, {
+        lb: board,
+        snapshot: () => ({
+          ...botSite,
+          chatStatus: chatOn({ source: "twitch", createdAt: now }),
+          overlays,
+          firstOverlayAt: overlays ? Date.now() : 0,
+          config: cfg,
+          configVersion: version,
+        }),
+        post: (body, r) => {
+          if (body.action !== "config") return null;
+          if (refuse) return json(r, { error: "Config is locked by another mod" }, 409);
+          cfg = { ...cfg, ...body.payload.patch };
+          version += 1;
+          return json(r, { ok: true });
+        },
+      });
+      await visit(page, "/admin/", "#setup-next:not([hidden])");
+      await textIs(page, "#check-title", "Stream setup: 1 of 3 steps done");
+      await page.click("#setup-next a");
+      await visibleIs(page, "#picks", true, "the picks show while OBS is not connected");
+      await checkedIs(page, 'input[name="pick-size"][value="64"]', true);
+      await checkedIs(page, 'input[name="pick-sound"][value="off"]', true);
+      await checkedIs(
+        page,
+        'input[name="pick-loot"][value="chill"]',
+        true,
+        "the config's 30 min and no reminder check Chill",
+      );
+      await checkedIs(page, 'input[name="pick-loot"][value="lively"]', false);
+      await checkedIs(page, 'input[name="pick-reply"][value="full"]', true);
+      await shot(page, "admin-picks-" + s.name, "#picks");
+      // a size pick only moves the slider: the tile follows, nothing is saved
+      await page.click('#picks label.pick:has(input[name="pick-size"][value="96"])');
+      await valueIs(page, "#size", "96");
+      await checkedIs(page, 'input[name="pick-size"][value="96"]', true);
+      await attrHas(page, "#obs-tile", "href", /size=96&/);
+      assert.equal(posts.length, 0, "a size pick saves nothing");
+      await page.click('#picks label.pick:has(input[name="pick-reply"][value="short"])');
+      await waitText(page, "#picks-status", /^Saved\. Bot replies: compact\.$/);
+      assert.deepEqual(posts.at(-1)?.payload.patch, { botCompact: true });
+      await checkedIs(page, 'input[name="pick-reply"][value="short"]', true, "the saved pick stays checked");
+      // two fast picks: both are saved, in order
+      const before = posts.length;
+      await page.click('#picks label.pick:has(input[name="pick-sound"][value="on"])');
+      await page.click('#picks label.pick:has(input[name="pick-loot"][value="lively"])');
+      await waitText(page, "#picks-status", /^Saved\. Bot posts: loot every 15 min\.$/);
+      const sent = posts.slice(before);
+      assert.deepEqual(
+        sent.map((b) => b.payload.patch),
+        [{ overlaySound: true }, { lootEveryMin: 15, reminderMin: 30 }],
+      );
+      assert.ok(!sent.some((b) => "baseVersion" in b.payload), "another mod's save can't refuse a pick");
+      await checkedIs(page, 'input[name="pick-loot"][value="lively"]', true);
+      await checkedIs(page, 'input[name="pick-sound"][value="on"]', true);
+      // a refused save puts the radio back on the saved pick and says why
+      refuse = true;
+      await page.click('#picks label.pick:has(input[name="pick-reply"][value="full"])');
+      await waitText(page, "#picks-status", /^Couldn't save: Config is locked by another mod\.$/);
+      await checkedIs(
+        page,
+        'input[name="pick-reply"][value="short"]',
+        true,
+        "the refused pick goes back to the saved one",
+      );
+      await checkedIs(page, 'input[name="pick-reply"][value="full"]', false);
+      refuse = false;
+      // OBS connects: the picks go away with the drag tile
+      await textIs(page, "#live", "Waiting for OBS");
+      overlays = 1;
+      await waitText(page, "#live", /^It's working, look at OBS$/, { timeout: 15000 });
+      await hidden(page, "#obs-drag");
+      await hidden(page, "#picks", "the picks hide once OBS connects");
+    });
+  // Without the PixFray bot, the two bot picks have nothing to change, so only size and sounds show.
+  await withPage(sizes[0]!, async (page) => {
+    await stubAdmin(page, {
+      lb: board,
+      snapshot: () => ({
+        ...botSite,
+        chatBot: null,
+        chatStatus: chatOn({ source: "twitch", createdAt: now }),
+        overlays: 0,
+        firstOverlayAt: 0,
+        config,
+        configVersion: 1,
+      }),
+    });
+    await visit(page, "/admin/", "#setup-next:not([hidden])");
+    await page.click("#setup-next a");
+    await visibleIs(page, '#picks input[name="pick-size"][value="64"]', true);
+    await hidden(page, '#picks fieldset:has(input[name="pick-loot"])', "no bot: no loot pick");
+    await hidden(page, '#picks fieldset:has(input[name="pick-reply"])', "no bot: no replies pick");
+  });
   // 7a. Chat commands: shown while the PixFray bot reads chat; add, edit, delete and set a counter.
   for (const s of sizes)
     await withPage(s, async (page) => {

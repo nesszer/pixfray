@@ -21,6 +21,9 @@ import type { Duel, GameState } from "../server/model.ts";
 import { MAX_DOLLARS } from "../server/room-shared.ts";
 import { BOT_WORDS } from "../server/replies.ts";
 import { openLootDrop } from "../server/room-bot.ts";
+import { record } from "../server/auth.ts";
+import { forgetChannel } from "../server/channels.ts";
+import { sqliteAuth } from "./worker-fakes.ts";
 import { SPRITE_LIMITS } from "../server/sprites.ts";
 import { ensureSetupSchema, readSteps, welcomeFirstOverlay } from "../server/setup-steps.ts";
 
@@ -2082,6 +2085,7 @@ test("chat bot: text commands from the admin page answer in chat, with counters,
 
 test("chat bot status: heard, sent and dropped replies, held-back replies and !fray debug for mods", async () => {
   const r = await botRoom({}, "alice");
+  r.edit((s) => (s.config.reminderMin = 0)); // new channels start with the reminder on; this test checks it off
   const status = async () => (await r.adminView()).botStatus;
   assert.deepEqual((({ heardAt, sent, failed }) => [heardAt, sent, failed])(await status()), [0, 0, 0]);
   await r.say("u1", "alice", "!ranks");
@@ -2174,11 +2178,12 @@ function fakeTwitch(t: TestContext) {
   return tw;
 }
 
-test("chat bot reminder: off by default; on, it posts the !fray line as the bot each interval, only while live", async (t) => {
+test("chat bot reminder: off at 0; on, it posts the !fray line as the bot each interval, only while live", async (t) => {
   const tw = fakeTwitch(t);
   const r = await botRoom(tw.env, "alice");
   await r.say("u1", "alice", "!ranks"); // the room learns the bot (u9) and the channel (owner1)
-  assert.equal(r.reminderDue(r.state()), 0, "off by default");
+  r.edit((s) => (s.config.reminderMin = 0));
+  assert.equal(r.reminderDue(r.state()), 0, "off at 0");
   r.edit((s) => (s.config.reminderMin = 30));
   const due = r.reminderDue(r.state());
   assert.ok(due > Date.now() + 29 * 60000 && due <= Date.now() + 30 * 60000, "first one a full interval out");
@@ -2680,6 +2685,8 @@ test("loot: a loot-only item is never sold; a loot drop gives it, and then it ca
 test("loot: the automatic drop posts only while live, and moves its timer on either way", async (t) => {
   const tw = fakeTwitch(t);
   const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
+  r.edit((s) => (s.config.lootEveryMin = 30)); // new channels start every 15 min; this test uses 30
+  r.sql("UPDATE loot_drop SET next_at = 0 WHERE id = 1"); // the 15-min timer set on connect
   await r.say("u1", "alice", "!ranks"); // the room learns the bot (u9) and the channel (owner1)
   await r.scheduleAlarm(r.state()); // the first automatic drop is set a full interval out
   const next = Number(r.sql("SELECT next_at FROM loot_drop WHERE id = 1")[0]!.next_at);
@@ -3257,6 +3264,161 @@ test("chat bot: a bare !fight with no challenge to the viewer keeps the name pro
   assert.match(await r.line("u1", "alice", "!fight @bob"), /^alice challenges @bob!/);
   // alice challenged bob, so the open challenge is from alice, not to her
   assert.equal(await r.line("u1", "alice", "!fight"), "Challenge who? Name your rival: !fight @name");
+});
+
+test("chat bot, botCompact on: short !fight, !accept, result, !wallet, !daily, !fray and reminder lines", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom(tw.env, "alice", "bob");
+  await r.devLive(true, "s1");
+  assert.equal((await r.cfg({ botCompact: true })).body.ok, true);
+  assert.equal(await r.line("u1", "alice", "!fight @bob"), "@bob, alice wants a fight: !accept or !decline (60 s)");
+  assert.equal(await r.line("u2", "bob", "!accept"), "Fight on: alice vs bob!");
+  const duel = r.completed();
+  await r.scheduleAlarm(r.state());
+  r.edit((s) => (must(s.duels.find((d) => d.id === duel.id)).revealAt = Date.now() - 1));
+  await r.alarm();
+  const [w, l] = duel.winnerId === "u1" ? ["alice", "bob"] : ["bob", "alice"];
+  assert.equal(tw.sent.length, 1);
+  assert.match(tw.sent[0].message, new RegExp("^" + w + " beat " + l + "! \\+\\d+ Elo, \\+\\$5$"));
+  assert.match(
+    await r.line("u1", "alice", "!wallet"),
+    /^@alice: \$\d+(, \$\d+ style)?, \d+ points?, \d+-stream streak$/,
+  );
+  assert.equal(await r.line("u1", "alice", "!daily"), "@alice checked in! +1 point");
+  const fray = "Type !fight @name to duel, !accept to answer. More: https://staging.example/?channel=nesszerra";
+  assert.equal(await r.line("u1", "alice", "!fray"), fray);
+  r.edit((s) => (s.config.reminderMin = 30));
+  const due = r.reminderDue(r.state());
+  const sent = tw.sent.length;
+  await r.postReminder("nesszerra", due);
+  assert.deepEqual(
+    tw.sent.slice(sent).map((m) => m.message),
+    [fray],
+  );
+});
+
+test("chat bot: a saved !drop still answers in a loot channel, and no drop opens", async () => {
+  const r = await botRoom(LOOT, "alice");
+  r.sql("INSERT INTO bot_commands (name, reply, updated_at, updated_by) VALUES ('!drop', 'dropped', 1, 'owner1')");
+  assert.equal(await r.line("u2", "modmia", "!drop", { mod: true }), "dropped");
+  assert.equal(lootOpenAt(r), 0, "no drop opened");
+});
+
+test("loot: a !loot saved before drops ran stays editable, and no drop opens while it answers", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
+  await r.devLive(true);
+  r.sql("INSERT INTO bot_commands (name, reply, updated_at, updated_by) VALUES ('!loot', 'mine', 1, 'owner1')");
+  const edited = await r.admin("saveCommand", { name: "!loot", oldName: "!loot", reply: "still mine" }, OWNER);
+  assert.equal(edited.body.ok, true);
+  assert.equal(await r.line("u1", "alice", "!loot"), "still mine");
+  assert.equal(await openLootDrop(r, "nesszerra", Date.now()), "unavailable");
+  assert.equal(tw.sent.length, 0);
+});
+
+test("loot: the bot turned off while Twitch is asked about the stream opens no drop", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
+  await r.say("u1", "alice", "!ranks"); // the room learns the bot (u9) and the channel (owner1)
+  await r.devLive(true);
+  const opening = openLootDrop(r, "nesszerra", Date.now());
+  r.edit((s) => (s.config.botEnabled = false));
+  assert.equal(await opening, "unavailable");
+  assert.equal(tw.sent.length, 0);
+});
+
+test("a channel that is turned off gets no loot drop and no reminder; turned on again, it does", async (t) => {
+  const tw = fakeTwitch(t);
+  const { AUTH } = sqliteAuth();
+  const env = { ...tw.env, AUTH, LOOT_CHANNELS: '["*"]' };
+  const r = await botRoom({ ...env }, "alice");
+  await r.say("u1", "alice", "!ranks"); // the room learns the bot (u9) and the channel (owner1)
+  await r.devLive(true);
+  const rec = { id: "55", login: "newstreamer", enabledAt: 1 };
+  const post = async (channel: object) => {
+    await record(r.env, "channel:newstreamer", channel, Date.now() + 3_600_000);
+    forgetChannel();
+    r.sql("UPDATE bot_reminder SET next_at = 1 WHERE id = 1");
+    const why = await openLootDrop(r, "newstreamer", Date.now());
+    r.edit((s) => (s.config.reminderMin = 30));
+    await r.postReminder("newstreamer", Date.now());
+    return [why, tw.sent.length];
+  };
+  assert.deepEqual(await post({ ...rec, pausedAt: 5, pausedBy: "broadcaster" }), ["unavailable", 0]);
+  assert.deepEqual(await post(rec), ["", 2]);
+});
+
+test("a channel turned off mid-lookup opens no drop, and one turned off while a drop is open posts no summary", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom({ ...tw.env, AUTH: sqliteAuth().AUTH, LOOT_CHANNELS: '["*"]' }, "alice");
+  await r.say("u1", "alice", "!ranks"); // the room learns the bot (u9) and the channel (owner1)
+  await r.devLive(true);
+  const turn = async (off: object) => {
+    const rec = { id: "55", login: "newstreamer", enabledAt: 1, ...off };
+    await record(r.env, "channel:newstreamer", rec, Date.now() + 3_600_000);
+    forgetChannel();
+  };
+  const OFF = { pausedAt: 5, pausedBy: "broadcaster" };
+  await turn({});
+  r.sql("DELETE FROM dev_live"); // the stream lookup goes to Twitch, and the channel goes off before it answers
+  const twitch = globalThis.fetch;
+  const lookups = t.mock.method(globalThis, "fetch", async (...args: Parameters<typeof fetch>) => {
+    if (String(args[0]).includes("/streams")) await turn(OFF);
+    return twitch(...args);
+  });
+  await openLootDrop(r, "newstreamer", Date.now());
+  assert.ok(lookups.mock.callCount() > 0, "Twitch was asked");
+  assert.equal(tw.sent.length, 0, "no drop");
+  lookups.mock.restore();
+  await turn({});
+  await r.devLive(true);
+  assert.equal(await openLootDrop(r, "newstreamer", Date.now()), "");
+  await r.line("u1", "alice", "!loot");
+  await turn(OFF);
+  await r.postLoot("newstreamer", lootOpenAt(r));
+  assert.equal(tw.sent.length, 1, "only the open line went out");
+  assert.deepEqual([lootOpenAt(r), lootSummaryOwed(r)], [0, null], "closed, with nothing owed for later");
+});
+
+test("new channels start at 15 and 30 min and keep them; a room first visited before that stays at 30 and 0", async () => {
+  const timers = (r: TestRoom) => [r.state().config.lootEveryMin, r.state().config.reminderMin];
+  const fresh = new TestRoom(fakeCtx(), asEnv({ INTERNAL_SECRET: SECRET }));
+  await fresh.adminView(); // writes config_history, but no game_state row
+  fresh.stateCache = undefined;
+  assert.deepEqual(timers(fresh), [15, 30]);
+  const old = new TestRoom(fakeCtx(), asEnv({ INTERNAL_SECRET: SECRET }));
+  old.sql(
+    "INSERT INTO config_history (version, config, actor_id, actor_name, at, note) VALUES (1, ?, 'system', '', 1, 'initial')",
+    JSON.stringify({ ...defaultConfig(), botCompact: undefined }),
+  );
+  assert.deepEqual(timers(old), [30, 0]);
+});
+
+test("chat bot, botCompact on: the loot open line is short", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
+  await r.devLive(true);
+  assert.equal((await r.cfg({ botCompact: true })).body.ok, true);
+  assert.equal(await r.line("u2", "modmia", "!drop", { mod: true }), "");
+  assert.deepEqual(
+    tw.sent.map((m) => m.message),
+    ["Loot drop! Type !loot (60 s)"],
+  );
+});
+
+test("chat bot, botCompact on: the expired challenge line is short", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom(tw.env, "alice", "bob");
+  assert.equal((await r.cfg({ botCompact: true })).body.ok, true);
+  assert.equal(await r.line("u1", "alice", "!fight @bob"), "@bob, alice wants a fight: !accept or !decline (60 s)");
+  r.edit((s) => {
+    for (const d of s.duels) if (d.status === "pending") d.expiresAt = Date.now() - 1;
+  });
+  await r.alarm();
+  assert.deepEqual(
+    tw.sent.map((m) => m.message),
+    ["@bob didn't answer alice in 60 s."],
+  );
 });
 
 test("chat bot: !challenge and !duel are hidden aliases; !top is a legacy hint and a custom row wins", async () => {

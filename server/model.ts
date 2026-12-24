@@ -54,6 +54,8 @@ export const DEFAULT_CONFIG = {
   // Minutes between the bot's !fray lines while live (0 = off, else 10 to 240).
   reminderMin: 0,
   botEnabled: true,
+  // Short bot lines (true) or the detailed ones (false).
+  botCompact: false,
   // Minutes between automatic loot drops while live (0 = off, else 10 to 240), and the seconds a drop's !loot window stays open.
   lootEveryMin: 30,
   lootWindowSec: 60,

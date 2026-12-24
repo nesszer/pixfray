@@ -30,7 +30,7 @@ export const LOOT_SUMMARY_GIVE_UP_MS = 180_000;
 export const LOOT_OPEN_STALE_MS = 30_000;
 export const LOOT_LINE_GAP_MS = 1100;
 
-/** The loot channels: LOOT_CHANNELS (JSON array of logins, set from site.config.js), else none. */
+/** The loot channels: LOOT_CHANNELS (JSON array of logins or "*" for every channel, set from site.config.js), else none. */
 export function lootChannels(env: Pick<Env, "LOOT_CHANNELS"> | undefined): string[] {
   let list: unknown;
   try {
@@ -42,12 +42,20 @@ export function lootChannels(env: Pick<Env, "LOOT_CHANNELS"> | undefined): strin
   return list
     .filter((c): c is string => typeof c === "string")
     .map((c) => c.toLowerCase())
-    .filter((c) => LOGIN.test(c));
+    .filter((c) => c === "*" || LOGIN.test(c));
+}
+
+/** Whether a channel runs loot drops: "*" in the list means every channel. */
+export function lootRuns(env: Pick<Env, "LOOT_CHANNELS"> | undefined, channel: string): boolean {
+  const list = lootChannels(env);
+  return list.includes("*") || list.includes(channel);
 }
 
 /** The line that opens a window (chat says it once per drop). */
-export const lootOpenText = (windowSec: number): string =>
-  `A loot drop appeared! Type !loot in the next ${windowSec} seconds before it flies away.`;
+export const lootOpenText = (windowSec: number, compact = false): string =>
+  compact
+    ? `Loot drop! Type !loot (${windowSec} s)`
+    : `A loot drop appeared! Type !loot in the next ${windowSec} seconds before it flies away.`;
 
 // The good bands in 10000ths, after $3-8 (which takes the rest): $10-25, $50, a loot-only item, a common cosmetic, a
 // rare one.
@@ -114,7 +122,14 @@ export function lootPrize(r: Pick<LootRow, "outcome" | "kind" | "label" | "dolla
 const TIER_WORD: Record<LootTier, string> = { common: "common", rare: "rare", loot: "loot-only" };
 
 /** The reply to a !loot that rolled; label is the cosmetic's (unused for dollars). */
-export function lootClaimText(login: string, roll: LootRoll, label: string): string {
+export function lootClaimText(login: string, roll: LootRoll, label: string, compact = false): string {
+  if (compact) {
+    const won =
+      roll.outcome === "cosmetic"
+        ? lootPrize({ outcome: "cosmetic", kind: roll.kind, label, dollars: 0, loot: roll.tier === "loot" })
+        : `$${roll.dollars}`;
+    return `@${login} got ${won}!`;
+  }
   if (roll.outcome === "owned_all")
     return `@${login} already owns every ${TIER_WORD[roll.tier]} cosmetic, so the loot drop paid $${roll.dollars}!`;
   const prize =
