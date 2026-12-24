@@ -15,6 +15,18 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.30.0 - 2026-12-24
+
+Sign-up asks which channel to set up before anything turns on, and the last required setup step is the bot answering `!fray`.
+
+- `server/sign-up.ts` (new, split from `server/auth.ts`): a sign-up waits sealed in AuthStore for 10 minutes after
+  Twitch. `GET /auth/confirm` names the account; a same-origin `POST` turns the channel on, signs in and joins the bot,
+  or forgets the sign-up. Before that there is no channel, session or stored broadcaster token.
+- `src/start.ts`: "Set up PixFray on <name>?" with **Yes, set it up** and **Use another account**, which explains
+  switching on Twitch. Turnstile loads only with a sign-in link.
+- `src/admin/stream.ts`: a `!fray` step after the overlay step, Done when the bot heard a command and Twitch took an
+  answer; a line naming the channel with **Switch account** until the overlay is in OBS.
+
 ## 0.29.0 - 2026-12-24
 
 Stream setup now walks a streamer through three steps in order, one open at a time, and the steps turn Done by themselves.
