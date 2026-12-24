@@ -100,7 +100,7 @@ chose on the fighter page or with `!avatar` are never changed.
 
 Click **Open my chat**, type `!fray` and send it (**Copy !fray** copies it). The step says **Waiting for !fray** until
 the bot answers in your chat, then **The bot answered. Viewers can play now.** and turns Done. If the bot heard you
-but Twitch dropped its answer, the step says why. If the bot is turned off, type `!fray on` first.
+but Twitch dropped its answer, the step says why. If the bot is turned off, the step stays To do: type `!fray on` first.
 
 ## 5. Let your moderators help (optional)
 

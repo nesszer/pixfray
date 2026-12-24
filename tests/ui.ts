@@ -2081,6 +2081,7 @@ try {
     await withPage(s, async (page) => {
       let overlays = 0,
         botStatus: object | null = null,
+        botEnabled = true,
         chatStatus: object = disconnected;
       const posts = await stubAdmin(page, {
         lb: board,
@@ -2090,6 +2091,7 @@ try {
           checkinTestAllowed: true,
           ...botSite,
           botStatus,
+          config: { ...config, botEnabled },
           overlays,
           firstOverlayAt: overlays ? Date.now() : 0,
         }),
@@ -2127,6 +2129,18 @@ try {
       await shot(page, "admin-fray-step-" + s.name, "#check-fray");
       botStatus = { heardAt: now, sentAt: 0, failedText: "Twitch rate limit (429)" };
       await waitText(page, "#fray-live", /its answer didn't go out: Twitch rate limit \(429\)$/, { timeout: 8000 });
+      // folded, it still says the try failed
+      await page.click("#check-bot .step-toggle");
+      await textHas(page, "#check-fray", /To do.*The bot's answer didn't go out\./s);
+      // the answer to !fray off doesn't finish the step: a bot that is off ignores every other command
+      botEnabled = false;
+      botStatus = { heardAt: now, sentAt: now, failedText: "" };
+      await waitText(page, "#check-fray [data-detail]", /^The bot is turned off\.$/, { timeout: 15000 });
+      await textIs(page, "#check-fray [data-badge]", "To do");
+      await page.click("#check-fray .step-toggle");
+      botEnabled = true;
+      botStatus = { heardAt: now, sentAt: 0, failedText: "" };
+      await waitText(page, "#fray-text", /^The bot answers in your chat/, { timeout: 15000 });
       botStatus = { heardAt: now, sentAt: now, failedText: "" };
       await waitText(page, "#fray-live", /^The bot answered\. Viewers can play now\.$/, { timeout: 8000 });
       await hidden(page, "#fray-setup");
@@ -2675,7 +2689,9 @@ try {
       const card = "#signup";
       await visit(page, "/start/?confirm=1", "#signup-actions button");
       await textIs(page, "#signup-title", "Set up PixFray on NightOwl?");
-      assert.equal(new URL(page.url()).search, "");
+      // a reload keeps the question until it is answered
+      await page.reload();
+      await waitText(page, "#signup-title", /^Set up PixFray on NightOwl\?$/);
       await hidden(page, "#ready", "the closing band has no second way in while the question is open");
       assert.deepEqual(await page.locator("#signup-actions button").allTextContents(), [
         "Yes, set it up",
@@ -2687,6 +2703,7 @@ try {
       await page.click("#signup-actions button:not(.btn-primary)");
       await waitText(page, "#signup-title", /^Switch your Twitch account$/);
       await textHas(page, "#signup-text", /^Nothing was set up on NightOwl\./);
+      assert.equal(new URL(page.url()).search, "", "answered: a reload no longer asks");
       assert.deepEqual(await hrefs(page, "#signup-actions a"), ["https://www.twitch.tv/", "/auth/login?signup=1"]);
       await page.locator(card).screenshot({ path: shots + "/start-switch-" + s.name + ".png" });
       assert.deepEqual(posts, ["?user=55", "?cancel=1"]);
@@ -2704,6 +2721,8 @@ try {
       await textIs(page, "#signup-title", "Couldn't check your Twitch account");
       await textIs(page, "#signup-text", "Try again in a moment.");
       waitingFails = false;
+      await page.reload();
+      await waitText(page, "#signup-title", /^Set up PixFray on NightOwl\?$/);
       // a channel already on PixFray, then the yes that goes through
       known = true;
       answer = { status: 200, body: { to: "/start/?error=full" } };

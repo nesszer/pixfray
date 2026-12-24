@@ -87,7 +87,7 @@ async function signUp(t: TestContext, env: Env, as: Account, scopes = ["moderati
   return r;
 }
 const where = async (...args: Parameters<typeof signUp>) => (await signUp(...args)).headers.get("Location");
-const noSession = (r: Response) => assert.equal(must(r.headers.get("Set-Cookie")).includes("mini_session"), false);
+const noSession = (r: Response) => assert.equal((r.headers.get("Set-Cookie") ?? "").includes("mini_session"), false);
 const enable = (env: Env, login: string, id: string, enabledAt = 1) =>
   record(env, "channel:" + login, { id, login, enabledAt }, Date.now() + DAY);
 

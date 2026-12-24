@@ -136,8 +136,10 @@ let botJoined = false;
 let refreshedAt = 0;
 let refreshing = false;
 const overlayDone = () => (admin().overlays || 0) > 0 || (admin().firstOverlayAt || 0) > 0;
-// The bot heard a command and Twitch took one of its answers: viewers can play.
-const frayDone = () => Boolean(admin().botStatus?.heardAt && admin().botStatus?.sentAt);
+const botOff = () => admin().config?.botEnabled === false;
+// The bot heard a command and Twitch took one of its answers: viewers can play. Not while the bot is off: its answer to
+// !fray off counts as one too.
+const frayDone = () => !botOff() && Boolean(admin().botStatus?.heardAt && admin().botStatus?.sentAt);
 function setupSteps(): SetupStep[] {
   const a = admin(),
     twitch = twitchChat(chatOf());
@@ -164,7 +166,7 @@ function renderBotStep(done: boolean | undefined, folded: boolean) {
   }
   const heard = a.botStatus?.heardAt ? " It last answered a command " + timeAgo(a.botStatus.heardAt) + "." : "";
   if (done) {
-    const off = a.config?.botEnabled === false;
+    const off = botOff();
     detail(
       "check-bot",
       off
@@ -214,9 +216,11 @@ function renderBotStep(done: boolean | undefined, folded: boolean) {
 function renderFrayStep(done: boolean, celebrating: boolean, open: boolean) {
   const a = admin(),
     twitch = twitchChat(chatOf()),
-    off = a.config?.botEnabled === false,
-    failed = !done && a.botStatus?.heardAt ? a.botStatus.failedText : "";
-  const text = done ? (celebrating ? "" : "The bot answered in your chat.") : open ? "" : "Not tried yet.";
+    off = botOff(),
+    failed = !done && !off && a.botStatus?.heardAt ? a.botStatus.failedText : "";
+  // an open step says the rest in its live line, which folding hides
+  const waiting = off ? "The bot is turned off." : failed ? "The bot's answer didn't go out." : "Not tried yet.";
+  const text = done ? (celebrating ? "" : "The bot answered in your chat.") : open ? "" : waiting;
   detail("check-fray", text);
   $("#check-fray [data-detail]").hidden = !text;
   $("#fray-text").textContent = !twitch

@@ -58,12 +58,12 @@ export async function confirmSignUp(
     for (const c of cookies) response.headers.append("Set-Cookie", c);
     return response;
   };
-  // The sign-up is over (its record was taken): the browser's cookie goes too.
-  const over = (body: unknown, ...cookies: string[]) => reply(body, cookie(CONFIRM_COOKIE, "", 0), ...cookies);
+  // No answer clears the cookie: another tab may have put a newer sign-up's token in it since. The record is what counts,
+  // and the cookie runs out by itself after CONFIRM_S.
   const gone = () => reply({ to: "/start/?error=expired" });
   if (request.method === "POST" && url.searchParams.get("cancel") === "1")
     // forgotten: false when a yes got there first or the time ran out, so the page never claims nothing was set up
-    return sealed && (await consume(env, recordKey)) ? over({ forgotten: true }) : reply({ forgotten: false });
+    return sealed && (await consume(env, recordKey)) ? reply({ forgotten: true }) : reply({ forgotten: false });
   if (!sealed) return request.method === "GET" ? reply({ user: null }) : gone();
   const held = await unseal<HeldSignUp>(env, sealed),
     { tokens, identity, scopes, mods } = held;
@@ -105,7 +105,7 @@ export async function confirmSignUp(
     } catch (e: any /* any: signUp's fail() Error carries .reason; anything else is rethrown */) {
       if (!e.reason) throw e;
       if (fresh && e.reason === "review") countStep(env, "signin", waitUntil); // saved, waiting for approval
-      return over({ to: "/start/?error=" + encodeURIComponent(e.reason) });
+      return reply({ to: "/start/?error=" + encodeURIComponent(e.reason) });
     }
     if (mods && scopes.includes("moderation:read")) await keepToken(env, channel, tokens, user.id);
     // sign-in-chat.ts decides whether the bot joins: never on a paused channel or a chat disconnected on purpose
@@ -114,7 +114,7 @@ export async function confirmSignUp(
     const to = new URLSearchParams({ channel, signed_in: "1" });
     // bot=joined: the server joined the PixFray bot to chat just now; bot=allowed: the admin page connects it when it opens
     if (botScope) to.set("bot", joined ? "joined" : "allowed");
-    return over({ to: "/admin/?" + to + "#chat" }, await startSession(env, user, held.at));
+    return reply({ to: "/admin/?" + to + "#chat" }, await startSession(env, user, held.at));
   } catch (e) {
     // our failure, not an answer: the sign-up waits again until its first deadline, so the button works once more
     if (closesAt(held) > Date.now()) await record(env, recordKey, sealed, closesAt(held)).catch(() => {});

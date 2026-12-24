@@ -91,10 +91,21 @@ test("Use another account forgets the sign-up: the channel can't be turned on wi
   const cookie = await ask(env);
   const gone = await confirm(env, cookie, "POST", "?cancel=1");
   assert.deepEqual(gone.body, { forgotten: true });
-  assert.ok(gone.cookies.some((c) => /^__Host-pixfray_confirm=;.*Max-Age=0/.test(c)));
   const late = await confirm(env, cookie, "POST", "?user=55");
   assert.equal(late.body.to, "/start/?error=expired");
   assert.equal(await record(env, "channel:nightowl"), null);
+});
+
+test("an answered sign-up leaves the browser's cookie alone: it may hold a newer sign-up from another tab", async (t) => {
+  const { env } = environment();
+  twitch(t);
+  const touched = (cookies: string[]) => cookies.some((c) => c.startsWith("__Host-pixfray_confirm="));
+  for (const query of ["?cancel=1", "?user=55"]) {
+    const older = await ask(env),
+      newer = await ask(env);
+    assert.equal(touched((await confirm(env, older, "POST", query)).cookies), false, query);
+    assert.equal((await confirm(env, newer)).body.user.id, "55", "the newer question is still open");
+  }
 });
 
 test("a yes counts only from our own page, with this browser's cookie, for the account it named", async (t) => {

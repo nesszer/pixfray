@@ -81,8 +81,9 @@ function signIn(mods = true) {
 
 // Anyone can sign up: the Twitch account that signs in gets PixFray on its own channel, once they confirm its name here
 // (?confirm=1). The server sends people back with ?error=<reason> when sign-up doesn't finish, and Stream setup's
-// "Switch account" opens ?switch=1.
-if (error || query.has("confirm") || query.has("switch")) history.replaceState(null, "", location.pathname);
+// "Switch account" opens ?switch=1. ?confirm stays in the address until the question is answered, so a reload asks again.
+const plainAddress = () => history.replaceState(null, "", location.pathname);
+if (error || query.has("switch")) plainAddress();
 if (query.has("confirm")) {
   void askChannel();
   // Back from setup can restore this page as it was left, with an answered question: ask the server again.
@@ -110,7 +111,10 @@ async function askChannel(problem = "") {
     const again = button("Try again", () => askChannel(), { class: "btn btn-primary" });
     return show("Couldn't check your Twitch account", "Try again in a moment.", [again], errorText(r));
   }
-  if (!r.data.user) return signInCard(PROBLEMS.expired);
+  if (!r.data.user) {
+    plainAddress();
+    return signInCard(PROBLEMS.expired);
+  }
   const { id, displayName } = r.data.user,
     known = Boolean(r.data.known),
     waiting = Boolean(r.data.waiting);
@@ -124,6 +128,7 @@ async function askChannel(problem = "") {
       const done = await send({ user: id });
       if (done.ok) {
         yes.disabled = other.disabled = true; // the page is leaving: a second yes would find the sign-up already used
+        plainAddress();
         return location.assign(done.data.to);
       }
       if (done.status !== 409) tried = true;
@@ -135,6 +140,7 @@ async function askChannel(problem = "") {
   const other = button("Use another account", async () => {
     const gone = await send({ cancel: "1" });
     if (!gone.ok) return show(title, text, [yes, other], errorText(gone));
+    plainAddress();
     switchAccount(gone.data.forgotten && !known && !tried ? displayName : "");
     $("#signup-actions a").focus({ preventScroll: true }); // the pressed button is gone
   });
