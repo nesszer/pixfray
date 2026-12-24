@@ -55,7 +55,7 @@ step turns Done once chat is connected.
   words keep working, but mods can't save new commands with those names. `!pet`, `!stats`, `!look`
   and `!elo` are retired: they answer one notice line pointing to the fighter page (or `!ranks` for
   `!elo`), show no old output, and an existing custom command with one of those names still wins.
-- Loot drops run on every channel with the bot. New channels start with a drop every 15 minutes and the `!fray` reminder every 30 minutes; a channel that already has settings keeps them. A broadcaster's or mod's `!drop` opens one now. Change these on the Rules tab, Chat bot, or with the setup step's **Bot posts by itself** pick.
+- Loot drops run on every channel with the bot. New channels start with a drop every 15 minutes and the `!fray` reminder every 30 minutes; a channel that already has settings keeps them. A broadcaster's or mod's `!drop` opens one now. Change the drops on the Rules tab under Loot drops and the reminder under Chat bot, or both with the setup step's **Bot posts by itself** pick.
 
 Viewers' `!feedback <text>` messages are saved with their Twitch login and sent to the PixFray owner.
 
@@ -100,7 +100,7 @@ The step also has four quick picks, each one saved on its own:
 - **Bot posts by itself** sets the loot drops and the `!fray` reminder: loot every 15 minutes with the reminder every 30 (**lively**, the default for new channels), or loot every 30 minutes with no reminder (**chill**).
 - **Bot replies** picks the full chat lines (the default) or compact ones: short lines with just the result.
 
-Change them later on the Rules tab, Chat bot, where each one is also a field.
+To change them later: on the Rules tab, the reminder and compact replies are under **Chat bot**, the loot timing under **Loot drops** and duel sounds under **Overlay**. The size slider is on the Stream setup tab, under **Overlay settings**.
 
 A chatter who hasn't chosen a character walks on as a random one that nobody on stage is wearing and that isn't
 a recolour of one on stage (the pick repeats only when every character family is taken). Characters viewers

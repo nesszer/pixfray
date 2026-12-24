@@ -61,7 +61,7 @@
     "server/channel.ts": 1114,
     "server/developer.ts": 1227,
     "server/game.ts": 1509,
-    "server/room-bot.ts": 1512,
+    "server/room-bot.ts": 1513,
     "server/room-routes.ts": 870,
     "server/worker.ts": 983,
     "src/dev.ts": 911,

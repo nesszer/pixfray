@@ -3348,6 +3348,38 @@ test("a channel that is turned off gets no loot drop and no reminder; turned on 
   assert.deepEqual(await post(rec), ["", 2]);
 });
 
+test("a channel turned off mid-lookup opens no drop, and one turned off while a drop is open posts no summary", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom({ ...tw.env, AUTH: sqliteAuth().AUTH, LOOT_CHANNELS: '["*"]' }, "alice");
+  await r.say("u1", "alice", "!ranks"); // the room learns the bot (u9) and the channel (owner1)
+  await r.devLive(true);
+  const turn = async (off: object) => {
+    const rec = { id: "55", login: "newstreamer", enabledAt: 1, ...off };
+    await record(r.env, "channel:newstreamer", rec, Date.now() + 3_600_000);
+    forgetChannel();
+  };
+  const OFF = { pausedAt: 5, pausedBy: "broadcaster" };
+  await turn({});
+  r.sql("DELETE FROM dev_live"); // the stream lookup goes to Twitch, and the channel goes off before it answers
+  const twitch = globalThis.fetch;
+  const lookups = t.mock.method(globalThis, "fetch", async (...args: Parameters<typeof fetch>) => {
+    if (String(args[0]).includes("/streams")) await turn(OFF);
+    return twitch(...args);
+  });
+  await openLootDrop(r, "newstreamer", Date.now());
+  assert.ok(lookups.mock.callCount() > 0, "Twitch was asked");
+  assert.equal(tw.sent.length, 0, "no drop");
+  lookups.mock.restore();
+  await turn({});
+  await r.devLive(true);
+  assert.equal(await openLootDrop(r, "newstreamer", Date.now()), "");
+  await r.line("u1", "alice", "!loot");
+  await turn(OFF);
+  await r.postLoot("newstreamer", lootOpenAt(r));
+  assert.equal(tw.sent.length, 1, "only the open line went out");
+  assert.deepEqual([lootOpenAt(r), lootSummaryOwed(r)], [0, null], "closed, with nothing owed for later");
+});
+
 test("new channels start at 15 and 30 min and keep them; a room first visited before that stays at 30 and 0", async () => {
   const timers = (r: TestRoom) => [r.state().config.lootEveryMin, r.state().config.reminderMin];
   const fresh = new TestRoom(fakeCtx(), asEnv({ INTERNAL_SECRET: SECRET }));

@@ -1,0 +1,170 @@
+// The setup step's quick picks (src/admin/picks.ts) and the mod page's load() (src/admin/state.ts), on a page of plain
+// EventTargets with a fake server behind fetch. The real page runs in tests/ui.ts.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { defaultConfig } from "../server/game.ts";
+
+class FakeElement extends EventTarget {
+  id = "";
+  name = "";
+  value = "";
+  checked = false;
+  hidden = false;
+  textContent = "";
+  className = "";
+  dataset = {};
+  classList = { add() {}, remove() {}, toggle() {} };
+  querySelector(): FakeElement | null {
+    return null;
+  }
+  querySelectorAll: (selector: string) => FakeElement[] = () => [];
+  setAttribute() {}
+  replaceChildren() {}
+}
+const radio = (name: string, value: string) => Object.assign(new FakeElement(), { name, value });
+const radios = [
+  radio("pick-sound", "off"),
+  radio("pick-sound", "on"),
+  radio("pick-loot", "chill"),
+  radio("pick-loot", "lively"),
+  radio("pick-reply", "full"),
+  radio("pick-reply", "short"),
+];
+const picks = new FakeElement();
+picks.querySelectorAll = (selector) => radios.filter((r) => selector.includes('"' + r.name + '"'));
+const nodes = new Map([["#picks", picks]]);
+function node(selector: string) {
+  const found = nodes.get(selector) ?? new FakeElement();
+  nodes.set(selector, found);
+  return found;
+}
+const page = Object.assign(new FakeElement(), { querySelector: node, getElementById: (id: string) => node("#" + id) });
+const globals = {
+  HTMLElement: FakeElement,
+  HTMLInputElement: FakeElement,
+  document: page,
+  location: new URL("https://pixfray.test/admin/?channel=nesszerra"),
+  history: { replaceState() {} },
+  addEventListener() {},
+  matchMedia: () => ({ matches: false, addEventListener() {} }),
+};
+for (const [key, value] of Object.entries(globals))
+  Object.defineProperty(globalThis, key, {
+    value,
+    configurable: true,
+    writable: true,
+  });
+
+// The server: saves apply at once; `held` keeps an answer to a read back until the test lets it go.
+let config = defaultConfig(),
+  version = 1,
+  refuse = false,
+  held: Promise<void> | null = null;
+const patches: unknown[] = [];
+globalThis.fetch = async (_url, init) => {
+  if (init?.method === "POST") {
+    if (refuse) return Response.json({ ok: false, error: "Try again." }, { status: 503 });
+    const { payload } = JSON.parse(String(init.body));
+    patches.push(payload.patch);
+    config = { ...config, ...payload.patch };
+    version += 1;
+    return Response.json({ ok: true, configVersion: version });
+  }
+  const wait = held;
+  held = null;
+  const answer = Response.json({
+    channel: "nesszerra",
+    revision: version,
+    configVersion: version,
+    config,
+    paused: false,
+    round: 0,
+    players: [],
+    duels: [],
+    events: [],
+    history: [],
+    chat: { connected: true },
+    chatBot: { login: "pixfray" },
+    lootOn: true,
+  });
+  await wait;
+  return answer;
+};
+
+// Loaded by a computed path: src/ui.ts checks only against the browser's types, never Node's (tsconfig.web.json).
+type Config = ReturnType<typeof defaultConfig>;
+type State = { RENDER: { all: (() => void)[] }; admin(): { config: Config }; load(): Promise<unknown> };
+const module = (name: string) => import("../src/admin/" + name + ".ts");
+const { RENDER, admin, load }: State = await module("state");
+const { renderPicks }: { renderPicks(): void } = await module("picks");
+RENDER.all = [renderPicks];
+
+const status = () => node("#picks-status").textContent;
+const chosen = () => radios.filter((r) => r.checked).map((r) => r.value);
+function pick(name: string, value: string) {
+  for (const r of radios) if (r.name === name) r.checked = r.value === value;
+  const event = new Event("change");
+  Object.defineProperty(event, "target", {
+    value: radios.find((r) => r.name === name && r.value === value),
+  });
+  picks.dispatchEvent(event);
+}
+async function settled() {
+  for (let i = 0; i < 200 && status() === "Saving…"; i++) await new Promise((resolve) => setImmediate(resolve));
+  assert.notEqual(status(), "Saving…", "the saves finished");
+}
+async function open() {
+  config = { ...defaultConfig(), overlaySound: true };
+  version += 1;
+  patches.length = 0;
+  assert.equal(await load(), true);
+}
+
+test("fast picks save one after another, each with only its own fields, and the last one wins", async () => {
+  await open();
+  assert.deepEqual(chosen(), ["on", "chill", "full"], "the radios show the saved settings");
+  pick("pick-loot", "lively");
+  pick("pick-loot", "chill");
+  pick("pick-reply", "short");
+  await settled();
+  assert.deepEqual(patches, [
+    { lootEveryMin: 15, reminderMin: 30 },
+    { lootEveryMin: 30, reminderMin: 0 },
+    { botCompact: true },
+  ]);
+  assert.deepEqual([status(), chosen()], ["Saved. Bot replies: compact.", ["on", "chill", "short"]]);
+});
+
+test("a refused pick says why and goes back to the saved setting; the next pick still saves", async () => {
+  await open();
+  refuse = true;
+  pick("pick-sound", "off");
+  await settled();
+  refuse = false;
+  assert.match(status(), /^Couldn't save: /);
+  assert.deepEqual(chosen(), ["on", "chill", "full"]);
+  pick("pick-sound", "off");
+  await settled();
+  assert.deepEqual([status(), chosen()], ["Saved. Duel sounds: silent fights.", ["off", "chill", "full"]]);
+});
+
+test("a read asked before a pick and answered after it doesn't bring the old setting back", async () => {
+  await open();
+  let release = () => {};
+  held = new Promise((resolve) => (release = resolve));
+  const stale = load();
+  pick("pick-reply", "short");
+  await settled();
+  release();
+  await stale;
+  assert.equal(admin().config.botCompact, true);
+  assert.deepEqual(chosen(), ["on", "chill", "short"]);
+});
+
+test("a saved pick leaves the config object the Rules form was built from as it was", async () => {
+  await open();
+  const built = admin().config;
+  pick("pick-reply", "short");
+  await settled();
+  assert.deepEqual([built.botCompact, admin().config.botCompact], [false, true]);
+});

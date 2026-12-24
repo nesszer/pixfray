@@ -49,7 +49,8 @@ function save(choice: Choice) {
   setStatus(status, "Saving…");
   const run = async () => {
     const r = await post({ action: "config", payload: { patch: choice.patch, note: choice.note } });
-    if (r.ok) Object.assign(admin().config, choice.patch); // right even when the reload below fails
+    // Right even when the reload below fails. A new object: the Rules form compares its fields with the one it was built from.
+    if (r.ok) S.admin = { ...admin(), config: { ...admin().config, ...choice.patch } };
     else failure = "Couldn't save: " + errorText(r).replace(/\.$/, "") + ".";
     await load();
     queued -= 1;

@@ -1331,8 +1331,8 @@ async function postLootSummary(room: ChannelRoom, channel: string, now: number):
   const clear = (): void => {
     sql.exec("UPDATE loot_drop SET summary = NULL, summary_since = 0, summary_next = 0 WHERE id = 1");
   };
-  // The bot was turned off after the close: nothing posts.
-  if (room.readState(channel).config.botEnabled === false) {
+  // The channel or its bot was turned off since the drop opened: nothing posts.
+  if (!(await botMayPost(room, channel)) || room.readState(channel).config.botEnabled === false) {
     clear();
     return false;
   }
@@ -1382,8 +1382,9 @@ export async function openLootDrop(
   clock: () => number = Date.now,
 ): Promise<string> {
   const sender = fake ? null : botSender(room);
-  if (!fake && (!sender || !(await botMayPost(room, channel)))) return "unavailable";
+  if (!fake && !sender) return "unavailable";
   if (!(await lootLive(room, channel, now))) return "offline";
+  if (!fake && !(await botMayPost(room, channel))) return "unavailable";
   // The bot can go off during the lookups. A saved custom !loot answers instead of the claim, so nobody could take a drop.
   const botOn = fake || (botSender(room) && room.readState(channel).config.botEnabled !== false);
   if (!botOn || customLoot(room)) return "unavailable";

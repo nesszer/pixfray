@@ -1043,7 +1043,7 @@ export class ChannelRoom extends DurableObject<Env> {
         .toArray()[0]!; // reminderDue answers 0 without the row
     sql.exec("UPDATE bot_reminder SET next_at = ? WHERE id = 1", now + state.config.reminderMin * 60000);
     try {
-      if (!(await botMayPost(this, channel)) || !(await currentStream(this, channel, now))) return;
+      if (!(await currentStream(this, channel, now)) || !(await botMayPost(this, channel))) return;
       const out = await sendChatMessage(this.env, {
         broadcasterId: row.broadcaster_id,
         senderId: row.bot_id,
