@@ -50,7 +50,7 @@ const PROBLEMS: Record<string, string | undefined> = {
     ? "You cancelled the Twitch permissions. You can set up without them and allow them later from the Stream setup page. Until then only you can open your mod controls, and the bot stays out of your chat."
     : "You cancelled the Twitch permission. You can set up without it: only you can open your mod controls until you connect it from the Stream setup page.",
   failed: "Twitch sign-in didn't finish. Try again.",
-  expired: "That took longer than 10 minutes, so nothing was set up. Sign in again.",
+  expired: "This sign-in ran out or was already used. Sign in again to continue.",
   review:
     "Your channel is waiting for the site owner's approval. PixFray turns on at once for Twitch accounts at least 30 days old that have streamed before (a saved past broadcast, or Affiliate or Partner). Sign in here again later to check.",
   taken:
@@ -83,8 +83,11 @@ function signIn(mods = true) {
 // (?confirm=1). The server sends people back with ?error=<reason> when sign-up doesn't finish, and Stream setup's
 // "Switch account" opens ?switch=1.
 if (error || query.has("confirm") || query.has("switch")) history.replaceState(null, "", location.pathname);
-if (query.has("confirm")) void askChannel();
-else if (query.has("switch")) switchAccount();
+if (query.has("confirm")) {
+  void askChannel();
+  // Back from setup can restore this page as it was left, with an answered question: ask the server again.
+  addEventListener("pageshow", (e) => e.persisted && void askChannel());
+} else if (query.has("switch")) switchAccount();
 else signInCard(PROBLEMS[error]);
 
 function signInCard(problem = "") {
@@ -109,11 +112,15 @@ async function askChannel(problem = "") {
   }
   if (!r.data.user) return signInCard(PROBLEMS.expired);
   const { id, displayName } = r.data.user,
-    known = Boolean(r.data.known);
+    known = Boolean(r.data.known),
+    waiting = Boolean(r.data.waiting);
+  // One answer at a time: both buttons wait while either is sent.
+  const send = (params: Record<string, string>) =>
+    busy(yes, () => busy(other, () => api("/auth/confirm?" + new URLSearchParams(params), { method: "POST" })));
   const yes = button(
-    known ? "Yes, open Stream setup" : "Yes, set it up",
-    async (b) => {
-      const done = await busy(b, () => api("/auth/confirm?" + new URLSearchParams({ user: id }), { method: "POST" }));
+    waiting ? "Yes, check again" : known ? "Yes, open Stream setup" : "Yes, set it up",
+    async () => {
+      const done = await send({ user: id });
       if (done.ok) {
         yes.disabled = other.disabled = true; // the page is leaving: a second yes would find the sign-up already used
         return location.assign(done.data.to);
@@ -123,17 +130,24 @@ async function askChannel(problem = "") {
     },
     { class: "btn btn-primary" },
   );
-  const other = button("Use another account", async (b) => {
-    const gone = await busy(b, () => api("/auth/confirm?cancel=1", { method: "POST" }));
+  const other = button("Use another account", async () => {
+    const gone = await send({ cancel: "1" });
     if (!gone.ok) return show(title, text, [yes, other], errorText(gone));
-    switchAccount(known ? "" : displayName);
+    switchAccount(gone.data.forgotten && !known ? displayName : "");
+    $("#signup-actions a").focus({ preventScroll: true }); // the pressed button is gone
   });
-  const title = known ? `Open Stream setup for ${displayName}?` : `Set up PixFray on ${displayName}?`,
-    text = known
-      ? "This channel is already on PixFray. Is it the one you stream on?"
-      : BOT
-        ? "PixFray turns on for this channel and its bot joins the chat. Is it the one you stream on?"
-        : "PixFray turns on for this channel. Is it the one you stream on?";
+  const title = waiting
+      ? `Check on ${displayName}?`
+      : known
+        ? `Open Stream setup for ${displayName}?`
+        : `Set up PixFray on ${displayName}?`,
+    text = waiting
+      ? "This channel is waiting for the site owner's approval. Is it the one you stream on?"
+      : known
+        ? "This channel is already on PixFray. Is it the one you stream on?"
+        : BOT
+          ? "PixFray turns on for this channel and its bot joins the chat. Is it the one you stream on?"
+          : "PixFray turns on for this channel. Is it the one you stream on?";
   show(title, text, [yes, other], problem);
   card.scrollIntoView({ block: "nearest" });
   yes.focus({ preventScroll: true });

@@ -6,6 +6,7 @@ import worker from "../server/worker.ts";
 import { record } from "../server/auth.ts";
 import { forgetChannel } from "../server/channels.ts";
 import { asEnv, must } from "./fakes.ts";
+import type { Session } from "../server/auth.ts";
 import { ORIGIN, SECRETS, sqliteAuth } from "./worker-fakes.ts";
 
 const WRONG = { id: "55", login: "nightowl", displayName: "NightOwl" };
@@ -70,7 +71,7 @@ test("Twitch's answer turns nothing on: no channel, session or stored token unti
   assert.deepEqual(new Set(written), new Set(["owner", "confirm"]));
   assert.equal(cookie.includes("mini_session"), false);
   const { body } = await confirm(env, cookie);
-  assert.deepEqual(body, { user: WRONG, known: false });
+  assert.deepEqual(body, { user: WRONG, known: false, waiting: false });
   assert.equal(await record(env, "channel:nightowl"), null, "asking again changes nothing");
   assert.equal(store.sumSteps().signin, 0);
 
@@ -89,7 +90,7 @@ test("Use another account forgets the sign-up: the channel can't be turned on wi
   twitch(t);
   const cookie = await ask(env);
   const gone = await confirm(env, cookie, "POST", "?cancel=1");
-  assert.equal(gone.status, 200);
+  assert.deepEqual(gone.body, { forgotten: true });
   assert.ok(gone.cookies.some((c) => /^__Host-pixfray_confirm=;.*Max-Age=0/.test(c)));
   const late = await confirm(env, cookie, "POST", "?user=55");
   assert.equal(late.body.to, "/start/?error=expired");
@@ -130,4 +131,71 @@ test("a yes that hits a storage failure can be pressed again", async (t) => {
   assert.ok((await confirm(env, cookie, "POST", "?user=55")).status >= 500);
   store.write = write;
   assert.equal((await confirm(env, cookie, "POST", "?user=55")).body.to, "/admin/?channel=nightowl&signed_in=1#chat");
+});
+
+/** Holds the past-broadcast lookup open, so a yes stops in the middle until release(). */
+function holdVideos(t: TestContext) {
+  const answer = globalThis.fetch,
+    gate = Promise.withResolvers<void>(),
+    reached = Promise.withResolvers<void>();
+  t.mock.method(globalThis, "fetch", async (url: RequestInfo | URL, init?: RequestInit) => {
+    if (String(url).includes("/helix/videos")) {
+      reached.resolve();
+      await gate.promise;
+    }
+    return answer(url, init);
+  });
+  return { reached: reached.promise, release: gate.resolve };
+}
+
+test("one press acts: a second yes and a cancel during a yes do nothing and say so", async (t) => {
+  const { env, store } = environment();
+  twitch(t);
+  const cookie = await ask(env),
+    videos = holdVideos(t),
+    first = confirm(env, cookie, "POST", "?user=55");
+  await videos.reached;
+  assert.deepEqual((await confirm(env, cookie, "POST", "?cancel=1")).body, { forgotten: false });
+  assert.equal((await confirm(env, cookie, "POST", "?user=55")).body.to, "/start/?error=expired");
+  videos.release();
+  assert.equal((await first).body.to, "/admin/?channel=nightowl&signed_in=1#chat");
+  assert.equal(store.sumSteps().signin, 1);
+});
+
+test("the session is as old as the Twitch sign-in, and a retry never extends the 10 minutes", async (t) => {
+  const { env, store } = environment();
+  twitch(t);
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const asked = Date.now(),
+    cookie = await ask(env),
+    write = store.write.bind(store),
+    kept: number[] = [],
+    sessions: unknown[] = [];
+  store.write = (key, value, expires) => {
+    if (key.startsWith("channel:")) throw new Error("storage down");
+    if (key.startsWith("confirm:")) kept.push(expires);
+    return write(key, value, expires);
+  };
+  t.mock.timers.tick(5 * 60000);
+  assert.ok((await confirm(env, cookie, "POST", "?user=55")).status >= 500);
+  assert.deepEqual(kept, [asked + 600000]);
+  store.write = (key, value, expires) => {
+    if (key.startsWith("session:")) sessions.push(value);
+    return write(key, value, expires);
+  };
+  t.mock.timers.tick(4 * 60000);
+  await confirm(env, cookie, "POST", "?user=55");
+  // as: startSession writes a Session
+  assert.equal((sessions[0] as Session).signedInAt, asked);
+});
+
+test("a channel held for approval is named as waiting", async (t) => {
+  const { env } = environment();
+  const review = { reasons: ["new"], at: 1 };
+  const held = { id: "55", login: "nightowl", enabledAt: 1, pausedAt: 1, pausedBy: "owner", review };
+  await record(env, "channel:nightowl", held, Date.now() + DAY);
+  twitch(t);
+  const cookie = await ask(env);
+  assert.deepEqual((await confirm(env, cookie)).body, { user: WRONG, known: true, waiting: true });
+  assert.equal((await confirm(env, cookie, "POST", "?user=55")).body.to, "/start/?error=review");
 });

@@ -1,6 +1,7 @@
 // Sign-up from /start: Twitch says which account signed in, the person confirms the channel, then it turns on.
 import {
   backTo,
+  consume,
   cookie,
   cookieValue,
   digest,
@@ -15,7 +16,7 @@ import { isBroadcaster, reviewReasons, signUp } from "./channels.ts";
 import { parseHelixPage } from "./parse.ts";
 import { countStep } from "./setup-steps.ts";
 import type { HelixUser, Sealed, TwitchUser } from "./auth.ts";
-import type { HelixPage } from "./channels.ts";
+import type { ChannelRecord, HelixPage } from "./channels.ts";
 import type { Env } from "./env.ts";
 import type { TwitchTokens } from "./parse.ts";
 
@@ -23,11 +24,14 @@ import type { TwitchTokens } from "./parse.ts";
 // waits sealed in AuthStore (confirm:<sha256 of the token>) for CONFIRM_S; nothing is turned on until they say yes.
 export const CONFIRM_COOKIE = "__Host-pixfray_confirm";
 const CONFIRM_S = 600;
-type HeldSignUp = { tokens: TwitchTokens; identity: HelixUser; scopes: string[]; mods: boolean };
+/** `at` is when Twitch answered: the question closes CONFIRM_S later, and the session it makes is as fresh as that. */
+type HeldSignUp = { tokens: TwitchTokens; identity: HelixUser; scopes: string[]; mods: boolean; at: number };
+const closesAt = (held: HeldSignUp): number => held.at + CONFIRM_S * 1000;
 /** Keeps a sign-up Twitch answered, sealed, and sends the person to /start to confirm the channel. */
-export async function holdSignUp(env: Env, held: HeldSignUp): Promise<Response> {
-  const token = randomToken();
-  await record(env, "confirm:" + (await digest(token)), await seal(env, held), Date.now() + CONFIRM_S * 1000);
+export async function holdSignUp(env: Env, answered: Omit<HeldSignUp, "at">): Promise<Response> {
+  const token = randomToken(),
+    held: HeldSignUp = { ...answered, at: Date.now() };
+  await record(env, "confirm:" + (await digest(token)), await seal(env, held), closesAt(held));
   const response = backTo("/start/?confirm=1");
   response.headers.append("Set-Cookie", cookie(CONFIRM_COOKIE, token, CONFIRM_S));
   return response;
@@ -35,7 +39,8 @@ export async function holdSignUp(env: Env, held: HeldSignUp): Promise<Response> 
 /**
  * /auth/confirm: GET names the account waiting in this browser; POST ?user=<id> finishes its sign-up and signs it in;
  * POST ?cancel=1 forgets it. The Worker has checked that a POST comes from our own page, so a yes is also the click that
- * lets the bot join.
+ * lets the bot join. A yes or a cancel first takes the record out of AuthStore in one step, so of two presses (two tabs,
+ * a cancel during a yes) only one acts.
  */
 export async function confirmSignUp(
   request: Request,
@@ -53,50 +58,66 @@ export async function confirmSignUp(
     for (const c of cookies) response.headers.append("Set-Cookie", c);
     return response;
   };
-  // The sign-up is over: its record goes, and the browser's cookie with it.
-  const over = async (body: unknown, ...cookies: string[]) => {
-    if (sealed) await record(env, recordKey, null);
-    return reply(body, cookie(CONFIRM_COOKIE, "", 0), ...cookies);
-  };
-  if (request.method === "POST" && url.searchParams.get("cancel") === "1") return over({ ok: true });
-  if (!sealed) return request.method === "GET" ? reply({ user: null }) : over({ to: "/start/?error=expired" });
-  const { tokens, identity, scopes, mods } = await unseal<HeldSignUp>(env, sealed);
+  // The sign-up is over (its record was taken): the browser's cookie goes too.
+  const over = (body: unknown, ...cookies: string[]) => reply(body, cookie(CONFIRM_COOKIE, "", 0), ...cookies);
+  const gone = () => reply({ to: "/start/?error=expired" });
+  if (request.method === "POST" && url.searchParams.get("cancel") === "1")
+    // forgotten: false when a yes got there first or the time ran out, so the page never claims nothing was set up
+    return sealed && (await consume(env, recordKey)) ? over({ forgotten: true }) : reply({ forgotten: false });
+  if (!sealed) return request.method === "GET" ? reply({ user: null }) : gone();
+  const held = await unseal<HeldSignUp>(env, sealed),
+    { tokens, identity, scopes, mods } = held;
   const user: TwitchUser = { id: identity.id, login: identity.login, displayName: identity.display_name },
     account = { id: user.id, login: user.login, displayName: user.displayName };
-  if (request.method === "GET")
-    return reply({ user: account, known: await isBroadcaster(env, user, user.login.toLowerCase()) });
+  if (request.method === "GET") {
+    const login = user.login.toLowerCase(),
+      known = await isBroadcaster(env, user, login);
+    // waiting: held for the site owner's approval, so a yes only checks on it
+    return reply({
+      user: account,
+      known,
+      waiting: known && Boolean((await record<ChannelRecord | null>(env, "channel:" + login))?.review),
+    });
+  }
   // Another tab signed in as someone else since the question was drawn: a yes counts only for the name it showed.
   if (url.searchParams.get("user") !== user.id)
     return Response.json({ error: "Another account signed in. Check the name again" }, { status: 409 });
-  const helix = async (p: string): Promise<HelixPage> => {
-    const r = await fetch("https://api.twitch.tv/helix" + p, {
-      headers: { "Client-Id": env.TWITCH_CLIENT_ID, Authorization: "Bearer " + tokens.access_token },
-    });
-    if (!r.ok) throw new Error("helix " + r.status);
-    const page = parseHelixPage(await r.json<unknown>().catch(() => undefined));
-    if (!page.ok) throw new Error("helix " + page.error); // reviewReasons reads a throw as 'unchecked'
-    return page.value;
-  };
-  // signUp checks only an account with no channel yet; counted once its channel is saved, so each streamer counts once
-  let fresh = false,
-    channel: string;
+  if (!(await consume(env, recordKey))) return gone();
   try {
-    channel = await signUp(env, user, () => {
-      fresh = true;
-      return reviewReasons(identity, helix);
-    });
-    if (fresh) countStep(env, "signin", waitUntil);
-  } catch (e: any /* any: signUp's fail() Error carries .reason; anything else is rethrown */) {
-    if (!e.reason) throw e;
-    if (fresh && e.reason === "review") countStep(env, "signin", waitUntil); // saved, waiting for approval
-    return over({ to: "/start/?error=" + encodeURIComponent(e.reason) });
+    const helix = async (p: string): Promise<HelixPage> => {
+      const r = await fetch("https://api.twitch.tv/helix" + p, {
+        headers: { "Client-Id": env.TWITCH_CLIENT_ID, Authorization: "Bearer " + tokens.access_token },
+      });
+      if (!r.ok) throw new Error("helix " + r.status);
+      const page = parseHelixPage(await r.json<unknown>().catch(() => undefined));
+      if (!page.ok) throw new Error("helix " + page.error); // reviewReasons reads a throw as 'unchecked'
+      return page.value;
+    };
+    // signUp checks only an account with no channel yet; counted once its channel is saved, so each streamer counts once
+    let fresh = false,
+      channel: string;
+    try {
+      channel = await signUp(env, user, () => {
+        fresh = true;
+        return reviewReasons(identity, helix);
+      });
+      if (fresh) countStep(env, "signin", waitUntil);
+    } catch (e: any /* any: signUp's fail() Error carries .reason; anything else is rethrown */) {
+      if (!e.reason) throw e;
+      if (fresh && e.reason === "review") countStep(env, "signin", waitUntil); // saved, waiting for approval
+      return over({ to: "/start/?error=" + encodeURIComponent(e.reason) });
+    }
+    if (mods && scopes.includes("moderation:read")) await keepToken(env, channel, tokens, user.id);
+    // sign-in-chat.ts decides whether the bot joins: never on a paused channel or a chat disconnected on purpose
+    const botScope = env.CHAT_BOT === "1" && scopes.includes("channel:bot"),
+      joined = botScope && (await isBroadcaster(env, user, channel)) && (await joinChat?.(channel, false));
+    const to = new URLSearchParams({ channel, signed_in: "1" });
+    // bot=joined: the server joined the PixFray bot to chat just now; bot=allowed: the admin page connects it when it opens
+    if (botScope) to.set("bot", joined ? "joined" : "allowed");
+    return over({ to: "/admin/?" + to + "#chat" }, await startSession(env, user, held.at));
+  } catch (e) {
+    // our failure, not an answer: the sign-up waits again until its first deadline, so the button works once more
+    if (closesAt(held) > Date.now()) await record(env, recordKey, sealed, closesAt(held)).catch(() => {});
+    throw e;
   }
-  if (mods && scopes.includes("moderation:read")) await keepToken(env, channel, tokens, user.id);
-  // sign-in-chat.ts decides whether the bot joins: never on a paused channel or a chat disconnected on purpose
-  const botScope = env.CHAT_BOT === "1" && scopes.includes("channel:bot"),
-    joined = botScope && (await isBroadcaster(env, user, channel)) && (await joinChat?.(channel, false));
-  const to = new URLSearchParams({ channel, signed_in: "1" });
-  // bot=joined: the server joined the PixFray bot to chat just now; bot=allowed: the admin page connects it when it opens
-  if (botScope) to.set("bot", joined ? "joined" : "allowed");
-  return over({ to: "/admin/?" + to + "#chat" }, await startSession(env, user));
 }

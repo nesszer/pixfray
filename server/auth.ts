@@ -631,12 +631,12 @@ export async function handleAuth(
   response.headers.append("Set-Cookie", cookie("mini_oauth", "", 0));
   return response;
 }
-/** Signs the account in: stores a new session and returns its Set-Cookie. */
-export async function startSession(env: Env, user: TwitchUser): Promise<string> {
+/** Signs the account in: stores a new session and returns its Set-Cookie. `signedInAt`: when Twitch answered. */
+export async function startSession(env: Env, user: TwitchUser, signedInAt = Date.now()): Promise<string> {
   const key = randomToken(),
     gen = (await record<SessionGen | null>(env, "sessgen:" + user.id))?.gen || 0,
     now = Date.now();
-  const made: Session = { user, createdAt: now, signedInAt: now, gen };
+  const made: Session = { user, createdAt: now, signedInAt, gen };
   await record(env, "session:" + (await digest(key)), made, now + SESSION_S * 1000);
   return cookie(SESSION_COOKIE, key, SESSION_S);
 }

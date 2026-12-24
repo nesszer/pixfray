@@ -2647,7 +2647,7 @@ try {
       for (const [error, re] of [
         ["full", /PixFray is full right now/],
         ["failed", /sign-in didn't finish/],
-        ["expired", /longer than 10 minutes, so nothing was set up/],
+        ["expired", /ran out or was already used/],
       ] as const) {
         await visit(page, "/start/?error=" + error, "#signup-problem:not([hidden])");
         await textHas(page, "#signup-problem", re);
@@ -2668,7 +2668,7 @@ try {
         if (r.request().method() === "GET") return json(r, { user, known });
         const query = new URL(r.request().url()).search;
         posts.push(query);
-        return query === "?cancel=1" ? json(r, { ok: true }) : json(r, answer.body, answer.status);
+        return query === "?cancel=1" ? json(r, { forgotten: true }) : json(r, answer.body, answer.status);
       });
       const card = "#signup";
       await visit(page, "/start/?confirm=1", "#signup-actions button");
@@ -2681,7 +2681,7 @@ try {
       ]);
       await page.locator(card).screenshot({ path: shots + "/start-confirm-" + s.name + ".png" });
       await page.click("#signup-actions .btn-primary");
-      await textHas(page, "#signup-problem", /Another account signed in since/);
+      await waitText(page, "#signup-problem", /Another account signed in since/);
       await page.click("#signup-actions button:not(.btn-primary)");
       await waitText(page, "#signup-title", /^Switch your Twitch account$/);
       await textHas(page, "#signup-text", /^Nothing was set up on NightOwl\./);
@@ -2698,7 +2698,7 @@ try {
       // nothing waiting any more
       user = null;
       await visit(page, "/start/?confirm=1", "#signup-problem:not([hidden])");
-      await textHas(page, "#signup-problem", /longer than 10 minutes/);
+      await textHas(page, "#signup-problem", /ran out or was already used/);
       // Stream setup's Switch account
       await visit(page, "/start/?switch=1", "#signup-actions a");
       await textHas(page, "#signup-text", /^On Twitch, log out, then log in/);
