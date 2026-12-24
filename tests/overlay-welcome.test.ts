@@ -100,6 +100,17 @@ test("welcome: a pending or open duel on the real stage ends the welcome at once
   fresh.endWelcome();
 });
 
+test("welcome: never starts over a chatter who is already on stage", async () => {
+  const { players } = await import("../src/served/overlay-stage.ts");
+  const late: typeof Welcome = await import(`${WELCOME_PATH}?late=1`);
+  const sent: ArenaSnapshot[] = [];
+  players.set("u1", {} as never); // only the count is read
+  late.startWelcome((s) => sent.push(s));
+  players.delete("u1");
+  late.endWelcome();
+  assert.equal(sent.length, 0);
+});
+
 test("welcome: plays before chat is connected, and stays away from a channel that is turned off", async () => {
   const { arena } = await import("../src/served/overlay-stage.ts");
   const early: typeof Welcome = await import(`${WELCOME_PATH}?paused=1`);

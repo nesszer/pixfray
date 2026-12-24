@@ -149,10 +149,11 @@ let doneAt = 0; // when the queue and replay are empty, the stage waits KO_HOLD_
 let ticker: ReturnType<typeof setInterval> | undefined;
 let playTimer: ReturnType<typeof setTimeout> | undefined;
 
-// Called from overlay-sync's onWelcome: once per page load, and never on a channel that is turned off. A chat that isn't connected
-// yet doesn't stop it: a streamer may add the overlay before the bot, and the server sends the welcome only once.
+// Called from overlay-sync's onWelcome: once per page load, and never on a channel that is turned off or over a chatter
+// already on stage. A chat that isn't connected yet doesn't stop it: a streamer may add the overlay before the bot, and the
+// server sends the welcome only once.
 export function startWelcome(acceptSnapshot: Accept) {
-  if (active || played || arena.config.enabled === false) return;
+  if (active || played || players.size > 0 || arena.config.enabled === false) return;
   active = true;
   played = true;
   accept = acceptSnapshot;

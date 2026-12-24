@@ -39,4 +39,4 @@ The link and its options stay the same across deploys. The overlay's code lives 
 and is served at `/overlay.js` with a `?v=` code hash. After a deploy that changes the overlay's code,
 an open overlay reloads itself between duels, at most once a minute, so OBS never needs a manual refresh.
 
-The first overlay a channel ever opens, with an empty stage, plays a short welcome fight between two sample fighters, Pix and Fray, zoomed in to fit the window. It plays once per page load, is never sent to chat or saved, and ends at once when a real player or an open duel arrives. `overlay.html?preview=1` (the setup page's preview) connects as a viewer, so it is not counted as an overlay and gets no welcome.
+The first overlay a channel ever opens, with an empty stage and no fighter saved yet, plays a short welcome fight between two sample fighters, Pix and Fray, zoomed in to fit the window. It plays once per page load, is never sent to chat or saved, and ends at once when a real player or an open duel arrives. `overlay.html?preview=1` (the setup page's preview) connects as a viewer, so it is not counted as an overlay and gets no welcome.

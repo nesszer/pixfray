@@ -69,7 +69,7 @@ The step **Add the overlay to OBS** turns to Done within 10 seconds of the sourc
 While the step is open and no overlay is connected, it says **Waiting for OBS**. When OBS connects, the step
 says **It's working, look at OBS** if the source has just loaded, or **OBS is connected.** otherwise, and the
 tile hides for 20 seconds before the step folds to one line. Once the overlay is connected, a short welcome
-fight plays on the stream, once per channel on its first overlay, with two made-up fighters named Pix and Fray. It is never sent
+fight plays on the stream, once per channel on its first overlay, with two made-up fighters named Pix and Fray. A channel that already has fighters skips it. It is never sent
 to viewers and ends as soon as a real fight or chatter starts.
 
 If two overlays connect at once, the step shows **Check** and says how many are connected. Two is usually a

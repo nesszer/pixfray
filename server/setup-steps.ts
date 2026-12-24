@@ -98,19 +98,27 @@ export function markStep(room: Room, step: RoomStep, now: number = Date.now()): 
     return false;
   }
 }
-/** Counts a channel's first overlay, and when the stage is empty sends that overlay the welcome fight (src/served/overlay-welcome.ts). */
+/**
+ * Counts a channel's first overlay, and when the stage is empty sends that overlay the welcome fight
+ * (src/served/overlay-welcome.ts). A channel with a saved fighter was played before first overlays were counted, so its
+ * streamer gets no surprise fight on air.
+ */
 export function welcomeFirstOverlay(room: Room, server: WebSocket, state: GameState): void {
   if (!markStep(room, "overlay")) return;
   const busy = state.players.length > 0 || state.duels.some((d) => d.status === "pending" || d.status === "active");
   if (busy) return;
   try {
+    const sql = room.ctx.storage.sql;
+    const replay = sql.exec("DELETE FROM setup_steps WHERE step = 'replay'").rowsWritten > 0;
+    if (!replay && sql.exec("SELECT 1 FROM profiles LIMIT 1").toArray().length > 0) return;
     server.send(JSON.stringify({ type: "welcome" }));
   } catch {} // the socket closed already; the connection goes on without the welcome
 }
-/** Forgets `step` in this room so the next connection counts as the first again (the test site's "welcome" op). */
-export function clearStep(room: Room, step: RoomStep): void {
-  marked.get(room.ctx)?.delete(step);
-  room.ctx.storage.sql.exec("DELETE FROM setup_steps WHERE step = ?", step);
+/** Makes the next overlay the first again, with the welcome even when fighters are saved (the test site's "welcome" op). */
+export function replayWelcome(room: Room): void {
+  marked.get(room.ctx)?.delete("overlay");
+  room.ctx.storage.sql.exec("DELETE FROM setup_steps WHERE step = 'overlay'");
+  room.ctx.storage.sql.exec("INSERT OR IGNORE INTO setup_steps (step, at) VALUES ('replay', ?)", Date.now());
 }
 /** When this room's first overlay connected and its first duel finished (ms), 0 for not yet. */
 export function readSteps(room: Room): { firstOverlayAt: number; firstDuelAt: number } {

@@ -62,7 +62,7 @@ import {
   validUserId,
 } from "./room-shared.ts";
 import { json, refuse } from "./http.ts";
-import { clearStep, overlayProgress } from "./setup-steps.ts";
+import { overlayProgress, replayWelcome } from "./setup-steps.ts";
 import type { BotMessage, JsonObject, Look, ProfileRow, SavedProfile } from "./room-shared.ts";
 import {
   botCommand,
@@ -424,7 +424,7 @@ const ROUTES: { [route: string]: Handler } = {
     withSpriteHooks(room, channel, (hooks) => removeDevSprites(room, hooks, url.searchParams.get("userId") || "")),
   ),
   "POST /dev-welcome": devOnly((room) => {
-    clearStep(room, "overlay");
+    replayWelcome(room);
     return json({ ok: true });
   }),
   // Pretend the channel is live ({live:true}, a new stream id unless streamId is given), offline ({live:false}), or

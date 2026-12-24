@@ -4434,9 +4434,25 @@ test("welcome: not sent while a chatter is on the stage, and the first overlay k
   assert.equal(welcomes(lastSocket(r)), 0, "the first overlay was already marked, so an empty stage later gets none");
 });
 
+test("welcome: a channel played before first overlays were counted gets none, unless the test site asks for it", async () => {
+  const r = room(DEV);
+  await r.save("u1", "alice");
+  r.rested();
+  r.edit((s) => (s.players = []));
+  assert.equal(r.ctx.storage.sql.exec("SELECT 1 FROM profiles").toArray().length, 1, "alice's fighter is saved");
+  assert.equal(r.ctx.storage.sql.exec("SELECT 1 FROM setup_steps").toArray().length, 0, "no first overlay was kept");
+  await withFakePair(() => upgradeAt(r, "192.0.2.11", true));
+  assert.equal(welcomes(lastSocket(r)), 0);
+  assert.ok((await r.call("/admin")).body.firstOverlayAt > 0, "the overlay still counts as the first");
+  assert.equal((await r.post("/dev-welcome", {})).status, 200);
+  await withFakePair(() => upgradeAt(r, "192.0.2.12", true));
+  assert.equal(welcomes(lastSocket(r)), 1);
+});
+
 test("welcome: a socket that closed while connecting doesn't break the connection", () => {
   const ctx = fakeCtx();
   ensureSetupSchema(ctx.storage.sql as never); // the fake covers the calls these make
+  ctx.storage.sql.exec("CREATE TABLE profiles (user_id TEXT PRIMARY KEY)");
   const closed = {
     send() {
       throw new Error("socket closed");
