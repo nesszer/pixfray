@@ -4,7 +4,7 @@
 // viewer (store false otherwise). Without caches (unit tests, Node) every read is produced.
 
 /** Seconds a public read stays in caches.default. */
-export const EDGE_TTL = { picker: 30, catalog: 10, state: 2 };
+export const EDGE_TTL = { picker: 30, catalog: 10, state: 2, looks: 2 };
 /** On every answer from caches.default (the tests and the owner can tell). */
 export const EDGE_HIT_HEADER = "X-PixFray-Edge";
 
@@ -25,7 +25,7 @@ function edgeCache(): Cache | null {
 }
 
 /**
- * The cached answer for `key` (a URL without query), else `produce()`, stored for `ttl` seconds when it is a 200 with
+ * The cached answer for `key` (a URL; only looks has a query, its normalised login list), else `produce()`, stored for `ttl` seconds when it is a 200 with
  * no Set-Cookie. The put runs under waitUntil when there is a ctx and is awaited otherwise. A cache error never fails
  * the read.
  */

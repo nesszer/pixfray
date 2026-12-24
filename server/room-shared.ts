@@ -141,6 +141,17 @@ export function normalizeUsername(value: unknown): string {
     .toLowerCase()
     .slice(0, 25);
 }
+export const MAX_LOOKS = 20; // logins per /looks call
+/** The logins a /looks list asks for (?u=a,b,c), as the room reads them; the Worker's cache key uses the same list. */
+export const looksLogins = (list: string): string[] =>
+  [
+    ...new Set(
+      list
+        .split(",")
+        .map(normalizeUsername)
+        .filter((u) => /^[a-z0-9_]+$/.test(u)),
+    ),
+  ].slice(0, MAX_LOOKS);
 
 // Cosmetics: profile field -> profiles column (server/cosmetics.ts).
 const COSMETIC_COLUMNS: { [field in keyof Cosmetics]: keyof ProfileTable } = {

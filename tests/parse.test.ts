@@ -380,7 +380,12 @@ test("sprite parsers: uploads, redraws, reviews and the room's sprite routes", (
       { userId: "u1", op: "" },
     ],
   ]);
-  refuses(p.parseRoomSpriteAi, "invalid_request", [{ userId: "u1", op: 5 }, null]);
+  keeps(p.parseRoomSpriteAi, [{ userId: "u1", op: "refund", failed: true }]);
+  refuses(p.parseRoomSpriteAi, "invalid_request", [
+    { userId: "u1", op: 5 },
+    null,
+    { userId: "u1", op: "refund", failed: "yes" },
+  ]);
 
   const review = { id: "v-x", action: "approve", actorId: "1", actorName: "Mod" };
   keeps(p.parseRoomSpriteReview, [review, { ...review, walk: true }, { ...review, walk: false }]);

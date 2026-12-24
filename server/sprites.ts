@@ -18,6 +18,7 @@
 // Approved PNGs are public at /api/assets/:channel/:id (server/uploads.ts forwards v- ids to the room).
 import { readPng, slugId } from "./uploads.ts";
 import { siteAiLimit } from "./ratelimit.ts";
+import { aiFailedLimit, aiLeft, refundAi, takeAi, usage } from "./sprite-ai.ts";
 import { bodyOr, fromBase64, json, png, postJson, refuse as fail } from "./http.ts";
 import {
   isObject,
@@ -329,6 +330,7 @@ export async function handleSprites(request: Request, env: Env, c: SpritesContex
 // AI redraw: take one from the daily quota in the room, then one from the site's (AuthStore, fails closed), run the
 // model, and give the room's back if the site refuses or the model fails. The room goes first so a viewer already at
 // their own limit can't use up the site's. The site's one is not given back: a failed call may still be billed.
+// The third failure in a UTC day answers ai_failed_limit, and the room then refuses that viewer's takes until the next day, before the site counter and the model.
 async function redraw(
   request: Request,
   env: Env,
@@ -372,8 +374,11 @@ async function redraw(
   } catch (error) {
     // Anything may be thrown: ?. covers null and undefined, and other values read undefined
     console.warn("sprite redraw failed", (error as Error | null | undefined)?.message || error);
-    // Signed in, as above
-    await post("/sprites/ai", { userId: c.user!.id, op: "refund" }).catch(() => {});
+    // Signed in, as above. An older room answers without `blocked`, and a room that can't be reached counts nothing.
+    const { blocked } = await post("/sprites/ai", { userId: c.user!.id, op: "refund", failed: true })
+      .then((r) => r.json<{ blocked?: boolean }>())
+      .catch((): { blocked?: boolean } => ({}));
+    if (blocked) return aiFailedLimit();
     return fail(502, "ai_failed", "The AI redraw didn't work this time. Try again, or use the pixel version.");
   }
 }
@@ -388,6 +393,12 @@ export function ensureSpriteSchema(sql: SqlStorage): void {
     "CREATE TABLE IF NOT EXISTS sprite_usage (user_id TEXT NOT NULL, day TEXT NOT NULL, submits INTEGER NOT NULL DEFAULT 0, ai INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (user_id, day))",
   );
 }
+
+/** Columns added to the sprite tables since they were first made (ChannelRoom's constructor adds the missing ones). */
+export const SPRITE_COLUMNS: [table: string, columns: string[]][] = [
+  ["viewer_sprites", ["walk BLOB", "walk_ok INTEGER NOT NULL DEFAULT 0"]],
+  ["sprite_usage", ["ai_failed INTEGER NOT NULL DEFAULT 0"]],
+];
 
 // Approved sprites as catalog entries (server/uploads.ts shape, mode "single": the overlay bobs and squashes them).
 export function spriteCatalog(sql: SqlStorage, channel: string) {
@@ -440,18 +451,6 @@ const first = <T extends Record<string, SqlStorageValue>>(sql: SqlStorage, query
 const count = (sql: SqlStorage, query: string, ...args: SqlStorageValue[]): number =>
   // COUNT(*) and COALESCE(SUM) always return one row
   first<{ n: number }>(sql, query, ...args)!.n;
-
-function usage(sql: SqlStorage, userId: string, day: string): { submits: number; ai: number } {
-  const query = "SELECT submits, ai FROM sprite_usage WHERE user_id = ? AND day = ?";
-  return first<{ submits: number; ai: number }>(sql, query, userId, day) || { submits: 0, ai: 0 };
-}
-function aiLeft(sql: SqlStorage, userId: string, day: string): number {
-  const channel = count(sql, "SELECT COALESCE(SUM(ai), 0) AS n FROM sprite_usage WHERE day = ?", day);
-  return Math.max(
-    0,
-    Math.min(SPRITE_LIMITS.aiPerDay - usage(sql, userId, day).ai, SPRITE_LIMITS.aiChannelPerDay - channel),
-  );
-}
 
 export type SpriteReview = { id: string; action: SpriteAction; actor: string; label?: string; walk?: boolean };
 export type ReviewOutcome =
@@ -701,25 +700,10 @@ export async function handleRoomSprites(
   if (path === "/sprites/ai" && request.method === "POST") {
     const body = parseRoomSpriteAi(await read());
     if (!body.ok) return fail(400, body.error, "Send {userId, op}");
-    const { userId, op } = body.value;
+    const { userId, op, failed } = body.value;
     if (!userId) return fail(400, "invalid_request", "Missing viewer");
-    if (op === "refund") {
-      sql.exec("UPDATE sprite_usage SET ai = MAX(0, ai - 1) WHERE user_id = ? AND day = ?", userId, day);
-      return json({ ok: true });
-    }
-    return room.ctx.storage.transactionSync(() => {
-      const { aiPerDay } = SPRITE_LIMITS;
-      if (usage(sql, userId, day).ai >= aiPerDay) {
-        const error = `You've used your ${aiPerDay} AI redraws today. The pixel version still works.`;
-        return fail(429, "ai_daily_limit", error);
-      }
-      const spent = "This channel has used today's AI redraws. The pixel version still works.";
-      if (aiLeft(sql, userId, day) <= 0) return fail(429, "ai_channel_limit", spent);
-      const bump =
-        "INSERT INTO sprite_usage (user_id, day, ai) VALUES (?, ?, 1) ON CONFLICT(user_id, day) DO UPDATE SET ai = ai + 1";
-      sql.exec(bump, userId, day);
-      return json({ ok: true, left: aiLeft(sql, userId, day) });
-    });
+    if (op === "refund") return refundAi(sql, userId, day, failed === true);
+    return room.ctx.storage.transactionSync(() => takeAi(sql, userId, day));
   }
   if (path === "/sprites/list" && request.method === "GET") {
     const rows = sql

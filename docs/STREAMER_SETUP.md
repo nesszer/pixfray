@@ -135,14 +135,14 @@ the mod controls keeps it alive. A lapsed step shows an "Expired" badge and the 
 
 ## 6. Review viewer sprites
 
-Viewers can turn any picture into a pixel sprite on your fighter page. Nothing reaches the stream
-until you or a moderator approves it under **Viewer sprites waiting for review** on the
-Characters tab. Approving puts the viewer in their sprite; **Turn down** drops the picture; an
-approved sprite can be removed later. Each viewer can send 6 a day; the AI redraw is limited to
-3 per viewer and 60 per channel a day. On stream, an approved sprite walks, breathes while it stands, leans
-into its strikes and rocks back when it takes a hit. On the fighter page, a viewer can also tap the subject in
-their picture (or press **Pick the subject** for the middle of the picture) to cut it out; **Clear tap** goes back
-to the automatic cutout. The tap tool is not loaded until the first tap, when it downloads about 9 MB (about 18 MB
+Viewers can turn any picture into a pixel sprite on your fighter page. Nothing reaches the stream until you or a
+moderator approves it under **Viewer sprites waiting for review** on the Characters tab. Approving puts the viewer in
+their sprite; **Turn down** drops the picture; an approved sprite can be removed later. Each viewer can send 6 a day;
+the AI redraw is limited to 3 per viewer and 60 per channel a day. After 3 failed redraws in a day, a viewer can try
+again the next day (UTC); the pixel version always works. On stream, an approved sprite walks, breathes while it stands,
+leans into its strikes and rocks back when it takes a hit. On the fighter page, a viewer can also tap the subject in
+their picture (or press **Pick the subject** for the middle of the picture) to cut it out; **Clear tap** goes back to
+the automatic cutout. The tap tool is not loaded until the first tap, when it downloads about 9 MB (about 18 MB
 uncompressed). If it can't load, the picture uses the automatic cutout.
 
 A viewer can also tick **Add a walk** to have their full-body sprite walk with moving legs. It is off by

@@ -1,5 +1,6 @@
 import { parseChannelOrigins } from "./parse.ts";
 import type { Env } from "./env.ts";
+import site from "../site.config.js";
 
 /** The bindings these helpers read. */
 type HostEnv = Pick<Env, "CHANNEL_ORIGINS" | "PUBLIC_ORIGIN">;
@@ -46,4 +47,39 @@ export function channelPageRedirect(env: HostEnv, url: URL): Response | null {
     return Response.redirect(to.href, 302);
   }
   return null;
+}
+
+// Where sign-in returns: a page on this site (the one the sign-in started on, with its ?channel= and #tab), never
+// another site, /auth/ or /api/.
+export function safeNext(v: unknown): string {
+  if (typeof v !== "string" || v.length > 500 || !/^\/(?![/\\])/.test(v) || /[\u0000-\u001f\\]/.test(v)) return "/";
+  const u = new URL(v, "https://next.invalid");
+  // "/x/..//evil.example" normalises to "//evil.example", which a browser reads as another site.
+  if (/^\/[/\\]/.test(u.pathname)) return "/";
+  return u.origin === "https://next.invalid" && !/^\/(auth|api)(\/|$)/.test(u.pathname)
+    ? u.pathname + u.search + u.hash
+    : "/";
+}
+
+// robots.txt and sitemap.xml follow the host: the production site lists its public pages, and the test site stays out of search.
+const PUBLIC_PAGES = ["/", "/play/", "/start/", "/changelog/", "/privacy/"];
+export function seoFile(url: URL, path: string): Response {
+  const text = (body: string, type: string) =>
+    new Response(body, {
+      headers: { "Content-Type": type + "; charset=utf-8", "Cache-Control": "public, max-age=3600" },
+    });
+  const main = url.origin === site.origins.production;
+  if (path === "/sitemap.xml") {
+    if (!main) return new Response("Not found", { status: 404 });
+    const urls = PUBLIC_PAGES.map((p) => `  <url><loc>${url.origin}${p}</loc></url>\n`).join("");
+    const xmlns = "http://www.sitemaps.org/schemas/sitemap/0.9";
+    return text(
+      `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="${xmlns}">\n${urls}</urlset>\n`,
+      "application/xml",
+    );
+  }
+  if (url.origin === site.origins.test || /^(staging|test)\./.test(url.hostname))
+    return text("User-agent: *\nDisallow: /\n", "text/plain");
+  const sitemap = main ? `\nSitemap: ${url.origin}/sitemap.xml\n` : "";
+  return text(`User-agent: *\nDisallow: /api/\nDisallow: /auth/\n${sitemap}`, "text/plain");
 }
