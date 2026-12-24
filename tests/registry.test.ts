@@ -66,11 +66,23 @@ const callback = (env: Env, state: string | null, query = "code=c") =>
     new Request(ORIGIN + "/auth/callback?" + query + "&state=" + state, { headers: { Cookie: "mini_oauth=" + state } }),
     env,
   );
-/** Signs in from /auth/login?<query> as `as`, granting `scopes`; returns the callback's answer. */
+const cookies = (r: Response): [string, string][] => r.headers.getSetCookie().map((c) => ["Set-Cookie", c]);
+const confirmCookie = (r: Response) =>
+  must(must(r.headers.getSetCookie().find((c) => c.startsWith("__Host-pixfray_confirm="))).split(";")[0]);
+/** Signs in from /auth/login?<query> as `as`, granting `scopes`, and says yes to the channel question; returns the last answer, with the page it opens as Location. */
 async function signUp(t: TestContext, env: Env, as: Account, scopes = ["moderation:read"], query = "signup=1") {
   const state = (await loginParams(env, query)).get("state"),
     mock = twitch(t, as, scopes);
-  const r = await callback(env, state);
+  let r = await callback(env, state);
+  if (r.headers.get("Location") === "/start/?confirm=1") {
+    const headers = { Origin: ORIGIN, Cookie: confirmCookie(r) };
+    const yes = await worker.fetch(
+      new Request(ORIGIN + "/auth/confirm?user=" + as.id, { method: "POST", headers }),
+      env,
+    );
+    const { to } = await yes.json<{ to: string }>();
+    r = new Response(null, { status: 303, headers: [["Location", to], ...cookies(yes)] });
+  }
   mock.mock.restore();
   return r;
 }

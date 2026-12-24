@@ -1375,18 +1375,33 @@ details.history[open] > summary {
 .setup-steps > li.fold > div > #live,
 .setup-steps > li.fold > div > #bot-actions,
 .setup-steps > li.fold > div > #bot-status,
-.setup-steps > li.fold > div > #obs-setup {
+.setup-steps > li.fold > div > #obs-setup,
+.setup-steps > li.fold > div > #fray-setup,
+.setup-steps > li.fold > div > #fray-live {
   display: none;
 }
 .setup-steps > li.fold > div > p[data-detail] {
   margin: 0;
 }
-/* the live line under the overlay step: waiting, then the success line when OBS connects */
-#live {
+/* which channel is being set up, with the way out for the wrong Twitch account */
+#setup-account:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+}
+#setup-account p {
+  margin: 0;
+}
+/* the live line in the overlay and !fray steps: waiting, then the success line */
+#live,
+#fray-live {
   font-weight: 600;
   margin: var(--space-3) 0 0;
 }
-#live.ok {
+#live.ok,
+#fray-live.ok {
   font: 650 var(--text-lg) / 1.2 var(--font-display);
 }
 /* the overlay link as a tile to drag into OBS; the lock-on corners say it is the thing to pick up */

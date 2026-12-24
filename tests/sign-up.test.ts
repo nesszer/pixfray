@@ -1,0 +1,133 @@
+// The question between Twitch and setup (server/sign-up.ts): nothing turns on until the person confirms the channel.
+import test from "node:test";
+import type { TestContext } from "node:test";
+import assert from "node:assert/strict";
+import worker from "../server/worker.ts";
+import { record } from "../server/auth.ts";
+import { forgetChannel } from "../server/channels.ts";
+import { asEnv, must } from "./fakes.ts";
+import { ORIGIN, SECRETS, sqliteAuth } from "./worker-fakes.ts";
+
+const WRONG = { id: "55", login: "nightowl", displayName: "NightOwl" };
+const DAY = 86400000;
+function environment() {
+  forgetChannel();
+  const { AUTH, store } = sqliteAuth();
+  const env = asEnv({ ...SECRETS, OWNER_TWITCH_ID: "1", AUTH, ASSETS: { fetch: async () => new Response("page") } });
+  const written: string[] = [],
+    held: unknown[] = [];
+  const write = store.write.bind(store);
+  store.write = (key, value, expires) => {
+    if (value !== null) written.push(must(key.split(":")[0]));
+    if (key.startsWith("confirm:")) held.push(value);
+    return write(key, value, expires);
+  };
+  return { env, store, written, held };
+}
+type Env = ReturnType<typeof environment>["env"];
+function twitch(t: TestContext) {
+  t.mock.method(globalThis, "fetch", async (url: RequestInfo | URL) => {
+    const u = String(url);
+    if (u.endsWith("/oauth2/token")) return Response.json({ access_token: "secret-token", refresh_token: "r" });
+    if (u.endsWith("/oauth2/validate"))
+      return Response.json({ client_id: "test-app", user_id: WRONG.id, scopes: ["moderation:read"] });
+    if (u.includes("login=nesszerra"))
+      return Response.json({ data: [{ id: "1", login: "nesszerra", display_name: "nesszerra" }] });
+    if (u.includes("/helix/videos")) return Response.json({ data: [{ id: "v1" }] });
+    const created_at = "2020-01-01T00:00:00Z";
+    return Response.json({ data: [{ id: WRONG.id, login: WRONG.login, display_name: WRONG.displayName, created_at }] });
+  });
+}
+const cookiesOf = (r: Response) =>
+  r.headers
+    .getSetCookie()
+    .map((c) => c.split(";")[0])
+    .join("; ");
+/** Signs in at Twitch and stops at the question; returns this browser's cookies. */
+async function ask(env: Env) {
+  const login = await worker.fetch(new Request(ORIGIN + "/auth/login?signup=1"), env);
+  const state = must(new URL(must(login.headers.get("Location"))).searchParams.get("state"));
+  const back = await worker.fetch(
+    new Request(ORIGIN + "/auth/callback?code=c&state=" + state, { headers: { Cookie: "mini_oauth=" + state } }),
+    env,
+  );
+  assert.equal(back.headers.get("Location"), "/start/?confirm=1");
+  return cookiesOf(back);
+}
+const confirm = async (env: Env, Cookie: string, method = "GET", query = "", Origin = ORIGIN) => {
+  const r = await worker.fetch(
+    new Request(ORIGIN + "/auth/confirm" + query, { method, headers: { Cookie, Origin } }),
+    env,
+  );
+  // any: each test reads the fields of its own answer
+  return { status: r.status, body: await r.json<any>(), cookies: r.headers.getSetCookie() };
+};
+
+test("Twitch's answer turns nothing on: no channel, session or stored token until the yes", async (t) => {
+  const { env, store, written } = environment();
+  twitch(t);
+  const cookie = await ask(env);
+  assert.deepEqual(new Set(written), new Set(["owner", "confirm"]));
+  assert.equal(cookie.includes("mini_session"), false);
+  const { body } = await confirm(env, cookie);
+  assert.deepEqual(body, { user: WRONG, known: false });
+  assert.equal(await record(env, "channel:nightowl"), null, "asking again changes nothing");
+  assert.equal(store.sumSteps().signin, 0);
+
+  const yes = await confirm(env, cookie, "POST", "?user=55");
+  assert.equal(yes.body.to, "/admin/?channel=nightowl&signed_in=1#chat");
+  assert.ok(yes.cookies.some((c) => c.startsWith("__Host-mini_session=")));
+  assert.ok(await record(env, "channel:nightowl"));
+  assert.ok(await record(env, "broadcaster:nightowl"));
+  // the sign-up is used up
+  assert.deepEqual((await confirm(env, cookie)).body, { user: null });
+  assert.equal((await confirm(env, cookie, "POST", "?user=55")).body.to, "/start/?error=expired");
+});
+
+test("Use another account forgets the sign-up: the channel can't be turned on with it any more", async (t) => {
+  const { env } = environment();
+  twitch(t);
+  const cookie = await ask(env);
+  const gone = await confirm(env, cookie, "POST", "?cancel=1");
+  assert.equal(gone.status, 200);
+  assert.ok(gone.cookies.some((c) => /^__Host-pixfray_confirm=;.*Max-Age=0/.test(c)));
+  const late = await confirm(env, cookie, "POST", "?user=55");
+  assert.equal(late.body.to, "/start/?error=expired");
+  assert.equal(await record(env, "channel:nightowl"), null);
+});
+
+test("a yes counts only from our own page, with this browser's cookie, for the account it named", async (t) => {
+  const { env } = environment();
+  twitch(t);
+  const cookie = await ask(env);
+  assert.equal((await confirm(env, cookie, "POST", "?user=55", "https://evil.example")).status, 403);
+  assert.equal((await confirm(env, cookie, "POST", "?user=56")).status, 409);
+  assert.equal((await confirm(env, cookie, "POST")).status, 409);
+  assert.equal((await confirm(env, "", "POST", "?user=55")).body.to, "/start/?error=expired");
+  assert.equal(await record(env, "channel:nightowl"), null);
+  assert.equal((await confirm(env, cookie)).body.user.id, "55", "a refused yes leaves the question open");
+});
+
+test("the waiting sign-up is sealed, and a channel already on PixFray is named as known", async (t) => {
+  const { env, held } = environment();
+  await record(env, "channel:nightowl", { id: "55", login: "nightowl", enabledAt: 1 }, Date.now() + DAY);
+  twitch(t);
+  const cookie = await ask(env);
+  assert.equal(held.length, 1);
+  assert.equal(JSON.stringify(held).includes("secret-token"), false);
+  assert.equal((await confirm(env, cookie)).body.known, true);
+});
+
+test("a yes that hits a storage failure can be pressed again", async (t) => {
+  const { env, store } = environment();
+  twitch(t);
+  const cookie = await ask(env);
+  const write = store.write.bind(store);
+  store.write = (key, value, expires) => {
+    if (key.startsWith("channel:")) throw new Error("storage down");
+    return write(key, value, expires);
+  };
+  assert.ok((await confirm(env, cookie, "POST", "?user=55")).status >= 500);
+  store.write = write;
+  assert.equal((await confirm(env, cookie, "POST", "?user=55")).body.to, "/admin/?channel=nightowl&signed_in=1#chat");
+});

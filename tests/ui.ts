@@ -2080,6 +2080,7 @@ try {
   for (const s of sizes)
     await withPage(s, async (page) => {
       let overlays = 0,
+        botStatus: object | null = null,
         chatStatus: object = disconnected;
       const posts = await stubAdmin(page, {
         lb: board,
@@ -2088,6 +2089,7 @@ try {
           chatStatus,
           checkinTestAllowed: true,
           ...botSite,
+          botStatus,
           overlays,
           firstOverlayAt: overlays ? Date.now() : 0,
         }),
@@ -2098,11 +2100,11 @@ try {
         },
       });
       await visit(page, "/admin/", "#setup-next:not([hidden])");
-      await textIs(page, "#setup-next", "Stream setup: 0 of 2 steps done. Next: add the PixFray bot to your chat.");
+      await textIs(page, "#setup-next", "Stream setup: 0 of 3 steps done. Next: add the PixFray bot to your chat.");
       await page.click("#setup-next a");
       await visibleIs(page, "#panel-chat", true);
       assert.equal(await page.evaluate(() => document.activeElement!.id), "check-bot"); // a page always has a focused element
-      await textIs(page, "#check-title", "Stream setup: 0 of 2 steps done");
+      await textIs(page, "#check-title", "Stream setup: 0 of 3 steps done");
       await textHas(page, "#check-overlay", /To do.*Not added yet\./s);
       await textIs(page, "#check-bot [data-badge]", "To do");
       await textHas(page, "#check-mods", /Done.*Your Twitch moderators can sign in\./s);
@@ -2110,13 +2112,25 @@ try {
       // the bot reads chat, then an overlay opens in OBS: the next refresh finishes setup
       chatStatus = chatOn({ source: "twitch", createdAt: now });
       await waitText(page, "#check-bot [data-badge]", /^Done$/, { timeout: 15000 });
-      await textHas(page, "#check-title", /^Stream setup: 1 of 2 steps done$/);
+      await textHas(page, "#check-title", /^Stream setup: 1 of 3 steps done$/);
       await textIs(page, "#live", "Waiting for OBS");
       overlays = 1;
-      await waitText(page, "#check-title", /^Stream setup is done$/, { timeout: 15000 });
+      await waitText(page, "#check-title", /^Stream setup: 2 of 3 steps done$/, { timeout: 15000 });
       await textIs(page, "#live", "It's working, look at OBS"); // the overlay connected just now: celebrate for 20 s
       await hidden(page, "#obs-drag");
       await textHas(page, "#check-overlay", /1 overlay is connected right now/);
+      // the !fray step: waits, says why an answer didn't go out, then finishes on the bot's answer
+      await textHas(page, "#check-fray", /To do.*Not tried yet\./s);
+      await page.click("#check-fray .step-toggle");
+      await textIs(page, "#fray-live", "Waiting for !fray");
+      await attrIs(page, "#fray-open", "href", "https://www.twitch.tv/popout/nesszerra/chat");
+      await shot(page, "admin-fray-step-" + s.name, "#check-fray");
+      botStatus = { heardAt: now, sentAt: 0, failedText: "Twitch rate limit (429)" };
+      await waitText(page, "#fray-live", /its answer didn't go out: Twitch rate limit \(429\)$/, { timeout: 8000 });
+      botStatus = { heardAt: now, sentAt: now, failedText: "" };
+      await waitText(page, "#fray-live", /^The bot answered\. Viewers can play now\.$/, { timeout: 8000 });
+      await hidden(page, "#fray-setup");
+      await textIs(page, "#check-title", "Stream setup is done");
       await hidden(page, "#setup-next");
       // a second overlay (PixFray added twice in OBS) shows Check even while the step is folded
       overlays = 2;
@@ -2360,10 +2374,10 @@ try {
             await waitText(page, "#check-bot [data-badge]", /^Done$/);
             assert.deepEqual(posts, [{ action: "connectChat" }], "pressing Connect chat connects once");
             await textHas(page, "#chat-status", /Chat connected/);
-            await textIs(page, "#check-title", "Stream setup is done");
+            await textIs(page, "#check-title", "Stream setup: 2 of 3 steps done");
           } else if (access === broadcasterAccess) {
             await textIs(page, "#check-bot [data-badge]", "To do");
-            await textIs(page, "#check-title", "Stream setup: 1 of 2 steps done");
+            await textIs(page, "#check-title", "Stream setup: 1 of 3 steps done");
             await attrIs(page, "#bot-actions a", "href", "/auth/login?channel=newstreamer&connect=bot");
             await shot(page, "admin-bot-step-" + s.name, "#check-bot");
           } else {
@@ -2397,6 +2411,9 @@ try {
           assert.ok(await page.evaluate(() => document.querySelector("#check-bot")?.classList.contains("fold")));
           assert.ok(!(await page.evaluate(() => document.querySelector("#check-overlay")?.classList.contains("fold"))));
           await visibleIs(page, "#obs-drag", true);
+          await textHas(page, "#setup-account", /^\s*Setting up newstreamer\. Not the account you stream on\?/);
+          await attrIs(page, "#setup-account a", "href", "/start/?switch=1");
+          await shot(page, "admin-setup-account-" + s.name, "#setup-check");
         } else {
           await textIs(page, "#bot-status", "Twitch is checking the connection; this updates when it's done.");
           assert.ok(!(await page.evaluate(() => document.querySelector("#check-bot")?.classList.contains("fold"))));
@@ -2414,7 +2431,7 @@ try {
       });
       await visit(page, "/admin/?channel=newstreamer&bot=joined#chat", "#app:not([hidden])");
       const lefts = await page.evaluate(() =>
-        ["#check-bot", "#check-overlay", "#check-mods"].map(
+        ["#check-bot", "#check-overlay", "#check-fray", "#check-mods"].map(
           (id) => document.querySelector(id + " h3")?.getBoundingClientRect().left ?? -1,
         ),
       );
@@ -2630,12 +2647,61 @@ try {
       for (const [error, re] of [
         ["full", /PixFray is full right now/],
         ["failed", /sign-in didn't finish/],
+        ["expired", /longer than 10 minutes, so nothing was set up/],
       ] as const) {
         await visit(page, "/start/?error=" + error, "#signup-problem:not([hidden])");
         await textHas(page, "#signup-problem", re);
       }
       await page.goto(base + "/start/?invite=" + "ab".repeat(16));
       await hidden(page, "#signup-problem", "an old invite link opens the plain sign-up");
+    });
+
+  // 8b. /start after Twitch: the channel question. Yes finishes and opens setup, Use another account forgets it first,
+  // and a changed account is asked about again.
+  for (const s of sizes)
+    await withPage(s, async (page) => {
+      const posts: string[] = [];
+      let user: object | null = { id: "55", login: "nightowl", displayName: "NightOwl" },
+        known = false,
+        answer: { status: number; body: object } = { status: 409, body: { error: "changed" } };
+      await page.route("**/auth/confirm*", (r) => {
+        if (r.request().method() === "GET") return json(r, { user, known });
+        const query = new URL(r.request().url()).search;
+        posts.push(query);
+        return query === "?cancel=1" ? json(r, { ok: true }) : json(r, answer.body, answer.status);
+      });
+      const card = "#signup";
+      await visit(page, "/start/?confirm=1", "#signup-actions button");
+      await textIs(page, "#signup-title", "Set up PixFray on NightOwl?");
+      assert.equal(new URL(page.url()).search, "");
+      await hidden(page, "#ready", "the closing band has no second way in while the question is open");
+      assert.deepEqual(await page.locator("#signup-actions button").allTextContents(), [
+        "Yes, set it up",
+        "Use another account",
+      ]);
+      await page.locator(card).screenshot({ path: shots + "/start-confirm-" + s.name + ".png" });
+      await page.click("#signup-actions .btn-primary");
+      await textHas(page, "#signup-problem", /Another account signed in since/);
+      await page.click("#signup-actions button:not(.btn-primary)");
+      await waitText(page, "#signup-title", /^Switch your Twitch account$/);
+      await textHas(page, "#signup-text", /^Nothing was set up on NightOwl\./);
+      assert.deepEqual(await hrefs(page, "#signup-actions a"), ["https://www.twitch.tv/", "/auth/login?signup=1"]);
+      await page.locator(card).screenshot({ path: shots + "/start-switch-" + s.name + ".png" });
+      assert.deepEqual(posts, ["?user=55", "?cancel=1"]);
+      // a channel already on PixFray, then the yes that goes through
+      known = true;
+      answer = { status: 200, body: { to: "/start/?error=full" } };
+      await visit(page, "/start/?confirm=1", "#signup-actions button");
+      await textIs(page, "#signup-title", "Open Stream setup for NightOwl?");
+      await page.click("#signup-actions .btn-primary");
+      await waitText(page, "#signup-problem", /PixFray is full right now/); // the page went where the server said
+      // nothing waiting any more
+      user = null;
+      await visit(page, "/start/?confirm=1", "#signup-problem:not([hidden])");
+      await textHas(page, "#signup-problem", /longer than 10 minutes/);
+      // Stream setup's Switch account
+      await visit(page, "/start/?switch=1", "#signup-actions a");
+      await textHas(page, "#signup-text", /^On Twitch, log out, then log in/);
     });
 
   // 9. A signed-up channel's own admin page: connect mod access later, turn PixFray off and back on.
