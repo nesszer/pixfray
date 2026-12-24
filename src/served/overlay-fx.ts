@@ -4,7 +4,7 @@ import type { Player, Span } from "./overlay-stage.ts";
 import { dot } from "./pixels.ts";
 import { textWidth } from "./overlay-frame.ts";
 
-// A particle, a spark or a glow; x and y are relative to the owner's lane.
+// A particle, a spark or a glow; x and y are relative to the owner's feet on the floor.
 type Fx = { owner: Player; color: string; y: number; born: number; life: number };
 type Particle = Fx & { x: number; vx: number; vy: number };
 type Glow = Fx & { r: number };
@@ -74,7 +74,7 @@ export function landBlow(target: Player | null, dealer: Player | null, color: st
 export function knockout(p: Player | null, at: number) {
   if (!switches.overlayFx || !p) return;
   p.shake = { start: at, until: at + 450, mag: 9 };
-  push = { x: p.x, y: height - FLOOR - p.lane, start: at };
+  push = { x: p.x, y: height - FLOOR, start: at };
 }
 // Only the struck fighter shakes, side to side on a smooth curve that dies out. Shaking the whole stage by a random
 // offset each frame moved every nameplate and bubble over a still game, and on stream that read as the overlay lagging.
@@ -267,7 +267,7 @@ export function drawBanners(now: number) {
     ctx.font = font;
     const w = Math.min(width - 16, textWidth(ctx, font, b.title) + 16),
       x = Math.max(w / 2 + 8, Math.min(width - w / 2 - 8, b.x));
-    const top = height - FLOOR - 28 - size * DUEL_GROW - 150 - out * 8;
+    const top = height - FLOOR - size * DUEL_GROW - 150 - out * 8;
     ctx.translate(x, top + 24);
     ctx.scale(pop, pop);
     ctx.textAlign = "center";
@@ -325,7 +325,7 @@ export function drawParticles(now: number, dt: number) {
     s.y += s.vy * dt;
     ctx.globalAlpha = 1 - (now - s.born) / s.life;
     ctx.fillStyle = s.color;
-    ctx.fillRect(s.x - 3, height - FLOOR - s.owner.lane + s.y - 3, 6, 6);
+    ctx.fillRect(s.x - 3, height - FLOOR + s.y - 3, 6, 6);
   }
   ctx.globalAlpha = 1;
 }
@@ -337,7 +337,7 @@ export function drawImpacts(now: number, dt: number) {
   for (const g of glows) {
     const t = (now - g.born) / g.life,
       x = g.owner.x,
-      y = height - FLOOR - g.owner.lane + g.y,
+      y = height - FLOOR + g.y,
       r = g.r * (0.7 + 0.3 * t);
     const grad = ctx.createRadialGradient(x, y, 0, x, y, r);
     grad.addColorStop(0, "#ffffff");
@@ -361,7 +361,7 @@ export function drawImpacts(now: number, dt: number) {
       k.y += k.vy * dt;
     }
     const x = k.x,
-      y = height - FLOOR - o.lane + k.y,
+      y = height - FLOOR + k.y,
       f = 1 - age / k.life;
     ctx.globalAlpha = f;
     ctx.strokeStyle = k.color;
