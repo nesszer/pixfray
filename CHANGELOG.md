@@ -17,7 +17,7 @@ Rules (checked by `tests/changelog.test.ts`):
 
 ## 0.30.0 - 2026-12-24
 
-Sign-up asks which channel to set up before anything turns on, and setup ends with the bot answering `!fray`.
+Sign-up asks which channel to set up before anything turns on, and the last required setup step is the bot answering `!fray`.
 
 - `server/sign-up.ts` (new, split from `server/auth.ts`): a sign-up waits sealed in AuthStore for 10 minutes after
   Twitch. `GET /auth/confirm` names the account; a same-origin `POST` turns the channel on, signs in and joins the bot,
