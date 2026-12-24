@@ -22,7 +22,8 @@ Write one line for yourself before laying anything out: who opens this page and 
 
 - Tools (`/?channel=`, `/admin/`) put controls first and explanation second, in one line of how-to at most.
 - Every screen has **one gold primary button**. On a page that the header's "Pick your fighter" points to, that
-  button drops to plain so the page's own action stays the only gold one.
+  button drops to plain so the page's own action stays the only gold one. On Stream setup the drag tile (`.obs-tile`)
+  is the main action, so Copy link is gold only where the tile can't show.
 
 ## 2. Structure
 
@@ -109,6 +110,7 @@ All in `public/dashboard.css`; use these names instead of new ones.
   `.toolbar`, `.controls`, `.config-grid`, `.config-bar` (sticky Save), `.tabs`, `.filter-buttons`, `.swatches`.
 - **PixFray pieces:** `.fighter-card`, `.showcase` (3D stage with lock-on), `.preview` (on-stream view),
   `.char-grid` > `.char-option`, `.build-bar` > `.build`, `.upgrade-list`, `.checklist`, `.setup-steps`,
+  `.obs-tile` (drag into OBS),
   `.channel-list` > `.channel`, `.stage` (overlay demo), `.nameplate`.
 
 ## 9. Avoid

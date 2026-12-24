@@ -1,27 +1,16 @@
 // OBS Browser Source link for this channel (mod controls, Stream setup tab).
 // Duel announcements and the on-screen limit are channel settings (src/admin.ts), not part of the link, so they change without touching OBS.
+import { overlayLinks } from "./obs-link.ts";
 import { $, CHANNEL } from "./ui.ts";
 const size = $<HTMLInputElement>("#size");
 const tile = $<HTMLAnchorElement>("#obs-tile");
-// OBS adds a dropped link as a Browser Source; it reads the layer-* fields for the source's name and size and takes
-// them off the URL (AddDropURL in obs-studio's OBSBasic_Dropfiles.cpp).
-function dropUrl(overlay: string) {
-  const url = new URL(overlay);
-  url.searchParams.set("layer-name", tile.querySelector("strong")?.textContent || "Overlay"); // the source is named as the tile
-  url.searchParams.set("layer-width", "1920");
-  url.searchParams.set("layer-height", "1080");
-  return url.href;
-}
 function update() {
-  const url = new URL("/overlay.html", location.href);
-  url.searchParams.set("channel", CHANNEL);
-  url.searchParams.set("size", size.value);
-  url.searchParams.set("arena", "1"); // shared duels from the server; remove for the chat-only v1 overlay
-  $<HTMLInputElement>("#obs-url").value = url.href;
-  $<HTMLAnchorElement>("#preview-link").href = url.href;
-  tile.href = dropUrl(url.href);
-  url.searchParams.set("demo", "1");
-  $<HTMLAnchorElement>("#demo").href = url.href;
+  const name = tile.querySelector("strong")?.textContent || "Overlay"; // the source is named as the tile
+  const links = overlayLinks(location.origin, CHANNEL, size.value, name);
+  $<HTMLInputElement>("#obs-url").value = links.overlay;
+  $<HTMLAnchorElement>("#preview-link").href = links.overlay;
+  tile.href = links.drop;
+  $<HTMLAnchorElement>("#demo").href = links.demo;
   $<HTMLOutputElement>("#size-label").value = size.value + "px";
 }
 size.addEventListener("input", update);

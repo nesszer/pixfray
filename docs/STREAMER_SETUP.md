@@ -32,8 +32,8 @@ signed in takes you straight to your channel, and signing in or out keeps you on
 
 ## 2. Add the overlay to OBS
 
-Under "Add the overlay to OBS", drag the **PixFray overlay** tile onto the OBS preview. OBS adds a Browser Source
-named PixFray overlay at 1920 × 1080. The link in the tile carries `layer-name`, `layer-width` and `layer-height`, which OBS
+Under "Add the overlay to OBS", drag the **PixFray overlay** tile onto the OBS preview and click Yes when OBS
+asks. OBS adds a Browser Source named PixFray overlay at 1920 × 1080. The link in the tile carries `layer-name`, `layer-width` and `layer-height`, which OBS
 reads and takes off the URL.
 
 To add it by hand, or from a phone or tablet (no tile there), click **Copy link**. In OBS add a Browser Source, paste

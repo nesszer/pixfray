@@ -1701,19 +1701,47 @@ try {
         // the OBS Browser Source link moved here from the viewer page
         await valueHas(page, "#obs-url", /\/overlay\.html\?channel=nesszerra&size=64&arena=1$/);
         await attrHas(page, "#demo", "href", /arena=1&demo=1$/);
-        // the tile carries the same link plus the name and size OBS reads on drop; a click copies and never leaves the page
-        await attrHas(
-          page,
-          "#obs-tile",
-          "href",
-          /size=64&arena=1&layer-name=PixFray\+overlay&layer-width=1920&layer-height=1080$/,
-        );
+        // the tile carries the same link plus the name and size OBS reads on drop, and follows the size slider
+        const setSize = (value: string) =>
+          page.locator("#size").evaluate((n: HTMLInputElement, v) => {
+            n.value = v;
+            n.dispatchEvent(new Event("input", { bubbles: true }));
+          }, value);
+        const layer = "&layer-name=PixFray%20overlay&layer-width=1920&layer-height=1080";
+        for (const px of ["72", "64"]) {
+          await setSize(px);
+          const link = await page.inputValue("#obs-url");
+          assert.match(link, new RegExp(`size=${px}&`));
+          assert.equal(await page.getAttribute("#obs-tile", "href"), link + layer);
+        }
         if (await page.evaluate(() => matchMedia("(hover: hover) and (pointer: fine)").matches)) {
           await attrHas(page, "#obs-tile", "draggable", /^true$/);
-          const before = page.url();
+          // a click or Enter copies the plain link and never leaves the page
+          const before = page.url(),
+            link = await page.inputValue("#obs-url");
+          const clipboard = (works: boolean) =>
+            page.evaluate((ok) => {
+              delete document.body.dataset.copied;
+              navigator.clipboard.writeText = async (text) => {
+                if (!ok) throw new Error("refused");
+                document.body.dataset.copied = text;
+              };
+            }, works);
+          for (const act of [() => page.click("#obs-tile"), () => page.press("#obs-tile", "Enter")]) {
+            await clipboard(true);
+            await act();
+            await page.waitForFunction(() => document.body.dataset.copied);
+            assert.equal(await page.evaluate(() => document.body.dataset.copied), link);
+            await waitText(page, "#copy-status", /^Link copied/);
+          }
+          // a refused clipboard shows the link, selected
+          await clipboard(false);
           await page.click("#obs-tile");
-          await waitText(page, "#copy-status", /copied|copy it with/i);
-          assert.equal(page.url(), before, "a click on the tile stays on the page");
+          await waitText(page, "#copy-status", /copy it with/);
+          await visibleIs(page, "#obs-url", true);
+          assert.equal(await page.evaluate(() => getSelection()?.toString()), link);
+          assert.equal(page.url(), before, "the tile never leaves the page");
+          await page.click("#obs-manual > summary");
         } else await hidden(page, "#obs-tile", "no drag tile on touch screens");
         await visibleIs(page, "#owner-chat", role === "owner");
         // the server refuses a mod's removePlayer (broadcaster or owner only), so a mod gets no Remove button on the
