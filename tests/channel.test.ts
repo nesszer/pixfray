@@ -4462,9 +4462,9 @@ test("welcome: /dev-welcome is refused off the test site; on it, the next overla
   assert.equal(welcomes(lastSocket(r)), 1, "the next overlay plays the welcome again");
 });
 
-test("the owner's setup progress reports when the first overlay connected", async () => {
+test("the owner's setup progress and the setup page both report when the first overlay connected", async () => {
   const r = room();
-  assert.equal((await r.call("/dev/progress")).body.firstOverlayAt, 0);
+  for (const path of ["/dev/progress", "/admin"]) assert.equal((await r.call(path)).body.firstOverlayAt, 0, path);
   await withFakePair(() => upgradeAt(r, "192.0.2.10", true));
-  assert.ok((await r.call("/dev/progress")).body.firstOverlayAt > 0);
+  for (const path of ["/dev/progress", "/admin"]) assert.ok((await r.call(path)).body.firstOverlayAt > 0, path);
 });

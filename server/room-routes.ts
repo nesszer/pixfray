@@ -62,7 +62,7 @@ import {
   validUserId,
 } from "./room-shared.ts";
 import { json, refuse } from "./http.ts";
-import { clearStep } from "./setup-steps.ts";
+import { clearStep, overlayProgress } from "./setup-steps.ts";
 import type { BotMessage, JsonObject, Look, ProfileRow, SavedProfile } from "./room-shared.ts";
 import {
   botCommand,
@@ -241,7 +241,7 @@ const ROUTES: { [route: string]: Handler } = {
       chatStatus: chatStatus(state),
       history,
       customUsage: customUsage(room),
-      overlays: room.ctx.getWebSockets("overlay").length,
+      ...overlayProgress(room),
       checkinTest: checkinTest(room),
       botCommands: botCommands(room),
       botStatus: room.botStatus(),

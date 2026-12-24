@@ -122,3 +122,8 @@ export function readSteps(room: Room): { firstOverlayAt: number; firstDuelAt: nu
   );
   return { firstOverlayAt: at.overlay || 0, firstDuelAt: at.duel || 0 };
 }
+/** For the setup page: overlays open now, and when the first ever connected (ms, 0 for never). */
+export const overlayProgress = (room: Room) => ({
+  overlays: room.ctx.getWebSockets("overlay").length,
+  firstOverlayAt: readSteps(room).firstOverlayAt,
+});
