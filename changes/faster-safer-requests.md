@@ -2,7 +2,7 @@
 bump: minor
 page: Faster sign-in checks
 ---
-Signed-in requests make fewer round trips, the overlay's look lookups are cached for 2 seconds, and failed AI redraws can't use up the site's daily limit.
+Signed-in requests make fewer round trips, the overlay's look lookups are cached for 2 seconds, and one viewer's failed AI redraws use at most 3 of the site's daily limit per channel.
 
 - `server/request-auth.ts`: a signed-in request to a channel route reads its session, the owner record, the channel record and the cached moderator verdict in one AuthStore call (`readSignedIn`) instead of up to four. An AuthStore without the method gets the old calls.
 - `server/worker.ts`: `GET /api/looks/:channel` is kept 2 s in the edge cache per login list; the owner's and the dev token's answers are not stored.
