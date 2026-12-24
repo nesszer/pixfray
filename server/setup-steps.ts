@@ -102,7 +102,10 @@ export function markStep(room: Room, step: RoomStep, now: number = Date.now()): 
 export function welcomeFirstOverlay(room: Room, server: WebSocket, state: GameState): void {
   if (!markStep(room, "overlay")) return;
   const busy = state.players.length > 0 || state.duels.some((d) => d.status === "pending" || d.status === "active");
-  if (!busy) server.send(JSON.stringify({ type: "welcome" }));
+  if (busy) return;
+  try {
+    server.send(JSON.stringify({ type: "welcome" }));
+  } catch {} // the socket closed already; the connection goes on without the welcome
 }
 /** Forgets `step` in this room so the next connection counts as the first again (the test site's "welcome" op). */
 export function clearStep(room: Room, step: RoomStep): void {

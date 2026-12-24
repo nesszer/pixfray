@@ -45,7 +45,7 @@ const profiles = (): ArenaProfile[] => [
     username: FRAY,
     displayName: "Fray",
     registered: true,
-    avatar: "toon-robot",
+    avatar: "robot",
     color: "#c9a45c",
     defaultAbility: "strike",
     hp: 100,
@@ -136,8 +136,9 @@ export function script(): ArenaEvent[] {
   ];
 }
 
-// Big enough to read from the back of a room: about 15% of the window height per fighter size unit.
-const wantedZoom = () => (active ? Math.max(1, Math.min(4, (0.15 * innerHeight) / size)) : 1);
+// Big enough to read from the back of a room: a fighter is about a fifth of the window height.
+// At least 400 stage px stay in view across, so both fighters and their words fit a narrow source.
+const wantedZoom = () => (active ? Math.max(1, Math.min(4, (0.18 * innerHeight) / size, innerWidth / 400)) : 1);
 
 let active = false;
 let played = false;
@@ -148,9 +149,10 @@ let doneAt = 0; // when the queue and replay are empty, the stage waits KO_HOLD_
 let ticker: ReturnType<typeof setInterval> | undefined;
 let playTimer: ReturnType<typeof setTimeout> | undefined;
 
-// Called from overlay-sync's onWelcome: once per page load, and never over a paused channel.
+// Called from overlay-sync's onWelcome: once per page load, and never on a channel that is turned off. A chat that isn't connected
+// yet doesn't stop it: a streamer may add the overlay before the bot, and the server sends the welcome only once.
 export function startWelcome(acceptSnapshot: Accept) {
-  if (active || played || arena.paused) return;
+  if (active || played || arena.config.enabled === false) return;
   active = true;
   played = true;
   accept = acceptSnapshot;

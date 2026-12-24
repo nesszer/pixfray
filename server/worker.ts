@@ -65,7 +65,6 @@ import { EDGE_TTL, edgeCached, restampState } from "./edge-cache.ts";
 import { bodyJson, bodyOr, json, postJson, refuse } from "./http.ts";
 import type { Env } from "./env.ts";
 import type { Access, TwitchUser } from "./auth.ts";
-import type { ChatStatus } from "./game.ts";
 import { lootChannels } from "./loot.ts";
 export { ChannelRoom, AuthStore, BackupWorkflow };
 import type { JsonObject } from "./parse.ts";
@@ -615,8 +614,9 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
         (p) => ctx?.waitUntil?.(p),
         (channel, asked) =>
           joinChatOnSignIn(env, channel, asked, {
-            status: async (c) => (await internal(null, env, c, "/chat")).json<ChatStatus>(),
+            status: (c) => internal(null, env, c, "/chat"),
             connect: (c) => chatAction(internal, env, url, c, "connectChat"),
+            waitUntil: (p) => ctx?.waitUntil?.(p),
           }),
       );
     if (path === "/robots.txt" || path === "/sitemap.xml") return seoFile(url, path);

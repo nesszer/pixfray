@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { record } from "../server/auth.ts";
-import { forgetChannel } from "../server/channels.ts";
+import { channelState } from "../server/channels.ts";
 import { joinChatOnSignIn } from "../server/sign-in-chat.ts";
 import type { ChatStatus } from "../server/game.ts";
 import { asEnv } from "./fakes.ts";
@@ -25,14 +25,14 @@ function environment() {
   const { store, ctx, AUTH } = sqliteAuth();
   return { env: asEnv({ AUTH }), store, ctx };
 }
-function fakeChat(status: ChatStatus | (() => Promise<ChatStatus>)) {
+function fakeChat(status: ChatStatus | (() => Promise<Response>)) {
   const calls: string[] = [];
   return {
     calls,
     chat: {
       status: async (channel: string) => {
         calls.push("status " + channel);
-        return typeof status === "function" ? status() : status;
+        return typeof status === "function" ? status() : Response.json(status);
       },
       connect: async (channel: string) => {
         calls.push("connect " + channel);
@@ -70,10 +70,11 @@ test("a clicked Add the PixFray bot reconnects a deliberately disconnected chat"
   assert.deepEqual(calls, ["status quiet", "connect quiet"]);
 });
 
-test("a paused channel is left alone", async () => {
+test("a channel paused a moment ago is left alone, even while this isolate remembers it on", async () => {
   const { env } = environment();
-  await record(env, "channel:paused", { id: "77", login: "paused", pausedAt: 1 }, Date.now() + 86400000);
-  forgetChannel("paused");
+  await record(env, "channel:paused", { id: "77", login: "paused", enabledAt: 1 }, Date.now() + 86400000);
+  assert.equal(await channelState(env, "paused"), "on"); // now cached for a minute
+  await record(env, "channel:paused", { id: "77", login: "paused", enabledAt: 1, pausedAt: 1 }, Date.now() + 86400000);
   const { calls, chat } = fakeChat(chatStatus());
   assert.equal(await joinChatOnSignIn(env, "paused", true, chat), false);
   assert.deepEqual(calls, []);
@@ -97,7 +98,7 @@ test("a connect that is refused (another site holds the chat) finishes with fals
   const { env } = environment();
   const calls: string[] = [];
   const chat = {
-    status: async () => chatStatus(),
+    status: async () => Response.json(chatStatus()),
     connect: async (channel: string) => {
       calls.push("connect " + channel);
       throw new Error("chat already joined elsewhere");
@@ -111,4 +112,32 @@ test("a connect that is refused (another site holds the chat) finishes with fals
     console.warn = warn;
   }
   assert.deepEqual(calls, ["connect taken"]);
+});
+
+test("a join Twitch never answers lets sign-in go on, and finishes after the response", async () => {
+  const { env } = environment();
+  const left: Promise<unknown>[] = [];
+  let answer: (res: Response) => void = () => {};
+  const chat = {
+    status: async () => Response.json(chatStatus()),
+    connect: () => new Promise<Response>((resolve) => (answer = resolve)),
+    waitUntil: (p: Promise<unknown>) => void left.push(p),
+  };
+  assert.equal(await joinChatOnSignIn(env, "slow", true, chat, 20), false);
+  assert.equal(left.length, 1);
+  answer(new Response("{}"));
+  assert.equal(await left[0], true);
+});
+
+test("a chat status that answers an error never reconnects the chat", async () => {
+  const { env } = environment();
+  const { calls, chat } = fakeChat(async () => Response.json({ error: "room error" }, { status: 500 }));
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    assert.equal(await joinChatOnSignIn(env, "unknown", false, chat), false);
+  } finally {
+    console.warn = warn;
+  }
+  assert.deepEqual(calls, ["status unknown"]);
 });

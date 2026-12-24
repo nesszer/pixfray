@@ -22,7 +22,7 @@ import { MAX_DOLLARS } from "../server/room-shared.ts";
 import { BOT_WORDS } from "../server/replies.ts";
 import { openLootDrop } from "../server/room-bot.ts";
 import { SPRITE_LIMITS } from "../server/sprites.ts";
-import { readSteps } from "../server/setup-steps.ts";
+import { ensureSetupSchema, readSteps, welcomeFirstOverlay } from "../server/setup-steps.ts";
 
 shortWaits();
 const SECRET = "test-only-internal-secret-0123456789";
@@ -4432,6 +4432,18 @@ test("welcome: not sent while a chatter is on the stage, and the first overlay k
   r.edit((s) => (s.players = []));
   await withFakePair(() => upgradeAt(r, "192.0.2.5", true));
   assert.equal(welcomes(lastSocket(r)), 0, "the first overlay was already marked, so an empty stage later gets none");
+});
+
+test("welcome: a socket that closed while connecting doesn't break the connection", () => {
+  const ctx = fakeCtx();
+  ensureSetupSchema(ctx.storage.sql as never); // the fake covers the calls these make
+  const closed = {
+    send() {
+      throw new Error("socket closed");
+    },
+  };
+  // the room and the socket are stubs: only ctx and send are used
+  assert.doesNotThrow(() => welcomeFirstOverlay({ ctx } as never, closed as never, createInitialState("a")));
 });
 
 test("welcome: /dev-welcome is refused off the test site; on it, the next overlay gets the welcome again", async () => {

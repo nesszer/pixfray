@@ -2,7 +2,7 @@
 import test from "node:test";
 import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { handleAuth, record } from "../server/auth.ts";
+import { CHANNELS, handleAuth, record } from "../server/auth.ts";
 import { forgetChannel } from "../server/channels.ts";
 import { asEnv, must } from "./fakes.ts";
 import { ORIGIN, SECRETS, sqliteAuth } from "./worker-fakes.ts";
@@ -23,11 +23,11 @@ function environment() {
     ASSETS: { fetch: async () => new Response("page") },
   });
 }
-function twitch(t: TestContext, scopes: string[]) {
+function twitch(t: TestContext, scopes: string[], as = STREAMER) {
   return t.mock.method(globalThis, "fetch", async (url: RequestInfo | URL) => {
     const u = String(url);
     if (u.endsWith("/oauth2/token")) return Response.json({ access_token: "user-token", refresh_token: "r" });
-    if (u.endsWith("/oauth2/validate")) return Response.json({ client_id: "test-app", user_id: STREAMER.id, scopes });
+    if (u.endsWith("/oauth2/validate")) return Response.json({ client_id: "test-app", user_id: as.id, scopes });
     if (u.includes("login=nesszerra"))
       return Response.json({ data: [{ id: "1", login: "nesszerra", display_name: "nesszerra" }] });
     if (u.includes("/helix/moderation/moderators")) return Response.json({ data: [] });
@@ -35,9 +35,9 @@ function twitch(t: TestContext, scopes: string[]) {
     return Response.json({
       data: [
         {
-          id: STREAMER.id,
-          login: STREAMER.login,
-          display_name: STREAMER.displayName,
+          id: as.id,
+          login: as.login,
+          display_name: as.displayName,
           created_at: "2020-01-01T00:00:00Z",
           broadcaster_type: "",
         },
@@ -122,6 +122,23 @@ test("a sign-in on a bot site where the bot is not wanted never sends a join", a
   const env = environment();
   env.CHAT_BOT = "0";
   twitch(t, BOT_SCOPES);
+  const { joins } = await signIn(env, "signup=1", BOT_SCOPES, true);
+  assert.deepEqual(joins, []);
+});
+
+test("a sign-up link opened from another site signs in without asking chat to join", async (t) => {
+  const env = environment();
+  twitch(t, BOT_SCOPES);
+  const { joins, location } = await signIn(env, "signup=1", BOT_SCOPES, true, false);
+  assert.deepEqual(joins, []);
+  assert.equal(location.searchParams.get("bot"), "allowed");
+  assert.equal(location.searchParams.get("signed_in"), "1");
+});
+
+test("another account holding a built-in channel's login never joins that channel's chat", async (t) => {
+  const env = environment();
+  const login = must(CHANNELS.find((c) => c !== "nesszerra"));
+  twitch(t, BOT_SCOPES, { id: "999", login, displayName: login });
   const { joins } = await signIn(env, "signup=1", BOT_SCOPES, true);
   assert.deepEqual(joins, []);
 });

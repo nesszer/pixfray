@@ -99,3 +99,21 @@ test("welcome: a pending or open duel on the real stage ends the welcome at once
   );
   fresh.endWelcome();
 });
+
+test("welcome: plays before chat is connected, and stays away from a channel that is turned off", async () => {
+  const { arena } = await import("../src/served/overlay-stage.ts");
+  const early: typeof Welcome = await import(`${WELCOME_PATH}?paused=1`);
+  const sent: ArenaSnapshot[] = [];
+  arena.paused = true; // what a snapshot says while chat isn't connected
+  early.startWelcome((s) => sent.push(s));
+  early.endWelcome();
+  assert.equal(sent.length, 1);
+
+  const off: typeof Welcome = await import(`${WELCOME_PATH}?off=1`);
+  const config = arena.config;
+  arena.config = { ...config, enabled: false };
+  off.startWelcome((s) => sent.push(s));
+  arena.config = config;
+  arena.paused = false;
+  assert.equal(sent.length, 1);
+});

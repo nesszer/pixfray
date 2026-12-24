@@ -45,8 +45,8 @@ export type OAuthPending = {
   connectMods?: boolean;
   connectBot?: boolean;
   connectPoints?: boolean;
-  /** connect=bot clicked on our own page (Sec-Fetch-Site same-origin): the bot may reconnect a deliberately disconnected chat. */
-  asked?: boolean;
+  /** The sign-in was clicked on our own page (Sec-Fetch-Site same-origin); without it the bot never joins chat by itself. */
+  clicked?: boolean;
   next?: string;
 };
 /** The broadcaster token as it is sealed in broadcaster:<login>: Twitch's token answer plus the account and check. */
@@ -463,6 +463,7 @@ export async function handleAuth(
   if (path === "/auth/login") {
     let pending: OAuthPending,
       scope = "";
+    const clicked = request.headers.get("Sec-Fetch-Site") === "same-origin" ? { clicked: true } : {};
     if (url.searchParams.get("bot") === "1") {
       if (env.CHAT_BOT !== "1" || !env.BOT_LOGIN) return fail("This site has no PixFray chat bot", 403);
       pending = { bot: true, channel: site.defaultChannel, next: "/admin/" };
@@ -477,7 +478,7 @@ export async function handleAuth(
       // Sign-up from /start turns on the signed-in account's own channel. moderation:read lets its mods open the
       // admin page; on bot sites channel:bot lets the PixFray bot read and answer its chat. mods=0 asks for neither.
       const mods = url.searchParams.get("mods") !== "0";
-      pending = { signup: true, mods, next: "/admin/" };
+      pending = { signup: true, mods, ...clicked, next: "/admin/" };
       scope = mods ? (env.CHAT_BOT === "1" ? "moderation:read channel:bot" : "moderation:read") : "";
     } else {
       // No ?channel (the bare /admin/ page): sign in only; the Worker then opens the account's own channel (worker.ts ownAdmin).
@@ -495,13 +496,11 @@ export async function handleAuth(
       if (connect && channel !== site.defaultChannel)
         return fail("Chat for this channel comes through the PixFray chat bot; no Twitch connection needed", 403);
       const next = connectMods ? "/admin/" : asked;
-      const clicked = connectBot && request.headers.get("Sec-Fetch-Site") === "same-origin";
       pending = {
         ...(bare && !connect && !connectMods ? {} : { channel }),
         connect,
         ...(connectMods ? { connectMods: true } : {}),
-        ...(connectBot ? { connectBot: true } : {}),
-        ...(clicked ? { asked: true } : {}),
+        ...(connectBot ? { connectBot: true, ...clicked } : {}),
         ...(connectPoints ? { connectPoints: true } : {}),
         next,
       };
@@ -635,10 +634,16 @@ export async function handleAuth(
       return adminPage(channel, "mods=denied");
     await keepToken(channel, { scopes: validation.scopes || [] });
   }
-  // The PixFray bot joins chat on sign-up and on a clicked "Add the PixFray bot" (joinChatOnSignIn in sign-in-chat.ts decides the rest).
+  // The PixFray bot joins the broadcaster's own chat on a clicked sign-up or "Add the PixFray bot" (sign-in-chat.ts decides the rest).
   const channel = pending.channel;
-  const autoJoin = botScope && (pending.signup || (pending.connectBot && pending.asked));
-  const botJoined = Boolean(autoJoin && channel && joinChat && (await joinChat(channel, Boolean(pending.asked))));
+  const autoJoin = botScope && pending.clicked && (pending.signup || pending.connectBot);
+  const botJoined = Boolean(
+    autoJoin &&
+    channel &&
+    joinChat &&
+    (await isBroadcaster(env, user, channel)) &&
+    (await joinChat(channel, Boolean(pending.connectBot))),
+  );
   const key = randomToken(),
     gen = (await record<SessionGen | null>(env, "sessgen:" + user.id))?.gen || 0,
     now = Date.now();
