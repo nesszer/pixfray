@@ -11,8 +11,8 @@ Fighters on the overlay go their own way instead of bunching up, and the overlay
   every start. A failed load is retried after 30 s, and one that takes over a
   second shows the plain figure meanwhile.
 - `src/served/overlay-draw.ts`: everyone stands on one floor line (each had a random height of 0 to 28 px), and a
-  nameplate that would cover another moves a row lower. Names draw at 12 px (was 20) and titles at 11 px (was 14), in Tahoma, a lighter shade of the
-  chat color and a solid black outline, so they stay readable on a phone. Fighters and nameplates draw on whole pixels, so slow walks
+  nameplate that would cover another moves a row lower. Names draw at 16 px (was 20) and titles at 13 px (was 14), in Tahoma, a lighter shade of the
+  chat color and a solid black outline, so they stay readable on a phone and on a PC with chat open. Fighters and nameplates draw on whole pixels, so slow walks
   don't shimmer.
 - `tests/overlay-bench.ts`: what the overlay costs a streamer, per frame and at start.
 

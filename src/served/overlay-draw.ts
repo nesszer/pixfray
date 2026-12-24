@@ -54,13 +54,13 @@ type Box = { lo: number; hi: number; top: number; bottom: number };
 type Label = { text: string; color: string; x: number; y: number; w: number; rank: number; title: string };
 type Bubble = { text: string; x: number; top: number; w: number; until: number };
 
-const TITLE_ROW = 12,
+const TITLE_ROW = 15,
   BUBBLE_H = 25,
   IDLE_CHECK_MS = 250; // how often a stopped loop looks for anything that should start it again
-// The smallest names that stay readable on a phone (at 11 px stream compression smears the letters): Tahoma's tall
+// Big enough for a PC stream with chat open (12 px drew at about 7 there) and for a phone: Tahoma's tall
 // letters (on Windows and macOS), a light shade of the chat color (NAME_CONTRAST) and a solid black outline.
-const NAME_FONT = "bold 12px Tahoma, system-ui, sans-serif",
-  TITLE_FONT = "bold 11px Tahoma, system-ui, sans-serif",
+const NAME_FONT = "bold 16px Tahoma, system-ui, sans-serif",
+  TITLE_FONT = "bold 13px Tahoma, system-ui, sans-serif",
   NAME_CONTRAST = 13,
   SMALL_FONT = "bold 14px system-ui, sans-serif",
   ANNOUNCE_FONT = "700 24px system-ui, sans-serif";
@@ -400,7 +400,7 @@ function draw(now: number) {
       text,
       color: nameColor(p.color),
       x: p.x,
-      y: Math.round(y) + 16,
+      y: Math.round(y) + 18,
       w: p.labelWidth,
       rank: duel ? Infinity : p.lastSeen,
       title,
