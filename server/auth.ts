@@ -5,7 +5,7 @@ import { authOrigin } from "./hosts.ts";
 import { fromBase64, toBase64 } from "./http.ts";
 import { dailyHit, hit } from "./ratelimit.ts";
 import { addStep, sumSteps } from "./setup-steps.ts";
-import { confirmSignUp, holdSignUp } from "./sign-up.ts";
+import { confirmSignUp, holdSignUp, logSignUp } from "./sign-up.ts";
 import { turnstileOn, verifyTurnstile } from "./turnstile.ts";
 import type { DailyResult, HitResult } from "./ratelimit.ts";
 import type { SiteStep, StepTotals } from "./setup-steps.ts";
@@ -473,8 +473,10 @@ export async function handleAuth(
       if (
         turnstileOn(env) &&
         !(await verifyTurnstile(env, url.searchParams.get("turnstile"), request.headers.get("CF-Connecting-IP")))
-      )
+      ) {
+        logSignUp("refused", { reason: "turnstile_failed" });
         return startPage("turnstile_failed");
+      }
       // Sign-up from /start turns on the signed-in account's own channel. moderation:read lets its mods open the
       // admin page; on bot sites channel:bot lets the PixFray bot read and answer its chat. mods=0 asks for neither.
       const mods = url.searchParams.get("mods") !== "0";
@@ -526,6 +528,7 @@ export async function handleAuth(
       state: nonce,
       ...(pending.signup || url.searchParams.get("fresh") === "1" ? { force_verify: "true" } : {}),
     }).forEach(([k, v]) => target.searchParams.set(k, v));
+    if (pending.signup) logSignUp("sent_to_twitch");
     return new Response(null, {
       status: 302,
       headers: { Location: target.href, "Set-Cookie": cookie("mini_oauth", nonce, 600) },
@@ -535,14 +538,26 @@ export async function handleAuth(
   if (path !== "/auth/callback") return new Response("Not found", { status: 404 });
   const state = url.searchParams.get("state"),
     cookieState = request.headers.get("Cookie")?.match(/(?:^|;\s*)mini_oauth=([A-Za-z0-9_-]+)/)?.[1];
-  if (!state || state !== cookieState) return fail("OAuth state mismatch. Restart sign-in.", 400);
+  if (!state || state !== cookieState) {
+    // our own sealed state without its cookie: the person came back in another browser, or the cookie was dropped
+    if (state && (await openState(env, state))?.signup) logSignUp("refused", { reason: "state_mismatch" });
+    return fail("OAuth state mismatch. Restart sign-in.", 400);
+  }
   const pending = await openState(env, state);
-  if (pending?.signup && !url.searchParams.get("code"))
-    return startPage(url.searchParams.get("error") === "access_denied" ? "denied" : "failed");
+  if (pending?.signup && !url.searchParams.get("code")) {
+    const reason = url.searchParams.get("error") === "access_denied" ? "denied" : "failed";
+    logSignUp("refused", { reason });
+    return startPage(reason);
+  }
   // !: a connectMods sign-in always carries its channel (the login branch above)
   if (pending?.connectMods && !url.searchParams.get("code"))
     return adminPage(pending.channel!, pending.connectPoints ? "points=denied" : "mods=denied");
   if (!pending || !url.searchParams.get("code")) return fail("Authorization expired or denied", 400);
+  // fail(), with a sign-up's line in the logs
+  const refuse = (reason: string, error: string, status: number): Response => {
+    if (pending.signup) logSignUp("refused", { reason });
+    return fail(error, status);
+  };
   const tokenRes = await fetch("https://id.twitch.tv/oauth2/token", {
     method: "POST",
     body: new URLSearchParams({
@@ -555,7 +570,7 @@ export async function handleAuth(
     }),
   });
   const tokens = await answer(tokenRes, parseTwitchTokens);
-  if (!tokens) return fail("Twitch token exchange failed", 502);
+  if (!tokens) return refuse("token_exchange", "Twitch token exchange failed", 502);
   const headers = { "Client-Id": env.TWITCH_CLIENT_ID, Authorization: "Bearer " + tokens.access_token };
   const [identityRes, validationRes] = await Promise.all([
     fetch("https://api.twitch.tv/helix/users", { headers }),
@@ -563,10 +578,10 @@ export async function handleAuth(
   ]);
   const identities = await answer(identityRes, parseHelixUsers),
     validation = await answer(validationRes, parseTwitchValidation);
-  if (!identities || !validation) return fail("Twitch identity validation failed", 502);
+  if (!identities || !validation) return refuse("identity_check", "Twitch identity validation failed", 502);
   const identity = identities[0];
   if (!identity || validation.client_id !== env.TWITCH_CLIENT_ID || validation.user_id !== identity.id)
-    return fail("Twitch identity mismatch", 403);
+    return refuse("identity_mismatch", "Twitch identity mismatch", 403);
   const user = { id: identity.id, login: identity.login, displayName: identity.display_name };
   // Resolve the channel's current immutable ID from Twitch, never from a claimed form field.
   // A failed lookup only blocks connecting chat; viewers still sign in and the last stored owner record stays.
@@ -575,7 +590,8 @@ export async function handleAuth(
   );
   const owner = (await answer(ownerRes, parseHelixUsers))?.[0]; // an unreadable answer counts as a failed lookup
   if (owner) {
-    if (env.OWNER_TWITCH_ID && env.OWNER_TWITCH_ID !== owner.id) return fail("Owner configuration mismatch", 403);
+    if (env.OWNER_TWITCH_ID && env.OWNER_TWITCH_ID !== owner.id)
+      return refuse("owner_config", "Owner configuration mismatch", 403);
     await record(env, "owner:" + site.owner.login, { id: owner.id }, Date.now() + 90 * 86400000);
   } else if (pending.connect) return fail("Cannot resolve channel owner", 502);
   const lacking = (need: string[]) => need.filter((x) => !validation.scopes?.includes(x));

@@ -233,3 +233,94 @@ test("a channel held for approval is named as waiting", async (t) => {
   assert.deepEqual((await confirm(env, cookie)).body, { user: WRONG, known: true, waiting: true });
   assert.equal((await confirm(env, cookie, "POST", "?user=55")).body.to, "/start/?error=review");
 });
+
+/** The sign-up lines printed from now on, without their `log` field. */
+function signUpLines(t: TestContext) {
+  const printed: string[] = [];
+  t.mock.method(console, "log", (line: unknown) => void printed.push(String(line)));
+  return () =>
+    printed
+      .splice(0)
+      .filter((line) => line.startsWith('{"log":"signup"'))
+      .map((line) => {
+        assert.doesNotMatch(line, /secret-token|"55"/, "never a token or an account id");
+        const { log: _log, ...rest } = JSON.parse(line);
+        return rest;
+      });
+}
+
+test("each step of a sign-up prints one line, with the channel once Twitch has named it", async (t) => {
+  const { env } = environment();
+  twitch(t);
+  const lines = signUpLines(t),
+    channel = "nightowl";
+  const cookie = await ask(env);
+  assert.deepEqual(lines(), [{ message: "sent_to_twitch" }, { message: "asked", channel }]);
+  await confirm(env, cookie);
+  assert.deepEqual(lines(), [{ message: "shown", channel, known: false, waiting: false }]);
+  await confirm(env, cookie, "POST", "?user=56");
+  assert.deepEqual(lines(), [{ message: "other_account", channel }]);
+  await confirm(env, cookie, "POST", "?user=55");
+  assert.deepEqual(lines(), [{ message: "done", channel, new: true, bot: "not_asked" }]);
+  await confirm(env, cookie, "POST", "?user=55");
+  await confirm(env, "");
+  await confirm(env, cookie, "POST", "?cancel=1");
+  assert.deepEqual(lines(), [
+    { message: "not_waiting", on: "yes", cookie: true },
+    { message: "not_waiting", on: "page", cookie: false },
+    { message: "not_waiting", on: "cancel", cookie: true },
+  ]);
+  const again = await ask(env);
+  lines();
+  await confirm(env, again, "POST", "?cancel=1");
+  assert.deepEqual(lines(), [{ message: "cancelled" }]);
+  await confirm(env, await ask(env), "POST", "?user=55");
+  assert.deepEqual(lines().at(-1), { message: "done", channel, new: false, bot: "not_asked" });
+});
+
+test("a sign-up that stops prints why: at Twitch, on the way back, held for approval, or our own error", async (t) => {
+  const { env, store } = environment();
+  twitch(t);
+  const lines = signUpLines(t);
+  const back = async (query: string, login = "?signup=1", withCookie = true) => {
+    const to = must((await worker.fetch(new Request(ORIGIN + "/auth/login" + login), env)).headers.get("Location"));
+    const state = must(new URL(to).searchParams.get("state"));
+    lines();
+    const headers = { Cookie: withCookie ? "mini_oauth=" + state : "" };
+    await worker.fetch(new Request(ORIGIN + "/auth/callback?state=" + state + query, { headers }), env);
+    return lines();
+  };
+  const refused = (reason: string) => [{ message: "refused", reason }];
+  assert.deepEqual(await back("&error=access_denied"), refused("denied"));
+  assert.deepEqual(await back("&error=server_error"), refused("failed"));
+  assert.deepEqual(await back("&code=c", "?signup=1", false), refused("state_mismatch"));
+  assert.deepEqual(await back("&code=c", "?channel=nesszerra", false), [], "another sign-in isn't a sign-up");
+  const answer = globalThis.fetch;
+  for (const [path, reason] of [
+    ["/oauth2/token", "token_exchange"],
+    ["/oauth2/validate", "identity_check"],
+  ] as const) {
+    const broken = t.mock.method(globalThis, "fetch", async (url: RequestInfo | URL, init?: RequestInit) =>
+      String(url).endsWith(path) ? new Response("no", { status: 500 }) : answer(url, init),
+    );
+    assert.deepEqual(await back("&code=c"), refused(reason));
+    assert.deepEqual(await back("&code=c", "?channel=nesszerra"), [], "another sign-in isn't a sign-up");
+    broken.mock.restore();
+  }
+
+  const cookie = await ask(env),
+    write = store.write.bind(store);
+  store.write = (key, value, expires) => {
+    if (key.startsWith("channel:")) throw new Error("storage down");
+    return write(key, value, expires);
+  };
+  lines();
+  await confirm(env, cookie, "POST", "?user=55");
+  assert.deepEqual(lines(), [{ message: "yes_failed", channel: "nightowl" }]);
+  store.write = write;
+  const review = { reasons: ["new"], at: 1 };
+  const held = { id: "55", login: "nightowl", enabledAt: 1, pausedAt: 1, pausedBy: "owner", review };
+  await record(env, "channel:nightowl", held, Date.now() + DAY);
+  await confirm(env, cookie, "POST", "?user=55");
+  assert.deepEqual(lines(), [{ message: "refused", channel: "nightowl", reason: "review" }]);
+});

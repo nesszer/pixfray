@@ -28,11 +28,30 @@ const CONFIRM_S = 600;
 /** `at` is when Twitch answered: the question closes CONFIRM_S later, and the session it makes is as fresh as that. */
 type HeldSignUp = { tokens: TwitchTokens; identity: HelixUser; scopes: string[]; mods: boolean; at: number };
 const closesAt = (held: HeldSignUp): number => held.at + CONFIRM_S * 1000;
+/** What a sign-up line says happened; docs/LIVE_FIX.md "Follow a sign-up" says what each one means. */
+type SignUpStep =
+  | "sent_to_twitch"
+  | "refused"
+  | "asked"
+  | "shown"
+  | "not_waiting"
+  | "other_account"
+  | "cancelled"
+  | "yes_failed"
+  | "done";
+/**
+ * One line in Workers Logs per sign-up step ({log:"signup"}, read by scripts/logs.ts --source signup), so a sign-up that
+ * stops can be placed. `channel` is the login Twitch gave; never pass a token, an account id, an address or error text.
+ */
+export function logSignUp(step: SignUpStep, context: Record<string, string | boolean> = {}): void {
+  console.log(JSON.stringify({ log: "signup", message: step, ...context }));
+}
 /** Keeps a sign-up Twitch answered, sealed, and sends the person to /start to confirm the channel. */
 export async function holdSignUp(env: Env, answered: Omit<HeldSignUp, "at">): Promise<Response> {
   const token = randomToken(),
     held: HeldSignUp = { ...answered, at: Date.now() };
   await record(env, "confirm:" + (await digest(token)), await seal(env, held), closesAt(held));
+  logSignUp("asked", { channel: answered.identity.login.toLowerCase() });
   const response = backTo("/start/?confirm=1");
   response.headers.append("Set-Cookie", cookie(CONFIRM_COOKIE, token, CONFIRM_S));
   return response;
@@ -69,28 +88,42 @@ export async function confirmSignUp(
   // No answer clears the cookie: another tab may have put a newer sign-up's token in it since. The record is what counts,
   // and the cookie runs out by itself after CONFIRM_S.
   const gone = () => reply({ to: "/start/?error=expired" });
-  if (request.method === "POST" && url.searchParams.get("cancel") === "1")
+  const cancel = request.method === "POST" && url.searchParams.get("cancel") === "1";
+  // cookie: false when the browser didn't bring this sign-up's cookie back, true when its record ran out or was answered
+  const notWaiting = () =>
+    logSignUp("not_waiting", { on: request.method === "GET" ? "page" : cancel ? "cancel" : "yes", cookie: !!token });
+  if (cancel) {
+    const forgotten = Boolean(sealed && (await consume(env, recordKey)));
+    if (forgotten) logSignUp("cancelled");
+    else notWaiting();
     // forgotten: false when a yes got there first or the time ran out, so the page never claims nothing was set up
-    return sealed && (await consume(env, recordKey)) ? reply({ forgotten: true }) : reply({ forgotten: false });
-  if (!sealed) return request.method === "GET" ? reply({ user: null }) : gone();
+    return reply({ forgotten });
+  }
+  if (!sealed) {
+    notWaiting();
+    return request.method === "GET" ? reply({ user: null }) : gone();
+  }
   const held = await unseal<HeldSignUp>(env, sealed),
     { tokens, identity, scopes, mods } = held;
   const user: TwitchUser = { id: identity.id, login: identity.login, displayName: identity.display_name },
-    account = { id: user.id, login: user.login, displayName: user.displayName };
+    account = { id: user.id, login: user.login, displayName: user.displayName },
+    login = user.login.toLowerCase();
   if (request.method === "GET") {
-    const login = user.login.toLowerCase(),
-      known = await isBroadcaster(env, user, login);
-    // waiting: held for the site owner's approval, so a yes only checks on it
-    return reply({
-      user: account,
-      known,
-      waiting: known && Boolean((await record<ChannelRecord | null>(env, "channel:" + login))?.review),
-    });
+    const known = await isBroadcaster(env, user, login),
+      // waiting: held for the site owner's approval, so a yes only checks on it
+      waiting = known && Boolean((await record<ChannelRecord | null>(env, "channel:" + login))?.review);
+    logSignUp("shown", { channel: login, known, waiting });
+    return reply({ user: account, known, waiting });
   }
   // Another tab signed in as someone else since the question was drawn: a yes counts only for the name it showed.
-  if (url.searchParams.get("user") !== user.id)
+  if (url.searchParams.get("user") !== user.id) {
+    logSignUp("other_account", { channel: login });
     return Response.json({ error: "Another account signed in. Check the name again" }, { status: 409 });
-  if (!(await consume(env, recordKey))) return gone();
+  }
+  if (!(await consume(env, recordKey))) {
+    notWaiting();
+    return gone();
+  }
   try {
     const helix = async (p: string): Promise<HelixPage> => {
       const r = await fetch("https://api.twitch.tv/helix" + p, {
@@ -113,6 +146,7 @@ export async function confirmSignUp(
     } catch (e: any /* any: signUp's fail() Error carries .reason; anything else is rethrown */) {
       if (!e.reason) throw e;
       if (fresh && e.reason === "review") countStep(env, "signin", waitUntil); // saved, waiting for approval
+      logSignUp("refused", { channel: login, reason: String(e.reason) });
       return reply({ to: "/start/?error=" + encodeURIComponent(e.reason) });
     }
     if (mods && scopes.includes("moderation:read") && !(await pointsSince(env, channel, user.id, held.at)))
@@ -123,8 +157,12 @@ export async function confirmSignUp(
     const to = new URLSearchParams({ channel, signed_in: "1" });
     // bot=joined: the server joined the PixFray bot to chat just now; bot=allowed: the admin page connects it when it opens
     if (botScope) to.set("bot", joined ? "joined" : "allowed");
-    return reply({ to: "/admin/?" + to + "#chat" }, await startSession(env, user, held.at));
+    const signedIn = await startSession(env, user, held.at);
+    // new: this yes turned the channel on; false when it was on PixFray already
+    logSignUp("done", { channel, new: fresh, bot: joined ? "joined" : botScope ? "allowed" : "not_asked" });
+    return reply({ to: "/admin/?" + to + "#chat" }, signedIn);
   } catch (e) {
+    logSignUp("yes_failed", { channel: login }); // the error itself is the Worker's own `worker` line
     // our failure, not an answer: the sign-up waits again until its first deadline, so the button works once more
     if (closesAt(held) > Date.now()) await record(env, recordKey, sealed, closesAt(held)).catch(() => {});
     throw e;

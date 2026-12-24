@@ -250,6 +250,33 @@ profile when there is more than one), and prints only the log fields. `--version
 events; `--errors` reads error-level lines and exceptions instead of the debug lines.
 The routes and every counter name are in [CONTRACTS.md](CONTRACTS.md) §2.
 
+### Follow a sign-up
+
+Each step of a sign-up from `/start` is one line, only in Workers Logs (`logSignUp` in `server/sign-up.ts`). Lines
+about a named account hold its channel name, never a token, account id or IP address. `--channel` hides the lines without
+one (`sent_to_twitch`, `cancelled`, `not_waiting` and refusals before the question):
+
+```
+node scripts/logs.ts --source signup --hours 24
+```
+
+A sign-up that works reads `sent_to_twitch`, `asked`, `shown`, `done`. The last line says where another one stopped:
+
+| Line | What happened |
+|---|---|
+| `sent_to_twitch` | Left for Twitch. Nothing after it: they closed Twitch, or took over 10 minutes there |
+| `refused` | Stopped, with `reason`: `turnstile_failed`; at Twitch `denied` (pressed Cancel) or `failed`; `state_mismatch` (came back without the sign-in cookie, such as in another browser); `token_exchange`, `identity_check`, `identity_mismatch` or `owner_config` (Twitch's answer couldn't be used); after the yes `full`, `taken`, `review` or `failed` (a login PixFray can't use) |
+| `asked` | Twitch answered and the sign-up waits for "Set up PixFray on <name>?" |
+| `shown` | The page showed that question. `known`: already on PixFray. `waiting`: held for approval |
+| `not_waiting` | No sign-up to answer, `on` the `page`, a `yes` or a `cancel`. `cookie` false: over 10 minutes passed, or the browser didn't keep the cookie. True: it was already answered, or just ran out |
+| `other_account` | A yes for a name that another tab's sign-in had replaced; the page asks again |
+| `cancelled` | Pressed **Use another account** |
+| `yes_failed` | Our error while turning the channel on; the `worker` line beside it has the message |
+| `done` | Signed in, sent to Stream setup. `new`: this yes turned the channel on; false: it was on PixFray already, and stays paused if it was. `bot`: `joined`, `allowed` (not in chat from this yes) or `not_asked` |
+
+If Twitch or our own storage can't be reached, a sign-up can stop with only a `worker` error line, for `/auth/callback` or
+`/auth/confirm`.
+
 ## Backups
 
 Cloudflare keeps 30 days of every change to each channel's storage (point-in-time recovery on SQLite
