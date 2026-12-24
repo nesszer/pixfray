@@ -23,6 +23,7 @@ import { renderConfig, renderHistory } from "./admin/rules.ts";
 import { renderUsage, loadCustom, loadPets, loadSprites, mountUploads } from "./admin/characters.ts";
 import { renderChat, renderChecklist, renderCheckinTest, noteBotJoined, openSetupStep } from "./admin/stream.ts";
 import { renderBotCommands, renderPoints, renderPower } from "./admin/channel.ts";
+import { renderPicks } from "./admin/picks.ts";
 
 RENDER.all = [
   renderSummary,
@@ -34,6 +35,7 @@ RENDER.all = [
   renderUsage,
   renderChat,
   renderChecklist,
+  renderPicks,
   renderCheckinTest,
   renderBotCommands,
   renderPoints,

@@ -110,7 +110,7 @@ All in `public/dashboard.css`; use these names instead of new ones.
   `.toolbar`, `.controls`, `.config-grid`, `.config-bar` (sticky Save), `.tabs`, `.filter-buttons`, `.swatches`.
 - **PixFray pieces:** `.fighter-card`, `.showcase` (3D stage with lock-on), `.preview` (on-stream view),
   `.char-grid` > `.char-option`, `.build-bar` > `.build`, `.upgrade-list`, `.checklist`, `.setup-steps`,
-  `.obs-tile` (drag into OBS),
+  `.obs-tile` (drag into OBS), `#picks` (setup quick picks: `label.pick` in a `fieldset`, lock-on when checked),
   `.channel-list` > `.channel`, `.stage` (overlay demo), `.nameplate`.
 
 ## 9. Avoid

@@ -60,9 +60,11 @@ import type { BotMessage, ChatOutcome, JsonObject, Profile, ProfileTable } from 
 import { leaderboard, spriteHooks } from "./room-routes.ts";
 import { reviewSprite, SPRITE_LIMITS, spriteOfLogin, waitingLogins } from "./sprites.ts";
 import {
+  botMayPost,
   checkin,
-  currentStream,
+  customLoot,
   give,
+  lootLive,
   owned,
   ownsItem,
   payDuels,
@@ -76,7 +78,7 @@ import {
   LOOT_SUMMARY_GIVE_UP_MS,
   LOOT_MARKERS,
   LOOT_SUMMARY_RETRY_MS,
-  lootChannels,
+  lootRuns,
   lootClaimText,
   lootClosedText,
   lootNewAccountText,
@@ -166,6 +168,7 @@ type QuickAsk = {
 };
 /** A quick command's bot line, its log reason and the fields /dev-chat answers with. */
 type QuickAnswer = { reply: string; reason: string; extra?: JsonObject; data?: JsonObject };
+const compactOn = (room: ChannelRoom, channel: string) => room.readState(channel).config.botCompact;
 // Commands answered without the game reducer, so they work while duels are paused.
 export const QUICK_COMMANDS: {
   [action: string]: (room: ChannelRoom, ask: QuickAsk) => QuickAnswer | Promise<QuickAnswer>;
@@ -173,7 +176,7 @@ export const QUICK_COMMANDS: {
   async checkin(room, { channel, userId, who, origin, now }) {
     const checked = await checkin(room, channel, { userId }, now);
     return {
-      reply: chatCheckinText(checked, { who, origin, channel }),
+      reply: chatCheckinText(checked, { who, origin, channel, compact: compactOn(room, channel) }),
       reason: checked.reason,
       extra: checked.reason === "checked_in" ? { streak: checked.streak, points: checked.points } : {},
       data: checked,
@@ -182,7 +185,7 @@ export const QUICK_COMMANDS: {
   wallet(room, { channel, userId, who, origin }) {
     const w = wallet(room, channel, userId);
     return {
-      reply: chatWalletText(w, { who, origin, channel }),
+      reply: chatWalletText(w, { who, origin, channel, compact: compactOn(room, channel) }),
       reason: w ? "wallet" : "no_fighter",
       data: { wallet: w },
     };
@@ -197,7 +200,7 @@ export const QUICK_COMMANDS: {
     };
   },
   help: (room, { origin, channel }) => ({
-    reply: chatHelpText({ origin, channel, loot: lootChannels(room.env).includes(channel) }),
+    reply: chatHelpText({ origin, channel, loot: lootRuns(room.env, channel), compact: compactOn(room, channel) }),
     reason: "help",
   }),
   changelog: (_room, { origin }) => ({ reply: chatChangelogText({ origin }), reason: "changelog" }),
@@ -289,7 +292,7 @@ export async function botCommand(
     charac = first === "!charac" && !action && !custom,
     feedbackWord = FEEDBACK_WORDS.includes(first) && !action && !custom;
   // !loot and !drop (fixed names, like !resetpair), in the channels that run loot drops (server/loot.ts) only.
-  const lootOn = lootChannels(room.env).includes(channel),
+  const lootOn = lootRuns(room.env, channel),
     lootWord = lootOn && (first === "!loot" || LOOT_TYPOS.has(first)) && !action && !custom,
     dropWord = lootOn && first === "!drop" && !action && !custom;
   if (!action && !custom && !pairReset && !charac && !feedbackWord && !lootWord && !dropWord && !retired)
@@ -835,11 +838,11 @@ export function editBotCommands(
     ...Object.values(BOT_WORDS),
     ...Object.keys(BOT_LEGACY_WORDS),
   ]);
-  // !loot and !drop are PixFray's only in the channels that run loot drops; elsewhere a mod can save them.
-  if (lootChannels(room.env).includes(channel)) taken.add("!loot").add("!drop");
-  if (taken.has(name)) return { ok: false, reason: "command_name_taken" };
   const oldName = commandName(payload.oldName);
   const exists = sql.exec("SELECT 1 FROM bot_commands WHERE name = ?", name).toArray().length > 0;
+  // !loot and !drop are PixFray's where loot drops run, but one saved before that still wins, so it stays editable.
+  if (lootRuns(room.env, channel) && !exists) taken.add("!loot").add("!drop");
+  if (taken.has(name)) return { ok: false, reason: "command_name_taken" };
   if (exists && oldName !== name) return { ok: false, reason: "command_exists" };
   const total = sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM bot_commands").toArray()[0]!.n; // COUNT(*) always returns one row
   if (!exists && !oldName && total >= MAX_BOT_COMMANDS) return { ok: false, reason: "too_many_commands" };
@@ -1074,7 +1077,7 @@ function expiredLines(room: ChannelRoom, state: GameState, since: number): strin
   const name = (id: string) => fighterName(room, state, id);
   for (const e of state.events) {
     if (Number(e.id) <= since || room.expiredSaid.has(e.id)) continue;
-    const line = chatEventText(e, name, state.config.challengeTimeoutMs);
+    const line = chatEventText(e, name, state.config.challengeTimeoutMs, state.config.botCompact);
     if (!line) continue;
     room.expiredSaid.add(e.id);
     lines.push(line);
@@ -1163,15 +1166,6 @@ function openLootWindow(room: ChannelRoom, channel: string, now: number, fake: b
   sql.exec("DELETE FROM loot_roll");
   sql.exec("DELETE FROM loot_closed");
 }
-// Twitch's answer on whether the channel is live (currentStream keeps it a minute). A failed lookup counts as offline.
-async function lootLive(room: ChannelRoom, channel: string, now: number): Promise<boolean> {
-  try {
-    return Boolean(await currentStream(room, channel, now));
-  } catch (error) {
-    logRoomEvent(room, "warn", "twitch stream lookup failed", { channel, via: "loot", error: errorText(error, 200) });
-    return false;
-  }
-}
 
 // !loot: one roll per fighter per open window, answered with what it won. With no drop open, each viewer is told so once
 // until the next drop opens (loot_closed), whether or not they rolled in the last one. In a window, a viewer who can't
@@ -1257,7 +1251,7 @@ function lootCommand(room: ChannelRoom, channel: string, ev: Partial<ChatEvent>,
       ...(luck ? { luck } : {}),
     });
     const label = roll.outcome === "cosmetic" ? (cosmeticItem(kind, id)?.label ?? id) : "";
-    return { line: lootClaimText(username, roll, label), outcome: "" };
+    return { line: lootClaimText(username, roll, label, config.botCompact), outcome: "" };
   });
   if (said.outcome)
     logRoomEvent(room, "command", username + " loot -> " + said.outcome, {
@@ -1388,15 +1382,19 @@ export async function openLootDrop(
   clock: () => number = Date.now,
 ): Promise<string> {
   const sender = fake ? null : botSender(room);
-  if (!fake && !sender) return "unavailable";
+  if (!fake && (!sender || !(await botMayPost(room, channel)))) return "unavailable";
   if (!(await lootLive(room, channel, now))) return "offline";
+  // The bot can go off during the lookups. A saved custom !loot answers instead of the claim, so nobody could take a drop.
+  const botOn = fake || (botSender(room) && room.readState(channel).config.botEnabled !== false);
+  if (!botOn || customLoot(room)) return "unavailable";
   // Read after the live lookup: an older stamp would look stale early and let a later open take this one over.
   const stamp = clock();
   const refused = reserveLootOpen(room, channel, stamp, manual);
   if (refused) return refused;
   let why = "not_sent";
   try {
-    const { replies } = sendBotLines(room, [lootOpenText(room.readState(channel).config.lootWindowSec)], channel, 1);
+    const openConfig = room.readState(channel).config;
+    const { replies } = sendBotLines(room, [lootOpenText(openConfig.lootWindowSec, openConfig.botCompact)], channel, 1);
     if (replies.length && sender) {
       const { out, failed } = await sendAsBot(room, sender, replies[0]!); // checked non-empty above
       noteBotSent(room, channel, [out], "loot");
@@ -1450,6 +1448,7 @@ async function postResultsOnce(room: ChannelRoom, channel: string, now: number):
       ...d,
       winner: name(d.winnerId as string), // a completed duel has a winner
       loser: name(loser),
+      compact: state.config.botCompact,
       w: d.ratings[d.winnerId as string], // as above
       l: d.ratings[loser],
       wPay: d.payout?.[d.winnerId as string],

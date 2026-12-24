@@ -289,6 +289,9 @@ const ADMIN_CONFIG = {
   announce: opt(str),
   maxOnStream: opt(num),
   botEnabled: opt(bool),
+  botCompact: opt(bool),
+  lootEveryMin: opt(num),
+  reminderMin: opt(num),
   quickDuel: opt(bool),
   abilities: opt(mapOf(numMap)),
   // one opt(bool) field per overlay switch key, so misfit checks each one (src/served/switches.ts)

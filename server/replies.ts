@@ -63,12 +63,13 @@ export const noFighter = (who: string, self: boolean, origin: string, channel: s
     ? `@${who}, you have no fighter in the arena yet!${gearUp(origin, channel)}`
     : `@${who} has no fighter in the arena yet!${gearUp(origin, channel, "Send them to")}`;
 
-/** What chat lines take: who asked and whom they named, and origin and channel for links. */
+/** What chat lines take: who asked and whom they named, origin and channel for links, and compact (config.botCompact) short lines. */
 type ChatTextOptions = {
   who?: string | undefined;
   target?: string | undefined;
   origin?: string | undefined;
   channel?: string | undefined;
+  compact?: boolean | undefined;
 };
 
 // !fray: how to join, naming the bot's command words; loot names !loot (the channels that run loot drops).
@@ -76,9 +77,12 @@ export function chatHelpText({
   origin = "",
   channel = "",
   loot = false,
+  compact = false,
 }: ChatTextOptions & { loot?: boolean } = {}): string {
   const n = chatName;
   const link = siteLink(origin, channel);
+  if (compact)
+    return `Type ${n("challenge")} @name to duel, ${n("accept")} to answer. More: ${link || "the PixFray site"}`;
   const more = `${n("checkin")} ${n("wallet")} ${n("top")} ${n("changelog")} !feedback${loot ? ", and !loot when a drop appears" : ""}`;
   // The link goes last: Twitch takes punctuation right after a link into it, and the page then can't tell the channel.
   return `PixFray duels: ${n("challenge")} @name, they answer ${n("accept")}. Again? ${n("rematch")}. Also: ${more}. Gear up ${link ? "at " + link : "on the PixFray site"}`;
@@ -98,7 +102,9 @@ export function chatExpiredText({
   a = "someone",
   b = "someone",
   timeoutMs = 60000,
+  compact = false,
 }: { a?: string | undefined; b?: string | undefined; timeoutMs?: number | undefined } & ChatTextOptions = {}): string {
+  if (compact) return `@${b} didn't answer ${a} in ${secs(timeoutMs)} s.`;
   return `Challenge expired: @${b} didn't answer ${a} within ${secs(timeoutMs)} s. ${a}, try again with ${chatName("challenge")} @${b}`;
 }
 
@@ -107,7 +113,10 @@ export function chatQueueTurnText({
   a = "someone",
   b = "someone",
   timeoutMs = 60000,
+  compact = false,
 }: { a?: string | undefined; b?: string | undefined; timeoutMs?: number | undefined } & ChatTextOptions = {}): string {
+  if (compact)
+    return `@${b}, ${a}'s fight is up: ${chatName("accept")} or ${chatName("decline")} (${secs(timeoutMs)} s)`;
   return `@${b}, ${a}'s fight is up! Type ${chatName("accept")} to fight or ${chatName("decline")} to back out within ${secs(timeoutMs)} s.`;
 }
 
@@ -120,7 +129,12 @@ export function chatQueueExpiredText({
 }
 
 /** The line the bot posts by itself for a logged event, or "" for an event it doesn't say. `name` turns a user id into a name. */
-export function chatEventText(e: GameLogEvent, name: (id: string) => string, timeoutMs: number): string {
+export function chatEventText(
+  e: GameLogEvent,
+  name: (id: string) => string,
+  timeoutMs: number,
+  compact = false,
+): string {
   const text =
     e.type === "challenge_expired"
       ? chatExpiredText
@@ -130,7 +144,7 @@ export function chatEventText(e: GameLogEvent, name: (id: string) => string, tim
           ? chatQueueTurnText
           : null;
   // these three events name both fighters' ids
-  return text ? text({ a: name(e.a as string), b: name(e.b as string), timeoutMs }) : "";
+  return text ? text({ a: name(e.a as string), b: name(e.b as string), timeoutMs, compact }) : "";
 }
 
 // Why a duel moved no rank (server/game.ts beginDuel), and what it still pays (finishDuel).
@@ -141,6 +155,15 @@ const UNRATED_TEXT: { [reason: string]: string } = {
   bot: "Just for fun (PixFray bot): no Elo or dollars.",
 };
 const unratedText = (reason: string): string => (Object.hasOwn(UNRATED_TEXT, reason) && UNRATED_TEXT[reason]) || "";
+// Short form for compact lines (config.botCompact): the same reasons, without the Elo and dollars detail.
+const COMPACT_UNRATED_TEXT: { [reason: string]: string } = {
+  offline: "Unranked: stream offline.",
+  new_account: "Unranked: Twitch account under 7 days old.",
+  pair_cap: "Unranked: ranked limit for this pair reached.",
+  bot: "Unranked: PixFray bot.",
+};
+const compactUnratedText = (reason: string): string =>
+  (Object.hasOwn(COMPACT_UNRATED_TEXT, reason) && COMPACT_UNRATED_TEXT[reason]) || "Unranked.";
 const LAST_RANKED_TEXT = "Last ranked duel between them this stream.";
 
 /** One fighter's Elo change, as in duel.ratings; missing fields print as "undefined" and +0. */
@@ -194,6 +217,7 @@ export function chatResultText(
     lPay?: number | undefined;
     wHp?: number | undefined;
     wMax?: number | undefined;
+    compact?: boolean | undefined;
   } = {},
 ): string {
   const { winner = "someone", loser = "someone", w = {}, l = {}, wPay = 0, lPay = 0 } = r;
@@ -201,6 +225,10 @@ export function chatResultText(
   const pay = (dollars: number) => (dollars > 0 ? `, +$${dollars}` : "");
   // x as number: undefined < 0 is false, so a missing delta prints as +0
   const d = (x: number | undefined) => ((x as number) < 0 ? "-" : "+") + Math.abs(Number(x) || 0);
+  if (r.compact) {
+    if (r.unrated) return `${winner} beat ${loser}! ${compactUnratedText(r.unrated)}` + (wPay > 0 ? ` +$${wPay}` : "");
+    return `${winner} beat ${loser}! ${d(w.delta)} Elo${pay(wPay)}`;
+  }
   const upset =
     !r.unrated && typeof w.before === "number" && typeof l.before === "number" && l.before - w.before >= UPSET_ELO;
   const head = resultHeadline(winner, loser, r, upset);
@@ -263,12 +291,22 @@ export type CheckinReply = {
 
 export function chatCheckinText(
   r: CheckinReply | null | undefined,
-  { who = "", origin = "", channel = "" }: ChatTextOptions = {},
+  { who = "", origin = "", channel = "", compact = false }: ChatTextOptions = {},
 ): string {
   const me = short(who) || "you";
   switch (r?.reason) {
     case "checked_in": {
       const streak = r.streak || 0;
+      if (compact) {
+        const compactHead = `@${me} ${r.test ? "would check in" : "checked in"}${streak > 1 ? `, ${streak} in a row!` : "!"}`;
+        const compactGain = r.points
+          ? `+${plural(r.points, "point")}${r.freeMiss ? " (free miss used)" : ""}`
+          : r.freeMiss
+            ? "Free miss used"
+            : "";
+        const compactLine = compactGain ? `${compactHead} ${compactGain}` : compactHead;
+        return r.test ? `[Test, not saved] ${compactLine}` : compactLine;
+      }
       const head = `@${me} ${r.test ? "would check in" : "checked in"}${streak > 1 ? `, ${streak} streams in a row!` : "!"}`;
       const gain = r.points
         ? `+${plural(r.points, "point")}${r.milestone ? " with a streak bonus" : ""}${r.freeMiss ? " (free miss used)" : ""}`
@@ -297,10 +335,14 @@ export function chatCheckinText(
 // rank by dollars on the channel only with some dollars.
 export function chatWalletText(
   w: { dollars: number; style?: number; points: number; streak: number; rank?: number } | null | undefined,
-  { who = "", origin = "", channel = "" }: ChatTextOptions = {},
+  { who = "", origin = "", channel = "", compact = false }: ChatTextOptions = {},
 ): string {
   const me = short(who) || "you";
   if (!w) return noFighter(me, true, origin, channel);
+  if (compact) {
+    const compactStyle = w.style ? `, $${w.style} style` : "";
+    return `@${me}: $${w.dollars}${compactStyle}, ${plural(w.points, "point")}, ${w.streak}-stream streak`;
+  }
   const style = w.style ? `, $${w.style} style dollars` : "";
   const rank = w.dollars > 0 && w.rank ? ` (#${w.rank} richest here)` : "";
   return `@${me}: $${w.dollars} PixFray dollars${rank}${style}, ${plural(w.points, "upgrade point")}, ${w.streak}-stream streak.`;
@@ -355,6 +397,11 @@ const nameOf = (state: GameState, id: string) => {
   return p?.displayName || p?.username || "someone";
 };
 
+// The short fight line (config.botCompact): both names, no Elo, no winner hint.
+function compactFightLine(state: GameState, a: string, b: string, unrated?: string): string {
+  return `Fight on: ${nameOf(state, a)} vs ${nameOf(state, b)}!` + (unrated ? " " + compactUnratedText(unrated) : "");
+}
+
 // One short chat line for the bot to post, built from the reducer result and the state after it.
 // actorRegistered: whether the sender has a saved fighter, so a sign-in refusal can say who is missing one.
 export function chatReplyText(o: {
@@ -373,6 +420,7 @@ export function chatReplyText(o: {
   const n = chatName;
   const me = nameOf(state, actorId);
   const reason = result?.reason || "";
+  const compact = Boolean(state.config.botCompact);
   if (result?.ok) {
     if (reason === "queued" && result.queued)
       return `${nameOf(state, result.queued.a)} is in line to fight ${nameOf(state, result.queued.b)}. The challenge goes out when the arena is ready (held 2 min). ${n("decline")} leaves the line.`;
@@ -383,6 +431,7 @@ export function chatReplyText(o: {
       // No result here: chat is ahead of the stream, so the overlay shows the winner first. Challenger first,
       // never winner first, so the order gives nothing away.
       const [a, b] = duel ? [duel.a, duel.b] : [actorId, other];
+      if (compact) return compactFightLine(state, a, b, duel?.unrated);
       // A ranked duel shows both Elo from before it (the duel has settled; the new ones stay hidden until the reveal).
       const elo = (id: string) => (duel && !duel.unrated && duel.ratings?.[id] ? ` (${duel.ratings[id].before})` : "");
       return (
@@ -392,6 +441,7 @@ export function chatReplyText(o: {
     }
     if (!duel) return MISSED_TEXT; // ok but no duel = the text didn't parse as a command
     if (action === "accept" || reason === "duel_started") {
+      if (compact) return compactFightLine(state, duel.a, duel.b, duel.unrated);
       const elo = (id: string) => {
         const p = duel.unrated ? null : state.players.find((x) => x.userId === id);
         return p ? ` (${p.elo})` : "";
@@ -400,8 +450,12 @@ export function chatReplyText(o: {
     }
     if (action === "rematch") {
       const o = nameOf(state, other);
+      if (compact)
+        return `@${o}, ${me} wants a rematch: ${n("accept")} or ${n("decline")} (${secs(state.config.challengeTimeoutMs || 60000)} s)`;
       return `${me} wants a rematch with @${o}! @${o}, type ${n("rematch")} or ${n("accept")} to fight, or ${n("decline")} to back out within ${secs(state.config.challengeTimeoutMs || 60000)} s.`;
     }
+    if (action === "challenge" && compact)
+      return `@${target}, ${me} wants a fight: ${n("accept")} or ${n("decline")} (${secs(state.config.challengeTimeoutMs || 60000)} s)`;
     if (action === "challenge")
       return `${me} challenges @${target}! @${target}, type ${n("accept")} to fight or ${n("decline")} to back out within ${secs(state.config.challengeTimeoutMs || 60000)} s.`;
     if (reason === "challenge_declined") return `${me} backs out of the duel.`;

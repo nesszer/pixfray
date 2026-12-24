@@ -313,3 +313,15 @@ export function unstreaked<P extends { lossStreak?: number | undefined }>(profil
   delete copy.lossStreak;
   return copy;
 }
+
+/**
+ * For a room with no saved state: the values new channels start with, as config_history got them on the first visit, so a
+ * later change of those defaults doesn't move it.
+ */
+export function seededConfig(sql: SqlStorage) {
+  const row = sql
+    .exec<{ config: string }>("SELECT config FROM config_history ORDER BY version DESC LIMIT 1")
+    .toArray()[0];
+  const kept = safeJsonParse<{ lootEveryMin?: unknown; reminderMin?: unknown }, null>(row?.config, null);
+  return kept && { config: { lootEveryMin: kept.lootEveryMin, reminderMin: kept.reminderMin } };
+}

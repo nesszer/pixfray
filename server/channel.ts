@@ -33,6 +33,7 @@ import {
   RESULT_RETRY_MS,
   safeJsonParse,
   savedLook,
+  seededConfig,
   timingSafeEqual,
   upsertProfile,
 } from "./room-shared.ts";
@@ -52,10 +53,10 @@ import {
   processChatMessage,
   queueHeld,
 } from "./room-bot.ts";
-import { currentStream, payDuels, streamNews, syncPetBoosts } from "./room-economy.ts";
+import { botMayPost, currentStream, payDuels, streamNews, syncPetBoosts } from "./room-economy.ts";
 import { ensureSentrySchema } from "./sentry.ts";
 import { ensureFeedbackSchema } from "./feedback.ts";
-import { LOOT_LINE_GAP_MS, LOOT_SUMMARY_RETRY_MS, lootChannels } from "./loot.ts";
+import { LOOT_LINE_GAP_MS, LOOT_SUMMARY_RETRY_MS, lootRuns } from "./loot.ts";
 import type { pingLimiter } from "./discord.ts";
 
 type BotStatusRow = {
@@ -83,7 +84,7 @@ type RoomEvent = GameEvent & { actorId?: unknown; actorName?: unknown; note?: un
 type StoredDocument = { channel?: unknown; [field: string]: unknown };
 /** A stored document (or a state about to be stored) as readState hands it out for `channel`. */
 const normalizedState = (channel: string, stored: StoredDocument | GameState): GameState =>
-  normalizeGameState({ ...createInitialState(channel), ...stored, channel });
+  normalizeGameState({ ...stored, channel });
 const INTERNAL_HEADER = "X-Mini-Internal";
 const CHANNEL_HEADER = "X-Mini-Channel";
 const MAX_LIVE_SOCKETS = 200;
@@ -382,7 +383,7 @@ export class ChannelRoom extends DurableObject<Env> {
   readState(channel: string): GameState {
     const cached = this.stateCache?.state;
     if (cached && cached.channel === channel) return structuredClone(cached.value);
-    const stored = this.readStoredState(),
+    const stored = this.readStoredState() ?? seededConfig(this.ctx.storage.sql),
       value = stored ? normalizedState(channel, stored) : createInitialState(channel);
     if (this.stateCache) this.stateCache.state = { channel, value }; // readStoredState just filled it
     return structuredClone(value);
@@ -1042,11 +1043,11 @@ export class ChannelRoom extends DurableObject<Env> {
         .toArray()[0]!; // reminderDue answers 0 without the row
     sql.exec("UPDATE bot_reminder SET next_at = ? WHERE id = 1", now + state.config.reminderMin * 60000);
     try {
-      if (!(await currentStream(this, channel, now))) return;
+      if (!(await botMayPost(this, channel)) || !(await currentStream(this, channel, now))) return;
       const out = await sendChatMessage(this.env, {
         broadcasterId: row.broadcaster_id,
         senderId: row.bot_id,
-        message: chatReminderText({ origin: row.origin, channel }),
+        message: chatReminderText({ origin: row.origin, channel, compact: state.config.botCompact }),
       });
       if (out.sent) logRoomEvent(this, "command", "bot reminder sent", { channel, via: "reminder" });
       noteBotSent(this, channel, [out], "reminder");
@@ -1069,12 +1070,7 @@ export class ChannelRoom extends DurableObject<Env> {
     const due = row.closes_at ? [row.closes_at] : [];
     if (row.summary !== null) due.push(row.summary_next);
     const every = Number(state.config.lootEveryMin) || 0;
-    if (
-      !every ||
-      !lootChannels(this.env).includes(state.channel) ||
-      !this.botSource(state) ||
-      state.config.botEnabled === false
-    ) {
+    if (!every || !lootRuns(this.env, state.channel) || !this.botSource(state) || state.config.botEnabled === false) {
       if (row.next_at) sql.exec("UPDATE loot_drop SET next_at = 0 WHERE id = 1");
       return due;
     }

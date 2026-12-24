@@ -205,6 +205,41 @@
             <p class="status" id="live" role="status"></p>
             <p class="small muted" data-detail></p>
             <div class="stack" id="obs-setup">
+              <div id="picks">
+                <p class="small muted">These are ready to go. Change any now, or later in the settings.</p>
+                <div class="two">
+                  <fieldset>
+                    <legend>Character size</legend>
+                    <div class="picks">
+                      <label class="pick sz"><input type="radio" name="pick-size" value="48"><span class="fig fig-48" aria-hidden="true"></span><strong>Small</strong></label>
+                      <label class="pick sz"><input type="radio" name="pick-size" value="64" checked><span class="fig fig-64" aria-hidden="true"></span><strong>Medium</strong></label>
+                      <label class="pick sz"><input type="radio" name="pick-size" value="96"><span class="fig fig-96" aria-hidden="true"></span><strong>Large</strong></label>
+                    </div>
+                  </fieldset>
+                  <fieldset>
+                    <legend>Duel sounds</legend>
+                    <div class="picks">
+                      <label class="pick"><input type="radio" name="pick-sound" value="off" checked><strong>Off</strong><span class="muted">Silent fights</span></label>
+                      <label class="pick"><input type="radio" name="pick-sound" value="on"><strong>On</strong><span class="muted">Hits play in OBS</span></label>
+                    </div>
+                  </fieldset>
+                  <fieldset class="bot">
+                    <legend>Bot posts by itself</legend>
+                    <div class="picks">
+                      <label class="pick"><input type="radio" name="pick-loot" value="chill"><strong>Chill</strong><span class="muted">Loot every 30 min</span></label>
+                      <label class="pick"><input type="radio" name="pick-loot" value="lively" checked><strong>Lively</strong><span class="muted">Loot every 15 min, !fray reminder</span></label>
+                    </div>
+                  </fieldset>
+                  <fieldset class="bot">
+                    <legend>Bot replies</legend>
+                    <div class="picks">
+                      <label class="pick"><input type="radio" name="pick-reply" value="full" checked><strong>Detailed</strong><span class="muted">Full lines with tips</span></label>
+                      <label class="pick"><input type="radio" name="pick-reply" value="short"><strong>Compact</strong><span class="muted">Just the result</span></label>
+                    </div>
+                  </fieldset>
+                </div>
+                <p class="status" id="picks-status" role="status"></p>
+              </div>
               <div class="stack" id="obs-drag">
                 <p class="small">Drag this tile onto the preview in OBS and click Yes when OBS asks. It adds the overlay at 1920 × 1080.</p>
                 <a class="obs-tile" id="obs-tile" draggable="true" aria-describedby="copy-status"><svg class="mark" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 2h6v6H2zM12 2h6v6h-6zM7 7h6v6H7zM2 12h6v6H2zM12 12h6v6h-6z"/></svg><strong>PixFray overlay</strong><span class="small muted">Drag into OBS, or click to copy the link</span></a>
