@@ -1701,6 +1701,20 @@ try {
         // the OBS Browser Source link moved here from the viewer page
         await valueHas(page, "#obs-url", /\/overlay\.html\?channel=nesszerra&size=64&arena=1$/);
         await attrHas(page, "#demo", "href", /arena=1&demo=1$/);
+        // the tile carries the same link plus the name and size OBS reads on drop; a click copies and never leaves the page
+        await attrHas(
+          page,
+          "#obs-tile",
+          "href",
+          /size=64&arena=1&layer-name=PixFray\+overlay&layer-width=1920&layer-height=1080$/,
+        );
+        if (await page.evaluate(() => matchMedia("(hover: hover) and (pointer: fine)").matches)) {
+          await attrHas(page, "#obs-tile", "draggable", /^true$/);
+          const before = page.url();
+          await page.click("#obs-tile");
+          await waitText(page, "#copy-status", /copied|copy it with/i);
+          assert.equal(page.url(), before, "a click on the tile stays on the page");
+        } else await hidden(page, "#obs-tile", "no drag tile on touch screens");
         await visibleIs(page, "#owner-chat", role === "owner");
         // the server refuses a mod's removePlayer (broadcaster or owner only), so a mod gets no Remove button on the
         // players or ranks rows; the owner does
@@ -1870,7 +1884,7 @@ try {
         await posted(revert, { action: "rollbackConfig", payload: { version: 2 } });
         await page.click("#tab-chat");
         // Duel announcements save to the channel config (live overlays follow it); the link stays the same.
-        await page.click("#obs-setup details > summary"); // overlay options start folded
+        await page.click("#obs-setup details:not(#obs-manual) > summary"); // overlay options start folded
         await valueIs(page, "#announce", "off");
         await page.selectOption("#announce", "top");
         await waitText(page, "#announce-status", /within seconds/);

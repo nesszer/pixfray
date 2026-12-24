@@ -220,11 +220,11 @@ export function renderChecklist() {
   $("#check-title").textContent = done === required.length ? "Stream setup is done" : progress;
   const next = required.find((s) => !s.done),
     pointer = $("#setup-next");
-  // one primary button: the bot step's while it's the next step, otherwise Copy link
+  // one primary button: the bot step's while it's the next step, otherwise Copy link where the drag tile can't show
   const stepAction = $<HTMLElement | null>("#bot-actions [data-step-action]"),
     botNext = !!stepAction && next?.id === "check-bot";
   stepAction?.classList.toggle("btn-primary", botNext);
-  $("#copy").classList.toggle("btn-primary", !botNext);
+  $("#copy").classList.toggle("btn-primary", !botNext && !matchMedia("(hover: hover) and (pointer: fine)").matches);
   pointer.hidden = !next;
   if (next)
     pointer.replaceChildren(
