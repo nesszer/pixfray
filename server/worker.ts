@@ -32,15 +32,7 @@ import {
   MAX_POINT_REWARDS,
 } from "./points.ts";
 import type { PointReward } from "./points.ts";
-import {
-  EVENTSUB_PATH,
-  BOT_LOGIN_URL,
-  handleEventsub,
-  connectChat,
-  disconnectChat,
-  sendChatMessages,
-  twitchUserId,
-} from "./eventsub.ts";
+import { EVENTSUB_PATH, handleEventsub, sendChatMessages } from "./eventsub.ts";
 import {
   channelState,
   isOn,
@@ -67,8 +59,10 @@ import type { SentryCommand } from "./eventsub.ts";
 import { secure, PAGE_CSP, START_CSP, API_CSP } from "./security.ts";
 import { writeLimit } from "./ratelimit.ts";
 import { countStep, opensStart } from "./setup-steps.ts";
+import { joinChatOnSignIn } from "./sign-in-chat.ts";
+import { chatAction } from "./chat-source.ts";
 import { EDGE_TTL, edgeCached, restampState } from "./edge-cache.ts";
-import { bodyJson, bodyOr, httpError, json, postJson, refuse } from "./http.ts";
+import { bodyJson, bodyOr, json, postJson, refuse } from "./http.ts";
 import type { Env } from "./env.ts";
 import type { Access, TwitchUser } from "./auth.ts";
 import type { ChatStatus } from "./game.ts";
@@ -203,37 +197,6 @@ async function pointsAction(
   return r;
 }
 
-// Chat source lifecycle (owner or mod via /api/admin, owner via /api/dev). The room only records the outcome.
-async function chatAction(
-  env: Env,
-  url: URL,
-  channel: string,
-  action: string,
-  { takeover = false }: { takeover?: boolean } = {},
-): Promise<Response> {
-  const room = (path: string, body?: JsonObject) => internal(null, env, channel, path, body);
-  const current = await (await room("/chat")).json<ChatStatus>();
-  if (action === "disconnectChat") {
-    await disconnectChat(env, { subscriptionId: current.subscriptionId, url });
-    return room("/chat", { action: "disconnected", reason: "disconnected" });
-  }
-  const origin = env.PUBLIC_ORIGIN || url.origin;
-  // CHAT_BOT (test site): chat is read and answered by the PixFray bot account (bot:twitch, signed in at /auth/login?bot=1).
-  if (env.CHAT_BOT === "1") {
-    const bot = await record<{ id?: string } | null>(env, "bot:twitch");
-    if (!bot?.id)
-      throw httpError(`Sign in the PixFray bot account first at ${BOT_LOGIN_URL}`, 409, { reconnect: BOT_LOGIN_URL });
-    const broadcasterId =
-      (channel === site.defaultChannel && env.OWNER_TWITCH_ID) || (await twitchUserId(env, channel));
-    if (!broadcasterId) throw httpError(`Twitch has no channel named ${channel}`, 404);
-    const sub = await connectChat(env, { broadcasterId, userId: bot.id, channel, origin, url, takeover });
-    return room("/chat", { action: "connected", ...sub });
-  }
-  const broadcasterId =
-    env.OWNER_TWITCH_ID || (await record<{ id?: string } | null>(env, "owner:" + channel))?.id || "";
-  const sub = await connectChat(env, { broadcasterId, origin, url, takeover });
-  return room("/chat", { action: "connected", ...sub });
-}
 // Pages pass through the Worker (run_worker_first), and public/_headers doesn't reach responses a Worker returns,
 // so the page headers are set here: no framing by other sites (clickjacking), and the staging and test sites stay out of search.
 // The home page (/) is the intro; with ?channel= it is that channel's fighter page. /play/ is the channel picker (the
@@ -415,7 +378,7 @@ async function feedbackRoute(
 // room repeats the DEV_TOOLS_TOKEN check.
 async function devtoolsRoute(request: Request, env: Env, path: string, dev: boolean): Promise<Response> {
   // both groups are required in the pattern, so a match has them
-  const m = /^\/api\/devtools\/([a-z0-9_]{1,25})\/(profile|chat|live|shop|style|sprite|export)$/.exec(path) as
+  const m = /^\/api\/devtools\/([a-z0-9_]{1,25})\/(profile|chat|live|welcome|shop|style|sprite|export)$/.exec(path) as
     | (RegExpExecArray & [string, string, string])
     | null;
   if (!dev || !m) return json({ error: "Not found" }, 404);
@@ -443,6 +406,8 @@ async function devtoolsRoute(request: Request, env: Env, path: string, dev: bool
     if (!live.ok) return json({ error: live.error }, 400);
     return room("/dev-live", { live: live.value.live, streamId: live.value.streamId.slice(0, 40) });
   }
+  // Forgets the test site's first overlay, so the next one to connect gets the welcome fight again.
+  if (action === "welcome") return room("/dev-welcome", {});
   const account = parseDevAccount(data);
   if (!account.ok) return json({ error: account.error }, 400);
   const userId = account.value.userId,
@@ -643,7 +608,17 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
       return json({ error: "Invalid dev token" }, 401);
     if (mutating && !dev && request.headers.get("Origin") !== url.origin)
       return json({ error: "Same-origin request required" }, 403);
-    if (path.startsWith("/auth/")) return await handleAuth(request, env, (p) => ctx?.waitUntil?.(p));
+    if (path.startsWith("/auth/"))
+      return await handleAuth(
+        request,
+        env,
+        (p) => ctx?.waitUntil?.(p),
+        (channel, asked) =>
+          joinChatOnSignIn(env, channel, asked, {
+            status: async (c) => (await internal(null, env, c, "/chat")).json<ChatStatus>(),
+            connect: (c) => chatAction(internal, env, url, c, "connectChat"),
+          }),
+      );
     if (path === "/robots.txt" || path === "/sitemap.xml") return seoFile(url, path);
     if (!path.startsWith("/api/")) return channelPageRedirect(env, url) || (await page(request, env, url, ctx));
     // Public health check: up or not, plus the build's app version and commit (public: the version is on /changelog/,
@@ -680,7 +655,7 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
         path,
         bodyJson,
         roomFetch: rooms,
-        chatAction: (channel, action, opts) => chatAction(env, url, channel, action, opts),
+        chatAction: (channel, action, opts) => chatAction(internal, env, url, channel, action, opts),
         waitUntil: (p) => ctx?.waitUntil?.(p),
       });
     const match = CHANNEL_ROUTE.exec(path);
@@ -990,7 +965,7 @@ async function adminAction(
   if (action === "connectChat" && env.CHAT_BOT !== "1" && channel !== site.defaultChannel)
     return json({ error: "This channel needs the PixFray chat bot for chat." }, 400);
   if (action === "connectChat" || action === "disconnectChat")
-    return chatAction(env, url, channel, action, { takeover });
+    return chatAction(internal, env, url, channel, action, { takeover });
   return internal(
     request,
     env,

@@ -30,37 +30,13 @@ stream on. PixFray turns on for that channel only; nobody can turn it on for som
 After sign-in you land on the Stream setup tab of your mod controls. Later, opening `/admin/` while
 signed in takes you straight to your channel, and signing in or out keeps you on the same page.
 
-## 2. Add the overlay to OBS
-
-Under "Add the overlay to OBS", drag the **PixFray overlay** tile onto the OBS preview and click Yes when OBS
-asks. OBS adds a Browser Source named PixFray overlay at 1920 × 1080. The link in the tile carries `layer-name`, `layer-width` and `layer-height`, which OBS
-reads and takes off the URL.
-
-To add it by hand, or from a phone or tablet (no tile there), click **Copy link**. In OBS add a Browser Source, paste
-the whole link and set 1920 × 1080 at 30 FPS. Turn off "Shutdown source when not visible".
-
-The step **Add the overlay to OBS** turns to Done within 10 seconds of the source loading.
-
-Below the link, **Overlay switches** turn overlay features on or off for your channel, so the link stays short.
-**Chat bubbles over fighters** shows each chat message and win taunt above the chatter's fighter, **Hit effects**
-draws the glow, sparks, shake and knockout push-in on a landed blow, and **Duel sounds** plays the short synthesized
-blips (off until you or the link turns it on). Flip a switch and open overlays change within seconds, with no new
-link (a hand-made link without `arena=1` doesn't follow them). Your mods can flip the same switches on the Rules tab.
-
-A link that already names one of these wins over the switch, because the page can't see the links you pasted: an
-older link with `bubbles=0` or `fx=off` keeps that feature hidden whatever the switch says, and one with `sound=1`
-keeps playing sounds after you turn **Duel sounds** off. Copy the link again to drop the old one.
-
-A chatter who hasn't chosen a character walks on as a random one that nobody on stage is wearing and that isn't
-a recolour of one on stage (the pick repeats only when every character family is taken). Characters viewers
-chose on the fighter page or with `!avatar` are never changed.
-
-## 3. Add the PixFray bot to your chat
+## 2. Add the PixFray bot to your chat
 
 If you allowed the bot when you signed up, or when you click **Add the PixFray bot** and approve on
-Twitch, the page comes back with **Connect chat** highlighted and a status line saying the bot is
-allowed. Press **Connect chat** to connect it. Nothing connects until you press it, and this step
-turns Done once chat is connected.
+Twitch, PixFray joins your chat as soon as you sign in, and this step is Done with the note **It joined when
+you signed in.** If that join fails, the page comes back with **Connect chat** highlighted and a status line
+saying the bot is allowed. Press **Connect chat** to connect it. Nothing connects until you press it, and this
+step turns Done once chat is connected.
 
 - Type `/mod pixfray` in your chat. Twitch lets a bot that isn't a moderator answer only about one
   command a second.
@@ -79,10 +55,46 @@ Viewers' `!feedback <text>` messages are saved with their Twitch login and sent 
 A moderator, or the site owner looking at your channel, sees **Connect chat** instead. It works
 once you allowed the bot or made it a moderator.
 
+## 3. Add the overlay to OBS
+
+Under "Add the overlay to OBS", drag the **PixFray overlay** tile onto the OBS preview and click Yes when OBS
+asks. OBS adds a Browser Source named PixFray overlay at 1920 × 1080. The link in the tile carries `layer-name`, `layer-width` and `layer-height`, which OBS
+reads and takes off the URL.
+
+To add it by hand, or from a phone or tablet (no tile there), click **Copy link**. In OBS add a Browser Source, paste
+the whole link and set 1920 × 1080 at 30 FPS. Turn off "Shutdown source when not visible".
+
+The step **Add the overlay to OBS** turns to Done within 10 seconds of the source loading.
+
+While the step is open and no overlay is connected, it says **Waiting for OBS**. When OBS connects, the step
+says **It's working, look at OBS** if the source has just loaded, or **OBS is connected.** otherwise, and the
+tile hides for 20 seconds before the step folds to one line. Once the overlay is connected, a short welcome
+fight plays on the stream, once per channel on its first overlay, with two made-up fighters named Pix and Fray. It is never sent
+to viewers and ends as soon as a real fight or chatter starts.
+
+If two overlays connect at once, the step shows **Check** and says how many are connected. Two is usually a
+PixFray source added twice: delete the extra one under Sources in OBS. If you stream from two PCs, two is fine.
+Three or more means PixFray was added more than once.
+
+Below the link, **Overlay switches** turn overlay features on or off for your channel, so the link stays short.
+**Chat bubbles over fighters** shows each chat message and win taunt above the chatter's fighter, **Hit effects**
+draws the glow, sparks, shake and knockout push-in on a landed blow, and **Duel sounds** plays the short synthesized
+blips (off until you or the link turns it on). Flip a switch and open overlays change within seconds, with no new
+link (a hand-made link without `arena=1` doesn't follow them). Your mods can flip the same switches on the Rules tab.
+
+A link that already names one of these wins over the switch, because the page can't see the links you pasted: an
+older link with `bubbles=0` or `fx=off` keeps that feature hidden whatever the switch says, and one with `sound=1`
+keeps playing sounds after you turn **Duel sounds** off. Copy the link again to drop the old one.
+
+A chatter who hasn't chosen a character walks on as a random one that nobody on stage is wearing and that isn't
+a recolour of one on stage (the pick repeats only when every character family is taken). Characters viewers
+chose on the fighter page or with `!avatar` are never changed.
+
 ## 4. Let your moderators help (optional)
 
 **Let your moderators help** is Done when the moderator-list permission is stored. If you skipped
-it, click **Connect mod access** and approve the permission while signed in to Twitch as yourself.
+it, click **Connect mod access** and approve the permission while signed in to Twitch as yourself. This step
+is never folded: it always shows its text and button, so your moderators' status stays in view.
 
 Moderators can edit chat commands, use Clear arena, change the balance and review viewer sprites.
 The Rules tab's Check-ins group has **Highest stat level that counts** (16 by default): fighters' upgrade levels above it

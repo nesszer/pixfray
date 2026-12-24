@@ -45,6 +45,8 @@ export type OAuthPending = {
   connectMods?: boolean;
   connectBot?: boolean;
   connectPoints?: boolean;
+  /** connect=bot clicked on our own page (Sec-Fetch-Site same-origin): the bot may reconnect a deliberately disconnected chat. */
+  asked?: boolean;
   next?: string;
 };
 /** The broadcaster token as it is sealed in broadcaster:<login>: Twitch's token answer plus the account and check. */
@@ -433,6 +435,7 @@ export async function handleAuth(
   request: Request,
   env: Env,
   waitUntil?: (p: Promise<unknown>) => void,
+  joinChat?: (channel: string, asked: boolean) => Promise<boolean>,
 ): Promise<Response> {
   const url = new URL(request.url),
     path = url.pathname;
@@ -492,11 +495,13 @@ export async function handleAuth(
       if (connect && channel !== site.defaultChannel)
         return fail("Chat for this channel comes through the PixFray chat bot; no Twitch connection needed", 403);
       const next = connectMods ? "/admin/" : asked;
+      const clicked = connectBot && request.headers.get("Sec-Fetch-Site") === "same-origin";
       pending = {
         ...(bare && !connect && !connectMods ? {} : { channel }),
         connect,
         ...(connectMods ? { connectMods: true } : {}),
         ...(connectBot ? { connectBot: true } : {}),
+        ...(clicked ? { asked: true } : {}),
         ...(connectPoints ? { connectPoints: true } : {}),
         next,
       };
@@ -630,6 +635,10 @@ export async function handleAuth(
       return adminPage(channel, "mods=denied");
     await keepToken(channel, { scopes: validation.scopes || [] });
   }
+  // The PixFray bot joins chat on sign-up and on a clicked "Add the PixFray bot" (joinChatOnSignIn in sign-in-chat.ts decides the rest).
+  const channel = pending.channel;
+  const autoJoin = botScope && (pending.signup || (pending.connectBot && pending.asked));
+  const botJoined = Boolean(autoJoin && channel && joinChat && (await joinChat(channel, Boolean(pending.asked))));
   const key = randomToken(),
     gen = (await record<SessionGen | null>(env, "sessgen:" + user.id))?.gen || 0,
     now = Date.now();
@@ -641,8 +650,9 @@ export async function handleAuth(
   if (pending.channel && ["/", "/admin/"].includes(to.pathname) && !to.searchParams.get("channel"))
     to.searchParams.set("channel", pending.channel);
   to.searchParams.set("signed_in", "1");
-  // bot=allowed: the admin page connects chat through the PixFray bot as soon as it opens
-  if (pending.connectBot || (pending.signup && botScope)) to.searchParams.set("bot", "allowed");
+  // bot=joined: the server joined the PixFray bot to chat just now; bot=allowed: the admin page connects it when it opens
+  if (botJoined) to.searchParams.set("bot", "joined");
+  else if (pending.connectBot || (pending.signup && botScope)) to.searchParams.set("bot", "allowed");
   else if (pending.connectPoints) to.searchParams.set("points", "connected");
   else if (pending.connectMods) to.searchParams.set("mods", "connected");
   if (pending.bot) to.searchParams.set("bot", "connected");

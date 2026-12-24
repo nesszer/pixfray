@@ -11,6 +11,8 @@ const params = new URLSearchParams(location.search);
 export const demo = params.get("demo") === "1";
 export const arenaEnabled = params.get("arena") === "1";
 export const arenaDemo = arenaEnabled && demo;
+// overlay.html?preview=1 (the link the setup page's "Open live overlay" opens): a browser tab that connects as a viewer, not OBS.
+export const preview = params.get("preview") === "1";
 export const debug = params.get("debug") === "1";
 export const size = Math.max(24, Math.min(96, Number(params.get("size")) || 60));
 /** The link's value for each overlay switch (switches.ts), e.g. bubbles=0; null when the link doesn't say. */
@@ -121,15 +123,21 @@ export type Meet = { x: number; gap: number; aLeft: boolean; speed?: number; wal
 
 export let width = 1;
 export let height = 1;
+// Stage units per screen pixel: 2 draws the stage twice as large, which the welcome duel uses to zoom in.
+export let zoom = 1;
+export function setZoom(next: number) {
+  zoom = next;
+  resize();
+}
 export function resize() {
-  width = Math.max(1, innerWidth);
-  height = Math.max(1, innerHeight);
+  width = Math.max(1, innerWidth / zoom);
+  height = Math.max(1, innerHeight / zoom);
   const ratio = Math.min(devicePixelRatio || 1, 2);
-  ctx.canvas.width = Math.round(width * ratio);
-  ctx.canvas.height = Math.round(height * ratio);
-  ctx.canvas.style.width = `${width}px`;
-  ctx.canvas.style.height = `${height}px`;
-  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ctx.canvas.width = Math.round(Math.max(1, innerWidth) * ratio);
+  ctx.canvas.height = Math.round(Math.max(1, innerHeight) * ratio);
+  ctx.canvas.style.width = `${Math.max(1, innerWidth)}px`;
+  ctx.canvas.style.height = `${Math.max(1, innerHeight)}px`;
+  ctx.setTransform(ratio * zoom, 0, 0, ratio * zoom, 0, 0);
   ctx.imageSmoothingEnabled = false;
   for (const p of players.values()) p.x = Math.max(size / 2, Math.min(width - size / 2, p.x));
   trimToCap(); // a narrower window holds fewer fighters

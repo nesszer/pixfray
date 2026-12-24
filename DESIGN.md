@@ -122,7 +122,7 @@ Each of these came back in a review round. Check for them by name.
 3. **Gold fill selection:** a filled gold box instead of the lock-on corners.
 4. **New color or size:** a hex value, font size, radius or spacing outside the tokens.
 5. **Live backdrop:** a full-page live WebGL scene on a page other than `/`.
-6. **Dimmed steps:** marking the active step by fading the others; mark it with the gold rule instead.
+6. **Dimmed steps:** marking the active step by fading the others; the active step is the open one, and the rest fold to one line at full contrast.
 7. **Fake controls:** a picture of controls (the locked mod-page preview) drawn so it looks clickable.
 8. **Hidden row:** chips or tabs cut off at the edge with no sign they scroll.
 9. **Covered content:** a sticky or fixed bar sitting over fields, the footer or the last row.

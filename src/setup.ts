@@ -8,7 +8,7 @@ function update() {
   const name = tile.querySelector("strong")?.textContent || "Overlay"; // the source is named as the tile
   const links = overlayLinks(location.origin, CHANNEL, size.value, name);
   $<HTMLInputElement>("#obs-url").value = links.overlay;
-  $<HTMLAnchorElement>("#preview-link").href = links.overlay;
+  $<HTMLAnchorElement>("#preview-link").href = links.preview;
   tile.href = links.drop;
   $<HTMLAnchorElement>("#demo").href = links.demo;
   $<HTMLOutputElement>("#size-label").value = size.value + "px";

@@ -4406,3 +4406,53 @@ test("live snapshots: a new socket gets one at once; a push sent after a waiting
   t.mock.timers.tick(LIVE_FLUSH_MS);
   assert.equal(live.sent.length, 2, "and only once");
 });
+
+/** How many welcome messages a socket was sent; the snapshot is a separate message. */
+const welcomes = (s: FakeSocketLike) => (s as FakeSocket).sent.filter((m) => (m as Loose).type === "welcome").length;
+/** The server side of the socket the last connection opened. */
+const lastSocket = (r: TestRoom) => must(r.ctx.sockets.at(-1));
+
+test("welcome: a channel's first overlay gets one welcome; viewers and later overlays do not", async () => {
+  const r = room();
+  await withFakePair(() => upgradeAt(r, "192.0.2.1", false));
+  assert.equal(welcomes(lastSocket(r)), 0, "a viewer gets no welcome");
+  await withFakePair(() => upgradeAt(r, "192.0.2.2", true));
+  assert.equal(welcomes(lastSocket(r)), 1, "the first overlay gets the welcome, after the viewer did not take it");
+  await withFakePair(() => upgradeAt(r, "192.0.2.3", true));
+  assert.equal(welcomes(lastSocket(r)), 0, "a second overlay does not");
+});
+
+test("welcome: not sent while a chatter is on the stage, and the first overlay keeps its mark", async () => {
+  const r = room(DEV);
+  await r.devChat("u1", "alice", "hi");
+  assert.ok(r.state().players.length > 0, "a chatter is on the stage");
+  await withFakePair(() => upgradeAt(r, "192.0.2.4", true));
+  assert.equal(welcomes(lastSocket(r)), 0);
+  r.rested();
+  r.edit((s) => (s.players = []));
+  await withFakePair(() => upgradeAt(r, "192.0.2.5", true));
+  assert.equal(welcomes(lastSocket(r)), 0, "the first overlay was already marked, so an empty stage later gets none");
+});
+
+test("welcome: /dev-welcome is refused off the test site; on it, the next overlay gets the welcome again", async () => {
+  const production = room();
+  assert.equal((await production.post("/dev-welcome", {})).status, 404);
+  await withFakePair(() => upgradeAt(production, "192.0.2.6", true));
+  assert.equal(welcomes(lastSocket(production)), 1);
+  await withFakePair(() => upgradeAt(production, "192.0.2.7", true));
+  assert.equal(welcomes(lastSocket(production)), 0);
+
+  const r = room(DEV);
+  await withFakePair(() => upgradeAt(r, "192.0.2.8", true));
+  assert.equal(welcomes(lastSocket(r)), 1);
+  assert.equal((await r.post("/dev-welcome", {})).status, 200);
+  await withFakePair(() => upgradeAt(r, "192.0.2.9", true));
+  assert.equal(welcomes(lastSocket(r)), 1, "the next overlay plays the welcome again");
+});
+
+test("the owner's setup progress reports when the first overlay connected", async () => {
+  const r = room();
+  assert.equal((await r.call("/dev/progress")).body.firstOverlayAt, 0);
+  await withFakePair(() => upgradeAt(r, "192.0.2.10", true));
+  assert.ok((await r.call("/dev/progress")).body.firstOverlayAt > 0);
+});

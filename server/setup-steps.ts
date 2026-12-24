@@ -4,6 +4,7 @@
 // duel finished. The channels themselves come from the registry (server/channels.ts).
 import { authStub } from "./auth.ts";
 import type { Env } from "./env.ts";
+import type { GameState } from "./model.ts";
 
 /** The steps that happen before a channel exists, counted for the whole site. */
 export const SITE_STEPS = ["start", "signin"] as const;
@@ -83,14 +84,30 @@ const marked = new WeakMap<DurableObjectState, Set<RoomStep>>();
 export function ensureSetupSchema(sql: SqlStorage): void {
   sql.exec("CREATE TABLE IF NOT EXISTS setup_steps (step TEXT PRIMARY KEY, at INTEGER NOT NULL)");
 }
-/** Keeps the first time this room reached `step`; at most one write per step and wake. Never throws. */
-export function markStep(room: Room, step: RoomStep, now: number = Date.now()): void {
+/** Keeps the first time this room reached `step`; at most one write per step and wake. True only when this call kept it. Never throws. */
+export function markStep(room: Room, step: RoomStep, now: number = Date.now()): boolean {
   try {
     const seen = marked.get(room.ctx) || new Set<RoomStep>();
-    if (seen.has(step)) return;
-    room.ctx.storage.sql.exec("INSERT OR IGNORE INTO setup_steps (step, at) VALUES (?, ?)", step, now);
+    if (seen.has(step)) return false;
+    const wrote =
+      room.ctx.storage.sql.exec("INSERT OR IGNORE INTO setup_steps (step, at) VALUES (?, ?)", step, now).rowsWritten >
+      0;
     marked.set(room.ctx, seen.add(step));
-  } catch {}
+    return wrote;
+  } catch {
+    return false;
+  }
+}
+/** Counts a channel's first overlay, and when the stage is empty sends that overlay the welcome fight (src/served/overlay-welcome.ts). */
+export function welcomeFirstOverlay(room: Room, server: WebSocket, state: GameState): void {
+  if (!markStep(room, "overlay")) return;
+  const busy = state.players.length > 0 || state.duels.some((d) => d.status === "pending" || d.status === "active");
+  if (!busy) server.send(JSON.stringify({ type: "welcome" }));
+}
+/** Forgets `step` in this room so the next connection counts as the first again (the test site's "welcome" op). */
+export function clearStep(room: Room, step: RoomStep): void {
+  marked.get(room.ctx)?.delete(step);
+  room.ctx.storage.sql.exec("DELETE FROM setup_steps WHERE step = ?", step);
 }
 /** When this room's first overlay connected and its first duel finished (ms), 0 for not yet. */
 export function readSteps(room: Room): { firstOverlayAt: number; firstDuelAt: number } {
