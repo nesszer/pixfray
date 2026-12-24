@@ -1,8 +1,8 @@
 // Shared doubles for the Worker tests: the bindings every test sets, AuthStore in memory or on real SQLite, room
 // namespaces, a signed-in session, and requests shaped like the browser's.
 import worker from "../server/worker.ts";
-import { AuthStore, BUILTIN_IDS, digest, forgetAuthCaches, liveSession, record } from "../server/auth.ts";
-import type { AuthRpc, WriteResult } from "../server/auth.ts";
+import { AuthStore, BUILTIN_IDS, OWNER_KEY, digest, forgetAuthCaches, liveSession, record } from "../server/auth.ts";
+import type { AuthRpc, Session, WriteResult } from "../server/auth.ts";
 import { forgetChannel } from "../server/channels.ts";
 import { forgetAppToken } from "../server/eventsub.ts";
 import { ChannelRoom } from "../server/channel.ts";
@@ -44,6 +44,16 @@ export function rpcOverFetch(fetch: (url: string, init: StubInit) => Promise<Res
     ask(path, key, { method: "POST", body: JSON.stringify(body) });
   return {
     read: (key) => ask("/entry", key, { method: "GET" }),
+    // RPC only: the same records as the HTTP read above, in one answer (AuthStore.readSignedIn)
+    async readSignedIn(key, channel) {
+      // as: the session record as AuthStore answers it
+      const s = (await ask("/entry", key, { method: "GET" })) as Session | null;
+      const keys = [OWNER_KEY, "channel:" + channel];
+      if (s?.user?.id) keys.push("mod:" + channel + ":" + s.user.id);
+      const out: Record<string, unknown> = { [key]: s };
+      for (const k of keys) out[k] = await ask("/entry", k, { method: "GET" });
+      return out;
+    },
     async write(key, value, expires): Promise<WriteResult> {
       const r = await fetch("https://auth/entry?key=" + encodeURIComponent(key), {
         method: "POST",
@@ -176,6 +186,7 @@ export function sqliteAuth() {
     const log = (method: string, key: string) => calls.push(name + " " + method + " " + key);
     return {
       read: (key) => (log("read", key), rpc.read(key)),
+      readSignedIn: (key, channel) => (log("readSignedIn", key), rpc.readSignedIn(key, channel)),
       write: (key, value, expires) => (log("write", key), rpc.write(key, value, expires)),
       remove: (key) => (log("remove", key), rpc.remove(key)),
       take: (key) => (log("take", key), rpc.take(key)),

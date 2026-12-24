@@ -7,6 +7,8 @@ import { httpError } from "./http.ts";
 import { parseChannelRows } from "./parse.ts";
 import type { TwitchUser, HelixUser } from "./auth.ts";
 import type { Env } from "./env.ts";
+import { storeReads } from "./request-auth.ts";
+import type { Reads } from "./request-auth.ts";
 
 /** Who turned a channel off. */
 export type PausedBy = "owner" | "broadcaster";
@@ -45,13 +47,13 @@ export function forgetChannel(channel?: string): void {
   verifiedAt = 0;
 }
 
-export async function channelState(env: Env, channel: string): Promise<ChannelState> {
+export async function channelState(env: Env, channel: string, read: Reads = storeReads(env)): Promise<ChannelState> {
   if (CHANNELS.includes(channel)) return "builtin";
   if (!LOGIN.test(channel || "")) return null;
   const hit = cache.get(channel),
     now = Date.now();
   if (hit && now - hit.at < (hit.state ? HIT_MS : MISS_MS)) return hit.state;
-  const rec = await record<ChannelRecord | null>(env, "channel:" + channel);
+  const rec = await read<ChannelRecord | null>("channel:" + channel);
   const state = !rec ? null : rec.pausedAt ? "paused" : "on";
   if (cache.size > 1000) cache.clear();
   cache.set(channel, { state, at: now });
@@ -59,8 +61,8 @@ export async function channelState(env: Env, channel: string): Promise<ChannelSt
 }
 export const isOn = (state: ChannelState): boolean => state === "builtin" || state === "on";
 // True when the owner turned the channel off, including a sign-up held for review (pausedBy owner).
-export async function ownerTurnedOff(env: Env, channel: string): Promise<boolean> {
-  const rec = await record<ChannelRecord | null>(env, "channel:" + channel);
+export async function ownerTurnedOff(env: Env, channel: string, read: Reads = storeReads(env)): Promise<boolean> {
+  const rec = await read<ChannelRecord | null>("channel:" + channel);
   return rec?.pausedBy === "owner";
 }
 // The refusal for a channel that is off: 403 with off = 'paused' | 'not_enabled'.
@@ -233,10 +235,15 @@ export async function signUp(env: Env, user: TwitchUser, check = async (): Promi
 // The signed-in account is this channel's broadcaster: same login and the same Twitch id, so a new holder of a renamed
 // account's old name gets nothing. Built-in channels use their id in site.config.js (BUILTIN_IDS); a signed-up channel
 // the id it signed up with. Every sign-up writes the id, so a channel with no record or no id has no broadcaster.
-export async function isBroadcaster(env: Env, user: TwitchUser | null | undefined, channel: string): Promise<boolean> {
+export async function isBroadcaster(
+  env: Env,
+  user: TwitchUser | null | undefined,
+  channel: string,
+  read: Reads = storeReads(env),
+): Promise<boolean> {
   if (!user?.id || String(user.login || "").toLowerCase() !== channel) return false;
   if (CHANNELS.includes(channel)) return BUILTIN_IDS[channel] === user.id;
-  const rec = await record<ChannelRecord | null>(env, "channel:" + channel);
+  const rec = await read<ChannelRecord | null>("channel:" + channel);
   return !!rec?.id && rec.id === user.id;
 }
 

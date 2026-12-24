@@ -544,8 +544,9 @@ aiBtn.addEventListener("click", async () => {
       setStatus(status, "The AI's picture couldn't be opened. Try again.", "error");
     }
   } else {
-    // s.info!: the AI button is enabled only after refresh() stored the info
-    if (["ai_daily_limit", "ai_channel_limit", "ai_site_limit"].includes(r.data?.reason)) s.info!.ai.left = 0;
+    if (["ai_daily_limit", "ai_channel_limit", "ai_site_limit", "ai_failed_limit"].includes(r.data?.reason))
+      // s.info!: the AI button is enabled only after refresh() stored the info
+      s.info!.ai.left = 0;
     setStatus(status, errorText(r), "error");
   }
   s.redrawing = false;

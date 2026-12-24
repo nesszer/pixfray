@@ -19,7 +19,7 @@ import { claimMessage, EVENTSUB_DEDUPE_MS, releaseMessage } from "./dedupe.ts";
 import { STATS } from "./upgrades.ts";
 import { ensurePointsSchema } from "./points.ts";
 import { ensurePetSchema } from "./pets.ts";
-import { ensureSpriteSchema } from "./sprites.ts";
+import { ensureSpriteSchema, SPRITE_COLUMNS } from "./sprites.ts";
 import { chatEventText, chatReminderText } from "./replies.ts";
 import { duelInactivityMs } from "./model.ts";
 import type { Duel, GameEvent, GameState, LootShow, ReduceOutput, Snapshot } from "./model.ts";
@@ -244,7 +244,7 @@ export class ChannelRoom extends DurableObject<Env> {
     );
     const rolled = ensurePetSchema(sql);
     ensureSpriteSchema(sql);
-    addColumns(sql, "viewer_sprites", ["walk BLOB", "walk_ok INTEGER NOT NULL DEFAULT 0"]);
+    for (const [table, columns] of SPRITE_COLUMNS) addColumns(sql, table, columns);
     // Each build slot's loadout is a builds row; the profile columns hold the active one. 0 = account age unknown.
     addColumns(sql, "profiles", [
       ...["recolor", "pet_color", "accessory", "trail", "win_effect", "taunt", "title"].map(str),

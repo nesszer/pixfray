@@ -383,11 +383,12 @@ export function parseRoomSpriteSubmit(
     return bad("invalid_upload");
   return ok({ ...submit.value, userId, username, displayName });
 }
-export function parseRoomSpriteAi(body: unknown): Parsed<{ userId: string; op: string }> {
+export function parseRoomSpriteAi(body: unknown): Parsed<{ userId: string; op: string; failed?: boolean }> {
   if (!isObject(body)) return bad("invalid_request");
-  const { userId = "", op = "" } = body;
-  if (typeof userId !== "string" || typeof op !== "string") return bad("invalid_request");
-  return ok({ userId, op });
+  const { userId = "", op = "", failed = false } = body;
+  if (typeof userId !== "string" || typeof op !== "string" || typeof failed !== "boolean")
+    return bad("invalid_request");
+  return ok({ userId, op, ...(failed && { failed }) });
 }
 export function parseRoomSpriteReview(
   body: unknown,

@@ -52,7 +52,7 @@ import {
   parseShopBuy,
   parseSpriteSubmit,
 } from "./parse.ts";
-import { siteOrigin, channelPageRedirect, isPage } from "./hosts.ts";
+import { siteOrigin, channelPageRedirect, isPage, seoFile } from "./hosts.ts";
 import { sentryChannels } from "./sentry.ts";
 import { sendSentryNotice, sentryStatusEmbed, sentryUsageEmbed } from "./discord.ts";
 import type { SentryCommand } from "./eventsub.ts";
@@ -62,9 +62,11 @@ import { countStep, opensStart } from "./setup-steps.ts";
 import { joinChatOnSignIn } from "./sign-in-chat.ts";
 import { chatAction } from "./chat-source.ts";
 import { EDGE_TTL, edgeCached, restampState } from "./edge-cache.ts";
+import { looksLogins } from "./room-shared.ts";
 import { bodyJson, bodyOr, json, postJson, refuse } from "./http.ts";
 import type { Env } from "./env.ts";
 import type { Access, TwitchUser } from "./auth.ts";
+import { requestReads } from "./request-auth.ts";
 import { lootRuns } from "./loot.ts";
 export { ChannelRoom, AuthStore, BackupWorkflow };
 import type { JsonObject } from "./parse.ts";
@@ -246,28 +248,6 @@ async function ownAdmin(request: Request, env: Env, url: URL): Promise<string | 
   } catch {
     return null;
   }
-}
-// robots.txt and sitemap.xml follow the host: the production site lists its public pages, and the test site stays out of search.
-const PUBLIC_PAGES = ["/", "/play/", "/start/", "/changelog/", "/privacy/"];
-function seoFile(url: URL, path: string): Response {
-  const text = (body: string, type: string) =>
-    new Response(body, {
-      headers: { "Content-Type": type + "; charset=utf-8", "Cache-Control": "public, max-age=3600" },
-    });
-  const main = url.origin === site.origins.production;
-  if (path === "/sitemap.xml") {
-    if (!main) return new Response("Not found", { status: 404 });
-    const urls = PUBLIC_PAGES.map((p) => `  <url><loc>${url.origin}${p}</loc></url>\n`).join("");
-    const xmlns = "http://www.sitemaps.org/schemas/sitemap/0.9";
-    return text(
-      `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="${xmlns}">\n${urls}</urlset>\n`,
-      "application/xml",
-    );
-  }
-  if (url.origin === site.origins.test || /^(staging|test)\./.test(url.hostname))
-    return text("User-agent: *\nDisallow: /\n", "text/plain");
-  const sitemap = main ? `\nSitemap: ${url.origin}/sitemap.xml\n` : "";
-  return text(`User-agent: *\nDisallow: /api/\nDisallow: /auth/\n${sitemap}`, "text/plain");
 }
 // Test site only: DEV_TOOLS_TOKEN is declared only by `cf deploy --mode test`, and only the test secrets file holds it
 // (cf deploy uploads every key in the file, declared or not), so production has no token to match.
@@ -629,9 +609,11 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
     }
     if (!env.INTERNAL_SECRET || !env.AUTH_SECRET) return json({ error: "Server secrets are not configured" }, 503);
     // The dev token is the owner only on DEV_OWNER_PATHS; elsewhere it is nobody (and reads no session cookie).
-    const s = dev ? null : await session(request, env),
+    // A signed-in channel request reads its session, owner, channel and mod records in one call (request-auth.ts).
+    const read = dev ? undefined : await requestReads(request, env, CHANNEL_ROUTE.exec(path)?.[2]);
+    const s = dev ? null : await session(request, env, read),
       user = dev ? (DEV_OWNER_PATHS.test(path) ? await devUser(env) : null) : s?.user || null,
-      owner = await isOwner(env, user);
+      owner = await isOwner(env, user, read);
     if (path.startsWith("/api/devtools/")) return await devtoolsRoute(request, env, path, dev);
     if (path === "/api/session")
       return json({ user, owner, configured: configured(env), channels: CHANNELS, productionEnabled: false });
@@ -662,11 +644,11 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
     if (!match) return json({ error: "Not found" }, 404);
     // route and channel are required groups in the pattern, and route is a ROUTES key; id is optional
     const [, route, channel, id] = match as RegExpExecArray & [string, keyof typeof ROUTES, string, string | undefined];
-    const state = await channelState(env, channel);
+    const state = await channelState(env, channel, read);
     const reads = request.method === "GET";
     // A channel the owner turned off, or held for review, keeps only the streamer's sign-in and admin page (read),
     // the public lists and the viewer's own reads. Its admin writes, uploads and public image bytes stay closed.
-    const heldByOwner = state === "paused" && (await ownerTurnedOff(env, channel));
+    const heldByOwner = state === "paused" && (await ownerTurnedOff(env, channel, read));
     const heldOpen =
       route === "access" ||
       (route === "admin" && reads) ||
@@ -700,7 +682,7 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
       dev,
       id: id || "",
       bodyJson,
-      access: () => access(env, user, channel),
+      access: () => access(env, user, channel, read),
       roomFetch: (p, init) => rooms(channel, p, init),
       ctx,
     });
@@ -759,15 +741,18 @@ const ROUTES = {
       restamp: restampState,
     }),
   ),
-  // Saved looks for the overlay: public, the same fields the leaderboard shows.
   live: getOnly(({ request, env, url, channel }) =>
     internal(request, env, channel, url.searchParams.get("role") === "overlay" ? "/live?role=overlay" : "/live"),
   ),
   profile,
   leaderboard: getOnly(leaderboard),
-  looks: getOnly(({ request, env, url, channel }) =>
-    internal(request, env, channel, "/looks?u=" + encodeURIComponent((url.searchParams.get("u") || "").slice(0, 600))),
-  ),
+  // Saved looks for the overlay: public, the same fields the leaderboard shows, kept 2 s in the colo's cache per login
+  // list. Not stored for the owner or the dev token, as for state.
+  looks: getOnly(({ request, env, url, channel, owner, dev, ctx }) => {
+    const u = "?u=" + encodeURIComponent(looksLogins((url.searchParams.get("u") || "").slice(0, 600)).join(","));
+    const ask = () => internal(request, env, channel, "/looks" + u);
+    return edgeCached(url.origin + url.pathname + u, EDGE_TTL.looks, ctx, ask, { store: !owner && !dev });
+  }),
   // Built-in characters plus the channel's own, the same for every viewer: kept 10 s in the colo's cache. ?fresh=1
   // skips the cached copy (and replaces it): the overlay after an unknown sprite id, the fighter page after a change.
   catalog: getOnly(({ request, env, url, channel, ctx }) =>

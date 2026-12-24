@@ -1,9 +1,11 @@
 import { DurableObject } from "cloudflare:workers";
 import site from "../site.config.js";
 import { channelState, isBroadcaster } from "./channels.ts";
-import { authOrigin } from "./hosts.ts";
+import { authOrigin, safeNext } from "./hosts.ts";
 import { fromBase64, toBase64 } from "./http.ts";
 import { dailyHit, hit } from "./ratelimit.ts";
+import { signedInRecords, storeReads } from "./request-auth.ts";
+import type { Reads } from "./request-auth.ts";
 import { addStep, sumSteps } from "./setup-steps.ts";
 import { confirmSignUp, holdSignUp, logSignUp } from "./sign-up.ts";
 import { turnstileOn, verifyTurnstile } from "./turnstile.ts";
@@ -71,6 +73,8 @@ export type ListedRow = { key: string; value: unknown };
 export interface AuthApi {
   /** The live value (null when missing or expired); a session comes back with its sign-out generation applied. */
   read(key: string): unknown;
+  /** The live records a signed-in channel request needs, by key (server/request-auth.ts); RPC only. */
+  readSignedIn(key: string, channel: string): Record<string, unknown>;
   /** Stores value until expires (ms); refuses a bad expiry (400) or a value over 20,000 JSON characters (413). */
   write(key: string, value: unknown, expires: number): Promise<WriteResult>;
   remove(key: string): void;
@@ -115,6 +119,9 @@ export class AuthStore extends DurableObject<Env, unknown> implements AuthApi {
     const value = get(key);
     // A session is read with its user's sign-out generation in the same call, so session() stays one round trip.
     return key.startsWith("session:") && value?.user?.id ? liveSession(value, get("sessgen:" + value.user.id)) : value;
+  }
+  readSignedIn(key: string, channel: string): Record<string, unknown> {
+    return signedInRecords((k) => this.read(k), key, channel);
   }
   async write(key: string, value: unknown, expires: number): Promise<WriteResult> {
     checkKey(key);
@@ -176,7 +183,7 @@ export class AuthStore extends DurableObject<Env, unknown> implements AuthApi {
   sumSteps(): StepTotals {
     return sumSteps(this.ctx.storage.sql);
   }
-  // The HTTP form of the methods above (not the sign-up steps), for the deploy window and the tests that drive it; the Worker uses RPC.
+  // The HTTP form of the methods above (not the sign-up steps or readSignedIn), for the deploy window and the tests that drive it; the Worker uses RPC.
   async fetch(request: Request): Promise<Response> {
     if (!this.env.INTERNAL_SECRET || request.headers.get("X-Mini-Internal") !== this.env.INTERNAL_SECRET)
       return Response.json({ error: "Forbidden" }, { status: 403 });
@@ -248,8 +255,19 @@ export const authStub = (env: Pick<Env, "AUTH">, name = "auth"): AuthRpc =>
 const RECORD_MS = 300000;
 const cachedRecords = new Map<string, { value: unknown; at: number }>();
 const cachedKey = (key: string): boolean => key === "bot:twitch" || key.startsWith("owner:");
+export const OWNER_KEY = "owner:" + site.owner.login;
 export function forgetAuthCaches(): void {
   cachedRecords.clear();
+}
+// Answers a read of key: the per-isolate copy while it is younger than RECORD_MS, else load(), kept when the key is cached.
+export async function readRecord<T = any>(key: string, load: () => Promise<unknown>): Promise<T> {
+  const cached = cachedKey(key),
+    hit = cached ? cachedRecords.get(key) : undefined;
+  // as: the copy holds what AuthStore answered for this key, which the caller's T describes
+  if (hit && Date.now() - hit.at < RECORD_MS) return hit.value as T;
+  const read = await load();
+  if (cached && read !== null && read !== undefined) cachedRecords.set(key, { value: read, at: Date.now() });
+  return read as T; // as: AuthStore answers the stored JSON value, which the caller's T describes
 }
 // T is what the caller knows the key holds (null when it is missing or expired). The default is any for the .js
 // callers (worker.ts, developer.ts), which read fields straight off the result; .ts callers pass T.
@@ -257,14 +275,7 @@ export function forgetAuthCaches(): void {
 export async function record<T = any>(env: Env, key: string, value?: unknown, expires?: number): Promise<T> {
   const stub = authStub(env),
     cached = cachedKey(key);
-  if (value === undefined) {
-    const hit = cached ? cachedRecords.get(key) : undefined;
-    // as: the copy holds what AuthStore answered for this key, which the caller's T describes
-    if (hit && Date.now() - hit.at < RECORD_MS) return hit.value as T;
-    const read = await stub.read(key);
-    if (cached && read !== null && read !== undefined) cachedRecords.set(key, { value: read, at: Date.now() });
-    return read as T; // as: AuthStore answers the stored JSON value, which the caller's T describes
-  }
+  if (value === undefined) return readRecord<T>(key, () => stub.read(key));
   if (cached) cachedRecords.delete(key);
   if (value === null) {
     await stub.remove(key);
@@ -381,25 +392,27 @@ export const cookieValue = (request: Request, name: string) =>
   request.headers.get("Cookie")?.match(new RegExp("(?:^|;\\s*)" + name + "=([a-f0-9]{64})(?:;|$)"))?.[1];
 const sessionCookie = (request: Request) =>
   cookieValue(request, SESSION_COOKIE) ?? cookieValue(request, OLD_SESSION_COOKIE);
-export async function session(request: Request, env: Env): Promise<Session | null> {
+// The session record's key for this request's cookie, or null without one.
+export const sessionKey = async (request: Request): Promise<string | null> => {
   const raw = sessionCookie(request);
-  return raw ? record<Session | null>(env, "session:" + (await digest(raw))) : null;
+  return raw ? "session:" + (await digest(raw)) : null;
+};
+// The reads default to AuthStore calls one by one; a signed-in channel request passes request-auth.ts's reads instead.
+export async function session(request: Request, env: Env, read: Reads = storeReads(env)): Promise<Session | null> {
+  const key = await sessionKey(request);
+  return key ? read<Session | null>(key) : null;
 }
-export async function isOwner(env: Env, user: TwitchUser | null | undefined): Promise<boolean> {
+export async function isOwner(
+  env: Env,
+  user: TwitchUser | null | undefined,
+  read: Reads = storeReads(env),
+): Promise<boolean> {
   if (!user) return false;
   if (env.OWNER_TWITCH_ID) return user.id === env.OWNER_TWITCH_ID;
-  const owner = await record<{ id: string } | null>(env, "owner:" + site.owner.login);
+  const owner = await read<{ id: string } | null>(OWNER_KEY);
   return owner?.id === user.id;
 }
-// Where sign-in returns: a page on this site (the one the sign-in started on, with its ?channel= and #tab), never
-// another site, /auth/ or /api/.
-export function safeNext(v: unknown): string {
-  if (typeof v !== "string" || v.length > 500 || !/^\/(?![/\\])/.test(v) || /[\u0000-\u001f\\]/.test(v)) return "/";
-  const u = new URL(v, "https://next.invalid");
-  return u.origin === "https://next.invalid" && !/^\/(auth|api)(\/|$)/.test(u.pathname)
-    ? u.pathname + u.search + u.hash
-    : "/";
-}
+export { safeNext };
 export function cookie(name: string, value: string, age: number): string {
   return name + "=" + value + "; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=" + age;
 }
@@ -754,16 +767,21 @@ const verdict = (moderator: boolean, reason = moderator ? "" : "Current Twitch m
   canManage: moderator,
   reason,
 });
-export async function access(env: Env, user: TwitchUser | null | undefined, channel: string): Promise<Access> {
-  const owner = await isOwner(env, user);
+export async function access(
+  env: Env,
+  user: TwitchUser | null | undefined,
+  channel: string,
+  read: Reads = storeReads(env),
+): Promise<Access> {
+  const owner = await isOwner(env, user, read);
   if (owner) return { owner: true, moderator: false, canManage: true };
   if (!user) return { owner: false, moderator: false, canManage: false, reason: "Sign in with Twitch" };
   // The broadcaster manages their own channel; the login comes from Twitch at sign-in, never from a form field.
-  if (await isBroadcaster(env, user, channel))
+  if (await isBroadcaster(env, user, channel, read))
     return { owner: false, broadcaster: true, moderator: false, canManage: true };
   // The Helix verdict is cached for a minute so a raid of signed-in viewers can't exhaust the broadcaster's rate limit.
   const cacheKey = "mod:" + channel + ":" + user.id,
-    cached = await record<boolean | null>(env, cacheKey);
+    cached = await read<boolean | null>(cacheKey);
   if (cached !== null) return verdict(cached === true);
   const broadcaster = await openBroadcaster(env, channel);
   if (!broadcaster) return verdict(false, "Broadcaster must connect moderator authorization");
