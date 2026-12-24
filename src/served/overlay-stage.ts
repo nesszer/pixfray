@@ -35,7 +35,7 @@ export const ctx = stage!;
 export const OPEN = new Set(["pending", "active"]);
 export const KO_HOLD_MS = 2500; // how long the loser stays down after a replayed knockout
 export const DUEL_GROW = 1.5; // fighters stand this much bigger while they duel
-export const FLOOR = 32; // room under the feet for the nameplate
+export const FLOOR = 46; // the one floor line everyone stands on; two rows of nameplates fit under the feet
 
 /** The arena as the snapshots and connections report it; overlay-sync.ts writes it. */
 export const arena: {
@@ -75,7 +75,6 @@ export type Player = Record<CosmeticField, string> & {
   x: number;
   speed: number;
   direction: number;
-  lane: number;
   y: number;
   vy: number;
   avatar: string;
@@ -102,6 +101,8 @@ export type Player = Record<CosmeticField, string> & {
   bubbleUntil: number;
   koStart?: number;
   turnedAt?: number;
+  goal?: number | undefined; // the spot it strolls to next (crowd.ts walkStep)
+  restUntil?: number;
   pace?: number; // real speed after the push-apart, smoothed (crowd.ts stillWalking)
   lastReaction?: number;
   die?: Span & { value: number };
@@ -262,7 +263,6 @@ export function spawn(key: string, init: Partial<Player>) {
     ),
     speed: 14 + Math.random() * 20,
     direction: Math.random() < 0.5 ? -1 : 1,
-    lane: Math.random() * 28,
     y: 0,
     vy: 0,
     avatar:

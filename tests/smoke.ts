@@ -33,8 +33,8 @@ try {
   await page.goto(base);
   await page.screenshot({ path: out + "/setup-preview.png", fullPage: true });
   await page.goto(base + "/overlay.html?demo=1&debug=1&cap=50&size=64");
-  // cap=50, but 1920 px holds 1920 / (0.75 × 64) = 40 fighters side by side (stageFit, docs/PAGES.md `cap`)
-  await statusHas(page, "8/40");
+  // cap=50, but 1920 px holds 1920 / (1.1 × 64) = 27 fighters (stageFit, docs/PAGES.md `cap`)
+  await statusHas(page, "8/27");
   // Sprites load and frames render asynchronously: wait for the fighters to paint instead of sampling after a pause.
   const pixels = await page
     .waitForFunction(() => {
