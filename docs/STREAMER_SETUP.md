@@ -1,7 +1,7 @@
 # Streamer setup
 
 This guide is for a streamer adding PixFray to their Twitch channel. After you sign in (step 1),
-steps 2 to 4 below match the three steps of **Stream setup** on the mod controls page
+steps 2 to 5 below match the four steps of **Stream setup** on the mod controls page
 (`/admin/?channel=<you>#chat`), in the same order and under the same titles. pixfray.xyz answers
 chat with its own bot account, `pixfray`. Each step holds its own buttons and turns Done by itself
 once it works. Setup takes about 10 minutes.
@@ -9,7 +9,9 @@ once it works. Setup takes about 10 minutes.
 ## 1. Sign in on /start
 
 Open `https://pixfray.xyz/start/` and click **Sign in with Twitch**, as the Twitch account you
-stream on. PixFray turns on for that channel only; nobody can turn it on for someone else's.
+stream on. Back on /start, PixFray asks **Set up PixFray on \<your name\>?** Nothing turns on and the bot stays out
+of every chat until you press **Yes, set it up**. PixFray turns on for that channel only; nobody can turn it on for
+someone else's. The question waits 10 minutes; after that, sign in again.
 
 - Some sites show Cloudflare's "not a bot" check above the button. Finish it first; if sign-in sends you back with
   "The check that you're not a bot didn't pass or ran out of time", finish it again and sign in.
@@ -24,8 +26,12 @@ stream on. PixFray turns on for that channel only; nobody can turn it on for som
 - If you cancel those permissions, /start offers **Set up without these permissions**. Only you
   can then open your mod controls, and the bot stays out of your chat, until you click **Add the
   PixFray bot** and **Connect mod access** in the checklist.
-- If Twitch signs you in as the wrong account, PixFray turns on for that account instead. Log out
-  of twitch.tv, sign in again as your streaming account, and ask the owner to turn the other one off.
+- If the question names the wrong account, press **Use another account**. Nothing is set up on it. Twitch signs in
+  whichever account your browser has open there, so log out on twitch.tv, log in to your streaming account, then come
+  back and sign in.
+- If you notice only later, Stream setup says **Setting up \<name\>. Not the account you stream on?** until the overlay
+  is in OBS. **Switch account** opens the same steps. Turn the wrong channel off with **Turn PixFray off** on its
+  mod controls page first.
 
 After sign-in you land on the Stream setup tab of your mod controls. Later, opening `/admin/` while
 signed in takes you straight to your channel, and signing in or out keeps you on the same page.
@@ -40,7 +46,7 @@ step turns Done once chat is connected.
 
 - Type `/mod pixfray` in your chat. Twitch lets a bot that isn't a moderator answer only about one
   command a second.
-- Type `!fray` to test. The bot answers 11 commands: `!fight`, `!accept`, `!decline`,
+- The bot answers 11 commands: `!fight`, `!accept`, `!decline`,
   `!rematch`, `!daily`, `!wallet`, `!give` (`!pay` also works), `!ranks`, `!fray`, `!new` and `!feedback`. The
   **Chat commands** section below the checklist adds your own text commands. `!checkin` still runs
   `!daily` once with "!checkin is now !daily." before the normal reply, `!changelog` runs `!new`
@@ -90,7 +96,13 @@ A chatter who hasn't chosen a character walks on as a random one that nobody on 
 a recolour of one on stage (the pick repeats only when every character family is taken). Characters viewers
 chose on the fighter page or with `!avatar` are never changed.
 
-## 4. Let your moderators help (optional)
+## 4. Type !fray in your chat
+
+Click **Open my chat**, type `!fray` and send it (**Copy !fray** copies it). The step says **Waiting for !fray** until
+the bot answers in your chat, then **The bot answered. Viewers can play now.** and turns Done. If the bot heard you
+but Twitch dropped its answer, the step says why. If the bot is turned off, the step stays To do: type `!fray on` first.
+
+## 5. Let your moderators help (optional)
 
 **Let your moderators help** is Done when the moderator-list permission is stored. If you skipped
 it, click **Connect mod access** and approve the permission while signed in to Twitch as yourself. This step
@@ -111,7 +123,7 @@ Mod access can lapse: the stored permission is dropped after 90 days without use
 the mod controls keeps it alive. A lapsed step shows an "Expired" badge and the button reads
 **Reconnect mod access**. Until you click it, your moderators can't sign in to your mod controls.
 
-## 5. Review viewer sprites
+## 6. Review viewer sprites
 
 Viewers can turn any picture into a pixel sprite on your fighter page. Nothing reaches the stream
 until you or a moderator approves it under **Viewer sprites waiting for review** on the
@@ -137,7 +149,7 @@ and `!charac remove @name` takes an approved sprite away. Chat shows no link to 
 check it on the Characters tab first. A sprite with walk frames can only be approved on the Characters
 tab, where the four frames are shown; `!charac reject` and `!charac remove` still work from chat.
 
-## 6. Channel point rewards (optional)
+## 7. Channel point rewards (optional)
 
 Channel point rewards let viewers spend their Twitch channel points on style dollars for their
 saved fighter. Style dollars buy looks, hats and build slots, never pets (the only shop item that

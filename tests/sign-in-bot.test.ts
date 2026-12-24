@@ -45,6 +45,11 @@ function twitch(t: TestContext, scopes: string[], as = STREAMER) {
     });
   });
 }
+const cookiesOf = (r: Response) =>
+  r.headers
+    .getSetCookie()
+    .map((c) => c.split(";")[0])
+    .join("; ");
 type Joins = { channel: string; asked: boolean }[];
 /** Runs /auth/login then the Twitch callback; `same` sends the click's Sec-Fetch-Site header. */
 async function signIn(
@@ -53,6 +58,7 @@ async function signIn(
   scopes: string[],
   joined: boolean,
   same = true,
+  as = STREAMER,
 ) {
   const joins: Joins = [];
   const joinChat = async (channel: string, asked: boolean) => {
@@ -70,7 +76,18 @@ async function signIn(
     undefined,
     joinChat,
   );
-  return { joins, location: new URL(must(callback.headers.get("Location")), ORIGIN) };
+  let to = must(callback.headers.get("Location"));
+  if (to === "/start/?confirm=1") {
+    assert.deepEqual(joins, [], "nothing joins before the person confirms the channel");
+    const yes = await handleAuth(
+      new Request(ORIGIN + "/auth/confirm?user=" + as.id, { method: "POST", headers: { Cookie: cookiesOf(callback) } }),
+      env,
+      undefined,
+      joinChat,
+    );
+    ({ to } = await yes.json<{ to: string }>());
+  }
+  return { joins, location: new URL(to, ORIGIN) };
 }
 const enable = (env: ReturnType<typeof environment>, login = STREAMER.login) =>
   record(env, "channel:" + login, { id: STREAMER.id, login, enabledAt: 1 }, Date.now() + DAY);
@@ -126,19 +143,20 @@ test("a sign-in on a bot site where the bot is not wanted never sends a join", a
   assert.deepEqual(joins, []);
 });
 
-test("a sign-up link opened from another site signs in without asking chat to join", async (t) => {
+test("a sign-up link opened from another site joins chat only through the yes on our own page", async (t) => {
   const env = environment();
   twitch(t, BOT_SCOPES);
   const { joins, location } = await signIn(env, "signup=1", BOT_SCOPES, true, false);
-  assert.deepEqual(joins, []);
-  assert.equal(location.searchParams.get("bot"), "allowed");
+  assert.deepEqual(joins, [{ channel: STREAMER.login, asked: false }]);
+  assert.equal(location.searchParams.get("bot"), "joined");
   assert.equal(location.searchParams.get("signed_in"), "1");
 });
 
 test("another account holding a built-in channel's login never joins that channel's chat", async (t) => {
   const env = environment();
   const login = must(CHANNELS.find((c) => c !== "nesszerra"));
-  twitch(t, BOT_SCOPES, { id: "999", login, displayName: login });
-  const { joins } = await signIn(env, "signup=1", BOT_SCOPES, true);
+  const other = { id: "999", login, displayName: login };
+  twitch(t, BOT_SCOPES, other);
+  const { joins } = await signIn(env, "signup=1", BOT_SCOPES, true, true, other);
   assert.deepEqual(joins, []);
 });

@@ -67,12 +67,12 @@ export function countStep(env: Env, step: SiteStep, waitUntil?: (p: Promise<unkn
 export const stepTotals = (env: Env): Promise<StepTotals> => stepStub(env).sumSteps();
 /**
  * A person opening the sign-up page: a browser loading it as a page. Crawlers and link previews mostly send no
- * Sec-Fetch-Dest, a prefetch may never be seen, and ?error= is someone Twitch sent back, already counted.
+ * Sec-Fetch-Dest, a prefetch may never be seen, and ?error=, ?confirm= and ?switch= are someone already counted.
  */
 export const opensStart = (request: Request, url: URL): boolean =>
   request.method === "GET" &&
   /^\/start\/(index\.html)?$/.test(url.pathname) &&
-  !url.searchParams.has("error") &&
+  !["error", "confirm", "switch"].some((k) => url.searchParams.has(k)) &&
   request.headers.get("Sec-Fetch-Dest") === "document" &&
   !/prefetch|prerender/.test(request.headers.get("Sec-Purpose") || "");
 

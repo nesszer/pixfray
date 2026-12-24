@@ -189,6 +189,10 @@
         <h2 id="check-title">Stream setup</h2>
         <p class="muted small" id="check-intro">Each step turns Done by itself.</p>
         <p class="status" id="check-status" role="status"></p>
+        <div class="callout small" id="setup-account" hidden>
+          <p>Setting up <strong id="setup-account-name"></strong>. Not the account you stream on?</p>
+          <a class="btn btn-small" href="/start/?switch=1">Switch account</a>
+        </div>
         <ol class="checklist setup-steps" id="checklist">
           <li id="check-bot" tabindex="-1" hidden><span class="badge" data-badge>…</span><div>
             <h3>Add the PixFray bot to your chat</h3>
@@ -218,6 +222,16 @@
                 </div>
               </details>
             </div>
+          </div><button class="btn btn-small step-toggle" type="button" aria-expanded="false" hidden>Show</button></li>
+          <li id="check-fray" tabindex="-1" hidden><span class="badge" data-badge>…</span><div>
+            <h3>Type !fray in your chat</h3>
+            <p class="small muted" data-detail></p>
+            <div class="stack" id="fray-setup">
+              <p class="small" id="fray-text"></p>
+              <div class="toolbar"><a class="btn" id="fray-open" target="_blank" rel="noopener">Open my chat</a><button class="btn" id="fray-copy" type="button">Copy !fray</button></div>
+              <p class="status" id="fray-copy-status" role="status"></p>
+            </div>
+            <p class="status" id="fray-live" role="status"></p>
           </div><button class="btn btn-small step-toggle" type="button" aria-expanded="false" hidden>Show</button></li>
           <li id="check-mods" tabindex="-1"><span class="badge" data-badge>…</span><div>
             <h3>Let your moderators help</h3>
