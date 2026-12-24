@@ -1912,7 +1912,7 @@ try {
         await posted(revert, { action: "rollbackConfig", payload: { version: 2 } });
         await page.click("#tab-chat");
         // Duel announcements save to the channel config (live overlays follow it); the link stays the same.
-        await page.click("#obs-setup details:not(#obs-manual) > summary"); // overlay options start folded
+        await page.click("#overlay-settings > summary"); // overlay options start folded
         await valueIs(page, "#announce", "off");
         await page.selectOption("#announce", "top");
         await waitText(page, "#announce-status", /within seconds/);
@@ -2089,6 +2089,7 @@ try {
           checkinTestAllowed: true,
           ...botSite,
           overlays,
+          firstOverlayAt: overlays ? Date.now() : 0,
         }),
         post: (body, r) => {
           if (body.action !== "checkinTest") return null;
@@ -2097,21 +2098,34 @@ try {
         },
       });
       await visit(page, "/admin/", "#setup-next:not([hidden])");
-      await textIs(page, "#setup-next", "Stream setup: 0 of 2 steps done. Next: open the overlay in OBS.");
+      await textIs(page, "#setup-next", "Stream setup: 0 of 2 steps done. Next: add the PixFray bot to your chat.");
       await page.click("#setup-next a");
       await visibleIs(page, "#panel-chat", true);
-      assert.equal(await page.evaluate(() => document.activeElement!.id), "check-overlay"); // a page always has a focused element
+      assert.equal(await page.evaluate(() => document.activeElement!.id), "check-bot"); // a page always has a focused element
       await textIs(page, "#check-title", "Stream setup: 0 of 2 steps done");
-      await textHas(page, "#check-overlay", /To do.*No overlay is open/s);
+      await textHas(page, "#check-overlay", /To do.*Not added yet\./s);
       await textIs(page, "#check-bot [data-badge]", "To do");
-      await textHas(page, "#check-mods", /Done.*moderators of nesszerra can sign in/s);
+      await textHas(page, "#check-mods", /Done.*Your Twitch moderators can sign in\./s);
       await shot(page, "admin-checklist-" + s.name, "#setup-check");
-      // an overlay opens in OBS and the bot reads chat: the next refresh finishes setup
-      overlays = 1;
+      // the bot reads chat, then an overlay opens in OBS: the next refresh finishes setup
       chatStatus = chatOn({ source: "twitch", createdAt: now });
+      await waitText(page, "#check-bot [data-badge]", /^Done$/, { timeout: 15000 });
+      await textHas(page, "#check-title", /^Stream setup: 1 of 2 steps done$/);
+      await textIs(page, "#live", "Waiting for OBS");
+      overlays = 1;
       await waitText(page, "#check-title", /^Stream setup is done$/, { timeout: 15000 });
+      await textIs(page, "#live", "It's working, look at OBS"); // the overlay connected just now: celebrate for 20 s
+      await hidden(page, "#obs-drag");
       await textHas(page, "#check-overlay", /1 overlay is connected right now/);
       await hidden(page, "#setup-next");
+      // a second overlay (PixFray added twice in OBS) shows Check even while the step is folded
+      overlays = 2;
+      await waitText(page, "#check-overlay [data-badge]", /^Check$/, { timeout: 15000 });
+      await textHas(
+        page,
+        "#check-overlay [data-detail]",
+        /^2 overlays are connected, so you may have added PixFray twice\. Delete the extra one/,
+      );
       // check-in test mode: on for 15 minutes, then off again
       await page.click("#checkin-test-toggle");
       await waitText(page, "#checkin-test-title", /^!daily test mode is on$/);
@@ -2248,7 +2262,7 @@ try {
         "not connected",
         "Mod access isn't connected. miolafff has to connect it from their own Stream setup page.",
       ],
-      ["owner", "connected", "Twitch moderators of miolafff can sign in and use this page."],
+      ["owner", "connected", "Your Twitch moderators can sign in."],
       ["owner", "expired", "Mod access expired. miolafff has to reconnect it from their own Stream setup page."],
       [
         "broadcaster",
@@ -2364,6 +2378,73 @@ try {
           }
         });
   }
+  // 7e. The bot's join result from the Twitch sign-in: bot=joined shows the chat state, and the flag leaves the address.
+  // Joined: the bot step folds with "It joined when you signed in." and the overlay step opens. Not joined yet: the bot step stays open.
+  for (const s of sizes)
+    for (const connected of [true, false])
+      await withPage(s, async (page) => {
+        const chatStatus: object = connected ? chatOn({ source: "twitch", createdAt: now }) : disconnected;
+        await stubAdmin(page, {
+          channel: "newstreamer",
+          who: newstreamer,
+          access: broadcasterAccess,
+          snapshot: () => ({ chatStatus, channelState: "on", ...botSite, overlays: 0 }),
+        });
+        await visit(page, "/admin/?channel=newstreamer&bot=joined#chat", "#app:not([hidden])");
+        if (connected) {
+          await textIs(page, "#check-bot [data-detail]", "It joined when you signed in.");
+          await textIs(page, "#live", "Waiting for OBS");
+          assert.ok(await page.evaluate(() => document.querySelector("#check-bot")?.classList.contains("fold")));
+          assert.ok(!(await page.evaluate(() => document.querySelector("#check-overlay")?.classList.contains("fold"))));
+          await visibleIs(page, "#obs-drag", true);
+        } else {
+          await textIs(page, "#bot-status", "Twitch is checking the connection; this updates when it's done.");
+          assert.ok(!(await page.evaluate(() => document.querySelector("#check-bot")?.classList.contains("fold"))));
+        }
+        assert.equal(new URL(page.url()).searchParams.get("bot"), null, "the flag leaves the address");
+      });
+  // 7f. The step titles line up at the same left edge whether a step is folded or open (1280 and 390).
+  for (const s of sizes)
+    await withPage(s, async (page) => {
+      await stubAdmin(page, {
+        channel: "newstreamer",
+        who: newstreamer,
+        access: broadcasterAccess,
+        snapshot: () => ({ chatStatus: chatOn({ source: "twitch", createdAt: now }), channelState: "on", ...botSite }),
+      });
+      await visit(page, "/admin/?channel=newstreamer&bot=joined#chat", "#app:not([hidden])");
+      const lefts = await page.evaluate(() =>
+        ["#check-bot", "#check-overlay", "#check-mods"].map(
+          (id) => document.querySelector(id + " h3")?.getBoundingClientRect().left ?? -1,
+        ),
+      );
+      assert.ok(Math.max(...lefts) - Math.min(...lefts) < 1, s.name + ": step titles differ by " + lefts.join(", "));
+    });
+  // 7g. Typed values survive the 10 second refresh (3 s while the overlay step waits): the focused field keeps its text and focus.
+  await withPage(sizes[0], async (page) => {
+    await stubAdmin(page, {
+      channel: "miolafff",
+      who: owner,
+      isOwner: true,
+      access: ownerAccess,
+      snapshot: () => ({
+        config,
+        overlays: 0,
+        chatStatus: chatOn({ source: "twitch", createdAt: now }),
+        channelState: "on",
+      }),
+    });
+    await visit(page, "/admin/?channel=miolafff#chat", "#app:not([hidden])");
+    // the field sits in a closed details: open it the way a person would
+    await page.evaluate(() => {
+      for (const d of document.querySelectorAll("details")) if (d.querySelector("#cap")) d.open = true;
+    });
+    await page.fill("#cap", "45");
+    await page.focus("#cap");
+    await page.waitForTimeout(11000);
+    await valueIs(page, "#cap", "45");
+    assert.equal(await page.evaluate(() => document.activeElement?.id), "cap");
+  });
   // 7d. Channel point rewards on a signed-up channel: the broadcaster allows them first, then adds and deletes rewards
   // (five at most); a moderator reads the rewards and redemptions without controls.
   {

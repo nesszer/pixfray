@@ -14,6 +14,7 @@ type FakeMessage = { data: string };
 
 /** The socket harness() hands the client: onopen and onmessage are set by the client. */
 type FakeSocket = {
+  url: string;
   readyState: number;
   sent: string[];
   closed: boolean;
@@ -22,7 +23,7 @@ type FakeSocket = {
   onopen(): void;
   onmessage(message: FakeMessage): void;
 };
-function harness() {
+function harness(extra: { role?: string; onWelcome?: () => void } = {}) {
   // a partial Location on purpose: the client reads only protocol and host
   globalThis.location = { protocol: "https:", host: "test.example" } as Location;
   const sockets: FakeSocket[] = [],
@@ -32,7 +33,8 @@ function harness() {
     looks: LooksMessage[] = [],
     fetches: (RequestInfo | URL)[] = [];
   let drops = 0;
-  function FakeSocket(this: FakeSocket) {
+  function FakeSocket(this: FakeSocket, url = "") {
+    this.url = url;
     this.readyState = 0;
     this.sent = [];
     this.closed = false;
@@ -44,6 +46,7 @@ function harness() {
     sockets.push(this);
   }
   const client = createArenaClient({
+    ...extra,
     channel: "nesszerra",
     onSnapshot: (s) => snapshots.push(s),
     onEvent: (e) => events.push(e),
@@ -220,4 +223,27 @@ test("arena client watchdog: every message restarts the 45 s wait, and disconnec
   t.mock.timers.tick(200_000);
   assert.equal(h.sockets.length, 1, "no reconnect after disconnect");
   assert.equal(must(h.sockets[0]).sent.length, sent, "no pings after disconnect");
+});
+
+test("arena client: a welcome message plays the welcome, not a snapshot", () => {
+  let welcomes = 0;
+  const h = harness({ onWelcome: () => welcomes++ });
+  h.send({ type: "welcome" });
+  assert.equal(welcomes, 1);
+  assert.equal(h.snapshots.length, 0);
+  assert.equal(h.events.length, 0);
+  h.client.disconnect();
+});
+
+test("arena client: the overlay role asks the server for an overlay socket; a blank role does not", () => {
+  const overlay = harness({ role: "overlay" });
+  assert.match(must(overlay.sockets.at(-1)).url, /\/api\/live\/nesszerra\?role=overlay$/);
+  overlay.client.disconnect();
+  const preview = harness({ role: "" });
+  assert.match(
+    must(preview.sockets.at(-1)).url,
+    /\/api\/live\/nesszerra$/,
+    "preview is a viewer, not a counted overlay",
+  );
+  preview.client.disconnect();
 });

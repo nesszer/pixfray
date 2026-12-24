@@ -12,7 +12,7 @@ below); a check that needs real Twitch chat is typed by hand.
   (`cloudflare.config.ts`). The production Worker has no such binding, so no token can match there.
   `tests/worker.test.ts` checks both configs and the token gates below; `tests/dev-api.test.ts` covers `/api/dev/*`.
 - A request with `Authorization: Bearer <token>` acts as the owner for `/api/dev/*` and
-  `/api/admin/*`, and is the only way into `/api/devtools/<channel>/(profile|chat|live|shop|style|sprite|export)`. A wrong or short
+  `/api/admin/*`, and is the only way into `/api/devtools/<channel>/(profile|chat|live|welcome|shop|style|sprite|export)`. A wrong or short
   token gets 401; an owner session without the token gets 404 from `/api/devtools`.
 - One more route takes the token as the owner because something uses it that way (server/worker.ts
   `DEV_OWNER_PATHS`): `/api/assets/<channel>`, where tests/upload-workerd.ts uploads 25 characters in bulk, past the
@@ -78,6 +78,7 @@ node scripts/devtools.ts sprite a remove
 node scripts/devtools.ts clean
 ```
 
+- `welcome` (`POST /api/devtools/<channel>/welcome`, which the room answers at `/dev-welcome`) makes the next overlay that opens play the welcome fight again. It is test-site only: production has no token, so the route answers 404.
 - Chat lines always go through the test site's fake chat route (`POST /api/devtools/<channel>/chat`). `duel` and
   `say` take no `--via` flag. `say` prints the bot's reply lines.
 - `--mod` (last on the line) gives the line a mod badge, for `!drop`, `!fray on|off|debug`, `!resetpair` and `!charac`.

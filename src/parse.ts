@@ -384,6 +384,7 @@ const ADMIN = {
   config: fits(ADMIN_CONFIG),
   configVersion: num,
   overlays: opt(num),
+  firstOverlayAt: opt(num),
   chatStatus: opt(fits(CHAT_STATUS)),
   chat: opt(fits(CHAT_STATUS)),
   chatBot: opt(orNull(fits({ login: opt(str), debug: opt(bool) }))),

@@ -1331,8 +1331,8 @@ details.history[open] > summary {
 .setup-steps h3::before {
   content: counter(step) ". ";
 }
-.setup-steps .stack,
-.setup-steps details {
+#setup-check .stack,
+#setup-check details {
   margin-top: var(--space-3);
 }
 .setup-steps ol,
@@ -1341,22 +1341,53 @@ details.history[open] > summary {
   padding-left: var(--space-5);
   max-width: var(--measure);
 }
-.setup-steps details > summary,
+#setup-check details > summary,
 #troubleshoot details > summary {
   cursor: pointer;
   font-weight: 600;
   padding: var(--space-1) 0;
 }
-.setup-steps details > summary:focus-visible,
+#setup-check details > summary:focus-visible,
 #troubleshoot details > summary:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-.setup-steps details[open] > summary {
+#setup-check details[open] > summary {
   margin-bottom: var(--space-3);
 }
-.setup-steps .stack > :not(.table-wrap) {
+#setup-check .stack > :not(.table-wrap) {
   max-width: var(--measure);
+}
+/* a step with its Show / Hide button sits in a third column; a folded step is one line: number, title, short detail */
+.setup-steps > li {
+  grid-template-columns: 6.5rem minmax(0, 1fr) auto;
+}
+.setup-steps > li > .step-toggle {
+  justify-self: end;
+  align-self: start;
+}
+.setup-steps > li.fold > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-3);
+}
+.setup-steps > li.fold > div > #live,
+.setup-steps > li.fold > div > #bot-actions,
+.setup-steps > li.fold > div > #bot-status,
+.setup-steps > li.fold > div > #obs-setup {
+  display: none;
+}
+.setup-steps > li.fold > div > p[data-detail] {
+  margin: 0;
+}
+/* the live line under the overlay step: waiting, then the success line when OBS connects */
+#live {
+  font-weight: 600;
+  margin: var(--space-3) 0 0;
+}
+#live.ok {
+  font: 650 var(--text-lg) / 1.2 var(--font-display);
 }
 /* the overlay link as a tile to drag into OBS; the lock-on corners say it is the thing to pick up */
 .obs-tile {
@@ -1364,8 +1395,7 @@ details.history[open] > summary {
   place-content: center;
   justify-items: center;
   gap: var(--space-2);
-  width: 320px;
-  max-width: 100%;
+  width: min(320px, 100%);
   aspect-ratio: 16 / 9;
   background: var(--surface);
   border: 10px solid transparent;
@@ -1408,7 +1438,8 @@ details.history[open] > summary {
   max-width: var(--measure);
 }
 @media (max-width: 480px) {
-  .checklist > li {
+  .checklist > li,
+  .setup-steps > li {
     grid-template-columns: 1fr;
     gap: var(--space-1);
   }

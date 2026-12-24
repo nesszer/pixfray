@@ -306,3 +306,10 @@ export function upsertProfile(room: ChannelRoom, profile: ProfileWrite): void {
   }
   room.lookChanged(profile.userId);
 }
+
+// Comeback sync is hidden from players: no route sends a fighter's losing run (server/upgrades.ts syncMargin).
+export function unstreaked<P extends { lossStreak?: number | undefined }>(profile: P): Omit<P, "lossStreak"> {
+  const copy = { ...profile };
+  delete copy.lossStreak;
+  return copy;
+}

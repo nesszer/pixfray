@@ -27,6 +27,7 @@
     "scripts/build-characters.ts",
     "scripts/ops.ts",
     "tests/arena-client.test.ts",
+    "tests/overlay-welcome.test.ts",
     "tests/atlas.test.ts",
     "tests/cosmetics.test.ts",
     "tests/spritify.test.ts",
