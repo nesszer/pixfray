@@ -1,5 +1,6 @@
 // Sign-up from /start: Twitch says which account signed in, the person confirms the channel, then it turns on.
 import {
+  POINTS_SCOPE,
   backTo,
   consume,
   cookie,
@@ -35,6 +36,13 @@ export async function holdSignUp(env: Env, answered: Omit<HeldSignUp, "at">): Pr
   const response = backTo("/start/?confirm=1");
   response.headers.append("Set-Cookie", cookie(CONFIRM_COOKIE, token, CONFIRM_S));
   return response;
+}
+/** Channel Points connected while the question waited: that token is newer and can do more, so the sign-up's never replaces it. */
+async function pointsSince(env: Env, channel: string, userId: string, at: number): Promise<boolean> {
+  const sealed = await record<Sealed | null>(env, "broadcaster:" + channel);
+  if (!sealed) return false;
+  const kept = await unseal<{ userId: string; validatedAt: number; scopes?: string[] }>(env, sealed).catch(() => null);
+  return Boolean(kept?.userId === userId && kept.validatedAt > at && kept.scopes?.includes(POINTS_SCOPE));
 }
 /**
  * /auth/confirm: GET names the account waiting in this browser; POST ?user=<id> finishes its sign-up and signs it in;
@@ -107,7 +115,8 @@ export async function confirmSignUp(
       if (fresh && e.reason === "review") countStep(env, "signin", waitUntil); // saved, waiting for approval
       return reply({ to: "/start/?error=" + encodeURIComponent(e.reason) });
     }
-    if (mods && scopes.includes("moderation:read")) await keepToken(env, channel, tokens, user.id);
+    if (mods && scopes.includes("moderation:read") && !(await pointsSince(env, channel, user.id, held.at)))
+      await keepToken(env, channel, tokens, user.id);
     // sign-in-chat.ts decides whether the bot joins: never on a paused channel or a chat disconnected on purpose
     const botScope = env.CHAT_BOT === "1" && scopes.includes("channel:bot"),
       joined = botScope && (await isBroadcaster(env, user, channel)) && (await joinChat?.(channel, false));

@@ -2132,6 +2132,10 @@ try {
       // folded, it still says the try failed
       await page.click("#check-bot .step-toggle");
       await textHas(page, "#check-fray", /To do.*The bot's answer didn't go out\./s);
+      const small = await page
+        .locator("#setup-account .btn:visible, .setup-steps .btn:visible")
+        .evaluateAll((all) => all.filter((b) => b.getBoundingClientRect().height < 44).map((b) => b.textContent));
+      assert.deepEqual(small, [], "every setup button is at least 44 px high");
       // the answer to !fray off doesn't finish the step: a bot that is off ignores every other command
       botEnabled = false;
       botStatus = { heardAt: now, sentAt: now, failedText: "" };

@@ -3,7 +3,7 @@ import test from "node:test";
 import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
 import worker from "../server/worker.ts";
-import { record } from "../server/auth.ts";
+import { POINTS_SCOPE, keepToken, openBroadcaster, record } from "../server/auth.ts";
 import { forgetChannel } from "../server/channels.ts";
 import { asEnv, must } from "./fakes.ts";
 import type { Session } from "../server/auth.ts";
@@ -106,6 +106,29 @@ test("an answered sign-up leaves the browser's cookie alone: it may hold a newer
     assert.equal(touched((await confirm(env, older, "POST", query)).cookies), false, query);
     assert.equal((await confirm(env, newer)).body.user.id, "55", "the newer question is still open");
   }
+});
+
+test("a yes keeps a Channel Points connection made while the question waited, and replaces an older one", async (t) => {
+  const { env } = environment();
+  await record(env, "channel:nightowl", { id: "55", login: "nightowl", enabledAt: 1 }, Date.now() + DAY);
+  twitch(t);
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const points = () =>
+    keepToken(env, "nightowl", { access_token: "points", refresh_token: "p" }, "55", {
+      scopes: ["moderation:read", POINTS_SCOPE],
+    });
+  const hasPoints = async () =>
+    must(await openBroadcaster(env, "nightowl"))
+      .scopes()
+      .includes(POINTS_SCOPE);
+  const cookie = await ask(env);
+  t.mock.timers.tick(60000);
+  await points();
+  assert.equal((await confirm(env, cookie, "POST", "?user=55")).body.to, "/admin/?channel=nightowl&signed_in=1#chat");
+  assert.equal(await hasPoints(), true);
+  t.mock.timers.tick(60000);
+  await confirm(env, await ask(env), "POST", "?user=55");
+  assert.equal(await hasPoints(), false, "a sign-in newer than the points one is stored, as before");
 });
 
 test("a yes counts only from our own page, with this browser's cookie, for the account it named", async (t) => {

@@ -1391,6 +1391,11 @@ details.history[open] > summary {
   justify-content: space-between;
   gap: var(--space-2) var(--space-4);
 }
+/* tap targets: every setup button reaches 44px */
+#setup-account .btn,
+.setup-steps .btn {
+  min-height: 44px;
+}
 #setup-account p {
   margin: 0;
 }
