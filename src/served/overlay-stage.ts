@@ -102,6 +102,8 @@ export type Player = Record<CosmeticField, string> & {
   bubbleUntil: number;
   koStart?: number;
   turnedAt?: number;
+  goal?: number | undefined; // the spot it strolls to next (crowd.ts walkStep)
+  restUntil?: number;
   pace?: number; // real speed after the push-apart, smoothed (crowd.ts stillWalking)
   lastReaction?: number;
   die?: Span & { value: number };

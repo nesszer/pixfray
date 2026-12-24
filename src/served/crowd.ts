@@ -1,11 +1,14 @@
 // Stage spacing, kept apart from the canvas so Node tests can import it: how many fighters fit the stage, where a new
-// one walks on, and the gentle push that keeps neighbours in the same lane band from standing inside each other.
+// one walks on, and where each one strolls, and the gentle push that keeps neighbours from standing inside each other.
 
 // The share of `size` one fighter needs on the floor (the 80x110 Adventurer frame drawn `size` tall is ~0.73 wide).
 export const FIGHTER_SPACE = 0.75;
+// The share of `size` each fighter gets on a full stage: its body plus room to stroll. At bare FIGHTER_SPACE a full
+// stage stood shoulder to shoulder and nobody could move.
+export const STAGE_SPACE = 1.1;
 
-// How many fighters fit side by side on a stage `width` px wide at this `size`; at least 1.
-export const stageFit = (width: number, size: number) => Math.max(1, Math.floor(width / (size * FIGHTER_SPACE)));
+// How many fighters a stage `width` px wide holds at this `size`; at least 1.
+export const stageFit = (width: number, size: number) => Math.max(1, Math.floor(width / (size * STAGE_SPACE)));
 
 // Where a new fighter walks on: anywhere on an empty stage, else the point in [left, right] farthest from everyone.
 // A gap between two fighters is best at its middle (half the gap away); the gap to a wall is best at the wall itself.
@@ -29,49 +32,79 @@ export function openSpot(xs: number[], left: number, right: number, rand: () => 
   return best;
 }
 
-export type Walker = { x: number; lane: number; direction: number; labelWidth?: number | undefined };
-// True when a walker is about to run into a same-band neighbour and should turn around: the neighbour is ahead, closer
-// than their two nameplates need or than the floor space separate() keeps between them, plus 12 px, and not walking
-// away (`walks` says whether it walks at all: knocked-out, held and duelling fighters stand). Turning before separate()
-// pushes keeps a walker from standing pinned against the push, walking in place. A neighbour walking away the same way
-// doesn't block: on a full stage everyone is in reach both ways, and turning for it made a walker boxed in by two
-// head-on neighbours flip between them in step with them, held for seconds; following it moves the pair as one.
-export function blocked<T extends Walker>(
-  p: T,
-  others: Iterable<T>,
-  size: number,
-  band: number,
-  walks: (q: T) => boolean,
-) {
+// Elbow room, in px between two neighbours' centers. A quiet stage shares its width out, a full one falls back to the
+// floor space each body needs. floorGap is what separate() enforces; roomGap is how close a walker chooses to come.
+const share = (width: number, size: number, count: number, most: number) =>
+  Math.max(size * FIGHTER_SPACE, Math.min(size * most, (width * 0.5) / Math.max(1, count)));
+export const floorGap = (width: number, size: number, count: number) => share(width, size, count, 1.2);
+export const roomGap = (width: number, size: number, count: number) => share(width, size, count, 3);
+
+export type Walker = {
+  x: number;
+  direction: number;
+  speed: number;
+  turnedAt?: number | undefined;
+  /** Where this fighter is strolling to; unset until it picks a spot. */
+  goal?: number | undefined;
+  /** Standing around until then, after reaching its spot. */
+  restUntil?: number | undefined;
+};
+export type Stroll = {
+  gap: number; // roomGap()
+  left: number;
+  right: number;
+  rand: () => number;
+  /** Ground nobody strolls into: running duels. */
+  zones?: readonly { lo: number; hi: number }[];
+};
+// The least time between two turns, so a dense crowd doesn't jitter.
+export const TURN_EVERY = 1500;
+const REST_MIN = 700,
+  REST_MORE = 2600;
+
+// The stretch of floor a fighter has to itself: up to `gap` short of its nearest neighbour on each side, the
+// walls and the duels. lo > hi when it is boxed in closer than that.
+export function ownFloor<T extends Walker>(p: T, others: Iterable<T>, { gap, left, right, zones = [] }: Stroll) {
+  let lo = left,
+    hi = right;
   for (const q of others) {
-    if (q === p || Math.abs(q.lane - p.lane) >= band) continue;
-    const dx = q.x - p.x;
-    const reach = Math.max(((p.labelWidth || size) + (q.labelWidth || size)) / 2, size * FIGHTER_SPACE) + 12;
-    if (Math.sign(dx) !== p.direction || Math.abs(dx) >= reach) continue;
-    if (q.direction !== p.direction || !walks(q)) return true;
+    if (q === p) continue;
+    if (q.x < p.x) lo = Math.max(lo, q.x + gap);
+    else if (q.x > p.x) hi = Math.min(hi, q.x - gap);
   }
-  return false;
+  for (const z of zones) {
+    if (p.x <= z.lo) hi = Math.min(hi, z.lo);
+    else if (p.x >= z.hi) lo = Math.max(lo, z.hi);
+  }
+  return { lo, hi };
 }
 
-// The 1.5 s between turns, so a dense crowd doesn't jitter.
-export const TURN_EVERY = 1500;
-export type Stepper = Walker & { speed: number; turnedAt?: number | undefined };
-// One free walker's frame, the overlay's (moveFighter) and the tests' alike: turn when blocked(), at most every
-// TURN_EVERY ms, then walk at its speed.
-export function walkStep<T extends Stepper>(
-  p: T,
-  others: Iterable<T>,
-  clock: number,
-  dt: number,
-  size: number,
-  band: number,
-  walks: (q: T) => boolean,
-) {
-  if (clock - (p.turnedAt || 0) > TURN_EVERY && blocked(p, others, size, band, walks)) {
-    p.direction = -p.direction;
+// One free walker's frame, the overlay's (moveFighter) and the tests' alike; true when it walked. Each fighter strolls
+// to a spot of its own on its own floor, stands there a moment, then picks the next one, so nobody falls in behind a
+// neighbour. (Walkers used to follow one going their way and turn only when met head-on: within minutes the whole
+// stage marched one way in a clump.) A neighbour that comes closer than the gap moves the spot, never the fighter
+// through it. Boxed in, it makes for the middle of what is left.
+export function walkStep<T extends Walker>(p: T, others: Iterable<T>, clock: number, dt: number, stroll: Stroll) {
+  const { lo, hi } = ownFloor(p, others, stroll);
+  const boxed = lo > hi,
+    crowded = boxed || p.x < lo || p.x > hi;
+  if (!crowded && (p.restUntil ?? 0) > clock) return false;
+  if (boxed) p.goal = Math.max(stroll.left, Math.min(stroll.right, (lo + hi) / 2));
+  else p.goal = p.goal === undefined ? lo + stroll.rand() * (hi - lo) : Math.max(lo, Math.min(hi, p.goal));
+  const away = p.goal - p.x;
+  if (Math.abs(away) < 2) {
+    p.goal = undefined;
+    p.restUntil = clock + REST_MIN + stroll.rand() * REST_MORE;
+    return false;
+  }
+  const direction = Math.sign(away);
+  if (direction !== p.direction) {
+    if (clock - (p.turnedAt ?? -TURN_EVERY) < TURN_EVERY) return false; // turned just now: stand until it may again
+    p.direction = direction;
     p.turnedAt = clock;
   }
-  p.x += p.speed * p.direction * dt;
+  p.x += direction * Math.min(Math.abs(away), p.speed * dt);
+  return true;
 }
 
 // Walls: a fighter past one stands at it, facing the stage.
@@ -96,13 +129,13 @@ export function stillWalking(p: Pacer, step: number, dt: number) {
   return Math.abs(p.pace || 0) >= p.speed / 2;
 }
 
-export type Spaced = { x: number; lane: number; fixed: boolean };
-export type SpaceOptions = { minGap: number; band: number; step: number; left: number; right: number };
-// One frame of push-apart, in place: two fighters closer than minGap whose lanes differ by less than band step apart
-// by `step` (0..1) of the overlap. Both share it; a fixed one (knocked out, held) stays and the other takes
+export type Spaced = { x: number; fixed: boolean };
+export type SpaceOptions = { minGap: number; step: number; left: number; right: number };
+// One frame of push-apart, in place, whatever the lanes: two fighters closer than minGap step apart by `step` (0..1)
+// of the overlap. Both share it; a fixed one (knocked out, held) stays and the other takes
 // all of it. Fighters at the same x part in list order (the earlier one goes left). Everyone ends inside [left, right].
 export function separate(list: Spaced[], opts: SpaceOptions) {
-  const { minGap, band, step, left, right } = opts;
+  const { minGap, step, left, right } = opts;
   const order = [...list].sort((a, b) => a.x - b.x); // stable, so equal x keeps list order
   for (let i = 0; i < order.length; i++) {
     const a = order[i];
@@ -111,7 +144,7 @@ export function separate(list: Spaced[], opts: SpaceOptions) {
       const b = order[j];
       if (!b) continue;
       if (b.x - a.x >= minGap) break; // sorted by x at the start: later ones are only farther (pushes are small)
-      if (Math.abs(a.lane - b.lane) >= band || (a.fixed && b.fixed)) continue;
+      if (a.fixed && b.fixed) continue;
       const dx = b.x - a.x;
       if (Math.abs(dx) >= minGap) continue;
       const push = (minGap - Math.abs(dx)) * step,

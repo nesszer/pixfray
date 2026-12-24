@@ -48,7 +48,7 @@ import {
 import { barWidthOf, duelQueues, liveAnnouncements } from "./overlay-duels.ts";
 import { duelZones, LABEL_ROW, moveFighter } from "./overlay-move.ts";
 import { updateStatus } from "./overlay-sync.ts";
-import { FIGHTER_SPACE, separate, stillWalking } from "./crowd.ts";
+import { floorGap, separate, stillWalking } from "./crowd.ts";
 
 type Box = { lo: number; hi: number; top: number; bottom: number };
 type Label = { text: string; color: string; x: number; y: number; w: number; rank: number; title: string };
@@ -155,7 +155,7 @@ function drawLabels(labels: Label[], bubbles: Bubble[], bars: Box[]) {
   ctx.strokeStyle = "rgba(0,0,0,.85)";
   const placed: Box[] = [];
   for (const l of labels.sort((a, b) => b.rank - a.rank)) {
-    const x = Math.max(l.w / 2 + 4, Math.min(width - l.w / 2 - 4, l.x));
+    const x = Math.round(Math.max(l.w / 2 + 4, Math.min(width - l.w / 2 - 4, l.x))); // steps with the body
     if (l.title) l.y = Math.min(l.y, height - TITLE_ROW - 5); // a fighter on a low lane lifts its nameplate so the title stays on screen
     const box = {
       lo: x - l.w / 2 - 4,
@@ -205,6 +205,7 @@ const SWAY: Partial<Record<string, [number, number]>> = {
 function drawFighter(p: Player, y: number, s: number, clock: number, now: number, ac: number, moving: boolean) {
   const ko = p.koUntil > clock;
   const sprite = sprites.get(p.renderAvatar) || sprites.get(p.avatar);
+  sprite?.load();
   const anim = p.anim && ac < p.anim.until ? p.anim : null;
   const progress = anim ? (ac - anim.start) / (anim.until - anim.start) : 0;
   const sway = anim && progress > 0 ? SWAY[anim.kind] : undefined;
@@ -235,8 +236,9 @@ function drawFighter(p: Player, y: number, s: number, clock: number, now: number
     });
     const image = walking && sprite.walk ? sprite.walk.image : sprite.image;
     const frame = walking && sprite.walk ? sprite.walk.frames[walkIndex(ac + p.phase)]! : picked.frame; // !: walk has 4 frames
-    // A single-frame sprite has no drawn walk, idle or strike, so overlay-motion.ts poses it. Its box, offsets and
-    // tilt land on whole pixels and whole degrees so the pixel art stays crisp; multi-frame sprites draw as drawn.
+    // A single-frame sprite has no drawn walk, idle or strike, so overlay-motion.ts poses it. Every fighter's box
+    // lands on whole pixels: between two, unsmoothed pixel art drops and doubles other columns on each frame, and a
+    // slow walk shimmers.
     const pose =
       single && !drawn
         ? singlePose({
@@ -253,11 +255,10 @@ function drawFighter(p: Player, y: number, s: number, clock: number, now: number
         : null;
     const h0 = s * (sprite.fit || 1),
       w0 = (h0 * frame.w) / frame.h;
-    const h = pose ? Math.round(h0 * pose.scaleY) : h0,
-      w = pose ? Math.round(w0 * pose.scaleX) : w0,
-      left = pose ? -Math.round(w / 2) : -w / 2;
-    if (pose) ctx.translate(Math.round(p.x + offset + pose.dx), Math.round(y + pose.dy));
-    else ctx.translate(p.x + offset, y);
+    const h = Math.round(h0 * (pose?.scaleY ?? 1)),
+      w = Math.round(w0 * (pose?.scaleX ?? 1)),
+      left = -Math.round(w / 2);
+    ctx.translate(Math.round(p.x + offset + (pose?.dx ?? 0)), Math.round(y + (pose?.dy ?? 0)));
     if (ko && !drawn) {
       const fall = Math.min(1, (clock - (p.koStart || clock - 400)) / 400);
       ctx.globalAlpha = 0.55;
@@ -299,7 +300,7 @@ function drawFighter(p: Player, y: number, s: number, clock: number, now: number
     drawBody(left);
     if (p.hat) drawHat(ctx, p.hat, ...place, sprite.head);
     if (p.accessory) drawAccessory(ctx, p.accessory, ...place, look);
-  } else {
+  } else if (!sprite || sprite.failed) {
     if (ko) ctx.globalAlpha = 0.5;
     ctx.translate(p.x + offset, y);
     ctx.scale(p.grow ?? 1, p.grow ?? 1); // draw() sets grow before it draws the fighter
@@ -337,7 +338,7 @@ function draw(now: number) {
   trail.draw(ctx, clock); // behind every fighter
   drawLootBack(clock);
   const zones = duelZones();
-  // Everyone moves first; then fighters standing inside a same-band neighbour drift apart, and the stage draws back to
+  // Everyone moves first; then fighters standing inside a neighbour drift apart, and the stage draws back to
   // front: a bigger lane stands higher, so further back. Duelists sit out the push entirely (their duel zone already
   // walks bystanders clear); knocked-out and held fighters stay put but still push their neighbours. A free fighter
   // draws walking only while it really moves once pushed (stillWalking), so one the crowd holds in place stands.
@@ -362,7 +363,7 @@ function draw(now: number) {
   }
   const left = Math.min(size / 2, width / 2);
   const right = Math.max(left, width - size / 2);
-  separate(free, { minGap: size * FIGHTER_SPACE, band: LABEL_ROW, step: Math.min(1, dt * 6), left, right });
+  separate(free, { minGap: floorGap(width, size, players.size), step: Math.min(1, dt * 6), left, right });
   for (const e of free) e.moving = stillWalking(e.p, e.x - e.from, dt) && e.moving;
   crowd.sort((a, b) => b.lane - a.lane);
   for (const { p, duel, moving, x } of crowd) {
@@ -389,7 +390,7 @@ function draw(now: number) {
       text,
       color: nameColor(p.color),
       x: p.x,
-      y: y + 23,
+      y: Math.round(y) + 23,
       w: p.labelWidth,
       rank: duel ? Infinity : p.lastSeen,
       title,

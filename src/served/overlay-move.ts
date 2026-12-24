@@ -1,15 +1,12 @@
-// Where fighters walk: duelists to their meeting point, everyone else along their lane and clear of running duels.
+// Where fighters walk: duelists to their meeting point, everyone else to spots of their own, clear of running duels.
 import type { ArenaDuel } from "./parse.ts";
-import { DUEL_GROW, duelFor, findPlayer, meetPoints, openDuels, players, size, width } from "./overlay-stage.ts";
+import { DUEL_GROW, findPlayer, meetPoints, openDuels, players, size, width } from "./overlay-stage.ts";
 import type { Player } from "./overlay-stage.ts";
 import { placeMeet } from "./overlay-duels.ts";
-import { keepOnStage, walkStep } from "./crowd.ts";
+import { keepOnStage, roomGap, walkStep } from "./crowd.ts";
 
-export const LABEL_ROW = 20; // nameplate line height; fighters whose lanes differ by this much pass each other
+export const LABEL_ROW = 20; // nameplate line height
 type Zone = { x: number; gap: number; label: number };
-
-// Whether a fighter walks its lane this frame (moveFighter's free branch): not knocked out, held or in a duel.
-const walksFree = (q: Player, clock: number) => !(q.koUntil > clock) && !(q.holdUntil > clock) && !duelFor(q);
 
 // Ground taken by running duels: where the two fighters stand, plus room for their nameplates (fixed 20px text, often
 // wider than the sprite). labelWidth is measured when the nameplate is drawn (last frame).
@@ -26,6 +23,12 @@ export function moveFighter(p: Player, duel: ArenaDuel | null, clock: number, dt
   const opponent = duel ? findPlayer(String(duel.a) === p.userId ? duel.b : duel.a) : null;
   const ko = p.koUntil > clock;
   let moving = false;
+  const left = Math.min(size / 2, width / 2),
+    right = Math.max(left, width - size / 2);
+  const taken = zones.map((z) => {
+    const half = z.gap / 2 + Math.max((size * DUEL_GROW) / 2 + size / 2, (z.label + (p.labelWidth || 0)) / 2 + 12);
+    return { lo: z.x - half, hi: z.x + half };
+  });
   if (duel?.status === "active" && opponent) {
     // Duels happen where the characters stand: both walk to the midpoint between them and face each other.
     let meet = meetPoints.get(duel.id);
@@ -45,24 +48,17 @@ export function moveFighter(p: Player, duel: ArenaDuel | null, clock: number, dt
   } else if (duel?.status === "pending" && opponent) {
     p.direction = opponent.x >= p.x ? 1 : -1;
   } else if (!ko && !(p.holdUntil > clock)) {
-    // Personal space: a walker about to run into a neighbour (its nameplate, a knocked-out body, a duelist) turns
-    // around (crowd.ts walkStep). Fighters in different lanes have nameplates at different heights and pass.
-    walkStep(p, players.values(), clock, dt, size, LABEL_ROW, (q) => walksFree(q, clock));
-    moving = true;
+    // A stroll to a spot of its own, short of the neighbours and the duels (crowd.ts walkStep).
+    const gap = roomGap(width, size, players.size);
+    moving = walkStep(p, players.values(), clock, dt, { gap, left, right, rand: Math.random, zones: taken });
   }
-  const left = Math.min(size / 2, width / 2),
-    right = Math.max(left, width - size / 2);
   if (duel?.status !== "active" && !ko) {
     // A bystander who walks into a duel turns back; one already inside walks out the nearer open side.
-    const zone = zones
-      .map((z) => {
-        const half = z.gap / 2 + Math.max((size * DUEL_GROW) / 2 + size / 2, (z.label + (p.labelWidth || 0)) / 2 + 12);
-        return { lo: z.x - half, hi: z.x + half };
-      })
-      .find((z) => p.x > z.lo && p.x < z.hi);
+    const zone = taken.find((z) => p.x > z.lo && p.x < z.hi);
     if (zone && (zone.lo >= left || zone.hi <= right)) {
       const out = zone.hi > right || (zone.lo >= left && p.x - zone.lo < zone.hi - p.x) ? -1 : 1;
       p.direction = out;
+      p.goal = undefined;
       p.x += out * Math.max(p.speed, 90) * dt;
       moving = true;
     }

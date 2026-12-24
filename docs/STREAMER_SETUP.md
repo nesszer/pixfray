@@ -201,12 +201,12 @@ The same answers are under "If something doesn't work" at the bottom of Stream s
 - **The mod page says "Too many requests in a few seconds":** clicks came faster than the site allows
   from one network (about 20 requests in 10 seconds, the page's own refreshes included). Wait 10 seconds and
   try again; nothing from the refused clicks was saved.
-- **Fighters crowd the stage:** fighters walk on at the most open spot, step apart when they
-  stand inside each other and turn around before walking into a neighbour. On a full stage a
-  fighter boxed in by its neighbours stands still until there is room. A full stage keeps the
+- **Fighters crowd the stage:** fighters walk on at the most open spot, and each strolls
+  about on its own stretch of floor, wider the fewer there are. On a full stage a fighter boxed in
+  by its neighbours stands still until there is room. A full stage keeps the
   most recent chatters. A chatter sent off to make room for a newer one comes back when they chat
   again. Chatters who don't fit yet, or who left because the window got narrower or the limit
-  dropped, walk on once there is room (with `arena=1`). The stage holds about 42 fighters at
+  dropped, walk on once there is room (with `arena=1`). The stage holds about 29 fighters at
   1920 px and the default size; a smaller `size=` in the overlay link (docs/PAGES.md) fits more.
 - **Mod access expired:** your moderators can't open the mod controls. Click **Reconnect mod
   access** under **Let your moderators help** while signed in to Twitch as yourself.
