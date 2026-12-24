@@ -5,7 +5,7 @@ import type { Player } from "./overlay-stage.ts";
 import { placeMeet } from "./overlay-duels.ts";
 import { keepOnStage, roomGap, walkStep } from "./crowd.ts";
 
-export const LABEL_ROW = 20; // nameplate line height
+export const LABEL_ROW = 14; // nameplate line height
 type Zone = { x: number; gap: number; label: number };
 
 // Ground taken by running duels: where the two fighters stand, plus room for their nameplates (fixed 20px text, often

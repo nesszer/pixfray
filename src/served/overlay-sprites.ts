@@ -23,7 +23,7 @@ export type Sprite = Omit<CatalogItem, "frames" | "animations" | "fps" | "walk">
   animations: Record<string, Frame[]>;
   image: HTMLImageElement;
   loaded: boolean;
-  /** The last load failed: the fighter draws as the plain fallback figure until a retry works. */
+  /** The last load failed, or takes over SLOW_MS: the fighter draws as the plain fallback figure until it works. */
   failed: boolean;
   fps: number;
   fit?: number;
@@ -31,6 +31,7 @@ export type Sprite = Omit<CatalogItem, "frames" | "animations" | "fps" | "walk">
   /** Starts loading the sheets; the draw loop calls it for whoever is on stage. Later calls do nothing. */
   load: () => void;
 };
+const SLOW_MS = 1000; // a sheet still on its way after this long: show the fallback figure meanwhile
 const RETRY_MS = 30_000; // how long after a failed load a character on stage asks again
 export const sprites = new Map<string, Sprite>();
 /** The built-in characters a chatter without a saved look gets at random; the entry fills it. */
@@ -82,7 +83,10 @@ function addSprite(id: string, item: CatalogItem) {
     fps: Math.max(1, Math.min(30, Number(item.fps) || 8)),
     // Only characters on stage are fetched: the whole catalog is about 18 MB, on the connection the stream goes out on.
     load() {
-      if (!image.src) image.src = url.href;
+      if (!image.src) {
+        image.src = url.href;
+        setTimeout(() => (sprite.failed ||= !sprite.loaded), SLOW_MS);
+      }
       if (walk && sprite.walk && !sprite.walk.image.src) sprite.walk.image.src = walk.url;
     },
   };

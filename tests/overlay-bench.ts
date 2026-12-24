@@ -2,7 +2,7 @@
 // give), first on the graphics card and then without one (OBS with browser hardware acceleration off). Prints the
 // script time per frame, the CPU time per frame of each Chrome process, the frame gaps, and what loading it fetched. No server and no network:
 // it serves src/served and public itself, and every API and socket is stubbed.
-// Usage: node tests/overlay-bench.ts [--root <checkout>[,<checkout>]] [--fighters 40] [--secs 8] [--mode gpu|software] [--scene busy] [--shot x.png]
+// Usage: node tests/overlay-bench.ts [--root <checkout>[,<checkout>]] [--fighters 29] [--secs 8] [--mode gpu|software] [--scene busy] [--shot x.png]
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -23,7 +23,7 @@ const arg = (name: string, fallback: string) => {
 const roots = arg("root", ".")
   .split(",")
   .map((dir) => path.resolve(dir)); // several: compared in one Chrome turn
-const count = Number(arg("fighters", "40"));
+const count = Number(arg("fighters", "29"));
 const secs = Number(arg("secs", "8"));
 const only = arg("mode", "");
 const busy = arg("scene", "steady") === "busy"; // fighters walk on one by one while duels play, every cache cold
@@ -186,6 +186,7 @@ for (const mode of ["gpu", "software"].filter((m) => !only || m === only)) {
         for (const p of processInfo) sum[p.type] = (sum[p.type] ?? 0) + p.cpuTime * 1000;
         return sum;
       };
+      const atStart = { sheets, bytes }; // a busy scene downloads more as fighters walk on
       const start = await page.evaluate(() => ({ long: window.__long, gap: Math.max(...window.__gaps.slice(1)) }));
       await page.evaluate(() => (window.__draws.length = window.__gaps.length = 0));
       const before = await cpu();
@@ -218,9 +219,9 @@ for (const mode of ["gpu", "software"].filter((m) => !only || m === only)) {
           at(gaps, 1).toFixed(0) +
           " ms" +
           " | start: " +
-          sheets +
+          atStart.sheets +
           " pictures " +
-          (bytes / 1e6).toFixed(1) +
+          (atStart.bytes / 1e6).toFixed(1) +
           " MB, long tasks " +
           (start.long.map((ms) => ms.toFixed(0)).join("+") || 0) +
           " ms, worst gap " +

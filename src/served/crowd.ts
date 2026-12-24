@@ -89,8 +89,10 @@ export function walkStep<T extends Walker>(p: T, others: Iterable<T>, clock: num
   const boxed = lo > hi,
     crowded = boxed || p.x < lo || p.x > hi;
   if (!crowded && (p.restUntil ?? 0) > clock) return false;
-  if (boxed) p.goal = Math.max(stroll.left, Math.min(stroll.right, (lo + hi) / 2));
-  else p.goal = p.goal === undefined ? lo + stroll.rand() * (hi - lo) : Math.max(lo, Math.min(hi, p.goal));
+  if (boxed) {
+    const open = ownFloor(p, [], stroll); // the walls and duels alone: the middle may lie past one
+    p.goal = Math.max(open.lo, Math.min(open.hi, (lo + hi) / 2));
+  } else p.goal = p.goal === undefined ? lo + stroll.rand() * (hi - lo) : Math.max(lo, Math.min(hi, p.goal));
   const away = p.goal - p.x;
   if (Math.abs(away) < 2) {
     p.goal = undefined;
@@ -131,7 +133,7 @@ export function stillWalking(p: Pacer, step: number, dt: number) {
 
 export type Spaced = { x: number; fixed: boolean };
 export type SpaceOptions = { minGap: number; step: number; left: number; right: number };
-// One frame of push-apart, in place, whatever the lanes: two fighters closer than minGap step apart by `step` (0..1)
+// One frame of push-apart, in place: two fighters closer than minGap step apart by `step` (0..1)
 // of the overlap. Both share it; a fixed one (knocked out, held) stays and the other takes
 // all of it. Fighters at the same x part in list order (the earlier one goes left). Everyone ends inside [left, right].
 export function separate(list: Spaced[], opts: SpaceOptions) {

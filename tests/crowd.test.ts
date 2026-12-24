@@ -152,6 +152,14 @@ test("walkStep: walks to its own spot, rests there, then goes on", () => {
   assert.ok(clock - arrived >= 700 && clock - arrived <= 3400, "rested " + (clock - arrived) + " ms");
 });
 
+test("walkStep: boxed in beside a duel, it never heads into the duel", () => {
+  const p = { ...at(600), direction: 1 };
+  const zones = [{ lo: 450, hi: 600 }];
+  walkStep(p, [at(425), p, at(700)], 10_000, 0.1, { ...stroll, gap: 180, zones });
+  assert.equal(p.x, 600);
+  assert.equal(p.direction, 1, "still faces away from the duel");
+});
+
 test("walkStep: never falls in behind a neighbour, whichever way that one walks", () => {
   for (const direction of [-1, 1]) {
     const p = at(500, { goal: 900 }),
