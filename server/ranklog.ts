@@ -15,6 +15,8 @@ export type Rank = { elo: number; wins: number; losses: number };
 /** Called from ChannelRoom's constructor, after the profiles table exists. */
 export function ensureRankLogSchema(sql: SqlStorage, now: number): void {
   const fresh = !sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'rank_log'").toArray().length;
+  // The leaderboard reads profiles in this order (room-routes.ts leaderboard) and stops at 100 rows.
+  sql.exec("CREATE INDEX IF NOT EXISTS profiles_rank ON profiles(elo DESC, wins DESC, username COLLATE NOCASE ASC)");
   sql.exec(
     "CREATE TABLE IF NOT EXISTS rank_log (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, user_id TEXT NOT NULL, username TEXT NOT NULL, elo INTEGER NOT NULL, wins INTEGER NOT NULL, losses INTEGER NOT NULL)",
   );
