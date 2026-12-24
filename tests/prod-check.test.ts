@@ -149,6 +149,31 @@ test("prod check: readOnlyGet sends only the override header and refuses before 
   assert.throws(() => readOnlyGet("https://prod.example", { cookie: "x" }, fetcher), /not allowed/);
 });
 
+test("prod check: readOnlyGet waits out the edge rate limit twice, and passes on any other refusal", async () => {
+  const limited = () =>
+    new Response("<!doctype html>", { status: 429, headers: { "content-type": "text/html", "retry-after": "10" } });
+  const run = async (answers: Response[]) => {
+    const waits: number[] = [];
+    let asked = 0;
+    const fetcher: Fetcher = async () => answers[asked++] ?? limited();
+    const get = readOnlyGet("https://prod.example", {}, fetcher, 10_000, async (ms) => waits.push(ms));
+    return { status: (await get("/api/health")).status, asked, waits: waits.length, shortest: Math.min(...waits) };
+  };
+  const once = await run([limited(), new Response("{}")]);
+  assert.deepEqual([once.status, once.asked, once.waits], [200, 2, 1]);
+  assert.ok(once.shortest >= 10_000, "waits at least Retry-After");
+  const always = await run([]);
+  assert.deepEqual([always.status, always.asked, always.waits], [429, 3, 2]);
+  const own = await run([Response.json({ error: "Too many requests" }, { status: 429 })]);
+  assert.deepEqual(
+    [own.status, own.asked, own.waits],
+    [429, 1, 0],
+    "the Worker's own 429 is JSON and is a real answer",
+  );
+  const down = await run([new Response("<!doctype html>", { status: 503, headers: { "content-type": "text/html" } })]);
+  assert.deepEqual([down.status, down.asked, down.waits], [503, 1, 0]);
+});
+
 // A cheap guard on top of readOnlyGet: the script and its helpers never mention a token, a key file, a credentials
 // header or a write method. A new need for one of these belongs in tests/staging-check.ts, not here.
 test("prod check: the script source names no token, key file, credentials header or write method", () => {

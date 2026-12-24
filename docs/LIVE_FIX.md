@@ -154,7 +154,8 @@ MINI_BASE_URL=https://staging.pixfray.xyz bun run test:prod   # rehearse on stag
 - Read-only by construction: every request goes through `readOnlyGet` (scripts/lib/prod-check.ts), which sends
   only GET or HEAD, no cookie and no credentials header, follows redirects itself, and refuses another origin and
   `/api/devtools`, `/api/admin`, `/api/dev`, `/api/state`, `/api/live` and `/auth/` before any request is made. It
-  reads no token or key file, never opens the live socket and never touches chat. `tests/prod-check.test.ts` covers
+  reads no token or key file, never opens the live socket and never touches chat. When the edge rate limit
+  (docs/CONTRACTS.md §2) answers, it waits as told and asks again, at most twice, so runs back to back don't fail on it. `tests/prod-check.test.ts` covers
   the refusals and fails if the script's source names `DEV_TOOLS_TOKEN`, a secrets file, `Authorization` or a write
   method.
 - `--version-id` sends `Cloudflare-Workers-Version-Overrides: <worker>="<uuid>"` on every request (the Worker from
