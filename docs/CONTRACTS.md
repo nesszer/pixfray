@@ -965,6 +965,9 @@ bun run release:cut        # release PR only: roll changes/*.md into package.jso
 - Browser tests take `MINI_BASE_URL`; `tests/e2e-local.ts` sends signed EventSub webhooks to the
   real Worker (it needs `MINI_AUTH_SECRET`, which scripts/test-all.ts reads from `.dev.vars`
   without printing it) and drives the overlay, dashboard, admin and dev pages.
+- `bun run test:twitch-loop` (`tests/twitch-loop.ts`) runs the test site's build against a stand-in for Twitch: sign-up,
+  the bot joining, `!fray` as a signed webhook and the answer the bot posts, with Stream setup open. It never contacts
+  Twitch, so it can't show that Twitch delivers a line or accepts an answer.
 - The overlay draws the arena only with `arena=1` (the OBS URL from the setup page adds it).
 - Worker unit tests share `tests/worker-fakes.ts`: the bound `SECRETS`, `namespace()` room fakes, `realRooms()`
   (real ChannelRooms on `node:sqlite`) and `roomCall()`, `memoryAuth()` and `sqliteAuth()` stores, `signIn()`,
