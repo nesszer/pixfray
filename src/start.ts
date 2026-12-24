@@ -108,12 +108,13 @@ async function askChannel(problem = "") {
   const r = await api("/auth/confirm");
   if (!r.ok) {
     const again = button("Try again", () => askChannel(), { class: "btn btn-primary" });
-    return show("Couldn't check your Twitch account", "Nothing was set up yet.", [again], errorText(r));
+    return show("Couldn't check your Twitch account", "Try again in a moment.", [again], errorText(r));
   }
   if (!r.data.user) return signInCard(PROBLEMS.expired);
   const { id, displayName } = r.data.user,
     known = Boolean(r.data.known),
     waiting = Boolean(r.data.waiting);
+  let tried = false; // a yes that failed may have turned the channel on first, so the page can't say nothing was set up
   // One answer at a time: both buttons wait while either is sent.
   const send = (params: Record<string, string>) =>
     busy(yes, () => busy(other, () => api("/auth/confirm?" + new URLSearchParams(params), { method: "POST" })));
@@ -125,6 +126,7 @@ async function askChannel(problem = "") {
         yes.disabled = other.disabled = true; // the page is leaving: a second yes would find the sign-up already used
         return location.assign(done.data.to);
       }
+      if (done.status !== 409) tried = true;
       if (done.status === 409) return askChannel("Another account signed in since. Check the name.");
       show(title, text, [yes, other], errorText(done));
     },
@@ -133,7 +135,7 @@ async function askChannel(problem = "") {
   const other = button("Use another account", async () => {
     const gone = await send({ cancel: "1" });
     if (!gone.ok) return show(title, text, [yes, other], errorText(gone));
-    switchAccount(gone.data.forgotten && !known ? displayName : "");
+    switchAccount(gone.data.forgotten && !known && !tried ? displayName : "");
     $("#signup-actions a").focus({ preventScroll: true }); // the pressed button is gone
   });
   const title = waiting

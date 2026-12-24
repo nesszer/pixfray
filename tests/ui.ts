@@ -2663,9 +2663,11 @@ try {
       const posts: string[] = [];
       let user: object | null = { id: "55", login: "nightowl", displayName: "NightOwl" },
         known = false,
+        waitingFails = false,
         answer: { status: number; body: object } = { status: 409, body: { error: "changed" } };
       await page.route("**/auth/confirm*", (r) => {
-        if (r.request().method() === "GET") return json(r, { user, known });
+        if (r.request().method() === "GET")
+          return waitingFails ? json(r, { error: "Try again" }, 503) : json(r, { user, known });
         const query = new URL(r.request().url()).search;
         posts.push(query);
         return query === "?cancel=1" ? json(r, { forgotten: true }) : json(r, answer.body, answer.status);
@@ -2688,6 +2690,20 @@ try {
       assert.deepEqual(await hrefs(page, "#signup-actions a"), ["https://www.twitch.tv/", "/auth/login?signup=1"]);
       await page.locator(card).screenshot({ path: shots + "/start-switch-" + s.name + ".png" });
       assert.deepEqual(posts, ["?user=55", "?cancel=1"]);
+      // a yes that failed on the server may have turned the channel on: the page no longer says nothing was set up
+      answer = { status: 503, body: { error: "Try again" } };
+      await visit(page, "/start/?confirm=1", "#signup-actions button");
+      await page.click("#signup-actions .btn-primary");
+      await page.waitForSelector("#signup-problem:not([hidden])");
+      await page.click("#signup-actions button:not(.btn-primary)");
+      await waitText(page, "#signup-title", /^Switch your Twitch account$/);
+      await textHas(page, "#signup-text", /^On Twitch, log out/);
+      // the question can't be read (a page restored with Back may already be set up): no claim either way
+      waitingFails = true;
+      await visit(page, "/start/?confirm=1", "#signup-problem:not([hidden])");
+      await textIs(page, "#signup-title", "Couldn't check your Twitch account");
+      await textIs(page, "#signup-text", "Try again in a moment.");
+      waitingFails = false;
       // a channel already on PixFray, then the yes that goes through
       known = true;
       answer = { status: 200, body: { to: "/start/?error=full" } };
