@@ -194,15 +194,23 @@
             <h3>Add the overlay to OBS</h3>
             <p class="small muted" data-detail></p>
             <div class="stack" id="obs-setup">
-              <ol class="small">
-                <li>Click Copy link.</li>
-                <li>In OBS, add a Browser Source and paste the whole link as its URL.</li>
-                <li>Set it to 1920 × 1080 at 30 FPS, and turn off "Shutdown source when not visible".</li>
-              </ol>
-              <div><label for="obs-url">OBS Browser Source URL</label><input id="obs-url" readonly></div>
-              <div class="toolbar"><button class="btn btn-primary" id="copy" type="button">Copy link</button><a class="btn" id="preview-link" target="_blank" rel="noopener">Open live overlay</a><a class="btn" id="demo" target="_blank" rel="noopener">Open demo overlay</a></div>
+              <div class="stack" id="obs-drag">
+                <p class="small">Drag this tile onto the preview in OBS and click Yes when OBS asks. It adds the overlay at 1920 × 1080.</p>
+                <a class="obs-tile" id="obs-tile" draggable="true" aria-describedby="copy-status"><svg class="mark" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 2h6v6H2zM12 2h6v6h-6zM7 7h6v6H7zM2 12h6v6H2zM12 12h6v6h-6z"/></svg><strong>PixFray overlay</strong><span class="small muted">Drag into OBS, or click to copy the link</span></a>
+              </div>
+              <div class="toolbar"><button class="btn" id="copy" type="button">Copy link</button><a class="btn" id="preview-link" target="_blank" rel="noopener">Open live overlay</a><a class="btn" id="demo" target="_blank" rel="noopener">Open demo overlay</a></div>
               <p class="status" id="copy-status" role="status"></p>
               <p class="hint">The background is transparent. The demo plays made-up duels and saves nothing.</p>
+              <details class="small" id="obs-manual"><summary>Add it by hand with the link</summary>
+                <div class="stack">
+                  <ol>
+                    <li>Click Copy link.</li>
+                    <li>In OBS, add a Browser Source and paste the whole link as its URL.</li>
+                    <li>Set it to 1920 × 1080 at 30 FPS, and turn off "Shutdown source when not visible".</li>
+                  </ol>
+                  <div><label for="obs-url">OBS Browser Source URL</label><input id="obs-url" readonly></div>
+                </div>
+              </details>
               <fieldset class="stack" id="overlay-switches">
                 <legend>Overlay switches</legend>
                 <p class="hint">Saved for the channel, not the link: open overlays change within seconds, and mods can flip these on the Rules tab.</p>
