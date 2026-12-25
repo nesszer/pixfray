@@ -4182,6 +4182,20 @@ body:has(.hero-card.has-3d) .site-foot {
   .topbar nav a[aria-current] {
     display: none;
   }
+  /* three links don't fit beside the wordmark: the footer has "See a duel" */
+  body:not(.admin-page)
+    .topbar
+    nav:has(a.nav-cta:not([aria-current])):has(a[href="/start/"]:not([aria-current]))
+    a[href="/"] {
+    display: none;
+  }
+}
+/* the smallest phones: the mark stands in for the wordmark, which screen readers still read */
+@media (max-width: 350px) {
+  .topbar .brand {
+    font-size: 0;
+    min-width: 44px;
+  }
 }
 /* phones: a shorter heading buys the stage room, so the fighter reads at a glance */
 @media (max-width: 480px) {
