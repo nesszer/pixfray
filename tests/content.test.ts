@@ -137,6 +137,8 @@ test("the terms page names the banned art, removal, no guarantees and no tie to 
     "PixFray isn't part of Twitch",
   ])
     assert.ok(html.includes("<h2>" + heading + "</h2>"), heading);
+  // email_off keeps Cloudflare from swapping the address for "[email protected]", which needs a script to undo.
+  assert.ok(html.includes('<!--email_off--><a href="mailto:%SITE_EMAIL%">%SITE_EMAIL%</a><!--/email_off-->'));
   for (const page of [
     "index",
     "intro/index",

@@ -34,6 +34,7 @@ test("pages and browser scripts carry no hard-coded owner, channel or domain", a
   const words = [
     site.owner.login,
     site.owner.twitchId,
+    site.owner.email,
     ...site.builtinChannels,
     ...Object.values(site.origins).map((o) => new URL(o).host),
   ];

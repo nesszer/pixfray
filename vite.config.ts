@@ -10,10 +10,11 @@ import { MEDIAPIPE_DIR, MEDIAPIPE_FILES, MEDIAPIPE_VERSION } from "./src/tap-fil
 // intro/index.html (3D showcase, served at "/" by server/worker.ts page()).
 // Add new pages here as extra inputs; files in public/ are copied as-is.
 // The pages' HTML names the site through tokens filled in from site.config.js, so a copy of PixFray needs no HTML edits:
-// %SITE_CHANNEL% (default channel), %SITE_OWNER% (owner login), %SITE_ORIGIN%, %SITE_HOST% and %SITE_TEST_ORIGIN% (production and test sites).
+// %SITE_CHANNEL% (default channel), %SITE_OWNER% (owner login), %SITE_EMAIL% (owner's contact email), %SITE_ORIGIN%, %SITE_HOST% and %SITE_TEST_ORIGIN% (production and test sites).
 const SITE_TOKENS = {
   SITE_CHANNEL: site.defaultChannel,
   SITE_OWNER: site.owner.login,
+  SITE_EMAIL: site.owner.email,
   SITE_ORIGIN: site.origins.production,
   SITE_HOST: new URL(site.origins.production).host,
   SITE_TEST_ORIGIN: site.origins.test,
