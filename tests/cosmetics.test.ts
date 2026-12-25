@@ -19,6 +19,11 @@ test("recolored frames: a sprite not drawn for 30 s leaves the cache, the others
   assert.equal(recoloredCount(), 0, "a was idle 35 s");
   recoloredFrame(b, frame, "gold", "", 60000);
   assert.equal(recoloredCount(), 1, "b came back and is cached again");
+  sweepRecolored(60000);
+  recoloredFrame(a, frame, "gold", "", 1000); // the computer's clock was set back
+  sweepRecolored(2000);
+  sweepRecolored(33000);
+  assert.equal(recoloredCount(), 0, "sweeps go on after the clock steps back");
 });
 
 test("cosmetic ids: the overlay drawings (src/served/cosmetics.ts) match the server lists", async () => {

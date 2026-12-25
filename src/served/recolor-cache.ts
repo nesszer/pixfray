@@ -29,10 +29,12 @@ export function recoloredFrame(image: CanvasImageSource, frame: Frame, id: strin
   return entry.canvas;
 }
 export function sweepRecolored(now = Date.now()) {
-  if (now - lastRecolorSweep < RECOLOR_SWEEP_MS) return;
+  // The computer's clock can step back: sweep then too, and count idle time from the new clock.
+  if (now >= lastRecolorSweep && now - lastRecolorSweep < RECOLOR_SWEEP_MS) return;
   lastRecolorSweep = now;
   for (const [image, byKey] of recolored) {
     for (const [key, entry] of byKey) {
+      entry.drawn = Math.min(entry.drawn, now);
       if (now - entry.drawn <= RECOLOR_IDLE_MS) continue;
       byKey.delete(key);
       recoloredEntries--;
