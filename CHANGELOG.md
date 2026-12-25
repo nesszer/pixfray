@@ -15,6 +15,25 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.34.1 - 2026-12-25
+
+After "Show all" on the fighter page, the remaining character sheets load as they scroll near the screen. Before, a slow device, or a switch to another tab and back, downloaded all of them at once.
+
+- `src/voxthumb.ts`: 3D thumbnails draw only when their tile nears the screen; the idle pass over every shown tile (`voxAll`) is gone. Tiles scrolled past before their turn no longer hold up the ones on screen. A sheet that takes over 10 s to arrive still gets its thumbnail.
+- `tests/ui.ts`: after "Show all" and a tab switch the page fetches only nearby sheets, and the last tile gets its thumbnail once scrolled to.
+
+## 0.34.0 - 2026-12-25
+
+On phones the header's links no longer run into the PixFray wordmark on the privacy, changelog, sign-up and owner pages.
+
+- `public/dashboard.css`: up to 480px, a bar with "For streamers" and "Pick your fighter" leaves "See a duel" to the footer; up to 350px the mark stands in for the wordmark.
+- `tests/ui.ts`: measures the header on every page from 320px to 480px.
+
+A terms page at `/terms/`, linked next to Privacy in every footer.
+
+- `terms/index.html`: who can use PixFray, art and names that aren't allowed, what can be removed, no guarantees, not part of Twitch.
+- `server/hosts.ts`, `server/worker.ts`, `cloudflare.config.ts`, `public/_headers`: the page is routed and protected like `/privacy/`, and is in the sitemap.
+
 ## 0.33.2 - 2026-12-25
 
 The leaderboard order now has an index. `server/ranklog.ts` creates `profiles_rank` (elo desc, wins desc, username case-insensitive) when a channel room wakes, so the top-100 read (`!ranks`, `/api/leaderboard`, the `/play/` picker) walks the index instead of sorting every profile. Rows and order are unchanged, ties included. `tests/leaderboard-index.test.ts` checks the query plan and the order. If the one-time index build is refused, the room logs it, starts anyway and tries again on its next start.
