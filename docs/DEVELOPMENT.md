@@ -128,8 +128,8 @@ Changes reach `main` through a pull request:
    fragment, `changes/<slug>.md` (format in `changes/README.md`), instead of bumping the version; the release PR
    runs `bun run release:cut` to bump and roll the fragments up (docs/LIVE_FIX.md "Versions").
 2. Run `bun run ci:box` on the committed branch: every PR check (format, lint, types, unit tests, build, audit) on a
-   cloud box, and a secret scan of the branch's history on your machine. Its last line names the commit and says
-   passed or FAILED; put that line in the PR. Run it again after each push. Don't wait for CircleCI or start the GitHub Actions
+   cloud box, and a secret scan of the branch's history on your machine. Its last line names the commit, says
+   passed or FAILED, and where it ran; put that line in the PR. Run it again after each push. Don't wait for CircleCI or start the GitHub Actions
    workflow by hand; that workflow is for PRs from forks. A fresh reviewer agent, one that didn't write the
    change, reviews the PR against `AGENTS.md` and `DESIGN.md` and posts its findings on the PR. CodeRabbit no longer
    reviews: the nesszer org's subscription is cancelled. `.coderabbit.yaml` stays in the repo unused.
