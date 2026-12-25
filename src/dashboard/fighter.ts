@@ -15,6 +15,7 @@ import type { Stat } from "../../server/upgrades.ts";
 import { CHARACTER_GROUPS } from "../character-groups.ts";
 import { chatPanel } from "../chat-panel.ts";
 import { parseChatLine } from "./chat-line.ts";
+import { initRail, renderRail } from "./rail.ts";
 import {
   state,
   stage,
@@ -211,6 +212,7 @@ export function pickCharacter(id: string) {
   renderPreview();
   renderSave();
 }
+initRail(pickCharacter);
 export function renderCharacters() {
   const list = pickable();
   if (!list.length)
@@ -270,6 +272,7 @@ export function renderCharacters() {
     }),
   );
   filterCharacters();
+  renderRail();
 }
 function filterCharacters() {
   const q = state.filter.q.trim().toLowerCase(),
@@ -353,6 +356,7 @@ export function renderPreview() {
     elo = state.profile?.elo ?? state.config?.initialElo ?? 1000;
   stage.set({ entry, hat: d.hat, pet: petById(d.pet), color: d.color, name, elo, looks: looks(d) });
   render3d();
+  renderRail();
   if (document.activeElement !== chatLine) chatLine.value = "I fight as " + (entry ? entry.label || entry.id : "");
   const plate = $("#showcase-plate");
   plate.textContent = name + " · " + elo;

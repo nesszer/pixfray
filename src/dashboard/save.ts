@@ -294,7 +294,7 @@ export function showOff(off: string) {
     h("a", { href: "/play/" }, "pick another channel"),
     ".",
   );
-  for (const el of [form, $(".fight-chat"), $(".fight-pick .tabs")]) el.hidden = true;
+  for (const el of [form, $(".fight-chat"), $(".fight-pick .tabs"), $("#rail")]) el.hidden = true;
   $("#panel-ranks").hidden = false;
 }
 
