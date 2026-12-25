@@ -35,6 +35,7 @@
     "scripts/lib/staging-check.ts",
     "tests/staging-check.ts",
     "tests/staging-check.test.ts",
-    "tests/staging-overlay.ts"
+    "tests/staging-overlay.ts",
+    "tests/shaders-page.ts"
   ]
 }
