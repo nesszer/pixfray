@@ -1,0 +1,50 @@
+# Format, lint, type checks, unit tests, a production build, a dependency audit and a secret scan, in one job.
+# No secrets, no deploys: deploys stay in .github/workflows/deploy.yml, which /api/dev starts.
+# The trigger and auto-cancel live in the CircleCI project (circleci.com, org Neszr, project pixfray), not here: a run
+# starts for a branch with an open pull request, and a newer push cancels the older run. By hand:
+# `circleci run trigger --project <slug> --branch <branch>` (docs/DEVELOPMENT.md).
+# CircleCI doesn't build pull requests from forks; .github/workflows/ci.yml does.
+version: 2.1
+
+jobs:
+  check:
+    docker:
+      # Node runs the .ts scripts with no flags; pinned to the version they are checked on.
+      - image: cimg/node:22.22.3@sha256:839b2f09a95b90c6f3cee344bfbb3e3fda8c26d12ede6d7f76666cacf86486dc
+    resource_class: large
+    environment:
+      BUN_VERSION: 1.5.0
+      BUN_SHA256: a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      # The whole history, so a secret committed and then removed still fails the scan below.
+      - checkout:
+          method: full
+      # Both binaries are pinned by checksum and downloaded each run: any branch can write a CircleCI cache.
+      - run:
+          name: Install Bun and gitleaks
+          command: |
+            mkdir -p ~/bin && cd "$(mktemp -d)"
+            curl -sSfL --retry 3 -o bun.zip "https://github.com/oven-sh/bun/releases/download/bun-v${BUN_VERSION}/bun-linux-x64.zip"
+            echo "$BUN_SHA256  bun.zip" | sha256sum -c -
+            unzip -q bun.zip
+            mv bun-linux-x64/bun ~/bin/bun
+            ln -s bun ~/bin/bunx
+            curl -sSfL --retry 3 -o gitleaks.tar.gz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+            echo "$GITLEAKS_SHA256  gitleaks.tar.gz" | sha256sum -c -
+            tar -xzf gitleaks.tar.gz -C ~/bin gitleaks
+            echo 'export PATH="$HOME/bin:$PATH"' >> "$BASH_ENV"
+      - run: bun install --frozen-lockfile
+      - run: bun run check
+      - run: bunx cf build
+      # Fails on a high or critical advisory in any installed package.
+      - run: bun run audit
+      - run:
+          name: Scan the git history for secrets
+          command: gitleaks git --config .gitleaks.toml --redact --no-banner .
+
+workflows:
+  ci:
+    jobs:
+      - check
