@@ -438,6 +438,8 @@ export function giftDollars(
     day = new Date(now).toISOString().slice(0, 10);
   if (mod && row.userId === actorId)
     return { ok: false, reason: "self_gift", error: "Mods can't gift dollars to themselves" };
+  const dollars = Math.max(0, Math.min(MAX_DOLLARS, row.dollars + amount));
+  const credited = Math.max(0, dollars - row.dollars); // what the receiver can take counts against the mod's day
   if (mod && amount > 0) {
     const given = Number(
       sql
@@ -454,10 +456,9 @@ export function giftDollars(
       "INSERT INTO mod_gifts (actor_id, day, amount) VALUES (?, ?, ?) ON CONFLICT(actor_id, day) DO UPDATE SET amount = amount + excluded.amount",
       actorId,
       day,
-      amount,
+      credited,
     );
   }
-  const dollars = Math.max(0, Math.min(MAX_DOLLARS, row.dollars + amount));
   sql.exec("UPDATE profiles SET dollars = ? WHERE user_id = ?", dollars, row.userId);
   logRoomEvent(room, "command", `${actorName || actorId} gift ${amount} -> ${row.username}`, {
     channel,

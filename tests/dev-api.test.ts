@@ -849,6 +849,15 @@ test("the dev token can't save code or deploy, or touch production; rollback to 
   assert.equal((await dev("rollback", { target: "test" })).status, 202);
 });
 
+test("rollback takes a string target only: an array that reads as production is refused", async (t) => {
+  const calls = stubFetch(t, [["POST", /\/actions\/workflows\/deploy\.yml\/dispatches$/, 204, null]]);
+  const f = environment({ ...GITHUB, OWNER_TWITCH_ID: "1" });
+  const owner = await f.owner();
+  const r = await post(f, "rollback", { target: ["production"] }, owner);
+  assert.deepEqual([r.status, r.body.reason], [400, "invalid_target"]);
+  assert.equal(calls.length, 0, "a refused rollback never reaches GitHub");
+});
+
 test("code saves, deploys, promote, hotfix and rollback need a sign-in from the last 10 minutes", async (t) => {
   const calls = stubFetch(t, [["POST", /\/actions\/workflows\/deploy\.yml\/dispatches$/, 204, null]]);
   const f = environment(GITHUB),
