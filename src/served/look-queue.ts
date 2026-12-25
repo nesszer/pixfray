@@ -1,7 +1,6 @@
-// Saved looks for chatters the arena doesn't list yet, misses included: a look is cached 5 min and "no saved fighter"
-// 1 min, since viewers often save mid-stream. Batches of 20 logins every 2 s keep a few OBS sources on one connection
-// under the edge rate limit (20 requests per 10 s per IP). The overlay passes in its clock, timer, request and
-// player updates, so the queue runs the same under a fake clock in tests and the measurement scripts.
+// Saved looks for chatters the arena doesn't list. With the arena socket down, a look is kept 5 min and "no saved fighter"
+// 1 min; with it up, 15 min, and each socket open marks them all stale. Requests carry 20 logins at a time, every 2 s,
+// to stay under the edge rate limit (docs/CONTRACTS.md, Edge rate limit).
 import { LOOK_STRINGS, isObject, parseLook, warnOnce } from "./parse.ts";
 import type { ArenaProfile, LooksMessage } from "./parse.ts";
 
@@ -29,37 +28,65 @@ export type LookQueueDeps = {
 
 export function createLookQueue(deps: LookQueueDeps) {
   const { now, later, canAsk, fetchLooks, onLook } = deps;
-  const savedLooks = new Map<string, { at: number; look: ArenaProfile | null }>(),
-    lookQueue = new Set<string>();
+  type Entry = { at: number; look: ArenaProfile | null; ver: number };
+  // at = STALE asks again at once; ver counts writes, so an answer never overwrites a newer push or snapshot.
+  const STALE = -Infinity;
+  const savedLooks = new Map<string, Entry>(),
+    lookQueue = new Set<string>(),
+    inFlight = new Set<string>();
   let lookTimer: unknown = 0;
+  let writes = 0;
+  let epoch = 0; // bumps on a reset or socket open: answers that cross it stay stale
+  let socketUp = false;
+
+  function write(login: string, look: ArenaProfile | null, at: number) {
+    savedLooks.set(login, { at, look, ver: ++writes });
+  }
+  const verOf = (login: string) => savedLooks.get(login)?.ver ?? 0;
+  // With the socket up a saved look is trusted for 15 min; with it down, the old 5 min (found) and 1 min (missing).
+  function fresh(hit: Entry | undefined) {
+    if (!hit) return false;
+    if (socketUp) return now() - hit.at < 900_000;
+    return now() - hit.at < (hit.look ? 300_000 : 60_000);
+  }
 
   function queue(login: string) {
-    const hit = savedLooks.get(login);
-    if (!canAsk() || (hit && now() - hit.at < (hit.look ? 300_000 : 60_000))) return;
+    if (!canAsk() || inFlight.has(login) || fresh(savedLooks.get(login))) return;
     lookQueue.add(login);
     if (!lookTimer) lookTimer = later(fetchBatch, 2000);
   }
   async function fetchBatch() {
     const batch = [...lookQueue].slice(0, 20);
+    const sent = new Map<string, number>();
+    const sentEpoch = epoch;
     for (const login of batch) {
       lookQueue.delete(login);
-      savedLooks.set(login, { at: now(), look: savedLooks.get(login)?.look || null });
+      inFlight.add(login);
+      sent.set(login, verOf(login));
     }
     let retryMs = 2000;
     try {
       const data = await fetchLooks(batch);
+      const applied: string[] = [];
       for (const login of batch) {
+        inFlight.delete(login);
+        if (verOf(login) !== sent.get(login)) continue; // a push or snapshot landed during the request: keep it
         const entry = isObject(data) ? data[login] : null;
         const parsed = entry == null ? null : parseLook(entry);
         if (parsed && !parsed.ok) warnOnce("a saved look", parsed.error);
         const look = parsed?.value;
-        savedLooks.set(login, { at: now(), look: look ? { ...look, username: login, registered: true } : null });
+        write(login, look ? { ...look, username: login, registered: true } : null, sentEpoch === epoch ? now() : STALE);
+        if (sentEpoch !== epoch) lookQueue.add(login);
+        applied.push(login);
       }
-      onLook(batch);
+      if (applied.length) onLook(applied);
     } catch {
       // A failed lookup (a 429 blocks for 10 s) says nothing about the viewer: keep their look and ask again.
       for (const login of batch) {
-        savedLooks.get(login)!.at = 0; // every login in the batch was set above
+        inFlight.delete(login);
+        if (verOf(login) !== sent.get(login)) continue;
+        const hit = savedLooks.get(login);
+        if (hit) hit.at = STALE;
         lookQueue.add(login);
       }
       retryMs = 10_000;
@@ -68,34 +95,42 @@ export function createLookQueue(deps: LookQueueDeps) {
   }
   /** {type:"looks"}: saved fighters changed for viewers the server doesn't list (null means deleted; reset: all stale). */
   function accept(message: LooksMessage, listed: Set<string>) {
+    if (message.reset) {
+      epoch++;
+      for (const hit of savedLooks.values()) hit.at = STALE;
+    }
     const at = now();
-    if (message.reset) for (const hit of savedLooks.values()) hit.at = 0;
     const changed: string[] = [];
     for (const [raw, look] of Object.entries(message.looks)) {
       const login = loginOf(raw);
       if (!login || listed.has(login)) continue;
-      savedLooks.set(login, {
-        at,
-        look: look && typeof look === "object" ? { ...look, username: login, registered: true } : null,
-      });
+      write(login, look && typeof look === "object" ? { ...look, username: login, registered: true } : null, at);
       changed.push(login);
     }
     if (changed.length) onLook(changed);
   }
-  /** Once a minute, in case a push was missed: ask again for the given logins (on stage, not listed). */
+  /** Once a minute: with the socket down, ask again for the given logins (on stage, not listed); with it up, only the stale or missing ones. */
   function refresh(logins: string[]) {
     for (const login of logins) {
       const hit = savedLooks.get(login);
-      if (hit) hit.at = 0;
+      if (hit && !socketUp) hit.at = STALE;
       queue(login);
     }
   }
+  /** The socket opened (stage: on-stage logins the server doesn't list) or closed. Every saved look goes stale on open. */
+  function socket(state: "open" | "closed", stage: string[] = []) {
+    socketUp = state === "open";
+    if (!socketUp) return;
+    epoch++;
+    for (const hit of savedLooks.values()) hit.at = STALE;
+    for (const login of stage) queue(login);
+  }
   /** A snapshot lists this login's profile: its look is the newest saved look. */
   function record(login: string, at: number, look: ArenaProfile | null) {
-    savedLooks.set(login, { at, look });
+    write(login, look, at);
   }
   function lookOfLogin(login: string) {
     return savedLooks.get(login)?.look;
   }
-  return { queue, accept, refresh, record, look: lookOfLogin };
+  return { queue, accept, refresh, record, socket, look: lookOfLogin };
 }

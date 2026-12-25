@@ -549,7 +549,12 @@ const PREFIXES: [RegExp, Handler][] = [
         path,
         channel,
         config: room.readState(channel).config,
-        onDelete: (id) => {
+        onDelete: (id, wore) => {
+          // overlays drop the saved looks that wore it, as with a reset
+          if (wore) {
+            room.looksReset = true;
+            room.flushLooksSoon();
+          }
           const none = () => ({ pet: "", petTier: "", petBoost: emptyStats() });
           cleared = clearOnStage(room, channel, (p) => p.pet === id, none) || cleared;
         },

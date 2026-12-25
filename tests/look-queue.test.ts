@@ -41,6 +41,9 @@ function clock() {
   return {
     queue: lq.queue,
     accept: lq.accept,
+    refresh: lq.refresh,
+    socket: lq.socket,
+    look: lq.look,
     advance,
     asked,
     onLooks,
@@ -93,7 +96,7 @@ test("batches hold 20 logins each", async () => {
   );
 });
 
-test("a land answer wears its looks through onLook", async () => {
+test("an answer wears its looks through onLook", async () => {
   const c = clock();
   c.setAnswer(async () => ({ alice: look("alice") }));
   c.queue("alice");
@@ -130,4 +133,115 @@ test("a push with reset marks every look stale, so the next queue asks again", a
   c.queue("alice");
   await c.advance(2000);
   assert.equal(c.asked.length, 2);
+});
+
+test("with the socket up, a quiet stage asks once, then about every 15 min", async () => {
+  const c = clock();
+  c.setAnswer(async () => ({ alice: null }));
+  c.socket("open", ["alice"]);
+  for (let minute = 0; minute < 60; minute++) {
+    c.refresh(["alice"]);
+    await c.advance(60_000);
+  }
+  assert.equal(c.asked.length, 4, "asks at about 0, 16, 32 and 48 min");
+});
+
+test("chat within 15 min asks nothing with the socket up, then asks again", async () => {
+  const c = clock();
+  c.setAnswer(async () => ({ alice: null }));
+  c.socket("open");
+  c.queue("alice");
+  await c.advance(2000);
+  assert.equal(c.asked.length, 1);
+  await c.advance(600_000);
+  c.queue("alice");
+  await c.advance(2000);
+  assert.equal(c.asked.length, 1, "a repeat chat at 10 min is still fresh");
+  await c.advance(300_000);
+  c.queue("alice");
+  await c.advance(2000);
+  assert.equal(c.asked.length, 2, "asked again past 15 min");
+});
+
+test("with the socket down, the old timings hold", async () => {
+  const c = clock();
+  c.socket("open");
+  c.socket("closed");
+  c.setAnswer(async () => ({ bob: null, alice: look("alice") }));
+  c.queue("bob");
+  c.queue("alice");
+  await c.advance(2000);
+  assert.equal(c.asked.length, 1);
+  await c.advance(60_000);
+  c.queue("bob");
+  await c.advance(2000);
+  assert.equal(c.asked.length, 2, "a missing look is asked again after 60 s");
+  c.queue("alice");
+  await c.advance(2000);
+  assert.equal(c.asked.length, 2, "a found look is fresh for 5 min");
+  await c.advance(300_000);
+  c.queue("alice");
+  await c.advance(2000);
+  assert.deepEqual(c.asked.at(-1), ["alice"], "a found look is asked again past 5 min");
+});
+
+test("a socket open asks on-stage players again, and off-stage ones only when they chat", async () => {
+  const c = clock();
+  c.setAnswer(async () => ({ alice: null, carol: null }));
+  c.socket("open");
+  c.queue("carol");
+  await c.advance(2000);
+  assert.deepEqual(c.asked, [["carol"]]);
+  c.socket("closed");
+  c.socket("open", ["alice"]);
+  await c.advance(2000);
+  assert.deepEqual(c.asked.at(-1), ["alice"], "the on-stage player is asked on reconnect");
+  assert.equal(c.asked.length, 2, "carol is not asked on reconnect");
+  c.queue("carol");
+  await c.advance(2000);
+  assert.deepEqual(c.asked.at(-1), ["carol"], "carol is asked when she chats again");
+  assert.equal(c.asked.length, 3);
+});
+
+test("a push that lands during a request wins over the answer", async () => {
+  const c = clock();
+  let resolve: (value: unknown) => void = () => {};
+  c.setAnswer(() => new Promise((r) => (resolve = r)));
+  c.socket("open");
+  c.queue("alice");
+  await c.advance(2000);
+  c.accept({ type: "looks", looks: { alice: { ...look("alice"), displayName: "Pushed" } } }, new Set());
+  resolve({ alice: null });
+  await c.advance(2000);
+  assert.equal(c.look("alice")?.displayName, "Pushed");
+});
+
+test("a reset during a request uses the answer but asks again", async () => {
+  const c = clock();
+  let resolve: (value: unknown) => void = () => {};
+  c.setAnswer(() => new Promise((r) => (resolve = r)));
+  c.socket("open");
+  c.queue("alice");
+  await c.advance(2000);
+  c.accept({ type: "looks", reset: true, looks: {} }, new Set());
+  resolve({ alice: look("alice") });
+  await c.advance(0); // lets the answer land and schedule the retry 2 s out
+  await c.advance(2000);
+  assert.equal(c.look("alice")?.displayName, "alice", "the answer is used");
+  assert.equal(c.asked.length, 2);
+  assert.deepEqual(c.asked.at(-1), ["alice"]);
+});
+
+test("more than 20 logins from a stage refresh split into batches", async () => {
+  const c = clock();
+  c.socket(
+    "open",
+    Array.from({ length: 29 }, (_, i) => "user" + i),
+  );
+  await c.advance(2000);
+  await c.advance(2000);
+  assert.deepEqual(
+    c.asked.map((b) => b.length),
+    [20, 9],
+  );
 });

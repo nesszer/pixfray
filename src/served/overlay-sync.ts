@@ -114,9 +114,13 @@ function acceptLooks(message: LooksMessage) {
   lookQueue.accept(message, listed);
   if (message.reset) refreshLooks();
 }
-// Once a minute, in case a push was missed: ask again for everyone on stage the server doesn't list.
+// On-stage viewers the server doesn't list (their saved looks come from /api/looks).
+function unlistedStage(): string[] {
+  return [...players.values()].filter((p) => !profilesById.get(p.userId)?.registered).map((p) => p.key);
+}
+// Once a minute, in case a push was missed: ask again for the on-stage unlisted viewers.
 function refreshLooks() {
-  lookQueue.refresh([...players.values()].filter((p) => !profilesById.get(p.userId)?.registered).map((p) => p.key));
+  lookQueue.refresh(unlistedStage());
 }
 function applyArenaProfile(p: Player) {
   const listed = arenaEnabled && p.userId ? profilesById.get(p.userId) : null;
@@ -349,6 +353,10 @@ export function connect(first?: FirstState) {
           },
           onStatus(event) {
             arena.transport = event.state || "offline";
+            // the socket's own open ("connected" with transport "websocket") and its close; message-derived "connected" changes nothing
+            if (event.state === "connected" && event.transport === "websocket")
+              lookQueue.socket("open", unlistedStage());
+            else if (event.state !== "connected") lookQueue.socket("closed");
             if (event.chat) arena.chat = event.chat;
             updateStatus(event.message || "");
           },
