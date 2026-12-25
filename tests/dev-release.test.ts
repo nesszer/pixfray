@@ -294,7 +294,7 @@ test("CircleCI runs every check in one job on pinned tools and holds no secrets 
   assert.doesNotMatch(readFileSync(file, "utf8"), /CLOUDFLARE|release\.ts|\bcontext:|_cache:/);
 });
 
-test("CI workflow runs on PRs into main and by hand in one job, scans for secrets and never sees secrets", () => {
+test("CI workflow runs on fork PRs into main and by hand in one job, scans for secrets and never sees secrets", () => {
   const wf = loadYaml(".github/workflows/ci.yml");
   const on = wf.on;
   assert.deepEqual(
@@ -304,6 +304,11 @@ test("CI workflow runs on PRs into main and by hand in one job, scans for secret
   );
   assert.deepEqual(on.pull_request.branches, ["main"], "only PRs into main start a run");
   assert.deepEqual(Object.keys(wf.jobs), ["test"], "one job, so a run bills one rounded-up minute count");
+  assert.equal(
+    wf.jobs.test.if,
+    "github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.fork",
+    "CircleCI checks the repo's own branches",
+  );
   assert.equal(wf.concurrency["cancel-in-progress"], true);
   assert.ok(wf.jobs.test.steps.some((s: Step) => s.run === "bun run check"));
   const audited = wf.jobs.test.steps.some((s: Step) => s.run === "bun run audit");

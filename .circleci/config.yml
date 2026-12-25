@@ -3,7 +3,7 @@
 # The trigger and auto-cancel live in the CircleCI project (circleci.com, org Neszr, project pixfray), not here: a run
 # starts for a branch with an open pull request, and a newer push cancels the older run. By hand:
 # `circleci run trigger --project <slug> --branch <branch>` (docs/DEVELOPMENT.md).
-# CircleCI doesn't build pull requests from forks; .github/workflows/ci.yml does.
+# CircleCI doesn't build pull requests from forks; .github/workflows/ci.yml does. Keep the two files' steps the same.
 version: 2.1
 
 jobs:

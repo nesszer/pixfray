@@ -38,14 +38,15 @@ bun run dev
 
 `bun run check` runs everything below plus the unit tests. The pre-commit hook runs `bun run check:fast`
 (everything below, no unit tests), the pre-push hook runs the unit tests, and CI
-(`.github/workflows/ci.yml`) runs it in one job, next to a production build, a gitleaks scan of the
-whole history and `bun run audit`. CI runs on each pull
-request into `main`, and when started by hand (the Actions tab, or `gh workflow run ci.yml --ref <branch>`). The deploy
-workflow runs it before uploading a version.
+(CircleCI, `.circleci/config.yml`) runs it in one job, next to a production build, a gitleaks scan of the
+whole history and `bun run audit`. CI runs on each pull request into `main`. The trigger and auto-cancel settings are
+in the CircleCI project (org `Neszr`, project `pixfray`), not in the repo. CircleCI doesn't build pull requests from
+forks, so `.github/workflows/ci.yml` runs the same steps for those and when started by hand. The deploy workflow stays on
+GitHub Actions and runs `bun run check` before uploading a version.
 
 Bun 1.5.0 runs formatting, linting and type checking with its built-in `bun fmt`, `bun lint` and `bun check`; older
 versions have no `bun lint`, so install that version locally. It is pinned in `package.json` (`packageManager`), in
-every `setup-bun` step and on the cloud box (`scripts/check-box.ts`), and `tests/toolchain.test.ts` fails when a pin
+every `setup-bun` step, in the CircleCI config and on the cloud box (`scripts/check-box.ts`), and `tests/toolchain.test.ts` fails when a pin
 drifts or an old tool comes back. The scripts pass `--no-script` because `package.json` has its own `lint` and `check`
 scripts. Tests, the build, deploy and the other `.ts` scripts stay on Node: `bun test` fails the tests that need the
 Node module loader in `tests/register.ts`, and `bun --bun cf build` exits with an error.
@@ -126,8 +127,8 @@ Changes reach `main` through a pull request:
 1. Commit on a branch (the hooks run), push it and open a PR against `main` (`gh pr create`). Add one change
    fragment, `changes/<slug>.md` (format in `changes/README.md`), instead of bumping the version; the release PR
    runs `bun run release:cut` to bump and roll the fragments up (docs/LIVE_FIX.md "Versions").
-2. CI runs on the PR (build, audit, history scan; the hooks already ran `bun run check:fast` and the unit tests). For a branch without a
-   PR, start it with `gh workflow run ci.yml --ref <branch>`. A fresh reviewer agent, one that didn't write the
+2. CircleCI runs on the PR (build, audit, history scan; the hooks already ran `bun run check:fast` and the unit tests). For a branch without a
+   PR, start the backup with `gh workflow run ci.yml --ref <branch>`. A fresh reviewer agent, one that didn't write the
    change, reviews the PR against `AGENTS.md` and `DESIGN.md` and posts its findings on the PR. CodeRabbit no longer
    reviews: the nesszer org's subscription is cancelled. `.coderabbit.yaml` stays in the repo unused.
 3. Fix each finding with a new commit, or answer it in the thread when it doesn't apply.
