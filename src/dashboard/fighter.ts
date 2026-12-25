@@ -192,6 +192,7 @@ export function renderUpgrades() {
 }
 
 // Characters: search by name, filter by group; unfiltered, the list starts with 12 (plus the picked one).
+const FIRST = 12;
 const groupsOf = (entry: CatalogEntry) =>
   entry.custom ? ["custom"] : CHARACTER_GROUPS.filter((g) => g.ids.includes(entry.id)).map((g) => g.id);
 const grid = $<HTMLDivElement>("#characters"),
@@ -221,7 +222,7 @@ export function renderCharacters() {
     ),
   );
   grid.replaceChildren(
-    ...list.map((entry) => {
+    ...list.map((entry, i) => {
       const id = "char-" + entry.id;
       const input = h("input", { type: "radio", name: "character", id, value: entry.id });
       input.addEventListener("change", () => {
@@ -243,7 +244,11 @@ export function renderCharacters() {
         h(
           "label",
           { for: id },
-          thumb(entry, 64, { anim: "walk", active: () => hover || input.checked || document.activeElement === input }),
+          thumb(entry, 64, {
+            anim: "walk",
+            active: () => hover || input.checked || document.activeElement === input,
+            lazy: i >= FIRST, // the first tiles always show, so they don't wait for the observer
+          }),
           h("span", {}, entry.label || entry.id),
           entry.owner || entry.custom
             ? h("span", { class: "tag" }, entry.owner ? "Your sprite" : "Channel original")
@@ -272,7 +277,7 @@ function filterCharacters() {
   for (const b of $("#char-groups").children as HTMLCollectionOf<HTMLButtonElement>)
     b.setAttribute("aria-pressed", String(b.dataset.group === g));
   $("#char-empty").hidden = shown > 0;
-  more.hidden = filtered || grid.children.length <= 12;
+  more.hidden = filtered || grid.children.length <= FIRST;
   if (filtered) grid.classList.remove("collapsed");
   else showAllChars(more.getAttribute("aria-expanded") === "true");
 }
