@@ -3751,8 +3751,12 @@ try {
   await withPage(sizes[1], async (page) => {
     const leaks = practiceLeaks(page);
     await visit(page, fighterPage, "#try-duel");
-    // a fixed scroll, so the Back check always has a real position to bring back
+    // a fixed scroll, so the Back check always has a real position to bring back; the page settles after the scroll (it drifts within ~150 ms), so read it once settled
     await page.evaluate(() => window.scrollTo(0, 400));
+    await page.waitForTimeout(500);
+    // the click on Try scrolls the button into view first when it sits under the fold, so bring it into view here and read the position it will be entered from
+    await page.locator("#try-duel").scrollIntoViewIfNeeded();
+    await page.waitForTimeout(300);
     const scrolled = await page.evaluate(() => scrollY);
     assert.ok(scrolled > 0, "the page is scrolled down before practice opens");
     await practiceEnter(page, leaks);
