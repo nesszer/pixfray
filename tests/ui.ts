@@ -3409,6 +3409,31 @@ try {
       }
     });
 
+  // a phone on its side: the chat sits beside the fighter, clear of the top bar, and practice keeps a usable stage
+  for (const size of [
+    { width: 844, height: 390 },
+    { width: 667, height: 375 },
+  ])
+    await withPage(size, async (page) => {
+      await stubViewer(page, null);
+      await visit(page, "/?channel=nesszerra", "#rail-tiles .rail-tile");
+      const clear = async (when: string) => {
+        const stage = await box(page, ".fight-stage");
+        const chat = await box(page, ".fight-chat");
+        const bar = await box(page, ".topbar");
+        const at = when + " at " + size.width + "x" + size.height + ": " + JSON.stringify({ stage, chat, bar });
+        assert.ok(stage.x + stage.width <= chat.x, "the chat is beside the stage " + at);
+        assert.ok(chat.y >= bar.y + bar.height, "the chat is clear of the top bar " + at);
+        assert.ok(chat.y + chat.height <= size.height + 1, "the chat ends on the screen " + at);
+        assert.ok(stage.height >= 200, "the stage is at least 200 px tall " + at);
+      };
+      await clear("on the fighter page");
+      await page.evaluate(() => document.getElementById("try-duel")?.click());
+      await page.waitForSelector("#showcase.practicing");
+      await clear("in practice");
+      await noOverflow(page, "practice at " + size.width + "x" + size.height);
+    });
+
   await withPage({ width: 1280, height: 800 }, async (page) => {
     await stubSession(page, null);
     await visit(page, "/?channel=nesszerra", "#rail-tiles .rail-tile");

@@ -334,6 +334,8 @@ export function showOff(off: string) {
 // It steps aside on Ranks and Rules unless there is something to save or say, and at the footer so the page's last links aren't under it.
 // While a practice duel runs the command line must stay up, so it never folds or steps aside then (src/dashboard/practice-view.ts).
 export const phoneQuery = matchMedia("(max-width: 900px)");
+// A phone on its side has the chat beside the fighter (fighter.css), so there is nothing to fold.
+const sidewaysQuery = matchMedia("(max-width: 900px) and (max-height: 500px) and (orientation: landscape)");
 export function tuckChat() {
   const root = document.documentElement,
     chat = $<HTMLElement>(".fight-chat"),
@@ -341,7 +343,7 @@ export function tuckChat() {
     foot = $<HTMLElement | null>(".site-foot"),
     atFoot = !!foot && foot.getBoundingClientRect().top < innerHeight,
     phone = phoneQuery.matches && !$("#showcase.practicing");
-  chat.classList.toggle("folded", phone && scrollY >= 40);
+  chat.classList.toggle("folded", phone && !sidewaysQuery.matches && scrollY >= 40);
   chat.classList.toggle(
     "away",
     phone && ((quiet && (root.dataset.tab === "ranks" || root.dataset.tab === "rules")) || atFoot),
@@ -350,6 +352,7 @@ export function tuckChat() {
 export function watchChat() {
   addEventListener("scroll", tuckChat, { passive: true });
   phoneQuery.addEventListener("change", tuckChat);
+  sidewaysQuery.addEventListener("change", tuckChat);
   new MutationObserver(tuckChat).observe(status, { childList: true, characterData: true, subtree: true });
   form.addEventListener("change", tuckChat);
   tuckChat();

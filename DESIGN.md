@@ -99,6 +99,7 @@ Write one line for yourself before laying anything out: who opens this page and 
 - On the fighter page's phones the practice chat is fixed at the bottom (212 px plus the safe-area inset). Past 40 px of
   scroll it folds to a pinned status line plus the input and **Send**; focusing the input moves nothing. It steps aside at
   the footer and on Ranks and Rules when there is nothing to save or say (`src/dashboard/fighter.css`, `src/dashboard.ts`).
+  On a phone held sideways (up to 500 px tall) it sits in the bottom right corner beside the stage and never folds.
   The stage stays as a small sticky strip while scrolling; the topbar is not sticky on phones, so the strip sticks at the top.
 
 ## 8. Primitives

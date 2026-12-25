@@ -283,3 +283,22 @@
 .fight-chat .chat-form.after-save #next-duel {
   grid-column: 1 / -1;
 }
+
+/* a phone on its side: the chat sits in the bottom right corner beside the fighter, clear of the top bar */
+@media (max-width: 900px) and (max-height: 500px) and (orientation: landscape) {
+  .fight-main {
+    padding: 0 316px 16px 16px;
+  }
+  .fight-chat {
+    left: auto;
+    right: 0;
+    transform: none;
+    width: 300px;
+    height: auto;
+    max-height: calc(100svh - 84px);
+    border-left: 1px solid var(--border);
+  }
+  .fight-chat.away {
+    transform: translateY(100%);
+  }
+}
