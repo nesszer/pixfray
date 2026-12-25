@@ -12,7 +12,7 @@ import { makePng } from "./upload-helpers.ts";
 
 declare const window: { shaders: Shaders };
 const root = path.join(import.meta.dirname, "..");
-const only = process.argv[2] ?? "";
+const only = process.argv.slice(2).join(" ");
 const W = 720,
   H = 450;
 
@@ -31,9 +31,13 @@ assert.ok(code?.type === "chunk", "vite built no script");
 
 const browser = await launchChrome();
 const failed: string[] = [];
+let ran = 0;
 try {
   const page = await browser.newPage();
+  const broken: string[] = [];
+  page.on("pageerror", (e) => broken.push(e.message));
   await page.addScriptTag({ content: code.code });
+  assert.ok(await page.evaluate(() => "shaders" in window), "the page script stopped: " + broken.join("; "));
   fs.mkdirSync(root + "/screenshots", { recursive: true });
 
   // One render. at(channel, x, y) reads a pixel; mean and spread cover a box. x and y run 0 to 1 from the bottom left.
@@ -78,6 +82,7 @@ try {
     assert.ok(got >= low && got <= high, `${what}: ${got.toFixed(4)}, expected ${low} to ${high}`);
   async function check(name: string, run: () => Promise<void>) {
     if (!name.includes(only)) return;
+    ran++;
     try {
       await run();
       console.log("ok    " + name);
@@ -106,12 +111,26 @@ try {
     near(p.mean(R, CENTRE), 0.6, 0.004, "red of a 0.6, 0.5, 0.3 picture");
     near(p.mean(G, CENTRE), 0.5, 0.004, "green of a 0.6, 0.5, 0.3 picture");
     near(p.mean(B, CENTRE), 0.3, 0.004, "blue of a 0.6, 0.5, 0.3 picture");
+    near(p.mean(3, CENTRE), 1, 0, "opacity");
   });
   await check("film: the grain is fine, even and moves", async () => {
     const a = await film("grain", { image: "grey" }),
       b = await film("grain-later", { image: "grey", time: 0.5 });
     between(a.spread(G, CENTRE), 0.006, 0.011, "grain spread");
     near(a.spread(R, CENTRE), a.spread(G, CENTRE), 0.0005, "red grain against green");
+    // every pixel has its own grain: two neighbours in even noise 0.028 wide differ by a third of that on average
+    const grain = a.list(G, CENTRE),
+      across = 0.1 * W;
+    for (const [step, side] of [
+      [1, "beside"],
+      [across, "above"],
+    ] as const) {
+      const gaps = grain.flatMap((v, i) => {
+        const next = grain[i + step];
+        return next === undefined || (step === 1 && (i + 1) % across === 0) ? [] : Math.abs(v - next);
+      });
+      near(gaps.reduce((x, y) => x + y, 0) / gaps.length, 0.028 / 3, 0.0015, "grain against the pixel " + side);
+    }
     const later = b.list(G, CENTRE);
     const moved = a.list(G, CENTRE).filter((v, i) => Math.abs(v - (later[i] ?? NaN)) > 0.001).length / later.length;
     between(moved, 0.8, 1, "share of grain that changed half a second later");
@@ -199,6 +218,10 @@ try {
   });
 } finally {
   await browser.close();
+}
+if (!ran) {
+  console.log(`no check's name has "${only}"`);
+  process.exit(1);
 }
 if (failed.length) {
   console.log(`\n${failed.length} failed; see screenshots/shader-*.png`);
