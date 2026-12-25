@@ -822,9 +822,9 @@ async function profile({ request, env, url, channel, user, id }: RouteArgs): Pro
   };
   if (!look.ok) return refused(look.error, "Invalid profile fields");
   const { avatar, color, defaultAbility, stats, hat, pet, loadout } = look.value;
-  const dynamicRes = await internal(request, env, channel, "/catalog");
-  const dynamic = dynamicRes.ok ? await dynamicRes.json<CatalogEntry[]>() : [];
-  const character = [...(await staticCatalog(env, url)), ...dynamic].find((x) => x.id === avatar);
+  const builtIn = (await staticCatalog(env, url)).find((x) => x.id === avatar); // built-ins win; the room is asked for the rest
+  const own = builtIn ? null : await internal(request, env, channel, "/catalog");
+  const character = builtIn ?? (own?.ok ? (await own.json<CatalogEntry[]>()).find((x) => x.id === avatar) : undefined);
   if (!character) return refused("unknown_character", "Unknown character");
   // An approved viewer sprite belongs to the viewer who made it.
   if (character.owner && character.owner !== user.id)
