@@ -858,7 +858,7 @@ export async function mountUpload(root, {channel, usage, limits, items, refresh}
 // server/developer.ts (Lane E)
 export async function handleDeveloper(request, env, c)
 //   c = {user, owner, fresh, url, path, bodyJson, roomFetch(channel, path, init?), chatAction(channel, action), waitUntil(promise)}
-export async function handleRoomDeveloper(room, request, {path, channel}) // DO: /dev/diagnostics, /dev/logs, /dev/stats, POST /dev/log
+export async function handleRoomDeveloper(room, request, {path, channel, url}) // DO: /dev/diagnostics, /dev/logs, /dev/stats, POST /dev/log
 export function ensureDeveloperSchema(sql)
 export function logRoomError(room, error, context)                     // never throws
 export async function logWorkerError(env, error, context)              // never throws

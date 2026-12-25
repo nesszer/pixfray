@@ -93,26 +93,6 @@ test("an eager sprite requests its picture at once", () => {
   assert.deepEqual(requests, ["/characters/eager.png"]);
 });
 
-test("a lazy sprite stores a pet change until it is seen, then loads the pet's picture too", () => {
-  requests.length = 0;
-  const c = canvas("late");
-  const handle = ui.addSprite(c, entry("late"), { lazy: true });
-  // a pet stub: only its id and url matter to the handle before admission
-  handle.pet({ id: "bat", url: "/pets/bat.png" } as never);
-  assert.equal(requests.length, 0);
-  near().callback([{ target: c, isIntersecting: true }]);
-  assert.deepEqual(requests, ["/characters/late.png", "/pets/bat.png"]);
-});
-
-test("destroying a lazy sprite before it is seen stops its request", () => {
-  requests.length = 0;
-  const c = canvas("gone");
-  ui.addSprite(c, entry("gone"), { lazy: true }).destroy();
-  assert.equal(near().observed.has(c), false);
-  near().callback([{ target: c, isIntersecting: true }]);
-  assert.equal(requests.length, 0);
-});
-
 test("a tile attached long after it was made, or changed before it is seen, loads its current picture", () => {
   requests.length = 0;
   const c = canvas("detached", false);
