@@ -13,7 +13,7 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="preload" href="/assets/fonts/fraunces-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/dashboard.css" data-design>
-<link rel="stylesheet" href="/src/dashboard/fighter.css"></head>
+<link rel="stylesheet" href="/src/dashboard/fighter.css"><link rel="stylesheet" href="/src/dashboard/practice.css"></head>
 <body>
 <header class="topbar"><div class="topbar-inner">
   <a class="brand" href="/"><svg class="mark" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 2h6v6H2zM12 2h6v6h-6zM7 7h6v6H7zM2 12h6v6H2zM12 12h6v6h-6z"/></svg>PixFray</a>
@@ -49,6 +49,12 @@
         <canvas id="preview3d" tabindex="0" role="img" aria-label="Your fighter in 3D. Drag, or use the arrow keys, to turn it."></canvas>
         <div class="readout" aria-hidden="true"><b id="readout-name"></b><span id="readout-sub"></span></div>
         <figcaption class="showcase-tag"><span class="plate" id="showcase-plate"></span><span class="hint-turn">Drag to turn</span></figcaption>
+        <div class="practice-stage" id="practice-stage" hidden>
+          <div class="hp-plate" id="practice-hp-kai"><em hidden></em><b>Your fighter</b><span>100 / 100</span><div><i></i></div></div>
+          <div class="hp-plate" id="practice-hp-rin"><em hidden></em><b>trainingbot</b><span>100 / 100</span><div><i></i></div></div>
+          <p class="practice-roll" id="practice-roll" role="status">Waiting for !fight</p>
+          <button class="btn btn-small" id="practice-back" type="button">Back to my fighter</button>
+        </div>
       </figure>
       <div class="fight-rail" id="rail" role="group" aria-label="Pick a character">
         <button type="button" class="btn rail-arrow" id="rail-prev" aria-label="Previous character">&lsaquo;</button>
@@ -258,7 +264,7 @@
       <figure class="preview">
         <span class="preview-label" aria-hidden="true">On stream</span>
         <canvas class="stage-canvas" id="preview" role="img" aria-label="Your fighter as it looks on stream"></canvas>
-        <figcaption class="preview-bar"><span class="caption" id="preview-caption"></span><button class="btn btn-small" id="play-win" type="button">Preview a win</button><a class="win-link" id="win-link" href="#win-effects" hidden>Add a win effect</a></figcaption>
+        <figcaption class="preview-bar"><span class="caption" id="preview-caption"></span><button class="btn btn-small" id="play-win" type="button">Preview a win</button><button class="btn btn-small" id="try-duel" type="button">Try one duel</button><a class="win-link" id="win-link" href="#win-effects" hidden>Add a win effect</a></figcaption>
       </figure>
         <h2 id="chat-title">Practice chat <small class="chat-sub">Only you see this</small></h2>
         <div class="chat-log" id="chat-log" role="log" aria-live="polite" data-bot="PixFray"><p id="chat-greet"><b class="n-bot">PixFray:</b> Pick a fighter, then sign in with Twitch to save it. It shares only your public Twitch name. Ranked duels need a saved fighter.</p></div>
@@ -272,6 +278,11 @@
           <button class="btn btn-primary" id="save" type="submit" hidden>Send</button>
           <a class="btn btn-primary" id="save-signin" href="/auth/login" data-login>Sign in to save</a>
         </form>
+        <div class="practice-form" id="practice-form" hidden>
+          <input class="practice-input" id="practice-input" aria-label="Practice command" value="!fight @trainingbot" maxlength="120" autocomplete="off">
+          <button class="btn" id="practice-send" type="button">Send</button>
+          <button class="btn btn-primary" id="practice-copy" type="button" hidden>Copy !fight and open chat</button>
+        </div>
   </aside>
 </div>
 </main>

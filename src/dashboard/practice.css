@@ -1,0 +1,67 @@
+/* The practice duel on the fighter page (src/dashboard/practice-view.ts). Tokens only. */
+.practice-stage {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  padding: var(--space-3);
+  background: var(--panel);
+  border-top: 1px solid var(--border-strong);
+}
+.fighter-card.practicing.has-3d .practice-stage {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+}
+.fighter-card.practicing:not(.has-3d) .showcase {
+  aspect-ratio: auto;
+}
+.fighter-card.practicing:not(.has-3d) .showcase > :not(.practice-stage) {
+  display: none;
+}
+.practice-stage .hp-plate {
+  position: relative;
+}
+.practice-roll {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--text);
+  font-size: var(--text-md);
+  text-align: center;
+}
+.practice-stage .btn {
+  grid-column: 1 / -1;
+  width: 100%;
+  min-height: 44px;
+}
+.practice-form {
+  box-sizing: border-box;
+  padding: var(--space-2) var(--space-4);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-2);
+}
+.practice-input {
+  box-sizing: border-box;
+  min-width: 0;
+  height: 48px;
+  padding: 0 var(--space-3);
+  font-family: var(--font-sans);
+  font-size: var(--text-md);
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+}
+.practice-form .btn {
+  box-sizing: border-box;
+  height: 48px;
+  min-width: 88px;
+  padding: 0 var(--space-4);
+  white-space: nowrap;
+}
+.practice-form .btn-primary {
+  grid-column: 1 / -1;
+  width: 100%;
+}
