@@ -392,6 +392,8 @@ export function ensureSpriteSchema(sql: SqlStorage): void {
   sql.exec(
     "CREATE TABLE IF NOT EXISTS sprite_usage (user_id TEXT NOT NULL, day TEXT NOT NULL, submits INTEGER NOT NULL DEFAULT 0, ai INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (user_id, day))",
   );
+  // The channel's AI count for a day (server/sprite-ai.ts aiLeft).
+  sql.exec("CREATE INDEX IF NOT EXISTS sprite_usage_day ON sprite_usage(day)");
 }
 
 /** Columns added to the sprite tables since they were first made (ChannelRoom's constructor adds the missing ones). */
