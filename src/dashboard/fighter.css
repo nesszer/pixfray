@@ -1,51 +1,64 @@
-/* The fighter page's practice chat: the save path, under the on-stream preview. */
-.fighter-chat {
-  border-left: 0;
-  background: none;
-  margin-top: 12px;
-  border-top: 1px solid var(--border);
+/* The fighter page: the fighter form on the left, the on-stream preview and practice chat on the right. */
+.fight {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 400px;
+  align-items: start;
 }
-.fighter-chat h2 {
-  padding: 0;
-  border-bottom: 0;
+.fight-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100svh - 76px);
+  padding: 0 48px 32px;
+  box-sizing: border-box;
 }
-.fighter-chat .chat-log {
+.fight-band {
+  min-height: 116px;
+  padding: 16px 0 12px;
+  box-sizing: border-box;
+}
+.fight-band h1 {
+  margin: 0;
+  font-size: 32px;
+  line-height: 40px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fight-stage {
+  aspect-ratio: auto;
   flex: none;
-  max-height: 200px;
-  padding-left: 0;
-  padding-right: 0;
+  height: clamp(360px, calc(100svh - 192px), 760px);
 }
-.fighter-chat .chat-form {
-  padding-left: 0;
-  padding-right: 0;
-  height: auto;
+.fight-how {
+  margin: 0 0 12px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--text-2);
 }
-
-/* phones: the sticky preview bar keeps its size; the practice chat shows only its input row and Send in it */
+.fight-pick {
+  min-width: 0;
+}
+.fight-chat {
+  position: sticky;
+  top: 76px;
+  height: calc(100svh - 76px);
+  min-height: 0;
+  align-self: start;
+}
+.fight-chat .preview {
+  flex: none;
+}
+@media (max-width: 1100px) and (min-width: 901px) {
+  .fight {
+    grid-template-columns: minmax(0, 1fr) 340px;
+  }
+  .fight-main {
+    padding: 0 24px 32px;
+  }
+}
 @media (max-width: 900px) {
-  .hero-card {
-    grid-template-areas: "preview preview" "chat chat" "points points" "status status" "others others" "next next";
-  }
-  .hero-card.has-3d {
-    grid-template-areas: "show" "preview" "chat" "points" "status" "others" "next";
-  }
-  .hero-card .fighter-chat {
-    display: contents;
-  }
-  .hero-card .fighter-chat h2,
-  .hero-card .fighter-chat .chat-log,
-  .hero-card .fighter-chat .signin-hint {
-    display: none;
-  }
-  .hero-card .chat-form {
-    grid-area: chat;
-    padding: 0;
-    height: auto;
-  }
-  .hero-card .chat-form .btn {
-    width: 100%;
-    min-height: 44px;
-    height: auto;
-    white-space: nowrap;
+  .fight {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

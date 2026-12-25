@@ -430,7 +430,7 @@ export function renderPreview() {
 let playing = 0;
 export function playWin() {
   stage.play();
-  const fig = $(".hero-card .preview");
+  const fig = $(".fight-chat .preview");
   fig.classList.add("is-playing");
   clearTimeout(playing);
   playing = setTimeout(() => fig.classList.remove("is-playing"), 4500);

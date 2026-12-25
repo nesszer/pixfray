@@ -26,8 +26,8 @@ skyBackdrop();
 applyChannel();
 
 const TABS = ["fighter", "shop", "pets", "ranks", "rules"];
-const tabs = $(".hero-pick .tabs"),
-  card = $(".hero-card");
+const tabs = $(".fight-pick .tabs"),
+  card = $(".fight-chat");
 // A tab's name, or a section id (#upgrades, #duels, …) inside its panel, opens that tab.
 const tabOf = (hash: string) =>
   TABS.includes(hash)

@@ -37,45 +37,19 @@
 </main>
 
 <main class="hero" id="fighter" aria-labelledby="hero-title">
-  <div class="hero-grid">
-    <header class="hero-copy">
+<div class="fight">
+  <div class="fight-main">
+    <header class="fight-band">
       <h1 id="hero-title" data-channel>Your fighter in %SITE_CHANNEL%'s chat</h1>
-      <p class="lead" data-channel>Pick a character, colors and gear. It's saved to your Twitch account and walks onto every %SITE_CHANNEL% stream.</p>
-      <p class="how">Saved to your Twitch account. To duel, type <code>!fight @name</code> in chat while the stream is live; your rival answers <code>!accept</code>. <a href="#duels">Full rules</a></p>
       <p class="note" id="signin-note" hidden></p>
       <p class="callout warning" id="off-note" role="status" hidden></p>
     </header>
-
-    <aside class="hero-card fighter-card" aria-label="On-stream preview and save">
-      <figure class="showcase" id="showcase" hidden>
+      <figure class="showcase fight-stage" id="showcase" hidden>
         <canvas id="preview3d" tabindex="0" role="img" aria-label="Your fighter in 3D. Drag, or use the arrow keys, to turn it."></canvas>
         <div class="readout" aria-hidden="true"><b id="readout-name"></b><span id="readout-sub"></span></div>
         <figcaption class="showcase-tag"><span class="plate" id="showcase-plate"></span><span class="hint-turn">Drag to turn</span></figcaption>
       </figure>
-      <figure class="preview">
-        <span class="preview-label" aria-hidden="true">On stream</span>
-        <canvas class="stage-canvas" id="preview" role="img" aria-label="Your fighter as it looks on stream"></canvas>
-        <figcaption class="preview-bar"><span class="caption" id="preview-caption"></span><button class="btn btn-small" id="play-win" type="button">Preview a win</button><a class="win-link" id="win-link" href="#win-effects" hidden>Add a win effect</a></figcaption>
-      </figure>
-      <section class="loadout" aria-labelledby="loadout-title"><h2 class="loadout-title" id="loadout-title">Wearing</h2><dl id="loadout"></dl><p class="loadout-total" id="loadout-total" hidden></p></section>
-      <a class="points-link" id="points-link" href="#upgrades" hidden></a>
-      <section class="chat fighter-chat" aria-labelledby="chat-title">
-        <h2 id="chat-title">Practice chat</h2>
-        <div class="chat-log" id="chat-log" role="log" aria-live="polite"><p><b class="n-bot">PixFray:</b> Pick a fighter, then press Send.</p></div>
-        <p class="chat-hint" id="chat-hint" role="status" hidden>Type I fight as, then a fighter's name.</p>
-        <p class="hint signin-hint" id="signin-hint" hidden>Shares only your public Twitch name. Ranked duels need a saved fighter.</p>
-        <form class="chat-form" id="chat-form" autocomplete="off">
-          <input class="chat-line" id="chat-line" aria-label="Chat message" value="I fight as " maxlength="120">
-          <button class="btn btn-primary" id="save" type="submit" hidden>Send</button>
-          <a class="btn btn-primary" id="save-signin" href="/auth/login" data-login>Sign in with Twitch to save</a>
-        </form>
-      </section>
-      <p class="status" id="save-status" role="status"></p>
-      <div class="others" id="others" hidden></div>
-      <p class="callout small next-step" id="next-step" hidden></p>
-    </aside>
-
-    <div class="hero-pick">
+    <div class="fight-pick">
       <div class="tabs" role="tablist" aria-label="Fighter sections">
         <button type="button" role="tab" id="tab-fighter" aria-controls="panel-fighter" aria-selected="true">Fighter</button>
         <button type="button" role="tab" id="tab-shop" aria-controls="panel-shop" aria-selected="false" tabindex="-1">Shop</button>
@@ -85,6 +59,7 @@
       </div>
       <form id="profile-form" novalidate>
         <div class="form-stack" role="tabpanel" id="panel-fighter" aria-labelledby="tab-fighter">
+          <p class="fight-how">Saved to your Twitch account. To duel, type <code>!fight @name</code> in chat while the stream is live; your rival answers <code>!accept</code>. <a href="#duels">Full rules</a></p>
           <div class="stat-strip" id="my-stats" hidden>
             <div class="stat"><div class="label">Elo</div><div class="value" id="stat-elo">—</div></div>
             <div class="stat"><div class="label">Wins / losses</div><div class="value" id="stat-wl">—</div></div>
@@ -268,7 +243,29 @@
   </section>
       </div>
     </div>
+      <section class="loadout" aria-labelledby="loadout-title"><h2 class="loadout-title" id="loadout-title">Wearing</h2><dl id="loadout"></dl><p class="loadout-total" id="loadout-total" hidden></p></section>
+      <a class="points-link" id="points-link" href="#upgrades" hidden></a>
   </div>
+  <aside class="chat fight-chat" aria-labelledby="chat-title">
+      <figure class="preview">
+        <span class="preview-label" aria-hidden="true">On stream</span>
+        <canvas class="stage-canvas" id="preview" role="img" aria-label="Your fighter as it looks on stream"></canvas>
+        <figcaption class="preview-bar"><span class="caption" id="preview-caption"></span><button class="btn btn-small" id="play-win" type="button">Preview a win</button><a class="win-link" id="win-link" href="#win-effects" hidden>Add a win effect</a></figcaption>
+      </figure>
+        <h2 id="chat-title">Practice chat</h2>
+        <div class="chat-log" id="chat-log" role="log" aria-live="polite"><p><b class="n-bot">PixFray:</b> Pick a fighter, then press Send.</p></div>
+        <p class="chat-hint" id="chat-hint" role="status" hidden>Type I fight as, then a fighter's name.</p>
+        <p class="hint signin-hint" id="signin-hint" hidden>Shares only your public Twitch name. Ranked duels need a saved fighter.</p>
+      <div class="others" id="others" hidden></div>
+      <p class="callout small next-step" id="next-step" hidden></p>
+      <p class="status" id="save-status" role="status"></p>
+        <form class="chat-form" id="chat-form" autocomplete="off">
+          <input class="chat-line" id="chat-line" aria-label="Chat message" value="I fight as " maxlength="120">
+          <button class="btn btn-primary" id="save" type="submit" hidden>Send</button>
+          <a class="btn btn-primary" id="save-signin" href="/auth/login" data-login>Sign in with Twitch to save</a>
+        </form>
+  </aside>
+</div>
 </main>
 
 <div class="page">

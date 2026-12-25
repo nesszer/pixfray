@@ -116,7 +116,7 @@ if (CHANNEL_PICKED && !navigator.connection?.saveData) {
         $("#showcase").hidden = true;
         return;
       }
-      $(".fighter-card").classList.add("has-3d");
+      $(".fight-chat").classList.add("has-3d");
       render3d();
     })
     .catch(() => {});
