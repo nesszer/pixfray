@@ -3,6 +3,7 @@ import site from "../site.config.js";
 import { channelState, isBroadcaster } from "./channels.ts";
 import { authOrigin, safeNext } from "./hosts.ts";
 import { fromBase64, toBase64 } from "./http.ts";
+import { sentSecret } from "./internal-key.ts";
 import { dailyHit, hit } from "./ratelimit.ts";
 import { signedInRecords, storeReads } from "./request-auth.ts";
 import type { Reads } from "./request-auth.ts";
@@ -185,7 +186,7 @@ export class AuthStore extends DurableObject<Env, unknown> implements AuthApi {
   }
   // The HTTP form of the methods above (not the sign-up steps or readSignedIn), for the deploy window and the tests that drive it; the Worker uses RPC.
   async fetch(request: Request): Promise<Response> {
-    if (!this.env.INTERNAL_SECRET || request.headers.get("X-Mini-Internal") !== this.env.INTERNAL_SECRET)
+    if (!this.env.INTERNAL_SECRET || sentSecret(request) !== this.env.INTERNAL_SECRET)
       return Response.json({ error: "Forbidden" }, { status: 403 });
     const url = new URL(request.url),
       key = url.searchParams.get("key");

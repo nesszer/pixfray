@@ -39,6 +39,7 @@ import {
   upsertProfile,
 } from "./room-shared.ts";
 import { json } from "./http.ts";
+import { sentSecret } from "./internal-key.ts";
 import type { BotMessage, ChatOutcome, Look, ProfileRow, ProfileTable } from "./room-shared.ts";
 import { route } from "./room-routes.ts";
 import {
@@ -86,7 +87,6 @@ type StoredDocument = { channel?: unknown; [field: string]: unknown };
 /** A stored document (or a state about to be stored) as readState hands it out for `channel`. */
 const normalizedState = (channel: string, stored: StoredDocument | GameState): GameState =>
   normalizeGameState({ ...stored, channel });
-const INTERNAL_HEADER = "X-Mini-Internal";
 const CHANNEL_HEADER = "X-Mini-Channel";
 const MAX_LIVE_SOCKETS = 200;
 /** How long a snapshot waits for more changes, so a burst of chat commands goes out to overlays as one (broadcast). */
@@ -347,7 +347,7 @@ export class ChannelRoom extends DurableObject<Env> {
 
   authorized(request: Request): boolean {
     const expected = this.env.INTERNAL_SECRET;
-    const received = request.headers.get(INTERNAL_HEADER);
+    const received = sentSecret(request);
     if (typeof expected !== "string" || expected.length < 16) return false;
     return timingSafeEqual(received, expected);
   }

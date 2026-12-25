@@ -279,6 +279,19 @@ A sign-up that works reads `sent_to_twitch`, `asked`, `shown`, `done`. The last 
 If Twitch or our own storage can't be reached, a sign-up can stop with only a `worker` error line, for `/auth/callback` or
 `/auth/confirm`.
 
+### Hide the internal secret in the logs
+
+Workers Logs keep request headers and hide a value only when the header's name contains `auth`, `jwt`, `key`, `secret` or
+`token`. `INTERNAL_SECRET` travels in `X-Mini-Internal`, so it is being renamed to `X-Mini-Internal-Secret`
+(`server/internal-key.ts`). A Worker can call a room on the other version during a rollout, so this takes these steps in order:
+
+1. Release the version whose rooms and AuthStore take both names, and promote it to 100%.
+2. Set `SEND_HEADER` to `INTERNAL_HEADER` and release that. Check that a new log entry shows the value as redacted.
+3. Replace `INTERNAL_SECRET` on the Worker, since entries up to seven days old still hold the old one.
+4. Drop `OLD_INTERNAL_HEADER` in a later release.
+
+After step 2, don't roll back past step 1's version.
+
 ## Backups
 
 Cloudflare keeps 30 days of every change to each channel's storage (point-in-time recovery on SQLite
