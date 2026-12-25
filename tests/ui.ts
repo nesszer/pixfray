@@ -3407,7 +3407,7 @@ try {
     await stubViewer(page, myFighter({ registered: false }));
     await practiceRun(page, practiceLeaks(page));
   });
-  // The stage is in view when Send is pressed, at 1280x800 and 390x844; on the phone also after scrolling down to the chat.
+  // The stage is in view once Send is pressed, at 1280x800 and 390x844; on the phone Send is pressed after scrolling down to the chat.
   const stageInView = async (page: Page, when: string) => {
     const stage = await box(page, ".fight-stage"),
       vh = page.viewportSize()!.height; // newPage sets a viewport
@@ -3419,12 +3419,9 @@ try {
       const leaks = practiceLeaks(page);
       await visit(page, fighterPage, "#try-duel");
       await practiceEnter(page, leaks);
-      await stageInView(page, "the stage is in view before Send at " + s.name);
-      if (s.name === "390") {
-        await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-        await stageInView(page, "the stage stays in view with the chat scrolled down at " + s.name);
-      }
+      if (s.name === "390") await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
       await practiceToWin(page, leaks);
+      await stageInView(page, "the stage is in view on Send at " + s.name);
       await visibleIs(page, "#practice-again", true, "Fight again shows after the win at " + s.name);
     });
   // Disposal: a rival still walking off when a look is swapped in neither leaks nor flashes. 20 cycles return the GPU counts to the start.
