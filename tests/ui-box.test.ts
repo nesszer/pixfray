@@ -1,0 +1,147 @@
+// scripts/lib/ui-box.ts: the shards, the line choice, the coverage check and the summary of the box run of tests/ui.ts.
+// Run with: node --import ./tests/register.ts --test tests/ui-box.test.ts
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { parseSync } from "vite";
+import {
+  SHARDS,
+  chooseLines,
+  coverage,
+  isSelected,
+  readReport,
+  readSelection,
+  rerunLines,
+  shardOf,
+  testSpans,
+  uiRemote,
+  uiSummary,
+} from "../scripts/lib/ui-box.ts";
+
+const UI = readFileSync(join(import.meta.dirname, "ui.ts"), "utf8");
+const SMALL = [
+  "start();",
+  "await withPage(a, async () => {",
+  "  one();",
+  "});",
+  "for (const s of sizes)",
+  "  await withPage(s, async () => {",
+  "    two();",
+  "  });",
+  "",
+].join("\n");
+
+test("each of 108 tests is in exactly one of the shards, and their sizes differ by at most 2", () => {
+  const sizes = Array.from({ length: SHARDS }, () => 0);
+  for (let index = 0; index < 108; index++) {
+    const hits = Array.from({ length: SHARDS }, (_, i) => i).filter((i) =>
+      isSelected({ kind: "shard", index: i + 1, count: SHARDS }, index, 1),
+    );
+    assert.deepEqual(hits, [shardOf(index, SHARDS)]);
+    sizes[hits[0] ?? 0] = (sizes[hits[0] ?? 0] ?? 0) + 1;
+  }
+  assert.ok(Math.max(...sizes) - Math.min(...sizes) <= 2, sizes.join(","));
+});
+
+test("testSpans finds the same calls as a real parser", () => {
+  const { program } = parseSync("ui.ts", UI);
+  const lineAt = (offset: number) => UI.slice(0, offset).split("\n").length;
+  const found: { start: number; end: number }[] = [];
+  const walk = (node: unknown) => {
+    if (typeof node !== "object" || node === null) return;
+    if (Array.isArray(node)) return node.forEach(walk);
+    if ("type" in node && node.type === "AwaitExpression" && "argument" in node) {
+      const call = node.argument;
+      if (typeof call === "object" && call !== null && "callee" in call && "start" in node && "end" in node) {
+        const callee = call.callee;
+        if (typeof callee === "object" && callee !== null && "name" in callee && callee.name === "withPage")
+          found.push({ start: lineAt(Number(node.start)), end: lineAt(Number(node.end)) });
+      }
+    }
+    Object.values(node).forEach(walk);
+  };
+  walk(program);
+  assert.ok(found.length >= 50, "the parser found " + found.length);
+  assert.deepEqual(
+    testSpans(UI),
+    found.toSorted((a, b) => a.start - b.start),
+  );
+});
+
+test("a line picks its test by the call line or a line inside it, and anything else is refused", () => {
+  assert.deepEqual(testSpans(SMALL), [
+    { start: 2, end: 4 },
+    { start: 6, end: 8 },
+  ]);
+  assert.deepEqual(chooseLines(["2"], SMALL), [2]);
+  assert.deepEqual(chooseLines(["7", "8", "3"], SMALL), [6, 2]);
+  assert.throws(() => chooseLines(["5"], SMALL), /^Error: ui: no test at line 5 of tests\/ui\.ts$/);
+  assert.throws(() => chooseLines(["abc"], SMALL), /^Error: ui: "abc" is not a line number of tests\/ui\.ts$/);
+});
+
+test("the selection comes from the arguments, then UI_LINES, then UI_SHARD", () => {
+  assert.deepEqual(readSelection([], {}, SMALL), { kind: "all" });
+  assert.deepEqual(readSelection([], { UI_SHARD: "", UI_LINES: "" }, SMALL), { kind: "all" });
+  assert.deepEqual(readSelection(["3"], { UI_SHARD: "1/7" }, SMALL), { kind: "lines", starts: [2] });
+  assert.deepEqual(readSelection([], { UI_LINES: "2,6" }, SMALL), { kind: "lines", starts: [2, 6] });
+  assert.deepEqual(readSelection([], { UI_SHARD: "7/7" }, SMALL), { kind: "shard", index: 7, count: 7 });
+  for (const bad of ["0/7", "8/7", "1/0", "1", "a/b", "1.5/7"])
+    assert.throws(() => readSelection([], { UI_SHARD: bad }, SMALL), /UI_SHARD must be i\/n, got/, bad);
+  assert.throws(() => readSelection([], { UI_SHARD: "1/7", UI_LINES: "2" }, SMALL), /cannot both be set/);
+});
+
+test("a run's report is read from its last report line, and a broken one counts as none", () => {
+  const good = 'ui-report {"all":[2,6],"ran":[1]}';
+  assert.deepEqual(readReport("x\nui-report {}\n" + good + "\ny"), { all: [2, 6], ran: [1] });
+  for (const bad of ["", "ui-report {", 'ui-report {"all":[2]}', 'ui-report {"all":[2],"ran":["0"]}'])
+    assert.equal(readReport(bad), null, bad);
+});
+
+test("coverage passes only when every test ran exactly once", () => {
+  const all = [2, 6, 6];
+  const problems = (...reports: Parameters<typeof coverage>[0]) => coverage(reports).problems.join("; ");
+  assert.deepEqual(
+    coverage([
+      { all, ran: [0, 2] },
+      { all, ran: [1] },
+    ]),
+    { total: 3, ran: 3, problems: [] },
+  );
+  assert.equal(problems({ all, ran: [0, 2] }, { all, ran: [] }), "missing: test 2 (line 6)");
+  assert.equal(problems({ all, ran: [0, 1, 2] }, { all, ran: [1] }), "ran twice: test 2 (line 6)");
+  assert.match(problems({ all, ran: [0, 1, 2] }, null), /shard 2 reported no tests/);
+  assert.match(problems({ all, ran: [0, 1, 2] }, { all: [2, 6], ran: [] }), /different versions/);
+  assert.match(problems({ all, ran: [0, 1, 2, 3] }), /outside the list/);
+  assert.match(problems({ all: [], ran: [] }), /no tests/);
+});
+
+test("the success line is printed only when every shard passed and nothing is missing", () => {
+  const row = { name: "shard 1/1", status: "PASS" as const, seconds: 5 };
+  const clean = { total: 3, ran: 3, problems: [] };
+  const line = /^ui: 3 of 3 tests ran$/m;
+  const pass = uiSummary([row], clean);
+  assert.equal(pass.code, 0);
+  assert.match(pass.text, line);
+  for (const failed of [
+    uiSummary([{ ...row, status: "FAIL" }], clean),
+    uiSummary([{ ...row, status: "NO BOX" }], clean),
+    uiSummary([row], { ...clean, problems: ["missing: test 2 (line 6)"] }),
+  ]) {
+    assert.equal(failed.code, 1);
+    assert.doesNotMatch(failed.text, line);
+    assert.match(failed.text, /^ui: FAILED, /m);
+  }
+});
+
+test("the rerun lines of an output are listed once each", () => {
+  assert.deepEqual(rerunLines("bun run test:ui:box 6]\nbun run test:ui:box 2\nbun run test:ui:box 6"), [6, 2]);
+});
+
+test("the box command is short enough, runs one test at a time and holds no secret", () => {
+  const remote = uiRemote("UI_SHARD=3/7");
+  assert.ok(remote.length < 4000, String(remote.length));
+  assert.match(remote, /env UI_SHARD=3\/7 UI_JOBS=1 node scripts\/test-all\.ts ui$/);
+  assert.equal(remote, uiRemote("UI_SHARD=3/7"));
+  assert.doesNotMatch(remote, /[0-9a-f]{64}/i);
+});

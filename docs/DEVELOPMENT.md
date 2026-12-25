@@ -144,7 +144,9 @@ Changes reach `main` through a pull request:
 - the home page's film and bevel shaders, checked by the pixels they draw (`bun run test:shaders`; needs no dev server),
 - a local end-to-end duel against a `cf dev` it starts on port 5199 with its own state folder.
 
-`bun run test:all:box` runs the same suite on cloud boxes, split into 8 jobs and at most 8 boxes at once, so this machine stays free. Each box that needs them builds, makes its own throwaway `.dev.vars` (yours is never sent), and starts and seeds its own server. It does not cover `tests/ui.ts`, which has not finished on a box within 280 s: run `node scripts/test-all.ts ui` here. A box that could not start its test shows `NO BOX` and fails the run. `node scripts/test-all.ts <name>...` runs only the named tests; the names are `build-versions`, `upload-workerd`, `ui`, `e2e-local`, `smoke`, `dev-ui`, `arena-browser`, `overlay-gpu-restart` and `shaders`.
+`bun run test:all:box` runs the same suite on cloud boxes, split into 8 jobs and at most 8 boxes at once, so this machine stays free. Each box that needs them builds, makes its own throwaway `.dev.vars` (yours is never sent), and starts and seeds its own server. It does not cover `tests/ui.ts`: run `bun run test:ui:box` for that. A box that could not start its test shows `NO BOX` and fails the run. `node scripts/test-all.ts <name>...` runs only the named tests; the names are `build-versions`, `upload-workerd`, `ui`, `e2e-local`, `smoke`, `dev-ui`, `arena-browser`, `overlay-gpu-restart` and `shaders`.
+
+Run `tests/ui.ts` with `bun run test:ui:box` by default, not on your own machine. It splits the tests over 7 boxes, checks that every test ran exactly once (`ui: N of N tests ran`) and takes about 3 minutes. To rerun one test, give the source line of its `withPage` call or a line inside it: `bun run test:ui:box <line>` (30 to 50 s), or `node tests/ui.ts <line>` against a dev server here. Tests in a `for` loop share a line, so all of them run. A failing test prints this command. Screenshots of a box run stay on the box; run the one test here when you need to look at them. Only one such run per folder at a time: a folder gets 8 boxes.
 
 `bun run test:staging` checks the deployed test site without a browser and `bun run test:staging:overlay` opens its
 demo overlay in headless Chrome. `bun run test:prod` is the read-only production smoke test to run after each production
@@ -158,7 +160,7 @@ temp folder that are older than a day and whose port nothing listens on.
 Only one browser test runs at a time on a machine, across every checkout: `launchChrome()` holds local port 18797 while
 Chrome is open, and a second run prints "browser turn: waiting" until it is free (it gives up after 45 minutes). Count
 that wait in any time limit you put around a browser test. `UI_JOBS` sets how many pages `tests/ui.ts` opens at once
-(default 2).
+(default 2). On a box it is 1: two pages at once starve each other there, because a box has no GPU.
 
 The end-to-end test signs EventSub webhooks with the `AUTH_SECRET` from `.dev.vars`. `MINI_PORT`
 and `MINI_PERSIST` change the dev port and the local state folder.
