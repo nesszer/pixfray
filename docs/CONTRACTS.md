@@ -913,8 +913,8 @@ bun run typecheck          # bun check on the five strict programs, then bun scr
                            # TypeScript file in no program, a strict option off, a .d.ts in a program, and
                            # @ts-nocheck or an eslint-disable / oxlint-disable comment (docs/DEVELOPMENT.md)
 bun run test:unit          # node --import ./tests/register.ts --test "tests/*.test.ts"
-bunx cf build              # production build ("Build complete"; ignore the Docker error)
-bunx cf build --mode test
+bun run build              # production build ("Build complete"; ignore the Docker error)
+bun run build --mode test
 node tests/build-versions.ts   # after a build: each served module is at the output root, and every reference
                                 # between them and from public/*.html carries the same ?v=<10 lowercase hex>
 bunx cf dev                # local only; reads .dev.vars. Never deploy from a lane.
