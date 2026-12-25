@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ChannelRoom } from "../server/channel.ts";
-import { leaderboard } from "../server/room-routes.ts";
+import { leaderboard } from "../server/room-leaderboard.ts";
 import { asEnv, fakeCtx, fakeSql } from "./fakes.ts";
 import type { FakeSql, Loose } from "./fakes.ts";
 
@@ -20,7 +20,7 @@ test("the leaderboard reads profiles in rank order from an index, with no sort s
   };
   const room = new ChannelRoom(fakeCtx({ sql }), asEnv({}));
   queries.length = 0;
-  leaderboard(room, CHANNEL);
+  leaderboard(room, CHANNEL, Date.now());
   const ranked = queries.find((q) => q.includes("FROM profiles ORDER BY elo DESC"));
   assert.ok(ranked, "leaderboard() runs the rank query");
   const plan = sql
@@ -62,7 +62,7 @@ test("the leaderboard keeps the old order: elo, then wins, then name ignoring ca
     )
     .slice(0, 100)
     .map((r) => r.name);
-  const board = leaderboard(room, CHANNEL);
+  const board = leaderboard(room, CHANNEL, Date.now());
   assert.equal(board.length, 100);
   assert.deepEqual(
     board.map((p: Loose) => p.username),
@@ -79,7 +79,7 @@ test("a refused index build is logged, the room still starts, and the next start
     return exec(query, ...params);
   };
   const built = () => exec("SELECT 1 FROM sqlite_master WHERE name = 'profiles_rank'").toArray().length;
-  assert.deepEqual(leaderboard(new ChannelRoom(fakeCtx({ sql }), asEnv({})), CHANNEL), []);
+  assert.deepEqual(leaderboard(new ChannelRoom(fakeCtx({ sql }), asEnv({})), CHANNEL, Date.now()), []);
   assert.equal(built(), 0);
   assert.match(String(errors.mock.calls[0]?.arguments[0]), /leaderboard index not built.*rows written limit/);
   sql.exec = exec;

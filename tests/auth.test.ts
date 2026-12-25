@@ -188,6 +188,43 @@ test("/api/picker lists every channel with its top three ranked fighters in one 
   assert.equal("catalog" in mio, false);
   assert.equal(data.full, false, "room for more channels");
 });
+test("/api/picker asks each room for three fighters and keeps three even if the room sends more", async (t: TestContext) => {
+  const asked: string[] = [];
+  const board = Array.from({ length: 100 }, (_, i) => ({
+    userId: String(i + 1),
+    username: "u" + (i + 1),
+    displayName: "U" + (i + 1),
+    elo: 2000 - i,
+    wins: 1,
+    losses: 0,
+    avatar: "player",
+  }));
+  const f = environment({
+    AUTH: namespace(async () => Response.json([])),
+    ROOMS: namespace(async (_channel, url) => {
+      const { pathname, search } = new URL(url);
+      if (pathname === "/leaderboard") asked.push(search);
+      if (pathname === "/leaderboard") return Response.json(board);
+      if (pathname === "/catalog") return Response.json([]);
+      return Response.json({});
+    }),
+  });
+  // The picker caches for 60 s per isolate; move the clock past it so this test sees its own rooms.
+  const realNow = Date.now();
+  t.mock.method(Date, "now", () => realNow + 120000);
+  const { status: code, body: data } = await call(f.env, "/api/picker");
+  assert.equal(code, 200);
+  assert.ok(asked.length > 0);
+  assert.ok(
+    asked.every((s) => s === "?top=3"),
+    "rooms are asked for three rows: " + asked.join(" "),
+  );
+  const ness = data.channels.find((x: { login: string }) => x.login === "nesszerra");
+  assert.deepEqual(
+    ness.top.map((p: { username: string }) => p.username),
+    ["u1", "u2", "u3"],
+  );
+});
 test("a viewer cannot grant themselves mod or developer permissions", async () => {
   const f = environment(),
     cookie = await signedIn(f);

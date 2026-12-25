@@ -204,8 +204,8 @@ export const QUICK_COMMANDS: {
     reason: "help",
   }),
   changelog: (_room, { origin }) => ({ reply: chatChangelogText({ origin }), reason: "changelog" }),
-  top: (room, { channel, origin }) => ({
-    reply: chatTopText(leaderboard(room, channel).slice(0, 5), { origin, channel }),
+  top: (room, { channel, origin, now }) => ({
+    reply: chatTopText(leaderboard(room, channel, now, { top: 5 }), { origin, channel }),
     reason: "top",
   }),
 };
