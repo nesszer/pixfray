@@ -26,6 +26,7 @@ import {
   MAX_BUILDS,
   slotPrice,
 } from "./cosmetics.ts";
+import { setDevLive, unparkIfLive } from "./room-parking.ts";
 import { chatReplyText } from "./replies.ts";
 import {
   isObject,
@@ -423,17 +424,11 @@ const ROUTES: { [route: string]: Handler } = {
   // Pretend the channel is live ({live:true}, a new stream id unless streamId is given), offline ({live:false}), or
   // ask Twitch again ({live:null}).
   "POST /dev-live": devOnly(
-    parsed(parseRoomDevLive, (room, _ctx, { live, streamId }) => {
-      const sql = room.ctx.storage.sql;
-      if (typeof live !== "boolean") sql.exec("DELETE FROM dev_live");
-      else
-        sql.exec(
-          "INSERT OR REPLACE INTO dev_live (id, stream_id, started_at) VALUES (1, ?, ?)",
-          live ? "dev-" + (/^[a-z0-9_-]{1,36}$/i.test(streamId) ? streamId : randomHex().slice(0, 12)) : "",
-          Date.now(),
-        );
-      const row = sql.exec<{ stream_id: string }>("SELECT stream_id FROM dev_live WHERE id = 1").toArray()[0];
-      return json({ ok: true, live: row ? Boolean(row.stream_id) : null, streamId: row?.stream_id || "" });
+    parsed(parseRoomDevLive, async (room, { channel }, { live, streamId }) => {
+      const now = Date.now(),
+        shown = setDevLive(room, live, streamId, now);
+      await unparkIfLive(room, channel, now, "wake:dev-live");
+      return json({ ok: true, ...shown });
     }),
   ),
   "GET /chat": (room, { channel }) => json(chatStatus(room.readState(channel))),
