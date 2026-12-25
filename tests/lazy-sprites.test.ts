@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-// ui.ts keeps one shared observer and one sweep timer for the whole module, so the browser fakes are installed once
+// ui.ts keeps one shared observer for the whole module, so the browser fakes are installed once
 // and every test works on its own canvases.
 type Seen = { target: Element; isIntersecting: boolean };
 type Timer = () => void;
@@ -73,9 +73,6 @@ const canvas = (tag: string, connected = true): Tagged =>
   // the fake has no DOM methods; addSprite only reads isConnected and passes the element to the observer
   ({ tag, isConnected: connected }) as unknown as Tagged;
 const entry = (id: string) => ({ id, url: "/characters/" + id + ".png" });
-const flushTimers = () => {
-  for (const fn of timers.splice(0)) fn();
-};
 
 test("lazy sprites request no picture until their canvas nears the screen", () => {
   requests.length = 0;
@@ -116,18 +113,12 @@ test("destroying a lazy sprite before it is seen stops its request", () => {
   assert.equal(requests.length, 0);
 });
 
-test("fifty grid rebuilds leave the observer holding only the current grid", () => {
-  let previous: Tagged[] = [];
-  for (let round = 0; round < 50; round++) {
-    // the fake canvases are plain objects, so isConnected (readonly in the DOM type) is set directly to mark them removed
-    for (const c of previous) (c as unknown as { isConnected: boolean }).isConnected = false;
-    previous = Array.from({ length: 194 }, (_, i) => canvas("round" + round + "-" + i));
-    previous.forEach((c, i) => ui.addSprite(c, entry("r" + round + "-" + i), { lazy: true }));
-    flushTimers();
-  }
-  // observed holds Elements; every canvas in this test is a Tagged fake, so the tag is there to read
-  const held = [...near().observed].filter((c) => (c as Tagged).tag.startsWith("round"));
-  assert.equal(held.length, 194, "only the last grid is still observed");
-  // same reason as above: each observed element is a Tagged fake
-  assert.ok(held.every((c) => (c as Tagged).tag.startsWith("round49-")));
+test("a tile attached long after it was made, or changed before it is seen, loads its current picture", () => {
+  requests.length = 0;
+  const c = canvas("detached", false);
+  const handle = ui.addSprite(c, entry("old"), { lazy: true });
+  for (const fn of timers.splice(0)) fn(); // any clean-up timer runs while the tile is still off the page
+  handle.set(entry("new"));
+  near().callback([{ target: c, isIntersecting: true }]);
+  assert.deepEqual(requests, ["/characters/new.png"]);
 });

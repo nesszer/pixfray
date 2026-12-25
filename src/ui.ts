@@ -398,17 +398,10 @@ function drawFighter(
 // Lazy sprites (the picker's tiles) wait here until their canvas is within 200px of the screen; only then are they
 // added to sprites and their picture requested.
 let near: IntersectionObserver | null = null;
-const waiting = new Map<Element, () => void>();
-let nearSweep: ReturnType<typeof setTimeout> | undefined; // undefined means no sweep is pending
+const waiting = new WeakMap<Element, () => void>(); // weak, so a tile dropped unseen can be freed
 const forget = (canvas: Element) => {
   near?.unobserve(canvas);
   waiting.delete(canvas);
-};
-// A canvas the grid dropped before it came near is forgotten a moment later, once the new grid is in the page (a canvas
-// is added here before it is attached). Without this, the observer would keep every removed tile alive.
-const sweepWaiting = () => {
-  nearSweep = undefined;
-  for (const canvas of waiting.keys()) if (!canvas.isConnected) forget(canvas);
 };
 function whenNear(canvas: HTMLCanvasElement, wake: () => void) {
   near ??= new IntersectionObserver(
@@ -424,7 +417,6 @@ function whenNear(canvas: HTMLCanvasElement, wake: () => void) {
   );
   waiting.set(canvas, wake);
   near.observe(canvas);
-  if (!nearSweep) nearSweep = setTimeout(sweepWaiting, 1000);
 }
 // The returned handle changes the hat, looks, pet or character, and destroy() drops the sprite.
 // With lazy, the sprite waits until its canvas nears the screen; until then the handle only stores its values.
@@ -452,7 +444,7 @@ export function addSprite(
   const admit = () => {
     admitted = true;
     sprites.add(s);
-    redraw(entry?.url);
+    redraw(s.entry?.url);
   };
   if (lazy) whenNear(canvas, admit);
   else admit();

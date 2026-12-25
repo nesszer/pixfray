@@ -5,5 +5,5 @@ The fighter page character picker loads each character sheet only when its tile 
 
 - `src/ui.ts`: `addSprite` takes `lazy`; a lazy sprite waits on one shared IntersectionObserver (200px margin) before it requests its picture, and `destroy()` stops watching it.
 - `src/dashboard/state.ts`: `thumb()` passes `lazy: true` for the picker, Ranks and crew tiles.
-- `tests/lazy-sprites.test.ts`: lazy sprites request nothing until they intersect; rebuilding the grid does not keep removed canvases.
+- `tests/lazy-sprites.test.ts`: lazy sprites request nothing until they intersect, then load their current picture.
 - `tests/ui.ts`: the collapsed picker fetches fewer than 40 character sheets.
