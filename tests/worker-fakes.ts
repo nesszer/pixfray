@@ -5,6 +5,7 @@ import { AuthStore, BUILTIN_IDS, OWNER_KEY, digest, forgetAuthCaches, liveSessio
 import type { AuthRpc, Session, WriteResult } from "../server/auth.ts";
 import { forgetChannel } from "../server/channels.ts";
 import { forgetAppToken } from "../server/eventsub.ts";
+import { OLD_INTERNAL_HEADER, SEND_HEADER } from "../server/internal-key.ts";
 import { ChannelRoom } from "../server/channel.ts";
 import type { DailyResult, HitResult } from "../server/ratelimit.ts";
 import type { TestContext } from "node:test";
@@ -96,7 +97,11 @@ export function realRooms(env: object = {}) {
   return {
     rooms,
     room,
-    fetch: (name: string, url: string, init: StubInit) => room(name).fetch(new Request(url, init)),
+    fetch: (name: string, url: string, init: StubInit) => {
+      // Rooms still take the old header name, so a sender that went back to it would only show up in the logs.
+      if (new Headers(init.headers).has(OLD_INTERNAL_HEADER)) throw new Error("sent under a name logs show: " + url);
+      return room(name).fetch(new Request(url, init));
+    },
   };
 }
 /** A request to `room` the way the Worker sends it (internal secret, channel nesszerra, the user id when given). */
@@ -111,7 +116,7 @@ export async function roomCall(
   }: { method?: string; body?: unknown; userId?: string; secret?: string },
 ): Promise<{ status: number; body: Loose }> {
   const headers = {
-    "X-Mini-Internal": secret,
+    [SEND_HEADER]: secret,
     "X-Mini-Channel": "nesszerra",
     ...(userId ? { "X-Mini-User-Id": userId } : {}),
     ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
