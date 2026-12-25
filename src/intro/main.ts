@@ -371,10 +371,11 @@ function frame(t: number, dt: number) {
   clash.position.set(0, 1.25, 0.6);
   clash.intensity = hitK * 2.5; // enough to light both fighters without washing them out
 
-  // sounds follow the duel's clock
+  // sounds follow the duel's clock; one that came due while the page was hidden is skipped, not played late
+  const due = (s: number) => lastS < s && at >= s && at - s < 0.3;
   for (const w of SWINGS) {
-    if (lastS < w.spin && at >= w.spin) sound.roll();
-    if (lastS < w.blow && at >= w.blow) {
+    if (due(w.spin)) sound.roll();
+    if (due(w.blow)) {
       if (w.damage > 0) sound.hit(w.crit);
       else sound.miss();
     }
@@ -427,8 +428,16 @@ new IntersectionObserver(([entry]) => {
   running = !document.hidden && onScreen;
 }).observe(picture);
 
+// a lost WebGL context (a phone short on memory) leaves the arena blank: the still picture takes over until a reload
+let lost = false;
+renderer.domElement.addEventListener("webglcontextlost", () => {
+  lost = true;
+  picture.classList.remove("is-3d");
+});
+
 let started = false;
 function loop(ts: number) {
+  if (lost) return;
   timer.update(ts);
   if (running) {
     frame(timer.getElapsed(), Math.min(MAX_DT, timer.getDelta()));

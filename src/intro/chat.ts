@@ -125,7 +125,6 @@ function fight(): void {
   rollShown = "";
   if (reduced) sentAt -= (DUEL_END + ACCEPT_S) * 1000; // no motion: the whole duel is shown at once
   tick();
-  if (!finished) frameId = requestAnimationFrame(tick);
 }
 
 function resetScene(): void {
@@ -186,5 +185,4 @@ export function seek(t: number | null): void {
   finished = false;
   rollShown = "";
   tick();
-  if (!finished) frameId = requestAnimationFrame(tick);
 }
