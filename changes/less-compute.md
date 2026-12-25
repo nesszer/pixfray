@@ -1,7 +1,7 @@
 ---
 bump: patch
 ---
-The picture tools use far less CPU, with byte-identical results. Building the idle pictures takes 0.6 CPU seconds instead of 2.5, the two tests that decode every sprite sheet take 0.7 instead of 4.1 together, and the cutout contact sheet no longer cuts each picture twice (4.6 CPU seconds instead of 8.3). `bun run build` peaks at about 490 MB instead of 850 and takes 1.8 CPU seconds instead of 2.2, with the same output.
+The picture tools use far less CPU, with byte-identical results. Building the idle pictures takes 0.6 CPU seconds instead of 2.5, the two tests that decode every sprite sheet take 0.7 instead of 4.1 together, and the cutout contact sheet no longer cuts each picture twice (4.6 CPU seconds instead of 8.3). `bun run build` peaks at about 510 MB instead of 850 and takes 1.8 CPU seconds instead of 2.2, with the same output.
 
 - `scripts/lib/png-io.ts`: one unfilter loop per PNG filter, a `decodeCrop(buf, rect)` that equals `crop(decodePng(buf), rect)`, `zlib.crc32` for chunk checksums, a sized inflate buffer, and typed-array resize weights.
 - `scripts/build-idle.ts`: the idle picture decodes only its frame with `png.decodeCrop`.
