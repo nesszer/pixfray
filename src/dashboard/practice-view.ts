@@ -1,0 +1,194 @@
+// The practice duel on the fighter page: the DOM side of src/dashboard/practice.ts. Practice swaps the chat
+// form for its own command line and back; it never reads or writes #chat-line, so the saved draft stays put.
+import { $, CHANNEL, composeLook } from "../ui.ts";
+import { state, pickable, setRival3d, duel3d } from "./state.ts";
+import { chatPanel } from "../chat-panel.ts";
+import { START_HP, duelAt, duelLines, type DuelFrame } from "../intro/duel.ts";
+import {
+  PRACTICE_COMMAND,
+  isPracticeCommand,
+  practiceClock,
+  practiceStart,
+  practiceStep,
+  type PracticeState,
+} from "./practice.ts";
+
+const BOT = "trainingbot";
+const WIN = "You win. Practice moves no Elo.";
+const lines = duelLines({ kai: "Your fighter", rin: BOT, winner: WIN });
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const now = () => performance.now() / 1000; // seconds, as practice.ts expects
+
+const card = $(".fighter-card");
+const showcase = $("#showcase");
+const tryBtn = $<HTMLButtonElement>("#try-duel");
+const stage = $<HTMLDivElement>("#practice-stage");
+const backBtn = $<HTMLButtonElement>("#practice-back");
+const rollEl = $<HTMLParagraphElement>("#practice-roll");
+const heroTitle = $<HTMLHeadingElement>("#hero-title");
+const chatForm = $<HTMLFormElement>("#chat-form");
+const log = $<HTMLDivElement>("#chat-log");
+const panel = chatPanel(log, $<HTMLParagraphElement>("#chat-hint"));
+const practiceForm = $<HTMLDivElement>("#practice-form");
+const input = $<HTMLInputElement>("#practice-input");
+const sendBtn = $<HTMLButtonElement>("#practice-send");
+const copyBtn = $<HTMLButtonElement>("#practice-copy");
+
+type Side = { who: "kai" | "rin"; em: HTMLElement; span: HTMLElement; fill: HTMLElement; hp: number; hitText: string };
+// The plate markup is fixed in index.html (same parts as the home page), so each part is there.
+function sideOf(who: Side["who"]): Side {
+  const plate = $<HTMLDivElement>("#practice-hp-" + who);
+  return {
+    who,
+    em: $<HTMLElement>("em", plate),
+    span: $<HTMLElement>("span", plate),
+    fill: $<HTMLElement>("i", plate),
+    hp: -1,
+    hitText: "",
+  };
+}
+const kaiSide = sideOf("kai");
+const rinSide = sideOf("rin");
+const sides: Side[] = [kaiSide, rinSide];
+
+let practice: PracticeState = practiceStart;
+let savedLog: Node[] = [];
+let savedTitle: Node[] = [];
+let rollShown = "";
+let frameId = 0;
+
+function paintSide(side: Side, hp: number, hit: DuelFrame["hit"]) {
+  const here = hit !== null && hit.defender === side.who;
+  const hitText = here ? hit.text : "";
+  if (side.hp === hp && side.hitText === hitText) return; // written only when it changes
+  side.hp = hp;
+  side.hitText = hitText;
+  side.span.textContent = hp + " / " + START_HP;
+  side.fill.style.width = (hp / START_HP) * 100 + "%";
+  side.fill.classList.toggle("low", hp < 35);
+  side.em.hidden = !here;
+  side.em.textContent = hitText;
+  side.em.classList.toggle("crit", here && hit.crit);
+}
+
+function paintRoll(text: string) {
+  if (text === rollShown) return;
+  rollShown = text;
+  rollEl.textContent = text;
+}
+
+function paint(at: number) {
+  const t = practiceClock(practice, at);
+  if (t === null) {
+    sides.forEach((side) => paintSide(side, START_HP, null));
+    paintRoll(practice.phase === "accept" ? "Waiting for " + BOT : "Waiting for !fight");
+    return;
+  }
+  const frame = duelAt(t, lines);
+  paintSide(kaiSide, frame.hpKai, frame.hit);
+  paintSide(rinSide, frame.hpRin, frame.hit);
+  paintRoll(frame.roll);
+}
+
+// Runs every due step: the accept turns into the duel, and the duel into the win, in one pass if the time has come.
+function advance(at: number) {
+  for (;;) {
+    const next = practiceStep(practice, { kind: "tick", now: at });
+    if (next === practice) return;
+    practice = next;
+    if (next.phase === "fighting") {
+      duel3d(0);
+      panel.add({ who: BOT, text: "!accept", tone: "bot" });
+    }
+    if (next.phase === "won") {
+      panel.add({ who: "", text: WIN });
+      copyBtn.hidden = false;
+    }
+  }
+}
+
+function frame() {
+  advance(now());
+  paint(now());
+  frameId = practice.phase === "accept" || practice.phase === "fighting" ? requestAnimationFrame(frame) : 0;
+}
+
+function enter() {
+  if (practice.phase !== "idle") return;
+  practice = practiceStep(practice, { kind: "enter" });
+  savedLog = [...log.childNodes];
+  savedTitle = [...heroTitle.childNodes];
+  heroTitle.textContent = "Try one duel here.";
+  log.replaceChildren();
+  panel.add({ who: BOT, text: "Ready when you are.", tone: "bot" });
+  chatForm.hidden = true;
+  practiceForm.hidden = false;
+  tryBtn.hidden = true;
+  copyBtn.hidden = true;
+  input.value = PRACTICE_COMMAND;
+  const rival = pickable().find((entry) => entry.id !== state.d.avatar) ?? null;
+  setRival3d(composeLook(rival)); // built before the command, so the fight does not stall on it
+  showcase.hidden = false;
+  card.classList.add("practicing");
+  stage.hidden = false;
+  paint(now());
+  input.focus();
+}
+
+function leave() {
+  practice = practiceStep(practice, { kind: "leave" });
+  cancelAnimationFrame(frameId);
+  frameId = 0;
+  duel3d(null);
+  setRival3d(null);
+  log.replaceChildren(...savedLog);
+  savedLog = [];
+  heroTitle.replaceChildren(...savedTitle);
+  savedTitle = [];
+  chatForm.hidden = false;
+  practiceForm.hidden = true;
+  tryBtn.hidden = false;
+  stage.hidden = true;
+  copyBtn.hidden = true;
+  card.classList.remove("practicing");
+  showcase.hidden = !card.classList.contains("has-3d");
+  rollShown = "";
+  tryBtn.focus();
+}
+
+function send(text: string) {
+  if (practice.phase === "accept" || practice.phase === "fighting") return; // one duel at a time
+  if (!isPracticeCommand(text)) {
+    panel.add({ who: "", text: "Type " + PRACTICE_COMMAND + ", then Send.", tone: "bot" });
+    return;
+  }
+  panel.add({ who: "You", text, tone: "you" });
+  // Reduced motion: the clock starts far back, so the duel is over on the next frame.
+  const at = reducedMotion ? now() - 60 : now();
+  practice = practiceStep(practice, { kind: "send", text, now: at });
+  if (practice.phase === "accept") frameId = requestAnimationFrame(frame);
+}
+
+function copyCommand() {
+  // The chat window opens from the same click, so browsers allow it.
+  void navigator.clipboard.writeText("!fight @").then(
+    () =>
+      panel.add({
+        who: "",
+        text: "Copied !fight @. Paste it in chat, add a name, and press Send.",
+        tone: "bot",
+      }),
+    () => panel.add({ who: "", text: "Couldn't copy. Type !fight @name in chat.", tone: "bot" }),
+  );
+  window.open("https://www.twitch.tv/popout/" + CHANNEL + "/chat", "_blank", "noopener");
+}
+
+tryBtn.addEventListener("click", enter);
+backBtn.addEventListener("click", leave);
+sendBtn.addEventListener("click", () => send(input.value));
+input.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter") return;
+  event.preventDefault();
+  send(input.value);
+});
+copyBtn.addEventListener("click", copyCommand);

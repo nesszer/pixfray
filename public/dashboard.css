@@ -5404,3 +5404,63 @@ img.sprite-walk-strip {
   line-height: 20px;
   color: var(--text-2);
 }
+
+/* Plates: the HP bars on the home page and in the practice duel. Position and size come from each page. */
+.hp-plate {
+  box-sizing: border-box;
+  padding: 8px 12px;
+  background: rgb(13 9 6 / 0.8);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--space-2);
+  font-size: 14px;
+  line-height: 20px;
+  transition: opacity 0.25s;
+}
+.hp-plate b {
+  font-weight: 650;
+}
+.hp-plate > span {
+  font-variant-numeric: tabular-nums;
+}
+.hp-plate > div {
+  grid-column: 1 / -1;
+  height: 6px;
+  margin-top: 4px;
+  background: var(--raised);
+}
+.hp-plate i {
+  display: block;
+  height: 100%;
+  width: 100%;
+  background: var(--positive);
+  transition: width 0.4s ease-out;
+}
+.hp-plate i.low {
+  background: var(--negative);
+}
+.hp-plate em {
+  position: absolute;
+  right: 12px;
+  bottom: calc(100% + 8px);
+  padding: 0 8px;
+  font: 650 24px/1.2 var(--font-display);
+  color: var(--negative);
+  background: rgb(13 9 6 / 0.9);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+}
+.hp-plate em[hidden] {
+  display: none;
+}
+.hp-plate em.crit {
+  color: var(--accent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .hp-plate,
+  .hp-plate i {
+    transition: none;
+  }
+}

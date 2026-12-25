@@ -22,6 +22,7 @@ import {
 } from "./dashboard/save.ts";
 import { renderCommands, loadLeaderboard } from "./dashboard/ranks.ts";
 import { pickChannel } from "./dashboard/picker.ts";
+import "./dashboard/practice-view.ts";
 skyBackdrop();
 applyChannel();
 

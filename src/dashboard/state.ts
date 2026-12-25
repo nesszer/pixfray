@@ -109,18 +109,25 @@ let fighter3d: Fighter3D | null = null;
 if (CHANNEL_PICKED && !navigator.connection?.saveData) {
   import("../fighter3d.ts")
     .then(({ createFighter3D }) => {
-      $("#showcase").hidden = false;
       try {
         fighter3d = createFighter3D($<HTMLCanvasElement>("#preview3d"), { zoom: 1.2 });
       } catch {
-        $("#showcase").hidden = true;
         return;
       }
+      $("#showcase").hidden = false;
       $(".fighter-card").classList.add("has-3d");
       render3d();
+      if (rival3d) fighter3d.setRival(rival3d);
     })
     .catch(() => {});
 }
+// The practice rival and duel clock (src/dashboard/practice-view.ts); both wait for the 3D fighter to load.
+let rival3d: Look | null = null;
+export function setRival3d(look: Look | null) {
+  rival3d = look;
+  fighter3d?.setRival(look);
+}
+export const duel3d = (seconds: number | null) => fighter3d?.duel(seconds);
 export function render3d(d: Loadout = state.d) {
   if (!fighter3d || !d) return;
   const entry = entryOf(d.avatar),
