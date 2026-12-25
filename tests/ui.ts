@@ -791,8 +791,11 @@ try {
         sheets.length < 40,
         "collapsed picker fetched " + sheets.length + " character sheets, want fewer than 40",
       );
-      // "Show all" loads only the tiles near the screen; the last one gets its 3D thumbnail once scrolled to
+      // "Show all" loads only the tiles near the screen, also after a tab switch and back; the last one gets its 3D
+      // thumbnail once scrolled to
       await page.click("#more-chars");
+      await page.click("#tab-shop");
+      await page.click("#tab-fighter");
       await page.waitForTimeout(3000);
       const tiles = await page.locator("#characters .char-option:visible").count();
       assert.ok(tiles > 150, "Show all shows every tile, got " + tiles);
