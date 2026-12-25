@@ -3187,6 +3187,89 @@ try {
         await noOverflow(page, "fighter page at " + width + (signedIn ? " signed in" : " signed out"));
       });
 
+  // 3g. Fighter page fixes: the rail arrows' glyphs sit centred in their buttons; the picked tile's corners stay clear
+  // of its name, and at 1280x800 the name keeps 8 px above the window bottom with the rail still on the first screen;
+  // a signed-in viewer with no saved fighter sees one status line, and a saved fighter sees no "Pick a fighter" line.
+  for (const size of [
+    { width: 1280, height: 800 },
+    { width: 390, height: 844 },
+  ])
+    await withPage(size, async (page) => {
+      await stubSession(page, null);
+      await visit(page, "/?channel=nesszerra", "#rail-tiles .rail-tile");
+      for (const id of ["rail-prev", "rail-next"]) {
+        const glyph = await page.evaluate((btnId: string) => {
+          const btn = document.getElementById(btnId);
+          const node = btn && document.createTreeWalker(btn, NodeFilter.SHOW_TEXT).nextNode();
+          if (!btn || !node) return null;
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          const g = range.getBoundingClientRect();
+          const b = btn.getBoundingClientRect();
+          return { dx: g.x + g.width / 2 - (b.x + b.width / 2), dy: g.y + g.height / 2 - (b.y + b.height / 2) };
+        }, id);
+        assert.ok(glyph, id + " has a glyph");
+        assert.ok(
+          Math.abs(glyph.dx) <= 2 && Math.abs(glyph.dy) <= 2,
+          id +
+            " glyph centre is off its button centre by " +
+            JSON.stringify(glyph) +
+            " at " +
+            size.width +
+            "x" +
+            size.height,
+        );
+      }
+    });
+
+  await withPage({ width: 1280, height: 800 }, async (page) => {
+    await stubSession(page, null);
+    await visit(page, "/?channel=nesszerra", "#rail-tiles .rail-tile");
+    const tile = '#rail-tiles .rail-tile[aria-pressed="true"]';
+    const t = await box(page, tile);
+    const name = await box(page, tile + " .rail-name");
+    const rail = await box(page, "#rail");
+    assert.ok(
+      name.y + name.height <= 800 - 8,
+      "the name ends 8 px or more above the window bottom: " + JSON.stringify(name),
+    );
+    assert.ok(rail.y + rail.height <= 800, "the rail is on the first screen: " + JSON.stringify(rail));
+    // the lock-on corners are the picked tile's ::after, inset 4 px and 64 px tall from its top
+    assert.ok(name.y >= t.y + 4 + 64, "the name starts below the corners: " + JSON.stringify({ t, name }));
+  });
+
+  for (const size of [sizes[0], sizes[1]]) {
+    await withPage(size, async (page) => {
+      await stubViewer(page, null);
+      await visit(page, "/?channel=nesszerra", "#rail-tiles .rail-tile");
+      await page.waitForLoadState("networkidle");
+      await textHas(
+        page,
+        "#chat-greet",
+        /Pick a fighter, then press Send\./,
+        "the signed-in, no-fighter greeting at " + size.name,
+      );
+      await textIs(page, "#save-status", "", "no second status line with no fighter at " + size.name);
+      await countIs(
+        page,
+        ':text("You don\'t have a saved profile yet")',
+        0,
+        "no duplicate no-fighter line at " + size.name,
+      );
+    });
+    await withPage(size, async (page) => {
+      await stubViewer(page, myFighter({ avatar: "adventurer" }));
+      await visit(page, "/?channel=nesszerra", "#rail-tiles .rail-tile");
+      await page.waitForLoadState("networkidle");
+      await hidden(page, "#chat-greet", "a saved fighter hides the greeting at " + size.name);
+      assert.doesNotMatch(
+        await text(page, "#save-status"),
+        /Pick a fighter, then press Send\./,
+        "no Pick line above Saved at " + size.name,
+      );
+    });
+  }
+
   // With reduced motion the duel's result shows at once.
   await withPage(sizes[0], async (page) => {
     await page.emulateMedia({ reducedMotion: "reduce" });

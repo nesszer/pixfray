@@ -16,7 +16,7 @@
 .fight-first {
   display: flex;
   flex-direction: column;
-  height: calc(100svh - 76px);
+  height: calc(100svh - 84px);
   min-height: 0;
 }
 .fight-band {
@@ -52,6 +52,8 @@
   padding: 0;
   font-size: 24px;
   line-height: 1;
+  display: flex;
+  justify-content: center;
 }
 .rail-tiles {
   flex: 1;
@@ -94,7 +96,8 @@
 .rail-tile[aria-pressed="true"]::after {
   content: "";
   position: absolute;
-  inset: 4px;
+  inset: 4px 4px auto 4px;
+  height: 64px;
   border: 10px solid transparent;
   border-image: var(--lock) 10;
   pointer-events: none;
@@ -175,6 +178,14 @@
     height: 92px;
     margin-top: -92px;
     background: var(--surface);
+  }
+  /* the canvas stops at the rail's top edge so the whole fighter, feet included, shows above it */
+  .fight-stage #preview3d {
+    height: calc(100% - 92px);
+  }
+  /* the sticky strip keeps the name plate in its own row under the canvas */
+  html.compact .fight-stage #preview3d {
+    height: calc(100% - 46px);
   }
   .see-all:not([hidden]) {
     display: block;

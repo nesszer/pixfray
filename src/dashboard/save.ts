@@ -57,7 +57,7 @@ export function renderSave() {
         ? "Trying on " + wornList(locked) + ". Save a fighter first, then buy it."
         : state.others.length
           ? "You don't have a fighter on " + CHANNEL + "'s channel yet. Fighters are saved per channel."
-          : "You don't have a saved profile yet. Pick your fighter and save.",
+          : "",
     );
   } else if (knownViewer() && !status.textContent && !state.loading) {
     setStatus(
@@ -72,7 +72,8 @@ export function renderSave() {
     show = Boolean(signedIn() && state.profile && !state.off && !dirty() && !locked.length && fresh());
   next.hidden = !show;
   // the next-step line takes the greeting's place
-  $("#chat-greet").hidden = show;
+  // a saved fighter has no use for "Pick a fighter" above its status line
+  $("#chat-greet").hidden = show || Boolean(signedIn() && state.profile);
   if (show)
     next.replaceChildren(
       h("b", { class: "n-bot" }, ($("#chat-log").dataset.bot ?? "") + ":"),
