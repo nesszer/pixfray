@@ -27,6 +27,8 @@
     "tests/autosprite-same.test.ts",
     "scripts/lib/sprite-slice.ts",
     "scripts/build-characters.ts",
+    "scripts/build-thumbs.ts",
+    "tests/thumbs.test.ts",
     "scripts/ops.ts",
     "tests/arena-client.test.ts",
     "tests/overlay-welcome.test.ts",

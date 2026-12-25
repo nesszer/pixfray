@@ -89,8 +89,8 @@ it to `/admin/?channel=<their login>` (302); anyone else
 gets the page, which offers sign-in or `/start`. The intro's main buttons say "Back to <channel>" when the fighter page
 stored one in this browser (`localStorage` `pixfray:channel`, src/intro/back.ts). Pages on the staging and test hosts also
 send `X-Robots-Tag: noindex, nofollow`. Hashed bundles under `/assets/build/` are cached for a year (`immutable`);
-the character sprite sheets (`/assets/<name>.png`, one path segment, so never `/assets/build/`) for a day plus a week
-of `stale-while-revalidate`, and `/assets/characters.json` for 5 minutes plus a day stale (public/_headers; only one
+the character sprite sheets (`/assets/<name>.png`, one path segment, so never `/assets/build/`) and the picker's ready pictures
+(`/assets/thumb/<id>.webp`, from `bun run build:thumbs`) for a day plus a week of `stale-while-revalidate`, and `/assets/characters.json` for 5 minutes plus a day stale (public/_headers; only one
 `Cache-Control` rule may match a path, tests/security.test.ts); everything else is revalidated.
 
 Edge cache (server/edge-cache.ts, `caches.default`, `EDGE_TTL`): `GET /api/picker` is kept 30 s, `GET

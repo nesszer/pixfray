@@ -1,5 +1,6 @@
 // Builds the v3 built-in character atlases (public/assets/<id>.png) and their entries in public/assets/characters.json
 // from the original CC0 source archives, and copies each pack's license notice byte-for-byte.
+// Run `bun run build:thumbs` after a sheet changes: the picker's pictures (public/assets/thumb/) come from the sheets.
 //
 //   node scripts/build-characters.ts --download   fetch missing archives into .asset-src/ (sha256 checked), then build
 //   node scripts/build-characters.ts              build from archives already in .asset-src/ (or ASSET_SRC=<dir>)

@@ -16,6 +16,10 @@
 # both set Cache-Control would join their values). The character list changes with new characters: 5 minutes.
 /assets/:name.png
   Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+# The picker's ready pictures (bun run build:thumbs) change only with their sheet, so they get the same day and week.
+/assets/thumb/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
 /assets/characters.json
   Cache-Control: public, max-age=300, stale-while-revalidate=86400
 

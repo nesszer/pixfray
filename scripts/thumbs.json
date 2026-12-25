@@ -1,0 +1,972 @@
+{
+  "adventurer": {
+    "sha256": "05ff44618a2fbf880207923d1a96ec06fec33e3fdfd4290deb9d3d7ab4b0bb02",
+    "width": 80,
+    "height": 110
+  },
+  "female": {
+    "sha256": "af17aabb1e32cf0d4e1deff430f7353590eae48012261d8bcd942fb75bd4894d",
+    "width": 80,
+    "height": 110
+  },
+  "player": {
+    "sha256": "ee906d34f50e88cf795a8e9719d01544b14a9f9b7bc39b1e423e0b9256ec4cce",
+    "width": 80,
+    "height": 110
+  },
+  "soldier": {
+    "sha256": "016eec596700e6afacd6d6a2193dfc5f37b2de78b091c464a7aa62c0a420e7b6",
+    "width": 80,
+    "height": 110
+  },
+  "zombie": {
+    "sha256": "49a6f46bdb849647a8dea767f7d401793fde2fe54d56bcb8d878f93288ee514b",
+    "width": 80,
+    "height": 110
+  },
+  "toon-citizen": {
+    "sha256": "b447f2d29661960203bd6934250ccbf96348c6b88daebb70aa36d3a2e3066fa5",
+    "width": 96,
+    "height": 128
+  },
+  "toon-traveler": {
+    "sha256": "0eeeb316379f79987791032bb0be6938832c3f31d581bcdd6b9d8ca5270815bb",
+    "width": 96,
+    "height": 128
+  },
+  "toon-ranger": {
+    "sha256": "8bffcd13e2e40128bebd4cfb8c98da33b9df5b8fc9ea41ce3627c454c59b8d02",
+    "width": 96,
+    "height": 128
+  },
+  "toon-scout": {
+    "sha256": "61acdf9cfce91b83b5d663a01cd2f68d94184b2a5ce460eeb600174c801b805b",
+    "width": 96,
+    "height": 128
+  },
+  "toon-robot": {
+    "sha256": "f08133452f1e69ec1daf2eb8c20970d37074b78c32e88204dc898acf6a353480",
+    "width": 96,
+    "height": 128
+  },
+  "toon-ghoul": {
+    "sha256": "0d7cafc549107193c667cd974b4262503b00ccd3e7c9ef7e8ed62a6ffa108e6b",
+    "width": 96,
+    "height": 128
+  },
+  "alien-beige": {
+    "sha256": "35bb22c4916e815fdd5e40811e4da28305e187e1fe3fccabf57ba2bca209ab86",
+    "width": 72,
+    "height": 96
+  },
+  "alien-blue": {
+    "sha256": "f8bd6ebd09010b84b8cb974127499331f9d821db476273beaaca8ba7fe9c2bfa",
+    "width": 72,
+    "height": 96
+  },
+  "alien-green": {
+    "sha256": "4ef75816c6cef596089d79b925c7433d034482936976d0f89875fbccfce11392",
+    "width": 72,
+    "height": 96
+  },
+  "alien-pink": {
+    "sha256": "3525642ea3f60303fe0b72bab6da5fc089dcf360c01374c04f1410e028df52ba",
+    "width": 72,
+    "height": 96
+  },
+  "knight": {
+    "sha256": "2f41f837eaebdfe77297d2c3e7495893fb9dd1da153eecfd010773bdc24c1694",
+    "width": 110,
+    "height": 104
+  },
+  "santa": {
+    "sha256": "50dd20660f7135f83f30e53918d802df18de52253b1bdba4586ac42dc69b75d6",
+    "width": 98,
+    "height": 105
+  },
+  "ninja": {
+    "sha256": "9637da9c5cd3b91050765ee0d54d2ce3e37b0f289ddab2bdb1dff981edc792a0",
+    "width": 124,
+    "height": 105
+  },
+  "cowgirl": {
+    "sha256": "6c3d121bf74712e4aa33cf53187fcd88026519f5c9d09d0668c6daa70c55f6c4",
+    "width": 104,
+    "height": 104
+  },
+  "cowboy": {
+    "sha256": "f132249a9b9e6a4e0ad0af4d3a1bb10ce204b95b0c297c594845eac6a1fdadcb",
+    "width": 86,
+    "height": 104
+  },
+  "cat": {
+    "sha256": "d00f33ce10a1f3932b520fd110c34100f6268be7777303e277c4f12f931d55ab",
+    "width": 126,
+    "height": 104
+  },
+  "dog": {
+    "sha256": "3c54ff64d0a470b61f52cdc9478c61baf6fa0b5914bb156003fd72d3f5bea96b",
+    "width": 124,
+    "height": 104
+  },
+  "dino": {
+    "sha256": "43488fe29a07ed1890e2887ca0f6effbff3de0969ef27385f06b78d5f2526cc7",
+    "width": 128,
+    "height": 60
+  },
+  "cute-girl": {
+    "sha256": "f097d51ae234c5ef15ab6ad771f4ae240e9bb4ff9863be8b42292fda427b6ea8",
+    "width": 100,
+    "height": 104
+  },
+  "pumpkin": {
+    "sha256": "4175ba11a13bb49227d65d7fddecc7aca79f7f79d794e7b149475b343712d4d3",
+    "width": 98,
+    "height": 105
+  },
+  "ninja-girl": {
+    "sha256": "88b5a797f6d94e54164fb6712cd172c930aba0037388556f4150dc49bfa10453",
+    "width": 106,
+    "height": 104
+  },
+  "red-hat-boy": {
+    "sha256": "5fd10a8504e2aea0eeb1c5c7800031b271731fa70ae1119bb328042c38e09424",
+    "width": 66,
+    "height": 104
+  },
+  "flat-boy": {
+    "sha256": "ba1caa6465b94c70834e71f6418a307c256b31b6fea03a25597ddb9b27d1c97c",
+    "width": 82,
+    "height": 104
+  },
+  "robot": {
+    "sha256": "2ac0c85b7470e325ea52e6ce5bc59485ed76d027ded0b8668b836b453b774045",
+    "width": 124,
+    "height": 107
+  },
+  "bunny-brown": {
+    "sha256": "d6a6b931135fdfa581bdded36d72d34fab4d681ca8be44180c5edeb84bba40ba",
+    "width": 76,
+    "height": 104
+  },
+  "bunny-purple": {
+    "sha256": "dcd73bf066ce36218400ce9f3b7ffc3b89aef874bc2f2209edd98dae36953186",
+    "width": 76,
+    "height": 104
+  },
+  "spike-man": {
+    "sha256": "97443094f234c8a36025b65836d76b738b30e394884f479f3170e383953ee8bc",
+    "width": 80,
+    "height": 104
+  },
+  "fly-man": {
+    "sha256": "7d787572b1936dc2cb1fbec7946cf0847ca7bb50f06dfb97cb7b7251b3ac0d1c",
+    "width": 92,
+    "height": 104
+  },
+  "wing-man": {
+    "sha256": "315def1e906436337b699ea3d9c21cbf7d49faa81f83d5b26e55545723d3ecf6",
+    "width": 128,
+    "height": 74
+  },
+  "npp-mint": {
+    "sha256": "e4aafd0d56e986cf8aae1528cec6dcb2e747d5c770f235828e230645c8fa4ca1",
+    "width": 84,
+    "height": 101
+  },
+  "npp-violet": {
+    "sha256": "2826c2c1f58f35ded54c28d326ada562e7e47c9133d759270d5d3065a7ac2b60",
+    "width": 84,
+    "height": 101
+  },
+  "npp-rose": {
+    "sha256": "761d6d0735eb53fda7a1645517780ff3424314cf64da3b42cd03cceb6fd673c7",
+    "width": 84,
+    "height": 101
+  },
+  "npp-gold": {
+    "sha256": "a8f746841ff7cd663fb2606d6b5340d1f84b992c753638e22e77843fc03422a5",
+    "width": 84,
+    "height": 101
+  },
+  "npp-sand": {
+    "sha256": "67de64b31f082e08856ba829ae61da9d2637f0ea6424ced4dec338679c05bed5",
+    "width": 84,
+    "height": 101
+  },
+  "npp-ladybug": {
+    "sha256": "33779b8c0a817c5770fb659475e3f7ff327b2a0535742a04c7e6b23fc995c990",
+    "width": 126,
+    "height": 122
+  },
+  "npp-snail": {
+    "sha256": "7d7b213a6901dd37a128a32161ced8c7a01dc05da5eaa325404697604184f04a",
+    "width": 128,
+    "height": 106
+  },
+  "npp-mouse": {
+    "sha256": "7c78c3f4dd9dd2150daf509b08933f5f6e234141d05fe2c5a188f4ff1053003a",
+    "width": 128,
+    "height": 98
+  },
+  "npp-frog": {
+    "sha256": "200bc35a7c6bfda077cab679d6f1fefc1fb1a3ac5e24dca03092f40b12a99d5b",
+    "width": 128,
+    "height": 128
+  },
+  "pixel-green": {
+    "sha256": "d132c698033fc6ca2088bf65275359f80697cea8a2e6e8858f5afccfb18ed573",
+    "width": 80,
+    "height": 92
+  },
+  "pixel-blue": {
+    "sha256": "b545abf395acae2f41d40c7c3e61bd7641247dcbcded3234e20a30466b9e6701",
+    "width": 80,
+    "height": 92
+  },
+  "pixel-pink": {
+    "sha256": "8e87d7e5d87fa419bc3a8dbee688a476357cbf35751fd1d84cc5da66333b00ae",
+    "width": 80,
+    "height": 92
+  },
+  "pixel-yellow": {
+    "sha256": "f50b6dd11b0d87c79b9df69f66027ef7c1fcc88fd5af165d916d210128ecd38c",
+    "width": 80,
+    "height": 92
+  },
+  "pixel-diver": {
+    "sha256": "36f7271b13e0eea27b34466b2570b87b8ef9cdbaf7e87096a5a983761e15c730",
+    "width": 80,
+    "height": 92
+  },
+  "pixel-block": {
+    "sha256": "97dc62e78e05ace8386cb819d1af2bf60b6bd72b3fd905306b739a99d637a39c",
+    "width": 72,
+    "height": 72
+  },
+  "pixel-spike": {
+    "sha256": "2cdadcd22276e466a169bfcc3dc670ae9253ab429fdbb5b3b7e3b75619327068",
+    "width": 60,
+    "height": 76
+  },
+  "pixel-bot": {
+    "sha256": "6e88dca671ee0fca08b0f2e1b1d741bb873b59683d2302accee770f299120bb1",
+    "width": 96,
+    "height": 88
+  },
+  "pixel-bat": {
+    "sha256": "df0572842c9003fca0312ec7aae61b5d1da2eef5475b6c15a7d117c870e25893",
+    "width": 96,
+    "height": 68
+  },
+  "blob-blue": {
+    "sha256": "fc680391bcdc0aaa7d6cecb0cf4dd709b2febc7135aef407c4d30c2da09dc3da",
+    "width": 128,
+    "height": 108
+  },
+  "blob-green": {
+    "sha256": "df7692dd69033b3fb67d97dbac1a094d23f9ee8c9de91f1094d3f5541b988277",
+    "width": 128,
+    "height": 100
+  },
+  "blob-red": {
+    "sha256": "92e601951e4a6254165ec3162c6ae1941d08190b9ef5efb9d4c35da7379b4a5c",
+    "width": 128,
+    "height": 96
+  },
+  "turtle": {
+    "sha256": "733555e7a7fd3e852c036d610eeaec4eae9100844676d9affd6f82a7d79b055e",
+    "width": 112,
+    "height": 56
+  },
+  "mv-woman-cleric": {
+    "sha256": "fafeb9586c64203d883d23c92c7714c0e58760f8bc0f3ab10faab30ce5c4e1b9",
+    "width": 66,
+    "height": 90
+  },
+  "mv-woman-knight": {
+    "sha256": "b7760f302043237f0a66cd2eaa560b09c16b20bde84fb457290a3244b6ca23cc",
+    "width": 66,
+    "height": 90
+  },
+  "mv-woman-mage": {
+    "sha256": "4be1b179d9a685710f231978f2ec38d99dae6fae2b82642ea5c909560229e474",
+    "width": 66,
+    "height": 96
+  },
+  "mv-woman-ninja": {
+    "sha256": "18c222da49f22cc99dfa6100b484de5d766b88cb71dad747475a91f12a564dad",
+    "width": 66,
+    "height": 92
+  },
+  "mv-woman-thief": {
+    "sha256": "ca19f0e0a671867a6509a841fe75ce50667bb9982daf65936f28f4057acd4f50",
+    "width": 66,
+    "height": 90
+  },
+  "mv-woman-warrior": {
+    "sha256": "69a4b3ba365021d1b378fc60adf162e10459ae0b5009ca6885b7a120e8b9fb6f",
+    "width": 66,
+    "height": 90
+  },
+  "mv-man-adventurer": {
+    "sha256": "36250050ac1925aae5ba36bd5ab4bf6a4e43acab6e3400d28f37ca853b381044",
+    "width": 62,
+    "height": 94
+  },
+  "mv-man-ninja": {
+    "sha256": "d3eed17606c0ddb3bcb2e0277116874057b8b11d626c11fb3044df6034cb6470",
+    "width": 62,
+    "height": 92
+  },
+  "mv-skeleton": {
+    "sha256": "ee16285ef50d0634af1a32adedec063362d85be17fce8288300c23aed6f614f5",
+    "width": 62,
+    "height": 92
+  },
+  "mv-skeleton-blood": {
+    "sha256": "7e3fdccd8be6e3a504c2d802e160b0949a73bd6b38ad7615895363275f043c90",
+    "width": 62,
+    "height": 92
+  },
+  "goblin-peasant": {
+    "sha256": "6112644a79fe08feb60e7977a64844c82c492414ffaaca60b2dba533f6186610",
+    "width": 80,
+    "height": 74
+  },
+  "goblin-soldier": {
+    "sha256": "98ec0f8e9df00bb007e6a9b29520926789d5f79e65f2a9fe4e83a6e29c12e8da",
+    "width": 80,
+    "height": 72
+  },
+  "goblin-guard": {
+    "sha256": "0bdb41e0cf9c550ecdc84c555286774ae91633b346c9d1bb990b30e3ed535f9b",
+    "width": 80,
+    "height": 72
+  },
+  "goblin-knight": {
+    "sha256": "48f58bb1344c22de8b2d89fcf4b8d2871af4a3752a7d10aaee7062e652f8a6f8",
+    "width": 80,
+    "height": 80
+  },
+  "goblin-lord": {
+    "sha256": "e8c03b6290824229b9ca90d7744fba1548edebc30314dcc135af6b27a0b6ba0d",
+    "width": 80,
+    "height": 72
+  },
+  "goblin-battle-lord": {
+    "sha256": "a9dec1ba2d1d9f2668a23ee630f611aa949800777f67d0e36c90f4d697b35877",
+    "width": 80,
+    "height": 72
+  },
+  "goblin-mage": {
+    "sha256": "bb395f01931519355b306478c238cff0146836f31df845cf89212c3452cd8b01",
+    "width": 80,
+    "height": 76
+  },
+  "goblin-assassin": {
+    "sha256": "e816b550cc7975b6bfc8ebadc3f79ab5e4c80a0bafd9f89e4ee884f13c58db4b",
+    "width": 80,
+    "height": 70
+  },
+  "goblin-samurai": {
+    "sha256": "be2b50126dec84738d5d121b434b1a894eff7db64b6772e70d6a76c8a4fc73f2",
+    "width": 80,
+    "height": 72
+  },
+  "goblin-centurion": {
+    "sha256": "07a9805717af64e67f6e8c8e4d3c31429186d1ebcf423c93537a15aac0e919e7",
+    "width": 80,
+    "height": 80
+  },
+  "samurai-warrior": {
+    "sha256": "be1d987992952aedc1a3a9cee92b6d206a6f62297599ca6c56b8de20ed46e850",
+    "width": 112,
+    "height": 88
+  },
+  "pirate-captain": {
+    "sha256": "10ce944f0d2d023620ca62d5684645d92b023a16ad7af3137d3969c99ee7ef63",
+    "width": 108,
+    "height": 92
+  },
+  "mechanic": {
+    "sha256": "8ef8173e9b6511bed26f59b68a38ecdf36db97ce22636bd056e2f4739ff5a1d4",
+    "width": 116,
+    "height": 88
+  },
+  "shadow-ninja": {
+    "sha256": "609fd1ae466f386bf11c34e0bdb6667ce4d3988c87a5dfa71683e9c912c2879f",
+    "width": 126,
+    "height": 100
+  },
+  "gentleman-spy": {
+    "sha256": "d935c8b8306774265c58b074cb08541a668d592f28a115a10b081182e50ea920",
+    "width": 90,
+    "height": 80
+  },
+  "rpg-soldier": {
+    "sha256": "37e96c877c5b316581cec09fb0b9375d6e9016ff5e8493eac889982f8fe466e3",
+    "width": 68,
+    "height": 96
+  },
+  "space-soldier": {
+    "sha256": "d22f7cea9f549eefa4dc73b668539d8e4ac3480f5d56eea9bc03e616673b2d08",
+    "width": 128,
+    "height": 128
+  },
+  "chibi-ninja": {
+    "sha256": "09ab356619fde9359891194e4fadf33f02e7c716656f5b9570d9da126295be88",
+    "width": 74,
+    "height": 104
+  },
+  "pixel-onur": {
+    "sha256": "7bf66b5fa4ed5824b36f2a2bb9d19db970a65676e22379417483a66f7a1610b0",
+    "width": 54,
+    "height": 96
+  },
+  "pixel-james": {
+    "sha256": "c8e91aa39fa527ff2cc26550777fc45847668b2563e2d55933fc727d7b2fdf3c",
+    "width": 48,
+    "height": 96
+  },
+  "pixel-frank": {
+    "sha256": "387377cf3401158148ea47a6df9744640be01b11dd1c525afa7dac798ca5c016",
+    "width": 54,
+    "height": 108
+  },
+  "caveman": {
+    "sha256": "f3ce63fb0b60f35bce4d926b6989f1313420dba2145f2f81a0a1597b652fd37c",
+    "width": 96,
+    "height": 96
+  },
+  "ronin": {
+    "sha256": "0e1c50938fc97f84bf857795f44ef48254dfc5cfdbcd5244e037fdadef8799ba",
+    "width": 128,
+    "height": 72
+  },
+  "trainee-knight": {
+    "sha256": "0d05dcf77378cf22160b87a1f8576b7d636995594f6799b53a8fed0c1619738f",
+    "width": 126,
+    "height": 75
+  },
+  "sword-adventurer": {
+    "sha256": "669e8ac9fa1c7258bb0d76d5fefadacfee3dc89fbd5357257c314bec06678678",
+    "width": 128,
+    "height": 62
+  },
+  "hero-knight": {
+    "sha256": "59d4b28a8d4b631c2a289cd979237ea65dd0d967d6ccf6ca6966d8e1a66f9986",
+    "width": 120,
+    "height": 110
+  },
+  "moustache-man": {
+    "sha256": "6187139dbabf6139ddbf7c0c4ee4e79566edade8cf259e53870ba706a5cea294",
+    "width": 112,
+    "height": 115
+  },
+  "dog-fighter": {
+    "sha256": "5ff875489968fb58b555e03399ad2c0793c08941f0cd135cee3668b40ce80b7a",
+    "width": 114,
+    "height": 126
+  },
+  "formal-adventurer": {
+    "sha256": "0e19d3aeae4176ad8f4a456b40a537a4d08428032f2bb67c25ff6044fd441256",
+    "width": 106,
+    "height": 115
+  },
+  "cowboy-gunslinger": {
+    "sha256": "c1d4a5408e63c2af34630ef5d455dfff0022daba6cbde42592a1d5c6b943d210",
+    "width": 86,
+    "height": 84
+  },
+  "gangster": {
+    "sha256": "c0c8ca4e867ebff5f6f53f751d2f4c25044ba08d37ad055c4c846bf46b45a25a",
+    "width": 108,
+    "height": 76
+  },
+  "margery": {
+    "sha256": "a15642f606e4b9e7f009b7b2b5a123b91bf1bb34d2723a9dc7889ca909d67652",
+    "width": 92,
+    "height": 104
+  },
+  "archer": {
+    "sha256": "3516401449e27f99d44b7b030e18a0d907661b5295ca5e2e8db2535d90811fde",
+    "width": 102,
+    "height": 96
+  },
+  "super-clown-bro": {
+    "sha256": "c594fd9d111d469f1778d35649a1ec2663ba3700edacb1f6c45d3a9c4ddfc5d6",
+    "width": 126,
+    "height": 108
+  },
+  "crypt-spider": {
+    "sha256": "ade218fac118dfce1afe00adb1a9870fe1bed2463563c137cbeb7955858e636c",
+    "width": 110,
+    "height": 70
+  },
+  "segel-mini-boxing": {
+    "sha256": "a020163e176f3b0b7482205184e823ef78510f3d160ac0c9d4f6104e15ddbccd",
+    "width": 128,
+    "height": 84
+  },
+  "ruberboy-wizard": {
+    "sha256": "8e0fc9023a86737f3a8ae3ceb4f25593522181efbee69d52bbce257e39e66aed",
+    "width": 122,
+    "height": 107
+  },
+  "cow": {
+    "sha256": "9dd9f271cef6150a9e7bc2a995975d15d443a71e953d8bd35ed564242bcbbb24",
+    "width": 120,
+    "height": 78
+  },
+  "goose": {
+    "sha256": "cc3b34596bf2949b78af9a72aca50ac88e99fd7bdc02ec236cd772c02c3fcbc8",
+    "width": 102,
+    "height": 84
+  },
+  "dragon": {
+    "sha256": "45ae810785692684b3aeea1651ddf12c1aae42d0004263a410145297a0710edc",
+    "width": 128,
+    "height": 65
+  },
+  "zombie-walker": {
+    "sha256": "8a37ae42da2cedaa042cf656acd284baea82dbf49ddc5a0a28a8e3f10f74f850",
+    "width": 110,
+    "height": 113
+  },
+  "bunny-hip-hop": {
+    "sha256": "f0bec8c862b4ab780556501285cb7c7815ffa6046a775b9f6c95b3e3c1d56a01",
+    "width": 120,
+    "height": 105
+  },
+  "pixel-skeleton": {
+    "sha256": "aad02309ca6c8a2ed0cbbbc3916804afdc9bfbfc43f1ec1eb0128f998ca9ba45",
+    "width": 48,
+    "height": 96
+  },
+  "pixel-skeleton-warrior": {
+    "sha256": "983fe4d76e0c7f7d7991521e5da3e74af06b1c8e505f42f23fea52e92312374b",
+    "width": 48,
+    "height": 96
+  },
+  "pixel-ghoul": {
+    "sha256": "13fda83edf08ab6e3b934bdf92f28934b83c0e5915c939040b4c37b59132b7e6",
+    "width": 46,
+    "height": 96
+  },
+  "pixel-zombie": {
+    "sha256": "caf5a575de848db48665b246290ebc4d64966c19cdce18d529c619de797da8f1",
+    "width": 48,
+    "height": 96
+  },
+  "pixel-goblin": {
+    "sha256": "fcf581a6bf71cd4b6f9f504d7954edca53a28ec8f9a1afcab3dce12a41e3a3fc",
+    "width": 48,
+    "height": 84
+  },
+  "pixel-demon": {
+    "sha256": "ed518d6819c4e5fc8e51a177bbbe461688e289bfd92b05be6c2e597dbf09530d",
+    "width": 72,
+    "height": 96
+  },
+  "pixel-hyena": {
+    "sha256": "553d2d435994abfcf643e786a7e3e38da49bf406ee0fb605b67025066912754a",
+    "width": 94,
+    "height": 93
+  },
+  "pixel-raptor": {
+    "sha256": "163e8f498a4099c95d59a401cbe5be8b9b231ebc199edf8cc5a68636bc28e10a",
+    "width": 94,
+    "height": 96
+  },
+  "pixel-triceratops": {
+    "sha256": "605ae01c9f69d1358ecf5505138e09579edcc16326bb9da63ced22dd4bd5b80b",
+    "width": 96,
+    "height": 96
+  },
+  "pixel-toad": {
+    "sha256": "c03351b515e76d5e18fd820a351765ef179ccc1bcc35dbeffea50e00bd0927cd",
+    "width": 96,
+    "height": 90
+  },
+  "pixel-cultist": {
+    "sha256": "4e8b658a19ad37fcf2f5dab588d868e6ced18151c7970900efaa7e67b231ef50",
+    "width": 76,
+    "height": 96
+  },
+  "swordsman": {
+    "sha256": "22267c47fb2c02375e6f98bed3bb8bdb5accd3d9497597105896a96aff96aca4",
+    "width": 128,
+    "height": 91
+  },
+  "moss-knight": {
+    "sha256": "194d05f80a9189e8aa91829632cd37d6168ea788ccf65e2ad90e175b682af737",
+    "width": 110,
+    "height": 112
+  },
+  "slime": {
+    "sha256": "eff7887de31be9c77a380dddfb603664aff80049eea84f49941c6fcd8ae2af41",
+    "width": 128,
+    "height": 79
+  },
+  "mushroom": {
+    "sha256": "f1a57e9c35ebc12a7dcaf352ab653e91bd9c53e09a53131bf023feb9fbe46188",
+    "width": 128,
+    "height": 82
+  },
+  "goblin": {
+    "sha256": "39aa862cdb6643bdb5e3bfa6e46286b3a10a1060a2fe95d2d4dff1fba42a518b",
+    "width": 128,
+    "height": 110
+  },
+  "golem": {
+    "sha256": "b84aedf5707a6ce724854e117772fea89d6e8ce29789a235fb929ef71e97ca09",
+    "width": 126,
+    "height": 123
+  },
+  "forest-archer": {
+    "sha256": "804571363fe8ae4c6489318fc1204efd845c50424cb98d58ab096ba3e3eae954",
+    "width": 128,
+    "height": 94
+  },
+  "blue-wizard": {
+    "sha256": "9e15f395a9b6b62d08d4f7a4976a2c35e95ba75791808e7abad1f67273fd34b2",
+    "width": 128,
+    "height": 97
+  },
+  "backpack-scout": {
+    "sha256": "8f0589a0e04072406860efc4bb3e5c3cb3e3dd02406169559b6f55477f4f183d",
+    "width": 128,
+    "height": 81
+  },
+  "gold-templar": {
+    "sha256": "0ecd9d1893296e78e9893b14bd9a892d62c8af5e452e9528a847ccc324487e8d",
+    "width": 128,
+    "height": 102
+  },
+  "red-cape-knight": {
+    "sha256": "59cd9f5da8244d07c8e5616370184834e99469a29d270e8694da2016f65e7eec",
+    "width": 128,
+    "height": 98
+  },
+  "bard": {
+    "sha256": "fecf6e0c81560995a5af04e6cca251f5a5c1ddc9fd5754e75b7940f2674147f6",
+    "width": 128,
+    "height": 102
+  },
+  "hammer-barbarian": {
+    "sha256": "5bc69831c76d4487a96b68a012e9fc25cb813c07df6fd79fef22847d08a6bd1a",
+    "width": 128,
+    "height": 81
+  },
+  "crimson-huntress": {
+    "sha256": "7937705bad6edbc568a188a099125a92b9a44a7bc8e8bd55335ce11b2a294861",
+    "width": 128,
+    "height": 104
+  },
+  "orb-mage": {
+    "sha256": "ec751ef1c8a2d75db16ad261790a9eb0127abb2847217b7392509b86774f2dc8",
+    "width": 126,
+    "height": 87
+  },
+  "winged-cleric": {
+    "sha256": "0e94b2080d5d6c71c2bcf23f60e117b6cf5f8cc94319696648e3b836e94602ce",
+    "width": 128,
+    "height": 91
+  },
+  "orange-monk": {
+    "sha256": "a057e979c67253b5fa2d9aafc15f94d8018e2d28cbf0e4964f784d586e62d3cf",
+    "width": 128,
+    "height": 89
+  },
+  "potion-alchemist": {
+    "sha256": "1613b220272e6818260c0c70bde35ad0180adc95504e323301d2bd9e4bef364d",
+    "width": 128,
+    "height": 104
+  },
+  "green-hat-ranger": {
+    "sha256": "10ea9da34054a2cb1f2c0990357aa830640b702d8392961ebbea185d3fa14790",
+    "width": 128,
+    "height": 99
+  },
+  "gilded-knight": {
+    "sha256": "ef4da980d1d4e06ea3bf1ab700d8d5d0ccaf1832f2a54a47206c030e54378052",
+    "width": 128,
+    "height": 98
+  },
+  "red-mage": {
+    "sha256": "91421d81dcba68ffa53dd01b0a13ae47e6306ff904db25bf9375ed77e546bc1e",
+    "width": 128,
+    "height": 71
+  },
+  "goggled-gunner": {
+    "sha256": "fe62ce85c1b014aad0ab66981e290670d086b22a45de9a9937adbff34c572769",
+    "width": 128,
+    "height": 79
+  },
+  "hooded-assassin": {
+    "sha256": "2697f9ebb8f4623dd60c6360edc272656a4403b1b873235e31061eaecd6084b7",
+    "width": 128,
+    "height": 100
+  },
+  "red-brawler": {
+    "sha256": "c249a4aab929dd891aa0240a6af5ee73b29cbf9f6fcd2ff81e99d6a59051e19a",
+    "width": 128,
+    "height": 72
+  },
+  "green-sorcerer": {
+    "sha256": "4e73a999ec9125362ecf1f0c444fb1a6b909b346be1885163f42ee1154fe36d4",
+    "width": 128,
+    "height": 89
+  },
+  "bronze-giant": {
+    "sha256": "4f9de919458e10a1e458b6dc3a33907ab3c04cb0a86928129efbcfd61c396107",
+    "width": 126,
+    "height": 82
+  },
+  "scarf-archer": {
+    "sha256": "ef763eae44d42caa78c2c2dc8b8772c8af33a8ee69f9b114570a262d8dbd2713",
+    "width": 128,
+    "height": 104
+  },
+  "grave-ghoul": {
+    "sha256": "0588bfcde083192439e89a2e9e683bad514023683d265ce135fa6103653990f8",
+    "width": 84,
+    "height": 92
+  },
+  "hellhound": {
+    "sha256": "ced4a5315907c58837c354ecce5a7aae7fa2ecd0e10ab90986f81bd61bdfa858",
+    "width": 70,
+    "height": 69
+  },
+  "lizardman": {
+    "sha256": "ee0449a8a67a7469d2c774677221eb41d4c3e81ed3402a22d3bee137618b8ac7",
+    "width": 80,
+    "height": 89
+  },
+  "ogre": {
+    "sha256": "6ec71ad37bfd07e615488c5539ce91455cad51fdb27c66b619963dabab4b9da9",
+    "width": 90,
+    "height": 113
+  },
+  "armored-skeleton": {
+    "sha256": "84f8d6696b4030bd2e407a791a7835d52bc34d07a7a3dc03a75ac5176e361893",
+    "width": 72,
+    "height": 85
+  },
+  "gargoyle": {
+    "sha256": "f21bb0a15dcabc68a9655da892424dce7ad44a6fc933435e3100138462161c77",
+    "width": 52,
+    "height": 74
+  },
+  "ancient-treant": {
+    "sha256": "dc55b9bdd11acd5b1971e3e9f5a1399df9419df0a5397494f5588b5aba0a94c4",
+    "width": 88,
+    "height": 103
+  },
+  "frost-dragon": {
+    "sha256": "e34b5dcbf0c04bfa6a6fd4d253b4ff282a83ceb023d4ee8f386bf1fe9675243e",
+    "width": 126,
+    "height": 89
+  },
+  "plague-broodmother": {
+    "sha256": "ea5d90c49c1dffa2098c4ecf2f4f692649a6ce4b70b38377d7892985907c7ac6",
+    "width": 128,
+    "height": 89
+  },
+  "crimson-warlord": {
+    "sha256": "19670151ab6756d14ba722f753ef5502b13bd0ed88ac40e18336d69def97f2dd",
+    "width": 128,
+    "height": 83
+  },
+  "coin-crest-lancer": {
+    "sha256": "da35591d5d50e84d31ba4b3b5e0e3b54dfa14d866c6d3685357f88f483c87da7",
+    "width": 128,
+    "height": 77
+  },
+  "crescent-helm-warlord": {
+    "sha256": "51e7a5ee52b50d85ab4b36827c1b771f9ed2b13715bb34d452319dff2bd6dc4e",
+    "width": 128,
+    "height": 88
+  },
+  "antler-helm-warlord": {
+    "sha256": "6242637ab5d2d1592480dc9c52e62a350af12418bbf01bb0512a61e1634a0941",
+    "width": 126,
+    "height": 77
+  },
+  "spear-warlord": {
+    "sha256": "200e3eb65c7b8e218a5ede16271bb05e84b45dc4c2087e2a0cad71bf324ceec6",
+    "width": 128,
+    "height": 84
+  },
+  "red-samurai": {
+    "sha256": "1b06eb02a96aca644ed7a3ee12d85a8a373deb20bfe32fc6e72722fc45227f5c",
+    "width": 128,
+    "height": 78
+  },
+  "scarf-ninja": {
+    "sha256": "7532d90a3e406b1a419f3061581b4048aab87c61564af36da2dc7421dc7d758d",
+    "width": 128,
+    "height": 70
+  },
+  "shrine-maiden": {
+    "sha256": "f61fa717270e7e599e5f9b3dee6c09007ea3a7c19d6f50b828119f1258923ab1",
+    "width": 124,
+    "height": 124
+  },
+  "kunoichi": {
+    "sha256": "c485091a8193c63c38e0dc583984e3b42210db861e1640f5739147aee29c9872",
+    "width": 128,
+    "height": 96
+  },
+  "onmyoji-mage": {
+    "sha256": "ea2252f362fb51d66b9d39de998b2dacf3c134b8a56c5ddcd92268a9573aed64",
+    "width": 128,
+    "height": 72
+  },
+  "blue-samurai": {
+    "sha256": "771fc2257867b031f325c66ace50bf29600ca1e181f5a7ad8a39a64fc92c8d77",
+    "width": 128,
+    "height": 78
+  },
+  "spear-ashigaru": {
+    "sha256": "26851401feea67d1fe6313bf465cf4b32df2e5586fb99665d5af941e85ad0286",
+    "width": 128,
+    "height": 80
+  },
+  "warrior-monk": {
+    "sha256": "e45d55e2219eda5da8deb3835811c7f18ffa28c8116685d853d6f2f11368c459",
+    "width": 128,
+    "height": 80
+  },
+  "kappa": {
+    "sha256": "4bfcad086c981c60d6e08aeced0112cfbc589cbe5e2ac61bb3e62ab628d02acf",
+    "width": 128,
+    "height": 84
+  },
+  "crow-tengu": {
+    "sha256": "18283ea4bbee3f88acf3eebd36ed517666bccee44196b6529620ede64b5df576",
+    "width": 128,
+    "height": 74
+  },
+  "lantern-ghost": {
+    "sha256": "18dd3f476789d17bf45d1fe83bbdfb97f31b1d2596f908bf7145d4cc243178fe",
+    "width": 126,
+    "height": 82
+  },
+  "fox-spirit": {
+    "sha256": "2401241970c095c08ce504510540d55ee122b8a9e09653361af0ffd8ba7f45b2",
+    "width": 128,
+    "height": 76
+  },
+  "yuki-onna": {
+    "sha256": "aad5d3f697868b444305db5681567a007b3630ad13c02c3f93d663ec68653435",
+    "width": 126,
+    "height": 54
+  },
+  "umibozu": {
+    "sha256": "cc8b6a70e4975ac8210f0fe0a97b7595bb7056df7a2994b63e17b12eb2a2e818",
+    "width": 128,
+    "height": 73
+  },
+  "spider-yokai": {
+    "sha256": "144d144c5c16229311aabe9f730d367c643a291a8adec1d9afafea1739819fed",
+    "width": 128,
+    "height": 52
+  },
+  "great-tengu": {
+    "sha256": "b63ca6d240624f38e472b865bbc8cf16b8976c92edaabaaa7c05bff26e735b46",
+    "width": 128,
+    "height": 71
+  },
+  "shuten-oni": {
+    "sha256": "1a0956b1196f89f18db654d2ef6e86a44a7182275539e99bd6ae177e61b8e578",
+    "width": 128,
+    "height": 84
+  },
+  "eight-head-serpent": {
+    "sha256": "8174a6f4698db2d75937586b5381fb53251ddcfc91dcfcfa859339112c341ae3",
+    "width": 126,
+    "height": 50
+  },
+  "nine-tail-fox": {
+    "sha256": "5076432d562afba0645e37114a8733ed5463d119781acbd1b14da9d9f8607d48",
+    "width": 128,
+    "height": 73
+  },
+  "serpent-maiden": {
+    "sha256": "25cb0ccdabb73759d00236b91f7d011c0c221ba03c0bf675c3e84b2e85d3d4ec",
+    "width": 126,
+    "height": 74
+  },
+  "robed-archer": {
+    "sha256": "a4aead7b67879088ac8b073b193515194be0a942a40ee99eea4893615934a9d4",
+    "width": 128,
+    "height": 79
+  },
+  "fan-scholar": {
+    "sha256": "68b143ccb2abb21fb753703dd4be260979e869d621ee1731d924f6c35f91f475",
+    "width": 128,
+    "height": 70
+  },
+  "red-swordswoman": {
+    "sha256": "f34597751d47c52a7dd3b1216a2615709994195bdf4606330d09f4693caed0ff",
+    "width": 128,
+    "height": 89
+  },
+  "staff-monk": {
+    "sha256": "0d01889a0ba0c8809c6854bcf41b462420e57152cfe1bae8525f1cefb797f506",
+    "width": 128,
+    "height": 69
+  },
+  "sabre-duelist": {
+    "sha256": "a04763a895d22f1213413caed733f1a0aeeb3dc5a4bf9b71c56e1559748fb070",
+    "width": 126,
+    "height": 74
+  },
+  "spear-guard": {
+    "sha256": "b784c844e1717c9b7441d3b413502f57d572883a601db6e9643627e9c3944521",
+    "width": 128,
+    "height": 63
+  },
+  "twin-blade": {
+    "sha256": "ab061a3fb302bda2de40c49cc6fd167362912d270b20754586c4f9e62de880d8",
+    "width": 126,
+    "height": 98
+  },
+  "fox-demon": {
+    "sha256": "1c8ade24959e68275a15bfbe20ce8d5bdbb21ee0705514a315b9ba1e061a0c6b",
+    "width": 128,
+    "height": 53
+  },
+  "hopping-corpse": {
+    "sha256": "66be746f7a8a6d44d2e1ca01e5123050b29a55cf8469a811df8222f5acd53047",
+    "width": 128,
+    "height": 71
+  },
+  "shadow-wolf": {
+    "sha256": "809b3eb5d6155b329731d426bb9495cb50c2c017830895d1b4e6de070e058c96",
+    "width": 128,
+    "height": 63
+  },
+  "pale-ghost": {
+    "sha256": "f7984ee29e8d23237509f32f4f0b2f09292dd2fc61887607d2bb6b9e481a7a34",
+    "width": 128,
+    "height": 75
+  },
+  "thunder-bird": {
+    "sha256": "9255eed71297f2e1461503d5606788a34309da6656366b71842bb803a0ba3ac0",
+    "width": 126,
+    "height": 52
+  },
+  "river-snake": {
+    "sha256": "b5d3c3b184c3240008a0a5245e01594a04fde7f4055b84759b2be922a4c2c5dd",
+    "width": 128,
+    "height": 48
+  },
+  "toad-spirit": {
+    "sha256": "9d79bbdb1fdfa1bce7afdd368256b7eea1c2f73508bff472c086a41faa8275a5",
+    "width": 128,
+    "height": 44
+  }
+}

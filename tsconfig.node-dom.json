@@ -32,6 +32,8 @@
     "tests/sprite-slice.test.ts",
     "tests/lazy-sprites.test.ts",
     "scripts/build-characters.ts",
+    "scripts/build-thumbs.ts",
+    "tests/thumbs.test.ts",
     "scripts/ops.ts",
     "scripts/lib/staging-check.ts",
     "tests/staging-check.ts",
