@@ -27,6 +27,8 @@ test("pages and browser scripts carry no hard-coded owner, channel or domain", a
     "src/setup.ts",
     "src/start.ts",
     "src/intro/main.ts",
+    "src/intro/chat.ts",
+    "src/intro/duel.ts",
   ];
   const words = [
     site.owner.login,

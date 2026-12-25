@@ -6,8 +6,12 @@ declare global {
   interface Window {
     __arenaMove?: (userId: string, x: number) => void; // overlay ?debug=1 hooks (src/served/overlay.ts)
     __arenaDebug?: () => unknown;
-    // Home page test hooks (src/intro/main.ts); the dev server adds the scene objects too.
-    __intro?: { readonly C: number; setC(x: number): void; readonly quality: { step: number; pixelRatio: number } };
+    // Home page test hooks (src/intro/main.ts): the duel clock from chat.ts and the render quality step.
+    __intro?: {
+      seconds(): number | null;
+      seek(t: number | null): void;
+      readonly quality: { step: number; pixelRatio: number };
+    };
     webkitAudioContext?: typeof AudioContext; // older Safari
   }
   interface Navigator {

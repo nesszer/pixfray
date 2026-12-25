@@ -15,6 +15,32 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.33.0 - 2026-12-25
+
+Pull request checks run on CircleCI; deploys stay on GitHub Actions.
+
+- `.circleci/config.yml`: format, lint, types, unit tests, a production build, the dependency audit and the secret scan in one job, with no secrets. Node, Bun and gitleaks are pinned by digest or checksum.
+- `.github/workflows/ci.yml`: the same steps, now only for pull requests from forks and manual runs.
+- `tests/toolchain.test.ts`, `tests/dev-release.test.ts`: the CircleCI Bun version follows `packageManager`, and the job keeps every check.
+
+The home page opens on an example chat beside the ring instead of a scroll tour. A visitor sends `!fight @rin` and
+watches the duel it starts. The tour's chapters (odds table, ladder, loot, stream) are gone from this page.
+
+- `src/intro/chat.ts`: the example chat, HP plates and roll line. It runs without WebGL, over two stills in
+  `public/assets/home/`.
+- `src/intro/duel.ts`: the sample duel's timeline, with its numbers inside the real rules' ranges.
+- `src/intro/main.ts`, `src/intro/world.ts`: the 3D ring follows that timeline; the tour's scenes are removed.
+
+The privacy page says what Cloudflare's request log keeps about a visit.
+
+- `privacy/index.html`: a new section names the IP address, rough location, browser, address, referring page and time, and the seven days they are kept. Checked against the fields and ages of production's stored logs.
+- `docs/LIVE_FIX.md`: Workers Logs are kept 7 days, not 3.
+
+The production smoke test no longer fails when runs back to back reach the edge rate limit.
+
+- `scripts/lib/prod-check.ts`: `readOnlyGet` waits out an HTML 403 or 429 and asks again, at most twice, as the staging check does. The Worker's own JSON refusals still count as answers.
+- `tests/prod-check.ts`: an edge-cache repeat read that isn't a 200 is reported with its status, not as a missing cache hit.
+
 ## 0.32.0 - 2026-12-24
 
 Fighters on the overlay go their own way instead of bunching up, and the overlay loads far less.
