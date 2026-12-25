@@ -97,6 +97,7 @@ const ALL_PASS: Record<string, Rule> = {
   "arena-browser": { code: 0 },
   "overlay-gpu-restart": { code: 0 },
   shaders: { code: 0 },
+  "encode-failures": { code: 0 },
 };
 
 test("all pass: exit 0, every check runs on the box, and the summary shows seconds", (t) => {

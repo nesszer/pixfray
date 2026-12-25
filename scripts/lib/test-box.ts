@@ -7,7 +7,7 @@ export type Verdict = "PASS" | "FAIL" | "NO BOX";
 export type Row = { name: string; status: Verdict; seconds: number };
 
 // Tests that need the seeded server start it on their own box (scripts/test-all.ts <name>).
-const SERVED = ["e2e-local", "dev-ui", "smoke", "arena-browser", "overlay-gpu-restart", "shaders"];
+const SERVED = ["e2e-local", "dev-ui", "smoke", "arena-browser", "overlay-gpu-restart", "shaders encode-failures"];
 // Exactly 8 jobs. tests/ui.ts is not here: it did not finish within 280 s on a box.
 export const JOBS: Job[] = [
   { name: "check", command: "bun run check" },
