@@ -8,6 +8,7 @@ import { WorkflowEntrypoint } from "cloudflare:workers";
 import type { WorkflowEvent, WorkflowStep, WorkflowStepConfig } from "cloudflare:workers";
 import { backupDay, backupOne, backupTargets, pruneBackups } from "./backups.ts";
 import { logWorkerError } from "./developer.ts";
+import { SEND_HEADER } from "./internal-key.ts";
 import type { BackupResult, BackupTarget } from "./backups.ts";
 import type { Env } from "./env.ts";
 
@@ -24,7 +25,7 @@ export class BackupWorkflow extends WorkflowEntrypoint<Env, BackupParams> {
     if (!env.BACKUPS || !env.INTERNAL_SECRET) return [];
     const rooms = (channel: string, path: string, init: RequestInit) => {
       const headers = new Headers(init.headers);
-      headers.set("X-Mini-Internal", env.INTERNAL_SECRET);
+      headers.set(SEND_HEADER, env.INTERNAL_SECRET);
       headers.set("X-Mini-Channel", channel);
       return env.ROOMS.get(env.ROOMS.idFromName(channel)).fetch("https://room" + path, { ...init, headers });
     };
