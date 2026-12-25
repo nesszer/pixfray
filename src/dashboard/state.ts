@@ -121,8 +121,11 @@ if (CHANNEL_PICKED && !navigator.connection?.saveData) {
     })
     .catch(() => {});
 }
+// The loadout the stage should show; a picture that arrives late redraws this one, not the picked look.
+let wanted: Loadout = state.d;
 export function render3d(d: Loadout = state.d) {
   if (!fighter3d || !d) return;
+  wanted = d;
   const entry = entryOf(d.avatar),
     pet = petById(d.pet);
   const look = composeLook(entry, { hat: d.hat, pet, looks: looks(d) });
@@ -132,8 +135,8 @@ export function render3d(d: Loadout = state.d) {
     const i = pickable().indexOf(entry!);
     $("#readout-name").textContent = entry!.label || entry!.id; // entry!: as above
     $("#readout-sub").textContent = i >= 0 ? "Character " + (i + 1) + " of " + pickable().length : "";
-  } else if (entry) whenImage(entry.url, () => render3d());
-  if (pet?.url) whenImage(pet.url, () => render3d());
+  } else if (entry) whenImage(entry.url, () => render3d(wanted));
+  if (pet?.url) whenImage(pet.url, () => render3d(wanted));
 }
 onLooksReady($<HTMLCanvasElement>("#preview3d"), () => render3d());
 // Tiles get voxel thumbnails (src/voxthumb.ts); until it loads, or without WebGL, they show flat sprites.

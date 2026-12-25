@@ -805,27 +805,12 @@ try {
         sheets.length <= 1,
         "collapsed picker fetched " + sheets.length + " character sheets, want at most the picked one",
       );
-      // Hovering a still tile requests only that tile's sheet, and the tile walks.
+      // Hovering a tile with a ready picture requests no sheet; the 3D stage previews it (checked below).
       const hoverTile = page.locator("#characters .char-option:visible:not(:has(input:checked))").nth(3);
       const sheetsBeforeHover = sheets.length;
       await hoverTile.hover();
       await page.waitForTimeout(1500);
-      assert.equal(sheets.length - sheetsBeforeHover, 1, "hovering one tile requests one sheet");
-      const frames = new Set<string>();
-      // 3D thumbnails can hold the page past the 10 s rest, so each look moves the pointer to keep the tile walking.
-      for (let i = 0; i < 40 && frames.size < 2; i++) {
-        await hoverTile.hover({ position: { x: 20 + (i % 2), y: 20 } });
-        // the locator is the tile's sprite canvas
-        frames.add(await hoverTile.locator("canvas.sprite").evaluate((c) => (c as HTMLCanvasElement).toDataURL()));
-        await page.waitForTimeout(250);
-      }
-      assert.ok(
-        frames.size > 1,
-        "a hovered tile walks (its canvas changes): " +
-          (await hoverTile.evaluate(
-            (el) => el.textContent + (el.matches(":hover") ? " still" : " no longer") + " hovered",
-          )),
-      );
+      assert.equal(sheets.length - sheetsBeforeHover, 0, "hovering a ready-picture tile requests no sheet");
       // "Show all" loads only the tiles near the screen, also after a tab switch and back; the last one gets its 3D
       // thumbnail once scrolled to
       await page.click("#more-chars");
@@ -897,6 +882,84 @@ try {
       return opaque;
     });
     assert.ok(drawn > 0, "fallback canvas drew no pixels");
+  });
+
+  // Hover previews the hovered character on the 3D stage (the readout names it), also on a tile never hovered before and
+  // when its picture arrives late; leaving puts the picked character back.
+  const labelOf = (page: Page, id: string) =>
+    page.evaluate(async (want) => {
+      // fetch().json() returns any; characters.json is this shape.
+      const list = (await (await fetch("/assets/characters.json")).json()) as { id: string; label?: string }[];
+      const e = list.find((c) => c.id === want);
+      return e ? e.label || e.id : "";
+    }, id);
+  const readout = (page: Page) => page.locator("#readout-name").textContent();
+  await withPage({ width: 1280, height: 800 }, async (page) => {
+    await page.goto(base + "/?channel=nesszerra");
+    await page.waitForSelector("#characters input[name=character]");
+    const picked = await page.locator("#characters input[name=character]:checked").inputValue();
+    const pickedName = await labelOf(page, picked);
+    await page.waitForFunction((n) => document.querySelector("#readout-name")?.textContent === n, pickedName, {
+      timeout: 15000,
+    });
+    const tile = page.locator("#characters .char-option:visible:not(:has(input:checked))").nth(5);
+    const id = await tile.locator("input[name=character]").inputValue();
+    const hoveredName = await labelOf(page, id);
+    await tile.hover();
+    await page.waitForFunction((n) => document.querySelector("#readout-name")?.textContent === n, hoveredName, {
+      timeout: 10000,
+    });
+    await page.mouse.move(0, 0);
+    await page.waitForFunction((n) => document.querySelector("#readout-name")?.textContent === n, pickedName, {
+      timeout: 5000,
+    });
+    assert.equal(await readout(page), pickedName, "leaving the tile puts the picked character back");
+  });
+  await withPage({ width: 1280, height: 800 }, async (page) => {
+    await page.goto(base + "/?channel=nesszerra");
+    await page.waitForSelector("#characters input[name=character]");
+    const picked = await page.locator("#characters input[name=character]:checked").inputValue();
+    const pickedName = await labelOf(page, picked);
+    await page.waitForFunction((n) => document.querySelector("#readout-name")?.textContent === n, pickedName, {
+      timeout: 15000,
+    });
+    const tile = page.locator("#characters .char-option:visible:not(:has(input:checked))").nth(7);
+    const id = await tile.locator("input[name=character]").inputValue();
+    // the hovered tile's idle picture arrives 1 s late; the pointer leaves before it does
+    await page.route(new RegExp("/assets/idle/" + id + "\\.png$"), async (r) => {
+      await new Promise((done) => setTimeout(done, 1000));
+      await r.continue();
+    });
+    await tile.hover();
+    await page.waitForTimeout(300);
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(1800);
+    assert.equal(await readout(page), pickedName, "a late picture put the stage on the hovered character");
+  });
+  // With the picture folder blocked, a hovered tile falls back to its live sprite: it requests one sheet and walks.
+  await withPage(sizes[0], async (page) => {
+    await page.route(/\/assets\/thumb\//, (r) => r.abort());
+    const sheets: string[] = [];
+    page.on("request", (r) => {
+      if (/\/assets\/[^/?]+\.png(\?|$)/.test(r.url())) sheets.push(r.url());
+    });
+    await page.goto(base + "/?channel=nesszerra");
+    await page.waitForSelector("#characters input[name=character]");
+    await page.waitForTimeout(2000);
+    const tile = page.locator("#characters .char-option:visible:not(:has(input:checked))").nth(3);
+    await tile.locator("canvas.sprite").first().waitFor({ state: "attached", timeout: 15000 });
+    const before = sheets.length;
+    await tile.hover();
+    await page.waitForTimeout(1500);
+    assert.equal(sheets.length - before, 1, "a hovered fallback tile requests one sheet");
+    const frames = new Set<string>();
+    for (let i = 0; i < 40 && frames.size < 2; i++) {
+      await tile.hover({ position: { x: 20 + (i % 2), y: 20 } });
+      // locator.evaluate hands the element as Element; a sprite is always a canvas here.
+      frames.add(await tile.locator("canvas.sprite").evaluate((c) => (c as HTMLCanvasElement).toDataURL()));
+      await page.waitForTimeout(250);
+    }
+    assert.ok(frames.size > 1, "a hovered fallback tile walks (its canvas changes)");
   });
 
   // 2. Signed out with Twitch configured (stubbed session): sign-in buttons show.

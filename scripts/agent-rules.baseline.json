@@ -60,7 +60,7 @@
     "server/room-routes.ts": 13
   },
   "file-size": {
-    "server/channel.ts": 1114,
+    "server/channel.ts": 1105,
     "server/developer.ts": 1227,
     "server/game.ts": 1509,
     "server/room-bot.ts": 1513,
