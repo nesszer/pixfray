@@ -13,8 +13,9 @@ import {
   sanitizeColor,
   truncateText,
 } from "./text.ts";
-import { COSMETIC_FIELDS, isObject, LOOK_STRINGS, parseLook, warnOnce } from "./parse.ts";
+import { COSMETIC_FIELDS } from "./parse.ts";
 import type { ArenaProfile, ArenaSnapshot, LooksMessage } from "./parse.ts";
+import { createLookQueue, loginOf, lookOf } from "./look-queue.ts";
 import { OVERLAY_SWITCHES, switchOn } from "./switches.ts";
 import { clearBubble, hideBubbles } from "./overlay-bubbles.ts";
 import { endWelcome, isWelcomeId, startWelcome, welcomeMerge } from "./overlay-welcome.ts";
@@ -77,59 +78,24 @@ export function updateStatus(detail = "") {
   status.hidden = false;
 }
 
-// Saved looks for chatters the arena doesn't list yet, misses included: a look is cached 5 min and "no saved fighter"
-// 1 min, since viewers often save mid-stream. Batches of 20 logins every 2 s keep a few OBS sources on one connection
-// under the edge rate limit (20 requests per 10 s per IP).
-const loginOf = (v: unknown) =>
-  String(v || "")
-    .toLowerCase()
-    .slice(0, 64);
-const savedLooks = new Map<string, { at: number; look: ArenaProfile | null }>(),
-  lookQueue = new Set<string>();
-let lookTimer: unknown = 0;
-const LOOK_FIELDS = [...LOOK_STRINGS, "displayName", "elo"];
-function lookOf(profile: ArenaProfile, username: string) {
-  const look: ArenaProfile = { username, registered: true };
-  for (const field of LOOK_FIELDS) if (profile[field] !== undefined) look[field] = profile[field];
-  return look;
-}
-function queueLook(login: string) {
-  const hit = savedLooks.get(login);
-  if (!arenaEnabled || arenaDemo || (hit && Date.now() - hit.at < (hit.look ? 300_000 : 60_000))) return;
-  lookQueue.add(login);
-  if (!lookTimer) lookTimer = setTimeout(fetchLooks, 2000);
-}
-async function fetchLooks() {
-  const batch = [...lookQueue].slice(0, 20);
-  for (const login of batch) {
-    lookQueue.delete(login);
-    savedLooks.set(login, { at: Date.now(), look: savedLooks.get(login)?.look || null });
-  }
-  let retryMs = 2000;
-  try {
-    const response = await fetch(`/api/looks/${encodeURIComponent(channel)}?u=${batch.join(",")}`, {
-      cache: "no-store",
-      headers: { accept: "application/json" },
-    });
-    if (!response.ok) throw new Error(`Looks HTTP ${response.status}`);
-    const data: unknown = await response.json();
-    for (const login of batch) {
-      const entry = isObject(data) ? data[login] : null;
-      const parsed = entry == null ? null : parseLook(entry);
-      if (parsed && !parsed.ok) warnOnce("a saved look", parsed.error);
-      const look = parsed?.value;
-      savedLooks.set(login, { at: Date.now(), look: look ? { ...look, username: login, registered: true } : null });
-    }
-    for (const p of players.values()) if (batch.includes(p.key)) wearLook(p);
-  } catch {
-    // A failed lookup (a 429 blocks for 10 s) says nothing about the viewer: keep their look and ask again.
-    for (const login of batch) {
-      savedLooks.get(login)!.at = 0; // every login in the batch was set above
-      lookQueue.add(login);
-    }
-    retryMs = 10_000;
-  }
-  lookTimer = lookQueue.size ? setTimeout(fetchLooks, retryMs) : 0;
+// Saved looks for chatters the arena doesn't list yet: the queue, caches and batching live in look-queue.ts.
+const lookQueue = createLookQueue({
+  now: () => Date.now(),
+  later: (run, ms) => setTimeout(run, ms),
+  canAsk: () => arenaEnabled && !arenaDemo,
+  fetchLooks: requestLooks,
+  onLook(logins) {
+    const names = new Set(logins);
+    for (const p of players.values()) if (names.has(p.key)) wearLook(p);
+  },
+});
+async function requestLooks(batch: string[]): Promise<unknown> {
+  const response = await fetch(`/api/looks/${encodeURIComponent(channel)}?u=${batch.join(",")}`, {
+    cache: "no-store",
+    headers: { accept: "application/json" },
+  });
+  if (!response.ok) throw new Error(`Looks HTTP ${response.status}`);
+  return response.json();
 }
 // A viewer whose saved fighter was deleted goes back to their chat name and color.
 function wearLook(p: Player) {
@@ -142,35 +108,19 @@ function wearLook(p: Player) {
 }
 // {type:"looks"}: saved fighters changed for viewers the server doesn't list (null means deleted; reset: all stale).
 function acceptLooks(message: LooksMessage) {
-  const at = Date.now();
-  if (message.reset) for (const hit of savedLooks.values()) hit.at = 0;
   const listed = new Set(
     [...profilesById.values()].filter((pr) => pr.registered).map((pr) => String(pr.username || "").toLowerCase()),
   );
-  for (const [raw, look] of Object.entries(message.looks)) {
-    const login = loginOf(raw);
-    if (!login || listed.has(login)) continue;
-    savedLooks.set(login, {
-      at,
-      look: look && typeof look === "object" ? { ...look, username: login, registered: true } : null,
-    });
-    const p = players.get(login);
-    if (p) wearLook(p);
-  }
+  lookQueue.accept(message, listed);
   if (message.reset) refreshLooks();
 }
 // Once a minute, in case a push was missed: ask again for everyone on stage the server doesn't list.
 function refreshLooks() {
-  for (const p of players.values()) {
-    if (profilesById.get(p.userId)?.registered) continue;
-    const hit = savedLooks.get(p.key);
-    if (hit) hit.at = 0;
-    queueLook(p.key);
-  }
+  lookQueue.refresh([...players.values()].filter((p) => !profilesById.get(p.userId)?.registered).map((p) => p.key));
 }
 function applyArenaProfile(p: Player) {
   const listed = arenaEnabled && p.userId ? profilesById.get(p.userId) : null;
-  const profile = listed?.registered ? listed : (arenaEnabled && savedLooks.get(p.key)?.look) || listed || null;
+  const profile = listed?.registered ? listed : (arenaEnabled && lookQueue.look(p.key)) || listed || null;
   p.arenaProfile = profile || null;
   p.renderAvatar = p.avatar;
   p.defaultAbility = p.hat = p.pet = p.petTier = "";
@@ -233,7 +183,7 @@ export function acceptArenaSnapshot(incoming: ArenaSnapshot, metadata: { revisio
   for (const profile of profilesById.values()) {
     const login = loginOf(profile.username);
     if (profile.registered && login && !isWelcomeId(profile.userId))
-      savedLooks.set(login, { at: lookAt, look: lookOf(profile, login) });
+      lookQueue.record(login, lookAt, lookOf(profile, login));
   }
   arena.duels = snapshot.duels ?? [];
   if (arena.chat?.connected === true) arena.transport = "live";
@@ -335,7 +285,7 @@ export function onMessage(message: { [K in keyof ChatMessage]?: ChatMessage[K] |
   }
   applyArenaProfile(p);
   // A stale saved look is asked for again when its viewer chats, in case the overlay missed a change.
-  if (!profilesById.get(p.userId)?.registered) queueLook(username);
+  if (!profilesById.get(p.userId)?.registered) lookQueue.queue(username);
   const ranked = Boolean(p.arenaProfile?.registered);
   p.lastSeen = now;
   p.messageId = message.id || "";
