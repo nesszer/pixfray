@@ -1,11 +1,12 @@
 // Runs the check on cloud boxes (the `box` command) so the work stays off this machine. The check is split over PARTS boxes
 // that run side by side; without `box`, or when a box fails before the check starts, the part runs here. Exits 0 only when
-// every part passed.
+// every part passed. When every part passed and nothing changed meanwhile, the pass counts for the git hooks.
 // Usage: bun run check:box
 //        bun run ci:box   every pull request check: also the build, the audit and a secret scan of the branch's history.
 //                         Needs a clean tree, so the result is about the commit. The scan runs here: a box gets no history.
 import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { PARTS, boxCommands, boxRemote, boxVerdict, STARTED } from "./lib/check-box.ts";
+import { recordPass, snapshot } from "./lib/pass-record.ts";
 
 const ci = process.argv.includes("--ci");
 const boxes = boxCommands(ci);
@@ -38,6 +39,7 @@ if (ci) {
 }
 const before = ci ? state() : "";
 const commit = ci ? execFileSync("git", ["rev-parse", "--short", "HEAD"], { encoding: "utf8" }).trim() : "";
+const files = snapshot(); // taken before any box gets the files; undefined when the tree is not clean
 
 // Stops the run when the files changed since the start, so the result is not about one commit.
 function stopIfChanged(): void {
@@ -135,6 +137,8 @@ if (started === 0) {
   }
 }
 process.exitCode = exit;
+if (exit === 0 && recordPass(files, "fast", "unit"))
+  console.log("check:box: recorded, so the commit and push hooks skip these exact files");
 const seconds = ((Date.now() - startedAt) / 1000).toFixed(1);
 if (ci) {
   console.log("check:box: " + seconds + " s");

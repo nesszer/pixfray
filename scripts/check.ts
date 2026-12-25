@@ -1,12 +1,14 @@
 // `bun run check` runs its steps side by side: format, lint, the type checks, strict-check, agent-rules and the unit
-// tests. The steps come from package.json (check:fast, then test:unit:run). A passing step is one line; each failed step is
+// tests. The steps come from package.json (check:fast:run, then test:unit:run). A passing step is one line; each failed step is
 // named and its whole output is printed at the end. Exit 0 only when every step passed.
+// A full pass without a shard counts for the git hooks (scripts/lib/pass-record.ts); a sharded run records nothing.
 // Usage: node scripts/check.ts [--shard=<i>/<n>]
 //   With a shard, the unit tests run only shard i of n (node --test-shard). Shard 1 also runs every other step; shards
 //   2 and up run only their unit tests. scripts/lib/check-box.ts sends the three shards to three boxes.
 import { spawn, type ChildProcess } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
+import { recordPass, snapshot } from "./lib/pass-record.ts";
 
 // package.json is read as JSON; expand() and script() check that each script they use exists.
 const scripts = (JSON.parse(readFileSync("package.json", "utf8")) as { scripts: Record<string, string> }).scripts;
@@ -48,7 +50,7 @@ function unitCommand(): string {
   );
 }
 
-const steps = !shard || shard.index === 1 ? [...expand("check:fast"), unitCommand()] : [unitCommand()];
+const steps = !shard || shard.index === 1 ? [...expand("check:fast:run"), unitCommand()] : [unitCommand()];
 
 type Result = { command: string; ok: boolean; output: string };
 const children = new Set<ChildProcess>();
@@ -98,6 +100,7 @@ function runStep(command: string): Promise<Result> {
   });
 }
 
+const before = shard ? undefined : snapshot();
 const results = await Promise.all(steps.map(runStep));
 const failed = results.filter((r) => !r.ok);
 for (const result of failed) {
@@ -114,3 +117,4 @@ console.log(
     (failed.length > 0 ? "; failed: " + failed.map((r) => r.command).join(", ") : ""),
 );
 process.exitCode = results.length > 0 && failed.length === 0 ? 0 : 1;
+if (process.exitCode === 0) recordPass(before, "fast", "unit");
