@@ -344,7 +344,7 @@ rules apply to them. `check` has no environment, so its checks run before anyone
 - `AUTH_SECRET`, `INTERNAL_SECRET` and the Twitch secrets must already be set on each Worker.
   `scripts/release.ts` checks that the uploaded version has `AUTH_SECRET` and `INTERNAL_SECRET`,
   and refuses to move traffic if either is missing.
-- `.github/workflows/ci.yml` runs in one job only when started by hand (metered minutes; the deploy workflow's
+- CircleCI (`.circleci/config.yml`) checks each pull request in one job (the deploy workflow's
   own check job runs before every upload): `bun run check`, `bunx cf build` without credentials, `bun run audit` and a gitleaks scan of
   the whole history.
 
