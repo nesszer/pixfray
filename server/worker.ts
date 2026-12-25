@@ -468,7 +468,7 @@ async function picker(request: Request, env: Env, url: URL): Promise<PickerData>
   const channels = await Promise.all(
     logins.map(async (login) => {
       try {
-        const r = await internal(request, env, login, "/leaderboard"),
+        const r = await internal(request, env, login, "/leaderboard?top=3"),
           board = r.ok ? await r.json<BoardRow[]>() : [];
         const top = board
           .filter((p) => p.wins + p.losses > 0)

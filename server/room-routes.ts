@@ -7,10 +7,11 @@ import {
   reduceGame,
   shownProfile,
 } from "./game.ts";
-import type { HiddenResult } from "./game.ts";
 import { customUsage, handleRoomAssets } from "./uploads.ts";
 import type { CatalogEntry } from "./uploads.ts";
 import { rankBefore } from "./ranklog.ts";
+import { leaderboard, onStage } from "./room-leaderboard.ts";
+export { leaderboard } from "./room-leaderboard.ts";
 import { handleRoomDeveloper, logRoomEvent } from "./developer.ts";
 import { cleanStats, emptyStats, hatUnlocked, knownHat, upgradeRules, validStats } from "./upgrades.ts";
 import { handleRoomPoints, pointsView } from "./points.ts";
@@ -46,7 +47,6 @@ import { recordSentryChat, sentryForget, sentryList, sentrySettings, setSentrySe
 import { feedbackList } from "./feedback.ts";
 import type { AdminEvent, Cosmetics, GameEvent, GameState, Player } from "./model.ts";
 import {
-  boardOrder,
   getProfile,
   MAX_DOLLARS,
   normalizeProfileRow,
@@ -250,7 +250,10 @@ const ROUTES: { [route: string]: Handler } = {
   },
   // Dollars and style dollars are private: the Worker asks for them (?private=1) only for mods and the owner.
   "GET /leaderboard": (room, { url, channel }) => {
-    const board = leaderboard(room, channel);
+    // ?top=N: the first N rows, ranked fighters only (the /play/ picker asks for 3); anything but 1-100 is absent
+    const topParam = url.searchParams.get("top");
+    const top = topParam && /^(?:[1-9]|[1-9]\d|100)$/.test(topParam) ? Number(topParam) : undefined;
+    const board = leaderboard(room, channel, Date.now(), top === undefined ? {} : { top, ranked: true });
     return json(url.searchParams.get("private") === "1" ? board : board.map(({ dollars, styleDollars, ...p }) => p));
   },
   // Saved looks by login for the overlay (?u=a,b,c, at most 20): only viewers with a saved fighter are listed.
@@ -828,12 +831,6 @@ function clearOnStage(
   return state;
 }
 
-// The live hp of a fighter on stage, unless a hidden result would show (a knocked-out fighter's hp 0 and respawnAt).
-function onStage<P extends { userId: string }>(state: GameState, hidden: Map<string, HiddenResult>, profile: P) {
-  const active = !hidden.has(profile.userId) && state.players.find((item) => item.userId === profile.userId);
-  return active ? { ...profile, hp: active.hp, lastSeen: active.lastSeen, respawnAt: active.respawnAt } : profile;
-}
-
 // A fighter as the viewer page reads it: the profile plus its upgrade rules, purchases and build slots.
 function fighterView<P extends { userId: string; wins: number; build: number; lossStreak?: number | undefined }>(
   room: ChannelRoom,
@@ -846,18 +843,4 @@ function fighterView<P extends { userId: string; wins: number; build: number; lo
     owned: owned(room, profile.userId),
     builds: builds(room, profile),
   };
-}
-
-export function leaderboard(room: ChannelRoom, channel: string) {
-  const state = room.readState(channel);
-  const rows = room.ctx.storage.sql
-    .exec<ProfileRow>(
-      `SELECT ${PROFILE_COLUMNS} FROM profiles ORDER BY elo DESC, wins DESC, username COLLATE NOCASE ASC LIMIT 100`,
-    )
-    .toArray();
-  const hidden = hiddenResults(state, Date.now());
-  const out = rows.map((row) =>
-    unstreaked(onStage(state, hidden, shownProfile(normalizeProfileRow(row, state.config), hidden))),
-  );
-  return hidden.size ? out.sort(boardOrder) : out; // same order as the SQL, on the numbers shown
 }
