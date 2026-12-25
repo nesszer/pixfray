@@ -128,7 +128,8 @@ Changes reach `main` through a pull request:
    fragment, `changes/<slug>.md` (format in `changes/README.md`), instead of bumping the version; the release PR
    runs `bun run release:cut` to bump and roll the fragments up (docs/LIVE_FIX.md "Versions").
 2. CircleCI runs on the PR (build, audit, history scan; the hooks already ran `bun run check:fast` and the unit tests). For a branch without a
-   PR, start the backup with `gh workflow run ci.yml --ref <branch>`. A fresh reviewer agent, one that didn't write the
+   PR, start it with `circleci run trigger --project circleci/NEXu54nDSfmgyJzxZ94jPH/6HY4vpXtnCN4GUwpnEJG2z --branch <branch>`,
+   or the GitHub Actions backup with `gh workflow run ci.yml --ref <branch>`. A fresh reviewer agent, one that didn't write the
    change, reviews the PR against `AGENTS.md` and `DESIGN.md` and posts its findings on the PR. CodeRabbit no longer
    reviews: the nesszer org's subscription is cancelled. `.coderabbit.yaml` stays in the repo unused.
 3. Fix each finding with a new commit, or answer it in the thread when it doesn't apply.

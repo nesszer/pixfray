@@ -1,8 +1,8 @@
 # Format, lint, type checks, unit tests, a production build, a dependency audit and a secret scan, in one job.
 # No secrets, no deploys: deploys stay in .github/workflows/deploy.yml, which /api/dev starts.
 # The trigger and auto-cancel live in the CircleCI project (circleci.com, org Neszr, project pixfray), not here: a run
-# starts for a branch with an open pull request, and a newer push cancels the older run. By hand:
-# `circleci run trigger --project <slug> --branch <branch>` (docs/DEVELOPMENT.md).
+# starts when a pull request into main opens, reopens or gets a push, and a newer push cancels the older run. To start
+# one by hand, see docs/DEVELOPMENT.md "Pull requests and review".
 # CircleCI doesn't build pull requests from forks; .github/workflows/ci.yml does. Keep the two files' steps the same.
 version: 2.1
 

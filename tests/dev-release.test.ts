@@ -288,7 +288,7 @@ test("CircleCI runs every check in one job on pinned tools and holds no secrets 
   );
   for (const command of ["bun install --frozen-lockfile", "bun run check", "bunx cf build", "bun run audit"])
     assert.ok(runs.includes(command), command);
-  assert.ok(runs.some((run) => /gitleaks git --config \.gitleaks\.toml --redact/.test(run)));
+  assert.ok(runs.includes("gitleaks git --config .gitleaks.toml --redact --no-banner ."), "the secret scan can fail");
   const downloads = runs.join("\n");
   assert.equal(downloads.match(/curl /g)?.length, downloads.match(/sha256sum -c/g)?.length, "each download is checked");
   assert.doesNotMatch(readFileSync(file, "utf8"), /CLOUDFLARE|release\.ts|\bcontext:|_cache:/);
