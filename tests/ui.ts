@@ -9,6 +9,7 @@ import { b64, makePng } from "./upload-helpers.ts";
 import type { Loose } from "./fakes.ts";
 import { MODEL_URL } from "../src/tap-files.ts";
 import { POSE_MODEL_URL } from "../src/pose-files.ts";
+import { ACCEPT_MS, DUEL_TIMEOUT_MS } from "../src/admin/chat-lines.ts";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 const base = process.env.MINI_BASE_URL || "http://127.0.0.1:5173";
@@ -543,6 +544,22 @@ const botSite = {
   botCommands: { commands: [], counters: [], max: 50 },
   botStatus: null,
 };
+// The bot's status as server/channel.ts botStatus() answers it: every field present, zero or empty when unused.
+const botStatusOf = (fields: object) => ({
+  heardAt: 0,
+  heard: "",
+  sentAt: 0,
+  sent: 0,
+  failedAt: 0,
+  failed: 0,
+  failedReason: "",
+  failedText: "",
+  heldAt: 0,
+  heldReason: "",
+  recent: 0,
+  cap: 18,
+  ...fields,
+});
 // who may be a function, for a session that changes during the test
 const stubSession = (page: Page, who: object | null | (() => object | null), isOwner = false) =>
   page.route("**/api/session", (r) =>
@@ -2161,7 +2178,7 @@ try {
       await textIs(page, "#fray-live", "Waiting for !fray");
       await attrIs(page, "#fray-open", "href", "https://www.twitch.tv/popout/nesszerra/chat");
       await shot(page, "admin-fray-step-" + s.name, "#check-fray");
-      botStatus = { heardAt: now, sentAt: 0, failedText: "Twitch rate limit (429)" };
+      botStatus = botStatusOf({ heardAt: now, failedText: "Twitch rate limit (429)" });
       await waitText(page, "#fray-live", /its answer didn't go out: Twitch rate limit \(429\)$/, { timeout: 8000 });
       // folded, it still says the try failed
       await page.click("#check-bot .step-toggle");
@@ -2172,14 +2189,14 @@ try {
       assert.deepEqual(small, [], "every setup button is at least 44 px high");
       // the answer to !fray off doesn't finish the step: a bot that is off ignores every other command
       botEnabled = false;
-      botStatus = { heardAt: now, sentAt: now, failedText: "" };
+      botStatus = botStatusOf({ heardAt: now, sentAt: now, sent: 1 });
       await waitText(page, "#check-fray [data-detail]", /^The bot is turned off\.$/, { timeout: 15000 });
       await textIs(page, "#check-fray [data-badge]", "To do");
       await page.click("#check-fray .step-toggle");
       botEnabled = true;
-      botStatus = { heardAt: now, sentAt: 0, failedText: "" };
+      botStatus = botStatusOf({ heardAt: now });
       await waitText(page, "#fray-text", /^The bot answers in your chat/, { timeout: 15000 });
-      botStatus = { heardAt: now, sentAt: now, failedText: "" };
+      botStatus = botStatusOf({ heardAt: now, sentAt: now, sent: 1 });
       await waitText(page, "#fray-live", /^The bot answered\. Viewers can play now\.$/, { timeout: 8000 });
       await hidden(page, "#fray-setup");
       await textIs(page, "#check-title", "Stream setup is done");
@@ -3206,6 +3223,66 @@ try {
     );
   });
 
+  // Pick groups: every group fits its column, no two tiles or columns overlap, the size tiles stay in one row and every
+  // tile is at least 44 px high, at 390, 1101, 1280 and 1440 wide.
+  for (const width of [390, 1101, 1280, 1440])
+    await withPage({ width, height: 800 }, async (page, context) => {
+      await openSetup(page, context, newState());
+      await visibleIs(page, "#picks", true, "picks " + width + ": the picks show");
+      const geometry = await page.evaluate(() => {
+        const rect = (el: Element) => {
+          const r = el.getBoundingClientRect();
+          return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, height: r.height };
+        };
+        const shown = (sel: string) =>
+          [...document.querySelectorAll<HTMLElement>(sel)].filter((el) => el.getClientRects().length > 0);
+        const label = (el: Element) => el.querySelector("strong")?.textContent?.trim() ?? "";
+        return {
+          columns: shown("#picks fieldset:has(label.pick)").map((el) => ({ name: label(el), ...rect(el) })),
+          groups: shown("#picks .picks").map((el) => ({
+            size: el.querySelector('input[name="pick-size"]') !== null,
+            rows: new Set([...el.querySelectorAll("label.pick")].map((t) => Math.round(t.getBoundingClientRect().top)))
+              .size,
+            column: el.closest("fieldset") ? rect(el.closest("fieldset") as Element) : null, // the fieldset is the column
+            ...rect(el),
+          })),
+          tiles: shown("#picks label.pick").map((el) => ({ name: label(el), ...rect(el) })),
+        };
+      });
+      const overlaps = (a: { left: number; right: number; top: number; bottom: number }, b: typeof a) =>
+        a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+      assert.ok(geometry.tiles.length >= 6, "picks " + width + ": the six or more tiles show");
+      geometry.tiles.forEach((a, i) =>
+        geometry.tiles.slice(i + 1).forEach((b) => {
+          assert.ok(!overlaps(a, b), "picks " + width + ": tile " + a.name + " overlaps tile " + b.name);
+        }),
+      );
+      geometry.columns.forEach((a, i) =>
+        geometry.columns.slice(i + 1).forEach((b) => {
+          assert.ok(!overlaps(a, b), "picks " + width + ": column " + a.name + " overlaps " + b.name);
+        }),
+      );
+      for (const group of geometry.groups) {
+        assert.ok(group.column, "picks " + width + ": a group sits in a fieldset");
+        assert.ok(
+          group.left >= group.column.left - 0.5 && group.right <= group.column.right + 0.5,
+          "picks " +
+            width +
+            ": a group runs past its column, group " +
+            group.left +
+            "-" +
+            group.right +
+            ", column " +
+            group.column.left +
+            "-" +
+            group.column.right,
+        );
+        if (group.size) assert.equal(group.rows, 1, "picks " + width + ": the three size tiles share one row");
+      }
+      for (const tile of geometry.tiles)
+        assert.ok(tile.height >= 44, "picks " + width + ": tile " + tile.name + " is " + tile.height + " px high");
+    });
+
   // B3: two duels in a row play Bean against Mochi in the picture, Bean wins both, and nothing leaves the page.
   // Look 3: the bot's result line takes the bot colour.
   await withPage({ width: 1280, height: 800 }, async (page, context) => {
@@ -3396,54 +3473,87 @@ try {
     await checkTones(page, "B5");
   });
 
-  // Behaviour: the duel waits for the picture (lazy), and a late demoDuelDone after the 20 s timeout does not finish the
-  // next duel. Also: a size change mid-duel ends the duel cleanly.
+  // Behaviour: the duel waits for the picture (lazy). The 0.7 s accept and the 20 s timeout run on a fake clock, so no test
+  // sleeps for them. A late demoDuelDone after the timeout adds no line and does not finish the duel that starts next.
+  // A size change mid-duel ends that duel and leaves the page ready for the next one.
+  const ANSWERS =
+    '<!doctype html><html><script>addEventListener("message", (e) => { if (e.data && e.data.demoDuel) setTimeout(() => parent.postMessage({ demoDuelDone: true }, location.origin), 300); });</script></html>';
+  // The picture's size, as the frame's own URL says it (the picture reloads when the size changes).
+  const waitPictureSize = (page: Page, size: string) =>
+    page.waitForFunction((want) => {
+      const win = document.querySelector<HTMLIFrameElement>("#sample-frame")?.contentWindow;
+      return (
+        win?.location.pathname === "/overlay.html" &&
+        win.location.search.includes("size=" + want + "&") === true &&
+        win.document.readyState === "complete"
+      );
+    }, size);
+  // (b) !fight before the picture has loaded: the hint asks for a scroll and resend, the input stays usable, and the
+  // send works once the picture arrives. The picture request is held until the test answers it.
   await withPage({ width: 1280, height: 800 }, async (page, context) => {
-    await context.route("**/overlay.html*", () => {}); // the picture never loads
+    const held = new Promise<Route>((resolve) => {
+      void context.route("**/overlay.html*", (r) => resolve(r));
+    });
     await openSetup(page, context, newState(), false);
     await page.click("#test-send");
     await textHas(
       page,
       "#test-hint",
       /^The picture hasn't loaded yet\. Scroll to it, then send again\.$/,
-      "the duel waits for the picture",
+      "(b) the hint asks for a scroll and a resend",
     );
-    assert.equal(await countLines(page, "Bean: !fight"), 0, "no duel started before the picture loaded");
+    assert.equal(await countLines(page, "Bean: !fight"), 0, "(b) no duel started before the picture loaded");
+    await disabledIs(page, "#test-input", false, "(b) the input is usable before the picture loads");
+    await page.fill("#test-input", "!fight @Mochi");
+    await valueIs(page, "#test-input", "!fight @Mochi", "(b) the input takes a command before the picture loads");
+    await page.locator("#sample-stage").scrollIntoViewIfNeeded();
+    await (await held).fulfill({ contentType: "text/html", body: ANSWERS });
+    await waitPicture(page);
+    await page.click("#test-send");
+    await waitText(page, "#test-log", /PixFray: Bean beat Mochi\. Viewers see fights like this\./, { timeout: 30000 });
+    await disabledIs(page, "#test-input", false, "(b) the input is usable after the duel");
   });
+  // (a) a late demoDuelDone after the 20 s timeout adds no line and does not finish the duel that starts next.
   await withPage({ width: 1280, height: 800 }, async (page, context) => {
+    await page.clock.install();
     await context.route("**/overlay.html*", (r) => r.fulfill({ contentType: "text/html", body: QUIET }));
     await openSetup(page, context, newState());
     const picture = await pictureFrame(page);
     await page.click("#test-send");
-    await waitText(
-      page,
-      "#test-log",
-      /^PixFray: The picture didn't play\. Reload the page to try again\.$|The picture didn't play\. Reload the page to try again\./,
-      { timeout: 40000 },
-    );
+    await page.clock.fastForward(ACCEPT_MS);
+    assert.equal(await countLines(page, "Mochi: !accept"), 1, "(a) Mochi accepts after the accept delay");
+    await page.clock.fastForward(DUEL_TIMEOUT_MS);
+    await waitText(page, "#test-log", /PixFray: The picture didn't play\. Reload the page to try again\./, {
+      timeout: 5000,
+    });
     assert.equal(
       await picture.evaluate(() => document.documentElement.dataset.got),
       "1",
-      "the duel sent its demoDuel once",
+      "(a) the duel sent one demoDuel",
     );
-    await textIs(page, "#test-send", "Send", "the button is back to Send after the timeout");
+    await textIs(page, "#test-send", "Send", "(a) the button is back to Send after the timeout");
     await page.click("#test-send");
-    await waitText(page, "#test-log", /The picture is still finishing the last duel\./, { timeout: 10000 });
-    assert.equal(await countLines(page, "Bean: !fight"), 1, "a send while stale starts no duel");
+    await waitText(page, "#test-log", /The picture is still finishing the last duel\./, { timeout: 5000 });
+    const beforeLate = (await logLines(page)).length;
     await picture.evaluate(() => window.parent.postMessage({ demoDuelDone: true }, location.origin));
     await page.waitForTimeout(300);
+    assert.equal((await logLines(page)).length, beforeLate, "(a) the late done adds no line");
     await page.click("#test-send");
-    await page.waitForFunction(
-      () =>
-        [...document.querySelectorAll("#test-log p")].filter((p) => (p.textContent ?? "").includes("Bean: !fight"))
-          .length === 2,
-      undefined,
-      { timeout: 10000 },
+    await page.clock.fastForward(ACCEPT_MS);
+    assert.equal(await countLines(page, "Mochi: !accept"), 2, "(a) the next duel starts after the late done");
+    await page.waitForTimeout(300);
+    assert.equal(
+      await countLines(page, "PixFray: Bean beat Mochi."),
+      0,
+      "(a) the late done did not finish the next duel",
     );
-    await page.waitForTimeout(2000);
-    assert.equal(await countLines(page, "PixFray: Bean beat Mochi."), 0, "the late done did not finish the new duel");
-    await textIs(page, "#test-send", "Send", "the new duel is still playing");
+    assert.equal(
+      await picture.evaluate(() => document.documentElement.dataset.got),
+      "2",
+      "(a) the next duel sent its demoDuel",
+    );
   });
+  // (c) a size change mid-duel ends that duel with one line; input stays usable and the next duel finishes in the reloaded picture.
   await withPage({ width: 1280, height: 800 }, async (page, context) => {
     const { externals } = await openSetup(page, context, newState());
     await page.click("#test-send");
@@ -3459,8 +3569,15 @@ try {
         size.dispatchEvent(new Event("input"));
       }
     });
-    await waitText(page, "#test-log", /PixFray: The picture changed size, so the duel stopped\./, { timeout: 20000 });
-    await textIs(page, "#test-send", "Send", "a size change ends the duel with the button back to Send");
+    await waitText(page, "#test-log", /PixFray: The picture changed size, so the duel stopped\./, { timeout: 5000 });
+    assert.equal(await countLines(page, "PixFray: The picture changed size"), 1, "(c) the size change adds one line");
+    await textIs(page, "#test-send", "Send", "(c) a size change ends the duel with the button back to Send");
+    await disabledIs(page, "#test-input", false, "(c) the input is usable after the size change");
+    await waitPictureSize(page, "96");
+    await page.waitForTimeout(200);
+    await page.click("#test-send");
+    await waitText(page, "#test-log", /PixFray: Bean beat Mochi\. Viewers see fights like this\./, { timeout: 30000 });
+    await textIs(page, "#test-send", "Send again", "(c) the next duel finishes in the reloaded picture");
     assert.deepEqual(externals, [], "no request left the dev server");
   });
   await withPage({ width: 1280, height: 800 }, async (page, context) => {

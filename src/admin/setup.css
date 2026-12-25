@@ -81,6 +81,10 @@
 #test-form button {
   min-height: 44px;
 }
+/* The three size tiles need about 300px (the Large figure is the widest), so this group spans both pick columns. */
+#picks .two > fieldset:first-child {
+  grid-column: 1 / -1;
+}
 #test-input {
   flex: 1;
   min-width: 0;
