@@ -247,8 +247,7 @@ export function renderCharacters() {
           thumb(entry, 64, {
             anim: "walk",
             active: () => hover || input.checked || document.activeElement === input,
-            // the first tiles and the picked one always show, so they don't wait for the observer
-            lazy: i >= FIRST && entry.id !== state.d.avatar,
+            lazy: i >= FIRST, // the first tiles always show, so they don't wait for the observer
           }),
           h("span", {}, entry.label || entry.id),
           entry.owner || entry.custom

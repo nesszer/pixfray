@@ -563,7 +563,7 @@ plays an effect (flash, shake, fade) over `idle`. Static characters live in
 `public/assets/characters.json`; every asset must be listed in `docs/ASSET_LICENSES.md`.
 Character picker and Ranks tiles (`thumb()` in `src/dashboard/state.ts`) request a character sheet only when the
 tile is near the screen (`addSprite` with `lazy`, one shared IntersectionObserver with a 200px margin). The first 12
-picker tiles and the picked one load at once, so a collapsed picker fetches 12 or 13 sheets, not all 194. The `/play/`
+picker tiles load at once; a picked character past them shows too, so a collapsed picker fetches 12 or 13 sheets, not 194. The `/play/`
 channel rows also load at once (`lazy: false`).
 
 Custom characters:
