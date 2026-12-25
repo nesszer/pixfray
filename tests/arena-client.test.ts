@@ -23,7 +23,7 @@ type FakeSocket = {
   close(): void;
   onopen(): void;
   onmessage(message: FakeMessage): void;
-  onclose(): void;
+  onclose(event: { code: number }): void;
 };
 function harness(
   extra: {
@@ -272,7 +272,7 @@ test("arena client: only the socket's own open and close change the look queue, 
   h.send({ type: "snapshot", revision: 2, chat: { connected: true }, players: [], events: [] });
   assert.ok(states.includes("degraded"), "the overlay still shows the chat problem");
   assert.deepEqual(changes, ["closed", "open"], "the socket stays open for the look queue");
-  must(h.sockets.at(-1)).onclose();
+  must(h.sockets.at(-1)).onclose({ code: 1006 });
   assert.equal(changes.at(-1), "closed", "a dropped socket goes back to the old timings");
   t.mock.timers.tick(1000);
   h.open();
