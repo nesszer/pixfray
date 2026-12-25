@@ -3427,6 +3427,7 @@ try {
         assert.ok(chat.y + chat.height <= size.height + 1, "the chat ends on the screen " + at);
         assert.ok(stage.height >= 200, "the stage is at least 200 px tall " + at);
       };
+      await page.waitForSelector("#showcase.has-3d"); // the stage is hidden until the 3D view is up
       await clear("on the fighter page");
       await page.evaluate(() => document.getElementById("try-duel")?.click());
       await page.waitForSelector("#showcase.practicing");
