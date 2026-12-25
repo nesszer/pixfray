@@ -5,7 +5,13 @@ import * as THREE from "three";
 import { sampleSprite, VoxelFighter } from "./intro/voxels.ts";
 import type { Look } from "./fighter3d.ts";
 
-type Job = { target: HTMLCanvasElement; make: () => Look | null; tries: number };
+type Job = {
+  target: HTMLCanvasElement;
+  make: () => Look | null;
+  tries: number;
+  near: boolean; // the tile is within 200px of the screen
+  retrying: boolean; // a retry timer is pending
+};
 
 const SIZE = 160,
   GRID = 4; // tiles are drawn GRID x GRID to an atlas, so reading them back costs one GPU sync per batch, not per tile
@@ -112,26 +118,28 @@ function pump() {
   renderer!.setScissorTest(true); // setup() made it before any job ran
   while (queue.length && drawn.length < GRID * GRID && performance.now() - t0 < 24) {
     const job = queue.shift()!; // the loop runs only while queue.length
+    // replaced by a newer look, or scrolled past before its turn: the tiles on screen go first, and the observer queues
+    // this one again when it comes back
+    if (waiting.get(job.target) !== job || !job.near) continue;
     if (!job.target.isConnected) {
-      if (waiting.get(job.target) === job) waiting.delete(job.target);
+      done(job);
       continue;
     }
-    if (waiting.get(job.target) !== job) continue;
     const look = job.make();
     // the sprite sheet isn't loaded yet: try again shortly
     if (!look) {
       // often for the first 10 s, then every 2 s, so a sheet that is slow to arrive still gets its thumbnail
+      job.retrying = true;
       setTimeout(
         () => {
-          if (waiting.get(job.target) !== job) return;
-          queue.push(job);
-          wake();
+          job.retrying = false;
+          if (waiting.get(job.target) === job && job.near) enqueue(job);
         },
         ++job.tries < 40 ? 250 : 2000,
       );
       continue;
     }
-    waiting.delete(job.target);
+    done(job);
     const img = cache.get(look.key);
     if (img) {
       paints.push([job.target, img]);
@@ -167,17 +175,23 @@ function wake() {
   }
 }
 
+function enqueue(job: Job) {
+  if (!queue.includes(job)) queue.push(job);
+  wake();
+}
+function done(job: Job) {
+  waiting.delete(job.target);
+  seen.unobserve(job.target);
+}
+
 // A hidden tile (a closed tab, the collapsed picker) counts as seen once it is shown near the screen.
 const seen = new IntersectionObserver(
   (entries) => {
     for (const en of entries) {
-      if (!en.isIntersecting) continue;
-      seen.unobserve(en.target);
       const job = waiting.get(en.target);
-      if (job) {
-        queue.push(job);
-        wake();
-      }
+      if (!job) continue;
+      job.near = en.isIntersecting;
+      if (job.near && !job.retrying) enqueue(job);
     }
   },
   { rootMargin: "200px" },
@@ -187,7 +201,7 @@ const seen = new IntersectionObserver(
 // Calling it again for the same canvas replaces the pending look (the picked character changed).
 export function voxThumb(target: HTMLCanvasElement, make: () => Look | null): boolean {
   if (!setup()) return false;
-  waiting.set(target, { target, make, tries: 0 });
+  waiting.set(target, { target, make, tries: 0, near: false, retrying: false });
   seen.unobserve(target);
   seen.observe(target);
   return true;
