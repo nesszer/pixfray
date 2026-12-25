@@ -3674,6 +3674,16 @@ try {
         rin.x - (kai.x + kai.width) >= 8,
         s.name + ": the plates are 8 px or more apart: " + JSON.stringify({ kai, rin }),
       );
+      // the hit number shows clear of the roll line and the HP number, not under either
+      await page.click("#practice-send");
+      await page.waitForSelector("#practice-hp-rin em:not([hidden])");
+      const hit = await box(page, "#practice-hp-rin em"),
+        hp = await box(page, "#practice-hp-rin > span"),
+        line = await box(page, "#practice-roll");
+      assert.ok(
+        hit.y >= line.y + line.height && hit.x >= hp.x + hp.width,
+        s.name + ": the hit number is readable: " + JSON.stringify({ hit, hp, line }),
+      );
     });
   // 1a: at each size, the two fighters' boxes never overlap, each is at least half as wide as tall, and both stay on the canvas, before Send and at every tenth of a second of the duel
   for (const size of [sizes[0], sizes[1], { name: "390x664", width: 390, height: 664 }]) {

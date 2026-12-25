@@ -282,10 +282,10 @@ export function createFighter3D(canvas: HTMLCanvasElement, { zoom = 1 }: { zoom?
     raf = 0;
     if (!canvas.isConnected || !resize()) return;
     // phones keep the card in view the whole time (sticky bar): idle at 30 fps there to save battery
-    // the duel's clock is the browser's, so it plays at full frame rate; the phone's 30 fps cap waits until it is over
+    // with a rival on stage it plays at full frame rate, from its entrance to the end of the duel
     const at = duelStart === null ? -1 : reduced ? DUEL_END : Math.min(DUEL_END, (now - duelStart) / 1000),
       dueling = duelStart !== null && at < DUEL_END;
-    if (innerWidth < 900 && !drag && !dirty && !dueling && now - drawn < 30) return kick();
+    if (innerWidth < 900 && !drag && !dirty && !rival && now - drawn < 30) return kick();
     drawn = now;
     const dt = Math.min(0.05, last ? (now - last) / 1000 : 0.016);
     last = now;

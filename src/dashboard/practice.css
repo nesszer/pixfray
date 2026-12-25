@@ -140,4 +140,16 @@ html.compact .fight-stage.practicing #preview3d {
     grid-row: 2;
     grid-template-columns: minmax(0, 1fr);
   }
+  .practice-stage .hp-plate > span {
+    justify-self: start;
+  }
+  /* The hit sits beside the HP number: above the plate it would lie under the roll line. */
+  .practice-stage .hp-plate em {
+    right: 12px;
+    bottom: 22px;
+    padding: 0;
+    font-size: 18px;
+    background: none;
+    border: 0;
+  }
 }
