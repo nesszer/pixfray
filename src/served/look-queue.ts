@@ -1,5 +1,6 @@
 // Saved looks for chatters the arena doesn't list. With the arena socket down, a look is kept 5 min and "no saved fighter"
-// 1 min; with it up, 15 min, and each socket open marks them all stale. Requests carry 20 logins at a time, every 2 s,
+// 1 min. With it up, a look is kept until it is marked stale (socket open, reset, failed request); chat asks only for
+// missing or stale looks, and every 15 min all on-stage unlisted viewers are asked again together. Requests carry 20 logins at a time, every 2 s,
 // to stay under the edge rate limit (docs/CONTRACTS.md, Edge rate limit).
 import { LOOK_STRINGS, isObject, parseLook, warnOnce } from "./parse.ts";
 import type { ArenaProfile, LooksMessage } from "./parse.ts";
@@ -38,15 +39,16 @@ export function createLookQueue(deps: LookQueueDeps) {
   let writes = 0;
   let epoch = 0; // bumps on a reset or socket open: answers that cross it stay stale
   let socketUp = false;
+  let lastFull = 0; // when the last full refresh ran (socket up): every 15 min after it, all on-stage logins are asked
 
   function write(login: string, look: ArenaProfile | null, at: number) {
     savedLooks.set(login, { at, look, ver: ++writes });
   }
   const verOf = (login: string) => savedLooks.get(login)?.ver ?? 0;
-  // With the socket up a saved look is trusted for 15 min; with it down, the old 5 min (found) and 1 min (missing).
+  // With the socket up a saved look is trusted until it is marked stale; with it down, the old 5 min (found) and 1 min (missing).
   function fresh(hit: Entry | undefined) {
     if (!hit) return false;
-    if (socketUp) return now() - hit.at < 900_000;
+    if (socketUp) return hit.at !== STALE;
     return now() - hit.at < (hit.look ? 300_000 : 60_000);
   }
 
@@ -109,21 +111,31 @@ export function createLookQueue(deps: LookQueueDeps) {
     }
     if (changed.length) onLook(changed);
   }
-  /** Once a minute: with the socket down, ask again for the given logins (on stage, not listed); with it up, only the stale or missing ones. */
-  function refresh(logins: string[]) {
+  /** Marks each login stale and queues it, so it is asked for now. */
+  function askAll(logins: string[]) {
     for (const login of logins) {
       const hit = savedLooks.get(login);
-      if (hit && !socketUp) hit.at = STALE;
+      if (hit) hit.at = STALE;
       queue(login);
     }
   }
-  /** The socket opened (stage: on-stage logins the server doesn't list) or closed. Every saved look goes stale on open. */
+  /** Once a minute (logins: the on-stage unlisted viewers; full: a reset). Socket down: ask again for all of them. Socket up: a full refresh when full or 15 min have passed since the last one, else only the missing or stale ones. */
+  function refresh(logins: string[], full = false) {
+    if (!socketUp) return askAll(logins);
+    if (full || now() - lastFull >= 900_000) return fullRefresh(logins);
+    for (const login of logins) queue(login);
+  }
+  function fullRefresh(logins: string[]) {
+    lastFull = now();
+    askAll(logins);
+  }
+  /** The socket opened (stage: on-stage logins the server doesn't list; a full refresh) or closed. Every saved look goes stale on open. */
   function socket(state: "open" | "closed", stage: string[] = []) {
     socketUp = state === "open";
     if (!socketUp) return;
     epoch++;
     for (const hit of savedLooks.values()) hit.at = STALE;
-    for (const login of stage) queue(login);
+    fullRefresh(stage);
   }
   /** A snapshot lists this login's profile: its look is the newest saved look. */
   function record(login: string, at: number, look: ArenaProfile | null) {

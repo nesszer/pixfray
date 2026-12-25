@@ -112,15 +112,15 @@ function acceptLooks(message: LooksMessage) {
     [...profilesById.values()].filter((pr) => pr.registered).map((pr) => String(pr.username || "").toLowerCase()),
   );
   lookQueue.accept(message, listed);
-  if (message.reset) refreshLooks();
+  if (message.reset) refreshLooks(true);
 }
 // On-stage viewers the server doesn't list (their saved looks come from /api/looks).
 function unlistedStage(): string[] {
   return [...players.values()].filter((p) => !profilesById.get(p.userId)?.registered).map((p) => p.key);
 }
-// Once a minute, in case a push was missed: ask again for the on-stage unlisted viewers.
-function refreshLooks() {
-  lookQueue.refresh(unlistedStage());
+// Once a minute, in case a push was missed: the on-stage unlisted viewers are asked for as look-queue.ts decides (full on a reset).
+function refreshLooks(full = false) {
+  lookQueue.refresh(unlistedStage(), full);
 }
 function applyArenaProfile(p: Player) {
   const listed = arenaEnabled && p.userId ? profilesById.get(p.userId) : null;
@@ -288,7 +288,7 @@ export function onMessage(message: { [K in keyof ChatMessage]?: ChatMessage[K] |
     p.color = sanitizeColor(settings[username]?.color) || p.chatColor || p.color;
   }
   applyArenaProfile(p);
-  // A stale saved look is asked for again when its viewer chats, in case the overlay missed a change.
+  // With the socket up, a chatter with no saved look or a stale one is asked for; a held look waits for the shared 15 min refresh.
   if (!profilesById.get(p.userId)?.registered) lookQueue.queue(username);
   const ranked = Boolean(p.arenaProfile?.registered);
   p.lastSeen = now;

@@ -146,21 +146,21 @@ test("with the socket up, a quiet stage asks once, then about every 15 min", asy
   assert.equal(c.asked.length, 4, "asks at about 0, 16, 32 and 48 min");
 });
 
-test("chat within 15 min asks nothing with the socket up, then asks again", async () => {
+test("with the socket up, chat asks only for a missing or stale look, never for age", async () => {
   const c = clock();
   c.setAnswer(async () => ({ alice: null }));
   c.socket("open");
   c.queue("alice");
   await c.advance(2000);
-  assert.equal(c.asked.length, 1);
-  await c.advance(600_000);
+  assert.equal(c.asked.length, 1, "a new chatter is asked");
+  await c.advance(25 * 60_000);
   c.queue("alice");
   await c.advance(2000);
-  assert.equal(c.asked.length, 1, "a repeat chat at 10 min is still fresh");
-  await c.advance(300_000);
+  assert.equal(c.asked.length, 1, "a repeat chat 25 min later is not asked: age alone does not ask");
+  c.accept({ type: "looks", reset: true, looks: {} }, new Set());
   c.queue("alice");
   await c.advance(2000);
-  assert.equal(c.asked.length, 2, "asked again past 15 min");
+  assert.equal(c.asked.length, 2, "a reset marks the look stale, so the next chat asks");
 });
 
 test("with the socket down, the old timings hold", async () => {
@@ -244,4 +244,53 @@ test("more than 20 logins from a stage refresh split into batches", async () => 
     c.asked.map((b) => b.length),
     [20, 9],
   );
+});
+
+test("socket up: 40 chatters, each asked once by chat, plus at most 2 batches per shared 15 min refresh", async () => {
+  const c = clock();
+  c.setAnswer(async (logins) => Object.fromEntries(logins.map((l) => [l, null])));
+  const names = Array.from({ length: 40 }, (_, i) => "chat" + i);
+  const chatted = new Map<string, number>();
+  c.socket("open");
+  const onStage = () =>
+    [...chatted]
+      .filter(([, at]) => c.now() - at < 600_000)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 29)
+      .map(([l]) => l);
+  for (let minute = 0; minute < 120; minute++) {
+    names.forEach((name, i) => {
+      // Each chatter starts 3 min after the last and then chats every 5 min for the rest of the 2 h.
+      if (minute >= i * 3 && (minute - i * 3) % 5 === 0) {
+        chatted.set(name, c.now());
+        c.queue(name);
+      }
+    });
+    c.refresh(onStage());
+    await c.advance(60_000);
+  }
+  await c.advance(5000);
+  const total = c.asked.length;
+  assert.equal(new Set(c.asked.flat().filter((l) => names.includes(l))).size, 40, "every chatter is asked");
+  assert.ok(total <= 40 + 2 * 8, "first asks plus at most 2 batches per 15 min (8 refreshes in 2 h), got " + total);
+});
+
+test("socket up: a viewer who leaves the stage and returns after 1 h is not asked by chat, but by the next shared refresh", async () => {
+  const c = clock();
+  c.setAnswer(async (logins) => Object.fromEntries(logins.map((l) => [l, null])));
+  c.socket("open");
+  c.queue("alice");
+  await c.advance(2000);
+  assert.equal(c.asked.length, 1);
+  for (let minute = 0; minute < 60; minute++) {
+    c.refresh([]);
+    await c.advance(60_000);
+  }
+  c.queue("alice");
+  await c.advance(2000);
+  assert.equal(c.asked.length, 1, "her message after an hour off stage asks nothing");
+  c.refresh(["alice"]);
+  await c.advance(2000);
+  assert.equal(c.asked.length, 2, "the next shared refresh asks her");
+  assert.deepEqual(c.asked.at(-1), ["alice"]);
 });
