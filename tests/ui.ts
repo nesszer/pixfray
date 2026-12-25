@@ -9,6 +9,7 @@ import { b64, makePng } from "./upload-helpers.ts";
 import type { Loose } from "./fakes.ts";
 import { MODEL_URL } from "../src/tap-files.ts";
 import { POSE_MODEL_URL } from "../src/pose-files.ts";
+import { ACCEPT_MS, DUEL_TIMEOUT_MS } from "../src/admin/chat-lines.ts";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 const base = process.env.MINI_BASE_URL || "http://127.0.0.1:5173";
@@ -543,6 +544,22 @@ const botSite = {
   botCommands: { commands: [], counters: [], max: 50 },
   botStatus: null,
 };
+// The bot's status as server/channel.ts botStatus() answers it: every field present, zero or empty when unused.
+const botStatusOf = (fields: object) => ({
+  heardAt: 0,
+  heard: "",
+  sentAt: 0,
+  sent: 0,
+  failedAt: 0,
+  failed: 0,
+  failedReason: "",
+  failedText: "",
+  heldAt: 0,
+  heldReason: "",
+  recent: 0,
+  cap: 18,
+  ...fields,
+});
 // who may be a function, for a session that changes during the test
 const stubSession = (page: Page, who: object | null | (() => object | null), isOwner = false) =>
   page.route("**/api/session", (r) =>
@@ -2171,7 +2188,7 @@ try {
       await textIs(page, "#fray-live", "Waiting for !fray");
       await attrIs(page, "#fray-open", "href", "https://www.twitch.tv/popout/nesszerra/chat");
       await shot(page, "admin-fray-step-" + s.name, "#check-fray");
-      botStatus = { heardAt: now, sentAt: 0, failedText: "Twitch rate limit (429)" };
+      botStatus = botStatusOf({ heardAt: now, failedText: "Twitch rate limit (429)" });
       await waitText(page, "#fray-live", /its answer didn't go out: Twitch rate limit \(429\)$/, { timeout: 8000 });
       // folded, it still says the try failed
       await page.click("#check-bot .step-toggle");
@@ -2182,14 +2199,14 @@ try {
       assert.deepEqual(small, [], "every setup button is at least 44 px high");
       // the answer to !fray off doesn't finish the step: a bot that is off ignores every other command
       botEnabled = false;
-      botStatus = { heardAt: now, sentAt: now, failedText: "" };
+      botStatus = botStatusOf({ heardAt: now, sentAt: now, sent: 1 });
       await waitText(page, "#check-fray [data-detail]", /^The bot is turned off\.$/, { timeout: 15000 });
       await textIs(page, "#check-fray [data-badge]", "To do");
       await page.click("#check-fray .step-toggle");
       botEnabled = true;
-      botStatus = { heardAt: now, sentAt: 0, failedText: "" };
+      botStatus = botStatusOf({ heardAt: now });
       await waitText(page, "#fray-text", /^The bot answers in your chat/, { timeout: 15000 });
-      botStatus = { heardAt: now, sentAt: now, failedText: "" };
+      botStatus = botStatusOf({ heardAt: now, sentAt: now, sent: 1 });
       await waitText(page, "#fray-live", /^The bot answered\. Viewers can play now\.$/, { timeout: 8000 });
       await hidden(page, "#fray-setup");
       await textIs(page, "#check-title", "Stream setup is done");
@@ -2526,6 +2543,7 @@ try {
           await visibleIs(page, "#chat-box", true, name + ": the chat connection shows on a signed-up channel");
           if (query) {
             // the address only points at Connect chat: nothing is posted until the broadcaster presses it
+            await waitText(page, "#bot-status", /bot is allowed.*Press Connect chat/);
             await textHas(page, "#bot-status", /bot is allowed.*Press Connect chat/);
             assert.deepEqual(posts, [], "bot=allowed posts nothing by itself");
             assert.equal(new URL(page.url()).searchParams.get("bot"), null, "the flag leaves the address");
@@ -3368,6 +3386,547 @@ try {
     await page.click("#send");
     await textHas(page, "#roll", /^kai wins/);
   });
+  // Stream setup: the sample stream, the test chat and the picks that talk back there. Each test here blocks the Twitch
+  // hosts and records any request that leaves the dev server.
+  type SetupState = { overlays: number; refuse: boolean; current: Loose }; // Loose: the config the mock saves into
+  const newState = (): SetupState => ({ overlays: 0, refuse: false, current: config });
+  // A picture that loads but never answers. It counts the demoDuel messages it gets in dataset.got.
+  const QUIET =
+    '<!doctype html><html data-got="0"><script>addEventListener("message", (e) => { if (e.data && e.data.demoDuel) document.documentElement.dataset.got = String(Number(document.documentElement.dataset.got) + 1); });</script></html>';
+  const waitPicture = async (page: Page) => {
+    await page.locator("#sample-stage").scrollIntoViewIfNeeded();
+    await page.waitForFunction(() => {
+      const win = document.querySelector<HTMLIFrameElement>("#sample-frame")?.contentWindow;
+      return win?.location.pathname === "/overlay.html" && win.document.readyState === "complete";
+    });
+    await page.waitForTimeout(200); // the picture's load listener runs right after readyState turns complete
+  };
+  const pictureFrame = async (page: Page) => {
+    const handle = await page.locator("#sample-frame").elementHandle();
+    const frame = await handle?.contentFrame();
+    assert.ok(frame, "the picture has a frame");
+    return frame;
+  };
+  // Opens Stream setup (step 2 open when the bot has joined) as a mod, with the picture loaded unless picture is false.
+  const openSetup = async (page: Page, context: BrowserContext, state: SetupState, picture = true) => {
+    const externals: string[] = [];
+    await context.route(/twitch\.tv|ttvnw|jtvnw/, (r) => r.abort());
+    page.on("request", (req) => {
+      if (!req.url().startsWith(base) && !req.url().startsWith("data:")) externals.push(req.url());
+    });
+    const posts = await stubAdmin(page, {
+      lb: board,
+      snapshot: () => ({
+        ...botSite,
+        chatStatus: chatOn({ source: "twitch", createdAt: now }),
+        overlays: state.overlays,
+        firstOverlayAt: state.overlays ? now : 0,
+        config: state.current,
+      }),
+      post: (body, r) => {
+        if (state.refuse) return json(r, { error: "Config is locked by another mod" }, 409);
+        state.current = { ...state.current, ...body.payload.patch };
+        return undefined;
+      },
+    });
+    await visit(page, "/admin/", "#app:not([hidden])");
+    await page.click("#tab-chat");
+    await page.waitForSelector("#check-overlay");
+    if (picture) await waitPicture(page);
+    return { posts, externals };
+  };
+  const logLines = (page: Page) =>
+    page.evaluate(() =>
+      [...document.querySelectorAll("#test-log p")].map((p) => {
+        const who = p.querySelector("b");
+        return { who: who?.textContent ?? "", tone: who?.className ?? "", text: p.textContent ?? "" };
+      }),
+    );
+  // Look 3 and 4: the bot's lines take the bot colour, and Bean and Mochi keep theirs.
+  const checkTones = async (page: Page, label: string) => {
+    const want: Record<string, string> = { PixFray: "n-bot", Bean: "n-you", Mochi: "n-kai" };
+    for (const line of await logLines(page)) {
+      const name = line.who.replace(/:$/, "");
+      if (name) assert.equal(line.tone, want[name], label + ": the tone of the " + name + " line");
+    }
+  };
+  const countLines = async (page: Page, needle: string) =>
+    (await logLines(page)).filter((line) => line.text.includes(needle)).length;
+
+  // B1 at 1280x800 with step 2 open: the tile, the waiting status, the picture and the test chat fit, and the right
+  // column sticks under the topbar.
+  await withPage({ width: 1280, height: 800 }, async (page, context) => {
+    await openSetup(page, context, newState());
+    await textIs(page, "#setup-title", "Stream setup for nesszerra", "B1: the h1 names the channel");
+    await visibleIs(page, "#obs-drag", true, "B1: the tile is shown");
+    await textHas(page, "#live", /Waiting for OBS/, "B1: the status waits for OBS");
+    await textHas(
+      page,
+      "#obs-drop-note",
+      /^Drop it on the preview in OBS and click Yes when OBS asks\./,
+      "B1: the drop note",
+    );
+    await attrHas(page, "#test-input", "class", /chat-line/);
+    const topbar = await box(page, ".topbar");
+    const tile = await box(page, "#obs-drag .obs-tile");
+    const title = await box(page, "#check-title");
+    const intro = await box(page, "#check-intro");
+    const live = await box(page, "#live");
+    const note = await box(page, "#obs-drop-note");
+    const stage = await box(page, "#sample-stage");
+    const frame = await box(page, "#sample-frame");
+    const side = await box(page, ".setup-side");
+    const send = await box(page, "#test-send");
+    const drag = await box(page, "#obs-drag");
+    assert.equal(await page.evaluate(() => window.scrollY), 0, "B1: the page starts unscrolled");
+    assert.ok(Math.abs(tile.height - 150) < 1, "B1: the tile is 150px high, it is " + tile.height);
+    assert.ok(tile.width >= drag.width - 2, "B1: the tile fills its step column, " + tile.width + " of " + drag.width);
+    assert.ok(
+      intro.y < title.y + title.height && intro.y + intro.height > title.y,
+      "B1: the intro is on the h2's line",
+    );
+    assert.ok(note.x >= live.x + live.width - 1, "B1: the drop note sits right of #live");
+    assert.ok(Math.abs(note.y - live.y) < 24, "B1: the drop note is on #live's row");
+    assert.ok(Math.abs(stage.width / stage.height - 16 / 9) < 0.03, "B1: the picture is 16:9");
+    const fits = (name: string, b: { y: number; height: number }) =>
+      assert.ok(b.y >= 0 && b.y + b.height <= 800, "B1: the " + name + " ends at " + (b.y + b.height) + ", past 800");
+    fits("tile", tile);
+    fits("picture", frame);
+    fits("test chat Send", send);
+    fits("right column", side);
+    const topBottom = topbar.y + topbar.height;
+    await page.evaluate(() => window.scrollTo(0, 400));
+    await page.waitForFunction(() => window.scrollY >= 300);
+    const stuck = await box(page, ".setup-side");
+    assert.ok(
+      Math.abs(stuck.y - topBottom) <= 1,
+      "B1: the right column sticks under the topbar at " + topBottom + ", it is at " + stuck.y,
+    );
+  });
+
+  // Pick groups: every group fits its column, no two tiles or columns overlap, the size tiles stay in one row and every
+  // tile is at least 44 px high, at 390, 1101, 1280 and 1440 wide.
+  for (const width of [390, 1101, 1280, 1440])
+    await withPage({ width, height: 800 }, async (page, context) => {
+      await openSetup(page, context, newState());
+      await visibleIs(page, "#picks", true, "picks " + width + ": the picks show");
+      const geometry = await page.evaluate(() => {
+        const rect = (el: Element) => {
+          const r = el.getBoundingClientRect();
+          return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, height: r.height };
+        };
+        const shown = (sel: string) =>
+          [...document.querySelectorAll<HTMLElement>(sel)].filter((el) => el.getClientRects().length > 0);
+        const label = (el: Element) => el.querySelector("strong")?.textContent?.trim() ?? "";
+        return {
+          columns: shown("#picks fieldset:has(label.pick)").map((el) => ({ name: label(el), ...rect(el) })),
+          groups: shown("#picks .picks").map((el) => ({
+            size: el.querySelector('input[name="pick-size"]') !== null,
+            rows: new Set([...el.querySelectorAll("label.pick")].map((t) => Math.round(t.getBoundingClientRect().top)))
+              .size,
+            column: el.closest("fieldset") ? rect(el.closest("fieldset") as Element) : null, // the fieldset is the column
+            ...rect(el),
+          })),
+          tiles: shown("#picks label.pick").map((el) => ({ name: label(el), ...rect(el) })),
+        };
+      });
+      const overlaps = (a: { left: number; right: number; top: number; bottom: number }, b: typeof a) =>
+        a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+      assert.ok(geometry.tiles.length >= 6, "picks " + width + ": the six or more tiles show");
+      geometry.tiles.forEach((a, i) =>
+        geometry.tiles.slice(i + 1).forEach((b) => {
+          assert.ok(!overlaps(a, b), "picks " + width + ": tile " + a.name + " overlaps tile " + b.name);
+        }),
+      );
+      geometry.columns.forEach((a, i) =>
+        geometry.columns.slice(i + 1).forEach((b) => {
+          assert.ok(!overlaps(a, b), "picks " + width + ": column " + a.name + " overlaps " + b.name);
+        }),
+      );
+      for (const group of geometry.groups) {
+        assert.ok(group.column, "picks " + width + ": a group sits in a fieldset");
+        assert.ok(
+          group.left >= group.column.left - 0.5 && group.right <= group.column.right + 0.5,
+          "picks " +
+            width +
+            ": a group runs past its column, group " +
+            group.left +
+            "-" +
+            group.right +
+            ", column " +
+            group.column.left +
+            "-" +
+            group.column.right,
+        );
+        if (group.size) assert.equal(group.rows, 1, "picks " + width + ": the three size tiles share one row");
+      }
+      for (const tile of geometry.tiles)
+        assert.ok(tile.height >= 44, "picks " + width + ": tile " + tile.name + " is " + tile.height + " px high");
+    });
+
+  // B3: two duels in a row play Bean against Mochi in the picture, Bean wins both, and nothing leaves the page.
+  // Look 3: the bot's result line takes the bot colour.
+  await withPage({ width: 1280, height: 800 }, async (page, context) => {
+    const { externals } = await openSetup(page, context, newState());
+    await textHas(
+      page,
+      "#test-log",
+      /^PixFray: Type a command\. It plays in the picture above, not on your stream\./,
+      "B3: the first test-chat line",
+    );
+    for (const n of [1, 2]) {
+      await page.click("#test-send");
+      if (n === 1) {
+        await page.click("#test-send");
+        await textHas(page, "#test-hint", /^Wait for the duel to end\.$/, "B3: a send during a duel waits");
+      }
+      await page.waitForFunction(
+        (want) =>
+          [...document.querySelectorAll("#test-log p")].filter((p) =>
+            (p.textContent ?? "").includes("PixFray: Bean beat Mochi."),
+          ).length >= want,
+        n,
+        { timeout: 60000 },
+      );
+      await textIs(page, "#test-send", "Send again", "B3: the button reads Send again after duel " + n);
+    }
+    assert.equal(await countLines(page, "Bean: !fight @Mochi"), 2, "B3: two Bean commands");
+    assert.equal(await countLines(page, "Mochi: !accept"), 2, "B3: two accepts");
+    await checkTones(page, "B3");
+    assert.deepEqual(externals, [], "B3: no request left the dev server");
+  });
+
+  // B4: only the demo picture plays a test duel. The live overlay ignores {demoDuel:true} from its parent, from a
+  // sibling window, and from another origin (localhost, where the host runs in this test).
+  await withPage({ width: 1280, height: 800 }, async (page, context) => {
+    await context.route(/twitch\.tv|ttvnw|jtvnw/, (r) => r.abort());
+    const overlayUrl = base + "/overlay.html?channel=nesszerra&arena=1&size=64&cap=6";
+    const listen = () => {
+      document.body.dataset.done = "{}";
+      window.addEventListener("message", (e) => {
+        const name = [...document.querySelectorAll("iframe")].find((f) => f.contentWindow === e.source)?.dataset.probe;
+        if (!name || !e.data?.demoDuelDone) return;
+        const seen: Record<string, number> = JSON.parse(document.body.dataset.done ?? "{}");
+        seen[name] = (seen[name] ?? 0) + 1;
+        document.body.dataset.done = JSON.stringify(seen);
+      });
+    };
+    const addProbe = (name: string, src: string) =>
+      page.evaluate(
+        ({ name, src }: { name: string; src: string }) =>
+          new Promise<void>((resolve) => {
+            const f = document.createElement("iframe");
+            f.dataset.probe = name;
+            f.src = src;
+            f.addEventListener("load", () => resolve());
+            document.body.appendChild(f);
+          }),
+        { name, src },
+      );
+    const sendTo = (name: string) =>
+      page.evaluate((name) => {
+        document
+          .querySelector<HTMLIFrameElement>('iframe[data-probe="' + name + '"]')
+          ?.contentWindow?.postMessage({ demoDuel: true }, "*");
+      }, name);
+    const doneCounts = async (p: Page) => {
+      const counts: Record<string, number> = JSON.parse((await p.evaluate(() => document.body.dataset.done)) ?? "{}");
+      return counts;
+    };
+    await visit(page, "/start/", "body");
+    await page.evaluate(listen);
+    await addProbe("live", overlayUrl);
+    await addProbe("demo", overlayUrl + "&demo=1");
+    await sendTo("live");
+    await page.waitForTimeout(4000);
+    assert.equal((await doneCounts(page)).live ?? 0, 0, "B4: the live overlay plays nothing for {demoDuel:true}");
+    await page.evaluate(() => {
+      const sibling = document.createElement("iframe");
+      sibling.dataset.sibling = "1";
+      document.body.appendChild(sibling);
+    });
+    const siblingHandle = await page.locator("iframe[data-sibling]").elementHandle();
+    const siblingFrame = await siblingHandle?.contentFrame();
+    assert.ok(siblingFrame, "B4: the sibling window exists");
+    await siblingFrame.evaluate(() => {
+      parent.document
+        .querySelector<HTMLIFrameElement>('iframe[data-probe="demo"]')
+        ?.contentWindow?.postMessage({ demoDuel: true }, "*");
+    });
+    await page.waitForTimeout(4000);
+    assert.equal((await doneCounts(page)).demo ?? 0, 0, "B4: a message from a sibling window is ignored in demo mode");
+    const other = await context.newPage();
+    await context.route(/twitch\.tv|ttvnw|jtvnw/, (r) => r.abort());
+    await other.goto("http://localhost:" + new URL(base).port + "/start/");
+    await other.waitForSelector("body");
+    await other.evaluate(listen);
+    await other.evaluate((src) => {
+      const f = document.createElement("iframe");
+      f.dataset.probe = "demo";
+      f.src = src;
+      document.body.appendChild(f);
+    }, overlayUrl + "&demo=1");
+    await other.waitForTimeout(2000);
+    await other.evaluate(() => {
+      document
+        .querySelector<HTMLIFrameElement>('iframe[data-probe="demo"]')
+        ?.contentWindow?.postMessage({ demoDuel: true }, "*");
+    });
+    await other.waitForTimeout(4000);
+    assert.equal((await doneCounts(other)).demo ?? 0, 0, "B4: a message from another origin is ignored in demo mode");
+    await other.close();
+    await sendTo("demo");
+    await page.waitForFunction(() => Number(JSON.parse(document.body.dataset.done ?? "{}").demo) >= 1, undefined, {
+      timeout: 60000,
+    });
+  });
+
+  // B5: the three saved picks save, and a failed save puts the pick back with a message and no chat line. A size pick
+  // only moves the slider and the picture (no save).
+  await withPage({ width: 1280, height: 800 }, async (page, context) => {
+    const state = newState();
+    state.refuse = true;
+    const { posts } = await openSetup(page, context, state);
+    const pick = (name: string, value: string) =>
+      '#picks label.pick:has(input[name="' + name + '"][value="' + value + '"])';
+    const save = async (sel: string) => {
+      await Promise.all([
+        page.waitForResponse((res) => res.request().method() === "POST" && res.url().includes("/api/admin/nesszerra")),
+        page.click(sel),
+      ]);
+    };
+    await save(pick("pick-sound", "on"));
+    await waitText(page, "#picks-status", /Couldn't save/, { timeout: 10000 });
+    await checkedIs(page, 'input[name="pick-sound"][value="off"]', true, "B5: the failed sound pick goes back to off");
+    await save(pick("pick-loot", "lively"));
+    await waitText(page, "#picks-status", /Couldn't save/, { timeout: 10000 });
+    await checkedIs(
+      page,
+      'input[name="pick-loot"][value="chill"]',
+      true,
+      "B5: the failed loot pick goes back to chill",
+    );
+    await save(pick("pick-reply", "short"));
+    await waitText(page, "#picks-status", /Couldn't save/, { timeout: 10000 });
+    await checkedIs(
+      page,
+      'input[name="pick-reply"][value="full"]',
+      true,
+      "B5: the failed reply pick goes back to full",
+    );
+    assert.equal(await countLines(page, "Duel sounds"), 0, "B5: a failed save says nothing in the chat");
+    state.refuse = false;
+    await save(pick("pick-sound", "on"));
+    await waitText(page, "#picks-status", /^Saved\. Duel sounds: hits play in OBS\.$/, { timeout: 10000 });
+    await save(pick("pick-loot", "lively"));
+    await waitText(page, "#picks-status", /^Saved\. Bot posts: loot every 15 min\.$/, { timeout: 10000 });
+    await save(pick("pick-reply", "short"));
+    await waitText(page, "#picks-status", /^Saved\. Bot replies: compact\.$/, { timeout: 10000 });
+    assert.deepEqual(
+      posts.slice(-3).map((b) => b.payload.patch),
+      [{ overlaySound: true }, { lootEveryMin: 15, reminderMin: 30 }, { botCompact: true }],
+      "B5: the saved picks, in order",
+    );
+    await textHas(page, "#test-log", /PixFray: Duel sounds are on\./, "B5: the sound line");
+    await textHas(
+      page,
+      "#test-log",
+      /PixFray: The bot posts loot every 15 minutes, with a !fray reminder\./,
+      "B5: the loot line",
+    );
+    await textHas(page, "#test-log", /PixFray: Bot replies are compact\./, "B5: the reply line");
+    const before = posts.length;
+    await page.click(pick("pick-size", "96"));
+    await valueIs(page, "#size", "96", "B5: the size pick moves the slider");
+    assert.match(
+      (await page.locator("#sample-frame").getAttribute("src")) ?? "",
+      /size=96/,
+      "B5: the size pick reloads the picture at 96",
+    );
+    await textHas(page, "#test-log", /PixFray: Characters are large\./, "B5: the size line");
+    assert.equal(posts.length, before, "B5: a size pick saves nothing");
+    const lines = await logLines(page);
+    assert.equal(
+      lines.find((line) => line.text.includes("Duel sounds are on"))?.tone,
+      "n-bot",
+      "B5: the pick line takes the bot tone",
+    );
+    await checkTones(page, "B5");
+  });
+
+  // Behaviour: the duel waits for the picture (lazy). The 0.7 s accept and the 20 s timeout run on a fake clock, so no test
+  // sleeps for them. A late demoDuelDone after the timeout adds no line and does not finish the duel that starts next.
+  // A size change mid-duel ends that duel and leaves the page ready for the next one.
+  const ANSWERS =
+    '<!doctype html><html><script>addEventListener("message", (e) => { if (e.data && e.data.demoDuel) setTimeout(() => parent.postMessage({ demoDuelDone: true }, location.origin), 300); });</script></html>';
+  // The picture's size, as the frame's own URL says it (the picture reloads when the size changes).
+  const waitPictureSize = (page: Page, size: string) =>
+    page.waitForFunction((want) => {
+      const win = document.querySelector<HTMLIFrameElement>("#sample-frame")?.contentWindow;
+      return (
+        win?.location.pathname === "/overlay.html" &&
+        win.location.search.includes("size=" + want + "&") === true &&
+        win.document.readyState === "complete"
+      );
+    }, size);
+  // (b) !fight before the picture has loaded: the hint asks for a scroll and resend, the input stays usable, and the
+  // send works once the picture arrives. The picture request is held until the test answers it.
+  await withPage({ width: 1280, height: 800 }, async (page, context) => {
+    const held = new Promise<Route>((resolve) => {
+      void context.route("**/overlay.html*", (r) => resolve(r));
+    });
+    await openSetup(page, context, newState(), false);
+    await page.click("#test-send");
+    await textHas(
+      page,
+      "#test-hint",
+      /^The picture hasn't loaded yet\. Scroll to it, then send again\.$/,
+      "(b) the hint asks for a scroll and a resend",
+    );
+    assert.equal(await countLines(page, "Bean: !fight"), 0, "(b) no duel started before the picture loaded");
+    await disabledIs(page, "#test-input", false, "(b) the input is usable before the picture loads");
+    await page.fill("#test-input", "!fight @Mochi");
+    await valueIs(page, "#test-input", "!fight @Mochi", "(b) the input takes a command before the picture loads");
+    await page.locator("#sample-stage").scrollIntoViewIfNeeded();
+    await (await held).fulfill({ contentType: "text/html", body: ANSWERS });
+    await waitPicture(page);
+    await page.click("#test-send");
+    await waitText(page, "#test-log", /PixFray: Bean beat Mochi\. Viewers see fights like this\./, { timeout: 30000 });
+    await disabledIs(page, "#test-input", false, "(b) the input is usable after the duel");
+  });
+  // (a) a late demoDuelDone after the 20 s timeout adds no line and does not finish the duel that starts next.
+  await withPage({ width: 1280, height: 800 }, async (page, context) => {
+    await page.clock.install();
+    await context.route("**/overlay.html*", (r) => r.fulfill({ contentType: "text/html", body: QUIET }));
+    await openSetup(page, context, newState());
+    const picture = await pictureFrame(page);
+    await page.click("#test-send");
+    await page.clock.fastForward(ACCEPT_MS);
+    assert.equal(await countLines(page, "Mochi: !accept"), 1, "(a) Mochi accepts after the accept delay");
+    await page.clock.fastForward(DUEL_TIMEOUT_MS);
+    await waitText(page, "#test-log", /PixFray: The picture didn't play\. Reload the page to try again\./, {
+      timeout: 5000,
+    });
+    assert.equal(
+      await picture.evaluate(() => document.documentElement.dataset.got),
+      "1",
+      "(a) the duel sent one demoDuel",
+    );
+    await textIs(page, "#test-send", "Send", "(a) the button is back to Send after the timeout");
+    await page.click("#test-send");
+    await waitText(page, "#test-log", /The picture is still finishing the last duel\./, { timeout: 5000 });
+    const beforeLate = (await logLines(page)).length;
+    await picture.evaluate(() => window.parent.postMessage({ demoDuelDone: true }, location.origin));
+    await page.waitForTimeout(300);
+    assert.equal((await logLines(page)).length, beforeLate, "(a) the late done adds no line");
+    await page.click("#test-send");
+    await page.clock.fastForward(ACCEPT_MS);
+    assert.equal(await countLines(page, "Mochi: !accept"), 2, "(a) the next duel starts after the late done");
+    await page.waitForTimeout(300);
+    assert.equal(
+      await countLines(page, "PixFray: Bean beat Mochi."),
+      0,
+      "(a) the late done did not finish the next duel",
+    );
+    assert.equal(
+      await picture.evaluate(() => document.documentElement.dataset.got),
+      "2",
+      "(a) the next duel sent its demoDuel",
+    );
+  });
+  // (c) a size change mid-duel ends that duel with one line; input stays usable and the next duel finishes in the reloaded picture.
+  await withPage({ width: 1280, height: 800 }, async (page, context) => {
+    const { externals } = await openSetup(page, context, newState());
+    await page.click("#test-send");
+    await page.waitForFunction(
+      () => [...document.querySelectorAll("#test-log p")].some((p) => (p.textContent ?? "").includes("Bean: !fight")),
+      undefined,
+      { timeout: 10000 },
+    );
+    await page.evaluate(() => {
+      const size = document.querySelector<HTMLInputElement>("#size");
+      if (size) {
+        size.value = "96";
+        size.dispatchEvent(new Event("input"));
+      }
+    });
+    await waitText(page, "#test-log", /PixFray: The picture changed size, so the duel stopped\./, { timeout: 5000 });
+    assert.equal(await countLines(page, "PixFray: The picture changed size"), 1, "(c) the size change adds one line");
+    await textIs(page, "#test-send", "Send", "(c) a size change ends the duel with the button back to Send");
+    await disabledIs(page, "#test-input", false, "(c) the input is usable after the size change");
+    await waitPictureSize(page, "96");
+    await page.waitForTimeout(200);
+    await page.click("#test-send");
+    await waitText(page, "#test-log", /PixFray: Bean beat Mochi\. Viewers see fights like this\./, { timeout: 30000 });
+    await textIs(page, "#test-send", "Send again", "(c) the next duel finishes in the reloaded picture");
+    assert.deepEqual(externals, [], "no request left the dev server");
+  });
+  await withPage({ width: 1280, height: 800 }, async (page, context) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await context.route("**/overlay.html*", (r) => r.fulfill({ contentType: "text/html", body: QUIET }));
+    await openSetup(page, context, newState());
+    await page.click("#test-send");
+    await waitText(page, "#test-log", /PixFray: Bean beat Mochi\. Viewers see fights like this\./, { timeout: 3000 });
+    const picture = await pictureFrame(page);
+    assert.equal(
+      await picture.evaluate(() => document.documentElement.dataset.got),
+      "0",
+      "reduced motion does not ask the picture to play",
+    );
+  });
+
+  // Text rules and the test chat's own lines.
+  await withPage({ width: 1280, height: 800 }, async (page, context) => {
+    await openSetup(page, context, newState(), false);
+    await page.fill("#test-input", "");
+    await page.click("#test-send");
+    await textIs(page, "#test-hint", "Type a message first.", "an empty send");
+    await page.fill("#test-input", "hello");
+    await page.click("#test-send");
+    await textHas(page, "#test-log", /PixFray: Type !fight @Mochi to try a duel\./, "other text gets the hint");
+  });
+  await withPage({ width: 1280, height: 800 }, async (page, context) => {
+    const state = newState();
+    await openSetup(page, context, state, false);
+    state.overlays = 1;
+    await waitText(page, "#test-log", /PixFray: OBS is connected\./, { timeout: 30000 });
+    await page.waitForTimeout(4000);
+    assert.equal(await countLines(page, "OBS is connected"), 1, "the connect line is said once");
+  });
+
+  // B8: no sideways overflow at each width (shot() checks it and saves the picture).
+  for (const width of [1440, 1280, 1000, 390, 320])
+    await withPage({ width, height: 900 }, async (page, context) => {
+      await openSetup(page, context, newState());
+      await shot(page, "setup-overflow-" + width);
+    });
+
+  // B9: keyboard only. Tab reaches the test input, Enter sends the duel, and the focus ring shows.
+  await withPage({ width: 1280, height: 800 }, async (page, context) => {
+    await openSetup(page, context, newState());
+    let presses = 0;
+    while ((await page.evaluate(() => document.activeElement?.id)) !== "test-input") {
+      assert.ok(presses++ < 200, "B9: Tab reaches #test-input within 200 presses");
+      await page.keyboard.press("Tab");
+    }
+    const ring = await page.evaluate(() => {
+      const style = document.activeElement ? getComputedStyle(document.activeElement) : null;
+      return { outline: style?.outlineStyle, shadow: style?.boxShadow, border: style?.borderColor };
+    });
+    assert.ok(
+      ring.outline !== "none" || ring.shadow !== "none" || ring.border,
+      "B9: the focused input shows a focus ring",
+    );
+    await page.keyboard.press("Enter");
+    await waitText(page, "#test-log", /Bean: !fight @Mochi/, { timeout: 10000 });
+    await page.keyboard.press("Tab");
+    assert.equal(
+      await page.evaluate(() => document.activeElement?.id),
+      "test-send",
+      "B9: Tab moves from the input to Send",
+    );
+  });
+
   await allPages();
   // a browser without WebGL2 gets the text-only page and this one deliberate error
   // (in dev, Vite's client also logs when it can't forward that error to the server, and the worker's dev HMR client

@@ -67,6 +67,7 @@ const FAILS: [() => unknown, string][] = [
   [() => parseCosmeticSettings("{oops"), "saved chat looks are not JSON"],
   [() => parseCosmeticSettings("[1]"), "saved chat looks are not an object"],
   [() => parseDemoMessage({ demoPaused: "yes" }), "demo message has no demoPaused switch"],
+  [() => parseDemoMessage({ demoDuel: false }), "demo message has no demoDuel switch"],
   [() => parseSession({ owner: "yes" }), "session.owner has the wrong type"],
   [() => parseSession(null), "session is not an object"],
   [() => parseAccess({ canManage: 1 }), "access.canManage has the wrong type"],
@@ -111,6 +112,8 @@ test("overlay looks push, saved chat looks and demo messages", () => {
   assert.deepEqual({ ...parseCosmeticSettings(null).value }, {}, "no saved looks reads as none");
 
   assert.deepEqual(parseDemoMessage({ demoPaused: true, other: 1 }), { ok: true, value: { demoPaused: true } });
+  assert.deepEqual(parseDemoMessage({ demoDuel: true }), { ok: true, value: { demoDuel: true } });
+  assert.equal(parseDemoMessage({ demoDuel: "yes" })?.ok, false, "a demoDuel that isn't true is refused");
   for (const other of ["hello", { source: "react-devtools-content-script" }, null, [true]])
     assert.equal(parseDemoMessage(other), null, "a message that isn't the demo's is ignored: " + JSON.stringify(other));
 });

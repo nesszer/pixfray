@@ -1,0 +1,147 @@
+/* Stream setup tab: the checklist beside a sample picture and a test chat. */
+.setup-grid {
+  display: grid;
+  gap: var(--space-5);
+}
+.setup-main,
+.setup-side {
+  min-width: 0;
+}
+.setup-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.setup-side .chat {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.setup-side .chat-log {
+  flex: 1;
+  min-height: 0;
+}
+.setup-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+}
+.setup-head h2 {
+  margin: 0;
+}
+.obs-status-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+}
+.obs-status-row p {
+  margin: 0;
+}
+.sample {
+  flex: none;
+  margin: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+.sample figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+}
+/* The sample plays over a still of the arena, like /start: the frame is transparent, so the island shows through. */
+.sample-stage {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  height: auto;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg) url("/assets/scene/island.webp") center / cover no-repeat;
+}
+.sample-stage::after {
+  content: "";
+  position: absolute;
+  inset: 6px;
+  border: 10px solid transparent;
+  border-image: var(--lock) 10;
+  pointer-events: none;
+}
+.sample-stage iframe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border: 0;
+  color-scheme: normal;
+}
+#test-form input,
+#test-form button {
+  min-height: 44px;
+}
+/* The three size tiles need about 300px (the Large figure is the widest), so this group spans both pick columns. */
+#picks .two > fieldset:first-child {
+  grid-column: 1 / -1;
+}
+#test-input {
+  flex: 1;
+  min-width: 0;
+  font-size: 16px;
+}
+#obs-drag .obs-tile {
+  height: 180px;
+}
+@media (pointer: coarse) {
+  #obs-setup {
+    display: flex;
+    flex-direction: column;
+  }
+  #obs-setup > .toolbar {
+    order: -1;
+  }
+}
+@media (min-width: 1101px) {
+  .setup-grid {
+    grid-template-columns: minmax(0, 1fr) 400px;
+    align-items: start;
+  }
+  /* 76px is the topbar's measured height (checked in the browser test): the column sticks just under it. */
+  .setup-side {
+    position: sticky;
+    top: 76px;
+  }
+  .sample-stage {
+    aspect-ratio: 16 / 9;
+  }
+  .setup-side .chat-log {
+    flex: none;
+    height: 120px;
+  }
+  /* Full column width and 150px high at 1280x800, so Send and the picture fit the first screen. */
+  #obs-drag .obs-tile {
+    width: 100%;
+    height: 150px;
+    aspect-ratio: auto;
+  }
+  #obs-drop-note {
+    flex: 1 1 260px;
+  }
+  /* The section's top margin and step padding are cut here, on this tab only, to fit the first screen. */
+  #panel-chat #setup-check {
+    margin-top: 0;
+  }
+  #panel-chat .setup-steps > li {
+    padding: var(--space-4) 0;
+  }
+}
+@media (max-width: 1100px) {
+  .setup-side .chat {
+    flex: none;
+  }
+  .setup-side .chat-log {
+    flex: none;
+    height: 300px;
+  }
+}
