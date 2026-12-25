@@ -13,4 +13,3 @@ Left as it is, on purpose:
 - `tests/overlay-motion.test.ts`: the `FLASH_FILTER` test stays, because it is the only check of those strings.
 - `tests/channel-loot.test.ts` 384-400 is the only test where the account age is looked up at `!loot` time.
 - The 2500 ms wait in `tests/arena-browser.ts` proves that no further looks read happens.
-- The 1500 ms wait in `tests/e2e-local.ts` is the window in which page or CSP errors would show.

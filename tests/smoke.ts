@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { enforceCsp, watchErrors } from "./csp-helper.ts";
 // The fake socket the init script below puts in place of WebSocket, as the page and the test read it.
 type FakeSocket = {
+  url: string;
   readyState: number;
   sent: string[];
   onopen?: () => void;
@@ -17,7 +18,7 @@ type FakeSocket = {
 type MockWindow = { __sockets: FakeSocket[]; __irc(data: string): void };
 // Page callbacks below run in the overlay, where the init script adds them.
 declare const window: Window & typeof globalThis & MockWindow;
-const browser = await launchChrome();
+const browser = await launchChrome(["--host-resolver-rules=MAP *.twitch.tv ~NOTFOUND"]);
 const base = process.env.MINI_BASE_URL || "http://127.0.0.1:5173";
 const out = fileURLToPath(new URL("../screenshots", import.meta.url));
 fs.mkdirSync(out, { recursive: true });
@@ -30,8 +31,8 @@ try {
   const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
   await enforceCsp(page);
   watch(page);
-  await page.goto(base);
-  await page.screenshot({ path: out + "/setup-preview.png", fullPage: true });
+  await page.goto(base, { waitUntil: "networkidle" });
+  assert.equal(await page.locator("h1").count(), 1, "the home page has its heading");
   await page.goto(base + "/overlay.html?demo=1&debug=1&cap=50&size=64");
   // cap=50, but 1920 px holds 1920 / (1.1 × 64) = 27 fighters (stageFit, docs/PAGES.md `cap`)
   await statusHas(page, "8/27");
@@ -44,26 +45,25 @@ try {
       const d = ctx.getImageData(0, 0, c.width, c.height).data;
       let bottom = 0;
       for (let i = 3; i < d.length; i += 4) if (d[i]) bottom++;
-      return bottom > 1000 && { top: ctx.getImageData(20, 20, 1, 1).data[3], painted: bottom };
+      return bottom > 1000 && { top: ctx.getImageData(20, 20, 1, 1).data[3] };
     })
     .then((handle) => handle.jsonValue());
-  assert.ok(pixels, "the demo fighters paint the stage");
-  assert.equal(pixels.top, 0);
-  assert.ok(pixels.painted > 1000);
+  assert.equal(pixels && pixels.top, 0, "the corner of the stage stays transparent");
   await page.screenshot({ path: out + "/overlay-preview.png", omitBackground: true });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForFunction(() => document.querySelector<HTMLCanvasElement>("#stage")?.width === 390);
-  assert.equal(await page.locator("#stage").evaluate((c: HTMLCanvasElement) => c.width), 390);
   const context = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
   await enforceCsp(context);
   await context.addInitScript(() => {
     window.__sockets = [];
     class FakeWS {
+      declare url: string;
       declare readyState: number;
       declare sent: string[];
       declare onopen?: () => void;
       declare onclose?: () => void;
-      constructor() {
+      constructor(url: string) {
+        this.url = url;
         this.readyState = 1;
         this.sent = [];
         window.__sockets.push(this);
@@ -92,20 +92,29 @@ try {
   const prefs = () => mock.evaluate(() => JSON.parse(localStorage.getItem("mini-chat:cosmetics:nesszerra") ?? "null"));
   await mock.goto(base + "/overlay.html?debug=1&cap=2");
   await mock.waitForFunction(() => window.__sockets.length > 0);
+  await mock.waitForFunction(() => window.__sockets.at(-1)?.sent.some((line) => line.startsWith("NICK ")));
+  await irc(":tmi.twitch.tv 001 justinfan1 :Welcome, GLHF!\r\n");
+  const opened = await mock.evaluate(() => ({
+    url: window.__sockets.at(-1)?.url,
+    sent: window.__sockets.at(-1)?.sent,
+  }));
+  assert.equal(opened.url, "wss://irc-ws.chat.twitch.tv:443");
+  assert.match(
+    opened.sent?.join("") ?? "",
+    /^CAP REQ :twitch\.tv\/tags [^\r]*\r\n(PASS [^\r]*\r\n)?NICK justinfan\d+\r\nJOIN #nesszerra\r\n$/,
+  );
   await irc(":tmi.twitch.tv 366 anon #nesszerra :End of /NAMES list\r\n");
   await irc(message("a", "alice", "!avatar soldier"));
   await statusHas(mock, "1/2");
   await irc(message("b", "alice", "!color #ff8844"));
-  const saved = await prefs();
-  assert.equal(saved.alice.avatar, "soldier");
-  assert.equal(saved.alice.color, "#ff8844");
   await irc(message("c", "bob", "hello") + message("d", "charlie", "hello"));
   assert.match(await statusText(mock), /2\/2/);
   await irc("@target-user-id=bob :tmi.twitch.tv CLEARCHAT #nesszerra :bob\r\n");
   assert.match(await statusText(mock), /1\/2/);
   await mock.reload();
   await mock.waitForFunction(() => window.__sockets.length > 0);
-  assert.equal((await prefs()).alice.avatar, "soldier", "the cosmetics key survives the reload");
+  const { avatar, color } = (await prefs()).alice;
+  assert.deepEqual([avatar, color], ["soldier", "#ff8844"], "!avatar and !color are saved and survive the reload");
   await irc(message("e", "alice", "!jump"));
   await statusHas(mock, "1/2");
   await irc(":tmi.twitch.tv CLEARCHAT #nesszerra\r\n");
@@ -119,13 +128,14 @@ try {
   const live = await browser.newPage();
   await enforceCsp(live);
   watch(live);
+  const socket = live.waitForEvent("websocket", (ws) => ws.url().startsWith("wss://irc-ws.chat.twitch.tv"));
   await live.goto(base + "/overlay.html?channel=nesszerra&debug=1");
-  await statusHas(live, "connected", 15000);
-  console.log("LIVE_BROWSER", await statusText(live));
+  await socket;
+  await statusHas(live, "reconnecting", 15000);
   await live.close();
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: setup URL, transparent sprite rendering, resize, commands/preferences, cap, moderation, reload, reconnect, real Twitch join; no page errors.",
+    "PASS: setup URL, transparent sprite rendering, resize, commands/preferences, cap, moderation, reload, reconnect, IRC handshake, CSP lets the IRC socket open; no page errors.",
   );
 } finally {
   await browser.close();

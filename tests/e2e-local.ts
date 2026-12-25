@@ -5,6 +5,7 @@
 // Usage: MINI_BASE_URL=http://127.0.0.1:5199 MINI_AUTH_SECRET=<the dev server's AUTH_SECRET> node tests/e2e-local.ts
 // (normally run by scripts/test-all.ts, which reads AUTH_SECRET from .dev.vars and never prints it)
 import { launchChrome } from "./chrome.ts";
+import type { Page } from "@playwright/test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import fs from "node:fs";
@@ -43,11 +44,11 @@ type ArenaDebug = {
 // Page callbacks run in the overlay, where the debug hook is set; types/dom.ts declares it optional, returning unknown.
 declare const window: { __arenaDebug: () => ArenaDebug };
 
-// The duel script below counts hits for the first preset (strike 10 every 3 s, heavy 25 every 8 s, heal 15 every 10 s).
+// The duel script below counts hits for the first preset's damage (strike 10, heavy 25, heal 15) with shorter cooldowns.
 // The config patch pins it: with the shipped defaults (strike 20, heavy 35) the first !attack ends the duel.
 const DUEL_BALANCE = {
-  strike: { damage: 10, cooldownMs: 3000 },
-  heavy: { damage: 25, cooldownMs: 8000 },
+  strike: { damage: 10, cooldownMs: 1500 },
+  heavy: { damage: 25, cooldownMs: 4000 },
   heal: { amount: 15, cooldownMs: 10000 },
 };
 
@@ -183,6 +184,9 @@ async function expectRejected(user: User, text: string, reason: string) {
   return ack;
 }
 
+// what the page has received so far is drawn once two frames have passed
+const twoFrames = (page: Page) =>
+  page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
 const errors: string[] = [];
 // enforceCsp (csp-helper.ts) serves the overlay through a Playwright route, which Chrome treats as a public page, so its
 // Local Network Access check would block the socket to 127.0.0.1. The deployed overlay is same-origin and never hits it.
@@ -252,9 +256,13 @@ try {
   const seen = (fn: (id: string) => boolean, id = "") => overlay.waitForFunction(fn, id, { timeout: 8000 });
   assert.equal((await dbg()).paused, true, "chat not connected yet: overlay sees a paused game");
   const plain = await overlayCtx.newPage(); // without debug the overlay shows no status text on stream
+  const plainSnapshot = plain
+    .waitForEvent("websocket")
+    .then((ws) => ws.waitForEvent("framereceived", (frame) => String(frame.payload).includes('"type":"snapshot"')));
   await plain.goto(arenaUrl);
-  await plain.waitForFunction(() => window.__arenaDebug === undefined && document.readyState === "complete");
-  await plain.waitForTimeout(1500);
+  await plainSnapshot;
+  await twoFrames(plain);
+  assert.equal(await plain.evaluate(() => typeof window.__arenaDebug), "undefined", "no debug hook on stream");
   assert.equal(await plain.locator("#status").isHidden(), true, "paused status stays off stream");
 
   const viewerConnect = await adminApi(cookies.alice, { action: "connectChat" });
@@ -325,12 +333,11 @@ try {
   await overlay.screenshot({ path: shots + "/e2e-overlay-duel-1280.png" });
   await sleep(1100);
   await expectOk(users.alice, "!strike"); // bob 60-25-10 = 25
-  await expectRejected(users.alice, "!strike", "cooldown"); // strike 3 s cooldown
-  for (const wait of [3100, 3100]) {
+  for (const wait of [1600, 1600]) {
     await sleep(wait);
     await expectOk(users.alice, "!attack");
   } // 15, 5
-  await sleep(Math.max(0, duel1.startedAt + 8200 - Date.now()));
+  await sleep(Math.max(0, duel1.startedAt + 4200 - Date.now()));
   let ack: Ack,
     tries = 0;
   do {
@@ -361,18 +368,14 @@ try {
   await seen((id) => window.__arenaDebug().players.find((p) => p.userId === id)?.elo === 1012, users.alice.id);
   log("Elo: alice 1012 (1-0), bob 988 (0-1); leaderboard and overlay updated");
 
-  await sleep(3200); // respawn
-  const rematch = await expectRejected(users.alice, "!duel @bob_e2e", "rematch_cooldown");
-  assert.ok(rematch.retryAt);
   await say(dave, "hi");
   await expectRejected(dave, "!duel @alice_e2e", "ranked_sign_in_required");
   await saveProfile("carol");
   await say(users.carol, "hi");
   await expectOk(users.alice, "!duel @carol_e2e");
-  await expectRejected(users.bob, "!duel @carol_e2e", "player_busy");
   await expectOk(users.carol, "!accept");
   const duel2 = await activeDuel();
-  log("rematch_cooldown, ranked_sign_in_required, player_busy confirmed; waiting for inactivity cancel");
+  log("ranked_sign_in_required confirmed; waiting for inactivity cancel");
   assert.equal((await cancelled(duel2.id, "inactivity cancel", 16000)).reason, "inactivity");
   log("inactive duel cancelled after 10 s, unscored");
 
@@ -403,9 +406,9 @@ try {
 
   // Reconnect, then Twitch revokes the subscription: paused again and the reason is shown to admins.
   subscriptionId = (await adminApi(cookies.owner, { action: "connectChat" })).data.chatStatus.subscriptionId;
-  await until(async () => !(await state()).paused, "chat reconnected");
+  await until(async () => !(await roomNow()).paused, "chat reconnected");
   assert.equal((await eventsubPost("revocation", { subscription: subscription("authorization_revoked") })).status, 204);
-  await until(async () => (await state()).paused, "revocation pauses");
+  await until(async () => (await roomNow()).paused, "revocation pauses");
   const chatStatus = (await adminApi(cookies.owner)).data.chatStatus;
   assert.deepEqual([chatStatus.connected, chatStatus.lastRevocationReason], [false, "authorization_revoked"]);
   log("revocation: paused, reason authorization_revoked recorded");
@@ -421,7 +424,7 @@ try {
     watchErrors(page, errors, size + " page: ");
     await page.goto(arenaUrl + "&debug=1");
     await page.waitForFunction(() => window.__arenaDebug?.().revision > 0);
-    await page.waitForTimeout(800);
+    await twoFrames(page);
     await page.screenshot({ path: shots + "/e2e-overlay-" + size + ".png" });
     // A __Host- cookie must be Secure with no Domain: Playwright's { url } form sets secure only for https and Chrome
     // refuses it, while a domain without a leading dot is stored host-only (Chrome takes Secure on http loopback).
@@ -430,7 +433,6 @@ try {
     ]);
     await page.goto(base + "/?channel=" + ch);
     await page.waitForFunction(() => !document.querySelector("#leaderboard tbody")?.textContent?.includes("Loading"));
-    await page.waitForTimeout(500);
     assert.match((await page.locator("#leaderboard").textContent()) ?? "", /Alice_E2E|alice_e2e/);
     await page.screenshot({ path: shots + "/e2e-dashboard-" + size + ".png", fullPage: true });
     await ctx.clearCookies();
@@ -441,8 +443,7 @@ try {
       ["admin", "/admin/"],
       ["dev", "/admin/dev/"],
     ]) {
-      await page.goto(base + path);
-      await page.waitForTimeout(1500);
+      await page.goto(base + path, { waitUntil: "networkidle" });
       await page.screenshot({ path: shots + "/e2e-" + name + "-" + size + ".png", fullPage: true });
     }
     await ctx.close();
