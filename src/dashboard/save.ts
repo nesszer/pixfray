@@ -45,7 +45,7 @@ export function renderSave() {
     const msg = locked.length
       ? "Trying on " + wornList(locked) + ". Buy " + (locked.length === 1 ? "it" : "them") + " to save this look."
       : state.slot !== activeBuild()
-        ? "Build " + (state.slot + 1) + " isn't on stream. Save to switch to it."
+        ? "Build " + (state.slot + 1) + " isn't on stream. Press Send to switch to it."
         : dirty()
           ? "You have unsaved changes."
           : fresh()
@@ -103,7 +103,7 @@ export function welcome() {
   params.delete("signed_in");
   history.replaceState(null, "", location.pathname + (params.size ? "?" + params : "") + location.hash);
   if (!user) return;
-  const next = state.profile ? "Your fighter is loaded." : "Pick a fighter and save.";
+  const next = state.profile ? "Your fighter is loaded." : "Pick a fighter, then press Send.";
   setStatus(status, `Signed in as ${user.displayName || user.login}. ${next}`, "ok");
   if (!state.profile) $("#fighter").scrollIntoView({ block: "start" });
 }
@@ -152,7 +152,9 @@ export function restoreDraft() {
   if (sameLook(d, state.d) && state.slot === activeBuild()) return false;
   state.d = d;
   renderAll();
-  const how = state.profile ? "Save to keep them, or reload the page to see your saved fighter." : "Save to keep them.";
+  const how = state.profile
+    ? "Press Send to keep them, or reload the page to see your saved fighter."
+    : "Press Send to keep them.";
   setStatus(status, "Your changes from before you signed in are back, not saved yet. " + how);
   return true;
 }
@@ -197,7 +199,7 @@ function useOther(f: Other) {
   });
   renderCharacters();
   renderAll();
-  setStatus(status, "Copied your " + f.channel + " fighter. Save to keep it on " + CHANNEL + "'s channel.");
+  setStatus(status, "Copied your " + f.channel + " fighter. Press Send to keep it on " + CHANNEL + "'s channel.");
 }
 
 const signinNotes = {
