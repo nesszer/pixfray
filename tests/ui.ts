@@ -789,8 +789,18 @@ try {
       await page.waitForSelector("#characters input[name=character]");
       await page.waitForTimeout(2000);
       await countIs(page, "#characters .char-option:visible", 12, "collapsed picker shows 12 tiles");
-      // Cold open: still tiles draw their idle pictures; only the picked fighter's sheet may load, and its tile may use it.
-      assert.ok(idles.length >= 11, "collapsed picker fetched " + idles.length + " idle pictures, want 11 or 12");
+      // Cold open: built-in tiles show their ready WebP and request no idle picture; only the picked fighter's sheet may load, and its tile may use it.
+      const builtInIds = await page.evaluate(async () => {
+        // fetch().json() returns any; characters.json is this shape.
+        const list = (await (await fetch("/assets/characters.json")).json()) as { id: string; url: string }[];
+        return list.filter((e) => e.url === "/assets/" + e.id + ".png").map((e) => e.id);
+      });
+      // The picked fighter's idle picture is the stage preview's still, so it may load; no other built-in one may.
+      const picked = await page.locator("#characters input[name=character]:checked").inputValue();
+      const idleBuiltIn = idles.filter((u) =>
+        builtInIds.some((id) => id !== picked && u.endsWith("/assets/idle/" + id + ".png")),
+      );
+      assert.deepEqual(idleBuiltIn, [], "built-in tiles requested idle pictures on open");
       assert.ok(
         sheets.length <= 1,
         "collapsed picker fetched " + sheets.length + " character sheets, want at most the picked one",
