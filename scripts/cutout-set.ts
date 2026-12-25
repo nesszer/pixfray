@@ -21,7 +21,7 @@ import {
   type Image,
   type Rect,
 } from "./lib/png-io.ts";
-import { CUTOUT_DIR, type CutoutGroup, type CutoutEntry } from "./lib/cutout-score.ts";
+import { CUTOUT_DIR, type Credit, type CutoutGroup, type CutoutEntry } from "./lib/cutout-score.ts";
 
 const ROOT = path.join(import.meta.dirname, "..");
 const CACHE = path.join(ROOT, ".asset-src", "cutout");
@@ -324,7 +324,6 @@ const SOURCES: Source[] = [
 ];
 
 type Meta = { url: string; source_url: string; author: string; license: string; fetched: string };
-type Credit = { source_url: string; author: string; license: string; fetched: string };
 const today = () => new Date().toISOString().slice(0, 10);
 const safe = (title: string) => title.replace(/[^\w.-]+/g, "_");
 
