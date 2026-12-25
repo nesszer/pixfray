@@ -16,6 +16,13 @@ export function lookOf(profile: ArenaProfile, username: string) {
   return look;
 }
 
+/** What an arena status (arena-client.ts) says about the socket itself. "degraded" (chat not connected) and "offline" (a
+ * failed /api/state read) also arrive while it is open, so only a new or retried connection counts as closed. */
+export function socketChange(event: { state: string; transport?: string }): "open" | "closed" | null {
+  if (event.state === "connected" && event.transport === "websocket") return "open";
+  return event.state === "connecting" || event.state === "reconnecting" ? "closed" : null;
+}
+
 export type LookQueueDeps = {
   now: () => number;
   later: (run: () => void, ms: number) => unknown;

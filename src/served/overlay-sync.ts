@@ -15,7 +15,7 @@ import {
 } from "./text.ts";
 import { COSMETIC_FIELDS } from "./parse.ts";
 import type { ArenaProfile, ArenaSnapshot, LooksMessage } from "./parse.ts";
-import { createLookQueue, loginOf, lookOf } from "./look-queue.ts";
+import { createLookQueue, loginOf, lookOf, socketChange } from "./look-queue.ts";
 import { OVERLAY_SWITCHES, switchOn } from "./switches.ts";
 import { clearBubble, hideBubbles } from "./overlay-bubbles.ts";
 import { endWelcome, isWelcomeId, startWelcome, welcomeMerge } from "./overlay-welcome.ts";
@@ -353,10 +353,8 @@ export function connect(first?: FirstState) {
           },
           onStatus(event) {
             arena.transport = event.state || "offline";
-            // the socket's own open ("connected" with transport "websocket") and its close; message-derived "connected" changes nothing
-            if (event.state === "connected" && event.transport === "websocket")
-              lookQueue.socket("open", unlistedStage());
-            else if (event.state !== "connected") lookQueue.socket("closed");
+            const change = socketChange(event);
+            if (change) lookQueue.socket(change, change === "open" ? unlistedStage() : []);
             if (event.chat) arena.chat = event.chat;
             updateStatus(event.message || "");
           },
