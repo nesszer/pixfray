@@ -10,6 +10,7 @@ import { recordSentryChat, sentryChannels, sentrySettings } from "../server/sent
 import type { SentryFeatures } from "../server/sentry-rules.ts";
 import { asEnv, asExecutionContext, fakeCtx } from "./fakes.ts";
 import type { Loose } from "./fakes.ts";
+import { shortWaits } from "./short-waits.ts";
 import {
   call as apiCall,
   INTERNAL,
@@ -24,6 +25,8 @@ import {
 } from "./worker-fakes.ts";
 import type { User } from "./worker-fakes.ts";
 import type { DiscordEmbed } from "../server/discord.ts";
+
+shortWaits();
 
 const NOW = 1_800_000_000_000;
 const DEV = "x".repeat(40);

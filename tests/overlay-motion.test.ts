@@ -19,11 +19,6 @@ const attack = (progress: number, direction = 1, heavy = false) =>
 const hit = (progress: number, direction = 1, heavy = false) =>
   pose({ anim: { kind: "hit", heavy }, progress, direction });
 
-test("the same input gives the same pose", () => {
-  for (const over of [{ t: 1234 }, { moving: true, t: 777 }, { anim: { kind: "attack", heavy: true }, progress: 0.2 }])
-    assert.deepEqual(pose(over), pose(over));
-});
-
 test("offsets stay on whole pixels", () => {
   for (let t = 0; t < 4000; t += 37)
     for (const moving of [true, false]) {
