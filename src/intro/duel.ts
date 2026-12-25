@@ -34,22 +34,30 @@ export interface DuelNames {
   kai: string;
   rin: string;
   winner: string; // the line at the end
+  you?: Fighter; // the side the viewer plays: its roll and blow lines say "You" instead of its name
 }
 const HOME: DuelNames = { kai: "kai", rin: "rin", winner: "kai wins. Elo 1000 to 1015, +$5" };
+
+const sideName = (names: DuelNames, who: Fighter) => (names.you === who ? "You" : names[who]);
+const rolls = (names: DuelNames, who: Fighter) => (names.you === who ? "You roll" : `${names[who]} rolls`);
+const loses = (names: DuelNames, who: Fighter) => (names.you === who ? "You lose" : `${names[who]} loses`);
 
 // What a timeline event says; the last event at or before t is the roll plate's text.
 export const duelLines = (names: DuelNames = HOME) =>
   [
-    ...SWINGS.flatMap((s) => [
-      { at: s.lands, text: `${names[s.by]} rolls a ${s.roll}` },
-      {
-        at: s.blow,
-        text:
-          s.damage === 0
-            ? `${names[s.by]}: ${s.roll}. Miss.`
-            : `${names[s.by]}: ${s.roll}. ${s.crit ? "Crit" : "Hit"}. ${names[s.by === "kai" ? "rin" : "kai"]} loses ${s.damage} HP.`,
-      },
-    ]),
+    ...SWINGS.flatMap((s) => {
+      const defender: Fighter = s.by === "kai" ? "rin" : "kai";
+      return [
+        { at: s.lands, text: `${rolls(names, s.by)} a ${s.roll}` },
+        {
+          at: s.blow,
+          text:
+            s.damage === 0
+              ? `${sideName(names, s.by)}: ${s.roll}. Miss.`
+              : `${sideName(names, s.by)}: ${s.roll}. ${s.crit ? "Crit" : "Hit"}. ${loses(names, defender)} ${s.damage} HP.`,
+        },
+      ];
+    }),
     { at: DUEL_END, text: names.winner },
   ].sort((a, b) => a.at - b.at);
 

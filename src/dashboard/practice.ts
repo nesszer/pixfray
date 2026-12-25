@@ -1,8 +1,15 @@
 // The practice duel on the fighter page: a pure state machine driven by times the page passes in (seconds).
 // Pure: the page draws the log, the stage and the form; nothing here touches the DOM, the network or Twitch.
-import { DUEL_END } from "../intro/duel.ts";
+import { DUEL_END, type DuelNames } from "../intro/duel.ts";
 
 export const PRACTICE_COMMAND = "!fight @trainingbot";
+// The duel's names on the fighter page: the viewer is kai ("You"), the bot is rin.
+export const PRACTICE_NAMES: DuelNames = {
+  kai: "you",
+  rin: "trainingbot",
+  winner: "You win. Practice moves no Elo.",
+  you: "kai",
+};
 export const ACCEPT_DELAY = 0.7; // seconds between the sent command and trainingbot's !accept
 
 export type PracticeState =

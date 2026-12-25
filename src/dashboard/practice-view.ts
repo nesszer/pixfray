@@ -7,6 +7,7 @@ import { phoneQuery, tuckChat } from "./save.ts";
 import { START_HP, duelAt, duelLines, type DuelFrame } from "../intro/duel.ts";
 import {
   PRACTICE_COMMAND,
+  PRACTICE_NAMES,
   isPracticeCommand,
   practiceClock,
   practiceStart,
@@ -14,9 +15,9 @@ import {
   type PracticeState,
 } from "./practice.ts";
 
-const BOT = "trainingbot";
-const WIN = "You win. Practice moves no Elo.";
-const lines = duelLines({ kai: "you", rin: BOT, winner: WIN });
+const BOT = PRACTICE_NAMES.rin;
+const WIN = PRACTICE_NAMES.winner;
+const lines = duelLines(PRACTICE_NAMES);
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const now = () => performance.now() / 1000; // seconds, as practice.ts expects
 

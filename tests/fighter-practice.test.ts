@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DUEL_END } from "../src/intro/duel.ts";
+import { DUEL_END, duelLines } from "../src/intro/duel.ts";
 import {
   ACCEPT_DELAY,
+  PRACTICE_NAMES,
   practiceClock,
   practiceStart,
   practiceStep,
@@ -82,4 +83,24 @@ test("the duel clock runs from the start of the duel and stops at the end", () =
   assert.equal(practiceClock(fighting, 5), 2);
   assert.equal(practiceClock(fighting, 100), DUEL_END);
   assert.equal(practiceClock({ phase: "won" }, 100), DUEL_END);
+});
+
+test("the practice log says You for the viewer's side and the bot's name for the rival", () => {
+  assert.deepEqual(
+    duelLines(PRACTICE_NAMES).map((line) => line.text),
+    [
+      "You roll a 5",
+      "You: 5. Hit. trainingbot loses 40 HP.",
+      "trainingbot rolls a 3",
+      "trainingbot: 3. Miss.",
+      "You roll a 6",
+      "You: 6. Crit. trainingbot loses 60 HP.",
+      "You win. Practice moves no Elo.",
+    ],
+  );
+});
+
+test("when the rival hits, the line says You lose", () => {
+  const rivalHits = duelLines({ kai: "you", rin: "trainingbot", winner: "x", you: "rin" });
+  assert.ok(rivalHits.some((line) => line.text === "you: 5. Hit. You lose 40 HP."));
 });
