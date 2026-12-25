@@ -18,6 +18,8 @@ and run `bun run test:unit` (with git's `GIT_*` variables removed, so a test's `
 first (`winget install Gitleaks.Gitleaks`, `brew install gitleaks`), or the hooks refuse.
 `git commit --no-verify` skips them once; the push scan still catches a secret (CI's scan runs on pull requests into `main`, or when started by hand).
 
+A hook skips its check only when that check already passed on exactly the same files, installed packages, and Bun, Node and git versions, in any worktree of this clone. A full pass of a hook, `bun run check`, `bun run check:fast` or `bun run test:unit` counts. A box pass counts too: when every part of `bun run ci:box` or `bun run check:box` passed and no file changed meanwhile, the commit and push that follow run no check on this machine, although the box runs Linux with a fresh install from `bun.lock`. Every change must be staged or committed, with nothing untracked. Unstaged edits, untracked files, ignored files other than `node_modules/`, `.cloudflare/`, `screenshots/` (with no `.ts` file in it) and `.dev.vars*`, a missing `node_modules/`, a Bun other than the one `packageManager` in `package.json` pins, and a damaged record or one older than 14 days all mean the check runs. The secret scans always run. The records are in `pixfray-passes/` in the shared git folder; delete that folder to forget them.
+
 Start the dev server. The first start writes `.dev.vars` with random throwaway values if the repo folder has none
 (never put your deployed secrets in it):
 
