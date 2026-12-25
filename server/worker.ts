@@ -207,9 +207,7 @@ async function page(request: Request, env: Env, url: URL, ctx: ExecutionContext 
     channel = url.searchParams.get("channel");
   if (/^\/intro(\/(index\.html)?)?$/.test(path)) return Response.redirect(url.origin + "/" + url.search, 301);
   if (path === "/play") return Response.redirect(url.origin + "/play/" + url.search, 301);
-  if (path === "/changelog") return Response.redirect(url.origin + "/changelog/", 301);
-  if (path === "/privacy") return Response.redirect(url.origin + "/privacy/", 301);
-  if (path === "/terms") return Response.redirect(url.origin + "/terms/", 301);
+  if (/^\/(changelog|privacy|terms)$/.test(path)) return Response.redirect(url.origin + path + "/", 301);
   if (path === "/play/" && channel) return Response.redirect(url.origin + "/" + url.search, 302);
   if (path === "/admin/" && !channel) {
     const own = await ownAdmin(request, env, url);
