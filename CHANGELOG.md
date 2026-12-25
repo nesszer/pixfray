@@ -15,6 +15,12 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.34.5 - 2026-12-25
+
+A waking channel no longer reads every owned item.
+
+- `server/pets.ts`: the room start finds unrolled pets through a partial index on `owned_items` (`owned_items_unrolled`), and the legendary list is one `IN` query. Which pets get rolled is unchanged.
+
 ## 0.34.4 - 2026-12-25
 
 The character picker shows a ready picture per built-in character instead of drawing each one in 3D in the browser, so opening the picker and scrolling it costs far less CPU; the 3D drawing stays as the fallback when a picture fails to load.
