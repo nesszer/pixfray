@@ -3348,10 +3348,12 @@ try {
     await practiceEnter(page, leaks);
     assert.ok(!(await page.innerText("body")).includes(practiceWin), "a new practice starts without the old result");
     await practiceToWin(page, leaks);
-    // Fight again: the win's two buttons share a row; Fight again starts the same duel over with the rival still there.
+    // Fight again: the brief allows it beside or under the copy button; Fight again starts the same duel over with the rival still there.
     const copyBox = await box(page, "#practice-copy"),
       againBox = await box(page, "#practice-again");
-    assert.ok(Math.abs(copyBox.y - againBox.y) < 8, "Fight again sits beside the copy button");
+    const beside = Math.abs(copyBox.y - againBox.y) < 8;
+    const under = againBox.y >= copyBox.y + copyBox.height - 1;
+    assert.ok(beside || under, "Fight again sits beside or under the copy button");
     await page.click("#practice-again");
     await visibleIs(page, "#practice-copy", false, "Fight again hides the copy button");
     assert.ok(!(await page.innerText("body")).includes(practiceWin), "Fight again clears the old result");
