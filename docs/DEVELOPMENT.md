@@ -145,6 +145,7 @@ Changes reach `main` through a pull request:
   on a cloud box, or here when there is none),
 - both builds and the workerd upload test,
 - the browser tests,
+- the home page's film and bevel shaders, checked by the pixels they draw (`bun run test:shaders`; needs no dev server),
 - a local end-to-end duel against a `cf dev` it starts on port 5199 with its own state folder.
 
 `bun run test:staging` checks the deployed test site without a browser and `bun run test:staging:overlay` opens its

@@ -1,4 +1,5 @@
 // The last pass: colour split on hits, soft edges, the mood's grade, vignette and grain.
+// What it draws is checked by number: node tests/shaders.ts film
 import * as THREE from "three";
 import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 
