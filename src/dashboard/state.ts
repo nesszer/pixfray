@@ -133,7 +133,7 @@ let wanted: Loadout = state.d;
 export function render3d(d: Loadout = state.d) {
   if (!fighter3d || !d) return;
   wanted = d;
-  // practice keeps its own fighter on the stage; leavePractice() redraws `wanted` afterwards
+  // practice keeps its own fighter on the stage; leave() in practice-view.ts redraws `wanted` afterwards
   if ($("#showcase").classList.contains("practicing")) return;
   const entry = entryOf(d.avatar),
     pet = petById(d.pet);
