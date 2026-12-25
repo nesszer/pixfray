@@ -1,0 +1,193 @@
+// Arena client: the overlay reads /api/state once per page load.
+// Run with: node --import ./tests/register.ts --test tests/arena-state-once.test.ts
+import test, { type TestContext } from "node:test";
+import assert from "node:assert/strict";
+import type { Loose } from "./fakes.ts";
+
+// The client module is loaded by URL so the test does not depend on the working directory.
+const mod: Loose = await import(new URL("../src/served/arena-client.ts", import.meta.url).href);
+const createArenaClient: Loose = mod.createArenaClient;
+
+type Deferred = { promise: Promise<Loose>; resolve(body: Loose): void; reject(error: Error): void };
+
+// A fetch the test answers by hand: resolve it with a body, or reject it.
+function deferred(): Deferred {
+  let resolve: (body: Loose) => void = () => {};
+  let reject: (error: Error) => void = () => {};
+  const promise = new Promise<Loose>((a, b) => {
+    resolve = a;
+    reject = b;
+  });
+  return { promise, resolve, reject };
+}
+
+const snapshot = (revision: number, extra: Loose = {}): Loose => ({
+  type: "snapshot",
+  revision,
+  serverNow: Date.now(),
+  players: [],
+  duels: [],
+  events: [],
+  ...extra,
+});
+
+const tick = (ms = 5) => new Promise((ok) => setTimeout(ok, ms));
+
+function setup(t: TestContext, opts: Loose = {}) {
+  Object.defineProperty(globalThis, "location", {
+    value: {
+      href: "https://test.example/overlay?channel=nesszerra",
+      search: "?channel=nesszerra",
+      protocol: "https:",
+      host: "test.example",
+    },
+    configurable: true,
+  });
+  const urls: Loose[] = [];
+  const pending: Loose[] = [];
+  const sockets: Loose[] = [];
+  const snapshots: Loose[] = [];
+  const fetchImpl = (url: string) => {
+    urls.push(url);
+    const d = deferred();
+    pending.push(d);
+    return d.promise.then((body) => ({ ok: true, status: 200, json: async () => body }));
+  };
+  // Called with new: a plain function, so the client's new WebSocketImpl(url) works.
+  function WebSocketImpl(this: Loose, url: string) {
+    this.url = url;
+    this.readyState = 0;
+    this.send = () => {};
+    this.close = () => {
+      this.readyState = 3;
+    };
+    sockets.push(this);
+  }
+  const client = createArenaClient({
+    channel: "nesszerra",
+    fetchImpl,
+    WebSocketImpl,
+    pingMs: 0,
+    watchdogMs: 0,
+    onSnapshot: (s: Loose) => snapshots.push(s),
+    ...opts,
+  });
+  t.after(() => client.disconnect());
+  return { client, urls, pending, sockets, snapshots };
+}
+
+function open(socket: Loose) {
+  socket.readyState = 1;
+  socket.onopen?.({});
+}
+
+test("load plus socket open gives exactly one /api/state fetch", async (t) => {
+  const { pending, sockets, urls } = setup(t);
+  await tick();
+  open(sockets[sockets.length - 1]);
+  await tick();
+  assert.equal(urls.length, 1);
+  assert.match(urls[0], /\/api\/state\/nesszerra$/);
+  pending[0].resolve(snapshot(1));
+  await tick();
+});
+
+test("socket never opens: one fetch and the snapshot reaches onSnapshot", async (t) => {
+  const { pending, urls, snapshots } = setup(t);
+  await tick();
+  assert.equal(urls.length, 1);
+  pending[0].resolve(snapshot(1));
+  await tick();
+  assert.equal(snapshots.length, 1);
+});
+
+test("close and reopen gives one more fetch", async (t) => {
+  const { pending, sockets, urls } = setup(t);
+  await tick();
+  pending[0].resolve(snapshot(1));
+  open(sockets[0]);
+  await tick();
+  sockets[0].onclose?.({});
+  await tick(800); // the first reconnect waits about 500 to 666 ms
+  assert.equal(sockets.length, 2, "a reconnect opened a second socket");
+  open(sockets[1]);
+  await tick();
+  assert.equal(urls.length, 2, "the reopened socket asked for the page again");
+});
+
+test("a failed first read is asked again, once, and the next read succeeds", async (t) => {
+  const { pending, sockets, urls, snapshots } = setup(t);
+  await tick();
+  pending[0].reject(new Error("network down"));
+  await tick();
+  open(sockets[0]);
+  await tick();
+  assert.equal(urls.length, 2);
+  pending[1].resolve(snapshot(1));
+  await tick();
+  assert.equal(urls.length, 2, "no third fetch");
+  assert.equal(snapshots.length, 1);
+});
+
+test("a first read that fails after the socket opened, with no frame yet, is asked again", async (t) => {
+  const { pending, sockets, urls, snapshots } = setup(t);
+  await tick();
+  open(sockets[0]);
+  await tick();
+  assert.equal(urls.length, 1);
+  pending[0].reject(new Error("network down"));
+  await tick();
+  assert.equal(urls.length, 2, "the failed read is asked again");
+  pending[1].resolve(snapshot(1));
+  await tick();
+  assert.equal(snapshots.length, 1);
+});
+
+test("a newer socket snapshot is not replaced by a slower older first read", async (t) => {
+  const { pending, sockets, snapshots } = setup(t);
+  await tick();
+  open(sockets[0]);
+  sockets[0].onmessage?.({ data: JSON.stringify(snapshot(9)) });
+  await tick();
+  pending[0].resolve(snapshot(1));
+  await tick();
+  const last = snapshots[snapshots.length - 1];
+  assert.equal(last?.revision, 9, "revision 9 must be the last snapshot delivered");
+  const after9 = snapshots.slice(snapshots.findIndex((s) => s.revision === 9) + 1);
+  assert.equal(after9.filter((s) => s.revision < 9).length, 0, "nothing older after revision 9");
+});
+
+test("first state given: no fetch, and respawnAt is shifted to the local clock", async (t) => {
+  const at = Date.now() - 5_000;
+  const serverNow = at + 20_000;
+  const first = {
+    state: {
+      type: "snapshot",
+      revision: 3,
+      serverNow,
+      players: [{ userId: "a", respawnAt: serverNow + 60_000 }],
+      duels: [],
+      events: [],
+    },
+    at,
+  };
+  const { urls, sockets, snapshots } = setup(t, { first });
+  await tick();
+  open(sockets[0]);
+  await tick();
+  assert.equal(urls.length, 0, "no fetch when a first state is supplied");
+  assert.equal(snapshots.length, 1);
+  const respawn = snapshots[0].players[0].respawnAt;
+  assert.ok(Math.abs(respawn - (at + 60_000)) < 1000, "respawnAt was " + respawn);
+});
+
+test("unreadable first.state makes the client fetch once the socket opens", async (t) => {
+  const first = { state: "not json {", at: Date.now() };
+  const { pending, sockets, urls } = setup(t, { first });
+  await tick();
+  open(sockets[0]);
+  await tick();
+  assert.equal(urls.length, 1);
+  pending[0].resolve(snapshot(1));
+  await tick();
+});

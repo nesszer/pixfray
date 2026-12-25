@@ -317,6 +317,11 @@ try {
   });
   await page.waitForFunction(() => window.__arenaDebug?.().revision === 3);
   const live = await debugOf(page);
+  assert.equal(
+    apiReads.filter((r) => r.path.startsWith("/api/state/")).length,
+    1,
+    "a fresh overlay load reads the state once",
+  );
   assert.equal(live.announce, "top", "the channel setting in the snapshot turns the banner on without a new link");
   assert.equal(live.build, "build-1");
   assert.equal(live.cap, 8, "the lower of ?cap=8 in the link and the channel limit (15) applies");

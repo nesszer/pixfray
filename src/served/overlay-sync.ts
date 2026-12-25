@@ -2,6 +2,7 @@
 import { connectChat } from "./chat.ts";
 import type { ChatMessage, ModerationEvent } from "./chat.ts";
 import { createArenaClient } from "./arena-client.ts";
+import type { FirstState } from "./arena-client.ts";
 import { CHAT_BOTS } from "./chat-bots.ts";
 import {
   clipName,
@@ -379,12 +380,13 @@ function onModeration(event: ModerationEvent) {
 }
 
 // Starts the arena feed (or the local demo duel) and this overlay's own chat connection.
-export function connect() {
+export function connect(first?: FirstState) {
   const demoTimer = arenaDemo ? setupDemoArena() : undefined;
   const client =
     arenaEnabled && !arenaDemo
       ? createArenaClient({
           channel,
+          first,
           role: preview ? "" : "overlay",
           onSnapshot: acceptArenaSnapshot,
           onEvent: queueArenaEvent,
