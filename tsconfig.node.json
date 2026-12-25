@@ -51,6 +51,7 @@
     "tests/staging-check.test.ts",
     "tests/staging-overlay.ts",
     "tests/shaders.ts",
-    "tests/shaders-page.ts"
+    "tests/shaders-page.ts",
+    "tests/encode-failures.ts"
   ]
 }
