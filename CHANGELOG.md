@@ -15,6 +15,12 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.34.3 - 2026-12-25
+
+Second step to keep the internal secret out of Workers Logs: new log entries hide its value.
+
+- `server/internal-key.ts`: the Worker and the daily backup send the secret as `X-Mini-Internal-Secret`. Rooms and AuthStore have taken that name since 0.34.2 and still take `X-Mini-Internal`. Don't roll back past 0.34.2 from here.
+
 ## 0.34.2 - 2026-12-25
 
 The unit tests run about 45% faster on the cloud box (10.7 s to 5.8 s), with the same 882 tests.
