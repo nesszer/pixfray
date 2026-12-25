@@ -69,3 +69,20 @@ test("the leaderboard keeps the old order: elo, then wins, then name ignoring ca
     expected,
   );
 });
+
+test("a refused index build is logged, the room still starts, and the next start builds it", (t) => {
+  const errors = t.mock.method(console, "error", () => {});
+  const sql: FakeSql = fakeSql();
+  const exec = sql.exec;
+  sql.exec = (query, ...params) => {
+    if (query.includes("profiles_rank")) throw new Error("rows written limit");
+    return exec(query, ...params);
+  };
+  const built = () => exec("SELECT 1 FROM sqlite_master WHERE name = 'profiles_rank'").toArray().length;
+  assert.deepEqual(leaderboard(new ChannelRoom(fakeCtx({ sql }), asEnv({})), CHANNEL), []);
+  assert.equal(built(), 0);
+  assert.match(String(errors.mock.calls[0]?.arguments[0]), /leaderboard index not built.*rows written limit/);
+  sql.exec = exec;
+  new ChannelRoom(fakeCtx({ sql }), asEnv({}));
+  assert.equal(built(), 1);
+});
