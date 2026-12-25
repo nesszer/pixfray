@@ -3349,7 +3349,7 @@ try {
       }),
     );
     await page.click("#practice-copy");
-    await practiceShows(page, "Copied !fight @.");
+    await practiceShows(page, "PixFray: Copied. Add a name in chat and press Send.");
     await page.evaluate(() =>
       Object.defineProperty(navigator, "clipboard", {
         configurable: true,
@@ -3357,7 +3357,7 @@ try {
       }),
     );
     await page.click("#practice-copy");
-    await practiceShows(page, "Couldn't copy. Type !fight @name in chat.");
+    await practiceShows(page, "PixFray: Couldn't copy. Type !fight @name in chat.");
     assert.deepEqual(
       await page.evaluate("window.__opened"),
       [

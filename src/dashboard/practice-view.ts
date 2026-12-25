@@ -195,8 +195,8 @@ function send(text: string) {
 function copyCommand() {
   // The chat window opens from the same click, so browsers allow it.
   void navigator.clipboard.writeText("!fight @").then(
-    () => panel.bot("Copied. Add a name in chat and press Send."),
-    () => panel.bot("Couldn't copy. Type !fight @name in chat."),
+    () => panel.add({ who: "", text: "PixFray: Copied. Add a name in chat and press Send." }),
+    () => panel.add({ who: "", text: "PixFray: Couldn't copy. Type !fight @name in chat." }),
   );
   window.open("https://www.twitch.tv/popout/" + CHANNEL + "/chat", "_blank", "noopener");
 }
