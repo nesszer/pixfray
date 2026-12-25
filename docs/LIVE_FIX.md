@@ -154,7 +154,8 @@ MINI_BASE_URL=https://staging.pixfray.xyz bun run test:prod   # rehearse on stag
 - Read-only by construction: every request goes through `readOnlyGet` (scripts/lib/prod-check.ts), which sends
   only GET or HEAD, no cookie and no credentials header, follows redirects itself, and refuses another origin and
   `/api/devtools`, `/api/admin`, `/api/dev`, `/api/state`, `/api/live` and `/auth/` before any request is made. It
-  reads no token or key file, never opens the live socket and never touches chat. `tests/prod-check.test.ts` covers
+  reads no token or key file, never opens the live socket and never touches chat. When the edge rate limit
+  (docs/CONTRACTS.md §2) answers, it waits as told and asks again, at most twice, so runs back to back don't fail on it. `tests/prod-check.test.ts` covers
   the refusals and fails if the script's source names `DEV_TOOLS_TOKEN`, a secrets file, `Authorization` or a write
   method.
 - `--version-id` sends `Cloudflare-Workers-Version-Overrides: <worker>="<uuid>"` on every request (the Worker from
@@ -234,7 +235,8 @@ record. Page and overlay errors in the browser are not sent.
 
 The owner page's **Room log** filters by source (errors, commands, warnings, alarms, duels, chat delivery), and
 **Room counters by day** shows each channel's daily counts, up to 10 seconds behind. Every log line also goes to
-Workers Logs for 3 days, with more detail than the room keeps. With the `ANALYTICS` binding (every deployed Worker)
+Workers Logs for 7 days (`scripts/logs.ts` reads back at most 3), with more detail than the room keeps. With the
+`ANALYTICS` binding (every deployed Worker)
 alarms, duels and chat delivery keep only their first 50 rows a UTC day in the Room log; the rest are in Workers Logs
 and Analytics Engine (docs/SELF_HOSTING.md has the SQL query), without their context JSON. Errors, commands and
 warnings are kept as before and never reach Analytics Engine. Read
@@ -342,7 +344,7 @@ rules apply to them. `check` has no environment, so its checks run before anyone
 - `AUTH_SECRET`, `INTERNAL_SECRET` and the Twitch secrets must already be set on each Worker.
   `scripts/release.ts` checks that the uploaded version has `AUTH_SECRET` and `INTERNAL_SECRET`,
   and refuses to move traffic if either is missing.
-- `.github/workflows/ci.yml` runs in one job only when started by hand (metered minutes; the deploy workflow's
+- CircleCI (`.circleci/config.yml`) checks each pull request in one job (the deploy workflow's
   own check job runs before every upload): `bun run check`, `bunx cf build` without credentials, `bun run audit` and a gitleaks scan of
   the whole history.
 
