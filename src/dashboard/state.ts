@@ -12,7 +12,7 @@ import {
 } from "../ui.ts";
 import { upgradeRules, effectiveStats, STATS } from "../../server/upgrades.ts";
 import type { Fighter3D, Look } from "../fighter3d.ts";
-import type { voxThumb as voxThumbFn, voxAll as voxAllFn } from "../voxthumb.ts";
+import type { voxThumb as voxThumbFn } from "../voxthumb.ts";
 import type { Stats } from "../../server/upgrades.ts";
 import type { CosmeticKind } from "../../server/cosmetics.ts";
 import type { Build, LeaderRow, Owned, Profile, Session, Shop, ShopPet, StateConfig as Config } from "../parse.ts";
@@ -139,7 +139,6 @@ onLooksReady($<HTMLCanvasElement>("#preview3d"), () => render3d());
 // Tiles get voxel thumbnails (src/voxthumb.ts); until it loads, or without WebGL, they show flat sprites.
 const voxJobs = new Map<HTMLCanvasElement, () => Look | null>();
 let voxThumb: typeof voxThumbFn | null = null;
-export let voxAll: typeof voxAllFn | null = null;
 export function vox(canvas: HTMLCanvasElement, make: () => Look | null) {
   if (voxJobs.size > 400) for (const c of voxJobs.keys()) if (!c.isConnected) voxJobs.delete(c);
   voxJobs.set(canvas, make);
@@ -152,7 +151,6 @@ if (!navigator.connection?.saveData) {
   import("../voxthumb.ts")
     .then((m) => {
       voxThumb = m.voxThumb;
-      voxAll = m.voxAll;
       redraw();
     })
     .catch(() => {});

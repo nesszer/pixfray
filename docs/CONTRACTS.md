@@ -564,7 +564,8 @@ plays an effect (flash, shake, fade) over `idle`. Static characters live in
 Character picker and Ranks tiles (`thumb()` in `src/dashboard/state.ts`) request a character sheet only when the
 tile is near the screen (`addSprite` with `lazy`, one shared IntersectionObserver with a 200px margin). The first 12
 picker tiles load at once; a picked character past them shows too, so a collapsed picker fetches 12 or 13 sheets, not 194. The `/play/`
-channel rows also load at once (`lazy: false`). "Show all" loads the rest: `voxAll()` draws a 3D thumbnail for every shown tile.
+channel rows also load at once (`lazy: false`). After "Show all", each remaining tile loads its
+sheet and draws its 3D thumbnail (`src/voxthumb.ts`) as it scrolls near the screen.
 
 Custom characters:
 - Ids match `^c-[a-z0-9-]{1,40}$`. `url` is `/api/assets/<channel>/<id>`.
