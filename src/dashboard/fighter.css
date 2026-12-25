@@ -278,3 +278,11 @@
   font-weight: 400;
   color: var(--text-2);
 }
+
+/* after a fresh save the form row is the one gold next step, at every width; any change of look brings Send back */
+.fight-chat .chat-form.after-save > :not(#next-duel) {
+  display: none;
+}
+.fight-chat .chat-form.after-save #next-duel {
+  grid-column: 1 / -1;
+}

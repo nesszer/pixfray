@@ -28,7 +28,9 @@ import { renderCharacters } from "./fighter.ts";
 import { loadLeaderboard } from "./ranks.ts";
 import { renderAll, applyProfile } from "../dashboard.ts";
 
-const saveSignin = $<HTMLAnchorElement>("#save-signin");
+const saveSignin = $<HTMLAnchorElement>("#save-signin"),
+  chatForm = $<HTMLFormElement>("#chat-form"),
+  nextDuel = $<HTMLButtonElement>("#next-duel");
 export function renderSave() {
   saveBtn.disabled = Boolean(state.off);
   const locked = lockedWorn();
@@ -71,6 +73,9 @@ export function renderSave() {
   const next = $("#next-step"),
     show = Boolean(signedIn() && state.profile && !state.off && !dirty() && !locked.length && fresh());
   next.hidden = !show;
+  // a fresh save swaps the form row for the gold next step; any change of look brings Send back
+  chatForm.classList.toggle("after-save", show);
+  nextDuel.hidden = !show;
   // the next-step line takes the greeting's place
   // a saved fighter has no use for "Pick a fighter" above its status line
   $("#chat-greet").hidden = show || Boolean(signedIn() && state.profile);

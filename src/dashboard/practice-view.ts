@@ -34,6 +34,7 @@ const input = $<HTMLInputElement>("#practice-input");
 const sendBtn = $<HTMLButtonElement>("#practice-send");
 const copyBtn = $<HTMLButtonElement>("#practice-copy");
 const againBtn = $<HTMLButtonElement>("#practice-again");
+const nextBtn = $<HTMLButtonElement>("#next-duel");
 
 type Side = { who: "kai" | "rin"; em: HTMLElement; span: HTMLElement; fill: HTMLElement; hp: number; hitText: string };
 // The plate markup is fixed in index.html (same parts as the home page), so each part is there.
@@ -201,6 +202,7 @@ function copyCommand() {
 }
 
 tryBtn.addEventListener("click", enter);
+nextBtn.addEventListener("click", enter);
 backBtn.addEventListener("click", leave);
 sendBtn.addEventListener("click", () => send(input.value));
 input.addEventListener("keydown", (event) => {
