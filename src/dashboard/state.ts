@@ -121,8 +121,11 @@ if (CHANNEL_PICKED && !navigator.connection?.saveData) {
     })
     .catch(() => {});
 }
+// The loadout the stage should show; a picture that arrives late redraws this one, not the picked look.
+let wanted: Loadout = state.d;
 export function render3d(d: Loadout = state.d) {
   if (!fighter3d || !d) return;
+  wanted = d;
   const entry = entryOf(d.avatar),
     pet = petById(d.pet);
   const look = composeLook(entry, { hat: d.hat, pet, looks: looks(d) });
@@ -132,11 +135,12 @@ export function render3d(d: Loadout = state.d) {
     const i = pickable().indexOf(entry!);
     $("#readout-name").textContent = entry!.label || entry!.id; // entry!: as above
     $("#readout-sub").textContent = i >= 0 ? "Character " + (i + 1) + " of " + pickable().length : "";
-  } else if (entry) whenImage(entry.url, () => render3d());
-  if (pet?.url) whenImage(pet.url, () => render3d());
+  } else if (entry) whenImage(entry.url, () => render3d(wanted));
+  if (pet?.url) whenImage(pet.url, () => render3d(wanted));
 }
-onLooksReady($<HTMLCanvasElement>("#preview3d"), () => render3d());
-// Tiles get voxel thumbnails (src/voxthumb.ts); until it loads, or without WebGL, they show flat sprites.
+onLooksReady($<HTMLCanvasElement>("#preview3d"), () => render3d(wanted || state.d));
+// Uploaded characters' tiles get voxel thumbnails (src/voxthumb.ts); until it loads, or without WebGL, they show flat
+// sprites. Built-in characters use ready pictures instead, see thumb().
 const voxJobs = new Map<HTMLCanvasElement, () => Look | null>();
 let voxThumb: typeof voxThumbFn | null = null;
 export function vox(canvas: HTMLCanvasElement, make: () => Look | null) {
@@ -156,16 +160,44 @@ if (!navigator.connection?.saveData) {
     .catch(() => {});
 }
 export const voxCanvas = () => h("canvas", { class: "vox", width: 128, height: 128, "aria-hidden": "true" });
-// A character's picture: its voxels over the flat sprite, loaded near the screen unless opts say lazy: false.
-// `open` marks the open spot on the picker.
-export function thumb(entry: CatalogEntry | null, size: number, opts: SpriteOpts = { active: () => false }, open = "") {
+// The vox canvas and the flat sprite canvas for a live picture.
+function liveCanvases(entry: CatalogEntry | null, size: number, opts: SpriteOpts, open: string): HTMLCanvasElement[] {
   const canvas = h("canvas", { class: "sprite" + open, width: size, height: size, "aria-hidden": "true" }),
     v = voxCanvas();
   if (entry) {
     addSprite(canvas, entry, { lazy: true, ...opts });
     vox(v, () => composeLook(entry));
   }
-  return h("span", { class: "thumb" + open }, v, canvas);
+  return [v, canvas];
+}
+// A character's picture: its voxels over the flat sprite, loaded near the screen unless opts say lazy: false.
+// `open` marks the open spot on the picker. If a ready picture fails to load, the live canvases take its place.
+// Built-in characters (url /assets/<id>.png) have a ready picture, scripts/build-thumbs.ts writes it to
+// /assets/thumb/<id>.webp, so a tile loads one image and draws nothing. Owner and uploaded characters keep the live draw.
+export function thumb(entry: CatalogEntry | null, size: number, opts: SpriteOpts = { active: () => false }, open = "") {
+  if (entry && entry.url === `/assets/${entry.id}.png`) {
+    const img = h("img", {
+      class: "vox",
+      width: 128,
+      height: 128,
+      alt: "",
+      "aria-hidden": "true",
+      loading: opts.lazy === false ? "eager" : "lazy",
+      decoding: "async",
+    });
+    const span = h("span", { class: "thumb has-vox" + open }, img);
+    img.addEventListener(
+      "error",
+      () => {
+        span.classList.remove("has-vox");
+        span.replaceChildren(...liveCanvases(entry, size, opts, open));
+      },
+      { once: true },
+    );
+    img.src = `/assets/thumb/${entry.id}.webp`;
+    return span;
+  }
+  return h("span", { class: "thumb" + open }, ...liveCanvases(entry, size, opts, open));
 }
 // Hovering a tile tries it on the 3D fighter for a moment; leaving puts the picked look back.
 let peekTimer = 0;

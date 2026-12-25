@@ -34,6 +34,7 @@
     "test:twitch-loop": "cf build --mode test && node tests/twitch-loop.ts",
     "seed:local": "node tests/seed-local.ts",
     "build:characters": "node scripts/build-characters.ts",
+    "build:thumbs": "node scripts/build-thumbs.ts",
     "test:all": "node scripts/test-all.ts",
     "test:staging": "node tests/staging-check.ts",
     "test:staging:overlay": "node tests/staging-overlay.ts",
