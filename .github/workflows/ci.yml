@@ -29,6 +29,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Runner facts
+        run: echo "node=$(node -v 2>/dev/null) cpus=$(nproc) arch=$(uname -m)"
       # Node runs the .ts scripts with no flags; pinned to the version they are checked on.
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
