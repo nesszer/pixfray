@@ -163,7 +163,7 @@ export function thumb(entry: CatalogEntry | null, size: number, opts: SpriteOpts
   const canvas = h("canvas", { class: "sprite" + open, width: size, height: size, "aria-hidden": "true" }),
     v = voxCanvas();
   if (entry) {
-    addSprite(canvas, entry, opts);
+    addSprite(canvas, entry, { ...opts, lazy: true });
     vox(v, () => composeLook(entry));
   }
   return h("span", { class: "thumb" + open }, v, canvas);
