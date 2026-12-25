@@ -1,42 +1,68 @@
-/* The practice duel on the fighter page (src/dashboard/practice-view.ts). Tokens only. */
+/* The practice duel on the fighter page (src/dashboard/practice-view.ts). The stage sits over the fight stage:
+   the 3D view keeps the whole pair above the two plates, nothing is dimmed. Tokens only. */
 .practice-stage {
   box-sizing: border-box;
+  position: relative;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-2);
-  padding: var(--space-3);
-  background: var(--panel);
-  border-top: 1px solid var(--border-strong);
-}
-.practice-stage[hidden] {
-  display: none;
+  grid-template-columns: repeat(2, minmax(0, 220px));
+  justify-content: center;
+  align-content: end;
+  gap: var(--space-3);
+  padding: 0 var(--space-4) var(--space-3);
+  pointer-events: none;
 }
 .fight-stage.practicing {
   position: relative;
 }
 .fight-stage.practicing.has-3d .practice-stage {
   position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
+  inset: 0;
 }
 .fight-stage.practicing:not(.has-3d) > :not(.practice-stage) {
   display: none;
 }
+.fight-stage.practicing .readout,
+.fight-stage.practicing .showcase-tag {
+  display: none;
+}
+.fight:has(#showcase.practicing) #win-link {
+  display: none;
+}
+#showcase.practicing ~ .fight-rail,
+#showcase.practicing ~ .see-all {
+  display: none;
+}
+/* The canvas stops above the plate row, so the whole pair stays in view (the phone's sticky size is in fighter.css). */
+.fight-stage.practicing #preview3d,
+html.compact .fight-stage.practicing #preview3d {
+  height: calc(100% - 76px);
+}
 .practice-stage .hp-plate {
   position: relative;
+  pointer-events: none;
+  white-space: nowrap;
 }
 .practice-roll {
-  grid-column: 1 / -1;
+  position: absolute;
+  top: var(--space-4);
+  left: var(--space-4);
+  max-width: calc(100% - 200px);
+  box-sizing: border-box;
   margin: 0;
+  padding: 4px var(--space-3);
   color: var(--text);
   font-size: var(--text-md);
-  text-align: center;
+  line-height: 24px;
+  background: rgb(13 9 6 / 0.8);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
 }
-.practice-stage .btn {
-  grid-column: 1 / -1;
-  width: 100%;
+.practice-back {
+  position: absolute;
+  top: var(--space-4);
+  right: var(--space-4);
   min-height: 44px;
+  pointer-events: auto;
 }
 .practice-form {
   box-sizing: border-box;
@@ -44,6 +70,10 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: var(--space-2);
+}
+.practice-form.won #practice-input,
+.practice-form.won #practice-send {
+  display: none;
 }
 .practice-input {
   box-sizing: border-box;
@@ -64,7 +94,8 @@
   padding: 0 var(--space-4);
   white-space: nowrap;
 }
-.practice-form .btn-primary {
+.practice-form #practice-copy,
+.practice-form #practice-again {
   grid-column: 1 / -1;
   width: 100%;
 }

@@ -235,6 +235,9 @@
     z-index: 3;
     height: 150px;
   }
+  html.compact .fight-stage.practicing {
+    height: 320px;
+  }
   html.compact .fight-rail,
   html.compact .see-all {
     display: none;

@@ -3,6 +3,7 @@
 import { $, CHANNEL, composeLook } from "../ui.ts";
 import { state, pickable, setRival3d, duel3d } from "./state.ts";
 import { chatPanel } from "../chat-panel.ts";
+import { tuckChat } from "./save.ts";
 import { START_HP, duelAt, duelLines, type DuelFrame } from "../intro/duel.ts";
 import {
   PRACTICE_COMMAND,
@@ -15,7 +16,7 @@ import {
 
 const BOT = "trainingbot";
 const WIN = "You win. Practice moves no Elo.";
-const lines = duelLines({ kai: "Your fighter", rin: BOT, winner: WIN });
+const lines = duelLines({ kai: "you", rin: BOT, winner: WIN });
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const now = () => performance.now() / 1000; // seconds, as practice.ts expects
 
@@ -32,6 +33,7 @@ const practiceForm = $<HTMLDivElement>("#practice-form");
 const input = $<HTMLInputElement>("#practice-input");
 const sendBtn = $<HTMLButtonElement>("#practice-send");
 const copyBtn = $<HTMLButtonElement>("#practice-copy");
+const againBtn = $<HTMLButtonElement>("#practice-again");
 
 type Side = { who: "kai" | "rin"; em: HTMLElement; span: HTMLElement; fill: HTMLElement; hp: number; hitText: string };
 // The plate markup is fixed in index.html (same parts as the home page), so each part is there.
@@ -80,7 +82,7 @@ function paint(at: number) {
   const t = practiceClock(practice, at);
   if (t === null) {
     sides.forEach((side) => paintSide(side, START_HP, null));
-    paintRoll(practice.phase === "accept" ? "Waiting for " + BOT : "Waiting for !fight");
+    paintRoll(practice.phase === "accept" ? "Waiting for " + BOT : "Type the command below.");
     return;
   }
   const frame = duelAt(t, lines);
@@ -101,7 +103,9 @@ function advance(at: number) {
     }
     if (next.phase === "won") {
       panel.add({ who: "", text: WIN });
+      practiceForm.classList.add("won");
       copyBtn.hidden = false;
+      againBtn.hidden = false;
     }
   }
 }
@@ -119,17 +123,19 @@ function enter() {
   savedTitle = [...heroTitle.childNodes];
   heroTitle.textContent = "Try one duel here.";
   log.replaceChildren();
-  panel.add({ who: BOT, text: "Ready when you are.", tone: "bot" });
+  panel.add({ who: BOT, text: "Challenge me.", tone: "bot" });
   chatForm.hidden = true;
   practiceForm.hidden = false;
   tryBtn.hidden = true;
   copyBtn.hidden = true;
+  againBtn.hidden = true;
   input.value = PRACTICE_COMMAND;
   const rival = pickable().find((entry) => entry.id !== state.d.avatar) ?? null;
   setRival3d(composeLook(rival)); // built before the command, so the fight does not stall on it
   showcase.hidden = false;
   showcase.classList.add("practicing");
   stage.hidden = false;
+  tuckChat();
   paint(now());
   input.focus();
 }
@@ -149,10 +155,27 @@ function leave() {
   tryBtn.hidden = false;
   stage.hidden = true;
   copyBtn.hidden = true;
+  againBtn.hidden = true;
+  practiceForm.classList.remove("won");
   showcase.classList.remove("practicing");
+  tuckChat();
   showcase.hidden = !showcase.classList.contains("has-3d");
   rollShown = "";
   tryBtn.focus();
+}
+
+// Fight again: the same rival and log stay; the practice clock starts over from the idle state.
+function fightAgain() {
+  practice = practiceStep(practice, { kind: "leave" });
+  practice = practiceStep(practice, { kind: "enter" });
+  practiceForm.classList.remove("won");
+  copyBtn.hidden = true;
+  againBtn.hidden = true;
+  input.value = PRACTICE_COMMAND;
+  duel3d(null);
+  panel.add({ who: BOT, text: "Challenge me.", tone: "bot" });
+  paint(now());
+  input.focus();
 }
 
 function send(text: string) {
@@ -171,13 +194,8 @@ function send(text: string) {
 function copyCommand() {
   // The chat window opens from the same click, so browsers allow it.
   void navigator.clipboard.writeText("!fight @").then(
-    () =>
-      panel.add({
-        who: "",
-        text: "Copied !fight @. Paste it in chat, add a name, and press Send.",
-        tone: "bot",
-      }),
-    () => panel.add({ who: "", text: "Couldn't copy. Type !fight @name in chat.", tone: "bot" }),
+    () => panel.bot("Copied. Add a name in chat and press Send."),
+    () => panel.bot("Couldn't copy. Type !fight @name in chat."),
   );
   window.open("https://www.twitch.tv/popout/" + CHANNEL + "/chat", "_blank", "noopener");
 }
@@ -191,3 +209,4 @@ input.addEventListener("keydown", (event) => {
   send(input.value);
 });
 copyBtn.addEventListener("click", copyCommand);
+againBtn.addEventListener("click", fightAgain);

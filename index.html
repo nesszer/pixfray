@@ -50,10 +50,10 @@
         <div class="readout" aria-hidden="true"><b id="readout-name"></b><span id="readout-sub"></span></div>
         <figcaption class="showcase-tag"><span class="plate" id="showcase-plate"></span><span class="hint-turn">Drag to turn</span></figcaption>
         <div class="practice-stage" id="practice-stage" hidden>
-          <div class="hp-plate" id="practice-hp-kai"><em hidden></em><b>Your fighter</b><span>100 / 100</span><div><i></i></div></div>
+          <div class="hp-plate" id="practice-hp-kai"><em hidden></em><b>you</b><span>100 / 100</span><div><i></i></div></div>
           <div class="hp-plate" id="practice-hp-rin"><em hidden></em><b>trainingbot</b><span>100 / 100</span><div><i></i></div></div>
-          <p class="practice-roll" id="practice-roll" role="status">Waiting for !fight</p>
-          <button class="btn btn-small" id="practice-back" type="button">Back to my fighter</button>
+          <p class="practice-roll" id="practice-roll" role="status">Type the command below.</p>
+          <button class="btn btn-small practice-back" id="practice-back" type="button">Back to my fighter</button>
         </div>
       </figure>
       <div class="fight-rail" id="rail" role="group" aria-label="Pick a character">
@@ -280,8 +280,9 @@
         </form>
         <div class="practice-form" id="practice-form" hidden>
           <input class="practice-input" id="practice-input" aria-label="Practice command" value="!fight @trainingbot" maxlength="120" autocomplete="off">
-          <button class="btn" id="practice-send" type="button">Send</button>
+          <button class="btn btn-primary" id="practice-send" type="button">Send</button>
           <button class="btn btn-primary" id="practice-copy" type="button" hidden>Copy !fight and open chat</button>
+          <button class="btn" id="practice-again" type="button" hidden>Fight again</button>
         </div>
   </aside>
 </div>

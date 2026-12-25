@@ -322,7 +322,8 @@ export function createFighter3D(canvas: HTMLCanvasElement, { zoom = 1 }: { zoom?
     }
     if (rival) {
       const step = swing?.by === "rin" ? lunge : 0,
-        built = range(at, -0.5, 0.6) * (1 - range(at, 6.05, DUEL_END)); // gone when the winner is called
+        // stands apart and facing the viewer's fighter before the command; gathers in at the duel's start; gone when the winner is called
+        built = at < 0 ? 1 : range(at, -0.5, 0.6) * (1 - range(at, 6.05, DUEL_END));
       rival.group.visible = built > 0;
       rival.group.position.set(DUEL_X - step + shake, 0, 0.15);
       rival.group.rotation.z = 0.05 * built - shake * 0.8 + step * 0.25;

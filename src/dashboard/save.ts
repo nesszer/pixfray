@@ -320,6 +320,7 @@ export function showOff(off: string) {
 
 // Phones: the chat panel is fixed to the bottom. Past 40 px of scroll it folds to the status line and the form.
 // It steps aside on Ranks and Rules unless there is something to save or say, and at the footer so the page's last links aren't under it.
+// While a practice duel runs the command line must stay up, so it never folds or steps aside then (src/dashboard/practice-view.ts).
 export const phoneQuery = matchMedia("(max-width: 900px)");
 export function tuckChat() {
   const root = document.documentElement,
@@ -327,7 +328,7 @@ export function tuckChat() {
     quiet = !status.textContent && !dirty(),
     foot = $<HTMLElement | null>(".site-foot"),
     atFoot = !!foot && foot.getBoundingClientRect().top < innerHeight,
-    phone = phoneQuery.matches;
+    phone = phoneQuery.matches && !$("#showcase.practicing");
   chat.classList.toggle("folded", phone && scrollY >= 40);
   chat.classList.toggle(
     "away",
