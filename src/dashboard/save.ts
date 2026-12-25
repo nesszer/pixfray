@@ -266,6 +266,7 @@ form.addEventListener("submit", async (event) => {
   const locked = lockedWorn();
   if (locked.length)
     return setStatus(status, "Not saved: buy " + wornList(locked) + " first, or pick something you own.", "error");
+  const fromChat = chatForm.contains(document.activeElement);
   saving = true;
   saveBtn.disabled = true;
   setStatus(status, "Saving…");
@@ -295,7 +296,11 @@ form.addEventListener("submit", async (event) => {
   state.profile = { owned: state.owned, ...r.data.profile };
   applyProfile(state.profile);
   state.drafts = drafts; // unsaved edits in the other builds stay
+  const at = document.activeElement,
+    stayed = fromChat && (at === document.body || chatForm.contains(at));
   renderAll();
+  // the after-save row hides the line and Send, so the keyboard moves on to the gold button
+  if (stayed && !nextDuel.hidden) nextDuel.focus({ preventScroll: true });
   loadLeaderboard();
 });
 

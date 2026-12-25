@@ -1238,6 +1238,11 @@ try {
       // 2c: a fresh save with no record swaps the form row for the gold next step; a change of look brings Send back
       await visibleIs(page, "#next-duel", true, "Next: try one duel shows after a fresh save at " + s.name);
       await textIs(page, "#next-duel", "Next: try one duel", "the gold next step reads Next: try one duel");
+      assert.equal(
+        await page.evaluate(() => document.activeElement?.id),
+        "next-duel",
+        "after a save the keyboard is on the next step at " + s.name,
+      );
       await visibleIs(page, "#save", false, "the save button leaves the form row once the next step shows");
       await page.click("label[for=char-soldier]");
       await visibleIs(page, "#next-duel", false, "a change of look hides the next step");
