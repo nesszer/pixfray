@@ -132,7 +132,7 @@ Each of these came back in a review round. Check for them by name.
 
 ## 10. Verify before handing over
 
-1. `bun run test:ui` passes (page structure, overflow at both widths, one sign-in button, tab behavior).
+1. `bun run test:ui:box` passes (page structure, overflow at both widths, one sign-in button, tab behavior). Overlay changes: `bun run test:all:box` too.
 2. Look at every changed page at 1280 and 390 px in headed Chrome, signed in and signed out. Check the reader's
    job is obvious in the first screen, nothing overflows or is clipped, and the empty states read as sentences.
 3. Fix problems with these rules and tokens, not by hand-tuning one page.

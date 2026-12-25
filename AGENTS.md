@@ -16,7 +16,7 @@ this code change faster than training data. Explore the code first, then read th
 | Before every commit | `bun run check:box` (format, lint, types, unit tests on a cloud box, else here; `bun run check` is always here). Commit hook: gitleaks, `check:fast`; push hook: unit tests |
 | Unit tests | `bun run test:unit` |
 | Smoke test | `bun run test` (needs dev server) |
-| Everything | `bun run test:all:box` (boxes, not `ui`); `test:all` here |
+| Everything | `bun run test:all:box`, `test:ui:box`; `test:all` here |
 | Staging check | `bun run test:staging` (no browser, fake chat only) |
 | Production check | `bun run test:prod` (read-only) |
 | Deploy to staging | `bun run deploy:test` (guarded, keeps secrets) |

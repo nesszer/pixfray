@@ -37,6 +37,7 @@
     "build:thumbs": "node scripts/build-thumbs.ts",
     "test:all": "node scripts/test-all.ts",
     "test:all:box": "node scripts/test-box.ts",
+    "test:ui:box": "node scripts/ui-box.ts",
     "test:staging": "node tests/staging-check.ts",
     "test:staging:overlay": "node tests/staging-overlay.ts",
     "test:prod": "node tests/prod-check.ts",
