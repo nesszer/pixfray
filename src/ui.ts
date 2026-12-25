@@ -19,14 +19,14 @@ export const CHANNEL = CHANNEL_PICKED ? asked : site.defaultChannel;
 // A same-site link that keeps the current channel. Links always name it, since the viewer page without one is the /play/ picker.
 export const withChannel = (path: string) => path + (path.includes("?") ? "&" : "?") + "channel=" + CHANNEL;
 // This page's address without the one-time flags sign-in adds: where signing in or out comes back to.
-export function here() {
+function here() {
   const u = new URL(location.href);
   for (const k of ["signed_in", "mods", "bot"]) u.searchParams.delete(k);
   return u.pathname + u.search + u.hash;
 }
 // Twitch sign-in that comes back to this page, its channel and its tab.
-export const loginHref = (next: string = here()) =>
-  "/auth/login?" + new URLSearchParams({ ...(CHANNEL_PICKED ? { channel: CHANNEL } : {}), next });
+export const loginHref = () =>
+  "/auth/login?" + new URLSearchParams({ ...(CHANNEL_PICKED ? { channel: CHANNEL } : {}), next: here() });
 // Sign-in links (data-login) take the tab that is open when they're clicked, not the one open when they were drawn.
 document.addEventListener(
   "click",
@@ -64,11 +64,11 @@ export { api, errorText };
 // Returns the element type of the tag, so callers can set its own properties (input.value, img.src).
 export function h<K extends keyof HTMLElementTagNameMap>(
   tag: K,
-  attrs: Record<string, unknown> | null = {},
+  attrs: Record<string, unknown> = {},
   ...children: unknown[]
 ): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
-  for (const [key, value] of Object.entries(attrs || {})) {
+  for (const [key, value] of Object.entries(attrs)) {
     if (value === undefined || value === null || value === false) continue;
     if (key === "class") node.className = value as string; // callers pass the class list as a string
     else if (key === "style" && typeof value === "object")
@@ -93,11 +93,11 @@ export function setStatus(node: Element, message: string | null | undefined, kin
 // Calls fn with the element itself on each event, so handlers need no currentTarget cast.
 export function on<T extends HTMLElement = HTMLButtonElement>(
   selector: string,
-  fn: (el: T, e: Event) => unknown,
+  fn: (el: T) => unknown,
   type = "click",
 ) {
   const el = $<T>(selector);
-  el.addEventListener(type, (e) => fn(el, e));
+  el.addEventListener(type, () => fn(el));
 }
 // The tab that arrow keys, Home and End move to from tabs[i], wrapping around; undefined for any other key.
 export function tabKey<T>(tabs: T[], i: number, key: string) {
@@ -228,9 +228,7 @@ type Sprite = {
   anim: string;
   active: () => boolean;
   hat: string;
-  pet: Pet | null;
   looks: Looks;
-  looksKey: string;
   drawn: string;
 };
 const images = new Map<string, HTMLImageElement>();
@@ -329,11 +327,7 @@ function drawPet(ctx: CanvasRenderingContext2D, pet: Pet, color: string | undefi
 // With a hat or an accessory, the figure is shrunk a little so it stays inside the canvas.
 const room = (hat: string, looks: Looks) => ((hat && hats) || (looks.accessory && cosmetics) ? 0.8 : 1);
 // A still pet on its own canvas (the dashboard's pet list).
-export function addPet(
-  canvas: HTMLCanvasElement,
-  pet: Pet | null | undefined,
-  { color = "" }: { color?: string } = {},
-) {
+export function addPet(canvas: HTMLCanvasElement, pet: Pet | null | undefined, { color }: { color: string }) {
   const draw = () => {
     const ctx = paint(canvas);
     if (pets && pet?.id)
@@ -369,10 +363,8 @@ function drawFrame(
   canvas: HTMLCanvasElement,
   entry: Entry | null | undefined,
   wanted: Frame | undefined,
-  hat = "",
-  pet: Pet | null = null,
-  t = 0,
-  looks: Looks = {},
+  hat: string,
+  looks: Looks,
 ) {
   const ctx = paint(canvas),
     url = entry?.url,
@@ -391,14 +383,7 @@ function drawFrame(
     dh = Math.round(h2 * room(hat, looks)),
     dx = Math.round((canvas.width - dw) / 2),
     dy = canvas.height - dh;
-  // A pet stands behind the fighter, on its left, like on stream.
-  if (pet?.id && pets)
-    drawPet(ctx, pet, looks.petColor, [canvas.width * 0.2, canvas.height - 1, canvas.height * 0.3], {
-      t,
-      moving: t > 0,
-      still: !t,
-    });
-  drawFighter(ctx, entry, img, frame, [dx, dy, dw, dh], hat, looks, t, t > 0);
+  drawFighter(ctx, entry, img, frame, [dx, dy, dw, dh], hat, looks, 0, false);
   return true;
 }
 // The fighter in box [x, y, w, h]: accessory back layer, the recolored body, the hat, then the accessory's front.
@@ -427,17 +412,14 @@ function drawFighter(
 // added to sprites and their picture requested.
 let near: IntersectionObserver | null = null;
 const waiting = new WeakMap<Element, () => void>(); // weak, so a tile dropped unseen can be freed
-const forget = (canvas: Element) => {
-  near?.unobserve(canvas);
-  waiting.delete(canvas);
-};
 function whenNear(canvas: HTMLCanvasElement, wake: () => void) {
   near ??= new IntersectionObserver(
     (entries) => {
       for (const en of entries) {
         if (!en.isIntersecting) continue;
         const go = waiting.get(en.target);
-        forget(en.target);
+        near?.unobserve(en.target);
+        waiting.delete(en.target);
         go?.();
       }
     },
@@ -446,8 +428,8 @@ function whenNear(canvas: HTMLCanvasElement, wake: () => void) {
   waiting.set(canvas, wake);
   near.observe(canvas);
 }
-// The returned handle changes the hat, looks, pet or character, and destroy() drops the sprite.
-// With lazy, the sprite waits until its canvas nears the screen; until then the handle only stores its values.
+// The returned handle changes the character. With lazy, the sprite waits until its canvas nears the screen; until then
+// the handle only stores the character.
 export function addSprite(
   canvas: HTMLCanvasElement,
   entry: Entry | null | undefined,
@@ -455,12 +437,11 @@ export function addSprite(
     anim = "walk",
     active = () => true,
     hat = "",
-    pet = null,
     looks = {},
     lazy = false,
-  }: { anim?: string; active?: () => boolean; hat?: string; pet?: Pet | null; looks?: Looks; lazy?: boolean } = {},
+  }: { anim?: string; active?: () => boolean; hat?: string; looks?: Looks; lazy?: boolean } = {},
 ) {
-  const s: Sprite = { canvas, entry, anim, active, hat, pet, looks, looksKey: JSON.stringify(looks), drawn: "" };
+  const s: Sprite = { canvas, entry, anim, active, hat, looks, drawn: "" };
   let admitted = false;
   // redraws now, and again once the picture at url has loaded
   const redraw = (url?: string) => {
@@ -473,31 +454,13 @@ export function addSprite(
     admitted = true;
     sprites.add(s);
     redraw(stillUrl(s.entry?.url));
-    if (s.pet?.url) redraw(s.pet.url);
   };
   if (lazy) whenNear(canvas, admit);
   else admit();
   return {
-    hat(id: string | null | undefined) {
-      s.hat = id || "";
-      redraw();
-    },
-    looks(next: Looks | null | undefined) {
-      s.looks = next || {};
-      s.looksKey = JSON.stringify(s.looks);
-      redraw();
-    },
-    pet(next: Pet | null | undefined) {
-      s.pet = next?.id ? next : null;
-      redraw(next?.url);
-    },
     set(next: Entry | null | undefined) {
       s.entry = next;
       redraw(stillUrl(next?.url));
-    },
-    destroy() {
-      sprites.delete(s);
-      forget(canvas);
     },
   };
 }
@@ -541,20 +504,9 @@ function tick(now: number) {
     if (moving && s.entry) image(s.entry.url);
     const frames = framesFor(s.entry, moving ? s.anim : "idle");
     const index = moving && frames.length ? Math.floor(now / (1000 / (s.entry?.fps || 8))) % frames.length : 0;
-    // A pet animates on its own clock (hop, hover, wings), so a moving sprite with a pet redraws every frame.
-    const petT = s.pet && moving ? Math.round(now) : 0;
     // The key notes when the sheet arrives, so a sprite that drew its idle picture redraws once it can animate.
-    const key = [
-      s.entry?.id,
-      moving ? s.anim : "idle",
-      index,
-      s.hat,
-      s.pet?.id,
-      petT,
-      s.looksKey,
-      !!ready(s.entry?.url),
-    ].join(":");
-    if (key !== s.drawn && drawFrame(s.canvas, s.entry, frames[index], s.hat, s.pet, petT, s.looks)) s.drawn = key;
+    const key = [s.entry?.id, moving ? s.anim : "idle", index, !!ready(s.entry?.url)].join(":");
+    if (key !== s.drawn && drawFrame(s.canvas, s.entry, frames[index], s.hat, s.looks)) s.drawn = key;
     if (moving || key !== s.drawn) busy = true;
   }
   // With reduced motion every sprite is a still frame, so the loop sleeps until something needs redrawing.
@@ -575,7 +527,7 @@ export function composeLook(
   const body = document.createElement("canvas");
   body.width = frame.w;
   body.height = frame.h;
-  if (!drawFrame(body, entry, frame, hat, null, 0, looks)) return null;
+  if (!drawFrame(body, entry, frame, hat, looks)) return null;
   const out: { body: HTMLCanvasElement; frameH: number; pet: HTMLCanvasElement | null; petH: number; key: string } = {
     body,
     frameH: frame.h * room(hat, looks),
@@ -693,7 +645,7 @@ export function addStage(canvas: HTMLCanvasElement) {
     const win = st.win && now - st.win.start < 4500 ? st.win : null,
       effectOn = win && now - win.start < (cosmetics?.WIN_EFFECT_MS || 3000);
     const moving = !still && !effectOn,
-      L = st.looks || {};
+      L = st.looks;
     // The floor, with marks that slide back while the fighter walks in place.
     ctx.fillStyle = "rgba(201,164,92,.35)";
     ctx.fillRect(0, ground + Math.round(2 * k), W, Math.max(1, Math.round(k)));
@@ -782,7 +734,7 @@ export function addStage(canvas: HTMLCanvasElement) {
     },
     // false when there is neither a win effect nor a taunt
     play() {
-      if (!st.looks?.winEffect && !st.looks?.taunt) return false;
+      if (!st.looks.winEffect && !st.looks.taunt) return false;
       st.win = { start: performance.now(), seed: Math.floor(Math.random() * 996) + 1 };
       kick();
       setTimeout(kick, 4600); // a still page clears the win frame afterwards
