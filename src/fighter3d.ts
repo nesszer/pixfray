@@ -22,8 +22,8 @@ import { DUEL_END, duelAt, SWINGS, START_HP } from "./intro/duel.ts";
 const HEIGHT = 2.1; // the fighter's height in world units (a floor cell is 0.34)
 const AWAKE_MS = 8000; // the arena animates this long after the last input, then holds still and stops drawing
 const RIVAL_HEIGHT = 2.15; // the rival is a touch taller than the viewer's fighter, as in the intro
-const DUEL_X = 1; // the viewer's fighter stands at -DUEL_X and the rival at +DUEL_X, apart before Send too
-const PAIR_SPAN = 3.4; // world width both fighters and their lunges need on screen: the camera pulls back on a narrow card to fit it
+const DUEL_X = 1.2; // the viewer's fighter stands at -DUEL_X and the rival at +DUEL_X, apart before Send too
+const PAIR_SPAN = 4.6; // world width both fighters and their lunges need on screen: the camera pulls back on a narrow card to fit it
 const TURN_TO_FACE = 0.4; // radians each fighter turns toward the other in the duel stance (the home page's pose)
 
 // look: ui.ts composeLook() — the idle frame and the pet drawn flat, plus the key that names the whole look
@@ -34,11 +34,13 @@ export interface Look {
   pet: HTMLCanvasElement | null;
   petH: number;
 }
+export type ScreenBox = { x0: number; y0: number; x1: number; y1: number }; // a fighter's box on the canvas, CSS pixels
 export type Fighter3D = {
   set: (look: Look | null | undefined) => void;
   setRival: (look: Look | null) => void; // the opponent, mirrored; built now, it gathers in when a duel starts
   duel: (seconds: number | null) => void; // seconds into the duel, or null to stand alone
   memory: () => { geometries: number; textures: number; leaving: number; rivalsLeaving: number }; // renderer counts and exits still running, for the disposal test
+  screen: () => { kai: ScreenBox | null; rival: ScreenBox | null }; // where each fighter's box lands on the canvas, for the overlap test
 };
 
 export function createFighter3D(canvas: HTMLCanvasElement, { zoom = 1 }: { zoom?: number } = {}): Fighter3D {
@@ -190,7 +192,7 @@ export function createFighter3D(canvas: HTMLCanvasElement, { zoom = 1 }: { zoom?
         dist = strip ? 4.5 : (6.0 + Math.max(0, camera.aspect - 0.8) * 0.4) / zoom;
       camHome.set(0, strip ? 1.45 : 1.85, dist);
       camLookY = strip ? 1.0 : 1.3;
-      fitZ = PAIR_SPAN / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * camera.aspect) / zoom;
+      fitZ = PAIR_SPAN / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * camera.aspect);
       camZ = camHome.z;
       camera.position.copy(camHome);
       camera.lookAt(0, camLookY, 0);
@@ -402,5 +404,31 @@ export function createFighter3D(canvas: HTMLCanvasElement, { zoom = 1 }: { zoom?
     leaving: leaving.length,
     rivalsLeaving: leaving.filter((l) => l.rival).length,
   });
-  return { set, setRival, duel, memory };
+  const screen = () => {
+    camera.updateMatrixWorld();
+    const w = canvas.clientWidth,
+      h = canvas.clientHeight;
+    const box = (object: THREE.Object3D): ScreenBox => {
+      const b = new THREE.Box3().setFromObject(object);
+      const out = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+      const corner = new THREE.Vector3();
+      for (const x of [b.min.x, b.max.x])
+        for (const y of [b.min.y, b.max.y])
+          for (const z of [b.min.z, b.max.z]) {
+            corner.set(x, y, z).project(camera);
+            const sx = ((corner.x + 1) / 2) * w,
+              sy = ((1 - corner.y) / 2) * h;
+            out.x0 = Math.min(out.x0, sx);
+            out.y0 = Math.min(out.y0, sy);
+            out.x1 = Math.max(out.x1, sx);
+            out.y1 = Math.max(out.y1, sy);
+          }
+      return out;
+    };
+    return {
+      kai: fighter ? box(fighter.group) : null,
+      rival: rival && rival.group.visible ? box(rival.group) : null,
+    };
+  };
+  return { set, setRival, duel, memory, screen };
 }

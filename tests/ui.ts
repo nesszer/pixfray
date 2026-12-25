@@ -891,6 +891,8 @@ try {
     await page.goto(base + "/?channel=nesszerra");
     await page.waitForSelector("#characters input[name=character]");
     const first = page.locator("#characters .char-option:visible").first();
+    // the picker sits below the fold in the chat-first layout and tiles paint only near the viewport, so scroll to it like a user would
+    await first.scrollIntoViewIfNeeded();
     // the image's span starts with has-vox, so wait for the fallback canvas, whose span gets it once painted
     await first.locator(".thumb.has-vox canvas.vox").waitFor({ timeout: 15000 });
     const drawn = await first.locator("canvas.vox").evaluate((c: HTMLCanvasElement) => {
@@ -3673,6 +3675,115 @@ try {
         s.name + ": the plates are 8 px or more apart: " + JSON.stringify({ kai, rin }),
       );
     });
+  // 1a: at each size, the two fighters' boxes never overlap, each is at least half as wide as tall, and both stay on the canvas, before Send and at every tenth of a second of the duel
+  for (const size of [sizes[0], sizes[1], { name: "390x664", width: 390, height: 664 }]) {
+    await withPage(size, async (page) => {
+      const leaks = practiceLeaks(page);
+      await visit(page, fighterPage, "#try-duel");
+      await practiceEnter(page, leaks);
+      const css = await page.evaluate(() => {
+        const r = document.querySelector("#preview3d")?.getBoundingClientRect();
+        return { width: r?.width ?? 0, height: r?.height ?? 0 };
+      });
+      const samples = await page.evaluate(async (canvasCss: { width: number; height: number }) => {
+        type Box = { x0: number; y0: number; x1: number; y1: number };
+        type Sample = { at: string; kai: Box | null; rival: Box | null };
+        // the path is in a variable: TypeScript cannot resolve a browser-served module path
+        const modulePath = "/src/fighter3d.ts";
+        const { createFighter3D } = await import(modulePath);
+        const look = (seed: number) => {
+          const body = document.createElement("canvas");
+          body.width = 32;
+          body.height = 48;
+          const g = body.getContext("2d")!; // a 2D context is always available in the browser
+          g.fillStyle = "hsl(" + seed * 60 + " 70% 50%)";
+          g.fillRect(4, 4, 24, 40);
+          return { key: "look" + seed, body, frameH: 48, pet: null, petH: 0 };
+        };
+        // a stand-in look at the dashboard's preview size and zoom
+        const canvas = document.createElement("canvas");
+        canvas.style.cssText = `position: fixed; top: 0; left: 0; width: ${canvasCss.width}px; height: ${canvasCss.height}px`;
+        document.body.appendChild(canvas);
+        const f = createFighter3D(canvas, { zoom: 1.2 });
+        f.set(look(1));
+        f.setRival(look(2));
+        const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+        const out: Sample[] = [];
+        await wait(1500); // the camera settles on the duel framing
+        out.push({ at: "before Send", ...f.screen() });
+        for (let i = 0; i < 70; i++) {
+          f.duel(i / 10);
+          await wait(60);
+          out.push({ at: (i / 10).toFixed(1) + " s", ...f.screen() });
+        }
+        return out;
+      }, css);
+      assert.equal(samples.length, 71, "before Send, then a sample at every tenth of a second of the duel");
+      assert.ok(
+        samples.some((s) => s.rival !== null),
+        "the rival is on the canvas during the duel at " + size.name,
+      );
+      for (const s of samples) {
+        for (const [who, b] of [
+          ["kai", s.kai],
+          ["rival", s.rival],
+        ] as const) {
+          if (!b) continue;
+          assert.ok(
+            b.x0 >= 0 && b.y0 >= 0 && b.x1 <= css.width && b.y1 <= css.height,
+            who + " stays on the canvas at " + size.name + " " + s.at,
+          );
+          assert.ok(
+            b.x1 - b.x0 >= (b.y1 - b.y0) / 2,
+            who + " is at least half as wide as tall at " + size.name + " " + s.at,
+          );
+        }
+        if (s.kai && s.rival) {
+          const overlapX = Math.min(s.kai.x1, s.rival.x1) - Math.max(s.kai.x0, s.rival.x0);
+          const overlapY = Math.min(s.kai.y1, s.rival.y1) - Math.max(s.kai.y0, s.rival.y0);
+          assert.ok(overlapX <= 0 || overlapY <= 0, "the two fighters do not overlap at " + size.name + " " + s.at);
+        }
+      }
+    });
+  }
+
+  // 1d: on a phone, practice is its own screen. The tabs hide, the page opens at the top, the stage is not sticky and fills the room between the title and the chat; Back restores the tabs, the open tab and the scroll position.
+  await withPage(sizes[1], async (page) => {
+    const leaks = practiceLeaks(page);
+    await visit(page, fighterPage, "#try-duel");
+    // a fixed scroll, so the Back check always has a real position to bring back
+    await page.evaluate(() => window.scrollTo(0, 400));
+    const scrolled = await page.evaluate(() => scrollY);
+    assert.ok(scrolled > 0, "the page is scrolled down before practice opens");
+    await practiceEnter(page, leaks);
+    assert.equal(await page.evaluate(() => scrollY), 0, "practice opens at the top of the page");
+    await visibleIs(page, ".tabs", false, "the tabs hide in practice on a phone");
+    const layout = await page.evaluate(() => {
+      const stage = document.querySelector("#showcase");
+      const h1 = document.querySelector("#hero-title")?.getBoundingClientRect();
+      const chat = document.querySelector(".fight-chat")?.getBoundingClientRect();
+      const box = stage?.getBoundingClientRect();
+      return {
+        position: stage ? getComputedStyle(stage).position : "",
+        stageTop: box?.top ?? 0,
+        stageBottom: box?.bottom ?? 0,
+        titleBottom: h1?.bottom ?? 0,
+        chatTop: chat?.top ?? 0,
+      };
+    });
+    assert.notEqual(layout.position, "sticky", "the practice stage is not sticky on a phone");
+    assert.ok(layout.stageTop >= layout.titleBottom, "the stage starts below the title");
+    assert.ok(layout.chatTop - layout.stageBottom <= 16, "the stage fills the room above the chat panel");
+    await page.click("#practice-back");
+    await visibleIs(page, ".tabs", true, "Back restores the tabs");
+    assert.equal(
+      await page.getAttribute("#tab-fighter", "aria-selected"),
+      "true",
+      "the open tab is still the fighter tab",
+    );
+    assert.equal(await page.evaluate(() => scrollY), scrolled, "Back restores the scroll position");
+  });
+
   // Disposal: a rival still walking off when a look is swapped in neither leaks nor flashes. 20 cycles return the GPU counts to the start.
   await withPage(sizes[0], async (page) => {
     const errors: string[] = [];

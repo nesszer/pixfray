@@ -154,7 +154,6 @@ function leave() {
   setRival3d(null);
   log.replaceChildren(...savedLog);
   savedLog = [];
-  scrollTo(0, savedScroll);
   heroTitle.replaceChildren(...savedTitle);
   savedTitle = [];
   chatForm.hidden = false;
@@ -169,6 +168,7 @@ function leave() {
   tuckChat();
   showcase.hidden = !showcase.classList.contains("has-3d");
   rollShown = "";
+  scrollTo(0, savedScroll); // last: the tabs come back first, so the page is tall enough to hold the old position
   tryBtn.focus();
 }
 
