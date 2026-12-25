@@ -15,6 +15,129 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.34.7 - 2026-12-25
+
+Cuts three tests that repeated another test, and stops five slow tests from sitting through real waits or repeated runs. Little was left after the last two trims.
+
+Measured on a box, before and after:
+
+- Tests: 1037 before, 1034 after. All passed in five runs each, so no flaky test was seen.
+- Unit time, median of five runs: 8.49 s before, 8.09 s after.
+- `bun run check:box`, two runs each: 22.7 and 23.5 s before, 31.6 and 21.2 s after. The box's own start time varies more than the change saves.
+
+Deleted, each with the break that shows another test catches it:
+
+- `tests/overlay-motion.test.ts` "the same input gives the same pose". With `Math.random() * 0.01` added to the strike's `scaleY`, "a started hit or strike is the same pose with or without walk frames" fails. With it added to every pose, seven tests fail.
+- `tests/idle-pictures.test.ts` "every built-in character has an idle picture". With `idle/adventurer.png` missing, "each idle picture is the idle still's pixels from its sheet" fails. The catalog length check moved into that test, and it fails when a character's url points elsewhere.
+- `tests/offline-timers.test.ts` "offline: a 24-hour offline stretch wakes the room about once an hour". Its limit of 28 wakes moved into "offline: wakes and row writes stay near a control room with the timers off", which ran the same day. With `CHAT_CHECK_MS` at 30 minutes, that test and "a parked room keeps its parked timers over a restart and starts them when the stream is live" fail.
+
+Faster, with the same checks:
+
+- `tests/offline-timers.test.ts` failing live lookup: 3.40 s to 0.05 s. The retry wait is skipped, because the room runs on the mock clock.
+- `tests/channel-loot.test.ts` lines a second apart: 1.13 s to 0.04 s. It checks that the room asks for a wait of at least a second and sends nothing until that wait ends. It fails when `LOOT_LINE_GAP_MS` is 100, and when the room does not await the wait.
+- `tests/sentry.test.ts` after Twitch fails: 1.01 s to 0.24 s, with `shortWaits()` as in the other room tests.
+- `tests/arena-state-once.test.ts` close and reopen: 0.82 s to under 0.01 s, on a mock clock.
+- `tests/crowd.test.ts` quiet stage: 1.00 s to under 0.01 s. It reuses the runs the test before it already made.
+
+Left as it is, on purpose: the picture decoding tests, which are real work, and the shortened retry waits in `tests/channel-bot.test.ts` and `tests/channel-chat.test.ts`, which keep the order in which timers fire.
+
+The dev server works in a fresh clone or worktree: without a `.dev.vars`, `/api/health` answered 503 until someone made one by hand.
+
+- `scripts/lib/dev-vars.ts`, `vite.config.ts`: starting the dev server writes `.dev.vars` with random throwaway values when there is none. An existing file is never changed; builds and previews write nothing.
+- `AGENTS.md`, `README.md`, `docs/DEVELOPMENT.md`: the hand-made step is gone.
+
+Three browser-side encode paths now recover. An older character repack no longer overwrites a newer atlas, and a failed atlas encode shows "Could not pack the pictures. Try fewer or smaller frames." instead of leaving Save disabled with no message. In the sprite maker, a failed encode in Send or AI redraw resets its busy flag and shows an error, so the next click works. The success paths are unchanged.
+
+- `src/served/upload.ts`: each repack gets a run number, and only the newest run applies its atlas or reports its encode failure.
+- `src/sprite-maker.ts`: Send and AI redraw catch an encode or request failure, reset `sending` or `redrawing`, and show an error.
+- `tests/encode-failures.ts`: headless Chrome cases for the overlapping repack, the null `toBlob`, and the failed encode in Send and AI redraw.
+- `tsconfig.node.json`, `tsconfig.node-all.json`: type-check `tests/encode-failures.ts` with DOM and Workers types, since it imports the CSP helper.
+- `scripts/test-all.ts`: runs `encode-failures` with the server.
+- `scripts/lib/test-box.ts`: adds `encode-failures` to the shaders job.
+- `tests/test-box.test.ts`: lists `encode-failures` as a passing job.
+
+Two command line tools answer faster. Output and exit codes are the same.
+
+- `scripts/ops.ts`: Playwright loads only when `postdeploy` opens the browser, so help takes 57 ms, down from 359 ms.
+- `scripts/devtools.ts`: `clean` removes the four viewer sprites together, then the bots together: 272 ms, down from 588 ms, against a local fake site that answers in 50 ms.
+- `tests/tool-speed.test.ts`: runs both tools against fakes and checks what they load, send and print.
+
+Measured on the box, median of 8 runs.
+
+Four small server fixes. A mod's $2,000 daily gift total now counts only the dollars the receiver's wallet takes, so a gift to a wallet near the $1,000,000 cap no longer uses up the mod's day. The PixFray bot's chat line is never cut between the two halves of an emoji. `/api/dev/code/rollback` looks up a string target only, so an array that reads as production is refused. `scripts/logs.ts` says plainly when the cf answer has no JSON instead of throwing a parse error.
+
+- `server/room-economy.ts`: `giftDollars` records the credited dollars in `mod_gifts`.
+- `server/eventsub.ts`: `botMessage` drops a lone high surrogate at the cut.
+- `server/developer.ts`: `rollback` requires a string target.
+- `scripts/logs.ts`: a cf answer with no JSON exits 1 with a message.
+- `tests/channel.test.ts`, `tests/channel-bot.test.ts`, `tests/dev-api.test.ts`, `tests/deploy.test.ts`: one test each.
+- `docs/CONTRACTS.md`: the `giftDollars` cap wording.
+
+The mod page's refresh no longer reads the "mod access was connected once" marker from AuthStore every time. With a connected channel, 100 refreshes (5 minutes at one every 3 s) made 400 Durable Object requests and now make 301, counted in a unit test; at 1,200 refreshes an hour that is about 4,800 before and 3,612 after on one isolate. The marker is never deleted and only its existence is used; the token is still read on every refresh. Risk: low.
+
+- `server/auth.ts`: `modsconnected:<login>` joins the records kept 5 minutes per isolate.
+- `docs/CONTRACTS.md`: the marker and the per-isolate copies.
+- `tests/fewer-trips.test.ts`: counts the reads of 20 refreshes.
+
+An offline channel's room no longer wakes for its reminder or its automatic loot drop. While Twitch says the channel is offline and no OBS overlay is open, both timers are parked and the room does not wake for them. A chat command, an overlay connecting, `/dev-live` or the hourly chat check starts them again. Twitch sends us no going-live signal, so a stream that starts can wait up to one hour for its first reminder or drop. Open loot windows still close and owed summaries still go out.
+
+- `server/room-parking.ts`: the parking rules and the unpark and park checks.
+- `server/channel.ts`: the `parked` column, skipping parked timers in the alarm, and the wake and park calls.
+- `server/room-bot.ts`: the debug status line and the loot close line show a parked timer as waiting for the stream.
+- `server/room-routes.ts`: `POST /dev-live` wakes a parked room.
+
+The overlay reads `GET /api/state/:channel` once per fresh page load instead of three times. The channel-off check's answer is the arena's first snapshot, so the client no longer fetches it again when the socket opens. A socket that opens still gets its snapshot at once, and the client reads again after a reconnect or when the first read failed.
+
+- `src/served/arena-client.ts`: takes the page's first read and reads again only after a reconnect or a failed first read.
+- `src/served/overlay-sync.ts`: passes the first read to the arena client.
+- `src/served/overlay.ts`: the channel-off check keeps its answer as the first read.
+- `tests/arena-browser.ts`: asserts one state read on a fresh load.
+- `docs/CONTRACTS.md`: section 3 on the state reads.
+
+A plain chat line on a signed-up channel no longer costs an AuthStore request. The bot only acts on lines that start with `!`, and any other line got a 204 whether the channel was on or not, but the Worker first asked AuthStore whether it was on whenever its one-minute copy was missing. Per such line: 1 AuthStore request before, 0 after, counted in a unit test. That is at most one request a minute per channel and isolate; how many isolates serve one chat is not measured. Risk: low.
+
+- `server/eventsub.ts`: a plain line the bot reads is answered before the channel check. Commands, sentry channels and channels read as the broadcaster keep the old order.
+- `docs/CONTRACTS.md`: section 4 on plain lines.
+- `tests/fewer-trips.test.ts`: counts the reads for plain lines and commands, and covers channels that are off.
+
+Unused code was removed from the developer API and the page helpers with no change in behaviour.
+
+- `server/developer.ts`: unused request field, unused exports and optional parameters removed from the developer API.
+- `src/ui.ts`: unused sprite handle methods, pet option and parameters removed from the page helpers.
+- `src/dev.ts`: unused state fields removed from the developer page.
+- `src/api.ts`: comments on the any-typed data field corrected.
+- `src/parse.ts`: unused type exports removed.
+- `tests/lazy-sprites.test.ts`: two cases for the removed sprite methods deleted.
+
+Saving a fighter with a built-in character asks the channel's room once instead of twice. The Worker used to read the room's own character list on every save, though a built-in character wins over it. Per such save: 2 room requests before, 1 after, counted in a unit test, and one wait less for the viewer. The skipped read was 50 rows and 2,710 bytes on a test channel with 24 own characters. A channel's own characters and viewer sprites are checked as before. Risk: low.
+
+- `server/worker.ts`: `profile()` looks in the built-in list first and asks the room only for other ids.
+- `tests/fewer-trips.test.ts`: counts the room requests, and covers own, foreign and unknown characters.
+
+`bun run test:all:box` runs the whole browser and end-to-end suite except `tests/ui.ts` on cloud boxes, one job per box, at most eight at once, so this machine stays free. It prints one summary and fails when a test fails or a box could not run. `node scripts/test-all.ts <name>...` runs only the named tests.
+
+- `scripts/test-box.ts`: the box runner, the per-job output tails, the summary and the exit code.
+- `scripts/lib/test-box.ts`: the job list, the remote command for each job, the verdict and the summary text.
+- `scripts/lib/check-box.ts`: `BOX_PRELUDE`, the box setup moved out of `scripts/check-box.ts`.
+- `scripts/check-box.ts`: builds its remote command from `BOX_PRELUDE`; behaviour unchanged.
+- `scripts/test-all.ts`: named tests (`node scripts/test-all.ts <name>...`) and one shared server start.
+- `package.json`: the `test:all:box` script.
+- `AGENTS.md`, `docs/DEVELOPMENT.md`: the box command.
+
+Removes repeated test work: two assertions that repeated another one are gone, and every other check keeps its expected value.
+
+- `tests/upload.test.ts`: drops an unused import and a `typeof` check that only repeated it.
+- `tests/channel-chat.test.ts`: drops the `reply` assertion for retired words; the `replies` assertion on the line above checks the same notice, and the server sets `reply` to `replies[0]`.
+- `tests/security.test.ts`: parses `public/_headers` once at module level; the two header tests read values from that list, and a missing header fails.
+- `tests/upload-workerd.ts`: encodes the shared 256 by 64 picture once, not once per upload.
+
+Left as it is, on purpose:
+
+- `tests/overlay-motion.test.ts`: the `FLASH_FILTER` test stays, because it is the only check of those strings.
+- `tests/channel-loot.test.ts` 384-400 is the only test where the account age is looked up at `!loot` time.
+- The 2500 ms wait in `tests/arena-browser.ts` proves that no further looks read happens.
+- The 1500 ms wait in `tests/e2e-local.ts` is the window in which page or CSP errors would show.
+
 ## 0.34.6 - 2026-12-25
 
 The `/play/` picker and `!top` read only the fighters they show, so a channel's leaderboard is no longer built and sent in full for every picker load.
