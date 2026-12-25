@@ -294,26 +294,30 @@ export function showOff(off: string) {
     h("a", { href: "/play/" }, "pick another channel"),
     ".",
   );
-  for (const el of [form, $(".fight-chat"), $(".fight-pick .tabs"), $("#rail")]) el.hidden = true;
+  for (const el of [form, $(".fight-chat"), $(".fight-pick .tabs"), $("#rail"), $("#see-all")]) el.hidden = true;
   $("#panel-ranks").hidden = false;
 }
 
-// Phones: the fixed Save bar stays put while you pick; it steps aside on Ranks and Rules unless there is something
-// to save or say, and at the footer so the page's last links aren't under it.
-export function tuckSaveBar() {
+// Phones: the chat panel is fixed to the bottom. Past 40 px of scroll it folds to the status line and the form.
+// It steps aside on Ranks and Rules unless there is something to save or say, and at the footer so the page's last links aren't under it.
+export const phoneQuery = matchMedia("(max-width: 900px)");
+export function tuckChat() {
   const root = document.documentElement,
+    chat = $<HTMLElement>(".fight-chat"),
     quiet = !status.textContent && !dirty(),
     foot = $<HTMLElement | null>(".site-foot"),
-    atFoot = !!foot && foot.getBoundingClientRect().top < innerHeight;
-  root.classList.toggle(
-    "bar-away",
-    (quiet && (root.dataset.tab === "ranks" || root.dataset.tab === "rules")) || atFoot,
+    atFoot = !!foot && foot.getBoundingClientRect().top < innerHeight,
+    phone = phoneQuery.matches;
+  chat.classList.toggle("folded", phone && scrollY >= 40);
+  chat.classList.toggle(
+    "away",
+    phone && ((quiet && (root.dataset.tab === "ranks" || root.dataset.tab === "rules")) || atFoot),
   );
-  root.classList.toggle("at-top", quiet && scrollY < 40);
 }
-export function watchSaveBar() {
-  addEventListener("scroll", tuckSaveBar, { passive: true });
-  new MutationObserver(tuckSaveBar).observe(status, { childList: true, characterData: true, subtree: true });
-  form.addEventListener("change", tuckSaveBar);
-  tuckSaveBar();
+export function watchChat() {
+  addEventListener("scroll", tuckChat, { passive: true });
+  phoneQuery.addEventListener("change", tuckChat);
+  new MutationObserver(tuckChat).observe(status, { childList: true, characterData: true, subtree: true });
+  form.addEventListener("change", tuckChat);
+  tuckChat();
 }

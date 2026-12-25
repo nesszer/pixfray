@@ -7,7 +7,8 @@ const TILE = 72,
   GAP = 8;
 const prev = $<HTMLButtonElement>("#rail-prev"),
   next = $<HTMLButtonElement>("#rail-next"),
-  tiles = $<HTMLDivElement>("#rail-tiles");
+  tiles = $<HTMLDivElement>("#rail-tiles"),
+  seeAll = $<HTMLButtonElement>("#see-all");
 let pickTo: (id: string) => void = () => {};
 let shown = 1;
 
@@ -27,6 +28,7 @@ export function renderRail() {
     focusedId = focused instanceof HTMLElement && tiles.contains(focused) ? focused.dataset.id : undefined;
   shown = count;
   prev.disabled = next.disabled = list.length < 2;
+  seeAll.textContent = "See all " + list.length;
   tiles.replaceChildren(
     ...list.slice(from, from + count).map((entry) =>
       h(

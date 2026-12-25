@@ -16,8 +16,9 @@ import {
   restoreDraft,
   loadOthers,
   showOff,
-  tuckSaveBar,
-  watchSaveBar,
+  phoneQuery,
+  tuckChat,
+  watchChat,
   KNOWN_KEY,
 } from "./dashboard/save.ts";
 import { renderCommands, loadLeaderboard } from "./dashboard/ranks.ts";
@@ -39,7 +40,7 @@ function showTab(
   { focus = false, hash = name, scroll = true }: { focus?: boolean; hash?: string | undefined; scroll?: boolean } = {},
 ) {
   document.documentElement.dataset.tab = name;
-  tuckSaveBar();
+  tuckChat();
   for (const t of TABS) {
     const tab = $("#tab-" + t),
       on = t === name;
@@ -68,6 +69,19 @@ function syncStuck() {
     under = root.classList.contains("compact") && stuck ? tabs.offsetHeight : 0;
   root.style.setProperty("--stuck-h", stuck + "px");
   root.style.scrollPaddingTop = stuck + under + 16 + "px";
+}
+// The "On stream" preview sits in the chat panel on desktop and under the Fighter tab's intro line on phones.
+function placePreview() {
+  const preview = $<HTMLElement>(".fight-chat .preview");
+  if (phoneQuery.matches) $(".fight-how").after(preview);
+  else card.prepend(preview);
+}
+// Phones: "See all" opens the whole character grid and scrolls to it.
+function seeAll() {
+  const more = $<HTMLButtonElement>("#more-chars");
+  showTab("fighter", { scroll: false });
+  if (!more.hidden && more.getAttribute("aria-expanded") !== "true") more.click();
+  $("#characters").scrollIntoView({ block: "start" });
 }
 tabs.addEventListener("click", (e) => {
   const t = (e.target as Element).closest("[role=tab]"); // as Element: a click's target is an element
@@ -204,7 +218,10 @@ async function reloadCharacters() {
   renderAll();
 }
 if (CHANNEL_PICKED) {
-  watchSaveBar();
+  watchChat();
+  placePreview();
+  phoneQuery.addEventListener("change", placePreview);
+  $("#see-all").addEventListener("click", seeAll);
   // Phones: once the tabs scroll under the stuck preview, it shrinks to a short strip so the choices get the screen.
   // Shrinking moves the page, so it switches back only after scrolling clearly above the tabs.
   const root = document.documentElement;
