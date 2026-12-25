@@ -291,6 +291,14 @@ function runStage({ seed, count, size = 60, width = 1920, secs = 120, setup, tic
   };
 }
 const SEEDS = [1, 2, 3, 4, 5];
+// The same seed and count give the same run, so the two tests below share it.
+const openRuns = new Map<string, ReturnType<typeof runStage>>();
+const openRun = (seed: number, count: number) => {
+  const key = seed + " " + count;
+  const run = openRuns.get(key) ?? runStage({ seed, count });
+  openRuns.set(key, run);
+  return run;
+};
 const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
 
 // Before walkers had spots of their own they followed a neighbour going their way: 8 fighters spent 92% of the time
@@ -301,7 +309,7 @@ test("nobody herds: each fighter goes its own way with room around it", () => {
     [16, 90],
     [29, 50],
   ] as const) {
-    const runs = SEEDS.map((seed) => runStage({ seed, count }));
+    const runs = SEEDS.map((seed) => openRun(seed, count));
     const say = (what: string, n: number) => count + " fighters: " + what + " " + n.toFixed(2);
     const sameWay = mean(runs.map((r) => r.sameWay)),
       trains = mean(runs.map((r) => r.trains)),
@@ -320,8 +328,8 @@ const clean = (r: ReturnType<typeof runStage>, name: string) => {
 
 test("a quiet stage stays lively, and on a full one everybody still gets about", () => {
   for (const seed of SEEDS) {
-    const quiet = runStage({ seed, count: 8 }),
-      full = runStage({ seed, count: stageFit(1920, 60) });
+    const quiet = openRun(seed, 8),
+      full = openRun(seed, stageFit(1920, 60));
     clean(quiet, "quiet, seed " + seed);
     clean(full, "full, seed " + seed);
     assert.ok(quiet.walked > 0.4, "walking " + quiet.walked.toFixed(2) + " of the time");

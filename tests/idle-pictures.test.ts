@@ -10,14 +10,8 @@ const assets = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "pu
 const catalog: CatalogEntry[] = JSON.parse(fs.readFileSync(path.join(assets, "characters.json"), "utf8"));
 const builtIn = catalog.filter((entry) => entry.url === `/assets/${entry.id}.png`);
 
-test("every built-in character has an idle picture", () => {
-  assert.equal(builtIn.length, catalog.length);
-  for (const entry of builtIn) {
-    assert.ok(fs.existsSync(path.join(assets, "idle", `${entry.id}.png`)), entry.id);
-  }
-});
-
 test("each idle picture is the idle still's pixels from its sheet", () => {
+  assert.equal(builtIn.length, catalog.length);
   for (const entry of builtIn) {
     const sheet = png.decodePng(fs.readFileSync(path.join(assets, `${entry.id}.png`)));
     const still = png.crop(sheet, idleFrameRect(entry));

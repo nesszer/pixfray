@@ -231,7 +231,7 @@ channel of that account only, so nobody can turn on someone else's channel.
   is configured (`CHAT_BOT=1`), EventSub serves every channel that is on (the webhook finds the room by
   Twitch id in the registry); without the bot, only the default channel can connect to chat.
 - `fighters:<userId>` = `{channels:[login]}`, the channels where the viewer saved a fighter, newest save first, at most 8. A successful `POST /api/profile/:channel` moves the channel to the front; kept 90 days from the last save. Read by `GET /api/profile/:channel/others`.
-- `modsconnected:<login>` = `{at}`. Written when mod access is connected (`connect=mods`, a signup that grants `moderation:read`, or `connect=1`), and also by an admin page view that finds a stored token without one. Expires after 20 years (the AuthStore accepts expiries up to 21 years for `channel:`, `modsconnected:` and `bot:` keys, 100 days for everything else).
+- `modsconnected:<login>` = `{at}`. Written when mod access is connected (`connect=mods`, a signup that grants `moderation:read`, or `connect=1`), and also by an admin page view that finds a stored token without one. Expires after 20 years (the AuthStore accepts expiries up to 21 years for `channel:`, `modsconnected:` and `bot:` keys, 100 days for everything else). An isolate that has seen it keeps it for 5 minutes, so the mod page's refresh reads only the token each time; a missing one is never kept.
 - `broadcaster:<login>` = the sealed Twitch token plus `touched` (ms). It is kept 90 days from its last use: every save refreshes the expiry, the hourly token validation re-saves it, and an admin page view re-saves it when `touched` is more than 7 days old. A 401 from Twitch renews the access token with the stored refresh token. If the record expires or the refresh fails, mod checks stop (`modsReady:false`).
 - `GET /api/admin/:channel` adds `points` (`{rewards:[{rewardId, title, cost, dollars, subscriptionId, status, createdAt}], redemptions:[{id, at, rewardId, user, outcome, dollars, marked}] (the latest 20), limits}`) `pointsLogin` (the points sign-in link) and `pointsReady` (true when the stored broadcaster token holds `channel:manage:redemptions`; the mod page shows **Allow channel point rewards** to the broadcaster or owner until it is). A reward's `status` is the subscription status Twitch answered when it was made (usually `webhook_callback_verification_pending`) until a revocation replaces it, so a pending status is not a fault.
 - `GET /api/admin/:channel` adds `modsReady` (the `broadcaster:<login>` record exists) and `modsLapsed` (`modsconnected:<login>` exists but `broadcaster:<login>` is gone). They are never both true. `modsLapsed` makes the admin page show "Expired" and "Reconnect mod access" instead of "Connect mod access" in Stream setup.
@@ -434,7 +434,7 @@ Message types:
 - `notification` for `channel.chat.message`: routed by `event.broadcaster_user_login`; other
   channels, and signed-up channels that are turned off, are ignored. A subscription whose `user_id` isn't
   the broadcaster reads as the PixFray bot: only messages starting with `!` reach the room (anything else
-  answers 204), and the room's reply goes back through Helix as the bot, at most 6 lines per message. The room requires `subscription.id` to match the connected subscription.
+  answers 204, and outside sentry channels without reading the channel registry), and the room's reply goes back through Helix as the bot, at most 6 lines per message. The room requires `subscription.id` to match the connected subscription.
   Every message refreshes the chatter's presence (at most once per 30 s, with the Twitch name color
   for unregistered chatters). Text matching the command regex below also runs as a command; a
   rejected command is logged as a `command_rejected` event. Twitch gets no reply.
@@ -822,7 +822,7 @@ refused write throws `Auth storage unavailable`. Objects: `auth` holds every dur
 `channel:`, `broadcaster:`, `modsconnected:`, `fighters:`, `mod:`, `bot:twitch`, `owner:`, `app-token:twitch`), so no
 data moved. Rate-limit counters carry nothing long-lived and go to `auth:0` .. `auth:7` (`authShard`, FNV-1a of the key
 mod `AUTH_SHARDS`): `writeLimit` (`w:<user>`, fails open) and `siteAiLimit` (the single `ai:site` key, so the cap stays
-global; fails closed). Sign-up step counts go to `steps`. Per-isolate caches: `bot:twitch` and `owner:<login>` in `record()` for 5 minutes (a missing record
+global; fails closed). Sign-up step counts go to `steps`. Per-isolate caches: `bot:twitch`, `owner:<login>` and `modsconnected:<login>` in `record()` for 5 minutes (a missing record
 isn't kept; a write in this isolate replaces the copy), the app token in `appToken`, and the registry above.
 ChannelRoom keeps `stub.fetch`: its routes read the channel and user from the internal headers and the body from the
 request, and the internal-only calls (backups' `/dev/backup`, EventSub delivery, developer.ts reads) go through the same
@@ -858,7 +858,7 @@ export async function mountUpload(root, {channel, usage, limits, items, refresh}
 // server/developer.ts (Lane E)
 export async function handleDeveloper(request, env, c)
 //   c = {user, owner, fresh, url, path, bodyJson, roomFetch(channel, path, init?), chatAction(channel, action), waitUntil(promise)}
-export async function handleRoomDeveloper(room, request, {path, channel}) // DO: /dev/diagnostics, /dev/logs, /dev/stats, POST /dev/log
+export async function handleRoomDeveloper(room, request, {path, channel, url}) // DO: /dev/diagnostics, /dev/logs, /dev/stats, POST /dev/log
 export function ensureDeveloperSchema(sql)
 export function logRoomError(room, error, context)                     // never throws
 export async function logWorkerError(env, error, context)              // never throws

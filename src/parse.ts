@@ -15,7 +15,7 @@ import { switchMap } from "./served/switches.ts";
 export const UNREADABLE = "The server sent an answer this page can't read. Reload the page and try again";
 
 /** api()'s answer: ok with the parsed body, or failed with the body as sent (error bodies are read loosely). */
-export type Answer<T> =
+type Answer<T> =
   | { ok: true; status: number; data: T }
   // any: an error body as the server sent it; errorText and the per-route codes (off, price) read it loosely
   | { ok: false; status: number; data: any };
@@ -524,7 +524,7 @@ export const parseSignups = shape({ days: num, from: num, start: num, signin: nu
 export type Signups = Value<typeof parseSignups>;
 
 /** A log row (GET /api/dev/logs). */
-export type LogRow = { at: number; source: string; message: string; context?: unknown };
+type LogRow = { at: number; source: string; message: string; context?: unknown };
 export const parseLogs: (value: unknown) => Parsed<LogRow[]> = rows(
   "logs",
   "a log row",
