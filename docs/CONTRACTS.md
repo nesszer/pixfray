@@ -902,7 +902,7 @@ Use SQLite DOs only, and nothing outside Cloudflare Free.
 ## 9. Tests and build
 
 ```
-bun run check              # format:check + lint + typecheck + test:unit (CI, deploy.yml)
+bun run check              # format:check + lint + typecheck + test:unit, side by side (CI, deploy.yml)
 bun run check:fast         # format:check + lint + typecheck (pre-commit hook; pre-push runs test:unit)
 gitleaks git --config .gitleaks.toml --redact .   # secret scan; CI scans the whole history on every push
 bun run audit              # bun audit --audit-level=high; CI fails on a high or critical advisory

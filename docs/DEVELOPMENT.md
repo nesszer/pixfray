@@ -31,7 +31,7 @@ bun run dev
 
 ## Format, lint and types
 
-`bun run check` runs everything below plus the unit tests. The pre-commit hook runs `bun run check:fast`
+`bun run check` runs everything below plus the unit tests, side by side (scripts/check.ts). The pre-commit hook runs `bun run check:fast`
 (everything below, no unit tests), the pre-push hook runs the unit tests, and CI
 (CircleCI, `.circleci/config.yml`) runs it in one job, next to a production build, a gitleaks scan of the
 whole history and `bun run audit`. CI runs on each pull request into `main`. The trigger and auto-cancel settings are
@@ -126,8 +126,8 @@ Changes reach `main` through a pull request:
 1. Commit on a branch (the hooks run), push it and open a PR against `main` (`gh pr create`). Add one change
    fragment, `changes/<slug>.md` (format in `changes/README.md`), instead of bumping the version; the release PR
    runs `bun run release:cut` to bump and roll the fragments up (docs/LIVE_FIX.md "Versions").
-2. Run `bun run ci:box` on the committed branch: every PR check (format, lint, types, unit tests, build, audit) on a
-   cloud box, and a secret scan of the branch's history on your machine. Once the checks have run, its last line names the commit, says
+2. Run `bun run ci:box` on the committed branch: every PR check (format, lint, types, unit tests, build, audit) on three
+   cloud boxes side by side, and a secret scan of the branch's history on your machine. A part whose box does not start runs here instead. Once the checks have run, its last line names the commit, says
    passed or FAILED, and where it ran; put that line in the PR. Run it again after each push. Don't wait for CircleCI or start the GitHub Actions
    workflow by hand; that workflow is for PRs from forks. A fresh reviewer agent, one that didn't write the
    change, reviews the PR against `AGENTS.md` and `DESIGN.md` and posts its findings on the PR. CodeRabbit no longer
@@ -141,16 +141,15 @@ Changes reach `main` through a pull request:
 
 `bun run test:all` runs:
 
-- `bun run check` (format, lint, types and the unit tests; `bun run test:unit` on its own; `bun run check:box` runs it
-  on a cloud box, or here when there is none),
+- `bun run check` (format, lint, types and the unit tests; `bun run test:unit` on its own; `bun run check:box` splits it over three cloud boxes, and runs a part here when its box does not start),
 - both builds and the workerd upload test,
 - the browser tests,
 - the home page's film and bevel shaders, checked by the pixels they draw (`bun run test:shaders`; needs no dev server),
 - a local end-to-end duel against a `cf dev` it starts on port 5199 with its own state folder.
 
-`bun run test:all:box` runs the same suite on cloud boxes, split into 8 jobs and at most 8 boxes at once, so this machine stays free. Each box that needs them builds, makes its own throwaway `.dev.vars` (yours is never sent), and starts and seeds its own server. It does not cover `tests/ui.ts`: run `bun run test:ui:box` for that. A box that could not start its test shows `NO BOX` and fails the run. `node scripts/test-all.ts <name>...` runs only the named tests; the names are `build-versions`, `upload-workerd`, `ui`, `e2e-local`, `smoke`, `dev-ui`, `arena-browser`, `overlay-gpu-restart` and `shaders`.
+`bun run test:all:box` runs the same suite on cloud boxes: 6 jobs on 6 boxes at once, so this machine stays free. Only the job whose tests read the build output builds (`build-versions`, `upload-workerd`, `overlay-gpu-restart`, `shaders`); each job first deletes an old build. Each box makes its own throwaway `.dev.vars` (yours is never sent), and starts and seeds its own server where a test needs one. It does not cover `tests/ui.ts`: run `bun run test:ui:box` for that. A box that could not start its test shows `NO BOX` and fails the run. `node scripts/test-all.ts <name>...` runs only the named tests; the names are `build-versions`, `upload-workerd`, `ui`, `e2e-local`, `smoke`, `dev-ui`, `arena-browser`, `encode-failures`, `overlay-gpu-restart` and `shaders`.
 
-Run `tests/ui.ts` with `bun run test:ui:box` by default, not on your own machine. It splits the tests over 7 boxes, checks that every test ran exactly once (`ui: N of N tests ran`) and takes about 3 minutes. To rerun one test, give the source line of its `withPage` call or a line inside it: `bun run test:ui:box <line>` (30 to 50 s), or `node tests/ui.ts <line>` against a dev server here. Tests in a `for` loop share a line, so all of them run. A failing test prints this command. Screenshots of a box run stay on the box; run the one test here when you need to look at them. Only one such run per folder at a time: a folder gets 8 boxes.
+Run `tests/ui.ts` with `bun run test:ui:box` by default, not on your own machine. It splits the tests over 7 boxes, checks that every test ran exactly once (`ui: N of N tests ran`) and takes about 3 minutes. To rerun one test, give the source line of its `withPage` call or a line inside it: `bun run test:ui:box <line>` (30 to 50 s), or `node tests/ui.ts <line>` against a dev server here. Tests in a `for` loop share a line, so all of them run. A failing test prints this command. Screenshots of a box run stay on the box; run the one test here when you need to look at them. Only one such run per folder at a time: a folder gets 8 boxes. `check:box` and `ci:box` need 3, so run them before or after it.
 
 `bun run test:staging` checks the deployed test site without a browser and `bun run test:staging:overlay` opens its
 demo overlay in headless Chrome. `bun run test:prod` is the read-only production smoke test to run after each production

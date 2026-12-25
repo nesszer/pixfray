@@ -109,7 +109,7 @@ test("all pass: exit 0, every check runs on the box, and the summary shows secon
     .join("\n");
   for (const name of Object.keys(ALL_PASS)) assert.ok(cmds.includes(name), name + " did not run on the box");
   assert.match(r.stdout, /\d+(\.\d+)? ?s\b/, "the summary shows seconds");
-  assert.match(r.stdout, /node tests\/ui\.ts still has to run on this machine/);
+  assert.match(r.stdout, /not covered: ui\. Run it with bun run test:ui:box/);
 });
 
 test("all pass: the box runs checks in parallel, never more than 8 at once, and at least 2 at once", (t) => {

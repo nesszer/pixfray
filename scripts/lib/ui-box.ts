@@ -4,7 +4,7 @@
 import { BOX_PRELUDE, STARTED } from "./check-box.ts";
 import { DEV_VARS_LINE, type Row } from "./test-box.ts";
 
-// box run allows 8 boxes per folder, and one stays free for check:box.
+// box run allows 8 boxes per folder. One stays free, so a check:box beside this run runs its other parts here.
 export const SHARDS = 7;
 
 // The span of each withPage call, 1-based: the call's line, and the line that closes its block when that line starts
