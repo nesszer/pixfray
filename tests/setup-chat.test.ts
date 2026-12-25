@@ -1,7 +1,16 @@
 // The Stream setup tab's pure text: the test chat's replies, the duel signal, the pick lines and the picture's URL.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isDuelDone, parseTestChat, pickLine, sampleSrc } from "../src/admin/chat-lines.ts";
+import { isDuelDone, parseTestChat, pickLine, sampleSrc, sayLine } from "../src/admin/chat-lines.ts";
+
+test("bot lines: the PixFray name takes the bot tone, other lines stay plain", () => {
+  assert.deepEqual(sayLine("PixFray: Duel sounds are on."), {
+    who: "PixFray",
+    text: "Duel sounds are on.",
+    tone: "bot",
+  });
+  assert.deepEqual(sayLine("Plain line"), { who: "", text: "Plain line" });
+});
 
 test("test chat: the duel command starts a duel, in any case and with spaces around it", () => {
   assert.deepEqual(parseTestChat("!fight @Mochi", false), { action: "duel" });

@@ -2,16 +2,19 @@
 import { $, CHANNEL } from "../ui.ts";
 import { chatPanel, type ChatPanel } from "../chat-panel.ts";
 import { fitStage } from "../fit-stage.ts";
-import { ACCEPT_MS, DUEL_TEXT, DUEL_TIMEOUT_MS, isDuelDone, parseTestChat, sampleSrc } from "./chat-lines.ts";
+import { ACCEPT_MS, DUEL_TEXT, DUEL_TIMEOUT_MS, isDuelDone, parseTestChat, sampleSrc, sayLine } from "./chat-lines.ts";
 
 const RESULT = "PixFray: Bean beat Mochi. Viewers see fights like this.";
 const TIMEOUT = "PixFray: The picture didn't play. Reload the page to try again.";
+const STALE = "PixFray: The picture is still finishing the last duel. Reload the page to try again.";
+const NOT_LOADED = "The picture hasn't loaded yet. Scroll to it, then send again.";
+const RESIZED = "PixFray: The picture changed size, so the duel stopped.";
 
 let chat: ChatPanel | undefined; // set by initSetupSide; lines said before that are dropped
 
-// A plain line in the test chat. The picks and the stream check say their lines through it too.
+// A line in the test chat. The picks and the stream check say their lines through it too.
 export function say(text: string) {
-  chat?.add({ who: "", text });
+  chat?.add(sayLine(text));
 }
 
 export function initSetupSide() {
@@ -28,18 +31,25 @@ export function initSetupSide() {
   const panel = chatPanel($<HTMLElement>("#test-log"), hint);
   chat = panel;
 
-  let duelBusy = false;
-  let timeout: ReturnType<typeof setTimeout> | undefined;
-  let loadedSize = ""; // the size the picture last loaded at; "" until it first loads
+  let duelCount = 0; // counts duels; a timer or signal from an older duel is checked against this
+  let playing = 0; // the duel on screen, 0 when none
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let stale = false; // a duel timed out; the picture may still send its done signal for it, so no new duel starts
+  let loadedSize = ""; // the size the picture was asked for; "" until it first loads
+  let ready = false; // the picture's document has loaded at loadedSize
   let visible = false;
 
   const postPaused = () => frame.contentWindow?.postMessage({ demoPaused: !visible }, location.origin);
   const loadPicture = () => {
     loadedSize = size.value;
+    ready = false;
+    stale = false; // a new document has no duel running
     frame.src = sampleSrc(CHANNEL, size.value);
   };
   frame.addEventListener("load", () => {
-    if (loadedSize) postPaused();
+    if (!loadedSize) return;
+    ready = true;
+    postPaused();
   });
   // Hidden tabs and places off screen both read as not intersecting, so the picture pauses there.
   new IntersectionObserver(
@@ -52,45 +62,73 @@ export function initSetupSide() {
     { rootMargin: "200px 0px" },
   ).observe(stage);
   size.addEventListener("input", () => {
-    if (loadedSize && size.value !== loadedSize) loadPicture();
+    if (!loadedSize || size.value === loadedSize) return;
+    if (playing) endDuel(RESIZED);
+    loadPicture();
   });
   const fit = () => fitStage(stage, frame);
   new ResizeObserver(fit).observe(stage);
   fit();
 
-  const finish = (message: string, label: string) => {
-    duelBusy = false;
-    clearTimeout(timeout);
-    say(message);
+  const setSend = (label: string) => {
     send.textContent = label;
   };
+  // Ends the duel on screen. A duel that already ended (or is an older one) does nothing.
+  const finish = (id: number, message: string, label: string) => {
+    if (playing !== id) return;
+    playing = 0;
+    clearTimeout(timer);
+    say(message);
+    setSend(label);
+  };
+  const endDuel = (message: string) => {
+    clearTimeout(timer);
+    playing = 0;
+    say(message);
+    setSend("Send");
+  };
   const startDuel = () => {
-    duelBusy = true;
+    const id = ++duelCount;
+    playing = id;
     panel.add({ who: "Bean", text: DUEL_TEXT, tone: "you" });
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
       panel.add({ who: "Mochi", text: "!accept", tone: "kai" });
-      finish(RESULT, "Send again");
+      finish(id, RESULT, "Send again");
       return;
     }
-    setTimeout(() => {
+    timer = setTimeout(() => {
+      if (playing !== id) return;
       panel.add({ who: "Mochi", text: "!accept", tone: "kai" });
       frame.contentWindow?.postMessage({ demoDuel: true }, location.origin);
-      timeout = setTimeout(() => finish(TIMEOUT, "Send"), DUEL_TIMEOUT_MS);
+      timer = setTimeout(() => {
+        stale = true;
+        finish(id, TIMEOUT, "Send");
+      }, DUEL_TIMEOUT_MS);
     }, ACCEPT_MS);
   };
 
   form.addEventListener("submit", (e) => {
     e.preventDefault();
-    const step = parseTestChat(input.value, duelBusy);
-    if (step.action === "duel") startDuel();
-    else if (step.action === "hint") {
+    const step = parseTestChat(input.value, playing !== 0);
+    if (step.action === "duel") {
+      if (!ready) {
+        hint.textContent = NOT_LOADED;
+        panel.flashHint();
+      } else if (stale) say(STALE);
+      else startDuel();
+    } else if (step.action === "hint") {
       hint.textContent = step.text;
       panel.flashHint();
     } else say(step.text);
   });
   window.addEventListener("message", (e: MessageEvent) => {
-    if (!duelBusy || e.source !== frame.contentWindow || e.origin !== location.origin || !isDuelDone(e.data)) return;
-    finish(RESULT, "Send again");
+    if (e.source !== frame.contentWindow || e.origin !== location.origin || !isDuelDone(e.data)) return;
+    // The done signal of the timed-out duel clears the stale state; it never finishes a duel that started after it.
+    if (stale) {
+      stale = false;
+      return;
+    }
+    if (playing) finish(playing, RESULT, "Send again");
   });
 
   // The h1 names the channel for the tab it sits on; the tabs flip aria-selected whichever code selects them.

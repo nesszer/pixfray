@@ -347,6 +347,7 @@ export function renderChecklist() {
   if (overlayLit) setStatus(live, celebrateText, "ok");
   else setStatus(live, open === "check-overlay" && !overlayNow ? "Waiting for OBS" : "");
   $<HTMLElement>("#obs-drag").hidden = overlayLit;
+  $<HTMLElement>("#obs-drop-note").hidden = overlayLit;
   $<HTMLElement>("#picks").hidden = overlayLit;
   const progress = `Stream setup: ${done} of ${required.length} steps done`;
   $("#check-title").textContent = done === required.length ? "Stream setup is done" : progress;

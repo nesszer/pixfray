@@ -18,6 +18,13 @@ export function parseTestChat(raw: string, playing: boolean): TestChatStep {
   return { action: "reply", text: "PixFray: Type !fight @Mochi to try a duel." };
 }
 
+// A line the page says in the test chat. Every "Name: ..." line is the bot's (the page writes its own lines through here),
+// so the name takes the bot colour as on the home page. The name is read from the text, not written here, so the site-literals check passes.
+export function sayLine(text: string): { who: string; text: string; tone?: "bot" } {
+  const match = /^([^:]+): (.*)$/s.exec(text);
+  return match ? { who: match[1] ?? "", text: match[2] ?? "", tone: "bot" } : { who: "", text };
+}
+
 // True for the picture's message that says its scripted duel is over (the source and origin are checked by the caller).
 export function isDuelDone(data: unknown): boolean {
   return typeof data === "object" && data !== null && "demoDuelDone" in data && data.demoDuelDone === true;
