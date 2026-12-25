@@ -1,4 +1,5 @@
 import { hasOpenDuel, hiddenResults, pairRankedLeft, parseGameCommand, shownProfile } from "./game.ts";
+import { channelState, isOn } from "./channels.ts";
 import { logRoomEvent } from "./developer.ts";
 import { liveStream } from "./eventsub.ts";
 import { effectiveStats, HATS, hatUnlocked, pointsFor, spentOn } from "./upgrades.ts";
@@ -543,6 +544,22 @@ export function checkinTest(room: ChannelRoom, now = Date.now()) {
     .exec<{ until: number; by_name: string }>("SELECT until, by_name FROM checkin_test WHERE id = 1")
     .toArray()[0];
   return row && row.until > now ? { until: row.until, by: row.by_name } : null;
+}
+
+// False once the channel is turned off (its room is never told). Asked before the bot posts on its own.
+export const botMayPost = async (room: ChannelRoom, channel: string) => isOn(await channelState(room.env, channel));
+// A mod's saved !loot command: it answers instead of PixFray's, so drops stay shut.
+export const customLoot = (room: ChannelRoom) =>
+  room.ctx.storage.sql.exec("SELECT 1 FROM bot_commands WHERE name = '!loot'").toArray().length > 0;
+
+// Twitch's answer on whether the channel is live (currentStream keeps it a minute). A failed lookup counts as offline.
+export async function lootLive(room: ChannelRoom, channel: string, now: number): Promise<boolean> {
+  try {
+    return Boolean(await currentStream(room, channel, now));
+  } catch (error) {
+    logRoomEvent(room, "warn", "twitch stream lookup failed", { channel, via: "loot", error: errorText(error, 200) });
+    return false;
+  }
 }
 
 // The channel's live stream {id, startedAt} or null. Twitch's answer is kept for a minute; a failed lookup throws.

@@ -23,10 +23,16 @@ export type Sprite = Omit<CatalogItem, "frames" | "animations" | "fps" | "walk">
   animations: Record<string, Frame[]>;
   image: HTMLImageElement;
   loaded: boolean;
+  /** The last load failed, or takes over SLOW_MS: the fighter draws as the plain fallback figure until it works. */
+  failed: boolean;
   fps: number;
   fit?: number;
   walk?: { image: HTMLImageElement; frames: Frame[]; ready: boolean };
+  /** Starts loading the sheets; the draw loop calls it for whoever is on stage. Later calls do nothing. */
+  load: () => void;
 };
+const SLOW_MS = 1000; // a sheet still on its way after this long: show the fallback figure meanwhile
+const RETRY_MS = 30_000; // how long after a failed load a character on stage asks again
 export const sprites = new Map<string, Sprite>();
 /** The built-in characters a chatter without a saved look gets at random; the entry fills it. */
 export const ids: string[] = [];
@@ -66,34 +72,43 @@ function addSprite(id: string, item: CatalogItem) {
   }
   const image = new Image();
   const { walk: rawWalk, ...rest } = item;
+  const walk = readWalk(rawWalk);
   const sprite: Sprite = {
     ...rest,
     frames: validFrames(item.frames),
     animations,
     image,
     loaded: false,
+    failed: false,
     fps: Math.max(1, Math.min(30, Number(item.fps) || 8)),
+    // Only characters on stage are fetched: the whole catalog is about 18 MB, on the connection the stream goes out on.
+    load() {
+      if (!image.src) {
+        image.src = url.href;
+        setTimeout(() => (sprite.failed ||= !sprite.loaded), SLOW_MS);
+      }
+      if (walk && sprite.walk && !sprite.walk.image.src) sprite.walk.image.src = walk.url;
+    },
   };
   image.onload = () => {
     if (!sprite.frames.length && image.naturalWidth && image.naturalHeight)
       sprite.frames = [{ x: 0, y: 0, w: image.naturalWidth, h: image.naturalHeight }];
     sprite.loaded = sprite.frames.length > 0;
+    sprite.failed = !sprite.loaded;
     if (sprite.loaded) sprite.fit = bulkFit(image, sprite.frames[0]!); // loaded means frames is not empty
   };
   image.onerror = () => {
-    sprite.loaded = false;
+    sprite.failed = true;
+    setTimeout(() => image.removeAttribute("src"), RETRY_MS); // load() may ask again
   };
-  image.src = url.href;
-  const walk = readWalk(rawWalk);
   if (walk) {
     const w = { image: new Image(), frames: walk, ready: false };
     w.image.onload = () => {
       w.ready = walkSheetFits(w.image.naturalWidth, w.image.naturalHeight, walk[0]!); // !: readWalk gave 4 frames
     };
     w.image.onerror = () => {
-      w.ready = false;
+      setTimeout(() => w.image.removeAttribute("src"), RETRY_MS);
     };
-    w.image.src = walk.url;
     sprite.walk = w;
   }
   sprites.set(id, sprite);

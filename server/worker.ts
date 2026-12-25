@@ -32,15 +32,7 @@ import {
   MAX_POINT_REWARDS,
 } from "./points.ts";
 import type { PointReward } from "./points.ts";
-import {
-  EVENTSUB_PATH,
-  BOT_LOGIN_URL,
-  handleEventsub,
-  connectChat,
-  disconnectChat,
-  sendChatMessages,
-  twitchUserId,
-} from "./eventsub.ts";
+import { EVENTSUB_PATH, handleEventsub, sendChatMessages } from "./eventsub.ts";
 import {
   channelState,
   isOn,
@@ -60,19 +52,22 @@ import {
   parseShopBuy,
   parseSpriteSubmit,
 } from "./parse.ts";
-import { siteOrigin, channelPageRedirect, isPage } from "./hosts.ts";
+import { siteOrigin, channelPageRedirect, isPage, seoFile } from "./hosts.ts";
 import { sentryChannels } from "./sentry.ts";
 import { sendSentryNotice, sentryStatusEmbed, sentryUsageEmbed } from "./discord.ts";
 import type { SentryCommand } from "./eventsub.ts";
 import { secure, PAGE_CSP, START_CSP, API_CSP } from "./security.ts";
 import { writeLimit } from "./ratelimit.ts";
 import { countStep, opensStart } from "./setup-steps.ts";
+import { joinChatOnSignIn } from "./sign-in-chat.ts";
+import { chatAction } from "./chat-source.ts";
 import { EDGE_TTL, edgeCached, restampState } from "./edge-cache.ts";
-import { bodyJson, bodyOr, httpError, json, postJson, refuse } from "./http.ts";
+import { looksLogins } from "./room-shared.ts";
+import { bodyJson, bodyOr, json, postJson, refuse } from "./http.ts";
 import type { Env } from "./env.ts";
 import type { Access, TwitchUser } from "./auth.ts";
-import type { ChatStatus } from "./game.ts";
-import { lootChannels } from "./loot.ts";
+import { requestReads } from "./request-auth.ts";
+import { lootRuns } from "./loot.ts";
 export { ChannelRoom, AuthStore, BackupWorkflow };
 import type { JsonObject } from "./parse.ts";
 import type { HttpError } from "./http.ts";
@@ -203,37 +198,6 @@ async function pointsAction(
   return r;
 }
 
-// Chat source lifecycle (owner or mod via /api/admin, owner via /api/dev). The room only records the outcome.
-async function chatAction(
-  env: Env,
-  url: URL,
-  channel: string,
-  action: string,
-  { takeover = false }: { takeover?: boolean } = {},
-): Promise<Response> {
-  const room = (path: string, body?: JsonObject) => internal(null, env, channel, path, body);
-  const current = await (await room("/chat")).json<ChatStatus>();
-  if (action === "disconnectChat") {
-    await disconnectChat(env, { subscriptionId: current.subscriptionId, url });
-    return room("/chat", { action: "disconnected", reason: "disconnected" });
-  }
-  const origin = env.PUBLIC_ORIGIN || url.origin;
-  // CHAT_BOT (test site): chat is read and answered by the PixFray bot account (bot:twitch, signed in at /auth/login?bot=1).
-  if (env.CHAT_BOT === "1") {
-    const bot = await record<{ id?: string } | null>(env, "bot:twitch");
-    if (!bot?.id)
-      throw httpError(`Sign in the PixFray bot account first at ${BOT_LOGIN_URL}`, 409, { reconnect: BOT_LOGIN_URL });
-    const broadcasterId =
-      (channel === site.defaultChannel && env.OWNER_TWITCH_ID) || (await twitchUserId(env, channel));
-    if (!broadcasterId) throw httpError(`Twitch has no channel named ${channel}`, 404);
-    const sub = await connectChat(env, { broadcasterId, userId: bot.id, channel, origin, url, takeover });
-    return room("/chat", { action: "connected", ...sub });
-  }
-  const broadcasterId =
-    env.OWNER_TWITCH_ID || (await record<{ id?: string } | null>(env, "owner:" + channel))?.id || "";
-  const sub = await connectChat(env, { broadcasterId, origin, url, takeover });
-  return room("/chat", { action: "connected", ...sub });
-}
 // Pages pass through the Worker (run_worker_first), and public/_headers doesn't reach responses a Worker returns,
 // so the page headers are set here: no framing by other sites (clickjacking), and the staging and test sites stay out of search.
 // The home page (/) is the intro; with ?channel= it is that channel's fighter page. /play/ is the channel picker (the
@@ -284,28 +248,6 @@ async function ownAdmin(request: Request, env: Env, url: URL): Promise<string | 
   } catch {
     return null;
   }
-}
-// robots.txt and sitemap.xml follow the host: the production site lists its public pages, and the test site stays out of search.
-const PUBLIC_PAGES = ["/", "/play/", "/start/", "/changelog/", "/privacy/"];
-function seoFile(url: URL, path: string): Response {
-  const text = (body: string, type: string) =>
-    new Response(body, {
-      headers: { "Content-Type": type + "; charset=utf-8", "Cache-Control": "public, max-age=3600" },
-    });
-  const main = url.origin === site.origins.production;
-  if (path === "/sitemap.xml") {
-    if (!main) return new Response("Not found", { status: 404 });
-    const urls = PUBLIC_PAGES.map((p) => `  <url><loc>${url.origin}${p}</loc></url>\n`).join("");
-    const xmlns = "http://www.sitemaps.org/schemas/sitemap/0.9";
-    return text(
-      `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="${xmlns}">\n${urls}</urlset>\n`,
-      "application/xml",
-    );
-  }
-  if (url.origin === site.origins.test || /^(staging|test)\./.test(url.hostname))
-    return text("User-agent: *\nDisallow: /\n", "text/plain");
-  const sitemap = main ? `\nSitemap: ${url.origin}/sitemap.xml\n` : "";
-  return text(`User-agent: *\nDisallow: /api/\nDisallow: /auth/\n${sitemap}`, "text/plain");
 }
 // Test site only: DEV_TOOLS_TOKEN is declared only by `cf deploy --mode test`, and only the test secrets file holds it
 // (cf deploy uploads every key in the file, declared or not), so production has no token to match.
@@ -415,7 +357,7 @@ async function feedbackRoute(
 // room repeats the DEV_TOOLS_TOKEN check.
 async function devtoolsRoute(request: Request, env: Env, path: string, dev: boolean): Promise<Response> {
   // both groups are required in the pattern, so a match has them
-  const m = /^\/api\/devtools\/([a-z0-9_]{1,25})\/(profile|chat|live|shop|style|sprite|export)$/.exec(path) as
+  const m = /^\/api\/devtools\/([a-z0-9_]{1,25})\/(profile|chat|live|welcome|shop|style|sprite|export)$/.exec(path) as
     | (RegExpExecArray & [string, string, string])
     | null;
   if (!dev || !m) return json({ error: "Not found" }, 404);
@@ -443,6 +385,8 @@ async function devtoolsRoute(request: Request, env: Env, path: string, dev: bool
     if (!live.ok) return json({ error: live.error }, 400);
     return room("/dev-live", { live: live.value.live, streamId: live.value.streamId.slice(0, 40) });
   }
+  // Forgets the test site's first overlay, so the next one to connect gets the welcome fight again.
+  if (action === "welcome") return room("/dev-welcome", {});
   const account = parseDevAccount(data);
   if (!account.ok) return json({ error: account.error }, 400);
   const userId = account.value.userId,
@@ -643,7 +587,18 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
       return json({ error: "Invalid dev token" }, 401);
     if (mutating && !dev && request.headers.get("Origin") !== url.origin)
       return json({ error: "Same-origin request required" }, 403);
-    if (path.startsWith("/auth/")) return await handleAuth(request, env, (p) => ctx?.waitUntil?.(p));
+    if (path.startsWith("/auth/"))
+      return await handleAuth(
+        request,
+        env,
+        (p) => ctx?.waitUntil?.(p),
+        (channel, asked) =>
+          joinChatOnSignIn(env, channel, asked, {
+            status: (c) => internal(null, env, c, "/chat"),
+            connect: (c) => chatAction(internal, env, url, c, "connectChat"),
+            waitUntil: (p) => ctx?.waitUntil?.(p),
+          }),
+      );
     if (path === "/robots.txt" || path === "/sitemap.xml") return seoFile(url, path);
     if (!path.startsWith("/api/")) return channelPageRedirect(env, url) || (await page(request, env, url, ctx));
     // Public health check: up or not, plus the build's app version and commit (public: the version is on /changelog/,
@@ -654,9 +609,11 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
     }
     if (!env.INTERNAL_SECRET || !env.AUTH_SECRET) return json({ error: "Server secrets are not configured" }, 503);
     // The dev token is the owner only on DEV_OWNER_PATHS; elsewhere it is nobody (and reads no session cookie).
-    const s = dev ? null : await session(request, env),
+    // A signed-in channel request reads its session, owner, channel and mod records in one call (request-auth.ts).
+    const read = dev ? undefined : await requestReads(request, env, CHANNEL_ROUTE.exec(path)?.[2]);
+    const s = dev ? null : await session(request, env, read),
       user = dev ? (DEV_OWNER_PATHS.test(path) ? await devUser(env) : null) : s?.user || null,
-      owner = await isOwner(env, user);
+      owner = await isOwner(env, user, read);
     if (path.startsWith("/api/devtools/")) return await devtoolsRoute(request, env, path, dev);
     if (path === "/api/session")
       return json({ user, owner, configured: configured(env), channels: CHANNELS, productionEnabled: false });
@@ -680,18 +637,18 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
         path,
         bodyJson,
         roomFetch: rooms,
-        chatAction: (channel, action, opts) => chatAction(env, url, channel, action, opts),
+        chatAction: (channel, action, opts) => chatAction(internal, env, url, channel, action, opts),
         waitUntil: (p) => ctx?.waitUntil?.(p),
       });
     const match = CHANNEL_ROUTE.exec(path);
     if (!match) return json({ error: "Not found" }, 404);
     // route and channel are required groups in the pattern, and route is a ROUTES key; id is optional
     const [, route, channel, id] = match as RegExpExecArray & [string, keyof typeof ROUTES, string, string | undefined];
-    const state = await channelState(env, channel);
+    const state = await channelState(env, channel, read);
     const reads = request.method === "GET";
     // A channel the owner turned off, or held for review, keeps only the streamer's sign-in and admin page (read),
     // the public lists and the viewer's own reads. Its admin writes, uploads and public image bytes stay closed.
-    const heldByOwner = state === "paused" && (await ownerTurnedOff(env, channel));
+    const heldByOwner = state === "paused" && (await ownerTurnedOff(env, channel, read));
     const heldOpen =
       route === "access" ||
       (route === "admin" && reads) ||
@@ -725,7 +682,7 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
       dev,
       id: id || "",
       bodyJson,
-      access: () => access(env, user, channel),
+      access: () => access(env, user, channel, read),
       roomFetch: (p, init) => rooms(channel, p, init),
       ctx,
     });
@@ -784,15 +741,18 @@ const ROUTES = {
       restamp: restampState,
     }),
   ),
-  // Saved looks for the overlay: public, the same fields the leaderboard shows.
   live: getOnly(({ request, env, url, channel }) =>
     internal(request, env, channel, url.searchParams.get("role") === "overlay" ? "/live?role=overlay" : "/live"),
   ),
   profile,
   leaderboard: getOnly(leaderboard),
-  looks: getOnly(({ request, env, url, channel }) =>
-    internal(request, env, channel, "/looks?u=" + encodeURIComponent((url.searchParams.get("u") || "").slice(0, 600))),
-  ),
+  // Saved looks for the overlay: public, the same fields the leaderboard shows, kept 2 s in the colo's cache per login
+  // list. Not stored for the owner or the dev token, as for state.
+  looks: getOnly(({ request, env, url, channel, owner, dev, ctx }) => {
+    const u = "?u=" + encodeURIComponent(looksLogins((url.searchParams.get("u") || "").slice(0, 600)).join(","));
+    const ask = () => internal(request, env, channel, "/looks" + u);
+    return edgeCached(url.origin + url.pathname + u, EDGE_TTL.looks, ctx, ask, { store: !owner && !dev });
+  }),
   // Built-in characters plus the channel's own, the same for every viewer: kept 10 s in the colo's cache. ?fresh=1
   // skips the cached copy (and replaces it): the overlay after an unknown sprite id, the fighter page after a change.
   catalog: getOnly(({ request, env, url, channel, ctx }) =>
@@ -938,7 +898,7 @@ async function adminView({ request, env, channel, state }: RouteArgs, roles: Acc
     access: roles,
     checkinTestAllowed: channel === site.defaultChannel,
     chatBot: env.CHAT_BOT === "1" ? { login: bot?.login || "", debug: env.BOT_DEBUG === "1" } : null,
-    lootOn: lootChannels(env).includes(channel),
+    lootOn: lootRuns(env, channel),
     modsReady,
     modsLapsed,
     pointsLogin: pointsLoginUrl(channel),
@@ -990,7 +950,7 @@ async function adminAction(
   if (action === "connectChat" && env.CHAT_BOT !== "1" && channel !== site.defaultChannel)
     return json({ error: "This channel needs the PixFray chat bot for chat." }, 400);
   if (action === "connectChat" || action === "disconnectChat")
-    return chatAction(env, url, channel, action, { takeover });
+    return chatAction(internal, env, url, channel, action, { takeover });
   return internal(
     request,
     env,

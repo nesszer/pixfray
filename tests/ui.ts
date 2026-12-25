@@ -60,6 +60,7 @@ const config = {
   overlayBubbles: true,
   overlayFx: true,
   overlaySound: false,
+  botCompact: false,
   petPriceCommon: 30,
   petPriceUncommon: 75,
   petPriceRare: 180,
@@ -1701,6 +1702,48 @@ try {
         // the OBS Browser Source link moved here from the viewer page
         await valueHas(page, "#obs-url", /\/overlay\.html\?channel=nesszerra&size=64&arena=1$/);
         await attrHas(page, "#demo", "href", /arena=1&demo=1$/);
+        // the tile carries the same link plus the name and size OBS reads on drop, and follows the size slider
+        const setSize = (value: string) =>
+          page.locator("#size").evaluate((n: HTMLInputElement, v) => {
+            n.value = v;
+            n.dispatchEvent(new Event("input", { bubbles: true }));
+          }, value);
+        const layer = "&layer-name=PixFray%20overlay&layer-width=1920&layer-height=1080";
+        for (const px of ["72", "64"]) {
+          await setSize(px);
+          const link = await page.inputValue("#obs-url");
+          assert.match(link, new RegExp(`size=${px}&`));
+          assert.equal(await page.getAttribute("#obs-tile", "href"), link + layer);
+        }
+        if (await page.evaluate(() => matchMedia("(hover: hover) and (pointer: fine)").matches)) {
+          await attrHas(page, "#obs-tile", "draggable", /^true$/);
+          // a click or Enter copies the plain link and never leaves the page
+          const before = page.url(),
+            link = await page.inputValue("#obs-url");
+          const clipboard = (works: boolean) =>
+            page.evaluate((ok) => {
+              delete document.body.dataset.copied;
+              navigator.clipboard.writeText = async (text) => {
+                if (!ok) throw new Error("refused");
+                document.body.dataset.copied = text;
+              };
+            }, works);
+          for (const act of [() => page.click("#obs-tile"), () => page.press("#obs-tile", "Enter")]) {
+            await clipboard(true);
+            await act();
+            await page.waitForFunction(() => document.body.dataset.copied);
+            assert.equal(await page.evaluate(() => document.body.dataset.copied), link);
+            await waitText(page, "#copy-status", /^Link copied/);
+          }
+          // a refused clipboard shows the link, selected
+          await clipboard(false);
+          await page.click("#obs-tile");
+          await waitText(page, "#copy-status", /copy it with/);
+          await visibleIs(page, "#obs-url", true);
+          assert.equal(await page.evaluate(() => getSelection()?.toString()), link);
+          assert.equal(page.url(), before, "the tile never leaves the page");
+          await page.click("#obs-manual > summary");
+        } else await hidden(page, "#obs-tile", "no drag tile on touch screens");
         await visibleIs(page, "#owner-chat", role === "owner");
         // the server refuses a mod's removePlayer (broadcaster or owner only), so a mod gets no Remove button on the
         // players or ranks rows; the owner does
@@ -1870,7 +1913,7 @@ try {
         await posted(revert, { action: "rollbackConfig", payload: { version: 2 } });
         await page.click("#tab-chat");
         // Duel announcements save to the channel config (live overlays follow it); the link stays the same.
-        await page.click("#obs-setup details > summary"); // overlay options start folded
+        await page.click("#overlay-settings > summary"); // overlay options start folded
         await valueIs(page, "#announce", "off");
         await page.selectOption("#announce", "top");
         await waitText(page, "#announce-status", /within seconds/);
@@ -2038,6 +2081,8 @@ try {
   for (const s of sizes)
     await withPage(s, async (page) => {
       let overlays = 0,
+        botStatus: object | null = null,
+        botEnabled = true,
         chatStatus: object = disconnected;
       const posts = await stubAdmin(page, {
         lb: board,
@@ -2046,7 +2091,10 @@ try {
           chatStatus,
           checkinTestAllowed: true,
           ...botSite,
+          botStatus,
+          config: { ...config, botEnabled },
           overlays,
+          firstOverlayAt: overlays ? Date.now() : 0,
         }),
         post: (body, r) => {
           if (body.action !== "checkinTest") return null;
@@ -2055,21 +2103,62 @@ try {
         },
       });
       await visit(page, "/admin/", "#setup-next:not([hidden])");
-      await textIs(page, "#setup-next", "Stream setup: 0 of 2 steps done. Next: open the overlay in OBS.");
+      await textIs(page, "#setup-next", "Stream setup: 0 of 3 steps done. Next: add the PixFray bot to your chat.");
       await page.click("#setup-next a");
       await visibleIs(page, "#panel-chat", true);
-      assert.equal(await page.evaluate(() => document.activeElement!.id), "check-overlay"); // a page always has a focused element
-      await textIs(page, "#check-title", "Stream setup: 0 of 2 steps done");
-      await textHas(page, "#check-overlay", /To do.*No overlay is open/s);
+      assert.equal(await page.evaluate(() => document.activeElement!.id), "check-bot"); // a page always has a focused element
+      await textIs(page, "#check-title", "Stream setup: 0 of 3 steps done");
+      await textHas(page, "#check-overlay", /To do.*Not added yet\./s);
       await textIs(page, "#check-bot [data-badge]", "To do");
-      await textHas(page, "#check-mods", /Done.*moderators of nesszerra can sign in/s);
+      await textHas(page, "#check-mods", /Done.*Your Twitch moderators can sign in\./s);
       await shot(page, "admin-checklist-" + s.name, "#setup-check");
-      // an overlay opens in OBS and the bot reads chat: the next refresh finishes setup
-      overlays = 1;
+      // the bot reads chat, then an overlay opens in OBS: the next refresh finishes setup
       chatStatus = chatOn({ source: "twitch", createdAt: now });
-      await waitText(page, "#check-title", /^Stream setup is done$/, { timeout: 15000 });
+      await waitText(page, "#check-bot [data-badge]", /^Done$/, { timeout: 15000 });
+      await textHas(page, "#check-title", /^Stream setup: 1 of 3 steps done$/);
+      await textIs(page, "#live", "Waiting for OBS");
+      overlays = 1;
+      await waitText(page, "#check-title", /^Stream setup: 2 of 3 steps done$/, { timeout: 15000 });
+      await textIs(page, "#live", "It's working, look at OBS"); // the overlay connected just now: celebrate for 20 s
+      await hidden(page, "#obs-drag");
       await textHas(page, "#check-overlay", /1 overlay is connected right now/);
+      // the !fray step: waits, says why an answer didn't go out, then finishes on the bot's answer
+      await textHas(page, "#check-fray", /To do.*Not tried yet\./s);
+      await page.click("#check-fray .step-toggle");
+      await textIs(page, "#fray-live", "Waiting for !fray");
+      await attrIs(page, "#fray-open", "href", "https://www.twitch.tv/popout/nesszerra/chat");
+      await shot(page, "admin-fray-step-" + s.name, "#check-fray");
+      botStatus = { heardAt: now, sentAt: 0, failedText: "Twitch rate limit (429)" };
+      await waitText(page, "#fray-live", /its answer didn't go out: Twitch rate limit \(429\)$/, { timeout: 8000 });
+      // folded, it still says the try failed
+      await page.click("#check-bot .step-toggle");
+      await textHas(page, "#check-fray", /To do.*The bot's answer didn't go out\./s);
+      const small = await page
+        .locator("#setup-account .btn:visible, .setup-steps .btn:visible")
+        .evaluateAll((all) => all.filter((b) => b.getBoundingClientRect().height < 44).map((b) => b.textContent));
+      assert.deepEqual(small, [], "every setup button is at least 44 px high");
+      // the answer to !fray off doesn't finish the step: a bot that is off ignores every other command
+      botEnabled = false;
+      botStatus = { heardAt: now, sentAt: now, failedText: "" };
+      await waitText(page, "#check-fray [data-detail]", /^The bot is turned off\.$/, { timeout: 15000 });
+      await textIs(page, "#check-fray [data-badge]", "To do");
+      await page.click("#check-fray .step-toggle");
+      botEnabled = true;
+      botStatus = { heardAt: now, sentAt: 0, failedText: "" };
+      await waitText(page, "#fray-text", /^The bot answers in your chat/, { timeout: 15000 });
+      botStatus = { heardAt: now, sentAt: now, failedText: "" };
+      await waitText(page, "#fray-live", /^The bot answered\. Viewers can play now\.$/, { timeout: 8000 });
+      await hidden(page, "#fray-setup");
+      await textIs(page, "#check-title", "Stream setup is done");
       await hidden(page, "#setup-next");
+      // a second overlay (PixFray added twice in OBS) shows Check even while the step is folded
+      overlays = 2;
+      await waitText(page, "#check-overlay [data-badge]", /^Check$/, { timeout: 15000 });
+      await textHas(
+        page,
+        "#check-overlay [data-detail]",
+        /^2 overlays are connected, so you may have added PixFray twice\. Delete the extra one/,
+      );
       // check-in test mode: on for 15 minutes, then off again
       await page.click("#checkin-test-toggle");
       await waitText(page, "#checkin-test-title", /^!daily test mode is on$/);
@@ -2079,6 +2168,108 @@ try {
       await waitText(page, "#checkin-test-title", /^Test !daily while offline$/);
       assert.deepEqual(posts.at(-1), { action: "checkinTest", value: false });
     });
+  // 7b. Quick picks under "Add the overlay to OBS": each pick saves one config patch, and the radios show the saved config.
+  for (const s of sizes)
+    await withPage(s, async (page) => {
+      let cfg: Loose = config,
+        version = 1,
+        overlays = 0,
+        refuse = false;
+      const posts = await stubAdmin(page, {
+        lb: board,
+        snapshot: () => ({
+          ...botSite,
+          chatStatus: chatOn({ source: "twitch", createdAt: now }),
+          overlays,
+          firstOverlayAt: overlays ? Date.now() : 0,
+          config: cfg,
+          configVersion: version,
+        }),
+        post: (body, r) => {
+          if (body.action !== "config") return null;
+          if (refuse) return json(r, { error: "Config is locked by another mod" }, 409);
+          cfg = { ...cfg, ...body.payload.patch };
+          version += 1;
+          return json(r, { ok: true });
+        },
+      });
+      await visit(page, "/admin/", "#setup-next:not([hidden])");
+      await textIs(page, "#check-title", "Stream setup: 1 of 3 steps done");
+      await page.click("#setup-next a");
+      await visibleIs(page, "#picks", true, "the picks show while OBS is not connected");
+      await checkedIs(page, 'input[name="pick-size"][value="64"]', true);
+      await checkedIs(page, 'input[name="pick-sound"][value="off"]', true);
+      await checkedIs(
+        page,
+        'input[name="pick-loot"][value="chill"]',
+        true,
+        "the config's 30 min and no reminder check Chill",
+      );
+      await checkedIs(page, 'input[name="pick-loot"][value="lively"]', false);
+      await checkedIs(page, 'input[name="pick-reply"][value="full"]', true);
+      await shot(page, "admin-picks-" + s.name, "#picks");
+      // a size pick only moves the slider: the tile follows, nothing is saved
+      await page.click('#picks label.pick:has(input[name="pick-size"][value="96"])');
+      await valueIs(page, "#size", "96");
+      await checkedIs(page, 'input[name="pick-size"][value="96"]', true);
+      await attrHas(page, "#obs-tile", "href", /size=96&/);
+      assert.equal(posts.length, 0, "a size pick saves nothing");
+      await page.click('#picks label.pick:has(input[name="pick-reply"][value="short"])');
+      await waitText(page, "#picks-status", /^Saved\. Bot replies: compact\.$/);
+      assert.deepEqual(posts.at(-1)?.payload.patch, { botCompact: true });
+      await checkedIs(page, 'input[name="pick-reply"][value="short"]', true, "the saved pick stays checked");
+      // two fast picks: both are saved, in order
+      const before = posts.length;
+      await page.click('#picks label.pick:has(input[name="pick-sound"][value="on"])');
+      await page.click('#picks label.pick:has(input[name="pick-loot"][value="lively"])');
+      await waitText(page, "#picks-status", /^Saved\. Bot posts: loot every 15 min\.$/);
+      const sent = posts.slice(before);
+      assert.deepEqual(
+        sent.map((b) => b.payload.patch),
+        [{ overlaySound: true }, { lootEveryMin: 15, reminderMin: 30 }],
+      );
+      assert.ok(!sent.some((b) => "baseVersion" in b.payload), "another mod's save can't refuse a pick");
+      await checkedIs(page, 'input[name="pick-loot"][value="lively"]', true);
+      await checkedIs(page, 'input[name="pick-sound"][value="on"]', true);
+      // a refused save puts the radio back on the saved pick and says why
+      refuse = true;
+      await page.click('#picks label.pick:has(input[name="pick-reply"][value="full"])');
+      await waitText(page, "#picks-status", /^Couldn't save: Config is locked by another mod\.$/);
+      await checkedIs(
+        page,
+        'input[name="pick-reply"][value="short"]',
+        true,
+        "the refused pick goes back to the saved one",
+      );
+      await checkedIs(page, 'input[name="pick-reply"][value="full"]', false);
+      refuse = false;
+      // OBS connects: the picks go away with the drag tile
+      await textIs(page, "#live", "Waiting for OBS");
+      overlays = 1;
+      await waitText(page, "#live", /^It's working, look at OBS$/, { timeout: 15000 });
+      await hidden(page, "#obs-drag");
+      await hidden(page, "#picks", "the picks hide once OBS connects");
+    });
+  // Without the PixFray bot, the two bot picks have nothing to change, so only size and sounds show.
+  await withPage(sizes[0]!, async (page) => {
+    await stubAdmin(page, {
+      lb: board,
+      snapshot: () => ({
+        ...botSite,
+        chatBot: null,
+        chatStatus: chatOn({ source: "twitch", createdAt: now }),
+        overlays: 0,
+        firstOverlayAt: 0,
+        config,
+        configVersion: 1,
+      }),
+    });
+    await visit(page, "/admin/", "#setup-next:not([hidden])");
+    await page.click("#setup-next a");
+    await visibleIs(page, '#picks input[name="pick-size"][value="64"]', true);
+    await hidden(page, '#picks fieldset:has(input[name="pick-loot"])', "no bot: no loot pick");
+    await hidden(page, '#picks fieldset:has(input[name="pick-reply"])', "no bot: no replies pick");
+  });
   // 7a. Chat commands: shown while the PixFray bot reads chat; add, edit, delete and set a counter.
   for (const s of sizes)
     await withPage(s, async (page) => {
@@ -2206,7 +2397,7 @@ try {
         "not connected",
         "Mod access isn't connected. miolafff has to connect it from their own Stream setup page.",
       ],
-      ["owner", "connected", "Twitch moderators of miolafff can sign in and use this page."],
+      ["owner", "connected", "Your Twitch moderators can sign in."],
       ["owner", "expired", "Mod access expired. miolafff has to reconnect it from their own Stream setup page."],
       [
         "broadcaster",
@@ -2304,10 +2495,10 @@ try {
             await waitText(page, "#check-bot [data-badge]", /^Done$/);
             assert.deepEqual(posts, [{ action: "connectChat" }], "pressing Connect chat connects once");
             await textHas(page, "#chat-status", /Chat connected/);
-            await textIs(page, "#check-title", "Stream setup is done");
+            await textIs(page, "#check-title", "Stream setup: 2 of 3 steps done");
           } else if (access === broadcasterAccess) {
             await textIs(page, "#check-bot [data-badge]", "To do");
-            await textIs(page, "#check-title", "Stream setup: 1 of 2 steps done");
+            await textIs(page, "#check-title", "Stream setup: 1 of 3 steps done");
             await attrIs(page, "#bot-actions a", "href", "/auth/login?channel=newstreamer&connect=bot");
             await shot(page, "admin-bot-step-" + s.name, "#check-bot");
           } else {
@@ -2322,6 +2513,76 @@ try {
           }
         });
   }
+  // 7e. The bot's join result from the Twitch sign-in: bot=joined shows the chat state, and the flag leaves the address.
+  // Joined: the bot step folds with "It joined when you signed in." and the overlay step opens. Not joined yet: the bot step stays open.
+  for (const s of sizes)
+    for (const connected of [true, false])
+      await withPage(s, async (page) => {
+        const chatStatus: object = connected ? chatOn({ source: "twitch", createdAt: now }) : disconnected;
+        await stubAdmin(page, {
+          channel: "newstreamer",
+          who: newstreamer,
+          access: broadcasterAccess,
+          snapshot: () => ({ chatStatus, channelState: "on", ...botSite, overlays: 0 }),
+        });
+        await visit(page, "/admin/?channel=newstreamer&bot=joined#chat", "#app:not([hidden])");
+        if (connected) {
+          await textIs(page, "#check-bot [data-detail]", "It joined when you signed in.");
+          await textIs(page, "#live", "Waiting for OBS");
+          assert.ok(await page.evaluate(() => document.querySelector("#check-bot")?.classList.contains("fold")));
+          assert.ok(!(await page.evaluate(() => document.querySelector("#check-overlay")?.classList.contains("fold"))));
+          await visibleIs(page, "#obs-drag", true);
+          await textHas(page, "#setup-account", /^\s*Setting up newstreamer\. Not the account you stream on\?/);
+          await attrIs(page, "#setup-account a", "href", "/start/?switch=1");
+          await shot(page, "admin-setup-account-" + s.name, "#setup-check");
+        } else {
+          await textIs(page, "#bot-status", "Twitch is checking the connection; this updates when it's done.");
+          assert.ok(!(await page.evaluate(() => document.querySelector("#check-bot")?.classList.contains("fold"))));
+        }
+        assert.equal(new URL(page.url()).searchParams.get("bot"), null, "the flag leaves the address");
+      });
+  // 7f. The step titles line up at the same left edge whether a step is folded or open (1280 and 390).
+  for (const s of sizes)
+    await withPage(s, async (page) => {
+      await stubAdmin(page, {
+        channel: "newstreamer",
+        who: newstreamer,
+        access: broadcasterAccess,
+        snapshot: () => ({ chatStatus: chatOn({ source: "twitch", createdAt: now }), channelState: "on", ...botSite }),
+      });
+      await visit(page, "/admin/?channel=newstreamer&bot=joined#chat", "#app:not([hidden])");
+      const lefts = await page.evaluate(() =>
+        ["#check-bot", "#check-overlay", "#check-fray", "#check-mods"].map(
+          (id) => document.querySelector(id + " h3")?.getBoundingClientRect().left ?? -1,
+        ),
+      );
+      assert.ok(Math.max(...lefts) - Math.min(...lefts) < 1, s.name + ": step titles differ by " + lefts.join(", "));
+    });
+  // 7g. Typed values survive the 10 second refresh (3 s while the overlay step waits): the focused field keeps its text and focus.
+  await withPage(sizes[0], async (page) => {
+    await stubAdmin(page, {
+      channel: "miolafff",
+      who: owner,
+      isOwner: true,
+      access: ownerAccess,
+      snapshot: () => ({
+        config,
+        overlays: 0,
+        chatStatus: chatOn({ source: "twitch", createdAt: now }),
+        channelState: "on",
+      }),
+    });
+    await visit(page, "/admin/?channel=miolafff#chat", "#app:not([hidden])");
+    // the field sits in a closed details: open it the way a person would
+    await page.evaluate(() => {
+      for (const d of document.querySelectorAll("details")) if (d.querySelector("#cap")) d.open = true;
+    });
+    await page.fill("#cap", "45");
+    await page.focus("#cap");
+    await page.waitForTimeout(11000);
+    await valueIs(page, "#cap", "45");
+    assert.equal(await page.evaluate(() => document.activeElement?.id), "cap");
+  });
   // 7d. Channel point rewards on a signed-up channel: the broadcaster allows them first, then adds and deletes rewards
   // (five at most); a moderator reads the rewards and redemptions without controls.
   {
@@ -2507,12 +2768,82 @@ try {
       for (const [error, re] of [
         ["full", /PixFray is full right now/],
         ["failed", /sign-in didn't finish/],
+        ["expired", /ran out or was already used/],
       ] as const) {
         await visit(page, "/start/?error=" + error, "#signup-problem:not([hidden])");
         await textHas(page, "#signup-problem", re);
       }
       await page.goto(base + "/start/?invite=" + "ab".repeat(16));
       await hidden(page, "#signup-problem", "an old invite link opens the plain sign-up");
+    });
+
+  // 8b. /start after Twitch: the channel question. Yes finishes and opens setup, Use another account forgets it first,
+  // and a changed account is asked about again.
+  for (const s of sizes)
+    await withPage(s, async (page) => {
+      const posts: string[] = [];
+      let user: object | null = { id: "55", login: "nightowl", displayName: "NightOwl" },
+        known = false,
+        waitingFails = false,
+        answer: { status: number; body: object } = { status: 409, body: { error: "changed" } };
+      await page.route("**/auth/confirm*", (r) => {
+        if (r.request().method() === "GET")
+          return waitingFails ? json(r, { error: "Try again" }, 503) : json(r, { user, known });
+        const query = new URL(r.request().url()).search;
+        posts.push(query);
+        return query === "?cancel=1" ? json(r, { forgotten: true }) : json(r, answer.body, answer.status);
+      });
+      const card = "#signup";
+      await visit(page, "/start/?confirm=1", "#signup-actions button");
+      await textIs(page, "#signup-title", "Set up PixFray on NightOwl?");
+      // a reload keeps the question until it is answered
+      await page.reload();
+      await waitText(page, "#signup-title", /^Set up PixFray on NightOwl\?$/);
+      await hidden(page, "#ready", "the closing band has no second way in while the question is open");
+      assert.deepEqual(await page.locator("#signup-actions button").allTextContents(), [
+        "Yes, set it up",
+        "Use another account",
+      ]);
+      await page.locator(card).screenshot({ path: shots + "/start-confirm-" + s.name + ".png" });
+      await page.click("#signup-actions .btn-primary");
+      await waitText(page, "#signup-problem", /Another account signed in since/);
+      await page.click("#signup-actions button:not(.btn-primary)");
+      await waitText(page, "#signup-title", /^Switch your Twitch account$/);
+      await textHas(page, "#signup-text", /^Nothing was set up on NightOwl\./);
+      assert.equal(new URL(page.url()).search, "", "answered: a reload no longer asks");
+      assert.deepEqual(await hrefs(page, "#signup-actions a"), ["https://www.twitch.tv/", "/auth/login?signup=1"]);
+      await page.locator(card).screenshot({ path: shots + "/start-switch-" + s.name + ".png" });
+      assert.deepEqual(posts, ["?user=55", "?cancel=1"]);
+      // a yes that failed on the server may have turned the channel on: the page no longer says nothing was set up
+      answer = { status: 503, body: { error: "Try again" } };
+      await visit(page, "/start/?confirm=1", "#signup-actions button");
+      await page.click("#signup-actions .btn-primary");
+      await page.waitForSelector("#signup-problem:not([hidden])");
+      await page.click("#signup-actions button:not(.btn-primary)");
+      await waitText(page, "#signup-title", /^Switch your Twitch account$/);
+      await textHas(page, "#signup-text", /^On Twitch, log out/);
+      // the question can't be read (a page restored with Back may already be set up): no claim either way
+      waitingFails = true;
+      await visit(page, "/start/?confirm=1", "#signup-problem:not([hidden])");
+      await textIs(page, "#signup-title", "Couldn't check your Twitch account");
+      await textIs(page, "#signup-text", "Try again in a moment.");
+      waitingFails = false;
+      await page.reload();
+      await waitText(page, "#signup-title", /^Set up PixFray on NightOwl\?$/);
+      // a channel already on PixFray, then the yes that goes through
+      known = true;
+      answer = { status: 200, body: { to: "/start/?error=full" } };
+      await visit(page, "/start/?confirm=1", "#signup-actions button");
+      await textIs(page, "#signup-title", "Open Stream setup for NightOwl?");
+      await page.click("#signup-actions .btn-primary");
+      await waitText(page, "#signup-problem", /PixFray is full right now/); // the page went where the server said
+      // nothing waiting any more
+      user = null;
+      await visit(page, "/start/?confirm=1", "#signup-problem:not([hidden])");
+      await textHas(page, "#signup-problem", /ran out or was already used/);
+      // Stream setup's Switch account
+      await visit(page, "/start/?switch=1", "#signup-actions a");
+      await textHas(page, "#signup-text", /^On Twitch, log out, then log in/);
     });
 
   // 9. A signed-up channel's own admin page: connect mod access later, turn PixFray off and back on.

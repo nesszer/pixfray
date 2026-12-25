@@ -591,10 +591,10 @@ try {
       (joined[i] ?? 0) - (joined[i - 1] ?? 0) >= 64 * 0.75,
       `co-spawned fighters stand apart (${joined.join(", ")})`,
     );
-  // A window too narrow for the cap holds fewer (150 px at size 64 fits 3 side by side); widening it again lets the
+  // A window too narrow for the cap holds fewer (150 px at size 64 fits 2); widening it again lets the
   // next snapshot bring the sent-off chatter back.
   await crowd.setViewportSize({ width: 150, height: 720 });
-  await crowd.waitForFunction(() => window.__arenaDebug().stageCap === 3 && window.__arenaDebug().players.length === 3);
+  await crowd.waitForFunction(() => window.__arenaDebug().stageCap === 2 && window.__arenaDebug().players.length === 2);
   await crowd.setViewportSize({ width: 1280, height: 720 });
   await crowd.waitForFunction(() => window.__arenaDebug().stageCap === 8);
   await sendArena(crowd, { ...initial, type: "snapshot", revision: 10, players: cast, duels: [] });

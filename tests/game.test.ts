@@ -28,13 +28,17 @@ import type {
 } from "../server/model.ts";
 import {
   chatAmount,
+  chatCheckinText,
+  chatExpiredText,
   chatHelpText,
   chatQueueExpiredText,
   chatQueueTurnText,
+  chatReminderText,
   chatReplyText,
   chatResultText,
   chatRetiredText,
   chatTarget,
+  chatWalletText,
 } from "../server/replies.ts";
 import * as u from "../server/upgrades.ts";
 import type { Stats } from "../server/upgrades.ts";
@@ -661,6 +665,26 @@ test("stored state from older versions: relay state and relayLeaseMs are dropped
   assert.deepEqual(normalizeGameState(oldV1).config, defaultConfig(), "the first preset still moves");
 });
 
+test("new channels start Lively (loot every 15 min, reminder every 30); stored channels keep the defaults", () => {
+  const fresh = createInitialState("nesszerra").config;
+  assert.deepEqual([fresh.lootEveryMin, fresh.reminderMin], [15, 30]);
+  assert.deepEqual([defaultConfig().lootEveryMin, defaultConfig().reminderMin], [30, 0]);
+  const full = { ...defaultConfig(), lootEveryMin: 45, reminderMin: 10 };
+  const kept = normalizeGameState({ ...createInitialState("x"), config: full, configVersion: 4 });
+  assert.deepEqual([kept.config.lootEveryMin, kept.config.reminderMin], [45, 10]);
+  // A stored config without the two keys takes DEFAULT_CONFIG, not the new-channel values.
+  const partial: Record<string, unknown> = { ...defaultConfig() };
+  delete partial.lootEveryMin;
+  delete partial.reminderMin;
+  const missing = normalizeGameState({ ...createInitialState("x"), config: partial, configVersion: 4 });
+  assert.deepEqual([missing.config.lootEveryMin, missing.config.reminderMin], [30, 0]);
+  // A stored state with no config object at all takes DEFAULT_CONFIG too.
+  const noConfig: Record<string, unknown> = { ...createInitialState("x"), configVersion: 4 };
+  delete noConfig.config;
+  const bare = normalizeGameState(noConfig);
+  assert.deepEqual([bare.config.lootEveryMin, bare.config.reminderMin], [30, 0]);
+});
+
 test("mods can cancel duels (unscored) and disabling duels cancels all of them", () => {
   const w = new Arena();
   const id = w.fight("alice", "bob");
@@ -721,6 +745,7 @@ test("config patches out of range are refused without bumping the version", () =
     [{ maxDuels: 9 }, "invalid_config_maxDuels"],
     [{ pairRankedPerStream: 51 }, "invalid_config_pairRankedPerStream"], // the ranked limit per pair is 0 (none) to 50
     [{ reminderMin: 5 }, "invalid_config_reminderMin"], // the bot reminder is off (0) or 10 to 240 minutes
+    [{ botCompact: "no" }, "invalid_config_botCompact"],
     [{ bogus: 1 }, "unknown_config_field"],
     [{ abilities: { strike: { amount: 5 } } }, "invalid_config_ability_field"],
     [{ quickDuel: "yes" }, "invalid_config_quickDuel"],
@@ -733,6 +758,8 @@ test("config patches out of range are refused without bumping the version", () =
   ];
   for (const [patch, reason] of cases) assert.equal(w.config(patch).reason, reason, JSON.stringify(patch));
   assert.equal(w.state.configVersion, 1);
+  assert.equal(w.config({ botCompact: true }).ok, true);
+  assert.equal(w.state.config.botCompact, true);
 });
 
 test("rank resets reach offline profiles and report ids to persist; admin events need an actor", () => {
@@ -816,6 +843,92 @@ function chatReply(state: GameState, result: GameResult, extra: Partial<ChatRepl
   const args = { result, state, actorId: "u1", action: "challenge", target: "bob", ...extra };
   return chatReplyText(args as ChatReplyArgs); // no origin unless extra has one: those replies carry no link
 }
+
+test("compact bot lines (botCompact): the short form of each line", () => {
+  const origin = "https://pixfray.xyz";
+  const base = {
+    winner: "Pix",
+    loser: "Fray",
+    w: { before: 1000, after: 1012, delta: 12 },
+    l: { before: 1011, after: 989, delta: -11 },
+    compact: true,
+  };
+  const cases: [string, string][] = [
+    [
+      chatHelpText({ origin, channel: "nightowl", compact: true }),
+      "Type !fight @name to duel, !accept to answer. More: https://pixfray.xyz/?channel=nightowl",
+    ],
+    [chatHelpText({ compact: true }), "Type !fight @name to duel, !accept to answer. More: the PixFray site"],
+    [
+      chatReminderText({ origin, channel: "nightowl", compact: true }),
+      "Type !fight @name to duel, !accept to answer. More: https://pixfray.xyz/?channel=nightowl",
+    ],
+    [chatExpiredText({ a: "Pix", b: "Fray", timeoutMs: 60_000, compact: true }), "@Fray didn't answer Pix in 60 s."],
+    [
+      chatQueueTurnText({ a: "Pix", b: "Fray", timeoutMs: 60_000, compact: true }),
+      "@Fray, Pix's fight is up: !accept or !decline (60 s)",
+    ],
+    [chatResultText({ ...base, wPay: 5, lPay: 3 }), "Pix beat Fray! +12 Elo, +$5"],
+    [chatResultText({ ...base }), "Pix beat Fray! +12 Elo"],
+    [chatResultText({ ...base, unrated: "offline", wPay: 2, lPay: 1 }), "Pix beat Fray! Unranked: stream offline. +$2"],
+    [chatResultText({ ...base, unrated: "offline" }), "Pix beat Fray! Unranked: stream offline."],
+    [chatResultText({ ...base, unrated: "new_account" }), "Pix beat Fray! Unranked: Twitch account under 7 days old."],
+    [chatResultText({ ...base, unrated: "pair_cap" }), "Pix beat Fray! Unranked: ranked limit for this pair reached."],
+    [chatResultText({ ...base, unrated: "bot" }), "Pix beat Fray! Unranked: PixFray bot."],
+    [
+      chatCheckinText({ reason: "checked_in", streak: 4, points: 1 }, { who: "Pix", compact: true }),
+      "@Pix checked in, 4 in a row! +1 point",
+    ],
+    [
+      chatCheckinText({ reason: "checked_in", streak: 1, points: 1 }, { who: "Pix", compact: true }),
+      "@Pix checked in! +1 point",
+    ],
+    [
+      chatCheckinText({ reason: "checked_in", streak: 1, points: 1, freeMiss: true }, { who: "Pix", compact: true }),
+      "@Pix checked in! +1 point (free miss used)",
+    ],
+    [
+      chatCheckinText({ reason: "checked_in", streak: 0, points: 0, freeMiss: true }, { who: "Pix", compact: true }),
+      "@Pix checked in! Free miss used",
+    ],
+    [
+      chatCheckinText({ reason: "checked_in", streak: 4, points: 1, test: true }, { who: "Pix", compact: true }),
+      "[Test, not saved] @Pix would check in, 4 in a row! +1 point",
+    ],
+    [
+      chatWalletText({ dollars: 120, points: 3, streak: 4 }, { who: "Pix", compact: true }),
+      "@Pix: $120, 3 points, 4-stream streak",
+    ],
+    [
+      chatWalletText({ dollars: 120, style: 5, points: 1, streak: 0 }, { who: "Pix", compact: true }),
+      "@Pix: $120, $5 style, 1 point, 0-stream streak",
+    ],
+  ];
+  for (const [text, want] of cases) assert.equal(text, want);
+});
+
+test("compact chat replies (botCompact): challenge, rematch, accept and quick duel", () => {
+  const w = new Arena();
+  assert.equal(w.config({ botCompact: true }).ok, true);
+  const c = w.say("alice", "!challenge @bob");
+  assert.equal(chatReply(w.state, c, { actorId: "id-alice" }), "@bob, alice wants a fight: !accept or !decline (60 s)");
+  const a = w.say("bob", "!accept");
+  assert.equal(
+    chatReply(w.state, a, { actorId: "id-bob", action: "accept", target: "alice" }),
+    "Fight on: alice vs bob!",
+  );
+  const duelId = c.duelId;
+  assert.ok(duelId);
+  const rematch = { ok: true, reason: "action_applied", duelId };
+  assert.equal(
+    chatReply(w.state, rematch, { actorId: "id-alice", action: "rematch", target: "bob" }),
+    "@bob, alice wants a rematch: !accept or !decline (60 s)",
+  );
+  assert.equal(
+    chatReply(w.state, { ok: true, reason: "quick_duel", duelId }, { actorId: "id-alice" }),
+    "Fight on: alice vs bob!",
+  );
+});
 
 test("bot command input: chatAmount and chatTarget clean the input", () => {
   const amounts = ["20", "$20", " 7 ", "all", "ALL", "-", "", "2.5", "-3", "12345678", "ten", "$all"];

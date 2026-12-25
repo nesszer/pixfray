@@ -29,7 +29,9 @@ for (let i = 0; i < argv.length; i++) {
 if ("help" in flags || argv[0] === "help") {
   console.log("node scripts/logs.ts [--mode test] [--channel <login>] [--source <log>] [--hours 6] [--limit 100]");
   console.log("  [--profile <cf profile>] [--version <worker version uuid>] [--errors]");
-  console.log("sources: room worker command warn alarm duel chat event (event and 'heard' lines are only here)");
+  console.log(
+    "sources: room worker command warn alarm duel chat event signup (event, signup and 'heard' lines are only here)",
+  );
   process.exit(0);
 }
 const script = flags.mode === "test" ? siteConfig.workers.test : siteConfig.workers.production;

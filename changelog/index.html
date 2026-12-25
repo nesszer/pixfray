@@ -18,11 +18,15 @@
 <main class="page">
   <header class="page-header">
     <h1>What's new in PixFray</h1>
-    <p class="subtitle">What changed for players and streamers, newest first. PixFray is on version <span class="num" id="current-version">0.28.1</span>.</p>
+    <p class="subtitle">What changed for players and streamers, newest first. PixFray is on version <span class="num" id="current-version">0.32.0</span>.</p>
   </header>
 
   <div class="with-index changelog">
     <nav class="page-index" aria-label="Releases"><ol>
+      <li><a href="#v0.32.0">0.32.0 Room to roam</a></li>
+      <li><a href="#v0.31.0">0.31.0 Set up your way</a></li>
+      <li><a href="#v0.30.0">0.30.0 The right channel, first time</a></li>
+      <li><a href="#v0.29.0">0.29.0 Stream setup</a></li>
       <li><a href="#v0.28.0">0.28.0 Fight line timeouts</a></li>
       <li><a href="#v0.27.0">0.27.0 Ideas from chat</a></li>
       <li><a href="#v0.26.0">0.26.0 Fight line</a></li>
@@ -60,6 +64,43 @@
     </ol></nav>
 
     <div>
+      <section class="release" id="v0.32.0" aria-labelledby="v0.32.0-title">
+        <h2 id="v0.32.0-title"><span class="num">0.32.0</span> Room to roam</h2>
+        <p class="meta"><time datetime="2026-12-24">24 December 2026</time></p>
+        <ul>
+          <li><span class="badge">Changed</span> Fighters spread out, each going its own way, instead of bunching up and marching together.</li>
+          <li><span class="badge">Changed</span> Fighters all stand on the same floor line, with smaller, brighter names that overlap less.</li>
+          <li><span class="badge">Changed</span> The overlay holds 29 fighters at the default size (was 42), so each has room to walk.</li>
+          <li><span class="badge">Fixed</span> The overlay loads only the characters on stage, and slow walks no longer shimmer.</li>
+          <li><span class="badge">Changed</span> Pages and saves for signed-in viewers need fewer trips to the server.</li>
+          <li><span class="badge">Changed</span> After 3 failed AI redraws in a day, the AI redraw is off for you on that channel until the next day (UTC). The pixel version still works.</li>
+        </ul>
+      </section>
+      <section class="release" id="v0.31.0" aria-labelledby="v0.31.0-title">
+        <h2 id="v0.31.0-title"><span class="num">0.31.0</span> Set up your way</h2>
+        <p class="meta"><time datetime="2026-12-24">24 December 2026</time></p>
+        <ul>
+          <li><span class="badge">New</span> four quick picks in the OBS setup step: character size, duel sounds, bot posts by itself, bot replies.</li>
+          <li><span class="badge">New</span> compact bot replies, short chat lines with just the result (Rules tab, Chat bot).</li>
+          <li><span class="badge">Changed</span> loot drops run on every channel with the bot. New channels start with a drop every 15 minutes and the !fray reminder every 30 minutes.</li>
+        </ul>
+      </section>
+      <section class="release" id="v0.30.0" aria-labelledby="v0.30.0-title">
+        <h2 id="v0.30.0-title"><span class="num">0.30.0</span> The right channel, first time</h2>
+        <p class="meta"><time datetime="2026-12-24">24 December 2026</time></p>
+        <ul>
+          <li><span class="badge">New</span> PixFray asks &quot;Set up PixFray on your channel?&quot; before it turns on or its bot joins, so a wrong Twitch account is caught first.</li>
+          <li><span class="badge">New</span> the last required setup step has you type <code>!fray</code> in chat and tells you when the bot answered.</li>
+        </ul>
+      </section>
+      <section class="release" id="v0.29.0" aria-labelledby="v0.29.0-title">
+        <h2 id="v0.29.0-title"><span class="num">0.29.0</span> Stream setup</h2>
+        <p class="meta"><time datetime="2026-12-24">24 December 2026</time></p>
+        <ul>
+          <li><span class="badge">New</span> Stream setup runs in order: add the PixFray bot, add the overlay to OBS, then let your moderators help. The bot joins your chat at sign-in when Twitch allowed it. Finished steps fold to one line. The overlay step tells you when OBS connects, and a new channel gets a short welcome fight on stream. Two overlays show a warning about adding PixFray twice.</li>
+          <li><span class="badge">New</span> drag the PixFray overlay tile from Stream setup straight into OBS. The name and size fill in by themselves.</li>
+        </ul>
+      </section>
       <section class="release" id="v0.28.0" aria-labelledby="v0.28.0-title">
         <h2 id="v0.28.0-title"><span class="num">0.28.0</span> Fight line timeouts</h2>
         <p class="meta"><time datetime="2026-12-23">23 December 2026</time></p>

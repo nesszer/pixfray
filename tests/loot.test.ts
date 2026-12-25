@@ -3,7 +3,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { COSMETICS } from "../server/cosmetics.ts";
 import type { CosmeticKind } from "../server/cosmetics.ts";
-import { COMMON_KINDS, lootChannels, lootClaimText, lootSummary, rollLoot, RARE_KINDS } from "../server/loot.ts";
+import {
+  COMMON_KINDS,
+  lootChannels,
+  lootClaimText,
+  lootOpenText,
+  lootRuns,
+  lootSummary,
+  rollLoot,
+  RARE_KINDS,
+} from "../server/loot.ts";
 import type { LootRow } from "../server/loot.ts";
 
 // The shop prices and the owned payouts from DEFAULT_CONFIG (server/model.ts).
@@ -272,11 +281,29 @@ test("lootClaimText: the reply names the prize; a fully owned tier says why it p
   );
 });
 
+test("compact loot lines (botCompact): the drop opens and the claim is one short line", () => {
+  assert.equal(lootOpenText(60, true), "Loot drop! Type !loot (60 s)");
+  assert.equal(lootClaimText("pix", { outcome: "dollars", dollars: 7 }, "", true), "@pix got $7!");
+  assert.equal(lootClaimText("pix", { outcome: "owned_all", dollars: 25, tier: "common" }, "", true), "@pix got $25!");
+});
+
 test("lootChannels: a JSON list of logins, lowercased; anything else runs no drops", () => {
   assert.deepEqual(lootChannels({ LOOT_CHANNELS: '["MiolaFFF","nesszerra"]' }), ["miolafff", "nesszerra"]);
+  assert.deepEqual(lootChannels({ LOOT_CHANNELS: '["*"]' }), ["*"]);
   assert.deepEqual(lootChannels({ LOOT_CHANNELS: "not json" }), []);
   assert.deepEqual(lootChannels({ LOOT_CHANNELS: '{"a":1}' }), []);
   assert.deepEqual(lootChannels({ LOOT_CHANNELS: '["bad name!", 3, "ok_1"]' }), ["ok_1"]);
   assert.deepEqual(lootChannels({}), []);
   assert.deepEqual(lootChannels(undefined), []);
+});
+
+test('lootRuns: "*" runs drops on every channel; a login list runs them only there; anything else runs none', () => {
+  assert.equal(lootRuns({ LOOT_CHANNELS: '["*"]' }, "nesszerra"), true);
+  assert.equal(lootRuns({ LOOT_CHANNELS: '["*"]' }, "miolafff"), true);
+  assert.equal(lootRuns({ LOOT_CHANNELS: '["MiolaFFF"]' }, "miolafff"), true);
+  assert.equal(lootRuns({ LOOT_CHANNELS: '["miolafff"]' }, "nesszerra"), false);
+  assert.equal(lootRuns({ LOOT_CHANNELS: "not json" }, "nesszerra"), false);
+  assert.equal(lootRuns({ LOOT_CHANNELS: '{"a":1}' }, "nesszerra"), false);
+  assert.equal(lootRuns({}, "nesszerra"), false);
+  assert.equal(lootRuns(undefined, "nesszerra"), false);
 });

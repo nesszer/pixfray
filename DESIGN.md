@@ -22,7 +22,8 @@ Write one line for yourself before laying anything out: who opens this page and 
 
 - Tools (`/?channel=`, `/admin/`) put controls first and explanation second, in one line of how-to at most.
 - Every screen has **one gold primary button**. On a page that the header's "Pick your fighter" points to, that
-  button drops to plain so the page's own action stays the only gold one.
+  button drops to plain so the page's own action stays the only gold one. On Stream setup the drag tile (`.obs-tile`)
+  is the main action, so Copy link is gold only where the tile can't show.
 
 ## 2. Structure
 
@@ -109,6 +110,7 @@ All in `public/dashboard.css`; use these names instead of new ones.
   `.toolbar`, `.controls`, `.config-grid`, `.config-bar` (sticky Save), `.tabs`, `.filter-buttons`, `.swatches`.
 - **PixFray pieces:** `.fighter-card`, `.showcase` (3D stage with lock-on), `.preview` (on-stream view),
   `.char-grid` > `.char-option`, `.build-bar` > `.build`, `.upgrade-list`, `.checklist`, `.setup-steps`,
+  `.obs-tile` (drag into OBS), `#picks` (setup quick picks: `label.pick` in a `fieldset`, lock-on when checked),
   `.channel-list` > `.channel`, `.stage` (overlay demo), `.nameplate`.
 
 ## 9. Avoid
@@ -120,7 +122,7 @@ Each of these came back in a review round. Check for them by name.
 3. **Gold fill selection:** a filled gold box instead of the lock-on corners.
 4. **New color or size:** a hex value, font size, radius or spacing outside the tokens.
 5. **Live backdrop:** a full-page live WebGL scene on a page other than `/`.
-6. **Dimmed steps:** marking the active step by fading the others; mark it with the gold rule instead.
+6. **Dimmed steps:** marking the active step by fading the others; the active step is the open one, and the rest fold to one line at full contrast.
 7. **Fake controls:** a picture of controls (the locked mod-page preview) drawn so it looks clickable.
 8. **Hidden row:** chips or tabs cut off at the edge with no sign they scroll.
 9. **Covered content:** a sticky or fixed bar sitting over fields, the footer or the last row.

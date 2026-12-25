@@ -187,47 +187,108 @@
     <div role="tabpanel" id="panel-chat" aria-labelledby="tab-chat" tabindex="0" hidden>
       <section class="section" id="setup-check" aria-labelledby="check-title">
         <h2 id="check-title">Stream setup</h2>
-        <p class="muted small" id="check-intro">Do these in order. Each step turns Done by itself within 10 seconds of working, so keep this tab open while you set things up. Steps marked Optional can wait.</p>
+        <p class="muted small" id="check-intro">Each step turns Done by itself.</p>
         <p class="status" id="check-status" role="status"></p>
+        <div class="callout small" id="setup-account" hidden>
+          <p>Setting up <strong id="setup-account-name"></strong>. Not the account you stream on?</p>
+          <a class="btn btn-small" href="/start/?switch=1">Switch account</a>
+        </div>
         <ol class="checklist setup-steps" id="checklist">
-          <li id="check-overlay" tabindex="-1"><span class="badge" data-badge>…</span><div>
-            <h3>Add the overlay to OBS</h3>
-            <p class="small muted" data-detail></p>
-            <div class="stack" id="obs-setup">
-              <ol class="small">
-                <li>Click Copy link.</li>
-                <li>In OBS, add a Browser Source and paste the whole link as its URL.</li>
-                <li>Set it to 1920 × 1080 at 30 FPS, and turn off "Shutdown source when not visible".</li>
-              </ol>
-              <div><label for="obs-url">OBS Browser Source URL</label><input id="obs-url" readonly></div>
-              <div class="toolbar"><button class="btn btn-primary" id="copy" type="button">Copy link</button><a class="btn" id="preview-link" target="_blank" rel="noopener">Open live overlay</a><a class="btn" id="demo" target="_blank" rel="noopener">Open demo overlay</a></div>
-              <p class="status" id="copy-status" role="status"></p>
-              <p class="hint">The background is transparent. The demo plays made-up duels and saves nothing.</p>
-              <fieldset class="stack" id="overlay-switches">
-                <legend>Overlay switches</legend>
-                <p class="hint">Saved for the channel, not the link: open overlays change within seconds, and mods can flip these on the Rules tab.</p>
-                <div class="stack" id="overlay-switch-list"></div>
-              </fieldset>
-              <details class="small"><summary>Overlay options: size, how many characters, announcements</summary>
-                <div class="controls">
-                  <div><label for="size">Character size <output id="size-label">64px</output></label><input id="size" type="range" min="24" max="96" value="64"><p class="hint">Part of the link: copy it again after changing.</p></div>
-                  <div><label for="cap">Most characters on stream</label><input id="cap" type="number" min="15" max="100" step="1" value="50" inputmode="numeric"><p class="hint" id="cap-status" role="status">15 to 100. When it's full, the chatter who has been quiet longest leaves. Saved for the channel.</p></div>
-                  <div><label for="announce">Duel announcements</label><select id="announce"><option value="off" selected>Hidden</option><option value="top">Top of the screen</option><option value="bottom">Just above the fighters</option></select><p class="hint" id="announce-status" role="status">Saved for the channel. Open overlays change within seconds, no new link needed.</p></div>
-                </div>
-              </details>
-            </div>
-          </div></li>
           <li id="check-bot" tabindex="-1" hidden><span class="badge" data-badge>…</span><div>
             <h3>Add the PixFray bot to your chat</h3>
             <p class="small muted" data-detail></p>
             <div class="toolbar" id="bot-actions"></div>
             <p class="status" id="bot-status" role="status"></p>
-          </div></li>
+          </div><button class="btn btn-small step-toggle" type="button" aria-expanded="false" hidden>Show</button></li>
+          <li id="check-overlay" tabindex="-1"><span class="badge" data-badge>…</span><div>
+            <h3>Add the overlay to OBS</h3>
+            <p class="status" id="live" role="status"></p>
+            <p class="small muted" data-detail></p>
+            <div class="stack" id="obs-setup">
+              <div id="picks">
+                <p class="small muted">These are ready to go. Change any now, or later in the settings.</p>
+                <div class="two">
+                  <fieldset>
+                    <legend>Character size</legend>
+                    <div class="picks">
+                      <label class="pick sz"><input type="radio" name="pick-size" value="48"><span class="fig fig-48" aria-hidden="true"></span><strong>Small</strong></label>
+                      <label class="pick sz"><input type="radio" name="pick-size" value="64" checked><span class="fig fig-64" aria-hidden="true"></span><strong>Medium</strong></label>
+                      <label class="pick sz"><input type="radio" name="pick-size" value="96"><span class="fig fig-96" aria-hidden="true"></span><strong>Large</strong></label>
+                    </div>
+                  </fieldset>
+                  <fieldset>
+                    <legend>Duel sounds</legend>
+                    <div class="picks">
+                      <label class="pick"><input type="radio" name="pick-sound" value="off" checked><strong>Off</strong><span class="muted">Silent fights</span></label>
+                      <label class="pick"><input type="radio" name="pick-sound" value="on"><strong>On</strong><span class="muted">Hits play in OBS</span></label>
+                    </div>
+                  </fieldset>
+                  <fieldset class="bot">
+                    <legend>Bot posts by itself</legend>
+                    <div class="picks">
+                      <label class="pick"><input type="radio" name="pick-loot" value="chill"><strong>Chill</strong><span class="muted">Loot every 30 min</span></label>
+                      <label class="pick"><input type="radio" name="pick-loot" value="lively" checked><strong>Lively</strong><span class="muted">Loot every 15 min, !fray reminder</span></label>
+                    </div>
+                  </fieldset>
+                  <fieldset class="bot">
+                    <legend>Bot replies</legend>
+                    <div class="picks">
+                      <label class="pick"><input type="radio" name="pick-reply" value="full" checked><strong>Detailed</strong><span class="muted">Full lines with tips</span></label>
+                      <label class="pick"><input type="radio" name="pick-reply" value="short"><strong>Compact</strong><span class="muted">Just the result</span></label>
+                    </div>
+                  </fieldset>
+                </div>
+                <p class="status" id="picks-status" role="status"></p>
+              </div>
+              <div class="stack" id="obs-drag">
+                <p class="small">Drag this tile onto the preview in OBS and click Yes when OBS asks. It adds the overlay at 1920 × 1080.</p>
+                <a class="obs-tile" id="obs-tile" draggable="true" aria-describedby="copy-status"><svg class="mark" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 2h6v6H2zM12 2h6v6h-6zM7 7h6v6H7zM2 12h6v6H2zM12 12h6v6h-6z"/></svg><strong>PixFray overlay</strong><span class="small muted">Drag into OBS, or click to copy the link</span></a>
+              </div>
+              <div class="toolbar"><button class="btn" id="copy" type="button">Copy link</button></div>
+              <p class="status" id="copy-status" role="status"></p>
+              <details class="small" id="obs-manual"><summary>Add it by hand with the link</summary>
+                <div class="stack">
+                  <ol>
+                    <li>Click Copy link.</li>
+                    <li>In OBS, add a Browser Source and paste the whole link as its URL.</li>
+                    <li>Set it to 1920 × 1080 at 30 FPS, and turn off "Shutdown source when not visible".</li>
+                  </ol>
+                  <div><label for="obs-url">OBS Browser Source URL</label><input id="obs-url" readonly></div>
+                </div>
+              </details>
+            </div>
+          </div><button class="btn btn-small step-toggle" type="button" aria-expanded="false" hidden>Show</button></li>
+          <li id="check-fray" tabindex="-1" hidden><span class="badge" data-badge>…</span><div>
+            <h3>Type !fray in your chat</h3>
+            <p class="small muted" data-detail></p>
+            <div class="stack" id="fray-setup">
+              <p class="small" id="fray-text"></p>
+              <div class="toolbar"><a class="btn" id="fray-open" target="_blank" rel="noopener">Open my chat</a><button class="btn" id="fray-copy" type="button">Copy !fray</button></div>
+              <p class="status" id="fray-copy-status" role="status"></p>
+            </div>
+            <p class="status" id="fray-live" role="status"></p>
+          </div><button class="btn btn-small step-toggle" type="button" aria-expanded="false" hidden>Show</button></li>
           <li id="check-mods" tabindex="-1"><span class="badge" data-badge>…</span><div>
             <h3>Let your moderators help</h3>
             <p class="small muted" data-detail></p>
           </div></li>
         </ol>
+        <details class="small" id="overlay-settings"><summary>Overlay settings: size, sounds, announcements</summary>
+          <div class="stack">
+            <fieldset class="stack" id="overlay-switches">
+              <legend>Overlay switches</legend>
+              <p class="hint">Saved for the channel, not the link: open overlays change within seconds, and mods can flip these on the Rules tab.</p>
+              <div class="stack" id="overlay-switch-list"></div>
+            </fieldset>
+            <div class="toolbar"><a class="btn" id="preview-link" target="_blank" rel="noopener">Open live overlay</a><a class="btn" id="demo" target="_blank" rel="noopener">Open demo overlay</a></div>
+            <p class="hint">The background is transparent. The demo plays made-up duels and saves nothing.</p>
+            <div class="controls">
+              <div><label for="size">Character size <output id="size-label">64px</output></label><input id="size" type="range" min="24" max="96" value="64"><p class="hint">Part of the link: copy it again after changing.</p></div>
+              <div><label for="cap">Most characters on stream</label><input id="cap" type="number" min="15" max="100" step="1" value="50" inputmode="numeric"><p class="hint" id="cap-status" role="status">15 to 100. When it's full, the chatter who has been quiet longest leaves. Saved for the channel.</p></div>
+              <div><label for="announce">Duel announcements</label><select id="announce"><option value="off" selected>Hidden</option><option value="top">Top of the screen</option><option value="bottom">Just above the fighters</option></select><p class="hint" id="announce-status" role="status">Saved for the channel. Open overlays change within seconds, no new link needed.</p></div>
+            </div>
+          </div>
+        </details>
       </section>
       <section class="section" id="chat-box" aria-labelledby="chat-title" hidden>
         <h2 id="chat-title">Twitch chat connection</h2>

@@ -29,6 +29,8 @@ import {
   call,
   status,
   twitchApi,
+  realRooms,
+  signIn,
 } from "./worker-fakes.ts";
 import type { StubInit } from "./worker-fakes.ts";
 
@@ -1342,6 +1344,78 @@ test("AI redraw: the site's 250 a day (UTC) stop every channel, and an AuthStore
   // The room's take is given back each time the site says no, so the viewer's own 3 aren't spent on it.
   const ops = f.forwarded.filter((x) => x.path === "/sprites/ai").map((x) => x.body.op);
   assert.deepEqual(ops, ["take", "take", "refund", "take", "refund"]);
+});
+
+test("AI redraw: the third failure in a day stops that viewer in that channel, before the site counter and the model", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const failedText = "The AI redraw didn't work this time. Try again, or use the pixel version.";
+  const blockedText = "AI redraw failed 3 times today. Try again tomorrow, or use the pixel version.";
+  // The room's AI tries and failures run in a real ChannelRoom; the sessions and site counter in the real AuthStore.
+  const f = environment(),
+    auth = sqliteAuth(),
+    rooms = realRooms();
+  f.env.AUTH = auth.AUTH;
+  f.env.ROOMS = namespace(rooms.fetch);
+  let runs = 0;
+  f.env.AI = {
+    run: async () => {
+      runs++;
+      throw new Error("model down");
+    },
+  } as unknown as Ai; // a fake with only run, the one Ai call the redraw makes
+  const cookie = await signIn(f.env),
+    other = await signIn(f.env, { id: "3", login: "third", displayName: "Third" });
+  const redraw = (channel: string, token: string) =>
+    call(f.env, "/api/sprite/" + channel + "/redraw", "POST", { image: b64png(64, 64) }, token);
+  const outcomes = [];
+  for (let k = 0; k < 5; k++) outcomes.push(await redraw("nesszerra", cookie));
+  for (const r of outcomes.slice(0, 2))
+    assert.deepEqual([r.status, r.body.reason, r.body.error], [502, "ai_failed", failedText]);
+  for (const r of outcomes.slice(2))
+    assert.deepEqual([r.status, r.body.reason, r.body.error], [429, "ai_failed_limit", blockedText]);
+  assert.equal(runs, 3, "the model ran only for the first three redraws");
+  assert.equal(
+    auth.calls.filter((c) => c.split(" ")[1] === "daily").length,
+    3,
+    "the site counter was asked only for the redraws that reached the model",
+  );
+  const mine = await call(f.env, "/api/sprite/nesszerra", "GET", undefined, cookie);
+  assert.deepEqual(mine.body.ai, { available: true, left: 0 });
+  // Another viewer in the same channel still reaches the model, and the blocked viewer still reaches it in another channel.
+  const sibling = await redraw("nesszerra", other);
+  assert.deepEqual([sibling.status, sibling.body.reason], [502, "ai_failed"]);
+  const elsewhere = await redraw("miolafff", cookie);
+  assert.deepEqual([elsewhere.status, elsewhere.body.reason], [502, "ai_failed"]);
+  assert.equal(runs, 5, "the model ran for the other viewer and for the other channel");
+
+  // The site's 250 a day comes first: a site refusal is not a failure and does not count toward the 3.
+  const site = environment(),
+    siteAuth = sqliteAuth(),
+    siteRooms = realRooms();
+  site.env.AUTH = siteAuth.AUTH;
+  site.env.ROOMS = namespace(siteRooms.fetch);
+  let siteRuns = 0;
+  site.env.AI = {
+    run: async () => {
+      siteRuns++;
+      throw new Error("model down");
+    },
+  } as unknown as Ai; // a fake with only run, the one Ai call the redraw makes
+  const day = new Date().toISOString().slice(0, 10);
+  siteAuth.ctx.storage.sql.exec(
+    "INSERT INTO entries(key,value,expires) VALUES(?,?,?)",
+    "day:ai:site:" + day,
+    "250",
+    Date.now() + 86400000,
+  );
+  const siteCookie = await signIn(site.env);
+  for (let k = 0; k < 4; k++) {
+    const r = await call(site.env, "/api/sprite/nesszerra/redraw", "POST", { image: b64png(64, 64) }, siteCookie);
+    assert.deepEqual([r.status, r.body.reason], [429, "ai_site_limit"]);
+  }
+  assert.equal(siteRuns, 0, "the model never ran once the site counter was used up");
+  const left = await call(site.env, "/api/sprite/nesszerra", "GET", undefined, siteCookie);
+  assert.equal(left.body.ai.left, 3, "the refused takes were given back");
 });
 
 // ---------- edge cache (server/edge-cache.ts) ----------

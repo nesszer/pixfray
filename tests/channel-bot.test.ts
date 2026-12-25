@@ -2,11 +2,14 @@
 // Run with: node --import ./tests/register.ts --test tests/channel-bot.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { must } from "./fakes.ts";
+import { defaultConfig } from "../server/game.ts";
+import { asEnv, fakeCtx, must } from "./fakes.ts";
 import { shortWaits } from "./short-waits.ts";
 import {
+  SECRET,
   DEV,
   OWNER,
+  TestRoom,
   chatter,
   room,
   sleep,
@@ -137,6 +140,7 @@ test("chat bot: text commands from the admin page answer in chat, with counters,
 
 test("chat bot status: heard, sent and dropped replies, held-back replies and !fray debug for mods", async () => {
   const r = await botRoom({}, "alice");
+  r.edit((s) => (s.config.reminderMin = 0)); // new channels start with the reminder on; this test checks it off
   const status = async () => (await r.adminView()).botStatus;
   assert.deepEqual((({ heardAt, sent, failed }) => [heardAt, sent, failed])(await status()), [0, 0, 0]);
   await r.say("u1", "alice", "!ranks");
@@ -193,11 +197,12 @@ test("chat bot: !fray off / !fray on (broadcaster or mod) silences the whole bot
   assert.notEqual(await r.line("u2", "bob", "!ranks"), "");
 });
 
-test("chat bot reminder: off by default; on, it posts the !fray line as the bot each interval, only while live", async (t) => {
+test("chat bot reminder: off at 0; on, it posts the !fray line as the bot each interval, only while live", async (t) => {
   const tw = fakeTwitch(t);
   const r = await botRoom(tw.env, "alice");
   await r.say("u1", "alice", "!ranks"); // the room learns the bot (u9) and the channel (owner1)
-  assert.equal(r.reminderDue(r.state()), 0, "off by default");
+  r.edit((s) => (s.config.reminderMin = 0));
+  assert.equal(r.reminderDue(r.state()), 0, "off at 0");
   r.edit((s) => (s.config.reminderMin = 30));
   const due = r.reminderDue(r.state());
   assert.ok(due > Date.now() + 29 * 60000 && due <= Date.now() + 30 * 60000, "first one a full interval out");
@@ -462,6 +467,66 @@ test("chat bot: a bare !fight with no challenge to the viewer keeps the name pro
   assert.match(await r.line("u1", "alice", "!fight @bob"), /^alice challenges @bob!/);
   // alice challenged bob, so the open challenge is from alice, not to her
   assert.equal(await r.line("u1", "alice", "!fight"), "Challenge who? Name your rival: !fight @name");
+});
+
+test("chat bot, botCompact on: short !fight, !accept, result, !wallet, !daily, !fray and reminder lines", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom(tw.env, "alice", "bob");
+  await r.devLive(true, "s1");
+  assert.equal((await r.cfg({ botCompact: true })).body.ok, true);
+  assert.equal(await r.line("u1", "alice", "!fight @bob"), "@bob, alice wants a fight: !accept or !decline (60 s)");
+  assert.equal(await r.line("u2", "bob", "!accept"), "Fight on: alice vs bob!");
+  const duel = r.completed();
+  await r.scheduleAlarm(r.state());
+  r.edit((s) => (must(s.duels.find((d) => d.id === duel.id)).revealAt = Date.now() - 1));
+  await r.alarm();
+  const [w, l] = duel.winnerId === "u1" ? ["alice", "bob"] : ["bob", "alice"];
+  assert.equal(tw.sent.length, 1);
+  assert.match(tw.sent[0].message, new RegExp("^" + w + " beat " + l + "! \\+\\d+ Elo, \\+\\$5$"));
+  assert.match(
+    await r.line("u1", "alice", "!wallet"),
+    /^@alice: \$\d+(, \$\d+ style)?, \d+ points?, \d+-stream streak$/,
+  );
+  assert.equal(await r.line("u1", "alice", "!daily"), "@alice checked in! +1 point");
+  const fray = "Type !fight @name to duel, !accept to answer. More: https://staging.example/?channel=nesszerra";
+  assert.equal(await r.line("u1", "alice", "!fray"), fray);
+  r.edit((s) => (s.config.reminderMin = 30));
+  const due = r.reminderDue(r.state());
+  const sent = tw.sent.length;
+  await r.postReminder("nesszerra", due);
+  assert.deepEqual(
+    tw.sent.slice(sent).map((m) => m.message),
+    [fray],
+  );
+});
+
+test("new channels start at 15 and 30 min and keep them; a room first visited before that stays at 30 and 0", async () => {
+  const timers = (r: TestRoom) => [r.state().config.lootEveryMin, r.state().config.reminderMin];
+  const fresh = new TestRoom(fakeCtx(), asEnv({ INTERNAL_SECRET: SECRET }));
+  await fresh.adminView(); // writes config_history, but no game_state row
+  fresh.stateCache = undefined;
+  assert.deepEqual(timers(fresh), [15, 30]);
+  const old = new TestRoom(fakeCtx(), asEnv({ INTERNAL_SECRET: SECRET }));
+  old.sql(
+    "INSERT INTO config_history (version, config, actor_id, actor_name, at, note) VALUES (1, ?, 'system', '', 1, 'initial')",
+    JSON.stringify({ ...defaultConfig(), botCompact: undefined }),
+  );
+  assert.deepEqual(timers(old), [30, 0]);
+});
+
+test("chat bot, botCompact on: the expired challenge line is short", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom(tw.env, "alice", "bob");
+  assert.equal((await r.cfg({ botCompact: true })).body.ok, true);
+  assert.equal(await r.line("u1", "alice", "!fight @bob"), "@bob, alice wants a fight: !accept or !decline (60 s)");
+  r.edit((s) => {
+    for (const d of s.duels) if (d.status === "pending") d.expiresAt = Date.now() - 1;
+  });
+  await r.alarm();
+  assert.deepEqual(
+    tw.sent.map((m) => m.message),
+    ["@bob didn't answer alice in 60 s."],
+  );
 });
 
 test("chat bot: !challenge and !duel are hidden aliases; !top is a legacy hint and a custom row wins", async () => {

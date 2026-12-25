@@ -2,6 +2,7 @@
 // Worker a version override names, whether the live health matches the deployed build, and the one request helper.
 // tests/prod-check.test.ts covers them. The only network call is the fetch passed to readOnlyGet.
 import type { SiteConfig } from "../../types/site.ts";
+import { edgeWaitMs } from "./staging-check.ts";
 
 /** Flags: --expect-commit <sha>, --expect-version <semver>, --no-expect, --version-id <uuid>. */
 export type ProdFlags = { expectCommit: string; expectVersion: string; noExpect: boolean; versionId: string };
@@ -125,9 +126,16 @@ export type Fetcher = (
 
 /**
  * The only way the smoke test reaches the network. It sends GET or HEAD with the version override (if any) and nothing
- * else, and follows up to 5 redirects itself so a redirect can't lead it off the site or into a refused route.
+ * else, and follows up to 5 redirects itself so a redirect can't lead it off the site or into a refused route. When the
+ * edge rate limit answers (HTML 403 or 429, docs/CONTRACTS.md §2) it waits as told and asks again, at most twice.
  */
-export function readOnlyGet(base: string, extraHeaders: Record<string, string>, fetcher: Fetcher, timeoutMs = 10_000) {
+export function readOnlyGet(
+  base: string,
+  extraHeaders: Record<string, string>,
+  fetcher: Fetcher,
+  timeoutMs = 10_000,
+  sleep = (ms: number): Promise<unknown> => new Promise((ok) => setTimeout(ok, ms)),
+) {
   const headers = { ...extraHeaders };
   for (const name of Object.keys(headers))
     if (!/^cloudflare-workers-version-overrides$/i.test(name)) throw new Error("header not allowed: " + name);
@@ -136,7 +144,15 @@ export function readOnlyGet(base: string, extraHeaders: Record<string, string>, 
     for (let hop = 0; hop <= 5; hop++) {
       const refusal = requestRefusal(method, url, base);
       if (refusal) throw new Error(refusal);
-      const r = await fetcher(url, { method, headers, redirect: "manual", signal: AbortSignal.timeout(timeoutMs) });
+      const ask = () => fetcher(url, { method, headers, redirect: "manual", signal: AbortSignal.timeout(timeoutMs) });
+      let r = await ask();
+      for (let tries = 0; tries < 2; tries++) {
+        const wait = edgeWaitMs(r.status, r.headers.get("content-type"), r.headers.get("retry-after"));
+        if (!wait) break;
+        await r.body?.cancel().catch(() => undefined);
+        await sleep(wait);
+        r = await ask();
+      }
       const location = r.headers.get("location");
       if (r.status < 300 || r.status > 399 || !location) return r;
       await r.arrayBuffer().catch(() => undefined);

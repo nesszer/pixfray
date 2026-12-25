@@ -120,6 +120,14 @@ test("combat-ready characters exist and every character is licensed in ASSET_LIC
   }
 });
 
+test("the privacy page says Cloudflare logs visits, with the IP address, for seven days", () => {
+  const html = read("privacy/index.html").toString("utf8");
+  assert.match(
+    html,
+    /<h2>Cloudflare logs visits for seven days<\/h2>\s*<p>[^<]*Cloudflare's log keeps your IP address, a rough location[^<]*gone after seven days\.<\/p>/,
+  );
+});
+
 test("the privacy page says the first tap downloads the cutout model from Google", () => {
   const html = read("privacy/index.html").toString("utf8");
   assert.match(

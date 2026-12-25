@@ -193,7 +193,7 @@ export function drawLootFront(clock: number) {
       flights.splice(i, 1);
       continue;
     }
-    const to = { x: p.x, y: height - FLOOR - p.lane + p.y - size * (p.grow || 1) };
+    const to = { x: p.x, y: height - FLOOR + p.y - size * (p.grow || 1) };
     if (t >= 1) {
       floatText(p, f.prize, "#fde047", 2600);
       flights.splice(i, 1);

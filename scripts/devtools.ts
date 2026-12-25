@@ -177,6 +177,12 @@ async function live() {
   );
 }
 
+// Makes the test site's next overlay open with the welcome fight again.
+async function welcome() {
+  await dev("welcome", {});
+  console.log(`${CHANNEL}: the next overlay plays the welcome fight`);
+}
+
 async function show() {
   const s = await state();
   console.log(
@@ -222,6 +228,7 @@ Bots on the test site
                               e.g. say a "!fight @testbot_b", say c "!drop" --mod (--mod last: a mod badge)
   state                       players and open duels
   live on|off|real [--stream id]  pretend the channel is live for !daily and !pay (real = ask Twitch)
+  welcome                     the next overlay opened plays the welcome fight again
   buy <bot> <kind> [id]       the bot buys with its dollars: pet|hat|recolor|petcolor|accessory|trail|effect|taunt|title <id>, or slot
   equip <bot> <pet|none|-> [field=id ...]
                               the bot brings a pet it owns (- keeps it) and wears cosmetics it owns, e.g.
@@ -239,6 +246,7 @@ const commands: Record<string, () => Promise<unknown>> = {
   clean,
   duel,
   live,
+  welcome,
   state: show,
   buy: async () => {
     const b = botByName(args[0]);

@@ -11,7 +11,7 @@ import {
 import { ensureUploadSchema } from "./uploads.ts";
 import { ensureRankLogSchema } from "./ranklog.ts";
 import { ensureDeveloperSchema, logRoomError, logRoomEvent } from "./developer.ts";
-import { ensureSetupSchema, markStep } from "./setup-steps.ts";
+import { ensureSetupSchema, markStep, welcomeFirstOverlay } from "./setup-steps.ts";
 import { count, ensureTrackerSchema, noteAlarm, settleCounts, trace } from "./tracker.ts";
 import { botDropText, checkChatSubscription, sendChatMessage } from "./eventsub.ts";
 import { accountCreatedAt } from "./accounts.ts";
@@ -19,7 +19,7 @@ import { claimMessage, EVENTSUB_DEDUPE_MS, releaseMessage } from "./dedupe.ts";
 import { STATS } from "./upgrades.ts";
 import { ensurePointsSchema } from "./points.ts";
 import { ensurePetSchema } from "./pets.ts";
-import { ensureSpriteSchema } from "./sprites.ts";
+import { ensureSpriteSchema, SPRITE_COLUMNS } from "./sprites.ts";
 import { chatEventText, chatReminderText } from "./replies.ts";
 import { duelInactivityMs } from "./model.ts";
 import type { Duel, GameEvent, GameState, LootShow, ReduceOutput, Snapshot } from "./model.ts";
@@ -33,6 +33,7 @@ import {
   RESULT_RETRY_MS,
   safeJsonParse,
   savedLook,
+  seededConfig,
   timingSafeEqual,
   upsertProfile,
 } from "./room-shared.ts";
@@ -52,10 +53,10 @@ import {
   processChatMessage,
   queueHeld,
 } from "./room-bot.ts";
-import { currentStream, payDuels, streamNews, syncPetBoosts } from "./room-economy.ts";
+import { botMayPost, currentStream, payDuels, streamNews, syncPetBoosts } from "./room-economy.ts";
 import { ensureSentrySchema } from "./sentry.ts";
 import { ensureFeedbackSchema } from "./feedback.ts";
-import { LOOT_LINE_GAP_MS, LOOT_SUMMARY_RETRY_MS, lootChannels } from "./loot.ts";
+import { LOOT_LINE_GAP_MS, LOOT_SUMMARY_RETRY_MS, lootRuns } from "./loot.ts";
 import type { pingLimiter } from "./discord.ts";
 
 type BotStatusRow = {
@@ -83,7 +84,7 @@ type RoomEvent = GameEvent & { actorId?: unknown; actorName?: unknown; note?: un
 type StoredDocument = { channel?: unknown; [field: string]: unknown };
 /** A stored document (or a state about to be stored) as readState hands it out for `channel`. */
 const normalizedState = (channel: string, stored: StoredDocument | GameState): GameState =>
-  normalizeGameState({ ...createInitialState(channel), ...stored, channel });
+  normalizeGameState({ ...stored, channel });
 const INTERNAL_HEADER = "X-Mini-Internal";
 const CHANNEL_HEADER = "X-Mini-Channel";
 const MAX_LIVE_SOCKETS = 200;
@@ -243,7 +244,7 @@ export class ChannelRoom extends DurableObject<Env> {
     );
     const rolled = ensurePetSchema(sql);
     ensureSpriteSchema(sql);
-    addColumns(sql, "viewer_sprites", ["walk BLOB", "walk_ok INTEGER NOT NULL DEFAULT 0"]);
+    for (const [table, columns] of SPRITE_COLUMNS) addColumns(sql, table, columns);
     // Each build slot's loadout is a builds row; the profile columns hold the active one. 0 = account age unknown.
     addColumns(sql, "profiles", [
       ...["recolor", "pet_color", "accessory", "trail", "win_effect", "taunt", "title"].map(str),
@@ -382,7 +383,7 @@ export class ChannelRoom extends DurableObject<Env> {
   readState(channel: string): GameState {
     const cached = this.stateCache?.state;
     if (cached && cached.channel === channel) return structuredClone(cached.value);
-    const stored = this.readStoredState(),
+    const stored = this.readStoredState() ?? seededConfig(this.ctx.storage.sql),
       value = stored ? normalizedState(channel, stored) : createInitialState(channel);
     if (this.stateCache) this.stateCache.state = { channel, value }; // readStoredState just filled it
     return structuredClone(value);
@@ -630,10 +631,10 @@ export class ChannelRoom extends DurableObject<Env> {
       ...(clientTag ? [clientTag] : []),
       ...(protectedOverlay ? ["overlay"] : []),
     ]); // "overlay": a protected OBS browser source, counted for /admin
-    if (overlay) markStep(this, "overlay");
     server.serializeAttachment({ kind, channel });
     const result = this.advance(channel, { type: "tick" }, Date.now());
     server.send(JSON.stringify(this.publicState(result.state))); // a new socket never waits for the coalesced send
+    if (overlay) welcomeFirstOverlay(this, server, result.state);
     // A snapshot still waiting would be older than the one this socket just got: the others get this one instead.
     if (result.changed || this.liveState) this.broadcast(result.state);
     return new Response(null, { status: 101, webSocket: client });
@@ -1042,11 +1043,11 @@ export class ChannelRoom extends DurableObject<Env> {
         .toArray()[0]!; // reminderDue answers 0 without the row
     sql.exec("UPDATE bot_reminder SET next_at = ? WHERE id = 1", now + state.config.reminderMin * 60000);
     try {
-      if (!(await currentStream(this, channel, now))) return;
+      if (!(await currentStream(this, channel, now)) || !(await botMayPost(this, channel))) return;
       const out = await sendChatMessage(this.env, {
         broadcasterId: row.broadcaster_id,
         senderId: row.bot_id,
-        message: chatReminderText({ origin: row.origin, channel }),
+        message: chatReminderText({ origin: row.origin, channel, compact: state.config.botCompact }),
       });
       if (out.sent) logRoomEvent(this, "command", "bot reminder sent", { channel, via: "reminder" });
       noteBotSent(this, channel, [out], "reminder");
@@ -1069,12 +1070,7 @@ export class ChannelRoom extends DurableObject<Env> {
     const due = row.closes_at ? [row.closes_at] : [];
     if (row.summary !== null) due.push(row.summary_next);
     const every = Number(state.config.lootEveryMin) || 0;
-    if (
-      !every ||
-      !lootChannels(this.env).includes(state.channel) ||
-      !this.botSource(state) ||
-      state.config.botEnabled === false
-    ) {
+    if (!every || !lootRuns(this.env, state.channel) || !this.botSource(state) || state.config.botEnabled === false) {
       if (row.next_at) sql.exec("UPDATE loot_drop SET next_at = 0 WHERE id = 1");
       return due;
     }

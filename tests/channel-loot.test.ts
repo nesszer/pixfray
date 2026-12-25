@@ -6,6 +6,9 @@ import { must } from "./fakes.ts";
 import { realSetTimeout, shortWaits } from "./short-waits.ts";
 import { MAX_DOLLARS } from "../server/room-shared.ts";
 import { openLootDrop } from "../server/room-bot.ts";
+import { record } from "../server/auth.ts";
+import { forgetChannel } from "../server/channels.ts";
+import { sqliteAuth } from "./worker-fakes.ts";
 import {
   DEV,
   OWNER,
@@ -493,6 +496,8 @@ test("loot: a loot-only item is never sold; a loot drop gives it, and then it ca
 test("loot: the automatic drop posts only while live, and moves its timer on either way", async (t) => {
   const tw = fakeTwitch(t);
   const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
+  r.edit((s) => (s.config.lootEveryMin = 30)); // new channels start every 15 min; this test uses 30
+  r.sql("UPDATE loot_drop SET next_at = 0 WHERE id = 1"); // the 15-min timer set on connect
   await r.say("u1", "alice", "!ranks"); // the room learns the bot (u9) and the channel (owner1)
   await r.scheduleAlarm(r.state()); // the first automatic drop is set a full interval out
   const next = Number(r.sql("SELECT next_at FROM loot_drop WHERE id = 1")[0]!.next_at);
@@ -817,4 +822,99 @@ test("loot: an automatic open after a slow summary send still holds its reservat
   await Promise.all([alarm, drop]);
   assert.equal(sends, 2, "no second open line while the first is in flight");
   assert.match(String(answer), /^A loot drop is still going\./);
+});
+
+test("chat bot: a saved !drop still answers in a loot channel, and no drop opens", async () => {
+  const r = await botRoom(LOOT, "alice");
+  r.sql("INSERT INTO bot_commands (name, reply, updated_at, updated_by) VALUES ('!drop', 'dropped', 1, 'owner1')");
+  assert.equal(await r.line("u2", "modmia", "!drop", { mod: true }), "dropped");
+  assert.equal(lootOpenAt(r), 0, "no drop opened");
+});
+
+test("loot: a !loot saved before drops ran stays editable, and no drop opens while it answers", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
+  await r.devLive(true);
+  r.sql("INSERT INTO bot_commands (name, reply, updated_at, updated_by) VALUES ('!loot', 'mine', 1, 'owner1')");
+  const edited = await r.admin("saveCommand", { name: "!loot", oldName: "!loot", reply: "still mine" }, OWNER);
+  assert.equal(edited.body.ok, true);
+  assert.equal(await r.line("u1", "alice", "!loot"), "still mine");
+  assert.equal(await openLootDrop(r, "nesszerra", Date.now()), "unavailable");
+  assert.equal(tw.sent.length, 0);
+});
+
+test("loot: the bot turned off while Twitch is asked about the stream opens no drop", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
+  await r.say("u1", "alice", "!ranks"); // the room learns the bot (u9) and the channel (owner1)
+  await r.devLive(true);
+  const opening = openLootDrop(r, "nesszerra", Date.now());
+  r.edit((s) => (s.config.botEnabled = false));
+  assert.equal(await opening, "unavailable");
+  assert.equal(tw.sent.length, 0);
+});
+
+test("a channel that is turned off gets no loot drop and no reminder; turned on again, it does", async (t) => {
+  const tw = fakeTwitch(t);
+  const { AUTH } = sqliteAuth();
+  const env = { ...tw.env, AUTH, LOOT_CHANNELS: '["*"]' };
+  const r = await botRoom({ ...env }, "alice");
+  await r.say("u1", "alice", "!ranks"); // the room learns the bot (u9) and the channel (owner1)
+  await r.devLive(true);
+  const rec = { id: "55", login: "newstreamer", enabledAt: 1 };
+  const post = async (channel: object) => {
+    await record(r.env, "channel:newstreamer", channel, Date.now() + 3_600_000);
+    forgetChannel();
+    r.sql("UPDATE bot_reminder SET next_at = 1 WHERE id = 1");
+    const why = await openLootDrop(r, "newstreamer", Date.now());
+    r.edit((s) => (s.config.reminderMin = 30));
+    await r.postReminder("newstreamer", Date.now());
+    return [why, tw.sent.length];
+  };
+  assert.deepEqual(await post({ ...rec, pausedAt: 5, pausedBy: "broadcaster" }), ["unavailable", 0]);
+  assert.deepEqual(await post(rec), ["", 2]);
+});
+
+test("a channel turned off mid-lookup opens no drop, and one turned off while a drop is open posts no summary", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom({ ...tw.env, AUTH: sqliteAuth().AUTH, LOOT_CHANNELS: '["*"]' }, "alice");
+  await r.say("u1", "alice", "!ranks"); // the room learns the bot (u9) and the channel (owner1)
+  await r.devLive(true);
+  const turn = async (off: object) => {
+    const rec = { id: "55", login: "newstreamer", enabledAt: 1, ...off };
+    await record(r.env, "channel:newstreamer", rec, Date.now() + 3_600_000);
+    forgetChannel();
+  };
+  const OFF = { pausedAt: 5, pausedBy: "broadcaster" };
+  await turn({});
+  r.sql("DELETE FROM dev_live"); // the stream lookup goes to Twitch, and the channel goes off before it answers
+  const twitch = globalThis.fetch;
+  const lookups = t.mock.method(globalThis, "fetch", async (...args: Parameters<typeof fetch>) => {
+    if (String(args[0]).includes("/streams")) await turn(OFF);
+    return twitch(...args);
+  });
+  await openLootDrop(r, "newstreamer", Date.now());
+  assert.ok(lookups.mock.callCount() > 0, "Twitch was asked");
+  assert.equal(tw.sent.length, 0, "no drop");
+  lookups.mock.restore();
+  await turn({});
+  await r.devLive(true);
+  assert.equal(await openLootDrop(r, "newstreamer", Date.now()), "");
+  await r.line("u1", "alice", "!loot");
+  await turn(OFF);
+  await r.postLoot("newstreamer", lootOpenAt(r));
+  assert.equal(tw.sent.length, 1, "only the open line went out");
+  assert.deepEqual([lootOpenAt(r), lootSummaryOwed(r)], [0, null], "closed, with nothing owed for later");
+});
+
+test("chat bot, botCompact on: the loot open line is short", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
+  await r.devLive(true);
+  assert.equal((await r.cfg({ botCompact: true })).body.ok, true);
+  assert.equal(await r.line("u2", "modmia", "!drop", { mod: true }), "");
+  assert.deepEqual(
+    tw.sent.map((m) => m.message),
+    ["Loot drop! Type !loot (60 s)"],
+  );
 });

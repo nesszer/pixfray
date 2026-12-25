@@ -1,8 +1,7 @@
-# Format, lint, type checks, unit tests, a production build, a dependency audit and a secret scan, in one job.
-# No secrets, no deploys. CI runs on pull requests into main,
-# and when started by hand (Actions tab, or `gh workflow run ci.yml --ref <branch>`). Browser tests are not in CI;
-# they run on the iMac (scripts/imac-test.sh). The git hooks run `bun run check` locally (split commit/push), and the
-# deploy workflow runs its own check before uploading a version. A newer run on the same ref cancels the older one.
+# The backup for CircleCI, which runs the pull request checks (.circleci/config.yml) but doesn't build pull requests
+# from forks. This runs the same steps for those, and for any branch when started by hand (Actions tab, or
+# `gh workflow run ci.yml --ref <branch>`). Keep the steps the same as CircleCI's. No secrets, no deploys. Browser tests
+# are not in CI; they run on the iMac (scripts/imac-test.sh). A newer run on the same ref cancels the older one.
 name: CI
 on:
   pull_request:
@@ -18,6 +17,7 @@ permissions:
 
 jobs:
   test:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.fork
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:

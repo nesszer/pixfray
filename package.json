@@ -1,6 +1,6 @@
 {
   "name": "pixfray",
-  "version": "0.28.1",
+  "version": "0.32.0",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -29,6 +29,7 @@
     "test:dev-ui": "node tests/dev-ui.ts",
     "test:upload": "node tests/upload-workerd.ts",
     "test:e2e": "node tests/e2e-local.ts",
+    "test:twitch-loop": "cf build --mode test && node tests/twitch-loop.ts",
     "seed:local": "node tests/seed-local.ts",
     "build:characters": "node scripts/build-characters.ts",
     "test:all": "node scripts/test-all.ts",

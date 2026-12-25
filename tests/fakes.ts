@@ -139,6 +139,7 @@ export const fullStats = (stats: Partial<Stats>): Stats => ({ ...emptyStats(), .
 /** An AuthStore's RPC methods called straight on the instance, as the Worker's stub reaches them. */
 export const rpcOf = (store: AuthApi): AuthRpc => ({
   read: async (key) => store.read(key),
+  readSignedIn: async (key, channel) => store.readSignedIn(key, channel),
   write: async (key, value, expires) => store.write(key, value, expires),
   remove: async (key) => store.remove(key),
   take: async (key) => store.take(key),

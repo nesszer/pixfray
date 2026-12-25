@@ -154,7 +154,8 @@ MINI_BASE_URL=https://staging.pixfray.xyz bun run test:prod   # rehearse on stag
 - Read-only by construction: every request goes through `readOnlyGet` (scripts/lib/prod-check.ts), which sends
   only GET or HEAD, no cookie and no credentials header, follows redirects itself, and refuses another origin and
   `/api/devtools`, `/api/admin`, `/api/dev`, `/api/state`, `/api/live` and `/auth/` before any request is made. It
-  reads no token or key file, never opens the live socket and never touches chat. `tests/prod-check.test.ts` covers
+  reads no token or key file, never opens the live socket and never touches chat. When the edge rate limit
+  (docs/CONTRACTS.md §2) answers, it waits as told and asks again, at most twice, so runs back to back don't fail on it. `tests/prod-check.test.ts` covers
   the refusals and fails if the script's source names `DEV_TOOLS_TOKEN`, a secrets file, `Authorization` or a write
   method.
 - `--version-id` sends `Cloudflare-Workers-Version-Overrides: <worker>="<uuid>"` on every request (the Worker from
@@ -234,7 +235,8 @@ record. Page and overlay errors in the browser are not sent.
 
 The owner page's **Room log** filters by source (errors, commands, warnings, alarms, duels, chat delivery), and
 **Room counters by day** shows each channel's daily counts, up to 10 seconds behind. Every log line also goes to
-Workers Logs for 3 days, with more detail than the room keeps. With the `ANALYTICS` binding (every deployed Worker)
+Workers Logs for 7 days (`scripts/logs.ts` reads back at most 3), with more detail than the room keeps. With the
+`ANALYTICS` binding (every deployed Worker)
 alarms, duels and chat delivery keep only their first 50 rows a UTC day in the Room log; the rest are in Workers Logs
 and Analytics Engine (docs/SELF_HOSTING.md has the SQL query), without their context JSON. Errors, commands and
 warnings are kept as before and never reach Analytics Engine. Read
@@ -249,6 +251,33 @@ Without `--mode test` it reads production. It needs `bunx cf` signed in (`--prof
 profile when there is more than one), and prints only the log fields. `--version <uuid>` keeps one Worker version's
 events; `--errors` reads error-level lines and exceptions instead of the debug lines.
 The routes and every counter name are in [CONTRACTS.md](CONTRACTS.md) §2.
+
+### Follow a sign-up
+
+Each step of a sign-up from `/start` is one line, only in Workers Logs (`logSignUp` in `server/sign-up.ts`). Lines
+about a named account hold its channel name, never a token, account id or IP address. `--channel` hides the lines without
+one (`sent_to_twitch`, `cancelled`, `not_waiting` and refusals before the question):
+
+```
+node scripts/logs.ts --source signup --hours 24
+```
+
+A sign-up that works reads `sent_to_twitch`, `asked`, `shown`, `done`. The last line says where another one stopped:
+
+| Line | What happened |
+|---|---|
+| `sent_to_twitch` | Left for Twitch. Nothing after it: they closed Twitch, or took over 10 minutes there |
+| `refused` | Stopped, with `reason`: `turnstile_failed`; at Twitch `denied` (pressed Cancel) or `failed`; `state_mismatch` (came back without the sign-in cookie, such as in another browser); `token_exchange`, `identity_check`, `identity_mismatch` or `owner_config` (Twitch's answer couldn't be used); after the yes `full`, `taken`, `review` or `failed` (a login PixFray can't use) |
+| `asked` | Twitch answered and the sign-up waits for "Set up PixFray on <name>?" |
+| `shown` | The page showed that question. `known`: already on PixFray. `waiting`: held for approval |
+| `not_waiting` | No sign-up to answer, `on` the `page`, a `yes` or a `cancel`. `cookie` false: over 10 minutes passed, or the browser didn't keep the cookie. True: it was already answered, or just ran out |
+| `other_account` | A yes for a name that another tab's sign-in had replaced; the page asks again |
+| `cancelled` | Pressed **Use another account** |
+| `yes_failed` | Our error while turning the channel on; the `worker` line beside it has the message |
+| `done` | Signed in, sent to Stream setup. `new`: this yes turned the channel on; false: it was on PixFray already, and stays paused if it was. `bot`: `joined`, `allowed` (not in chat from this yes) or `not_asked` |
+
+If Twitch or our own storage can't be reached, a sign-up can stop with only a `worker` error line, for `/auth/callback` or
+`/auth/confirm`.
 
 ## Backups
 
@@ -315,7 +344,7 @@ rules apply to them. `check` has no environment, so its checks run before anyone
 - `AUTH_SECRET`, `INTERNAL_SECRET` and the Twitch secrets must already be set on each Worker.
   `scripts/release.ts` checks that the uploaded version has `AUTH_SECRET` and `INTERNAL_SECRET`,
   and refuses to move traffic if either is missing.
-- `.github/workflows/ci.yml` runs in one job only when started by hand (metered minutes; the deploy workflow's
+- CircleCI (`.circleci/config.yml`) checks each pull request in one job (the deploy workflow's
   own check job runs before every upload): `bun run check`, `bunx cf build` without credentials, `bun run audit` and a gitleaks scan of
   the whole history.
 

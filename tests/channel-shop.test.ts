@@ -468,6 +468,24 @@ test("an existing viewer_sprites table gains the two columns", () => {
   assert.equal(row.walk_ok, 0);
 });
 
+test("an existing sprite_usage table gains the failure count, 0 on old rows", () => {
+  const ctx = fakeCtx();
+  ctx.storage.sql.exec(
+    "CREATE TABLE sprite_usage (user_id TEXT NOT NULL, day TEXT NOT NULL, submits INTEGER NOT NULL DEFAULT 0, ai INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (user_id, day))",
+  );
+  ctx.storage.sql.exec(
+    "INSERT INTO sprite_usage (user_id, day, submits, ai) VALUES ('u1', ?, 2, 1)",
+    new Date().toISOString().slice(0, 10),
+  );
+  new ChannelRoom(ctx, asEnv({ INTERNAL_SECRET: SECRET }));
+  // Reopening after a restore runs the same migration again and must not throw.
+  new ChannelRoom(ctx, asEnv({ INTERNAL_SECRET: SECRET }));
+  const row = ctx.storage.sql.exec("SELECT submits, ai, ai_failed FROM sprite_usage WHERE user_id = 'u1'").toArray()[0];
+  assert.equal(row.submits, 2);
+  assert.equal(row.ai, 1);
+  assert.equal(row.ai_failed, 0);
+});
+
 test("sprite walks: approve without a walk flag is refused and stays pending", async () => {
   const r = room();
   const headers = { "X-Mini-Internal": SECRET, "X-Mini-Channel": "nesszerra" };
@@ -807,6 +825,37 @@ test("viewer sprites: AI redraws per viewer and per channel each day, refunded w
   r.sql("INSERT INTO sprite_usage (user_id, day, ai) VALUES ('many', ?, 57)", new Date().toISOString().slice(0, 10));
   assert.equal((await take("u2")).body.reason, "ai_channel_limit");
   assert.equal((await r.call("/sprites/mine?userId=u2")).body.aiLeft, 0);
+});
+
+test("viewer sprites: 3 failed AI redraws stop that viewer until the next UTC day", async () => {
+  const r = room();
+  const take = (userId: string) => r.post("/sprites/ai", { userId, op: "take" });
+  const failed = (userId: string) => r.post("/sprites/ai", { userId, op: "refund", failed: true });
+  for (let i = 0; i < 2; i++) {
+    assert.equal((await take("u1")).status, 200);
+    assert.deepEqual((await failed("u1")).body, { ok: true, blocked: false });
+  }
+  assert.equal((await r.call("/sprites/mine?userId=u1")).body.aiLeft, 3);
+  await take("u1");
+  assert.deepEqual((await failed("u1")).body, { ok: true, blocked: true });
+  const over = await take("u1");
+  assert.deepEqual([over.status, over.body.reason], [429, "ai_failed_limit"]);
+  assert.equal(over.body.error, "AI redraw failed 3 times today. Try again tomorrow, or use the pixel version.");
+  const mine = (await r.call("/sprites/mine?userId=u1")).body;
+  assert.equal(mine.aiLeft, 0);
+  assert.equal(mine.submitsLeft, 6);
+  assert.equal((await take("u2")).status, 200, "another viewer can still take");
+  // Plain refunds never raise the failure count.
+  await take("u3");
+  await r.post("/sprites/ai", { userId: "u3", op: "refund" });
+  assert.deepEqual(r.sql("SELECT ai_failed FROM sprite_usage WHERE user_id = 'u3'"), [{ ai_failed: 0 }]);
+  // One successful take, then 3 failures: the tries left don't help.
+  await take("u4");
+  for (let i = 0; i < 3; i++) await failed("u4");
+  assert.equal((await take("u4")).body.reason, "ai_failed_limit");
+  // The next UTC day starts clean.
+  r.sql("UPDATE sprite_usage SET day = '2020-01-01'");
+  assert.deepEqual((await take("u1")).body, { ok: true, left: 2 });
 });
 
 test("legendary pets: 4 stats rolled at purchase, one free reroll to a new set, refused mid-duel", async () => {

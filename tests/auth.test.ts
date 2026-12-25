@@ -304,6 +304,10 @@ test("sign-in comes back to the page, channel and tab it started on, never to an
   for (const bad of [
     "//evil.example",
     "/\\evil.example",
+    "/.//evil.example",
+    "/..//evil.example",
+    "/x/..//evil.example",
+    "/%2e%2e//evil.example",
     "https://evil.example/",
     "/auth/logout",
     "/api/session",
@@ -314,6 +318,8 @@ test("sign-in comes back to the page, channel and tab it started on, never to an
   ])
     assert.equal(safeNext(bad), "/", String(bad));
   assert.equal(safeNext("/start/?a=1#b"), "/start/?a=1#b");
+  for (const same of ["/admin/", "/?channel=x#rules", "/%2f%2fevil.example"]) assert.equal(safeNext(same), same, same);
+  assert.equal(new URL(safeNext("/%2f%2fevil.example"), ORIGIN).origin, ORIGIN);
 });
 // Sign-out clears the session cookie under both names (the old mini_session is read until 2027-01-07).
 function clearsBoth(r: Response) {

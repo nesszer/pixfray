@@ -1331,8 +1331,8 @@ details.history[open] > summary {
 .setup-steps h3::before {
   content: counter(step) ". ";
 }
-.setup-steps .stack,
-.setup-steps details {
+#setup-check .stack,
+#setup-check details {
   margin-top: var(--space-3);
 }
 .setup-steps ol,
@@ -1341,22 +1341,197 @@ details.history[open] > summary {
   padding-left: var(--space-5);
   max-width: var(--measure);
 }
-.setup-steps details > summary,
+#setup-check details > summary,
 #troubleshoot details > summary {
   cursor: pointer;
   font-weight: 600;
   padding: var(--space-1) 0;
 }
-.setup-steps details > summary:focus-visible,
+#setup-check details > summary:focus-visible,
 #troubleshoot details > summary:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-.setup-steps details[open] > summary {
+#setup-check details[open] > summary {
   margin-bottom: var(--space-3);
 }
-.setup-steps .stack > :not(.table-wrap) {
+#setup-check .stack > :not(.table-wrap) {
   max-width: var(--measure);
+}
+/* a step with its Show / Hide button sits in a third column; a folded step is one line: number, title, short detail */
+.setup-steps > li {
+  grid-template-columns: 6.5rem minmax(0, 1fr) auto;
+}
+.setup-steps > li > .step-toggle {
+  justify-self: end;
+  align-self: start;
+}
+.setup-steps > li.fold > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-3);
+}
+.setup-steps > li.fold > div > #live,
+.setup-steps > li.fold > div > #bot-actions,
+.setup-steps > li.fold > div > #bot-status,
+.setup-steps > li.fold > div > #obs-setup,
+.setup-steps > li.fold > div > #fray-setup,
+.setup-steps > li.fold > div > #fray-live {
+  display: none;
+}
+.setup-steps > li.fold > div > p[data-detail] {
+  margin: 0;
+}
+/* which channel is being set up, with the way out for the wrong Twitch account */
+#setup-account:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+}
+/* tap targets: every setup button reaches 44px */
+#setup-account .btn,
+.setup-steps .btn {
+  min-height: 44px;
+}
+#setup-account p {
+  margin: 0;
+}
+/* the live line in the overlay and !fray steps: waiting, then the success line */
+#live,
+#fray-live {
+  font-weight: 600;
+  margin: var(--space-3) 0 0;
+}
+#live.ok,
+#fray-live.ok {
+  font: 650 var(--text-lg) / 1.2 var(--font-display);
+}
+/* the overlay link as a tile to drag into OBS; the lock-on corners say it is the thing to pick up */
+.obs-tile {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: var(--space-2);
+  width: min(320px, 100%);
+  aspect-ratio: 16 / 9;
+  background: var(--surface);
+  border: 10px solid transparent;
+  border-image: var(--lock) 10;
+  color: var(--text);
+  text-decoration: none;
+  cursor: grab;
+}
+.obs-tile:hover {
+  background: var(--raised);
+}
+.obs-tile:active {
+  cursor: grabbing;
+}
+.obs-tile:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.obs-tile .mark {
+  width: 48px;
+  height: 48px;
+  fill: var(--trim);
+}
+.obs-tile strong {
+  font: 650 var(--text-lg) / 1.2 var(--font-display);
+}
+/* phones and tablets can't drag into OBS: they get Copy link */
+@media not all and (hover: hover) and (pointer: fine) {
+  #obs-drag {
+    display: none;
+  }
+}
+/* the setup picks: four quick choices with the lock-on corners on the chosen one; a pick is a native radio, visually hidden */
+#setup-check #picks,
+#setup-check #picks > * {
+  max-width: none;
+}
+#picks > * + * {
+  margin-top: var(--space-4);
+}
+#picks > p {
+  margin-bottom: 0;
+}
+#picks legend {
+  font: 650 var(--text-md) / 1.3 var(--font-display);
+  margin-bottom: var(--space-2);
+}
+#picks .two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-4) var(--space-5);
+}
+@media (max-width: 480px) {
+  #picks .two {
+    grid-template-columns: 1fr;
+  }
+}
+.picks {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: var(--space-2);
+}
+.pick {
+  position: relative;
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: var(--space-1);
+  min-height: 44px;
+  padding: var(--space-2);
+  margin: 0;
+  border: 10px solid transparent;
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: 400;
+  cursor: pointer;
+}
+.pick:hover {
+  background: var(--raised);
+}
+.pick:has(:checked) {
+  border-image: var(--lock) 10;
+}
+.pick:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.pick input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+.pick strong {
+  font-weight: 650;
+}
+.pick.sz {
+  align-content: end;
+  justify-items: center;
+}
+.fig {
+  --n: 64;
+  display: block;
+  width: calc(var(--n) * 1px * 80 / 110);
+  height: calc(var(--n) * 1px);
+  background: url(/assets/soldier.png) no-repeat;
+  background-size: calc(var(--n) * 1px * 480 / 110) calc(var(--n) * 1px);
+  background-position: calc(var(--n) * -1px * 160 / 110) 0;
+}
+.fig-48 {
+  --n: 48;
+}
+.fig-96 {
+  --n: 96;
 }
 #troubleshoot details {
   border-top: 1px solid var(--border);
@@ -1368,7 +1543,8 @@ details.history[open] > summary {
   max-width: var(--measure);
 }
 @media (max-width: 480px) {
-  .checklist > li {
+  .checklist > li,
+  .setup-steps > li {
     grid-template-columns: 1fr;
     gap: var(--space-1);
   }

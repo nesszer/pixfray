@@ -50,6 +50,7 @@ import {
   getProfile,
   MAX_DOLLARS,
   normalizeProfileRow,
+  looksLogins,
   normalizeUsername,
   own,
   petFields,
@@ -58,9 +59,11 @@ import {
   safeJsonParse,
   savedLook,
   upsertProfile,
+  unstreaked,
   validUserId,
 } from "./room-shared.ts";
 import { json, refuse } from "./http.ts";
+import { overlayProgress, replayWelcome } from "./setup-steps.ts";
 import type { BotMessage, JsonObject, Look, ProfileRow, SavedProfile } from "./room-shared.ts";
 import {
   botCommand,
@@ -112,7 +115,6 @@ type AdminAsk = {
 const USER_HEADER = "X-Mini-User-Id";
 const MAX_CONFIG_HISTORY = 50;
 const CHECKIN_TEST_MS = 15 * 60_000; // check-in test mode switches itself off after this
-const MAX_LOOKS = 20; // logins per /looks call
 const EXPORT_TABLES = [
   "game_state",
   "profiles",
@@ -239,7 +241,7 @@ const ROUTES: { [route: string]: Handler } = {
       chatStatus: chatStatus(state),
       history,
       customUsage: customUsage(room),
-      overlays: room.ctx.getWebSockets("overlay").length,
+      ...overlayProgress(room),
       checkinTest: checkinTest(room),
       botCommands: botCommands(room),
       botStatus: room.botStatus(),
@@ -253,14 +255,7 @@ const ROUTES: { [route: string]: Handler } = {
   },
   // Saved looks by login for the overlay (?u=a,b,c, at most 20): only viewers with a saved fighter are listed.
   "GET /looks": (room, { url, channel }) => {
-    const logins = [
-      ...new Set(
-        String(url.searchParams.get("u") || "")
-          .split(",")
-          .map(normalizeUsername)
-          .filter((u) => /^[a-z0-9_]+$/.test(u)),
-      ),
-    ].slice(0, MAX_LOOKS);
+    const logins = looksLogins(url.searchParams.get("u") || "");
     if (!logins.length) return json({});
     const state = room.readState(channel),
       hidden = hiddenResults(state, Date.now()),
@@ -421,6 +416,10 @@ const ROUTES: { [route: string]: Handler } = {
   "DELETE /dev-sprite": devOnly((room, { url, channel }) =>
     withSpriteHooks(room, channel, (hooks) => removeDevSprites(room, hooks, url.searchParams.get("userId") || "")),
   ),
+  "POST /dev-welcome": devOnly((room) => {
+    replayWelcome(room);
+    return json({ ok: true });
+  }),
   // Pretend the channel is live ({live:true}, a new stream id unless streamId is given), offline ({live:false}), or
   // ask Twitch again ({live:null}).
   "POST /dev-live": devOnly(
@@ -835,14 +834,8 @@ function onStage<P extends { userId: string }>(state: GameState, hidden: Map<str
   return active ? { ...profile, hp: active.hp, lastSeen: active.lastSeen, respawnAt: active.respawnAt } : profile;
 }
 
-// Comeback sync is hidden from players: no route sends a fighter's losing run (server/upgrades.ts syncMargin).
-function unstreaked<P extends object>(profile: P): Omit<P, "lossStreak"> {
-  const { lossStreak: _hidden, ...rest } = profile as P & { lossStreak?: number };
-  return rest;
-}
-
 // A fighter as the viewer page reads it: the profile plus its upgrade rules, purchases and build slots.
-function fighterView<P extends { userId: string; wins: number; build: number }>(
+function fighterView<P extends { userId: string; wins: number; build: number; lossStreak?: number | undefined }>(
   room: ChannelRoom,
   state: GameState,
   profile: P,

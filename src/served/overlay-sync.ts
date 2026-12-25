@@ -16,6 +16,7 @@ import { COSMETIC_FIELDS, isObject, LOOK_STRINGS, parseLook, warnOnce } from "./
 import type { ArenaProfile, ArenaSnapshot, LooksMessage } from "./parse.ts";
 import { OVERLAY_SWITCHES, switchOn } from "./switches.ts";
 import { clearBubble, hideBubbles } from "./overlay-bubbles.ts";
+import { endWelcome, isWelcomeId, startWelcome, welcomeMerge } from "./overlay-welcome.ts";
 import {
   ANNOUNCE,
   arena,
@@ -31,6 +32,7 @@ import {
   meetPoints,
   openDuels,
   persist,
+  preview,
   players,
   profilesById,
   replays,
@@ -200,7 +202,8 @@ function applyArenaProfile(p: Player) {
 export const ownVersion = overlayVersionFromUrl(import.meta.url); // empty on the dev server, which never reloads
 export const build = { first: "", last: "", stale: false, changed: false, checkAt: 0, checking: false };
 
-export function acceptArenaSnapshot(snapshot: ArenaSnapshot, metadata: { revision?: number | null } = {}) {
+export function acceptArenaSnapshot(incoming: ArenaSnapshot, metadata: { revision?: number | null } = {}) {
+  const snapshot = welcomeMerge(incoming);
   arena.chat = snapshot.chat || null;
   if (snapshot.config) arena.config = snapshot.config;
   if (ANNOUNCE.includes(arena.config.announce)) arena.announce = arena.config.announce;
@@ -228,7 +231,8 @@ export function acceptArenaSnapshot(snapshot: ArenaSnapshot, metadata: { revisio
   const lookAt = Date.now();
   for (const profile of profilesById.values()) {
     const login = loginOf(profile.username);
-    if (profile.registered && login) savedLooks.set(login, { at: lookAt, look: lookOf(profile, login) });
+    if (profile.registered && login && !isWelcomeId(profile.userId))
+      savedLooks.set(login, { at: lookAt, look: lookOf(profile, login) });
   }
   arena.duels = snapshot.duels ?? [];
   if (arena.chat?.connected === true) arena.transport = "live";
@@ -318,6 +322,7 @@ export function onMessage(message: { [K in keyof ChatMessage]?: ChatMessage[K] |
     const label = clipName(message.displayName || username);
     p = spawn(username, { label, chatLabel: label });
     if (p) droppedAt.delete(String(message.userId ?? ""));
+    if (p) endWelcome(); // a real chatter takes the stage over the sample fighters
   }
   if (!p) return;
   if (message.userId !== undefined && message.userId !== null) p.userId = String(message.userId);
@@ -380,11 +385,12 @@ export function connect() {
     arenaEnabled && !arenaDemo
       ? createArenaClient({
           channel,
-          role: "overlay",
+          role: preview ? "" : "overlay",
           onSnapshot: acceptArenaSnapshot,
           onEvent: queueArenaEvent,
           onLooks: acceptLooks,
           onLoot: (loot) => acceptLoot(loot),
+          onWelcome: () => startWelcome(acceptArenaSnapshot),
           // the new build id sits inside the frames this client can't read, so ask the page for its version instead
           onDrop() {
             if (ownVersion) build.changed = true;

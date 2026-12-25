@@ -10,7 +10,7 @@ export default {
   workers: { production: "nesszerra-mini-chat", test: "nesszerra-mini-chat-test" }, // Durable Object data is tied to these names
   origins: { production: "https://pixfray.xyz", test: "https://staging.pixfray.xyz" },
   channelDomains: { production: {}, test: {} }, // miolafff moved to pixfray.xyz; the old chat.miolaf.xyz Workers were deleted on 2026-10-08
-  loot: { production: ["nesszerra", "miolafff", "itskrillzz"], test: ["nesszerra"] }, // loot drops: channels that run them (server/loot.ts); omit an env to run none
+  loot: { production: ["*"], test: ["*"] }, // loot drops: "*" runs them on every channel, or list logins to run them on those only (server/loot.ts); omit an env to run none
   bot: { production: "pixfray", test: "pixfray" }, // PixFray chat bot account per environment (CHAT_BOT); omit an env to keep the bot off there
   // turnstile: { production: "<site key>", test: "<site key>" }, // optional Turnstile check before sign-up; needs the TURNSTILE_SECRET secret (docs/SELF_HOSTING.md)
 };

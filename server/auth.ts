@@ -1,15 +1,17 @@
 import { DurableObject } from "cloudflare:workers";
 import site from "../site.config.js";
-import { channelState, signUp, isBroadcaster, reviewReasons } from "./channels.ts";
-import { authOrigin } from "./hosts.ts";
+import { channelState, isBroadcaster } from "./channels.ts";
+import { authOrigin, safeNext } from "./hosts.ts";
 import { fromBase64, toBase64 } from "./http.ts";
 import { dailyHit, hit } from "./ratelimit.ts";
-import { addStep, countStep, sumSteps } from "./setup-steps.ts";
+import { signedInRecords, storeReads } from "./request-auth.ts";
+import type { Reads } from "./request-auth.ts";
+import { addStep, sumSteps } from "./setup-steps.ts";
+import { confirmSignUp, holdSignUp, logSignUp } from "./sign-up.ts";
 import { turnstileOn, verifyTurnstile } from "./turnstile.ts";
 import type { DailyResult, HitResult } from "./ratelimit.ts";
 import type { SiteStep, StepTotals } from "./setup-steps.ts";
-import { parseHelixPage, parseHelixUsers, parseModerators, parseTwitchTokens, parseTwitchValidation } from "./parse.ts";
-import type { HelixPage } from "./channels.ts";
+import { parseHelixUsers, parseModerators, parseTwitchTokens, parseTwitchValidation } from "./parse.ts";
 import type { Env } from "./env.ts";
 import type { Parsed, TwitchTokens } from "./parse.ts";
 
@@ -45,6 +47,8 @@ export type OAuthPending = {
   connectMods?: boolean;
   connectBot?: boolean;
   connectPoints?: boolean;
+  /** The sign-in was clicked on our own page (Sec-Fetch-Site same-origin); without it the bot never joins chat by itself. */
+  clicked?: boolean;
   next?: string;
 };
 /** The broadcaster token as it is sealed in broadcaster:<login>: Twitch's token answer plus the account and check. */
@@ -69,6 +73,8 @@ export type ListedRow = { key: string; value: unknown };
 export interface AuthApi {
   /** The live value (null when missing or expired); a session comes back with its sign-out generation applied. */
   read(key: string): unknown;
+  /** The live records a signed-in channel request needs, by key (server/request-auth.ts); RPC only. */
+  readSignedIn(key: string, channel: string): Record<string, unknown>;
   /** Stores value until expires (ms); refuses a bad expiry (400) or a value over 20,000 JSON characters (413). */
   write(key: string, value: unknown, expires: number): Promise<WriteResult>;
   remove(key: string): void;
@@ -113,6 +119,9 @@ export class AuthStore extends DurableObject<Env, unknown> implements AuthApi {
     const value = get(key);
     // A session is read with its user's sign-out generation in the same call, so session() stays one round trip.
     return key.startsWith("session:") && value?.user?.id ? liveSession(value, get("sessgen:" + value.user.id)) : value;
+  }
+  readSignedIn(key: string, channel: string): Record<string, unknown> {
+    return signedInRecords((k) => this.read(k), key, channel);
   }
   async write(key: string, value: unknown, expires: number): Promise<WriteResult> {
     checkKey(key);
@@ -174,7 +183,7 @@ export class AuthStore extends DurableObject<Env, unknown> implements AuthApi {
   sumSteps(): StepTotals {
     return sumSteps(this.ctx.storage.sql);
   }
-  // The HTTP form of the methods above (not the sign-up steps), for the deploy window and the tests that drive it; the Worker uses RPC.
+  // The HTTP form of the methods above (not the sign-up steps or readSignedIn), for the deploy window and the tests that drive it; the Worker uses RPC.
   async fetch(request: Request): Promise<Response> {
     if (!this.env.INTERNAL_SECRET || request.headers.get("X-Mini-Internal") !== this.env.INTERNAL_SECRET)
       return Response.json({ error: "Forbidden" }, { status: 403 });
@@ -246,8 +255,19 @@ export const authStub = (env: Pick<Env, "AUTH">, name = "auth"): AuthRpc =>
 const RECORD_MS = 300000;
 const cachedRecords = new Map<string, { value: unknown; at: number }>();
 const cachedKey = (key: string): boolean => key === "bot:twitch" || key.startsWith("owner:");
+export const OWNER_KEY = "owner:" + site.owner.login;
 export function forgetAuthCaches(): void {
   cachedRecords.clear();
+}
+// Answers a read of key: the per-isolate copy while it is younger than RECORD_MS, else load(), kept when the key is cached.
+export async function readRecord<T = any>(key: string, load: () => Promise<unknown>): Promise<T> {
+  const cached = cachedKey(key),
+    hit = cached ? cachedRecords.get(key) : undefined;
+  // as: the copy holds what AuthStore answered for this key, which the caller's T describes
+  if (hit && Date.now() - hit.at < RECORD_MS) return hit.value as T;
+  const read = await load();
+  if (cached && read !== null && read !== undefined) cachedRecords.set(key, { value: read, at: Date.now() });
+  return read as T; // as: AuthStore answers the stored JSON value, which the caller's T describes
 }
 // T is what the caller knows the key holds (null when it is missing or expired). The default is any for the .js
 // callers (worker.ts, developer.ts), which read fields straight off the result; .ts callers pass T.
@@ -255,14 +275,7 @@ export function forgetAuthCaches(): void {
 export async function record<T = any>(env: Env, key: string, value?: unknown, expires?: number): Promise<T> {
   const stub = authStub(env),
     cached = cachedKey(key);
-  if (value === undefined) {
-    const hit = cached ? cachedRecords.get(key) : undefined;
-    // as: the copy holds what AuthStore answered for this key, which the caller's T describes
-    if (hit && Date.now() - hit.at < RECORD_MS) return hit.value as T;
-    const read = await stub.read(key);
-    if (cached && read !== null && read !== undefined) cachedRecords.set(key, { value: read, at: Date.now() });
-    return read as T; // as: AuthStore answers the stored JSON value, which the caller's T describes
-  }
+  if (value === undefined) return readRecord<T>(key, () => stub.read(key));
   if (cached) cachedRecords.delete(key);
   if (value === null) {
     await stub.remove(key);
@@ -375,29 +388,31 @@ export const SESSION_COOKIE = "__Host-mini_session";
 // migrateSessionCookie. Sessions last 30 days: remove it, migrateSessionCookie and its call after 2027-01-07.
 export const OLD_SESSION_COOKIE = "mini_session";
 // A session cookie's raw value, matched at a cookie-name boundary so a cookie such as xmini_session isn't read as it.
-const cookieValue = (request: Request, name: string) =>
+export const cookieValue = (request: Request, name: string) =>
   request.headers.get("Cookie")?.match(new RegExp("(?:^|;\\s*)" + name + "=([a-f0-9]{64})(?:;|$)"))?.[1];
 const sessionCookie = (request: Request) =>
   cookieValue(request, SESSION_COOKIE) ?? cookieValue(request, OLD_SESSION_COOKIE);
-export async function session(request: Request, env: Env): Promise<Session | null> {
+// The session record's key for this request's cookie, or null without one.
+export const sessionKey = async (request: Request): Promise<string | null> => {
   const raw = sessionCookie(request);
-  return raw ? record<Session | null>(env, "session:" + (await digest(raw))) : null;
+  return raw ? "session:" + (await digest(raw)) : null;
+};
+// The reads default to AuthStore calls one by one; a signed-in channel request passes request-auth.ts's reads instead.
+export async function session(request: Request, env: Env, read: Reads = storeReads(env)): Promise<Session | null> {
+  const key = await sessionKey(request);
+  return key ? read<Session | null>(key) : null;
 }
-export async function isOwner(env: Env, user: TwitchUser | null | undefined): Promise<boolean> {
+export async function isOwner(
+  env: Env,
+  user: TwitchUser | null | undefined,
+  read: Reads = storeReads(env),
+): Promise<boolean> {
   if (!user) return false;
   if (env.OWNER_TWITCH_ID) return user.id === env.OWNER_TWITCH_ID;
-  const owner = await record<{ id: string } | null>(env, "owner:" + site.owner.login);
+  const owner = await read<{ id: string } | null>(OWNER_KEY);
   return owner?.id === user.id;
 }
-// Where sign-in returns: a page on this site (the one the sign-in started on, with its ?channel= and #tab), never
-// another site, /auth/ or /api/.
-export function safeNext(v: unknown): string {
-  if (typeof v !== "string" || v.length > 500 || !/^\/(?![/\\])/.test(v) || /[\u0000-\u001f\\]/.test(v)) return "/";
-  const u = new URL(v, "https://next.invalid");
-  return u.origin === "https://next.invalid" && !/^\/(auth|api)(\/|$)/.test(u.pathname)
-    ? u.pathname + u.search + u.hash
-    : "/";
-}
+export { safeNext };
 export function cookie(name: string, value: string, age: number): string {
   return name + "=" + value + "; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=" + age;
 }
@@ -433,6 +448,7 @@ export async function handleAuth(
   request: Request,
   env: Env,
   waitUntil?: (p: Promise<unknown>) => void,
+  joinChat?: (channel: string, asked: boolean) => Promise<boolean>,
 ): Promise<Response> {
   const url = new URL(request.url),
     path = url.pathname;
@@ -460,6 +476,7 @@ export async function handleAuth(
   if (path === "/auth/login") {
     let pending: OAuthPending,
       scope = "";
+    const clicked = request.headers.get("Sec-Fetch-Site") === "same-origin" ? { clicked: true } : {};
     if (url.searchParams.get("bot") === "1") {
       if (env.CHAT_BOT !== "1" || !env.BOT_LOGIN) return fail("This site has no PixFray chat bot", 403);
       pending = { bot: true, channel: site.defaultChannel, next: "/admin/" };
@@ -469,8 +486,10 @@ export async function handleAuth(
       if (
         turnstileOn(env) &&
         !(await verifyTurnstile(env, url.searchParams.get("turnstile"), request.headers.get("CF-Connecting-IP")))
-      )
+      ) {
+        logSignUp("refused", { reason: "turnstile_failed" });
         return startPage("turnstile_failed");
+      }
       // Sign-up from /start turns on the signed-in account's own channel. moderation:read lets its mods open the
       // admin page; on bot sites channel:bot lets the PixFray bot read and answer its chat. mods=0 asks for neither.
       const mods = url.searchParams.get("mods") !== "0";
@@ -496,7 +515,7 @@ export async function handleAuth(
         ...(bare && !connect && !connectMods ? {} : { channel }),
         connect,
         ...(connectMods ? { connectMods: true } : {}),
-        ...(connectBot ? { connectBot: true } : {}),
+        ...(connectBot ? { connectBot: true, ...clicked } : {}),
         ...(connectPoints ? { connectPoints: true } : {}),
         next,
       };
@@ -522,22 +541,36 @@ export async function handleAuth(
       state: nonce,
       ...(pending.signup || url.searchParams.get("fresh") === "1" ? { force_verify: "true" } : {}),
     }).forEach(([k, v]) => target.searchParams.set(k, v));
+    if (pending.signup) logSignUp("sent_to_twitch");
     return new Response(null, {
       status: 302,
       headers: { Location: target.href, "Set-Cookie": cookie("mini_oauth", nonce, 600) },
     });
   }
+  if (path === "/auth/confirm") return confirmSignUp(request, env, url, waitUntil, joinChat);
   if (path !== "/auth/callback") return new Response("Not found", { status: 404 });
   const state = url.searchParams.get("state"),
     cookieState = request.headers.get("Cookie")?.match(/(?:^|;\s*)mini_oauth=([A-Za-z0-9_-]+)/)?.[1];
-  if (!state || state !== cookieState) return fail("OAuth state mismatch. Restart sign-in.", 400);
+  if (!state || state !== cookieState) {
+    // our own sealed state without its cookie: the person came back in another browser, or the cookie was dropped
+    if (state && (await openState(env, state))?.signup) logSignUp("refused", { reason: "state_mismatch" });
+    return fail("OAuth state mismatch. Restart sign-in.", 400);
+  }
   const pending = await openState(env, state);
-  if (pending?.signup && !url.searchParams.get("code"))
-    return startPage(url.searchParams.get("error") === "access_denied" ? "denied" : "failed");
+  if (pending?.signup && !url.searchParams.get("code")) {
+    const reason = url.searchParams.get("error") === "access_denied" ? "denied" : "failed";
+    logSignUp("refused", { reason });
+    return startPage(reason);
+  }
   // !: a connectMods sign-in always carries its channel (the login branch above)
   if (pending?.connectMods && !url.searchParams.get("code"))
     return adminPage(pending.channel!, pending.connectPoints ? "points=denied" : "mods=denied");
   if (!pending || !url.searchParams.get("code")) return fail("Authorization expired or denied", 400);
+  // fail(), with a sign-up's line in the logs
+  const refuse = (reason: string, error: string, status: number): Response => {
+    if (pending.signup) logSignUp("refused", { reason });
+    return fail(error, status);
+  };
   const tokenRes = await fetch("https://id.twitch.tv/oauth2/token", {
     method: "POST",
     body: new URLSearchParams({
@@ -550,7 +583,7 @@ export async function handleAuth(
     }),
   });
   const tokens = await answer(tokenRes, parseTwitchTokens);
-  if (!tokens) return fail("Twitch token exchange failed", 502);
+  if (!tokens) return refuse("token_exchange", "Twitch token exchange failed", 502);
   const headers = { "Client-Id": env.TWITCH_CLIENT_ID, Authorization: "Bearer " + tokens.access_token };
   const [identityRes, validationRes] = await Promise.all([
     fetch("https://api.twitch.tv/helix/users", { headers }),
@@ -558,10 +591,10 @@ export async function handleAuth(
   ]);
   const identities = await answer(identityRes, parseHelixUsers),
     validation = await answer(validationRes, parseTwitchValidation);
-  if (!identities || !validation) return fail("Twitch identity validation failed", 502);
+  if (!identities || !validation) return refuse("identity_check", "Twitch identity validation failed", 502);
   const identity = identities[0];
   if (!identity || validation.client_id !== env.TWITCH_CLIENT_ID || validation.user_id !== identity.id)
-    return fail("Twitch identity mismatch", 403);
+    return refuse("identity_mismatch", "Twitch identity mismatch", 403);
   const user = { id: identity.id, login: identity.login, displayName: identity.display_name };
   // Resolve the channel's current immutable ID from Twitch, never from a claimed form field.
   // A failed lookup only blocks connecting chat; viewers still sign in and the last stored owner record stays.
@@ -570,24 +603,19 @@ export async function handleAuth(
   );
   const owner = (await answer(ownerRes, parseHelixUsers))?.[0]; // an unreadable answer counts as a failed lookup
   if (owner) {
-    if (env.OWNER_TWITCH_ID && env.OWNER_TWITCH_ID !== owner.id) return fail("Owner configuration mismatch", 403);
+    if (env.OWNER_TWITCH_ID && env.OWNER_TWITCH_ID !== owner.id)
+      return refuse("owner_config", "Owner configuration mismatch", 403);
     await record(env, "owner:" + site.owner.login, { id: owner.id }, Date.now() + 90 * 86400000);
   } else if (pending.connect) return fail("Cannot resolve channel owner", 502);
   const lacking = (need: string[]) => need.filter((x) => !validation.scopes?.includes(x));
   const notGranted = (missing: string[], restart: string) =>
     fail(`Twitch permissions were not granted: ${missing.join(", ")}. Restart at /auth/login?${restart}.`, 403);
-  // The broadcaster token, sealed with the account it belongs to, plus the mods-connected marker.
-  const keepToken = async (channel: string, extra: { scopes?: string[] } = {}) => {
-    const sealed = await seal(env, { ...tokens, userId: user.id, ...extra, validatedAt: Date.now() });
-    await keepBroadcaster(env, channel, sealed);
-    await markModsConnected(env, channel);
-  };
   if (pending.connect) {
     // !: without an owner, pending.connect returned 502 above
     if (user.id !== owner!.id) return fail("Only " + site.owner.login + " can connect broadcaster authorization", 403);
     const missing = lacking(CONNECT_SCOPES);
     if (missing.length) return notGranted(missing, "connect=1");
-    await keepToken(site.defaultChannel);
+    await keepToken(env, site.defaultChannel, tokens, user.id);
   }
   if (pending.bot) {
     if (String(user.login).toLowerCase() !== String(env.BOT_LOGIN).toLowerCase())
@@ -596,31 +624,11 @@ export async function handleAuth(
     if (missing.length) return notGranted(missing, "bot=1");
     await record(env, "bot:twitch", { id: user.id, login: user.login, at: Date.now() }, Date.now() + MARKER_MS);
   }
-  const modScope = validation.scopes?.includes("moderation:read"),
-    botScope = env.CHAT_BOT === "1" && validation.scopes?.includes("channel:bot");
-  if (pending.signup) {
-    const helix = async (p: string): Promise<HelixPage> => {
-      const r = await fetch("https://api.twitch.tv/helix" + p, { headers });
-      if (!r.ok) throw new Error("helix " + r.status);
-      const page = parseHelixPage(await r.json<unknown>().catch(() => undefined));
-      if (!page.ok) throw new Error("helix " + page.error); // reviewReasons reads a throw as 'unchecked'
-      return page.value;
-    };
-    // signUp checks only an account with no channel yet; counted once its channel is saved, so each streamer counts once
-    let fresh = false;
-    try {
-      pending.channel = await signUp(env, user, () => {
-        fresh = true;
-        return reviewReasons(identity, helix);
-      });
-      if (fresh) countStep(env, "signin", waitUntil);
-    } catch (e: any /* any: signUp's fail() Error carries .reason; anything else is rethrown */) {
-      if (!e.reason) throw e;
-      if (fresh && e.reason === "review") countStep(env, "signin", waitUntil); // saved, waiting for approval
-      return startPage(e.reason);
-    }
-    if (pending.mods && modScope) await keepToken(pending.channel);
-  }
+  // A sign-up stops here and /start asks "Set up PixFray on <name>?": Twitch signs in whichever account the browser has
+  // open, so the person first learns now which channel it would be.
+  if (pending.signup)
+    return holdSignUp(env, { tokens, identity, scopes: validation.scopes || [], mods: Boolean(pending.mods) });
+  const modScope = validation.scopes?.includes("moderation:read");
   if (pending.connectMods) {
     const channel = pending.channel!; // !: a connectMods sign-in always carries its channel (the login branch above)
     if (!(await isBroadcaster(env, user, channel))) return adminPage(channel, "mods=wrong_account");
@@ -628,32 +636,54 @@ export async function handleAuth(
       if (lacking(pointsScopes(env, channel)).length) return adminPage(channel, "points=denied");
     } else if (!modScope || (pending.connectBot && !validation.scopes?.includes("channel:bot")))
       return adminPage(channel, "mods=denied");
-    await keepToken(channel, { scopes: validation.scopes || [] });
+    await keepToken(env, channel, tokens, user.id, { scopes: validation.scopes || [] });
   }
-  const key = randomToken(),
-    gen = (await record<SessionGen | null>(env, "sessgen:" + user.id))?.gen || 0,
-    now = Date.now();
-  const made: Session = { user, createdAt: now, signedInAt: now, gen };
-  await record(env, "session:" + (await digest(key)), made, now + SESSION_S * 1000);
+  // The PixFray bot joins the broadcaster's own chat on a clicked "Add the PixFray bot" (sign-in-chat.ts decides the rest);
+  // connectMods above checked the broadcaster and the channel:bot scope.
+  const channel = pending.channel;
+  const botJoined = Boolean(pending.connectBot && pending.clicked && channel && (await joinChat?.(channel, true)));
   // Back to the page the sign-in started on; the viewer and mod pages get the channel when the address lacks it.
   const to = new URL(safeNext(pending.next || "/"), url.origin);
   for (const k of ["signed_in", "mods", "bot", "points"]) to.searchParams.delete(k);
   if (pending.channel && ["/", "/admin/"].includes(to.pathname) && !to.searchParams.get("channel"))
     to.searchParams.set("channel", pending.channel);
   to.searchParams.set("signed_in", "1");
-  // bot=allowed: the admin page connects chat through the PixFray bot as soon as it opens
-  if (pending.connectBot || (pending.signup && botScope)) to.searchParams.set("bot", "allowed");
+  // bot=joined: the server joined the PixFray bot to chat just now; bot=allowed: the admin page connects it when it opens
+  if (botJoined) to.searchParams.set("bot", "joined");
+  else if (pending.connectBot) to.searchParams.set("bot", "allowed");
   else if (pending.connectPoints) to.searchParams.set("points", "connected");
   else if (pending.connectMods) to.searchParams.set("mods", "connected");
   if (pending.bot) to.searchParams.set("bot", "connected");
-  if (pending.signup || pending.connectMods) to.hash = "chat";
+  if (pending.connectMods) to.hash = "chat";
   const response = new Response(null, { status: 303, headers: { Location: to.pathname + to.search + to.hash } });
-  response.headers.append("Set-Cookie", cookie(SESSION_COOKIE, key, SESSION_S));
+  response.headers.append("Set-Cookie", await startSession(env, user));
   response.headers.append("Set-Cookie", cookie("mini_oauth", "", 0));
   return response;
 }
+/** Signs the account in: stores a new session and returns its Set-Cookie. `signedInAt`: when Twitch answered. */
+export async function startSession(env: Env, user: TwitchUser, signedInAt = Date.now()): Promise<string> {
+  const key = randomToken(),
+    gen = (await record<SessionGen | null>(env, "sessgen:" + user.id))?.gen || 0,
+    now = Date.now();
+  const made: Session = { user, createdAt: now, signedInAt, gen };
+  await record(env, "session:" + (await digest(key)), made, now + SESSION_S * 1000);
+  return cookie(SESSION_COOKIE, key, SESSION_S);
+}
+/** Stores the broadcaster token, sealed with the account it belongs to, plus the mods-connected marker. */
+export async function keepToken(
+  env: Env,
+  channel: string,
+  tokens: TwitchTokens,
+  userId: string,
+  extra: { scopes?: string[] } = {},
+): Promise<void> {
+  const sealed = await seal(env, { ...tokens, userId, ...extra, validatedAt: Date.now() });
+  await keepBroadcaster(env, channel, sealed);
+  await markModsConnected(env, channel);
+}
+
 // Back to a page, with the sign-in's state cookie cleared.
-const backTo = (location: string): Response =>
+export const backTo = (location: string): Response =>
   new Response(null, { status: 303, headers: { Location: location, "Set-Cookie": cookie("mini_oauth", "", 0) } });
 // Back to /start with the reason sign-up didn't finish (full, denied, failed, turnstile_failed, ...).
 const startPage = (error: string) => backTo("/start/?error=" + encodeURIComponent(error));
@@ -737,16 +767,21 @@ const verdict = (moderator: boolean, reason = moderator ? "" : "Current Twitch m
   canManage: moderator,
   reason,
 });
-export async function access(env: Env, user: TwitchUser | null | undefined, channel: string): Promise<Access> {
-  const owner = await isOwner(env, user);
+export async function access(
+  env: Env,
+  user: TwitchUser | null | undefined,
+  channel: string,
+  read: Reads = storeReads(env),
+): Promise<Access> {
+  const owner = await isOwner(env, user, read);
   if (owner) return { owner: true, moderator: false, canManage: true };
   if (!user) return { owner: false, moderator: false, canManage: false, reason: "Sign in with Twitch" };
   // The broadcaster manages their own channel; the login comes from Twitch at sign-in, never from a form field.
-  if (await isBroadcaster(env, user, channel))
+  if (await isBroadcaster(env, user, channel, read))
     return { owner: false, broadcaster: true, moderator: false, canManage: true };
   // The Helix verdict is cached for a minute so a raid of signed-in viewers can't exhaust the broadcaster's rate limit.
   const cacheKey = "mod:" + channel + ":" + user.id,
-    cached = await record<boolean | null>(env, cacheKey);
+    cached = await read<boolean | null>(cacheKey);
   if (cached !== null) return verdict(cached === true);
   const broadcaster = await openBroadcaster(env, channel);
   if (!broadcaster) return verdict(false, "Broadcaster must connect moderator authorization");

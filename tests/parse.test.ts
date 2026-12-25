@@ -380,7 +380,12 @@ test("sprite parsers: uploads, redraws, reviews and the room's sprite routes", (
       { userId: "u1", op: "" },
     ],
   ]);
-  refuses(p.parseRoomSpriteAi, "invalid_request", [{ userId: "u1", op: 5 }, null]);
+  keeps(p.parseRoomSpriteAi, [{ userId: "u1", op: "refund", failed: true }]);
+  refuses(p.parseRoomSpriteAi, "invalid_request", [
+    { userId: "u1", op: 5 },
+    null,
+    { userId: "u1", op: "refund", failed: "yes" },
+  ]);
 
   const review = { id: "v-x", action: "approve", actorId: "1", actorName: "Mod" };
   keeps(p.parseRoomSpriteReview, [review, { ...review, walk: true }, { ...review, walk: false }]);
@@ -921,6 +926,10 @@ async function oauth(f: ReturnType<typeof environment>, query = "") {
     status: r.status,
     body: await r.json<unknown>().catch(() => null),
     location: r.headers.get("Location") || "",
+    cookie: r.headers
+      .getSetCookie()
+      .map((c) => c.split(";")[0])
+      .join("; "),
   };
 }
 
@@ -928,7 +937,7 @@ test("sign-in: a Twitch answer of the wrong shape gets the existing upstream err
   const f = environment();
   const run = (patch: Parameters<typeof twitch>[0]) => (upstream(t, twitch(patch)), oauth(f));
   assert.equal((await run({})).status, 303, "the stubs sign a viewer in");
-  const failed = (error: string) => ({ status: 502, body: { error }, location: "" });
+  const failed = (error: string) => ({ status: 502, body: { error }, location: "", cookie: "" });
   const TOKEN = failed("Twitch token exchange failed"),
     IDENTITY = failed("Twitch identity validation failed");
   for (const [patch, answer] of [
@@ -962,7 +971,10 @@ test("sign-up: an unreadable past-broadcast list makes the streamer check say un
       videos: {},
     }),
   );
-  assert.equal((await oauth(f, "?signup=1")).location, "/start/?error=review");
+  const asked = await oauth(f, "?signup=1");
+  assert.equal(asked.location, "/start/?confirm=1");
+  const yes = await worker.fetch(req("/auth/confirm?user=55", "POST", undefined, asked.cookie), f.env);
+  assert.equal((await yes.json<{ to: string }>()).to, "/start/?error=review");
   assert.deepEqual(f.entries.get("channel:newstreamer")?.review?.reasons, ["unchecked"]);
 });
 

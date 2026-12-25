@@ -22,7 +22,7 @@ The overlay link is `/overlay.html?channel=<login>` plus any of these:
 |---|---|
 | `channel` | The channel to show. Without it, the overlay shows `defaultChannel` from `site.config.js`. |
 | `size=24..96` | Fighter size in pixels (clamped; default 60). A smaller size fits more fighters side by side (see `cap`). |
-| `cap=1..100` | At most this many fighters (whole numbers; anything else means no limit of its own). With `arena=1`, the lower of this and the channel's on-stream limit applies. The stage also holds at most what fits its width side by side, about width / (0.75 × size): 42 at 1920 px and size 60, 26 at size 96. A new fighter walks on at the most open spot, and fighters that stand inside each other in the same lane step apart. A walker close behind a neighbour walking the same way follows it, and turns around only for one coming its way or standing still, so nobody stands stuck between neighbours on a full stage. |
+| `cap=1..100` | At most this many fighters (whole numbers; anything else means no limit of its own). With `arena=1`, the lower of this and the channel's on-stream limit applies. The stage also holds at most what fits its width with room to stroll, about width / (1.1 × size): 29 at 1920 px and size 60, 18 at size 96. A new fighter walks on at the most open spot. Each fighter then strolls to spots of its own between its neighbours, rests a moment at each, and keeps its distance: up to 3 × size on a quiet stage, 0.75 × size on a full one. |
 | `arena=1` | Show duels. |
 | `announce=off\|top\|bottom` | Where the duel banner shows. `off`, the default, shows none. The channel setting in the mod controls overrides it. |
 | `sound=1` | Quiet synthesized duel sounds. The **Duel sounds** switch on the mod page's Stream setup tab (and its Rules tab) turns the same sounds on for the channel without changing the link: either one on plays them, and a link with `sound=1` keeps playing them whatever the switch says, so copy the link again to drop it. Open overlays with `arena=1` pick the switch up within seconds; without it the link alone decides. |
@@ -38,3 +38,5 @@ through the Worker.
 The link and its options stay the same across deploys. The overlay's code lives in `src/served/`
 and is served at `/overlay.js` with a `?v=` code hash. After a deploy that changes the overlay's code,
 an open overlay reloads itself between duels, at most once a minute, so OBS never needs a manual refresh.
+
+The first overlay a channel ever opens, with an empty stage and no fighter saved yet, plays a short welcome fight between two sample fighters, Pix and Fray, zoomed in to fit the window. It plays once per page load, is never sent to chat or saved, and ends at once when a real player or an open duel arrives. `overlay.html?preview=1` (the setup page's preview) connects as a viewer, so it is not counted as an overlay and gets no welcome.

@@ -27,6 +27,7 @@ type ArenaClientOptions = {
   onEvent?: (event: ArenaEvent) => void;
   onLooks?: (message: LooksMessage) => void;
   onLoot?: (loot: LootShow) => void;
+  onWelcome?: () => void;
   onDrop?: () => void;
   onStatus?: (status: ArenaStatus) => void;
   pingMs?: number;
@@ -51,6 +52,7 @@ export function createArenaClient({
   onEvent = () => {},
   onLooks = () => {}, // {type:'looks'} pushes: saved fighters changed for viewers the snapshot doesn't list
   onLoot = () => {}, // the loot drop, in local time: from {type:'loot'} pushes and each snapshot's loot
+  onWelcome = () => {}, // {type:'welcome'}: this is the channel's first OBS overlay on an empty stage (overlay-welcome.ts)
   // A dropped snapshot may come from a newer server than this client reads; the overlay then asks for its page again.
   onDrop = () => {},
   onStatus = () => {},
@@ -237,6 +239,10 @@ export function createArenaClient({
 
     if (payload.type === "loot") {
       receiveLoot(payload); // not a snapshot or an event either
+      return;
+    }
+    if (payload.type === "welcome") {
+      onWelcome();
       return;
     }
     if (payload.type === "looks") {

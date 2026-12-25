@@ -4,6 +4,7 @@
 // duel finished. The channels themselves come from the registry (server/channels.ts).
 import { authStub } from "./auth.ts";
 import type { Env } from "./env.ts";
+import type { GameState } from "./model.ts";
 
 /** The steps that happen before a channel exists, counted for the whole site. */
 export const SITE_STEPS = ["start", "signin"] as const;
@@ -66,12 +67,12 @@ export function countStep(env: Env, step: SiteStep, waitUntil?: (p: Promise<unkn
 export const stepTotals = (env: Env): Promise<StepTotals> => stepStub(env).sumSteps();
 /**
  * A person opening the sign-up page: a browser loading it as a page. Crawlers and link previews mostly send no
- * Sec-Fetch-Dest, a prefetch may never be seen, and ?error= is someone Twitch sent back, already counted.
+ * Sec-Fetch-Dest, a prefetch may never be seen, and ?error=, ?confirm= and ?switch= are someone already counted.
  */
 export const opensStart = (request: Request, url: URL): boolean =>
   request.method === "GET" &&
   /^\/start\/(index\.html)?$/.test(url.pathname) &&
-  !url.searchParams.has("error") &&
+  !["error", "confirm", "switch"].some((k) => url.searchParams.has(k)) &&
   request.headers.get("Sec-Fetch-Dest") === "document" &&
   !/prefetch|prerender/.test(request.headers.get("Sec-Purpose") || "");
 
@@ -83,14 +84,41 @@ const marked = new WeakMap<DurableObjectState, Set<RoomStep>>();
 export function ensureSetupSchema(sql: SqlStorage): void {
   sql.exec("CREATE TABLE IF NOT EXISTS setup_steps (step TEXT PRIMARY KEY, at INTEGER NOT NULL)");
 }
-/** Keeps the first time this room reached `step`; at most one write per step and wake. Never throws. */
-export function markStep(room: Room, step: RoomStep, now: number = Date.now()): void {
+/** Keeps the first time this room reached `step`; at most one write per step and wake. True only when this call kept it. Never throws. */
+export function markStep(room: Room, step: RoomStep, now: number = Date.now()): boolean {
   try {
     const seen = marked.get(room.ctx) || new Set<RoomStep>();
-    if (seen.has(step)) return;
-    room.ctx.storage.sql.exec("INSERT OR IGNORE INTO setup_steps (step, at) VALUES (?, ?)", step, now);
+    if (seen.has(step)) return false;
+    const wrote =
+      room.ctx.storage.sql.exec("INSERT OR IGNORE INTO setup_steps (step, at) VALUES (?, ?)", step, now).rowsWritten >
+      0;
     marked.set(room.ctx, seen.add(step));
-  } catch {}
+    return wrote;
+  } catch {
+    return false;
+  }
+}
+/**
+ * Counts a channel's first overlay, and when the stage is empty sends that overlay the welcome fight
+ * (src/served/overlay-welcome.ts). A channel with a saved fighter was played before first overlays were counted, so its
+ * streamer gets no surprise fight on air.
+ */
+export function welcomeFirstOverlay(room: Room, server: WebSocket, state: GameState): void {
+  if (!markStep(room, "overlay")) return;
+  const busy = state.players.length > 0 || state.duels.some((d) => d.status === "pending" || d.status === "active");
+  if (busy) return;
+  try {
+    const sql = room.ctx.storage.sql;
+    const replay = sql.exec("DELETE FROM setup_steps WHERE step = 'replay'").rowsWritten > 0;
+    if (!replay && sql.exec("SELECT 1 FROM profiles LIMIT 1").toArray().length > 0) return;
+    server.send(JSON.stringify({ type: "welcome" }));
+  } catch {} // the socket closed already; the connection goes on without the welcome
+}
+/** Makes the next overlay the first again, with the welcome even when fighters are saved (the test site's "welcome" op). */
+export function replayWelcome(room: Room): void {
+  marked.get(room.ctx)?.delete("overlay");
+  room.ctx.storage.sql.exec("DELETE FROM setup_steps WHERE step = 'overlay'");
+  room.ctx.storage.sql.exec("INSERT OR IGNORE INTO setup_steps (step, at) VALUES ('replay', ?)", Date.now());
 }
 /** When this room's first overlay connected and its first duel finished (ms), 0 for not yet. */
 export function readSteps(room: Room): { firstOverlayAt: number; firstDuelAt: number } {
@@ -102,3 +130,8 @@ export function readSteps(room: Room): { firstOverlayAt: number; firstDuelAt: nu
   );
   return { firstOverlayAt: at.overlay || 0, firstDuelAt: at.duel || 0 };
 }
+/** For the setup page: overlays open now, and when the first ever connected (ms, 0 for never). */
+export const overlayProgress = (room: Room) => ({
+  overlays: room.ctx.getWebSockets("overlay").length,
+  firstOverlayAt: readSteps(room).firstOverlayAt,
+});

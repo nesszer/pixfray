@@ -78,6 +78,7 @@ async function postdeploy() {
       const c = v?.config || {};
       const connected = status === 200 && v?.chatStatus?.connected === true;
       // A built-in or loot channel must hear chat; others may not have connected yet.
+      // "*" (loot everywhere) names no channel, so it makes none of them required.
       const must = (list.json.builtin || []).includes(login) || loot.includes(login);
       if (must && !connected) bad++;
       const chat = connected

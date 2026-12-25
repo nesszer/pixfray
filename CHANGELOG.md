@@ -15,6 +15,81 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.32.0 - 2026-12-24
+
+Fighters on the overlay go their own way instead of bunching up, and the overlay loads far less.
+
+- `src/served/crowd.ts`: `walkStep` strolls each fighter to a spot of its own between its neighbours, then rests.
+  Before, a walker followed a neighbour going its way and turned only when met head-on, so within minutes the stage
+  marched one way in a clump. The gap to keep grows as the stage empties (`roomGap`, `floorGap`), and a stage holds width / (1.1 × size) fighters (29 at 1920 px, was 42).
+- `src/served/overlay-sprites.ts`: a character's pictures load when it first comes on stage, not all 194 (18 MB) at
+  every start. A failed load is retried after 30 s, and one that takes over a
+  second shows the plain figure meanwhile.
+- `src/served/overlay-draw.ts`: everyone stands on one floor line (each had a random height of 0 to 28 px), and a
+  nameplate that would cover another moves a row lower. Names draw at 16 px (was 20) and titles at 13 px (was 14), in Tahoma, a lighter shade of the
+  chat color and a solid black outline, so they stay readable on a phone and on a PC with chat open. Fighters and nameplates draw on whole pixels, so slow walks
+  don't shimmer.
+- `tests/overlay-bench.ts`: what the overlay costs a streamer, per frame and at start.
+
+Signed-in requests make fewer round trips, the overlay's look lookups are cached for 2 seconds, and a viewer whose AI redraws failed 3 times in a channel gets no more there that day, so repeated failures use up less of the site's daily limit.
+
+- `server/request-auth.ts`: a signed-in request to a channel route reads its session, the owner record, the channel record and the cached moderator verdict in one AuthStore call (`readSignedIn`) instead of up to four. An AuthStore without the method gets the old calls.
+- `server/worker.ts`: `GET /api/looks/:channel` is kept 2 s in the edge cache per login list; the owner's and the dev token's answers are not stored.
+- `server/sprite-ai.ts`: after 3 failed AI redraws by one viewer in one channel in one UTC day, the room refuses more until the next day, before the site counter and the model. `sprite_usage` gains `ai_failed`.
+- `server/hosts.ts`: `safeNext` answers `/` for a return path that resolves to one starting with `//`, such as `/x/..//evil.example`. It and `seoFile` moved here.
+
+## 0.31.0 - 2026-12-24
+
+The setup step "Add the overlay to OBS" now has four quick picks: character size, duel sounds, whether the bot posts by itself (loot drops and the !fray reminder), and whether the bot replies with full or compact lines. Later, change the size under Stream setup, Overlay settings, and the rest on the Rules tab (Chat bot, Loot drops, Overlay). Compact replies (`botCompact`) are off by default, so existing channels keep their lines.
+
+New channels start "Lively": loot drops every 15 minutes and the !fray reminder every 30 minutes. Channels that already have settings keep them.
+
+Loot drops now run on every channel with the bot (`LOOT_CHANNELS` set to `"*"`). A saved custom command named !loot or !drop still wins over PixFray's.
+
+- `server/model.ts`, `server/game.ts`: the `botCompact` setting and the new-channel defaults.
+- `server/loot.ts`, `server/replies.ts`: compact lines and `lootRuns`, the one check for "does loot run here".
+- `site.config.js`: loot on every channel.
+- The bot opens no drop and posts no loot summary or reminder on a channel that is turned off, and opens no drop where a saved !loot answers.
+
+## 0.30.1 - 2026-12-24
+
+Each step of a sign-up prints one line to Workers Logs, so a sign-up that stops can be placed.
+
+- `server/sign-up.ts`: `logSignUp` prints `{log:"signup", message:<step>}` when the question is asked, shown, cancelled,
+  answered, refused or fails. Lines about a named account hold the channel name, never a token, account id or IP address.
+- `server/auth.ts`: the steps before the question: sent to Twitch, and each reason a sign-up is refused on the way back.
+- `node scripts/logs.ts --source signup` reads them; docs/LIVE_FIX.md "Follow a sign-up" says what each line means.
+- `privacy/index.html`: says the server logs note sign-up steps and that most name the channel.
+
+## 0.30.0 - 2026-12-24
+
+Sign-up asks which channel to set up before anything turns on, and the last required setup step is the bot answering `!fray`.
+
+- `server/sign-up.ts` (new, split from `server/auth.ts`): a sign-up waits sealed in AuthStore for 10 minutes after
+  Twitch. `GET /auth/confirm` names the account; a same-origin `POST` turns the channel on, signs in and joins the bot,
+  or forgets the sign-up. Before that there is no channel, session or stored broadcaster token.
+- `src/start.ts`: "Set up PixFray on <name>?" with **Yes, set it up** and **Use another account**, which explains
+  switching on Twitch. Turnstile loads only with a sign-in link.
+- `src/admin/stream.ts`: a `!fray` step after the overlay step, Done when the bot heard a command and Twitch took an
+  answer; a line naming the channel with **Switch account** until the overlay is in OBS.
+
+## 0.29.0 - 2026-12-24
+
+Stream setup now walks a streamer through three steps in order, one open at a time, and the steps turn Done by themselves.
+
+- `admin/index.html`, `src/admin/stream.ts`, `src/admin.ts`: the bot step comes first, then the overlay, then the moderators. One step is open at a time; finished steps fold to one line with a Show button, and the step you opened stays open through the 10 second refresh. "Next:" points at the first step not done.
+- `src/admin/stream.ts`, `src/served/overlay-welcome.ts`: the overlay step is Done once any overlay has connected. While waiting it says "Waiting for OBS"; when OBS connects it says "It's working, look at OBS" or "OBS is connected.", and a short welcome fight plays once per channel, on its first overlay. A channel that already has saved fighters skips it.
+- `src/admin/stream.ts`: two or more connected overlays show a Check badge with the real count; three or more say PixFray was added more than once.
+- `admin/index.html`, `src/obs-link.ts`, `src/setup.ts`: the overlay settings sit in one closed "Overlay settings" box. Only the open live overlay link carries `preview=1`.
+- `src/admin.ts`, `src/admin/stream.ts`: the bot joins chat at sign-in when Twitch allowed it, and its step says "It joined when you signed in." If that join fails, the bot step opens with Connect chat ready.
+- `public/dashboard.css`: folded step layout; it wraps at 390 px without overflow.
+
+The Stream setup tab has a tile that streamers drag onto the OBS preview to add the overlay, so nobody types a size.
+
+- `admin/index.html`, `src/setup.ts`, `src/obs-link.ts`: the tile is the overlay link plus OBS's `layer-name`, `layer-width` and
+  `layer-height`; a click copies the link. The by-hand steps and the URL field fold under one line.
+- `public/dashboard.css`: `.obs-tile`, hidden on touch screens.
+
 ## 0.28.1 - 2026-12-23
 
 The repository is public, so sentry mode's channel list and limits, and the error tracker's address, are now Worker

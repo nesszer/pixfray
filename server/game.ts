@@ -152,6 +152,9 @@ function normalizeConfig(config: { [key: string]: unknown } | null | undefined):
   return merged as Config;
 }
 
+// New channels start Lively: a loot drop every 15 min and a !fray reminder every 30 min. Stored channels keep DEFAULT_CONFIG (30 and 0).
+const NEW_CHANNEL_CONFIG: Config = { ...DEFAULT_CONFIG, lootEveryMin: 15, reminderMin: 30 };
+
 export function createInitialState(channel: unknown = site.defaultChannel): GameState {
   return {
     channel: safeString(channel, 25).toLowerCase() || site.defaultChannel,
@@ -166,7 +169,7 @@ export function createInitialState(channel: unknown = site.defaultChannel): Game
       checkedAt: 0,
       verifiedId: "",
     },
-    config: clone(DEFAULT_CONFIG),
+    config: clone(NEW_CHANNEL_CONFIG),
     configVersion: 1,
     round: 0,
     players: [],
@@ -966,6 +969,7 @@ const CONFIG_CHECKS: { [key in Exclude<keyof Config, "abilities">]: Check } = {
   giveMinDuels: int(0, 1_000),
   reminderMin: (value) => value === 0 || int(10, 240)(value),
   botEnabled: flag,
+  botCompact: flag,
   lootOverlay: flag,
   overlayBubbles: flag,
   overlayFx: flag,
@@ -1429,7 +1433,8 @@ export function normalizeGameState(input: StoredState): GameState {
   state.revision = Number.isInteger(state.revision) && state.revision >= 0 ? state.revision : 0;
   state.chat = { ...initial.chat, ...(state.chat && typeof state.chat === "object" ? state.chat : {}) };
   delete state.relay;
-  state.config = normalizeConfig(state.config);
+  // A stored state without its own config gets DEFAULT_CONFIG, not the new-channel values that createInitialState filled in
+  state.config = normalizeConfig(input?.config ? state.config : null);
   // The challenge timeout's default rose from 30 s to 60 s on 2026-12-23: a channel still at 30 s moves once
   // (challengeTimeoutSchema 2). It runs before the LEGACY_CONFIG check, which compares against today's default.
   if (state.challengeTimeoutSchema !== 2) {

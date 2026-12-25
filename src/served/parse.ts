@@ -184,6 +184,7 @@ export type ArenaChat = { connected?: boolean | undefined; lastSeen?: number | u
  * against the link's value, and an absent key is that switch's own default (on for bubbles and hit effects,
  * off for duel sounds). */
 export type ArenaConfig = {
+  enabled?: boolean | undefined;
   maxHp?: number | undefined;
   announce?: string | undefined;
   maxOnStream?: number | undefined;
@@ -209,6 +210,7 @@ export const isArenaChat = (v: unknown): v is ArenaChat | null | undefined =>
 const isConfig = (v: unknown): v is ArenaConfig | undefined =>
   v === undefined ||
   (isObject(v) &&
+    optBoolean(v.enabled) &&
     optNumber(v.maxHp) &&
     optString(v.announce) &&
     optNumber(v.maxOnStream) &&

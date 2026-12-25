@@ -119,21 +119,41 @@ on("#summary-connect", (b) => chatAct("connectChat", b, false, $("#summary-statu
 on("#disconnect-chat", (b) => chatAct("disconnectChat", b));
 
 // ---------- setup checklist ----------
-// Each step has a live state from /api/admin; the Live tab points at the first unfinished one.
-// The bot step is done once Twitch chat is connected, since the PixFray bot reads it.
-function setupSteps(): { id: string; done: boolean | undefined; optional?: boolean | undefined; next?: string }[] {
+// Steps: bot, overlay, !fray, moderators. One step is open at a time: the first required step not done, unless the person opened another.
+// Finished steps fold to one line. Each step has a live state from /api/admin.
+type SetupStep = { id: string; done: boolean | undefined; optional?: boolean; next?: string };
+const CELEBRATE_MS = 20000;
+let openId: string | null = null; // the step the person opened; null = the first unfinished one
+const doneIds = new Set<string>(); // steps seen done at the last draw
+let shownOpen: string | null = null; // the open step as last drawn
+let celebrateId = ""; // the step that finished while it was open: it stays open with its success line for 20 s
+let celebrateUntil = 0;
+let celebrateText = "";
+let overlayWas = false;
+let frayWas = false;
+let watching = false; // a step waits for something outside this page, so refetch every 3 s
+let botJoined = false;
+let refreshedAt = 0;
+let refreshing = false;
+const overlayDone = () => (admin().overlays || 0) > 0 || (admin().firstOverlayAt || 0) > 0;
+const botOff = () => admin().config?.botEnabled === false;
+// The bot heard a command and Twitch took one of its answers: viewers can play. Not while the bot is off: its answer to
+// !fray off counts as one too.
+const frayDone = () => !botOff() && Boolean(admin().botStatus?.heardAt && admin().botStatus?.sentAt);
+function setupSteps(): SetupStep[] {
   const a = admin(),
     twitch = twitchChat(chatOf());
   return [
-    { id: "check-overlay", done: (a.overlays || 0) > 0, next: "open the overlay in OBS" },
     ...(a.chatBot ? [{ id: "check-bot", done: twitch, next: "add the PixFray bot to your chat" }] : []),
+    { id: "check-overlay", done: overlayDone(), next: "open the overlay in OBS" },
+    ...(a.chatBot ? [{ id: "check-fray", done: frayDone(), next: "type !fray in your chat" }] : []),
     { id: "check-mods", done: !!a.modsReady && !a.modsLapsed, optional: true },
   ];
 }
 const detail = (id: string, ...text: (string | Node)[]) => $("#" + id + " [data-detail]").replaceChildren(...text);
 // The bot step: the broadcaster allows the bot on Twitch (connect=bot) and comes back connected; a mod or the site owner
 // can connect it only once the broadcaster allowed it or made the bot a moderator.
-function renderBotStep(done: boolean | undefined) {
+function renderBotStep(done: boolean | undefined, folded: boolean) {
   const a = admin(),
     login = a.chatBot?.login || "",
     actions = $("#bot-actions");
@@ -144,16 +164,19 @@ function renderBotStep(done: boolean | undefined) {
       ...(S.access?.owner ? [h("a", { class: "btn", href: "/auth/login?bot=1" }, "Sign in the bot account")] : []),
     );
   }
-  const heard = a.botStatus?.heardAt
-    ? " It last answered a command " + timeAgo(a.botStatus.heardAt) + "."
-    : " Type !fray in your chat to test it.";
+  const heard = a.botStatus?.heardAt ? " It last answered a command " + timeAgo(a.botStatus.heardAt) + "." : "";
   if (done) {
+    const off = botOff();
     detail(
       "check-bot",
-      a.config?.botEnabled === false
+      off
         ? `The PixFray bot (${login}) is turned off: it ignores every command and posts nothing. Type !fray on in ` +
             "your chat, or turn on Bot answers commands under Rules, Chat bot."
-        : `The PixFray bot (${login}) reads your chat and answers the duel commands.${heard} Type /mod ${login} in ` +
+        : folded
+          ? botJoined
+            ? "It joined when you signed in."
+            : "It reads your chat and answers commands."
+          : `The PixFray bot (${login}) reads your chat and answers the duel commands.${heard} Type /mod ${login} in ` +
             "your chat so it can answer more than one command a second.",
     );
     return actions.replaceChildren();
@@ -189,42 +212,148 @@ function renderBotStep(done: boolean | undefined) {
     );
   }
 }
+// The !fray step: what to type, then what came of it. A reply Twitch dropped says why.
+function renderFrayStep(done: boolean, celebrating: boolean, open: boolean) {
+  const a = admin(),
+    twitch = twitchChat(chatOf()),
+    off = botOff(),
+    failed = !done && !off && a.botStatus?.heardAt ? a.botStatus.failedText : "";
+  // an open step says the rest in its live line, which folding hides
+  const waiting = off ? "The bot is turned off." : failed ? "The bot's answer didn't go out." : "Not tried yet.";
+  const text = done ? (celebrating ? "" : "The bot answered in your chat.") : open ? "" : waiting;
+  detail("check-fray", text);
+  $("#check-fray [data-detail]").hidden = !text;
+  $("#fray-text").textContent = !twitch
+    ? "Add the PixFray bot to your chat first (step 1)."
+    : off
+      ? "The bot is turned off. Type !fray on in your chat first, then !fray."
+      : "The bot answers in your chat, so you know viewers can play.";
+  $("#fray-setup").hidden = celebrating;
+  $<HTMLAnchorElement>("#fray-open").href = "https://www.twitch.tv/popout/" + CHANNEL + "/chat";
+  $("#fray-open").textContent = broadcasterHere() ? "Open my chat" : "Open " + CHANNEL + "'s chat";
+  const live = $("#fray-live");
+  if (celebrating) setStatus(live, celebrateText, "ok");
+  else if (done || !twitch) setStatus(live, "");
+  else if (failed) setStatus(live, "The bot heard you, but its answer didn't go out: " + failed, "error");
+  else setStatus(live, "Waiting for !fray");
+}
+function duplicateText(n: number) {
+  return (
+    n +
+    " overlays are connected, so you may have added PixFray " +
+    (n === 2 ? "twice" : "more than once") +
+    ". Delete the extra " +
+    (n === 2 ? "one" : "ones") +
+    " under Sources in OBS. If you stream from two PCs, this is fine."
+  );
+}
+function celebrate(id: string, text: string) {
+  celebrateId = id;
+  celebrateText = text;
+  celebrateUntil = Date.now() + CELEBRATE_MS;
+  setTimeout(renderChecklist, CELEBRATE_MS + 50);
+}
 export function renderChecklist() {
   const a = admin(),
-    twitch = twitchChat(chatOf());
+    twitch = twitchChat(chatOf()),
+    focused = document.activeElement,
+    refocusAction = !!focused?.hasAttribute("data-step-action"),
+    refocusNext = !!focused?.closest("#setup-next");
   const steps = setupSteps(),
     required = steps.filter((s) => !s.optional),
-    done = required.filter((s) => s.done).length;
+    done = required.filter((s) => s.done).length,
+    next = required.find((s) => !s.done),
+    overlays = a.overlays || 0,
+    overlayNow = overlayDone();
+  // A step the person opened that finishes gives way to the next unfinished step.
+  for (const s of steps) {
+    if (s.done && !doneIds.has(s.id) && openId === s.id) openId = null;
+    if (s.done) doneIds.add(s.id);
+    else doneIds.delete(s.id);
+  }
+  // The overlay connected, or the bot answered !fray, while its step was open: say so for 20 s, then fold the step.
+  const frayNow = frayDone();
+  if (overlayNow && !overlayWas && shownOpen === "check-overlay")
+    celebrate(
+      "check-overlay",
+      Date.now() - (a.firstOverlayAt || 0) < 60000 ? "It's working, look at OBS" : "OBS is connected.",
+    );
+  if (frayNow && !frayWas && shownOpen === "check-fray")
+    celebrate("check-fray", "The bot answered. Viewers can play now.");
+  overlayWas = overlayNow;
+  frayWas = frayNow;
+  const celebrated = celebrateUntil > Date.now() ? celebrateId : "",
+    open = openId ?? (celebrated || (next?.id ?? null));
+  shownOpen = open;
+  watching = next?.id === "check-overlay" || next?.id === "check-fray" || !!celebrated;
+  // the way out for the wrong Twitch account, until the overlay is in OBS
+  $("#setup-account").hidden = !broadcasterHere() || overlayNow;
+  $("#setup-account-name").textContent = CHANNEL;
   for (const li of document.querySelectorAll<HTMLLIElement>("#checklist > li"))
     li.hidden = !steps.some((s) => s.id === li.id);
   for (const s of steps) {
-    const badge = $("#" + s.id + " [data-badge]");
-    badge.textContent = s.done ? "Done" : s.optional ? "Optional" : "To do";
-    badge.className = "badge" + (s.done ? " positive" : s.optional ? "" : " warning");
+    // Mods is always one line. Every other step has Show / Hide, except while it is the default open step.
+    const folded = open !== s.id,
+      toggle = $<HTMLButtonElement | null>("#" + s.id + " .step-toggle");
+    $("#" + s.id).classList.toggle("fold", folded);
+    if (toggle) {
+      toggle.hidden = openId === null && open === s.id;
+      toggle.textContent = folded ? "Show" : "Hide";
+      toggle.setAttribute("aria-expanded", String(!folded));
+    }
+    const duplicate = s.id === "check-overlay" && overlays > 1,
+      expired = s.id === "check-mods" && !!a.modsLapsed && !a.modsReady,
+      [label, kind] = duplicate
+        ? ["Check", "warning"]
+        : expired
+          ? ["Expired", "warning"]
+          : s.done
+            ? ["Done", "positive"]
+            : s.optional
+              ? ["Optional", ""]
+              : ["To do", "warning"],
+      badge = $("#" + s.id + " [data-badge]");
+    badge.textContent = label;
+    badge.className = "badge" + (kind ? " " + kind : "");
   }
-  const n = a.overlays || 0;
-  detail(
-    "check-overlay",
-    n
-      ? n + " overlay" + (n === 1 ? " is" : "s are") + " connected right now."
-      : "No overlay is open right now. It turns Done while OBS shows the overlay.",
-  );
-  if (a.chatBot) renderBotStep(twitch);
+  // A waiting overlay step that is open shows only its live line; a folded one that is not done says so.
+  const overlayText =
+    overlays > 1
+      ? duplicateText(overlays)
+      : !overlayNow
+        ? open === "check-overlay"
+          ? ""
+          : "Not added yet."
+        : overlays
+          ? overlays + " overlay" + (overlays === 1 ? " is" : "s are") + " connected right now."
+          : "OBS isn't open right now.";
+  detail("check-overlay", overlayText);
+  $("#check-overlay [data-detail]").hidden = !overlayText;
+  if (a.chatBot) {
+    renderBotStep(twitch, open !== "check-bot");
+    renderFrayStep(frayNow, celebrated === "check-fray", open === "check-fray");
+  }
   detail("check-mods", ...modsDetail());
-  if (a.modsLapsed && !a.modsReady) {
-    const b = $("#check-mods [data-badge]");
-    b.textContent = "Expired";
-    b.className = "badge warning";
-  }
+  if (botJoined)
+    setStatus(
+      $("#bot-status"),
+      twitch ? "The PixFray bot joined your chat." : "Twitch is checking the connection; this updates when it's done.",
+      twitch ? "ok" : "",
+    );
+  const live = $("#live"),
+    overlayLit = celebrated === "check-overlay";
+  if (overlayLit) setStatus(live, celebrateText, "ok");
+  else setStatus(live, open === "check-overlay" && !overlayNow ? "Waiting for OBS" : "");
+  $<HTMLElement>("#obs-drag").hidden = overlayLit;
+  $<HTMLElement>("#picks").hidden = overlayLit;
   const progress = `Stream setup: ${done} of ${required.length} steps done`;
   $("#check-title").textContent = done === required.length ? "Stream setup is done" : progress;
-  const next = required.find((s) => !s.done),
-    pointer = $("#setup-next");
-  // one primary button: the bot step's while it's the next step, otherwise Copy link
+  const pointer = $("#setup-next");
+  // one primary button: the bot step's while it's the next step, otherwise Copy link where the drag tile can't show
   const stepAction = $<HTMLElement | null>("#bot-actions [data-step-action]"),
     botNext = !!stepAction && next?.id === "check-bot";
   stepAction?.classList.toggle("btn-primary", botNext);
-  $("#copy").classList.toggle("btn-primary", !botNext);
+  $("#copy").classList.toggle("btn-primary", !botNext && !matchMedia("(hover: hover) and (pointer: fine)").matches);
   pointer.hidden = !next;
   if (next)
     pointer.replaceChildren(
@@ -235,6 +364,8 @@ export function renderChecklist() {
           href: "#chat",
           onclick: (e: Event) => {
             e.preventDefault();
+            openId = next.id;
+            renderChecklist();
             selectTab($("#tab-chat"));
             const li = $("#" + next.id);
             li.scrollIntoView({ block: "center" });
@@ -245,12 +376,17 @@ export function renderChecklist() {
       ),
       ".",
     );
+  // a button that was replaced by this render keeps the keyboard focus
+  if (focused instanceof HTMLElement && !focused.isConnected) {
+    if (refocusAction) $<HTMLElement | null>("#checklist [data-step-action]")?.focus();
+    else if (refocusNext) $<HTMLElement | null>("#setup-next a")?.focus();
+  }
 }
-// Step 4 reads differently for the broadcaster (who can connect), the site owner looking at another channel, and a moderator.
+// The moderators step reads differently for the broadcaster (who can connect), the site owner looking at another channel, and a moderator.
 function modsDetail() {
   const a = admin(),
     lapsed = !!a.modsLapsed;
-  if (a.modsReady && !lapsed) return ["Twitch moderators of " + CHANNEL + " can sign in and use this page."];
+  if (a.modsReady && !lapsed) return ["Your Twitch moderators can sign in."];
   if (broadcasterHere())
     return [
       lapsed
@@ -268,11 +404,43 @@ function modsDetail() {
       : `Ask ${CHANNEL} to ${verb} it.`;
   return [`${lapsed ? "Mod access expired" : "Mod access isn't connected"}. ${fix}`];
 }
-// While setup is unfinished and on screen, refetch every 10 s so a new overlay or command turns its row to Done.
+on("#fray-copy", async () => {
+  const status = $("#fray-copy-status");
+  try {
+    await navigator.clipboard.writeText("!fray");
+    setStatus(status, "Copied. Paste it into your chat.", "ok");
+  } catch {
+    setStatus(status, "Couldn't copy. Type !fray in your chat.", "error");
+  }
+});
+// Show / Hide on a finished step: the one open step changes, the rest fold.
+$("#checklist").addEventListener("click", (e) => {
+  const toggle = e.target instanceof Element ? e.target.closest(".step-toggle") : null,
+    id = toggle?.closest("li")?.id;
+  if (!id) return;
+  if (shownOpen === id) {
+    openId = null;
+    celebrateUntil = 0;
+  } else openId = id;
+  renderChecklist();
+});
+// The admin page opens a step from its own links (bot=allowed) and draws the bot's join result (bot=joined).
+export function openSetupStep(id: string) {
+  openId = id;
+  renderChecklist();
+}
+export function noteBotJoined() {
+  botJoined = true;
+  renderChecklist();
+}
+// Refetch while setup is on screen: every 3 s while the overlay or !fray step waits or just finished, else every 10 s. Never when hidden.
 setInterval(() => {
-  if (S.admin && !document.hidden && !$("#panel-chat").hidden && setupSteps().some((s) => !s.done && !s.optional))
-    load();
-}, 10000);
+  if (!S.admin || document.hidden || refreshing || $("#panel-chat").hidden) return;
+  if (Date.now() - refreshedAt < (watching ? 3000 : 10000)) return;
+  refreshedAt = Date.now();
+  refreshing = true;
+  load().finally(() => (refreshing = false));
+}, 1000);
 
 // ---------- check-in test mode: !daily answers while offline for 15 minutes, saving nothing ----------
 const testOn = () => {

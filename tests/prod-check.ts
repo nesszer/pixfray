@@ -154,6 +154,7 @@ for (const route of ["/api/picker", `/api/catalog/${siteConfig.defaultChannel}`]
     for (let i = 1; i <= 3; i++) {
       const again = await get(route);
       await again.arrayBuffer();
+      expect(again.status === 200, `repeat ${i}: status ${again.status}`);
       if (edgeHit(again.headers)) {
         const cc = again.headers.get("cache-control");
         expect(cc === "no-store", "cache-control on the hit " + cc);

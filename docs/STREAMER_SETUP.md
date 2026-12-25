@@ -1,7 +1,7 @@
 # Streamer setup
 
 This guide is for a streamer adding PixFray to their Twitch channel. After you sign in (step 1),
-steps 2 to 4 below match the three steps of **Stream setup** on the mod controls page
+steps 2 to 5 below match the four steps of **Stream setup** on the mod controls page
 (`/admin/?channel=<you>#chat`), in the same order and under the same titles. pixfray.xyz answers
 chat with its own bot account, `pixfray`. Each step holds its own buttons and turns Done by itself
 once it works. Setup takes about 10 minutes.
@@ -9,7 +9,9 @@ once it works. Setup takes about 10 minutes.
 ## 1. Sign in on /start
 
 Open `https://pixfray.xyz/start/` and click **Sign in with Twitch**, as the Twitch account you
-stream on. PixFray turns on for that channel only; nobody can turn it on for someone else's.
+stream on. Back on /start, PixFray asks **Set up PixFray on \<your name\>?** Nothing turns on and the bot stays out
+of every chat until you press **Yes, set it up**. PixFray turns on for that channel only; nobody can turn it on for
+someone else's. The question waits 10 minutes; after that, sign in again.
 
 - Some sites show Cloudflare's "not a bot" check above the button. Finish it first; if sign-in sends you back with
   "The check that you're not a bot didn't pass or ran out of time", finish it again and sign in.
@@ -24,18 +26,62 @@ stream on. PixFray turns on for that channel only; nobody can turn it on for som
 - If you cancel those permissions, /start offers **Set up without these permissions**. Only you
   can then open your mod controls, and the bot stays out of your chat, until you click **Add the
   PixFray bot** and **Connect mod access** in the checklist.
-- If Twitch signs you in as the wrong account, PixFray turns on for that account instead. Log out
-  of twitch.tv, sign in again as your streaming account, and ask the owner to turn the other one off.
+- If the question names the wrong account, press **Use another account**. Nothing is set up on it. Twitch signs in
+  whichever account your browser has open there, so log out on twitch.tv, log in to your streaming account, then come
+  back and sign in.
+- If you notice only later, Stream setup says **Setting up \<name\>. Not the account you stream on?** until the overlay
+  is in OBS. **Switch account** opens the same steps. Turn the wrong channel off with **Turn PixFray off** on its
+  mod controls page first.
 
 After sign-in you land on the Stream setup tab of your mod controls. Later, opening `/admin/` while
 signed in takes you straight to your channel, and signing in or out keeps you on the same page.
 
-## 2. Add the overlay to OBS
+## 2. Add the PixFray bot to your chat
 
-Under "Add the overlay to OBS", click **Copy link**. In OBS add a Browser Source, paste the whole
-link and set 1920 × 1080 at 30 FPS. Turn off "Shutdown source when not visible".
+If you allowed the bot when you signed up, or when you click **Add the PixFray bot** and approve on
+Twitch, PixFray joins your chat as soon as you sign in, and this step is Done with the note **It joined when
+you signed in.** If that join fails, the page comes back with **Connect chat** highlighted and a status line
+saying the bot is allowed. Press **Connect chat** to connect it. Nothing connects until you press it, and this
+step turns Done once chat is connected.
+
+- Type `/mod pixfray` in your chat. Twitch lets a bot that isn't a moderator answer only about one
+  command a second.
+- The bot answers 11 commands: `!fight`, `!accept`, `!decline`,
+  `!rematch`, `!daily`, `!wallet`, `!give` (`!pay` also works), `!ranks`, `!fray`, `!new` and `!feedback`. The
+  **Chat commands** section below the checklist adds your own text commands. `!checkin` still runs
+  `!daily` once with "!checkin is now !daily." before the normal reply, `!changelog` runs `!new`
+  with "!changelog is now !new.", and `!top` runs `!ranks` with "Use !ranks instead of !top.";
+  rewards still count once per live stream, not per calendar day. Existing custom replies for those
+  words keep working, but mods can't save new commands with those names. `!pet`, `!stats`, `!look`
+  and `!elo` are retired: they answer one notice line pointing to the fighter page (or `!ranks` for
+  `!elo`), show no old output, and an existing custom command with one of those names still wins.
+- Loot drops run on every channel with the bot. New channels start with a drop every 15 minutes and the `!fray` reminder every 30 minutes; a channel that already has settings keeps them. A broadcaster's or mod's `!drop` opens one now. Change the drops on the Rules tab under Loot drops and the reminder under Chat bot, or both with the setup step's **Bot posts by itself** pick.
+
+Viewers' `!feedback <text>` messages are saved with their Twitch login and sent to the PixFray owner.
+
+A moderator, or the site owner looking at your channel, sees **Connect chat** instead. It works
+once you allowed the bot or made it a moderator.
+
+## 3. Add the overlay to OBS
+
+Under "Add the overlay to OBS", drag the **PixFray overlay** tile onto the OBS preview and click Yes when OBS
+asks. OBS adds a Browser Source named PixFray overlay at 1920 × 1080. The link in the tile carries `layer-name`, `layer-width` and `layer-height`, which OBS
+reads and takes off the URL.
+
+To add it by hand, or from a phone or tablet (no tile there), click **Copy link**. In OBS add a Browser Source, paste
+the whole link and set 1920 × 1080 at 30 FPS. Turn off "Shutdown source when not visible".
 
 The step **Add the overlay to OBS** turns to Done within 10 seconds of the source loading.
+
+While the step is open and no overlay is connected, it says **Waiting for OBS**. When OBS connects, the step
+says **It's working, look at OBS** if the source has just loaded, or **OBS is connected.** otherwise, and the
+tile hides for 20 seconds before the step folds to one line. Once the overlay is connected, a short welcome
+fight plays on the stream, once per channel on its first overlay, with two made-up fighters named Pix and Fray. A channel that already has fighters skips it. It is never sent
+to viewers and ends as soon as a real fight or chatter starts.
+
+If two overlays connect at once, the step shows **Check** and says how many are connected. Two is usually a
+PixFray source added twice: delete the extra one under Sources in OBS. If you stream from two PCs, two is fine.
+Three or more means PixFray was added more than once.
 
 Below the link, **Overlay switches** turn overlay features on or off for your channel, so the link stays short.
 **Chat bubbles over fighters** shows each chat message and win taunt above the chatter's fighter, **Hit effects**
@@ -47,38 +93,30 @@ A link that already names one of these wins over the switch, because the page ca
 older link with `bubbles=0` or `fx=off` keeps that feature hidden whatever the switch says, and one with `sound=1`
 keeps playing sounds after you turn **Duel sounds** off. Copy the link again to drop the old one.
 
+The step also has four quick picks, each one saved on its own:
+
+- **Character size** sets how big the characters are on the overlay (64 px by default). It is part of the link, so copy the link again after changing it.
+- **Duel sounds** turns the duel blips on or off, the same as the overlay switch above.
+- **Bot posts by itself** sets the loot drops and the `!fray` reminder: loot every 15 minutes with the reminder every 30 (**lively**, the default for new channels), or loot every 30 minutes with no reminder (**chill**).
+- **Bot replies** picks the full chat lines (the default) or compact ones: short lines with just the result.
+
+To change them later: on the Rules tab, the reminder and compact replies are under **Chat bot**, the loot timing under **Loot drops** and duel sounds under **Overlay**. The size slider is on the Stream setup tab, under **Overlay settings**.
+
 A chatter who hasn't chosen a character walks on as a random one that nobody on stage is wearing and that isn't
 a recolour of one on stage (the pick repeats only when every character family is taken). Characters viewers
 chose on the fighter page or with `!avatar` are never changed.
 
-## 3. Add the PixFray bot to your chat
+## 4. Type !fray in your chat
 
-If you allowed the bot when you signed up, or when you click **Add the PixFray bot** and approve on
-Twitch, the page comes back with **Connect chat** highlighted and a status line saying the bot is
-allowed. Press **Connect chat** to connect it. Nothing connects until you press it, and this step
-turns Done once chat is connected.
+Click **Open my chat**, type `!fray` and send it (**Copy !fray** copies it). The step says **Waiting for !fray** until
+the bot answers in your chat, then **The bot answered. Viewers can play now.** and turns Done. If the bot heard you
+but Twitch dropped its answer, the step says why. If the bot is turned off, the step stays To do: type `!fray on` first.
 
-- Type `/mod pixfray` in your chat. Twitch lets a bot that isn't a moderator answer only about one
-  command a second.
-- Type `!fray` to test. The bot answers 11 commands: `!fight`, `!accept`, `!decline`,
-  `!rematch`, `!daily`, `!wallet`, `!give` (`!pay` also works), `!ranks`, `!fray`, `!new` and `!feedback`. The
-  **Chat commands** section below the checklist adds your own text commands. `!checkin` still runs
-  `!daily` once with "!checkin is now !daily." before the normal reply, `!changelog` runs `!new`
-  with "!changelog is now !new.", and `!top` runs `!ranks` with "Use !ranks instead of !top.";
-  rewards still count once per live stream, not per calendar day. Existing custom replies for those
-  words keep working, but mods can't save new commands with those names. `!pet`, `!stats`, `!look`
-  and `!elo` are retired: they answer one notice line pointing to the fighter page (or `!ranks` for
-  `!elo`), show no old output, and an existing custom command with one of those names still wins.
-
-Viewers' `!feedback <text>` messages are saved with their Twitch login and sent to the PixFray owner.
-
-A moderator, or the site owner looking at your channel, sees **Connect chat** instead. It works
-once you allowed the bot or made it a moderator.
-
-## 4. Let your moderators help (optional)
+## 5. Let your moderators help (optional)
 
 **Let your moderators help** is Done when the moderator-list permission is stored. If you skipped
-it, click **Connect mod access** and approve the permission while signed in to Twitch as yourself.
+it, click **Connect mod access** and approve the permission while signed in to Twitch as yourself. This step
+is never folded: it always shows its text and button, so your moderators' status stays in view.
 
 Moderators can edit chat commands, use Clear arena, change the balance and review viewer sprites.
 The Rules tab's Check-ins group has **Highest stat level that counts** (16 by default): fighters' upgrade levels above it
@@ -95,16 +133,16 @@ Mod access can lapse: the stored permission is dropped after 90 days without use
 the mod controls keeps it alive. A lapsed step shows an "Expired" badge and the button reads
 **Reconnect mod access**. Until you click it, your moderators can't sign in to your mod controls.
 
-## 5. Review viewer sprites
+## 6. Review viewer sprites
 
-Viewers can turn any picture into a pixel sprite on your fighter page. Nothing reaches the stream
-until you or a moderator approves it under **Viewer sprites waiting for review** on the
-Characters tab. Approving puts the viewer in their sprite; **Turn down** drops the picture; an
-approved sprite can be removed later. Each viewer can send 6 a day; the AI redraw is limited to
-3 per viewer and 60 per channel a day. On stream, an approved sprite walks, breathes while it stands, leans
-into its strikes and rocks back when it takes a hit. On the fighter page, a viewer can also tap the subject in
-their picture (or press **Pick the subject** for the middle of the picture) to cut it out; **Clear tap** goes back
-to the automatic cutout. The tap tool is not loaded until the first tap, when it downloads about 9 MB (about 18 MB
+Viewers can turn any picture into a pixel sprite on your fighter page. Nothing reaches the stream until you or a
+moderator approves it under **Viewer sprites waiting for review** on the Characters tab. Approving puts the viewer in
+their sprite; **Turn down** drops the picture; an approved sprite can be removed later. Each viewer can send 6 a day;
+the AI redraw is limited to 3 per viewer and 60 per channel a day. After 3 failed redraws in a day, a viewer can try
+again the next day (UTC); the pixel version always works. On stream, an approved sprite walks, breathes while it stands,
+leans into its strikes and rocks back when it takes a hit. On the fighter page, a viewer can also tap the subject in
+their picture (or press **Pick the subject** for the middle of the picture) to cut it out; **Clear tap** goes back to
+the automatic cutout. The tap tool is not loaded until the first tap, when it downloads about 9 MB (about 18 MB
 uncompressed). If it can't load, the picture uses the automatic cutout.
 
 A viewer can also tick **Add a walk** to have their full-body sprite walk with moving legs. It is off by
@@ -121,7 +159,7 @@ and `!charac remove @name` takes an approved sprite away. Chat shows no link to 
 check it on the Characters tab first. A sprite with walk frames can only be approved on the Characters
 tab, where the four frames are shown; `!charac reject` and `!charac remove` still work from chat.
 
-## 6. Channel point rewards (optional)
+## 7. Channel point rewards (optional)
 
 Channel point rewards let viewers spend their Twitch channel points on style dollars for their
 saved fighter. Style dollars buy looks, hats and build slots, never pets (the only shop item that
@@ -163,12 +201,12 @@ The same answers are under "If something doesn't work" at the bottom of Stream s
 - **The mod page says "Too many requests in a few seconds":** clicks came faster than the site allows
   from one network (about 20 requests in 10 seconds, the page's own refreshes included). Wait 10 seconds and
   try again; nothing from the refused clicks was saved.
-- **Fighters crowd the stage:** fighters walk on at the most open spot, step apart when they
-  stand inside each other and turn around before walking into a neighbour. On a full stage a
-  fighter boxed in by its neighbours stands still until there is room. A full stage keeps the
+- **Fighters crowd the stage:** fighters walk on at the most open spot, and each strolls
+  about on its own stretch of floor, wider the fewer there are. On a full stage a fighter boxed in
+  by its neighbours stands still until there is room. A full stage keeps the
   most recent chatters. A chatter sent off to make room for a newer one comes back when they chat
   again. Chatters who don't fit yet, or who left because the window got narrower or the limit
-  dropped, walk on once there is room (with `arena=1`). The stage holds about 42 fighters at
+  dropped, walk on once there is room (with `arena=1`). The stage holds about 29 fighters at
   1920 px and the default size; a smaller `size=` in the overlay link (docs/PAGES.md) fits more.
 - **Mod access expired:** your moderators can't open the mod controls. Click **Reconnect mod
   access** under **Let your moderators help** while signed in to Twitch as yourself.
