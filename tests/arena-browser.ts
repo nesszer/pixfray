@@ -14,7 +14,7 @@ type FakeSocket = {
   readyState: number;
   sent: unknown[];
   onopen?: () => void;
-  onclose?: () => void;
+  onclose?: (event: CloseEvent) => void;
   onmessage?: (event: { data: string }) => void;
   send(value: unknown): void;
   close(): void;
@@ -109,7 +109,7 @@ try {
       readyState = 0;
       sent: unknown[] = [];
       declare onopen?: () => void;
-      declare onclose?: () => void;
+      declare onclose?: (event: CloseEvent) => void;
       declare onmessage?: (event: { data: string }) => void;
       constructor(url: string | URL) {
         this.url = String(url);
@@ -125,7 +125,7 @@ try {
       close() {
         if (this.readyState === 3) return;
         this.readyState = 3;
-        this.onclose?.();
+        this.onclose?.(new CloseEvent("close", { code: 1006 })); // a browser always passes the event
       }
     }
     window.WebSocket = FakeWebSocket;
