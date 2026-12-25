@@ -72,6 +72,8 @@ export default defineConfig(({ mode }) => {
           "/changelog/*",
           "/privacy",
           "/privacy/*",
+          "/terms",
+          "/terms/*",
           "/intro",
           "/intro/*",
           "/robots.txt",

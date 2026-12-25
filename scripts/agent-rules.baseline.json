@@ -62,7 +62,7 @@
     "server/game.ts": 1509,
     "server/room-bot.ts": 1513,
     "server/room-routes.ts": 863,
-    "server/worker.ts": 968,
+    "server/worker.ts": 967,
     "src/dev.ts": 911,
     "src/served/cosmetics.ts": 801
   }

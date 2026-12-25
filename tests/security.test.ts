@@ -79,6 +79,7 @@ test("no page runs inline script, so script-src needs no hashes", () => {
     "start/index.html",
     "changelog/index.html",
     "privacy/index.html",
+    "terms/index.html",
   ];
   for (const file of [...pages, "intro/index.html", "public/overlay.html", "public/404.html"]) {
     const html = readFileSync(new NodeURL("../" + file, import.meta.url), "utf8");
@@ -126,7 +127,7 @@ test("public/_headers repeats the Worker policies for pages assets serve without
     const i = line.indexOf(":");
     rules[at][line.slice(0, i).trim().toLowerCase()] = line.slice(i + 1).trim();
   }
-  for (const path of ["/", "/admin/*", "/play/*", "/changelog/*", "/privacy/*"])
+  for (const path of ["/", "/admin/*", "/play/*", "/changelog/*", "/privacy/*", "/terms/*"])
     assert.equal(rules[path]["content-security-policy"], PAGE_CSP, path);
   assert.equal(rules["/start/*"]["content-security-policy"], START_CSP, "/start/* allows Turnstile");
   assert.equal(rules["/overlay*"]["content-security-policy"], OVERLAY_CSP);

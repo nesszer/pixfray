@@ -3022,10 +3022,26 @@ try {
       await noOverflow(page, `home ${size.name} after the duel`);
       await shot(page, "home-duel-end-" + size.name);
     });
-  // On phones no header link touches the wordmark or another link, on every page, down to 320px.
-  for (const path of ["/", "/play/", "/start/", "/privacy/", "/changelog/", "/admin/", "/admin/dev/", "/404.html"])
+  // On phones no header link touches the wordmark or another link, on every page, down to 320px. The fighter page is
+  // measured as a mod sees it, with its Mods link.
+  const fighterPage = "/?channel=nesszerra";
+  for (const path of [
+    "/",
+    fighterPage,
+    "/play/",
+    "/start/",
+    "/privacy/",
+    "/terms/",
+    "/changelog/",
+    "/admin/",
+    "/admin/dev/",
+    "/404.html",
+  ])
     await withPage({ width: 390, height: 844 }, async (page) => {
-      await page.goto(base + path);
+      if (path === fighterPage) {
+        await stubAdmin(page);
+        await visit(page, path, "#admin-link:not([hidden])");
+      } else await page.goto(base + path);
       for (const width of [320, 360, 390, 430, 480]) {
         await page.setViewportSize({ width, height: 844 });
         const links = await page.locator(".topbar .brand, .topbar nav a").evaluateAll((all) =>
@@ -3039,7 +3055,10 @@ try {
             .filter((a) => a.right > a.left)
             .sort((a, b) => a.left - b.left),
         );
-        assert.ok(links.length >= 2, `${path} ${width}: the header shows its wordmark and links`);
+        assert.ok(
+          links.length >= 2 && links[0]?.name === "PixFray",
+          `${path} ${width}: the header shows its wordmark and links`,
+        );
         links.forEach((a, i) => {
           const end = links[i + 1]?.left ?? width;
           assert.ok(a.right + 8 <= end, `${path} ${width}: "${a.name}" ends at ${a.right}, the next starts at ${end}`);

@@ -10,7 +10,7 @@ Fork the repo and run `bun install`.
 
 | Setting | What to put there |
 |---|---|
-| `owner` | Your Twitch login and numeric user id. Only this account opens `/admin/dev`. |
+| `owner` | Your Twitch login and numeric user id, and the contact email shown on `/terms/`. Only this account opens `/admin/dev`. |
 | `builtinChannels` | Channels that are always on. Other streamers turn on their own channel on `/start/`. |
 | `builtinChannelIds` | Each built-in channel's numeric Twitch user id. Only that account is the channel's broadcaster; a built-in without an id has none. |
 | `defaultChannel` | The channel used when a URL names none. |
