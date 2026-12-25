@@ -92,6 +92,7 @@ html.compact .fight-stage.practicing #preview3d {
   height: 48px;
   min-width: 88px;
   padding: 0 var(--space-4);
+  justify-content: center;
   white-space: nowrap;
 }
 .practice-form #practice-copy,

@@ -3424,6 +3424,37 @@ try {
       await stageInView(page, "the stage is in view on Send at " + s.name);
       await visibleIs(page, "#practice-again", true, "Fight again shows after the win at " + s.name);
     });
+  // Send, Copy and Fight again: each label sits in the middle of its button, within 2 px each way, at both widths.
+  for (const s of sizes)
+    await withPage(s, async (page, context) => {
+      await practiceGuard(context);
+      const leaks = practiceLeaks(page);
+      await visit(page, fighterPage, "#try-duel");
+      await practiceEnter(page, leaks);
+      const offCentre = async (sel: string) => {
+        const o = await page.evaluate((target: string) => {
+          const button = document.querySelector<HTMLElement>(target);
+          if (!button) return null;
+          const label = document.createRange();
+          label.selectNodeContents(button);
+          const t = label.getBoundingClientRect(),
+            b = button.getBoundingClientRect();
+          return {
+            x: (t.left + t.right) / 2 - (b.left + b.right) / 2,
+            y: (t.top + t.bottom) / 2 - (b.top + b.bottom) / 2,
+          };
+        }, sel);
+        assert.ok(o, sel + " is on the page");
+        assert.ok(
+          Math.abs(o.x) <= 2 && Math.abs(o.y) <= 2,
+          s.name + ": " + sel + " label is off centre " + JSON.stringify(o),
+        );
+      };
+      await offCentre("#practice-send");
+      await practiceToWin(page, leaks);
+      await offCentre("#practice-copy");
+      await offCentre("#practice-again");
+    });
   // Phones: the roll line sits on its own full-width line above the two HP plates, and each gap is 8 px or more at 390 and 320.
   for (const s of [sizes[1], { name: "320", width: 320, height: 640 }])
     await withPage(s, async (page, context) => {
