@@ -52,7 +52,6 @@ function parsePage(text: string): string {
 }
 
 function parseAs(text: string): AsName {
-  // the cast is safe: the name is checked against AS_NAMES on the line above
   const known = AS_NAMES.find((name) => name === text);
   if (known === undefined) throw new Error("--as must be one of " + AS_NAMES.join(", "));
   return known;
@@ -139,7 +138,7 @@ export function verdict(input: {
     if (!input.saved.has(s.file) && !reported) lines.push(fail(s.page, s.width, "no picture came back"));
   }
   if (input.status !== 0)
-    lines.push("FAIL the box exited with " + (input.status ?? "no status") + ": see its output above");
+    lines.push("FAIL the box exited with " + (input.status ?? "no status") + ": see its output below");
   return { lines, code: lines.length === 0 ? 0 : 1 };
 }
 

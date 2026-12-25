@@ -309,7 +309,11 @@ function outFolder(out: string | null): string {
     if (!statSync(target).isDirectory()) refuse("--out is not a folder: " + target);
     if (readdirSync(target).length > 0) refuse("--out is not empty: " + target);
   }
-  mkdirSync(target, { recursive: true });
+  try {
+    mkdirSync(target, { recursive: true });
+  } catch (error) {
+    refuse("cannot make the --out folder: " + message(error));
+  }
   return target;
 }
 
@@ -343,9 +347,13 @@ async function runHere(argv: string[]) {
       bad.push({ page: target.page, width: target.width, reason: "sha256 does not match what the box sent" });
     } else {
       const path = join(out, target.file);
-      writeFileSync(path, bytes);
-      saved.add(target.file);
-      console.log(path); // printed as each picture arrives
+      try {
+        writeFileSync(path, bytes, { flag: "wx" }); // never replaces a file that appeared since the start
+        saved.add(target.file);
+        console.log(path); // printed as each picture arrives
+      } catch (error) {
+        bad.push({ page: target.page, width: target.width, reason: "not saved: " + message(error) });
+      }
     }
   };
   const result = await runBox(remoteCommand(opts), onLine);
