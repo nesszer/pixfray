@@ -231,7 +231,7 @@ if (CHANNEL_PICKED) {
   // Shrinking moves the page, so it switches back only after scrolling clearly above the tabs.
   const root = document.documentElement;
   const update = () => {
-    if (innerWidth > 900 || !card.classList.contains("has-3d")) return root.classList.remove("compact");
+    if (innerWidth > 900 || !$("#showcase").classList.contains("has-3d")) return root.classList.remove("compact");
     // where the tabs' bottom would be in the flow (they stick once compact, so measure from their section)
     // parentElement!: the tabs sit inside their section
     const y = tabs.parentElement!.getBoundingClientRect().top + tabs.offsetHeight,
