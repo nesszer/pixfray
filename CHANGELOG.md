@@ -15,6 +15,26 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.34.2 - 2026-12-25
+
+The unit tests run about 45% faster on the cloud box (10.7 s to 5.8 s), with the same 882 tests.
+
+- `tests/register.ts`: a Node compile cache under `node_modules/.cache`, and `module.registerHooks` for the `cloudflare:workers` stub.
+- `tests/agent-rules.test.ts`: the checker processes of one case run side by side.
+- `tests/channel.test.ts`: split by topic into five files that run side by side; the shared room harness is `tests/channel-room.ts`.
+
+First of two steps to keep the internal secret out of Workers Logs.
+
+- `server/internal-key.ts`: rooms and AuthStore take the secret as `X-Mini-Internal-Secret`, a name Workers Logs hide, and still as `X-Mini-Internal`. Senders switch in the next release, so a gradual rollout never mixes versions that refuse each other.
+
+Character tiles that stand still now load one small picture of the character instead of its whole animation sheet.
+The sheet loads when a tile is hovered, focused or picked, and the picture stays on screen until it arrives.
+
+- `scripts/build-idle.ts`: writes `public/assets/idle/<id>.png`, one frame of each built-in sheet, cropped losslessly.
+- `scripts/build-characters.ts`: writes the idle picture for each new character.
+- `src/ui.ts`: still tiles draw the idle picture; a character without one (uploads, custom) uses its sheet.
+- `public/_headers`: `/assets/idle/:name.png` gets the same cache rule as the sheets.
+
 ## 0.34.1 - 2026-12-25
 
 After "Show all" on the fighter page, the remaining character sheets load as they scroll near the screen. Before, a slow device, or a switch to another tab and back, downloaded all of them at once.
