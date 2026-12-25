@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseSync } from "vite";
 import {
+  missedLines,
   SHARDS,
   chooseLines,
   coverage,
@@ -144,4 +145,10 @@ test("the box command is short enough, runs one test at a time and holds no secr
   assert.match(remote, /env UI_SHARD=3\/7 UI_JOBS=1 node scripts\/test-all\.ts ui$/);
   assert.equal(remote, uiRemote("UI_SHARD=3/7"));
   assert.doesNotMatch(remote, /[0-9a-f]{64}/i);
+});
+
+test("a line run counts only when every test at every asked line ran", () => {
+  assert.deepEqual(missedLines([786, 920], { all: [786, 920, 920], ran: [0, 1, 2] }), []);
+  assert.deepEqual(missedLines([786, 920], { all: [786], ran: [0] }), [920], "a line the run never reached");
+  assert.deepEqual(missedLines([920], { all: [786, 920, 920], ran: [1] }), [920], "one test of a loop is missing");
 });

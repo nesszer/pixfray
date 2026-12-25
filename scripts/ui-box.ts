@@ -7,7 +7,16 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { SHARDS, chooseLines, coverage, readReport, rerunLines, uiRemote, uiSummary } from "./lib/ui-box.ts";
+import {
+  SHARDS,
+  chooseLines,
+  coverage,
+  missedLines,
+  readReport,
+  rerunLines,
+  uiRemote,
+  uiSummary,
+} from "./lib/ui-box.ts";
 import { jobVerdict, type Row, type Verdict } from "./lib/test-box.ts";
 
 type Result = Row & { output: string };
@@ -76,11 +85,8 @@ async function runLines(starts: number[]) {
   const result = await runBox("line " + starts.join(", "), "UI_LINES=" + starts.join(","));
   printFailures([result]);
   const report = readReport(result.output);
-  // every index whose line was asked for must have run, at least one
-  const wanted = report ? report.all.flatMap((line, index) => (starts.includes(line) ? [index] : [])) : [];
-  const ran = wanted.filter((index) => report?.ran.includes(index));
-  const pass = result.status === "PASS" && wanted.length > 0 && ran.length === wanted.length;
-  if (pass) console.log(`ui: ${ran.length} test(s) at line ${starts.join(", ")} ran, not the whole suite`);
+  const pass = result.status === "PASS" && report !== null && missedLines(starts, report).length === 0;
+  if (pass) console.log(`ui: ${report.ran.length} test(s) at line ${starts.join(", ")} ran, not the whole suite`);
   else console.log(`ui: FAILED, the tests at line ${starts.join(", ")} did not all pass`);
   if (!pass) printReruns([result]);
   return pass ? 0 : 1;

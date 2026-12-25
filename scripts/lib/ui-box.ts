@@ -106,6 +106,14 @@ export function readReport(output: string): Report | null {
   return whole(value.all) && whole(value.ran) ? { all: value.all, ran: value.ran } : null;
 }
 
+// The asked lines whose tests did not all run, a line the run never reached included.
+export function missedLines(starts: number[], report: Report): number[] {
+  return starts.filter(
+    (start) =>
+      !report.all.includes(start) || report.all.some((line, index) => line === start && !report.ran.includes(index)),
+  );
+}
+
 // The fonts of a box: no Noto Sans, which is wider than the fonts the page is measured with (measured: the header at
 // 360 px overflowed). Arial is on the box.
 const FONT_XML =

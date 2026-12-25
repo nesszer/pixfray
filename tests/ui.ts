@@ -11,7 +11,7 @@ import { MODEL_URL } from "../src/tap-files.ts";
 import { POSE_MODEL_URL } from "../src/pose-files.ts";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
-import { REPORT, isSelected, readSelection } from "../scripts/lib/ui-box.ts";
+import { REPORT, isSelected, missedLines, readSelection } from "../scripts/lib/ui-box.ts";
 const base = process.env.MINI_BASE_URL || "http://127.0.0.1:5173";
 const shots = fileURLToPath(new URL("../screenshots", import.meta.url));
 fs.mkdirSync(shots, { recursive: true });
@@ -901,7 +901,7 @@ try {
       await page.waitForTimeout(2500);
       // One slow frame on a box lets the scroll above pass tiles that were never drawn, so their lazy pictures never
       // start (measured: 4 blank tiles in 1 run of 4). Bring each such tile into view once more.
-      for (let round = 0; round < 20; round++) {
+      for (let round = 0; softGpu && round < 20; round++) {
         const missed = (await builtInTiles(page)).find((t) => t.builtIn && t.naturalWidth === 0);
         if (!missed) break;
         await page
@@ -1455,7 +1455,8 @@ try {
     await page.locator("#sprite-tap").click();
     await page.locator("#sprite-file").setInputFiles({ name: "next.png", mimeType: "image/png", buffer: figurePng() });
     await waitText(page, "#sprite-status", /^The tap tool could not load\./);
-    await page.waitForTimeout(200); // an old sprite job started by tapFailed would finish here
+    // an old sprite job started by tapFailed would finish here; on a box that takes frames of up to 2 s (measured)
+    await page.waitForTimeout(softGpu ? 4000 : 200);
     await disabledIs(page, "#sprite-send", true, "Send stays off while the new picture is still being read");
     // as: the hook set above
     await page.evaluate(() => (window as unknown as { __releaseDecode?: () => void }).__releaseDecode?.());
@@ -3312,7 +3313,11 @@ try {
       "PASS: viewer + admin UI at 1280/390, signed-out (real server), signed-in viewer save, mod gate, admin actions, config save/409/revert; no page errors.",
     );
   else {
-    if (selection.kind === "lines" && ran.length === 0) throw new Error("ui: no test ran");
+    if (ran.length === 0) throw new Error("ui: no test ran");
+    if (selection.kind === "lines") {
+      const missed = missedLines(selection.starts, { all, ran });
+      if (missed.length > 0) throw new Error("ui: no test ran at line " + missed.join(", "));
+    }
     console.log(`PASS: ${ran.length} selected tests of tests/ui.ts; no page errors.`);
     console.log(REPORT + JSON.stringify({ all, ran }));
   }
