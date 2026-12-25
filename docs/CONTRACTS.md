@@ -636,7 +636,7 @@ Viewer sprites (server/sprites.ts):
   replace leave no servable walk. Still and walk are written by one INSERT and never updated; each send is a new id.
 - Stored in the room tables `viewer_sprites(id, user_id, username, display_name, label, status "pending"|"live"|"rejected",
   png BLOB, bytes, width, height, ai, created_at, reviewed_by, reviewed_at, walk BLOB, walk_ok INTEGER NOT NULL DEFAULT 0)`
-  (existing tables gain `walk` and `walk_ok` on open) and `sprite_usage(user_id, day, submits, ai, ai_failed)`. Existing tables gain `ai_failed` on open, 0 on old rows. A row without a
+  (existing tables gain `walk` and `walk_ok` on open) and `sprite_usage(user_id, day, submits, ai, ai_failed)` with an index on `day`, made on open. Existing tables gain `ai_failed` on open, 0 on old rows. A row without a
   walk behaves as in 0.23.0. An old Worker or Durable Object drops `walk` on send and approves without setting
   `walk_ok`, so no walk is served until the new code approves with `walk:true`; 0.23.0 answers 404 for `_walk`.
   The test site's raw export (`/api/devtools/:channel/export`) includes `viewer_sprites` with the images; the owner's
