@@ -15,6 +15,13 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.34.8 - 2026-12-25
+
+Rooms do less work for the same answers, which leaves more of the free daily limits.
+
+- `server/edge-cache.ts`, `server/worker.ts`: a public character picture is kept 60 seconds in the colo's cache, so repeat views don't wake the room. A removed picture can still be answered there for up to 60 seconds.
+- `server/sentry.ts`: a counted chat line reads a fixed few rows, not one for every stream on record.
+
 ## 0.34.7 - 2026-12-25
 
 Cuts three tests that repeated another test, and stops five slow tests from sitting through real waits or repeated runs. Little was left after the last two trims.
