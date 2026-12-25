@@ -3232,8 +3232,17 @@ try {
       await page.click("#send");
       await textHas(page, "#log", /kai: <b>hi<\/b>\s*PixFray: Type !fight @rin to start\./, "typed text stays text");
       await page.fill("#line", "");
+      // The hint hides itself after 2.6 s and a slow box can answer later than that, so the page reads it at the submit.
+      await page.evaluate(() => {
+        const hint = document.querySelector("#chat-hint");
+        window.addEventListener(
+          "submit",
+          () => (document.documentElement.dataset.hintSeen = String(hint?.checkVisibility() ?? false)),
+          { once: true },
+        );
+      });
       await page.click("#send");
-      await visibleIs(page, "#chat-hint", true);
+      await attrIs(page, "html", "data-hint-seen", "true");
       await attrIs(page, "#picture", "data-state", "idle");
       // sending again halfway starts the duel over: one winner line, not two
       await page.fill("#line", "!fight @rin");
