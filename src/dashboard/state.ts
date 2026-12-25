@@ -158,12 +158,13 @@ if (!navigator.connection?.saveData) {
     .catch(() => {});
 }
 export const voxCanvas = () => h("canvas", { class: "vox", width: 128, height: 128, "aria-hidden": "true" });
-// A character's picture: its voxels over the flat sprite. `open` marks the open spot on the picker.
+// A character's picture: its voxels over the flat sprite, loaded near the screen unless opts say lazy: false.
+// `open` marks the open spot on the picker.
 export function thumb(entry: CatalogEntry | null, size: number, opts: SpriteOpts = { active: () => false }, open = "") {
   const canvas = h("canvas", { class: "sprite" + open, width: size, height: size, "aria-hidden": "true" }),
     v = voxCanvas();
   if (entry) {
-    addSprite(canvas, entry, opts);
+    addSprite(canvas, entry, { lazy: true, ...opts });
     vox(v, () => composeLook(entry));
   }
   return h("span", { class: "thumb" + open }, v, canvas);

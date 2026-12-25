@@ -127,9 +127,10 @@ Changes reach `main` through a pull request:
 1. Commit on a branch (the hooks run), push it and open a PR against `main` (`gh pr create`). Add one change
    fragment, `changes/<slug>.md` (format in `changes/README.md`), instead of bumping the version; the release PR
    runs `bun run release:cut` to bump and roll the fragments up (docs/LIVE_FIX.md "Versions").
-2. CircleCI runs on the PR (build, audit, history scan; the hooks already ran `bun run check:fast` and the unit tests). For a branch without a
-   PR, start it with `circleci run trigger --project circleci/NEXu54nDSfmgyJzxZ94jPH/6HY4vpXtnCN4GUwpnEJG2z --branch <branch>`,
-   or the GitHub Actions backup with `gh workflow run ci.yml --ref <branch>`. A fresh reviewer agent, one that didn't write the
+2. Run `bun run ci:box` on the committed branch: every PR check (format, lint, types, unit tests, build, audit) on a
+   cloud box, and a secret scan of the branch's history on your machine. Once the checks have run, its last line names the commit, says
+   passed or FAILED, and where it ran; put that line in the PR. Run it again after each push. Don't wait for CircleCI or start the GitHub Actions
+   workflow by hand; that workflow is for PRs from forks. A fresh reviewer agent, one that didn't write the
    change, reviews the PR against `AGENTS.md` and `DESIGN.md` and posts its findings on the PR. CodeRabbit no longer
    reviews: the nesszer org's subscription is cancelled. `.coderabbit.yaml` stays in the repo unused.
 3. Fix each finding with a new commit, or answer it in the thread when it doesn't apply.
@@ -145,6 +146,7 @@ Changes reach `main` through a pull request:
   on a cloud box, or here when there is none),
 - both builds and the workerd upload test,
 - the browser tests,
+- the home page's film and bevel shaders, checked by the pixels they draw (`bun run test:shaders`; needs no dev server),
 - a local end-to-end duel against a `cf dev` it starts on port 5199 with its own state folder.
 
 `bun run test:staging` checks the deployed test site without a browser and `bun run test:staging:overlay` opens its

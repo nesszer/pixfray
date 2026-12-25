@@ -461,7 +461,7 @@ Bot replies and status (room table `bot_status`, one row):
   even one whose `revealAt` is still ahead; a real duel settled after the connect is announced as usual. The local
   subscription's open duels are cancelled at that connect (`chat_disconnected`), so no fake challenge expires into
   real chat. Without fake chat (always in production) a reconnect changes no result. A line Twitch accepted and then
-  dropped (AutoMod, chat settings) counts as done. Alarm errors are logged and never stop the next alarm; each alarm step is guarded on its own (the tick, expired challenges, results and reminder log as `alarm:<step>`, loot as `alarm`), and a database trigger rejects any write that would make `profiles.dollars` or `style_dollars` negative.
+  dropped (AutoMod, chat settings) counts as done. Alarm errors are logged and never stop the next alarm; each alarm step is guarded on its own (the tick, expired challenges, results and reminder log as `alarm:<step>`, loot as `alarm`), and a database trigger rejects any write that would make `profiles.dollars` or `style_dollars` negative. A room start clamps negative stored balances to 0 only while one of those two triggers is missing (a room from before them, or one stopped between the two creates); with both present a start reads no profile rows for this.
   The alarm's tick saves every expiry it applies (rematch locks included), so nothing past due stays stored and
   re-arms the alarm for the current moment.
   An unrated duel's line ends with its "Just for fun" text (Game rules). The pair's last ranked duel this stream ends
@@ -561,6 +561,10 @@ until it starts, and afterimages stand upright on the floor line behind the body
 and all of it is drawn in the overlay: nothing is stored or fetched. If `attack` or `ko` is missing, the overlay
 plays an effect (flash, shake, fade) over `idle`. Static characters live in
 `public/assets/characters.json`; every asset must be listed in `docs/ASSET_LICENSES.md`.
+Character picker and Ranks tiles (`thumb()` in `src/dashboard/state.ts`) request a character sheet only when the
+tile is near the screen (`addSprite` with `lazy`, one shared IntersectionObserver with a 200px margin). The first 12
+picker tiles load at once; a picked character past them shows too, so a collapsed picker fetches 12 or 13 sheets, not 194. The `/play/`
+channel rows also load at once (`lazy: false`). "Show all" loads the rest: `voxAll()` draws a 3D thumbnail for every shown tile.
 
 Custom characters:
 - Ids match `^c-[a-z0-9-]{1,40}$`. `url` is `/api/assets/<channel>/<id>`.
@@ -782,7 +786,7 @@ The channel Durable Object is split along these seams; each room module takes th
 | `server/feedback.ts`, `tests/feedback.test.ts` | the !feedback command: the feedback and feedback_uses tables, text cleaning, limits, the list for the owner route and the Discord notice limiter |
 | `server/room-shared.ts` | Row and message types, profile reads and writes, `looksLogins` (the login list of `/looks`), `own`, `errorText` |
 | `src/served/overlay.ts` | Overlay entry; `overlay-stage`, `-sprites`, `-move`, `-duels`, `-fx`, `-draw`, `-frame` (text width cache, `sceneIdle`, `createDrawLoop`: the draw loop stops on an empty, still stage and `wake()` in `overlay-stage` or a 250 ms check restarts it), `-sync` (version reload), `-demo`; `crowd.ts` stage spacing (`FIGHTER_SPACE`, `stageFit` for `stageCap()` in `overlay-stage`, `openSpot` where `spawn` puts a newcomer, `separate` the per-frame push-apart in `-draw`, `stillWalking` its walk-or-stand check after the push, then `-draw` draws back to front by lane, `walkStep` the free walker's frame step in `-move` (stroll to a random spot on its own floor, `ownFloor`: `roomGap` short of its neighbours and clear of duels; rest there, then pick the next; at most one turn every `TURN_EVERY` ms) and `keepOnStage` its walls); `lookalikes.ts` recolour families (`LOOKALIKES`, `familyOf`, `pickAvatar`: the random character `spawn` in `overlay-stage` gives a chatter without a chosen one skips every family on stage); `pixels.ts` canvas helpers (`opaqueBox`, `drawGrid`, `Frame`), also used by `src/ui.ts` |
-| `src/intro/main.ts` | Home page entry; `page.ts` the page without 3D (loader, ladder, scroll mapping), `film.ts` the post-processing pass, `world.ts` the arena scene |
+| `src/intro/main.ts` | Home page entry: the live 3D ring. `chat.ts` the example chat, which owns the duel's clock and works without WebGL; `duel.ts` the sample duel's timeline (`duelAt`, `readCommand`); `page.ts` the loader and shared page helpers, `film.ts` the post-processing pass, `world.ts` the arena scene |
 | `src/admin/characters.ts` | Uploads; takes `formatBytes` and `LIMITS` from `src/served/atlas.ts` |
 
 `ChannelRoom` keeps the `game_state` row in memory (`stateCache`): `readStoredState` and `readState` select it once per

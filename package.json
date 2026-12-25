@@ -1,6 +1,6 @@
 {
   "name": "pixfray",
-  "version": "0.32.0",
+  "version": "0.33.1",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -19,6 +19,7 @@
     "check:fast": "bun run format:check && bun run lint && bun run typecheck",
     "check": "node scripts/doctor.ts && bun run check:fast && bun run test:unit:run",
     "check:box": "node scripts/check-box.ts",
+    "ci:box": "node scripts/check-box.ts --ci",
     "test": "node tests/smoke.ts",
     "test:unit": "node scripts/doctor.ts && bun run test:unit:run",
     "test:unit:run": "node --import ./tests/register.ts --test \"tests/*.test.ts\"",
@@ -26,6 +27,7 @@
     "score:cutout:tap": "node scripts/sprite-score-tap.ts",
     "score:rig": "node scripts/rig-score.ts",
     "test:ui": "node tests/ui.ts && node tests/arena-browser.ts && node tests/overlay-gpu-restart.ts",
+    "test:shaders": "node tests/shaders.ts",
     "test:dev-ui": "node tests/dev-ui.ts",
     "test:upload": "node tests/upload-workerd.ts",
     "test:e2e": "node tests/e2e-local.ts",

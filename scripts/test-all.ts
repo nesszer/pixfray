@@ -147,6 +147,7 @@ try {
       await run("dev-ui (owner page)", "node tests/dev-ui.ts", env, true);
       await run("arena browser", "node tests/arena-browser.ts", env, true);
       await run("overlay graphics restart", "node tests/overlay-gpu-restart.ts", env, true);
+      await run("home page shaders", "node tests/shaders.ts", {}, true);
     })(),
   ]);
 } catch (error) {
