@@ -235,7 +235,8 @@ record. Page and overlay errors in the browser are not sent.
 
 The owner page's **Room log** filters by source (errors, commands, warnings, alarms, duels, chat delivery), and
 **Room counters by day** shows each channel's daily counts, up to 10 seconds behind. Every log line also goes to
-Workers Logs for 3 days, with more detail than the room keeps. With the `ANALYTICS` binding (every deployed Worker)
+Workers Logs for 7 days (`scripts/logs.ts` reads back at most 3), with more detail than the room keeps. With the
+`ANALYTICS` binding (every deployed Worker)
 alarms, duels and chat delivery keep only their first 50 rows a UTC day in the Room log; the rest are in Workers Logs
 and Analytics Engine (docs/SELF_HOSTING.md has the SQL query), without their context JSON. Errors, commands and
 warnings are kept as before and never reach Analytics Engine. Read
