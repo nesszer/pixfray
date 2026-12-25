@@ -23,6 +23,7 @@ const HEIGHT = 2.1; // the fighter's height in world units (a floor cell is 0.34
 const AWAKE_MS = 8000; // the arena animates this long after the last input, then holds still and stops drawing
 const RIVAL_HEIGHT = 2.15; // the rival is a touch taller than the viewer's fighter, as in the intro
 const DUEL_X = 1; // in a duel the viewer's fighter steps to -DUEL_X and the rival stands at +DUEL_X
+const FACE_OFF = Math.PI / 2; // the quarter turn that makes the two fighters face each other
 
 // look: ui.ts composeLook() — the idle frame and the pet drawn flat, plus the key that names the whole look
 export interface Look {
@@ -287,7 +288,8 @@ export function createFighter3D(canvas: HTMLCanvasElement, { zoom = 1 }: { zoom?
     // the viewer's fighter steps forward to its side and turns to face the rival; the camera pulls back as the duel starts
     const wantMood = duelStart === null ? 0 : 1;
     mood = reduced ? wantMood : mood + (wantMood - mood) * (1 - Math.exp(-dt * 4));
-    table.rotation.y = yaw * (1 - mood);
+    // in the duel stance the viewer's fighter turns a quarter to its right, to face the rival at +x
+    table.rotation.y = yaw * (1 - mood) + FACE_OFF * mood;
     const swing = duelStart === null || reduced ? undefined : SWINGS.findLast((w) => at >= w.blow - 0.1),
       since = swing ? at - swing.blow : 0,
       hitK = swing?.damage && since >= 0 && since < 0.6 ? (1 - since / 0.6) * (swing.crit ? 1 : 0.45) : 0,
@@ -326,6 +328,7 @@ export function createFighter3D(canvas: HTMLCanvasElement, { zoom = 1 }: { zoom?
         built = at < 0 ? 1 : range(at, -0.5, 0.6) * (1 - range(at, 6.05, DUEL_END));
       rival.group.visible = built > 0;
       rival.group.position.set(DUEL_X - step + shake, 0, 0.15);
+      rival.group.rotation.y = -FACE_OFF * mood; // turns a quarter to face the viewer's fighter
       rival.group.rotation.z = 0.05 * built - shake * 0.8 + step * 0.25;
       // cubes break off with each hit; it never thins past this, so the last blow still has a body to break
       const hurt = at < 0 ? 0 : Math.min(0.84, (START_HP - duelAt(at).hpRin) / START_HP);
