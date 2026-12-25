@@ -4,7 +4,7 @@
 
 | Page | What it is |
 |---|---|
-| `/` | What PixFray is, with a duel playing. A returning viewer gets a "Back to <channel>" button. |
+| `/` | What PixFray is, with an example chat beside a 3D ring: sending `!fight @rin` plays a sample duel there. It never reaches Twitch or a real channel. A returning viewer gets a "Back to <channel>" button. |
 | `/?channel=<login>` | That channel's fighter page. A signed-in viewer can turn a picture into their own sprite under **Your own sprite** (an optional AI redraw first). After picking a picture they can tap the subject to cut it out (or press **Pick the subject** for the middle); the tap tool loads only on the first tap, downloading about 9 MB, and **Clear tap** returns to the automatic cutout. It joins their character list once a mod approves it. Fighters are saved per channel: with none saved here, the page offers the look the viewer saved on another channel. Signed out, the page says the fighter shown is a starting one, and edits made before signing in come back after it. When a save reaches the server but the page can't read the answer, it says the profile may have saved and to reload the page to check, instead of "Not saved". Punctuation after the login (`?channel=miolafff,`, as a chat app may add to a link) is dropped. |
 | `/play/` | Picks the channel. |
 | `/changelog/` | What changed for players and streamers in each PixFray version, newest first. The subtitle names the version in `package.json`, which is what production runs; code-only releases are in `CHANGELOG.md`. |

@@ -24,8 +24,7 @@
     "src/autosprite.ts": 73,
     "src/dashboard/shop.ts": 1,
     "src/dashboard/state.ts": 1,
-    "src/intro/main.ts": 5,
-    "src/intro/page.ts": 1,
+    "src/intro/main.ts": 1,
     "src/intro/voxels.ts": 21,
     "src/served/arena-client.ts": 5,
     "src/served/atlas.ts": 1,
@@ -62,10 +61,9 @@
     "server/developer.ts": 1227,
     "server/game.ts": 1509,
     "server/room-bot.ts": 1513,
-    "server/room-routes.ts": 870,
-    "server/worker.ts": 983,
+    "server/room-routes.ts": 863,
+    "server/worker.ts": 968,
     "src/dev.ts": 911,
-    "src/intro/main.ts": 1073,
     "src/served/cosmetics.ts": 801
   }
 }
