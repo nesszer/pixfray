@@ -3751,13 +3751,23 @@ try {
   await withPage(sizes[1], async (page) => {
     const leaks = practiceLeaks(page);
     await visit(page, fighterPage, "#try-duel");
-    // a fixed scroll, so the Back check always has a real position to bring back; the page settles after the scroll (it drifts within ~150 ms), so read it once settled
+    // the page scrolls itself to the fighter once its state loads (save.ts), so wait for the position to hold still before and after each scroll
+    const settle = async () => {
+      let last = await page.evaluate(() => scrollY);
+      for (let i = 0; i < 20; i++) {
+        await page.waitForTimeout(300);
+        const now = await page.evaluate(() => scrollY);
+        if (now === last) break;
+        last = now;
+      }
+      return last;
+    };
+    await settle();
+    // a fixed scroll, so the Back check always has a real position to bring back
     await page.evaluate(() => window.scrollTo(0, 400));
-    await page.waitForTimeout(500);
-    // the click on Try scrolls the button into view first when it sits under the fold, so bring it into view here and read the position it will be entered from
+    // the click on Try scrolls the button into view when it sits under the fold, so bring it into view here and read the position it will be entered from
     await page.locator("#try-duel").scrollIntoViewIfNeeded();
-    await page.waitForTimeout(300);
-    const scrolled = await page.evaluate(() => scrollY);
+    const scrolled = await settle();
     assert.ok(scrolled > 0, "the page is scrolled down before practice opens");
     await practiceEnter(page, leaks);
     assert.equal(await page.evaluate(() => scrollY), 0, "practice opens at the top of the page");
