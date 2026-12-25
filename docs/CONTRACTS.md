@@ -103,7 +103,7 @@ idle picture.
 Edge cache (server/edge-cache.ts, `caches.default`, `EDGE_TTL`): `GET /api/picker` is kept 30 s, `GET
 /api/catalog/:channel` 10 s, `GET /api/state/:channel` and `GET /api/looks/:channel` 2 s, and `GET /api/assets/:channel/:id` 60 s, in the colo's cache, keyed by origin and path (no query; looks adds its login list, normalised as the room reads it, so two different lists never share an answer),
 so a cold isolate or a burst of overlays doesn't wake every room. Only a 200 without `Set-Cookie` is stored; a state or looks
-answer for the owner or the dev token (they pass a paused channel's gate) is served from the cache but never stored. A cached picture goes out with its own Cache-Control, and a removed picture can still be answered for up to 60 s in a colo that just served it; an owner or dev-token picture is not stored. A
+answer for the owner or the dev token (they pass a paused channel's gate) is served from the cache but never stored. A cached picture goes out with its own Cache-Control, and a removed picture can still be answered for up to 60 s in a colo that just served it; an owner or dev-token picture is not stored. Any other
 cached answer goes out with `Cache-Control: no-store` and `X-PixFray-Edge: hit`, and a cached snapshot's `serverNow`
 is set to the current time. `GET /api/catalog/:channel?fresh=1` skips the cached copy, asks the room and stores its
 answer in place of it: the overlay sends it when a fighter wears a sprite id it doesn't know (a just-approved sprite)
