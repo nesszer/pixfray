@@ -15,6 +15,7 @@ test("pages and browser scripts carry no hard-coded owner, channel or domain", a
     "start/index.html",
     "changelog/index.html",
     "privacy/index.html",
+    "terms/index.html",
     "intro/index.html",
     "public/overlay.html",
     ...dir("src/served"),
@@ -27,10 +28,13 @@ test("pages and browser scripts carry no hard-coded owner, channel or domain", a
     "src/setup.ts",
     "src/start.ts",
     "src/intro/main.ts",
+    "src/intro/chat.ts",
+    "src/intro/duel.ts",
   ];
   const words = [
     site.owner.login,
     site.owner.twitchId,
+    site.owner.email,
     ...site.builtinChannels,
     ...Object.values(site.origins).map((o) => new URL(o).host),
   ];

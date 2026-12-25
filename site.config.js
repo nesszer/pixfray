@@ -3,7 +3,7 @@
 // cloudflare.config.ts, the Worker (server/) and the pages (src/) all read it. docs/SELF_HOSTING.md walks through it.
 /** @type {import("./types/site.ts").SiteConfig} */
 export default {
-  owner: { login: "nesszerra", twitchId: "445610108" }, // the only account that opens /admin/dev
+  owner: { login: "nesszerra", twitchId: "445610108", email: "ness@pixfray.xyz" }, // the only account that opens /admin/dev; the terms page shows the email
   builtinChannels: ["nesszerra", "miolafff"], // always on; others sign up on /start
   builtinChannelIds: { nesszerra: "445610108", miolafff: "951906189" }, // each built-in channel's Twitch id: only that account is its broadcaster
   defaultChannel: "nesszerra", // used when a URL names no channel; the only channel that may use the broadcaster EventSub connect=1 flow

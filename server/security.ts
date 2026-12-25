@@ -4,7 +4,7 @@
 // no 'unsafe-inline', no 'wasm-unsafe-eval' on pages (three.js uses WebGL only; the tap tool's WebAssembly runs in a
 // worker, which gets WORKER_CSP below). Inline JSON-LD would not be executed, so it needs nothing.
 export const HSTS = "max-age=31536000; includeSubDomains";
-// style-src keeps 'unsafe-inline': overlay.html has an inline <style>, and intro/main.ts writes style="--i:n" attributes.
+// style-src keeps 'unsafe-inline': overlay.html has an inline <style>.
 // img/media blob: and data: cover canvas textures and Vite-inlined assets; connect 'self' covers fetch and the same-origin WebSocket.
 const BASE = [
   "style-src 'self' 'unsafe-inline'",

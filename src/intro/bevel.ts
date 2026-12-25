@@ -1,5 +1,6 @@
 // Bevelled voxels without extra geometry: near a cube's edges the shading normal leans toward the neighbouring face,
 // so every edge catches the light like a rounded block. Works on instanced and scaled boxes; half = the box's half-extents.
+// What it draws is checked by number: node tests/shaders.ts bevel
 import * as THREE from "three";
 
 // three declares onBeforeCompile as a method; bevel keeps the old hook and calls it with prev.call(mat, ...),

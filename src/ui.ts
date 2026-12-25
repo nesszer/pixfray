@@ -244,13 +244,13 @@ const redrawAll = () => {
 };
 // Lists rebuild their canvases on every render; the old ones are dropped a moment later, once the new list is in
 // the page (a canvas is added here before it is attached).
-let sweep: ReturnType<typeof setTimeout> = 0; // a number in the browser, so 0 means none
+let sweep: ReturnType<typeof setTimeout> | undefined; // undefined means no sweep is pending
 // Calls draw whenever a drawing module (hats, pets, cosmetics) or a watched image arrives.
 export function onLooksReady(canvas: Element, draw: () => void) {
   redraws.set(draw, canvas);
   if (!sweep)
     sweep = setTimeout(() => {
-      sweep = 0;
+      sweep = undefined;
       for (const [d, c] of redraws) if (!c.isConnected) redraws.delete(d);
     }, 1000);
 }
@@ -395,7 +395,31 @@ function drawFighter(
   if (hat && hats) hats.drawHat(ctx, hat, img, frame, ...box, entry.head);
   if (looks.accessory && cosmetics) cosmetics.drawAccessory(ctx, looks.accessory, img, frame, ...box, look);
 }
+// Lazy sprites (the picker's tiles) wait here until their canvas is within 200px of the screen; only then are they
+// added to sprites and their picture requested.
+let near: IntersectionObserver | null = null;
+const waiting = new WeakMap<Element, () => void>(); // weak, so a tile dropped unseen can be freed
+const forget = (canvas: Element) => {
+  near?.unobserve(canvas);
+  waiting.delete(canvas);
+};
+function whenNear(canvas: HTMLCanvasElement, wake: () => void) {
+  near ??= new IntersectionObserver(
+    (entries) => {
+      for (const en of entries) {
+        if (!en.isIntersecting) continue;
+        const go = waiting.get(en.target);
+        forget(en.target);
+        go?.();
+      }
+    },
+    { rootMargin: "200px" },
+  );
+  waiting.set(canvas, wake);
+  near.observe(canvas);
+}
 // The returned handle changes the hat, looks, pet or character, and destroy() drops the sprite.
+// With lazy, the sprite waits until its canvas nears the screen; until then the handle only stores its values.
 export function addSprite(
   canvas: HTMLCanvasElement,
   entry: Entry | null | undefined,
@@ -405,17 +429,26 @@ export function addSprite(
     hat = "",
     pet = null,
     looks = {},
-  }: { anim?: string; active?: () => boolean; hat?: string; pet?: Pet | null; looks?: Looks } = {},
+    lazy = false,
+  }: { anim?: string; active?: () => boolean; hat?: string; pet?: Pet | null; looks?: Looks; lazy?: boolean } = {},
 ) {
   const s: Sprite = { canvas, entry, anim, active, hat, pet, looks, looksKey: JSON.stringify(looks), drawn: "" };
-  sprites.add(s);
+  let admitted = false;
   // redraws now, and again once the picture at url has loaded
   const redraw = (url?: string) => {
     s.drawn = "";
+    if (!admitted) return;
     if (url) image(url).addEventListener("load", () => redraw(), { once: true });
     start();
   };
-  redraw(entry?.url);
+  const admit = () => {
+    admitted = true;
+    sprites.add(s);
+    redraw(s.entry?.url);
+    if (s.pet?.url) redraw(s.pet.url);
+  };
+  if (lazy) whenNear(canvas, admit);
+  else admit();
   return {
     hat(id: string | null | undefined) {
       s.hat = id || "";
@@ -436,6 +469,7 @@ export function addSprite(
     },
     destroy() {
       sprites.delete(s);
+      forget(canvas);
     },
   };
 }

@@ -28,8 +28,8 @@ export function authOrigin(env: HostEnv, url: URL): string {
 }
 // The home, picker, mod, signup and changelog pages (the paths cloudflare.config.ts sends through the Worker; /intro/ only redirects).
 export const isPage = (path: string): boolean =>
-  /^\/(index\.html)?$|^\/(admin|start|play|changelog|privacy)(\/|$)/.test(path);
-// Page requests on a channel domain: other channels and the site-wide pages (/start, /play, /changelog, /privacy, /admin/dev) move to the main
+  /^\/(index\.html)?$|^\/(admin|start|play|changelog|privacy|terms)(\/|$)/.test(path);
+// Page requests on a channel domain: other channels and the site-wide pages (/start, /play, /changelog, /privacy, /terms, /admin/dev) move to the main
 // site; a page without ?channel= gets the domain's channel. 302, so a later change is not stuck in browser caches.
 export function channelPageRedirect(env: HostEnv, url: URL): Response | null {
   const channel = hostChannel(env, url),
@@ -38,10 +38,10 @@ export function channelPageRedirect(env: HostEnv, url: URL): Response | null {
   const asked = (url.searchParams.get("channel") || "").toLowerCase();
   if (
     env.PUBLIC_ORIGIN &&
-    (/^\/(start|play|changelog|privacy|admin\/dev)(\/|$)/.test(path) || (asked && asked !== channel))
+    (/^\/(start|play|changelog|privacy|terms|admin\/dev)(\/|$)/.test(path) || (asked && asked !== channel))
   )
     return Response.redirect(env.PUBLIC_ORIGIN + path + url.search + url.hash, 302);
-  if (!asked && !/^\/(start|play|changelog|privacy|admin\/dev)(\/|$)/.test(path)) {
+  if (!asked && !/^\/(start|play|changelog|privacy|terms|admin\/dev)(\/|$)/.test(path)) {
     const to = new URL(url);
     to.searchParams.set("channel", channel);
     return Response.redirect(to.href, 302);
@@ -62,7 +62,7 @@ export function safeNext(v: unknown): string {
 }
 
 // robots.txt and sitemap.xml follow the host: the production site lists its public pages, and the test site stays out of search.
-const PUBLIC_PAGES = ["/", "/play/", "/start/", "/changelog/", "/privacy/"];
+const PUBLIC_PAGES = ["/", "/play/", "/start/", "/changelog/", "/privacy/", "/terms/"];
 export function seoFile(url: URL, path: string): Response {
   const text = (body: string, type: string) =>
     new Response(body, {
