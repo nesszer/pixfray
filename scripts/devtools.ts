@@ -124,10 +124,14 @@ async function seed() {
 async function clean() {
   const bots = (await state()).players.map((p) => String(p.userId)).filter((id) => id.startsWith("testbot:"));
   // Seeded viewer sprites first (the room puts a fighter wearing one back on the default character), then the bots.
-  for (const letter of BOT_LETTERS.split(""))
-    await site(`/api/devtools/${CHANNEL}/sprite`, { login: bot(letter).username }, "DELETE");
-  for (const userId of new Set([...bots, ...BOT_LETTERS.split("").map((l) => bot(l).userId)]))
-    await admin({ action: "removePlayer", userId });
+  // Each step sends one request per bot at the same time; the second waits for the whole first one.
+  await Promise.all(
+    BOT_LETTERS.split("").map((letter) =>
+      site(`/api/devtools/${CHANNEL}/sprite`, { login: bot(letter).username }, "DELETE"),
+    ),
+  );
+  const ids = new Set([...bots, ...BOT_LETTERS.split("").map((l) => bot(l).userId)]);
+  await Promise.all([...ids].map((userId) => admin({ action: "removePlayer", userId })));
   console.log("removed test bots, their profiles and their viewer sprites from " + CHANNEL);
 }
 
