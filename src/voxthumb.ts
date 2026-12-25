@@ -118,13 +118,13 @@ function pump() {
   renderer!.setScissorTest(true); // setup() made it before any job ran
   while (queue.length && drawn.length < GRID * GRID && performance.now() - t0 < 24) {
     const job = queue.shift()!; // the loop runs only while queue.length
-    // replaced by a newer look, or scrolled past before its turn: the tiles on screen go first, and the observer queues
-    // this one again when it comes back
-    if (waiting.get(job.target) !== job || !job.near) continue;
+    if (waiting.get(job.target) !== job) continue; // replaced by a newer look
     if (!job.target.isConnected) {
       done(job);
       continue;
     }
+    // scrolled past before its turn: the tiles on screen go first, and the observer queues this one again when it comes back
+    if (!job.near) continue;
     const look = job.make();
     // the sprite sheet isn't loaded yet: try again shortly
     if (!look) {
