@@ -22,8 +22,9 @@ import { DUEL_END, duelAt, SWINGS, START_HP } from "./intro/duel.ts";
 const HEIGHT = 2.1; // the fighter's height in world units (a floor cell is 0.34)
 const AWAKE_MS = 8000; // the arena animates this long after the last input, then holds still and stops drawing
 const RIVAL_HEIGHT = 2.15; // the rival is a touch taller than the viewer's fighter, as in the intro
-const DUEL_X = 1; // in a duel the viewer's fighter steps to -DUEL_X and the rival stands at +DUEL_X
-const FACE_OFF = Math.PI / 2; // the quarter turn that makes the two fighters face each other
+const DUEL_X = 1; // the viewer's fighter stands at -DUEL_X and the rival at +DUEL_X, apart before Send too
+const PAIR_SPAN = 3.4; // world width both fighters and their lunges need on screen: the camera pulls back on a narrow card to fit it
+const TURN_TO_FACE = 0.4; // radians each fighter turns toward the other in the duel stance (the home page's pose)
 
 // look: ui.ts composeLook() — the idle frame and the pet drawn flat, plus the key that names the whole look
 export interface Look {
@@ -60,6 +61,8 @@ export function createFighter3D(canvas: HTMLCanvasElement, { zoom = 1 }: { zoom?
   const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 200);
   const camHome = new THREE.Vector3();
   let camLookY = 1.3;
+  let fitZ = 0; // camera distance at which PAIR_SPAN fits the card's width
+  let camZ = 0; // eased camera distance: the card pulls back when a rival joins
   const sky = buildSky();
   scene.add(sky);
   bakeNightEnv(renderer, scene);
@@ -149,7 +152,8 @@ export function createFighter3D(canvas: HTMLCanvasElement, { zoom = 1 }: { zoom?
   let rival: VoxelFighter | null = null,
     rivalKey = "",
     duelStart: number | null = null, // performance.now() when the duel's clock started; null when no duel is on
-    mood = 0; // 0 alone, 1 in the duel stance
+    mood = 0, // 0 alone, 1 in the duel stance
+    side = 0; // 0 alone, 1 with a rival standing at its side
   function setRival(look: Look | null) {
     const key = look?.key ?? "";
     if (key === rivalKey) return;
@@ -186,6 +190,8 @@ export function createFighter3D(canvas: HTMLCanvasElement, { zoom = 1 }: { zoom?
         dist = strip ? 4.5 : (6.0 + Math.max(0, camera.aspect - 0.8) * 0.4) / zoom;
       camHome.set(0, strip ? 1.45 : 1.85, dist);
       camLookY = strip ? 1.0 : 1.3;
+      fitZ = PAIR_SPAN / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * camera.aspect) / zoom;
+      camZ = camHome.z;
       camera.position.copy(camHome);
       camera.lookAt(0, camLookY, 0);
       camera.updateProjectionMatrix();
@@ -294,18 +300,23 @@ export function createFighter3D(canvas: HTMLCanvasElement, { zoom = 1 }: { zoom?
     // the viewer's fighter steps forward to its side and turns to face the rival; the camera pulls back as the duel starts
     const wantMood = duelStart === null ? 0 : 1;
     mood = reduced ? wantMood : mood + (wantMood - mood) * (1 - Math.exp(-dt * 4));
-    // in the duel stance the viewer's fighter turns a quarter to its right, to face the rival at +x
-    table.rotation.y = yaw * (1 - mood) + FACE_OFF * mood;
+    // with a rival on stage the pair stands apart at their sides, before the duel too, so they never overlap
+    const wantSide = rival ? 1 : 0;
+    side = reduced ? wantSide : side + (wantSide - side) * (1 - Math.exp(-dt * 4));
+    // in the duel stance the viewer's fighter turns toward the rival at +x, the rival turns back toward it
+    table.rotation.y = yaw * (1 - mood) + TURN_TO_FACE * mood;
+    const camTarget = rival ? Math.max(camHome.z, fitZ) : camHome.z;
+    camZ = reduced ? camTarget : camZ + (camTarget - camZ) * (1 - Math.exp(-dt * 4));
     const swing = duelStart === null || reduced ? undefined : SWINGS.findLast((w) => at >= w.blow - 0.1),
       since = swing ? at - swing.blow : 0,
       hitK = swing?.damage && since >= 0 && since < 0.6 ? (1 - since / 0.6) * (swing.crit ? 1 : 0.45) : 0,
       lunge = swing && since < 0.25 ? Math.sin(((since + 0.1) / 0.35) * Math.PI) * 0.35 : 0,
       shake = hitK > 0 ? Math.sin(t * 70) * 0.05 * hitK : 0;
-    table.position.x = -DUEL_X * mood + (swing?.by === "kai" ? lunge : 0);
+    table.position.x = -DUEL_X * side + (swing?.by === "kai" ? lunge : 0);
     camera.position.set(
       camHome.x + Math.sin(t * 61) * 0.06 * hitK,
       camHome.y + Math.sin(t * 47) * 0.05 * hitK,
-      camHome.z * (1 + 0.2 * mood),
+      camZ * (1 + 0.2 * mood),
     );
     camera.lookAt(0, camLookY, 0);
     for (let i = leaving.length - 1; i >= 0; i--) {
@@ -334,7 +345,7 @@ export function createFighter3D(canvas: HTMLCanvasElement, { zoom = 1 }: { zoom?
         built = at < 0 ? 1 : range(at, -0.5, 0.6) * (1 - range(at, 6.05, DUEL_END));
       rival.group.visible = built > 0;
       rival.group.position.set(DUEL_X - step + shake, 0, 0.15);
-      rival.group.rotation.y = -FACE_OFF * mood; // turns a quarter to face the viewer's fighter
+      rival.group.rotation.y = -TURN_TO_FACE * mood; // turns back toward the viewer's fighter
       rival.group.rotation.z = 0.05 * built - shake * 0.8 + step * 0.25;
       // cubes break off with each hit; it never thins past this, so the last blow still has a body to break
       const hurt = at < 0 ? 0 : Math.min(0.84, (START_HP - duelAt(at).hpRin) / START_HP);
