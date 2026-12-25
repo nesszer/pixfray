@@ -49,15 +49,15 @@
   </div>
   <aside class="chat" aria-labelledby="chat-title">
     <h2 id="chat-title">Try it: example chat</h2>
-    <div id="log" role="log" data-bot="PixFray">
+    <div class="chat-log" id="log" role="log" data-bot="PixFray">
       <p><b class="n-rin">rin:</b> anyone want to fight?</p>
       <p><b class="n-kai">kai:</b> me</p>
     </div>
-    <form id="chat-form">
-      <input id="line" aria-label="Chat message" autocomplete="off" value="!fight @rin">
+    <form class="chat-form" id="chat-form">
+      <input class="chat-line" id="line" aria-label="Chat message" autocomplete="off" value="!fight @rin">
       <button class="btn btn-primary" id="send" type="submit">Send</button>
     </form>
-    <p id="chat-hint" role="status" hidden>Type a message first.</p>
+    <p class="chat-hint" id="chat-hint" role="status" hidden>Type a message first.</p>
   </aside>
 </section>
 <section class="how" aria-labelledby="how-title">
