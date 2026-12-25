@@ -288,6 +288,9 @@ export async function handleEventsub(
   }
   if (type === "notification" && subType === "channel.chat.message") {
     const channel = (chat?.broadcaster_user_login || "").toLowerCase();
+    // A plain line the bot reads gets the same 204 whether the channel is on or not, so the registry isn't asked. Sentry
+    // channels count plain lines, but only while on, so they go on.
+    if (botId && !sentry.includes(channel) && !chat?.message.text.trimStart().startsWith("!")) return noContent();
     if (!channels.includes(channel) && !(await isEnabled(channel).catch(() => false))) return noContent();
     // Sentry mode: every chat line on a sentry channel is counted, plain or command, bot or not, and changes nothing below.
     // Shared Chat lines typed in another channel are skipped (slimEvent's partner), and so are PixFray's own bot replies.
