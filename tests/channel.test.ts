@@ -881,6 +881,37 @@ test("storage: a room that starts on stored negative balances or an older profil
   assert.throws(() => r.sql("UPDATE profiles SET style_dollars = -1 WHERE user_id = 'u1'"), /negative balance/);
 });
 
+test("storage: a room with both balance triggers doesn't rescan profiles on each start", () => {
+  const sql: FakeSql = fakeSql();
+  const run = sql.exec.bind(sql);
+  let clamps = 0;
+  sql.exec = (query: string, ...params: SQLInputValue[]) => {
+    if (query.startsWith("UPDATE profiles SET dollars = MAX(")) clamps++;
+    return run(query, ...params);
+  };
+  const start = () => new TestRoom(fakeCtx({ sql }), asEnv({ INTERNAL_SECRET: SECRET }));
+  start();
+  assert.equal(clamps, 1, "a new room clamps once, before its triggers exist");
+  start();
+  start();
+  assert.equal(clamps, 1, "starts with both triggers skip the clamp");
+  // One trigger gone: the next start clamps again and recreates it.
+  sql.exec("DROP TRIGGER profiles_money_nonneg_insert");
+  sql.exec(
+    "INSERT INTO profiles (user_id, username, display_name, avatar, color, default_ability, elo, wins, losses, last_seen, dollars) VALUES ('u9', 'n', 'n', '', '#ffffff', 'strike', 1000, 0, 0, 0, -4)",
+  );
+  start();
+  assert.equal(clamps, 2);
+  assert.deepEqual(sql.exec("SELECT dollars FROM profiles WHERE user_id = 'u9'").toArray(), [{ dollars: 0 }]);
+  assert.throws(
+    () =>
+      sql.exec(
+        "INSERT INTO profiles (user_id, username, display_name, avatar, color, default_ability, elo, wins, losses, last_seen, dollars) VALUES ('u8', 'h', 'h', '', '#ffffff', 'strike', 1000, 0, 0, 0, -1)",
+      ),
+    /negative balance/,
+  );
+});
+
 test("alarm: a failing step doesn't stop a due duel's result line from posting", async (t) => {
   const tw = fakeTwitch(t);
   const r = await benchRoom(tw.env, { quick: true });
