@@ -19,8 +19,7 @@ const lines = duelLines({ kai: "Your fighter", rin: BOT, winner: WIN });
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const now = () => performance.now() / 1000; // seconds, as practice.ts expects
 
-const card = $(".fighter-card");
-const showcase = $("#showcase");
+const showcase = $("#showcase"); // the fight stage: it holds the 3D view and the practice stage
 const tryBtn = $<HTMLButtonElement>("#try-duel");
 const stage = $<HTMLDivElement>("#practice-stage");
 const backBtn = $<HTMLButtonElement>("#practice-back");
@@ -129,7 +128,7 @@ function enter() {
   const rival = pickable().find((entry) => entry.id !== state.d.avatar) ?? null;
   setRival3d(composeLook(rival)); // built before the command, so the fight does not stall on it
   showcase.hidden = false;
-  card.classList.add("practicing");
+  showcase.classList.add("practicing");
   stage.hidden = false;
   paint(now());
   input.focus();
@@ -150,8 +149,8 @@ function leave() {
   tryBtn.hidden = false;
   stage.hidden = true;
   copyBtn.hidden = true;
-  card.classList.remove("practicing");
-  showcase.hidden = !card.classList.contains("has-3d");
+  showcase.classList.remove("practicing");
+  showcase.hidden = !showcase.classList.contains("has-3d");
   rollShown = "";
   tryBtn.focus();
 }

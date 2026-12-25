@@ -8,16 +8,19 @@
   background: var(--panel);
   border-top: 1px solid var(--border-strong);
 }
-.fighter-card.practicing.has-3d .practice-stage {
+.practice-stage[hidden] {
+  display: none;
+}
+.fight-stage.practicing {
+  position: relative;
+}
+.fight-stage.practicing.has-3d .practice-stage {
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
 }
-.fighter-card.practicing:not(.has-3d) .showcase {
-  aspect-ratio: auto;
-}
-.fighter-card.practicing:not(.has-3d) .showcase > :not(.practice-stage) {
+.fight-stage.practicing:not(.has-3d) > :not(.practice-stage) {
   display: none;
 }
 .practice-stage .hp-plate {

@@ -115,7 +115,7 @@ if (CHANNEL_PICKED && !navigator.connection?.saveData && !matchMedia("(prefers-r
         return;
       }
       $("#showcase").hidden = false;
-      $(".fight-chat").classList.add("has-3d");
+      $("#showcase").classList.add("has-3d");
       render3d();
       if (rival3d) fighter3d.setRival(rival3d);
     })
