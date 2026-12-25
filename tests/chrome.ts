@@ -16,9 +16,12 @@ const CHROME =
   process.env.CHROME_PATH ||
   (process.platform === "darwin"
     ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-    : "C:/Program Files/Google/Chrome/Application/chrome.exe");
-// The GPU backend: Direct3D 11 on Windows, Metal on macOS (both give hardware WebGL2, even headless).
-const ANGLE = process.platform === "darwin" ? "metal" : "d3d11";
+    : process.platform === "linux"
+      ? "/usr/bin/chromium"
+      : "C:/Program Files/Google/Chrome/Application/chrome.exe");
+// The GPU backend: Direct3D 11 on Windows, Metal on macOS (both give hardware WebGL2, even headless); a Linux box has no
+// GPU, so SwiftShader draws WebGL2 on the CPU there.
+const ANGLE = process.platform === "darwin" ? "metal" : process.platform === "linux" ? "swiftshader" : "d3d11";
 const [left = -3400, top = -1000] = (process.env.BROWSER_POS || "").split(",").filter(Boolean).map(Number);
 
 const PROFILE = "pixfray-test-chrome-";
