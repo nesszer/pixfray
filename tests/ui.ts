@@ -3080,6 +3080,97 @@ try {
         });
       }
     });
+  // The practice duel: signed out and signed in with no record, play to the win, repeat, leave halfway and re-enter,
+  // copy both ways, and no request leaves for our API or Twitch while practice runs. Twitch is blocked, and window.open is stubbed.
+  const practiceCommand = "!fight @trainingbot";
+  const practiceWin = "You win. Practice moves no Elo.";
+  const practicePopout = "https://www.twitch.tv/popout/nesszerra/chat";
+  const practiceGuard = async (context: BrowserContext) => {
+    await context.route(/twitch\.tv|ttvnw|jtvnw/, (r) => r.abort());
+    await context.addInitScript(
+      "window.__opened = []; window.open = (...args) => { window.__opened.push(args); return null; };",
+    );
+  };
+  // Every request to our API or Twitch the page makes; cleared each time practice starts.
+  const practiceLeaks = (page: Page) => {
+    const leaks: string[] = [];
+    page.on("request", (r) => {
+      if (/twitch\.tv|ttvnw|jtvnw|\/api\//.test(r.url())) leaks.push(r.method() + " " + r.url());
+    });
+    return leaks;
+  };
+  const practiceShows = (page: Page, text: string) =>
+    page.waitForFunction((t: string) => document.body.innerText.includes(t), text, { timeout: 20000 });
+  const practiceEnter = async (page: Page, leaks: string[]) => {
+    await page.click("#try-duel");
+    await visibleIs(page, "#practice-form", true, "practice form shows");
+    await visibleIs(page, "#chat-form", false, "chat form hides");
+    await visibleIs(page, "#practice-stage", true, "practice stage shows");
+    assert.equal(await page.inputValue("#practice-input"), practiceCommand, "the command is prefilled");
+    leaks.length = 0;
+  };
+  const practiceToWin = async (page: Page, leaks: string[]) => {
+    await page.click("#practice-send");
+    await practiceShows(page, practiceWin);
+    assert.deepEqual(leaks, [], "no request leaves while the duel runs");
+  };
+  const practiceRun = async (page: Page, leaks: string[]) => {
+    await visit(page, fighterPage, "#try-duel");
+    await page.fill("#chat-line", "draft kept");
+    await practiceEnter(page, leaks);
+    await practiceToWin(page, leaks);
+    await page.click("#practice-back");
+    await visibleIs(page, "#chat-form", true, "Back shows the chat form");
+    assert.equal(await page.inputValue("#chat-line"), "draft kept", "Back restores the typed draft");
+    // leave halfway: Back is pressed while the duel runs
+    await practiceEnter(page, leaks);
+    await page.click("#practice-send");
+    await page.waitForTimeout(1500);
+    assert.ok(!(await page.innerText("body")).includes(practiceWin), "the duel is still running after 1.5 s");
+    await page.click("#practice-back");
+    await visibleIs(page, "#chat-form", true, "Back after leaving halfway shows the chat form");
+    assert.equal(await page.inputValue("#chat-line"), "draft kept", "the draft survives leaving halfway");
+    await practiceEnter(page, leaks);
+    assert.ok(!(await page.innerText("body")).includes(practiceWin), "a new practice starts without the old result");
+    await practiceToWin(page, leaks);
+    // copy: a granted clipboard, then a refused one; each opens the chat popout
+    await page.evaluate(() =>
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: { writeText: () => Promise.resolve() },
+      }),
+    );
+    await page.click("#practice-copy");
+    await practiceShows(page, "Copied !fight @.");
+    await page.evaluate(() =>
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: { writeText: () => Promise.reject(new Error("refused")) },
+      }),
+    );
+    await page.click("#practice-copy");
+    await practiceShows(page, "Couldn't copy. Type !fight @name in chat.");
+    assert.deepEqual(
+      await page.evaluate("window.__opened"),
+      [
+        [practicePopout, "_blank", "noopener"],
+        [practicePopout, "_blank", "noopener"],
+      ],
+      "copy opens the chat popout each time",
+    );
+    await page.click("#practice-back");
+    assert.deepEqual(leaks, [], "no request leaves for our API or Twitch during practice");
+  };
+  await withPage(sizes[0], async (page, context) => {
+    await practiceGuard(context);
+    await practiceRun(page, practiceLeaks(page));
+  });
+  await withPage(sizes[0], async (page, context) => {
+    await practiceGuard(context);
+    await stubViewer(page, myFighter({ registered: false }));
+    await practiceRun(page, practiceLeaks(page));
+  });
+  await allPages();
   // With reduced motion the duel's result shows at once.
   await withPage(sizes[0], async (page) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
