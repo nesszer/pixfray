@@ -50,7 +50,7 @@ bun install
 bun run dev
 ```
 
-Needs [Bun](https://bun.sh) 1.5.0+, Node 22.18+ and a `.dev.vars` file first. See
+Needs [Bun](https://bun.sh) 1.5.0+ and Node 22.18+ first. See
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 ## Docs
