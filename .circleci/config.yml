@@ -1,50 +1,752 @@
-# Format, lint, type checks, unit tests, a production build, a dependency audit and a secret scan, in one job.
-# No secrets, no deploys: deploys stay in .github/workflows/deploy.yml, which /api/dev starts.
-# The trigger and auto-cancel live in the CircleCI project (circleci.com, org Neszr, project pixfray), not here: a run
-# starts when a pull request into main opens, reopens or gets a push, and a newer push cancels the older run. To start
-# one by hand, see docs/DEVELOPMENT.md "Pull requests and review".
-# CircleCI doesn't build pull requests from forks; .github/workflows/ci.yml does. Keep the two files' steps the same.
+# Startup probe (probe/10wh-startup): one-step jobs for queue, spin-up and concurrency. Not for merge.
 version: 2.1
 
+parameters:
+  probe:
+    type: string
+    default: "idle"
+  secs:
+    type: string
+    default: "60"
+
 jobs:
-  check:
+  noop:
     docker:
-      # Node runs the .ts scripts with no flags; pinned to the version they are checked on.
+      - image: cimg/base:current
+    resource_class: small
+    steps:
+      - run:
+          name: Noop
+          command: "true"
+  medium-01:
+    docker:
+      - image: cimg/node:22.22.3@sha256:839b2f09a95b90c6f3cee344bfbb3e3fda8c26d12ede6d7f76666cacf86486dc
+    resource_class: medium
+    steps:
+      - run:
+          name: Tool check
+          command: |
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  medium-02:
+    docker:
+      - image: cimg/node:22.22.3@sha256:839b2f09a95b90c6f3cee344bfbb3e3fda8c26d12ede6d7f76666cacf86486dc
+    resource_class: medium
+    steps:
+      - run:
+          name: Tool check
+          command: |
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  medium-03:
+    docker:
+      - image: cimg/node:22.22.3@sha256:839b2f09a95b90c6f3cee344bfbb3e3fda8c26d12ede6d7f76666cacf86486dc
+    resource_class: medium
+    steps:
+      - run:
+          name: Tool check
+          command: |
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  medium-04:
+    docker:
+      - image: cimg/node:22.22.3@sha256:839b2f09a95b90c6f3cee344bfbb3e3fda8c26d12ede6d7f76666cacf86486dc
+    resource_class: medium
+    steps:
+      - run:
+          name: Tool check
+          command: |
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  medium-05:
+    docker:
+      - image: cimg/node:22.22.3@sha256:839b2f09a95b90c6f3cee344bfbb3e3fda8c26d12ede6d7f76666cacf86486dc
+    resource_class: medium
+    steps:
+      - run:
+          name: Tool check
+          command: |
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  medium-06:
+    docker:
+      - image: cimg/node:22.22.3@sha256:839b2f09a95b90c6f3cee344bfbb3e3fda8c26d12ede6d7f76666cacf86486dc
+    resource_class: medium
+    steps:
+      - run:
+          name: Tool check
+          command: |
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  medium-07:
+    docker:
+      - image: cimg/node:22.22.3@sha256:839b2f09a95b90c6f3cee344bfbb3e3fda8c26d12ede6d7f76666cacf86486dc
+    resource_class: medium
+    steps:
+      - run:
+          name: Tool check
+          command: |
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  medium-08:
+    docker:
+      - image: cimg/node:22.22.3@sha256:839b2f09a95b90c6f3cee344bfbb3e3fda8c26d12ede6d7f76666cacf86486dc
+    resource_class: medium
+    steps:
+      - run:
+          name: Tool check
+          command: |
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  medium-09:
+    docker:
+      - image: cimg/node:22.22.3@sha256:839b2f09a95b90c6f3cee344bfbb3e3fda8c26d12ede6d7f76666cacf86486dc
+    resource_class: medium
+    steps:
+      - run:
+          name: Tool check
+          command: |
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  medium-10:
+    docker:
+      - image: cimg/node:22.22.3@sha256:839b2f09a95b90c6f3cee344bfbb3e3fda8c26d12ede6d7f76666cacf86486dc
+    resource_class: medium
+    steps:
+      - run:
+          name: Tool check
+          command: |
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  large-01:
+    docker:
       - image: cimg/node:22.22.3@sha256:839b2f09a95b90c6f3cee344bfbb3e3fda8c26d12ede6d7f76666cacf86486dc
     resource_class: large
-    environment:
-      BUN_VERSION: 1.5.0
-      BUN_SHA256: a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e
-      GITLEAKS_VERSION: 8.30.1
-      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
     steps:
-      # The whole history, so a secret committed and then removed still fails the scan below.
-      - checkout:
-          method: full
-      # Both binaries are pinned by checksum and downloaded each run: any branch can write a CircleCI cache.
       - run:
-          name: Install Bun and gitleaks
+          name: Tool check
           command: |
-            mkdir -p ~/bin && cd "$(mktemp -d)"
-            curl -sSfL --retry 3 -o bun.zip "https://github.com/oven-sh/bun/releases/download/bun-v${BUN_VERSION}/bun-linux-x64.zip"
-            echo "$BUN_SHA256  bun.zip" | sha256sum -c -
-            unzip -q bun.zip
-            mv bun-linux-x64/bun ~/bin/bun
-            ln -s bun ~/bin/bunx
-            curl -sSfL --retry 3 -o gitleaks.tar.gz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
-            echo "$GITLEAKS_SHA256  gitleaks.tar.gz" | sha256sum -c -
-            tar -xzf gitleaks.tar.gz -C ~/bin gitleaks
-            echo 'export PATH="$HOME/bin:$PATH"' >> "$BASH_ENV"
-      - run: bun install --frozen-lockfile
-      - run: bun run check
-      - run: bunx cf build
-      # Fails on a high or critical advisory in any installed package.
-      - run: bun run audit
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  large-02:
+    docker:
+      - image: cimg/node:22.22.3@sha256:839b2f09a95b90c6f3cee344bfbb3e3fda8c26d12ede6d7f76666cacf86486dc
+    resource_class: large
+    steps:
       - run:
-          name: Scan the git history for secrets
-          command: gitleaks git --config .gitleaks.toml --redact --no-banner .
+          name: Tool check
+          command: |
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  large-03:
+    docker:
+      - image: cimg/node:22.22.3@sha256:839b2f09a95b90c6f3cee344bfbb3e3fda8c26d12ede6d7f76666cacf86486dc
+    resource_class: large
+    steps:
+      - run:
+          name: Tool check
+          command: |
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  large-04:
+    docker:
+      - image: cimg/node:22.22.3@sha256:839b2f09a95b90c6f3cee344bfbb3e3fda8c26d12ede6d7f76666cacf86486dc
+    resource_class: large
+    steps:
+      - run:
+          name: Tool check
+          command: |
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  large-05:
+    docker:
+      - image: cimg/node:22.22.3@sha256:839b2f09a95b90c6f3cee344bfbb3e3fda8c26d12ede6d7f76666cacf86486dc
+    resource_class: large
+    steps:
+      - run:
+          name: Tool check
+          command: |
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  large-06:
+    docker:
+      - image: cimg/node:22.22.3@sha256:839b2f09a95b90c6f3cee344bfbb3e3fda8c26d12ede6d7f76666cacf86486dc
+    resource_class: large
+    steps:
+      - run:
+          name: Tool check
+          command: |
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  large-07:
+    docker:
+      - image: cimg/node:22.22.3@sha256:839b2f09a95b90c6f3cee344bfbb3e3fda8c26d12ede6d7f76666cacf86486dc
+    resource_class: large
+    steps:
+      - run:
+          name: Tool check
+          command: |
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  large-08:
+    docker:
+      - image: cimg/node:22.22.3@sha256:839b2f09a95b90c6f3cee344bfbb3e3fda8c26d12ede6d7f76666cacf86486dc
+    resource_class: large
+    steps:
+      - run:
+          name: Tool check
+          command: |
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  large-09:
+    docker:
+      - image: cimg/node:22.22.3@sha256:839b2f09a95b90c6f3cee344bfbb3e3fda8c26d12ede6d7f76666cacf86486dc
+    resource_class: large
+    steps:
+      - run:
+          name: Tool check
+          command: |
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  large-10:
+    docker:
+      - image: cimg/node:22.22.3@sha256:839b2f09a95b90c6f3cee344bfbb3e3fda8c26d12ede6d7f76666cacf86486dc
+    resource_class: large
+    steps:
+      - run:
+          name: Tool check
+          command: |
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  large-gen2-01:
+    docker:
+      - image: cimg/node:22.22.3@sha256:839b2f09a95b90c6f3cee344bfbb3e3fda8c26d12ede6d7f76666cacf86486dc
+    resource_class: large.gen2
+    steps:
+      - run:
+          name: Tool check
+          command: |
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  large-gen2-02:
+    docker:
+      - image: cimg/node:22.22.3@sha256:839b2f09a95b90c6f3cee344bfbb3e3fda8c26d12ede6d7f76666cacf86486dc
+    resource_class: large.gen2
+    steps:
+      - run:
+          name: Tool check
+          command: |
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  large-gen2-03:
+    docker:
+      - image: cimg/node:22.22.3@sha256:839b2f09a95b90c6f3cee344bfbb3e3fda8c26d12ede6d7f76666cacf86486dc
+    resource_class: large.gen2
+    steps:
+      - run:
+          name: Tool check
+          command: |
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  large-gen2-04:
+    docker:
+      - image: cimg/node:22.22.3@sha256:839b2f09a95b90c6f3cee344bfbb3e3fda8c26d12ede6d7f76666cacf86486dc
+    resource_class: large.gen2
+    steps:
+      - run:
+          name: Tool check
+          command: |
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  large-gen2-05:
+    docker:
+      - image: cimg/node:22.22.3@sha256:839b2f09a95b90c6f3cee344bfbb3e3fda8c26d12ede6d7f76666cacf86486dc
+    resource_class: large.gen2
+    steps:
+      - run:
+          name: Tool check
+          command: |
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  large-gen2-06:
+    docker:
+      - image: cimg/node:22.22.3@sha256:839b2f09a95b90c6f3cee344bfbb3e3fda8c26d12ede6d7f76666cacf86486dc
+    resource_class: large.gen2
+    steps:
+      - run:
+          name: Tool check
+          command: |
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  large-gen2-07:
+    docker:
+      - image: cimg/node:22.22.3@sha256:839b2f09a95b90c6f3cee344bfbb3e3fda8c26d12ede6d7f76666cacf86486dc
+    resource_class: large.gen2
+    steps:
+      - run:
+          name: Tool check
+          command: |
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  large-gen2-08:
+    docker:
+      - image: cimg/node:22.22.3@sha256:839b2f09a95b90c6f3cee344bfbb3e3fda8c26d12ede6d7f76666cacf86486dc
+    resource_class: large.gen2
+    steps:
+      - run:
+          name: Tool check
+          command: |
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  large-gen2-09:
+    docker:
+      - image: cimg/node:22.22.3@sha256:839b2f09a95b90c6f3cee344bfbb3e3fda8c26d12ede6d7f76666cacf86486dc
+    resource_class: large.gen2
+    steps:
+      - run:
+          name: Tool check
+          command: |
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  large-gen2-10:
+    docker:
+      - image: cimg/node:22.22.3@sha256:839b2f09a95b90c6f3cee344bfbb3e3fda8c26d12ede6d7f76666cacf86486dc
+    resource_class: large.gen2
+    steps:
+      - run:
+          name: Tool check
+          command: |
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  arm-large-01:
+    docker:
+      - image: cimg/node:22.22.3@sha256:839b2f09a95b90c6f3cee344bfbb3e3fda8c26d12ede6d7f76666cacf86486dc
+    resource_class: arm.large
+    steps:
+      - run:
+          name: Tool check
+          command: |
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  arm-large-02:
+    docker:
+      - image: cimg/node:22.22.3@sha256:839b2f09a95b90c6f3cee344bfbb3e3fda8c26d12ede6d7f76666cacf86486dc
+    resource_class: arm.large
+    steps:
+      - run:
+          name: Tool check
+          command: |
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  arm-large-03:
+    docker:
+      - image: cimg/node:22.22.3@sha256:839b2f09a95b90c6f3cee344bfbb3e3fda8c26d12ede6d7f76666cacf86486dc
+    resource_class: arm.large
+    steps:
+      - run:
+          name: Tool check
+          command: |
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  arm-large-04:
+    docker:
+      - image: cimg/node:22.22.3@sha256:839b2f09a95b90c6f3cee344bfbb3e3fda8c26d12ede6d7f76666cacf86486dc
+    resource_class: arm.large
+    steps:
+      - run:
+          name: Tool check
+          command: |
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  arm-large-05:
+    docker:
+      - image: cimg/node:22.22.3@sha256:839b2f09a95b90c6f3cee344bfbb3e3fda8c26d12ede6d7f76666cacf86486dc
+    resource_class: arm.large
+    steps:
+      - run:
+          name: Tool check
+          command: |
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  arm-large-06:
+    docker:
+      - image: cimg/node:22.22.3@sha256:839b2f09a95b90c6f3cee344bfbb3e3fda8c26d12ede6d7f76666cacf86486dc
+    resource_class: arm.large
+    steps:
+      - run:
+          name: Tool check
+          command: |
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  arm-large-07:
+    docker:
+      - image: cimg/node:22.22.3@sha256:839b2f09a95b90c6f3cee344bfbb3e3fda8c26d12ede6d7f76666cacf86486dc
+    resource_class: arm.large
+    steps:
+      - run:
+          name: Tool check
+          command: |
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  arm-large-08:
+    docker:
+      - image: cimg/node:22.22.3@sha256:839b2f09a95b90c6f3cee344bfbb3e3fda8c26d12ede6d7f76666cacf86486dc
+    resource_class: arm.large
+    steps:
+      - run:
+          name: Tool check
+          command: |
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  arm-large-09:
+    docker:
+      - image: cimg/node:22.22.3@sha256:839b2f09a95b90c6f3cee344bfbb3e3fda8c26d12ede6d7f76666cacf86486dc
+    resource_class: arm.large
+    steps:
+      - run:
+          name: Tool check
+          command: |
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  arm-large-10:
+    docker:
+      - image: cimg/node:22.22.3@sha256:839b2f09a95b90c6f3cee344bfbb3e3fda8c26d12ede6d7f76666cacf86486dc
+    resource_class: arm.large
+    steps:
+      - run:
+          name: Tool check
+          command: |
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  slim-large-01:
+    docker:
+      - image: node:22.22.3-bookworm-slim
+    resource_class: large
+    steps:
+      - run:
+          name: Tool check
+          command: |
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  slim-large-02:
+    docker:
+      - image: node:22.22.3-bookworm-slim
+    resource_class: large
+    steps:
+      - run:
+          name: Tool check
+          command: |
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  slim-large-03:
+    docker:
+      - image: node:22.22.3-bookworm-slim
+    resource_class: large
+    steps:
+      - run:
+          name: Tool check
+          command: |
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  slim-large-04:
+    docker:
+      - image: node:22.22.3-bookworm-slim
+    resource_class: large
+    steps:
+      - run:
+          name: Tool check
+          command: |
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  slim-large-05:
+    docker:
+      - image: node:22.22.3-bookworm-slim
+    resource_class: large
+    steps:
+      - run:
+          name: Tool check
+          command: |
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  slim-large-06:
+    docker:
+      - image: node:22.22.3-bookworm-slim
+    resource_class: large
+    steps:
+      - run:
+          name: Tool check
+          command: |
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  slim-large-07:
+    docker:
+      - image: node:22.22.3-bookworm-slim
+    resource_class: large
+    steps:
+      - run:
+          name: Tool check
+          command: |
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  slim-large-08:
+    docker:
+      - image: node:22.22.3-bookworm-slim
+    resource_class: large
+    steps:
+      - run:
+          name: Tool check
+          command: |
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  slim-large-09:
+    docker:
+      - image: node:22.22.3-bookworm-slim
+    resource_class: large
+    steps:
+      - run:
+          name: Tool check
+          command: |
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  slim-large-10:
+    docker:
+      - image: node:22.22.3-bookworm-slim
+    resource_class: large
+    steps:
+      - run:
+          name: Tool check
+          command: |
+            for t in git curl unzip; do command -v "$t" || echo "MISSING $t"; done
+            ls -l /etc/ssl/certs/ca-certificates.crt || echo "MISSING CA bundle"
+            uname -m; nproc
+  s1:
+    docker:
+      - image: cimg/node:22.22.3@sha256:839b2f09a95b90c6f3cee344bfbb3e3fda8c26d12ede6d7f76666cacf86486dc
+    resource_class: large
+    steps:
+      - run:
+          name: Hold the slot
+          command: sleep << pipeline.parameters.secs >>
+  s2:
+    docker:
+      - image: cimg/node:22.22.3@sha256:839b2f09a95b90c6f3cee344bfbb3e3fda8c26d12ede6d7f76666cacf86486dc
+    resource_class: large
+    steps:
+      - run:
+          name: Hold the slot
+          command: sleep << pipeline.parameters.secs >>
+  s3:
+    docker:
+      - image: cimg/node:22.22.3@sha256:839b2f09a95b90c6f3cee344bfbb3e3fda8c26d12ede6d7f76666cacf86486dc
+    resource_class: large
+    steps:
+      - run:
+          name: Hold the slot
+          command: sleep << pipeline.parameters.secs >>
 
 workflows:
-  ci:
+  idle:
+    when:
+      equal: [ idle, << pipeline.parameters.probe >> ]
     jobs:
-      - check
+      - noop
+  q1:
+    when:
+      equal: [ q1, << pipeline.parameters.probe >> ]
+    jobs:
+      - medium-01
+      - medium-02:
+          requires:
+            - medium-01
+      - medium-03:
+          requires:
+            - medium-02
+      - medium-04:
+          requires:
+            - medium-03
+      - medium-05:
+          requires:
+            - medium-04
+      - medium-06:
+          requires:
+            - medium-05
+      - medium-07:
+          requires:
+            - medium-06
+      - medium-08:
+          requires:
+            - medium-07
+      - medium-09:
+          requires:
+            - medium-08
+      - medium-10:
+          requires:
+            - medium-09
+      - large-01
+      - large-02:
+          requires:
+            - large-01
+      - large-03:
+          requires:
+            - large-02
+      - large-04:
+          requires:
+            - large-03
+      - large-05:
+          requires:
+            - large-04
+      - large-06:
+          requires:
+            - large-05
+      - large-07:
+          requires:
+            - large-06
+      - large-08:
+          requires:
+            - large-07
+      - large-09:
+          requires:
+            - large-08
+      - large-10:
+          requires:
+            - large-09
+      - large-gen2-01
+      - large-gen2-02:
+          requires:
+            - large-gen2-01
+      - large-gen2-03:
+          requires:
+            - large-gen2-02
+      - large-gen2-04:
+          requires:
+            - large-gen2-03
+      - large-gen2-05:
+          requires:
+            - large-gen2-04
+      - large-gen2-06:
+          requires:
+            - large-gen2-05
+      - large-gen2-07:
+          requires:
+            - large-gen2-06
+      - large-gen2-08:
+          requires:
+            - large-gen2-07
+      - large-gen2-09:
+          requires:
+            - large-gen2-08
+      - large-gen2-10:
+          requires:
+            - large-gen2-09
+      - arm-large-01
+      - arm-large-02:
+          requires:
+            - arm-large-01
+      - arm-large-03:
+          requires:
+            - arm-large-02
+      - arm-large-04:
+          requires:
+            - arm-large-03
+      - arm-large-05:
+          requires:
+            - arm-large-04
+      - arm-large-06:
+          requires:
+            - arm-large-05
+      - arm-large-07:
+          requires:
+            - arm-large-06
+      - arm-large-08:
+          requires:
+            - arm-large-07
+      - arm-large-09:
+          requires:
+            - arm-large-08
+      - arm-large-10:
+          requires:
+            - arm-large-09
+      - slim-large-01
+      - slim-large-02:
+          requires:
+            - slim-large-01
+      - slim-large-03:
+          requires:
+            - slim-large-02
+      - slim-large-04:
+          requires:
+            - slim-large-03
+      - slim-large-05:
+          requires:
+            - slim-large-04
+      - slim-large-06:
+          requires:
+            - slim-large-05
+      - slim-large-07:
+          requires:
+            - slim-large-06
+      - slim-large-08:
+          requires:
+            - slim-large-07
+      - slim-large-09:
+          requires:
+            - slim-large-08
+      - slim-large-10:
+          requires:
+            - slim-large-09
+  q2:
+    when:
+      equal: [ q2, << pipeline.parameters.probe >> ]
+    jobs:
+      - s1
+      - s2
+      - s3
