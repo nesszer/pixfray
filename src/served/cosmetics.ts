@@ -2,7 +2,7 @@
 // The lists, prices and ownership live in server/cosmetics.ts; the ids here must match (tests/cosmetics.test.ts).
 import { headFor } from "./hats.ts";
 import type { Head } from "./hats.ts";
-import { dot, filtered, frameKey, perSource } from "./pixels.ts";
+import { dot } from "./pixels.ts";
 import type { Frame } from "./pixels.ts";
 type Ctx = CanvasRenderingContext2D;
 
@@ -59,16 +59,6 @@ export const recolorFilter = (id: string, now = Date.now()) =>
   id === "rainbow"
     ? `${RECOLORS.rainbow} hue-rotate(${(Math.floor(now / RAINBOW_STEP_MS) % RAINBOW_STEPS) * (360 / RAINBOW_STEPS)}deg)`
     : RECOLORS[id] || "";
-// One sprite frame with a recolor (and the overlay's hit flash, if any) baked in, cached (pixels.ts filtered says why).
-const recolored = perSource<HTMLCanvasElement | OffscreenCanvas | null>();
-export function recoloredFrame(image: CanvasImageSource, frame: Frame, id: string, extra = "") {
-  const filter = [recolorFilter(id), extra].filter(Boolean).join(" ");
-  if (!filter) return null;
-  const px = (n: number) => Math.max(1, Math.round(n));
-  return recolored(image, `${filter}|${frameKey(frame)}`, () =>
-    filtered(image, frame, filter, px(frame.w), px(frame.h)),
-  );
-}
 
 // ---------- accessories ----------
 // Drawn in the sprite's own box, facing right; callers mirror for left. The cape and wings are behind the body (layer
