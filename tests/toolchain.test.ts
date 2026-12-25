@@ -16,6 +16,7 @@ const RETIRED_PACKAGE = /^(?:oxfmt|oxlint|oxlint-tsgolint|prettier|eslint|eslint
 const RETIRED_COMMAND = /(?:^|[\s;&|("'`/])(oxfmt|oxlint|prettier|eslint|tsc)(?=$|[\s;&|)"'`@<>])/m;
 const BUN_TOOL = /\bbunx?\s+(?:--\S+\s+)*(fmt|lint|check)(?=$|[\s)"'`<>])/;
 const OTHER_CONFIG = /^(?:\.prettierrc|\.eslintrc|eslint\.config\.|prettier\.config\.)/;
+const CIRCLECI = ".circleci/config.yml";
 const CONFIGS = [".oxlintrc.json", ".oxfmtrc.json"];
 // Comments do not count: a # at the start of a line or after a space, outside quotes, runs to the end of the line.
 const COMMENT = /^((?:[^"'#\n]|"(?:\\.|[^"\\\n])*"|'[^'\n]*'|(?<!^)(?<![ \t])#)*)(?<=^|[ \t])#.*$/gm;
@@ -56,6 +57,9 @@ function problems({ root, files }: Repo): string[] {
     }
   }
   if (setups === 0) found.push(".github/workflows: no setup-bun step found");
+  const circleBun = /^\s*BUN_VERSION:\s*["']?([^"'\s#]+)/m.exec(files[CIRCLECI] ?? "")?.[1];
+  if (!circleBun || circleBun !== pinned)
+    found.push(`${CIRCLECI}: BUN_VERSION must equal packageManager, got ${circleBun ?? "none"}`);
 
   for (const [where, text] of commands) {
     const retired = RETIRED_COMMAND.exec(text)?.[1];
@@ -78,6 +82,7 @@ const base = new NodeURL("../", import.meta.url);
 const list = (dir: string) => readdirSync(new NodeURL(dir, base));
 const paths = [
   "package.json",
+  CIRCLECI,
   ...list(".githooks/").map((name) => ".githooks/" + name),
   ...list(".github/workflows/").map((name) => ".github/workflows/" + name),
 ];
@@ -116,6 +121,8 @@ test("each way back to the old tools is named", () => {
       /pre-push: runs the retired command prettier/,
     ],
     [swap(ci, "bun-version: 1.5.0", ""), /setup-bun needs bun-version equal to packageManager, got none/],
+    [swap(CIRCLECI, "BUN_VERSION: 1.5.0", "BUN_VERSION: 1.5.1"), /BUN_VERSION must equal packageManager, got 1\.5\.1/],
+    [swap(CIRCLECI, "BUN_VERSION: 1.5.0", ""), /BUN_VERSION must equal packageManager, got none/],
     [swap("package.json", "bun@1.5.0", "bun@^1.5.0"), /packageManager must be/],
     [swap("package.json", "--threads=4", "--threads=8"), /needs --threads=1 to 4/],
     [swap("package.json", "--threads=4 ", ""), /needs --threads=1 to 4/],
@@ -136,7 +143,10 @@ test("comments and a newer pinned Bun are accepted", () => {
   const newer = Object.fromEntries(
     Object.entries(repo.files).map(([file, text]) => [
       file,
-      text.replaceAll("bun@1.5.0", "bun@1.6.0").replaceAll("bun-version: 1.5.0", "bun-version: 1.6.0"),
+      text
+        .replaceAll("bun@1.5.0", "bun@1.6.0")
+        .replaceAll("bun-version: 1.5.0", "bun-version: 1.6.0")
+        .replaceAll("BUN_VERSION: 1.5.0", "BUN_VERSION: 1.6.0"),
     ]),
   );
   assert.deepEqual(problems({ ...repo, files: newer }), []);

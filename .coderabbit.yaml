@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
 # Unused: the nesszer org's CodeRabbit subscription is cancelled, and a fresh reviewer agent reviews PRs instead
 # (docs/DEVELOPMENT.md "Pull requests and review"). Kept in case CodeRabbit comes back. The repo rules it reviews against
-# are AGENTS.md and DESIGN.md; CI (.github/workflows/ci.yml) already runs format, lint, types, tests and gitleaks,
+# are AGENTS.md and DESIGN.md; CI (.circleci/config.yml) already runs format, lint, types, tests and gitleaks,
 # so the review is for what those can't see.
 language: en-US
 tone_instructions: "Plain and short. Lead with the bug or risk and the line it is on; skip praise and restating the diff."
