@@ -174,6 +174,7 @@ function fightAgain() {
   againBtn.hidden = true;
   input.value = PRACTICE_COMMAND;
   duel3d(null);
+  log.replaceChildren();
   panel.add({ who: BOT, text: "Challenge me.", tone: "bot" });
   paint(now());
   input.focus();
