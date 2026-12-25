@@ -802,7 +802,9 @@ try {
       await page.waitForTimeout(1500);
       assert.equal(sheets.length - sheetsBeforeHover, 1, "hovering one tile requests one sheet");
       const frames = new Set<string>();
-      for (let i = 0; i < 6; i++) {
+      // 3D thumbnails can hold the page past the 10 s rest, so each look moves the pointer to keep the tile walking.
+      for (let i = 0; i < 40 && frames.size < 2; i++) {
+        await hoverTile.hover({ position: { x: 20 + (i % 2), y: 20 } });
         // the locator is the tile's sprite canvas
         frames.add(await hoverTile.locator("canvas.sprite").evaluate((c) => (c as HTMLCanvasElement).toDataURL()));
         await page.waitForTimeout(250);
