@@ -457,7 +457,7 @@ describe("faster box", { concurrency: true }, () => {
       const fx = testBoxFixture(t);
       const r = await testBox(fx);
       assert.equal(r.status, 0, r.stdout + r.stderr);
-      assert.match(r.stdout, /node tests\/ui\.ts still has to run on this machine/);
+      assert.match(r.stdout, /not covered: ui\. Run it with bun run test:ui:box/);
       const calls = readLines<Call>(fx.log);
       const named: string[] = [];
       for (const call of calls) {

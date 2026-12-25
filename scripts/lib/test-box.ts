@@ -8,7 +8,7 @@ export type Row = { name: string; status: Verdict; seconds: number };
 
 // The test jobs, one box each, in this order. Each is the names scripts/test-all.ts runs in that job. e2e-local is the
 // slowest, so the others are grouped to end before it. Only the job whose tests read the build output builds (the
-// others set noBuild in scripts/test-all.ts). tests/ui.ts is not here: it did not finish within 280 s on a box.
+// others set noBuild in scripts/test-all.ts). tests/ui.ts is not here: scripts/ui-box.ts splits it over its own boxes.
 const TEST_JOBS = [
   "e2e-local",
   "dev-ui arena-browser",
@@ -52,8 +52,6 @@ export function jobVerdict(output: string, status: number | null): Verdict {
 // The summary lines and the exit code: 0 only when every job is PASS.
 export function summary(rows: Row[]): { text: string; code: number } {
   const lines = ["=== summary", ...rows.map((r) => r.status.padEnd(7) + r.name.padEnd(62) + r.seconds + " s")];
-  lines.push(
-    "not covered: ui. node tests/ui.ts still has to run on this machine: node scripts/test-all.ts ui builds, starts the server and runs it.",
-  );
+  lines.push("not covered: ui. Run it with bun run test:ui:box.");
   return { text: lines.join("\n"), code: rows.every((r) => r.status === "PASS") ? 0 : 1 };
 }
