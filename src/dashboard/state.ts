@@ -15,7 +15,7 @@ import type { Fighter3D, Look } from "../fighter3d.ts";
 import type { voxThumb as voxThumbFn } from "../voxthumb.ts";
 import type { Stats } from "../../server/upgrades.ts";
 import type { CosmeticKind } from "../../server/cosmetics.ts";
-import type { Build, LeaderRow, Owned, Profile, Session, Shop, ShopPet, StateConfig as Config } from "../parse.ts";
+import type { Build, Owned, Profile, Session, Shop, ShopPet, StateConfig as Config } from "../parse.ts";
 
 // The shapes this page reads from the API (docs/CONTRACTS.md section 2), with only the fields it uses.
 /** A catalog character (ui.ts's sprite entry) plus the words and owner the picker shows. */
@@ -73,7 +73,6 @@ export const state: {
   session: Session | null;
   catalog: CatalogEntry[];
   profile: Profile | null;
-  leaderboard: LeaderRow[];
   config: Config | null;
   shop: Shop | null;
   owned: Owned;
@@ -89,7 +88,6 @@ export const state: {
   session: null,
   catalog: [],
   profile: null,
-  leaderboard: [],
   config: null,
   shop: null,
   owned: emptyOwned(),
@@ -253,7 +251,7 @@ export const copy = (d: Loadout) => ({ ...d, stats: { ...d.stats } });
 export const same = (a: Loadout | null, b: Loadout | null) =>
   Boolean(a && b) &&
   (["avatar", "color", "hat", "pet", ...LOOK_FIELDS] satisfies (keyof Loadout)[]).every((f) => a![f] === b![f]) && // a!, b!: Boolean(a && b) above
-  STATS.every((k) => (a!.stats?.[k] || 0) === (b!.stats?.[k] || 0)); // a!, b!: Boolean(a && b) above
+  STATS.every((k) => a!.stats[k] === b!.stats[k]); // a!, b!: Boolean(a && b) above
 export const current = () => ({ ...copy(state.d), build: state.slot });
 export const activeBuild = () => state.profile?.build || 0;
 export const savedSlot = () => (state.builds[state.slot] ? loadoutOf(state.builds[state.slot]) : null);
@@ -280,11 +278,11 @@ export function boostText(b: Partial<Stats> | undefined) {
 // A pet's boost for this fighter: an owned legendary gives +1 to each stat it rolled, other pets their catalog boost.
 export function petBoost(pet: ShopPet | null): Partial<Stats> | undefined {
   if (pet?.tier !== "legendary") return pet?.boost;
-  const roll = state.owned.rolls?.[pet.id] || [];
+  const roll = state.owned.rolls[pet.id] || [];
   return Object.fromEntries(STATS.filter((k) => roll.includes(k)).map((k) => [k, 1]));
 }
 export const petTag = (pet: ShopPet) => {
-  const unrolled = pet.tier === "legendary" && !state.owned.rolls?.[pet.id]?.length;
+  const unrolled = pet.tier === "legendary" && !state.owned.rolls[pet.id]?.length;
   const tier = pet.tier.charAt(0).toUpperCase() + pet.tier.slice(1);
   return tier + ", " + (unrolled ? "+1 to 4 random stats" : boostText(petBoost(pet)));
 };
@@ -297,7 +295,7 @@ export function owns(kind: ItemKind, id: string) {
   if (!id) return true;
   if (kind === "hat") return rules().hats.some((x) => x.id === id && x.unlocked) || state.owned.hats.includes(id);
   if (kind === "pet") return state.owned.pets.includes(id);
-  return (state.owned[kind] || []).includes(id);
+  return state.owned[kind].includes(id);
 }
 export const itemLabel = (kind: ItemKind, id: string) =>
   kind === "hat"

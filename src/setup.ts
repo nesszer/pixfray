@@ -1,11 +1,11 @@
 // OBS Browser Source link for this channel (mod controls, Stream setup tab).
-// Duel announcements and the on-screen limit are channel settings (src/admin.ts), not part of the link, so they change without touching OBS.
+// Duel announcements and the on-screen limit are channel settings (src/admin/arena.ts), not part of the link, so they change without touching OBS.
 import { overlayLinks } from "./obs-link.ts";
 import { $, CHANNEL } from "./ui.ts";
 const size = $<HTMLInputElement>("#size");
 const tile = $<HTMLAnchorElement>("#obs-tile");
 function update() {
-  const name = tile.querySelector("strong")?.textContent || "Overlay"; // the source is named as the tile
+  const name = $("#obs-tile strong").textContent; // the source is named as the tile
   const links = overlayLinks(location.origin, CHANNEL, size.value, name);
   $<HTMLInputElement>("#obs-url").value = links.overlay;
   $<HTMLAnchorElement>("#preview-link").href = links.preview;

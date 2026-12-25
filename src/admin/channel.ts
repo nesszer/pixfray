@@ -144,9 +144,8 @@ export function renderPoints() {
     p = a.points;
   $("#points").hidden = !p;
   if (!p) return;
-  const rewards = Array.isArray(p.rewards) ? p.rewards : [],
-    redemptions = Array.isArray(p.redemptions) ? p.redemptions : [],
-    max = p.limits?.maxRewards || 5,
+  const { rewards, redemptions } = p,
+    max = p.limits.maxRewards,
     owner = mayBroadcast(),
     ready = !!a.pointsReady;
   // only the broadcaster's own Twitch account can grant the permission, so the site owner elsewhere gets the note instead
@@ -240,7 +239,7 @@ async function deleteReward(rewardId: string, title: string, b: HTMLButtonElemen
 }
 
 // ---------- turning PixFray off (signed-up channels; the broadcaster or the owner, and only the owner undoes the owner's off) ----------
-// undefined is simply not in the list, as before
+// undefined is simply not in the list
 const mayPower = () => mayBroadcast() && ["on", "paused"].includes(S.admin?.channelState as string);
 const powerToggle = $<HTMLButtonElement>("#power-toggle"),
   powerStatus = $("#power-status");

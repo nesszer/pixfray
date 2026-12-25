@@ -62,10 +62,10 @@ const retry = (text: string) =>
   ]);
 
 // Why the access check said no (server/auth.ts access), in words for the person at the gate.
-const GATE_REASONS: Record<string, (() => string) | undefined> = {
-  "Sign in with Twitch": () => "You're not signed in.",
-  "Current Twitch moderator role required": () => "Your Twitch account isn't a moderator of " + CHANNEL + ".",
-  "Broadcaster must connect moderator authorization": () =>
+const GATE_REASONS: Record<string, string | undefined> = {
+  "Sign in with Twitch": "You're not signed in.",
+  "Current Twitch moderator role required": "Your Twitch account isn't a moderator of " + CHANNEL + ".",
+  "Broadcaster must connect moderator authorization":
     CHANNEL +
     " hasn't connected mod access yet, so moderators can't sign in until they do it on their Stream setup page.",
 };
@@ -142,8 +142,8 @@ async function init() {
   if (!S.access?.canManage) {
     const why = !access.ok
       ? "Twitch couldn't confirm moderators right now. Try again in a minute."
-      : // a missing reason looks up "undefined", which isn't a key, as before
-        GATE_REASONS[S.access?.reason as string]?.() || "";
+      : // a missing reason looks up "undefined", which isn't a key
+        GATE_REASONS[S.access?.reason as string] || "";
     const only =
       CHANNEL === site.defaultChannel
         ? "Only " + site.owner.login + " and current channel moderators can use mod controls"

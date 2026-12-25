@@ -29,7 +29,7 @@ export function renderChat() {
     verifying = false;
     setStatus($("#chat-status"), "Chat connected. Duels are live.", "ok");
   }
-  // a missing status looks up "undefined", which isn't a key, as before
+  // a missing status looks up "undefined", which isn't a key
   const parts = ["Status: " + (CHAT_STATUS[c.status as string] || c.status || "not connected") + "."];
   if (c.lastNotificationAt) parts.push("Last chat message " + timeAgo(c.lastNotificationAt) + ".");
   if (c.lastRevocationReason)
@@ -76,7 +76,7 @@ function renderBotHealth(b: BotStatus | null | undefined) {
   box.textContent = parts.join(" ");
   box.className = "small" + (failing ? " callout warning" : "");
 }
-export async function chatAct(action: string, b: HTMLButtonElement, takeover = false, status = $("#chat-status")) {
+async function chatAct(action: string, b: HTMLButtonElement, takeover = false, status = $("#chat-status")) {
   if (
     action === "disconnectChat" &&
     !confirm("Disconnect Twitch chat? Duels pause and open duels are cancelled without scoring.")
@@ -136,7 +136,7 @@ let botJoined = false;
 let refreshedAt = 0;
 let refreshing = false;
 const overlayDone = () => (admin().overlays || 0) > 0 || (admin().firstOverlayAt || 0) > 0;
-const botOff = () => admin().config?.botEnabled === false;
+const botOff = () => admin().config.botEnabled === false;
 // The bot heard a command and Twitch took one of its answers: viewers can play. Not while the bot is off: its answer to
 // !fray off counts as one too.
 const frayDone = () => !botOff() && Boolean(admin().botStatus?.heardAt && admin().botStatus?.sentAt);

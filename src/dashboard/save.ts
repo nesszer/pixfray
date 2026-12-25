@@ -303,8 +303,7 @@ export function showOff(off: string) {
 export function tuckSaveBar() {
   const root = document.documentElement,
     quiet = !status.textContent && !dirty(),
-    foot = $<HTMLElement | null>(".site-foot"),
-    atFoot = !!foot && foot.getBoundingClientRect().top < innerHeight;
+    atFoot = $(".site-foot").getBoundingClientRect().top < innerHeight;
   root.classList.toggle(
     "bar-away",
     (quiet && (root.dataset.tab === "ranks" || root.dataset.tab === "rules")) || atFoot,

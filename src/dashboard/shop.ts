@@ -332,7 +332,7 @@ export function renderItems(kind: KindKey) {
   if (kind === "title")
     box.querySelectorAll(".char-option label > span:first-of-type").forEach((s) => s.classList.add("title-text"));
   checkPicked(box, state.d[k.field]);
-  const have = state.owned[kind]?.length || 0;
+  const have = state.owned[kind].length;
   $("#note-" + kind).textContent = list[0]?.price
     ? `(${money(list[0].price)} each${canShop() ? `, you own ${have}` : ""})`
     : "";
@@ -362,7 +362,7 @@ export function renderPets() {
   // An owned legendary keeps its free reroll button until it's used.
   const withReroll = (pet: ShopPet) => {
     const el = option(pet);
-    if (pet.tier === "legendary" && canShop() && owns("pet", pet.id) && !state.owned.rerolled?.includes(pet.id))
+    if (pet.tier === "legendary" && canShop() && owns("pet", pet.id) && !state.owned.rerolled.includes(pet.id))
       el.append(
         h(
           "button",

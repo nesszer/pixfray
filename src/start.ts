@@ -200,12 +200,11 @@ function startCheck() {
 function botCheck(sitekey: string) {
   let token = "";
   const box = h("div", { class: "signup-check" }),
-    hint = h("p", { class: "hint", hidden: true }),
-    links = () => [...document.querySelectorAll<HTMLAnchorElement>('a[href^="/auth/login?"]')];
+    hint = h("p", { class: "hint", hidden: true });
   $("#signup-actions").before(box, hint);
   const update = (next: string) => {
     token = next;
-    for (const a of links()) {
+    for (const a of document.querySelectorAll<HTMLAnchorElement>('a[href^="/auth/login?"]')) {
       const url = new URL(a.href);
       if (token) url.searchParams.set("turnstile", token);
       else url.searchParams.delete("turnstile");
@@ -266,7 +265,7 @@ function storyAt() {
       const r = li.getBoundingClientRect();
       return r.top + r.height / 2;
     });
-  // c[...]!: in range, since storyAt runs only with the 4 steps (the scrub call below), n is the last index and i < n
+  // c[...]!: in range: start/index.html has the 4 steps, n is the last index and i < n
   const n = c.length - 1,
     gap = (c[n]! - c[0]!) / n;
   let s = mid < c[0]! ? (mid - c[0]!) / gap : mid >= c[n]! ? n + (mid - c[n]!) / gap : 0; // c[...]!: as above
@@ -300,11 +299,9 @@ function storyAt() {
   return Math.max(0, Math.min(19, frame)) / 19;
 }
 skyBackdrop();
-if (steps.length === 4) {
-  document.documentElement.classList.add("has-story");
-  scrub($<HTMLCanvasElement>("#story-scene"), {
-    frames: Array.from({ length: 20 }, (_, i) => "/assets/scene/seq/start-" + String(i).padStart(2, "0") + ".webp"),
-    progress: storyAt,
-    keys: KEYS,
-  });
-}
+document.documentElement.classList.add("has-story");
+scrub($<HTMLCanvasElement>("#story-scene"), {
+  frames: Array.from({ length: 20 }, (_, i) => "/assets/scene/seq/start-" + String(i).padStart(2, "0") + ".webp"),
+  progress: storyAt,
+  keys: KEYS,
+});
