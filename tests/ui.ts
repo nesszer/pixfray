@@ -775,6 +775,24 @@ try {
       await shot(page, "viewer-picker-full-" + s.name, ".landing-inner");
     });
 
+  // 1e. The picker starts with 12 tiles, so a signed-out visit fetches only their sheets, not all 194 (the voxel
+  // tiles draw after a 1.2 s idle, so the wait lets any hidden tile's fetch land before the count).
+  for (const s of sizes)
+    await withPage(s, async (page) => {
+      const sheets: string[] = [];
+      page.on("request", (r) => {
+        if (/\/assets\/[^/?]+\.png(\?|$)/.test(r.url())) sheets.push(r.url());
+      });
+      await page.goto(base + "/?channel=nesszerra");
+      await page.waitForSelector("#characters input[name=character]");
+      await page.waitForTimeout(2000);
+      await countIs(page, "#characters .char-option:visible", 12, "collapsed picker shows 12 tiles");
+      assert.ok(
+        sheets.length < 40,
+        "collapsed picker fetched " + sheets.length + " character sheets, want fewer than 40",
+      );
+    });
+
   // 2. Signed out with Twitch configured (stubbed session): sign-in buttons show.
   await withPage(sizes[0], async (page) => {
     await stubSession(page, null);
