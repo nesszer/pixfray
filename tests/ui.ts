@@ -3022,6 +3022,30 @@ try {
       await noOverflow(page, `home ${size.name} after the duel`);
       await shot(page, "home-duel-end-" + size.name);
     });
+  // On phones no header link touches the wordmark or another link, on every page, down to 320px.
+  for (const path of ["/", "/play/", "/start/", "/privacy/", "/changelog/", "/admin/", "/admin/dev/", "/404.html"])
+    await withPage({ width: 390, height: 844 }, async (page) => {
+      await page.goto(base + path);
+      for (const width of [320, 360, 390, 430, 480]) {
+        await page.setViewportSize({ width, height: 844 });
+        const links = await page.locator(".topbar .brand, .topbar nav a").evaluateAll((all) =>
+          all
+            .map((a) => {
+              const range = document.createRange();
+              range.selectNodeContents(a);
+              const { left, right } = range.getBoundingClientRect();
+              return { name: a.textContent, left, right };
+            })
+            .filter((a) => a.right > a.left)
+            .sort((a, b) => a.left - b.left),
+        );
+        assert.ok(links.length >= 2, `${path} ${width}: the header shows its wordmark and links`);
+        links.forEach((a, i) => {
+          const end = links[i + 1]?.left ?? width;
+          assert.ok(a.right + 8 <= end, `${path} ${width}: "${a.name}" ends at ${a.right}, the next starts at ${end}`);
+        });
+      }
+    });
   // With reduced motion the duel's result shows at once.
   await withPage(sizes[0], async (page) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
