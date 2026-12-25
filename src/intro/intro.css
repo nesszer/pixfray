@@ -425,6 +425,7 @@
   }
   .plate {
     max-width: calc(100% - 92px);
+    font-size: 16px;
   }
   #hp-kai {
     left: 12px;
@@ -432,9 +433,6 @@
   #hp-rin {
     left: auto;
     right: 12px;
-  }
-  .plate {
-    font-size: 16px;
   }
   .chat {
     height: 300px;

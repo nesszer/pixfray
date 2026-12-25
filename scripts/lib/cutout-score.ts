@@ -11,7 +11,7 @@ export const BASELINE_FILE = path.join(CUTOUT_DIR, "baseline.json");
 
 export type CutoutGroup = "bust" | "full-body" | "pet" | "drawing" | "landscape" | "flat";
 export const GROUPS: CutoutGroup[] = ["bust", "full-body", "pet", "drawing", "landscape", "flat"];
-type Credit = { source_url: string; author: string; license: string; fetched: string };
+export type Credit = { source_url: string; author: string; license: string; fetched: string };
 // One picture of the set, as manifest.json lists it. The input is <name>.png, the truth <name>.mask.png.
 export type CutoutEntry = Credit & {
   name: string;
