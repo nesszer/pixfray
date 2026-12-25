@@ -131,6 +131,7 @@ export default defineConfig({
             start: "start/index.html",
             changelog: "changelog/index.html",
             privacy: "privacy/index.html",
+            terms: "terms/index.html",
             intro: "intro/index.html",
           },
         },

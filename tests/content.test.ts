@@ -120,6 +120,32 @@ test("combat-ready characters exist and every character is licensed in ASSET_LIC
   }
 });
 
+test("the terms page names the banned art, removal, no guarantees and no tie to Twitch, and every footer links it", () => {
+  const html = read("terms/index.html").toString("utf8");
+  for (const heading of [
+    "Art and names that aren't allowed",
+    "Sprites, records and channels can be removed",
+    "PixFray comes with no guarantees",
+    "PixFray isn't part of Twitch",
+  ])
+    assert.ok(html.includes("<h2>" + heading + "</h2>"), heading);
+  for (const page of [
+    "index",
+    "intro/index",
+    "start/index",
+    "changelog/index",
+    "privacy/index",
+    "admin/index",
+    "public/404",
+  ])
+    assert.ok(
+      read(page + ".html")
+        .toString("utf8")
+        .includes('<a href="/terms/">Terms</a>'),
+      page,
+    );
+});
+
 test("the privacy page says the first tap downloads the cutout model from Google", () => {
   const html = read("privacy/index.html").toString("utf8");
   assert.match(
