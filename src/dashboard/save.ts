@@ -250,14 +250,17 @@ export function expired() {
 addEventListener("beforeunload", (e) => {
   if (signedIn() && edited()) e.preventDefault();
 });
+// True while a POST is in flight: renderSave can re-enable saveBtn mid-request, so the button alone does not stop a second POST.
+let saving = false;
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (!signedIn()) return;
+  if (!signedIn() || saving) return;
   const body = current();
   if (!body.avatar) return setStatus(status, "Pick a character first.", "error");
   const locked = lockedWorn();
   if (locked.length)
     return setStatus(status, "Not saved: buy " + wornList(locked) + " first, or pick something you own.", "error");
+  saving = true;
   saveBtn.disabled = true;
   setStatus(status, "Saving…");
   const r = parseAnswer(
@@ -265,6 +268,7 @@ form.addEventListener("submit", async (event) => {
     parseProfileSaved,
     "the saved profile",
   );
+  saving = false;
   saveBtn.disabled = false;
   if (r.status === 401) {
     expired();
