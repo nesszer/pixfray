@@ -72,6 +72,7 @@ import {
   streamNews,
   wallet,
 } from "./room-economy.ts";
+import { nextDropAt, nextReminderAt, timersParked } from "./room-parking.ts";
 import { cosmeticItem } from "./cosmetics.ts";
 import {
   LOOT_OPEN_STALE_MS,
@@ -204,8 +205,8 @@ export const QUICK_COMMANDS: {
     reason: "help",
   }),
   changelog: (_room, { origin }) => ({ reply: chatChangelogText({ origin }), reason: "changelog" }),
-  top: (room, { channel, origin }) => ({
-    reply: chatTopText(leaderboard(room, channel).slice(0, 5), { origin, channel }),
+  top: (room, { channel, origin, now }) => ({
+    reply: chatTopText(leaderboard(room, channel, now, { top: 5 }), { origin, channel }),
     reason: "top",
   }),
 };
@@ -769,10 +770,8 @@ function botStatusLine(
 ): string {
   const ago = (at: number) => (at ? agoText(now - at) : "never");
   const every = Number(state.config.reminderMin) || 0,
-    due = every
-      ? room.ctx.storage.sql.exec<{ next_at: number }>("SELECT next_at FROM bot_reminder WHERE id = 1").toArray()[0]
-          ?.next_at
-      : 0;
+    due = nextReminderAt(room);
+  const next = due ? `, next in ${agoText(Math.max(0, due - now))}` : "";
   return [
     "PixFray debug: chat " + (state.chat.connected ? "connected" : "not connected"),
     "last command " + (s.heard ? s.heard + " " + ago(s.heardAt) : "never"),
@@ -780,7 +779,8 @@ function botStatusLine(
       (s.failedAt ? ` (last drop ${ago(s.failedAt)}: ${botDropText(s.failedReason)})` : ""),
     `${s.recent}/${s.cap} replies in 30 s`,
     s.heldAt ? `last held back ${ago(s.heldAt)}: ${s.heldReason}` : "",
-    "reminder " + (every ? `every ${every} min` + (due ? `, next in ${agoText(Math.max(0, due - now))}` : "") : "off"),
+    "reminder " +
+      (every ? `every ${every} min` + (timersParked(room) ? ", waits until the stream is live" : next) : "off"),
   ]
     .filter(Boolean)
     .join(" · ");
@@ -1303,9 +1303,8 @@ export async function postLootClose(room: ChannelRoom, channel: string, now: num
     sql.exec("UPDATE loot_drop SET closes_at = 0 WHERE id = 1");
     sendLootShow(room, channel); // overlays: the chest flies away
     const rows = paidRolls(room);
-    // When the next automatic drop is due, in whole minutes (at least 1); none when no timer is set.
-    const nextAt =
-      sql.exec<{ next_at: number }>("SELECT next_at FROM loot_drop WHERE id = 1").toArray()[0]?.next_at ?? 0;
+    // When the next automatic drop is due, in whole minutes (at least 1); none when no timer is set or it is parked.
+    const nextAt = nextDropAt(room);
     const backIn = nextAt ? Math.max(1, Math.ceil((nextAt - now) / 60_000)) : null;
     // As postExpired: with the bot off it posts nothing.
     const summary = room.readState(channel).config.botEnabled === false ? null : lootSummary(rows, backIn);

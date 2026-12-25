@@ -1,7 +1,7 @@
 // The practice duel on the fighter page: the DOM side of src/dashboard/practice.ts. Practice swaps the chat
 // form for its own command line and back; it never reads or writes #chat-line, so the saved draft stays put.
 import { $, CHANNEL, composeLook } from "../ui.ts";
-import { state, pickable, setRival3d, duel3d } from "./state.ts";
+import { state, pickable, render3d, setRival3d, duel3d } from "./state.ts";
 import { chatPanel } from "../chat-panel.ts";
 import { phoneQuery, tuckChat } from "./save.ts";
 import { START_HP, duelAt, duelLines, type DuelFrame } from "../intro/duel.ts";
@@ -165,6 +165,7 @@ function leave() {
   againBtn.hidden = true;
   practiceForm.classList.remove("won");
   showcase.classList.remove("practicing");
+  render3d(state.d); // the picked look comes back after any hover or late picture during practice
   tuckChat();
   showcase.hidden = !showcase.classList.contains("has-3d");
   rollShown = "";

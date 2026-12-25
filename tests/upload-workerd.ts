@@ -12,6 +12,8 @@ import type { Loose } from "./fakes.ts";
 const root = new URL("../", import.meta.url);
 const ORIGIN = "http://localhost",
   DEV = "test-only-dev-token-".padEnd(40, "x");
+const sheet = makePng(256, 64);
+const sheetAtlas = b64(sheet);
 const mf = new Miniflare(
   convertV4MiniflareOptions({
     modules: true,
@@ -86,7 +88,7 @@ try {
       body: (data === undefined ? undefined : JSON.stringify(data)) as string,
     });
   const strip = (n: number) => Array.from({ length: n }, (_, i) => ({ x: i * 64, y: 0, w: 64, h: 64 }));
-  const upload = (label: string, atlas = b64(makePng(256, 64)), extra: Record<string, string> = {}) =>
+  const upload = (label: string, atlas = sheetAtlas, extra: Record<string, string> = {}) =>
     call(
       "/api/assets/nesszerra",
       "POST",
@@ -97,8 +99,8 @@ try {
 
   let firstId: string | undefined;
   await check("a valid PNG upload is stored and served back byte-for-byte", async () => {
-    const png = makePng(256, 64);
-    const r = await upload("Night Knight", b64(png));
+    const png = sheet;
+    const r = await upload("Night Knight", sheetAtlas);
     const body = (await r.json()) as Loose; // as Loose: the upload reply, read by field below; miniflare types it unknown
     assert.equal(r.status, 201, JSON.stringify(body));
     firstId = body.item.id;

@@ -3,6 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { defaultConfig } from "../server/game.ts";
+import { botMessage } from "../server/eventsub.ts";
 import { asEnv, fakeCtx, must } from "./fakes.ts";
 import { shortWaits } from "./short-waits.ts";
 import {
@@ -706,4 +707,10 @@ test("!checkin test mode: answers while offline with what a check-in would give,
   t.mock.method(Date, "now", () => now + 15 * 60_000 + 1);
   assert.equal(await say("u1", "alice"), closed);
   assert.equal(await checkinTest(), null);
+});
+
+test("the bot's chat line is cut to 480 characters without leaving half an emoji", () => {
+  const line = botMessage("a".repeat(479) + "\u{1F600} more");
+  assert.equal(line, "a".repeat(479));
+  assert.equal(line.isWellFormed(), true);
 });

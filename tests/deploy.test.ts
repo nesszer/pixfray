@@ -299,3 +299,20 @@ test("ancestry against real git: older, newer, sideways, dirty and unknown commi
   const old = parseVersion(versionJson({}, "main-" + one.slice(0, 7)));
   assert.deepEqual([liveCommit(split, old, "", git).commit, liveCommit(split, old, "", git).source], [one, "tag"]);
 });
+
+test("logs: a cf answer with no JSON says so, without a parse error", () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "logs-cf-"));
+  try {
+    writeFileSync(path.join(dir, "bunx"), "#!/bin/sh\necho 'You are not signed in'\n", { mode: 0o755 });
+    const run = spawnSync(process.execPath, ["scripts/logs.ts", "--mode", "test"], {
+      cwd: path.resolve("."),
+      env: { ...process.env, PATH: dir + path.delimiter + (process.env.PATH ?? "") },
+      encoding: "utf8",
+    });
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, /no JSON/);
+    assert.doesNotMatch(run.stderr, /SyntaxError/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

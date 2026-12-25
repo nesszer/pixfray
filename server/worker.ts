@@ -32,7 +32,7 @@ import {
   MAX_POINT_REWARDS,
 } from "./points.ts";
 import type { PointReward } from "./points.ts";
-import { EVENTSUB_PATH, handleEventsub, sendChatMessages } from "./eventsub.ts";
+import { EVENTSUB_PATH, handleEventsub, sendChatMessages, type SentryCommand } from "./eventsub.ts";
 import {
   channelState,
   isOn,
@@ -55,7 +55,6 @@ import {
 import { siteOrigin, channelPageRedirect, isPage, seoFile } from "./hosts.ts";
 import { sentryChannels } from "./sentry.ts";
 import { sendSentryNotice, sentryStatusEmbed, sentryUsageEmbed } from "./discord.ts";
-import type { SentryCommand } from "./eventsub.ts";
 import { secure, PAGE_CSP, START_CSP, API_CSP } from "./security.ts";
 import { writeLimit } from "./ratelimit.ts";
 import { countStep, opensStart } from "./setup-steps.ts";
@@ -64,6 +63,7 @@ import { chatAction } from "./chat-source.ts";
 import { EDGE_TTL, edgeCached, restampState } from "./edge-cache.ts";
 import { looksLogins } from "./room-shared.ts";
 import { bodyJson, bodyOr, json, postJson, refuse } from "./http.ts";
+import { SEND_HEADER } from "./internal-key.ts";
 import type { Env } from "./env.ts";
 import type { Access, TwitchUser } from "./auth.ts";
 import { requestReads } from "./request-auth.ts";
@@ -93,7 +93,7 @@ const WRITE_ROUTES = ["profile", "shop", "assets", "pets", "admin", "sprite", "s
 // Raw call into a ChannelRoom. Adds the internal secret and channel binding; the caller owns method/body.
 function roomFetch(request: Request | null, env: Env, channel: string, path: string, init: RequestInit = {}) {
   const h = new Headers(init.headers || {});
-  h.set("X-Mini-Internal", env.INTERNAL_SECRET);
+  h.set(SEND_HEADER, env.INTERNAL_SECRET);
   h.set("X-Mini-Channel", channel);
   if (request?.headers.get("Upgrade")) {
     h.set("Upgrade", "websocket");
@@ -468,7 +468,7 @@ async function picker(request: Request, env: Env, url: URL): Promise<PickerData>
   const channels = await Promise.all(
     logins.map(async (login) => {
       try {
-        const r = await internal(request, env, login, "/leaderboard"),
+        const r = await internal(request, env, login, "/leaderboard?top=3"),
           board = r.ok ? await r.json<BoardRow[]>() : [];
         const top = board
           .filter((p) => p.wins + p.losses > 0)

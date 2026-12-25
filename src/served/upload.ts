@@ -147,7 +147,9 @@ export async function mountUpload(root: Element, ctx: UploadContext = {}) {
     busy: false,
   };
   let raf = 0,
-    destroyed = false;
+    destroyed = false,
+    packRun = 0,
+    packError = "";
 
   // ---- layout ----
   const nameInput = h("input", {
@@ -308,6 +310,7 @@ export async function mountUpload(root: Element, ctx: UploadContext = {}) {
   }
   function problems() {
     const out = [...state.readProblems];
+    if (packError) out.push(packError);
     const g = groups();
     if (state.mode === "single" && !state.single) out.push("Choose a PNG image.");
     if (state.mode === "frames") out.push(...checkFrames(g, limits));
@@ -358,6 +361,8 @@ export async function mountUpload(root: Element, ctx: UploadContext = {}) {
 
   // Repack whenever inputs change.
   async function repack() {
+    const run = ++packRun;
+    packError = "";
     state.plan = state.atlas = state.blob = null;
     sheetBox.replaceChildren();
     const g = groups();
@@ -375,7 +380,18 @@ export async function mountUpload(root: Element, ctx: UploadContext = {}) {
     const plan = planAtlas(g);
     const images = Object.fromEntries(Object.entries(g).map(([s, list]) => [s, list.map((f) => f.image)]));
     const atlas = drawAtlas(plan, images, createCanvas);
-    const blob = await toBlob(atlas);
+    let blob: Blob;
+    try {
+      blob = await toBlob(atlas);
+    } catch {
+      // only the newest pack may report; an older failure must not show over it
+      if (run === packRun) {
+        packError = "Could not pack the pictures. Try fewer or smaller frames.";
+        renderProblems();
+      }
+      return;
+    }
+    if (run !== packRun) return;
     Object.assign(state, { plan, atlas, blob });
     const count = plan.placements.length;
     atlasInfo.textContent = `Atlas ${plan.width} x ${plan.height} px, ${count} frame${count === 1 ? "" : "s"} of ${plan.cell.w} x ${plan.cell.h} px, ${formatBytes(blob.size)}.`;

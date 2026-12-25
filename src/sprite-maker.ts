@@ -532,8 +532,16 @@ aiBtn.addEventListener("click", async () => {
   syncWalkStatus();
   render();
   setStatus(status, "Redrawing with AI. This takes about 10 seconds…");
-  const image = await encode(shrink(s.source, REDRAW_MAX), "image/jpeg");
-  const r = await api(base + "/redraw", { method: "POST", body: { image } });
+  let r;
+  try {
+    const image = await encode(shrink(s.source, REDRAW_MAX), "image/jpeg");
+    r = await api(base + "/redraw", { method: "POST", body: { image } });
+  } catch {
+    s.redrawing = false;
+    setStatus(status, "The AI redraw failed. Try again.", "error");
+    rebuild();
+    return;
+  }
   if (r.ok) {
     try {
       s.redrawn = await decodeBase64(r.data.image);
@@ -574,15 +582,23 @@ sendBtn.addEventListener("click", async () => {
   s.sending = true;
   render();
   const walk = walkInput.checked ? s.walk : null;
-  const body = walk
-    ? {
-        label: nameInput.value.trim(),
-        image: await encode(walk.still),
-        walk: await encode(walk.sheet),
-        ai: Boolean(s.redrawn),
-      }
-    : { label: nameInput.value.trim(), image: await encode(s.sprite), ai: Boolean(s.redrawn) };
-  const r = await api(base, { method: "POST", body });
+  let r;
+  try {
+    const body = walk
+      ? {
+          label: nameInput.value.trim(),
+          image: await encode(walk.still),
+          walk: await encode(walk.sheet),
+          ai: Boolean(s.redrawn),
+        }
+      : { label: nameInput.value.trim(), image: await encode(s.sprite), ai: Boolean(s.redrawn) };
+    r = await api(base, { method: "POST", body });
+  } catch {
+    s.sending = false;
+    setStatus(status, "Could not send the picture. Try again.", "error");
+    render();
+    return;
+  }
   s.sending = false;
   if (!r.ok) {
     setStatus(status, errorText(r), "error");

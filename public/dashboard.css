@@ -2599,7 +2599,7 @@ body:has(#gate:not([hidden])) .gate {
   background: var(--panel);
   border-color: var(--border);
 }
-.item-grid .char-option canvas.vox {
+.item-grid .char-option :is(canvas, img).vox {
   width: 80px;
   height: 80px;
   /* character tiles: the voxel render is larger and stands on its own shadow, so it reads as the same model as the stage */
@@ -2618,7 +2618,7 @@ body:has(#gate:not([hidden])) .gate {
   height: 48px;
 }
 #leaderboard tr.podium .lb-char canvas.sprite,
-#leaderboard tr.podium .lb-char canvas.vox {
+#leaderboard tr.podium .lb-char :is(canvas, img).vox {
   width: 48px;
   height: 48px;
 }
@@ -2772,24 +2772,24 @@ body:has(#gate:not([hidden])) .gate {
 .thumb > * {
   grid-area: 1 / 1;
 }
-.thumb canvas.vox {
+.thumb :is(canvas, img).vox {
   display: block;
   width: 72px;
   height: 72px;
   visibility: hidden;
 }
-.thumb.has-vox canvas.vox {
+.thumb.has-vox :is(canvas, img).vox {
   visibility: visible;
 }
 .thumb.has-vox canvas.sprite {
   visibility: hidden;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .char-option canvas.vox {
+  .char-option :is(canvas, img).vox {
     transition: transform 0.18s ease;
   }
-  .char-option label:hover canvas.vox,
-  .char-option input:checked + label canvas.vox {
+  .char-option label:hover :is(canvas, img).vox,
+  .char-option input:checked + label :is(canvas, img).vox {
     transform: translateY(-3px) scale(1.06);
   }
   .char-option label {
@@ -2888,7 +2888,7 @@ body:has(#gate:not([hidden])) .gate {
   gap: var(--space-2);
 }
 #leaderboard .lb-char canvas.sprite,
-#leaderboard .lb-char canvas.vox {
+#leaderboard .lb-char :is(canvas, img).vox {
   width: 40px;
   height: 40px;
   margin: 0;
@@ -2992,7 +2992,7 @@ body:has(#gate:not([hidden])) .gate {
   position: relative;
   z-index: 1;
 }
-.channel-crew .thumb canvas {
+.channel-crew .thumb :is(canvas, img) {
   margin: 0;
   width: 64px;
   height: 64px;
@@ -3011,7 +3011,7 @@ body:has(#gate:not([hidden])) .gate {
     min-width: 56px;
     height: 56px;
   }
-  .channel-crew .thumb canvas {
+  .channel-crew .thumb :is(canvas, img) {
     width: 56px;
     height: 56px;
   }
@@ -3696,7 +3696,7 @@ body:has(#gate:not([hidden])) .gate {
   }
 }
 @media (min-width: 901px) {
-  .item-grid .char-option canvas.vox {
+  .item-grid .char-option :is(canvas, img).vox {
     width: 96px;
     height: 96px;
   }
@@ -3706,7 +3706,7 @@ body:has(#gate:not([hidden])) .gate {
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: var(--space-2);
 }
-#items-recolor canvas.vox {
+#items-recolor :is(canvas, img).vox {
   width: 56px;
   height: 56px;
 }
@@ -3926,11 +3926,11 @@ body:has(#gate:not([hidden])) .gate {
 .top3 > li:not(.first) .place {
   color: var(--text-2);
 }
-.top3 .thumb canvas.vox {
+.top3 .thumb :is(canvas, img).vox {
   width: 104px;
   height: 104px;
 }
-.top3 > li.first .thumb canvas.vox {
+.top3 > li.first .thumb :is(canvas, img).vox {
   width: 128px;
   height: 128px;
 }
@@ -3951,11 +3951,11 @@ body:has(#gate:not([hidden])) .gate {
     background-image:
       linear-gradient(to bottom, rgb(12 9 7 / 0.15), rgb(12 9 7 / 0.55)), url("/assets/scene/ranks-stage-800.webp");
   }
-  .top3 .thumb canvas.vox {
+  .top3 .thumb :is(canvas, img).vox {
     width: 72px;
     height: 72px;
   }
-  .top3 > li.first .thumb canvas.vox {
+  .top3 > li.first .thumb :is(canvas, img).vox {
     width: 88px;
     height: 88px;
   }
@@ -4226,7 +4226,7 @@ body:has(#gate:not([hidden])) .gate {
   .landing .channel-crew .thumb:nth-child(n + 3) {
     display: none;
   }
-  .landing .channel-crew .thumb canvas {
+  .landing .channel-crew .thumb :is(canvas, img) {
     width: 104px;
     height: 104px;
   }
@@ -4517,7 +4517,7 @@ body:has(#gate:not([hidden])) .gate {
     justify-content: center;
     align-items: flex-end;
   }
-  .landing .channel-crew .thumb canvas {
+  .landing .channel-crew .thumb :is(canvas, img) {
     width: 80px;
     height: 80px;
   }

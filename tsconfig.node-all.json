@@ -19,6 +19,7 @@
     "tests/smoke.ts",
     "tests/ui.ts",
     "tests/arena-browser.ts",
+    "tests/encode-failures.ts",
     "tests/overlay-gpu-restart.ts",
     "tests/shaders.ts"
   ]

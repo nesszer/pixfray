@@ -26,7 +26,11 @@
     "tests/cutout-score.test.ts",
     "tests/autosprite-same.test.ts",
     "scripts/lib/sprite-slice.ts",
+    "scripts/build-idle.ts",
     "scripts/build-characters.ts",
+    "scripts/build-thumbs.ts",
+    "scripts/lib/thumb-hash.ts",
+    "tests/thumbs.test.ts",
     "scripts/ops.ts",
     "tests/arena-client.test.ts",
     "tests/overlay-welcome.test.ts",
@@ -36,6 +40,7 @@
     "tests/rig.test.ts",
     "tests/walk.test.ts",
     "tests/sprite-slice.test.ts",
+    "tests/idle-pictures.test.ts",
     "tests/e2e-local.ts",
     "tests/smoke.ts",
     "tests/ui.ts",
@@ -46,6 +51,7 @@
     "tests/staging-check.test.ts",
     "tests/staging-overlay.ts",
     "tests/shaders.ts",
-    "tests/shaders-page.ts"
+    "tests/shaders-page.ts",
+    "tests/encode-failures.ts"
   ]
 }

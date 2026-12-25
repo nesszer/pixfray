@@ -9,7 +9,6 @@ import {
   validateUpload,
   readPng,
   handleUploads,
-  handleRoomAssets,
   ensureUploadSchema,
   customUsage,
 } from "../server/uploads.ts";
@@ -278,5 +277,4 @@ test("ensureUploadSchema is idempotent", () => {
   ensureUploadSchema(ctx.storage.sql);
   ensureUploadSchema(ctx.storage.sql);
   assert.deepEqual(customUsage({ ctx }), { count: 0, limit: 24, bytes: 0 });
-  assert.equal(typeof handleRoomAssets, "function");
 });

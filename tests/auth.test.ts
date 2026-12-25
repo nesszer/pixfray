@@ -4,6 +4,7 @@ import type { TestContext } from "node:test";
 import worker from "../server/worker.ts";
 import { access, digest, record, seal, unseal, openState, safeNext, CONNECT_SCOPES } from "../server/auth.ts";
 import { isBroadcaster } from "../server/channels.ts";
+import { INTERNAL_HEADER, OLD_INTERNAL_HEADER } from "../server/internal-key.ts";
 import { asEnv, must, type Loose } from "./fakes.ts";
 import { ORIGIN, OWNER, SECRETS, memoryAuth, namespace, signIn, signedIn, req, call, status } from "./worker-fakes.ts";
 import { builtinIds, sqliteAuth, twitchSignIn, type StubInit } from "./worker-fakes.ts";
@@ -51,7 +52,9 @@ test("profile identity is derived from session, ignoring forged user IDs", async
   const r = await call(f.env, "/api/profile/nesszerra", "POST", forged, cookie);
   assert.equal(r.status, 200);
   assert.deepEqual([r.body.userId, r.body.username], ["2", "viewer"]);
-  assert.equal(new Headers(must(f.forwarded.at(-1)).init.headers).get("X-Mini-Internal"), f.env.INTERNAL_SECRET);
+  const sent = new Headers(must(f.forwarded.at(-1)).init.headers);
+  assert.equal(sent.get(INTERNAL_HEADER), f.env.INTERNAL_SECRET);
+  assert.equal(sent.get(OLD_INTERNAL_HEADER), null, "logs would show the secret under the old name");
 });
 test("channels that are not enabled stay inaccessible", async () => {
   const f = environment(),
@@ -184,6 +187,43 @@ test("/api/picker lists every channel with its top three ranked fighters in one 
   assert.deepEqual(mio.top, [], "unranked fighters are left out");
   assert.equal("catalog" in mio, false);
   assert.equal(data.full, false, "room for more channels");
+});
+test("/api/picker asks each room for three fighters and keeps three even if the room sends more", async (t: TestContext) => {
+  const asked: string[] = [];
+  const board = Array.from({ length: 100 }, (_, i) => ({
+    userId: String(i + 1),
+    username: "u" + (i + 1),
+    displayName: "U" + (i + 1),
+    elo: 2000 - i,
+    wins: 1,
+    losses: 0,
+    avatar: "player",
+  }));
+  const f = environment({
+    AUTH: namespace(async () => Response.json([])),
+    ROOMS: namespace(async (_channel, url) => {
+      const { pathname, search } = new URL(url);
+      if (pathname === "/leaderboard") asked.push(search);
+      if (pathname === "/leaderboard") return Response.json(board);
+      if (pathname === "/catalog") return Response.json([]);
+      return Response.json({});
+    }),
+  });
+  // The picker caches for 60 s per isolate; move the clock past it so this test sees its own rooms.
+  const realNow = Date.now();
+  t.mock.method(Date, "now", () => realNow + 120000);
+  const { status: code, body: data } = await call(f.env, "/api/picker");
+  assert.equal(code, 200);
+  assert.ok(asked.length > 0);
+  assert.ok(
+    asked.every((s) => s === "?top=3"),
+    "rooms are asked for three rows: " + asked.join(" "),
+  );
+  const ness = data.channels.find((x: { login: string }) => x.login === "nesszerra");
+  assert.deepEqual(
+    ness.top.map((p: { username: string }) => p.username),
+    ["u1", "u2", "u3"],
+  );
 });
 test("a viewer cannot grant themselves mod or developer permissions", async () => {
   const f = environment(),

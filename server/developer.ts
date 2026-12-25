@@ -1,6 +1,6 @@
 import { chatStatus } from "./game.ts";
 import site from "../site.config.js";
-import { CHANNELS, hex, record } from "./auth.ts";
+import { CHANNELS, hex, record, type TwitchUser } from "./auth.ts";
 import { channelState, overview, listRecords, setPaused, LOGIN } from "./channels.ts";
 import { rankHistory } from "./ranklog.ts";
 import { buildInfo } from "./build.ts";
@@ -33,7 +33,7 @@ import {
 } from "./parse.ts";
 import { BACKUP_DAYS, backupChannels, backupDay, listBackups, readBackup, writeBackup } from "./backups.ts";
 import { fromBase64, json, postJson, toBase64 } from "./http.ts";
-import type { TwitchUser } from "./auth.ts";
+import { SEND_HEADER } from "./internal-key.ts";
 import type { HttpError } from "./http.ts";
 import type { Env } from "./env.ts";
 import type { GameState } from "./model.ts";
@@ -920,8 +920,8 @@ async function hotfix({ g, gh, body }: GithubArgs): Promise<Response> {
 }
 
 async function rollback({ g, gh, body }: GithubArgs): Promise<Response> {
-  // Object.hasOwn turns any value into a key, so a non-string target is simply not found
-  if (!Object.hasOwn(SCRIPTS, body.target as PropertyKey))
+  // Object.hasOwn turns any value into a key, so only a string target is looked up
+  if (typeof body.target !== "string" || !Object.hasOwn(SCRIPTS, body.target))
     return fail(400, "target must be test or production", "invalid_target");
   const { versionId = "" } = body;
   if (versionId !== "" && (typeof versionId !== "string" || !UUID.test(versionId)))
@@ -1161,7 +1161,7 @@ export async function logWorkerError(env: Env, error: unknown, context: JsonObje
     await env.ROOMS.get(env.ROOMS.idFromName(site.defaultChannel)).fetch("https://room/dev/log", {
       method: "POST",
       headers: {
-        "X-Mini-Internal": env.INTERNAL_SECRET,
+        [SEND_HEADER]: env.INTERNAL_SECRET,
         "X-Mini-Channel": site.defaultChannel,
         "Content-Type": "application/json",
       },

@@ -4,6 +4,7 @@ import type { Plugin } from "vite";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import site from "./site.config.js";
+import { ensureDevVars } from "./scripts/lib/dev-vars.ts";
 import { linkServed, servedSources, servedVersion, stripServed } from "./scripts/lib/served.ts";
 import { MEDIAPIPE_DIR, MEDIAPIPE_FILES, MEDIAPIPE_VERSION } from "./src/tap-files.ts";
 // Multi-page build: index.html (viewer dashboard: /?channel= and the /play/ picker), "/admin/", "/admin/dev/", "/start/" (streamer sign-up), "/changelog/",
@@ -109,38 +110,42 @@ const mediapipe = {
     for (const { name, file } of mediapipeFiles()) copyFileSync(file, join(out, name));
   },
 } satisfies Plugin;
-export default defineConfig({
-  // MINI_PERSIST points local DO/KV state at another folder (tests/e2e use .cloudflare/e2e-state so they never share a dev server's state).
-  plugins: [
-    siteTokens,
-    servedDev,
-    servedBuild,
-    mediapipe,
-    cloudflare(process.env.MINI_PERSIST ? { persistState: { path: process.env.MINI_PERSIST } } : {}),
-  ],
-  // Hashed bundles go to /assets/build/, which public/_headers caches for a year; public/assets/ (sprites, characters.json)
-  // keeps fixed names, so it stays revalidated.
-  environments: {
-    client: {
-      build: {
-        assetsDir: "assets/build",
-        rollupOptions: {
-          input: {
-            main: "index.html",
-            admin: "admin/index.html",
-            dev: "admin/dev/index.html",
-            start: "start/index.html",
-            changelog: "changelog/index.html",
-            privacy: "privacy/index.html",
-            terms: "terms/index.html",
-            intro: "intro/index.html",
+export default defineConfig(({ command, isPreview }) => {
+  if (command === "serve" && !isPreview && ensureDevVars(import.meta.dirname))
+    console.log("Wrote .dev.vars with random throwaway values: this checkout had none.");
+  return {
+    // MINI_PERSIST points local DO/KV state at another folder (tests/e2e use .cloudflare/e2e-state so they never share a dev server's state).
+    plugins: [
+      siteTokens,
+      servedDev,
+      servedBuild,
+      mediapipe,
+      cloudflare(process.env.MINI_PERSIST ? { persistState: { path: process.env.MINI_PERSIST } } : {}),
+    ],
+    // Hashed bundles go to /assets/build/, which public/_headers caches for a year; public/assets/ (sprites, characters.json)
+    // keeps fixed names, so it stays revalidated.
+    environments: {
+      client: {
+        build: {
+          assetsDir: "assets/build",
+          rollupOptions: {
+            input: {
+              main: "index.html",
+              admin: "admin/index.html",
+              dev: "admin/dev/index.html",
+              start: "start/index.html",
+              changelog: "changelog/index.html",
+              privacy: "privacy/index.html",
+              terms: "terms/index.html",
+              intro: "intro/index.html",
+            },
           },
         },
       },
     },
-  },
-  server: { host: "127.0.0.1", port: Number(process.env.MINI_PORT) || 5173, strictPort: true },
-  // src/tap-worker.ts is only reached at a tap, after the dev server scanned the pages: listed here, its dependency is
-  // bundled at start instead of on the first tap (which would reload the page mid-tap).
-  optimizeDeps: { include: ["@mediapipe/tasks-vision"] },
+    server: { host: "127.0.0.1", port: Number(process.env.MINI_PORT) || 5173, strictPort: true },
+    // src/tap-worker.ts is only reached at a tap, after the dev server scanned the pages: listed here, its dependency is
+    // bundled at start instead of on the first tap (which would reload the page mid-tap).
+    optimizeDeps: { include: ["@mediapipe/tasks-vision"] },
+  };
 });

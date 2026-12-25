@@ -39,6 +39,7 @@ import {
   upsertProfile,
 } from "./room-shared.ts";
 import { json } from "./http.ts";
+import { sentSecret } from "./internal-key.ts";
 import type { BotMessage, ChatOutcome, Look, ProfileRow, ProfileTable } from "./room-shared.ts";
 import { route } from "./room-routes.ts";
 import {
@@ -57,6 +58,7 @@ import {
 import { botMayPost, currentStream, payDuels, streamNews, syncPetBoosts } from "./room-economy.ts";
 import { ensureSentrySchema } from "./sentry.ts";
 import { ensureFeedbackSchema } from "./feedback.ts";
+import { parkIfOffline, timersParked, unparkForOverlay, unparkIfLive } from "./room-parking.ts";
 import { LOOT_LINE_GAP_MS, LOOT_SUMMARY_RETRY_MS, lootRuns } from "./loot.ts";
 import type { pingLimiter } from "./discord.ts";
 
@@ -86,7 +88,6 @@ type StoredDocument = { channel?: unknown; [field: string]: unknown };
 /** A stored document (or a state about to be stored) as readState hands it out for `channel`. */
 const normalizedState = (channel: string, stored: StoredDocument | GameState): GameState =>
   normalizeGameState({ ...stored, channel });
-const INTERNAL_HEADER = "X-Mini-Internal";
 const CHANNEL_HEADER = "X-Mini-Channel";
 const MAX_LIVE_SOCKETS = 200;
 /** How long a snapshot waits for more changes, so a burst of chat commands goes out to overlays as one (broadcast). */
@@ -287,6 +288,7 @@ export class ChannelRoom extends DurableObject<Env> {
       "summary_since INTEGER NOT NULL DEFAULT 0",
       "summary_next INTEGER NOT NULL DEFAULT 0",
       "fake INTEGER NOT NULL DEFAULT 0",
+      "parked INTEGER NOT NULL DEFAULT 0", // 1: the channel is offline (room-parking.ts)
     ]);
     // One row per fighter per drop (user_id is the key); emptied when a drop opens.
     sql.exec(
@@ -347,7 +349,7 @@ export class ChannelRoom extends DurableObject<Env> {
 
   authorized(request: Request): boolean {
     const expected = this.env.INTERNAL_SECRET;
-    const received = request.headers.get(INTERNAL_HEADER);
+    const received = sentSecret(request);
     if (typeof expected !== "string" || expected.length < 16) return false;
     return timingSafeEqual(received, expected);
   }
@@ -628,6 +630,7 @@ export class ChannelRoom extends DurableObject<Env> {
     if (overlay) welcomeFirstOverlay(this, server, result.state);
     // A snapshot still waiting would be older than the one this socket just got: the others get this one instead.
     if (result.changed || this.liveState) this.broadcast(result.state);
+    if (protectedOverlay) await unparkForOverlay(this, channel, Date.now());
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -664,7 +667,9 @@ export class ChannelRoom extends DurableObject<Env> {
       this.seenMessages.set(id, at);
     }
     try {
-      return await this.handleEventsub(channel, msg, origin, kind, now);
+      const out = await this.handleEventsub(channel, msg, origin, kind, now);
+      if (kind === "notification") this.ctx.waitUntil(unparkIfLive(this, channel, now, "wake:chat")); // never throws
+      return out;
     } catch (error) {
       if (durable) releaseMessage(this.ctx.storage.sql, id);
       throw error;
@@ -850,7 +855,7 @@ export class ChannelRoom extends DurableObject<Env> {
     if (turn !== null) due.push({ at: turn, why: "queue" });
     if (this.unsaidSince !== undefined) due.push({ at: now, why: "unsaid" });
     const reminder = this.reminderDue(state);
-    if (reminder) due.push({ at: reminder, why: "reminder" });
+    if (reminder && !timersParked(this)) due.push({ at: reminder, why: "reminder" });
     for (const at of this.lootDue(state, now)) due.push({ at, why: "loot" });
     return due;
   }
@@ -875,7 +880,7 @@ export class ChannelRoom extends DurableObject<Env> {
     // Same target as this instance last set: setAlarm again would write a row for nothing (alarm() resets alarmAt).
     if (at === this.alarmAt) return;
     // traced only when the target moves; the same alarm set again by every command would flood the log
-    if (!(this.quietAlarm && next.why === "loot"))
+    if (!(this.quietAlarm && (next.why === "loot" || timersParked(this))))
       trace(this, "alarm", "set " + next.why, { channel: state.channel, inMs: at - now, due: due.length });
     this.alarmAt = at; // before the await, so a schedule while this one is in flight sees it
     try {
@@ -958,12 +963,14 @@ export class ChannelRoom extends DurableObject<Env> {
     } catch (error) {
       logRoomError(this, error, { path: "alarm:queue", method: "ALARM" });
     }
+    await unparkIfLive(this, channel, Date.now(), "alarm:unpark");
     try {
       await this.postReminder(channel, Date.now());
     } catch (error) {
       logRoomError(this, error, { path: "alarm:reminder", method: "ALARM" });
     }
     const acted = await this.postLoot(channel, Date.now());
+    await parkIfOffline(this, channel, reasons, Date.now());
     if (lootOnly && acted) trace(this, "alarm", "ran loot", { channel, reasons, lateMs });
     this.quietAlarm = lootOnly && !acted;
     try {
@@ -1025,7 +1032,7 @@ export class ChannelRoom extends DurableObject<Env> {
   async postReminder(channel: string, now: number): Promise<void> {
     const state = this.readState(channel),
       due = this.reminderDue(state, now);
-    if (!due || now < due) return;
+    if (!due || now < due || timersParked(this)) return;
     const sql = this.ctx.storage.sql,
       row = sql
         .exec<{ broadcaster_id: string; bot_id: string; origin: string }>(
@@ -1065,6 +1072,7 @@ export class ChannelRoom extends DurableObject<Env> {
       if (row.next_at) sql.exec("UPDATE loot_drop SET next_at = 0 WHERE id = 1");
       return due;
     }
+    if (timersParked(this)) return due;
     const at = now + every * 60000;
     // A shorter interval applies now: a drop already set further out than one interval moves in.
     if (row.next_at && row.next_at <= at) return [...due, row.next_at];
@@ -1091,7 +1099,7 @@ export class ChannelRoom extends DurableObject<Env> {
     const row = this.ctx.storage.sql
       .exec<{ next_at: number }>("SELECT next_at FROM loot_drop WHERE id = 1")
       .toArray()[0];
-    if (!every || !row?.next_at || now < row.next_at) return summarySent;
+    if (!every || !row?.next_at || now < row.next_at || timersParked(this)) return summarySent;
     this.ctx.storage.sql.exec("UPDATE loot_drop SET next_at = ? WHERE id = 1", now + every * 60000);
     // A summary and an open line in one alarm go out about a second apart, as the room's other lines do.
     if (summarySent) await new Promise((resolve) => setTimeout(resolve, LOOT_LINE_GAP_MS));

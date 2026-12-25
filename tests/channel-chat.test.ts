@@ -589,7 +589,6 @@ test("fake chat matches current, legacy and retired bot behavior", async () => {
     for (const line of [word, `${word} @bob`]) {
       const out = (await r.devChat("u1", "alice", line)).body;
       assert.deepEqual(out.replies, [notice], line);
-      assert.equal(out.reply, notice, line);
     }
   }
   r.sql(

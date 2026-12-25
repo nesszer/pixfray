@@ -18,13 +18,8 @@ and run `bun run test:unit` (with git's `GIT_*` variables removed, so a test's `
 first (`winget install Gitleaks.Gitleaks`, `brew install gitleaks`), or the hooks refuse.
 `git commit --no-verify` skips them once; the push scan still catches a secret (CI's scan runs on pull requests into `main`, or when started by hand).
 
-Create `.dev.vars` in the repo folder with throwaway local values (never your deployed secrets):
-
-```bash
-printf 'AUTH_SECRET=%s\nINTERNAL_SECRET=%s\nTWITCH_CLIENT_ID=local-dev-client-id\nTWITCH_CLIENT_SECRET=local-dev-client-secret\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > .dev.vars
-```
-
-On Windows, `pwsh -NoProfile -File scripts/configure-twitch.ps1` writes it for you. Then:
+Start the dev server. The first start writes `.dev.vars` with random throwaway values if the repo folder has none
+(never put your deployed secrets in it):
 
 ```bash
 bun run dev
@@ -148,6 +143,8 @@ Changes reach `main` through a pull request:
 - the browser tests,
 - the home page's film and bevel shaders, checked by the pixels they draw (`bun run test:shaders`; needs no dev server),
 - a local end-to-end duel against a `cf dev` it starts on port 5199 with its own state folder.
+
+`bun run test:all:box` runs the same suite on cloud boxes, split into 8 jobs and at most 8 boxes at once, so this machine stays free. Each box that needs them builds, makes its own throwaway `.dev.vars` (yours is never sent), and starts and seeds its own server. It does not cover `tests/ui.ts`, which has not finished on a box within 280 s: run `node scripts/test-all.ts ui` here. A box that could not start its test shows `NO BOX` and fails the run. `node scripts/test-all.ts <name>...` runs only the named tests; the names are `build-versions`, `upload-workerd`, `ui`, `e2e-local`, `smoke`, `dev-ui`, `arena-browser`, `overlay-gpu-restart` and `shaders`.
 
 `bun run test:staging` checks the deployed test site without a browser and `bun run test:staging:overlay` opens its
 demo overlay in headless Chrome. `bun run test:prod` is the read-only production smoke test to run after each production

@@ -20,9 +20,13 @@ type ArenaStatus = {
   chat?: ArenaChat | null | undefined;
   lastSeen?: number | undefined;
 };
+// an /api/state answer the page already has, and the local time it arrived
+export type FirstState = { state: unknown; at: number };
 type ArenaClientOptions = {
   channel: string;
   role?: string;
+  // the page's own first /api/state read (see readFirst); undefined makes the client read the state itself
+  first?: FirstState | undefined;
   onSnapshot?: (snapshot: ArenaSnapshot, meta: SnapshotMeta) => void;
   onEvent?: (event: ArenaEvent) => void;
   onLooks?: (message: LooksMessage) => void;
@@ -48,6 +52,7 @@ function revisionOf(value: unknown) {
 export function createArenaClient({
   channel,
   role = "", // 'overlay' lets the admin page count open OBS overlays
+  first,
   onSnapshot = () => {},
   onEvent = () => {},
   onLooks = () => {}, // {type:'looks'} pushes: saved fighters changed for viewers the snapshot doesn't list
@@ -77,6 +82,8 @@ export function createArenaClient({
   let retryAttempt = 0;
   let revision: number | null = null;
   let generation = 0;
+  let opened = false; // a socket has opened at least once (see onopen)
+  let firstFailed = false; // the first read gave no snapshot
   const seenEventIds = new Set<string>();
   // Server clock minus local clock, from the latest snapshot. Server times are shifted into local time on arrival,
   // because the overlay compares them with Date.now() and a PC clock can be off by many seconds.
@@ -147,7 +154,7 @@ export function createArenaClient({
     onLoot({ ...loot.value, openedAt: local(loot.value.openedAt), closesAt: local(loot.value.closesAt) });
   }
 
-  async function fetchSnapshot(reason: string) {
+  async function fetchSnapshot(reason: string): Promise<boolean> {
     const controller = new AbortController();
     const activeGeneration = generation;
     try {
@@ -158,14 +165,44 @@ export function createArenaClient({
       });
       if (!response.ok) throw new Error(`Arena state HTTP ${response.status}`);
       const payload: unknown = await response.json();
-      if (stopped || activeGeneration !== generation) return;
+      if (stopped || activeGeneration !== generation) return false;
       const snapshot = parsedSnapshot(payload);
-      if (snapshot) receiveSnapshot(snapshot, `http:${reason}`);
+      if (!snapshot) return false;
+      receiveSnapshot(snapshot, `http:${reason}`);
+      return true;
     } catch (error: any) {
       // any: whatever was thrown; ?. reads its name and message when it has them
-      if (stopped || activeGeneration !== generation || error?.name === "AbortError") return;
+      if (stopped || activeGeneration !== generation || error?.name === "AbortError") return false;
       status("offline", { message: error?.message || "Arena state unavailable", revision });
+      return false;
     }
+  }
+
+  // The first read. With `first` the overlay's channel-off check already fetched the state, so the snapshot comes from
+  // that answer, aged by the time since it arrived. A socket that opens gets its snapshot at once (the room sends it on
+  // every accepted socket), so the client reads again after a connect only when the first read failed.
+  async function readFirst() {
+    let success = false;
+    if (first) {
+      try {
+        const snapshot = parsedSnapshot(first.state);
+        if (snapshot) {
+          const age = Date.now() - first.at;
+          receiveSnapshot(
+            snapshot.serverNow === undefined ? snapshot : { ...snapshot, serverNow: snapshot.serverNow + age },
+            "http:initial",
+          );
+          success = true;
+        }
+      } catch {
+        success = false;
+      }
+    } else {
+      success = await fetchSnapshot("initial");
+    }
+    if (stopped) return;
+    firstFailed = !success;
+    if (firstFailed && opened && generation === 1 && revision === null) void fetchSnapshot("connect");
   }
 
   function scheduleReconnect(activeSocket: WebSocket | null, detail: Omit<ArenaStatus, "state"> = {}) {
@@ -311,10 +348,14 @@ export function createArenaClient({
         activeSocket.close();
         return;
       }
+      opened = true;
       retryAttempt = 0;
       startPing(activeSocket);
       status("connected", { revision, transport: "websocket" });
-      void fetchSnapshot("connect");
+      // The room sends its full snapshot on every accepted socket (server/channel.ts upgrade), so on a fresh load the
+      // socket's first frame covers anything that changed since the first read. Read again after a reconnect, or when
+      // the first read failed.
+      if (activeGeneration > 1 || firstFailed) void fetchSnapshot("connect");
     };
     activeSocket.onmessage = ({ data }) => handleMessage(data, activeSocket);
     activeSocket.onerror = () => {
@@ -327,7 +368,7 @@ export function createArenaClient({
   }
 
   connect();
-  void fetchSnapshot("initial");
+  void readFirst();
 
   return {
     get revision() {
