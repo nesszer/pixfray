@@ -4,7 +4,7 @@
 //        bun run ci:box   every pull request check: also the build, the audit and a secret scan of the branch's history.
 //                         Needs a clean tree, so the result is about the commit. The scan runs here: a box gets no history.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { STARTED, boxVerdict } from "./lib/check-box.ts";
+import { BOX_PRELUDE, STARTED, boxVerdict } from "./lib/check-box.ts";
 
 const ci = process.argv.includes("--ci");
 const CHECKS = ci ? ["bun run check", "bunx cf build", "bun run audit"] : ["bun run check"];
@@ -20,25 +20,7 @@ if (ci) {
   }
 }
 
-// box sends the files without .git, and the check lists files through git, so the box gets a throwaway repo. The box
-// ships its own Bun, so when it differs from package.json's packageManager the pinned one is installed under $HOME
-// (`npm i -g` has no permission there). A box started from a saved copy can hold a .git with no HEAD, so the
-// throwaway repo is made new each time.
-const REMOTE = [
-  "set -e",
-  'want=$(node -p \'require("./package.json").packageManager.split("@")[1]\')',
-  'if [ "$(bun --version 2>/dev/null)" != "$want" ]; then',
-  '  npm i --no-save --prefix "$HOME/.pixfray-bun" "bun@$want" >/dev/null',
-  '  export PATH="$HOME/.pixfray-bun/node_modules/.bin:$PATH"',
-  "fi",
-  "rm -rf .git",
-  "git init -q .",
-  "git add -A",
-  "git -c user.name=box -c user.email=box@example.invalid commit -q --no-verify --allow-empty -m box",
-  "bun install --frozen-lockfile",
-  "echo " + STARTED,
-  ...CHECKS,
-].join("\n");
+const REMOTE = [...BOX_PRELUDE, "echo " + STARTED, ...CHECKS].join("\n");
 const box = spawn("box", ["run", REMOTE], { stdio: ["ignore", "pipe", "inherit"] });
 let output = "";
 box.stdout.setEncoding("utf8").on("data", (chunk: string) => {

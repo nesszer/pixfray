@@ -6,6 +6,9 @@
 // reads the owner page, so those three need no order with e2e. launchChrome() lets one of the four have Chrome at a time.
 // Usage: bun run test:all          (MINI_PORT=5199 by default; set MINI_BASE_URL to reuse a running, seeded server
 //                                   that was started with MINI_LOCAL_TEST=1, and MINI_AUTH_SECRET to its AUTH_SECRET)
+//          node scripts/test-all.ts <name>...  runs only the named tests, in the order given, after the two builds.
+//                                   Names: build-versions, upload-workerd, ui, e2e-local, smoke, dev-ui, arena-browser,
+//                                   overlay-gpu-restart, shaders. `bun run test:all:box` runs the suite on cloud boxes.
 // Nothing here deploys or talks to Twitch or a deployed site. The local `cf dev` runs with MINI_LOCAL_TEST=1, so
 // Connect chat records a local subscription, and e2e-local.ts signs EventSub webhooks with the AUTH_SECRET from
 // .dev.vars. That value is passed to the e2e process environment only and is never printed.
@@ -113,43 +116,99 @@ function summary() {
 process.on("exit", stop);
 // Ctrl-C no longer reaches the detached dev server's group, so the run ends it here.
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => finish(130));
+
+type TestSpec = {
+  label: string;
+  cmd: string;
+  server: boolean;
+  quiet: boolean;
+  env?: () => Record<string, string | undefined>;
+};
+// Every named test: its display name, its command, whether it needs the seeded server (and MINI_BASE_URL), and whether
+// its output is held until it ends (quiet).
+const TESTS: Record<string, TestSpec> = {
+  "build-versions": { label: "module versions", cmd: "node tests/build-versions.ts", server: false, quiet: false },
+  "upload-workerd": { label: "upload (workerd)", cmd: "node tests/upload-workerd.ts", server: false, quiet: false },
+  ui: { label: "ui (dashboard/admin)", cmd: "node tests/ui.ts", server: true, quiet: false },
+  "e2e-local": {
+    label: "e2e local",
+    cmd: "node tests/e2e-local.ts",
+    server: true,
+    quiet: false,
+    env: () => ({ MINI_AUTH_SECRET: devVar("AUTH_SECRET") }), // read only when this test runs
+  },
+  smoke: { label: "smoke (v1 overlay)", cmd: "node tests/smoke.ts", server: true, quiet: true },
+  "dev-ui": { label: "dev-ui (owner page)", cmd: "node tests/dev-ui.ts", server: true, quiet: true },
+  "arena-browser": { label: "arena browser", cmd: "node tests/arena-browser.ts", server: true, quiet: true },
+  "overlay-gpu-restart": {
+    label: "overlay graphics restart",
+    cmd: "node tests/overlay-gpu-restart.ts",
+    server: true,
+    quiet: true,
+  },
+  shaders: { label: "home page shaders", cmd: "node tests/shaders.ts", server: false, quiet: true },
+};
+// Named mode: every name must be known before any build or child process starts.
+const names = process.argv.slice(2);
+for (const name of names) {
+  if (!Object.prototype.hasOwnProperty.call(TESTS, name)) {
+    console.error(`unknown test: ${name}. Known: ${Object.keys(TESTS).join(", ")}`);
+    process.exit(2);
+  }
+}
+function runTest(name: string) {
+  // as: every caller passes a key of TESTS; names from the command line are checked first
+  const test = TESTS[name] as TestSpec;
+  const env: Record<string, string | undefined> = test.server ? { MINI_BASE_URL: base } : {};
+  return run(test.label, test.cmd, { ...env, ...(test.env ? test.env() : {}) }, test.quiet);
+}
+// Starts the server, seeds the test sessions with it stopped, and starts it again.
+async function startSeeded() {
+  await start(); // first start creates the local AuthStore, then sessions are seeded with the server stopped
+  await fetch(base + "/api/session", { headers: { Cookie: "__Host-mini_session=" + "0".repeat(64) } });
+  stop();
+  await sleep(1500);
+  const cookies = seed(path.join(root, persist));
+  process.env.MINI_OWNER_COOKIE = cookies.owner;
+  await start();
+}
+
 try {
-  const built = (async () => {
+  if (names.length) {
     await run("cf build", "bunx cf build");
     await run("cf build (test)", "bunx cf build --mode test");
-    await run("module versions", "node tests/build-versions.ts");
-  })();
-  await Promise.all([
-    (async () => {
-      await run("format, lint, types, unit tests", "bun run check", {}, true);
-      await built;
-      await run("upload (workerd)", "node tests/upload-workerd.ts");
-    })(),
-    (async () => {
-      await built;
-      if (!external) {
-        await start(); // first start creates the local AuthStore, then sessions are seeded with the server stopped
-        await fetch(base + "/api/session", { headers: { Cookie: "__Host-mini_session=" + "0".repeat(64) } });
-        stop();
-        await sleep(1500);
-        const cookies = seed(path.join(root, persist));
-        process.env.MINI_OWNER_COOKIE = cookies.owner;
-        await start();
-      }
-    })(),
-  ]);
-  const env = { MINI_BASE_URL: base };
-  await run("ui (dashboard/admin)", "node tests/ui.ts", env);
-  await Promise.all([
-    run("e2e local", "node tests/e2e-local.ts", { ...env, MINI_AUTH_SECRET: devVar("AUTH_SECRET") }),
-    (async () => {
-      await run("smoke (v1 overlay)", "node tests/smoke.ts", env, true);
-      await run("dev-ui (owner page)", "node tests/dev-ui.ts", env, true);
-      await run("arena browser", "node tests/arena-browser.ts", env, true);
-      await run("overlay graphics restart", "node tests/overlay-gpu-restart.ts", env, true);
-      await run("home page shaders", "node tests/shaders.ts", {}, true);
-    })(),
-  ]);
+    // as: every name was checked against TESTS above
+    if (!external && names.some((name) => (TESTS[name] as TestSpec).server)) await startSeeded();
+    for (const name of names) await runTest(name);
+  } else {
+    const built = (async () => {
+      await run("cf build", "bunx cf build");
+      await run("cf build (test)", "bunx cf build --mode test");
+      await runTest("build-versions");
+    })();
+    await Promise.all([
+      (async () => {
+        await run("format, lint, types, unit tests", "bun run check", {}, true);
+        await built;
+        await runTest("upload-workerd");
+      })(),
+      (async () => {
+        await built;
+        if (!external) await startSeeded();
+      })(),
+    ]);
+    await runTest("ui");
+    await Promise.all([
+      runTest("e2e-local"),
+      (async () => {
+        await runTest("smoke");
+        await runTest("dev-ui");
+        await runTest("arena-browser");
+        await runTest("overlay-gpu-restart");
+        await runTest("shaders");
+      })(),
+    ]);
+  }
 } catch (error) {
   console.error(error);
   results.push(["harness", "FAIL", ""]);
