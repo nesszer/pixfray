@@ -15,6 +15,35 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.33.1 - 2026-12-25
+
+All the pull request checks run with one command on a cloud box.
+
+- `bun run ci:box` (`scripts/check-box.ts --ci`): format, lint, types, unit tests, build and audit on the box, and a
+  secret scan of the branch's history here. It refuses uncommitted changes.
+- `bun run check:box` no longer falls back to this machine when a box starts with a broken `.git`.
+
+The fighter page no longer downloads all 194 character sheets (about 19 MB) on open: a collapsed picker loads the 12 or 13 it shows. "Show all" still loads the rest, for the 3D thumbnails.
+
+- `src/ui.ts`: `addSprite` takes `lazy`; a lazy sprite waits on one shared IntersectionObserver (200px margin) before it requests its picture, and `destroy()` stops watching it.
+- `src/dashboard/state.ts`: `thumb()` passes `lazy: true` for the character picker (after its first 12 tiles) and Ranks; the `/play/` channel rows pass `lazy: false`.
+- `tests/lazy-sprites.test.ts`: lazy sprites request nothing until they intersect, then load their current picture.
+- `tests/ui.ts`: the collapsed picker fetches fewer than 40 character sheets.
+
+The overlay's look lookup (`GET /looks`) now finds each login through the case-insensitive profile index instead of scanning every profile in the channel. Same answers, same keys and same masking of hidden duels.
+
+- `server/room-routes.ts`: the `/looks` query filters on `username COLLATE NOCASE` instead of `lower(username)`, so `profiles_username_ci` is used.
+- `tests/looks-index.test.ts`: the query plan must use the index, and logins match in any letter case.
+
+Each room start no longer reads every profile row. The start-time balance clamp ran on every wake, so a room with N profiles read N rows per start; it now runs only while one of the two non-negative balance triggers is missing, which keeps repairing old rooms once.
+
+- `server/balances.ts` (new): `ensureBalanceTriggers` runs the clamp only when `profiles_money_nonneg_update` or `profiles_money_nonneg_insert` is missing, then creates both triggers. `server/channel.ts` calls it in the constructor.
+
+The home page's film and bevel shaders are checked by what they draw, not only that they load.
+
+- `tests/shaders.ts`, `tests/shaders-page.ts`: render each shader alone at a fixed time on a known picture and check
+  the pixels (`bun run test:shaders`; also part of `bun run test:all`).
+
 ## 0.33.0 - 2026-12-25
 
 Pull request checks run on CircleCI; deploys stay on GitHub Actions.
