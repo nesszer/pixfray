@@ -445,6 +445,7 @@ export function addSprite(
     admitted = true;
     sprites.add(s);
     redraw(s.entry?.url);
+    if (s.pet?.url) redraw(s.pet.url);
   };
   if (lazy) whenNear(canvas, admit);
   else admit();

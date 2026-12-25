@@ -93,7 +93,7 @@ test("an eager sprite requests its picture at once", () => {
   assert.deepEqual(requests, ["/characters/eager.png"]);
 });
 
-test("a lazy sprite stores a pet change before it is seen and requests nothing for it", () => {
+test("a lazy sprite stores a pet change until it is seen, then loads the pet's picture too", () => {
   requests.length = 0;
   const c = canvas("late");
   const handle = ui.addSprite(c, entry("late"), { lazy: true });
@@ -101,7 +101,7 @@ test("a lazy sprite stores a pet change before it is seen and requests nothing f
   handle.pet({ id: "bat", url: "/pets/bat.png" } as never);
   assert.equal(requests.length, 0);
   near().callback([{ target: c, isIntersecting: true }]);
-  assert.deepEqual(requests, ["/characters/late.png"]);
+  assert.deepEqual(requests, ["/characters/late.png", "/pets/bat.png"]);
 });
 
 test("destroying a lazy sprite before it is seen stops its request", () => {
