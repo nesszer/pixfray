@@ -19,6 +19,7 @@ import { claimMessage, EVENTSUB_DEDUPE_MS, releaseMessage } from "./dedupe.ts";
 import { STATS } from "./upgrades.ts";
 import { ensurePointsSchema } from "./points.ts";
 import { ensurePetSchema } from "./pets.ts";
+import { ensureBalanceTriggers } from "./balances.ts";
 import { ensureSpriteSchema, SPRITE_COLUMNS } from "./sprites.ts";
 import { chatEventText, chatReminderText } from "./replies.ts";
 import { duelInactivityMs } from "./model.ts";
@@ -231,17 +232,7 @@ export class ChannelRoom extends DurableObject<Env> {
       int("style_dollars"),
       str("pet"),
     ]);
-    // Balances must never go negative, even from a direct write: the give and shop paths check first, but one bad UPDATE
-    // would otherwise be stored. The one-time UPDATE clamps rows written before this trigger existed.
-    sql.exec(
-      "UPDATE profiles SET dollars = MAX(dollars, 0), style_dollars = MAX(style_dollars, 0) WHERE dollars < 0 OR style_dollars < 0",
-    );
-    sql.exec(
-      "CREATE TRIGGER IF NOT EXISTS profiles_money_nonneg_update BEFORE UPDATE OF dollars, style_dollars ON profiles WHEN NEW.dollars < 0 OR NEW.style_dollars < 0 BEGIN SELECT RAISE(ABORT, 'negative balance'); END;",
-    );
-    sql.exec(
-      "CREATE TRIGGER IF NOT EXISTS profiles_money_nonneg_insert BEFORE INSERT ON profiles WHEN NEW.dollars < 0 OR NEW.style_dollars < 0 BEGIN SELECT RAISE(ABORT, 'negative balance'); END;",
-    );
+    ensureBalanceTriggers(sql);
     const rolled = ensurePetSchema(sql);
     ensureSpriteSchema(sql);
     for (const [table, columns] of SPRITE_COLUMNS) addColumns(sql, table, columns);

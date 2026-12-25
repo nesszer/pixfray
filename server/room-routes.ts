@@ -262,7 +262,7 @@ const ROUTES: { [route: string]: Handler } = {
       out: { [login: string]: Look } = {};
     const rows = room.ctx.storage.sql
       .exec<ProfileRow>(
-        `SELECT ${PROFILE_COLUMNS} FROM profiles WHERE lower(username) IN (${logins.map(() => "?").join(",")})`,
+        `SELECT ${PROFILE_COLUMNS} FROM profiles WHERE username COLLATE NOCASE IN (${logins.map(() => "?").join(",")})`,
         ...logins,
       )
       .toArray();

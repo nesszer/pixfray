@@ -463,7 +463,7 @@ Bot replies and status (room table `bot_status`, one row):
   even one whose `revealAt` is still ahead; a real duel settled after the connect is announced as usual. The local
   subscription's open duels are cancelled at that connect (`chat_disconnected`), so no fake challenge expires into
   real chat. Without fake chat (always in production) a reconnect changes no result. A line Twitch accepted and then
-  dropped (AutoMod, chat settings) counts as done. Alarm errors are logged and never stop the next alarm; each alarm step is guarded on its own (the tick, expired challenges, results and reminder log as `alarm:<step>`, loot as `alarm`), and a database trigger rejects any write that would make `profiles.dollars` or `style_dollars` negative.
+  dropped (AutoMod, chat settings) counts as done. Alarm errors are logged and never stop the next alarm; each alarm step is guarded on its own (the tick, expired challenges, results and reminder log as `alarm:<step>`, loot as `alarm`), and a database trigger rejects any write that would make `profiles.dollars` or `style_dollars` negative. A room start clamps negative stored balances to 0 only while one of those two triggers is missing (a room from before them, or one stopped between the two creates); with both present a start reads no profile rows for this.
   The alarm's tick saves every expiry it applies (rematch locks included), so nothing past due stays stored and
   re-arms the alarm for the current moment.
   An unrated duel's line ends with its "Just for fun" text (Game rules). The pair's last ranked duel this stream ends
@@ -563,6 +563,10 @@ until it starts, and afterimages stand upright on the floor line behind the body
 and all of it is drawn in the overlay: nothing is stored or fetched. If `attack` or `ko` is missing, the overlay
 plays an effect (flash, shake, fade) over `idle`. Static characters live in
 `public/assets/characters.json`; every asset must be listed in `docs/ASSET_LICENSES.md`.
+Character picker and Ranks tiles (`thumb()` in `src/dashboard/state.ts`) request a character sheet only when the
+tile is near the screen (`addSprite` with `lazy`, one shared IntersectionObserver with a 200px margin). The first 12
+picker tiles load at once; a picked character past them shows too, so a collapsed picker fetches 12 or 13 sheets, not 194. The `/play/`
+channel rows also load at once (`lazy: false`). "Show all" loads the rest: `voxAll()` draws a 3D thumbnail for every shown tile.
 
 Custom characters:
 - Ids match `^c-[a-z0-9-]{1,40}$`. `url` is `/api/assets/<channel>/<id>`.

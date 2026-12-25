@@ -154,7 +154,8 @@ function channelRanks(
   hover(() => (lit = true));
   hover(() => (lit = false), ["pointerleave", "blur"]);
   const add = (entry: CatalogEntry, open = "") =>
-    crew.append(thumb(entry, 48, { anim: "walk", active: () => lit }, open));
+    // not lazy: the island starting up holds back the observer, which left these blank for seconds
+    crew.append(thumb(entry, 48, { anim: "walk", active: () => lit, lazy: false }, open));
   // the fighter on the island: the first channel's sets it, and hovering a row brings that row's on
   const stand = (entry: CatalogEntry, label: string, key: "first" | "fallback") => {
     landing.labels.set(entry, label);
