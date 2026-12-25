@@ -15,6 +15,10 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.34.9 - 2026-12-25
+
+A viewer's sprite status and an AI redraw read today's counts through an index, not the whole history (`server/sprites.ts`, `server/sprite-ai.ts`).
+
 ## 0.34.8 - 2026-12-25
 
 Rooms do less work for the same answers, which leaves more of the free daily limits.
