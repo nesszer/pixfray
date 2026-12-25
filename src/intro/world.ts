@@ -1,4 +1,4 @@
-// The night arena of the home page tour and the fighter stage. Everything is instanced boxes, so the scene stays light.
+// The night arena of the home page and the fighter stage. Everything is instanced boxes, so the scene stays light.
 import * as THREE from "three";
 import { bevel } from "./bevel.ts";
 
@@ -32,7 +32,6 @@ type CloudMaterial = ShaderMaterialOf<{
   uS: number;
   uV: number;
 }>;
-type HoardColumn = { x: number; z: number; h: number; gem: RGB | null; s: number };
 
 // A baked night for reflections (shared with the fighter stage): brass, gold, the ring and the wet floor pick it up.
 export function bakeNightEnv(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
@@ -129,9 +128,6 @@ function box<M extends THREE.Material>(parent: THREE.Object3D, mat: M, [w, h, d]
   parent.add(m);
   return m;
 }
-// an open cylinder of additive light (the rank 1 beam, the chest's shaft): uA fades it, uTime moves its bands
-export const lightShaft = (geo: THREE.CylinderGeometry, vertexShader: string, fragmentShader: string) =>
-  new THREE.Mesh(geo, glow({ uA: { value: 0 }, uTime: { value: 0 } }, vertexShader, fragmentShader, THREE.DoubleSide));
 const FLAME = { color: 0x000000, emissive: 0xff8a2a, emissiveIntensity: 1.8 };
 
 const RING_R0 = 3.3,
@@ -552,64 +548,6 @@ export const FACE_UP: Record<DieValue, [number, number, number]> = {
   2: [Math.PI / 2, 0, 0],
 };
 
-// Podium columns for the ladder: one instanced mesh, heights set per frame.
-export function buildPodium(count = 5, cell = 0.3) {
-  const geo = new THREE.BoxGeometry(cell * 0.96, cell * 0.96, cell * 0.96);
-  const mat = new THREE.MeshStandardMaterial({ roughness: 0.62, metalness: 0.12 });
-  mat.onBeforeCompile = (sh) => {
-    sh.vertexShader = after(sh.vertexShader, {
-      common: "varying vec3 vPid;",
-      begin_vertex: `
-        vPid = vec3(0.0);
-        #ifdef USE_INSTANCING
-          vPid = instanceMatrix[3].xyz;
-        #endif`,
-    });
-    sh.fragmentShader = after(sh.fragmentShader, {
-      common: "varying vec3 vPid;",
-      emissivemap_fragment: `
-        totalEmissiveRadiance += diffuseColor.rgb * (smoothstep(0.3, 0.6, diffuseColor.r) * 0.6 + 0.3);
-        {
-          float stone = 1.0 - smoothstep(0.26, 0.4, diffuseColor.r);
-          vec3 an = abs(vNo);
-          vec2 fuv = (an.x > 0.5 ? vLp.zy : an.y > 0.5 ? vLp.xz : vLp.xy) / (2.0 * uHalf.x) + 0.5;
-          vec3 cid = floor(vPid * ${(2 / cell).toFixed(4)} + 0.5) + vNo * 7.0;
-          float pick = fract(sin(dot(cid, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-          vec2 g = floor(fuv * 5.0), fc = fract(fuv * 5.0);
-          float bit = fract(sin(dot(g + cid.xy * 3.1 + cid.z, vec2(27.17, 91.31))) * 15731.743);
-          float inner = step(1.0, g.x) * step(g.x, 3.0) * step(1.0, g.y) * step(g.y, 3.0);
-          float pix = step(0.16, fc.x) * step(fc.x, 0.84) * step(0.16, fc.y) * step(fc.y, 0.84);
-          float glyph = stone * step(0.6, pick) * inner * step(0.42, bit) * pix * (1.0 - an.y);
-          totalEmissiveRadiance += vec3(1.0, 0.42, 0.1) * glyph * (1.2 + 1.2 * fract(pick * 7.3));
-          float edge = 1.0 - smoothstep(0.0, 0.06, 0.5 - max(abs(fuv.x - 0.5), abs(fuv.y - 0.5)));
-          totalEmissiveRadiance += vec3(0.34, 0.42, 0.62) * edge * stone * 0.35;
-        }`,
-    });
-  };
-  bevel(mat, [cell * 0.48, cell * 0.48, cell * 0.48]);
-  const mesh = new THREE.InstancedMesh(geo, mat, count * 18 * 4); // up to 18 levels of 2x2 cubes per column
-  mesh.castShadow = true;
-  mesh.frustumCulled = false;
-  return { mesh, cell };
-}
-
-export function buildCoins(count = 40, unit = 0.05) {
-  const disc: [number, number][] = [];
-  for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) if (a * a + b * b <= 5) disc.push([a, b]);
-  const geo = new THREE.BoxGeometry(unit * 0.95, unit * 0.95, unit * 0.95);
-  const mat = new THREE.MeshStandardMaterial({
-    color: 0xf0c060,
-    metalness: 0.35,
-    roughness: 0.35,
-    emissive: 0xb07818,
-    emissiveIntensity: 0.9,
-  });
-  bevel(mat, [unit * 0.475, unit * 0.475, unit * 0.475]);
-  const mesh = new THREE.InstancedMesh(geo, mat, count * disc.length);
-  mesh.frustumCulled = false;
-  return { mesh, disc, unit, count };
-}
-
 export function buildClouds() {
   const group = new THREE.Group(),
     mats: CloudMaterial[] = [];
@@ -650,128 +588,4 @@ export function buildClouds() {
     mats.push(mat);
   }
   return { group, mats };
-}
-
-export function buildChest() {
-  const group = new THREE.Group(),
-    lid = new THREE.Group();
-  const wood = bevel(new THREE.MeshStandardMaterial({ color: 0x5a3519, roughness: 0.8 }), [0.7, 0.3, 0.42], 0.6);
-  const brass = bevel(
-    new THREE.MeshStandardMaterial({ color: 0xd8ae5a, roughness: 0.3, metalness: 0.9 }),
-    [0.72, 0.05, 0.44],
-    0.6,
-  );
-  const goldMat = new THREE.MeshStandardMaterial({
-    color: 0xffd27a,
-    emissive: 0xffa632,
-    emissiveIntensity: 1.6,
-    roughness: 0.3,
-    metalness: 0.5,
-  });
-  box(group, wood, [1.4, 0.6, 0.84], [0, 0.3, 0]);
-  for (const x of [-0.5, 0.5]) box(group, brass, [0.12, 0.62, 0.86], [x, 0.3, 0]);
-  box(group, brass, [1.42, 0.08, 0.86], [0, 0.62, 0]);
-  box(group, goldMat, [1.3, 0.06, 0.74], [0, 0.6, 0]);
-  for (let i = 0; i < 14; i++) {
-    const h = 0.08 + hash(i, 3) * 0.08;
-    box(group, goldMat, [0.12, h, 0.12], [(hash(i, 1) - 0.5) * 1.1, 0.64, (hash(i, 2) - 0.5) * 0.6]);
-  }
-  lid.position.set(0, 0.66, -0.42);
-  box(lid, wood, [1.4, 0.24, 0.84], [0, 0.12, 0.42]);
-  for (const x of [-0.5, 0.5]) box(lid, brass, [0.12, 0.26, 0.86], [x, 0.12, 0.42]);
-  box(lid, brass, [0.16, 0.18, 0.06], [0, 0, 0.86]); // the clasp
-  for (const m of [...group.children, ...lid.children]) m.castShadow = true;
-  group.add(lid);
-  const shaft = lightShaft(
-    new THREE.CylinderGeometry(0.75, 0.55, 3.2, 24, 1, true),
-    "varying vec2 vUv; varying vec3 vN, vV; void main(){ vUv = uv; vec4 mv = modelViewMatrix * vec4(position, 1.); vN = normalMatrix * normal; vV = -mv.xyz; gl_Position = projectionMatrix * mv; }",
-    `uniform float uA, uTime; varying vec2 vUv; varying vec3 vN, vV;
-      void main(){ float d = clamp(abs(dot(normalize(vN), normalize(vV))), 0.0, 1.0), y = clamp(1.0 - vUv.y, 0.0, 1.0);
-        float rays = 0.6 + 0.4 * step(0.5, fract(vUv.x * 9.0 + uTime * 0.05));
-        float a = uA * d * sqrt(d) * y * y * rays * 0.15;   // no pow(): pow(0, y) is NaN on some GPUs
-        gl_FragColor = vec4(vec3(1.0, 0.7, 0.3) * a, 1.0); }`,
-  );
-  shaft.position.y = 0.62 + 1.6;
-  group.add(shaft);
-  const light = new THREE.PointLight(0xffb44a, 0, 6, 1.6);
-  light.position.set(0, 1.0, 0.1);
-  group.add(light);
-  return { group, lid, shaft, light, gold: goldMat };
-}
-
-export function buildHoard({ radius = 1.6, cell = 0.14 }: { radius?: number; cell?: number } = {}) {
-  const cols: HoardColumn[] = [];
-  const n = Math.ceil(radius / cell);
-  for (let a = -n; a <= n; a++)
-    for (let b = -n; b <= n; b++) {
-      const r = Math.hypot(a, b) * cell;
-      if (r > radius * (0.85 + hash(a, b) * 0.2)) continue;
-      const h = Math.max(
-        cell * 0.5,
-        Math.round((Math.pow(Math.max(0, 1 - r / radius), 1.15) * 1.25 + hash(a * 3, b) * 0.1) / (cell * 0.5)) *
-          cell *
-          0.5,
-      );
-      cols.push({
-        x: a * cell,
-        z: b * cell,
-        h,
-        gem: hash(a + 5, b * 2) > 0.965 ? (hash(a, b + 9) > 0.5 ? [0.85, 0.15, 0.2] : [0.2, 0.45, 0.95]) : null,
-        s: hash(a * 7, b * 5),
-      });
-    }
-  const mat = bevel(
-    new THREE.MeshStandardMaterial({ roughness: 0.45, metalness: 0.6, emissive: 0x3a2404, emissiveIntensity: 0.25 }),
-    [cell * 0.47, 0.5, cell * 0.47],
-    0.7,
-  );
-  const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(cell * 0.94, 1, cell * 0.94), mat, cols.length);
-  cols.forEach((c, i) => {
-    const [r, g, b] = c.gem ?? [0.95, 0.68 + c.s * 0.12, 0.25 + c.s * 0.1];
-    mesh.setColorAt(i, col.setRGB(r, g, b, THREE.SRGBColorSpace));
-  });
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  mesh.frustumCulled = false;
-  // the centre column (r = 0) always passes the radius test
-  return { mesh, cols, top: cols.find((c) => !c.x && !c.z)!.h };
-}
-
-// The finale's stream frame: a 16:9 bezel whose cubes fly in from a scatter (see main.ts), with a lit inner edge.
-export function buildFrame({ w = 19.2, h = 10.8, unit = 0.4 }: { w?: number; h?: number; unit?: number } = {}) {
-  const slots: [number, number][] = [];
-  const nx = Math.round(w / unit),
-    ny = Math.round(h / unit);
-  for (let i = -1; i <= nx; i++) for (const j of [-1, ny]) slots.push([i, j]);
-  for (let j = 0; j < ny; j++) for (const i of [-1, nx]) slots.push([i, j]);
-  const list = slots.map(([i, j], k) => ({
-    x: (i + 0.5) * unit - w / 2,
-    y: (j + 0.5) * unit - h / 2,
-    from: new THREE.Vector3((hash(k, 1) - 0.5) * 30, (hash(k, 2) - 0.5) * 18, 6 + hash(k, 3) * 10),
-    delay: hash(k, 4) * 0.45,
-    spin: (hash(k, 5) - 0.5) * 8,
-  }));
-  const mat = bevel(
-    new THREE.MeshStandardMaterial({ color: 0x6b5434, emissive: 0x3a2410, roughness: 0.35, metalness: 0.75 }),
-    [unit * 0.48, unit * 0.48, unit * 0.9],
-    0.8,
-  );
-  const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(unit * 0.96, unit * 0.96, unit * 1.8), mat, list.length);
-  mesh.frustumCulled = false;
-  const edgeMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(1.6, 1.25, 0.75),
-    transparent: true,
-    opacity: 0,
-  });
-  const edges = new THREE.Group();
-  for (const [ew, eh, ex, ey] of [
-    [w, 0.05, 0, h / 2],
-    [w, 0.05, 0, -h / 2],
-    [0.05, h, -w / 2, 0],
-    [0.05, h, w / 2, 0],
-  ] satisfies [number, number, number, number][])
-    box(edges, edgeMat, [ew, eh, 0.05], [ex, ey, 0.92]);
-  const group = new THREE.Group();
-  group.add(mesh, edges);
-  return { group, mesh, list, edgeMat, w, h, unit };
 }

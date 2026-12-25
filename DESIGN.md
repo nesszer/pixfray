@@ -1,6 +1,6 @@
 # PixFray design
 
-Applies to every page PixFray renders: the home page tour (`/`), the picker (`/play/`), a channel's fighter page
+Applies to every page PixFray renders: the home page (`/`), the picker (`/play/`), a channel's fighter page
 (`/?channel=`), `/start/`, `/changelog/`, the mod page (`/admin/`), the owner page, the not-found page and the OBS overlay.
 The look is a **night arena tavern**: warm near-black wood, one gold trim accent, Fraunces headings, and the 3D
 arena scene behind the page. Everything here is already built in `public/dashboard.css` (pages) and
@@ -70,10 +70,10 @@ Write one line for yourself before laying anything out: who opens this page and 
 ## 5. Motion
 
 - The arena moves only as **baked stills scrubbed by scroll** (`src/scrub.ts`, `public/assets/scene/seq/`). Only the
-  home page runs live WebGL as the page itself, and the fighter stage is the one live 3D view elsewhere.
+  home page (its duel picture) and the fighter stage run live WebGL.
 - Other motion is feedback for an interaction: hover lift, tab panel settling, the Save bar stepping aside. No
   entrance or decorative scroll animations.
-- Everything respects `prefers-reduced-motion`: scrubs and tours cut to whole steps.
+- Everything respects `prefers-reduced-motion`: scrubs cut to whole steps, and the home page duel jumps to its result.
 - The home page keeps its frame budget: it caps resolution and steps quality down on slow machines. Don't add work
   per frame without measuring it.
 
@@ -121,7 +121,7 @@ Each of these came back in a review round. Check for them by name.
 2. **Second gold button:** more than one `.btn-primary` on a screen, or the header button competing with the page's.
 3. **Gold fill selection:** a filled gold box instead of the lock-on corners.
 4. **New color or size:** a hex value, font size, radius or spacing outside the tokens.
-5. **Live backdrop:** a full-page live WebGL scene on a page other than `/`.
+5. **Live backdrop:** a live WebGL scene behind a page's text.
 6. **Dimmed steps:** marking the active step by fading the others; the active step is the open one, and the rest fold to one line at full contrast.
 7. **Fake controls:** a picture of controls (the locked mod-page preview) drawn so it looks clickable.
 8. **Hidden row:** chips or tabs cut off at the edge with no sign they scroll.

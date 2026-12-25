@@ -741,8 +741,8 @@ try {
       await attrIs(page, ".brand", "href", "/", "the brand goes home (the intro)");
       // the home page is the intro, and it offers the way back to the channel picked last
       await page.goto(base + "/");
-      await waitText(page, "#hero-actions .btn", /^Back to miolafff$/);
-      await attrIs(page, "#hero-actions .btn", "href", "/?channel=miolafff");
+      await waitText(page, "#hero-actions [data-pick]", /^Back to miolafff$/);
+      await attrIs(page, "#hero-actions [data-pick]", "href", "/?channel=miolafff");
     });
   // 1c. With many channels signed up, eight rows show and the rest are a search away.
   await withPage(sizes[0], async (page) => {
@@ -2971,22 +2971,46 @@ try {
     await countIs(page, "#build-list > *", 5, "five builds and no buy button");
     assert.doesNotMatch(await text(page, "#build-list"), /null/, "no slot for sale leaves no text");
   });
-  // The intro (the home page; /intro/ moves there): the loader finishes (WebGL or the text-only fallback), the headline
-  // shows and nothing overflows while scrolling. A first visit offers the picker.
+  // The home page (/intro/ moves there): the headline, the links and the chat are there before the 3D arena is, Send
+  // plays the example duel to kai's win, and nothing overflows. A first visit offers the picker.
   for (const size of sizes)
     await withPage(size, async (page) => {
       await page.route("**/api/leaderboard/**", (r) => json(r, board));
       await page.goto(base + "/intro/");
       assert.equal(new URL(page.url()).pathname, "/", "the old /intro/ address moves to the home page");
-      await attrIs(page, "#hero-actions .btn", "href", "/play/");
+      await attrIs(page, "#hero-actions [data-pick]", "href", "/play/");
+      for (const sel of ["h1", "#hero-actions", "#log", "#send"])
+        assert.ok(await page.locator(sel).isVisible(), `home ${size.name}: ${sel} hidden before the arena is up`);
+      await countIs(page, ".btn-primary:visible", 1, "one gold button");
       await page.waitForSelector("#loader.is-done", { state: "attached", timeout: 30000 });
-      assert.ok(await page.locator("h1").isVisible(), `intro ${size.name}: headline hidden`);
-      for (const y of [0, 0.5, 1]) {
-        await page.evaluate((f) => scrollTo(0, f * (document.documentElement.scrollHeight - innerHeight)), y);
-        await page.waitForTimeout(300);
-        await noOverflow(page, `intro ${size.name} at ${y}`);
-      }
+      await noOverflow(page, `home ${size.name} waiting`);
+      // other text gets the bot's help line, an empty box gets the hint; neither starts a duel
+      await page.fill("#line", "<b>hi</b>");
+      await page.click("#send");
+      await textHas(page, "#log", /kai: <b>hi<\/b>\s*PixFray: Type !fight @rin to start\./, "typed text stays text");
+      await page.fill("#line", "");
+      await page.click("#send");
+      await visibleIs(page, "#chat-hint", true);
+      await attrIs(page, "#picture", "data-state", "idle");
+      // sending again halfway starts the duel over: one winner line, not two
+      await page.fill("#line", "!fight @rin");
+      await page.click("#send");
+      await waitText(page, "#log", /rin: !accept/);
+      await page.click("#send");
+      await waitText(page, "#send", /^Send again$/);
+      assert.equal((await text(page, "#log")).match(/kai wins/g)?.length, 1, "one winner line");
+      await textHas(page, "#roll", /^kai wins\. Elo 1000 to 1015, \+\$5$/);
+      await textHas(page, "#hp-rin", /0 \/ 100/);
+      await noOverflow(page, `home ${size.name} after the duel`);
+      await shot(page, "home-duel-end-" + size.name);
     });
+  // With reduced motion the duel's result shows at once.
+  await withPage(sizes[0], async (page) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(base + "/");
+    await page.click("#send");
+    await textHas(page, "#roll", /^kai wins/);
+  });
   await allPages();
   // a browser without WebGL2 gets the text-only page and this one deliberate error
   // (in dev, Vite's client also logs when it can't forward that error to the server, and the worker's dev HMR client
