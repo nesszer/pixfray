@@ -8,10 +8,13 @@ version: 2.1
 
 jobs:
   check:
+    parameters:
+      rc: {type: string}
+      part: {type: string, default: steps}
     docker:
       # Node runs the .ts scripts with no flags; pinned to the version they are checked on.
       - image: cimg/node:22.22.3@sha256:839b2f09a95b90c6f3cee344bfbb3e3fda8c26d12ede6d7f76666cacf86486dc
-    resource_class: large
+    resource_class: << parameters.rc >>
     environment:
       BUN_VERSION: 1.5.0
       BUN_SHA256: a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e
@@ -36,15 +39,16 @@ jobs:
             tar -xzf gitleaks.tar.gz -C ~/bin gitleaks
             echo 'export PATH="$HOME/bin:$PATH"' >> "$BASH_ENV"
       - run: bun install --frozen-lockfile
-      - run: bun run check
-      - run: bunx cf build
-      # Fails on a high or critical advisory in any installed package.
-      - run: bun run audit
-      - run:
-          name: Scan the git history for secrets
-          command: gitleaks git --config .gitleaks.toml --redact --no-banner .
+      - run: PART=<< parameters.part >> bash .circleci/probe.sh
 
 workflows:
   ci:
     jobs:
-      - check
+      - check: {name: large, rc: large}
+      - check: {name: files, rc: large, part: files}
+      - check: {name: conc, rc: large, part: conc}
+      - check: {name: large2, rc: large}
+      - check: {name: large-gen2, rc: large.gen2}
+      - check: {name: medium, rc: medium}
+      - check: {name: xlarge, rc: xlarge}
+      - check: {name: 2xlarge, rc: 2xlarge}
