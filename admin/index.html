@@ -14,7 +14,7 @@
 </div></header>
 <main class="page">
   <header class="page-header compact">
-    <h1 data-channel>Duel controls for %SITE_CHANNEL%</h1>
+    <h1 id="setup-title">Duel controls for %SITE_CHANNEL%</h1>
     <p class="subtitle">For the broadcaster and moderators. Changes reach every OBS overlay right away.</p>
     <p class="meta" id="meta"></p>
   </header>
@@ -185,14 +185,12 @@
       </section>
     </div>
     <div role="tabpanel" id="panel-chat" aria-labelledby="tab-chat" tabindex="0" hidden>
+      <div class="setup-grid">
+        <div class="setup-main">
       <section class="section" id="setup-check" aria-labelledby="check-title">
         <h2 id="check-title">Stream setup</h2>
         <p class="muted small" id="check-intro">Each step turns Done by itself.</p>
         <p class="status" id="check-status" role="status"></p>
-        <div class="callout small" id="setup-account" hidden>
-          <p>Setting up <strong id="setup-account-name"></strong>. Not the account you stream on?</p>
-          <a class="btn btn-small" href="/start/?switch=1">Switch account</a>
-        </div>
         <ol class="checklist setup-steps" id="checklist">
           <li id="check-bot" tabindex="-1" hidden><span class="badge" data-badge>…</span><div>
             <h3>Add the PixFray bot to your chat</h3>
@@ -202,9 +200,25 @@
           </div><button class="btn btn-small step-toggle" type="button" aria-expanded="false" hidden>Show</button></li>
           <li id="check-overlay" tabindex="-1"><span class="badge" data-badge>…</span><div>
             <h3>Add the overlay to OBS</h3>
-            <p class="status" id="live" role="status"></p>
             <p class="small muted" data-detail></p>
             <div class="stack" id="obs-setup">
+              <div class="stack" id="obs-drag">
+                <a class="obs-tile" id="obs-tile" draggable="true" aria-describedby="copy-status"><svg class="mark" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 2h6v6H2zM12 2h6v6h-6zM7 7h6v6H7zM2 12h6v6H2zM12 12h6v6h-6z"/></svg><strong>PixFray overlay</strong><span class="small muted">Drag into OBS, or click to copy the link</span></a>
+                <p class="small">Drop it on the preview in OBS and click Yes when OBS asks. It adds the overlay at 1920 × 1080.</p>
+              </div>
+              <p class="status" id="live" role="status"></p>
+              <div class="toolbar"><button class="btn" id="copy" type="button">Copy link</button></div>
+              <p class="status" id="copy-status" role="status"></p>
+              <details class="small" id="obs-manual"><summary>Add it by hand with the link</summary>
+                <div class="stack">
+                  <ol>
+                    <li>Click Copy link.</li>
+                    <li>In OBS, add a Browser Source and paste the whole link as its URL.</li>
+                    <li>Set it to 1920 × 1080 at 30 FPS, and turn off "Shutdown source when not visible".</li>
+                  </ol>
+                  <div><label for="obs-url">OBS Browser Source URL</label><input id="obs-url" readonly></div>
+                </div>
+              </details>
               <div id="picks">
                 <p class="small muted">These are ready to go. Change any now, or later in the settings.</p>
                 <div class="two">
@@ -240,22 +254,6 @@
                 </div>
                 <p class="status" id="picks-status" role="status"></p>
               </div>
-              <div class="stack" id="obs-drag">
-                <p class="small">Drag this tile onto the preview in OBS and click Yes when OBS asks. It adds the overlay at 1920 × 1080.</p>
-                <a class="obs-tile" id="obs-tile" draggable="true" aria-describedby="copy-status"><svg class="mark" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 2h6v6H2zM12 2h6v6h-6zM7 7h6v6H7zM2 12h6v6H2zM12 12h6v6h-6z"/></svg><strong>PixFray overlay</strong><span class="small muted">Drag into OBS, or click to copy the link</span></a>
-              </div>
-              <div class="toolbar"><button class="btn" id="copy" type="button">Copy link</button></div>
-              <p class="status" id="copy-status" role="status"></p>
-              <details class="small" id="obs-manual"><summary>Add it by hand with the link</summary>
-                <div class="stack">
-                  <ol>
-                    <li>Click Copy link.</li>
-                    <li>In OBS, add a Browser Source and paste the whole link as its URL.</li>
-                    <li>Set it to 1920 × 1080 at 30 FPS, and turn off "Shutdown source when not visible".</li>
-                  </ol>
-                  <div><label for="obs-url">OBS Browser Source URL</label><input id="obs-url" readonly></div>
-                </div>
-              </details>
             </div>
           </div><button class="btn btn-small step-toggle" type="button" aria-expanded="false" hidden>Show</button></li>
           <li id="check-fray" tabindex="-1" hidden><span class="badge" data-badge>…</span><div>
@@ -273,6 +271,10 @@
             <p class="small muted" data-detail></p>
           </div></li>
         </ol>
+        <div class="callout small" id="setup-account" hidden>
+          <p>Setting up <strong id="setup-account-name"></strong>. Not the account you stream on?</p>
+          <a class="btn btn-small" href="/start/?switch=1">Switch account</a>
+        </div>
         <details class="small" id="overlay-settings"><summary>Overlay settings: size, sounds, announcements</summary>
           <div class="stack">
             <fieldset class="stack" id="overlay-switches">
@@ -290,6 +292,23 @@
           </div>
         </details>
       </section>
+        </div>
+        <aside class="setup-side" aria-label="Sample stream and test chat">
+          <figure class="sample">
+            <figcaption><strong>Sample stream</strong> <span class="small muted">Sample fighters. Nothing is saved.</span></figcaption>
+            <div class="sample-stage" id="sample-stage"><iframe id="sample-frame" title="Sample stream: fighters in a duel"></iframe></div>
+          </figure>
+          <section class="chat" aria-labelledby="test-title">
+            <h2 id="test-title">Test chat</h2>
+            <div class="chat-log" id="test-log" aria-live="polite"></div>
+            <p class="chat-hint" id="test-hint" role="status" hidden></p>
+            <form class="chat-form" id="test-form">
+              <input id="test-input" value="!fight @Mochi" autocomplete="off" aria-label="Test chat message">
+              <button class="btn" id="test-send" type="submit">Send</button>
+            </form>
+          </section>
+        </aside>
+      </div>
       <section class="section" id="chat-box" aria-labelledby="chat-title" hidden>
         <h2 id="chat-title">Twitch chat connection</h2>
         <p class="muted small" id="chat-text"></p>

@@ -8,6 +8,16 @@ import { acceptLoot } from "./overlay-loot.ts";
 
 const DEMO_PRIZES = ["$4", "$7", "$12", "$3", "the Ocean recolor", "$50", "the Sparkles trail", "$6"];
 
+// The scripted duel the site's test chat asks for: Bean always crits and Mochi always misses, so Bean wins.
+let playBeanDuel: (() => void) | null = null;
+// True from the scripted duel's start until its events have played, so random duels wait for it.
+let beanDuelPlaying = false;
+
+// Plays one Bean vs Mochi duel ahead of the random ones, then posts { demoDuelDone } to the page that embeds the demo.
+export function startBeanDuel() {
+  playBeanDuel?.();
+}
+
 // A local-only duel preview, shaped like real server snapshots and events; returns its timer.
 export function setupDemoArena() {
   const demoProfiles = (
@@ -91,16 +101,24 @@ export function setupDemoArena() {
   // 5 hits for 34, 3-4 misses, 1-2 is countered for 34, each blow up to 20% lighter or heavier. After 12 rolls more HP
   // wins, a tie goes to sudden death.
   // Like a real !accept, the whole duel arrives at once (settled snapshot plus events) and the overlay replays it.
-  function quickDuel() {
+  // scripted: Bean (a) vs Mochi (b), with fixed rolls; otherwise a random pair with random rolls
+  function quickDuel(scripted: boolean) {
     round++;
     let a, b;
-    do {
-      const pool = [...demoProfiles];
-      // the pool holds 8 profiles, so both picks exist
-      a = pool.splice(Math.floor(Math.random() * pool.length), 1)[0]!;
-      b = pool[Math.floor(Math.random() * pool.length)]!;
-    } while ([a.userId, b.userId].sort().join() === lastPair);
-    lastPair = [a.userId, b.userId].sort().join();
+    if (scripted) {
+      // the demo roster always has Bean and Mochi, so both finds exist
+      a = demoProfiles.find((f) => f.username === "bean")!;
+      // the demo roster always has Bean and Mochi, so both finds exist
+      b = demoProfiles.find((f) => f.username === "mochi")!;
+    } else {
+      do {
+        const pool = [...demoProfiles];
+        // the pool holds 8 profiles, so both picks exist
+        a = pool.splice(Math.floor(Math.random() * pool.length), 1)[0]!;
+        b = pool[Math.floor(Math.random() * pool.length)]!;
+      } while ([a.userId, b.userId].sort().join() === lastPair);
+      lastPair = [a.userId, b.userId].sort().join();
+    }
     const id = "demo-duel-" + round,
       hp = { [a.userId]: 100, [b.userId]: 100 };
     const events = [event({ type: "duel_started", duelId: id, a: a.userId, b: b.userId, round, hp: { ...hp } })];
@@ -120,7 +138,7 @@ export function setupDemoArena() {
         }
         decision = "sudden_death";
       }
-      const die = 1 + Math.floor(Math.random() * 6);
+      const die = scripted ? (attacker === a ? 6 : 3) : 1 + Math.floor(Math.random() * 6);
       const base = { type: "duel_action", duelId: id, die };
       if (die === 3 || die === 4) {
         events.push(
@@ -204,6 +222,11 @@ export function setupDemoArena() {
     snapshot();
     events.forEach(queueArenaEvent);
   }
+  playBeanDuel = () => {
+    if (beanDuelPlaying) return;
+    beanDuelPlaying = true;
+    quickDuel(true);
+  };
   // A loot drop now and then, shaped like the server's (server/room-bot.ts lootShow): three fighters grab one each.
   let lootAt = Date.now() + 6000,
     loot: LootShow | null = null,
@@ -237,7 +260,13 @@ export function setupDemoArena() {
       nextAt = Date.now() + 3500;
       return;
     }
-    if (Date.now() >= nextAt) quickDuel();
+    if (beanDuelPlaying) {
+      beanDuelPlaying = false;
+      window.parent.postMessage({ demoDuelDone: true }, location.origin);
+      nextAt = Date.now() + 3500;
+      return;
+    }
+    if (Date.now() >= nextAt) quickDuel(false);
   }, 250);
 }
 

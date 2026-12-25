@@ -4,6 +4,7 @@ import { errorText, h, $, setStatus, timeAgo, on, busy, button, CHANNEL } from "
 import type { BotStatus, ChatStatus } from "../parse.ts";
 import site from "../../site.config.js";
 import { S, admin, access, mayBroadcast, broadcasterHere, post, load, selectTab } from "./state.ts";
+import { say } from "./setup-side.ts";
 
 // The chat source as the admin read saw it.
 const chatOf = (): ChatStatus => admin().chatStatus || {};
@@ -273,6 +274,7 @@ export function renderChecklist() {
   }
   // The overlay connected, or the bot answered !fray, while its step was open: say so for 20 s, then fold the step.
   const frayNow = frayDone();
+  if (overlayNow && !overlayWas && shownOpen === "check-overlay") say("PixFray: OBS is connected.");
   if (overlayNow && !overlayWas && shownOpen === "check-overlay")
     celebrate(
       "check-overlay",
