@@ -328,18 +328,19 @@ function handleArenaEvent(event: ArenaEvent) {
 const duelGap = () => Math.max(size * 2, 190);
 const duelGapMin = () => Math.min(duelGap(), Math.max(96, size * DUEL_GROW));
 const barBase = (s: number) => Math.max(72, Math.min(116, s * 0.9)); // the hp bar; its "100/100" text fits the minimum
-// Bars shrink (to 64 px at least) only when neighbouring meeting points are packed so close that full bars would touch.
-export function barWidthOf(s: number) {
-  const base = barBase(s),
-    xs = [...meetPoints.values()].sort((p, q) => p.x - q.x);
+// The widest bar the meeting points leave room for: a frame asks once, after everyone moved, and hands it to barWidthOf.
+export function barRoom() {
+  const xs = [...meetPoints.values()].sort((p, q) => p.x - q.x);
   let room = Infinity;
   for (let i = 0; i < xs.length; i++) {
     // i (and i - 1 when i > 0) are indexes of xs
     room = Math.min(room, xs[i]!.gap - 8);
     if (i) room = Math.min(room, xs[i]!.x - xs[i - 1]!.x - (xs[i]!.gap + xs[i - 1]!.gap) / 2 - 8);
   }
-  return Math.max(64, Math.min(base, room));
+  return room;
 }
+// Bars shrink (to 64 px at least) only when neighbouring meeting points are packed so close that full bars would touch.
+export const barWidthOf = (s: number, room: number) => Math.max(64, Math.min(barBase(s), room));
 // The free spot nearest the midpoint that keeps neighbouring duels' hp bars and dice clear; when none is left the gap
 // shrinks 8 px at a time down to duelGapMin, which also tightens the slot to bar width plus a margin.
 export function placeMeet(mid: number) {
