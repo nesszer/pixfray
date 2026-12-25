@@ -108,6 +108,7 @@ function advance(at: number) {
       practiceForm.classList.add("won");
       copyBtn.hidden = false;
       againBtn.hidden = false;
+      log.scrollTop = log.scrollHeight; // the buttons just shrank the log, so the newest line is scrolled to again
     }
   }
 }

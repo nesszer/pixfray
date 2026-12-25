@@ -3455,6 +3455,30 @@ try {
       await offCentre("#practice-copy");
       await offCentre("#practice-again");
     });
+  // Phones: after a win the log ends on the newest line, and that line is visible above the buttons.
+  await withPage(sizes[1], async (page, context) => {
+    await practiceGuard(context);
+    const leaks = practiceLeaks(page);
+    await visit(page, fighterPage, "#try-duel");
+    await practiceEnter(page, leaks);
+    await practiceToWin(page, leaks);
+    const newest = await page.evaluate(() => {
+      // index.html always renders #chat-log and #practice-copy, and the win line is in the log, so these `!` are safe.
+      const log = document.querySelector<HTMLElement>("#chat-log")!;
+      // The log always holds the win line after a win, so it has a last child.
+      const newestLine = log.lastElementChild!;
+      const last = newestLine.getBoundingClientRect();
+      const top = log.getBoundingClientRect();
+      // #practice-copy is in index.html and was shown by the win, so the lookup finds it.
+      const copy = document.querySelector<HTMLElement>("#practice-copy")!.getBoundingClientRect();
+      return {
+        text: newestLine.textContent,
+        visible: last.top >= top.top && last.bottom <= Math.min(top.bottom, copy.top),
+      };
+    });
+    assert.equal(newest.text, practiceWin, "the log ends on the win line");
+    assert.ok(newest.visible, "the win line is visible above the buttons");
+  });
   // Phones: the roll line sits on its own full-width line above the two HP plates, and each gap is 8 px or more at 390 and 320.
   for (const s of [sizes[1], { name: "320", width: 320, height: 640 }])
     await withPage(s, async (page, context) => {
