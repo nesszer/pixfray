@@ -145,13 +145,14 @@ test("the terms page names the banned art, removal, no guarantees and no tie to 
     "start/index",
     "changelog/index",
     "privacy/index",
+    "terms/index",
     "admin/index",
+    "admin/dev/index",
     "public/404",
   ])
-    assert.ok(
-      read(page + ".html")
-        .toString("utf8")
-        .includes('<a href="/terms/">Terms</a>'),
+    assert.match(
+      read(page + ".html").toString("utf8"),
+      /<a href="\/terms\/"(?: aria-current="page")?>Terms<\/a>/,
       page,
     );
 });
