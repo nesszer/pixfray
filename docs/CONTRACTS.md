@@ -274,8 +274,9 @@ before it. The only
 message a client may send is the text `ping`, which the room's WebSocket auto-response answers with
 `pong` without waking the Durable Object; any other client message closes the socket with 1008.
 `src/served/arena-client.ts` pings every 20 s and replaces a socket that has received nothing, not even
-`pong`, for 45 s (half open). Reconnect with backoff, and use `GET /api/state/:channel` for the state
-after each (re)connect.
+`pong`, for 45 s (half open). Reconnect with backoff, and read `GET /api/state/:channel` once on load (the overlay's channel-off check and
+first snapshot are the same read) and again after each reconnect. A fresh load needs no second read, since a socket that
+opens gets its snapshot at once; the client asks again only when the first read failed.
 
 ```
 Snapshot = {

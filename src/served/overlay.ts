@@ -23,16 +23,21 @@ import { addCatalog, ids, loadArenaCatalog, sprites } from "./overlay-sprites.ts
 import { banners, glows, push, sparks } from "./overlay-fx.ts";
 import { liveAnnouncements, results } from "./overlay-duels.ts";
 import { build, connect, ownVersion, updateStatus, watchBuild } from "./overlay-sync.ts";
+import type { FirstState } from "./arena-client.ts";
 import { nameColor, startDrawing } from "./overlay-draw.ts";
 import { lootDebug } from "./overlay-loot.ts";
 
 // The server's reason when the channel is off ('paused' | 'not_enabled'); '' (any other answer) lets the overlay run.
-async function channelOff() {
+// The same answer is the arena's first snapshot, so an ok answer comes back as `first` and the client does not read again.
+async function readChannel(): Promise<{ off: string; first?: FirstState }> {
   try {
-    const r = await fetch(`/api/state/${channel}`, { headers: { Accept: "application/json" } });
-    return r.status === 403 ? String((await r.json())?.off || "") : "";
+    // no-store: the answer is the arena's first snapshot, so a cached copy would start the overlay on old state
+    const r = await fetch(`/api/state/${channel}`, { cache: "no-store", headers: { Accept: "application/json" } });
+    if (r.status === 403) return { off: String((await r.json())?.off || "") };
+    if (!r.ok) return { off: "" };
+    return { off: "", first: { state: await r.json(), at: Date.now() } };
   } catch {
-    return "";
+    return { off: "" }; // the client asks for the state itself
   }
 }
 
@@ -110,7 +115,7 @@ function exposeDebug() {
 async function start() {
   if (!stage) return;
   await configure();
-  const off = demo ? "" : await channelOff();
+  const { off, first } = demo ? { off: "", first: undefined } : await readChannel();
   if (off) return showOff(off);
   addEventListener("resize", resize);
   resize();
@@ -120,7 +125,7 @@ async function start() {
   ids.push(...[...sprites.keys()].filter((id) => !sprites.get(id)!.custom));
   watchBuild();
   startDrawing();
-  connect();
+  connect(first);
   if (debug && arenaEnabled) exposeDebug();
   updateStatus();
 }
