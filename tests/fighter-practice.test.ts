@@ -5,6 +5,7 @@ import {
   ACCEPT_DELAY,
   PRACTICE_NAMES,
   practiceClock,
+  practiceRival,
   practiceStart,
   practiceStep,
   type PracticeState,
@@ -103,4 +104,10 @@ test("the practice log says You for the viewer's side and the bot's name for the
 test("when the rival hits, the line says You lose", () => {
   const rivalHits = duelLines({ kai: "you", rin: "trainingbot", winner: "x", you: "rin" });
   assert.ok(rivalHits.some((line) => line.text === "you: 5. Hit. You lose 40 HP."));
+});
+
+test("the bot's duel draws toon-robot when it is in the catalog, else the first other character", () => {
+  assert.deepEqual(practiceRival([{ id: "cat" }, { id: "toon-robot" }, { id: "fox" }]), { id: "toon-robot" });
+  assert.deepEqual(practiceRival([{ id: "cat" }, { id: "fox" }]), { id: "cat" });
+  assert.equal(practiceRival([]), null);
 });

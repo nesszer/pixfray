@@ -1,6 +1,6 @@
 // The practice duel on the fighter page: the DOM side of src/dashboard/practice.ts. Practice swaps the chat
 // form for its own command line and back; it never reads or writes #chat-line, so the saved draft stays put.
-import { $, CHANNEL, composeLook } from "../ui.ts";
+import { $, CHANNEL, composeLook, whenImage } from "../ui.ts";
 import { state, pickable, render3d, setRival3d, duel3d } from "./state.ts";
 import { chatPanel } from "../chat-panel.ts";
 import { phoneQuery, tuckChat } from "./save.ts";
@@ -10,6 +10,7 @@ import {
   PRACTICE_NAMES,
   isPracticeCommand,
   practiceClock,
+  practiceRival,
   practiceStart,
   practiceStep,
   type PracticeState,
@@ -136,8 +137,11 @@ function enter() {
   copyBtn.hidden = true;
   againBtn.hidden = true;
   input.value = PRACTICE_COMMAND;
-  const rival = pickable().find((entry) => entry.id !== state.d.avatar) ?? null;
+  const rival = practiceRival(pickable().filter((entry) => entry.id !== state.d.avatar));
   setRival3d(composeLook(rival)); // built before the command, so the fight does not stall on it
+  // a sprite the picker has not loaded yet (it loads lazily) would leave the rival off the stage, so draw it once it arrives
+  if (rival && !composeLook(rival))
+    whenImage(rival.url, () => showcase.classList.contains("practicing") && setRival3d(composeLook(rival)));
   showcase.hidden = false;
   showcase.classList.add("practicing");
   stage.hidden = false;

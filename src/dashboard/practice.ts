@@ -10,6 +10,9 @@ export const PRACTICE_NAMES: DuelNames = {
   winner: "You win. Practice moves no Elo.",
   you: "kai",
 };
+// The fighter the bot's duel draws beside the viewer: toon-robot when it is in the catalog, else the first other character.
+export const practiceRival = <T extends { id: string }>(others: T[]): T | null =>
+  others.find((entry) => entry.id === "toon-robot") ?? others[0] ?? null;
 export const ACCEPT_DELAY = 0.7; // seconds between the sent command and trainingbot's !accept
 
 export type PracticeState =
