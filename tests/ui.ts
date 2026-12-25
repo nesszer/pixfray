@@ -789,8 +789,8 @@ try {
       await page.waitForSelector("#characters input[name=character]");
       await page.waitForTimeout(2000);
       await countIs(page, "#characters .char-option:visible", 12, "collapsed picker shows 12 tiles");
-      // Cold open: the 12 still tiles draw their idle pictures; only the picked fighter's sheet may load.
-      assert.ok(idles.length >= 12, "collapsed picker fetched " + idles.length + " idle pictures, want 12");
+      // Cold open: still tiles draw their idle pictures; only the picked fighter's sheet may load, and its tile may use it.
+      assert.ok(idles.length >= 11, "collapsed picker fetched " + idles.length + " idle pictures, want 11 or 12");
       assert.ok(
         sheets.length <= 1,
         "collapsed picker fetched " + sheets.length + " character sheets, want at most the picked one",
