@@ -60,7 +60,7 @@ import { writeLimit } from "./ratelimit.ts";
 import { countStep, opensStart } from "./setup-steps.ts";
 import { joinChatOnSignIn } from "./sign-in-chat.ts";
 import { chatAction } from "./chat-source.ts";
-import { EDGE_TTL, edgeCached, restampState } from "./edge-cache.ts";
+import { EDGE_TTL, edgeCached, pictureCached, restampState } from "./edge-cache.ts";
 import { looksLogins } from "./room-shared.ts";
 import { bodyJson, bodyOr, json, postJson, refuse } from "./http.ts";
 import { SEND_HEADER } from "./internal-key.ts";
@@ -768,11 +768,11 @@ const ROUTES = {
   ),
   access: async (a) => json(await a.access()),
   admin,
-  // Reads stay as handleUploads answers them; a dev-token write must be on DEV_TOKEN_ALLOWED (tests/upload-workerd.ts).
+  // Reads stay as handleUploads answers them; a public picture is kept 60 s in the colo (server/edge-cache.ts); a dev-token write must be on DEV_TOKEN_ALLOWED (tests/upload-workerd.ts).
   assets: (a) =>
     a.dev && !["GET", "HEAD"].includes(a.request.method) && !devTokenAllowed(a.request.method, "assets")
       ? Promise.resolve(devTokenRefused())
-      : handleUploads(a.request, a.env, a),
+      : pictureCached(a, () => handleUploads(a.request, a.env, a)),
   // Pets (server/pets.ts): the public catalog and images; mods upload and delete their own.
   pets: (a) => handlePets(a.request, a),
   shop,
