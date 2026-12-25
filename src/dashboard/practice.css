@@ -121,4 +121,18 @@ html.compact .fight-stage.practicing #preview3d {
     min-height: 0;
     height: auto;
   }
+  /* The roll gets a full-width line above the two plates; each plate stacks its name, HP and bar so 320 px fits. */
+  .practice-roll {
+    position: relative;
+    top: auto;
+    left: auto;
+    grid-column: 1 / -1;
+    grid-row: 1;
+    width: 100%;
+    max-width: none;
+  }
+  .practice-stage .hp-plate {
+    grid-row: 2;
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

@@ -3424,6 +3424,24 @@ try {
       await stageInView(page, "the stage is in view on Send at " + s.name);
       await visibleIs(page, "#practice-again", true, "Fight again shows after the win at " + s.name);
     });
+  // Phones: the roll line sits on its own full-width line above the two HP plates, and each gap is 8 px or more at 390 and 320.
+  for (const s of [sizes[1], { name: "320", width: 320, height: 640 }])
+    await withPage(s, async (page, context) => {
+      await practiceGuard(context);
+      await visit(page, fighterPage, "#try-duel");
+      await practiceEnter(page, practiceLeaks(page));
+      const roll = await box(page, "#practice-roll"),
+        kai = await box(page, "#practice-hp-kai"),
+        rin = await box(page, "#practice-hp-rin");
+      assert.ok(
+        kai.y - (roll.y + roll.height) >= 8,
+        s.name + ": the roll is 8 px or more above the plates: " + JSON.stringify({ roll, kai }),
+      );
+      assert.ok(
+        rin.x - (kai.x + kai.width) >= 8,
+        s.name + ": the plates are 8 px or more apart: " + JSON.stringify({ kai, rin }),
+      );
+    });
   // Disposal: a rival still walking off when a look is swapped in neither leaks nor flashes. 20 cycles return the GPU counts to the start.
   await withPage(sizes[0], async (page) => {
     const errors: string[] = [];
