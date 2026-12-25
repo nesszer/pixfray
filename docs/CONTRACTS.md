@@ -95,7 +95,7 @@ the character sprite sheets (`/assets/<name>.png`, one path segment, so never `/
 `Cache-Control` rule may match a path, tests/security.test.ts); everything else is revalidated.
 
 Character tiles: a built-in character's tile shows its tile picture, a ready-made 3D render (`bun run build:thumbs`
-after a sheet or the 3D tile drawing in src/voxthumb.ts changes; tests/thumbs.test.ts fails only on a changed sheet), and never requests its sheet. An uploaded
+after a sheet or the 3D tile drawing in src/voxthumb.ts changes; tests/thumbs.test.ts fails on a missing picture or a changed idle frame, not on changed drawing code), and never requests its sheet, also without WebGL or with the browser's data saver on. An uploaded
 character, or a built-in whose tile picture fails to load, is drawn in the browser instead: from its idle picture (one
 frame, `public/assets/idle/<id>.png`) while still, and from its sheet when it moves (hover, focus, picked) or has no
 idle picture.

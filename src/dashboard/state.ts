@@ -139,7 +139,8 @@ export function render3d(d: Loadout = state.d) {
   if (pet?.url) whenImage(pet.url, () => render3d(wanted));
 }
 onLooksReady($<HTMLCanvasElement>("#preview3d"), () => render3d());
-// Tiles get voxel thumbnails (src/voxthumb.ts); until it loads, or without WebGL, they show flat sprites.
+// Uploaded characters' tiles get voxel thumbnails (src/voxthumb.ts); until it loads, or without WebGL, they show flat
+// sprites. Built-in characters use ready pictures instead, see thumb().
 const voxJobs = new Map<HTMLCanvasElement, () => Look | null>();
 let voxThumb: typeof voxThumbFn | null = null;
 export function vox(canvas: HTMLCanvasElement, make: () => Look | null) {
