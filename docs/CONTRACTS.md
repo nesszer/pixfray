@@ -89,9 +89,9 @@ it to `/admin/?channel=<their login>` (302); anyone else
 gets the page, which offers sign-in or `/start`. The intro's main buttons say "Back to <channel>" when the fighter page
 stored one in this browser (`localStorage` `pixfray:channel`, src/intro/back.ts). Pages on the staging and test hosts also
 send `X-Robots-Tag: noindex, nofollow`. Hashed bundles under `/assets/build/` are cached for a year (`immutable`);
-the character sprite sheets (`/assets/<name>.png`, one path segment, so never `/assets/build/`) for a day plus a week
+the character sprite sheets (`/assets/<name>.png`, one path segment, so never `/assets/build/`) and their idle pictures (`/assets/idle/<name>.png`) for a day plus a week
 of `stale-while-revalidate`, and `/assets/characters.json` for 5 minutes plus a day stale (public/_headers; only one
-`Cache-Control` rule may match a path, tests/security.test.ts); everything else is revalidated.
+`Cache-Control` rule may match a path, tests/security.test.ts); everything else is revalidated. A still tile draws its idle picture (one frame, `public/assets/idle/<id>.png`) and requests the sheet only when it moves (hover, focus, picked); a character without an idle picture, or whose picture 404s, uses its sheet.
 
 Edge cache (server/edge-cache.ts, `caches.default`, `EDGE_TTL`): `GET /api/picker` is kept 30 s, `GET
 /api/catalog/:channel` 10 s, and `GET /api/state/:channel` and `GET /api/looks/:channel` 2 s in the colo's cache, keyed by origin and path (no query; looks adds its login list, normalised as the room reads it, so two different lists never share an answer),
