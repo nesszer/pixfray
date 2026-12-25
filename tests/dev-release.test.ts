@@ -275,7 +275,26 @@ test("deploy workflow runs rollbacks only from the base branch, before any check
   assert.match(rollback.steps[0].run, /\[ "\$REF_NAME" = "\$BASE_BRANCH" \] \|\| \{[^}]*exit 1; \}/);
 });
 
-test("CI workflow runs on PRs into main and by hand in one job, scans for secrets and never sees secrets", () => {
+test("CircleCI runs every check in one job on pinned tools and holds no secrets or deploys", () => {
+  const file = ".circleci/config.yml";
+  const { jobs, workflows } = loadYaml(file);
+  assert.deepEqual(Object.keys(jobs), ["check"]);
+  assert.deepEqual(workflows.ci.jobs, ["check"]);
+  assert.match(jobs.check.docker[0].image, /@sha256:[0-9a-f]{64}$/, "the image is pinned by digest");
+  assert.deepEqual(jobs.check.steps[0], { checkout: { method: "full" } }, "the secret scan sees the whole history");
+  // as: a step is a string, { run: string } or { run: { command } }; anything else has no command to read
+  const runs = (jobs.check.steps as { run?: string | { command: string } }[]).map(({ run }) =>
+    typeof run === "object" ? run.command : (run ?? ""),
+  );
+  for (const command of ["bun install --frozen-lockfile", "bun run check", "bunx cf build", "bun run audit"])
+    assert.ok(runs.includes(command), command);
+  assert.ok(runs.includes("gitleaks git --config .gitleaks.toml --redact --no-banner ."), "the secret scan can fail");
+  const downloads = runs.join("\n");
+  assert.equal(downloads.match(/curl /g)?.length, downloads.match(/sha256sum -c/g)?.length, "each download is checked");
+  assert.doesNotMatch(readFileSync(file, "utf8"), /CLOUDFLARE|release\.ts|\bcontext:|_cache:/);
+});
+
+test("CI workflow runs on fork PRs into main and by hand in one job, scans for secrets and never sees secrets", () => {
   const wf = loadYaml(".github/workflows/ci.yml");
   const on = wf.on;
   assert.deepEqual(
@@ -285,6 +304,11 @@ test("CI workflow runs on PRs into main and by hand in one job, scans for secret
   );
   assert.deepEqual(on.pull_request.branches, ["main"], "only PRs into main start a run");
   assert.deepEqual(Object.keys(wf.jobs), ["test"], "one job, so a run bills one rounded-up minute count");
+  assert.equal(
+    wf.jobs.test.if,
+    "github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.fork",
+    "CircleCI checks the repo's own branches",
+  );
   assert.equal(wf.concurrency["cancel-in-progress"], true);
   assert.ok(wf.jobs.test.steps.some((s: Step) => s.run === "bun run check"));
   const audited = wf.jobs.test.steps.some((s: Step) => s.run === "bun run audit");
