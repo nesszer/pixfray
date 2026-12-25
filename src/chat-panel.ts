@@ -9,6 +9,7 @@ export interface ChatLine {
 }
 export interface ChatPanel {
   add: (line: ChatLine) => HTMLParagraphElement;
+  bot: (text: string) => HTMLParagraphElement; // a line from the bot, named by the log's data-bot
   clear: () => void;
   flashHint: () => void;
   hideHint: () => void;
@@ -20,22 +21,24 @@ export function chatPanel(log: HTMLElement, hint: HTMLElement): ChatPanel {
     clearTimeout(timer);
     hint.hidden = true;
   };
+  const add = ({ who, text, tone = "bot" }: ChatLine) => {
+    const p = document.createElement("p");
+    if (who) {
+      const b = document.createElement("b");
+      b.className = "n-" + tone;
+      b.textContent = who + ":";
+      p.append(b, " " + text);
+    } else {
+      p.className = "x-sys";
+      p.textContent = text;
+    }
+    log.append(p);
+    log.scrollTop = log.scrollHeight;
+    return p;
+  };
   return {
-    add({ who, text, tone = "bot" }) {
-      const p = document.createElement("p");
-      if (who) {
-        const b = document.createElement("b");
-        b.className = "n-" + tone;
-        b.textContent = who + ":";
-        p.append(b, " " + text);
-      } else {
-        p.className = "x-sys";
-        p.textContent = text;
-      }
-      log.append(p);
-      log.scrollTop = log.scrollHeight;
-      return p;
-    },
+    add,
+    bot: (text) => add({ who: log.dataset.bot ?? "", text }),
     clear: () => log.replaceChildren(),
     flashHint() {
       hint.hidden = false;

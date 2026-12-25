@@ -202,7 +202,18 @@ export function renderSignedIn() {
   renderWho($<HTMLDivElement>("#who"), s, signOut);
   saveBtn.hidden = !signedIn();
   saveSignin.hidden = signedIn() || s?.configured === false;
-  saveSignin.textContent = knownViewer() || p ? "Sign in to load your fighter" : "Sign in with Twitch to save";
+  saveSignin.textContent = knownViewer() || p ? "Sign in to load yours" : "Sign in to save";
+  // the practice chat's first line says what to do next for this viewer
+  const greetWho = document.createElement("b");
+  greetWho.className = "n-bot";
+  greetWho.textContent = ($<HTMLDivElement>("#chat-log").dataset.bot ?? "") + ":";
+  $<HTMLParagraphElement>("#chat-greet").replaceChildren(
+    greetWho,
+    " " +
+      (signedIn()
+        ? "Pick a fighter, then press Send."
+        : "Pick a fighter, then sign in with Twitch to save it. It shares only your public Twitch name."),
+  );
   // one sign-in button: the preview card's, next to what it saves
   if (!saveSignin.hidden) $("#who").replaceChildren();
   note.hidden = signedIn() || Boolean(s?.configured); // the usual signed-out case: the card's hint says what sign-in shares

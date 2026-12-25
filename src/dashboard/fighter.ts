@@ -456,22 +456,16 @@ chatForm.addEventListener("submit", (event) => {
   }
   chat.add({ who: "you", text: said, tone: "you" });
   if (result.kind === "other") {
-    chat.add({ who: "", text: "Type I fight as, then a fighter's name." });
+    chat.bot("Type I fight as, then a fighter's name.");
     return;
   }
   if (result.kind === "missing") {
-    chat.add({
-      who: "",
-      text: "No fighter is called " + result.name + ". Pick one from the row, or type I fight as, then its name.",
-    });
+    chat.bot("No fighter is called " + result.name + ". Pick one from the row, or type I fight as, then its name.");
     return;
   }
   if (state.d.avatar !== result.id) pickCharacter(result.id);
   if (!signedIn()) {
-    chat.add({
-      who: "",
-      text: (entryOf(result.id)?.label || result.id) + " is picked. Sign in with Twitch to save it.",
-    });
+    chat.bot((entryOf(result.id)?.label || result.id) + " is picked. Sign in with Twitch to save it.");
     return;
   }
   form.requestSubmit();

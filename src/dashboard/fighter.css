@@ -169,3 +169,17 @@
     transform: translate(-50%, 100%);
   }
 }
+
+/* The status line reads as a PixFray chat line, and is gone while empty. */
+.fight-chat #save-status:empty {
+  display: none;
+}
+.fight-chat #save-status:not(:empty)::before {
+  content: attr(data-bot) ": ";
+  color: var(--chart-4);
+  font-weight: 600;
+}
+.fight-chat .chat-sub {
+  font-weight: 400;
+  color: var(--text-2);
+}

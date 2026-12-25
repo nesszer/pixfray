@@ -43,3 +43,8 @@ test("other text, and the bare phrase, are not a pick", () => {
   assert.deepEqual(parseChatLine("hello there", fighters), { kind: "other" });
   assert.deepEqual(parseChatLine("I fight as", fighters), { kind: "other" });
 });
+
+test("an owner-only fighter is left out of the list, so naming it is missing", () => {
+  // pickable() drops owner-only sprites before parsing, so the parser only sees the list it is given
+  assert.deepEqual(parseChatLine("I fight as Owner Sprite", fighters), { kind: "missing", name: "Owner Sprite" });
+});
