@@ -1078,6 +1078,13 @@ try {
       await page.evaluate(() => window.scrollTo(0, 0));
       await page.waitForSelector("#next-step:not([hidden])");
       await textIs(page, "#save-status", "", "the next step replaces the plain saved line");
+      // 2c: a fresh save with no record swaps the form row for the gold next step; a change of look brings Send back
+      await visibleIs(page, "#next-duel", true, "Next: try one duel shows after a fresh save at " + s.name);
+      await textIs(page, "#next-duel", "Next: try one duel", "the gold next step reads Next: try one duel");
+      await visibleIs(page, "#save", false, "the save button leaves the form row once the next step shows");
+      await page.click("label[for=char-soldier]");
+      await visibleIs(page, "#next-duel", false, "a change of look hides the next step");
+      await visibleIs(page, "#save", true, "a change of look brings Send back");
       if (s.name !== "1280") {
         // the stage, its rail and the whole chat panel fit the first screen with the next step shown
         const stage = await box(page, ".fight-stage"),
@@ -3341,15 +3348,35 @@ try {
     await practiceEnter(page, leaks);
     assert.ok(!(await page.innerText("body")).includes(practiceWin), "a new practice starts without the old result");
     await practiceToWin(page, leaks);
+    // Fight again: the win's two buttons share a row; Fight again starts the same duel over with the rival still there.
+    const copyBox = await box(page, "#practice-copy"),
+      againBox = await box(page, "#practice-again");
+    assert.ok(Math.abs(copyBox.y - againBox.y) < 8, "Fight again sits beside the copy button");
+    await page.click("#practice-again");
+    await visibleIs(page, "#practice-copy", false, "Fight again hides the copy button");
+    assert.ok(!(await page.innerText("body")).includes(practiceWin), "Fight again clears the old result");
+    await practiceToWin(page, leaks);
     // copy: a granted clipboard, then a refused one; each opens the chat popout
     await page.evaluate(() =>
       Object.defineProperty(navigator, "clipboard", {
         configurable: true,
-        value: { writeText: () => Promise.resolve() },
+        value: {
+          writeText: (t: string) => {
+            // the test records what was copied
+            (window as Window & { __copied?: string }).__copied = t;
+            return Promise.resolve();
+          },
+        },
       }),
     );
     await page.click("#practice-copy");
     await practiceShows(page, "PixFray: Copied. Add a name in chat and press Send.");
+    assert.equal(
+      // __copied is the field the stub above sets
+      await page.evaluate(() => (window as Window & { __copied?: string }).__copied),
+      "!fight @",
+      "the copy writes !fight @",
+    );
     await page.evaluate(() =>
       Object.defineProperty(navigator, "clipboard", {
         configurable: true,
@@ -3377,6 +3404,90 @@ try {
     await practiceGuard(context);
     await stubViewer(page, myFighter({ registered: false }));
     await practiceRun(page, practiceLeaks(page));
+  });
+  // The stage is in view when Send is pressed, at 1280x800 and 390x844; on the phone also after scrolling down to the chat.
+  const stageInView = async (page: Page, when: string) => {
+    const stage = await box(page, ".fight-stage"),
+      vh = page.viewportSize()!.height; // newPage sets a viewport
+    assert.ok(stage.y >= 0 && stage.y + stage.height <= vh + 1, when + ": " + JSON.stringify(stage));
+  };
+  for (const s of [{ name: "1280x800", width: 1280, height: 800 }, sizes[1]])
+    await withPage(s, async (page, context) => {
+      await practiceGuard(context);
+      const leaks = practiceLeaks(page);
+      await visit(page, fighterPage, "#try-duel");
+      await practiceEnter(page, leaks);
+      await stageInView(page, "the stage is in view before Send at " + s.name);
+      if (s.name === "390") {
+        await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+        await stageInView(page, "the stage stays in view with the chat scrolled down at " + s.name);
+      }
+      await practiceToWin(page, leaks);
+      await visibleIs(page, "#practice-again", true, "Fight again shows after the win at " + s.name);
+    });
+  // Disposal: a rival still walking off when a look is swapped in neither leaks nor flashes. 20 cycles return the GPU counts to the start.
+  await withPage(sizes[0], async (page) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(String(e)));
+    await page.goto(base + fighterPage);
+    await page.waitForTimeout(1500);
+    const run = await page.evaluate(async () => {
+      // the path is in a variable: TypeScript cannot resolve a browser-served module path
+      const modulePath = "/src/fighter3d.ts";
+      const { createFighter3D } = await import(modulePath);
+      const look = (seed: number) => {
+        const body = document.createElement("canvas");
+        body.width = 32;
+        body.height = 48;
+        const g = body.getContext("2d")!; // a 2D context is always available in the browser
+        g.fillStyle = "hsl(" + seed * 60 + " 70% 50%)";
+        g.fillRect(4, 4, 24, 40);
+        g.fillStyle = "#222";
+        g.fillRect(10, 8 + seed * 2, 4 + seed, 4);
+        return { key: "look" + seed, body, frameH: 48, pet: null, petH: 0 };
+      };
+      // a fixed 400px canvas at the top-left, so the fighter's frame loop runs while it is in view
+      const canvas = document.createElement("canvas");
+      canvas.width = 400;
+      canvas.height = 400;
+      canvas.style.cssText = "position: fixed; top: 0; left: 0; width: 400px; height: 400px";
+      document.body.appendChild(canvas);
+      const f = createFighter3D(canvas);
+      const A = look(1),
+        B = look(2),
+        R = look(3);
+      const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+      const rect = canvas.getBoundingClientRect();
+      const inView = rect.top >= 0 && rect.left >= 0 && rect.bottom <= innerHeight && rect.right <= innerWidth;
+      f.set(A);
+      await wait(1500);
+      const start = f.memory();
+      const cycles = [];
+      for (let i = 0; i < 20; i++) {
+        f.setRival(R);
+        f.duel(0);
+        await wait(200);
+        f.duel(null);
+        f.setRival(null);
+        await wait(50);
+        f.set(i % 2 ? A : B); // the look is swapped while the rival is still walking off
+        const mid = f.memory();
+        await wait(1200);
+        cycles.push({ i, mid, after: f.memory() });
+      }
+      f.set(A);
+      await wait(1500);
+      return { inView, start, end: f.memory(), cycles };
+    });
+    assert.deepEqual(errors, [], "no page errors during the disposal cycles");
+    assert.ok(run.inView, "the canvas is in view for the whole run");
+    assert.deepEqual(run.end, run.start, "back to the start counts after 20 cycles");
+    for (const c of run.cycles) {
+      assert.equal(c.after.geometries, run.start.geometries, "geometries return to the start in cycle " + c.i);
+      assert.equal(c.after.textures, run.start.textures, "textures return to the start in cycle " + c.i);
+      assert.equal(c.after.leaving, 0, "nothing is left walking off after cycle " + c.i);
+      assert.equal(c.mid.rivalsLeaving, 1, "cycle " + c.i + " swapped the look with a rival walking off");
+    }
   });
   await allPages();
   // With reduced motion the duel's result shows at once.
