@@ -164,10 +164,20 @@ export function ensurePetSchema(sql: SqlStorage): string[] {
     .map((c) => c.name);
   if (!columns.includes("roll")) sql.exec("ALTER TABLE owned_items ADD COLUMN roll TEXT NOT NULL DEFAULT ''");
   if (!columns.includes("rerolled")) sql.exec("ALTER TABLE owned_items ADD COLUMN rerolled INTEGER NOT NULL DEFAULT 0");
+  // Partial index for the roll lookup below: only pets not yet rolled. Without it each room start reads every owned item.
+  // Best effort, as in ensureRankLogSchema: if the build is refused, the lookup returns the same rows, only slower.
+  try {
+    sql.exec(
+      "CREATE INDEX IF NOT EXISTS owned_items_unrolled ON owned_items(item_id) WHERE kind = 'pet' AND roll = ''",
+    );
+  } catch (e) {
+    console.error(JSON.stringify({ log: "room", message: "unrolled pet index not built", error: String(e) }));
+  }
+  // Built-in and custom legendaries are one IN list, so the index serves both. Which pets get rolled is unchanged.
   const legendary = PETS.filter((p) => p.tier === "legendary").map((p) => p.id);
   const rolled = sql
     .exec<{ user_id: string; item_id: string }>(
-      `SELECT user_id, item_id FROM owned_items WHERE kind = 'pet' AND roll = '' AND (item_id IN (${legendary.map(() => "?").join(", ")}) OR item_id IN (SELECT id FROM custom_pets WHERE tier = 'legendary'))`,
+      `SELECT user_id, item_id FROM owned_items WHERE kind = 'pet' AND roll = '' AND item_id IN (SELECT id FROM custom_pets WHERE tier = 'legendary' UNION ALL VALUES ${legendary.map(() => "(?)").join(", ")})`,
       ...legendary,
     )
     .toArray();

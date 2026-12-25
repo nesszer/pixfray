@@ -8,6 +8,7 @@ import { effectiveStats } from "../server/upgrades.ts";
 import { LATEST_RELEASE } from "../server/release.ts";
 import { tierBoost, petOf, PETS, cleanBoost, parseRoll, rollLegendary } from "../server/pets.ts";
 import { asEnv, fakeCtx, fullStats, must } from "./fakes.ts";
+import type { Loose } from "./fakes.ts";
 import { shortWaits } from "./short-waits.ts";
 import { SPRITE_LIMITS } from "../server/sprites.ts";
 import { SECRET, SITE, DEV, room, benchRoom, botRoom, type Extra } from "./channel-room.ts";
@@ -901,6 +902,77 @@ test("legendary pets bought before rolls get one when the room starts", async ()
   const rows = Object.fromEntries(r.sql("SELECT item_id, roll FROM owned_items").map((x) => [x.item_id, x.roll]));
   assert.equal(rows.fox, "", "only legendaries roll");
   assert.equal(String(rows.phoenix).split(",").length, 4);
+});
+
+test("the room start finds unrolled pets through owned_items_unrolled, with no scan of owned_items", () => {
+  const r = room();
+  const sql = r.ctx.storage.sql;
+  const exec = sql.exec;
+  const reads: { query: string; params: unknown[] }[] = [];
+  sql.exec = ((query: string, ...params: unknown[]) => {
+    if (query.startsWith("SELECT user_id, item_id FROM owned_items")) reads.push({ query, params });
+    return exec(query, ...params);
+  }) as typeof exec; // exec's overloads reject a plain rest-args wrapper; the cast keeps its signature
+  new ChannelRoom(r.ctx, asEnv({ INTERNAL_SECRET: SECRET }));
+  sql.exec = exec;
+  const read = must(reads[0]);
+  const plan = exec("EXPLAIN QUERY PLAN " + read.query, ...read.params)
+    .toArray()
+    .map((row: Loose) => String(row.detail));
+  assert.ok(
+    plan.includes("SEARCH owned_items USING INDEX owned_items_unrolled (item_id=?)"),
+    "plan uses the index: " + plan.join(" | "),
+  );
+  assert.ok(
+    !plan.some((line) => line.startsWith("SCAN owned_items")),
+    "plan scans no owned_items: " + plan.join(" | "),
+  );
+});
+
+test("unrolled legendaries get four stats at room start; other pets keep theirs", () => {
+  const r = room();
+  r.sql(
+    "INSERT INTO custom_pets (id, label, tier, stat, stat2, png, bytes, width, height, created_by, created_at) VALUES " +
+      "('cp-leg', 'Leg', 'legendary', 'power', '', x'00', 1, 1, 1, 'u1', 1), " +
+      "('cp-rare', 'Rare', 'rare', 'luck', '', x'00', 1, 1, 1, 'u1', 1)",
+  );
+  r.sql(
+    "INSERT INTO owned_items (user_id, kind, item_id, price, bought_at, roll) VALUES " +
+      "('u1', 'pet', 'phoenix', 900, 1, ''), " +
+      "('u1', 'pet', 'cp-leg', 500, 2, ''), " +
+      "('u1', 'pet', 'cp-rare', 300, 3, ''), " +
+      "('u1', 'pet', 'fox', 60, 4, ''), " +
+      "('u2', 'pet', 'phoenix', 900, 5, 'crit,dodge,luck,vitality')",
+  );
+  new ChannelRoom(r.ctx, asEnv({ INTERNAL_SECRET: SECRET }));
+  const roll = (user: string, item: string) =>
+    must(r.sql("SELECT roll FROM owned_items WHERE user_id = ? AND item_id = ?", user, item)[0]).roll;
+  assert.equal(String(roll("u1", "phoenix")).split(",").length, 4, "built-in legendary");
+  assert.equal(String(roll("u1", "cp-leg")).split(",").length, 4, "custom legendary");
+  assert.equal(roll("u1", "cp-rare"), "", "custom non-legendary");
+  assert.equal(roll("u1", "fox"), "", "built-in non-legendary");
+  assert.equal(roll("u2", "phoenix"), "crit,dodge,luck,vitality", "a rolled legendary keeps its exact roll");
+});
+
+test("a refused unrolled-pet index is logged; the room still starts and rolls legendaries", (t) => {
+  const errors = t.mock.method(console, "error", () => {});
+  const r = room();
+  r.sql("DROP INDEX owned_items_unrolled");
+  const sql = r.ctx.storage.sql;
+  const exec = sql.exec;
+  sql.exec = ((query: string, ...params: unknown[]) => {
+    if (query.includes("owned_items_unrolled")) throw new Error("rows written limit");
+    return exec(query, ...params);
+  }) as typeof exec; // exec's overloads reject a plain rest-args wrapper; the cast keeps its signature
+  r.sql("INSERT INTO owned_items (user_id, kind, item_id, price, bought_at) VALUES ('u1', 'pet', 'phoenix', 900, 1)");
+  new ChannelRoom(r.ctx, asEnv({ INTERNAL_SECRET: SECRET }));
+  sql.exec = exec;
+  assert.equal(String(r.sql("SELECT roll FROM owned_items WHERE user_id = 'u1'")[0]?.roll).split(",").length, 4);
+  assert.equal(r.sql("SELECT 1 FROM sqlite_master WHERE name = 'owned_items_unrolled'").length, 0);
+  assert.ok(
+    errors.mock.calls.some((c) => /unrolled pet index not built.*rows written limit/.test(String(c.arguments[0]))),
+    "the refusal is logged",
+  );
 });
 
 test("saved upgrades keep working while !stats answers a retired notice", async () => {
