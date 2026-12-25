@@ -5,7 +5,13 @@ import * as THREE from "three";
 import { sampleSprite, VoxelFighter } from "./intro/voxels.ts";
 import type { Look } from "./fighter3d.ts";
 
-type Job = { target: HTMLCanvasElement; make: () => Look | null; tries: number };
+type Job = {
+  target: HTMLCanvasElement;
+  make: () => Look | null;
+  tries: number;
+  near: boolean; // the tile is within 200px of the screen
+  retrying: boolean; // a retry timer is pending
+};
 
 const SIZE = 160,
   GRID = 4; // tiles are drawn GRID x GRID to an atlas, so reading them back costs one GPU sync per batch, not per tile
@@ -15,7 +21,7 @@ let renderer: THREE.WebGLRenderer | null = null,
   broken = false;
 const queue: Job[] = [],
   cache = new Map<string, HTMLCanvasElement>(),
-  waiting = new Map<Element, Job>(); // waiting: canvas -> its latest job
+  waiting = new WeakMap<Element, Job>(); // waiting: canvas -> its latest job; weak, so a tile dropped unseen can be freed
 let pumping = false;
 
 function setup() {
@@ -112,23 +118,28 @@ function pump() {
   renderer!.setScissorTest(true); // setup() made it before any job ran
   while (queue.length && drawn.length < GRID * GRID && performance.now() - t0 < 24) {
     const job = queue.shift()!; // the loop runs only while queue.length
+    if (waiting.get(job.target) !== job) continue; // replaced by a newer look
     if (!job.target.isConnected) {
-      if (waiting.get(job.target) === job) waiting.delete(job.target);
+      done(job);
       continue;
     }
-    if (waiting.get(job.target) !== job) continue;
+    // scrolled past before its turn: the tiles on screen go first, and the observer queues this one again when it comes back
+    if (!job.near) continue;
     const look = job.make();
     // the sprite sheet isn't loaded yet: try again shortly
     if (!look) {
-      if (++job.tries < 40)
-        setTimeout(() => {
-          if (waiting.get(job.target) !== job) return;
-          queue.push(job);
-          wake();
-        }, 250);
+      // often for the first 10 s, then every 2 s, so a sheet that is slow to arrive still gets its thumbnail
+      job.retrying = true;
+      setTimeout(
+        () => {
+          job.retrying = false;
+          if (waiting.get(job.target) === job && job.near) enqueue(job);
+        },
+        ++job.tries < 40 ? 250 : 2000,
+      );
       continue;
     }
-    waiting.delete(job.target);
+    done(job);
     const img = cache.get(look.key);
     if (img) {
       paints.push([job.target, img]);
@@ -164,45 +175,34 @@ function wake() {
   }
 }
 
+function enqueue(job: Job) {
+  if (!queue.includes(job)) queue.push(job);
+  wake();
+}
+function done(job: Job) {
+  waiting.delete(job.target);
+  seen.unobserve(job.target);
+}
+
+// A hidden tile (a closed tab, the collapsed picker) counts as seen once it is shown near the screen.
 const seen = new IntersectionObserver(
   (entries) => {
     for (const en of entries) {
-      if (!en.isIntersecting) continue;
-      seen.unobserve(en.target);
       const job = waiting.get(en.target);
-      if (job) {
-        queue.push(job);
-        wake();
-      }
+      if (!job) continue;
+      job.near = en.isIntersecting;
+      if (job.near && !job.retrying) enqueue(job);
     }
   },
   { rootMargin: "200px" },
 );
 
-// once the visible tiles are done, fill in the rest of the page (hidden tiles wait until they are shown)
-let idleTimer: ReturnType<typeof setTimeout> = 0; // a number in the browser, so 0 means none
-function fillRest() {
-  clearTimeout(idleTimer);
-  idleTimer = setTimeout(() => {
-    if (queue.length) return fillRest();
-    voxAll();
-  }, 1200);
-}
-// queues every shown tile, in page order; a tab that just opened calls it so its lower tiles don't stay flat
-export function voxAll(): void {
-  for (const t of waiting.keys()) if (!t.isConnected) waiting.delete(t);
-  for (const job of waiting.values())
-    if (job.target.isConnected && job.target.offsetParent && !queue.includes(job)) queue.push(job);
-  if (queue.length) wake();
-}
-
 // target: the tile's .vox canvas; make(): returns ui.ts composeLook(...), or null while its images load.
 // Calling it again for the same canvas replaces the pending look (the picked character changed).
 export function voxThumb(target: HTMLCanvasElement, make: () => Look | null): boolean {
   if (!setup()) return false;
-  waiting.set(target, { target, make, tries: 0 });
+  waiting.set(target, { target, make, tries: 0, near: false, retrying: false });
   seen.unobserve(target);
   seen.observe(target);
-  fillRest();
   return true;
 }

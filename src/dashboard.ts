@@ -5,7 +5,7 @@ import { skyBackdrop } from "./scrub.ts";
 import { initSpriteMaker } from "./sprite-maker.ts";
 import { parseAnswer, parseProfileOrNone, parseSession, parseShop, parseStateConfig, parseAccess } from "./parse.ts";
 import type { Profile } from "./parse.ts";
-import { state, KINDS, emptyOwned, voxAll, loadoutOf, entryOf, signedIn } from "./dashboard/state.ts";
+import { state, KINDS, emptyOwned, loadoutOf, entryOf, signedIn } from "./dashboard/state.ts";
 import type { KindKey } from "./dashboard/state.ts";
 import { renderHats, renderItems, renderPets, checkPicked, lookSprites, lookVox } from "./dashboard/shop.ts";
 import { renderBuilds, renderUpgrades, renderCharacters, renderSwatches, renderPreview } from "./dashboard/fighter.ts";
@@ -49,10 +49,7 @@ function showTab(
   }
   if (focus) $("#tab-" + name).focus();
   const part = name === "shop" && showShopPart(hash);
-  requestAnimationFrame(() => {
-    voxAll?.();
-    document.dispatchEvent(new Event("pixfray:tab"));
-  });
+  requestAnimationFrame(() => document.dispatchEvent(new Event("pixfray:tab")));
   if (location.hash.slice(1) !== hash) history.replaceState(null, "", location.pathname + location.search + "#" + hash);
   if (!scroll) return;
   syncStuck(); // the tab change may have shown or hidden the stage, and the observer only reports it next frame
