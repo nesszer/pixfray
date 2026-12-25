@@ -12,6 +12,23 @@ import { forgetChannel } from "../server/channels.ts";
 import { asEnv, must, type Loose } from "./fakes.ts";
 import { ORIGIN, OWNER, VIEWER, SECRETS, namespace, sqliteAuth, signIn, req, call, status } from "./worker-fakes.ts";
 
+/** public/_headers as an ordered list: each indented line is one header of the path line above it. */
+function headerEntries(source: string): { path: string; name: string; value: string }[] {
+  const entries: { path: string; name: string; value: string }[] = [];
+  let at = "";
+  for (const line of source.split(/\r?\n/)) {
+    if (!line.trim() || line.startsWith("#")) continue;
+    if (!/^\s/.test(line)) {
+      at = line.trim();
+      continue;
+    }
+    const i = line.indexOf(":");
+    entries.push({ path: at, name: line.slice(0, i).trim().toLowerCase(), value: line.slice(i + 1).trim() });
+  }
+  return entries;
+}
+const HEADERS = headerEntries(readFileSync(new NodeURL("../public/_headers", import.meta.url), "utf8"));
+
 const DEV_TOKEN = "d".repeat(40),
   OTHER = { id: "3", login: "other", displayName: "Other" };
 /** AuthStore on SQLite behind a namespace that counts /hit calls; with `down`, /hit throws. */
@@ -115,39 +132,25 @@ test("worker policy: the tap tool's WebAssembly and model fetch, and nothing mor
 });
 
 test("public/_headers repeats the Worker policies for pages assets serve without the Worker", () => {
-  const rules: Record<string, Loose> = {}; // Loose: path -> header -> value, read by name below
-  let at = "";
-  for (const line of readFileSync(new NodeURL("../public/_headers", import.meta.url), "utf8").split(/\r?\n/)) {
-    if (!line.trim() || line.startsWith("#")) continue;
-    if (!/^\s/.test(line)) {
-      at = line.trim();
-      rules[at] = {};
-      continue;
-    }
-    const i = line.indexOf(":");
-    rules[at][line.slice(0, i).trim().toLowerCase()] = line.slice(i + 1).trim();
-  }
+  const header = (path: string, name: string): string => {
+    const found = HEADERS.find((h) => h.path === path && h.name === name);
+    assert.ok(found, `${path} has no ${name}`);
+    return found.value;
+  };
   for (const path of ["/", "/admin/*", "/play/*", "/changelog/*", "/privacy/*", "/terms/*"])
-    assert.equal(rules[path]["content-security-policy"], PAGE_CSP, path);
-  assert.equal(rules["/start/*"]["content-security-policy"], START_CSP, "/start/* allows Turnstile");
-  assert.equal(rules["/overlay*"]["content-security-policy"], OVERLAY_CSP);
-  assert.equal(rules["/assets/build/*"]["content-security-policy"], WORKER_CSP, "the bundles carry the worker policy");
-  const overlay = rules["/overlay*"]["cache-control"],
-    bundles = rules["/assets/build/*"]["cache-control"];
+    assert.equal(header(path, "content-security-policy"), PAGE_CSP, path);
+  assert.equal(header("/start/*", "content-security-policy"), START_CSP, "/start/* allows Turnstile");
+  assert.equal(header("/overlay*", "content-security-policy"), OVERLAY_CSP);
+  assert.equal(header("/assets/build/*", "content-security-policy"), WORKER_CSP, "the bundles carry the worker policy");
+  const overlay = header("/overlay*", "cache-control"),
+    bundles = header("/assets/build/*", "cache-control");
   assert.match(overlay, /(^|, )no-transform(,|$)/, "Cloudflare must not inject its analytics beacon into the overlay");
   assert.equal(bundles, "public, max-age=31536000, immutable", "hashed bundles are cached for a year");
-  assert.equal(rules["/*"]["strict-transport-security"], HSTS);
+  assert.equal(header("/*", "strict-transport-security"), HSTS);
 });
 
 test("public/_headers gives sprites and the character list lifetimes, and only one Cache-Control rule matches a path", () => {
-  const rules: { path: string; cache: string }[] = [];
-  let at = "";
-  for (const line of readFileSync(new NodeURL("../public/_headers", import.meta.url), "utf8").split(/\r?\n/)) {
-    if (!line.trim() || line.startsWith("#")) continue;
-    if (!/^\s/.test(line)) at = line.trim();
-    else if (/^\s*cache-control:/i.test(line))
-      rules.push({ path: at, cache: line.slice(line.indexOf(":") + 1).trim() });
-  }
+  const rules = HEADERS.filter((h) => h.name === "cache-control").map((h) => ({ path: h.path, cache: h.value }));
   // The static assets rules engine's matcher: regex characters escaped, * any run, :name one path segment.
   const matcher = (rule: string) =>
     new RegExp(
