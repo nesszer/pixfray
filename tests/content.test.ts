@@ -120,6 +120,14 @@ test("combat-ready characters exist and every character is licensed in ASSET_LIC
   }
 });
 
+test("the privacy page says Cloudflare logs visits, with the IP address, for seven days", () => {
+  const html = read("privacy/index.html").toString("utf8");
+  assert.match(
+    html,
+    /<h2>Cloudflare logs visits for seven days<\/h2>\s*<p>[^<]*Cloudflare's log keeps your IP address, a rough location[^<]*gone after seven days\.<\/p>/,
+  );
+});
+
 test("the terms page names the banned art, removal, no guarantees and no tie to Twitch, and every footer links it", () => {
   const html = read("terms/index.html").toString("utf8");
   for (const heading of [
