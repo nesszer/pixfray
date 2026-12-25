@@ -372,6 +372,32 @@ test("mod gifts: at most $2,000 added a day per mod on a channel, never to thems
   assert.deepEqual(r.sql("SELECT actor_id, amount FROM mod_gifts"), [{ actor_id: "m1", amount: 2000 }]);
 });
 
+test("mod gifts: only the dollars a receiver can take count against the mod's $2,000", async () => {
+  const r = room();
+  for (const [id, name] of [
+    ["u2", "bob"],
+    ["m1", "modmax"],
+  ])
+    await r.save(must(id), must(name));
+  r.sql("UPDATE profiles SET dollars = 999900 WHERE user_id = 'u2'");
+  const asMod = (amount: number) =>
+    r.admin("giftDollars", { username: "bob", amount }, { actorId: "m1", actorRole: "mod" });
+  const capped = await asMod(600);
+  assert.deepEqual([capped.status, capped.body.dollars], [200, 1_000_000]);
+  assert.deepEqual(
+    r.sql("SELECT amount FROM mod_gifts WHERE actor_id = 'm1'"),
+    [{ amount: 100 }],
+    "only the $100 that fit counts",
+  );
+  const full = await asMod(1900);
+  assert.deepEqual([full.status, full.body.dollars], [200, 1_000_000]);
+  assert.deepEqual(
+    r.sql("SELECT amount FROM mod_gifts WHERE actor_id = 'm1'"),
+    [{ amount: 100 }],
+    "a gift to a full wallet adds nothing to the day",
+  );
+});
+
 test("rank reset reaches stored profiles; removePlayer deletes the profile", async () => {
   const r = room();
   await r.save("u1", "alice");

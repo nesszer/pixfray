@@ -920,8 +920,8 @@ async function hotfix({ g, gh, body }: GithubArgs): Promise<Response> {
 }
 
 async function rollback({ g, gh, body }: GithubArgs): Promise<Response> {
-  // Object.hasOwn turns any value into a key, so a non-string target is simply not found
-  if (!Object.hasOwn(SCRIPTS, body.target as PropertyKey))
+  // Object.hasOwn turns any value into a key, so only a string target is looked up
+  if (typeof body.target !== "string" || !Object.hasOwn(SCRIPTS, body.target))
     return fail(400, "target must be test or production", "invalid_target");
   const { versionId = "" } = body;
   if (versionId !== "" && (typeof versionId !== "string" || !UUID.test(versionId)))

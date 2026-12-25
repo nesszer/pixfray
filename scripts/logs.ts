@@ -96,8 +96,13 @@ for (const filters of queries) {
       console.error("cf observability query failed:", String((e as { stderr?: unknown }).stderr || e).slice(0, 400)); // as: execFileSync errors carry stderr
       process.exit(1);
     }
+    const answer = out.indexOf("{");
+    if (answer < 0) {
+      console.error("cf observability query returned no JSON answer (is `bunx cf` signed in?)");
+      process.exit(1);
+    }
     // as: the query answer; only events.events is read, and each field below is checked where it is printed
-    const page = (JSON.parse(out.slice(out.indexOf("{"))) as { events?: { events?: LogEvent[] } }).events?.events;
+    const page = (JSON.parse(out.slice(answer)) as { events?: { events?: LogEvent[] } }).events?.events;
     if (!page?.length) break;
     got += page.length;
     for (const e of page) {

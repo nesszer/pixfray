@@ -512,7 +512,9 @@ export function botMessage(message: unknown): string {
   const text = String(message || "")
     .replace(/\s+/g, " ")
     .trim();
-  return (/^[!/.]/.test(text) ? "PixFray: " + text : text).slice(0, MAX_BOT_MESSAGE);
+  const line = (/^[!/.]/.test(text) ? "PixFray: " + text : text).slice(0, MAX_BOT_MESSAGE);
+  // slice counts UTF-16 units, so a cut can land between the halves of an emoji
+  return /[\uD800-\uDBFF]$/.test(line) ? line.slice(0, -1) : line;
 }
 // Twitch's reason for a line the bot couldn't post, in words for the owner log, the admin page and "!fray debug".
 // reason is a drop_reason code from Helix, or the error sendChatMessage threw ("... failed (403)").
