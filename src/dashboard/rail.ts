@@ -42,6 +42,7 @@ export function renderRail() {
           onclick: () => pickTo(entry.id),
         },
         thumb(entry, TILE, { anim: "walk", active: () => entry.id === state.d.avatar }),
+        h("span", { class: "rail-name" }, entry.label || entry.id),
       ),
     ),
   );

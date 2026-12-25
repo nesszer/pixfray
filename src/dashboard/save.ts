@@ -71,8 +71,12 @@ export function renderSave() {
   const next = $("#next-step"),
     show = Boolean(signedIn() && state.profile && !state.off && !dirty() && !locked.length && fresh());
   next.hidden = !show;
+  // the next-step line takes the greeting's place
+  $("#chat-greet").hidden = show;
   if (show)
     next.replaceChildren(
+      h("b", { class: "n-bot" }, ($("#chat-log").dataset.bot ?? "") + ":"),
+      " ",
       h("strong", {}, "Saved. Next: "),
       "in " + CHANNEL + "'s chat, type ",
       h("code", {}, "!fight @friend"),
@@ -212,12 +216,12 @@ export function renderSignedIn() {
     " " +
       (signedIn()
         ? "Pick a fighter, then press Send."
-        : "Pick a fighter, then sign in with Twitch to save it. It shares only your public Twitch name."),
+        : "Pick a fighter, then sign in with Twitch to save it. It shares only your public Twitch name. Ranked duels need a saved fighter."),
   );
   // one sign-in button: the preview card's, next to what it saves
   if (!saveSignin.hidden) $("#who").replaceChildren();
   note.hidden = signedIn() || Boolean(s?.configured); // the usual signed-out case: the card's hint says what sign-in shares
-  $("#signin-hint").hidden = saveSignin.hidden;
+  $("#signin-hint").hidden = true; // the greeting carries its sentence
   note.textContent = signinNotes[!s ? "none" : s.configured === false ? "off" : "on"];
   $("#my-stats").hidden = !p;
   if (p) {

@@ -60,7 +60,9 @@ function showTab(
   if (el.getBoundingClientRect().top < stickyHeight() || target) el.scrollIntoView({ block: "start" });
 }
 const stickyHeight = () =>
-  getComputedStyle(card).position === "sticky" && matchMedia("(max-width: 900px)").matches ? card.offsetHeight : 0;
+  document.documentElement.classList.contains("compact") && matchMedia("(max-width: 900px)").matches
+    ? $(".fight-stage").offsetHeight
+    : 0;
 // On phones the stage sticks to the top, so focused fields and section jumps scroll clear of it; when the preview
 // is compact the tabs stick under it, so the padding covers both.
 function syncStuck() {
