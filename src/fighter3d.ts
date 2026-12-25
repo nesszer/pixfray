@@ -37,6 +37,7 @@ export type Fighter3D = {
   set: (look: Look | null | undefined) => void;
   setRival: (look: Look | null) => void; // the opponent, mirrored; built now, it gathers in when a duel starts
   duel: (seconds: number | null) => void; // seconds into the duel, or null to stand alone
+  memory: () => { geometries: number; textures: number; leaving: number; rivalsLeaving: number }; // renderer counts and exits still running, for the disposal test
 };
 
 export function createFighter3D(canvas: HTMLCanvasElement, { zoom = 1 }: { zoom?: number } = {}): Fighter3D {
@@ -116,13 +117,16 @@ export function createFighter3D(canvas: HTMLCanvasElement, { zoom = 1 }: { zoom?
   }
   // a swapped-out look bursts apart while the new one gathers in through it, so the stage is never empty
   const OUT = 460,
-    leaving: { f: VoxelFighter; at: number }[] = [];
+    leaving: { f: VoxelFighter; at: number; rival?: boolean }[] = [];
 
   function set(look: Look | null | undefined) {
     if (!look || look.key === lookKey) return;
     const first = !lookKey;
     lookKey = look.key;
-    leaving.splice(0).forEach((l) => l.f.dispose());
+    // a rival still walking off keeps its exit: a look swapped in mid-exit must not make it vanish
+    for (const l of leaving.splice(0))
+      if (l.rival) leaving.push(l);
+      else l.f.dispose();
     if (reduced || first) {
       fighter?.dispose();
       pet?.dispose();
@@ -136,7 +140,7 @@ export function createFighter3D(canvas: HTMLCanvasElement, { zoom = 1 }: { zoom?
       table.add(pet.group);
     }
     builtAt = reduced ? -1e9 : performance.now();
-    buildMs = leaving.length ? 750 : 1100;
+    buildMs = leaving.some((l) => !l.rival) ? 750 : 1100;
     dirty = true;
     wake();
   }
@@ -151,8 +155,9 @@ export function createFighter3D(canvas: HTMLCanvasElement, { zoom = 1 }: { zoom?
     if (key === rivalKey) return;
     rivalKey = key;
     if (rival) {
-      if (reduced) rival.dispose();
-      else leaving.push({ f: rival, at: performance.now() });
+      // off screen nothing draws, so the exit would never finish: free it now
+      if (reduced || !onScreen()) rival.dispose();
+      else leaving.push({ f: rival, at: performance.now(), rival: true });
     }
     rival = look
       ? voxels(look.body, look.frameH, RIVAL_HEIGHT, innerWidth < 700 ? 40 : 52, { layers: 8, seed: 7 })
@@ -257,6 +262,7 @@ export function createFighter3D(canvas: HTMLCanvasElement, { zoom = 1 }: { zoom?
   }).observe(canvas);
   document.addEventListener("visibilitychange", wake);
 
+  const onScreen = () => visible && !document.hidden;
   function wake() {
     wokeAt = performance.now();
     kick();
@@ -379,5 +385,11 @@ export function createFighter3D(canvas: HTMLCanvasElement, { zoom = 1 }: { zoom?
     } // at rest: the next wake starts a fresh clock and a fresh speed sample
   }
   kick();
-  return { set, setRival, duel };
+  const memory = () => ({
+    geometries: renderer.info.memory.geometries,
+    textures: renderer.info.memory.textures,
+    leaving: leaving.length,
+    rivalsLeaving: leaving.filter((l) => l.rival).length,
+  });
+  return { set, setRival, duel, memory };
 }
