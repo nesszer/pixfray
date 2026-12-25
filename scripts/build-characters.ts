@@ -1,6 +1,7 @@
 // Builds the v3 built-in character atlases (public/assets/<id>.png) and their entries in public/assets/characters.json
-// from the original CC0 source archives, and copies each pack's license notice byte-for-byte.
-// Run `bun run build:thumbs` after a sheet changes: the picker's pictures (public/assets/thumb/) come from the sheets.
+// from the original CC0 source archives, and copies each pack's license notice byte-for-byte. Each one also gets its idle
+// picture (public/assets/idle/<id>.png, scripts/build-idle.ts), which is what a still tile draws. Run `bun run build:thumbs`
+// after a sheet changes: the picker's pictures (public/assets/thumb/) come from the sheets.
 //
 //   node scripts/build-characters.ts --download   fetch missing archives into .asset-src/ (sha256 checked), then build
 //   node scripts/build-characters.ts              build from archives already in .asset-src/ (or ASSET_SRC=<dir>)
@@ -24,6 +25,7 @@ import { fileURLToPath } from "node:url";
 import * as png from "./lib/png-io.ts";
 import { readZip, type Zip } from "./lib/zip-read.ts";
 import { keyTopLeft, sliceSheet, unityRects, type SliceOptions } from "./lib/sprite-slice.ts";
+import { idlePicture } from "./build-idle.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const srcDir = path.resolve(process.env.ASSET_SRC || path.join(root, ".asset-src"));
@@ -2434,6 +2436,8 @@ const existing = JSON.parse(fs.readFileSync(catalogFile, "utf8")).filter((e: { i
 const built = targets.map((c) => {
   const r = buildCharacter(c);
   fs.writeFileSync(path.join(outDir, c.id + ".png"), r.png);
+  fs.mkdirSync(path.join(outDir, "idle"), { recursive: true });
+  fs.writeFileSync(path.join(outDir, "idle", c.id + ".png"), idlePicture(r.png, r.entry));
   const size = Math.round(r.png.length / 1024);
   console.log(
     `${c.id.padEnd(16)}${c.label.padEnd(18)}${`cell ${r.cell}`.padEnd(14)}${`${r.frames} frames`.padEnd(11)}${size} KB`,

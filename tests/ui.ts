@@ -780,16 +780,41 @@ try {
   for (const s of sizes)
     await withPage(s, async (page) => {
       const sheets: string[] = [];
+      const idles: string[] = [];
       page.on("request", (r) => {
         if (/\/assets\/[^/?]+\.png(\?|$)/.test(r.url())) sheets.push(r.url());
+        if (/\/assets\/idle\/[^/?]+\.png(\?|$)/.test(r.url())) idles.push(r.url());
       });
       await page.goto(base + "/?channel=nesszerra");
       await page.waitForSelector("#characters input[name=character]");
       await page.waitForTimeout(2000);
       await countIs(page, "#characters .char-option:visible", 12, "collapsed picker shows 12 tiles");
+      // Cold open: still tiles draw their idle pictures; only the picked fighter's sheet may load, and its tile may use it.
+      assert.ok(idles.length >= 11, "collapsed picker fetched " + idles.length + " idle pictures, want 11 or 12");
       assert.ok(
-        sheets.length < 40,
-        "collapsed picker fetched " + sheets.length + " character sheets, want fewer than 40",
+        sheets.length <= 1,
+        "collapsed picker fetched " + sheets.length + " character sheets, want at most the picked one",
+      );
+      // Hovering a still tile requests only that tile's sheet, and the tile walks.
+      const hoverTile = page.locator("#characters .char-option:visible:not(:has(input:checked))").nth(3);
+      const sheetsBeforeHover = sheets.length;
+      await hoverTile.hover();
+      await page.waitForTimeout(1500);
+      assert.equal(sheets.length - sheetsBeforeHover, 1, "hovering one tile requests one sheet");
+      const frames = new Set<string>();
+      // 3D thumbnails can hold the page past the 10 s rest, so each look moves the pointer to keep the tile walking.
+      for (let i = 0; i < 40 && frames.size < 2; i++) {
+        await hoverTile.hover({ position: { x: 20 + (i % 2), y: 20 } });
+        // the locator is the tile's sprite canvas
+        frames.add(await hoverTile.locator("canvas.sprite").evaluate((c) => (c as HTMLCanvasElement).toDataURL()));
+        await page.waitForTimeout(250);
+      }
+      assert.ok(
+        frames.size > 1,
+        "a hovered tile walks (its canvas changes): " +
+          (await hoverTile.evaluate(
+            (el) => el.textContent + (el.matches(":hover") ? " still" : " no longer") + " hovered",
+          )),
       );
       // "Show all" loads only the tiles near the screen, also after a tab switch and back; the last one gets its 3D
       // thumbnail once scrolled to
