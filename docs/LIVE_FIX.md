@@ -282,10 +282,10 @@ If Twitch or our own storage can't be reached, a sign-up can stop with only a `w
 ### Hide the internal secret in the logs
 
 Workers Logs keep request headers and hide a value only when the header's name contains `auth`, `jwt`, `key`, `secret` or
-`token`. `INTERNAL_SECRET` travels in `X-Mini-Internal`, so it is being renamed to `X-Mini-Internal-Secret`
+`token`. `INTERNAL_SECRET` traveled in `X-Mini-Internal`, so that is being renamed to `X-Mini-Internal-Secret`
 (`server/internal-key.ts`). A Worker can call a room on the other version during a rollout, so this takes these steps in order:
 
-1. Release the version whose rooms and AuthStore take both names, and promote it to 100%.
+1. Release the version whose rooms and AuthStore take both names, and promote it to 100%. Done in 0.34.2.
 2. Set `SEND_HEADER` to `INTERNAL_HEADER`, release that and promote it to 100%. Then check that new log entries show the
    value as redacted and none still has `X-Mini-Internal`.
 3. Replace `INTERNAL_SECRET` on the Worker, since entries up to seven days old still hold the old one. Do it at a quiet
@@ -294,7 +294,7 @@ Workers Logs keep request headers and hide a value only when the header's name c
    Twitch doesn't send them again.
 4. Drop `OLD_INTERNAL_HEADER` in a later release.
 
-After step 2, don't roll back past step 1's version. After step 3, don't roll back to any version uploaded before the secret
+After step 2, don't roll back past step 1's version, 0.34.2. After step 3, don't roll back to any version uploaded before the secret
 was replaced: it would bring the old secret back. Fix forward, or if you must roll back, replace the secret again right after.
 
 ## Backups

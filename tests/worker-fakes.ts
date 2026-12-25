@@ -5,6 +5,7 @@ import { AuthStore, BUILTIN_IDS, OWNER_KEY, digest, forgetAuthCaches, liveSessio
 import type { AuthRpc, Session, WriteResult } from "../server/auth.ts";
 import { forgetChannel } from "../server/channels.ts";
 import { forgetAppToken } from "../server/eventsub.ts";
+import { SEND_HEADER } from "../server/internal-key.ts";
 import { ChannelRoom } from "../server/channel.ts";
 import type { DailyResult, HitResult } from "../server/ratelimit.ts";
 import type { TestContext } from "node:test";
@@ -111,7 +112,7 @@ export async function roomCall(
   }: { method?: string; body?: unknown; userId?: string; secret?: string },
 ): Promise<{ status: number; body: Loose }> {
   const headers = {
-    "X-Mini-Internal": secret,
+    [SEND_HEADER]: secret,
     "X-Mini-Channel": "nesszerra",
     ...(userId ? { "X-Mini-User-Id": userId } : {}),
     ...(body !== undefined ? { "Content-Type": "application/json" } : {}),

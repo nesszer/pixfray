@@ -25,7 +25,7 @@ test("a room and AuthStore take the internal secret under its old and new header
   }
 });
 
-test("the new header name has a word Workers Logs hides, and senders still use the old one until both versions take the new", () => {
+test("senders use the new header name, which has a word Workers Logs hides", () => {
   assert.match(INTERNAL_HEADER, /auth|jwt|key|secret|token/i);
-  assert.equal(SEND_HEADER, OLD_INTERNAL_HEADER);
+  assert.equal(SEND_HEADER, INTERNAL_HEADER);
 });

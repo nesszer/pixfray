@@ -4,6 +4,7 @@ import type { TestContext } from "node:test";
 import worker from "../server/worker.ts";
 import { access, digest, record, seal, unseal, openState, safeNext, CONNECT_SCOPES } from "../server/auth.ts";
 import { isBroadcaster } from "../server/channels.ts";
+import { INTERNAL_HEADER, OLD_INTERNAL_HEADER } from "../server/internal-key.ts";
 import { asEnv, must, type Loose } from "./fakes.ts";
 import { ORIGIN, OWNER, SECRETS, memoryAuth, namespace, signIn, signedIn, req, call, status } from "./worker-fakes.ts";
 import { builtinIds, sqliteAuth, twitchSignIn, type StubInit } from "./worker-fakes.ts";
@@ -51,7 +52,9 @@ test("profile identity is derived from session, ignoring forged user IDs", async
   const r = await call(f.env, "/api/profile/nesszerra", "POST", forged, cookie);
   assert.equal(r.status, 200);
   assert.deepEqual([r.body.userId, r.body.username], ["2", "viewer"]);
-  assert.equal(new Headers(must(f.forwarded.at(-1)).init.headers).get("X-Mini-Internal"), f.env.INTERNAL_SECRET);
+  const sent = new Headers(must(f.forwarded.at(-1)).init.headers);
+  assert.equal(sent.get(INTERNAL_HEADER), f.env.INTERNAL_SECRET);
+  assert.equal(sent.get(OLD_INTERNAL_HEADER), null, "logs would show the secret under the old name");
 });
 test("channels that are not enabled stay inaccessible", async () => {
   const f = environment(),
