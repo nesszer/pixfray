@@ -190,7 +190,11 @@ function send(text: string) {
   // Reduced motion: the clock starts far back, so the duel is over on the next frame.
   const at = reducedMotion ? now() - 60 : now();
   practice = practiceStep(practice, { kind: "send", text, now: at });
-  if (practice.phase === "accept") frameId = requestAnimationFrame(frame);
+  if (practice.phase === "accept") {
+    // On a phone the stage can be scrolled above the viewport while the chat is in use; Send brings it back.
+    showcase.scrollIntoView({ block: "nearest" });
+    frameId = requestAnimationFrame(frame);
+  }
 }
 
 function copyCommand() {
