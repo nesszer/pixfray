@@ -32,6 +32,17 @@ export function idleHash(entry: Catalog, publicDir: string): Thumbs[string] {
   };
 }
 
+// Whether the stored idle picture (scripts/build-idle.ts), which a tile picture is drawn from, is the sheet's idle frame.
+export function idleIsCurrent(entry: Catalog, publicDir: string): boolean {
+  const idle = decodePng(fs.readFileSync(path.join(publicDir, "assets/idle", entry.id + ".png")));
+  const now = idleHash(entry, publicDir);
+  return (
+    idle.width === now.width &&
+    idle.height === now.height &&
+    crypto.createHash("sha256").update(idle.data).digest("hex") === now.sha256
+  );
+}
+
 // One line per character, so a changed sheet shows as one changed line in review.
 export function formatThumbs(thumbs: Thumbs): string {
   const lines = Object.entries(thumbs).map(([id, t]) => `  ${JSON.stringify(id)}: ${JSON.stringify(t)}`);

@@ -874,7 +874,8 @@ try {
     await page.goto(base + "/?channel=nesszerra");
     await page.waitForSelector("#characters input[name=character]");
     const first = page.locator("#characters .char-option:visible").first();
-    await first.locator(".thumb.has-vox").waitFor({ timeout: 15000 });
+    // the image's span starts with has-vox, so wait for the fallback canvas, whose span gets it once painted
+    await first.locator(".thumb.has-vox canvas.vox").waitFor({ timeout: 15000 });
     const drawn = await first.locator("canvas.vox").evaluate((c: HTMLCanvasElement) => {
       const data = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data; // canvas is 2d, see voxthumb.ts
       let opaque = 0;

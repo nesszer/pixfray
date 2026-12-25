@@ -9,7 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer, type Plugin } from "vite";
 import { launchChrome } from "../tests/chrome.ts";
-import { builtIn, type Catalog, formatThumbs, idleHash, type Thumbs } from "./lib/thumb-hash.ts";
+import { builtIn, type Catalog, formatThumbs, idleHash, idleIsCurrent, type Thumbs } from "./lib/thumb-hash.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const outDir = path.join(root, "public/assets/thumb");
@@ -97,6 +97,10 @@ async function main() {
   const catalog = JSON.parse(fs.readFileSync(path.join(root, "public/assets/characters.json"), "utf8")) as Catalog[];
   const entries = builtIn(catalog).filter((e) => !only || only.has(e.id));
   if (only && entries.length !== only.size) throw new Error("--only names an unknown built-in character");
+
+  const stale = entries.filter((e) => !idleIsCurrent(e, path.join(root, "public"))).map((e) => e.id);
+  if (stale.length)
+    throw new Error("idle pictures differ from their sheets, run scripts/build-idle.ts first: " + stale);
 
   const port = await freePort();
   const server = await createServer({
