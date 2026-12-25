@@ -274,7 +274,7 @@ export function renderChecklist() {
   }
   // The overlay connected, or the bot answered !fray, while its step was open: say so for 20 s, then fold the step.
   const frayNow = frayDone();
-  if (overlayNow && !overlayWas && shownOpen === "check-overlay") say("PixFray: OBS is connected.");
+  if (overlayNow && !overlayWas && shownOpen === "check-overlay") say("OBS is connected.");
   if (overlayNow && !overlayWas && shownOpen === "check-overlay")
     celebrate(
       "check-overlay",

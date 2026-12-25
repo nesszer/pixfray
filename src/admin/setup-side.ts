@@ -2,19 +2,19 @@
 import { $, CHANNEL } from "../ui.ts";
 import { chatPanel, type ChatPanel } from "../chat-panel.ts";
 import { fitStage } from "../fit-stage.ts";
-import { ACCEPT_MS, DUEL_TEXT, DUEL_TIMEOUT_MS, isDuelDone, parseTestChat, sampleSrc, sayLine } from "./chat-lines.ts";
+import { ACCEPT_MS, DUEL_TEXT, DUEL_TIMEOUT_MS, isDuelDone, parseTestChat, sampleSrc } from "./chat-lines.ts";
 
-const RESULT = "PixFray: Bean beat Mochi. Viewers see fights like this.";
-const TIMEOUT = "PixFray: The picture didn't play. Reload the page to try again.";
-const STALE = "PixFray: The picture is still finishing the last duel. Reload the page to try again.";
+const RESULT = "Bean beat Mochi. Viewers see fights like this.";
+const TIMEOUT = "The picture didn't play. Reload the page to try again.";
+const STALE = "The picture is still finishing the last duel. Reload the page to try again.";
 const NOT_LOADED = "The picture hasn't loaded yet. Scroll to it, then send again.";
-const RESIZED = "PixFray: The picture changed size, so the duel stopped.";
+const RESIZED = "The picture changed size, so the duel stopped.";
 
 let chat: ChatPanel | undefined; // set by initSetupSide; lines said before that are dropped
 
-// A line in the test chat. The picks and the stream check say their lines through it too.
+// A line from the bot in the test chat. The picks and the stream check say their lines through it too.
 export function say(text: string) {
-  chat?.add(sayLine(text));
+  chat?.bot(text);
 }
 
 export function initSetupSide() {
@@ -145,5 +145,5 @@ export function initSetupSide() {
   touch.addEventListener("change", syncTouch);
   syncTouch();
 
-  say("PixFray: Type a command. It plays in the picture above, not on your stream.");
+  say("Type a command. It plays in the picture above, not on your stream.");
 }

@@ -145,3 +145,9 @@
     height: 300px;
   }
 }
+/* On a phone the picture, this log and Send all fit 390x844 only with a short log. */
+@media (max-width: 600px) {
+  .setup-side .chat-log {
+    height: 140px;
+  }
+}
