@@ -18,11 +18,11 @@ permissions:
 jobs:
   test:
     if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.fork
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     env:
       GITLEAKS_VERSION: 8.30.1
-      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+      GITLEAKS_SHA256: e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080
     steps:
       # The whole history, so a secret committed and then removed still fails the scan below.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -43,7 +43,7 @@ jobs:
       # The binary is pinned by checksum; gitleaks-action needs a paid license on organization repos.
       - name: Install gitleaks
         run: |
-          f="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          f="gitleaks_${GITLEAKS_VERSION}_linux_arm64.tar.gz"
           curl -sSfL -o "$f" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$f"
           echo "$GITLEAKS_SHA256  $f" | sha256sum -c -
           tar -xzf "$f" gitleaks
