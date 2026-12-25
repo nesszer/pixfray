@@ -296,8 +296,8 @@ Workers Logs keep request headers and hide a value only when the header's name c
 4. Drop `OLD_INTERNAL_HEADER` in a later release.
 
 After step 2, don't roll back past step 1's version, 0.34.2. After step 3, don't roll back to any version uploaded before the secret
-was replaced: it would bring the old secret back. That includes `09da727e`, the first upload of 0.34.3, which
-`rollout status` names as the undo until the next release. Fix forward, or if you must roll back, replace the secret again right after.
+was replaced: it would bring the old secret back. That includes `09da727e`, the first upload of 0.34.3:
+`rollout status` names it as the undo until the next release, and again if that release is rolled back. Don't run that line. Fix forward, or if you must roll back, replace the secret again right after.
 
 ## Backups
 
