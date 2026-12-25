@@ -99,3 +99,26 @@ html.compact .fight-stage.practicing #preview3d {
   grid-column: 1 / -1;
   width: 100%;
 }
+
+/* Phones: practice is its own screen. The tabs and everything under them are hidden and the page is at top; the stage
+   fills the room between the heading and the chat panel. 44px is the phone top bar; 212px is the chat panel (fighter.css). */
+@media (max-width: 900px) {
+  .fight-main:has(#showcase.practicing) {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    height: calc(100svh - 44px);
+    padding-bottom: calc(212px + env(safe-area-inset-bottom));
+  }
+  .fight-main:has(#showcase.practicing) .fight-pick {
+    display: none;
+  }
+  .fight-stage.practicing,
+  html.compact .fight-stage.practicing {
+    position: relative;
+    top: auto;
+    flex: 1 1 0;
+    min-height: 0;
+    height: auto;
+  }
+}

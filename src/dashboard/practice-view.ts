@@ -3,7 +3,7 @@
 import { $, CHANNEL, composeLook } from "../ui.ts";
 import { state, pickable, setRival3d, duel3d } from "./state.ts";
 import { chatPanel } from "../chat-panel.ts";
-import { tuckChat } from "./save.ts";
+import { phoneQuery, tuckChat } from "./save.ts";
 import { START_HP, duelAt, duelLines, type DuelFrame } from "../intro/duel.ts";
 import {
   PRACTICE_COMMAND,
@@ -56,6 +56,7 @@ const sides: Side[] = [kaiSide, rinSide];
 let practice: PracticeState = practiceStart;
 let savedLog: Node[] = [];
 let savedTitle: Node[] = [];
+let savedScroll = 0;
 let rollShown = "";
 let frameId = 0;
 
@@ -120,6 +121,8 @@ function frame() {
 function enter() {
   if (practice.phase !== "idle") return;
   practice = practiceStep(practice, { kind: "enter" });
+  savedScroll = scrollY;
+  if (phoneQuery.matches) scrollTo(0, 0);
   savedLog = [...log.childNodes];
   savedTitle = [...heroTitle.childNodes];
   heroTitle.textContent = "Try one duel here.";
@@ -149,6 +152,7 @@ function leave() {
   setRival3d(null);
   log.replaceChildren(...savedLog);
   savedLog = [];
+  scrollTo(0, savedScroll);
   heroTitle.replaceChildren(...savedTitle);
   savedTitle = [];
   chatForm.hidden = false;
