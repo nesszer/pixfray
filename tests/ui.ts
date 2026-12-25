@@ -780,17 +780,34 @@ try {
   for (const s of sizes)
     await withPage(s, async (page) => {
       const sheets: string[] = [];
+      const idles: string[] = [];
       page.on("request", (r) => {
         if (/\/assets\/[^/?]+\.png(\?|$)/.test(r.url())) sheets.push(r.url());
+        if (/\/assets\/idle\/[^/?]+\.png(\?|$)/.test(r.url())) idles.push(r.url());
       });
       await page.goto(base + "/?channel=nesszerra");
       await page.waitForSelector("#characters input[name=character]");
       await page.waitForTimeout(2000);
       await countIs(page, "#characters .char-option:visible", 12, "collapsed picker shows 12 tiles");
+      // Cold open: the 12 still tiles draw their idle pictures; only the picked fighter's sheet may load.
+      assert.ok(idles.length >= 12, "collapsed picker fetched " + idles.length + " idle pictures, want 12");
       assert.ok(
-        sheets.length < 40,
-        "collapsed picker fetched " + sheets.length + " character sheets, want fewer than 40",
+        sheets.length <= 1,
+        "collapsed picker fetched " + sheets.length + " character sheets, want at most the picked one",
       );
+      // Hovering a still tile requests only that tile's sheet, and the tile walks.
+      const hoverTile = page.locator("#characters .char-option:visible:not(:has(input:checked))").nth(3);
+      const sheetsBeforeHover = sheets.length;
+      await hoverTile.hover();
+      await page.waitForTimeout(1500);
+      assert.equal(sheets.length - sheetsBeforeHover, 1, "hovering one tile requests one sheet");
+      const frames = new Set<string>();
+      for (let i = 0; i < 6; i++) {
+        // the locator is the tile's sprite canvas
+        frames.add(await hoverTile.locator("canvas.sprite").evaluate((c) => (c as HTMLCanvasElement).toDataURL()));
+        await page.waitForTimeout(250);
+      }
+      assert.ok(frames.size > 1, "a hovered tile walks (its canvas changes)");
       // "Show all" loads only the tiles near the screen, also after a tab switch and back; the last one gets its 3D
       // thumbnail once scrolled to
       await page.click("#more-chars");

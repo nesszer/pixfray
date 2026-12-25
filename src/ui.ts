@@ -234,6 +234,8 @@ type Sprite = {
   drawn: string;
 };
 const images = new Map<string, HTMLImageElement>();
+// Pictures that failed to load (a 404 idle picture falls back to its sheet).
+const failedPictures = new Set<string>();
 const sprites = new Set<Sprite>();
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const redraws = new Map<() => void, Element>(); // stills and stages that redraw once a module or image arrives: draw -> its canvas
@@ -259,6 +261,11 @@ function image(url: string) {
   if (!images.has(url)) {
     const img = new Image();
     img.decoding = "async";
+    img.addEventListener("load", start);
+    img.addEventListener("error", () => {
+      failedPictures.add(url);
+      start();
+    });
     img.src = url;
     images.set(url, img);
   }
@@ -268,6 +275,18 @@ function image(url: string) {
 const loaded = (url: string | undefined) => {
   const img = url ? image(url) : null;
   return img?.complete && img.naturalWidth ? img : null;
+};
+// The same as loaded, but it never starts a request.
+const ready = (url: string | undefined) => {
+  const img = url ? images.get(url) : undefined;
+  return img?.complete && img.naturalWidth ? img : null;
+};
+// A built-in character's still picture (public/assets/idle/<id>.png, scripts/build-idle.ts); uploads and
+// custom characters have none, and neither does one that failed to load.
+const idleUrl = (url: string | undefined) => {
+  const id = /^\/assets\/([^/]+)\.png$/.exec(url || "")?.[1];
+  const pic = id ? `/assets/idle/${id}.png` : undefined;
+  return pic && !failedPictures.has(pic) ? pic : undefined;
 };
 // A cleared 2D context; as: a canvas only drawn in 2D always has one.
 const paint = (canvas: HTMLCanvasElement) => {
@@ -346,14 +365,20 @@ export function addCosmeticSample(canvas: HTMLCanvasElement, kind: string, id: s
 function drawFrame(
   canvas: HTMLCanvasElement,
   entry: Entry | null | undefined,
-  frame: Frame | undefined,
+  wanted: Frame | undefined,
   hat = "",
   pet: Pet | null = null,
   t = 0,
   looks: Looks = {},
 ) {
   const ctx = paint(canvas),
-    img = loaded(entry?.url);
+    url = entry?.url,
+    // A built-in character draws its idle picture until the sheet is loaded; only a moving sprite requests the sheet (tick).
+    sheet = idleUrl(url) ? ready(url) : loaded(url),
+    still = sheet ? null : loaded(idleUrl(url)),
+    img = sheet || still,
+    // The idle picture is exactly the idle still, so it is drawn whole.
+    frame = still ? { x: 0, y: 0, w: still.naturalWidth, h: still.naturalHeight } : wanted;
   if (!entry || !frame || !img) return false;
   const scale = Math.min(canvas.width / frame.w, canvas.height / frame.h);
   const w = Math.round(frame.w * scale),
@@ -444,7 +469,7 @@ export function addSprite(
   const admit = () => {
     admitted = true;
     sprites.add(s);
-    redraw(s.entry?.url);
+    redraw();
     if (s.pet?.url) redraw(s.pet.url);
   };
   if (lazy) whenNear(canvas, admit);
@@ -465,7 +490,7 @@ export function addSprite(
     },
     set(next: Entry | null | undefined) {
       s.entry = next;
-      redraw(next?.url);
+      redraw();
     },
     destroy() {
       sprites.delete(s);
@@ -509,11 +534,23 @@ function tick(now: number) {
       continue;
     }
     const moving = !reducedMotion.matches && s.active() && awake();
+    // Only a moving sprite requests its sheet; a still one draws its idle picture (drawFrame).
+    if (moving && s.entry) image(s.entry.url);
     const frames = framesFor(s.entry, moving ? s.anim : "idle");
     const index = moving && frames.length ? Math.floor(now / (1000 / (s.entry?.fps || 8))) % frames.length : 0;
     // A pet animates on its own clock (hop, hover, wings), so a moving sprite with a pet redraws every frame.
     const petT = s.pet && moving ? Math.round(now) : 0;
-    const key = [s.entry?.id, moving ? s.anim : "idle", index, s.hat, s.pet?.id, petT, s.looksKey].join(":");
+    // The key notes when the sheet arrives, so a sprite that drew its idle picture redraws once it can animate.
+    const key = [
+      s.entry?.id,
+      moving ? s.anim : "idle",
+      index,
+      s.hat,
+      s.pet?.id,
+      petT,
+      s.looksKey,
+      !!ready(s.entry?.url),
+    ].join(":");
     if (key !== s.drawn && drawFrame(s.canvas, s.entry, frames[index], s.hat, s.pet, petT, s.looks)) s.drawn = key;
     if (moving || key !== s.drawn) busy = true;
   }
@@ -563,8 +600,17 @@ export function composeLook(
   }
   return out;
 }
+// Runs fn once the still picture is loaded (the sheet, for a character without one).
 export function whenImage(url: string, fn: () => void) {
-  if (!loaded(url)) image(url).addEventListener("load", fn, { once: true });
+  const pic = idleUrl(url);
+  if (!pic) {
+    if (!loaded(url)) image(url).addEventListener("load", fn, { once: true });
+    return;
+  }
+  if (loaded(pic)) return;
+  image(pic).addEventListener("load", fn, { once: true });
+  // A failed picture drops to the sheet on the next call.
+  image(pic).addEventListener("error", () => whenImage(url, fn), { once: true });
 }
 
 // ---------- the on-stream preview ----------
