@@ -46,6 +46,10 @@ drifts or an old tool comes back. The scripts pass `--no-script` because `packag
 scripts. Tests, the build, deploy and the other `.ts` scripts stay on Node: `bun test` fails the tests that need the
 Node module loader in `tests/register.ts`, and `bun --bun cf build` exits with an error.
 
+Build with `bun run build` (add `--mode test` for the test site). It is `cf build` with two native threads, a compile
+cache in `node_modules/.cache` and memory handed back early: the same output for about 490 MB instead of 850.
+`bunx cf build` works too and takes the old amount.
+
 - `bun run format` formats the code with `bun fmt` (`.oxfmtrc.json`, 120 columns); `bun run format:check` only reports.
   HTML, Markdown and `public/assets` are left alone.
 - `bun run lint` runs `bun lint` with type-aware rules (`.oxlintrc.json`) on 4 threads. Warnings fail it. In
