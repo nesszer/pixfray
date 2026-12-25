@@ -3,46 +3,19 @@
 // The page that draws them is built here, served by the Vite dev server in headless Chrome, and never shipped.
 // Also writes scripts/thumbs.json: per id, the sha256 of the idle frame's decoded pixels and its width and height, so a
 // test can tell when a sheet changed and its picture is stale.
-import crypto from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer, type Plugin } from "vite";
 import { launchChrome } from "../tests/chrome.ts";
-import { crop, decodePng, type Rect } from "./lib/png-io.ts";
-
-type Frame = Rect;
-type Catalog = { id: string; url: string; frames: Frame[]; animations: { idle?: Frame[] } };
-type Thumbs = Record<string, { sha256: string; width: number; height: number }>;
+import { builtIn, type Catalog, formatThumbs, idleHash, type Thumbs } from "./lib/thumb-hash.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const outDir = path.join(root, "public/assets/thumb");
 const thumbsJson = path.join(root, "scripts/thumbs.json");
 const SIZE = 128;
 const PAGE = "/__build-thumbs.html";
-
-// The built-in characters: their url is exactly /assets/<id>.png (owner and uploaded characters are not pictured).
-function builtIn(catalog: Catalog[]): Catalog[] {
-  return catalog.filter((e) => e.url === "/assets/" + e.id + ".png");
-}
-
-// The idle frame: animations.idle[0], else the first frame (the same frame composeLook draws).
-function idleFrame(entry: Catalog): Frame {
-  const frame = entry.animations.idle?.[0] ?? entry.frames[0];
-  if (!frame) throw new Error(entry.id + ": no frame");
-  return frame;
-}
-
-function idleHash(entry: Catalog): Thumbs[string] {
-  const sheet = decodePng(fs.readFileSync(path.join(root, "public", entry.url)));
-  const frame = crop(sheet, idleFrame(entry));
-  return {
-    sha256: crypto.createHash("sha256").update(frame.data).digest("hex"),
-    width: frame.width,
-    height: frame.height,
-  };
-}
 
 // The test page: imports the real modules from the served source, and nothing else.
 const pageHtml = `<!doctype html><meta charset="utf-8"><body style="margin:0"><script type="module">
@@ -145,9 +118,9 @@ async function main() {
     for (const entry of entries) {
       // Every id in entries was drawn, so its picture is present.
       fs.writeFileSync(path.join(outDir, entry.id + ".webp"), Buffer.from(pictures[entry.id]!, "base64"));
-      thumbs[entry.id] = idleHash(entry);
+      thumbs[entry.id] = idleHash(entry, path.join(root, "public"));
     }
-    fs.writeFileSync(thumbsJson, JSON.stringify(thumbs, null, 2) + "\n");
+    fs.writeFileSync(thumbsJson, formatThumbs(thumbs));
     console.log(`wrote ${entries.length} pictures to public/assets/thumb and scripts/thumbs.json`);
   } finally {
     await browser.close();

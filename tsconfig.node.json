@@ -28,6 +28,7 @@
     "scripts/lib/sprite-slice.ts",
     "scripts/build-characters.ts",
     "scripts/build-thumbs.ts",
+    "scripts/lib/thumb-hash.ts",
     "tests/thumbs.test.ts",
     "scripts/ops.ts",
     "tests/arena-client.test.ts",

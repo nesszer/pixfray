@@ -808,6 +808,62 @@ try {
       await last.locator(".thumb.has-vox").waitFor({ timeout: 15000 });
     });
 
+  // 1f. Built-in tiles show their ready WebP picture after Show all and a full scroll: every picture decodes, no tile
+  // falls back to a canvas. With the picture folder blocked, a visible tile falls back to the drawn 3D canvas.
+  const builtInTiles = (page: Page) =>
+    page.evaluate(async () => {
+      // fetch().json() returns any; characters.json is this shape.
+      const list = (await (await fetch("/assets/characters.json")).json()) as { id: string; url: string }[];
+      const builtIn = new Set(list.filter((e) => e.url === "/assets/" + e.id + ".png").map((e) => e.id));
+      return [...document.querySelectorAll<HTMLElement>("#characters .char-option")]
+        .filter((tile) => tile.offsetParent !== null)
+        .map((tile) => {
+          const id = tile.querySelector<HTMLInputElement>("input[name=character]")?.value ?? "";
+          const img = tile.querySelector<HTMLImageElement>("img.vox");
+          return {
+            id,
+            builtIn: builtIn.has(id),
+            naturalWidth: img?.naturalWidth ?? 0,
+            canvases: tile.querySelectorAll("canvas").length,
+          };
+        });
+    });
+  for (const s of sizes)
+    await withPage(s, async (page) => {
+      await page.goto(base + "/?channel=nesszerra");
+      await page.waitForSelector("#characters input[name=character]");
+      await page.click("#more-chars");
+      await page.waitForTimeout(500);
+      await page.evaluate(async () => {
+        for (let y = 0; y <= document.documentElement.scrollHeight; y += 400) {
+          window.scrollTo(0, y);
+          await new Promise((done) => setTimeout(done, 120));
+        }
+      });
+      await page.waitForTimeout(2500);
+      const tiles = (await builtInTiles(page)).filter((t) => t.builtIn);
+      assert.ok(tiles.length > 150, "Show all lists the built-in tiles, got " + tiles.length);
+      const blank = tiles.filter((t) => t.naturalWidth === 0).map((t) => t.id);
+      assert.deepEqual(blank, [], "built-in tiles without a loaded picture");
+      const withCanvas = tiles.filter((t) => t.canvases > 0).map((t) => t.id);
+      assert.deepEqual(withCanvas, [], "built-in tiles that fell back to a canvas");
+    });
+
+  await withPage(sizes[0], async (page) => {
+    await page.route(/\/assets\/thumb\//, (r) => r.abort());
+    await page.goto(base + "/?channel=nesszerra");
+    await page.waitForSelector("#characters input[name=character]");
+    const first = page.locator("#characters .char-option:visible").first();
+    await first.locator(".thumb.has-vox").waitFor({ timeout: 15000 });
+    const drawn = await first.locator("canvas.vox").evaluate((c: HTMLCanvasElement) => {
+      const data = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data; // canvas is 2d, see voxthumb.ts
+      let opaque = 0;
+      for (const alpha of data.filter((_, i) => i % 4 === 3)) if (alpha > 0) opaque++;
+      return opaque;
+    });
+    assert.ok(drawn > 0, "fallback canvas drew no pixels");
+  });
+
   // 2. Signed out with Twitch configured (stubbed session): sign-in buttons show.
   await withPage(sizes[0], async (page) => {
     await stubSession(page, null);

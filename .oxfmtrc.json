@@ -1,4 +1,4 @@
 {
   "printWidth": 120,
-  "ignorePatterns": ["**/*.html", "**/*.md", "public/assets/**", "bun.lock"]
+  "ignorePatterns": ["**/*.html", "**/*.md", "public/assets/**", "bun.lock", "scripts/thumbs.json"]
 }

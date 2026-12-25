@@ -156,10 +156,7 @@ if (!navigator.connection?.saveData) {
     .catch(() => {});
 }
 export const voxCanvas = () => h("canvas", { class: "vox", width: 128, height: 128, "aria-hidden": "true" });
-// A character's picture: its voxels over the flat sprite, loaded near the screen unless opts say lazy: false.
-// `open` marks the open spot on the picker.
-// Built-in characters (url /assets/<id>.png) have a ready picture, scripts/build-thumbs.ts writes it to
-// /assets/thumb/<id>.webp, so a tile loads one image and draws nothing. Owner and uploaded characters keep the live draw.
+// The vox canvas and the flat sprite canvas for a live picture.
 function liveCanvases(entry: CatalogEntry | null, size: number, opts: SpriteOpts, open: string): HTMLCanvasElement[] {
   const canvas = h("canvas", { class: "sprite" + open, width: size, height: size, "aria-hidden": "true" }),
     v = voxCanvas();
@@ -171,6 +168,8 @@ function liveCanvases(entry: CatalogEntry | null, size: number, opts: SpriteOpts
 }
 // A character's picture: its voxels over the flat sprite, loaded near the screen unless opts say lazy: false.
 // `open` marks the open spot on the picker. If a ready picture fails to load, the live canvases take its place.
+// Built-in characters (url /assets/<id>.png) have a ready picture, scripts/build-thumbs.ts writes it to
+// /assets/thumb/<id>.webp, so a tile loads one image and draws nothing. Owner and uploaded characters keep the live draw.
 export function thumb(entry: CatalogEntry | null, size: number, opts: SpriteOpts = { active: () => false }, open = "") {
   if (entry && entry.url === `/assets/${entry.id}.png`) {
     const img = h("img", {

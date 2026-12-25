@@ -1,0 +1,39 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { crop, decodePng, type Rect } from "./png-io.ts";
+
+// The sheet data build-thumbs.ts and tests/thumbs.test.ts both read: which characters have a ready picture, and the
+// hash of the frame each picture shows.
+export type Frame = Rect;
+export type Catalog = { id: string; url: string; frames: Frame[]; animations: { idle?: Frame[] } };
+export type Thumbs = Record<string, { sha256: string; width: number; height: number }>;
+
+// The built-in characters: their url is exactly /assets/<id>.png (owner and uploaded characters are not pictured).
+export function builtIn(catalog: Catalog[]): Catalog[] {
+  return catalog.filter((e) => e.url === "/assets/" + e.id + ".png");
+}
+
+// The idle frame: animations.idle[0], else the first frame (the same frame composeLook draws).
+export function idleFrame(entry: Catalog): Frame {
+  const frame = entry.animations.idle?.[0] ?? entry.frames[0];
+  if (!frame) throw new Error(entry.id + ": no frame");
+  return frame;
+}
+
+// The idle frame's decoded pixels, hashed. publicDir is the folder the sheet's url is served from.
+export function idleHash(entry: Catalog, publicDir: string): Thumbs[string] {
+  const sheet = decodePng(fs.readFileSync(path.join(publicDir, entry.url)));
+  const frame = crop(sheet, idleFrame(entry));
+  return {
+    sha256: crypto.createHash("sha256").update(frame.data).digest("hex"),
+    width: frame.width,
+    height: frame.height,
+  };
+}
+
+// One line per character, so a changed sheet shows as one changed line in review.
+export function formatThumbs(thumbs: Thumbs): string {
+  const lines = Object.entries(thumbs).map(([id, t]) => `  ${JSON.stringify(id)}: ${JSON.stringify(t)}`);
+  return lines.length ? `{\n${lines.join(",\n")}\n}\n` : "{}\n";
+}
