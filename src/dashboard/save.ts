@@ -66,7 +66,7 @@ export function renderSave() {
     );
   }
   renderOthers();
-  saveBtn.textContent = state.slot !== activeBuild() ? "Save and wear build " + (state.slot + 1) : "Save profile";
+  saveBtn.textContent = "Send";
   // Until the first duel: what to type in chat now that the fighter is saved.
   const next = $("#next-step"),
     show = Boolean(signedIn() && state.profile && !state.off && !dirty() && !locked.length && fresh());

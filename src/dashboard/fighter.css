@@ -1,0 +1,51 @@
+/* The fighter page's practice chat: the save path, under the on-stream preview. */
+.fighter-chat {
+  border-left: 0;
+  background: none;
+  margin-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.fighter-chat h2 {
+  padding: 0;
+  border-bottom: 0;
+}
+.fighter-chat .chat-log {
+  flex: none;
+  max-height: 200px;
+  padding-left: 0;
+  padding-right: 0;
+}
+.fighter-chat .chat-form {
+  padding-left: 0;
+  padding-right: 0;
+  height: auto;
+}
+
+/* phones: the sticky preview bar keeps its size; the practice chat shows only its input row and Send in it */
+@media (max-width: 900px) {
+  .hero-card {
+    grid-template-areas: "preview preview" "chat chat" "points points" "status status" "others others" "next next";
+  }
+  .hero-card.has-3d {
+    grid-template-areas: "show" "preview" "chat" "points" "status" "others" "next";
+  }
+  .hero-card .fighter-chat {
+    display: contents;
+  }
+  .hero-card .fighter-chat h2,
+  .hero-card .fighter-chat .chat-log,
+  .hero-card .fighter-chat .signin-hint {
+    display: none;
+  }
+  .hero-card .chat-form {
+    grid-area: chat;
+    padding: 0;
+    height: auto;
+  }
+  .hero-card .chat-form .btn {
+    width: 100%;
+    min-height: 44px;
+    height: auto;
+    white-space: nowrap;
+  }
+}

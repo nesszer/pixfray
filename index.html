@@ -12,7 +12,8 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="preload" href="/assets/fonts/fraunces-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/dashboard.css" data-design></head>
+<link rel="stylesheet" href="/dashboard.css" data-design>
+<link rel="stylesheet" href="/src/dashboard/fighter.css"></head>
 <body>
 <header class="topbar"><div class="topbar-inner">
   <a class="brand" href="/"><svg class="mark" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 2h6v6H2zM12 2h6v6h-6zM7 7h6v6H7zM2 12h6v6H2zM12 12h6v6h-6z"/></svg>PixFray</a>
@@ -58,11 +59,17 @@
       </figure>
       <section class="loadout" aria-labelledby="loadout-title"><h2 class="loadout-title" id="loadout-title">Wearing</h2><dl id="loadout"></dl><p class="loadout-total" id="loadout-total" hidden></p></section>
       <a class="points-link" id="points-link" href="#upgrades" hidden></a>
-      <div class="toolbar">
-        <button class="btn btn-primary" id="save" type="submit" form="profile-form" hidden>Save profile</button>
-        <a class="btn btn-primary" id="save-signin" href="/auth/login" data-login>Sign in with Twitch to save</a>
-      </div>
-      <p class="hint signin-hint" id="signin-hint" hidden>Shares only your public Twitch name. Ranked duels need a saved fighter.</p>
+      <section class="chat fighter-chat" aria-labelledby="chat-title">
+        <h2 id="chat-title">Practice chat</h2>
+        <div class="chat-log" id="chat-log" role="log" aria-live="polite"><p><b class="n-bot">PixFray:</b> Pick a fighter, then press Send.</p></div>
+        <p class="chat-hint" id="chat-hint" role="status" hidden>Type I fight as, then a fighter's name.</p>
+        <p class="hint signin-hint" id="signin-hint" hidden>Shares only your public Twitch name. Ranked duels need a saved fighter.</p>
+        <form class="chat-form" id="chat-form" autocomplete="off">
+          <input class="chat-line" id="chat-line" aria-label="Chat message" value="I fight as " maxlength="120">
+          <button class="btn btn-primary" id="save" type="submit" hidden>Send</button>
+          <a class="btn btn-primary" id="save-signin" href="/auth/login" data-login>Sign in with Twitch to save</a>
+        </form>
+      </section>
       <p class="status" id="save-status" role="status"></p>
       <div class="others" id="others" hidden></div>
       <p class="callout small next-step" id="next-step" hidden></p>

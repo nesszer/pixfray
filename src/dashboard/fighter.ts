@@ -13,6 +13,8 @@ import {
 } from "../../server/upgrades.ts";
 import type { Stat } from "../../server/upgrades.ts";
 import { CHARACTER_GROUPS } from "../character-groups.ts";
+import { chatPanel } from "../chat-panel.ts";
+import { parseChatLine } from "./chat-line.ts";
 import {
   state,
   stage,
@@ -28,6 +30,8 @@ import {
   entryOf,
   petById,
   pickable,
+  signedIn,
+  form,
   petBoost,
   looks,
   owns,
@@ -40,7 +44,9 @@ import { renderAll } from "../dashboard.ts";
 import { renderSave } from "./save.ts";
 
 const colorInput = $<HTMLInputElement>("#color"),
-  playBtn = $<HTMLButtonElement>("#play-win");
+  playBtn = $<HTMLButtonElement>("#play-win"),
+  chatForm = $<HTMLFormElement>("#chat-form"),
+  chatLine = $<HTMLInputElement>("#chat-line");
 // Builds: one free slot, more for dollars. Each keeps its own loadout; saving one puts it on stream.
 export function switchBuild(slot: number, start: Loadout | null = null) {
   state.drafts[state.slot] = copy(state.d);
@@ -197,6 +203,14 @@ const groupsOf = (entry: CatalogEntry) =>
   entry.custom ? ["custom"] : CHARACTER_GROUPS.filter((g) => g.ids.includes(entry.id)).map((g) => g.id);
 const grid = $<HTMLDivElement>("#characters"),
   more = $<HTMLButtonElement>("#more-chars");
+// The grid's radios and the chat both pick through here.
+export function pickCharacter(id: string) {
+  state.d.avatar = id;
+  const radio = document.getElementById("char-" + id);
+  if (radio instanceof HTMLInputElement) radio.checked = true;
+  renderPreview();
+  renderSave();
+}
 export function renderCharacters() {
   const list = pickable();
   if (!list.length)
@@ -225,11 +239,7 @@ export function renderCharacters() {
     ...list.map((entry, i) => {
       const id = "char-" + entry.id;
       const input = h("input", { type: "radio", name: "character", id, value: entry.id });
-      input.addEventListener("change", () => {
-        state.d.avatar = entry.id;
-        renderPreview();
-        renderSave();
-      });
+      input.addEventListener("change", () => pickCharacter(entry.id));
       let hover = false;
       const option = h(
         "div",
@@ -343,6 +353,7 @@ export function renderPreview() {
     elo = state.profile?.elo ?? state.config?.initialElo ?? 1000;
   stage.set({ entry, hat: d.hat, pet: petById(d.pet), color: d.color, name, elo, looks: looks(d) });
   render3d();
+  if (document.activeElement !== chatLine) chatLine.value = "I fight as " + (entry ? entry.label || entry.id : "");
   const plate = $("#showcase-plate");
   plate.textContent = name + " · " + elo;
   plate.style.setProperty("--plate", d.color);
@@ -425,3 +436,39 @@ export function playWin() {
   playing = setTimeout(() => fig.classList.remove("is-playing"), 4500);
 }
 playBtn.addEventListener("click", playWin);
+
+// The chat is the save path: "I fight as <name>" picks, then Send (the profile form) saves.
+const chat = chatPanel($<HTMLDivElement>("#chat-log"), $<HTMLParagraphElement>("#chat-hint"));
+chatForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const said = chatLine.value.replace(/\s+/g, " ").trim();
+  const result = parseChatLine(
+    said,
+    pickable().map((e) => ({ id: e.id, label: e.label })),
+  );
+  if (result.kind === "empty") {
+    chat.flashHint();
+    return;
+  }
+  chat.add({ who: "you", text: said, tone: "you" });
+  if (result.kind === "other") {
+    chat.add({ who: "", text: "Type I fight as, then a fighter's name." });
+    return;
+  }
+  if (result.kind === "missing") {
+    chat.add({
+      who: "",
+      text: "No fighter is called " + result.name + ". Pick one from the row, or type I fight as, then its name.",
+    });
+    return;
+  }
+  if (state.d.avatar !== result.id) pickCharacter(result.id);
+  if (!signedIn()) {
+    chat.add({
+      who: "",
+      text: (entryOf(result.id)?.label || result.id) + " is picked. Sign in with Twitch to save it.",
+    });
+    return;
+  }
+  form.requestSubmit();
+});
