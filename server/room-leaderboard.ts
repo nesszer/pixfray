@@ -12,8 +12,9 @@ export function onStage<P extends { userId: string }>(state: GameState, hidden: 
 }
 
 // The board as the room shows it: the top 100 by rank, or with `top` only the first `top` rows (ranked: only fighters
-// with a ranked duel). Without hidden results the short board is read in SQL from the same 100 rows, so the answer is
-// the full board, then the filter, then the slice; with hidden results the full 100 are read and sorted on the shown numbers.
+// with a ranked duel). Always the same rows as the full board, then the filter, then the slice. The short read is used
+// only when it proves that answer: no hidden result (those re-sort the 100 on the shown numbers), and no unranked
+// fighter among the first `top` rows unless they are the whole board.
 export function leaderboard(
   room: ChannelRoom,
   channel: string,
@@ -22,24 +23,21 @@ export function leaderboard(
 ) {
   const state = room.readState(channel);
   const hidden = hiddenResults(state, now);
-  const show = (row: ProfileRow) =>
-    unstreaked(onStage(state, hidden, shownProfile(normalizeProfileRow(row, state.config), hidden)));
-  if (top !== undefined && !hidden.size) {
-    return room.ctx.storage.sql
+  const read = (limit: number) =>
+    room.ctx.storage.sql
       .exec<ProfileRow>(
-        `SELECT ${PROFILE_COLUMNS} FROM (SELECT * FROM profiles ORDER BY elo DESC, wins DESC, username COLLATE NOCASE ASC LIMIT 100) AS profiles${ranked ? " WHERE wins + losses > 0" : ""} ORDER BY elo DESC, wins DESC, username COLLATE NOCASE ASC LIMIT ?`,
-        top,
+        `SELECT ${PROFILE_COLUMNS} FROM profiles ORDER BY elo DESC, wins DESC, username COLLATE NOCASE ASC LIMIT ?`,
+        limit,
       )
       .toArray()
-      .map(show);
+      .map((row) => unstreaked(onStage(state, hidden, shownProfile(normalizeProfileRow(row, state.config), hidden))));
+  const keep = (p: { wins: number; losses: number }) => !ranked || p.wins + p.losses > 0;
+  if (top !== undefined && !hidden.size) {
+    const first = read(top);
+    if (first.length < top || first.every(keep)) return first.filter(keep);
   }
-  const rows = room.ctx.storage.sql
-    .exec<ProfileRow>(
-      `SELECT ${PROFILE_COLUMNS} FROM profiles ORDER BY elo DESC, wins DESC, username COLLATE NOCASE ASC LIMIT 100`,
-    )
-    .toArray();
-  const out = rows.map(show);
+  const out = read(100);
   if (hidden.size) out.sort(boardOrder); // same order as the SQL, on the numbers shown
-  const ranking = ranked ? out.filter((p) => p.wins + p.losses > 0) : out;
-  return top === undefined ? ranking : ranking.slice(0, top);
+  const board = out.filter(keep);
+  return top === undefined ? board : board.slice(0, top);
 }

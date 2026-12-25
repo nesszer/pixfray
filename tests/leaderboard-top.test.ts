@@ -140,19 +140,32 @@ test("an unrevealed duel shows its pre-duel numbers and order on the short board
   assert.deepEqual(revealed, leaderboard(r, CHANNEL, Date.now(), { ranked: true }).slice(0, 2));
 });
 
-test("the short query reads only a small LIMIT, and the rank query keeps its index", () => {
+test("the short board reads only its own rows, and the full 100 only when an unranked fighter is among them", () => {
   const sql: FakeSql = fakeSql();
-  const queries: { query: string; params: unknown[] }[] = [];
+  const limits: unknown[] = [];
   const exec = sql.exec;
   sql.exec = (query, ...params) => {
-    queries.push({ query, params });
+    if (query.includes("FROM profiles ORDER BY elo")) limits.push(params[0]);
     return exec(query, ...params);
   };
   const r = new ChannelRoom(fakeCtx({ sql }), asEnv({}));
-  queries.length = 0;
-  leaderboard(r, CHANNEL, Date.now(), { top: 3, ranked: true });
-  const short = queries.find((q) => q.query.endsWith("LIMIT ?"));
-  assert.ok(short, "the short board runs a query ending in LIMIT ?");
-  assert.deepEqual(short.params, [3]);
-  assert.ok(short.query.includes("LIMIT 100) AS profiles"), "the inner read is capped at 100 rows");
+  const add = (id: string, elo: number, wins: number) =>
+    sql.exec(
+      "INSERT INTO profiles (user_id, username, display_name, avatar, color, default_ability, elo, wins, losses) VALUES (?, ?, ?, '', '#fff', 'punch', ?, ?, 0)",
+      id,
+      id,
+      id,
+      elo,
+      wins,
+    );
+  const read = (ranked: boolean) => {
+    limits.length = 0;
+    const names = leaderboard(r, CHANNEL, Date.now(), { top: 3, ranked }).map((p: Loose) => p.username);
+    return { names, limits: [...limits] };
+  };
+  for (const [i, id] of ["a", "b", "c", "d"].entries()) add(id, 1400 - i, 1);
+  assert.deepEqual(read(true), { names: ["a", "b", "c"], limits: [3] });
+  add("new", 1500, 0);
+  assert.deepEqual(read(true), { names: ["a", "b", "c"], limits: [3, 100] });
+  assert.deepEqual(read(false), { names: ["new", "a", "b"], limits: [3] });
 });
