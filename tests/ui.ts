@@ -807,7 +807,13 @@ try {
         frames.add(await hoverTile.locator("canvas.sprite").evaluate((c) => (c as HTMLCanvasElement).toDataURL()));
         await page.waitForTimeout(250);
       }
-      assert.ok(frames.size > 1, "a hovered tile walks (its canvas changes)");
+      assert.ok(
+        frames.size > 1,
+        "a hovered tile walks (its canvas changes): " +
+          (await hoverTile.evaluate(
+            (el) => el.textContent + (el.matches(":hover") ? " still" : " no longer") + " hovered",
+          )),
+      );
       // "Show all" loads only the tiles near the screen, also after a tab switch and back; the last one gets its 3D
       // thumbnail once scrolled to
       await page.click("#more-chars");

@@ -288,6 +288,9 @@ const idleUrl = (url: string | undefined) => {
   const pic = id ? `/assets/idle/${id}.png` : undefined;
   return pic && !failedPictures.has(pic) ? pic : undefined;
 };
+// What a still sprite draws, requested as soon as the sprite is admitted: waiting for the first draw costs a frame,
+// and the 3D thumbnails then hold the page for seconds.
+const stillUrl = (url: string | undefined) => idleUrl(url) ?? url;
 // A cleared 2D context; as: a canvas only drawn in 2D always has one.
 const paint = (canvas: HTMLCanvasElement) => {
   const ctx = canvas.getContext("2d") as CanvasRenderingContext2D;
@@ -469,7 +472,7 @@ export function addSprite(
   const admit = () => {
     admitted = true;
     sprites.add(s);
-    redraw();
+    redraw(stillUrl(s.entry?.url));
     if (s.pet?.url) redraw(s.pet.url);
   };
   if (lazy) whenNear(canvas, admit);
@@ -490,7 +493,7 @@ export function addSprite(
     },
     set(next: Entry | null | undefined) {
       s.entry = next;
-      redraw();
+      redraw(stillUrl(next?.url));
     },
     destroy() {
       sprites.delete(s);
