@@ -434,7 +434,8 @@ export function renderPreview() {
 let playing = 0;
 export function playWin() {
   stage.play();
-  const fig = $(".fight-chat .preview");
+  // the figure moves under the Fighter tab on phones (dashboard.ts placePreview), so find it by its class alone
+  const fig = $(".preview");
   fig.classList.add("is-playing");
   clearTimeout(playing);
   playing = setTimeout(() => fig.classList.remove("is-playing"), 4500);

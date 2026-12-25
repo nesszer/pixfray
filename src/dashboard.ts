@@ -74,7 +74,8 @@ function syncStuck() {
 }
 // The "On stream" preview sits in the chat panel on desktop and under the Fighter tab's intro line on phones.
 function placePreview() {
-  const preview = $<HTMLElement>(".fight-chat .preview");
+  // found by class: after a move it sits under the Fighter tab, not in the chat panel
+  const preview = $<HTMLElement>(".preview");
   if (phoneQuery.matches) $(".fight-how").after(preview);
   else card.prepend(preview);
 }
@@ -111,7 +112,8 @@ addEventListener("hashchange", () => {
     tab = tabOf(hash);
   if (tab) showTab(tab, { hash });
 });
-new ResizeObserver(syncStuck).observe(card);
+// the stage changes height when it goes compact; the chat panel is fixed on phones and does not
+new ResizeObserver(syncStuck).observe($(".fight-stage"));
 
 // The shop shows one section at a time: its section links act as sub-tabs, so the panel stays one screen long.
 const shopLinks = [...document.querySelectorAll<HTMLAnchorElement>(".jump a")],

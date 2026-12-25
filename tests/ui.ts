@@ -664,7 +664,7 @@ try {
       await page.locator("#char-groups [data-group=all]").click();
       // Tabs: the rules link opens Rules; the hash picks the tab on load.
       await hidden(page, "#panel-shop");
-      await page.locator('.hero-copy a[href="#duels"]').click();
+      await page.locator('.fight-how a[href="#duels"]').click();
       await attrIs(page, "#tab-rules", "aria-selected", "true");
       await visibleIs(page, "#duels", true);
       assert.equal(new URL(page.url()).hash, "#duels");
@@ -845,9 +845,9 @@ try {
     await checkedIs(page, "#char-soldier", true, "the pick made while signed out came back");
     await hidden(page, "#others", "a restored draft is not replaced by an offer");
     await page.screenshot({ path: shots + "/viewer-draft-restored-390.png", fullPage: false });
-    // A plain visit with no fighter here: one offer per usable fighter elsewhere.
-    await page.reload();
-    await page.waitForSelector("#others:not([hidden]) button");
+    // A plain visit with no fighter here: one offer per usable fighter elsewhere. A fresh visit, not a reload:
+    // a reload restores the scroll position, and past 40px the chat panel folds and hides the offer.
+    await visit(page, "/?channel=nesszerra", "#others:not([hidden]) button");
     assert.deepEqual(
       await page.locator("#others button").allTextContents(),
       ["Use my miolafff fighter"],
@@ -992,7 +992,7 @@ try {
         await page.waitForFunction(
           () => document.querySelector("#tab-fighter")?.getAttribute("aria-selected") === "true",
         );
-        const bar = await box(page, ".hero-card"),
+        const bar = await box(page, ".fight-stage"),
           vh = page.viewportSize()!.height; // newPage sets a viewport
         assert.ok(
           Math.abs(bar.y) <= 1 && bar.height < vh / 2,
@@ -1000,7 +1000,7 @@ try {
         );
         // the tabs stick under the compact preview, so the section clears them too
         const up = await box(page, "#upgrades"),
-          tabRow = await box(page, ".hero-pick .tabs");
+          tabRow = await box(page, ".fight-pick .tabs");
         assert.ok(
           up.y >= Math.max(bar.y + bar.height, tabRow.y + tabRow.height) - 1,
           "the picked section scrolls clear of the preview bar and tabs at " +
@@ -1057,12 +1057,22 @@ try {
       await hidden(page, "#next-step");
       await page.locator("label[for=char-adventurer]").click();
       await page.locator("#save").click();
+      // past 40px the chat folds, which hides the next step by CSS; back at the top it unfolds
+      await page.evaluate(() => window.scrollTo(0, 0));
       await page.waitForSelector("#next-step:not([hidden])");
       await textIs(page, "#save-status", "", "the next step replaces the plain saved line");
       if (s.name !== "1280") {
-        const bar = await box(page, ".hero-card"),
+        // the stage, its rail and the whole chat panel fit the first screen with the next step shown
+        const stage = await box(page, ".fight-stage"),
+          chat = await box(page, ".fight-chat"),
           vh = page.viewportSize()!.height; // newPage sets a viewport
-        assert.ok(bar.height < vh / 2, "preview bar with the next step still fits at " + s.name);
+        assert.ok(
+          chat.y >= 0 && chat.y + chat.height <= vh + 1 && stage.y + stage.height <= chat.y + 1,
+          "stage and chat panel fit the first screen with the next step at " +
+            s.name +
+            ": " +
+            JSON.stringify({ stage, chat }),
+        );
       }
       await shot(page, "viewer-first-run-" + s.name, false);
     });
@@ -2926,11 +2936,11 @@ try {
     await page.route("**/api/state/*", (r) => json(r, { error: "off", off }, 403));
     await visit(page, "/?channel=newstreamer", "#off-note:not([hidden])");
     await textHas(page, "#off-note", /PixFray is off on newstreamer's channel right now/);
-    await visibleIs(page, ".fighter-card", true);
+    await visibleIs(page, ".fight-chat", true);
     off = "not_enabled";
     await visit(page, "/?channel=nobodyhere", "#off-note:not([hidden])");
     await textHas(page, "#off-note", /isn't set up on nobodyhere's channel/);
-    await hidden(page, ".fighter-card");
+    await hidden(page, ".fight-chat");
     await shot(page, "viewer-not-set-up-390", false);
   });
   // 11. Builds: looking at another saved build is not an unsaved edit; leaving warns only after a real change.
@@ -3080,6 +3090,103 @@ try {
         });
       }
     });
+  // 3d. Picks by tile, arrow, grid and typed name: each pick shows its fighter, and Send or Enter saves that
+  //     fighter with exactly one POST whose body names it, with the same fields every time.
+  await withPage(sizes[0], async (page) => {
+    const posted: Loose[] = []; // Loose: each save body the page sent, by field
+    page.on("request", (r) => {
+      if (r.method() === "POST" && r.url().endsWith("/api/profile/nesszerra")) posted.push(r.postDataJSON());
+    });
+    await stubViewer(page, (r) => {
+      if (r.request().method() !== "POST") return json(r, myFighter({ avatar: "adventurer" }));
+      const body = r.request().postDataJSON();
+      return json(r, { profile: myFighter({ avatar: body.avatar }), revision: 4 });
+    });
+    await page.goto(base + "/?channel=nesszerra");
+    await page.waitForSelector("#rail-tiles .rail-tile");
+    const pickedId = async () =>
+      (await page.locator('input[id^="char-"]:checked').getAttribute("id"))?.slice("char-".length);
+    const saveAndCheck = async (want: string | undefined, how: string) => {
+      const before = posted.length;
+      await page.locator("#save").click();
+      await page.waitForLoadState("networkidle");
+      assert.equal(posted.length, before + 1, how + ": exactly one POST");
+      assert.equal(posted.at(-1)?.avatar, want, how + ": the POST names the picked fighter");
+    };
+    assert.equal(await pickedId(), "adventurer", "the stub's saved fighter is picked on load");
+
+    const tileId = await page.locator('#rail-tiles .rail-tile[aria-pressed="false"]').first().getAttribute("data-id");
+    assert.ok(tileId, "the rail has an unpicked tile");
+    await page.locator(`#rail-tiles .rail-tile[data-id="${tileId}"]`).click();
+    assert.equal(await pickedId(), tileId, "a tile pick selects that fighter");
+    await page.waitForLoadState("networkidle");
+    assert.equal(posted.length, 0, "a tile pick alone does not save");
+    await saveAndCheck(tileId, "tile then Send");
+
+    await page.locator("#rail-next").click();
+    const arrowId = await pickedId();
+    assert.notEqual(arrowId, tileId, "the arrow moves the pick");
+    assert.equal(
+      await page.locator('#rail-tiles .rail-tile[aria-pressed="true"]').getAttribute("data-id"),
+      arrowId,
+      "the rail marks the arrow's pick",
+    );
+    await saveAndCheck(arrowId, "arrow then Send");
+
+    const gridId = (
+      await page.$$eval('#characters input[id^="char-"]', (els) => els.map((e) => e.id.slice("char-".length)))
+    ).find((id) => id !== tileId && id !== arrowId);
+    assert.ok(gridId, "the grid lists a fighter other than the first two");
+    await page.locator(`label[for="char-${gridId}"]`).click();
+    assert.equal(await pickedId(), gridId, "a grid pick selects that fighter");
+    await saveAndCheck(gridId, "grid then Send");
+
+    const typed = (
+      await page.$$eval("#rail-tiles .rail-tile", (els) =>
+        els.map((e) => [e.getAttribute("data-id"), e.querySelector(".rail-name")?.textContent ?? ""]),
+      )
+    ).find(([id]) => ![tileId, arrowId, gridId].includes(id ?? ""));
+    assert.ok(typed?.[0] && typed[1], "the rail shows a fighter other than the three picked");
+    const before = posted.length;
+    await page.locator("#chat-line").fill("I fight as " + typed[1]);
+    await page.locator("#chat-line").press("Enter");
+    await page.waitForLoadState("networkidle");
+    assert.equal(posted.length, before + 1, "typed Enter: exactly one POST");
+    assert.equal(posted.at(-1)?.avatar, typed[0], "typed Enter: the POST names the typed fighter");
+    assert.equal(
+      new Set(posted.map((body) => Object.keys(body).sort().join(","))).size,
+      1,
+      "every save POST carries the same fields",
+    );
+  });
+
+  // 3e. Phone: the chat log shows above the form inside the fixed panel, with room to read it.
+  await withPage(sizes[1], async (page) => {
+    await stubViewer(page, myFighter({ avatar: "adventurer" }));
+    await visit(page, "/?channel=nesszerra", "#chat-log");
+    await visibleIs(page, "#chat-log", true, "the chat log shows at 390");
+    const log = await box(page, "#chat-log"),
+      chat = await box(page, ".fight-chat"),
+      vh = page.viewportSize()?.height ?? 0; // newPage sets a viewport
+    assert.ok(
+      log.height > 0 &&
+        log.y >= chat.y &&
+        log.y + log.height <= chat.y + chat.height + 1 &&
+        chat.y + chat.height <= vh + 1,
+      "the chat log sits inside the panel at 390: " + JSON.stringify({ log, chat, vh }),
+    );
+  });
+
+  // 3f. No horizontal overflow on the fighter page at 1440, 1280, 1000, 390 and 320, signed out and signed in.
+  for (const width of [1440, 1280, 1000, 390, 320])
+    for (const signedIn of [false, true])
+      await withPage({ width, height: 900 }, async (page) => {
+        if (signedIn) await stubViewer(page, myFighter({ avatar: "adventurer" }));
+        else await stubSession(page, null);
+        await visit(page, "/?channel=nesszerra", "#rail-tiles .rail-tile");
+        await noOverflow(page, "fighter page at " + width + (signedIn ? " signed in" : " signed out"));
+      });
+
   // With reduced motion the duel's result shows at once.
   await withPage(sizes[0], async (page) => {
     await page.emulateMedia({ reducedMotion: "reduce" });

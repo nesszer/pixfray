@@ -15,7 +15,7 @@ Write one line for yourself before laying anything out: who opens this page and 
 | `/` | A viewer or streamer who heard of PixFray: learn what it is | The 3D tour and one way in |
 | `/play/` | A viewer: find the stream they watch | "Which stream are you watching?", the search, the channel rows |
 | `/changelog/` | A viewer or streamer: see what changed and when | The current version, then releases newest first |
-| `/?channel=` | A viewer: build their fighter and save it | The 3D fighter stage, the character grid, the practice chat with **Send** |
+| `/?channel=` | A viewer: build their fighter and save it | The 3D fighter stage with its character rail, and the practice chat with **Send** |
 | `/start/` | A streamer: set PixFray up | The headline, **Sign in with Twitch**, the live overlay demo |
 | `/admin/` | A mod or the broadcaster: run duels live | The live state, Pause duels, the setup checklist |
 | overlay | Stream viewers, through OBS | Fighters and duels only, on a transparent page |
@@ -96,8 +96,10 @@ Write one line for yourself before laying anything out: who opens this page and 
   `#leaderboard`, `#duels`, `#players`, `#ranks`). No horizontal page overflow, ever.
 - The phone Save bar never covers content: it steps aside while scrolling down, and focused fields scroll clear
   of it (`scroll-padding-bottom`).
-- On the fighter page's phone bar the practice chat shows its line and **Send** only; the chat log is hidden there
-  (`src/dashboard/fighter.css`), so bot replies appear once the bar steps aside. Known gap.
+- On the fighter page's phones the practice chat is fixed at the bottom (212 px plus the safe-area inset). Past 40 px of
+  scroll it folds to a pinned status line plus the input and **Send**; focusing the input moves nothing. It steps aside at
+  the footer and on Ranks and Rules when there is nothing to save or say (`src/dashboard/fighter.css`, `src/dashboard.ts`).
+  The stage stays as a small sticky strip while scrolling; the topbar is not sticky on phones, so the strip sticks at the top.
 
 ## 8. Primitives
 
@@ -113,7 +115,7 @@ All in `public/dashboard.css`; use these names instead of new ones.
 - **PixFray pieces:** `.fighter-card`, `.showcase` (3D stage with lock-on), `.preview` (on-stream view),
   `.char-grid` > `.char-option`, `.build-bar` > `.build`, `.upgrade-list`, `.checklist`, `.setup-steps`,
   `.obs-tile` (drag into OBS), `#picks` (setup quick picks: `label.pick` in a `fieldset`, lock-on when checked),
-  `.channel-list` > `.channel`, `.stage` (overlay demo), `.nameplate`, `.fighter-chat` (the practice chat in the fighter card, `src/dashboard/fighter.css`).
+  `.channel-list` > `.channel`, `.stage` (overlay demo), `.nameplate`, `.fight-chat` (the practice chat beside the stage, `src/dashboard/fighter.css`), `.fight-rail` > `.rail-tile` (the character rail under the stage, with `.rail-arrow` at each end).
 
 ## 9. Avoid
 
