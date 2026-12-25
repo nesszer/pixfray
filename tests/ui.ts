@@ -3479,6 +3479,27 @@ try {
     assert.equal(newest.text, practiceWin, "the log ends on the win line");
     assert.ok(newest.visible, "the win line is visible above the buttons");
   });
+  // 1280: the "On stream" preview keeps its height in practice, so the chat panel does not jump.
+  await withPage(sizes[0], async (page, context) => {
+    await practiceGuard(context);
+    await visit(page, fighterPage, "#try-duel");
+    const figure = () =>
+      page.evaluate(() => {
+        // index.html always renders the preview figure, so this `!` is safe.
+        const fig = document.querySelector<HTMLElement>(".fight-chat .preview")!;
+        // index.html always renders the preview canvas, so this `!` is safe.
+        const canvas = document.querySelector<HTMLElement>("#preview")!;
+        return { figure: fig.getBoundingClientRect().height, canvas: canvas.getBoundingClientRect().height };
+      });
+    const outside = await figure();
+    await practiceEnter(page, practiceLeaks(page));
+    const inside = await figure();
+    assert.ok(
+      Math.abs(outside.figure - inside.figure) <= 1,
+      "the preview keeps its height in practice: " + JSON.stringify({ outside, inside }),
+    );
+    assert.equal(inside.canvas, 230, "the preview canvas stays 230 px in practice");
+  });
   // Phones: the roll line sits on its own full-width line above the two HP plates, and each gap is 8 px or more at 390 and 320.
   for (const s of [sizes[1], { name: "320", width: 320, height: 640 }])
     await withPage(s, async (page, context) => {
