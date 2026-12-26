@@ -16,7 +16,7 @@ export const BOT_WORDS = {
   wallet: "!wallet",
   give: "!give",
   changelog: "!new",
-} as const; // hidden aliases (server/room-bot.ts BOT_ALIASES) still answer: !challenge, !duel; legacy words (!checkin, !changelog, !top) and !pay also answer
+} as const; // hidden aliases (server/bot-words.ts BOT_ALIASES) still answer: !challenge, !duel; legacy words (!checkin, !changelog, !top) and !pay also answer
 export const BOT_ACTIONS: string[] = Object.keys(BOT_WORDS); // quick duels need no attack commands
 export type BotAction = keyof typeof BOT_WORDS;
 // !feedback and its hidden alias !suggest (server/room-bot.ts). Not BOT_WORDS: a saved custom command with either name wins.
@@ -507,6 +507,8 @@ export function chatReplyText(o: {
     }
     case "channel_full":
       return "Every ring is taken! Try again in a moment.";
+    case "duel_limit":
+      return "PixFray duels are done for today here. More after midnight UTC.";
     case "rematch_cooldown":
       return `Rematch in ${secs((result.retryAt || now) - now)} s! Catch your breath first.`;
     case "bot_cooldown":

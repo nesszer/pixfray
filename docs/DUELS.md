@@ -11,6 +11,8 @@ Everything a viewer or mod needs to know about a duel, from the challenge to the
   [Ranked and unrated duels](#ranked-and-unrated-duels).
 - `!fray` explains how to join and links to your fighter page.
 
+The channel starts at most 500 duels a UTC day. At the limit, `!fight`, a bot fight and `!rematch` start nothing and the bot says the duels are done for today (once per 10 minutes); a challenge already open can still be accepted, and `!rematch` accepts one the same way `!accept` does. A fight already in line ends quietly. The count resets at 00:00 UTC.
+
 If a quick fight can't start yet (one of you is in a fight, a result is still playing, a fighter is knocked out or every ring is taken), the challenge waits in line for 2 minutes and goes out by itself. If it can't go out in time, the bot tells the challenger to try again. When it does go out, the bot calls the opponent, who has the usual time to `!accept` or `!decline`. Each viewer can have 2 fights waiting as challenger and 2 as opponent, and a channel 10. `!decline` leaves the line. A pair under the rematch wait and fights with the PixFray bot are not queued.
 
 ## How a duel is rolled
@@ -119,6 +121,8 @@ The duel is rolled at once, the moment the challenge is accepted.
 - An unrated duel moves no Elo, wins or losses. The reply starts "Just for fun" and says why.
 - Bot fights are always unrated. They move no Elo, wins, losses or dollars, and check-in and upgrade points don't
   change. The reply starts "Just for fun (PixFray bot)".
+- A viewer can use 20 chat commands a minute and 300 an hour in one channel, and a channel 5,000 a day (UTC), with a
+  few more kept for the broadcaster and mods. Past that the bot stays quiet.
 - Each viewer waits at least 30 s between bot fights (longer if the channel's rematch delay is set higher), and
   the reply gives the time left. A new bot fight also waits while the bot's last fight still plays on stream.
 - The bot is never knocked out and has no saved profile, so it never shows in `!ranks` or on the leaderboard. Level

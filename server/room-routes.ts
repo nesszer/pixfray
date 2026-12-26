@@ -43,6 +43,7 @@ import {
   parseSentrySettings,
 } from "./parse.ts";
 import type { ActorRole, DevChat, Parsed, ProfileInput } from "./parse.ts";
+import { legacyCommandReply } from "./bot-words.ts";
 import { claimMessage, releaseMessage } from "./dedupe.ts";
 import { recordSentryChat, sentryForget, sentryList, sentrySettings, setSentrySettings } from "./sentry.ts";
 import { feedbackList } from "./feedback.ts";
@@ -71,7 +72,6 @@ import {
   botCommands,
   checkAccountAge,
   editBotCommands,
-  legacyCommandReply,
   noteBotSent,
   processChatMessage,
   QUICK_COMMANDS,

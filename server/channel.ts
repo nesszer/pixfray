@@ -15,7 +15,8 @@ import { ensureSetupSchema, markStep, welcomeFirstOverlay } from "./setup-steps.
 import { count, ensureTrackerSchema, noteAlarm, settleCounts, trace } from "./tracker.ts";
 import { botDropText, checkChatSubscription, sendChatMessage } from "./eventsub.ts";
 import { accountCreatedAt } from "./accounts.ts";
-import { claimMessage, EVENTSUB_DEDUPE_MS, releaseMessage } from "./dedupe.ts";
+import { admitCommand, isCommand } from "./chat-budget.ts";
+import { EVENTSUB_DEDUPE_MS, releaseMessage } from "./dedupe.ts";
 import { STATS } from "./upgrades.ts";
 import { ensurePointsSchema } from "./points.ts";
 import { ensurePetSchema } from "./pets.ts";
@@ -162,7 +163,7 @@ export class ChannelRoom extends DurableObject<Env> {
   // public, so the room helpers in pets, sprites, uploads and developer can take the room
   declare ctx: DurableObjectState<{}>; // DurableObject's own Props default
   declare env: Env;
-  /** Last time each held-duel reason was logged. */
+  /** Last time each held-duel reason was logged (the duel-limit line's time is in bot_status.duel_limit_at). */
   declare heldLogged: Record<string, number> | undefined;
   declare commandCooldowns: Map<string, number> | undefined;
   /** EventSub Message-Id -> the message's Twitch timestamp (server/dedupe.ts). */
@@ -308,6 +309,7 @@ export class ChannelRoom extends DurableObject<Env> {
     sql.exec(
       "CREATE TABLE IF NOT EXISTS bot_status (id INTEGER PRIMARY KEY CHECK (id = 1), heard_at INTEGER NOT NULL DEFAULT 0, heard TEXT NOT NULL DEFAULT '', sent_at INTEGER NOT NULL DEFAULT 0, sent_total INTEGER NOT NULL DEFAULT 0, failed_at INTEGER NOT NULL DEFAULT 0, failed_total INTEGER NOT NULL DEFAULT 0, failed_reason TEXT NOT NULL DEFAULT '', held_at INTEGER NOT NULL DEFAULT 0, held_reason TEXT NOT NULL DEFAULT '')",
     );
+    addColumns(sql, "bot_status", [int("duel_limit_at")]);
     sql.exec("INSERT OR IGNORE INTO bot_status (id) VALUES (1)");
     sql.exec("CREATE UNIQUE INDEX IF NOT EXISTS profiles_username_ci ON profiles(username COLLATE NOCASE)");
     ensureRankLogSchema(sql, Date.now());
@@ -657,13 +659,12 @@ export class ChannelRoom extends DurableObject<Env> {
       this.seenMessages.delete(key);
     }
     const kind = String(msg.messageType || "");
-    // Commands (and every bot message, which the Worker only sends for commands) are deduped durably in SQLite, so a
-    // redelivery after a restart or to another isolate is ignored too; other lines only in memory (server/dedupe.ts).
-    const durable =
-      kind === "notification" && (msg.bot === true || /^\s*!/.test(String(msg.event?.message?.text || "")));
+    // Commands are limited (server/chat-budget.ts) and deduped durably in SQLite, so a redelivery after a restart or to
+    // another isolate is ignored too; other lines only in memory (server/dedupe.ts).
+    const durable = kind === "notification" && isCommand(this, channel, msg);
     if (kind !== "webhook_callback_verification") {
-      if (durable ? !claimMessage(this.ctx.storage.sql, id, at, now) : this.seenMessages.has(id))
-        return json({ ok: true, duplicate: true });
+      const no = durable ? admitCommand(this, msg, id, at, now) : this.seenMessages.has(id) ? "duplicate" : "";
+      if (no) return json(no === "duplicate" ? { ok: true, duplicate: true } : { ok: true, reason: no, reply: "" });
       this.seenMessages.set(id, at);
     }
     try {

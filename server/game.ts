@@ -35,6 +35,8 @@ import type {
   Untrusted,
 } from "./model.ts";
 import { DEFAULT_CONFIG, duelInactivityMs } from "./model.ts";
+import { countDuel, duelDayFull, normalizeDuelDay } from "./duel-day.ts";
+import { duelHasUser, hasOpenDuel, isOpen, openDuels, pairKey, setDuel } from "./duel-day.ts";
 
 // Shop prices before the 2026-10-06 cut. A stored config still at one of these moves to the new default once
 // (priceSchema 2); a price a mod changed is kept.
@@ -189,19 +191,8 @@ function addEvent(state: GameState, type: string, now: number, details: { [field
   if (state.events.length > MAX_RECENT_EVENTS) state.events.splice(0, state.events.length - MAX_RECENT_EVENTS);
 }
 
-const isOpen = (duel: Duel): boolean => duel.status === "pending" || duel.status === "active";
-const openDuels = (state: GameState): Duel[] => state.duels.filter(isOpen);
-const setDuel = (duel: Duel, fields: Partial<Duel>): void => void Object.assign(duel, fields);
-
 const player = (state: GameState, userId: unknown): Player | undefined =>
   state.players.find((item) => item.userId === userId);
-const duelHasUser = (duel: Duel, userId: string): boolean => duel.a === userId || duel.b === userId;
-
-export function hasOpenDuel(state: GameState, userId: string): boolean {
-  return openDuels(state).some((duel) => duelHasUser(duel, userId));
-}
-
-const pairKey = (a: string, b: string): string => [a, b].sort().join(":");
 
 function recentProfile(
   state: GameState,
@@ -339,6 +330,7 @@ function dropDeadQueue(state: GameState, now: number): void {
 function challengeBlock(state: GameState, actor: Player, target: Player, now: number): GameResult | null {
   if (!state.config.enabled) return { ok: false, reason: "duels_disabled" };
   if (actor.userId === target.userId) return { ok: false, reason: "self_duel" };
+  if (duelDayFull(state.duelDay, now)) return { ok: false, reason: "duel_limit" };
   if (hasOpenDuel(state, actor.userId) || hasOpenDuel(state, target.userId))
     return { ok: false, reason: "player_busy" };
   const lock = state.rematchLocks.find(
@@ -454,6 +446,7 @@ export function queueNextAt(state: GameState, now: number, retryMs = 0): number 
 function botFight(state: GameState, event: CommandEvent, actor: Player, bot: Player, now: number): GameResult {
   if (!state.config.enabled) return { ok: false, reason: "duels_disabled" };
   if (actor.userId === bot.userId) return { ok: false, reason: "self_duel" };
+  if (duelDayFull(state.duelDay, now)) return { ok: false, reason: "duel_limit" };
   if (hasOpenDuel(state, actor.userId)) return { ok: false, reason: "player_busy" };
   const lock = state.rematchLocks.find((item) => item.pair === pairKey(actor.userId, bot.userId) && item.until > now);
   if (lock) return { ok: false, reason: "bot_cooldown", retryAt: lock.until };
@@ -501,6 +494,7 @@ function beginDuel(state: GameState, duel: Duel, now: number, event: CommandEven
   const a = player(state, duel.a);
   const b = player(state, duel.b);
   if (!a?.registered || !b?.registered) return { ok: false, reason: "ranked_sign_in_required" };
+  countDuel(state, now);
   const young = Array.isArray(event.newAccounts) ? event.newAccounts : [];
   const left = pairRankedLeft(state, duel.a, duel.b);
   if (a.bot || b.bot) duel.unrated = "bot";
@@ -856,14 +850,19 @@ function applyCommand(
     const bot = event.botFighter;
     const botId = normalizeUserId(bot?.userId),
       botName = normalizeUsername(bot?.username);
-    const aimsAtBot = parsed.action === "duel" ? parsed.target === botName : actor.lastOpponentId === botId;
+    // A waiting challenge is what !rematch answers, so it doesn't aim at the bot even when the bot was the last opponent.
+    const incoming = openDuels(state).find((item) => item.status === "pending" && item.b === actor.userId);
+    const aimsAtBot =
+      parsed.action === "duel" ? parsed.target === botName : !incoming && actor.lastOpponentId === botId;
+    // Refused before ensureBotFighter writes the bot's profile row; botFight checks the limit again on every path.
+    if (bot && botId && botName && aimsAtBot && duelDayFull(state.duelDay, now))
+      return { ok: false, reason: "duel_limit" };
     if (bot && botId && botName && aimsAtBot && !ensureBotFighter(state, bot, now))
       return { ok: false, reason: "active_player_cap" };
     let target;
     if (parsed.action === "rematch") {
       // Answer a waiting challenge, or challenge the last opponent of a finished duel (the room passes their saved
       // profile as targetProfile). A player has at most one open duel, so there is at most one waiting challenge.
-      const incoming = openDuels(state).find((item) => item.status === "pending" && item.b === actor.userId);
       const lastId = incoming ? incoming.a : actor.lastOpponentId;
       target =
         lastId &&
@@ -1433,6 +1432,7 @@ export function normalizeGameState(input: StoredState): GameState {
   state.revision = Number.isInteger(state.revision) && state.revision >= 0 ? state.revision : 0;
   state.chat = { ...initial.chat, ...(state.chat && typeof state.chat === "object" ? state.chat : {}) };
   delete state.relay;
+  normalizeDuelDay(state);
   // A stored state without its own config gets DEFAULT_CONFIG, not the new-channel values that createInitialState filled in
   state.config = normalizeConfig(input?.config ? state.config : null);
   // The challenge timeout's default rose from 30 s to 60 s on 2026-12-23: a channel still at 30 s moves once

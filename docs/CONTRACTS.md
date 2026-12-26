@@ -427,12 +427,31 @@ Request checks, in order:
    (`appliedMessageIds`, server/game.ts, the last 1 000), and that only guards the commands that run through the
    reducer (`!fight`, with its hidden aliases `!challenge` and `!duel`, plus `!accept`, `!decline`, `!rematch`). A
    `QUICK_COMMANDS` line (`!fray`, `!give`, `!pay`, `!wallet` and the rest listed in server/room-bot.ts) reaches neither, so this
-   window is its only defense against a fresh-stamped retry. Ids of command messages (a line
-   starting with `!`, or anything read as the bot) are kept in the
+   window is its only defense against a fresh-stamped retry. Ids of command messages (a line the
+   room or the bot acts on; any other `!` line counts as plain chat) are kept in the
    room's SQLite table `eventsub_seen` (server/dedupe.ts, swept at most once a minute), so a redelivery
    that lands on a restarted room is still a duplicate; plain chat lines are only remembered in memory. The claim is
    released if handling throws, so Twitch's retry after a 5xx plays. Both the takeover and the sweep forget an id only
    strictly past the window, so a row and a redelivery never disagree by one millisecond.
+
+Command limits (server/chat-budget.ts), so one chat can't use up the daily database rows all channels share: a chatter
+plays at most 20 commands a minute and 300 an hour in a channel, and a channel at most 5 000 a UTC day, plus 200 more
+that only the broadcaster and mods can use. A line past a limit answers `{ok:true, reason:"chatter_limit"}` or
+`"channel_limit"` with no chat reply and is neither recorded nor played. The chatter windows are in memory; the day's
+count is the ids in `eventsub_seen` plus `command_day` (the ones the sweep deleted), so it survives a restart. Reaching
+the day limit logs one warning. Verification and revocation messages are never limited.
+
+Duel limit (server/duel-day.ts): a channel starts at most `DUELS_PER_DAY` (500) duels a UTC day. A duel counts when it
+rolls (`beginDuel`), so a challenge that is opened but never accepted costs nothing. At the limit `!fight`, a bot fight,
+`!rematch` and a new challenge start nothing and change no money or Elo. The check comes before the busy check (so a busy
+fighter at the limit gets the limit reply, not "in line") and sits in `challengeBlock` and `botFight` (server/game.ts), before
+anything is written, so a bot fight that arrives on the channel's own subscription with no botId is refused too. A challenge
+opened before the limit can still be accepted, and `!rematch` accepts an open challenge the same way `!accept` does, also
+when the last opponent was the bot. A fight already in line when the limit is reached ends quietly (no message). The bot's
+limit reply goes out at most once per 10 minutes per room: its time is `bot_status.duel_limit_at` (one small write per
+reply; a silent refusal doesn't write it, but the line still costs its usual rows), so it survives hibernation. Older code ignores that column. The day can end up to
+the number of open challenges over the limit. The count is `GameState.duelDay` ({day, n}), saved with the game state (no extra row),
+hidden from the public state, and reset at 00:00 UTC.
 
 Message types:
 - `webhook_callback_verification`: answers 200 `text/plain` with `challenge`. Chat counts as
@@ -789,6 +808,8 @@ The channel Durable Object is split along these seams; each room module takes th
 |---|---|
 | `server/channel.ts` | `ChannelRoom`: storage and schema setup, headers and limits, state load and save, the live sockets and looks push, `alarm()` |
 | `server/room-routes.ts` | `route(room, request)`: the DO's paths in one `ROUTES` table plus `PREFIXES`; `ADMIN_ACTIONS` and `ADMIN_PAYLOADS` tables for `POST /admin`; profile save, sprites, `/leaderboard` route (`?top=N` returns the first N ranked rows; the board is `server/room-leaderboard.ts`) |
+| `server/chat-budget.ts` | `isCommand`, `admitCommand`: which chat lines are commands, and the limits per chatter and channel (§4) |
+| `server/bot-words.ts` | `matchBotWord`: the command a line read by the bot is; aliases, legacy and retired words |
 | `server/room-bot.ts` | `botCommand` (the one `BOT_TARGET_ACTIONS` check), `QUICK_COMMANDS` shared by the bot and dev chat, `processChatMessage`, custom commands, result and expiry lines |
 | `server/room-economy.ts` | `checkin`, wallet, `give`, shop `buy` and builds, pets, `payDuels`, the live-stream lookup |
 | `server/tracker.ts` | `trace`, `count`, `noteAlarm`, `settleCounts`: one JSON line per trace in Workers Logs; the room's `error_log` tail and one `daily_stats` row per day (counters batched in memory, saved after an alarm, every 10 s after a request and every 30 s while busy). With the optional `ANALYTICS` binding each stored trace of a busy source (`alarm`, `duel`, `chat`) is also one Workers Analytics Engine data point, at most 1,000 a day per busy source and room (so at most 3,000 a room), and the busy sources then keep only 50 SQLite rows a day (300 without it). A data point is the index channel, blobs source, message and channel, and doubles `lateMs`, `inMs`, `ms`, `run`: no context JSON, because Analytics Engine keeps rows 3 months and can't delete one, and a duel event's context names the fighters. Busy messages are fixed texts (event types, alarm reasons). `room`, `worker`, `command`, `warn` and `points` traces name viewers (`<login> loot -> <outcome>`, `restoreRank` with user ids) and never go to Analytics Engine; they are stored as before. `store=false` traces stay in Workers Logs only |
