@@ -12,7 +12,7 @@ const EXPECT = ["--expect-commit", COMMIT, "--expect-version", NEW];
 const pageReads = (paths: string[]): number => paths.filter((p) => p === "GET /changelog/").length;
 
 test("--page-wait 2 gives up after its whole 2 s when /changelog/ stays on the old version", async () => {
-  const site = await startSite({ versionAt: () => NEW, changelogAt: () => OLD });
+  const site = await startSite({ speed: 5, versionAt: () => NEW, changelogAt: () => OLD });
   try {
     const run = await runSiteScript(site, PROD_CHECK, [...EXPECT, "--page-wait", "2"]);
     assert.equal(run.status, 1, run.stdout + run.stderr);
@@ -25,7 +25,7 @@ test("--page-wait 2 gives up after its whole 2 s when /changelog/ stays on the o
 });
 
 test("--page-wait 2 passes when /changelog/ catches up at 1 s", async () => {
-  const site = await startSite({ versionAt: () => NEW, changelogAt: (ms) => (ms < 1000 ? OLD : NEW) });
+  const site = await startSite({ speed: 5, versionAt: () => NEW, changelogAt: (ms) => (ms < 1000 ? OLD : NEW) });
   try {
     const run = await runSiteScript(site, PROD_CHECK, [...EXPECT, "--page-wait", "2"]);
     assert.equal(run.status, 0, run.stdout + run.stderr);
@@ -59,7 +59,7 @@ test("a changelog page with no version fails at once and is read once", async ()
 });
 
 test("--wait that runs out fails with the seconds it waited", async () => {
-  const site = await startSite({ versionAt: () => OLD });
+  const site = await startSite({ speed: 5, versionAt: () => OLD });
   try {
     const run = await runSiteScript(site, PROD_CHECK, [...EXPECT, "--wait", "3"]);
     assert.equal(run.status, 1, run.stdout + run.stderr);
@@ -70,7 +70,7 @@ test("--wait that runs out fails with the seconds it waited", async () => {
 });
 
 test("staging --wait that runs out fails with the seconds it waited", async () => {
-  const site = await startSite({ versionAt: () => NEW });
+  const site = await startSite({ speed: 5, versionAt: () => NEW });
   try {
     const run = await runSiteScript(site, STAGING_CHECK, [
       "--no-chat",
@@ -81,6 +81,22 @@ test("staging --wait that runs out fails with the seconds it waited", async () =
     ]);
     assert.equal(run.status, 1, run.stdout + run.stderr);
     assert.match(run.stdout, /not live after 3 s/);
+  } finally {
+    await site.close();
+  }
+});
+
+test("a new changelog page without its promised headers fails, though the old page had them", async () => {
+  const site = await startSite({
+    speed: 5,
+    versionAt: () => NEW,
+    changelogAt: (ms) => (ms < 2000 ? OLD : NEW),
+    changelogBareAt: (ms) => ms >= 2000,
+  });
+  try {
+    const run = await runSiteScript(site, PROD_CHECK, EXPECT);
+    assert.equal(run.status, 1, run.stdout + run.stderr);
+    assert.match(run.stdout, /FAIL {2}changelog #current-version.*content-security-policy/);
   } finally {
     await site.close();
   }

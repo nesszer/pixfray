@@ -26,7 +26,7 @@ test("prod check of a healthy site finishes in under 0.8 s with 10 counted reque
 });
 
 test("--page-wait keeps polling a changelog that shows the old version for 2 s, then passes", async () => {
-  const site = await startSite({ versionAt: () => NEW, changelogAt: (ms) => (ms < 2000 ? OLD : NEW) });
+  const site = await startSite({ speed: 5, versionAt: () => NEW, changelogAt: (ms) => (ms < 2000 ? OLD : NEW) });
   try {
     const run = await runSiteScript(site, PROD_CHECK, [
       "--expect-commit",
@@ -45,7 +45,7 @@ test("--page-wait keeps polling a changelog that shows the old version for 2 s, 
 });
 
 test("--wait keeps polling until the new version is up, then passes", async () => {
-  const site = await startSite({ versionAt: (ms) => (ms < 2000 ? OLD : NEW) });
+  const site = await startSite({ speed: 5, versionAt: (ms) => (ms < 2000 ? OLD : NEW) });
   try {
     const run = await runSiteScript(site, PROD_CHECK, [
       "--expect-commit",

@@ -137,30 +137,24 @@ for (const page of ["/", "/play/", "/admin/"])
       expect(!problems.length, problems.join("; "));
     }),
   );
+function expectChangelogHeaders(r: Response): void {
+  expect(r.headers.get("content-type")?.includes("text/html"), "content-type " + r.headers.get("content-type"));
+  const path = new URL(r.url || BASE + "/changelog/").pathname;
+  const problems = headerProblems(r.headers, headersFor(rules, path), SECURITY);
+  expect(!problems.length, problems.join("; "));
+}
 const changelogPage = check("page /changelog/", async () => {
   const r = await get("/changelog/");
   expect(r.status === 200, "status " + r.status);
-  expect(r.headers.get("content-type")?.includes("text/html"), "content-type " + r.headers.get("content-type"));
   const html = await r.text();
-  changelogHtml = html;
-  const problems = headerProblems(
-    r.headers,
-    headersFor(rules, new URL(r.url || BASE + "/changelog/").pathname),
-    SECURITY,
-  );
-  expect(!problems.length, problems.join("; "));
+  if (r.headers.get("content-type")?.includes("text/html")) changelogHtml = html;
+  expectChangelogHeaders(r);
 });
 pending.push(changelogPage);
 
 // A new /changelog/ page reached the edge about two minutes after health did (2026-12-25), so a wrong version right after
 // a healthy health read is re-read every 3 s until the page catches up, unless --page-wait 0 turns that off.
 const pageWait = flags.pageWait ?? 180;
-async function changelogAgain(): Promise<string> {
-  // only a 200 answer counts as the page; any other body is read and dropped
-  const r = await getFresh("/changelog/");
-  const html = await r.text();
-  return r.status === 200 ? html : "";
-}
 pending.push(
   check("changelog #current-version", async () => {
     const healthOk = await healthCheck;
@@ -172,16 +166,20 @@ pending.push(
         `prod-check: /changelog/ shows ${shown}, expected ${expected.version}; waiting up to ${pageWait} s for the new page`,
       );
       const deadline = Date.now() + pageWait * 1000;
-      let current = changelogHtml;
       for (;;) {
         const left = deadline - Date.now();
-        if (left <= 0 || changelogVersion(current) === expected.version) break;
+        if (left <= 0) break;
         await sleep(Math.min(3000, left));
-        const html = await changelogAgain().catch(() => "");
-        if (html) current = html;
+        const r = await getFresh("/changelog/").catch(() => null);
+        const html = r ? await r.text().catch(() => "") : "";
+        // only a 200 answer counts as the page
+        if (!r || r.status !== 200 || !html) continue;
+        shown = changelogVersion(html);
+        if (shown !== expected.version) continue;
+        // "page /changelog/" above checked the old answer, so the new page's headers are checked here
+        expectChangelogHeaders(r);
+        break;
       }
-      changelogHtml = current;
-      shown = changelogVersion(current);
     }
     if (expected) expect(shown === expected.version, `page shows ${shown}, expected ${expected.version}`);
     return shown;

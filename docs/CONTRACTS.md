@@ -982,8 +982,9 @@ bun run release:cut        # release PR only: roll changes/*.md into package.jso
   asset. Exit 0 pass, 1 fail. Pure helpers (`parseProdArgs`, `prodBaseUrl`, `workerFor`, `overrideHeader`,
   `commitMatches`, `versionMatches`, `healthProblems`, `changelogVersion`, `missingChannels`, `requestRefusal`,
   `readOnlyGet`): `scripts/lib/prod-check.ts`, covered by `tests/prod-check.test.ts`. docs/LIVE_FIX.md has the flags. The
-  checks run side by side and print in order; `--wait` and the 180 s changelog wait (`--page-wait`) and the request pacing
-  are in `scripts/lib/site-check.ts`, covered by `tests/site-check.test.ts`.
+  checks run side by side and print in order; `--wait` and the request pacing are in `scripts/lib/site-check.ts`, covered
+  by `tests/site-check.test.ts`. The 180 s changelog wait (`--page-wait`) is in `tests/prod-check.ts`, covered by
+  `tests/site-check-wait.test.ts` and `tests/prod-check-speed.test.ts`.
 
 - `MINI_PORT` (default 5173) and `MINI_PERSIST` (a local state folder) are read by `vite.config.ts`, so
   `MINI_PORT=5199 MINI_PERSIST=.cloudflare/e2e-state bunx cf dev` runs beside another dev server.

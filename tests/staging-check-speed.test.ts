@@ -23,10 +23,10 @@ test("staging --no-chat passes in under 2 s with no chat posts", async () => {
   }
 });
 
-// Each case waits out the 10.5 s edge window on its own fake site, so they run side by side.
+// Each case waits out the 10.5 s edge window on its own fake site, so they run side by side on a clock 5x faster.
 describe("staging checks that wait", { concurrency: true }, () => {
   test("staging full check passes in under 15 s with the edge limit respected", async () => {
-    const site = await startSite({ versionAt: () => VERSION });
+    const site = await startSite({ speed: 5, versionAt: () => VERSION });
     try {
       const run = await runSiteScript(site, STAGING_CHECK, []);
       assert.equal(run.status, 0, run.stdout + run.stderr);
@@ -41,7 +41,7 @@ describe("staging checks that wait", { concurrency: true }, () => {
   });
 
   test("staging full check passes when a 2 s old copy of /api/state hides the new duel", async () => {
-    const site = await startSite({ versionAt: () => VERSION, staleDuel: true });
+    const site = await startSite({ speed: 5, versionAt: () => VERSION, staleDuel: true });
     try {
       const run = await runSiteScript(site, STAGING_CHECK, []);
       assert.equal(run.status, 0, run.stdout + run.stderr);
@@ -53,7 +53,7 @@ describe("staging checks that wait", { concurrency: true }, () => {
   });
 
   test("staging chat that is connected to real Twitch chat answers 409 once and posts no fake bot lines", async () => {
-    const site = await startSite({ versionAt: () => VERSION, realChat: true });
+    const site = await startSite({ speed: 5, versionAt: () => VERSION, realChat: true });
     try {
       const run = await runSiteScript(site, STAGING_CHECK, []);
       assert.doesNotMatch(run.stdout + run.stderr, /Unhandled|TypeError/);
@@ -73,7 +73,7 @@ describe("staging checks that wait", { concurrency: true }, () => {
   });
 
   test("staging --wait keeps polling until the new version is up, then passes", async () => {
-    const site = await startSite({ versionAt: () => VERSION, healthReadyMs: 2000 });
+    const site = await startSite({ speed: 5, versionAt: () => VERSION, healthReadyMs: 2000 });
     try {
       const run = await runSiteScript(site, STAGING_CHECK, ["--no-chat", "--wait", "10", "--expect-commit", COMMIT]);
       assert.equal(run.status, 0, run.stdout + run.stderr);

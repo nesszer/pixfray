@@ -8,6 +8,7 @@ changelog page instead of failing at once.
 - `scripts/lib/prod-check.ts`: `--wait` and `--page-wait` flags; `readOnlyGet` takes a pace function.
 - `tests/prod-check.ts`: checks run together, `--wait` runs first and the changelog page is re-read for up to 180 s.
 - `tests/site-check.test.ts`: new, covers the helpers with a fake clock.
+- `tests/fast-clock.ts`: new, runs a check script and the fake site on a faster clock in the tests.
 - `tests/site-check-wait.test.ts`: new, covers a page that stays wrong, wrong health, a page with no version and a wait that runs out.
 - `tests/prod-check.ts`, `tests/staging-check.ts`: each waiting read opens a new connection, because Node on a Mac stalls about 2 s on a reused idle plain http one.
 - `docs/LIVE_FIX.md`: the new flags and the timing of the checks.

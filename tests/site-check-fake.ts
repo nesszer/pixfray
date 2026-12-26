@@ -13,12 +13,14 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import site from "../site.config.js";
+import { fastNow } from "./fast-clock.ts";
 import { headersFor, parseHeadersFile } from "../scripts/lib/staging-check.ts";
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const REGISTER = path.join(ROOT, "tests", "register.ts");
 export const PROD_CHECK = path.join(ROOT, "tests", "prod-check.ts");
 export const STAGING_CHECK = path.join(ROOT, "tests", "staging-check.ts");
+const FAST_CLOCK = path.join(ROOT, "tests", "fast-clock.ts");
 export const FAKE_TOKEN = "made-up-token-for-tests";
 export const COMMIT = "c".repeat(40);
 export const CHILD_TIMEOUT_MS = 30_000;
@@ -40,6 +42,10 @@ export type SiteOptions = {
   realChat?: boolean;
   // Keep a copy of /api/state made just before the duel for 2 s, so the first reads after !fight do not show it.
   staleDuel?: boolean;
+  // Serve the changelog page without its promised headers, by milliseconds since the fake started.
+  changelogBareAt?: (elapsedMs: number) => boolean;
+  // Run the fake and the check script on a clock this many times faster. Every time a test gives or reads is on that clock.
+  speed?: number;
   // Health answers 503 until this many milliseconds have passed.
   healthReadyMs?: number;
 };
@@ -57,6 +63,8 @@ export type FakeSite = {
   url: string;
   stats(): SiteStats;
   firstRequestAt(): number | null;
+  epoch: number; // when the fake started, in real time
+  speed: number;
   close(): Promise<void>;
 };
 
@@ -131,7 +139,10 @@ const CHAT_REPLIES: Record<string, string> = {
 };
 
 export async function startSite(opts: SiteOptions = {}): Promise<FakeSite> {
-  const started = Date.now();
+  const epoch = Date.now();
+  const speed = opts.speed ?? 1;
+  const clock = (): number => fastNow(epoch, speed, Date.now());
+  const started = epoch;
   const versionAt = opts.versionAt ?? (() => "0.0.0");
   const changelogAt = opts.changelogAt ?? versionAt;
   const healthReadyMs = opts.healthReadyMs ?? 0;
@@ -158,13 +169,13 @@ export async function startSite(opts: SiteOptions = {}): Promise<FakeSite> {
     flushTimer = setTimeout(() => {
       flushTimer = null;
       for (const s of live) s.write(textFrame(JSON.stringify(snap())));
-    }, 100);
+    }, 100 / speed);
   }
 
   // True when this request is answered 429. Every counted request, blocked or not, is in the window.
   function limited(pathname: string): boolean {
     if (!COUNTED.test(pathname)) return false;
-    const now = Date.now();
+    const now = clock();
     stats.counted += 1;
     while (stamps.length > 0 && now - (stamps[0] ?? 0) >= WINDOW_MS) stamps.shift();
     stamps.push(now);
@@ -178,7 +189,7 @@ export async function startSite(opts: SiteOptions = {}): Promise<FakeSite> {
   }
 
   function begin(method: string, pathname: string): void {
-    if (firstAt === null) firstAt = Date.now();
+    if (firstAt === null) firstAt = clock();
     inFlight += 1;
     stats.maxInFlight = Math.max(stats.maxInFlight, inFlight);
     stats.paths.push(method + " " + pathname);
@@ -199,7 +210,7 @@ export async function startSite(opts: SiteOptions = {}): Promise<FakeSite> {
     req.on("data", (c: Buffer) => chunks.push(c));
     req.on("end", () => {
       setTimeout(() => {
-        const elapsed = Date.now() - started;
+        const elapsed = clock() - started;
         const send = (code: number, body: unknown, headers: Record<string, string> = {}): void => {
           res.writeHead(code, { "content-type": "application/json", ...headers });
           res.end(JSON.stringify(body));
@@ -210,7 +221,8 @@ export async function startSite(opts: SiteOptions = {}): Promise<FakeSite> {
           return;
         }
         if (pathname === "/changelog/" || pathname === "/changelog") {
-          res.writeHead(200, { ...headersFor(rules, pathname), "content-type": "text/html" });
+          const promised = opts.changelogBareAt?.(elapsed) ? {} : headersFor(rules, pathname);
+          res.writeHead(200, { ...promised, "content-type": "text/html" });
           res.end('<span id="current-version">' + changelogAt(elapsed) + "</span>");
           return;
         }
@@ -240,9 +252,9 @@ export async function startSite(opts: SiteOptions = {}): Promise<FakeSite> {
         if (pathname.startsWith("/api/live/")) return send(426, { error: "upgrade_required" });
         if (pathname.startsWith("/api/state/")) {
           // The edge keeps a state answer for 2 s.
-          if (cachedState && Date.now() - cachedState.at < 2000)
+          if (cachedState && clock() - cachedState.at < 2000)
             return send(200, cachedState.body, { "x-pixfray-edge": "hit" });
-          cachedState = { at: Date.now(), body: snap() };
+          cachedState = { at: clock(), body: snap() };
           return send(200, cachedState.body);
         }
         if (pathname === "/api/picker" || pathname.startsWith("/api/catalog/")) {
@@ -264,8 +276,8 @@ export async function startSite(opts: SiteOptions = {}): Promise<FakeSite> {
           const word = text.split(" ")[0] ?? "";
           let reply = CHAT_REPLIES[word] ?? "ok";
           if (word.startsWith("!fight")) {
-            if (opts.staleDuel) cachedState = { at: Date.now(), body: snap() };
-            duel = { id: "d", a: "testbot:a", b: "testbot:b", status: "pending", createdAt: Date.now() };
+            if (opts.staleDuel) cachedState = { at: clock(), body: snap() };
+            duel = { id: "d", a: "testbot:a", b: "testbot:b", status: "pending", createdAt: clock() };
             reply = "challenge";
           } else if (word === "!accept") {
             if (duel) duel.status = "completed";
@@ -275,7 +287,7 @@ export async function startSite(opts: SiteOptions = {}): Promise<FakeSite> {
         }
         bump();
         return send(200, { ok: true });
-      }, ANSWER_DELAY_MS);
+      }, ANSWER_DELAY_MS / speed);
     });
   });
 
@@ -326,11 +338,11 @@ export async function startSite(opts: SiteOptions = {}): Promise<FakeSite> {
             return;
           }
           if (frame.opcode === 0x1 && frame.text === "ping") {
-            setTimeout(() => socket.write(textFrame("pong")), ANSWER_DELAY_MS);
+            setTimeout(() => socket.write(textFrame("pong")), ANSWER_DELAY_MS / speed);
           }
         }
       });
-    }, ANSWER_DELAY_MS);
+    }, ANSWER_DELAY_MS / speed);
   });
 
   await new Promise<void>((ok) => server.listen(0, "127.0.0.1", () => ok()));
@@ -341,6 +353,8 @@ export async function startSite(opts: SiteOptions = {}): Promise<FakeSite> {
     url: "http://127.0.0.1:" + port,
     stats: () => ({ ...stats, paths: [...stats.paths] }),
     firstRequestAt: () => firstAt,
+    epoch,
+    speed,
     close: () =>
       new Promise<void>((ok) => {
         if (flushTimer) clearTimeout(flushTimer);
@@ -359,15 +373,18 @@ export function runSiteScript(
 ): Promise<ScriptRun> {
   // A secrets path that does not exist, so no real token file is read.
   const secrets = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "site-check-")), "missing-secrets.json");
-  const spawnedAt = Date.now();
+  const now = (): number => fastNow(site.epoch, site.speed, Date.now());
+  const spawnedAt = now();
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, ["--import", REGISTER, script, ...args], {
+    const child = spawn(process.execPath, ["--import", REGISTER, "--import", FAST_CLOCK, script, ...args], {
       cwd: ROOT,
       env: {
         ...process.env,
         MINI_BASE_URL: site.url,
         MINI_SECRETS: secrets,
         DEV_TOOLS_TOKEN: FAKE_TOKEN,
+        SITE_CLOCK_SPEED: String(site.speed),
+        SITE_CLOCK_EPOCH: String(site.epoch),
         ...extraEnv,
       },
       stdio: ["ignore", "pipe", "pipe"],
@@ -389,7 +406,7 @@ export function runSiteScript(
     });
     child.on("close", (status) => {
       clearTimeout(timer);
-      const exitedAt = Date.now();
+      const exitedAt = now();
       resolve({ status, stdout, stderr, ms: exitedAt - (site.firstRequestAt() ?? spawnedAt), stats: site.stats() });
     });
   });
