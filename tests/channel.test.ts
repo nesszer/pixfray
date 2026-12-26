@@ -1163,6 +1163,7 @@ async function rejoinLoop(r: TestRoom, starts: Tab[], loopIps: string[], attempt
     for (const ws of fakeSockets(r)) {
       if (!ws.closed || seen.has(ws)) continue;
       seen.add(ws);
+      ws.finishClose(); // the close completes before the tab rejoins, as it does on Cloudflare
       const ip = must(ws.tags.find((t) => t.startsWith("ip:"))).slice(3);
       if (!loop.has(ip)) {
         otherCloses++;
@@ -1300,4 +1301,79 @@ test("a joiner's closed tabs don't count against its network", async () => {
   fillRoom(r);
   assert.equal(await join(r, n, false), "in", "2 open tabs, not 6");
   assert.deepEqual(must(fakeSockets(r)[0]).closed, [1013, "room full"], "the 7-tab network gave up its oldest");
+});
+
+// Break-it findings on d5ad3b14: a socket that is still closing does not count, and a protected join closes its own network first.
+test("a socket still closing leaves a free slot: 199 open and 1 closing admit a join", async () => {
+  const r = room();
+  addTabs(r, "198.51.100.91", 5);
+  fillRoom(r);
+  assert.equal(await join(r, "198.51.100.93", false), "in"); // closes the oldest of the 5; that close has not finished
+  assert.equal(fakeSockets(r).filter((ws) => ws.readyState === 2).length, 1);
+  must(fakeSockets(r).find((ws) => ws.readyState === 1)).finishClose(); // a viewer leaves: 199 open
+  const closedBefore = fakeSockets(r).filter((ws) => ws.closed).length;
+  assert.equal(await join(r, "198.51.100.94", false), "in", "199 open + 1 closing is not a full room");
+  assert.equal(fakeSockets(r).filter((ws) => ws.closed).length, closedBefore, "the free slot closes nobody");
+});
+
+test("a socket still closing is never picked again", async () => {
+  const r = room();
+  fillRoom(r);
+  assert.equal(await join(r, "198.51.100.95", false), "in");
+  assert.equal(await join(r, "198.51.100.96", false), "in");
+  const closed = fakeSockets(r).filter((ws) => ws.closed);
+  assert.equal(closed.length, 2);
+  assert.notEqual(closed[0], closed[1]);
+});
+
+test("tabs still closing don't count toward their network's size", async () => {
+  const r = room();
+  addTabs(r, "198.51.100.97", 5);
+  fillRoom(r);
+  const own = fakeSockets(r).filter((ws) => ws.tags.includes("ip:198.51.100.97"));
+  own.slice(0, 2).forEach((ws) => ws.close());
+  assert.equal(await join(r, "198.51.100.97", false), "in", "3 open tabs plus this one is a small network");
+});
+
+test("a protected overlay join closes its own network's oldest tab before another network's", async () => {
+  const r = room();
+  const [b, a] = ["198.51.100.101", "198.51.100.102"];
+  addTabs(r, b, 8);
+  addTabs(r, a, 8);
+  fillRoom(r);
+  for (let i = 0; i < 8; i++) assert.equal(await join(r, a, true), "in");
+  const closedNetworks = fakeSockets(r)
+    .filter((ws) => ws.closed)
+    .map((ws) => ws.tags.find((t) => t.startsWith("ip:")));
+  assert.equal(closedNetworks.length, 8);
+  assert.ok(
+    closedNetworks.every((t) => t === "ip:" + a),
+    "protected joins by " + a + " closed: " + closedNetworks.join(),
+  );
+});
+
+test("a protected overlay join closes another network's tab only when its own network has none", async () => {
+  const r = room();
+  const [b, a] = ["198.51.100.103", "198.51.100.104"];
+  addTabs(r, b, 8);
+  addTabs(r, a, 1);
+  fillRoom(r);
+  const closedNetworks = () =>
+    fakeSockets(r)
+      .filter((ws) => ws.closed)
+      .map((ws) => ws.tags.find((t) => t.startsWith("ip:")));
+  assert.equal(await join(r, a, true), "in");
+  // fakeSockets lists in creation order, so check the closes after each join rather than their order overall
+  assert.deepEqual(closedNetworks(), ["ip:" + a], "its one ordinary tab goes first");
+  assert.equal(await join(r, a, true), "in");
+  assert.equal(closedNetworks().length, 2, "then the busiest network, since its own has none left");
+  assert.ok(closedNetworks().includes("ip:" + b), "the second close is from the busiest network");
+});
+
+test("a rejoining tab's own network stays at 4 open sockets or fewer in a full room", async () => {
+  const r = room();
+  fillRoom(r);
+  await rejoinLoop(r, [{ ip: "198.51.100.110", overlay: false }], ["198.51.100.110"], 300);
+  const own = fakeSockets(r).filter((ws) => ws.readyState === 1 && ws.tags.includes("ip:198.51.100.110"));
+  assert.ok(own.length <= 4, "its own network holds " + own.length + " open sockets");
 });

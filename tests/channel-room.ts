@@ -24,6 +24,8 @@ export type FakeSocket = FakeSocketLike & {
   att: unknown;
   send(m: string): void;
   close(code?: number, reason?: string): void;
+  /** The close handshake ends: the socket leaves the room's listing (readyState 3). */
+  finishClose(): void;
   serializeAttachment(a: unknown): void;
   deserializeAttachment(): unknown;
 };
@@ -40,6 +42,9 @@ export function fakeSocket(attachment: unknown, tag: string): FakeSocket {
     },
     close(code, reason) {
       this.closed = [code, reason];
+      this.readyState = 2; // CLOSING: Cloudflare keeps listing the socket until the close finishes
+    },
+    finishClose() {
       this.readyState = 3;
     },
     serializeAttachment(a) {

@@ -111,7 +111,7 @@ export function fakeCtx({ sql = fakeSql() }: { sql?: FakeSql } = {}): FakeState 
       sockets.push(ws);
     },
     getWebSockets(tag) {
-      return sockets.filter((s) => s.tags.includes(tag) && s.readyState === 1);
+      return sockets.filter((s) => s.tags.includes(tag) && (s.readyState === 1 || s.readyState === 2)); // CLOSING stays listed until its close finishes, as Cloudflare lists it
     },
     getTags(ws) {
       return ws.tags;
