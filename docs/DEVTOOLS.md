@@ -142,8 +142,11 @@ The room reads a fake line as the PixFray bot reads chat, so every chat command 
 bun run test:staging                          # sections 1-2 on the default channel, fake chat on a picked one
 bun run test:staging -- --chat-channel <c>    # fake chat on this channel (refused if its chat is real)
 bun run test:staging -- --no-chat             # pages, API and live socket only, no token needed
+bun run test:staging -- --wait 120       # wait for this checkout's build to answer, then run the checks (--expect-commit <sha> to pick the commit)
 bun run test:staging:overlay                  # one headless look at the deployed demo overlay
 ```
+
+The read-only checks run together and print in a fixed order. The edge limit is kept by pacing: at most 18 counted requests per 10.5 s. A full run takes at least about 11 s.
 
 - It talks to `MINI_BASE_URL`, else the test origin in `site.config.js`, and refuses production. It prints one
   PASS, FAIL or SKIP line per check and exits 1 on any FAIL.

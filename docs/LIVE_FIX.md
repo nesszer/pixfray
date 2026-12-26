@@ -15,7 +15,7 @@ PR merges, production goes out gradually from `main` (each step below needs the 
    new version's error lines and exceptions in Workers Logs (the same as `bun run test:prod -- --version-id <new>`
    and `node scripts/logs.ts --version <new> --errors`). Optionally raise the share with `rollout step --percent 50`.
 3. `node scripts/deploy.ts rollout promote` moves it to 100% and waits for `/api/health` to report its commit; then
-   run `bun run test:prod` from the same commit.
+   run `bun run test:prod -- --wait` from the same commit.
 4. `node scripts/deploy.ts rollout rollback`, at any point of a rollout, puts 100% back on the previous version.
 
 A release that changes a Durable Object or Workflow class uses the full deploy, `bun run deploy:prod`, instead (see
@@ -94,8 +94,9 @@ version ids and shares, and the commands to run next.
 - `step --percent N` (1 to 99) changes the new version's share, keeping the versions in the split's order, so
   Cloudflare keeps each Durable Object already on the new version there.
 - `promote` sends 100% to the new version and waits for `/api/health` to report its commit 10 reads in a row (a
-  traffic change takes seconds to reach every Cloudflare location; `rollback` waits the same way). On staging an odd
-  read from the other version still came up to about 30 s later, so check again a minute after.
+  traffic change takes seconds to reach every Cloudflare location; `rollback` waits the same way).
+  On staging an odd read from the other version still came up to about 30 s later, so check again a minute after with
+  `MINI_BASE_URL=https://staging.pixfray.xyz bun run test:prod -- --wait`.
 - `rollback [--version <uuid>] [--force]` sends 100% to the version that served before the split (after a promote:
   the one before it), or to `--version`. It uploads nothing and builds nothing. It prints the serving and target
   versions' commits, versions, tags and messages first. Without `--version` it refuses unless a split is active or
@@ -142,6 +143,8 @@ bun run test:prod -- --expect-commit <sha7+>        # another commit (prefix mat
 bun run test:prod -- --expect-version <x.y.z>       # another version
 bun run test:prod -- --no-expect                    # print what is live, match nothing
 bun run test:prod -- --version-id <uuid>            # pin one version of a gradual deployment
+bun run test:prod -- --wait 120                    # wait until the expected build answers 5 health reads in a row, then check
+bun run test:prod -- --page-wait 0                 # don't wait for /changelog/ to show the new version
 MINI_BASE_URL=https://staging.pixfray.xyz bun run test:prod   # rehearse on staging
 ```
 
@@ -151,6 +154,10 @@ MINI_BASE_URL=https://staging.pixfray.xyz bun run test:prod   # rehearse on stag
   entry), `/api/picker` and `/api/catalog/<defaultChannel>` (`Cache-Control: no-store` and `X-PixFray-Edge: hit` on
   one of three repeat reads, since each colo has its own cache) and `/assets/adventurer.png` with its `_headers`
   cache rule. One PASS or FAIL line per check; exit 0 when all pass, 1 otherwise.
+- The checks run side by side and print in a fixed order (scripts/lib/site-check.ts). Counted requests (the edge rule's
+  paths, docs/CONTRACTS.md §2) go out at most 18 per 10.5 s, under the edge's 20 per 10 s. When health is right but
+  `/changelog/` still shows another version, the check reads it every 3 s for up to 180 s (`--page-wait` sets the
+  wait), then fails.
 - Read-only by construction: every request goes through `readOnlyGet` (scripts/lib/prod-check.ts), which sends
   only GET or HEAD, no cookie and no credentials header, follows redirects itself, and refuses another origin and
   `/api/devtools`, `/api/admin`, `/api/dev`, `/api/state`, `/api/live` and `/auth/` before any request is made. It
