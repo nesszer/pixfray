@@ -381,9 +381,9 @@ export function spareSocket(
  * It closes the oldest ordinary tab of its own network, then its own network's unprotected overlay sockets, and only
  * when neither exists, the spareSocket pick. Otherwise a joiner with role=overlay first replaces an ordinary sibling in
  * its own network. Then, with N = the joiner's network's unprotected sockets + 1: when N is over SMALL_NETWORK and no
- * other network has more than N, it is refused; anything else falls back to spareSocket. Each close then lowers the sum
- * of squared network sizes, so the closes stop. Rejoining settles while some network has more than 4 sockets; in a full
- * room of only small networks (4 or fewer) each join still replaces someone. */
+ * other network has more than N, it is refused; anything else falls back to spareSocket. A close in a network of more
+ * than SMALL_NETWORK lowers the sum of squared network sizes, so those closes stop; in a full room of only small
+ * networks each join still replaces someone. */
 export function joinerSpare(
   ctx: DurableObjectState,
   live: WebSocket[],
