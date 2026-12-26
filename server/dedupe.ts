@@ -31,16 +31,39 @@ export const EVENTSUB_MAX_SKEW_MS = 60_000;
 export const EVENTSUB_CLOCK_MARGIN_MS = 60_000;
 export const EVENTSUB_DEDUPE_MS = EVENTSUB_MAX_AGE_MS + EVENTSUB_CLOCK_MARGIN_MS;
 const SWEEP_MS = 60_000;
-const swept = new WeakMap<SqlStorage, number>(); // sql handle -> when it was last swept (the table exists once it has an entry)
+const DAY_MS = 86_400_000;
+type Seen = { sweptAt: number; day: number; used: number };
+const rooms = new WeakMap<SqlStorage, Seen>(); // sql handle -> its sweep time and today's count (the tables exist once it has an entry)
+
+// Today's count is the ids still in eventsub_seen plus, in command_day, the ones today's sweeps already deleted. So a
+// room that slept or restarted counts on exactly where it was, without a write per command.
+function seenOf(sql: SqlStorage, now: number): Seen {
+  const day = Math.floor(now / DAY_MS);
+  let seen = rooms.get(sql);
+  if (seen?.day === day) return seen;
+  if (!seen) {
+    sql.exec("CREATE TABLE IF NOT EXISTS eventsub_seen (id TEXT PRIMARY KEY, at INTEGER NOT NULL)");
+    sql.exec(
+      "CREATE TABLE IF NOT EXISTS command_day (id INTEGER PRIMARY KEY, day INTEGER NOT NULL, n INTEGER NOT NULL)",
+    );
+  }
+  const kept = sql.exec<{ n: number }>("SELECT n FROM command_day WHERE id = 1 AND day = ?", day).toArray()[0]?.n || 0;
+  const used = kept + idsSince(sql, day * DAY_MS, (day + 1) * DAY_MS);
+  rooms.set(sql, (seen = { sweptAt: seen?.sweptAt || 0, day, used }));
+  return seen;
+}
+const idsSince = (sql: SqlStorage, from: number, before: number): number =>
+  sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM eventsub_seen WHERE at >= ? AND at < ?", from, before).toArray()[0]
+    ?.n || 0;
+
+/** Command messages this room has recorded since 00:00 UTC, when Cloudflare's daily limits reset. */
+export const commandsToday = (sql: SqlStorage, now: number): number => seenOf(sql, now).used;
 
 /** Records `id` with the message's own Twitch timestamp `at` (the room's arrival time when it has none). True when it
  *  is new (play it), false while the room remembers it, i.e. less than EVENTSUB_DEDUPE_MS past `at`. `now` is the
  *  room's clock and only ages the rows. */
 export function claimMessage(sql: SqlStorage, id: string, at: number, now: number): boolean {
-  if (!swept.has(sql)) {
-    sql.exec("CREATE TABLE IF NOT EXISTS eventsub_seen (id TEXT PRIMARY KEY, at INTEGER NOT NULL)");
-    swept.set(sql, 0);
-  }
+  const seen = seenOf(sql, now);
   const gone = now - EVENTSUB_DEDUPE_MS;
   // One statement, so it is atomic: a new id is inserted, one forgotten past the window is taken over, a live one returns nothing.
   const row = sql
@@ -51,9 +74,16 @@ export function claimMessage(sql: SqlStorage, id: string, at: number, now: numbe
       gone,
     )
     .toArray()[0];
-  // The first block of this function gave sql an entry
-  if (now - swept.get(sql)! > SWEEP_MS) {
-    swept.set(sql, now);
+  if (row && Math.floor(at / DAY_MS) === seen.day) seen.used++; // a line stamped across midnight belongs to its own day
+  if (now - seen.sweptAt > SWEEP_MS) {
+    seen.sweptAt = now;
+    const today = idsSince(sql, seen.day * DAY_MS, gone);
+    if (today)
+      sql.exec(
+        "INSERT INTO command_day (id, day, n) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET n = CASE WHEN day = excluded.day THEN n + excluded.n ELSE excluded.n END, day = excluded.day",
+        seen.day,
+        today,
+      );
     sql.exec("DELETE FROM eventsub_seen WHERE at < ?", gone);
   }
   return Boolean(row);

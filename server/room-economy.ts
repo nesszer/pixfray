@@ -1,4 +1,5 @@
-import { hasOpenDuel, hiddenResults, pairRankedLeft, parseGameCommand, shownProfile } from "./game.ts";
+import { hiddenResults, pairRankedLeft, parseGameCommand, shownProfile } from "./game.ts";
+import { hasOpenDuel } from "./duel-day.ts";
 import { channelState, isOn } from "./channels.ts";
 import { logRoomEvent } from "./developer.ts";
 import { liveStream } from "./eventsub.ts";

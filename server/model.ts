@@ -243,6 +243,8 @@ export type GameState = {
   lootLuckSchema?: number;
   /** 2 once the challenge timeout's move from 30 s to 60 s has run. */
   challengeTimeoutSchema?: number;
+  /** Duels started on one UTC day (server/duel-day.ts); missing before the 500-a-day limit. */
+  duelDay?: { day: number; n: number };
   /** Removed with the relay; normalizeGameState deletes it from old stored states. */
   relay?: unknown;
 };

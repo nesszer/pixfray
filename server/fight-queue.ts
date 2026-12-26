@@ -1,5 +1,6 @@
 // The fight line's limits and which waiting fights are over (docs/CONTRACTS.md §6). server/game.ts opens and queues them.
 import type { GameState, QueuedFight } from "./model.ts";
+import { duelDayFull } from "./duel-day.ts";
 
 export const QUEUE_TTL_MS = 120_000;
 export const QUEUE_PER_FIGHTER = 2;
@@ -19,13 +20,13 @@ function queueOff(state: GameState, entry: QueuedFight): boolean {
   );
 }
 
-/** A queue entry is dead when it expires or can't take a fight. */
+/** A queue entry is dead when it expires, can't take a fight, or the day's duel limit is reached. */
 export const queueDead = (state: GameState, entry: QueuedFight, now: number): boolean =>
-  now >= entry.expiresAt || queueOff(state, entry);
+  now >= entry.expiresAt || queueOff(state, entry) || duelDayFull(state.duelDay, now);
 
-/** Drops the dead entries and returns the ones that only ran out of time. */
+/** Drops the dead entries and returns the ones that only ran out of time (not the day-limit ones: those end quietly). */
 export function dropDead(state: GameState, now: number): QueuedFight[] {
   const dead = state.queue.filter((entry) => queueDead(state, entry, now));
   if (dead.length) state.queue = state.queue.filter((entry) => !dead.includes(entry));
-  return dead.filter((entry) => !queueOff(state, entry));
+  return dead.filter((entry) => !queueOff(state, entry) && !duelDayFull(state.duelDay, now));
 }
