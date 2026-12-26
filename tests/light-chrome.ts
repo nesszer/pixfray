@@ -34,11 +34,16 @@ export function lighten({ fps, everyMs, loopMs }: typeof PACE) {
     due = new Map<number, Frame>(),
     ids = 0,
     ranAt = -Infinity,
+    stamp = -Infinity, // the frame time the last callbacks were given
     armed = false,
     skipped = false, // the running callback had a draw skipped
     lastFrame = false; // the running callback is run again to draw the frame its loop ended on
   const run = (now: number) => {
+    // A frame's time can lag the clock, so two frames may look closer than they ran. src/fighter3d.ts goes to its slow
+    // mode when frames average over 45 ms: frames always 47 ms apart or more get it there at once, not at a random moment.
+    if (now - stamp < gap - 3) return void nextFrame(run);
     armed = false;
+    stamp = now;
     ranAt = performance.now();
     due = waiting;
     waiting = new Map();

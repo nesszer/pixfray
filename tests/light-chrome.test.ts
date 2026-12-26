@@ -62,7 +62,8 @@ function fake() {
       setTimeout: (fn: () => void, ms: number) => void timers.push({ at: now + ms, fn }),
       WebGL2RenderingContext: Gl,
     },
-    async pass(ms: number) {
+    // lag: how far a frame's own time is behind the clock
+    async pass(ms: number, lag = () => 0) {
       for (const end = now + ms; now < end;) {
         now += 1000 / 60;
         const ready = timers.filter((x) => x.at <= now);
@@ -70,7 +71,8 @@ function fake() {
         for (const x of ready) x.fn();
         const batch = [...frames.values()];
         frames.clear();
-        for (const f of batch) f(now);
+        const at = now - lag();
+        for (const f of batch) f(at);
         await Promise.resolve();
       }
     },
@@ -89,6 +91,21 @@ test("animation frames run at about 20 a second", (t) =>
     raf(tick);
     await page.pass(3000);
     assert.ok(n >= 54 && n <= 63, n + " frames in 3 s");
+  }));
+
+test("frame times are never under 47 ms apart, also when they lag the clock", (t) =>
+  withPage(t, async (page) => {
+    const times: number[] = [];
+    const tick = (at: number) => {
+      times.push(at);
+      raf(tick);
+    };
+    raf(tick);
+    let n = 0;
+    await page.pass(3000, () => (n++ % 7) * 2);
+    const gaps = times.slice(1).map((at, i) => at - times[i]!); // in range: i starts at 0 for the second time
+    assert.ok(gaps.length > 40, gaps.length + " gaps");
+    assert.ok(Math.min(...gaps) >= 47, "smallest gap " + Math.min(...gaps));
   }));
 
 test("a cancelled frame never runs, a failing one doesn't stop the rest", (t) =>
