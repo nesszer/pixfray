@@ -227,7 +227,7 @@ try {
 
   browser = await launchChrome([
     // this server and nothing else: any other name fails to resolve, so no page can reach Twitch
-    `--host-resolver-rules=MAP ${HOST}:443 127.0.0.1:${server.port}, MAP * ~NOTFOUND, EXCLUDE 127.0.0.1`,
+    `--host-resolver-rules=MAP ${HOST} 127.0.0.1:${server.port}, MAP * ~NOTFOUND, EXCLUDE 127.0.0.1`,
     "--ignore-certificate-errors",
   ]);
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, ignoreHTTPSErrors: true });

@@ -451,7 +451,7 @@ describe("faster box", { concurrency: true }, () => {
   );
 
   test(
-    "test:all:box: names cover the ten tests once, bun run check runs, at most 8 calls overlap, and each job clears old build output first",
+    "test:all:box: names cover the eleven tests once, bun run check runs, at most 8 calls overlap, and each job clears old build output first",
     CONCURRENT,
     async (t) => {
       const fx = testBoxFixture(t);
@@ -483,6 +483,7 @@ describe("faster box", { concurrency: true }, () => {
         "browser-match",
         "overlay-gpu-restart",
         "shaders",
+        "twitch-loop",
         "e2e-local",
       ]) {
         assert.equal(named.filter((n) => n === name).length, 1, name + " runs exactly once");
