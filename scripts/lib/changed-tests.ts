@@ -16,6 +16,8 @@ const RUNS_ALL = new Set([
   "scripts/lib/changed-tests.ts",
 ]);
 const READS_FILES = /["'](?:node:)?(?:fs|fs\/promises|child_process|worker_threads)["']/;
+// A whole type-only import at the start of a line. Looser, a comment with these words would hide the import below it.
+const TYPE_IMPORT = /^(?:import|export)\s+type\s+(?:\{[^{}]*\}|\w+|\*(?:\s+as\s+\w+)?)\s+from\s*["'][^"']+["']/gm;
 const BUILT_IMPORT = /\bimport\(\s*(?!["'][^"']+["']\s*[,)])/;
 
 // Slow tests that open or start files by path: what each opens beyond its imports ("dir/" is everything under it; the
@@ -25,7 +27,7 @@ export const OPENS: Record<string, { hash: string; opens: string[] }> = {
   "tests/agent-rules.test.ts": { hash: "f11031ffa225", opens: ["scripts/agent-rules.ts"] },
   "tests/channel.test.ts": { hash: "41bac217d4a1", opens: ["server/"] },
   "tests/check-changed.test.ts": {
-    hash: "3e83f2929dc4",
+    hash: "c71e4fbfec9f",
     opens: ["scripts/", "docs/DEVELOPMENT.md", "AGENTS.md"],
   },
   "tests/check-box-parts.test.ts": { hash: "a84b860d7129", opens: ["scripts/check-box.ts"] },
@@ -100,7 +102,7 @@ function importsOf(file: string): string[] {
   if (known) return known;
   const found: string[] = [];
   if (/\.[jt]s$/.test(file)) {
-    const code = read(file).replace(/\b(?:import|export)\s+type\b[^;"']*from\s*["'][^"']+["']/g, "");
+    const code = read(file).replace(TYPE_IMPORT, "");
     for (const match of code.matchAll(/["'`](\.\.?\/[^"'`\n?#$]*)/g)) {
       const target = path.posix.join(path.posix.dirname(file), match[1] ?? "");
       if (/\.\w+$/.test(target) && !target.startsWith("..") && existsSync(target)) found.push(target);
@@ -137,5 +139,8 @@ export function pickTests(edited: string[]): Pick {
       edited.some((file) => (open.endsWith("/") ? file.startsWith(open) : graphOf(open).has(file))),
     );
   });
+  // Node reads each name as a pattern, after the shell: one with a space, "$" or "[" would run nothing.
+  const odd = tests.find((test) => !/^[\w./-]+$/.test(test));
+  if (odd !== undefined) return { all: odd + " has a name that can't be passed on" };
   return { tests, total: files.length, stale };
 }

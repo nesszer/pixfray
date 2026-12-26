@@ -228,6 +228,28 @@ test("own file and new file: an edit to b.test.ts and an untracked c.test.ts run
   expectRan(f, result, ["b.test.ts", "c.test.ts"]);
 });
 
+for (const name of ["odd name.test.ts", "[odd].test.ts", "odd$name.test.ts"]) {
+  test("odd file name: a failing untracked " + name + " fails the check", CONCURRENT, async (t) => {
+    const f = fixture(t);
+    put(f.dir, "tests/" + name, fakeTest(name, "", '  assert.fail("odd name own message");'));
+    const result = await checkChanged(f);
+    assert.notEqual(result.status, 0, tail(result.output));
+    assert.ok(result.output.includes("odd name own message"), tail(result.output));
+  });
+}
+
+test("a comment with 'import type' in it doesn't hide the import below it", CONCURRENT, async (t) => {
+  const f = fixture(t);
+  const head = '// The value here, not import type names, is real\nimport { a } from "../src/a.ts";';
+  put(f.dir, "tests/note.test.ts", fakeTest("note.test.ts", head, '  assert.equal(a, "a");'));
+  git(f.dir, ["add", "-A"]);
+  git(f.dir, ["commit", "-q", "-m", "note"]);
+  put(f.dir, "src/a.ts", 'export const a = "a";\n// edited\n');
+  const result = await checkChanged(f);
+  assert.equal(result.status, 0, tail(result.output));
+  expectRan(f, result, ["note.test.ts"]);
+});
+
 test("two edits: src/a.ts and server/low.ts run a.test.ts and deep.test.ts", CONCURRENT, async (t) => {
   const f = fixture(t);
   put(f.dir, "src/a.ts", 'export const a = "a";\n// edited\n');
