@@ -195,7 +195,10 @@ const removeButton = (p: AdminPlayer | LeaderRow, key: string) =>
             { userId: p.userId },
             {
               button: b,
-              confirmText: "Remove " + who(p) + " from the arena and delete their saved profile?",
+              confirmText:
+                "Remove " +
+                who(p) +
+                " from the arena and delete their saved profile? Their open duels are cancelled without scoring.",
               done: "Viewer removed.",
             },
           ),

@@ -15,6 +15,75 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.35.14 - 2026-12-26
+
+Log lines and script output from `scripts/logs.ts`, `scripts/ops.ts` and `scripts/devtools.ts` now show a newline,
+a tab or a terminal control code in a log message or a reply as a visible escape (`\n`, `\t`, `\u001b`). One log
+entry always prints on one line, and a message from chat or a remote reply can't clear or recolor the terminal. Text in
+other languages and emoji print as before. A multi-line stack trace now prints on one line with `\n` between its lines.
+
+- `scripts/lib/terminal-text.ts`: the shared escape for one terminal line.
+- `scripts/logs.ts`: the kind, message and JSON fields of each line.
+- `scripts/ops.ts`: the channel name and chat error in the `postdeploy` status lines.
+- `scripts/devtools.ts`: bot replies and the network text it prints.
+
+Daily backups log a failure of their list or prune step (as a Worker error, before the Workflow instance errors), and
+run before pruning the report of failed rooms, so a failed prune no longer hides which rooms failed. A same-day cron
+retry now backs channels up itself when today's Workflow instance already errored or was terminated; a running,
+queued or complete instance still counts as today's backup.
+
+- `server/backup-workflow.ts`: `failedStep` logs the list and prune failures; `startBackupFlow` reads the status of an existing same-day instance.
+
+Chat no longer drops when Twitch's subscription list is long. The hourly check read only the first 10 pages of the
+app's chat subscriptions, so a channel further down the list looked missing: its chat disconnected and any open duel
+was cancelled. Now a channel that isn't in a list that was cut off is left as it is.
+
+- `server/eventsub.ts`: `listChatSubscriptions` reports whether it read the whole list; `checkChatSubscription` answers
+  `null` (no change) for a channel not found in a cut-off list.
+
+Two confirm messages on the mod page now say what happens to duels. Removing a viewer says their open duels are cancelled without scoring, and deleting a custom pet says fighters lose it even in the middle of a duel.
+
+- `src/admin/arena.ts`, `src/admin/characters.ts`: confirm text only.
+
+Deploys, rollbacks, saved code and restores on the owner page now need **Sign in again** from the last 10 minutes, where Twitch is told to ask for approval. An ordinary sign-in no longer counts for these.
+
+`scripts/imac-test.sh` refuses a branch name with characters other than letters, digits, `.`, `_`, `/` and `-`. The name goes to the iMac's shell, where one like `x$(command)` ran as a command.
+
+- `scripts/imac-test.sh`: checks the name before it makes or sends anything.
+- `tests/imac-test-branch.test.ts`: hostile names send nothing; ordinary names still go through.
+
+Sign-in now uses a cookie with the `__Host-` prefix, like the session cookie. A sign-in that was already under way when this ships gets the "Restart sign-in" message; starting it again fixes it.
+
+- `server/auth.ts`: `OAUTH_COOKIE` (`__Host-mini_oauth`) replaces `mini_oauth` for the sign-in state; the callback reads only the new name.
+- `docs/CONTRACTS.md`: §2 names the new cookie.
+
+A second restore of a channel is refused with 409 `restore_running` while one is still running, so the saved undo point always belongs to the restore the room applied. The lock expires after two minutes. When three or more channel changes overlap, the next read of the channel list compares it with the saved records again instead of waiting up to an hour.
+
+The owner's Twitch login can end up on another account. When `OWNER_TWITCH_ID` is set and the owner's login now belongs to a different Twitch account, sign-in no longer fails for everyone. Viewers, mods and new streamers still sign in, the stored owner record is left as it was, and the new holder of the old login gets no owner powers. Connecting an account that needs the owner still refuses with an owner configuration error.
+
+- `server/auth.ts`: the Twitch callback skips writing the `owner:` record on a mismatch and logs one warning line.
+
+A login's rank history shows the account that holds it now.
+
+- `/api/dev/ranks?user=<login>` no longer mixes in rows from an earlier account that used the same login.
+  Looking up by user id is unchanged.
+
+A rollback now checks that its target version has both Worker secrets before it moves traffic, the same check a deploy makes. A target missing `AUTH_SECRET` or `INTERNAL_SECRET` is refused, the missing names are printed, and traffic stays where it was.
+
+- `scripts/deploy.ts rollout rollback`: refuses a target missing a secret, before the split.
+- `scripts/release.ts` (the release job's rollback): reads the target first; if that read fails it warns and rolls back as before.
+
+Page links built from server answers are only shown as links when they are web addresses.
+
+- `src/safe-href.ts`: `webHref` allows https, and plain http only on the page's own origin; anything else (javascript:, data:, vbscript:, empty or non-text values) shows as text.
+- `src/dev.ts`: the runs table and the open-pull-request message use `webLink`.
+- `src/admin/channel.ts`: the channel point rewards sign-in button is hidden when the server's address is not a web address.
+
+A broadcaster's renewed Twitch token is now saved before it is checked. When Twitch failed that check, the renewed token was dropped; if Twitch had also retired the old refresh token, mod sign-ins and channel points stopped until the broadcaster connected again.
+
+- `server/auth.ts`: `renew` saves the token itself, so `validate` keeps it as `helix` already did.
+- `tests/token-renew.test.ts`: a failed or dropped check after a renewal keeps the new token.
+
 ## 0.35.13 - 2026-12-26
 
 The browser tests on cloud boxes run in Blood Browser instead of Chromium. A box that does not pass there runs again in

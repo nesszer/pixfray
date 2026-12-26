@@ -102,7 +102,10 @@ version ids and shares, and the commands to run next.
   versions' commits, versions, tags and messages first. Without `--version` it refuses unless a split is active or
   the serving version got there by promoting the split right before it: otherwise the serving version came from a
   full deploy, another session or an earlier rollback, and "the version before it" could undo that work. Read the
-  printed commits, then pass `--version <uuid>` or `--force`.
+  printed commits, then pass `--version <uuid>` or `--force`. Before it moves traffic it reads the target's secrets
+  as a deploy does: a target missing `AUTH_SECRET` or `INTERNAL_SECRET` is refused, the missing names are printed,
+  and traffic is not moved. A target whose details can't be read stops `scripts/deploy.ts` before any move; the
+  release job's rollback (`scripts/release.ts`) warns and moves anyway.
 
 `step`, `promote` and `rollback` also re-read the deployments list just before moving traffic and refuse when it
 changed since they planned. That check can't be the last word: `workers deployments create` has no precondition
@@ -312,8 +315,9 @@ Cloudflare keeps 30 days of every change to each channel's storage (point-in-tim
 Durable Objects, included on the Free plan). To undo a mistake, such as a rank reset or a bad
 setting, open the owner page (`/admin/dev/`), go to **Restore a channel**, pick the channel and the
 time, and press **Restore channel**. Everything that channel saved after that time is gone: fighters,
-ranks, dollars, settings and its error log. Open overlays and pages reload on their own. **Undo last
-restore** puts the channel back to how it was just before the restore. Only that channel moves; the
+ranks, dollars, settings and its error log. Cloudflare finds the time only approximately (over a minute off in our
+tests), so pick one a few minutes before the mistake. Open overlays and pages reload on their own. **Undo last
+restore** puts the channel back to exactly how it was just before the restore. Only that channel moves; the
 channel list and sign-ins stay as they are. Restore works on Cloudflare only, not with `bun run dev`.
 
 For a copy you keep yourself, or anything older than 30 days, download the data from the same page:
@@ -333,7 +337,9 @@ On Cloudflare the daily run is a Workflow, `<worker name>-backups`: one instance
 with a step per channel that is retried 3 times before it counts as failed. To see a run, open **Workers & Pages >
 Workflows > <worker name>-backups** in the dashboard and pick the day's instance: each step shows its tries and error.
 Instances are kept 3 days on the Free plan. A channel that still failed is logged as "Daily backup failed for N
-channel(s)" in the owner page's error log. If the Workflow can't be started, the cron backs up channel by channel.
+channel(s)" in the owner page's error log. If the Workflow can't be started, or today's instance already errored or was terminated, the cron backs up channel
+by channel. A list or prune step that fails for good is logged as a Worker error ("list channels" or "prune" in its
+context) before the instance errors.
 
 ## Settings to add
 
@@ -380,8 +386,8 @@ rules apply to them. `check` has no environment, so its checks run before anyone
 - The owner session effectively has push access to the repo. Anyone holding that session can
   change code on a branch and, with a promote, in production. So saving code, deploying to test, promote, hotfix and
   rollback, and a restore's POST, also need a Twitch sign-in from the last 10 minutes: an older session gets 403 `fresh_login_required`.
-  **Sign in again** at the top of the owner page signs in through Twitch once more (`/auth/login?fresh=1`). Sign out
-  on shared machines; **Sign out everywhere** ends the account's sessions on every device.
+  **Sign in again** at the top of the owner page signs in through Twitch once more (`/auth/login?fresh=1`). A plain sign-in
+  doesn't count, because Twitch can pass it through without asking. Sign out on shared machines; **Sign out everywhere** ends the account's sessions on every device.
 - The editor refuses `.dev.vars*`, `.env*`, `.secrets*`, `*.dpapi`, `.github/`, `.git`, `node_modules`, `dist`, `.wrangler` and `.cloudflare`, and files over 512 KB.
 - Build files open read-only. Saving one returns 403 `build_file`. Change them from a local checkout.
   - These files decide what runs in the release job's install and upload steps. Only the upload step holds the
@@ -413,7 +419,7 @@ rules apply to them. `check` has no environment, so its checks run before anyone
   the owner. The one exception is the test site's `DEV_TOOLS_TOKEN` (docs/DEVTOOLS.md): it skips the
   same-origin check and counts as the owner, but `code/save`, the test `deploy`, and promote, hotfix and rollback to
   production return 403 `owner_session_required`. Rollback to the test site still works with it. Saving code, test
-  deploys and production deploys need the owner signed in with Twitch within the last 10 minutes.
+  deploys and production deploys need the owner signed in with Twitch, approved again (**Sign in again**), within the last 10 minutes.
 
 ## Unverified
 

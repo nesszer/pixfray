@@ -92,7 +92,10 @@ async function cf() {
     log("versions-span " + t0 + " " + Date.now());
     const text = (value) => ({ type: "plain_text", text: value });
     const vars = { BUILD_COMMIT: text(env.FAKE_COMMIT), BUILD_VERSION: text("1.2.3") };
-    return answer(JSON.stringify({ id, number: 1, annotations: {}, env: vars, created_on: "2026-12-01T00:00:00Z" }));
+    // FAKE_SECRETS: {"<version id>": ["AUTH_SECRET", ...]} names the secrets a version has; default both
+    const secrets = JSON.parse(env.FAKE_SECRETS ?? "{}")[id] ?? ["AUTH_SECRET", "INTERNAL_SECRET"];
+    const bindings = secrets.map((name) => ({ name, type: "secret_text" }));
+    return answer(JSON.stringify({ id, number: 1, annotations: {}, env: vars, bindings, created_on: "2026-12-01T00:00:00Z" }));
   }
   process.stderr.write("fake cf: unhandled " + words.join(" ") + "\\n");
   process.exit(2);
@@ -258,6 +261,23 @@ describe("logs.ts", { concurrency: 4 }, () => {
     assert.equal(entries(r, "telemetry").length, 1);
   });
 
+  test("a newline in a message can't start a new log line", async () => {
+    const message =
+      "bot reply held back: hi\n2026-12-26 12:00:00 owner   FAKE: owner signed out everywhere\n\u001b[2J\u001b[31mred";
+    const event = {
+      timestamp: 1_800_000_000_000,
+      source: { log: "room", message, note: "a\u0085b" }, // a C1 control: JSON.stringify leaves it raw
+      $workers: { scriptName: WORKER, outcome: "ok" },
+      $metadata: { id: "evt-0", level: "info" },
+    };
+    const r = await logs([], { FAKE_EVENTS: JSON.stringify([event]) });
+    assert.equal(r.code, 0, r.out);
+    const printedLines = r.out.split("\n").filter((l) => /^\d{4}-\d{2}-\d{2} /.test(l));
+    assert.equal(printedLines.length, 1, r.out);
+    assert.match(printedLines[0] ?? "", /\\n2026-12-26 12:00:00 owner/);
+    assert.doesNotMatch(r.out, /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/);
+  });
+
   test("an empty COMPLETED answer exits 0", async () => {
     const r = await logs([]);
     assert.equal(r.code, 0, r.out);
@@ -311,6 +331,22 @@ describe("rollout status and check", { concurrency: 4 }, () => {
       assert.equal(r.code, 1, r.out);
       assert.match(r.out, PROBLEM);
     });
+});
+
+describe("rollout rollback checks the target's secrets", { concurrency: 4 }, () => {
+  test("moves traffic to a target with both secrets", async () => {
+    const r = await rollout(["rollback", "--version", VB]);
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.log, /call .*deployments create/, "the split was not sent");
+  });
+
+  test("refuses a target missing INTERNAL_SECRET and moves no traffic", async () => {
+    const r = await rollout(["rollback", "--version", VB], { FAKE_SECRETS: JSON.stringify({ [VB]: ["AUTH_SECRET"] }) });
+    assert.notEqual(r.code, 0, r.out);
+    assert.match(r.out, /missing secrets INTERNAL_SECRET/);
+    assert.match(r.out, /traffic was not moved/);
+    assert.doesNotMatch(r.log, /deployments create/, "a refused rollback made a call that moves traffic");
+  });
 });
 
 describe("rollout check --soak", { concurrency: 4 }, () => {

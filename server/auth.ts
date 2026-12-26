@@ -15,15 +15,17 @@ import type { SiteStep, StepTotals } from "./setup-steps.ts";
 import { parseHelixUsers, parseTwitchTokens, parseTwitchValidation } from "./parse.ts";
 import type { Env } from "./env.ts";
 import type { Parsed, TwitchTokens } from "./parse.ts";
+export type { HelixUser } from "./parse.ts";
 
 /** A signed-in Twitch account: the immutable id, the login and the display name Twitch gave at sign-in. */
 export type TwitchUser = { id: string; login: string; displayName: string };
 /**
  * The session:<sha256 of the session cookie's value> record in AuthStore, written at sign-in. signedInAt is when Twitch
- * sign-in finished (fresh-login checks); gen is the user's sign-out generation then (sessgen:<id>). Records from before
- * both fields existed have neither: they stay signed in, are never fresh, and count as generation 0.
+ * sign-in finished; verifiedAt is set only when that sign-in was one Twitch made the person approve again (force_verify:
+ * fresh=1 or sign-up), and it is what the fresh-login checks read. gen is the user's sign-out generation then (sessgen:<id>).
+ * Records from before these fields existed have none of them: they stay signed in, are never fresh, and count as generation 0.
  */
-export type Session = { user: TwitchUser; createdAt: number; signedInAt?: number; gen?: number };
+export type Session = { user: TwitchUser; createdAt: number; signedInAt?: number; verifiedAt?: number; gen?: number };
 /** sessgen:<user id>: bumped to the current time by "Sign out everywhere"; sessions with a lower gen are gone. */
 export type SessionGen = { gen: number };
 /**
@@ -50,18 +52,12 @@ export type OAuthPending = {
   connectPoints?: boolean;
   /** The sign-in was clicked on our own page (Sec-Fetch-Site same-origin); without it the bot never joins chat by itself. */
   clicked?: boolean;
+  /** force_verify was sent to Twitch: the sign-in is a verified one (Session.verifiedAt). Sealed, so the client cannot set it. */
+  verify?: boolean;
   next?: string;
 };
 /** The broadcaster token as it is sealed in broadcaster:<login>: Twitch's token answer plus the account and check. */
 type BroadcasterToken = TwitchTokens & { userId: string; validatedAt: number; scopes?: string[] };
-/** A Helix /users row (the fields read here and in reviewReasons), as parseHelixUsers answers it. */
-export type HelixUser = {
-  id: string;
-  login: string;
-  display_name: string;
-  created_at?: string | undefined;
-  broadcaster_type?: string | undefined;
-};
 type EntryRow = { value: string; expires: number };
 /** What AuthStore.write answers: ok, or the refusal with the HTTP status the fetch route gives it. */
 export type WriteResult = { ok: true } | { ok: false; error: string; status: 400 | 409 | 413 };
@@ -238,7 +234,7 @@ export const SESSION_S = 30 * 86400;
 // Changing production (owner code saves, deploys, promote, hotfix, rollback) needs a sign-in this recent.
 export const FRESH_MS = 10 * 60000;
 export const isFresh = (s: Session | null | undefined, now = Date.now()): boolean =>
-  typeof s?.signedInAt === "number" && now - s.signedInAt >= 0 && now - s.signedInAt < FRESH_MS;
+  typeof s?.verifiedAt === "number" && now - s.verifiedAt >= 0 && now - s.verifiedAt < FRESH_MS;
 // sessgen:<id> outlives every session older than its bump (30 days), so an expired one never brings them back.
 const SESSGEN_MS = 2 * SESSION_S * 1000;
 /** The session, or null when "Sign out everywhere" ran after it was made (a missing gen counts as 0). */
@@ -320,12 +316,12 @@ export async function seal(env: Env, value: unknown): Promise<Sealed> {
   const cipher = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await sealKey(env, "encrypt"), data);
   return { iv: toBase64(iv), data: toBase64(new Uint8Array(cipher)) };
 }
-// OAuth state: the sign-in's pending details, sealed with AUTH_SECRET and carried in the state parameter and the
-// mini_oauth cookie, so /auth/login writes nothing to AuthStore (a sign-in flood can't use up its quota).
+// OAuth state: sealed with AUTH_SECRET, in the state parameter and __Host-mini_oauth; no AuthStore write per login.
 const b64url = (bytes: Uint8Array): string =>
   toBase64(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const unb64url = (text: string): Uint8Array => fromBase64(text.replace(/-/g, "+").replace(/_/g, "/"));
 export const OAUTH_STATE = /^[A-Za-z0-9_-]{40,1500}$/;
+export const OAUTH_COOKIE = "__Host-mini_oauth";
 export async function sealState(env: Env, pending: OAuthPending): Promise<string> {
   const { iv, data } = await seal(env, { oauth: pending, exp: Date.now() + 600000, n: randomToken().slice(0, 16) });
   return b64url(new Uint8Array([...fromBase64(iv), ...fromBase64(data)]));
@@ -532,28 +528,29 @@ export async function handleAuth(
               ? "moderation:read"
               : "";
     }
-    const nonce = await sealState(env, pending);
-    const target = new URL("https://id.twitch.tv/oauth2/authorize");
     // Sign-up asks Twitch to show the account picker (it decides which channel gets PixFray), and fresh=1 asks again
-    // before the owner changes production; other sign-ins go straight through.
+    // before the owner changes production; other sign-ins go straight through. The state records which one was sent.
+    const verify = Boolean(pending.signup || url.searchParams.get("fresh") === "1"),
+      nonce = await sealState(env, verify ? { ...pending, verify } : pending);
+    const target = new URL("https://id.twitch.tv/oauth2/authorize");
     Object.entries({
       client_id: env.TWITCH_CLIENT_ID,
       redirect_uri: callback,
       response_type: "code",
       scope,
       state: nonce,
-      ...(pending.signup || url.searchParams.get("fresh") === "1" ? { force_verify: "true" } : {}),
+      ...(verify ? { force_verify: "true" } : {}),
     }).forEach(([k, v]) => target.searchParams.set(k, v));
     if (pending.signup) logSignUp("sent_to_twitch");
     return new Response(null, {
       status: 302,
-      headers: { Location: target.href, "Set-Cookie": cookie("mini_oauth", nonce, 600) },
+      headers: { Location: target.href, "Set-Cookie": cookie(OAUTH_COOKIE, nonce, 600) },
     });
   }
   if (path === "/auth/confirm") return confirmSignUp(request, env, url, waitUntil, joinChat);
   if (path !== "/auth/callback") return new Response("Not found", { status: 404 });
   const state = url.searchParams.get("state"),
-    cookieState = request.headers.get("Cookie")?.match(/(?:^|;\s*)mini_oauth=([A-Za-z0-9_-]+)/)?.[1];
+    cookieState = request.headers.get("Cookie")?.match(new RegExp(`(?:^|;\\s*)${OAUTH_COOKIE}=([A-Za-z0-9_-]+)`))?.[1];
   if (!state || state !== cookieState) {
     // our own sealed state without its cookie: the person came back in another browser, or the cookie was dropped
     if (state && (await openState(env, state))?.signup) logSignUp("refused", { reason: "state_mismatch" });
@@ -608,11 +605,16 @@ export async function handleAuth(
   const owner = (await answer(ownerRes, parseHelixUsers))?.[0]; // an unreadable answer counts as a failed lookup
   // A plain sign-in only needs its sign-out generation next, so that read runs beside the owner write.
   const plain = !pending.signup && !pending.connectMods && !pending.connect && !pending.bot;
+  // With OWNER_TWITCH_ID set, a login that now resolves to another id belongs to someone else: keep the stored owner record.
+  const drifted = Boolean(owner && env.OWNER_TWITCH_ID && env.OWNER_TWITCH_ID !== owner.id);
   let gen: Promise<number> | undefined;
   if (owner) {
-    if (env.OWNER_TWITCH_ID && env.OWNER_TWITCH_ID !== owner.id)
-      return refuse("owner_config", "Owner configuration mismatch", 403);
-    const kept = record(env, "owner:" + site.owner.login, { id: owner.id }, Date.now() + 90 * 86400000);
+    if (drifted && pending.connect) return refuse("owner_config", "Owner configuration mismatch", 403);
+    if (drifted)
+      console.warn("owner login resolves to another Twitch id than OWNER_TWITCH_ID; owner record not written");
+    const kept = drifted
+      ? undefined
+      : record(env, "owner:" + site.owner.login, { id: owner.id }, Date.now() + 90 * 86400000);
     if (plain) gen = signOutGen(env, user.id);
     await Promise.all([kept, gen]);
   } else if (pending.connect) return fail("Cannot resolve channel owner", 502);
@@ -636,7 +638,13 @@ export async function handleAuth(
   // A sign-up stops here and /start asks "Set up PixFray on <name>?": Twitch signs in whichever account the browser has
   // open, so the person first learns now which channel it would be.
   if (pending.signup)
-    return holdSignUp(env, { tokens, identity, scopes: validation.scopes || [], mods: Boolean(pending.mods) });
+    return holdSignUp(env, {
+      tokens,
+      identity,
+      scopes: validation.scopes || [],
+      mods: Boolean(pending.mods),
+      verify: Boolean(pending.verify),
+    });
   const modScope = validation.scopes?.includes("moderation:read");
   if (pending.connectMods) {
     const channel = pending.channel!; // !: a connectMods sign-in always carries its channel (the login branch above)
@@ -665,8 +673,8 @@ export async function handleAuth(
   if (pending.bot) to.searchParams.set("bot", "connected");
   if (pending.connectMods) to.hash = "chat";
   const response = new Response(null, { status: 303, headers: { Location: to.pathname + to.search + to.hash } });
-  response.headers.append("Set-Cookie", await startSession(env, user, undefined, gen));
-  response.headers.append("Set-Cookie", cookie("mini_oauth", "", 0));
+  response.headers.append("Set-Cookie", await startSession(env, user, undefined, gen, Boolean(pending.verify)));
+  response.headers.append("Set-Cookie", cookie(OAUTH_COOKIE, "", 0));
   return response;
 }
 /** The account's sign-out generation: "sign out everywhere" raises it, and sessions from before it stop working. */
@@ -674,18 +682,20 @@ const signOutGen = async (env: Env, userId: string): Promise<number> =>
   (await record<SessionGen | null>(env, "sessgen:" + userId))?.gen || 0;
 /**
  * Signs the account in: stores a new session and returns its Set-Cookie. `signedInAt`: when Twitch answered.
- * `genRead`: the account's sign-out generation, when the caller already asked for it.
+ * `genRead`: the account's sign-out generation, when the caller already asked for it. `verified`: Twitch made the
+ * person approve again (force_verify), so the session gets `verifiedAt` (= `signedInAt`) and is fresh for the 10-minute checks.
  */
 export async function startSession(
   env: Env,
   user: TwitchUser,
   signedInAt = Date.now(),
   genRead?: Promise<number>,
+  verified = false,
 ): Promise<string> {
   const key = randomToken(),
     gen = await (genRead ?? signOutGen(env, user.id)),
     now = Date.now();
-  const made: Session = { user, createdAt: now, signedInAt, gen };
+  const made: Session = { user, createdAt: now, signedInAt, gen, ...(verified ? { verifiedAt: signedInAt } : {}) };
   await record(env, "session:" + (await digest(key)), made, now + SESSION_S * 1000);
   return cookie(SESSION_COOKIE, key, SESSION_S);
 }
@@ -704,7 +714,7 @@ export async function keepToken(
 
 // Back to a page, with the sign-in's state cookie cleared.
 export const backTo = (location: string): Response =>
-  new Response(null, { status: 303, headers: { Location: location, "Set-Cookie": cookie("mini_oauth", "", 0) } });
+  new Response(null, { status: 303, headers: { Location: location, "Set-Cookie": cookie(OAUTH_COOKIE, "", 0) } });
 // Back to /start with the reason sign-up didn't finish (full, denied, failed, turnstile_failed, ...).
 const startPage = (error: string) => backTo("/start/?error=" + encodeURIComponent(error));
 const adminPage = (channel: string, query: string) => backTo("/admin/?channel=" + channel + "&" + query + "#chat");
@@ -741,6 +751,7 @@ export async function openBroadcaster(
     const renewed = await answer(r, parseTwitchTokens);
     if (!renewed) throw new Error("Broadcaster must reconnect Twitch");
     token = { ...token, ...renewed, validatedAt: 0 };
+    await keep(); // before any use: Twitch may have retired the old refresh token already
   };
   // Twitch's token answer lists its scopes as `scope`; a validation stores them as `scopes`.
   const scopes = (): string[] =>
@@ -778,7 +789,6 @@ export async function openBroadcaster(
       let r = await call();
       if (r.status === 401) {
         await renew();
-        await keep();
         r = await call();
       }
       return r;

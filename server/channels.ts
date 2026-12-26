@@ -126,7 +126,10 @@ const putRegistry = async (env: Env, rows: ChannelRow[]): Promise<ChannelRow[]> 
       verifiedAt = 0; // the next read compares KV with AuthStore again
       return rows;
     }
-    if (round >= REGISTRY_RECHECKS) return rows;
+    if (round >= REGISTRY_RECHECKS) {
+      verifiedAt = 0; // this last put wasn't checked, so the next read compares KV with AuthStore again
+      return rows;
+    }
     const now = await listRecords(env, "channel:").catch(() => null);
     if (!now) {
       verifiedAt = 0;

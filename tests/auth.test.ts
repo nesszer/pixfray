@@ -426,6 +426,48 @@ test("sign-in sets the __Host- session cookie: Secure, Path=/, no Domain", async
   assert.doesNotMatch(set, /Domain=/i);
   assert.equal(r.headers.getSetCookie().filter((c) => c.startsWith("mini_session=")).length, 0);
 });
+// The sign-in state /auth/login hands out, for callbacks the test sends by hand.
+async function loginState(env: Fixture["env"]): Promise<string> {
+  const r = await worker.fetch(new Request(ORIGIN + "/auth/login?next=/"), env);
+  return must(new URL(must(r.headers.get("Location"))).searchParams.get("state"));
+}
+// Sends a callback with this Cookie header. Twitch's token call is mocked to fail, so a callback that passes the
+// state check answers 502 and one that doesn't answers 400; `calls` counts the Twitch calls it made.
+async function callbackWithCookie(t: TestContext, env: Fixture["env"], state: string, cookie: string) {
+  const twitch = t.mock.method(globalThis, "fetch", async () => new Response("refused", { status: 500 }));
+  const r = await worker.fetch(
+    new Request(ORIGIN + "/auth/callback?code=c&state=" + state, { headers: { Cookie: cookie } }),
+    env,
+  );
+  const calls = twitch.mock.callCount();
+  twitch.mock.restore();
+  return { r, calls };
+}
+test("a planted old-name cookie can't finish a sign-in", async (t) => {
+  const f = environment(),
+    state = await loginState(f.env);
+  const { r, calls } = await callbackWithCookie(t, f.env, state, "mini_oauth=" + state);
+  assert.equal(r.status, 400);
+  assert.equal(calls, 0, "refused before any Twitch call");
+});
+test("with both cookie names present, only __Host-mini_oauth counts", async (t) => {
+  const f = environment(),
+    state = await loginState(f.env),
+    other = "b".repeat(64);
+  const newWrong = await callbackWithCookie(t, f.env, state, "mini_oauth=" + state + "; __Host-mini_oauth=" + other);
+  assert.deepEqual([newWrong.r.status, newWrong.calls], [400, 0], "the old name's value is ignored");
+  const oldWrong = await callbackWithCookie(t, f.env, state, "__Host-mini_oauth=" + state + "; mini_oauth=" + other);
+  assert.deepEqual([oldWrong.r.status, oldWrong.calls], [502, 1], "the new name's value passes the state check");
+});
+test("the sign-in cookie is __Host-mini_oauth on the way out and cleared on the way back", async (t) => {
+  const f = environment(),
+    login = await worker.fetch(new Request(ORIGIN + "/auth/login?next=/"), f.env);
+  const set = must(login.headers.getSetCookie().find((c) => c.startsWith("__Host-mini_oauth=")));
+  assert.match(set, /^__Host-mini_oauth=[A-Za-z0-9_-]+; HttpOnly; Secure; SameSite=Lax; Path=\/; Max-Age=600$/);
+  assert.equal(login.headers.getSetCookie().filter((c) => c.startsWith("mini_oauth=")).length, 0);
+  const r = await twitchSignIn(t, f.env, "next=/");
+  assert.ok(r.headers.getSetCookie().includes("__Host-mini_oauth=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0"));
+});
 test("a session under the old mini_session name stays signed in and moves to __Host-mini_session", async () => {
   const f = environment(),
     value = "d".repeat(64),

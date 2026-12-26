@@ -13,6 +13,7 @@ import {
 } from "./parse.ts";
 import type { Channel, Channels, Progress, Signups, TargetVersions } from "./parse.ts";
 import { $, api, busy, button, emptyRow, errorText, h, on, row, setStatus, signOut, signOutEverywhere } from "./ui.ts";
+import { webLink } from "./ui.ts";
 // The /api/dev/* answers the page lists from are parsed where they arrive (src/parse.ts); the smaller ones (diagnostics,
 // code tree, save, pr, restore) are read with the shapes below or checked where they are read.
 type Integration = { configured?: boolean; repo?: string; missing?: string[]; versionMetadata?: boolean };
@@ -282,7 +283,7 @@ async function loadRuns() {
         "tr",
         {},
         h("td", {}, fmtTime(x.createdAt)),
-        h("td", { class: "wrap" }, h("a", { href: x.url, target: "_blank", rel: "noopener" }, x.title || String(x.id))),
+        h("td", { class: "wrap" }, webLink(x.url, x.title || String(x.id))),
         h("td", {}, x.branch || "–"),
         h(
           "td",
@@ -409,7 +410,7 @@ on("#open-pr", (b) =>
     s.className = "status ok";
     s.replaceChildren(
       `Pull request #${r.data.number} ${r.data.existing ? "is already open" : "opened"}: `,
-      h("a", { href: r.data.url, target: "_blank", rel: "noopener" }, r.data.url),
+      webLink(r.data.url, r.data.url),
       ". Its number is filled in under Promote.",
     );
   }),

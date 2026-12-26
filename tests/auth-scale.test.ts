@@ -3,7 +3,7 @@ import test from "node:test";
 import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { record } from "../server/auth.ts";
-import { publicChannels, setPaused, signUp, isFull, REGISTRY_KEY } from "../server/channels.ts";
+import { publicChannels, setPaused, signUp, isFull, REGISTRY_KEY, REGISTRY_RECHECKS } from "../server/channels.ts";
 import { sendChatMessage } from "../server/eventsub.ts";
 import { AUTH_SHARDS, shardOf, siteAiLimit, writeLimit } from "../server/ratelimit.ts";
 import { asEnv } from "./fakes.ts";
@@ -213,6 +213,29 @@ test("the registry: a change another isolate made during the put is written over
   assert.ok(stored.includes("channel:racer"), "the recheck wrote the newer list");
   assert.ok(stored.includes("channel:second"));
   assert.equal(kv.calls.filter((c) => c.startsWith("put")).length, 3, "the fill, the stale put, the fix");
+});
+
+test("the registry: changes that outlast the rechecks are picked up by the next read, not an hour later", async (t) => {
+  const { env, kv } = await registry();
+  await publicChannels(env);
+  const put = kv.kv.put.bind(kv.kv);
+  let saves = 0;
+  // another isolate saves a channel during every put of this change, the last one included
+  kv.kv.put = async (...args: Parameters<KVNamespace["put"]>) => {
+    if (saves <= REGISTRY_RECHECKS) {
+      saves++;
+      const login = "racer" + saves;
+      await record(env, "channel:" + login, { id: "8" + saves, login, enabledAt: 2 + saves }, Date.now() + DAY);
+    }
+    return put(...args);
+  };
+  await signUp(env, { id: "6", login: "second", displayName: "second" });
+  const last = "racer" + (REGISTRY_RECHECKS + 1);
+  assert.equal(kv.values.get(REGISTRY_KEY)?.includes("channel:" + last), false, "the last save missed every recheck");
+  const now = Date.now();
+  t.mock.method(Date, "now", () => now + 61000); // this isolate's copies are over a minute old
+  assert.ok((await publicChannels(env)).includes(last));
+  assert.ok(kv.values.get(REGISTRY_KEY)?.includes("channel:" + last), "KV is repaired for the other isolates");
 });
 
 test("the registry: without REGISTRY, or when KV fails, it lists AuthStore", async (t) => {

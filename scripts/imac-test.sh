@@ -13,6 +13,11 @@ if [ -z "$branch" ] || [ "$branch" = "HEAD" ]; then
   echo "imac-test: check out a branch first (a detached HEAD has no name to test under)." >&2
   exit 2
 fi
+# The name goes through the iMac's shell (ssh joins its arguments into one command line), so only plain characters pass.
+if [[ "$branch" == -* ]] || LC_ALL=C grep -q '[^A-Za-z0-9._/-]' <<<"$branch"; then
+  echo "imac-test: use only letters, digits, '.', '_', '/' and '-' in a branch name; rename the branch and rerun." >&2
+  exit 2
+fi
 safe=${branch//\//-}
 if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
   echo "imac-test: note: uncommitted changes on this machine are not in the bundle; only commits on $branch are tested." >&2

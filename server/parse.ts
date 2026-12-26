@@ -1,6 +1,5 @@
 import { COSMETIC_KINDS, COSMETIC_FIELDS, MAX_BUILDS } from "./cosmetics.ts";
 import type { AbilityName, BackupExport, ChatEvent, SendResult } from "./model.ts";
-import type { HelixUser } from "./auth.ts";
 import type { ChannelRecord, ChannelRow } from "./channels.ts";
 import type { SentryBadge, SentryFeatures, SentryLevel } from "./sentry-rules.ts";
 
@@ -447,6 +446,14 @@ export function parseTwitchValidation(v: unknown): Parsed<TwitchValidation> {
   if (scopes === null) return ok({ client_id, user_id, scopes: null });
   return isStrings(scopes) ? ok({ client_id, user_id, scopes }) : bad(TWITCH);
 }
+/** A Helix /users row (the fields read at sign-in and in reviewReasons), as parseHelixUsers answers it. */
+export type HelixUser = {
+  id: string;
+  login: string;
+  display_name: string;
+  created_at?: string | undefined;
+  broadcaster_type?: string | undefined;
+};
 export function parseHelixUsers(v: unknown): Parsed<HelixUser[]> {
   if (!isObject(v) || !Array.isArray(v.data)) return bad(TWITCH);
   const users: HelixUser[] = [];
