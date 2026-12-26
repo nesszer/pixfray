@@ -12,7 +12,7 @@ import { asEnv, asExecutionContext, must } from "./fakes.ts";
 import type { FakeState, Loose } from "./fakes.ts";
 import { INTERNAL, OWNER, SECRETS, memoryAuth, namespace, realRooms, signedIn, req, call } from "./worker-fakes.ts";
 import { digest } from "../server/auth.ts";
-import { BACKUP_RETRY, BackupWorkflow } from "../server/backup-workflow.ts";
+import { BACKUP_RETRY, BackupWorkflow, startBackupFlow } from "../server/backup-workflow.ts";
 import type { BackupParams } from "../server/backup-workflow.ts";
 import type { WorkflowEvent, WorkflowStep, WorkflowStepConfig } from "cloudflare:workers";
 
@@ -1303,8 +1303,8 @@ test("an upstream network failure returns 503 and is logged, never thrown", asyn
 });
 
 // ---------- backups as a Workflow (server/backup-workflow.ts) ----------
-/** A WorkflowStep stand-in: runs each callback, retrying it config.retries.limit more times, and records the tries. */
-function fakeStep() {
+/** A WorkflowStep stand-in: runs each callback, retrying it config.retries.limit more times, and records the tries. `fails`: that step throws on every try. */
+function fakeStep(fails?: { name: string; message: string }) {
   const tries: string[] = [];
   const step = {
     async do(name: string, ...rest: unknown[]) {
@@ -1315,6 +1315,7 @@ function fakeStep() {
       for (let left = config.retries?.limit ?? 0; ; left--) {
         tries.push(name);
         try {
+          if (fails?.name === name) throw new Error(fails.message);
           return await callback();
         } catch (e) {
           if (left <= 0) throw e;
@@ -1351,8 +1352,8 @@ test("the backup Workflow backs up each channel in its own retried step, then pr
     "backup nesszerra",
     ...Array(1 + BACKUP_RETRY.retries!.limit).fill("backup miolafff"), // !: BACKUP_RETRY sets retries
     "backup paused_one",
-    "prune",
     "report",
+    "prune",
   ]);
   assert.equal((await get(f, "backups?channel=paused_one", owner)).body.backups.length, 1);
   const logs = await get(f, "logs?source=worker", owner);
@@ -1376,6 +1377,9 @@ test("the cron starts one Workflow instance per day when BACKUP_FLOW is bound, a
       if (fail) throw new Error(fail);
       created.push(options);
     },
+    async get() {
+      return { status: async () => ({ status: "running" }) };
+    },
   };
   const f = environment({ BACKUPS: fakeD1(), BACKUP_FLOW: flow }),
     owner = await f.owner(),
@@ -1391,4 +1395,126 @@ test("the cron starts one Workflow instance per day when BACKUP_FLOW is bound, a
   await cron(f, at);
   assert.deepEqual(f.reads.slice(0, 2), ["nesszerra", "miolafff"], "falls back to channel by channel");
   assert.equal((await get(f, "backups?channel=nesszerra", owner)).body.backups.length, 1);
+});
+
+/** A BACKUP_FLOW stand-in: create() throws createError when set; get() resolves to what `instance` returns. */
+function flowStub(createError: string, instance: () => Promise<unknown>) {
+  return {
+    async create() {
+      if (createError) throw new Error(createError);
+    },
+    get: instance,
+    // Test double: startBackupFlow only calls create and get on the binding.
+  } as unknown as Workflow<BackupParams>;
+}
+/** An instance whose status() answers `status`. */
+const instanceWith = (status: string) => async () => ({ status: async () => ({ status }) });
+const EXISTS_ERROR = "instance.not_unique: Workflow instance already exists";
+
+test("a backup run whose list step fails logs the error, then fails the instance", async () => {
+  const f = environment({ BACKUPS: fakeD1() }),
+    owner = await f.owner(),
+    { step } = fakeStep({ name: "list channels", message: "list down" });
+  await assert.rejects(
+    new BackupWorkflow(asExecutionContext({}), f.env).run(flowEvent(Date.UTC(2026, 9, 9, 9)), step),
+    /list down/,
+  );
+  const logs = await get(f, "logs?source=worker", owner);
+  assert.deepEqual(
+    logs.body.map((l: { message: string }) => l.message),
+    ["list down"],
+  );
+});
+
+test("a failed prune still logs the rooms that failed before it, then fails the instance", async () => {
+  const f = environment({ BACKUPS: fakeD1() }),
+    owner = await f.owner(),
+    at = Date.UTC(2026, 9, 9, 9);
+  f.down.add("miolafff");
+  const { step, tries } = fakeStep({ name: "prune", message: "prune down" });
+  await assert.rejects(new BackupWorkflow(asExecutionContext({}), f.env).run(flowEvent(at), step), /prune down/);
+  assert.ok(tries.indexOf("report") < tries.indexOf("prune"), "the report comes before the prune that can fail");
+  const logs = await get(f, "logs?source=worker", owner);
+  assert.deepEqual(
+    logs.body.map((l: { message: string }) => l.message).sort(),
+    ["Daily backup failed for 1 channel(s)", "prune down"].sort(),
+  );
+});
+
+test("a log step that fails keeps the first error, and a report that fails still prunes", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const at = Date.UTC(2026, 9, 9, 9);
+  // as: only do() is called; a step named in `down` fails for good
+  const failing = (down: Record<string, string>, ran: string[] = []) =>
+    ({
+      do: async (name: string, ...rest: unknown[]) => {
+        ran.push(name);
+        if (down[name]) throw new Error(down[name]);
+        return (rest.at(-1) as () => Promise<unknown>)(); // as: the callback is always the last argument
+      },
+    }) as unknown as WorkflowStep; // as: only do() is called
+  const f = environment({ BACKUPS: fakeD1() });
+  const flow = new BackupWorkflow(asExecutionContext({}), f.env);
+  await assert.rejects(
+    flow.run(flowEvent(at), failing({ "list channels": "list down", "log list channels": "log down" })),
+    /list down/,
+  );
+  f.down.add("miolafff");
+  const ran: string[] = [];
+  await flow.run(flowEvent(at), failing({ report: "report down" }, ran));
+  assert.equal(ran.at(-1), "prune");
+});
+
+test("a same-day start that finds the instance errored or terminated returns false, so the cron backs up itself", async () => {
+  const at = Date.UTC(2026, 9, 9, 9);
+  for (const status of ["errored", "terminated"])
+    assert.equal(await startBackupFlow(flowStub(EXISTS_ERROR, instanceWith(status)), at), false, status);
+});
+
+test("a same-day start that finds the instance running, queued or complete does nothing", async () => {
+  const at = Date.UTC(2026, 9, 9, 9);
+  for (const status of ["running", "queued", "complete"])
+    assert.equal(await startBackupFlow(flowStub(EXISTS_ERROR, instanceWith(status)), at), true, status);
+});
+
+test("a same-day start whose instance status can't be read does not run the backups a second time", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const at = Date.UTC(2026, 9, 9, 9);
+  assert.equal(
+    await startBackupFlow(
+      flowStub(EXISTS_ERROR, async () => {
+        throw new Error("get down");
+      }),
+      at,
+    ),
+    true,
+    "get throws",
+  );
+  assert.equal(
+    await startBackupFlow(
+      flowStub(EXISTS_ERROR, async () => ({
+        status: async () => {
+          throw new Error("status down");
+        },
+      })),
+      at,
+    ),
+    true,
+    "status throws",
+  );
+});
+
+test("a normal day starts the instance once, and a Workflow that can't start still falls back", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const at = Date.UTC(2026, 9, 9, 9),
+    created: unknown[] = [],
+    flow = {
+      async create(options: unknown) {
+        created.push(options);
+      },
+      // Test double: startBackupFlow only calls create on the binding here.
+    } as unknown as Workflow<BackupParams>;
+  assert.equal(await startBackupFlow(flow, at), true);
+  assert.deepEqual(created, [{ id: "backup-2026-10-09", params: { at } }]);
+  assert.equal(await startBackupFlow(flowStub("workflow unreachable", instanceWith("errored")), at), false);
 });
