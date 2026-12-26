@@ -18,7 +18,6 @@ type LogEvent = {
   $metadata?: { id?: string; message?: string; level?: string };
 };
 type Leaf = { key: string; operation: string; type: string; value?: string };
-// a group is true when any (or) or every (and) of its filters is true
 // a group is true when any (or) or every (and) of its filters is true; a nested group needs kind: "group" (else 400)
 type Filter = Leaf | { kind: "group"; filterCombination: "or"; filters: Filter[] };
 

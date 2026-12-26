@@ -234,7 +234,7 @@ after(() => {
   for (const dir of sandboxes) rmSync(dir, { recursive: true, force: true });
 });
 
-describe("logs.ts", () => {
+describe("logs.ts", { concurrency: 4 }, () => {
   test("reads up to 2000 lines in one cf call, oldest first", async () => {
     const r = await logs(["--limit", "2000"], { FAKE_EVENTS: lines(2100) });
     assert.equal(r.code, 0, r.out.slice(-500));
@@ -272,7 +272,7 @@ describe("logs.ts", () => {
     });
 });
 
-describe("rollout status and check", () => {
+describe("rollout status and check", { concurrency: 4 }, () => {
   test("status reads the versions at the same time, after the deployments list", async () => {
     const r = await rollout(["status"], { FAKE_VERSION_DELAY_MS: "1500", FAKE_LIST_DELAY_MS: "300" });
     assert.equal(r.code, 0, r.out);
@@ -313,7 +313,7 @@ describe("rollout status and check", () => {
     });
 });
 
-describe("rollout check --soak", () => {
+describe("rollout check --soak", { concurrency: 4 }, () => {
   for (const cmd of [["status"], ["start"], ["step", "--percent", "10"], ["promote"], ["rollback"]])
     test("is refused by " + cmd[0], async () => {
       const r = await rollout([...cmd, "--soak", "5"]);
