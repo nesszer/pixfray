@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import site from "../site.config.js";
+import { takeBotLine } from "./bot-lines.ts";
 import { channelState, isBroadcaster } from "./channels.ts";
 import { authOrigin, safeNext } from "./hosts.ts";
 import { fromBase64, toBase64 } from "./http.ts";
@@ -87,6 +88,8 @@ export interface AuthApi {
   addStep(step: SiteStep): Promise<boolean>;
   /** The sign-up steps of the last 30 days. */
   sumSteps(): StepTotals;
+  /** One line for the bot account's Twitch budget (bot-lines.ts); {ok:false} when the window has no room for it. */
+  botLine(line: { channel: string; system: boolean }): Promise<{ ok: boolean }>;
 }
 /** The AuthStore stub as the Worker calls it: every method answers a promise. */
 export type AuthRpc = {
@@ -179,6 +182,10 @@ export class AuthStore extends DurableObject<Env, unknown> implements AuthApi {
   }
   sumSteps(): StepTotals {
     return sumSteps(this.ctx.storage.sql);
+  }
+  // One line for the bot account's Twitch budget, across every channel (bot-lines.ts).
+  async botLine(line: { channel: string; system: boolean }): Promise<{ ok: boolean }> {
+    return takeBotLine(this.ctx.storage.sql, line, Date.now());
   }
   // The HTTP form of the methods above (not the sign-up steps or readSignedIn), for the deploy window and the tests that drive it; the Worker uses RPC.
   async fetch(request: Request): Promise<Response> {

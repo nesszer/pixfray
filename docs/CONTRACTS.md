@@ -378,7 +378,7 @@ Cloudflare. Each chat message costs 1 Worker request and 1 Durable Object reques
 
 Subscription (created by `connectChat` with an app access token from `client_credentials`, cached
 sealed in AuthStore as `app-token:twitch`, and per isolate in memory until a minute before it expires, so a bot reply
-doesn't read AuthStore; a Helix 401 drops the memory copy and fetches a new token once):
+doesn't read AuthStore for the token; a Helix 401 drops the memory copy and fetches a new token once):
 ```
 {type:"channel.chat.message", version:"1",
  condition:{broadcaster_user_id:<nesszerra id>, user_id:<nesszerra id>},
@@ -495,6 +495,13 @@ Bot replies and status (room table `bot_status`, one row):
 - Replies the room holds back are logged as `warn` "bot reply held back: <reason>", at most once a
   minute per reason: `reply_limit` (command replies stop at 14 in 30 s; the last 4 of the cap of 18 are kept for the bot's own result and expired-challenge lines), `unknown_subscription` (a message
   from an old chat subscription). A custom command on its cooldown is counted but not logged.
+- `bot_busy`: before each Twitch post, the Worker takes one slot from the bot account's line budget, shared by
+  every channel (20 lines per 30 s to the account, per Twitch's documented limit). The budget is one named AuthStore
+  object, `bot-lines` (`botLine` RPC, `botLineFits` in server/bot-lines.ts): 18 lines per 30 s in all. Once 12 are in
+  the window, a channel may hold at most 3 of them, and the total stops at 16. System lines (room results, reminders,
+  loot) may use the 18. A refused line is not sent; its drop reads `bot_busy` in words (`botDropText`). If the gate
+  can't be reached, the line is sent and a warning is logged. Quiet use writes no rows; a window of 6+ lines is saved
+  as one `entries` row, overwritten each time.
 - A challenge that runs out unanswered gets one line from the bot: "Challenge expired: @b didn't
   answer a within 60 s. a, try again with !fight @b". The room alarm posts it through Helix
   (counted as a sent or dropped reply); if a chat command notices the expiry first, the line goes

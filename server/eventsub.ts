@@ -1,6 +1,6 @@
 // Twitch EventSub over webhooks: the only chat source. Twitch POSTs channel.chat.message to /api/eventsub,
 // so no local process is needed and everything runs on Cloudflare (1 Worker request + 1 DO request per message).
-import { hex, record, seal, unseal, randomToken } from "./auth.ts";
+import { authStub, hex, record, seal, unseal, randomToken } from "./auth.ts";
 import site from "../site.config.js";
 import type { Sealed } from "./auth.ts";
 import type { Env } from "./env.ts";
@@ -115,6 +115,8 @@ export type ChatLine = {
   senderId: string;
   message: string;
   replyTo?: string;
+  // A line the room itself posts (results, expired challenges, reminders, loot), as opposed to a viewer's command reply.
+  system?: boolean;
   sleep?: (ms: number) => Promise<unknown>;
 };
 export const EVENTSUB_PATH = "/api/eventsub";
@@ -631,6 +633,7 @@ const DROP_TEXT = new Map(
     msg_banned: "the bot is banned in this channel",
     msg_timedout: "the bot is timed out",
     msg_ratelimit: "Twitch rate limit",
+    bot_busy: "the bot account's shared Twitch line budget is full for now",
     msg_followersonly: "followers-only chat",
     msg_subsonly: "subscriber-only chat",
     msg_slowmode: "slow mode",
@@ -652,13 +655,32 @@ export function botDropText(reason: string | null | undefined): string {
 }
 // A bot that isn't a channel mod may send about one line per second there. So a 429 is retried twice after a short wait.
 // Ratelimit-Reset is about the app's whole budget, so it counts only when Ratelimit-Remaining is 0: a reset over 2 s away drops the line.
+// Twitch's 20 lines per 30 s limit is the bot account's, across every channel it is in: one shared gate (bot-lines.ts)
+// decides each post. A gate that can't be reached lets the line go, as before the gate existed.
+async function takeBotLine(env: Env, broadcasterId: string, system: boolean): Promise<boolean> {
+  try {
+    return (await authStub(env, "bot-lines").botLine({ channel: broadcasterId, system })).ok;
+  } catch (error) {
+    console.warn("bot line gate unreachable, sending anyway", error);
+    return true;
+  }
+}
 export async function sendChatMessage(
   env: Env,
-  { broadcasterId, senderId, message, replyTo = "", sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }: ChatLine,
+  {
+    broadcasterId,
+    senderId,
+    message,
+    replyTo = "",
+    system = false,
+    sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
+  }: ChatLine,
 ): Promise<SendResult> {
   const text = botMessage(message);
   if (!text || !broadcasterId || !senderId) return { sent: false, reason: "empty" };
   const post = async (message: string): Promise<SendResult> => {
+    // One slot per post, so a duplicate re-post takes its own and a 429 retry of the same post takes none.
+    if (!(await takeBotLine(env, broadcasterId, system))) return { sent: false, reason: "bot_busy" };
     const body = {
       broadcaster_id: broadcasterId,
       sender_id: senderId,
