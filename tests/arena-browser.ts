@@ -859,12 +859,15 @@ try {
           return Array.from({ length: frames }, () => {
             const from = at().x;
             window.__tick(32);
+            // the part of the stage the walker is drawn in: scanning all of it after every frame took half the test's time
             const p = at(),
-              d = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data; // a 2d canvas
+              wide = 320,
+              d = c.getContext("2d")!.getImageData(Math.round(p.x) - wide / 2, 0, wide, c.height).data, // a 2d canvas
+              end = d.length;
             let still = 0,
               walk = 0,
               feet = 0;
-            for (let i = 0; i < d.length; i += 4) {
+            for (let i = 0; i < end; i += 4) {
               if (d[i + 3]! < 100) continue; // a knocked-out fighter is drawn at 55% alpha, which shifts its colours a little
               // !: i steps by whole pixels inside d
               const magenta = d[i]! > 230 && d[i + 1]! < 25 && d[i + 2]! > 230,
@@ -872,7 +875,7 @@ try {
                 green = d[i]! < 25 && d[i + 1]! > 230 && d[i + 2]! < 25;
               if (magenta) still++;
               if (green) walk++;
-              if (magenta || green) feet = Math.floor(i / 4 / c.width);
+              if (magenta || green) feet = Math.floor(i / 4 / wide);
             }
             return {
               still,
@@ -969,16 +972,10 @@ try {
         return Array.from({ length: frames }, () => {
           const from = xs();
           window.__tick(32);
-          const seen = { moved: xs().every((x, i) => x !== from[i]), lost: false, wide: false, walk: false };
-          const d = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data; // a 2d canvas
-          for (let i = 0; i < d.length; i += 4) {
-            if (d[i + 3]! < 255) continue; // !: i steps by whole pixels inside d
-            const colour = `${d[i]},${d[i + 1]},${d[i + 2]}`;
-            if (colour === "0,255,255") seen.lost = true;
-            if (colour === "255,255,0") seen.wide = true;
-            if (colour === "0,0,255") seen.walk = true;
-          }
-          return seen;
+          const moved = xs().every((x, i) => x !== from[i]);
+          // one number per pixel: alpha, blue, green, red
+          const d = new Uint32Array(c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data.buffer); // a 2d canvas
+          return { moved, lost: d.includes(0xffffff00), wide: d.includes(0xff00ffff), walk: d.includes(0xffff0000) };
         });
       }, frames);
     for (let i = 0; i < 100 && !(served.has("lost-walk") && served.has("wide-walk")); i++) {

@@ -12,7 +12,7 @@ import { POSE_MODEL_URL } from "../src/pose-files.ts";
 import { ACCEPT_MS, DUEL_TIMEOUT_MS } from "../src/admin/chat-lines.ts";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
-import { REPORT, isSelected, missedLines, readSelection } from "../scripts/lib/ui-box.ts";
+import { FAST, JOBS_PER_BOX, REPORT, missedLines, picks, readSelection, timeLine } from "../scripts/lib/ui-box.ts";
 const base = process.env.MINI_BASE_URL || "http://127.0.0.1:5173";
 const shots = fileURLToPath(new URL("../screenshots", import.meta.url));
 fs.mkdirSync(shots, { recursive: true });
@@ -34,7 +34,7 @@ const BOX_FLAGS = [
 ];
 // One Chrome per test that can run at once where the CPU does the drawing: tabs of one Chrome share its graphics process,
 // so a page beside another 3D tab waits its turn for every question it asks (1.5 s became 10 to 20 s, measured on the box).
-const jobs = Math.max(1, Number(process.env.UI_JOBS) || 2);
+const jobs = Math.max(1, Number(process.env.UI_JOBS) || JOBS_PER_BOX);
 const browsers = await Promise.all(
   Array.from({ length: softGpu ? jobs : 1 }, () => launchLight(softGpu ? BOX_FLAGS : [])),
 );
@@ -451,27 +451,32 @@ async function newPage(browser: Browser, viewport: { width: number; height: numb
   return { context, page };
 }
 // Each test below opens its own context, and none shares state with another (signed-out pages only read the server,
-// the rest stub /api), so up to UI_JOBS tests (default 2) run side by side. withPage waits for a free slot and starts the
-// test without waiting for it; allPages() waits for every test, and the first failure stops the run.
-const running = new Set<Promise<void>>();
-let failure: { error: unknown } | null = null;
-// The source line of every withPage call in call order, and the indexes of the tests that ran to their end.
-const all: number[] = [];
+// the rest stub /api), so up to UI_JOBS tests (default 2) run side by side. withPage only notes a test; allPages() runs
+// the picked ones, slowest first, so no slow test starts late. The first failure stops the run.
+type Test = {
+  line: number; // of its withPage call
+  seconds: number;
+  size: { width: number; height: number };
+  fn: (page: Page, context: BrowserContext) => Promise<void>;
+};
+// Every withPage call in call order, and the indexes of the tests that ran to their end.
+const tests: Test[] = [];
 const ran: number[] = [];
-async function withPage(
-  size: { width: number; height: number },
-  fn: (page: Page, context: BrowserContext) => Promise<void>,
-) {
-  // the caller's line, read before any await: line 1 of the stack is the message, line 2 withPage, line 3 the caller
+let failure: { error: unknown } | null = null;
+type TestSize = Test["size"] & { seconds?: number };
+// Marks a test that takes 6 s or more on a cloud box in Blood Browser, with its seconds: they share the tests out over the
+// boxes evenly. bun run test:ui:box says when a number no longer fits.
+const slow = (seconds: number, size: TestSize): TestSize => ({ ...size, seconds });
+async function withPage({ seconds = FAST, ...size }: TestSize, fn: Test["fn"]) {
+  // the caller's line: line 1 of the stack is the message, line 2 withPage, line 3 the caller
   const line = Number(/ui\.ts:(\d+):\d+/.exec(new Error().stack?.split("\n")[2] ?? "")?.[1]);
   assert.ok(Number.isInteger(line), "withPage could not read its caller's line");
-  const index = all.push(line) - 1;
-  if (!isSelected(selection, index, line)) return;
-  while (running.size >= jobs && !failure) await Promise.race(running);
-  if (failure) throw failure.error;
-  const test = (async () => {
-    const started = Date.now();
-    const browser = idle.pop() ?? browsers[0]!; // launched above: at least one
+  tests.push({ line, seconds, size, fn });
+}
+async function runTest(index: number, { line, seconds, size, fn }: Test) {
+  const started = Date.now();
+  const browser = idle.pop() ?? browsers[0]!; // launched above: at least one
+  try {
     const { context, page } = await newPage(browser, size, line);
     try {
       await fn(page, context);
@@ -480,19 +485,22 @@ async function withPage(
       if (softGpu) idle.push(browser);
     }
     ran.push(index);
-    if (selection.kind !== "all")
-      console.log(`ui test at line ${line}: ${((Date.now() - started) / 1000).toFixed(1)} s`);
-  })()
-    .catch((error: unknown) => {
-      if (failure) return;
-      failure = { error };
-      console.error(`Rerun only this test: bun run test:ui:box ${line}`);
-      console.error(`  on this machine, with a dev server running: node tests/ui.ts ${line}`);
-    })
-    .finally(() => running.delete(test));
-  running.add(test);
+    if (selection.kind !== "all") console.log(timeLine(line, (Date.now() - started) / 1000, seconds));
+  } catch (error) {
+    if (failure) return;
+    failure = { error };
+    console.error(`Rerun only this test: bun run test:ui:box ${line}`);
+    console.error(`  on this machine, with a dev server running: node tests/ui.ts ${line}`);
+  }
 }
 async function allPages() {
+  const running = new Set<Promise<void>>();
+  for (const index of picks(selection, tests)) {
+    while (running.size >= jobs && !failure) await Promise.race(running);
+    if (failure) break;
+    const test: Promise<void> = runTest(index, tests[index]!).finally(() => running.delete(test)); // !: picks gives indexes of tests
+    running.add(test);
+  }
   while (running.size && !failure) await Promise.race(running);
   if (failure) throw failure.error;
 }
@@ -691,7 +699,7 @@ async function stubAdmin(page: Page, o: AdminStub = {}) {
 try {
   // 1. Signed out, real server (no Twitch credentials locally).
   for (const s of sizes)
-    await withPage(s, async (page) => {
+    await withPage(slow(7, s), async (page) => {
       await page.goto(base + "/?channel=nesszerra");
       await page.waitForSelector("#characters input[name=character]");
       const count = await page.locator("#characters input[name=character]").count();
@@ -843,7 +851,7 @@ try {
   // 1e. The picker starts with 12 tiles, so a signed-out visit fetches only their sheets, not all 194 (the voxel
   // tiles draw after a 1.2 s idle, so the wait lets any hidden tile's fetch land before the count).
   for (const s of sizes)
-    await withPage(s, async (page) => {
+    await withPage(slow(9, s), async (page) => {
       const sheets: string[] = [];
       const idles: string[] = [];
       page.on("request", (r) => {
@@ -914,7 +922,7 @@ try {
         });
     });
   for (const s of sizes)
-    await withPage(s, async (page) => {
+    await withPage(slow(8, s), async (page) => {
       await page.goto(base + "/?channel=nesszerra");
       await page.waitForSelector("#characters input[name=character]");
       await page.click("#more-chars");
@@ -1015,7 +1023,7 @@ try {
     assert.equal(await readout(page), pickedName, "a late picture put the stage on the hovered character");
   });
   // With the picture folder blocked, a hovered tile falls back to its live sprite: it requests one sheet and walks.
-  await withPage(sizes[0], async (page) => {
+  await withPage(slow(8, sizes[0]), async (page) => {
     await page.route(/\/assets\/thumb\//, (r) => r.abort());
     const sheets: string[] = [];
     page.on("request", (r) => {
@@ -1092,7 +1100,7 @@ try {
 
   // 3. Signed-in viewer (stubbed session/profile/leaderboard; catalog and state are real).
   for (const s of sizes)
-    await withPage(s, async (page) => {
+    await withPage(slow(12, s), async (page) => {
       let posted = null,
         bought = null,
         repriced = false;
@@ -1324,7 +1332,7 @@ try {
   // 3c. Your own sprite: a picture becomes a pixel sprite, the AI redraw replaces it, and it goes to the mods.
   //     Only the viewer's own approved sprite is in their character list.
   for (const s of sizes)
-    await withPage(s, async (page) => {
+    await withPage(slow(8, s), async (page) => {
       const ball = (w: number, h: number) =>
         makePng(w, h, {
           pixel: (x, y) =>
@@ -1485,7 +1493,7 @@ try {
   });
 
   // 3f. A tap failure while a new picture is still being read never turns Send back on for the old picture.
-  await withPage(sizes[0], async (page) => {
+  await withPage(slow(11, sizes[0]), async (page) => {
     // a frame takes up to 2 s on a box (measured), so a quicker answer hides the state this test waits for
     await fakeTapWorker(page, softGpu ? 4800 : 800);
     const sent = await stubSpriteMaker(page);
@@ -1518,7 +1526,7 @@ try {
   });
 
   // 3g. A new picture during a walk build drops the old walk, so the body matches the preview.
-  await withPage(sizes[0], async (page) => {
+  await withPage(slow(10, sizes[0]), async (page) => {
     await fakeTapWorker(page);
     // a frame takes up to 2 s on a box (measured), so a quicker answer hides the state this test waits for
     await fakePoseWorker(page, softGpu ? 2400 : 400);
@@ -1625,7 +1633,7 @@ try {
   });
 
   // 3k. A real tap with the box unticked finishes without loading the pose tool.
-  await withPage(sizes[0], async (page) => {
+  await withPage(slow(9, sizes[0]), async (page) => {
     const seen: string[] = [];
     page.context().on("request", (r) => void seen.push(r.url()));
     await page.context().route(MODEL_URL, (r) =>
@@ -2373,7 +2381,7 @@ try {
     });
   // 7. Setup checklist on a bot site: live states from /api/admin, the Live tab points at the first unfinished step.
   for (const s of sizes)
-    await withPage(s, async (page) => {
+    await withPage(slow(20, s), async (page) => {
       let overlays = 0,
         botStatus: object | null = null,
         botEnabled = true,
@@ -2856,7 +2864,7 @@ try {
       assert.ok(Math.max(...lefts) - Math.min(...lefts) < 1, s.name + ": step titles differ by " + lefts.join(", "));
     });
   // 7g. Typed values survive the 10 second refresh (3 s while the overlay step waits): the focused field keeps its text and focus.
-  await withPage(sizes[0], async (page) => {
+  await withPage(slow(11, sizes[0]), async (page) => {
     await stubAdmin(page, {
       channel: "miolafff",
       who: owner,
@@ -3016,7 +3024,7 @@ try {
   }
   // 8. /start: open sign-up, and each reason Twitch sign-in can send someone back, at 1280/390.
   for (const s of sizes)
-    await withPage(s, async (page) => {
+    await withPage(slow(7, s), async (page) => {
       await page.goto(base + "/start/");
       await attrIs(page, "#signup-actions a.btn-primary", "href", "/auth/login?signup=1");
       await attrIs(
@@ -3273,7 +3281,7 @@ try {
   // The home page (/intro/ moves there): the headline, the links and the chat are there before the 3D arena is, Send
   // plays the example duel to kai's win, and nothing overflows. A first visit offers the picker.
   for (const size of sizes)
-    await withPage(size, async (page) => {
+    await withPage(slow(13, size), async (page) => {
       await page.route("**/api/leaderboard/**", (r) => json(r, board));
       await page.goto(base + "/intro/");
       assert.equal(new URL(page.url()).pathname, "/", "the old /intro/ address moves to the home page");
@@ -3357,7 +3365,7 @@ try {
     });
   // 3d. Picks by tile, arrow, grid and typed name: each pick shows its fighter, and Send or Enter saves that
   //     fighter with exactly one POST whose body names it, with the same fields every time.
-  await withPage(sizes[0], async (page) => {
+  await withPage(slow(6, sizes[0]), async (page) => {
     const posted: Loose[] = []; // Loose: each save body the page sent, by field
     page.on("request", (r) => {
       if (r.method() === "POST" && r.url().endsWith("/api/profile/nesszerra")) posted.push(r.postDataJSON());
@@ -3667,11 +3675,11 @@ try {
     await page.click("#practice-back");
     assert.deepEqual(leaks, [], "no request leaves for our API or Twitch during practice");
   };
-  await withPage(sizes[0], async (page, context) => {
+  await withPage(slow(29, sizes[0]), async (page, context) => {
     await practiceGuard(context);
     await practiceRun(page, practiceLeaks(page));
   });
-  await withPage(sizes[0], async (page, context) => {
+  await withPage(slow(29, sizes[0]), async (page, context) => {
     await practiceGuard(context);
     await stubViewer(page, myFighter({ registered: false }));
     await practiceRun(page, practiceLeaks(page));
@@ -3700,7 +3708,7 @@ try {
     assert.deepEqual(errors, [], "a save that ends during practice throws nothing");
   });
   // Practice opened before the 3D code has loaded: the viewer's fighter is drawn when it arrives, without leaving.
-  await withPage(sizes[0], async (page, context) => {
+  await withPage(slow(8, sizes[0]), async (page, context) => {
     await practiceGuard(context);
     let load = () => {};
     const held = new Promise<void>((resolve) => (load = resolve));
@@ -3791,7 +3799,7 @@ try {
     assert.ok(stage.y >= 0 && stage.y + stage.height <= vh + 1, when + ": " + JSON.stringify(stage));
   };
   for (const s of [{ name: "1280x800", width: 1280, height: 800 }, sizes[1]])
-    await withPage(s, async (page, context) => {
+    await withPage(slow(10, s), async (page, context) => {
       await practiceGuard(context);
       const leaks = practiceLeaks(page);
       await visit(page, fighterPage, "#try-duel");
@@ -3803,7 +3811,7 @@ try {
     });
   // Send, Copy and Fight again: each label sits in the middle of its button, within 2 px each way, at both widths.
   for (const s of sizes)
-    await withPage(s, async (page, context) => {
+    await withPage(slow(10, s), async (page, context) => {
       await practiceGuard(context);
       const leaks = practiceLeaks(page);
       await visit(page, fighterPage, "#try-duel");
@@ -3833,7 +3841,7 @@ try {
       await offCentre("#practice-again");
     });
   // Phones: after a win the log ends on the newest line, and that line is visible above the buttons.
-  await withPage(sizes[1], async (page, context) => {
+  await withPage(slow(9, sizes[1]), async (page, context) => {
     await practiceGuard(context);
     const leaks = practiceLeaks(page);
     await visit(page, fighterPage, "#try-duel");
@@ -3907,7 +3915,7 @@ try {
     });
   // 1a: at each size, the two fighters' boxes never overlap, each is at least half as wide as tall, and both stay on the canvas, before Send and at every tenth of a second of the duel
   for (const size of [sizes[0], sizes[1], { name: "390x664", width: 390, height: 664 }]) {
-    await withPage(size, async (page) => {
+    await withPage(slow(13, size), async (page) => {
       const leaks = practiceLeaks(page);
       await visit(page, fighterPage, "#try-duel");
       await practiceEnter(page, leaks);
@@ -4040,7 +4048,7 @@ try {
   });
 
   // Disposal: a rival still walking off when a look is swapped in neither leaks nor flashes. 20 cycles return the GPU counts to the start.
-  await withPage(sizes[0], async (page) => {
+  await withPage(slow(48, sizes[0]), async (page) => {
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(String(e)));
     await page.goto(base + fighterPage);
@@ -4127,7 +4135,6 @@ try {
       assert.equal(c.mid.rivalsLeaving, 1, "cycle " + c.i + " swapped the look with a rival walking off");
     }
   });
-  await allPages();
   // With reduced motion the duel's result shows at once.
   await withPage(sizes[0], async (page) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
@@ -4311,7 +4318,7 @@ try {
 
   // B3: two duels in a row play Bean against Mochi in the picture, Bean wins both, and nothing leaves the page.
   // Look 3: the bot's result line takes the bot colour.
-  await withPage({ width: 1280, height: 800 }, async (page, context) => {
+  await withPage(slow(16, { width: 1280, height: 800 }), async (page, context) => {
     const { externals } = await openSetup(page, context, newState());
     await textHas(
       page,
@@ -4343,7 +4350,7 @@ try {
 
   // B4: only the demo picture plays a test duel. The live overlay ignores {demoDuel:true} from its parent, from a
   // sibling window, and from another origin (this server under its other local name).
-  await withPage({ width: 1280, height: 800 }, async (page, context) => {
+  await withPage(slow(21, { width: 1280, height: 800 }), async (page, context) => {
     await context.route(/twitch\.tv|ttvnw|jtvnw/, (r) => r.abort());
     const overlayUrl = base + "/overlay.html?channel=nesszerra&arena=1&size=64&cap=6";
     const listen = () => {
@@ -4584,7 +4591,7 @@ try {
     );
   });
   // (c) a size change mid-duel ends that duel with one line; input stays usable and the next duel finishes in the reloaded picture.
-  await withPage({ width: 1280, height: 800 }, async (page, context) => {
+  await withPage(slow(9, { width: 1280, height: 800 }), async (page, context) => {
     const { externals } = await openSetup(page, context, newState());
     await page.click("#test-send");
     await page.waitForFunction(
@@ -4692,6 +4699,7 @@ try {
       "PASS: viewer + admin UI at 1280/390, signed-out (real server), signed-in viewer save, mod gate, admin actions, config save/409/revert; no page errors.",
     );
   else {
+    const all = tests.map((t) => t.line);
     if (ran.length === 0) throw new Error("ui: no test ran");
     if (selection.kind === "lines") {
       const missed = missedLines(selection.starts, { all, ran });

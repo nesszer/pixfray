@@ -7,6 +7,10 @@ import { DEV_VARS_LINE, type Row } from "./test-box.ts";
 
 // box run allows 8 boxes per folder. One stays free, so a check:box beside this run runs its other parts here.
 export const SHARDS = 7;
+// How many tests run side by side on one box.
+export const JOBS_PER_BOX = 2;
+// The seconds of a test that has no number of its own.
+export const FAST = 2;
 
 // The span of each withPage call, 1-based: the call's line, and the line that closes its block when that line starts
 // with ) or } after its indent. A call without such a line is one line long. (Same result as a real parser on four
@@ -72,17 +76,40 @@ export function readSelection(
   return { kind: "all" };
 }
 
-// 0-based shard of a test's index (its position in the withPage order). The shift per round spreads the slow 1280 and
-// fast 390 tests of each pair over the shards.
-export function shardOf(index: number, count: number): number {
-  return (index + Math.floor(index / count)) % count;
+type Timed = { line: number; seconds: number };
+const slowestFirst = (tests: Timed[]) =>
+  tests.map((_, index) => index).sort((a, b) => (tests[b]?.seconds ?? 0) - (tests[a]?.seconds ?? 0) || a - b);
+
+// The 0-based shard of each test: slowest first, each goes to the place that is free soonest. A box has JOBS_PER_BOX
+// places. Every box works this out alone and gets the same answer.
+export function shareOut(tests: Timed[], count: number): number[] {
+  const places = Array.from({ length: count * JOBS_PER_BOX }, () => 0);
+  const shards = tests.map(() => 0);
+  for (const index of slowestFirst(tests)) {
+    const place = places.indexOf(Math.min(...places));
+    places[place] = (places[place] ?? 0) + (tests[index]?.seconds ?? 0);
+    shards[index] = place % count;
+  }
+  return shards;
 }
 
-// index is the test's 0-based position in the withPage order; line is its withPage call line.
-export function isSelected(selection: Selection, index: number, line: number): boolean {
-  if (selection.kind === "all") return true;
-  if (selection.kind === "shard") return shardOf(index, selection.count) === selection.index - 1;
-  return selection.starts.includes(line);
+// The indexes of the tests a run picks, in the order it runs them. tests is every withPage call in call order.
+export function picks(selection: Selection, tests: Timed[]): number[] {
+  const order = slowestFirst(tests);
+  if (selection.kind === "all") return order;
+  if (selection.kind === "lines") return order.filter((i) => selection.starts.includes(tests[i]?.line ?? 0));
+  const shards = shareOut(tests, selection.count);
+  return order.filter((i) => shards[i] === selection.index - 1);
+}
+
+// What a box prints for each test it ran, and the tests whose number in tests/ui.ts is far off (over 10 s and by half).
+export const timeLine = (line: number, took: number, seconds: number) =>
+  `ui test at line ${line}: ${took.toFixed(1)} s, noted ${seconds} s`;
+export function wrongSeconds(output: string): string[] {
+  return [...output.matchAll(/^ui test at line (\d+): ([\d.]+) s, noted (\d+) s$/gm)]
+    .map((m) => ({ line: m[1], took: Number(m[2]), seconds: Number(m[3]) }))
+    .filter((t) => Math.abs(t.took - t.seconds) > Math.max(10, t.seconds / 2))
+    .map((t) => `ui: the test at line ${t.line} took ${Math.round(t.took)} s, its withPage call notes ${t.seconds}`);
 }
 
 // What a run prints last: every withPage line in order (all), and the indexes it ran (ran).
