@@ -138,25 +138,29 @@ export async function recordSentryChat(
   }
   if (!stream) return skip();
   const sql = room.ctx.storage.sql;
-  // Read before the upsert: the lines this chatter had counted before this one (the rules' linesEver).
-  const linesEver = Number(
-    sql.exec("SELECT messages FROM sentry_chatters WHERE user_id = ?", line.userId).toArray()[0]?.messages ?? 0,
-  );
-  sql.exec(
-    `INSERT INTO sentry_chatters (user_id, login, first_seen_at, last_seen_at, streams_seen, last_stream_id, messages)
+  // One upsert, read back with RETURNING. messages is this line's count, so the lines this chatter had counted before
+  // this one (the rules' linesEver) is messages - 1. account_created_at is the cached account creation time (0 = unknown).
+  // An upsert with RETURNING always gives one row, so the `!` holds (as in server/room-bot.ts).
+  const counted = sql
+    .exec<{ messages: number; account_created_at: number }>(
+      `INSERT INTO sentry_chatters (user_id, login, first_seen_at, last_seen_at, streams_seen, last_stream_id, messages)
      VALUES (?, ?, ?, ?, 1, ?, 1)
      ON CONFLICT (user_id) DO UPDATE SET
        login = excluded.login,
        last_seen_at = excluded.last_seen_at,
        streams_seen = streams_seen + CASE WHEN last_stream_id = excluded.last_stream_id THEN 0 ELSE 1 END,
        last_stream_id = excluded.last_stream_id,
-       messages = messages + 1`,
-    line.userId,
-    line.login,
-    now,
-    now,
-    stream.id,
-  );
+       messages = messages + 1
+     RETURNING messages, account_created_at`,
+      line.userId,
+      line.login,
+      now,
+      now,
+      stream.id,
+    )
+    .toArray()[0]!; // RETURNING gives the upserted row
+  const linesEver = Number(counted.messages) - 1;
+  const created = Number(counted.account_created_at);
   if (seen.size > SEEN_MAX) {
     const oldest = seen.keys().next().value;
     if (oldest !== undefined) seen.delete(oldest);
@@ -165,7 +169,7 @@ export async function recordSentryChat(
   if (line.features) {
     // Rules run only for a counted line, and never change the count: a failure is logged and the line stays counted.
     try {
-      await checkRules(room, channel, line, line.features, linesEver, stream.id, now, settings.level);
+      await checkRules(room, channel, line, line.features, linesEver, created, stream.id, now, settings.level);
     } catch (e) {
       console.warn("sentry rules failed", (e as Error)?.message);
     }
@@ -194,12 +198,11 @@ async function accountAgeDays(
   line: SentryLine,
   features: SentryFeatures,
   linesEver: number,
+  storedCreated: number,
   now: number,
 ): Promise<number | null> {
   const sql = room.ctx.storage.sql;
-  let created = Number(
-    sql.exec("SELECT account_created_at AS c FROM sentry_chatters WHERE user_id = ?", line.userId).toArray()[0]?.c ?? 0,
-  );
+  let created = storedCreated;
   if (created === 0 && (features.link || linesEver === 0)) {
     const lookups = (room.sentryLookups ?? []).filter((t) => now - t < 60_000);
     room.sentryLookups = lookups;
@@ -224,6 +227,7 @@ async function checkRules(
   line: SentryLine,
   features: SentryFeatures,
   linesEver: number,
+  created: number,
   streamId: string,
   now: number,
   level: SentryLevel,
@@ -232,8 +236,12 @@ async function checkRules(
   if (features.badge === "mod" || features.badge === "vip") return;
   const sql = room.ctx.storage.sql;
   const repeats = repeatCount(room, line.userId, features.hash, now);
-  const warm = Number(sql.exec("SELECT COUNT(*) AS n FROM sentry_streams").toArray()[0]?.n ?? 0) >= WARM_STREAMS;
-  const age = await accountAgeDays(room, line, features, linesEver, now);
+  // capped, so a line costs the same however many streams are on record
+  const warm =
+    Number(
+      sql.exec("SELECT COUNT(*) AS n FROM (SELECT 1 FROM sentry_streams LIMIT ?)", WARM_STREAMS).toArray()[0]?.n ?? 0,
+    ) >= WARM_STREAMS;
+  const age = await accountAgeDays(room, line, features, linesEver, created, now);
   const input = { ...features, linesEver, accountAgeDays: age, warm, repeats };
   const rules = sentryRules(input, level, customLevels(room.env) ?? undefined);
   if (rules.length === 0) return;

@@ -87,12 +87,14 @@ export type RolloutOpts = {
   version: string;
   /** check: how many hours of logs to read */
   hours: number;
+  /** check: wait until the newest deployment has served this many seconds (and every live version reports its commit); null = no wait */
+  soak: number | null;
   deploy: DeployOpts;
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const ROLLOUT_USAGE =
-  "usage: node scripts/deploy.ts rollout start [--percent 10] | status | check [--hours 1] | step --percent N |" +
+  "usage: node scripts/deploy.ts rollout start [--percent 10] | status | check [--hours 1] [--soak <seconds>] | step --percent N |" +
   " promote | rollback [--version <uuid>] [--force]  (each also takes --mode test, --profile P; start, step, promote and" +
   " rollback take --dry-run and --message M; start takes --force)";
 
@@ -107,13 +109,16 @@ export function parseRolloutArgs(argv: string[], env: Record<string, string | un
   let percent = "",
     version = "",
     hours = "";
+  // null when --soak is not given; "" when it is given empty, which is refused below
+  let soakText: string | null = null;
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i] ?? "";
-    if (a === "--percent" || a === "--version" || a === "--hours") {
+    if (a === "--percent" || a === "--version" || a === "--hours" || a === "--soak") {
       const value = rest[++i];
       if (value === undefined || value.startsWith("--")) throw new Error(`${a} needs a value\n${ROLLOUT_USAGE}`);
       if (a === "--percent") percent = value;
       else if (a === "--version") version = value;
+      else if (a === "--soak") soakText = value;
       else hours = value;
     } else shared.push(a);
   }
@@ -121,7 +126,7 @@ export function parseRolloutArgs(argv: string[], env: Record<string, string | un
   const allowed: Record<RolloutAction, string[]> = {
     start: ["percent", "force", "dryRun", "message"],
     status: [],
-    check: ["hours"],
+    check: ["hours", "soak"],
     step: ["percent", "dryRun", "message"],
     promote: ["dryRun", "message"],
     rollback: ["version", "force", "dryRun", "message"],
@@ -130,6 +135,7 @@ export function parseRolloutArgs(argv: string[], env: Record<string, string | un
     percent: percent !== "",
     version: version !== "",
     hours: hours !== "",
+    soak: soakText !== null,
     force: deploy.force,
     dryRun: deploy.dryRun,
     message: deploy.message !== "",
@@ -143,7 +149,21 @@ export function parseRolloutArgs(argv: string[], env: Record<string, string | un
   if (version && !UUID.test(version)) throw new Error("--version must be a Worker version UUID");
   const h = hours ? Number(hours) : 1;
   if (!(h >= 0.1 && h <= 72)) throw new Error("--hours must be from 0.1 to 72 (Workers Logs keeps 3 days)");
-  return { action: act, percent: share, version, hours: h, deploy };
+  if (soakText !== null && !/^\d+$/.test(soakText))
+    throw new Error("--soak must be a whole number of seconds\n" + ROLLOUT_USAGE);
+  const soak = soakText === null ? null : Number(soakText);
+  if (soak !== null && soak > 3600) throw new Error("--soak must be from 0 to 3600 seconds\n" + ROLLOUT_USAGE);
+  return { action: act, percent: share, version, hours: h, deploy, soak };
+}
+
+/** Milliseconds a `--soak` wait still has to run: the soak minus how long the deployment has served by the server's
+ *  clock (the health reply's Date). A missing or unreadable createdOn or Date waits the whole soak. */
+export function soakLeft(soakSeconds: number, createdOn: string | undefined, serverDate: string | undefined): number {
+  const full = soakSeconds * 1000;
+  const from = Date.parse(createdOn ?? "");
+  const served = Date.parse(serverDate ?? "");
+  if (Number.isNaN(from) || Number.isNaN(served)) return full;
+  return Math.min(full, Math.max(0, full - (served - from)));
 }
 
 type Json = Record<string, unknown>;
@@ -601,6 +621,7 @@ export function nextCommands(
   if (state === "split")
     return [
       `check:    node scripts/deploy.ts rollout check${m}`,
+      `  soak:   node scripts/deploy.ts rollout check${m} --soak <seconds>   (waits until this split has served that long, then checks)`,
       `  or:     ${base}bun run test:prod -- --version-id ${next}   and   node scripts/logs.ts${m} --version ${next} --errors --hours 1`,
       `raise:    node scripts/deploy.ts rollout step${m} --percent 50`,
       `promote:  node scripts/deploy.ts rollout promote${m}`,

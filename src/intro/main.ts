@@ -24,7 +24,7 @@ import { duelSeconds, seek } from "./chat.ts";
 import { DUEL_END, START_HP, SWINGS, duelAt } from "./duel.ts";
 import { filmPass } from "./film.ts";
 import { loadImage, sampleSprite, VoxelFighter } from "./voxels.ts";
-import type { SpriteFrame, VoxelOptions } from "./voxels.ts";
+import type { VoxelOptions } from "./voxels.ts";
 import {
   buildSky,
   buildIsland,
@@ -37,8 +37,6 @@ import {
   bakeNightEnv,
   addNightLights,
 } from "./world.ts";
-
-type Character = { id: string; url: string; frames: SpriteFrame[]; animations?: { idle?: SpriteFrame[] } };
 
 type Vec3 = [number, number, number];
 
@@ -56,6 +54,25 @@ try {
   finishLoading(() => {});
   throw new Error("PixFray home: WebGL2 is not available; showing the text only.");
 }
+
+// the ringside: catalog fighters, never a real channel's players
+const CROWD = [
+  { avatar: "adventurer", x: -3.9, z: -2.2 },
+  { avatar: "pixel-bot", x: -2.5, z: -3.7 },
+  { avatar: "cowgirl", x: 2.5, z: -3.7 },
+  { avatar: "bunny-brown", x: 3.9, z: -2.2 },
+];
+
+// Each fighter is its idle picture (scripts/build-idle.ts): the one frame drawn here, without the rest of its sheet.
+// Asked for before the scene is built, so the pictures arrive while it builds.
+const images = new Map<string, HTMLImageElement>();
+const pictures = Promise.all(
+  ["knight", "toon-ranger", ...CROWD.map((c) => c.avatar)].map((id) =>
+    loadImage(`/assets/idle/${id}.png`)
+      .then((img) => images.set(id, img))
+      .catch(() => {}),
+  ),
+);
 
 // quality steps down when frames run slow (see govern)
 const DPR = Math.min(devicePixelRatio || 1, small ? 1.5 : 2),
@@ -115,39 +132,16 @@ composer.addPass(new OutputPass());
 const film = filmPass();
 composer.addPass(film);
 
-// the ringside: catalog fighters, never a real channel's players
-const CROWD = [
-  { avatar: "adventurer", x: -3.9, z: -2.2 },
-  { avatar: "pixel-bot", x: -2.5, z: -3.7 },
-  { avatar: "cowgirl", x: 2.5, z: -3.7 },
-  { avatar: "bunny-brown", x: 3.9, z: -2.2 },
-];
-
 setProgress(0.1);
-const catalog: Character[] = await fetch("/assets/characters.json")
-  .then((r): Promise<Character[]> => r.json())
-  .catch(() => []);
-setProgress(0.3);
 await document.fonts?.load("650 40px Fraunces");
 setProgress(0.5);
-const byId = new Map<string, Character>(catalog.map((c) => [c.id, c]));
-const images = new Map<string, HTMLImageElement>();
-await Promise.all(
-  ["knight", "toon-ranger", ...CROWD.map((c) => c.avatar)]
-    .filter((id) => byId.has(id))
-    .map((id) =>
-      loadImage(byId.get(id)!.url) // filtered to ids in byId
-        .then((img) => images.set(id, img))
-        .catch(() => {}),
-    ),
-);
+await pictures;
 setProgress(0.9);
 
 function fighter(id: string, height: number, opts: VoxelOptions, density: number) {
-  const c = byId.get(id),
-    img = images.get(id);
-  if (!c || !img) return null;
-  const frame = c.animations?.idle?.[0] || c.frames[0]!; // every catalog character has a frame
+  const img = images.get(id);
+  if (!img) return null;
+  const frame = { x: 0, y: 0, w: img.naturalWidth, h: img.naturalHeight };
   const targetRows = Math.round(height * (small ? density * 0.75 : density));
   const step = Math.max(2, Math.round(frame.h / targetRows));
   const sprite = sampleSprite(img, frame, step);

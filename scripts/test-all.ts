@@ -6,7 +6,7 @@
 // reads the owner page, so those three need no order with e2e. launchChrome() lets one of the four have Chrome at a time.
 // Usage: bun run test:all          (MINI_PORT=5199 by default; set MINI_BASE_URL to reuse a running, seeded server
 //                                   that was started with MINI_LOCAL_TEST=1, and MINI_AUTH_SECRET to its AUTH_SECRET)
-//          node scripts/test-all.ts <name>...  runs only the named tests, in the order given, after the two builds.
+//          node scripts/test-all.ts <name>...  runs only the named tests, in the order given. The two builds run first only when a named test reads their output (no noBuild).
 //                                   Names: build-versions, upload-workerd, ui, e2e-local, smoke, dev-ui, arena-browser,
 //                                   encode-failures, overlay-gpu-restart, shaders. `bun run test:all:box` runs the suite on cloud boxes.
 // Nothing here deploys or talks to Twitch or a deployed site. The local `cf dev` runs with MINI_LOCAL_TEST=1, so
@@ -123,6 +123,9 @@ type TestSpec = {
   server: boolean;
   quiet: boolean;
   env?: () => Record<string, string | undefined>;
+  // Only needs `cf dev`, which serves the source and never reads the build output (.cloudflare/output). Named mode
+  // skips both cf builds when every named test sets it.
+  noBuild?: boolean;
 };
 // Every named test: its display name, its command, whether it needs the seeded server (and MINI_BASE_URL), and whether
 // its output is held until it ends (quiet).
@@ -136,17 +139,30 @@ const TESTS: Record<string, TestSpec> = {
     server: true,
     quiet: false,
     env: () => ({ MINI_AUTH_SECRET: devVar("AUTH_SECRET") }), // read only when this test runs
+    noBuild: true,
   },
-  smoke: { label: "smoke (v1 overlay)", cmd: "node tests/smoke.ts", server: true, quiet: true },
-  "dev-ui": { label: "dev-ui (owner page)", cmd: "node tests/dev-ui.ts", server: true, quiet: true },
-  "arena-browser": { label: "arena browser", cmd: "node tests/arena-browser.ts", server: true, quiet: true },
+  smoke: { label: "smoke (v1 overlay)", cmd: "node tests/smoke.ts", server: true, quiet: true, noBuild: true },
+  "dev-ui": { label: "dev-ui (owner page)", cmd: "node tests/dev-ui.ts", server: true, quiet: true, noBuild: true },
+  "arena-browser": {
+    label: "arena browser",
+    cmd: "node tests/arena-browser.ts",
+    server: true,
+    quiet: true,
+    noBuild: true,
+  },
   "overlay-gpu-restart": {
     label: "overlay graphics restart",
     cmd: "node tests/overlay-gpu-restart.ts",
     server: true,
     quiet: true,
   },
-  "encode-failures": { label: "encode failures", cmd: "node tests/encode-failures.ts", server: true, quiet: true },
+  "encode-failures": {
+    label: "encode failures",
+    cmd: "node tests/encode-failures.ts",
+    server: true,
+    quiet: true,
+    noBuild: true,
+  },
   shaders: { label: "home page shaders", cmd: "node tests/shaders.ts", server: false, quiet: true },
 };
 // Named mode: every name must be known before any build or child process starts.
@@ -176,8 +192,11 @@ async function startSeeded() {
 
 try {
   if (names.length) {
-    await run("cf build", "bunx cf build");
-    await run("cf build (test)", "bunx cf build --mode test");
+    // as: every name was checked against TESTS above
+    if (names.some((name) => !(TESTS[name] as TestSpec).noBuild)) {
+      await run("cf build", "bunx cf build");
+      await run("cf build (test)", "bunx cf build --mode test");
+    }
     // as: every name was checked against TESTS above
     if (!external && names.some((name) => (TESTS[name] as TestSpec).server)) await startSeeded();
     for (const name of names) await runTest(name);

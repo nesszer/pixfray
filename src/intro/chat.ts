@@ -1,11 +1,11 @@
 // The home page's chat panel: a viewer types !fight @rin, the example duel plays out as the timeline in duel.ts,
 // and the HP plates, hit number and roll plate follow it. It owns the clock. main.ts reads duelSeconds() each frame to
 // move the 3D fighters, so this file works alone when WebGL2 is missing. Typed text only ever goes in as textContent.
+import { chatPanel } from "../chat-panel.ts";
 import { DUEL_END, START_HP, duelAt, readCommand, type DuelFrame } from "./duel.ts";
 import { $, reduced } from "./page.ts";
 
 const ACCEPT_S = 0.7; // rin's !accept lands this long after Send
-const HINT_MS = 2600;
 const STARTING_LINES: readonly [string, string][] = [
   ["rin", "anyone want to fight?"],
   ["kai", "me"],
@@ -16,7 +16,6 @@ const input = $<HTMLInputElement>("#line");
 const send = $<HTMLButtonElement>("#send");
 const log = $("#log");
 const BOT = log.dataset.bot ?? ""; // the bot's name in chat, from the page
-const hint = $("#chat-hint");
 const roll = $("#roll");
 const plates = { kai: $("#hp-kai"), rin: $("#hp-rin") };
 const still = $<HTMLImageElement>("#still");
@@ -27,7 +26,6 @@ let accepted = false;
 let finished = false;
 let rollShown = "";
 let frameId = 0;
-let hintTimer = 0;
 
 // Seconds into the duel (0 is rin's !accept). Negative between Send and accept, held at DUEL_END after the end.
 export function duelSeconds(): number | null {
@@ -35,23 +33,13 @@ export function duelSeconds(): number | null {
   return Math.min(DUEL_END, (performance.now() - sentAt) / 1000 - ACCEPT_S);
 }
 
-function addLine(who: string, text: string, plain = false): void {
-  const p = document.createElement("p");
-  if (plain) {
-    p.className = "x-sys";
-    p.textContent = text;
-  } else {
-    const b = document.createElement("b");
-    b.className = who === "kai" ? "n-kai" : who === "rin" ? "n-rin" : "n-bot";
-    b.textContent = who + ":";
-    p.append(b, " " + text);
-  }
-  log.append(p);
-  log.scrollTop = log.scrollHeight;
+const panel = chatPanel(log, $("#chat-hint"));
+function addLine(who: string, text: string): void {
+  panel.add({ who, text, tone: who === "kai" || who === "rin" ? who : "bot" });
 }
 
 function resetLog(): void {
-  log.textContent = "";
+  panel.clear();
   for (const [who, text] of STARTING_LINES) addLine(who, text);
 }
 
@@ -85,7 +73,7 @@ function finish(): void {
   finished = true;
   stopLoop();
   addLine(BOT, duelAt(DUEL_END).roll);
-  addLine("", "That is all your viewers type.", true);
+  addLine("", "That is all your viewers type.");
   input.value = "!fight @rin";
   send.textContent = "Send again";
   still.src = "/assets/home/duel-end.webp";
@@ -140,12 +128,6 @@ function resetScene(): void {
   send.textContent = "Send";
 }
 
-function flashHint(): void {
-  hint.hidden = false;
-  clearTimeout(hintTimer);
-  hintTimer = window.setTimeout(() => (hint.hidden = true), HINT_MS);
-}
-
 form.addEventListener("submit", (event) => {
   event.preventDefault();
   const active = sentAt !== null && !finished;
@@ -153,14 +135,14 @@ form.addEventListener("submit", (event) => {
   const kind = readCommand(line);
   if (kind === "empty") {
     if (!active) {
-      flashHint();
+      panel.flashHint();
       return;
     }
-    hint.hidden = true;
+    panel.hideHint();
     fight(); // Send with the box empty resends the command during a duel, as in the mockup
     return;
   }
-  hint.hidden = true;
+  panel.hideHint();
   if (kind === "fight") {
     fight();
     return;

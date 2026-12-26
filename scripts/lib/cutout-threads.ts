@@ -30,6 +30,6 @@ if (!isMainThread && share !== undefined)
   parentPort?.postMessage(
     scoreSet(
       subjectMask,
-      loadSet().filter((_, i) => i % THREADS === share),
+      loadSet(undefined, (i) => i % THREADS === share),
     ),
   );

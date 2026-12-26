@@ -6,6 +6,9 @@ import { delimiter, join, resolve } from "node:path";
 import { test } from "node:test";
 import { STARTED, boxVerdict } from "../scripts/lib/check-box.ts";
 
+// A git hook exports GIT_DIR and more. A child git that inherits them works on the real repo, not the scratch one.
+for (const key of Object.keys(process.env)) if (key.startsWith("GIT_")) delete process.env[key];
+
 test("check:box passes on the check's own status once it started on the box", () => {
   for (const status of [0, 1, 2, 4, 125]) assert.equal(boxVerdict("4\n" + STARTED + "\nok\n", status), status);
   assert.equal(boxVerdict(STARTED + "\n", null), 1, "a killed run is a failure");

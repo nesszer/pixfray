@@ -50,13 +50,13 @@ export function checkFrames(groups: Groups, limits: { maxFrames: number; frameSi
 // Lays every frame into a uniform grid. Each cell is as big as the largest frame; frames are bottom-centre
 // aligned in their cell, so feet line up with the overlay anchor {x:0.5, y:1}.
 // Returns {cell, cols, rows, width, height, placements:[{slot, index, x, y, dx, dy, w, h}], frames, animations}.
-export function planAtlas(groups: Groups, { columns = ATLAS_COLUMNS }: { columns?: number } = {}) {
+export function planAtlas(groups: Groups) {
   const list = ANIMATION_SLOTS.flatMap((slot) =>
     (groups[slot] || []).map((f, index) => ({ slot, index, w: f.w, h: f.h })),
   );
   if (!list.length) throw new Error("No frames to pack");
   const cell = { w: Math.max(...list.map((f) => f.w)), h: Math.max(...list.map((f) => f.h)) };
-  const cols = Math.min(columns, list.length),
+  const cols = Math.min(ATLAS_COLUMNS, list.length),
     rows = Math.ceil(list.length / cols);
   const animations: Partial<Record<Slot, Cell[]>> = {};
   const placements = list.map((f, n) => {
@@ -103,7 +103,7 @@ export function drawAtlas<C extends AtlasCanvas>(
 // The JSON body for POST /api/assets/:channel (atlas is filled in by the caller).
 export function uploadBody(
   plan: AtlasPlan,
-  { label, fps = 8, mode = "frames", atlas = "" }: { label?: unknown; fps?: number; mode?: string; atlas?: string },
+  { label, fps = 8, mode = "frames", atlas }: { label?: unknown; fps?: number; mode?: string; atlas: string },
 ) {
   return {
     label: String(label || "")

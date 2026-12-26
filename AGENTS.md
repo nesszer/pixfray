@@ -5,7 +5,7 @@ commands answered by the PixFray bot. One Cloudflare Worker (`server/worker.ts`)
 channel is a SQLite Durable Object (`ChannelRoom` in `server/channel.ts`). Pages build with Vite from `src/`.
 
 IMPORTANT: Prefer retrieval-led reasoning over pre-training-led reasoning. Twitch EventSub, the `cf` deploy CLI and
-this code change faster than training data. Explore the code first, then read the doc from the index below. Commands, flags and paths are listed here.
+this code change faster than training data. Explore the code first, then read the doc from the index below.
 
 ## Commands
 
@@ -14,9 +14,9 @@ this code change faster than training data. Explore the code first, then read th
 | Install | `bun install` (Bun 1.5.0 runs scripts, format, lint and types; tests, build and deploy need Node 22.18+) |
 | Dev server | `bun run dev`, then http://127.0.0.1:5173 (adds a throwaway `.dev.vars`) |
 | Before every commit | `bun run check:box` (format, lint, types, unit tests on a cloud box, else here; `bun run check` is always here). Commit hook: gitleaks, `check:fast`; push hook: unit tests |
-| Unit tests | `bun run test:unit` |
+| Unit tests | `bun run test:unit`; after an edit: `bun run check:changed` |
 | Smoke test | `bun run test` (needs dev server) |
-| Everything | `bun run test:all:box` (boxes, not `ui`); `test:all` here |
+| Everything | `bun run test:all:box`, `test:ui:box`; `test:all` here |
 | Staging check | `bun run test:staging` (no browser, fake chat only) |
 | Production check | `bun run test:prod` (read-only) |
 | Deploy to staging | `bun run deploy:test` (guarded, keeps secrets) |

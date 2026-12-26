@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DUEL_END, START_HP, SWINGS, duelAt, readCommand, type Swing } from "../src/intro/duel.ts";
+import { DUEL_END, START_HP, SWINGS, duelAt, duelLines, readCommand, type Swing } from "../src/intro/duel.ts";
 
 const [first, second, third] = SWINGS as [Swing, Swing, Swing]; // the example duel is three swings
 
@@ -62,4 +62,19 @@ test("readCommand takes !fight @rin in any case and ignores the ends", () => {
   assert.equal(readCommand("hello"), "other");
   assert.equal(readCommand("!fight @kai"), "other");
   assert.equal(readCommand("!fight"), "other");
+});
+
+test("the home page's roll and blow lines keep their exact wording", () => {
+  assert.deepEqual(
+    duelLines().map((line) => [line.at, line.text]),
+    [
+      [1.9, "kai rolls a 5"],
+      [2.4, "kai: 5. Hit. rin loses 40 HP."],
+      [3.8, "rin rolls a 3"],
+      [4.1, "rin: 3. Miss."],
+      [5.5, "kai rolls a 6"],
+      [6, "kai: 6. Crit. rin loses 60 HP."],
+      [DUEL_END, "kai wins. Elo 1000 to 1015, +$5"],
+    ],
+  );
 });
