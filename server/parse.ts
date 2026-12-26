@@ -22,6 +22,9 @@ const optObject = (v: unknown): v is JsonObject | undefined => v === undefined |
 // null counts as absent for these two
 const optBooleanOrNull = (v: unknown): v is boolean | null | undefined => v == null || typeof v === "boolean";
 const optObjectOrNull = (v: unknown): v is JsonObject | null | undefined => v == null || isObject(v);
+// repositories are compared by numeric id: names change on rename or transfer. A deleted fork's head repo is null.
+const optRepoRef = (v: unknown): v is { id: number } | null | undefined =>
+  v == null || (isObject(v) && Number.isSafeInteger(v.id));
 const isPrice = (v: unknown): v is number | undefined =>
   v === undefined || (Number.isInteger(v) && v >= 0 && v <= 1000000);
 const ABILITIES: readonly AbilityName[] = ["strike", "heavy", "heal"];
@@ -638,8 +641,8 @@ export function parseGhRuns(v: unknown): Parsed<JsonObject[]> {
 }
 /** A pull request as promote reads it. */
 type GhPull = JsonObject & {
-  base?: JsonObject;
-  head: JsonObject & { ref?: string; sha: string };
+  base?: JsonObject & { repo?: { id: number } | null };
+  head: JsonObject & { ref?: string; sha: string; repo?: { id: number } | null };
   merged?: boolean;
   merge_commit_sha?: string | null;
   state?: string;
@@ -647,7 +650,8 @@ type GhPull = JsonObject & {
 const isPull = (v: unknown): v is GhPull => {
   if (!isObject(v) || !isObject(v.head)) return false;
   const { head, base, merged, merge_commit_sha, state } = v;
-  if (typeof head.sha !== "string" || !optString(head.ref) || !optObject(base)) return false;
+  if (typeof head.sha !== "string" || !optString(head.ref) || !optRepoRef(head.repo)) return false;
+  if (base !== undefined && (!isObject(base) || !optRepoRef(base.repo))) return false;
   return optBoolean(merged) && optStringOrNull(merge_commit_sha) && optString(state);
 };
 export function parseGhPull(v: unknown): Parsed<GhPull> {

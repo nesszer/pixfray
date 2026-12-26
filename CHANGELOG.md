@@ -15,6 +15,235 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.35.6 - 2026-12-26
+
+Removes two test score listings that no test, script or doc reads.
+
+- `tests/fixtures/rig/app-scores.json`, `tests/fixtures/rig/tap-scores.json`: deleted (34,330 bytes). They were one-off outputs of `scripts/rig-score.ts`; the rig pictures, masks, `expect.json` and `scores.json` stay.
+
+On the character upload page, an earlier picture that finishes loading late no longer replaces the one picked last.
+
+- `src/served/upload.ts`: each file input counts its picks and drops a read that a newer pick has replaced. Before, a
+  slow older picture was stored last and Save sent it.
+- `tests/encode-failures.ts`: two cases hold back the first picture, one per artwork mode.
+
+## 0.35.5 - 2026-12-26
+
+Repeat visits reuse the page font, home stills and scene pictures for a day instead of asking about each one again.
+The files keep their names, so tests/cache-fixed-names.test.ts pins their bytes.
+
+- `public/_headers`: a day plus a week of `stale-while-revalidate` for `/assets/fonts/*`, `/assets/home/*` and `/assets/scene/*`.
+
+Makes the browser tests faster on a box by running independent parts side by side and waiting for the real condition instead of a fixed time.
+
+- `tests/chrome.ts`: closing Chrome no longer waits for an answer a finished Chrome never sent (it ends when Chrome exits).
+- `tests/smoke.ts`: 33.1 s before, 8.1 s median after on a box (5 runs, all exit 0); the home page, demo, chat and live parts run side by side in two Chromes.
+- `tests/dev-ui.ts`: 14.0 s before, 6.4 s median after on a box (5 runs, all exit 0); the signed-out, not-configured, sign-up and configured pages run side by side in three Chromes.
+- `tests/shaders.ts`: 11.6 s before, 5.02 s median after on a box (5 runs, all exit 0); four Chromes start while the page builds, and the 11 checks run on those pages at once.
+- `tests/twitch-loop.ts`: 9.1 s before, 5.58 s median after on a box (5 runs, all exit 0). This is 1.6x, so it did not reach 2x. The fake clock moves the admin page's 3-second re-read, and sign-in waits for the refused redirect instead of a page load.
+- `tests/overlay-gpu-restart.ts`: 2.9 s before, 2.06 s median after on a box (5 runs, all exit 0). This is 1.4x, so it did not reach 2x. The wait for the redraw is now the real condition (five pictures drawn again) instead of a fixed 1.5 s.
+
+## 0.35.4 - 2026-12-26
+
+Making a sprite from a picture is about twice as fast the first time and three times as fast after that, with the same result to the pixel.
+
+- `src/gridcut.ts`: a max flow on the pixel grid that keeps its search trees between pushes and its flow between rounds, in place of an edge list built anew each round. In Node the graph cut takes 12 ms on average, 87 ms before (first call: 24 ms, 99 ms before).
+- `src/autosprite.ts`: a heap that moves each entry once instead of swapping for the distance from the border, tables for the color math, and pictures with no clear subject skip the cut. Whole sprite, first picture: median 106 ms, 219 ms before (slowest 127 ms, 346 ms before). Later pictures: median 56 ms, 170 ms before.
+- `src/walk.ts`, `src/sprite-worker.ts`: the walk uses the art its sprite just made. Median 33 ms, 97 ms before.
+- `tests/cutout-exact.test.ts`: stored results of the old version on the 26 pictures, with a tap, with the background kept, on parts of two pictures, and through the worker.
+
+## 0.35.3 - 2026-12-26
+
+Removes options and fields in the overlay code that nothing uses, and adds the first tests of the overlay's own Twitch chat reader. Viewers and streamers see no change.
+
+- `src/served/chat.ts`: messages no longer carry `timestamp`, moderation events `duration`, or status events `channel` and `retryInMs`; no code read them. The three handlers are required, as its one caller passes them.
+- `src/served/atlas.ts`: `planAtlas` loses its unused column option, and `uploadBody` requires the atlas its caller always sends.
+- `src/served/overlay-loot.ts`: `lootDebug` loses its unused clock argument.
+- `tests/served-chat.test.ts` (new): messages, moderation events, status events, reconnecting and PING.
+
+## 0.35.2 - 2026-12-26
+
+The home page arena draws its six fighters from their ready idle pictures (`public/assets/idle/<id>.png`, about 30 KB for all six) instead of six full sprite sheets (628 KB) and `characters.json`. On slow 4G the first 3D frame comes about twice as soon. The scene, the controls and the sound are the same. If `characters.json` fails to load, the arena still has its fighters.
+
+- `src/intro/main.ts`: the fighters come from the idle pictures, which are asked for before the scene is built.
+- `tests/intro-bench.ts` (new): the repeatable measurement of the intro, with four speed cases and a blocked-picture case.
+- `tests/intro-load.ts` (new): checks what loads before the first 3D frame, and that the arena uploads the same geometry and makes the same draw calls.
+
+Medians of 5 runs each with `node tests/intro-bench.ts`, both versions in turns on one box, before (commit f9d97fc) to after. Draw calls are counted, not drawn, because a box has no graphics card.
+
+- slow 4G, 1440 px, 1x CPU: first 3D frame 6026 to 2931 ms, longest freeze 142 to 370 ms
+- slow 4G, 390 px phone, 6x slower CPU: first 3D frame 6782 to 3413 ms, longest freeze 589 to 594 ms
+- no network limit, 1440 px, 1x CPU: first 3D frame 1075 to 1057 ms, longest freeze 544 to 528 ms
+- no network limit, 1440 px, 6x slower CPU: first 3D frame 1533 to 1526 ms, longest freeze 671 to 667 ms
+- loaded before the first 3D frame at 1440 px: 1000 to 380 KB
+
+One number gets worse: the longest freeze on slow 4G at 1x CPU, 142 to 370 ms. The suspected cause is the wait for shaders to compile, which the long download used to hide. It is shorter than the freeze on a fast network, and it happens behind the loader.
+
+The home page no longer loads the sheets and `characters.json` ahead of the fighter page, so a visitor who goes on to that page downloads what it needs there.
+
+## 0.35.1 - 2026-12-26
+
+Makes the release tools answer faster and adds `rollout check --soak <seconds>`, so a soak no longer needs a hand-written sleep.
+
+- `rollout status`: each `bunx cf` start reuses compiled code (`NODE_COMPILE_CACHE`, `scripts/lib/cf.ts`). Staging median of 5 runs with one live version: 5460 ms before, 4368 ms after. During a split the versions are also read at the same time; that part was not timed on staging.
+- `rollout check`: the smoke tests and the error log query run at the same time, and its `cf` calls use the same compile cache. Staging median of 5 runs with one live version: 13627 ms before, 5316 ms after.
+- `rollout check --soak <seconds>` (0 to 3600): waits until the newest deployment has served that long, and until each live version answers health with its commit (60 s limit per version). It exits 1 on that timeout or when the newest deployment changes during the wait.
+- `rollout start`, `step` and `status` print one more hint line during a split: the `rollout check --soak <seconds>` command.
+- `scripts/logs.ts`: `--limit` (up to 2000) is read in one call, `--errors` makes one query instead of two, and the `cf` call uses the same compile cache. Staging median of 5 runs: `--mode test` 3798 ms before, 1982 ms after; `--mode test --errors --hours 72` 6584 ms before, 2848 ms after; `--mode test --errors --hours 1` 3765 ms before, 1871 ms after.
+- A log answer that is missing, unreadable or unfinished now exits 1. It never reads as no errors.
+
+An OBS overlay whose scene is hidden no longer drops and reopens its connection every couple of minutes. After five minutes hidden, Chromium holds a page's timers back, some of them to once a minute, so the 20 s ping went out too late and the 45 s watchdog replaced a healthy socket. In a hidden Chrome page the old client reconnected 5 times in 20 minutes, the new one never.
+
+- `src/served/arena-client.ts`: after 35 s of silence the watchdog sends its own ping, and replaces the socket only when nothing arrives in the next 10 s. A dead connection on a visible overlay is still replaced after 45 s; on a hidden one it can take up to about three minutes.
+
+A viewer's sprite upload refused because the review list is full no longer deletes the viewer's earlier sprite. The queue is now checked before anything is written, so the refused send keeps a waiting or rejected sprite as it was.
+
+- `server/sprites.ts`: the `POST /sprites` transaction checks the queue (other viewers' waiting sprites only) before it deletes the viewer's own waiting or rejected sprite.
+- `tests/channel-shop.test.ts`: a refused send keeps a rejected sprite; a waiting sprite is replaced while the queue is full; a rejected sprite is replaced while the queue has room.
+- `docs/CONTRACTS.md`: the `queue_full` rule for sprites.
+
+The What's new page names the chat-first fighter page and Stream setup that shipped in 0.35.0 without an entry.
+
+## 0.35.0 - 2026-12-26
+
+The fighter page is built around a practice chat. Its line starts as `I fight as <picked fighter>`; **Send** saves the pick through the same profile form as before, and the bot answers a name that matches no fighter or more than one. A character rail under the 3D stage picks fighters too, and the page shows one preview beside the chat on desktop.
+
+**Try one duel**, under the "On stream" preview, starts a practice duel: `!fight @trainingbot` against a rival with HP plates, no Elo and nothing sent to a channel. When the duel is won, **Send** gives way to a gold **Copy !fight and open chat**, which copies `!fight @` and opens the channel's Twitch popout chat in a new tab without sending anything; a plain **Fight again** replays it. **Back to my fighter** leaves practice and restores the form. After a fresh save with no record, **Next: try one duel** replaces the form row.
+
+On desktop the **Wearing** list sits under the tabs. On phones, offers to use a fighter from another channel are one row in the chat panel, so **Send** stays on screen. A channel that was never set up shows no fighter stage.
+
+- `src/dashboard/chat-line.ts`: parses the chat line (`I fight as` plus a fighter's id, label or unique prefix).
+- `src/dashboard/fighter.ts`: the chat submit handler, and `pickCharacter` shared by the rail, the character grid and the chat.
+- `src/dashboard/practice-view.ts`: the practice duel, the copy and open button, and Fight again.
+- `src/dashboard/save.ts`: Send reads **Send** on the fighter page; a second save while one is in flight is ignored; the next-duel button after a fresh save.
+- `src/dashboard/rail.ts`: the rail tiles, arrows and window around the picked fighter.
+- `src/dashboard/fighter.css`: the desktop two-column layout; on phones the chat is fixed at the bottom and folds to a pinned status line past 40 px of scroll; on a phone held sideways it sits beside the fighter.
+- `src/fighter3d.ts`: in a duel the two fighters face each other with the camera pulled back; a rival still walking off keeps its exit when a look is swapped in, so nothing leaks or flashes.
+- `public/dashboard.css`: removed the rules for the old hero card, away bar and top-of-page state that nothing rendered.
+- `tests/fighter-chat.test.ts`: the chat line cases.
+- `tests/ui.ts`: rail, chat and grid picks agree on one save request; phone log; no overflow at 320 to 1440 px; the copy and Fight again flow; the stage is in view on Send at 1280x800 and at 390x844 scrolled down; 20 enter/leave cycles of a rival return the renderer's geometry and texture counts to their start values.
+
+Stream setup now opens with a test chat and a sample stream, so streamers can try a duel before they go live.
+
+- New: Stream setup has a sample stream picture and a test chat. "!fight @Mochi" plays one scripted duel in the picture, and nothing is posted to a real chat. Send waits until the picture says it is ready.
+- New: The checklist shows the OBS connection status and the overlay tile before the picks, and Copy link comes first on touch screens.
+- New: Changing a pick tells you what it did in the test chat.
+
+## 0.34.10 - 2026-12-26
+
+`bun run check:changed` is a quick check after an edit: about 2 s instead of 17 s for a page file, on the same machine.
+
+- `scripts/check-changed.ts`: runs every `check:fast:run` step on the whole repo side by side, plus the unit tests the edited files can change. A config, a deleted or renamed file, no edit or no git runs `bun run check`.
+- `scripts/lib/changed-tests.ts`: picks the tests by import graph. A test that opens files runs every time unless its entry in `OPENS`, guarded by a hash, lists what it opens.
+- `docs/DEVELOPMENT.md`: when to use the quick check and when the full one.
+
+`bun run check`, `bun run check:box` and `bun run ci:box` run their steps side by side. `bun run check` runs its steps at once
+through scripts/check.ts and prints one line per step. `ci:box` splits the check over three boxes that run at the same time,
+with the build, the audit and the secret scan beside them.
+
+- scripts/check.ts (new): runs the check:fast steps and the unit tests in parallel. `--shard=i/n` runs one shard of the unit tests.
+- package.json: `check` runs scripts/check.ts.
+- scripts/lib/check-box.ts: the box command for each of the three parts, and the side-by-side shell lines. The box setup no longer runs `git add` and reuses a pinned Bun it already has. A failed part names its exit, or says it never finished.
+- scripts/check-box.ts: starts the three boxes and the secret scan at once, stops if the files change before every box has them, and names the commit it started on.
+- docs/DEVELOPMENT.md, docs/CONTRACTS.md: say the checks run side by side.
+- tests/check-box-parts.test.ts (new): one failed part among side-by-side parts fails the run; a change while the boxes run stops it and names the commit it started on.
+- tests/check-box.test.ts, tests/faster-box.test.ts: drop git's GIT_* variables first, so a run from a git hook cannot write into the real repo.
+
+Times for `bun run ci:box` (wall clock, 3 runs each). Before is commit 2125f51, after is this change:
+
+- before: 17.5 s, 17.6 s, 16.1 s
+- after: 7.7 s, 7.1 s, 6.8 s
+
+The median went from 17.5 s to 7.1 s, about 2.5x faster. The 2x goal was reached, the 4x aim was not. With PARTS 1 the median is 11.0 s, with PARTS 2 it is 9.1 s, and with PARTS 3 it is 7.1 s, so PARTS stays 3. From the start of the command to the first box's start line took 4.9 s, 1.6 s and 1.4 s in three runs (median 1.6 s). That covers box start, upload and our short setup, and it is the only part the box tool could speed up. The rest is our own checks: the slowest is the first box's share of the unit tests, 4.9 to 5.4 s.
+
+`bun run test:all:box` runs the suite on 6 boxes at once, not 8. Only the job whose tests read the build output builds.
+
+- scripts/test-all.ts: TestSpec has `noBuild`. e2e-local, smoke, dev-ui, arena-browser and encode-failures set it, since they need only `cf dev`. Named mode runs both `cf build` steps only when a named test has no `noBuild`. The header says so.
+- scripts/lib/test-box.ts: the 6 jobs (e2e-local; dev-ui and arena-browser; encode-failures; smoke; build-versions, upload-workerd, overlay-gpu-restart and shaders; check). Each job deletes `.cloudflare/output` before it starts. The summary name column is wider.
+- docs/DEVELOPMENT.md: the `test:all:box` paragraph says 6 jobs and which job builds, and the names list has `encode-failures`.
+
+Times for `bun run test:all:box` (wall clock, 3 runs each). Before is commit 2125f51, after is this change:
+
+- before: 93 s, 88 s, 88 s
+- after: 87 s, 85 s, 83 s
+
+After, run 2 per job: check 14 s, build job 30 s, smoke 40 s, dev-ui and arena-browser 65 s, encode-failures 66 s, e2e-local 84 s.
+
+The run now waits for e2e-local. e2e-local waits for real duel cooldowns and a 10 s inactivity cancel, then takes its page pictures, so the run is as slow as that test. Box start and upload belong to the box tool, and only that tool can make them faster; for ci:box they took 1.4 to 4.9 s with our setup, and they were not timed apart for this suite. The 2x goal was not reached (about 1.05x). Only splitting e2e-local can cut the wall time further.
+
+Follow-ups, not done here: after PR #239 lands, split e2e-local into its game part (about 52 s) and its page pictures, which need the duel's saved result because the leaderboard must show alice_e2e. Also run tests/encode-failures.ts with reduced motion, measured at 56 s before and 28 s after.
+
+The picture tools use far less CPU, with byte-identical results. Building the idle pictures takes 0.6 CPU seconds instead of 2.5, the two tests that decode every sprite sheet take 0.7 instead of 4.1 together, and the cutout contact sheet no longer cuts each picture twice (4.6 CPU seconds instead of 8.3). `bun run build` peaks at about 510 MB instead of 850 and takes 1.8 CPU seconds instead of 2.2, with the same output.
+
+- `scripts/lib/png-io.ts`: one unfilter loop per PNG filter, a `decodeCrop(buf, rect)` that equals `crop(decodePng(buf), rect)`, `zlib.crc32` for chunk checksums, a sized inflate buffer, and typed-array resize weights.
+- `scripts/build-idle.ts`: the idle picture decodes only its frame with `png.decodeCrop`.
+- `scripts/lib/thumb-hash.ts`: `idleHash` decodes only its frame with `decodeCrop`.
+- `scripts/lib/cutout-score.ts`: `loadSet` takes a `keep(index)` filter, so a thread decodes only the pictures it scores.
+- `scripts/lib/cutout-threads.ts`: each thread loads its own share with `loadSet(undefined, (i) => i % THREADS === share)`.
+- `scripts/sprite-score.ts`: the masks are kept while scoring, and the contact sheet draws `masks[i]` instead of cutting each picture again.
+- `package.json`: `build` limits the bundler's threads and reuses Node's compile cache; `test:twitch-loop` builds through it.
+
+A palette picture with a broken index outside the cropped frame no longer stops the crop; `tests/idle-pictures.test.ts` still decodes every sheet in full.
+
+`promote` takes only pull requests whose head branch is in this repository. The check compares numeric repository ids, not names, so a repository that was renamed or moved still passes while `GITHUB_REPO` holds its old name. A pull request from a fork, or one whose head or base repository is missing, is refused with 400 `invalid_pull_request` before anything is merged or deployed, including an already-merged one.
+
+- `server/developer.ts`: the repository id check in `promote`, before the base and branch checks.
+- `server/parse.ts`: reads `head.repo` and `base.repo` on a pull request answer as `{ id }`. A null or missing one is accepted so `promote` can refuse it; a malformed one is a `github_error`.
+- `tests/dev-api.test.ts`: fork, same name with a different id, deleted fork, missing or null base repository, missing and malformed head repository, already-merged fork, and a transferred repository whose `GITHUB_REPO` holds the old name.
+- `tests/parse.test.ts`: the accepted and refused `head.repo` and `base.repo` shapes.
+- `docs/LIVE_FIX.md`, `docs/CONTRACTS.md`: the rule and the `invalid_pull_request` error.
+
+Restoring a channel's data (the POST to `/api/dev/restore`, and its undo) now needs the owner's Twitch sign-in from the last 10 minutes, the same as saving code and deploys. Reading the restore page still works with an older sign-in.
+
+- `server/developer.ts`: a `restore` write needs the fresh sign-in too; GET stays open.
+- `tests/dev-api.test.ts`: a stale or old session gets 403 `fresh_login_required` on POST, and nothing is armed or changed.
+- `docs/CONTRACTS.md`, `docs/LIVE_FIX.md`, `docs/DEVTOOLS.md`: the restore rows and the sign-in limits.
+
+`bun run shots:box <path>...` takes full-page PNG screenshots of the local site on one cloud box, up to 8 at a time, with the network cut off on the box. The PNG files come back to a folder outside the repo, and the command prints their absolute paths. A failure exits non-zero and names the page and width. A box that cannot start prints `NO BOX`. Pictures use reduced motion and fresh seeded data.
+
+- `scripts/shots-box.ts`: the command, the box side (`--on-box`) and the local checks of each picture.
+- `scripts/lib/shots-box.ts`: argument parsing, the picture list, the box output protocol, the verdict and the remote command.
+- `tests/shots-box.test.ts`: unit tests for the pure parts and fake-box runs.
+- `package.json`: the `shots:box` script.
+- `docs/DEVELOPMENT.md`: the command, for agents to use instead of local screenshots.
+
+The commit and push hooks skip a check that already passed on exactly the same files, installed packages and tool versions, in any worktree of the clone. A full pass of a hook, `bun run check`, `bun run check:fast`, `bun run test:unit`, `bun run ci:box` or `bun run check:box` counts. Anything in doubt runs the check, and the secret scan always runs.
+
+- `scripts/lib/pass-record.ts` (new): the key of the files, packages and tools, and one small record per pass in `pixfray-passes/` in the shared git folder. A record is written only when nothing changed during the run, and stops counting after 14 days.
+- `scripts/passes.ts` (new): asks for the hooks, and runs a check and records a full pass.
+- `.githooks/pre-commit`, `.githooks/pre-push`: ask first, after the secret scan, and say in one line when they skip.
+- `scripts/check.ts`, `scripts/check-box.ts`: record a full pass; a sharded, failed or changed-during-the-run one records nothing.
+- `package.json`: `check:fast` and `test:unit` go through `scripts/passes.ts`; `check:fast:run` holds the three fast steps.
+- `tests/pass-record.test.ts` (new): runs the real hooks in a scratch clone.
+
+One run each on the iMac Pro (36 threads, load average 11 to 28), wall time and CPU time (user and system together). Before is commit e987faf.
+
+- commit, before: 4.1 s wall, 2.5 CPU seconds
+- commit, same content already passed: 0.45 s wall, 0.47 CPU seconds
+- commit, changed content: 5.3 s wall, 3.7 CPU seconds
+- push, before: 18.0 s wall, 190 CPU seconds
+- push, same content already passed: 0.57 s wall, 0.60 CPU seconds
+- push, changed content that no box has passed: 26 to 28 s wall, 265 to 287 CPU seconds (two runs; without the new hook tests 20 to 22 s and 203 to 206). Run `bun run ci:box` first and the push costs 0.6 CPU seconds.
+
+The home page test no longer fails now and then on a slow box. The "Type a message first." hint hides itself after 2.6 s, and the test read it after the click had returned, which can be later than that. The page now records at the submit whether the hint shows.
+
+- `tests/ui.ts`: the empty-box check of the home page.
+
+`bun run test:ui:box` runs all of `tests/ui.ts` on 7 cloud boxes in about 3 minutes, so it no longer holds this machine's browser turn. It compares the tests the boxes report with the full list and fails when one is missing, ran twice or was not reported. `bun run test:ui:box <line>` and `node tests/ui.ts <line>` run only the test at that source line, and a failing test prints that command.
+
+The suite failed on a box because a box has no GPU and no mouse. With two pages at once the second click of a purchase came after the 6 s confirm window, so nothing was bought: boxes run one page at a time. One frame can take 2 s there, so three tests get a longer fake answer or a still 3D stage on Linux, and the tile test scrolls back to a tile that was never drawn.
+
+- `scripts/ui-box.ts`: starts the boxes, prints the last lines of a failing shard, the summary and the rerun commands.
+- `scripts/lib/ui-box.ts`: the shards, the line choice, the remote command, the coverage check and the summary text.
+- `tests/ui.ts`: runs all tests, a shard (`UI_SHARD`) or lines (arguments, `UI_LINES`); the timing fixes for Linux.
+- `tests/ui-box.test.ts`, `tests/ui-box-flow.test.ts`: tests of the pure parts and of the launcher with a fake box.
+- `package.json`: the `test:ui:box` script.
+- `AGENTS.md`, `DESIGN.md`, `docs/DEVELOPMENT.md`: the box command.
+
+## 0.34.9 - 2026-12-25
+
+A viewer's sprite status and an AI redraw read today's counts through an index, not the whole history (`server/sprites.ts`, `server/sprite-ai.ts`).
+
 ## 0.34.8 - 2026-12-25
 
 Rooms do less work for the same answers, which leaves more of the free daily limits.

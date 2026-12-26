@@ -40,7 +40,7 @@ below); a check that needs real Twitch chat is typed by hand.
 - The token can't change production or the code: promote, hotfix and rollback to production, `code/save` and the
   test `deploy` return 403 `owner_session_required`; only the owner signed in with Twitch in the last 10 minutes can
   run them (an older session gets 403 `fresh_login_required`; other `/api/dev` routes, the ones scripts/ops.ts calls,
-  take any owner session). The owner's
+  take any owner session, except a restore's POST, which needs the recent sign-in too). The owner's
   session can't save build files either (`package.json`, `package-lock.json`, `bun.lock`, `bunfig.toml`, `.npmrc`, `site.config.js`,
   `site.config.ts`, `cloudflare.config.ts`, `vite.config.{js,mjs,cjs,ts,mts,cts}`,
   `postcss.config.{js,mjs,cjs,ts,mts,cts}`, `.postcssrc`, `.postcssrc.{json,yaml,yml,js,cjs,mjs,ts,cts,mts}`,

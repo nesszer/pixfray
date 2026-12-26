@@ -15,6 +15,7 @@ import { FLASH_FILTER, ghostTrail, showWalk, singlePose, walkIndex } from "./ove
 import { drawPet } from "./pets.ts";
 import { dot } from "./pixels.ts";
 import { parseDemoMessage, warnOnce } from "./parse.ts";
+import { startBeanDuel } from "./overlay-demo.ts";
 import type { ArenaDuel } from "./parse.ts";
 import { readableColor, truncateText } from "./text.ts";
 import {
@@ -478,6 +479,11 @@ export function startDrawing() {
       const message = parseDemoMessage(e.data);
       if (!message) return; // not the demo's message (an extension's, say)
       if (!message.ok) return warnOnce("a demo message", message.error);
+      if ("demoDuel" in message.value) {
+        // the test chat on the site asks for a duel; only the page that embeds the demo may ask
+        if (e.source === window.parent) startBeanDuel();
+        return wake();
+      }
       demoPaused = message.value.demoPaused;
       if (!demoPaused) wake();
     });

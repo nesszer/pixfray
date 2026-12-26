@@ -18,6 +18,8 @@ and run `bun run test:unit` (with git's `GIT_*` variables removed, so a test's `
 first (`winget install Gitleaks.Gitleaks`, `brew install gitleaks`), or the hooks refuse.
 `git commit --no-verify` skips them once; the push scan still catches a secret (CI's scan runs on pull requests into `main`, or when started by hand).
 
+A hook skips its check only when that check already passed on exactly the same files, installed packages, and Bun, Node and git versions, in any worktree of this clone. A full pass of a hook, `bun run check`, `bun run check:fast` or `bun run test:unit` counts. A box pass counts too: when every part of `bun run ci:box` or `bun run check:box` passed and no file changed meanwhile, the commit and push that follow run no check on this machine, although the box runs Linux with a fresh install from `bun.lock`. Every change must be staged or committed, with nothing untracked. Unstaged edits, untracked files, ignored files other than `node_modules/`, `.cloudflare/`, `screenshots/` (with no `.ts` file in it) and `.dev.vars*`, a missing `node_modules/`, a Bun other than the one `packageManager` in `package.json` pins, and a damaged record or one older than 14 days all mean the check runs. The secret scans always run. The records are in `pixfray-passes/` in the shared git folder; delete that folder to forget them.
+
 Start the dev server. The first start writes `.dev.vars` with random throwaway values if the repo folder has none
 (never put your deployed secrets in it):
 
@@ -31,7 +33,7 @@ bun run dev
 
 ## Format, lint and types
 
-`bun run check` runs everything below plus the unit tests. The pre-commit hook runs `bun run check:fast`
+`bun run check` runs everything below plus the unit tests, side by side (scripts/check.ts). The pre-commit hook runs `bun run check:fast`
 (everything below, no unit tests), the pre-push hook runs the unit tests, and CI
 (CircleCI, `.circleci/config.yml`) runs it in one job, next to a production build, a gitleaks scan of the
 whole history and `bun run audit`. CI runs on each pull request into `main`. The trigger and auto-cancel settings are
@@ -39,12 +41,20 @@ in the CircleCI project (org `Neszr`, project `pixfray`), not in the repo. Circl
 forks, so `.github/workflows/ci.yml` runs the same steps for those and when started by hand. The deploy workflow stays on
 GitHub Actions and runs `bun run check` before uploading a version.
 
+After editing a file or a few, run `bun run check:changed` (scripts/check-changed.ts): about 2 s for a page file and 5 s for a server file, against 17 s for `bun run check` on the same box. It runs every step of `check:fast` on the whole repo, and of the unit tests only the ones your edit can change. An edit is a file git sees as changed or new since the last commit, so a commit made earlier on the branch is not tested again. When it can't tell what an edit changes (`package.json`, a config, a picture, a deleted or renamed file, nothing edited, no git), it runs `bun run check`. Add `--list` to see the tests it picks. It does not replace the full check: run `bun run check:box` before you push.
+
+`scripts/lib/changed-tests.ts` picks the tests. A test runs when the edited file is in its import graph. A test that reads files or starts programs runs every time, unless `OPENS` there lists what it opens. Each entry holds a hash of the code that decides what the test opens; after an edit to that code the test runs every time, with a note, until someone checks the list and updates the hash.
+
 Bun 1.5.0 runs formatting, linting and type checking with its built-in `bun fmt`, `bun lint` and `bun check`; older
 versions have no `bun lint`, so install that version locally. It is pinned in `package.json` (`packageManager`), in
 every `setup-bun` step, in the CircleCI config and on the cloud box (`scripts/check-box.ts`), and `tests/toolchain.test.ts` fails when a pin
 drifts or an old tool comes back. The scripts pass `--no-script` because `package.json` has its own `lint` and `check`
 scripts. Tests, the build, deploy and the other `.ts` scripts stay on Node: `bun test` fails the tests that need the
 Node module loader in `tests/register.ts`, and `bun --bun cf build` exits with an error.
+
+Build with `bun run build` (add `--mode test` for the test site). It is `cf build` with two native threads, a compile
+cache in `node_modules/.cache` and memory handed back early: the same output for about 510 MB instead of 850.
+`bunx cf build` works too and takes the old amount.
 
 - `bun run format` formats the code with `bun fmt` (`.oxfmtrc.json`, 120 columns); `bun run format:check` only reports.
   HTML, Markdown and `public/assets` are left alone.
@@ -122,8 +132,8 @@ Changes reach `main` through a pull request:
 1. Commit on a branch (the hooks run), push it and open a PR against `main` (`gh pr create`). Add one change
    fragment, `changes/<slug>.md` (format in `changes/README.md`), instead of bumping the version; the release PR
    runs `bun run release:cut` to bump and roll the fragments up (docs/LIVE_FIX.md "Versions").
-2. Run `bun run ci:box` on the committed branch: every PR check (format, lint, types, unit tests, build, audit) on a
-   cloud box, and a secret scan of the branch's history on your machine. Once the checks have run, its last line names the commit, says
+2. Run `bun run ci:box` on the committed branch: every PR check (format, lint, types, unit tests, build, audit) on three
+   cloud boxes side by side, and a secret scan of the branch's history on your machine. A part whose box does not start runs here instead. Once the checks have run, its last line names the commit, says
    passed or FAILED, and where it ran; put that line in the PR. Run it again after each push. Don't wait for CircleCI or start the GitHub Actions
    workflow by hand; that workflow is for PRs from forks. A fresh reviewer agent, one that didn't write the
    change, reviews the PR against `AGENTS.md` and `DESIGN.md` and posts its findings on the PR. CodeRabbit no longer
@@ -132,19 +142,28 @@ Changes reach `main` through a pull request:
 4. Deploy the branch to staging with `bun run deploy:test` and check it, then squash-merge. The wrapper refuses a dirty
    tree and a live commit that isn't an ancestor of yours (docs/LIVE_FIX.md). Production deploys from `main`, gradually
    (`node scripts/deploy.ts rollout start`, then `rollout promote`; docs/LIVE_FIX.md "Gradual rollout"); the one exception is a `hotfix/*` branch deployed with `hotfix=true` (docs/LIVE_FIX.md).
+   `rollout check --soak <seconds>` (0 to 3600) waits until the newest deployment has served that long, counted from its
+   creation time on the server's clock, and until each live version with a commit answers `/api/health` with it (60 s limit
+   per version). It exits 1 on that timeout, or when the newest deployment changed during the wait, and runs no smoke test
+   or log query until then. `rollout check` runs the smoke tests and the error log query at the same time. `scripts/logs.ts`
+   makes one query for `--errors`, and `--limit` (up to 2000) is read in one call. A log answer that is
+   missing, unreadable or unfinished exits 1; it never reads as no errors.
 
 ## Tests
 
 `bun run test:all` runs:
 
-- `bun run check` (format, lint, types and the unit tests; `bun run test:unit` on its own; `bun run check:box` runs it
-  on a cloud box, or here when there is none),
+- `bun run check` (format, lint, types and the unit tests; `bun run test:unit` on its own; `bun run check:box` splits it over three cloud boxes, and runs a part here when its box does not start),
 - both builds and the workerd upload test,
 - the browser tests,
 - the home page's film and bevel shaders, checked by the pixels they draw (`bun run test:shaders`; needs no dev server),
 - a local end-to-end duel against a `cf dev` it starts on port 5199 with its own state folder.
 
-`bun run test:all:box` runs the same suite on cloud boxes, split into 8 jobs and at most 8 boxes at once, so this machine stays free. Each box that needs them builds, makes its own throwaway `.dev.vars` (yours is never sent), and starts and seeds its own server. It does not cover `tests/ui.ts`, which has not finished on a box within 280 s: run `node scripts/test-all.ts ui` here. A box that could not start its test shows `NO BOX` and fails the run. `node scripts/test-all.ts <name>...` runs only the named tests; the names are `build-versions`, `upload-workerd`, `ui`, `e2e-local`, `smoke`, `dev-ui`, `arena-browser`, `overlay-gpu-restart` and `shaders`.
+`bun run test:all:box` runs the same suite on cloud boxes: 6 jobs on 6 boxes at once, so this machine stays free. Only the job whose tests read the build output builds (`build-versions`, `upload-workerd`, `overlay-gpu-restart`, `shaders`); each job first deletes an old build. Each box makes its own throwaway `.dev.vars` (yours is never sent), and starts and seeds its own server where a test needs one. It does not cover `tests/ui.ts`: run `bun run test:ui:box` for that. A box that could not start its test shows `NO BOX` and fails the run. `node scripts/test-all.ts <name>...` runs only the named tests; the names are `build-versions`, `upload-workerd`, `ui`, `e2e-local`, `smoke`, `dev-ui`, `arena-browser`, `encode-failures`, `overlay-gpu-restart` and `shaders`.
+
+Run `tests/ui.ts` with `bun run test:ui:box` by default, not on your own machine. It splits the tests over 7 boxes, checks that every test ran exactly once (`ui: N of N tests ran`) and takes about 3 minutes. To rerun one test, give the source line of its `withPage` call or a line inside it: `bun run test:ui:box <line>` (30 to 50 s), or `node tests/ui.ts <line>` against a dev server here. Tests in a `for` loop share a line, so all of them run. A failing test prints this command. Screenshots of a box run stay on the box; run the one test here when you need to look at them. Only one such run per folder at a time: a folder gets 8 boxes. `check:box` and `ci:box` need 3, so run them before or after it.
+
+For pictures of pages, use `bun run shots:box <path>...` instead of a local browser: it takes them on a cloud box, 8 at a time, and never opens Chrome on this machine. Example: `bun run shots:box / "/?channel=<login>" /start/`. It takes each page at 390, 1280 and 1440 wide (`--widths 390,1280`), signed out unless you add `--as owner` (or `alice`, `bob`, `carol`: the seeded test users), and prints the path of each PNG in a new temp folder (`--out <folder>` picks a new or empty folder outside the repo). The box builds the site, then serves the working tree with `cf dev` and seeded data, with its network cut, so no page can reach staging, production or Twitch. Pictures show the page with reduced motion, so animations are at their end state. The run fails and names the page and width when a page does not load, logs an uncaught error or its picture did not come back, and says `NO BOX` when no box started. `--jobs 1` takes them one after another. Open a local browser only to click through a page or to check motion.
 
 `bun run test:staging` checks the deployed test site without a browser and `bun run test:staging:overlay` opens its
 demo overlay in headless Chrome. `bun run test:prod` is the read-only production smoke test to run after each production
@@ -158,7 +177,7 @@ temp folder that are older than a day and whose port nothing listens on.
 Only one browser test runs at a time on a machine, across every checkout: `launchChrome()` holds local port 18797 while
 Chrome is open, and a second run prints "browser turn: waiting" until it is free (it gives up after 45 minutes). Count
 that wait in any time limit you put around a browser test. `UI_JOBS` sets how many pages `tests/ui.ts` opens at once
-(default 2).
+(default 2). On a box it is 1: two pages at once starve each other there, because a box has no GPU. One test may open several Chromes at once (`tests/smoke.ts`, `tests/dev-ui.ts` and `tests/shaders.ts` do); they share its one turn.
 
 The end-to-end test signs EventSub webhooks with the `AUTH_SECRET` from `.dev.vars`. `MINI_PORT`
 and `MINI_PERSIST` change the dev port and the local state folder.
@@ -166,6 +185,8 @@ and `MINI_PERSIST` change the dev port and the local state folder.
 A test that runs git in a scratch folder passes it an env without the `GIT_*` variables (see
 `gitFreeEnv` in `tests/strict-check.test.ts`). Hooks export `GIT_DIR`, so from a linked worktree a
 child `git init` would re-initialize the real repo and set `core.bare = true`.
+
+`node tests/intro-bench.ts` measures the home page intro as a visitor gets it (run `bun run build` first; `box run "bun install --frozen-lockfile && bun run build && node tests/intro-bench.ts"` runs it on a box). It serves the built site to Chrome in five cases: no network limit at 1440 px with 1x and 6x CPU slowdown, slow 4G (1.6 Mbps, 150 ms) at 1440 px with 1x CPU, slow 4G on a 390 px phone view with 6x CPU slowdown, and slow 4G with the knight picture and `characters.json` blocked. Each run prints the time to the first 3D frame, the picture step, the longest freeze, the blocking time, the JS and draw calls per frame, and the KB loaded. `--runs N` sets runs per case (default 3). It exits 1 when a run never reaches the first 3D frame or has a page error. `node tests/intro-load.ts` checks what loads before the first 3D frame and that the arena uploads the same geometry and makes the same draw calls (it builds the page itself; it does not see positions, colours, lights or the camera).
 
 ### Cutout score set
 
