@@ -326,7 +326,9 @@ On Cloudflare the daily run is a Workflow, `<worker name>-backups`: one instance
 with a step per channel that is retried 3 times before it counts as failed. To see a run, open **Workers & Pages >
 Workflows > <worker name>-backups** in the dashboard and pick the day's instance: each step shows its tries and error.
 Instances are kept 3 days on the Free plan. A channel that still failed is logged as "Daily backup failed for N
-channel(s)" in the owner page's error log. If the Workflow can't be started, the cron backs up channel by channel.
+channel(s)" in the owner page's error log. If the Workflow can't be started, or today's instance already errored or was terminated, the cron backs up channel
+by channel. A list or prune step that fails for good is logged as a Worker error ("list channels" or "prune" in its
+context) before the instance errors.
 
 ## Settings to add
 

@@ -29,8 +29,15 @@ export class BackupWorkflow extends WorkflowEntrypoint<Env, BackupParams> {
       headers.set("X-Mini-Channel", channel);
       return env.ROOMS.get(env.ROOMS.idFromName(channel)).fetch("https://room" + path, { ...init, headers });
     };
+    // A step that fails for good is logged, then the instance errors: the log is what shows why the day has no backup.
+    const failedStep = async (name: string, e: unknown): Promise<never> => {
+      await step.do("log " + name, async () => logWorkerError(env, e, { step: name }));
+      throw e;
+    };
     // Steps run again only when they haven't finished, so the list is read once and the order stays the same.
-    const targets = await step.do("list channels", async (): Promise<BackupTarget[]> => backupTargets(env));
+    const targets = await step
+      .do("list channels", async (): Promise<BackupTarget[]> => backupTargets(env))
+      .catch((e: unknown) => failedStep("list channels", e));
     const results: BackupResult[] = [];
     for (const target of targets) {
       try {
@@ -45,19 +52,23 @@ export class BackupWorkflow extends WorkflowEntrypoint<Env, BackupParams> {
         results.push({ channel: target[0], ok: false, reason: e instanceof Error ? e.message : String(e) });
       }
     }
-    await step.do("prune", BACKUP_RETRY, async () => pruneBackups(env.BACKUPS!, at)); // !: checked above
     const failed = results.filter((r) => !r.ok);
     if (failed.length)
       await step.do("report", async () =>
         logWorkerError(env, new Error(`Daily backup failed for ${failed.length} channel(s)`), { failed }),
       );
+    await step
+      // !: checked above
+      .do("prune", BACKUP_RETRY, async () => pruneBackups(env.BACKUPS!, at))
+      .catch((e: unknown) => failedStep("prune", e));
     return results;
   }
 }
 
 // Called by the daily cron when BACKUP_FLOW is bound. The instance id is the day, so a second start that day (a cron
-// retry) finds it already there and does nothing. True when today's instance exists; false when the Workflow couldn't
-// be reached, and the cron then backs up channel by channel itself.
+// retry) finds it already there and does nothing. True when today's instance exists and is not errored or terminated;
+// false when the Workflow couldn't be reached, or today's instance failed, and the cron then backs up channel by
+// channel itself.
 export async function startBackupFlow(flow: Workflow<BackupParams>, at: number): Promise<boolean> {
   const id = "backup-" + backupDay(at);
   try {
@@ -66,8 +77,27 @@ export async function startBackupFlow(flow: Workflow<BackupParams>, at: number):
   } catch (e) {
     // anything can be thrown; an Error's message reads best
     const message = String((e as { message?: unknown } | null | undefined)?.message || e);
-    if (/already exists/i.test(message)) return true;
-    console.warn("backup workflow did not start", id, message);
+    if (!/already exists/i.test(message)) {
+      console.warn("backup workflow did not start", id, message);
+      return false;
+    }
+    return !(await sameDayInstanceFailed(flow, id));
+  }
+}
+
+// An instance that already exists counts as today's backup unless it failed. When its status can't be read, it is
+// assumed to be running, so the channels are not backed up a second time.
+async function sameDayInstanceFailed(flow: Workflow<BackupParams>, id: string): Promise<boolean> {
+  try {
+    const { status } = await (await flow.get(id)).status();
+    return status === "errored" || status === "terminated";
+  } catch (e) {
+    console.warn(
+      "backup workflow status unreadable",
+      id,
+      // A thrown value is not always an Error, so its message is read only when it has one.
+      String((e as { message?: unknown } | null | undefined)?.message || e),
+    );
     return false;
   }
 }
