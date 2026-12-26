@@ -719,6 +719,7 @@ export async function openBroadcaster(env: Env, channel: string): Promise<Broadc
     const renewed = await answer(r, parseTwitchTokens);
     if (!renewed) throw new Error("Broadcaster must reconnect Twitch");
     token = { ...token, ...renewed, validatedAt: 0 };
+    await keep(); // before any use: Twitch may have retired the old refresh token already
   };
   // Twitch's token answer lists its scopes as `scope`; a validation stores them as `scopes`.
   const scopes = (): string[] =>
@@ -756,7 +757,6 @@ export async function openBroadcaster(env: Env, channel: string): Promise<Broadc
       let r = await call();
       if (r.status === 401) {
         await renew();
-        await keep();
         r = await call();
       }
       return r;
