@@ -1,7 +1,7 @@
 // After `bun run build`, in the build output: every built page (8 pages) loads its stylesheets from /assets/build/ under
 // a content hash. The shared design sheet is the first stylesheet on each page, appears once, and keeps the rules of
-// public/dashboard.css in the same order. The page's font preload is the font URL the sheet uses. The fixed-name sheet
-// stays in the build.
+// public/dashboard.css in the same order. The page's font preload is the font URL the sheet uses. Each page's
+// own sheets keep their rules too, and the fixed-name /dashboard.css and /dev.css stay in the build.
 // Starts no server or browser. Prints one PASS line per check and exits non-zero at the first failure.
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -155,15 +155,38 @@ assert.equal(
 );
 pass("the built design sheet has the same rules, in the same order, as public/dashboard.css");
 
+// Each page's own sheets, after the design sheet, keep the rules of their sources in the same order.
+const OWN: Record<string, string[]> = {
+  "index.html": ["src/dashboard/fighter.css", "src/dashboard/practice.css"],
+  "intro/index.html": ["src/intro/intro.css"],
+  "admin/index.html": ["src/admin/setup.css"],
+  "admin/dev/index.html": ["public/dev.css"],
+};
+for (const page of PAGES) {
+  const built = sheetsOf(linksOf(readOut(page))).slice(1);
+  const source = (OWN[page] ?? []).map((file) => normalise(fs.readFileSync(file, "utf8")));
+  assert.equal(
+    built.map((l) => normalise(readOut(l.href))).join(""),
+    source.join(""),
+    `${page}: its own sheets have the same rules in the same order as ${OWN[page]?.join(", ") ?? "none"}`,
+  );
+}
+pass("each page's own sheets have the same rules, in the same order, as their sources");
+
 // Size: the built design sheet is under 75 percent of public/dashboard.css.
 const builtSize = fs.statSync(path.join(OUT, designHref)).size;
 const sourceSize = fs.statSync(path.join(SRC, "dashboard.css")).size;
 assert.ok(builtSize < sourceSize * 0.75, `built design sheet is ${builtSize} bytes, not under 75% of ${sourceSize}`);
 pass(`built design sheet is ${builtSize} bytes, under 75% of the ${sourceSize}-byte source`);
 
-// Old name: the fixed-name sheet is still in the build, byte-equal to public/.
-assert.equal(readOut("dashboard.css"), sourceCss, "dashboard.css is in the build, byte-equal to public/");
-pass("the fixed-name design sheet is still in the build, unchanged");
+// Old names: the fixed-name sheets are still in the build, byte-equal to public/.
+for (const name of ["dashboard.css", "dev.css"])
+  assert.equal(
+    readOut(name),
+    fs.readFileSync(path.join(SRC, name), "utf8"),
+    `${name} is in the build, byte-equal to public/`,
+  );
+pass("the fixed-name sheets are still in the build, unchanged");
 
 // The not-found page still finds its styles and font in the build.
 const notFound = linksOf(fs.readFileSync(path.join(OUT, "404.html"), "utf8"));
