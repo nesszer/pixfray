@@ -204,7 +204,7 @@ function useOther(f: Other) {
 }
 
 const signinNotes = {
-  none: "Sign-in is unavailable right now, so profiles can't be saved. You can still browse characters and the leaderboard.",
+  none: "Couldn't check your sign-in. Wait 10 seconds, then reload the page to save your fighter.",
   off: "Twitch sign-in isn't set up on this server yet, so profiles can't be saved. You can still browse characters and the leaderboard.",
   on: "Sign in with Twitch to save your fighter. It shares only your public Twitch name, and ranked duels need a saved profile.",
 };
@@ -229,7 +229,8 @@ export function renderSignedIn() {
   );
   // one sign-in button: the preview card's, next to what it saves
   if (!saveSignin.hidden) $("#who").replaceChildren();
-  note.hidden = signedIn() || Boolean(s?.configured); // the usual signed-out case: the card's hint says what sign-in shares
+  // hidden until the first answers arrive, and in the usual signed-out case: the card's hint says what sign-in shares
+  note.hidden = state.loading || signedIn() || Boolean(s?.configured);
   $("#signin-hint").hidden = true; // the greeting carries its sentence
   note.textContent = signinNotes[!s ? "none" : s.configured === false ? "off" : "on"];
   $("#my-stats").hidden = !p;

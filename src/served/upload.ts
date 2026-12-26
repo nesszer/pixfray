@@ -91,9 +91,9 @@ async function api(path: string, { method = "GET", body }: { method?: string; bo
       headers: body ? { "Content-Type": "application/json" } : {},
       body: body ? JSON.stringify(body) : undefined,
     } as RequestInit);
-    const edge = edgeLimited(res.status, res.headers.get("Content-Type"), res.headers.get("Retry-After"));
-    if (edge) return { ok: false, status: 429, data: edge };
     const data = await res.json().catch(() => null);
+    const edge = edgeLimited(res.status, res.headers.get("Content-Type"), res.headers.get("Retry-After"), data);
+    if (edge) return { ok: false, status: 429, data: edge };
     return { ok: res.ok, status: res.status, data };
   } catch (error: any) {
     // any: whatever fetch threw; ?. reads its message when it has one
