@@ -136,6 +136,7 @@ export const devTokenRefused = (): Response =>
   fail(403, "The dev token can't do this; sign in as the owner", "dev_token_not_allowed");
 // Ops that change what runs need a recent Twitch sign-in, so a stolen long-lived session cookie can't ship code.
 const FRESH_OPS = ["code/save", "deploy", "promote", "hotfix", "rollback"];
+// A restore's write needs the same sign-in (checked where FRESH_OPS is read); reading that route (GET) stays open.
 const fail = (status: number, error: string, reason: string, extra: JsonObject = {}): Response =>
   json({ error, reason, ...extra }, status);
 
@@ -144,8 +145,9 @@ export async function handleDeveloper(request: Request, env: Env, c: DevContext)
   if (!c.user) return fail(401, "Sign in with Twitch", "sign_in_required");
   if (!c.owner) return fail(403, "Owner only", "owner_only");
   const method = request.method,
-    op = c.path.slice("/api/dev/".length).replace(/\/+$/, "");
-  if (!c.dev && !["GET", "HEAD"].includes(method) && request.headers.get("Origin") !== c.url.origin)
+    op = c.path.slice("/api/dev/".length).replace(/\/+$/, ""),
+    writes = !["GET", "HEAD"].includes(method);
+  if (!c.dev && writes && request.headers.get("Origin") !== c.url.origin)
     return fail(403, "Same-origin request required", "cross_origin");
   const route = ROUTES[op];
   if (!route) return fail(404, "Unknown developer route", "unknown_route", { op });
@@ -157,7 +159,7 @@ export async function handleDeveloper(request: Request, env: Env, c: DevContext)
       "Saving code and test deploys need the owner signed in with Twitch, not the dev token",
       "owner_session_required",
     );
-  if (!c.dev && FRESH_OPS.includes(op) && !c.fresh)
+  if (!c.dev && (FRESH_OPS.includes(op) || (writes && op === "restore")) && !c.fresh)
     return fail(403, "Sign in again to do this (within the last 10 minutes).", "fresh_login_required");
   let body: JsonObject | null = null;
   // Caught here so a bad body gets its own reason rather than the generic upstream error.
@@ -863,6 +865,13 @@ async function promote({ g, gh, body }: GithubArgs): Promise<Response> {
   if (body.number) {
     const pr = await gh("/pulls/" + body.number, parseGhPull);
     if (!pr.ok) return ghError(pr, "Read pull request");
+    // A fork's branch can carry a live-fix/* name too; only this repository's branches ship.
+    // Compare numeric ids, so a renamed or transferred repository still matches. A missing repo is refused.
+    const headRepo = pr.data.head.repo?.id;
+    if (headRepo === undefined || headRepo !== pr.data.base?.repo?.id) {
+      const error = "Only pull requests whose head branch is in this repository can be promoted";
+      return fail(400, error, "invalid_pull_request");
+    }
     if (pr.data.base?.ref !== g.base || !BRANCH.test(pr.data.head?.ref || "")) {
       const error = "Only live-fix/* or hotfix/* pull requests into the base branch can be promoted";
       return fail(400, error, "invalid_pull_request");

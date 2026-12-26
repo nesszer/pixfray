@@ -36,6 +36,18 @@ someone else's. The question waits 10 minutes; after that, sign in again.
 After sign-in you land on the Stream setup tab of your mod controls. Later, opening `/admin/` while
 signed in takes you straight to your channel, and signing in or out keeps you on the same page.
 
+### Try a duel before you go live
+
+Beside the checklist (below it on a narrow screen) is a **Sample stream**: the overlay with made-up fighters. Under it
+is a **Test chat** with `!fight @Mochi` already typed. Press **Send** and Bean and Mochi fight one duel in the sample
+stream, the way your viewers will see it. You can do this before the bot or OBS is connected.
+
+- Nothing is saved, nothing is posted in your Twitch chat and nothing shows on your stream.
+- If Send says the picture hasn't loaded yet, scroll to the sample stream and send again.
+- Changing a quick pick in the overlay step (character size, duel sounds, bot posts, bot replies) says in the test chat
+  what it changed. The sample stream reloads at the new character size.
+- With reduced motion turned on in your system settings, the test chat gives the result without playing the duel.
+
 ## 2. Add the PixFray bot to your chat
 
 If you allowed the bot when you signed up, or when you click **Add the PixFray bot** and approve on

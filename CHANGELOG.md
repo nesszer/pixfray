@@ -15,6 +15,142 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.35.0 - 2026-12-26
+
+The fighter page is built around a practice chat. Its line starts as `I fight as <picked fighter>`; **Send** saves the pick through the same profile form as before, and the bot answers a name that matches no fighter or more than one. A character rail under the 3D stage picks fighters too, and the page shows one preview beside the chat on desktop.
+
+**Try one duel**, under the "On stream" preview, starts a practice duel: `!fight @trainingbot` against a rival with HP plates, no Elo and nothing sent to a channel. When the duel is won, **Send** gives way to a gold **Copy !fight and open chat**, which copies `!fight @` and opens the channel's Twitch popout chat in a new tab without sending anything; a plain **Fight again** replays it. **Back to my fighter** leaves practice and restores the form. After a fresh save with no record, **Next: try one duel** replaces the form row.
+
+On desktop the **Wearing** list sits under the tabs. On phones, offers to use a fighter from another channel are one row in the chat panel, so **Send** stays on screen. A channel that was never set up shows no fighter stage.
+
+- `src/dashboard/chat-line.ts`: parses the chat line (`I fight as` plus a fighter's id, label or unique prefix).
+- `src/dashboard/fighter.ts`: the chat submit handler, and `pickCharacter` shared by the rail, the character grid and the chat.
+- `src/dashboard/practice-view.ts`: the practice duel, the copy and open button, and Fight again.
+- `src/dashboard/save.ts`: Send reads **Send** on the fighter page; a second save while one is in flight is ignored; the next-duel button after a fresh save.
+- `src/dashboard/rail.ts`: the rail tiles, arrows and window around the picked fighter.
+- `src/dashboard/fighter.css`: the desktop two-column layout; on phones the chat is fixed at the bottom and folds to a pinned status line past 40 px of scroll; on a phone held sideways it sits beside the fighter.
+- `src/fighter3d.ts`: in a duel the two fighters face each other with the camera pulled back; a rival still walking off keeps its exit when a look is swapped in, so nothing leaks or flashes.
+- `public/dashboard.css`: removed the rules for the old hero card, away bar and top-of-page state that nothing rendered.
+- `tests/fighter-chat.test.ts`: the chat line cases.
+- `tests/ui.ts`: rail, chat and grid picks agree on one save request; phone log; no overflow at 320 to 1440 px; the copy and Fight again flow; the stage is in view on Send at 1280x800 and at 390x844 scrolled down; 20 enter/leave cycles of a rival return the renderer's geometry and texture counts to their start values.
+
+Stream setup now opens with a test chat and a sample stream, so streamers can try a duel before they go live.
+
+- New: Stream setup has a sample stream picture and a test chat. "!fight @Mochi" plays one scripted duel in the picture, and nothing is posted to a real chat. Send waits until the picture says it is ready.
+- New: The checklist shows the OBS connection status and the overlay tile before the picks, and Copy link comes first on touch screens.
+- New: Changing a pick tells you what it did in the test chat.
+
+## 0.34.10 - 2026-12-26
+
+`bun run check:changed` is a quick check after an edit: about 2 s instead of 17 s for a page file, on the same machine.
+
+- `scripts/check-changed.ts`: runs every `check:fast:run` step on the whole repo side by side, plus the unit tests the edited files can change. A config, a deleted or renamed file, no edit or no git runs `bun run check`.
+- `scripts/lib/changed-tests.ts`: picks the tests by import graph. A test that opens files runs every time unless its entry in `OPENS`, guarded by a hash, lists what it opens.
+- `docs/DEVELOPMENT.md`: when to use the quick check and when the full one.
+
+`bun run check`, `bun run check:box` and `bun run ci:box` run their steps side by side. `bun run check` runs its steps at once
+through scripts/check.ts and prints one line per step. `ci:box` splits the check over three boxes that run at the same time,
+with the build, the audit and the secret scan beside them.
+
+- scripts/check.ts (new): runs the check:fast steps and the unit tests in parallel. `--shard=i/n` runs one shard of the unit tests.
+- package.json: `check` runs scripts/check.ts.
+- scripts/lib/check-box.ts: the box command for each of the three parts, and the side-by-side shell lines. The box setup no longer runs `git add` and reuses a pinned Bun it already has. A failed part names its exit, or says it never finished.
+- scripts/check-box.ts: starts the three boxes and the secret scan at once, stops if the files change before every box has them, and names the commit it started on.
+- docs/DEVELOPMENT.md, docs/CONTRACTS.md: say the checks run side by side.
+- tests/check-box-parts.test.ts (new): one failed part among side-by-side parts fails the run; a change while the boxes run stops it and names the commit it started on.
+- tests/check-box.test.ts, tests/faster-box.test.ts: drop git's GIT_* variables first, so a run from a git hook cannot write into the real repo.
+
+Times for `bun run ci:box` (wall clock, 3 runs each). Before is commit 2125f51, after is this change:
+
+- before: 17.5 s, 17.6 s, 16.1 s
+- after: 7.7 s, 7.1 s, 6.8 s
+
+The median went from 17.5 s to 7.1 s, about 2.5x faster. The 2x goal was reached, the 4x aim was not. With PARTS 1 the median is 11.0 s, with PARTS 2 it is 9.1 s, and with PARTS 3 it is 7.1 s, so PARTS stays 3. From the start of the command to the first box's start line took 4.9 s, 1.6 s and 1.4 s in three runs (median 1.6 s). That covers box start, upload and our short setup, and it is the only part the box tool could speed up. The rest is our own checks: the slowest is the first box's share of the unit tests, 4.9 to 5.4 s.
+
+`bun run test:all:box` runs the suite on 6 boxes at once, not 8. Only the job whose tests read the build output builds.
+
+- scripts/test-all.ts: TestSpec has `noBuild`. e2e-local, smoke, dev-ui, arena-browser and encode-failures set it, since they need only `cf dev`. Named mode runs both `cf build` steps only when a named test has no `noBuild`. The header says so.
+- scripts/lib/test-box.ts: the 6 jobs (e2e-local; dev-ui and arena-browser; encode-failures; smoke; build-versions, upload-workerd, overlay-gpu-restart and shaders; check). Each job deletes `.cloudflare/output` before it starts. The summary name column is wider.
+- docs/DEVELOPMENT.md: the `test:all:box` paragraph says 6 jobs and which job builds, and the names list has `encode-failures`.
+
+Times for `bun run test:all:box` (wall clock, 3 runs each). Before is commit 2125f51, after is this change:
+
+- before: 93 s, 88 s, 88 s
+- after: 87 s, 85 s, 83 s
+
+After, run 2 per job: check 14 s, build job 30 s, smoke 40 s, dev-ui and arena-browser 65 s, encode-failures 66 s, e2e-local 84 s.
+
+The run now waits for e2e-local. e2e-local waits for real duel cooldowns and a 10 s inactivity cancel, then takes its page pictures, so the run is as slow as that test. Box start and upload belong to the box tool, and only that tool can make them faster; for ci:box they took 1.4 to 4.9 s with our setup, and they were not timed apart for this suite. The 2x goal was not reached (about 1.05x). Only splitting e2e-local can cut the wall time further.
+
+Follow-ups, not done here: after PR #239 lands, split e2e-local into its game part (about 52 s) and its page pictures, which need the duel's saved result because the leaderboard must show alice_e2e. Also run tests/encode-failures.ts with reduced motion, measured at 56 s before and 28 s after.
+
+The picture tools use far less CPU, with byte-identical results. Building the idle pictures takes 0.6 CPU seconds instead of 2.5, the two tests that decode every sprite sheet take 0.7 instead of 4.1 together, and the cutout contact sheet no longer cuts each picture twice (4.6 CPU seconds instead of 8.3). `bun run build` peaks at about 510 MB instead of 850 and takes 1.8 CPU seconds instead of 2.2, with the same output.
+
+- `scripts/lib/png-io.ts`: one unfilter loop per PNG filter, a `decodeCrop(buf, rect)` that equals `crop(decodePng(buf), rect)`, `zlib.crc32` for chunk checksums, a sized inflate buffer, and typed-array resize weights.
+- `scripts/build-idle.ts`: the idle picture decodes only its frame with `png.decodeCrop`.
+- `scripts/lib/thumb-hash.ts`: `idleHash` decodes only its frame with `decodeCrop`.
+- `scripts/lib/cutout-score.ts`: `loadSet` takes a `keep(index)` filter, so a thread decodes only the pictures it scores.
+- `scripts/lib/cutout-threads.ts`: each thread loads its own share with `loadSet(undefined, (i) => i % THREADS === share)`.
+- `scripts/sprite-score.ts`: the masks are kept while scoring, and the contact sheet draws `masks[i]` instead of cutting each picture again.
+- `package.json`: `build` limits the bundler's threads and reuses Node's compile cache; `test:twitch-loop` builds through it.
+
+A palette picture with a broken index outside the cropped frame no longer stops the crop; `tests/idle-pictures.test.ts` still decodes every sheet in full.
+
+`promote` takes only pull requests whose head branch is in this repository. The check compares numeric repository ids, not names, so a repository that was renamed or moved still passes while `GITHUB_REPO` holds its old name. A pull request from a fork, or one whose head or base repository is missing, is refused with 400 `invalid_pull_request` before anything is merged or deployed, including an already-merged one.
+
+- `server/developer.ts`: the repository id check in `promote`, before the base and branch checks.
+- `server/parse.ts`: reads `head.repo` and `base.repo` on a pull request answer as `{ id }`. A null or missing one is accepted so `promote` can refuse it; a malformed one is a `github_error`.
+- `tests/dev-api.test.ts`: fork, same name with a different id, deleted fork, missing or null base repository, missing and malformed head repository, already-merged fork, and a transferred repository whose `GITHUB_REPO` holds the old name.
+- `tests/parse.test.ts`: the accepted and refused `head.repo` and `base.repo` shapes.
+- `docs/LIVE_FIX.md`, `docs/CONTRACTS.md`: the rule and the `invalid_pull_request` error.
+
+Restoring a channel's data (the POST to `/api/dev/restore`, and its undo) now needs the owner's Twitch sign-in from the last 10 minutes, the same as saving code and deploys. Reading the restore page still works with an older sign-in.
+
+- `server/developer.ts`: a `restore` write needs the fresh sign-in too; GET stays open.
+- `tests/dev-api.test.ts`: a stale or old session gets 403 `fresh_login_required` on POST, and nothing is armed or changed.
+- `docs/CONTRACTS.md`, `docs/LIVE_FIX.md`, `docs/DEVTOOLS.md`: the restore rows and the sign-in limits.
+
+`bun run shots:box <path>...` takes full-page PNG screenshots of the local site on one cloud box, up to 8 at a time, with the network cut off on the box. The PNG files come back to a folder outside the repo, and the command prints their absolute paths. A failure exits non-zero and names the page and width. A box that cannot start prints `NO BOX`. Pictures use reduced motion and fresh seeded data.
+
+- `scripts/shots-box.ts`: the command, the box side (`--on-box`) and the local checks of each picture.
+- `scripts/lib/shots-box.ts`: argument parsing, the picture list, the box output protocol, the verdict and the remote command.
+- `tests/shots-box.test.ts`: unit tests for the pure parts and fake-box runs.
+- `package.json`: the `shots:box` script.
+- `docs/DEVELOPMENT.md`: the command, for agents to use instead of local screenshots.
+
+The commit and push hooks skip a check that already passed on exactly the same files, installed packages and tool versions, in any worktree of the clone. A full pass of a hook, `bun run check`, `bun run check:fast`, `bun run test:unit`, `bun run ci:box` or `bun run check:box` counts. Anything in doubt runs the check, and the secret scan always runs.
+
+- `scripts/lib/pass-record.ts` (new): the key of the files, packages and tools, and one small record per pass in `pixfray-passes/` in the shared git folder. A record is written only when nothing changed during the run, and stops counting after 14 days.
+- `scripts/passes.ts` (new): asks for the hooks, and runs a check and records a full pass.
+- `.githooks/pre-commit`, `.githooks/pre-push`: ask first, after the secret scan, and say in one line when they skip.
+- `scripts/check.ts`, `scripts/check-box.ts`: record a full pass; a sharded, failed or changed-during-the-run one records nothing.
+- `package.json`: `check:fast` and `test:unit` go through `scripts/passes.ts`; `check:fast:run` holds the three fast steps.
+- `tests/pass-record.test.ts` (new): runs the real hooks in a scratch clone.
+
+One run each on the iMac Pro (36 threads, load average 11 to 28), wall time and CPU time (user and system together). Before is commit e987faf.
+
+- commit, before: 4.1 s wall, 2.5 CPU seconds
+- commit, same content already passed: 0.45 s wall, 0.47 CPU seconds
+- commit, changed content: 5.3 s wall, 3.7 CPU seconds
+- push, before: 18.0 s wall, 190 CPU seconds
+- push, same content already passed: 0.57 s wall, 0.60 CPU seconds
+- push, changed content that no box has passed: 26 to 28 s wall, 265 to 287 CPU seconds (two runs; without the new hook tests 20 to 22 s and 203 to 206). Run `bun run ci:box` first and the push costs 0.6 CPU seconds.
+
+The home page test no longer fails now and then on a slow box. The "Type a message first." hint hides itself after 2.6 s, and the test read it after the click had returned, which can be later than that. The page now records at the submit whether the hint shows.
+
+- `tests/ui.ts`: the empty-box check of the home page.
+
+`bun run test:ui:box` runs all of `tests/ui.ts` on 7 cloud boxes in about 3 minutes, so it no longer holds this machine's browser turn. It compares the tests the boxes report with the full list and fails when one is missing, ran twice or was not reported. `bun run test:ui:box <line>` and `node tests/ui.ts <line>` run only the test at that source line, and a failing test prints that command.
+
+The suite failed on a box because a box has no GPU and no mouse. With two pages at once the second click of a purchase came after the 6 s confirm window, so nothing was bought: boxes run one page at a time. One frame can take 2 s there, so three tests get a longer fake answer or a still 3D stage on Linux, and the tile test scrolls back to a tile that was never drawn.
+
+- `scripts/ui-box.ts`: starts the boxes, prints the last lines of a failing shard, the summary and the rerun commands.
+- `scripts/lib/ui-box.ts`: the shards, the line choice, the remote command, the coverage check and the summary text.
+- `tests/ui.ts`: runs all tests, a shard (`UI_SHARD`) or lines (arguments, `UI_LINES`); the timing fixes for Linux.
+- `tests/ui-box.test.ts`, `tests/ui-box-flow.test.ts`: tests of the pure parts and of the launcher with a fake box.
+- `package.json`: the `test:ui:box` script.
+- `AGENTS.md`, `DESIGN.md`, `docs/DEVELOPMENT.md`: the box command.
+
 ## 0.34.9 - 2026-12-25
 
 A viewer's sprite status and an AI redraw read today's counts through an index, not the whole history (`server/sprites.ts`, `server/sprite-ai.ts`).
