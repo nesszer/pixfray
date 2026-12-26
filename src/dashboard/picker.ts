@@ -15,7 +15,7 @@ export async function pickChannel() {
   document.title = "PixFray: pick your stream";
   for (const a of document.querySelectorAll(".topbar .nav-cta, .topbar .brand"))
     a.setAttribute("href", a.classList.contains("brand") ? "/" : "/play/");
-  for (const el of [$<HTMLElement | null>("#fighter"), $<HTMLElement | null>("body > .page")]) if (el) el.hidden = true;
+  for (const el of [$("#fighter"), $("body > .page")]) el.hidden = true;
   $("#pick").hidden = false;
   const [session, list] = await Promise.all([
     api("/api/session").then((r) => parseAnswer(r, parseSession, "the session")),

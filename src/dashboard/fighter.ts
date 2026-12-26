@@ -57,7 +57,7 @@ export function switchBuild(slot: number, start: Loadout | null = null) {
 }
 export function renderBuilds() {
   const box = $<HTMLFieldSetElement>("#builds"),
-    slots = state.owned.slots || 1,
+    slots = state.owned.slots,
     max = state.shop?.slots?.max || 5;
   box.hidden = !canShop();
   if (box.hidden) return;
@@ -369,7 +369,7 @@ export function renderPreview() {
   for (const s of document.querySelectorAll<HTMLButtonElement>(".swatch"))
     s.setAttribute("aria-pressed", String(s.dataset.color === d.color));
   colorInput.value = d.color;
-  const build = (state.owned.slots || 1) > 1 ? ` · Build ${state.slot + 1}` : "";
+  const build = state.owned.slots > 1 ? ` · Build ${state.slot + 1}` : "";
   $("#preview-caption").textContent = (entry ? entry.label || entry.id : "") + build;
   const words = [
     entry?.label,
@@ -388,8 +388,7 @@ export function renderPreview() {
   playBtn.disabled = !d.winEffect && !d.taunt;
   playBtn.hidden = playBtn.disabled;
   $("#win-link").hidden = !playBtn.disabled;
-  const box = $<HTMLDListElement | null>("#loadout");
-  if (!box) return;
+  const box = $<HTMLDListElement>("#loadout");
   const rows: [string, ItemKind | null, string][] = [
     ["Character", null, d.avatar],
     ["Colors", "recolor", d.recolor],

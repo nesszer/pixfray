@@ -34,9 +34,8 @@ export async function loadLeaderboard() {
         : "Couldn't load the leaderboard: " + errorText(r);
     return tbody.replaceChildren(emptyRow(6, why));
   }
-  state.leaderboard = r.data;
   const me = state.session?.user?.id,
-    rows = state.leaderboard;
+    rows = r.data;
   // The top three stand on plinths as voxels, like the 3D preview; with no rows, three open steps show what to take.
   const box = $("#podium");
   box.hidden = false;

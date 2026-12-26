@@ -182,7 +182,7 @@ export function renderPlayers() {
   );
   fillTable("players", rows, 7, "Nobody is in the arena. Characters appear after a viewer's first chat message.");
 }
-// Deleting a fighter's profile is the broadcaster's or the owner's (server/room-economy.ts removePlayer), so a mod gets
+// Deleting a fighter's profile is the broadcaster's or the owner's (server/worker.ts), so a mod gets
 // no button.
 const removeButton = (p: AdminPlayer | LeaderRow, key: string) =>
   !mayBroadcast()
@@ -371,7 +371,7 @@ for (const [id, action, confirmText, done] of RESETS)
   on(id, (b) => act(action, undefined, { button: b, confirmText, done }));
 const NAME = /^[a-z0-9_]{1,25}$/i;
 const nameIn = (id: string) => $<HTMLInputElement>(id).value.trim().replace(/^@/, "");
-// Mod gift: dollars to one saved fighter (server/channel.ts giftDollars). Negative takes them back.
+// Mod gift: dollars to one saved fighter (server/room-economy.ts giftDollars). Negative takes them back.
 onSubmit("#gift-form", async () => {
   const status = $("#gift-status"),
     username = nameIn("#gift-user"),
@@ -393,7 +393,7 @@ onSubmit("#gift-form", async () => {
   $<HTMLInputElement>("#gift-amount").value = "";
   await loadLeaderboard();
 });
-// Pair reset: one pair's ranked duels this stream start over (server/channel.ts resetPair), like !resetpair in chat.
+// Pair reset: one pair's ranked duels this stream start over (server/room-economy.ts resetPair), like !resetpair in chat.
 onSubmit("#pair-form", async () => {
   const status = $("#pair-status"),
     a = nameIn("#pair-a"),

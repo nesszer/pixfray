@@ -45,7 +45,7 @@ const GROUPS: { title: string; visible?: (config: Config, admin: Admin) => boole
       },
     ],
   },
-  // !checkin (server/channel.ts checkin) and how far upgrade levels count here (server/upgrades.ts effectiveStats).
+  // !checkin (server/room-economy.ts checkin) and how far upgrade levels count here (server/upgrades.ts effectiveStats).
   {
     title: "Check-ins",
     fields: [
@@ -59,7 +59,7 @@ const GROUPS: { title: string; visible?: (config: Config, admin: Admin) => boole
       { key: "maxStatLevel", label: "Highest stat level that counts", unit: "levels", min: 1, max: 200 },
     ],
   },
-  // PixFray dollars (server/channel.ts payDuels and give). Mods gift dollars from the Players tab.
+  // PixFray dollars (server/room-economy.ts payDuels and give). Mods gift dollars from the Players tab.
   {
     title: "Dollars",
     fields: [
@@ -74,7 +74,7 @@ const GROUPS: { title: string; visible?: (config: Config, admin: Admin) => boole
       { key: "giveMinDuels", label: "Finished duels before giving", unit: "duels", min: 0, max: 1000 },
     ],
   },
-  // The PixFray bot as a whole (server/channel.ts botCommand) and its timed !fray line (postReminder). Only channels the bot reads chat for.
+  // The PixFray bot as a whole (server/room-bot.ts botCommand) and its timed !fray line (server/channel.ts postReminder). Only channels the bot reads chat for.
   {
     title: "Chat bot",
     visible: (_, a) => Boolean(a.chatBot) && liveChat(a).connected === true,
@@ -166,10 +166,10 @@ const LABELS = Object.fromEntries<Label>([
   ["enabled", { label: "Duels enabled" }],
 ]);
 const get = (obj: unknown, key: string) =>
-  // each step reads one property of an object (or of anything else, which yields undefined as before)
+  // each step reads one property of an object (or of anything else, which yields undefined)
   key.split(".").reduce<unknown>((o, k) => (o == null ? undefined : (o as Record<string, unknown>)[k]), obj);
-const flatten = (config: Config | null | undefined) =>
-  Object.fromEntries([...FIELDS.map((f) => [f.key, get(config, f.key)]), ["enabled", config?.enabled]]);
+const flatten = (config: Config) =>
+  Object.fromEntries([...FIELDS.map((f) => [f.key, get(config, f.key)]), ["enabled", config.enabled]]);
 function show(key: string, v: unknown) {
   const f = LABELS[key];
   if (v === undefined) return "—";
