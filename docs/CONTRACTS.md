@@ -208,7 +208,9 @@ channel of that account only, so nobody can turn on someone else's channel.
 - `channel:<login>` = `{id, login, enabledAt, pausedAt?, pausedBy?, review?:{reasons, at}}`. At most 200 channels can be
   on; a new signup past that goes to `/start/?error=full`, and resuming a channel counts against
   the cap too. `pausedBy` is `owner` or `broadcaster`. A channel the owner turned off stays off until
-  the owner turns it back on: the streamer's `resumeChannel` gets 403 `owner_off`.
+  the owner turns it back on: the streamer's `resumeChannel` gets 403 `owner_off`. The owner's change always saves; a
+  streamer's change or sign-up saves only over the record it was checked against, and is checked again when that changed (409
+  `changed` after three tries).
 - Signup review: a new channel turns on at once only when the account is at least 30 days old and is
   Affiliate or Partner or has a saved past broadcast. Otherwise it is saved turned off (`pausedBy:owner`)
   with `review.reasons` from `young`, `never_streamed` and `unchecked` (the past-broadcast lookup failed),
@@ -816,8 +818,8 @@ read is added per command.
 
 AuthStore (server/auth.ts) is called over Durable Object RPC (`authStub(env, name)`); its `fetch` routes (`/entry`,
 `/consume`, `/hit`, `/daily`, `/list`) stay as the HTTP form of the same methods for the deploy window and the tests.
-`AuthApi`: `read(key)` (a session with its sign-out generation applied), `readSignedIn(key, channel)` (RPC only, `session:` keys only: that session, the owner record, `channel:<channel>` and, for a live session, `mod:<channel>:<user id>`, by key), `write(key, value, expires)` ->
-`{ok:true} | {ok:false, error, status:400|413}`, `remove(key)`, `take(key)` (read once, the old `/consume`),
+`AuthApi`: `read(key)` (a session with its sign-out generation applied), `readSignedIn(key, channel)` (RPC only, `session:` keys only: that session, the owner record, `channel:<channel>` and, for a live session, `mod:<channel>:<user id>`, by key), `write(key, value, expires, was?)` ->
+`{ok:true} | {ok:false, error, status:400|409|413}` (with `was`, the value the caller read, it saves only while that is still the live value, else 409), `remove(key)`, `take(key)` (read once, the old `/consume`),
 `hit(key, limit?, windowMs?)`, `daily(key, limit)`, `list(prefix)` (only `channel:`), and `addStep(step)` and `sumSteps()`
 (the sign-up steps, RPC only); each that takes a key throws `Invalid key` for an
 empty key or one over 200 characters. `record()` and `consume()` keep their behavior: a rejected call rejects, a

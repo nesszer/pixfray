@@ -55,15 +55,15 @@ export function rpcOverFetch(fetch: (url: string, init: StubInit) => Promise<Res
       for (const k of keys) out[k] = await ask("/entry", k, { method: "GET" });
       return out;
     },
-    async write(key, value, expires): Promise<WriteResult> {
+    async write(key, value, expires, was): Promise<WriteResult> {
       const r = await fetch("https://auth/entry?key=" + encodeURIComponent(key), {
         method: "POST",
         headers,
-        body: JSON.stringify({ value, expires }),
+        body: JSON.stringify({ value, expires, was }),
       });
       if (r.ok) return { ok: true };
       const { error } = await r.json<{ error?: string }>().catch(() => ({ error: "" }));
-      return { ok: false, error: error || "refused", status: r.status === 413 ? 413 : 400 };
+      return { ok: false, error: error || "refused", status: r.status === 413 || r.status === 409 ? r.status : 400 };
     },
     remove: async (key) => void (await ask("/entry", key, { method: "DELETE" })),
     take: (key) => post("/consume", key, {}),
@@ -160,6 +160,8 @@ export function memoryAuth(entries = new Map<string, Loose>(), expires = new Map
       body.expires > Date.now() + (/^(channel|modsconnected|bot):/.test(key) ? 21 * 365 : 100) * DAY
     )
       return Response.json({ error: "Invalid expiry" }, { status: 400 });
+    if (body.was !== undefined && JSON.stringify(body.was) !== JSON.stringify(value))
+      return Response.json({ error: "Record changed" }, { status: 409 });
     entries.set(key, body.value);
     expires.set(key, body.expires);
     return Response.json({ ok: true });
@@ -192,7 +194,7 @@ export function sqliteAuth() {
     return {
       read: (key) => (log("read", key), rpc.read(key)),
       readSignedIn: (key, channel) => (log("readSignedIn", key), rpc.readSignedIn(key, channel)),
-      write: (key, value, expires) => (log("write", key), rpc.write(key, value, expires)),
+      write: (key, value, expires, was) => (log("write", key), rpc.write(key, value, expires, was)),
       remove: (key) => (log("remove", key), rpc.remove(key)),
       take: (key) => (log("take", key), rpc.take(key)),
       hit: (key, limit, windowMs) => (log("hit", key), rpc.hit(key, limit, windowMs)),
