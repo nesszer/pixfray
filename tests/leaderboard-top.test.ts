@@ -167,5 +167,6 @@ test("the short board reads only its own rows, and the full 100 only when an unr
   assert.deepEqual(read(true), { names: ["a", "b", "c"], limits: [3] });
   add("new", 1500, 0);
   assert.deepEqual(read(true), { names: ["a", "b", "c"], limits: [3, 100] });
-  assert.deepEqual(read(false), { names: ["new", "a", "b"], limits: [3] });
+  // The top-3 rows read just before (no write since) are kept, so this read runs no query.
+  assert.deepEqual(read(false), { names: ["new", "a", "b"], limits: [] });
 });

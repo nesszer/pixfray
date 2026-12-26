@@ -10,6 +10,7 @@
 // DELETE /api/assets/:channel/:id (canManage) -> {ok:true, id, usage} or 404 {reason:"not_found"}.
 // The same validation runs in the Worker (cheap rejection) and again in the ChannelRoom before the insert.
 import { bodyOr, fromBase64, json, png, postJson, refuse as fail } from "./http.ts";
+import { ensureKeptSchema, keptRows, queryTag, writeTransaction } from "./room-kept.ts";
 import { parseUploadMeta } from "./parse.ts";
 import type { Env } from "./env.ts";
 import type { PetsContext } from "./pets.ts";
@@ -93,6 +94,8 @@ export async function handleUploads(request: Request, env: Env, c: UploadsContex
   return json({ error: "Method not allowed" }, 405);
 }
 
+const CUSTOM_CATALOG_SQL = "SELECT id, meta FROM custom_characters ORDER BY created_at, id";
+
 // Durable Object side (ChannelRoom). Handles GET /catalog and everything under /asset.
 export async function handleRoomAssets(
   room: { ctx: DurableObjectState },
@@ -102,10 +105,13 @@ export async function handleRoomAssets(
   const sql = room.ctx.storage.sql;
   if (path === "/catalog" && request.method === "GET") {
     return json(
-      sql
-        .exec<{ id: string; meta: string }>("SELECT id, meta FROM custom_characters ORDER BY created_at, id")
-        .toArray()
-        .map((row) => catalogEntry(channel, row)),
+      keptRows(
+        room.ctx,
+        "custom",
+        queryTag(CUSTOM_CATALOG_SQL),
+        () => sql.exec<{ id: string; meta: string }>(CUSTOM_CATALOG_SQL).toArray(),
+        { now: Date.now() },
+      ).map((row) => catalogEntry(channel, row)),
     );
   }
   if (path === "/asset" && request.method === "GET") {
@@ -136,7 +142,7 @@ export async function handleRoomAssets(
     const id = slugId("c-", upload.meta.label, "char"),
       now = Date.now();
     // Count and insert in one transaction so two moderators can't both take the last slot.
-    const inserted = room.ctx.storage.transactionSync(() => {
+    const inserted = writeTransaction(room.ctx, () => {
       // COUNT(*) always returns one row
       const [{ count }] = sql.exec("SELECT COUNT(*) AS count FROM custom_characters").toArray() as [{ count: number }];
       if (count >= UPLOAD_LIMITS.maxCharacters) return false;
@@ -189,6 +195,8 @@ export function ensureUploadSchema(sql: SqlStorage): void {
   sql.exec(
     "CREATE TABLE IF NOT EXISTS custom_characters (id TEXT PRIMARY KEY, meta TEXT NOT NULL, atlas BLOB NOT NULL, bytes INTEGER NOT NULL, created_by TEXT NOT NULL, created_at INTEGER NOT NULL)",
   );
+  // The saved-answer triggers watch custom_characters, so they are made right after it.
+  ensureKeptSchema(sql);
 }
 
 // Shown on /admin. { count, limit, bytes }

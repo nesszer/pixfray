@@ -18,6 +18,7 @@ import { accountCreatedAt } from "./accounts.ts";
 import { admitCommand, isCommand } from "./chat-budget.ts";
 import { EVENTSUB_DEDUPE_MS, releaseMessage } from "./dedupe.ts";
 import { STATS } from "./upgrades.ts";
+import { duringWrite } from "./room-kept.ts";
 import { ensurePointsSchema } from "./points.ts";
 import { ensurePetSchema } from "./pets.ts";
 import { ensureBalanceTriggers } from "./balances.ts";
@@ -399,12 +400,11 @@ export class ChannelRoom extends DurableObject<Env> {
   }
 
   /**
-   * ctx.storage.transactionSync for any work that may call writeState: when `fn` throws, storage rolls back and the
-   * state cache is dropped, so the next readState reads the committed row instead of the write that never happened.
+   * ctx.storage.transactionSync for any work that may call writeState: a throw rolls back and drops the state cache.
    */
   transaction<T>(fn: () => T): T {
     try {
-      return this.ctx.storage.transactionSync(fn);
+      return duringWrite(this.ctx, () => this.ctx.storage.transactionSync(fn));
     } catch (error) {
       this.stateCache = undefined;
       throw error;

@@ -161,15 +161,23 @@ export async function pickChatChannel(
  * Flags: --channel <c>, --chat-channel <c>, --no-chat, --wait [seconds] (wait for the live build first; 120 when bare,
  * 1 to 600), --expect-commit <sha> (the commit to wait for; only with --wait).
  */
-export type Flags = { channel: string; chatChannel: string; noChat: boolean; wait?: number; expectCommit?: string };
+export type Flags = {
+  channel: string;
+  chatChannel: string;
+  noChat: boolean;
+  noRestore: boolean;
+  wait?: number;
+  expectCommit?: string;
+};
 export function parseFlags(argv: string[], defaultChannel: string): Flags {
-  const flags: Flags = { channel: defaultChannel, chatChannel: "", noChat: false };
+  const flags: Flags = { channel: defaultChannel, chatChannel: "", noChat: false, noRestore: false };
   for (let i = 0; i < argv.length; i++) {
     const [name, inline] = (argv[i] ?? "").split("=", 2) as [string, string | undefined]; // split always has one item
     const value = () => (inline ?? argv[++i] ?? "").toLowerCase();
     if (name === "--channel") flags.channel = value();
     else if (name === "--chat-channel") flags.chatChannel = value();
     else if (name === "--no-chat") flags.noChat = true;
+    else if (name === "--no-restore") flags.noRestore = true;
     else if (name === "--wait") {
       const next = argv[i + 1] ?? "";
       if (inline !== undefined) flags.wait = secondsFlag("--wait", inline, 1, 600);
@@ -182,7 +190,9 @@ export function parseFlags(argv: string[], defaultChannel: string): Flags {
       if (!/^[0-9a-f]{7,40}$/.test(sha)) throw new Error(`--expect-commit wants 7 to 40 hex characters, got "${sha}"`);
       flags.expectCommit = sha;
     } else
-      throw new Error("unknown flag " + name + " (use --channel, --chat-channel, --no-chat, --wait, --expect-commit)");
+      throw new Error(
+        "unknown flag " + name + " (use --channel, --chat-channel, --no-chat, --no-restore, --wait, --expect-commit)",
+      );
   }
   if (flags.expectCommit !== undefined && flags.wait === undefined)
     throw new Error("--expect-commit is only used with --wait");
@@ -201,6 +211,15 @@ export function secondsFlag(name: string, text: string, min: number, max: number
 /** How long to wait after an edge rate-limit answer (HTML 403/429, docs/CONTRACTS.md §2), or 0 for any other answer. */
 export function edgeWaitMs(status: number, contentType: string | null, retryAfter: string | null): number {
   return (edgeLimited(status, contentType, retryAfter)?.retryAfter ?? 0) * 1000;
+}
+
+/** The leaderboard and character list as text to compare before and after a restore: everything but when a player was last seen. */
+export function comparableLists(board: unknown, catalog: unknown): { board: string; catalog: string } {
+  if (!Array.isArray(board) || !Array.isArray(catalog))
+    throw new Error("the leaderboard or character list is not a list");
+  const text = (list: unknown[]) =>
+    JSON.stringify(list, (key, value: unknown) => (key === "lastSeen" ? undefined : value));
+  return { board: text(board), catalog: text(catalog) };
 }
 
 /** One report line: outcome, name, time and detail. */

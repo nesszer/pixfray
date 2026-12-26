@@ -6,6 +6,7 @@ import test from "node:test";
 import siteConfig from "../site.config.js";
 import {
   baseUrl,
+  comparableLists,
   devToken,
   edgeHit,
   edgeWaitMs,
@@ -151,11 +152,12 @@ test("staging check: waits out the edge's HTML 403/429, never the Worker's JSON 
 });
 
 test("staging check: flags, report lines and the summary's exit status", () => {
-  assert.deepEqual(parseFlags([], "home"), { channel: "home", chatChannel: "", noChat: false });
-  assert.deepEqual(parseFlags(["--channel", "Alpha", "--chat-channel=beta", "--no-chat"], "home"), {
+  assert.deepEqual(parseFlags([], "home"), { channel: "home", chatChannel: "", noChat: false, noRestore: false });
+  assert.deepEqual(parseFlags(["--channel", "Alpha", "--chat-channel=beta", "--no-chat", "--no-restore"], "home"), {
     channel: "alpha",
     chatChannel: "beta",
     noChat: true,
+    noRestore: true,
   });
   assert.throws(() => parseFlags(["--via", "x"], "home"), /unknown flag --via/);
   assert.throws(() => parseFlags(["--channel", "a/b"], "home"), /not a channel name/);
@@ -169,4 +171,15 @@ test("staging check: flags, report lines and the summary's exit status", () => {
   ]);
   assert.deepEqual(ok, { line: "1 passed, 0 failed, 1 skipped", failed: false });
   assert.equal(summarize([{ name: "c", outcome: "FAIL", ms: 1, detail: "x" }]).failed, true);
+});
+
+test("staging check: the restore comparison ignores only when a player was last seen", () => {
+  const board = [{ username: "a", elo: 1000, lastSeen: 1 }],
+    catalog = [{ id: "player" }];
+  const before = comparableLists(board, catalog);
+  assert.deepEqual(comparableLists([{ username: "a", elo: 1000, lastSeen: 2 }], catalog), before);
+  assert.notEqual(comparableLists([{ username: "a", elo: 1001, lastSeen: 1 }], catalog).board, before.board);
+  assert.notEqual(comparableLists([...board, { username: "b" }], catalog).board, before.board);
+  assert.notEqual(comparableLists(board, [...catalog, { id: "v-x" }]).catalog, before.catalog);
+  assert.throws(() => comparableLists({ error: "x" }, catalog), /not a list/);
 });

@@ -17,6 +17,7 @@
 // bot (testbot_a to testbot_d) an approved sprite through the same checks and approval, for visual tests.
 // Approved PNGs are public at /api/assets/:channel/:id (server/uploads.ts forwards v- ids to the room).
 import { readPng, slugId } from "./uploads.ts";
+import { keptRows, queryTag, writeTransaction } from "./room-kept.ts";
 import { accountAiLimit, siteAiLimit } from "./ratelimit.ts";
 import { aiFailedLimit, aiLeft, refundAi, takeAi, usage } from "./sprite-ai.ts";
 import { bodyOr, fromBase64, json, png, postJson, refuse as fail } from "./http.ts";
@@ -411,14 +412,19 @@ export const SPRITE_COLUMNS: [table: string, columns: string[]][] = [
 ];
 
 // Approved sprites as catalog entries (server/uploads.ts shape, mode "single": the overlay bobs and squashes them).
-export function spriteCatalog(sql: SqlStorage, channel: string) {
-  return sql
-    .exec<CatalogRow>(
-      "SELECT id, user_id, display_name, label, width, height, walk_ok AS walkOk FROM viewer_sprites WHERE status = 'live' ORDER BY reviewed_at, id",
-    )
-    .toArray()
-    .map(catalogEntry(channel));
+export function spriteCatalog(ctx: DurableObjectState, channel: string) {
+  return keptRows(
+    ctx,
+    "sprites",
+    queryTag(SPRITE_CATALOG_SQL),
+    () => ctx.storage.sql.exec<CatalogRow>(SPRITE_CATALOG_SQL).toArray(),
+    {
+      now: Date.now(),
+    },
+  ).map(catalogEntry(channel));
 }
+const SPRITE_CATALOG_SQL =
+  "SELECT id, user_id, display_name, label, width, height, walk_ok AS walkOk FROM viewer_sprites WHERE status = 'live' ORDER BY reviewed_at, id";
 const catalogEntry = (channel: string) => (r: CatalogRow) => {
   const url = `/api/assets/${channel}/${r.id}`;
   return {
@@ -508,7 +514,7 @@ export function reviewSprite(
   if (!name) return { ok: false, status: 400, reason: "invalid_label", error: LABEL_ERROR };
   if (action === "approve") {
     const keepWalk = row.hasWalk && walk === true ? 1 : 0;
-    const result = room.ctx.storage.transactionSync(() => {
+    const result = writeTransaction(room.ctx, () => {
       const othersLive = "SELECT COUNT(*) AS n FROM viewer_sprites WHERE status = 'live' AND user_id <> ?";
       if (count(sql, othersLive, row.userId) >= SPRITE_LIMITS.maxLive) return null;
       const query = "SELECT id FROM viewer_sprites WHERE user_id = ? AND status = 'live'";
@@ -585,7 +591,7 @@ export function seedDevSprite(
   if (sprite.reason) return fail(sprite.status, sprite.reason, sprite.error);
   const sql = room.ctx.storage.sql,
     id = slugId("v-", sprite.label, "sprite");
-  room.ctx.storage.transactionSync(() => {
+  writeTransaction(room.ctx, () => {
     sql.exec("DELETE FROM viewer_sprites WHERE user_id = ? AND status IN ('pending', 'rejected')", userId);
     insertPending(sql, id, { userId, username, displayName: username }, sprite, now);
   });
@@ -681,7 +687,7 @@ export async function handleRoomSprites(
       displayName = (input.value.displayName || username).slice(0, 48);
     if (!userId || !username) return fail(400, "invalid_upload", "Missing viewer");
     const id = slugId("v-", sprite.label, "sprite");
-    const result = room.ctx.storage.transactionSync(() => {
+    const result = writeTransaction(room.ctx, () => {
       const { submitsPerDay } = SPRITE_LIMITS;
       if (usage(sql, userId, day).submits >= submitsPerDay)
         return fail(429, "daily_limit", `You can send ${submitsPerDay} sprites a day. Try again tomorrow.`);
@@ -709,7 +715,7 @@ export async function handleRoomSprites(
     const { userId, op, failed } = body.value;
     if (!userId) return fail(400, "invalid_request", "Missing viewer");
     if (op === "refund") return refundAi(sql, userId, day, failed === true);
-    return room.ctx.storage.transactionSync(() => takeAi(sql, userId, day));
+    return writeTransaction(room.ctx, () => takeAi(sql, userId, day));
   }
   if (path === "/sprites/list" && request.method === "GET") {
     const rows = sql

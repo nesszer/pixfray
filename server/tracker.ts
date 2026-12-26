@@ -7,6 +7,7 @@
 // are fixed texts (an event type, alarm reasons), never a viewer's login or id. The other sources name viewers
 // ("<login> loot -> <outcome>") and stay in SQLite and Workers Logs.
 import type { JsonObject } from "./parse.ts";
+import { besideKept } from "./room-kept.ts";
 
 type Room = { ctx: DurableObjectState; env?: { ANALYTICS?: AnalyticsEngineDataset | undefined } };
 
@@ -98,7 +99,8 @@ function flush(room: Room, t: Tracker): void {
   t.flushedAt = Date.now();
   t.counts.rows_written = (t.counts.rows_written || 0) + 1;
   const save = "INSERT INTO daily_stats (day, data) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET data = excluded.data";
-  room.ctx.storage.sql.exec(save, t.day, JSON.stringify(t.counts));
+  // the counters are saved every 10 s of traffic, which must not throw away the kept leaderboard and character list
+  besideKept(room.ctx, () => room.ctx.storage.sql.exec(save, t.day, JSON.stringify(t.counts)));
 }
 
 /** Adds to today's counter. Counts reach SQLite at most every FLUSH_MS and at the end of each request and alarm (settleCounts). Never throws. */
