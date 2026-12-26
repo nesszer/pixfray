@@ -21,6 +21,8 @@
     "tests/arena-browser.ts",
     "tests/encode-failures.ts",
     "tests/overlay-gpu-restart.ts",
-    "tests/shaders.ts"
+    "tests/shaders.ts",
+    "tests/browser-match.ts",
+    "tests/browser-match-page.ts"
   ]
 }

@@ -1,11 +1,11 @@
-// A Chrome for page tests that asks less of a machine without a GPU. There (a Linux box) SwiftShader draws every WebGL
-// picture on the CPU: the 3D pages of tests/ui.ts kept 8 cores busy at 1 to 4 frames a second. launchLight() keeps the
+// A Chrome for page tests that asks less of a machine without a GPU. There (a Linux box) every WebGL picture is
+// drawn on the CPU: the 3D pages of tests/ui.ts kept 8 cores busy at 1 to 4 frames a second. launchLight() keeps the
 // pages' code, timing and layout as they are and draws less. With a real GPU it is launchChrome(), unchanged.
 // Not for a test that measures speed, or one that needs the 2D canvas on the GPU (tests/overlay-gpu-restart.ts).
 import type { Browser, BrowserContextOptions } from "@playwright/test";
 import { launchChrome, SOFTWARE_GL } from "./chrome.ts";
 
-// 2D canvases and page tiles paint on the CPU directly instead of through SwiftShader.
+// 2D canvases and page tiles paint on the CPU directly instead of through the software WebGL driver.
 const CPU_PAINT = ["--disable-accelerated-2d-canvas", "--disable-gpu-rasterization"];
 
 // fps: how often animation frames run. The overlay steps at most 50 ms a frame, so 20 keeps its clock in real time.

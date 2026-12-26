@@ -451,7 +451,7 @@ describe("faster box", { concurrency: true }, () => {
   );
 
   test(
-    "test:all:box: names cover the nine tests once, bun run check runs, at most 8 calls overlap, and each job clears old build output first",
+    "test:all:box: names cover the ten tests once, bun run check runs, at most 8 calls overlap, and each job clears old build output first",
     CONCURRENT,
     async (t) => {
       const fx = testBoxFixture(t);
@@ -480,6 +480,7 @@ describe("faster box", { concurrency: true }, () => {
         "dev-ui",
         "arena-browser",
         "encode-failures",
+        "browser-match",
         "overlay-gpu-restart",
         "shaders",
         "e2e-local",

@@ -2,7 +2,7 @@
 // Signed-out runs against the real local server (`bunx cf dev` / vite); signed-in states stub /api/* with page.route.
 // Usage: MINI_BASE_URL=http://127.0.0.1:5193 node tests/ui.ts
 import { launchLight } from "./light-chrome.ts";
-import type { BrowserContext, Locator, Page, Route } from "@playwright/test";
+import type { Browser, BrowserContext, Locator, Page, Route } from "@playwright/test";
 import assert from "node:assert/strict";
 import { enforceCsp } from "./csp-helper.ts";
 import { b64, makePng } from "./upload-helpers.ts";
@@ -32,7 +32,13 @@ const softGpu = process.platform === "linux";
 const BOX_FLAGS = [
   "--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4",
 ];
-const browser = await launchLight(softGpu ? BOX_FLAGS : []);
+// One Chrome per test that can run at once where the CPU does the drawing: tabs of one Chrome share its graphics process,
+// so a page beside another 3D tab waits its turn for every question it asks (1.5 s became 10 to 20 s, measured on the box).
+const jobs = Math.max(1, Number(process.env.UI_JOBS) || 2);
+const browsers = await Promise.all(
+  Array.from({ length: softGpu ? jobs : 1 }, () => launchLight(softGpu ? BOX_FLAGS : [])),
+);
+const idle = [...browsers];
 const errors: string[] = [];
 // The init script's WebSocket stub keeps each socket the page opens on window.__sockets (not in lib.dom).
 type StubWindow = { __sockets: { url: string }[] };
@@ -419,7 +425,7 @@ async function noOverflow(page: Page, label: string) {
   }));
   assert.ok(sw <= cw + 1, label + ": horizontal overflow " + sw + " > " + cw + " from " + wide.join(", "));
 }
-async function newPage(viewport: { width: number; height: number }, line: number) {
+async function newPage(browser: Browser, viewport: { width: number; height: number }, line: number) {
   const context = await browser.newContext({ viewport });
   await enforceCsp(context);
   await context.addInitScript(() => {
@@ -447,7 +453,6 @@ async function newPage(viewport: { width: number; height: number }, line: number
 // Each test below opens its own context, and none shares state with another (signed-out pages only read the server,
 // the rest stub /api), so up to UI_JOBS tests (default 2) run side by side. withPage waits for a free slot and starts the
 // test without waiting for it; allPages() waits for every test, and the first failure stops the run.
-const jobs = Math.max(1, Number(process.env.UI_JOBS) || 2);
 const running = new Set<Promise<void>>();
 let failure: { error: unknown } | null = null;
 // The source line of every withPage call in call order, and the indexes of the tests that ran to their end.
@@ -466,9 +471,14 @@ async function withPage(
   if (failure) throw failure.error;
   const test = (async () => {
     const started = Date.now();
-    const { context, page } = await newPage(size, line);
-    await fn(page, context);
-    await context.close();
+    const browser = idle.pop() ?? browsers[0]!; // launched above: at least one
+    const { context, page } = await newPage(browser, size, line);
+    try {
+      await fn(page, context);
+    } finally {
+      await context.close();
+      if (softGpu) idle.push(browser);
+    }
     ran.push(index);
     if (selection.kind !== "all")
       console.log(`ui test at line ${line}: ${((Date.now() - started) / 1000).toFixed(1)} s`);
@@ -2367,6 +2377,7 @@ try {
       let overlays = 0,
         botStatus: object | null = null,
         botEnabled = true,
+        checkinTest: object | null = null,
         chatStatus: object = disconnected;
       const posts = await stubAdmin(page, {
         lb: board,
@@ -2376,13 +2387,14 @@ try {
           checkinTestAllowed: true,
           ...botSite,
           botStatus,
+          checkinTest, // kept, so a refresh between two clicks still shows the test mode on
           config: { ...config, botEnabled },
           overlays,
           firstOverlayAt: overlays ? Date.now() : 0,
         }),
         post: (body, r) => {
           if (body.action !== "checkinTest") return null;
-          const checkinTest = body.value ? { until: Date.now() + 15 * 60000, by: "ModMia" } : null;
+          checkinTest = body.value ? { until: Date.now() + 15 * 60000, by: "ModMia" } : null;
           return json(r, { ok: true, checkinTest });
         },
       });
@@ -4086,15 +4098,22 @@ try {
       requestAnimationFrame(count);
       let start = f.memory(),
         steady = false;
-      for (let i = 0; i < 40 && !steady; i++) {
-        const { after } = await cycle(i);
-        steady = frames >= 120 && JSON.stringify(after) === JSON.stringify(start);
-        start = after;
-      }
-      const cycles = [];
-      for (let i = 0; i < 20; i++) cycles.push(await cycle(i));
-      f.set(A);
-      await wait(1500);
+      const cycles: Awaited<ReturnType<typeof cycle>>[] = [];
+      const measure = async () => {
+        steady = false;
+        cycles.length = 0;
+        for (let i = 0; i < 40 && !steady; i++) {
+          const { after } = await cycle(i);
+          steady = frames >= 120 && JSON.stringify(after) === JSON.stringify(start);
+          start = after;
+        }
+        for (let i = 0; i < 20; i++) cycles.push(await cycle(i));
+        f.set(A);
+        await wait(1500);
+      };
+      await measure();
+      // The bloom pass can also drop during the 20 cycles, on a machine right at the limit: count once more without it.
+      if (f.memory().slow !== start.slow) await measure();
       return { inView, steady, start, end: f.memory(), cycles };
     });
     assert.deepEqual(errors, [], "no page errors during the disposal cycles");
@@ -4682,5 +4701,5 @@ try {
     console.log(REPORT + JSON.stringify({ all, ran }));
   }
 } finally {
-  await browser.close();
+  await Promise.all(browsers.map((b) => b.close()));
 }

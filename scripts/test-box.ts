@@ -1,11 +1,14 @@
 // Runs the test suite on cloud boxes: one box per job (scripts/lib/test-box.ts), at most 8 at once, with one summary.
-// Usage: bun run test:all:box
+// Usage: bun run test:all:box      in Blood Browser; TEST_BROWSER=chromium bun run test:all:box uses Chromium
 // A box that cannot start its job (no `box` command, or it never printed the start line) is NO BOX and fails the run.
 // Nothing runs on this machine. tests/ui.ts is not covered: run `node scripts/test-all.ts ui` here.
 import { spawn, type ChildProcess } from "node:child_process";
+import { readBrowser } from "./lib/box-browser.ts";
 import { JOBS, jobRemote, jobVerdict, summary, type Job, type Row, type Verdict } from "./lib/test-box.ts";
 
 const LIMIT = 8;
+const browser = readBrowser(process.env.TEST_BROWSER);
+console.log("browser: " + browser);
 type Result = Row & { output: string };
 const children = new Set<ChildProcess>();
 
@@ -31,7 +34,7 @@ function runJob(job: Job): Promise<Result> {
     };
     let child: ChildProcess;
     try {
-      child = spawn("box", ["run", jobRemote(job)], { stdio: ["ignore", "pipe", "pipe"] });
+      child = spawn("box", ["run", jobRemote(job, browser)], { stdio: ["ignore", "pipe", "pipe"] });
     } catch (error) {
       output += String(error);
       finish(null);

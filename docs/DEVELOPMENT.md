@@ -159,7 +159,7 @@ Changes reach `main` through a pull request:
 - the home page's film and bevel shaders, checked by the pixels they draw (`bun run test:shaders`; needs no dev server),
 - a local end-to-end duel against a `cf dev` it starts on port 5199 with its own state folder.
 
-`bun run test:all:box` runs the same suite on cloud boxes: 6 jobs on 6 boxes at once, so this machine stays free. Only the job whose tests read the build output builds (`build-versions`, `upload-workerd`, `overlay-gpu-restart`, `shaders`); each job first deletes an old build. Each box makes its own throwaway `.dev.vars` (yours is never sent), and starts and seeds its own server where a test needs one. It does not cover `tests/ui.ts`: run `bun run test:ui:box` for that. A box that could not start its test shows `NO BOX` and fails the run. `node scripts/test-all.ts <name>...` runs only the named tests; the names are `build-versions`, `upload-workerd`, `ui`, `e2e-local`, `smoke`, `dev-ui`, `arena-browser`, `encode-failures`, `overlay-gpu-restart` and `shaders`.
+`bun run test:all:box` runs the same suite on cloud boxes: 6 jobs on 6 boxes at once, so this machine stays free. Only the job whose tests read the build output builds (`build-versions`, `upload-workerd`, `overlay-gpu-restart`, `shaders`); each job first deletes an old build. Each box makes its own throwaway `.dev.vars` (yours is never sent), and starts and seeds its own server where a test needs one. It does not cover `tests/ui.ts`: run `bun run test:ui:box` for that. A box that could not start its test shows `NO BOX` and fails the run. `node scripts/test-all.ts <name>...` runs only the named tests; the names are `build-versions`, `upload-workerd`, `ui`, `e2e-local`, `smoke`, `dev-ui`, `arena-browser`, `encode-failures`, `browser-match` (box only), `overlay-gpu-restart` and `shaders`.
 
 Run `tests/ui.ts` with `bun run test:ui:box` by default, not on your own machine. It splits the tests over 7 boxes, checks that every test ran exactly once (`ui: N of N tests ran`) and takes about 3 minutes. To rerun one test, give the source line of its `withPage` call or a line inside it: `bun run test:ui:box <line>` (30 to 50 s), or `node tests/ui.ts <line>` against a dev server here. Tests in a `for` loop share a line, so all of them run. A failing test prints this command. Screenshots of a box run stay on the box; run the one test here when you need to look at them. Only one such run per folder at a time: a folder gets 8 boxes. `check:box` and `ci:box` need 3, so run them before or after it.
 
@@ -168,6 +168,17 @@ For pictures of pages, use `bun run shots:box <path>...` instead of a local brow
 `bun run test:staging` checks the deployed test site without a browser and `bun run test:staging:overlay` opens its
 demo overlay in headless Chrome. `bun run test:prod` is the read-only production smoke test to run after each production
 deploy (docs/LIVE_FIX.md). None of them is in `test:all`, since they use the network (docs/DEVTOOLS.md).
+
+On a cloud box, `test:all:box` and `test:ui:box` run in [Blood Browser](https://github.com/context-dot-dev/blood-browser),
+a small browser that isn't built on Chrome, with fixes PixFray needs. Put `TEST_BROWSER=chromium` in front of either to run
+Chromium instead: do that when a test fails, to tell a page bug from a browser bug, and before a release, because
+visitors and OBS use Chromium. `scripts/box-browser.sh` downloads the browser and its libraries, each checked against a
+fixed sum, and `scripts/box-chrome.sh` starts it. Both browsers draw 3D with Mesa's software driver there. The build is the
+pre-release `test-browser-2` of this repo; its archive holds the source changes. For a new build, make
+a new pre-release under the next number (`test-browser-3`) and change the address, folder name and sum in the two scripts;
+keep the old one, since older commits download it. A Blood run of `test:all:box` also runs `tests/browser-match.ts`,
+which plays one 3D scene in both browsers and fails when their graphics calls or pictures differ.
+Blood runs only on Linux, so a run on a Mac or Windows, and `shots:box`, still use Chrome or Chromium.
 
 Browser tests run in headless Chrome through `launchChrome()` (tests/chrome.ts); `HEADLESS=0` shows the windows on
 the second monitor (`BROWSER_POS="x,y"` moves them). Chrome exits when the test process ends, even when it is killed,
@@ -183,7 +194,7 @@ test that measures speed or checks how a 3D picture moves.
 Only one browser test runs at a time on a machine, across every checkout: `launchChrome()` holds local port 18797 while
 Chrome is open, and a second run prints "browser turn: waiting" until it is free (it gives up after 45 minutes). Count
 that wait in any time limit you put around a browser test. `UI_JOBS` sets how many pages `tests/ui.ts` opens at once
-(default 2). On a box it is 1: two pages at once starve each other there, because a box has no GPU. One test may open several Chromes at once (`tests/smoke.ts`, `tests/dev-ui.ts` and `tests/shaders.ts` do); they share its one turn.
+(default 2). On a box each of them gets its own browser, because tabs of one browser wait for each other's 3D drawing there. One test may open several Chromes at once (`tests/smoke.ts`, `tests/dev-ui.ts` and `tests/shaders.ts` do); they share its one turn.
 
 The end-to-end test signs EventSub webhooks with the `AUTH_SECRET` from `.dev.vars`. `MINI_PORT`
 and `MINI_PERSIST` change the dev port and the local state folder.

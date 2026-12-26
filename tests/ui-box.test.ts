@@ -5,6 +5,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseSync } from "vite";
+import { readBrowser } from "../scripts/lib/box-browser.ts";
+import { STARTED } from "../scripts/lib/check-box.ts";
 import {
   missedLines,
   SHARDS,
@@ -139,12 +141,25 @@ test("the rerun lines of an output are listed once each", () => {
   assert.deepEqual(rerunLines("bun run test:ui:box 6]\nbun run test:ui:box 2\nbun run test:ui:box 6"), [6, 2]);
 });
 
-test("the box command is short enough, runs one test at a time and holds no secret", () => {
-  const remote = uiRemote("UI_SHARD=3/7");
+test("the box command is short enough, starts the chosen browser and holds no secret", () => {
+  const remote = uiRemote("UI_SHARD=3/7", "blood");
   assert.ok(remote.length < 4000, String(remote.length));
-  assert.match(remote, /env UI_SHARD=3\/7 UI_JOBS=1 node scripts\/test-all\.ts ui$/);
-  assert.equal(remote, uiRemote("UI_SHARD=3/7"));
+  assert.match(
+    remote,
+    /env TEST_BROWSER=blood CHROME_PATH="\$PWD\/scripts\/box-chrome\.sh" UI_SHARD=3\/7 node scripts\/test-all\.ts ui$/,
+  );
+  const lines = remote.split("\n");
+  const setup = lines.indexOf("bash scripts/box-browser.sh blood");
+  assert.ok(setup > 0 && setup < lines.indexOf("echo " + STARTED), "the browser is set up before the start line");
+  assert.match(uiRemote("UI_SHARD=3/7", "chromium"), /box-browser\.sh chromium\n[^]*env TEST_BROWSER=chromium /);
   assert.doesNotMatch(remote, /[0-9a-f]{64}/i);
+});
+
+test("box tests use Blood Browser unless TEST_BROWSER names Chromium", () => {
+  assert.equal(readBrowser(undefined), "blood");
+  assert.equal(readBrowser(""), "blood");
+  assert.equal(readBrowser("chromium"), "chromium");
+  assert.throws(() => readBrowser("chrome"), /TEST_BROWSER must be blood or chromium, got "chrome"/);
 });
 
 test("a line run counts only when every test at every asked line ran", () => {

@@ -2,6 +2,7 @@
 // numbers it runs only the tests at those lines, on one box.
 // Usage: bun run test:ui:box          every test
 //        bun run test:ui:box <line>   the test whose withPage call is on that line of tests/ui.ts, or holds it
+//        TEST_BROWSER=chromium in front of either uses Chromium instead of Blood Browser
 // A box that cannot start its shard (no `box` command, or it never printed the start line) is NO BOX and fails the run.
 // Nothing runs on this machine.
 import { spawn, type ChildProcess } from "node:child_process";
@@ -17,11 +18,14 @@ import {
   uiRemote,
   uiSummary,
 } from "./lib/ui-box.ts";
+import { readBrowser } from "./lib/box-browser.ts";
 import { jobVerdict, type Row, type Verdict } from "./lib/test-box.ts";
 
 type Result = Row & { output: string };
 const children = new Set<ChildProcess>();
 const began = Date.now();
+const browser = readBrowser(process.env.TEST_BROWSER);
+console.log("browser: " + browser);
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {
@@ -45,7 +49,7 @@ function runBox(name: string, choice: string): Promise<Result> {
     };
     let child: ChildProcess;
     try {
-      child = spawn("box", ["run", uiRemote(choice)], { stdio: ["ignore", "pipe", "pipe"] });
+      child = spawn("box", ["run", uiRemote(choice, browser)], { stdio: ["ignore", "pipe", "pipe"] });
     } catch (error) {
       output += String(error);
       finish(null);
