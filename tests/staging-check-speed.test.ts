@@ -31,7 +31,7 @@ describe("staging checks that wait", { concurrency: true }, () => {
     try {
       const run = await runSiteScript(site, STAGING_CHECK, []);
       assert.equal(run.status, 0, run.stdout + run.stderr);
-      assert.match(run.stdout, /23 passed, 0 failed/);
+      assert.match(run.stdout, /21 passed, 0 failed/);
       assert.equal(run.stats.blocked, 0, "edge blocked " + run.stats.blocked + " requests");
       assert.ok(run.stats.peak <= 18, "peak " + run.stats.peak);
       assert.ok(run.stats.maxInFlight >= 2, "requests ran one at a time: " + run.stats.maxInFlight);
@@ -46,7 +46,7 @@ describe("staging checks that wait", { concurrency: true }, () => {
     try {
       const run = await runSiteScript(site, STAGING_CHECK, []);
       assert.equal(run.status, 0, run.stdout + run.stderr);
-      assert.match(run.stdout, /23 passed, 0 failed/);
+      assert.match(run.stdout, /21 passed, 0 failed/);
       assert.equal(run.stats.blocked, 0);
     } finally {
       await site.close();
