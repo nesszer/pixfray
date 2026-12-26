@@ -4,7 +4,7 @@
 import type { Page, Route } from "@playwright/test";
 import assert from "node:assert/strict";
 import { enforceCsp } from "./csp-helper.ts";
-import { launchChrome } from "./chrome.ts";
+import { launchLight } from "./light-chrome.ts";
 import type { Loose } from "./fakes.ts";
 import { makePng } from "./upload-helpers.ts";
 
@@ -95,7 +95,7 @@ const sendEvent = (page: Page, revision: number, event: Record<string, unknown>)
 const sendIrc = (page: Page, lines: string[]) => page.evaluate((all) => all.forEach((l) => window.__sendIrc(l)), lines);
 const irc = (login: string, id: string, text: string) =>
   `@id=${login}-${text.length};user-id=${id};display-name=${login};color=#ff0000 :${login}!${login}@${login}.tmi.twitch.tv PRIVMSG #nesszerra :${text}\n`;
-const browser = await launchChrome();
+const browser = await launchLight();
 const errors: string[] = [];
 const apiReads: { path: string; method: string }[] = [];
 try {
@@ -241,6 +241,7 @@ try {
     );
     assert.deepEqual(demoApiReads, [], "arena demo does not write or read arena APIs");
     assert.equal(await demoPage.evaluate(() => localStorage.getItem("mini-chat:cosmetics:nesszerra")), null);
+    await demoPage.close(); // an open demo keeps drawing
     // fx=off: blows still land (dice, numbers, burst) without the glow, sparks or push-in.
     const flatPage = await openOverlay("arena=1&demo=1&debug=1&fx=off&bubbles=0", {
       "**/api/**": (route) => route.fulfill({ status: 500, contentType: "application/json", body: "{}" }),
@@ -260,6 +261,7 @@ try {
       [],
       "no bubbles with bubbles=0",
     );
+    await flatPage.close();
   }
   const demoRun = demoChecks();
   demoRun.catch(() => {}); // a failure surfaces from the await below

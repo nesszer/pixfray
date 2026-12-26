@@ -164,6 +164,12 @@ the second monitor (`BROWSER_POS="x,y"` moves them). Chrome exits when the test 
 and `close()` removes its profile folder. Each launch also removes leftover `pixfray-test-chrome-<port>` folders in the
 temp folder that are older than a day and whose port nothing listens on.
 
+`tests/ui.ts`, `tests/arena-browser.ts` and `tests/dev-ui.ts` start Chrome through `launchLight()` (tests/light-chrome.ts).
+Where WebGL is drawn on the CPU (Linux, so every cloud box) it runs animation frames at 20 a second and draws a looping 3D
+picture once every 5 seconds, so a screenshot of a moving 3D scene taken there can be up to 5 seconds old. The frame a
+scene stops on is always drawn. On a Mac or Windows it is `launchChrome()`, unchanged. Use plain `launchChrome()` for a
+test that measures speed or checks how a 3D picture moves.
+
 Only one browser test runs at a time on a machine, across every checkout: `launchChrome()` holds local port 18797 while
 Chrome is open, and a second run prints "browser turn: waiting" until it is free (it gives up after 45 minutes). Count
 that wait in any time limit you put around a browser test. `UI_JOBS` sets how many pages `tests/ui.ts` opens at once
