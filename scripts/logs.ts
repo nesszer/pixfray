@@ -8,6 +8,7 @@
 // or request metadata.
 import { execFileSync } from "node:child_process";
 import siteConfig from "../site.config.js";
+import { cfEnv } from "./lib/cf.ts";
 
 /** One Workers Logs event, as far as this script reads it. JSON console lines arrive parsed under `source`. */
 type LogEvent = {
@@ -16,7 +17,10 @@ type LogEvent = {
   $workers?: { scriptName?: string; outcome?: string };
   $metadata?: { id?: string; message?: string; level?: string };
 };
-type Filter = { key: string; operation: string; type: string; value?: string };
+type Leaf = { key: string; operation: string; type: string; value?: string };
+// a group is true when any (or) or every (and) of its filters is true
+// a group is true when any (or) or every (and) of its filters is true; a nested group needs kind: "group" (else 400)
+type Filter = Leaf | { kind: "group"; filterCombination: "or"; filters: Filter[] };
 
 const argv = process.argv.slice(2);
 const flags: Record<string, string> = {};
@@ -48,74 +52,89 @@ const common: Filter[] = [
   ...(version ? [eq("$workers.scriptVersion.id", version)] : []),
   ...(flags.channel ? [eq("channel", flags.channel)] : []),
 ];
-// Filters are ANDed, so --errors runs two queries (error-level lines, then exceptions) and merges them by event id.
-const queries: Filter[][] =
+// Filters are ANDed. --errors is ONE query: an or-group of error-level lines and exceptions, joined to the common
+// filters. The group needs kind: "group"; without it the API answers 400.
+const wanted: Filter =
   "errors" in flags
-    ? [
-        [...common, eq("$metadata.level", "error")],
-        [...common, eq("$workers.outcome", "exception")],
-      ]
-    : [
-        [
-          ...common,
-          // the bare field name matches the parsed JSON field (checked on staging: "source.log" matches nothing)
-          flags.source ? eq("log", flags.source) : { key: "log", operation: "exists", type: "string" },
-        ],
-      ];
+    ? {
+        kind: "group",
+        filterCombination: "or",
+        filters: [eq("$metadata.level", "error"), eq("$workers.outcome", "exception")],
+      }
+    : // the bare field name matches the parsed JSON field (checked on staging: "source.log" matches nothing)
+      flags.source
+      ? eq("log", flags.source)
+      : { key: "log", operation: "exists", type: "string" };
+const filters: Filter[] = [...common, wanted];
+// 50 is the page size when no top-level limit is sent. A short page whose length is a multiple of 50 may be a server
+// cap, so the loop asks again.
+const PAGE = 50;
 
 const to = Date.now(),
   from = to - hours * 3_600_000,
   events: LogEvent[] = [],
   seen = new Set<string>();
-for (const filters of queries) {
-  let offset: string | undefined;
-  let got = 0;
-  while (got < limit) {
-    const body = {
-      queryId: "pixfray-logs",
-      timeframe: { from, to },
-      view: "events",
-      dry: true,
-      parameters: { datasets: ["cloudflare-workers"], filters, limit: Math.min(200, limit - got) },
-      ...(offset ? { offset } : {}),
-    };
-    let out: string;
-    try {
-      const auth = profile ? ["--profile", profile] : [];
-      out = execFileSync(
-        "bunx",
-        ["cf", ...auth, "observability", "telemetry", "query", "--body", JSON.stringify(body)],
-        {
-          encoding: "utf8",
-          maxBuffer: 100_000_000,
-          stdio: ["ignore", "pipe", "pipe"],
-        },
-      );
-    } catch (e) {
-      // the CLI's own message names what to fix (signed out, wrong account); the body never holds a secret
-      console.error("cf observability query failed:", String((e as { stderr?: unknown }).stderr || e).slice(0, 400)); // as: execFileSync errors carry stderr
-      process.exit(1);
-    }
-    const answer = out.indexOf("{");
-    if (answer < 0) {
-      console.error("cf observability query returned no JSON answer (is `bunx cf` signed in?)");
-      process.exit(1);
-    }
-    // as: the query answer; only events.events is read, and each field below is checked where it is printed
-    const page = (JSON.parse(out.slice(answer)) as { events?: { events?: LogEvent[] } }).events?.events;
-    if (!page?.length) break;
-    got += page.length;
-    for (const e of page) {
-      const id = e.$metadata?.id;
-      if (id && seen.has(id)) continue;
-      if (id) seen.add(id);
-      events.push(e);
-    }
-    // The API answers at most 50 events a page, whatever the limit asks, so only an empty page or no new id ends the walk.
-    const next = page.at(-1)?.$metadata?.id;
-    if (!next || next === offset) break;
-    offset = next;
+let offset: string | undefined;
+let got = 0;
+while (got < limit) {
+  const body = {
+    queryId: "pixfray-logs",
+    timeframe: { from, to },
+    view: "events",
+    dry: true,
+    // the size goes at the top level: the API ignores parameters.limit
+    limit: Math.min(2000, limit - got),
+    parameters: { datasets: ["cloudflare-workers"], filters },
+    ...(offset ? { offset } : {}),
+  };
+  let out: string;
+  try {
+    const auth = profile ? ["--profile", profile] : [];
+    out = execFileSync("bunx", ["cf", ...auth, "observability", "telemetry", "query", "--body", JSON.stringify(body)], {
+      encoding: "utf8",
+      maxBuffer: 100_000_000,
+      stdio: ["ignore", "pipe", "pipe"],
+      env: cfEnv(),
+    });
+  } catch (e) {
+    // the CLI's own message names what to fix (signed out, wrong account); the body never holds a secret
+    console.error("cf observability query failed:", String((e as { stderr?: unknown }).stderr || e).slice(0, 400)); // as: execFileSync errors carry stderr
+    process.exit(1);
   }
+  // A log answer that is not a finished query with an events list fails the run: it must never read as healthy.
+  const answer = out.indexOf("{");
+  if (answer < 0) {
+    console.error("cf observability query returned no JSON answer (is `bunx cf` signed in?)");
+    process.exit(1);
+  }
+  let parsed: { run?: { status?: unknown }; events?: { events?: unknown } };
+  try {
+    parsed = JSON.parse(out.slice(answer)) as typeof parsed; // as: each field below is checked before use
+  } catch {
+    console.error("cf observability query returned JSON that does not parse");
+    process.exit(1);
+  }
+  if (parsed.run?.status !== "COMPLETED") {
+    console.error("cf observability query did not complete (status: " + String(parsed.run?.status ?? "none") + ")");
+    process.exit(1);
+  }
+  if (!Array.isArray(parsed.events?.events)) {
+    console.error("cf observability query returned no events list");
+    process.exit(1);
+  }
+  const page = parsed.events.events as LogEvent[]; // as: the list is checked as an array above
+  if (!page.length) break;
+  got += page.length;
+  for (const e of page) {
+    const id = e.$metadata?.id;
+    if (id && seen.has(id)) continue;
+    if (id) seen.add(id);
+    events.push(e);
+  }
+  // Stop on a short page (the API answers in pages of 50), a missing or repeated cursor, or a full count.
+  const next = page.at(-1)?.$metadata?.id;
+  if (page.length % PAGE !== 0 || !next || next === offset) break;
+  offset = next;
 }
 
 events.sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));

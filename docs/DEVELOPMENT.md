@@ -138,6 +138,12 @@ Changes reach `main` through a pull request:
 4. Deploy the branch to staging with `bun run deploy:test` and check it, then squash-merge. The wrapper refuses a dirty
    tree and a live commit that isn't an ancestor of yours (docs/LIVE_FIX.md). Production deploys from `main`, gradually
    (`node scripts/deploy.ts rollout start`, then `rollout promote`; docs/LIVE_FIX.md "Gradual rollout"); the one exception is a `hotfix/*` branch deployed with `hotfix=true` (docs/LIVE_FIX.md).
+   `rollout check --soak <seconds>` (0 to 3600) waits until the newest deployment has served that long, counted from its
+   creation time on the server's clock, and until each live version with a commit answers `/api/health` with it (60 s limit
+   per version). It exits 1 on that timeout, or when the newest deployment changed during the wait, and runs no smoke test
+   or log query until then. `rollout check` runs the smoke tests and the error log query at the same time. `scripts/logs.ts`
+   makes one query for `--errors`, and `--limit` (up to 2000) is read in one call. A log answer that is
+   missing, unreadable or unfinished exits 1; it never reads as no errors.
 
 ## Tests
 
