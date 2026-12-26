@@ -217,11 +217,14 @@ export async function reviewReasons(
 export async function signUp(env: Env, user: TwitchUser, check = async (): Promise<string[]> => []): Promise<string> {
   const login = String(user.login || "").toLowerCase();
   if (!LOGIN.test(login)) throw fail(400, "This Twitch account name is not supported", "failed");
-  if (CHANNELS.includes(login)) return login;
-  const existing = await record<ChannelRecord | null>(env, "channel:" + login);
   // A Twitch name can pass to a new account after a rename; the channel stays with the account that set it up.
-  if (existing?.id && existing.id !== user.id)
-    throw fail(403, "This channel name was set up by another Twitch account", "taken");
+  const taken = () => fail(403, "This channel name was set up by another Twitch account", "taken");
+  if (CHANNELS.includes(login)) {
+    if (BUILTIN_IDS[login] !== user.id) throw taken();
+    return login;
+  }
+  const existing = await record<ChannelRecord | null>(env, "channel:" + login);
+  if (existing?.id && existing.id !== user.id) throw taken();
   if (existing?.review) throw fail(403, "This channel is waiting for the site owner to approve it", "review");
   if (existing) return login;
   if (await fullNow(env)) throw fail(403, "PixFray is full right now", "full");
