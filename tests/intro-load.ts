@@ -1,10 +1,11 @@
 // Checks the home page intro as a visitor gets it. It measures what loads before the arena's first 3D frame, that the
-// arena builds the same scene (the same uploads and draw calls at a fixed random seed) and that a missing fighter picture
+// arena uploads the same geometry and makes the same draw calls (at a fixed random seed; it does not see where a fighter
+// stands, which way it faces, colours, lights or the camera: those are uniforms) and that a missing fighter picture
 // or characters.json still starts the arena. Send and the sound button are checked too. Needs no dev server: it builds
 // intro/index.html into a temp folder and serves that plus public/.
 // Usage: node tests/intro-load.ts                  run every check, exit 1 if one fails
-//        node tests/intro-load.ts --record         print the same-scene snapshots as JSON, for tests/fixtures/intro-draw.json
-//        node tests/intro-load.ts --block=<regex>  block matching requests on the same-scene pages (shows the comparison notices a gap)
+//        node tests/intro-load.ts --record         print the geometry and draw call snapshots as JSON, for tests/fixtures/intro-draw.json
+//        node tests/intro-load.ts --block=<regex>  block matching requests on the pages it compares (shows the comparison notices a gap)
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import http from "node:http";
@@ -336,7 +337,7 @@ async function main() {
     const b = browser;
     const checks: [string, () => Promise<string>][] = [
       ["load before the first 3D frame", () => loadCheck(b, origin)],
-      ["same scene at 1440x900 and 390x844", () => sceneCheck(b, origin, readFixture(), block)],
+      ["same geometry and draw calls at 1440x900 and 390x844", () => sceneCheck(b, origin, readFixture(), block)],
       ["knight picture blocked", () => knightCheck(b, origin, readFixture())],
       ["characters.json blocked, six fighters", () => catalogCheck(b, origin, readFixture())],
       ["controls: Send, sound button", () => controlsCheck(b, origin)],
