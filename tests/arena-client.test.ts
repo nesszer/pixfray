@@ -2,6 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createArenaClient } from "../src/served/arena-client.ts";
+import { socketChange } from "../src/served/look-queue.ts";
 import { resetWarnings } from "../src/served/parse.ts";
 import type { LooksMessage } from "../src/served/parse.ts";
 import { must } from "./fakes.ts";
@@ -24,7 +25,14 @@ type FakeSocket = {
   onmessage(message: FakeMessage): void;
   onclose(event: { code: number }): void;
 };
-function harness(extra: { role?: string; onWelcome?: () => void; pingMs?: number } = {}) {
+function harness(
+  extra: {
+    role?: string;
+    onWelcome?: () => void;
+    pingMs?: number;
+    onStatus?: (status: Parameters<typeof socketChange>[0]) => void;
+  } = {},
+) {
   // a partial Location on purpose: the client reads only protocol and host
   globalThis.location = { protocol: "https:", host: "test.example" } as Location;
   const sockets: FakeSocket[] = [],
@@ -417,4 +425,28 @@ test("arena client: the overlay role asks the server for an overlay socket; a bl
     "preview is a viewer, not a counted overlay",
   );
   preview.client.disconnect();
+});
+
+test("arena client: only the socket's own open and close change the look queue, not a chat that isn't connected", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const states: string[] = [],
+    changes: string[] = [];
+  const h = harness({
+    onStatus(event) {
+      states.push(event.state);
+      const change = socketChange(event);
+      if (change) changes.push(change);
+    },
+  });
+  h.open();
+  h.send({ type: "snapshot", revision: 1, chat: { connected: false }, players: [], events: [] });
+  h.send({ type: "snapshot", revision: 2, chat: { connected: true }, players: [], events: [] });
+  assert.ok(states.includes("degraded"), "the overlay still shows the chat problem");
+  assert.deepEqual(changes, ["closed", "open"], "the socket stays open for the look queue");
+  must(h.sockets.at(-1)).onclose({ code: 1006 });
+  assert.equal(changes.at(-1), "closed", "a dropped socket goes back to the old timings");
+  t.mock.timers.tick(1000);
+  h.open();
+  assert.equal(changes.at(-1), "open", "and a reconnect opens it again");
+  h.client.disconnect();
 });
