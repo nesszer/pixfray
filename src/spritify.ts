@@ -133,7 +133,7 @@ export function spritifyArt(
     y1 = box.y + box.height - 1;
 
   // palette: k-means in Oklab over the subject's colors, binned to 5 bits a channel so it stays quick
-  const lab = labOf(cut),
+  const lab = labOf(cut, 128),
     binW = new Float32Array(32768),
     binSum = new Float64Array(32768 * 3);
   for (let y = box.y; y <= y1; y++)
@@ -222,8 +222,11 @@ export function spritifyArt(
     // !: c < K, and centers holds 3 numbers for each; as: toRgb gives r, g and b
     (c) => toRgb(centers[c * 3]!, centers[c * 3 + 1]!, centers[c * 3 + 2]!) as [number, number, number],
   );
-  return { w: ow, h: oh, cells: fixed, rgb, centers, box, k, pad };
+  return { w: ow, h: oh, cells: fixed, rgb, centers: [...centers], box, k, pad };
 }
+
+/** The fighter-size still: 1x art outlined, then every pixel doubled. */
+export const drawArt = (art: SpriteArt) => enlarge(outline(art), 2);
 
 // Draws a palette-index grid (cells, -1 empty) with a one-pixel outline in a dark shade of the colors it borders
 // (corners stay clear: a rounder outline). The grid is the whole output, so the outline is clipped at its edges.
@@ -277,7 +280,7 @@ export function spritify(
   opts: { removeBg?: boolean; height?: number; colors?: number; edge?: boolean; tap?: Float32Array } = {},
 ) {
   const art = spritifyArt(img, opts);
-  return art ? enlarge(outline(art), 2) : null;
+  return art && drawArt(art);
 }
 
 // ---- browser only below ----

@@ -27,6 +27,15 @@
 /assets/characters.json
   Cache-Control: public, max-age=300, stale-while-revalidate=86400
 
+# The page font, home stills and scene pictures keep fixed names; same day and week as the sheets; a changed file gets a
+# new name (tests/cache-fixed-names.test.ts).
+/assets/fonts/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+/assets/home/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+/assets/scene/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
 # Pages with sign-in and mod actions can't be framed by other sites (clickjacking). The overlay stays frameable for OBS
 # and for the demo on /start. The pages in runWorkerFirst now pass through the Worker, which sets these itself
 # (server/worker.ts page()); these rules cover them if assets ever answer directly. The home page (/) serves the intro.
