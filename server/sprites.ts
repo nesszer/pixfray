@@ -684,10 +684,13 @@ export async function handleRoomSprites(
       const { submitsPerDay } = SPRITE_LIMITS;
       if (usage(sql, userId, day).submits >= submitsPerDay)
         return fail(429, "daily_limit", `You can send ${submitsPerDay} sprites a day. Try again tomorrow.`);
+      // A refused send returns from this transaction, which still commits any write made before it, so the queue
+      // check comes first. The viewer's own waiting sprite doesn't count: this send replaces it.
+      const waiting = "SELECT COUNT(*) AS n FROM viewer_sprites WHERE status = 'pending' AND user_id != ?";
+      if (count(sql, waiting, userId) >= SPRITE_LIMITS.maxPending)
+        return fail(409, "queue_full", "The mods have a full review list right now. Try again later.");
       // A new sprite replaces the viewer's waiting one and clears an old rejection.
       sql.exec("DELETE FROM viewer_sprites WHERE user_id = ? AND status IN ('pending', 'rejected')", userId);
-      if (count(sql, "SELECT COUNT(*) AS n FROM viewer_sprites WHERE status = 'pending'") >= SPRITE_LIMITS.maxPending)
-        return fail(409, "queue_full", "The mods have a full review list right now. Try again later.");
       insertPending(sql, id, { userId, username, displayName }, sprite, now);
       const bump =
         "INSERT INTO sprite_usage (user_id, day, submits) VALUES (?, ?, 1) ON CONFLICT(user_id, day) DO UPDATE SET submits = submits + 1";
