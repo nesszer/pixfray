@@ -17,6 +17,7 @@ import {
   rerunLines,
   uiRemote,
   uiSummary,
+  wrongSeconds,
 } from "./lib/ui-box.ts";
 import { readBrowser } from "./lib/box-browser.ts";
 import { jobVerdict, type Row, type Verdict } from "./lib/test-box.ts";
@@ -103,6 +104,8 @@ async function runAll() {
   printFailures(results);
   const { text, code } = uiSummary(results, coverage(results.map((r) => readReport(r.output))));
   console.log(text);
+  // the numbers are for Blood Browser
+  if (browser === "blood") for (const line of wrongSeconds(results.map((r) => r.output).join("\n"))) console.log(line);
   printReruns(results.filter((r) => r.status !== "PASS"));
   return code;
 }

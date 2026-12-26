@@ -7,14 +7,14 @@ export type Job = { name: string; command: string; browser: boolean };
 export type Verdict = "PASS" | "FAIL" | "NO BOX";
 export type Row = { name: string; status: Verdict; seconds: number };
 
-// The test jobs, one box each, in this order. Each is the names scripts/test-all.ts runs in that job. e2e-local is the
-// slowest, so the others are grouped to end before it. Only the job whose tests read the build output builds (the
+// The test jobs, one box each, in this order. Each is the names scripts/test-all.ts runs in that job. browser-match and
+// e2e-local are the slowest, so each has a box of its own. Only the job whose tests read the build output builds (the
 // others set noBuild in scripts/test-all.ts). tests/ui.ts is not here: scripts/ui-box.ts splits it over its own boxes.
 const TEST_JOBS = [
   "e2e-local",
   "dev-ui arena-browser",
-  "encode-failures browser-match",
-  "smoke",
+  "browser-match",
+  "smoke encode-failures",
   "build-versions upload-workerd overlay-gpu-restart shaders",
 ];
 // Six jobs: the test jobs, then the checks.

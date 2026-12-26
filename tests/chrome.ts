@@ -154,7 +154,8 @@ export async function askToClose(ask: () => Promise<unknown>, exited: Promise<un
 // It first waits for its turn (takeTurn), so two test runs never share the GPU with each other.
 export async function launchChrome(extra: string[] = []): Promise<Browser> {
   open++;
-  turn ??= takeTurn();
+  // a test that runs one process per browser takes the turn itself, for all of them
+  turn ??= process.env.BROWSER_TURN === "held" ? Promise.resolve(async () => {}) : takeTurn();
   try {
     await turn;
   } catch (error) {

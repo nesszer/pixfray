@@ -12,14 +12,16 @@ import {
   SHARDS,
   chooseLines,
   coverage,
-  isSelected,
+  picks,
   readReport,
   readSelection,
   rerunLines,
-  shardOf,
+  shareOut,
   testSpans,
   uiRemote,
   uiSummary,
+  timeLine,
+  wrongSeconds,
 } from "../scripts/lib/ui-box.ts";
 
 const UI = readFileSync(join(import.meta.dirname, "ui.ts"), "utf8");
@@ -35,16 +37,38 @@ const SMALL = [
   "",
 ].join("\n");
 
-test("each of 108 tests is in exactly one of the shards, and their sizes differ by at most 2", () => {
-  const sizes = Array.from({ length: SHARDS }, () => 0);
-  for (let index = 0; index < 108; index++) {
-    const hits = Array.from({ length: SHARDS }, (_, i) => i).filter((i) =>
-      isSelected({ kind: "shard", index: i + 1, count: SHARDS }, index, 1),
+test("each test is in exactly one shard, slowest first, and the shards take about as long", () => {
+  // a few slow tests and many quick ones, like tests/ui.ts
+  const tests = Array.from({ length: 174 }, (_, i) => ({ line: i + 1, seconds: i % 9 === 0 ? 10 + (i % 4) * 8 : 2 }));
+  const runs = Array.from({ length: SHARDS }, (_, i) => picks({ kind: "shard", index: i + 1, count: SHARDS }, tests));
+  assert.deepEqual(
+    runs.flat().toSorted((a, b) => a - b),
+    tests.map((_, i) => i),
+  );
+  const seconds = (run: number[]) => run.map((i) => tests[i]?.seconds ?? 0);
+  for (const run of runs)
+    assert.deepEqual(
+      seconds(run),
+      seconds(run).toSorted((a, b) => b - a),
     );
-    assert.deepEqual(hits, [shardOf(index, SHARDS)]);
-    sizes[hits[0] ?? 0] = (sizes[hits[0] ?? 0] ?? 0) + 1;
-  }
-  assert.ok(Math.max(...sizes) - Math.min(...sizes) <= 2, sizes.join(","));
+  const totals = runs.map((run) => seconds(run).reduce((a, b) => a + b, 0));
+  assert.ok(Math.max(...totals) - Math.min(...totals) <= 4, totals.join(","));
+});
+
+test("a very slow test gets a place of its own, and its box still takes quick tests beside it", () => {
+  const tests = [2, 2, 2, 2, 20].map((seconds, line) => ({ line, seconds }));
+  assert.deepEqual(shareOut(tests, 1), [0, 0, 0, 0, 0]);
+  assert.deepEqual(picks({ kind: "shard", index: 1, count: 2 }, tests), [4, 1]);
+  assert.deepEqual(picks({ kind: "lines", starts: [1, 4] }, tests), [4, 1]);
+  assert.deepEqual(picks({ kind: "all" }, tests), [4, 0, 1, 2, 3]);
+});
+
+test("a test whose noted seconds are far off is named", () => {
+  const output = [timeLine(5, 30.4, 2), timeLine(6, 11, 2), timeLine(7, 60, 45), timeLine(8, 10, 36)].join("\n");
+  assert.deepEqual(wrongSeconds(output), [
+    "ui: the test at line 5 took 30 s, its withPage call notes 2",
+    "ui: the test at line 8 took 10 s, its withPage call notes 36",
+  ]);
 });
 
 test("testSpans finds the same calls as a real parser", () => {

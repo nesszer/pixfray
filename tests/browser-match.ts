@@ -51,22 +51,29 @@ if (side) {
 }
 
 type Result = Awaited<ReturnType<Match["scene"]>> & { split: number; broken: string[]; ms: number };
-const { spawnSync } = await import("node:child_process");
+const { spawn } = await import("node:child_process");
 fs.mkdirSync(root + "/screenshots", { recursive: true });
-const run = (browser: string): Result => {
+const run = async (browser: string): Promise<Result> => {
   const out = root + "/screenshots/match-" + browser + ".json";
   fs.rmSync(out, { force: true });
-  const done = spawnSync(process.execPath, [import.meta.filename], {
-    env: { ...process.env, TEST_BROWSER: browser, MATCH_SIDE: out },
+  const child = spawn(process.execPath, [import.meta.filename], {
+    env: { ...process.env, TEST_BROWSER: browser, MATCH_SIDE: out, BROWSER_TURN: "held" },
     stdio: "inherit",
     timeout: 180_000,
   });
-  if (!fs.existsSync(out)) throw new Error(browser + " gave no result (exit " + (done.status ?? done.signal) + ")");
+  const ended = await new Promise<number | string | null>((resolve, reject) => {
+    child.on("error", reject);
+    child.on("close", (code, signal) => resolve(code ?? signal));
+  });
+  if (!fs.existsSync(out)) throw new Error(browser + " gave no result (exit " + ended + ")");
   // as: written by this file's own run above
   return JSON.parse(fs.readFileSync(out, "utf8")) as Result;
 };
-const A = run("chromium"),
-  B = run("blood");
+// both at once, in this process's turn: neither needs the other's result
+const { takeTurn } = await import("./chrome.ts");
+const leaveTurn = await takeTurn();
+const [A, B] = await Promise.all([run("chromium"), run("blood")]);
+await leaveTurn();
 let bad = 0;
 const say = (ok: boolean, what: string) => {
   if (!ok) bad++;
