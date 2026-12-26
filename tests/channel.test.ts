@@ -676,10 +676,11 @@ test("a stranger's role=overlay sockets cannot fill a room: only 8 are protected
   assert.equal(full.ctx.sockets.length, 201, "the viewer connected");
   assert.deepEqual(sockets[8]?.closed, [1013, "room full"], "the first unprotected socket was dropped");
   assert.ok(must(full.ctx.sockets.at(-1)).tags.includes("ip:192.0.2.9"), "the viewer is tagged with its network");
-  // A stranger's role=overlay socket is also let in as an ordinary one, dropping the next unprotected socket.
+  // A stranger's role=overlay socket is also let in as an ordinary one. Every network here is small, so the one socket
+  // that didn't ask for role=overlay goes first.
   await withFakePair(() => upgradeAt(full, "192.0.2.10", true));
   assert.equal(full.ctx.sockets.length, 202, "the extra overlay connected");
-  assert.deepEqual(sockets[9]?.closed, [1013, "room full"], "the next unprotected socket was dropped");
+  assert.deepEqual(sockets[200]?.closed, [1013, "room full"], "the ordinary viewer was dropped");
   assert.equal(must(full.ctx.sockets.at(-1)).tags.includes("overlay"), false, "the extra overlay is not protected");
   // The 8 protected sockets are never closed.
   assert.ok(
@@ -740,6 +741,36 @@ test("a streamer's three overlay sources from one network stay open while an att
     sockets.slice(11, 19).every((ws) => ws.closed !== null),
     "the attacker network's 8 ordinary sockets went first",
   );
+});
+
+test("a full room treats small networks alike: protected overlays and a second tab don't make a network busy", async () => {
+  const r = room();
+  for (let i = 0; i < 3; i++) r.ctx.acceptWebSocket(fakeSocket(null, "live"), ["live", "ip:192.0.2.7", "overlay"]);
+  for (let i = 0; i < 5; i++) r.ctx.acceptWebSocket(fakeSocket(null, "live"), ["live", "ip:198.51.100.9", "overlay"]);
+  for (let i = 0; i < 189; i++) r.ctx.acceptWebSocket(fakeSocket(null, "live"), ["live", "ip:10.4.0." + (i + 1)]);
+  for (let i = 0; i < 2; i++) r.ctx.acceptWebSocket(fakeSocket(null, "live"), ["live", "ip:203.0.113.50"]);
+  await withFakePair(() => upgradeAt(r, "192.0.2.7", true)); // the streamer's 4th source, past the protected 8
+  // as: every socket this room accepted is a fakeSocket, which records how it was closed
+  const sockets = r.ctx.sockets as FakeSocket[];
+  for (let k = 0; k < 5; k++) await withFakePair(() => upgradeAt(r, "192.0.2." + (100 + k), false));
+  assert.equal(must(sockets[199]).closed, null, "the streamer's 4th source stays");
+  assert.ok(
+    sockets.slice(197, 199).every((ws) => ws.closed === null),
+    "both tabs of one viewer stay",
+  );
+  assert.deepEqual(must(sockets[8]).closed, [1013, "room full"], "the oldest viewer goes first");
+});
+
+test("an unreadable attachment doesn't keep a viewer out of a full room", async () => {
+  const r = room();
+  const broken = fakeSocket(null, "live");
+  broken.deserializeAttachment = () => {
+    throw new Error("corrupt attachment");
+  };
+  r.ctx.acceptWebSocket(broken, ["live", "ip:10.5.0.1"]);
+  for (let i = 1; i < 200; i++) r.ctx.acceptWebSocket(fakeSocket(null, "live"), ["live", "ip:10.5.0." + (i + 1)]);
+  await withFakePair(() => upgradeAt(r, "192.0.2.9", false));
+  assert.equal(r.ctx.sockets.length, 201, "the viewer connected");
 });
 
 test("sockets with no ip tag count as their own network, and an attachment from before overlay was recorded is read", async () => {
