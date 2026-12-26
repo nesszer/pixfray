@@ -15,7 +15,8 @@ import { ensureSetupSchema, markStep, welcomeFirstOverlay } from "./setup-steps.
 import { count, ensureTrackerSchema, noteAlarm, settleCounts, trace } from "./tracker.ts";
 import { botDropText, checkChatSubscription, sendChatMessage } from "./eventsub.ts";
 import { accountCreatedAt } from "./accounts.ts";
-import { claimMessage, EVENTSUB_DEDUPE_MS, releaseMessage } from "./dedupe.ts";
+import { admitCommand, isCommand } from "./chat-budget.ts";
+import { EVENTSUB_DEDUPE_MS, releaseMessage } from "./dedupe.ts";
 import { STATS } from "./upgrades.ts";
 import { ensurePointsSchema } from "./points.ts";
 import { ensurePetSchema } from "./pets.ts";
@@ -657,13 +658,12 @@ export class ChannelRoom extends DurableObject<Env> {
       this.seenMessages.delete(key);
     }
     const kind = String(msg.messageType || "");
-    // Commands (and every bot message, which the Worker only sends for commands) are deduped durably in SQLite, so a
-    // redelivery after a restart or to another isolate is ignored too; other lines only in memory (server/dedupe.ts).
-    const durable =
-      kind === "notification" && (msg.bot === true || /^\s*!/.test(String(msg.event?.message?.text || "")));
+    // Commands are limited (server/chat-budget.ts) and deduped durably in SQLite, so a redelivery after a restart or to
+    // another isolate is ignored too; other lines only in memory (server/dedupe.ts).
+    const durable = kind === "notification" && isCommand(this, channel, msg);
     if (kind !== "webhook_callback_verification") {
-      if (durable ? !claimMessage(this.ctx.storage.sql, id, at, now) : this.seenMessages.has(id))
-        return json({ ok: true, duplicate: true });
+      const no = durable ? admitCommand(this, msg, id, at, now) : this.seenMessages.has(id) ? "duplicate" : "";
+      if (no) return json(no === "duplicate" ? { ok: true, duplicate: true } : { ok: true, reason: no, reply: "" });
       this.seenMessages.set(id, at);
     }
     try {

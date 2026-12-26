@@ -1,0 +1,150 @@
+// The room's chat command limits (server/chat-budget.ts): what is recorded, what is refused, and that a refused line
+// writes nothing. Chat arrives through the room's /eventsub route, as Twitch's deliveries do.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { ChannelRoom } from "../server/channel.ts";
+import { CHANNEL_PER_DAY, CHATTER_PER_HOUR, CHATTER_PER_MINUTE, MOD_RESERVE } from "../server/chat-budget.ts";
+import { claimMessage, commandsToday, EVENTSUB_DEDUPE_MS } from "../server/dedupe.ts";
+import { asEnv, fakeCtx, fakeSql } from "./fakes.ts";
+import { roomCall } from "./worker-fakes.ts";
+import type { FakeState } from "./fakes.ts";
+
+const SECRET = "test-only-internal-secret-0123456789";
+const START = Date.UTC(2026, 11, 26, 12);
+const roomOn = (ctx: FakeState) => new ChannelRoom(ctx, asEnv({ INTERNAL_SECRET: SECRET, CHAT_BOT: "1" }));
+let sent = 0;
+type Line = { user?: string; bot?: boolean; mod?: boolean; id?: string; type?: string };
+const say = async (r: ChannelRoom, text: string, { user = "u1", bot = true, mod = false, id, type }: Line = {}) => {
+  const messageId = id || "m" + ++sent;
+  const { body } = await roomCall(r, "/eventsub?origin=https%3A%2F%2Fstaging.example", {
+    method: "POST",
+    secret: SECRET,
+    body: {
+      messageId,
+      messageType: type || "notification",
+      bot,
+      timestamp: Date.now(),
+      subscription: { id: "sub-bot", status: "enabled" },
+      event: {
+        broadcaster_user_id: "boss",
+        broadcaster_user_login: "nesszerra",
+        chatter_user_id: user,
+        chatter_user_login: "name_" + user,
+        chatter_user_name: "name_" + user,
+        message_id: "tm-" + messageId,
+        message: { text },
+        mod,
+      },
+    },
+  });
+  return body;
+};
+const connect = (r: ChannelRoom) =>
+  roomCall(r, "/chat", {
+    method: "POST",
+    secret: SECRET,
+    body: { action: "connected", subscriptionId: "sub-bot", status: "enabled", createdAt: Date.now() },
+  });
+const recorded = (ctx: FakeState) =>
+  ctx.storage.sql.exec("SELECT name FROM sqlite_master WHERE name='eventsub_seen'").toArray().length
+    ? ctx.storage.sql.exec("SELECT id FROM eventsub_seen").toArray().length
+    : 0;
+// Puts the room `n` commands into the day without playing them.
+const spend = (ctx: FakeState, n: number) => {
+  for (let i = commandsToday(ctx.storage.sql, Date.now()); i < n; i++)
+    claimMessage(ctx.storage.sql, "spent-" + i, Date.now(), Date.now());
+};
+
+test("a line that is no command writes no row, read by the bot or by the channel's own subscription", async () => {
+  const ctx = fakeCtx(),
+    r = roomOn(ctx);
+  await connect(r);
+  for (let i = 0; i < 50; i++) {
+    assert.equal((await say(r, "!nonsense " + i, { user: "u" + i })).reason, "not_command");
+    await say(r, "!nonsense " + i, { user: "u" + i, bot: false });
+  }
+  assert.equal(recorded(ctx), 0);
+  assert.equal((await say(r, "!nonsense", { id: "same" })).reason, "not_command");
+  assert.equal((await say(r, "!nonsense", { id: "same" })).duplicate, true, "still deduped in memory");
+  await say(r, "!ranks");
+  await say(r, "!accept", { bot: false });
+  assert.equal(recorded(ctx), 2, "commands are still recorded");
+});
+
+test("one chatter's commands stop at the minute limit, write nothing more, and work again a minute later", async (t) => {
+  let now = START;
+  t.mock.method(Date, "now", () => now);
+  const ctx = fakeCtx(),
+    r = roomOn(ctx);
+  await connect(r);
+  for (let i = 0; i < CHATTER_PER_MINUTE; i++) assert.notEqual((await say(r, "!ranks")).reason, "chatter_limit");
+  for (let i = 0; i < 30; i++) assert.equal((await say(r, "!ranks")).reason, "chatter_limit");
+  assert.equal(recorded(ctx), CHATTER_PER_MINUTE);
+  assert.notEqual((await say(r, "!ranks", { user: "u2" })).reason, "chatter_limit", "others still play");
+  now += 60_000;
+  assert.notEqual((await say(r, "!ranks")).reason, "chatter_limit");
+});
+
+test("one chatter's commands stop at the hour limit", async (t) => {
+  let now = START,
+    played = 0;
+  t.mock.method(Date, "now", () => now);
+  const r = roomOn(fakeCtx());
+  await connect(r);
+  for (let i = 0; i < CHATTER_PER_HOUR + 20; i++) {
+    if ((await say(r, "!ranks")).reason !== "chatter_limit") played++;
+    now += 4_000;
+  }
+  assert.equal(played, CHATTER_PER_HOUR);
+  now = START + 3_600_000;
+  assert.notEqual((await say(r, "!ranks")).reason, "chatter_limit");
+});
+
+test("a channel stops at its day limit, keeps a reserve for mods, and starts again at 00:00 UTC", async (t) => {
+  let now = START;
+  t.mock.method(Date, "now", () => now);
+  const ctx = fakeCtx(),
+    r = roomOn(ctx);
+  await connect(r);
+  spend(ctx, CHANNEL_PER_DAY - 1);
+  assert.notEqual((await say(r, "!ranks", { user: "a" })).reason, "channel_limit");
+  assert.equal((await say(r, "!ranks", { user: "b" })).reason, "channel_limit");
+  assert.equal((await say(r, "!accept", { user: "b", bot: false })).reason, "channel_limit");
+  assert.equal(recorded(ctx), CHANNEL_PER_DAY);
+  const warnings = ctx.storage.sql.exec("SELECT message FROM error_log WHERE message LIKE '%today%limit%'").toArray();
+  assert.equal(warnings.length, 1);
+  assert.notEqual((await say(r, "!fray off", { user: "boss" })).reason, "channel_limit");
+  assert.notEqual((await say(r, "!fray on", { user: "m", mod: true })).reason, "channel_limit");
+  spend(ctx, CHANNEL_PER_DAY + MOD_RESERVE);
+  assert.equal((await say(r, "!fray off", { user: "m", mod: true })).reason, "channel_limit");
+  now = Date.UTC(2026, 11, 27);
+  assert.notEqual((await say(r, "!ranks", { user: "b" })).reason, "channel_limit");
+});
+
+test("Twitch's own messages pass a channel at its limit", async () => {
+  const ctx = fakeCtx(),
+    r = roomOn(ctx);
+  await connect(r);
+  spend(ctx, CHANNEL_PER_DAY + MOD_RESERVE);
+  assert.equal((await say(r, "", { type: "webhook_callback_verification", bot: false })).reason, "no_change");
+  assert.equal((await say(r, "", { type: "revocation", bot: false })).reason, "chat_disconnected");
+});
+
+test("the day's count survives a restart and the sweep, and a duplicate doesn't add to it", () => {
+  const db = fakeSql();
+  // the count is kept per sql handle, so a new handle on the same tables is a restarted room
+  const restart = () => new Proxy(db, { get: (_, key) => (key === "exec" ? db.exec.bind(db) : undefined) });
+  let sql = restart(),
+    now = START;
+  for (let i = 0; i < 40; i++) {
+    assert.equal(claimMessage(sql, "c" + i, now, now), true);
+    assert.equal(claimMessage(sql, "c" + i, now, now), false);
+    now += EVENTSUB_DEDUPE_MS / 10;
+    sql = restart();
+    assert.equal(commandsToday(sql, now), i + 1);
+  }
+  assert.ok(sql.exec("SELECT id FROM eventsub_seen").toArray().length < 40, "the sweep ran");
+  now = Date.UTC(2026, 11, 27);
+  assert.equal(commandsToday(sql, now), 0);
+  assert.equal(commandsToday(restart(), now), 0);
+});

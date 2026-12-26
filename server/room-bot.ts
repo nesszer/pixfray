@@ -21,7 +21,6 @@ import {
 import {
   BOT_WORDS,
   BOT_ACTIONS,
-  FEEDBACK_WORDS,
   chatAmount,
   chatChangelogText,
   chatCheckinText,
@@ -88,6 +87,7 @@ import {
   lootSummary,
   rollLoot,
 } from "./loot.ts";
+import { BOT_LEGACY_WORDS, legacyCommandReply, matchBotWord } from "./bot-words.ts";
 import type { ChannelRoom } from "./channel.ts";
 
 /** How a bot command reached the room, for its replies and the command log. */
@@ -96,22 +96,6 @@ type BotCtx = { origin: string; subscriptionId: string };
 type CommandReply = { reply: string; reason: string };
 
 const BOT_RESERVED_LINES = 4; // of BOT_REPLIES_PER_30S, kept for the bot's own result and expired-challenge lines
-// Hidden bot-channel aliases: !challenge (the old word for !fight) and !duel.
-const BOT_ALIASES: { [word: string]: string } = { "!challenge": "challenge", "!duel": "challenge" };
-// Legacy words: they run the current action once and prefix its normal reply with the hint, unless a custom row wins.
-const BOT_LEGACY_WORDS: Record<string, { action: BotAction; hint: string }> = {
-  "!checkin": { action: "checkin", hint: "!checkin is now !daily. " },
-  "!changelog": { action: "changelog", hint: "!changelog is now !new. " },
-  "!top": { action: "top", hint: "Use !ranks instead of !top. " },
-};
-export function legacyCommandReply(word: string, action: string, reply: string): string {
-  const legacy = BOT_LEGACY_WORDS[word];
-  return reply && legacy?.action === action && word !== BOT_WORDS[legacy.action] ? `${legacy.hint}${reply}` : reply;
-}
-// Retired commands: one notice line, no old output. A saved custom row with the name still wins; these names stay free.
-const BOT_RETIRED_WORDS = new Set(["!pet", "!stats", "!look", "!elo"]);
-// Typos of !loot that roll like it (chat typed !loor three times in one stream on 2026-12-06), unless a custom command has the name.
-const LOOT_TYPOS = new Set(["!loor", "!lot", "!lott"]);
 // Commands that refuse the bot account as their target, with the reply (outside the BOT_DEBUG test site).
 const BOT_TARGET_ACTIONS: { [action: string]: string } = {
   give: "The bot doesn't take dollars. Give them to a rival!",
@@ -272,32 +256,9 @@ export async function botCommand(
   fake = false,
 ): Promise<Response> {
   const ev: Partial<ChatEvent> = msg.event && typeof msg.event === "object" ? msg.event : {};
-  const words = String(ev.message?.text || "")
-    .trim()
-    .split(/\s+/);
-  const first = (words[0] || "").toLowerCase();
-  // "!pay" stays an alias of !give.
-  let action = BOT_ACTIONS.find((a) => BOT_WORDS[a as BotAction] === first) || (first === "!pay" ? "give" : "");
-  const custom =
-    action || !first.startsWith("!")
-      ? null
-      : room.ctx.storage.sql
-          .exec<{ name: string; reply: string }>("SELECT name, reply FROM bot_commands WHERE name = ?", first)
-          .toArray()[0];
-  // Words new viewers guess (!challenge, !duel) work as hidden aliases, unless a custom command has the name.
-  // Legacy words (!checkin, !changelog, !top) run their current action once with a hint; retired words answer a notice.
-  if (!action && !custom) action = BOT_LEGACY_WORDS[first]?.action || BOT_ALIASES[first] || "";
-  const retired = !action && !custom && BOT_RETIRED_WORDS.has(first);
-  // !resetpair @a @b and !charac (broadcaster or a mod) have fixed names, like !fray debug.
-  const pairReset = first === "!resetpair" && !action && !custom,
-    charac = first === "!charac" && !action && !custom,
-    feedbackWord = FEEDBACK_WORDS.includes(first) && !action && !custom;
-  // !loot and !drop (fixed names, like !resetpair), in the channels that run loot drops (server/loot.ts) only.
-  const lootOn = lootRuns(room.env, channel),
-    lootWord = lootOn && (first === "!loot" || LOOT_TYPOS.has(first)) && !action && !custom,
-    dropWord = lootOn && first === "!drop" && !action && !custom;
-  if (!action && !custom && !pairReset && !charac && !feedbackWord && !lootWord && !dropWord && !retired)
-    return json({ ok: true, reason: "not_command", reply: "" });
+  const match = matchBotWord(room, channel, ev.message?.text);
+  if (!match) return json({ ok: true, reason: "not_command", reply: "" });
+  const { words, first, action, custom, retired, pairReset, charac, feedbackWord, lootWord, dropWord } = match;
   const subscriptionId = String(msg.subscription?.id || "");
   const state = room.readState(channel);
   if (!subscriptionId || subscriptionId !== state.chat.subscriptionId) {

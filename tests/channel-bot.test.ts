@@ -316,7 +316,7 @@ test("chat bot: a result line survives a full reply cap, a Twitch outage, a miss
   // The alarm never ran: the next command posts the result before its own reply.
   await duel();
   const before = tw.sent.length;
-  await r.say("u3", "cara", "!ranks");
+  await r.say("u1", "alice", "!ranks"); // cara has used up her commands for this minute (server/chat-budget.ts)
   assert.equal(results(), 3);
   assert.match(tw.sent[before].message, RESULT_LINE);
   // An error inside the alarm is logged and the next alarm is still set.

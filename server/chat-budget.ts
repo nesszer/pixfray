@@ -1,0 +1,72 @@
+// How many chat commands a room plays. Every command writes rows, and Cloudflare's Free plan gives all channels
+// together 100,000 a day, so a line that is no command is handled as plain chat (no row), and commands have a limit per
+// chatter and per channel. A refused line is dropped before anything is written. Limits: docs/CONTRACTS.md §4.
+import { matchBotWord } from "./bot-words.ts";
+import { claimMessage, commandsToday } from "./dedupe.ts";
+import { logRoomEvent } from "./developer.ts";
+import { parseGameCommand } from "./game.ts";
+import { validUserId } from "./room-shared.ts";
+import { count } from "./tracker.ts";
+import type { BotMessage } from "./room-shared.ts";
+import type { ChannelRoom } from "./channel.ts";
+
+/** Commands one chatter can play in a minute and in an hour. */
+export const CHATTER_PER_MINUTE = 20;
+export const CHATTER_PER_HOUR = 300;
+/** Commands one channel plays in a UTC day; the broadcaster and mods get MOD_RESERVE more, so !fray off still works. */
+export const CHANNEL_PER_DAY = 5_000;
+export const MOD_RESERVE = 200;
+/** Chatters remembered per room; past it the one quiet the longest is forgotten. */
+export const MAX_CHATTERS = 2_000;
+const MINUTE = 60_000,
+  HOUR = 60 * MINUTE;
+
+type Chatter = { minute: number; inMinute: number; hour: number; inHour: number }; // when each window began, and its count
+const chatters = new WeakMap<ChannelRoom, Map<string, Chatter>>();
+
+/** Whether this chat message is a command the room would act on. Anything else needs no durable record. */
+export function isCommand(room: ChannelRoom, channel: string, msg: BotMessage): boolean {
+  const text = msg.event?.message?.text;
+  return msg.bot === true ? matchBotWord(room, channel, text) !== null : parseGameCommand(text) !== null;
+}
+
+/** Records a command message as played. "" when it is new and within the limits, else why the room drops it. */
+export function admitCommand(
+  room: ChannelRoom,
+  msg: BotMessage,
+  id: string,
+  at: number,
+  now: number,
+): "" | "duplicate" | "chatter_limit" | "channel_limit" {
+  const sql = room.ctx.storage.sql;
+  const ev = msg.event;
+  const userId = validUserId(ev?.chatter_user_id);
+  let known = chatters.get(room);
+  if (!known) chatters.set(room, (known = new Map()));
+  const c = known.get(userId) || { minute: now, inMinute: 0, hour: now, inHour: 0 };
+  if (now - c.minute >= MINUTE) Object.assign(c, { minute: now, inMinute: 0 });
+  if (now - c.hour >= HOUR) Object.assign(c, { hour: now, inHour: 0 });
+  const mod = ev?.mod === true || (userId !== "" && userId === validUserId(ev?.broadcaster_user_id));
+  const refused =
+    userId && (c.inMinute >= CHATTER_PER_MINUTE || c.inHour >= CHATTER_PER_HOUR)
+      ? "chatter_limit"
+      : commandsToday(sql, now) >= CHANNEL_PER_DAY + (mod ? MOD_RESERVE : 0)
+        ? "channel_limit"
+        : "";
+  if (refused) {
+    count(room, "commands_" + refused);
+    return refused;
+  }
+  if (!claimMessage(sql, id, at, now)) return "duplicate";
+  if (userId) {
+    c.inMinute++;
+    c.inHour++;
+    known.delete(userId); // set again below, so the map runs from the longest quiet to the latest
+    known.set(userId, c);
+    if (known.size > MAX_CHATTERS) known.delete(known.keys().next().value || "");
+  }
+  // the count passes this number once a day, so the warning is stored once
+  if (commandsToday(sql, now) === CHANNEL_PER_DAY)
+    logRoomEvent(room, "warn", `chat commands reached today's limit of ${CHANNEL_PER_DAY}`, {});
+  return "";
+}

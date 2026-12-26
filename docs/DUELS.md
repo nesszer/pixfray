@@ -119,6 +119,8 @@ The duel is rolled at once, the moment the challenge is accepted.
 - An unrated duel moves no Elo, wins or losses. The reply starts "Just for fun" and says why.
 - Bot fights are always unrated. They move no Elo, wins, losses or dollars, and check-in and upgrade points don't
   change. The reply starts "Just for fun (PixFray bot)".
+- A viewer can use 20 chat commands a minute and 300 an hour in one channel, and a channel 5,000 a day (UTC), with a
+  few more kept for the broadcaster and mods. Past that the bot stays quiet.
 - Each viewer waits at least 30 s between bot fights (longer if the channel's rematch delay is set higher), and
   the reply gives the time left. A new bot fight also waits while the bot's last fight still plays on stream.
 - The bot is never knocked out and has no saved profile, so it never shows in `!ranks` or on the leaderboard. Level
