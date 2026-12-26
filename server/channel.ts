@@ -610,8 +610,7 @@ export class ChannelRoom extends DurableObject<Env> {
     // Only the first MAX_PROTECTED_OVERLAYS role=overlay sockets are protected; any others connect as viewer sockets.
     const protectedOverlay = overlay && this.ctx.getWebSockets("overlay").length < MAX_PROTECTED_OVERLAYS;
     if (live.length >= MAX_LIVE_SOCKETS) {
-      // Full: a joiner drops an unprotected socket, or is refused (joinerSpare). A protected overlay always gets in.
-      // Protected overlay sockets (the streamer's OBS sources) are never dropped.
+      // Full: joinerSpare picks the socket to drop, or refuses. Protected overlays (OBS sources) are never dropped.
       const overlays = new Set(this.ctx.getWebSockets("overlay"));
       const spare = joinerSpare(this.ctx, live, overlays, { tag: clientTag, overlay, protectedSlot: protectedOverlay });
       if (!spare) return json({ error: "room full" }, 503);
