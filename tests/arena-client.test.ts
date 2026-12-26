@@ -23,7 +23,7 @@ type FakeSocket = {
   onopen(): void;
   onmessage(message: FakeMessage): void;
 };
-function harness(extra: { role?: string; onWelcome?: () => void } = {}) {
+function harness(extra: { role?: string; onWelcome?: () => void; pingMs?: number } = {}) {
   // a partial Location on purpose: the client reads only protocol and host
   globalThis.location = { protocol: "https:", host: "test.example" } as Location;
   const sockets: FakeSocket[] = [],
@@ -194,8 +194,10 @@ test("arena client watchdog: 45 s with no pong or message replaces the socket", 
   h.open();
   h.send({ type: "snapshot", revision: 5, players: [], events: [] });
   const fetched = h.fetches.length;
-  t.mock.timers.tick(44_999);
-  assert.equal(h.sockets.length, 1, "two pings unanswered is not yet 45 s");
+  // in two steps: the mock clock starts a timer set during a tick from the end of that tick
+  t.mock.timers.tick(35_000);
+  t.mock.timers.tick(9_999);
+  assert.equal(h.sockets.length, 1, "unanswered pings are not yet 45 s");
   t.mock.timers.tick(1);
   assert.equal(h.sockets.length, 2, "a fresh socket was opened");
   assert.equal(must(h.sockets[0]).closed, true, "the silent one was dropped");
@@ -205,7 +207,7 @@ test("arena client watchdog: 45 s with no pong or message replaces the socket", 
     "the watchdog itself fetches nothing; the new socket asks for state once it opens",
   );
   t.mock.timers.tick(20_000);
-  assert.equal(must(h.sockets[0]).sent.length, 2, "the dropped socket gets no more pings");
+  assert.equal(must(h.sockets[0]).sent.length, 3, "two pings and the watchdog's own, then no more once dropped");
   assert.equal(must(h.sockets[1]).sent.length, 0, "a socket that is still connecting gets none either");
   h.client.disconnect();
 });
@@ -223,6 +225,63 @@ test("arena client watchdog: every message restarts the 45 s wait, and disconnec
   t.mock.timers.tick(200_000);
   assert.equal(h.sockets.length, 1, "no reconnect after disconnect");
   assert.equal(must(h.sockets[0]).sent.length, sent, "no pings after disconnect");
+});
+
+test("arena client watchdog: with the regular ping held back, its own answered ping keeps the socket", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const h = harness({ pingMs: 0 });
+  h.open();
+  for (let i = 1; i <= 5; i++) {
+    t.mock.timers.tick(35_000);
+    assert.equal(must(h.sockets[0]).sent.length, i, "the watchdog asks after 35 s of silence");
+    h.send("pong");
+  }
+  assert.equal(h.sockets.length, 1);
+  h.client.disconnect();
+});
+
+// Chromium can run a hidden page's timers as rarely as once a minute (after 5 minutes hidden), and OBS hides a source
+// whose scene is off. In the worst case everything overdue runs in one go, before any answer can arrive.
+test("arena client watchdog: a hidden page whose timers run once a minute keeps an answered socket", (t) => {
+  type Timer = { run: () => void; due: number; every: number };
+  const timers = new Map<number, Timer>();
+  let now = 0,
+    nextId = 1;
+  const add = (run: () => void, ms: number, every: number) => {
+    timers.set(nextId, { run, due: now + ms, every });
+    return nextId++;
+  };
+  const clear = (id: number) => void timers.delete(id);
+  // as: the client only hands these ids back to the clear functions, so numbers do for Node's timer objects
+  t.mock.method(globalThis, "setTimeout", ((run: () => void, ms: number) => add(run, ms, 0)) as typeof setTimeout);
+  // as: the same
+  t.mock.method(globalThis, "setInterval", ((run: () => void, ms: number) => add(run, ms, ms)) as typeof setInterval);
+  t.mock.method(globalThis, "clearTimeout", clear);
+  t.mock.method(globalThis, "clearInterval", clear);
+  const wake = () => {
+    now += 60_000;
+    const due = [...timers].filter(([, timer]) => timer.due <= now).sort((a, b) => a[1].due - b[1].due);
+    for (const [id, timer] of due) {
+      if (!timers.has(id)) continue; // an earlier one cleared it
+      if (timer.every) timer.due = now + timer.every;
+      else timers.delete(id);
+      timer.run();
+    }
+  };
+  const h = harness();
+  h.open();
+  h.send({ type: "snapshot", revision: 5, players: [], events: [] });
+  const first = must(h.sockets[0]);
+  for (let minute = 0; minute < 10; minute++) {
+    const sent = first.sent.length;
+    wake();
+    if (first.sent.length > sent && !first.closed) h.send("pong"); // the room answers right after the timers ran
+  }
+  assert.equal(h.sockets.length, 1, "no reconnect while the room answers");
+  wake();
+  wake();
+  assert.equal(h.sockets.length, 2, "a room that stops answering is still replaced");
+  h.client.disconnect();
 });
 
 test("arena client: a welcome message plays the welcome, not a snapshot", () => {

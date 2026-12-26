@@ -274,7 +274,8 @@ before it. The only
 message a client may send is the text `ping`, which the room's WebSocket auto-response answers with
 `pong` without waking the Durable Object; any other client message closes the socket with 1008.
 `src/served/arena-client.ts` pings every 20 s and replaces a socket that has received nothing, not even
-`pong`, for 45 s (half open). Reconnect with backoff, and read `GET /api/state/:channel` once on load (the overlay's channel-off check and
+`pong`, for 45 s (half open). After 35 s of silence it sends one more `ping` and waits 10 s for the answer, because a
+hidden page (an OBS source whose scene is off) can run its timers as rarely as once a minute and may not have pinged. Reconnect with backoff, and read `GET /api/state/:channel` once on load (the overlay's channel-off check and
 first snapshot are the same read) and again after each reconnect. A fresh load needs no second read, since a socket that
 opens gets its snapshot at once; the client asks again only when the first read failed.
 
@@ -627,7 +628,7 @@ Viewer sprites (server/sprites.ts):
   `source:"viewer"`, `license:"Uploaded by <name>"` and carry `owner`. Only the owner may wear one; the page lists only
   the viewer's own.
 - One live and one waiting sprite per viewer. Limits (`SPRITE_LIMITS`): PNG at most 128 by 128 px and 64 KB, 6 sends and
-  3 AI redraws per viewer per UTC day, 60 AI redraws per channel per day, no more AI redraws that day after 3 failed ones per viewer, 40 waiting and 300 approved per channel.
+  3 AI redraws per viewer per UTC day, 60 AI redraws per channel per day, no more AI redraws that day after 3 failed ones per viewer, 40 waiting and 300 approved per channel. A send refused with `queue_full` or `daily_limit` leaves the viewer's earlier waiting or rejected sprite in place; a full queue doesn't count the viewer's own waiting sprite, which the new send replaces.
 - Walk: one PNG of 4 frames in a row, `4*(still.width+64)` by `still.height` (at most 768 by 128 px), at most 65,536
   bytes; the POST body limit covers still plus walk. Its URL is the sprite id plus `_walk`; the catalog entry adds
   `walk:{url, frames}` only when the row is live and approved with `walk:true` (`walk_ok = 1`). Public `_walk` is
