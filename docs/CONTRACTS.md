@@ -382,15 +382,16 @@ doesn't read AuthStore; a Helix 401 drops the memory copy and fetches a new toke
 ```
 {type:"channel.chat.message", version:"1",
  condition:{broadcaster_user_id:<nesszerra id>, user_id:<nesszerra id>},
- transport:{method:"webhook", callback:"${PUBLIC_ORIGIN}/api/eventsub", secret:<derived>}}
+ transport:{method:"webhook", callback:"${PUBLIC_ORIGIN}/api/eventsub/<32 hex>", secret:<derived>}}
 ```
 - The broadcaster id is `OWNER_TWITCH_ID` or the `owner:nesszerra` record written at sign-in.
 
 Callback addresses: the old `/api/eventsub`, and a private `/api/eventsub/<32 hex>` (`eventsubPath(env)` in `server/eventsub.ts`:
 the first 32 hex digits of HMAC-SHA256 keyed from `AUTH_SECRET` over `mini-chat:eventsub-path:v1`, so it cannot be guessed).
 The Worker accepts both with the same signature and dedupe rules; any other path under `/api/eventsub/` is 404. The
-private address is shown only to the owner, in `/api/dev/diagnostics` as `eventsub.privatePath`. Subscriptions still use
-`/api/eventsub` until they move. `eventsub.chat` and `eventsub.rewards` count the live (`enabled` or
+private address is shown only to the owner, in `/api/dev/diagnostics` as `eventsub.privatePath`. New subscriptions
+(`connectChat` and the reward subscription in `createReward`) use the private address; an enabled one still on the old
+address is kept as it is until its channel reconnects chat or its reward is set up again. `eventsub.chat` and `eventsub.rewards` count the live (`enabled` or
 `webhook_callback_verification_pending`) subscriptions on the old address for each origin the owner's list knows
 (`PUBLIC_ORIGIN`, this request's origin and `CHANNEL_ORIGINS`). `total` is `"unknown"`, never 0, when Twitch's list fails or runs past its page cap.
 - Bot replies (`sendChatMessage` in `server/eventsub.ts`, `POST /helix/chat/messages` on the app token) retry a 429 twice, after 1.1 and 2.2 seconds (longer when a reset within 2 seconds needs it). When Twitch also says `Ratelimit-Remaining: 0` and `Ratelimit-Reset` is more than 2 seconds away, the app's budget is spent, so the line is dropped at once. A dropped line fails with `Twitch send chat message failed (429)` (502). A 401 keeps its single token refresh.
@@ -398,7 +399,8 @@ private address is shown only to the owner, in `/api/dev/diagnostics` as `events
   to this app. `/auth/login?connect=1` asks for `moderation:read user:read:chat user:bot
   channel:bot` and refuses a grant that lacks any of them.
 - `connectChat` lists this app's `channel.chat.message` subscriptions, keeps one enabled v1
-  webhook to this callback with the condition above, and deletes every other one to this callback.
+  webhook with the condition above (the private callback preferred, else an enabled one on the old callback), and deletes
+  every other one to either callback. It creates on the private callback only when none is kept.
 - Twitch allows one subscription per type and condition, whatever the callback. Both sites share
   one Twitch app, so only one site at a time receives chat. A live (`enabled` or verification
   pending) subscription with the same condition on another callback makes `connectChat` answer

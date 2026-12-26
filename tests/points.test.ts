@@ -5,7 +5,7 @@ import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { record, seal, handleAuth, POINTS_SCOPE } from "../server/auth.ts";
 import { forgetChannel } from "../server/channels.ts";
-import { eventsubSecret, handleEventsub, signEventsub } from "../server/eventsub.ts";
+import { eventsubPath, eventsubSecret, handleEventsub, signEventsub } from "../server/eventsub.ts";
 import { ensurePointsSchema, handleRoomPoints, REDEMPTION_TYPE } from "../server/points.ts";
 import type { PointReward, Redemption } from "../server/points.ts";
 import { ensureDeveloperSchema } from "../server/developer.ts";
@@ -194,6 +194,7 @@ async function site(t: TestContext, { scopes = ["moderation:read", POINTS_SCOPE]
   const token = { access_token: "a1", refresh_token: "r1", userId: "55", scopes, validatedAt: NOW };
   await record(env, "broadcaster:newstreamer", await seal(env, token), NOW + 86400000);
   return {
+    env,
     cookie: (id: string, login: string) => signIn(env, { id, login, displayName: login }),
     admin: (data: object, cookie: string) => call(env, "/api/admin/newstreamer", "POST", data, cookie),
   };
@@ -254,7 +255,7 @@ test("a new reward is subscribed to, and removed again when Twitch refuses the s
       const body = JSON.parse(String(init.body));
       assert.deepEqual(
         [body.type, body.condition, body.transport.callback],
-        [REDEMPTION_TYPE, { broadcaster_user_id: "55", reward_id: "rw-new" }, ORIGIN + "/api/eventsub"],
+        [REDEMPTION_TYPE, { broadcaster_user_id: "55", reward_id: "rw-new" }, ORIGIN + (await eventsubPath(s.env))],
       );
       return subscribe === 202
         ? Response.json({ data: [{ id: "sub-new", status: "webhook_callback_verification_pending" }] }, { status: 202 })

@@ -276,7 +276,7 @@ try {
   const sub = subscriptions[0]!; // !: until() saw one
   assert.equal(sub.type, "channel.chat.message");
   assert.deepEqual(sub.condition, { broadcaster_user_id: STREAMER.id, user_id: BOT.id });
-  assert.equal(sub.transport.callback, ORIGIN + "/api/eventsub");
+  assert.match(sub.transport.callback, new RegExp("^" + ORIGIN.replaceAll(".", "\\.") + "/api/eventsub/[0-9a-f]{32}$"));
   ok("the yes subscribes the bot to that channel's chat, and to no other");
 
   const challenge = await deliver(sub, "webhook_callback_verification", { challenge: "prove-it" });

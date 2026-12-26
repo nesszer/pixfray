@@ -553,9 +553,11 @@ export async function connectChat(
   const asBot = userId !== broadcasterId,
     allowBot = "/auth/login?channel=" + channel + "&connect=bot";
   if (!String(origin).startsWith("https://")) throw fail("PUBLIC_ORIGIN must be https for Twitch webhooks", 400);
-  const callback = origin + EVENTSUB_PATH;
+  const callback = origin + (await eventsubPath(env));
+  const oldCallback = origin + EVENTSUB_PATH;
   const { subscriptions: all } = await listChatSubscriptions(env);
-  const ours = (s: ChatSubscription): boolean => s.transport?.method === "webhook" && s.transport.callback === callback;
+  const ours = (s: ChatSubscription): boolean =>
+    s.transport?.method === "webhook" && (s.transport.callback === callback || s.transport.callback === oldCallback);
   const sameCondition = (s: ChatSubscription): boolean =>
     s.condition?.broadcaster_user_id === broadcasterId && s.condition?.user_id === userId;
   const elsewhere = all.filter((s) => !ours(s) && sameCondition(s));
@@ -564,7 +566,9 @@ export async function connectChat(
   for (const s of elsewhere) await deleteSubscription(env, s.id); // dead ones always; live ones only on takeover
   // This site's subscriptions for this channel; other channels on the same callback (the bot reads several) stay.
   const mine = all.filter((s) => ours(s) && s.condition?.broadcaster_user_id === broadcasterId);
-  const keep = mine.find((s) => s.status === "enabled" && s.version === "1" && sameCondition(s));
+  // Prefer the private address; an enabled subscription still on the old address is kept as is until it is moved.
+  const usable = (s: ChatSubscription): boolean => s.status === "enabled" && s.version === "1" && sameCondition(s);
+  const keep = mine.find((s) => usable(s) && s.transport?.callback === callback) ?? mine.find(usable);
   for (const s of mine) if (s !== keep) await deleteSubscription(env, s.id);
   if (keep) return summary(keep);
   const r = await appHelix(env, "POST", "/eventsub/subscriptions", {

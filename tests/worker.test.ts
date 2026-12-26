@@ -528,6 +528,7 @@ function helixMock(
   return { calls, deleted, created };
 }
 const callback = ORIGIN + "/api/eventsub";
+const privateCallback = async (f: Fixture): Promise<string> => ORIGIN + (await eventsubPath(f.env));
 const sub = (id: string, extra: object = {}) => ({
   id,
   status: "enabled",
@@ -560,7 +561,7 @@ test("connectChat creates exactly one webhook with the broadcaster condition and
   const { type, version, transport } = created.body;
   assert.deepEqual(
     [type, version, transport.method, transport.callback],
-    ["channel.chat.message", "1", "webhook", callback],
+    ["channel.chat.message", "1", "webhook", await privateCallback(f)],
   );
   assert.equal(transport.secret, await eventsubSecret(f.env));
   assert.equal(created.auth, "Bearer app-token-1");
@@ -586,6 +587,49 @@ test("connectChat keeps an existing matching webhook instead of creating another
     .map((c) => c.method + " " + (c.url.searchParams.get("id") || ""));
   assert.deepEqual(writes, ["DELETE dupe-pending"]);
   assert.equal(f.forwarded.at(-1).body.subscriptionId, "keep-me");
+});
+
+test("connectChat keeps an enabled subscription still on the old address: no delete, no create", async (t) => {
+  const f = environment();
+  const helix = helixMock(t, { subscriptions: [sub("old-live")] });
+  assert.equal((await connect(f)).status, 200);
+  assert.deepEqual(
+    helix.calls.filter((c) => c.method !== "GET" && c.url.host === "api.twitch.tv"),
+    [],
+  );
+  assert.equal(f.forwarded.at(-1).body.subscriptionId, "old-live");
+});
+
+test("connectChat: after a disconnect, the next connect creates its subscription on the private address", async (t) => {
+  const f = environment();
+  f.rooms(async (c, url, o, next) =>
+    new URL(url).pathname === "/chat" && !o.body
+      ? Response.json({ connected: true, subscriptionId: "old-live" })
+      : next(c, url, o),
+  );
+  const live = [sub("old-live")];
+  const helix = helixMock(t, { subscriptions: live });
+  assert.equal(await f.st("/api/admin/nesszerra", "POST", { action: "disconnectChat" }, await signedIn(f, true)), 200);
+  assert.deepEqual(helix.deleted(), ["old-live"]);
+  live.length = 0; // Twitch no longer lists the deleted subscription
+  assert.equal((await connect(f)).status, 200);
+  const created = helix.created();
+  assert.equal(created.length, 1);
+  assert.equal(created[0].body.transport.callback, await privateCallback(f));
+});
+
+test("connectChat: an old-address and a private-address subscription for this channel leave exactly one live", async (t) => {
+  const f = environment();
+  const helix = helixMock(t, {
+    subscriptions: [
+      sub("old-live"),
+      sub("private-live", { transport: { method: "webhook", callback: await privateCallback(f) } }),
+    ],
+  });
+  assert.equal((await connect(f)).status, 200);
+  assert.deepEqual(helix.deleted(), ["old-live"]);
+  assert.equal(helix.created().length, 0);
+  assert.equal(f.forwarded.at(-1).body.subscriptionId, "private-live");
 });
 
 test("connectChat: a live subscription for the same channel on the other site is a clear 409 unless taken over", async (t) => {
