@@ -370,6 +370,51 @@ function upsample(m: Uint8Array, w: number, h: number, W: number, H: number) {
   return out;
 }
 
+// A binary heap of pixel ids ordered by key[p]. A key may go down while its pixel waits here: that entry stays where
+// it is and the pixel is pushed again, so pixels can come out slightly out of order, and the stored results depend on
+// that order.
+function heapOf(key: Float32Array) {
+  const heap: number[] = [];
+  return {
+    get size() {
+      return heap.length;
+    },
+    push(p: number) {
+      let i = heap.length;
+      heap.push(p);
+      while (i > 0) {
+        const j = (i - 1) >> 1,
+          up = heap[j]!; // !: j < i, inside the heap
+        if (key[up]! <= key[p]!) break;
+        heap[i] = up;
+        i = j;
+      }
+      heap[i] = p;
+    },
+    pop() {
+      const top = heap[0]!, // !: the caller checks size first
+        last = heap.pop()!, // !: as above
+        size = heap.length;
+      if (!size) return top;
+      let i = 0;
+      for (;;) {
+        const l = 2 * i + 1,
+          r = l + 1;
+        let m = i,
+          least = key[last]!; // !: last is a pixel
+        // !: l, r and m are inside the heap, and it holds pixels
+        if (l < size && key[heap[l]!]! < least) least = key[heap[(m = l)]!]!;
+        if (r < size && key[heap[r]!]! < least) m = r;
+        if (m === i) break;
+        heap[i] = heap[m]!; // !: as above
+        i = m;
+      }
+      heap[i] = last;
+      return top;
+    },
+  };
+}
+
 /** The border pixels of a w x h image, top and bottom row then the side columns, and the side of each. */
 export function rim(w: number, h: number) {
   const border: number[] = [],
@@ -422,38 +467,32 @@ export function subjectMask(img: Img): { mask: Uint8Array; whole: boolean } {
   // geodesic distance from the background's part of the border, through color change. The bottom edge and the low
   // sides are where a bust is cut off, so they seed only in a color that also fills the top edge (sky over water).
   const geo = new Float32Array(n).fill(Infinity),
-    seed = new Uint8Array(n),
-    // pixels to visit by distance, in a ring of buckets as wide as the least a move adds (0.002). A move adds less
-    // than the ring's 1024 buckets.
-    todo = Array.from({ length: 1024 }, (): number[] => []);
-  let waiting = 0;
-  const visit = (p: number, g: number) => {
-    geo[p] = g;
-    todo[Math.floor(g / 0.002) & 1023]!.push(p); // !: 0-1023
-    waiting++;
-  };
+    heap = heapOf(geo),
+    seed = new Uint8Array(n);
   border.forEach((p, i) => {
     const c = bl[i]!,
       low = side[i] === 1 || p >= 0.6 * h * w;
     if (bgSet.has(c) && (!low || hits(c, 0) >= 0.2)) {
       seed[p] = 1;
-      visit(p, 0);
+      geo[p] = 0;
+      heap.push(p);
     }
   });
-  const spread4 = (p: number) => {
+  const done = new Uint8Array(n);
+  while (heap.size) {
+    const p = heap.pop();
+    if (done[p]) continue;
+    done[p] = 1;
     for (let d = 0; d < 4; d++) {
       const r = beside(p, d, w, n);
-      if (r < 0) continue;
-      const g = Math.fround(geo[p]! + Math.sqrt(change(lab, p, r)) + 0.002); // !: p and r are pixels
-      if (g < geo[r]!) visit(r, g);
+      if (r < 0 || done[r]) continue;
+      const g = geo[p]! + Math.sqrt(change(lab, p, r)) + 0.002; // !: p and r are pixels
+      if (g < geo[r]!) {
+        geo[r] = g;
+        heap.push(r);
+      }
     }
-  };
-  for (let b = 0; waiting; b = (b + 1) & 1023)
-    for (let p = todo[b]!.pop(); p !== undefined; p = todo[b]!.pop()) {
-      waiting--;
-      // a pixel reached again by a shorter way is also in an earlier bucket, already visited
-      if ((Math.floor(geo[p]! / 0.002) & 1023) === b) spread4(p);
-    }
+  }
   // the color distance to the nearest background color
   const con = new Float32Array(n);
   const nearBg = (p: number) => {

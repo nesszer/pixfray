@@ -81,6 +81,34 @@ test("cutout: a tap and a kept background match the stored results", () => {
   assert.deepEqual(got, STORED_TAP);
 });
 
+// Parts of two set pictures, [name, x, y, width, height], whose cut depends on the order in which the distance from
+// the border visits pixels: [hash of the mask, hash of the sprite].
+const PARTS: [string, number, number, number, number][] = [
+  ["bust-judge-kitchen", 9, 70, 244, 88],
+  ["drawing-toon-kitchen", 83, 51, 74, 175],
+];
+const STORED_PARTS: Record<string, string[]> = {
+  "bust-judge-kitchen": ["daf8068c0a04a020", "0fb95e7636fb1417"],
+  "drawing-toon-kitchen": ["2735ed06c2271fb8", "67a0ae83248ad5b2"],
+};
+
+test("cutout: parts of pictures that depend on the visiting order match the stored results", () => {
+  const set = loadSet(),
+    got: Record<string, string[]> = {};
+  for (const [name, x0, y0, width, height] of PARTS) {
+    const whole = set.find((p) => p.entry.name === name)?.img;
+    if (!whole) throw new Error(`no fixture ${name}`);
+    const data = new Uint8ClampedArray(width * height * 4);
+    for (let y = 0; y < height; y++) {
+      const from = ((y0 + y) * whole.width + x0) * 4;
+      data.set(whole.data.subarray(from, from + width * 4), y * width * 4);
+    }
+    const img = { width, height, data };
+    got[name] = [hash(subjectMask(img).mask), hashOf(spritify(img))];
+  }
+  assert.deepEqual(got, STORED_PARTS);
+});
+
 // Top and bottom rows: red, green, blue in thirds. Left and right columns: dark or white above 65% of the height,
 // yellow below. Inside: grey 128 with a purple disc of radius 48 in the middle.
 const STORED_BORDER: (string | boolean)[] = [true, "d5f33b0bc274c147", "c953ef41f11e3865"];
