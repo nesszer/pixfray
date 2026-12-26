@@ -70,7 +70,7 @@ a GET of `admin`, `leaderboard`, `catalog`, `shop` or `profile`, and a GET of th
 - Roles come from `GET /api/access/:channel`: `owner` (the nesszerra account: its Twitch id must equal
   `OWNER_TWITCH_ID` when that binding is set, otherwise the `owner:nesszerra` record), `broadcaster` (the
   channel's own account: same login and same Twitch id, see 2a), `moderator` (Helix moderator check, needs the stored broadcaster token) and
-  `canManage = owner || broadcaster || moderator`.
+  `canManage = owner || broadcaster || moderator`. A moderator verdict Twitch confirmed is kept for 60 seconds from the check (`mod:<channel>:<user id>`), and the next check in that minute answers without Twitch. The verdict is written after the answer, for 60 seconds from the check; a failed write is reported like any Worker error, and the next check asks Twitch again. Twitch is still asked before any answer that is not kept.
 - Unknown errors return 503 `{error:"Service unavailable; check owner diagnostics"}` and are
   logged for the developer page. That includes an error inside `/auth/*` (AuthStore down during sign-out, say).
 
@@ -104,8 +104,7 @@ idle picture.
 
 Edge cache (server/edge-cache.ts, `caches.default`, `EDGE_TTL`): `GET /api/picker` is kept 30 s, `GET
 /api/catalog/:channel` 10 s, `GET /api/state/:channel` and `GET /api/looks/:channel` 2 s, and `GET /api/assets/:channel/:id` 60 s, in the colo's cache, keyed by origin and path (no query; looks adds its login list, normalised as the room reads it, so two different lists never share an answer),
-so a cold isolate or a burst of overlays doesn't wake every room. Only a 200 without `Set-Cookie` is stored; a state or looks
-answer for the owner or the dev token (they pass a paused channel's gate) is served from the cache but never stored. A cached picture goes out with its own Cache-Control, and a removed picture can still be answered for up to 60 s in a colo that just served it; an owner or dev-token picture is not stored. Any other
+so a cold isolate or a burst of overlays doesn't wake every room. Only a 200 without `Set-Cookie` is stored; an answer for the dev token, or for the site owner while they have the channel off (they pass a paused channel's gate), is never stored; on a channel that is on, the owner's answer is the public one and is stored like any other. A cached picture goes out with its own Cache-Control, and a removed picture can still be answered for up to 60 s in a colo that just served it. Any other
 cached answer goes out with `Cache-Control: no-store` and `X-PixFray-Edge: hit`, and a cached snapshot's `serverNow`
 is set to the current time. `GET /api/catalog/:channel?fresh=1` skips the cached copy, asks the room and stores its
 answer in place of it: the overlay sends it when a fighter wears a sprite id it doesn't know (a just-approved sprite)
@@ -787,7 +786,9 @@ The channel Durable Object is split along these seams; each room module takes th
 | `server/room-economy.ts` | `checkin`, wallet, `give`, shop `buy` and builds, pets, `payDuels`, the live-stream lookup |
 | `server/tracker.ts` | `trace`, `count`, `noteAlarm`, `settleCounts`: one JSON line per trace in Workers Logs; the room's `error_log` tail and one `daily_stats` row per day (counters batched in memory, saved after an alarm, every 10 s after a request and every 30 s while busy). With the optional `ANALYTICS` binding each stored trace of a busy source (`alarm`, `duel`, `chat`) is also one Workers Analytics Engine data point, at most 1,000 a day per busy source and room (so at most 3,000 a room), and the busy sources then keep only 50 SQLite rows a day (300 without it). A data point is the index channel, blobs source, message and channel, and doubles `lateMs`, `inMs`, `ms`, `run`: no context JSON, because Analytics Engine keeps rows 3 months and can't delete one, and a duel event's context names the fighters. Busy messages are fixed texts (event types, alarm reasons). `room`, `worker`, `command`, `warn` and `points` traces name viewers (`<login> loot -> <outcome>`, `restoreRank` with user ids) and never go to Analytics Engine; they are stored as before. `store=false` traces stay in Workers Logs only |
 | `server/edge-cache.ts` | `edgeCached` (section 2, edge cache), `EDGE_TTL`, `restampState` |
-| `server/request-auth.ts` | `requestReads(request, env, channel)`: a signed-in channel request's session, owner, channel and cached mod records in one AuthStore call; `signedInRecords`, `storeReads`, `Reads` |
+| `server/access.ts` | `access(env, user, channel, read, after?)`: owner, broadcaster, or a moderator Twitch confirmed in the last minute; the verdict write is handed to `after` (the answer does not wait, and the Worker reports a failed one) or awaited |
+| `server/request-auth.ts` | `requestReads(request, env, channel)` (`""` is the signed-in account's own channel): a signed-in channel request's session, owner, channel and cached mod records in one AuthStore call; `signedInRecords`, `storeReads`, `Reads`, `isPublicRead` (true for a GET whose answer is the same for everyone while the channel is on) |
+| `server/own-admin.ts` | `ownAdmin(request, env, url)`: the bare /admin/ redirect to the signed-in streamer's own channel |
 | `server/sprite-ai.ts` | the room's daily sprite counters: `usage`, `aiLeft`, `takeAi`, `refundAi`, `aiFailedLimit` |
 | `server/backups.ts`, `server/backup-workflow.ts` | `backupTargets`, `backupOne`, `pruneBackups`, `backupChannels` (serial: the owner's run and the cron without the Workflow), `writeBackup`, `listBackups`, `readBackup`; `BackupWorkflow` (exported from worker.ts), `BACKUP_RETRY`, `startBackupFlow(flow, at)` |
 | `server/ratelimit.ts` | `writeLimit` (the `WRITE_LIMIT` binding, else the AuthStore shard), `siteAiLimit` (always the AuthStore shard, fail closed), `hit`, `dailyHit`, `authShard`, `shardOf` |
@@ -816,7 +817,7 @@ read is added per command.
 
 AuthStore (server/auth.ts) is called over Durable Object RPC (`authStub(env, name)`); its `fetch` routes (`/entry`,
 `/consume`, `/hit`, `/daily`, `/list`) stay as the HTTP form of the same methods for the deploy window and the tests.
-`AuthApi`: `read(key)` (a session with its sign-out generation applied), `readSignedIn(key, channel)` (RPC only, `session:` keys only: that session, the owner record, `channel:<channel>` and, for a live session, `mod:<channel>:<user id>`, by key), `write(key, value, expires)` ->
+`AuthApi`: `read(key)` (a session with its sign-out generation applied), `readSignedIn(key, channel)` (RPC only, `session:` keys only: that session, the owner record, `channel:<channel>` and, for a live session, `mod:<channel>:<user id>`, by key; `""` is the account's own channel, and `broadcaster:<channel>` comes along when no verdict is kept, they are not the site owner and it is not their own channel), `write(key, value, expires)` ->
 `{ok:true} | {ok:false, error, status:400|413}`, `remove(key)`, `take(key)` (read once, the old `/consume`),
 `hit(key, limit?, windowMs?)`, `daily(key, limit)`, `list(prefix)` (only `channel:`), and `addStep(step)` and `sumSteps()`
 (the sign-up steps, RPC only); each that takes a key throws `Invalid key` for an
@@ -835,7 +836,7 @@ Keep these signatures; worker.ts and the room modules call them.
 A request to a channel route with a session cookie makes one `readSignedIn` call (`requestReads`) and uses the answer
 for that request only; the owner record and the channel state still come from the per-isolate copies while those are
 fresh. When the call rejects (an AuthStore from before the method, during a gradual rollout, or one that is down) the
-Worker reads the records one by one as before. Requests without a session cookie, and the dev token, never make it.
+Worker reads the records one by one as before. Requests without a session cookie, and the dev token, never make it. A public read (state, live, looks, catalog, pets, one picture, the shop list, the public leaderboard) of a channel that is on makes none; a paused channel's read still asks who it is, and `/api/channels` and `/api/picker` never read the session.
 
 ```js
 // server/http.ts (Lane A): shared by the Worker routes and the rooms

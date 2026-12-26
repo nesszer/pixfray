@@ -58,7 +58,7 @@ It is not wrangler: never `wrangler deploy` or `--env`.
   texts in `server/replies.ts` (`BOT_WORDS`, reply builders). Mods' text commands: `server/botcommands.ts`.
 - **Who is a mod in chat:** `ev.mod`, set once in `slimEvent` (`server/eventsub.ts`) from `MOD_BADGES`
   (`server/badges.ts`; Sentry reads it too).
-  Admin-page access is a separate Helix check in `server/auth.ts`.
+  Admin-page access is a separate Helix check in `server/access.ts`.
 - **Refusing the bot as a target:** the single `BOT_TARGET_ACTIONS` check in `server/room-bot.ts`. Keep it one check.
 
 ## Known failure patterns

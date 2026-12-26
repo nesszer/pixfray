@@ -1474,12 +1474,10 @@ test("public state, catalog and picker reads are stored in caches.default and se
   assert.equal((await f.json("/api/picker")).full, true, "the picker answers from the cache");
 });
 
-test("the edge cache never stores the owner's state, errors, admin or cookie answers", async (t) => {
+test("the edge cache never stores errors, admin or cookie answers", async (t) => {
   const stored = fakeCaches(t),
     f = environment();
   const owner = await signedIn(f, true);
-  assert.equal(await f.st("/api/state/nesszerra", "GET", undefined, owner), 200);
-  assert.equal(stored.size, 0, "the owner passes a paused channel's gate, so its answer is not shared");
   assert.equal(await f.st("/api/admin/nesszerra", "GET", undefined, owner), 200);
   assert.equal(await f.st("/api/leaderboard/nesszerra"), 200);
   assert.equal(stored.size, 0, "only the routes that opt in are cached");
