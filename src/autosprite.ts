@@ -5,6 +5,7 @@
 // the whole picture. Every `!` in this file reads a typed array or list at an index its loop or bounds check keeps
 // in range.
 import type { Img } from "./spritify.ts";
+import { GridCut } from "./gridcut.ts";
 
 const SEG_MAX = 160;
 // dropEdgeLeak: Lab distance to the edge colors, the share of max(w, h) that counts, the shortest edge run, the most
@@ -18,6 +19,7 @@ const LEAK_TAU = 0.06,
 // ---------- color: Oklab, so distances match what the eye sees ----------
 const lin = (c: number) => ((c /= 255) <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 const gam = (c: number) => 255 * (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055);
+const LIN = Float64Array.from({ length: 256 }, (_, c) => lin(c)); // every value a color byte can have
 export function toRgb(L: number, a: number, b: number): [number, number, number] {
   const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3,
     m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3,
@@ -29,15 +31,17 @@ export function toRgb(L: number, a: number, b: number): [number, number, number]
     c(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s),
   ];
 }
-// Each pixel's Oklab color, 3 floats a pixel.
-export function labOf(img: Img) {
+// Each pixel's Oklab color, 3 floats a pixel; pixels with less alpha than alphaMin are left at 0.
+export function labOf(img: Img, alphaMin = 0) {
   const n = img.width * img.height,
     out = new Float32Array(n * 3),
     d = img.data;
   for (let p = 0; p < n; p++) {
-    const R = lin(d[p * 4]!),
-      G = lin(d[p * 4 + 1]!),
-      B = lin(d[p * 4 + 2]!);
+    if (d[p * 4 + 3]! < alphaMin) continue;
+    // !: a byte is an index LIN has
+    const R = LIN[d[p * 4]!]!,
+      G = LIN[d[p * 4 + 1]!]!, // !: as above
+      B = LIN[d[p * 4 + 2]!]!;
     const l = Math.cbrt(0.4122214708 * R + 0.5363325363 * G + 0.0514459929 * B),
       m = Math.cbrt(0.2119034982 * R + 0.6806995451 * G + 0.1073969566 * B),
       s = Math.cbrt(0.0883024619 * R + 0.2817188376 * G + 0.6299787005 * B);
@@ -47,21 +51,29 @@ export function labOf(img: Img) {
   }
   return out;
 }
-// Distance between the colors at x[i..i+2] and y[j..j+2]. Not Math.hypot: it guards against overflow that colors
-// can't reach, and this runs millions of times a picture.
-export const d3 = (x: ArrayLike<number>, i: number, y: ArrayLike<number>, j: number) => {
+// Squared distance between the color at pts[i..i+2] and the center at centers[c..c+2]. One kind of array each and no
+// root, because this runs millions of times a picture.
+const toCenter = (pts: Float32Array, i: number, centers: Float64Array, c: number) => {
   // !: callers pass the start of a whole color in both arrays
-  const a = x[i]! - y[j]!, // first channel
-    b = x[i + 1]! - y[j + 1]!, // second channel
-    c = x[i + 2]! - y[j + 2]!;
-  return Math.sqrt(a * a + b * b + c * c);
+  const x = pts[i]! - centers[c]!, // first channel
+    y = pts[i + 1]! - centers[c + 1]!, // second channel
+    z = pts[i + 2]! - centers[c + 2]!;
+  return x * x + y * y + z * z;
+};
+// Squared distance between the colors of pixels p and q.
+const change = (lab: Float32Array, p: number, q: number) => {
+  // !: callers pass pixels of the picture
+  const x = lab[p * 3]! - lab[q * 3]!, // first channel
+    y = lab[p * 3 + 1]! - lab[q * 3 + 1]!, // second channel
+    z = lab[p * 3 + 2]! - lab[q * 3 + 2]!;
+  return x * x + y * y + z * z;
 };
 // Which of the centers (3 numbers each) is nearest the color at pts[i * 3..].
-export function nearest(pts: ArrayLike<number>, i: number, centers: number[]) {
+export function nearest(pts: Float32Array, i: number, centers: Float64Array) {
   let bk = 0,
     bd = Infinity;
   for (let c = 0; c < centers.length / 3; c++) {
-    const v = d3(pts, i * 3, centers, c * 3);
+    const v = toCenter(pts, i * 3, centers, c * 3);
     if (v < bd) {
       bd = v;
       bk = c;
@@ -69,47 +81,71 @@ export function nearest(pts: ArrayLike<number>, i: number, centers: number[]) {
   }
   return bk;
 }
-// The 4 neighbors of pixel p in a w-wide picture of n pixels.
-const around = (p: number, w: number, n: number) =>
-  [p % w ? p - 1 : -1, p % w < w - 1 ? p + 1 : -1, p - w, p + w].filter((r) => r >= 0 && r < n);
+// Pixel p's neighbor to the left (d = 0), right, above or below (3) in a w-wide picture of n pixels, or -1.
+const beside = (p: number, d: number, w: number, n: number) => {
+  if (d === 0) return p % w ? p - 1 : -1;
+  if (d === 1) return p % w < w - 1 ? p + 1 : -1;
+  const r = d === 2 ? p - w : p + w;
+  return r >= 0 && r < n ? r : -1;
+};
 
 // k-means on weighted Lab points with deterministic k-means++ seeding (the same picture always gives the same result).
 export function kmeans(pts: Float32Array, wts: Float32Array, k: number, iters = 12) {
-  const n = wts.length;
-  if (!n) return { centers: [] as number[], label: new Int32Array(0) };
+  const n = wts.length,
+    label = new Int32Array(n).fill(-1);
+  if (!n) return { centers: new Float64Array(0), label };
   let first = 0;
   for (let i = 1; i < n; i++) if (wts[i]! > wts[first]!) first = i;
-  const centers: number[] = [...pts.subarray(first * 3, first * 3 + 3)];
+  let centers = Float64Array.from(pts.subarray(first * 3, first * 3 + 3));
   const near = new Float32Array(n).fill(Infinity);
   while (centers.length < k * 3) {
-    const c = centers.length - 3;
-    let best = -1,
-      bv = 0;
-    for (let i = 0; i < n; i++) {
-      near[i] = Math.min(near[i]!, d3(pts, i * 3, centers, c) ** 2);
-      if (near[i]! * wts[i]! > bv) {
-        bv = near[i]! * wts[i]!;
-        best = i;
-      }
-    }
-    if (best < 0 || bv < 1e-7) break;
-    centers.push(...pts.subarray(best * 3, best * 3 + 3));
+    const best = farthest(pts, wts, centers, near);
+    if (best < 0) break;
+    centers = Float64Array.of(...centers, ...pts.subarray(best * 3, best * 3 + 3));
   }
   const K = centers.length / 3,
-    label = new Int32Array(n);
+    half = new Float64Array(K);
   for (let it = 0; it < iters; it++) {
     const sum = new Float64Array(K * 4);
+    let moved = false;
+    // a point nearer its center than half the way to any other center (0.249: a bit under a quarter, squared) stays
+    for (let c = 0; c < K; c++) {
+      const own = Float32Array.from(centers.subarray(c * 3, c * 3 + 3));
+      half[c] = Infinity;
+      for (let o = 0; o < K; o++) if (o !== c) half[c] = Math.min(half[c]!, 0.249 * toCenter(own, 0, centers, o * 3));
+    }
     for (let i = 0; i < n; i++) {
-      const bk = nearest(pts, i, centers),
+      const was = label[i]!,
+        bk = was >= 0 && toCenter(pts, i * 3, centers, was * 3) < half[was]! ? was : nearest(pts, i, centers),
         w = wts[i]!;
+      if (bk !== was) moved = true;
       label[i] = bk;
-      for (let j = 0; j < 3; j++) sum[bk * 4 + j]! += pts[i * 3 + j]! * w;
+      sum[bk * 4]! += pts[i * 3]! * w; // !: bk < K
+      sum[bk * 4 + 1]! += pts[i * 3 + 1]! * w;
+      sum[bk * 4 + 2]! += pts[i * 3 + 2]! * w; // !: as above
       sum[bk * 4 + 3]! += w;
     }
+    if (!moved) break; // the same groups have the same centers, so every later pass would change nothing
     for (let c = 0; c < K; c++)
       if (sum[c * 4 + 3]! > 0) for (let j = 0; j < 3; j++) centers[c * 3 + j] = sum[c * 4 + j]! / sum[c * 4 + 3]!;
   }
   return { centers, label };
+}
+// kmeans: takes the newest center into each point's squared distance to its nearest one, and gives the point that is
+// farthest by distance times weight, or -1 when every point sits on a center.
+function farthest(pts: Float32Array, wts: Float32Array, centers: Float64Array, near: Float32Array) {
+  let best = -1,
+    bv = 0;
+  for (let i = 0; i < wts.length; i++) {
+    const d = toCenter(pts, i * 3, centers, centers.length - 3);
+    if (d < near[i]!) near[i] = d; // !: near and wts have a value a point
+    const v = near[i]! * wts[i]!;
+    if (v > bv) {
+      bv = v;
+      best = i;
+    }
+  }
+  return bv < 1e-7 ? -1 : best;
 }
 
 // Area-average resize (used to shrink only).
@@ -120,8 +156,11 @@ function resize(img: Img, width: number, height: number): Img {
     d = img.data;
   for (let y = 0; y < height; y++)
     for (let x = 0; x < width; x++) {
-      const acc = [0, 0, 0, 0];
-      let n = 0;
+      let r = 0,
+        g = 0,
+        b = 0,
+        a = 0,
+        n = 0;
       const ya = Math.floor(y * sy),
         yb = Math.max(ya + 1, Math.floor((y + 1) * sy)),
         xa = Math.floor(x * sx),
@@ -129,109 +168,36 @@ function resize(img: Img, width: number, height: number): Img {
       for (let yy = ya; yy < yb && yy < img.height; yy++)
         for (let xx = xa; xx < xb && xx < img.width; xx++) {
           const i = (yy * img.width + xx) * 4;
-          for (let c = 0; c < 4; c++) acc[c]! += d[i + c]!;
+          r += d[i]!;
+          g += d[i + 1]!; // !: i is a pixel of img
+          b += d[i + 2]!;
+          a += d[i + 3]!; // !: as above
           n++;
         }
-      for (let c = 0; c < 4; c++) out[(y * width + x) * 4 + c] = acc[c]! / n;
+      out.set([r / n, g / n, b / n, a / n], (y * width + x) * 4);
     }
   return { width, height, data: out };
 }
 
-// Max flow (Dinic) on edge lists, for n nodes and at most `edges` calls to add(). run() returns BFS levels:
-// level >= 0 is the source side of the minimum cut.
-class Flow {
-  head: Int32Array;
-  to: Int32Array;
-  next: Int32Array;
-  cap: Float64Array;
-  used = 0;
-  constructor(n: number, edges: number) {
-    this.head = new Int32Array(n).fill(-1);
-    this.to = new Int32Array(edges * 2);
-    this.next = new Int32Array(edges * 2);
-    this.cap = new Float64Array(edges * 2);
-  }
-  add(u: number, v: number, c: number, rc = 0) {
-    const e = this.used;
-    if (e >= this.to.length) throw new Error("Flow: more edges than it was made for");
-    this.used = e + 2;
-    this.to[e] = v;
-    this.to[e + 1] = u;
-    this.cap[e] = c;
-    this.cap[e + 1] = rc;
-    this.next[e] = this.head[u]!; // !: u and v are node numbers the graph was made for
-    this.next[e + 1] = this.head[v]!;
-    this.head[u] = e;
-    this.head[v] = e + 1;
-  }
-  run(s: number, t: number) {
-    const { to, next, cap, head } = this,
-      n = head.length,
-      level = new Int32Array(n),
-      it = new Int32Array(n),
-      q = new Int32Array(n);
-    const bfs = () => {
-      level.fill(-1);
-      level[s] = 0;
-      let h = 0,
-        tl = 0;
-      q[tl++] = s;
-      while (h < tl) {
-        const u = q[h++]!;
-        for (let e = head[u]!; e >= 0; e = next[e]!)
-          if (cap[e]! > 1e-9 && level[to[e]!]! < 0) {
-            level[to[e]!] = level[u]! + 1;
-            // every node a shortest path can use has its level by now; the last pass never gets here, so it is full
-            if (to[e]! === t) return true;
-            q[tl++] = to[e]!;
-          }
-      }
-      return false;
-    };
-    // an iterative DFS, so a large grid can't overflow the stack
-    const stack = new Int32Array(n),
-      via = new Int32Array(n);
-    const dfs = () => {
-      let pushed = 0;
-      for (;;) {
-        let sp = 0,
-          found = false;
-        stack[0] = s;
-        while (sp >= 0) {
-          const u = stack[sp]!;
-          if (u === t) {
-            found = true;
-            break;
-          }
-          let e = it[u]!;
-          for (; e >= 0; e = next[e]!) if (cap[e]! > 1e-9 && level[to[e]!] === level[u]! + 1) break;
-          it[u] = e;
-          if (e < 0) {
-            level[u] = -1; // a dead end
-            sp--;
-            if (sp >= 0) it[stack[sp]!] = next[it[stack[sp]!]!]!;
-            continue;
-          }
-          via[sp] = e;
-          stack[++sp] = to[e]!;
-        }
-        if (!found) return pushed;
-        let f = Infinity;
-        for (let i = 0; i < sp; i++) f = Math.min(f, cap[via[i]!]!);
-        for (let i = 0; i < sp; i++) {
-          cap[via[i]!]! -= f;
-          cap[via[i]! ^ 1]! += f;
-        }
-        pushed += f;
-      }
-    };
-    while (bfs()) {
-      it.set(head);
-      if (!dfs()) break;
+// The value sorting v would put at index k (quickselect; reorders v).
+function kth(v: Float32Array, k: number) {
+  for (let lo = 0, hi = v.length - 1; lo < hi;) {
+    const mid = v[(lo + hi) >> 1]!;
+    let i = lo,
+      j = hi;
+    while (i <= j) {
+      while (v[i]! < mid) i++;
+      while (v[j]! > mid) j--; // !: mid is in v, so both stop inside it
+      if (i > j) break;
+      const x = v[i]!;
+      v[i++] = v[j]!; // !: lo <= i <= j <= hi
+      v[j--] = x;
     }
-    bfs();
-    return level;
+    if (k <= j) hi = j;
+    else if (k >= i) lo = i;
+    else break;
   }
+  return v[k]!;
 }
 
 // Otsu's threshold for values in 0-1.
@@ -259,31 +225,48 @@ function otsu(v: Float32Array) {
   return bt;
 }
 
-// A mixture of round Gaussians in Lab fitted to the picked pixels, as a -log likelihood function.
-function colorModel(lab: Float32Array, pick: (p: number) => boolean, n: number, k = 5) {
-  const idx: number[] = [];
-  for (let p = 0; p < n; p++) if (pick(p)) idx.push(p);
-  const pts = new Float32Array(idx.length * 3);
-  idx.forEach((p, i) => pts.set(lab.subarray(p * 3, p * 3 + 3), i * 3));
-  const { centers, label } = kmeans(pts, new Float32Array(idx.length).fill(1), k, 6);
-  const K = centers.length / 3,
+// A mixture of round Gaussians in Lab fitted to the pixels whose fg is value: 5 numbers each, the center, 1 / (2 *
+// variance) and the peak.
+function colorModel(lab: Float32Array, fg: Uint8Array, value: number, k = 5) {
+  const all = new Float32Array(lab.length);
+  let n = 0;
+  for (let p = 0; p < fg.length; p++)
+    if (fg[p] === value) {
+      all[n * 3] = lab[p * 3]!; // !: lab has 3 floats a pixel
+      all[n * 3 + 1] = lab[p * 3 + 1]!;
+      all[n++ * 3 + 2] = lab[p * 3 + 2]!; // !: as above
+    }
+  const pts = all.subarray(0, n * 3),
+    { centers, label } = kmeans(pts, new Float32Array(n).fill(1), k, 6),
+    K = centers.length / 3,
     cnt = new Float64Array(K),
     v = new Float64Array(K);
   label.forEach((c, i) => {
     cnt[c]!++;
-    v[c]! += d3(pts, i * 3, centers, c * 3) ** 2;
+    v[c]! += toCenter(pts, i * 3, centers, c * 3);
   });
-  const comps = [...Array(K).keys()]
-    .filter((c) => cnt[c]! > 0)
-    .map((c) => {
-      const s2 = Math.max(4e-4, v[c]! / cnt[c]! / 3); // !: c < K, the length of both
-      return { c, s2, peak: cnt[c]! / idx.length / (2 * Math.PI * s2) ** 1.5 };
-    });
-  return (p: number) => {
-    let like = 1e-12;
-    for (const { c, s2, peak } of comps) like += peak * Math.exp(-(d3(lab, p * 3, centers, c * 3) ** 2) / (2 * s2));
-    return -Math.log(like);
-  };
+  return Float64Array.from(
+    [...cnt].flatMap((m, c) => {
+      const s2 = Math.max(4e-4, v[c]! / m / 3); // !: c < K, the length of both
+      return m ? [...centers.subarray(c * 3, c * 3 + 3), 1 / (2 * s2), m / n / (2 * Math.PI * s2) ** 1.5] : [];
+    }),
+  );
+}
+// e ** -x for x from 0 to 75, right to about 13 digits: a table in steps of 1/32 and a short series between them.
+const EXP = Float64Array.from({ length: 75 * 32 + 1 }, (_, i) => Math.exp(-i / 32));
+const expNeg = (x: number) => {
+  const i = Math.floor(x * 32 + 0.5),
+    r = i / 32 - x;
+  return EXP[i]! * (1 + r * (1 + r * (1 / 2 + r * (1 / 6 + r * (1 / 24 + r / 120))))); // !: x <= 75
+};
+// How likely a colorModel makes the color at lab[p * 3..].
+function likelihood(model: Float64Array, lab: Float32Array, p: number) {
+  let like = 1e-12;
+  for (let c = 0; c < model.length; c += 5) {
+    const x = toCenter(lab, p * 3, model, c) * model[c + 3]!; // !: 5 numbers each
+    if (x < 75) like += model[c + 4]! * expNeg(x); // past that it is too little to change like
+  }
+  return like;
 }
 
 // The 4-connected pieces of mask === value: an id per pixel (-1 elsewhere), and each piece's size, box and whether it
@@ -315,11 +298,12 @@ function components(mask: Uint8Array, w: number, h: number, value: number) {
       y0 = Math.min(y0, y);
       y1 = Math.max(y1, y);
       if (!x || !y || x === w - 1 || y === h - 1) touches = true;
-      for (const r of around(p, w, w * h))
-        if (mask[r] === value && id[r]! < 0) {
-          id[r] = c;
-          q[tl++] = r;
-        }
+      for (let d = 0; d < 4; d++) {
+        const r = beside(p, d, w, w * h);
+        if (r < 0 || mask[r] !== value || id[r]! >= 0) continue;
+        id[r] = c;
+        q[tl++] = r;
+      }
     }
     sizes.push(tl);
     boxes.push([x0, y0, x1, y1]);
@@ -386,43 +370,6 @@ function upsample(m: Uint8Array, w: number, h: number, W: number, H: number) {
   return out;
 }
 
-// A binary heap of pixel ids ordered by key[p].
-function heapOf(key: Float32Array) {
-  const heap: number[] = [];
-  const swap = (i: number, j: number) => ([heap[i], heap[j]] = [heap[j]!, heap[i]!]);
-  return {
-    get size() {
-      return heap.length;
-    },
-    push(p: number) {
-      heap.push(p);
-      for (let i = heap.length - 1; i > 0;) {
-        const j = (i - 1) >> 1;
-        if (key[heap[j]!]! <= key[heap[i]!]!) break;
-        swap(i, j);
-        i = j;
-      }
-    },
-    pop() {
-      const top = heap[0]!,
-        last = heap.pop()!;
-      if (!heap.length) return top;
-      heap[0] = last;
-      for (let i = 0; ;) {
-        const l = 2 * i + 1,
-          r = l + 1;
-        let m = i;
-        if (l < heap.length && key[heap[l]!]! < key[heap[m]!]!) m = l;
-        if (r < heap.length && key[heap[r]!]! < key[heap[m]!]!) m = r;
-        if (m === i) break;
-        swap(i, m);
-        i = m;
-      }
-      return top;
-    },
-  };
-}
-
 /** The border pixels of a w x h image, top and bottom row then the side columns, and the side of each. */
 export function rim(w: number, h: number) {
   const border: number[] = [],
@@ -475,36 +422,48 @@ export function subjectMask(img: Img): { mask: Uint8Array; whole: boolean } {
   // geodesic distance from the background's part of the border, through color change. The bottom edge and the low
   // sides are where a bust is cut off, so they seed only in a color that also fills the top edge (sky over water).
   const geo = new Float32Array(n).fill(Infinity),
-    heap = heapOf(geo),
-    seed = new Uint8Array(n);
+    seed = new Uint8Array(n),
+    // pixels to visit by distance, in a ring of buckets as wide as the least a move adds (0.002). A move adds less
+    // than the ring's 1024 buckets.
+    todo = Array.from({ length: 1024 }, (): number[] => []);
+  let waiting = 0;
+  const visit = (p: number, g: number) => {
+    geo[p] = g;
+    todo[Math.floor(g / 0.002) & 1023]!.push(p); // !: 0-1023
+    waiting++;
+  };
   border.forEach((p, i) => {
     const c = bl[i]!,
       low = side[i] === 1 || p >= 0.6 * h * w;
     if (bgSet.has(c) && (!low || hits(c, 0) >= 0.2)) {
       seed[p] = 1;
-      geo[p] = 0;
-      heap.push(p);
+      visit(p, 0);
     }
   });
-  const done = new Uint8Array(n);
-  while (heap.size) {
-    const p = heap.pop();
-    if (done[p]) continue;
-    done[p] = 1;
-    for (const r of around(p, w, n)) {
-      if (done[r]) continue;
-      const g = geo[p]! + d3(lab, p * 3, lab, r * 3) + 0.002;
-      if (g < geo[r]!) {
-        geo[r] = g;
-        heap.push(r);
-      }
+  const spread4 = (p: number) => {
+    for (let d = 0; d < 4; d++) {
+      const r = beside(p, d, w, n);
+      if (r < 0) continue;
+      const g = Math.fround(geo[p]! + Math.sqrt(change(lab, p, r)) + 0.002); // !: p and r are pixels
+      if (g < geo[r]!) visit(r, g);
     }
-  }
+  };
+  for (let b = 0; waiting; b = (b + 1) & 1023)
+    for (let p = todo[b]!.pop(); p !== undefined; p = todo[b]!.pop()) {
+      waiting--;
+      // a pixel reached again by a shorter way is also in an earlier bucket, already visited
+      if ((Math.floor(geo[p]! / 0.002) & 1023) === b) spread4(p);
+    }
   // the color distance to the nearest background color
   const con = new Float32Array(n);
-  for (let p = 0; p < n; p++) con[p] = Math.min(...bg.map((c) => d3(lab, p * 3, bc, c * 3)));
+  const nearBg = (p: number) => {
+    let v = Infinity;
+    for (const c of bg) v = Math.min(v, toCenter(lab, p * 3, bc, c * 3));
+    return Math.sqrt(v);
+  };
+  for (let p = 0; p < n; p++) con[p] = nearBg(p);
   const norm = (v: Float32Array) => {
-    const hi = [...v].sort((a, b) => a - b)[Math.floor(v.length * 0.98)]! || 1;
+    const hi = kth(v.slice(), Math.floor(v.length * 0.98)) || 1;
     return v.map((x) => Math.min(1, x / hi));
   };
   const gN = norm(geo),
@@ -517,12 +476,24 @@ export function subjectMask(img: Img): { mask: Uint8Array; whole: boolean } {
   // nothing differs from the background in color: a blank picture has no subject at all, and a scene whose every
   // color is background (sky over a field) keeps the whole picture
   if (Math.max(...con) < 0.03) {
-    const spread = Math.max(...Array.from({ length: n }, (_, p) => d3(lab, p * 3, bc, bg[0]! * 3)));
+    const spread = Math.max(...Array.from({ length: n }, (_, p) => Math.sqrt(toCenter(lab, p * 3, bc, bg[0]! * 3))));
     return filled(spread < 0.03 ? 0 : 1);
   }
   const mean = sal0.reduce((s, v) => s + v / n, 0),
     tv = sal0.reduce((s, v) => s + (v - mean) ** 2, 0);
   if (tv < 1e-9) return filled(1);
+  // a weak split of the saliency (Otsu's between-class share of its variance) means a scene with no subject, which
+  // keeps the whole picture; known here, before the slow part
+  let m1 = 0,
+    c1 = 0;
+  for (const v of sal0)
+    if (v > t) {
+      m1 += v;
+      c1++;
+    }
+  const m0 = (mean * n - m1) / Math.max(1, n - c1);
+  m1 /= Math.max(1, c1);
+  if ((c1 * (n - c1) * (m1 - m0) ** 2) / n / tv < 0.68) return filled(1);
 
   // body prior: when the first guess reaches the bottom edge near its middle (a bust), the body widens below the
   // head and runs to the bottom even where it matches the background's color
@@ -573,41 +544,35 @@ export function subjectMask(img: Img): { mask: Uint8Array; whole: boolean } {
 
   // graph cut, refitting the color models a few times
   let fg = Uint8Array.from(sal, (v) => (v > t ? 1 : 0));
-  // the right and lower neighbors, so each pair counts once
-  const pairsOf = (p: number) => [p % w < w - 1 ? p + 1 : -1, p + w].filter((q) => q >= 0 && q < n),
-    diff = (p: number, q: number) => d3(lab, p * 3, lab, q * 3) ** 2;
+  // the squared color change to the right and the lower neighbor, so each pair counts once; -1 past the edge
+  const diff = new Float64Array(n * 2);
   let beta = 0,
     pairs = 0;
-  for (let p = 0; p < n; p++)
-    for (const q of pairsOf(p)) {
-      beta += diff(p, q);
-      pairs++;
-    }
+  const measure = (p: number) => {
+    const right = p % w < w - 1 ? change(lab, p, p + 1) : -1,
+      down = p + w < n ? change(lab, p, p + w) : -1;
+    diff[p * 2] = right;
+    diff[p * 2 + 1] = down;
+    if (right >= 0) beta += right;
+    if (down >= 0) beta += down;
+    pairs += +(right >= 0) + +(down >= 0);
+  };
+  for (let p = 0; p < n; p++) measure(p);
   beta = 1 / (2 * Math.max(1e-6, beta / pairs));
-  const gamma = 6;
+  const gamma = 6,
+    grid = new GridCut(w, h),
+    pulls = new Float64Array(n);
+  for (let i = 0; i < n * 2; i++)
+    if (diff[i]! >= 0) grid.link(i >> 1, i & 1 ? 2 : 0, gamma * Math.exp(-beta * diff[i]!));
   for (let round = 0; round < 3; round++) {
-    const cur = fg;
-    if (cur.every((v) => v) || !cur.some((v) => v)) break;
-    const Ufg = colorModel(lab, (p) => cur[p] === 1, n),
-      Ubg = colorModel(lab, (p) => cur[p] === 0, n);
-    const g = new Flow(n + 2, n * 3), // a pixel adds one edge to S or T and up to two to its neighbors
-      S = n,
-      T = n + 1;
-    for (let p = 0; p < n; p++) {
-      // saliency keeps the cut from flipping whole regions the colors alone can't tell apart
-      const prior = 2.5 * (sal[p]! - t),
-        cf = Ufg(p) - prior,
-        cb = Ubg(p) + prior;
-      if (seed[p]) g.add(p, T, 1e9);
-      else if (cb > cf) g.add(S, p, cb - cf);
-      else g.add(p, T, cf - cb);
-      for (const q of pairsOf(p)) {
-        const v = gamma * Math.exp(-beta * diff(p, q));
-        g.add(p, q, v, v);
-      }
-    }
-    const level = g.run(S, T);
-    fg = Uint8Array.from(level.subarray(0, n), (v) => (v >= 0 ? 1 : 0));
+    if (fg.every((v) => v) || !fg.some((v) => v)) break;
+    const Ufg = colorModel(lab, fg, 1),
+      Ubg = colorModel(lab, fg, 0);
+    // toward the subject by how much likelier its colors are; saliency keeps the cut from flipping whole regions the
+    // colors alone can't tell apart
+    const pull = (p: number) => Math.log(likelihood(Ufg, lab, p) / likelihood(Ubg, lab, p)) + 5 * (sal[p]! - t); // !: p is a pixel
+    for (let p = 0; p < n; p++) pulls[p] = seed[p] ? -1e9 : pull(p);
+    if (!grid.solve(pulls, fg)) break; // the same subject again, so another round would change nothing
   }
 
   // cut thin streaks (cloud wisps, light rays) loose so keepMain drops them, then fill small holes
@@ -622,27 +587,17 @@ export function subjectMask(img: Img): { mask: Uint8Array; whole: boolean } {
   }
 
   // nothing sensible found (a scene with no subject): keep the whole picture. Signs: tiny or near-total cover, a cut
-  // running along the top edge, rows in the upper 60% cut edge to edge (a horizon), or a weak split of the saliency
-  // (Otsu's between-class share of its variance)
+  // running along the top edge, rows in the upper 60% cut edge to edge (a horizon)
   let cover = 0,
     top = 0,
-    m1 = 0,
-    c1 = 0,
     wide = 0;
   for (let p = 0; p < n; p++) {
     cover += fg[p]!;
     if (p < w) top += fg[p]!;
-    if (sal0[p]! > t) {
-      m1 += sal0[p]!;
-      c1++;
-    }
   }
-  const m0 = (mean * n - m1) / Math.max(1, n - c1);
-  m1 /= Math.max(1, c1);
-  const sep = (c1 * (n - c1) * (m1 - m0) ** 2) / n / tv;
   for (let y = 0; y < 0.6 * h; y++) if (fg[y * w] && fg[y * w + w - 1]) wide++;
   cover /= n;
-  if (cover < 0.04 || cover > 0.65 || top > 0.25 * w || wide > 0.09 * h || sep < 0.68) return filled(1);
+  if (cover < 0.04 || cover > 0.65 || top > 0.25 * w || wide > 0.09 * h) return filled(1);
   dropEdgeLeak(fg, lab, w, h);
   return { mask: upsample(fg, w, h, img.width, img.height), whole: false };
 }
@@ -665,7 +620,7 @@ export function dropEdgeLeak(fg: Uint8Array, lab: Float32Array, w: number, h: nu
       i = j + 1;
     }
   if (edge.length < LEAK_MIN * Math.max(w, h)) return;
-  const near = (p: number) => edge.some((q) => d3(lab, p * 3, lab, q * 3) < LEAK_TAU),
+  const near = (p: number) => edge.some((q) => Math.sqrt(change(lab, p, q)) < LEAK_TAU),
     leak = new Uint8Array(n),
     todo = [...edge];
   for (const p of edge) leak[p] = 1;
@@ -673,16 +628,17 @@ export function dropEdgeLeak(fg: Uint8Array, lab: Float32Array, w: number, h: nu
   while (todo.length) {
     const p = todo.pop()!; // the loop runs while todo has items
     low = Math.max(low, Math.floor(p / w));
-    for (const r of around(p, w, n))
-      if (fg[r] && !leak[r] && near(r)) {
-        leak[r] = 1;
-        todo.push(r);
-      }
+    for (let d = 0; d < 4; d++) {
+      const r = beside(p, d, w, n);
+      if (r < 0 || !fg[r] || leak[r] || !near(r)) continue;
+      leak[r] = 1;
+      todo.push(r);
+    }
   }
   const split = fg.map((v, p) => (v && !leak[p] && near(p) ? 1 : 0)),
     { id, sizes, boxes } = components(split, w, h, 1);
   const rim = sizes.map(() => 0);
-  for (let p = 0; p < n; p++) if (id[p]! >= 0 && around(p, w, n).some((r) => !fg[r])) rim[id[p]!]!++;
+  for (let p = 0; p < n; p++) if (id[p]! >= 0 && [0, 1, 2, 3].some((d) => fg[beside(p, d, w, n)] === 0)) rim[id[p]!]!++;
   for (let p = 0; p < n; p++) {
     const c = id[p]!;
     if (c >= 0 && sizes[c]! >= LEAK_MIN * Math.max(w, h) && boxes[c]![3] <= low && rim[c]! >= LEAK_RIM * sizes[c]!)
