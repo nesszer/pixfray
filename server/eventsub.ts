@@ -415,19 +415,25 @@ export async function appHelix(env: Env, method: string, path: string, body?: un
   if (r.status === 401) r = await call(await appToken(env, true));
   return r;
 }
-export async function listChatSubscriptions(env: Env): Promise<ChatSubscription[]> {
-  const all: ChatSubscription[] = [];
+// complete is false when the 10-page cap or a repeated cursor stopped the read before the last page.
+export async function listChatSubscriptions(
+  env: Env,
+): Promise<{ subscriptions: ChatSubscription[]; complete: boolean }> {
+  const subscriptions: ChatSubscription[] = [];
+  const cursors = new Set<string>();
   let after = "";
   for (let page = 0; page < 10; page++) {
     const next = after ? "&after=" + encodeURIComponent(after) : "";
     const r = await appHelix(env, "GET", "/eventsub/subscriptions?type=channel.chat.message" + next);
     if (!r.ok) throw fail("Twitch subscription list failed (" + r.status + ")", 502);
     const d = await r.json<{ data?: ChatSubscription[]; pagination?: { cursor?: string } }>();
-    all.push(...(d.data || []));
+    subscriptions.push(...(d.data || []));
     after = d.pagination?.cursor || "";
-    if (!after) break;
+    if (!after) return { subscriptions, complete: true };
+    if (cursors.has(after)) return { subscriptions, complete: false };
+    cursors.add(after);
   }
-  return all;
+  return { subscriptions, complete: false };
 }
 export async function deleteSubscription(env: Env, id: string): Promise<void> {
   const r = await appHelix(env, "DELETE", "/eventsub/subscriptions?id=" + encodeURIComponent(id));
@@ -469,7 +475,7 @@ export async function connectChat(
     allowBot = "/auth/login?channel=" + channel + "&connect=bot";
   if (!String(origin).startsWith("https://")) throw fail("PUBLIC_ORIGIN must be https for Twitch webhooks", 400);
   const callback = origin + EVENTSUB_PATH;
-  const all = await listChatSubscriptions(env);
+  const { subscriptions: all } = await listChatSubscriptions(env);
   const ours = (s: ChatSubscription): boolean => s.transport?.method === "webhook" && s.transport.callback === callback;
   const sameCondition = (s: ChatSubscription): boolean =>
     s.condition?.broadcaster_user_id === broadcasterId && s.condition?.user_id === userId;
@@ -621,11 +627,14 @@ export async function liveStream(env: Env, login: string): Promise<{ id: string;
   const s = (await r.json<{ data?: { id?: string; type?: string; started_at: string }[] }>()).data?.[0];
   return s?.id && s.type === "live" ? { id: String(s.id), startedAt: Date.parse(s.started_at) || 0 } : null;
 }
-// Hourly alarm check. Returns the subscription status, 'missing', or null when Twitch can't be reached (no change then).
+// Hourly alarm check. Returns the subscription status, 'missing', or null (no change) when Twitch can't be reached or
+// the list was cut off before the channel.
 export async function checkChatSubscription(env: Env, subscriptionId: string): Promise<string | null> {
   try {
-    const s = (await listChatSubscriptions(env)).find((x) => x.id === subscriptionId);
-    return s ? String(s.status) : "missing";
+    const { subscriptions, complete } = await listChatSubscriptions(env);
+    const s = subscriptions.find((x) => x.id === subscriptionId);
+    if (s) return String(s.status);
+    return complete ? "missing" : null;
   } catch {
     return null;
   }
