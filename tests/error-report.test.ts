@@ -67,6 +67,13 @@ test("viewer ids, quoted input and log context never leave", async (t) => {
     scrub('Unexpected token \'h\', "hi "bob"..." is not valid JSON'),
     "Unexpected token 'h', <input> is not valid JSON",
   );
+  // the private webhook address goes whole, before the id rule can cut into it
+  const hex = "41fba9358f2a3874d70da5d47df12345";
+  for (const at of ["/api/eventsub/" + hex, "%2Fapi%2Feventsub%2F" + hex.toUpperCase()])
+    assert.equal(
+      scrub("Twitch failed at https://x.example" + at + " (500)"),
+      "Twitch failed at https://x.example/api/eventsub/<private> (500)",
+    );
   const ctx = fakeCtx();
   logRoomError({ ctx, env: env() }, new Error("no row for 445610108"), {
     path: "/profile/445610108",

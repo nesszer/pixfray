@@ -8,6 +8,7 @@
 // or request metadata.
 import { execFileSync } from "node:child_process";
 import siteConfig from "../site.config.js";
+import { maskPrivatePath } from "../server/private-path.ts";
 import { cfEnv } from "./lib/cf.ts";
 import { terminalSafe } from "./lib/terminal-text.ts";
 
@@ -139,8 +140,7 @@ while (got < limit) {
 
 // Cloudflare keeps each request's full path; the private webhook address (server/eventsub.ts eventsubPath) stays out of
 // terminals and transcripts.
-const printable = (value: string) =>
-  terminalSafe(value.replace(/\/api\/eventsub\/[0-9a-f]{32}/gi, "/api/eventsub/<private>"));
+const printable = (value: string) => terminalSafe(maskPrivatePath(value));
 
 events.sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
 for (const e of events) {
