@@ -526,6 +526,62 @@ test("a second restore of a channel is refused while one runs, and the lock free
   assert.equal(undo.status, 200, "the lock was released when the first restore finished");
 });
 
+// Restore A stalls inside the room past its lock's two minutes; `meanwhile` runs before it goes on.
+async function stalledRestore(meanwhile: (f: Fixture, owner: string, at: number) => Promise<void>) {
+  const f = environment(),
+    owner = await f.freshOwner(),
+    room = f.room("nesszerra");
+  fakePitr(room);
+  addFighter(room, "11", "fighter1", [1000, 0, 0, 0]);
+  let reached = () => {},
+    release = () => {},
+    holding = true;
+  const held = new Promise<void>((resolve) => (reached = resolve)),
+    gate = new Promise<void>((resolve) => (release = resolve)),
+    armBookmark = room.ctx.storage.onNextSessionRestoreBookmark;
+  Object.assign(room.ctx.storage, {
+    async onNextSessionRestoreBookmark(b: string) {
+      if (holding) {
+        holding = false;
+        reached();
+        await gate;
+      }
+      return armBookmark.call(room.ctx.storage, b);
+    },
+  });
+  const at = Date.now() - 3 * 3600000;
+  const first = post(f, "restore", { channel: "nesszerra", at }, owner);
+  await held;
+  f.entries.delete("restore-lock:nesszerra"); // the lock ran out
+  await meanwhile(f, owner, at);
+  release();
+  return { f, at, done: await first };
+}
+
+test("a restore that outlived its lock leaves the record of the restore that ran meanwhile", async () => {
+  const { f, at, done } = await stalledRestore(async (f, owner, at) => {
+    const second = await post(f, "restore", { channel: "nesszerra", at: at - 60000 }, owner);
+    assert.equal(second.status, 200, JSON.stringify(second.body));
+  });
+  assert.deepEqual([done.status, done.body.undoSaved], [200, false], JSON.stringify(done.body));
+  assert.equal(f.entries.get("restore:nesszerra").at, at - 60000);
+});
+
+test("a restore that outlived its lock leaves the record and the lock of a restore still running", async () => {
+  const { f, done } = await stalledRestore(async (f) => {
+    f.entries.set("restore-lock:nesszerra", "other-token");
+  });
+  assert.deepEqual([done.status, done.body.undoSaved], [200, false], JSON.stringify(done.body));
+  assert.equal(f.entries.has("restore:nesszerra"), false);
+  assert.equal(f.entries.get("restore-lock:nesszerra"), "other-token");
+});
+
+test("a restore that outlived its lock still saves its undo point when no other restore ran", async () => {
+  const { f, at, done } = await stalledRestore(async () => {});
+  assert.deepEqual([done.status, done.body.undoSaved], [200, true], JSON.stringify(done.body));
+  assert.equal(f.entries.get("restore:nesszerra").at, at);
+});
+
 test("a restore lock left past its two minutes does not block the next restore", async () => {
   const f = environment(),
     owner = await f.freshOwner(),

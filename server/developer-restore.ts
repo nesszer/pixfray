@@ -39,6 +39,16 @@ async function takeRestoreLock(env: Env, login: string): Promise<string | null> 
     done = await authStub(env).write("restore-lock:" + login, token, Date.now() + RESTORE_LOCK_MS, null);
   return done.ok ? token : null;
 }
+// Takes the lock again just before the record is written: a restore that stalled past the two minutes may have lost it.
+// True while no other restore of the channel holds it, or finished since `last` was read.
+async function keepRestoreLock(env: Env, login: string, token: string, last: RestoreRecord | null): Promise<boolean> {
+  const take = async (was: string | null): Promise<boolean> =>
+    (await authStub(env).write("restore-lock:" + login, token, Date.now() + RESTORE_LOCK_MS, was)).ok;
+  if (await take(token)) return true;
+  if (!(await take(null))) return false;
+  const current = await record<RestoreRecord | null>(env, "restore:" + login);
+  return JSON.stringify(current) === JSON.stringify(last);
+}
 // Expires the lock now, but only while it still holds our token. A failed release is left to expire on its own.
 async function releaseRestoreLock(env: Env, login: string, token: string): Promise<void> {
   await authStub(env)
@@ -57,18 +67,25 @@ export async function restore({ env, c, body }: RouteArgs): Promise<Response> {
   if (!lock)
     return fail(409, "A restore of this channel is already running. Wait for it to finish.", "restore_running");
   try {
-    return await restoreLocked({ env, c, login, undo: input.value.undo, at: input.value.at }, now);
+    return await restoreLocked({ env, c, login, lock, undo: input.value.undo, at: input.value.at }, now);
   } finally {
     await releaseRestoreLock(env, login, lock);
   }
 }
 // The restore itself, run while the channel's restore lock is held: the undo point read, the room call and the record write.
 async function restoreLocked(
-  { env, c, login, undo, at }: { env: Env; c: OwnerContext; login: string; undo: boolean; at: number },
+  {
+    env,
+    c,
+    login,
+    lock,
+    undo,
+    at,
+  }: { env: Env; c: OwnerContext; login: string; lock: string; undo: boolean; at: number },
   now: number,
 ): Promise<Response> {
   const key = "restore:" + login;
-  const last = undo ? await record<RestoreRecord | null>(env, key) : null;
+  const last = await record<RestoreRecord | null>(env, key);
   if (undo && !last?.undo) return fail(409, `There is no restore to undo on ${login}`, "nothing_to_undo");
   const inWindow =
     Number.isFinite(at) && at >= now - RESTORE_WINDOW_MS + RESTORE_MARGIN_MS && at <= now - RESTORE_MARGIN_MS;
@@ -92,10 +109,9 @@ async function restoreLocked(
       .then((x) => (x.ok ? x.json<{ players: number; profiles: number }>() : null))
       .catch(() => null);
   const saved = undo ? null : { at, restoredAt: now, by: c.user.login, undo: point.undo };
-  const undoSaved = await record(env, key, saved, now + RESTORE_WINDOW_MS).then(
-    () => true,
-    () => false,
-  );
+  const undoSaved = await keepRestoreLock(env, login, lock, last)
+    .then(async (kept) => kept && Boolean(await record(env, key, saved, now + RESTORE_WINDOW_MS)))
+    .catch(() => false);
   if (!after) {
     const error = "Restored, but the room has not started again yet. Open the channel page in a minute to check.";
     return fail(502, error, "restart_pending", { undoSaved });
