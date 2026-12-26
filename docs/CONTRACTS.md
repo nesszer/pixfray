@@ -88,7 +88,9 @@ a `CHANGELOG.md` heading with the same date, whose newest equals `package.json`,
 it to `/admin/?channel=<their login>` (302); anyone else
 gets the page, which offers sign-in or `/start`. The intro's main buttons say "Back to <channel>" when the fighter page
 stored one in this browser (`localStorage` `pixfray:channel`, src/intro/back.ts). Pages on the staging and test hosts also
-send `X-Robots-Tag: noindex, nofollow`. Hashed bundles under `/assets/build/` are cached for a year (`immutable`);
+send `X-Robots-Tag: noindex, nofollow`. Hashed bundles under `/assets/build/`, with the built pages' design
+sheet and the owner page's own (vite.config.ts `hashed-design`), are cached for a year (`immutable`); `/dashboard.css`
+and `/dev.css` keep their fixed names too, for the not-found page and pages already open;
 the character sprite sheets (`/assets/<name>.png`, one path segment, so never `/assets/build/`), their idle pictures
 (`/assets/idle/<name>.png`), tile pictures (`/assets/thumb/<id>.webp`), the page font (`/assets/fonts/`), home stills
 (`/assets/home/`) and scene pictures (`/assets/scene/`) for a day plus a week of `stale-while-revalidate`, and
@@ -928,6 +930,7 @@ bun run build              # production build ("Build complete"; ignore the Dock
 bun run build --mode test
 node tests/build-versions.ts   # after a build: each served module is at the output root, and every reference
                                 # between them and from public/*.html carries the same ?v=<10 lowercase hex>
+node tests/page-assets.ts      # after a build: the built pages' design sheet (hashed under /assets/build/); build-versions runs it too
 bunx cf dev                # local only; reads .dev.vars. Never deploy from a lane.
 bun run test:all           # everything below, in order (scripts/test-all.ts)
 bun run test:staging       # the deployed test site, no browser (tests/staging-check.ts); not in test:all
