@@ -394,7 +394,9 @@ doesn't read AuthStore; a Helix 401 drops the memory copy and fetches a new toke
   while it is still awaiting webhook verification. Only a definite answer (missing, or a status
   other than `enabled` / `webhook_callback_verification_pending`) disconnects chat, with that
   status (e.g. `webhook_callback_verification_failed`) as the reason; a failed Helix call changes
-  nothing. A pending subscription that Helix reports `enabled` becomes connected.
+  nothing. The room reads Twitch's subscription list up to 10 pages, stopping early on a repeated
+  cursor. A channel not found in a cut-off list is "can't tell" and changes nothing too. A pending
+  subscription that Helix reports `enabled` becomes connected.
 
 Request checks, in order:
 1. Headers `Twitch-Eventsub-Message-Id`, `-Message-Timestamp`, `-Message-Signature`,
