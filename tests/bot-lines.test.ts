@@ -77,29 +77,28 @@ test("bot lines: the account budget is 18 in 30 s, system lines included", async
   assert.equal(await allowed(AUTH, "2"), false, "viewer line after 18");
 });
 
-test("bot lines: one channel gets 12 lines, then the 13th is refused", async (t) => {
+test("bot lines: one channel gets 14 lines, then the 15th is refused", async (t) => {
   clock(t);
   const { AUTH } = sqliteAuth();
-  for (let i = 0; i < 12; i++) assert.equal(await allowed(AUTH, "1"), true, "line " + i);
-  assert.equal(await allowed(AUTH, "1"), false, "13th line from the same channel");
+  for (let i = 0; i < 14; i++) assert.equal(await allowed(AUTH, "1"), true, "line " + i);
+  assert.equal(await allowed(AUTH, "1"), false, "15th line from the same channel");
 });
 
-test("bot lines: other channels get 3 lines each above 12, up to 16 in total", async (t) => {
+test("bot lines: other channels get 3 lines each above 14, up to 17 in total", async (t) => {
   clock(t);
   const { AUTH } = sqliteAuth();
-  for (let i = 0; i < 12; i++) assert.equal(await allowed(AUTH, "1"), true, "ch1 line " + i);
+  for (let i = 0; i < 14; i++) assert.equal(await allowed(AUTH, "1"), true, "ch1 line " + i);
   for (let i = 0; i < 3; i++) assert.equal(await allowed(AUTH, "2"), true, "ch2 line " + i);
   assert.equal(await allowed(AUTH, "2"), false, "ch2 fourth line");
-  assert.equal(await allowed(AUTH, "3"), true, "ch3 line at total 15");
-  assert.equal(await allowed(AUTH, "3"), false, "ch3 line at total 16");
+  assert.equal(await allowed(AUTH, "3"), false, "ch3 line at total 17");
 });
 
 test("bot lines: a refused line is not counted against the window", async (t) => {
   clock(t);
   const { AUTH } = sqliteAuth();
-  for (let i = 0; i < 12; i++) assert.equal(await allowed(AUTH, "1"), true, "ch1 line " + i);
-  assert.equal(await allowed(AUTH, "1"), false, "ch1 13th line");
-  for (let i = 0; i < 3; i++) assert.equal(await allowed(AUTH, "2"), true, "ch2 line " + i);
+  for (let i = 0; i < 14; i++) assert.equal(await allowed(AUTH, "1"), true, "ch1 line " + i);
+  assert.equal(await allowed(AUTH, "1"), false, "ch1 15th line");
+  for (let i = 0; i < 2; i++) assert.equal(await allowed(AUTH, "2"), true, "ch2 line " + i);
   assert.equal(await allowed(AUTH, "3"), true, "ch3 line: the refused line must not count");
 });
 
@@ -115,9 +114,9 @@ test("bot lines: 30 s later the budget is free again", async (t) => {
 test("bot lines: the window is read back after the gate object restarts", async (t) => {
   clock(t);
   const fake = sqliteAuth();
-  for (let i = 0; i < 12; i++) assert.equal(await allowed(fake.AUTH, "1"), true, "line " + i);
+  for (let i = 0; i < 14; i++) assert.equal(await allowed(fake.AUTH, "1"), true, "line " + i);
   const restarted = new AuthStore(fake.ctx, asEnv({ INTERNAL_SECRET: SECRETS.INTERNAL_SECRET }));
-  assert.equal((await restarted.botLine({ channel: "1", system: false })).ok, false, "13th line after restart");
+  assert.equal((await restarted.botLine({ channel: "1", system: false })).ok, false, "15th line after restart");
 });
 
 test("bot lines: a viewer line waits while the 18 slots are taken", async (t) => {
@@ -134,11 +133,11 @@ test("bot lines: a duplicate re-post takes its own slot", async (t) => {
   clock(t);
   const calls = stubChat(t, [{ status: 200, drop: "msg_duplicate" }, { status: 200 }]);
   const fake = sqliteAuth();
-  for (let i = 0; i < 10; i++) assert.equal(await allowed(fake.AUTH, "1"), true, "line " + i);
+  for (let i = 0; i < 12; i++) assert.equal(await allowed(fake.AUTH, "1"), true, "line " + i);
   const result = await send(asEnv({ ...SECRETS, AUTH: fake.AUTH }), "unique duplicate line");
   assert.deepEqual(result, { sent: true, reason: "" });
   assert.equal(countPosts(calls), 2);
-  assert.equal(await allowed(fake.AUTH, "1"), false, "13th line after the re-post");
+  assert.equal(await allowed(fake.AUTH, "1"), false, "line after the re-post");
 });
 
 test("bot lines: a 429 retry of the same line takes no extra slot", async (t) => {

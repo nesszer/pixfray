@@ -1,8 +1,8 @@
 /** The bot account's Twitch line allowance is 20 lines per 30 s across every channel. The gate keeps 18 of them. */
 export const BOT_WINDOW_MS = 30000;
 export const BOT_ACCOUNT_LINES = 18;
-export const BOT_OTHER_LINES = 12;
-export const BOT_SHARED_LINES = 16;
+export const BOT_OTHER_LINES = 14;
+export const BOT_SHARED_LINES = 17;
 export const BOT_CHANNEL_LINES = 3;
 
 export type BotLine = { time: number; channel: string };
@@ -13,7 +13,7 @@ export const pruneBotLines = (lines: BotLine[], now: number): BotLine[] =>
 
 /**
  * Whether one more line fits. System lines (duel results, expired challenges, reminders, loot) may use the
- * whole budget. Other lines stop at 12, or at 16 while their channel has fewer than 3 lines in the window.
+ * whole budget. Other lines stop at 14, or at 17 while their channel has fewer than 3 lines in the window.
  */
 export const botLineFits = (lines: BotLine[], channel: string, system: boolean): boolean => {
   const total = lines.length;
