@@ -135,16 +135,21 @@ function applyArenaProfile(p: Player) {
   p.color = sanitizeColor(profile.color) || p.chatColor || p.color;
   const avatar = typeof profile.avatar === "string" ? profile.avatar.toLowerCase() : "";
   if (sprites.has(avatar)) p.renderAvatar = avatar;
-  // A newly seen id (fresh upload) refetches at once; ids that stay unknown retry at most every 30 s.
-  else if (
-    avatar &&
-    !arenaDemo &&
-    (!missingAvatars.has(avatar) || Date.now() - lastCatalogFetch > 30_000) &&
-    missingAvatars.add(avatar)
-  )
-    void loadArenaCatalog(true).then(() => {
-      for (const q of players.values()) applyArenaProfile(q);
-    });
+  // A newly seen id (fresh upload) refetches at once, and once more after 1.1 s if it is still missing, because the
+  // server may answer from a copy up to 1 s old. Ids that stay unknown retry at most every 30 s.
+  else if (avatar && !arenaDemo) {
+    const isNew = !missingAvatars.has(avatar);
+    if (isNew || Date.now() - lastCatalogFetch > 30_000) {
+      missingAvatars.add(avatar);
+      void loadArenaCatalog(true).then(async () => {
+        if (isNew && !sprites.has(avatar)) {
+          await new Promise((r) => setTimeout(r, 1100));
+          await loadArenaCatalog(true);
+        }
+        for (const q of players.values()) applyArenaProfile(q);
+      });
+    }
+  }
   p.defaultAbility = String(profile.defaultAbility || "").slice(0, 20);
   for (const field of ["hat", "pet", "petTier"] as const)
     p[field] = typeof profile[field] === "string" ? profile[field] : "";

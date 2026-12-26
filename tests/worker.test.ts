@@ -8,6 +8,7 @@ import { EVENTSUB_DEDUPE_MS } from "../server/dedupe.ts";
 import type { Env } from "../server/env.ts";
 import { forgetChannel } from "../server/channels.ts";
 import { edgeCached } from "../server/edge-cache.ts";
+import { siteAiLimit } from "../server/ratelimit.ts";
 import {
   eventsubSecret,
   signEventsub,
@@ -31,6 +32,7 @@ import {
   twitchApi,
   realRooms,
   signIn,
+  builtinIds,
 } from "./worker-fakes.ts";
 import type { StubInit } from "./worker-fakes.ts";
 
@@ -392,6 +394,7 @@ test("eventsub: broadcaster, moderator and lead moderator badges mark the chatte
 });
 
 test("eventsub: a Shared Chat message from another channel never grants mod, since its badges belong to that channel", async (t) => {
+  builtinIds(t, { nesszerra: "100" });
   t.mock.method(Date, "now", () => NOW);
   const f = environment();
   const send = async (source: string | null, broadcaster: string, badges: string[]) => {
@@ -1013,6 +1016,7 @@ function botEnvironment(t: TestContext, reply: string) {
 }
 
 test("chat bot: only commands reach the room; its reply is sent as the bot, threaded, never as a command", async (t) => {
+  builtinIds(t, { nesszerra: "1" });
   const { f, waits, helix, post } = botEnvironment(t, "!ranks are at pixfray");
   assert.equal((await post(botBody("hello chat"))).status, 204);
   assert.equal(f.forwarded.length, 0, "plain chat costs no room request");
@@ -1346,6 +1350,133 @@ test("AI redraw: the site's 250 a day (UTC) stop every channel, and an AuthStore
   assert.deepEqual(ops, ["take", "take", "refund", "take", "refund"]);
 });
 
+/** The per-account AI tests' setup: a real AuthStore holds the site and account counts (`down` makes its /daily fail), real ChannelRooms hold the viewer counts, and the model succeeds. */
+function aiAccountFixture(t: TestContext) {
+  t.mock.method(console, "warn", () => {});
+  const f = environment(),
+    auth = sqliteAuth(),
+    rooms = realRooms(),
+    memory = f.env.AUTH;
+  const state = { down: false, runs: 0 };
+  // Sessions stay in the in-memory store; every /daily count (site and account) goes to the real AuthStore.
+  f.env.AUTH = namespace(async (name, url, init) => {
+    if (new URL(url).pathname !== "/daily") return memory.get(memory.idFromName(name)).fetch(url, init);
+    if (state.down) throw new Error("down");
+    return auth.store.fetch(new Request(url, init));
+  });
+  f.entries.set("channel:kaiju", { id: "88", login: "kaiju", enabledAt: 1 }); // a third channel that is on
+  f.env.ROOMS = namespace(rooms.fetch);
+  f.env.AI = {
+    run: async () => {
+      state.runs++;
+      return { image: "QUJD" };
+    },
+  } as unknown as Ai; // a fake with only run, the one Ai call the redraw makes
+  const redraw = (channel: string, token: string) =>
+    call(f.env, "/api/sprite/" + channel + "/redraw", "POST", { image: b64png(64, 64) }, token);
+  // A daily count stored for today (UTC); 0 when nothing is stored yet.
+  const count = (key: string) =>
+    Number(
+      auth.ctx.storage.sql
+        .exec("SELECT value FROM entries WHERE key = ?", "day:" + key + ":" + new Date().toISOString().slice(0, 10))
+        .toArray()[0]?.value ?? 0,
+    );
+  return { f, state, redraw, count };
+}
+
+const SIX_REDRAWS = ["nesszerra", "nesszerra", "nesszerra", "miolafff", "miolafff", "miolafff"];
+
+test("AI redraw: one account gets 6 a day across every channel, and a refused redraw spends no site count", async (t) => {
+  const { f, state, redraw, count } = aiAccountFixture(t);
+  const cookie = await signIn(f.env);
+  for (const channel of SIX_REDRAWS) assert.equal((await redraw(channel, cookie)).status, 200, "the first 6 run");
+  assert.deepEqual([count("ai:user:2"), count("ai:site")], [6, 6]);
+  const seventh = await redraw("kaiju", cookie);
+  assert.deepEqual([seventh.status, seventh.body.reason], [429, "ai_account_limit"]);
+  assert.equal(seventh.body.error, "You've used your 6 AI redraws for today. The pixel version still works.");
+  assert.ok(seventh.body.retryAfter >= 1 && seventh.body.retryAfter <= 86400, "until 00:00 UTC");
+  assert.deepEqual([count("ai:user:2"), count("ai:site")], [6, 6], "the refused redraw moved neither count");
+  assert.equal(state.runs, 6, "the model never ran for the seventh");
+  const kaiju = await call(f.env, "/api/sprite/kaiju", "GET", undefined, cookie);
+  assert.equal(kaiju.body.ai.left, 3, "the room's take on kaiju is given back");
+});
+
+test("AI redraw: another account on the same channels is not counted against this one", async (t) => {
+  const { f, state, redraw } = aiAccountFixture(t);
+  const cookie = await signIn(f.env),
+    other = await signIn(f.env, { id: "3", login: "third", displayName: "Third" });
+  for (const channel of SIX_REDRAWS) await redraw(channel, cookie);
+  assert.equal((await redraw("kaiju", cookie)).body.reason, "ai_account_limit");
+  const sibling = await redraw("kaiju", other);
+  assert.equal(sibling.status, 200, "the other account still has its 6");
+  assert.equal(state.runs, 7);
+});
+
+test("AI redraw: the account's count restarts at 00:00 UTC", async (t) => {
+  const { f, redraw } = aiAccountFixture(t);
+  const cookie = await signIn(f.env);
+  for (const channel of SIX_REDRAWS) await redraw(channel, cookie);
+  assert.equal((await redraw("kaiju", cookie)).body.reason, "ai_account_limit");
+  const DAY_MS = 86400000;
+  const nextMidnight = (Math.floor(Date.now() / DAY_MS) + 1) * DAY_MS;
+  t.mock.method(Date, "now", () => nextMidnight + 60000);
+  await signIn(f.env); // the test session lasts an hour; the same cookie is signed in again
+  assert.equal((await redraw("kaiju", cookie)).status, 200, "a new UTC day gives the account 6 more");
+});
+
+test("AI redraw: two redraws at once can't both take an account's last one", async (t) => {
+  const { f, redraw, count } = aiAccountFixture(t);
+  const cookie = await signIn(f.env);
+  for (const channel of SIX_REDRAWS.slice(0, 5)) assert.equal((await redraw(channel, cookie)).status, 200);
+  const pair = await Promise.all([redraw("kaiju", cookie), redraw("kaiju", cookie)]);
+  assert.equal(pair.filter((r) => r.status === 200).length, 1, "exactly one of the two runs");
+  assert.deepEqual(
+    pair.filter((r) => r.status === 429).map((r) => r.body.reason),
+    ["ai_account_limit"],
+  );
+  assert.equal(count("ai:user:2"), 6);
+});
+
+test("AI redraw: an account counter that can't be reached refuses with 503 and gives the take back", async (t) => {
+  const { f, state, redraw } = aiAccountFixture(t);
+  const cookie = await signIn(f.env);
+  state.down = true;
+  const refused = await redraw("nesszerra", cookie);
+  assert.deepEqual([refused.status, refused.body.reason], [503, "ai_unavailable"], "fails closed");
+  assert.equal(state.runs, 0, "the model never ran");
+  const mine = await call(f.env, "/api/sprite/nesszerra", "GET", undefined, cookie);
+  assert.equal(mine.body.ai.left, 3, "the room's take is given back");
+});
+
+test("AI redraw: when the site's 250 are used the room's take comes back and the account's count stays", async (t) => {
+  const { f, state, redraw, count } = aiAccountFixture(t);
+  const cookie = await signIn(f.env);
+  for (let k = 0; k < 250; k++) assert.equal(await siteAiLimit(f.env), null);
+  assert.equal(count("ai:site"), 250);
+  const refused = await redraw("nesszerra", cookie);
+  assert.deepEqual([refused.status, refused.body.reason], [429, "ai_site_limit"]);
+  assert.equal(state.runs, 0, "the model never ran");
+  const mine = await call(f.env, "/api/sprite/nesszerra", "GET", undefined, cookie);
+  assert.equal(mine.body.ai.left, 3, "the room's take is given back");
+  assert.deepEqual([count("ai:user:2"), count("ai:site")], [1, 250]);
+});
+
+test("AI redraw: a viewer's 4th on one channel is refused there and never counts against the account", async (t) => {
+  const { f, redraw, count } = aiAccountFixture(t);
+  const cookie = await signIn(f.env);
+  for (let k = 0; k < 3; k++) assert.equal((await redraw("nesszerra", cookie)).status, 200);
+  const fourth = await redraw("nesszerra", cookie);
+  assert.deepEqual([fourth.status, fourth.body.reason], [429, "ai_daily_limit"]);
+  assert.equal(fourth.body.error, "You've used your 3 AI redraws today. The pixel version still works.");
+  assert.equal(count("ai:user:2"), 3, "the refused 4th is not counted against the account");
+  for (const channel of ["miolafff", "miolafff", "miolafff"]) assert.equal((await redraw(channel, cookie)).status, 200);
+  assert.equal(
+    (await redraw("kaiju", cookie)).body.reason,
+    "ai_account_limit",
+    "the account's 6 are the 3 + 3 that ran",
+  );
+});
+
 test("AI redraw: the third failure in a day stops that viewer in that channel, before the site counter and the model", async (t) => {
   t.mock.method(console, "warn", () => {});
   const failedText = "The AI redraw didn't work this time. Try again, or use the pixel version.";
@@ -1375,7 +1506,7 @@ test("AI redraw: the third failure in a day stops that viewer in that channel, b
     assert.deepEqual([r.status, r.body.reason, r.body.error], [429, "ai_failed_limit", blockedText]);
   assert.equal(runs, 3, "the model ran only for the first three redraws");
   assert.equal(
-    auth.calls.filter((c) => c.split(" ")[1] === "daily").length,
+    auth.calls.filter((c) => c.split(" ")[1] === "daily" && c.split(" ")[2] === "ai:site").length,
     3,
     "the site counter was asked only for the redraws that reached the model",
   );

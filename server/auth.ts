@@ -85,7 +85,7 @@ export interface AuthApi {
   hit(key: string, limit?: number, windowMs?: number): Promise<HitResult>;
   /** One more for today, UTC (ratelimit.ts dailyHit). */
   daily(key: string, limit: number): Promise<DailyResult>;
-  /** Live rows under 'channel:' (the only prefix allowed), at most 500. */
+  /** Every live row under 'channel:' (the only prefix allowed). */
   list(prefix: string): ListedRow[];
   /** One more sign-up step for today, UTC (setup-steps.ts); false when today is full. */
   addStep(step: SiteStep): Promise<boolean>;
@@ -168,7 +168,7 @@ export class AuthStore extends DurableObject<Env, unknown> implements AuthApi {
     const end = prefix.slice(0, -1) + ";"; // ';' sorts right after ':'
     const rows = [
       ...this.ctx.storage.sql.exec<{ key: string; value: string }>(
-        "SELECT key,value FROM entries WHERE key>=? AND key<? AND expires>? ORDER BY key LIMIT 500",
+        "SELECT key,value FROM entries WHERE key>=? AND key<? AND expires>? ORDER BY key",
         prefix,
         end,
         Date.now(),

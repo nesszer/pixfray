@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { cookies, users } from "./seed-local.ts";
 import { enforceCsp, watchErrors } from "./csp-helper.ts";
 import { defaultConfig } from "../server/game.ts";
+import site from "../site.config.js";
 import type { Loose } from "./fakes.ts";
 
 type User = { id: string; login: string; displayName: string };
@@ -54,6 +55,8 @@ const DUEL_BALANCE = {
 
 const base = process.env.MINI_BASE_URL || "http://127.0.0.1:5173";
 const ch = "nesszerra";
+// chat events carry the channel's own Twitch id: the server drops lines from any other account
+const chId = site.builtinChannelIds[ch];
 const arenaUrl = base + "/overlay.html?channel=" + ch + "&arena=1&size=64";
 const shots = fileURLToPath(new URL("../screenshots", import.meta.url));
 fs.mkdirSync(shots, { recursive: true });
@@ -141,14 +144,14 @@ const subscription = (status = "enabled") => ({
   status,
   type: "channel.chat.message",
   version: "1",
-  condition: { broadcaster_user_id: "1", user_id: "1" },
+  condition: { broadcaster_user_id: chId, user_id: chId },
   transport: { method: "webhook", callback: base + "/api/eventsub" },
   created_at: new Date().toISOString(),
 });
 const chatMessage = (user: User, text: string, messageId = "chat-" + Date.now() + "-" + ++seq) => ({
   subscription: subscription(),
   event: {
-    broadcaster_user_id: "1",
+    broadcaster_user_id: chId,
     broadcaster_user_login: ch,
     broadcaster_user_name: ch,
     chatter_user_id: user.id,

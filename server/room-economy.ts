@@ -153,6 +153,8 @@ export async function give(
     const sql = room.ctx.storage.sql,
       state = room.readState(channel),
       cfg = state.config;
+    // Re-checked here: a mod may have turned gifts off while the live check above was awaiting Helix.
+    if (!cfg.giveEnabled) return { reason: "give_off" };
     const row = sql
       .exec<Pick<ProfileTable, "wins" | "losses" | "dollars">>(
         "SELECT wins, losses, dollars FROM profiles WHERE user_id = ?",

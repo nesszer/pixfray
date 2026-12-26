@@ -6,6 +6,12 @@ import type { Env } from "./env.ts";
 import { parseModerators } from "./parse.ts";
 import { storeReads } from "./request-auth.ts";
 import type { Reads } from "./request-auth.ts";
+import { resetWaitMs } from "./twitch-limit.ts";
+
+// After Twitch answers 429 to a channel's moderator lookup, this isolate asks no more for that channel until the reset (at most 60 s; 5 s with no header).
+const modLookupBlockedUntil = new Map<string, number>();
+const MOD_BLOCK_MAX_MS = 60000,
+  MOD_BLOCK_NO_HEADER_MS = 5000;
 
 const verdict = (moderator: boolean, reason = moderator ? "" : "Current Twitch moderator role required"): Access => ({
   owner: false,
@@ -30,19 +36,30 @@ export async function access(
   const cacheKey = "mod:" + channel + ":" + user.id,
     cached = await read<boolean | null>(cacheKey);
   if (cached !== null) return verdict(cached === true);
+  if ((modLookupBlockedUntil.get(channel) ?? 0) > Date.now())
+    throw new Error("Current moderator role cannot be verified");
   const broadcaster = await openBroadcaster(env, channel, read);
   if (!broadcaster) return verdict(false, "Broadcaster must connect moderator authorization");
   const { scopes, checked } = await broadcaster.validate();
   if (checked && !scopes.includes("moderation:read")) throw new Error("Broadcaster authorization is invalid");
+  // The minute starts when Twitch is asked: a slow answer is kept for less time, and one older than a minute is used once, not kept.
+  const asked = Date.now();
   const r = await broadcaster.helix(
     "/moderation/moderators?broadcaster_id=" + broadcaster.userId + "&user_id=" + encodeURIComponent(user.id),
   );
+  if (r.status === 429) {
+    const wait = resetWaitMs(r.headers.get("Ratelimit-Reset"), Date.now()) ?? MOD_BLOCK_NO_HEADER_MS;
+    modLookupBlockedUntil.set(channel, Date.now() + Math.min(wait, MOD_BLOCK_MAX_MS));
+  }
   const mods = await answer(r, parseModerators);
   if (!mods) throw new Error("Current moderator role cannot be verified");
   const moderator = mods.includes(user.id);
-  // The answer is known, so it doesn't wait for the write; whoever takes it in after() reports a failed one. The next request then asks Twitch again.
-  const kept = record(env, cacheKey, moderator, Date.now() + 60000);
-  if (after) after(kept);
-  else await kept;
+  const expires = asked + 60000;
+  if (Date.now() < expires) {
+    // The answer is known, so it doesn't wait for the write; whoever takes it in after() reports a failed one. The next request then asks Twitch again.
+    const kept = record(env, cacheKey, moderator, expires);
+    if (after) after(kept);
+    else await kept;
+  }
   return verdict(moderator);
 }

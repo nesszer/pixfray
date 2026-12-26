@@ -39,6 +39,7 @@ import {
   chatWalletText,
   chatRetiredText,
   noFighter,
+  twoAccountsText,
 } from "./replies.ts";
 import { cleanFeedback, pingFeedback, saveFeedback } from "./feedback.ts";
 import type { BotAction } from "./replies.ts";
@@ -57,7 +58,8 @@ import {
 import { json } from "./http.ts";
 import type { BotMessage, ChatOutcome, JsonObject, Profile, ProfileTable } from "./room-shared.ts";
 import { leaderboard, spriteHooks } from "./room-routes.ts";
-import { reviewSprite, SPRITE_LIMITS, spriteOfLogin, waitingLogins, type SpriteReview } from "./sprites.ts";
+import { reviewSprite, SPRITE_LIMITS, type SpriteReview } from "./sprites.ts";
+import { loginCount, spriteOfLogin, waitingLogins } from "./sprite-logins.ts";
 import {
   botMayPost,
   checkin,
@@ -216,6 +218,7 @@ function characReply(room: ChannelRoom, channel: string, words: string[], actor:
   if (verb !== "approve" && verb !== "reject" && verb !== "remove") return CHARAC_USAGE;
   const login = normalizeUsername(words[2]);
   if (!login) return CHARAC_USAGE;
+  if (loginCount(room, login, verb === "remove" ? "live" : "pending") > 1) return twoAccountsText(login);
   const id = spriteOfLogin(room, login, verb === "remove" ? "live" : "pending");
   if (!id) return verb === "remove" ? `@${login} has no approved character.` : `@${login} has no character waiting.`;
   const rename = verb === "approve" ? words.slice(3).join(" ") : "";

@@ -15,6 +15,71 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.35.12 - 2026-12-26
+
+One account can't use more than 6 AI redraws a day across all channels. Before, each channel allowed 3 per viewer, so one
+account could drain the shared site cap of 250 a day.
+
+- `server/ratelimit.ts`: `AI_ACCOUNT_PER_DAY` (6) and `accountAiLimit`; `siteAiLimit` and the new one share `aiDailyLimit`, which fails closed (503 `ai_unavailable`).
+- `server/sprites.ts`: `redraw` counts the account after the room's take and before the site; a refusal at either gives the room's take back. The account's count stays when the site refuses, because both restart at 00:00 UTC.
+- `src/sprite-maker.ts`: the `ai_account_limit` reason shows its text.
+- `docs/CONTRACTS.md`: the redraw errors, the counters and the ratelimit module.
+- Tests: `tests/worker.test.ts`.
+
+Fixes channel records going missing once more than 500 were stored. The channel cap count, the channel lookup for chat, backups and the owner's channel list could skip real channels past the 500th record.
+
+Sign-ups that need the owner's review are capped at about 500 waiting at once, and one that isn't approved within 30 days is dropped, so its streamer can sign up again. While about 500 wait, a new sign-up that needs review is refused with "PixFray is full right now". Sign-ups already waiting, and sign-ups that need no review, are unaffected.
+
+- `server/auth.ts`: `AuthStore.list` returns every live `channel:` row; the 500-row cut is gone.
+- `server/channels.ts`: `MAX_WAITING = 500`, `REVIEW_MS` (30 days); a new failing sign-up is refused `full` when about that many wait (sign-ups finishing at the same moment can pass it).
+- `docs/CONTRACTS.md`: the cap and the waiting limit.
+
+Chat and Channel Points events from an account other than the one a channel is set up with are dropped.
+
+After a Twitch login moves to another account, that account's events could land in the old channel's room. Each event's
+`broadcaster_user_id` is now compared with the channel's known id (the built-in id, or the `id` on its signed-up record)
+before it reaches a room. A mismatch answers 204 and is logged once per channel per isolate. A channel with no known id
+routes as before, and a renamed streamer who signed in again keeps working.
+
+- `server/eventsub.ts`: `fromOtherAccount` runs before the chat and redemption routing.
+- `server/channels.ts`: `channelOwnerId` reads the same cached record as `channelState`, so the check adds no store read.
+- `server/worker.ts`: wires `channelOwnerId` into the EventSub deps.
+
+The character list that the overlay and the fighter page re-read after a new sprite is approved now comes from a copy
+that is less than a second old when one is there, so repeated re-reads no longer make the server read its sprite
+table every time. A new sprite can take about one second longer to show on stream after it is approved.
+
+Mods get a clear answer when a name matches two viewers.
+
+- `!charac approve|reject|remove @name` changes nothing when two viewer accounts share that login, and says so in chat.
+  Use the mod page's Characters tab to pick one.
+
+A `!give` that was waiting on Twitch's live check now stops with the gifts-off reply if a mod turns `giveEnabled` off during that wait. The switch was read only before the wait, so the dollars still moved.
+
+- `server/room-economy.ts`: `give` reads `giveEnabled` again inside the transaction and returns `give_off`.
+- `tests/channel-chat.test.ts`: a give that is still waiting stops when gifts go off, and keeps paying while they stay on or go off and back on.
+- `docs/CONTRACTS.md`: the `!pay` refusal order says the switch is checked again after the live check.
+
+A moderator check is now kept for a minute from when Twitch was asked, not from when its answer arrived. A slow answer is kept for less time, and an answer older than a minute is used for that one check and not saved, so a demoted moderator loses the role within a minute of the question.
+
+- `server/access.ts`: `access` reads the time before the Twitch request and saves the verdict until a minute after it.
+- `tests/worker-fakes.ts`: `memoryAuth` treats a row past its expiry as missing, like the real AuthStore.
+- `tests/mod-check-age.test.ts`: the minute from the question, slow and fast answers, two checks at once, a demotion during a slow check, and a Twitch failure.
+- `docs/CONTRACTS.md`: the `server/access.ts` row says where the minute starts.
+
+A channel that is turned off while PixFray's bot is joining its chat during sign-in no longer stays connected. Sign-in checks the channel again after the join: if it is now paused or removed, chat is disconnected and sign-in reports the bot as not joined. If that second check can't be read, the join is kept and one warning is logged.
+
+- `server/sign-in-chat.ts`: `join()` re-reads the channel record after a successful connect (`stillOn`) and disconnects through a new `disconnect` hook.
+- `server/worker.ts`: wires `disconnect` to the `disconnectChat` chat action, the same one the admin Disconnect button uses.
+- `tests/sign-in-chat.test.ts`: tests for off before, during and after the connect, off then on again during the connect, a removed channel, an unreadable re-check, and a normal sign-in's store reads.
+- `docs/CONTRACTS.md`: the `/auth/login?channel=x&connect=bot` row describes the re-check.
+
+Twitch rate limits are now respected. When Twitch says the app's request budget is spent, bot replies stop retrying, and moderator checks wait for the reset time.
+
+- `server/eventsub.ts`: a bot chat reply still retries a 429 twice, but stops at once when Twitch says the app's budget is spent (`Ratelimit-Remaining: 0`) and the reset is more than 2 seconds away.
+- `server/access.ts`: after a 429 on a moderator lookup, the isolate makes no new lookups for that channel until the reset (60 seconds at most, 5 seconds with no header). Cached answers and the owner and broadcaster checks are unchanged.
+- `server/twitch-limit.ts`: reads the `Ratelimit-Reset` header into a wait time.
+
 ## 0.35.11 - 2026-12-26
 
 Chat commands have a limit per chatter and per channel, and `!` lines that are no PixFray command are no longer recorded.

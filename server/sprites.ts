@@ -17,7 +17,7 @@
 // bot (testbot_a to testbot_d) an approved sprite through the same checks and approval, for visual tests.
 // Approved PNGs are public at /api/assets/:channel/:id (server/uploads.ts forwards v- ids to the room).
 import { readPng, slugId } from "./uploads.ts";
-import { siteAiLimit } from "./ratelimit.ts";
+import { accountAiLimit, siteAiLimit } from "./ratelimit.ts";
 import { aiFailedLimit, aiLeft, refundAi, takeAi, usage } from "./sprite-ai.ts";
 import { bodyOr, fromBase64, json, png, postJson, refuse as fail } from "./http.ts";
 import {
@@ -327,9 +327,10 @@ export async function handleSprites(request: Request, env: Env, c: SpritesContex
   return json({ error: "Method not allowed" }, 405);
 }
 
-// AI redraw: take one from the daily quota in the room, then one from the site's (AuthStore, fails closed), run the
-// model, and give the room's back if the site refuses or the model fails. The room goes first so a viewer already at
-// their own limit can't use up the site's. The site's one is not given back: a failed call may still be billed.
+// AI redraw: take one from the room's daily quota, then one for the account across channels, then one from the site's
+// (both AuthStore, fail closed), run the model. A refusal or a failed model call gives only the room's take back:
+// the account's and the site's restart together at 00:00 UTC, and a failed call may still be billed. The room goes first
+// so a viewer already at their own limit can't use up the account's or the site's.
 // The third failure in a UTC day answers ai_failed_limit, and the room then refuses that viewer's takes until the next day, before the site counter and the model.
 async function redraw(
   request: Request,
@@ -348,13 +349,20 @@ async function redraw(
   const image = validateRedrawImage(input.value.image);
   if (image.reason) return fail(image.status, image.reason, image.error);
   // handleSprites returns before calling redraw when nobody is signed in
-  const quota = await post("/sprites/ai", { userId: c.user!.id, op: "take" });
+  const userId = c.user!.id;
+  const quota = await post("/sprites/ai", { userId, op: "take" });
   // The room's /sprites/ai answer: {ok, left} or a refusal
   const q = await quota.json<{ left?: number }>();
   if (!quota.ok) return json(q, quota.status);
+  const roomBack = () => post("/sprites/ai", { userId, op: "refund" }).catch(() => {});
+  const account = await accountAiLimit(env, userId);
+  if (account) {
+    await roomBack();
+    return account;
+  }
   const site = await siteAiLimit(env);
   if (site) {
-    await post("/sprites/ai", { userId: c.user!.id, op: "refund" }).catch(() => {});
+    await roomBack();
     return site;
   }
   try {
@@ -375,7 +383,7 @@ async function redraw(
     // Anything may be thrown: ?. covers null and undefined, and other values read undefined
     console.warn("sprite redraw failed", (error as Error | null | undefined)?.message || error);
     // Signed in, as above. An older room answers without `blocked`, and a room that can't be reached counts nothing.
-    const { blocked } = await post("/sprites/ai", { userId: c.user!.id, op: "refund", failed: true })
+    const { blocked } = await post("/sprites/ai", { userId, op: "refund", failed: true })
       .then((r) => r.json<{ blocked?: boolean }>())
       .catch((): { blocked?: boolean } => ({}));
     if (blocked) return aiFailedLimit();
@@ -608,23 +616,6 @@ export function removeDevSprites(room: { ctx: DurableObjectState }, hooks: Sprit
     removed.push(row.id);
   }
   return json({ ok: true, userId, removed });
-}
-
-// The newest sprite of a viewer (by Twitch login, as stored) in one status, for !charac.
-export function spriteOfLogin(room: { ctx: DurableObjectState }, login: string, status: "pending" | "live"): string {
-  const query =
-    "SELECT id FROM viewer_sprites WHERE lower(username) = ? AND status = ? ORDER BY created_at DESC, id LIMIT 1";
-  return first<{ id: string }>(room.ctx.storage.sql, query, login, status)?.id || "";
-}
-
-// The logins with a sprite waiting, oldest first (labels stay out of chat: nobody has checked them yet).
-export function waitingLogins(room: { ctx: DurableObjectState }): string[] {
-  return room.ctx.storage.sql
-    .exec<{ username: string }>(
-      "SELECT username FROM viewer_sprites WHERE status = 'pending' ORDER BY created_at, rowid",
-    ) // rowid: send order when two land in one ms
-    .toArray()
-    .map((r) => r.username);
 }
 
 // Durable Object side: everything under /sprites. hooks.approved(row, previousLiveId) puts the sprite on the fighter;
