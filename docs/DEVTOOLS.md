@@ -143,12 +143,12 @@ The room reads a fake line as the PixFray bot reads chat, so every chat command 
 bun run test:staging                          # sections 1-2 on the default channel, fake chat on a picked one
 bun run test:staging -- --chat-channel <c>    # fake chat on this channel (refused if its chat is real)
 bun run test:staging -- --no-chat             # pages, API and live socket only, no token needed
-bun run test:staging -- --no-restore          # leave out the restore check, which takes over a minute
+bun run test:staging -- --no-restore          # leave out the restore check
 bun run test:staging -- --wait 120       # wait for this checkout's build to answer, then run the checks (--expect-commit <sha> to pick the commit)
 bun run test:staging:overlay                  # one headless look at the deployed demo overlay
 ```
 
-The read-only checks run together and print in a fixed order. The edge limit is kept by pacing: at most 18 counted requests per 10.5 s. A full run takes about 90 s, most of it the restore check's wait.
+The read-only checks run together and print in a fixed order. The edge limit is kept by pacing: at most 18 counted requests per 10.5 s. Leave ten seconds between two runs, or the edge limit can refuse the live socket (`socket closed 1006`).
 
 - It talks to `MINI_BASE_URL`, else the test origin in `site.config.js`, and refuses production. It prints one
   PASS, FAIL or SKIP line per check and exits 1 on any FAIL.
@@ -162,9 +162,9 @@ The read-only checks run together and print in a fixed order. The edge limit is 
   and `testbot_b`, plays `!fight` / `!accept` to a finished duel, asks `!wallet`, checks the live socket got
   coalesced snapshots, then removes both bots (`removePlayer`). A request that hits the zone's edge rate limit
   (HTML 403/429, docs/CONTRACTS.md §2) waits its `Retry-After` and retries, up to twice.
-- The restore check runs on `restoreTestChannel` only. It saves the leaderboard and character list, adds `testbot_a` and
-  a test character, restores the channel to just before that (a restore point must be a minute old) and fails unless
-  both lists are exactly as they were (`lastSeen` aside). Anything else that channel saved in that minute is undone too.
+- The restore check runs on `restoreTestChannel` only. It adds `testbot_a` and a test character, restores the
+  channel to an hour ago, where neither can be, and then undoes the restore. It fails unless both are gone after the
+  restore and the leaderboard and character list are exactly as before after the undo (`lastSeen` aside).
 - If the room refuses mid-seed, the cleanup still removes every test bot whose profile was saved.
 - The overlay check opens `/overlay.html?demo=1` (fake chatters, no Twitch connection) in headless Chrome and blocks
   every request and WebSocket to Twitch (the IRC socket included), failing if the page tries one.
