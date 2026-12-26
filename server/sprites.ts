@@ -398,7 +398,7 @@ export function ensureSpriteSchema(sql: SqlStorage): void {
 
 /** Columns added to the sprite tables since they were first made (ChannelRoom's constructor adds the missing ones). */
 export const SPRITE_COLUMNS: [table: string, columns: string[]][] = [
-  ["viewer_sprites", ["walk BLOB", "walk_ok INTEGER NOT NULL DEFAULT 0"]],
+  ["viewer_sprites", ["walk BLOB", "walk_ok INTEGER NOT NULL DEFAULT 0", "seen INTEGER NOT NULL DEFAULT 0"]],
   ["sprite_usage", ["ai_failed INTEGER NOT NULL DEFAULT 0"]],
 ];
 
@@ -449,22 +449,30 @@ const shape = (r: SpriteDbRow): SpriteRow =>
 /** The first row of a query, or undefined. */
 const first = <T extends Record<string, SqlStorageValue>>(sql: SqlStorage, query: string, ...args: SqlStorageValue[]) =>
   sql.exec<T>(query, ...args).toArray()[0];
-/** A COUNT(*) or COALESCE(SUM) query's n, which always comes back as one row. */
+/** The n of a COUNT(*), COALESCE(SUM) or known-row query, which always comes back as one row. */
 const count = (sql: SqlStorage, query: string, ...args: SqlStorageValue[]): number =>
-  // COUNT(*) and COALESCE(SUM) always return one row
+  // The callers' queries always return one row
   first<{ n: number }>(sql, query, ...args)!.n;
 
-export type SpriteReview = { id: string; action: SpriteAction; actor: string; label?: string; walk?: boolean };
+export type SpriteReview = {
+  id: string;
+  action: SpriteAction;
+  actor: string;
+  label?: string;
+  walk?: boolean;
+  seenOnly?: boolean;
+};
 export type ReviewOutcome =
   | { ok: true; status: "live" | "rejected" | "removed"; row: SpriteRow; worn: boolean }
   | { ok: false; status: 400 | 404 | 409; reason: string; error: string };
 
 // One review, from the mod page or from chat (!charac). approve may rename the sprite (label, cleaned like a
-// submission); hooks put it on the uploader's fighter or take it off.
+// submission); hooks put it on the uploader's fighter or take it off. seenOnly (chat, which names a login, not a picture)
+// refuses a picture no mod has opened, so one swapped in after the look can't be approved.
 export function reviewSprite(
   room: { ctx: DurableObjectState },
   hooks: SpriteHooks,
-  { id, action, actor, label, walk }: SpriteReview,
+  { id, action, actor, label, walk, seenOnly }: SpriteReview,
   now: number,
 ): ReviewOutcome {
   const sql = room.ctx.storage.sql,
@@ -486,6 +494,8 @@ export function reviewSprite(
       reason: "walk_unseen",
       error: "This sprite has walk frames. Reload the mod page and check them before approving.",
     };
+  if (action === "approve" && seenOnly && !count(sql, "SELECT seen AS n FROM viewer_sprites WHERE id = ?", id))
+    return { ok: false, status: 409, reason: "unseen", error: "Open this sprite on the mod page before approving it." };
   const name = label === undefined ? row.label : cleanLabel(label);
   if (!name) return { ok: false, status: 400, reason: "invalid_label", error: LABEL_ERROR };
   if (action === "approve") {
@@ -743,6 +753,8 @@ export async function handleRoomSprites(
     }
     const row =
       SPRITE_ID.test(key) && first<{ png: ArrayBuffer }>(sql, PNG_OF + "id = ? AND status IN ('pending', 'live')", key);
+    // Only the mod routes ask by id, so this is a mod opening the picture (!charac approve needs it).
+    if (row) sql.exec("UPDATE viewer_sprites SET seen = 1 WHERE id = ? AND seen = 0", key);
     return row ? png(row.png, "private, no-store") : json({ error: "Not found" }, 404);
   }
   if (path === "/sprites/review" && request.method === "POST") {
