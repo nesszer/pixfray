@@ -15,6 +15,16 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.35.11 - 2026-12-26
+
+Chat commands have a limit per chatter and per channel, and `!` lines that are no PixFray command are no longer recorded.
+
+A full room no longer lets one network push out another's sockets, and a crowded network no longer loops its own tabs out of the room. A streamer's protected overlay sockets are still never dropped.
+
+- `server/channel.ts` and `server/room-shared.ts`: when a room holds 200 open sockets (a closing one does not count), a joiner that is not a protected overlay is refused with 503 unless it can displace a socket. A `role=overlay` joiner first replaces an ordinary socket of its own network that did not ask for `role=overlay`. Otherwise a joiner whose network would hold more than 4 unprotected sockets is refused when no other network has more than it would hold; anything else closes the oldest unprotected socket of the busiest network (`joinerSpare`, `spareSocket`). Rejoining settles while some network has more than 4 sockets; in a full room of only small networks (4 or fewer) each join still replaces someone.
+- A protected overlay always gets in. It closes the oldest ordinary tab of its own network, then its own network's unprotected overlay sockets; only when its network has neither does it close another network's tab (the usual pick).
+- `docs/CONTRACTS.md`: the `/api/live` row describes the new rule.
+
 ## 0.35.10 - 2026-12-26
 
 Pages open faster on a second visit: the shared design sheet now comes from the browser's cache instead of being checked with the server each time.
