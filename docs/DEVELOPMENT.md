@@ -177,7 +177,7 @@ temp folder that are older than a day and whose port nothing listens on.
 Only one browser test runs at a time on a machine, across every checkout: `launchChrome()` holds local port 18797 while
 Chrome is open, and a second run prints "browser turn: waiting" until it is free (it gives up after 45 minutes). Count
 that wait in any time limit you put around a browser test. `UI_JOBS` sets how many pages `tests/ui.ts` opens at once
-(default 2). On a box it is 1: two pages at once starve each other there, because a box has no GPU.
+(default 2). On a box it is 1: two pages at once starve each other there, because a box has no GPU. One test may open several Chromes at once (`tests/smoke.ts`, `tests/dev-ui.ts` and `tests/shaders.ts` do); they share its one turn.
 
 The end-to-end test signs EventSub webhooks with the `AUTH_SECRET` from `.dev.vars`. `MINI_PORT`
 and `MINI_PERSIST` change the dev port and the local state folder.

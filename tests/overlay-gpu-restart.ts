@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { launchChrome } from "./chrome.ts";
 import { makePng } from "./upload-helpers.ts";
 
-declare const window: { __baked: Set<OffscreenCanvas>; __stageLost: boolean };
+declare const window: { __baked: Set<OffscreenCanvas>; __stageLost: boolean; __again: Set<unknown> | null };
 const base = process.env.MINI_BASE_URL || "http://127.0.0.1:5173";
 const json = (body: unknown) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
 const looks = ["ice", "rainbow"];
@@ -57,9 +57,13 @@ try {
   await page.addInitScript(() => {
     window.__baked = new Set();
     window.__stageLost = false;
+    window.__again = null;
     const draw = CanvasRenderingContext2D.prototype.drawImage;
     CanvasRenderingContext2D.prototype.drawImage = function (this: CanvasRenderingContext2D, ...args: unknown[]) {
-      if (args[0] instanceof OffscreenCanvas) window.__baked.add(args[0]);
+      if (args[0] instanceof OffscreenCanvas) {
+        window.__baked.add(args[0]);
+        window.__again?.add(args[0]);
+      }
       return Reflect.apply(draw, this, args);
     };
   });
@@ -83,12 +87,13 @@ try {
   assert.equal((await probe()).blank, 0, "every cached picture is visible before the restart");
   await page.evaluate(() => {
     document.querySelector("#stage")!.addEventListener("contextlost", () => (window.__stageLost = true)); // overlay.html has it
+    document.querySelector("#stage")!.addEventListener("contextrestored", () => (window.__again = new Set()));
   });
   const cdp = await browser.newBrowserCDPSession();
   // never answers: the process it asks is the one that dies
   cdp.send("Browser.crashGpuProcess").catch(() => {});
   await page.waitForFunction(() => window.__stageLost, null, { timeout: 15_000 });
-  await page.waitForTimeout(1500);
+  await page.waitForFunction(() => (window.__again?.size ?? 0) >= 5, null, { timeout: 15_000 });
   const after = await probe();
   assert.ok(after.total >= 5);
   assert.equal(after.blank, 0, `${after.blank} of ${after.total} cached pictures went blank with the graphics process`);

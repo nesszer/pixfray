@@ -27,11 +27,11 @@ const siteTokens = {
     handler: (html) => html.replace(/%(SITE_[A-Z_]+)%/g, (m, k: keyof typeof SITE_TOKENS) => SITE_TOKENS[k] ?? m),
   },
 } satisfies Plugin;
-// The pages' design sheet (public/dashboard.css), its font and its pictures, and the owner page's sheet (public/dev.css),
-// keep fixed names for the not-found page, open pages and the dev server. For the built pages they also go to
-// /assets/build/ under a content hash, so a second visit loads them from the browser's cache instead of asking the
-// server first (docs/CONTRACTS.md §2). The sheets lose their comments and spare spaces only: Vite's CSS minifier
-// (cssMinify) rewrites rules and moved page padding on phones.
+// The pages' design sheet (public/dashboard.css) and the owner page's (public/dev.css) keep fixed names for the
+// not-found page, open pages and the dev server. For the built pages they also go to /assets/build/ under a content
+// hash, so a second visit paints from the browser's cache instead of asking the server first (docs/CONTRACTS.md §2).
+// The sheets lose their comments and spare spaces only: Vite's CSS minifier (cssMinify) rewrites rules and moved page
+// padding on phones.
 const STRING = /("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')/.source;
 const squeeze = (css: string) =>
   css
@@ -48,21 +48,11 @@ const hashedDesign = {
   enforce: "pre",
   transformIndexHtml: {
     order: "pre",
-    handler: (html) =>
-      html.replace(
-        / href="(\/(?:dashboard|dev)\.css|\/assets\/fonts\/[\w-]+\.woff2)"/g,
-        (_, url: string) => ` href="/public${url}"`,
-      ),
+    handler: (html) => html.replace(/ href="(\/(?:dashboard|dev)\.css)"/g, (_, url: string) => ` href="/public${url}"`),
   },
   transform(code, id) {
-    const file = id.split("?")[0] ?? "";
-    if (!file.endsWith(".css")) return;
-    const css = code.replace(/url\((["']?)(\/assets\/(?:fonts|scene)\/[^"')]+)/g, (_, quote: string, url: string) => {
-      if (!existsSync("public" + url))
-        throw new Error(`hashed-design: ${file} names ${url}, which public/ does not have`);
-      return `url(${quote}/public${url}`;
-    });
-    return { code: squeeze(css), map: null };
+    if (!id.split("?")[0]?.endsWith(".css")) return;
+    return { code: squeeze(code), map: null };
   },
 } satisfies Plugin;
 // Vite puts a page's own sheet (intro.css) before the shared design sheet and both after the scripts. The design sheet
@@ -179,15 +169,13 @@ export default defineConfig(({ command, isPreview }) => {
       mediapipe,
       cloudflare(process.env.MINI_PERSIST ? { persistState: { path: process.env.MINI_PERSIST } } : {}),
     ],
-    // Hashed bundles go to /assets/build/, with the built pages' design sheet, the owner page's sheet, Fraunces font and
-    // scene pictures (hashed-design), which public/_headers caches for a year; public/assets/ (sprites, characters.json)
-    // keeps fixed names, so it stays revalidated.
+    // Hashed bundles go to /assets/build/, with the built pages' design sheet (hashed-design), which public/_headers
+    // caches for a year; public/assets/ keeps fixed names, which public/_headers caches for a day at most.
     environments: {
       client: {
         build: {
           assetsDir: "assets/build",
           cssMinify: false,
-          modulePreload: { polyfill: false },
           rollupOptions: {
             input: {
               main: "index.html",
