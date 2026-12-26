@@ -16,18 +16,20 @@ import {
   restoreDraft,
   loadOthers,
   showOff,
-  tuckSaveBar,
-  watchSaveBar,
+  phoneQuery,
+  tuckChat,
+  watchChat,
   KNOWN_KEY,
 } from "./dashboard/save.ts";
 import { renderCommands, loadLeaderboard } from "./dashboard/ranks.ts";
 import { pickChannel } from "./dashboard/picker.ts";
+import "./dashboard/practice-view.ts";
 skyBackdrop();
 applyChannel();
 
 const TABS = ["fighter", "shop", "pets", "ranks", "rules"];
-const tabs = $(".hero-pick .tabs"),
-  card = $(".hero-card");
+const tabs = $(".fight-pick .tabs"),
+  card = $(".fight-chat");
 // A tab's name, or a section id (#upgrades, #duels, …) inside its panel, opens that tab.
 const tabOf = (hash: string) =>
   TABS.includes(hash)
@@ -39,7 +41,7 @@ function showTab(
   { focus = false, hash = name, scroll = true }: { focus?: boolean; hash?: string | undefined; scroll?: boolean } = {},
 ) {
   document.documentElement.dataset.tab = name;
-  tuckSaveBar();
+  tuckChat();
   for (const t of TABS) {
     const tab = $("#tab-" + t),
       on = t === name;
@@ -58,7 +60,9 @@ function showTab(
   if (el.getBoundingClientRect().top < stickyHeight() || target) el.scrollIntoView({ block: "start" });
 }
 const stickyHeight = () =>
-  getComputedStyle(card).position === "sticky" && matchMedia("(max-width: 900px)").matches ? card.offsetHeight : 0;
+  document.documentElement.classList.contains("compact") && matchMedia("(max-width: 900px)").matches
+    ? $(".fight-stage").offsetHeight
+    : 0;
 // On phones the stage sticks to the top, so focused fields and section jumps scroll clear of it; when the preview
 // is compact the tabs stick under it, so the padding covers both.
 function syncStuck() {
@@ -67,6 +71,20 @@ function syncStuck() {
     under = root.classList.contains("compact") && stuck ? tabs.offsetHeight : 0;
   root.style.setProperty("--stuck-h", stuck + "px");
   root.style.scrollPaddingTop = stuck + under + 16 + "px";
+}
+// The "On stream" preview sits in the chat panel on desktop and under the Fighter tab's intro line on phones.
+function placePreview() {
+  // found by class: after a move it sits under the Fighter tab, not in the chat panel
+  const preview = $<HTMLElement>(".preview");
+  if (phoneQuery.matches) $(".fight-how").after(preview);
+  else card.prepend(preview);
+}
+// Phones: "See all" opens the whole character grid and scrolls to it.
+function seeAll() {
+  const more = $<HTMLButtonElement>("#more-chars");
+  showTab("fighter", { scroll: false });
+  if (!more.hidden && more.getAttribute("aria-expanded") !== "true") more.click();
+  $("#characters").scrollIntoView({ block: "start" });
 }
 tabs.addEventListener("click", (e) => {
   const t = (e.target as Element).closest("[role=tab]"); // as Element: a click's target is an element
@@ -94,7 +112,8 @@ addEventListener("hashchange", () => {
     tab = tabOf(hash);
   if (tab) showTab(tab, { hash });
 });
-new ResizeObserver(syncStuck).observe(card);
+// the stage changes height when it goes compact; the chat panel is fixed on phones and does not
+new ResizeObserver(syncStuck).observe($(".fight-stage"));
 
 // The shop shows one section at a time: its section links act as sub-tabs, so the panel stays one screen long.
 const shopLinks = [...document.querySelectorAll<HTMLAnchorElement>(".jump a")],
@@ -203,12 +222,15 @@ async function reloadCharacters() {
   renderAll();
 }
 if (CHANNEL_PICKED) {
-  watchSaveBar();
+  watchChat();
+  placePreview();
+  phoneQuery.addEventListener("change", placePreview);
+  $("#see-all").addEventListener("click", seeAll);
   // Phones: once the tabs scroll under the stuck preview, it shrinks to a short strip so the choices get the screen.
   // Shrinking moves the page, so it switches back only after scrolling clearly above the tabs.
   const root = document.documentElement;
   const update = () => {
-    if (innerWidth > 900 || !card.classList.contains("has-3d")) return root.classList.remove("compact");
+    if (innerWidth > 900 || !$("#showcase").classList.contains("has-3d")) return root.classList.remove("compact");
     // where the tabs' bottom would be in the flow (they stick once compact, so measure from their section)
     // parentElement!: the tabs sit inside their section
     const y = tabs.parentElement!.getBoundingClientRect().top + tabs.offsetHeight,

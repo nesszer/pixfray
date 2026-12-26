@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { crop, decodePng, type Rect } from "./png-io.ts";
+import { decodeCrop, decodePng, type Rect } from "./png-io.ts";
 
 // The sheet data build-thumbs.ts and tests/thumbs.test.ts both read: which characters have a ready picture, and the
 // hash of the frame each picture shows.
@@ -23,8 +23,7 @@ export function idleFrame(entry: Catalog): Frame {
 
 // The idle frame's decoded pixels, hashed. publicDir is the folder the sheet's url is served from.
 export function idleHash(entry: Catalog, publicDir: string): Thumbs[string] {
-  const sheet = decodePng(fs.readFileSync(path.join(publicDir, entry.url)));
-  const frame = crop(sheet, idleFrame(entry));
+  const frame = decodeCrop(fs.readFileSync(path.join(publicDir, entry.url)), idleFrame(entry));
   return {
     sha256: crypto.createHash("sha256").update(frame.data).digest("hex"),
     width: frame.width,

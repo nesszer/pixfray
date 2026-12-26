@@ -32,6 +32,7 @@
     "scripts/build-idle.ts",
     "tests/sprite-slice.test.ts",
     "tests/idle-pictures.test.ts",
+    "tests/png-io.test.ts",
     "tests/lazy-sprites.test.ts",
     "scripts/build-characters.ts",
     "scripts/build-thumbs.ts",

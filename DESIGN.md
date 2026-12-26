@@ -12,10 +12,10 @@ Write one line for yourself before laying anything out: who opens this page and 
 
 | Page | Reader and job | First screen holds |
 |---|---|---|
-| `/` | A viewer or streamer who heard of PixFray: learn what it is | The 3D tour and one way in |
+| `/` | A viewer or streamer who heard of PixFray: learn what it is | The example chat beside a 3D ring, and one way in |
 | `/play/` | A viewer: find the stream they watch | "Which stream are you watching?", the search, the channel rows |
 | `/changelog/` | A viewer or streamer: see what changed and when | The current version, then releases newest first |
-| `/?channel=` | A viewer: build their fighter and save it | The 3D fighter stage, the character grid, **Save profile** |
+| `/?channel=` | A viewer: build their fighter and save it | The 3D fighter stage with its character rail, the "On stream" preview with **Try one duel**, and the practice chat with **Send** |
 | `/start/` | A streamer: set PixFray up | The headline, **Sign in with Twitch**, the live overlay demo |
 | `/admin/` | A mod or the broadcaster: run duels live | The live state, Pause duels, the setup checklist |
 | overlay | Stream viewers, through OBS | Fighters and duels only, on a transparent page |
@@ -71,7 +71,7 @@ Write one line for yourself before laying anything out: who opens this page and 
 
 - The arena moves only as **baked stills scrubbed by scroll** (`src/scrub.ts`, `public/assets/scene/seq/`). Only the
   home page (its duel picture) and the fighter stage run live WebGL.
-- Other motion is feedback for an interaction: hover lift, tab panel settling, the Save bar stepping aside. No
+- Other motion is feedback for an interaction: hover lift, tab panel settling, the Save bar on Rules and the fighter page's phone chat stepping aside. No
   entrance or decorative scroll animations.
 - Everything respects `prefers-reduced-motion`: scrubs cut to whole steps, and the home page duel jumps to its result.
 - The home page keeps its frame budget: it caps resolution and steps quality down on slow machines. Don't add work
@@ -90,12 +90,17 @@ Write one line for yourself before laying anything out: who opens this page and 
 ## 7. Responsive
 
 - It must read correctly at **390 px and 1280 px**. Breakpoints: 900 (stacked layout, pinned preview, fixed Save
-  bar), 760 (phone header, wrapping tabs), 480 (single column).
+  bar on Rules and the fighter page's phone chat), 760 (phone header, wrapping tabs), 480 (single column).
 - Touch targets are at least 44 px. Tabs and filter chips wrap or show that they scroll (a fade at the edge).
 - Wide tables scroll inside `.table-wrap`, or drop detail columns on phones (`.wide-only`, column rules for
   `#leaderboard`, `#duels`, `#players`, `#ranks`). No horizontal page overflow, ever.
-- The phone Save bar never covers content: it steps aside while scrolling down, and focused fields scroll clear
+- The phone Save bar on Rules never covers content: it steps aside while scrolling down, and focused fields scroll clear
   of it (`scroll-padding-bottom`).
+- On the fighter page's phones the practice chat is fixed at the bottom (212 px plus the safe-area inset). Past 40 px of
+  scroll it folds to a pinned status line plus the input and **Send**; focusing the input moves nothing. It steps aside at
+  the footer and on Ranks and Rules when there is nothing to save or say (`src/dashboard/fighter.css`, `src/dashboard.ts`).
+  On a phone held sideways (up to 500 px tall) it sits in the bottom right corner beside the stage and never folds.
+  The stage stays as a small sticky strip while scrolling; the topbar is not sticky on phones, so the strip sticks at the top.
 
 ## 8. Primitives
 
@@ -108,10 +113,10 @@ All in `public/dashboard.css`; use these names instead of new ones.
   (`td.num`, `tr.total`, `tr.me`, `tr.podium`), `.bars`.
 - **Controls:** `.btn`, `.btn-primary`, `.btn-small`, `.btn-danger`, `.badge[.positive|.negative|.warning]`,
   `.toolbar`, `.controls`, `.config-grid`, `.config-bar` (sticky Save), `.tabs`, `.filter-buttons`, `.swatches`.
-- **PixFray pieces:** `.fighter-card`, `.showcase` (3D stage with lock-on), `.preview` (on-stream view),
+- **PixFray pieces:** `.showcase` (3D stage with lock-on), `.preview` (on-stream view),
   `.char-grid` > `.char-option`, `.build-bar` > `.build`, `.upgrade-list`, `.checklist`, `.setup-steps`,
   `.obs-tile` (drag into OBS), `#picks` (setup quick picks: `label.pick` in a `fieldset`, lock-on when checked),
-  `.channel-list` > `.channel`, `.stage` (overlay demo), `.nameplate`.
+  `.channel-list` > `.channel`, `.stage` (overlay demo), `.nameplate`, `.fight-chat` (the practice chat beside the stage, `src/dashboard/fighter.css`), `.fight-rail` > `.rail-tile` (the character rail under the stage, with `.rail-arrow` at each end), `.fight-stage` (the fighter page's 3D stage), `#practice-copy` and `#practice-again` (the buttons after a practice win), `#next-duel` (**Next: try one duel** after a fresh save). `.fighter-card` is now only the `/start/` card.
 
 ## 9. Avoid
 
@@ -132,7 +137,7 @@ Each of these came back in a review round. Check for them by name.
 
 ## 10. Verify before handing over
 
-1. `bun run test:ui` passes (page structure, overflow at both widths, one sign-in button, tab behavior).
+1. `bun run test:ui:box` passes (page structure, overflow at both widths, one sign-in button, tab behavior). Overlay changes: `bun run test:all:box` too.
 2. Look at every changed page at 1280 and 390 px in headed Chrome, signed in and signed out. Check the reader's
    job is obvious in the first screen, nothing overflows or is clipped, and the empty states read as sentences.
 3. Fix problems with these rules and tokens, not by hand-tuning one page.

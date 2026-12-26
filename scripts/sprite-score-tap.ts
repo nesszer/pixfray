@@ -110,7 +110,7 @@ const { server, origin } = await serve(model);
 // a later --use-angle wins over the Metal / Direct3D default of tests/chrome.ts
 const browser = await launchChrome(angle ? ["--use-angle=" + angle] : []);
 const results: TapScore[] = [],
-  probs = new Map<string, Float32Array>();
+  masks = new Map<string, Uint8Array>();
 let loadMs = 0;
 try {
   const page = await browser.newPage();
@@ -121,9 +121,8 @@ try {
     const { width: w, height: h } = pic.img,
       tap = tapPoint(pic.truth, w, h);
     const out = await segmentMask(page, pic.entry.name, tap, w, h);
-    const prob = out.confidence;
-    probs.set(pic.entry.name, prob);
-    const raw = Uint8Array.from(prob, (v) => (v >= TAP_CUT ? 1 : 0));
+    const raw = Uint8Array.from(out.confidence, (v) => (v >= TAP_CUT ? 1 : 0));
+    masks.set(pic.entry.name, raw);
     const score: TapScore = {
       name: pic.entry.name,
       group: pic.entry.group,
@@ -228,18 +227,11 @@ if (sheetPath) {
   for (let p = 3; p < sheet.data.length; p += 4) sheet.data[p] = 255;
   tapped.forEach((pic, i) => {
     const r = results[i],
-      prob = probs.get(pic.entry.name);
-    if (!r || !prob) return;
+      mask = masks.get(pic.entry.name);
+    if (!r || !mask) return;
     const y = i * (CELL_H + GAP),
       w = Math.round((CELL_H * pic.img.width) / pic.img.height);
-    const cells = [
-      withDot(pic, r.tap[0], r.tap[1]),
-      shade(pic.img, pic.truth),
-      shade(
-        pic.img,
-        Uint8Array.from(prob, (v) => (v >= TAP_CUT ? 1 : 0)),
-      ),
-    ];
+    const cells = [withDot(pic, r.tap[0], r.tap[1]), shade(pic.img, pic.truth), shade(pic.img, mask)];
     cells.forEach((c, k) => blit(sheet, resizeArea(c, w, CELL_H), LABEL_W + k * (cellW + GAP), y));
     label(sheet, String(i + 1), 4, y + 8, 3);
     label(sheet, r.raw.toFixed(2), 4, y + 40, 3);

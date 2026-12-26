@@ -22,7 +22,13 @@ const sheetAt = args.indexOf("--sheet");
 const sheetPath = sheetAt >= 0 ? path.resolve(args[sheetAt + 1] ?? DEFAULT_SHEET) : null;
 
 const set = loadSet();
-const scores = scoreSet(subjectMask, set);
+// the masks as scored, in set order: the contact sheet draws them instead of cutting every picture a second time
+const masks: Uint8Array[] = [];
+const scores = scoreSet((img) => {
+  const cut = subjectMask(img);
+  masks.push(cut.mask);
+  return cut;
+}, set);
 const sum = summarize(scores);
 
 if (args.includes("--json")) console.log(JSON.stringify({ scores, summary: sum }, null, 2));
@@ -56,7 +62,8 @@ if (sheetPath) {
   set.forEach((pic, i) => {
     const y = i * (CELL_H + GAP),
       w = Math.round((CELL_H * pic.img.width) / pic.img.height);
-    const ours = subjectMask(pic.img).mask;
+    const ours = masks[i];
+    if (!ours) throw new Error(`no mask for picture ${i}`);
     const cells = [
       shade(pic.img, new Uint8Array(pic.truth.length).fill(1)),
       shade(pic.img, pic.truth),

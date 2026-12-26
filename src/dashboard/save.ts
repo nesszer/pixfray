@@ -28,7 +28,10 @@ import { renderCharacters } from "./fighter.ts";
 import { loadLeaderboard } from "./ranks.ts";
 import { renderAll, applyProfile } from "../dashboard.ts";
 
-const saveSignin = $<HTMLAnchorElement>("#save-signin");
+const saveSignin = $<HTMLAnchorElement>("#save-signin"),
+  chatForm = $<HTMLFormElement>("#chat-form"),
+  nextDuel = $<HTMLButtonElement>("#next-duel"),
+  greet = $<HTMLParagraphElement>("#chat-greet"); // kept: practice takes it out of the page while a save can still finish
 export function renderSave() {
   saveBtn.disabled = Boolean(state.off);
   const locked = lockedWorn();
@@ -43,7 +46,7 @@ export function renderSave() {
     const msg = locked.length
       ? "Trying on " + wornList(locked) + ". Buy " + (locked.length === 1 ? "it" : "them") + " to save this look."
       : state.slot !== activeBuild()
-        ? "Build " + (state.slot + 1) + " isn't on stream. Save to switch to it."
+        ? "Build " + (state.slot + 1) + " isn't on stream. Press Send to switch to it."
         : dirty()
           ? "You have unsaved changes."
           : fresh()
@@ -57,7 +60,7 @@ export function renderSave() {
         ? "Trying on " + wornList(locked) + ". Save a fighter first, then buy it."
         : state.others.length
           ? "You don't have a fighter on " + CHANNEL + "'s channel yet. Fighters are saved per channel."
-          : "You don't have a saved profile yet. Pick your fighter and save.",
+          : "",
     );
   } else if (knownViewer() && !status.textContent && !state.loading) {
     setStatus(
@@ -66,13 +69,21 @@ export function renderSave() {
     );
   }
   renderOthers();
-  saveBtn.textContent = state.slot !== activeBuild() ? "Save and wear build " + (state.slot + 1) : "Save profile";
+  saveBtn.textContent = "Send";
   // Until the first duel: what to type in chat now that the fighter is saved.
   const next = $("#next-step"),
     show = Boolean(signedIn() && state.profile && !state.off && !dirty() && !locked.length && fresh());
   next.hidden = !show;
+  // a fresh save swaps the form row for the gold next step; any change of look brings Send back
+  chatForm.classList.toggle("after-save", show);
+  nextDuel.hidden = !show;
+  // the next-step line takes the greeting's place
+  // a saved fighter has no use for "Pick a fighter" above its status line
+  greet.hidden = show || Boolean(signedIn() && state.profile);
   if (show)
     next.replaceChildren(
+      h("b", { class: "n-bot" }, ($("#chat-log").dataset.bot ?? "") + ":"),
+      " ",
       h("strong", {}, "Saved. Next: "),
       "in " + CHANNEL + "'s chat, type ",
       h("code", {}, "!fight @friend"),
@@ -93,7 +104,7 @@ export function welcome() {
   params.delete("signed_in");
   history.replaceState(null, "", location.pathname + (params.size ? "?" + params : "") + location.hash);
   if (!user) return;
-  const next = state.profile ? "Your fighter is loaded." : "Pick a fighter and save.";
+  const next = state.profile ? "Your fighter is loaded." : "Pick a fighter, then press Send.";
   setStatus(status, `Signed in as ${user.displayName || user.login}. ${next}`, "ok");
   if (!state.profile) $("#fighter").scrollIntoView({ block: "start" });
 }
@@ -142,7 +153,9 @@ export function restoreDraft() {
   if (sameLook(d, state.d) && state.slot === activeBuild()) return false;
   state.d = d;
   renderAll();
-  const how = state.profile ? "Save to keep them, or reload the page to see your saved fighter." : "Save to keep them.";
+  const how = state.profile
+    ? "Press Send to keep them, or reload the page to see your saved fighter."
+    : "Press Send to keep them.";
   setStatus(status, "Your changes from before you signed in are back, not saved yet. " + how);
   return true;
 }
@@ -187,7 +200,7 @@ function useOther(f: Other) {
   });
   renderCharacters();
   renderAll();
-  setStatus(status, "Copied your " + f.channel + " fighter. Save to keep it on " + CHANNEL + "'s channel.");
+  setStatus(status, "Copied your " + f.channel + " fighter. Press Send to keep it on " + CHANNEL + "'s channel.");
 }
 
 const signinNotes = {
@@ -202,11 +215,22 @@ export function renderSignedIn() {
   renderWho($<HTMLDivElement>("#who"), s, signOut);
   saveBtn.hidden = !signedIn();
   saveSignin.hidden = signedIn() || s?.configured === false;
-  saveSignin.textContent = knownViewer() || p ? "Sign in to load your fighter" : "Sign in with Twitch to save";
+  saveSignin.textContent = knownViewer() || p ? "Sign in to load yours" : "Sign in to save";
+  // the practice chat's first line says what to do next for this viewer
+  const greetWho = document.createElement("b");
+  greetWho.className = "n-bot";
+  greetWho.textContent = ($<HTMLDivElement>("#chat-log").dataset.bot ?? "") + ":";
+  greet.replaceChildren(
+    greetWho,
+    " " +
+      (signedIn()
+        ? "Pick a fighter, then press Send."
+        : "Pick a fighter, then sign in with Twitch to save it. It shares only your public Twitch name. Ranked duels need a saved fighter."),
+  );
   // one sign-in button: the preview card's, next to what it saves
   if (!saveSignin.hidden) $("#who").replaceChildren();
   note.hidden = signedIn() || Boolean(s?.configured); // the usual signed-out case: the card's hint says what sign-in shares
-  $("#signin-hint").hidden = saveSignin.hidden;
+  $("#signin-hint").hidden = true; // the greeting carries its sentence
   note.textContent = signinNotes[!s ? "none" : s.configured === false ? "off" : "on"];
   $("#my-stats").hidden = !p;
   if (p) {
@@ -235,14 +259,18 @@ export function expired() {
 addEventListener("beforeunload", (e) => {
   if (signedIn() && edited()) e.preventDefault();
 });
+// True while a POST is in flight: renderSave can re-enable saveBtn mid-request, so the button alone does not stop a second POST.
+let saving = false;
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (!signedIn()) return;
+  if (!signedIn() || saving) return;
   const body = current();
   if (!body.avatar) return setStatus(status, "Pick a character first.", "error");
   const locked = lockedWorn();
   if (locked.length)
     return setStatus(status, "Not saved: buy " + wornList(locked) + " first, or pick something you own.", "error");
+  const fromChat = chatForm.contains(document.activeElement);
+  saving = true;
   saveBtn.disabled = true;
   setStatus(status, "Saving…");
   const r = parseAnswer(
@@ -250,6 +278,7 @@ form.addEventListener("submit", async (event) => {
     parseProfileSaved,
     "the saved profile",
   );
+  saving = false;
   saveBtn.disabled = false;
   if (r.status === 401) {
     expired();
@@ -270,7 +299,11 @@ form.addEventListener("submit", async (event) => {
   state.profile = { owned: state.owned, ...r.data.profile };
   applyProfile(state.profile);
   state.drafts = drafts; // unsaved edits in the other builds stay
+  const at = document.activeElement,
+    stayed = fromChat && (at === document.body || chatForm.contains(at));
   renderAll();
+  // the after-save row hides the line and Send, so the keyboard moves on to the gold button
+  if (stayed && !nextDuel.hidden) nextDuel.focus({ preventScroll: true });
   loadLeaderboard();
 });
 
@@ -294,25 +327,43 @@ export function showOff(off: string) {
     h("a", { href: "/play/" }, "pick another channel"),
     ".",
   );
-  for (const el of [form, $(".fighter-card"), $(".hero-pick .tabs")]) el.hidden = true;
+  for (const el of [
+    form,
+    $(".fight-chat"),
+    $(".fight-pick .tabs"),
+    $("#rail"),
+    $("#see-all"),
+    $("#showcase"),
+    $(".loadout"),
+  ])
+    el.hidden = true;
   $("#panel-ranks").hidden = false;
 }
 
-// Phones: the fixed Save bar stays put while you pick; it steps aside on Ranks and Rules unless there is something
-// to save or say, and at the footer so the page's last links aren't under it.
-export function tuckSaveBar() {
+// Phones: the chat panel is fixed to the bottom. Past 40 px of scroll it folds to the status line and the form.
+// It steps aside on Ranks and Rules unless there is something to save or say, and at the footer so the page's last links aren't under it.
+// While a practice duel runs the command line must stay up, so it never folds or steps aside then (src/dashboard/practice-view.ts).
+export const phoneQuery = matchMedia("(max-width: 900px)");
+// A phone on its side has the chat beside the fighter (fighter.css), so there is nothing to fold.
+const sidewaysQuery = matchMedia("(max-width: 900px) and (max-height: 500px) and (orientation: landscape)");
+export function tuckChat() {
   const root = document.documentElement,
+    chat = $<HTMLElement>(".fight-chat"),
     quiet = !status.textContent && !dirty(),
-    atFoot = $(".site-foot").getBoundingClientRect().top < innerHeight;
-  root.classList.toggle(
-    "bar-away",
-    (quiet && (root.dataset.tab === "ranks" || root.dataset.tab === "rules")) || atFoot,
+    foot = $<HTMLElement | null>(".site-foot"),
+    atFoot = !!foot && foot.getBoundingClientRect().top < innerHeight,
+    phone = phoneQuery.matches && !$("#showcase.practicing");
+  chat.classList.toggle("folded", phone && !sidewaysQuery.matches && scrollY >= 40);
+  chat.classList.toggle(
+    "away",
+    phone && ((quiet && (root.dataset.tab === "ranks" || root.dataset.tab === "rules")) || atFoot),
   );
-  root.classList.toggle("at-top", quiet && scrollY < 40);
 }
-export function watchSaveBar() {
-  addEventListener("scroll", tuckSaveBar, { passive: true });
-  new MutationObserver(tuckSaveBar).observe(status, { childList: true, characterData: true, subtree: true });
-  form.addEventListener("change", tuckSaveBar);
-  tuckSaveBar();
+export function watchChat() {
+  addEventListener("scroll", tuckChat, { passive: true });
+  phoneQuery.addEventListener("change", tuckChat);
+  sidewaysQuery.addEventListener("change", tuckChat);
+  new MutationObserver(tuckChat).observe(status, { childList: true, characterData: true, subtree: true });
+  form.addEventListener("change", tuckChat);
+  tuckChat();
 }

@@ -265,10 +265,8 @@ async function runModel() {
               const maskImg = new Image();
               maskImg.src = `/mask/${name}.mask.png`;
               await maskImg.decode();
-              // as: the same canvas always has the same 2d context
-              const mctx = canvas.getContext("2d", { willReadFrequently: true }) as CanvasRenderingContext2D;
-              mctx.drawImage(maskImg, 0, 0);
-              const maskData = mctx.getImageData(0, 0, w, h);
+              ctx.drawImage(maskImg, 0, 0);
+              const maskData = ctx.getImageData(0, 0, w, h);
               for (let p = 0; p < w * h; p++) mask[p] = (maskData.data[p * 4] ?? 0) >= 128 ? 1 : 0;
             }
             const rawImage = new ImageData(new Uint8ClampedArray(rawData.data), w, h);

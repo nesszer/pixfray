@@ -1,6 +1,8 @@
 // The four quick picks under "Add the overlay to OBS": each one saves a config patch, one save at a time.
 import { errorText, $, setStatus } from "../ui.ts";
 import { S, admin, load, post } from "./state.ts";
+import { say } from "./setup-side.ts";
+import { pickLine } from "./chat-lines.ts";
 
 type Choice = { done: string; patch: Record<string, unknown>; note: string };
 
@@ -43,12 +45,13 @@ let queue: Promise<void> = Promise.resolve();
 let queued = 0;
 let failure = ""; // why a save in this run failed; it stays on screen when a later one works
 
-function save(choice: Choice) {
+function save(choice: Choice, line: string | undefined) {
   if (!queued) failure = "";
   queued += 1;
   setStatus(status, "Saving…");
   const run = async () => {
     const r = await post({ action: "config", payload: { patch: choice.patch, note: choice.note } });
+    if (r.ok && line) say(line);
     // Right even when the reload below fails. A new object: the Rules form compares its fields with the one it was built from.
     if (r.ok) S.admin = { ...admin(), config: { ...admin().config, ...choice.patch } };
     else failure = "Couldn't save: " + errorText(r).replace(/\.$/, "") + ".";
@@ -75,13 +78,16 @@ export function renderPicks() {
 picks.addEventListener("change", (e) => {
   if (!(e.target instanceof HTMLInputElement)) return;
   const { name, value } = e.target;
+  // Size is not a saved config, so its line is said at once. The other picks say theirs after a save.
   if (name === "pick-size") {
     size.value = value;
     size.dispatchEvent(new Event("input"));
+    const line = pickLine(name, value);
+    if (line) say(line);
     return;
   }
   const choice = CHOICES[name]?.[value];
-  if (choice) save(choice);
+  if (choice) save(choice, pickLine(name, value));
 });
 
 // The slider is the size's only home: moving it to a pick checks that pick, and any other value checks none.

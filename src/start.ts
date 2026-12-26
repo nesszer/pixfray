@@ -1,3 +1,4 @@
+import { fitStage } from "./fit-stage.ts";
 // /start: what PixFray is, the Twitch sign-in that turns it on for a streamer's channel, and the setup steps.
 import { api, busy, button, errorText, h, $ } from "./ui.ts";
 import { scrub, skyBackdrop } from "./scrub.ts";
@@ -18,19 +19,9 @@ const stage = $<HTMLDivElement>(".stage"),
 // the demo loads once the stage comes near the screen, capped at 6 fighters so it stays light on phones
 const demoSrc =
   "/overlay.html?" + new URLSearchParams({ channel: site.defaultChannel, arena: "1", demo: "1", size: "64", cap: "6" });
-function fitStage() {
-  const w = stage.clientWidth,
-    hgt = stage.clientHeight,
-    v = Math.max(w, 640);
-  Object.assign(frame.style, {
-    width: v + "px",
-    height: Math.round((v * hgt) / w) + "px",
-    transform: "scale(" + w / v + ")",
-    transformOrigin: "0 0",
-  });
-}
-new ResizeObserver(fitStage).observe(stage);
-fitStage();
+const fit = () => fitStage(stage, frame);
+new ResizeObserver(fit).observe(stage);
+fit();
 // the demo only draws while it's on screen
 new IntersectionObserver(
   ([en]) => {
