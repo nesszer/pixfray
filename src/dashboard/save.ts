@@ -229,7 +229,8 @@ export function renderSignedIn() {
   );
   // one sign-in button: the preview card's, next to what it saves
   if (!saveSignin.hidden) $("#who").replaceChildren();
-  note.hidden = signedIn() || Boolean(s?.configured); // the usual signed-out case: the card's hint says what sign-in shares
+  // hidden until the first answers arrive, and in the usual signed-out case: the card's hint says what sign-in shares
+  note.hidden = state.loading || signedIn() || Boolean(s?.configured);
   $("#signin-hint").hidden = true; // the greeting carries its sentence
   note.textContent = signinNotes[!s ? "none" : s.configured === false ? "off" : "on"];
   $("#my-stats").hidden = !p;
