@@ -243,11 +243,28 @@ try {
     });
   });
   const page = await context.newPage();
+  // The admin page re-reads its state every 3 seconds. The fake clock keeps running in real time, and fastForward skips
+  // ahead, so shown() skips 3 seconds at a time until the wanted text shows.
+  await page.clock.install();
+  const shown = async (target: ReturnType<typeof page.locator>) => {
+    let done = false;
+    const seen = target.waitFor({ timeout: 15_000 }).finally(() => (done = true));
+    seen.catch(() => {});
+    while (!done) {
+      await page.clock.fastForward(3_000);
+      await Promise.race([seen, new Promise((r) => setTimeout(r, 1000))]).catch(() => {});
+    }
+    await seen;
+  };
   const shots = path.join(root, "screenshots");
   mkdirSync(shots, { recursive: true });
 
   await page.goto(ORIGIN + "/start/");
+  // Playwright does not route a redirected request, so the redirect to id.twitch.tv meets the host-resolver rule above and
+  // is refused. Open that same address ourselves: the route answers it, and we skip Chrome's own retry a second later.
+  const refused = page.waitForEvent("requestfailed", (r) => new URL(r.url()).host === "id.twitch.tv");
   await page.locator("#signup-actions a.btn-primary").click();
+  await page.goto((await refused).url(), { waitUntil: "commit" });
   await page.locator("#signup-title", { hasText: "Set up PixFray on NewStreamer?" }).waitFor({ timeout: 15_000 });
   assert.equal(subscriptions.length, 0, "the bot stays out until the yes");
   await page.screenshot({ path: path.join(shots, "twitch-loop-question.png") });
@@ -265,8 +282,8 @@ try {
   const challenge = await deliver(sub, "webhook_callback_verification", { challenge: "prove-it" });
   assert.deepEqual([challenge.status, await challenge.text()], [200, "prove-it"]);
   sub.status = "enabled";
-  await page.locator("#check-bot", { hasText: "Done" }).waitFor({ timeout: 15_000 });
-  await page.locator("#check-fray", { hasText: "Not tried yet." }).waitFor({ timeout: 15_000 });
+  await shown(page.locator("#check-bot", { hasText: "Done" }));
+  await shown(page.locator("#check-fray", { hasText: "Not tried yet." }));
   ok("the Worker answers Twitch's check; the bot step is Done and !fray is To do");
 
   assert.equal((await deliver(sub, "notification", line("!fray"), "a-wrong-secret")).status, 403);
@@ -278,7 +295,7 @@ try {
   assert.equal((await deliver(sub, "notification", line("!fray"))).status, 204);
   await until("the dropped answer", () => chat.length === 1);
   if (!(await page.locator("#fray-live").isVisible())) await page.locator("#check-fray .step-toggle").click();
-  await page.locator("#fray-live", { hasText: "its answer didn't go out" }).waitFor({ timeout: 15_000 });
+  await shown(page.locator("#fray-live", { hasText: "its answer didn't go out" }));
   assert.doesNotMatch(await page.locator("#check-fray").innerText(), /\bDone\b/);
   await page.locator("#check-fray").screenshot({ path: path.join(shots, "twitch-loop-dropped.png") });
   ok("an answer Twitch drops keeps the step open and says why");
@@ -292,8 +309,8 @@ try {
     [STREAMER.id, BOT.id, asked.event.message_id],
   );
   assert.match(answer.message, /^PixFray duels: !fight @name/);
-  await page.locator("#check-fray", { hasText: "The bot answered" }).waitFor({ timeout: 15_000 });
-  await page.locator("#check-fray", { hasText: "Done" }).waitFor({ timeout: 15_000 });
+  await shown(page.locator("#check-fray", { hasText: "The bot answered" }));
+  await shown(page.locator("#check-fray", { hasText: "Done" }));
   await page.screenshot({ path: path.join(shots, "twitch-loop-done.png") });
   ok(
     "!fray is answered as the bot, in reply to the viewer, and the step turns Done: " + JSON.stringify(answer.message),
