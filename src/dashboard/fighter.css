@@ -1,0 +1,321 @@
+/* The fighter page: the fighter form on the left, the on-stream preview and practice chat on the right. */
+.fight {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 400px;
+  align-items: start;
+}
+.fight-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100svh - 76px);
+  padding: 0 48px 32px;
+  box-sizing: border-box;
+}
+/* the first screen: band, stage and rail fill the screen under the topbar; the stage takes what the band and rail leave */
+.fight-first {
+  display: flex;
+  flex-direction: column;
+  height: calc(100svh - 84px);
+  min-height: 0;
+}
+.fight-band {
+  flex: none;
+  padding: 16px 0 12px;
+  box-sizing: border-box;
+}
+.fight-band h1 {
+  margin: 0;
+  font-size: 32px;
+  line-height: 40px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fight-stage {
+  aspect-ratio: auto;
+  flex: 1 1 0;
+  min-height: 300px;
+  height: auto;
+}
+.fight-rail {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  margin-top: 8px;
+}
+.rail-arrow {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  font-size: 24px;
+  line-height: 1;
+  display: flex;
+  justify-content: center;
+}
+.rail-tiles {
+  flex: 1;
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+}
+.rail-tile {
+  position: relative;
+  flex: none;
+  width: 72px;
+  height: 84px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  overflow: hidden;
+  cursor: pointer;
+}
+.rail-tile .thumb {
+  display: block;
+  width: 72px;
+  height: 72px;
+}
+.rail-name {
+  display: block;
+  height: 12px;
+  padding: 0 4px;
+  font-size: 12px;
+  line-height: 12px;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* the picked tile gets the stage's lock-on corners */
+.rail-tile[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 4px 4px auto 4px;
+  height: 64px;
+  border: 10px solid transparent;
+  border-image: var(--lock) 10;
+  pointer-events: none;
+}
+.rail-tile:focus-visible,
+.rail-arrow:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.see-all {
+  display: none;
+}
+.fight-how {
+  margin: 0 0 12px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--text-2);
+}
+.fight-pick {
+  min-width: 0;
+}
+.fight-chat {
+  position: sticky;
+  top: 76px;
+  height: calc(100svh - 76px);
+  min-height: 0;
+  align-self: start;
+}
+/* the on-stream preview: square corners, its one line is the rule under it */
+.fight-chat .preview {
+  flex: none;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+}
+.fight-chat .preview-bar {
+  border-top: 0;
+}
+@media (max-width: 1100px) and (min-width: 901px) {
+  .fight {
+    grid-template-columns: minmax(0, 1fr) 340px;
+  }
+  .fight-main {
+    padding: 0 24px 32px;
+  }
+}
+@media (max-width: 900px) {
+  html {
+    scroll-padding-bottom: calc(228px + env(safe-area-inset-bottom));
+  }
+  .fight {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* phones: the stage sits in the page column, so it can stick once scrolled */
+  .fight-first {
+    display: contents;
+  }
+  .fight-main {
+    min-height: 0;
+    padding: 12px 16px calc(228px + env(safe-area-inset-bottom));
+  }
+  .fight-band {
+    padding: 0 0 8px;
+  }
+  .fight-band h1 {
+    font-size: 24px;
+    line-height: 29px;
+  }
+  .fight-stage {
+    flex: none;
+    min-height: 0;
+    height: clamp(220px, calc(100svh - 360px - env(safe-area-inset-bottom)), 440px);
+  }
+  /* the rail sits over the bottom edge of the stage */
+  .fight-rail {
+    position: relative;
+    z-index: 4;
+    height: 92px;
+    margin-top: -92px;
+    background: var(--surface);
+  }
+  /* the canvas stops at the rail's top edge so the whole fighter, feet included, shows above it */
+  .fight-stage #preview3d {
+    height: calc(100% - 92px);
+  }
+  /* the sticky strip keeps the name plate in its own row under the canvas */
+  html.compact .fight-stage #preview3d {
+    height: calc(100% - 46px);
+  }
+  .see-all:not([hidden]) {
+    display: block;
+    width: 100%;
+    margin-top: 12px;
+  }
+  .fight-chat {
+    position: fixed;
+    top: auto;
+    bottom: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(480px, 100%);
+    height: calc(212px + env(safe-area-inset-bottom));
+    padding: 0;
+    box-sizing: border-box;
+    border-left: 0;
+    border-top: 1px solid var(--border);
+    z-index: 5;
+  }
+  /* the form stays whole, 8px above the bottom edge and the home-indicator inset */
+  .fight-chat .chat-form {
+    flex: none;
+    height: auto;
+    padding: 8px 16px calc(8px + env(safe-area-inset-bottom));
+  }
+  /* fighters from other channels: one row that scrolls sideways, in place of the title and its own sentence (the status
+     line says fighters are saved per channel), so the log and the form keep their room in the fixed panel */
+  .fight-chat:has(> #others:not([hidden])) > #chat-title,
+  .fight-chat .others > p {
+    display: none;
+  }
+  .fight-chat .others {
+    flex: none;
+    padding: 4px 16px 0;
+  }
+  .fight-chat .others-actions {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+  .fight-chat .others-actions > button {
+    flex: none;
+  }
+  /* past 40px of scroll: status line and form only */
+  .fight-chat.folded {
+    height: auto;
+  }
+  .fight-chat.folded > :not(.chat-form):not(#save-status) {
+    display: none;
+  }
+  .fight-chat.folded #save-status:not([hidden]) {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .fight-chat.away {
+    transform: translate(-50%, 100%);
+  }
+  /* scrolled: a small stage sticks under the top of the screen and the tabs stick under it; the rail and See all
+     are hidden then, the character grid under the tabs picks */
+  html.compact .fight-stage {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    height: 150px;
+  }
+  html.compact .fight-rail,
+  html.compact .see-all {
+    display: none;
+  }
+  html.compact .fight-pick .tabs {
+    position: sticky;
+    top: var(--stuck-h, 0px);
+    z-index: 2;
+    background: var(--bg);
+  }
+}
+
+/* The status line reads as a PixFray chat line, and is gone while empty. */
+.fight-chat #save-status:empty {
+  display: none;
+}
+.fight-chat #save-status:not(:empty) {
+  margin: 0;
+  padding: 8px 16px 0;
+  font-size: 16px;
+  line-height: 22px;
+}
+.fight-chat #save-status:not(:empty)::before {
+  content: attr(data-bot) ": ";
+  color: var(--chart-4);
+  font-weight: 600;
+}
+/* After a save the next step is a chat line: no box, no border. */
+.fight-chat .next-step {
+  margin: 0;
+  padding: 8px 16px 0;
+  font-size: 16px;
+  line-height: 22px;
+  border: 0;
+  background: none;
+}
+.fight-chat .chat-sub {
+  font-weight: 400;
+  color: var(--text-2);
+}
+
+/* after a fresh save the form row is the one gold next step, at every width; any change of look brings Send back */
+.fight-chat .chat-form.after-save > :not(#next-duel) {
+  display: none;
+}
+.fight-chat .chat-form.after-save #next-duel {
+  grid-column: 1 / -1;
+}
+
+/* a phone on its side: the chat sits in the bottom right corner beside the fighter, clear of the top bar */
+@media (max-width: 900px) and (max-height: 500px) and (orientation: landscape) {
+  .fight-main {
+    padding: 0 316px 16px 16px;
+  }
+  .fight-chat {
+    left: auto;
+    right: 0;
+    transform: none;
+    width: 300px;
+    height: auto;
+    max-height: calc(100svh - 84px);
+    border-left: 1px solid var(--border);
+  }
+  .fight-chat.away {
+    transform: translateY(100%);
+  }
+}
