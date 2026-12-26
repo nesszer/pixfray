@@ -3,6 +3,7 @@ import site from "../site.config.js";
 import { channelParam } from "./channel-param.ts";
 import { opaqueBox } from "./served/pixels.ts";
 import { api, errorText } from "./api.ts";
+import { webHref } from "./safe-href.ts";
 import type { Frame } from "./served/pixels.ts";
 // The pages' HTML names the default channel (%SITE_CHANNEL%, vite.config.ts); applyChannel swaps it for the current one.
 const TEMPLATE_CHANNEL = site.defaultChannel;
@@ -59,6 +60,12 @@ export function applyChannel() {
 export const DEFAULT_COLOR = "#a78bfa";
 // api() and errorText live in src/api.ts, which needs no page, so unit tests load it; the pages import them from here.
 export { api, errorText };
+
+// A link to an address the server sent. Anything that isn't a web address shows as plain text.
+export const webLink = (url: unknown, label: string): HTMLElement => {
+  const href = webHref(url, location.origin);
+  return href ? h("a", { href, target: "_blank", rel: "noopener" }, label) : h("span", {}, label);
+};
 
 // Tiny DOM builder. Strings become text nodes, so user-supplied names are never parsed as HTML.
 // Returns the element type of the tag, so callers can set its own properties (input.value, img.src).

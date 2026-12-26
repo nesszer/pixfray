@@ -2,6 +2,7 @@
 // turning PixFray off.
 import { errorText, h, $, setStatus, dateTime, on, onSubmit, busy, button, row, emptyRow, CHANNEL } from "../ui.ts";
 import { S, admin, liveChat, mayBroadcast, broadcasterHere, post, load, selectTab, connectLive } from "./state.ts";
+import { webHref } from "../safe-href.ts";
 
 // ---------- the bot's own text commands (server/botcommands.ts), shown while the PixFray bot reads chat ----------
 let editingCommand = "",
@@ -154,7 +155,10 @@ export function renderPoints() {
   $("#points-connect-text").textContent = rewards.length
     ? "Twitch no longer lets PixFray manage these rewards. Allow it again so redemptions add dollars and refunds work."
     : "First let PixFray make rewards on your channel. Twitch asks for one more permission, then you come back here.";
-  $<HTMLAnchorElement>("#points-login").href = a.pointsLogin || "#";
+  const login = $<HTMLAnchorElement>("#points-login"),
+    loginHref = webHref(a.pointsLogin, location.origin);
+  if (loginHref) login.href = loginHref;
+  login.hidden = !loginHref; // no web address from the server: the text above still explains, without a dead button
   $("#points-form").hidden = !(owner && ready);
   $<HTMLButtonElement>("#points-add").disabled = rewards.length >= max;
   $("#points-note").textContent = !owner
