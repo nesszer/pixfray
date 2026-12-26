@@ -90,9 +90,11 @@ gets the page, which offers sign-in or `/start`. The intro's main buttons say "B
 stored one in this browser (`localStorage` `pixfray:channel`, src/intro/back.ts). Pages on the staging and test hosts also
 send `X-Robots-Tag: noindex, nofollow`. Hashed bundles under `/assets/build/` are cached for a year (`immutable`);
 the character sprite sheets (`/assets/<name>.png`, one path segment, so never `/assets/build/`), their idle pictures
-(`/assets/idle/<name>.png`) and tile pictures (`/assets/thumb/<id>.webp`) for a day plus a week of
-`stale-while-revalidate`, and `/assets/characters.json` for 5 minutes plus a day stale (public/_headers; only one
-`Cache-Control` rule may match a path, tests/security.test.ts); everything else is revalidated.
+(`/assets/idle/<name>.png`), tile pictures (`/assets/thumb/<id>.webp`), the page font (`/assets/fonts/`), home stills
+(`/assets/home/`) and scene pictures (`/assets/scene/`) for a day plus a week of `stale-while-revalidate`, and
+`/assets/characters.json` for 5 minutes plus a day stale (public/_headers; only one `Cache-Control` rule may match a
+path, tests/security.test.ts); everything else is revalidated. A changed file in the fonts, home or scene folders needs a
+new file name, because tests/cache-fixed-names.test.ts pins its content.
 
 Character tiles: a built-in character's tile shows its tile picture, a ready-made 3D render (`bun run build:thumbs`
 after a sheet or the 3D tile drawing in src/voxthumb.ts changes; tests/thumbs.test.ts fails on a missing picture or a changed idle frame, not on changed drawing code), and never requests its sheet, also without WebGL or with the browser's data saver on. An uploaded
