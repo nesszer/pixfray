@@ -1,5 +1,5 @@
 // The pages' fetch helper (api() in src/api.ts, re-exported by src/ui.ts) when Cloudflare's edge rate limit answers
-// instead of the Worker (docs/CONTRACTS.md §2): its HTML 429 or 403 becomes a 429 with a plain "wait and try again"
+// instead of the Worker (docs/CONTRACTS.md §2): its HTML or JSON 429 or 403 becomes a 429 with a plain "wait and try again"
 // message, while the Worker's own JSON 403 and 429 pass through as sent.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -8,6 +8,18 @@ import { api, errorText } from "../src/api.ts";
 
 const HTML_PAGE =
   "<!DOCTYPE html><title>Access denied | staging.pixfray.xyz used Cloudflare to restrict access</title>";
+/** What the edge sends instead when the request has Accept: application/json, as api() does (staging, 2026-12-26). */
+const JSON_PAGE = JSON.stringify({
+  type: "https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-1xxx-errors/error-1015/",
+  title: "Error 1015: You are being rate limited",
+  status: 429,
+  error_code: 1015,
+  error_name: "rate_limited",
+  cloudflare_error: true,
+  retryable: true,
+  retry_after: 30,
+});
+const JSON_TYPE = "application/json; charset=utf-8";
 function answer(t: test.TestContext, status: number, body: string, headers: Record<string, string>) {
   t.mock.method(globalThis, "fetch", async () => new Response(body, { status, headers }));
 }
@@ -58,8 +70,12 @@ function reads(t: test.TestContext, replies: [number, string, Record<string, str
 const OK: [number, string, Record<string, string>] = [200, '{"user":null}', { "Content-Type": "application/json" }];
 
 test("a read blocked at the edge waits out the whole block, then answers", async (t) => {
-  for (const status of [429, 403]) {
-    const seen = reads(t, [[status, HTML_PAGE, { "Content-Type": "text/html", "Retry-After": "10" }], OK]);
+  for (const [status, body, type] of [
+    [429, HTML_PAGE, "text/html"],
+    [403, HTML_PAGE, "text/html"],
+    [429, JSON_PAGE, JSON_TYPE],
+  ] as const) {
+    const seen = reads(t, [[status, body, { "Content-Type": type, "Retry-After": "10" }], OK]);
     const r = await api("/api/session");
     assert.deepEqual([r.ok, r.status, r.data], [true, 200, { user: null }]);
     assert.deepEqual(seen.waits, [10_500]);
@@ -82,13 +98,17 @@ test("a read still blocked after two waits says so; the Worker's own 429 waits a
 });
 
 test("a write blocked at the edge is never sent twice", async (t) => {
-  const seen = reads(t, [[429, HTML_PAGE, { "Content-Type": "text/html", "Retry-After": "10" }]]);
-  assert.equal((await api("/api/profile/nesszerra", { method: "POST", body: {} })).status, 429);
-  assert.deepEqual([seen.waits, seen.calls()], [[], 1]);
+  const seen = reads(t, [[429, JSON_PAGE, { "Content-Type": JSON_TYPE, "Retry-After": "10" }]]);
+  const r = await api("/api/profile/nesszerra", { method: "POST", body: {} });
+  assert.equal(errorText(r), "Too many requests in a few seconds. Wait 10 seconds and try again");
+  assert.deepEqual([r.status, seen.waits, seen.calls()], [429, [], 1]);
 });
 
-test("edgeLimited: only a non-JSON 403 or 429, and a sane wait", () => {
+test("edgeLimited: only an edge 403 or 429, and a sane wait", () => {
   assert.equal(edgeLimited(429, "application/json", "60"), null);
+  assert.equal(edgeLimited(429, "application/json", "60", { error: "Slow down" }), null);
+  assert.equal(edgeLimited(429, JSON_TYPE, "10", JSON.parse(JSON_PAGE))?.retryAfter, 10);
+  assert.equal(edgeLimited(500, JSON_TYPE, null, { cloudflare_error: true }), null);
   assert.equal(edgeLimited(500, "text/html", null), null);
   assert.equal(edgeLimited(404, "text/html", null), null);
   assert.equal(edgeLimited(429, null, "7")?.retryAfter, 7);
