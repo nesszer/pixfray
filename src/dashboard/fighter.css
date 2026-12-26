@@ -212,6 +212,23 @@
     height: auto;
     padding: 8px 16px calc(8px + env(safe-area-inset-bottom));
   }
+  /* fighters from other channels: one row that scrolls sideways, in place of the title and its own sentence (the status
+     line says fighters are saved per channel), so the log and the form keep their room in the fixed panel */
+  .fight-chat:has(> #others:not([hidden])) > #chat-title,
+  .fight-chat .others > p {
+    display: none;
+  }
+  .fight-chat .others {
+    flex: none;
+    padding: 4px 16px 0;
+  }
+  .fight-chat .others-actions {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+  .fight-chat .others-actions > button {
+    flex: none;
+  }
   /* past 40px of scroll: status line and form only */
   .fight-chat.folded {
     height: auto;

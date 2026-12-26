@@ -747,6 +747,9 @@ try {
       await hidden(page, "#app");
       await textHas(page, "#gate-text", /Sign in|isn't set up/);
       await shot(page, "admin-signed-out-real-" + s.name);
+      await page.goto(base + "/admin/?channel=miolafff"); // signed out, the h1 still names the link's channel
+      await page.waitForFunction(() => !document.querySelector("#gate-text")!.textContent.includes("Checking")); // as above
+      await textHas(page, "#setup-title", /for miolafff$/);
     });
 
   // 1a. /changelog/ reads at both widths; the release index sits beside the notes on wide screens only.
@@ -3182,7 +3185,9 @@ try {
     off = "not_enabled";
     await visit(page, "/?channel=nobodyhere", "#off-note:not([hidden])");
     await textHas(page, "#off-note", /isn't set up on nobodyhere's channel/);
-    await hidden(page, ".fight-chat");
+    for (const gone of [".fight-chat", ".loadout"]) await hidden(page, gone);
+    await page.waitForSelector("#showcase.has-3d", { state: "attached" }); // the 3D code loads late and must not bring the stage back
+    await hidden(page, "#showcase");
     await shot(page, "viewer-not-set-up-390", false);
   });
   // 11. Builds: looking at another saved build is not an unsaved edit; leaving warns only after a real change.
@@ -3357,9 +3362,12 @@ try {
     await page.waitForSelector("#rail-tiles .rail-tile");
     const pickedId = async () =>
       (await page.locator('input[id^="char-"]:checked').getAttribute("id"))?.slice("char-".length);
+    // networkidle alone returns at once when the page was idle before the save started, so wait for the save's answer
+    const answered = () =>
+      page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/api/profile/nesszerra"));
     const saveAndCheck = async (want: string | undefined, how: string) => {
       const before = posted.length;
-      await page.locator("#save").click();
+      await Promise.all([answered(), page.locator("#save").click()]);
       await page.waitForLoadState("networkidle");
       assert.equal(posted.length, before + 1, how + ": exactly one POST");
       assert.equal(posted.at(-1)?.avatar, want, how + ": the POST names the picked fighter");
@@ -3400,7 +3408,7 @@ try {
     assert.ok(typed?.[0] && typed[1], "the rail shows a fighter other than the three picked");
     const before = posted.length;
     await page.locator("#chat-line").fill("I fight as " + typed[1]);
-    await page.locator("#chat-line").press("Enter");
+    await Promise.all([answered(), page.locator("#chat-line").press("Enter")]);
     await page.waitForLoadState("networkidle");
     assert.equal(posted.length, before + 1, "typed Enter: exactly one POST");
     assert.equal(posted.at(-1)?.avatar, typed[0], "typed Enter: the POST names the typed fighter");
@@ -3700,6 +3708,66 @@ try {
     await waitText(page, "#readout-name", /\S/, { timeout: 5000 });
     await practiceShows(page, practiceWin);
   });
+  // Fighters on three other channels: every offer can be reached and the form stays on screen, upright and sideways.
+  for (const size of [
+    sizes[0],
+    sizes[1],
+    { name: "390x664", width: 390, height: 664 },
+    { name: "844x390", width: 844, height: 390 },
+    { name: "667x375", width: 667, height: 375 },
+  ])
+    await withPage(size, async (page) => {
+      await stubViewer(page, null);
+      const other = (channel: string) => ({ channel, avatar: "adventurer", color: "#60a5fa", defaultAbility: "heavy" });
+      await page.route("**/api/profile/nesszerra/others", (r) =>
+        json(r, { fighters: [other("a_quite_long_channel"), other("another_long_channel"), other("third_channel")] }),
+      );
+      await visit(page, "/?channel=nesszerra", "#others:not([hidden]) button");
+      const out = await page.evaluate(() => {
+        const onTop = (el: Element) => {
+          const r = el.getBoundingClientRect(),
+            at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+          return r.top >= 0 && r.bottom <= innerHeight && (at === el || el.contains(at));
+        };
+        const save = document.querySelector("#save");
+        const buttons = [...document.querySelectorAll("#others button")];
+        return {
+          send: !!save && onTop(save),
+          offers: buttons.map((b) => {
+            b.scrollIntoView({ block: "nearest" });
+            return onTop(b);
+          }),
+          sendAfter: !!save && onTop(save),
+        };
+      });
+      await shot(page, "viewer-others-three-" + size.name, false);
+      assert.deepEqual(
+        out,
+        { send: true, offers: [true, true, true], sendAfter: true },
+        "three offers and Send at " + size.name,
+      );
+    });
+  // Practice opened before the viewer's profile has loaded: the page still finishes loading behind it.
+  await withPage(sizes[0], async (page, context) => {
+    await practiceGuard(context);
+    const errors: string[] = [];
+    page.on("pageerror", (err) => errors.push(String(err)));
+    let load = () => {};
+    const held = new Promise<void>((resolve) => (load = resolve));
+    await stubViewer(page, async (r) => {
+      await held;
+      return json(r, myFighter({ registered: true }));
+    });
+    const board = page.waitForRequest("**/api/leaderboard/nesszerra*");
+    await visit(page, "/?channel=nesszerra", "#rail-tiles .rail-tile");
+    await page.click("#try-duel");
+    await visibleIs(page, "#practice-form", true, "practice opens before the profile");
+    load();
+    await board; // asked for only after the profile is on the page
+    await page.click("#practice-back");
+    await visibleIs(page, "#save", true, "Back shows Send");
+    assert.deepEqual(errors, [], "a profile that arrives during practice throws nothing");
+  });
   // Desktop: the Wearing list shows what the fighter wears; phones leave it out.
   for (const size of [sizes[0], sizes[1]])
     await withPage(size, async (page) => {
@@ -3862,7 +3930,18 @@ try {
         f.setRival(look(2));
         const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
         const out: Sample[] = [];
-        await wait(1500); // the camera settles on the duel framing
+        // Both fighters are built first: 1.5 s and 60 frames, as a slow machine draws few a second. screen() measures a
+        // body on its first call and keeps that size, so an earlier call would keep the scattered cubes' size.
+        await wait(1500);
+        for (let i = 0; i < 60; i++) await new Promise((r) => requestAnimationFrame(r));
+        // then the camera settles on the duel framing: the rival's box holds still
+        for (let i = 0, still = 0, last = ""; i < 60 && still < 4; i++) {
+          await wait(250);
+          const b = f.screen().rival,
+            now = b ? [b.x0, b.y0, b.x1, b.y1].map(Math.round).join() : "";
+          still = now && now === last ? still + 1 : 0;
+          last = now;
+        }
         out.push({ at: "before Send", ...f.screen() });
         for (let i = 0; i < 70; i++) {
           f.duel(i / 10);
@@ -3985,11 +4064,7 @@ try {
       const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
       const rect = canvas.getBoundingClientRect();
       const inView = rect.top >= 0 && rect.left >= 0 && rect.bottom <= innerHeight && rect.right <= innerWidth;
-      f.set(A);
-      await wait(1500);
-      const start = f.memory();
-      const cycles = [];
-      for (let i = 0; i < 20; i++) {
+      const cycle = async (i: number) => {
         f.setRival(R);
         f.duel(0);
         await wait(200);
@@ -3999,14 +4074,35 @@ try {
         f.set(i % 2 ? A : B); // the look is swapped while the rival is still walking off
         const mid = f.memory();
         await wait(1200);
-        cycles.push({ i, mid, after: f.memory() });
-      }
+        for (let n = 0; n < 50 && f.memory().leaving; n++) await wait(100); // a slow machine draws the exit late
+        return { i, mid, after: f.memory() };
+      };
       f.set(A);
       await wait(1500);
-      return { inView, start, end: f.memory(), cycles };
+      // Warm up first: a slow machine uploads late and drops the bloom pass after 50 slow frames, which changes the
+      // counts once. The start is two cycles in a row with the same counts, 120 frames in. A leak never gets there.
+      let frames = 0;
+      const count = () => {
+        frames++;
+        requestAnimationFrame(count);
+      };
+      requestAnimationFrame(count);
+      let start = f.memory(),
+        steady = false;
+      for (let i = 0; i < 40 && !steady; i++) {
+        const { after } = await cycle(i);
+        steady = frames >= 120 && JSON.stringify(after) === JSON.stringify(start);
+        start = after;
+      }
+      const cycles = [];
+      for (let i = 0; i < 20; i++) cycles.push(await cycle(i));
+      f.set(A);
+      await wait(1500);
+      return { inView, steady, start, end: f.memory(), cycles };
     });
     assert.deepEqual(errors, [], "no page errors during the disposal cycles");
     assert.ok(run.inView, "the canvas is in view for the whole run");
+    assert.ok(run.steady, "the counts hold still before the 20 cycles: " + JSON.stringify(run.start));
     assert.deepEqual(run.end, run.start, "back to the start counts after 20 cycles");
     for (const c of run.cycles) {
       assert.equal(c.after.geometries, run.start.geometries, "geometries return to the start in cycle " + c.i);

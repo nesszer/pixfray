@@ -15,7 +15,7 @@ Write one line for yourself before laying anything out: who opens this page and 
 | `/` | A viewer or streamer who heard of PixFray: learn what it is | The example chat beside a 3D ring, and one way in |
 | `/play/` | A viewer: find the stream they watch | "Which stream are you watching?", the search, the channel rows |
 | `/changelog/` | A viewer or streamer: see what changed and when | The current version, then releases newest first |
-| `/?channel=` | A viewer: build their fighter and save it | The 3D fighter stage with its character rail and **Try one duel**, and the practice chat with **Send** |
+| `/?channel=` | A viewer: build their fighter and save it | The 3D fighter stage with its character rail, the "On stream" preview with **Try one duel**, and the practice chat with **Send** |
 | `/start/` | A streamer: set PixFray up | The headline, **Sign in with Twitch**, the live overlay demo |
 | `/admin/` | A mod or the broadcaster: run duels live | The live state, Pause duels, the setup checklist |
 | overlay | Stream viewers, through OBS | Fighters and duels only, on a transparent page |

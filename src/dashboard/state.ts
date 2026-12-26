@@ -114,7 +114,8 @@ if (CHANNEL_PICKED && !navigator.connection?.saveData && !matchMedia("(prefers-r
       } catch {
         return;
       }
-      $("#showcase").hidden = false;
+      // a channel that was never set up has no fighter to show (showOff in save.ts)
+      $("#showcase").hidden = Boolean(state.off) && state.off !== "paused";
       $("#showcase").classList.add("has-3d");
       render3d();
       if (rival3d) fighter3d.setRival(rival3d);

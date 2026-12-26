@@ -3,7 +3,9 @@ bump: minor
 ---
 The fighter page is built around a practice chat. Its line starts as `I fight as <picked fighter>`; **Send** saves the pick through the same profile form as before, and the bot answers a name that matches no fighter or more than one. A character rail under the 3D stage picks fighters too, and the page shows one preview beside the chat on desktop.
 
-**Try one duel** on the stage starts a practice duel: `!fight @trainingbot` against a rival with HP plates, no Elo and nothing sent to a channel. When the duel is won, **Send** gives way to a gold **Copy !fight and open chat**, which copies `!fight @` and opens the channel's Twitch popout chat in a new tab without sending anything; a plain **Fight again** replays it. **Back to my fighter** leaves practice and restores the form. After a fresh save with no record, **Next: try one duel** replaces the form row.
+**Try one duel**, under the "On stream" preview, starts a practice duel: `!fight @trainingbot` against a rival with HP plates, no Elo and nothing sent to a channel. When the duel is won, **Send** gives way to a gold **Copy !fight and open chat**, which copies `!fight @` and opens the channel's Twitch popout chat in a new tab without sending anything; a plain **Fight again** replays it. **Back to my fighter** leaves practice and restores the form. After a fresh save with no record, **Next: try one duel** replaces the form row.
+
+On desktop the **Wearing** list sits under the tabs. On phones, offers to use a fighter from another channel are one row in the chat panel, so **Send** stays on screen. A channel that was never set up shows no fighter stage.
 
 - `src/dashboard/chat-line.ts`: parses the chat line (`I fight as` plus a fighter's id, label or unique prefix).
 - `src/dashboard/fighter.ts`: the chat submit handler, and `pickCharacter` shared by the rail, the character grid and the chat.
