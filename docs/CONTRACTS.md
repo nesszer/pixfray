@@ -926,7 +926,7 @@ bun run test:all           # everything below, in order (scripts/test-all.ts)
 bun run test:staging       # the deployed test site, no browser (tests/staging-check.ts); not in test:all
 bun run test:staging:overlay  # one headless check of the deployed demo overlay (tests/staging-overlay.ts)
 bun run test:prod          # read-only production smoke test (tests/prod-check.ts); --expect-commit,
-                           # --expect-version, --no-expect, --version-id; not in test:all
+                           # --expect-version, --no-expect, --version-id, --wait, --page-wait; not in test:all
 bun run deploy:test        # node scripts/deploy.ts --mode test: clean tree, live commit an ancestor of HEAD
                            # (--force, --dry-run), tag main-<sha7>/branch-<sha7>; deploy:prod for production
 node scripts/deploy.ts rollout start [--percent 10] [--mode test]   # gradual: upload a version, check its secrets,
@@ -975,7 +975,7 @@ bun run release:cut        # release PR only: roll changes/*.md into package.jso
   `/api/picker`, `/api/catalog/:channel` and `/api/state/:channel` (none with `?fresh=1`), the live socket's snapshot
   and ping/pong, then a fake chat duel and bot replies with the dev token on a channel whose chat isn't real
   (`--chat-channel`, else the first listed one whose public chat is local, or off and not pending). It removes the test
-  bots after. Flags: `--channel`, `--chat-channel`, `--no-chat`. Pure helpers: `scripts/lib/staging-check.ts`.
+  bots after. Flags: `--channel`, `--chat-channel`, `--no-chat`, `--wait [seconds]`, `--expect-commit <sha>`. Pure helpers: `scripts/lib/staging-check.ts`, `scripts/lib/site-check.ts`.
 - `test:staging:overlay` opens `/overlay.html?demo=1` headless (`launchChrome()`), blocks every Twitch request, and checks
   a transparent corner, painted fighters and a canvas that follows a resize.
 - `test:prod` reads `MINI_BASE_URL` (default `site.config.js` `origins.production`) and makes GET requests only,
@@ -985,7 +985,10 @@ bun run release:cut        # release PR only: roll changes/*.md into package.jso
   built-in channels in `/api/channels`, edge hits on `/api/picker` and `/api/catalog/:defaultChannel`, and a static
   asset. Exit 0 pass, 1 fail. Pure helpers (`parseProdArgs`, `prodBaseUrl`, `workerFor`, `overrideHeader`,
   `commitMatches`, `versionMatches`, `healthProblems`, `changelogVersion`, `missingChannels`, `requestRefusal`,
-  `readOnlyGet`): `scripts/lib/prod-check.ts`, covered by `tests/prod-check.test.ts`. docs/LIVE_FIX.md has the flags.
+  `readOnlyGet`): `scripts/lib/prod-check.ts`, covered by `tests/prod-check.test.ts`. docs/LIVE_FIX.md has the flags. The
+  checks run side by side and print in order; `--wait` and the request pacing are in `scripts/lib/site-check.ts`, covered
+  by `tests/site-check.test.ts`. The 180 s changelog wait (`--page-wait`) is in `tests/prod-check.ts`, covered by
+  `tests/site-check-wait.test.ts` and `tests/prod-check-speed.test.ts`.
 
 - `MINI_PORT` (default 5173) and `MINI_PERSIST` (a local state folder) are read by `vite.config.ts`, so
   `MINI_PORT=5199 MINI_PERSIST=.cloudflare/e2e-state bunx cf dev` runs beside another dev server.

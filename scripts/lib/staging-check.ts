@@ -157,8 +157,11 @@ export async function pickChatChannel(
   return { channel: "", passed };
 }
 
-/** Flags: --channel <c>, --chat-channel <c>, --no-chat. */
-export type Flags = { channel: string; chatChannel: string; noChat: boolean };
+/**
+ * Flags: --channel <c>, --chat-channel <c>, --no-chat, --wait [seconds] (wait for the live build first; 120 when bare,
+ * 1 to 600), --expect-commit <sha> (the commit to wait for; only with --wait).
+ */
+export type Flags = { channel: string; chatChannel: string; noChat: boolean; wait?: number; expectCommit?: string };
 export function parseFlags(argv: string[], defaultChannel: string): Flags {
   const flags: Flags = { channel: defaultChannel, chatChannel: "", noChat: false };
   for (let i = 0; i < argv.length; i++) {
@@ -167,11 +170,32 @@ export function parseFlags(argv: string[], defaultChannel: string): Flags {
     if (name === "--channel") flags.channel = value();
     else if (name === "--chat-channel") flags.chatChannel = value();
     else if (name === "--no-chat") flags.noChat = true;
-    else throw new Error("unknown flag " + name + " (use --channel, --chat-channel, --no-chat)");
+    else if (name === "--wait") {
+      const next = argv[i + 1] ?? "";
+      if (inline !== undefined) flags.wait = secondsFlag("--wait", inline, 1, 600);
+      else if (/^\d+$/.test(next)) {
+        i++;
+        flags.wait = secondsFlag("--wait", next, 1, 600);
+      } else flags.wait = 120;
+    } else if (name === "--expect-commit") {
+      const sha = value();
+      if (!/^[0-9a-f]{7,40}$/.test(sha)) throw new Error(`--expect-commit wants 7 to 40 hex characters, got "${sha}"`);
+      flags.expectCommit = sha;
+    } else
+      throw new Error("unknown flag " + name + " (use --channel, --chat-channel, --no-chat, --wait, --expect-commit)");
   }
+  if (flags.expectCommit !== undefined && flags.wait === undefined)
+    throw new Error("--expect-commit is only used with --wait");
   for (const c of [flags.channel, flags.chatChannel])
     if (c && !/^[a-z0-9_]{1,25}$/.test(c)) throw new Error("not a channel name: " + c);
   return flags;
+}
+
+/** A whole number of seconds from `min` to `max`, read from a flag's text (also used by scripts/lib/prod-check.ts). */
+export function secondsFlag(name: string, text: string, min: number, max: number): number {
+  const n = /^\d+$/.test(text) ? Number(text) : Number.NaN;
+  if (!(n >= min && n <= max)) throw new Error(`${name} wants whole seconds from ${min} to ${max}, got "${text}"`);
+  return n;
 }
 
 /** How long to wait after an edge rate-limit answer (HTML 403/429, docs/CONTRACTS.md §2), or 0 for any other answer. */
