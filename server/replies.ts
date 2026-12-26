@@ -58,6 +58,10 @@ const gearUp = (origin: string, channel: string, lead = "Gear up at") => {
   const link = siteLink(origin, channel);
   return link ? ` ${lead} ${link}` : "";
 };
+// !charac when two viewer accounts share a login: nothing changes, so the mod picks on the mod page.
+export const twoAccountsText = (login: string) =>
+  `Two accounts used the name @${login}. Review them on the mod page's Characters tab.`;
+
 export const noFighter = (who: string, self: boolean, origin: string, channel: string) =>
   self
     ? `@${who}, you have no fighter in the arena yet!${gearUp(origin, channel)}`

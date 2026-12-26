@@ -141,7 +141,9 @@ export function memoryAuth(entries = new Map<string, Loose>(), expires = new Map
     if (u.pathname === "/daily") return Response.json({ limited: false, used: 1 });
     if (u.pathname === "/list")
       return Response.json([...entries].filter(([k]) => k.startsWith(key)).map(([k, value]) => ({ key: k, value })));
-    const value = entries.get(key) ?? null;
+    // like the real store, a row past its expiry reads as missing
+    const until = expires.get(key);
+    const value = until !== undefined && until <= Date.now() ? null : (entries.get(key) ?? null);
     if (u.pathname === "/consume" || init.method === "DELETE") {
       entries.delete(key);
       expires.delete(key);

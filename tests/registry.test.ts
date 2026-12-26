@@ -5,9 +5,19 @@ import assert from "node:assert/strict";
 import type { TestContext } from "node:test";
 import worker from "../server/worker.ts";
 import { record } from "../server/auth.ts";
-import { forgetChannel, isFull, MAX_CHANNELS } from "../server/channels.ts";
+import {
+  forgetChannel,
+  isFull,
+  listRecords,
+  MAX_CHANNELS,
+  MAX_WAITING,
+  REVIEW_MS,
+  setPaused,
+  signUp as signUpChannel,
+} from "../server/channels.ts";
+import { backupTargets } from "../server/backups.ts";
 import type { HelixUser } from "../server/auth.ts";
-import type { HelixPage } from "../server/channels.ts";
+import type { ChannelRecord, HelixPage } from "../server/channels.ts";
 import type { Env } from "../server/env.ts";
 import { asEnv, must } from "./fakes.ts";
 import {
@@ -451,4 +461,120 @@ test("Turnstile: with both keys sign-up needs a token siteverify accepts; with e
   success = true;
   assert.match(await to("&turnstile=good-token"), /^https:\/\/id\.twitch\.tv\//);
   assert.equal(verify[1]?.get("response"), "good-token");
+});
+
+// Sign-up cap tests: AuthStore returns every live channel row, and about MAX_WAITING failing sign-ups wait for review.
+const NEWCOMER = { id: "909090", login: "newcomer_user", displayName: "newcomer_user" },
+  LATER = { id: "919191", login: "later_user", displayName: "later_user" };
+const PASSES = async (): Promise<string[]> => [],
+  FAILS = async (): Promise<string[]> => ["young"];
+const pausedRow = (login: string, id: string): ChannelRecord => ({
+  id,
+  login,
+  enabledAt: 1,
+  pausedAt: 1,
+  pausedBy: "owner",
+});
+const waitingRow = (login: string, id: string, at = Date.now()): ChannelRecord => ({
+  ...pausedRow(login, id),
+  review: { reasons: ["young"], at },
+});
+
+test("AuthStore hands over every live channel row, even past 500 rows sorted before it", async () => {
+  const { env } = environment();
+  for (let i = 0; i < 520; i++)
+    await record(env, "channel:aaa" + i, pausedRow("aaa" + i, String(2000 + i)), Date.now() + DAY);
+  await enable(env, "zreal", "777");
+  const rows = await listRecords(env, "channel:");
+  assert.equal(rows.length, 521);
+  assert.equal(rows.find((r) => r.value.id === "777")?.value.login, "zreal", "found by Twitch id, as findChannel does");
+  assert.ok(
+    (await backupTargets(env)).some(([login, state]) => login === "zreal" && state === "on"),
+    "backups list it",
+  );
+});
+
+test("a registry with 200 channels on refuses sign-up, even when 320 paused rows sort before them", async () => {
+  const { env } = environment();
+  for (let i = 0; i < 320; i++)
+    await record(env, "channel:aaa" + i, pausedRow("aaa" + i, String(2000 + i)), Date.now() + DAY);
+  for (let i = 0; i < MAX_CHANNELS; i++) await enable(env, "zzz" + i, String(3000 + i));
+  await assert.rejects(signUpChannel(env, NEWCOMER, PASSES), {
+    status: 403,
+    reason: "full",
+    message: "PixFray is full right now",
+  });
+  await assert.rejects(signUpChannel(env, NEWCOMER, FAILS), { reason: "full" });
+  assert.equal(await record(env, "channel:newcomer_user"), null, "nothing saved");
+});
+
+test("with MAX_WAITING waiting, a failing new account is refused and saves nothing; an approval frees one place", async () => {
+  const { env } = environment();
+  for (let i = 0; i < MAX_WAITING; i++)
+    await record(env, "channel:wt" + i, waitingRow("wt" + i, String(4000 + i)), Date.now() + DAY);
+  await assert.rejects(signUpChannel(env, NEWCOMER, FAILS), {
+    status: 403,
+    reason: "full",
+    message: "PixFray is full right now",
+  });
+  assert.equal(await record(env, "channel:newcomer_user"), null, "nothing saved");
+  assert.equal(await signUpChannel(env, LATER, PASSES), "later_user", "a passing sign-up is unaffected");
+  await assert.rejects(signUpChannel(env, { id: "4000", login: "wt0", displayName: "wt0" }, FAILS), {
+    reason: "review",
+  });
+  await setPaused(env, "wt0", false);
+  await assert.rejects(signUpChannel(env, NEWCOMER, FAILS), { reason: "review" }, "one place is free again");
+  assert.deepEqual((await record<ChannelRecord | null>(env, "channel:newcomer_user"))?.review?.reasons, ["young"]);
+});
+
+test("failing sign-ups that finish together can pass MAX_WAITING by at most their own number, and the next is refused", async () => {
+  const { env } = environment();
+  for (let i = 0; i < MAX_WAITING - 1; i++)
+    await record(env, "channel:wt" + i, waitingRow("wt" + i, String(4000 + i)), Date.now() + DAY);
+  const together = Array.from({ length: 6 }, (_, i) => ({
+    id: String(7000 + i),
+    login: "same" + i,
+    displayName: "same" + i,
+  }));
+  const answers = await Promise.allSettled(together.map((user) => signUpChannel(env, user, FAILS)));
+  assert.ok(answers.every((a) => a.status === "rejected"));
+  const waiting = (await listRecords(env, "channel:")).filter((r) => r.value.review).length;
+  assert.ok(waiting >= MAX_WAITING && waiting <= MAX_WAITING - 1 + together.length, "waiting: " + waiting);
+  await assert.rejects(signUpChannel(env, NEWCOMER, FAILS), { reason: "full" });
+  assert.equal(await record(env, "channel:newcomer_user"), null, "nothing saved");
+});
+
+test("below both limits, a failing sign-up waits for review and a passing one signs up", async () => {
+  const { env } = environment();
+  for (let i = 0; i < 3; i++)
+    await record(env, "channel:wt" + i, waitingRow("wt" + i, String(4000 + i)), Date.now() + DAY);
+  await assert.rejects(signUpChannel(env, NEWCOMER, FAILS), {
+    reason: "review",
+    message: "This channel is waiting for the site owner to approve it",
+  });
+  assert.deepEqual((await record<ChannelRecord | null>(env, "channel:newcomer_user"))?.review?.reasons, ["young"]);
+  assert.equal(await signUpChannel(env, LATER, PASSES), "later_user");
+});
+
+test("a sign-up the owner never approved is dropped after REVIEW_MS; an approved one stays", async (t) => {
+  const { env } = environment();
+  await assert.rejects(signUpChannel(env, NEWCOMER, FAILS), { reason: "review" });
+  await assert.rejects(signUpChannel(env, LATER, FAILS), { reason: "review" });
+  await setPaused(env, "newcomer_user", true); // the owner's off on a waiting one doesn't keep it longer
+  await setPaused(env, "later_user", false);
+  const later = Date.now() + REVIEW_MS + 1000;
+  t.mock.method(Date, "now", () => later);
+  forgetChannel();
+  assert.deepEqual(
+    (await listRecords(env, "channel:")).map((r) => r.value.login),
+    ["later_user"],
+  );
+  assert.equal(await signUpChannel(env, NEWCOMER, PASSES), "newcomer_user", "its streamer can sign up again");
+});
+
+test("waiting rows older than REVIEW_MS, saved before they expired by themselves, take no place", async () => {
+  const { env } = environment();
+  for (let i = 0; i < MAX_WAITING; i++)
+    await record(env, "channel:wt" + i, waitingRow("wt" + i, String(4000 + i), 1), Date.now() + DAY);
+  await assert.rejects(signUpChannel(env, NEWCOMER, FAILS), { reason: "review" });
 });

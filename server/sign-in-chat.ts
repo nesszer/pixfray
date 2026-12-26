@@ -9,6 +9,7 @@ export const JOIN_WAIT_MS = 5000;
 type Chat = {
   status: (channel: string) => Promise<Response>;
   connect: (channel: string) => Promise<Response>;
+  disconnect: (channel: string) => Promise<Response>;
   waitUntil?: (p: Promise<unknown>) => void;
 };
 
@@ -47,5 +48,21 @@ async function join(env: Env, channel: string, asked: boolean, chat: Chat): Prom
   const current = await res.json<ChatStatus>();
   if (current.connected) return true;
   if (!asked && current.status === "disconnected" && current.checkedAt > 0) return false;
-  return (await chat.connect(channel)).ok;
+  if (!(await chat.connect(channel)).ok) return false;
+  return stillOn(env, channel, rec, chat);
+}
+// The owner may pause or remove the channel while the connect waits: read the record again, and if it is now paused or gone,
+// disconnect chat the way the admin button does and report not joined. An unreadable re-check keeps the connection.
+async function stillOn(env: Env, channel: string, before: ChannelRecord | null, chat: Chat): Promise<boolean> {
+  let after: ChannelRecord | null;
+  try {
+    after = await record<ChannelRecord | null>(env, "channel:" + channel);
+  } catch (e) {
+    console.warn("sign-in chat recheck skipped", e instanceof Error ? e.message : undefined);
+    return true;
+  }
+  const gone = before !== null && after === null;
+  if (!after?.pausedAt && !gone) return true;
+  await chat.disconnect(channel);
+  return false;
 }

@@ -110,6 +110,9 @@ export async function writeLimit(
 // per-channel (60) limits live in each room; this one caps the Workers AI bill when many channels redraw at once:
 // 250 is about 7,900 of the 10,000 free daily neurons (60 a channel is about 1,900).
 export const AI_SITE_PER_DAY = 250;
+// One account's AI redraws per UTC day, across every channel (server/sprites.ts redraw): a viewer's 3 per channel
+// can't add up past this. The count is the AuthStore key "ai:user:<twitch id>".
+export const AI_ACCOUNT_PER_DAY = 6;
 const DAY_MS = 86400000;
 
 // Inside an AuthStore shard (the daily RPC, or POST /daily?key=<name>): one more for today (UTC) unless today already holds limit. The read and
@@ -140,16 +143,25 @@ export async function dailyHit(
   return { limited: false, used: used + 1 };
 }
 
-// In the Worker, before an AI redraw runs: null when the site may spend one more today, else the response to return.
+// Inside the Worker, before an AI redraw runs: null when the count can take one more, else the response to return.
 // Unlike writeLimit this fails closed: if its shard can't be reached or answers anything but { limited: false }, no
-// redraw runs, so an outage can't turn into an unbounded bill.
-export async function siteAiLimit(env: Pick<Env, "AUTH">, now: number = Date.now()): Promise<Response | null> {
+// redraw runs, so an outage can't turn into an unbounded bill. A refusal counts nothing (dailyHit writes only when the
+// day has room).
+async function aiDailyLimit(
+  env: Pick<Env, "AUTH">,
+  key: string,
+  limit: number,
+  reason: string,
+  message: string,
+  what: string,
+  now: number,
+): Promise<Response | null> {
   let result: Partial<DailyResult> | null = null;
   try {
-    result = await authShard(env, "ai:site").daily("ai:site", AI_SITE_PER_DAY);
+    result = await authShard(env, key).daily(key, limit);
   } catch (error) {
     // A thrown value of any kind: ?. reads undefined when it has no message
-    console.warn("AI site limit check failed", (error as Error | undefined)?.message);
+    console.warn(what + " limit check failed", (error as Error | undefined)?.message);
   }
   if (result?.limited === false) return null;
   const headers = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
@@ -160,7 +172,37 @@ export async function siteAiLimit(env: Pick<Env, "AUTH">, now: number = Date.now
     );
   const retryAfter = Math.max(1, Math.ceil(((Math.floor(now / DAY_MS) + 1) * DAY_MS - now) / 1000));
   return Response.json(
-    { error: "AI redraws are used up for today. Try again tomorrow.", reason: "ai_site_limit", retryAfter },
+    { error: message, reason, retryAfter },
     { status: 429, headers: { ...headers, "Retry-After": String(retryAfter) } },
+  );
+}
+
+// The site-wide cap (AI_SITE_PER_DAY), always in the AuthStore shard for "ai:site".
+export async function siteAiLimit(env: Pick<Env, "AUTH">, now: number = Date.now()): Promise<Response | null> {
+  return aiDailyLimit(
+    env,
+    "ai:site",
+    AI_SITE_PER_DAY,
+    "ai_site_limit",
+    "AI redraws are used up for today. Try again tomorrow.",
+    "AI site",
+    now,
+  );
+}
+
+// One account's cap (AI_ACCOUNT_PER_DAY), across every channel. Same fail-closed rules as siteAiLimit.
+export async function accountAiLimit(
+  env: Pick<Env, "AUTH">,
+  userId: string,
+  now: number = Date.now(),
+): Promise<Response | null> {
+  return aiDailyLimit(
+    env,
+    "ai:user:" + userId,
+    AI_ACCOUNT_PER_DAY,
+    "ai_account_limit",
+    `You've used your ${AI_ACCOUNT_PER_DAY} AI redraws for today. The pixel version still works.`,
+    "AI account",
+    now,
   );
 }

@@ -35,6 +35,7 @@ import type { PointReward } from "./points.ts";
 import { EVENTSUB_PATH, handleEventsub, sendChatMessages, type SentryCommand } from "./eventsub.ts";
 import {
   channelState,
+  channelOwnerId,
   isOn,
   offError,
   ownerTurnedOff,
@@ -516,6 +517,7 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
         findChannel: async (id) =>
           (id && (await listRecords(env, "channel:")).find((x) => x.value?.id === id)?.value?.login) || "",
         isEnabled: async (channel) => isOn(await channelState(env, channel)),
+        channelOwnerId: (channel) => channelOwnerId(env, channel),
         botUserId: botId,
         sentry: sentryChannels(env),
         sentryOwnerId: () => ownerId(env),
@@ -579,6 +581,7 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
           joinChatOnSignIn(env, channel, asked, {
             status: (c) => internal(null, env, c, "/chat"),
             connect: (c) => chatAction(internal, env, url, c, "connectChat"),
+            disconnect: (c) => chatAction(internal, env, url, c, "disconnectChat"),
             waitUntil: (p) => ctx?.waitUntil?.(p),
           }),
       );
@@ -749,8 +752,8 @@ const ROUTES = {
     const ask = () => internal(request, env, channel, "/looks" + u);
     return edgeCached(url.origin + url.pathname + u, EDGE_TTL.looks, ctx, ask, { store: share });
   }),
-  // Built-in characters plus the channel's own, the same for every viewer: kept 10 s in the colo's cache. ?fresh=1
-  // skips the cached copy (and replaces it): the overlay after an unknown sprite id, the fighter page after a change.
+  // Built-in characters plus the channel's own, the same for every viewer: kept 10 s in the colo's cache. ?fresh=1 uses
+  // a copy only if it was read under 1 s ago, else asks the room: the overlay after an unknown sprite id, the fighter page after a change.
   catalog: getOnly(({ request, env, url, channel, ctx }) =>
     edgeCached(
       url.origin + url.pathname,

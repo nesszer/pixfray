@@ -269,8 +269,14 @@ for (const route of ["/api/picker", `/api/catalog/${channel}`, `/api/state/${cha
   );
 pending.push(
   check(`catalog ?fresh=1 skips the edge cache`, async () => {
-    const r = await call(`/api/catalog/${channel}?fresh=1`);
+    let r = await call(`/api/catalog/${channel}?fresh=1`);
     await r.arrayBuffer();
+    // a copy read under 1 s ago may still answer a fresh read; wait past that window and ask again
+    if (edgeHit(r.headers)) {
+      await sleep(1100);
+      r = await call(`/api/catalog/${channel}?fresh=1`);
+      await r.arrayBuffer();
+    }
     expect(r.status === 200, "status " + r.status);
     expect(!edgeHit(r.headers), "answered from the edge cache");
   }),

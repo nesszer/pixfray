@@ -30,12 +30,16 @@ export type HelixPage = { data?: unknown[] };
 
 export const MAX_CHANNELS = 200;
 export const CHANNEL_MS = 20 * 365 * 86400000;
+// About how many held sign-ups wait for the owner at once (sign-ups finishing together can pass it), so waiting rows can't grow without limit. One the owner hasn't approved
+// after REVIEW_MS is dropped (its streamer can sign up again): the owner can't reject one, so a flood must clear itself.
+export const MAX_WAITING = 500;
+export const REVIEW_MS = 30 * 86400000;
 export const LOGIN = /^[a-z0-9_]{3,25}$/;
 export const STREAMER_MIN_AGE_MS = 30 * 86400000;
 
 // Per-isolate cache, so a page load or a chat command doesn't read AuthStore every time. Another isolate can serve
 // a just-paused channel for up to a minute.
-const cache = new Map<string, { state: ChannelState; at: number }>();
+const cache = new Map<string, { state: ChannelState; id: string; at: number }>();
 const HIT_MS = 60000,
   MISS_MS = 10000;
 // forgetChannel() with no channel also drops the registry list copies below (tests start each store with it).
@@ -47,17 +51,32 @@ export function forgetChannel(channel?: string): void {
   verifiedAt = 0;
 }
 
-export async function channelState(env: Env, channel: string, read: Reads = storeReads(env)): Promise<ChannelState> {
-  if (CHANNELS.includes(channel)) return "builtin";
-  if (!LOGIN.test(channel || "")) return null;
+// The state and the Twitch id a channel was signed up with ("" when there is no record or no id). One cache entry and
+// one store read serve both channelState and channelOwnerId.
+async function channelRecordState(
+  env: Env,
+  channel: string,
+  read: Reads,
+): Promise<{ state: ChannelState; id: string }> {
+  if (CHANNELS.includes(channel)) return { state: "builtin", id: BUILTIN_IDS[channel] || "" };
+  if (!LOGIN.test(channel || "")) return { state: null, id: "" };
   const hit = cache.get(channel),
     now = Date.now();
-  if (hit && now - hit.at < (hit.state ? HIT_MS : MISS_MS)) return hit.state;
+  if (hit && now - hit.at < (hit.state ? HIT_MS : MISS_MS)) return hit;
   const rec = await read<ChannelRecord | null>("channel:" + channel);
-  const state = !rec ? null : rec.pausedAt ? "paused" : "on";
+  const state: ChannelState = !rec ? null : rec.pausedAt ? "paused" : "on";
+  const entry = { state, id: rec?.id || "", at: now };
   if (cache.size > 1000) cache.clear();
-  cache.set(channel, { state, at: now });
-  return state;
+  cache.set(channel, entry);
+  return entry;
+}
+export async function channelState(env: Env, channel: string, read: Reads = storeReads(env)): Promise<ChannelState> {
+  return (await channelRecordState(env, channel, read)).state;
+}
+// The Twitch id a channel was signed up with: BUILTIN_IDS for a built-in channel, the record's id otherwise. "" when it
+// is unknown, and the caller then skips the owner check. Adds no store read beyond channelState's.
+export async function channelOwnerId(env: Env, channel: string, read: Reads = storeReads(env)): Promise<string> {
+  return (await channelRecordState(env, channel, read)).id;
 }
 export const isOn = (state: ChannelState): boolean => state === "builtin" || state === "on";
 // True when the owner turned the channel off, including a sign-up held for review (pausedBy owner).
@@ -71,7 +90,7 @@ export const offError = (state: ChannelState): { error: string; off: "paused" | 
     ? { error: "PixFray is off on this channel right now", off: "paused" }
     : { error: "PixFray is not enabled for this channel", off: "not_enabled" };
 
-// Live rows under a prefix ('channel:'), at most 500, from AuthStore (the source of truth).
+// Every live row under a prefix ('channel:'), from AuthStore (the source of truth).
 export async function listRecords(env: Env, prefix: string): Promise<ChannelRow[]> {
   const listed = await authStub(env).list(prefix);
   // AuthStore lists only the channel: prefix; a record of the wrong shape is left out and logged, the rest still list
@@ -166,7 +185,8 @@ export async function publicChannels(env: Env): Promise<string[]> {
 // `was` is the record the caller read (null for none): the save is refused, with false, when it has changed since.
 const saveChannel = async (env: Env, rec: ChannelRecord, was?: ChannelRecord | null): Promise<boolean> => {
   forgetChannel(rec.login);
-  const done = await authStub(env).write("channel:" + rec.login, rec, Date.now() + CHANNEL_MS, was);
+  const until = rec.review ? rec.review.at + REVIEW_MS : Date.now() + CHANNEL_MS;
+  const done = await authStub(env).write("channel:" + rec.login, rec, until, was);
   if (!done.ok && done.status === 409) return false;
   if (!done.ok) throw new Error("Auth storage unavailable");
   channelList = null;
@@ -183,6 +203,8 @@ const saveChannel = async (env: Env, rec: ChannelRecord, was?: ChannelRecord | n
   rowsCache = { rows: await putRegistry(env, rows), at: Date.now() };
   return true;
 };
+const waitingCount = (rows: ChannelRow[]): number =>
+  rows.filter((r) => r.value.review && r.value.review.at > Date.now() - REVIEW_MS).length;
 const enabledCount = (rows: ChannelRow[]): number => rows.filter((r) => !r.value.pausedAt).length;
 // No room for another channel that is on: the /play/ search stops inviting streamers here (may lag a minute)...
 export const isFull = async (env: Env): Promise<boolean> => enabledCount(await registryRows(env)) >= MAX_CHANNELS;
@@ -213,7 +235,8 @@ export async function reviewReasons(
 
 // Sign-up from /start: the signed-in Twitch account turns on its own channel, never anyone else's. Signing up again
 // is a no-op (a channel turned off stays off; its broadcaster turns it back on from Stream setup). A new channel that
-// fails check() is saved off with a review note for the owner, and sign-up stops with 'review'.
+// fails check() is saved off with a review note for the owner, and sign-up stops with 'review'. When about MAX_WAITING
+// such notes already wait, a new failing sign-up is refused 'full' and nothing is saved.
 export async function signUp(env: Env, user: TwitchUser, check = async (): Promise<string[]> => []): Promise<string> {
   const login = String(user.login || "").toLowerCase();
   if (!LOGIN.test(login)) throw fail(400, "This Twitch account name is not supported", "failed");
@@ -227,9 +250,11 @@ export async function signUp(env: Env, user: TwitchUser, check = async (): Promi
   if (existing?.id && existing.id !== user.id) throw taken();
   if (existing?.review) throw fail(403, "This channel is waiting for the site owner to approve it", "review");
   if (existing) return login;
-  if (await fullNow(env)) throw fail(403, "PixFray is full right now", "full");
+  const rows = await listRecords(env, "channel:");
+  if (enabledCount(rows) >= MAX_CHANNELS) throw fail(403, "PixFray is full right now", "full");
   const reasons = await check();
   if (reasons.length) {
+    if (waitingCount(rows) >= MAX_WAITING) throw fail(403, "PixFray is full right now", "full");
     const now = Date.now();
     const review = { reasons, at: now };
     const held: ChannelRecord = { id: user.id, login, enabledAt: now, pausedAt: now, pausedBy: "owner", review };

@@ -1,6 +1,6 @@
 // ChannelRoom tests: quick duels, giving, daily and check-in words, dollars and account age.
 // Run with: node --import ./tests/register.ts --test tests/channel-chat.test.ts
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import type { SQLInputValue } from "node:sqlite";
 import { LATEST_RELEASE } from "../server/release.ts";
@@ -134,6 +134,58 @@ test("!give: two gives at once from one wallet spend it once, and the loser is t
   assert.equal(replies.filter((x) => x === "@alice, you only have $0.").length, 1);
   // !: SUM always gives one row
   assert.equal(r.sql("SELECT SUM(dollars) AS total FROM profiles")[0]!.total, 100);
+});
+
+// Sets the give switch from inside a Helix answer, so it changes while the give waits on its own live check.
+function setGiveSwitch(r: BotRoom, giveEnabled: boolean) {
+  const state = r.state();
+  r.writeState({ ...state, config: { ...state.config, giveEnabled } });
+}
+
+// A give from alice (u1, $100, enough duels) to bob, with the stream check answering live once, after `during` runs.
+async function liveGiveRoom(t: TestContext, during: (r: BotRoom) => void) {
+  const fake = helixRoom(t, true);
+  // helixRoom returns the base room type; the bot tests need BotRoom's methods.
+  const r = fake.r as BotRoom;
+  await r.connectChat("sub-bot");
+  await r.saveAll("alice", "bob");
+  r.sql("UPDATE profiles SET wins = 3, losses = 2, dollars = 100 WHERE user_id = 'u1'");
+  fake.helix = () => {
+    if (!fake.calls.at(-1)?.includes("/streams")) return Response.json({ data: [], pagination: {} });
+    during(r);
+    return Response.json({ data: [{ id: "4242", type: "live", started_at: "2026-10-04T10:00:00Z" }], pagination: {} });
+  };
+  return { r, reply: await r.reply("u1", "alice", "give", "bob", { amount: "10" }) };
+}
+
+test("!give: a give waiting on the live check stops when a mod turns gifts off", async (t) => {
+  const { r, reply } = await liveGiveRoom(t, (room) => setGiveSwitch(room, false));
+  assert.equal(reply, "Giving dollars is off on this channel.");
+  assert.equal(
+    // alice and bob were both saved above, so their rows exist.
+    r.sql("SELECT dollars FROM profiles WHERE user_id = 'u1'")[0]!.dollars,
+    100,
+    "the giver keeps the dollars",
+  );
+  // bob's row exists: he was saved above.
+  assert.equal(r.sql("SELECT dollars FROM profiles WHERE user_id = 'u2'")[0]!.dollars, 0, "the receiver gets nothing");
+});
+
+test("!give: a give waiting on the live check still pays while gifts stay on", async (t) => {
+  const { r, reply } = await liveGiveRoom(t, () => {});
+  assert.match(reply, /^@alice gave \$10 to @bob\./);
+  // alice's row exists: she was saved above.
+  assert.equal(r.sql("SELECT dollars FROM profiles WHERE user_id = 'u1'")[0]!.dollars, 90);
+});
+
+test("!give: a give waiting on the live check still pays when gifts are turned off and back on before the check answers", async (t) => {
+  const { r, reply } = await liveGiveRoom(t, (room) => {
+    setGiveSwitch(room, false);
+    setGiveSwitch(room, true);
+  });
+  assert.match(reply, /^@alice gave \$10 to @bob\./);
+  // alice's row exists: she was saved above.
+  assert.equal(r.sql("SELECT dollars FROM profiles WHERE user_id = 'u1'")[0]!.dollars, 90);
 });
 
 test("storage: dollars and style dollars can't go negative, even by a direct write", async () => {

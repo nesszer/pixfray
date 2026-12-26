@@ -13,10 +13,30 @@ import type { Mark, Redemption } from "./points.ts";
 import { EVENTSUB_MAX_AGE_MS, EVENTSUB_MAX_SKEW_MS } from "./dedupe.ts"; // the room remembers each id at least this long (server/dedupe.ts)
 import { sentryFeatures } from "./sentry-rules.ts";
 import { MOD_BADGES } from "./badges.ts";
+import { resetWaitMs } from "./twitch-limit.ts";
 import type { SentryFeatures, SentryLevel } from "./sentry-rules.ts";
 
 /** The bot's reply lines for one command, handed to deps.sendChat after the 204. */
 export type BotChat = { channel: string; broadcasterId: string; senderId: string; messages: string[]; replyTo: string };
+// Channels already warned about a line from another Twitch account (once per channel per isolate).
+const ownerWarned = new Set<string>();
+// A login that moved to another account can still name the old room: its lines carry the new account's id, which is not
+// the id the channel was signed up with. Plain-text ids only; "" or a missing id on either side means no check.
+async function fromOtherAccount(
+  ownerId: (login: string) => Promise<string>,
+  login: string,
+  broadcasterId: string | undefined,
+): Promise<boolean> {
+  const owner = await ownerId(login).catch(() => "");
+  if (!owner || !broadcasterId || owner === broadcasterId) return false;
+  if (!ownerWarned.has(login)) {
+    ownerWarned.add(login);
+    console.warn(
+      "PixFray dropped events for " + login + ": their Twitch id is not the one this channel is set up with",
+    );
+  }
+  return true;
+}
 /** What handleEventsub needs from the Worker (see the comment above handleEventsub). */
 export type EventsubDeps = {
   channels: string[];
@@ -25,6 +45,8 @@ export type EventsubDeps = {
   sendChat?: (opts: BotChat) => void; // posts after the 204; the Worker hands the promise to waitUntil
   findChannel?: (broadcasterId: string) => Promise<string>;
   isEnabled?: (login: string) => Promise<boolean>;
+  // the Twitch id a channel was signed up with ("" when unknown); see fromOtherAccount
+  channelOwnerId?: (login: string) => Promise<string>;
   botUserId?: () => Promise<string>;
   // after the 204: marks the redemption on Twitch and posts the bot line (server/points.ts)
   onRedeemed?: (done: { redemption: Redemption; mark: Mark | null; reply: string }) => void;
@@ -192,6 +214,7 @@ export async function handleEventsub(
     sendChat,
     findChannel = async () => "",
     isEnabled = async () => false,
+    channelOwnerId = async () => "",
     botUserId = async () => "",
     onRedeemed,
     sentry = [],
@@ -273,7 +296,7 @@ export async function handleEventsub(
     const r = type === "notification" ? parseRedemption(body.event) : null;
     // No isEnabled gate: each subscription is for a reward PixFray made, and the room ignores rewards it doesn't hold.
     // A paused channel still grants, so a viewer's spent points never sit unmarked in the streamer's queue.
-    if (!r) return noContent();
+    if (!r || (await fromOtherAccount(channelOwnerId, r.channel, r.broadcasterId))) return noContent();
     const res = await points(r.channel, "/points/redeem", { redemption: body.event, origin: origin(r.channel) });
     if (res.status >= 500) throw new Error("Room rejected redemption (" + res.status + ")");
     const d: { mark?: unknown; reply?: unknown } = res.ok ? await res.json<object>().catch(() => ({})) : {};
@@ -291,6 +314,7 @@ export async function handleEventsub(
     // A plain line the bot reads gets the same 204 whether the channel is on or not, so the registry isn't asked. Sentry
     // channels count plain lines, but only while on, so they go on.
     if (botId && !sentry.includes(channel) && !chat?.message.text.trimStart().startsWith("!")) return noContent();
+    if (await fromOtherAccount(channelOwnerId, channel, chat?.broadcaster_user_id)) return noContent();
     if (!channels.includes(channel) && !(await isEnabled(channel).catch(() => false))) return noContent();
     // Sentry mode: every chat line on a sentry channel is counted, plain or command, bot or not, and changes nothing below.
     // Shared Chat lines typed in another channel are skipped (slimEvent's partner), and so are PixFray's own bot replies.
@@ -548,7 +572,8 @@ export function botDropText(reason: string | null | undefined): string {
   if (status === "429") return "Twitch rate limit (429)";
   return reason || "unknown";
 }
-// A bot that isn't a channel mod may send about one line per second there, so a 429 is retried twice after a short wait.
+// A bot that isn't a channel mod may send about one line per second there. So a 429 is retried twice after a short wait.
+// Ratelimit-Reset is about the app's whole budget, so it counts only when Ratelimit-Remaining is 0: a reset over 2 s away drops the line.
 export async function sendChatMessage(
   env: Env,
   { broadcasterId, senderId, message, replyTo = "", sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }: ChatLine,
@@ -565,7 +590,10 @@ export async function sendChatMessage(
     let r = await appHelix(env, "POST", "/chat/messages", body);
     for (const wait of [1100, 2200]) {
       if (r.status !== 429) break;
-      await sleep(wait);
+      const spent = r.headers.get("Ratelimit-Remaining")?.trim() === "0";
+      const reset = spent ? resetWaitMs(r.headers.get("Ratelimit-Reset"), Date.now()) : null;
+      if (reset !== null && reset > 2000) break;
+      await sleep(Math.max(wait, reset ?? 0));
       r = await appHelix(env, "POST", "/chat/messages", body);
     }
     if (!r.ok) throw fail("Twitch send chat message failed (" + r.status + ")", 502);

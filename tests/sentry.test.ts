@@ -22,6 +22,7 @@ import {
   SECRETS,
   signedIn,
   signIn,
+  builtinIds,
 } from "./worker-fakes.ts";
 import type { User } from "./worker-fakes.ts";
 import type { DiscordEmbed } from "../server/discord.ts";
@@ -217,7 +218,8 @@ test("sentry: a channel off the sentry list, or not built in, records nothing", 
   assert.equal(recorded.length, 0);
 });
 
-test("sentry through the Worker: a live line is counted in its room after the 204, and the table stays out of the state and exports", async () => {
+test("sentry through the Worker: a live line is counted in its room after the 204, and the table stays out of the state and exports", async (t) => {
+  builtinIds(t, { nesszerra: "100" });
   const rooms = realRooms({ DEV_TOOLS_TOKEN: DEV, SENTRY_CONFIG: SENTRY });
   const room = rooms.room("nesszerra");
   await roomCall(room, "/dev-live", { method: "POST", body: { live: true, streamId: "s1" } });
@@ -790,7 +792,8 @@ test("sentry API: the owner sees the pings newest first, and forget removes that
   );
 });
 
-test("sentry through the Worker: the /sentry/chat body carries the features and no message text", async () => {
+test("sentry through the Worker: the /sentry/chat body carries the features and no message text", async (t) => {
+  builtinIds(t, { nesszerra: "100" });
   const rooms = realRooms({ DEV_TOOLS_TOKEN: DEV, SENTRY_CONFIG: SENTRY });
   await roomCall(rooms.room("nesszerra"), "/dev-live", { method: "POST", body: { live: true, streamId: "s1" } });
   const bodies: string[] = [];
@@ -1010,6 +1013,7 @@ test("sentry command: Shared Chat lines and PixFray's own bot lines call nothing
 });
 
 test("sentry command through the Worker: off then on changes the room, is answered on Discord, and works while off", async (t) => {
+  builtinIds(t, { nesszerra: "100" });
   const web = webFake();
   t.mock.method(globalThis, "fetch", web.fetch);
   const rooms = realRooms({ DEV_TOOLS_TOKEN: DEV, SENTRY_CONFIG: SENTRY });
@@ -1052,6 +1056,7 @@ test("sentry command through the Worker: off then on changes the room, is answer
 });
 
 test("sentry command through the Worker: a redelivery runs nothing again, even after a newer command or a room restart", async (t) => {
+  builtinIds(t, { nesszerra: "100" });
   const web = webFake();
   t.mock.method(globalThis, "fetch", web.fetch);
   const rooms = realRooms({ DEV_TOOLS_TOKEN: DEV, SENTRY_CONFIG: SENTRY });
