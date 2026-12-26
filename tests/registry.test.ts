@@ -75,7 +75,9 @@ const loginParams = async (env: Env, query: string) =>
   new URL(must((await login(env, query)).headers.get("Location"))).searchParams;
 const callback = (env: Env, state: string | null, query = "code=c") =>
   worker.fetch(
-    new Request(ORIGIN + "/auth/callback?" + query + "&state=" + state, { headers: { Cookie: "mini_oauth=" + state } }),
+    new Request(ORIGIN + "/auth/callback?" + query + "&state=" + state, {
+      headers: { Cookie: "__Host-mini_oauth=" + state },
+    }),
     env,
   );
 const cookies = (r: Response): [string, string][] => r.headers.getSetCookie().map((c) => ["Set-Cookie", c]);

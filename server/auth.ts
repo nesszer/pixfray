@@ -320,12 +320,12 @@ export async function seal(env: Env, value: unknown): Promise<Sealed> {
   const cipher = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await sealKey(env, "encrypt"), data);
   return { iv: toBase64(iv), data: toBase64(new Uint8Array(cipher)) };
 }
-// OAuth state: the sign-in's pending details, sealed with AUTH_SECRET and carried in the state parameter and the
-// mini_oauth cookie, so /auth/login writes nothing to AuthStore (a sign-in flood can't use up its quota).
+// OAuth state: sealed with AUTH_SECRET, in the state parameter and __Host-mini_oauth; no AuthStore write per login.
 const b64url = (bytes: Uint8Array): string =>
   toBase64(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const unb64url = (text: string): Uint8Array => fromBase64(text.replace(/-/g, "+").replace(/_/g, "/"));
 export const OAUTH_STATE = /^[A-Za-z0-9_-]{40,1500}$/;
+export const OAUTH_COOKIE = "__Host-mini_oauth";
 export async function sealState(env: Env, pending: OAuthPending): Promise<string> {
   const { iv, data } = await seal(env, { oauth: pending, exp: Date.now() + 600000, n: randomToken().slice(0, 16) });
   return b64url(new Uint8Array([...fromBase64(iv), ...fromBase64(data)]));
@@ -547,13 +547,13 @@ export async function handleAuth(
     if (pending.signup) logSignUp("sent_to_twitch");
     return new Response(null, {
       status: 302,
-      headers: { Location: target.href, "Set-Cookie": cookie("mini_oauth", nonce, 600) },
+      headers: { Location: target.href, "Set-Cookie": cookie(OAUTH_COOKIE, nonce, 600) },
     });
   }
   if (path === "/auth/confirm") return confirmSignUp(request, env, url, waitUntil, joinChat);
   if (path !== "/auth/callback") return new Response("Not found", { status: 404 });
   const state = url.searchParams.get("state"),
-    cookieState = request.headers.get("Cookie")?.match(/(?:^|;\s*)mini_oauth=([A-Za-z0-9_-]+)/)?.[1];
+    cookieState = request.headers.get("Cookie")?.match(new RegExp(`(?:^|;\\s*)${OAUTH_COOKIE}=([A-Za-z0-9_-]+)`))?.[1];
   if (!state || state !== cookieState) {
     // our own sealed state without its cookie: the person came back in another browser, or the cookie was dropped
     if (state && (await openState(env, state))?.signup) logSignUp("refused", { reason: "state_mismatch" });
@@ -666,7 +666,7 @@ export async function handleAuth(
   if (pending.connectMods) to.hash = "chat";
   const response = new Response(null, { status: 303, headers: { Location: to.pathname + to.search + to.hash } });
   response.headers.append("Set-Cookie", await startSession(env, user, undefined, gen));
-  response.headers.append("Set-Cookie", cookie("mini_oauth", "", 0));
+  response.headers.append("Set-Cookie", cookie(OAUTH_COOKIE, "", 0));
   return response;
 }
 /** The account's sign-out generation: "sign out everywhere" raises it, and sessions from before it stop working. */
@@ -704,7 +704,7 @@ export async function keepToken(
 
 // Back to a page, with the sign-in's state cookie cleared.
 export const backTo = (location: string): Response =>
-  new Response(null, { status: 303, headers: { Location: location, "Set-Cookie": cookie("mini_oauth", "", 0) } });
+  new Response(null, { status: 303, headers: { Location: location, "Set-Cookie": cookie(OAUTH_COOKIE, "", 0) } });
 // Back to /start with the reason sign-up didn't finish (full, denied, failed, turnstile_failed, ...).
 const startPage = (error: string) => backTo("/start/?error=" + encodeURIComponent(error));
 const adminPage = (channel: string, query: string) => backTo("/admin/?channel=" + channel + "&" + query + "#chat");

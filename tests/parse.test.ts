@@ -938,7 +938,7 @@ async function oauth(f: ReturnType<typeof environment>, query = "") {
   const login = await worker.fetch(req("/auth/login" + query), f.env);
   const state = new URL(login.headers.get("Location") || "").searchParams.get("state") || "";
   const r = await worker.fetch(
-    req("/auth/callback?code=c&state=" + encodeURIComponent(state), "GET", undefined, "mini_oauth=" + state),
+    req("/auth/callback?code=c&state=" + encodeURIComponent(state), "GET", undefined, "__Host-mini_oauth=" + state),
     f.env,
   );
   return {

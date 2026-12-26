@@ -324,7 +324,7 @@ export async function twitchSignIn(
   const login = await worker.fetch(new Request(ORIGIN + "/auth/login?" + query), env),
     state = new URL(must(login.headers.get("Location"))).searchParams.get("state");
   const r = await worker.fetch(
-    new Request(ORIGIN + "/auth/callback?code=c&state=" + state, { headers: { Cookie: "mini_oauth=" + state } }),
+    new Request(ORIGIN + "/auth/callback?code=c&state=" + state, { headers: { Cookie: "__Host-mini_oauth=" + state } }),
     env,
   );
   twitch.mock.restore();
