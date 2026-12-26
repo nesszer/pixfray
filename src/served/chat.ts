@@ -41,26 +41,21 @@ export type ChatMessage = {
   displayName: string;
   color: string | null | undefined;
   text: string;
-  timestamp: number;
 };
 export type ModerationEvent = {
   type: "clear" | "timeout" | "ban" | "delete";
   userId?: string | undefined;
   username?: string | undefined;
-  duration?: number | undefined;
   messageId?: string | undefined;
 };
-export type ChatStatus = { state: string; channel: string; message: string; retryInMs?: number };
+export type ChatStatus = { state: string; message: string };
 type ChatHandlers = {
-  onMessage?: (message: ChatMessage) => void;
-  onModeration?: (event: ModerationEvent) => void;
-  onStatus?: (status: ChatStatus) => void;
+  onMessage: (message: ChatMessage) => void;
+  onModeration: (event: ModerationEvent) => void;
+  onStatus: (status: ChatStatus) => void;
 };
 
-export function connectChat(
-  channel: string,
-  { onMessage = () => {}, onModeration = () => {}, onStatus = () => {} }: ChatHandlers = {},
-) {
+export function connectChat(channel: string, { onMessage, onModeration, onStatus }: ChatHandlers) {
   channel = String(channel ?? "")
     .replace(/^#/, "")
     .toLowerCase();
@@ -75,13 +70,13 @@ export function connectChat(
   let joined = false;
   const seen = new Set<string>();
 
-  function status(state: string, message: string, retryInMs?: number) {
-    onStatus({ state, channel, message, ...(retryInMs ? { retryInMs } : {}) });
+  function status(state: string, message: string) {
+    onStatus({ state, message });
   }
   function scheduleReconnect() {
     if (stopped || retryTimer) return;
     const retryInMs = Math.min(30000, 1000 * 2 ** Math.min(attempts++, 5)) + Math.floor(Math.random() * 500);
-    status("reconnecting", "Twitch disconnected; retrying automatically", retryInMs);
+    status("reconnecting", "Twitch disconnected; retrying automatically");
     retryTimer = setTimeout(() => {
       retryTimer = undefined;
       open();
@@ -108,7 +103,6 @@ export function connectChat(
       displayName: tags["display-name"] || username,
       color: /^#[0-9a-f]{6}$/i.test(tags.color ?? "") ? tags.color : null,
       text: trailing.slice(0, 1000),
-      timestamp: Number(tags["tmi-sent-ts"]) || Date.now(),
     });
   }
   // the IRC commands this transport acts on; any other command is ignored
@@ -125,12 +119,10 @@ export function connectChat(
     },
     CLEARCHAT: ({ params, tags, trailing }) => {
       if (params[0] !== room) return;
-      const duration = Number(tags["ban-duration"]);
       onModeration({
         type: !trailing ? "clear" : tags["ban-duration"] ? "timeout" : "ban",
         userId: tags["target-user-id"] || undefined,
         username: trailing || undefined,
-        duration: Number.isFinite(duration) ? duration : undefined,
       });
     },
     CLEARMSG: ({ params, tags }) => {

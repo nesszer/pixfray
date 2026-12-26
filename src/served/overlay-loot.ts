@@ -225,11 +225,11 @@ export function drawLootFront(clock: number) {
 }
 
 /** For tests (__arenaDebug): whether a chest is shown, open or leaving, where, and the grabs it has seen. */
-export function lootDebug(clock = Date.now()) {
+export function lootDebug() {
   if (!drop) return { shown: false, open: false, x: 0, grabs: 0, flying: 0 };
   return {
     shown: true,
-    open: clock < (drop.closedAt || drop.closesAt),
+    open: Date.now() < (drop.closedAt || drop.closesAt),
     x: Math.round(drop.x * width),
     grabs: drop.seen.size,
     flying: flights.length,

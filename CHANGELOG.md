@@ -15,6 +15,15 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.35.3 - 2026-12-26
+
+Removes options and fields in the overlay code that nothing uses, and adds the first tests of the overlay's own Twitch chat reader. Viewers and streamers see no change.
+
+- `src/served/chat.ts`: messages no longer carry `timestamp`, moderation events `duration`, or status events `channel` and `retryInMs`; no code read them. The three handlers are required, as its one caller passes them.
+- `src/served/atlas.ts`: `planAtlas` loses its unused column option, and `uploadBody` requires the atlas its caller always sends.
+- `src/served/overlay-loot.ts`: `lootDebug` loses its unused clock argument.
+- `tests/served-chat.test.ts` (new): messages, moderation events, status events, reconnecting and PING.
+
 ## 0.35.2 - 2026-12-26
 
 The home page arena draws its six fighters from their ready idle pictures (`public/assets/idle/<id>.png`, about 30 KB for all six) instead of six full sprite sheets (628 KB) and `characters.json`. On slow 4G the first 3D frame comes about twice as soon. The scene, the controls and the sound are the same. If `characters.json` fails to load, the arena still has its fighters.
