@@ -54,6 +54,8 @@
     "tests/staging-overlay.ts",
     "tests/shaders.ts",
     "tests/shaders-page.ts",
+    "tests/browser-match.ts",
+    "tests/browser-match-page.ts",
     "tests/encode-failures.ts"
   ]
 }

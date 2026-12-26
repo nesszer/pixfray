@@ -39,7 +39,7 @@ export type Fighter3D = {
   set: (look: Look | null | undefined) => void;
   setRival: (look: Look | null) => void; // the opponent, mirrored; built now, it gathers in when a duel starts
   duel: (seconds: number | null) => void; // seconds into the duel, or null to stand alone
-  memory: () => { geometries: number; textures: number; leaving: number; rivalsLeaving: number }; // renderer counts and exits still running, for the disposal test
+  memory: () => { geometries: number; textures: number; leaving: number; rivalsLeaving: number; slow: boolean }; // renderer counts and exits still running, for the disposal test
   screen: () => { kai: ScreenBox | null; rival: ScreenBox | null }; // where each fighter's box lands on the canvas, for the overlap test
 };
 
@@ -403,6 +403,7 @@ export function createFighter3D(canvas: HTMLCanvasElement, { zoom = 1 }: { zoom?
   const memory = () => ({
     geometries: renderer.info.memory.geometries,
     textures: renderer.info.memory.textures,
+    slow,
     leaving: leaving.length,
     rivalsLeaving: leaving.filter((l) => l.rival).length,
   });

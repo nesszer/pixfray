@@ -1,8 +1,9 @@
 // The cloud-box run of the test suite: the jobs, the remote command for each, the verdict and the summary. Pure: no
 // process or file access here (scripts/test-box.ts does that).
+import { browserEnv, setupLine, type BoxBrowser } from "./box-browser.ts";
 import { BOX_PRELUDE, STARTED } from "./check-box.ts";
 
-export type Job = { name: string; command: string };
+export type Job = { name: string; command: string; browser: boolean };
 export type Verdict = "PASS" | "FAIL" | "NO BOX";
 export type Row = { name: string; status: Verdict; seconds: number };
 
@@ -12,14 +13,18 @@ export type Row = { name: string; status: Verdict; seconds: number };
 const TEST_JOBS = [
   "e2e-local",
   "dev-ui arena-browser",
-  "encode-failures",
+  "encode-failures browser-match",
   "smoke",
   "build-versions upload-workerd overlay-gpu-restart shaders",
 ];
 // Six jobs: the test jobs, then the checks.
 export const JOBS: Job[] = [
-  ...TEST_JOBS.map((names) => ({ name: names.split(" ").join(", "), command: `node scripts/test-all.ts ${names}` })),
-  { name: "check", command: "bun run check" },
+  ...TEST_JOBS.map((names) => ({
+    name: names.split(" ").join(", "),
+    command: `node scripts/test-all.ts ${names}`,
+    browser: true,
+  })),
+  { name: "check", command: "bun run check", browser: false },
 ];
 
 // Writes a throwaway .dev.vars on the box. Two different random secrets, prints nothing.
@@ -32,13 +37,14 @@ export const DEV_VARS_LINE = "node -e '" + SCRIPT + "'";
 // The whole remote command for one job: setup, the .dev.vars line, the start marker, then the job under a time limit.
 // The rm: a box can keep an old build, or start from a saved copy that has one, and that would hide a test that needs
 // a build it did not make.
-export function jobRemote(job: Job): string {
+export function jobRemote(job: Job, browser: BoxBrowser): string {
   return [
     ...BOX_PRELUDE,
     DEV_VARS_LINE,
+    ...(job.browser ? [setupLine(browser)] : []),
     "rm -rf .cloudflare/output",
     "echo " + STARTED,
-    "timeout 480 " + job.command,
+    "timeout 480 " + (job.browser ? "env " + browserEnv(browser) + " " : "") + job.command,
   ].join("\n");
 }
 

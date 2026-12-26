@@ -2,7 +2,8 @@
 // it never takes focus from the window the owner is using: Chrome starts without a window, each page opens as a
 // background window (on the second monitor when shown; BROWSER_POS="x,y" moves it) through CDP, and Playwright drives
 // it over connectOverCDP. --hide-scrollbars keeps widths like a phone's overlay scrollbars. Chrome is ended when the
-// test process ends, however it ends, by a small watcher process.
+// test process ends, however it ends, by a small watcher process. On a cloud box CHROME_PATH is scripts/box-chrome.sh,
+// which starts Blood Browser (or Chromium with TEST_BROWSER=chromium).
 import { chromium } from "@playwright/test";
 import type { Browser, BrowserContext, BrowserContextOptions, CDPSession, Page } from "@playwright/test";
 import { spawn } from "node:child_process";
@@ -20,7 +21,7 @@ const CHROME =
       ? "/usr/bin/chromium"
       : "C:/Program Files/Google/Chrome/Application/chrome.exe");
 // The GPU backend: Direct3D 11 on Windows, Metal on macOS (both give hardware WebGL2, even headless); a Linux box has no
-// GPU, so SwiftShader draws WebGL2 on the CPU there.
+// GPU, so a software driver draws WebGL2 on the CPU there (on our boxes Mesa's, which scripts/box-chrome.sh picks).
 const ANGLE = process.platform === "darwin" ? "metal" : process.platform === "linux" ? "swiftshader" : "d3d11";
 // WebGL is drawn on the CPU: tests/light-chrome.ts draws less there.
 export const SOFTWARE_GL = ANGLE === "swiftshader";

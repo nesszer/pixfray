@@ -8,7 +8,7 @@
 //                                   that was started with MINI_LOCAL_TEST=1, and MINI_AUTH_SECRET to its AUTH_SECRET)
 //          node scripts/test-all.ts <name>...  runs only the named tests, in the order given. The two builds run first only when a named test reads their output (no noBuild).
 //                                   Names: build-versions, upload-workerd, ui, e2e-local, smoke, dev-ui, arena-browser,
-//                                   encode-failures, overlay-gpu-restart, shaders. `bun run test:all:box` runs the suite on cloud boxes.
+//                                   encode-failures, browser-match (box only), overlay-gpu-restart, shaders. `bun run test:all:box` runs the suite on cloud boxes.
 // Nothing here deploys or talks to Twitch or a deployed site. The local `cf dev` runs with MINI_LOCAL_TEST=1, so
 // Connect chat records a local subscription, and e2e-local.ts signs EventSub webhooks with the AUTH_SECRET from
 // .dev.vars. That value is passed to the e2e process environment only and is never printed.
@@ -160,6 +160,13 @@ const TESTS: Record<string, TestSpec> = {
     label: "encode failures",
     cmd: "node tests/encode-failures.ts",
     server: true,
+    quiet: true,
+    noBuild: true,
+  },
+  "browser-match": {
+    label: "Blood against Chromium",
+    cmd: "node tests/browser-match.ts",
+    server: false,
     quiet: true,
     noBuild: true,
   },

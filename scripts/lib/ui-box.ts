@@ -1,6 +1,7 @@
 // The pure parts of the box run of tests/ui.ts: where each withPage call is, which tests a run picks, the shards, the
 // report a run prints, the coverage check and the summary. No process or file access here (scripts/ui-box.ts and
 // tests/ui.ts do that).
+import { browserEnv, setupLine, type BoxBrowser } from "./box-browser.ts";
 import { BOX_PRELUDE, STARTED } from "./check-box.ts";
 import { DEV_VARS_LINE, type Row } from "./test-box.ts";
 
@@ -130,16 +131,15 @@ const FONT_XML =
 export const FONTS_LINE =
   "mkdir -p \"$HOME/.config/fontconfig\" && printf '%s' '" + FONT_XML + '\' > "$HOME/.config/fontconfig/fonts.conf"';
 
-// The remote command of one box run of tests/ui.ts. UI_JOBS=1: two pages at once starve each other on a box (no GPU,
-// so one frame can take 2 s). Measured: with 2 the purchase test's second click came 6.5 s after the first, the button
-// had reset after 6 s, and nothing was bought; with 1 the second click took 1.5-2.3 s and the test passed.
-export function uiRemote(choice: string): string {
+// The remote command of one box run of tests/ui.ts.
+export function uiRemote(choice: string, browser: BoxBrowser): string {
   return [
     ...BOX_PRELUDE,
     DEV_VARS_LINE,
     FONTS_LINE,
+    setupLine(browser),
     "echo " + STARTED,
-    `timeout 480 env ${choice} UI_JOBS=1 node scripts/test-all.ts ui`,
+    `timeout 480 env ${browserEnv(browser)} ${choice} node scripts/test-all.ts ui`,
   ].join("\n");
 }
 

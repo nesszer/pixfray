@@ -152,7 +152,7 @@ test("all shards pass: exit 0, one success line with the real count, each shard 
     "each shard 1..n must be asked exactly once",
   );
   for (const c of cs) {
-    assert.ok(c.cmd.includes("UI_JOBS=1"), "command lacks UI_JOBS=1");
+    assert.ok(c.cmd.includes("TEST_BROWSER=blood"), "command lacks TEST_BROWSER=blood");
     assert.ok(c.cmd.length < 4000, "command is " + c.cmd.length + " characters");
   }
   assert.ok(maxOverlap(cs) <= 8, "more than 8 boxes open at once: " + maxOverlap(cs));
