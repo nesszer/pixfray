@@ -2,7 +2,8 @@
 // numbers it runs only the tests at those lines, on one box.
 // Usage: bun run test:ui:box          every test
 //        bun run test:ui:box <line>   the test whose withPage call is on that line of tests/ui.ts, or holds it
-//        TEST_BROWSER=chromium in front of either uses Chromium instead of Blood Browser
+//        They run in Blood Browser, and a box that does not pass runs again in Chromium. TEST_BROWSER=chromium or
+//        TEST_BROWSER=blood in front of either uses only that browser
 // A box that cannot start its shard (no `box` command, or it never printed the start line) is NO BOX and fails the run.
 // Nothing runs on this machine.
 import { spawn, type ChildProcess } from "node:child_process";
@@ -19,10 +20,10 @@ import {
   uiSummary,
   wrongSeconds,
 } from "./lib/ui-box.ts";
-import { readBrowser } from "./lib/box-browser.ts";
+import { fallbackNote, fallsBack, readBrowser, type BoxBrowser } from "./lib/box-browser.ts";
 import { jobVerdict, type Row, type Verdict } from "./lib/test-box.ts";
 
-type Result = Row & { output: string };
+type Result = Row & { output: string; code: number | null; browser: BoxBrowser };
 const children = new Set<ChildProcess>();
 const began = Date.now();
 const browser = readBrowser(process.env.TEST_BROWSER);
@@ -35,7 +36,16 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
   });
 }
 
-function runBox(name: string, choice: string): Promise<Result> {
+const ranAgain: string[] = [];
+async function runBox(name: string, choice: string): Promise<Result> {
+  const first = await startBox(name, choice, browser);
+  if (!fallsBack(process.env.TEST_BROWSER, first.status === "PASS", first.code)) return first;
+  ranAgain.push(name);
+  printFailures([first]);
+  return startBox(name + " Chromium", choice, "chromium");
+}
+
+function startBox(name: string, choice: string, browser: BoxBrowser): Promise<Result> {
   const started = Date.now();
   return new Promise((resolve) => {
     let output = "";
@@ -46,7 +56,7 @@ function runBox(name: string, choice: string): Promise<Result> {
       const seconds = Math.round((Date.now() - started) / 1000);
       const status: Verdict = jobVerdict(output, code);
       console.log(status.padEnd(7) + " " + name + " " + seconds + " s");
-      resolve({ name, status, seconds, output });
+      resolve({ name, status, seconds, output, code, browser });
     };
     let child: ChildProcess;
     try {
@@ -105,7 +115,8 @@ async function runAll() {
   const { text, code } = uiSummary(results, coverage(results.map((r) => readReport(r.output))));
   console.log(text);
   // the numbers are for Blood Browser
-  if (browser === "blood") for (const line of wrongSeconds(results.map((r) => r.output).join("\n"))) console.log(line);
+  const blood = results.filter((r) => r.browser === "blood");
+  for (const line of wrongSeconds(blood.map((r) => r.output).join("\n"))) console.log(line);
   printReruns(results.filter((r) => r.status !== "PASS"));
   return code;
 }
@@ -118,5 +129,6 @@ try {
   process.exit(2);
 }
 const code = await (starts.length > 0 ? runLines(starts) : runAll());
+if (ranAgain.length > 0) console.log(fallbackNote(ranAgain));
 console.log("total " + Math.round((Date.now() - began) / 1000) + " s");
 process.exitCode = code;

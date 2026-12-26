@@ -24,7 +24,8 @@ const SUCCESS = /^ui: \d+ of \d+ tests ran$/m;
 // The fake box. It reads TB_DIR/rules.json: shards maps a shard number to a mode, lines sets the mode for UI_LINES runs.
 // It answers with 20 invented tests whose source lines are 211, 248, ... (211 + 37 * index). Shard i runs the indexes
 // with index % n === i - 1. Modes: ok, omit (drops its first index), dup (also reports index 0), noreport, badall
-// (a different all list), nostart (no start line, exit 125), flood (200 numbered lines, a rerun hint, exit 1), empty.
+// (a different all list), nostart (no start line, exit 125), nosetup (no start line, exit 1), flood (200 numbered lines, a
+// rerun hint, exit 1), empty. rules.chromium sets the mode of every shard that runs in Chromium.
 const BOX_SOURCE = String.raw`#!/usr/bin/env node
 const fs = require("fs");
 const path = require("path");
@@ -44,18 +45,19 @@ if (lines) {
   const i = Number(shard[1]);
   const n = Number(shard[2]);
   mode = (rules.shards || {})[String(i)] || "ok";
+  if (cmd.includes("TEST_BROWSER=chromium")) mode = rules.chromium || mode;
   let ran = ALL.map((_, k) => k).filter((k) => k % n === i - 1);
   if (mode === "omit") ran = ran.slice(1);
   if (mode === "dup") ran = ran.concat([0]);
   const all = mode === "badall" ? ALL.map((x) => x + 1) : ALL;
   report = { all, ran };
 }
-const code = mode === "nostart" ? 125 : mode === "flood" ? 1 : 0;
-if (mode !== "nostart") console.log("check:box: started");
+const code = mode === "nostart" ? 125 : mode === "flood" || mode === "nosetup" ? 1 : 0;
+if (mode !== "nostart" && mode !== "nosetup") console.log("check:box: started");
 if (mode === "flood") {
   for (let i = 1; i <= 200; i++) console.log("line-" + String(i).padStart(3, "0"));
   console.log("Rerun only this test: bun run test:ui:box 1173");
-} else if (report && mode !== "noreport" && mode !== "nostart") {
+} else if (report && mode !== "noreport" && code === 0) {
   console.log("ui-report " + JSON.stringify(report));
 }
 setTimeout(() => {
@@ -64,8 +66,8 @@ setTimeout(() => {
 }, 300);
 `;
 
-type Mode = "ok" | "omit" | "dup" | "noreport" | "badall" | "nostart" | "flood";
-type Rules = { shards?: Record<string, Mode>; lines?: "ok" | "empty" };
+type Mode = "ok" | "omit" | "dup" | "noreport" | "badall" | "nostart" | "nosetup" | "flood";
+type Rules = { chromium?: Mode; shards?: Record<string, Mode>; lines?: "ok" | "empty" };
 
 // Makes a temp dir with bin/box (unless withBox is false) and a node link. PATH for a run is only this bin plus the system dirs.
 function fakeTools(t: TestContext, rules: Rules, { withBox = true } = {}) {
@@ -96,11 +98,11 @@ function launcherFile(): string {
   return join(REPO, file);
 }
 
-function runLauncher(tools: Tools, args: string[] = []) {
+function runLauncher(tools: Tools, args: string[] = [], env: Record<string, string> = {}) {
   return spawnSync(process.execPath, [launcherFile(), ...args], {
     cwd: REPO,
     encoding: "utf8",
-    env: { PATH: tools.bin + ":" + SYSTEM_PATH, TB_DIR: tools.dir, HOME: tools.dir },
+    env: { PATH: tools.bin + ":" + SYSTEM_PATH, TB_DIR: tools.dir, HOME: tools.dir, ...env },
     timeout: 150_000,
   });
 }
@@ -215,6 +217,32 @@ test("a failing shard prints its last lines and the rerun command for that test"
   assert.ok(out.includes("line-200"), "the last numbered line is missing");
   assert.ok(!out.includes("line-001"), "the first numbered line should be cut off");
   assert.ok(out.includes("bun run test:ui:box 1173"), out);
+});
+
+const inChromium = (tools: Tools) => calls(tools.log).filter((c) => c.cmd.includes("TEST_BROWSER=chromium"));
+
+test("a shard that fails or cannot be set up in Blood Browser runs again in Chromium, and the run says so", (t) => {
+  for (const mode of ["flood", "nosetup"] as const) {
+    const tools = fakeTools(t, { shards: { "2": mode }, chromium: "ok" });
+    const r = runLauncher(tools);
+    const out = r.stdout + r.stderr;
+    assert.equal(r.status, 0, out);
+    assert.match(out, /^ui: 20 of 20 tests ran$/m, out);
+    assert.match(out, /^did not pass in Blood Browser, so Chromium decided: shard 2\/7$/m, out);
+    if (mode === "flood") assert.ok(out.includes("line-200"), "Blood's last lines are missing");
+    const again = inChromium(tools);
+    assert.equal(again.length, 1, "only the failed shard runs again");
+    assert.ok(again[0]?.cmd.includes("UI_SHARD=2/7"));
+  }
+});
+
+test("no second run in Chromium when TEST_BROWSER names a browser or there was no box", (t) => {
+  const named = fakeTools(t, { shards: { "2": "flood" }, chromium: "ok" });
+  assert.notEqual(runLauncher(named, [], { TEST_BROWSER: "blood" }).status, 0);
+  assert.equal(inChromium(named).length, 0);
+  const noBox = fakeTools(t, { shards: { "2": "nostart" }, chromium: "ok" });
+  assert.notEqual(runLauncher(noBox).status, 0);
+  assert.equal(inChromium(noBox).length, 0);
 });
 
 test("a test line reruns only that test: one box call with UI_LINES, for the line and the line after it", (t) => {

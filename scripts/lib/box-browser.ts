@@ -1,5 +1,7 @@
 // Which browser the tests on a cloud box use: Blood Browser, or Chromium with TEST_BROWSER=chromium. scripts/box-browser.sh
 // sets it up on the box and scripts/box-chrome.sh starts it.
+// With no TEST_BROWSER, a box that does not pass in Blood Browser runs again in Chromium, which visitors and OBS use, and
+// that result counts. A named browser is the only one that runs.
 export type BoxBrowser = "blood" | "chromium";
 
 export function readBrowser(value: string | undefined): BoxBrowser {
@@ -13,3 +15,12 @@ export const setupLine = (browser: BoxBrowser) => "bash scripts/box-browser.sh "
 
 // What `env` gets in front of the test command.
 export const browserEnv = (browser: BoxBrowser) => `TEST_BROWSER=${browser} CHROME_PATH="$PWD/scripts/box-chrome.sh"`;
+
+// True when a box that did not pass runs again in Chromium. Not when there was no box (null, 125, 4): that is no fault
+// of the browser.
+export const fallsBack = (chosen: string | undefined, passed: boolean, code: number | null) =>
+  !chosen && !passed && code !== null && code !== 125 && code !== 4;
+
+// What a run prints last about the boxes that ran again, so a pass in Chromium never hides a problem in Blood Browser.
+export const fallbackNote = (names: string[]) =>
+  `did not pass in Blood Browser, so Chromium decided: ${names.join("; ")}`;

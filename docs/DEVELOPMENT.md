@@ -170,9 +170,11 @@ demo overlay in headless Chrome. `bun run test:prod` is the read-only production
 deploy (docs/LIVE_FIX.md). None of them is in `test:all`, since they use the network (docs/DEVTOOLS.md).
 
 On a cloud box, `test:all:box` and `test:ui:box` run in [Blood Browser](https://github.com/context-dot-dev/blood-browser),
-a small browser that isn't built on Chrome, with fixes PixFray needs. Put `TEST_BROWSER=chromium` in front of either to run
-Chromium instead: do that when a test fails, to tell a page bug from a browser bug, and before a release, because
-visitors and OBS use Chromium. `scripts/box-browser.sh` downloads the browser and its libraries, each checked against a
+a small browser that isn't built on Chrome, with fixes PixFray needs. A box that cannot set it up, or whose tests do not pass in it, runs again in Chromium, and that
+result counts, because visitors and OBS use Chromium. The run then prints `did not pass in Blood Browser, so Chromium
+decided` with the names: look into it, since it is a browser bug or a test that fails at random. `browser-match` never runs
+again, and neither does a run that got no box. Put `TEST_BROWSER=chromium` in front of either command to run only
+Chromium (do that before a release), or `TEST_BROWSER=blood` to run only Blood. `scripts/box-browser.sh` downloads the browser and its libraries, each checked against a
 fixed sum, and `scripts/box-chrome.sh` starts it. Both browsers draw 3D with Mesa's software driver there. The build is the
 pre-release `test-browser-2` of this repo; its archive holds the source changes. For a new build, make
 a new pre-release under the next number (`test-browser-3`) and change the address, folder name and sum in the two scripts;

@@ -1,15 +1,16 @@
 // Runs the test suite on cloud boxes: one box per job (scripts/lib/test-box.ts), at most 8 at once, with one summary.
-// Usage: bun run test:all:box      in Blood Browser; TEST_BROWSER=chromium bun run test:all:box uses Chromium
+// Usage: bun run test:all:box      in Blood Browser, and a job that does not pass runs again in Chromium
+//        TEST_BROWSER=chromium or TEST_BROWSER=blood in front uses only that browser
 // A box that cannot start its job (no `box` command, or it never printed the start line) is NO BOX and fails the run.
 // Nothing runs on this machine. tests/ui.ts is not covered: run `node scripts/test-all.ts ui` here.
 import { spawn, type ChildProcess } from "node:child_process";
-import { readBrowser } from "./lib/box-browser.ts";
+import { fallbackNote, fallsBack, readBrowser, type BoxBrowser } from "./lib/box-browser.ts";
 import { JOBS, jobRemote, jobVerdict, summary, type Job, type Row, type Verdict } from "./lib/test-box.ts";
 
 const LIMIT = 8;
 const browser = readBrowser(process.env.TEST_BROWSER);
 console.log("browser: " + browser);
-type Result = Row & { output: string };
+type Result = Row & { output: string; code: number | null };
 const children = new Set<ChildProcess>();
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
@@ -19,7 +20,21 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
   });
 }
 
-function runJob(job: Job): Promise<Result> {
+const ranAgain: string[] = [];
+async function runJob(job: Job): Promise<Result> {
+  const first = await startJob(job, job.name, browser);
+  if (!job.fallback || !fallsBack(process.env.TEST_BROWSER, first.status === "PASS", first.code)) return first;
+  ranAgain.push(job.name);
+  printFailure(first);
+  return startJob(job, job.name + " Chromium", "chromium");
+}
+
+function printFailure(result: Result) {
+  console.log("=== " + result.name + ": last lines");
+  console.log(result.output.trimEnd().split("\n").slice(-25).join("\n"));
+}
+
+function startJob(job: Job, name: string, browser: BoxBrowser): Promise<Result> {
   const started = Date.now();
   return new Promise((resolve) => {
     let output = "";
@@ -29,8 +44,8 @@ function runJob(job: Job): Promise<Result> {
       settled = true;
       const seconds = Math.round((Date.now() - started) / 1000);
       const status: Verdict = jobVerdict(output, code);
-      console.log(status.padEnd(7) + " " + job.name + " " + seconds + " s");
-      resolve({ name: job.name, status, seconds, output });
+      console.log(status.padEnd(7) + " " + name + " " + seconds + " s");
+      resolve({ name, status, seconds, output, code });
     };
     let child: ChildProcess;
     try {
@@ -63,11 +78,8 @@ async function worker() {
 }
 await Promise.all(Array.from({ length: Math.min(LIMIT, JOBS.length) }, worker));
 
-for (const result of done) {
-  if (result.status === "PASS") continue;
-  console.log("=== " + result.name + ": last lines");
-  console.log(result.output.trimEnd().split("\n").slice(-25).join("\n"));
-}
+for (const result of done) if (result.status !== "PASS") printFailure(result);
 const { text, code } = summary(done);
 console.log(text);
+if (ranAgain.length > 0) console.log(fallbackNote(ranAgain));
 process.exitCode = code;
