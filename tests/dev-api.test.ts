@@ -26,7 +26,7 @@ import {
   call,
 } from "./worker-fakes.ts";
 import { REDEMPTION_TYPE } from "../server/points.ts";
-import { eventsubPath } from "../server/eventsub.ts";
+import { checkChatSubscription, eventsubPath } from "../server/eventsub.ts";
 import { authStub, digest } from "../server/auth.ts";
 import { BACKUP_RETRY, BackupWorkflow, startBackupFlow } from "../server/backup-workflow.ts";
 import type { BackupParams } from "../server/backup-workflow.ts";
@@ -822,6 +822,50 @@ test("diagnostics reads a failed or cut-off subscription list as unknown, never 
   assert.deepEqual(r.body.eventsub.chat, { total: "unknown", items: [] });
   assert.deepEqual(r.body.eventsub.rewards, { total: "unknown", items: [] });
 });
+
+test("diagnostics reads a 200 answer without a subscription list as unknown, never 0", async (t) => {
+  for (const answer of [{}, { data: null }, { data: {} }, null]) {
+    await t.test(JSON.stringify(answer), async (t) => {
+      const f = environment();
+      stubFetch(t, [
+        ["POST", /id\.twitch\.tv\/oauth2\/token/, 200, { access_token: "app-token", expires_in: 3600 }],
+        ["GET", /helix\/eventsub\/subscriptions/, 200, answer],
+      ]);
+      const r = await get(f, "diagnostics", await f.owner());
+      assert.equal(r.status, 200);
+      assert.deepEqual(r.body.eventsub.chat, { total: "unknown", items: [] });
+      assert.deepEqual(r.body.eventsub.rewards, { total: "unknown", items: [] });
+      // The hourly check must not read that answer as "the subscription is gone": it would disconnect chat.
+      assert.equal(await checkChatSubscription(f.env, "sub-1"), null);
+    });
+  }
+});
+
+test(
+  "diagnostics still answers, with unknown, when Twitch's subscription list never does",
+  { timeout: 20_000 },
+  async (t) => {
+    const f = environment(),
+      owner = await f.owner();
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    let answer: ReturnType<typeof get> | undefined;
+    // chat and rewards both wait on Twitch before the clock moves
+    await new Promise<void>((bothAsked) => {
+      let asked = 0;
+      t.mock.method(globalThis, "fetch", async (url: string) => {
+        if (String(url).includes("id.twitch.tv")) return Response.json({ access_token: "app-token", expires_in: 3600 });
+        if (++asked === 2) bothAsked();
+        return new Promise<Response>(() => {});
+      });
+      answer = get(f, "diagnostics", owner);
+    });
+    t.mock.timers.tick(5000);
+    const r = must(await answer);
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body.eventsub.chat, { total: "unknown", items: [] });
+    assert.deepEqual(r.body.eventsub.rewards, { total: "unknown", items: [] });
+  },
+);
 
 test("owner can connect and disconnect Twitch chat from the dev settings; diagnostics report it", async (t) => {
   const f = environment(),

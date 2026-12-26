@@ -6,4 +6,7 @@ old address keeps working; it moves when its channel reconnects chat or its rewa
 
 - `server/eventsub.ts`: `connectChat` creates on the private address and keeps an enabled subscription on either address, one at a time.
 - `server/points.ts`: `createReward` subscribes on the private address.
+- `server/eventsub.ts`: a Twitch answer without a subscription list, or none within 5 seconds, reads "unknown" in diagnostics
+  instead of 0 or a page that never loads, and the hourly check no longer takes such an answer for a lost chat connection.
+- `scripts/logs.ts`: prints the private webhook address masked.
 - `docs/CONTRACTS.md`, `docs/TWITCH_SETUP.md`: the two addresses and which one new subscriptions use.

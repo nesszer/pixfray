@@ -393,7 +393,7 @@ private address is shown only to the owner, in `/api/dev/diagnostics` as `events
 (`connectChat` and the reward subscription in `createReward`) use the private address; an enabled one still on the old
 address is kept as it is until its channel reconnects chat or its reward is set up again. `eventsub.chat` and `eventsub.rewards` count the live (`enabled` or
 `webhook_callback_verification_pending`) subscriptions on the old address for each origin the owner's list knows
-(`PUBLIC_ORIGIN`, this request's origin and `CHANNEL_ORIGINS`). `total` is `"unknown"`, never 0, when Twitch's list fails or runs past its page cap.
+(`PUBLIC_ORIGIN`, this request's origin and `CHANNEL_ORIGINS`). `total` is `"unknown"`, never 0, when Twitch's list fails, holds no list, takes over 5 seconds or runs past its page cap.
 - Bot replies (`sendChatMessage` in `server/eventsub.ts`, `POST /helix/chat/messages` on the app token) retry a 429 twice, after 1.1 and 2.2 seconds (longer when a reset within 2 seconds needs it). When Twitch also says `Ratelimit-Remaining: 0` and `Ratelimit-Reset` is more than 2 seconds away, the app's budget is spent, so the line is dropped at once. A dropped line fails with `Twitch send chat message failed (429)` (502). A 401 keeps its single token refresh.
 - Twitch requires nesszerra to have granted `user:read:chat` and `user:bot` (plus `channel:bot`)
   to this app. `/auth/login?connect=1` asks for `moderation:read user:read:chat user:bot

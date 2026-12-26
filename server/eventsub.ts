@@ -455,7 +455,10 @@ export async function appHelix(env: Env, method: string, path: string, body?: un
   if (r.status === 401) r = await call(await appToken(env, true));
   return r;
 }
-/** Every subscription of one type. complete is false when the 10-page cap or a repeated cursor stopped the read before the last page. */
+/**
+ * Every subscription of one type. complete is false when the 10-page cap, a repeated cursor or an answer without a list
+ * stopped the read before the last page.
+ */
 export async function listSubscriptions(
   env: Env,
   type: string,
@@ -468,7 +471,8 @@ export async function listSubscriptions(
     const r = await appHelix(env, "GET", "/eventsub/subscriptions?type=" + encodeURIComponent(type) + next);
     if (!r.ok) throw fail("Twitch subscription list failed (" + r.status + ")", 502);
     const d = await r.json<{ data?: ChatSubscription[]; pagination?: { cursor?: string } }>();
-    subs.push(...(d.data || []));
+    if (!Array.isArray(d.data)) return { subs, complete: false };
+    subs.push(...d.data);
     after = d.pagination?.cursor || "";
     if (!after) return { subs, complete: true };
     if (cursors.has(after)) return { subs, complete: false };
@@ -482,12 +486,17 @@ export async function listChatSubscriptions(
   const { subs, complete } = await listSubscriptions(env, "channel.chat.message");
   return { subscriptions: subs, complete };
 }
-// Live subscriptions still sending to the old address (/api/eventsub on each origin), per type. A failed or
-// cut-off list is "unknown", never 0.
+// Live subscriptions still sending to the old address (/api/eventsub on each origin), per type. A failed, cut-off or
+// late list is "unknown", never 0.
+const OLD_ADDRESS_WAIT_MS = 5000;
 export type OldAddressCount = { total: number | "unknown"; items: { broadcasterId: string; type: string }[] };
 async function oldAddressCount(env: Env, type: string, origins: string[]): Promise<OldAddressCount> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("Twitch subscription list timed out")), OLD_ADDRESS_WAIT_MS);
+  });
   try {
-    const { subs, complete } = await listSubscriptions(env, type);
+    const { subs, complete } = await Promise.race([listSubscriptions(env, type), late]);
     if (!complete) return { total: "unknown", items: [] };
     const callbacks = origins.map((origin) => origin + EVENTSUB_PATH);
     const items = subs
@@ -501,6 +510,8 @@ async function oldAddressCount(env: Env, type: string, origins: string[]): Promi
     return { total: items.length, items };
   } catch {
     return { total: "unknown", items: [] };
+  } finally {
+    clearTimeout(timer);
   }
 }
 export async function oldAddressSubscriptions(

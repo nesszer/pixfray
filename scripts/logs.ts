@@ -137,15 +137,20 @@ while (got < limit) {
   offset = next;
 }
 
+// Cloudflare keeps each request's full path; the private webhook address (server/eventsub.ts eventsubPath) stays out of
+// terminals and transcripts.
+const printable = (value: string) =>
+  terminalSafe(value.replace(/\/api\/eventsub\/[0-9a-f]{32}/gi, "/api/eventsub/<private>"));
+
 events.sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
 for (const e of events) {
   const { log, message, ...rest } = e.source || {};
   const at = new Date(e.timestamp || 0).toISOString().replace("T", " ").slice(0, 19);
-  const extra = Object.keys(rest).length ? " " + terminalSafe(JSON.stringify(rest)) : "";
+  const extra = Object.keys(rest).length ? " " + printable(JSON.stringify(rest)) : "";
   // an exception or a plain console.error line has no tracker `log` field; name its level and Cloudflare's message
   const kind = log ?? (e.$workers?.outcome === "exception" ? "exception" : e.$metadata?.level);
   console.log(
-    `${at} ${terminalSafe(String(kind)).padEnd(7)} ${terminalSafe(String(message ?? e.$metadata?.message ?? ""))}${extra}`,
+    `${at} ${printable(String(kind)).padEnd(7)} ${printable(String(message ?? e.$metadata?.message ?? ""))}${extra}`,
   );
 }
 const channel = flags.channel ? ", channel " + flags.channel : "";
