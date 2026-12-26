@@ -26,6 +26,8 @@ let pumping = false;
 
 function setup() {
   if (renderer || broken) return Boolean(renderer);
+  // reduced motion: no WebGL context; tiles keep their flat sprites
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return false;
   try {
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = SIZE * GRID;

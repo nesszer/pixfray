@@ -1,7 +1,7 @@
 // Builds sprites and walk sheets off the page's main thread for src/sprite-maker.ts: finding the subject takes up to
 // a second, which froze the fighter page.
-import { spritify } from "./spritify.ts";
-import type { Img } from "./spritify.ts";
+import { drawArt, spritifyArt } from "./spritify.ts";
+import type { Img, SpriteArt } from "./spritify.ts";
 import { buildWalk, grayCut } from "./walk.ts";
 import type { RigPose } from "./rig.ts";
 
@@ -16,9 +16,11 @@ export type SpriteReply = SpriteDone | WalkDone;
 
 // as: this file runs as a dedicated worker, whose postMessage takes no target origin (tsconfig.web.json has DOM types)
 const scope = self as unknown as Worker;
+// the last sprite's art: its walk is asked for next, under the same id, and is made from the same art
+let last: { id: number; art: SpriteArt | null } | undefined;
 scope.onmessage = ({ data }: MessageEvent<SpriteJob>) => {
   if (data.kind === "walk") {
-    const walk = buildWalk(data.img, data.tap, data.raw, data.cut);
+    const walk = buildWalk(data.img, data.tap, data.raw, data.cut, last?.id === data.id ? last.art : undefined);
     scope.postMessage({
       kind: "walk",
       id: data.id,
@@ -27,10 +29,12 @@ scope.onmessage = ({ data }: MessageEvent<SpriteJob>) => {
     return;
   }
   const cut = data.wantCut && data.tap ? grayCut(data.img, data.tap) : undefined;
+  const art = spritifyArt(data.img, { removeBg: data.removeBg, ...(data.tap && { tap: data.tap }) });
+  last = { id: data.id, art };
   scope.postMessage({
     kind: "sprite",
     id: data.id,
-    sprite: spritify(data.img, { removeBg: data.removeBg, ...(data.tap && { tap: data.tap }) }),
+    sprite: art && drawArt(art),
     ...(cut && { cut }),
   } satisfies SpriteDone);
 };

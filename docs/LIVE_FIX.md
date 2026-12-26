@@ -216,7 +216,7 @@ runs on that hotfix branch (or as its own release PR) before its production depl
    duels once a deploy changes that code, so OBS needs no manual refresh.
 4. **Promote.** Enter the pull request number (use **Open pull request** first) and press
    **Promote to production**. The Worker squash-merges the PR, but only if its base is `main` and
-   its head is a `live-fix/` or `hotfix/` branch. Then it starts the workflow with
+   its head is a `live-fix/` or `hotfix/` branch in this repository. The check compares numeric repository ids (`head.repo.id` and `base.repo.id` must both be present and equal), not names, so a renamed or transferred repository still passes while `GITHUB_REPO` holds its old name. A pull request whose head is in another repository, or whose head or base repository is missing, is refused with 400 `invalid_pull_request`, even when it is already merged. Then it starts the workflow with
    `target=production` on the merge commit. A traffic value below 100% does a gradual rollout:
    the new version gets that share and the version currently serving gets the rest.
 5. **Roll back.** Choose the site and either "Previous deployment" or a specific version. The
@@ -379,7 +379,7 @@ rules apply to them. `check` has no environment, so its checks run before anyone
 
 - The owner session effectively has push access to the repo. Anyone holding that session can
   change code on a branch and, with a promote, in production. So saving code, deploying to test, promote, hotfix and
-  rollback also need a Twitch sign-in from the last 10 minutes: an older session gets 403 `fresh_login_required`.
+  rollback, and a restore's POST, also need a Twitch sign-in from the last 10 minutes: an older session gets 403 `fresh_login_required`.
   **Sign in again** at the top of the owner page signs in through Twitch once more (`/auth/login?fresh=1`). Sign out
   on shared machines; **Sign out everywhere** ends the account's sessions on every device.
 - The editor refuses `.dev.vars*`, `.env*`, `.secrets*`, `*.dpapi`, `.github/`, `.git`, `node_modules`, `dist`, `.wrangler` and `.cloudflare`, and files over 512 KB.

@@ -672,10 +672,29 @@ test("GitHub answer parsers: tree, contents, refs, saves, pull requests, runs, m
   ]);
   refuses(p.parseGhRuns, GH, [{ workflow_runs: "x" }, { workflow_runs: [5] }]);
 
-  const pull = { number: 7, state: "open", merged: false, base: { ref: "main" }, head: { ref: "live-fix/a", sha } };
-  keeps(p.parseGhPull, [pull]);
+  const pull = {
+    number: 7,
+    state: "open",
+    merged: false,
+    base: { ref: "main", repo: { id: 100 } },
+    head: { ref: "live-fix/a", sha, repo: { id: 100 } },
+  };
+  // a deleted fork's head repo is null, and a pull without one is still a pull: promote refuses both by id
+  keeps(p.parseGhPull, [
+    pull,
+    { ...pull, head: { ref: "live-fix/a", sha } },
+    { ...pull, head: { ref: "live-fix/a", sha, repo: null } },
+    { ...pull, base: { ref: "main" } },
+    { ...pull, base: { ref: "main", repo: null } },
+  ]);
   refuses(p.parseGhPull, GH, [
     { ...pull, head: { ref: 5, sha } },
+    { ...pull, head: { ref: "live-fix/a", sha, repo: {} } },
+    { ...pull, head: { ref: "live-fix/a", sha, repo: { id: "100" } } },
+    { ...pull, head: { ref: "live-fix/a", sha, repo: { full_name: 5 } } },
+    { ...pull, head: { ref: "live-fix/a", sha, repo: "Finesssee/pixfray" } },
+    { ...pull, base: { ref: "main", repo: {} } },
+    { ...pull, base: { ref: "main", repo: { id: "100" } } },
     { ...pull, base: "main" },
     { number: 7, state: "open" },
     [],
@@ -1110,8 +1129,8 @@ test("GitHub: an ok answer of the wrong shape gets the route's GitHub error", as
     number: 7,
     state: "open",
     merged: false,
-    base: { ref: "main" },
-    head: { ref: "live-fix/a", sha: "b".repeat(40) },
+    base: { ref: "main", repo: { id: 100 } },
+    head: { ref: "live-fix/a", sha: "b".repeat(40), repo: { id: 100 } },
   };
   const calls = upstream(t, [
     ["GET", /\/pulls\/7$/, 200, pull],

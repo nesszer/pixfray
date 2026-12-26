@@ -25,6 +25,7 @@ test("pages and browser scripts carry no hard-coded owner, channel or domain", a
     ...dir("src/admin"),
     "src/dashboard.ts",
     ...dir("src/dashboard"),
+    "src/chat-panel.ts",
     "src/setup.ts",
     "src/start.ts",
     "src/intro/main.ts",

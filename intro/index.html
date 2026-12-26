@@ -38,8 +38,8 @@
       <img class="still" id="still" alt="" src="/assets/home/idle.webp">
       <canvas class="stage" id="stage" aria-hidden="true"></canvas>
       <p class="loader" id="loader" role="status" aria-live="polite">Building the arena <span id="loader-pct">0%</span></p>
-      <div class="hp" id="hp-kai"><em hidden></em><b>kai</b><span>100 / 100</span><div><i></i></div></div>
-      <div class="hp" id="hp-rin"><em hidden></em><b>rin</b><span>100 / 100</span><div><i></i></div></div>
+      <div class="hp-plate" id="hp-kai"><em hidden></em><b>kai</b><span>100 / 100</span><div><i></i></div></div>
+      <div class="hp-plate" id="hp-rin"><em hidden></em><b>rin</b><span>100 / 100</span><div><i></i></div></div>
       <p class="plate" id="roll" role="status">Waiting for !fight</p>
       <button class="sound" id="sound" type="button" aria-pressed="false">
         <span class="sound-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
@@ -49,15 +49,15 @@
   </div>
   <aside class="chat" aria-labelledby="chat-title">
     <h2 id="chat-title">Try it: example chat</h2>
-    <div id="log" role="log" data-bot="PixFray">
+    <div class="chat-log" id="log" role="log" data-bot="PixFray">
       <p><b class="n-rin">rin:</b> anyone want to fight?</p>
       <p><b class="n-kai">kai:</b> me</p>
     </div>
-    <form id="chat-form">
-      <input id="line" aria-label="Chat message" autocomplete="off" value="!fight @rin">
+    <form class="chat-form" id="chat-form">
+      <input class="chat-line" id="line" aria-label="Chat message" autocomplete="off" value="!fight @rin">
       <button class="btn btn-primary" id="send" type="submit">Send</button>
     </form>
-    <p id="chat-hint" role="status" hidden>Type a message first.</p>
+    <p class="chat-hint" id="chat-hint" role="status" hidden>Type a message first.</p>
   </aside>
 </section>
 <section class="how" aria-labelledby="how-title">
