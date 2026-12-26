@@ -12,10 +12,30 @@ import { POSE_MODEL_URL } from "../src/pose-files.ts";
 import { ACCEPT_MS, DUEL_TIMEOUT_MS } from "../src/admin/chat-lines.ts";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
+import { REPORT, isSelected, missedLines, readSelection } from "../scripts/lib/ui-box.ts";
 const base = process.env.MINI_BASE_URL || "http://127.0.0.1:5173";
 const shots = fileURLToPath(new URL("../screenshots", import.meta.url));
 fs.mkdirSync(shots, { recursive: true });
-const browser = await launchChrome();
+// The tests this run picks: by source line (arguments or UI_LINES), by shard (UI_SHARD=i/n), or all of them. A bad
+// selection ends the run here, before Chrome starts or takes the browser turn.
+const selection = (() => {
+  try {
+    return readSelection(process.argv.slice(2), process.env, fs.readFileSync(fileURLToPath(import.meta.url), "utf8"));
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : error);
+    process.exit(2);
+  }
+})();
+// A cloud box has no GPU and draws WebGL on the CPU: one frame can take 2 s there (measured).
+const softGpu = process.platform === "linux";
+// A box has no mouse, so its Chrome must be told to report one, as on a desktop. The other two flags make the suite
+// about 15% faster there (measured).
+const BOX_FLAGS = [
+  "--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4",
+  "--disable-gpu-rasterization",
+  "--disable-accelerated-2d-canvas",
+];
+const browser = await launchChrome(softGpu ? BOX_FLAGS : []);
 const errors: string[] = [];
 // The init script's WebSocket stub keeps each socket the page opens on window.__sockets (not in lib.dom).
 type StubWindow = { __sockets: { url: string }[] };
@@ -402,7 +422,7 @@ async function noOverflow(page: Page, label: string) {
   }));
   assert.ok(sw <= cw + 1, label + ": horizontal overflow " + sw + " > " + cw + " from " + wide.join(", "));
 }
-async function newPage(viewport: { width: number; height: number }) {
+async function newPage(viewport: { width: number; height: number }, line: number) {
   const context = await browser.newContext({ viewport });
   await enforceCsp(context);
   await context.addInitScript(() => {
@@ -420,9 +440,10 @@ async function newPage(viewport: { width: number; height: number }) {
     } as unknown as typeof WebSocket; // as above: a stub, not a full WebSocket
   });
   const page = await context.newPage();
-  page.on("pageerror", (e) => errors.push(e.message));
+  const from = ` [test at line ${line}: bun run test:ui:box ${line}]`;
+  page.on("pageerror", (e) => errors.push(e.message + from));
   page.on("console", (m) => {
-    if (m.type() === "error" && !/Failed to load resource/.test(m.text())) errors.push(m.text());
+    if (m.type() === "error" && !/Failed to load resource/.test(m.text())) errors.push(m.text() + from);
   });
   return { context, page };
 }
@@ -432,18 +453,35 @@ async function newPage(viewport: { width: number; height: number }) {
 const jobs = Math.max(1, Number(process.env.UI_JOBS) || 2);
 const running = new Set<Promise<void>>();
 let failure: { error: unknown } | null = null;
+// The source line of every withPage call in call order, and the indexes of the tests that ran to their end.
+const all: number[] = [];
+const ran: number[] = [];
 async function withPage(
   size: { width: number; height: number },
   fn: (page: Page, context: BrowserContext) => Promise<void>,
 ) {
+  // the caller's line, read before any await: line 1 of the stack is the message, line 2 withPage, line 3 the caller
+  const line = Number(/ui\.ts:(\d+):\d+/.exec(new Error().stack?.split("\n")[2] ?? "")?.[1]);
+  assert.ok(Number.isInteger(line), "withPage could not read its caller's line");
+  const index = all.push(line) - 1;
+  if (!isSelected(selection, index, line)) return;
   while (running.size >= jobs && !failure) await Promise.race(running);
   if (failure) throw failure.error;
   const test = (async () => {
-    const { context, page } = await newPage(size);
+    const started = Date.now();
+    const { context, page } = await newPage(size, line);
     await fn(page, context);
     await context.close();
+    ran.push(index);
+    if (selection.kind !== "all")
+      console.log(`ui test at line ${line}: ${((Date.now() - started) / 1000).toFixed(1)} s`);
   })()
-    .catch((error: unknown) => void (failure ??= { error }))
+    .catch((error: unknown) => {
+      if (failure) return;
+      failure = { error };
+      console.error(`Rerun only this test: bun run test:ui:box ${line}`);
+      console.error(`  on this machine, with a dev server running: node tests/ui.ts ${line}`);
+    })
     .finally(() => running.delete(test));
   running.add(test);
 }
@@ -878,6 +916,16 @@ try {
         }
       });
       await page.waitForTimeout(2500);
+      // One slow frame on a box lets the scroll above pass tiles that were never drawn, so their lazy pictures never
+      // start (measured: 4 blank tiles in 1 run of 4). Bring each such tile into view once more.
+      for (let round = 0; softGpu && round < 20; round++) {
+        const missed = (await builtInTiles(page)).find((t) => t.builtIn && t.naturalWidth === 0);
+        if (!missed) break;
+        await page
+          .locator(`#characters .char-option:has(input[name=character][value="${missed.id}"])`)
+          .evaluate((tile) => tile.scrollIntoView({ block: "center" }));
+        await page.waitForTimeout(500);
+      }
       const tiles = (await builtInTiles(page)).filter((t) => t.builtIn);
       assert.ok(tiles.length > 150, "Show all lists the built-in tiles, got " + tiles.length);
       const blank = tiles.filter((t) => t.naturalWidth === 0).map((t) => t.id);
@@ -1322,6 +1370,9 @@ try {
       // every request of the page and its workers, for the tap tool's "nothing before the first tap" check
       const seen: string[] = [];
       page.context().on("request", (r) => void seen.push(r.url()));
+      // On a box the moving 3D stage keeps the CPU-drawn GPU busy and the thumbnail reads block for up to 2 s; held
+      // still, the longest task is 147 ms (measured), under the same cap.
+      if (softGpu && s.name === "1280") await page.emulateMedia({ reducedMotion: "reduce" });
       await visit(page, "/?channel=nesszerra", "#sprite-maker:not([hidden])");
       await countIs(page, "#char-v-mine-aaaaaa", 1, "the viewer's own sprite is in their list");
       await countIs(page, "#char-v-other-bbbbbb", 0, "another viewer's sprite is not");
@@ -1425,7 +1476,8 @@ try {
 
   // 3f. A tap failure while a new picture is still being read never turns Send back on for the old picture.
   await withPage(sizes[0], async (page) => {
-    await fakeTapWorker(page, 800);
+    // a frame takes up to 2 s on a box (measured), so a quicker answer hides the state this test waits for
+    await fakeTapWorker(page, softGpu ? 4800 : 800);
     const sent = await stubSpriteMaker(page);
     await visit(page, "/?channel=nesszerra", "#sprite-maker:not([hidden])");
     await loadFigure(page);
@@ -1444,7 +1496,8 @@ try {
     await page.locator("#sprite-tap").click();
     await page.locator("#sprite-file").setInputFiles({ name: "next.png", mimeType: "image/png", buffer: figurePng() });
     await waitText(page, "#sprite-status", /^The tap tool could not load\./);
-    await page.waitForTimeout(200); // an old sprite job started by tapFailed would finish here
+    // an old sprite job started by tapFailed would finish here; on a box that takes frames of up to 2 s (measured)
+    await page.waitForTimeout(softGpu ? 4000 : 200);
     await disabledIs(page, "#sprite-send", true, "Send stays off while the new picture is still being read");
     // as: the hook set above
     await page.evaluate(() => (window as unknown as { __releaseDecode?: () => void }).__releaseDecode?.());
@@ -1457,7 +1510,8 @@ try {
   // 3g. A new picture during a walk build drops the old walk, so the body matches the preview.
   await withPage(sizes[0], async (page) => {
     await fakeTapWorker(page);
-    await fakePoseWorker(page, 400);
+    // a frame takes up to 2 s on a box (measured), so a quicker answer hides the state this test waits for
+    await fakePoseWorker(page, softGpu ? 2400 : 400);
     const sent = await stubSpriteMaker(page);
     await visit(page, "/?channel=nesszerra", "#sprite-maker:not([hidden])");
     await loadFigure(page);
@@ -1469,7 +1523,8 @@ try {
       .locator("#sprite-file")
       .setInputFiles({ name: "second.png", mimeType: "image/png", buffer: figurePng() });
     await page.waitForSelector("#sprite-send:enabled");
-    await page.waitForTimeout(1000); // the old pose/walk answers land here and must be ignored
+    // the old pose/walk answers land here and must be ignored; on a box they come after 2.4 s, plus frames of up to 2 s
+    await page.waitForTimeout(softGpu ? 6000 : 1000);
     await hidden(page, "#sprite-walk-canvas");
     await textIs(page, "#sprite-walk-status", "Tap your character in the picture first.");
     await page.locator("#sprite-send").click();
@@ -3219,8 +3274,17 @@ try {
       await page.click("#send");
       await textHas(page, "#log", /kai: <b>hi<\/b>\s*PixFray: Type !fight @rin to start\./, "typed text stays text");
       await page.fill("#line", "");
+      // The hint hides itself after 2.6 s and a slow box can answer later than that, so the page reads it at the submit.
+      await page.evaluate(() => {
+        const hint = document.querySelector("#chat-hint");
+        window.addEventListener(
+          "submit",
+          () => (document.documentElement.dataset.hintSeen = String(hint?.checkVisibility() ?? false)),
+          { once: true },
+        );
+      });
       await page.click("#send");
-      await visibleIs(page, "#chat-hint", true);
+      await attrIs(page, "html", "data-hint-seen", "true");
       await attrIs(page, "#picture", "data-state", "idle");
       // sending again halfway starts the duel over: one winner line, not two
       await page.fill("#line", "!fight @rin");
@@ -4511,9 +4575,19 @@ try {
     ),
     [],
   );
-  console.log(
-    "PASS: viewer + admin UI at 1280/390, signed-out (real server), signed-in viewer save, mod gate, admin actions, config save/409/revert; no page errors.",
-  );
+  if (selection.kind === "all")
+    console.log(
+      "PASS: viewer + admin UI at 1280/390, signed-out (real server), signed-in viewer save, mod gate, admin actions, config save/409/revert; no page errors.",
+    );
+  else {
+    if (ran.length === 0) throw new Error("ui: no test ran");
+    if (selection.kind === "lines") {
+      const missed = missedLines(selection.starts, { all, ran });
+      if (missed.length > 0) throw new Error("ui: no test ran at line " + missed.join(", "));
+    }
+    console.log(`PASS: ${ran.length} selected tests of tests/ui.ts; no page errors.`);
+    console.log(REPORT + JSON.stringify({ all, ran }));
+  }
 } finally {
   await browser.close();
 }

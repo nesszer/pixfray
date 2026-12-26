@@ -636,7 +636,7 @@ Viewer sprites (server/sprites.ts):
   replace leave no servable walk. Still and walk are written by one INSERT and never updated; each send is a new id.
 - Stored in the room tables `viewer_sprites(id, user_id, username, display_name, label, status "pending"|"live"|"rejected",
   png BLOB, bytes, width, height, ai, created_at, reviewed_by, reviewed_at, walk BLOB, walk_ok INTEGER NOT NULL DEFAULT 0)`
-  (existing tables gain `walk` and `walk_ok` on open) and `sprite_usage(user_id, day, submits, ai, ai_failed)`. Existing tables gain `ai_failed` on open, 0 on old rows. A row without a
+  (existing tables gain `walk` and `walk_ok` on open) and `sprite_usage(user_id, day, submits, ai, ai_failed)` with an index on `day`, made on open. Existing tables gain `ai_failed` on open, 0 on old rows. A row without a
   walk behaves as in 0.23.0. An old Worker or Durable Object drops `walk` on send and approves without setting
   `walk_ok`, so no walk is served until the new code approves with `walk:true`; 0.23.0 answers 404 for `_walk`.
   The test site's raw export (`/api/devtools/:channel/export`) includes `viewer_sprites` with the images; the owner's
@@ -902,8 +902,9 @@ Use SQLite DOs only, and nothing outside Cloudflare Free.
 ## 9. Tests and build
 
 ```
-bun run check              # format:check + lint + typecheck + test:unit (CI, deploy.yml)
-bun run check:fast         # format:check + lint + typecheck (pre-commit hook; pre-push runs test:unit)
+bun run check              # format:check + lint + typecheck + test:unit, side by side (CI, deploy.yml)
+bun run check:fast         # format:check + lint + typecheck (pre-commit hook; pre-push runs test:unit; both skip exact files that passed)
+bun run check:changed      # after an edit: check:fast plus the unit tests the edited files can change; else all of check
 gitleaks git --config .gitleaks.toml --redact .   # secret scan; CI scans the whole history on every push
 bun run audit              # bun audit --audit-level=high; CI fails on a high or critical advisory
                            # format, lint and types run on Bun 1.5.0; tests, build and deploy run on Node (docs/DEVELOPMENT.md)
@@ -913,8 +914,8 @@ bun run typecheck          # bun check on the five strict programs, then bun scr
                            # TypeScript file in no program, a strict option off, a .d.ts in a program, and
                            # @ts-nocheck or an eslint-disable / oxlint-disable comment (docs/DEVELOPMENT.md)
 bun run test:unit          # node --import ./tests/register.ts --test "tests/*.test.ts"
-bunx cf build              # production build ("Build complete"; ignore the Docker error)
-bunx cf build --mode test
+bun run build              # production build ("Build complete"; ignore the Docker error)
+bun run build --mode test
 node tests/build-versions.ts   # after a build: each served module is at the output root, and every reference
                                 # between them and from public/*.html carries the same ?v=<10 lowercase hex>
 bunx cf dev                # local only; reads .dev.vars. Never deploy from a lane.
