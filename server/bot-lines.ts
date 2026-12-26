@@ -10,6 +10,14 @@ export const BOT_MODERATED_STOP_LINES = 95;
 /** How long a moderated answer counts as known, and how long one stays unchanged before it is re-reported. */
 export const MODERATED_KNOWN_MS = 2 * 60 * 60 * 1000;
 export const MODERATED_SAME_MS = 30 * 60 * 1000;
+/** The bot's line budget and moderator answers, as the Worker calls them through the AuthStore stub (auth.ts). */
+export type BotLineIn = { channel: string; system: boolean };
+export interface BotGate {
+  /** One line for the bot account's Twitch budget; {ok:false} when the window has no room for it. */
+  botLine(line: BotLineIn): Promise<{ ok: boolean }>;
+  /** The bot's moderator or VIP answer for one channel, from a chat event. */
+  botModerated(report: ModeratedReport): Promise<void>;
+}
 export type BotLine = { time: number; channel: string };
 export type ModeratedReport = { channel: string; moderated: boolean };
 export type ModeratedMemo = Map<string, { moderated: boolean; at: number }>;
@@ -56,7 +64,7 @@ const moderatedAnswer = (sql: SqlStorage, channel: string, now: number): boolean
   const seen = readModerated(sql, now)[channel];
   return seen && now - seen.at < MODERATED_KNOWN_MS ? seen.moderated : undefined;
 };
-export function takeBotLine(sql: SqlStorage, line: { channel: string; system: boolean }, now: number): { ok: boolean } {
+export function takeBotLine(sql: SqlStorage, line: BotLineIn, now = Date.now()): { ok: boolean } {
   const lines = pruneBotLines(windows.get(sql) ?? readWindow(sql, now), now);
   const moderated = moderatedAnswer(sql, line.channel, now) === true;
   const ok = botLineFits(lines, line.channel, line.system, moderated);
@@ -73,7 +81,7 @@ export function takeBotLine(sql: SqlStorage, line: { channel: string; system: bo
   return { ok };
 }
 /** Stores whether the bot is a moderator or VIP in a channel. Unchanged answers under 30 min old are not written again; entries older than 2 h are dropped. */
-export function recordBotModerated(sql: SqlStorage, report: ModeratedReport, now: number): void {
+export function recordBotModerated(sql: SqlStorage, report: ModeratedReport, now = Date.now()): void {
   const map = readModerated(sql, now);
   const seen = map[report.channel];
   if (seen && seen.moderated === report.moderated && now - seen.at < MODERATED_SAME_MS) return;

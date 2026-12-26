@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import site from "../site.config.js";
-import { recordBotModerated, takeBotLine, type ModeratedReport } from "./bot-lines.ts";
+import { recordBotModerated, takeBotLine, type BotGate, type BotLineIn, type ModeratedReport } from "./bot-lines.ts";
 import { channelState, isBroadcaster } from "./channels.ts";
 import { authOrigin, safeNext } from "./hosts.ts";
 import { fromBase64, toBase64 } from "./http.ts";
@@ -68,7 +68,7 @@ export type ListedRow = { key: string; value: unknown };
  * AuthStore's RPC methods (the Worker calls them on the stub; docs/CONTRACTS.md §8). Each throws "Invalid key" for an
  * empty key or one over 200 characters.
  */
-export interface AuthApi {
+export interface AuthApi extends BotGate {
   /** The live value (null when missing or expired); a session comes back with its sign-out generation applied. */
   read(key: string): unknown;
   /** The live records a signed-in channel request needs, by key (server/request-auth.ts); RPC only. */
@@ -88,10 +88,6 @@ export interface AuthApi {
   addStep(step: SiteStep): Promise<boolean>;
   /** The sign-up steps of the last 30 days. */
   sumSteps(): StepTotals;
-  /** One line for the bot account's Twitch budget (bot-lines.ts); {ok:false} when the window has no room for it. */
-  botLine(line: { channel: string; system: boolean }): Promise<{ ok: boolean }>;
-  /** The bot's moderator or VIP answer for one channel, from a chat event (bot-lines.ts). */
-  botModerated(report: ModeratedReport): Promise<void>;
 }
 /** The AuthStore stub as the Worker calls it: every method answers a promise. */
 export type AuthRpc = {
@@ -185,14 +181,8 @@ export class AuthStore extends DurableObject<Env, unknown> implements AuthApi {
   sumSteps(): StepTotals {
     return sumSteps(this.ctx.storage.sql);
   }
-  // One line for the bot account's Twitch budget, across every channel (bot-lines.ts).
-  async botLine(line: { channel: string; system: boolean }): Promise<{ ok: boolean }> {
-    return takeBotLine(this.ctx.storage.sql, line, Date.now());
-  }
-  // The bot's moderator or VIP answer for one channel (bot-lines.ts).
-  async botModerated(report: ModeratedReport): Promise<void> {
-    recordBotModerated(this.ctx.storage.sql, report, Date.now());
-  }
+  botLine = async (line: BotLineIn): Promise<{ ok: boolean }> => takeBotLine(this.ctx.storage.sql, line);
+  botModerated = async (report: ModeratedReport): Promise<void> => recordBotModerated(this.ctx.storage.sql, report);
   // The HTTP form of the methods above (not the sign-up steps or readSignedIn), for the deploy window and the tests that drive it; the Worker uses RPC.
   async fetch(request: Request): Promise<Response> {
     if (!this.env.INTERNAL_SECRET || sentSecret(request) !== this.env.INTERNAL_SECRET)
