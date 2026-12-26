@@ -15,6 +15,18 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.35.6 - 2026-12-26
+
+Removes two test score listings that no test, script or doc reads.
+
+- `tests/fixtures/rig/app-scores.json`, `tests/fixtures/rig/tap-scores.json`: deleted (34,330 bytes). They were one-off outputs of `scripts/rig-score.ts`; the rig pictures, masks, `expect.json` and `scores.json` stay.
+
+On the character upload page, an earlier picture that finishes loading late no longer replaces the one picked last.
+
+- `src/served/upload.ts`: each file input counts its picks and drops a read that a newer pick has replaced. Before, a
+  slow older picture was stored last and Save sent it.
+- `tests/encode-failures.ts`: two cases hold back the first picture, one per artwork mode.
+
 ## 0.35.5 - 2026-12-26
 
 Repeat visits reuse the page font, home stills and scene pictures for a day instead of asking about each one again.
