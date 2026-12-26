@@ -64,9 +64,10 @@ export function createArenaClient({
   onStatus = () => {},
   // A socket can go half open: the network dropped but no close event came, so the overlay would freeze on its last
   // picture. The client sends "ping" every pingMs and the room's auto-response answers "pong" without waking it, so a
-  // socket with no message at all for watchdogMs is dead and gets replaced. 0 turns either off.
-  // A hidden page (an OBS source whose scene is off) runs its timers only once a minute, so silence alone may just mean
-  // no ping went out: the watchdog sends one itself and waits ANSWER_MS for the answer before it replaces the socket.
+  // socket with no message at all for watchdogMs is dead and gets replaced. 0 turns either off (the
+  // watchdog still sends its own ping). A hidden page (an OBS source whose scene is off) can run its timers as rarely as
+  // once a minute, so silence alone may just mean no ping went out: the watchdog sends one itself and waits ANSWER_MS
+  // for the answer before it replaces the socket. watchdogMs must be 0 or more than ANSWER_MS.
   pingMs = 20_000,
   watchdogMs = 45_000,
   fetchImpl = (...args: Parameters<typeof fetch>) => fetch(...args),

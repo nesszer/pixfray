@@ -23,7 +23,7 @@ type FakeSocket = {
   onopen(): void;
   onmessage(message: FakeMessage): void;
 };
-function harness(extra: { role?: string; onWelcome?: () => void } = {}) {
+function harness(extra: { role?: string; onWelcome?: () => void; pingMs?: number } = {}) {
   // a partial Location on purpose: the client reads only protocol and host
   globalThis.location = { protocol: "https:", host: "test.example" } as Location;
   const sockets: FakeSocket[] = [],
@@ -227,8 +227,21 @@ test("arena client watchdog: every message restarts the 45 s wait, and disconnec
   assert.equal(must(h.sockets[0]).sent.length, sent, "no pings after disconnect");
 });
 
-// Chromium runs a hidden page's timers only once a minute (after 5 minutes hidden), and OBS hides a source whose scene
-// is off. Everything overdue then runs in one go, before any answer can arrive.
+test("arena client watchdog: with the regular ping held back, its own answered ping keeps the socket", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const h = harness({ pingMs: 0 });
+  h.open();
+  for (let i = 1; i <= 5; i++) {
+    t.mock.timers.tick(35_000);
+    assert.equal(must(h.sockets[0]).sent.length, i, "the watchdog asks after 35 s of silence");
+    h.send("pong");
+  }
+  assert.equal(h.sockets.length, 1);
+  h.client.disconnect();
+});
+
+// Chromium can run a hidden page's timers as rarely as once a minute (after 5 minutes hidden), and OBS hides a source
+// whose scene is off. In the worst case everything overdue runs in one go, before any answer can arrive.
 test("arena client watchdog: a hidden page whose timers run once a minute keeps an answered socket", (t) => {
   type Timer = { run: () => void; due: number; every: number };
   const timers = new Map<number, Timer>();
