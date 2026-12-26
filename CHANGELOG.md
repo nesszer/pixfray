@@ -15,6 +15,14 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.35.15 - 2026-12-26
+
+Twitch can now call a second, private webhook address that the Worker accepts next to the old one. The owner's
+diagnostics page shows that address and counts the chat and reward subscriptions still on the old one.
+
+- `server/eventsub.ts`, `server/worker.ts`: the private address `/api/eventsub/<32 hex>`; other paths under `/api/eventsub/` are 404.
+- `server/developer.ts`: `eventsub` in `GET /api/dev/diagnostics`.
+
 ## 0.35.14 - 2026-12-26
 
 Log lines and script output from `scripts/logs.ts`, `scripts/ops.ts` and `scripts/devtools.ts` now show a newline,
