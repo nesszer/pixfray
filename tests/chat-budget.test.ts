@@ -148,3 +148,25 @@ test("the day's count survives a restart and the sweep, and a duplicate doesn't 
   assert.equal(commandsToday(sql, now), 0);
   assert.equal(commandsToday(restart(), now), 0);
 });
+
+test("a line from before midnight that arrives after it doesn't use up the new day, restarted or not", () => {
+  const db = fakeSql(),
+    midnight = Date.UTC(2026, 11, 27);
+  claimMessage(db, "a", midnight - 9_000, midnight - 9_000);
+  claimMessage(db, "late", midnight - 2_000, midnight + 5_000);
+  claimMessage(db, "new", midnight + 6_000, midnight + 6_000);
+  assert.equal(commandsToday(db, midnight + 6_000), 1);
+  const restarted = { exec: db.exec.bind(db) } as typeof db; // a new handle on the same tables, all this code uses of it
+  assert.equal(commandsToday(restarted, midnight + 6_000), 1);
+});
+
+test("a chatter with no id is limited too, and a clock that steps back doesn't lock anyone out", async (t) => {
+  let now = START;
+  t.mock.method(Date, "now", () => now);
+  const r = roomOn(fakeCtx());
+  await connect(r);
+  for (let i = 0; i < CHATTER_PER_MINUTE; i++) await say(r, "!ranks", { user: "" });
+  assert.equal((await say(r, "!ranks", { user: "" })).reason, "chatter_limit");
+  now -= 3_600_000;
+  assert.notEqual((await say(r, "!ranks", { user: "" })).reason, "chatter_limit");
+});

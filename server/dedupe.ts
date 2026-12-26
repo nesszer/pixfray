@@ -40,19 +40,16 @@ const rooms = new WeakMap<SqlStorage, Seen>(); // sql handle -> its sweep time a
 function seenOf(sql: SqlStorage, now: number): Seen {
   const day = Math.floor(now / DAY_MS);
   let seen = rooms.get(sql);
+  if (seen?.day === day) return seen;
   if (!seen) {
     sql.exec("CREATE TABLE IF NOT EXISTS eventsub_seen (id TEXT PRIMARY KEY, at INTEGER NOT NULL)");
     sql.exec(
       "CREATE TABLE IF NOT EXISTS command_day (id INTEGER PRIMARY KEY, day INTEGER NOT NULL, n INTEGER NOT NULL)",
     );
-    const kept =
-      sql.exec<{ n: number }>("SELECT n FROM command_day WHERE id = 1 AND day = ?", day).toArray()[0]?.n || 0;
-    seen = { sweptAt: 0, day, used: kept + idsSince(sql, day * DAY_MS, Number.MAX_SAFE_INTEGER) };
-    rooms.set(sql, seen);
-  } else if (seen.day !== day) {
-    seen.day = day;
-    seen.used = 0;
   }
+  const kept = sql.exec<{ n: number }>("SELECT n FROM command_day WHERE id = 1 AND day = ?", day).toArray()[0]?.n || 0;
+  const used = kept + idsSince(sql, day * DAY_MS, Number.MAX_SAFE_INTEGER);
+  rooms.set(sql, (seen = { sweptAt: seen?.sweptAt || 0, day, used }));
   return seen;
 }
 const idsSince = (sql: SqlStorage, from: number, before: number): number =>
@@ -77,7 +74,7 @@ export function claimMessage(sql: SqlStorage, id: string, at: number, now: numbe
       gone,
     )
     .toArray()[0];
-  if (row) seen.used++;
+  if (row && at >= seen.day * DAY_MS) seen.used++; // a line from before midnight belongs to yesterday
   if (now - seen.sweptAt > SWEEP_MS) {
     seen.sweptAt = now;
     const today = idsSince(sql, seen.day * DAY_MS, gone);

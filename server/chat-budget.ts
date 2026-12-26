@@ -5,7 +5,7 @@ import { matchBotWord } from "./bot-words.ts";
 import { claimMessage, commandsToday } from "./dedupe.ts";
 import { logRoomEvent } from "./developer.ts";
 import { parseGameCommand } from "./game.ts";
-import { validUserId } from "./room-shared.ts";
+import { normalizeUsername, validUserId } from "./room-shared.ts";
 import { count } from "./tracker.ts";
 import type { BotMessage } from "./room-shared.ts";
 import type { ChannelRoom } from "./channel.ts";
@@ -41,14 +41,15 @@ export function admitCommand(
   const sql = room.ctx.storage.sql;
   const ev = msg.event;
   const userId = validUserId(ev?.chatter_user_id);
+  const who = userId || "@" + normalizeUsername(ev?.chatter_user_login); // lines with no usable id share their login's limit
   let known = chatters.get(room);
   if (!known) chatters.set(room, (known = new Map()));
-  const c = known.get(userId) || { minute: now, inMinute: 0, hour: now, inHour: 0 };
-  if (now - c.minute >= MINUTE) Object.assign(c, { minute: now, inMinute: 0 });
-  if (now - c.hour >= HOUR) Object.assign(c, { hour: now, inHour: 0 });
+  const c = known.get(who) || { minute: now, inMinute: 0, hour: now, inHour: 0 };
+  if (now - c.minute >= MINUTE || now < c.minute) Object.assign(c, { minute: now, inMinute: 0 });
+  if (now - c.hour >= HOUR || now < c.hour) Object.assign(c, { hour: now, inHour: 0 });
   const mod = ev?.mod === true || (userId !== "" && userId === validUserId(ev?.broadcaster_user_id));
   const refused =
-    userId && (c.inMinute >= CHATTER_PER_MINUTE || c.inHour >= CHATTER_PER_HOUR)
+    c.inMinute >= CHATTER_PER_MINUTE || c.inHour >= CHATTER_PER_HOUR
       ? "chatter_limit"
       : commandsToday(sql, now) >= CHANNEL_PER_DAY + (mod ? MOD_RESERVE : 0)
         ? "channel_limit"
@@ -58,14 +59,12 @@ export function admitCommand(
     return refused;
   }
   if (!claimMessage(sql, id, at, now)) return "duplicate";
-  if (userId) {
-    c.inMinute++;
-    c.inHour++;
-    known.delete(userId); // set again below, so the map runs from the longest quiet to the latest
-    known.set(userId, c);
-    if (known.size > MAX_CHATTERS) known.delete(known.keys().next().value || "");
-  }
-  // the count passes this number once a day, so the warning is stored once
+  c.inMinute++;
+  c.inHour++;
+  known.delete(who); // set again below, so the map runs from the longest quiet to the latest
+  known.set(who, c);
+  if (known.size > MAX_CHATTERS) known.delete(known.keys().next().value || "");
+  // a new command takes the count past this number once a day, so the warning is stored once
   if (commandsToday(sql, now) === CHANNEL_PER_DAY)
     logRoomEvent(room, "warn", `chat commands reached today's limit of ${CHANNEL_PER_DAY}`, {});
   return "";
