@@ -114,7 +114,10 @@ async function settle(origin: string, commit: string, headers: Record<string, st
     const now = await healthRead(origin, headers);
     run = now.commit === commit ? run + 1 : 0;
     if (run >= 3) return;
-    if (Date.now() > until) fail(`${label} still reports ${now.commit || "no commit"} after 60 s, not ${commit}`);
+    if (Date.now() > until)
+      fail(
+        `${label} did not report ${commit} 3 times in a row within 60 s (last answer: ${now.commit || "no commit"})`,
+      );
     await new Promise((resolve) => setTimeout(resolve, run ? 1000 : 3000));
   }
 }
