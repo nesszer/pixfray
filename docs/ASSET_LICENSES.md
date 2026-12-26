@@ -437,6 +437,7 @@ Not imported (checked 2026-12-04):
 - Rendered for this project: stills of the site's own 3D intro scene on the home page (`src/intro/`), with fades
   and crops added afterwards. Fighters that appear in them are the CC0 characters listed above.
   No third-party artwork beyond those; same license as the code.
+- Browsers keep these pictures for a day and may reuse them for a week more, so a redrawn picture gets a new file name.
 
 ## Site icon
 

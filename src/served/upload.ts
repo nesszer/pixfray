@@ -464,8 +464,12 @@ export async function mountUpload(root: Element, ctx: UploadContext = {}) {
   }
   modeSingle.addEventListener("change", () => modeSingle.checked && setMode("single"));
   modeFrames.addEventListener("change", () => modeFrames.checked && setMode("frames"));
+  // Reading files takes time, and an older pick can finish after a newer one: only the newest pick of an input counts.
+  let singlePick = 0;
   singleInput.addEventListener("change", async () => {
+    const pick = ++singlePick;
     const { frames, problems: bad } = await readPngFiles(singleInput.files || []);
+    if (pick !== singlePick) return;
     state.readProblems = bad;
     state.single = null;
     if (frames[0]) {
@@ -486,9 +490,12 @@ export async function mountUpload(root: Element, ctx: UploadContext = {}) {
     repack();
   });
   // slotInputs and slotCounts hold an entry for every slot (built from ANIMATION_SLOTS above)
-  for (const s of ANIMATION_SLOTS)
+  for (const s of ANIMATION_SLOTS) {
+    let slotPick = 0;
     slotInputs[s]!.addEventListener("change", async () => {
+      const pick = ++slotPick;
       const { frames, problems: bad } = await readPngFiles(slotInputs[s]!.files || []);
+      if (pick !== slotPick) return;
       state.slots[s] = frames;
       state.readProblems = state.readProblems
         .filter((p) => !p.startsWith(`[${s}] `))
@@ -498,6 +505,7 @@ export async function mountUpload(root: Element, ctx: UploadContext = {}) {
         : "";
       repack();
     });
+  }
   nameInput.addEventListener("input", renderProblems);
   fpsInput.addEventListener("input", renderProblems);
 

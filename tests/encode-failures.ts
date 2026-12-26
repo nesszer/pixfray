@@ -1,4 +1,4 @@
-// Encode failures in the browser: overlapping character repacks, a null toBlob, and a failed sprite encode in Send and AI redraw.
+// Encode failures in the browser: overlapping character picks and repacks, a null toBlob, and a failed sprite encode in Send and AI redraw.
 // Each case patches the page before its action and keeps the other encode calls untouched.
 // Usage: HEADLESS=1 MINI_BASE_URL=http://127.0.0.1:5173 node tests/encode-failures.ts
 import type { BrowserContext, Page, Route } from "@playwright/test";
@@ -10,8 +10,11 @@ import { b64, makePng } from "./upload-helpers.ts";
 const base = process.env.MINI_BASE_URL || "http://127.0.0.1:5173";
 const browser = await launchChrome();
 
-// Page globals this test sets and reads: the toBlob and convertToBlob patches.
+// Page globals this test sets and reads: the toBlob, convertToBlob and createImageBitmap patches.
 type EncodeWindow = {
+  createImageBitmap: (source: ImageBitmapSource) => Promise<ImageBitmap>;
+  __lateDecode: "" | "started" | "done";
+  __releaseDecode: () => void;
   __toBlobCalls: number;
   __slowBlob: number;
   __nullBlob: number;
@@ -90,6 +93,11 @@ async function captureSave(page: Page) {
     return json(r, { ok: true }, 201);
   });
   return saved;
+}
+
+// Waits up to 10 s for the save request to arrive; the caller asserts how many came.
+async function firstSave(page: Page, saved: unknown[]) {
+  for (let i = 0; i < 100 && !saved.length; i++) await page.waitForTimeout(100);
 }
 
 // Sprite maker page signed in with the given redraw answer.
@@ -180,7 +188,7 @@ const cases: [string, (context: BrowserContext) => Promise<void>][] = [
       await page.waitForTimeout(1500);
       await page.getByRole("button", { name: "Save character" }).click();
       await page.waitForFunction(() => document.querySelector("#up-atlas-info") !== null);
-      await page.waitForTimeout(300);
+      await firstSave(page, saved);
       assert.equal(saved.length, 1, "one save request");
       // The save body's atlas is a data URL; the stub records one body per save, checked by the assert above.
       const atlas = (saved[0] as { atlas: string }).atlas;
@@ -190,6 +198,44 @@ const cases: [string, (context: BrowserContext) => Promise<void>][] = [
       await page.close();
     },
   ],
+  // An older pick whose picture decodes late must not replace the newer one, in either artwork mode.
+  ...(["single", "slot-idle"] as const).map((input): [string, (context: BrowserContext) => Promise<void>] => [
+    `a slow older pick loses to the newest one (${input})`,
+    async (context) => {
+      const page = await openUpload(context);
+      const saved = await captureSave(page);
+      if (input !== "single") await page.locator("#up-mode-frames").check({ force: true });
+      await page.fill("#up-name", "Hero");
+      await page.evaluate(() => {
+        const real = window.createImageBitmap;
+        window.__lateDecode = "";
+        // By name, because the page around the upload decodes pictures of its own.
+        window.createImageBitmap = async (source) => {
+          if (!(source instanceof File) || source.name !== "a.png") return real.call(window, source);
+          window.__lateDecode = "started";
+          await new Promise<void>((resolve) => (window.__releaseDecode = resolve));
+          const image = await real.call(window, source);
+          window.__lateDecode = "done";
+          return image;
+        };
+      });
+      const picker = page.locator("#up-" + input);
+      await picker.setInputFiles({ name: "a.png", mimeType: "image/png", buffer: solid(32, 32) });
+      await page.waitForFunction(() => window.__lateDecode === "started");
+      await picker.setInputFiles({ name: "b.png", mimeType: "image/png", buffer: solid(64, 48) });
+      await page.locator("#up-atlas-info", { hasText: "Atlas 64 x 48 px" }).waitFor(); // the newest pick is packed
+      await page.evaluate(() => window.__releaseDecode());
+      await page.waitForFunction(() => window.__lateDecode === "done");
+      await page.waitForTimeout(300); // time for a wrong repack of the late picture to finish
+      await page.getByRole("button", { name: "Save character" }).click();
+      await firstSave(page, saved);
+      assert.equal(saved.length, 1, "one save request");
+      // The save body's atlas is a data URL; split always returns at least one part, so pop is defined.
+      const sent = pngSize((saved[0] as { atlas: string }).atlas.split(",").pop()!);
+      assert.deepEqual(sent, { width: 64, height: 48 }, "Save sends the newest pick");
+      await page.close();
+    },
+  ]),
   [
     "null toBlob shows a message and the next good pick works",
     async (context) => {
@@ -211,7 +257,7 @@ const cases: [string, (context: BrowserContext) => Promise<void>][] = [
         return save !== undefined && !save.disabled;
       });
       await page.getByRole("button", { name: "Save character" }).click();
-      await page.waitForTimeout(300);
+      await firstSave(page, saved);
       assert.equal(saved.length, 1, "Save works after a good pick");
       await page.close();
     },

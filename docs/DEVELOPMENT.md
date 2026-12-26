@@ -177,7 +177,7 @@ temp folder that are older than a day and whose port nothing listens on.
 Only one browser test runs at a time on a machine, across every checkout: `launchChrome()` holds local port 18797 while
 Chrome is open, and a second run prints "browser turn: waiting" until it is free (it gives up after 45 minutes). Count
 that wait in any time limit you put around a browser test. `UI_JOBS` sets how many pages `tests/ui.ts` opens at once
-(default 2). On a box it is 1: two pages at once starve each other there, because a box has no GPU.
+(default 2). On a box it is 1: two pages at once starve each other there, because a box has no GPU. One test may open several Chromes at once (`tests/smoke.ts`, `tests/dev-ui.ts` and `tests/shaders.ts` do); they share its one turn.
 
 The end-to-end test signs EventSub webhooks with the `AUTH_SECRET` from `.dev.vars`. `MINI_PORT`
 and `MINI_PERSIST` change the dev port and the local state folder.
@@ -185,6 +185,8 @@ and `MINI_PERSIST` change the dev port and the local state folder.
 A test that runs git in a scratch folder passes it an env without the `GIT_*` variables (see
 `gitFreeEnv` in `tests/strict-check.test.ts`). Hooks export `GIT_DIR`, so from a linked worktree a
 child `git init` would re-initialize the real repo and set `core.bare = true`.
+
+`node tests/intro-bench.ts` measures the home page intro as a visitor gets it (run `bun run build` first; `box run "bun install --frozen-lockfile && bun run build && node tests/intro-bench.ts"` runs it on a box). It serves the built site to Chrome in five cases: no network limit at 1440 px with 1x and 6x CPU slowdown, slow 4G (1.6 Mbps, 150 ms) at 1440 px with 1x CPU, slow 4G on a 390 px phone view with 6x CPU slowdown, and slow 4G with the knight picture and `characters.json` blocked. Each run prints the time to the first 3D frame, the picture step, the longest freeze, the blocking time, the JS and draw calls per frame, and the KB loaded. `--runs N` sets runs per case (default 3). It exits 1 when a run never reaches the first 3D frame or has a page error. `node tests/intro-load.ts` checks what loads before the first 3D frame and that the arena uploads the same geometry and makes the same draw calls (it builds the page itself; it does not see positions, colours, lights or the camera).
 
 ### Cutout score set
 

@@ -25,6 +25,7 @@
     "scripts/rig-score.ts",
     "tests/cutout-score.test.ts",
     "tests/autosprite-same.test.ts",
+    "tests/cutout-exact.test.ts",
     "scripts/lib/sprite-slice.ts",
     "scripts/build-idle.ts",
     "scripts/build-characters.ts",
