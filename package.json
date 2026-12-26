@@ -22,6 +22,7 @@
     "check:changed": "node scripts/doctor.ts && node scripts/check-changed.ts",
     "check:box": "node scripts/check-box.ts",
     "ci:box": "node scripts/check-box.ts --ci",
+    "ci:all:box": "node scripts/ci-all-box.ts",
     "test": "node tests/smoke.ts",
     "test:unit": "node scripts/doctor.ts && node scripts/passes.ts run unit",
     "test:unit:run": "node --import ./tests/register.ts --test \"tests/*.test.ts\"",
