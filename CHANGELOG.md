@@ -15,6 +15,60 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.35.10 - 2026-12-26
+
+Pages open faster on a second visit: the shared design sheet now comes from the browser's cache instead of being checked with the server each time.
+
+The browser and staging tests drop checks that could never fail or that another test already covers, and fixed waits became waits for the real event.
+
+- `tests/smoke.ts`: no longer opens a real Twitch chat connection. It checks the socket address, the chat handshake and that the page's security policy lets the socket open, with Twitch blocked.
+- `tests/e2e-local.ts`: waits for the first snapshot, drawn frames and an idle network instead of fixed times, and the duel uses shorter cooldowns. The rematch, busy player and repeat strike refusals are covered by `tests/game.test.ts`.
+- `tests/staging-check.ts`: asks the bot for `!wallet` only. The other bot replies are covered by the unit tests.
+- `tests/upload-workerd.ts`: one repeated profile save is gone.
+
+An evicted viewer no longer returns in about half a second and pushes out another viewer. When the room is full (close code 1013), the page waits 30 to 60 s before reconnecting, doubling that wait on each repeat up to 150 s. The wait is reset once a connection has stayed open for 60 s. Ordinary drops still reconnect at once, and the watchdog does not cut a room-full wait short.
+
+- `src/served/room-full.ts`: the room-full close code, the 60 s reset, and the wait rule.
+- `src/served/arena-client.ts`: the room-full wait in the reconnect path, and the reset on a long-open socket.
+- `src/admin/state.ts`: the same wait for the mod page's live connection, and turning PixFray back on during a wait drops the pending retry.
+- `tests/arena-client.test.ts`: waits for repeated 1013 closes, the streak reset, the watchdog, and the 1006 path.
+- `tests/picks.test.ts`: the mod page's waits, and one connection at a time.
+- `docs/CONTRACTS.md`: the `/api/live` row states the client wait.
+
+The page tests use about a third of the CPU on a cloud box. A box has no GPU, so Chrome drew every 3D frame on the CPU.
+
+- `tests/light-chrome.ts`: `launchLight()` runs animation frames at 20 a second and draws a looping 3D picture once every
+  5 seconds, plus the frame it stops on. Only where WebGL is drawn on the CPU; a Mac or Windows run is unchanged.
+- `tests/light-chrome-last-frame.test.ts` checks that a stopped or cleared 3D picture is always drawn again.
+- `tests/ui.ts`, `tests/arena-browser.ts` and `tests/dev-ui.ts` use it, with every assertion kept.
+- `tests/arena-browser.ts` closes its two demo pages when their checks are done; they used to keep drawing.
+- Measured on boxes. All 108 page tests over 7 boxes, 3 runs before and 3 after: from 158-161 s to 84-91 s, and from
+  4525-4737 to 1580-1592 CPU seconds. `arena-browser`, 3 runs before and 6 after: from 163-166 to 60-68 Chrome CPU
+  seconds, and from 1166-1196 to 806-1113 MB at peak. `dev-ui`, 3 runs before and 3 after: from 37-38 to about 29
+  Chrome CPU seconds.
+
+The stream overlay asks the server for saved fighters far less often while its live connection is up: only for viewers whose fighter it doesn't have or that may be out of date, plus one check of everyone on stage every 15 minutes. When it reconnects after a drop, it checks everyone on stage right away. Deleting a custom pet now takes it off the viewers wearing it on stream straight away.
+
+The overlay looks up the running duels once per frame instead of once per fighter, so a crowded stage with many duels at once takes less script time and makes about half the garbage. The picture is unchanged.
+
+- `src/served/overlay-draw.ts`: builds the open duels, the fighters by user id and the duel of each fighter once per frame, passes them to `moveFighter`, and reads the bar room once after the move loop; `drawHealthBar` takes the bar width.
+- `src/served/overlay-move.ts`: `duelZones` and `moveFighter` take the frame's duels and fighters instead of searching the stage for each fighter; a duelist whose opponent is on stage skips the ground check.
+- `src/served/overlay-duels.ts`: `barWidthOf` takes the room from a new `barRoom()`, which reads the meeting points once per frame.
+
+Unused code was removed from the mod, fighter and sign-up pages with no change in behaviour.
+
+- `src/dashboard.ts`, `src/dashboard/`: an event nothing listened to, a stored leaderboard copy nothing read, and checks for states that can't happen removed.
+- `src/admin.ts`, `src/admin/`: an unused export and checks for missing fields the reply parser already requires removed.
+- `src/setup.ts`, `src/start.ts`: fallbacks for page parts that are always there removed.
+- Comments that named the wrong server file corrected.
+
+The overlay no longer keeps a recolored copy of every chatter it has drawn since it loaded. A copy goes once its sprite
+has not been drawn for 30 seconds, so memory follows who is on stage, not how long the stream has run.
+
+- `src/served/recolor-cache.ts`: `recoloredFrame` (moved from `cosmetics.ts`) notes when each copy was last drawn, and
+  `sweepRecolored` drops the idle ones, at most every 5 s.
+- `src/served/overlay-draw.ts`: the draw loop sweeps after drawing, and its idle check sweeps an empty stage.
+
 ## 0.35.9 - 2026-12-26
 
 The first moderator check of a channel asks Twitch with two outside calls waited for in sequence, not four, and the bare `/admin/` page makes one AuthStore call, not two or three. The Twitch check, the 60-second verdict and every refusal are the same.
