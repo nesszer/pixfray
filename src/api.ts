@@ -16,19 +16,22 @@ export async function api(
     init.headers["Content-Type"] = "application/json";
     init.body = JSON.stringify(body);
   }
-  let response;
-  // reads retry twice when rate-limited, waiting as asked (at most 4 s)
+  let response, edge;
+  // Reads retry twice when rate-limited. The edge limit blocks for 10 s and its Retry-After counts down to the end, so
+  // that wait is taken in full (a shorter one always meets the same block); the Worker's own 429 waits at most 4 s.
   for (let attempt = 0; ; attempt++) {
     try {
       response = await fetch(path, init);
     } catch {
       return { ok: false, status: 0, data: { error: "Network error. Check your connection and try again." } };
     }
-    if (response.status !== 429 || method !== "GET" || attempt === 2) break;
-    const wait = Math.min(4, Number(response.headers.get("Retry-After")) || attempt + 1);
+    edge = edgeLimited(response.status, response.headers.get("Content-Type"), response.headers.get("Retry-After"));
+    if ((response.status !== 429 && !edge) || method !== "GET" || attempt === 2) break;
+    const wait = edge
+      ? Math.min(10, edge.retryAfter) + 0.5 // Retry-After is in whole seconds: half a second past it is outside the block
+      : Math.min(4, Number(response.headers.get("Retry-After")) || attempt + 1);
     await new Promise((r) => setTimeout(r, wait * 1000));
   }
-  const edge = edgeLimited(response.status, response.headers.get("Content-Type"), response.headers.get("Retry-After"));
   if (edge) return { ok: false, status: 429, data: edge };
   let data = null;
   try {

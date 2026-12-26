@@ -204,7 +204,7 @@ function useOther(f: Other) {
 }
 
 const signinNotes = {
-  none: "Sign-in is unavailable right now, so profiles can't be saved. You can still browse characters and the leaderboard.",
+  none: "Couldn't check your sign-in. Wait 10 seconds, then reload the page to save your fighter.",
   off: "Twitch sign-in isn't set up on this server yet, so profiles can't be saved. You can still browse characters and the leaderboard.",
   on: "Sign in with Twitch to save your fighter. It shares only your public Twitch name, and ranked duels need a saved profile.",
 };
