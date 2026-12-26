@@ -143,6 +143,11 @@ async function backgroundPage(cdp: CDPSession, context: BrowserContext, browserC
   return p;
 }
 
+// Asks Chrome to close. Chrome can be gone before its answer is read, and then the answer never comes and nothing keeps this process alive (exit code 13), so Chrome's exit ends the wait too.
+export async function askToClose(ask: () => Promise<unknown>, exited: Promise<unknown>): Promise<void> {
+  await Promise.race([ask().catch(() => {}), exited]);
+}
+
 // A Playwright Browser on a Chrome that never activates a window. newContext, context.newPage and browser.newPage open
 // background windows; close() also ends the Chrome it started and removes its profile folder (one per debugging port).
 // It first waits for its turn (takeTurn), so two test runs never share the GPU with each other.
@@ -243,7 +248,7 @@ export async function launchChrome(extra: string[] = []): Promise<Browser> {
   const disconnect = browser.close.bind(browser);
   let closed = false;
   browser.close = async () => {
-    await cdp.send("Browser.close").catch(() => {});
+    await askToClose(() => cdp.send("Browser.close"), exited);
     await disconnect().catch(() => {});
     stop();
     process.off("exit", stop);

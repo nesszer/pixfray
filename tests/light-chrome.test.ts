@@ -167,7 +167,7 @@ test("a draw after a pause, a resized canvas and a canvas outside the page alway
 
 test("the page suites use it; the graphics restart test and the overlay bench keep the plain Chrome", () => {
   for (const name of ["ui.ts", "arena-browser.ts", "dev-ui.ts"])
-    assert.match(read(name), /= await launchLight\(/, name);
+    assert.match(read(name), /(= await|=>) launchLight\(/, name);
   for (const name of ["overlay-gpu-restart.ts", "overlay-bench.ts"])
     assert.doesNotMatch(read(name), /light-chrome/, name);
 });

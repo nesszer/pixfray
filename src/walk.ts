@@ -22,14 +22,15 @@ export function grayCut(img: Img, tap: Float32Array): Img {
   return { width: img.width, height: img.height, data };
 }
 
-/** A walk needs the viewer's tap cutout (Amendment 1). cutPoses win over rawPoses; when both refuse, raw's reason. */
+/** A walk needs the viewer's tap cutout (Amendment 1). cutPoses win over rawPoses; when both refuse, raw's reason.
+ * art: spritifyArt(img, { tap }) when the caller has it already. */
 export function buildWalk(
   img: Img,
   tap: Float32Array,
   rawPoses: RigPose[],
   cutPoses: RigPose[],
+  art = spritifyArt(img, { tap }),
 ): { still: Img; sheet: Img } | { reason: string } {
-  const art = spritifyArt(img, { tap });
   if (!art) return { reason: "no_art" };
   const r1 = rig(art, cutPoses),
     r2 = rig(art, rawPoses);

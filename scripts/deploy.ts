@@ -14,6 +14,8 @@ import path from "node:path";
 import { readFileSync } from "node:fs";
 import site from "../site.config.js";
 import { pendingFragments } from "./lib/changes.ts";
+import { cfEnv, runAsync } from "./lib/cf.ts";
+import { overrideHeader } from "./lib/prod-check.ts";
 import {
   ancestry,
   branchRefusal,
@@ -57,6 +59,7 @@ import {
   replacedBy,
   rollbackRefusal,
   shown,
+  soakLeft,
   splitArgs,
   splitRefusal,
   splitRoles,
@@ -80,10 +83,43 @@ function fail(message: string): never {
   process.exit(1);
 }
 // `bunx cf ...` JSON output; its stderr is passed on only on failure (cf prints no tokens there).
-function cfJson(args: string[]): string {
-  const r = run("bunx", ["cf", ...args]);
+function cfJson(args: string[], env?: NodeJS.ProcessEnv): string {
+  const r = run("bunx", ["cf", ...args], env);
   if (r.status !== 0) fail(`bunx cf ${args.join(" ")} failed (${r.status}):\n${r.stderr.trim()}`);
   return r.stdout;
+}
+
+/** One /api/health read: its commit and the server's Date header ("" when unreadable). `headers` pins a version. */
+async function healthRead(
+  origin: string,
+  headers: Record<string, string> = {},
+): Promise<{ commit: string; date: string }> {
+  try {
+    const r = await fetch(origin + "/api/health", { headers, signal: AbortSignal.timeout(10_000) });
+    const body: unknown = await r.json();
+    const commit =
+      typeof body === "object" && body && "commit" in body && typeof body.commit === "string" ? body.commit : "";
+    // Cloudflare always sends Date; the local clock stands in only for an answer without one.
+    return { commit, date: r.headers.get("date") ?? new Date(Date.now()).toUTCString() };
+  } catch {
+    return { commit: "", date: "" };
+  }
+}
+
+/** Reads /api/health with `headers` until it reports `commit` 3 times in a row. Exits 1 at once when that takes over 60 s. */
+async function settle(origin: string, commit: string, headers: Record<string, string>, label: string): Promise<void> {
+  const until = Date.now() + 60_000;
+  let run = 0;
+  for (;;) {
+    const now = await healthRead(origin, headers);
+    run = now.commit === commit ? run + 1 : 0;
+    if (run >= 3) return;
+    if (Date.now() > until)
+      fail(
+        `${label} did not report ${commit} 3 times in a row within 60 s (last answer: ${now.commit || "no commit"})`,
+      );
+    await new Promise((resolve) => setTimeout(resolve, run ? 1000 : 3000));
+  }
 }
 
 async function healthCommit(origin: string): Promise<string> {
@@ -201,11 +237,36 @@ async function rollout(r: RolloutOpts) {
     origin = site.origins[opts.mode],
     profile = ["--profile", opts.profile];
   const label = opts.mode === "test" ? "staging" : "production";
-  const deployments = (): Deployment[] => parseDeploymentList(cfJson(deploymentsListArgs(opts.profile, worker)));
-  const cfRead: CfRunner = (args) => run("bunx", ["cf", ...args]);
+  const deployments = (): Deployment[] =>
+    parseDeploymentList(cfJson(deploymentsListArgs(opts.profile, worker), cfEnv()));
+  const cfRead: CfRunner = (args) => run("bunx", ["cf", ...args], cfEnv());
   const versionOf = (id: string): RolloutVersion =>
-    parseRolloutVersion(cfJson([...profile, "workers", "versions", "get", id, "--worker-id", worker]));
+    parseRolloutVersion(cfJson([...profile, "workers", "versions", "get", id, "--worker-id", worker], cfEnv()));
   const say = (v: RolloutVersion, share: number | string) => console.log(versionLine(v, share, git));
+  // The versions are read at the same time (one cf call each); the answers keep the order of `ids`.
+  const versionsOf = async (ids: string[]): Promise<RolloutVersion[]> => {
+    const distinct = [...new Set(ids)];
+    const calls = distinct.map((id) => [...profile, "workers", "versions", "get", id, "--worker-id", worker]);
+    const answers = await Promise.all(
+      calls.map((args) => runAsync("bunx", ["cf", ...args], { cwd: root, env: cfEnv() })),
+    );
+    const byId = new Map<string, RolloutVersion>();
+    distinct.forEach((id, i) => {
+      const a = answers[i];
+      if (!a || a.status !== 0)
+        fail(`bunx cf ${(calls[i] ?? []).join(" ")} failed (${a?.status}):\n${(a?.stderr || "").trim()}`);
+      try {
+        byId.set(id, parseRolloutVersion(a.stdout));
+      } catch (error) {
+        fail(`bunx cf workers versions get ${id} printed no version: ${String(error)}`);
+      }
+    });
+    return ids.map((id) => {
+      const v = byId.get(id);
+      if (!v) fail(`no version read for ${id}`);
+      return v;
+    });
+  };
   // Move traffic, or print what would move on --dry-run. `seen` is the deployment the plan came from: when the
   // newest deployment is another one now, traffic doesn't move (changedSince), and when one moved in between the two
   // calls, the create still took it off traffic, so the list is read again after it (raceAfterCreate).
@@ -254,12 +315,12 @@ async function rollout(r: RolloutOpts) {
     if (raced) fail(raced);
     else if (named && named !== id) console.log(`  the deployments list names this create ${named}`);
   };
-  const rolesOf = (list: Deployment[]) => {
+  // the roles and the versions they were read from, so promote need not read the list or a version again
+  const rolesOf = async (list: Deployment[]) => {
     const latest = list[0];
-    const created = Object.fromEntries(
-      (latest?.versions || []).map((v) => [v.version_id, versionOf(v.version_id).createdOn]),
-    );
-    return splitRoles(latest, created);
+    const versions = await versionsOf((latest?.versions || []).map((v) => v.version_id));
+    const roles = splitRoles(latest, Object.fromEntries(versions.map((v) => [v.id, v.createdOn])));
+    return { roles, versions };
   };
 
   if (r.action === "start") {
@@ -316,7 +377,11 @@ async function rollout(r: RolloutOpts) {
 
   if (r.action === "status" || r.action === "check") {
     console.log(`${label} ${worker}: deployment ${latest.id}, ${latest.created_on}, "${latest.message}"`);
-    const infos = (latest.versions || []).map((v) => ({ share: v.percentage, info: versionOf(v.version_id) }));
+    const live = latest.versions || [];
+    const infos = (await versionsOf(live.map((v) => v.version_id))).map((info, i) => ({
+      share: live[i]?.percentage ?? "?",
+      info,
+    }));
     for (const { info, share } of infos) say(info, share);
     const roles = splitRoles(latest, Object.fromEntries(infos.map(({ info }) => [info.id, info.createdOn])));
     if (roles) console.log(`  rolling out ${roles.next}, previous ${roles.old}`);
@@ -326,21 +391,39 @@ async function rollout(r: RolloutOpts) {
       for (const line of nextCommands(opts.mode, state, roles?.next || mainOf(latest), origin, list)) console.log(line);
       return;
     }
-    // check: the smoke test pinned to each live version, then Workers Logs errors for the new one; reads only
-    let failed = 0;
-    for (const { info } of infos) {
+    // --soak: wait until the newest deployment has served that long, and until every live version with a commit
+    // reports it on its own URL; then the deployment list must still be the same one (a newer one moves traffic too).
+    if (r.soak !== null) {
+      const pinned = infos.filter(({ info }) => /^[0-9a-f]{40}$/.test(info.commit));
+      const first = await healthRead(origin);
+      const left = soakLeft(r.soak, latest.created_on, first.date);
+      console.log(`soak: waiting ${Math.ceil(left / 1000)} s until deployment ${latest.id} has served ${r.soak} s`);
+      await Promise.all([
+        new Promise((resolve) => setTimeout(resolve, left)),
+        ...pinned.map(({ info }) =>
+          settle(
+            origin,
+            info.commit,
+            { "Cloudflare-Workers-Version-Overrides": overrideHeader(worker, info.id) },
+            info.id,
+          ),
+        ),
+      ]);
+      const after = readDeployments(cfRead, opts.profile, worker);
+      if (!after) fail("the deployments list could not be read after the soak; run check again");
+      if (after[0]?.id !== latest.id)
+        fail(
+          `the newest deployment changed during the soak (${latest.id} is now ${after[0]?.id || "none"}); run check again`,
+        );
+    }
+    // check: the smoke test pinned to each live version, then Workers Logs errors for the new one; reads only.
+    // They run at the same time; their output is printed afterwards, in the same order as before.
+    const smokeRuns = infos.map(({ info }) => {
       const expect = /^[0-9a-f]{40}$/.test(info.commit)
         ? ["--expect-commit", info.commit, ...(info.version ? ["--expect-version", info.version] : [])]
         : ["--no-expect"];
-      const args = ["tests/prod-check.ts", ...expect, "--version-id", info.id];
-      console.log(`\n== smoke test pinned to ${info.id}: node ${args.join(" ")}`);
-      const smoke = spawnSync("node", args, {
-        cwd: root,
-        stdio: "inherit",
-        env: { ...process.env, MINI_BASE_URL: origin },
-      });
-      if (smoke.status !== 0) failed++;
-    }
+      return { id: info.id, args: ["tests/prod-check.ts", ...expect, "--version-id", info.id] };
+    });
     const watched = roles?.next || mainOf(latest);
     const logArgs = [
       "scripts/logs.ts",
@@ -353,8 +436,26 @@ async function rollout(r: RolloutOpts) {
       "--hours",
       String(r.hours),
     ];
+    const [smokes, logs] = await Promise.all([
+      Promise.all(
+        smokeRuns.map(async (s) => ({
+          ...s,
+          result: await runAsync("node", s.args, {
+            cwd: root,
+            env: { ...process.env, MINI_BASE_URL: origin },
+          }),
+        })),
+      ),
+      runAsync("node", logArgs, { cwd: root, env: process.env }),
+    ]);
+    let failed = 0;
+    for (const smoke of smokes) {
+      console.log(`\n== smoke test pinned to ${smoke.id}: node ${smoke.args.join(" ")}`);
+      process.stdout.write(smoke.result.stdout);
+      process.stderr.write(smoke.result.stderr);
+      if (smoke.result.status !== 0) failed++;
+    }
     console.log(`\n== Workers Logs errors for ${watched}: node ${logArgs.join(" ")}`);
-    const logs = run("node", logArgs);
     if (logs.status !== 0) {
       console.error(logs.stderr.trim());
       failed++;
@@ -370,8 +471,11 @@ async function rollout(r: RolloutOpts) {
   }
 
   if (r.action === "step" || r.action === "promote") {
-    const roles = rolesOf(list);
+    const { roles, versions } = await rolesOf(list);
     if (!roles) fail(`refusing: no rollout split is active (${describe(latest.versions || [])}); start one first`);
+    // promote's commit check uses the version read above, so nothing can fail between the split and the health wait
+    const info = versions.find((v) => v.id === roles.next);
+    if (r.action === "promote" && !info) fail(`no version read for ${roles.next}`);
     const share = r.action === "promote" ? 100 : r.percent;
     const plan = planDeploy(list, roles.next, share);
     split(plan.versions, opts.message || `rollout ${r.action}: ${roles.next} ${share}%`, latest);
@@ -379,8 +483,7 @@ async function rollout(r: RolloutOpts) {
       for (const line of nextCommands(opts.mode, "split", roles.next, origin)) console.log(line);
       return;
     }
-    const info = versionOf(roles.next);
-    if (/^[0-9a-f]{40}$/.test(info.commit)) await waitForHealth(origin, info.commit, info.version, 10);
+    if (info && /^[0-9a-f]{40}$/.test(info.commit)) await waitForHealth(origin, info.commit, info.version, 10);
     for (const line of nextCommands(opts.mode, "promoted", roles.next, origin)) console.log(line);
     return;
   }
@@ -389,13 +492,17 @@ async function rollout(r: RolloutOpts) {
   const plan = planRollback(list, r.version || undefined);
   if (!plan.target) fail("no earlier version to roll back to; pass --version <uuid>");
   console.log(`${label} ${worker}: rollback from ${describe(latest.versions || [])} to ${plan.target} 100%`);
-  const info = versionOf(plan.target);
+  const serving = latest.versions || [];
+  const read = await versionsOf([plan.target, ...serving.map((v) => v.version_id)]);
+  const info = read[0];
+  if (!info) fail(`no version read for ${plan.target}`);
   console.log(`  serving (deployment ${latest.id}, "${latest.message}"):`);
-  for (const v of latest.versions || []) {
-    const s = versionOf(v.version_id);
+  serving.forEach((v, i) => {
+    const s = read[i + 1];
+    if (!s) fail(`no version read for ${v.version_id}`);
     say(s, v.percentage);
     console.log(`    message "${s.message}"`);
-  }
+  });
   console.log("  rolling back to:");
   say(info, 100);
   console.log(`    message "${info.message}"`);

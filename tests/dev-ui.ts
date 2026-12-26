@@ -11,7 +11,9 @@ import path from "node:path";
 const base = process.env.MINI_BASE_URL || "http://127.0.0.1:5173";
 const shots = path.join(os.tmpdir(), "mini-chat-dev-shots");
 fs.mkdirSync(shots, { recursive: true });
-const browser = await launchLight();
+// 3 was fastest measured on an 8 vCPU box, and they share one browser turn.
+const browsers = await Promise.all(Array.from({ length: 3 }, () => launchLight()));
+let turn = 0;
 const sizes = [
   { name: "1280", width: 1280, height: 900 },
   { name: "390", width: 390, height: 844 },
@@ -213,7 +215,9 @@ async function stub(page: Page, { configured, calls = { progress: [] } }: StubOp
   });
 }
 async function open(size: Size, setup?: OpenSetup) {
-  const ctx = await browser.newContext({ viewport: { width: size.width, height: size.height } });
+  const n = turn++;
+  // the browsers take turns; the ! is safe because the list is never empty
+  const ctx = await browsers[n % browsers.length]!.newContext({ viewport: { width: size.width, height: size.height } });
   // __Host- needs Secure and no Domain: the { url } form sets secure only for https, and a dotless domain is host-only
   if (setup?.cookie)
     await ctx.addCookies([
@@ -248,9 +252,9 @@ async function shot(page: Page, name: string) {
   await page.screenshot({ path: path.join(shots, `dev-${name}.png`), fullPage: true });
 }
 
-for (const size of sizes) {
+async function signedOut(size: Size) {
   // 1. Real server, signed out: the gate offers Twitch sign-in and hides the app.
-  let { ctx, page } = await open(size);
+  const { ctx, page } = await open(size);
   assert.match(await text(page, "#gate-text"), /Sign in with the nesszerra Twitch account/);
   assert.equal(
     await page.getAttribute("#gate-actions a", "href"),
@@ -260,9 +264,11 @@ for (const size of sizes) {
   assert.equal(await page.isVisible("#app"), false);
   await shot(page, `signed-out-${size.name}`);
   await ctx.close();
+}
 
+async function unconfigured(size: Size) {
   // 2. Owner, integrations not configured: the editor and release steps are hidden, and the page points to the local CLI flow.
-  ({ ctx, page } = await open(size, { stub: { configured: false } }));
+  const { ctx, page } = await open(size, { stub: { configured: false } });
   assert.equal(await page.isVisible("#app"), true);
   assert.match(await text(page, "#summary-title"), /chat offline/);
   // lead counters first, then the rest by name; a day without a counter shows a dash
@@ -281,9 +287,11 @@ for (const size of sizes) {
   assert.equal(await devToolsOpen(page), false, "developer tools start folded");
   await shot(page, `unconfigured-${size.name}`);
   await ctx.close();
+}
 
+async function signUps(size: Size) {
   // Sign-up steps while the room reads are out, then after a refresh whose request fails.
-  ({ ctx, page } = await open(size));
+  const { ctx, page } = await open(size);
   await stub(page, { configured: true });
   let answer = () => {};
   const held = new Promise<void>((done) => (answer = done));
@@ -337,10 +345,12 @@ for (const size of sizes) {
   release();
   await waitText(page, "#signups", /Overlay connected1100%/);
   await ctx.close();
+}
 
+async function configured(size: Size) {
   // 3. Owner, everything configured: channel progress, then load, save and deploy in the developer tools.
   const calls = { progress: [] };
-  ({ ctx, page } = await open(size, { stub: { configured: true, calls } }));
+  const { ctx, page } = await open(size, { stub: { configured: true, calls } });
   await waitText(page, "#channels-title", /^3 channels are on, 1 with an overlay open right now$/);
   assert.deepEqual(
     calls.progress,
@@ -406,10 +416,10 @@ for (const size of sizes) {
   await ctx.close();
 }
 
-if (process.env.MINI_OWNER_COOKIE) {
+async function realOwner() {
   // 4. Unstubbed owner session against the local Worker (real Durable Object storage).
   // !: sizes has two entries
-  const { ctx, page } = await open(sizes[0]!, { cookie: process.env.MINI_OWNER_COOKIE });
+  const { ctx, page } = await open(sizes[0]!, { cookie: process.env.MINI_OWNER_COOKIE! });
   assert.equal(await page.isVisible("#app"), true);
   assert.match(await text(page, "#github-missing"), /GITHUB_TOKEN/);
   assert.equal(await hidden(page, "#local-release"), false);
@@ -417,6 +427,14 @@ if (process.env.MINI_OWNER_COOKIE) {
   await page.screenshot({ path: path.join(shots, "dev-real-owner-1280.png"), fullPage: true });
   await ctx.close();
 }
-await browser.close();
+
+try {
+  const flows: Promise<void>[] = [];
+  for (const size of sizes) flows.push(signedOut(size), unconfigured(size), signUps(size), configured(size));
+  if (process.env.MINI_OWNER_COOKIE) flows.push(realOwner());
+  await Promise.all(flows);
+} finally {
+  await Promise.all(browsers.map((b) => b.close()));
+}
 assert.deepEqual(errors, [], "browser errors:\n" + errors.join("\n"));
 console.log("dev UI checks passed; screenshots in " + shots);

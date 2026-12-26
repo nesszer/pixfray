@@ -15,6 +15,95 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.35.6 - 2026-12-26
+
+Removes two test score listings that no test, script or doc reads.
+
+- `tests/fixtures/rig/app-scores.json`, `tests/fixtures/rig/tap-scores.json`: deleted (34,330 bytes). They were one-off outputs of `scripts/rig-score.ts`; the rig pictures, masks, `expect.json` and `scores.json` stay.
+
+On the character upload page, an earlier picture that finishes loading late no longer replaces the one picked last.
+
+- `src/served/upload.ts`: each file input counts its picks and drops a read that a newer pick has replaced. Before, a
+  slow older picture was stored last and Save sent it.
+- `tests/encode-failures.ts`: two cases hold back the first picture, one per artwork mode.
+
+## 0.35.5 - 2026-12-26
+
+Repeat visits reuse the page font, home stills and scene pictures for a day instead of asking about each one again.
+The files keep their names, so tests/cache-fixed-names.test.ts pins their bytes.
+
+- `public/_headers`: a day plus a week of `stale-while-revalidate` for `/assets/fonts/*`, `/assets/home/*` and `/assets/scene/*`.
+
+Makes the browser tests faster on a box by running independent parts side by side and waiting for the real condition instead of a fixed time.
+
+- `tests/chrome.ts`: closing Chrome no longer waits for an answer a finished Chrome never sent (it ends when Chrome exits).
+- `tests/smoke.ts`: 33.1 s before, 8.1 s median after on a box (5 runs, all exit 0); the home page, demo, chat and live parts run side by side in two Chromes.
+- `tests/dev-ui.ts`: 14.0 s before, 6.4 s median after on a box (5 runs, all exit 0); the signed-out, not-configured, sign-up and configured pages run side by side in three Chromes.
+- `tests/shaders.ts`: 11.6 s before, 5.02 s median after on a box (5 runs, all exit 0); four Chromes start while the page builds, and the 11 checks run on those pages at once.
+- `tests/twitch-loop.ts`: 9.1 s before, 5.58 s median after on a box (5 runs, all exit 0). This is 1.6x, so it did not reach 2x. The fake clock moves the admin page's 3-second re-read, and sign-in waits for the refused redirect instead of a page load.
+- `tests/overlay-gpu-restart.ts`: 2.9 s before, 2.06 s median after on a box (5 runs, all exit 0). This is 1.4x, so it did not reach 2x. The wait for the redraw is now the real condition (five pictures drawn again) instead of a fixed 1.5 s.
+
+## 0.35.4 - 2026-12-26
+
+Making a sprite from a picture is about twice as fast the first time and three times as fast after that, with the same result to the pixel.
+
+- `src/gridcut.ts`: a max flow on the pixel grid that keeps its search trees between pushes and its flow between rounds, in place of an edge list built anew each round. In Node the graph cut takes 12 ms on average, 87 ms before (first call: 24 ms, 99 ms before).
+- `src/autosprite.ts`: a heap that moves each entry once instead of swapping for the distance from the border, tables for the color math, and pictures with no clear subject skip the cut. Whole sprite, first picture: median 106 ms, 219 ms before (slowest 127 ms, 346 ms before). Later pictures: median 56 ms, 170 ms before.
+- `src/walk.ts`, `src/sprite-worker.ts`: the walk uses the art its sprite just made. Median 33 ms, 97 ms before.
+- `tests/cutout-exact.test.ts`: stored results of the old version on the 26 pictures, with a tap, with the background kept, on parts of two pictures, and through the worker.
+
+## 0.35.3 - 2026-12-26
+
+Removes options and fields in the overlay code that nothing uses, and adds the first tests of the overlay's own Twitch chat reader. Viewers and streamers see no change.
+
+- `src/served/chat.ts`: messages no longer carry `timestamp`, moderation events `duration`, or status events `channel` and `retryInMs`; no code read them. The three handlers are required, as its one caller passes them.
+- `src/served/atlas.ts`: `planAtlas` loses its unused column option, and `uploadBody` requires the atlas its caller always sends.
+- `src/served/overlay-loot.ts`: `lootDebug` loses its unused clock argument.
+- `tests/served-chat.test.ts` (new): messages, moderation events, status events, reconnecting and PING.
+
+## 0.35.2 - 2026-12-26
+
+The home page arena draws its six fighters from their ready idle pictures (`public/assets/idle/<id>.png`, about 30 KB for all six) instead of six full sprite sheets (628 KB) and `characters.json`. On slow 4G the first 3D frame comes about twice as soon. The scene, the controls and the sound are the same. If `characters.json` fails to load, the arena still has its fighters.
+
+- `src/intro/main.ts`: the fighters come from the idle pictures, which are asked for before the scene is built.
+- `tests/intro-bench.ts` (new): the repeatable measurement of the intro, with four speed cases and a blocked-picture case.
+- `tests/intro-load.ts` (new): checks what loads before the first 3D frame, and that the arena uploads the same geometry and makes the same draw calls.
+
+Medians of 5 runs each with `node tests/intro-bench.ts`, both versions in turns on one box, before (commit f9d97fc) to after. Draw calls are counted, not drawn, because a box has no graphics card.
+
+- slow 4G, 1440 px, 1x CPU: first 3D frame 6026 to 2931 ms, longest freeze 142 to 370 ms
+- slow 4G, 390 px phone, 6x slower CPU: first 3D frame 6782 to 3413 ms, longest freeze 589 to 594 ms
+- no network limit, 1440 px, 1x CPU: first 3D frame 1075 to 1057 ms, longest freeze 544 to 528 ms
+- no network limit, 1440 px, 6x slower CPU: first 3D frame 1533 to 1526 ms, longest freeze 671 to 667 ms
+- loaded before the first 3D frame at 1440 px: 1000 to 380 KB
+
+One number gets worse: the longest freeze on slow 4G at 1x CPU, 142 to 370 ms. The suspected cause is the wait for shaders to compile, which the long download used to hide. It is shorter than the freeze on a fast network, and it happens behind the loader.
+
+The home page no longer loads the sheets and `characters.json` ahead of the fighter page, so a visitor who goes on to that page downloads what it needs there.
+
+## 0.35.1 - 2026-12-26
+
+Makes the release tools answer faster and adds `rollout check --soak <seconds>`, so a soak no longer needs a hand-written sleep.
+
+- `rollout status`: each `bunx cf` start reuses compiled code (`NODE_COMPILE_CACHE`, `scripts/lib/cf.ts`). Staging median of 5 runs with one live version: 5460 ms before, 4368 ms after. During a split the versions are also read at the same time; that part was not timed on staging.
+- `rollout check`: the smoke tests and the error log query run at the same time, and its `cf` calls use the same compile cache. Staging median of 5 runs with one live version: 13627 ms before, 5316 ms after.
+- `rollout check --soak <seconds>` (0 to 3600): waits until the newest deployment has served that long, and until each live version answers health with its commit (60 s limit per version). It exits 1 on that timeout or when the newest deployment changes during the wait.
+- `rollout start`, `step` and `status` print one more hint line during a split: the `rollout check --soak <seconds>` command.
+- `scripts/logs.ts`: `--limit` (up to 2000) is read in one call, `--errors` makes one query instead of two, and the `cf` call uses the same compile cache. Staging median of 5 runs: `--mode test` 3798 ms before, 1982 ms after; `--mode test --errors --hours 72` 6584 ms before, 2848 ms after; `--mode test --errors --hours 1` 3765 ms before, 1871 ms after.
+- A log answer that is missing, unreadable or unfinished now exits 1. It never reads as no errors.
+
+An OBS overlay whose scene is hidden no longer drops and reopens its connection every couple of minutes. After five minutes hidden, Chromium holds a page's timers back, some of them to once a minute, so the 20 s ping went out too late and the 45 s watchdog replaced a healthy socket. In a hidden Chrome page the old client reconnected 5 times in 20 minutes, the new one never.
+
+- `src/served/arena-client.ts`: after 35 s of silence the watchdog sends its own ping, and replaces the socket only when nothing arrives in the next 10 s. A dead connection on a visible overlay is still replaced after 45 s; on a hidden one it can take up to about three minutes.
+
+A viewer's sprite upload refused because the review list is full no longer deletes the viewer's earlier sprite. The queue is now checked before anything is written, so the refused send keeps a waiting or rejected sprite as it was.
+
+- `server/sprites.ts`: the `POST /sprites` transaction checks the queue (other viewers' waiting sprites only) before it deletes the viewer's own waiting or rejected sprite.
+- `tests/channel-shop.test.ts`: a refused send keeps a rejected sprite; a waiting sprite is replaced while the queue is full; a rejected sprite is replaced while the queue has room.
+- `docs/CONTRACTS.md`: the `queue_full` rule for sprites.
+
+The What's new page names the chat-first fighter page and Stream setup that shipped in 0.35.0 without an entry.
+
 ## 0.35.0 - 2026-12-26
 
 The fighter page is built around a practice chat. Its line starts as `I fight as <picked fighter>`; **Send** saves the pick through the same profile form as before, and the bot answers a name that matches no fighter or more than one. A character rail under the 3D stage picks fighters too, and the page shows one preview beside the chat on desktop.

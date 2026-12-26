@@ -90,9 +90,11 @@ gets the page, which offers sign-in or `/start`. The intro's main buttons say "B
 stored one in this browser (`localStorage` `pixfray:channel`, src/intro/back.ts). Pages on the staging and test hosts also
 send `X-Robots-Tag: noindex, nofollow`. Hashed bundles under `/assets/build/` are cached for a year (`immutable`);
 the character sprite sheets (`/assets/<name>.png`, one path segment, so never `/assets/build/`), their idle pictures
-(`/assets/idle/<name>.png`) and tile pictures (`/assets/thumb/<id>.webp`) for a day plus a week of
-`stale-while-revalidate`, and `/assets/characters.json` for 5 minutes plus a day stale (public/_headers; only one
-`Cache-Control` rule may match a path, tests/security.test.ts); everything else is revalidated.
+(`/assets/idle/<name>.png`), tile pictures (`/assets/thumb/<id>.webp`), the page font (`/assets/fonts/`), home stills
+(`/assets/home/`) and scene pictures (`/assets/scene/`) for a day plus a week of `stale-while-revalidate`, and
+`/assets/characters.json` for 5 minutes plus a day stale (public/_headers; only one `Cache-Control` rule may match a
+path, tests/security.test.ts); everything else is revalidated. A changed file in the fonts, home or scene folders needs a
+new file name, because tests/cache-fixed-names.test.ts pins its content.
 
 Character tiles: a built-in character's tile shows its tile picture, a ready-made 3D render (`bun run build:thumbs`
 after a sheet or the 3D tile drawing in src/voxthumb.ts changes; tests/thumbs.test.ts fails on a missing picture or a changed idle frame, not on changed drawing code), and never requests its sheet, also without WebGL or with the browser's data saver on. An uploaded
@@ -274,7 +276,8 @@ before it. The only
 message a client may send is the text `ping`, which the room's WebSocket auto-response answers with
 `pong` without waking the Durable Object; any other client message closes the socket with 1008.
 `src/served/arena-client.ts` pings every 20 s and replaces a socket that has received nothing, not even
-`pong`, for 45 s (half open). Reconnect with backoff, and read `GET /api/state/:channel` once on load (the overlay's channel-off check and
+`pong`, for 45 s (half open). After 35 s of silence it sends one more `ping` and waits 10 s for the answer, because a
+hidden page (an OBS source whose scene is off) can run its timers as rarely as once a minute and may not have pinged. Reconnect with backoff, and read `GET /api/state/:channel` once on load (the overlay's channel-off check and
 first snapshot are the same read) and again after each reconnect. A fresh load needs no second read, since a socket that
 opens gets its snapshot at once; the client asks again only when the first read failed.
 
@@ -627,7 +630,7 @@ Viewer sprites (server/sprites.ts):
   `source:"viewer"`, `license:"Uploaded by <name>"` and carry `owner`. Only the owner may wear one; the page lists only
   the viewer's own.
 - One live and one waiting sprite per viewer. Limits (`SPRITE_LIMITS`): PNG at most 128 by 128 px and 64 KB, 6 sends and
-  3 AI redraws per viewer per UTC day, 60 AI redraws per channel per day, no more AI redraws that day after 3 failed ones per viewer, 40 waiting and 300 approved per channel.
+  3 AI redraws per viewer per UTC day, 60 AI redraws per channel per day, no more AI redraws that day after 3 failed ones per viewer, 40 waiting and 300 approved per channel. A send refused with `queue_full` or `daily_limit` leaves the viewer's earlier waiting or rejected sprite in place; a full queue doesn't count the viewer's own waiting sprite, which the new send replaces.
 - Walk: one PNG of 4 frames in a row, `4*(still.width+64)` by `still.height` (at most 768 by 128 px), at most 65,536
   bytes; the POST body limit covers still plus walk. Its URL is the sprite id plus `_walk`; the catalog entry adds
   `walk:{url, frames}` only when the row is live and approved with `walk:true` (`walk_ok = 1`). Public `_walk` is
@@ -798,7 +801,7 @@ The channel Durable Object is split along these seams; each room module takes th
 | `server/feedback.ts`, `tests/feedback.test.ts` | the !feedback command: the feedback and feedback_uses tables, text cleaning, limits, the list for the owner route and the Discord notice limiter |
 | `server/room-shared.ts` | Row and message types, profile reads and writes, `looksLogins` (the login list of `/looks`), `own`, `errorText` |
 | `src/served/overlay.ts` | Overlay entry; `overlay-stage`, `-sprites`, `-move`, `-duels`, `-fx`, `-draw`, `-frame` (text width cache, `sceneIdle`, `createDrawLoop`: the draw loop stops on an empty, still stage and `wake()` in `overlay-stage` or a 250 ms check restarts it), `-sync` (version reload), `-demo`; `crowd.ts` stage spacing (`FIGHTER_SPACE`, `stageFit` for `stageCap()` in `overlay-stage`, `openSpot` where `spawn` puts a newcomer, `separate` the per-frame push-apart in `-draw`, `stillWalking` its walk-or-stand check after the push, then `-draw` draws back to front by lane, `walkStep` the free walker's frame step in `-move` (stroll to a random spot on its own floor, `ownFloor`: `roomGap` short of its neighbours and clear of duels; rest there, then pick the next; at most one turn every `TURN_EVERY` ms) and `keepOnStage` its walls); `lookalikes.ts` recolour families (`LOOKALIKES`, `familyOf`, `pickAvatar`: the random character `spawn` in `overlay-stage` gives a chatter without a chosen one skips every family on stage); `pixels.ts` canvas helpers (`opaqueBox`, `drawGrid`, `Frame`), also used by `src/ui.ts` |
-| `src/intro/main.ts` | Home page entry: the live 3D ring. `chat.ts` the example chat, which owns the duel's clock and works without WebGL; `duel.ts` the sample duel's timeline (`duelAt`, `readCommand`); `page.ts` the loader and shared page helpers, `film.ts` the post-processing pass, `world.ts` the arena scene |
+| `src/intro/main.ts` | Home page entry: the live 3D ring. Each fighter is its idle picture (`/assets/idle/<id>.png`, about 30 KB for all six), not its sheet. `chat.ts` the example chat, which owns the duel's clock and works without WebGL; `duel.ts` the sample duel's timeline (`duelAt`, `readCommand`); `page.ts` the loader and shared page helpers, `film.ts` the post-processing pass, `world.ts` the arena scene |
 | `src/admin/characters.ts` | Uploads; takes `formatBytes` and `LIMITS` from `src/served/atlas.ts` |
 
 `ChannelRoom` keeps the `game_state` row in memory (`stateCache`): `readStoredState` and `readState` select it once per
