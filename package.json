@@ -1,6 +1,6 @@
 {
   "name": "pixfray",
-  "version": "0.34.9",
+  "version": "0.35.0",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -19,6 +19,7 @@
     "check:fast": "node scripts/passes.ts run fast",
     "check:fast:run": "bun run format:check && bun run lint && bun run typecheck",
     "check": "node scripts/doctor.ts && node scripts/check.ts",
+    "check:changed": "node scripts/doctor.ts && node scripts/check-changed.ts",
     "check:box": "node scripts/check-box.ts",
     "ci:box": "node scripts/check-box.ts --ci",
     "test": "node tests/smoke.ts",

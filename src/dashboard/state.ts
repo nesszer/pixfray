@@ -104,33 +104,50 @@ export const state: {
 };
 
 export const stage = addStage($<HTMLCanvasElement>("#preview"));
-// The 3D fighter loads after the page works; without WebGL the card keeps the 2D stage.
+// The 3D fighter loads after the page works; without WebGL or under reduced motion the card keeps the 2D stage.
 let fighter3d: Fighter3D | null = null;
-if (CHANNEL_PICKED && !navigator.connection?.saveData) {
+if (CHANNEL_PICKED && !navigator.connection?.saveData && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
   import("../fighter3d.ts")
     .then(({ createFighter3D }) => {
-      $("#showcase").hidden = false;
       try {
         fighter3d = createFighter3D($<HTMLCanvasElement>("#preview3d"), { zoom: 1.2 });
       } catch {
-        $("#showcase").hidden = true;
         return;
       }
-      $(".fighter-card").classList.add("has-3d");
+      // a channel that was never set up has no fighter to show (showOff in save.ts)
+      $("#showcase").hidden = Boolean(state.off) && state.off !== "paused";
+      $("#showcase").classList.add("has-3d");
       render3d();
+      if (rival3d) fighter3d.setRival(rival3d);
+      if (duelAt !== null) fighter3d.duel((performance.now() - duelAt) / 1000);
     })
     .catch(() => {});
 }
+// The practice rival and duel clock (src/dashboard/practice-view.ts); both wait for the 3D fighter to load.
+let rival3d: Look | null = null;
+let duelAt: number | null = null; // performance.now() when the practice duel began; null when none is on
+export function setRival3d(look: Look | null) {
+  rival3d = look;
+  fighter3d?.setRival(look);
+}
+export function duel3d(seconds: number | null) {
+  duelAt = seconds === null ? null : performance.now() - seconds * 1000;
+  fighter3d?.duel(seconds);
+}
 // The loadout the stage should show; a picture that arrives late redraws this one, not the picked look.
 let wanted: Loadout = state.d;
+let onStage = false; // the 3D stage has drawn a fighter
 export function render3d(d: Loadout = state.d) {
   if (!fighter3d || !d) return;
   wanted = d;
+  // practice keeps the fighter it opened with; leave() in practice-view.ts redraws the picked look afterwards
+  if (onStage && $("#showcase").classList.contains("practicing")) return;
   const entry = entryOf(d.avatar),
     pet = petById(d.pet);
   const look = composeLook(entry, { hat: d.hat, pet, looks: looks(d) });
   if (look) {
     fighter3d.set(look);
+    onStage = true;
     // the intro's lock-on readout; entry!: composeLook returns a look only for an entry
     const i = pickable().indexOf(entry!);
     $("#readout-name").textContent = entry!.label || entry!.id; // entry!: as above

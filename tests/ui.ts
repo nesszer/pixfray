@@ -9,6 +9,7 @@ import { b64, makePng } from "./upload-helpers.ts";
 import type { Loose } from "./fakes.ts";
 import { MODEL_URL } from "../src/tap-files.ts";
 import { POSE_MODEL_URL } from "../src/pose-files.ts";
+import { ACCEPT_MS, DUEL_TIMEOUT_MS } from "../src/admin/chat-lines.ts";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { REPORT, isSelected, missedLines, readSelection } from "../scripts/lib/ui-box.ts";
@@ -578,6 +579,22 @@ const botSite = {
   botCommands: { commands: [], counters: [], max: 50 },
   botStatus: null,
 };
+// The bot's status as server/channel.ts botStatus() answers it: every field present, zero or empty when unused.
+const botStatusOf = (fields: object) => ({
+  heardAt: 0,
+  heard: "",
+  sentAt: 0,
+  sent: 0,
+  failedAt: 0,
+  failed: 0,
+  failedReason: "",
+  failedText: "",
+  heldAt: 0,
+  heldReason: "",
+  recent: 0,
+  cap: 18,
+  ...fields,
+});
 // who may be a function, for a session that changes during the test
 const stubSession = (page: Page, who: object | null | (() => object | null), isOwner = false) =>
   page.route("**/api/session", (r) =>
@@ -699,7 +716,7 @@ try {
       await page.locator("#char-groups [data-group=all]").click();
       // Tabs: the rules link opens Rules; the hash picks the tab on load.
       await hidden(page, "#panel-shop");
-      await page.locator('.hero-copy a[href="#duels"]').click();
+      await page.locator('.fight-how a[href="#duels"]').click();
       await attrIs(page, "#tab-rules", "aria-selected", "true");
       await visibleIs(page, "#duels", true);
       assert.equal(new URL(page.url()).hash, "#duels");
@@ -727,6 +744,9 @@ try {
       await hidden(page, "#app");
       await textHas(page, "#gate-text", /Sign in|isn't set up/);
       await shot(page, "admin-signed-out-real-" + s.name);
+      await page.goto(base + "/admin/?channel=miolafff"); // signed out, the h1 still names the link's channel
+      await page.waitForFunction(() => !document.querySelector("#gate-text")!.textContent.includes("Checking")); // as above
+      await textHas(page, "#setup-title", /for miolafff$/);
     });
 
   // 1a. /changelog/ reads at both widths; the release index sits beside the notes on wide screens only.
@@ -919,6 +939,8 @@ try {
     await page.goto(base + "/?channel=nesszerra");
     await page.waitForSelector("#characters input[name=character]");
     const first = page.locator("#characters .char-option:visible").first();
+    // the picker sits below the fold in the chat-first layout and tiles paint only near the viewport, so scroll to it like a user would
+    await first.scrollIntoViewIfNeeded();
     // the image's span starts with has-vox, so wait for the fallback canvas, whose span gets it once painted
     await first.locator(".thumb.has-vox canvas.vox").waitFor({ timeout: 15000 });
     const drawn = await first.locator("canvas.vox").evaluate((c: HTMLCanvasElement) => {
@@ -1045,9 +1067,9 @@ try {
     await checkedIs(page, "#char-soldier", true, "the pick made while signed out came back");
     await hidden(page, "#others", "a restored draft is not replaced by an offer");
     await page.screenshot({ path: shots + "/viewer-draft-restored-390.png", fullPage: false });
-    // A plain visit with no fighter here: one offer per usable fighter elsewhere.
-    await page.reload();
-    await page.waitForSelector("#others:not([hidden]) button");
+    // A plain visit with no fighter here: one offer per usable fighter elsewhere. A fresh visit, not a reload:
+    // a reload restores the scroll position, and past 40px the chat panel folds and hides the offer.
+    await visit(page, "/?channel=nesszerra", "#others:not([hidden]) button");
     assert.deepEqual(
       await page.locator("#others button").allTextContents(),
       ["Use my miolafff fighter"],
@@ -1192,7 +1214,7 @@ try {
         await page.waitForFunction(
           () => document.querySelector("#tab-fighter")?.getAttribute("aria-selected") === "true",
         );
-        const bar = await box(page, ".hero-card"),
+        const bar = await box(page, ".fight-stage"),
           vh = page.viewportSize()!.height; // newPage sets a viewport
         assert.ok(
           Math.abs(bar.y) <= 1 && bar.height < vh / 2,
@@ -1200,7 +1222,7 @@ try {
         );
         // the tabs stick under the compact preview, so the section clears them too
         const up = await box(page, "#upgrades"),
-          tabRow = await box(page, ".hero-pick .tabs");
+          tabRow = await box(page, ".fight-pick .tabs");
         assert.ok(
           up.y >= Math.max(bar.y + bar.height, tabRow.y + tabRow.height) - 1,
           "the picked section scrolls clear of the preview bar and tabs at " +
@@ -1257,12 +1279,34 @@ try {
       await hidden(page, "#next-step");
       await page.locator("label[for=char-adventurer]").click();
       await page.locator("#save").click();
+      // past 40px the chat folds, which hides the next step by CSS; back at the top it unfolds
+      await page.evaluate(() => window.scrollTo(0, 0));
       await page.waitForSelector("#next-step:not([hidden])");
       await textIs(page, "#save-status", "", "the next step replaces the plain saved line");
+      // 2c: a fresh save with no record swaps the form row for the gold next step; a change of look brings Send back
+      await visibleIs(page, "#next-duel", true, "Next: try one duel shows after a fresh save at " + s.name);
+      await textIs(page, "#next-duel", "Next: try one duel", "the gold next step reads Next: try one duel");
+      assert.equal(
+        await page.evaluate(() => document.activeElement?.id),
+        "next-duel",
+        "after a save the keyboard is on the next step at " + s.name,
+      );
+      await visibleIs(page, "#save", false, "the save button leaves the form row once the next step shows");
+      await page.click("label[for=char-soldier]");
+      await visibleIs(page, "#next-duel", false, "a change of look hides the next step");
+      await visibleIs(page, "#save", true, "a change of look brings Send back");
       if (s.name !== "1280") {
-        const bar = await box(page, ".hero-card"),
+        // the stage, its rail and the whole chat panel fit the first screen with the next step shown
+        const stage = await box(page, ".fight-stage"),
+          chat = await box(page, ".fight-chat"),
           vh = page.viewportSize()!.height; // newPage sets a viewport
-        assert.ok(bar.height < vh / 2, "preview bar with the next step still fits at " + s.name);
+        assert.ok(
+          chat.y >= 0 && chat.y + chat.height <= vh + 1 && stage.y + stage.height <= chat.y + 1,
+          "stage and chat panel fit the first screen with the next step at " +
+            s.name +
+            ": " +
+            JSON.stringify({ stage, chat }),
+        );
       }
       await shot(page, "viewer-first-run-" + s.name, false);
     });
@@ -2368,7 +2412,7 @@ try {
       await textIs(page, "#fray-live", "Waiting for !fray");
       await attrIs(page, "#fray-open", "href", "https://www.twitch.tv/popout/nesszerra/chat");
       await shot(page, "admin-fray-step-" + s.name, "#check-fray");
-      botStatus = { heardAt: now, sentAt: 0, failedText: "Twitch rate limit (429)" };
+      botStatus = botStatusOf({ heardAt: now, failedText: "Twitch rate limit (429)" });
       await waitText(page, "#fray-live", /its answer didn't go out: Twitch rate limit \(429\)$/, { timeout: 8000 });
       // folded, it still says the try failed
       await page.click("#check-bot .step-toggle");
@@ -2379,14 +2423,14 @@ try {
       assert.deepEqual(small, [], "every setup button is at least 44 px high");
       // the answer to !fray off doesn't finish the step: a bot that is off ignores every other command
       botEnabled = false;
-      botStatus = { heardAt: now, sentAt: now, failedText: "" };
+      botStatus = botStatusOf({ heardAt: now, sentAt: now, sent: 1 });
       await waitText(page, "#check-fray [data-detail]", /^The bot is turned off\.$/, { timeout: 15000 });
       await textIs(page, "#check-fray [data-badge]", "To do");
       await page.click("#check-fray .step-toggle");
       botEnabled = true;
-      botStatus = { heardAt: now, sentAt: 0, failedText: "" };
+      botStatus = botStatusOf({ heardAt: now });
       await waitText(page, "#fray-text", /^The bot answers in your chat/, { timeout: 15000 });
-      botStatus = { heardAt: now, sentAt: now, failedText: "" };
+      botStatus = botStatusOf({ heardAt: now, sentAt: now, sent: 1 });
       await waitText(page, "#fray-live", /^The bot answered\. Viewers can play now\.$/, { timeout: 8000 });
       await hidden(page, "#fray-setup");
       await textIs(page, "#check-title", "Stream setup is done");
@@ -2723,6 +2767,7 @@ try {
           await visibleIs(page, "#chat-box", true, name + ": the chat connection shows on a signed-up channel");
           if (query) {
             // the address only points at Connect chat: nothing is posted until the broadcaster presses it
+            await waitText(page, "#bot-status", /bot is allowed.*Press Connect chat/);
             await textHas(page, "#bot-status", /bot is allowed.*Press Connect chat/);
             assert.deepEqual(posts, [], "bot=allowed posts nothing by itself");
             assert.equal(new URL(page.url()).searchParams.get("bot"), null, "the flag leaves the address");
@@ -3133,11 +3178,13 @@ try {
     await page.route("**/api/state/*", (r) => json(r, { error: "off", off }, 403));
     await visit(page, "/?channel=newstreamer", "#off-note:not([hidden])");
     await textHas(page, "#off-note", /PixFray is off on newstreamer's channel right now/);
-    await visibleIs(page, ".fighter-card", true);
+    await visibleIs(page, ".fight-chat", true);
     off = "not_enabled";
     await visit(page, "/?channel=nobodyhere", "#off-note:not([hidden])");
     await textHas(page, "#off-note", /isn't set up on nobodyhere's channel/);
-    await hidden(page, ".fighter-card");
+    for (const gone of [".fight-chat", ".loadout"]) await hidden(page, gone);
+    await page.waitForSelector("#showcase.has-3d", { state: "attached" }); // the 3D code loads late and must not bring the stage back
+    await hidden(page, "#showcase");
     await shot(page, "viewer-not-set-up-390", false);
   });
   // 11. Builds: looking at another saved build is not an unsaved edit; leaving warns only after a real change.
@@ -3296,6 +3343,772 @@ try {
         });
       }
     });
+  // 3d. Picks by tile, arrow, grid and typed name: each pick shows its fighter, and Send or Enter saves that
+  //     fighter with exactly one POST whose body names it, with the same fields every time.
+  await withPage(sizes[0], async (page) => {
+    const posted: Loose[] = []; // Loose: each save body the page sent, by field
+    page.on("request", (r) => {
+      if (r.method() === "POST" && r.url().endsWith("/api/profile/nesszerra")) posted.push(r.postDataJSON());
+    });
+    await stubViewer(page, (r) => {
+      if (r.request().method() !== "POST") return json(r, myFighter({ avatar: "adventurer" }));
+      const body = r.request().postDataJSON();
+      return json(r, { profile: myFighter({ avatar: body.avatar }), revision: 4 });
+    });
+    await page.goto(base + "/?channel=nesszerra");
+    await page.waitForSelector("#rail-tiles .rail-tile");
+    const pickedId = async () =>
+      (await page.locator('input[id^="char-"]:checked').getAttribute("id"))?.slice("char-".length);
+    // networkidle alone returns at once when the page was idle before the save started, so wait for the save's answer
+    const answered = () =>
+      page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/api/profile/nesszerra"));
+    const saveAndCheck = async (want: string | undefined, how: string) => {
+      const before = posted.length;
+      await Promise.all([answered(), page.locator("#save").click()]);
+      await page.waitForLoadState("networkidle");
+      assert.equal(posted.length, before + 1, how + ": exactly one POST");
+      assert.equal(posted.at(-1)?.avatar, want, how + ": the POST names the picked fighter");
+    };
+    assert.equal(await pickedId(), "adventurer", "the stub's saved fighter is picked on load");
+
+    const tileId = await page.locator('#rail-tiles .rail-tile[aria-pressed="false"]').first().getAttribute("data-id");
+    assert.ok(tileId, "the rail has an unpicked tile");
+    await page.locator(`#rail-tiles .rail-tile[data-id="${tileId}"]`).click();
+    assert.equal(await pickedId(), tileId, "a tile pick selects that fighter");
+    await page.waitForLoadState("networkidle");
+    assert.equal(posted.length, 0, "a tile pick alone does not save");
+    await saveAndCheck(tileId, "tile then Send");
+
+    await page.locator("#rail-next").click();
+    const arrowId = await pickedId();
+    assert.notEqual(arrowId, tileId, "the arrow moves the pick");
+    assert.equal(
+      await page.locator('#rail-tiles .rail-tile[aria-pressed="true"]').getAttribute("data-id"),
+      arrowId,
+      "the rail marks the arrow's pick",
+    );
+    await saveAndCheck(arrowId, "arrow then Send");
+
+    const gridId = (
+      await page.$$eval('#characters input[id^="char-"]', (els) => els.map((e) => e.id.slice("char-".length)))
+    ).find((id) => id !== tileId && id !== arrowId);
+    assert.ok(gridId, "the grid lists a fighter other than the first two");
+    await page.locator(`label[for="char-${gridId}"]`).click();
+    assert.equal(await pickedId(), gridId, "a grid pick selects that fighter");
+    await saveAndCheck(gridId, "grid then Send");
+
+    const typed = (
+      await page.$$eval("#rail-tiles .rail-tile", (els) =>
+        els.map((e) => [e.getAttribute("data-id"), e.querySelector(".rail-name")?.textContent ?? ""]),
+      )
+    ).find(([id]) => ![tileId, arrowId, gridId].includes(id ?? ""));
+    assert.ok(typed?.[0] && typed[1], "the rail shows a fighter other than the three picked");
+    const before = posted.length;
+    await page.locator("#chat-line").fill("I fight as " + typed[1]);
+    await Promise.all([answered(), page.locator("#chat-line").press("Enter")]);
+    await page.waitForLoadState("networkidle");
+    assert.equal(posted.length, before + 1, "typed Enter: exactly one POST");
+    assert.equal(posted.at(-1)?.avatar, typed[0], "typed Enter: the POST names the typed fighter");
+    assert.equal(
+      new Set(posted.map((body) => Object.keys(body).sort().join(","))).size,
+      1,
+      "every save POST carries the same fields",
+    );
+  });
+
+  // 3e. Phone: the chat log shows above the form inside the fixed panel, with room to read it.
+  await withPage(sizes[1], async (page) => {
+    await stubViewer(page, myFighter({ avatar: "adventurer" }));
+    await visit(page, "/?channel=nesszerra", "#chat-log");
+    await visibleIs(page, "#chat-log", true, "the chat log shows at 390");
+    const log = await box(page, "#chat-log"),
+      chat = await box(page, ".fight-chat"),
+      vh = page.viewportSize()?.height ?? 0; // newPage sets a viewport
+    assert.ok(
+      log.height > 0 &&
+        log.y >= chat.y &&
+        log.y + log.height <= chat.y + chat.height + 1 &&
+        chat.y + chat.height <= vh + 1,
+      "the chat log sits inside the panel at 390: " + JSON.stringify({ log, chat, vh }),
+    );
+  });
+
+  // 3f. No horizontal overflow on the fighter page at 1440, 1280, 1000, 390 and 320, signed out and signed in.
+  for (const width of [1440, 1280, 1000, 390, 320])
+    for (const signedIn of [false, true])
+      await withPage({ width, height: 900 }, async (page) => {
+        if (signedIn) await stubViewer(page, myFighter({ avatar: "adventurer" }));
+        else await stubSession(page, null);
+        await visit(page, "/?channel=nesszerra", "#rail-tiles .rail-tile");
+        await noOverflow(page, "fighter page at " + width + (signedIn ? " signed in" : " signed out"));
+      });
+
+  // 3g. Fighter page fixes: the rail arrows' glyphs sit centred in their buttons; the picked tile's corners stay clear
+  // of its name, and at 1280x800 the name keeps 8 px above the window bottom with the rail still on the first screen;
+  // a signed-in viewer with no saved fighter sees one status line, and a saved fighter sees no "Pick a fighter" line.
+  for (const size of [
+    { width: 1280, height: 800 },
+    { width: 390, height: 844 },
+  ])
+    await withPage(size, async (page) => {
+      await stubSession(page, null);
+      await visit(page, "/?channel=nesszerra", "#rail-tiles .rail-tile");
+      for (const id of ["rail-prev", "rail-next"]) {
+        const glyph = await page.evaluate((btnId: string) => {
+          const btn = document.getElementById(btnId);
+          const node = btn && document.createTreeWalker(btn, NodeFilter.SHOW_TEXT).nextNode();
+          if (!btn || !node) return null;
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          const g = range.getBoundingClientRect();
+          const b = btn.getBoundingClientRect();
+          return { dx: g.x + g.width / 2 - (b.x + b.width / 2), dy: g.y + g.height / 2 - (b.y + b.height / 2) };
+        }, id);
+        assert.ok(glyph, id + " has a glyph");
+        assert.ok(
+          Math.abs(glyph.dx) <= 2 && Math.abs(glyph.dy) <= 2,
+          id +
+            " glyph centre is off its button centre by " +
+            JSON.stringify(glyph) +
+            " at " +
+            size.width +
+            "x" +
+            size.height,
+        );
+      }
+    });
+
+  // a phone on its side: the chat sits beside the fighter, clear of the top bar, and practice keeps a usable stage
+  for (const size of [
+    { width: 844, height: 390 },
+    { width: 667, height: 375 },
+  ])
+    await withPage(size, async (page) => {
+      await stubViewer(page, null);
+      await visit(page, "/?channel=nesszerra", "#rail-tiles .rail-tile");
+      const clear = async (when: string) => {
+        const stage = await box(page, ".fight-stage");
+        const chat = await box(page, ".fight-chat");
+        const bar = await box(page, ".topbar");
+        const at = when + " at " + size.width + "x" + size.height + ": " + JSON.stringify({ stage, chat, bar });
+        assert.ok(stage.x + stage.width <= chat.x, "the chat is beside the stage " + at);
+        assert.ok(chat.y >= bar.y + bar.height, "the chat is clear of the top bar " + at);
+        assert.ok(chat.y + chat.height <= size.height + 1, "the chat ends on the screen " + at);
+        assert.ok(stage.height >= 200, "the stage is at least 200 px tall " + at);
+      };
+      await page.waitForSelector("#showcase.has-3d"); // the stage is hidden until the 3D view is up
+      await clear("on the fighter page");
+      await page.evaluate(() => document.getElementById("try-duel")?.click());
+      await page.waitForSelector("#showcase.practicing");
+      await clear("in practice");
+      await noOverflow(page, "practice at " + size.width + "x" + size.height);
+    });
+
+  await withPage({ width: 1280, height: 800 }, async (page) => {
+    await stubSession(page, null);
+    await visit(page, "/?channel=nesszerra", "#rail-tiles .rail-tile");
+    const tile = '#rail-tiles .rail-tile[aria-pressed="true"]';
+    const t = await box(page, tile);
+    const name = await box(page, tile + " .rail-name");
+    const rail = await box(page, "#rail");
+    assert.ok(
+      name.y + name.height <= 800 - 8,
+      "the name ends 8 px or more above the window bottom: " + JSON.stringify(name),
+    );
+    assert.ok(rail.y + rail.height <= 800, "the rail is on the first screen: " + JSON.stringify(rail));
+    // the lock-on corners are the picked tile's ::after, inset 4 px and 64 px tall from its top
+    assert.ok(name.y >= t.y + 4 + 64, "the name starts below the corners: " + JSON.stringify({ t, name }));
+  });
+
+  for (const size of [sizes[0], sizes[1]]) {
+    await withPage(size, async (page) => {
+      await stubViewer(page, null);
+      await visit(page, "/?channel=nesszerra", "#rail-tiles .rail-tile");
+      await page.waitForLoadState("networkidle");
+      await textHas(
+        page,
+        "#chat-greet",
+        /Pick a fighter, then press Send\./,
+        "the signed-in, no-fighter greeting at " + size.name,
+      );
+      await textIs(page, "#save-status", "", "no second status line with no fighter at " + size.name);
+      await countIs(
+        page,
+        ':text("You don\'t have a saved profile yet")',
+        0,
+        "no duplicate no-fighter line at " + size.name,
+      );
+    });
+    await withPage(size, async (page) => {
+      await stubViewer(page, myFighter({ avatar: "adventurer" }));
+      await visit(page, "/?channel=nesszerra", "#rail-tiles .rail-tile");
+      await page.waitForLoadState("networkidle");
+      await hidden(page, "#chat-greet", "a saved fighter hides the greeting at " + size.name);
+      assert.doesNotMatch(
+        await text(page, "#save-status"),
+        /Pick a fighter, then press Send\./,
+        "no Pick line above Saved at " + size.name,
+      );
+    });
+  }
+
+  // The practice duel: signed out and signed in with no record, play to the win, repeat, leave halfway and re-enter,
+  // copy both ways, and no request leaves for our API or Twitch while practice runs. Twitch is blocked, and window.open is stubbed.
+  const practiceCommand = "!fight @trainingbot";
+  const practiceWin = "You win. Practice moves no Elo.";
+  const practicePopout = "https://www.twitch.tv/popout/nesszerra/chat";
+  const practiceGuard = async (context: BrowserContext) => {
+    await context.route(/twitch\.tv|ttvnw|jtvnw/, (r) => r.abort());
+    await context.addInitScript(
+      "window.__opened = []; window.open = (...args) => { window.__opened.push(args); return null; };",
+    );
+  };
+  // Every request to our API or Twitch the page makes; cleared each time practice starts.
+  const practiceLeaks = (page: Page) => {
+    const leaks: string[] = [];
+    page.on("request", (r) => {
+      if (/twitch\.tv|ttvnw|jtvnw|\/api\//.test(r.url())) leaks.push(r.method() + " " + r.url());
+    });
+    return leaks;
+  };
+  const practiceShows = (page: Page, text: string) =>
+    page.waitForFunction((t: string) => document.body.innerText.includes(t), text, { timeout: 20000 });
+  const practiceEnter = async (page: Page, leaks: string[]) => {
+    await page.click("#try-duel");
+    await visibleIs(page, "#practice-form", true, "practice form shows");
+    await visibleIs(page, "#chat-form", false, "chat form hides");
+    await visibleIs(page, "#practice-stage", true, "practice stage shows");
+    assert.equal(await page.inputValue("#practice-input"), practiceCommand, "the command is prefilled");
+    leaks.length = 0;
+  };
+  const practiceToWin = async (page: Page, leaks: string[]) => {
+    await page.click("#practice-send");
+    await practiceShows(page, practiceWin);
+    assert.deepEqual(leaks, [], "no request leaves while the duel runs");
+  };
+  const practiceRun = async (page: Page, leaks: string[]) => {
+    await visit(page, fighterPage, "#try-duel");
+    await page.fill("#chat-line", "draft kept");
+    await practiceEnter(page, leaks);
+    await practiceToWin(page, leaks);
+    await page.click("#practice-back");
+    await visibleIs(page, "#chat-form", true, "Back shows the chat form");
+    assert.equal(await page.inputValue("#chat-line"), "draft kept", "Back restores the typed draft");
+    // leave halfway: Back is pressed while the duel runs
+    await practiceEnter(page, leaks);
+    await page.click("#practice-send");
+    await page.waitForTimeout(1500);
+    assert.ok(!(await page.innerText("body")).includes(practiceWin), "the duel is still running after 1.5 s");
+    await page.click("#practice-back");
+    await visibleIs(page, "#chat-form", true, "Back after leaving halfway shows the chat form");
+    assert.equal(await page.inputValue("#chat-line"), "draft kept", "the draft survives leaving halfway");
+    await practiceEnter(page, leaks);
+    assert.ok(!(await page.innerText("body")).includes(practiceWin), "a new practice starts without the old result");
+    await practiceToWin(page, leaks);
+    // Fight again: the brief allows it beside or under the copy button; Fight again starts the same duel over with the rival still there.
+    const copyBox = await box(page, "#practice-copy"),
+      againBox = await box(page, "#practice-again");
+    const beside = Math.abs(copyBox.y - againBox.y) < 8;
+    const under = againBox.y >= copyBox.y + copyBox.height - 1;
+    assert.ok(beside || under, "Fight again sits beside or under the copy button");
+    await page.click("#practice-again");
+    await visibleIs(page, "#practice-copy", false, "Fight again hides the copy button");
+    assert.ok(!(await page.innerText("body")).includes(practiceWin), "Fight again clears the old result");
+    await practiceToWin(page, leaks);
+    // copy: a granted clipboard, then a refused one; each opens the chat popout
+    await page.evaluate(() =>
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: {
+          writeText: (t: string) => {
+            // the test records what was copied
+            (window as Window & { __copied?: string }).__copied = t;
+            return Promise.resolve();
+          },
+        },
+      }),
+    );
+    await page.click("#practice-copy");
+    await practiceShows(page, "PixFray: Copied. Add a name in chat and press Send.");
+    assert.equal(
+      // __copied is the field the stub above sets
+      await page.evaluate(() => (window as Window & { __copied?: string }).__copied),
+      "!fight @",
+      "the copy writes !fight @",
+    );
+    await page.evaluate(() =>
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: { writeText: () => Promise.reject(new Error("refused")) },
+      }),
+    );
+    await page.click("#practice-copy");
+    await practiceShows(page, "PixFray: Couldn't copy. Type !fight @name in chat.");
+    assert.deepEqual(
+      await page.evaluate("window.__opened"),
+      [
+        [practicePopout, "_blank", "noopener"],
+        [practicePopout, "_blank", "noopener"],
+      ],
+      "copy opens the chat popout each time",
+    );
+    await page.click("#practice-back");
+    assert.deepEqual(leaks, [], "no request leaves for our API or Twitch during practice");
+  };
+  await withPage(sizes[0], async (page, context) => {
+    await practiceGuard(context);
+    await practiceRun(page, practiceLeaks(page));
+  });
+  await withPage(sizes[0], async (page, context) => {
+    await practiceGuard(context);
+    await stubViewer(page, myFighter({ registered: false }));
+    await practiceRun(page, practiceLeaks(page));
+  });
+  // Practice opened while a save is on its way: the save still finishes, and Back shows the saved page.
+  await withPage(sizes[0], async (page, context) => {
+    await practiceGuard(context);
+    const errors: string[] = [];
+    page.on("pageerror", (err) => errors.push(String(err)));
+    await stubViewer(page, myFighter({ registered: false }));
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    await page.route("**/api/profile/nesszerra", async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      await held;
+      return route.fulfill({ status: 401, contentType: "application/json", body: '{"error":"signed_out"}' });
+    });
+    await visit(page, "/?channel=nesszerra", "#rail-tiles .rail-tile");
+    await page.click("#save");
+    await page.click("#try-duel");
+    await visibleIs(page, "#practice-form", true, "practice opens during a save");
+    answer();
+    await waitText(page, "#save-status", /Your session expired/, { timeout: 5000 });
+    await page.click("#practice-back");
+    await textHas(page, "#chat-greet", /sign in with Twitch to save it/, "Back shows the signed-out greeting");
+    assert.deepEqual(errors, [], "a save that ends during practice throws nothing");
+  });
+  // Practice opened before the 3D code has loaded: the viewer's fighter is drawn when it arrives, without leaving.
+  await withPage(sizes[0], async (page, context) => {
+    await practiceGuard(context);
+    let load = () => {};
+    const held = new Promise<void>((resolve) => (load = resolve));
+    await page.route(/\/src\/fighter3d\.ts/, async (route) => {
+      await held;
+      return route.continue();
+    });
+    await stubSession(page, null);
+    await visit(page, "/?channel=nesszerra", "#rail-tiles .rail-tile");
+    await page.click("#try-duel");
+    await page.click("#practice-send");
+    load();
+    await page.waitForSelector("#showcase.has-3d.practicing");
+    await waitText(page, "#readout-name", /\S/, { timeout: 5000 });
+    await practiceShows(page, practiceWin);
+  });
+  // Fighters on three other channels: every offer can be reached and the form stays on screen, upright and sideways.
+  for (const size of [
+    sizes[0],
+    sizes[1],
+    { name: "390x664", width: 390, height: 664 },
+    { name: "844x390", width: 844, height: 390 },
+    { name: "667x375", width: 667, height: 375 },
+  ])
+    await withPage(size, async (page) => {
+      await stubViewer(page, null);
+      const other = (channel: string) => ({ channel, avatar: "adventurer", color: "#60a5fa", defaultAbility: "heavy" });
+      await page.route("**/api/profile/nesszerra/others", (r) =>
+        json(r, { fighters: [other("a_quite_long_channel"), other("another_long_channel"), other("third_channel")] }),
+      );
+      await visit(page, "/?channel=nesszerra", "#others:not([hidden]) button");
+      const out = await page.evaluate(() => {
+        const onTop = (el: Element) => {
+          const r = el.getBoundingClientRect(),
+            at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+          return r.top >= 0 && r.bottom <= innerHeight && (at === el || el.contains(at));
+        };
+        const save = document.querySelector("#save");
+        const buttons = [...document.querySelectorAll("#others button")];
+        return {
+          send: !!save && onTop(save),
+          offers: buttons.map((b) => {
+            b.scrollIntoView({ block: "nearest" });
+            return onTop(b);
+          }),
+          sendAfter: !!save && onTop(save),
+        };
+      });
+      await shot(page, "viewer-others-three-" + size.name, false);
+      assert.deepEqual(
+        out,
+        { send: true, offers: [true, true, true], sendAfter: true },
+        "three offers and Send at " + size.name,
+      );
+    });
+  // Practice opened before the viewer's profile has loaded: the page still finishes loading behind it.
+  await withPage(sizes[0], async (page, context) => {
+    await practiceGuard(context);
+    const errors: string[] = [];
+    page.on("pageerror", (err) => errors.push(String(err)));
+    let load = () => {};
+    const held = new Promise<void>((resolve) => (load = resolve));
+    await stubViewer(page, async (r) => {
+      await held;
+      return json(r, myFighter({ registered: true }));
+    });
+    const board = page.waitForRequest("**/api/leaderboard/nesszerra*");
+    await visit(page, "/?channel=nesszerra", "#rail-tiles .rail-tile");
+    await page.click("#try-duel");
+    await visibleIs(page, "#practice-form", true, "practice opens before the profile");
+    load();
+    await board; // asked for only after the profile is on the page
+    await page.click("#practice-back");
+    await visibleIs(page, "#save", true, "Back shows Send");
+    assert.deepEqual(errors, [], "a profile that arrives during practice throws nothing");
+  });
+  // Desktop: the Wearing list shows what the fighter wears; phones leave it out.
+  for (const size of [sizes[0], sizes[1]])
+    await withPage(size, async (page) => {
+      await stubSession(page, null);
+      await visit(page, "/?channel=nesszerra", "#rail-tiles .rail-tile");
+      await visibleIs(page, "#loadout", size === sizes[0], "the Wearing list at " + size.width);
+    });
+  // The stage is in view once Send is pressed, at 1280x800 and 390x844; on the phone Send is pressed after scrolling down to the chat.
+  const stageInView = async (page: Page, when: string) => {
+    const stage = await box(page, ".fight-stage"),
+      vh = page.viewportSize()!.height; // newPage sets a viewport
+    assert.ok(stage.y >= 0 && stage.y + stage.height <= vh + 1, when + ": " + JSON.stringify(stage));
+  };
+  for (const s of [{ name: "1280x800", width: 1280, height: 800 }, sizes[1]])
+    await withPage(s, async (page, context) => {
+      await practiceGuard(context);
+      const leaks = practiceLeaks(page);
+      await visit(page, fighterPage, "#try-duel");
+      await practiceEnter(page, leaks);
+      if (s.name === "390") await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+      await practiceToWin(page, leaks);
+      await stageInView(page, "the stage is in view on Send at " + s.name);
+      await visibleIs(page, "#practice-again", true, "Fight again shows after the win at " + s.name);
+    });
+  // Send, Copy and Fight again: each label sits in the middle of its button, within 2 px each way, at both widths.
+  for (const s of sizes)
+    await withPage(s, async (page, context) => {
+      await practiceGuard(context);
+      const leaks = practiceLeaks(page);
+      await visit(page, fighterPage, "#try-duel");
+      await practiceEnter(page, leaks);
+      const offCentre = async (sel: string) => {
+        const o = await page.evaluate((target: string) => {
+          const button = document.querySelector<HTMLElement>(target);
+          if (!button) return null;
+          const label = document.createRange();
+          label.selectNodeContents(button);
+          const t = label.getBoundingClientRect(),
+            b = button.getBoundingClientRect();
+          return {
+            x: (t.left + t.right) / 2 - (b.left + b.right) / 2,
+            y: (t.top + t.bottom) / 2 - (b.top + b.bottom) / 2,
+          };
+        }, sel);
+        assert.ok(o, sel + " is on the page");
+        assert.ok(
+          Math.abs(o.x) <= 2 && Math.abs(o.y) <= 2,
+          s.name + ": " + sel + " label is off centre " + JSON.stringify(o),
+        );
+      };
+      await offCentre("#practice-send");
+      await practiceToWin(page, leaks);
+      await offCentre("#practice-copy");
+      await offCentre("#practice-again");
+    });
+  // Phones: after a win the log ends on the newest line, and that line is visible above the buttons.
+  await withPage(sizes[1], async (page, context) => {
+    await practiceGuard(context);
+    const leaks = practiceLeaks(page);
+    await visit(page, fighterPage, "#try-duel");
+    await practiceEnter(page, leaks);
+    await practiceToWin(page, leaks);
+    const newest = await page.evaluate(() => {
+      // index.html always renders #chat-log and #practice-copy, and the win line is in the log, so these `!` are safe.
+      const log = document.querySelector<HTMLElement>("#chat-log")!;
+      // The log always holds the win line after a win, so it has a last child.
+      const newestLine = log.lastElementChild!;
+      const last = newestLine.getBoundingClientRect();
+      const top = log.getBoundingClientRect();
+      // #practice-copy is in index.html and was shown by the win, so the lookup finds it.
+      const copy = document.querySelector<HTMLElement>("#practice-copy")!.getBoundingClientRect();
+      return {
+        text: newestLine.textContent,
+        visible: last.top >= top.top && last.bottom <= Math.min(top.bottom, copy.top),
+      };
+    });
+    assert.equal(newest.text, practiceWin, "the log ends on the win line");
+    assert.ok(newest.visible, "the win line is visible above the buttons");
+  });
+  // 1280: the "On stream" preview keeps its height in practice, so the chat panel does not jump.
+  await withPage(sizes[0], async (page, context) => {
+    await practiceGuard(context);
+    await visit(page, fighterPage, "#try-duel");
+    const figure = () =>
+      page.evaluate(() => {
+        // index.html always renders the preview figure, so this `!` is safe.
+        const fig = document.querySelector<HTMLElement>(".fight-chat .preview")!;
+        // index.html always renders the preview canvas, so this `!` is safe.
+        const canvas = document.querySelector<HTMLElement>("#preview")!;
+        return { figure: fig.getBoundingClientRect().height, canvas: canvas.getBoundingClientRect().height };
+      });
+    const outside = await figure();
+    await practiceEnter(page, practiceLeaks(page));
+    const inside = await figure();
+    assert.ok(
+      Math.abs(outside.figure - inside.figure) <= 1,
+      "the preview keeps its height in practice: " + JSON.stringify({ outside, inside }),
+    );
+    assert.equal(inside.canvas, 230, "the preview canvas stays 230 px in practice");
+  });
+  // Phones: the roll line sits on its own full-width line above the two HP plates, and each gap is 8 px or more at 390 and 320.
+  for (const s of [sizes[1], { name: "320", width: 320, height: 640 }])
+    await withPage(s, async (page, context) => {
+      await practiceGuard(context);
+      await visit(page, fighterPage, "#try-duel");
+      await practiceEnter(page, practiceLeaks(page));
+      const roll = await box(page, "#practice-roll"),
+        kai = await box(page, "#practice-hp-kai"),
+        rin = await box(page, "#practice-hp-rin");
+      assert.ok(
+        kai.y - (roll.y + roll.height) >= 8,
+        s.name + ": the roll is 8 px or more above the plates: " + JSON.stringify({ roll, kai }),
+      );
+      assert.ok(
+        rin.x - (kai.x + kai.width) >= 8,
+        s.name + ": the plates are 8 px or more apart: " + JSON.stringify({ kai, rin }),
+      );
+      // the hit number shows clear of the roll line and the HP number, not under either
+      await page.click("#practice-send");
+      await page.waitForSelector("#practice-hp-rin em:not([hidden])");
+      const hit = await box(page, "#practice-hp-rin em"),
+        hp = await box(page, "#practice-hp-rin > span"),
+        line = await box(page, "#practice-roll");
+      assert.ok(
+        hit.y >= line.y + line.height && hit.x >= hp.x + hp.width,
+        s.name + ": the hit number is readable: " + JSON.stringify({ hit, hp, line }),
+      );
+    });
+  // 1a: at each size, the two fighters' boxes never overlap, each is at least half as wide as tall, and both stay on the canvas, before Send and at every tenth of a second of the duel
+  for (const size of [sizes[0], sizes[1], { name: "390x664", width: 390, height: 664 }]) {
+    await withPage(size, async (page) => {
+      const leaks = practiceLeaks(page);
+      await visit(page, fighterPage, "#try-duel");
+      await practiceEnter(page, leaks);
+      const css = await page.evaluate(() => {
+        const r = document.querySelector("#preview3d")?.getBoundingClientRect();
+        return { width: r?.width ?? 0, height: r?.height ?? 0 };
+      });
+      const samples = await page.evaluate(async (canvasCss: { width: number; height: number }) => {
+        type Box = { x0: number; y0: number; x1: number; y1: number };
+        type Sample = { at: string; kai: Box | null; rival: Box | null };
+        // the path is in a variable: TypeScript cannot resolve a browser-served module path
+        const modulePath = "/src/fighter3d.ts";
+        const { createFighter3D } = await import(modulePath);
+        const look = (seed: number) => {
+          const body = document.createElement("canvas");
+          body.width = 32;
+          body.height = 48;
+          const g = body.getContext("2d")!; // a 2D context is always available in the browser
+          g.fillStyle = "hsl(" + seed * 60 + " 70% 50%)";
+          g.fillRect(4, 4, 24, 40);
+          return { key: "look" + seed, body, frameH: 48, pet: null, petH: 0 };
+        };
+        // a stand-in look at the dashboard's preview size and zoom
+        const canvas = document.createElement("canvas");
+        canvas.style.cssText = `position: fixed; top: 0; left: 0; width: ${canvasCss.width}px; height: ${canvasCss.height}px`;
+        document.body.appendChild(canvas);
+        const f = createFighter3D(canvas, { zoom: 1.2 });
+        f.set(look(1));
+        f.setRival(look(2));
+        const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+        const out: Sample[] = [];
+        // Both fighters are built first: 1.5 s and 60 frames, as a slow machine draws few a second. screen() measures a
+        // body on its first call and keeps that size, so an earlier call would keep the scattered cubes' size.
+        await wait(1500);
+        for (let i = 0; i < 60; i++) await new Promise((r) => requestAnimationFrame(r));
+        // then the camera settles on the duel framing: the rival's box holds still
+        for (let i = 0, still = 0, last = ""; i < 60 && still < 4; i++) {
+          await wait(250);
+          const b = f.screen().rival,
+            now = b ? [b.x0, b.y0, b.x1, b.y1].map(Math.round).join() : "";
+          still = now && now === last ? still + 1 : 0;
+          last = now;
+        }
+        out.push({ at: "before Send", ...f.screen() });
+        for (let i = 0; i < 70; i++) {
+          f.duel(i / 10);
+          await wait(60);
+          out.push({ at: (i / 10).toFixed(1) + " s", ...f.screen() });
+        }
+        return out;
+      }, css);
+      assert.equal(samples.length, 71, "before Send, then a sample at every tenth of a second of the duel");
+      assert.ok(
+        samples.some((s) => s.rival !== null),
+        "the rival is on the canvas during the duel at " + size.name,
+      );
+      for (const s of samples) {
+        for (const [who, b] of [
+          ["kai", s.kai],
+          ["rival", s.rival],
+        ] as const) {
+          if (!b) continue;
+          assert.ok(
+            b.x0 >= 0 && b.y0 >= 0 && b.x1 <= css.width && b.y1 <= css.height,
+            who + " stays on the canvas at " + size.name + " " + s.at,
+          );
+          assert.ok(
+            b.x1 - b.x0 >= (b.y1 - b.y0) / 2,
+            who + " is at least half as wide as tall at " + size.name + " " + s.at,
+          );
+        }
+        if (s.kai && s.rival) {
+          const overlapX = Math.min(s.kai.x1, s.rival.x1) - Math.max(s.kai.x0, s.rival.x0);
+          const overlapY = Math.min(s.kai.y1, s.rival.y1) - Math.max(s.kai.y0, s.rival.y0);
+          assert.ok(overlapX <= 0 || overlapY <= 0, "the two fighters do not overlap at " + size.name + " " + s.at);
+        }
+      }
+    });
+  }
+
+  // 1d: on a phone, practice is its own screen. The tabs hide, the page opens at the top, the stage is not sticky and fills the room between the title and the chat; Back restores the tabs, the open tab and the scroll position.
+  await withPage(sizes[1], async (page) => {
+    const leaks = practiceLeaks(page);
+    await visit(page, fighterPage, "#try-duel");
+    // the page scrolls itself to the fighter once its state loads (save.ts), so wait for the position to hold still before and after each scroll
+    const settle = async () => {
+      let last = await page.evaluate(() => scrollY);
+      for (let i = 0; i < 20; i++) {
+        await page.waitForTimeout(300);
+        const now = await page.evaluate(() => scrollY);
+        if (now === last) break;
+        last = now;
+      }
+      return last;
+    };
+    await settle();
+    // a fixed scroll, so the Back check always has a real position to bring back
+    await page.evaluate(() => window.scrollTo(0, 400));
+    // the click on Try scrolls the button into view when it sits under the fold, so bring it into view here and read the position it will be entered from
+    await page.locator("#try-duel").scrollIntoViewIfNeeded();
+    const scrolled = await settle();
+    assert.ok(scrolled > 0, "the page is scrolled down before practice opens");
+    await practiceEnter(page, leaks);
+    assert.equal(await page.evaluate(() => scrollY), 0, "practice opens at the top of the page");
+    await visibleIs(page, ".tabs", false, "the tabs hide in practice on a phone");
+    const layout = await page.evaluate(() => {
+      const stage = document.querySelector("#showcase");
+      const h1 = document.querySelector("#hero-title")?.getBoundingClientRect();
+      const chat = document.querySelector(".fight-chat")?.getBoundingClientRect();
+      const box = stage?.getBoundingClientRect();
+      return {
+        position: stage ? getComputedStyle(stage).position : "",
+        stageTop: box?.top ?? 0,
+        stageBottom: box?.bottom ?? 0,
+        titleBottom: h1?.bottom ?? 0,
+        chatTop: chat?.top ?? 0,
+      };
+    });
+    assert.notEqual(layout.position, "sticky", "the practice stage is not sticky on a phone");
+    assert.ok(layout.stageTop >= layout.titleBottom, "the stage starts below the title");
+    assert.ok(layout.chatTop - layout.stageBottom <= 16, "the stage fills the room above the chat panel");
+    await page.click("#practice-back");
+    await visibleIs(page, ".tabs", true, "Back restores the tabs");
+    assert.equal(
+      await page.getAttribute("#tab-fighter", "aria-selected"),
+      "true",
+      "the open tab is still the fighter tab",
+    );
+    assert.equal(await page.evaluate(() => scrollY), scrolled, "Back restores the scroll position");
+  });
+
+  // Disposal: a rival still walking off when a look is swapped in neither leaks nor flashes. 20 cycles return the GPU counts to the start.
+  await withPage(sizes[0], async (page) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(String(e)));
+    await page.goto(base + fighterPage);
+    await page.waitForTimeout(1500);
+    const run = await page.evaluate(async () => {
+      // the path is in a variable: TypeScript cannot resolve a browser-served module path
+      const modulePath = "/src/fighter3d.ts";
+      const { createFighter3D } = await import(modulePath);
+      const look = (seed: number) => {
+        const body = document.createElement("canvas");
+        body.width = 32;
+        body.height = 48;
+        const g = body.getContext("2d")!; // a 2D context is always available in the browser
+        g.fillStyle = "hsl(" + seed * 60 + " 70% 50%)";
+        g.fillRect(4, 4, 24, 40);
+        g.fillStyle = "#222";
+        g.fillRect(10, 8 + seed * 2, 4 + seed, 4);
+        return { key: "look" + seed, body, frameH: 48, pet: null, petH: 0 };
+      };
+      // a fixed 400px canvas at the top-left, so the fighter's frame loop runs while it is in view
+      const canvas = document.createElement("canvas");
+      canvas.width = 400;
+      canvas.height = 400;
+      canvas.style.cssText = "position: fixed; top: 0; left: 0; width: 400px; height: 400px";
+      document.body.appendChild(canvas);
+      const f = createFighter3D(canvas);
+      const A = look(1),
+        B = look(2),
+        R = look(3);
+      const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+      const rect = canvas.getBoundingClientRect();
+      const inView = rect.top >= 0 && rect.left >= 0 && rect.bottom <= innerHeight && rect.right <= innerWidth;
+      const cycle = async (i: number) => {
+        f.setRival(R);
+        f.duel(0);
+        await wait(200);
+        f.duel(null);
+        f.setRival(null);
+        await wait(50);
+        f.set(i % 2 ? A : B); // the look is swapped while the rival is still walking off
+        const mid = f.memory();
+        await wait(1200);
+        for (let n = 0; n < 50 && f.memory().leaving; n++) await wait(100); // a slow machine draws the exit late
+        return { i, mid, after: f.memory() };
+      };
+      f.set(A);
+      await wait(1500);
+      // Warm up first: a slow machine uploads late and drops the bloom pass after 50 slow frames, which changes the
+      // counts once. The start is two cycles in a row with the same counts, 120 frames in. A leak never gets there.
+      let frames = 0;
+      const count = () => {
+        frames++;
+        requestAnimationFrame(count);
+      };
+      requestAnimationFrame(count);
+      let start = f.memory(),
+        steady = false;
+      for (let i = 0; i < 40 && !steady; i++) {
+        const { after } = await cycle(i);
+        steady = frames >= 120 && JSON.stringify(after) === JSON.stringify(start);
+        start = after;
+      }
+      const cycles = [];
+      for (let i = 0; i < 20; i++) cycles.push(await cycle(i));
+      f.set(A);
+      await wait(1500);
+      return { inView, steady, start, end: f.memory(), cycles };
+    });
+    assert.deepEqual(errors, [], "no page errors during the disposal cycles");
+    assert.ok(run.inView, "the canvas is in view for the whole run");
+    assert.ok(run.steady, "the counts hold still before the 20 cycles: " + JSON.stringify(run.start));
+    assert.deepEqual(run.end, run.start, "back to the start counts after 20 cycles");
+    for (const c of run.cycles) {
+      assert.equal(c.after.geometries, run.start.geometries, "geometries return to the start in cycle " + c.i);
+      assert.equal(c.after.textures, run.start.textures, "textures return to the start in cycle " + c.i);
+      assert.equal(c.after.leaving, 0, "nothing is left walking off after cycle " + c.i);
+      assert.equal(c.mid.rivalsLeaving, 1, "cycle " + c.i + " swapped the look with a rival walking off");
+    }
+  });
+  await allPages();
   // With reduced motion the duel's result shows at once.
   await withPage(sizes[0], async (page) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
@@ -3303,6 +4116,547 @@ try {
     await page.click("#send");
     await textHas(page, "#roll", /^kai wins/);
   });
+  // Stream setup: the sample stream, the test chat and the picks that talk back there. Each test here blocks the Twitch
+  // hosts and records any request that leaves the dev server.
+  type SetupState = { overlays: number; refuse: boolean; current: Loose }; // Loose: the config the mock saves into
+  const newState = (): SetupState => ({ overlays: 0, refuse: false, current: config });
+  // A picture that says it is ready but never answers. It counts the demoDuel messages it gets in dataset.got.
+  const QUIET =
+    '<!doctype html><html data-got="0"><script>addEventListener("message", (e) => { if (e.data && e.data.demoDuel) document.documentElement.dataset.got = String(Number(document.documentElement.dataset.got) + 1); }); parent.postMessage({ demoReady: true }, location.origin);</script></html>';
+  const waitPicture = async (page: Page) => {
+    await page.locator("#sample-stage").scrollIntoViewIfNeeded();
+    await page.waitForSelector("#sample-frame[data-ready]"); // set when the picture says it listens for duels
+  };
+  const pictureFrame = async (page: Page) => {
+    const handle = await page.locator("#sample-frame").elementHandle();
+    const frame = await handle?.contentFrame();
+    assert.ok(frame, "the picture has a frame");
+    return frame;
+  };
+  // Opens Stream setup (step 2 open when the bot has joined) as a mod, with the picture loaded unless picture is false.
+  const openSetup = async (page: Page, context: BrowserContext, state: SetupState, picture = true) => {
+    const externals: string[] = [];
+    await context.route(/twitch\.tv|ttvnw|jtvnw/, (r) => r.abort());
+    page.on("request", (req) => {
+      if (!req.url().startsWith(base) && !req.url().startsWith("data:")) externals.push(req.url());
+    });
+    const posts = await stubAdmin(page, {
+      lb: board,
+      snapshot: () => ({
+        ...botSite,
+        chatStatus: chatOn({ source: "twitch", createdAt: now }),
+        overlays: state.overlays,
+        firstOverlayAt: state.overlays ? now : 0,
+        config: state.current,
+      }),
+      post: (body, r) => {
+        if (state.refuse) return json(r, { error: "Config is locked by another mod" }, 409);
+        state.current = { ...state.current, ...body.payload.patch };
+        return undefined;
+      },
+    });
+    await visit(page, "/admin/", "#app:not([hidden])");
+    await page.click("#tab-chat");
+    await page.waitForSelector("#check-overlay");
+    if (picture) await waitPicture(page);
+    return { posts, externals };
+  };
+  const logLines = (page: Page) =>
+    page.evaluate(() =>
+      [...document.querySelectorAll("#test-log p")].map((p) => {
+        const who = p.querySelector("b");
+        return { who: who?.textContent ?? "", tone: who?.className ?? "", text: p.textContent ?? "" };
+      }),
+    );
+  // Look 3 and 4: the bot's lines take the bot colour, and Bean and Mochi keep theirs.
+  const checkTones = async (page: Page, label: string) => {
+    const want: Record<string, string> = { PixFray: "n-bot", Bean: "n-you", Mochi: "n-kai" };
+    for (const line of await logLines(page)) {
+      const name = line.who.replace(/:$/, "");
+      if (name) assert.equal(line.tone, want[name], label + ": the tone of the " + name + " line");
+    }
+  };
+  const countLines = async (page: Page, needle: string) =>
+    (await logLines(page)).filter((line) => line.text.includes(needle)).length;
+
+  // B1 at 1280x800 with step 2 open: the tile, the waiting status, the picture and the test chat fit, and the right
+  // column sticks under the topbar.
+  await withPage({ width: 1280, height: 800 }, async (page, context) => {
+    await openSetup(page, context, newState());
+    await textIs(page, "#setup-title", "Stream setup for nesszerra", "B1: the h1 names the channel");
+    await visibleIs(page, "#obs-drag", true, "B1: the tile is shown");
+    await textHas(page, "#live", /Waiting for OBS/, "B1: the status waits for OBS");
+    await textHas(
+      page,
+      "#obs-drop-note",
+      /^Drop it on the preview in OBS and click Yes when OBS asks\./,
+      "B1: the drop note",
+    );
+    await attrHas(page, "#test-input", "class", /chat-line/);
+    const topbar = await box(page, ".topbar");
+    const tile = await box(page, "#obs-drag .obs-tile");
+    const title = await box(page, "#check-title");
+    const intro = await box(page, "#check-intro");
+    const live = await box(page, "#live");
+    const note = await box(page, "#obs-drop-note");
+    const stage = await box(page, "#sample-stage");
+    const frame = await box(page, "#sample-frame");
+    const side = await box(page, ".setup-side");
+    const send = await box(page, "#test-send");
+    const drag = await box(page, "#obs-drag");
+    assert.equal(await page.evaluate(() => window.scrollY), 0, "B1: the page starts unscrolled");
+    assert.ok(Math.abs(tile.height - 150) < 1, "B1: the tile is 150px high, it is " + tile.height);
+    assert.ok(tile.width >= drag.width - 2, "B1: the tile fills its step column, " + tile.width + " of " + drag.width);
+    assert.ok(
+      intro.y < title.y + title.height && intro.y + intro.height > title.y,
+      "B1: the intro is on the h2's line",
+    );
+    assert.ok(note.x >= live.x + live.width - 1, "B1: the drop note sits right of #live");
+    assert.ok(Math.abs(note.y - live.y) < 24, "B1: the drop note is on #live's row");
+    assert.ok(Math.abs(stage.width / stage.height - 16 / 9) < 0.03, "B1: the picture is 16:9");
+    const fits = (name: string, b: { y: number; height: number }) =>
+      assert.ok(b.y >= 0 && b.y + b.height <= 800, "B1: the " + name + " ends at " + (b.y + b.height) + ", past 800");
+    fits("tile", tile);
+    fits("picture", frame);
+    fits("test chat Send", send);
+    fits("right column", side);
+    const topBottom = topbar.y + topbar.height;
+    await page.evaluate(() => window.scrollTo(0, 400));
+    await page.waitForFunction(() => window.scrollY >= 300);
+    const stuck = await box(page, ".setup-side");
+    assert.ok(
+      Math.abs(stuck.y - topBottom) <= 1,
+      "B1: the right column sticks under the topbar at " + topBottom + ", it is at " + stuck.y,
+    );
+  });
+
+  // Pick groups: every group fits its column, no two tiles or columns overlap, the size tiles stay in one row and every
+  // tile is at least 44 px high, at 390, 1101, 1280 and 1440 wide.
+  for (const width of [390, 1101, 1280, 1440])
+    await withPage({ width, height: 800 }, async (page, context) => {
+      await openSetup(page, context, newState());
+      await visibleIs(page, "#picks", true, "picks " + width + ": the picks show");
+      const geometry = await page.evaluate(() => {
+        const rect = (el: Element) => {
+          const r = el.getBoundingClientRect();
+          return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, height: r.height };
+        };
+        const shown = (sel: string) =>
+          [...document.querySelectorAll<HTMLElement>(sel)].filter((el) => el.getClientRects().length > 0);
+        const label = (el: Element) => el.querySelector("strong")?.textContent?.trim() ?? "";
+        return {
+          columns: shown("#picks fieldset:has(label.pick)").map((el) => ({ name: label(el), ...rect(el) })),
+          groups: shown("#picks .picks").map((el) => ({
+            size: el.querySelector('input[name="pick-size"]') !== null,
+            rows: new Set([...el.querySelectorAll("label.pick")].map((t) => Math.round(t.getBoundingClientRect().top)))
+              .size,
+            column: el.closest("fieldset") ? rect(el.closest("fieldset") as Element) : null, // the fieldset is the column
+            ...rect(el),
+          })),
+          tiles: shown("#picks label.pick").map((el) => ({ name: label(el), ...rect(el) })),
+        };
+      });
+      const overlaps = (a: { left: number; right: number; top: number; bottom: number }, b: typeof a) =>
+        a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+      assert.ok(geometry.tiles.length >= 6, "picks " + width + ": the six or more tiles show");
+      geometry.tiles.forEach((a, i) =>
+        geometry.tiles.slice(i + 1).forEach((b) => {
+          assert.ok(!overlaps(a, b), "picks " + width + ": tile " + a.name + " overlaps tile " + b.name);
+        }),
+      );
+      geometry.columns.forEach((a, i) =>
+        geometry.columns.slice(i + 1).forEach((b) => {
+          assert.ok(!overlaps(a, b), "picks " + width + ": column " + a.name + " overlaps " + b.name);
+        }),
+      );
+      for (const group of geometry.groups) {
+        assert.ok(group.column, "picks " + width + ": a group sits in a fieldset");
+        assert.ok(
+          group.left >= group.column.left - 0.5 && group.right <= group.column.right + 0.5,
+          "picks " +
+            width +
+            ": a group runs past its column, group " +
+            group.left +
+            "-" +
+            group.right +
+            ", column " +
+            group.column.left +
+            "-" +
+            group.column.right,
+        );
+        if (group.size) assert.equal(group.rows, 1, "picks " + width + ": the three size tiles share one row");
+      }
+      for (const tile of geometry.tiles)
+        assert.ok(tile.height >= 44, "picks " + width + ": tile " + tile.name + " is " + tile.height + " px high");
+    });
+
+  // B3: two duels in a row play Bean against Mochi in the picture, Bean wins both, and nothing leaves the page.
+  // Look 3: the bot's result line takes the bot colour.
+  await withPage({ width: 1280, height: 800 }, async (page, context) => {
+    const { externals } = await openSetup(page, context, newState());
+    await textHas(
+      page,
+      "#test-log",
+      /^PixFray: Type a command\. It plays in the picture above, not on your stream\./,
+      "B3: the first test-chat line",
+    );
+    for (const n of [1, 2]) {
+      await page.click("#test-send");
+      if (n === 1) {
+        await page.click("#test-send");
+        await textHas(page, "#test-hint", /^Wait for the duel to end\.$/, "B3: a send during a duel waits");
+      }
+      await page.waitForFunction(
+        (want) =>
+          [...document.querySelectorAll("#test-log p")].filter((p) =>
+            (p.textContent ?? "").includes("PixFray: Bean beat Mochi."),
+          ).length >= want,
+        n,
+        { timeout: 60000 },
+      );
+      await textIs(page, "#test-send", "Send again", "B3: the button reads Send again after duel " + n);
+    }
+    assert.equal(await countLines(page, "Bean: !fight @Mochi"), 2, "B3: two Bean commands");
+    assert.equal(await countLines(page, "Mochi: !accept"), 2, "B3: two accepts");
+    await checkTones(page, "B3");
+    assert.deepEqual(externals, [], "B3: no request left the dev server");
+  });
+
+  // B4: only the demo picture plays a test duel. The live overlay ignores {demoDuel:true} from its parent, from a
+  // sibling window, and from another origin (this server under its other local name).
+  await withPage({ width: 1280, height: 800 }, async (page, context) => {
+    await context.route(/twitch\.tv|ttvnw|jtvnw/, (r) => r.abort());
+    const overlayUrl = base + "/overlay.html?channel=nesszerra&arena=1&size=64&cap=6";
+    const listen = () => {
+      document.body.dataset.done = "{}";
+      window.addEventListener("message", (e) => {
+        const name = [...document.querySelectorAll("iframe")].find((f) => f.contentWindow === e.source)?.dataset.probe;
+        if (!name || !e.data?.demoDuelDone) return;
+        const seen: Record<string, number> = JSON.parse(document.body.dataset.done ?? "{}");
+        seen[name] = (seen[name] ?? 0) + 1;
+        document.body.dataset.done = JSON.stringify(seen);
+      });
+    };
+    const addProbe = (name: string, src: string) =>
+      page.evaluate(
+        ({ name, src }: { name: string; src: string }) =>
+          new Promise<void>((resolve) => {
+            const f = document.createElement("iframe");
+            f.dataset.probe = name;
+            f.src = src;
+            f.addEventListener("load", () => resolve());
+            document.body.appendChild(f);
+          }),
+        { name, src },
+      );
+    const sendTo = (name: string) =>
+      page.evaluate((name) => {
+        document
+          .querySelector<HTMLIFrameElement>('iframe[data-probe="' + name + '"]')
+          ?.contentWindow?.postMessage({ demoDuel: true }, "*");
+      }, name);
+    const doneCounts = async (p: Page) => {
+      const counts: Record<string, number> = JSON.parse((await p.evaluate(() => document.body.dataset.done)) ?? "{}");
+      return counts;
+    };
+    await visit(page, "/start/", "body");
+    await page.evaluate(listen);
+    await addProbe("live", overlayUrl);
+    await addProbe("demo", overlayUrl + "&demo=1");
+    await sendTo("live");
+    await page.waitForTimeout(4000);
+    assert.equal((await doneCounts(page)).live ?? 0, 0, "B4: the live overlay plays nothing for {demoDuel:true}");
+    await page.evaluate(() => {
+      const sibling = document.createElement("iframe");
+      sibling.dataset.sibling = "1";
+      document.body.appendChild(sibling);
+    });
+    const siblingHandle = await page.locator("iframe[data-sibling]").elementHandle();
+    const siblingFrame = await siblingHandle?.contentFrame();
+    assert.ok(siblingFrame, "B4: the sibling window exists");
+    await siblingFrame.evaluate(() => {
+      parent.document
+        .querySelector<HTMLIFrameElement>('iframe[data-probe="demo"]')
+        ?.contentWindow?.postMessage({ demoDuel: true }, "*");
+    });
+    await page.waitForTimeout(4000);
+    assert.equal((await doneCounts(page)).demo ?? 0, 0, "B4: a message from a sibling window is ignored in demo mode");
+    const other = await context.newPage();
+    await context.route(/twitch\.tv|ttvnw|jtvnw/, (r) => r.abort());
+    const elsewhere = new URL("/start/", base);
+    elsewhere.hostname = elsewhere.hostname === "localhost" ? "127.0.0.1" : "localhost";
+    assert.notEqual(elsewhere.origin, new URL(base).origin, "B4: the other page has another origin");
+    await other.goto(elsewhere.href);
+    await other.waitForSelector("body");
+    await other.evaluate(listen);
+    await other.evaluate((src) => {
+      const f = document.createElement("iframe");
+      f.dataset.probe = "demo";
+      f.src = src;
+      document.body.appendChild(f);
+    }, overlayUrl + "&demo=1");
+    await other.waitForTimeout(2000);
+    await other.evaluate(() => {
+      document
+        .querySelector<HTMLIFrameElement>('iframe[data-probe="demo"]')
+        ?.contentWindow?.postMessage({ demoDuel: true }, "*");
+    });
+    await other.waitForTimeout(4000);
+    assert.equal((await doneCounts(other)).demo ?? 0, 0, "B4: a message from another origin is ignored in demo mode");
+    await other.close();
+    await sendTo("demo");
+    // a random duel is on by now; the scripted one stops it, so it still ends inside the test chat's time limit
+    await page.waitForFunction(() => Number(JSON.parse(document.body.dataset.done ?? "{}").demo) >= 1, undefined, {
+      timeout: DUEL_TIMEOUT_MS,
+    });
+  });
+
+  // B5: the three saved picks save, and a failed save puts the pick back with a message and no chat line. A size pick
+  // only moves the slider and the picture (no save).
+  await withPage({ width: 1280, height: 800 }, async (page, context) => {
+    const state = newState();
+    state.refuse = true;
+    const { posts } = await openSetup(page, context, state);
+    const pick = (name: string, value: string) =>
+      '#picks label.pick:has(input[name="' + name + '"][value="' + value + '"])';
+    const save = async (sel: string) => {
+      await Promise.all([
+        page.waitForResponse((res) => res.request().method() === "POST" && res.url().includes("/api/admin/nesszerra")),
+        page.click(sel),
+      ]);
+    };
+    await save(pick("pick-sound", "on"));
+    await waitText(page, "#picks-status", /Couldn't save/, { timeout: 10000 });
+    await checkedIs(page, 'input[name="pick-sound"][value="off"]', true, "B5: the failed sound pick goes back to off");
+    await save(pick("pick-loot", "lively"));
+    await waitText(page, "#picks-status", /Couldn't save/, { timeout: 10000 });
+    await checkedIs(
+      page,
+      'input[name="pick-loot"][value="chill"]',
+      true,
+      "B5: the failed loot pick goes back to chill",
+    );
+    await save(pick("pick-reply", "short"));
+    await waitText(page, "#picks-status", /Couldn't save/, { timeout: 10000 });
+    await checkedIs(
+      page,
+      'input[name="pick-reply"][value="full"]',
+      true,
+      "B5: the failed reply pick goes back to full",
+    );
+    assert.equal(await countLines(page, "Duel sounds"), 0, "B5: a failed save says nothing in the chat");
+    state.refuse = false;
+    await save(pick("pick-sound", "on"));
+    await waitText(page, "#picks-status", /^Saved\. Duel sounds: hits play in OBS\.$/, { timeout: 10000 });
+    await save(pick("pick-loot", "lively"));
+    await waitText(page, "#picks-status", /^Saved\. Bot posts: loot every 15 min\.$/, { timeout: 10000 });
+    await save(pick("pick-reply", "short"));
+    await waitText(page, "#picks-status", /^Saved\. Bot replies: compact\.$/, { timeout: 10000 });
+    assert.deepEqual(
+      posts.slice(-3).map((b) => b.payload.patch),
+      [{ overlaySound: true }, { lootEveryMin: 15, reminderMin: 30 }, { botCompact: true }],
+      "B5: the saved picks, in order",
+    );
+    await textHas(page, "#test-log", /PixFray: Duel sounds are on\./, "B5: the sound line");
+    await textHas(
+      page,
+      "#test-log",
+      /PixFray: The bot posts loot every 15 minutes, with a !fray reminder\./,
+      "B5: the loot line",
+    );
+    await textHas(page, "#test-log", /PixFray: Bot replies are compact\./, "B5: the reply line");
+    const before = posts.length;
+    await page.click(pick("pick-size", "96"));
+    await valueIs(page, "#size", "96", "B5: the size pick moves the slider");
+    assert.match(
+      (await page.locator("#sample-frame").getAttribute("src")) ?? "",
+      /size=96/,
+      "B5: the size pick reloads the picture at 96",
+    );
+    await textHas(page, "#test-log", /PixFray: Characters are large\./, "B5: the size line");
+    assert.equal(posts.length, before, "B5: a size pick saves nothing");
+    const lines = await logLines(page);
+    assert.equal(
+      lines.find((line) => line.text.includes("Duel sounds are on"))?.tone,
+      "n-bot",
+      "B5: the pick line takes the bot tone",
+    );
+    await checkTones(page, "B5");
+  });
+
+  // Behaviour: the duel waits for the picture (lazy). The 0.7 s accept and the 20 s timeout run on a fake clock, so no test
+  // sleeps for them. A late demoDuelDone after the timeout adds no line and does not finish the duel that starts next.
+  // A size change mid-duel ends that duel and leaves the page ready for the next one.
+  const ANSWERS =
+    '<!doctype html><html><script>addEventListener("message", (e) => { if (e.data && e.data.demoDuel) setTimeout(() => parent.postMessage({ demoDuelDone: true }, location.origin), 300); }); parent.postMessage({ demoReady: true }, location.origin);</script></html>';
+  // The picture's size, as the frame's own URL says it (the picture reloads when the size changes).
+  const waitPictureSize = (page: Page, size: string) =>
+    page.waitForFunction((want) => {
+      const win = document.querySelector<HTMLIFrameElement>("#sample-frame")?.contentWindow;
+      return (
+        win?.location.pathname === "/overlay.html" &&
+        win.location.search.includes("size=" + want + "&") === true &&
+        document.querySelector("#sample-frame[data-ready]") !== null
+      );
+    }, size);
+  // (b) !fight before the picture has loaded: the hint asks for a scroll and resend, the input stays usable, and the
+  // send works once the picture arrives. The picture request is held until the test answers it.
+  await withPage({ width: 1280, height: 800 }, async (page, context) => {
+    const held = new Promise<Route>((resolve) => {
+      void context.route("**/overlay.html*", (r) => resolve(r));
+    });
+    await openSetup(page, context, newState(), false);
+    await page.click("#test-send");
+    await textHas(
+      page,
+      "#test-hint",
+      /^The picture hasn't loaded yet\. Scroll to it, then send again\.$/,
+      "(b) the hint asks for a scroll and a resend",
+    );
+    assert.equal(await countLines(page, "Bean: !fight"), 0, "(b) no duel started before the picture loaded");
+    await disabledIs(page, "#test-input", false, "(b) the input is usable before the picture loads");
+    await page.fill("#test-input", "!fight @Mochi");
+    await valueIs(page, "#test-input", "!fight @Mochi", "(b) the input takes a command before the picture loads");
+    await page.locator("#sample-stage").scrollIntoViewIfNeeded();
+    await (await held).fulfill({ contentType: "text/html", body: ANSWERS });
+    await waitPicture(page);
+    await page.click("#test-send");
+    await waitText(page, "#test-log", /PixFray: Bean beat Mochi\. Viewers see fights like this\./, { timeout: 30000 });
+    await disabledIs(page, "#test-input", false, "(b) the input is usable after the duel");
+  });
+  // (a) a late demoDuelDone after the 20 s timeout adds no line and does not finish the duel that starts next.
+  await withPage({ width: 1280, height: 800 }, async (page, context) => {
+    await page.clock.install();
+    await context.route("**/overlay.html*", (r) => r.fulfill({ contentType: "text/html", body: QUIET }));
+    await openSetup(page, context, newState());
+    const picture = await pictureFrame(page);
+    await page.click("#test-send");
+    await page.clock.fastForward(ACCEPT_MS);
+    assert.equal(await countLines(page, "Mochi: !accept"), 1, "(a) Mochi accepts after the accept delay");
+    await page.clock.fastForward(DUEL_TIMEOUT_MS);
+    await waitText(page, "#test-log", /PixFray: The picture didn't play\. Reload the page to try again\./, {
+      timeout: 5000,
+    });
+    assert.equal(
+      await picture.evaluate(() => document.documentElement.dataset.got),
+      "1",
+      "(a) the duel sent one demoDuel",
+    );
+    await textIs(page, "#test-send", "Send", "(a) the button is back to Send after the timeout");
+    await page.click("#test-send");
+    await waitText(page, "#test-log", /The picture is still finishing the last duel\./, { timeout: 5000 });
+    const beforeLate = (await logLines(page)).length;
+    await picture.evaluate(() => window.parent.postMessage({ demoDuelDone: true }, location.origin));
+    await page.waitForTimeout(300);
+    assert.equal((await logLines(page)).length, beforeLate, "(a) the late done adds no line");
+    await page.click("#test-send");
+    await page.clock.fastForward(ACCEPT_MS);
+    assert.equal(await countLines(page, "Mochi: !accept"), 2, "(a) the next duel starts after the late done");
+    await page.waitForTimeout(300);
+    assert.equal(
+      await countLines(page, "PixFray: Bean beat Mochi."),
+      0,
+      "(a) the late done did not finish the next duel",
+    );
+    assert.equal(
+      await picture.evaluate(() => document.documentElement.dataset.got),
+      "2",
+      "(a) the next duel sent its demoDuel",
+    );
+  });
+  // (c) a size change mid-duel ends that duel with one line; input stays usable and the next duel finishes in the reloaded picture.
+  await withPage({ width: 1280, height: 800 }, async (page, context) => {
+    const { externals } = await openSetup(page, context, newState());
+    await page.click("#test-send");
+    await page.waitForFunction(
+      () => [...document.querySelectorAll("#test-log p")].some((p) => (p.textContent ?? "").includes("Bean: !fight")),
+      undefined,
+      { timeout: 10000 },
+    );
+    await page.evaluate(() => {
+      const size = document.querySelector<HTMLInputElement>("#size");
+      if (size) {
+        size.value = "96";
+        size.dispatchEvent(new Event("input"));
+      }
+    });
+    await waitText(page, "#test-log", /PixFray: The picture changed size, so the duel stopped\./, { timeout: 5000 });
+    assert.equal(await countLines(page, "PixFray: The picture changed size"), 1, "(c) the size change adds one line");
+    await textIs(page, "#test-send", "Send", "(c) a size change ends the duel with the button back to Send");
+    await disabledIs(page, "#test-input", false, "(c) the input is usable after the size change");
+    await waitPictureSize(page, "96");
+    await page.click("#test-send");
+    await waitText(page, "#test-log", /PixFray: Bean beat Mochi\. Viewers see fights like this\./, { timeout: 30000 });
+    await textIs(page, "#test-send", "Send again", "(c) the next duel finishes in the reloaded picture");
+    assert.deepEqual(externals, [], "no request left the dev server");
+  });
+  await withPage({ width: 1280, height: 800 }, async (page, context) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await context.route("**/overlay.html*", (r) => r.fulfill({ contentType: "text/html", body: QUIET }));
+    await openSetup(page, context, newState());
+    await page.click("#test-send");
+    await waitText(page, "#test-log", /PixFray: Bean beat Mochi\. Viewers see fights like this\./, { timeout: 3000 });
+    const picture = await pictureFrame(page);
+    assert.equal(
+      await picture.evaluate(() => document.documentElement.dataset.got),
+      "0",
+      "reduced motion does not ask the picture to play",
+    );
+  });
+
+  // Text rules and the test chat's own lines.
+  await withPage({ width: 1280, height: 800 }, async (page, context) => {
+    await openSetup(page, context, newState(), false);
+    await page.fill("#test-input", "");
+    await page.click("#test-send");
+    await textIs(page, "#test-hint", "Type a message first.", "an empty send");
+    await page.fill("#test-input", "hello");
+    await page.click("#test-send");
+    await textHas(page, "#test-log", /PixFray: Type !fight @Mochi to try a duel\./, "other text gets the hint");
+  });
+  await withPage({ width: 1280, height: 800 }, async (page, context) => {
+    const state = newState();
+    await openSetup(page, context, state, false);
+    state.overlays = 1;
+    await waitText(page, "#test-log", /PixFray: OBS is connected\./, { timeout: 30000 });
+    await page.waitForTimeout(4000);
+    assert.equal(await countLines(page, "OBS is connected"), 1, "the connect line is said once");
+  });
+
+  // B8: no sideways overflow at each width (shot() checks it and saves the picture).
+  for (const width of [1440, 1280, 1000, 390, 320])
+    await withPage({ width, height: 900 }, async (page, context) => {
+      await openSetup(page, context, newState());
+      await shot(page, "setup-overflow-" + width);
+    });
+
+  // B9: keyboard only. Tab reaches the test input, Enter sends the duel, and the focus ring shows.
+  await withPage({ width: 1280, height: 800 }, async (page, context) => {
+    await openSetup(page, context, newState());
+    let presses = 0;
+    while ((await page.evaluate(() => document.activeElement?.id)) !== "test-input") {
+      assert.ok(presses++ < 200, "B9: Tab reaches #test-input within 200 presses");
+      await page.keyboard.press("Tab");
+    }
+    const look = () =>
+      page.evaluate(() => {
+        const style = getComputedStyle(document.querySelector("#test-input")!); // !: Tab just reached it
+        return [style.outlineStyle, style.outlineColor, style.boxShadow, style.borderColor].join(" ");
+      });
+    const focused = await look();
+    await page.evaluate(() => document.querySelector<HTMLElement>("#test-input")?.blur());
+    assert.notEqual(focused, await look(), "B9: the focused input looks different from the unfocused one");
+    await page.focus("#test-input");
+    await page.keyboard.press("Enter");
+    await waitText(page, "#test-log", /Bean: !fight @Mochi/, { timeout: 10000 });
+    await page.keyboard.press("Tab");
+    assert.equal(
+      await page.evaluate(() => document.activeElement?.id),
+      "test-send",
+      "B9: Tab moves from the input to Send",
+    );
+  });
+
   await allPages();
   // a browser without WebGL2 gets the text-only page and this one deliberate error
   // (in dev, Vite's client also logs when it can't forward that error to the server, and the worker's dev HMR client
