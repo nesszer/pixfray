@@ -205,7 +205,7 @@ const ROUTES: { [route: string]: Handler } = {
   // The catalog is the mods' uploads plus approved viewer sprites (each with the `owner` who alone may wear it).
   "GET /catalog": async (room, { request, path, channel }) => {
     const custom = await (await handleRoomAssets(room, request, { path, channel })).json<CatalogEntry[]>(); // the /catalog list
-    return json([...custom, ...spriteCatalog(room.ctx.storage.sql, channel)]);
+    return json([...custom, ...spriteCatalog(room.ctx, channel)]);
   },
   // The shop list with this channel's prices (public): pets, hat price per win, cosmetics and build slot prices.
   "GET /shop": (room, { channel }) => {

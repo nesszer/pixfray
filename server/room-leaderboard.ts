@@ -3,6 +3,7 @@ import type { HiddenResult } from "./game.ts";
 import { boardOrder, normalizeProfileRow, PROFILE_COLUMNS, unstreaked } from "./room-shared.ts";
 import type { ProfileRow } from "./room-shared.ts";
 import type { ChannelRoom } from "./channel.ts";
+import { keptRows } from "./room-kept.ts";
 import type { GameState } from "./model.ts";
 
 // The live hp of a fighter on stage, unless a hidden result would show (a knocked-out fighter's hp 0 and respawnAt).
@@ -24,13 +25,14 @@ export function leaderboard(
   const state = room.readState(channel);
   const hidden = hiddenResults(state, now);
   const read = (limit: number) =>
-    room.ctx.storage.sql
-      .exec<ProfileRow>(
-        `SELECT ${PROFILE_COLUMNS} FROM profiles ORDER BY elo DESC, wins DESC, username COLLATE NOCASE ASC LIMIT ?`,
-        limit,
-      )
-      .toArray()
-      .map((row) => unstreaked(onStage(state, hidden, shownProfile(normalizeProfileRow(row, state.config), hidden))));
+    keptRows(room.ctx, limit === 100 ? "board" : "top", String(limit), () =>
+      room.ctx.storage.sql
+        .exec<ProfileRow>(
+          `SELECT ${PROFILE_COLUMNS} FROM profiles ORDER BY elo DESC, wins DESC, username COLLATE NOCASE ASC LIMIT ?`,
+          limit,
+        )
+        .toArray(),
+    ).map((row) => unstreaked(onStage(state, hidden, shownProfile(normalizeProfileRow(row, state.config), hidden))));
   const keep = (p: { wins: number; losses: number }) => !ranked || p.wins + p.losses > 0;
   if (top !== undefined && !hidden.size) {
     const first = read(top);

@@ -6,6 +6,7 @@ import { readPng } from "./uploads.ts";
 import type { Stat, Stats } from "./upgrades.ts";
 import type { Config } from "./model.ts";
 import { bodyOr, fromBase64, json, png, postJson, refuse } from "./http.ts";
+import { writeTransaction } from "./room-kept.ts";
 
 type BuiltinPet = { id: string; label: string; tier: string; stat: Stat; stat2?: Stat };
 /** validatePetUpload's refusal: the HTTP status and the reason the page shows. */
@@ -304,7 +305,7 @@ export async function handleRoomPets(
     if (pet.reason) return refuse(pet.status, pet.reason, pet.error);
     const newId = petId(pet.label),
       createdBy = String(body.createdBy || "unknown").slice(0, 64);
-    const inserted = room.ctx.storage.transactionSync(() => {
+    const inserted = writeTransaction(room.ctx, () => {
       // COUNT(*) always returns one row
       if (sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM custom_pets").toArray()[0]!.n >= PET_LIMITS.maxPets)
         return false;
@@ -337,7 +338,7 @@ export async function handleRoomPets(
   if (id && request.method === "DELETE") {
     if (!CUSTOM_PET_ID.test(id) || !sql.exec("SELECT 1 FROM custom_pets WHERE id = ?", id).toArray().length)
       return refuse(404, "not_found", "Custom pet not found");
-    room.ctx.storage.transactionSync(() => {
+    writeTransaction(room.ctx, () => {
       sql.exec("DELETE FROM custom_pets WHERE id = ?", id);
       sql.exec("DELETE FROM owned_items WHERE kind = 'pet' AND item_id = ?", id);
       const wore = sql.exec("SELECT 1 FROM profiles WHERE pet = ? LIMIT 1", id).toArray().length > 0;

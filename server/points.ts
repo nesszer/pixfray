@@ -9,6 +9,7 @@ import { isObject } from "./parse.ts";
 import type { JsonObject } from "./parse.ts";
 import type { Env } from "./env.ts";
 import { httpError, json } from "./http.ts";
+import { writeTransaction } from "./room-kept.ts";
 
 export const REDEMPTION_TYPE = "channel.channel_points_custom_reward_redemption.add";
 /** Rewards one channel can have through PixFray (Twitch allows 50 of every kind). */
@@ -237,7 +238,7 @@ export function redeem(
   const dollars = profile ? reward.dollars : 0;
   const name = r.userName || r.userLogin;
   let total = 0;
-  room.ctx.storage.transactionSync(() => {
+  writeTransaction(room.ctx, () => {
     if (profile) {
       total = Math.max(0, Math.min(maxDollars, profile.style_dollars + reward.dollars));
       sql.exec("UPDATE profiles SET style_dollars = ? WHERE user_id = ?", total, r.userId);
