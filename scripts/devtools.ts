@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import siteConfig from "../site.config.js";
 import type { Snapshot } from "../server/model.ts";
+import { terminalSafe } from "./lib/terminal-text.ts";
 
 /** A test bot, as the devtools routes take a chatter. */
 type Who = { userId: string; username: string; displayName: string };
@@ -103,7 +104,8 @@ function botByName(name: string | true | undefined) {
 // answers with the bot's reply lines, which go nowhere else. mod: the bot wears a mod badge (!drop, !fray on/off).
 async function say(who: Who, line: string, mod = false) {
   const r = await dev<{ reply?: string; replies?: string[]; reason?: string }>("chat", { ...who, text: line, mod });
-  return (r.replies?.length ? r.replies.join("\n  ") : r.reply) || r.reason || "";
+  const reply = r.replies?.length ? r.replies.map(terminalSafe).join("\n  ") : terminalSafe(r.reply ?? "");
+  return reply || terminalSafe(r.reason ?? "");
 }
 
 async function seed() {
@@ -142,7 +144,7 @@ async function sprite() {
   if (!file) fail("usage: sprite <bot> <file.png> [label] | sprite <bot> remove");
   if (file === "remove") {
     const r = await site<{ removed: string[] }>(`/api/devtools/${CHANNEL}/sprite`, { login: b.username }, "DELETE");
-    console.log(`${b.username}: removed ${r.removed.length ? r.removed.join(", ") : "nothing"}`);
+    console.log(`${b.username}: removed ${r.removed.length ? r.removed.map(terminalSafe).join(", ") : "nothing"}`);
     return;
   }
   const image = Buffer.from(fs.readFileSync(file)).toString("base64"),
@@ -154,7 +156,7 @@ async function sprite() {
         .slice(0, 24);
   const r = await dev<{ id: string; worn: boolean; url: string }>("sprite", { login: b.username, label, image });
   console.log(
-    `${b.username}: approved ${r.id}${r.worn ? ", worn" : " (no saved fighter, catalog only)"} ${BASE}${r.url}`,
+    `${b.username}: approved ${terminalSafe(r.id)}${r.worn ? ", worn" : " (no saved fighter, catalog only)"} ${BASE}${terminalSafe(r.url)}`,
   );
 }
 
@@ -177,7 +179,7 @@ async function live() {
   console.log(
     mode === "real"
       ? `${CHANNEL}: live check goes to Twitch again`
-      : `${CHANNEL}: ${r.live ? "live, stream " + r.streamId : "offline"}`,
+      : `${CHANNEL}: ${r.live ? "live, stream " + terminalSafe(String(r.streamId)) : "offline"}`,
   );
 }
 
@@ -190,14 +192,16 @@ async function welcome() {
 async function show() {
   const s = await state();
   console.log(
-    `${CHANNEL} rev ${s.revision} | chat ${s.chat?.status} | paused ${s.paused} | quickDuel ${s.config?.quickDuel}`,
+    `${CHANNEL} rev ${s.revision} | chat ${terminalSafe(String(s.chat?.status))} | paused ${s.paused} | quickDuel ${s.config?.quickDuel}`,
   );
   for (const p of s.players)
     console.log(
-      `  ${p.username.padEnd(25)} ${String(p.userId).padEnd(14)} hp ${p.hp} elo ${p.elo} (${p.wins}-${p.losses})`,
+      `  ${terminalSafe(p.username).padEnd(25)} ${terminalSafe(String(p.userId)).padEnd(14)} hp ${p.hp} elo ${p.elo} (${p.wins}-${p.losses})`,
     );
   for (const d of s.duels.filter((x) => !["cancelled", "expired", "completed"].includes(x.status)))
-    console.log(`  duel ${d.id} ${d.status} ${d.a} vs ${d.b}`);
+    console.log(
+      `  duel ${terminalSafe(String(d.id))} ${terminalSafe(String(d.status))} ${terminalSafe(String(d.a))} vs ${terminalSafe(String(d.b))}`,
+    );
 }
 
 async function equip() {
@@ -213,12 +217,12 @@ async function equip() {
     pet: args[1] === "none" ? "" : args[1] === "-" ? undefined : args[1],
     ...Object.fromEntries(fields.map(([k, v]) => [k, k === "build" ? Number(v) : v === "none" ? "" : v || ""])),
   });
-  if (r.error) fail(b.username + ": " + r.error);
+  if (r.error) fail(b.username + ": " + terminalSafe(r.error));
   const prof = r.profile ?? {};
   const worn = ["recolor", "petColor", "accessory", "trail", "winEffect", "taunt", "title"].filter((k) => prof[k]);
   console.log(
-    `${b.username}: pet ${prof.pet || "none"} (${prof.petTier || "-"})` +
-      worn.map((k) => ` ${k}=${prof[k] ?? ""}`).join("") +
+    `${b.username}: pet ${terminalSafe(String(prof.pet || "none"))} (${terminalSafe(String(prof.petTier || "-"))})` +
+      worn.map((k) => ` ${k}=${terminalSafe(String(prof[k] ?? ""))}`).join("") +
       ` build=${prof.build ?? 0}`,
   );
 }
@@ -259,14 +263,16 @@ const commands: Record<string, () => Promise<unknown>> = {
       kind: args[1],
       id: args[2] || "",
     });
-    console.log(`${b.username}: ${r.reason} ${r.kind || args[1]} ${r.id || args[2]} -> $${r.dollars}`);
+    console.log(
+      `${b.username}: ${terminalSafe(r.reason)} ${terminalSafe(String(r.kind || args[1]))} ${terminalSafe(String(r.id || args[2]))} -> $${r.dollars}`,
+    );
   },
   equip,
   sprite,
   gift: async () => {
     const payload = { username: botByName(args[0]).username, amount: Number(args[1]) };
     const r = await admin<{ username: string; amount: number; dollars: number }>({ action: "giftDollars", payload });
-    console.log(`${r.username}: ${r.amount > 0 ? "+" : ""}${r.amount} -> $${r.dollars}`);
+    console.log(`${terminalSafe(r.username)}: ${r.amount > 0 ? "+" : ""}${r.amount} -> $${r.dollars}`);
   },
   style: async () => {
     const b = botByName(args[0]);
