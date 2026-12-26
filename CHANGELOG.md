@@ -15,6 +15,27 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.35.13 - 2026-12-26
+
+The browser tests on cloud boxes run in Blood Browser instead of Chromium. A box that does not pass there runs again in
+Chromium, and that result counts. `TEST_BROWSER=chromium` or `TEST_BROWSER=blood` runs only that browser.
+
+- `scripts/box-browser.sh`, `scripts/box-chrome.sh`: set up and start the browser on a box, each download checked against a
+  fixed sum. Both browsers draw 3D with Mesa's software driver, which is faster than SwiftShader.
+- `tests/browser-match.ts`: plays one 3D scene in both browsers and compares every graphics call and the pictures.
+- `tests/ui.ts`: each page that runs at the same time gets its own browser on a box, so two run at once there; the check-in
+  test keeps its test mode across a refresh; the disposal test counts again when the bloom pass is dropped mid-count.
+
+The leaderboard and character list answer from memory until something changes, and a channel that wakes up reads less of its database. Any save, duel result or approved sprite still shows on the next read.
+
+The staging check restores a test channel to a minute earlier and compares its leaderboard and character list.
+
+- `site.config.js`: `restoreTestChannel` names the only channel the test site's dev token may restore
+  (`server/developer.ts`). Production has no dev token.
+- `tests/staging-check.ts`: the check, left out with `--no-restore`.
+
+A channel that wakes up now answers the leaderboard, the character list and the sprite list from saved rows in its own storage, so a quiet channel reads far fewer rows when it wakes. Every change that affects an answer clears its saved copy in the same write, so the answer never goes stale, and a restore starts with none. Saved answers are checked against their query before use and are rebuilt from the database when they do not match.
+
 ## 0.35.12 - 2026-12-26
 
 One account can't use more than 6 AI redraws a day across all channels. Before, each channel allowed 3 per viewer, so one
