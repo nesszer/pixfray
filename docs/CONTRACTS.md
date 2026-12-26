@@ -70,7 +70,7 @@ a GET of `admin`, `leaderboard`, `catalog`, `shop` or `profile`, and a GET of th
 - Roles come from `GET /api/access/:channel`: `owner` (the nesszerra account: its Twitch id must equal
   `OWNER_TWITCH_ID` when that binding is set, otherwise the `owner:nesszerra` record), `broadcaster` (the
   channel's own account: same login and same Twitch id, see 2a), `moderator` (Helix moderator check, needs the stored broadcaster token) and
-  `canManage = owner || broadcaster || moderator`. A moderator verdict Twitch confirmed is kept for 60 seconds from the check (`mod:<channel>:<user id>`), and the next check in that minute answers without Twitch. The verdict is written after the answer, for 60 seconds from the check; a failed write is reported like any Worker error, and the next check asks Twitch again. Twitch is still asked before any answer that is not kept.
+  `canManage = owner || broadcaster || moderator`. A moderator verdict Twitch confirmed is kept for 60 seconds from the check (`mod:<channel>:<user id>`), and the next check in that minute answers without Twitch. The answer does not wait for the verdict to be written; a failed write is reported like any Worker error, and the next check asks Twitch again. Twitch is still asked before any answer that is not kept.
 - Unknown errors return 503 `{error:"Service unavailable; check owner diagnostics"}` and are
   logged for the developer page. That includes an error inside `/auth/*` (AuthStore down during sign-out, say).
 
@@ -104,7 +104,7 @@ idle picture.
 
 Edge cache (server/edge-cache.ts, `caches.default`, `EDGE_TTL`): `GET /api/picker` is kept 30 s, `GET
 /api/catalog/:channel` 10 s, `GET /api/state/:channel` and `GET /api/looks/:channel` 2 s, and `GET /api/assets/:channel/:id` 60 s, in the colo's cache, keyed by origin and path (no query; looks adds its login list, normalised as the room reads it, so two different lists never share an answer),
-so a cold isolate or a burst of overlays doesn't wake every room. Only a 200 without `Set-Cookie` is stored; an answer for the dev token, or for the site owner while they have the channel off (they pass a paused channel's gate), is never stored; on a channel that is on, the owner's answer is the public one and is stored like any other. A cached picture goes out with its own Cache-Control, and a removed picture can still be answered for up to 60 s in a colo that just served it. Any other
+so a cold isolate or a burst of overlays doesn't wake every room. Only a 200 without `Set-Cookie` is stored; a state, looks or picture answer for the dev token, or for the site owner while they have the channel off (they pass a paused channel's gate), is never stored; on a channel that is on, the owner's answer is the public one and is stored like any other. A cached picture goes out with its own Cache-Control, and a removed picture can still be answered for up to 60 s in a colo that just served it. Any other
 cached answer goes out with `Cache-Control: no-store` and `X-PixFray-Edge: hit`, and a cached snapshot's `serverNow`
 is set to the current time. `GET /api/catalog/:channel?fresh=1` skips the cached copy, asks the room and stores its
 answer in place of it: the overlay sends it when a fighter wears a sprite id it doesn't know (a just-approved sprite)
@@ -836,7 +836,7 @@ Keep these signatures; worker.ts and the room modules call them.
 A request to a channel route with a session cookie makes one `readSignedIn` call (`requestReads`) and uses the answer
 for that request only; the owner record and the channel state still come from the per-isolate copies while those are
 fresh. When the call rejects (an AuthStore from before the method, during a gradual rollout, or one that is down) the
-Worker reads the records one by one as before. Requests without a session cookie, and the dev token, never make it. A public read (state, live, looks, catalog, pets, one picture, the shop list, the public leaderboard) of a channel that is on makes none; a paused channel's read still asks who it is, and `/api/channels` and `/api/picker` never read the session.
+Worker reads the records one by one as before. Requests without a session cookie, and the dev token, never make it. A public read (state, live, looks, catalog, pets, one picture, the shop list, the public leaderboard) of a channel that is on makes none; a paused channel's read still asks who it is, and `/api/channels` and `/api/picker` never ask. The one exception is a request that carries only the old session cookie: it may be looked up once, to move it to the new name.
 
 ```js
 // server/http.ts (Lane A): shared by the Worker routes and the rooms
