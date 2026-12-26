@@ -76,6 +76,7 @@ export function rpcOverFetch(fetch: (url: string, init: StubInit) => Promise<Res
     addStep: async () => true,
     sumSteps: async () => ({ from: 0, start: 0, signin: 0 }),
     botLine: async () => ({ ok: true }),
+    botModerated: async () => {},
   };
 }
 /** A namespace whose stubs answer with `fetch` (and AuthStore's RPC over it), typed as the binding it stands in for. */
@@ -206,6 +207,7 @@ export function sqliteAuth() {
       addStep: (step) => (log("addStep", step), rpc.addStep(step)),
       sumSteps: () => (log("sumSteps", ""), rpc.sumSteps()),
       botLine: (line) => rpc.botLine(line), // not logged: the line gate is a rate check, the token tests count store reads
+      botModerated: (report) => rpc.botModerated(report), // not logged: a chat-line report, not a store read
     };
   };
   const AUTH = {

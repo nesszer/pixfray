@@ -3,7 +3,9 @@ import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { AuthStore, authStub } from "../server/auth.ts";
 import type { Env } from "../server/env.ts";
+import { botLineFits, type BotLine } from "../server/bot-lines.ts";
 import { sendChatMessage } from "../server/eventsub.ts";
+import { sendAsBot } from "../server/room-bot.ts";
 import { asEnv } from "./fakes.ts";
 import { SECRETS, sqliteAuth } from "./worker-fakes.ts";
 
@@ -169,4 +171,83 @@ test("bot lines: with the gate unreachable, the line is sent anyway and a warnin
   assert.deepEqual(result, { sent: true, reason: "" });
   assert.equal(countPosts(calls), 1);
   assert.equal(warn.mock.callCount(), 1);
+});
+
+const linesFor = (channel: string, n: number): BotLine[] => Array.from({ length: n }, () => ({ time: NOW, channel }));
+
+// A gate object whose botLine never answers; every other AUTH call goes to the real stand-in.
+const hungGateAuth = () => {
+  const base = sqliteAuth().AUTH;
+  const hung = { botLine: () => new Promise<never>(() => {}) };
+  return { idFromName: base.idFromName, get: (name: string) => (name === "bot-lines" ? hung : base.get(name)) };
+};
+
+const reportModerated = (AUTH: object, channel: string, moderated: boolean) =>
+  authStub(asEnv({ AUTH }), "bot-lines").botModerated({ channel, moderated });
+
+test("bot lines: a gate that never answers is treated as unreachable after 2 s", { timeout: 5000 }, async (t) => {
+  clock(t);
+  const calls = stubChat(t, [{ status: 200 }]);
+  const warn = t.mock.method(console, "warn", () => {});
+  const result = await send(asEnv({ ...SECRETS, AUTH: hungGateAuth() }), "line while the gate hangs");
+  assert.deepEqual(result, { sent: true, reason: "" });
+  assert.equal(countPosts(calls), 1);
+  assert.equal(warn.mock.callCount(), 1);
+});
+
+test("bot lines: sendAsBot with a hung gate posts after the 2 s limit and warns", { timeout: 5000 }, async (t) => {
+  clock(t);
+  const calls = stubChat(t, [{ status: 200 }]);
+  const warn = t.mock.method(console, "warn", () => {});
+  // sendAsBot reads only room.env; this minimal cast stands in for a ChannelRoom.
+  const room = { env: asEnv({ ...SECRETS, AUTH: hungGateAuth() }) } as unknown as Parameters<typeof sendAsBot>[0];
+  const { out, failed } = await sendAsBot(room, { broadcaster_id: "1", bot_id: "9", origin: "" }, "room line");
+  assert.deepEqual(out, { sent: true, reason: "" });
+  assert.equal(failed, false);
+  assert.equal(countPosts(calls), 1);
+  assert.equal(warn.mock.callCount(), 1);
+});
+
+test("bot lines: a moderated channel fits to 75 lines, then only with under 3 own lines, and is refused at 95", () => {
+  assert.equal(botLineFits(linesFor("4", 74), "1", false, true), true, "moderated at total 74");
+  assert.equal(botLineFits(linesFor("4", 75), "1", false, true), true, "moderated at total 75, no own lines");
+  assert.equal(
+    botLineFits([...linesFor("1", 3), ...linesFor("4", 72)], "1", false, true),
+    false,
+    "moderated at 75 with 3 own",
+  );
+  assert.equal(
+    botLineFits([...linesFor("1", 2), ...linesFor("4", 92)], "1", false, true),
+    true,
+    "moderated at 94 with 2 own",
+  );
+  assert.equal(botLineFits(linesFor("4", 95), "1", false, true), false, "moderated at total 95");
+  assert.equal(
+    botLineFits([...linesFor("1", 3), ...linesFor("4", 72)], "1", true, true),
+    false,
+    "moderated system line at 75 with 3 own",
+  );
+});
+
+test("bot lines: an unmoderated channel still stops at 17 lines in total", () => {
+  assert.equal(botLineFits(linesFor("4", 17), "1", false, false), false, "viewer line at total 17");
+});
+
+test("bot lines: a moderated report holds until 2 h later, then the unknown answer uses the 14 rule", async (t) => {
+  const now = clock(t);
+  const { AUTH } = sqliteAuth();
+  await reportModerated(AUTH, "1", true);
+  for (let i = 0; i < 75; i++) assert.equal(await allowed(AUTH, "1"), true, "moderated line " + i);
+  assert.equal(await allowed(AUTH, "1"), false, "76th line from the moderated channel");
+  now.ms += 2 * 60 * 60 * 1000 + 1;
+  for (let i = 0; i < 14; i++) assert.equal(await allowed(AUTH, "1"), true, "unknown-answer line " + i);
+  assert.equal(await allowed(AUTH, "1"), false, "15th line after the report expired");
+});
+
+test("bot lines: a moderated channel's lines count in the account total", async (t) => {
+  clock(t);
+  const { AUTH } = sqliteAuth();
+  await reportModerated(AUTH, "1", true);
+  for (let i = 0; i < 17; i++) assert.equal(await allowed(AUTH, "1"), true, "moderated line " + i);
+  assert.equal(await allowed(AUTH, "2"), false, "unmoderated line at total 17");
 });

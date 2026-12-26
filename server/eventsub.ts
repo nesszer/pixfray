@@ -16,6 +16,7 @@ import { MOD_BADGES } from "./badges.ts";
 import { channelOrigins } from "./hosts.ts";
 import { resetWaitMs } from "./twitch-limit.ts";
 import type { SentryFeatures, SentryLevel } from "./sentry-rules.ts";
+import { moderatedReports, type ModeratedMemo, type ModeratedReport } from "./bot-lines.ts";
 
 /** The bot's reply lines for one command, handed to deps.sendChat after the 204. */
 export type BotChat = { channel: string; broadcasterId: string; senderId: string; messages: string[]; replyTo: string };
@@ -64,6 +65,8 @@ export type EventsubDeps = {
   // !sentry (server/sentry.ts): the owner's Twitch id, and the handler for a command from the owner or the broadcaster
   sentryOwnerId?: () => Promise<string>;
   sentryCommand?: (cmd: SentryCommand) => void;
+  // The bot's moderator or VIP answer for a channel, from its own chat lines (bot-lines.ts); a failure never changes the reply.
+  reportBotModerated?: (report: ModeratedReport) => Promise<void>;
   now?: number;
 };
 /** A !sentry command for the Worker (sentryCommand): the chatter's login and the parsed value, plus the chat message's id
@@ -194,6 +197,9 @@ export function parseTwitchTime(value: string): number {
 
 const str = (v: unknown, n: number): string => (typeof v === "string" ? v.slice(0, n) : "");
 // ev is channel.chat.message's event as Twitch sent it (parseEventsubEnvelope checked it is an object).
+// A badge that makes the bot a moderator (MOD_BADGES) or VIP in the channel; slimEvent keeps only the mod answer.
+const botModeratedBadges = (ev: JsonObject | null): boolean =>
+  Array.isArray(ev?.badges) && ev.badges.some((b) => b && (MOD_BADGES.has(b.set_id) || b.set_id === "vip"));
 function slimEvent(ev: JsonObject | null): ChatEvent | null {
   if (!ev) return null;
   const message = isObject(ev.message) ? ev.message : {};
@@ -221,6 +227,8 @@ function slimEvent(ev: JsonObject | null): ChatEvent | null {
 // the room, which answers commands the way the bot's chat path does, and sendChat posts the reply as the bot.
 // channels: the built-in rooms. findChannel(broadcasterId) names a signed-up channel's room, isEnabled(login) says whether
 // a signed-up channel is on, and botUserId() is the signed-in PixFray bot (which can also be the broadcaster of its own channel).
+// The bot's moderator answers this isolate already reported, so a repeat within 30 min is not sent again (bot-lines.ts).
+const botModeratedMemo: ModeratedMemo = new Map();
 export async function handleEventsub(
   request: Request,
   env: Env,
@@ -238,6 +246,11 @@ export async function handleEventsub(
     recordChat,
     sentryOwnerId,
     sentryCommand,
+    reportBotModerated = moderatedReports(
+      (report) => authStub(env, "bot-lines").botModerated(report),
+      Date.now,
+      botModeratedMemo,
+    ),
     now = Date.now(),
   }: EventsubDeps,
 ): Promise<Response> {
@@ -329,6 +342,24 @@ export async function handleEventsub(
   }
   if (type === "notification" && subType === "channel.chat.message") {
     const channel = (chat?.broadcaster_user_login || "").toLowerCase();
+    // The bot's own lines, plain ones too, say whether it is a mod or VIP here. A Shared Chat line typed in another channel
+    // carries that channel's badges, so it is skipped.
+    if (
+      chat &&
+      reportBotModerated &&
+      chat.chatter_user_id !== "" &&
+      chat.chatter_user_id === (await botUserId().catch(() => ""))
+    ) {
+      const partner =
+        chat.source_broadcaster_user_id !== "" && chat.source_broadcaster_user_id !== chat.broadcaster_user_id;
+      if (!partner) {
+        try {
+          await reportBotModerated({ channel: chat.broadcaster_user_id, moderated: botModeratedBadges(body.event) });
+        } catch (error) {
+          console.warn("bot moderated report failed, reply unchanged", error);
+        }
+      }
+    }
     // A plain line the bot reads gets the same 204 whether the channel is on or not, so the registry isn't asked. Sentry
     // channels count plain lines, but only while on, so they go on.
     if (botId && !sentry.includes(channel) && !chat?.message.text.trimStart().startsWith("!")) return noContent();
@@ -657,12 +688,21 @@ export function botDropText(reason: string | null | undefined): string {
 // Ratelimit-Reset is about the app's whole budget, so it counts only when Ratelimit-Remaining is 0: a reset over 2 s away drops the line.
 // Twitch's 20 lines per 30 s limit is the bot account's, across every channel it is in: one shared gate (bot-lines.ts)
 // decides each post. A gate that can't be reached lets the line go, as before the gate existed.
+// A gate that has not answered in 2 s counts as unreachable, so a line never waits on it forever.
+const BOT_GATE_MS = 2000;
 async function takeBotLine(env: Env, broadcasterId: string, system: boolean): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
   try {
-    return (await authStub(env, "bot-lines").botLine({ channel: broadcasterId, system })).ok;
+    const unanswered = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("bot line gate: no answer in 2 s")), BOT_GATE_MS);
+    });
+    return (await Promise.race([authStub(env, "bot-lines").botLine({ channel: broadcasterId, system }), unanswered]))
+      .ok;
   } catch (error) {
     console.warn("bot line gate unreachable, sending anyway", error);
     return true;
+  } finally {
+    clearTimeout(timer);
   }
 }
 export async function sendChatMessage(

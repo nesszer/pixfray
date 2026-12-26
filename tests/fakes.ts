@@ -153,4 +153,5 @@ export const rpcOf = (store: AuthApi): AuthRpc => ({
   addStep: async (step) => store.addStep(step),
   sumSteps: async () => store.sumSteps(),
   botLine: async (line) => store.botLine(line),
+  botModerated: async (report) => store.botModerated(report),
 });

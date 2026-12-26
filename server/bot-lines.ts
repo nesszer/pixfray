@@ -4,31 +4,39 @@ export const BOT_ACCOUNT_LINES = 18;
 export const BOT_OTHER_LINES = 14;
 export const BOT_SHARED_LINES = 17;
 export const BOT_CHANNEL_LINES = 3;
-
+/** A moderated channel gets 100 lines per 30 s from Twitch, so its lines fit up to 75 and stop at 95 on the account total. */
+export const BOT_MODERATED_LINES = 75;
+export const BOT_MODERATED_STOP_LINES = 95;
+/** How long a moderated answer counts as known, and how long one stays unchanged before it is re-reported. */
+export const MODERATED_KNOWN_MS = 2 * 60 * 60 * 1000;
+export const MODERATED_SAME_MS = 30 * 60 * 1000;
 export type BotLine = { time: number; channel: string };
-
-/** The lines still inside the window at `now`. */
+export type ModeratedReport = { channel: string; moderated: boolean };
+export type ModeratedMemo = Map<string, { moderated: boolean; at: number }>;
 export const pruneBotLines = (lines: BotLine[], now: number): BotLine[] =>
   lines.filter((line) => line.time > now - BOT_WINDOW_MS);
-
 /**
- * Whether one more line fits. System lines (duel results, expired challenges, reminders, loot) may use the
- * whole budget. Other lines stop at 14, or at 17 while their channel has fewer than 3 lines in the window.
+ * Whether one more line fits. A moderated channel fits to 75 lines, then only with under 3 of its own lines, and stops at 95.
+ * Other channels: system lines may use the whole budget; other lines stop at 14, or at 17 while their channel has fewer than 3 lines in the window.
  */
-export const botLineFits = (lines: BotLine[], channel: string, system: boolean): boolean => {
+export const botLineFits = (lines: BotLine[], channel: string, system: boolean, moderated = false): boolean => {
   const total = lines.length;
+  const own = () => lines.filter((line) => line.channel === channel).length;
+  if (moderated) {
+    if (total >= BOT_MODERATED_STOP_LINES) return false;
+    if (total < BOT_MODERATED_LINES) return true;
+    return own() < BOT_CHANNEL_LINES;
+  }
   if (total >= BOT_ACCOUNT_LINES) return false;
   if (system || total < BOT_OTHER_LINES) return true;
   if (total >= BOT_SHARED_LINES) return false;
-  return lines.filter((line) => line.channel === channel).length < BOT_CHANNEL_LINES;
+  return own() < BOT_CHANNEL_LINES;
 };
-
 const BOT_WINDOW_KEY = "bot-lines:window";
-// The window per SQL handle (one per AuthStore object): kept in memory, and read back from its entries row after a restart.
+const BOT_MODERATED_KEY = "bot-moderated";
 const windows = new WeakMap<SqlStorage, BotLine[]>();
-// The window is saved once it holds this many lines, so quiet use writes nothing.
 const SAVE_AT_LINES = 6;
-
+type ModeratedMap = Record<string, { moderated: boolean; at: number }>;
 const readWindow = (sql: SqlStorage, now: number): BotLine[] => {
   const [row] = [
     ...sql.exec<{ value: string }>("SELECT value FROM entries WHERE key=? AND expires>?", BOT_WINDOW_KEY, now),
@@ -36,11 +44,22 @@ const readWindow = (sql: SqlStorage, now: number): BotLine[] => {
   // as: only takeBotLine writes this row, always as a JSON array of { time, channel }
   return row ? pruneBotLines(JSON.parse(row.value) as BotLine[], now) : [];
 };
-
-/** Takes one line from the bot's budget if it fits at `now`; a refused line is not counted. */
+const readModerated = (sql: SqlStorage, now: number): ModeratedMap => {
+  const [row] = [
+    ...sql.exec<{ value: string }>("SELECT value FROM entries WHERE key=? AND expires>?", BOT_MODERATED_KEY, now),
+  ];
+  // as: only recordBotModerated writes this row, always as a JSON map of channel -> { moderated, at }
+  return row ? (JSON.parse(row.value) as ModeratedMap) : {};
+};
+/** The stored answer for a channel, or undefined when none is known (never reported, or older than 2 h). */
+const moderatedAnswer = (sql: SqlStorage, channel: string, now: number): boolean | undefined => {
+  const seen = readModerated(sql, now)[channel];
+  return seen && now - seen.at < MODERATED_KNOWN_MS ? seen.moderated : undefined;
+};
 export function takeBotLine(sql: SqlStorage, line: { channel: string; system: boolean }, now: number): { ok: boolean } {
   const lines = pruneBotLines(windows.get(sql) ?? readWindow(sql, now), now);
-  const ok = botLineFits(lines, line.channel, line.system);
+  const moderated = moderatedAnswer(sql, line.channel, now) === true;
+  const ok = botLineFits(lines, line.channel, line.system, moderated);
   if (ok) lines.push({ time: now, channel: line.channel });
   windows.set(sql, lines);
   if (ok && lines.length >= SAVE_AT_LINES) {
@@ -53,3 +72,32 @@ export function takeBotLine(sql: SqlStorage, line: { channel: string; system: bo
   }
   return { ok };
 }
+/** Stores whether the bot is a moderator or VIP in a channel. Unchanged answers under 30 min old are not written again; entries older than 2 h are dropped. */
+export function recordBotModerated(sql: SqlStorage, report: ModeratedReport, now: number): void {
+  const map = readModerated(sql, now);
+  const seen = map[report.channel];
+  if (seen && seen.moderated === report.moderated && now - seen.at < MODERATED_SAME_MS) return;
+  for (const [channel, entry] of Object.entries(map)) {
+    if (now - entry.at >= MODERATED_KNOWN_MS) delete map[channel];
+  }
+  map[report.channel] = { moderated: report.moderated, at: now };
+  sql.exec(
+    "INSERT INTO entries(key,value,expires) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,expires=excluded.expires",
+    BOT_MODERATED_KEY,
+    JSON.stringify(map),
+    now + MODERATED_KNOWN_MS,
+  );
+}
+/**
+ * Wraps the gate call for chat reports. A repeat of the same answer within 30 min is skipped, a changed answer goes at once,
+ * and a failed send is not remembered, so the next event tries again.
+ */
+export const moderatedReports =
+  (send: (report: ModeratedReport) => Promise<void>, now: () => number = Date.now, memo: ModeratedMemo = new Map()) =>
+  async (report: ModeratedReport): Promise<void> => {
+    const at = now();
+    const seen = memo.get(report.channel);
+    if (seen && seen.moderated === report.moderated && at - seen.at < MODERATED_SAME_MS) return;
+    await send(report);
+    memo.set(report.channel, { moderated: report.moderated, at });
+  };

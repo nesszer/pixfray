@@ -208,6 +208,7 @@ test("an AuthStore that is down answers a signed-in request with 503, as before"
       addStep: down,
       sumSteps: down,
       botLine: down,
+      botModerated: down,
     }),
   };
   const r = await call(envWith(AUTH), "/api/profile/streamer_a", "GET", undefined, cookie);
