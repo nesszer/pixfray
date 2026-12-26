@@ -627,7 +627,7 @@ Viewer sprites (server/sprites.ts):
   `source:"viewer"`, `license:"Uploaded by <name>"` and carry `owner`. Only the owner may wear one; the page lists only
   the viewer's own.
 - One live and one waiting sprite per viewer. Limits (`SPRITE_LIMITS`): PNG at most 128 by 128 px and 64 KB, 6 sends and
-  3 AI redraws per viewer per UTC day, 60 AI redraws per channel per day, no more AI redraws that day after 3 failed ones per viewer, 40 waiting and 300 approved per channel.
+  3 AI redraws per viewer per UTC day, 60 AI redraws per channel per day, no more AI redraws that day after 3 failed ones per viewer, 40 waiting and 300 approved per channel. A send refused with `queue_full` or `daily_limit` leaves the viewer's earlier waiting or rejected sprite in place; a full queue doesn't count the viewer's own waiting sprite, which the new send replaces.
 - Walk: one PNG of 4 frames in a row, `4*(still.width+64)` by `still.height` (at most 768 by 128 px), at most 65,536
   bytes; the POST body limit covers still plus walk. Its URL is the sprite id plus `_walk`; the catalog entry adds
   `walk:{url, frames}` only when the row is live and approved with `walk:true` (`walk_ok = 1`). Public `_walk` is
