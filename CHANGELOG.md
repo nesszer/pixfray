@@ -15,6 +15,38 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.35.9 - 2026-12-26
+
+The first moderator check of a channel asks Twitch with two outside calls waited for in sequence, not four, and the bare `/admin/` page makes one AuthStore call, not two or three. The Twitch check, the 60-second verdict and every refusal are the same.
+
+- `server/access.ts`: `access()` and `verdict` moved here from `server/auth.ts`, with two changes. The broadcaster record comes from the bundled read. The write of the verdict starts at the same place and is handed to `waitUntil` when the Worker gives one, so the answer does not wait for it; a failed write is reported like any Worker error, and the person still gets the answer.
+- `server/auth.ts`: re-exports `access` from `server/access.ts`, exports `answer`, and drops the unused `parseModerators` import.
+- `server/request-auth.ts`: `signedInRecords` reads `broadcaster:<channel>` only when no verdict is kept, the person is not the site owner and the channel is not their own (built-in channels included); `""` is the signed-in account's own channel.
+- `server/own-admin.ts`: the bare `/admin/` redirect reads the signed-in account once and passes that read on.
+- `server/worker.ts`: the channel route passes its read and the `waitUntil` hand-over to `access()`.
+
+Per first `/api/access` check: 3 AuthStore calls and 4 waits in sequence before, 2 and 2 after. Bare `/admin/`: 2 AuthStore calls before (3 on a cold isolate), 1 after.
+
+A signed-in public read of a channel that is on no longer looks the signed-in person up: the answer is the same for everyone, so the Worker asks AuthStore for nothing. A paused channel still checks who asks, and the owner's answer on a channel that is on is stored in the colo's cache like anyone's.
+
+- `server/request-auth.ts`: `isPublicRead` decides which GETs are public (state, live, looks, catalog, pets, the public leaderboard, the shop list, one picture).
+- `server/worker.ts`: `handle()` answers `/api/devtools/`, `/api/channels` and `/api/picker` before the session is read, and skips the session for a public read of a channel that is on. `ownAdmin` moved to `server/own-admin.ts`.
+- `server/edge-cache.ts`: `pictureCached` takes `share` (false for the dev token and while the site owner has the channel off) instead of `owner` and `dev`.
+- `server/own-admin.ts`: `ownAdmin`, moved from `server/worker.ts`; it now reads through one `requestReads` call.
+- `server/auth.ts`: a comment names the new file.
+
+Per signed-in public read: 1 AuthStore request before, 0 after when the channel state is kept. The fighter page's 8 requests become 3. A paused channel on a cold isolate makes one more request.
+
+A plain sign-in waits for four outside steps after Twitch sends the person back, not six. The owner lookup is sent with the identity checks, and the sign-out generation is read beside the owner write. The checks run in the same order and refuse the same way.
+
+- `server/auth.ts`: the owner lookup joins the identity and validation calls; `signOutGen` reads `sessgen:<id>` for a plain sign-in and `startSession` takes that read as an optional fourth argument.
+
+Per plain sign-in: waits in a row 6 before, 4 after; Twitch rounds 3 before, 2 after. The number of calls is the same. A refused identity now also costs one owner lookup.
+
+The timing tests of the staging check no longer fail when the machine is busy.
+
+- `tests/staging-check-speed.test.ts`: the full run is held to the edge's own limit of 20 requests in 10 s, not to the pacer's 18, because a busy machine can deliver two windows' sends together. The pacer's 18 is still tested on a fake clock in `tests/site-check.test.ts`. The `--wait` case runs on a 2x clock, not 5x.
+
 ## 0.35.8 - 2026-12-26
 
 A built-in channel's sign-up now checks the Twitch id, not only the name. If a built-in streamer renamed and someone else
