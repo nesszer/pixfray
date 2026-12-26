@@ -76,7 +76,8 @@ async function cf() {
     const all = JSON.parse(env.FAKE_EVENTS ?? "[]").filter((e) => joined(e, p.filters ?? [], p.filterCombination));
     // the server's offset is the id of the last event already read
     const from = body.offset ? all.findIndex((e) => e.$metadata.id === body.offset) + 1 : 0;
-    const size = Math.min(Number(p.limit ?? 50), Number(env.FAKE_PAGE_MAX ?? 2000));
+    // like the real server: only the top-level limit counts (50 without it, 2000 at most); parameters.limit is ignored
+    const size = Math.min(Number(body.limit ?? 50), Number(env.FAKE_PAGE_MAX ?? 2000));
     return answer(JSON.stringify({ run: { status: "COMPLETED" }, events: { events: all.slice(from, from + size) } }));
   }
   if (words.includes("deployments")) {
