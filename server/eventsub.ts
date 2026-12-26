@@ -566,7 +566,7 @@ export async function connectChat(
   if (!String(origin).startsWith("https://")) throw fail("PUBLIC_ORIGIN must be https for Twitch webhooks", 400);
   const callback = origin + (await eventsubPath(env));
   const oldCallback = origin + EVENTSUB_PATH;
-  const { subscriptions: all } = await listChatSubscriptions(env);
+  const { subscriptions: all, complete } = await listChatSubscriptions(env);
   const ours = (s: ChatSubscription): boolean =>
     s.transport?.method === "webhook" && (s.transport.callback === callback || s.transport.callback === oldCallback);
   const sameCondition = (s: ChatSubscription): boolean =>
@@ -574,12 +574,14 @@ export async function connectChat(
   const elsewhere = all.filter((s) => !ours(s) && sameCondition(s));
   const live = elsewhere.find((s) => s.status === "enabled" || s.status === "webhook_callback_verification_pending");
   if (live && !takeover) throw conflict(callbackOrigin(live));
-  for (const s of elsewhere) await deleteSubscription(env, s.id); // dead ones always; live ones only on takeover
   // This site's subscriptions for this channel; other channels on the same callback (the bot reads several) stay.
   const mine = all.filter((s) => ours(s) && s.condition?.broadcaster_user_id === broadcasterId);
   // Prefer the private address; an enabled subscription still on the old address is kept as is until it is moved.
   const usable = (s: ChatSubscription): boolean => s.status === "enabled" && s.version === "1" && sameCondition(s);
   const keep = mine.find((s) => usable(s) && s.transport?.callback === callback) ?? mine.find(usable);
+  // A cut-off list may hide a working subscription, and a second one could replace it: change nothing.
+  if (!keep && !complete) throw fail("Twitch's subscription list was cut off. Try Connect chat again.", 502);
+  for (const s of elsewhere) await deleteSubscription(env, s.id); // dead ones always; live ones only on takeover
   for (const s of mine) if (s !== keep) await deleteSubscription(env, s.id);
   if (keep) return summary(keep);
   const r = await appHelix(env, "POST", "/eventsub/subscriptions", {

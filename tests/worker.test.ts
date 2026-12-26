@@ -632,6 +632,26 @@ test("connectChat: an old-address and a private-address subscription for this ch
   assert.equal(f.forwarded.at(-1).body.subscriptionId, "private-live");
 });
 
+test("connectChat: a cut-off Twitch list with no working subscription in it changes nothing", async (t) => {
+  // page 1 holds only a failed subscription, or no list at all; the page that would show the working one never comes
+  for (const first of [{ data: [sub("dead", { status: "webhook_callback_verification_failed" })] }, {}]) {
+    const f = environment();
+    const calls: string[] = [];
+    twitchApi(t, (url, init) => {
+      calls.push(init.method || "GET");
+      return Response.json(url.searchParams.has("after") ? {} : { ...first, pagination: { cursor: "p2" } });
+    });
+    const res = await connect(f);
+    assert.equal(res.status, 502);
+    assert.match(res.body.error, /cut off/);
+    assert.deepEqual([...new Set(calls)], ["GET"]);
+    assert.equal(
+      f.forwarded.some((c) => c.body?.subscriptionId),
+      false,
+    );
+  }
+});
+
 test("connectChat: a live subscription for the same channel on the other site is a clear 409 unless taken over", async (t) => {
   const f = environment();
   const helix = helixMock(t, {
