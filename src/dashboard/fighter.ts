@@ -14,7 +14,7 @@ import {
 import type { Stat } from "../../server/upgrades.ts";
 import { CHARACTER_GROUPS } from "../character-groups.ts";
 import { chatPanel } from "../chat-panel.ts";
-import { parseChatLine } from "./chat-line.ts";
+import { chatLineFor, parseChatLine } from "./chat-line.ts";
 import { initRail, renderRail } from "./rail.ts";
 import {
   state,
@@ -357,7 +357,7 @@ export function renderPreview() {
   stage.set({ entry, hat: d.hat, pet: petById(d.pet), color: d.color, name, elo, looks: looks(d) });
   render3d();
   renderRail();
-  if (document.activeElement !== chatLine) chatLine.value = "I fight as " + (entry ? entry.label || entry.id : "");
+  if (document.activeElement !== chatLine) chatLine.value = entry ? chatLineFor(entry, pickable()) : "I fight as ";
   const plate = $("#showcase-plate");
   plate.textContent = name + " · " + elo;
   plate.style.setProperty("--plate", d.color);

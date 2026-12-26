@@ -23,6 +23,11 @@ export function isDuelDone(data: unknown): boolean {
   return typeof data === "object" && data !== null && "demoDuelDone" in data && data.demoDuelDone === true;
 }
 
+// True for the picture's message that says it listens for duels; its page's load event comes earlier than that.
+export function isDemoReady(data: unknown): boolean {
+  return typeof data === "object" && data !== null && "demoReady" in data && data.demoReady === true;
+}
+
 const SIZE_NAMES: Record<string, string> = { "48": "small", "64": "medium", "96": "large" };
 
 // The line the chat gets after a pick saves. Undefined for a value with no line.

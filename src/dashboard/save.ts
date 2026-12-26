@@ -30,7 +30,8 @@ import { renderAll, applyProfile } from "../dashboard.ts";
 
 const saveSignin = $<HTMLAnchorElement>("#save-signin"),
   chatForm = $<HTMLFormElement>("#chat-form"),
-  nextDuel = $<HTMLButtonElement>("#next-duel");
+  nextDuel = $<HTMLButtonElement>("#next-duel"),
+  greet = $<HTMLParagraphElement>("#chat-greet"); // kept: practice takes it out of the page while a save can still finish
 export function renderSave() {
   saveBtn.disabled = Boolean(state.off);
   const locked = lockedWorn();
@@ -78,7 +79,7 @@ export function renderSave() {
   nextDuel.hidden = !show;
   // the next-step line takes the greeting's place
   // a saved fighter has no use for "Pick a fighter" above its status line
-  $("#chat-greet").hidden = show || Boolean(signedIn() && state.profile);
+  greet.hidden = show || Boolean(signedIn() && state.profile);
   if (show)
     next.replaceChildren(
       h("b", { class: "n-bot" }, ($("#chat-log").dataset.bot ?? "") + ":"),
@@ -219,7 +220,7 @@ export function renderSignedIn() {
   const greetWho = document.createElement("b");
   greetWho.className = "n-bot";
   greetWho.textContent = ($<HTMLDivElement>("#chat-log").dataset.bot ?? "") + ":";
-  $<HTMLParagraphElement>("#chat-greet").replaceChildren(
+  greet.replaceChildren(
     greetWho,
     " " +
       (signedIn()

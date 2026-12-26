@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
-import { parseChatLine } from "../src/dashboard/chat-line.ts";
+import { chatLineFor, parseChatLine } from "../src/dashboard/chat-line.ts";
 
 const fighters = [
   { id: "ninja", label: "Ninja" },
@@ -47,4 +48,24 @@ test("other text, and the bare phrase, are not a pick", () => {
 test("an owner-only fighter is left out of the list, so naming it is missing", () => {
   // pickable() drops owner-only sprites before parsing, so the parser only sees the list it is given
   assert.deepEqual(parseChatLine("I fight as Owner Sprite", fighters), { kind: "missing", name: "Owner Sprite" });
+});
+
+test("the prefilled line of every built-in fighter picks that fighter", () => {
+  const catalog = JSON.parse(readFileSync(import.meta.dirname + "/../public/assets/characters.json", "utf8"));
+  const list: { id: string; label?: string }[] = Array.isArray(catalog) ? catalog : catalog.characters;
+  assert.ok(list.length > 20, "the catalog has its fighters");
+  for (const f of list) assert.deepEqual(parseChatLine(chatLineFor(f, list), list), { kind: "pick", id: f.id });
+});
+
+test("a label wins over another fighter's id, and a shared label falls back to the id", () => {
+  const robots = [
+    { id: "toon-robot", label: "Robot" },
+    { id: "robot", label: "Gold Robot" },
+    { id: "a1", label: "Twin" },
+    { id: "a2", label: "Twin" },
+  ];
+  assert.equal(chatLineFor(robots[0]!, robots), "I fight as Robot"); // robots[0]!: the list above has four
+  assert.deepEqual(parseChatLine("I fight as Robot", robots), { kind: "pick", id: "toon-robot" });
+  assert.equal(chatLineFor(robots[3]!, robots), "I fight as a2"); // robots[3]!: as above
+  assert.deepEqual(parseChatLine("I fight as twin", robots), { kind: "missing", name: "twin" });
 });

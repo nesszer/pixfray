@@ -390,7 +390,9 @@ export function createFighter3D(canvas: HTMLCanvasElement, { zoom = 1 }: { zoom?
       drag ||
       fighter?.settling ||
       assembling ||
-      Math.abs(wantMood - mood) > 0.002;
+      Math.abs(wantMood - mood) > 0.002 ||
+      Math.abs(wantSide - side) > 0.002 ||
+      Math.abs(camTarget - camZ) > 0.002;
     if ((live && awake) || moving || dirty || dueling) kick();
     else {
       last = 0;

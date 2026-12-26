@@ -1,6 +1,6 @@
 // The demo (?demo=1): made-up chat, and with arena=1 a local duel every few seconds. Nothing is saved.
 import type { ArenaDuel, ArenaEvent, LootShow, Rating } from "./parse.ts";
-import { arenaEnabled, channel, debug, replays } from "./overlay-stage.ts";
+import { arenaEnabled, channel, debug, findPlayer, meetPoints, replays } from "./overlay-stage.ts";
 import { ids } from "./overlay-sprites.ts";
 import { duelQueues, queueArenaEvent } from "./overlay-duels.ts";
 import { acceptArenaSnapshot, onMessage } from "./overlay-sync.ts";
@@ -9,13 +9,17 @@ import { acceptLoot } from "./overlay-loot.ts";
 const DEMO_PRIZES = ["$4", "$7", "$12", "$3", "the Ocean recolor", "$50", "the Sparkles trail", "$6"];
 
 // The scripted duel the site's test chat asks for: Bean always crits and Mochi always misses, so Bean wins.
-let playBeanDuel: (() => void) | null = null;
-// True from the scripted duel's start until its events have played, so random duels wait for it.
-let beanDuelPlaying = false;
+// "asked": it waits for the random duel on stage to stop. "playing": until its events have played. Random duels wait.
+let beanDuel: "" | "asked" | "playing" = "";
 
-// Plays one Bean vs Mochi duel ahead of the random ones, then posts { demoDuelDone } to the page that embeds the demo.
+// Stops the random duel on stage and plays one Bean vs Mochi duel, then posts { demoDuelDone } to the page that embeds
+// the demo.
 export function startBeanDuel() {
-  playBeanDuel?.();
+  if (beanDuel) return;
+  beanDuel = "asked";
+  for (const q of duelQueues.values()) q.items = []; // the queue ends itself after the blow it is showing
+  for (const id of replays.keys()) meetPoints.delete(id);
+  replays.clear();
 }
 
 // A local-only duel preview, shaped like real server snapshots and events; returns its timer.
@@ -222,11 +226,16 @@ export function setupDemoArena() {
     snapshot();
     events.forEach(queueArenaEvent);
   }
-  playBeanDuel = () => {
-    if (beanDuelPlaying) return;
-    beanDuelPlaying = true;
+  function playBeanDuel() {
+    beanDuel = "playing";
+    for (const name of ["Bean", "Mochi"]) {
+      const userId = "demo-" + demoProfiles.findIndex((f) => f.displayName === name);
+      onMessage({ username: name, displayName: name, userId, text: "" }); // brings back one the stage limit sent off
+      const p = findPlayer(userId);
+      if (p) p.koUntil = p.koHoldUntil = 0; // the stopped duel may have knocked it out
+    }
     quickDuel(true);
-  };
+  }
   // A loot drop now and then, shaped like the server's (server/room-bot.ts lootShow): three fighters grab one each.
   let lootAt = Date.now() + 6000,
     loot: LootShow | null = null,
@@ -254,20 +263,27 @@ export function setupDemoArena() {
     }
   }
   // The next duel starts a few seconds after the last replay ends, once the knockout and the result have played.
-  return setInterval(() => {
+  const timer = setInterval(() => {
     demoLoot(Date.now());
+    if (beanDuel === "asked") {
+      if (!duelQueues.size) playBeanDuel();
+      return;
+    }
     if (duelQueues.size || replays.size) {
       nextAt = Date.now() + 3500;
       return;
     }
-    if (beanDuelPlaying) {
-      beanDuelPlaying = false;
+    if (beanDuel === "playing") {
+      beanDuel = "";
       window.parent.postMessage({ demoDuelDone: true }, location.origin);
       nextAt = Date.now() + 3500;
       return;
     }
     if (Date.now() >= nextAt) quickDuel(false);
   }, 250);
+  // from here a { demoDuel } or { demoPaused } message is heard, so the page may offer its Send
+  window.parent.postMessage({ demoReady: true }, location.origin);
+  return timer;
 }
 
 // Made-up chat: every demo fighter says hello, then one of them says something every 1.8 s.

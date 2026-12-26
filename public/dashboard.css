@@ -3748,6 +3748,12 @@ body:has(#gate:not([hidden])) .gate {
     column-gap: var(--space-8);
   }
 
+  .fight .loadout {
+    display: block;
+    border-top: 1px solid var(--border);
+    margin-top: var(--space-4);
+    padding-top: var(--space-3);
+  }
   .loadout-title {
     font: 650 var(--text-sm)/1.2 var(--font-display);
     color: var(--text-2);

@@ -3595,6 +3595,54 @@ try {
     await stubViewer(page, myFighter({ registered: false }));
     await practiceRun(page, practiceLeaks(page));
   });
+  // Practice opened while a save is on its way: the save still finishes, and Back shows the saved page.
+  await withPage(sizes[0], async (page, context) => {
+    await practiceGuard(context);
+    const errors: string[] = [];
+    page.on("pageerror", (err) => errors.push(String(err)));
+    await stubViewer(page, myFighter({ registered: false }));
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    await page.route("**/api/profile/nesszerra", async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      await held;
+      return route.fulfill({ status: 401, contentType: "application/json", body: '{"error":"signed_out"}' });
+    });
+    await visit(page, "/?channel=nesszerra", "#rail-tiles .rail-tile");
+    await page.click("#save");
+    await page.click("#try-duel");
+    await visibleIs(page, "#practice-form", true, "practice opens during a save");
+    answer();
+    await waitText(page, "#save-status", /Your session expired/, { timeout: 5000 });
+    await page.click("#practice-back");
+    await textHas(page, "#chat-greet", /sign in with Twitch to save it/, "Back shows the signed-out greeting");
+    assert.deepEqual(errors, [], "a save that ends during practice throws nothing");
+  });
+  // Practice opened before the 3D code has loaded: the viewer's fighter is drawn when it arrives, without leaving.
+  await withPage(sizes[0], async (page, context) => {
+    await practiceGuard(context);
+    let load = () => {};
+    const held = new Promise<void>((resolve) => (load = resolve));
+    await page.route(/\/src\/fighter3d\.ts/, async (route) => {
+      await held;
+      return route.continue();
+    });
+    await stubSession(page, null);
+    await visit(page, "/?channel=nesszerra", "#rail-tiles .rail-tile");
+    await page.click("#try-duel");
+    await page.click("#practice-send");
+    load();
+    await page.waitForSelector("#showcase.has-3d.practicing");
+    await waitText(page, "#readout-name", /\S/, { timeout: 5000 });
+    await practiceShows(page, practiceWin);
+  });
+  // Desktop: the Wearing list shows what the fighter wears; phones leave it out.
+  for (const size of [sizes[0], sizes[1]])
+    await withPage(size, async (page) => {
+      await stubSession(page, null);
+      await visit(page, "/?channel=nesszerra", "#rail-tiles .rail-tile");
+      await visibleIs(page, "#loadout", size === sizes[0], "the Wearing list at " + size.width);
+    });
   // The stage is in view once Send is pressed, at 1280x800 and 390x844; on the phone Send is pressed after scrolling down to the chat.
   const stageInView = async (page: Page, when: string) => {
     const stage = await box(page, ".fight-stage"),
@@ -3915,16 +3963,12 @@ try {
   // hosts and records any request that leaves the dev server.
   type SetupState = { overlays: number; refuse: boolean; current: Loose }; // Loose: the config the mock saves into
   const newState = (): SetupState => ({ overlays: 0, refuse: false, current: config });
-  // A picture that loads but never answers. It counts the demoDuel messages it gets in dataset.got.
+  // A picture that says it is ready but never answers. It counts the demoDuel messages it gets in dataset.got.
   const QUIET =
-    '<!doctype html><html data-got="0"><script>addEventListener("message", (e) => { if (e.data && e.data.demoDuel) document.documentElement.dataset.got = String(Number(document.documentElement.dataset.got) + 1); });</script></html>';
+    '<!doctype html><html data-got="0"><script>addEventListener("message", (e) => { if (e.data && e.data.demoDuel) document.documentElement.dataset.got = String(Number(document.documentElement.dataset.got) + 1); }); parent.postMessage({ demoReady: true }, location.origin);</script></html>';
   const waitPicture = async (page: Page) => {
     await page.locator("#sample-stage").scrollIntoViewIfNeeded();
-    await page.waitForFunction(() => {
-      const win = document.querySelector<HTMLIFrameElement>("#sample-frame")?.contentWindow;
-      return win?.location.pathname === "/overlay.html" && win.document.readyState === "complete";
-    });
-    await page.waitForTimeout(200); // the picture's load listener runs right after readyState turns complete
+    await page.waitForSelector("#sample-frame[data-ready]"); // set when the picture says it listens for duels
   };
   const pictureFrame = async (page: Page) => {
     const handle = await page.locator("#sample-frame").elementHandle();
@@ -4122,7 +4166,7 @@ try {
   });
 
   // B4: only the demo picture plays a test duel. The live overlay ignores {demoDuel:true} from its parent, from a
-  // sibling window, and from another origin (localhost, where the host runs in this test).
+  // sibling window, and from another origin (this server under its other local name).
   await withPage({ width: 1280, height: 800 }, async (page, context) => {
     await context.route(/twitch\.tv|ttvnw|jtvnw/, (r) => r.abort());
     const overlayUrl = base + "/overlay.html?channel=nesszerra&arena=1&size=64&cap=6";
@@ -4182,7 +4226,10 @@ try {
     assert.equal((await doneCounts(page)).demo ?? 0, 0, "B4: a message from a sibling window is ignored in demo mode");
     const other = await context.newPage();
     await context.route(/twitch\.tv|ttvnw|jtvnw/, (r) => r.abort());
-    await other.goto("http://localhost:" + new URL(base).port + "/start/");
+    const elsewhere = new URL("/start/", base);
+    elsewhere.hostname = elsewhere.hostname === "localhost" ? "127.0.0.1" : "localhost";
+    assert.notEqual(elsewhere.origin, new URL(base).origin, "B4: the other page has another origin");
+    await other.goto(elsewhere.href);
     await other.waitForSelector("body");
     await other.evaluate(listen);
     await other.evaluate((src) => {
@@ -4201,8 +4248,9 @@ try {
     assert.equal((await doneCounts(other)).demo ?? 0, 0, "B4: a message from another origin is ignored in demo mode");
     await other.close();
     await sendTo("demo");
+    // a random duel is on by now; the scripted one stops it, so it still ends inside the test chat's time limit
     await page.waitForFunction(() => Number(JSON.parse(document.body.dataset.done ?? "{}").demo) >= 1, undefined, {
-      timeout: 60000,
+      timeout: DUEL_TIMEOUT_MS,
     });
   });
 
@@ -4283,7 +4331,7 @@ try {
   // sleeps for them. A late demoDuelDone after the timeout adds no line and does not finish the duel that starts next.
   // A size change mid-duel ends that duel and leaves the page ready for the next one.
   const ANSWERS =
-    '<!doctype html><html><script>addEventListener("message", (e) => { if (e.data && e.data.demoDuel) setTimeout(() => parent.postMessage({ demoDuelDone: true }, location.origin), 300); });</script></html>';
+    '<!doctype html><html><script>addEventListener("message", (e) => { if (e.data && e.data.demoDuel) setTimeout(() => parent.postMessage({ demoDuelDone: true }, location.origin), 300); }); parent.postMessage({ demoReady: true }, location.origin);</script></html>';
   // The picture's size, as the frame's own URL says it (the picture reloads when the size changes).
   const waitPictureSize = (page: Page, size: string) =>
     page.waitForFunction((want) => {
@@ -4291,7 +4339,7 @@ try {
       return (
         win?.location.pathname === "/overlay.html" &&
         win.location.search.includes("size=" + want + "&") === true &&
-        win.document.readyState === "complete"
+        document.querySelector("#sample-frame[data-ready]") !== null
       );
     }, size);
   // (b) !fight before the picture has loaded: the hint asks for a scroll and resend, the input stays usable, and the
@@ -4380,7 +4428,6 @@ try {
     await textIs(page, "#test-send", "Send", "(c) a size change ends the duel with the button back to Send");
     await disabledIs(page, "#test-input", false, "(c) the input is usable after the size change");
     await waitPictureSize(page, "96");
-    await page.waitForTimeout(200);
     await page.click("#test-send");
     await waitText(page, "#test-log", /PixFray: Bean beat Mochi\. Viewers see fights like this\./, { timeout: 30000 });
     await textIs(page, "#test-send", "Send again", "(c) the next duel finishes in the reloaded picture");
@@ -4434,14 +4481,15 @@ try {
       assert.ok(presses++ < 200, "B9: Tab reaches #test-input within 200 presses");
       await page.keyboard.press("Tab");
     }
-    const ring = await page.evaluate(() => {
-      const style = document.activeElement ? getComputedStyle(document.activeElement) : null;
-      return { outline: style?.outlineStyle, shadow: style?.boxShadow, border: style?.borderColor };
-    });
-    assert.ok(
-      ring.outline !== "none" || ring.shadow !== "none" || ring.border,
-      "B9: the focused input shows a focus ring",
-    );
+    const look = () =>
+      page.evaluate(() => {
+        const style = getComputedStyle(document.querySelector("#test-input")!); // !: Tab just reached it
+        return [style.outlineStyle, style.outlineColor, style.boxShadow, style.borderColor].join(" ");
+      });
+    const focused = await look();
+    await page.evaluate(() => document.querySelector<HTMLElement>("#test-input")?.blur());
+    assert.notEqual(focused, await look(), "B9: the focused input looks different from the unfocused one");
+    await page.focus("#test-input");
     await page.keyboard.press("Enter");
     await waitText(page, "#test-log", /Bean: !fight @Mochi/, { timeout: 10000 });
     await page.keyboard.press("Tab");

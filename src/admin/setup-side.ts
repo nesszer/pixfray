@@ -2,7 +2,15 @@
 import { $, CHANNEL } from "../ui.ts";
 import { chatPanel, type ChatPanel } from "../chat-panel.ts";
 import { fitStage } from "../fit-stage.ts";
-import { ACCEPT_MS, DUEL_TEXT, DUEL_TIMEOUT_MS, isDuelDone, parseTestChat, sampleSrc } from "./chat-lines.ts";
+import {
+  ACCEPT_MS,
+  DUEL_TEXT,
+  DUEL_TIMEOUT_MS,
+  isDemoReady,
+  isDuelDone,
+  parseTestChat,
+  sampleSrc,
+} from "./chat-lines.ts";
 
 const RESULT = "Bean beat Mochi. Viewers see fights like this.";
 const TIMEOUT = "The picture didn't play. Reload the page to try again.";
@@ -36,21 +44,17 @@ export function initSetupSide() {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stale = false; // a duel timed out; the picture may still send its done signal for it, so no new duel starts
   let loadedSize = ""; // the size the picture was asked for; "" until it first loads
-  let ready = false; // the picture's document has loaded at loadedSize
+  let ready = false; // the picture at loadedSize said it listens for duels
   let visible = false;
 
   const postPaused = () => frame.contentWindow?.postMessage({ demoPaused: !visible }, location.origin);
   const loadPicture = () => {
     loadedSize = size.value;
     ready = false;
+    delete frame.dataset.ready;
     stale = false; // a new document has no duel running
     frame.src = sampleSrc(CHANNEL, size.value);
   };
-  frame.addEventListener("load", () => {
-    if (!loadedSize) return;
-    ready = true;
-    postPaused();
-  });
   // Hidden tabs and places off screen both read as not intersecting, so the picture pauses there.
   new IntersectionObserver(
     ([entry]) => {
@@ -122,7 +126,14 @@ export function initSetupSide() {
     } else say(step.text);
   });
   window.addEventListener("message", (e: MessageEvent) => {
-    if (e.source !== frame.contentWindow || e.origin !== location.origin || !isDuelDone(e.data)) return;
+    if (e.source !== frame.contentWindow || e.origin !== location.origin) return;
+    // the URL check skips a message from the old picture while the new size loads
+    if (isDemoReady(e.data) && frame.contentDocument?.URL === frame.src) {
+      ready = true;
+      frame.dataset.ready = "1"; // the browser tests wait for it
+      postPaused();
+    }
+    if (!isDuelDone(e.data)) return;
     // The done signal of the timed-out duel clears the stale state; it never finishes a duel that started after it.
     if (stale) {
       stale = false;

@@ -61,6 +61,7 @@ let savedTitle: Node[] = [];
 let savedScroll = 0;
 let rollShown = "";
 let frameId = 0;
+let visit = 0; // counts practice visits; a picture that loads after its visit ended draws nothing
 
 function paintSide(side: Side, hp: number, hit: DuelFrame["hit"]) {
   const here = hit !== null && hit.defender === side.who;
@@ -102,7 +103,7 @@ function advance(at: number) {
     if (next === practice) return;
     practice = next;
     if (next.phase === "fighting") {
-      duel3d(0);
+      duel3d(practiceClock(next, at)); // a late frame starts the 3D duel where the plates already are
       panel.add({ who: BOT, text: "!accept", tone: "bot" });
     }
     if (next.phase === "won") {
@@ -140,8 +141,8 @@ function enter() {
   const rival = practiceRival(pickable().filter((entry) => entry.id !== state.d.avatar));
   setRival3d(composeLook(rival)); // built before the command, so the fight does not stall on it
   // a sprite the picker has not loaded yet (it loads lazily) would leave the rival off the stage, so draw it once it arrives
-  if (rival && !composeLook(rival))
-    whenImage(rival.url, () => showcase.classList.contains("practicing") && setRival3d(composeLook(rival)));
+  const mine = ++visit;
+  if (rival && !composeLook(rival)) whenImage(rival.url, () => mine === visit && setRival3d(composeLook(rival)));
   showcase.hidden = false;
   showcase.classList.add("practicing");
   stage.hidden = false;
@@ -152,6 +153,7 @@ function enter() {
 
 function leave() {
   practice = practiceStep(practice, { kind: "leave" });
+  visit++;
   cancelAnimationFrame(frameId);
   frameId = 0;
   duel3d(null);
@@ -173,7 +175,7 @@ function leave() {
   showcase.hidden = !showcase.classList.contains("has-3d");
   rollShown = "";
   scrollTo(0, savedScroll); // last: the tabs come back first, so the page is tall enough to hold the old position
-  tryBtn.focus();
+  tryBtn.focus({ preventScroll: true });
 }
 
 // Fight again: the same rival and log stay; the practice clock starts over from the idle state.
