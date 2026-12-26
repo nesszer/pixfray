@@ -34,8 +34,8 @@ import {
   RESULT_RETRY_MS,
   safeJsonParse,
   savedLook,
+  joinerSpare,
   seededConfig,
-  spareSocket,
   timingSafeEqual,
   upsertProfile,
 } from "./room-shared.ts";
@@ -610,10 +610,10 @@ export class ChannelRoom extends DurableObject<Env> {
     // Only the first MAX_PROTECTED_OVERLAYS role=overlay sockets are protected; any others connect as viewer sockets.
     const protectedOverlay = overlay && this.ctx.getWebSockets("overlay").length < MAX_PROTECTED_OVERLAYS;
     if (live.length >= MAX_LIVE_SOCKETS) {
-      // Full: drop an unprotected socket for the new one, from the busiest network first, so one network can't push out
-      // another's sockets. Protected overlay sockets (the streamer's OBS sources) are never dropped.
+      // Full: a joiner drops an unprotected socket, or is refused (joinerSpare). A protected overlay always gets in
+      // (spareSocket inside joinerSpare). Protected overlay sockets (the streamer's OBS sources) are never dropped.
       const overlays = new Set(this.ctx.getWebSockets("overlay"));
-      const spare = spareSocket(this.ctx, live, overlays);
+      const spare = joinerSpare(this.ctx, live, overlays, { tag: clientTag, overlay, protectedSlot: protectedOverlay });
       if (!spare) return json({ error: "room full" }, 503);
       try {
         spare.close(1013, "room full");

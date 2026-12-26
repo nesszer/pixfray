@@ -339,6 +339,25 @@ export function seededConfig(sql: SqlStorage) {
 
 // Networks with this many ordinary sockets or fewer count alike: two tabs at home never go before a single viewer.
 const SMALL_NETWORK = 4;
+
+const networkOf = (ctx: DurableObjectState, ws: WebSocket): string | WebSocket =>
+  ctx.getTags(ws).find((tag) => tag.startsWith("ip:")) ?? ws;
+
+const askedOverlay = (ws: WebSocket): boolean => {
+  try {
+    // upgrade() attaches {kind, channel, overlay}; sockets from before the overlay field have none
+    return (ws.deserializeAttachment() as { overlay?: boolean } | null)?.overlay === true;
+  } catch {
+    return false; // an unreadable attachment must not keep new viewers out
+  }
+};
+
+function ordinarySizes(ctx: DurableObjectState, ordinary: WebSocket[]): Map<string | WebSocket, number> {
+  const sizes = new Map<string | WebSocket, number>();
+  for (const ws of ordinary) sizes.set(networkOf(ctx, ws), (sizes.get(networkOf(ctx, ws)) ?? 0) + 1);
+  return sizes;
+}
+
 /** The socket a full room drops for a new one: the oldest unprotected socket of the network holding the most of them.
  * Among small networks, and on a tie, a socket that did not ask for role=overlay goes first. */
 export function spareSocket(
@@ -346,24 +365,38 @@ export function spareSocket(
   live: WebSocket[],
   overlays: Set<WebSocket>,
 ): WebSocket | undefined {
-  const networkOf = (ws: WebSocket): string | WebSocket => ctx.getTags(ws).find((tag) => tag.startsWith("ip:")) ?? ws;
-  const askedOverlay = (ws: WebSocket): boolean => {
-    try {
-      // upgrade() attaches {kind, channel, overlay}; sockets from before the overlay field have none
-      return (ws.deserializeAttachment() as { overlay?: boolean } | null)?.overlay === true;
-    } catch {
-      return false; // an unreadable attachment must not keep new viewers out
-    }
-  };
   const ordinary = live.filter((ws) => !overlays.has(ws));
-  const sizes = new Map<string | WebSocket, number>();
-  for (const ws of ordinary) sizes.set(networkOf(ws), (sizes.get(networkOf(ws)) ?? 0) + 1);
+  const sizes = ordinarySizes(ctx, ordinary);
   let best: { ws: WebSocket; size: number; asked: boolean } | undefined;
   for (const ws of ordinary) {
-    const size = Math.max(SMALL_NETWORK, sizes.get(networkOf(ws)) ?? 0);
+    const size = Math.max(SMALL_NETWORK, sizes.get(networkOf(ctx, ws)) ?? 0);
     const asked = askedOverlay(ws);
     // live is oldest first, so a tie keeps the earlier socket
     if (!best || size > best.size || (size === best.size && best.asked && !asked)) best = { ws, size, asked };
   }
   return best?.ws;
+}
+
+/** The socket a full room drops for a joiner, or undefined to refuse it. A protected overlay always gets in (spareSocket).
+ * Otherwise a joiner with role=overlay first replaces an ordinary sibling in its own network. Then, with N = the joiner's
+ * network's unprotected sockets + 1: when N is over SMALL_NETWORK and no other network has more than N, it is refused;
+ * anything else falls back to spareSocket. Each close then lowers the sum of squared network sizes, so the closes stop. */
+export function joinerSpare(
+  ctx: DurableObjectState,
+  live: WebSocket[],
+  overlays: Set<WebSocket>,
+  joiner: { tag: string | null; overlay: boolean; protectedSlot: boolean },
+): WebSocket | undefined {
+  if (joiner.protectedSlot) return spareSocket(ctx, live, overlays);
+  const ordinary = live.filter((ws) => !overlays.has(ws));
+  if (joiner.overlay && joiner.tag) {
+    const sibling = ordinary.find((ws) => networkOf(ctx, ws) === joiner.tag && !askedOverlay(ws));
+    if (sibling) return sibling;
+  }
+  const sizes = ordinarySizes(ctx, ordinary);
+  const mine = (joiner.tag ? (sizes.get(joiner.tag) ?? 0) : 0) + 1;
+  let otherMax = 0;
+  for (const [network, size] of sizes) if (network !== joiner.tag) otherMax = Math.max(otherMax, size);
+  if (mine > SMALL_NETWORK && otherMax <= mine) return undefined;
+  return spareSocket(ctx, live, overlays);
 }
