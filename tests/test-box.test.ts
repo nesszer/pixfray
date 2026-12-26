@@ -131,6 +131,28 @@ test("failure: smoke fails after 40 lines of output and the summary reads FAIL",
   assert.match(r.stdout, /line 39/, "the last output line of smoke is shown");
 });
 
+test("a job that fails only in Blood Browser runs again in Chromium and passes, and the run says so", (t) => {
+  const tools = fakeTools(t, {
+    'TEST_BROWSER=blood CHROME_PATH="$PWD/scripts/box-chrome.sh" node scripts/test-all.ts smoke': { code: 1 },
+  });
+  const r = runBox(tools);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /^did not pass in Blood Browser, so Chromium decided: smoke, encode-failures$/m);
+  assert.equal(calls(tools.log).filter((c) => c.cmd.includes("TEST_BROWSER=chromium")).length, 1);
+});
+
+test("browser-match and the checks never run again in Chromium", (t) => {
+  const tools = fakeTools(t, { "test-all.ts browser-match": { code: 1 }, "bun run check": { code: 1 } });
+  const r = runBox(tools);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.doesNotMatch(
+    calls(tools.log)
+      .map((c) => c.cmd)
+      .join("\n"),
+    /TEST_BROWSER=chromium/,
+  );
+});
+
 test("failure: a box that never prints the started line is not a pass", (t) => {
   const tools = fakeTools(t, { ...ALL_PASS, "e2e-local": { code: 0, noStart: true } });
   const r = runBox(tools);

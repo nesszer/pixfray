@@ -3,7 +3,8 @@
 import { browserEnv, setupLine, type BoxBrowser } from "./box-browser.ts";
 import { BOX_PRELUDE, STARTED } from "./check-box.ts";
 
-export type Job = { name: string; command: string; browser: boolean };
+// fallback: the job may run again in Chromium when it does not pass in Blood Browser.
+export type Job = { name: string; command: string; browser: boolean; fallback: boolean };
 export type Verdict = "PASS" | "FAIL" | "NO BOX";
 export type Row = { name: string; status: Verdict; seconds: number };
 
@@ -23,8 +24,10 @@ export const JOBS: Job[] = [
     name: names.split(" ").join(", "),
     command: `node scripts/test-all.ts ${names}`,
     browser: true,
+    // browser-match compares the two browsers, and a run with TEST_BROWSER=chromium skips it
+    fallback: names !== "browser-match",
   })),
-  { name: "check", command: "bun run check", browser: false },
+  { name: "check", command: "bun run check", browser: false, fallback: false },
 ];
 
 // Writes a throwaway .dev.vars on the box. Two different random secrets, prints nothing.
@@ -57,7 +60,7 @@ export function jobVerdict(output: string, status: number | null): Verdict {
 
 // The summary lines and the exit code: 0 only when every job is PASS.
 export function summary(rows: Row[]): { text: string; code: number } {
-  const lines = ["=== summary", ...rows.map((r) => r.status.padEnd(7) + r.name.padEnd(62) + r.seconds + " s")];
+  const lines = ["=== summary", ...rows.map((r) => r.status.padEnd(7) + r.name.padEnd(71) + r.seconds + " s")];
   lines.push("not covered: ui. Run it with bun run test:ui:box.");
   return { text: lines.join("\n"), code: rows.every((r) => r.status === "PASS") ? 0 : 1 };
 }

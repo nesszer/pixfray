@@ -209,7 +209,7 @@ export function uiSummary(
   cover: { total: number; ran: number; problems: string[] },
 ): { text: string; code: number } {
   const allPass = rows.every((r) => r.status === "PASS");
-  const lines = ["=== summary", ...rows.map((r) => r.status.padEnd(7) + r.name.padEnd(16) + r.seconds + " s")];
+  const lines = ["=== summary", ...rows.map((r) => r.status.padEnd(7) + r.name.padEnd(20) + r.seconds + " s")];
   if (allPass && cover.problems.length === 0) {
     lines.push(`ui: ${cover.ran} of ${cover.total} tests ran`);
     return { text: lines.join("\n"), code: 0 };
