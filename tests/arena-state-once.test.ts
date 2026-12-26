@@ -32,6 +32,8 @@ const snapshot = (revision: number, extra: Loose = {}): Loose => ({
 });
 
 const tick = (ms = 5) => new Promise((ok) => setTimeout(ok, ms));
+/** Lets every promise already under way finish, without a timer. */
+const settle = () => new Promise((ok) => setImmediate(ok));
 
 function setup(t: TestContext, opts: Loose = {}) {
   Object.defineProperty(globalThis, "location", {
@@ -102,16 +104,18 @@ test("socket never opens: one fetch and the snapshot reaches onSnapshot", async 
 });
 
 test("close and reopen gives one more fetch", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const { pending, sockets, urls } = setup(t);
-  await tick();
+  await settle();
   pending[0].resolve(snapshot(1));
   open(sockets[0]);
-  await tick();
+  await settle();
   sockets[0].onclose?.({});
-  await tick(800); // the first reconnect waits about 500 to 666 ms
+  t.mock.timers.tick(800); // the first reconnect waits about 500 to 666 ms
+  await settle();
   assert.equal(sockets.length, 2, "a reconnect opened a second socket");
   open(sockets[1]);
-  await tick();
+  await settle();
   assert.equal(urls.length, 2, "the reopened socket asked for the page again");
 });
 

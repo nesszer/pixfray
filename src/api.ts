@@ -5,7 +5,7 @@ import { edgeLimited } from "./served/parse.ts";
 export async function api(
   path: string,
   { method = "GET", body }: { method?: string; body?: unknown } = {},
-  // data is any: the parsed JSON body, which callers that are still .js read per route (typed per route in TS20)
+  // data is any: the JSON body as the server sent it; callers parse it (src/parse.ts) or read it loosely
 ): Promise<{ ok: boolean; status: number; data: any }> {
   const init: RequestInit & { headers: Record<string, string> } = {
     method,
@@ -36,7 +36,7 @@ export async function api(
   } catch {}
   return { ok: response.ok, status: response.status, data };
 }
-// r.data is any: api()'s parsed body, untyped until TS20
+// r.data is any: api()'s body as the server sent it
 export const errorText = (r: { status: number; data: any }, fallback = "Request failed") =>
   (r.data && (r.data.error || r.data.reason)) ||
   (r.status === 429

@@ -4,7 +4,6 @@
 //   node scripts/ops.ts postdeploy [--test]     chat and loot status of every channel that is on
 // It reads only; nothing here types or posts in Twitch chat (staging chat tests use fake chat: scripts/devtools.ts say).
 // Env: PIXFRAY_CHROME_PROFILE (that Chrome user data folder). Prints no secret.
-import { chromium } from "@playwright/test";
 import type { BrowserContext } from "@playwright/test";
 import fs from "node:fs";
 import site from "../site.config.js";
@@ -41,6 +40,8 @@ async function browser(): Promise<BrowserContext> {
   const dir = process.env.PIXFRAY_CHROME_PROFILE;
   if (!dir || !fs.existsSync(dir))
     fail("set PIXFRAY_CHROME_PROFILE to a Chrome user data folder signed in to Twitch and to the site as the owner");
+  // Loaded here, so help and a missing profile answer without waiting for Playwright.
+  const { chromium } = await import("@playwright/test");
   return chromium.launchPersistentContext(dir, { channel: "chrome", headless: true });
 }
 

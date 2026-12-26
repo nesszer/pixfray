@@ -26,7 +26,7 @@ export function idleFrameRect(entry: CatalogEntry): png.Rect {
 
 // The idle picture (PNG bytes) for a built sheet's PNG bytes.
 export function idlePicture(sheet: Buffer, entry: CatalogEntry): Buffer {
-  return png.encodePng(png.crop(png.decodePng(sheet), idleFrameRect(entry)));
+  return png.encodePng(png.decodeCrop(sheet, idleFrameRect(entry)));
 }
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");

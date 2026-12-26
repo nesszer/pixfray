@@ -41,6 +41,7 @@
     "tests/walk.test.ts",
     "tests/sprite-slice.test.ts",
     "tests/idle-pictures.test.ts",
+    "tests/png-io.test.ts",
     "tests/e2e-local.ts",
     "tests/smoke.ts",
     "tests/ui.ts",

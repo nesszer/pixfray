@@ -60,7 +60,7 @@ import { writeLimit } from "./ratelimit.ts";
 import { countStep, opensStart } from "./setup-steps.ts";
 import { joinChatOnSignIn } from "./sign-in-chat.ts";
 import { chatAction } from "./chat-source.ts";
-import { EDGE_TTL, edgeCached, restampState } from "./edge-cache.ts";
+import { EDGE_TTL, edgeCached, pictureCached, restampState } from "./edge-cache.ts";
 import { looksLogins } from "./room-shared.ts";
 import { bodyJson, bodyOr, json, postJson, refuse } from "./http.ts";
 import { SEND_HEADER } from "./internal-key.ts";
@@ -768,11 +768,11 @@ const ROUTES = {
   ),
   access: async (a) => json(await a.access()),
   admin,
-  // Reads stay as handleUploads answers them; a dev-token write must be on DEV_TOKEN_ALLOWED (tests/upload-workerd.ts).
+  // Reads stay as handleUploads answers them; a public picture is kept 60 s in the colo (server/edge-cache.ts); a dev-token write must be on DEV_TOKEN_ALLOWED (tests/upload-workerd.ts).
   assets: (a) =>
     a.dev && !["GET", "HEAD"].includes(a.request.method) && !devTokenAllowed(a.request.method, "assets")
       ? Promise.resolve(devTokenRefused())
-      : handleUploads(a.request, a.env, a),
+      : pictureCached(a, () => handleUploads(a.request, a.env, a)),
   // Pets (server/pets.ts): the public catalog and images; mods upload and delete their own.
   pets: (a) => handlePets(a.request, a),
   shop,
@@ -822,9 +822,9 @@ async function profile({ request, env, url, channel, user, id }: RouteArgs): Pro
   };
   if (!look.ok) return refused(look.error, "Invalid profile fields");
   const { avatar, color, defaultAbility, stats, hat, pet, loadout } = look.value;
-  const dynamicRes = await internal(request, env, channel, "/catalog");
-  const dynamic = dynamicRes.ok ? await dynamicRes.json<CatalogEntry[]>() : [];
-  const character = [...(await staticCatalog(env, url)), ...dynamic].find((x) => x.id === avatar);
+  const builtIn = (await staticCatalog(env, url)).find((x) => x.id === avatar); // built-ins win; the room is asked for the rest
+  const own = builtIn ? null : await internal(request, env, channel, "/catalog");
+  const character = builtIn ?? (own?.ok ? (await own.json<CatalogEntry[]>()).find((x) => x.id === avatar) : undefined);
   if (!character) return refused("unknown_character", "Unknown character");
   // An approved viewer sprite belongs to the viewer who made it.
   if (character.owner && character.owner !== user.id)

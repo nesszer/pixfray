@@ -812,14 +812,8 @@ fieldset .status:empty {
 .hero-grid:has(.signup-card) {
   grid-template-areas: "copy card" "pick pick";
 }
-.hero-card {
-  grid-area: card;
-  position: sticky;
-  top: var(--space-4);
-}
-.hero-card .status:empty:has(+ .next-step:not([hidden])) {
-  display: none;
-} /* the next step takes the empty status line's place */
+
+/* the next step takes the empty status line's place */
 .rules {
   margin: 0 0 var(--space-4);
   padding-left: var(--space-5);
@@ -1718,155 +1712,9 @@ main.page:has(> .ready:last-child) {
     padding: var(--space-6) var(--space-4);
     gap: var(--space-5);
   }
-  /* narrow screens: the preview card sticks to the top of the screen as a compact bar while you pick in the tabs
-     below it, so the fighter and Save are always in view (dashboard.ts keeps scroll-padding-top clear of it) */
-  .hero-card {
-    top: 0;
-    z-index: 2;
-    margin: 0 calc(-1 * var(--space-4));
-    padding: var(--space-2) var(--space-4);
-    border-width: 0 0 1px;
-    border-radius: 0;
-    outline: 0;
-    box-shadow: 0 4px 12px rgb(0 0 0 / 0.3);
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: "preview preview" "points save" "status save" "others others" "next next";
-    gap: var(--space-2) var(--space-3);
-    align-items: center;
-  }
-  .hero-card .preview {
-    grid-area: preview;
-  }
-  .hero-card .stage-canvas {
-    height: 128px;
-  }
-  .hero-card .preview-bar {
-    padding: var(--space-1) var(--space-2);
-  }
-  .hero-card .toolbar {
-    grid-area: save;
-    max-width: 210px;
-  }
-  .hero-card .toolbar > .btn {
-    white-space: normal;
-    line-height: 1.25;
-    padding: var(--space-2) var(--space-3);
-    text-align: center;
-  }
-  .hero-card .points-link {
-    grid-area: points;
-    font-size: var(--text-sm);
-  }
-  .hero-card .status {
-    grid-area: status;
-    font-size: var(--text-xs);
-    min-height: 0;
-  }
-  .hero-card .status:empty {
-    display: none;
-  }
-  .hero-card .next-step {
-    grid-area: next;
-    margin: 0;
-    padding: var(--space-1) var(--space-3);
-    font-size: var(--text-xs);
-  }
-  .hero-card .others {
-    grid-area: others;
-  }
-  .hero-card .others > p {
-    display: none;
-  } /* the status line already says fighters are saved per channel */
-  /* phones: the sticky bar shows the 3D fighter beside the on-stream view */
-  .hero-card.has-3d {
-    background: var(--bg);
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .hero-card.has-3d .showcase {
-    aspect-ratio: auto;
-    min-height: 0;
-    grid-area: show;
-    height: 232px;
-  }
-  .hero-card.has-3d .showcase::after {
-    inset: 4px;
-  }
-  .hero-card.has-3d .showcase-tag {
-    left: 8px;
-    right: 8px;
-    bottom: 8px;
-  }
-  .hero-card.has-3d .showcase-tag .hint-turn {
-    display: none;
-  }
-  /* the caption gets its own line so "Adventurer" never truncates; the button sits under it */
-  .hero-card.has-3d .preview-bar {
-    gap: var(--space-1);
-    flex-wrap: nowrap;
-  }
-  .hero-card.has-3d .preview-bar .caption {
-    flex: 1 0 100%;
-    font-size: var(--text-xs);
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-  .hero-card.has-3d .preview-bar .btn {
-    justify-content: center;
-  }
-  .hero-card .signin-hint {
-    display: none;
-  }
-  .hero-card.has-3d .points-link:not([hidden]) + .toolbar {
-    margin: 0;
-  }
-  .hero-card.has-3d > :not(.showcase):not(.toolbar):not(:empty) {
-    margin-top: var(--space-2);
-  }
-  .hero-card.has-3d .preview {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    align-items: center;
-    gap: var(--space-3);
-  }
-  .hero-card.has-3d .stage-canvas {
-    height: 56px;
-  }
-  .hero-card.has-3d .toolbar::before {
-    content: "";
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 100%;
-    height: 24px;
-    background: linear-gradient(to top, rgb(12 9 7 / 0.8), transparent);
-    pointer-events: none;
-  }
-  /* phones: a taller pinned stage, and the drag hint while it is full size */
-  html:not(.compact) .hero-card.has-3d .showcase-tag .hint-turn {
-    display: inline;
-  }
-  /* a tucked-away Save bar is gone, not just moved, so it never sits over content */
-  html:is(.bar-away, .at-top) .hero-card.has-3d .toolbar {
-    visibility: hidden;
-    transition:
-      transform 0.2s ease-out,
-      visibility 0s 0.2s;
-  }
-  .hero-card.has-3d .preview.is-playing .preview-label {
-    display: block;
-    position: absolute;
-    top: auto;
-    bottom: 108px;
-    left: 10px;
-    color: var(--text-2);
-  }
-  html[data-tab="ranks"] .hero-card.has-3d,
-  html[data-tab="rules"] .hero-card.has-3d {
-    display: none;
-  }
+
+  /* the status line already says fighters are saved per channel */
+
   .with-index {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-5);
@@ -1895,21 +1743,11 @@ main.page:has(> .ready:last-child) {
     display: inline-flex;
     align-items: center;
   }
-  /* keyboard focus and scrolled-to items stay clear of the fixed Save bar */
-  html:has(.hero-card.has-3d) {
-    scroll-padding-bottom: 88px;
-  }
-  body:has(.hero-card.has-3d) {
-    padding-bottom: calc(88px + env(safe-area-inset-bottom));
-  }
+
   html {
     scroll-padding-bottom: 72px;
   }
-  /* phones: once you scroll into the picker the stuck preview becomes a short strip (dashboard.ts compactPreview) */
-  html.compact .hero-card.has-3d .preview,
-  html.compact .hero-card.has-3d .points-link {
-    display: none;
-  }
+
   /* with the preview compact, the tabs stick right under it so switching sections never needs a scroll back up */
   html.compact .hero-pick .tabs {
     position: sticky;
@@ -1919,31 +1757,12 @@ main.page:has(> .ready:last-child) {
     margin-inline: calc(-1 * var(--space-4));
     padding-inline: var(--space-4);
   }
-  html.compact .hero-card.has-3d .preview:not(.is-playing) {
-    display: none;
-  }
-  html.compact .hero-card.has-3d .preview.is-playing {
-    display: block;
-  }
-  html.compact .hero-card.has-3d .preview.is-playing .preview-bar {
-    display: none;
-  }
-  /* the Save bar steps aside while scrolling down and on Ranks and Rules (dashboard.ts tuckSaveBar) */
-  html.bar-away .hero-card.has-3d .toolbar {
-    transform: translateY(110%);
-  }
+
   /* picker, phones: the live arena is a banner over the heading, with the top fighter standing in it */
   .landing.is-live .landing-inner {
     padding-top: 272px;
   }
-  /* the Save bar is there from the first screen; it only steps aside while scrolling down */
-  html.at-top .hero-card.has-3d .toolbar {
-    transform: none;
-  }
-  html.at-top:not(.bar-away) .hero-card.has-3d .toolbar {
-    visibility: visible;
-    transition: transform 0.2s ease-out;
-  }
+
   .showcase .readout span {
     display: none;
   }
@@ -2815,31 +2634,7 @@ body:has(#gate:not([hidden])) .gate {
 .landing .channel {
   padding-inline: var(--space-4);
 }
-/* phones: a big 3D fighter with the on-stream view as a small inset in its corner; Save is a bar fixed to the bottom */
-@media (max-width: 900px) {
-  .hero-card.has-3d .toolbar {
-    justify-self: end;
-    position: fixed;
-    z-index: 3;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    justify-self: stretch;
-    align-self: end;
-    max-width: none;
-    margin: 0;
-    padding: var(--space-2) var(--space-4) calc(var(--space-2) + env(safe-area-inset-bottom));
-    transition: transform 0.2s ease-out;
-  }
-}
-@media (max-width: 900px) {
-  .hero-card.has-3d .preview-label {
-    top: 4px;
-    left: var(--space-2);
-    position: static;
-    display: block;
-  }
-}
+
 .text-link {
   align-self: center;
   color: var(--accent);
@@ -2968,11 +2763,6 @@ body:has(#gate:not([hidden])) .gate {
 .landing .channel-go {
   gap: var(--space-1);
 }
-@media (max-width: 900px) {
-  .hero-card.has-3d {
-    row-gap: 0;
-  }
-}
 
 /* voxel thumbnails on the picker tiles (src/voxthumb.ts); the flat sprite shows until one is drawn */
 .thumb {
@@ -3011,27 +2801,7 @@ body:has(#gate:not([hidden])) .gate {
     animation: panel-in 0.2s ease-out;
   }
 }
-/* phone: the on-stream strip sits under the 3D view as one slim row, not over it; the Save bar is slimmer */
-@media (max-width: 900px) {
-  .hero-card.has-3d {
-    grid-template-areas: "show" "preview" "points" "status" "others" "next";
-  }
-  .hero-card.has-3d .preview-bar .btn,
-  .hero-card.has-3d .win-link {
-    text-align: center;
-    flex: none;
-    font-size: var(--text-xs);
-    min-height: 44px;
-    display: inline-flex;
-    align-items: center;
-  }
-  .hero-card.has-3d .toolbar > .btn {
-    width: 100%;
-    height: auto;
-    white-space: nowrap;
-    min-height: 44px;
-  }
-}
+
 /* phone header: one row, the mark stands in for the wordmark */
 @media (max-width: 480px) {
   .topbar-inner {
@@ -3061,20 +2831,11 @@ body:has(#gate:not([hidden])) .gate {
   .hero-grid {
     grid-template-rows: auto 1fr;
   }
-  /* builder, desktop: a wider card and a closer stage; the on-stream strip is one slim lane, not a black box */
-  .hero-card.has-3d .preview-label {
-    top: var(--space-2);
-  }
+
   .hero-grid:has(.has-3d) {
     grid-template-columns: minmax(0, 1fr) 500px;
   }
-  .hero-card.has-3d .signin-hint {
-    display: none;
-  }
-  /* the on-stream lane is tall enough for the sprite, its nameplate and the "On stream" label */
-  .hero-card.has-3d .stage-canvas {
-    height: 104px;
-  }
+
   .step-mock {
     height: 144px;
   }
@@ -3215,11 +2976,7 @@ body:has(#gate:not([hidden])) .gate {
 .gate-peek .peek-link {
   font-size: var(--text-sm);
 }
-@media (max-width: 480px) {
-  .hero-card.has-3d .stage-canvas {
-    height: 80px;
-  }
-}
+
 /* picker: each channel's top fighters stand as voxels, the leader in front */
 .channel-crew,
 .channel-crew:empty {
@@ -3701,13 +3458,7 @@ body:has(#gate:not([hidden])) .gate {
   background: rgb(201 164 92 / 0.35);
   box-shadow: inset 0 0 0 1px var(--trim);
 }
-/* the phone save bar reads as a layer: gold rule, solid ground, fade above */
-@media (max-width: 900px) {
-  .hero-card.has-3d .toolbar {
-    border-top: 1px solid var(--trim);
-    background: rgb(12 9 7 / 0.94);
-  }
-}
+
 /* the phone header keeps the wordmark */
 @media (max-width: 480px) {
   .topbar .brand {
@@ -3785,9 +3536,7 @@ body:has(#gate:not([hidden])) .gate {
 #pick:not([hidden]) ~ .site-foot {
   margin-top: 0;
 }
-body:has(.hero-card.has-3d) .site-foot {
-  margin-top: 0;
-}
+
 .foot-brand {
   display: inline-flex;
   align-items: center;
@@ -3812,11 +3561,6 @@ body:has(.hero-card.has-3d) .site-foot {
     background: none;
     border: 0;
     padding: 0;
-  }
-  .hero-card.has-3d .showcase {
-    aspect-ratio: auto;
-    border-color: rgb(201 164 92 / 0.45);
-    height: clamp(400px, calc(100vh - 340px), 600px);
   }
 }
 /* small controls read at 14px */
@@ -3916,14 +3660,7 @@ body:has(.hero-card.has-3d) .site-foot {
     pointer-events: none;
   }
 }
-/* phones: the pinned preview is a full-width band ruled top and bottom, not a box holding boxes */
-@media (max-width: 900px) {
-  .hero-card.has-3d {
-    border-width: 1px 0;
-    border-color: var(--border-strong);
-    border-radius: 0;
-  }
-}
+
 @media (min-width: 761px) {
   .channel-crew,
   .channel-crew:empty {
@@ -3936,12 +3673,7 @@ body:has(.hero-card.has-3d) .site-foot {
     margin-right: -28px;
   }
 }
-@media (max-width: 900px) {
-  /* the page ends clear of the fixed Save bar */
-  body:has(.hero-card.has-3d) .site-foot {
-    padding-bottom: calc(88px + env(safe-area-inset-bottom));
-  }
-}
+
 @media (max-width: 900px) {
   .jump {
     mask-image: linear-gradient(to right, #000 calc(100% - 64px), transparent);
@@ -3986,70 +3718,7 @@ body:has(.hero-card.has-3d) .site-foot {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
-@media (max-width: 900px) {
-  /* phones: the flat on-stream view rides over the 3D stage instead of taking a row. Only its "Preview a win" chip shows;
-     the on-stream strip slides up along the stage's bottom while the win plays (dashboard.ts sets .is-playing) */
-  .hero-card.has-3d .preview {
-    grid-area: show;
-    align-self: stretch;
-    justify-self: stretch;
-    position: relative;
-    inset: auto;
-    z-index: 2;
-    display: block;
-    width: auto;
-    height: auto;
-    margin: 0;
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    background: none;
-    pointer-events: none;
-  }
-  .hero-card.has-3d .preview-bar {
-    position: absolute;
-    top: 2px;
-    left: 10px;
-    right: auto;
-    display: block;
-    padding: 0;
-    border: 0;
-    background: none;
-    pointer-events: auto;
-  }
-  .hero-card.has-3d .preview-bar .btn,
-  .hero-card.has-3d .preview-bar .win-link {
-    display: inline-flex;
-    align-items: center;
-    min-height: 32px;
-    padding: 4px 10px;
-    font-size: var(--text-xs);
-    color: var(--text);
-    background: rgb(13 9 6 / 0.8);
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-sm);
-    text-decoration: none;
-  }
-  .hero-card.has-3d .preview .stage-canvas,
-  .hero-card.has-3d .preview .preview-label {
-    display: none;
-  }
-  .hero-card.has-3d .preview.is-playing .stage-canvas {
-    display: block;
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    height: 104px;
-    background: var(--topbar);
-    border-top: 1px solid var(--border-strong);
-  }
-  /* a slimmer Save bar, and taps near the bottom scroll clear of it */
-  .hero-card.has-3d .toolbar {
-    padding-top: 6px;
-    padding-bottom: calc(6px + env(safe-area-inset-bottom));
-  }
-}
+
 /* /start step 3: what chat sees once the command is pasted */
 .step-mock .line {
   color: var(--text-2);
@@ -4078,46 +3747,12 @@ body:has(.hero-card.has-3d) .site-foot {
     grid-template-columns: minmax(0, 1fr) 540px;
     column-gap: var(--space-8);
   }
-  /* Save sits right under the stage, so the one primary action stays in the first screen */
-  .hero-card.has-3d > * {
-    order: 2;
-  }
-  .hero-card.has-3d > .showcase {
-    order: 0;
-  }
-  .hero-card.has-3d > .toolbar {
-    order: 1;
-  }
-  .hero-card.has-3d .loadout {
+
+  .fight .loadout {
     display: block;
     border-top: 1px solid var(--border);
+    margin-top: var(--space-4);
     padding-top: var(--space-3);
-  }
-  /* the strip's caption repeats the Wearing list, so its action moves up into the label row and the sticky card fits an 800px screen */
-  .hero-card.has-3d .preview-bar {
-    position: absolute;
-    top: 0;
-    right: 0;
-    border: 0;
-    background: none;
-    padding: var(--space-1) var(--space-2);
-  }
-  .hero-card.has-3d .preview-bar .caption {
-    display: none;
-  }
-  .hero-card.has-3d .preview-bar .btn {
-    min-height: 28px;
-    padding: 2px var(--space-2);
-    font-size: var(--text-xs);
-  }
-  .hero-card.has-3d .preview-bar .win-link {
-    font-size: var(--text-xs);
-  }
-  .hero-card.has-3d .showcase {
-    height: clamp(400px, calc(100vh - 376px), 640px);
-  }
-  .hero-card.has-3d > .status:empty {
-    display: none;
   }
   .loadout-title {
     font: 650 var(--text-sm)/1.2 var(--font-display);
@@ -4204,9 +3839,6 @@ body:has(.hero-card.has-3d) .site-foot {
   }
   .hero-copy .how {
     font-size: var(--text-sm);
-  }
-  .hero-card.has-3d .showcase {
-    height: 216px;
   }
 }
 @media (max-width: 480px) {
@@ -4376,13 +4008,7 @@ body:has(.hero-card.has-3d) .site-foot {
   align-items: center;
   min-height: 40px;
 }
-/* builder: the tabs hold every section, so the page's own main keeps only the credits line; it no longer pads out an empty band */
-body:has(.hero-card.has-3d) .page {
-  padding-block: 0 var(--space-6);
-}
-body:has(.hero-card.has-3d) .page .caveat {
-  margin-top: 0;
-}
+
 .page-header .meta:empty {
   display: none;
 } /* an empty status line takes no room */
@@ -4886,11 +4512,7 @@ body:has(.hero-card.has-3d) .page .caveat {
   display: inline-flex;
   align-items: center;
 }
-@media (max-width: 900px) {
-  html.compact .hero-card.has-3d .showcase {
-    height: 160px;
-  }
-}
+
 @media (max-width: 620px) {
   .landing .channel-crew,
   .landing .channel-crew:empty {
@@ -5307,5 +4929,160 @@ img.sprite-walk-strip {
 @media (max-width: 480px) {
   .sprite-maker {
     grid-template-columns: 1fr;
+  }
+}
+
+/* Chat panel: the home page's example chat, the fighter page's Send bar and Stream setup's test chat (src/chat-panel.ts) */
+.chat {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+}
+.chat h2 {
+  height: 44px;
+  margin: 0;
+  padding: 0 16px;
+  box-sizing: border-box;
+  font: 650 14px/44px var(--font-sans);
+  border-bottom: 1px solid var(--border);
+}
+.chat-log {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  font-size: 16px;
+  line-height: 22px;
+}
+.chat-log p {
+  margin: 0 0 4px;
+}
+.chat-log p:first-child {
+  margin-top: auto;
+}
+.chat-log p:last-child {
+  margin-bottom: 0;
+}
+.chat-log b {
+  font-weight: 650;
+}
+.n-kai {
+  color: var(--chart-2);
+}
+.n-rin {
+  color: var(--chart-6);
+}
+.n-you {
+  color: var(--trim);
+}
+.n-bot {
+  color: var(--chart-4);
+}
+.x-sys {
+  color: var(--text-2);
+}
+.chat-form {
+  height: 64px;
+  box-sizing: border-box;
+  padding: 8px 16px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  margin: 0;
+}
+.chat-form .chat-line {
+  height: 48px;
+  min-height: 48px;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 0 12px;
+  font-size: 16px;
+  font-family: var(--font-sans);
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+}
+.chat-form .btn {
+  width: auto;
+  height: 48px;
+  min-height: 48px;
+  min-width: 88px;
+  justify-content: center;
+  padding: 0 16px;
+  font-size: 14px;
+  box-sizing: border-box;
+  white-space: nowrap;
+}
+.chat-hint {
+  margin: 0;
+  padding: 0 16px 8px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--text-2);
+}
+
+/* Plates: the HP bars on the home page and in the practice duel. Position and size come from each page. */
+.hp-plate {
+  box-sizing: border-box;
+  padding: 8px 12px;
+  background: rgb(13 9 6 / 0.8);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--space-2);
+  font-size: 14px;
+  line-height: 20px;
+  transition: opacity 0.25s;
+}
+.hp-plate b {
+  font-weight: 650;
+}
+.hp-plate > span {
+  font-variant-numeric: tabular-nums;
+}
+.hp-plate > div {
+  grid-column: 1 / -1;
+  height: 6px;
+  margin-top: 4px;
+  background: var(--raised);
+}
+.hp-plate i {
+  display: block;
+  height: 100%;
+  width: 100%;
+  background: var(--positive);
+  transition: width 0.4s ease-out;
+}
+.hp-plate i.low {
+  background: var(--negative);
+}
+.hp-plate em {
+  position: absolute;
+  right: 12px;
+  bottom: calc(100% + 8px);
+  padding: 0 8px;
+  font: 650 24px/1.2 var(--font-display);
+  color: var(--negative);
+  background: rgb(13 9 6 / 0.9);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+}
+.hp-plate em[hidden] {
+  display: none;
+}
+.hp-plate em.crit {
+  color: var(--accent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .hp-plate,
+  .hp-plate i {
+    transition: none;
   }
 }

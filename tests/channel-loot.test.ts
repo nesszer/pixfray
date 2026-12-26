@@ -709,10 +709,22 @@ test("loot: a summary and the next automatic open line in one alarm go out about
   await r.line("u1", "alice", "!loot");
   const close = lootOpenAt(r);
   r.ctx.storage.sql.exec("UPDATE loot_drop SET next_at = ? WHERE id = 1", close); // the automatic drop is due now
-  t.mock.method(globalThis, "setTimeout", realSetTimeout);
-  const started = Date.now();
+  // Each wait the room asks for, and how many lines had gone out when it ended; a long one is cut to 20 ms.
+  const waits: [number, number][] = [];
+  t.mock.method(globalThis, "setTimeout", (run: () => void, ms = 0) =>
+    realSetTimeout(
+      () => {
+        waits.push([ms, tw.sent.length]);
+        run();
+      },
+      ms >= 500 ? 20 : ms,
+    ),
+  );
   await r.postLoot("nesszerra", close);
-  assert.ok(Date.now() - started >= 1000, "a second between the summary and the open line");
+  assert.ok(
+    waits.some(([ms, sent]) => ms >= 1000 && sent === 2),
+    "a second between the summary and the open line",
+  );
   assert.equal(tw.sent.length, 3, "the first open line, the summary, the next open line");
   assert.match(tw.sent[1].message, LOOT_CLOSED);
   assert.match(tw.sent[1].message, / Back in about 1 min\.$/, "the next drop is due now");
