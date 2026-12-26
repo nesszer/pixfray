@@ -380,8 +380,8 @@ rules apply to them. `check` has no environment, so its checks run before anyone
 - The owner session effectively has push access to the repo. Anyone holding that session can
   change code on a branch and, with a promote, in production. So saving code, deploying to test, promote, hotfix and
   rollback, and a restore's POST, also need a Twitch sign-in from the last 10 minutes: an older session gets 403 `fresh_login_required`.
-  **Sign in again** at the top of the owner page signs in through Twitch once more (`/auth/login?fresh=1`). A plain sign-in does not count, even when Twitch skipped its approval. Sign out
-  on shared machines; **Sign out everywhere** ends the account's sessions on every device.
+  **Sign in again** at the top of the owner page signs in through Twitch once more (`/auth/login?fresh=1`). A plain sign-in
+  doesn't count, because Twitch can pass it through without asking. Sign out on shared machines; **Sign out everywhere** ends the account's sessions on every device.
 - The editor refuses `.dev.vars*`, `.env*`, `.secrets*`, `*.dpapi`, `.github/`, `.git`, `node_modules`, `dist`, `.wrangler` and `.cloudflare`, and files over 512 KB.
 - Build files open read-only. Saving one returns 403 `build_file`. Change them from a local checkout.
   - These files decide what runs in the release job's install and upload steps. Only the upload step holds the
