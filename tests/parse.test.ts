@@ -11,7 +11,7 @@ import { access, seal } from "../server/auth.ts";
 import { readBackup } from "../server/backups.ts";
 import { ChannelRoom } from "../server/channel.ts";
 import { listRecords } from "../server/channels.ts";
-import { usage } from "../server/developer.ts";
+import { usage } from "../server/cloudflare.ts";
 import { eventsubSecret, signEventsub } from "../server/eventsub.ts";
 import { ensureUploadSchema, handleRoomAssets } from "../server/uploads.ts";
 import { asEnv, fakeCtx, fakeSql, type Loose } from "./fakes.ts";

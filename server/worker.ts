@@ -505,7 +505,7 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
     const url = new URL(request.url),
       mutating = !["GET", "HEAD", "OPTIONS"].includes(request.method),
       rooms = (channel: string, p: string, init?: RequestInit) => roomFetch(null, env, channel, p, init);
-    path = url.pathname;
+    path = url.pathname.startsWith(EVENTSUB_PATH) ? EVENTSUB_PATH : url.pathname;
     // Twitch EventSub posts here: no session and no Origin header; the HMAC signature authenticates it.
     if (path === EVENTSUB_PATH) {
       if (!env.INTERNAL_SECRET || !env.AUTH_SECRET) return json({ error: "Server secrets are not configured" }, 503);

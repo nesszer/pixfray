@@ -13,6 +13,7 @@ import type { Mark, Redemption } from "./points.ts";
 import { EVENTSUB_MAX_AGE_MS, EVENTSUB_MAX_SKEW_MS } from "./dedupe.ts"; // the room remembers each id at least this long (server/dedupe.ts)
 import { sentryFeatures } from "./sentry-rules.ts";
 import { MOD_BADGES } from "./badges.ts";
+import { channelOrigins } from "./hosts.ts";
 import { resetWaitMs } from "./twitch-limit.ts";
 import type { SentryFeatures, SentryLevel } from "./sentry-rules.ts";
 
@@ -144,6 +145,20 @@ export async function eventsubSecret(env: Env): Promise<string> {
     };
   return cached.value;
 }
+// The private webhook path: /api/eventsub/<32 hex>, derived from AUTH_SECRET so it cannot be guessed. Twitch is
+// told this address at subscribe time; the old /api/eventsub address keeps working until its subscriptions move.
+export async function eventsubPath(env: Env): Promise<string> {
+  const mac = await crypto.subtle.sign(
+    "HMAC",
+    await hmacKey(env.AUTH_SECRET, "sign"),
+    enc.encode("mini-chat:eventsub-path:v1"),
+  );
+  return EVENTSUB_PATH + "/" + hex(mac).slice(0, 32);
+}
+export async function isEventsubPath(env: Env, pathname: string): Promise<boolean> {
+  if (pathname === EVENTSUB_PATH) return true;
+  return !!env.AUTH_SECRET && pathname.startsWith(EVENTSUB_PATH + "/") && pathname === (await eventsubPath(env));
+}
 // 'sha256=' + hex(HMAC-SHA256(secret, messageId + timestamp + rawBody)). Exported for tests.
 export async function signEventsub(
   secret: string,
@@ -224,6 +239,7 @@ export async function handleEventsub(
     now = Date.now(),
   }: EventsubDeps,
 ): Promise<Response> {
+  if (!(await isEventsubPath(env, new URL(request.url).pathname))) return text("Not found", 404);
   if (request.method !== "POST") return text("Use POST", 405);
   const h = (name: string): string => request.headers.get("Twitch-Eventsub-" + name) || "";
   const id = h("Message-Id"),
@@ -439,25 +455,64 @@ export async function appHelix(env: Env, method: string, path: string, body?: un
   if (r.status === 401) r = await call(await appToken(env, true));
   return r;
 }
-// complete is false when the 10-page cap or a repeated cursor stopped the read before the last page.
-export async function listChatSubscriptions(
+/** Every subscription of one type. complete is false when the 10-page cap or a repeated cursor stopped the read before the last page. */
+export async function listSubscriptions(
   env: Env,
-): Promise<{ subscriptions: ChatSubscription[]; complete: boolean }> {
-  const subscriptions: ChatSubscription[] = [];
+  type: string,
+): Promise<{ subs: ChatSubscription[]; complete: boolean }> {
+  const subs: ChatSubscription[] = [];
   const cursors = new Set<string>();
   let after = "";
   for (let page = 0; page < 10; page++) {
     const next = after ? "&after=" + encodeURIComponent(after) : "";
-    const r = await appHelix(env, "GET", "/eventsub/subscriptions?type=channel.chat.message" + next);
+    const r = await appHelix(env, "GET", "/eventsub/subscriptions?type=" + encodeURIComponent(type) + next);
     if (!r.ok) throw fail("Twitch subscription list failed (" + r.status + ")", 502);
     const d = await r.json<{ data?: ChatSubscription[]; pagination?: { cursor?: string } }>();
-    subscriptions.push(...(d.data || []));
+    subs.push(...(d.data || []));
     after = d.pagination?.cursor || "";
-    if (!after) return { subscriptions, complete: true };
-    if (cursors.has(after)) return { subscriptions, complete: false };
+    if (!after) return { subs, complete: true };
+    if (cursors.has(after)) return { subs, complete: false };
     cursors.add(after);
   }
-  return { subscriptions, complete: false };
+  return { subs, complete: false };
+}
+export async function listChatSubscriptions(
+  env: Env,
+): Promise<{ subscriptions: ChatSubscription[]; complete: boolean }> {
+  const { subs, complete } = await listSubscriptions(env, "channel.chat.message");
+  return { subscriptions: subs, complete };
+}
+// Live subscriptions still sending to the old address (/api/eventsub on each origin), per type. A failed or
+// cut-off list is "unknown", never 0.
+export type OldAddressCount = { total: number | "unknown"; items: { broadcasterId: string; type: string }[] };
+async function oldAddressCount(env: Env, type: string, origins: string[]): Promise<OldAddressCount> {
+  try {
+    const { subs, complete } = await listSubscriptions(env, type);
+    if (!complete) return { total: "unknown", items: [] };
+    const callbacks = origins.map((origin) => origin + EVENTSUB_PATH);
+    const items = subs
+      .filter(
+        (s) =>
+          s.transport?.method === "webhook" &&
+          callbacks.includes(s.transport.callback || "") &&
+          (s.status === "enabled" || s.status === "webhook_callback_verification_pending"),
+      )
+      .map((s) => ({ broadcasterId: s.condition?.broadcaster_user_id || "", type }));
+    return { total: items.length, items };
+  } catch {
+    return { total: "unknown", items: [] };
+  }
+}
+export async function oldAddressSubscriptions(
+  env: Env,
+  origin: string,
+): Promise<{ chat: OldAddressCount; rewards: OldAddressCount }> {
+  const origins = [...new Set([env.PUBLIC_ORIGIN, origin, ...Object.values(channelOrigins(env))].filter(Boolean))];
+  const [chat, rewards] = await Promise.all([
+    oldAddressCount(env, "channel.chat.message", origins),
+    oldAddressCount(env, REDEMPTION_TYPE, origins),
+  ]);
+  return { chat, rewards };
 }
 export async function deleteSubscription(env: Env, id: string): Promise<void> {
   const r = await appHelix(env, "DELETE", "/eventsub/subscriptions?id=" + encodeURIComponent(id));

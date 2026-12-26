@@ -6,15 +6,17 @@ import { rankHistory } from "./ranklog.ts";
 import { restore, restoreInfo } from "./developer-restore.ts";
 import { buildInfo } from "./build.ts";
 import { reportError } from "./error-report.ts";
+import { EVENTSUB_PATH, eventsubPath, oldAddressSubscriptions } from "./eventsub.ts";
+import { ok, refused } from "./api-result.ts";
+import type { ApiResult, Reader } from "./api-result.ts";
+import { cf, cloudflarePublic, usage } from "./cloudflare.ts";
 import { readSteps, stepTotals, STEP_DAYS } from "./setup-steps.ts";
 import { LOG_SOURCES, readCounts, trace } from "./tracker.ts";
 import {
   ignoreAnswer,
   isObject,
-  parseAnalytics,
   parseBackupsRun,
   parseCfDeployments,
-  parseCfEnvelope,
   parseCfVersions,
   parseChannelsAction,
   parseCodePr,
@@ -38,7 +40,7 @@ import { SEND_HEADER } from "./internal-key.ts";
 import type { HttpError } from "./http.ts";
 import type { Env } from "./env.ts";
 import type { GameState } from "./model.ts";
-import type { JsonObject, Parsed } from "./parse.ts";
+import type { JsonObject } from "./parse.ts";
 // Live-fix space (/api/dev/*), owner only; worker.ts and channel.ts call only the exports (docs/CONTRACTS.md §8).
 // GitHub and Cloudflare are optional and answer 501 *_not_configured without their settings (docs/LIVE_FIX.md).
 // The Worker never holds a token that can deploy; deploys run in GitHub Actions.
@@ -70,13 +72,6 @@ export type RouteArgs = {
   room: (path: string, init?: RequestInit) => Promise<Response>;
 };
 type Handler = (args: RouteArgs) => Response | Promise<Response>;
-/**
- * A GitHub or Cloudflare REST answer: data is what the call's parser (server/parse.ts) answered. A refusal carries the
- * error status, or the ok status of an answer the parser refused, and GitHub's message when there is one.
- */
-type ApiResult<T> = { ok: true; status: number; data: T } | { ok: false; status: number; message: unknown };
-/** Reads an answer's JSON (undefined when it is not JSON, null for 204 No Content). */
-type Reader<T> = (answer: unknown) => Parsed<T>;
 type GithubConfig = ReturnType<typeof githubConfig>;
 type Gh = <T>(path: string, read: Reader<T>, init?: RequestInit) => Promise<ApiResult<T>>;
 type GithubArgs = RouteArgs & { g: GithubConfig; gh: Gh };
@@ -92,7 +87,6 @@ type DevRoom = {
   looksReset: boolean;
   flushLooksSoon(): void;
 };
-const DAILY_REQUEST_LIMIT = 100000;
 const SCRIPTS = site.workers;
 const MAX_FILE_BYTES = 512 * 1024;
 const BRANCH = /^(live-fix|hotfix)\/[a-z0-9][a-z0-9._-]{0,60}$/;
@@ -374,8 +368,12 @@ async function channelsAction({ env, body }: RouteArgs): Promise<Response> {
   return json({ ok: true, ...(await overview(env)) });
 }
 
-async function diagnostics({ env, room }: RouteArgs): Promise<Response> {
-  const [r, use] = await Promise.all([room("/dev/diagnostics"), usage(env)]);
+async function diagnostics({ c, env, room }: RouteArgs): Promise<Response> {
+  const [r, use, subs] = await Promise.all([
+    room("/dev/diagnostics"),
+    usage(env),
+    oldAddressSubscriptions(env, c.url.origin),
+  ]);
   const meta = env.CF_VERSION_METADATA,
     gh = githubConfig(env);
   return json({
@@ -388,6 +386,7 @@ async function diagnostics({ env, room }: RouteArgs): Promise<Response> {
     room: r.ok ? await r.json() : { error: "Room unavailable", status: r.status },
     integrations: { github: { ...gh, repo: gh.configured ? gh.repo : "" }, cloudflare: cloudflarePublic(env) },
     usage: use,
+    eventsub: { privatePath: await eventsubPath(env), oldPath: EVENTSUB_PATH, chat: subs.chat, rewards: subs.rewards },
   });
 }
 
@@ -419,78 +418,6 @@ async function settings({ body, c, room }: RouteArgs): Promise<Response> {
     headers: { "Content-Type": "application/json", "X-Mini-User-Id": c.user.id },
     body: JSON.stringify({ action, payload, actorId: c.user.id, actorName: c.user.displayName || c.user.login }),
   });
-}
-
-// ---------- Cloudflare (read-only) ----------
-function cloudflarePublic(env: Env) {
-  const missing = [
-    !env.CF_API_TOKEN && "CF_API_TOKEN",
-    !(env.CF_ACCOUNT_ID && /^[a-f0-9]{32}$/.test(env.CF_ACCOUNT_ID)) && "CF_ACCOUNT_ID",
-  ].filter(Boolean);
-  return { configured: !missing.length, missing, versionMetadata: !!env.CF_VERSION_METADATA };
-}
-// ok when the status is ok, the envelope reports no failure and read() takes the answer; any other answer is a
-// refusal with its status, which the callers report as their Cloudflare error.
-async function cf<T>(env: Env, path: string, read: Reader<T>, init: RequestInit = {}): Promise<ApiResult<T>> {
-  const r = await fetch("https://api.cloudflare.com/client/v4" + path, {
-    ...init,
-    headers: { Authorization: "Bearer " + env.CF_API_TOKEN, "Content-Type": "application/json" },
-  });
-  const answer = await r.json<unknown>().catch(() => undefined),
-    envelope = parseCfEnvelope(answer);
-  if (!r.ok || !envelope.ok || envelope.value.success === false || envelope.value.errors?.length)
-    return refused(r.status, undefined);
-  const data = read(answer);
-  return data.ok ? ok(r.status, data.value) : refused(r.status, undefined);
-}
-const ok = <T>(status: number, data: T): ApiResult<T> => ({ ok: true, status, data });
-const refused = <T>(status: number, message: unknown): ApiResult<T> => ({ ok: false, status, message });
-
-// Today's Worker requests (UTC day, account-wide, which is how the Free limit counts) from the GraphQL Analytics API.
-export async function usage(env: Env, now = Date.now()) {
-  const day = new Date(now),
-    since = new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate()));
-  const base = {
-    limit: DAILY_REQUEST_LIMIT,
-    since: since.toISOString(),
-    resetsAt: new Date(since.getTime() + 86400000).toISOString(),
-  };
-  if (!cloudflarePublic(env).configured)
-    return {
-      ...base,
-      configured: false,
-      reason: "cloudflare_not_configured",
-      error: "Set CF_API_TOKEN and CF_ACCOUNT_ID to read request usage",
-    };
-  const query =
-    "query($a:String!,$s:Time!,$u:Time!){viewer{accounts(filter:{accountTag:$a}){workersInvocationsAdaptive(limit:100,filter:{datetime_geq:$s,datetime_leq:$u}){sum{requests errors subrequests} dimensions{scriptName}}}}}";
-  try {
-    const r = await cf(env, "/graphql", parseAnalytics, {
-      method: "POST",
-      body: JSON.stringify({
-        query,
-        variables: { a: env.CF_ACCOUNT_ID, s: since.toISOString(), u: new Date(now).toISOString() },
-      }),
-    });
-    if (!r.ok) return { ...base, configured: true, error: "Analytics query failed", status: r.status };
-    const scripts: { [script: string]: { requests: number; errors: number; subrequests: number } } = {};
-    for (const row of r.data) {
-      const s = (scripts[row.dimensions?.scriptName || "unknown"] ||= { requests: 0, errors: 0, subrequests: 0 });
-      s.requests += row.sum?.requests || 0;
-      s.errors += row.sum?.errors || 0;
-      s.subrequests += row.sum?.subrequests || 0;
-    }
-    const requests = Object.values(scripts).reduce((n, s) => n + s.requests, 0);
-    return {
-      ...base,
-      configured: true,
-      requests,
-      percent: Math.round((requests / DAILY_REQUEST_LIMIT) * 1000) / 10,
-      scripts,
-    };
-  } catch {
-    return { ...base, configured: true, error: "Analytics unavailable" };
-  }
 }
 
 async function versions({ env }: RouteArgs): Promise<Response> {

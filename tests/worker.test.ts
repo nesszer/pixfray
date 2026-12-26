@@ -10,6 +10,7 @@ import type { Env } from "../server/env.ts";
 import { forgetChannel } from "../server/channels.ts";
 import { edgeCached } from "../server/edge-cache.ts";
 import { siteAiLimit } from "../server/ratelimit.ts";
+import { forgetReports } from "../server/error-report.ts";
 import {
   eventsubSecret,
   signEventsub,
@@ -17,6 +18,8 @@ import {
   sendChatMessage,
   sendChatMessages,
   botDropText,
+  eventsubPath,
+  isEventsubPath,
 } from "../server/eventsub.ts";
 import { asEnv, asExecutionContext, must, type Loose } from "./fakes.ts";
 import { makePng } from "./upload-helpers.ts";
@@ -203,6 +206,7 @@ type Delivery = {
   signature?: string;
   headers?: Record<string, string>;
   origin?: string;
+  path?: string;
   ctx?: ExecutionContext;
 };
 async function eventsub(f: Fixture, body: unknown, options: Delivery = {}) {
@@ -215,7 +219,7 @@ async function eventsub(f: Fixture, body: unknown, options: Delivery = {}) {
       ? "sha256=" + "0".repeat(64)
       : await signEventsub(await eventsubSecret(f.env), id, timestamp, raw));
   // no Origin and no cookie, like Twitch
-  const request = new Request((options.origin ?? ORIGIN) + "/api/eventsub", {
+  const request = new Request((options.origin ?? ORIGIN) + (options.path ?? "/api/eventsub"), {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -278,6 +282,89 @@ test("eventsub: the secret is derived from AUTH_SECRET; signed notifications rea
   const before = f.forwarded.length;
   assert.equal((await eventsub(f, chatBody("somechannel"))).status, 204);
   assert.equal(f.forwarded.length, before);
+});
+
+test("eventsub: the private path takes signed notifications, and the old path still works", async (t) => {
+  t.mock.method(Date, "now", () => NOW);
+  const f = environment();
+  const priv = await eventsubPath(f.env);
+  assert.match(priv, /^\/api\/eventsub\/[0-9a-f]{32}$/);
+  assert.equal(await isEventsubPath(f.env, priv), true);
+  assert.equal(await isEventsubPath(f.env, "/api/eventsub"), true);
+  assert.equal(await isEventsubPath(f.env, "/api/eventsub/x"), false);
+  assert.equal((await eventsub(f, chatBody(), { id: "p-1", path: priv })).status, 204);
+  assert.deepEqual([f.forwarded.at(-1).path, f.forwarded.at(-1).body.messageId], ["/eventsub", "p-1"]);
+  assert.equal((await eventsub(f, chatBody(), { id: "o-1" })).status, 204);
+  assert.equal(f.forwarded.at(-1).body.messageId, "o-1");
+});
+
+test("eventsub: the private path refuses what the old path refuses", async (t) => {
+  t.mock.method(Date, "now", () => NOW);
+  const cases: Delivery[] = [
+    { sign: false },
+    { id: "w-1", signature: "sha256=" + "1".repeat(64) },
+    { id: "s-1", at: NOW - EVENTSUB_DEDUPE_MS - 1000 },
+    { id: "f-1", at: NOW + 61_000 },
+    { id: "r-1" },
+    { id: "r-1" },
+  ];
+  // each run gets a fresh fixture, so replays and state never leak between the two paths
+  const outcomes = async (pathOf: (env: Env) => Promise<string>) => {
+    const f = environment();
+    const path = await pathOf(f.env);
+    const statuses: number[] = [];
+    for (const options of cases) statuses.push((await eventsub(f, chatBody(), { ...options, path })).status);
+    return statuses;
+  };
+  const old = await outcomes(async () => "/api/eventsub");
+  const priv = await outcomes((env) => eventsubPath(env));
+  assert.deepEqual(old.slice(0, 4), [403, 403, 403, 403]);
+  assert.deepEqual(priv, old);
+});
+
+test("eventsub: other paths under /api/eventsub are 404, and so is a 33-character suffix", async () => {
+  const f = environment();
+  const priv = await eventsubPath(f.env);
+  for (const path of ["/api/eventsub/x", "/api/eventsub/", priv + "0"]) {
+    assert.equal((await eventsub(f, chatBody(), { path })).status, 404, path);
+  }
+  assert.equal(f.forwarded.length, 0);
+});
+
+test("eventsub: the private path is stable for one secret and differs for another", async () => {
+  const f = environment();
+  const priv = await eventsubPath(f.env);
+  assert.equal(await eventsubPath(f.env), priv);
+  const other = asEnv({ ...f.env, AUTH_SECRET: "another-test-auth-key" });
+  assert.notEqual(await eventsubPath(other), priv);
+});
+
+test("eventsub: an error on the private path is logged and reported without the private path", async (t) => {
+  t.mock.method(Date, "now", () => NOW);
+  const logged: string[] = [];
+  t.mock.method(console, "error", (line: string) => {
+    logged.push(String(line));
+  });
+  const sent: string[] = [];
+  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init: RequestInit = {}) => {
+    sent.push(String(input) + " " + String(init.body));
+    return new Response(null, { status: 200 });
+  });
+  forgetReports();
+  const f = environment();
+  f.env.ERROR_REPORT_DSN = "https://publickey@o1.ingest.us.sentry.io/42";
+  f.env.ROOMS = namespace(async () => {
+    throw new Error("room down");
+  });
+  const priv = await eventsubPath(f.env);
+  const res = await eventsub(f, chatBody(), { id: "e-1", path: priv });
+  assert.ok(res.status >= 500, "a failed room is not acknowledged, so Twitch retries");
+  assert.ok(
+    logged.some((line) => line.includes("room down") && line.includes('"path":"/api/eventsub"')),
+    logged.join("\n"),
+  );
+  assert.ok(sent.length > 0, "the error was reported");
+  assert.ok(!(logged.join("\n") + sent.join("\n")).includes(priv), "the private path appears in no log or report");
 });
 
 test("eventsub: bad signatures, stale or future timestamps, missing headers and oversized bodies are refused", async (t) => {

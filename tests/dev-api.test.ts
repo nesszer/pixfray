@@ -7,7 +7,8 @@ import { DatabaseSync } from "node:sqlite";
 import type { SQLInputValue, SQLOutputValue } from "node:sqlite";
 import worker from "../server/worker.ts";
 import { ChannelRoom } from "../server/channel.ts";
-import { validPath, usage, logRoomEvent } from "../server/developer.ts";
+import { validPath, logRoomEvent } from "../server/developer.ts";
+import { usage } from "../server/cloudflare.ts";
 import { asEnv, asExecutionContext, must } from "./fakes.ts";
 import type { FakeState, Loose } from "./fakes.ts";
 import {
@@ -24,6 +25,8 @@ import {
   req,
   call,
 } from "./worker-fakes.ts";
+import { REDEMPTION_TYPE } from "../server/points.ts";
+import { eventsubPath } from "../server/eventsub.ts";
 import { authStub, digest } from "../server/auth.ts";
 import { BACKUP_RETRY, BackupWorkflow, startBackupFlow } from "../server/backup-workflow.ts";
 import type { BackupParams } from "../server/backup-workflow.ts";
@@ -749,6 +752,75 @@ test("live settings passthrough edits the versioned config as the session user",
   assert.deepEqual([after.body.config.maxHp, after.body.history[0].actorId], [120, "1"]);
   assert.equal((await post(f, "settings", { action: "rollbackConfig", payload: { version: 1 } }, owner)).status, 200);
   assert.equal((await get(f, "settings", owner)).body.config.maxHp, 100);
+});
+
+/** A subscription as Twitch lists it, on the given callback. */
+const liveSub = (id: string, callback: string, broadcaster: string, status = "enabled") => ({
+  id,
+  status,
+  type: "channel.chat.message",
+  condition: { broadcaster_user_id: broadcaster },
+  transport: { method: "webhook", callback },
+});
+
+test("diagnostics counts live chat and reward subscriptions on the old address", async (t) => {
+  const old = ORIGIN + "/api/eventsub";
+  const f = environment();
+  stubFetch(t, [
+    ["POST", /id\.twitch\.tv\/oauth2\/token/, 200, { access_token: "app-token", expires_in: 3600 }],
+    [
+      "GET",
+      /type=channel\.chat\.message/,
+      200,
+      {
+        data: [
+          liveSub("c-live", old, "11"),
+          liveSub("c-pending", old, "12", "webhook_callback_verification_pending"),
+          liveSub("c-revoked", old, "13", "revoked"),
+          liveSub("c-elsewhere", "https://old.example/api/eventsub", "14"),
+        ],
+        pagination: {},
+      },
+    ],
+    [
+      "GET",
+      /type=channel\.channel_points_custom_reward_redemption\.add/,
+      200,
+      {
+        data: [{ ...liveSub("r-live", old, "21"), type: REDEMPTION_TYPE }],
+        pagination: {},
+      },
+    ],
+  ]);
+  const r = await get(f, "diagnostics", await f.owner());
+  assert.equal(r.status, 200);
+  assert.equal(r.body.eventsub.privatePath, await eventsubPath(f.env));
+  assert.deepEqual(r.body.eventsub.chat, {
+    total: 2,
+    items: [
+      { broadcasterId: "11", type: "channel.chat.message" },
+      { broadcasterId: "12", type: "channel.chat.message" },
+    ],
+  });
+  assert.deepEqual(r.body.eventsub.rewards, { total: 1, items: [{ broadcasterId: "21", type: REDEMPTION_TYPE }] });
+});
+
+test("diagnostics reads a failed or cut-off subscription list as unknown, never 0", async (t) => {
+  const f = environment();
+  stubFetch(t, [
+    ["POST", /id\.twitch\.tv\/oauth2\/token/, 200, { access_token: "app-token", expires_in: 3600 }],
+    ["GET", /type=channel\.chat\.message/, 500, null],
+    [
+      "GET",
+      /type=channel\.channel_points_custom_reward_redemption\.add/,
+      200,
+      { data: [], pagination: { cursor: "more" } },
+    ],
+  ]);
+  const r = await get(f, "diagnostics", await f.owner());
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.eventsub.chat, { total: "unknown", items: [] });
+  assert.deepEqual(r.body.eventsub.rewards, { total: "unknown", items: [] });
 });
 
 test("owner can connect and disconnect Twitch chat from the dev settings; diagnostics report it", async (t) => {
