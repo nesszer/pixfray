@@ -21,7 +21,7 @@
     "server/upgrades.ts": 1,
     "server/uploads.ts": 2,
     "server/worker.ts": 3,
-    "src/autosprite.ts": 73,
+    "src/autosprite.ts": 48,
     "src/dashboard/shop.ts": 1,
     "src/dashboard/state.ts": 1,
     "src/intro/main.ts": 1,
