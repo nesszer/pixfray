@@ -497,10 +497,14 @@ Bot replies and status (room table `bot_status`, one row):
   from an old chat subscription). A custom command on its cooldown is counted but not logged.
 - `bot_busy`: before each Twitch post, the Worker takes one slot from the bot account's line budget, shared by
   every channel (20 lines per 30 s to the account, per Twitch's documented limit). The budget is one named AuthStore
-  object, `bot-lines` (`botLine` RPC, `botLineFits` in server/bot-lines.ts): 18 lines per 30 s in all. Once 14 are in
-  the window, a channel may hold at most 3 of them, and the total stops at 17. System lines (room results, reminders,
-  loot) may use the 18. A refused line is not sent; its drop reads `bot_busy` in words (`botDropText`). If the gate
-  can't be reached, the line is sent and a warning is logged. Quiet use writes no rows; a window of 6+ lines is saved
+  object, `bot-lines` (`botLine` RPC, `botLineFits` in server/bot-lines.ts): 18 lines per 30 s in all, counting every
+  channel. Once 14 are in the window, a channel may hold at most 3 of them, and the total stops at 17. System lines
+  (room results, reminders, loot) may use the 18. A channel where the bot is a moderator or VIP may send while the
+  total is under 75; from 75 to 94 only with fewer than 3 of its own lines in the window; at 95 the total refuses.
+  The Worker learns that from the badges on the bot's own chat messages (`botModerated` RPC; one report per channel
+  per 30 min while the answer is unchanged, at once when it changes). An answer older than 2 h counts as unknown and
+  uses the 14/17/18 rule. A refused line is not sent; its drop reads `bot_busy` in words (`botDropText`). If the gate
+  doesn't answer within 2 s, the line is sent and a warning is logged. Quiet use writes no rows; a window of 6+ lines is saved
   as one `entries` row, overwritten each time.
 - A challenge that runs out unanswered gets one line from the bot: "Challenge expired: @b didn't
   answer a within 60 s. a, try again with !fight @b". The room alarm posts it through Helix
