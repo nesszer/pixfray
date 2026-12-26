@@ -51,7 +51,6 @@ function showTab(
   }
   if (focus) $("#tab-" + name).focus();
   const part = name === "shop" && showShopPart(hash);
-  requestAnimationFrame(() => document.dispatchEvent(new Event("pixfray:tab")));
   if (location.hash.slice(1) !== hash) history.replaceState(null, "", location.pathname + location.search + "#" + hash);
   if (!scroll) return;
   syncStuck(); // the tab change may have shown or hidden the stage, and the observer only reports it next frame

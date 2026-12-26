@@ -1,4 +1,4 @@
-// The setup step's quick picks (src/admin/picks.ts) and the mod page's load() (src/admin/state.ts), on a page of plain
+// The setup step's quick picks (src/admin/picks.ts) and the mod page's load() and connectLive() (src/admin/state.ts), on a page of plain
 // EventTargets with a fake server behind fetch. The real page runs in tests/ui.ts.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -93,9 +93,14 @@ globalThis.fetch = async (_url, init) => {
 
 // Loaded by a computed path: src/ui.ts checks only against the browser's types, never Node's (tsconfig.web.json).
 type Config = ReturnType<typeof defaultConfig>;
-type State = { RENDER: { all: (() => void)[] }; admin(): { config: Config }; load(): Promise<unknown> };
+type State = {
+  RENDER: { all: (() => void)[] };
+  admin(): { config: Config };
+  load(): Promise<unknown>;
+  connectLive(): void;
+};
 const module = (name: string) => import("../src/admin/" + name + ".ts");
-const { RENDER, admin, load }: State = await module("state");
+const { RENDER, admin, load, connectLive }: State = await module("state");
 const { renderPicks }: { renderPicks(): void } = await module("picks");
 RENDER.all = [renderPicks];
 
@@ -167,4 +172,43 @@ test("a saved pick leaves the config object the Rules form was built from as it 
   pick("pick-reply", "short");
   await settled();
   assert.deepEqual([built.botCompact, admin().config.botCompact], [false, true]);
+});
+
+test("the live connection waits 30 s after a full room (1013), 1 s after a drop, and never opens twice", (t) => {
+  type Live = { onopen(): void; onclose(event: { code: number }): void };
+  const sockets: Live[] = [];
+  Object.defineProperty(globalThis, "WebSocket", {
+    value: class {
+      onopen() {}
+      onclose() {}
+      constructor() {
+        sockets.push(this);
+      }
+    },
+    configurable: true,
+    writable: true,
+  });
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+  t.mock.method(Math, "random", () => 0);
+  const close = (code: number) => {
+    const live = sockets.at(-1);
+    assert.ok(live);
+    live.onopen();
+    live.onclose({ code });
+  };
+  connectLive();
+  close(1006);
+  t.mock.timers.tick(1000);
+  assert.equal(sockets.length, 2, "an ordinary drop returns after 1 s");
+  close(1013);
+  t.mock.timers.tick(29_999);
+  assert.equal(sockets.length, 2, "no retry before 30 s");
+  t.mock.timers.tick(1);
+  assert.equal(sockets.length, 3, "retry at 30 s");
+  close(1013);
+  // turning PixFray back on connects at once (src/admin/channel.ts)
+  connectLive();
+  assert.equal(sockets.length, 4);
+  t.mock.timers.tick(300_000);
+  assert.equal(sockets.length, 4, "the pending retry is dropped");
 });

@@ -15,6 +15,94 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.35.9 - 2026-12-26
+
+The first moderator check of a channel asks Twitch with two outside calls waited for in sequence, not four, and the bare `/admin/` page makes one AuthStore call, not two or three. The Twitch check, the 60-second verdict and every refusal are the same.
+
+- `server/access.ts`: `access()` and `verdict` moved here from `server/auth.ts`, with two changes. The broadcaster record comes from the bundled read. The write of the verdict starts at the same place and is handed to `waitUntil` when the Worker gives one, so the answer does not wait for it; a failed write is reported like any Worker error, and the person still gets the answer.
+- `server/auth.ts`: re-exports `access` from `server/access.ts`, exports `answer`, and drops the unused `parseModerators` import.
+- `server/request-auth.ts`: `signedInRecords` reads `broadcaster:<channel>` only when no verdict is kept, the person is not the site owner and the channel is not their own (built-in channels included); `""` is the signed-in account's own channel.
+- `server/own-admin.ts`: the bare `/admin/` redirect reads the signed-in account once and passes that read on.
+- `server/worker.ts`: the channel route passes its read and the `waitUntil` hand-over to `access()`.
+
+Per first `/api/access` check: 3 AuthStore calls and 4 waits in sequence before, 2 and 2 after. Bare `/admin/`: 2 AuthStore calls before (3 on a cold isolate), 1 after.
+
+A signed-in public read of a channel that is on no longer looks the signed-in person up: the answer is the same for everyone, so the Worker asks AuthStore for nothing. A paused channel still checks who asks, and the owner's answer on a channel that is on is stored in the colo's cache like anyone's.
+
+- `server/request-auth.ts`: `isPublicRead` decides which GETs are public (state, live, looks, catalog, pets, the public leaderboard, the shop list, one picture).
+- `server/worker.ts`: `handle()` answers `/api/devtools/`, `/api/channels` and `/api/picker` before the session is read, and skips the session for a public read of a channel that is on. `ownAdmin` moved to `server/own-admin.ts`.
+- `server/edge-cache.ts`: `pictureCached` takes `share` (false for the dev token and while the site owner has the channel off) instead of `owner` and `dev`.
+- `server/own-admin.ts`: `ownAdmin`, moved from `server/worker.ts`; it now reads through one `requestReads` call.
+- `server/auth.ts`: a comment names the new file.
+
+Per signed-in public read: 1 AuthStore request before, 0 after when the channel state is kept. The fighter page's 8 requests become 3. A paused channel on a cold isolate makes one more request.
+
+A plain sign-in waits for four outside steps after Twitch sends the person back, not six. The owner lookup is sent with the identity checks, and the sign-out generation is read beside the owner write. The checks run in the same order and refuse the same way.
+
+- `server/auth.ts`: the owner lookup joins the identity and validation calls; `signOutGen` reads `sessgen:<id>` for a plain sign-in and `startSession` takes that read as an optional fourth argument.
+
+Per plain sign-in: waits in a row 6 before, 4 after; Twitch rounds 3 before, 2 after. The number of calls is the same. A refused identity now also costs one owner lookup.
+
+The timing tests of the staging check no longer fail when the machine is busy.
+
+- `tests/staging-check-speed.test.ts`: the full run is held to the edge's own limit of 20 requests in 10 s, not to the pacer's 18, because a busy machine can deliver two windows' sends together. The pacer's 18 is still tested on a fake clock in `tests/site-check.test.ts`. The `--wait` case runs on a 2x clock, not 5x.
+
+## 0.35.8 - 2026-12-26
+
+A built-in channel's sign-up now checks the Twitch id, not only the name. If a built-in streamer renamed and someone else
+took the old name, that person's sign-up replaced the channel's stored Twitch token, so their own moderators could run
+the channel and the real ones lost access.
+
+- `server/channels.ts`: `signUp` answers `taken` for a built-in channel unless the account has its `builtinChannelIds` id,
+  as it already did for signed-up channels.
+- `tests/built-in-sign-up.test.ts`: the newcomer is refused and nothing stored changes; the real streamer still signs up.
+
+Turning a channel off or on now keeps the right result when two changes arrive together: the site owner's change always
+saves, and a streamer's change is checked again if the channel changed in between.
+
+- `server/auth.ts`: `AuthStore.write` takes the value the caller read and answers 409 when it is no longer the live one.
+- `server/channels.ts`: `setPaused` (streamer) and `signUp` save that way; three tries, then 409 `changed`.
+- `tests/channel-switch.test.ts`: overlapping changes by the owner, the streamer and a second sign-up.
+
+`!charac approve @name` approves only a picture a mod has opened on the mod page's Characters tab. If the viewer
+replaced it since, chat asks the mod to open the new one first. Reject, remove and the mod page work as before.
+
+- `server/sprites.ts`: `viewer_sprites.seen`, set when a mod loads the picture by id; `reviewSprite` takes `seenOnly`.
+- `server/room-bot.ts`: `!charac` passes it and answers with where to look.
+- `tests/charac-swap.test.ts`: a swap, a delete and resend, the list and own preview, reject and the page's approve.
+
+## 0.35.7 - 2026-12-26
+
+The overlay's browser test catches six faults it used to miss, and finishes in about 24 seconds instead of 39. Checks that could never fail or only repeated another test are gone.
+
+- `tests/arena-browser.ts`: now fails when chat replaces a ranked player's name or color, when a ranked player's chat look is saved in the browser, when the channel's fighter limit is ignored, and when `fx=off` still draws sparks, glows or the knockout push-in. The two demo pages and the looks page run beside the others, and one page checks a good, a missing and a wrong-size walk sheet, in a duel and strolling, instead of four.
+- `tests/arena-browser.ts`: no longer repeats the older-snapshot check (`tests/arena-state-once.test.ts` has it), the winner-banner check on the demo page, a fighter-limit number that the narrow-stage check covers, or a stale-build flag that can't turn on in this test.
+- `tests/rollout.test.ts`: one helper for the second-read cases, without the repeats. The check that `scripts/release.ts` passes the shared planners on is left to `tests/dev-release.test.ts`.
+- `tests/staging-overlay.ts`: Twitch sockets are recorded once, by the route that blocks them.
+
+A page that is refreshed too quickly now loads by itself. The site blocks a network for 10 seconds after 20 requests in 10 seconds, and the pages gave up after 8, so the fighter page told signed-in viewers that sign-in was unavailable. Pages now wait until the block ends and ask again. The page no longer shows that message while it is still loading. If the wait still fails, the fighter page says to wait 10 seconds and reload. The limit itself is unchanged, and saves are never sent twice.
+
+The production smoke test runs its checks side by side and prints them in a fixed order, and it waits for a new
+changelog page instead of failing at once.
+
+- `scripts/lib/site-check.ts`: new. Ordered printing, the edge request pacer, the build wait and the seconds flag.
+- `scripts/lib/prod-check.ts`: `--wait` and `--page-wait` flags; `readOnlyGet` takes a pace function.
+- `tests/prod-check.ts`: checks run together, `--wait` runs first and the changelog page is re-read for up to 180 s.
+- `tests/site-check.test.ts`: new, covers the helpers with a fake clock.
+- `tests/fast-clock.ts`: new, runs a check script and the fake site on a faster clock in the tests.
+- `tests/site-check-wait.test.ts`: new, covers a page that stays wrong, wrong health, a page with no version and a wait that runs out.
+- `tests/prod-check.ts`, `tests/staging-check.ts`: each waiting read opens a new connection, because Node on a Mac stalls about 2 s on a reused idle plain http one.
+- `docs/LIVE_FIX.md`: the new flags and the timing of the checks.
+- `docs/CONTRACTS.md`: the new flags in the test:prod list and bullet.
+
+- `scripts/lib/site-check.ts`: `orderedChecks` takes an optional skip test, so a SKIP line can be printed.
+- `scripts/lib/staging-check.ts`: `--wait [seconds]` and `--expect-commit <sha>` flags.
+- `tests/staging-check.ts`: read-only checks run together in a fixed print order, paced to 18 counted requests per 10.5 s, the fixed 1.5 s wait is gone, the socket close waits 500 ms, and `--wait` waits for the build first.
+- `tests/site-check.test.ts`: `parseFlags` cases for `--wait` and `--expect-commit`.
+- `docs/DEVTOOLS.md`, `docs/CONTRACTS.md`: the new flags and the timing.
+- Before (box, from evidence): full staging about 21.2 s, 32 counted requests, 1 blocked; `--no-chat` about 4.7 s; prod about 1.1 s.
+- After (box, two runs each): full about 12.8 s, 31 counted, 0 blocked, peak 18 in 10 s; --no-chat about 0.8 s; prod about 0.3 s; old-page 20 s case exits 0 after about 21.9 s.
+
 ## 0.35.6 - 2026-12-26
 
 Removes two test score listings that no test, script or doc reads.

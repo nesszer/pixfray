@@ -98,12 +98,12 @@ test("logins past the 600-character cut are neither in the key nor sent to the r
   assert.ok([...stored.keys()].every((k) => !k.includes("bob")));
 });
 
-test("the owner's answer is never stored", async (t) => {
+test("the owner's answer on a channel that is on is the public one, so it is stored", async (t) => {
   const stored = fakeCaches(t),
     f = setup();
   const cookie = await signedIn(f, true);
   assert.equal((await get(f.env, "/api/looks/nesszerra?u=alice", cookie)).status, 200);
-  assert.equal(stored.size, 0, "the owner passes a paused channel's gate, so the answer is not shared");
+  assert.ok(stored.has(ORIGIN + "/api/looks/nesszerra?u=alice"));
 });
 
 test("a room error is passed on and not stored", async (t) => {

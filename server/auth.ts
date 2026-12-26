@@ -12,7 +12,7 @@ import { confirmSignUp, holdSignUp, logSignUp } from "./sign-up.ts";
 import { turnstileOn, verifyTurnstile } from "./turnstile.ts";
 import type { DailyResult, HitResult } from "./ratelimit.ts";
 import type { SiteStep, StepTotals } from "./setup-steps.ts";
-import { parseHelixUsers, parseModerators, parseTwitchTokens, parseTwitchValidation } from "./parse.ts";
+import { parseHelixUsers, parseTwitchTokens, parseTwitchValidation } from "./parse.ts";
 import type { Env } from "./env.ts";
 import type { Parsed, TwitchTokens } from "./parse.ts";
 
@@ -64,7 +64,7 @@ export type HelixUser = {
 };
 type EntryRow = { value: string; expires: number };
 /** What AuthStore.write answers: ok, or the refusal with the HTTP status the fetch route gives it. */
-export type WriteResult = { ok: true } | { ok: false; error: string; status: 400 | 413 };
+export type WriteResult = { ok: true } | { ok: false; error: string; status: 400 | 409 | 413 };
 /** One row from AuthStore.list. */
 export type ListedRow = { key: string; value: unknown };
 /**
@@ -76,8 +76,8 @@ export interface AuthApi {
   read(key: string): unknown;
   /** The live records a signed-in channel request needs, by key (server/request-auth.ts); RPC only. */
   readSignedIn(key: string, channel: string): Record<string, unknown>;
-  /** Stores value until expires (ms); refuses a bad expiry (400) or a value over 20,000 JSON characters (413). */
-  write(key: string, value: unknown, expires: number): Promise<WriteResult>;
+  /** Stores value until expires (ms), or only while the live value is still `was` (409); refuses a bad expiry (400) or over 20,000 JSON characters (413). */
+  write(key: string, value: unknown, expires: number, was?: unknown): Promise<WriteResult>;
   remove(key: string): void;
   /** Removes the row and answers its live value in one statement, so a code can only ever be read once. */
   take(key: string): unknown;
@@ -124,7 +124,7 @@ export class AuthStore extends DurableObject<Env, unknown> implements AuthApi {
   readSignedIn(key: string, channel: string): Record<string, unknown> {
     return signedInRecords((k) => this.read(k), key, channel);
   }
-  async write(key: string, value: unknown, expires: number): Promise<WriteResult> {
+  async write(key: string, value: unknown, expires: number, was?: unknown): Promise<WriteResult> {
     checkKey(key);
     // Channel registry rows and the modsconnected markers live ~20 years; everything else at most 100 days.
     if (
@@ -134,6 +134,8 @@ export class AuthStore extends DurableObject<Env, unknown> implements AuthApi {
       return { ok: false, error: "Invalid expiry", status: 400 };
     const text = JSON.stringify(value);
     if (text === undefined || text.length > 20000) return { ok: false, error: "Record too large", status: 413 };
+    if (was !== undefined && JSON.stringify(this.read(key)) !== JSON.stringify(was))
+      return { ok: false, error: "Record changed", status: 409 };
     this.ctx.storage.sql.exec(
       "INSERT INTO entries(key,value,expires) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,expires=excluded.expires",
       key,
@@ -148,7 +150,6 @@ export class AuthStore extends DurableObject<Env, unknown> implements AuthApi {
     this.ctx.storage.sql.exec("DELETE FROM entries WHERE key=?", checkKey(key));
   }
   take(key: string): unknown {
-    // One statement: the row is removed and returned atomically, so a code can only ever be read once.
     const row = this.ctx.storage.sql
       .exec<EntryRow>("DELETE FROM entries WHERE key=? RETURNING value,expires", checkKey(key))
       .toArray()[0];
@@ -158,7 +159,6 @@ export class AuthStore extends DurableObject<Env, unknown> implements AuthApi {
   hit(key: string, limit?: number, windowMs?: number): Promise<HitResult> {
     return hit(this.ctx, checkKey(key), limit, windowMs);
   }
-  // site-wide daily AI redraw cap (server/ratelimit.ts); dailyHit() clamps whatever arrives
   daily(key: string, limit: number): Promise<DailyResult> {
     return dailyHit(this.ctx, checkKey(key), Number(limit));
   }
@@ -209,8 +209,8 @@ export class AuthStore extends DurableObject<Env, unknown> implements AuthApi {
     if (request.method === "GET") return Response.json(this.read(key));
     if (request.method === "POST") {
       // write() checks expires with Number.isFinite before it is used
-      const { value, expires } = await request.json<{ value: unknown; expires: number }>();
-      const done = await this.write(key, value, expires);
+      const { value, expires, was } = await request.json<{ value: unknown; expires: number; was?: unknown }>();
+      const done = await this.write(key, value, expires, was);
       return done.ok ? Response.json({ ok: true }) : Response.json({ error: done.error }, { status: done.status });
     }
     if (request.method === "DELETE") {
@@ -373,7 +373,7 @@ export function pointsScopes(env: Env, channel: string): string[] {
   return [...base, POINTS_SCOPE];
 }
 /** A Twitch answer through its parser (server/parse.ts): null for an error status, a non-JSON body or a refusal. */
-async function answer<T>(r: Response | null, parse: (v: unknown) => Parsed<T>): Promise<T | null> {
+export async function answer<T>(r: Response | null, parse: (v: unknown) => Parsed<T>): Promise<T | null> {
   if (!r?.ok) return null;
   const parsed = parse(await r.json<unknown>().catch(() => undefined));
   return parsed.ok ? parsed.value : null;
@@ -415,6 +415,7 @@ export async function isOwner(
   return owner?.id === user.id;
 }
 export { safeNext };
+export { access } from "./access.ts";
 export function cookie(name: string, value: string, age: number): string {
   return name + "=" + value + "; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=" + age;
 }
@@ -498,7 +499,7 @@ export async function handleAuth(
       pending = { signup: true, mods, next: "/admin/" };
       scope = mods ? (env.CHAT_BOT === "1" ? "moderation:read channel:bot" : "moderation:read") : "";
     } else {
-      // No ?channel (the bare /admin/ page): sign in only; the Worker then opens the account's own channel (worker.ts ownAdmin).
+      // No ?channel (the bare /admin/ page): sign in only; the Worker then opens the account's own channel (own-admin.ts).
       const asked = safeNext(url.searchParams.get("next") || "/"),
         askedUrl = new URL(asked, "https://next.invalid");
       const bare =
@@ -587,9 +588,13 @@ export async function handleAuth(
   const tokens = await answer(tokenRes, parseTwitchTokens);
   if (!tokens) return refuse("token_exchange", "Twitch token exchange failed", 502);
   const headers = { "Client-Id": env.TWITCH_CLIENT_ID, Authorization: "Bearer " + tokens.access_token };
-  const [identityRes, validationRes] = await Promise.all([
+  // The owner lookup only needs the token, so it runs in the same wave as the identity checks.
+  const [identityRes, validationRes, ownerRes] = await Promise.all([
     fetch("https://api.twitch.tv/helix/users", { headers }),
     fetch("https://id.twitch.tv/oauth2/validate", { headers: { Authorization: "OAuth " + tokens.access_token } }),
+    fetch("https://api.twitch.tv/helix/users?login=" + site.owner.login, { headers }).catch(
+      (): null => null, // typed: the loose worker program would widen a bare null to any
+    ),
   ]);
   const identities = await answer(identityRes, parseHelixUsers),
     validation = await answer(validationRes, parseTwitchValidation);
@@ -600,14 +605,16 @@ export async function handleAuth(
   const user = { id: identity.id, login: identity.login, displayName: identity.display_name };
   // Resolve the channel's current immutable ID from Twitch, never from a claimed form field.
   // A failed lookup only blocks connecting chat; viewers still sign in and the last stored owner record stays.
-  const ownerRes = await fetch("https://api.twitch.tv/helix/users?login=" + site.owner.login, { headers }).catch(
-    (): null => null, // typed: the loose worker program would widen a bare null to any
-  );
   const owner = (await answer(ownerRes, parseHelixUsers))?.[0]; // an unreadable answer counts as a failed lookup
+  // A plain sign-in only needs its sign-out generation next, so that read runs beside the owner write.
+  const plain = !pending.signup && !pending.connectMods && !pending.connect && !pending.bot;
+  let gen: Promise<number> | undefined;
   if (owner) {
     if (env.OWNER_TWITCH_ID && env.OWNER_TWITCH_ID !== owner.id)
       return refuse("owner_config", "Owner configuration mismatch", 403);
-    await record(env, "owner:" + site.owner.login, { id: owner.id }, Date.now() + 90 * 86400000);
+    const kept = record(env, "owner:" + site.owner.login, { id: owner.id }, Date.now() + 90 * 86400000);
+    if (plain) gen = signOutGen(env, user.id);
+    await Promise.all([kept, gen]);
   } else if (pending.connect) return fail("Cannot resolve channel owner", 502);
   const lacking = (need: string[]) => need.filter((x) => !validation.scopes?.includes(x));
   const notGranted = (missing: string[], restart: string) =>
@@ -658,14 +665,25 @@ export async function handleAuth(
   if (pending.bot) to.searchParams.set("bot", "connected");
   if (pending.connectMods) to.hash = "chat";
   const response = new Response(null, { status: 303, headers: { Location: to.pathname + to.search + to.hash } });
-  response.headers.append("Set-Cookie", await startSession(env, user));
+  response.headers.append("Set-Cookie", await startSession(env, user, undefined, gen));
   response.headers.append("Set-Cookie", cookie("mini_oauth", "", 0));
   return response;
 }
-/** Signs the account in: stores a new session and returns its Set-Cookie. `signedInAt`: when Twitch answered. */
-export async function startSession(env: Env, user: TwitchUser, signedInAt = Date.now()): Promise<string> {
+/** The account's sign-out generation: "sign out everywhere" raises it, and sessions from before it stop working. */
+const signOutGen = async (env: Env, userId: string): Promise<number> =>
+  (await record<SessionGen | null>(env, "sessgen:" + userId))?.gen || 0;
+/**
+ * Signs the account in: stores a new session and returns its Set-Cookie. `signedInAt`: when Twitch answered.
+ * `genRead`: the account's sign-out generation, when the caller already asked for it.
+ */
+export async function startSession(
+  env: Env,
+  user: TwitchUser,
+  signedInAt = Date.now(),
+  genRead?: Promise<number>,
+): Promise<string> {
   const key = randomToken(),
-    gen = (await record<SessionGen | null>(env, "sessgen:" + user.id))?.gen || 0,
+    gen = await (genRead ?? signOutGen(env, user.id)),
     now = Date.now();
   const made: Session = { user, createdAt: now, signedInAt, gen };
   await record(env, "session:" + (await digest(key)), made, now + SESSION_S * 1000);
@@ -701,8 +719,12 @@ export type Broadcaster = {
   helix: (path: string, init?: RequestInit) => Promise<Response>;
 };
 // The broadcaster token a sign-in stored for this channel, or null. Renewals and validations are saved back.
-export async function openBroadcaster(env: Env, channel: string): Promise<Broadcaster | null> {
-  const encrypted = await record<StoredSeal | null>(env, "broadcaster:" + channel);
+export async function openBroadcaster(
+  env: Env,
+  channel: string,
+  read: Reads = storeReads(env),
+): Promise<Broadcaster | null> {
+  const encrypted = await read<StoredSeal | null>("broadcaster:" + channel);
   if (!encrypted) return null;
   let token = await unseal<BroadcasterToken>(env, encrypted);
   const keep = async () => keepBroadcaster(env, channel, await seal(env, token));
@@ -762,39 +784,4 @@ export async function openBroadcaster(env: Env, channel: string): Promise<Broadc
       return r;
     },
   };
-}
-const verdict = (moderator: boolean, reason = moderator ? "" : "Current Twitch moderator role required"): Access => ({
-  owner: false,
-  moderator,
-  canManage: moderator,
-  reason,
-});
-export async function access(
-  env: Env,
-  user: TwitchUser | null | undefined,
-  channel: string,
-  read: Reads = storeReads(env),
-): Promise<Access> {
-  const owner = await isOwner(env, user, read);
-  if (owner) return { owner: true, moderator: false, canManage: true };
-  if (!user) return { owner: false, moderator: false, canManage: false, reason: "Sign in with Twitch" };
-  // The broadcaster manages their own channel; the login comes from Twitch at sign-in, never from a form field.
-  if (await isBroadcaster(env, user, channel, read))
-    return { owner: false, broadcaster: true, moderator: false, canManage: true };
-  // The Helix verdict is cached for a minute so a raid of signed-in viewers can't exhaust the broadcaster's rate limit.
-  const cacheKey = "mod:" + channel + ":" + user.id,
-    cached = await read<boolean | null>(cacheKey);
-  if (cached !== null) return verdict(cached === true);
-  const broadcaster = await openBroadcaster(env, channel);
-  if (!broadcaster) return verdict(false, "Broadcaster must connect moderator authorization");
-  const { scopes, checked } = await broadcaster.validate();
-  if (checked && !scopes.includes("moderation:read")) throw new Error("Broadcaster authorization is invalid");
-  const r = await broadcaster.helix(
-    "/moderation/moderators?broadcaster_id=" + broadcaster.userId + "&user_id=" + encodeURIComponent(user.id),
-  );
-  const mods = await answer(r, parseModerators);
-  if (!mods) throw new Error("Current moderator role cannot be verified");
-  const moderator = mods.includes(user.id);
-  await record(env, cacheKey, moderator, Date.now() + 60000);
-  return verdict(moderator);
 }

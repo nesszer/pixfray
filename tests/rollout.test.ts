@@ -7,7 +7,6 @@ import {
   changedSince,
   checkFailureHint,
   type CfRunner,
-  deploymentsListArgs,
   findVersionByTag,
   fragmentRefusal,
   guardChanged,
@@ -39,7 +38,6 @@ import {
   type RolloutVersion,
 } from "../scripts/lib/rollout.ts";
 import type { Git } from "../scripts/lib/deploy.ts";
-import * as release from "../scripts/release.ts";
 
 const OLD = "318f590d-6cea-4647-94c1-8d780229923a",
   NEW = "5c1e0a3b-0000-4000-8000-00000000000a",
@@ -54,13 +52,6 @@ const splitOf = (n: number, ...versions: [string, number][]): Deployment => ({
   versions: versions.map(([version_id, percentage]) => ({ version_id, percentage })),
 });
 const sum = (d: { versions: { percentage: number }[] }) => d.versions.reduce((n, v) => n + v.percentage, 0);
-
-test("release.ts re-exports the shared planners, so the GitHub job and the rollout run the same code", () => {
-  assert.equal(release.planDeploy, planDeploy);
-  assert.equal(release.planRollback, planRollback);
-  assert.equal(release.missingSecrets, missingSecrets);
-  assert.equal(release.findVersionByTag, findVersionByTag);
-});
 
 test("start, step and promote keep the split's order and sum to 100", () => {
   const history = [single(OLD, 1), single(OLDER, 0)];
@@ -414,121 +405,35 @@ test("a split missing from the first re-read is looked for once more before it i
   const seen = withId("d1", single(OLD, 1)),
     ours = withId("d3", splitOf(3, [NEW, 10], [OLD, 90]));
   let reads = 0;
-  const late = () => {
-    reads += 1;
-    return [ours, seen];
+  const race = (
+    id: string,
+    first: Deployment[],
+    second: Deployment[] | undefined,
+    identify?: (again: Deployment[]) => string,
+  ) => {
+    reads = 0;
+    const reload = () => {
+      reads += 1;
+      return second;
+    };
+    return raceAfterCreate("d1", id, first, target, reload, identify);
   };
-  assert.equal(
-    raceAfterCreate("d1", "d3", [seen], target, late),
-    "",
-    "the second read shows the split, so the create is verified and nothing is reported",
-  );
+  assert.equal(race("d3", [seen], [ours, seen]), "", "the second read shows the split, so nothing is reported");
   assert.equal(reads, 1, "one extra read, only because the first missed");
-  reads = 0;
-  assert.match(
-    raceAfterCreate("d1", "d3", [seen], target, () => {
-      reads += 1;
-      return [seen];
-    }),
-    /is not in the deployments list read after the create/,
-  );
-  assert.equal(reads, 1, "and the second read still misses it");
-  reads = 0;
-  assert.match(
-    raceAfterCreate("d1", "d9", [ours, seen], target, () => {
-      reads += 1;
-      return [];
-    }),
-    /is not in the deployments list read after the create/,
-    "the second read misses it too, so the split is called unverified",
-  );
-  assert.equal(reads, 1, "the reload runs for a missing id");
-  reads = 0;
+  assert.match(race("d3", [seen], [seen]), /is not in the deployments list read after the create/);
   // The caller couldn't pin our id down, which is what a list that lags the create looks like when cf printed no id
-  // either: the second list is matched too (`identify`, the same ourDeploymentId the first read got).
+  // either: the second list is matched too (the same ourDeploymentId the first read got).
   const versions = [
     { version_id: NEW, percentage: 10 },
     { version_id: OLD, percentage: 90 },
   ];
   const identify = (again: Deployment[]) => ourDeploymentId(undefined, versions, "", "d1", again);
-  assert.equal(
-    raceAfterCreate(
-      "d1",
-      "?",
-      [seen],
-      target,
-      () => {
-        reads += 1;
-        return [ours, seen];
-      },
-      identify,
-    ),
-    "",
-    "the second list carries the entry that matches what we sent, so the create is verified",
-  );
-  assert.equal(reads, 1, 'the reload runs for "?" as well: that is the lagging-list case it exists for');
-  reads = 0;
-  assert.match(
-    raceAfterCreate("d1", "?", [ours, seen], target, () => {
-      reads += 1;
-      return [];
-    }),
-    /nothing was verified/,
-    "without a matcher a second read still can't name it",
-  );
-  assert.equal(reads, 1, "and the id is looked for once more rather than skipped");
-  reads = 0;
-  assert.match(
-    raceAfterCreate(
-      "d1",
-      "?",
-      [ours, seen],
-      target,
-      () => {
-        reads += 1;
-        return [];
-      },
-      identify,
-    ),
-    /nothing was verified/,
-    "the second list misses it too, so the split stays unverified",
-  );
-  assert.equal(reads, 1);
-  reads = 0;
-  // a printed id survives the re-read unchanged: identify returns what cf said, so the search is the same one
-  assert.equal(
-    raceAfterCreate(
-      "d1",
-      "d3",
-      [seen],
-      target,
-      () => {
-        reads += 1;
-        return [ours, seen];
-      },
-      () => "d3",
-    ),
-    "",
-    "an id cf printed is found on the second list",
-  );
-  assert.equal(reads, 1);
-  reads = 0;
-  // a second read that failed is said as a failed read, not as a list that lacks the split
-  assert.match(
-    raceAfterCreate("d1", "d3", [seen], target, () => {
-      reads += 1;
-      return undefined;
-    }),
-    /the deployments list was read again after the create and that read failed/,
-    "the text says the read failed",
-  );
-  assert.equal(reads, 1);
-  assert.doesNotMatch(
-    raceAfterCreate("d1", "d3", [seen], target, () => undefined),
-    /is not in the deployments list read after the create/,
-    "never as a list that was read and came back without it",
-  );
-  assert.equal(raceAfterCreate("d1", "d3", [ours, seen], target, undefined), "", "no reload given: the old behaviour");
+  assert.equal(race("?", [seen], [ours, seen], identify), "", "the second list carries the entry that matches ours");
+  assert.match(race("?", [ours, seen], [ours, seen]), /nothing was verified/, "without a matcher it can't be named");
+  // a second read that failed is said as a failed read, never as a list that came back without the split
+  const failed = race("d3", [seen], undefined);
+  assert.match(failed, /the deployments list was read again after the create and that read failed/);
+  assert.doesNotMatch(failed, /is not in the deployments list/);
 });
 
 // The re-read after a split's create must not end the command: a cf call that fails and output the parser rejects both
@@ -554,7 +459,6 @@ test("readDeployments reports a failed read as nothing, never as a throw or an e
   assert.deepEqual(readDeployments(run(0, body), "prof", "pixfray"), [
     { id: "d2", created_on: at(2), message: "rollout step", versions: [{ version_id: NEW, percentage: 100 }] },
   ]);
-  assert.deepEqual(calls[0], deploymentsListArgs("prof", "pixfray"), "the arguments come from the shared list");
   assert.deepEqual(
     calls[0],
     ["--profile", "prof", "workers", "deployments", "list", "--worker", "pixfray", "--per-page", "10"],

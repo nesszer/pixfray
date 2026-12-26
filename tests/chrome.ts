@@ -22,6 +22,8 @@ const CHROME =
 // The GPU backend: Direct3D 11 on Windows, Metal on macOS (both give hardware WebGL2, even headless); a Linux box has no
 // GPU, so SwiftShader draws WebGL2 on the CPU there.
 const ANGLE = process.platform === "darwin" ? "metal" : process.platform === "linux" ? "swiftshader" : "d3d11";
+// WebGL is drawn on the CPU: tests/light-chrome.ts draws less there.
+export const SOFTWARE_GL = ANGLE === "swiftshader";
 const [left = -3400, top = -1000] = (process.env.BROWSER_POS || "").split(",").filter(Boolean).map(Number);
 
 const PROFILE = "pixfray-test-chrome-";

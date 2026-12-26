@@ -76,7 +76,7 @@ test("the stored picture lives at most 60 seconds at the edge", async (t) => {
   assert.ok(maxAge <= 60, "max-age " + maxAge);
 });
 
-test("listings, HEAD requests and owner or dev views of a picture are not stored at the edge", async (t) => {
+test("listings, HEAD requests and the owner's view of a picture on a channel they turned off are not stored at the edge", async (t) => {
   const stored = fakeCaches(t);
   const f = environment();
   await worker.fetch(req("/api/assets/nesszerra"), f.env);
@@ -85,8 +85,13 @@ test("listings, HEAD requests and owner or dev views of a picture are not stored
   assert.equal(stored.has(ORIGIN + "/api/assets/nesszerra/c-2"), false, "a HEAD request");
   f.env.OWNER_TWITCH_ID = OWNER.id; // makes this account the site owner; without it the view is a plain viewer's
   const owner = await signIn(f.env, OWNER);
-  await worker.fetch(req("/api/assets/nesszerra/c-3", "GET", undefined, owner), f.env);
-  assert.equal(stored.has(ORIGIN + "/api/assets/nesszerra/c-3"), false, "the owner's view");
+  forgetChannel();
+  t.after(() => forgetChannel());
+  const off = { id: "77", login: "somestreamer", enabledAt: 1, pausedAt: Date.now(), pausedBy: "owner" };
+  await record(f.env, "channel:somestreamer", off, Date.now() + DAY);
+  const r = await worker.fetch(req("/api/assets/somestreamer/c-3", "GET", undefined, owner), f.env);
+  assert.equal(r.status, 200, "the owner passes their own switch");
+  assert.equal(stored.has(ORIGIN + "/api/assets/somestreamer/c-3"), false, "the owner's view");
 });
 
 test("an owner's off refuses the picture with 403 even when a copy was cached", async (t) => {

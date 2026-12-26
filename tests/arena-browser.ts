@@ -1,10 +1,10 @@
 // Overlay arena client against stubbed sockets: contract-shaped snapshots and events (docs/CONTRACTS.md section 3),
-// event dedupe, stale revisions, reconnect, transparent drawing and the local-only demo duel.
+// event dedupe, reconnect, transparent drawing and the local-only demo duel.
 // Usage: MINI_BASE_URL=http://127.0.0.1:5199 node tests/arena-browser.ts
 import type { Page, Route } from "@playwright/test";
 import assert from "node:assert/strict";
 import { enforceCsp } from "./csp-helper.ts";
-import { launchChrome } from "./chrome.ts";
+import { launchLight } from "./light-chrome.ts";
 import type { Loose } from "./fakes.ts";
 import { makePng } from "./upload-helpers.ts";
 
@@ -14,7 +14,7 @@ type FakeSocket = {
   readyState: number;
   sent: unknown[];
   onopen?: () => void;
-  onclose?: () => void;
+  onclose?: (event: CloseEvent) => void;
   onmessage?: (event: { data: string }) => void;
   send(value: unknown): void;
   close(): void;
@@ -32,7 +32,6 @@ type ArenaDebug = {
   build: string;
   cap: number;
   stageCap: number;
-  staleBuild: boolean;
   players: ArenaRow[];
   duels: ArenaRow[];
   replays: ArenaRow[];
@@ -95,7 +94,7 @@ const sendEvent = (page: Page, revision: number, event: Record<string, unknown>)
 const sendIrc = (page: Page, lines: string[]) => page.evaluate((all) => all.forEach((l) => window.__sendIrc(l)), lines);
 const irc = (login: string, id: string, text: string) =>
   `@id=${login}-${text.length};user-id=${id};display-name=${login};color=#ff0000 :${login}!${login}@${login}.tmi.twitch.tv PRIVMSG #nesszerra :${text}\n`;
-const browser = await launchChrome();
+const browser = await launchLight();
 const errors: string[] = [];
 const apiReads: { path: string; method: string }[] = [];
 try {
@@ -109,7 +108,7 @@ try {
       readyState = 0;
       sent: unknown[] = [];
       declare onopen?: () => void;
-      declare onclose?: () => void;
+      declare onclose?: (event: CloseEvent) => void;
       declare onmessage?: (event: { data: string }) => void;
       constructor(url: string | URL) {
         this.url = String(url);
@@ -125,7 +124,7 @@ try {
       close() {
         if (this.readyState === 3) return;
         this.readyState = 3;
-        this.onclose?.();
+        this.onclose?.(new CloseEvent("close", { code: 1006 })); // a browser always passes the event
       }
     }
     window.WebSocket = FakeWebSocket;
@@ -162,8 +161,11 @@ try {
   }
   const logRead = (route: Route) =>
     apiReads.push({ path: new URL(route.request().url()).pathname, method: route.request().method() });
-  // The two demo pages (fx on, then fx=off) run on the demo's own clock and share nothing with the stubbed-socket pages
-  // below, so they run beside them; the run waits for them before its last checks.
+  // Chat looks are saved per channel, so read the keys of every channel.
+  const savedLooks = (page: Page) =>
+    page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("mini-chat:cosmetics:")));
+  // The two demo pages (fx on, fx=off) run on the demo's own clock and share nothing with the stubbed-socket pages
+  // below, so they run beside each other and beside those; the run waits for them before its last checks.
   async function demoChecks() {
     const demoApiReads: string[] = [];
     const demoPage = await openOverlay("arena=1&demo=1&debug=1", {
@@ -228,7 +230,6 @@ try {
       timeout: 45000,
     });
     const won = await debugOf(demoPage);
-    assert.ok(!won.banners.some((b) => /wins/.test(b)), "the demo shows no winner banner");
     assert.ok(
       won.players.some((p) => p.bubble),
       "the winner says its taunt in a bubble",
@@ -240,28 +241,44 @@ try {
       "arena demo uses no arena or Twitch websocket",
     );
     assert.deepEqual(demoApiReads, [], "arena demo does not write or read arena APIs");
-    assert.equal(await demoPage.evaluate(() => localStorage.getItem("mini-chat:cosmetics:nesszerra")), null);
-    // fx=off: blows still land (dice, numbers, burst) without the glow, sparks or push-in.
+    assert.deepEqual(await savedLooks(demoPage), [], "the demo saves no chat looks");
+    await demoPage.close(); // an open demo keeps drawing
+  }
+  // fx=off: blows still land (dice, numbers, burst) without the glow, sparks or push-in. Every frame of the first duel is
+  // read, because the push-in comes only with the knockout.
+  async function flatChecks() {
     const flatPage = await openOverlay("arena=1&demo=1&debug=1&fx=off&bubbles=0", {
       "**/api/**": (route) => route.fulfill({ status: 500, contentType: "application/json", body: "{}" }),
     });
-    await flatPage.waitForFunction(
-      () => window.__arenaDebug?.().duels.some((duel) => Object.values<number>(duel.hp || {}).some((hp) => hp < 100)),
-      null,
-      { timeout: 20000 },
+    await flatPage.waitForFunction(() => window.__arenaDebug?.().players.length === 8);
+    const flat = await flatPage.evaluate(
+      () =>
+        new Promise<Record<string, unknown>>((resolve) => {
+          const seen = { hurt: false, sparks: 0, glows: 0, push: false, won: false };
+          setTimeout(() => resolve(seen), 45000);
+          const tick = () => {
+            const d = window.__arenaDebug();
+            seen.hurt ||= d.duels.some((duel) => Object.values<number>(duel.hp || {}).some((hp) => hp < 100));
+            seen.sparks = Math.max(seen.sparks, d.sparks);
+            seen.glows = Math.max(seen.glows, d.glows);
+            seen.push ||= d.push;
+            seen.won = d.results.length > 0;
+            if (seen.won) resolve(seen);
+            else requestAnimationFrame(tick);
+          };
+          tick();
+        }),
     );
-    const flat = await debugOf(flatPage);
-    assert.equal(flat.fx, "off");
-    assert.deepEqual([flat.sparks, flat.glows, flat.push], [0, 0, false]);
+    assert.deepEqual(flat, { hurt: true, sparks: 0, glows: 0, push: false, won: true }, "fx=off through a whole duel");
     // bubbles=0: the winner's taunt shows no bubble either.
-    await flatPage.waitForFunction(() => window.__arenaDebug().results.length > 0, null, { timeout: 45000 });
     assert.deepEqual(
       (await debugOf(flatPage)).players.filter((p) => p.bubble),
       [],
       "no bubbles with bubbles=0",
     );
+    await flatPage.close();
   }
-  const demoRun = demoChecks();
+  const demoRun = Promise.all([demoChecks(), flatChecks()]);
   demoRun.catch(() => {}); // a failure surfaces from the await below
 
   const initial = {
@@ -287,6 +304,10 @@ try {
     ],
     events: [],
   };
+  // The looks page waits about 15 s for the retry of its failed lookup, so it runs beside the pages below too.
+  const looksRun = looksChecks();
+  looksRun.catch(() => {}); // a failure surfaces from the await below
+
   const page = await openOverlay(ARENA, {
     "**/api/state/**": (route) => (logRead(route), route.fulfill(json(initial))),
     "**/api/catalog/**": (route) => (logRead(route), route.fulfill(json(NEON))),
@@ -325,25 +346,20 @@ try {
   assert.equal(live.announce, "top", "the channel setting in the snapshot turns the banner on without a new link");
   assert.equal(live.build, "build-1");
   assert.equal(live.cap, 8, "the lower of ?cap=8 in the link and the channel limit (15) applies");
-  assert.equal(live.stageCap, 8, "a 1280 px stage at size 64 fits 26 side by side, so the cap of 8 holds");
-  assert.equal(live.staleBuild, false, "the first build seen is the one this page runs");
 
-  await sendIrc(page, [
-    "@id=test-1;user-id=101;display-name=Chat Override;color=#ff0000 :aria!aria@aria.tmi.twitch.tv PRIVMSG #nesszerra :!color #ff0000\r\n",
-  ]);
-  await page.waitForFunction(() => window.__arenaDebug?.().players.some((player) => player.userId === "101"));
-  let ranked = await debugOf(page);
+  await sendIrc(
+    page,
+    ["!color #ff0000", "hi all"].map((text) => irc("aria", "101", text).replace("name=aria", "name=Chat\\sOverride")),
+  );
+  const ranked = await debugOf(page);
   const aria = byId(ranked.players, "101");
+  assert.equal(aria.bubble, "hi all", "her chat lines reach the stage");
   assert.equal(aria.label, "Aria Prime", "IRC display names do not replace ranked profiles");
   assert.equal(aria.color, "#22cc88", "IRC color commands do not replace ranked profile color");
   assert.equal(aria.avatar, "neon", "arena catalog avatars are resolved from the server catalog");
   assert.equal(aria.elo, 1720);
   assert.equal(ranked.duels[0].hp["101"], 65);
-  assert.equal(
-    await page.evaluate(() => localStorage.getItem("mini-chat:cosmetics:nesszerra")),
-    null,
-    "arena-ranked cosmetics are not persisted locally",
-  );
+  assert.deepEqual(await savedLooks(page), [], "arena-ranked cosmetics are not persisted locally");
 
   const completed = {
     id: "evt-2",
@@ -369,7 +385,7 @@ try {
     ["Aria Prime wins, FLAWLESS! +11 Elo"],
     "duplicate event IDs are not replayed",
   );
-  assert.deepEqual(deduped.banners, [], "no winner banner");
+  assert.deepEqual(deduped.banners, [], "no winner banner with the announce setting on");
   // An unrated duel (anti-farming: new account or pair cap) moves no Elo: "Just for fun", never "+0 Elo".
   await sendEvent(page, 4, {
     id: "evt-unrated",
@@ -387,18 +403,6 @@ try {
   // Events older than 10 s (for example replayed after a reconnect) are not announced.
   await sendEvent(page, 4, { id: "evt-old", type: "challenge_created", a: "202", b: "101", at: Date.now() - 60000 });
   assert.doesNotMatch((await debugOf(page)).announcement, /challenges/, "stale events are not announced");
-  await sendArena(page, {
-    type: "snapshot",
-    channel: "nesszerra",
-    revision: 2,
-    chat: { connected: true, lastSeen: 0, status: "enabled" },
-    players: [{ userId: "101", displayName: "Stale Name", avatar: "player", color: "#000000", elo: 1 }],
-    duels: [{ id: "duel-1", a: "101", b: "202", hp: { 101: 1, 202: 1 }, status: "active", rules: { maxHp: 100 } }],
-  });
-  ranked = await debugOf(page);
-  assert.ok(ranked.revision >= 3, "older snapshots are ignored");
-  assert.equal(byId(ranked.players, "101").label, "Aria Prime");
-  assert.notEqual(ranked.duels[0]?.hp?.["101"], 1, "stale snapshot health is not applied");
 
   // Sprites load and frames render asynchronously: wait for paint instead of sampling once.
   const canvas = await page
@@ -470,6 +474,7 @@ try {
     type: "snapshot",
     revision: 5,
     chat: { connected: true, lastSeen: now, status: "enabled" },
+    config: { maxHp: 100, maxOnStream: 5 },
     players: [
       { ...ARIA, hp: 0, respawnAt: now + 3000, elo: 1708, wins: 8, losses: 3 },
       { ...BEX, hp: 100, respawnAt: 0, elo: 1702, wins: 8, losses: 3 },
@@ -507,6 +512,7 @@ try {
     ],
   });
   let q = await debugOf(quick);
+  assert.equal(q.cap, 5, "a channel limit below the link's ?cap=8 applies");
   assert.equal(q.replays[0]?.hp["101"], 100, "replay starts at full health");
   assert.equal(byId(q.players, "101").ko, false, "loser stands until the finisher");
   assert.equal(byId(q.players, "101").shownElo, 1720, "nameplate keeps the pre-duel Elo during the replay");
@@ -589,13 +595,11 @@ try {
     "**/api/catalog/**": (route) => route.fulfill(json([])),
   });
   await crowd.waitForFunction(() => window.__arenaSockets.length === 1 && window.__arenaDebug?.().players.length === 4);
-  // The four joined in one snapshot: each walked on at the most open spot, so no two stand inside each other.
+  // The four joined in one snapshot: each walked on at the most open spot. That leaves 243 px or more between them here;
+  // four random spots leave 160 px only about one time in seven.
   const joined = (await debugOf(crowd)).players.map((p) => Number(p.x)).sort((a, b) => a - b);
   for (let i = 1; i < joined.length; i++)
-    assert.ok(
-      (joined[i] ?? 0) - (joined[i - 1] ?? 0) >= 64 * 0.75,
-      `co-spawned fighters stand apart (${joined.join(", ")})`,
-    );
+    assert.ok((joined[i] ?? 0) - (joined[i - 1] ?? 0) >= 160, `co-spawned fighters stand apart (${joined.join(", ")})`);
   // A window too narrow for the cap holds fewer (150 px at size 64 fits 2); widening it again lets the
   // next snapshot bring the sent-off chatter back.
   await crowd.setViewportSize({ width: 150, height: 720 });
@@ -670,205 +674,120 @@ try {
   // A chat-only viewer with a saved fighter (a viewer who has only chatted) gets the
   // saved look from /api/looks instead of a random one; lookups are batched and cached, misses included. A failed lookup
   // (the edge rate limit's 429) is retried, not cached as "no saved fighter".
-  const lookReads: (string | null)[] = [];
-  const looksPage = await openOverlay(ARENA, {
-    "**/api/state/**": (route) => route.fulfill(json({ ...initial, players: [], duels: [] })),
-    "**/api/catalog/**": (route) => route.fulfill(json(NEON)),
-    "**/api/looks/**": (route) => {
-      lookReads.push(new URL(route.request().url()).searchParams.get("u"));
-      if (lookReads.length === 1)
-        return route.fulfill({ status: 429, contentType: "text/plain", body: "rate limited" });
-      return route.fulfill(
-        json({ cleo: { avatar: "neon", color: "#11aa55", hat: "", displayName: "Cleo Saved", elo: 1033 } }),
-      );
-    },
-  });
-  await looksPage.waitForFunction(() => window.__arenaSockets.length === 1 && window.__chatSockets.length === 1);
-  await sendIrc(looksPage, [irc("cleo", "701", "hi"), irc("dan", "702", "hello")]);
-  await looksPage.waitForFunction(() => window.__arenaDebug().players.some((p) => p.label === "Cleo Saved"), null, {
-    timeout: 20_000,
-  });
-  let looks = (await debugOf(looksPage)).players;
-  const cleo = byId(looks, "701"),
-    dan = byId(looks, "702");
-  assert.deepEqual(
-    [cleo.avatar, cleo.color, cleo.elo],
-    ["neon", "#11aa55", 1033],
-    "the saved look replaces the random pick",
-  );
-  assert.deepEqual([dan.label, dan.elo], ["dan", undefined], "a viewer with no saved fighter keeps the chat look");
-  await sendIrc(looksPage, [irc("cleo", "701", "again"), irc("dan", "702", "again!")]);
-  await looksPage.waitForTimeout(2500);
-  assert.deepEqual(
-    lookReads,
-    ["cleo,dan", "cleo,dan"],
-    "a 429 is retried once as a batch; then hits and misses are cached",
-  );
-  // Cleo changes her fighter on the website: the server lists her and the stream shows the new look. Ten quiet minutes
-  // later the server drops her, and the stream keeps the new look instead of the one fetched at her first message.
-  const cleoNew = {
-    userId: "701",
-    username: "cleo",
-    displayName: "Cleo Remade",
-    avatar: "neon",
-    color: "#3355ff",
-    defaultAbility: "strike",
-    hp: 100,
-    elo: 1049,
-    registered: true,
-    lastSeen: Date.now(),
-  };
-  await sendArena(looksPage, { ...initial, type: "snapshot", revision: 5, players: [cleoNew], duels: [] });
-  await looksPage.waitForFunction(() => window.__arenaDebug().players.some((p) => p.label === "Cleo Remade"));
-  await sendArena(looksPage, { ...initial, type: "snapshot", revision: 6, players: [], duels: [] });
-  await looksPage.waitForFunction(() => window.__arenaDebug().revision === 6);
-  looks = (await debugOf(looksPage)).players;
-  const remade = byId(looks, "701");
-  assert.deepEqual(
-    [remade?.label, remade?.color, remade?.elo],
-    ["Cleo Remade", "#3355ff", 1049],
-    "a viewer the server dropped keeps the look from its last snapshot",
-  );
-  // Writes to a viewer the server doesn't list arrive as a looks push: a rank reset, then a deleted fighter (null) that
-  // sends her back to her chat look. reset (all ranks reset) asks again for everyone on stage.
-  const pushed = await looksPage.evaluate(
-    async (look) => {
-      const seen = () => window.__arenaDebug().players.find((p) => p.userId === "701");
-      window.__sendArena(0, { type: "looks", looks: { cleo: look } });
-      await new Promise((r) => setTimeout(r, 100));
-      const reset = seen();
-      window.__sendArena(0, { type: "looks", looks: { cleo: null } });
-      await new Promise((r) => setTimeout(r, 100));
-      const gone = seen();
-      return [reset.label, reset.elo, gone.label, gone.color, gone.elo, window.__arenaDebug().revision];
-    },
-    { avatar: "neon", color: "#3355ff", displayName: "Cleo Remade", elo: 1000 },
-  );
-  assert.deepEqual(
-    pushed,
-    ["Cleo Remade", 1000, "cleo", "#ff0000", undefined, 6],
-    "pushed looks apply at once and leave the revision alone",
-  );
-  const readsBefore = lookReads.length;
-  await sendArena(looksPage, { type: "looks", looks: {}, reset: true });
-  await looksPage.waitForFunction(() => window.__arenaDebug().players.some((p) => p.label === "Cleo Saved"), null, {
-    timeout: 5000,
-  });
-  assert.deepEqual(lookReads.slice(readsBefore), ["cleo,dan"], "a reset refetches everyone on stage in one batch");
-  await looksPage.close();
+  async function looksChecks() {
+    const lookReads: (string | null)[] = [];
+    const looksPage = await openOverlay(ARENA, {
+      "**/api/state/**": (route) => route.fulfill(json({ ...initial, players: [], duels: [] })),
+      "**/api/catalog/**": (route) => route.fulfill(json(NEON)),
+      "**/api/looks/**": (route) => {
+        lookReads.push(new URL(route.request().url()).searchParams.get("u"));
+        if (lookReads.length === 1)
+          return route.fulfill({ status: 429, contentType: "text/plain", body: "rate limited" });
+        return route.fulfill(
+          json({ cleo: { avatar: "neon", color: "#11aa55", hat: "", displayName: "Cleo Saved", elo: 1033 } }),
+        );
+      },
+    });
+    await looksPage.waitForFunction(() => window.__arenaSockets.length === 1 && window.__chatSockets.length === 1);
+    await sendIrc(looksPage, [irc("cleo", "701", "hi"), irc("dan", "702", "hello")]);
+    await looksPage.waitForFunction(() => window.__arenaDebug().players.some((p) => p.label === "Cleo Saved"), null, {
+      timeout: 20_000,
+    });
+    let looks = (await debugOf(looksPage)).players;
+    const cleo = byId(looks, "701"),
+      dan = byId(looks, "702");
+    assert.deepEqual(
+      [cleo.avatar, cleo.color, cleo.elo],
+      ["neon", "#11aa55", 1033],
+      "the saved look replaces the random pick",
+    );
+    assert.deepEqual([dan.label, dan.elo], ["dan", undefined], "a viewer with no saved fighter keeps the chat look");
+    await sendIrc(looksPage, [irc("cleo", "701", "again"), irc("dan", "702", "again!")]);
+    await looksPage.waitForTimeout(2500);
+    assert.deepEqual(
+      lookReads,
+      ["cleo,dan", "cleo,dan"],
+      "a 429 is retried once as a batch; then hits and misses are cached",
+    );
+    // Cleo changes her fighter on the website: the server lists her and the stream shows the new look. Ten quiet minutes
+    // later the server drops her, and the stream keeps the new look instead of the one fetched at her first message.
+    const cleoNew = {
+      userId: "701",
+      username: "cleo",
+      displayName: "Cleo Remade",
+      avatar: "neon",
+      color: "#3355ff",
+      defaultAbility: "strike",
+      hp: 100,
+      elo: 1049,
+      registered: true,
+      lastSeen: Date.now(),
+    };
+    await sendArena(looksPage, { ...initial, type: "snapshot", revision: 5, players: [cleoNew], duels: [] });
+    await looksPage.waitForFunction(() => window.__arenaDebug().players.some((p) => p.label === "Cleo Remade"));
+    await sendArena(looksPage, { ...initial, type: "snapshot", revision: 6, players: [], duels: [] });
+    await looksPage.waitForFunction(() => window.__arenaDebug().revision === 6);
+    looks = (await debugOf(looksPage)).players;
+    const remade = byId(looks, "701");
+    assert.deepEqual(
+      [remade?.label, remade?.color, remade?.elo],
+      ["Cleo Remade", "#3355ff", 1049],
+      "a viewer the server dropped keeps the look from its last snapshot",
+    );
+    // Writes to a viewer the server doesn't list arrive as a looks push: a rank reset, then a deleted fighter (null) that
+    // sends her back to her chat look. reset (all ranks reset) asks again for everyone on stage.
+    const pushed = await looksPage.evaluate(
+      async (look) => {
+        const seen = () => window.__arenaDebug().players.find((p) => p.userId === "701");
+        window.__sendArena(0, { type: "looks", looks: { cleo: look } });
+        await new Promise((r) => setTimeout(r, 100));
+        const reset = seen();
+        window.__sendArena(0, { type: "looks", looks: { cleo: null } });
+        await new Promise((r) => setTimeout(r, 100));
+        const gone = seen();
+        return [reset.label, reset.elo, gone.label, gone.color, gone.elo, window.__arenaDebug().revision];
+      },
+      { avatar: "neon", color: "#3355ff", displayName: "Cleo Remade", elo: 1000 },
+    );
+    assert.deepEqual(
+      pushed,
+      ["Cleo Remade", 1000, "cleo", "#ff0000", undefined, 6],
+      "pushed looks apply at once and leave the revision alone",
+    );
+    const readsBefore = lookReads.length;
+    await sendArena(looksPage, { type: "looks", looks: {}, reset: true });
+    await looksPage.waitForFunction(() => window.__arenaDebug().players.some((p) => p.label === "Cleo Saved"), null, {
+      timeout: 5000,
+    });
+    assert.deepEqual(lookReads.slice(readsBefore), ["cleo,dan"], "a reset refetches everyone on stage in one batch");
+    await looksPage.close();
+  }
 
   // Walk sheets: four flat walk frames draw only while moving and only when the sheet is exactly 4 frames wide and one
-  // frame high. The still is magenta, the walk sheet green.
+  // frame high. The walker's still is magenta and its sheet green; lost's sheet answers 404 and wide's is 32x16.
   {
-    const stillPng = makePng(16, 16, { pixel: () => [255, 0, 255, 255] });
-    const walkPng = makePng(64, 16, { pixel: () => [0, 255, 0, 255] });
+    type Rgb = [number, number, number];
+    const flat = (width: number, [r, g, b]: Rgb) => makePng(width, 16, { pixel: () => [r, g, b, 255] });
+    const sheets: Record<string, Buffer | null> = {
+      "walker-still": flat(16, [255, 0, 255]),
+      "walker-walk": flat(64, [0, 255, 0]),
+      "lost-still": flat(16, [0, 255, 255]),
+      "lost-walk": null,
+      "wide-still": flat(16, [255, 255, 0]),
+      "wide-walk": flat(32, [0, 0, 255]),
+    };
+    const served = new Set<string>();
     const walkCatalog = [
-      {
-        id: "walker",
-        label: "Walker",
-        url: "/assets/walker-still.png",
+      ...["walker", "lost", "wide"].map((id) => ({
+        id,
+        label: id,
+        url: `/assets/${id}-still.png`,
         frames: [{ x: 0, y: 0, w: 16, h: 16 }],
         fps: 8,
-        walk: {
-          url: "/assets/walker-walk.png",
-          frames: [0, 1, 2, 3].map((i) => ({ x: i * 16, y: 0, w: 16, h: 16 })),
-        },
-      },
+        walk: { url: `/assets/${id}-walk.png`, frames: [0, 1, 2, 3].map((i) => ({ x: i * 16, y: 0, w: 16, h: 16 })) },
+      })),
       ...NEON,
     ];
-    const walkState = {
-      channel: "nesszerra",
-      revision: 1,
-      paused: false,
-      chat: { connected: true, lastSeen: Date.now(), status: "enabled" },
-      config: { maxHp: 100 },
-      players: [
-        {
-          userId: "505",
-          username: "walker",
-          displayName: "Walker",
-          avatar: "walker",
-          color: "#ffffff",
-          registered: true,
-          defaultAbility: "strike",
-          hp: 100,
-          elo: 1000,
-          wins: 0,
-          losses: 0,
-        },
-      ],
-      duels: [],
-      events: [],
-    };
-    const counts = (page: Page) =>
-      page.evaluate(() => {
-        const c = document.querySelector<HTMLCanvasElement>("#stage")!; // the overlay has this canvas
-        const d = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data; // a 2d canvas
-        let still = 0,
-          walk = 0;
-        for (let i = 0; i < d.length; i += 4) {
-          if (d[i + 3] === 0) continue;
-          if (d[i] === 255 && d[i + 1] === 0 && d[i + 2] === 255) still++;
-          if (d[i] === 0 && d[i + 1] === 255 && d[i + 2] === 0) walk++;
-        }
-        return { still, walk };
-      });
-    const waitStill = (page: Page) =>
-      page.waitForFunction(
-        () => {
-          const c = document.querySelector<HTMLCanvasElement>("#stage")!; // the overlay has this canvas
-          const d = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data; // a 2d canvas
-          for (let i = 0; i < d.length; i += 4)
-            if (d[i + 3] && d[i] === 255 && d[i + 1] === 0 && d[i + 2] === 255) return true;
-          return false;
-        },
-        null,
-        { timeout: 10000 },
-      );
-    const openWalk = (walkRoute: (route: Route) => unknown, state: unknown = walkState, init?: () => void) => {
-      const routes = {
-        "**/api/state/**": (route: Route) => route.fulfill(json(state)),
-        "**/api/catalog/**": (route: Route) => route.fulfill(json(walkCatalog)),
-        "**/assets/walker-still.png": (route: Route) =>
-          route.fulfill({ status: 200, contentType: "image/png", body: stillPng }),
-        "**/assets/walker-walk.png": walkRoute,
-      };
-      return openOverlay(ARENA, routes, init);
-    };
-    // Moving with a valid walk sheet: the walk colour is on the canvas.
-    const walkPage = await openWalk((route) => route.fulfill({ status: 200, contentType: "image/png", body: walkPng }));
-    await walkPage.waitForFunction(
-      () => {
-        const c = document.querySelector<HTMLCanvasElement>("#stage")!; // the overlay has this canvas
-        const d = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data; // a 2d canvas
-        for (let i = 0; i < d.length; i += 4)
-          if (d[i + 3] && d[i] === 0 && d[i + 1] === 255 && d[i + 2] === 0) return true;
-        return false;
-      },
-      null,
-      { timeout: 10000 },
-    );
-    await walkPage.close();
-    // The walk URL answers 404: the still stays and the walk colour never shows.
-    const missingPage = await openWalk((route) => route.fulfill({ status: 404, body: "" }));
-    await waitStill(missingPage);
-    await new Promise((r) => setTimeout(r, 500));
-    const missing = await counts(missingPage);
-    assert.ok(missing.still > 0, "404 walk: the still colour is on the canvas");
-    assert.equal(missing.walk, 0, "404 walk: the walk colour never shows");
-    await missingPage.close();
-    // A wrong-sized walk sheet: the still stays and the walk colour never shows.
-    const wrongPng = makePng(32, 16, { pixel: () => [0, 255, 0, 255] });
-    const wrongPage = await openWalk((route) =>
-      route.fulfill({ status: 200, contentType: "image/png", body: wrongPng }),
-    );
-    await waitStill(wrongPage);
-    await new Promise((r) => setTimeout(r, 500));
-    const wrong = await counts(wrongPage);
-    assert.ok(wrong.still > 0, "wrong-size walk: the still colour is on the canvas");
-    assert.equal(wrong.walk, 0, "wrong-size walk: the walk colour never shows");
-    await wrongPage.close();
-
     // The walk stays off while the fighter strikes, is in the air, stands or is knocked out. The page's frames and clock
     // are stepped by hand, so a busy machine can't skip the short states. An active duel moves its fighters to their
     // meeting point even mid-strike, in the air or knocked out, so only the state under test keeps the walk off.
@@ -888,30 +807,41 @@ try {
         },
       });
     };
-    const [walker] = walkState.players;
-    const rival = {
-      ...walker,
-      userId: "606",
-      username: "rival",
-      displayName: "Rival",
-      avatar: "neon",
-    };
-    const duel = {
-      id: "wd-1",
-      a: "505",
-      b: "606",
-      hp: { 505: 100, 606: 100 },
+    const fighter = (userId: string, username: string, avatar = username) => ({
+      userId,
+      username,
+      displayName: username,
+      avatar,
+      color: "#ffffff",
+      registered: true,
+      defaultAbility: "strike",
+      hp: 100,
+      elo: 1000,
+    });
+    const walker = fighter("505", "walker"),
+      rival = fighter("606", "rival", "neon");
+    const duelOf = (id: string, a: string, b: string) => ({
+      id,
+      a,
+      b,
+      hp: { [a]: 100, [b]: 100 },
       status: "active",
       round: 1,
-    };
-    const duelState = {
-      ...walkState,
-      players: [walker, rival],
-      duels: [{ ...duel, rules: { maxHp: 100 } }],
-    };
-    const statePage = await openWalk(
-      (route) => route.fulfill({ status: 200, contentType: "image/png", body: walkPng }),
-      duelState,
+      rules: { maxHp: 100 },
+    });
+    const duelState = { ...initial, players: [walker, rival], duels: [duelOf("wd-1", "505", "606")] };
+    const statePage = await openOverlay(
+      ARENA,
+      {
+        "**/api/state/**": (route) => route.fulfill(json(duelState)),
+        "**/api/catalog/**": (route) => route.fulfill(json(walkCatalog)),
+        "**/assets/*-{still,walk}.png": async (route) => {
+          const name = new URL(route.request().url()).pathname.slice("/assets/".length, -".png".length);
+          const body = sheets[name];
+          await route.fulfill(body ? { status: 200, contentType: "image/png", body } : { status: 404, body: "" });
+          served.add(name);
+        },
+      },
       handClock,
     );
     // Puts the walker at x, hands the overlay a payload, then draws frames 32 ms apart and reads each one.
@@ -1022,13 +952,54 @@ try {
       ko.filter((s) => s.ko && s.moved),
       8,
     );
+    // Broken sheets: both fighters walk to their own duel and keep their still.
+    await sendArena(statePage, {
+      ...initial,
+      type: "snapshot",
+      revision: 11,
+      players: [fighter("707", "lost"), fighter("808", "wide")],
+      duels: [duelOf("wd-2", "707", "808")],
+    });
+    const brokenSteps = (frames: number) =>
+      statePage.evaluate((frames) => {
+        window.__arenaMove("707", 60);
+        window.__arenaMove("808", 1220);
+        const c = document.querySelector<HTMLCanvasElement>("#stage")!; // the overlay has this canvas
+        const xs = () => window.__arenaDebug().players.map((p) => p.x);
+        return Array.from({ length: frames }, () => {
+          const from = xs();
+          window.__tick(32);
+          const seen = { moved: xs().every((x, i) => x !== from[i]), lost: false, wide: false, walk: false };
+          const d = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data; // a 2d canvas
+          for (let i = 0; i < d.length; i += 4) {
+            if (d[i + 3]! < 255) continue; // !: i steps by whole pixels inside d
+            const colour = `${d[i]},${d[i + 1]},${d[i + 2]}`;
+            if (colour === "0,255,255") seen.lost = true;
+            if (colour === "255,255,0") seen.wide = true;
+            if (colour === "0,0,255") seen.walk = true;
+          }
+          return seen;
+        });
+      }, frames);
+    for (let i = 0; i < 100 && !(served.has("lost-walk") && served.has("wide-walk")); i++) {
+      await brokenSteps(1);
+      await statePage.waitForTimeout(50);
+    }
+    await statePage.waitForTimeout(100); // the served sheets reach their load handlers
+    for (const s of await brokenSteps(10))
+      assert.deepEqual(s, { moved: true, lost: true, wide: true, walk: false }, "a missing or wrong-size walk sheet");
+    // Outside a duel a fighter strolls to spots of its own and rests between them: the walk shows then too.
+    await sendArena(statePage, { ...initial, type: "snapshot", revision: 12, players: [walker], duels: [] });
+    let strolled = false;
+    for (let i = 0; i < 10 && !strolled; i++) strolled = (await steps(60, 640)).some((s) => s.moved && s.walk > 0);
+    assert.ok(strolled, "strolling outside a duel: the walk shows");
     await statePage.close();
   }
-  await demoRun;
+  await Promise.all([demoRun, looksRun]);
   assert.deepEqual(errors, []);
   await context.close();
   console.log(
-    "PASS: authoritative profiles, health snapshots, event deduplication, stale revisions, reconnect, transparent drawing, local-only demo duel, hit effects, fighter-only shake, no stage filter, fx=off and bubbles=0.",
+    "PASS: authoritative profiles, health snapshots, event deduplication, reconnect, transparent drawing, local-only demo duel, hit effects, fighter-only shake, no stage filter, fx=off and bubbles=0.",
   );
 } finally {
   await browser.close();

@@ -95,11 +95,11 @@ export async function loadSprites() {
   const thumb = (x: Sprite) =>
     h("img", {
       class: "sprite-thumb",
+      loading: "lazy", // before src: a load counts as a mod's look (!charac approve), so only a picture on screen loads
       src: "/api/sprites/" + CHANNEL + "/" + x.id,
       alt: x.label,
       width: 64,
       height: 64,
-      loading: "lazy",
     });
   const walkCell = (x: Sprite, onReady?: () => void) => {
     const frameW = x.width + 64,
@@ -288,7 +288,7 @@ onSubmit("#pet-form", async () => {
   loadPets();
 });
 
-// Lane D hook: src/served/upload.ts may export mountUpload(root, ctx). Probe first so a missing file stays quiet.
+// The upload tool (src/served/upload.ts) loads from its own URL. Probe first, so a missing file stays quiet.
 export async function mountUploads() {
   const root = $("#upload-root");
   try {
@@ -296,7 +296,6 @@ export async function mountUploads() {
     if (!probe.ok || !/javascript/.test(probe.headers.get("Content-Type") || "")) return;
     const url = new URL("/upload.js", location.origin).href; // absolute, so Vite dev doesn't rewrite it to /upload.js?import
     const mod = await import(/* @vite-ignore */ url);
-    if (typeof mod.mountUpload !== "function") return;
     root.replaceChildren();
     root.classList.remove("mount"); // the uploader brings its own frame
     await mod.mountUpload(root, {

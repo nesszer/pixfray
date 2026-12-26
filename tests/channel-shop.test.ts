@@ -11,7 +11,7 @@ import { asEnv, fakeCtx, fullStats, must } from "./fakes.ts";
 import type { Loose } from "./fakes.ts";
 import { shortWaits } from "./short-waits.ts";
 import { SPRITE_LIMITS } from "../server/sprites.ts";
-import { SECRET, SITE, DEV, room, benchRoom, botRoom, type Extra } from "./channel-room.ts";
+import { SECRET, SITE, DEV, room, benchRoom, botRoom, sleep, type Extra } from "./channel-room.ts";
 
 shortWaits();
 
@@ -121,6 +121,28 @@ test("shop: buy pets and hats with shown dollars, equip on save, custom pet uplo
   assert.deepEqual([bob.pet, bob.owned.pets], ["", []]);
   assert.equal(r.player("u2").pet, "");
   assert.equal((await r.call("/pets/" + item.id, { method: "DELETE" })).status, 404);
+  // A deleted profile takes its purchases with it.
+  await r.admin("removePlayer", { userId: "u1" });
+});
+
+test("custom pet deletes: overlays get a looks push only when a fighter wore the pet", async () => {
+  const r = room({}, { quick: true });
+  await r.saveAll("alice", "bob");
+  const blob = { label: "Blob", tier: "epic", stat: "luck", stat2: "guard", createdBy: "mod1" };
+  // The upload reply's body is loosely typed; the id is checked by the pet test above.
+  const upload = async () => (await r.post("/pets", { ...blob, image: b64(makePng(32, 32)) })).body.item.id as string;
+  const worn = await upload();
+  const unworn = await upload();
+  const live = r.live();
+  const looks = () => live.sent.filter((m) => m.type === "looks");
+  r.sql("UPDATE profiles SET pet = ? WHERE user_id = 'u1'", worn);
+  await r.call("/pets/" + unworn, { method: "DELETE" });
+  await sleep(5);
+  assert.equal(looks().length, 0, "nobody wore the deleted pet");
+  await r.call("/pets/" + worn, { method: "DELETE" });
+  await sleep(5);
+  assert.equal(looks().at(-1)?.reset, true, "a fighter wore the deleted pet");
+  assert.equal(r.player("u1").pet, "");
   // A deleted profile takes its purchases with it.
   await r.admin("removePlayer", { userId: "u1" });
   assert.equal(must(r.sql("SELECT COUNT(*) AS n FROM owned_items WHERE user_id = 'u1'")[0]).n, 0);
@@ -1099,7 +1121,8 @@ test("!charac: mods list, approve (with a rename), reject and remove viewer char
     r.sql("SELECT status, label FROM viewer_sprites WHERE user_id = ? ORDER BY created_at DESC", userId)[0];
   assert.equal(await mod("!charac"), "No characters waiting.");
   const id1 = (await send("u1", "alice", "Knight")).body.pending.id;
-  await send("u7", "zed", "Ghost");
+  const id7 = (await send("u7", "zed", "Ghost")).body.pending.id;
+  for (const id of [id1, id7]) await r.call("/sprites/png/" + id); // a mod opens both on the mod page
   r.sql("UPDATE viewer_sprites SET created_at = 1"); // both sent in one millisecond: still listed in send order
 
   assert.match(await r.line("u2", "bob", "!charac approve @alice"), /only the broadcaster or a mod/i);
@@ -1165,13 +1188,14 @@ test("!charac approve points to the mod page for a walk sprite; reject still wor
 
 test("!charac approve: the channel's approved-sprite limit holds in chat too", async () => {
   const r = await botRoom({}, "bob");
-  await r.post("/sprites", {
+  const sent = await r.post("/sprites", {
     userId: "u1",
     username: "bob",
     displayName: "Bob",
     label: "Slime",
     image: b64(makePng(64, 96)),
   });
+  await r.call("/sprites/png/" + sent.body.pending.id);
   r.sql(
     "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 300) INSERT INTO viewer_sprites (id, user_id, username, display_name, label, status, png, bytes, width, height, ai, created_at) SELECT 'v-seed-' || i, 's' || i, 's' || i, 'S', 'Seed', 'live', X'', 0, 64, 96, 0, i FROM n",
   );

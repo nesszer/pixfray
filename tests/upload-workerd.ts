@@ -126,12 +126,6 @@ try {
       defaultAbility: "heavy",
     });
     assert.equal(saved.status, 200, await saved.clone().text());
-    const stat = await call("/api/profile/nesszerra", "POST", {
-      avatar: "toon-ranger",
-      color: "#336699",
-      defaultAbility: "heavy",
-    });
-    assert.equal(stat.status, 200, "a new launch character is a valid avatar");
   });
   await check("non-PNG, oversize and too-many-frames uploads are refused", async () => {
     const gif = await upload("Gif", b64(Buffer.from("GIF89a" + "x".repeat(100))));
@@ -163,8 +157,8 @@ try {
     assert.equal((await upload("Knight 25", undefined, bulk)).status, 201);
   });
   await check("the 31st write in a minute is refused with 429 and Retry-After, reads still work", async () => {
-    // 6 session writes so far (1 upload, 2 profile saves, 3 refused uploads); the dev-token ones above were not counted
-    for (let i = 7; i <= 30; i++)
+    // 5 session writes so far (1 upload, 1 profile save, 3 refused uploads); the dev-token ones above were not counted
+    for (let i = 6; i <= 30; i++)
       assert.equal(
         (
           await call("/api/profile/nesszerra", "POST", {

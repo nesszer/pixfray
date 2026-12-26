@@ -69,15 +69,15 @@ export async function edgeCached(
 
 /**
  * A public picture (GET with an id) is kept 60 s in the colo; other methods and listings go straight to produce().
- * The owner's and the dev token's answers are produced but not stored.
+ * share false (the dev token, or a channel the site owner turned off): the answer is produced but not stored.
  */
 export function pictureCached(
-  a: { request: Request; url: URL; id: string; owner: boolean; dev: boolean; ctx: Waiter },
+  a: { request: Request; url: URL; id: string; share: boolean; ctx: Waiter },
   produce: () => Promise<Response>,
 ): Promise<Response> {
   if (a.request.method !== "GET" || !a.id) return produce();
   return edgeCached(a.url.origin + a.url.pathname, EDGE_TTL.image, a.ctx, produce, {
-    store: !a.owner && !a.dev,
+    store: a.share,
     keepCacheControl: true,
   });
 }

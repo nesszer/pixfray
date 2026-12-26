@@ -2,6 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createArenaClient } from "../src/served/arena-client.ts";
+import { socketChange } from "../src/served/look-queue.ts";
 import { resetWarnings } from "../src/served/parse.ts";
 import type { LooksMessage } from "../src/served/parse.ts";
 import { must } from "./fakes.ts";
@@ -22,8 +23,16 @@ type FakeSocket = {
   close(): void;
   onopen(): void;
   onmessage(message: FakeMessage): void;
+  onclose(event: { code: number }): void;
 };
-function harness(extra: { role?: string; onWelcome?: () => void; pingMs?: number } = {}) {
+function harness(
+  extra: {
+    role?: string;
+    onWelcome?: () => void;
+    pingMs?: number;
+    onStatus?: (status: Parameters<typeof socketChange>[0]) => void;
+  } = {},
+) {
   // a partial Location on purpose: the client reads only protocol and host
   globalThis.location = { protocol: "https:", host: "test.example" } as Location;
   const sockets: FakeSocket[] = [],
@@ -65,9 +74,15 @@ function harness(extra: { role?: string; onWelcome?: () => void; pingMs?: number
     ws.onopen();
   };
   // a string goes out as it is (pong, broken JSON); anything else as JSON
+  // a close from the server with a code, as a real socket reports it (readyState 3 first, then onclose)
+  const closeWith = (code: number) => {
+    const ws = must(sockets.at(-1));
+    ws.readyState = 3;
+    ws.onclose({ code });
+  };
   const send = (data: unknown) =>
     must(sockets.at(-1)).onmessage({ data: typeof data === "string" ? data : JSON.stringify(data) });
-  return { client, sockets, events, snapshots, looks, fetches, open, send, drops: () => drops };
+  return { client, sockets, events, snapshots, looks, fetches, open, closeWith, send, drops: () => drops };
 }
 
 test("arena client: a local clock 11 s ahead of the server still sees events as fresh", () => {
@@ -227,6 +242,111 @@ test("arena client watchdog: every message restarts the 45 s wait, and disconnec
   assert.equal(must(h.sockets[0]).sent.length, sent, "no pings after disconnect");
 });
 
+// Room full (1013): the room is at its socket cap, so a retry at 500 ms just evicts another viewer. The client waits
+// 30 s, then doubles per repeat up to 150 s (150-300 s with jitter); a socket open 60 s ends the streak.
+test("arena client: a room-full close (1013) waits at least 30 s before reconnecting", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+  t.mock.method(Math, "random", () => 0);
+  const h = harness();
+  h.open();
+  h.closeWith(1013);
+  t.mock.timers.tick(29_999);
+  assert.equal(h.sockets.length, 1, "no retry before 30 s");
+  t.mock.timers.tick(1);
+  assert.equal(h.sockets.length, 2, "retry at 30 s");
+  h.client.disconnect();
+});
+
+test("arena client: repeated room-full closes wait 30, 60, 120 s, then 150 s", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+  t.mock.method(Math, "random", () => 0);
+  const h = harness();
+  const waits: number[] = [];
+  for (let i = 0; i < 6; i++) {
+    h.open();
+    h.closeWith(1013);
+    let waited = 0;
+    while (h.sockets.length === i + 1) {
+      t.mock.timers.tick(1000);
+      waited += 1000;
+    }
+    waits.push(waited);
+  }
+  assert.deepEqual(waits, [30_000, 60_000, 120_000, 150_000, 150_000, 150_000]);
+  h.client.disconnect();
+});
+
+test("arena client: room-full waits stay at or under 300 s however many closes repeat", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+  t.mock.method(Math, "random", () => 0.999);
+  const h = harness();
+  let last = 0;
+  for (let i = 0; i < 8; i++) {
+    h.open();
+    h.closeWith(1013);
+    let waited = 0;
+    while (h.sockets.length === i + 1) {
+      t.mock.timers.tick(1000);
+      waited += 1000;
+    }
+    assert.ok(waited <= 300_000, `wait ${waited} ms is over 300 s`);
+    last = waited;
+  }
+  assert.ok(last >= 150_000, "the capped wait is at least 150 s");
+  h.client.disconnect();
+});
+
+test("arena client: a room-full streak restarts after a socket stays open 60 s", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+  t.mock.method(Math, "random", () => 0);
+  const h = harness();
+  h.open();
+  h.closeWith(1013);
+  t.mock.timers.tick(30_000);
+  assert.equal(h.sockets.length, 2);
+  h.open();
+  h.closeWith(1013);
+  t.mock.timers.tick(59_000);
+  assert.equal(h.sockets.length, 2, "a close right after a retry waits 60 s, not 30");
+  t.mock.timers.tick(1000);
+  assert.equal(h.sockets.length, 3);
+  h.open();
+  t.mock.timers.tick(30_000);
+  h.send("pong");
+  t.mock.timers.tick(30_000);
+  h.send("pong");
+  h.closeWith(1013);
+  t.mock.timers.tick(29_999);
+  assert.equal(h.sockets.length, 3, "after 60 s open the streak is over");
+  t.mock.timers.tick(1);
+  assert.equal(h.sockets.length, 4, "the next room-full wait is 30 s again");
+  h.client.disconnect();
+});
+
+test("arena client watchdog: a room-full wait is not cut short by the 45 s watchdog", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+  t.mock.method(Math, "random", () => 0.999);
+  const h = harness();
+  h.open();
+  h.send({ type: "snapshot", revision: 5, players: [], events: [] });
+  h.closeWith(1013);
+  t.mock.timers.tick(45_000);
+  assert.equal(h.sockets.length, 1, "no socket replacement while a room-full retry is pending");
+  t.mock.timers.tick(14_970);
+  assert.equal(h.sockets.length, 2, "the retry fires at 59.97 s");
+  h.client.disconnect();
+});
+
+test("arena client: an ordinary drop (1006) still reconnects within 1 s", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+  const h = harness();
+  h.open();
+  h.closeWith(1006);
+  t.mock.timers.tick(1000);
+  assert.equal(h.sockets.length, 2, "the fast retry is unchanged");
+  h.client.disconnect();
+});
+
 test("arena client watchdog: with the regular ping held back, its own answered ping keeps the socket", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
   const h = harness({ pingMs: 0 });
@@ -305,4 +425,28 @@ test("arena client: the overlay role asks the server for an overlay socket; a bl
     "preview is a viewer, not a counted overlay",
   );
   preview.client.disconnect();
+});
+
+test("arena client: only the socket's own open and close change the look queue, not a chat that isn't connected", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const states: string[] = [],
+    changes: string[] = [];
+  const h = harness({
+    onStatus(event) {
+      states.push(event.state);
+      const change = socketChange(event);
+      if (change) changes.push(change);
+    },
+  });
+  h.open();
+  h.send({ type: "snapshot", revision: 1, chat: { connected: false }, players: [], events: [] });
+  h.send({ type: "snapshot", revision: 2, chat: { connected: true }, players: [], events: [] });
+  assert.ok(states.includes("degraded"), "the overlay still shows the chat problem");
+  assert.deepEqual(changes, ["closed", "open"], "the socket stays open for the look queue");
+  must(h.sockets.at(-1)).onclose({ code: 1006 });
+  assert.equal(changes.at(-1), "closed", "a dropped socket goes back to the old timings");
+  t.mock.timers.tick(1000);
+  h.open();
+  assert.equal(changes.at(-1), "open", "and a reconnect opens it again");
+  h.client.disconnect();
 });

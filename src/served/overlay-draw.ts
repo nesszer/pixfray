@@ -1,14 +1,7 @@
 // The frame loop: fighters with their cosmetics, health bars, nameplates, chat bubbles and the announcement lines.
-import {
-  createTrail,
-  drawAccessory,
-  drawWinEffect,
-  recoloredFrame,
-  recolorFilter,
-  TITLES,
-  WIN_EFFECT_MS,
-} from "./cosmetics.ts";
+import { createTrail, drawAccessory, drawWinEffect, recolorFilter, TITLES, WIN_EFFECT_MS } from "./cosmetics.ts";
 import { drawHat } from "./hats.ts";
+import { recoloredFrame, sweepRecolored } from "./recolor-cache.ts";
 import { drawLootBack, drawLootFront, lootShowing } from "./overlay-loot.ts";
 import { createDrawLoop, sceneIdle, setFont, textWidth } from "./overlay-frame.ts";
 import { FLASH_FILTER, ghostTrail, showWalk, singlePose, walkIndex } from "./overlay-motion.ts";
@@ -436,6 +429,7 @@ function draw(now: number) {
   drawBanners(clock);
   ctx.restore();
   drawAnnouncement();
+  sweepRecolored(clock); // after drawing, so nothing on stage goes when a hidden tab comes back
   // An empty, still stage stops asking for frames (the canvas stays as cleared); wake() or the idle check restarts it.
   loop.next();
 }
@@ -465,6 +459,7 @@ const loop = createDrawLoop({
   cancel: (timer) => clearTimeout(timer),
   onWake: () => (lastFrame = performance.now()),
   onIdleCheck: () => {
+    sweepRecolored(Date.now());
     if (Date.now() - lastCleanup <= 1000) return;
     lastCleanup = Date.now();
     updateStatus();

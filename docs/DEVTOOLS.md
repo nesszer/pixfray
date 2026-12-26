@@ -142,8 +142,11 @@ The room reads a fake line as the PixFray bot reads chat, so every chat command 
 bun run test:staging                          # sections 1-2 on the default channel, fake chat on a picked one
 bun run test:staging -- --chat-channel <c>    # fake chat on this channel (refused if its chat is real)
 bun run test:staging -- --no-chat             # pages, API and live socket only, no token needed
+bun run test:staging -- --wait 120       # wait for this checkout's build to answer, then run the checks (--expect-commit <sha> to pick the commit)
 bun run test:staging:overlay                  # one headless look at the deployed demo overlay
 ```
+
+The read-only checks run together and print in a fixed order. The edge limit is kept by pacing: at most 18 counted requests per 10.5 s. A full run takes at least about 11 s.
 
 - It talks to `MINI_BASE_URL`, else the test origin in `site.config.js`, and refuses production. It prints one
   PASS, FAIL or SKIP line per check and exits 1 on any FAIL.
@@ -154,8 +157,7 @@ bun run test:staging:overlay                  # one headless look at the deploye
   to `/api/devtools/<channel>/chat` only. It picks `--chat-channel`, else the first channel in `/api/channels` whose
   public chat is the local fake one, or off and not pending (no bot, not connected to Twitch). A 409
   `real_chat_connected` stops the section as FAIL-SAFE, and it doesn't try another channel. It seeds `testbot_a`
-  and `testbot_b`, plays `!fight` / `!accept` to a finished duel, asks `!wallet`, `!fray`, `!new`, `!changelog`,
-  `!top` and `!elo` (no hint on `!new`, the legacy hints and the retired notice), checks the live socket got
+  and `testbot_b`, plays `!fight` / `!accept` to a finished duel, asks `!wallet`, checks the live socket got
   coalesced snapshots, then removes both bots (`removePlayer`). A request that hits the zone's edge rate limit
   (HTML 403/429, docs/CONTRACTS.md §2) waits its `Retry-After` and retries, up to twice.
 - If the room refuses mid-seed, the cleanup still removes every test bot whose profile was saved.

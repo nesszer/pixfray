@@ -279,9 +279,14 @@ function petId(label: string): string {
   return "p-" + slug + "-" + rand;
 }
 
-type RoomPetsOptions = { path: string; channel: string; config: PetPriceConfig; onDelete?: (id: string) => void };
+type RoomPetsOptions = {
+  path: string;
+  channel: string;
+  config: PetPriceConfig;
+  onDelete?: (id: string, wore: boolean) => void;
+};
 
-// Durable Object side: /pets and /pets/<id>. onDelete(id) clears the pet from fighters (channel.ts).
+// Durable Object side: /pets and /pets/<id>. onDelete(id, wore) clears the pet from fighters and tells the room whether anyone wore it.
 export async function handleRoomPets(
   room: { ctx: DurableObjectState },
   request: Request,
@@ -335,8 +340,9 @@ export async function handleRoomPets(
     room.ctx.storage.transactionSync(() => {
       sql.exec("DELETE FROM custom_pets WHERE id = ?", id);
       sql.exec("DELETE FROM owned_items WHERE kind = 'pet' AND item_id = ?", id);
+      const wore = sql.exec("SELECT 1 FROM profiles WHERE pet = ? LIMIT 1", id).toArray().length > 0;
       sql.exec("UPDATE profiles SET pet = '' WHERE pet = ?", id);
-      onDelete?.(id);
+      onDelete?.(id, wore);
     });
     return json({ ok: true, id });
   }
