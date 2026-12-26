@@ -147,3 +147,22 @@ test("rankBefore gives the last rank strictly before `at`, as numbers, or null",
   assert.equal(typeof rank?.wins, "number");
   assert.equal(typeof rank?.losses, "number");
 });
+
+test("rankHistory by login shows only the account that holds it now, not the one that lost it", () => {
+  const sql = profilesDb();
+  ensureRankLogSchema(sql, NOW);
+  addProfile(sql, "id-old", "alice", 1200, 5, 2);
+  sql.exec("UPDATE profiles SET elo = 1250, wins = 6 WHERE user_id = 'id-old'");
+  sql.exec("UPDATE profiles SET username = '~' || user_id WHERE user_id = 'id-old'"); // the login is freed, as on a move
+  addProfile(sql, "id-new", "alice", 1000);
+  sql.exec("UPDATE profiles SET last_seen = ? WHERE user_id = 'id-new'", NOW);
+  assert.deepEqual(
+    rankHistory(sql, "alice", 10).map((r) => r.userId),
+    ["id-new"],
+  );
+  assert.deepEqual(
+    rankHistory(sql, "id-old", 10).map((r) => r.elo),
+    [1250, 1200],
+    "the old account's history is still there by its user id",
+  );
+});

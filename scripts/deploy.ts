@@ -508,6 +508,9 @@ async function rollout(r: RolloutOpts) {
   console.log(`    message "${info.message}"`);
   const refused = rollbackRefusal(list, r.version, opts.force);
   if (refused) fail(refused);
+  const missing = missingSecrets(info.detail);
+  if (missing.length)
+    fail(`rollback target ${plan.target} is missing secrets ${missing.join(", ")}; traffic was not moved`);
   split([{ version_id: plan.target, percentage: 100 }], opts.message || `rollout rollback to ${plan.target}`, latest);
   if (/^[0-9a-f]{40}$/.test(info.commit)) await waitForHealth(origin, info.commit, info.version, 10);
   for (const line of nextCommands(opts.mode, "rolled-back", plan.target, origin)) console.log(line);

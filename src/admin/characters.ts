@@ -246,7 +246,14 @@ export async function loadPets() {
   );
 }
 async function deletePet(p: Pet, b: HTMLButtonElement) {
-  if (!confirm("Delete " + p.label + "? Fighters who bought it lose it, and no dollars are refunded.")) return;
+  if (
+    !confirm(
+      "Delete " +
+        p.label +
+        "? Fighters who bought it lose it, even in the middle of a duel, and no dollars are refunded.",
+    )
+  )
+    return;
   const r = await busy(b, () => api("/api/pets/" + CHANNEL + "/" + p.id, { method: "DELETE" }));
   const text = r.ok ? p.label + " deleted." : "Couldn't delete: " + errorText(r) + ".";
   setStatus($("#pet-upload-status"), text, r.ok ? "ok" : "error");

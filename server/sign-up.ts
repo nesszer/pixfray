@@ -26,7 +26,14 @@ import type { TwitchTokens } from "./parse.ts";
 export const CONFIRM_COOKIE = "__Host-pixfray_confirm";
 const CONFIRM_S = 600;
 /** `at` is when Twitch answered: the question closes CONFIRM_S later, and the session it makes is as fresh as that. */
-type HeldSignUp = { tokens: TwitchTokens; identity: HelixUser; scopes: string[]; mods: boolean; at: number };
+type HeldSignUp = {
+  tokens: TwitchTokens;
+  identity: HelixUser;
+  scopes: string[];
+  mods: boolean;
+  verify: boolean;
+  at: number;
+};
 const closesAt = (held: HeldSignUp): number => held.at + CONFIRM_S * 1000;
 /** What a sign-up line says happened; docs/LIVE_FIX.md "Follow a sign-up" says what each one means. */
 type SignUpStep =
@@ -157,7 +164,7 @@ export async function confirmSignUp(
     const to = new URLSearchParams({ channel, signed_in: "1" });
     // bot=joined: the server joined the PixFray bot to chat just now; bot=allowed: the admin page connects it when it opens
     if (botScope) to.set("bot", joined ? "joined" : "allowed");
-    const signedIn = await startSession(env, user, held.at);
+    const signedIn = await startSession(env, user, held.at, undefined, held.verify);
     // new: this yes turned the channel on; false when it was on PixFray already
     logSignUp("done", { channel, new: fresh, bot: joined ? "joined" : botScope ? "allowed" : "not_asked" });
     return reply({ to: "/admin/?" + to + "#chat" }, signedIn);

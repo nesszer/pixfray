@@ -88,7 +88,7 @@ test("an owner session keeps working after the owner record has expired", async 
   assert.equal((await snapshot()).access.owner, true);
 });
 
-test("sign-in refreshes the owner record for 90 days when it agrees with OWNER_TWITCH_ID, and refuses a mismatch", async (t) => {
+test("sign-in refreshes the owner record for 90 days when it agrees with OWNER_TWITCH_ID, and leaves it alone on a mismatch", async (t) => {
   const f = environment(),
     viewer = { id: "9", login: "viewer", displayName: "viewer" };
   f.env.OWNER_TWITCH_ID = ME.id;
@@ -96,11 +96,15 @@ test("sign-in refreshes the owner record for 90 days when it agrees with OWNER_T
   assert.equal((await twitchSignIn(t, f.env, "channel=nesszerra", { as: viewer, owner: ME })).status, 303);
   assert.deepEqual(f.entries.get("owner:nesszerra"), { id: ME.id });
   expiresIn(f, "owner:nesszerra", before);
-  // Twitch reports a different owner id than the configured one: refuse and keep the record as it was
+  // Twitch reports a different owner id than the configured one: the record is not written, a viewer still signs in,
+  // and connect is refused
   f.entries.delete("owner:nesszerra");
   const wrong = { ...ME, id: "777" };
-  assert.equal((await twitchSignIn(t, f.env, "channel=nesszerra", { as: viewer, owner: wrong })).status, 403);
+  assert.equal((await twitchSignIn(t, f.env, "channel=nesszerra", { as: viewer, owner: wrong })).status, 303);
   assert.equal(f.entries.has("owner:nesszerra"), false);
+  const connect = await twitchSignIn(t, f.env, "channel=nesszerra&connect=1", { as: viewer, owner: wrong });
+  assert.equal(connect.status, 403);
+  assert.equal((await connect.json<{ error: string }>()).error, "Owner configuration mismatch");
 });
 
 // ---------- moderator token ----------

@@ -210,6 +210,66 @@ test("the hourly alarm re-checks the Helix subscription and disconnects only on 
   assert.equal(tokens, 1, "the app token is cached sealed in AuthStore");
 });
 
+/** Twitch pages one subscription per page: page n answers with ids[n], and the last page has no cursor. */
+const onePerPage =
+  (ids: string[], statuses: Record<string, string> = {}) =>
+  (url: string): Response => {
+    const cursor = new URL(url).searchParams.get("after");
+    const page = cursor ? Number(cursor.slice(1)) : 0;
+    const id = ids[page];
+    if (id === undefined) throw new Error("no subscription on page " + page);
+    const pagination = page === ids.length - 1 ? {} : { cursor: "p" + (page + 1) };
+    return Response.json({ data: [{ id, status: statuses[id] ?? "enabled" }], pagination });
+  };
+
+test("a channel past the tenth subscription page stays connected with its duel open", async (t) => {
+  const fake = helixRoom(t);
+  const { r } = fake;
+  fake.helix = onePerPage(Array.from({ length: 11 }, (_, i) => "sub-" + (i + 1)));
+  await r.saveAll("alice", "bob");
+  await r.connectChat("sub-11");
+  // the delivery names the channel's subscription; notify() defaults to sub-1
+  const onSub11 = { subscription: { id: "sub-11", status: "enabled" } };
+  await r.chat("u1", "alice", "!challenge @bob", onSub11);
+  await r.chat("u2", "bob", "!accept", onSub11);
+  const before = (await r.call("/state")).body.duels[0].status;
+  assert.ok(["pending", "active"].includes(before), "the duel is open before the check");
+  r.edit((s) => (s.chat.checkedAt = Date.now() - 3_600_001));
+  await r.alarm();
+  assert.equal(
+    (await r.call("/chat")).body.connected,
+    true,
+    "Twitch's list was cut off, so the channel is not reported missing",
+  );
+  assert.equal((await r.call("/state")).body.duels[0].status, before, "the open duel is not cancelled");
+});
+
+test("a channel on the second subscription page gets its real status", async (t) => {
+  const fake = helixRoom(t);
+  const { r } = fake;
+  fake.helix = onePerPage(["sub-1", "sub-2"], { "sub-2": "authorization_revoked" });
+  await r.connectChat("sub-2");
+  r.edit((s) => (s.chat.checkedAt = Date.now() - 3_600_001));
+  await r.alarm();
+  const status = (await r.call("/chat")).body;
+  assert.deepEqual([status.connected, status.lastRevocationReason], [false, "authorization_revoked"]);
+});
+
+test("a repeated subscription cursor ends the list read and a channel not seen in it changes nothing", async (t) => {
+  const fake = helixRoom(t);
+  const { r, calls } = fake;
+  fake.helix = () => Response.json({ data: [{ id: "other", status: "enabled" }], pagination: { cursor: "same" } });
+  await r.connectChat("sub-1");
+  r.edit((s) => (s.chat.checkedAt = Date.now() - 3_600_001));
+  await r.alarm();
+  assert.equal(
+    calls.filter((u) => u.includes("/helix/eventsub/subscriptions")).length,
+    2,
+    "Twitch sent the same cursor twice: the read stops",
+  );
+  assert.equal((await r.call("/chat")).body.connected, true, "a list that was cut off is no answer");
+});
+
 test("a subscription stuck awaiting verification is re-checked within minutes and a failed verification is recorded", async (t) => {
   const fake = helixRoom(t);
   const { r } = fake;
