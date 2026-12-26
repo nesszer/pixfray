@@ -42,16 +42,39 @@ export function ensureRankLogSchema(sql: SqlStorage, now: number): void {
   sql.exec("DELETE FROM rank_log WHERE at < ?", now - RANK_LOG_DAYS * DAY_MS);
 }
 
-/** Newest first. `user` is a login or a user id. */
+/** Newest first. `user` is a user id, or a login: a login means the account that holds it now (see currentUserId). */
 export function rankHistory(sql: SqlStorage, user: string, limit: number): RankRow[] {
   return sql
     .exec<RankRow>(
-      "SELECT at, user_id AS userId, username, elo, wins, losses FROM rank_log WHERE user_id = ? OR username = ? COLLATE NOCASE ORDER BY at DESC, id DESC LIMIT ?",
-      user,
-      user,
+      "SELECT at, user_id AS userId, username, elo, wins, losses FROM rank_log WHERE user_id = ? ORDER BY at DESC, id DESC LIMIT ?",
+      currentUserId(sql, user),
       limit,
     )
     .toArray();
+}
+
+/**
+ * A user id stays itself. A login is the user id of the profile holding it (most recently seen), else of the newest
+ * rank_log row under it, since a freed login has no profile.
+ */
+function currentUserId(sql: SqlStorage, user: string): string {
+  const isId = sql
+    .exec("SELECT 1 FROM profiles WHERE user_id = ? UNION SELECT 1 FROM rank_log WHERE user_id = ?", user, user)
+    .toArray().length;
+  if (isId) return user;
+  const holder = sql
+    .exec<{ userId: string }>(
+      "SELECT user_id AS userId FROM profiles WHERE username = ? COLLATE NOCASE ORDER BY last_seen DESC, user_id LIMIT 1",
+      user,
+    )
+    .toArray()[0];
+  const lastLogged = sql
+    .exec<{ userId: string }>(
+      "SELECT user_id AS userId FROM rank_log WHERE username = ? COLLATE NOCASE ORDER BY at DESC, id DESC LIMIT 1",
+      user,
+    )
+    .toArray()[0];
+  return holder?.userId ?? lastLogged?.userId ?? user;
 }
 
 /** The fighter's last recorded rank strictly before `at`, or null. */
