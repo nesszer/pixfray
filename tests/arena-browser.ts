@@ -383,6 +383,7 @@ try {
     ["Aria Prime wins, FLAWLESS! +11 Elo"],
     "duplicate event IDs are not replayed",
   );
+  assert.deepEqual(deduped.banners, [], "no winner banner with the announce setting on");
   // An unrated duel (anti-farming: new account or pair cap) moves no Elo: "Just for fun", never "+0 Elo".
   await sendEvent(page, 4, {
     id: "evt-unrated",
@@ -985,6 +986,11 @@ try {
     await statePage.waitForTimeout(100); // the served sheets reach their load handlers
     for (const s of await brokenSteps(10))
       assert.deepEqual(s, { moved: true, lost: true, wide: true, walk: false }, "a missing or wrong-size walk sheet");
+    // Outside a duel a fighter strolls to spots of its own and rests between them: the walk shows then too.
+    await sendArena(statePage, { ...initial, type: "snapshot", revision: 12, players: [walker], duels: [] });
+    let strolled = false;
+    for (let i = 0; i < 10 && !strolled; i++) strolled = (await steps(60, 640)).some((s) => s.moved && s.walk > 0);
+    assert.ok(strolled, "strolling outside a duel: the walk shows");
     await statePage.close();
   }
   await Promise.all([demoRun, looksRun]);
