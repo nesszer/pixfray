@@ -336,3 +336,24 @@ export function seededConfig(sql: SqlStorage) {
   const kept = safeJsonParse<{ lootEveryMin?: unknown; reminderMin?: unknown }, null>(row?.config, null);
   return kept && { config: { lootEveryMin: kept.lootEveryMin, reminderMin: kept.reminderMin } };
 }
+
+/** The socket a full room drops for a new one: the oldest unprotected socket of the network holding the most live sockets. */
+export function spareSocket(
+  ctx: DurableObjectState,
+  live: WebSocket[],
+  overlays: Set<WebSocket>,
+): WebSocket | undefined {
+  const networkOf = (ws: WebSocket): string | WebSocket => ctx.getTags(ws).find((tag) => tag.startsWith("ip:")) ?? ws;
+  const sizes = new Map<string | WebSocket, number>();
+  for (const ws of live) sizes.set(networkOf(ws), (sizes.get(networkOf(ws)) ?? 0) + 1);
+  let best: { ws: WebSocket; size: number; asked: boolean } | undefined;
+  for (const ws of live) {
+    if (overlays.has(ws)) continue;
+    const size = sizes.get(networkOf(ws)) ?? 0;
+    // upgrade() attaches {kind, channel, overlay}; sockets from before the overlay field have none
+    const asked = (ws.deserializeAttachment() as { overlay?: boolean } | null)?.overlay === true;
+    // live is oldest first, so a tie keeps the earlier socket; a socket that did not ask for overlay wins a tie
+    if (!best || size > best.size || (size === best.size && best.asked && !asked)) best = { ws, size, asked };
+  }
+  return best?.ws;
+}

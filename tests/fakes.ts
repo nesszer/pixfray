@@ -54,6 +54,7 @@ type FakeContext = {
   storage: FakeStorage;
   acceptWebSocket(ws: FakeSocketLike, tags: string[]): void;
   getWebSockets(tag: string): FakeSocketLike[];
+  getTags(ws: Loose): string[];
   /** Every socket accepted, open or closed, in order. */
   sockets: FakeSocketLike[];
   /** Promises handed to waitUntil, in order, so tests can await background posts. */
@@ -111,6 +112,9 @@ export function fakeCtx({ sql = fakeSql() }: { sql?: FakeSql } = {}): FakeState 
     },
     getWebSockets(tag) {
       return sockets.filter((s) => s.tags.includes(tag) && s.readyState === 1);
+    },
+    getTags(ws) {
+      return ws.tags;
     },
     sockets,
     waited: [],

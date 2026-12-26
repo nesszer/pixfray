@@ -35,6 +35,7 @@ import {
   safeJsonParse,
   savedLook,
   seededConfig,
+  spareSocket,
   timingSafeEqual,
   upsertProfile,
 } from "./room-shared.ts";
@@ -540,7 +541,7 @@ export class ChannelRoom extends DurableObject<Env> {
     const channel = sockets
       .map((ws) => {
         try {
-          // upgrade() attaches {kind, channel} to every socket
+          // upgrade() attaches {kind, channel, overlay} to every socket
           return (ws.deserializeAttachment() as { channel?: string } | null)?.channel;
         } catch {
           return "";
@@ -609,10 +610,10 @@ export class ChannelRoom extends DurableObject<Env> {
     // Only the first MAX_PROTECTED_OVERLAYS role=overlay sockets are protected; any others connect as viewer sockets.
     const protectedOverlay = overlay && this.ctx.getWebSockets("overlay").length < MAX_PROTECTED_OVERLAYS;
     if (live.length >= MAX_LIVE_SOCKETS) {
-      // Full: drop the oldest unprotected socket for the new one. Protected overlay sockets (the streamer's OBS
-      // sources) are never dropped. The cap keeps protected sockets far below 200, so a spare always exists.
+      // Full: drop an unprotected socket for the new one, from the busiest network first, so one network can't push out
+      // another's sockets. Protected overlay sockets (the streamer's OBS sources) are never dropped.
       const overlays = new Set(this.ctx.getWebSockets("overlay"));
-      const spare = live.find((ws) => !overlays.has(ws));
+      const spare = spareSocket(this.ctx, live, overlays);
       if (!spare) return json({ error: "room full" }, 503);
       try {
         spare.close(1013, "room full");
@@ -624,7 +625,7 @@ export class ChannelRoom extends DurableObject<Env> {
       ...(clientTag ? [clientTag] : []),
       ...(protectedOverlay ? ["overlay"] : []),
     ]); // "overlay": a protected OBS browser source, counted for /admin
-    server.serializeAttachment({ kind, channel });
+    server.serializeAttachment({ kind, channel, overlay });
     const result = this.advance(channel, { type: "tick" }, Date.now());
     server.send(JSON.stringify(this.publicState(result.state))); // a new socket never waits for the coalesced send
     if (overlay) welcomeFirstOverlay(this, server, result.state);
