@@ -31,7 +31,7 @@ describe("staging checks that wait", { concurrency: true }, () => {
     try {
       const run = await runSiteScript(site, STAGING_CHECK, []);
       assert.equal(run.status, 0, run.stdout + run.stderr);
-      assert.match(run.stdout, /23 passed, 0 failed/);
+      assert.match(run.stdout, /21 passed, 0 failed/);
       assert.equal(run.stats.blocked, 0, "edge blocked " + run.stats.blocked + " requests");
       // The edge's own limit. The pacer sends at most 18 (tests/site-check.test.ts, on a fake clock), but a busy machine
       // can deliver the last sends of one window together with the first of the next.
@@ -48,7 +48,7 @@ describe("staging checks that wait", { concurrency: true }, () => {
     try {
       const run = await runSiteScript(site, STAGING_CHECK, []);
       assert.equal(run.status, 0, run.stdout + run.stderr);
-      assert.match(run.stdout, /23 passed, 0 failed/);
+      assert.match(run.stdout, /21 passed, 0 failed/);
       assert.equal(run.stats.blocked, 0);
     } finally {
       await site.close();

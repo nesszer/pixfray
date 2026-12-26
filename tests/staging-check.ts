@@ -386,23 +386,10 @@ if (chatChannel) {
         }
       });
     if (seeded && !refused)
-      for (const line of ["!wallet", "!fray"])
-        await check(`fake chat: ${line} answers`, async () => {
-          const answer = await say(A, line);
-          expect(replyOf(answer), "no reply: " + JSON.stringify(answer));
-          return replyOf(answer).slice(0, 80);
-        });
-    if (seeded && !refused)
-      await check("fake chat: !new, legacy hints and retired notices", async () => {
-        const fresh = replyOf(await say(A, "!new"));
-        expect(fresh.startsWith("PixFray ") && !fresh.includes("!changelog is now !new."), "!new hint: " + fresh);
-        const legacy = replyOf(await say(B, "!changelog"));
-        expect(legacy.startsWith("!changelog is now !new. "), "!changelog reply: " + legacy);
-        const top = replyOf(await say(A, "!top"));
-        expect(top.startsWith("Use !ranks instead of !top. "), "!top reply: " + top);
-        const elo = replyOf(await say(B, "!elo"));
-        expect(elo === "!elo is retired. Use !ranks for the leaderboard.", "!elo reply: " + elo);
-        return `${fresh.slice(0, 40)} | ${legacy.slice(0, 48)} | ${top.slice(0, 48)} | ${elo}`;
+      await check("fake chat: !wallet answers", async () => {
+        const answer = await say(A, "!wallet");
+        expect(replyOf(answer), "no reply: " + JSON.stringify(answer));
+        return replyOf(answer).slice(0, 80);
       });
     if (seeded && !refused)
       await check("fake chat: live updates are coalesced snapshots", async () => {

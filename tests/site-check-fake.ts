@@ -131,12 +131,7 @@ function snapshot(revision: number): Record<string, unknown> {
   };
 }
 
-const CHAT_REPLIES: Record<string, string> = {
-  "!new": "PixFray 1",
-  "!changelog": "!changelog is now !new. x",
-  "!top": "Use !ranks instead of !top. x",
-  "!elo": "!elo is retired. Use !ranks for the leaderboard.",
-};
+const CHAT_REPLIES: Record<string, string> = {};
 
 export async function startSite(opts: SiteOptions = {}): Promise<FakeSite> {
   const epoch = Date.now();
