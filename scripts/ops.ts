@@ -7,6 +7,7 @@
 import type { BrowserContext } from "@playwright/test";
 import fs from "node:fs";
 import site from "../site.config.js";
+import { terminalSafe } from "./lib/terminal-text.ts";
 
 type Reply<T> = { status: number; json: T | null };
 // GET /api/admin/:channel, the parts read here.
@@ -84,12 +85,12 @@ async function postdeploy() {
       if (must && !connected) bad++;
       const chat = connected
         ? "chat ok"
-        : `chat NOT connected${v?.chatStatus?.error ? " (" + v.chatStatus.error + ")" : ""}`;
+        : `chat NOT connected${v?.chatStatus?.error ? " (" + terminalSafe(v.chatStatus.error) + ")" : ""}`;
       const drops = v?.lootOn
         ? `loot every ${c.lootEveryMin} min, ${c.lootWindowSec} s, !drop wait ${c.lootDropWaitMin} min, streamer luck ${c.lootStreamerLuck}%, owned $${c.lootOwnedCommon}/$${c.lootOwnedRare}`
         : "no loot";
       console.log(
-        `${must && !connected ? "FAIL" : "ok  "} ${login.padEnd(16)} ${status} ${chat}, bot ${c.botEnabled === false ? "off" : "on"}, ${drops}`,
+        `${must && !connected ? "FAIL" : "ok  "} ${terminalSafe(login).padEnd(16)} ${status} ${chat}, bot ${c.botEnabled === false ? "off" : "on"}, ${drops}`,
       );
     }
   } finally {

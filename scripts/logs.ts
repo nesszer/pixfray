@@ -9,6 +9,7 @@
 import { execFileSync } from "node:child_process";
 import siteConfig from "../site.config.js";
 import { cfEnv } from "./lib/cf.ts";
+import { terminalSafe } from "./lib/terminal-text.ts";
 
 /** One Workers Logs event, as far as this script reads it. JSON console lines arrive parsed under `source`. */
 type LogEvent = {
@@ -140,10 +141,12 @@ events.sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
 for (const e of events) {
   const { log, message, ...rest } = e.source || {};
   const at = new Date(e.timestamp || 0).toISOString().replace("T", " ").slice(0, 19);
-  const extra = Object.keys(rest).length ? " " + JSON.stringify(rest) : "";
+  const extra = Object.keys(rest).length ? " " + terminalSafe(JSON.stringify(rest)) : "";
   // an exception or a plain console.error line has no tracker `log` field; name its level and Cloudflare's message
   const kind = log ?? (e.$workers?.outcome === "exception" ? "exception" : e.$metadata?.level);
-  console.log(`${at} ${String(kind).padEnd(7)} ${String(message ?? e.$metadata?.message ?? "")}${extra}`);
+  console.log(
+    `${at} ${terminalSafe(String(kind)).padEnd(7)} ${terminalSafe(String(message ?? e.$metadata?.message ?? ""))}${extra}`,
+  );
 }
 const channel = flags.channel ? ", channel " + flags.channel : "";
 const only = (version ? ", version " + version : "") + ("errors" in flags ? ", errors only" : "");
