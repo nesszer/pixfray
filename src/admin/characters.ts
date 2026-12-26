@@ -95,11 +95,11 @@ export async function loadSprites() {
   const thumb = (x: Sprite) =>
     h("img", {
       class: "sprite-thumb",
+      loading: "lazy", // before src: a load counts as a mod's look (!charac approve), so only a picture on screen loads
       src: "/api/sprites/" + CHANNEL + "/" + x.id,
       alt: x.label,
       width: 64,
       height: 64,
-      loading: "lazy",
     });
   const walkCell = (x: Sprite, onReady?: () => void) => {
     const frameW = x.width + 64,
