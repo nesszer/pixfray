@@ -26,14 +26,16 @@ test("staging --no-chat passes in under 2 s with no chat posts", async () => {
 // Each case waits out the 10.5 s edge window on its own fake site, so they run side by side on a faster clock.
 describe("staging checks that wait", { concurrency: true }, () => {
   test("staging full check passes in under 15 s with the edge limit respected", async () => {
-    // 2x, not 5x: this case asserts the peak, and the pacer's 500 ms margin must stay wider than a busy machine's jitter
+    // 2x, not 5x: the pacer's 500 ms margin must stay wider than a busy machine's jitter
     const site = await startSite({ speed: 2, versionAt: () => VERSION });
     try {
       const run = await runSiteScript(site, STAGING_CHECK, []);
       assert.equal(run.status, 0, run.stdout + run.stderr);
       assert.match(run.stdout, /23 passed, 0 failed/);
       assert.equal(run.stats.blocked, 0, "edge blocked " + run.stats.blocked + " requests");
-      assert.ok(run.stats.peak <= 18, "peak " + run.stats.peak);
+      // The edge's own limit. The pacer sends at most 18 (tests/site-check.test.ts, on a fake clock), but a busy machine
+      // can deliver the last sends of one window together with the first of the next.
+      assert.ok(run.stats.peak <= 20, "peak " + run.stats.peak);
       assert.ok(run.stats.maxInFlight >= 2, "requests ran one at a time: " + run.stats.maxInFlight);
       assert.ok(run.ms < 15000, "took " + run.ms + " ms, want under 15000");
     } finally {
@@ -74,7 +76,8 @@ describe("staging checks that wait", { concurrency: true }, () => {
   });
 
   test("staging --wait keeps polling until the new version is up, then passes", async () => {
-    const site = await startSite({ speed: 5, versionAt: () => VERSION, healthReadyMs: 2000 });
+    // 2x: the repeat read of /api/state must land inside the edge's 2 s copy, also on a busy machine
+    const site = await startSite({ speed: 2, versionAt: () => VERSION, healthReadyMs: 2000 });
     try {
       const run = await runSiteScript(site, STAGING_CHECK, ["--no-chat", "--wait", "10", "--expect-commit", COMMIT]);
       assert.equal(run.status, 0, run.stdout + run.stderr);
