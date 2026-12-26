@@ -1,8 +1,9 @@
 import { chatStatus } from "./game.ts";
 import site from "../site.config.js";
-import { CHANNELS, hex, record, type TwitchUser } from "./auth.ts";
+import { CHANNELS, hex, type TwitchUser } from "./auth.ts";
 import { channelState, overview, listRecords, setPaused, LOGIN } from "./channels.ts";
 import { rankHistory } from "./ranklog.ts";
+import { restore, restoreInfo } from "./developer-restore.ts";
 import { buildInfo } from "./build.ts";
 import { reportError } from "./error-report.ts";
 import { readSteps, stepTotals, STEP_DAYS } from "./setup-steps.ts";
@@ -26,13 +27,12 @@ import {
   parseGhRuns,
   parseGhSaved,
   parseGhTree,
-  parseRestore,
   parseRoomRestore,
   parseRoomRestored,
   parseSettings,
 } from "./parse.ts";
 import { BACKUP_DAYS, backupChannels, backupDay, listBackups, readBackup, writeBackup } from "./backups.ts";
-import { fromBase64, json, postJson, toBase64 } from "./http.ts";
+import { fromBase64, json, toBase64 } from "./http.ts";
 import { SEND_HEADER } from "./internal-key.ts";
 import type { HttpError } from "./http.ts";
 import type { Env } from "./env.ts";
@@ -59,9 +59,9 @@ type DevContext = {
   waitUntil?: (promise: Promise<unknown>) => void;
 };
 /** The context once handleDeveloper has checked the owner is signed in. */
-type OwnerContext = DevContext & { user: TwitchUser };
+export type OwnerContext = DevContext & { user: TwitchUser };
 /** What every route handler gets. body is the parsed POST body (routes that read it are POST only). */
-type RouteArgs = {
+export type RouteArgs = {
   env: Env;
   c: OwnerContext;
   body: JsonObject;
@@ -355,79 +355,6 @@ async function backupsRun({ env, c, body }: RouteArgs): Promise<Response> {
   if (login && !(await channelState(env, login))) return fail(404, `${login} is not set up`, "unknown_channel");
   const now = Date.now();
   return json({ day: backupDay(now), channels: await backupChannels(env, now, c.roomFetch, login) });
-}
-
-// Point-in-time restore. Cloudflare keeps 30 days of every change to a room's SQLite storage (fighters, ranks, dollars,
-// settings, logs), so one channel can go back to any minute in that window. POST {channel, at} restores to `at`;
-// POST {channel, undo: true} goes back to just before the last restore. The undo point lives in AuthStore, because the
-// room's own storage is the thing being rolled back. GET ?channel= reads the last restore for the owner page.
-/** The last restore of a channel, kept in AuthStore under restore:<login>. */
-type RestoreRecord = { at: number; restoredAt: number; by: string; undo: string };
-/** A room's refusal body. */
-type RoomRefusal = { error?: string; reason?: string };
-const DAY_MS = 86400000,
-  RESTORE_WINDOW_MS = 30 * DAY_MS,
-  RESTORE_MARGIN_MS = 60000;
-async function restoreInfo({ env, query }: RouteArgs): Promise<Response> {
-  const login = String(query.get("channel") || "").toLowerCase();
-  if (!LOGIN.test(login)) return fail(400, "Use ?channel=<login>", "channel_required");
-  const last = await record<RestoreRecord | null>(env, "restore:" + login);
-  return json({
-    channel: login,
-    last: last ? { at: last.at, restoredAt: last.restoredAt, by: last.by } : null,
-    windowDays: 30,
-  });
-}
-async function restore({ env, c, body }: RouteArgs): Promise<Response> {
-  const input = parseRestore(body);
-  if (!input.ok) return fail(400, "Send {channel, at} or {channel, undo: true}", input.error);
-  const login = input.value.channel.toLowerCase(),
-    key = "restore:" + login,
-    { undo, at } = input.value,
-    now = Date.now();
-  if (!LOGIN.test(login) || !(await channelState(env, login)))
-    return fail(404, `${login || "That channel"} is not set up`, "unknown_channel");
-  const last = undo ? await record<RestoreRecord | null>(env, key) : null;
-  if (undo && !last?.undo) return fail(409, `There is no restore to undo on ${login}`, "nothing_to_undo");
-  const inWindow =
-    Number.isFinite(at) && at >= now - RESTORE_WINDOW_MS + RESTORE_MARGIN_MS && at <= now - RESTORE_MARGIN_MS;
-  if (!undo && !inWindow) return fail(400, "Pick a time between 30 days ago and 1 minute ago", "invalid_restore_time");
-  const post = (path: string, data: unknown) => c.roomFetch(login, path, postJson(data));
-  // undo is only true here when last.undo is set (checked above)
-  const r = await post("/dev/restore", undo ? { bookmark: last!.undo } : { at });
-  if (!r.ok) {
-    const e = await r.json<RoomRefusal>().catch((): RoomRefusal => ({}));
-    const status = r.status === 501 ? 501 : 502;
-    return fail(status, e.error || "The channel room could not be restored", e.reason || "room_unavailable");
-  }
-  const point = await r.json<{ undo: string; revision: number }>(); // the room's /dev/restore answer
-  // The restore is now armed for the room's next start, so restart it right away: waiting would apply it at some
-  // random later moment. ctx.abort() ends the room's session, so this call fails by design.
-  await post("/dev/restart", {}).catch(() => null);
-  let after: { players: number; profiles: number } | null = null;
-  for (let i = 0; i < 3 && !after; i++)
-    after = await post("/dev/restored", { revision: point.revision })
-      // the room's /dev/restored answer
-      .then((x) => (x.ok ? x.json<{ players: number; profiles: number }>() : null))
-      .catch(() => null);
-  const saved = undo ? null : { at, restoredAt: now, by: c.user.login, undo: point.undo };
-  const undoSaved = await record(env, key, saved, now + RESTORE_WINDOW_MS).then(
-    () => true,
-    () => false,
-  );
-  if (!after) {
-    const error = "Restored, but the room has not started again yet. Open the channel page in a minute to check.";
-    return fail(502, error, "restart_pending", { undoSaved });
-  }
-  return json({
-    ok: true,
-    channel: login,
-    at: undo ? null : at,
-    undone: undo,
-    undoSaved,
-    players: after.players,
-    profiles: after.profiles,
-  });
 }
 
 // Owner Channels box: turn a channel off or on. Off from here sticks: the streamer can't turn it back on.
