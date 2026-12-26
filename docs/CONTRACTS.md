@@ -497,6 +497,9 @@ Bot replies and status (room table `bot_status`, one row):
   a submission, 1-24 characters). Replies: "Approved @a's character; it's on their fighter now." (the new name instead of "character" after a rename; the viewer's own label never goes to chat) (or "they can pick it on
   their fighter page." with no saved fighter), "Rejected @a's character.", "Removed @a's character; they're back to the
   default.", "@a has no character waiting." / "no approved character.", "Character names are 1-24 characters.".
+  `approve` needs a mod to have opened that exact picture (`GET /api/sprites/:channel/:id` sets `viewer_sprites.seen`;
+  a replacement is a new row, unseen), else "Open @a's character on the mod page's Characters tab first, then approve
+  it.", so a picture swapped after the look never goes live unchecked.
   A sprite with a walk cannot be approved from chat (chat shows no picture to check the frames): `!charac approve @a`
   replies "@a's character has a walk. Check and approve it on the mod page's Characters tab."; `!charac reject` and
   `!charac remove` still work. Anyone else gets "Only the broadcaster or a mod can review characters."
