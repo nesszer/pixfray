@@ -11,7 +11,7 @@ import { validPath, usage, logRoomEvent } from "../server/developer.ts";
 import { asEnv, asExecutionContext, must } from "./fakes.ts";
 import type { FakeState, Loose } from "./fakes.ts";
 import { INTERNAL, OWNER, SECRETS, memoryAuth, namespace, realRooms, signedIn, req, call } from "./worker-fakes.ts";
-import { digest } from "../server/auth.ts";
+import { authStub, digest } from "../server/auth.ts";
 import { BACKUP_RETRY, BackupWorkflow } from "../server/backup-workflow.ts";
 import type { BackupParams } from "../server/backup-workflow.ts";
 import type { WorkflowEvent, WorkflowStep, WorkflowStepConfig } from "cloudflare:workers";
@@ -459,6 +459,57 @@ test("restore arms the point, restarts the room, moves the revision past the old
   assert.equal(f.entries.has("restore:nesszerra"), false, "an undone restore leaves nothing to undo");
   const again = await post(f, "restore", { channel: "nesszerra", undo: true }, owner);
   assert.deepEqual([again.status, again.body.reason], [409, "nothing_to_undo"]);
+});
+
+test("a second restore of a channel is refused while one runs, and the lock frees itself afterwards", async () => {
+  const f = environment(),
+    owner = await f.owner(),
+    room = f.room("nesszerra"),
+    pitr = fakePitr(room);
+  addFighter(room, "11", "fighter1", [1000, 0, 0, 0]);
+  // holds restore A inside the room, after it has taken the lock, until the test releases it
+  let reached = () => {},
+    release = () => {};
+  const held = new Promise<void>((resolve) => (reached = resolve)),
+    gate = new Promise<void>((resolve) => (release = resolve));
+  const armBookmark = room.ctx.storage.onNextSessionRestoreBookmark;
+  let holding = true;
+  Object.assign(room.ctx.storage, {
+    async onNextSessionRestoreBookmark(b: string) {
+      if (holding) {
+        holding = false;
+        reached();
+        await gate;
+      }
+      return armBookmark.call(room.ctx.storage, b);
+    },
+  });
+  const at = Date.now() - 3 * 3600000;
+  const first = post(f, "restore", { channel: "nesszerra", at }, owner);
+  await held;
+  const busy = await post(f, "restore", { channel: "nesszerra", at: at - 60000 }, owner);
+  assert.deepEqual([busy.status, busy.body.reason], [409, "restore_running"], JSON.stringify(busy.body));
+  assert.equal(busy.body.error, "A restore of this channel is already running. Wait for it to finish.");
+  assert.deepEqual(pitr.times, [at], "the refused restore never reached the room");
+
+  release();
+  const done = await first;
+  assert.deepEqual([done.status, done.body.at], [200, at], JSON.stringify(done.body));
+  assert.equal(f.entries.get("restore:nesszerra").at, at, "the record names the restore the room applied");
+  const undo = await post(f, "restore", { channel: "nesszerra", undo: true }, owner);
+  assert.equal(undo.status, 200, "the lock was released when the first restore finished");
+});
+
+test("a restore lock left past its two minutes does not block the next restore", async () => {
+  const f = environment(),
+    owner = await f.owner(),
+    room = f.room("nesszerra");
+  fakePitr(room);
+  addFighter(room, "11", "fighter1", [1000, 0, 0, 0]);
+  const seeded = await authStub(f.env).write("restore-lock:nesszerra", "stale-token", Date.now() - 1000, null);
+  assert.equal(seeded.ok, true);
+  const r = await post(f, "restore", { channel: "nesszerra", at: Date.now() - 3 * 3600000 }, owner);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
 });
 
 test("restore refuses times outside the 30-day window, unknown channels, and local dev without PITR", async () => {
