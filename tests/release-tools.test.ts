@@ -73,7 +73,7 @@ async function cf() {
     if (env.FAKE_TELEMETRY_EXIT) process.exit(Number(env.FAKE_TELEMETRY_EXIT));
     if (env.FAKE_TELEMETRY_ANSWER !== undefined) return answer(env.FAKE_TELEMETRY_ANSWER);
     const p = body.parameters;
-    const all = JSON.parse(env.FAKE_EVENTS ?? "[]").filter((e) => joined(e, p.filters ?? [], p.filterCombination));
+    const all = JSON.parse(fs.readFileSync(env.FAKE_EVENTS_FILE, "utf8")).filter((e) => joined(e, p.filters ?? [], p.filterCombination));
     // the server's offset is the id of the last event already read
     const from = body.offset ? all.findIndex((e) => e.$metadata.id === body.offset) + 1 : 0;
     // like the real server: only the top-level limit counts (50 without it, 2000 at most); parameters.limit is ignored
@@ -143,11 +143,15 @@ function run(script: string, args: string[], env: Record<string, string> = {}): 
   sandboxes.push(dir);
   const bin = path.join(dir, "bin"),
     preload = path.join(dir, "preload.mjs"),
-    logFile = path.join(dir, "calls.log");
+    logFile = path.join(dir, "calls.log"),
+    eventsFile = path.join(dir, "events.json");
   mkdirSync(bin);
   writeFileSync(path.join(bin, "bunx"), "#!" + process.execPath + "\n", { mode: 0o755 }); // the preload answers for it
   writeFileSync(preload, PRELOAD);
   writeFileSync(logFile, "");
+  // a file, not the environment: Linux refuses to start a process with one variable over 128 KB
+  const { FAKE_EVENTS = "[]", ...rest } = env;
+  writeFileSync(eventsFile, FAKE_EVENTS);
   const childEnv = {
     ...process.env,
     PATH: bin + path.delimiter + (process.env["PATH"] ?? ""),
@@ -156,7 +160,8 @@ function run(script: string, args: string[], env: Record<string, string> = {}): 
     FAKE_LOG: logFile,
     FAKE_DEPLOYMENTS: splitList(ago(7200)),
     FAKE_COMMIT: COMMIT,
-    ...env,
+    FAKE_EVENTS_FILE: eventsFile,
+    ...rest,
   };
   const start = Date.now();
   return new Promise((resolve) => {
