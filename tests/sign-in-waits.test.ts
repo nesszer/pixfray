@@ -195,7 +195,6 @@ test("a validate answer naming another user or another app, or an owner id other
   for (const [name, tw] of [
     ["identity", { validateAs: "9" }],
     ["client", { clientId: "another-app" }],
-    ["owner", { owner: { ...OWNER, id: "999" } }],
     ["both", { validateAs: "9", owner: { ...OWNER, id: "999" } }],
   ] as const) {
     const w = world();
@@ -209,6 +208,17 @@ test("a validate answer naming another user or another app, or an owner id other
     assert.deepEqual(writesTo(asked, "owner:"), [], name);
     t.mock.restoreAll();
   }
+});
+
+test("an owner id other than OWNER_TWITCH_ID doesn't stop a plain sign-in, and writes no owner record", async (t) => {
+  const w = world();
+  twitch(t, w.log, { owner: { ...OWNER, id: "999" } });
+  const r = await signInFlow(w.env, "");
+  assert.equal(r.status, 303);
+  const asked = w.log.entries.map((e) => " " + e.what);
+  assert.notDeepEqual(writesTo(asked, "session:"), []);
+  assert.deepEqual(writesTo(asked, "owner:"), []);
+  t.mock.restoreAll();
 });
 
 test("a failed owner lookup still signs a viewer in, keeps the owner record, and refuses connect=1 with 502", async (t) => {

@@ -608,11 +608,16 @@ export async function handleAuth(
   const owner = (await answer(ownerRes, parseHelixUsers))?.[0]; // an unreadable answer counts as a failed lookup
   // A plain sign-in only needs its sign-out generation next, so that read runs beside the owner write.
   const plain = !pending.signup && !pending.connectMods && !pending.connect && !pending.bot;
+  // With OWNER_TWITCH_ID set, a login that now resolves to another id belongs to someone else: keep the stored owner record.
+  const drifted = Boolean(owner && env.OWNER_TWITCH_ID && env.OWNER_TWITCH_ID !== owner.id);
   let gen: Promise<number> | undefined;
   if (owner) {
-    if (env.OWNER_TWITCH_ID && env.OWNER_TWITCH_ID !== owner.id)
-      return refuse("owner_config", "Owner configuration mismatch", 403);
-    const kept = record(env, "owner:" + site.owner.login, { id: owner.id }, Date.now() + 90 * 86400000);
+    if (drifted && pending.connect) return refuse("owner_config", "Owner configuration mismatch", 403);
+    if (drifted)
+      console.warn("owner login resolves to another Twitch id than OWNER_TWITCH_ID; owner record not written");
+    const kept = drifted
+      ? undefined
+      : record(env, "owner:" + site.owner.login, { id: owner.id }, Date.now() + 90 * 86400000);
     if (plain) gen = signOutGen(env, user.id);
     await Promise.all([kept, gen]);
   } else if (pending.connect) return fail("Cannot resolve channel owner", 502);

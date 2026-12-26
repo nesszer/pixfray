@@ -21,7 +21,7 @@ export const SECRETS = {
   TWITCH_CLIENT_ID: "test-app",
   TWITCH_CLIENT_SECRET: "test-secret",
 };
-export type User = { id: string; login: string; displayName: string };
+export type User = { id: string; login: string; displayName: string; createdAt?: string };
 export const OWNER: User = { id: "1", login: "nesszerra", displayName: "nesszerra" },
   VIEWER: User = { id: "2", login: "viewer", displayName: "Viewer" };
 
@@ -312,7 +312,8 @@ export async function twitchSignIn(
   query: string,
   { as = VIEWER, scopes = [], owner = OWNER }: { as?: User; scopes?: string[]; owner?: User | Response } = {},
 ): Promise<Response> {
-  const helix = (u: User) => Response.json({ data: [{ id: u.id, login: u.login, display_name: u.displayName }] });
+  const helix = (u: User) =>
+    Response.json({ data: [{ id: u.id, login: u.login, display_name: u.displayName, created_at: u.createdAt }] });
   const twitch = t.mock.method(globalThis, "fetch", async (url: RequestInfo | URL) => {
     const u = String(url);
     if (u.endsWith("/oauth2/token")) return Response.json({ access_token: "user-token", refresh_token: "refresh-1" });
