@@ -102,7 +102,10 @@ version ids and shares, and the commands to run next.
   versions' commits, versions, tags and messages first. Without `--version` it refuses unless a split is active or
   the serving version got there by promoting the split right before it: otherwise the serving version came from a
   full deploy, another session or an earlier rollback, and "the version before it" could undo that work. Read the
-  printed commits, then pass `--version <uuid>` or `--force`.
+  printed commits, then pass `--version <uuid>` or `--force`. Before it moves traffic it reads the target's secrets
+  as a deploy does: a target missing `AUTH_SECRET` or `INTERNAL_SECRET` is refused, the missing names are printed,
+  and traffic is not moved. A target whose details can't be read stops `scripts/deploy.ts` before any move; the
+  release job's rollback (`scripts/release.ts`) warns and moves anyway.
 
 `step`, `promote` and `rollback` also re-read the deployments list just before moving traffic and refuse when it
 changed since they planned. That check can't be the last word: `workers deployments create` has no precondition

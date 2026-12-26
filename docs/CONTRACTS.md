@@ -971,7 +971,9 @@ bun run release:cut        # release PR only: roll changes/*.md into package.jso
   when it has no `BUILD_COMMIT` binding, via `commitFromTag` in `scripts/lib/deploy.ts`), `lifecycleExports`, `lifecycleRefusal`,
   `lifecycleFailure`, `uploadArgs`, `splitArgs`, the cf output parsers) are covered by `tests/rollout.test.ts`.
   `tests/dev-release.test.ts` keeps its GitHub-job tests; the job's rollback during a split changed with
-  `planRollback` (now the version that served before the split).
+  `planRollback` (now the version that served before the split). Both rollback paths refuse a target missing
+  `AUTH_SECRET` or `INTERNAL_SECRET` before moving traffic: `tests/release-tools.test.ts` (`scripts/deploy.ts`)
+  and `tests/dev-release.test.ts` (`scripts/release.ts`, which warns and moves when the target can't be read).
 
 - `bun.lock` downloads every package from `https://registry.npmjs.org/` (an entry's URL may also be empty, the
   default registry); `tests/lockfile.test.ts` fails on any other host, such as a local mirror's.

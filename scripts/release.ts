@@ -5,7 +5,8 @@
 // Needs CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID in the environment. Never prints either.
 // deploy = upload a new version (`cf workers versions create`, which builds the project), check that it
 // still has the Worker secrets, then point traffic at it (100%, or a gradual split with the current version).
-// rollback = point 100% of traffic at an older version (the previous deployment's main version by default).
+// rollback = point 100% of traffic at an older version (the previous deployment's main version by default). It refuses a
+// target missing the Worker secrets, the same check a deploy makes on the new version.
 import { spawnSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -135,6 +136,19 @@ export async function run(opts: ReleaseOpts, env: ApiEnv = process.env, deps: Re
   if (opts.command === "rollback") {
     const plan = planRollback(await deployments(), opts.version);
     if (!plan.target) throw new Error("No earlier version to roll back to; pass --version");
+    // Same secret check as a deploy: the target is read first, and a read that fails warns and goes on.
+    let missing: string[] = [];
+    try {
+      missing = missingSecrets(await call<VersionDetail>(script + "/versions/" + plan.target));
+    } catch (error) {
+      console.warn(
+        `release: could not read the secrets of ${plan.target} (${error instanceof Error ? error.message : String(error)}); rolling back without the check`,
+      );
+    }
+    if (missing.length)
+      throw new Error(
+        `Rollback target ${plan.target} is missing secrets ${missing.join(", ")}. Traffic was not moved.`,
+      );
     if (!opts.dryRun) await deployTo([{ version_id: plan.target, percentage: 100 }], opts.message || "rollback");
     log([
       `### Rollback ${opts.target}${opts.dryRun ? " (dry run)" : ""}`,

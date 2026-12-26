@@ -97,7 +97,10 @@ test("deploy and rollback plans pick the right versions", () => {
   ]);
 });
 
-function fakeCloudflare(versionBindings = [{ name: "AUTH_SECRET" }, { name: "INTERNAL_SECRET" }]) {
+const BOTH_SECRETS = [{ name: "AUTH_SECRET" }, { name: "INTERNAL_SECRET" }];
+
+// versionBindings is the new version V(7); targetBindings is the rollback target V(2).
+function fakeCloudflare(versionBindings = BOTH_SECRETS, targetBindings = BOTH_SECRETS) {
   // stub call records: the tests read them by property
   const calls: Loose[] = [];
   // api() always passes init with headers; the empty default only mirrors fetch's signature
@@ -124,6 +127,7 @@ function fakeCloudflare(versionBindings = [{ name: "AUTH_SECRET" }, { name: "INT
         ],
       });
     if (u.pathname.endsWith("/versions/" + V(7))) return ok({ resources: { bindings: versionBindings } });
+    if (u.pathname.endsWith("/versions/" + V(2))) return ok({ resources: { bindings: targetBindings } });
     return new Response(JSON.stringify({ success: false, errors: [{ message: "not found" }] }), { status: 404 });
   };
   return { calls, fetch };
@@ -194,6 +198,78 @@ test("rollback points all traffic at the previous version; dry run changes nothi
     run(parseArgs(["rollback", "--target", "test"]), {}, { fetch: dry.fetch }),
     /CLOUDFLARE_API_TOKEN/,
   );
+});
+
+async function captureWarnings(fn: () => Promise<unknown>): Promise<{ warnings: string[] }> {
+  const saved = console.warn,
+    warnings: string[] = [];
+  console.warn = (...parts: unknown[]) => warnings.push(parts.join(" "));
+  try {
+    await fn();
+  } finally {
+    console.warn = saved;
+  }
+  return { warnings };
+}
+
+test("rollback reads the target's secrets first and moves traffic when both are there", async () => {
+  const cf = fakeCloudflare();
+  await run(parseArgs(["rollback", "--target", "production", "--version", V(2)]), ENV, {
+    fetch: cf.fetch,
+    summary() {},
+  });
+  const read = cf.calls.findIndex((c) => c.method === "GET" && c.path.endsWith("/versions/" + V(2)));
+  const post = cf.calls.findIndex((c) => c.method === "POST");
+  assert.ok(read >= 0 && read < post);
+  assert.deepEqual(cf.calls[post].body.versions, [{ version_id: V(2), percentage: 100 }]);
+});
+
+test("rollback refuses a target missing INTERNAL_SECRET and moves no traffic", async () => {
+  const cf = fakeCloudflare(undefined, [{ name: "AUTH_SECRET" }]);
+  await assert.rejects(
+    run(parseArgs(["rollback", "--target", "production", "--version", V(2)]), ENV, { fetch: cf.fetch, summary() {} }),
+    (error: Error) =>
+      /missing secrets INTERNAL_SECRET/.test(error.message) && /Traffic was not moved/.test(error.message),
+  );
+  assert.ok(!cf.calls.some((c) => c.method === "POST"));
+});
+
+test("rollback refuses a target missing both secrets and names both", async () => {
+  const cf = fakeCloudflare(undefined, []);
+  await assert.rejects(
+    run(parseArgs(["rollback", "--target", "production", "--version", V(2)]), ENV, { fetch: cf.fetch, summary() {} }),
+    /missing secrets AUTH_SECRET, INTERNAL_SECRET/,
+  );
+  assert.ok(!cf.calls.some((c) => c.method === "POST"));
+});
+
+test("rollback with no version checks the previous version's secrets before moving traffic", async () => {
+  const cf = fakeCloudflare(undefined, [{ name: "INTERNAL_SECRET" }]);
+  await assert.rejects(
+    run(parseArgs(["rollback", "--target", "production"]), ENV, { fetch: cf.fetch, summary() {} }),
+    /missing secrets AUTH_SECRET/,
+  );
+  assert.ok(cf.calls.some((c) => c.method === "GET" && c.path.endsWith("/versions/" + V(2))));
+  assert.ok(!cf.calls.some((c) => c.method === "POST"));
+});
+
+test("rollback warns and still moves traffic when the target's details can't be read", async () => {
+  const cf = fakeCloudflare();
+  let reads = 0;
+  // api() always passes init with headers; the empty default only mirrors fetch's signature
+  const fetch = async (url: string, init: FakeInit = {} as FakeInit) => {
+    if (new URL(url).pathname.endsWith("/versions/" + V(2))) {
+      reads += 1;
+      return new Response(JSON.stringify({ success: false, errors: [{ message: "boom" }] }), { status: 500 });
+    }
+    return cf.fetch(url, init);
+  };
+  const { warnings } = await captureWarnings(() =>
+    run(parseArgs(["rollback", "--target", "production", "--version", V(2)]), ENV, { fetch, summary() {} }),
+  );
+  assert.equal(reads, 1);
+  assert.ok(warnings.some((w) => /could not read/.test(w) && /secrets/.test(w)));
+  assert.deepEqual(cf.calls.at(-1).body.versions, [{ version_id: V(2), percentage: 100 }]);
 });
 
 // Bun parses the YAML (YAML 1.2, so `on` stays a string). Bun runs every script here, so a missing Bun fails the

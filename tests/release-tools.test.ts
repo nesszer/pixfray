@@ -92,7 +92,10 @@ async function cf() {
     log("versions-span " + t0 + " " + Date.now());
     const text = (value) => ({ type: "plain_text", text: value });
     const vars = { BUILD_COMMIT: text(env.FAKE_COMMIT), BUILD_VERSION: text("1.2.3") };
-    return answer(JSON.stringify({ id, number: 1, annotations: {}, env: vars, created_on: "2026-12-01T00:00:00Z" }));
+    // FAKE_SECRETS: {"<version id>": ["AUTH_SECRET", ...]} names the secrets a version has; default both
+    const secrets = JSON.parse(env.FAKE_SECRETS ?? "{}")[id] ?? ["AUTH_SECRET", "INTERNAL_SECRET"];
+    const bindings = secrets.map((name) => ({ name, type: "secret_text" }));
+    return answer(JSON.stringify({ id, number: 1, annotations: {}, env: vars, bindings, created_on: "2026-12-01T00:00:00Z" }));
   }
   process.stderr.write("fake cf: unhandled " + words.join(" ") + "\\n");
   process.exit(2);
@@ -311,6 +314,22 @@ describe("rollout status and check", { concurrency: 4 }, () => {
       assert.equal(r.code, 1, r.out);
       assert.match(r.out, PROBLEM);
     });
+});
+
+describe("rollout rollback checks the target's secrets", { concurrency: 4 }, () => {
+  test("moves traffic to a target with both secrets", async () => {
+    const r = await rollout(["rollback", "--version", VB]);
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.log, /call .*deployments create/, "the split was not sent");
+  });
+
+  test("refuses a target missing INTERNAL_SECRET and moves no traffic", async () => {
+    const r = await rollout(["rollback", "--version", VB], { FAKE_SECRETS: JSON.stringify({ [VB]: ["AUTH_SECRET"] }) });
+    assert.notEqual(r.code, 0, r.out);
+    assert.match(r.out, /missing secrets INTERNAL_SECRET/);
+    assert.match(r.out, /traffic was not moved/);
+    assert.doesNotMatch(r.log, /deployments create/, "a refused rollback made a call that moves traffic");
+  });
 });
 
 describe("rollout check --soak", { concurrency: 4 }, () => {
