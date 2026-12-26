@@ -168,7 +168,8 @@ On channels that use the PixFray bot, you and your mods can also review from cha
 lists who is waiting, `!charac approve @name` approves (add a new name after it to rename the
 sprite, for example `!charac approve @name Iron Knight`), `!charac reject @name` turns it down
 and `!charac remove @name` takes an approved sprite away. Chat shows no link to the picture, so
-check it on the Characters tab first. A sprite with walk frames can only be approved on the Characters
+open it on the Characters tab first: chat approves only a picture you or a mod has opened there. If the viewer
+sends a new one after that, reload the tab and check it again. A sprite with walk frames can only be approved on the Characters
 tab, where the four frames are shown; `!charac reject` and `!charac remove` still work from chat.
 
 ## 7. Channel point rewards (optional)

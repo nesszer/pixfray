@@ -15,6 +15,30 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.35.8 - 2026-12-26
+
+A built-in channel's sign-up now checks the Twitch id, not only the name. If a built-in streamer renamed and someone else
+took the old name, that person's sign-up replaced the channel's stored Twitch token, so their own moderators could run
+the channel and the real ones lost access.
+
+- `server/channels.ts`: `signUp` answers `taken` for a built-in channel unless the account has its `builtinChannelIds` id,
+  as it already did for signed-up channels.
+- `tests/built-in-sign-up.test.ts`: the newcomer is refused and nothing stored changes; the real streamer still signs up.
+
+Turning a channel off or on now keeps the right result when two changes arrive together: the site owner's change always
+saves, and a streamer's change is checked again if the channel changed in between.
+
+- `server/auth.ts`: `AuthStore.write` takes the value the caller read and answers 409 when it is no longer the live one.
+- `server/channels.ts`: `setPaused` (streamer) and `signUp` save that way; three tries, then 409 `changed`.
+- `tests/channel-switch.test.ts`: overlapping changes by the owner, the streamer and a second sign-up.
+
+`!charac approve @name` approves only a picture a mod has opened on the mod page's Characters tab. If the viewer
+replaced it since, chat asks the mod to open the new one first. Reject, remove and the mod page work as before.
+
+- `server/sprites.ts`: `viewer_sprites.seen`, set when a mod loads the picture by id; `reviewSprite` takes `seenOnly`.
+- `server/room-bot.ts`: `!charac` passes it and answers with where to look.
+- `tests/charac-swap.test.ts`: a swap, a delete and resend, the list and own preview, reject and the page's approve.
+
 ## 0.35.7 - 2026-12-26
 
 The overlay's browser test catches six faults it used to miss, and finishes in about 24 seconds instead of 39. Checks that could never fail or only repeated another test are gone.
