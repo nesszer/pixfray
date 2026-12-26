@@ -42,6 +42,7 @@ type ArenaClientOptions = {
 
 const MAX_SEEN_EVENTS = 2000;
 const MAX_RETRY_MS = 30_000;
+const ANSWER_MS = 10_000; // the last part of watchdogMs: how long the room has to answer the watchdog's own ping
 
 function revisionOf(value: unknown) {
   const revision = Number(isObject(value) ? value.revision : undefined);
@@ -64,6 +65,8 @@ export function createArenaClient({
   // A socket can go half open: the network dropped but no close event came, so the overlay would freeze on its last
   // picture. The client sends "ping" every pingMs and the room's auto-response answers "pong" without waking it, so a
   // socket with no message at all for watchdogMs is dead and gets replaced. 0 turns either off.
+  // A hidden page (an OBS source whose scene is off) runs its timers only once a minute, so silence alone may just mean
+  // no ping went out: the watchdog sends one itself and waits ANSWER_MS for the answer before it replaces the socket.
   pingMs = 20_000,
   watchdogMs = 45_000,
   fetchImpl = (...args: Parameters<typeof fetch>) => fetch(...args),
@@ -216,10 +219,22 @@ export function createArenaClient({
     }, retryInMs);
   }
 
+  function sendPing() {
+    if (socket?.readyState !== 1) return;
+    try {
+      socket.send("ping");
+    } catch {
+      /* the watchdog notices */
+    }
+  }
   let watchdog: ReturnType<typeof setTimeout> | null = null;
   function armWatchdog() {
     clearTimeout(watchdog!); // clearTimeout(null) does nothing
-    watchdog = stopped || !(watchdogMs > 0) ? null : setTimeout(watchdogTick, watchdogMs);
+    watchdog = stopped || !(watchdogMs > 0) ? null : setTimeout(watchdogAsk, watchdogMs - ANSWER_MS);
+  }
+  function watchdogAsk() {
+    sendPing();
+    watchdog = setTimeout(watchdogTick, ANSWER_MS); // any message clears it (handleMessage)
   }
   // Drop the current socket without waiting for its close event and open a fresh one now.
   function reconnectNow() {
@@ -249,12 +264,7 @@ export function createArenaClient({
       stopped || !(pingMs > 0)
         ? null
         : setInterval(() => {
-            if (socket !== activeSocket || activeSocket.readyState !== 1) return;
-            try {
-              activeSocket.send("ping");
-            } catch {
-              /* the watchdog notices */
-            }
+            if (socket === activeSocket) sendPing();
           }, pingMs);
   }
 
