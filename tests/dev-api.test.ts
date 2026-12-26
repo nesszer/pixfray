@@ -1441,6 +1441,30 @@ test("a failed prune still logs the rooms that failed before it, then fails the 
   );
 });
 
+test("a log step that fails keeps the first error, and a report that fails still prunes", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const at = Date.UTC(2026, 9, 9, 9);
+  // as: only do() is called; a step named in `down` fails for good
+  const failing = (down: Record<string, string>, ran: string[] = []) =>
+    ({
+      do: async (name: string, ...rest: unknown[]) => {
+        ran.push(name);
+        if (down[name]) throw new Error(down[name]);
+        return (rest.at(-1) as () => Promise<unknown>)(); // as: the callback is always the last argument
+      },
+    }) as unknown as WorkflowStep; // as: only do() is called
+  const f = environment({ BACKUPS: fakeD1() });
+  const flow = new BackupWorkflow(asExecutionContext({}), f.env);
+  await assert.rejects(
+    flow.run(flowEvent(at), failing({ "list channels": "list down", "log list channels": "log down" })),
+    /list down/,
+  );
+  f.down.add("miolafff");
+  const ran: string[] = [];
+  await flow.run(flowEvent(at), failing({ report: "report down" }, ran));
+  assert.equal(ran.at(-1), "prune");
+});
+
 test("a same-day start that finds the instance errored or terminated returns false, so the cron backs up itself", async () => {
   const at = Date.UTC(2026, 9, 9, 9);
   for (const status of ["errored", "terminated"])

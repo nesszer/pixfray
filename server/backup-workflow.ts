@@ -30,8 +30,16 @@ export class BackupWorkflow extends WorkflowEntrypoint<Env, BackupParams> {
       return env.ROOMS.get(env.ROOMS.idFromName(channel)).fetch("https://room" + path, { ...init, headers });
     };
     // A step that fails for good is logged, then the instance errors: the log is what shows why the day has no backup.
+    // A log step that fails itself neither hides that failure nor stops the run.
+    const logStep = async (name: string, e: unknown, context: Record<string, unknown>): Promise<void> => {
+      try {
+        await step.do(name, async () => logWorkerError(env, e, context));
+      } catch (error) {
+        console.error("backup workflow could not log", name, e, error);
+      }
+    };
     const failedStep = async (name: string, e: unknown): Promise<never> => {
-      await step.do("log " + name, async () => logWorkerError(env, e, { step: name }));
+      await logStep("log " + name, e, { step: name });
       throw e;
     };
     // Steps run again only when they haven't finished, so the list is read once and the order stays the same.
@@ -54,9 +62,7 @@ export class BackupWorkflow extends WorkflowEntrypoint<Env, BackupParams> {
     }
     const failed = results.filter((r) => !r.ok);
     if (failed.length)
-      await step.do("report", async () =>
-        logWorkerError(env, new Error(`Daily backup failed for ${failed.length} channel(s)`), { failed }),
-      );
+      await logStep("report", new Error(`Daily backup failed for ${failed.length} channel(s)`), { failed });
     await step
       // !: checked above
       .do("prune", BACKUP_RETRY, async () => pruneBackups(env.BACKUPS!, at))
