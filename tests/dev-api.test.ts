@@ -582,6 +582,30 @@ test("a restore that outlived its lock still saves its undo point when no other 
   assert.equal(f.entries.get("restore:nesszerra").at, at);
 });
 
+test("a time restore still runs when the last restore's record can't be read; an undo is refused", async () => {
+  const f = environment(),
+    owner = await f.freshOwner(),
+    room = f.room("nesszerra"),
+    auth = authStub(f.env),
+    get = f.env.AUTH.get.bind(f.env.AUTH);
+  fakePitr(room);
+  addFighter(room, "11", "fighter1", [1000, 0, 0, 0]);
+  f.env.AUTH.get = (id) => {
+    return Object.assign(get(id), {
+      read: async (key: string) => {
+        if (key === "restore:nesszerra") throw new Error("AuthStore down");
+        return auth.read(key);
+      },
+    });
+  };
+  const at = Date.now() - 3 * 3600000,
+    done = await post(f, "restore", { channel: "nesszerra", at }, owner);
+  assert.deepEqual([done.status, done.body.undoSaved], [200, true], JSON.stringify(done.body));
+  assert.equal(f.entries.get("restore:nesszerra").at, at);
+  const undo = await post(f, "restore", { channel: "nesszerra", undo: true }, owner);
+  assert.equal(undo.status, 503, JSON.stringify(undo.body));
+});
+
 test("a restore lock left past its two minutes does not block the next restore", async () => {
   const f = environment(),
     owner = await f.freshOwner(),

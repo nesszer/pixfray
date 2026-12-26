@@ -41,7 +41,12 @@ async function takeRestoreLock(env: Env, login: string): Promise<string | null> 
 }
 // Takes the lock again just before the record is written: a restore that stalled past the two minutes may have lost it.
 // True while no other restore of the channel holds it, or finished since `last` was read.
-async function keepRestoreLock(env: Env, login: string, token: string, last: RestoreRecord | null): Promise<boolean> {
+async function keepRestoreLock(
+  env: Env,
+  login: string,
+  token: string,
+  last: RestoreRecord | null | undefined,
+): Promise<boolean> {
   const take = async (was: string | null): Promise<boolean> =>
     (await authStub(env).write("restore-lock:" + login, token, Date.now() + RESTORE_LOCK_MS, was)).ok;
   if (await take(token)) return true;
@@ -85,7 +90,11 @@ async function restoreLocked(
   now: number,
 ): Promise<Response> {
   const key = "restore:" + login;
-  const last = await record<RestoreRecord | null>(env, key);
+  // Only an undo needs the last record. A time restore runs without it (undefined: not read, which matches no record).
+  const last = await record<RestoreRecord | null>(env, key).catch((error: unknown) => {
+    if (undo) throw error;
+    return undefined;
+  });
   if (undo && !last?.undo) return fail(409, `There is no restore to undo on ${login}`, "nothing_to_undo");
   const inWindow =
     Number.isFinite(at) && at >= now - RESTORE_WINDOW_MS + RESTORE_MARGIN_MS && at <= now - RESTORE_MARGIN_MS;
