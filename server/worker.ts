@@ -66,7 +66,8 @@ import { bodyJson, bodyOr, json, postJson, refuse } from "./http.ts";
 import { SEND_HEADER } from "./internal-key.ts";
 import type { Env } from "./env.ts";
 import type { Access, TwitchUser } from "./auth.ts";
-import { requestReads } from "./request-auth.ts";
+import { ownAdmin } from "./own-admin.ts";
+import { isPublicRead, requestReads } from "./request-auth.ts";
 import { lootRuns } from "./loot.ts";
 export { ChannelRoom, AuthStore, BackupWorkflow };
 import type { JsonObject } from "./parse.ts";
@@ -231,23 +232,6 @@ const PAGE_HEADERS = {
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "strict-origin-when-cross-origin",
 };
-// The bare mod page (/admin/ without ?channel=) for a signed-in streamer: their own channel's controls. Decided here,
-// so the page doesn't load once to find out and then jump. Anyone else gets the page's sign-in or set-up message.
-async function ownAdmin(request: Request, env: Env, url: URL): Promise<string | null> {
-  if (!env.AUTH_SECRET || !env.INTERNAL_SECRET) return null;
-  try {
-    const user = (await session(request, env))?.user;
-    if (!user?.login) return null;
-    const st = await channelState(env, user.login);
-    if (!isOn(st) && st !== "paused") return null;
-    if (!(await access(env, user, user.login)).canManage) return null;
-    const to = new URL(url);
-    to.searchParams.set("channel", user.login);
-    return to.href;
-  } catch {
-    return null;
-  }
-}
 // Test site only: DEV_TOOLS_TOKEN is declared only by `cf deploy --mode test`, and only the test secrets file holds it
 // (cf deploy uploads every key in the file, declared or not), so production has no token to match.
 // A matching "Authorization: Bearer" acts as the owner, for scripts/devtools.ts (docs/DEVTOOLS.md), only on
@@ -607,15 +591,8 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
       return json({ ok, ...buildInfo(env) }, ok ? 200 : 503);
     }
     if (!env.INTERNAL_SECRET || !env.AUTH_SECRET) return json({ error: "Server secrets are not configured" }, 503);
-    // The dev token is the owner only on DEV_OWNER_PATHS; elsewhere it is nobody (and reads no session cookie).
-    // A signed-in channel request reads its session, owner, channel and mod records in one call (request-auth.ts).
-    const read = dev ? undefined : await requestReads(request, env, CHANNEL_ROUTE.exec(path)?.[2]);
-    const s = dev ? null : await session(request, env, read),
-      user = dev ? (DEV_OWNER_PATHS.test(path) ? await devUser(env) : null) : s?.user || null,
-      owner = await isOwner(env, user, read);
+    // These three never depend on who asks, so they come before the session read.
     if (path.startsWith("/api/devtools/")) return await devtoolsRoute(request, env, path, dev);
-    if (path === "/api/session")
-      return json({ user, owner, configured: configured(env), channels: CHANNELS, productionEnabled: false });
     // /play/ asks which stream the viewer watches, so nobody saves a fighter on the wrong channel.
     if (path === "/api/channels")
       return json({ channels: await publicChannels(env), defaultChannel: site.defaultChannel });
@@ -624,6 +601,22 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
       return await edgeCached(url.origin + path, EDGE_TTL.picker, ctx, async () =>
         json(await picker(request, env, url)),
       );
+    const match = CHANNEL_ROUTE.exec(path);
+    // A public read of a channel that is on answers everyone alike, so it looks nobody up. A paused channel still
+    // reads who asks: the site owner passes the owner's switch.
+    const seen =
+      !dev && match?.[1] && match[2] && isPublicRead(request, url, match[1], match[3])
+        ? await channelState(env, match[2])
+        : undefined;
+    const nobody = dev || (seen !== undefined && seen !== "paused");
+    // The dev token is the owner only on DEV_OWNER_PATHS; elsewhere it is nobody (and reads no session cookie).
+    // Any other signed-in channel request reads its session, owner, channel and mod records in one call (request-auth.ts).
+    const read = nobody ? undefined : await requestReads(request, env, match?.[2]);
+    const s = nobody ? null : await session(request, env, read),
+      user = dev ? (DEV_OWNER_PATHS.test(path) ? await devUser(env) : null) : s?.user || null,
+      owner = await isOwner(env, user, read);
+    if (path === "/api/session")
+      return json({ user, owner, configured: configured(env), channels: CHANNELS, productionEnabled: false });
     if (path.startsWith("/api/sentry/")) return await sentryRoute(request, env, path, user, owner);
     if (path.startsWith("/api/feedback/")) return await feedbackRoute(request, env, path, user, owner);
     if (path.startsWith("/api/dev/"))
@@ -639,11 +632,10 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
         chatAction: (channel, action, opts) => chatAction(internal, env, url, channel, action, opts),
         waitUntil: (p) => ctx?.waitUntil?.(p),
       });
-    const match = CHANNEL_ROUTE.exec(path);
     if (!match) return json({ error: "Not found" }, 404);
     // route and channel are required groups in the pattern, and route is a ROUTES key; id is optional
     const [, route, channel, id] = match as RegExpExecArray & [string, keyof typeof ROUTES, string, string | undefined];
-    const state = await channelState(env, channel, read);
+    const state = seen !== undefined ? seen : await channelState(env, channel, read);
     const reads = request.method === "GET";
     // A channel the owner turned off, or held for review, keeps only the streamer's sign-in and admin page (read),
     // the public lists and the viewer's own reads. Its admin writes, uploads and public image bytes stay closed.
@@ -670,6 +662,7 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
       const limited = await writeLimit(env, user.id);
       if (limited) return limited;
     }
+    const reported = (p: Promise<unknown>) => ctx?.waitUntil(p.catch((e) => logWorkerError(env, e, { path })));
     return await ROUTES[route]({
       request,
       env,
@@ -679,9 +672,10 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
       user,
       owner,
       dev,
+      share: !dev && !heldByOwner,
       id: id || "",
       bodyJson,
-      access: () => access(env, user, channel, read),
+      access: () => access(env, user, channel, read, ctx?.waitUntil && reported),
       roomFetch: (p, init) => rooms(channel, p, init),
       ctx,
     });
@@ -718,6 +712,9 @@ type RouteArgs = {
   /** The test site's dev token sent this. It is the owner only on DEV_OWNER_PATHS, and on /api/dev, /api/admin and
    * /api/assets writes only for the ops in developer.ts DEV_TOKEN_ALLOWED; elsewhere it is nobody. */
   dev: boolean;
+  /** The answer may be kept in the colo's cache: false for the dev token, and while the site owner has the channel off
+   * (then only the owner gets one). */
+  share: boolean;
   id: string;
   bodyJson: typeof bodyJson;
   access: () => Promise<Access>;
@@ -732,11 +729,11 @@ const getOnly =
   async (a) =>
     a.request.method === "GET" ? route(a) : json({ error: "Method not allowed" }, 405);
 const ROUTES = {
-  // The public snapshot, the same for every viewer, kept 2 s in the colo's cache (server/edge-cache.ts). The owner and
-  // the dev token pass a paused channel's gate, so their answer is never stored.
-  state: getOnly(({ request, env, url, channel, owner, dev, ctx }) =>
+  // The public snapshot, the same for every viewer, kept 2 s in the colo's cache (server/edge-cache.ts). Stored
+  // only when `share` allows it.
+  state: getOnly(({ request, env, url, channel, share, ctx }) =>
     edgeCached(url.origin + url.pathname, EDGE_TTL.state, ctx, () => internal(request, env, channel, "/state"), {
-      store: !owner && !dev,
+      store: share,
       restamp: restampState,
     }),
   ),
@@ -746,11 +743,11 @@ const ROUTES = {
   profile,
   leaderboard: getOnly(leaderboard),
   // Saved looks for the overlay: public, the same fields the leaderboard shows, kept 2 s in the colo's cache per login
-  // list. Not stored for the owner or the dev token, as for state.
-  looks: getOnly(({ request, env, url, channel, owner, dev, ctx }) => {
+  // list, when `share` allows it, as for state.
+  looks: getOnly(({ request, env, url, channel, share, ctx }) => {
     const u = "?u=" + encodeURIComponent(looksLogins((url.searchParams.get("u") || "").slice(0, 600)).join(","));
     const ask = () => internal(request, env, channel, "/looks" + u);
-    return edgeCached(url.origin + url.pathname + u, EDGE_TTL.looks, ctx, ask, { store: !owner && !dev });
+    return edgeCached(url.origin + url.pathname + u, EDGE_TTL.looks, ctx, ask, { store: share });
   }),
   // Built-in characters plus the channel's own, the same for every viewer: kept 10 s in the colo's cache. ?fresh=1
   // skips the cached copy (and replaces it): the overlay after an unknown sprite id, the fighter page after a change.

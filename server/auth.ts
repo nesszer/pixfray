@@ -12,7 +12,7 @@ import { confirmSignUp, holdSignUp, logSignUp } from "./sign-up.ts";
 import { turnstileOn, verifyTurnstile } from "./turnstile.ts";
 import type { DailyResult, HitResult } from "./ratelimit.ts";
 import type { SiteStep, StepTotals } from "./setup-steps.ts";
-import { parseHelixUsers, parseModerators, parseTwitchTokens, parseTwitchValidation } from "./parse.ts";
+import { parseHelixUsers, parseTwitchTokens, parseTwitchValidation } from "./parse.ts";
 import type { Env } from "./env.ts";
 import type { Parsed, TwitchTokens } from "./parse.ts";
 
@@ -373,7 +373,7 @@ export function pointsScopes(env: Env, channel: string): string[] {
   return [...base, POINTS_SCOPE];
 }
 /** A Twitch answer through its parser (server/parse.ts): null for an error status, a non-JSON body or a refusal. */
-async function answer<T>(r: Response | null, parse: (v: unknown) => Parsed<T>): Promise<T | null> {
+export async function answer<T>(r: Response | null, parse: (v: unknown) => Parsed<T>): Promise<T | null> {
   if (!r?.ok) return null;
   const parsed = parse(await r.json<unknown>().catch(() => undefined));
   return parsed.ok ? parsed.value : null;
@@ -415,6 +415,7 @@ export async function isOwner(
   return owner?.id === user.id;
 }
 export { safeNext };
+export { access } from "./access.ts";
 export function cookie(name: string, value: string, age: number): string {
   return name + "=" + value + "; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=" + age;
 }
@@ -498,7 +499,7 @@ export async function handleAuth(
       pending = { signup: true, mods, next: "/admin/" };
       scope = mods ? (env.CHAT_BOT === "1" ? "moderation:read channel:bot" : "moderation:read") : "";
     } else {
-      // No ?channel (the bare /admin/ page): sign in only; the Worker then opens the account's own channel (worker.ts ownAdmin).
+      // No ?channel (the bare /admin/ page): sign in only; the Worker then opens the account's own channel (own-admin.ts).
       const asked = safeNext(url.searchParams.get("next") || "/"),
         askedUrl = new URL(asked, "https://next.invalid");
       const bare =
@@ -701,8 +702,12 @@ export type Broadcaster = {
   helix: (path: string, init?: RequestInit) => Promise<Response>;
 };
 // The broadcaster token a sign-in stored for this channel, or null. Renewals and validations are saved back.
-export async function openBroadcaster(env: Env, channel: string): Promise<Broadcaster | null> {
-  const encrypted = await record<StoredSeal | null>(env, "broadcaster:" + channel);
+export async function openBroadcaster(
+  env: Env,
+  channel: string,
+  read: Reads = storeReads(env),
+): Promise<Broadcaster | null> {
+  const encrypted = await read<StoredSeal | null>("broadcaster:" + channel);
   if (!encrypted) return null;
   let token = await unseal<BroadcasterToken>(env, encrypted);
   const keep = async () => keepBroadcaster(env, channel, await seal(env, token));
@@ -762,39 +767,4 @@ export async function openBroadcaster(env: Env, channel: string): Promise<Broadc
       return r;
     },
   };
-}
-const verdict = (moderator: boolean, reason = moderator ? "" : "Current Twitch moderator role required"): Access => ({
-  owner: false,
-  moderator,
-  canManage: moderator,
-  reason,
-});
-export async function access(
-  env: Env,
-  user: TwitchUser | null | undefined,
-  channel: string,
-  read: Reads = storeReads(env),
-): Promise<Access> {
-  const owner = await isOwner(env, user, read);
-  if (owner) return { owner: true, moderator: false, canManage: true };
-  if (!user) return { owner: false, moderator: false, canManage: false, reason: "Sign in with Twitch" };
-  // The broadcaster manages their own channel; the login comes from Twitch at sign-in, never from a form field.
-  if (await isBroadcaster(env, user, channel, read))
-    return { owner: false, broadcaster: true, moderator: false, canManage: true };
-  // The Helix verdict is cached for a minute so a raid of signed-in viewers can't exhaust the broadcaster's rate limit.
-  const cacheKey = "mod:" + channel + ":" + user.id,
-    cached = await read<boolean | null>(cacheKey);
-  if (cached !== null) return verdict(cached === true);
-  const broadcaster = await openBroadcaster(env, channel);
-  if (!broadcaster) return verdict(false, "Broadcaster must connect moderator authorization");
-  const { scopes, checked } = await broadcaster.validate();
-  if (checked && !scopes.includes("moderation:read")) throw new Error("Broadcaster authorization is invalid");
-  const r = await broadcaster.helix(
-    "/moderation/moderators?broadcaster_id=" + broadcaster.userId + "&user_id=" + encodeURIComponent(user.id),
-  );
-  const mods = await answer(r, parseModerators);
-  if (!mods) throw new Error("Current moderator role cannot be verified");
-  const moderator = mods.includes(user.id);
-  await record(env, cacheKey, moderator, Date.now() + 60000);
-  return verdict(moderator);
 }
