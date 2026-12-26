@@ -4,7 +4,7 @@ import test from "node:test";
 import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
 import worker from "../server/worker.ts";
-import { CONNECT_SCOPES, record } from "../server/auth.ts";
+import { CONNECT_SCOPES, digest, record, type Session } from "../server/auth.ts";
 import type { Env } from "../server/env.ts";
 import { asEnv, asExecutionContext, fakeCtx, must, type Loose } from "./fakes.ts";
 import {
@@ -90,11 +90,17 @@ function timedAuth(
 type Twitch = {
   as?: User;
   validateAs?: string;
+  /** The app the token was made for, as validate answers it. */
+  clientId?: string;
   scopes?: string[];
   owner?: User | "fail" | "down";
 };
 // Twitch as the sign-in calls it, each call logged. The owner lookup answers `owner`, a failure, or a rejected fetch.
-function twitch(t: TestContext, log: Log, { as = VIEWER, validateAs, scopes = [], owner = OWNER }: Twitch) {
+function twitch(
+  t: TestContext,
+  log: Log,
+  { as = VIEWER, validateAs, clientId = SECRETS.TWITCH_CLIENT_ID, scopes = [], owner = OWNER }: Twitch,
+) {
   const helix = (u: User) => Response.json({ data: [{ id: u.id, login: u.login, display_name: u.displayName }] });
   t.mock.method(globalThis, "fetch", (url: RequestInfo | URL) => {
     const u = String(url);
@@ -102,7 +108,7 @@ function twitch(t: TestContext, log: Log, { as = VIEWER, validateAs, scopes = []
     return log.run("twitch", u.replace(/^https:\/\/[^/]+/, ""), async () => {
       if (u.endsWith("/oauth2/token")) return Response.json({ access_token: "user-token", refresh_token: "refresh-1" });
       if (u.endsWith("/oauth2/validate"))
-        return Response.json({ client_id: SECRETS.TWITCH_CLIENT_ID, user_id: validateAs ?? as.id, scopes });
+        return Response.json({ client_id: clientId, user_id: validateAs ?? as.id, scopes });
       if (u.includes("users?login=" + OWNER.login)) {
         if (owner === "down") throw new Error("owner lookup rejected");
         if (owner === "fail") return new Response("nope", { status: 500 });
@@ -173,9 +179,22 @@ test("a session from before a sign-out everywhere is refused, and a new sign-in 
   assert.equal((await (await ask(old)).json<Loose>()).user, null);
 });
 
-test("a validate answer naming another user, or an owner id other than OWNER_TWITCH_ID, gives 403 and stores no session", async (t) => {
+test("a new session keeps the account's stored sign-out generation, and 0 without one", async (t) => {
+  for (const gen of [0, Date.now() - DAY]) {
+    const w = world();
+    if (gen) await record(w.env, "sessgen:" + VIEWER.id, { gen }, Date.now() + DAY);
+    twitch(t, w.log, {});
+    const key = must(cookieOf(await signInFlow(w.env, "")).split("=")[1]);
+    const made = await record<Session | null>(w.env, "session:" + (await digest(key)));
+    assert.equal(made?.gen, gen);
+    t.mock.restoreAll();
+  }
+});
+
+test("a validate answer naming another user or another app, or an owner id other than OWNER_TWITCH_ID, gives 403 and stores no session", async (t) => {
   for (const [name, tw] of [
     ["identity", { validateAs: "9" }],
+    ["client", { clientId: "another-app" }],
     ["owner", { owner: { ...OWNER, id: "999" } }],
     ["both", { validateAs: "9", owner: { ...OWNER, id: "999" } }],
   ] as const) {
@@ -184,8 +203,10 @@ test("a validate answer naming another user, or an owner id other than OWNER_TWI
     const r = await signInFlow(w.env, "");
     assert.equal(r.status, 403, name);
     assert.equal(r.headers.get("set-cookie"), null, name + " sent a session cookie");
-    assert.deepEqual(writesTo(w.auth.calls, "session:"), [], name);
-    assert.deepEqual(writesTo(w.auth.calls, "owner:"), [], name);
+    // the log lists a write when it is asked for, so one nobody waited for counts too
+    const asked = w.log.entries.map((e) => " " + e.what);
+    assert.deepEqual(writesTo(asked, "session:"), [], name);
+    assert.deepEqual(writesTo(asked, "owner:"), [], name);
     t.mock.restoreAll();
   }
 });
