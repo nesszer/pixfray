@@ -58,7 +58,7 @@ import {
 import { json } from "./http.ts";
 import type { BotMessage, ChatOutcome, JsonObject, Profile, ProfileTable } from "./room-shared.ts";
 import { leaderboard, spriteHooks } from "./room-routes.ts";
-import { reviewSprite, SPRITE_LIMITS, spriteOfLogin, waitingLogins } from "./sprites.ts";
+import { reviewSprite, SPRITE_LIMITS, spriteOfLogin, waitingLogins, type SpriteReview } from "./sprites.ts";
 import {
   botMayPost,
   checkin,
@@ -236,12 +236,9 @@ function characReply(room: ChannelRoom, channel: string, words: string[], actor:
   if (!id) return verb === "remove" ? `@${login} has no approved character.` : `@${login} has no character waiting.`;
   const rename = verb === "approve" ? words.slice(3).join(" ") : "";
   const sprites = spriteHooks(room, channel);
-  const out = reviewSprite(
-    room,
-    sprites.hooks,
-    { id, action: verb, actor: actor || "mod", ...(rename ? { label: rename } : {}) },
-    Date.now(),
-  );
+  const review: SpriteReview = { id, action: verb, actor: actor || "mod", seenOnly: true };
+  if (rename) review.label = rename;
+  const out = reviewSprite(room, sprites.hooks, review, Date.now());
   const changed = sprites.changed();
   if (changed) room.broadcast(changed);
   if (!out.ok)
@@ -251,7 +248,9 @@ function characReply(room: ChannelRoom, channel: string, words: string[], actor:
         ? `This channel has ${SPRITE_LIMITS.maxLive} approved characters; remove one first.`
         : out.reason === "walk_unseen"
           ? `@${login}'s character has a walk. Check and approve it on the mod page's Characters tab.`
-          : `@${login}'s character was already reviewed.`;
+          : out.reason === "unseen"
+            ? `Open @${login}'s character on the mod page's Characters tab first, then approve it.`
+            : `@${login}'s character was already reviewed.`;
   if (out.status === "rejected") return `Rejected @${login}'s character.`;
   if (out.status === "removed") return `Removed @${login}'s character; they're back to the default.`;
   // The viewer's own label stays out of chat unless the mod typed it.

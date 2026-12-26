@@ -1099,7 +1099,8 @@ test("!charac: mods list, approve (with a rename), reject and remove viewer char
     r.sql("SELECT status, label FROM viewer_sprites WHERE user_id = ? ORDER BY created_at DESC", userId)[0];
   assert.equal(await mod("!charac"), "No characters waiting.");
   const id1 = (await send("u1", "alice", "Knight")).body.pending.id;
-  await send("u7", "zed", "Ghost");
+  const id7 = (await send("u7", "zed", "Ghost")).body.pending.id;
+  for (const id of [id1, id7]) await r.call("/sprites/png/" + id); // a mod opens both on the mod page
   r.sql("UPDATE viewer_sprites SET created_at = 1"); // both sent in one millisecond: still listed in send order
 
   assert.match(await r.line("u2", "bob", "!charac approve @alice"), /only the broadcaster or a mod/i);
@@ -1165,13 +1166,14 @@ test("!charac approve points to the mod page for a walk sprite; reject still wor
 
 test("!charac approve: the channel's approved-sprite limit holds in chat too", async () => {
   const r = await botRoom({}, "bob");
-  await r.post("/sprites", {
+  const sent = await r.post("/sprites", {
     userId: "u1",
     username: "bob",
     displayName: "Bob",
     label: "Slime",
     image: b64(makePng(64, 96)),
   });
+  await r.call("/sprites/png/" + sent.body.pending.id);
   r.sql(
     "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 300) INSERT INTO viewer_sprites (id, user_id, username, display_name, label, status, png, bytes, width, height, ai, created_at) SELECT 'v-seed-' || i, 's' || i, 's' || i, 'S', 'Seed', 'live', X'', 0, 64, 96, 0, i FROM n",
   );

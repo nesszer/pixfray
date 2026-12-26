@@ -10,7 +10,19 @@ import type { HelixUser } from "../server/auth.ts";
 import type { HelixPage } from "../server/channels.ts";
 import type { Env } from "../server/env.ts";
 import { asEnv, must } from "./fakes.ts";
-import { ORIGIN, OWNER, SECRETS, namespace, sqliteAuth, signIn, req, call, status, type User } from "./worker-fakes.ts";
+import {
+  ORIGIN,
+  OWNER,
+  SECRETS,
+  builtinIds,
+  namespace,
+  sqliteAuth,
+  signIn,
+  req,
+  call,
+  status,
+  type User,
+} from "./worker-fakes.ts";
 
 function environment() {
   forgetChannel();
@@ -187,6 +199,7 @@ test("a cancelled consent goes back to /start with no channel and no session", a
 
 test("a built-in channel signing up stays built in", async (t) => {
   const { env } = environment();
+  builtinIds(t, { miolafff: "2" });
   const mio = { id: "2", login: "miolafff", displayName: "miolafff" };
   assert.equal(await where(t, env, mio), "/admin/?channel=miolafff&signed_in=1#chat");
   assert.equal(await record(env, "channel:miolafff"), null);

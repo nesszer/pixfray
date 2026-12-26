@@ -64,7 +64,7 @@ export type HelixUser = {
 };
 type EntryRow = { value: string; expires: number };
 /** What AuthStore.write answers: ok, or the refusal with the HTTP status the fetch route gives it. */
-export type WriteResult = { ok: true } | { ok: false; error: string; status: 400 | 413 };
+export type WriteResult = { ok: true } | { ok: false; error: string; status: 400 | 409 | 413 };
 /** One row from AuthStore.list. */
 export type ListedRow = { key: string; value: unknown };
 /**
@@ -76,8 +76,8 @@ export interface AuthApi {
   read(key: string): unknown;
   /** The live records a signed-in channel request needs, by key (server/request-auth.ts); RPC only. */
   readSignedIn(key: string, channel: string): Record<string, unknown>;
-  /** Stores value until expires (ms); refuses a bad expiry (400) or a value over 20,000 JSON characters (413). */
-  write(key: string, value: unknown, expires: number): Promise<WriteResult>;
+  /** Stores value until expires (ms), or only while the live value is still `was` (409); refuses a bad expiry (400) or over 20,000 JSON characters (413). */
+  write(key: string, value: unknown, expires: number, was?: unknown): Promise<WriteResult>;
   remove(key: string): void;
   /** Removes the row and answers its live value in one statement, so a code can only ever be read once. */
   take(key: string): unknown;
@@ -124,7 +124,7 @@ export class AuthStore extends DurableObject<Env, unknown> implements AuthApi {
   readSignedIn(key: string, channel: string): Record<string, unknown> {
     return signedInRecords((k) => this.read(k), key, channel);
   }
-  async write(key: string, value: unknown, expires: number): Promise<WriteResult> {
+  async write(key: string, value: unknown, expires: number, was?: unknown): Promise<WriteResult> {
     checkKey(key);
     // Channel registry rows and the modsconnected markers live ~20 years; everything else at most 100 days.
     if (
@@ -134,6 +134,8 @@ export class AuthStore extends DurableObject<Env, unknown> implements AuthApi {
       return { ok: false, error: "Invalid expiry", status: 400 };
     const text = JSON.stringify(value);
     if (text === undefined || text.length > 20000) return { ok: false, error: "Record too large", status: 413 };
+    if (was !== undefined && JSON.stringify(this.read(key)) !== JSON.stringify(was))
+      return { ok: false, error: "Record changed", status: 409 };
     this.ctx.storage.sql.exec(
       "INSERT INTO entries(key,value,expires) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,expires=excluded.expires",
       key,
@@ -148,7 +150,6 @@ export class AuthStore extends DurableObject<Env, unknown> implements AuthApi {
     this.ctx.storage.sql.exec("DELETE FROM entries WHERE key=?", checkKey(key));
   }
   take(key: string): unknown {
-    // One statement: the row is removed and returned atomically, so a code can only ever be read once.
     const row = this.ctx.storage.sql
       .exec<EntryRow>("DELETE FROM entries WHERE key=? RETURNING value,expires", checkKey(key))
       .toArray()[0];
@@ -158,7 +159,6 @@ export class AuthStore extends DurableObject<Env, unknown> implements AuthApi {
   hit(key: string, limit?: number, windowMs?: number): Promise<HitResult> {
     return hit(this.ctx, checkKey(key), limit, windowMs);
   }
-  // site-wide daily AI redraw cap (server/ratelimit.ts); dailyHit() clamps whatever arrives
   daily(key: string, limit: number): Promise<DailyResult> {
     return dailyHit(this.ctx, checkKey(key), Number(limit));
   }
@@ -209,8 +209,8 @@ export class AuthStore extends DurableObject<Env, unknown> implements AuthApi {
     if (request.method === "GET") return Response.json(this.read(key));
     if (request.method === "POST") {
       // write() checks expires with Number.isFinite before it is used
-      const { value, expires } = await request.json<{ value: unknown; expires: number }>();
-      const done = await this.write(key, value, expires);
+      const { value, expires, was } = await request.json<{ value: unknown; expires: number; was?: unknown }>();
+      const done = await this.write(key, value, expires, was);
       return done.ok ? Response.json({ ok: true }) : Response.json({ error: done.error }, { status: done.status });
     }
     if (request.method === "DELETE") {
