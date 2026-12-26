@@ -163,7 +163,7 @@ export class ChannelRoom extends DurableObject<Env> {
   // public, so the room helpers in pets, sprites, uploads and developer can take the room
   declare ctx: DurableObjectState<{}>; // DurableObject's own Props default
   declare env: Env;
-  /** Last time each held-duel reason was logged. */
+  /** Last time each held-duel reason was logged, and when the duel-limit line last went out (key duel_limit). */
   declare heldLogged: Record<string, number> | undefined;
   declare commandCooldowns: Map<string, number> | undefined;
   /** EventSub Message-Id -> the message's Twitch timestamp (server/dedupe.ts). */

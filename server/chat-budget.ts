@@ -16,6 +16,8 @@ export const CHATTER_PER_HOUR = 300;
 /** Commands one channel plays in a UTC day; the broadcaster and mods get MOD_RESERVE more, so !fray off still works. */
 export const CHANNEL_PER_DAY = 5_000;
 export const MOD_RESERVE = 200;
+/** Duels a room may start in a UTC day (server/duel-day.ts holds the count). */
+export { DUELS_PER_DAY } from "./duel-day.ts";
 /** Chatters remembered per room; past it the one quiet the longest is forgotten. */
 export const MAX_CHATTERS = 2_000;
 const MINUTE = 60_000,

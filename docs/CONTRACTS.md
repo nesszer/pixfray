@@ -435,6 +435,13 @@ that only the broadcaster and mods can use. A line past a limit answers `{ok:tru
 count is the ids in `eventsub_seen` plus `command_day` (the ones the sweep deleted), so it survives a restart. Reaching
 the day limit logs one warning. Verification and revocation messages are never limited.
 
+Duel limit (server/duel-day.ts): a channel starts at most `DUELS_PER_DAY` (500) duels a UTC day. A duel counts when it
+rolls (`beginDuel`), so a challenge that is opened but never accepted costs nothing. At the limit `!fight`, a bot fight,
+`!rematch` and a new challenge start nothing and change no money or Elo; the bot answers once per 10 minutes per room,
+otherwise silent. A challenge opened before the limit can still be accepted, so the day can end up to the number of
+open challenges over the limit. The count is `GameState.duelDay` ({day, n}), saved with the game state (no extra row),
+hidden from the public state, and reset at 00:00 UTC.
+
 Message types:
 - `webhook_callback_verification`: answers 200 `text/plain` with `challenge`. Chat counts as
   connected when the subscription is `enabled` or its verification arrived (in either order).

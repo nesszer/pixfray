@@ -507,6 +507,8 @@ export function chatReplyText(o: {
     }
     case "channel_full":
       return "Every ring is taken! Try again in a moment.";
+    case "duel_limit":
+      return "PixFray duels are done for today here. More after midnight UTC.";
     case "rematch_cooldown":
       return `Rematch in ${secs((result.retryAt || now) - now)} s! Catch your breath first.`;
     case "bot_cooldown":

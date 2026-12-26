@@ -3,10 +3,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ChannelRoom } from "../server/channel.ts";
-import { CHANNEL_PER_DAY, CHATTER_PER_HOUR, CHATTER_PER_MINUTE, MOD_RESERVE } from "../server/chat-budget.ts";
+import {
+  CHANNEL_PER_DAY,
+  CHATTER_PER_HOUR,
+  CHATTER_PER_MINUTE,
+  DUELS_PER_DAY,
+  MOD_RESERVE,
+} from "../server/chat-budget.ts";
 import { claimMessage, commandsToday, EVENTSUB_DEDUPE_MS } from "../server/dedupe.ts";
 import { asEnv, fakeCtx, fakeSql } from "./fakes.ts";
 import { roomCall } from "./worker-fakes.ts";
+import { botRoom } from "./channel-room.ts";
 import type { FakeState } from "./fakes.ts";
 
 const SECRET = "test-only-internal-secret-0123456789";
@@ -170,4 +177,197 @@ test("a chatter with no id is limited too, and a clock that steps back doesn't l
   assert.equal((await say(r, "!ranks", { user: "" })).reason, "chatter_limit");
   now -= 3_600_000;
   assert.notEqual((await say(r, "!ranks", { user: "" })).reason, "chatter_limit");
+});
+
+// Duels a day: a duel is counted when it starts (rolls), so an open challenge costs nothing until it is accepted.
+const DAY_MS = 86_400_000;
+const DUEL_LIMIT_TEXT = /duels are done for today/;
+const money = (r: { state: () => { players: { userId: string; dollars?: number; elo: number }[] } }) =>
+  r.state().players.map((p) => [p.userId, p.dollars ?? 0, p.elo]);
+
+test("duel limit: at 500 duels a day a new challenge, a bot fight and a rematch start nothing, change no money or Elo, and answer once per 10 minutes", async (t) => {
+  let now = START;
+  t.mock.method(Date, "now", () => now);
+  const r = await botRoom({ BOT_LOGIN: "pixfray" }, "alice", "bob");
+  const day = Math.floor(START / DAY_MS);
+  r.edit((s) => {
+    s.duelDay = { day, n: DUELS_PER_DAY };
+  });
+  const before = money(r);
+  const duels = r.state().duels.length;
+  assert.match(await r.line("u1", "alice", "!fight @bob"), DUEL_LIMIT_TEXT);
+  assert.equal(await r.line("u1", "alice", "!fight @bob"), "", "the same room, 10 minutes later is the next reply");
+  assert.equal(await r.line("u1", "alice", "!fight @pixfray"), "", "a bot fight inside the window is silent too");
+  now += 10 * 60_000;
+  assert.match(await r.line("u1", "alice", "!fight @pixfray"), DUEL_LIMIT_TEXT, "a bot fight answers after 10 minutes");
+  assert.equal(r.state().duels.length, duels, "no duel opened or started");
+  // The bot joins the arena as a fighter before a bot fight is refused; its row is the only new one.
+  assert.deepEqual(
+    money(r).filter(([id]) => before.some(([b]) => b === id)),
+    before,
+    "money and Elo unchanged on refusal",
+  );
+  assert.equal(r.state().duelDay?.n, DUELS_PER_DAY, "the count stays at the limit");
+});
+
+// The SQL statements that wrote rows while `run` ran.
+const writesBy = async (r: { ctx: FakeState }, run: () => Promise<unknown>) => {
+  const statements: string[] = [];
+  const sql = r.ctx.storage.sql;
+  const exec = sql.exec.bind(sql);
+  // The wrapper returns the same cursor; it only records which statements wrote rows.
+  const wrapped = (...args: [string, ...unknown[]]) => {
+    // The spread forwards the original arguments; the cast restores the overloaded signature the fake binds.
+    const cursor = exec(...(args as Parameters<typeof exec>));
+    if (cursor.rowsWritten) statements.push(args[0]);
+    return cursor;
+  };
+  // Same overloaded signature as the fake's exec, so the wrapper can replace it.
+  sql.exec = wrapped as typeof sql.exec;
+  try {
+    await run();
+  } finally {
+    sql.exec = exec;
+  }
+  return statements;
+};
+
+test("duel limit: a refused bot fight or challenge writes no profile or duel rows", async (t) => {
+  let now = START;
+  t.mock.method(Date, "now", () => now);
+  const r = await botRoom({ BOT_LOGIN: "pixfray" }, "alice", "bob");
+  r.edit((s) => {
+    s.duelDay = { day: Math.floor(START / DAY_MS), n: DUELS_PER_DAY };
+  });
+  await connect(r);
+  const players = r.state().players.length;
+  now += 10 * 60_000;
+  const botFight = await writesBy(r, () => r.line("u1", "alice", "!fight @pixfray"));
+  now += 10 * 60_000;
+  const challenge = await writesBy(r, () => r.line("u1", "alice", "!fight @bob"));
+  assert.equal(r.state().players.length, players, "the bot did not join the arena");
+  assert.equal(r.state().duels.length, 0, "no duel row");
+  assert.equal(
+    [...botFight, ...challenge].filter((sql) => /INTO profiles|UPDATE profiles|duels/.test(sql)).length,
+    0,
+    "a refused bot fight or challenge writes no profile or duel row",
+  );
+});
+
+test("duel limit: a rematch at 500 duels starts nothing", async (t) => {
+  let now = START;
+  t.mock.method(Date, "now", () => now);
+  const r = await botRoom({ BOT_LOGIN: "pixfray" }, "alice", "bob");
+  await r.line("u1", "alice", "!fight @pixfray");
+  now += 3 * 60_000;
+  r.edit((s) => {
+    s.duelDay = { day: Math.floor(START / DAY_MS), n: DUELS_PER_DAY };
+  });
+  const duels = r.state().duels.length;
+  const before = money(r);
+  assert.match(await r.line("u1", "alice", "!rematch"), /^$|duels are done/);
+  assert.equal(r.state().duels.length, duels, "no duel opened");
+  assert.deepEqual(money(r), before, "money and Elo unchanged");
+});
+
+test("duel limit: a challenge opened under the limit is counted only when accepted, and the accept is allowed past the limit", async (t) => {
+  const now = START;
+  t.mock.method(Date, "now", () => now);
+  const r = await botRoom({}, "alice", "bob", "cara", "dan");
+  const day = Math.floor(START / DAY_MS);
+  r.edit((s) => {
+    s.duelDay = { day, n: DUELS_PER_DAY - 1 };
+  });
+  assert.match(await r.line("u1", "alice", "!fight @bob"), /bob/, "a challenge is not counted yet");
+  assert.equal(r.state().duelDay?.n, DUELS_PER_DAY - 1);
+  await r.say("u2", "bob", "!accept");
+  assert.equal(r.state().duelDay?.n, DUELS_PER_DAY, "the accept starts the duel and counts it");
+  assert.match(
+    await r.line("u3", "cara", "!fight @dan"),
+    /^$|duels are done/,
+    "a new challenge is refused at the limit",
+  );
+});
+
+test("duel limit: the count survives a restart on the same storage", async (t) => {
+  const now = START;
+  t.mock.method(Date, "now", () => now);
+  const r = await botRoom({}, "alice", "bob");
+  await r.line("u1", "alice", "!fight @bob");
+  await r.say("u2", "bob", "!accept");
+  const day = Math.floor(START / DAY_MS);
+  assert.deepEqual(r.state().duelDay, { day, n: 1 });
+  const again = roomOn(r.ctx);
+  assert.deepEqual(again.readState("nesszerra").duelDay, { day, n: 1 }, "a new room reads the same count");
+});
+
+test("duel limit: resets at UTC midnight", async (t) => {
+  let now = START;
+  t.mock.method(Date, "now", () => now);
+  const r = await botRoom({}, "alice", "bob");
+  const day = Math.floor(START / DAY_MS);
+  r.edit((s) => {
+    s.duelDay = { day, n: DUELS_PER_DAY };
+  });
+  now = Date.UTC(2026, 11, 27, 0, 0, 5);
+  const reply = await r.line("u1", "alice", "!fight @bob");
+  assert.doesNotMatch(reply, DUEL_LIMIT_TEXT);
+  assert.match(reply, /bob/);
+});
+
+test("duel limit: a duel already running finishes after the limit is reached", async (t) => {
+  const now = START;
+  t.mock.method(Date, "now", () => now);
+  const r = await botRoom({}, "alice", "bob");
+  await r.line("u1", "alice", "!fight @bob");
+  await r.say("u2", "bob", "!accept");
+  r.edit((s) => {
+    s.duelDay = { day: Math.floor(START / DAY_MS), n: DUELS_PER_DAY };
+  });
+  assert.doesNotMatch(await r.line("u1", "alice", "!attack"), DUEL_LIMIT_TEXT, "a running duel keeps playing");
+  assert.equal(r.state().duelDay?.n, DUELS_PER_DAY, "moves do not count as duels");
+});
+
+test("duel limit: other commands still work at the limit", async (t) => {
+  const now = START;
+  t.mock.method(Date, "now", () => now);
+  const r = await botRoom({}, "alice", "bob");
+  r.edit((s) => {
+    s.duelDay = { day: Math.floor(START / DAY_MS), n: DUELS_PER_DAY };
+  });
+  assert.match(await r.line("u1", "alice", "!ranks"), /./);
+  assert.doesNotMatch(await r.line("u1", "alice", "!wallet"), DUEL_LIMIT_TEXT);
+});
+
+test("duel limit: a state saved before the counter existed still runs duels", async (t) => {
+  const now = START;
+  t.mock.method(Date, "now", () => now);
+  const r = await botRoom({}, "alice", "bob");
+  r.edit((s) => {
+    delete s.duelDay;
+  });
+  await r.line("u1", "alice", "!fight @bob");
+  await r.say("u2", "bob", "!accept");
+  assert.equal(r.state().duels.filter((d) => d.status === "completed").length, 1);
+  assert.equal(r.state().duelDay?.n, 1);
+});
+
+test("duel limit: the most past the limit is the open challenges (at most maxDuels - 1 extra)", async (t) => {
+  const now = START;
+  t.mock.method(Date, "now", () => now);
+  const names = ["alice", "bob", "cara", "dan"] as const;
+  const ids = ["u1", "u2", "u3", "u4"] as const;
+  const r = await botRoom({}, ...names);
+  r.edit((s) => {
+    s.duelDay = { day: Math.floor(START / DAY_MS), n: DUELS_PER_DAY - 1 };
+  });
+  await r.line(ids[0], names[0], "!fight @bob");
+  await r.line(ids[2], names[2], "!fight @dan");
+  await r.say(ids[1], names[1], "!accept");
+  await r.say(ids[3], names[3], "!accept");
+  assert.equal(
+    r.state().duelDay?.n,
+    DUELS_PER_DAY + 1,
+    "two challenges opened at 499 are both accepted: the overshoot is 1 here",
+  );
 });

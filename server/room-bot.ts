@@ -668,8 +668,10 @@ export async function runCommand(
   const actorRegistered =
     r.reason !== "ranked_sign_in_required" ||
     room.ctx.storage.sql.exec("SELECT 1 FROM profiles WHERE user_id = ?", userId).toArray().length > 0;
+  const reply =
+    r.reason === "duel_limit" && !duelLimitNoticeDue(room, now) ? "" : answer(r, result.state, actorRegistered);
   return done(
-    answer(r, result.state, actorRegistered),
+    reply,
     r.reason || (r.ok ? action : "error"),
     r.swings
       ? {
@@ -679,6 +681,14 @@ export async function runCommand(
         }
       : {},
   );
+}
+
+// The duel-limit line goes out at most once every 10 minutes per room; the refusals in between stay silent.
+function duelLimitNoticeDue(room: ChannelRoom, now: number): boolean {
+  const last = (room.heldLogged ||= {});
+  if (now - (last.duel_limit || 0) < 600_000) return false;
+  last.duel_limit = now;
+  return true;
 }
 
 // A reply the room didn't send. Logged as a warning at most once a minute per reason (cooldowns aren't logged).

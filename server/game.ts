@@ -35,6 +35,8 @@ import type {
   Untrusted,
 } from "./model.ts";
 import { DEFAULT_CONFIG, duelInactivityMs } from "./model.ts";
+import { countDuel, duelDayFull, normalizeDuelDay } from "./duel-day.ts";
+import { duelHasUser, hasOpenDuel, isOpen, openDuels, pairKey, setDuel } from "./duel-day.ts";
 
 // Shop prices before the 2026-10-06 cut. A stored config still at one of these moves to the new default once
 // (priceSchema 2); a price a mod changed is kept.
@@ -189,19 +191,8 @@ function addEvent(state: GameState, type: string, now: number, details: { [field
   if (state.events.length > MAX_RECENT_EVENTS) state.events.splice(0, state.events.length - MAX_RECENT_EVENTS);
 }
 
-const isOpen = (duel: Duel): boolean => duel.status === "pending" || duel.status === "active";
-const openDuels = (state: GameState): Duel[] => state.duels.filter(isOpen);
-const setDuel = (duel: Duel, fields: Partial<Duel>): void => void Object.assign(duel, fields);
-
 const player = (state: GameState, userId: unknown): Player | undefined =>
   state.players.find((item) => item.userId === userId);
-const duelHasUser = (duel: Duel, userId: string): boolean => duel.a === userId || duel.b === userId;
-
-export function hasOpenDuel(state: GameState, userId: string): boolean {
-  return openDuels(state).some((duel) => duelHasUser(duel, userId));
-}
-
-const pairKey = (a: string, b: string): string => [a, b].sort().join(":");
 
 function recentProfile(
   state: GameState,
@@ -351,6 +342,7 @@ function challengeBlock(state: GameState, actor: Player, target: Player, now: nu
   const down = actor.respawnAt > now ? actor : target.respawnAt > now ? target : null;
   if (down) return { ok: false, reason: "respawning", userId: down.userId, retryAt: down.respawnAt }; // name who is knocked out, not who asked
   if (openDuels(state).length >= state.config.maxDuels) return { ok: false, reason: "channel_full" };
+  if (duelDayFull(state.duelDay, now)) return { ok: false, reason: "duel_limit" };
   if (lock) return { ok: false, reason: "rematch_cooldown", retryAt: lock.until };
   return null;
 }
@@ -501,6 +493,7 @@ function beginDuel(state: GameState, duel: Duel, now: number, event: CommandEven
   const a = player(state, duel.a);
   const b = player(state, duel.b);
   if (!a?.registered || !b?.registered) return { ok: false, reason: "ranked_sign_in_required" };
+  countDuel(state, now);
   const young = Array.isArray(event.newAccounts) ? event.newAccounts : [];
   const left = pairRankedLeft(state, duel.a, duel.b);
   if (a.bot || b.bot) duel.unrated = "bot";
@@ -857,6 +850,8 @@ function applyCommand(
     const botId = normalizeUserId(bot?.userId),
       botName = normalizeUsername(bot?.username);
     const aimsAtBot = parsed.action === "duel" ? parsed.target === botName : actor.lastOpponentId === botId;
+    if (bot && botId && botName && aimsAtBot && duelDayFull(state.duelDay, now))
+      return { ok: false, reason: "duel_limit" };
     if (bot && botId && botName && aimsAtBot && !ensureBotFighter(state, bot, now))
       return { ok: false, reason: "active_player_cap" };
     let target;
@@ -1433,6 +1428,7 @@ export function normalizeGameState(input: StoredState): GameState {
   state.revision = Number.isInteger(state.revision) && state.revision >= 0 ? state.revision : 0;
   state.chat = { ...initial.chat, ...(state.chat && typeof state.chat === "object" ? state.chat : {}) };
   delete state.relay;
+  normalizeDuelDay(state);
   // A stored state without its own config gets DEFAULT_CONFIG, not the new-channel values that createInitialState filled in
   state.config = normalizeConfig(input?.config ? state.config : null);
   // The challenge timeout's default rose from 30 s to 60 s on 2026-12-23: a channel still at 30 s moves once
