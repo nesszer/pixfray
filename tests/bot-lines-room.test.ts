@@ -2,6 +2,7 @@ import test from "node:test";
 import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { AuthStore } from "../server/auth.ts";
+import type { ModeratedReport } from "../server/bot-lines.ts";
 import { sendChatMessage, sendChatMessages } from "../server/eventsub.ts";
 import { asEnv, fakeCtx, fakeSql, rpcOf, type FakeSql } from "./fakes.ts";
 import { forgetStoreCaches } from "./worker-fakes.ts";
@@ -23,13 +24,16 @@ const WINDOW_MS = 30000;
 const LIMIT = 20;
 const noSleep = async () => {};
 
-type Gate = { botLine(line: { channel: string; system: boolean }): Promise<{ ok: boolean }> };
+type Gate = {
+  botLine(line: { channel: string; system: boolean }): Promise<{ ok: boolean }>;
+  botModerated(report: ModeratedReport): Promise<void>;
+};
 type Tw = ReturnType<typeof fakeTwitch>;
 type Post = { channel: string; message: string; at: number };
 type Viewer = { id: string; login: string; when?: (second: number) => boolean };
 type Room = { channel: string; viewers: Viewer[] };
 
-const OPEN: Gate = { botLine: async () => ({ ok: true }) };
+const OPEN: Gate = { botLine: async () => ({ ok: true }), botModerated: async () => {} };
 
 /** An AuthStore over one SQL database; the gate is its botLine. */
 function gateStore(sql: FakeSql) {
@@ -268,4 +272,51 @@ test("B9 the window is written to entries on the sixth line, not before", async 
   assert.equal(saved(), 0);
   assert.ok((await gate.botLine({ channel: "c5", system: false })).ok);
   assert.equal(saved(), 1);
+});
+
+test("T4 four moderated rooms, 18 lines each inside 30 s: all 72 are posted", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: NOW });
+  const tw = fakeTwitch(t);
+  forgetStoreCaches();
+  const { store, gate } = gateStore(fakeSql());
+  const env = asEnv({ ...tw.env, AUTH: authOf(store, () => gate) });
+  const channels = ["m1", "m2", "m3", "m4"];
+  for (const channel of channels) await gate.botModerated({ channel, moderated: true });
+  let n = 0;
+  for (let i = 0; i < 18; i++)
+    for (const channel of channels) {
+      const res = await sendChatMessage(env, {
+        broadcasterId: channel,
+        senderId: "u9",
+        message: channel + " line " + ++n,
+        system: true,
+        sleep: noSleep,
+      });
+      assert.ok(res.sent, channel + " line " + n + " refused: " + res.reason);
+    }
+  assert.equal(tw.sent.length, 72);
+});
+
+test("T5 a moderated channel keeps posting after an unmoderated one is refused", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: NOW });
+  const tw = fakeTwitch(t);
+  forgetStoreCaches();
+  const { store, gate } = gateStore(fakeSql());
+  const env = asEnv({ ...tw.env, AUTH: authOf(store, () => gate) });
+  await gate.botModerated({ channel: "mod", moderated: true });
+  let n = 0;
+  const say = (channel: string) =>
+    sendChatMessage(env, {
+      broadcasterId: channel,
+      senderId: "u9",
+      message: channel + " line " + ++n,
+      system: true,
+      sleep: noSleep,
+    });
+  // System lines fill the account's 18 slots; the 19th unmoderated line is refused.
+  for (let i = 0; i < 18; i++) assert.ok((await say("plain")).sent, "plain line " + i);
+  assert.equal((await say("plain")).reason, "bot_busy");
+  for (let i = 0; i < 30; i++) assert.ok((await say("mod")).sent, "moderated line " + i);
+  assert.equal((await say("plain")).reason, "bot_busy");
+  assert.equal(tw.sent.length, 48);
 });

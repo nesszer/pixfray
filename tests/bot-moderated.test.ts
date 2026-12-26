@@ -8,7 +8,8 @@ import { moderatedReports, type ModeratedReport } from "../server/bot-lines.ts";
 import * as channels from "../server/channels.ts";
 import { isOn } from "../server/channels.ts";
 import type { Reads } from "../server/request-auth.ts";
-import { asEnv } from "./fakes.ts";
+import { AuthStore } from "../server/auth.ts";
+import { asEnv, fakeCtx, fakeSql, rpcOf, type FakeSql } from "./fakes.ts";
 import { shortWaits } from "./short-waits.ts";
 import { ORIGIN, SECRETS } from "./worker-fakes.ts";
 
@@ -63,19 +64,17 @@ const chatEvent = (over: Record<string, unknown> = {}) => ({
   badges: [{ set_id: "moderator", id: "1", info: "" }],
   ...over,
 });
-const sayChat = async (event: object, over: Partial<EventsubDeps> = {}) =>
-  handleEventsub(
-    await signed("notification", "channel.chat.message", { broadcaster_user_id: BUILT_IN_ID }, event),
-    env,
-    deps(over),
-  );
+const sayChat = async (
+  event: object,
+  over: Partial<EventsubDeps> = {},
+  condition: object = { broadcaster_user_id: BUILT_IN_ID },
+) => handleEventsub(await signed("notification", "channel.chat.message", condition, event), env, deps(over));
 
-// A reporter that records each report it sends; the fake send never fails unless a test makes it.
-function recorder(fail = false) {
+// A reporter that records each report it sends.
+function recorder() {
   const sent: ModeratedReport[] = [];
   const reporter = moderatedReports(
     async (report) => {
-      if (fail) throw new Error("gate down");
       sent.push(report);
     },
     () => NOW,
@@ -125,10 +124,124 @@ test("a line from someone who is not the bot account is not reported", async () 
 });
 
 test("a failed report keeps the webhook at 204 and is not remembered, so the next line reports again", async () => {
-  const failing = recorder(true);
-  const res = await sayChat(chatEvent(), { reportBotModerated: failing.reporter });
-  assert.equal(res.status, 204);
-  const working = recorder();
-  await sayChat(chatEvent(), { reportBotModerated: working.reporter });
-  assert.deepEqual(working.sent, [{ channel: BUILT_IN_ID, moderated: true }]);
+  const sent: ModeratedReport[] = [];
+  let down = true;
+  const reporter = moderatedReports(
+    async (report) => {
+      if (down) throw new Error("gate down");
+      sent.push(report);
+    },
+    () => NOW,
+  );
+  const first = await sayChat(chatEvent(), { reportBotModerated: reporter });
+  assert.equal(first.status, 204);
+  assert.deepEqual(sent, []);
+  down = false;
+  await sayChat(chatEvent(), { reportBotModerated: reporter });
+  assert.deepEqual(sent, [{ channel: BUILT_IN_ID, moderated: true }]);
+});
+
+test("a lead moderator, the broadcaster or a VIP bot line reports the channel as moderated; a subscriber alone does not", async () => {
+  const cases: [string, boolean][] = [
+    ["lead_moderator", true],
+    ["broadcaster", true],
+    ["vip", true],
+    ["subscriber", false],
+  ];
+  for (const [set_id, moderated] of cases) {
+    const { sent, reporter } = recorder();
+    await sayChat(chatEvent({ badges: [{ set_id, id: "1", info: "" }] }), { reportBotModerated: reporter });
+    assert.deepEqual(sent, [{ channel: BUILT_IN_ID, moderated }], set_id);
+  }
+});
+
+test(
+  "a reporter that never answers still leaves the webhook at 204 within the gate limit",
+  { timeout: 5000 },
+  async () => {
+    const started = performance.now();
+    const res = await sayChat(chatEvent(), {
+      reportBotModerated: moderatedReports(
+        () => new Promise<void>(() => {}),
+        () => NOW,
+      ),
+    });
+    assert.equal(res.status, 204);
+    assert.ok(performance.now() - started < 1500, `took ${performance.now() - started} ms`);
+  },
+);
+
+test("a webhook with a bad signature is refused and writes no moderated answer", async () => {
+  const sql = fakeSql();
+  const gate = rpcOf(new AuthStore(fakeCtx({ sql }), asEnv({ INTERNAL_SECRET: SECRETS.INTERNAL_SECRET })));
+  const reportBotModerated = moderatedReports(
+    (report) => gate.botModerated(report),
+    () => NOW,
+  );
+  const original = await signed(
+    "notification",
+    "channel.chat.message",
+    { broadcaster_user_id: BUILT_IN_ID },
+    chatEvent(),
+  );
+  const raw = await original.text();
+  const headers = new Headers(original.headers);
+  headers.set("Twitch-Eventsub-Message-Signature", "sha256=" + "0".repeat(64));
+  const refused = await handleEventsub(
+    new Request(original.url, { method: "POST", headers, body: raw }),
+    env,
+    deps({ reportBotModerated }),
+  );
+  assert.equal(refused.status, 403);
+  assert.equal(sql.exec("SELECT key FROM entries WHERE key = 'bot-moderated'").toArray().length, 0);
+
+  const signedOk = await signed(
+    "notification",
+    "channel.chat.message",
+    { broadcaster_user_id: BUILT_IN_ID },
+    chatEvent(),
+  );
+  const accepted = await handleEventsub(signedOk, env, deps({ reportBotModerated }));
+  assert.equal(accepted.status, 204);
+  assert.equal(sql.exec("SELECT key FROM entries WHERE key = 'bot-moderated'").toArray().length, 1);
+});
+
+test("100 bot lines with the same answer in 30 min reach the store once, as one report and one write", async () => {
+  const sql = fakeSql();
+  const counter = { writes: 0 };
+  const counted: FakeSql = {
+    exec: (query, ...params) => {
+      if (/^\s*(INSERT|UPDATE|DELETE|REPLACE)/i.test(query)) counter.writes++;
+      return sql.exec(query, ...params);
+    },
+  };
+  const gate = rpcOf(new AuthStore(fakeCtx({ sql: counted }), asEnv({ INTERNAL_SECRET: SECRETS.INTERNAL_SECRET })));
+  counter.writes = 0;
+  let reports = 0;
+  const reporter = moderatedReports(
+    async (report) => {
+      reports++;
+      await gate.botModerated(report);
+    },
+    () => NOW,
+  );
+  for (let i = 0; i < 100; i++) await sayChat(chatEvent(), { reportBotModerated: reporter });
+  assert.equal(reports, 1);
+  assert.equal(counter.writes, 1);
+});
+
+test("the bot's id is not read when the subscription names it, and is read once per webhook when it does not", async () => {
+  let reads = 0;
+  const countingBotId = async () => {
+    reads++;
+    return BOT_ID;
+  };
+  const viewer = () => chatEvent({ chatter_user_id: "3", chatter_user_login: "viewer", badges: [] });
+  for (let i = 0; i < 100; i++)
+    await sayChat(viewer(), { botUserId: countingBotId }, { broadcaster_user_id: BUILT_IN_ID, user_id: BOT_ID });
+  const named = reads;
+  reads = 0;
+  for (let i = 0; i < 100; i++) await sayChat(viewer(), { botUserId: countingBotId });
+  assert.equal(named, 0);
+  assert.equal(reads, 100);
 });

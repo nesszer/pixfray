@@ -342,19 +342,23 @@ export async function handleEventsub(
   }
   if (type === "notification" && subType === "channel.chat.message") {
     const channel = (chat?.broadcaster_user_login || "").toLowerCase();
+    // The bot's id is the subscription's reader when that is known, else it is read once per request.
+    let botIdRead: Promise<string> | null = null;
+    const bot = (): Promise<string> => {
+      if (botId) return Promise.resolve(botId);
+      botIdRead ??= botUserId().catch(() => "");
+      return botIdRead;
+    };
     // The bot's own lines, plain ones too, say whether it is a mod or VIP here. A Shared Chat line typed in another channel
     // carries that channel's badges, so it is skipped.
-    if (
-      chat &&
-      reportBotModerated &&
-      chat.chatter_user_id !== "" &&
-      chat.chatter_user_id === (await botUserId().catch(() => ""))
-    ) {
+    if (chat && reportBotModerated && chat.chatter_user_id !== "" && chat.chatter_user_id === (await bot())) {
       const partner =
         chat.source_broadcaster_user_id !== "" && chat.source_broadcaster_user_id !== chat.broadcaster_user_id;
       if (!partner) {
         try {
-          await reportBotModerated({ channel: chat.broadcaster_user_id, moderated: botModeratedBadges(body.event) });
+          await withinGateLimit(
+            reportBotModerated({ channel: chat.broadcaster_user_id, moderated: botModeratedBadges(body.event) }),
+          );
         } catch (error) {
           console.warn("bot moderated report failed, reply unchanged", error);
         }
@@ -388,7 +392,7 @@ export async function handleEventsub(
         if (cmd && sentryCommand) {
           const isBroadcaster = chat.chatter_user_id === chat.broadcaster_user_id;
           const isOwner = !isBroadcaster && (await sentryOwnerId?.().catch(() => "")) === chat.chatter_user_id;
-          const isBot = (await botUserId().catch(() => "")) === chat.chatter_user_id;
+          const isBot = (await bot()) === chat.chatter_user_id;
           if ((isBroadcaster || isOwner) && !isBot) {
             try {
               const by = String(chat.chatter_user_login || "").toLowerCase();
@@ -400,7 +404,7 @@ export async function handleEventsub(
         }
       }
     }
-    if (!botId && reader && reader === (await botUserId().catch(() => ""))) botId = reader;
+    if (!botId && reader && reader === (await bot())) botId = reader;
     if (!botId) return send(channel).then(noContent);
     if (!chat?.message.text.trimStart().startsWith("!")) return noContent(); // chat, not a command: no room request
     const r = await send(channel, { bot: true, botId });
@@ -690,19 +694,24 @@ export function botDropText(reason: string | null | undefined): string {
 // decides each post. A gate that can't be reached lets the line go, as before the gate existed.
 // A gate that has not answered in 2 s counts as unreachable, so a line never waits on it forever.
 const BOT_GATE_MS = 2000;
-async function takeBotLine(env: Env, broadcasterId: string, system: boolean): Promise<boolean> {
+// Every call that waits on the bot gate or reports to it shares this limit: no answer in 2 s is a failed call.
+async function withinGateLimit<T>(call: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | null = null;
   try {
     const unanswered = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error("bot line gate: no answer in 2 s")), BOT_GATE_MS);
+      timer = setTimeout(() => reject(new Error("bot gate: no answer in 2 s")), BOT_GATE_MS);
     });
-    return (await Promise.race([authStub(env, "bot-lines").botLine({ channel: broadcasterId, system }), unanswered]))
-      .ok;
+    return await Promise.race([call, unanswered]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function takeBotLine(env: Env, broadcasterId: string, system: boolean): Promise<boolean> {
+  try {
+    return (await withinGateLimit(authStub(env, "bot-lines").botLine({ channel: broadcasterId, system }))).ok;
   } catch (error) {
     console.warn("bot line gate unreachable, sending anyway", error);
     return true;
-  } finally {
-    clearTimeout(timer);
   }
 }
 export async function sendChatMessage(
