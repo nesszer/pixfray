@@ -32,6 +32,7 @@ import {
   parseSettings,
 } from "./parse.ts";
 import { BACKUP_DAYS, backupChannels, backupDay, listBackups, readBackup, writeBackup } from "./backups.ts";
+import { forgetAfterRestore } from "./room-kept.ts";
 import { fromBase64, json, postJson, toBase64 } from "./http.ts";
 import { SEND_HEADER } from "./internal-key.ts";
 import type { HttpError } from "./http.ts";
@@ -1101,10 +1102,9 @@ export async function handleRoomDeveloper(
     const state = room.readState(channel);
     state.revision = Math.max(Number(state.revision) || 0, body.value.revision || 0) + 1;
     room.writeState(state);
+    forgetAfterRestore(room);
     logRoomEvent(room, "warn", "Channel data restored to an earlier time", { revision: state.revision });
     room.broadcast(state);
-    room.looksReset = true;
-    room.flushLooksSoon(); // overlays drop the saved looks they cached and fetch them again
     return json({
       ok: true,
       revision: state.revision,

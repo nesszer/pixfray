@@ -17,7 +17,7 @@
 // bot (testbot_a to testbot_d) an approved sprite through the same checks and approval, for visual tests.
 // Approved PNGs are public at /api/assets/:channel/:id (server/uploads.ts forwards v- ids to the room).
 import { readPng, slugId } from "./uploads.ts";
-import { keptRows, writeTransaction } from "./room-kept.ts";
+import { keptRows, queryTag, writeTransaction } from "./room-kept.ts";
 import { accountAiLimit, siteAiLimit } from "./ratelimit.ts";
 import { aiFailedLimit, aiLeft, refundAi, takeAi, usage } from "./sprite-ai.ts";
 import { bodyOr, fromBase64, json, png, postJson, refuse as fail } from "./http.ts";
@@ -413,14 +413,18 @@ export const SPRITE_COLUMNS: [table: string, columns: string[]][] = [
 
 // Approved sprites as catalog entries (server/uploads.ts shape, mode "single": the overlay bobs and squashes them).
 export function spriteCatalog(ctx: DurableObjectState, channel: string) {
-  return keptRows(ctx, "sprites", "", () =>
-    ctx.storage.sql
-      .exec<CatalogRow>(
-        "SELECT id, user_id, display_name, label, width, height, walk_ok AS walkOk FROM viewer_sprites WHERE status = 'live' ORDER BY reviewed_at, id",
-      )
-      .toArray(),
+  return keptRows(
+    ctx,
+    "sprites",
+    queryTag(SPRITE_CATALOG_SQL),
+    () => ctx.storage.sql.exec<CatalogRow>(SPRITE_CATALOG_SQL).toArray(),
+    {
+      now: Date.now(),
+    },
   ).map(catalogEntry(channel));
 }
+const SPRITE_CATALOG_SQL =
+  "SELECT id, user_id, display_name, label, width, height, walk_ok AS walkOk FROM viewer_sprites WHERE status = 'live' ORDER BY reviewed_at, id";
 const catalogEntry = (channel: string) => (r: CatalogRow) => {
   const url = `/api/assets/${channel}/${r.id}`;
   return {

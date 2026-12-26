@@ -274,6 +274,13 @@ test("the worker checks roles and limits before the room is touched", async () =
 
 test("ensureUploadSchema is idempotent", () => {
   const ctx = fakeCtx();
+  // The saved-rows triggers name the room's other tables, so each gets a stand-in with the columns they name.
+  ctx.storage.sql.exec("CREATE TABLE profiles (user_id TEXT PRIMARY KEY)");
+  ctx.storage.sql.exec("CREATE TABLE custom_pets (id TEXT PRIMARY KEY)");
+  ctx.storage.sql.exec("CREATE TABLE owned_items (id TEXT PRIMARY KEY)");
+  ctx.storage.sql.exec(
+    "CREATE TABLE viewer_sprites (id TEXT PRIMARY KEY, user_id TEXT, display_name TEXT, label TEXT, width INTEGER, height INTEGER, walk_ok INTEGER, status TEXT, reviewed_at INTEGER)",
+  );
   ensureUploadSchema(ctx.storage.sql);
   ensureUploadSchema(ctx.storage.sql);
   assert.deepEqual(customUsage({ ctx }), { count: 0, limit: 24, bytes: 0 });

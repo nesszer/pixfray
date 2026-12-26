@@ -1052,6 +1052,13 @@ test("registry: a channel record of the wrong shape is left out and logged, and 
 
 test("custom character catalog: stored meta that is not an object adds no fields", async () => {
   const sql = fakeSql();
+  // The saved-rows triggers name the room's other tables, so each gets a stand-in with the columns they name.
+  sql.exec("CREATE TABLE profiles (user_id TEXT PRIMARY KEY)");
+  sql.exec("CREATE TABLE custom_pets (id TEXT PRIMARY KEY)");
+  sql.exec("CREATE TABLE owned_items (id TEXT PRIMARY KEY)");
+  sql.exec(
+    "CREATE TABLE viewer_sprites (id TEXT PRIMARY KEY, user_id TEXT, display_name TEXT, label TEXT, width INTEGER, height INTEGER, walk_ok INTEGER, status TEXT, reviewed_at INTEGER)",
+  );
   ensureUploadSchema(sql);
   const insert =
     "INSERT INTO custom_characters (id, meta, atlas, bytes, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)";

@@ -104,7 +104,7 @@ character, or a built-in whose tile picture fails to load, is drawn in the brows
 frame, `public/assets/idle/<id>.png`) while still, and from its sheet when it moves (hover, focus, picked) or has no
 idle picture.
 
-Inside a room, the leaderboard and character list answer from memory until something changes (`server/room-kept.ts`).
+Inside a room, the leaderboard (full and `top`), the character list and the sprite list answer from memory until something changes, and after a wake from the `kept_rows` table (`server/room-kept.ts`). `kept_rows` (`WITHOUT ROWID`) holds three keys only: `board`, `sprites` and `custom`; a `top` answer never gets a row. A `top` of 10 or less that is not in memory runs a short query and is kept in memory only. A saved answer is the raw SQL rows under its exact query text and bindings: a different tag, a row that fails to parse or an answer over 500,000 characters falls back to the query. Each saved key is written at most once per 60 seconds while the room is awake; a fresh wake may save at once. Saving and reading saved rows are best effort: a failure falls back to the query and never fails the request. Triggers clear a saved answer in the same transaction as each write to its source tables. `kept_rows` is never backed up and a restore deletes it.
 
 Edge cache (server/edge-cache.ts, `caches.default`, `EDGE_TTL`): `GET /api/picker` is kept 30 s, `GET
 /api/catalog/:channel` 10 s, `GET /api/state/:channel` and `GET /api/looks/:channel` 2 s, and `GET /api/assets/:channel/:id` 60 s, in the colo's cache, keyed by origin and path (no query; looks adds its login list, normalised as the room reads it, so two different lists never share an answer),
@@ -744,6 +744,8 @@ Viewer sprites (server/sprites.ts):
 - Fight line: stored in `game_state` as `queue: {a, b, expiresAt}[]` (missing means empty). Refusals that queue: player_busy, result_hidden, respawning, channel_full, quick fights only. Caps: 2 per challenger, 2 per target, 10 per channel. Entries last 120 s; one that runs out adds `queue_expired`, wakes the alarm at its `expiresAt`, and the bot tells the challenger once (from the alarm, also when a page read noticed it first; a chat command that notices it says it before its own reply). First in first out; blocked entries keep their place. Only the alarm opens a turn (`tick` with `openQueue`), after the result lines, and only while no result line is unsent and at least 2 bot replies fit; otherwise it retries in 5 s. Dropped without a line when duels or the bot are off, chat disconnects, a fighter leaves the stage, or chat switches from local to real.
 
 ## 7. Config and balance
+
+The balance triggers (`server/balances.ts`) are checked once per room: after they exist, a `room_marks` row `balance_triggers` is written, and later wakes skip the check. `room_marks` is a `WITHOUT ROWID` table.
 
 | field | default | range |
 |---|---|---|

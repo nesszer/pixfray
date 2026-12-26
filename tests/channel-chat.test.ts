@@ -206,6 +206,8 @@ test("storage: a room that starts on stored negative balances or an older profil
   r.sql("DROP TRIGGER profiles_money_nonneg_update");
   r.sql("UPDATE profiles SET dollars = -5, style_dollars = -7 WHERE user_id = 'u1'");
   r.sql("UPDATE profiles SET dollars = 9 WHERE user_id = 'u2'");
+  // The room is marked from the start above: remove the mark so the next start runs the repair (a room without it).
+  r.sql("DELETE FROM room_marks WHERE name = 'balance_triggers'");
   for (const run of ["first start", "second start"]) {
     start();
     assert.deepEqual(
@@ -226,6 +228,7 @@ test("storage: a room that starts on stored negative balances or an older profil
   r.sql("DROP TRIGGER profiles_money_nonneg_update");
   r.sql("DROP TRIGGER profiles_money_nonneg_insert");
   r.sql("ALTER TABLE profiles DROP COLUMN style_dollars");
+  r.sql("DELETE FROM room_marks WHERE name = 'balance_triggers'");
   start();
   assert.deepEqual(money(), [
     [0, 0],
@@ -250,6 +253,7 @@ test("storage: a room with both balance triggers doesn't rescan profiles on each
   assert.equal(clamps, 1, "starts with both triggers skip the clamp");
   // One trigger gone: the next start clamps again and recreates it.
   sql.exec("DROP TRIGGER profiles_money_nonneg_insert");
+  sql.exec("DELETE FROM room_marks WHERE name = 'balance_triggers'");
   sql.exec(
     "INSERT INTO profiles (user_id, username, display_name, avatar, color, default_ability, elo, wins, losses, last_seen, dollars) VALUES ('u9', 'n', 'n', '', '#ffffff', 'strike', 1000, 0, 0, 0, -4)",
   );
