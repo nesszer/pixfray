@@ -250,12 +250,13 @@ export const authStub = (env: Pick<Env, "AUTH">, name = "auth"): AuthRpc =>
   // as: the binding is untyped (env.ts); AuthStore implements AuthApi, and its methods are what the stub exposes
   env.AUTH.get(env.AUTH.idFromName(name)) as unknown as AuthRpc;
 // Per-isolate copies of the records read on hot paths that change only at a sign-in: bot:twitch (read on every bot
-// command) and owner:<login>. A write through record() in this isolate updates the copy at once; another isolate sees a
-// new bot sign-in within 5 minutes. A missing record isn't kept, so the first sign-in counts at once everywhere.
-// memoryAuth and sqliteAuth (tests) clear the copies.
+// command), owner:<login> and modsconnected:<login> (read on every mod page refresh, never deleted). A write through
+// record() in this isolate updates the copy at once; another isolate sees a new bot sign-in within 5 minutes. A missing
+// record isn't kept, so the first sign-in counts at once everywhere. memoryAuth and sqliteAuth (tests) clear the
+// copies.
 const RECORD_MS = 300000;
 const cachedRecords = new Map<string, { value: unknown; at: number }>();
-const cachedKey = (key: string): boolean => key === "bot:twitch" || key.startsWith("owner:");
+const cachedKey = (key: string): boolean => key === "bot:twitch" || /^(owner|modsconnected):/.test(key);
 export const OWNER_KEY = "owner:" + site.owner.login;
 export function forgetAuthCaches(): void {
   cachedRecords.clear();

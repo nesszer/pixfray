@@ -892,6 +892,45 @@ test("code saves, deploys, promote, hotfix and rollback need a sign-in from the 
   assert.equal((await post(f, "deploy", { ref: "live-fix/a" }, fresh)).status, 202, "a fresh sign-in deploys");
 });
 
+test("restore writes need a sign-in from the last 10 minutes, and the restore page does not", async () => {
+  const f = environment(),
+    fresh = await f.owner(),
+    room = f.room("nesszerra"),
+    pitr = fakePitr(room);
+  // The owner's session as an older sign-in left it (11 minutes ago), and as a record from before sign-in times.
+  const session = async (cookie: string, value: object) => {
+    f.entries.set("session:" + (await digest(cookie)), { user: OWNER, ...value });
+    return "__Host-mini_session=" + cookie;
+  };
+  const stale = await session("c".repeat(64), { createdAt: 1, signedInAt: Date.now() - 11 * 60000, gen: 0 }),
+    old = await session("d".repeat(64), { createdAt: Date.now() - 60000 });
+  const at = Date.now() - 3 * 3600000;
+  for (const cookie of [stale, old]) {
+    const r = await post(f, "restore", { channel: "nesszerra", at }, cookie);
+    assert.deepEqual([r.status, r.body.reason], [403, "fresh_login_required"], "restore at");
+  }
+  assert.equal(pitr.armed.length, 0, "a refused restore never arms the point");
+  assert.equal(f.reads.length, 0, "a refused restore never reaches the room");
+  assert.equal(f.entries.has("restore:nesszerra"), false);
+
+  const ok = await post(f, "restore", { channel: "nesszerra", at }, fresh);
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  const saved = { ...f.entries.get("restore:nesszerra") };
+
+  for (const cookie of [stale, old]) {
+    const u = await post(f, "restore", { channel: "nesszerra", undo: true }, cookie);
+    assert.deepEqual([u.status, u.body.reason], [403, "fresh_login_required"], "restore undo");
+    assert.equal((await get(f, "restore?channel=nesszerra", cookie)).status, 200, "the restore page still loads");
+    assert.equal((await get(f, "restore?channel=nesszerra", cookie)).body.last.at, at);
+  }
+  assert.deepEqual(f.entries.get("restore:nesszerra"), saved, "a refused undo leaves the saved restore alone");
+  assert.equal(pitr.armed.length, 1);
+  assert.equal(pitr.aborted, 1);
+
+  const u = await post(f, "restore", { channel: "nesszerra", undo: true }, fresh);
+  assert.deepEqual([u.status, u.body.undone], [200, true]);
+});
+
 test("save creates the live-fix branch from main, then commits the file", async (t) => {
   const calls = stubFetch(t, [
     ["GET", /\/git\/ref\/heads\/live-fix\/overlay$/, 404, { message: "Not Found" }],
@@ -986,8 +1025,8 @@ test("test deploy, promote, hotfix and rollback dispatch the deploy workflow wit
     number,
     state: "open",
     merged: false,
-    base: { ref: "main" },
-    head: { ref: head, sha: "1".repeat(40) },
+    base: { ref: "main", repo: REPO },
+    head: { ref: head, sha: "1".repeat(40), repo: REPO },
   });
   const calls = stubFetch(t, [
     ["POST", /\/actions\/workflows\/deploy\.yml\/dispatches$/, 204, null],
@@ -1045,6 +1084,128 @@ test("test deploy, promote, hotfix and rollback dispatch the deploy workflow wit
     ["main", "rollback", "production", versionId],
   );
   assert.equal(dispatch(4), undefined, "four dispatches in all");
+});
+
+// Repositories are compared by numeric id: a rename or transfer changes full_name, the id stays.
+const REPO = { id: 100, full_name: "Finesssee/pixfray" };
+const FORK = { id: 200, full_name: "stranger/pixfray" };
+// A GitHub pull request answer for promote. head.repo is the repository the head branch lives in (null once a fork is deleted).
+const pullAnswer = (head: Loose = {}, extra: Loose = {}): Loose => ({
+  number: 7,
+  state: "open",
+  merged: false,
+  base: { ref: "main", repo: REPO },
+  head: { ref: "live-fix/x", sha: "1".repeat(40), repo: REPO, ...head },
+  ...extra,
+});
+// Runs promote on one pull request answer; writes lists every call that changed GitHub (merge, dispatch).
+async function promoteAnswer(t: TestContext, pr: Loose, body: Loose = { number: 7 }) {
+  const calls = stubFetch(t, [
+    ["POST", /\/actions\/workflows\/deploy\.yml\/dispatches$/, 204, null],
+    ["GET", /\/pulls\/7$/, 200, pr],
+    ["PUT", /\/pulls\/7\/merge$/, 200, { sha: "2".repeat(40), merged: true }],
+  ]);
+  const f = environment(GITHUB),
+    owner = await f.owner();
+  const r = await post(f, "promote", body, owner);
+  return { r, writes: calls.filter((c) => c.method !== "GET").map((c) => c.method + " " + c.url) };
+}
+
+test("promote refuses a pull request whose head branch lives in a fork", async (t) => {
+  const { r, writes } = await promoteAnswer(t, pullAnswer({ repo: FORK }));
+  assert.deepEqual(writes, [], "no merge and no deploy dispatch");
+  assert.deepEqual([r.status, r.body.reason], [400, "invalid_pull_request"]);
+});
+
+test("promote refuses a fork whose full name matches this repository but whose id differs", async (t) => {
+  const twin = { id: FORK.id, full_name: REPO.full_name };
+  const { r, writes } = await promoteAnswer(t, pullAnswer({ repo: twin }));
+  assert.deepEqual(writes, [], "no merge and no deploy dispatch");
+  assert.deepEqual([r.status, r.body.reason], [400, "invalid_pull_request"]);
+});
+
+test("promote refuses a pull request whose head repository is null (deleted fork)", async (t) => {
+  const { r, writes } = await promoteAnswer(t, pullAnswer({ repo: null }));
+  assert.deepEqual(writes, [], "no merge and no deploy dispatch");
+  assert.deepEqual([r.status, r.body.reason], [400, "invalid_pull_request"]);
+});
+
+test("promote refuses a pull request with no head repository", async (t) => {
+  const { r, writes } = await promoteAnswer(t, pullAnswer({ repo: undefined }));
+  assert.deepEqual(writes, [], "no merge and no deploy dispatch");
+  assert.deepEqual([r.status, r.body.reason], [400, "invalid_pull_request"]);
+});
+
+test("promote refuses a pull request whose base repository is missing or null", async (t) => {
+  for (const base of [{ ref: "main" }, { ref: "main", repo: null }]) {
+    const { r, writes } = await promoteAnswer(t, pullAnswer({}, { base }));
+    assert.deepEqual(writes, [], JSON.stringify(base) + ": no merge and no deploy dispatch");
+    assert.deepEqual([r.status, r.body.reason], [400, "invalid_pull_request"], JSON.stringify(base));
+  }
+});
+
+test("promote refuses a malformed head repository without a merge or a crash", async (t) => {
+  for (const repo of ["Finesssee/pixfray", 5, {}, { full_name: 5 }, { id: "100" }]) {
+    const { r, writes } = await promoteAnswer(t, pullAnswer({ repo }));
+    assert.deepEqual(writes, [], JSON.stringify(repo) + ": no merge and no deploy dispatch");
+    assert.deepEqual([r.status, r.body.reason], [502, "github_error"], JSON.stringify(repo));
+  }
+});
+
+test("promote still works after the repository moved to a new name while GITHUB_REPO holds the old one", async (t) => {
+  // GITHUB_REPO is "Finesssee/pixfray" here; GitHub reports the same repository (same id) as nesszer/pixfray.
+  const renamed = { id: REPO.id, full_name: "nesszer/pixfray" };
+  const { r, writes } = await promoteAnswer(t, pullAnswer({ repo: renamed }, { base: { ref: "main", repo: renamed } }));
+  assert.equal(r.status, 202);
+  assert.deepEqual(
+    writes.map((w) => w.split(" ")[0]),
+    ["PUT", "POST"],
+  );
+});
+
+test("promote merges and deploys a pull request from this repository as before", async (t) => {
+  const { r, writes } = await promoteAnswer(t, pullAnswer(), { number: 7, percentage: 25 });
+  assert.equal(r.status, 202);
+  assert.deepEqual(r.body.merged, { number: 7, sha: "2".repeat(40), alreadyMerged: false });
+  assert.equal(writes.length, 2, "one merge, one dispatch");
+  assert.match(writes[0] ?? "", /\/pulls\/7\/merge$/);
+  assert.match(writes[1] ?? "", /\/dispatches$/);
+});
+
+test("promote deploys an already-merged pull request from this repository", async (t) => {
+  const pr = pullAnswer({}, { merged: true, state: "closed", merge_commit_sha: "2".repeat(40) });
+  const { r, writes } = await promoteAnswer(t, pr);
+  assert.equal(r.status, 202);
+  assert.deepEqual(r.body.merged, { number: 7, sha: "2".repeat(40), alreadyMerged: true });
+  assert.equal(writes.length, 1, "only the dispatch, no second merge");
+  assert.match(writes[0] ?? "", /\/dispatches$/);
+});
+
+test("promote refuses an already-merged pull request from a fork", async (t) => {
+  const pr = pullAnswer({ repo: FORK }, { merged: true, state: "closed", merge_commit_sha: "2".repeat(40) });
+  const { r, writes } = await promoteAnswer(t, pr);
+  assert.deepEqual(writes, [], "no deploy dispatch");
+  assert.deepEqual([r.status, r.body.reason], [400, "invalid_pull_request"]);
+});
+
+test("promote with no number still deploys main", async (t) => {
+  const calls = stubFetch(t, [["POST", /\/actions\/workflows\/deploy\.yml\/dispatches$/, 204, null]]);
+  const f = environment(GITHUB),
+    owner = await f.owner();
+  const r = await post(f, "promote", { percentage: 25 }, owner);
+  assert.equal(r.status, 202);
+  assert.deepEqual(
+    calls.map((c) => c.method),
+    ["POST"],
+  );
+});
+
+test("promote still refuses a pull request into another base or from another branch name", async (t) => {
+  for (const pr of [pullAnswer({}, { base: { ref: "develop", repo: REPO } }), pullAnswer({ ref: "feature/x" })]) {
+    const { r, writes } = await promoteAnswer(t, pr);
+    assert.deepEqual(writes, []);
+    assert.deepEqual([r.status, r.body.reason], [400, "invalid_pull_request"]);
+  }
 });
 
 test("runs and versions map the upstream responses", async (t) => {

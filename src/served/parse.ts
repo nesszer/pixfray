@@ -304,12 +304,17 @@ export function parseCosmeticSettings(text: string | null): Parsed<CosmeticSetti
       out[login] = { avatar: entry.avatar, color: entry.color };
   return ok(out);
 }
+export type DemoMessage = { demoPaused: boolean } | { demoDuel: true };
 /**
- * The site page that embeds the demo overlay posts { demoPaused } while it scrolls the demo out of view. Answers null
- * for a message without a demoPaused field: browser extensions post their own messages to the page.
+ * The site page that embeds the demo overlay posts { demoPaused } while it scrolls the demo out of view, and
+ * { demoDuel: true } when a viewer types a duel command in its test chat. Answers null for a message with neither
+ * field: browser extensions post their own messages to the page.
  */
-export function parseDemoMessage(value: unknown): Parsed<{ demoPaused: boolean }> | null {
-  if (!isObject(value) || !("demoPaused" in value)) return null;
+export function parseDemoMessage(value: unknown): Parsed<DemoMessage> | null {
+  if (!isObject(value)) return null;
+  if ("demoDuel" in value)
+    return value.demoDuel === true ? ok({ demoDuel: true }) : bad("demo message has no demoDuel switch");
+  if (!("demoPaused" in value)) return null;
   if (typeof value.demoPaused !== "boolean") return bad("demo message has no demoPaused switch");
   return ok({ demoPaused: value.demoPaused });
 }

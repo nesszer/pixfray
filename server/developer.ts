@@ -43,7 +43,7 @@ import type { JsonObject, Parsed } from "./parse.ts";
 // The Worker never holds a token that can deploy; deploys run in GitHub Actions.
 
 /** The Worker's request context for /api/dev/* (server/worker.ts). */
-export type DevContext = {
+type DevContext = {
   user: TwitchUser | null;
   owner: boolean;
   /** The test site's dev token: no Origin check; no production changes, code saves or test deploys. */
@@ -62,7 +62,6 @@ export type DevContext = {
 type OwnerContext = DevContext & { user: TwitchUser };
 /** What every route handler gets. body is the parsed POST body (routes that read it are POST only). */
 type RouteArgs = {
-  request: Request;
   env: Env;
   c: OwnerContext;
   body: JsonObject;
@@ -74,23 +73,16 @@ type Handler = (args: RouteArgs) => Response | Promise<Response>;
  * A GitHub or Cloudflare REST answer: data is what the call's parser (server/parse.ts) answered. A refusal carries the
  * error status, or the ok status of an answer the parser refused, and GitHub's message when there is one.
  */
-type ApiResult<T> =
-  | { ok: true; status: number; data: T; message?: undefined }
-  | { ok: false; status: number; data?: undefined; message: unknown };
+type ApiResult<T> = { ok: true; status: number; data: T } | { ok: false; status: number; message: unknown };
 /** Reads an answer's JSON (undefined when it is not JSON, null for 204 No Content). */
 type Reader<T> = (answer: unknown) => Parsed<T>;
 type GithubConfig = ReturnType<typeof githubConfig>;
 type Gh = <T>(path: string, read: Reader<T>, init?: RequestInit) => Promise<ApiResult<T>>;
 type GithubArgs = RouteArgs & { g: GithubConfig; gh: Gh };
-/**
- * A step that either worked or already holds the error response. Each side names the other's fields as optional, so
- * the loose worker program (no strictNullChecks, where a false branch doesn't narrow) can still read them.
- */
-type Step<T> =
-  | ({ ok: true; response?: undefined } & T)
-  | ({ ok: false; response: Response } & { [K in keyof T]?: undefined });
+/** A step that either worked or already holds the error response. */
+type Step<T> = ({ ok: true } & T) | { ok: false; response: Response };
 /** The room side of ChannelRoom that the /dev/* routes use (server/channel.ts). */
-export type DevRoom = {
+type DevRoom = {
   ctx: DurableObjectState;
   env: Env;
   readState(channel: string): GameState;
@@ -144,6 +136,7 @@ export const devTokenRefused = (): Response =>
   fail(403, "The dev token can't do this; sign in as the owner", "dev_token_not_allowed");
 // Ops that change what runs need a recent Twitch sign-in, so a stolen long-lived session cookie can't ship code.
 const FRESH_OPS = ["code/save", "deploy", "promote", "hotfix", "rollback"];
+// A restore's write needs the same sign-in (checked where FRESH_OPS is read); reading that route (GET) stays open.
 const fail = (status: number, error: string, reason: string, extra: JsonObject = {}): Response =>
   json({ error, reason, ...extra }, status);
 
@@ -152,8 +145,9 @@ export async function handleDeveloper(request: Request, env: Env, c: DevContext)
   if (!c.user) return fail(401, "Sign in with Twitch", "sign_in_required");
   if (!c.owner) return fail(403, "Owner only", "owner_only");
   const method = request.method,
-    op = c.path.slice("/api/dev/".length).replace(/\/+$/, "");
-  if (!c.dev && !["GET", "HEAD"].includes(method) && request.headers.get("Origin") !== c.url.origin)
+    op = c.path.slice("/api/dev/".length).replace(/\/+$/, ""),
+    writes = !["GET", "HEAD"].includes(method);
+  if (!c.dev && writes && request.headers.get("Origin") !== c.url.origin)
     return fail(403, "Same-origin request required", "cross_origin");
   const route = ROUTES[op];
   if (!route) return fail(404, "Unknown developer route", "unknown_route", { op });
@@ -165,7 +159,7 @@ export async function handleDeveloper(request: Request, env: Env, c: DevContext)
       "Saving code and test deploys need the owner signed in with Twitch, not the dev token",
       "owner_session_required",
     );
-  if (!c.dev && FRESH_OPS.includes(op) && !c.fresh)
+  if (!c.dev && (FRESH_OPS.includes(op) || (writes && op === "restore")) && !c.fresh)
     return fail(403, "Sign in again to do this (within the last 10 minutes).", "fresh_login_required");
   let body: JsonObject | null = null;
   // Caught here so a bad body gets its own reason rather than the generic upstream error.
@@ -188,7 +182,6 @@ export async function handleDeveloper(request: Request, env: Env, c: DevContext)
     channel = asked && (await channelState(env, asked)) ? asked : site.defaultChannel;
   try {
     return await handler({
-      request,
       env,
       c: c as OwnerContext, // c.user is checked at the top
       body: body as JsonObject, // null only for GET, HEAD and DELETE, whose handlers never read it
@@ -872,6 +865,13 @@ async function promote({ g, gh, body }: GithubArgs): Promise<Response> {
   if (body.number) {
     const pr = await gh("/pulls/" + body.number, parseGhPull);
     if (!pr.ok) return ghError(pr, "Read pull request");
+    // A fork's branch can carry a live-fix/* name too; only this repository's branches ship.
+    // Compare numeric ids, so a renamed or transferred repository still matches. A missing repo is refused.
+    const headRepo = pr.data.head.repo?.id;
+    if (headRepo === undefined || headRepo !== pr.data.base?.repo?.id) {
+      const error = "Only pull requests whose head branch is in this repository can be promoted";
+      return fail(400, error, "invalid_pull_request");
+    }
     if (pr.data.base?.ref !== g.base || !BRANCH.test(pr.data.head?.ref || "")) {
       const error = "Only live-fix/* or hotfix/* pull requests into the base branch can be promoted";
       return fail(400, error, "invalid_pull_request");
@@ -955,11 +955,11 @@ type LogBody = { source?: unknown; message?: unknown; context?: unknown };
 export async function handleRoomDeveloper(
   room: DevRoom,
   request: Request,
-  { path, channel, url }: { path: string; channel: string; url?: URL | undefined },
+  { path, channel, url }: { path: string; channel: string; url: URL },
 ): Promise<Response> {
   const sql = room.ctx.storage.sql,
     method = request.method,
-    q = (url || new URL(request.url)).searchParams;
+    q = url.searchParams;
   if (path === "/dev/diagnostics" && method === "GET") {
     const state = room.readState(channel);
     const counts = Object.fromEntries(
@@ -1217,10 +1217,10 @@ function roomExport(room: DevRoom, channel: string) {
   };
 }
 
-// T is the shape the caller stored; null when the value is missing or not JSON.
-function safeParse<T = unknown>(value: string | undefined): T | null {
+// null when the value is not JSON
+function safeParse(value: string): unknown {
   try {
-    return JSON.parse(value as string); // undefined throws here and reads as null
+    return JSON.parse(value);
   } catch {
     return null;
   }

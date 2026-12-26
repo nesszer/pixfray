@@ -16,7 +16,7 @@ import {
   withFakePair,
   type TestRoom,
 } from "./channel-room.ts";
-import { shortWaits } from "./short-waits.ts";
+import { realSetTimeout, shortWaits } from "./short-waits.ts";
 import { type Loose, must } from "./fakes.ts";
 
 shortWaits();
@@ -95,15 +95,6 @@ function goLiveRow(r: TestRoom) {
   r.sql(`INSERT OR REPLACE INTO dev_live (id, stream_id, started_at) VALUES (1, 'dev-1', ${Date.now()})`);
 }
 
-test("offline: a 24-hour offline stretch wakes the room about once an hour", async (t) => {
-  clock(t);
-  const tw = fakeTwitch(t);
-  const r = await timerRoom(tw, "alice");
-  await r.devLive(false);
-  const wakes = await runAlarms(t, r, 24 * HOUR);
-  assert.ok(wakes <= 28, "expected about one wake an hour, got " + wakes);
-});
-
 test("offline: wakes and row writes stay near a control room with the timers off", async (t) => {
   const start = clock(t);
   const tw = fakeTwitch(t);
@@ -125,6 +116,7 @@ test("offline: wakes and row writes stay near a control room with the timers off
   const writesBusy = busyWrites();
   t.diagnostic(`wakes control=${wakesControl} busy=${wakesBusy}; writes control=${writesControl} busy=${writesBusy}`);
   assert.ok(wakesControl >= 20, "the control room should still wake hourly, got " + wakesControl);
+  assert.ok(wakesBusy <= 28, "expected about one wake an hour, got " + wakesBusy);
   assert.ok(wakesBusy <= wakesControl + 3, "offline timers wake the room too often: " + wakesBusy);
   assert.ok(writesBusy <= writesControl + 10, "offline timers write too many rows: " + writesBusy);
 });
@@ -210,6 +202,8 @@ test("offline: an open overlay for 3 hours keeps waking the room at least 12 tim
 
 test("a failing live lookup: the room keeps waking at least 12 times in 3 hours", async (t) => {
   clock(t);
+  // Each check asks Twitch twice, half a second apart. The room runs on the mock clock, so that wait adds nothing here.
+  t.mock.method(globalThis, "setTimeout", (run: () => void, ms = 0) => realSetTimeout(run, ms >= 500 ? 0 : ms));
   const tw = fakeTwitch(t);
   const r = await timerRoom(tw, "alice");
   r.sql("DELETE FROM dev_live");

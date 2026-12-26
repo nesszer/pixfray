@@ -11,7 +11,7 @@ export const BASELINE_FILE = path.join(CUTOUT_DIR, "baseline.json");
 
 export type CutoutGroup = "bust" | "full-body" | "pet" | "drawing" | "landscape" | "flat";
 export const GROUPS: CutoutGroup[] = ["bust", "full-body", "pet", "drawing", "landscape", "flat"];
-type Credit = { source_url: string; author: string; license: string; fetched: string };
+export type Credit = { source_url: string; author: string; license: string; fetched: string };
 // One picture of the set, as manifest.json lists it. The input is <name>.png, the truth <name>.mask.png.
 export type CutoutEntry = Credit & {
   name: string;
@@ -46,18 +46,21 @@ export type Baseline = {
   per_picture: Record<string, number>;
 };
 
-export function loadSet(dir = CUTOUT_DIR): CutoutPicture[] {
+// keep picks pictures by their place in the manifest, so a thread decodes only the ones it scores.
+export function loadSet(dir = CUTOUT_DIR, keep: (index: number) => boolean = () => true): CutoutPicture[] {
   // our own file, written by scripts/cutout-set.ts
   const manifest = JSON.parse(readFileSync(path.join(dir, "manifest.json"), "utf8")) as CutoutEntry[];
-  return manifest.map((entry) => {
-    const input = decodePng(readFileSync(path.join(dir, entry.name + ".png")));
-    const mask = decodePng(readFileSync(path.join(dir, entry.name + ".mask.png")));
-    if (mask.width !== input.width || mask.height !== input.height) throw new Error(`${entry.name}: mask size`);
-    const truth = new Uint8Array(input.width * input.height);
-    for (let p = 0; p < truth.length; p++) truth[p] = (mask.data[p * 4] ?? 0) >= 128 ? 1 : 0;
-    const img: Img = { width: input.width, height: input.height, data: new Uint8ClampedArray(input.data) };
-    return { entry, img, truth };
-  });
+  return manifest
+    .filter((_, i) => keep(i))
+    .map((entry) => {
+      const input = decodePng(readFileSync(path.join(dir, entry.name + ".png")));
+      const mask = decodePng(readFileSync(path.join(dir, entry.name + ".mask.png")));
+      if (mask.width !== input.width || mask.height !== input.height) throw new Error(`${entry.name}: mask size`);
+      const truth = new Uint8Array(input.width * input.height);
+      for (let p = 0; p < truth.length; p++) truth[p] = (mask.data[p * 4] ?? 0) >= 128 ? 1 : 0;
+      const img: Img = { width: input.width, height: input.height, data: new Uint8ClampedArray(input.data) };
+      return { entry, img, truth };
+    });
 }
 
 // Intersection over union of the pixels set in both masks; two empty masks agree completely.

@@ -362,6 +362,55 @@ test("viewer sprites: send, mod approves, worn and in the catalog with its owner
     assert.equal((await send(userId, label, extra)).body.reason, reason, label);
 });
 
+// A refused or replaced send must leave the viewer's earlier sprite alone (the queue is checked before any write).
+const sendSprite = (r: ReturnType<typeof room>, userId: string) =>
+  r.post(
+    "/sprites",
+    { userId, username: "u" + userId, displayName: "U" + userId, label: "Spr " + userId, image: b64(makePng(64, 96)) },
+    userId,
+  );
+
+test("a sprite refused for a full queue keeps the viewer's rejected sprite", async () => {
+  const r = room();
+  const id = (await sendSprite(r, "x1")).body.pending.id;
+  assert.equal(
+    (await r.post("/sprites/review", { id, action: "reject", actorId: "mod1", actorName: "Mod" })).status,
+    200,
+  );
+  for (let i = 0; i < SPRITE_LIMITS.maxPending; i++) assert.equal((await sendSprite(r, "f" + i)).status, 201);
+  const refused = await sendSprite(r, "x1");
+  assert.deepEqual([refused.status, refused.body.reason], [409, "queue_full"]);
+  assert.deepEqual(r.sql("SELECT id, status FROM viewer_sprites WHERE user_id = 'x1'"), [{ id, status: "rejected" }]);
+});
+
+test("a viewer's waiting sprite can be replaced when the queue is full", async () => {
+  const r = room();
+  await sendSprite(r, "x1");
+  for (let i = 1; i < SPRITE_LIMITS.maxPending; i++) assert.equal((await sendSprite(r, "f" + i)).status, 201);
+  const again = await sendSprite(r, "x1");
+  assert.equal(again.status, 201);
+  assert.deepEqual(
+    r.sql("SELECT id FROM viewer_sprites WHERE status = 'pending' AND user_id = 'x1'").map((row) => row.id),
+    [again.body.pending.id],
+  );
+  assert.deepEqual(
+    r.sql("SELECT COUNT(*) AS n FROM viewer_sprites WHERE status = 'pending'").map((row) => row.n),
+    [SPRITE_LIMITS.maxPending],
+  );
+});
+
+test("a rejected sprite is replaced by a new send while the queue has room", async () => {
+  const r = room();
+  const id = (await sendSprite(r, "x1")).body.pending.id;
+  await r.post("/sprites/review", { id, action: "reject", actorId: "mod1", actorName: "Mod" });
+  for (let i = 0; i < 5; i++) assert.equal((await sendSprite(r, "f" + i)).status, 201);
+  const sent = await sendSprite(r, "x1");
+  assert.equal(sent.status, 201);
+  assert.deepEqual(r.sql("SELECT id, status FROM viewer_sprites WHERE user_id = 'x1'"), [
+    { id: sent.body.pending.id, status: "pending" },
+  ]);
+});
+
 test("sprite walks: refuses a 3-frame walk", async () => {
   const r = room();
   const sent = await r.post("/sprites", {

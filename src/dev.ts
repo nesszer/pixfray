@@ -18,12 +18,9 @@ import { $, api, busy, button, emptyRow, errorText, h, on, row, setStatus, signO
 type Integration = { configured?: boolean; repo?: string; missing?: string[]; versionMetadata?: boolean };
 type ApiResult = Awaited<ReturnType<typeof api>>;
 const S: {
-  session: unknown;
-  diag: unknown;
   config: Record<string, unknown> | null;
   configVersion: number;
   fileSha: string;
-  fileRef: string;
   filePath?: string;
   progress: Record<string, Progress>;
   signups?: Signups;
@@ -40,12 +37,9 @@ const S: {
   channels?: Channels;
   restoreLoaded?: boolean;
 } = {
-  session: null,
-  diag: null,
   config: null,
   configVersion: 0,
   fileSha: "",
-  fileRef: "",
   progress: {},
   progressSingles: 0,
 };
@@ -88,7 +82,6 @@ function rows(tbody: string, list: Node[], empty: string, cols: number) {
 // ---------- access ----------
 async function start() {
   const s = parseAnswer(await api("/api/session"), parseSession, "the session");
-  S.session = s.ok ? s.data : null;
   const who = $("#who");
   who.replaceChildren();
   if (s.ok && s.data.user)
@@ -131,7 +124,7 @@ async function loadDiagnostics() {
     $("#summary-text").textContent = errorText(r);
     return;
   }
-  const d = (S.diag = r.data),
+  const d = r.data,
     room = d.room || {},
     use = d.usage || {},
     chat = room.chatStatus || {};
@@ -368,7 +361,6 @@ on("#load-file", (b) =>
     if (!r.ok) return status("#code-status", errorText(r, "Could not load the file"), "error");
     $<HTMLTextAreaElement>("#editor").value = r.data.content;
     S.fileSha = r.data.sha;
-    S.fileRef = r.data.ref;
     S.filePath = path;
     $("#file-info").textContent = `${path} from ${r.data.ref} (${fmtNum(r.data.size)} bytes)`;
     status(
@@ -397,7 +389,6 @@ on("#save-file", (b) =>
     });
     if (!r.ok) return status("#code-status", errorText(r, "Save failed"), "error");
     S.fileSha = r.data.sha;
-    S.fileRef = r.data.branch;
     $("#file-info").textContent = `${path} on ${r.data.branch}`;
     status(
       "#code-status",
@@ -662,8 +653,7 @@ function renderChannels() {
   if (S.channelsError) return rows("#channels", [], S.channelsError, 7);
   const d = S.channels;
   if (!d) return;
-  // element type from the page HTML
-  $("#channels-max").textContent = d.max as unknown as string; // as it was: the DOM turns the number into text
+  $("#channels-max").textContent = String(d.max);
   const admin = (login: string) => h("a", { href: "/admin/?channel=" + login + "#chat" }, login);
   const row = (login: string, state: "builtin" | "on" | "off", c?: Channel) => {
     const p = state === "off" ? null : S.progress[login];
