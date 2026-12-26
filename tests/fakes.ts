@@ -140,7 +140,7 @@ export const fullStats = (stats: Partial<Stats>): Stats => ({ ...emptyStats(), .
 export const rpcOf = (store: AuthApi): AuthRpc => ({
   read: async (key) => store.read(key),
   readSignedIn: async (key, channel) => store.readSignedIn(key, channel),
-  write: async (key, value, expires) => store.write(key, value, expires),
+  write: async (key, value, expires, was) => store.write(key, value, expires, was),
   remove: async (key) => store.remove(key),
   take: async (key) => store.take(key),
   hit: async (key, limit, windowMs) => store.hit(key, limit, windowMs),

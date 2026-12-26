@@ -163,21 +163,25 @@ export async function publicChannels(env: Env): Promise<string[]> {
 }
 
 // A registry change takes effect in this isolate at once (its copies are replaced) and is written through to KV.
-const saveChannel = async (env: Env, rec: ChannelRecord): Promise<void> => {
+// `was` is the record the caller read (null for none): the save is refused, with false, when it has changed since.
+const saveChannel = async (env: Env, rec: ChannelRecord, was?: ChannelRecord | null): Promise<boolean> => {
   forgetChannel(rec.login);
-  await record(env, "channel:" + rec.login, rec, Date.now() + CHANNEL_MS);
+  const done = await authStub(env).write("channel:" + rec.login, rec, Date.now() + CHANNEL_MS, was);
+  if (!done.ok && done.status === 409) return false;
+  if (!done.ok) throw new Error("Auth storage unavailable");
   channelList = null;
   rowsCache = null;
-  if (!env.REGISTRY) return;
+  if (!env.REGISTRY) return true;
   const rows = await listRecords(env, "channel:").catch((e) => {
     // A thrown value of any kind: ?. reads undefined when it has no message
     console.warn("registry refresh failed", (e as Error | undefined)?.message);
     verifiedAt = 0; // the next read compares KV with AuthStore again
     return null;
   });
-  if (!rows) return;
+  if (!rows) return true;
   verifiedAt = Date.now();
   rowsCache = { rows: await putRegistry(env, rows), at: Date.now() };
+  return true;
 };
 const enabledCount = (rows: ChannelRow[]): number => rows.filter((r) => !r.value.pausedAt).length;
 // No room for another channel that is on: the /play/ search stops inviting streamers here (may lag a minute)...
@@ -225,10 +229,11 @@ export async function signUp(env: Env, user: TwitchUser, check = async (): Promi
   if (reasons.length) {
     const now = Date.now();
     const review = { reasons, at: now };
-    await saveChannel(env, { id: user.id, login, enabledAt: now, pausedAt: now, pausedBy: "owner", review });
+    const held: ChannelRecord = { id: user.id, login, enabledAt: now, pausedAt: now, pausedBy: "owner", review };
+    if (!(await saveChannel(env, held, null))) return signUp(env, user, check); // saved meanwhile: answer from that record
     throw fail(403, "This channel is waiting for the site owner to approve it", "review");
   }
-  await saveChannel(env, { id: user.id, login, enabledAt: Date.now() });
+  if (!(await saveChannel(env, { id: user.id, login, enabledAt: Date.now() }, null))) return signUp(env, user, check);
   return login;
 }
 
@@ -254,6 +259,7 @@ export async function setPaused(
   login: string,
   paused: boolean,
   by: PausedBy = "owner",
+  tries = 3,
 ): Promise<ChannelRecord> {
   if (CHANNELS.includes(login)) throw fail(400, login + " is built in and always on", "builtin");
   const rec = await record<ChannelRecord | null>(env, "channel:" + login);
@@ -271,8 +277,11 @@ export async function setPaused(
         ...(review ? { review } : {}),
       }
     : rest;
-  await saveChannel(env, next);
-  return next;
+  // The owner's change always saves. The streamer's saves only over the record it was checked against, so an owner's off
+  // that lands in between is read again and refused above instead of being overwritten.
+  if (await saveChannel(env, next, by === "owner" ? undefined : rec)) return next;
+  if (tries <= 1) throw fail(409, "This channel was just changed somewhere else. Try again.", "changed");
+  return setPaused(env, login, paused, by, tries - 1);
 }
 
 // Owner view for /admin/dev: live channels, newest first.
