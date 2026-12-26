@@ -4,6 +4,7 @@ import { api, errorText, h, $, setStatus, tabKey, emptyRow, CHANNEL, CHANNEL_PIC
 import { parseAdmin, parseAdminSnapshot, parseAnswer, parseLeaderboard } from "../parse.ts";
 import type { Access, Admin, ChatStatus, LeaderRow, Session } from "../parse.ts";
 import { isObject, warnOnce } from "../served/parse.ts";
+import { ROOM_FULL_CODE, ROOM_FULL_RESET_MS, roomFullWaitMs } from "../served/room-full.ts";
 import site from "../../site.config.js";
 
 export const S: {
@@ -159,7 +160,12 @@ export async function act(
 }
 
 // ---------- live updates ----------
+let roomFullCount = 0; // room-full closes in a row, see room-full.ts
+let openedAt = 0; // when the live socket last opened, 0 while closed
+let retryTimer: ReturnType<typeof setTimeout> | undefined; // the pending reconnect
+
 export function connectLive() {
+  clearTimeout(retryTimer); // turning PixFray back on may connect during a wait: one socket at a time
   let ws;
   try {
     ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/api/live/" + CHANNEL);
@@ -169,6 +175,7 @@ export function connectLive() {
   S.socket = ws;
   ws.onopen = () => {
     S.retry = 0;
+    openedAt = Date.now();
   };
   ws.onmessage = (event) => {
     let frame: unknown;
@@ -198,9 +205,15 @@ export function connectLive() {
     if (versionChanged || Boolean(snap.chat?.connected) !== Boolean(S.admin.chatStatus?.connected)) load();
     else renderAll();
   };
-  ws.onclose = () => {
+  ws.onclose = ({ code }) => {
     S.socket = null;
+    if (openedAt && Date.now() - openedAt >= ROOM_FULL_RESET_MS) roomFullCount = 0;
+    openedAt = 0;
+    if (code === ROOM_FULL_CODE) {
+      retryTimer = setTimeout(connectLive, roomFullWaitMs(roomFullCount++));
+      return;
+    }
     const wait = Math.min(30000, 1000 * 2 ** S.retry++);
-    setTimeout(connectLive, wait);
+    retryTimer = setTimeout(connectLive, wait);
   };
 }

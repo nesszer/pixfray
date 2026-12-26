@@ -9,6 +9,7 @@ import {
 } from "./parse.ts";
 import type { ArenaChat, ArenaEvent, ArenaSnapshot, LooksMessage, LootShow } from "./parse.ts";
 import { channelName } from "./text.ts";
+import { ROOM_FULL_CODE, ROOM_FULL_RESET_MS, roomFullWaitMs } from "./room-full.ts";
 
 type SnapshotMeta = { revision: number | null; source: string };
 type ArenaStatus = {
@@ -84,6 +85,8 @@ export function createArenaClient({
   let socket: WebSocket | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let retryAttempt = 0;
+  let roomFullCount = 0; // room-full closes in a row; see scheduleReconnect
+  let openedAt = 0; // when the current socket opened, 0 until it does
   let revision: number | null = null;
   let generation = 0;
   let opened = false; // a socket has opened at least once (see onopen)
@@ -209,10 +212,20 @@ export function createArenaClient({
     if (firstFailed && opened && generation === 1 && revision === null) void fetchSnapshot("connect");
   }
 
-  function scheduleReconnect(activeSocket: WebSocket | null, detail: Omit<ArenaStatus, "state"> = {}) {
+  // A room-full close waits 30-300 s (see room-full.ts) and leaves retryAttempt alone; other closes back off from 500 ms.
+  function scheduleReconnect(
+    activeSocket: WebSocket | null,
+    detail: Omit<ArenaStatus, "state"> = {},
+    roomFull = false,
+  ) {
     if (stopped || socket !== activeSocket || retryTimer) return;
-    const base = Math.min(MAX_RETRY_MS, 500 * 2 ** Math.min(retryAttempt++, 6));
-    const retryInMs = Math.min(MAX_RETRY_MS, base + Math.floor(Math.random() * Math.min(500, base / 3)));
+    let retryInMs: number;
+    if (roomFull) {
+      retryInMs = roomFullWaitMs(roomFullCount++);
+    } else {
+      const base = Math.min(MAX_RETRY_MS, 500 * 2 ** Math.min(retryAttempt++, 6));
+      retryInMs = Math.min(MAX_RETRY_MS, base + Math.floor(Math.random() * Math.min(500, base / 3)));
+    }
     status("reconnecting", { retryInMs, revision, ...detail });
     retryTimer = setTimeout(() => {
       retryTimer = null;
@@ -361,6 +374,7 @@ export function createArenaClient({
       }
       opened = true;
       retryAttempt = 0;
+      openedAt = Date.now();
       startPing(activeSocket);
       status("connected", { revision, transport: "websocket" });
       // The room sends its full snapshot on every accepted socket (server/channel.ts upgrade), so on a fresh load the
@@ -372,8 +386,14 @@ export function createArenaClient({
     activeSocket.onerror = () => {
       if (!stopped && socket === activeSocket) status("degraded", { message: "Arena stream interrupted", revision });
     };
-    activeSocket.onclose = () => {
+    activeSocket.onclose = ({ code }) => {
       if (stopped || socket !== activeSocket) return;
+      if (openedAt && Date.now() - openedAt >= ROOM_FULL_RESET_MS) roomFullCount = 0;
+      openedAt = 0;
+      if (code === ROOM_FULL_CODE) {
+        scheduleReconnect(activeSocket, { message: "Arena room is full; waiting before reconnecting" }, true);
+        return;
+      }
       scheduleReconnect(activeSocket);
     };
   }
