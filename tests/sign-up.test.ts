@@ -221,6 +221,8 @@ test("the session is as old as the Twitch sign-in, and a retry never extends the
   await confirm(env, cookie, "POST", "?user=55");
   // as: startSession writes a Session
   assert.equal((sessions[0] as Session).signedInAt, asked);
+  // the sign-up asked Twitch to verify, so its session is verified at the same moment
+  assert.equal((sessions[0] as Session).verifiedAt, asked);
 });
 
 test("a channel held for approval is named as waiting", async (t) => {

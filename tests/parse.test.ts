@@ -828,7 +828,7 @@ test("room routes the Worker calls refuse a body of the wrong shape, each with i
 test("Worker routes refuse a wrong-typed body at the edge, after the role check", async (t) => {
   upstream(t);
   const f = environment({ BACKUPS: {}, AI: {}, GITHUB_TOKEN: "test-only-gh-token", GITHUB_REPO: "Finesssee/pixfray" });
-  const owner = await signedIn(f, true),
+  const owner = await signedIn(f, true, true),
     viewer = await signedIn(f);
   const ownerRefused = (error: string) => ({ error, reason: "invalid_body" });
   const restore = ownerRefused("Send {channel, at} or {channel, undo: true}");
@@ -1099,7 +1099,7 @@ test("daily backups: a stored export of the wrong shape is unreadable, and the b
 
 test("GitHub: an ok answer of the wrong shape gets the route's GitHub error", async (t) => {
   const f = environment({ GITHUB_TOKEN: "test-only-gh-token", GITHUB_REPO: "Finesssee/pixfray" }),
-    owner = await signedIn(f, true);
+    owner = await signedIn(f, true, true);
   const unreadable = (what: string) => ({
     status: 502,
     body: { error: what + ": GitHub 200 unreadable answer", reason: "github_error", githubStatus: 200 },

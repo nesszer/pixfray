@@ -38,7 +38,7 @@ below); a check that needs real Twitch chat is typed by hand.
   action need the owner signed in with Twitch. `scripts/ops.ts postdeploy` uses the owner's browser session, not the
   token. To let a new script use another op, add it to the list with the script that needs it.
 - The token can't change production or the code: promote, hotfix and rollback to production, `code/save` and the
-  test `deploy` return 403 `owner_session_required`; only the owner signed in with Twitch in the last 10 minutes can
+  test `deploy` return 403 `owner_session_required`; only the owner, signed in with Twitch and approved again (`fresh=1`), in the last 10 minutes can
   run them (an older session gets 403 `fresh_login_required`; other `/api/dev` routes, the ones scripts/ops.ts calls,
   take any owner session, except a restore's POST, which needs the recent sign-in too). The owner's
   session can't save build files either (`package.json`, `package-lock.json`, `bun.lock`, `bunfig.toml`, `.npmrc`, `site.config.js`,

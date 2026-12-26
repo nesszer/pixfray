@@ -20,10 +20,11 @@ import type { Parsed, TwitchTokens } from "./parse.ts";
 export type TwitchUser = { id: string; login: string; displayName: string };
 /**
  * The session:<sha256 of the session cookie's value> record in AuthStore, written at sign-in. signedInAt is when Twitch
- * sign-in finished (fresh-login checks); gen is the user's sign-out generation then (sessgen:<id>). Records from before
- * both fields existed have neither: they stay signed in, are never fresh, and count as generation 0.
+ * sign-in finished; verifiedAt is set only when that sign-in was one Twitch made the person approve again (force_verify:
+ * fresh=1 or sign-up), and it is what the fresh-login checks read. gen is the user's sign-out generation then (sessgen:<id>).
+ * Records from before these fields existed have none of them: they stay signed in, are never fresh, and count as generation 0.
  */
-export type Session = { user: TwitchUser; createdAt: number; signedInAt?: number; gen?: number };
+export type Session = { user: TwitchUser; createdAt: number; signedInAt?: number; verifiedAt?: number; gen?: number };
 /** sessgen:<user id>: bumped to the current time by "Sign out everywhere"; sessions with a lower gen are gone. */
 export type SessionGen = { gen: number };
 /**
@@ -50,6 +51,8 @@ export type OAuthPending = {
   connectPoints?: boolean;
   /** The sign-in was clicked on our own page (Sec-Fetch-Site same-origin); without it the bot never joins chat by itself. */
   clicked?: boolean;
+  /** force_verify was sent to Twitch: the sign-in is a verified one (Session.verifiedAt). Sealed, so the client cannot set it. */
+  verify?: boolean;
   next?: string;
 };
 /** The broadcaster token as it is sealed in broadcaster:<login>: Twitch's token answer plus the account and check. */
@@ -238,7 +241,7 @@ export const SESSION_S = 30 * 86400;
 // Changing production (owner code saves, deploys, promote, hotfix, rollback) needs a sign-in this recent.
 export const FRESH_MS = 10 * 60000;
 export const isFresh = (s: Session | null | undefined, now = Date.now()): boolean =>
-  typeof s?.signedInAt === "number" && now - s.signedInAt >= 0 && now - s.signedInAt < FRESH_MS;
+  typeof s?.verifiedAt === "number" && now - s.verifiedAt >= 0 && now - s.verifiedAt < FRESH_MS;
 // sessgen:<id> outlives every session older than its bump (30 days), so an expired one never brings them back.
 const SESSGEN_MS = 2 * SESSION_S * 1000;
 /** The session, or null when "Sign out everywhere" ran after it was made (a missing gen counts as 0). */
@@ -532,17 +535,18 @@ export async function handleAuth(
               ? "moderation:read"
               : "";
     }
-    const nonce = await sealState(env, pending);
-    const target = new URL("https://id.twitch.tv/oauth2/authorize");
     // Sign-up asks Twitch to show the account picker (it decides which channel gets PixFray), and fresh=1 asks again
-    // before the owner changes production; other sign-ins go straight through.
+    // before the owner changes production; other sign-ins go straight through. The state records which one was sent.
+    const verify = Boolean(pending.signup || url.searchParams.get("fresh") === "1"),
+      nonce = await sealState(env, verify ? { ...pending, verify } : pending);
+    const target = new URL("https://id.twitch.tv/oauth2/authorize");
     Object.entries({
       client_id: env.TWITCH_CLIENT_ID,
       redirect_uri: callback,
       response_type: "code",
       scope,
       state: nonce,
-      ...(pending.signup || url.searchParams.get("fresh") === "1" ? { force_verify: "true" } : {}),
+      ...(verify ? { force_verify: "true" } : {}),
     }).forEach(([k, v]) => target.searchParams.set(k, v));
     if (pending.signup) logSignUp("sent_to_twitch");
     return new Response(null, {
@@ -636,7 +640,13 @@ export async function handleAuth(
   // A sign-up stops here and /start asks "Set up PixFray on <name>?": Twitch signs in whichever account the browser has
   // open, so the person first learns now which channel it would be.
   if (pending.signup)
-    return holdSignUp(env, { tokens, identity, scopes: validation.scopes || [], mods: Boolean(pending.mods) });
+    return holdSignUp(env, {
+      tokens,
+      identity,
+      scopes: validation.scopes || [],
+      mods: Boolean(pending.mods),
+      verify: Boolean(pending.verify),
+    });
   const modScope = validation.scopes?.includes("moderation:read");
   if (pending.connectMods) {
     const channel = pending.channel!; // !: a connectMods sign-in always carries its channel (the login branch above)
@@ -665,7 +675,7 @@ export async function handleAuth(
   if (pending.bot) to.searchParams.set("bot", "connected");
   if (pending.connectMods) to.hash = "chat";
   const response = new Response(null, { status: 303, headers: { Location: to.pathname + to.search + to.hash } });
-  response.headers.append("Set-Cookie", await startSession(env, user, undefined, gen));
+  response.headers.append("Set-Cookie", await startSession(env, user, undefined, gen, Boolean(pending.verify)));
   response.headers.append("Set-Cookie", cookie("mini_oauth", "", 0));
   return response;
 }
@@ -674,18 +684,20 @@ const signOutGen = async (env: Env, userId: string): Promise<number> =>
   (await record<SessionGen | null>(env, "sessgen:" + userId))?.gen || 0;
 /**
  * Signs the account in: stores a new session and returns its Set-Cookie. `signedInAt`: when Twitch answered.
- * `genRead`: the account's sign-out generation, when the caller already asked for it.
+ * `genRead`: the account's sign-out generation, when the caller already asked for it. `verified`: Twitch made the
+ * person approve again (force_verify), so the session gets `verifiedAt` (= `signedInAt`) and is fresh for the 10-minute checks.
  */
 export async function startSession(
   env: Env,
   user: TwitchUser,
   signedInAt = Date.now(),
   genRead?: Promise<number>,
+  verified = false,
 ): Promise<string> {
   const key = randomToken(),
     gen = await (genRead ?? signOutGen(env, user.id)),
     now = Date.now();
-  const made: Session = { user, createdAt: now, signedInAt, gen };
+  const made: Session = { user, createdAt: now, signedInAt, gen, ...(verified ? { verifiedAt: signedInAt } : {}) };
   await record(env, "session:" + (await digest(key)), made, now + SESSION_S * 1000);
   return cookie(SESSION_COOKIE, key, SESSION_S);
 }
