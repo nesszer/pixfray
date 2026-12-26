@@ -330,6 +330,7 @@ function dropDeadQueue(state: GameState, now: number): void {
 function challengeBlock(state: GameState, actor: Player, target: Player, now: number): GameResult | null {
   if (!state.config.enabled) return { ok: false, reason: "duels_disabled" };
   if (actor.userId === target.userId) return { ok: false, reason: "self_duel" };
+  if (duelDayFull(state.duelDay, now)) return { ok: false, reason: "duel_limit" };
   if (hasOpenDuel(state, actor.userId) || hasOpenDuel(state, target.userId))
     return { ok: false, reason: "player_busy" };
   const lock = state.rematchLocks.find(
@@ -342,7 +343,6 @@ function challengeBlock(state: GameState, actor: Player, target: Player, now: nu
   const down = actor.respawnAt > now ? actor : target.respawnAt > now ? target : null;
   if (down) return { ok: false, reason: "respawning", userId: down.userId, retryAt: down.respawnAt }; // name who is knocked out, not who asked
   if (openDuels(state).length >= state.config.maxDuels) return { ok: false, reason: "channel_full" };
-  if (duelDayFull(state.duelDay, now)) return { ok: false, reason: "duel_limit" };
   if (lock) return { ok: false, reason: "rematch_cooldown", retryAt: lock.until };
   return null;
 }
@@ -446,6 +446,7 @@ export function queueNextAt(state: GameState, now: number, retryMs = 0): number 
 function botFight(state: GameState, event: CommandEvent, actor: Player, bot: Player, now: number): GameResult {
   if (!state.config.enabled) return { ok: false, reason: "duels_disabled" };
   if (actor.userId === bot.userId) return { ok: false, reason: "self_duel" };
+  if (duelDayFull(state.duelDay, now)) return { ok: false, reason: "duel_limit" };
   if (hasOpenDuel(state, actor.userId)) return { ok: false, reason: "player_busy" };
   const lock = state.rematchLocks.find((item) => item.pair === pairKey(actor.userId, bot.userId) && item.until > now);
   if (lock) return { ok: false, reason: "bot_cooldown", retryAt: lock.until };
@@ -849,7 +850,11 @@ function applyCommand(
     const bot = event.botFighter;
     const botId = normalizeUserId(bot?.userId),
       botName = normalizeUsername(bot?.username);
-    const aimsAtBot = parsed.action === "duel" ? parsed.target === botName : actor.lastOpponentId === botId;
+    // A waiting challenge is what !rematch answers, so it doesn't aim at the bot even when the bot was the last opponent.
+    const incoming = openDuels(state).find((item) => item.status === "pending" && item.b === actor.userId);
+    const aimsAtBot =
+      parsed.action === "duel" ? parsed.target === botName : !incoming && actor.lastOpponentId === botId;
+    // Refused before ensureBotFighter writes the bot's profile row; botFight checks the limit again on every path.
     if (bot && botId && botName && aimsAtBot && duelDayFull(state.duelDay, now))
       return { ok: false, reason: "duel_limit" };
     if (bot && botId && botName && aimsAtBot && !ensureBotFighter(state, bot, now))
@@ -858,7 +863,6 @@ function applyCommand(
     if (parsed.action === "rematch") {
       // Answer a waiting challenge, or challenge the last opponent of a finished duel (the room passes their saved
       // profile as targetProfile). A player has at most one open duel, so there is at most one waiting challenge.
-      const incoming = openDuels(state).find((item) => item.status === "pending" && item.b === actor.userId);
       const lastId = incoming ? incoming.a : actor.lastOpponentId;
       target =
         lastId &&

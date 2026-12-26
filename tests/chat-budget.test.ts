@@ -371,3 +371,104 @@ test("duel limit: the most past the limit is the open challenges (at most maxDue
     "two challenges opened at 499 are both accepted: the overshoot is 1 here",
   );
 });
+
+test("duel limit: a bot fight on the channel's own subscription (no botId) starts nothing at 500 duels, and neither does !rematch", async (t) => {
+  let now = START;
+  t.mock.method(Date, "now", () => now);
+  const r = await botRoom({ BOT_LOGIN: "pixfray" }, "alice", "bob");
+  await r.line("u1", "alice", "!fight @pixfray");
+  now += 10 * 60_000;
+  r.edit((s) => {
+    s.duelDay = { day: Math.floor(START / DAY_MS), n: DUELS_PER_DAY };
+  });
+  const duels = r.state().duels.length;
+  const before = money(r);
+  for (const text of ["!fight @pixfray", "!rematch"]) {
+    // The delivery names no bot account (no botId), as the channel's own subscription sends it.
+    await r.post("/eventsub?origin=" + encodeURIComponent(r.botOrigin), {
+      messageId: "nobot-" + text,
+      messageType: "notification",
+      bot: true,
+      timestamp: Date.now(),
+      subscription: { id: "sub-bot", status: "enabled" },
+      event: {
+        broadcaster_user_id: "owner1",
+        broadcaster_user_login: "nesszerra",
+        chatter_user_id: "u1",
+        chatter_user_login: "alice",
+        chatter_user_name: "alice",
+        message_id: "nb-" + text,
+        message: { text },
+        mod: false,
+      },
+    });
+  }
+  assert.equal(r.state().duels.length, duels, "no duel opened");
+  assert.equal(r.state().duelDay?.n, DUELS_PER_DAY, "the count stays at the limit");
+  assert.deepEqual(money(r), before, "money and Elo unchanged");
+});
+
+test("duel limit: at 500 duels a fight with a busy fighter says the limit, not that it is in line", async (t) => {
+  let now = START;
+  t.mock.method(Date, "now", () => now);
+  const r = await botRoom({}, "alice", "bob", "cara");
+  await r.line("u3", "cara", "!fight @bob");
+  r.edit((s) => {
+    s.duelDay = { day: Math.floor(START / DAY_MS), n: DUELS_PER_DAY };
+  });
+  assert.match(await r.line("u1", "alice", "!fight @bob"), DUEL_LIMIT_TEXT);
+  assert.equal(r.state().queue.length, 0, "nothing waits in line for a day that is full");
+});
+
+test("duel limit: a fight already in line ends quietly when the limit is reached", async (t) => {
+  let now = START;
+  t.mock.method(Date, "now", () => now);
+  const r = await botRoom({}, "alice", "bob", "cara");
+  r.edit((s) => {
+    s.config.quickDuel = true;
+  });
+  await r.line("u3", "cara", "!fight @bob");
+  await r.line("u1", "alice", "!fight @bob");
+  assert.equal(r.state().queue.length, 1, "alice waits in line behind cara's challenge");
+  r.edit((s) => {
+    s.duelDay = { day: Math.floor(START / DAY_MS), n: DUELS_PER_DAY };
+  });
+  // Only game events run the queue's expiry (!ranks is a read), so dan's fight line does it.
+  now += 1_000;
+  await r.line("u4", "dan", "!fight @bob");
+  assert.equal(r.state().queue.length, 0, "the queued fight is dropped");
+  assert.equal(r.state().duels.filter((d) => d.a === "u1" && d.status === "pending").length, 0);
+});
+
+test("duel limit: !rematch at 500 duels accepts an open challenge, also when the last opponent was the bot", async (t) => {
+  let now = START;
+  t.mock.method(Date, "now", () => now);
+  const r = await botRoom({ BOT_LOGIN: "pixfray" }, "alice", "bob");
+  await r.line("u1", "alice", "!fight @pixfray");
+  now += 10 * 60_000;
+  await r.line("u2", "bob", "!fight @alice");
+  r.edit((s) => {
+    s.duelDay = { day: Math.floor(START / DAY_MS), n: DUELS_PER_DAY };
+  });
+  const reply = await r.line("u1", "alice", "!rematch");
+  assert.doesNotMatch(reply, DUEL_LIMIT_TEXT);
+  assert.equal(r.state().duels.filter((d) => d.status === "pending").length, 0, "bob's open challenge was accepted");
+});
+
+test("duel limit: the limit's reply goes out at most once per 10 minutes even when the room sleeps between lines", async (t) => {
+  let now = START;
+  t.mock.method(Date, "now", () => now);
+  const seeded = await botRoom({}, "alice", "bob");
+  seeded.edit((s) => {
+    s.duelDay = { day: Math.floor(START / DAY_MS), n: DUELS_PER_DAY };
+  });
+  const ctx = seeded.ctx;
+  const replies: string[] = [];
+  for (let i = 0; i < 20; i++) {
+    now += 25_000;
+    // A new room object on the same storage each time: the room slept and woke between lines.
+    const body = await say(roomOn(ctx), "!fight @bob", { user: "u1" });
+    if (DUEL_LIMIT_TEXT.test(String(body.reply ?? ""))) replies.push(String(body.reply));
+  }
+  assert.equal(replies.length, 1, "one limit line over 500 seconds, not one per wake-up");
+});

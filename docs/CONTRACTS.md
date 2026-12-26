@@ -437,9 +437,14 @@ the day limit logs one warning. Verification and revocation messages are never l
 
 Duel limit (server/duel-day.ts): a channel starts at most `DUELS_PER_DAY` (500) duels a UTC day. A duel counts when it
 rolls (`beginDuel`), so a challenge that is opened but never accepted costs nothing. At the limit `!fight`, a bot fight,
-`!rematch` and a new challenge start nothing and change no money or Elo; the bot answers once per 10 minutes per room,
-otherwise silent. A challenge opened before the limit can still be accepted, so the day can end up to the number of
-open challenges over the limit. The count is `GameState.duelDay` ({day, n}), saved with the game state (no extra row),
+`!rematch` and a new challenge start nothing and change no money or Elo. The check comes before the busy check (so a busy
+fighter at the limit gets the limit reply, not "in line") and sits in `challengeBlock` and `botFight` (server/game.ts), before
+anything is written, so a bot fight that arrives on the channel's own subscription with no botId is refused too. A challenge
+opened before the limit can still be accepted, and `!rematch` accepts an open challenge the same way `!accept` does, also
+when the last opponent was the bot. A fight already in line when the limit is reached ends quietly (no message). The bot's
+limit reply goes out at most once per 10 minutes per room: its time is `bot_status.duel_limit_at` (one small write per
+reply; silent refusals write nothing), so it survives hibernation. Older code ignores that column. The day can end up to
+the number of open challenges over the limit. The count is `GameState.duelDay` ({day, n}), saved with the game state (no extra row),
 hidden from the public state, and reset at 00:00 UTC.
 
 Message types:

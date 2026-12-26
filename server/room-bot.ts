@@ -683,11 +683,13 @@ export async function runCommand(
   );
 }
 
-// The duel-limit line goes out at most once every 10 minutes per room; the refusals in between stay silent.
+// The duel-limit line goes out at most once every 10 minutes per room. The time is kept in bot_status (not memory), so
+// a room that hibernates still counts it; the refusals in between stay silent and write nothing.
 function duelLimitNoticeDue(room: ChannelRoom, now: number): boolean {
-  const last = (room.heldLogged ||= {});
-  if (now - (last.duel_limit || 0) < 600_000) return false;
-  last.duel_limit = now;
+  const sql = room.ctx.storage.sql;
+  const last = sql.exec<{ duel_limit_at: number }>("SELECT duel_limit_at FROM bot_status WHERE id = 1").toArray()[0];
+  if (now - (last?.duel_limit_at ?? 0) < 600_000) return false;
+  sql.exec("UPDATE bot_status SET duel_limit_at = ? WHERE id = 1", now);
   return true;
 }
 

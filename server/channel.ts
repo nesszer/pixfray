@@ -163,7 +163,7 @@ export class ChannelRoom extends DurableObject<Env> {
   // public, so the room helpers in pets, sprites, uploads and developer can take the room
   declare ctx: DurableObjectState<{}>; // DurableObject's own Props default
   declare env: Env;
-  /** Last time each held-duel reason was logged, and when the duel-limit line last went out (key duel_limit). */
+  /** Last time each held-duel reason was logged (the duel-limit line's time is in bot_status.duel_limit_at). */
   declare heldLogged: Record<string, number> | undefined;
   declare commandCooldowns: Map<string, number> | undefined;
   /** EventSub Message-Id -> the message's Twitch timestamp (server/dedupe.ts). */
@@ -309,6 +309,7 @@ export class ChannelRoom extends DurableObject<Env> {
     sql.exec(
       "CREATE TABLE IF NOT EXISTS bot_status (id INTEGER PRIMARY KEY CHECK (id = 1), heard_at INTEGER NOT NULL DEFAULT 0, heard TEXT NOT NULL DEFAULT '', sent_at INTEGER NOT NULL DEFAULT 0, sent_total INTEGER NOT NULL DEFAULT 0, failed_at INTEGER NOT NULL DEFAULT 0, failed_total INTEGER NOT NULL DEFAULT 0, failed_reason TEXT NOT NULL DEFAULT '', held_at INTEGER NOT NULL DEFAULT 0, held_reason TEXT NOT NULL DEFAULT '')",
     );
+    addColumns(sql, "bot_status", [int("duel_limit_at")]);
     sql.exec("INSERT OR IGNORE INTO bot_status (id) VALUES (1)");
     sql.exec("CREATE UNIQUE INDEX IF NOT EXISTS profiles_username_ci ON profiles(username COLLATE NOCASE)");
     ensureRankLogSchema(sql, Date.now());
