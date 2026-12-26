@@ -443,7 +443,7 @@ anything is written, so a bot fight that arrives on the channel's own subscripti
 opened before the limit can still be accepted, and `!rematch` accepts an open challenge the same way `!accept` does, also
 when the last opponent was the bot. A fight already in line when the limit is reached ends quietly (no message). The bot's
 limit reply goes out at most once per 10 minutes per room: its time is `bot_status.duel_limit_at` (one small write per
-reply; silent refusals write nothing), so it survives hibernation. Older code ignores that column. The day can end up to
+reply; a silent refusal doesn't write it, but the line still costs its usual rows), so it survives hibernation. Older code ignores that column. The day can end up to
 the number of open challenges over the limit. The count is `GameState.duelDay` ({day, n}), saved with the game state (no extra row),
 hidden from the public state, and reset at 00:00 UTC.
 
