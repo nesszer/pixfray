@@ -13,13 +13,14 @@ import type { ArenaDuel } from "./parse.ts";
 import { readableColor, truncateText } from "./text.ts";
 import {
   arena,
+  arenaEnabled,
   ctx,
   demo,
   DUEL_GROW,
-  duelFor,
   FLOOR,
   height,
   onWake,
+  openDuels,
   players,
   replayRatings,
   size,
@@ -39,7 +40,7 @@ import {
   pushZoom,
   shakeOffset,
 } from "./overlay-fx.ts";
-import { barWidthOf, duelQueues, liveAnnouncements } from "./overlay-duels.ts";
+import { barRoom, barWidthOf, duelQueues, liveAnnouncements } from "./overlay-duels.ts";
 import { duelZones, LABEL_ROW, moveFighter } from "./overlay-move.ts";
 import { updateStatus } from "./overlay-sync.ts";
 import { floorGap, separate, stillWalking } from "./crowd.ts";
@@ -80,8 +81,7 @@ function drawFallback(p: Player, x: number, y: number, time: number) {
   ctx.fillRect(x + p.direction * 3 - 5, y - 42, 3, 4);
   ctx.fillRect(x + p.direction * 3 + 2, y - 42, 3, 4);
 }
-function drawHealthBar(x: number, y: number, health: { current: number; max: number }, s: number) {
-  const barWidth = barWidthOf(s);
+function drawHealthBar(x: number, y: number, health: { current: number; max: number }, s: number, barWidth: number) {
   const left = x - barWidth / 2;
   const top = y - s - 20;
   const ratio = Math.max(0, Math.min(1, health.current / health.max));
@@ -344,7 +344,16 @@ function draw(now: number) {
     wins: { fx: WinFx; x: number; y: number; s: number }[] = [];
   trail.draw(ctx, clock); // behind every fighter
   drawLootBack(clock);
-  const zones = duelZones();
+  // One look-up of the open duels for the whole frame: scanning them per fighter grew with fighters times duels.
+  const open = openDuels();
+  const everyone = [...players.values()];
+  const byId = new Map<string, Player>();
+  const duelOf = new Map<string, ArenaDuel>();
+  if (open.length) {
+    for (const p of everyone) if (p.userId && !byId.has(p.userId)) byId.set(p.userId, p);
+    for (const d of open) for (const id of [String(d.a), String(d.b)]) if (!duelOf.has(id)) duelOf.set(id, d); // the first match, as duelFor
+  }
+  const zones = duelZones(open, byId);
   // Everyone moves first; then fighters standing inside a neighbour drift apart. Duelists sit out the push entirely
   // (their duel zone already walks bystanders clear); knocked-out and held fighters stay put but still push their neighbours. A free fighter
   // draws walking only while it really moves once pushed (stillWalking), so one the crowd holds in place stands.
@@ -358,14 +367,15 @@ function draw(now: number) {
   };
   const crowd: Entry[] = [];
   const free: Entry[] = [];
-  for (const p of players.values()) {
-    const duel = duelFor(p);
+  for (const p of everyone) {
+    const duel = (arenaEnabled && p.userId && duelOf.get(p.userId)) || null;
     const from = p.x;
-    const moving = moveFighter(p, duel, clock, dt, zones);
+    const moving = moveFighter(p, duel, clock, dt, { zones, everyone, byId });
     const entry = { p, duel, moving, from, x: p.x, fixed: p.koUntil > clock || p.holdUntil > clock };
     crowd.push(entry);
     if (!duel) free.push(entry);
   }
+  const room = barRoom(); // the meeting points stand still from here on
   const left = Math.min(size / 2, width / 2);
   const right = Math.max(left, width - size / 2);
   separate(free, { minGap: floorGap(width, size, players.size), step: Math.min(1, dt * 6), left, right });
@@ -381,8 +391,9 @@ function draw(now: number) {
     drawEffects(p, p.x, y, clock, s, ac);
     const health = healthOf(p, duel);
     if (health) {
-      drawHealthBar(p.x, y, health, s);
-      const half = barWidthOf(s) / 2 + 4; // the bar and its "hp/max" text: bubbles stay clear
+      const barWidth = barWidthOf(s, room);
+      drawHealthBar(p.x, y, health, s, barWidth);
+      const half = barWidth / 2 + 4; // the bar and its "hp/max" text: bubbles stay clear
       bars.push({ lo: p.x - half, hi: p.x + half, top: y - s - 40, bottom: y - s - 8 });
     }
     const shownElo = replayRatings(p.userId)?.before ?? p.arenaProfile?.elo;
