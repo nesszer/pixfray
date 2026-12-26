@@ -3,9 +3,20 @@
 // tests/prod-check.test.ts covers them. The only network call is the fetch passed to readOnlyGet.
 import type { SiteConfig } from "../../types/site.ts";
 import { edgeWaitMs } from "./staging-check.ts";
+import { secondsFlag } from "./site-check.ts";
 
-/** Flags: --expect-commit <sha>, --expect-version <semver>, --no-expect, --version-id <uuid>. */
-export type ProdFlags = { expectCommit: string; expectVersion: string; noExpect: boolean; versionId: string };
+/**
+ * Flags: --expect-commit <sha>, --expect-version <semver>, --no-expect, --version-id <uuid>, --wait [seconds] (wait for
+ * the expected build first), --page-wait <seconds> (how long to wait for a new /changelog/ page).
+ */
+export type ProdFlags = {
+  expectCommit: string;
+  expectVersion: string;
+  noExpect: boolean;
+  versionId: string;
+  wait?: number;
+  pageWait?: number;
+};
 
 const SHA_PREFIX = /^[0-9a-f]{7,40}$/;
 const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
@@ -20,7 +31,18 @@ export function parseProdArgs(argv: string[]): ProdFlags {
     else if (name === "--expect-version") flags.expectVersion = value();
     else if (name === "--no-expect") flags.noExpect = true;
     else if (name === "--version-id") flags.versionId = value().toLowerCase();
-    else throw new Error(`unknown flag ${name} (use --expect-commit, --expect-version, --no-expect, --version-id)`);
+    else if (name === "--page-wait") flags.pageWait = secondsFlag("--page-wait", value(), 0, 600);
+    else if (name === "--wait") {
+      const next = argv[i + 1] ?? "";
+      if (inline !== undefined) flags.wait = secondsFlag("--wait", inline, 1, 600);
+      else if (/^\d+$/.test(next)) {
+        i++;
+        flags.wait = secondsFlag("--wait", next, 1, 600);
+      } else flags.wait = 120;
+    } else
+      throw new Error(
+        `unknown flag ${name} (use --expect-commit, --expect-version, --no-expect, --version-id, --page-wait, --wait)`,
+      );
   }
   if (flags.expectCommit && !SHA_PREFIX.test(flags.expectCommit))
     throw new Error(`--expect-commit wants 7 to 40 hex characters, got "${flags.expectCommit}"`);
@@ -30,6 +52,7 @@ export function parseProdArgs(argv: string[]): ProdFlags {
     throw new Error(`--version-id wants a Worker version id (uuid), got "${flags.versionId}"`);
   if (flags.noExpect && (flags.expectCommit || flags.expectVersion))
     throw new Error("--no-expect skips the match; drop --expect-commit and --expect-version or --no-expect");
+  if (flags.wait !== undefined && flags.noExpect) throw new Error("--wait needs an expected build; drop --no-expect");
   return flags;
 }
 
@@ -135,6 +158,7 @@ export function readOnlyGet(
   fetcher: Fetcher,
   timeoutMs = 10_000,
   sleep = (ms: number): Promise<unknown> => new Promise((ok) => setTimeout(ok, ms)),
+  pace: (pathname: string) => Promise<void> = () => Promise.resolve(),
 ) {
   const headers = { ...extraHeaders };
   for (const name of Object.keys(headers))
@@ -144,7 +168,10 @@ export function readOnlyGet(
     for (let hop = 0; hop <= 5; hop++) {
       const refusal = requestRefusal(method, url, base);
       if (refusal) throw new Error(refusal);
-      const ask = () => fetcher(url, { method, headers, redirect: "manual", signal: AbortSignal.timeout(timeoutMs) });
+      const ask = async () => {
+        await pace(new URL(url).pathname);
+        return fetcher(url, { method, headers, redirect: "manual", signal: AbortSignal.timeout(timeoutMs) });
+      };
       let r = await ask();
       for (let tries = 0; tries < 2; tries++) {
         const wait = edgeWaitMs(r.status, r.headers.get("content-type"), r.headers.get("retry-after"));

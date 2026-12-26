@@ -3,14 +3,17 @@
 // socket with Node's WebSocket, and a duel through the test site's fake chat. It never posts in Twitch chat: chat lines go
 // to POST /api/devtools/<channel>/chat on a channel whose chat isn't real, and the room refuses one that is (409
 // real_chat_connected). Test site only; the token is never printed. The helpers are scripts/lib/staging-check.ts.
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import { fileURLToPath } from "node:url";
 import siteConfig from "../site.config.js";
+import { commitMatches } from "../scripts/lib/prod-check.ts";
+import { orderedChecks, requestPacer, waitForBuild } from "../scripts/lib/site-check.ts";
 import {
   baseUrl,
   devToken,
   edgeHit,
   edgeWaitMs,
-  formatResult,
   headerProblems,
   headersFor,
   parseFlags,
@@ -23,7 +26,7 @@ import {
   snapshotProblem,
   summarize,
 } from "../scripts/lib/staging-check.ts";
-import type { CheckResult, PublicChat } from "../scripts/lib/staging-check.ts";
+import type { PublicChat } from "../scripts/lib/staging-check.ts";
 
 /** A duel as public /api/state shows it, as far as this check reads it. */
 type StateDuel = { id: string; a: string; b: string; status: string; createdAt: number };
@@ -48,26 +51,17 @@ const SECRETS = secretsPath(process.env);
 const TOKEN = devToken(process.env, fs.existsSync(SECRETS) ? fs.readFileSync(SECRETS, "utf8") : null);
 const TIMEOUT_MS = 10_000;
 const RUN = Date.now().toString(36); // varies every chat line between runs
-const results: CheckResult[] = [];
 const sleep = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 const clean = (text: string) => redact(text, [TOKEN]);
 
-/** Runs one check: PASS with its detail, FAIL with the error (token redacted), or SKIP when it throws Skip. */
+/** A check that throws Skip prints SKIP; any other throw prints FAIL with the error (token redacted). Lines print in declared order. */
 class Skip extends Error {}
-async function check(name: string, run: () => Promise<string | void>): Promise<boolean> {
-  const start = Date.now();
-  let r: CheckResult;
-  try {
-    r = { name, outcome: "PASS", ms: 0, detail: (await run()) || "" };
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    r = { name, outcome: error instanceof Skip ? "SKIP" : "FAIL", ms: 0, detail: clean(message) };
-  }
-  r.ms = Date.now() - start;
-  results.push(r);
-  console.log(formatResult(r));
-  return r.outcome === "PASS";
-}
+const { results, check } = orderedChecks(
+  (line) => console.log(line),
+  (error) => clean(error instanceof Error ? error.message : String(error)),
+  (error) => error instanceof Skip,
+);
+const pace = requestPacer(); // at most 18 counted requests per 10.5 s (docs/CONTRACTS.md section 2)
 function expect(ok: unknown, message: string): asserts ok {
   if (!ok) throw new Error(message);
 }
@@ -76,17 +70,21 @@ function expect(ok: unknown, message: string): asserts ok {
 async function call(
   pathname: string,
   // as: the defaults are typed here, not by a named options type
-  { body, token = false, redirect = "follow" as RequestRedirect } = {} as {
+  { body, token = false, redirect = "follow" as RequestRedirect, fresh = false } = {} as {
     body?: unknown;
     token?: boolean;
     redirect?: RequestRedirect;
+    fresh?: boolean;
   },
 ): Promise<Response> {
   const headers: Record<string, string> = {};
   if (token) headers.Authorization = "Bearer " + TOKEN;
   if (body !== undefined) headers["Content-Type"] = "application/json";
+  // fresh: a new connection. On plain http, Node on a Mac stalls about 2 s when it reuses one that sat idle.
+  if (fresh) headers.connection = "close";
   // The edge rate limit answers HTML 403/429 (docs/CONTRACTS.md §2): wait its Retry-After and try again, twice.
   for (let tries = 0; ; tries++) {
+    await pace(pathname);
     const r = await fetch(BASE + pathname, {
       method: body === undefined ? "GET" : "POST",
       headers,
@@ -146,7 +144,8 @@ function openLive(channel: string) {
   const close = () =>
     new Promise<void>((resolve) => {
       if (ws.readyState === WebSocket.CLOSED) return resolve();
-      const timer = setTimeout(resolve, 3000);
+      // 500 ms: a server that answers the close at once is fast; a silent one stops waiting here.
+      const timer = setTimeout(resolve, 500);
       ws.addEventListener("close", () => (clearTimeout(timer), resolve()));
       ws.close(1000, "staging check done");
     });
@@ -157,95 +156,145 @@ const revisionOf = (frame: string) => Number((JSON.parse(frame) as { revision?: 
 
 console.log(`staging check: ${BASE} (channel ${flags.channel})`);
 const channel = flags.channel;
+/** The commit this checkout builds, for --wait when --expect-commit is not given. */
+function headCommit(): string {
+  try {
+    return execFileSync("git", ["rev-parse", "HEAD"], {
+      cwd: fileURLToPath(new URL("../", import.meta.url)),
+      encoding: "utf8",
+    }).trim();
+  } catch {
+    console.error("staging-check: git rev-parse HEAD failed; pass --expect-commit <sha>");
+    process.exit(1);
+  }
+}
 
-// ---- 1. pages and HTTP: read-only routes, fetch only ----
+// --wait: the build check runs first; the other checks read the live build once it answers.
+const waitFor = flags.wait;
+if (waitFor !== undefined) {
+  const expected = flags.expectCommit ?? headCommit();
+  await check("wait for the build", async () =>
+    waitForBuild({
+      read: async () => {
+        const body = await jsonOf<{ commit?: unknown }>(await call("/api/health", { fresh: true }));
+        return commitMatches(body.commit, expected)
+          ? ""
+          : "commit is " + String(body.commit) + ", expected " + expected;
+      },
+      seconds: waitFor,
+    }),
+  );
+}
+
+// ---- 1. pages and HTTP: read-only routes, fetch only. They start together and print in this order. ----
 const rules = parseHeadersFile(fs.readFileSync(new URL("../public/_headers", import.meta.url), "utf8"));
-await check("GET /api/health", async () => {
-  const r = await call("/api/health");
-  const body = await jsonOf<{ ok?: unknown }>(r);
-  expect(r.status === 200 && body.ok === true, `${r.status} ${JSON.stringify(body)}`);
-});
+const pending: Promise<unknown>[] = [];
 let channels: string[] = [];
-await check("GET /api/channels", async () => {
-  const r = await call("/api/channels");
-  const body = await jsonOf<{ channels?: unknown }>(r);
-  expect(r.status === 200 && Array.isArray(body.channels), `${r.status} ${JSON.stringify(body).slice(0, 120)}`);
-  channels = body.channels.filter((c): c is string => typeof c === "string");
-  expect(channels.includes(channel), `${channel} is not listed`);
-  return channels.length + " channels";
-});
+pending.push(
+  check("GET /api/health", async () => {
+    const r = await call("/api/health");
+    const body = await jsonOf<{ ok?: unknown }>(r);
+    expect(r.status === 200 && body.ok === true, `${r.status} ${JSON.stringify(body)}`);
+  }),
+);
+pending.push(
+  check("GET /api/channels", async () => {
+    const r = await call("/api/channels");
+    const body = await jsonOf<{ channels?: unknown }>(r);
+    expect(r.status === 200 && Array.isArray(body.channels), `${r.status} ${JSON.stringify(body).slice(0, 120)}`);
+    channels = body.channels.filter((c): c is string => typeof c === "string");
+    expect(channels.includes(channel), `${channel} is not listed`);
+    return channels.length + " channels";
+  }),
+);
 for (const page of ["/", "/play/", "/admin/"])
-  await check("page " + page, async () => {
-    const r = await call(page);
+  pending.push(
+    check("page " + page, async () => {
+      const r = await call(page);
+      expect(r.status === 200, "status " + r.status);
+      expect(r.headers.get("content-type")?.includes("text/html"), "content-type " + r.headers.get("content-type"));
+      const problems = headerProblems(r.headers, headersFor(rules, new URL(r.url).pathname), [
+        "content-security-policy",
+        "x-frame-options",
+        "x-content-type-options",
+        "referrer-policy",
+        "strict-transport-security",
+      ]);
+      expect(!problems.length, problems.join("; "));
+    }),
+  );
+pending.push(
+  check("overlay.html redirect", async () => {
+    const r = await call(`/overlay.html?channel=${channel}`);
     expect(r.status === 200, "status " + r.status);
-    expect(r.headers.get("content-type")?.includes("text/html"), "content-type " + r.headers.get("content-type"));
-    const problems = headerProblems(r.headers, headersFor(rules, new URL(r.url).pathname), [
+    const final = new URL(r.url).pathname;
+    const problems = headerProblems(r.headers, headersFor(rules, final), [
       "content-security-policy",
-      "x-frame-options",
-      "x-content-type-options",
-      "referrer-policy",
-      "strict-transport-security",
+      "x-robots-tag",
+      "cache-control",
     ]);
     expect(!problems.length, problems.join("; "));
-  });
-await check("overlay.html redirect", async () => {
-  const r = await call(`/overlay.html?channel=${channel}`);
-  expect(r.status === 200, "status " + r.status);
-  const final = new URL(r.url).pathname;
-  const problems = headerProblems(r.headers, headersFor(rules, final), [
-    "content-security-policy",
-    "x-robots-tag",
-    "cache-control",
-  ]);
-  expect(!problems.length, problems.join("; "));
-  return "landed on " + final + (r.redirected ? " (redirected)" : "");
-});
-await check("live without Upgrade is 426", async () => {
-  const r = await call(`/api/live/${channel}`);
-  expect(r.status === 426, "status " + r.status);
-});
-await check("static art Cache-Control and security headers", async () => {
-  const r = await call("/assets/adventurer.png");
-  expect(r.status === 200, "status " + r.status);
-  const problems = headerProblems(r.headers, headersFor(rules, "/assets/adventurer.png"));
-  expect(!problems.length, problems.join("; "));
-});
+    return "landed on " + final + (r.redirected ? " (redirected)" : "");
+  }),
+);
+pending.push(
+  check("live without Upgrade is 426", async () => {
+    const r = await call(`/api/live/${channel}`);
+    expect(r.status === 426, "status " + r.status);
+  }),
+);
+pending.push(
+  check("static art Cache-Control and security headers", async () => {
+    const r = await call("/assets/adventurer.png");
+    expect(r.status === 200, "status " + r.status);
+    const problems = headerProblems(r.headers, headersFor(rules, "/assets/adventurer.png"));
+    expect(!problems.length, problems.join("; "));
+  }),
+);
 // The edge cache is per colo, so a second read may still miss once: up to three repeat reads.
 for (const route of ["/api/picker", `/api/catalog/${channel}`, `/api/state/${channel}`])
-  await check("edge cache " + route, async () => {
-    const first = await call(route);
-    expect(first.status === 200, "status " + first.status);
-    await first.arrayBuffer();
-    for (let i = 1; i <= 3; i++) {
-      const again = await call(route);
-      await again.arrayBuffer();
-      if (edgeHit(again.headers)) return `hit on repeat ${i}`;
-      await sleep(200);
-    }
-    throw new Error("no X-PixFray-Edge: hit on three repeat reads");
-  });
-await check(`catalog ?fresh=1 skips the edge cache`, async () => {
-  const r = await call(`/api/catalog/${channel}?fresh=1`);
-  await r.arrayBuffer();
-  expect(r.status === 200, "status " + r.status);
-  expect(!edgeHit(r.headers), "answered from the edge cache");
-});
+  pending.push(
+    check("edge cache " + route, async () => {
+      const first = await call(route);
+      expect(first.status === 200, "status " + first.status);
+      await first.arrayBuffer();
+      for (let i = 1; i <= 3; i++) {
+        const again = await call(route);
+        await again.arrayBuffer();
+        if (edgeHit(again.headers)) return `hit on repeat ${i}`;
+        await sleep(200);
+      }
+      throw new Error("no X-PixFray-Edge: hit on three repeat reads");
+    }),
+  );
+pending.push(
+  check(`catalog ?fresh=1 skips the edge cache`, async () => {
+    const r = await call(`/api/catalog/${channel}?fresh=1`);
+    await r.arrayBuffer();
+    expect(r.status === 200, "status " + r.status);
+    expect(!edgeHit(r.headers), "answered from the edge cache");
+  }),
+);
 
-// ---- 2. the live socket ----
-await check("live socket: snapshot, ping/pong, clean close", async () => {
-  const live = openLive(channel);
-  try {
-    const first = await live.next(() => true);
-    const problem = snapshotProblem(first, channel);
-    expect(!problem, "first frame: " + problem);
-    const from = live.frames.length;
-    live.ws.send("ping");
-    await live.next((f) => f === "pong", from, 5000);
-    return "revision " + revisionOf(first);
-  } finally {
-    await live.close();
-  }
-});
+// ---- 2. the live socket (starts with section 1, prints after it) ----
+pending.push(
+  check("live socket: snapshot, ping/pong, clean close", async () => {
+    await pace(`/api/live/${channel}`);
+    const live = openLive(channel);
+    try {
+      const first = await live.next(() => true);
+      const problem = snapshotProblem(first, channel);
+      expect(!problem, "first frame: " + problem);
+      const from = live.frames.length;
+      live.ws.send("ping");
+      await live.next((f) => f === "pong", from, 5000);
+      return "revision " + revisionOf(first);
+    } finally {
+      await live.close();
+    }
+  }),
+);
+await Promise.all(pending);
 
 // ---- 3. fake chat: a duel and bot replies, never on real chat ----
 const BOTS = ["a", "b"].map((l) => ({ userId: "testbot:" + l, username: "testbot_" + l, displayName: "testbot_" + l }));
@@ -266,6 +315,7 @@ await check("fake chat: channel without real chat", async () => {
   return chatChannel + (picked.passed.length ? ` (passed over ${picked.passed.join("; ")})` : "");
 });
 if (chatChannel) {
+  await pace(`/api/live/${chatChannel}`);
   const live = openLive(chatChannel);
   let refused = false;
   /** Bots whose profile the room saved: the cleanup removes exactly these, whatever stopped the run. */
@@ -305,7 +355,6 @@ if (chatChannel) {
         duelStart = Date.now();
         const fight = await say(A, `!fight @${B.username}`);
         expect(replyOf(fight), "no reply to !fight: " + JSON.stringify(fight));
-        await sleep(1500); // the channel pick read /api/state, cached 2 s: without this wait the next check gets the pre-duel copy
         const accept = await say(B, "!accept");
         expect(replyOf(accept), "no reply to !accept: " + JSON.stringify(accept));
         return `${fight.reason ?? "no reason"}, ${accept.reason ?? "no reason"}: ${replyOf(accept).slice(0, 80)}`;
@@ -313,6 +362,7 @@ if (chatChannel) {
     if (duelStart && !refused)
       await check("fake chat: the duel ends in /api/state", async () => {
         const deadline = Date.now() + 90_000;
+        const seenBy = Date.now() + 4000; // the duel may take a moment to reach /api/state
         let turn = 0;
         for (;;) {
           expect(!refused, "stopped: the room refused fake chat");
@@ -320,6 +370,10 @@ if (chatChannel) {
             .filter((d) => [d.a, d.b].includes(A.userId) && [d.a, d.b].includes(B.userId))
             .filter((d) => d.createdAt >= duelStart - 5000)
             .at(-1);
+          if (!duel && Date.now() < seenBy) {
+            await sleep(1000);
+            continue;
+          }
           expect(duel, "no duel between the test bots");
           if (["completed", "expired", "cancelled", "declined"].includes(duel.status)) {
             expect(duel.status === "completed", "ended " + duel.status);

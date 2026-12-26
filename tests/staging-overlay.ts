@@ -29,9 +29,6 @@ try {
     twitch.push(ws.url());
     return ws.close();
   });
-  page.on("websocket", (ws) => {
-    if (/twitch\.tv/.test(ws.url())) twitch.push(ws.url());
-  });
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(url);
