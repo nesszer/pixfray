@@ -1,4 +1,5 @@
-// The home page's example duel, as one timeline the chat panel and the 3D scene both read. Pure: no DOM, no clock.
+// The example duel on the home page and the practice duel on the fighter page: one timeline the chat panel and the 3D
+// scene both read. Pure: no DOM, no clock. "kai" is always the left side and the winner; pages may show other names.
 // Every blow sits inside the ranges in docs/DUELS.md (a hit 27 to 41, a crit 40 to 60).
 
 export type Fighter = "kai" | "rin";
@@ -29,24 +30,39 @@ export interface DuelFrame {
   done: boolean;
 }
 
-const WINNER = "kai wins. Elo 1000 to 1015, +$5";
+export interface DuelNames {
+  kai: string;
+  rin: string;
+  winner: string; // the line at the end
+  you?: Fighter; // the side the viewer plays: its roll and blow lines say "You" instead of its name
+}
+const HOME: DuelNames = { kai: "kai", rin: "rin", winner: "kai wins. Elo 1000 to 1015, +$5" };
 
-// The line a timeline event shows; the last event at or before t is the roll plate's text.
-const lines = [
-  ...SWINGS.flatMap((s) => [
-    { at: s.lands, text: `${s.by} rolls a ${s.roll}` },
-    {
-      at: s.blow,
-      text:
-        s.damage === 0
-          ? `${s.by}: ${s.roll}. Miss.`
-          : `${s.by}: ${s.roll}. ${s.crit ? "Crit" : "Hit"}. ${s.by === "kai" ? "rin" : "kai"} loses ${s.damage} HP.`,
-    },
-  ]),
-  { at: DUEL_END, text: WINNER },
-].sort((a, b) => a.at - b.at);
+const sideName = (names: DuelNames, who: Fighter) => (names.you === who ? "You" : names[who]);
+const rolls = (names: DuelNames, who: Fighter) => (names.you === who ? "You roll" : `${names[who]} rolls`);
+const loses = (names: DuelNames, who: Fighter) => (names.you === who ? "You lose" : `${names[who]} loses`);
 
-export function duelAt(t: number): DuelFrame {
+// What a timeline event says; the last event at or before t is the roll plate's text.
+export const duelLines = (names: DuelNames = HOME) =>
+  [
+    ...SWINGS.flatMap((s) => {
+      const defender: Fighter = s.by === "kai" ? "rin" : "kai";
+      return [
+        { at: s.lands, text: `${rolls(names, s.by)} a ${s.roll}` },
+        {
+          at: s.blow,
+          text:
+            s.damage === 0
+              ? `${sideName(names, s.by)}: ${s.roll}. Miss.`
+              : `${sideName(names, s.by)}: ${s.roll}. ${s.crit ? "Crit" : "Hit"}. ${loses(names, defender)} ${s.damage} HP.`,
+        },
+      ];
+    }),
+    { at: DUEL_END, text: names.winner },
+  ].sort((a, b) => a.at - b.at);
+
+const homeLines = duelLines();
+export function duelAt(t: number, lines = homeLines): DuelFrame {
   let hpKai = START_HP;
   let hpRin = START_HP;
   let hit: DuelFrame["hit"] = null;
