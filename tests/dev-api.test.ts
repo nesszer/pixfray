@@ -10,7 +10,20 @@ import { ChannelRoom } from "../server/channel.ts";
 import { validPath, usage, logRoomEvent } from "../server/developer.ts";
 import { asEnv, asExecutionContext, must } from "./fakes.ts";
 import type { FakeState, Loose } from "./fakes.ts";
-import { INTERNAL, OWNER, SECRETS, memoryAuth, namespace, realRooms, signedIn, req, call } from "./worker-fakes.ts";
+import {
+  INTERNAL,
+  OWNER,
+  ORIGIN,
+  SECRETS,
+  VIEWER,
+  memoryAuth,
+  namespace,
+  realRooms,
+  signedIn,
+  twitchSignIn,
+  req,
+  call,
+} from "./worker-fakes.ts";
 import { digest } from "../server/auth.ts";
 import { BACKUP_RETRY, BackupWorkflow } from "../server/backup-workflow.ts";
 import type { BackupParams } from "../server/backup-workflow.ts";
@@ -53,8 +66,9 @@ function environment(extra: Record<string, unknown> = {}) {
     return real.fetch(name, url, init);
   });
   const owner = () => signedIn({ env, entries }, true),
+    freshOwner = () => signedIn({ env, entries }, true, true),
     viewer = () => signedIn({ env, entries });
-  return { env, entries, rooms: real.rooms, room, reads, down, owner, viewer };
+  return { env, entries, rooms: real.rooms, room, reads, down, owner, freshOwner, viewer };
 }
 // D1 (prepare/bind/run/all/first/batch) over node:sqlite. Blobs come back as arrays of numbers, as D1 returns them.
 function fakeD1() {
@@ -99,6 +113,15 @@ const GITHUB = { GITHUB_TOKEN: "test-only-gh-token", GITHUB_REPO: "Finesssee/pix
 const get = (f: Fixture, path: string, cookie: string) => call(f.env, "/api/dev/" + path, "GET", undefined, cookie);
 const post = (f: Fixture, path: string, body: unknown, cookie: string) =>
   call(f.env, "/api/dev/" + path, "POST", body, cookie);
+/** The session cookie a sign-in callback set. */
+const sessionCookie = (callback: Response): string =>
+  must(
+    callback.headers
+      .getSetCookie()
+      .find((c) => c.startsWith("__Host-mini_session="))
+      ?.split(";")[0],
+    "session cookie",
+  );
 /** The raw response, for header checks on downloads. */
 const download = (f: Fixture, path: string, cookie: string) =>
   worker.fetch(req("/api/dev/" + path, "GET", undefined, cookie), f.env);
@@ -207,7 +230,7 @@ test("mutations must be same-origin, unknown routes 404, wrong methods 405", asy
 test("GitHub and Cloudflare routes answer 501 not configured when their secrets are missing", async (t) => {
   stubFetch(t, []);
   const f = environment(),
-    owner = await f.owner();
+    owner = await f.freshOwner();
   for (const p of ["code/tree", "code/file?path=README.md", "runs", ...POSTS.slice(4)]) {
     const r = await (POSTS.includes(p) ? post(f, p, {}, owner) : get(f, p, owner));
     assert.deepEqual(
@@ -217,7 +240,7 @@ test("GitHub and Cloudflare routes answer 501 not configured when their secrets 
     );
   }
   const half = environment({ GITHUB_TOKEN: "x", GITHUB_REPO: "not a repo" });
-  assert.deepEqual((await get(half, "runs", await half.owner())).body.missing, ["GITHUB_REPO"]);
+  assert.deepEqual((await get(half, "runs", await half.freshOwner())).body.missing, ["GITHUB_REPO"]);
   const v = await get(f, "versions", owner);
   assert.deepEqual([v.status, v.body.reason], [501, "cloudflare_not_configured"]);
   const u = await get(f, "usage", owner);
@@ -422,7 +445,7 @@ function fakePitr(room: DevRoom) {
 
 test("restore arms the point, restarts the room, moves the revision past the old one and keeps an undo point", async () => {
   const f = environment(),
-    owner = await f.owner(),
+    owner = await f.freshOwner(),
     room = f.room("nesszerra"),
     pitr = fakePitr(room);
   const state = room.readState("nesszerra");
@@ -463,7 +486,7 @@ test("restore arms the point, restarts the room, moves the revision past the old
 
 test("restore refuses times outside the 30-day window, unknown channels, and local dev without PITR", async () => {
   const f = environment(),
-    owner = await f.owner(),
+    owner = await f.freshOwner(),
     day = 86400000,
     now = Date.now();
   const restore = async (channel: string, at: unknown) => {
@@ -760,7 +783,7 @@ const BUILD_FILES = [
 test("code editor request validation happens before GitHub is called", async (t) => {
   const calls = stubFetch(t, []);
   const f = environment(GITHUB),
-    owner = await f.owner();
+    owner = await f.freshOwner();
   const save = (body: object) =>
     ["code/save", "POST", { path: "README.md", content: "x", branch: "live-fix/a", ...body }] as const;
   for (const [p, m, body] of [
@@ -807,7 +830,7 @@ test("the editor saves files whose names only resemble build configs, and TypeSc
     ["PUT", /\/contents\//, 200, { content: { sha: "c".repeat(40) }, commit: { sha: "d".repeat(40) } }],
   ]);
   const f = environment(GITHUB),
-    owner = await f.owner();
+    owner = await f.freshOwner();
   const notes = ["docs/postcss.md", "src/wrangler-notes.js", "docs/postcss.config.js", "docs/wrangler.toml"],
     sources = ["server/game.ts", "src/admin.ts", "src/types.ts", "server/types.ts", "typescript-notes.md"];
   for (const [branch, paths] of [
@@ -844,7 +867,7 @@ test("the dev token can't save code or deploy, or touch production; rollback to 
   }
   assert.equal(calls.length, 0, "a refused dev-token request never reaches GitHub");
   // The owner's own session still deploys the test site, and the dev token still rolls it back.
-  const owner = await f.owner();
+  const owner = await f.freshOwner();
   assert.equal((await post(f, "deploy", { ref: "live-fix/a" }, owner)).status, 202);
   assert.equal((await dev("rollback", { target: "test" })).status, 202);
 });
@@ -852,7 +875,7 @@ test("the dev token can't save code or deploy, or touch production; rollback to 
 test("rollback takes a string target only: an array that reads as production is refused", async (t) => {
   const calls = stubFetch(t, [["POST", /\/actions\/workflows\/deploy\.yml\/dispatches$/, 204, null]]);
   const f = environment({ ...GITHUB, OWNER_TWITCH_ID: "1" });
-  const owner = await f.owner();
+  const owner = await f.freshOwner();
   const r = await post(f, "rollback", { target: ["production"] }, owner);
   assert.deepEqual([r.status, r.body.reason], [400, "invalid_target"]);
   assert.equal(calls.length, 0, "a refused rollback never reaches GitHub");
@@ -861,7 +884,7 @@ test("rollback takes a string target only: an array that reads as production is 
 test("code saves, deploys, promote, hotfix and rollback need a sign-in from the last 10 minutes", async (t) => {
   const calls = stubFetch(t, [["POST", /\/actions\/workflows\/deploy\.yml\/dispatches$/, 204, null]]);
   const f = environment(GITHUB),
-    fresh = await f.owner();
+    fresh = await f.freshOwner();
   // The owner's session as an older sign-in left it (11 minutes ago), and as a record from before sign-in times.
   const session = async (cookie: string, value: object) => {
     f.entries.set("session:" + (await digest(cookie)), { user: OWNER, ...value });
@@ -894,7 +917,7 @@ test("code saves, deploys, promote, hotfix and rollback need a sign-in from the 
 
 test("restore writes need a sign-in from the last 10 minutes, and the restore page does not", async () => {
   const f = environment(),
-    fresh = await f.owner(),
+    fresh = await f.freshOwner(),
     room = f.room("nesszerra"),
     pitr = fakePitr(room);
   // The owner's session as an older sign-in left it (11 minutes ago), and as a record from before sign-in times.
@@ -931,6 +954,80 @@ test("restore writes need a sign-in from the last 10 minutes, and the restore pa
   assert.deepEqual([u.status, u.body.undone], [200, true]);
 });
 
+test("the owner's sign-in through Twitch's own approval, without fresh=1, is not a fresh sign-in", async (t) => {
+  const f = environment(),
+    room = f.room("nesszerra"),
+    pitr = fakePitr(room);
+  f.entries.set("owner:nesszerra", { id: "1" });
+  const cookie = sessionCookie(await twitchSignIn(t, f.env, "next=/admin/dev/", { as: OWNER }));
+  const at = Date.now() - 3 * 3600000;
+  const r = await post(f, "restore", { channel: "nesszerra", at }, cookie);
+  assert.deepEqual([r.status, r.body.reason], [403, "fresh_login_required"], JSON.stringify(r.body));
+  assert.equal(pitr.armed.length, 0, "a refused restore never arms the point");
+  assert.equal((await get(f, "channels", cookie)).status, 200, "ordinary owner reads still work");
+});
+
+test("a fresh=1 sign-in is fresh for 10 minutes and no longer", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const f = environment(),
+    pitr = fakePitr(f.room("nesszerra"));
+  f.entries.set("owner:nesszerra", { id: "1" });
+  const cookie = sessionCookie(await twitchSignIn(t, f.env, "fresh=1&next=/admin/dev/", { as: OWNER }));
+  const at = Date.now() - 3 * 3600000;
+  t.mock.timers.tick(9 * 60000);
+  assert.equal((await post(f, "restore", { channel: "nesszerra", at }, cookie)).status, 200, "nine minutes in");
+  t.mock.timers.tick(60000);
+  const late = await post(f, "restore", { channel: "nesszerra", at }, cookie);
+  assert.deepEqual([late.status, late.body.reason], [403, "fresh_login_required"], "ten minutes in");
+  assert.equal(pitr.armed.length, 1, "only the first restore armed the point");
+});
+
+test("adding fresh=1 to the callback URL does not make a plain sign-in fresh", async (t) => {
+  const f = environment();
+  f.entries.set("owner:nesszerra", { id: "1" });
+  const cookie = sessionCookie(
+    await twitchSignIn(t, f.env, "next=/admin/dev/", { as: OWNER, callbackQuery: "fresh=1" }),
+  );
+  const r = await post(f, "restore", { channel: "nesszerra", at: Date.now() - 3 * 3600000 }, cookie);
+  assert.deepEqual([r.status, r.body.reason], [403, "fresh_login_required"]);
+});
+
+test("a replayed or tampered OAuth state is refused", async () => {
+  const f = environment();
+  const login = await worker.fetch(new Request(ORIGIN + "/auth/login?fresh=1&next=/admin/dev/"), f.env);
+  const state = must(new URL(must(login.headers.get("Location"), "login redirect")).searchParams.get("state"), "state");
+  // the state without its cookie: another browser, or a dropped cookie
+  const elsewhere = await worker.fetch(new Request(ORIGIN + "/auth/callback?code=c&state=" + state), f.env);
+  assert.deepEqual(
+    [elsewhere.status, (await elsewhere.json<Loose>()).error],
+    [400, "OAuth state mismatch. Restart sign-in."],
+  );
+  // one character changed, with the matching cookie
+  const i = 20,
+    flipped = state.slice(0, i) + (state[i] === "A" ? "B" : "A") + state.slice(i + 1);
+  const tampered = await worker.fetch(
+    new Request(ORIGIN + "/auth/callback?code=c&state=" + flipped, { headers: { Cookie: "mini_oauth=" + flipped } }),
+    f.env,
+  );
+  assert.deepEqual([tampered.status, (await tampered.json<Loose>()).error], [400, "Authorization expired or denied"]);
+});
+
+test("a session with a recent sign-in but no verifiedAt is refused a restore", async () => {
+  const f = environment();
+  const r = await post(f, "restore", { channel: "nesszerra", at: Date.now() - 3 * 3600000 }, await f.owner());
+  assert.deepEqual([r.status, r.body.reason], [403, "fresh_login_required"]);
+  assert.equal(f.entries.has("restore:nesszerra"), false);
+});
+
+test("a viewer's fresh=1 sign-in opens no owner route", async (t) => {
+  const f = environment();
+  const cookie = sessionCookie(await twitchSignIn(t, f.env, "fresh=1&next=/admin/dev/", { as: VIEWER }));
+  const r = await post(f, "restore", { channel: "nesszerra", at: Date.now() - 3 * 3600000 }, cookie);
+  assert.deepEqual([r.status, r.body.reason], [403, "owner_only"]);
+  const channels = await get(f, "channels", cookie);
+  assert.deepEqual([channels.status, channels.body.reason], [403, "owner_only"]);
+});
+
 test("save creates the live-fix branch from main, then commits the file", async (t) => {
   const calls = stubFetch(t, [
     ["GET", /\/git\/ref\/heads\/live-fix\/overlay$/, 404, { message: "Not Found" }],
@@ -951,7 +1048,7 @@ test("save creates the live-fix branch from main, then commits the file", async 
     sha: "a".repeat(40),
     message: "Fix overlay",
   };
-  const r = await post(f, "code/save", body, await f.owner());
+  const r = await post(f, "code/save", body, await f.freshOwner());
   assert.equal(r.status, 200);
   assert.deepEqual(r.body, {
     ok: true,
@@ -976,7 +1073,7 @@ test("save conflict and GitHub failures map to clear errors without leaking the 
     ["PUT", /\/contents\//, 409, { message: "README.md does not match" }],
   ]);
   const f = environment(GITHUB);
-  const r = await post(f, "code/save", { path: "README.md", content: "x", branch: "live-fix/a" }, await f.owner());
+  const r = await post(f, "code/save", { path: "README.md", content: "x", branch: "live-fix/a" }, await f.freshOwner());
   assert.deepEqual([r.status, r.body.reason], [409, "github_error"]);
   assert.match(r.body.error, /conflict/i);
   assert.doesNotMatch(JSON.stringify(r.body), /test-only-gh-token/);
@@ -1037,7 +1134,7 @@ test("test deploy, promote, hotfix and rollback dispatch the deploy workflow wit
     ["POST", /\/pulls$/, 201, { number: 9, html_url: "https://github.com/Finesssee/pixfray/pull/9" }],
   ]);
   const f = environment(GITHUB),
-    owner = await f.owner();
+    owner = await f.freshOwner();
   const dispatch = (i: number) => calls.filter((c) => c.url.endsWith("/dispatches"))[i]?.body;
 
   const d = await post(f, "deploy", { ref: "live-fix/overlay" }, owner);
@@ -1106,7 +1203,7 @@ async function promoteAnswer(t: TestContext, pr: Loose, body: Loose = { number: 
     ["PUT", /\/pulls\/7\/merge$/, 200, { sha: "2".repeat(40), merged: true }],
   ]);
   const f = environment(GITHUB),
-    owner = await f.owner();
+    owner = await f.freshOwner();
   const r = await post(f, "promote", body, owner);
   return { r, writes: calls.filter((c) => c.method !== "GET").map((c) => c.method + " " + c.url) };
 }
@@ -1191,7 +1288,7 @@ test("promote refuses an already-merged pull request from a fork", async (t) => 
 test("promote with no number still deploys main", async (t) => {
   const calls = stubFetch(t, [["POST", /\/actions\/workflows\/deploy\.yml\/dispatches$/, 204, null]]);
   const f = environment(GITHUB),
-    owner = await f.owner();
+    owner = await f.freshOwner();
   const r = await post(f, "promote", { percentage: 25 }, owner);
   assert.equal(r.status, 202);
   assert.deepEqual(

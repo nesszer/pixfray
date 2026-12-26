@@ -234,8 +234,8 @@ export function memoryKv(values = new Map<string, string>(), { down = false } = 
   return { values, calls, kv: kv as unknown as KVNamespace }; // as: only get and put are called (server/channels.ts)
 }
 
-/** A session cookie for `user`, stored the way sign-in stores it (signed in now, generation 0). */
-export async function signIn(env: Env, user: User = VIEWER): Promise<string> {
+/** A session cookie for `user`, stored the way sign-in stores it (signed in now, generation 0). `verified`: Twitch approved it again (fresh). */
+export async function signIn(env: Env, user: User = VIEWER, verified = false): Promise<string> {
   const cookie = user.id
     .padStart(64, "c")
     .slice(-64)
@@ -244,7 +244,7 @@ export async function signIn(env: Env, user: User = VIEWER): Promise<string> {
   await record(
     env,
     "session:" + (await digest(cookie)),
-    { user, createdAt: now, signedInAt: now, gen: 0 },
+    { user, createdAt: now, signedInAt: now, ...(verified ? { verifiedAt: now } : {}), gen: 0 },
     now + 3600000,
   );
   return "__Host-mini_session=" + cookie;
@@ -259,9 +259,13 @@ export function builtinIds(t: TestContext, ids: Record<string, string>): void {
   });
 }
 /** Signs in the owner or the viewer on an in-memory store, with the owner record set. */
-export async function signedIn(f: { env: Env; entries: Map<string, Loose> }, owner = false): Promise<string> {
+export async function signedIn(
+  f: { env: Env; entries: Map<string, Loose> },
+  owner = false,
+  verified = false,
+): Promise<string> {
   f.entries.set("owner:nesszerra", { id: "1" });
-  return signIn(f.env, owner ? OWNER : VIEWER);
+  return signIn(f.env, owner ? OWNER : VIEWER, verified);
 }
 
 /** A same-origin request; writes carry Origin and a JSON body (a string is sent as is). */
@@ -306,13 +310,19 @@ export function twitchApi(
 
 /**
  * A Twitch sign-in from /auth/login?<query> through the callback, as `as` with the granted `scopes`. The channel
- * owner's lookup answers `owner`, or that Response for a failed one. Returns the callback's answer.
+ * owner's lookup answers `owner`, or that Response for a failed one. `callbackQuery` is appended to the callback URL.
+ * Returns the callback's answer.
  */
 export async function twitchSignIn(
   t: TestContext,
   env: Env,
   query: string,
-  { as = VIEWER, scopes = [], owner = OWNER }: { as?: User; scopes?: string[]; owner?: User | Response } = {},
+  {
+    as = VIEWER,
+    scopes = [],
+    owner = OWNER,
+    callbackQuery = "",
+  }: { as?: User; scopes?: string[]; owner?: User | Response; callbackQuery?: string } = {},
 ): Promise<Response> {
   const helix = (u: User) => Response.json({ data: [{ id: u.id, login: u.login, display_name: u.displayName }] });
   const twitch = t.mock.method(globalThis, "fetch", async (url: RequestInfo | URL) => {
@@ -326,7 +336,9 @@ export async function twitchSignIn(
   const login = await worker.fetch(new Request(ORIGIN + "/auth/login?" + query), env),
     state = new URL(must(login.headers.get("Location"))).searchParams.get("state");
   const r = await worker.fetch(
-    new Request(ORIGIN + "/auth/callback?code=c&state=" + state, { headers: { Cookie: "mini_oauth=" + state } }),
+    new Request(ORIGIN + "/auth/callback?code=c&state=" + state + (callbackQuery ? "&" + callbackQuery : ""), {
+      headers: { Cookie: "mini_oauth=" + state },
+    }),
     env,
   );
   twitch.mock.restore();

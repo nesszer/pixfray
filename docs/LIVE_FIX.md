@@ -380,8 +380,8 @@ rules apply to them. `check` has no environment, so its checks run before anyone
 - The owner session effectively has push access to the repo. Anyone holding that session can
   change code on a branch and, with a promote, in production. So saving code, deploying to test, promote, hotfix and
   rollback, and a restore's POST, also need a Twitch sign-in from the last 10 minutes: an older session gets 403 `fresh_login_required`.
-  **Sign in again** at the top of the owner page signs in through Twitch once more (`/auth/login?fresh=1`). Sign out
-  on shared machines; **Sign out everywhere** ends the account's sessions on every device.
+  **Sign in again** at the top of the owner page signs in through Twitch once more (`/auth/login?fresh=1`). A plain sign-in
+  doesn't count, because Twitch can pass it through without asking. Sign out on shared machines; **Sign out everywhere** ends the account's sessions on every device.
 - The editor refuses `.dev.vars*`, `.env*`, `.secrets*`, `*.dpapi`, `.github/`, `.git`, `node_modules`, `dist`, `.wrangler` and `.cloudflare`, and files over 512 KB.
 - Build files open read-only. Saving one returns 403 `build_file`. Change them from a local checkout.
   - These files decide what runs in the release job's install and upload steps. Only the upload step holds the
@@ -413,7 +413,7 @@ rules apply to them. `check` has no environment, so its checks run before anyone
   the owner. The one exception is the test site's `DEV_TOOLS_TOKEN` (docs/DEVTOOLS.md): it skips the
   same-origin check and counts as the owner, but `code/save`, the test `deploy`, and promote, hotfix and rollback to
   production return 403 `owner_session_required`. Rollback to the test site still works with it. Saving code, test
-  deploys and production deploys need the owner signed in with Twitch within the last 10 minutes.
+  deploys and production deploys need the owner signed in with Twitch, approved again (**Sign in again**), within the last 10 minutes.
 
 ## Unverified
 
