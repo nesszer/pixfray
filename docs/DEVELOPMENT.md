@@ -218,7 +218,7 @@ To run the same checks on the iMac, run `scripts/imac-test.sh` from the Razer in
 branch's commits, copies them to `~/ness` on the `imac` host, detaches the iMac repo at that commit (a
 `refs/remotes/razer/<branch>` ref, never merged) and runs `bun run check` and `HEADLESS=1 MINI_PORT=8795 bun run test:all`.
 The log is `~/ness/imac-test-<branch>.log` on the iMac. It stops on a dirty iMac working tree and never stashes,
-resets or cleans it. Only committed work is tested.
+resets or cleans it. Only committed work is tested. A branch name may hold only letters, digits, `.`, `_`, `/` and `-`.
 
 ## Sentry CLI
 
