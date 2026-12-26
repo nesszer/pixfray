@@ -158,6 +158,7 @@ test("a line from before midnight that arrives after it doesn't use up the new d
   assert.equal(commandsToday(db, midnight + 6_000), 1);
   const restarted = { exec: db.exec.bind(db) } as typeof db; // a new handle on the same tables, all this code uses of it
   assert.equal(commandsToday(restarted, midnight + 6_000), 1);
+  assert.equal(commandsToday(db, midnight - 1), 2, "a clock that steps back a day finds that day's own count");
 });
 
 test("a chatter with no id is limited too, and a clock that steps back doesn't lock anyone out", async (t) => {

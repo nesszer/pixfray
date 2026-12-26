@@ -48,7 +48,7 @@ function seenOf(sql: SqlStorage, now: number): Seen {
     );
   }
   const kept = sql.exec<{ n: number }>("SELECT n FROM command_day WHERE id = 1 AND day = ?", day).toArray()[0]?.n || 0;
-  const used = kept + idsSince(sql, day * DAY_MS, Number.MAX_SAFE_INTEGER);
+  const used = kept + idsSince(sql, day * DAY_MS, (day + 1) * DAY_MS);
   rooms.set(sql, (seen = { sweptAt: seen?.sweptAt || 0, day, used }));
   return seen;
 }
@@ -74,7 +74,7 @@ export function claimMessage(sql: SqlStorage, id: string, at: number, now: numbe
       gone,
     )
     .toArray()[0];
-  if (row && at >= seen.day * DAY_MS) seen.used++; // a line from before midnight belongs to yesterday
+  if (row && Math.floor(at / DAY_MS) === seen.day) seen.used++; // a line stamped across midnight belongs to its own day
   if (now - seen.sweptAt > SWEEP_MS) {
     seen.sweptAt = now;
     const today = idsSince(sql, seen.day * DAY_MS, gone);
