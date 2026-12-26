@@ -23,10 +23,11 @@ test("staging --no-chat passes in under 2 s with no chat posts", async () => {
   }
 });
 
-// Each case waits out the 10.5 s edge window on its own fake site, so they run side by side on a clock 5x faster.
+// Each case waits out the 10.5 s edge window on its own fake site, so they run side by side on a faster clock.
 describe("staging checks that wait", { concurrency: true }, () => {
   test("staging full check passes in under 15 s with the edge limit respected", async () => {
-    const site = await startSite({ speed: 5, versionAt: () => VERSION });
+    // 2x, not 5x: this case asserts the peak, and the pacer's 500 ms margin must stay wider than a busy machine's jitter
+    const site = await startSite({ speed: 2, versionAt: () => VERSION });
     try {
       const run = await runSiteScript(site, STAGING_CHECK, []);
       assert.equal(run.status, 0, run.stdout + run.stderr);
