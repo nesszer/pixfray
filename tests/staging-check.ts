@@ -7,10 +7,12 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import siteConfig from "../site.config.js";
+import { encodePng } from "../scripts/lib/png-io.ts";
 import { commitMatches } from "../scripts/lib/prod-check.ts";
 import { orderedChecks, requestPacer, waitForBuild } from "../scripts/lib/site-check.ts";
 import {
   baseUrl,
+  comparableLists,
   devToken,
   edgeHit,
   edgeWaitMs,
@@ -66,12 +68,13 @@ function expect(ok: unknown, message: string): asserts ok {
   if (!ok) throw new Error(message);
 }
 
-/** A GET (or POST with a body) to the site; the token goes only on dev-token calls and is never printed. */
+/** A GET (or POST with a body, or the method asked for) to the site; the token goes only on dev-token calls and is never printed. */
 async function call(
   pathname: string,
   // as: the defaults are typed here, not by a named options type
-  { body, token = false, redirect = "follow" as RequestRedirect, fresh = false } = {} as {
+  { body, method, token = false, redirect = "follow" as RequestRedirect, fresh = false } = {} as {
     body?: unknown;
+    method?: "DELETE";
     token?: boolean;
     redirect?: RequestRedirect;
     fresh?: boolean;
@@ -86,7 +89,7 @@ async function call(
   for (let tries = 0; ; tries++) {
     await pace(pathname);
     const r = await fetch(BASE + pathname, {
-      method: body === undefined ? "GET" : "POST",
+      method: method ?? (body === undefined ? "GET" : "POST"),
       headers,
       redirect,
       signal: AbortSignal.timeout(TIMEOUT_MS),
@@ -424,6 +427,73 @@ if (chatChannel) {
       });
   }
 }
+
+// ---- 4. restore: one channel goes back a minute, on site.config.js restoreTestChannel (never the owner's channel) ----
+const restoreChannel = siteConfig.restoreTestChannel;
+await check("restore: the leaderboard and character list go back exactly", async () => {
+  if (flags.noRestore) throw new Skip("--no-restore");
+  if (!TOKEN) throw new Skip("no DEV_TOOLS_TOKEN in the environment or " + SECRETS);
+  if (!restoreChannel) throw new Skip("no restoreTestChannel in site.config.js");
+  expect(restoreChannel !== siteConfig.owner.login, "restoreTestChannel is the owner's own channel");
+  const [bot] = BOTS as [(typeof BOTS)[number]]; // two entries above
+  const label = "Restore " + RUN;
+  const lists = async () => {
+    const [board, catalog] = await Promise.all([
+      call(`/api/leaderboard/${restoreChannel}`),
+      call(`/api/catalog/${restoreChannel}?fresh=1`),
+    ]);
+    expect(board.ok && catalog.ok, `leaderboard ${board.status}, catalog ${catalog.status}`);
+    const at = Date.parse(board.headers.get("date") ?? ""); // the site's clock, not this computer's
+    expect(at, "no Date header");
+    return { at, text: comparableLists(await jsonOf(board), await jsonOf(catalog)) };
+  };
+  const removeBot = async () => {
+    const sprite = await call(`/api/devtools/${restoreChannel}/sprite`, {
+      body: { login: bot.username },
+      method: "DELETE",
+      token: true,
+    });
+    const player = await call(`/api/admin/${restoreChannel}`, {
+      body: { action: "removePlayer", userId: bot.userId },
+      token: true,
+    });
+    expect(sprite.ok && player.ok, `could not remove ${bot.username}: ${sprite.status}, ${player.status}`);
+  };
+  await removeBot(); // left by a run that was stopped
+  const before = await lists();
+  const at = before.at + 2000,
+    ready = Date.now() + 2000 + 65_000; // a restore point must be at least a minute old
+  await sleep(5000);
+  let restored = false;
+  try {
+    const saved = await call(`/api/devtools/${restoreChannel}/profile`, { body: bot, token: true });
+    expect(saved.ok, `profile: ${saved.status}`);
+    const image = Buffer.from(encodePng({ width: 16, height: 16, data: Buffer.alloc(16 * 16 * 4, 255) }));
+    const sprite = await call(`/api/devtools/${restoreChannel}/sprite`, {
+      body: { login: bot.username, label, image: image.toString("base64") },
+      token: true,
+    });
+    expect(sprite.ok, `sprite: ${sprite.status} ${(await sprite.text()).slice(0, 120)}`);
+    const changed = (await lists()).text;
+    expect(changed.board !== before.text.board, "the leaderboard did not show the test player");
+    expect(changed.catalog !== before.text.catalog, "the character list did not show the test character");
+    await sleep(ready - Date.now());
+    const r = await call("/api/dev/restore", { body: { channel: restoreChannel, at }, token: true });
+    const answer = await jsonOf<{ ok?: boolean; undoSaved?: boolean }>(r);
+    expect(r.ok && answer.ok && answer.undoSaved, `${r.status} ${JSON.stringify(answer).slice(0, 160)}`);
+    // Twice: right after the restart, and once the room has answered from what it kept.
+    for (const when of ["after the restore", "on the second read"]) {
+      const now = (await lists()).text;
+      expect(now.board === before.text.board, "the leaderboard differs " + when);
+      expect(now.catalog === before.text.catalog, "the character list differs " + when);
+      await sleep(1500);
+    }
+    restored = true;
+  } finally {
+    if (!restored) await removeBot();
+  }
+  return restoreChannel;
+});
 
 const { line, failed } = summarize(results);
 console.log(line);

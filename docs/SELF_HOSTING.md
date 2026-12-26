@@ -14,6 +14,7 @@ Fork the repo and run `bun install`.
 | `builtinChannels` | Channels that are always on. Other streamers turn on their own channel on `/start/`. |
 | `builtinChannelIds` | Each built-in channel's numeric Twitch user id. Only that account is the channel's broadcaster and can sign up as it; a built-in without an id has none. |
 | `defaultChannel` | The channel used when a URL names none. |
+| `restoreTestChannel` | Optional: the one channel on your test site that `bun run test:staging` may restore to an earlier time. Don't use your own channel. |
 | `workers`, `origins` | Your Worker names and the https sites they answer on. Durable Object data belongs to the Worker name, so don't rename a Worker that has data. |
 | `channelDomains` | A streamer's own domain that opens only their channel. Use `{}` for none. |
 | `bot` | The Twitch account of your PixFray chat bot, per site. The PixFray bot is the chat source. Without one, only the site's default channel can connect chat (the way the local tests run); every other channel needs the bot. |

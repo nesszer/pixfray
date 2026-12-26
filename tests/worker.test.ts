@@ -3,6 +3,7 @@ import test from "node:test";
 import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
+import site from "../site.config.js";
 import worker from "../server/worker.ts";
 import { EVENTSUB_DEDUPE_MS } from "../server/dedupe.ts";
 import type { Env } from "../server/env.ts";
@@ -647,6 +648,12 @@ test("dev token (test site only): only the ops the scripts use; everything else 
     ["/api/dev/code/file?path=README.md", undefined],
     ["/api/dev/code/pr", { branch: "live-fix/a", title: "x" }],
     ["/api/dev/restore", { bookmark: "0000007b-0000b26e" }],
+    // only the test channel's exact login may be restored with the token
+    ["/api/dev/restore", { channel: "nesszerra", at: Date.now() - 120000 }],
+    ["/api/dev/restore", { channel: "nesszerra", undo: true }],
+    ["/api/dev/restore", { channel: [site.restoreTestChannel], at: Date.now() - 120000 }],
+    ["/api/dev/restore", { channel: site.restoreTestChannel + " ", at: Date.now() - 120000 }],
+    ["/api/dev/restore", { action: site.restoreTestChannel, channel: "nesszerra", at: Date.now() - 120000 }],
     ["/api/dev/settings", { action: "config", payload: { patch: { quickDuel: false } } }],
     ["/api/dev/settings", { action: "disconnectChat" }],
     ["/api/dev/settings", { action: "connectChat", takeover: true }], // the test site never takes real chat over
@@ -666,6 +673,10 @@ test("dev token (test site only): only the ops the scripts use; everything else 
     200,
   );
   assert.equal(await dev(f, "/api/admin/nesszerra", { action: "removePlayer", userId: "testbot:a" }), 200);
+  // The test channel's restore passes the token gate and stops at the channel check (it is not signed up here).
+  assert.notEqual(site.restoreTestChannel, site.owner.login, "never the owner's own channel");
+  const restore = { channel: site.restoreTestChannel, at: Date.now() - 120000 };
+  assert.deepEqual(await refused("/api/dev/restore", restore), [404, "unknown_channel"]);
   // The owner's own session is not limited by the list.
   assert.equal(await f.st("/api/dev/diagnostics", "GET", undefined, await signedIn(f, true)), 200);
 });

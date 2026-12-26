@@ -114,9 +114,8 @@ const productionChange = (op: string, body: JsonObject | null): boolean =>
 // Code saves and test deploys need the owner's session too. The Worker holds GITHUB_TOKEN when it is set, so a leaked
 // dev token must not be able to ship its own code to the test Worker.
 const ownerSessionOnly = (op: string): boolean => op === "code/save" || op === "deploy";
-// The test site's dev token may do only what the scripts that send it use; anything else on /api/dev/*,
-// /api/admin/* and /api/assets/* writes gets 403 dev_token_not_allowed (docs/DEVTOOLS.md). Entries are "<method> <route> [<action>]": the
-// admin action, the settings action, or the rollback target. Repo reads, PRs and restores are left out on purpose.
+// The test site's dev token may do only what the scripts that send it use; any other /api/dev, /api/admin or asset write
+// gets 403 dev_token_not_allowed (docs/DEVTOOLS.md). Entries: "<method> <route> [<action, rollback target or channel>]".
 const DEV_TOKEN_ALLOWED = new Set([
   "GET admin", // the owner's local status checks: reads the test site's admin view
   "POST admin removePlayer", // scripts/devtools.ts clean
@@ -124,6 +123,7 @@ const DEV_TOKEN_ALLOWED = new Set([
   "POST dev/rollback test", // tests/dev-api.test.ts: rolls the test site back (production needs the owner's session)
   "POST assets", // tests/upload-workerd.ts: uploads characters in bulk, past the write limit
   "DELETE assets", // tests/upload-workerd.ts: frees a slot
+  ...(site.restoreTestChannel ? ["POST dev/restore " + site.restoreTestChannel] : []), // tests/staging-check.ts: this login only
 ]);
 export function devTokenAllowed(method: string, route: string, action: unknown = ""): boolean {
   const key = [
@@ -176,8 +176,8 @@ export async function handleDeveloper(request: Request, env: Env, c: DevContext)
     const error = "Production deploys need the owner signed in with Twitch, not the dev token";
     return fail(403, error, "owner_session_required");
   }
-  if (c.dev && !devTokenAllowed(method, "dev/" + op, op === "rollback" ? body?.target : body?.action))
-    return devTokenRefused();
+  const detail = op === "rollback" ? body?.target : op === "restore" ? body?.channel : body?.action;
+  if (c.dev && !devTokenAllowed(method, "dev/" + op, detail)) return devTokenRefused();
   // ?channel= picks which channel's room to read (logs, diagnostics); Worker errors land in the default channel.
   const asked = c.url.searchParams.get("channel") || "",
     channel = asked && (await channelState(env, asked)) ? asked : site.defaultChannel;
