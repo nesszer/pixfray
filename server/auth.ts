@@ -588,9 +588,13 @@ export async function handleAuth(
   const tokens = await answer(tokenRes, parseTwitchTokens);
   if (!tokens) return refuse("token_exchange", "Twitch token exchange failed", 502);
   const headers = { "Client-Id": env.TWITCH_CLIENT_ID, Authorization: "Bearer " + tokens.access_token };
-  const [identityRes, validationRes] = await Promise.all([
+  // The owner lookup only needs the token, so it runs in the same wave as the identity checks.
+  const [identityRes, validationRes, ownerRes] = await Promise.all([
     fetch("https://api.twitch.tv/helix/users", { headers }),
     fetch("https://id.twitch.tv/oauth2/validate", { headers: { Authorization: "OAuth " + tokens.access_token } }),
+    fetch("https://api.twitch.tv/helix/users?login=" + site.owner.login, { headers }).catch(
+      (): null => null, // typed: the loose worker program would widen a bare null to any
+    ),
   ]);
   const identities = await answer(identityRes, parseHelixUsers),
     validation = await answer(validationRes, parseTwitchValidation);
@@ -601,14 +605,16 @@ export async function handleAuth(
   const user = { id: identity.id, login: identity.login, displayName: identity.display_name };
   // Resolve the channel's current immutable ID from Twitch, never from a claimed form field.
   // A failed lookup only blocks connecting chat; viewers still sign in and the last stored owner record stays.
-  const ownerRes = await fetch("https://api.twitch.tv/helix/users?login=" + site.owner.login, { headers }).catch(
-    (): null => null, // typed: the loose worker program would widen a bare null to any
-  );
   const owner = (await answer(ownerRes, parseHelixUsers))?.[0]; // an unreadable answer counts as a failed lookup
+  // A plain sign-in only needs its sign-out generation next, so that read runs beside the owner write.
+  const plain = !pending.signup && !pending.connectMods && !pending.connect && !pending.bot;
+  let gen: Promise<number> | undefined;
   if (owner) {
     if (env.OWNER_TWITCH_ID && env.OWNER_TWITCH_ID !== owner.id)
       return refuse("owner_config", "Owner configuration mismatch", 403);
-    await record(env, "owner:" + site.owner.login, { id: owner.id }, Date.now() + 90 * 86400000);
+    const kept = record(env, "owner:" + site.owner.login, { id: owner.id }, Date.now() + 90 * 86400000);
+    if (plain) gen = signOutGen(env, user.id);
+    await Promise.all([kept, gen]);
   } else if (pending.connect) return fail("Cannot resolve channel owner", 502);
   const lacking = (need: string[]) => need.filter((x) => !validation.scopes?.includes(x));
   const notGranted = (missing: string[], restart: string) =>
@@ -659,14 +665,25 @@ export async function handleAuth(
   if (pending.bot) to.searchParams.set("bot", "connected");
   if (pending.connectMods) to.hash = "chat";
   const response = new Response(null, { status: 303, headers: { Location: to.pathname + to.search + to.hash } });
-  response.headers.append("Set-Cookie", await startSession(env, user));
+  response.headers.append("Set-Cookie", await startSession(env, user, undefined, gen));
   response.headers.append("Set-Cookie", cookie("mini_oauth", "", 0));
   return response;
 }
-/** Signs the account in: stores a new session and returns its Set-Cookie. `signedInAt`: when Twitch answered. */
-export async function startSession(env: Env, user: TwitchUser, signedInAt = Date.now()): Promise<string> {
+/** The account's sign-out generation: "sign out everywhere" raises it, and sessions from before it stop working. */
+const signOutGen = async (env: Env, userId: string): Promise<number> =>
+  (await record<SessionGen | null>(env, "sessgen:" + userId))?.gen || 0;
+/**
+ * Signs the account in: stores a new session and returns its Set-Cookie. `signedInAt`: when Twitch answered.
+ * `genRead`: the account's sign-out generation, when the caller already asked for it.
+ */
+export async function startSession(
+  env: Env,
+  user: TwitchUser,
+  signedInAt = Date.now(),
+  genRead?: Promise<number>,
+): Promise<string> {
   const key = randomToken(),
-    gen = (await record<SessionGen | null>(env, "sessgen:" + user.id))?.gen || 0,
+    gen = await (genRead ?? signOutGen(env, user.id)),
     now = Date.now();
   const made: Session = { user, createdAt: now, signedInAt, gen };
   await record(env, "session:" + (await digest(key)), made, now + SESSION_S * 1000);
