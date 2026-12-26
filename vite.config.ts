@@ -27,6 +27,61 @@ const siteTokens = {
     handler: (html) => html.replace(/%(SITE_[A-Z_]+)%/g, (m, k: keyof typeof SITE_TOKENS) => SITE_TOKENS[k] ?? m),
   },
 } satisfies Plugin;
+// The pages' design sheet (public/dashboard.css), its font and its pictures, and the owner page's sheet (public/dev.css),
+// keep fixed names for the not-found page, open pages and the dev server. For the built pages they also go to
+// /assets/build/ under a content hash, so a second visit loads them from the browser's cache instead of asking the
+// server first (docs/CONTRACTS.md §2). The sheets lose their comments and spare spaces only: Vite's CSS minifier
+// (cssMinify) rewrites rules and moved page padding on phones.
+const STRING = /("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')/.source;
+const squeeze = (css: string) =>
+  css
+    .replace(new RegExp(STRING + String.raw`|/\*[\s\S]*?\*/`, "g"), (_, str?: string) => str ?? "")
+    .replace(new RegExp(STRING + String.raw`|\s+`, "g"), (_, str?: string) => str ?? " ")
+    .replace(
+      new RegExp(STRING + String.raw`|\s*([{};])\s*`, "g"),
+      (_, str?: string, mark?: string) => str ?? mark ?? "",
+    )
+    .trim();
+const hashedDesign = {
+  name: "hashed-design",
+  apply: "build",
+  enforce: "pre",
+  transformIndexHtml: {
+    order: "pre",
+    handler: (html) =>
+      html.replace(
+        / href="(\/(?:dashboard|dev)\.css|\/assets\/fonts\/[\w-]+\.woff2)"/g,
+        (_, url: string) => ` href="/public${url}"`,
+      ),
+  },
+  transform(code, id) {
+    const file = id.split("?")[0] ?? "";
+    if (!file.endsWith(".css")) return;
+    const css = code.replace(/url\((["']?)(\/assets\/(?:fonts|scene)\/[^"')]+)/g, (_, quote: string, url: string) => {
+      if (!existsSync("public" + url))
+        throw new Error(`hashed-design: ${file} names ${url}, which public/ does not have`);
+      return `url(${quote}/public${url}`;
+    });
+    return { code: squeeze(css), map: null };
+  },
+} satisfies Plugin;
+// Vite puts a page's own sheet (intro.css) before the shared design sheet and both after the scripts. The design sheet
+// has to come first, as in the source HTML, or its rules win over the page's.
+const designFirst = {
+  name: "design-first",
+  apply: "build",
+  transformIndexHtml: {
+    order: "post",
+    handler: (html, { path }) => {
+      const sheets = html.match(/<link rel="stylesheet"[^>]*>/g) ?? [],
+        design = sheets.filter((tag) => tag.includes("/assets/build/dashboard-")),
+        font = /<link rel="preload"[^>]*as="font"[^>]*>/.exec(html)?.[0];
+      if (design.length !== 1 || !font) throw new Error(`design-first: ${path} has ${design.length} design sheets`);
+      for (const tag of sheets) html = html.replace(tag, "");
+      return html.replace(font, () => [font, ...design, ...sheets.filter((tag) => !design.includes(tag))].join("\n"));
+    },
+  },
+} satisfies Plugin;
 // The overlay and the other modules loaded by a fixed URL (/overlay.js, /hats.js, /upload.js, ...) live in src/served/
 // as .js or .ts and are served as plain JavaScript at the site root under the same names (scripts/lib/served.ts).
 // Their URLs never change between deploys and OBS's browser keeps running cached code after a reload, so the build
@@ -117,17 +172,22 @@ export default defineConfig(({ command, isPreview }) => {
     // MINI_PERSIST points local DO/KV state at another folder (tests/e2e use .cloudflare/e2e-state so they never share a dev server's state).
     plugins: [
       siteTokens,
+      hashedDesign,
+      designFirst,
       servedDev,
       servedBuild,
       mediapipe,
       cloudflare(process.env.MINI_PERSIST ? { persistState: { path: process.env.MINI_PERSIST } } : {}),
     ],
-    // Hashed bundles go to /assets/build/, which public/_headers caches for a year; public/assets/ (sprites, characters.json)
+    // Hashed bundles go to /assets/build/, with the built pages' design sheet, the owner page's sheet, Fraunces font and
+    // scene pictures (hashed-design), which public/_headers caches for a year; public/assets/ (sprites, characters.json)
     // keeps fixed names, so it stays revalidated.
     environments: {
       client: {
         build: {
           assetsDir: "assets/build",
+          cssMinify: false,
+          modulePreload: { polyfill: false },
           rollupOptions: {
             input: {
               main: "index.html",
