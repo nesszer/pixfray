@@ -2,7 +2,7 @@
 // Signed-out runs against the real local server; owner states stub /api/session and /api/dev/* with page.route,
 // unless MINI_OWNER_COOKIE (a local test session id) is set, which adds one unstubbed owner run.
 // Usage: MINI_BASE_URL=http://127.0.0.1:5195 node tests/dev-ui.ts   (screenshots go to the OS temp dir)
-import { launchChrome } from "./chrome.ts";
+import { launchLight } from "./light-chrome.ts";
 import type { Page, Route } from "@playwright/test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -12,7 +12,7 @@ const base = process.env.MINI_BASE_URL || "http://127.0.0.1:5173";
 const shots = path.join(os.tmpdir(), "mini-chat-dev-shots");
 fs.mkdirSync(shots, { recursive: true });
 // 3 was fastest measured on an 8 vCPU box, and they share one browser turn.
-const browsers = await Promise.all(Array.from({ length: 3 }, () => launchChrome()));
+const browsers = await Promise.all(Array.from({ length: 3 }, () => launchLight()));
 let turn = 0;
 const sizes = [
   { name: "1280", width: 1280, height: 900 },
