@@ -49,7 +49,7 @@ async function ask(env: Env) {
   const login = await worker.fetch(new Request(ORIGIN + "/auth/login?signup=1"), env);
   const state = must(new URL(must(login.headers.get("Location"))).searchParams.get("state"));
   const back = await worker.fetch(
-    new Request(ORIGIN + "/auth/callback?code=c&state=" + state, { headers: { Cookie: "mini_oauth=" + state } }),
+    new Request(ORIGIN + "/auth/callback?code=c&state=" + state, { headers: { Cookie: "__Host-mini_oauth=" + state } }),
     env,
   );
   assert.equal(back.headers.get("Location"), "/start/?confirm=1");
@@ -286,7 +286,7 @@ test("a sign-up that stops prints why: at Twitch, on the way back, held for appr
     const to = must((await worker.fetch(new Request(ORIGIN + "/auth/login" + login), env)).headers.get("Location"));
     const state = must(new URL(to).searchParams.get("state"));
     lines();
-    const headers = { Cookie: withCookie ? "mini_oauth=" + state : "" };
+    const headers = { Cookie: withCookie ? "__Host-mini_oauth=" + state : "" };
     await worker.fetch(new Request(ORIGIN + "/auth/callback?state=" + state + query, { headers }), env);
     return lines();
   };

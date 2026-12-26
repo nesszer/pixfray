@@ -71,7 +71,7 @@ async function signIn(
   );
   const state = must(new URL(must(login.headers.get("Location"))).searchParams.get("state"));
   const callback = await handleAuth(
-    new Request(ORIGIN + "/auth/callback?code=c&state=" + state, { headers: { Cookie: "mini_oauth=" + state } }),
+    new Request(ORIGIN + "/auth/callback?code=c&state=" + state, { headers: { Cookie: "__Host-mini_oauth=" + state } }),
     env,
     undefined,
     joinChat,

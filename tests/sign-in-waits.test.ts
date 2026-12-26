@@ -125,7 +125,7 @@ async function signInFlow(env: Env, query: string, log?: Log) {
   const state = new URL(must(login.headers.get("Location")), ORIGIN).searchParams.get("state");
   log?.reset();
   return worker.fetch(
-    new Request(ORIGIN + "/auth/callback?code=c&state=" + state, { headers: { Cookie: "mini_oauth=" + state } }),
+    new Request(ORIGIN + "/auth/callback?code=c&state=" + state, { headers: { Cookie: "__Host-mini_oauth=" + state } }),
     env,
     asExecutionContext(fakeCtx()),
   );
