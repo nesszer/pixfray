@@ -16,7 +16,7 @@ import { MOD_BADGES } from "./badges.ts";
 import { channelOrigins } from "./hosts.ts";
 import { resetWaitMs } from "./twitch-limit.ts";
 import type { SentryFeatures, SentryLevel } from "./sentry-rules.ts";
-import { moderatedReports, type ModeratedMemo, type ModeratedReport } from "./bot-lines.ts";
+import { moderatedReports, withinGateLimit, type ModeratedMemo, type ModeratedReport } from "./bot-lines.ts";
 
 /** The bot's reply lines for one command, handed to deps.sendChat after the 204. */
 export type BotChat = { channel: string; broadcasterId: string; senderId: string; messages: string[]; replyTo: string };
@@ -692,20 +692,6 @@ export function botDropText(reason: string | null | undefined): string {
 // Ratelimit-Reset is about the app's whole budget, so it counts only when Ratelimit-Remaining is 0: a reset over 2 s away drops the line.
 // Twitch's 20 lines per 30 s limit is the bot account's, across every channel it is in: one shared gate (bot-lines.ts)
 // decides each post. A gate that can't be reached lets the line go, as before the gate existed.
-// A gate that has not answered in 2 s counts as unreachable, so a line never waits on it forever.
-const BOT_GATE_MS = 2000;
-// Every call that waits on the bot gate or reports to it shares this limit: no answer in 2 s is a failed call.
-async function withinGateLimit<T>(call: Promise<T>): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  try {
-    const unanswered = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error("bot gate: no answer in 2 s")), BOT_GATE_MS);
-    });
-    return await Promise.race([call, unanswered]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
 async function takeBotLine(env: Env, broadcasterId: string, system: boolean): Promise<boolean> {
   try {
     return (await withinGateLimit(authStub(env, "bot-lines").botLine({ channel: broadcasterId, system }))).ok;

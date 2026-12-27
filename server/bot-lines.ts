@@ -122,3 +122,17 @@ export const moderatedReports =
     await send(report);
     memo.set(report.channel, { moderated: report.moderated, at });
   };
+// A gate that has not answered in 2 s counts as unreachable, so a line never waits on it forever.
+const BOT_GATE_MS = 2000;
+// Every call that waits on the bot gate or reports to it shares this limit: no answer in 2 s is a failed call.
+export async function withinGateLimit<T>(call: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    const unanswered = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("bot gate: no answer in 2 s")), BOT_GATE_MS);
+    });
+    return await Promise.race([call, unanswered]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
