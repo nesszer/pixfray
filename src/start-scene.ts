@@ -360,7 +360,7 @@ export async function startScene({ canvas, tags, progress, copyEnd, calm, onFail
     overAt = now;
     cubes.burst(x, 1.2, 0, 60, 4.5, [0xffe0a0, 0xff9a40], 0.07);
   }
-  function duel(dt: number) {
+  function duel(dt: number, draw: boolean) {
     const aside = beat === LOOT || beat === RAID; // the duelists make room and wait
     let actor: Lead | null = null,
       swing = 0; // -0.3 draws back, 1 is the full lunge
@@ -410,7 +410,7 @@ export async function startScene({ canvas, tags, progress, copyEnd, calm, onFail
       f.root.scale.y = 1 + Math.sin(now * 2.4 + f.side) * 0.012; // breathing
       f.idle.hurt = ((100 - f.shown) / 100) * 0.55;
       f.idle.hurtAt = { x: 0.35, y: 1.3 };
-      f.idle.update(f.built);
+      if (draw) f.idle.update(f.built);
     }
   }
   function loot() {
@@ -483,13 +483,13 @@ export async function startScene({ canvas, tags, progress, copyEnd, calm, onFail
       group.scale.set(r.face * (1 + squash * 0.5), 1 - squash, 1 + squash * 0.5);
     });
   }
-  function watch() {
+  function watch(draw: boolean) {
     const cheering = overAt > 0 && now - overAt < 2.6;
     for (const c of crowd) {
       const hop = now - c.hopAt,
         fighting = beat === GUESTS && guests.some((g) => g.label.textContent === c.label.textContent);
       c.f.group.visible = !fighting; // dax and suki are in the ring
-      c.f.update(range(now, 1 + c.i * 0.12, 2.6 + c.i * 0.12));
+      if (draw) c.f.update(range(now, 1 + c.i * 0.12, 2.6 + c.i * 0.12));
       c.f.group.position.y =
         hop > 0 && hop < 0.5
           ? Math.sin((hop / 0.5) * Math.PI) * 0.55
@@ -603,16 +603,17 @@ export async function startScene({ canvas, tags, progress, copyEnd, calm, onFail
     film.uniforms.uRes.value.set(W * ratio, H * ratio);
     embers.material.uniforms.uPx.value = (ratio * H) / 900;
   }
+  /** draw = false only moves the clock: placing every cube and label on each of the hundreds of steps to a still took seconds. */
   function step(seconds: number, draw = true) {
     slow += (1 - slow) * (1 - Math.exp(-seconds * 3.2));
     if (slow > 0.97) slow = 1;
     const dt = seconds * slow;
     now += dt;
     shoot(seconds);
-    duel(dt);
+    duel(dt, draw);
     loot();
     raid();
-    watch();
+    watch(draw);
     cubes.move(dt);
     flash *= Math.exp(-dt * 6);
     const cut = range(now - slashAt, 0, 0.3);
@@ -636,8 +637,9 @@ export async function startScene({ canvas, tags, progress, copyEnd, calm, onFail
     });
     island.userData.rune.uI.value = 1.1 + flash * 1.6;
     island.userData.rune.uTime.value = now;
+    if (!draw) return;
     labels();
-    if (draw) composer.render(seconds);
+    composer.render(seconds);
   }
   // Reduced motion: each scene jumps to one settled still, and nothing moves until the visitor scrolls or presses a button.
   function still(knockout = false) {

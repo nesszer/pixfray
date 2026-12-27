@@ -480,7 +480,8 @@ const scrollToScene = (page: Page, scene: number) =>
   page.evaluate((scene) => {
     const ring = document.querySelector<HTMLElement>("#ring"),
       stage = document.querySelector<HTMLElement>("#ring-stage");
-    if (ring && stage) scrollTo(0, ring.offsetTop + ((ring.offsetHeight - stage.offsetHeight) * scene) / 4);
+    const top = ring && stage ? ring.offsetTop + ((ring.offsetHeight - stage.offsetHeight) * scene) / 4 : 0;
+    scrollTo({ top, behavior: "instant" });
   }, scene);
 const slow = (seconds: number, size: TestSize): TestSize => ({ ...size, seconds });
 async function withPage({ seconds = FAST, ...size }: TestSize, fn: Test["fn"]) {
