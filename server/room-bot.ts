@@ -75,7 +75,7 @@ import {
   wallet,
 } from "./room-economy.ts";
 import { nextDropAt, nextReminderAt, timersParked } from "./room-parking.ts";
-import { crownResult, markNewWeek, newWeek } from "./crown.ts";
+import { crownResult, sayNewWeek } from "./crown.ts";
 import { cosmeticItem } from "./cosmetics.ts";
 import {
   LOOT_OPEN_STALE_MS,
@@ -1451,20 +1451,17 @@ async function postResultsOnce(room: ChannelRoom, channel: string, now: number):
   }
 }
 
-// Who won last week's crown, once a week: before the first ranked result or on the first !daily. Marked before the send,
-// so two at once say it once; a send that fails is tried again at the next chance and never holds up the line after it.
-async function postNewWeek(room: ChannelRoom, channel: string, now: number): Promise<void> {
-  const won = newWeek(room, now),
-    sender = won && botSender(room);
-  if (!won || !sender) return;
-  const text = chatNewWeekText(won, room.readState(channel).config.botCompact);
-  const line = sendBotLines(room, [text], channel, 1).replies[0];
-  if (!line) return;
-  markNewWeek(room, now);
-  const { out, failed } = await sendAsBot(room, sender, line);
-  noteBotSent(room, channel, [out]);
-  if (failed) markNewWeek(room, now, false);
-}
+// Who won last week's crown, before the first ranked result of the week or on its first !daily (sayNewWeek).
+const postNewWeek = (room: ChannelRoom, channel: string, now: number): Promise<void> =>
+  sayNewWeek(room, now, async (won) => {
+    const text = chatNewWeekText(won, room.readState(channel).config.botCompact);
+    const sender = botSender(room),
+      line = sender && sendBotLines(room, [text], channel, 1).replies[0];
+    if (!line) return false;
+    const { out, failed } = await sendAsBot(room, sender, line);
+    noteBotSent(room, channel, [out]);
+    return !failed && out.reason !== "bot_busy"; // bot_busy: the bot's shared budget was full
+  });
 
 type BotSender = { broadcaster_id: string; bot_id: string; origin: string };
 // Who the bot posts as, in which channel and for which site, saved from a bot command (bot_reminder); null before one.

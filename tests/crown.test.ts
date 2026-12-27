@@ -237,6 +237,27 @@ test("a new-week line Twitch refuses is tried again and never holds up the reply
   assert.equal(newWeek(r, Date.now()), null);
 });
 
+test("a new-week line the bot's shared line budget refuses is said later", async (t) => {
+  const tw = fakeTwitch(t);
+  let ok = false;
+  // The Worker's AUTH binding with only its line budget changed: full until `ok` turns true.
+  const auth = tw.env.AUTH;
+  const AUTH = {
+    idFromName: (name: string) => name,
+    get: (name: string) => (name === "bot-lines" ? { botLine: async () => ({ ok }) } : auth.get()),
+  };
+  const r = await botRoom({ ...tw.env, AUTH }, "alice", "bob");
+  lastWeek(r, { u2: 7 });
+  await r.devLive(true);
+  assert.match(await r.line("u1", "alice", "!daily"), /^@alice checked in/);
+  assert.equal(tw.sent.length, 0);
+  assert.ok(newWeek(r, Date.now()), "still owed");
+  ok = true;
+  await r.line("u2", "bob", "!daily");
+  assert.equal(tw.sent.length, 1);
+  assert.equal(newWeek(r, Date.now()), null);
+});
+
 test("two check-ins at once say the new week once", async (t) => {
   const tw = fakeTwitch(t);
   const r = await botRoom(tw.env, "alice", "bob");

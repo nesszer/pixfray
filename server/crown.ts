@@ -198,10 +198,20 @@ export function newWeek(room: ChannelRoom, now: number): CrownWeek | null {
   };
 }
 
-// Marks this week's line as said; said = false takes the mark back after a failed send, so the next chance posts it.
-export function markNewWeek(room: ChannelRoom, now: number, said = true): void {
-  room.ctx.storage.sql.exec(
-    "INSERT INTO crown_said (id, week) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET week = excluded.week",
-    said ? weekStart(now) : 0,
-  );
+// Says the new-week line once a week through post, which answers whether it went out. Marked as said before the send, so
+// two at once say it once; the mark comes off when it didn't go out, so the next chance posts it.
+export async function sayNewWeek(
+  room: ChannelRoom,
+  now: number,
+  post: (won: CrownWeek) => Promise<boolean>,
+): Promise<void> {
+  const won = newWeek(room, now);
+  if (!won) return;
+  const mark = (week: number) =>
+    room.ctx.storage.sql.exec(
+      "INSERT INTO crown_said (id, week) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET week = excluded.week",
+      week,
+    );
+  mark(weekStart(now));
+  if (!(await post(won))) mark(0);
 }
