@@ -689,9 +689,9 @@ test("!daily: once per stream while live, streaks with one free miss a week, mil
   for (const [stream, who, want] of [
     ["s2", ["u1", "alice"], "checked in, 2 streams in a row! +1 point, 2 points to spend at "],
     ["s3", ["u1", "alice"], "checked in, 3 streams in a row! +2 points with a streak bonus, 4 points to spend at "],
-    ["s4", ["u2", "bob"], ""],
+    ["s4", ["u2", "bob"], "@bob checked in! +1 point, 1 point to spend at "],
     ["s5", ["u1", "alice"], "checked in, 4 streams in a row! +1 point (free miss used), 5 points to spend at "],
-    ["s6", ["u2", "bob"], ""],
+    ["s6", ["u2", "bob"], "@bob checked in, 2 streams in a row! +1 point (free miss used), 2 points to spend at "],
     ["s7", ["u1", "alice"], "@alice checked in! +1 point, 6 points to spend at "],
   ] satisfies [string, [string, string], string][]) {
     await r.devLive(true, stream);
