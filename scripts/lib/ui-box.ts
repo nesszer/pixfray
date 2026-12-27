@@ -8,7 +8,7 @@ import { DEV_VARS_LINE, type Row } from "./test-box.ts";
 // box run allows 8 boxes per folder. One stays free, so a check:box beside this run runs its other parts here.
 export const SHARDS = 7;
 // How many tests run side by side on one box.
-export const JOBS_PER_BOX = 2;
+export const JOBS_PER_BOX = 4;
 // The seconds of a test that has no number of its own.
 export const FAST = 2;
 

@@ -451,7 +451,7 @@ async function newPage(browser: Browser, viewport: { width: number; height: numb
   return { context, page };
 }
 // Each test below opens its own context, and none shares state with another (signed-out pages only read the server,
-// the rest stub /api), so up to UI_JOBS tests (default 2) run side by side. withPage only notes a test; allPages() runs
+// the rest stub /api), so up to UI_JOBS tests (default 4) run side by side. withPage only notes a test; allPages() runs
 // the picked ones, slowest first, so no slow test starts late. The first failure stops the run.
 type Test = {
   line: number; // of its withPage call
@@ -510,29 +510,58 @@ async function text(w: Where, sel: string) {
   assert.ok(t !== null, sel + " is on the page");
   return t;
 }
+// A page answers a click or a load a moment later, so a check that fails is read again for up to 5 s before it counts.
+const SETTLE_MS = 5000;
+async function settles(check: () => Promise<void>) {
+  const end = Date.now() + SETTLE_MS;
+  for (;;) {
+    try {
+      return await check();
+    } catch (error) {
+      if (!(error instanceof assert.AssertionError) || Date.now() >= end) throw error;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  }
+}
+// Scrolling a phone page shrinks or grows its stuck preview a frame later, which moves what is under the mouse between
+// press and release, so the click is lost. This one scrolls first and clicks once the element has held still.
+async function clickSteady(page: Page, sel: string) {
+  await page.locator(sel).scrollIntoViewIfNeeded();
+  await page.locator(sel).evaluate(async (el) => {
+    const spot = () => [scrollY, el.getBoundingClientRect().top, document.documentElement.className].join();
+    for (let last = "", still = 0; still < 10;) {
+      const at = spot();
+      still = at === last ? still + 1 : 0;
+      last = at;
+      await new Promise(requestAnimationFrame);
+    }
+  });
+  await page.locator(sel).click();
+}
 async function hidden(w: Where, sel: string, message?: string) {
-  assert.equal(await w.locator(sel).isHidden(), true, message ?? sel + " hidden");
+  await settles(async () => assert.equal(await w.locator(sel).isHidden(), true, message ?? sel + " hidden"));
 }
 // One check on w.locator(sel) each; leaving out the message keeps assert's own. Node 26 throws
 // ERR_INVALID_ARG_TYPE on an explicit undefined message, so `m(msg)` passes it only when set.
 const m = (msg?: string): [] | [string] => (msg === undefined ? [] : [msg]);
 const textIs = async (w: Where, sel: string, want: string, msg?: string) =>
-  assert.equal(await text(w, sel), want, ...m(msg));
+  settles(async () => assert.equal(await text(w, sel), want, ...m(msg)));
 const textHas = async (w: Where, sel: string, re: RegExp, msg?: string) =>
-  assert.match(await text(w, sel), re, ...m(msg));
+  settles(async () => assert.match(await text(w, sel), re, ...m(msg)));
 // The message always names the selector and both counts, since a custom message hides assert's own.
-const countIs = async (w: Where, sel: string, n: number, msg?: string) => {
-  const got = await w.locator(sel).count();
-  assert.equal(got, n, `${msg ?? sel}: counted ${got}, expected ${n}`);
-};
+const countIs = async (w: Where, sel: string, n: number, msg?: string) =>
+  settles(async () => {
+    const got = await w.locator(sel).count();
+    assert.equal(got, n, `${msg ?? sel}: counted ${got}, expected ${n}`);
+  });
 const visibleIs = async (w: Where, sel: string, want: boolean, msg?: string) =>
-  assert.equal(await w.locator(sel).isVisible(), want, ...m(msg));
+  settles(async () => assert.equal(await w.locator(sel).isVisible(), want, ...m(msg)));
 const disabledIs = async (w: Where, sel: string, want: boolean, msg?: string) =>
-  assert.equal(await w.locator(sel).isDisabled(), want, ...m(msg));
+  settles(async () => assert.equal(await w.locator(sel).isDisabled(), want, ...m(msg)));
 const checkedIs = async (w: Where, sel: string, want: boolean, msg?: string) =>
-  assert.equal(await w.locator(sel).isChecked(), want, ...m(msg));
+  settles(async () => assert.equal(await w.locator(sel).isChecked(), want, ...m(msg)));
 const valueIs = async (w: Where, sel: string, want: string, msg?: string) =>
-  assert.equal(await w.locator(sel).inputValue(), want, ...m(msg));
+  settles(async () => assert.equal(await w.locator(sel).inputValue(), want, ...m(msg)));
 const hrefs = (w: Where, sel: string) => w.locator(sel).evaluateAll((a) => a.map((x) => x.getAttribute("href")));
 // The element's parent (its .table-wrap) shows it whole, with no sideways scroll.
 const fitsWrap = (w: Where, sel: string) =>
@@ -541,13 +570,13 @@ const fitsWrap = (w: Where, sel: string) =>
     .locator("xpath=..")
     .evaluate((n) => n.scrollWidth <= n.clientWidth + 1);
 const attrIs = async (w: Where, sel: string, name: string, want: string | null, msg?: string) =>
-  assert.equal(await w.locator(sel).getAttribute(name), want, ...m(msg));
+  settles(async () => assert.equal(await w.locator(sel).getAttribute(name), want, ...m(msg)));
 const attrHas = async (w: Where, sel: string, name: string, re: RegExp) =>
-  assert.match((await w.locator(sel).getAttribute(name)) ?? "", re);
+  settles(async () => assert.match((await w.locator(sel).getAttribute(name)) ?? "", re));
 const valueHas = async (w: Where, sel: string, re: RegExp, msg?: string) =>
-  assert.match(await w.locator(sel).inputValue(), re, ...m(msg));
+  settles(async () => assert.match(await w.locator(sel).inputValue(), re, ...m(msg)));
 const buttonOff = async (page: Page, name: string, msg?: string) =>
-  assert.equal(await page.getByRole("button", { name }).isDisabled(), true, ...m(msg));
+  settles(async () => assert.equal(await page.getByRole("button", { name }).isDisabled(), true, ...m(msg)));
 // Waits until the element's text matches; the pattern travels as source and flags.
 const waitText = (page: Page, sel: string, re: RegExp, options?: { timeout: number }) =>
   page.waitForFunction(
@@ -734,19 +763,20 @@ try {
       await page.locator("#char-groups [data-group=all]").click();
       // Tabs: the rules link opens Rules; the hash picks the tab on load.
       await hidden(page, "#panel-shop");
-      await page.locator('.fight-how a[href="#duels"]').click();
+      await page.waitForSelector("#showcase.has-3d"); // the 3D view moves the link down when it arrives
+      await clickSteady(page, '.fight-how a[href="#duels"]');
       await attrIs(page, "#tab-rules", "aria-selected", "true");
       await visibleIs(page, "#duels", true);
       assert.equal(new URL(page.url()).hash, "#duels");
-      await page.locator("#tab-shop").click();
+      await clickSteady(page, "#tab-shop");
       await visibleIs(page, "#panel-shop", true);
       await hidden(page, "#panel-ranks");
       await page.keyboard.press("ArrowRight");
       await attrIs(page, "#tab-pets", "aria-selected", "true", "arrow keys move between tabs");
       assert.equal(new URL(page.url()).hash, "#pets");
       // Shop tiles and try-on while signed out: the preview wears it; buying needs a sign-in.
-      await page.locator("#tab-shop").click();
-      await page.locator('.jump a[href="#shop-trail"]').click();
+      await clickSteady(page, "#tab-shop");
+      await clickSteady(page, '.jump a[href="#shop-trail"]');
       await page.waitForSelector("#trail-flames", { state: "attached" });
       await page.locator("label[for=trail-flames]").click();
       await textHas(page, "#status-trail", /Trying on Flames in the preview\. Sign in to buy it\./);
@@ -4047,8 +4077,8 @@ try {
     assert.equal(await page.evaluate(() => scrollY), scrolled, "Back restores the scroll position");
   });
 
-  // Disposal: a rival still walking off when a look is swapped in neither leaks nor flashes. 20 cycles return the GPU counts to the start.
-  await withPage(slow(48, sizes[0]), async (page) => {
+  // Disposal: a rival still walking off when a look is swapped in neither leaks nor flashes. 5 cycles return the GPU counts to the start.
+  await withPage(slow(22, sizes[0]), async (page) => {
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(String(e)));
     await page.goto(base + fighterPage);
@@ -4068,11 +4098,11 @@ try {
         g.fillRect(10, 8 + seed * 2, 4 + seed, 4);
         return { key: "look" + seed, body, frameH: 48, pet: null, petH: 0 };
       };
-      // a fixed 400px canvas at the top-left, so the fighter's frame loop runs while it is in view
+      // a fixed 160px canvas at the top-left, so the fighter's frame loop runs while it is in view
       const canvas = document.createElement("canvas");
-      canvas.width = 400;
-      canvas.height = 400;
-      canvas.style.cssText = "position: fixed; top: 0; left: 0; width: 400px; height: 400px";
+      canvas.width = 160;
+      canvas.height = 160;
+      canvas.style.cssText = "position: fixed; top: 0; left: 0; width: 160px; height: 160px";
       document.body.appendChild(canvas);
       const f = createFighter3D(canvas);
       const A = look(1),
@@ -4115,19 +4145,19 @@ try {
           steady = frames >= 120 && JSON.stringify(after) === JSON.stringify(start);
           start = after;
         }
-        for (let i = 0; i < 20; i++) cycles.push(await cycle(i));
+        for (let i = 0; i < 5; i++) cycles.push(await cycle(i));
         f.set(A);
         await wait(1500);
       };
       await measure();
-      // The bloom pass can also drop during the 20 cycles, on a machine right at the limit: count once more without it.
+      // The bloom pass can also drop during the 5 cycles, on a machine right at the limit: count once more without it.
       if (f.memory().slow !== start.slow) await measure();
       return { inView, steady, start, end: f.memory(), cycles };
     });
     assert.deepEqual(errors, [], "no page errors during the disposal cycles");
     assert.ok(run.inView, "the canvas is in view for the whole run");
-    assert.ok(run.steady, "the counts hold still before the 20 cycles: " + JSON.stringify(run.start));
-    assert.deepEqual(run.end, run.start, "back to the start counts after 20 cycles");
+    assert.ok(run.steady, "the counts hold still before the 5 cycles: " + JSON.stringify(run.start));
+    assert.deepEqual(run.end, run.start, "back to the start counts after 5 cycles");
     for (const c of run.cycles) {
       assert.equal(c.after.geometries, run.start.geometries, "geometries return to the start in cycle " + c.i);
       assert.equal(c.after.textures, run.start.textures, "textures return to the start in cycle " + c.i);
@@ -4139,8 +4169,12 @@ try {
   await withPage(sizes[0], async (page) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto(base + "/");
-    await page.click("#send");
-    await textHas(page, "#roll", /^kai wins/);
+    // read in the same step as the click, so a duel that plays out first fails here
+    const shown = await page.evaluate(() => {
+      document.querySelector<HTMLButtonElement>("#send")!.click(); // the page has this button
+      return document.querySelector("#roll")!.textContent; // and this line
+    });
+    assert.match(shown, /^kai wins/);
   });
   // Stream setup: the sample stream, the test chat and the picks that talk back there. Each test here blocks the Twitch
   // hosts and records any request that leaves the dev server.

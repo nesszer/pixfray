@@ -187,7 +187,8 @@ process.exit(r.status ?? 1);
 type Fixture = { dir: string; bin: string; repo: string; log: string };
 function fixture(t: TestContext): Fixture {
   const dir = mkdtempSync(join(tmpdir(), "faster-box-ci-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  // a stand-in tool may still be writing its last line when the run ends, so a "not empty" answer is tried again
+  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
   const bin = join(dir, "bin");
   const repo = join(dir, "repo");
   mkdirSync(bin);

@@ -14,7 +14,11 @@ export function readBrowser(value: string | undefined): BoxBrowser {
 export const setupLine = (browser: BoxBrowser) => "bash scripts/box-browser.sh " + browser;
 
 // What `env` gets in front of the test command.
-export const browserEnv = (browser: BoxBrowser) => `TEST_BROWSER=${browser} CHROME_PATH="$PWD/scripts/box-chrome.sh"`;
+// Blood Browser can report an iframe's load as the page's own, and Playwright then waits 30 s after an action for a page
+// load that never comes. The setting turns that wait off.
+export const browserEnv = (browser: BoxBrowser) =>
+  `TEST_BROWSER=${browser} CHROME_PATH="$PWD/scripts/box-chrome.sh"` +
+  (browser === "blood" ? " PLAYWRIGHT_SKIP_NAVIGATION_CHECK=1" : "");
 
 // True when a box that did not pass runs again in Chromium. Not when there was no box (null, 125, 4): that is no fault
 // of the browser.

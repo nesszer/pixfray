@@ -132,7 +132,7 @@ type TestSpec = {
 const TESTS: Record<string, TestSpec> = {
   "build-versions": { label: "module versions", cmd: "node tests/build-versions.ts", server: false, quiet: false },
   "upload-workerd": { label: "upload (workerd)", cmd: "node tests/upload-workerd.ts", server: false, quiet: false },
-  ui: { label: "ui (dashboard/admin)", cmd: "node tests/ui.ts", server: true, quiet: false },
+  ui: { label: "ui (dashboard/admin)", cmd: "node tests/ui.ts", server: true, quiet: false, noBuild: true },
   "e2e-local": {
     label: "e2e local",
     cmd: "node tests/e2e-local.ts",
