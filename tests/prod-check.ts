@@ -21,7 +21,14 @@ import {
 } from "../scripts/lib/prod-check.ts";
 import type { Health } from "../scripts/lib/prod-check.ts";
 import { orderedChecks, requestPacer, waitForBuild } from "../scripts/lib/site-check.ts";
-import { edgeHit, headerProblems, headersFor, parseHeadersFile, summarize } from "../scripts/lib/staging-check.ts";
+import {
+  edgeHit,
+  headerProblems,
+  headersFor,
+  jsonOf,
+  parseHeadersFile,
+  summarize,
+} from "../scripts/lib/staging-check.ts";
 
 function fail(message: string): never {
   console.error("prod-check: " + message);
@@ -72,15 +79,6 @@ const { results, check } = orderedChecks((line) => console.log(line));
 
 function expect(ok: unknown, message: string): asserts ok {
   if (!ok) throw new Error(message);
-}
-// JSON answers are typed by the caller, which names the fields it reads
-async function jsonOf<T>(r: Response): Promise<T> {
-  const text = await r.text();
-  try {
-    return JSON.parse(text) as T; // the route's JSON answer; T names the fields read
-  } catch {
-    throw new Error(`${r.status} not JSON: ${text.slice(0, 120)}`);
-  }
 }
 
 console.log(

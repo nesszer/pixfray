@@ -4,7 +4,7 @@
 // there is no check.
 import type { Env } from "./env.ts";
 
-export const SITEVERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
+const SITEVERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 // Turnstile tokens are at most 2048 characters.
 const TOKEN_MAX = 2048;
 

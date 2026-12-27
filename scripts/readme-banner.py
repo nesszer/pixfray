@@ -113,7 +113,7 @@ CHARS = {c['id']: c for c in json.loads((ROOT / 'public/assets/characters.json')
 
 
 def strip(char_id, timeline):
-    """timeline: list of (animation, frame index) per tick. Returns (data uri, frame w, h, x offset per tick)."""
+    """timeline: list of (animation, frame index) per tick. Returns (data uri, frame w, h, x offset per tick, frame count)."""
     char = CHARS[char_id]
     sheet = Image.open(ROOT / 'public' / char['url'].lstrip('/')).convert('RGBA')
     used = list(dict.fromkeys(timeline))
@@ -126,7 +126,7 @@ def strip(char_id, timeline):
     buf = io.BytesIO()
     out.save(buf, 'PNG', optimize=True)
     uri = 'data:image/png;base64,' + base64.b64encode(buf.getvalue()).decode()
-    return uri, fw, fh, [-used.index(k) * fw for k in timeline]
+    return uri, fw, fh, [-used.index(k) * fw for k in timeline], len(used)
 
 
 def loop(anim, n, start, length):
@@ -152,7 +152,7 @@ K_START, K_MEET, N_START, N_MEET = 170, 404, 790, 556   # feet x
 
 
 def fighter(char_id, timeline, start, meet, flip, hits_taken):
-    uri, fw, fh, offsets = strip(char_id, timeline)
+    uri, fw, fh, offsets, n_used = strip(char_id, timeline)
     xs = [(0, f'{start - fw / 2} {FLOOR - fh}'), (16, f'{start - fw / 2} {FLOOR - fh}'),
           (26, f'{meet - fw / 2} {FLOOR - fh}')]
     # knockback: shoved 10 px away from the attacker for 2 ticks on each hit
@@ -165,7 +165,7 @@ def fighter(char_id, timeline, start, meet, flip, hits_taken):
     return (f'<g>{moved(xs)}<ellipse cx="{fw / 2}" cy="{fh}" rx="{fw * 0.32}" ry="5" fill="#000" opacity=".35"/>'
             f'<clipPath id="clip-{char_id}"><rect width="{fw}" height="{fh}"/></clipPath>'
             f'<g{flip_attr}><g clip-path="url(#clip-{char_id})">'
-            f'<image href="{uri}" width="{fw * len(set(timeline))}" height="{fh}">'
+            f'<image href="{uri}" width="{fw * n_used}" height="{fh}">'
             f'{moved([(k, f"{o} 0") for k, o in enumerate(offsets)], discrete=True)}'
             f'</image></g></g></g>')
 

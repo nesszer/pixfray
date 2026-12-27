@@ -151,8 +151,7 @@ export async function give(
   if (!config.giveEnabled) return { reason: "give_off" };
   const giver = userId && getProfile(room, userId, config);
   if (!giver) return { reason: "no_fighter" };
-  if (!target || (asked !== "all" && (!Number.isInteger(asked) || asked === null || asked < 1)))
-    return { reason: "give_usage" };
+  if (!target || (asked !== "all" && (!Number.isInteger(asked) || asked < 1))) return { reason: "give_usage" };
   const to = getProfileByUsername(room, target, config);
   if (!to) return { reason: "target_not_found" };
   if (to.userId === giver.userId) return { reason: "self_give" };

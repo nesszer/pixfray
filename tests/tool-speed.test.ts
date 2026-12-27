@@ -4,55 +4,22 @@
 // Run with: node --import ./tests/register.ts --test tests/tool-speed.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import site from "../site.config.js";
+import { runChild } from "./run-child.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const opsScript = path.join(root, "scripts", "ops.ts");
 const devtoolsScript = path.join(root, "scripts", "devtools.ts");
 const FAKE_TOKEN = "made-up-token-for-tests";
-const CHILD_TIMEOUT_MS = 30_000;
 const channel = site.defaultChannel.toLowerCase();
 const PROFILE_HINT =
   "ops: set PIXFRAY_CHROME_PROFILE to a Chrome user data folder signed in to Twitch and to the site as the owner\n";
 const USAGE = "node scripts/ops.ts postdeploy [--test]\n";
-
-type Run = { status: number | null; stdout: string; stderr: string };
-
-// Async on purpose: the fake site lives in this process, so the child must not block the event loop.
-function runChild(args: string[], env: Record<string, string>): Promise<Run> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, args, {
-      cwd: root,
-      env: { ...process.env, ...env },
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    let stdout = "";
-    let stderr = "";
-    child.stdout.setEncoding("utf8");
-    child.stderr.setEncoding("utf8");
-    child.stdout.on("data", (chunk: string) => {
-      stdout += chunk;
-    });
-    child.stderr.on("data", (chunk: string) => {
-      stderr += chunk;
-    });
-    const timer = setTimeout(() => child.kill("SIGKILL"), CHILD_TIMEOUT_MS);
-    child.on("error", (err) => {
-      clearTimeout(timer);
-      reject(err);
-    });
-    child.on("close", (status) => {
-      clearTimeout(timer);
-      resolve({ status, stdout, stderr });
-    });
-  });
-}
 
 function tempDir(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), "tool-speed-"));

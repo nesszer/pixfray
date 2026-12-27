@@ -4,8 +4,8 @@ import { parseArgs } from "node:util";
 import { BOX_PRELUDE, STARTED } from "./check-box.ts";
 import { DEV_VARS_LINE } from "./test-box.ts";
 
-export const AS_NAMES = ["owner", "alice", "bob", "carol"] as const;
-export type AsName = (typeof AS_NAMES)[number];
+const AS_NAMES = ["owner", "alice", "bob", "carol"] as const;
+type AsName = (typeof AS_NAMES)[number];
 export type Options = { pages: string[]; widths: number[]; jobs: number; as: AsName | null; out: string | null };
 export type Shot = { page: string; width: number; file: string };
 export type Bad = { page: string; width: number; reason: string };
@@ -14,7 +14,7 @@ export type Line =
   | { kind: "bad"; page: string; width: number; reason: string }
   | { kind: "time"; seconds: number; jobs: number };
 
-export const DEFAULT_WIDTHS = [390, 1280, 1440];
+const DEFAULT_WIDTHS = [390, 1280, 1440];
 const MAX_JOBS = 8;
 const MAX_PICTURES = 60;
 const MIN_WIDTH = 320;
@@ -148,7 +148,7 @@ function quote(text: string): string {
 }
 
 // Brings up loopback only in a new network namespace, then runs the rest of the arguments.
-export const NO_NET_PY =
+const NO_NET_PY =
   'import fcntl,os,socket,struct,sys;s=socket.socket();fcntl.ioctl(s,0x8914,struct.pack("16sH14x",b"lo",0x41));s.close();os.execvp(sys.argv[1],sys.argv[1:])';
 
 // The whole remote command: the box setup, the throwaway .dev.vars, the start line, then the pictures with no network.

@@ -230,8 +230,9 @@ export function pingLimiter() {
       heldBack++;
       return false;
     },
-    held(): number {
-      return heldBack;
+    /** Puts back n held-back pings whose send failed, so the next ping that goes out counts them. */
+    giveBack(n: number): void {
+      heldBack += n;
     },
     drain(): number {
       const n = heldBack;

@@ -73,8 +73,9 @@ function serve(model: Buffer) {
       const m = url.match(re);
       if (!m) continue;
       try {
+        const payload = body(m);
         res.writeHead(200, { "content-type": TYPES[path.extname(url)] ?? "text/html" });
-        res.end(body(m));
+        res.end(payload);
       } catch {
         res.writeHead(404).end();
       }

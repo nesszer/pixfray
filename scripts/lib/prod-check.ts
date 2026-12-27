@@ -2,7 +2,7 @@
 // Worker a version override names, whether the live health matches the deployed build, and the one request helper.
 // tests/prod-check.test.ts covers them. The only network call is the fetch passed to readOnlyGet.
 import type { SiteConfig } from "../../types/site.ts";
-import { edgeWaitMs } from "./staging-check.ts";
+import { edgeWaitMs, waitFlag } from "./staging-check.ts";
 import { secondsFlag } from "./site-check.ts";
 
 /**
@@ -33,12 +33,9 @@ export function parseProdArgs(argv: string[]): ProdFlags {
     else if (name === "--version-id") flags.versionId = value().toLowerCase();
     else if (name === "--page-wait") flags.pageWait = secondsFlag("--page-wait", value(), 0, 600);
     else if (name === "--wait") {
-      const next = argv[i + 1] ?? "";
-      if (inline !== undefined) flags.wait = secondsFlag("--wait", inline, 1, 600);
-      else if (/^\d+$/.test(next)) {
-        i++;
-        flags.wait = secondsFlag("--wait", next, 1, 600);
-      } else flags.wait = 120;
+      const wait = waitFlag(argv, i, inline);
+      if (wait.used) i++;
+      flags.wait = wait.seconds;
     } else
       throw new Error(
         `unknown flag ${name} (use --expect-commit, --expect-version, --no-expect, --version-id, --page-wait, --wait)`,
@@ -123,7 +120,7 @@ export const missingChannels = (listed: unknown, builtin: readonly string[]): st
   builtin.filter((c) => !(Array.isArray(listed) && listed.includes(c)));
 
 /** Routes this check must never touch: they write, need a sign-in or token, or open a live socket. */
-export const FORBIDDEN_PREFIXES = ["/api/devtools", "/api/admin", "/api/dev", "/api/state", "/api/live", "/auth/"];
+const FORBIDDEN_PREFIXES = ["/api/devtools", "/api/admin", "/api/dev", "/api/state", "/api/live", "/auth/"];
 const READ_METHODS = ["GET", "HEAD"];
 
 /** Why this request must not be sent, or "" when it may: read methods only, on the site's own public routes. */

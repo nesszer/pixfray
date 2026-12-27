@@ -2,7 +2,6 @@
 // room request, a stored copy lives at most 60 seconds, and an owner's off still refuses the picture.
 // Run with: node --import ./tests/register.ts --test tests/image-edge-cache.test.ts
 import test from "node:test";
-import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
 import worker from "../server/worker.ts";
 import { record } from "../server/auth.ts";
@@ -11,24 +10,11 @@ import { asEnv } from "./fakes.ts";
 import type { Loose } from "./fakes.ts";
 import { makePng } from "./upload-helpers.ts";
 import { ORIGIN, OWNER, SECRETS, VIEWER, namespace, req, signIn, sqliteAuth } from "./worker-fakes.ts";
+import { fakeCaches } from "./fake-edge-cache.ts";
 
 const DAY = 86400000;
 const PNG = new Uint8Array(makePng(4, 4));
 const PICTURE = "/api/assets/nesszerra/c-1";
-
-/** A caches.default kept in a Map by URL, installed as the global for one test. */
-function fakeCaches(t: TestContext) {
-  const stored = new Map<string, Response>();
-  const cache = {
-    match: async (key: Request) => stored.get(key.url)?.clone(),
-    put: async (key: Request, r: Response) => {
-      stored.set(key.url, r);
-    },
-  };
-  Object.defineProperty(globalThis, "caches", { value: { default: cache }, configurable: true });
-  t.after(() => Reflect.deleteProperty(globalThis, "caches"));
-  return stored;
-}
 
 /** The worker with a room that serves one picture and records each room request. */
 function environment() {

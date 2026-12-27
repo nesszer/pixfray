@@ -4,7 +4,7 @@
 //
 //   node scripts/build-idle.ts      rewrite every idle picture from public/assets/<id>.png and characters.json
 //
-// build-characters.ts calls idleFrameRect and idlePicture for the characters it builds, so new ones get one too.
+// build-characters.ts calls idlePicture for the characters it builds, so new ones get one too.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
