@@ -652,6 +652,18 @@ test("connectChat: a cut-off Twitch list with no working subscription in it chan
   }
 });
 
+test("connectChat: a page Twitch sends twice doesn't delete the subscription it keeps", async (t) => {
+  const f = environment();
+  const writes: string[] = [];
+  twitchApi(t, (url, init) => {
+    if (init.method && init.method !== "GET") writes.push(init.method + " " + url.searchParams.get("id"));
+    return Response.json({ data: [sub("live")], pagination: { cursor: "same" } });
+  });
+  assert.equal((await connect(f)).status, 200);
+  assert.deepEqual(writes, []);
+  assert.equal(f.forwarded.at(-1).body.subscriptionId, "live");
+});
+
 test("connectChat: a live subscription for the same channel on the other site is a clear 409 unless taken over", async (t) => {
   const f = environment();
   const helix = helixMock(t, {

@@ -22,6 +22,7 @@ old address keeps working; it moves when its channel reconnects chat or its rewa
 
 - `server/eventsub.ts`: `connectChat` creates on the private address and keeps an enabled subscription on either address, one at a time.
 - `server/eventsub.ts`: Connect chat stops with an error, and changes nothing, when Twitch's list is cut off and shows no working subscription.
+- `server/eventsub.ts`: Connect chat no longer deletes the subscription it keeps when Twitch lists it twice.
 - `server/points.ts`: `createReward` subscribes on the private address.
 - `server/eventsub.ts`: a Twitch answer without a subscription list, or none within 5 seconds, reads "unknown" in diagnostics
   instead of 0 or a page that never loads, and the hourly check no longer takes such an answer for a lost chat connection.

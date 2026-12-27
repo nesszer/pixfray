@@ -582,7 +582,7 @@ export async function connectChat(
   // A cut-off list may hide a working subscription, and a second one could replace it: change nothing.
   if (!keep && !complete) throw fail("Twitch's subscription list was cut off. Try Connect chat again.", 502);
   for (const s of elsewhere) await deleteSubscription(env, s.id); // dead ones always; live ones only on takeover
-  for (const s of mine) if (s !== keep) await deleteSubscription(env, s.id);
+  for (const s of mine) if (s.id !== keep?.id) await deleteSubscription(env, s.id); // by id: Twitch can list one twice
   if (keep) return summary(keep);
   const r = await appHelix(env, "POST", "/eventsub/subscriptions", {
     type: "channel.chat.message",
