@@ -15,6 +15,168 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.37.0 - 2026-12-27
+
+A weekly race gives regulars a reason to fight again: ranked duels score crown points, and last week's winner wears a
+crown on stream for the whole next week.
+
+- `server/crown.ts`: points per duel (3 for a win, 1 for a loss, a pair's first 3 fights a day), the week (Monday 00:00
+  UTC), places, last week's winner and the once-a-week chat line. New tables `crown_points` and `crown_said`.
+- `server/room-economy.ts`: `settleDuels` pays the dollars and scores the crown; both places that finish duels call it.
+- `server/replies.ts`: the crown part of the result line, of `!daily` and the new-week line.
+- `crownOut` admin action and a form on the mod page: a mod takes a fighter out of the race or puts them back (table
+  `crown_out`).
+- `GET /api/crown/:channel`, and `crown.championId` in the snapshot.
+- `src/served/crown.ts`: the crown and its glow, worn on the head in place of a hat.
+
+Token renewal, the developer channel switch and promote no longer misreport or misroute when Twitch or GitHub fails.
+
+- `server/auth.ts`: a Twitch 5xx, a network error or two renewals at once no longer say the broadcaster must reconnect. Only a definite refusal re-reads the stored token, and it asks for a reconnect only when that token is still refused.
+- `server/developer.ts`: `?channel=` is lowercased, and an unknown channel is refused with 404 `unknown_channel` before the route runs. Backups, export and restore read `?channel=` themselves and keep their own rules.
+- `server/developer.ts`: `promote` refuses an already-merged pull request with no merge commit (409 `merge_commit_missing`), and a deploy that fails after the merge says `merged`.
+
+Fixes from the page audit (bugs 33 to 38).
+
+- `src/admin/state.ts`: a live snapshot that connects or disconnects chat now updates `chatStatus`, which the mod page reads first, and reloads at once. A failed leaderboard read keeps the rows already on screen instead of clearing them.
+- `src/dev.ts`: the promote form trims its inputs and refuses a PR number that is not a whole number of 1 or more, or a percentage outside 1 to 100, before it asks to confirm.
+- `src/fighter3d.ts`: the rival fighter no longer collapses on the first duel frame. It stands apart and faces the viewer's fighter before the command, and stays until the winner is called. The gather-in ramp is gone.
+- `src/intro/main.ts`: a fighter with no sprite cells is skipped instead of crashing the intro.
+- `src/served/overlay-sync.ts`: a missing revision no longer becomes 0 for the arena; the metadata or snapshot revision is used, else the old value stays.
+
+Script fixes from the slop audit: the scripts refuse bad input instead of running on it, and a box run with no start line no longer reruns in Chromium.
+
+- `scripts/lib/box-browser.ts`: `fallsBack` does not rerun a 0 exit with no start line (NO BOX); real failures still fall back.
+- `scripts/devtools.ts`: the production guard is `productionRefusal` from `scripts/lib/staging-check.ts`, so every spelling of the production host is refused.
+- `scripts/lib/changes.ts`: `2027-02-31` and `2027-13-01` are refused for `--date` and fragment dates through one `realDay` helper.
+- `scripts/lib/deploy.ts`: `dirtyFiles` names the new path of a `R  old -> new` rename.
+- `scripts/lib/png-io.ts`: a palette index equal to the entry count fails with `bad PNG palette index N`.
+- `scripts/lib/staging-check.ts`: `--channel`, `--channel=` and `--chat-channel` with no value are a usage error.
+- `scripts/release.ts`: `rollback --percentage` and `deploy --version` are refused.
+- `scripts/sprite-score-tap.ts`: the body is built before `writeHead(200)`, so a failed build no longer throws after headers are sent.
+- `scripts/agent-rules.ts`: `order-by-tiebreak` also reads a quoted (`"created_at"`) or camelCase (`createdAt`) single sort key.
+
+Server fixes from the slop audit: a failed point reward is undone, a degraded answer is not kept at the edge, and a few error paths give their budget back.
+
+- `server/dedupe.ts`, `server/chat-budget.ts`, `server/channel.ts`: a command that fails after its message is claimed gives its slot back to the chatter and channel day budgets (`releaseCommand`); `releaseMessage` returns the day count only for a message counted today.
+- `server/discord.ts`, `server/feedback.ts`, `server/sentry.ts`: pings held back for a post that wasn't sent go back to the limiter (`giveBack`).
+- `server/sprites.ts`: a sprite redraw whose quota answer isn't JSON is a 502 `ai_failed`, and a refused or failed quota refund is logged.
+- `server/worker.ts`: a point reward is read before it is created and is undone when the room refuses it or fails; the built-in catalog read is logged when it fails; `/api/picker` and `/api/catalog` don't store a degraded answer at the edge.
+- `server/edge-cache.ts`: `store` may be a function, checked when the answer is ready.
+- `server/catalog.ts`: the built-in catalog read and the `/play/` picker, moved out of `server/worker.ts` (now under its size baseline); a profile save whose avatar can't be checked because the built-in list is unreadable answers 503 `catalog_unavailable`, not `unknown_character`.
+- `server/upgrades.ts`: a non-string `hat` in a profile save is `invalid_profile`, not `hat_locked`.
+- `docs/CONTRACTS.md`: the rows for those answers.
+
+The deploy wrapper's `--soak` check and its health waits share one loop. The soak still pins each live version's header on every read, needs 3 matches in a row, and stops after 60 s with the same message.
+
+- `scripts/lib/health.ts`: `healthRead` and `healthStreak` (the one streak loop, with the clock and fetch passed in for tests) and `pinnedReadFailure`, moved out of `scripts/deploy.ts`.
+- `scripts/deploy.ts`: `settle` and `healthCommit` are gone; `waitForHealth` and the soak call `healthStreak`.
+- `tests/health.test.ts`: the pinned header, the 3-in-a-row rule, the 60 s stop and the soak message.
+
+The page tests on the boxes finish about 9 s sooner, and the check that compares Blood Browser with Chromium is back at full size.
+
+- `scripts/lib/ui-box.ts`: a full run starts one dev server per box through `scripts/ui-ready.ts`, not two with a seeding step between them that `tests/ui.ts` never needed. It never uses a server from an earlier run.
+- `tests/browser-match-page.ts`: 200 frames at 400 px again. Every graphics call is still made and compared, but only the frames around the 5 compared pictures are drawn, so it takes 21 s instead of 41 s.
+
+Rerunning one page test on a box (`bun run test:ui:box <line>`) takes about 3 s instead of 18 s, because the dev server stays on between runs.
+
+- `scripts/ui-ready.ts`: starts the server, or uses the last one again, then runs the tests.
+- `scripts/lib/ready-server.ts`: any edit the server could serve or run gives a new server; edits to tests and docs don't.
+- `scripts/lib/ui-box.ts`: a line run no longer builds the site, which `tests/ui.ts` never reads. `UI_LINES` is gone.
+
+Tests: the fake site drops a reply table nothing filled, and the two test files that start a tool as a child process share one runner.
+
+- `tests/run-child.ts`: the shared runner, used by `tests/site-check-fake.ts` and `tests/tool-speed.test.ts`.
+- `tests/site-check-fake.ts`: a chat word such as `constructor` now gets the plain "ok" reply; before, the empty table matched a built-in function and the answer was `replies: [null]`.
+
+Removes unused code, CSS and markup left over from earlier layouts. Nothing a player or streamer sees changes.
+
+- `admin/index.html`, `admin/dev/index.html`: dropped the unused ids and `data-design` attributes; the upload box mount point comment now names `mountUploads()`.
+- `public/dashboard.css`, `public/dev.css`: removed the unused `.grid-2`, `.grid-3`, `.toggle` and `.invite-note` rules and the `fighter-card` outline offset; `#sprite-walk-note` is now a class.
+- `src/served/*.ts`, `src/intro/*.ts`, `src/rig.ts`, `src/gridcut.ts`: removed unused exports, fields, comments and the unused sound helpers.
+- `src/sprite-maker.ts`: the walk reset paths share `cancelWalk()`.
+- `src/autosprite.ts`, `src/dashboard/practice-view.ts`, `src/dashboard/practice.css`: removed an unused parameter, a duplicate composeLook call and a redundant practice layout rule.
+- `docs/CONTRACTS.md`, `DESIGN.md`: references to removed names now name the live ones.
+
+Behind-the-scenes cleanup of the scripts and their libraries, with no change to what the scripts do:
+
+- Removes unused exports, duplicate helpers and stale comments.
+- The rollback commands share one text (`rollbackBase`).
+- The tap model and the pose model share one download, size and SHA-256 check, cache and error path (`cachedModel` in `scripts/lib/model-file.ts`), with a fake-fetch test in `tests/cached-model.test.ts`.
+
+Behind-the-scenes cleanup in the server. Behaviour is unchanged.
+
+- `server/`: removes the `SEND_HEADER` alias (senders use `INTERNAL_HEADER`), the `DUELS_PER_DAY` re-export from `chat-budget.ts`,
+  the `parseRoomDevLive` and `chatReminderText` aliases, and the unused exports, `boostText` copy in `pets.ts`, and the `now`
+  argument of `resetWaitMs`. Other helpers are now module-private (`SITEVERIFY`, `BODY_LIMIT`, `DAILY_ALERTS`, `flushCounts`).
+- `server/`: the `lootDue` `now` argument has no default; the `!help` reminder uses `chatHelpText`; `cleanAbility` uses the shared `isAbility` from `parse.ts`.
+- `server/`: duplicate integer checks dropped in `points.ts` (`rewardProblem` already checks them) and `room-economy.ts` (`give`); the
+  `Couldn't reach Twitch` reply is one constant in `replies.ts`; `parseCfEnvelope` merges its undefined and null branches.
+- `server/`: `roomExport` counts inline; `game.ts` drops a ternary with equal branches; `auth.ts` drops a repeated `ctx`/`env` assignment.
+- `server/`: pets use `slugId` from `uploads.ts` in place of a copy of its slug code; `UploadsContext` is `PetsContext`; `str` lives in `parse.ts` and `fail` in `http.ts`, shared by `points.ts`, `eventsub.ts`, `developer.ts` and `developer-restore.ts`; `developer.ts` parses stored JSON with `parseText` in place of a copy; the upgrade budget loop drops a `break` it can't reach.
+- `server/room-shared.ts`: `randomHex` is `hex` from `digest.ts` over 24 random bytes, one copy of the hex code; the digits are unchanged.
+- `docs/LIVE_FIX.md` names the header as `INTERNAL_HEADER`; the analytics cap comment says 1,000 a day, matching the constant.
+
+Test helpers: one shared copy of the fake edge cache (tests/fake-edge-cache.ts) and of the room-read helpers (tests/channel-room.ts), one shared signed Eventsub request builder (tests/eventsub-request.ts) for the points and owner tests, one shared figure module (tests/rig-figure.ts) for the walk and rig tests, and one shared fake box helper (tests/fake-box.ts) for the ui-box-flow and shots-box tests. The worker test's dev request takes an explicit method. The rig's diffFraction is exported from src/rig.ts so the rig test checks the product function. Removes duplicate and dead test code; no test was deleted or weakened.
+
+Test cleanup: removes filler from the test files and helpers (unused code, duplicate checks, a self-comparing assert and a few comments) and makes the bot check-in test assert bob's replies on streams 4 and 6. No server code changed.
+
+- `tests/agent-rules.test.ts`: the `--update` test seeds its repo through a shared `writeRepo` helper that `lint()` also uses.
+- `tests/chat-budget.test.ts`: a `restartOf` Proxy replaces the `as` cast that simulated a restart.
+- `tests/dedupe.test.ts`: `rowsOf` takes the SQL handle directly; the unused `rows` const is gone.
+- `tests/auth-scale.test.ts`: drops the `shardOf` self-comparison; the recorded-shard asserts already check stability.
+- `tests/channel-chat.test.ts`: retitles the legacy-hints test to match what it checks and drops the trailing `!checkin` reply check, which the longer check-in case covers.
+- `tests/channel-bot.test.ts`: drops the `!give` dollars check; the `!fray spar` line stays.
+- `tests/channel-loot.test.ts`: retitles the Twitch-refusal test to "stays pending and holds the next drop" and drops its retry block.
+- `tests/channel-shop.test.ts`: drops the `!stats` notice checks and a repeated "deleted profile" purchase check.
+- New `scripts/lib/git-env.ts` (`gitFreeEnv`), used by `tests/strict-check.test.ts` and `tests/deploy.test.ts`, which each had a copy.
+- New `scripts/lib/free-port.ts` (`freePort`), used by `tests/chrome.ts` and `scripts/build-thumbs.ts`, which each had a copy. Behaviour change: the shared probe rejects when it cannot listen, where the `tests/chrome.ts` copy did not handle that error.
+- `scripts/lib/staging-check.ts`: exports `jsonOf`, moved from `tests/staging-check.ts` and `tests/prod-check.ts`, which both import it now.
+- `docs/DEVELOPMENT.md`: names the shared `gitFreeEnv` module.
+- `tests/dev-api.test.ts`: the backup-flow double is one `flowStub` that records what `create` receives; the pull-request helper calls the module's `pullAnswer`; one duplicated comment is gone.
+- `tests/hardening.test.ts`: the worker-fakes imports are one import statement; the unread request log in the in-memory auth setup is removed.
+- `tests/loot.test.ts`: `noRecolor` omits `recolorPrice` from `PRICES` instead of copying the other seven prices.
+- `tests/overlay.test.ts`: one `channels()` helper parses the hex channels for both `luminance` and `hue`, which lose their own casts.
+- `tests/overlay-bench.ts`: the `--height` option stays (the viewport height defaults to 1080 px).
+- `tests/security.test.ts`: `environment()` no longer returns its unused `ctx`.
+- `tests/sentry.test.ts`: a `liveWarm` helper replaces five of the `devLive` and `warmUp` pairs.
+- `tests/intro-load.ts`: an `openAt1440` helper builds the context, page and error list for the three checks; the `.jpg` content-type entry is removed (the repo has no `.jpg` assets).
+- `tests/staging-check.ts`: the one-and-a-half-second wait after the restore check runs only after the undo read.
+- `tests/game.test.ts`, `tests/browser-parse.test.ts`, `tests/setup-steps.test.ts`: one assertion message reworded, one split call, and one single-case loop replaced by a direct assertion.
+- `tests/test-box.test.ts`: the `node:path` imports are merged.
+- `tests/arena-client.test.ts`: one comment moved next to its code.
+- `tests/channel-room.ts`: helper types are no longer exported.
+- `tests/ui.ts`: a `holdTapWorker` helper replaces four copies of the tap-worker gate; `addProbe` takes its page, so the demo probe waits for the iframe load like the live one.
+
+The 3D sign-up page runs smoother on slow computers. Simulated on one Mac, not on real slow machines.
+
+- `src/intro/voxels.ts`: cubes at rest are no longer placed again on every frame, and a fighter builds without a list
+  per pixel. The home page and the fighter page share it.
+- `src/start-pace.ts`: a weak graphics card loses smooth edges first, then resolution. A slow processor keeps the sharp
+  picture, since a smaller one doesn't help it. A picture made smaller by a busy moment can grow back once.
+- `src/start.ts`: a browser that draws without a graphics card gets the pictures at once and downloads no 3D code.
+- `src/start-scene.ts`: the graphics programs are built before the first drawing, while the page still answers.
+
+The browser tests run faster and no longer fail at random, and 77 repeated tests are gone.
+
+- 77 tests are deleted because other tests do their job. For each, at least one break in the code it was for was tried,
+  and a test that stays noticed it. A reviewer then read all 77 and found nothing that only they guarded.
+- Trims in the tests that stay: asserts that only checked the test's own stub or repeated another assert, screenshots
+  nobody compared, fixed sleeps, and loops that ran the same case many times.
+- `tests/seed-local.ts` puts the test logins in the right local database. Box runs failed once the one a box kept was over
+  6 hours old.
+- Four tests that failed at random are fixed. Blood Browser can report an iframe's load as the page's own, and
+  Playwright then waited 30 s for a page load that never came (`scripts/lib/box-browser.ts`). The click on the home
+  page's Rules link now waits until the link stops moving (`tests/ui.ts`). `tests/faster-box.test.ts` tries again when
+  it can't delete its temp folder yet.
+- `src/intro/chat.ts`: the fourth was a real bug. With reduced motion, a rounding error could show the home page's duel
+  just before its end; it now always shows the finished duel.
+- `scripts/lib/ui-box.ts`: each box of `bun run test:ui:box` runs four tests at a time, not two. The run takes about
+  55 s.
+
+The tap and pose workers load their MediaPipe model through one shared module, `src/worker-model.ts`. The fetch with its size and SHA-256 check, the blob URL open, and the GPU-then-CPU start are the same code in both; each worker keeps its own model address, size, hash and class.
+
+- `src/worker-model.ts`: `checkedModel` and `openTask`, moved out of `src/tap-worker.ts` and `src/pose-worker.ts`.
+
 ## 0.36.1 - 2026-12-27
 
 Git hooks now run from a folder inside the git directory, so a branch that adds a hook file to `.githooks/` cannot run it on checkout.
