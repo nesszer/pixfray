@@ -135,7 +135,11 @@ Changes reach `main` through a pull request:
 2. Run `bun run ci:all:box` on the committed branch. It runs three commands side by side, on up to 15 cloud boxes:
    `ci:box` (format, lint, types, unit tests, build, audit, and a secret scan of the branch's history on your machine;
    a part whose box does not start runs here instead), `test:all:box` and `test:ui:box` (both under "Tests"). Its last line names
-   the commit and says passed or FAILED; put that line in the PR. For a change no test in a browser can see, such as docs, `bun run ci:box` alone is enough. Run it again after each push. Don't wait for CircleCI or start the GitHub Actions
+   the commit and says passed or FAILED; put that line in the PR. It also posts the result on the commit on GitHub as
+   `box tests`, with this machine's `gh` login. `main` takes a merge only when that is a pass on the PR's last commit, so
+   every PR needs it, docs and releases too. Run it before the push, so the push skips the local unit tests; the commit is not
+   on GitHub yet then, so run it once more after the push: a commit that passed is not tested again, only posted.
+   Each new commit needs its own run. For a PR from a fork, read its code before you run it here. Don't wait for CircleCI or start the GitHub Actions
    workflow by hand; that workflow is for PRs from forks. A fresh reviewer agent, one that didn't write the
    change, reviews the PR against `AGENTS.md` and `DESIGN.md` and posts its findings on the PR. CodeRabbit no longer
    reviews: the nesszer org's subscription is cancelled. `.coderabbit.yaml` stays in the repo unused.
