@@ -29,7 +29,7 @@ It is not wrangler: never `wrangler deploy` or `--env`.
 
 - **Staging first.** Every change deploys to staging (`--mode test`) and is checked there. Production needs the
   owner's explicit go for that specific change; an earlier approval doesn't carry over.
-- **Changes land by pull request.** Push a branch, open a PR to `main`; CI and a fresh reviewer agent review it.
+- **Changes land by pull request.** Open a PR to `main`; it needs a `ci:all:box` pass and a fresh reviewer agent.
   Fix or answer every finding, then squash-merge (docs/DEVELOPMENT.md).
 - **Secrets stay out of the repo.** Each Worker already holds its secrets; `cf deploy` without `--secrets-file`
   keeps them. `~/.pixfray/secrets.test.json` holds only `DEV_TOOLS_TOKEN`, read by `scripts/devtools.ts` and

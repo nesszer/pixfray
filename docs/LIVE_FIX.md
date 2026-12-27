@@ -217,7 +217,8 @@ runs on that hotfix branch (or as its own release PR) before its production depl
    `https://staging.pixfray.xyz/overlay.html?channel=nesszerra&arena=1`. The overlay's code is in
    `src/served/` (the owner page's own code is `src/dev.ts`). An open overlay reloads itself between
    duels once a deploy changes that code, so OBS needs no manual refresh.
-4. **Promote.** Enter the pull request number (use **Open pull request** first) and press
+4. **Promote.** Check out the branch and run `bun run ci:all:box` first: `main` refuses the merge until it passed on the
+   branch's last commit, and nothing deploys then. Enter the pull request number (use **Open pull request** first) and press
    **Promote to production**. The Worker squash-merges the PR, but only if its base is `main` and
    its head is a `live-fix/` or `hotfix/` branch in this repository. The check compares numeric repository ids (`head.repo.id` and `base.repo.id` must both be present and equal), not names, so a renamed or transferred repository still passes while `GITHUB_REPO` holds its old name. A pull request whose head is in another repository, or whose head or base repository is missing, is refused with 400 `invalid_pull_request`, even when it is already merged. Then it starts the workflow with
    `target=production` on the merge commit. A traffic value below 100% does a gradual rollout:
@@ -227,7 +228,8 @@ runs on that hotfix branch (or as its own release PR) before its production depl
 
 **Hotfix:** **Deploy hotfix to production** takes a `hotfix/` branch straight to production. It
 skips the test site but still runs the unit tests, then opens a PR so `main` keeps the change.
-Merge that PR afterwards, or the next promote from `main` will undo the hotfix.
+The deploy doesn't wait for `bun run ci:all:box`; the merge does.
+Run it on the branch and merge that PR afterwards, or the next promote from `main` will undo the hotfix.
 
 Recent runs and the versions now serving are listed on the page. Every run name ends with a
 request id (`r` + 10 hex digits), so a click can be matched to its run.
