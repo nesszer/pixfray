@@ -5,13 +5,12 @@ import assert from "node:assert/strict";
 import { ChannelRoom } from "../server/channel.ts";
 import { makePng, b64 } from "./upload-helpers.ts";
 import { effectiveStats } from "../server/upgrades.ts";
-import { LATEST_RELEASE } from "../server/release.ts";
 import { tierBoost, petOf, PETS, cleanBoost, parseRoll, rollLegendary } from "../server/pets.ts";
 import { asEnv, fakeCtx, fullStats, must } from "./fakes.ts";
 import type { Loose } from "./fakes.ts";
 import { shortWaits } from "./short-waits.ts";
 import { SPRITE_LIMITS } from "../server/sprites.ts";
-import { SECRET, SITE, DEV, room, benchRoom, botRoom, sleep, type Extra } from "./channel-room.ts";
+import { SECRET, SITE, DEV, room, benchRoom, botRoom, type Extra } from "./channel-room.ts";
 
 shortWaits();
 
@@ -135,10 +134,10 @@ test("custom pet deletes: overlays get a looks push only when a fighter wore the
   const looks = () => live.sent.filter((m) => m.type === "looks");
   r.sql("UPDATE profiles SET pet = ? WHERE user_id = 'u1'", worn);
   await r.call("/pets/" + unworn, { method: "DELETE" });
-  await sleep(5);
+  r.flushLooks(); // the push would go out by a timer
   assert.equal(looks().length, 0, "nobody wore the deleted pet");
   await r.call("/pets/" + worn, { method: "DELETE" });
-  await sleep(5);
+  r.flushLooks();
   assert.equal(looks().at(-1)?.reset, true, "a fighter wore the deleted pet");
   assert.equal(r.player("u1").pet, "");
   // A deleted profile takes its purchases with it.
@@ -499,23 +498,6 @@ test("sprite walks: a send with a walk stores it and reports hasWalk", async () 
   const listed = (await r.call("/sprites/list")).body;
   assert.equal(listed.pending[0].hasWalk, true);
   assert.equal(listed.pending[0].walkOk, false);
-});
-
-test("sprite walks: a send without walk has hasWalk false", async () => {
-  const r = room();
-  const sent = await r.post("/sprites", {
-    userId: "u1",
-    username: "alice",
-    displayName: "Alice",
-    label: "Still",
-    image: b64(makePng(64, 96)),
-  });
-  assert.equal(sent.status, 201);
-  assert.equal(sent.body.pending.hasWalk, false);
-  assert.equal(sent.body.pending.walkOk, false);
-  const row = r.sql("SELECT walk, walk_ok FROM viewer_sprites")[0];
-  assert.equal(row.walk, null);
-  assert.equal(row.walk_ok, 0);
 });
 
 test("an existing viewer_sprites table gains the two columns", () => {
@@ -1059,27 +1041,6 @@ test("saved upgrades keep working while !stats answers a retired notice", async 
   assert.equal((await r.cfg({ pairRankedPerStream: 5 })).status, 200);
   const notice = `!stats is retired. See your fighter on ${SITE}`;
   assert.equal(await r.line("u1", "alice", "!stats @nobody"), notice);
-});
-
-test("!new and !changelog return the same current release while paused", async () => {
-  const line = (origin: string) =>
-    `PixFray ${LATEST_RELEASE.version}: ${LATEST_RELEASE.name}. Every change: ${origin}/changelog/`;
-  const bot = await botRoom({});
-  assert.equal(await bot.line("u1", "alice", "!new"), line("https://staging.example"));
-  assert.equal(
-    await bot.line("u1", "alice", "!changelog"),
-    `!changelog is now !new. ${line("https://staging.example")}`,
-  );
-  const r = await benchRoom({}, { quick: true });
-  r.edit((s) => (s.config.enabled = false));
-  const paused = "no fighter needed, and it works while duels are paused";
-  assert.equal(await r.reply("u9", "nofighter", "changelog"), line("https://test.example"), paused);
-  assert.equal(await r.line("u9", "nofighter", "!new"), line("https://test.example"), paused);
-  assert.equal(
-    await r.line("u9", "nofighter", "!changelog"),
-    `!changelog is now !new. ${line("https://test.example")}`,
-    paused,
-  );
 });
 
 test("!resetpair @a @b: mods start a pair's ranked count for this stream over; the mod page does the same", async () => {

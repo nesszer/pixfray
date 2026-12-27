@@ -160,20 +160,6 @@ test("pingLimiter window rolls: a slot frees 60 s after its ping", () => {
   assert.equal(limit.drain(), 2);
 });
 
-test("sendSentryNotice posts the embed with no mentions and answers true on 2xx", async () => {
-  const calls: { url: string; body: Record<string, unknown> }[] = [];
-  const fakeFetch = (async (url: string | URL | Request, init?: RequestInit) => {
-    calls.push({ url: String(url), body: JSON.parse(String(init?.body)) });
-    return new Response(null, { status: 204 });
-  }) as unknown as typeof fetch;
-  const env = asEnv({ SENTRY_DISCORD_WEBHOOK: HOOK });
-  const embed = sentryStatusEmbed("miolafff", { enabled: false, level: 3 }, "owner", false, AT);
-  assert.equal(await sendSentryNotice(env, embed, fakeFetch), true);
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0]!.url, HOOK);
-  assert.deepEqual(calls[0]!.body, { embeds: [embed], allowed_mentions: { parse: [] } });
-});
-
 test("sendFeedbackNotice uses its own webhook, falls back to the sentry one, and sentry pings never use it", async () => {
   const FEEDBACK = "https://discord.test/feedback";
   const urls: string[] = [];

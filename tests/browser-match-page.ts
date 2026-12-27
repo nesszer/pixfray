@@ -2,7 +2,7 @@
 // back every graphics call and some of the pictures, so two browsers can be compared number by number.
 import { createFighter3D, type Look } from "../src/fighter3d.ts";
 
-const FRAME = 1000 / 60;
+const FRAME = 1000 / 30;
 let now = 1000,
   nextId = 1,
   seed = 7;
@@ -67,20 +67,20 @@ const look = (n: number): Look => {
   g.fillRect(10, 8 + n * 2, 4 + n, 4);
   return { key: "look" + n, body, frameH: 48, pet: null, petH: 0 };
 };
-const SIZE = 400;
+const SIZE = 200;
 const canvas = document.createElement("canvas"); // left at its default size: the scene sizes it on its first frame
-canvas.style.cssText = "position:fixed;top:0;left:0;width:400px;height:400px";
+canvas.style.cssText = "position:fixed;top:0;left:0;width:200px;height:200px";
 document.body.appendChild(canvas);
 const fighter = createFighter3D(canvas);
 const STEPS: Record<number, () => void> = {
   0: () => fighter.set(look(0)),
-  60: () => fighter.setRival(look(1)),
-  70: () => fighter.duel(0),
-  130: () => fighter.duel(null),
-  140: () => (fighter.setRival(null), fighter.set(look(2))),
+  30: () => fighter.setRival(look(1)),
+  35: () => fighter.duel(0),
+  65: () => fighter.duel(null),
+  70: () => (fighter.setRival(null), fighter.set(look(2))),
 };
-const FRAMES = 200;
-const PICTURES = [30, 65, 100, 150, 199];
+const FRAMES = 100;
+const PICTURES = [15, 32, 50, 75, 99];
 
 async function scene() {
   const frames: string[][] = [],

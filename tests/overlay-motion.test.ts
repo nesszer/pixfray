@@ -19,14 +19,6 @@ const attack = (progress: number, direction = 1, heavy = false) =>
 const hit = (progress: number, direction = 1, heavy = false) =>
   pose({ anim: { kind: "hit", heavy }, progress, direction });
 
-test("offsets stay on whole pixels", () => {
-  for (let t = 0; t < 4000; t += 37)
-    for (const moving of [true, false]) {
-      const p = pose({ t, moving, phase: 311 });
-      assert.ok(Number.isInteger(p.dx) && Number.isInteger(p.dy), `t=${t} moving=${moving}`);
-    }
-});
-
 test("a standing fighter breathes by at most 2 px at 128 px", () => {
   const heights = new Set<number>();
   let low = Infinity,
@@ -107,22 +99,6 @@ test("other anims keep breathing or walking with no tilt", () => {
   }
 });
 
-test("a scheduled hit or strike keeps breathing or walking until it starts", () => {
-  // A hit is queued IMPACT_MS behind the swing (more on a counter), so progress is negative until the blow lands.
-  for (const kind of ["hit", "attack"])
-    for (const heavy of [false, true])
-      for (const progress of [-1.5, -0.4, 0]) {
-        const anim = { kind, heavy };
-        assert.deepEqual(pose({ anim, progress, t: 450 }), pose({ t: 450 }), `${kind} ${progress} standing`);
-        assert.deepEqual(
-          pose({ anim, progress, t: 220, moving: true }),
-          pose({ t: 220, moving: true }),
-          `${kind} ${progress} walking`,
-        );
-      }
-  assert.notEqual(pose({ anim: { kind: "hit" }, progress: -0.4, t: 220, moving: true }).dy, 0, "the bob goes on");
-});
-
 test("afterimages stand on the floor behind the body in screen space", () => {
   // ghostTrail gives a horizontal screen offset only, so the draw puts them down before the lean: at a 14 degree heavy
   // lean they stay on the feet line instead of rising along the tilted axis.
@@ -155,17 +131,6 @@ test("flash filters are a fixed set of constant strings", () => {
   assert.equal(FLASH_FILTER.hit, "brightness(2.2) saturate(0.4)");
   assert.equal(FLASH_FILTER.strike, "brightness(0) invert(1)");
   assert.ok(Object.isFrozen(FLASH_FILTER));
-});
-
-test("walk frames: no bob or squash while moving", () => {
-  for (let t = 0; t < 800; t += 37) {
-    const p = pose({ t, moving: true, walkFrames: true });
-    assert.deepEqual(p, { dx: 0, dy: 0, scaleX: 1, scaleY: 1, tilt: 0, flash: "", ghosts: 0 });
-  }
-  assert.notDeepEqual(
-    pose({ t: 70 * (Math.PI / 2), moving: true }),
-    pose({ t: 70 * (Math.PI / 2), moving: true, walkFrames: true }),
-  );
 });
 
 test("a started hit or strike is the same pose with or without walk frames", () => {

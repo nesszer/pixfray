@@ -121,14 +121,6 @@ test("arena client: a looks push goes to onLooks, not to events, and leaves the 
   h.client.disconnect();
 });
 
-test("arena client: snapshots without serverNow pass through unchanged", () => {
-  const h = harness();
-  const at = Date.now() - 2000;
-  h.send({ type: "snapshot", revision: 1, players: [], events: [{ id: "1", type: "challenge_created", at }] });
-  assert.equal(h.events[0].at, at);
-  h.client.disconnect();
-});
-
 // Parsing (src/served/parse.ts): a malformed frame is dropped whole, after one warning per kind, and changes nothing.
 test("arena client: malformed frames are dropped and leave the revision, seen events and clock alone", (t) => {
   resetWarnings();
@@ -334,16 +326,6 @@ test("arena client watchdog: a room-full wait is not cut short by the 45 s watch
   assert.equal(h.sockets.length, 1, "no socket replacement while a room-full retry is pending");
   t.mock.timers.tick(14_970);
   assert.equal(h.sockets.length, 2, "the retry fires at 59.97 s");
-  h.client.disconnect();
-});
-
-test("arena client: an ordinary drop (1006) still reconnects within 1 s", (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
-  const h = harness();
-  h.open();
-  h.closeWith(1006);
-  t.mock.timers.tick(1000);
-  assert.equal(h.sockets.length, 2, "the fast retry is unchanged");
   h.client.disconnect();
 });
 

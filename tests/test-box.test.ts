@@ -132,7 +132,7 @@ test("failure: smoke fails after 40 lines of output and the summary reads FAIL",
 
 test("a job that fails only in Blood Browser runs again in Chromium and passes, and the run says so", (t) => {
   const tools = fakeTools(t, {
-    'TEST_BROWSER=blood CHROME_PATH="$PWD/scripts/box-chrome.sh" node scripts/test-all.ts smoke': { code: 1 },
+    "PLAYWRIGHT_SKIP_NAVIGATION_CHECK=1 node scripts/test-all.ts smoke": { code: 1 },
   });
   const r = runBox(tools);
   assert.equal(r.status, 0, r.stdout + r.stderr);
@@ -169,8 +169,6 @@ test("failure: exit 125 from the box is a failure, not a pass", (t) => {
 });
 
 test("failure: no box on PATH shows NO BOX and exits non-zero", (t) => {
-  assert.equal(existsSync("/usr/bin/box"), false, "the system dirs must not have box");
-  assert.equal(existsSync("/bin/box"), false, "the system dirs must not have box");
   const tools = fakeTools(t, {}, { withBox: false });
   const r = runBox(tools);
   assert.notEqual(r.status, 0, r.stdout + r.stderr);

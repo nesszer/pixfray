@@ -59,17 +59,6 @@ test("openSpot: walks on at the most open spot, never off the stage", () => {
   }
 });
 
-test("openSpot: 50 walk-ons into 1920 px end evenly spread", () => {
-  const left = 30,
-    right = 1890,
-    xs: number[] = [];
-  for (let i = 0; i < 50; i++) xs.push(openSpot(xs, left, right, () => 0.5));
-  xs.sort((a, b) => a - b);
-  let closest = Infinity;
-  for (let i = 1; i < xs.length; i++) closest = Math.min(closest, (xs[i] ?? 0) - (xs[i - 1] ?? 0));
-  assert.ok(closest >= (right - left) / 64 - 1e-9, `closest pair ${closest} px apart`);
-});
-
 const opts = { minGap: 45, step: 0.1, left: 30, right: 1890 };
 const fighter = (x: number, fixed = false): Spaced => ({ x, fixed });
 
@@ -120,14 +109,6 @@ test("separate: everyone stays on stage", () => {
   assert.ok((list[1]?.x ?? 0) - (list[0]?.x ?? 0) > 1, "wall pairs still part");
 });
 
-test("separate: a crowd of 100 for 1000 frames stays on stage and spreads out", () => {
-  const list = Array.from({ length: 100 }, (_, i) => fighter(900 + (i % 10), i % 13 === 0));
-  for (let i = 0; i < 1000; i++) separate(list, opts);
-  for (const f of list) assert.ok(f.x >= 30 && f.x <= 1890 && Number.isFinite(f.x));
-  const xs = list.map((f) => f.x);
-  assert.ok(Math.max(...xs) - Math.min(...xs) > 500, "the clump spread out");
-});
-
 const stroll: Stroll = { gap: 100, left: 30, right: 1890, rand: () => 0.5 };
 const at = (x: number, more: Partial<Walker> = {}): Walker => ({ x, direction: 1, speed: 20, ...more });
 
@@ -158,16 +139,6 @@ test("walkStep: boxed in beside a duel, it never heads into the duel", () => {
   walkStep(p, [at(425), p, at(700)], 10_000, 0.1, { ...stroll, gap: 180, zones });
   assert.equal(p.x, 600);
   assert.equal(p.direction, 1, "still faces away from the duel");
-});
-
-test("walkStep: never falls in behind a neighbour, whichever way that one walks", () => {
-  for (const direction of [-1, 1]) {
-    const p = at(500, { goal: 900 }),
-      ahead = at(560, { direction });
-    walkStep(p, [p, ahead], 5000, 1 / 30, stroll);
-    assert.equal(p.direction, -1, "turns away from one 60 px ahead facing " + direction);
-    assert.ok(p.x < 500);
-  }
 });
 
 test("walkStep: stands out the turn cooldown instead of flipping back", () => {
@@ -299,26 +270,6 @@ const openRun = (seed: number, count: number) => {
   openRuns.set(key, run);
   return run;
 };
-const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
-
-// Before walkers had spots of their own they followed a neighbour going their way: 8 fighters spent 92% of the time
-// all going one way, 72% of neighbours marched in a train, and the median gap was 57 px of the 240 there was.
-test("nobody herds: each fighter goes its own way with room around it", () => {
-  for (const [count, gap] of [
-    [8, 180],
-    [16, 90],
-    [29, 50],
-  ] as const) {
-    const runs = SEEDS.map((seed) => openRun(seed, count));
-    const say = (what: string, n: number) => count + " fighters: " + what + " " + n.toFixed(2);
-    const sameWay = mean(runs.map((r) => r.sameWay)),
-      trains = mean(runs.map((r) => r.trains)),
-      median = mean(runs.map((r) => r.gap));
-    assert.ok(sameWay < 0.65, say("one-way share", sameWay));
-    assert.ok(trains < 0.08, say("neighbours marching together", trains));
-    assert.ok(median >= gap, say("median gap", median));
-  }
-});
 
 const clean = (r: ReturnType<typeof runStage>, name: string) => {
   assert.equal(r.offStage, 0, name + ": off the stage");

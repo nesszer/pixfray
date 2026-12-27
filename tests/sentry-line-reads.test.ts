@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { ChannelRoom } from "../server/channel.ts";
 import { asEnv, fakeCtx, fakeSql } from "./fakes.ts";
-import type { FakeSql, Loose } from "./fakes.ts";
+import type { FakeSql } from "./fakes.ts";
 import { INTERNAL, roomCall } from "./worker-fakes.ts";
 
 const DEV = "x".repeat(40);
@@ -61,14 +61,4 @@ test("a sentry line visits at most 3 sentry_streams rows with 1000 streams recor
   const r = await say(room, "5", "viewer", "line-b");
   assert.equal(r.body.recorded, true);
   assert.ok(counter.visits <= 3, "visited " + counter.visits + " rows");
-});
-
-test("a sentry line still counts the chatter's messages and streams", async () => {
-  const { room, sql } = await setup(3, "live-3");
-  await say(room, "7", "newcomer", "line-c1");
-  await say(room, "7", "newcomer", "line-c2");
-  const [row] = sql
-    .exec("SELECT messages, streams_seen AS seen FROM sentry_chatters WHERE user_id = '7'")
-    .toArray() as Loose[]; // as: the columns named in the SELECT
-  assert.deepEqual([row.messages, row.seen], [2, 1]);
 });

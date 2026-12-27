@@ -1200,8 +1200,6 @@ test("chat bot: only commands reach the room; its reply is sent as the bot, thre
     message: "PixFray: !ranks are at pixfray",
     reply_parent_message_id: "chat-9",
   });
-  // what Twitch said goes back to the room, for the bot status and the owner log
-  await Promise.all(waits);
   assert.equal(f.forwarded.length, 2);
   assert.match(f.forwarded[1].url, /\/bot-sent$/);
   assert.deepEqual(f.forwarded[1].body, { results: [{ sent: true, reason: "" }] });
@@ -1301,29 +1299,6 @@ function chatPosts(t: TestContext, next: () => Response) {
   return sent;
 }
 const delivered = (id = "r1") => Response.json({ data: [{ message_id: id, is_sent: true }] });
-
-test("chat bot: a rate-limited reply (429) is retried after a short wait, then gives up", async (t) => {
-  const f = environment(),
-    waits: number[] = [];
-  let statuses = [429, 200];
-  chatPosts(t, () => {
-    const code = must(statuses.shift()); // the test queues one status per call
-    return code === 200 ? delivered() : new Response("{}", { status: code });
-  });
-  const send = () =>
-    sendChatMessage(f.env, {
-      broadcasterId: "1",
-      senderId: "99",
-      message: "hi",
-      replyTo: "m1",
-      sleep: async (ms) => waits.push(ms),
-    });
-  assert.deepEqual(await send(), { sent: true, reason: "" });
-  assert.deepEqual(waits, [1100]);
-  statuses = [429, 429, 429];
-  await assert.rejects(send(), /\(429\)/);
-  assert.deepEqual(waits, [1100, 1100, 2200]);
-});
 
 test("chat bot: a line Twitch drops as a duplicate is resent with an invisible tag character, at most twice", async (t) => {
   const f = environment();

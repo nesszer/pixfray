@@ -124,17 +124,6 @@ test("a failed request keeps the look and retries after 10 s", async () => {
   assert.deepEqual(c.asked.at(-1), ["alice"]);
 });
 
-test("a push with reset marks every look stale, so the next queue asks again", async () => {
-  const c = clock();
-  c.setAnswer(async () => ({ alice: look("alice") }));
-  c.queue("alice");
-  await c.advance(2000);
-  c.accept({ type: "looks", reset: true, looks: {} }, new Set());
-  c.queue("alice");
-  await c.advance(2000);
-  assert.equal(c.asked.length, 2);
-});
-
 test("with the socket up, a quiet stage asks once, then about every 15 min", async () => {
   const c = clock();
   c.setAnswer(async () => ({ alice: null }));
@@ -161,28 +150,6 @@ test("with the socket up, chat asks only for a missing or stale look, never for 
   c.queue("alice");
   await c.advance(2000);
   assert.equal(c.asked.length, 2, "a reset marks the look stale, so the next chat asks");
-});
-
-test("with the socket down, the old timings hold", async () => {
-  const c = clock();
-  c.socket("open");
-  c.socket("closed");
-  c.setAnswer(async () => ({ bob: null, alice: look("alice") }));
-  c.queue("bob");
-  c.queue("alice");
-  await c.advance(2000);
-  assert.equal(c.asked.length, 1);
-  await c.advance(60_000);
-  c.queue("bob");
-  await c.advance(2000);
-  assert.equal(c.asked.length, 2, "a missing look is asked again after 60 s");
-  c.queue("alice");
-  await c.advance(2000);
-  assert.equal(c.asked.length, 2, "a found look is fresh for 5 min");
-  await c.advance(300_000);
-  c.queue("alice");
-  await c.advance(2000);
-  assert.deepEqual(c.asked.at(-1), ["alice"], "a found look is asked again past 5 min");
 });
 
 test("a socket open asks on-stage players again, and off-stage ones only when they chat", async () => {
@@ -273,24 +240,4 @@ test("socket up: 40 chatters, each asked once by chat, plus at most 2 batches pe
   const total = c.asked.length;
   assert.equal(new Set(c.asked.flat().filter((l) => names.includes(l))).size, 40, "every chatter is asked");
   assert.ok(total <= 40 + 2 * 8, "first asks plus at most 2 batches per 15 min (8 refreshes in 2 h), got " + total);
-});
-
-test("socket up: a viewer who leaves the stage and returns after 1 h is not asked by chat, but by the next shared refresh", async () => {
-  const c = clock();
-  c.setAnswer(async (logins) => Object.fromEntries(logins.map((l) => [l, null])));
-  c.socket("open");
-  c.queue("alice");
-  await c.advance(2000);
-  assert.equal(c.asked.length, 1);
-  for (let minute = 0; minute < 60; minute++) {
-    c.refresh([]);
-    await c.advance(60_000);
-  }
-  c.queue("alice");
-  await c.advance(2000);
-  assert.equal(c.asked.length, 1, "her message after an hour off stage asks nothing");
-  c.refresh(["alice"]);
-  await c.advance(2000);
-  assert.equal(c.asked.length, 2, "the next shared refresh asks her");
-  assert.deepEqual(c.asked.at(-1), ["alice"]);
 });

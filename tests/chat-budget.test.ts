@@ -61,7 +61,7 @@ test("a line that is no command writes no row, read by the bot or by the channel
   const ctx = fakeCtx(),
     r = roomOn(ctx);
   await connect(r);
-  for (let i = 0; i < 50; i++) {
+  for (let i = 0; i < CHATTER_PER_MINUTE + 1; i++) {
     assert.equal((await say(r, "!nonsense " + i, { user: "u" + i })).reason, "not_command");
     await say(r, "!nonsense " + i, { user: "u" + i, bot: false });
   }

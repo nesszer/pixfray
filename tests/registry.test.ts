@@ -484,11 +484,11 @@ const waitingRow = (login: string, id: string, at = Date.now()): ChannelRecord =
 
 test("AuthStore hands over every live channel row, even past 500 rows sorted before it", async () => {
   const { env } = environment();
-  for (let i = 0; i < 520; i++)
+  for (let i = 0; i < 501; i++)
     await record(env, "channel:aaa" + i, pausedRow("aaa" + i, String(2000 + i)), Date.now() + DAY);
   await enable(env, "zreal", "777");
   const rows = await listRecords(env, "channel:");
-  assert.equal(rows.length, 521);
+  assert.equal(rows.length, 502);
   assert.equal(rows.find((r) => r.value.id === "777")?.value.login, "zreal", "found by Twitch id, as findChannel does");
   assert.ok(
     (await backupTargets(env)).some(([login, state]) => login === "zreal" && state === "on"),

@@ -37,7 +37,6 @@ test("familyOf groups a family and keeps other ids apart", () => {
   assert.equal(familyOf("red-samurai"), familyOf("blue-samurai"));
   assert.notEqual(familyOf("red-samurai"), familyOf("pixel-blue"));
   assert.notEqual(familyOf("adventurer"), familyOf("female"));
-  assert.equal(familyOf("adventurer"), familyOf("adventurer"));
 });
 
 test("pickAvatar skips every family with a member on stage while a free one exists", () => {

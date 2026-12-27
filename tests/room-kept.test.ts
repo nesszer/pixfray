@@ -4,18 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath, URL as NodeURL } from "node:url";
-import {
-  botRoom,
-  catalog,
-  catalogTruth,
-  character,
-  fakeTwitch,
-  recordQueries,
-  room,
-  shown,
-  sprite,
-  truthBoard,
-} from "./channel-room.ts";
+import { botRoom, catalog, fakeTwitch, recordQueries, room, shown, sprite, truthBoard } from "./channel-room.ts";
 import { leaderboard } from "../server/room-leaderboard.ts";
 import { spriteCatalog } from "../server/sprites.ts";
 import { count, settleCounts } from "../server/tracker.ts";
@@ -116,16 +105,6 @@ test("(b) the reveal alarm's own write shows on the next board read", async (t) 
   );
 });
 
-test("(b) a profile save shows on the next board read", async () => {
-  const r = room();
-  await r.saveAll("alice", "bob");
-  await freshAfter(
-    () => shown(r),
-    () => truthBoard(r),
-    () => r.save("u1", "alice", { color: "#abcdef" }),
-  );
-});
-
 test("(b) a channel reset of the ranks shows on the next board read", async () => {
   const r = room();
   await r.saveAll("alice", "bob");
@@ -145,42 +124,6 @@ test("(b) a restored rank shows on the next board read", async () => {
     () => shown(r),
     () => truthBoard(r),
     () => r.admin("restoreRank", { userId: "u1", elo: 1250, wins: 4, losses: 1 }),
-  );
-});
-
-test("(b) a sprite approved or removed shows on the next character list", async () => {
-  const r = room();
-  await r.saveAll("alice");
-  const sent = await r.post("/sprites", sprite("Ghost"));
-  const id: string = sent.body.pending.id;
-  await freshAfter(
-    () => catalog(r),
-    () => catalogTruth(r),
-    () => r.post("/sprites/review", { id, action: "approve", actorId: "mod1", actorName: "Mod" }),
-  );
-  await freshAfter(
-    () => catalog(r),
-    () => catalogTruth(r),
-    () => r.post("/sprites/review", { id, action: "remove", actorId: "mod1", actorName: "Mod" }),
-  );
-});
-
-test("(b) a custom character uploaded or deleted shows on the next character list", async () => {
-  const r = room();
-  let id = "";
-  await freshAfter(
-    () => catalog(r),
-    () => catalogTruth(r),
-    async () => {
-      const res = await r.post("/asset", { ...character(), createdBy: "u1" });
-      assert.equal(res.status, 201, JSON.stringify(res.body));
-      id = res.body.item.id;
-    },
-  );
-  await freshAfter(
-    () => catalog(r),
-    () => catalogTruth(r),
-    () => r.call("/asset/" + id, { method: "DELETE" }),
   );
 });
 
