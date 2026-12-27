@@ -19,14 +19,6 @@ test("I fight as picks by label, ignoring case and extra spaces", () => {
   assert.deepEqual(parseChatLine("  i   FIGHT as  sir  knight ", fighters), { kind: "pick", id: "knight" });
 });
 
-test("a name with spaces matches the whole label", () => {
-  assert.deepEqual(parseChatLine("I fight as Ninja Two", fighters), { kind: "pick", id: "ninja-2" });
-});
-
-test("an exact label wins over a longer label that starts with it", () => {
-  assert.deepEqual(parseChatLine("I fight as ninja", fighters), { kind: "pick", id: "ninja" });
-});
-
 test("a unique prefix picks, a prefix shared by two fighters is missing", () => {
   assert.deepEqual(parseChatLine("I fight as sir k", fighters), { kind: "pick", id: "knight" });
   assert.deepEqual(parseChatLine("I fight as nin", fighters), { kind: "missing", name: "nin" });

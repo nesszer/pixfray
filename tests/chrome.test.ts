@@ -84,18 +84,25 @@ test("cleanup removes old folders nothing listens on, and keeps the rest", async
   );
 });
 
-test("a second browser test waits for the first, and gives up after its limit", async () => {
+test("a second browser test waits for the first, and gives up after its limit", async (t) => {
+  const logged = t.mock.method(console, "log", () => {}); // takeTurn says when it starts to wait
   const probe = await listen();
   const { port } = probe.address() as net.AddressInfo; // a listening TCP server's address is an AddressInfo
   await close(probe);
   const leave = await takeTurn(port, 1000, 10);
   await assert.rejects(takeTurn(port, 50, 10), /still taken/);
+  const told = logged.mock.callCount();
   let entered = false;
+  const settled = () => entered || logged.mock.callCount() > told;
   const next = takeTurn(port, 5000, 10).then((done) => {
     entered = true;
     return done;
   });
-  await new Promise((resolve) => setTimeout(resolve, 60));
+  const end = Date.now() + 2000;
+  while (!settled()) {
+    assert.ok(Date.now() < end, "the second test asked for the port within 2 s");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
   assert.equal(entered, false, "it waits while the first holds the port");
   await leave();
   const done = await next;

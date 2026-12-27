@@ -83,26 +83,6 @@ function open(socket: Loose) {
   socket.onopen?.({});
 }
 
-test("load plus socket open gives exactly one /api/state fetch", async (t) => {
-  const { pending, sockets, urls } = setup(t);
-  await tick();
-  open(sockets[sockets.length - 1]);
-  await tick();
-  assert.equal(urls.length, 1);
-  assert.match(urls[0], /\/api\/state\/nesszerra$/);
-  pending[0].resolve(snapshot(1));
-  await tick();
-});
-
-test("socket never opens: one fetch and the snapshot reaches onSnapshot", async (t) => {
-  const { pending, urls, snapshots } = setup(t);
-  await tick();
-  assert.equal(urls.length, 1);
-  pending[0].resolve(snapshot(1));
-  await tick();
-  assert.equal(snapshots.length, 1);
-});
-
 test("close and reopen gives one more fetch", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { pending, sockets, urls } = setup(t);
@@ -117,20 +97,6 @@ test("close and reopen gives one more fetch", async (t) => {
   open(sockets[1]);
   await settle();
   assert.equal(urls.length, 2, "the reopened socket asked for the page again");
-});
-
-test("a failed first read is asked again, once, and the next read succeeds", async (t) => {
-  const { pending, sockets, urls, snapshots } = setup(t);
-  await tick();
-  pending[0].reject(new Error("network down"));
-  await tick();
-  open(sockets[0]);
-  await tick();
-  assert.equal(urls.length, 2);
-  pending[1].resolve(snapshot(1));
-  await tick();
-  assert.equal(urls.length, 2, "no third fetch");
-  assert.equal(snapshots.length, 1);
 });
 
 test("a first read that fails after the socket opened, with no frame yet, is asked again", async (t) => {

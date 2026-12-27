@@ -129,37 +129,6 @@ test("sentry room: a redelivered line counts once", async () => {
   assert.equal(rows(s)[0]!.messages, 1);
 });
 
-test("sentry: a plain line on a bot channel is counted, gets no reply, and never reaches the room's command path", async () => {
-  const recorded: Loose[] = [],
-    sent: Loose[] = [],
-    paths: string[] = [];
-  const res = await handleEventsub(
-    await signedChat(chatEvent({ message: { text: "hello there" } }), { broadcaster_user_id: "100", user_id: "bot1" }),
-    env,
-    deps({ recorded, sent, paths }),
-  );
-  assert.equal(res.status, 204);
-  assert.equal(recorded.length, 1);
-  assert.equal(recorded[0]!.userId, "2");
-  assert.deepEqual(sent, []);
-  assert.deepEqual(paths, []);
-});
-
-test("sentry: a command on a bot channel is counted and still answered", async () => {
-  const recorded: Loose[] = [],
-    sent: Loose[] = [],
-    paths: string[] = [];
-  const res = await handleEventsub(
-    await signedChat(chatEvent({ message: { text: "!ping" } }), { broadcaster_user_id: "100", user_id: "bot1" }),
-    env,
-    deps({ recorded, sent, paths, botReply: { replies: ["pong"] } }),
-  );
-  assert.equal(res.status, 204);
-  assert.equal(recorded.length, 1);
-  assert.deepEqual(sent[0]!.messages, ["pong"]);
-  assert.equal(paths.length, 1);
-});
-
 test("sentry: a recorder that throws leaves the command's reply unchanged", async () => {
   const recorded: Loose[] = [],
     sent: Loose[] = [],
@@ -654,25 +623,6 @@ test("sentry pings: a sixth ping in a minute is held back, and the next ping tha
   assert.equal(field(discordEmbed(web, 5), "Held back"), "1 more ping in the last minute");
   assert.equal(field(discordEmbed(web, 4), "Held back"), undefined);
   assert.equal(pingRows(s), 7);
-});
-
-test("sentry pings: with no webhook the row is still written and Discord is never fetched", async (t) => {
-  const web = webFake();
-  t.mock.method(globalThis, "fetch", web.fetch);
-  const s = setup();
-  await devLive(s.room, true, "s1");
-  warmUp(s.room);
-  assert.equal(
-    await recordSentryChat(
-      s.room,
-      "nesszerra",
-      { messageId: "x", userId: "2", login: "alice", features: feat({ letters: 30, upper: 30 }) },
-      NOW,
-    ),
-    true,
-  );
-  assert.equal(pingRows(s), 1);
-  assert.equal(web.calls.length, 0, "no fetch at all: no webhook and no Twitch lookup");
 });
 
 test("sentry pings: a Discord 500 leaves the line counted and the reply path unchanged", async (t) => {

@@ -130,7 +130,7 @@ test("shared chat is routed by the broadcaster id the channel is signed up with"
   reset();
   builtinIds(t, { nesszerra: BUILT_IN_ID });
   await sayChat(chatEvent({ source_broadcaster_user_id: "9", source_broadcaster_user_login: "othercast" }));
-  assert.equal(paths.length, 1);
+  assert.deepEqual(paths, ["nesszerra /eventsub"]);
 });
 
 test("a renamed streamer keeps routing; the account that took the old login is dropped", async () => {

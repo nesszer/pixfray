@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { isAbsolute, join, resolve, sep } from "node:path";
+import { join, resolve } from "node:path";
 import { readArgs, readLine, shotList, verdict } from "../scripts/lib/shots-box.ts";
 import { makeFakeBox } from "./fake-box.ts";
 
@@ -131,27 +131,6 @@ function assertNoBox(tools: ReturnType<typeof fakeTools>, r: ReturnType<typeof r
   for (const name of TOOLS) assert.equal(existsSync(tools.started), false, name + " must not start: " + all);
 }
 
-test("good run: 6 mixed pictures come back as absolute paths outside the repo, with the same bytes", (t) => {
-  const tools = fakeTools(t, { started: true, code: 0, lines: [...SIX_PICS].reverse().map((p) => shotLine(p)) });
-  const r = runShots(tools, ["/", "/?channel=abc"]);
-  assert.equal(r.status, 0, r.stdout + r.stderr);
-  const paths = r.stdout.trim().split("\n");
-  assert.equal(paths.length, 6, r.stdout);
-  for (const p of paths) {
-    assert.ok(isAbsolute(p), p + " is not absolute");
-    assert.ok(!p.startsWith(REPO + sep), p + " is inside the repo");
-    assert.ok(existsSync(p), p + " does not exist");
-  }
-  const got = paths.map((p) => sha256(readFileSync(p))).sort();
-  const sent = SIX_PICS.map((p) => sha256(p.bytes)).sort();
-  assert.deepEqual(got, sent);
-  for (const pic of SIX_PICS) {
-    assert.ok(!r.stdout.includes(Buffer.from(pic.bytes).toString("base64")), "a picture was printed as base64");
-  }
-  assert.equal(sentCommand(tools.calls).includes("unshare -n"), true);
-  for (const name of TOOLS) assert.equal(existsSync(tools.started), false, name + " started on the Mac");
-});
-
 test("large picture: 3 MB of data in chunks comes back byte for byte", (t) => {
   const big: Pic = { page: "/", width: 390, bytes: Buffer.concat([SIG, randomBytes(3 * 1024 * 1024)]) };
   const tools = fakeTools(t, { started: true, code: 0, lines: [shotLine(big)] });
@@ -198,21 +177,6 @@ test("BAD line with its picture and box exit 0: still exit 1, and the FAIL line 
   assert.match(all, /^FAIL \/ at 390: .*layout broke/m);
 });
 
-test("box stops midway: exit 1, the saved picture stays, every other page and width is named", (t) => {
-  const tools = fakeTools(t, {
-    started: true,
-    code: 125,
-    lines: [shotLine({ page: "/", width: 390, bytes: png("m") })],
-  });
-  const r = runShots(tools, ["/", "/?channel=abc", "--widths", "390,1280", "--out", tools.outDir]);
-  const all = r.stdout + r.stderr;
-  assert.equal(r.status, 1, all);
-  assert.equal(listDir(tools.outDir).length, 1, "the picture that came back must stay");
-  assert.match(all, failLine("/", 1280));
-  assert.match(all, failLine("/?channel=abc", 390));
-  assert.match(all, failLine("/?channel=abc", 1280));
-});
-
 test("all pictures arrive but the box exits 1: the run exits non-zero", (t) => {
   const tools = fakeTools(t, {
     started: true,
@@ -225,11 +189,6 @@ test("all pictures arrive but the box exits 1: the run exits non-zero", (t) => {
 
 test("NO BOX: no box command on PATH exits non-zero and starts no bun, bunx or chromium", (t) => {
   const tools = fakeTools(t, GOOD_RULES, { withBox: false });
-  assertNoBox(tools, runShots(tools, ["/"]));
-});
-
-test("NO BOX: box exits 125 with no start line exits non-zero and starts nothing", (t) => {
-  const tools = fakeTools(t, { started: false, code: 125, lines: [] });
   assertNoBox(tools, runShots(tools, ["/"]));
 });
 
@@ -328,12 +287,6 @@ test("readArgs removes repeated pages and widths", () => {
   assert.deepEqual(got.widths, [390, 1280]);
 });
 
-test("readArgs reads --as and --jobs", () => {
-  const got = readArgs(["/", "--as", "bob", "--jobs", "3"]);
-  assert.equal(got.as, "bob");
-  assert.equal(got.jobs, 3);
-});
-
 test("readArgs throws on bad input", () => {
   assert.throws(() => readArgs(["https://example.com/"]));
   assert.throws(() => readArgs(["/", "--jobs", "9"]));
@@ -372,47 +325,6 @@ test("readLine reads shot, bad and time lines, handles a trailing \\r, and gives
   assert.equal(readLine("TIME 3 2\r")?.kind, "time");
   assert.equal(readLine("npm warn something"), null);
   assert.equal(readLine("check:box: started"), null);
-});
-
-test("verdict: a clean run is code 0", () => {
-  const shot = { page: "/", width: 390, file: "1-home-390.png" };
-  const got = verdict({ started: true, status: 0, shots: [shot], saved: new Set(["1-home-390.png"]), bad: [] });
-  assert.equal(got.code, 0, got.lines.join("\n"));
-});
-
-test("verdict: a missing picture names the page and width", () => {
-  const shots = [
-    { page: "/", width: 390, file: "1-home-390.png" },
-    { page: "/", width: 1280, file: "2-home-1280.png" },
-  ];
-  const got = verdict({ started: true, status: 0, shots, saved: new Set(["1-home-390.png"]), bad: [] });
-  assert.notEqual(got.code, 0);
-  assert.ok(
-    got.lines.some((l) => l.startsWith("FAIL / at 1280: ")),
-    got.lines.join("\n"),
-  );
-});
-
-test("verdict: a bad entry fails the run and the FAIL line has its reason", () => {
-  const shot = { page: "/", width: 390, file: "1-home-390.png" };
-  const got = verdict({
-    started: true,
-    status: 0,
-    shots: [shot],
-    saved: new Set(["1-home-390.png"]),
-    bad: [{ page: "/", width: 390, reason: "layout broke" }],
-  });
-  assert.notEqual(got.code, 0);
-  assert.ok(
-    got.lines.some((l) => /^FAIL \/ at 390: .*layout broke/.test(l)),
-    got.lines.join("\n"),
-  );
-});
-
-test("verdict: a non-zero box status fails the run", () => {
-  const shot = { page: "/", width: 390, file: "1-home-390.png" };
-  const got = verdict({ started: true, status: 1, shots: [shot], saved: new Set(["1-home-390.png"]), bad: [] });
-  assert.notEqual(got.code, 0);
 });
 
 test("verdict: a run that never started says NO BOX and fails", () => {

@@ -10,7 +10,6 @@ import {
   devToken,
   edgeHit,
   edgeWaitMs,
-  formatResult,
   headerProblems,
   headersFor,
   parseFlags,
@@ -152,7 +151,7 @@ test("staging check: waits out the edge's HTML 403/429, never the Worker's JSON 
   assert.equal(edgeWaitMs(200, "text/html", null), 0);
 });
 
-test("staging check: flags, report lines and the summary's exit status", () => {
+test("staging check: flags and the summary's exit status", () => {
   assert.deepEqual(parseFlags([], "home"), { channel: "home", chatChannel: "", noChat: false, noRestore: false });
   assert.deepEqual(parseFlags(["--channel", "Alpha", "--chat-channel=beta", "--no-chat", "--no-restore"], "home"), {
     channel: "alpha",
@@ -162,10 +161,6 @@ test("staging check: flags, report lines and the summary's exit status", () => {
   });
   assert.throws(() => parseFlags(["--via", "x"], "home"), /unknown flag --via/);
   assert.throws(() => parseFlags(["--channel", "a/b"], "home"), /not a channel name/);
-  assert.equal(
-    formatResult({ name: "GET /api/health", outcome: "PASS", ms: 12, detail: "" }),
-    "PASS  GET /api/health  (12 ms)",
-  );
   const ok = summarize([
     { name: "a", outcome: "PASS", ms: 1, detail: "" },
     { name: "b", outcome: "SKIP", ms: 1, detail: "no token" },

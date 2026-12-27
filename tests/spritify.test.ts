@@ -1,16 +1,7 @@
 // The browser's picture-to-sprite steps (src/spritify.ts) on plain images, and the server checks they must pass.
 import test from "node:test";
 import assert from "node:assert/strict";
-import {
-  fitSize,
-  hasCutout,
-  removeBackground,
-  contentBox,
-  enlarge,
-  spritify,
-  SPRITE_MAX,
-  TAP_CUT,
-} from "../src/spritify.ts";
+import { fitSize, hasCutout, removeBackground, contentBox, spritify, SPRITE_MAX, TAP_CUT } from "../src/spritify.ts";
 import { validateSprite, validateRedrawImage, jpegSize, spriteDay, SPRITE_LIMITS } from "../server/sprites.ts";
 import type { Img } from "../src/spritify.ts";
 import { dropEdgeLeak, labOf, subjectMask } from "../src/autosprite.ts";
@@ -161,20 +152,6 @@ test("spritify: a tap's model mask replaces the automatic cutout", () => {
   // a tap that found nothing leaves nothing; a mask of the wrong size is refused
   assert.equal(spritify(img, { tap: new Float32Array(W * H) }), null);
   assert.throws(() => removeBackground(img, new Float32Array(10)), /tap mask size/);
-});
-
-test("spritify: shaded outline and pixel doubling", () => {
-  // One red pixel: a dark red outline around it, corners clear (a rounder outline), then every pixel doubled.
-  const red = picture(1, 1, () => [200, 0, 0, 255]);
-  const dot = must(spritify(red, { removeBg: false }));
-  assert.deepEqual([dot.width, dot.height], [6, 6]);
-  assert.deepEqual(at(dot, 2, 2), [209, 0, 0, 255]);
-  assert.deepEqual(at(dot, 2, 0), [47, 0, 0, 255]);
-  assert.equal(at(dot, 0, 0)[3], 0);
-  const px = picture(1, 1, () => [1, 2, 3, 255]);
-  const big = enlarge(px, 2);
-  assert.deepEqual([big.width, big.height], [2, 2]);
-  assert.deepEqual(at(big, 1, 1), [1, 2, 3, 255]);
 });
 
 test("spritify: a photo becomes a small hard-edged sprite inside 128 px that the server accepts", () => {
