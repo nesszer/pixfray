@@ -528,6 +528,7 @@ function helixMock(
   return { calls, deleted, created };
 }
 const callback = ORIGIN + "/api/eventsub";
+const privateCallback = async (f: Fixture): Promise<string> => ORIGIN + (await eventsubPath(f.env));
 const sub = (id: string, extra: object = {}) => ({
   id,
   status: "enabled",
@@ -560,7 +561,7 @@ test("connectChat creates exactly one webhook with the broadcaster condition and
   const { type, version, transport } = created.body;
   assert.deepEqual(
     [type, version, transport.method, transport.callback],
-    ["channel.chat.message", "1", "webhook", callback],
+    ["channel.chat.message", "1", "webhook", await privateCallback(f)],
   );
   assert.equal(transport.secret, await eventsubSecret(f.env));
   assert.equal(created.auth, "Bearer app-token-1");
@@ -586,6 +587,81 @@ test("connectChat keeps an existing matching webhook instead of creating another
     .map((c) => c.method + " " + (c.url.searchParams.get("id") || ""));
   assert.deepEqual(writes, ["DELETE dupe-pending"]);
   assert.equal(f.forwarded.at(-1).body.subscriptionId, "keep-me");
+});
+
+test("connectChat keeps an enabled subscription still on the old address: no delete, no create", async (t) => {
+  const f = environment();
+  const helix = helixMock(t, { subscriptions: [sub("old-live")] });
+  assert.equal((await connect(f)).status, 200);
+  assert.deepEqual(
+    helix.calls.filter((c) => c.method !== "GET" && c.url.host === "api.twitch.tv"),
+    [],
+  );
+  assert.equal(f.forwarded.at(-1).body.subscriptionId, "old-live");
+});
+
+test("connectChat: after a disconnect, the next connect creates its subscription on the private address", async (t) => {
+  const f = environment();
+  f.rooms(async (c, url, o, next) =>
+    new URL(url).pathname === "/chat" && !o.body
+      ? Response.json({ connected: true, subscriptionId: "old-live" })
+      : next(c, url, o),
+  );
+  const live = [sub("old-live")];
+  const helix = helixMock(t, { subscriptions: live });
+  assert.equal(await f.st("/api/admin/nesszerra", "POST", { action: "disconnectChat" }, await signedIn(f, true)), 200);
+  assert.deepEqual(helix.deleted(), ["old-live"]);
+  live.length = 0; // Twitch no longer lists the deleted subscription
+  assert.equal((await connect(f)).status, 200);
+  const created = helix.created();
+  assert.equal(created.length, 1);
+  assert.equal(created[0].body.transport.callback, await privateCallback(f));
+});
+
+test("connectChat: an old-address and a private-address subscription for this channel leave exactly one live", async (t) => {
+  const f = environment();
+  const helix = helixMock(t, {
+    subscriptions: [
+      sub("old-live"),
+      sub("private-live", { transport: { method: "webhook", callback: await privateCallback(f) } }),
+    ],
+  });
+  assert.equal((await connect(f)).status, 200);
+  assert.deepEqual(helix.deleted(), ["old-live"]);
+  assert.equal(helix.created().length, 0);
+  assert.equal(f.forwarded.at(-1).body.subscriptionId, "private-live");
+});
+
+test("connectChat: a cut-off Twitch list with no working subscription in it changes nothing", async (t) => {
+  // page 1 holds only a failed subscription, or no list at all; the page that would show the working one never comes
+  for (const first of [{ data: [sub("dead", { status: "webhook_callback_verification_failed" })] }, {}]) {
+    const f = environment();
+    const calls: string[] = [];
+    twitchApi(t, (url, init) => {
+      calls.push(init.method || "GET");
+      return Response.json(url.searchParams.has("after") ? {} : { ...first, pagination: { cursor: "p2" } });
+    });
+    const res = await connect(f);
+    assert.equal(res.status, 502);
+    assert.match(res.body.error, /cut off/);
+    assert.deepEqual([...new Set(calls)], ["GET"]);
+    assert.equal(
+      f.forwarded.some((c) => c.body?.subscriptionId),
+      false,
+    );
+  }
+});
+
+test("connectChat: a page Twitch sends twice doesn't delete the subscription it keeps", async (t) => {
+  const f = environment();
+  const writes: string[] = [];
+  twitchApi(t, (url, init) => {
+    if (init.method && init.method !== "GET") writes.push(init.method + " " + url.searchParams.get("id"));
+    return Response.json({ data: [sub("live")], pagination: { cursor: "same" } });
+  });
+  assert.equal((await connect(f)).status, 200);
+  assert.deepEqual(writes, []);
+  assert.equal(f.forwarded.at(-1).body.subscriptionId, "live");
 });
 
 test("connectChat: a live subscription for the same channel on the other site is a clear 409 unless taken over", async (t) => {

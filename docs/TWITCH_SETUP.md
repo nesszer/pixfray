@@ -7,7 +7,7 @@ Register a **confidential** application in [Twitch Developer Console](https://de
 
 Keep the client secret out of chat, GitHub, OBS URLs, and screenshots. Run `pwsh -NoProfile -File scripts/configure-twitch.ps1` locally. It prompts for the secret without echoing it and saves it to `~/.pixfray/secrets.json`, outside the repo.
 
-Chat reaches the game through a Twitch EventSub webhook (`channel.chat.message`) that calls the Worker at `/api/eventsub`. Nothing runs on the OBS PC, and there is no relay.
+Chat reaches the game through a Twitch EventSub webhook (`channel.chat.message`) that calls the Worker at its private `/api/eventsub/<32 hex>` address (the owner sees it in diagnostics; the old `/api/eventsub` still works). Nothing runs on the OBS PC, and there is no relay.
 
 **One site at a time.** Both sites use this one Twitch app, and Twitch allows only one `channel.chat.message` subscription per channel and reading account, whatever the callback URL. Sites that read chat as the same account (no chat bot, or the same bot) conflict; sites with different bot accounts in `site.config.js` (`bot`) don't. So only one of the live site and the test site can receive chat at a time. If chat is connected on the other site, **Connect chat** says so and offers to move it here; moving it deletes the other site's subscription and that site pauses within an hour (its hourly check finds the subscription gone). To run both at once, register a second Twitch app for the test site.
 

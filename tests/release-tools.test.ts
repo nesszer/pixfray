@@ -238,6 +238,17 @@ after(() => {
 });
 
 describe("logs.ts", { concurrency: 4 }, () => {
+  test("prints the private webhook address masked, in a request line and in a field", async () => {
+    const hex = "0123456789abcdef".repeat(2);
+    const url = "https://pixfray.xyz/api/eventsub/" + hex;
+    const at = { ...event(0, "error", "exception"), source: { path: "%2Fapi%2Feventsub%2F" + hex.toUpperCase() } };
+    const r = await logs(["--errors"], {
+      FAKE_EVENTS: JSON.stringify([{ ...at, $metadata: { id: "evt-0", level: "error", message: "POST " + url } }]),
+    });
+    assert.equal(r.code, 0, r.out);
+    assert.doesNotMatch(r.out, new RegExp(hex, "i"));
+    assert.equal(r.out.split("/api/eventsub/<private>").length - 1, 2, r.out);
+  });
   test("reads up to 2000 lines in one cf call, oldest first", async () => {
     const r = await logs(["--limit", "2000"], { FAKE_EVENTS: lines(2100) });
     assert.equal(r.code, 0, r.out.slice(-500));

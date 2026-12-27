@@ -15,6 +15,31 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.35.16 - 2026-12-26
+
+New Twitch subscriptions for chat and channel point rewards use the private webhook address. A subscription already on the
+old address keeps working; it moves when its channel reconnects chat or its reward is set up again.
+
+- `server/eventsub.ts`: `connectChat` creates on the private address and keeps an enabled subscription on either address, one at a time.
+- `server/eventsub.ts`: Connect chat stops with an error, and changes nothing, when Twitch's list is cut off and shows no working subscription.
+- `server/eventsub.ts`: Connect chat no longer deletes the subscription it keeps when Twitch lists it twice.
+- `server/points.ts`: `createReward` subscribes on the private address.
+- `server/eventsub.ts`: a Twitch answer without a subscription list, or none within 5 seconds, reads "unknown" in diagnostics
+  instead of 0 or a page that never loads, and the hourly check no longer takes such an answer for a lost chat connection.
+- `server/private-path.ts`: masks the private webhook address in error reports and in what `scripts/logs.ts` prints.
+- `docs/CONTRACTS.md`, `docs/TWITCH_SETUP.md`: the two addresses and which one new subscriptions use.
+
+A channel restore that stalls for over two minutes no longer replaces the undo point of a newer restore. It checks its
+lock again before it writes the record, and tells the owner page when its own undo point wasn't saved.
+
+- `server/developer-restore.ts`: `keepRestoreLock` runs just before the record write.
+
+`bun run ci:all:box` runs everything a pull request needs on cloud boxes, with one command.
+
+- `scripts/ci-all-box.ts`: `ci:box`, `test:all:box` and `test:ui:box` side by side, one result for the commit.
+- `tests/twitch-loop.ts` (sign-up to the first answered `!fray`, with a stand-in for Twitch) is now part of `test:all` and
+  `test:all:box`. Its address rule has no port, so it works in Blood Browser too.
+
 ## 0.35.15 - 2026-12-26
 
 Twitch can now call a second, private webhook address that the Worker accepts next to the old one. The owner's

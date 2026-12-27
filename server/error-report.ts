@@ -6,6 +6,7 @@ import { ServerRuntimeClient, nodeStackLineParser } from "@sentry/core/server";
 import site from "../site.config.js";
 import { buildInfo } from "./build.ts";
 import type { Env } from "./env.ts";
+import { maskPrivatePath } from "./private-path.ts";
 
 type ReportEnv = Pick<Env, "ERROR_REPORT_DSN" | "PUBLIC_ORIGIN" | "BUILD_VERSION" | "BUILD_COMMIT">;
 export type ReportTags = { source: "room" | "worker"; path?: unknown; method?: unknown };
@@ -28,9 +29,11 @@ export function forgetReports(): void {
   recent = [];
 }
 
-/** Drops what can name a viewer: the text JSON.parse quotes from its input, and Twitch ids. */
+/** Drops the private webhook address and what can name a viewer: the text JSON.parse quotes from its input, and Twitch ids. */
 export const scrub = (text: string): string =>
-  text.replace(/"[^]*"(\.{3})? is not valid JSON/, "<input> is not valid JSON").replace(/\d{5,}/g, "<id>");
+  maskPrivatePath(text)
+    .replace(/"[^]*"(\.{3})? is not valid JSON/, "<input> is not valid JSON")
+    .replace(/\d{5,}/g, "<id>");
 
 function due(key: string, now: number): boolean {
   recent = recent.filter((r) => now - r.at < HOUR_MS);

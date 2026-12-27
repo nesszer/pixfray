@@ -26,7 +26,7 @@ import {
   call,
 } from "./worker-fakes.ts";
 import { REDEMPTION_TYPE } from "../server/points.ts";
-import { eventsubPath } from "../server/eventsub.ts";
+import { checkChatSubscription, eventsubPath } from "../server/eventsub.ts";
 import { authStub, digest } from "../server/auth.ts";
 import { BACKUP_RETRY, BackupWorkflow, startBackupFlow } from "../server/backup-workflow.ts";
 import type { BackupParams } from "../server/backup-workflow.ts";
@@ -526,6 +526,86 @@ test("a second restore of a channel is refused while one runs, and the lock free
   assert.equal(undo.status, 200, "the lock was released when the first restore finished");
 });
 
+// Restore A stalls inside the room past its lock's two minutes; `meanwhile` runs before it goes on.
+async function stalledRestore(meanwhile: (f: Fixture, owner: string, at: number) => Promise<void>) {
+  const f = environment(),
+    owner = await f.freshOwner(),
+    room = f.room("nesszerra");
+  fakePitr(room);
+  addFighter(room, "11", "fighter1", [1000, 0, 0, 0]);
+  let reached = () => {},
+    release = () => {},
+    holding = true;
+  const held = new Promise<void>((resolve) => (reached = resolve)),
+    gate = new Promise<void>((resolve) => (release = resolve)),
+    armBookmark = room.ctx.storage.onNextSessionRestoreBookmark;
+  Object.assign(room.ctx.storage, {
+    async onNextSessionRestoreBookmark(b: string) {
+      if (holding) {
+        holding = false;
+        reached();
+        await gate;
+      }
+      return armBookmark.call(room.ctx.storage, b);
+    },
+  });
+  const at = Date.now() - 3 * 3600000;
+  const first = post(f, "restore", { channel: "nesszerra", at }, owner);
+  await held;
+  f.entries.delete("restore-lock:nesszerra"); // the lock ran out
+  await meanwhile(f, owner, at);
+  release();
+  return { f, at, done: await first };
+}
+
+test("a restore that outlived its lock leaves the record of the restore that ran meanwhile", async () => {
+  const { f, at, done } = await stalledRestore(async (f, owner, at) => {
+    const second = await post(f, "restore", { channel: "nesszerra", at: at - 60000 }, owner);
+    assert.equal(second.status, 200, JSON.stringify(second.body));
+  });
+  assert.deepEqual([done.status, done.body.undoSaved], [200, false], JSON.stringify(done.body));
+  assert.equal(f.entries.get("restore:nesszerra").at, at - 60000);
+});
+
+test("a restore that outlived its lock leaves the record and the lock of a restore still running", async () => {
+  const { f, done } = await stalledRestore(async (f) => {
+    f.entries.set("restore-lock:nesszerra", "other-token");
+  });
+  assert.deepEqual([done.status, done.body.undoSaved], [200, false], JSON.stringify(done.body));
+  assert.equal(f.entries.has("restore:nesszerra"), false);
+  assert.equal(f.entries.get("restore-lock:nesszerra"), "other-token");
+});
+
+test("a restore that outlived its lock still saves its undo point when no other restore ran", async () => {
+  const { f, at, done } = await stalledRestore(async () => {});
+  assert.deepEqual([done.status, done.body.undoSaved], [200, true], JSON.stringify(done.body));
+  assert.equal(f.entries.get("restore:nesszerra").at, at);
+});
+
+test("a time restore still runs when the last restore's record can't be read; an undo is refused", async () => {
+  const f = environment(),
+    owner = await f.freshOwner(),
+    room = f.room("nesszerra"),
+    auth = authStub(f.env),
+    get = f.env.AUTH.get.bind(f.env.AUTH);
+  fakePitr(room);
+  addFighter(room, "11", "fighter1", [1000, 0, 0, 0]);
+  f.env.AUTH.get = (id) => {
+    return Object.assign(get(id), {
+      read: async (key: string) => {
+        if (key === "restore:nesszerra") throw new Error("AuthStore down");
+        return auth.read(key);
+      },
+    });
+  };
+  const at = Date.now() - 3 * 3600000,
+    done = await post(f, "restore", { channel: "nesszerra", at }, owner);
+  assert.deepEqual([done.status, done.body.undoSaved], [200, true], JSON.stringify(done.body));
+  assert.equal(f.entries.get("restore:nesszerra").at, at);
+  const undo = await post(f, "restore", { channel: "nesszerra", undo: true }, owner);
+  assert.equal(undo.status, 503, JSON.stringify(undo.body));
+});
+
 test("a restore lock left past its two minutes does not block the next restore", async () => {
   const f = environment(),
     owner = await f.freshOwner(),
@@ -822,6 +902,50 @@ test("diagnostics reads a failed or cut-off subscription list as unknown, never 
   assert.deepEqual(r.body.eventsub.chat, { total: "unknown", items: [] });
   assert.deepEqual(r.body.eventsub.rewards, { total: "unknown", items: [] });
 });
+
+test("diagnostics reads a 200 answer without a subscription list as unknown, never 0", async (t) => {
+  for (const answer of [{}, { data: null }, { data: {} }, null]) {
+    await t.test(JSON.stringify(answer), async (t) => {
+      const f = environment();
+      stubFetch(t, [
+        ["POST", /id\.twitch\.tv\/oauth2\/token/, 200, { access_token: "app-token", expires_in: 3600 }],
+        ["GET", /helix\/eventsub\/subscriptions/, 200, answer],
+      ]);
+      const r = await get(f, "diagnostics", await f.owner());
+      assert.equal(r.status, 200);
+      assert.deepEqual(r.body.eventsub.chat, { total: "unknown", items: [] });
+      assert.deepEqual(r.body.eventsub.rewards, { total: "unknown", items: [] });
+      // The hourly check must not read that answer as "the subscription is gone": it would disconnect chat.
+      assert.equal(await checkChatSubscription(f.env, "sub-1"), null);
+    });
+  }
+});
+
+test(
+  "diagnostics still answers, with unknown, when Twitch's subscription list never does",
+  { timeout: 20_000 },
+  async (t) => {
+    const f = environment(),
+      owner = await f.owner();
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    let answer: ReturnType<typeof get> | undefined;
+    // chat and rewards both wait on Twitch before the clock moves
+    await new Promise<void>((bothAsked) => {
+      let asked = 0;
+      t.mock.method(globalThis, "fetch", async (url: string) => {
+        if (String(url).includes("id.twitch.tv")) return Response.json({ access_token: "app-token", expires_in: 3600 });
+        if (++asked === 2) bothAsked();
+        return new Promise<Response>(() => {});
+      });
+      answer = get(f, "diagnostics", owner);
+    });
+    t.mock.timers.tick(5000);
+    const r = must(await answer);
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body.eventsub.chat, { total: "unknown", items: [] });
+    assert.deepEqual(r.body.eventsub.rewards, { total: "unknown", items: [] });
+  },
+);
 
 test("owner can connect and disconnect Twitch chat from the dev settings; diagnostics report it", async (t) => {
   const f = environment(),

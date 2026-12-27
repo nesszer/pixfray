@@ -2,7 +2,7 @@
 // the broadcaster's token, so only PixFray can fulfil, refund or delete it. A redemption is marked FULFILLED, or with
 // no fighter CANCELED, which gives the viewer their points back.
 import { openBroadcaster, POINTS_SCOPE, randomToken } from "./auth.ts";
-import { appHelix, deleteSubscription, eventsubSecret, localTestMode, EVENTSUB_PATH } from "./eventsub.ts";
+import { appHelix, deleteSubscription, eventsubPath, eventsubSecret, localTestMode } from "./eventsub.ts";
 import { logRoomEvent } from "./developer.ts";
 import { count } from "./tracker.ts";
 import { isObject } from "./parse.ts";
@@ -123,7 +123,7 @@ export async function createReward(env: Env, input: NewReward): Promise<PointRew
     type: REDEMPTION_TYPE,
     version: "1",
     condition: { broadcaster_user_id: b.userId, reward_id: rewardId },
-    transport: { method: "webhook", callback: origin + EVENTSUB_PATH, secret: await eventsubSecret(env) },
+    transport: { method: "webhook", callback: origin + (await eventsubPath(env)), secret: await eventsubSecret(env) },
   });
   const sub = s.ok ? (await s.json<{ data?: { id?: string; status?: string }[] }>()).data?.[0] : null;
   if (!sub?.id) {
