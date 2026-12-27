@@ -7,6 +7,7 @@ import path from "node:path";
 import siteConfig from "../site.config.js";
 import type { Snapshot } from "../server/model.ts";
 import { terminalSafe } from "./lib/terminal-text.ts";
+import { productionRefusal } from "./lib/staging-check.ts";
 
 /** A test bot, as the devtools routes take a chatter. */
 type Who = { userId: string; username: string; displayName: string };
@@ -49,9 +50,8 @@ function secrets() {
   const s = readJson<Secrets>(SECRETS) || {};
   return { ...s, DEV_TOOLS_TOKEN: process.env.DEV_TOOLS_TOKEN || s.DEV_TOOLS_TOKEN };
 }
-const productionHosts = Object.keys(siteConfig.channelDomains.production || {}).map((host) => "https://" + host);
-if ([siteConfig.origins.production, ...productionHosts].includes(BASE))
-  fail("refusing to run against production; devtools are test-site only");
+const refusal = productionRefusal(BASE, siteConfig);
+if (refusal) fail(refusal);
 
 // ---- test site API (dev token): a GET, or a POST when there is a body (DELETE when asked) ----
 async function site<T = unknown>(pathname: string, body?: unknown, verb?: "DELETE"): Promise<T> {

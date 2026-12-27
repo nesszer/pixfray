@@ -35,7 +35,7 @@ export function dirtyFiles(porcelain: string): string[] {
   return porcelain
     .split("\n")
     .filter((line) => line.trim())
-    .map((line) => line.slice(3));
+    .map((line) => line.slice(3).replace(/^.* -> /, ""));
 }
 
 /** Production deploys only once the release cut has rolled every changes/ fragment into a version (docs/LIVE_FIX.md

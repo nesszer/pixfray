@@ -226,3 +226,14 @@ test("--update refuses an increase unless --allow-increase is passed, then a dro
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("order-by-tiebreak: quoted and camelCase timestamp keys count too", async () => {
+  await Promise.all([
+    expectRule("order-by-tiebreak", {
+      "server/feed.ts": "const sql = 'SELECT a FROM t ORDER BY \"created_at\" DESC';\n",
+    }),
+    expectRule("order-by-tiebreak", { "server/feed.ts": "const sql = 'SELECT a FROM t ORDER BY createdAt';\n" }),
+    expectClean({ "server/feed.ts": "const sql = 'SELECT a FROM t ORDER BY \"created_at\", rowid';\n" }),
+    expectClean({ "server/feed.ts": "const sql = 'SELECT a FROM t ORDER BY name';\n" }),
+  ]);
+});

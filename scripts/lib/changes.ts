@@ -138,6 +138,12 @@ export function packageVersion(packageJson: string): string {
 
 const SEMVER = /^\d+\.\d+\.\d+$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** A YYYY-MM-DD that is a real day: 2027-02-31 and 2027-13-01 are not. */
+const realDay = (day: string) => {
+  if (!DAY.test(day)) return false;
+  const d = new Date(day + "T00:00:00Z");
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === day;
+};
 const reEscape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** Every way the four version files disagree (tests/changelog.test.ts runs it on the repo and on a cut); [] if none. */
@@ -159,7 +165,7 @@ export function consistencyProblems(files: {
   for (const r of releases) {
     if (!SEMVER.test(r.version)) problems.push(`${r.id}: version "${r.version}" is not semver`);
     if (r.id !== "v" + r.version) problems.push(`${r.id}: anchor is not v${r.version}`);
-    if (!DAY.test(r.date) || Number.isNaN(Date.parse(r.date))) problems.push(`${r.id}: date "${r.date}" is not real`);
+    if (!realDay(r.date)) problems.push(`${r.id}: date "${r.date}" is not real`);
     if (r.items === 0) problems.push(`${r.id} lists no change`);
     if (!new RegExp(`<a href="#${reEscape(r.id)}">`).test(html)) problems.push(`${r.id} is not in the index`);
     if (md.find((m) => m.version === r.version)?.date !== r.date)
@@ -167,7 +173,7 @@ export function consistencyProblems(files: {
   }
   for (const [i, r] of md.entries()) {
     if (!SEMVER.test(r.version)) problems.push(`CHANGELOG.md ${r.version} is not semver`);
-    if (!DAY.test(r.date) || Number.isNaN(Date.parse(r.date))) problems.push(`CHANGELOG.md ${r.version} has no date`);
+    if (!realDay(r.date)) problems.push(`CHANGELOG.md ${r.version} has no date`);
     const prev = md[i - 1];
     if (prev && !(newerVersion(prev.version, r.version) && prev.date >= r.date))
       problems.push(`CHANGELOG.md ${prev.version} should be newer than ${r.version}`);
@@ -209,7 +215,7 @@ export function cutRelease(input: ReleaseFiles & { fragments: { name: string; te
   files: ReleaseFiles;
 } {
   const { date } = input;
-  if (!DAY.test(date) || Number.isNaN(Date.parse(date))) throw new Error(`--date ${date} is not YYYY-MM-DD`);
+  if (!realDay(date)) throw new Error(`--date ${date} is not YYYY-MM-DD`);
   const fragments = [...input.fragments]
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
     .map((f) => parseFragment(f.name, f.text));

@@ -173,7 +173,11 @@ export function parseFlags(argv: string[], defaultChannel: string): Flags {
   const flags: Flags = { channel: defaultChannel, chatChannel: "", noChat: false, noRestore: false };
   for (let i = 0; i < argv.length; i++) {
     const [name, inline] = (argv[i] ?? "").split("=", 2) as [string, string | undefined]; // split always has one item
-    const value = () => (inline ?? argv[++i] ?? "").toLowerCase();
+    const value = () => {
+      const v = inline ?? argv[++i] ?? "";
+      if (v === "") throw new Error(name + " needs a value");
+      return v.toLowerCase();
+    };
     if (name === "--channel") flags.channel = value();
     else if (name === "--chat-channel") flags.chatChannel = value();
     else if (name === "--no-chat") flags.noChat = true;

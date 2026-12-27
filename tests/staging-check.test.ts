@@ -183,3 +183,9 @@ test("staging check: the restore comparison ignores only when a player was last 
   assert.notEqual(comparableLists(board, [...catalog, { id: "v-x" }]).catalog, before.catalog);
   assert.throws(() => comparableLists({ error: "x" }, catalog), /not a list/);
 });
+
+test("staging check: a channel flag with no value is a usage error", () => {
+  assert.throws(() => parseFlags(["--channel"], "home"), /--channel needs a value/);
+  assert.throws(() => parseFlags(["--channel="], "home"), /--channel needs a value/);
+  assert.throws(() => parseFlags(["--chat-channel"], "home"), /--chat-channel needs a value/);
+});
