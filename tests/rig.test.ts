@@ -2,36 +2,10 @@
 // feet on the bottom row and the darkened reused far leg.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { FRAMES, PAD, rig, type RigJoint, type RigPose } from "../src/rig.ts";
+import { diffFraction, FRAMES, PAD, rig, type RigPose } from "../src/rig.ts";
 import { outline, type Img, type SpriteArt } from "../src/spritify.ts";
+import { FRONT, line, makePose, rect, RGB, type SetCell } from "./rig-figure.ts";
 
-type SetCell = (x: number, y: number, c: number) => void;
-type JointSpec = [x: number, y: number, z?: number];
-
-const JOINT = {
-  nose: 0,
-  lSh: 11,
-  rSh: 12,
-  lEl: 13,
-  rEl: 14,
-  lWr: 15,
-  rWr: 16,
-  lHip: 23,
-  rHip: 24,
-  lKn: 25,
-  rKn: 26,
-  lAn: 27,
-  rAn: 28,
-} as const;
-
-// Palette: head skin, torso blue, arms green, legs red, shoes white. Centers are only for the outline shade.
-const RGB: [number, number, number][] = [
-  [220, 170, 120],
-  [60, 90, 200],
-  [40, 170, 90],
-  [200, 50, 50],
-  [240, 240, 240],
-];
 // !: legs are the fourth color above
 const DARK_LEG = RGB[3]!.map((v) => Math.round(v * 0.75));
 
@@ -52,62 +26,6 @@ function makeArt(w: number, h: number, draw: (set: SetCell) => void): SpriteArt 
     pad: 2,
   };
 }
-
-function line(set: SetCell, x0: number, y0: number, x1: number, y1: number, c: number, thick = 1) {
-  const steps = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0), 1);
-  for (let i = 0; i <= steps; i++) {
-    const x = Math.round(x0 + ((x1 - x0) * i) / steps),
-      y = Math.round(y0 + ((y1 - y0) * i) / steps);
-    for (let dy = 0; dy < thick; dy++) for (let dx = 0; dx < thick; dx++) set(x + dx, y + dy, c);
-  }
-}
-
-function rect(set: SetCell, x0: number, y0: number, x1: number, y1: number, c: number) {
-  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) set(x, y, c);
-}
-
-function makePose(joints: Record<string, JointSpec>): RigPose {
-  const pose: RigJoint[] = Array.from({ length: 33 }, () => ({ x: 0, y: 0, z: 0, visibility: 0 }));
-  for (const [name, spec] of Object.entries(joints)) {
-    const index = JOINT[name as keyof typeof JOINT]; // the tests name joints only from JOINT
-    pose[index] = { x: spec[0], y: spec[1], z: spec[2] ?? 0, visibility: 1 };
-  }
-  return pose;
-}
-
-// A front-facing figure (wide shoulders): 28 x 42.
-const FRONT = {
-  w: 28,
-  h: 42,
-  draw: (set: SetCell) => {
-    rect(set, 12, 2, 16, 6, 0); // head
-    rect(set, 11, 7, 17, 22, 1); // torso
-    line(set, 10, 8, 7, 15, 2, 2);
-    line(set, 7, 15, 5, 22, 2, 2);
-    line(set, 18, 8, 21, 15, 2, 2);
-    line(set, 21, 15, 23, 22, 2, 2);
-    line(set, 12, 23, 12, 31, 3, 2);
-    line(set, 12, 31, 12, 39, 3, 2);
-    line(set, 16, 23, 16, 31, 3, 2);
-    line(set, 16, 31, 16, 39, 3, 2);
-  },
-  pose: (): RigPose =>
-    makePose({
-      nose: [14, 4],
-      lSh: [10, 8],
-      rSh: [18, 8],
-      lEl: [7, 15],
-      rEl: [21, 15],
-      lWr: [5, 22],
-      rWr: [23, 22],
-      lHip: [12, 23],
-      rHip: [16, 23],
-      lKn: [12, 31],
-      rKn: [16, 31],
-      lAn: [12, 39],
-      rAn: [16, 39],
-    }),
-};
 
 // A right-facing side figure (narrow shoulders), legs apart: 24 x 42.
 const SIDE = {
@@ -329,28 +247,6 @@ test("rig: the still is the 1x outlined art", () => {
   if (!("frames" in result)) return;
   assert.deepEqual(result.still, outline(art));
 });
-
-// Same measure as rig.ts diffFraction: share of opaque-union pixels whose color or opacity differs.
-function diffFraction(a: Img, b: Img) {
-  let diff = 0,
-    opaque = 0;
-  for (let p = 0; p < a.width * a.height; p++) {
-    const i = p * 4,
-      aa = (a.data[i + 3] ?? 0) >= 128,
-      ba = (b.data[i + 3] ?? 0) >= 128;
-    if (!aa && !ba) continue;
-    opaque++;
-    if (aa !== ba) diff++;
-    else if (
-      aa &&
-      ((a.data[i] ?? 0) !== (b.data[i] ?? 0) ||
-        (a.data[i + 1] ?? 0) !== (b.data[i + 1] ?? 0) ||
-        (a.data[i + 2] ?? 0) !== (b.data[i + 2] ?? 0))
-    )
-      diff++;
-  }
-  return opaque ? diff / opaque : 0;
-}
 
 test("rig: front walk frame 0 differs from the still by at least 0.08", () => {
   const art = makeArt(FRONT.w, FRONT.h, FRONT.draw),

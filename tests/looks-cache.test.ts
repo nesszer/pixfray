@@ -1,26 +1,12 @@
 // The Worker's edge copy of /api/looks/<channel>?u=...: kept 2 s per channel and login list, never for the owner.
 import test from "node:test";
-import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
 import worker from "../server/worker.ts";
 import type { Env } from "../server/env.ts";
 import { looksLogins } from "../server/room-shared.ts";
 import { asEnv, type Loose } from "./fakes.ts";
 import { ORIGIN, SECRETS, memoryAuth, namespace, signedIn, req } from "./worker-fakes.ts";
-
-// Its own copy of tests/worker.test.ts's fakeCaches: an in-memory caches.default.
-function fakeCaches(t: TestContext) {
-  const stored = new Map<string, Response>();
-  const cache = {
-    match: async (key: Request) => stored.get(key.url)?.clone(),
-    put: async (key: Request, r: Response) => {
-      stored.set(key.url, r);
-    },
-  };
-  Object.defineProperty(globalThis, "caches", { value: { default: cache }, configurable: true });
-  t.after(() => Reflect.deleteProperty(globalThis, "caches"));
-  return stored;
-}
+import { fakeCaches } from "./fake-edge-cache.ts";
 
 function setup() {
   const entries = new Map<string, Loose>(),

@@ -45,7 +45,7 @@ async function readChannel(): Promise<{ off: string; first?: FirstState }> {
 // One never set up (often a typo in the link) says so for a minute once per OBS session: seen in the preview, not on stream.
 function showOff(off: string) {
   const status = document.querySelector("#status");
-  let told = true;
+  let told: boolean;
   try {
     told = sessionStorage.getItem("pixfray:off-told") === channel;
     sessionStorage.setItem("pixfray:off-told", channel);

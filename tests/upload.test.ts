@@ -216,8 +216,6 @@ function workerCtx({
   return {
     calls,
     user,
-    owner: canManage,
-    channel: "nesszerra",
     id,
     // as string: the key stays present as undefined when canManage is true (exactOptionalPropertyTypes); handleUploads
     // reads it with ||, so undefined and a missing key behave the same

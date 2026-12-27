@@ -48,7 +48,7 @@ export async function access(
     "/moderation/moderators?broadcaster_id=" + broadcaster.userId + "&user_id=" + encodeURIComponent(user.id),
   );
   if (r.status === 429) {
-    const wait = resetWaitMs(r.headers.get("Ratelimit-Reset"), Date.now()) ?? MOD_BLOCK_NO_HEADER_MS;
+    const wait = resetWaitMs(r.headers.get("Ratelimit-Reset")) ?? MOD_BLOCK_NO_HEADER_MS;
     modLookupBlockedUntil.set(channel, Date.now() + Math.min(wait, MOD_BLOCK_MAX_MS));
   }
   const mods = await answer(r, parseModerators);

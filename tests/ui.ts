@@ -328,6 +328,18 @@ const fakePoseWorker = (page: Page, delay = 0) =>
   page.route(/pose-worker/, (r) =>
     r.fulfill({ status: 200, contentType: "text/javascript", body: FAKE_POSE_JS(delay) }),
   );
+// A tap worker that answers only after the returned release() is called, so a test can hold a tap open.
+const holdTapWorker = async (page: Page) => {
+  let releaseTap = () => {};
+  const tapGate = new Promise<void>((r) => {
+    releaseTap = r;
+  });
+  await page.route(/tap-worker/, async (r) => {
+    await tapGate;
+    return r.fulfill({ status: 200, contentType: "text/javascript", body: FAKE_TAP_JS });
+  });
+  return releaseTap;
+};
 // The 28 x 42 front figure from tests/rig.test.ts as a real PNG for the walk UI checks.
 function figurePng() {
   const W = 28,
@@ -1473,7 +1485,7 @@ try {
   // 3d. Add a walk: ticked without a tap downloads nothing and sends the still; after a tap the walk is built and sent.
   await withPage(sizes[0], async (page) => {
     await fakeTapWorker(page);
-    await fakePoseWorker(page, 0);
+    await fakePoseWorker(page);
     const seen: string[] = [];
     page.context().on("request", (r) => void seen.push(r.url()));
     const sent = await stubSpriteMaker(page, undefined, 300);
@@ -1601,7 +1613,7 @@ try {
   // 3h. An AI redraw locks the walk maker until its answer arrives.
   await withPage(sizes[0], async (page) => {
     await fakeTapWorker(page);
-    await fakePoseWorker(page, 0);
+    await fakePoseWorker(page);
     const sent = await stubSpriteMaker(page, () => ({ ok: true, image: "", left: 2 }));
     let redraws = 0,
       started = () => {};
@@ -1643,14 +1655,7 @@ try {
 
   // 3i. A tap held open with the box ticked says the walk is being built.
   await withPage(sizes[0], async (page) => {
-    let releaseTap = () => {};
-    const tapGate = new Promise<void>((r) => {
-      releaseTap = r;
-    });
-    await page.route(/tap-worker/, async (r) => {
-      await tapGate;
-      return r.fulfill({ status: 200, contentType: "text/javascript", body: FAKE_TAP_JS });
-    });
+    const releaseTap = await holdTapWorker(page);
     await stubSpriteMaker(page);
     await visit(page, "/?channel=nesszerra", "#sprite-maker:not([hidden])");
     await loadFigure(page);
@@ -1663,7 +1668,7 @@ try {
   // 3j. Unticking Remove the background after a walk drops the walk and says why.
   await withPage(sizes[0], async (page) => {
     await fakeTapWorker(page);
-    await fakePoseWorker(page, 0);
+    await fakePoseWorker(page);
     const sent = await stubSpriteMaker(page);
     await visit(page, "/?channel=nesszerra", "#sprite-maker:not([hidden])");
     await loadFigure(page);
@@ -1713,15 +1718,8 @@ try {
 
   // 3l. Unticking the walk box while a tap is held open keeps Send and Redraw locked; the tap's answer rebuilds.
   await withPage(sizes[0], async (page) => {
-    let releaseTap = () => {};
-    const tapGate = new Promise<void>((r) => {
-      releaseTap = r;
-    });
-    await page.route(/tap-worker/, async (r) => {
-      await tapGate;
-      return r.fulfill({ status: 200, contentType: "text/javascript", body: FAKE_TAP_JS });
-    });
-    await fakePoseWorker(page, 0);
+    const releaseTap = await holdTapWorker(page);
+    await fakePoseWorker(page);
     const sent = await stubSpriteMaker(page, () => ({ ok: true, image: "", left: 2 }));
     await visit(page, "/?channel=nesszerra", "#sprite-maker:not([hidden])");
     await loadFigure(page);
@@ -1742,15 +1740,8 @@ try {
 
   // 3m. The box ticked, unticked and ticked again during a held tap still builds the walk after release.
   await withPage(sizes[0], async (page) => {
-    let releaseTap = () => {};
-    const tapGate = new Promise<void>((r) => {
-      releaseTap = r;
-    });
-    await page.route(/tap-worker/, async (r) => {
-      await tapGate;
-      return r.fulfill({ status: 200, contentType: "text/javascript", body: FAKE_TAP_JS });
-    });
-    await fakePoseWorker(page, 0);
+    const releaseTap = await holdTapWorker(page);
+    await fakePoseWorker(page);
     const sent = await stubSpriteMaker(page);
     await visit(page, "/?channel=nesszerra", "#sprite-maker:not([hidden])");
     await loadFigure(page);
@@ -1768,14 +1759,7 @@ try {
 
   // 3n. A new picture during a held tap turns Send on for it; the old tap's late answer changes nothing.
   await withPage(sizes[0], async (page) => {
-    let releaseTap = () => {};
-    const tapGate = new Promise<void>((r) => {
-      releaseTap = r;
-    });
-    await page.route(/tap-worker/, async (r) => {
-      await tapGate;
-      return r.fulfill({ status: 200, contentType: "text/javascript", body: FAKE_TAP_JS });
-    });
+    const releaseTap = await holdTapWorker(page);
     await stubSpriteMaker(page);
     await visit(page, "/?channel=nesszerra", "#sprite-maker:not([hidden])");
     await loadFigure(page);
@@ -2699,7 +2683,7 @@ try {
       await waitText(page, "#command-status", /Deleted !sens/);
       assert.deepEqual(posts.at(-1), { action: "deleteCommand", payload: { name: "!sens" } });
     });
-  // 7b. Step 4 "Let your moderators help" reads differently for the broadcaster, the site owner on another channel, and a moderator.
+  // Step 4 "Let your moderators help" reads differently for the broadcaster, the site owner on another channel, and a moderator.
   {
     const reconnect = "/auth/login?channel=newstreamer&connect=mods";
     const roles = {
@@ -2805,7 +2789,6 @@ try {
           if (query) {
             // the address only points at Connect chat: nothing is posted until the broadcaster presses it
             await waitText(page, "#bot-status", /bot is allowed.*Press Connect chat/);
-            await textHas(page, "#bot-status", /bot is allowed.*Press Connect chat/);
             assert.deepEqual(posts, [], "bot=allowed posts nothing by itself");
             assert.equal(new URL(page.url()).searchParams.get("bot"), null, "the flag leaves the address");
             assert.equal(
@@ -4465,8 +4448,8 @@ try {
         document.body.dataset.done = JSON.stringify(seen);
       });
     };
-    const addProbe = (name: string, src: string) =>
-      page.evaluate(
+    const addProbe = (p: Page, name: string, src: string) =>
+      p.evaluate(
         ({ name, src }: { name: string; src: string }) =>
           new Promise<void>((resolve) => {
             const f = document.createElement("iframe");
@@ -4489,8 +4472,8 @@ try {
     };
     await visit(page, "/start/", "body");
     await page.evaluate(listen);
-    await addProbe("live", overlayUrl);
-    await addProbe("demo", overlayUrl + "&demo=1");
+    await addProbe(page, "live", overlayUrl);
+    await addProbe(page, "demo", overlayUrl + "&demo=1");
     await sendTo("live");
     await page.waitForTimeout(4000);
     assert.equal((await doneCounts(page)).live ?? 0, 0, "B4: the live overlay plays nothing for {demoDuel:true}");
@@ -4510,19 +4493,13 @@ try {
     await page.waitForTimeout(4000);
     assert.equal((await doneCounts(page)).demo ?? 0, 0, "B4: a message from a sibling window is ignored in demo mode");
     const other = await context.newPage();
-    await context.route(/twitch\.tv|ttvnw|jtvnw/, (r) => r.abort());
     const elsewhere = new URL("/start/", base);
     elsewhere.hostname = elsewhere.hostname === "localhost" ? "127.0.0.1" : "localhost";
     assert.notEqual(elsewhere.origin, new URL(base).origin, "B4: the other page has another origin");
     await other.goto(elsewhere.href);
     await other.waitForSelector("body");
     await other.evaluate(listen);
-    await other.evaluate((src) => {
-      const f = document.createElement("iframe");
-      f.dataset.probe = "demo";
-      f.src = src;
-      document.body.appendChild(f);
-    }, overlayUrl + "&demo=1");
+    await addProbe(other, "demo", overlayUrl + "&demo=1");
     await other.waitForTimeout(2000);
     await other.evaluate(() => {
       document

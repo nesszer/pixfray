@@ -2,7 +2,7 @@
 // together 100,000 a day, so a line that is no command is handled as plain chat (no row), and commands have a limit per
 // chatter and per channel. A refused line is dropped before anything is written. Limits: docs/CONTRACTS.md §4.
 import { matchBotWord } from "./bot-words.ts";
-import { claimMessage, commandsToday } from "./dedupe.ts";
+import { claimMessage, commandsToday, releaseMessage } from "./dedupe.ts";
 import { logRoomEvent } from "./developer.ts";
 import { parseGameCommand } from "./game.ts";
 import { normalizeUsername, validUserId } from "./room-shared.ts";
@@ -16,8 +16,6 @@ export const CHATTER_PER_HOUR = 300;
 /** Commands one channel plays in a UTC day; the broadcaster and mods get MOD_RESERVE more, so !fray off still works. */
 export const CHANNEL_PER_DAY = 5_000;
 export const MOD_RESERVE = 200;
-/** Duels a room may start in a UTC day (server/duel-day.ts holds the count). */
-export { DUELS_PER_DAY } from "./duel-day.ts";
 /** Chatters remembered per room; past it the one quiet the longest is forgotten. */
 export const MAX_CHATTERS = 2_000;
 const MINUTE = 60_000,
@@ -32,6 +30,22 @@ export function isCommand(room: ChannelRoom, channel: string, msg: BotMessage): 
   return msg.bot === true ? matchBotWord(room, channel, text) !== null : parseGameCommand(text) !== null;
 }
 
+/** The key a chatter's limits are kept under: their user id, or else their login (lines with no usable id share it). */
+function chatterKey(msg: BotMessage): string {
+  const ev = msg.event;
+  return validUserId(ev?.chatter_user_id) || "@" + normalizeUsername(ev?.chatter_user_login);
+}
+
+/** Takes back a command admitted at `now` that the room failed to handle: its dedupe row and its chatter's count in the
+ *  same minute or hour window (a window that has already rolled over is left alone). */
+export function releaseCommand(room: ChannelRoom, msg: BotMessage, id: string, now: number): void {
+  releaseMessage(room.ctx.storage.sql, id);
+  const c = chatters.get(room)?.get(chatterKey(msg));
+  if (!c) return;
+  if (now >= c.minute && now - c.minute < MINUTE && c.inMinute > 0) c.inMinute--;
+  if (now >= c.hour && now - c.hour < HOUR && c.inHour > 0) c.inHour--;
+}
+
 /** Records a command message as played. "" when it is new and within the limits, else why the room drops it. */
 export function admitCommand(
   room: ChannelRoom,
@@ -43,7 +57,7 @@ export function admitCommand(
   const sql = room.ctx.storage.sql;
   const ev = msg.event;
   const userId = validUserId(ev?.chatter_user_id);
-  const who = userId || "@" + normalizeUsername(ev?.chatter_user_login); // lines with no usable id share their login's limit
+  const who = chatterKey(msg);
   let known = chatters.get(room);
   if (!known) chatters.set(room, (known = new Map()));
   const c = known.get(who) || { minute: now, inMinute: 0, hour: now, inHour: 0 };

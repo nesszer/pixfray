@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { ChannelRoom } from "../server/channel.ts";
 import {
   claimMessage,
+  commandsToday,
   releaseMessage,
   EVENTSUB_CLOCK_MARGIN_MS,
   EVENTSUB_DEDUPE_MS,
@@ -16,7 +17,7 @@ import { isObject } from "../server/parse.ts";
 import { eventsubSecret, handleEventsub, signEventsub } from "../server/eventsub.ts";
 import { asEnv, fakeCtx, fakeSql } from "./fakes.ts";
 import { ORIGIN, roomCall, SECRETS } from "./worker-fakes.ts";
-import type { FakeState, Loose } from "./fakes.ts";
+import type { FakeSql, FakeState, Loose } from "./fakes.ts";
 
 const SECRET = "test-only-internal-secret-0123456789";
 type DeliverOptions = { id?: string; login?: string; bot?: boolean; timestamp?: number };
@@ -56,12 +57,7 @@ const profile = (r: ChannelRoom, userId: string, name: string) =>
     { userId, username: name, displayName: name, avatar: "player", color: "#123456", defaultAbility: "strike" },
     userId,
   );
-const rows = (ctx: FakeState) =>
-  ctx.storage.sql
-    .exec("SELECT id FROM eventsub_seen ORDER BY id")
-    .toArray()
-    .map((r) => r.id);
-const rowsOf = (sql: ReturnType<typeof fakeSql>) =>
+const rowsOf = (sql: FakeSql) =>
   sql
     .exec("SELECT id FROM eventsub_seen ORDER BY id")
     .toArray()
@@ -264,7 +260,7 @@ test("a command delivered twice, the second time to a fresh room instance, runs 
   assert.equal((second.body as Loose).reply, undefined, "no second bot reply");
   const other = await deliver(fresh, "msg-2", "!ranks");
   assert.ok(other.body.reply, "a different message id still plays");
-  assert.deepEqual(rows(ctx), ["msg-1", "msg-2"]);
+  assert.deepEqual(rowsOf(ctx.storage.sql), ["msg-1", "msg-2"]);
 });
 
 test("a duel command redelivered after a restart does not challenge twice", async () => {
@@ -299,7 +295,7 @@ test("plain chat lines are not written to storage; only commands are", async () 
   const again = await deliver(r, "chat-0", "hello everyone", { bot: false });
   assert.deepEqual(again.body, { ok: true, duplicate: true }, "still deduped in memory");
   await deliver(r, "cmd-1", "!ranks");
-  assert.deepEqual(rows(ctx), ["cmd-1"]);
+  assert.deepEqual(rowsOf(ctx.storage.sql), ["cmd-1"]);
 });
 
 // The in-memory layer for plain lines ages from the same value (server/channel.ts, seenMessages). Changing
@@ -337,9 +333,21 @@ test("a message that failed before it was handled is not taken for a duplicate w
   };
   const failed = await deliver(r, "retry-1", "!ranks").catch((error) => ({ status: 500, error }));
   assert.ok(failed.status >= 500, "the Worker sees a failure and Twitch retries: " + failed.status);
-  assert.deepEqual(rows(ctx), [], "the claim was released");
+  assert.deepEqual(rowsOf(ctx.storage.sql), [], "the claim was released");
   fail = false;
   const retry = await deliver(roomOn(ctx), "retry-1", "!ranks");
   assert.ok(retry.body.reply, "the retry plays");
   assert.notEqual(retry.body.duplicate, true);
+});
+
+test("releasing a message gives its command back to today's count, and only when it was counted today", () => {
+  const sql = fakeSql();
+  const T = Date.UTC(2026, 11, 27, 12);
+  claimMessage(sql, "rel-1", T, T);
+  assert.equal(commandsToday(sql, T), 1);
+  releaseMessage(sql, "rel-1");
+  assert.equal(commandsToday(sql, T), 0, "the redelivered command is counted once, not twice");
+  claimMessage(sql, "rel-2", T - 2 * 86_400_000, T);
+  releaseMessage(sql, "rel-2");
+  assert.equal(commandsToday(sql, T), 0);
 });

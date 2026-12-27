@@ -183,7 +183,11 @@ export function acceptArenaSnapshot(incoming: ArenaSnapshot, metadata: { revisio
     }
   }
   arena.paused = snapshot.paused === true;
-  arena.revision = [metadata.revision, snapshot.revision].map(Number).find(Number.isFinite) ?? arena.revision;
+  arena.revision =
+    [metadata.revision, snapshot.revision]
+      .filter((value) => value != null)
+      .map(Number)
+      .find(Number.isFinite) ?? arena.revision;
   profilesById.clear();
   for (const profile of snapshot.players ?? [])
     if (profile.userId != null) profilesById.set(String(profile.userId), profile);
@@ -281,7 +285,7 @@ export function onMessage(message: { [K in keyof ChatMessage]?: ChatMessage[K] |
     // a real join: over the cap this sends the least recently active non-fighter off; no room if all are fighting
     const label = clipName(message.displayName || username);
     p = spawn(username, { label, chatLabel: label });
-    if (p) droppedAt.delete(String(message.userId ?? ""));
+    if (p && message.userId) droppedAt.delete(String(message.userId));
     if (p) endWelcome(); // a real chatter takes the stage over the sample fighters
   }
   if (!p) return;

@@ -241,7 +241,7 @@ function petFrame(art: PetArt, rows: string[], cols: number, tint: string): PetC
 
 // Draws pet `pet` (a built-in id, or {image} for an uploaded pet) standing on (x, baseY), about `size` px tall, facing
 // `facing` (1 right, -1 left). t is a clock in ms for the hop, hover and sparkles; tier adds the epic/legendary sparkle.
-// Unknown ids draw nothing. Returns true when something was drawn.
+// Unknown ids draw nothing.
 // tint: a canvas filter (a pet color) baked into a cached copy of the pet, never run on ctx.
 export function drawPet(
   ctx: CanvasRenderingContext2D,
@@ -253,7 +253,7 @@ export function drawPet(
 ) {
   const art = typeof pet === "string" ? PETS[pet] : null;
   const image = pet && typeof pet === "object" ? pet.image : null;
-  if (!art && !(image?.complete && image.naturalWidth)) return false;
+  if (!art && !(image?.complete && image.naturalWidth)) return;
   const hover = art?.fly || tier === "legendary";
   const hop = moving && !still ? Math.abs(Math.sin(t / 110)) * size * 0.18 : 0;
   const lift = hover ? size * (still ? 0.25 : 0.3 + 0.08 * Math.sin(t / 260)) : hop;
@@ -297,5 +297,4 @@ export function drawPet(
     }
   }
   ctx.restore();
-  return true;
 }

@@ -119,7 +119,7 @@ function decode(buf: Buffer, rect?: Rect): Image {
           byte = raw[row + at] ?? 0,
           index = depth === 8 ? byte : (byte >> (8 - depth * ((x % per) + 1))) & ones,
           c = index * 4;
-        if (index * 3 > palette.length) throw new Error("bad PNG palette index " + index);
+        if (index * 3 >= palette.length) throw new Error("bad PNG palette index " + index);
         out[o] = colors[c] ?? 0;
         out[o + 1] = colors[c + 1] ?? 0;
         out[o + 2] = colors[c + 2] ?? 0;

@@ -8,7 +8,7 @@ import { readdirSync } from "node:fs";
 import path from "node:path";
 import { transformWithOxc } from "vite";
 
-export const SERVED_DIR = "src/served";
+const SERVED_DIR = "src/served";
 
 /** Each served module's name (the URL without `/` and `.js`) and its source file, sorted by name. Throws when a name
  * has both a .js and a .ts source, since only one of them could be served. */

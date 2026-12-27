@@ -261,11 +261,11 @@ async function checkRules(
   const streamsSeen = Number(
     sql.exec("SELECT streams_seen AS n FROM sentry_chatters WHERE user_id = ?", line.userId).toArray()[0]?.n ?? 0,
   );
-  room.sentryLimiter ??= pingLimiter();
-  if (!room.sentryLimiter.take(now)) return; // held back: the row is written, the next ping that goes out says so
-  const heldBack = room.sentryLimiter.drain();
+  const limiter = (room.sentryLimiter ??= pingLimiter());
+  if (!limiter.take(now)) return; // held back: the row is written, the next ping that goes out says so
+  const heldBack = limiter.drain();
   try {
-    await sendSentryPing(room.env, channel, {
+    const sent = await sendSentryPing(room.env, channel, {
       login: line.login,
       rules,
       accountAgeDays: age,
@@ -275,8 +275,9 @@ async function checkRules(
       level,
       at: now,
     });
+    if (!sent) limiter.giveBack(heldBack); // the post did not go out: the count waits for the next ping
   } catch {
-    // sendSentryPing doesn't throw; this keeps the count safe anyway
+    limiter.giveBack(heldBack);
   }
 }
 

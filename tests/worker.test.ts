@@ -39,6 +39,7 @@ import {
   builtinIds,
 } from "./worker-fakes.ts";
 import type { StubInit } from "./worker-fakes.ts";
+import { fakeCaches } from "./fake-edge-cache.ts";
 
 type Fixture = ReturnType<typeof environment>;
 type RoomFetch = (channel: string, url: string, init: StubInit) => Promise<Response>;
@@ -760,9 +761,9 @@ test("local test mode marks chat connected without Twitch only for a loopback cf
 
 // ---------- Dev token (test site only) ----------
 const DEV = "dev-token-for-tests-0123456789abcdefghij";
-function devReq(path: string, data?: unknown, token = DEV) {
+function devReq(path: string, data?: unknown, token = DEV, method?: string) {
   return new Request("https://test.chat.miolaf.xyz" + path, {
-    method: data === undefined ? "GET" : "POST",
+    method: method ?? (data === undefined ? "GET" : "POST"),
     headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
     ...(data !== undefined ? { body: JSON.stringify(data) } : {}),
   });
@@ -887,15 +888,7 @@ test("dev token (test site only): nobody on /api/sentry; on /api/assets only the
   const f = environment();
   f.entries.set("owner:nesszerra", { id: "1" });
   f.env.DEV_TOOLS_TOKEN = DEV;
-  const send = (path: string, method: string, data?: unknown) =>
-    worker.fetch(
-      new Request("https://test.chat.miolaf.xyz" + path, {
-        method,
-        headers: { Authorization: "Bearer " + DEV, "Content-Type": "application/json" },
-        ...(data !== undefined ? { body: JSON.stringify(data) } : {}),
-      }),
-      f.env,
-    );
+  const send = (path: string, method: string, data?: unknown) => worker.fetch(devReq(path, data, DEV, method), f.env);
   const before = f.forwarded.length;
   assert.equal((await send("/api/sentry/nesszerra", "GET")).status, 401);
   assert.equal((await send("/api/sentry/nesszerra", "POST", { action: "forget", login: "bob" })).status, 401);
@@ -1699,27 +1692,17 @@ test("AI redraw: the third failure in a day stops that viewer in that channel, b
 });
 
 // ---------- edge cache (server/edge-cache.ts) ----------
-/** A caches.default kept in a Map by URL, installed as the global for one test. */
-function fakeCaches(t: TestContext) {
-  const stored = new Map<string, Response>();
-  const cache = {
-    match: async (key: Request) => stored.get(key.url)?.clone(),
-    put: async (key: Request, r: Response) => {
-      stored.set(key.url, r);
-    },
-  };
-  Object.defineProperty(globalThis, "caches", { value: { default: cache }, configurable: true });
-  t.after(() => Reflect.deleteProperty(globalThis, "caches"));
-  return stored;
-}
 const roomCalls = (f: Fixture, path: string) => f.forwarded.filter((x) => x.path === path).length;
 
 test("public state, catalog and picker reads are stored in caches.default and served from it", async (t) => {
   const stored = fakeCaches(t),
     f = environment();
-  f.rooms(async (c, u, o, next) =>
-    new URL(u).pathname === "/state" ? Response.json({ revision: 4, serverNow: 5 }) : next(c, u, o),
-  );
+  // the picker reads each channel's leaderboard; an empty board is a healthy answer (the fake's default is not a list)
+  f.rooms(async (c, u, o, next) => {
+    const path = new URL(u).pathname;
+    if (path === "/leaderboard") return Response.json([]);
+    return path === "/state" ? Response.json({ revision: 4, serverNow: 5 }) : next(c, u, o);
+  });
   const first = await worker.fetch(req("/api/state/nesszerra"), f.env);
   assert.deepEqual([first.status, (await first.json<Loose>()).serverNow], [200, 5]);
   assert.equal(stored.get(ORIGIN + "/api/state/nesszerra")?.headers.get("Cache-Control"), "public, max-age=2");

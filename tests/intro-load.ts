@@ -209,13 +209,19 @@ async function sceneCheck(browser: Browser, origin: string, fixture: Fixture, bl
   return "1440x900 and 390x844 match the fixture (idle and after Send)";
 }
 
-async function knightCheck(browser: Browser, origin: string, fixture: Fixture): Promise<string> {
+// A 1440x900 page with reduced motion, its page errors collected, and the requests matching `block` aborted.
+async function openAt1440(browser: Browser, block?: RegExp) {
   const context = await browser.newContext({ viewport: sizes["1440x900"], reducedMotion: "reduce" });
+  const page = await context.newPage();
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  if (block) await page.route(block, (route) => route.abort());
+  return { context, page, errors };
+}
+
+async function knightCheck(browser: Browser, origin: string, fixture: Fixture): Promise<string> {
+  const { context, page, errors } = await openAt1440(browser, /\/assets\/(idle\/)?knight\.png/);
   try {
-    const page = await context.newPage();
-    const errors: string[] = [];
-    page.on("pageerror", (e) => errors.push(e.message));
-    await page.route(/\/assets\/(idle\/)?knight\.png/, (route) => route.abort());
     await page.addInitScript(SCENE);
     await page.goto(origin + "/");
     await page.waitForFunction(IS_3D, undefined, { timeout: WAIT_MS });
@@ -242,12 +248,8 @@ async function knightCheck(browser: Browser, origin: string, fixture: Fixture): 
 }
 
 async function catalogCheck(browser: Browser, origin: string, fixture: Fixture): Promise<string> {
-  const context = await browser.newContext({ viewport: sizes["1440x900"], reducedMotion: "reduce" });
+  const { context, page, errors } = await openAt1440(browser, /\/assets\/characters\.json/);
   try {
-    const page = await context.newPage();
-    const errors: string[] = [];
-    page.on("pageerror", (e) => errors.push(e.message));
-    await page.route(/\/assets\/characters\.json/, (route) => route.abort());
     await page.addInitScript(SCENE);
     await page.goto(origin + "/");
     await page.waitForFunction(IS_3D, undefined, { timeout: WAIT_MS });
@@ -264,11 +266,8 @@ async function catalogCheck(browser: Browser, origin: string, fixture: Fixture):
 }
 
 async function controlsCheck(browser: Browser, origin: string): Promise<string> {
-  const context = await browser.newContext({ viewport: sizes["1440x900"], reducedMotion: "reduce" });
+  const { context, page, errors } = await openAt1440(browser);
   try {
-    const page = await context.newPage();
-    const errors: string[] = [];
-    page.on("pageerror", (e) => errors.push(e.message));
     await page.goto(origin + "/");
     await page.waitForFunction("document.getElementById('loader').classList.contains('is-done')", undefined, {
       timeout: WAIT_MS,
@@ -368,7 +367,6 @@ function contentType(file: string): string {
     ".json": "application/json",
     ".png": "image/png",
     ".webp": "image/webp",
-    ".jpg": "image/jpeg",
     ".svg": "image/svg+xml",
     ".woff2": "font/woff2",
     ".ico": "image/x-icon",

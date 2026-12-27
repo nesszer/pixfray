@@ -73,13 +73,13 @@ function harness(
     ws.readyState = 1;
     ws.onopen();
   };
-  // a string goes out as it is (pong, broken JSON); anything else as JSON
   // a close from the server with a code, as a real socket reports it (readyState 3 first, then onclose)
   const closeWith = (code: number) => {
     const ws = must(sockets.at(-1));
     ws.readyState = 3;
     ws.onclose({ code });
   };
+  // a string goes out as it is (pong, broken JSON); anything else as JSON
   const send = (data: unknown) =>
     must(sockets.at(-1)).onmessage({ data: typeof data === "string" ? data : JSON.stringify(data) });
   return { client, sockets, events, snapshots, looks, fetches, open, closeWith, send, drops: () => drops };

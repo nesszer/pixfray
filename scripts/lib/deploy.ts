@@ -35,7 +35,10 @@ export function dirtyFiles(porcelain: string): string[] {
   return porcelain
     .split("\n")
     .filter((line) => line.trim())
-    .map((line) => line.slice(3));
+    .map((line) => {
+      const path = line.slice(3);
+      return /[RC]/.test(line.slice(0, 2)) ? path.replace(/^.* -> /, "") : path;
+    });
 }
 
 /** Production deploys only once the release cut has rolled every changes/ fragment into a version (docs/LIVE_FIX.md
@@ -109,9 +112,9 @@ export function deployArgs(opts: Pick<DeployOpts, "mode" | "profile">, tag: stri
 export type LiveSplit = { versionId: string; percentage: number };
 export type LiveDeployment = { id: string; message: string; versions: LiveSplit[] };
 
-type Json = Record<string, unknown>;
-const isObject = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
-const text = (v: unknown): string => (typeof v === "string" ? v : "");
+export type Json = Record<string, unknown>;
+export const isObject = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
+export const text = (v: unknown): string => (typeof v === "string" ? v : "");
 
 /** The newest deployment from `bunx cf workers deployments list --worker <name> --per-page 1` output:
  *  `{deployments:[{id, annotations:{"workers/message"}, versions:[{version_id, percentage}], created_on}]}`.

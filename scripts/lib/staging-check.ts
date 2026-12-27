@@ -7,7 +7,7 @@ import { edgeLimited, parseArenaSnapshot } from "../../src/served/parse.ts";
 import type { SiteConfig } from "../../types/site.ts";
 
 /** One check's line in the report. */
-export type Outcome = "PASS" | "FAIL" | "SKIP";
+type Outcome = "PASS" | "FAIL" | "SKIP";
 export type CheckResult = { name: string; outcome: Outcome; ms: number; detail: string };
 
 /** The site's address without a trailing slash, from MINI_BASE_URL or the test origin in site.config.js. */
@@ -17,16 +17,17 @@ export function baseUrl(env: Record<string, string | undefined>, config: Pick<Si
 
 /** Why this check must not run against `base` (a production origin or production channel domain), or "" when it may. */
 export function productionRefusal(base: string, config: Pick<SiteConfig, "origins" | "channelDomains">): string {
+  const key = (name: string) => name.toLowerCase().replace(/\.$/, "");
   let host: string;
   try {
-    host = new URL(base).hostname.toLowerCase();
+    host = key(new URL(base).hostname);
   } catch {
     return `not a URL: ${base}`;
   }
   const production = [
     new URL(config.origins.production).hostname,
     ...Object.keys(config.channelDomains.production || {}),
-  ].map((h) => h.toLowerCase());
+  ].map(key);
   return production.includes(host) ? `refusing to run against production (${host}); this check is test-site only` : "";
 }
 
@@ -56,7 +57,7 @@ export function redact(text: string, secrets: (string | undefined)[]): string {
 }
 
 /** One rule of public/_headers: a path pattern and the headers it sets. */
-export type HeaderRule = { pattern: string; headers: Record<string, string> };
+type HeaderRule = { pattern: string; headers: Record<string, string> };
 
 /** public/_headers as rules: a line at column 0 starts a pattern, an indented `Name: value` line adds to it. */
 export function parseHeadersFile(text: string): HeaderRule[] {
@@ -173,18 +174,19 @@ export function parseFlags(argv: string[], defaultChannel: string): Flags {
   const flags: Flags = { channel: defaultChannel, chatChannel: "", noChat: false, noRestore: false };
   for (let i = 0; i < argv.length; i++) {
     const [name, inline] = (argv[i] ?? "").split("=", 2) as [string, string | undefined]; // split always has one item
-    const value = () => (inline ?? argv[++i] ?? "").toLowerCase();
+    const value = () => {
+      const v = inline ?? argv[++i] ?? "";
+      if (v === "") throw new Error(name + " needs a value");
+      return v.toLowerCase();
+    };
     if (name === "--channel") flags.channel = value();
     else if (name === "--chat-channel") flags.chatChannel = value();
     else if (name === "--no-chat") flags.noChat = true;
     else if (name === "--no-restore") flags.noRestore = true;
     else if (name === "--wait") {
-      const next = argv[i + 1] ?? "";
-      if (inline !== undefined) flags.wait = secondsFlag("--wait", inline, 1, 600);
-      else if (/^\d+$/.test(next)) {
-        i++;
-        flags.wait = secondsFlag("--wait", next, 1, 600);
-      } else flags.wait = 120;
+      const wait = waitFlag(argv, i, inline);
+      if (wait.used) i++;
+      flags.wait = wait.seconds;
     } else if (name === "--expect-commit") {
       const sha = value();
       if (!/^[0-9a-f]{7,40}$/.test(sha)) throw new Error(`--expect-commit wants 7 to 40 hex characters, got "${sha}"`);
@@ -199,6 +201,14 @@ export function parseFlags(argv: string[], defaultChannel: string): Flags {
   for (const c of [flags.channel, flags.chatChannel])
     if (c && !/^[a-z0-9_]{1,25}$/.test(c)) throw new Error("not a channel name: " + c);
   return flags;
+}
+
+/** The --wait value: the inline text or the next argument when it is digits, else 120 seconds. */
+export function waitFlag(argv: string[], i: number, inline: string | undefined): { seconds: number; used: boolean } {
+  const next = argv[i + 1] ?? "";
+  if (inline !== undefined) return { seconds: secondsFlag("--wait", inline, 1, 600), used: false };
+  if (/^\d+$/.test(next)) return { seconds: secondsFlag("--wait", next, 1, 600), used: true };
+  return { seconds: 120, used: false };
 }
 
 /** A whole number of seconds from `min` to `max`, read from a flag's text (also used by scripts/lib/prod-check.ts). */
@@ -230,4 +240,14 @@ export const formatResult = (r: CheckResult): string =>
 export function summarize(results: CheckResult[]): { line: string; failed: boolean } {
   const n = (o: Outcome) => results.filter((r) => r.outcome === o).length;
   return { line: `${n("PASS")} passed, ${n("FAIL")} failed, ${n("SKIP")} skipped`, failed: n("FAIL") > 0 };
+}
+
+// JSON answers are typed by the caller, which names the fields it reads
+export async function jsonOf<T>(r: Response): Promise<T> {
+  const text = await r.text();
+  try {
+    return JSON.parse(text) as T; // the route's JSON answer; T names the fields read
+  } catch {
+    throw new Error(`${r.status} not JSON: ${text.slice(0, 120)}`);
+  }
 }

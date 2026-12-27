@@ -11,9 +11,6 @@ class FakeElement extends EventTarget {
   checked = false;
   hidden = false;
   textContent = "";
-  className = "";
-  dataset = {};
-  classList = { add() {}, remove() {}, toggle() {} };
   querySelector(): FakeElement | null {
     return null;
   }

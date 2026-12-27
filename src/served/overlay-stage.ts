@@ -213,7 +213,7 @@ export function duelFor(p: Player) {
 }
 // Over the cap the stage keeps the most recent chatters and never touches a fighter (open duel or replay). A profile
 // sent off stage is remembered with its server lastSeen, so the next snapshot doesn't bring it straight back.
-export const isFighter = (p: Player) => inReplay(p) || duelFor(p) !== null;
+const isFighter = (p: Player) => inReplay(p) || duelFor(p) !== null;
 export const droppedAt = new Map<string, number>(); // userId -> the profile's server lastSeen when it left the stage
 // remember=false (the stage cap shrank, nobody took the place) lets a later snapshot bring it back as room frees.
 export function dropPlayer(p: Player, remember = true) {

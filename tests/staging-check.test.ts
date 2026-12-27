@@ -39,6 +39,7 @@ test("staging check: the test origin by default; production and its channel doma
     "https://PROD.example/",
     "http://prod.example:8443",
     "https://chat.alice.example",
+    "https://prod.example.",
   ])
     assert.match(productionRefusal(base, CONFIG), /^refusing to run against production/, base);
   assert.match(productionRefusal("not a url", CONFIG), /^not a URL/);
@@ -177,4 +178,10 @@ test("staging check: the restore comparison ignores only when a player was last 
   assert.notEqual(comparableLists([...board, { username: "b" }], catalog).board, before.board);
   assert.notEqual(comparableLists(board, [...catalog, { id: "v-x" }]).catalog, before.catalog);
   assert.throws(() => comparableLists({ error: "x" }, catalog), /not a list/);
+});
+
+test("staging check: a channel flag with no value is a usage error", () => {
+  assert.throws(() => parseFlags(["--channel"], "home"), /--channel needs a value/);
+  assert.throws(() => parseFlags(["--channel="], "home"), /--channel needs a value/);
+  assert.throws(() => parseFlags(["--chat-channel"], "home"), /--chat-channel needs a value/);
 });

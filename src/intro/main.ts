@@ -145,6 +145,7 @@ function fighter(id: string, height: number, opts: VoxelOptions, density: number
   const targetRows = Math.round(height * (small ? density * 0.75 : density));
   const step = Math.max(2, Math.round(frame.h / targetRows));
   const sprite = sampleSprite(img, frame, step);
+  if (!sprite.cells.length) return null;
   const f = new VoxelFighter(sprite, {
     size: height / sprite.rows,
     shadows: !small,

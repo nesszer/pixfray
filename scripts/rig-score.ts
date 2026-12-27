@@ -6,7 +6,6 @@
 // tests/fixtures/rig/scores.json,
 // screenshots/rig-sheet.png (still + 4 frames at 4x) and screenshots/rig-preview.html (looping preview of the 15 rig
 // pictures).
-import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
@@ -17,6 +16,7 @@ import { removeBackground, spritifyArt, TAP_CUT, type Img } from "../src/spritif
 import { MEDIAPIPE_VERSION } from "../src/tap-files.ts";
 import { launchChrome } from "../tests/chrome.ts";
 import { CUTOUT_DIR, iou, label } from "./lib/cutout-score.ts";
+import { cachedModel } from "./lib/model-file.ts";
 import { loadSegmenter, modelFile as tapModelFile, segmentMask, tapPoint } from "./lib/tap-model.ts";
 import { blank, blit, decodePng, encodePng, resizeNearest, type Image } from "./lib/png-io.ts";
 
@@ -35,25 +35,10 @@ const argAfter = (flag: string) => {
 };
 const writePath = argAfter("--write") ?? SCORES_FILE;
 const sheetPath = argAfter("--sheet") ?? SHEET_FILE;
-const previewPath = PREVIEW_FILE;
 const wantJson = args.includes("--json");
 const wantCpu = args.includes("--cpu");
 const appCut = args.includes("--app-cut");
 const tapCut = args.includes("--tap-cut");
-
-async function poseModelFile() {
-  if (!existsSync(MODEL_FILE)) {
-    const res = await fetch(POSE_MODEL_URL);
-    if (!res.ok) throw new Error(`model download: HTTP ${res.status}`);
-    mkdirSync(path.dirname(MODEL_FILE), { recursive: true });
-    writeFileSync(MODEL_FILE, new Uint8Array(await res.arrayBuffer()));
-  }
-  const bytes = readFileSync(MODEL_FILE);
-  const sha = createHash("sha256").update(bytes).digest("hex");
-  if (bytes.length !== POSE_MODEL_BYTES || sha !== POSE_MODEL_SHA256)
-    throw new Error(`${MODEL_FILE}: ${bytes.length} bytes, sha256 ${sha}; delete it to download again`);
-  return bytes;
-}
 
 const TYPES: Record<string, string> = {
   ".html": "text/html",
@@ -78,8 +63,7 @@ function serve(model: Buffer, tapModel: Buffer | null) {
     [/^\/pic\/([a-z0-9-]+)\.png$/, (m) => readFileSync(fixtureFile(m[1] ?? "", ".png"))],
     [/^\/mask\/([a-z0-9-]+)\.mask\.png$/, (m) => readFileSync(fixtureFile(m[1] ?? "", ".mask.png"))],
   ];
-  const tapFile = tapModel;
-  if (tapFile) routes.push([/^\/model\.tflite$/, () => tapFile]);
+  if (tapModel) routes.push([/^\/model\.tflite$/, () => tapModel]);
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://x").pathname;
     for (const [re, body] of routes) {
@@ -163,7 +147,12 @@ function cutArt(img: Img, truth: Uint8Array) {
 }
 
 async function runModel() {
-  const model = await poseModelFile();
+  const model = await cachedModel({
+    url: POSE_MODEL_URL,
+    bytes: POSE_MODEL_BYTES,
+    sha256: POSE_MODEL_SHA256,
+    file: MODEL_FILE,
+  });
   const tapModel = tapCut ? await tapModelFile() : null;
   const { server, origin } = await serve(model, tapModel);
   const browser = await launchChrome();
@@ -450,7 +439,7 @@ async function runModel() {
       `cut: ${r.cut.sheet ? "sheet" : esc(r.cut.reason ?? "-")} (${r.cut.pose_ms}+${r.cut.rig_ms} ms)`;
     blocks.push(previewBlock(r.name, meta, kept.get(r.name)));
   }
-  writePreview("Pose rig pilot — the 15 rig pictures (still, then walk loop)", blocks, previewPath);
+  writePreview("Pose rig pilot — the 15 rig pictures (still, then walk loop)", blocks, PREVIEW_FILE);
 }
 
 function paste(dst: Image, src: Image, dx: number, dy: number) {

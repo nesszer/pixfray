@@ -3,13 +3,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ChannelRoom } from "../server/channel.ts";
-import {
-  CHANNEL_PER_DAY,
-  CHATTER_PER_HOUR,
-  CHATTER_PER_MINUTE,
-  DUELS_PER_DAY,
-  MOD_RESERVE,
-} from "../server/chat-budget.ts";
+import { DUELS_PER_DAY } from "../server/duel-day.ts";
+import { CHANNEL_PER_DAY, CHATTER_PER_HOUR, CHATTER_PER_MINUTE, MOD_RESERVE } from "../server/chat-budget.ts";
 import { claimMessage, commandsToday, EVENTSUB_DEDUPE_MS } from "../server/dedupe.ts";
 import { asEnv, fakeCtx, fakeSql } from "./fakes.ts";
 import { roomCall } from "./worker-fakes.ts";
@@ -137,10 +132,13 @@ test("Twitch's own messages pass a channel at its limit", async () => {
   assert.equal((await say(r, "", { type: "revocation", bot: false })).reason, "chat_disconnected");
 });
 
+// the count is kept per sql handle, so a new handle on the same tables is a restarted room
+const restartOf = (db: ReturnType<typeof fakeSql>) =>
+  new Proxy(db, { get: (_, key) => (key === "exec" ? db.exec.bind(db) : undefined) });
+
 test("the day's count survives a restart and the sweep, and a duplicate doesn't add to it", () => {
   const db = fakeSql();
-  // the count is kept per sql handle, so a new handle on the same tables is a restarted room
-  const restart = () => new Proxy(db, { get: (_, key) => (key === "exec" ? db.exec.bind(db) : undefined) });
+  const restart = () => restartOf(db);
   let sql = restart(),
     now = START;
   for (let i = 0; i < 40; i++) {
@@ -163,7 +161,7 @@ test("a line from before midnight that arrives after it doesn't use up the new d
   claimMessage(db, "late", midnight - 2_000, midnight + 5_000);
   claimMessage(db, "new", midnight + 6_000, midnight + 6_000);
   assert.equal(commandsToday(db, midnight + 6_000), 1);
-  const restarted = { exec: db.exec.bind(db) } as typeof db; // a new handle on the same tables, all this code uses of it
+  const restarted = restartOf(db);
   assert.equal(commandsToday(restarted, midnight + 6_000), 1);
   assert.equal(commandsToday(db, midnight - 1), 2, "a clock that steps back a day finds that day's own count");
 });
@@ -201,7 +199,6 @@ test("duel limit: at 500 duels a day a new challenge, a bot fight and a rematch 
   now += 10 * 60_000;
   assert.match(await r.line("u1", "alice", "!fight @pixfray"), DUEL_LIMIT_TEXT, "a bot fight answers after 10 minutes");
   assert.equal(r.state().duels.length, duels, "no duel opened or started");
-  // The bot joins the arena as a fighter before a bot fight is refused; its row is the only new one.
   assert.deepEqual(
     money(r).filter(([id]) => before.some(([b]) => b === id)),
     before,

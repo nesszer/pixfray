@@ -396,3 +396,15 @@ test("CI workflow runs on fork PRs into main and by hand in one job, scans for s
   assert.ok(scan.steps.some((s: Step) => /gitleaks git --config \.gitleaks\.toml --redact/.test(s.run || "")));
   assert.doesNotMatch(readFileSync(".github/workflows/ci.yml", "utf8"), /secrets\./);
 });
+
+test("rollback takes no percentage and deploy takes no version", () => {
+  assert.equal(parseArgs(["rollback", "--target", "production"]).command, "rollback");
+  assert.throws(
+    () => parseArgs(["rollback", "--target", "production", "--percentage", "50"]),
+    /rollback does not take --percentage/,
+  );
+  assert.throws(
+    () => parseArgs(["deploy", "--target", "production", "--version", "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa"]),
+    /deploy does not take --version/,
+  );
+});

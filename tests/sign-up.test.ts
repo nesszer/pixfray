@@ -225,10 +225,19 @@ test("the session is as old as the Twitch sign-in, and a retry never extends the
   assert.equal((sessions[0] as Session).verifiedAt, asked);
 });
 
+// A channel the owner has not approved yet: held, with the reason it was held.
+const heldForReview = {
+  id: "55",
+  login: "nightowl",
+  enabledAt: 1,
+  pausedAt: 1,
+  pausedBy: "owner",
+  review: { reasons: ["new"], at: 1 },
+};
+
 test("a channel held for approval is named as waiting", async (t) => {
   const { env } = environment();
-  const review = { reasons: ["new"], at: 1 };
-  const held = { id: "55", login: "nightowl", enabledAt: 1, pausedAt: 1, pausedBy: "owner", review };
+  const held = heldForReview;
   await record(env, "channel:nightowl", held, Date.now() + DAY);
   twitch(t);
   const cookie = await ask(env);
@@ -320,9 +329,7 @@ test("a sign-up that stops prints why: at Twitch, on the way back, held for appr
   await confirm(env, cookie, "POST", "?user=55");
   assert.deepEqual(lines(), [{ message: "yes_failed", channel: "nightowl" }]);
   store.write = write;
-  const review = { reasons: ["new"], at: 1 };
-  const held = { id: "55", login: "nightowl", enabledAt: 1, pausedAt: 1, pausedBy: "owner", review };
-  await record(env, "channel:nightowl", held, Date.now() + DAY);
+  await record(env, "channel:nightowl", heldForReview, Date.now() + DAY);
   await confirm(env, cookie, "POST", "?user=55");
   assert.deepEqual(lines(), [{ message: "refused", channel: "nightowl", reason: "review" }]);
 });

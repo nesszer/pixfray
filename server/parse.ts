@@ -27,7 +27,9 @@ const optRepoRef = (v: unknown): v is { id: number } | null | undefined =>
 const isPrice = (v: unknown): v is number | undefined =>
   v === undefined || (Number.isInteger(v) && v >= 0 && v <= 1000000);
 const ABILITIES: readonly AbilityName[] = ["strike", "heavy", "heal"];
-const isAbility = (v: unknown): v is AbilityName => ABILITIES.some((a) => a === v);
+export const isAbility = (v: unknown): v is AbilityName => ABILITIES.some((a) => a === v);
+/** A string field cut to n characters; anything else is an empty string. */
+export const str = (v: unknown, n: number): string => (typeof v === "string" ? v.slice(0, n) : "");
 
 const INVALID_BODY = "invalid_body";
 
@@ -291,7 +293,6 @@ export function parseDevChat(body: JsonObject): Parsed<DevChat> {
   const account = parseDevAccount(body);
   return account.ok ? ok({ ...account.value, mod: body.mod === true }) : account;
 }
-export const parseRoomDevLive = parseDevLive;
 
 // ---------- POST /api/eventsub, after the signature check ----------
 
@@ -421,7 +422,7 @@ const optStringOrNull = (v: unknown): v is string | null | undefined => v == nul
 const optNumberOrNull = (v: unknown): v is number | null | undefined => v == null || typeof v === "number";
 const isStrings = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
 const isObjects = (v: unknown): v is JsonObject[] => Array.isArray(v) && v.every(isObject);
-const parseText = (text: string): unknown => {
+export const parseText = (text: string): unknown => {
   try {
     return JSON.parse(text);
   } catch {
@@ -550,8 +551,7 @@ export function parseCfEnvelope(v: unknown): Parsed<CfEnvelope> {
   if (!isObject(v)) return bad(CLOUDFLARE);
   const { success, errors } = v;
   if (!optBoolean(success)) return bad(CLOUDFLARE);
-  if (errors === undefined) return ok({ success, errors: undefined });
-  if (errors === null) return ok({ success, errors: null });
+  if (errors === undefined || errors === null) return ok({ success, errors });
   return Array.isArray(errors) ? ok({ success, errors }) : bad(CLOUDFLARE);
 }
 /** One workersInvocationsAdaptive row of the GraphQL Analytics answer. */

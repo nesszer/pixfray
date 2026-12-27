@@ -53,8 +53,9 @@ const BADGE_READERS = new Set(["server/eventsub.ts", "server/sentry-rules.ts"]);
 const LINE_LIMIT = 800;
 const AGENTS_BYTE_LIMIT = 8192;
 const EXACT_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/; // x.y.z with an optional tag
-const ORDER_BY = /\bORDER\s+BY\b([\s\S]*?)(?=\bLIMIT\b|[`"';)]|$)/gi; // up to LIMIT or the end of the SQL string
+const ORDER_BY = /\bORDER\s+BY\b((?:\\?["`]\w+\\?["`]|[^"`';)])*?)(?=\bLIMIT\b|(?!\\?["`]\w+\\?["`])\\?["`';)]|$)/gi; // up to LIMIT or the end of the SQL string; a quoted key ("created_at") is part of the key
 const TIE_UNSAFE_KEY = /(^|_)(at|time)$|_seen$/i; // timestamps: two rows can share one
+const CAMEL_TIME_KEY = /[a-z](At|Time)$/; // createdAt, updatedTime (case-sensitive, so `chat` and `format` pass)
 
 const exists = (file: string): boolean => existsSync(path.join(process.cwd(), file));
 const readText = (file: string): string => readFileSync(path.join(process.cwd(), file), "utf8");
@@ -329,8 +330,9 @@ const orderByTiebreak: HardRule = {
           (keys[0] ?? "")
             .replace(/\s+(ASC|DESC)\b.*$/i, "")
             .split(".")
-            .pop() ?? "";
-        if (!TIE_UNSAFE_KEY.test(column)) continue;
+            .pop()
+            ?.replace(/[\\"`]/g, "") ?? "";
+        if (!TIE_UNSAFE_KEY.test(column) && !CAMEL_TIME_KEY.test(column)) continue;
         const line = content.slice(0, match.index ?? 0).split("\n").length;
         hits.push({
           file,

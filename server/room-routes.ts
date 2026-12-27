@@ -34,9 +34,9 @@ import {
   parseBotSent,
   parseCheckinTest,
   parseDevChat,
+  parseDevLive,
   parseProfileInput,
   parseRoomAdminBody,
-  parseRoomDevLive,
   parseRoomEventsub,
   parseSentryChat,
   parseSentryForget,
@@ -427,7 +427,7 @@ const ROUTES: { [route: string]: Handler } = {
   // Pretend the channel is live ({live:true}, a new stream id unless streamId is given), offline ({live:false}), or
   // ask Twitch again ({live:null}).
   "POST /dev-live": devOnly(
-    parsed(parseRoomDevLive, async (room, { channel }, { live, streamId }) => {
+    parsed(parseDevLive, async (room, { channel }, { live, streamId }) => {
       const now = Date.now(),
         shown = setDevLive(room, live, streamId, now);
       await unparkIfLive(room, channel, now, "wake:dev-live");

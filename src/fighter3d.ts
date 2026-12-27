@@ -37,7 +37,7 @@ export interface Look {
 export type ScreenBox = { x0: number; y0: number; x1: number; y1: number }; // a fighter's box on the canvas, CSS pixels
 export type Fighter3D = {
   set: (look: Look | null | undefined) => void;
-  setRival: (look: Look | null) => void; // the opponent, mirrored; built now, it gathers in when a duel starts
+  setRival: (look: Look | null) => void; // the opponent, mirrored; built now, it gathers out when the winner is called
   duel: (seconds: number | null) => void; // seconds into the duel, or null to stand alone
   memory: () => { geometries: number; textures: number; leaving: number; rivalsLeaving: number; slow: boolean }; // renderer counts and exits still running, for the disposal test
   screen: () => { kai: ScreenBox | null; rival: ScreenBox | null }; // where each fighter's box lands on the canvas, for the overlap test
@@ -343,8 +343,8 @@ export function createFighter3D(canvas: HTMLCanvasElement, { zoom = 1 }: { zoom?
     }
     if (rival) {
       const step = swing?.by === "rin" ? lunge : 0,
-        // stands apart and facing the viewer's fighter before the command; gathers in at the duel's start; gone when the winner is called
-        built = at < 0 ? 1 : range(at, -0.5, 0.6) * (1 - range(at, 6.05, DUEL_END));
+        // stands apart and facing the viewer's fighter before the command, built through the duel; gone when the winner is called
+        built = 1 - range(at, 6.05, DUEL_END);
       rival.group.visible = built > 0;
       rival.group.position.set(DUEL_X - step + shake, 0, 0.15);
       rival.group.rotation.y = -TURN_TO_FACE * mood; // turns back toward the viewer's fighter

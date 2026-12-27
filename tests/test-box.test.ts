@@ -14,8 +14,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 
 const REPO = resolve(import.meta.dirname, "..");
 const SCRIPT = join(REPO, "scripts", "test-box.ts");

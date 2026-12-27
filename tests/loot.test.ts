@@ -180,15 +180,7 @@ test("rollLoot never gives pets or pet colors, and a kind with no price is never
     if (r.outcome === "cosmetic") seen.add(r.kind);
   }
   assert.ok(!seen.has("petcolor") && seen.size > 0);
-  const noRecolor = {
-    lootOwnedCommon: 25,
-    lootOwnedRare: 50,
-    tauntPrice: 10,
-    titlePrice: 15,
-    accessoryPrice: 25,
-    trailPrice: 40,
-    effectPrice: 50,
-  };
+  const { recolorPrice: _recolorPrice, ...noRecolor } = PRICES;
   const seenNoRecolor = new Set<string>();
   const rand2 = lcg(9);
   for (let i = 0; i < 5000; i++) {

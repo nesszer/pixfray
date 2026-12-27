@@ -343,3 +343,11 @@ test("encoders and resizers give the stored results", () => {
     for (const c of chunksOf(f))
       assert.equal(c.crc, zlib.crc32(Buffer.concat([Buffer.from(c.type, "latin1"), c.body])), c.type + " CRC");
 });
+
+test("a palette index equal to the entry count is refused", () => {
+  const pal = Buffer.from([255, 0, 0, 0, 255, 0]);
+  const picture = (index: number) =>
+    file({ width: 1, height: 1, depth: 8, ctype: 3, palette: pal, raw: scanlines([packRow([index], 8)], 1, 0) });
+  assert.deepEqual([...png.decodePng(picture(1)).data], [0, 255, 0, 255]);
+  assert.throws(() => png.decodePng(picture(2)), /bad PNG palette index 2/);
+});
