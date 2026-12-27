@@ -1,7 +1,18 @@
 // The try-out fight on /start: what counts as a channel name, and that every example duel ends and stays in the game's ranges.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { planDuel, typedChannel } from "../src/start-duel.ts";
+import { readFileSync } from "node:fs";
+import { ATTACKS, planDuel, typedChannel } from "../src/start-duel.ts";
+
+test("ATTACKS: each duelist's attack picture sits where the character list has it", () => {
+  const list: { id: string; animations: { attack: object[] } }[] = JSON.parse(
+    readFileSync(import.meta.dirname + "/../public/assets/characters.json", "utf8"),
+  );
+  for (const [id, { cell }] of Object.entries(ATTACKS)) {
+    const frame = list.find((c) => c.id === id)?.animations.attack[1];
+    assert.partialDeepStrictEqual(frame, cell, id);
+  }
+});
 
 test("typedChannel reads a name, an @name or a twitch.tv link, and nothing else", () => {
   for (const [raw, name] of [

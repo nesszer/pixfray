@@ -1,9 +1,8 @@
-// /start: a fight to try with your own channel name, the Twitch sign-in that turns PixFray on for a streamer's channel,
-// and the setup steps.
+// /start: the streamer's page. Five scenes over a 3D arena that plays the visitor's own channel name, the Twitch sign-in
+// that turns PixFray on for their channel, and the setup steps.
 import { api, busy, button, errorText, h, $ } from "./ui.ts";
-import { scrub, skyBackdrop } from "./scrub.ts";
-import { startArena } from "./start-arena.ts";
 import { typedChannel } from "./start-duel.ts";
+import type { Scene } from "./start-scene.ts";
 import site from "../site.config.js";
 
 const ENV = location.origin === site.origins.test ? "test" : "production";
@@ -14,32 +13,118 @@ const TURNSTILE_KEY = site.turnstile?.[ENV] || "";
 const query = new URLSearchParams(location.search),
   error = query.get("error") || "";
 
-// The example fight: whatever name is typed walks in and duels. The name stays on the page.
-const section = $("#try"),
-  calm = matchMedia("(prefers-reduced-motion: reduce)").matches,
-  arena = startArena(calm, site.bot?.[ENV] || "bot");
-let typed = "",
-  plain = true; // the sign-in shows its ordinary invitation, not a question or a problem
+// ---- the scenes. Live, they share one stage that stays put while the page scrolls by, and the scroll picks the scene.
+// Without WebGL, on a machine too slow for it, or where the copy doesn't fit the window, they are sections over pictures.
+const root = document.documentElement,
+  ring = $("#ring"),
+  stage = $("#ring-stage"),
+  beats = [...document.querySelectorAll<HTMLElement>(".beat")],
+  calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+let arena: Scene | null = null,
+  loading = false,
+  broken = !window.WebGL2RenderingContext, // no arena on this page load any more
+  name = "", // what stands over the streamer's fighter, once there is one
+  asked = false; // the visitor pressed Start the fight before the arena was there
+const live = () => root.classList.contains("is-live");
+/** Where the scroll is, 0 at the first scene to 4 at the last. */
+const progress = () => (-ring.getBoundingClientRect().top / Math.max(1, ring.offsetHeight - stage.offsetHeight)) * 4;
+const current = () => {
+  if (live()) return Math.min(4, Math.max(0, Math.round(progress())));
+  const middle = beats.findIndex((b) => b.getBoundingClientRect().bottom > innerHeight / 2);
+  return middle < 0 ? 4 : middle;
+};
+function goTo(beat: number, behavior: ScrollBehavior = "instant") {
+  const top = live()
+    ? ring.getBoundingClientRect().top + ((ring.offsetHeight - stage.offsetHeight) * beat) / 4
+    : (beats[beat]?.getBoundingClientRect().top ?? 0);
+  scrollBy({ top, behavior });
+}
+let on = 0, // the scene the visitor was last at, or -1 under the scenes
+  length = 0; // how tall the scenes were then
+function mark() {
+  const beat = current();
+  on = scrollY > ring.offsetTop + ring.offsetHeight ? -1 : beat;
+  length = ring.offsetHeight;
+  beats.forEach((b, i) => b.classList.toggle("on", i === beat));
+}
+/** On phones the copy stands above the fighters: where it ends on the stage. Beside them, nothing is in their way. */
+const copyEnd = () => {
+  const copy = innerWidth <= 760 && beats[Math.max(0, on)];
+  return copy ? copy.offsetTop + copy.offsetHeight : 0;
+};
+/** Every scene's copy fits the window under the header, so nothing is cut off on a stage that can't scroll. */
+function fits() {
+  const top = innerWidth <= 760 ? 80 : 72;
+  return beats.every((b, i) => {
+    const above = i === 4 ? 96 : top;
+    // beside the fighters the copy stands in the middle, so it needs the header's room on both sides
+    return b.offsetHeight + above + (innerWidth > 760 && i < 4 ? above : 16) <= stage.clientHeight;
+  });
+}
+function layout() {
+  const beat = on, // read before the page changes: a turned phone has already moved everything
+    tall = length,
+    below = $("main").getBoundingClientRect().top;
+  root.classList.toggle("is-live", !broken);
+  if (!broken && !fits()) root.classList.remove("is-live");
+  root.dataset.scene = !live() ? "still" : arena ? "live" : "loading";
+  if (ring.offsetHeight !== tall) {
+    // the page got longer or shorter: keep what the visitor was looking at in view
+    if (beat > 0) goTo(beat);
+    else if (beat < 0) scrollBy({ top: $("main").getBoundingClientRect().top - below, behavior: "instant" });
+  }
+  mark();
+  if (live()) void load();
+}
+async function load() {
+  if (arena || loading) return;
+  loading = true;
+  const lost = () => {
+    arena = null;
+    broken = true;
+    layout();
+  };
+  try {
+    const { startScene } = await import("./start-scene.ts");
+    const parts = {
+      canvas: $<HTMLCanvasElement>("#ring-scene"),
+      tags: $("#ring-tags"),
+      progress,
+      copyEnd,
+      calm,
+      onFail: lost,
+    };
+    arena = await startScene(parts);
+    if (asked) arena.duel(name);
+    else if (name) arena.call(name);
+    layout();
+  } catch {
+    lost();
+  }
+}
+addEventListener("scroll", mark, { passive: true });
+addEventListener("resize", layout);
+// The scenes off screen are only see-through, so a keyboard or a screen reader can still reach them: bring them in then.
+stage.addEventListener("focusin", (e) => {
+  const beat = beats.findIndex((b) => b.contains(e.target as Node)); // a focus event's target is a node
+  if (live() && beat >= 0 && beat !== current()) goTo(beat);
+});
+for (const b of document.querySelectorAll("[data-again]")) b.addEventListener("click", () => arena?.again());
 $<HTMLFormElement>("#try-form").addEventListener("submit", (e) => {
   e.preventDefault();
-  const field = $<HTMLInputElement>("#try-channel");
-  typed = field.value = typedChannel(field.value);
-  if (plain) $("#signup-title").textContent = invitation();
-  arena.start(typed);
-  // phones: put the keyboard away and bring the whole scene up
-  field.blur();
-  $("#try-live").scrollIntoView({ block: "nearest", behavior: calm ? "auto" : "smooth" });
+  const field = $<HTMLInputElement>("#try-channel"),
+    typed = (field.value = typedChannel(field.value));
+  if (!typed) return field.focus();
+  name = typed;
+  asked = true;
+  arena?.duel(name);
+  field.blur(); // phones: put the keyboard away, it covers the fight
 });
-const invitation = () => `Put this on ${typed || "your channel"}`;
-// A question or a problem goes above the scene, right under the headline.
+// A question or a problem takes the place of the copy and the name box in the first scene.
 function ask(asking: boolean) {
-  plain = !asking;
-  section.classList.toggle("is-asking", asking);
-  const card = $<HTMLElement>("#signup");
-  // only when it isn't there yet: moving the card would reload the Turnstile check inside it
-  if (!asking) {
-    if (section.lastElementChild !== card) section.append(card);
-  } else if ($(".try-head").nextElementSibling !== card) $(".try-head").after(card);
+  root.classList.toggle("is-asking", asking);
+  for (const id of ["#signup-title", "#signup-text"]) $(id).hidden = !asking;
+  if (asking) goTo(0);
 }
 
 const PROBLEMS: Record<string, string | undefined> = {
@@ -61,7 +146,7 @@ function show(title: string, text: string, actions: HTMLElement[] = [], problem 
   $("#signup-title").textContent = title;
   $("#signup-text").textContent = text;
   $("#signup-actions").replaceChildren(...actions);
-  // the closing band repeats the card's main link as a plain button, so the page ends on the next step with one primary action
+  // the last scene repeats the main link; it is empty while a question is open
   $("#ready-actions").replaceChildren(
     ...actions.filter((n) => n.matches("a.btn-primary")).map((n) => n.cloneNode(true)),
   );
@@ -70,6 +155,7 @@ function show(title: string, text: string, actions: HTMLElement[] = [], problem 
   box.textContent = problem;
   box.hidden = !problem;
   box.className = "callout small" + (problem ? " warning" : "");
+  layout(); // the copy got longer or shorter
 }
 function signIn(mods = true) {
   const href = "/auth/login?" + new URLSearchParams(mods ? { signup: "1" } : { signup: "1", mods: "0" }),
@@ -92,9 +178,8 @@ else signInCard(PROBLEMS[error]);
 function signInCard(problem = "") {
   ask(Boolean(problem));
   show(
-    problem ? "Sign in with the Twitch account you stream on" : invitation(),
-    (problem ? "" : "PixFray is free. Sign in with the Twitch account you stream on. ") +
-      "You confirm the channel, then PixFray turns on and the Stream setup page opens. Twitch asks you to allow reading your moderator list" +
+    "Sign in with the Twitch account you stream on",
+    "You confirm the channel, then PixFray turns on and the Stream setup page opens. Twitch asks you to allow reading your moderator list" +
       (BOT ? " and the PixFray bot in your chat." : "."),
     error === "denied" ? [signIn(), signIn(false)] : [signIn()],
     problem,
@@ -103,10 +188,8 @@ function signInCard(problem = "") {
 }
 // The question between Twitch and setup: Twitch signs in whichever account the browser has open, so the name comes first.
 async function askChannel(problem = "") {
-  const card = $("#signup");
   ask(true);
   show("Checking your Twitch account", "One moment.");
-  card.scrollIntoView({ block: "nearest" });
   const r = await api("/auth/confirm");
   if (!r.ok) {
     const again = button("Try again", () => askChannel(), { class: "btn btn-primary" });
@@ -119,7 +202,9 @@ async function askChannel(problem = "") {
   const { id, displayName } = r.data.user,
     known = Boolean(r.data.known),
     waiting = Boolean(r.data.waiting);
-  arena.start(displayName, false); // the scene under the question shows the channel it asks about
+  name = displayName; // the arena behind the question shows the channel it asks about
+  asked = false;
+  arena?.call(name);
   let tried = false; // a yes that failed may have turned the channel on first, so the page can't say nothing was set up
   // One answer at a time: both buttons wait while either is sent.
   const send = (params: Record<string, string>) =>
@@ -159,7 +244,6 @@ async function askChannel(problem = "") {
           ? "PixFray turns on for this channel and its bot joins the chat. Is it the one you stream on?"
           : "PixFray turns on for this channel. Is it the one you stream on?";
   show(title, text, [yes, other], problem);
-  card.scrollIntoView({ block: "nearest" });
   yes.focus({ preventScroll: true });
 }
 // Only Twitch can change which account it signs in, so the person switches there first.
@@ -175,7 +259,6 @@ function switchAccount(declined = "") {
     ],
   );
   startCheck();
-  $("#signup").scrollIntoView({ block: "nearest" });
 }
 
 // Turnstile (server/turnstile.ts): the widget sits above the sign-in button, and each sign-in link carries its token
@@ -222,7 +305,8 @@ function botCheck(sitekey: string) {
     e.preventDefault();
     hint.textContent = "Finish the check above, then sign in with Twitch.";
     hint.hidden = false;
-    $("#signup").scrollIntoView({ block: "center" });
+    goTo(0);
+    layout();
   });
   const script = h("script", { src: "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" });
   script.addEventListener("load", () => {
@@ -244,67 +328,3 @@ function botCheck(sitekey: string) {
   });
   document.head.append(script);
 }
-
-// The setup steps scroll past a scene that shows each one: the overlay framed as an OBS source, a bot reply in chat,
-// !fight and !accept starting a duel, then the ranking pillars. The middle of the window picks the step.
-const steps = [...document.querySelectorAll(".story .step-grid > li")],
-  cap = $("#story-cap");
-const CAPS = [
-  "The overlay is one browser source, drawn over your game.",
-  BOT
-    ? "The PixFray bot answers duel commands in your chat."
-    : "With the Duel module off, PixFray's bot is the only one that answers.",
-  "!fight and !accept start the duel on stream.",
-  "Every win climbs the ranks your mods look after.",
-];
-const KEYS = [2, 7, 12, 17].map((f) => f / 19); // 20 frames, 5 per step; each step settles on its middle frame
-let active = -1;
-const narrow = matchMedia("(max-width: 960px)");
-function storyAt() {
-  // phones pin the scene as a strip along the top, so the step that counts is the one mid-way down the rest of the screen
-  const top = narrow.matches ? Math.max(0, $(".story-stage").getBoundingClientRect().bottom) : 0;
-  const mid = (top + innerHeight) * 0.5,
-    c = steps.map((li) => {
-      const r = li.getBoundingClientRect();
-      return r.top + r.height / 2;
-    });
-  // c[...]!: in range: start/index.html has the 4 steps, n is the last index and i < n
-  const n = c.length - 1,
-    gap = (c[n]! - c[0]!) / n;
-  let s = mid < c[0]! ? (mid - c[0]!) / gap : mid >= c[n]! ? n + (mid - c[n]!) / gap : 0; // c[...]!: as above
-  for (let i = 0; i < n; i++)
-    // c[...]!: as above
-    if (mid >= c[i]! && mid < c[i + 1]!) {
-      s = i + (mid - c[i]!) / (c[i + 1]! - c[i]!); // c[...]!: as above
-      break;
-    }
-  s = Math.max(-1, Math.min(n + 1, s));
-  const k = Math.max(0, Math.min(n, Math.round(s)));
-  if (k !== active) {
-    active = k;
-    steps.forEach((li, i) => li.classList.toggle("is-active", i === k));
-    cap.textContent = CAPS[k]!; // in range: k is clamped to the 4 steps, one caption each
-  }
-  // each step's scene drifts through its own 5 frames; the cut to the next scene is a short dissolve half-way between steps
-  const i = Math.floor(s),
-    t = s - i,
-    f = 5 * i + 2;
-  const frame =
-    s < 0
-      ? 2 + 2 * s
-      : s >= n
-        ? 5 * n + 2 + 2 * (s - n)
-        : t < 0.4
-          ? f + 5 * t
-          : t < 0.6
-            ? f + 2 + (t - 0.4) / 0.2
-            : f + 3 + 5 * (t - 0.6);
-  return Math.max(0, Math.min(19, frame)) / 19;
-}
-skyBackdrop();
-document.documentElement.classList.add("has-story");
-scrub($<HTMLCanvasElement>("#story-scene"), {
-  frames: Array.from({ length: 20 }, (_, i) => "/assets/scene/seq/start-" + String(i).padStart(2, "0") + ".webp"),
-  progress: storyAt,
-  keys: KEYS,
-});

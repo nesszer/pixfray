@@ -466,6 +466,22 @@ let failure: { error: unknown } | null = null;
 type TestSize = Test["size"] & { seconds?: number };
 // Marks a test that takes 6 s or more on a cloud box in Blood Browser, with its seconds: they share the tests out over the
 // boxes evenly. bun run test:ui:box says when a number no longer fits.
+// /start: its arena turns itself into pictures on a machine too slow for it, as a box without a GPU is. Even frame times
+// keep it live, so a test asks for the pictures by name.
+const steadyFrames = (page: Page) =>
+  page.addInitScript(() => {
+    const next = requestAnimationFrame.bind(window);
+    let time = 0;
+    window.requestAnimationFrame = (draw) => next(() => draw((time += 20)));
+  });
+const sceneIs = (page: Page, state: "live" | "still") =>
+  page.waitForSelector(`html[data-scene="${state}"]`, { timeout: 30_000 });
+const scrollToScene = (page: Page, scene: number) =>
+  page.evaluate((scene) => {
+    const ring = document.querySelector<HTMLElement>("#ring"),
+      stage = document.querySelector<HTMLElement>("#ring-stage");
+    if (ring && stage) scrollTo(0, ring.offsetTop + ((ring.offsetHeight - stage.offsetHeight) * scene) / 4);
+  }, scene);
 const slow = (seconds: number, size: TestSize): TestSize => ({ ...size, seconds });
 async function withPage({ seconds = FAST, ...size }: TestSize, fn: Test["fn"]) {
   // the caller's line: line 1 of the stack is the message, line 2 withPage, line 3 the caller
@@ -3024,7 +3040,8 @@ try {
   }
   // 8. /start: open sign-up, and each reason Twitch sign-in can send someone back, at 1280/390.
   for (const s of sizes)
-    await withPage(slow(7, s), async (page) => {
+    await withPage(slow(25, s), async (page) => {
+      await steadyFrames(page);
       await page.goto(base + "/start/");
       await attrIs(page, "#signup-actions a.btn-primary", "href", "/auth/login?signup=1");
       await attrIs(
@@ -3032,54 +3049,46 @@ try {
         "#ready-actions a.btn-primary",
         "href",
         "/auth/login?signup=1",
-        "the closing band repeats the sign-in",
+        "the last scene repeats the sign-in",
       );
       await hidden(page, "#signup-problem");
-      // the example fight: the headline, the channel box and most of the scene share the first screen
-      const scene = await box(page, "#try-scene"),
-        form = await box(page, "#try-form");
-      assert.ok(form.y + form.height <= scene.y, "the channel box sits above the scene");
-      if (s.name === "1280")
-        assert.ok(
-          scene.y < 420 && scene.width > 900,
-          "the scene starts in the first screen, got " + JSON.stringify(scene),
-        );
-      else assert.ok(scene.width >= s.width - 2, "phones: the scene is as wide as the screen");
-      await waitText(page, "#try-log", /kai !fight @yourchannel/); // it plays by itself
-      // a pasted link becomes the channel's name, in the example chat and over the sign-in
+      // the arena is drawn behind the first scene, and the sign-in and the channel box share the first screen
+      await sceneIs(page, "live");
+      const form = await box(page, "#try-form");
+      assert.ok(form.y + form.height <= s.height, "the channel box is in the first screen");
+      assert.ok((await box(page, "#signup-actions a")).y < form.y, "the sign-in comes first");
+      assert.equal(await page.locator(".beat.on").count(), 1, "one scene's copy at a time");
+      // a pasted link becomes the channel's name, over the fighter
       await page.fill("#try-channel", "https://www.twitch.tv/NightOwl?x=1");
       await page.press("#try-channel", "Enter");
       assert.equal(await page.inputValue("#try-channel"), "NightOwl");
-      await textIs(page, "#signup-title", "Put this on NightOwl");
-      await waitText(page, "#try-log", /@kai challenges @NightOwl! @NightOwl, type !accept to fight\./);
+      await waitText(page, "#ring-tags .tag.lead span", /^NightOwl$/);
       await shot(page, "start-valid-" + s.name);
-      // every button does something, also from a paused scene
-      await page.click("#try-pause");
-      await textIs(page, "#try-pause", "Play");
-      await page.click("#try-loot");
-      await textIs(page, "#try-pause", "Pause");
-      await waitText(page, "#try-log", /!loot/);
-      await page.click("#try-raid");
-      await disabledIs(page, "#try-raid", true, "the raid is walking in");
-      await page.waitForSelector("#try-raid:not([disabled])");
-      await page.waitForSelector("#try-fight:not([disabled])", { timeout: 30_000 }); // the first duel ends
-      await page.click("#try-fight");
-      await disabledIs(page, "#try-fight", true, "a duel is on");
       // the longest name still fits
       await page.fill("#try-channel", "W".repeat(25));
       await page.press("#try-channel", "Enter");
-      await textIs(page, "#signup-title", "Put this on " + "W".repeat(25));
+      await waitText(page, "#ring-tags .tag.lead span", /^W{25}$/);
       assert.ok(
         await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
         "a 25-letter name makes no sideways scroll at " + s.name,
       );
+      // the scroll picks the scene, the keyboard brings a scene in too, and Again keeps the page where it is
+      await scrollToScene(page, 2);
+      await waitText(page, ".beat.on h2", /^A chest drops, chat grabs$/);
+      const at = await page.evaluate(() => scrollY);
+      await page.click(".beat.on [data-again]");
+      assert.equal(await page.evaluate(() => scrollY), at);
+      await page.focus("#ready-actions a");
+      await waitText(page, ".beat.on h2", /^Your chat versus your chat$/);
+      await sceneIs(page, "live");
       // back from Twitch after cancelling the permission: offer setup without mod access, and drop ?error from the URL
       await visit(page, "/start/?error=denied", "#signup-problem:not([hidden])");
       await textHas(page, "#signup-problem", /cancelled the Twitch permission/);
-      assert.ok(
-        (await box(page, "#signup")).y < (await box(page, "#try-scene")).y,
-        "back from Twitch, the problem comes before the scene",
-      );
+      const problem = await box(page, "#signup-problem"),
+        actions = await box(page, "#signup-actions");
+      assert.ok(problem.y >= 56, "the problem starts under the header");
+      assert.ok(actions.y + actions.height <= s.height, "both ways on are in the first screen");
+      await hidden(page, "#try-form", "a problem takes the place of the channel box");
       assert.deepEqual(await hrefs(page, "#signup-actions a"), ["/auth/login?signup=1", "/auth/login?signup=1&mods=0"]);
       assert.equal(new URL(page.url()).search, "");
       if (s.name === "390") await page.locator("#signup").screenshot({ path: shots + "/start-denied-390.png" });
@@ -3095,33 +3104,63 @@ try {
       await hidden(page, "#signup-problem", "an old invite link opens the plain sign-up");
     });
 
-  // 8a. /start with reduced motion: nothing fights until it is asked to.
-  await withPage(sizes[0], async (page) => {
+  // 8a. /start with reduced motion: each scene is one picture, and only a press of a button changes it.
+  await withPage(slow(20, sizes[0]), async (page) => {
+    await steadyFrames(page);
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto(base + "/start/");
-    await page.waitForTimeout(2500);
-    await textIs(page, "#try-log", "");
-    await page.click("#try-fight");
-    await waitText(page, "#try-log", /!accept/);
-    // the channel question shows that channel's fighter, also without a fight
+    await sceneIs(page, "live");
+    const tags = () => page.locator("#ring-tags").innerHTML();
+    const before = await tags();
+    await page.waitForTimeout(1500);
+    assert.equal(await tags(), before, "nothing moves by itself");
+    await page.fill("#try-channel", "nightowl");
+    await page.press("#try-channel", "Enter");
+    await waitText(page, "#ring-tags .tag.lead span", /^nightowl$/);
+    // the channel question shows that channel's fighter
     await page.route("**/auth/confirm*", (r) =>
       json(r, { user: { id: "55", login: "nightowl", displayName: "NightOwl" }, known: false }),
     );
     await visit(page, "/start/?confirm=1", "#signup-actions button");
-    await page.waitForSelector("#try-fight:enabled");
-    await page.waitForTimeout(1500);
-    await textIs(page, "#try-log", "");
+    await waitText(page, "#ring-tags .tag.lead span", /^NightOwl$/);
   });
 
-  // 8a2. /start when the fighters can't load: the page says so, offers no dead buttons, and sign-in still works.
-  await withPage(sizes[0], async (page) => {
-    await page.route("**/assets/characters.json", (r) => json(r, []));
-    await page.goto(base + "/start/");
-    await waitText(page, "#try-log", /couldn't load/);
-    for (const id of ["#try-fight", "#try-loot", "#try-raid"]) assert.ok(await page.locator(id).isDisabled(), id);
-    await hidden(page, "#try-pause", "nothing to pause");
-    await page.waitForSelector("#signup-actions .btn-primary");
-  });
+  // 8a2. /start without the arena, at 1280/390: pictures behind the same copy, no buttons that do nothing, and sign-in
+  // works. First the art can't load; then the graphics card drops the arena halfway.
+  for (const s of sizes)
+    await withPage(slow(20, s), async (page) => {
+      await steadyFrames(page);
+      const stills = async () => {
+        await sceneIs(page, "still");
+        await hidden(page, "#try-form", "no fight to start");
+        assert.equal(await page.locator("[data-again]:visible").count(), 0, "nothing to play again");
+        const pictures = await page
+          .locator(".beat")
+          .evaluateAll((all) => all.map((b) => /start-\w+-\d/.exec(getComputedStyle(b).backgroundImage)?.[0]));
+        const kind = s.name === "390" ? "tall" : "wide";
+        assert.deepEqual(
+          pictures,
+          [0, 1, 2, 3, 4].map((i) => "start-" + kind + "-" + i),
+        );
+        await page.waitForSelector("#signup-actions .btn-primary");
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      };
+      await page.route("**/assets/idle/*", (r) => r.fulfill({ contentType: "image/png", body: "no picture" }));
+      await page.goto(base + "/start/");
+      await stills();
+      await shot(page, "start-still-" + s.name);
+      await page.unroute("**/assets/idle/*");
+      await page.reload();
+      await sceneIs(page, "live");
+      await scrollToScene(page, 3);
+      await waitText(page, ".beat.on h2", /^A raid fills the floor$/);
+      await page.evaluate(() => {
+        const canvas = document.querySelector<HTMLCanvasElement>("#ring-scene");
+        canvas?.getContext("webgl2")?.getExtension("WEBGL_lose_context")?.loseContext();
+      });
+      await stills();
+      await waitText(page, ".beat.on h2", /^A raid fills the floor$/); // the visitor stays at the scene they read
+    });
 
   // 8b. /start after Twitch: the channel question. Yes finishes and opens setup, Use another account forgets it first,
   // and a changed account is asked about again.
