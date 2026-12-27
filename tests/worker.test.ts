@@ -1742,9 +1742,12 @@ const roomCalls = (f: Fixture, path: string) => f.forwarded.filter((x) => x.path
 test("public state, catalog and picker reads are stored in caches.default and served from it", async (t) => {
   const stored = fakeCaches(t),
     f = environment();
-  f.rooms(async (c, u, o, next) =>
-    new URL(u).pathname === "/state" ? Response.json({ revision: 4, serverNow: 5 }) : next(c, u, o),
-  );
+  // the picker reads each channel's leaderboard; an empty board is a healthy answer (the fake's default is not a list)
+  f.rooms(async (c, u, o, next) => {
+    const path = new URL(u).pathname;
+    if (path === "/leaderboard") return Response.json([]);
+    return path === "/state" ? Response.json({ revision: 4, serverNow: 5 }) : next(c, u, o);
+  });
   const first = await worker.fetch(req("/api/state/nesszerra"), f.env);
   assert.deepEqual([first.status, (await first.json<Loose>()).serverNow], [200, 5]);
   assert.equal(stored.get(ORIGIN + "/api/state/nesszerra")?.headers.get("Cache-Control"), "public, max-age=2");

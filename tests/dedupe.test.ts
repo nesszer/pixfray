@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { ChannelRoom } from "../server/channel.ts";
 import {
   claimMessage,
+  commandsToday,
   releaseMessage,
   EVENTSUB_CLOCK_MARGIN_MS,
   EVENTSUB_DEDUPE_MS,
@@ -342,4 +343,16 @@ test("a message that failed before it was handled is not taken for a duplicate w
   const retry = await deliver(roomOn(ctx), "retry-1", "!ranks");
   assert.ok(retry.body.reply, "the retry plays");
   assert.notEqual(retry.body.duplicate, true);
+});
+
+test("releasing a message gives its command back to today's count, and only when it was counted today", () => {
+  const sql = fakeSql();
+  const T = Date.UTC(2026, 11, 27, 12);
+  claimMessage(sql, "rel-1", T, T);
+  assert.equal(commandsToday(sql, T), 1);
+  releaseMessage(sql, "rel-1");
+  assert.equal(commandsToday(sql, T), 0, "the redelivered command is counted once, not twice");
+  claimMessage(sql, "rel-2", T - 2 * 86_400_000, T);
+  releaseMessage(sql, "rel-2");
+  assert.equal(commandsToday(sql, T), 0);
 });

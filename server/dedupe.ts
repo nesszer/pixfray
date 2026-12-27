@@ -88,7 +88,10 @@ export function claimMessage(sql: SqlStorage, id: string, at: number, now: numbe
   }
   return Boolean(row);
 }
-// A message that failed before it was handled can be redelivered: forget it so the retry is not taken for a duplicate.
+// A message that failed before it was handled can be redelivered: forget it so the retry is not taken for a duplicate,
+// and give back its command from today's count when it was stamped today (claimMessage counted it).
 export function releaseMessage(sql: SqlStorage, id: string): void {
-  sql.exec("DELETE FROM eventsub_seen WHERE id = ?", id);
+  const row = sql.exec<{ at: number }>("DELETE FROM eventsub_seen WHERE id = ? RETURNING at", id).toArray()[0];
+  const seen = rooms.get(sql);
+  if (row && seen && Math.floor(row.at / DAY_MS) === seen.day) seen.used--;
 }

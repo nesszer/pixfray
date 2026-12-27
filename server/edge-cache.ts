@@ -27,8 +27,9 @@ const REFRESH_MS = 30_000;
 
 type Waiter = { waitUntil?(promise: Promise<unknown>): void } | undefined;
 type EdgeOptions = {
-  /** False: answer from the cache if it has a copy, but don't store this one (it may differ per viewer). */
-  store?: boolean;
+  /** False: answer from the cache if it has a copy, but don't store this one (it may differ per viewer). A function is asked
+   * after produce() ran, so the answer it gave can decide (a degraded one is not kept). */
+  store?: boolean | (() => boolean);
   /** Rewrites a cached answer before it goes out (the state's serverNow). */
   restamp?: (cached: Response) => Promise<Response>;
   /** True: skip a cached copy older than FRESH_MS and produce the answer, then store it for the next reader (a client that knows the
@@ -67,7 +68,8 @@ export async function edgeCached(
   const read = async (behind = false): Promise<Response> => {
     const started = Date.now();
     const r = await produce();
-    if (!store || r.status !== 200 || r.headers.has("Set-Cookie") || r.webSocket) {
+    const storable = typeof store === "function" ? store() : store;
+    if (!storable || r.status !== 200 || r.headers.has("Set-Cookie") || r.webSocket) {
       if (behind) throw new Error("answer not storable, status " + r.status);
       return r;
     }

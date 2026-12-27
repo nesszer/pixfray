@@ -352,10 +352,18 @@ async function redraw(
   // handleSprites returns before calling redraw when nobody is signed in
   const userId = c.user!.id;
   const quota = await post("/sprites/ai", { userId, op: "take" });
-  // The room's /sprites/ai answer: {ok, left} or a refusal
-  const q = await quota.json<{ left?: number }>();
+  // The room's /sprites/ai answer: {ok, left} or a refusal; a room error that isn't JSON is a failed redraw
+  const q = await quota.json<{ left?: number }>().catch(() => null);
+  if (q === null)
+    return fail(502, "ai_failed", "The AI redraw didn't work this time. Try again, or use the pixel version.");
   if (!quota.ok) return json(q, quota.status);
-  const roomBack = () => post("/sprites/ai", { userId, op: "refund" }).catch(() => {});
+  const roomBack = () =>
+    post("/sprites/ai", { userId, op: "refund" }).then(
+      (r) => {
+        if (!r.ok) console.warn("sprite AI quota refund refused", r.status);
+      },
+      (e: unknown) => console.warn("sprite AI quota refund failed", e instanceof Error ? e.message : e),
+    );
   const account = await accountAiLimit(env, userId);
   if (account) {
     await roomBack();
