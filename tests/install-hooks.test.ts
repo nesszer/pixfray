@@ -219,9 +219,10 @@ describe("scripts/install-hooks.ts", { skip: SKIP }, () => {
     install(f.repo);
     assert.equal(gitOk(f.repo, ["config", "--get", "core.hooksPath"]), expectedHooksPath(f));
     assert.deepEqual(folderState(f.repo), first);
-    writeFileSync(join(hooksFolder(f.repo), "stray.txt"), "left over\n");
+    // The installer writes its two files and deletes nothing.
+    writeFileSync(join(hooksFolder(f.repo), "notes.txt"), "kept\n");
     install(f.repo);
-    assert.deepEqual(folderState(f.repo), first);
+    assert.deepEqual(readdirSync(hooksFolder(f.repo)).sort(), ["notes.txt", "pre-commit", "pre-push"]);
   });
 
   test("outside a git checkout the installer exits 0 and creates nothing", (t) => {

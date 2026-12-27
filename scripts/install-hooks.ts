@@ -6,7 +6,7 @@
 // adds .githooks/post-checkout would run it on checkout. Outside a git checkout, such as an unpacked tarball, it
 // does nothing. If a step fails it prints one line and leaves core.hooksPath unchanged.
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const HOOKS = ["pre-commit", "pre-push"];
@@ -29,9 +29,6 @@ if (inside.status === 0 && inside.stdout.trim() === "true") {
   try {
     const folder = join(git(["rev-parse", "--path-format=absolute", "--git-common-dir"]), "pixfray-hooks");
     mkdirSync(folder, { recursive: true });
-    for (const entry of readdirSync(folder, { withFileTypes: true })) {
-      if (entry.isFile() && !HOOKS.includes(entry.name)) rmSync(join(folder, entry.name));
-    }
     for (const name of HOOKS) {
       const temp = join(folder, `${name}.${process.pid}.tmp`);
       writeFileSync(temp, shim(name));
