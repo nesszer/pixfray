@@ -3081,6 +3081,22 @@ try {
         const copy = document.querySelector(".beat.on");
         return copy && getComputedStyle(copy).opacity === "1" && !copy.getAnimations().length;
       });
+      if (s.width > 760) {
+        // the crowd's name tags stay clear of the copy beside them
+        const tags = () =>
+          page.evaluate(() => {
+            const copy = document.querySelector(".beat.on h2")!.getBoundingClientRect(); // the wait above found it
+            return [...document.querySelectorAll<HTMLElement>("#ring-tags .tag")]
+              .filter((t) => t.style.opacity === "1")
+              .map((t) => t.getBoundingClientRect().right < copy.left);
+          });
+        await page.waitForFunction(
+          () =>
+            [...document.querySelectorAll<HTMLElement>("#ring-tags .tag")].filter((t) => t.style.opacity === "1")
+              .length > 2,
+        );
+        assert.ok((await tags()).every(Boolean), "no name tag touches the copy");
+      }
       const at = await page.evaluate(() => scrollY);
       await page.click(".beat.on [data-again]");
       assert.equal(await page.evaluate(() => scrollY), at);

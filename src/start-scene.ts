@@ -40,6 +40,7 @@ type Parts = {
   tags: HTMLElement; // the names and numbers over the fighters
   progress: () => number; // where the scroll is, 0 to 4: whole numbers are the scenes
   copyEnd: () => number; // px from the stage's top that the page's copy covers across its whole width
+  copyLeft: () => number; // px from the stage's left where copy on the right starts, or Infinity
   calm: boolean; // reduced motion: each scene is one finished still
   onFail: () => void; // the arena stopped for good: a lost context, an error or a machine too slow for it
 };
@@ -86,7 +87,7 @@ const BLOW = 1.5, // seconds one blow takes, and when in it the hit lands
 const breathe = () => new Promise<void>((go) => setTimeout(go));
 
 /** Loads the art, builds the arena and starts it. Rejects without WebGL or when a picture can't load. */
-export async function startScene({ canvas, tags, progress, copyEnd, calm, onFail }: Parts): Promise<Scene> {
+export async function startScene({ canvas, tags, progress, copyEnd, copyLeft, calm, onFail }: Parts): Promise<Scene> {
   const small = matchMedia("(max-width: 760px)").matches,
     shadows = !small;
   // the art first: without it there is no arena to set up
@@ -550,18 +551,20 @@ export async function startScene({ canvas, tags, progress, copyEnd, calm, onFail
   function place(el: HTMLElement, at: THREE.Vector3, visible: boolean, opacity = 1) {
     spare.copy(at).project(camera);
     const y = Math.max(HEADER + el.offsetHeight, (0.5 - spare.y * 0.5) * H),
-      on = visible && spare.z < 1 && y - el.offsetHeight >= covered;
+      // kept inside the stage and under the page's header, so a long name or a high number isn't cut off or on a link
+      half = Math.min(el.offsetWidth / 2, W / 2),
+      x = Math.min(W - half, Math.max(half, (spare.x * 0.5 + 0.5) * W)),
+      on = visible && spare.z < 1 && y - el.offsetHeight >= covered && x + half + 8 <= edge;
     el.style.opacity = on ? String(opacity) : "0";
     if (!on) return;
-    // kept inside the stage and under the page's header, so a long name or a high number isn't cut off or on a link
-    const half = Math.min(el.offsetWidth / 2, W / 2),
-      x = Math.min(W - half, Math.max(half, (spare.x * 0.5 + 0.5) * W));
     el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-100%)`;
   }
   const over = new THREE.Vector3();
-  let covered = 0; // a label under the copy is left out
+  let covered = 0, // a label that would touch the copy is left out
+    edge = Infinity;
   function labels() {
     covered = copyEnd();
+    edge = copyLeft();
     for (const f of everyone) {
       over.copy(f.root.position).y += f.idle.height + 0.28;
       place(f.label, over, leads.includes(f) && !f.down && f.built > 0.9 && beat <= GUESTS);

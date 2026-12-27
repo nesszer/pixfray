@@ -52,6 +52,13 @@ const copyEnd = () => {
   const copy = innerWidth <= 760 && beats[Math.max(0, on)];
   return copy ? copy.offsetTop + copy.offsetHeight : 0;
 };
+/** Where the copy on the right starts on the stage, so no name tag runs into it. */
+const copyLeft = () => {
+  const copy = innerWidth > 760 && beats[Math.max(0, on)];
+  return copy && copy.classList.contains("is-right")
+    ? copy.offsetLeft + parseFloat(getComputedStyle(copy).paddingLeft)
+    : Infinity;
+};
 /** Every scene's copy fits the window under the header, so nothing is cut off on a stage that can't scroll. */
 function fits() {
   const top = innerWidth <= 760 ? 80 : 72;
@@ -91,6 +98,7 @@ async function load() {
       tags: $("#ring-tags"),
       progress,
       copyEnd,
+      copyLeft,
       calm,
       onFail: lost,
     };
