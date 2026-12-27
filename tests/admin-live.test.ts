@@ -65,6 +65,7 @@ const row = {
   losses: 0,
 };
 let chatBoth = { connected: false };
+let chatStatusOnly: object | null = null; // overrides the admin read's chatStatus alone
 let leaderboardOk = true;
 const reads: string[] = [];
 globalThis.fetch = async (url) => {
@@ -84,7 +85,7 @@ globalThis.fetch = async (url) => {
     events: [],
     history: [],
     chat: chatBoth,
-    chatStatus: chatBoth,
+    chatStatus: chatStatusOnly ?? chatBoth,
     chatBot: { login: "pixfray" },
     lootOn: true,
   });
@@ -95,7 +96,7 @@ type Admin = {
   revision: number;
   configVersion: number;
   chat?: { connected?: boolean };
-  chatStatus?: { connected?: boolean };
+  chatStatus?: { connected?: boolean; source?: string; subscriptionId?: string; lastNotificationAt?: number };
 };
 type State = {
   S: { admin: Admin | null; leaderboard: { username: string }[]; socket: FakeSocket | null };
@@ -108,6 +109,37 @@ type State = {
 const module = (name: string) => import("../src/admin/" + name + ".ts");
 const { S, load, loadLeaderboard, connectLive, liveChat, admin }: State = await module("state");
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+test("bug-33: a live snapshot with minimal chat keeps the admin read's chat source and subscription", async () => {
+  chatBoth = { connected: true };
+  chatStatusOnly = { connected: true, source: "twitch", subscriptionId: "sub-1", lastNotificationAt: 1000 };
+  try {
+    assert.equal(await load(), true);
+    connectLive();
+    const socket = S.socket;
+    assert.ok(socket);
+    socket.onmessage?.({
+      data: JSON.stringify({
+        type: "snapshot",
+        revision: 2,
+        configVersion: admin().configVersion,
+        config,
+        paused: false,
+        round: 0,
+        chat: { connected: true, lastSeen: 5000 },
+        players: [],
+        duels: [],
+        events: [],
+      }),
+    });
+    assert.equal(liveChat(admin()).connected, true);
+    assert.deepEqual([admin().chatStatus?.source, admin().chatStatus?.subscriptionId], ["twitch", "sub-1"]);
+    assert.equal(admin().chatStatus?.lastNotificationAt, 5000);
+  } finally {
+    chatStatusOnly = null;
+    chatBoth = { connected: false };
+  }
+});
 
 test("bug-34: a failed leaderboard read keeps the rows already on screen", async () => {
   await loadLeaderboard();

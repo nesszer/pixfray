@@ -240,12 +240,15 @@ on("#deploy-test", (b) =>
 );
 on("#promote", (b) =>
   busy(b, async () => {
-    const pr = $<HTMLInputElement>("#pr-number").value.trim(),
+    const prField = $<HTMLInputElement>("#pr-number"),
+      percentField = $<HTMLInputElement>("#percentage"),
+      pr = prField.value.trim(),
       number = pr ? Number(pr) : undefined,
-      percentage = Number($<HTMLInputElement>("#percentage").value.trim() || 100);
-    if (number !== undefined && !(Number.isInteger(number) && number >= 1))
+      percentage = Number(percentField.value.trim() || 100);
+    // a number box holding text such as "7e" reads as empty, so only badInput shows it was typed wrong
+    if (prField.validity.badInput || (number !== undefined && !(Number.isInteger(number) && number >= 1)))
       return status("#release-status", "The PR number must be a whole number, 1 or more.", "error");
-    if (!(Number.isInteger(percentage) && percentage >= 1 && percentage <= 100))
+    if (percentField.validity.badInput || !(Number.isInteger(percentage) && percentage >= 1 && percentage <= 100))
       return status("#release-status", "The percentage must be a whole number from 1 to 100.", "error");
     const what = number ? `merge #${number} and deploy main` : "deploy main as it is";
     if (!confirm(`Promote to ${new URL(SITE.origin).host}: ${what}, ${percentage}% of traffic?`)) return;

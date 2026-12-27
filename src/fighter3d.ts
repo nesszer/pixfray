@@ -37,7 +37,7 @@ export interface Look {
 export type ScreenBox = { x0: number; y0: number; x1: number; y1: number }; // a fighter's box on the canvas, CSS pixels
 export type Fighter3D = {
   set: (look: Look | null | undefined) => void;
-  setRival: (look: Look | null) => void; // the opponent, mirrored; built now, it gathers in when a duel starts
+  setRival: (look: Look | null) => void; // the opponent, mirrored; built now, it gathers out when the winner is called
   duel: (seconds: number | null) => void; // seconds into the duel, or null to stand alone
   memory: () => { geometries: number; textures: number; leaving: number; rivalsLeaving: number; slow: boolean }; // renderer counts and exits still running, for the disposal test
   screen: () => { kai: ScreenBox | null; rival: ScreenBox | null }; // where each fighter's box lands on the canvas, for the overlap test

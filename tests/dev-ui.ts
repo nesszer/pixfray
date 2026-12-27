@@ -3,7 +3,7 @@
 // unless MINI_OWNER_COOKIE (a local test session id) is set, which adds one unstubbed owner run.
 // Usage: MINI_BASE_URL=http://127.0.0.1:5195 node tests/dev-ui.ts   (screenshots go to the OS temp dir)
 import { launchLight } from "./light-chrome.ts";
-import type { Page, Route } from "@playwright/test";
+import type { Dialog, Page, Route } from "@playwright/test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -395,6 +395,24 @@ async function configured(size: Size) {
   await waitText(page, "#code-status", /Saved to live-fix\/overlay-text/);
   await page.click("#deploy-test");
   await waitText(page, "#release-status", /Test deploy of live-fix\/overlay-text started/);
+  // Promote: text in a number box is refused before the confirm, which would otherwise offer main or 100%.
+  const prompts: string[] = [];
+  const onPrompt = (d: Dialog) => {
+    prompts.push(d.message());
+    void d.dismiss();
+  };
+  page.on("dialog", onPrompt);
+  await page.fill("#pr-number", "");
+  await page.locator("#pr-number").pressSequentially("7e");
+  await page.click("#promote");
+  await waitText(page, "#release-status", /The PR number must be a whole number, 1 or more\./);
+  await page.fill("#pr-number", "");
+  await page.fill("#percentage", "");
+  await page.locator("#percentage").pressSequentially("7e");
+  await page.click("#promote");
+  await waitText(page, "#release-status", /The percentage must be a whole number from 1 to 100\./);
+  page.off("dialog", onPrompt);
+  assert.deepEqual(prompts, [], "no confirm for text in a number box");
   page.on("dialog", (d) => d.accept());
   // Channels: the sign-up link to send a streamer, and turning a signed-up channel off.
   assert.match(await text(page, "#channels"), /miolafff.*Built in/s);

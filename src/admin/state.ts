@@ -196,7 +196,12 @@ export function connectLive() {
       revision: snap.revision,
       paused: snap.paused,
       chat: snap.chat,
-      chatStatus: snap.chat,
+      chatStatus: {
+        ...S.admin.chatStatus,
+        connected: snap.chat?.connected,
+        status: snap.chat?.status,
+        lastNotificationAt: snap.chat?.lastSeen || S.admin.chatStatus?.lastNotificationAt,
+      },
       config: snap.config,
       configVersion: snap.configVersion,
       round: snap.round,
