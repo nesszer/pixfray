@@ -1,7 +1,9 @@
 // How the 3D arena on /start (src/start-scene.ts) keeps up on a slower machine. Pure: no DOM, no clock.
 
 /** The canvas resolution at each quality step, as a share of the screen's. */
-export const QUALITY = [1, 0.8, 0.65, 0.5] as const;
+export const QUALITY = [1, 1, 0.8, 0.65, 0.5] as const;
+/** From this step on, edges aren't smoothed and shadows move every other frame: it costs less to look at than a smaller picture. */
+export const PLAIN = 1;
 const SMOOTH = 22, // ms a frame may take before the picture gets smaller: about 45 frames a second
   HOPELESS = 200, // ms a frame at any size: a smaller picture won't save it
   TOO_SLOW = 100; // ms a frame at the smallest size
@@ -14,4 +16,59 @@ export function nextQuality(frames: readonly number[], quality: number): number 
   if (middle > HOPELESS || (quality >= last && middle > TOO_SLOW)) return "still";
   if (middle <= SMOOTH || quality >= last) return quality;
   return Math.min(last, quality + (middle > 2 * SMOOTH ? 2 : 1));
+}
+
+/** Without a graphics card the browser draws WebGL on the processor, at seconds a frame: the names such a drawer goes by. */
+export const softwareGl = (renderer: string) => /swiftshader|llvmpipe|softpipe|software|basic render/i.test(renderer);
+
+const FROZEN = 250, // ms: a frame this long is a stop, not a slow frame
+  FROZEN_FOR = 2500, // ms of such frames in a row, at least two, that end the arena even while it opens
+  RESTED = 6, // smooth runs in a row before a smaller picture may grow one step back
+  GAIN = 0.85; // a smaller picture must cut the frame time to this share, or the processor is what's slow
+
+/** Follows one arena: feed it every frame's time, and it says when to draw at another size or to stop. */
+export function pacer() {
+  let quality = 0,
+    frames: number[] = [],
+    frozen: number[] = [],
+    before = 0, // the middle frame time that made the picture smaller, until the next run judges it
+    from = 0, // the size it had then
+    pinned = false, // a smaller picture didn't help: the size stays
+    smooth = 0,
+    grown = false; // it grew back once; the next drop is for good
+  const sum = (list: number[]) => list.reduce((a, b) => a + b, 0);
+  /** open: the opening flight is over, so these frames count toward the size. */
+  return function frame(gap: number, open: boolean): number | "still" {
+    frozen = gap > FROZEN ? [...frozen, gap] : [];
+    if (frozen.length > 1 && sum(frozen) >= FROZEN_FOR) return "still";
+    if (!open) return quality;
+    frames.push(gap);
+    // about 40 frames, or 2.5 s of slow ones, say whether this machine keeps up
+    if (frames.length < 40 && (frames.length < 8 || sum(frames) < 2500)) return quality;
+    const run = frames,
+      middle = [...run].sort((a, b) => a - b)[Math.floor(run.length / 2)]!; // in range: at least 8 frames
+    frames = [];
+    if (before && quality > PLAIN) {
+      if (middle > SMOOTH && middle > before * GAIN) {
+        pinned = true;
+        quality = from;
+      }
+      before = 0;
+      if (pinned) return middle > TOO_SLOW ? "still" : quality;
+    }
+    if (pinned) return middle > TOO_SLOW ? "still" : quality;
+    const next = nextQuality(run, quality);
+    if (next === "still") return next;
+    if (next !== quality) {
+      if (!before) {
+        before = middle; // kept through the plain step, which is no smaller
+        from = quality;
+      }
+      smooth = 0;
+    } else if (quality > 0 && !grown && middle <= SMOOTH && ++smooth >= RESTED) {
+      grown = true;
+      return --quality;
+    }
+    return (quality = next);
+  };
 }

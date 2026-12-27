@@ -2,6 +2,7 @@
 // that turns PixFray on for their channel, and the setup steps.
 import { api, busy, button, errorText, h, $ } from "./ui.ts";
 import { typedChannel } from "./start-duel.ts";
+import { softwareGl } from "./start-pace.ts";
 import type { Scene } from "./start-scene.ts";
 import site from "../site.config.js";
 
@@ -20,9 +21,18 @@ const root = document.documentElement,
   stage = $("#ring-stage"),
   beats = [...document.querySelectorAll<HTMLElement>(".beat")],
   calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+/** Whether a graphics card draws here. Asked before anything 3D is downloaded. */
+function canDraw() {
+  const gl = document.createElement("canvas").getContext("webgl2");
+  if (!gl) return false;
+  const names = gl.getExtension("WEBGL_debug_renderer_info"),
+    renderer = String(gl.getParameter(names ? names.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+  gl.getExtension("WEBGL_lose_context")?.loseContext(); // gives its memory back at once
+  return !softwareGl(renderer);
+}
 let arena: Scene | null = null,
   loading = false,
-  broken = !window.WebGL2RenderingContext, // no arena on this page load any more
+  broken = !canDraw(), // no arena on this page load any more
   name = "", // what stands over the streamer's fighter, once there is one
   asked = false; // the visitor pressed Start the fight before the arena was there
 const live = () => root.classList.contains("is-live");

@@ -27,41 +27,67 @@ export async function loadImage(url: string): Promise<HTMLImageElement> {
   return img;
 }
 
-const SIDES = [
-  [1, 0],
-  [-1, 0],
-  [0, 1],
-  [0, -1],
-] satisfies [number, number][];
-const CENTRE_AND_SIDES = [[0, 0], ...SIDES] satisfies [number, number][];
+/** The part of a frame its sprite fills, with the one-pixel margin sampleSprite's cells reach. Null for an empty frame. */
+export function spriteBox(img: CanvasImageSource, frame: SpriteFrame): SpriteFrame | null {
+  const d = pixels(img, frame);
+  let left = frame.w,
+    right = -1,
+    top = frame.h,
+    bottom = -1;
+  for (let y = 0, i = 3; y < frame.h; y++)
+    for (let x = 0; x < frame.w; x++, i += 4) {
+      if (d[i]! < SOLID) continue; // in range: x and y stay inside the frame
+      if (x < left) left = x;
+      if (x > right) right = x;
+      if (y < top) top = y;
+      bottom = y;
+    }
+  if (right < 0) return null;
+  left = Math.max(0, left - 1);
+  top = Math.max(0, top - 1);
+  return {
+    x: frame.x + left,
+    y: frame.y + top,
+    w: Math.min(frame.w - 1, right + 1) - left + 1,
+    h: Math.min(frame.h - 1, bottom + 1) - top + 1,
+  };
+}
 
-// Samples one sprite frame on a grid of `step` pixels. Returns cells { x, y, color } with the feet on y = 0, centred on x = 0.
-export function sampleSprite(img: CanvasImageSource, frame: SpriteFrame, step: number): SampledSprite {
+const SOLID = 150; // alpha from which a pixel becomes a cube
+function pixels(img: CanvasImageSource, frame: SpriteFrame): Uint8ClampedArray {
   const c = document.createElement("canvas");
   c.width = frame.w;
   c.height = frame.h;
   const g = c.getContext("2d", { willReadFrequently: true })!; // a fresh canvas always has a 2d context
   g.drawImage(img, frame.x, frame.y, frame.w, frame.h, 0, 0, frame.w, frame.h);
-  const d = g.getImageData(0, 0, frame.w, frame.h).data;
-  const cols = Math.floor(frame.w / step),
+  return g.getImageData(0, 0, frame.w, frame.h).data;
+}
+
+// Samples one sprite frame on a grid of `step` pixels. Returns cells { x, y, color } with the feet on y = 0, centred on x = 0.
+export function sampleSprite(img: CanvasImageSource, frame: SpriteFrame, step: number): SampledSprite {
+  const d = pixels(img, frame),
+    cols = Math.floor(frame.w / step),
     rows = Math.floor(frame.h / step),
     cells: SpriteCell[] = [];
   for (let r = 0; r < rows; r++)
     for (let q = 0; q < cols; q++) {
       // the most opaque of the cell's centre pixel and its four neighbours, so thin outlines survive
-      let best = -1,
-        bi = 0;
-      for (const [dx, dy] of CENTRE_AND_SIDES) {
-        const x = Math.min(frame.w - 1, Math.max(0, Math.floor(q * step + step / 2) + dx)),
-          y = Math.min(frame.h - 1, Math.max(0, Math.floor(r * step + step / 2) + dy));
-        const i = (y * frame.w + x) * 4;
-        if (d[i + 3]! > best) {
-          best = d[i + 3]!;
-          bi = i;
-        }
-      }
-      if (best < 150) continue;
-      const color = new THREE.Color().setRGB(d[bi]! / 255, d[bi + 1]! / 255, d[bi + 2]! / 255, THREE.SRGBColorSpace);
+      const x = Math.floor(q * step + step / 2),
+        y = Math.floor(r * step + step / 2),
+        mid = (y * frame.w + x) * 4;
+      let best = d[mid + 3]!, // in range: a cell's middle is inside the frame
+        bi = mid;
+      const more = (i: number) => {
+        if (d[i + 3]! <= best) return; // in range: only asked for neighbours inside the frame
+        best = d[i + 3]!; // as above
+        bi = i;
+      };
+      if (x + 1 < frame.w) more(mid + 4);
+      if (x > 0) more(mid - 4);
+      if (y + 1 < frame.h) more(mid + frame.w * 4);
+      if (y > 0) more(mid - frame.w * 4);
+      if (best < SOLID) continue;
+      const color = new THREE.Color().setRGB(d[bi]! / 255, d[bi + 1]! / 255, d[bi + 2]! / 255, THREE.SRGBColorSpace); // in range: found above
       cells.push({ q, r, color, x: 0, y: 0 }); // x and y follow once the sprite's bounds are known
     }
   if (!cells.length) return { cells, cols, rows: 0 };
@@ -77,11 +103,10 @@ export function sampleSprite(img: CanvasImageSource, frame: SpriteFrame, step: n
   return { cells, cols: maxQ - minQ + 1, rows: maxR - Math.min(...rs) + 1 };
 }
 
-const m4 = new THREE.Matrix4(),
-  q4 = new THREE.Quaternion(),
-  e3 = new THREE.Euler(),
-  v3 = new THREE.Vector3(),
-  s3 = new THREE.Vector3();
+// What a cube's matrix says now, so a cube that isn't moving is not written again.
+const MOVING = 0,
+  HOME = 1,
+  HIDDEN = 2;
 const easeOut = (t: number) => 1 - Math.pow(1 - t, 3);
 
 export class VoxelFighter {
@@ -97,6 +122,7 @@ export class VoxelFighter {
   declare delay: Float32Array;
   declare push: Float32Array;
   declare rnd: Float32Array;
+  declare placed: Uint8Array; // MOVING, HOME or HIDDEN per cube
   hurt = 0; // damage 0..1 knocks cubes loose around hurtAt, a local impact point
   hurtAt: LocalPoint = { x: 0, y: 0 };
   hurtDone = 0;
@@ -113,25 +139,25 @@ export class VoxelFighter {
     this.height = sprite.rows * size;
     this.width = sprite.cols * size;
     // depth swells toward the middle of the sprite, so a fighter reads as a rounded figure, not a cut-out: edge cells are 2 deep, inner ones up to `layers`
-    const key = (q: number, r: number) => q * 4096 + r,
-      dist = new Map(cells.map((c): [number, number] => [key(c.q, c.r), 0]));
-    let ring: { q: number; r: number }[] = cells.filter((c) =>
-      SIDES.some(([a, b]) => !dist.has(key(c.q + a, c.r + b))),
-    );
-    for (const c of ring) dist.set(key(c.q, c.r), 1);
+    const wide = cells.reduce((most, c) => Math.max(most, c.q), 0) + 3, // an empty column on both sides
+      tall = cells.reduce((most, c) => Math.max(most, c.r), 0) + 3,
+      ringOf = new Uint8Array(wide * tall).fill(255), // 255: no cell, 0: not reached yet
+      SIDES = [1, -1, wide, -wide],
+      at = (c: SpriteCell) => (c.r + 1) * wide + c.q + 1;
+    for (const c of cells) ringOf[at(c)] = 0;
+    let ring = cells.map(at).filter((i) => SIDES.some((by) => ringOf[i + by] === 255));
+    for (const i of ring) ringOf[i] = 1;
     for (let d = 2; ring.length && d < layers; d++) {
-      const next: { q: number; r: number }[] = [];
-      for (const c of ring)
-        for (const [a, b] of SIDES) {
-          const k = key(c.q + a, c.r + b);
-          if (dist.get(k) === 0) {
-            dist.set(k, d);
-            next.push({ q: c.q + a, r: c.r + b });
+      const next: number[] = [];
+      for (const i of ring)
+        for (const by of SIDES)
+          if (ringOf[i + by] === 0) {
+            ringOf[i + by] = d;
+            next.push(i + by);
           }
-        }
       ring = next;
     }
-    const depth = cells.map((c) => Math.min(layers, 2 * (dist.get(key(c.q, c.r)) || layers)));
+    const depth = cells.map((c) => Math.min(layers, 2 * (ringOf[at(c)] || layers)));
     this.count = depth.reduce((a, b) => a + b, 0);
     const geo = new THREE.BoxGeometry(size * 0.94, size * 0.94, size * 0.94);
     const mat = new THREE.MeshStandardMaterial({ roughness: 0.62, metalness: 0.04 });
@@ -156,32 +182,45 @@ export class VoxelFighter {
     this.delay = new Float32Array(this.count);
     this.push = new Float32Array(this.count * 3); // cursor displacement, eased
     this.rnd = new Float32Array(this.count);
+    this.placed = new Uint8Array(this.count);
     let rnd = seed * 9301 + 49297;
     const rand = () => (rnd = (rnd * 9301 + 49297) % 233280) / 233280;
+    const { home, from, spin } = this,
+      tint = new Float32Array(this.count * 3);
+    this.mesh.instanceColor = new THREE.InstancedBufferAttribute(tint, 3);
     let i = 0;
     cells.forEach((c, ci) => {
-      const n = depth[ci]!;
+      const n = depth[ci]!; // in range: one depth per cell
       for (let l = 0; l < n; l++, i++) {
         const hx = c.x * size,
           hy = c.y * size + size / 2,
           hz = (l - (n - 1) / 2) * size;
-        this.home.set([hx, hy, hz], i * 3);
-        if (scatter === "rain")
-          this.from.set([hx * 2.6 + (rand() - 0.5) * 3, hy + 5 + rand() * 6, hz + (rand() - 0.5) * 3], i * 3);
-        else this.from.set([hx + (rand() - 0.5) * 5, hy + (rand() - 0.2) * 4, hz + (rand() - 0.5) * 5], i * 3);
-        this.spin.set([(rand() - 0.5) * 9, (rand() - 0.5) * 9, (rand() - 0.5) * 9], i * 3);
+        const k = i * 3;
+        home[k] = hx;
+        home[k + 1] = hy;
+        home[k + 2] = hz;
+        if (scatter === "rain") {
+          from[k] = hx * 2.6 + (rand() - 0.5) * 3;
+          from[k + 1] = hy + 5 + rand() * 6;
+          from[k + 2] = hz + (rand() - 0.5) * 3;
+        } else {
+          from[k] = hx + (rand() - 0.5) * 5;
+          from[k + 1] = hy + (rand() - 0.2) * 4;
+          from[k + 2] = hz + (rand() - 0.5) * 5;
+        }
+        spin[k] = (rand() - 0.5) * 9;
+        spin[k + 1] = (rand() - 0.5) * 9;
+        spin[k + 2] = (rand() - 0.5) * 9;
         // feet first: lower cells land sooner, with some noise
         this.delay[i] = Math.min(1, (c.y / Math.max(1, sprite.rows)) * 0.7 + rand() * 0.3);
         this.rnd[i] = rand();
         // the front layer (+z, toward the camera) keeps the sprite colour, with a little per-cube grain; the back and sides go darker
-        const col =
-          l === n - 1
-            ? c.color.clone().multiplyScalar(0.94 + 0.12 * this.rnd[i]!)
-            : c.color.clone().multiplyScalar(0.55 + 0.3 * (l / Math.max(1, n - 1)));
-        this.mesh.setColorAt(i, col);
+        const shade = l === n - 1 ? 0.94 + 0.12 * this.rnd[i]! : 0.55 + 0.3 * (l / Math.max(1, n - 1));
+        tint[k] = c.color.r * shade;
+        tint[k + 1] = c.color.g * shade;
+        tint[k + 2] = c.color.b * shade;
       }
     });
-    this.mesh.instanceColor!.needsUpdate = true; // setColorAt above created it (callers skip empty sprites)
     this.update(0, true);
   }
 
@@ -196,7 +235,9 @@ export class VoxelFighter {
   update(t: number, force = false): void {
     t = Math.min(1, Math.max(0, t));
     const pointer = this.pointer;
-    if (!force && t === this.assemble && !pointer && !this.settling && this.hurt === this.hurtDone) return;
+    // damage eases toward its value for ever: a step too small to see is not worth moving the cubes for
+    const same = Math.abs(this.hurt - this.hurtDone) < 0.001;
+    if (!force && t === this.assemble && !pointer && !this.settling && same) return;
     this.assemble = t;
     this.hurtDone = this.hurt;
     const R = this.height * 0.28,
@@ -205,11 +246,13 @@ export class VoxelFighter {
       HR = this.height * (0.22 + 0.3 * hk),
       hx0 = this.hurtAt.x,
       hy0 = this.hurtAt.y;
-    const { home, from, spin, push, rnd, delay, count } = this;
+    const { home, from, spin, push, rnd, delay, count, placed } = this,
+      out = this.mesh.instanceMatrix.array,
+      pushed = pointer !== null || this.settling;
     let moving = false;
     for (let i = 0; i < count; i++) {
       const k = i * 3;
-      const a = easeOut(Math.min(1, Math.max(0, (t - delay[i]! * 0.55) / 0.45)));
+      const a = easeOut(Math.min(1, Math.max(0, (t - delay[i]! * 0.55) / 0.45))); // in range: k and i stay below count
       let px = 0,
         py = 0,
         pz = 0;
@@ -225,21 +268,32 @@ export class VoxelFighter {
           pz = f * 1.4 * (home[k + 2]! >= 0 ? 1 : 0.6);
         }
       }
-      let ex = push[k]! + (px - push[k]!) * 0.16,
-        ey = push[k + 1]! + (py - push[k + 1]!) * 0.16,
-        ez = push[k + 2]! + (pz - push[k + 2]!) * 0.16;
-      push.set([ex, ey, ez], k);
-      if (Math.abs(ex) + Math.abs(ey) + Math.abs(ez) > 1e-4) moving = true;
+      let ex = 0,
+        ey = 0,
+        ez = 0;
+      if (pushed) {
+        ex = push[k]! + (px - push[k]!) * 0.16; // in range: k and i stay below count
+        ey = push[k + 1]! + (py - push[k + 1]!) * 0.16; // in range: k and i stay below count
+        ez = push[k + 2]! + (pz - push[k + 2]!) * 0.16; // in range: k and i stay below count
+        if (Math.abs(ex) + Math.abs(ey) + Math.abs(ez) > 1e-4) moving = true;
+        else if (!pointer) ex = ey = ez = 0; // back home for good
+        push[k] = ex;
+        push[k + 1] = ey;
+        push[k + 2] = ez;
+      }
+      const m = i * 16;
       if (a <= 0) {
-        m4.makeScale(0, 0, 0);
-        this.mesh.setMatrixAt(i, m4);
+        if (!force && placed[i] === HIDDEN) continue;
+        placed[i] = HIDDEN;
+        out.fill(0, m, m + 15);
+        out[m + 15] = 1;
         continue;
       }
       if (hk > 0 && a === 1) {
         // cubes near the impact break off and hang in the air, away from the blow
         const dx = home[k]! - hx0,
           dy = home[k + 1]! - hy0,
-          d = Math.hypot(dx, dy);
+          d = Math.sqrt(dx * dx + dy * dy);
         if (d < HR && rnd[i]! < hk * 0.75 * (1 - d / HR)) {
           const knock = (0.5 + rnd[i]! * 2.2) * this.size * 12 * hk,
             n = d || 1e-4;
@@ -248,20 +302,41 @@ export class VoxelFighter {
           ez += knock * (0.5 + rnd[(i * 7) % count]!);
         }
       }
-      v3.set(
-        from[k]! + (home[k]! - from[k]!) * a + ex,
-        from[k + 1]! + (home[k + 1]! - from[k + 1]!) * a + ey,
-        from[k + 2]! + (home[k + 2]! - from[k + 2]!) * a + ez,
-      );
+      const atHome = a === 1 && ex === 0 && ey === 0 && ez === 0;
+      if (atHome && !force && placed[i] === HOME) continue;
+      placed[i] = atHome ? HOME : MOVING;
       const r = 1 - a,
         sc = a < 1 ? 0.18 + 0.82 * a * a : 1;
+      // the matrix by hand (what THREE.Matrix4.compose gives for this turn, size and place): this runs for tens of
+      // thousands of cubes a frame
       if (r > 0 || ez > 0.002) {
-        e3.set(spin[k]! * r + ez * 6, spin[k + 1]! * r, spin[k + 2]! * r);
-        q4.setFromEuler(e3);
-      } else q4.identity();
-      s3.setScalar(sc);
-      m4.compose(v3, q4, s3);
-      this.mesh.setMatrixAt(i, m4);
+        const rx = spin[k]! * r + ez * 6, // in range: k and i stay below count
+          ry = spin[k + 1]! * r, // in range: k and i stay below count
+          rz = spin[k + 2]! * r, // in range: k and i stay below count
+          cx = Math.cos(rx),
+          sx = Math.sin(rx),
+          cy = Math.cos(ry),
+          sy = Math.sin(ry),
+          cz = Math.cos(rz),
+          sz = Math.sin(rz);
+        out[m] = cy * cz * sc;
+        out[m + 1] = (cx * sz + sx * cz * sy) * sc;
+        out[m + 2] = (sx * sz - cx * cz * sy) * sc;
+        out[m + 4] = -cy * sz * sc;
+        out[m + 5] = (cx * cz - sx * sz * sy) * sc;
+        out[m + 6] = (sx * cz + cx * sz * sy) * sc;
+        out[m + 8] = sy * sc;
+        out[m + 9] = -sx * cy * sc;
+        out[m + 10] = cx * cy * sc;
+      } else {
+        out[m] = out[m + 5] = out[m + 10] = sc;
+        out[m + 1] = out[m + 2] = out[m + 4] = out[m + 6] = out[m + 8] = out[m + 9] = 0;
+      }
+      out[m + 3] = out[m + 7] = out[m + 11] = 0;
+      out[m + 12] = from[k]! + (home[k]! - from[k]!) * a + ex; // in range: k and i stay below count
+      out[m + 13] = from[k + 1]! + (home[k + 1]! - from[k + 1]!) * a + ey; // in range: k and i stay below count
+      out[m + 14] = from[k + 2]! + (home[k + 2]! - from[k + 2]!) * a + ez; // in range: k and i stay below count
+      out[m + 15] = 1;
     }
     this.settling = moving;
     this.mesh.instanceMatrix.needsUpdate = true;

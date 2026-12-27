@@ -8,7 +8,7 @@ import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { filmPass } from "./intro/film.ts";
-import { loadImage, sampleSprite, VoxelFighter, type SpriteFrame } from "./intro/voxels.ts";
+import { loadImage, sampleSprite, spriteBox, VoxelFighter, type SpriteFrame } from "./intro/voxels.ts";
 import {
   addNightLights,
   bakeNightEnv,
@@ -20,7 +20,7 @@ import {
   buildSky,
 } from "./intro/world.ts";
 import { ATTACKS, planDuel, type Blow } from "./start-duel.ts";
-import { nextQuality, QUALITY } from "./start-pace.ts";
+import { pacer, PLAIN, QUALITY } from "./start-pace.ts";
 import {
   between,
   buildChest,
@@ -138,6 +138,8 @@ export async function startScene({ canvas, tags, progress, copyEnd, copyLeft, ca
     composer = new EffectComposer(renderer, target),
     bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.6, 0.55, 0.8),
     film = filmPass();
+  const drawn = composer.renderTarget2; // the scene lands here
+  composer.renderTarget1.samples = 0; // only ever holds the finished flat picture, which has no edges to smooth
   for (const pass of [new RenderPass(scene, camera), bloom, new OutputPass(), film]) composer.addPass(pass);
 
   // ---- the cast
@@ -146,11 +148,9 @@ export async function startScene({ canvas, tags, progress, copyEnd, copyLeft, ca
     const image = (o.attack ? sheets : idle).get(id)!, // loaded above
       cell: SpriteFrame = o.attack ? ATTACKS[id]!.cell : { x: 0, y: 0, w: image.naturalWidth, h: image.naturalHeight };
     // the sheets leave empty space around a character: measure it without that
-    const tight = sampleSprite(image, cell, 1),
-      left = Math.min(...tight.cells.map((c) => c.q)),
-      top = Math.min(...tight.cells.map((c) => c.r)),
-      step = o.size ? 1 : Math.max(1, Math.round(tight.rows / rows)),
-      sprite = sampleSprite(image, { x: cell.x + left, y: cell.y + top, w: tight.cols, h: tight.rows }, step);
+    const tight = spriteBox(image, cell) ?? cell,
+      step = o.size ? 1 : Math.max(1, Math.round(tight.h / rows)),
+      sprite = sampleSprite(image, tight, step);
     return new VoxelFighter(sprite, {
       size: o.size ?? height / sprite.rows,
       layers,
@@ -214,15 +214,16 @@ export async function startScene({ canvas, tags, progress, copyEnd, copyLeft, ca
     guests: [Lead, Lead] = [await lead("twin-blade", "dax", -1, 2.2), await lead("red-swordswoman", "suki", 1, 2.2)],
     everyone = [...hosts, ...guests];
   let leads = hosts;
-  const crowd = CROWD.map(([id, name, x, z], i) => {
+  const crowd: { f: VoxelFighter; x: number; z: number; i: number; label: HTMLElement; hopAt: number }[] = [];
+  for (const [i, [id, name, x, z]] of CROWD.entries()) {
     const f = body(id, 1.45, 48, 5);
     f.group.position.set(x, 0, z);
     f.group.rotation.y = -x * 0.13;
     if (x > 0) f.group.scale.x = -1;
     scene.add(f.group);
-    return { f, x, z, i, label: tag(name), hopAt: -9 };
-  });
-  await breathe();
+    crowd.push({ f, x, z, i, label: tag(name), hopAt: -9 });
+    await breathe();
+  }
   // raiders share one set of cubes per look, so 40 of them stay cheap
   const looks = RAID_LOOKS.map((id) => {
     const f = body(id, 1.05, 30, 4);
@@ -588,6 +589,19 @@ export async function startScene({ canvas, tags, progress, copyEnd, copyLeft, ca
   }
 
   // ---- drawing
+  let odd = false;
+  /** Draws from now on at the step the pacer picked. */
+  function setQuality(next: number) {
+    quality = next;
+    const plain = quality >= PLAIN,
+      samples = small || plain ? 0 : 4;
+    renderer.shadowMap.autoUpdate = !plain;
+    if (drawn.samples !== samples) {
+      drawn.samples = samples;
+      drawn.dispose(); // three makes it again with the new setting
+    }
+    resize();
+  }
   function resize() {
     if (!canvas.clientWidth || !canvas.clientHeight) return; // the page shows its pictures instead
     W = canvas.clientWidth;
@@ -642,6 +656,8 @@ export async function startScene({ canvas, tags, progress, copyEnd, copyLeft, ca
     island.userData.rune.uTime.value = now;
     if (!draw) return;
     labels();
+    if (quality >= PLAIN) renderer.shadowMap.needsUpdate = odd = !odd; // every other frame
+
     composer.render(seconds);
   }
   // Reduced motion: each scene jumps to one settled still, and nothing moves until the visitor scrolls or presses a button.
@@ -652,10 +668,16 @@ export async function startScene({ canvas, tags, progress, copyEnd, copyLeft, ca
     step(0.001);
   }
 
+  // The graphics programs first, built while the page still answers: the first drawing would wait for all of them.
+  // Best effort: what isn't ready in time is built when it is drawn.
+  renderer.setRenderTarget(drawn); // a program depends on what it draws into
+  await Promise.race([renderer.compileAsync(scene, camera).catch(() => {}), new Promise((go) => setTimeout(go, 3000))]);
+  renderer.setRenderTarget(null);
+
   let stopped = false,
     seen = true,
-    last = 0,
-    frames: number[] = [];
+    last = 0;
+  const pace = pacer();
   const quit = new AbortController(),
     { signal } = quit;
   function stop() {
@@ -712,17 +734,12 @@ export async function startScene({ canvas, tags, progress, copyEnd, copyLeft, ca
     requestAnimationFrame(loop);
     if (!seen || document.hidden) return;
     const gap = last ? time - last : 16;
-    if (last && now > 3.5) frames.push(gap);
+    const next = last ? pace(gap, now > 3.5) : quality;
     last = time;
-    safely(() => step(Math.min(0.05, gap / 1000)));
-    // about 40 frames, or 2.5 s of slow ones, say whether this machine keeps up
-    if (frames.length < 40 && (frames.length < 8 || frames.reduce((a, b) => a + b, 0) < 2500)) return;
-    const next = nextQuality(frames, quality);
-    frames = [];
     if (next === "still") return fail();
+    safely(() => step(Math.min(0.05, gap / 1000)));
     if (next === quality) return;
-    quality = next;
-    resize();
+    setQuality(next);
   }
   safely(() => {
     resize();
