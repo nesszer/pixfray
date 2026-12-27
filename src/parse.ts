@@ -264,6 +264,18 @@ export const parseLeaderboard = rows(
 );
 export type LeaderRow = Value<typeof parseLeaderboard>[number];
 
+/** One weekly crown row (GET /api/crown/:channel): points are 3 per win, 1 per loss, reset each Monday. */
+const crownRow = { userId: str, username: str, displayName: str, points: num, wins: num, losses: num };
+const parseCrownRow = shape(crownRow, "crown row");
+export type CrownRow = Value<typeof parseCrownRow>;
+/** The crown race (GET /api/crown/:channel): last week's winner (null when nobody scored) and this week's rows, best first. */
+export type CrownBoard = { champion: CrownRow | null; rows: CrownRow[] };
+// rows is checked as a list here; each entry is checked by parseCrownRow, so one bad row drops only itself
+const isList = (v: unknown): v is unknown[] => Array.isArray(v);
+export const parseCrownBoard = shape<Spec, CrownBoard>({ champion: orNull(fits(crownRow)), rows: isList }, "crown", {
+  rows: ["a crown row", parseCrownRow],
+});
+
 /** The fighter page's unsaved edits, kept in sessionStorage over the Twitch sign-in round trip. */
 type Draft = { d: Build; withProfile?: boolean; at: number };
 const parseDraftValue = shape<Spec, Draft>({ d: isBuild, withProfile: opt(bool), at: num }, "draft");
@@ -404,6 +416,7 @@ const ADMIN = {
   customUsage: opt(isObject),
   checkinTest: opt(orNull(isObject)),
   botCommands: opt(isObject),
+  crownOut: opt(listOf(isObject)),
   points: opt(isObject),
 };
 /** GET /api/admin/:channel: the room's state plus the mod page's panels. */
@@ -414,6 +427,7 @@ type OneLevel = {
   customUsage: { count: number; limit?: number; bytes: number };
   checkinTest: { until: number; by?: string } | null;
   botCommands: { commands: { name: string; reply: string }[]; counters: { name: string; value: number }[] };
+  crownOut: { userId: string; username: string; displayName: string }[];
   points: PointsPanel;
 };
 export const parseAdmin = shape<Spec, Admin>(ADMIN, "admin", ROOM_LISTS);
