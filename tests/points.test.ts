@@ -5,13 +5,14 @@ import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { record, seal, handleAuth, POINTS_SCOPE } from "../server/auth.ts";
 import { forgetChannel } from "../server/channels.ts";
-import { eventsubPath, eventsubSecret, handleEventsub, signEventsub } from "../server/eventsub.ts";
+import { eventsubPath, handleEventsub } from "../server/eventsub.ts";
 import { ensurePointsSchema, handleRoomPoints, REDEMPTION_TYPE } from "../server/points.ts";
 import type { PointReward, Redemption } from "../server/points.ts";
 import { ensureDeveloperSchema } from "../server/developer.ts";
 import { ensureTrackerSchema, readCounts } from "../server/tracker.ts";
 import { postJson } from "../server/http.ts";
 import { asEnv, fakeCtx } from "./fakes.ts";
+import { signedDelivery } from "./eventsub-request.ts";
 import { call, namespace, ORIGIN, SECRETS, signIn, sqliteAuth, twitchApi } from "./worker-fakes.ts";
 
 const NOW = 1_800_000_000_000;
@@ -65,20 +66,14 @@ function redemption(id: string, over: Record<string, unknown> = {}) {
   };
 }
 async function signed(type: string, body: object) {
-  const raw = JSON.stringify(body),
-    id = "m-" + Math.random(),
-    timestamp = new Date(NOW).toISOString();
-  return new Request(ORIGIN + "/api/eventsub", {
-    method: "POST",
-    headers: {
-      "Twitch-Eventsub-Message-Id": id,
-      "Twitch-Eventsub-Message-Timestamp": timestamp,
-      "Twitch-Eventsub-Message-Signature": await signEventsub(await eventsubSecret(env), id, timestamp, raw),
-      "Twitch-Eventsub-Message-Type": type,
-      "Twitch-Eventsub-Subscription-Type": REDEMPTION_TYPE,
-    },
-    body: raw,
-  });
+  return signedDelivery(
+    env,
+    "m-" + Math.random(),
+    new Date(NOW).toISOString(),
+    type,
+    REDEMPTION_TYPE,
+    JSON.stringify(body),
+  );
 }
 const subscription = { id: "sub1", status: "enabled", condition: { broadcaster_user_id: "55", reward_id: "rw1" } };
 

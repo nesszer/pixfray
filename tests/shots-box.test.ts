@@ -5,20 +5,10 @@ import test, { type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, resolve, sep } from "node:path";
 import { readArgs, readLine, shotList, verdict } from "../scripts/lib/shots-box.ts";
+import { makeFakeBox } from "./fake-box.ts";
 
 const REPO = resolve(import.meta.dirname, "..");
 const SCRIPT = join(REPO, "scripts", "shots-box.ts");
@@ -49,17 +39,10 @@ type Call = { args: string[] };
 // Makes a temp dir with bin/box (unless withBox is false), fake bun, bunx and chromium that only log their name,
 // and a node link for the box's shebang. PATH for a run is only this bin plus the system dirs.
 function fakeTools(t: TestContext, rules: Rules, { withBox = true } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), "shots-box-test-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const bin = join(dir, "bin");
-  mkdirSync(bin);
-  writeFileSync(join(dir, "rules.json"), JSON.stringify(rules));
-  if (withBox) writeExecutable(join(bin, "box"), BOX_SOURCE);
+  const { dir, bin } = makeFakeBox(t, "shots-box-test-", BOX_SOURCE, rules, withBox);
   for (const name of TOOLS) {
     writeExecutable(join(bin, name), "#!/bin/sh\necho " + name + ' >> "$SHOTS_TEST_DIR/started.log"\n');
   }
-  // node itself is on the fake PATH so the box's #!/usr/bin/env node line resolves
-  symlinkSync(process.execPath, join(bin, "node"));
   return {
     dir,
     bin,

@@ -3,12 +3,22 @@
 // node --import ./tests/register.ts --test tests/wake-cost.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { botRoom, fakeTwitch, room, TestRoom } from "./channel-room.ts";
-import { makePng, b64 } from "./upload-helpers.ts";
+import {
+  botRoom,
+  catalog,
+  catalogTruth,
+  character,
+  fakeTwitch,
+  recordQueries,
+  room,
+  shown,
+  sprite,
+  TestRoom,
+  truthBoard,
+} from "./channel-room.ts";
 import { leaderboard } from "../server/room-leaderboard.ts";
 import { hiddenResults } from "../server/game.ts";
 import { fakeCtx, must } from "./fakes.ts";
-import type { Loose } from "./fakes.ts";
 
 const CHANNEL = "nesszerra";
 // The queries that read every profile, sprite or character row: what a saved row is there to avoid.
@@ -26,62 +36,14 @@ function wake<T extends TestRoom>(r: T): T {
   return new Room(fakeCtx({ sql: r.ctx.storage.sql }), r.env);
 }
 
-/** Records every SQL text the room runs from now on. */
-function recordQueries(r: TestRoom): string[] {
-  const sql = r.ctx.storage.sql;
-  const queries: string[] = [];
-  const exec = sql.exec;
-  Reflect.set(sql, "exec", (query: string, ...params: unknown[]) => {
-    queries.push(query);
-    return Reflect.apply(exec, sql, [query, ...params]);
-  });
-  return queries;
-}
 const bigRuns = (queries: string[]) => queries.filter((q) => BIG.some((big) => q.includes(big)));
 
-/** The board the way a mod reads it (private=1), one comparable line per fighter. */
-const shown = async (r: TestRoom) =>
-  (await r.board(true)).map((p) => [p.userId, p.displayName, p.color, p.elo, p.wins, p.losses, p.dollars].join("|"));
-/** The same board, straight from the profiles table in rank order. */
-const truthBoard = (r: TestRoom) =>
-  r
-    .sql(
-      "SELECT user_id, display_name, color, elo, wins, losses, dollars FROM profiles ORDER BY elo DESC, wins DESC, username COLLATE NOCASE ASC",
-    )
-    .map((p) => [p.user_id, p.display_name, p.color, p.elo, p.wins, p.losses, p.dollars].join("|"));
 /** The top three as leaderboard() returns them to the bot and the overlay. */
 const top3 = (r: TestRoom) => leaderboard(r, CHANNEL, Date.now(), { top: 3 }).map((p) => p.userId + "|" + p.elo);
 const truthTop3 = (r: TestRoom) =>
   r
     .sql("SELECT user_id, elo FROM profiles ORDER BY elo DESC, wins DESC, username COLLATE NOCASE ASC LIMIT 3")
     .map((p) => p.user_id + "|" + p.elo);
-/** The character list: custom characters first, then live sprites, as the room answers GET /catalog. */
-// Loose (any) because the response body is untyped JSON here; only .id is read.
-const catalog = async (r: TestRoom): Promise<string[]> =>
-  (await r.call("/catalog")).body.map((entry: Loose) => entry.id);
-const catalogTruth = (r: TestRoom) =>
-  [
-    ...r.sql("SELECT id FROM custom_characters ORDER BY created_at, id"),
-    ...r.sql("SELECT id FROM viewer_sprites WHERE status = 'live' ORDER BY reviewed_at, id"),
-  ].map((row) => row.id);
-
-const strip = (w: number, h: number, n: number) => Array.from({ length: n }, (_, i) => ({ x: i * w, y: 0, w, h }));
-const character = () => ({
-  label: "Night Knight",
-  mode: "frames",
-  fps: 8,
-  atlas: b64(makePng(256, 64)),
-  frames: strip(64, 64, 4),
-  animations: { idle: strip(64, 64, 1), walk: strip(64, 64, 4) },
-});
-const sprite = (name: string) => ({
-  userId: "u1",
-  username: "alice",
-  displayName: name,
-  label: name,
-  image: b64(makePng(64, 96)),
-});
-
 /**
  * Two orders, each on its own room. First: a read on a room saves its answer, a write follows, then a woken room
  * must read the new rows. Second: a woken room saves its answer, a write on that same room, then its next read.
@@ -393,10 +355,10 @@ function addFighters(r: TestRoom, count: number): void {
 }
 
 /** The answer built straight from the query: no saved rows and no memory, the full board cut to `top`. */
-function queryAnswer(r: TestRoom, top: number | undefined, ranked: boolean): string[] {
+function queryAnswer(r: TestRoom, top: number, ranked: boolean): string[] {
   r.ctx.storage.sql.exec("DELETE FROM kept_rows");
   const full = leaderboard(wake(r), CHANNEL, Date.now(), { ranked });
-  return (top === undefined ? full : full.slice(0, top)).map((p) => JSON.stringify(p));
+  return full.slice(0, top).map((p) => JSON.stringify(p));
 }
 
 test("(wake) top=1 to 99 keeps at most three saved rows, and one profile write deletes at most one of them", async () => {

@@ -531,7 +531,6 @@ test("the split's own id: what cf printed, else the one entry that matches what 
 });
 
 test("the way back names a command that runs: rollback for one version, the exact split for two", () => {
-  // `as const`: RolloutTarget.mode is the literal union Mode (see `target` above)
   const staging = { mode: "test" as const, profile: "ness", worker: "pixfray-test" };
   assert.equal(
     restoreCommand(target, withId("d2", single(OLDER, 2))),

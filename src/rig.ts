@@ -147,7 +147,7 @@ function touchesForbiddenEdge(img: Img) {
 }
 
 // Share of pixels (over the opaque union) whose color or opacity differs between two same-size frames.
-function diffFraction(a: Img, b: Img) {
+export function diffFraction(a: Img, b: Img) {
   let diff = 0,
     opaque = 0;
   for (let p = 0; p < a.width * a.height; p++) {

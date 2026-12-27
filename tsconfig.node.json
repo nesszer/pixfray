@@ -41,6 +41,7 @@
     "tests/spritify.test.ts",
     "tests/rig.test.ts",
     "tests/walk.test.ts",
+    "tests/rig-figure.ts",
     "tests/sprite-slice.test.ts",
     "tests/idle-pictures.test.ts",
     "tests/png-io.test.ts",

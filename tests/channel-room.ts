@@ -9,6 +9,7 @@ import { forgetAppToken } from "../server/eventsub.ts";
 import type { FakeSocketLike, FakeState, Loose } from "./fakes.ts";
 import type { Duel, GameState } from "../server/model.ts";
 import { BOT_WORDS } from "../server/replies.ts";
+import { b64, makePng } from "./upload-helpers.ts";
 
 export const SECRET = "test-only-internal-secret-0123456789";
 export const SITE = "https://test.example/?channel=nesszerra";
@@ -330,4 +331,54 @@ export async function lootWindowWithRoll(tw: ReturnType<typeof fakeTwitch>) {
   await r.line("u2", "modmia", "!drop", { mod: true });
   await r.line("u1", "alice", "!loot");
   return { r, close: lootOpenAt(r) };
+}
+
+/** The board the way a mod reads it (private=1), one comparable line per fighter. */
+export const shown = async (r: TestRoom) =>
+  (await r.board(true)).map((p) => [p.userId, p.displayName, p.color, p.elo, p.wins, p.losses, p.dollars].join("|"));
+/** The same board, straight from the profiles table in rank order. */
+export const truthBoard = (r: TestRoom) =>
+  r
+    .sql(
+      "SELECT user_id, display_name, color, elo, wins, losses, dollars FROM profiles ORDER BY elo DESC, wins DESC, username COLLATE NOCASE ASC",
+    )
+    .map((p) => [p.user_id, p.display_name, p.color, p.elo, p.wins, p.losses, p.dollars].join("|"));
+/** The character list: custom characters first, then live sprites, as the room answers GET /catalog. */
+// Loose (any) because the response body is untyped JSON here; only .id is read.
+export const catalog = async (r: TestRoom): Promise<string[]> =>
+  (await r.call("/catalog")).body.map((entry: Loose) => entry.id);
+export const catalogTruth = (r: TestRoom) =>
+  [
+    ...r.sql("SELECT id FROM custom_characters ORDER BY created_at, id"),
+    ...r.sql("SELECT id FROM viewer_sprites WHERE status = 'live' ORDER BY reviewed_at, id"),
+  ].map((row) => row.id);
+
+export const strip = (w: number, h: number, n: number) =>
+  Array.from({ length: n }, (_, i) => ({ x: i * w, y: 0, w, h }));
+export const character = () => ({
+  label: "Night Knight",
+  mode: "frames",
+  fps: 8,
+  atlas: b64(makePng(256, 64)),
+  frames: strip(64, 64, 4),
+  animations: { idle: strip(64, 64, 1), walk: strip(64, 64, 4) },
+});
+export const sprite = (name: string) => ({
+  userId: "u1",
+  username: "alice",
+  displayName: name,
+  label: name,
+  image: b64(makePng(64, 96)),
+});
+
+/** Records every SQL text the room runs from now on. */
+export function recordQueries(r: TestRoom): string[] {
+  const sql = r.ctx.storage.sql;
+  const queries: string[] = [];
+  const exec = sql.exec;
+  Reflect.set(sql, "exec", (query: string, ...params: unknown[]) => {
+    queries.push(query);
+    return Reflect.apply(exec, sql, [query, ...params]);
+  });
+  return queries;
 }
