@@ -122,8 +122,7 @@ export const AI_PROMPT =
 /** A still-only sprite submission's body limit: the base64 of a 64 KB PNG plus the other fields. */
 export const STILL_BODY_LIMIT = Math.ceil(SPRITE_LIMITS.maxBytes / 3) * 4 + 2_000;
 /** A sprite submission's body limit: the base64 of a 64 KB PNG and a 64 KB walk PNG plus the other fields. */
-export const BODY_LIMIT =
-  (Math.ceil(SPRITE_LIMITS.maxBytes / 3) + Math.ceil(SPRITE_LIMITS.walkMaxBytes / 3)) * 4 + 2_000;
+const BODY_LIMIT = (Math.ceil(SPRITE_LIMITS.maxBytes / 3) + Math.ceil(SPRITE_LIMITS.walkMaxBytes / 3)) * 4 + 2_000;
 /**
  * Test site only (POST /api/devtools/:channel/sprite): the devtools bot fighters that may own a seeded sprite, logins
  * testbot_a to testbot_d with ids testbot:a to testbot:d (scripts/devtools.ts). Twitch ids are numeric, so no real
@@ -166,8 +165,6 @@ export function isAnimatedPng(bytes: Uint8Array): boolean {
   return false;
 }
 
-// Submit body (label and image already strings, parseSpriteSubmit) -> { label, bytes, width, height, ai } or
-// { status, reason, error }.
 // A sprite name without control characters or runs of spaces; "" when it is empty or too long.
 export function cleanLabel(raw: string): string {
   const label = raw
@@ -177,6 +174,8 @@ export function cleanLabel(raw: string): string {
   return label.length > SPRITE_LIMITS.maxLabel ? "" : label;
 }
 
+// Submit body (label and image already strings, parseSpriteSubmit) -> { label, bytes, width, height, ai } or
+// { status, reason, error }.
 export function validateSprite(
   body: Omit<SpriteSubmit, "ai"> & { ai?: boolean },
 ): OrRefusal<SpriteUpload, SpriteRefusal> {
@@ -352,10 +351,18 @@ async function redraw(
   // handleSprites returns before calling redraw when nobody is signed in
   const userId = c.user!.id;
   const quota = await post("/sprites/ai", { userId, op: "take" });
-  // The room's /sprites/ai answer: {ok, left} or a refusal
-  const q = await quota.json<{ left?: number }>();
+  // The room's /sprites/ai answer: {ok, left} or a refusal; a room error that isn't JSON is a failed redraw
+  const q = await quota.json<{ left?: number }>().catch(() => null);
+  if (q === null)
+    return fail(502, "ai_failed", "The AI redraw didn't work this time. Try again, or use the pixel version.");
   if (!quota.ok) return json(q, quota.status);
-  const roomBack = () => post("/sprites/ai", { userId, op: "refund" }).catch(() => {});
+  const roomBack = () =>
+    post("/sprites/ai", { userId, op: "refund" }).then(
+      (r) => {
+        if (!r.ok) console.warn("sprite AI quota refund refused", r.status);
+      },
+      (e: unknown) => console.warn("sprite AI quota refund failed", e instanceof Error ? e.message : e),
+    );
   const account = await accountAiLimit(env, userId);
   if (account) {
     await roomBack();

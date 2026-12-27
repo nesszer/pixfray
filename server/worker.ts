@@ -42,7 +42,6 @@ import {
   setPaused,
   publicChannels,
   listRecords,
-  isFull,
 } from "./channels.ts";
 import {
   parseAdminBody,
@@ -63,8 +62,9 @@ import { joinChatOnSignIn } from "./sign-in-chat.ts";
 import { chatAction } from "./chat-source.ts";
 import { EDGE_STALE, EDGE_TTL, edgeCached, pictureCached, restampState } from "./edge-cache.ts";
 import { looksLogins } from "./room-shared.ts";
+import { picker, staticCatalog, type CatalogEntry } from "./catalog.ts";
 import { bodyJson, bodyOr, json, postJson, refuse } from "./http.ts";
-import { SEND_HEADER } from "./internal-key.ts";
+import { INTERNAL_HEADER } from "./internal-key.ts";
 import type { Env } from "./env.ts";
 import type { Access, TwitchUser } from "./auth.ts";
 import { ownAdmin } from "./own-admin.ts";
@@ -75,19 +75,8 @@ import type { JsonObject } from "./parse.ts";
 import type { HttpError } from "./http.ts";
 
 // The fields read here of: a catalog entry, a leaderboard row, a saved profile, and the room's admin reply.
-type CatalogEntry = { id: string; owner?: string; [field: string]: unknown };
-type BoardRow = { displayName: string; username: string; elo: number; avatar: string; wins: number; losses: number };
 type SavedLook = { avatar?: unknown; color?: unknown; defaultAbility?: unknown; lastSeen?: unknown } | null;
 type Fighter = { channel: string; avatar: string; color: unknown; defaultAbility: unknown; lastSeen: number };
-type PickerData = {
-  channels: {
-    login: string;
-    top: Pick<BoardRow, "displayName" | "username" | "elo" | "avatar">[];
-    catalog?: CatalogEntry[];
-  }[];
-  catalog: CatalogEntry[];
-  full: boolean;
-};
 // A turned-off channel keeps its admin page (to turn it back on) and its public lists; the overlay feed, the viewer
 // page's state and profile saves are refused.
 const OPEN_WHEN_PAUSED = ["access", "admin", "leaderboard", "catalog", "assets", "pets", "sprites"];
@@ -95,7 +84,7 @@ const WRITE_ROUTES = ["profile", "shop", "assets", "pets", "admin", "sprite", "s
 // Raw call into a ChannelRoom. Adds the internal secret and channel binding; the caller owns method/body.
 function roomFetch(request: Request | null, env: Env, channel: string, path: string, init: RequestInit = {}) {
   const h = new Headers(init.headers || {});
-  h.set(SEND_HEADER, env.INTERNAL_SECRET);
+  h.set(INTERNAL_HEADER, env.INTERNAL_SECRET);
   h.set("X-Mini-Channel", channel);
   if (request?.headers.get("Upgrade")) {
     h.set("Upgrade", "websocket");
@@ -172,7 +161,9 @@ async function pointsAction(
   actor: string,
 ): Promise<Response> {
   const room = (path: string, body?: JsonObject) => internal(null, env, channel, path, body);
-  const { rewards } = await (await room("/points")).json<{ rewards: PointReward[] }>();
+  const listed = await room("/points");
+  if (!listed.ok) return listed;
+  const { rewards } = await listed.json<{ rewards: PointReward[] }>();
   if (action === "deletePointReward") {
     const reward = rewards.find((r) => r.rewardId === data.rewardId);
     if (!reward) return json({ ok: false, reason: "reward_not_found", error: "reward_not_found" }, 404);
@@ -192,11 +183,16 @@ async function pointsAction(
     origin: siteOrigin(env, url, channel),
     url,
   });
-  const r = await room("/points/rewards", { op: "add", reward, actor });
-  if (!r.ok)
-    await deleteReward(env, { channel, rewardId: reward.rewardId, subscriptionId: reward.subscriptionId, url }).catch(
-      (e) => console.warn("point reward undo failed", e?.message),
+  // The Twitch reward is undone when the room refuses it or its request fails, so no reward is left without a record.
+  const undo = () =>
+    deleteReward(env, { channel, rewardId: reward.rewardId, subscriptionId: reward.subscriptionId, url }).catch((e) =>
+      console.warn("point reward undo failed", e?.message),
     );
+  const r = await room("/points/rewards", { op: "add", reward, actor }).catch(async (e: unknown) => {
+    await undo();
+    throw e;
+  });
+  if (!r.ok) await undo();
   return r;
 }
 
@@ -438,37 +434,6 @@ async function devSprite(request: Request, env: Env, channel: string): Promise<R
   const sprite = { userId, username, displayName: username, label: checked.label, image: input.value.image };
   return roomFetch(null, env, channel, "/dev-sprite", postJson(sprite));
 }
-async function staticCatalog(env: Env, url: URL): Promise<CatalogEntry[]> {
-  const r = await env.ASSETS.fetch(new Request(url.origin + "/assets/characters.json"));
-  return r.ok ? r.json<CatalogEntry[]>() : [];
-}
-// The /play/ channel picker in one request: each listed channel with its top three ranked fighters (and the uploaded
-// looks they wear, which only that channel's catalog has), plus the built-in catalog once, and whether this site is full
-// (the search then can't invite a streamer here). Only the colo keeps the answer: a second copy in the isolate would be
-// stored there again as newly read.
-async function picker(request: Request, env: Env, url: URL): Promise<PickerData> {
-  const [logins, catalog, full] = await Promise.all([publicChannels(env), staticCatalog(env, url), isFull(env)]),
-    builtin = new Set(catalog.map((e) => e.id));
-  const channels = await Promise.all(
-    logins.map(async (login) => {
-      try {
-        const r = await internal(request, env, login, "/leaderboard?top=3"),
-          board = r.ok ? await r.json<BoardRow[]>() : [];
-        const top = board
-          .filter((p) => p.wins + p.losses > 0)
-          .slice(0, 3)
-          .map(({ displayName, username, elo, avatar }) => ({ displayName, username, elo, avatar }));
-        const own = top.filter((p) => !builtin.has(p.avatar)).map((p) => p.avatar);
-        const c = own.length ? await internal(request, env, login, "/catalog") : null,
-          looks = c?.ok ? (await c.json<CatalogEntry[]>()).filter((e) => own.includes(e.id)) : [];
-        return { login, top, ...(looks.length ? { catalog: looks } : {}) };
-      } catch {
-        return { login, top: [] };
-      }
-    }),
-  );
-  return { channels, catalog, full };
-}
 // Every response leaves through secure() (server/security.ts): HSTS on https, and a locked-down CSP on /api and /auth.
 const API_PATH = /^\/(api|auth)\//;
 export default {
@@ -600,8 +565,16 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
     // Kept in the colo's cache, so a page load doesn't ask every channel's room again; a copy past its 30 s still answers
     // until it is 2 minutes old, while one refresh runs behind it (server/edge-cache.ts).
     if (path === "/api/picker") {
-      const ask = async () => json(await picker(request, env, url));
-      return await edgeCached(url.origin + path, EDGE_TTL.picker, ctx, ask, { stale: EDGE_STALE.picker });
+      let degraded = false;
+      const ask = async () => {
+        const picked = await picker(env, url, (login, route) => internal(request, env, login, route));
+        degraded = picked.degraded;
+        return json(picked.data);
+      };
+      return await edgeCached(url.origin + path, EDGE_TTL.picker, ctx, ask, {
+        stale: EDGE_STALE.picker,
+        store: () => !degraded,
+      });
     }
     const match = CHANNEL_ROUTE.exec(path);
     // A public read of a channel that is on answers everyone alike, so it looks nobody up. A paused channel still
@@ -753,18 +726,21 @@ const ROUTES = {
   }),
   // Built-in characters plus the channel's own, the same for every viewer: kept 10 s in the colo's cache. ?fresh=1 uses
   // a copy only if it was read under 1 s ago, else asks the room: the overlay after an unknown sprite id, the fighter page after a change.
-  catalog: getOnly(({ request, env, url, channel, ctx }) =>
-    edgeCached(
+  catalog: getOnly(({ request, env, url, channel, ctx }) => {
+    // a room that didn't answer leaves its characters out: that answer is not kept at the edge
+    let degraded = false;
+    return edgeCached(
       url.origin + url.pathname,
       EDGE_TTL.catalog,
       ctx,
       async () => {
         const [s, d] = await Promise.all([staticCatalog(env, url), internal(request, env, channel, "/catalog")]);
-        return json([...s, ...(d.ok ? await d.json<CatalogEntry[]>() : [])]);
+        degraded = s === null || !d.ok;
+        return json([...(s ?? []), ...(d.ok ? await d.json<CatalogEntry[]>() : [])]);
       },
-      { fresh: url.searchParams.get("fresh") === "1" },
-    ),
-  ),
+      { fresh: url.searchParams.get("fresh") === "1", store: () => !degraded },
+    );
+  }),
   access: async (a) => json(await a.access()),
   admin,
   // Reads stay as handleUploads answers them; a public picture is kept 60 s in the colo (server/edge-cache.ts); a dev-token write must be on DEV_TOKEN_ALLOWED (tests/upload-workerd.ts).
@@ -821,9 +797,12 @@ async function profile({ request, env, url, channel, user, id }: RouteArgs): Pro
   };
   if (!look.ok) return refused(look.error, "Invalid profile fields");
   const { avatar, color, defaultAbility, stats, hat, pet, loadout } = look.value;
-  const builtIn = (await staticCatalog(env, url)).find((x) => x.id === avatar); // built-ins win; the room is asked for the rest
+  const builtInList = await staticCatalog(env, url);
+  const builtIn = builtInList?.find((x) => x.id === avatar); // built-ins win; the room is asked for the rest
   const own = builtIn ? null : await internal(request, env, channel, "/catalog");
   const character = builtIn ?? (own?.ok ? (await own.json<CatalogEntry[]>()).find((x) => x.id === avatar) : undefined);
+  if (!character && builtInList === null)
+    return refused("catalog_unavailable", "Characters are unavailable right now, try again", 503);
   if (!character) return refused("unknown_character", "Unknown character");
   // An approved viewer sprite belongs to the viewer who made it.
   if (character.owner && character.owner !== user.id)

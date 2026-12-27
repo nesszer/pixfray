@@ -12,7 +12,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="preload" href="/assets/fonts/fraunces-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/dashboard.css" data-design>
+<link rel="stylesheet" href="/dashboard.css">
 <link rel="stylesheet" href="/src/dashboard/fighter.css"><link rel="stylesheet" href="/src/dashboard/practice.css"></head>
 <body>
 <header class="topbar"><div class="topbar-inner">
@@ -109,7 +109,7 @@
                 <div><label for="sprite-name">Name</label><input id="sprite-name" type="text" maxlength="24" autocomplete="off" spellcheck="false"></div>
                 <label class="check small"><input type="checkbox" id="sprite-bg" checked> Remove the background</label>
                 <label class="check small"><input type="checkbox" id="sprite-walk"> Add a walk</label>
-                <p class="muted small" id="sprite-walk-note">Works for full-body people. The first time downloads about 6 MB more (about 15 MB with the tap tool), including a model from Google. If it shows a real person, only use a picture you have permission to use. A moderator checks the walk.</p>
+                <p class="muted small sprite-walk-note">Works for full-body people. The first time downloads about 6 MB more (about 15 MB with the tap tool), including a model from Google. If it shows a real person, only use a picture you have permission to use. A moderator checks the walk.</p>
                 <canvas class="sprite-walk" id="sprite-walk-canvas" hidden role="img" aria-label="Walk preview"></canvas>
                 <p class="status" id="sprite-walk-status" role="status"></p>
                 <div class="sprite-pick" id="sprite-pick" hidden>

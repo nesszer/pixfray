@@ -1,5 +1,5 @@
 // Unit tests for scripts/lib/site-check.ts: ordered printing, the request pacer, the build wait and the flags
-// that tests/prod-check.ts reads. A fake clock stands in for time, so nothing here sleeps.
+// that tests/prod-check.ts reads. A fake clock stands in for time.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { edgeCounted, orderedChecks, requestPacer, secondsFlag, waitForBuild } from "../scripts/lib/site-check.ts";

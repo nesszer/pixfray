@@ -16,15 +16,7 @@ import { findVersionByTag, missingSecrets, planDeploy, planRollback } from "./li
 import type { Deployment, Split, Version, VersionDetail } from "./lib/rollout.ts";
 
 // The planners live in scripts/lib/rollout.ts, shared with the local rollout (node scripts/deploy.ts rollout).
-export {
-  REQUIRED_SECRETS,
-  findVersionByTag,
-  mainVersion,
-  missingSecrets,
-  planDeploy,
-  planRollback,
-} from "./lib/rollout.ts";
-export type { Deployment, Split, Version, VersionDetail } from "./lib/rollout.ts";
+export { findVersionByTag, mainVersion, missingSecrets, planDeploy, planRollback } from "./lib/rollout.ts";
 
 /** Checked release options, as parseArgs returns them. */
 export type ReleaseOpts = {
@@ -65,6 +57,10 @@ export function parseArgs(argv: string[]): ReleaseOpts {
     else throw new Error("Unknown argument: " + k);
   }
   const { target, version } = raw;
+  if (command === "rollback" && raw.percentage !== undefined)
+    throw new Error("rollback does not take --percentage; it moves all traffic back to the previous version");
+  if (command === "deploy" && version !== undefined)
+    throw new Error("deploy does not take --version; it deploys the tagged commit");
   if (command !== "deploy" && command !== "rollback") throw new Error("Command must be deploy or rollback");
   if (target !== "test" && target !== "production") throw new Error("--target must be test or production");
   const percentage = raw.percentage ? Number(raw.percentage) : 100;

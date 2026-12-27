@@ -4,18 +4,10 @@
 import test, { type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { makeFakeBox } from "./fake-box.ts";
 
 const REPO = resolve(import.meta.dirname, "..");
 const SYSTEM_PATH = "/usr/bin:/bin";
@@ -71,17 +63,7 @@ type Rules = { chromium?: Mode; shards?: Record<string, Mode>; lines?: "ok" | "e
 
 // Makes a temp dir with bin/box (unless withBox is false) and a node link. PATH for a run is only this bin plus the system dirs.
 function fakeTools(t: TestContext, rules: Rules, { withBox = true } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), "ui-box-flow-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const bin = join(dir, "bin");
-  mkdirSync(bin);
-  writeFileSync(join(dir, "rules.json"), JSON.stringify(rules));
-  if (withBox) {
-    const box = join(bin, "box");
-    writeFileSync(box, BOX_SOURCE);
-    chmodSync(box, 0o755);
-  }
-  symlinkSync(process.execPath, join(bin, "node"));
+  const { dir, bin } = makeFakeBox(t, "ui-box-flow-", BOX_SOURCE, rules, withBox);
   return { dir, bin, log: join(dir, "calls.log") };
 }
 

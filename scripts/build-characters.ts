@@ -1498,10 +1498,10 @@ const ids = new Set(targets.map((c) => c.id));
 const duplicate = CHARACTERS.find((c, i) => CHARACTERS.findIndex((o) => o.id === c.id) !== i);
 if (duplicate) throw new Error("duplicate id " + duplicate.id);
 const existing = JSON.parse(fs.readFileSync(catalogFile, "utf8")).filter((e: { id: string }) => !ids.has(e.id));
+fs.mkdirSync(path.join(outDir, "idle"), { recursive: true });
 const built = targets.map((c) => {
   const r = buildCharacter(c);
   fs.writeFileSync(path.join(outDir, c.id + ".png"), r.png);
-  fs.mkdirSync(path.join(outDir, "idle"), { recursive: true });
   fs.writeFileSync(path.join(outDir, "idle", c.id + ".png"), idlePicture(r.png, r.entry));
   const size = Math.round(r.png.length / 1024);
   console.log(
@@ -1509,7 +1509,7 @@ const built = targets.map((c) => {
   );
   return r.entry;
 });
-fs.writeFileSync(catalogFile, JSON.stringify([...existing, ...built], null, 2)); // no final newline, as in main
+fs.writeFileSync(catalogFile, JSON.stringify([...existing, ...built], null, 2)); // no final newline
 
 for (const pack of new Set(targets.map((c) => c.pack))) {
   const { license } = PACKS[pack],

@@ -7,13 +7,13 @@ import http from "node:http";
 import { createHash } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import type { Socket } from "node:net";
-import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import site from "../site.config.js";
 import { fastNow } from "./fast-clock.ts";
+import { runChild, type Run } from "./run-child.ts";
 import { headersFor, parseHeadersFile } from "../scripts/lib/staging-check.ts";
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -23,7 +23,6 @@ export const STAGING_CHECK = path.join(ROOT, "tests", "staging-check.ts");
 const FAST_CLOCK = path.join(ROOT, "tests", "fast-clock.ts");
 export const FAKE_TOKEN = "made-up-token-for-tests";
 export const COMMIT = "c".repeat(40);
-export const CHILD_TIMEOUT_MS = 30_000;
 
 const ANSWER_DELAY_MS = 150;
 const WINDOW_MS = 10_000;
@@ -68,10 +67,7 @@ export type FakeSite = {
   close(): Promise<void>;
 };
 
-export type ScriptRun = {
-  status: number | null;
-  stdout: string;
-  stderr: string;
+export type ScriptRun = Run & {
   ms: number; // from the fake's first request to the child's exit
   stats: SiteStats;
 };
@@ -131,13 +127,10 @@ function snapshot(revision: number): Record<string, unknown> {
   };
 }
 
-const CHAT_REPLIES: Record<string, string> = {};
-
 export async function startSite(opts: SiteOptions = {}): Promise<FakeSite> {
   const epoch = Date.now();
   const speed = opts.speed ?? 1;
   const clock = (): number => fastNow(epoch, speed, Date.now());
-  const started = epoch;
   const versionAt = opts.versionAt ?? (() => "0.0.0");
   const changelogAt = opts.changelogAt ?? versionAt;
   const healthReadyMs = opts.healthReadyMs ?? 0;
@@ -205,7 +198,7 @@ export async function startSite(opts: SiteOptions = {}): Promise<FakeSite> {
     req.on("data", (c: Buffer) => chunks.push(c));
     req.on("end", () => {
       setTimeout(() => {
-        const elapsed = clock() - started;
+        const elapsed = clock() - epoch;
         const send = (code: number, body: unknown, headers: Record<string, string> = {}): void => {
           res.writeHead(code, { "content-type": "application/json", ...headers });
           res.end(JSON.stringify(body));
@@ -269,7 +262,7 @@ export async function startSite(opts: SiteOptions = {}): Promise<FakeSite> {
             text = "";
           }
           const word = text.split(" ")[0] ?? "";
-          let reply = CHAT_REPLIES[word] ?? "ok";
+          let reply = "ok";
           if (word.startsWith("!fight")) {
             if (opts.staleDuel) cachedState = { at: clock(), body: snap() };
             duel = { id: "d", a: "testbot:a", b: "testbot:b", status: "pending", createdAt: clock() };
@@ -360,7 +353,7 @@ export async function startSite(opts: SiteOptions = {}): Promise<FakeSite> {
 }
 
 // Runs one check script as a child process against the fake. Async on purpose: the fake lives in this process.
-export function runSiteScript(
+export async function runSiteScript(
   site: FakeSite,
   script: string,
   args: string[],
@@ -370,39 +363,13 @@ export function runSiteScript(
   const secrets = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "site-check-")), "missing-secrets.json");
   const now = (): number => fastNow(site.epoch, site.speed, Date.now());
   const spawnedAt = now();
-  return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, ["--import", REGISTER, "--import", FAST_CLOCK, script, ...args], {
-      cwd: ROOT,
-      env: {
-        ...process.env,
-        MINI_BASE_URL: site.url,
-        MINI_SECRETS: secrets,
-        DEV_TOOLS_TOKEN: FAKE_TOKEN,
-        SITE_CLOCK_SPEED: String(site.speed),
-        SITE_CLOCK_EPOCH: String(site.epoch),
-        ...extraEnv,
-      },
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    let stdout = "";
-    let stderr = "";
-    child.stdout.setEncoding("utf8");
-    child.stderr.setEncoding("utf8");
-    child.stdout.on("data", (chunk: string) => {
-      stdout += chunk;
-    });
-    child.stderr.on("data", (chunk: string) => {
-      stderr += chunk;
-    });
-    const timer = setTimeout(() => child.kill("SIGKILL"), CHILD_TIMEOUT_MS);
-    child.on("error", (err) => {
-      clearTimeout(timer);
-      reject(err);
-    });
-    child.on("close", (status) => {
-      clearTimeout(timer);
-      const exitedAt = now();
-      resolve({ status, stdout, stderr, ms: exitedAt - (site.firstRequestAt() ?? spawnedAt), stats: site.stats() });
-    });
+  const run = await runChild(["--import", REGISTER, "--import", FAST_CLOCK, script, ...args], {
+    MINI_BASE_URL: site.url,
+    MINI_SECRETS: secrets,
+    DEV_TOOLS_TOKEN: FAKE_TOKEN,
+    SITE_CLOCK_SPEED: String(site.speed),
+    SITE_CLOCK_EPOCH: String(site.epoch),
+    ...extraEnv,
   });
+  return { ...run, ms: now() - (site.firstRequestAt() ?? spawnedAt), stats: site.stats() };
 }

@@ -89,15 +89,24 @@ export function pingFeedback(
   origin: string,
   note: { login: string; text: string; at: number; test: boolean },
 ): void {
-  room.feedbackLimiter ??= pingLimiter();
-  if (!room.feedbackLimiter.take(note.at)) return;
-  const heldBack = room.feedbackLimiter.drain();
-  room.ctx.waitUntil(
-    sendFeedbackNotice(
-      room.env,
-      feedbackEmbed(room.env.PUBLIC_ORIGIN || origin || DEFAULT_ORIGIN, channel, { ...note, heldBack }),
-    ),
-  );
+  const limiter = (room.feedbackLimiter ??= pingLimiter());
+  if (!limiter.take(note.at)) return;
+  const heldBack = limiter.drain();
+  const send = async () => {
+    try {
+      if (
+        await sendFeedbackNotice(
+          room.env,
+          feedbackEmbed(room.env.PUBLIC_ORIGIN || origin || DEFAULT_ORIGIN, channel, { ...note, heldBack }),
+        )
+      )
+        return;
+    } catch {
+      // a throw counts as a failed send, same as false
+    }
+    limiter.giveBack(heldBack); // the post did not go out, so the held-back count waits for the next one
+  };
+  room.ctx.waitUntil(send());
 }
 
 /** The owner's view (GET /api/feedback/<channel>): the newest 200 rows, newest first, and the count stored. */

@@ -37,8 +37,8 @@ export type PngSize = { width: number; height: number };
 export type CatalogEntry = { [field: string]: unknown; id: string; url: string; custom: boolean };
 /** Custom character usage shown on /admin. */
 export type CustomUsage = { count: number; limit: number; bytes: number };
-/** The Worker's request context for /api/assets (server/worker.ts): the pets one plus a few unused fields. */
-export type UploadsContext = PetsContext & { owner?: unknown; channel?: string; url?: URL };
+/** The Worker's request context for /api/assets (server/worker.ts): the same fields as the pets one. */
+export type UploadsContext = PetsContext;
 
 export const UPLOAD_LIMITS = Object.freeze({
   maxFrames: 24,

@@ -4,55 +4,26 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath, URL as NodeURL } from "node:url";
-import { botRoom, fakeTwitch, room } from "./channel-room.ts";
-import type { TestRoom } from "./channel-room.ts";
-import { makePng, b64 } from "./upload-helpers.ts";
+import {
+  botRoom,
+  catalog,
+  catalogTruth,
+  character,
+  fakeTwitch,
+  recordQueries,
+  room,
+  shown,
+  sprite,
+  truthBoard,
+} from "./channel-room.ts";
 import { leaderboard } from "../server/room-leaderboard.ts";
 import { spriteCatalog } from "../server/sprites.ts";
 import { count, settleCounts } from "../server/tracker.ts";
 import { ChannelRoom } from "../server/channel.ts";
 import { asEnv, fakeCtx, fakeSql, must } from "./fakes.ts";
-import type { Loose } from "./fakes.ts";
 
 const CHANNEL = "nesszerra";
 const SERVER = fileURLToPath(new NodeURL("../server", import.meta.url));
-
-/** The board the way a mod reads it (private=1), one comparable line per fighter. */
-const shown = async (r: TestRoom) =>
-  (await r.board(true)).map((p) => [p.userId, p.displayName, p.color, p.elo, p.wins, p.losses, p.dollars].join("|"));
-/** The same board, straight from the profiles table in rank order. */
-const truthBoard = (r: TestRoom) =>
-  r
-    .sql(
-      "SELECT user_id, display_name, color, elo, wins, losses, dollars FROM profiles ORDER BY elo DESC, wins DESC, username COLLATE NOCASE ASC",
-    )
-    .map((p) => [p.user_id, p.display_name, p.color, p.elo, p.wins, p.losses, p.dollars].join("|"));
-/** The character list: custom characters first, then live sprites, as the room answers GET /catalog. */
-// Loose (any) because the response body is untyped JSON here; only .id is read.
-const catalog = async (r: TestRoom): Promise<string[]> =>
-  (await r.call("/catalog")).body.map((entry: Loose) => entry.id);
-const catalogTruth = (r: TestRoom) =>
-  [
-    ...r.sql("SELECT id FROM custom_characters ORDER BY created_at, id"),
-    ...r.sql("SELECT id FROM viewer_sprites WHERE status = 'live' ORDER BY reviewed_at, id"),
-  ].map((row) => row.id);
-
-const strip = (w: number, h: number, n: number) => Array.from({ length: n }, (_, i) => ({ x: i * w, y: 0, w, h }));
-const character = () => ({
-  label: "Night Knight",
-  mode: "frames",
-  fps: 8,
-  atlas: b64(makePng(256, 64)),
-  frames: strip(64, 64, 4),
-  animations: { idle: strip(64, 64, 1), walk: strip(64, 64, 4) },
-});
-const sprite = (name: string) => ({
-  userId: "u1",
-  username: "alice",
-  displayName: name,
-  label: name,
-  image: b64(makePng(64, 96)),
-});
 
 /** Reads, makes one write, reads again: the answer must change, and must match the rows. */
 async function freshAfter<T>(read: () => Promise<T>, truth: () => T, write: () => Promise<unknown>) {
@@ -61,18 +32,6 @@ async function freshAfter<T>(read: () => Promise<T>, truth: () => T, write: () =
   const after = await read();
   assert.notDeepEqual(after, before, "the write changes what is read");
   assert.deepEqual(after, truth());
-}
-
-/** Records every SQL text the room runs from now on. */
-function recordQueries(r: TestRoom): string[] {
-  const sql = r.ctx.storage.sql;
-  const queries: string[] = [];
-  const exec = sql.exec;
-  Reflect.set(sql, "exec", (query: string, ...params: unknown[]) => {
-    queries.push(query);
-    return Reflect.apply(exec, sql, [query, ...params]);
-  });
-  return queries;
 }
 
 test("(a) repeated leaderboard and character list reads run each big query once", async () => {

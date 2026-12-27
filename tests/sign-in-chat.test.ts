@@ -95,6 +95,17 @@ test("a channel paused a moment ago is left alone, even while this isolate remem
   assert.deepEqual(calls, []);
 });
 
+// Runs fn with console.warn silenced; the warnings are not what the test checks.
+async function withSilentWarn<T>(fn: () => Promise<T>): Promise<T> {
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    return await fn();
+  } finally {
+    console.warn = warn;
+  }
+}
+
 test("a chat status that throws finishes with false and a logged warning", async () => {
   const { env } = environment();
   const { chat } = fakeChat(() => Promise.reject(new Error("room down")));
@@ -120,13 +131,7 @@ test("a connect that is refused (another site holds the chat) finishes with fals
     },
     disconnect: async () => new Response("{}"),
   };
-  const warn = console.warn;
-  console.warn = () => {};
-  try {
-    assert.equal(await joinChatOnSignIn(env, "taken", true, chat), false);
-  } finally {
-    console.warn = warn;
-  }
+  assert.equal(await withSilentWarn(() => joinChatOnSignIn(env, "taken", true, chat)), false);
   assert.deepEqual(calls, ["connect taken"]);
 });
 
@@ -149,13 +154,7 @@ test("a join Twitch never answers lets sign-in go on, and finishes after the res
 test("a chat status that answers an error never reconnects the chat", async () => {
   const { env } = environment();
   const { calls, chat } = fakeChat(async () => Response.json({ error: "room error" }, { status: 500 }));
-  const warn = console.warn;
-  console.warn = () => {};
-  try {
-    assert.equal(await joinChatOnSignIn(env, "unknown", false, chat), false);
-  } finally {
-    console.warn = warn;
-  }
+  assert.equal(await withSilentWarn(() => joinChatOnSignIn(env, "unknown", false, chat)), false);
   assert.deepEqual(calls, ["status unknown"]);
 });
 

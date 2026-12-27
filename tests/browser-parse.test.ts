@@ -263,8 +263,10 @@ test("fighter page: profile, saved builds, purchases, shop, config and the store
 
 test("mod page: the admin answer and live snapshots", () => {
   fits(parseAdmin, ADMIN);
-  for (const [patch, error] of [[{ config: { maxDuels: 3 } }, "admin.config has the wrong type"]] as const)
-    assert.deepEqual(parseAdmin({ ...ADMIN, ...patch }), { ok: false, error });
+  assert.deepEqual(parseAdmin({ ...ADMIN, config: { maxDuels: 3 } }), {
+    ok: false,
+    error: "admin.config has the wrong type",
+  });
   // the page reads these loosely (overlays || 0, botStatus?.heardAt), so an answer without them still reads
   fits(parseAdmin, { ...ROOM, history: [{ version: 1 }], botStatus: null });
   const snap = { ...ROOM, type: "snapshot", revision: 2, duels: [], events: [] };

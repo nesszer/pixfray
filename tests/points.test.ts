@@ -5,13 +5,14 @@ import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { record, seal, handleAuth, POINTS_SCOPE } from "../server/auth.ts";
 import { forgetChannel } from "../server/channels.ts";
-import { eventsubPath, eventsubSecret, handleEventsub, signEventsub } from "../server/eventsub.ts";
+import { eventsubPath, handleEventsub } from "../server/eventsub.ts";
 import { ensurePointsSchema, handleRoomPoints, REDEMPTION_TYPE } from "../server/points.ts";
 import type { PointReward, Redemption } from "../server/points.ts";
 import { ensureDeveloperSchema } from "../server/developer.ts";
 import { ensureTrackerSchema, readCounts } from "../server/tracker.ts";
 import { postJson } from "../server/http.ts";
 import { asEnv, fakeCtx } from "./fakes.ts";
+import { signedDelivery } from "./eventsub-request.ts";
 import { call, namespace, ORIGIN, SECRETS, signIn, sqliteAuth, twitchApi } from "./worker-fakes.ts";
 
 const NOW = 1_800_000_000_000;
@@ -65,20 +66,14 @@ function redemption(id: string, over: Record<string, unknown> = {}) {
   };
 }
 async function signed(type: string, body: object) {
-  const raw = JSON.stringify(body),
-    id = "m-" + Math.random(),
-    timestamp = new Date(NOW).toISOString();
-  return new Request(ORIGIN + "/api/eventsub", {
-    method: "POST",
-    headers: {
-      "Twitch-Eventsub-Message-Id": id,
-      "Twitch-Eventsub-Message-Timestamp": timestamp,
-      "Twitch-Eventsub-Message-Signature": await signEventsub(await eventsubSecret(env), id, timestamp, raw),
-      "Twitch-Eventsub-Message-Type": type,
-      "Twitch-Eventsub-Subscription-Type": REDEMPTION_TYPE,
-    },
-    body: raw,
-  });
+  return signedDelivery(
+    env,
+    "m-" + Math.random(),
+    new Date(NOW).toISOString(),
+    type,
+    REDEMPTION_TYPE,
+    JSON.stringify(body),
+  );
 }
 const subscription = { id: "sub1", status: "enabled", condition: { broadcaster_user_id: "55", reward_id: "rw1" } };
 
@@ -173,13 +168,19 @@ test("a room failure fails the delivery, so Twitch retries it", async () => {
 
 // ---------- Admin actions through the Worker ----------
 
-async function site(t: TestContext, { scopes = ["moderation:read", POINTS_SCOPE] } = {}) {
+async function site(
+  t: TestContext,
+  {
+    scopes = ["moderation:read", POINTS_SCOPE],
+    room = () => undefined,
+  }: { scopes?: string[]; room?: (path: string) => Response | undefined } = {},
+) {
   forgetChannel();
   t.mock.method(Date, "now", () => NOW);
   const r = pointsRoom();
   const ROOMS = namespace(async (channel, url, init) => {
     const path = new URL(url).pathname;
-    return path.startsWith("/points") ? r.call(channel, path, init) : Response.json({});
+    return path.startsWith("/points") ? (room(path) ?? r.call(channel, path, init)) : Response.json({});
   });
   const ASSETS = { fetch: async () => new Response("page") };
   const env = asEnv({
@@ -282,4 +283,37 @@ test("the points sign-in asks for the earlier scopes plus channel:manage:redempt
   const res = await handleAuth(new Request(ORIGIN + "/auth/login?channel=newstreamer&connect=points"), env);
   const to = new URL(String(res.headers.get("Location")));
   assert.equal(to.searchParams.get("scope"), "moderation:read channel:bot channel:manage:redemptions");
+});
+
+test("a room that refuses the reward list gives its answer, and no Twitch reward is made", async (t) => {
+  const s = await site(t, { room: (path) => (path === "/points" ? new Response("busy", { status: 503 }) : undefined) });
+  const calls: string[] = [];
+  twitchApi(t, async (url, init) => {
+    calls.push((init.method || "GET") + " " + url.pathname.replace("/helix", ""));
+    return new Response("unexpected", { status: 500 });
+  });
+  const res = await s.admin(CREATE, await s.cookie("55", "newstreamer"));
+  assert.equal(res.status, 503);
+  assert.ok(!calls.includes("POST /channel_points/custom_rewards"), "no reward is created");
+});
+
+test("a reward whose room record fails is deleted from Twitch, not left orphaned", async (t) => {
+  const s = await site(t, {
+    room: (path) => {
+      if (path === "/points/rewards") throw new Error("room down");
+      return undefined;
+    },
+  });
+  const calls: string[] = [];
+  twitchApi(t, async (url, init) => {
+    const u = url.pathname.replace("/helix", "");
+    calls.push((init.method || "GET") + " " + u);
+    if (u === "/channel_points/custom_rewards" && init.method === "POST")
+      return Response.json({ data: [{ id: "rw-orphan" }] });
+    if (u === "/eventsub/subscriptions") return Response.json({ data: [{ id: "sub-orphan" }] }, { status: 202 });
+    if (u === "/channel_points/custom_rewards" && init.method === "DELETE") return new Response(null, { status: 204 });
+    return new Response("unexpected", { status: 500 });
+  });
+  await s.admin(CREATE, await s.cookie("55", "newstreamer")).catch(() => undefined);
+  assert.ok(calls.includes("DELETE /channel_points/custom_rewards"), "the reward is deleted when the room add throws");
 });

@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { AuthStore } from "../server/auth.ts";
-import { INTERNAL_HEADER, OLD_INTERNAL_HEADER, SEND_HEADER } from "../server/internal-key.ts";
+import { INTERNAL_HEADER, OLD_INTERNAL_HEADER } from "../server/internal-key.ts";
 import { asEnv, fakeCtx } from "./fakes.ts";
 import { room, SECRET } from "./channel-room.ts";
 
@@ -27,5 +27,4 @@ test("a room and AuthStore take the internal secret under its old and new header
 
 test("senders use the new header name, which has a word Workers Logs hides", () => {
   assert.match(INTERNAL_HEADER, /auth|jwt|key|secret|token/i);
-  assert.equal(SEND_HEADER, INTERNAL_HEADER);
 });

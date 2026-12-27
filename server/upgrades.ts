@@ -117,7 +117,6 @@ function syncStats(stats: Stats, budget: number): Stats {
   let spent = spentOn(out);
   while (spent > budget) {
     const top = STATS.reduce((best, key) => (out[key] >= out[best] ? key : best), STATS[0]);
-    if (out[top] === 0) break;
     spent -= levelCost(out[top]--);
   }
   return out;
@@ -180,7 +179,7 @@ export function presetStats(preset: Preset, points: number, maxLevel = LEVEL_LIM
   }
 }
 
-export const knownHat = (id: unknown): boolean => HAT_IDS.has(typeof id === "string" ? id : "");
+export const knownHat = (id: unknown): boolean => typeof id === "string" && HAT_IDS.has(id);
 export const hatUnlocked = (id: unknown, wins: unknown): boolean =>
   HATS.some((h) => h.id === id && (Number.isInteger(wins) ? wins : 0) >= h.wins);
 

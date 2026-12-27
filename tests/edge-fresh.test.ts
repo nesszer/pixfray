@@ -9,24 +9,10 @@ import { record } from "../server/auth.ts";
 import { asEnv } from "./fakes.ts";
 import type { Loose } from "./fakes.ts";
 import { ORIGIN, SECRETS, namespace, req, sqliteAuth } from "./worker-fakes.ts";
+import { fakeCaches } from "./fake-edge-cache.ts";
 
 const PATH = "/api/catalog/nesszerra";
 const FRESH = PATH + "?fresh=1";
-
-/** A caches.default kept in a Map by URL, installed as the global for one test. */
-function fakeCaches(t: TestContext, { broken = false } = {}) {
-  const stored = new Map<string, Response>();
-  const cache = {
-    match: async (key: Request) => (broken ? Promise.reject(new Error("cache down")) : stored.get(key.url)?.clone()),
-    put: async (key: Request, r: Response) => {
-      if (broken) throw new Error("cache down");
-      stored.set(key.url, r);
-    },
-  };
-  Object.defineProperty(globalThis, "caches", { value: { default: cache }, configurable: true });
-  t.after(() => Reflect.deleteProperty(globalThis, "caches"));
-  return stored;
-}
 
 /** The worker with a room whose sprite list the test changes; every room request is recorded. */
 function environment(sprites: string[]) {

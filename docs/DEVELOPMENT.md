@@ -11,7 +11,7 @@ bun install
 
 Packages install from registry.npmjs.org, and versions are pinned exactly (no floating tags such as `beta`).
 
-`bun install` also points git at the hooks in `.githooks/` (`scripts/install-hooks.ts`). Before
+`bun install` also points git at a hooks folder inside the git directory (`<git dir>/pixfray-hooks/`, set by `scripts/install-hooks.ts`), and its two shims run the `.githooks/` scripts of the checkout being committed or pushed. The folder is fixed rather than `.githooks/`, so a branch that adds a hook such as `.githooks/post-checkout` can't make git run it. Before
 each commit they run [gitleaks](https://github.com/gitleaks/gitleaks) over the staged changes and
 `bun run check:fast` (format, lint and types); before each push they scan the commits being pushed for secrets
 and run `bun run test:unit` (with git's `GIT_*` variables removed, so a test's `git init` can't touch this repo). Install gitleaks
@@ -139,7 +139,7 @@ Changes reach `main` through a pull request:
    `box tests`, with this machine's `gh` login. `main` takes a merge only when that is a pass on the PR's last commit, so
    every PR needs it, docs and releases too. Run it before the push, so the push skips the local unit tests; the commit is not
    on GitHub yet then, so run it once more after the push: a commit that passed is not tested again, only posted.
-   Each new commit needs its own run. For a PR from a fork, read its code before you run it here. Don't wait for CircleCI or start the GitHub Actions
+   Each new commit needs its own run. For a PR from a fork, read its code with `gh pr diff` before you check it out here. Installing, committing or running its checks runs its code, and a PR that changes the check scripts can make its own check pass, so read those files first. Don't wait for CircleCI or start the GitHub Actions
    workflow by hand; that workflow is for PRs from forks. A fresh reviewer agent, one that didn't write the
    change, reviews the PR against `AGENTS.md` and `DESIGN.md` and posts its findings on the PR. CodeRabbit no longer
    reviews: the nesszer org's subscription is cancelled. `.coderabbit.yaml` stays in the repo unused.
@@ -208,8 +208,8 @@ The end-to-end test signs EventSub webhooks with the `AUTH_SECRET` from `.dev.va
 and `MINI_PERSIST` change the dev port and the local state folder.
 
 A test that runs git in a scratch folder passes it an env without the `GIT_*` variables (see
-`gitFreeEnv` in `tests/strict-check.test.ts`). Hooks export `GIT_DIR`, so from a linked worktree a
-child `git init` would re-initialize the real repo and set `core.bare = true`.
+`gitFreeEnv` in `scripts/lib/git-env.ts`, used by `tests/strict-check.test.ts` and
+`tests/deploy.test.ts`). Hooks export `GIT_DIR`, so from a linked worktree a child `git init` would re-initialize the real repo and set `core.bare = true`.
 
 `node tests/intro-bench.ts` measures the home page intro as a visitor gets it (run `bun run build` first; `box run "bun install --frozen-lockfile && bun run build && node tests/intro-bench.ts"` runs it on a box). It serves the built site to Chrome in five cases: no network limit at 1440 px with 1x and 6x CPU slowdown, slow 4G (1.6 Mbps, 150 ms) at 1440 px with 1x CPU, slow 4G on a 390 px phone view with 6x CPU slowdown, and slow 4G with the knight picture and `characters.json` blocked. Each run prints the time to the first 3D frame, the picture step, the longest freeze, the blocking time, the JS and draw calls per frame, and the KB loaded. `--runs N` sets runs per case (default 3). It exits 1 when a run never reaches the first 3D frame or has a page error. `node tests/intro-load.ts` checks what loads before the first 3D frame and that the arena uploads the same geometry and makes the same draw calls (it builds the page itself; it does not see positions, colours, lights or the camera).
 
@@ -270,7 +270,7 @@ knight and ninja sprites.
 - **server-imports-src:** nothing under `server/` imports from a path containing `/src/`.
 - **site-literals:** no builtin channel, owner, bot login or listed domain in a string or template literal in `server/` or `src/`; read `site.config.js`. `src/served/chat-bots.ts` is exempt: the browser can't import that file, and `tests/served.test.ts` checks its copy.
 - **no-wrangler:** the word "wrangler" stays out of `package.json` scripts, `scripts/` and `.github/workflows/`.
-- **order-by-tiebreak:** an `ORDER BY` on one timestamp-like key (ending in `_at`, `at`, `_seen` or `time`) adds a second key such as `, rowid`.
+- **order-by-tiebreak:** an `ORDER BY` on one timestamp-like key (ending in `_at`, `at`, `_seen`, `time`, or camelCase `At` or `Time`; quoted or not) adds a second key such as `, rowid`.
 - **exact-deps:** every dependency and devDependency version is exact (no `^`, `~`, `*`, `x`, tags or ranges).
 - **agents-size:** `AGENTS.md` is at most 8,192 bytes.
 - **coderabbit-names:** every `name()` in `.coderabbit.yaml` is defined as a function, const, let, var or class in a repo `.ts` file.

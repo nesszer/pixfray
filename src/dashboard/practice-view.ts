@@ -139,10 +139,11 @@ function enter() {
   againBtn.hidden = true;
   input.value = PRACTICE_COMMAND;
   const rival = practiceRival(pickable().filter((entry) => entry.id !== state.d.avatar));
-  setRival3d(composeLook(rival)); // built before the command, so the fight does not stall on it
+  const look = composeLook(rival);
+  setRival3d(look); // built before the command, so the fight does not stall on it
   // a sprite the picker has not loaded yet (it loads lazily) would leave the rival off the stage, so draw it once it arrives
   const mine = ++visit;
-  if (rival && !composeLook(rival)) whenImage(rival.url, () => mine === visit && setRival3d(composeLook(rival)));
+  if (rival && !look) whenImage(rival.url, () => mine === visit && setRival3d(composeLook(rival)));
   showcase.hidden = false;
   showcase.classList.add("practicing");
   stage.hidden = false;

@@ -5,6 +5,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { gitFreeEnv } from "../scripts/lib/git-env.ts";
 import {
   ancestry,
   branchRefusal,
@@ -182,7 +183,7 @@ test("reads the deployments list and versions get output shapes", () => {
   assert.equal(parseDeployments(JSON.stringify({ deployments: [] })), null);
   assert.throws(() => parseDeployments("{}"), /no deployments array/);
   assert.throws(() => parseDeployments(JSON.stringify({ deployments: [{ versions: [{}] }] })), /version split/);
-  // before this change: no BUILD_COMMIT binding
+  // versions deployed before the BUILD_COMMIT binding have no commit
   assert.deepEqual(parseVersion(versionJson({})), {
     id: "b27b9bb9-aeb3-4227-ba1e-e8d430991b22",
     commit: "",
@@ -251,13 +252,6 @@ test("the guard: ancestors go, anything else refuses unless --force", () => {
   assert.match(decide([live(A + "-dirty", false)], B, false).lines[0] || "", /local changes/);
 });
 
-// A scratch repo with the parent's GIT_* variables stripped (they point at this repo when run from a hook).
-function gitFreeEnv(from: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  const env = { ...from };
-  for (const key of Object.keys(env)) if (key.startsWith("GIT_")) delete env[key];
-  return env;
-}
-
 test("ancestry against real git: older, newer, sideways, dirty and unknown commits", (t) => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "pixfray-deploy-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -315,4 +309,10 @@ test("logs: a cf answer with no JSON says so, without a parse error", () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("dirty files: a rename names the new path", () => {
+  assert.deepEqual(dirtyFiles("R  scripts/old.ts -> scripts/new.ts\n"), ["scripts/new.ts"]);
+  assert.deepEqual(dirtyFiles(" M server/auth.ts\n"), ["server/auth.ts"]);
+  assert.deepEqual(dirtyFiles(" M a -> b.ts\n"), ["a -> b.ts"]);
 });

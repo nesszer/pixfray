@@ -6,6 +6,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { gitFreeEnv } from "../scripts/lib/git-env.ts";
 
 const SCRIPT = path.resolve("scripts/strict-check.ts");
 const STRICT = {
@@ -17,16 +18,6 @@ const STRICT = {
   noEmit: true,
   types: [],
 };
-
-// Git hooks export GIT_DIR, GIT_INDEX_FILE and more. The pre-push hook strips them before it runs these tests, but a
-// hook or tool that doesn't would leak them here. A child git that
-// inherits them works on the repo being committed, not the scratch folder: from a linked worktree, `git init` wrote
-// core.bare = true into the real repo's config. Every git call here, direct or through strict-check, gets this env.
-function gitFreeEnv(from: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  const env = { ...from };
-  for (const key of Object.keys(env)) if (key.startsWith("GIT_")) delete env[key];
-  return env;
-}
 
 // A scratch git repo with the five programs listing listed.ts, plus a stray.ts that none lists. `parentEnv` is the
 // env this test process would hand down, which is a git hook's env during a commit.

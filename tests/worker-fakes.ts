@@ -5,7 +5,7 @@ import { AuthStore, BUILTIN_IDS, OWNER_KEY, digest, forgetAuthCaches, liveSessio
 import type { AuthRpc, Session, WriteResult } from "../server/auth.ts";
 import { forgetChannel } from "../server/channels.ts";
 import { forgetAppToken } from "../server/eventsub.ts";
-import { OLD_INTERNAL_HEADER, SEND_HEADER } from "../server/internal-key.ts";
+import { INTERNAL_HEADER, OLD_INTERNAL_HEADER } from "../server/internal-key.ts";
 import { ChannelRoom } from "../server/channel.ts";
 import type { DailyResult, HitResult } from "../server/ratelimit.ts";
 import type { TestContext } from "node:test";
@@ -34,7 +34,7 @@ export type Namespace = { idFromName(name: string): string; get(name: string): S
  * AuthStore's RPC methods carried over its HTTP form (the routes AuthStore.fetch answers), so a fake written as a
  * fetch handler also serves the Worker's RPC calls. A refused call rejects, as a failed RPC does.
  */
-export function rpcOverFetch(fetch: (url: string, init: StubInit) => Promise<Response>): AuthRpc {
+function rpcOverFetch(fetch: (url: string, init: StubInit) => Promise<Response>): AuthRpc {
   const headers = { "X-Mini-Internal": INTERNAL, "Content-Type": "application/json" };
   const ask = async (path: string, key: string, init: StubInit = {}): Promise<unknown> => {
     const r = await fetch("https://auth" + path + "?key=" + encodeURIComponent(key), { headers, ...init });
@@ -118,7 +118,7 @@ export async function roomCall(
   }: { method?: string; body?: unknown; userId?: string; secret?: string },
 ): Promise<{ status: number; body: Loose }> {
   const headers = {
-    [SEND_HEADER]: secret,
+    [INTERNAL_HEADER]: secret,
     "X-Mini-Channel": "nesszerra",
     ...(userId ? { "X-Mini-User-Id": userId } : {}),
     ...(body !== undefined ? { "Content-Type": "application/json" } : {}),

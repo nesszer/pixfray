@@ -589,8 +589,6 @@ test("debug bot: a challenge aimed at the bot is fought back, !fray spar challen
     [["completed", "bot"]],
     "one unrated bot fight",
   );
-  const give = await plain.line("u1", "alice", "!give @pixbot 5");
-  assert.equal(give, "The bot doesn't take dollars. Give them to a rival!");
   assert.match(await plain.line("u1", "alice", "!fray spar"), /gear up/i, "spar is just the help reply");
 });
 

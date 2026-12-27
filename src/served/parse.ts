@@ -125,9 +125,6 @@ export type ArenaDuel = {
   rolls?: number;
   round?: number | undefined;
   winnerId?: string | null | undefined;
-  // The demo writes these like the server; not read here.
-  flawless?: boolean;
-  decision?: string;
 };
 const isDuel = (v: unknown): v is ArenaDuel =>
   isObject(v) &&

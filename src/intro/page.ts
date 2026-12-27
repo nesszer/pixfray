@@ -11,7 +11,7 @@ export const easeOut = (t: number) => 1 - Math.pow(1 - t, 3);
 export const range = (x: number, a: number, b: number) => clamp01((x - a) / (b - a));
 if (reduced) document.body.classList.add("no-motion");
 
-export const loader = $("#loader"),
+const loader = $("#loader"),
   pct = $("#loader-pct");
 
 export function setProgress(f: number) {

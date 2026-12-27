@@ -5,7 +5,7 @@
 <meta name="theme-color" content="#17110c">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="preload" href="/assets/fonts/fraunces-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/dashboard.css" data-design>
+<link rel="stylesheet" href="/dashboard.css">
 <link rel="stylesheet" href="/dev.css"></head>
 <body>
 <header class="topbar"><div class="topbar-inner">
@@ -72,7 +72,7 @@
 
         <section class="section" id="sec-signups" aria-labelledby="signups-title">
           <h2 id="signups-title">Sign-up steps</h2>
-          <div class="table-wrap"><table class="data" id="signups-table">
+          <div class="table-wrap"><table class="data">
             <thead><tr><th>Step</th><th class="num">Count</th><th class="num">Share</th></tr></thead>
             <tbody id="signups"><tr><td colspan="3">Loading sign-up steps…</td></tr></tbody>
           </table></div>
@@ -82,7 +82,7 @@
 
         <section class="section" aria-labelledby="channel-list-title">
           <h2 id="channel-list-title">Setup progress by channel</h2>
-          <div class="table-wrap"><table class="data" id="channel-table">
+          <div class="table-wrap"><table class="data">
             <thead><tr><th>Channel</th><th>Status</th><th>Overlay in OBS</th><th>Chat</th><th>Last chat activity</th><th><span class="sr-only">Actions</span></th></tr></thead>
             <tbody id="channels"></tbody>
           </table></div>
@@ -113,7 +113,7 @@
             <div class="stat"><div class="label">%SITE_CHANNEL% pages open</div><div class="value" id="s-sockets">–</div><div class="delta" id="s-sockets-note"></div></div>
           </div>
           <div class="toolbar"><button class="btn" id="refresh" type="button">Check again</button></div>
-          <p class="caveat" id="health-caveat">Request counts come from Cloudflare analytics for the whole account (the Free limit is per account and resets at 00:00 UTC). They lag by a few minutes.</p>
+          <p class="caveat">Request counts come from Cloudflare analytics for the whole account (the Free limit is per account and resets at 00:00 UTC). They lag by a few minutes.</p>
         </section>
 
         <section class="section" id="sec-logs">
@@ -132,7 +132,7 @@
           <p class="caveat">The newest 100 rows. Each channel keeps the last 500 rows per source (200 for alarms, duels and chat delivery, which also stop storing after 300 a day). Every line also goes to Workers Logs in the Cloudflare dashboard for 3 days.</p>
         </section>
 
-        <section class="section" id="sec-stats">
+        <section class="section">
           <h2>Room counters by day</h2>
           <p class="muted">For the channel picked in the log above, newest UTC day first. A jump in alarms or requests points to a loop; bot_failed or bot_held point to chat delivery.</p>
           <div class="table-wrap"><table class="data">
@@ -173,7 +173,7 @@
               <li><strong>Save to a branch</strong> in the code editor above. Branch names start with <code>live-fix/</code> or <code>hotfix/</code>.</li>
               <li><strong>Deploy to test.</strong>
                 <div class="toolbar"><button class="btn" id="deploy-test" type="button">Deploy branch to test</button><span class="hint">Uses the branch in the code editor.</span></div></li>
-              <li><strong>Check it in OBS</strong> with the test overlay: <a id="test-overlay" href="%SITE_TEST_ORIGIN%/overlay.html?channel=%SITE_CHANNEL%&amp;arena=1" target="_blank" rel="noopener">test site overlay</a>.</li>
+              <li><strong>Check it in OBS</strong> with the test overlay: <a href="%SITE_TEST_ORIGIN%/overlay.html?channel=%SITE_CHANNEL%&amp;arena=1" target="_blank" rel="noopener">test site overlay</a>.</li>
               <li><strong>Promote to production.</strong> Squash-merges the pull request, then deploys the base branch.
                 <div class="controls compact">
                   <div><label for="pr-number">Pull request number</label><input id="pr-number" type="number" min="1" inputmode="numeric" placeholder="Leave empty to deploy main as it is"></div>
@@ -206,7 +206,7 @@
             </table></div>
           </section>
 
-          <section class="section" id="sec-settings">
+          <section class="section">
             <h3>%SITE_CHANNEL% game settings as JSON</h3>
             <p class="muted">The same versioned settings as the Rules tab in Mod controls, edited as raw JSON. Running duels keep their old rules.</p>
             <label for="config">Settings (JSON) <span class="muted" id="config-version"></span></label>
@@ -225,7 +225,7 @@
             </details>
           </section>
 
-          <section class="section" id="sec-integrations">
+          <section class="section">
             <h3>Integrations and what each one needs</h3>
             <div class="table-wrap"><table class="data">
               <thead><tr><th>Integration</th><th>Status</th><th>Missing</th><th>Used for</th></tr></thead>

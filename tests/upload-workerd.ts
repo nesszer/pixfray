@@ -99,7 +99,6 @@ try {
 
   let firstId: string | undefined;
   await check("a valid PNG upload is stored and served back byte-for-byte", async () => {
-    const png = sheet;
     const r = await upload("Night Knight", sheetAtlas);
     const body = (await r.json()) as Loose; // as Loose: the upload reply, read by field below; miniflare types it unknown
     assert.equal(r.status, 201, JSON.stringify(body));
@@ -107,7 +106,7 @@ try {
     const got = await mf.dispatchFetch(ORIGIN + "/api/assets/nesszerra/" + firstId); // public, no cookie
     assert.equal(got.status, 200);
     assert.equal(got.headers.get("content-type"), "image/png");
-    assert.deepEqual(Buffer.from(await got.arrayBuffer()), png);
+    assert.deepEqual(Buffer.from(await got.arrayBuffer()), sheet);
   });
   await check("the merged catalog lists the custom character and profiles can pick it", async () => {
     // as: the catalog body is a list of entries, of which the test reads id and custom; miniflare types it unknown
