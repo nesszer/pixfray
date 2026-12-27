@@ -469,5 +469,11 @@ try {
   if (argv[0] === "rollout") await rollout(parseRolloutArgs(argv, process.env));
   else await fullDeploy(parseDeployArgs(argv, process.env));
 } catch (error) {
-  fail(terminalSafe(String(error instanceof Error ? error.message : error)));
+  // per line: a usage error has two lines
+  fail(
+    String(error instanceof Error ? error.message : error)
+      .split("\n")
+      .map(terminalSafe)
+      .join("\n"),
+  );
 }
