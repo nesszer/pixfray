@@ -11,6 +11,14 @@ export const RUNS: Run[] = [
   { name: "test:ui:box", script: "ui-box.ts", args: [] },
 ];
 
+// The commit status main requires before a merge (docs/DEVELOPMENT.md "Pull requests and review"). GitHub matches it by name.
+export const STATUS = "box tests";
+
+// owner/name from the address of a GitHub remote; undefined for any other address.
+export function githubRepo(remote: string): string | undefined {
+  return /github\.com[:/]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/.exec(remote.trim())?.[1];
+}
+
 // The lines a run ends with, and its exit code. The last line names the commit, for the pull request.
 export function finalLines(commit: string, done: Done[], changed: boolean, seconds: number) {
   const lines = done.map((d) => (d.code === 0 ? "PASS" : "FAIL").padEnd(7) + d.name);

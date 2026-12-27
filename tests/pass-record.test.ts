@@ -27,7 +27,8 @@ const SKIP = process.platform === "win32" ? "the hooks are sh scripts; POSIX onl
 // Whole-second mtime for every file under the fixture's node_modules.
 const FIXED_MTIME = new Date(1_767_225_600_000);
 // The real bun, found before the fixture changes PATH. The bun wrapper execs it.
-const REAL_BUN = SKIP ? "" : spawnSync("/bin/sh", ["-c", "command -v bun"], { encoding: "utf8" }).stdout.trim();
+// Bun's own path. The bun on PATH may be a wrapper that looks bun up on PATH again; it would find the fake one, forever.
+const REAL_BUN = SKIP ? "" : spawnSync("bun", ["-p", "process.execPath"], { encoding: "utf8" }).stdout.trim();
 // Env names that would leak a hook run or a test run into the child processes.
 const DROP = /^(GIT_|NODE_TEST_CONTEXT$|COUNT$|FAIL$|TOUCH$|LEAK$|BOX_(DOWN|TOUCH|KILL|FAIL)$|OTHER_BUN$)/;
 

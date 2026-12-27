@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { test, type TestContext } from "node:test";
-import { finalLines } from "../scripts/lib/ci-all-box.ts";
+import { finalLines, githubRepo } from "../scripts/lib/ci-all-box.ts";
 
 // A git hook exports GIT_DIR and more. A child git that inherits them works on the real repo, not the scratch one.
 for (const key of Object.keys(process.env)) if (key.startsWith("GIT_")) delete process.env[key];
@@ -25,7 +25,14 @@ if (process.env.BOX_TOUCH) require("fs").writeFileSync("new.txt", "");
 process.exit(process.env.BOX_FAIL && cmd.includes(process.env.BOX_FAIL) ? 1 : 0);
 `;
 
-function runAll(t: TestContext, env: Record<string, string> = {}, dirty = false) {
+// Records the call; answers as GitHub does for a commit it doesn't have when $GH_MISSING is set.
+const GH = `#!/usr/bin/env node
+require("fs").appendFileSync(process.env.GH_LOG, process.argv.slice(2).join(" ") + "\\n");
+if (process.env.GH_MISSING) { console.error("gh: No commit found for SHA: abc (HTTP 422)"); process.exit(1); }
+`;
+
+// With again, the same commit is run a second time, after it is on GitHub.
+function runAll(t: TestContext, env: Record<string, string> = {}, dirty = false, again = false) {
   const dir = mkdtempSync(join(tmpdir(), "ci-all-box-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const bin = join(dir, "bin");
@@ -33,26 +40,34 @@ function runAll(t: TestContext, env: Record<string, string> = {}, dirty = false)
   const log = join(dir, "calls.log");
   for (const folder of [bin, repo]) mkdirSync(folder);
   writeFileSync(log, "");
+  const ghLog = join(dir, "gh.log");
+  writeFileSync(ghLog, "");
   for (const name of ["bun", "bunx", "gitleaks"])
     writeFileSync(join(bin, name), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
   writeFileSync(join(bin, "box"), BOX, { mode: 0o755 });
+  writeFileSync(join(bin, "gh"), GH, { mode: 0o755 });
   const git = (...args: string[]) =>
     execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { cwd: repo });
   git("init", "-q");
   git("commit", "-q", "--allow-empty", "-m", "one");
+  git("remote", "add", "origin", "https://github.com/some/repo.git");
   if (dirty) writeFileSync(join(repo, "edit.txt"), "");
   const { TEST_BROWSER: _, ...inherited } = process.env;
-  const run = spawnSync(process.execPath, [SCRIPT], {
-    cwd: repo,
-    encoding: "utf8",
-    env: { ...inherited, ...env, FAKE_LOG: log, PATH: bin + delimiter + (process.env.PATH ?? "") },
-    timeout: 120_000,
-  });
+  const start = (extra: Record<string, string>) =>
+    spawnSync(process.execPath, [SCRIPT], {
+      cwd: repo,
+      encoding: "utf8",
+      env: { ...inherited, ...extra, FAKE_LOG: log, GH_LOG: ghLog, PATH: bin + delimiter + (process.env.PATH ?? "") },
+      timeout: 120_000,
+    });
+  const run = start(env);
+  const second = again ? start({}) : undefined;
+  const posts = readFileSync(ghLog, "utf8").split("\n").filter(Boolean);
   const calls: { cmd: string; slots?: string }[] = readFileSync(log, "utf8")
     .split("\n")
     .filter(Boolean)
     .map((line) => JSON.parse(line));
-  return { ...run, calls, last: run.stdout.trimEnd().split("\n").at(-1) ?? "" };
+  return { ...run, calls, posts, second, last: run.stdout.trimEnd().split("\n").at(-1) ?? "" };
 }
 
 test("all pass: 15 boxes, the unit tests once, and the last line names the commit", UNIX, (t) => {
@@ -64,6 +79,8 @@ test("all pass: 15 boxes, the unit tests once, and the last line names the commi
   assert.ok(run.calls.every((call) => call.slots === "16"));
   assert.equal(run.calls.filter((call) => call.cmd.includes("bun run check")).length, 3, "only ci:box runs the check");
   assert.equal(run.calls.filter((call) => call.cmd.includes("twitch-loop")).length, 1);
+  assert.equal(run.posts.length, 1);
+  assert.match(run.posts[0] ?? "", /repos\/some\/repo\/statuses\/[0-9a-f]{40} -f state=success -f context=box tests /);
 });
 
 for (const [what, part] of [
@@ -75,12 +92,42 @@ for (const [what, part] of [
     const run = runAll(t, { BOX_FAIL: part });
     assert.equal(run.status, 1, run.stdout + run.stderr);
     assert.match(run.last, /^ci:all:box: [0-9a-f]+ FAILED in/);
+    assert.equal(run.posts.length, 1);
+    assert.match(run.posts[0] ?? "", /state=failure/);
   });
+
+test("a pass before the push is posted by a second run, which tests nothing", UNIX, (t) => {
+  const run = runAll(t, { GH_MISSING: "1" }, false, true);
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.match(run.stdout, /^not posted: the commit is not on GitHub yet/m);
+  assert.equal(run.second?.status, 0);
+  assert.match(run.second?.stdout ?? "", /^posted to GitHub/m);
+  assert.equal(run.calls.length, 15);
+  assert.match(run.posts[1] ?? "", /state=success/);
+});
+
+test("a failed commit is tested again, not taken as passed", UNIX, (t) => {
+  const run = runAll(t, { BOX_FAIL: "e2e-local" }, false, true);
+  assert.equal(run.status, 1);
+  assert.equal(run.second?.status, 0);
+  assert.ok(run.calls.length >= 30); // and the failed job once more in Chromium
+});
+
+test("the repository comes from a GitHub address only", () => {
+  for (const url of [
+    "https://github.com/some/repo.git",
+    "git@github.com:some/repo.git\n",
+    "https://github.com/some/repo",
+  ])
+    assert.equal(githubRepo(url), "some/repo");
+  assert.equal(githubRepo("/tmp/repo"), undefined);
+});
 
 test("a file that changes during the run is not a pass", UNIX, (t) => {
   const run = runAll(t, { BOX_TOUCH: "1" });
   assert.equal(run.status, 1);
   assert.match(run.last, /FAILED/);
+  assert.match(run.posts[0] ?? "", /state=failure/);
 });
 
 test("uncommitted changes stop it before any box starts", UNIX, (t) => {
