@@ -15,6 +15,15 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.37.1 - 2026-12-27
+
+Cheaper reads for the crown board.
+
+- `server/crown.ts`: each fighter's week is kept added up in `crown_totals`, so the board, a fight's result line and `!daily` read the totals instead of every fight. A fight is still counted only once chat has seen its result.
+- The crown board is saved in `kept_rows` like the leaderboard, and `GET /api/crown/:channel` is kept 10 s in the edge cache.
+- `server/worker.ts`: the crown, state, looks and catalog reads keep one edge copy per channel (looks: per channel and login list).
+- The mod page's list of fighters out of the race looks up only those fighters.
+
 ## 0.37.0 - 2026-12-27
 
 A weekly race gives regulars a reason to fight again: ranked duels score crown points, and last week's winner wears a

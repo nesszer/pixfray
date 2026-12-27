@@ -2,7 +2,8 @@ import type { ChannelRoom } from "./channel.ts";
 import { logRoomEvent } from "./developer.ts";
 import type { Duel, GameState } from "./model.ts";
 import type { CheckinCrown, CrownPlace, CrownResult, CrownWeek } from "./replies.ts";
-import { getProfileByUsername } from "./room-shared.ts";
+import { currentRows, keptRows, queryTag, writeTransaction } from "./room-kept.ts";
+import { errorText, getProfileByUsername } from "./room-shared.ts";
 
 // Weekly crown race: a ranked win is 3 points, a ranked loss 1. A week runs Monday 00:00 UTC to the next Monday.
 // Last week's first place is the champion for the current week. Elo, dollars, pets and items never change with it.
@@ -24,10 +25,6 @@ export type CrownRow = {
   lastAt: number;
 };
 
-// Champions are cached per room, keyed by the week they reign over; a newly scored duel, a deleted profile or a
-// fighter taken out of the race clears it.
-const championCache = new WeakMap<ChannelRoom, { week: number; row: CrownRow | null }>();
-
 // Monday 00:00 UTC at or before ms. Day 0 (1970-01-01) was a Thursday, so (days + 3) % 7 is 0 on Mondays.
 export function weekStart(ms: number): number {
   const days = Math.floor(ms / DAY_MS);
@@ -41,6 +38,17 @@ export function ordinal(n: number): string {
   return n + suffix;
 }
 
+// weekStart(column) in SQL, for the whole ms since 1970 the race stores.
+const weekSql = (column: string): string => `((${column} / ${DAY_MS} + 3) / 7 * 7 - 3) * ${DAY_MS}`;
+// The time up to which fights are counted in crown_totals; NULL before the first count.
+const CURSOR = "(SELECT through FROM crown_fold WHERE id = 1)";
+const ADD_TO_TOTALS = `ON CONFLICT (user_id, week) DO UPDATE SET points = points + excluded.points,
+  wins = wins + excluded.wins, losses = losses + excluded.losses, last_at = MAX(last_at, excluded.last_at)`;
+
+// crown_totals is each fighter's week added up from crown_points, so a read adds only the fights shown since the last one
+// (foldCrown). crown_fold.through is the time up to which fights are counted in it. No crown_fold row means crown_totals is
+// empty and must be built. The triggers keep that true for a write to fights that are already counted.
+// Run after ensureUploadSchema, which makes the kept_rows table.
 export function createCrownTables(sql: SqlStorage): void {
   sql.exec(
     "CREATE TABLE IF NOT EXISTS crown_points (user_id TEXT NOT NULL, opponent_id TEXT NOT NULL, duel_id TEXT NOT NULL, points INTEGER NOT NULL, won INTEGER NOT NULL, shown_at INTEGER NOT NULL)",
@@ -48,6 +56,94 @@ export function createCrownTables(sql: SqlStorage): void {
   sql.exec("CREATE INDEX IF NOT EXISTS crown_points_shown ON crown_points (shown_at)");
   sql.exec("CREATE TABLE IF NOT EXISTS crown_said (id INTEGER PRIMARY KEY CHECK (id = 1), week INTEGER NOT NULL)");
   sql.exec("CREATE TABLE IF NOT EXISTS crown_out (user_id TEXT PRIMARY KEY)");
+  sql.exec("CREATE INDEX IF NOT EXISTS crown_points_pair ON crown_points (user_id, opponent_id, shown_at, won)");
+  sql.exec(
+    "CREATE TABLE IF NOT EXISTS crown_totals (user_id TEXT NOT NULL, week INTEGER NOT NULL, points INTEGER NOT NULL, wins INTEGER NOT NULL, losses INTEGER NOT NULL, last_at INTEGER NOT NULL, PRIMARY KEY (user_id, week)) WITHOUT ROWID",
+  );
+  sql.exec(
+    "CREATE INDEX IF NOT EXISTS crown_totals_order ON crown_totals (week, points DESC, wins DESC, last_at, user_id, losses)",
+  );
+  sql.exec("CREATE TABLE IF NOT EXISTS crown_fold (id INTEGER PRIMARY KEY CHECK (id = 1), through INTEGER NOT NULL)");
+  // A fight shown at or before the cursor is added at once.
+  sql.exec(`CREATE TRIGGER IF NOT EXISTS crown_fold_insert AFTER INSERT ON crown_points
+    WHEN NEW.shown_at <= ${CURSOR}
+    BEGIN
+      INSERT INTO crown_totals (user_id, week, points, wins, losses, last_at)
+      VALUES (NEW.user_id, ${weekSql("NEW.shown_at")}, NEW.points, NEW.won, 1 - NEW.won, NEW.shown_at)
+      ${ADD_TO_TOTALS};
+    END`);
+  // A counted fight that goes or changes on its own (a restore, an edit of the table) empties the totals: the next read
+  // builds them again. forgetCrown and the weekly drop take their totals out first, so they don't set this off.
+  const startOver = "BEGIN DELETE FROM crown_totals; DELETE FROM crown_fold; END";
+  sql.exec(`CREATE TRIGGER IF NOT EXISTS crown_fold_delete AFTER DELETE ON crown_points
+    WHEN OLD.shown_at <= ${CURSOR}
+      AND EXISTS (SELECT 1 FROM crown_totals WHERE user_id = OLD.user_id AND week = ${weekSql("OLD.shown_at")})
+    ${startOver}`);
+  sql.exec(`CREATE TRIGGER IF NOT EXISTS crown_fold_update AFTER UPDATE OF user_id, points, won, shown_at ON crown_points
+    WHEN (NEW.user_id IS NOT OLD.user_id OR NEW.points IS NOT OLD.points OR NEW.won IS NOT OLD.won
+        OR NEW.shown_at IS NOT OLD.shown_at)
+      AND MIN(OLD.shown_at, NEW.shown_at) <= ${CURSOR}
+    ${startOver}`);
+  createCrownKept(sql);
+}
+
+// Each write to a table the saved board is read from clears it (kept_rows, room-kept.ts). That table must exist first. A
+// duel writes the fighters' names again unchanged, which clears nothing.
+function createCrownKept(sql: SqlStorage): void {
+  const named = ["user_id", "username", "display_name"];
+  const changed = named.map((column) => `NEW.${column} IS NOT OLD.${column}`).join(" OR ");
+  for (const [name, when] of [
+    ["kept_crown_totals_insert", "AFTER INSERT ON crown_totals"],
+    ["kept_crown_totals_update", "AFTER UPDATE ON crown_totals"],
+    ["kept_crown_totals_delete", "AFTER DELETE ON crown_totals"],
+    ["kept_crown_out_insert", "AFTER INSERT ON crown_out"],
+    ["kept_crown_out_update", "AFTER UPDATE ON crown_out"],
+    ["kept_crown_out_delete", "AFTER DELETE ON crown_out"],
+    ["kept_crown_profiles_insert", "AFTER INSERT ON profiles"],
+    ["kept_crown_profiles_update", `AFTER UPDATE OF ${named.join(", ")} ON profiles WHEN ${changed}`],
+    ["kept_crown_profiles_delete", "AFTER DELETE ON profiles"],
+  ]) {
+    sql.exec(`CREATE TRIGGER IF NOT EXISTS ${name} ${when} BEGIN DELETE FROM kept_rows WHERE key = 'crown'; END`);
+  }
+}
+
+const foldedThrough = (room: ChannelRoom): number | undefined =>
+  room.ctx.storage.sql.exec<{ through: number }>("SELECT through FROM crown_fold WHERE id = 1").toArray()[0]?.through;
+
+// Adds the fights shown since the last count, up to "through" (never past now, or a hidden fight would show), to the
+// totals. The first count takes in this week and the last. Writes nothing when no new fight was shown.
+function foldCrown(room: ChannelRoom, through: number): void {
+  const sql = room.ctx.storage.sql;
+  const cursor = foldedThrough(room);
+  if (cursor !== undefined && cursor >= through) return;
+  const after = cursor ?? weekStart(through) - WEEK_MS - 1;
+  const fresh = "FROM crown_points WHERE shown_at > ? AND shown_at <= ?";
+  if (!sql.exec(`SELECT 1 ${fresh} LIMIT 1`, after, through).toArray().length) return;
+  writeTransaction(room.ctx, () => {
+    sql.exec(
+      `INSERT INTO crown_totals (user_id, week, points, wins, losses, last_at)
+       SELECT user_id, ${weekSql("shown_at")} AS w, SUM(points), SUM(won), SUM(1 - won), MAX(shown_at) ${fresh}
+       GROUP BY user_id, w ${ADD_TO_TOTALS}`,
+      after,
+      through,
+    );
+    sql.exec(
+      "INSERT INTO crown_fold (id, through) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET through = excluded.through",
+      through,
+    );
+  });
+}
+
+// foldCrown for a read. False when the totals couldn't be written: the read then answers from the totals as they are, and
+// that answer is not kept.
+function tryFold(room: ChannelRoom, through: number): boolean {
+  try {
+    foldCrown(room, through);
+    return true;
+  } catch (error) {
+    console.warn("crown totals not updated", errorText(error));
+    return false;
+  }
 }
 
 // Fighters a mod took out of the race (setCrownOut). Their points stay saved but hidden, so putting them back restores them.
@@ -75,11 +171,11 @@ export function recordCrown(room: ChannelRoom, state: GameState, now: number): b
     // One won=1 row per counted fight, so this counts the pair's fights on that day in either direction.
     const played = sql
       .exec<{ fights: number }>(
-        "SELECT COUNT(*) AS fights FROM crown_points WHERE won = 1 AND ((user_id = ? AND opponent_id = ?) OR (user_id = ? AND opponent_id = ?)) AND shown_at >= ? AND shown_at < ?",
+        "SELECT COUNT(*) AS fights FROM crown_points WHERE user_id IN (?, ?) AND opponent_id IN (?, ?) AND won = 1 AND shown_at >= ? AND shown_at < ?",
         winner,
         loser,
-        loser,
         winner,
+        loser,
         day,
         day + DAY_MS,
       )
@@ -96,57 +192,94 @@ export function recordCrown(room: ChannelRoom, state: GameState, now: number): b
     marked = true;
   }
   if (marked) {
-    // Last week's rows stay: they name the champion.
-    sql.exec("DELETE FROM crown_points WHERE shown_at < ?", weekStart(now) - WEEK_MS);
-    championCache.delete(room);
+    // Last week's rows stay: they name the champion. Totals go first, so the trigger on crown_points finds none to empty.
+    const lastWeek = weekStart(now) - WEEK_MS;
+    sql.exec("DELETE FROM crown_totals WHERE week < ?", lastWeek);
+    sql.exec("DELETE FROM crown_points WHERE shown_at < ?", lastWeek);
   }
   return marked;
 }
 
-// One week's race, best first, without fighters taken out, counting only fights chat has seen by "through". Ties: more wins, then who got there first.
+// One week's race, best first, without fighters taken out, counting only fights chat has seen by "through" (or by the
+// last count, when that is later). Adds the whole week up and saves nothing: it is for tests, and for a result asked
+// before its fight is shown.
 export function standings(room: ChannelRoom, week: number, through: number): CrownRow[] {
+  const cursor = foldedThrough(room) ?? week - 1;
   return room.ctx.storage.sql
     .exec<CrownRow>(
-      `SELECT c.user_id AS userId, SUM(c.points) AS points, SUM(c.won) AS wins, SUM(1 - c.won) AS losses,
-         MAX(c.shown_at) AS lastAt, p.username AS username, p.display_name AS displayName
-       FROM crown_points c JOIN profiles p ON p.user_id = c.user_id
-       WHERE c.shown_at >= ? AND c.shown_at < ? AND c.shown_at <= ?
-         AND c.user_id NOT IN (SELECT user_id FROM crown_out)
+      `SELECT c.user_id AS userId, SUM(c.points) AS points, SUM(c.wins) AS wins, SUM(c.losses) AS losses,
+         MAX(c.last_at) AS lastAt, p.username AS username, p.display_name AS displayName
+       FROM (
+         SELECT user_id, points, wins, losses, last_at FROM crown_totals WHERE week = ?
+         UNION ALL
+         SELECT user_id, points, won, 1 - won, shown_at FROM crown_points
+         WHERE shown_at > ? AND shown_at < ? AND shown_at <= ?
+       ) c JOIN profiles p ON p.user_id = c.user_id
+       WHERE c.user_id NOT IN (SELECT user_id FROM crown_out)
        GROUP BY c.user_id
        ORDER BY points DESC, wins DESC, lastAt ASC, c.user_id ASC`,
       week,
+      Math.max(cursor, week - 1),
       week + WEEK_MS,
       through,
     )
     .toArray();
 }
 
-// Last week's first place, or null. Cached per room for the week it reigns over.
+const ROW_FIELDS = `t.user_id AS userId, p.username AS username, p.display_name AS displayName, t.points AS points,
+  t.wins AS wins, t.losses AS losses, t.last_at AS lastAt`;
+// A week's saved totals in race order (the index and the fixed join order need no sort), without fighters taken out.
+const IN_RACE = `FROM crown_totals t INDEXED BY crown_totals_order CROSS JOIN profiles p ON p.user_id = t.user_id
+  WHERE t.week = ? AND NOT EXISTS (SELECT 1 FROM crown_out o WHERE o.user_id = t.user_id)`;
+
+// The first fighters of a week, from the saved totals.
+const topRows = (room: ChannelRoom, week: number, limit: number): CrownRow[] =>
+  room.ctx.storage.sql
+    .exec<CrownRow>(
+      `SELECT ${ROW_FIELDS} ${IN_RACE} ORDER BY t.points DESC, t.wins DESC, t.last_at, t.user_id LIMIT ?`,
+      week,
+      limit,
+    )
+    .toArray();
+
+// Last week's first place, or null. Kept in memory: every snapshot asks, and an unchanged room reads no table for it.
 export function champion(room: ChannelRoom, now: number): CrownRow | null {
   const week = weekStart(now);
-  const cached = championCache.get(room);
-  if (cached?.week === week) return cached.row;
-  const row = standings(room, week - WEEK_MS, now)[0] ?? null;
-  championCache.set(room, { week, row });
-  return row;
+  const key = "crownChampion",
+    tag = queryTag(key, [week]);
+  const hit = currentRows<CrownRow>(room.ctx, key, tag, { saved: false });
+  if (hit) return hit[0] ?? null;
+  const read = () => topRows(room, week - WEEK_MS, 1);
+  // Last week is complete once the count has reached this one.
+  if ((foldedThrough(room) ?? -Infinity) < week && !tryFold(room, now)) return read()[0] ?? null;
+  return keptRows(room.ctx, key, tag, read, { saved: false, now })[0] ?? null;
 }
 
 // A deleted profile leaves the race; their opponents keep their points. Being out of the race outlasts it: a new fighter
 // on the same account is still out.
 export function forgetCrown(room: ChannelRoom, userId: string): void {
   const sql = room.ctx.storage.sql;
-  sql.exec("DELETE FROM crown_points WHERE user_id = ?", userId);
-  sql.exec("UPDATE crown_points SET opponent_id = '' WHERE opponent_id = ?", userId);
-  championCache.delete(room);
+  // In this order: with their totals gone first, the trigger on crown_points leaves everyone else's as they are, and their
+  // own rows still name the opponents to update.
+  writeTransaction(room.ctx, () => {
+    sql.exec("DELETE FROM crown_totals WHERE user_id = ?", userId);
+    sql.exec(
+      "UPDATE crown_points SET opponent_id = '' WHERE opponent_id = ? AND user_id IN (SELECT opponent_id FROM crown_points WHERE user_id = ?)",
+      userId,
+      userId,
+    );
+    sql.exec("DELETE FROM crown_points WHERE user_id = ?", userId);
+  });
 }
 
 // The fighters out of the race, for the mod page.
 export type CrownOut = { userId: string; username: string; displayName: string };
 export const crownOut = (room: ChannelRoom): CrownOut[] =>
+  // CROSS JOIN: start from the few fighters out, or SQLite reads every profile in name order to skip the sort.
   room.ctx.storage.sql
     .exec<CrownOut>(
       `SELECT p.user_id AS userId, p.username AS username, p.display_name AS displayName
-       FROM crown_out o JOIN profiles p ON p.user_id = o.user_id ORDER BY p.username COLLATE NOCASE`,
+       FROM crown_out o CROSS JOIN profiles p ON p.user_id = o.user_id ORDER BY p.username COLLATE NOCASE`,
     )
     .toArray();
 
@@ -167,7 +300,6 @@ export function setCrownOut(
     out ? "INSERT OR IGNORE INTO crown_out (user_id) VALUES (?)" : "DELETE FROM crown_out WHERE user_id = ?",
     profile.userId,
   );
-  championCache.delete(room);
   room.broadcast(state); // overlays move the crown at once
   const did = out ? "took" : "put",
     where = out ? "out of the crown race" : "back in the crown race";
@@ -200,29 +332,60 @@ const publicRow = ({ userId, username, displayName, points, wins, losses }: Crow
 });
 export function crownBoard(room: ChannelRoom, now = Date.now()): CrownBoard {
   const week = weekStart(now);
-  const holder = champion(room, now);
+  // Last week's first place (holder 1), then this week's rows.
+  const read = () => [
+    ...topRows(room, week - WEEK_MS, 1).map((row) => ({ ...row, holder: 1 })),
+    ...topRows(room, week, BOARD_ROWS).map((row) => ({ ...row, holder: 0 })),
+  ];
+  const rows = tryFold(room, now)
+    ? keptRows(room.ctx, "crown", queryTag("crown board 1", [week]), read, { now })
+    : read();
+  const holder = rows.find((row) => row.holder);
   return {
     week,
     resetsAt: week + WEEK_MS,
-    champion: holder && publicRow(holder),
-    rows: standings(room, week, now).slice(0, BOARD_ROWS).map(publicRow),
+    champion: holder ? publicRow(holder) : null,
+    rows: rows.filter((row) => !row.holder).map(publicRow),
   };
 }
 
 const gap = (other: CrownRow, by: number) => ({ name: other.displayName, login: other.username, by });
+const placeWith = (place: number, me: CrownRow, above?: CrownRow, second?: CrownRow): CrownPlace => ({
+  place,
+  points: me.points,
+  ...(above ? { above: gap(above, above.points - me.points) } : {}),
+  ...(place === 1 && second ? { second: gap(second, me.points - second.points) } : {}),
+});
 // A fighter's place, with the fighter above, or for first place the runner-up.
 function placeOf(rows: CrownRow[], userId: string): CrownPlace | null {
   const i = rows.findIndex((row) => row.userId === userId);
   const me = rows[i];
+  return me ? placeWith(i + 1, me, rows[i - 1], rows[1]) : null;
+}
+// placeOf from a week's saved totals, reading only the rows ahead.
+function placeIn(room: ChannelRoom, week: number, userId: string): CrownPlace | null {
+  const sql = room.ctx.storage.sql;
+  const me = sql
+    .exec<CrownRow>(
+      `SELECT ${ROW_FIELDS} FROM crown_totals t JOIN profiles p ON p.user_id = t.user_id
+       WHERE t.user_id = ? AND t.week = ? AND NOT EXISTS (SELECT 1 FROM crown_out o WHERE o.user_id = t.user_id)`,
+      userId,
+      week,
+    )
+    .toArray()[0];
   if (!me) return null;
-  const above = rows[i - 1],
-    second = rows[1];
-  return {
-    place: i + 1,
-    points: me.points,
-    ...(above ? { above: gap(above, above.points - me.points) } : {}),
-    ...(i === 0 && second ? { second: gap(second, me.points - second.points) } : {}),
-  };
+  const ahead = `${IN_RACE} AND t.points >= ? AND (t.points > ? OR (t.points = ? AND (t.wins > ? OR (t.wins = ?
+    AND (t.last_at < ? OR (t.last_at = ? AND t.user_id < ?))))))`;
+  const mine = [week, me.points, me.points, me.points, me.wins, me.wins, me.lastAt, me.lastAt, me.userId];
+  const place = (sql.exec<{ n: number }>(`SELECT COUNT(*) AS n ${ahead}`, ...mine).toArray()[0]?.n ?? 0) + 1;
+  if (place === 1) return placeWith(place, me, undefined, topRows(room, week, 2)[1]);
+  const [above] = sql
+    .exec<CrownRow>(
+      `SELECT ${ROW_FIELDS} ${ahead} ORDER BY t.points, t.wins, t.last_at DESC, t.user_id DESC LIMIT 1`,
+      ...mine,
+    )
+    .toArray();
+  return placeWith(place, me, above);
 }
 
 // The crown part of a duel's result line: the winner's place at the reveal, "capped" past the pair's daily limit, or
@@ -230,17 +393,31 @@ function placeOf(rows: CrownRow[], userId: string): CrownPlace | null {
 export function crownResult(room: ChannelRoom, duel: Duel, now: number): CrownResult | undefined {
   if (duel.crown !== "counted") return duel.crown;
   const through = duel.revealAt ?? now;
-  const place = placeOf(standings(room, weekStart(through), through), String(duel.winnerId));
+  const week = weekStart(through),
+    winner = String(duel.winnerId);
+  tryFold(room, Math.min(through, now));
+  // Asked before its fight is shown: added up on the side, so the fight stays off the board until then.
+  const hidden =
+    through > now &&
+    room.ctx.storage.sql
+      .exec(
+        `SELECT 1 FROM crown_points WHERE shown_at > COALESCE(${CURSOR}, ?) AND shown_at <= ? LIMIT 1`,
+        week - 1,
+        through,
+      )
+      .toArray().length > 0;
+  const place = hidden ? placeOf(standings(room, week, through), winner) : placeIn(room, week, winner);
   return place ? { ...place, won: WIN_POINTS } : undefined;
 }
 
 // The race as !daily tells it: the viewer's place, or the leader when they have no points. Undefined while nobody has any,
 // and for a fighter out of the race.
 export function crownCheckin(room: ChannelRoom, userId: string, now: number): CheckinCrown | undefined {
-  const rows = standings(room, weekStart(now), now);
-  const leader = rows[0];
+  const week = weekStart(now);
+  foldCrown(room, now); // inside the check-in's transaction, so a failed write fails with it
+  const leader = topRows(room, week, 1)[0];
   if (!leader || isOut(room, userId)) return undefined;
-  return placeOf(rows, userId) ?? { leader: gap(leader, leader.points) };
+  return placeIn(room, week, userId) ?? { leader: gap(leader, leader.points) };
 }
 
 // Last week's result for the new-week line, or null when it was said this week or nobody scored last week.
@@ -248,7 +425,8 @@ export function newWeek(room: ChannelRoom, now: number): CrownWeek | null {
   const week = weekStart(now);
   const said = room.ctx.storage.sql.exec<{ week: number }>("SELECT week FROM crown_said WHERE id = 1").toArray()[0];
   if (said && said.week >= week) return null;
-  const [first, second] = standings(room, week - WEEK_MS, now);
+  if ((foldedThrough(room) ?? -Infinity) < week) tryFold(room, now);
+  const [first, second] = topRows(room, week - WEEK_MS, 2);
   if (!first) return null;
   return {
     winner: first.displayName,

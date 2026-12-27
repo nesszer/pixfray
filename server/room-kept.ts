@@ -2,9 +2,9 @@
 // connection has written, so a count equal to the one seen at the last read means nothing was written since. The store
 // hangs off the room's DurableObjectState (one per room instance), so rooms never share rows.
 //
-// Three answers (board, sprites, custom) are also saved in the kept_rows table, so a room that wakes up (its memory is
+// Four answers (board, sprites, custom, crown) are also saved in the kept_rows table, so a room that wakes up (its memory is
 // gone) can answer without reading the source tables again. Triggers delete a saved row in the same transaction as a
-// write to its source table. A saved key is written at most once per SAVE_GAP_MS while the room is awake.
+// write to its source table (the crown's are in crown.ts, createCrownKept). A saved key is written at most once per SAVE_GAP_MS while the room is awake.
 // Saving is best effort: a failed save or read answers from the query.
 type Kept = { tag: string; changes: number; rows: readonly object[] };
 const stores = new WeakMap<DurableObjectState, Map<string, Kept>>();
