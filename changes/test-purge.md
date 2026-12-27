@@ -1,10 +1,10 @@
 ---
 bump: patch
 ---
-The browser tests run faster and no longer fail at random, and 100 repeated tests are gone.
+The browser tests run faster and no longer fail at random, and 77 repeated tests are gone.
 
-- 100 tests are deleted. For each, a break in the code it was for was tried: the old test noticed it, and so does a test
-  that stays. Tests that guard sign-in, access, limits, money or stored data were not deleted.
+- 77 tests are deleted because other tests do their job. For each, at least one break in the code it was for was tried,
+  and a test that stays noticed it. A reviewer then read all 77 and found nothing that only they guarded.
 - Trims in the tests that stay: asserts that only checked the test's own stub or repeated another assert, screenshots
   nobody compared, fixed sleeps, and loops that ran the same case many times.
 - Four tests that failed at random are fixed. Blood Browser can report an iframe's load as the page's own, and
