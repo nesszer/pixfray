@@ -82,7 +82,7 @@ test("script policy: scripts load from this origin only, with no hashes, inline 
   assert.doesNotMatch(
     OVERLAY_CSP,
     /frame-ancestors/,
-    "the overlay stays frameable (the /start demo embeds it, OBS loads it directly)",
+    "the overlay stays frameable (the mod page's preview embeds it, OBS loads it directly)",
   );
   assert.match(OVERLAY_CSP, /connect-src 'self' wss:\/\/irc-ws\.chat\.twitch\.tv/);
   assert.match(API_CSP, /default-src 'none'/);
@@ -182,7 +182,7 @@ test("/start alone may load Turnstile: its script and frame from challenges.clou
   assert.match(
     START_CSP,
     /(^|; )frame-src 'self' https:\/\/challenges\.cloudflare\.com(;|$)/,
-    "and the same-origin overlay demo",
+    "and same-origin frames",
   );
   assert.equal(START_CSP.replace(" " + turnstile, "").replace("; frame-src 'self' " + turnstile, ""), PAGE_CSP);
   for (const csp of [PAGE_CSP, OVERLAY_CSP, API_CSP]) assert.doesNotMatch(csp, /challenges\.cloudflare\.com/);
