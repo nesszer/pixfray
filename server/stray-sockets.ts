@@ -1,8 +1,6 @@
-// Clients that keep sending on an overlay socket the room already closed. Closing a socket only sends a close frame: a
-// client that ignores it keeps its connection, and every further message still runs the room and counts toward the
-// account's daily Durable Object requests, past every per-request limit. Only a room reset drops such a connection, so
-// the room resets itself and refuses that network's sockets for an hour. No PixFray page sends anything but "ping", which
-// the runtime answers itself.
+// Overlay sockets are read-only. close() only asks the client to leave, so a socket that keeps sending afterwards is
+// dropped by a room reset, and its network can't open sockets in this room for an hour. No PixFray page sends anything
+// but "ping", which the runtime answers itself.
 import { logRoomEvent } from "./developer.ts";
 import type { ChannelRoom } from "./channel.ts";
 
