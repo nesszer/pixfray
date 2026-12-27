@@ -1,5 +1,5 @@
 /* The practice duel on the fighter page (src/dashboard/practice-view.ts). The stage sits over the fight stage:
-   the 3D view keeps the whole pair above the two plates, nothing is dimmed. Tokens only. */
+   the 3D view keeps the whole pair above the two plates, nothing is dimmed. */
 .practice-stage {
   box-sizing: border-box;
   position: relative;
@@ -109,9 +109,6 @@ html.compact .fight-stage.practicing #preview3d {
    fills the room between the heading and the chat panel. 44px is the phone top bar; 212px is the chat panel (fighter.css). */
 @media (max-width: 900px) {
   .fight-main:has(#showcase.practicing) {
-    box-sizing: border-box;
-    display: flex;
-    flex-direction: column;
     height: calc(100svh - 44px);
     padding-bottom: calc(212px + env(safe-area-inset-bottom));
   }

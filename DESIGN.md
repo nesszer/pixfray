@@ -110,7 +110,7 @@ Write one line for yourself before laying anything out: who opens this page and 
 ## 8. Primitives
 
 All in `public/dashboard.css`; use these names instead of new ones.
-- **Layout:** `.page`, `.page-header` (`h1`, `.subtitle`, `.meta`), `.section`, `.stack`, `.grid-2`, `.grid-3`,
+- **Layout:** `.page`, `.page-header` (`h1`, `.subtitle`, `.meta`), `.section`, `.stack`,
   `.split`, `.hero` / `.hero-grid`, `.landing`, `.with-index`.
 - **Blocks:** `.summary`, `.card`, `.callout[.warning|.negative]`, `.note`, `.hint`, `.caveat`, `.muted`,
   `.small`, `.status[.ok|.error|.warning]`.

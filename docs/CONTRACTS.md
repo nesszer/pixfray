@@ -673,7 +673,7 @@ Viewer sprites (server/sprites.ts):
   point to a module Web Worker (`src/tap-worker.ts`). The worker loads MediaPipe's Interactive Segmenter
   (`@mediapipe/tasks-vision` 0.10.35, MagicTouch model from storage.googleapis.com, Apache-2.0) only at the first
   tap, runs it with the GPU delegate when WebGL is available and the CPU otherwise, and returns its subject
-  confidence per pixel. The page cuts the sprite with that raw mask (`removeBackground(img, tap)` / `spritify({tap})`
+  confidence per pixel. The page cuts the sprite with that raw mask (`removeBackground(img, tap)` / `spritifyArt(img, {tap}) in src/sprite-worker.ts`
   keep pixels with confidence >= `TAP_CUT` (0.5) and drop the rest; the earlier graph-cut hint was removed because
   the raw mask scored higher: subject mean IoU 0.934 against 0.922, tests/fixtures/cutout/tap-scores.json).
   A second tap replaces the first; **Clear tap**, a new file, unticking **Remove the background**, or an AI redraw

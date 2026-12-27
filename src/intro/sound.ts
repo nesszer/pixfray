@@ -93,10 +93,6 @@ export function createSound() {
       return on;
     },
     setOn,
-    chapter(i: number) {
-      blip(392 * Math.pow(2, (i / 12) * 2), { dur: 0.12, type: "triangle", gain: 0.06 });
-      blip(784 * Math.pow(2, (i / 12) * 2), { dur: 0.08, type: "triangle", gain: 0.03, delay: 0.07 });
-    },
     roll() {
       for (let i = 0; i < 6; i++)
         blip(1400 + Math.random() * 600, { to: 900, dur: 0.025, gain: 0.025, delay: i * 0.055 });
@@ -110,10 +106,6 @@ export function createSound() {
     },
     jump() {
       blip(330, { to: 880, dur: 0.14, gain: 0.05 });
-    },
-    coin() {
-      blip(988, { dur: 0.06, gain: 0.03 });
-      blip(1319, { dur: 0.12, gain: 0.03, delay: 0.06 });
     },
   };
 }
