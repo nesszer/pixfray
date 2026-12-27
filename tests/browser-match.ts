@@ -15,7 +15,7 @@ if (!side && process.env.TEST_BROWSER !== "blood") {
   console.log("skipped: only a box run with Blood Browser has both browsers");
   process.exit(0);
 }
-const SIZE = 200;
+const SIZE = 400;
 // How far apart two pictures may be, per colour channel out of 255: smoothing of edges differs a little per renderer.
 const MEAN = 1,
   FAR = 24,

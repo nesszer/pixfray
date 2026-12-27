@@ -2,6 +2,7 @@
 // setup. scripts/ui-box.ts starts it on a cloud box, which sleeps a few minutes after the last run and ends the server.
 // The server is used again only while every file it could serve or run is the same (scripts/lib/ready-server.ts); any
 // other edit starts a new one with empty state. It has its own port and state folder, away from scripts/test-all.ts.
+// With UI_SHARD=<n>/<total> it runs that shard of the tests instead, always against a new server.
 // Usage: node scripts/ui-ready.ts <line>...
 import { spawn, spawnSync } from "node:child_process";
 import { closeSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -41,7 +42,7 @@ async function end(pid: number) {
 async function ready() {
   const key = readyKey(root);
   const last = readRecord(record);
-  if (last?.key === key && (await healthy())) return "the server from the last run";
+  if (!process.env.UI_SHARD && last?.key === key && (await healthy())) return "the server from the last run";
   if (last) await end(last.pid);
   rmSync(folder, { recursive: true, force: true });
   mkdirSync(folder, { recursive: true });
