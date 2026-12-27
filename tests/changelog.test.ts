@@ -195,3 +195,14 @@ test("a patch-only cut moves #current-version but leaves the page releases and L
   assert.throws(() => cutRelease({ ...repo, fragments: [], date: "2027-01-05" }), /nothing to release/);
   assert.throws(() => cutRelease({ ...repo, fragments: [{ name: "a.md", text: PATCH }], date: "5 Jan" }), /--date/);
 });
+
+test("a cut refuses a date that is not a real day", () => {
+  assert.throws(
+    () => cutRelease({ ...repo, fragments: [{ name: "a.md", text: PATCH }], date: "2027-02-31" }),
+    /--date/,
+  );
+  assert.throws(
+    () => cutRelease({ ...repo, fragments: [{ name: "a.md", text: PATCH }], date: "2027-13-01" }),
+    /--date/,
+  );
+});
