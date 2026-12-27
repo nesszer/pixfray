@@ -88,7 +88,7 @@ async function cf() {
   }
   if (words.includes("versions")) {
     const id = words[words.indexOf("get") + 1];
-    await sleep(id === env.FAKE_SLOW_VERSION ? 1000 : env.FAKE_VERSION_DELAY_MS);
+    await sleep(id === env.FAKE_SLOW_VERSION ? 300 : env.FAKE_VERSION_DELAY_MS);
     log("versions-span " + t0 + " " + Date.now());
     const text = (value) => ({ type: "plain_text", text: value });
     const vars = { BUILD_COMMIT: text(env.FAKE_COMMIT), BUILD_VERSION: text("1.2.3") };
@@ -305,7 +305,7 @@ describe("logs.ts", { concurrency: 4 }, () => {
 
 describe("rollout status and check", { concurrency: 4 }, () => {
   test("status reads the versions at the same time, after the deployments list", async () => {
-    const r = await rollout(["status"], { FAKE_VERSION_DELAY_MS: "1500", FAKE_LIST_DELAY_MS: "300" });
+    const r = await rollout(["status"], { FAKE_VERSION_DELAY_MS: "500", FAKE_LIST_DELAY_MS: "100" });
     assert.equal(r.code, 0, r.out);
     const [a, b] = spans(r, "versions-span");
     assert.ok(a && b, r.log);
@@ -321,7 +321,7 @@ describe("rollout status and check", { concurrency: 4 }, () => {
   });
 
   test("check runs the smoke tests and the log query at the same time", async () => {
-    const r = await rollout(["check"], { FAKE_TELEMETRY_DELAY_MS: "2000", FAKE_SMOKE_DELAY_MS: "2000" });
+    const r = await rollout(["check"], { FAKE_TELEMETRY_DELAY_MS: "500", FAKE_SMOKE_DELAY_MS: "500" });
     assert.equal(r.code, 0, r.out);
     const smokes = spans(r, "smoke-span");
     const [a, b] = smokes;

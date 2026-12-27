@@ -1207,8 +1207,6 @@ test("chat bot: only commands reach the room; its reply is sent as the bot, thre
     message: "PixFray: !ranks are at pixfray",
     reply_parent_message_id: "chat-9",
   });
-  // what Twitch said goes back to the room, for the bot status and the owner log
-  await Promise.all(waits);
   assert.equal(f.forwarded.length, 2);
   assert.match(f.forwarded[1].url, /\/bot-sent$/);
   assert.deepEqual(f.forwarded[1].body, { results: [{ sent: true, reason: "" }] });

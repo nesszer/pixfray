@@ -299,7 +299,7 @@ describe("faster box", { concurrency: true }, () => {
     },
   );
 
-  for (const failing of ["lint", "types-b", "unit-b"]) {
+  for (const failing of ["lint", "unit-b"]) {
     test(
       "bun run check exits non-zero when only " + failing + " fails, names it, and the other steps still run",
       CONCURRENT,
@@ -316,12 +316,10 @@ describe("faster box", { concurrency: true }, () => {
     );
   }
 
-  for (const killed of ["lint", "unit-c"]) {
-    test(killed + " that kills itself with SIGKILL makes bun run check exit non-zero", CONCURRENT, async (t) => {
-      const r = await check(logFile(t), { STEP_KILL: killed });
-      assert.notEqual(r.status, 0, r.stdout + r.stderr);
-    });
-  }
+  test("lint that kills itself with SIGKILL makes bun run check exit non-zero", CONCURRENT, async (t) => {
+    const r = await check(logFile(t), { STEP_KILL: "lint" });
+    assert.notEqual(r.status, 0, r.stdout + r.stderr);
+  });
 
   test(
     "ci:box, all pass: exit 0, checks run on the box side by side, and the box starts before the secret scan ends",

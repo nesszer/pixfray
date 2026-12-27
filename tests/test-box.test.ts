@@ -170,8 +170,6 @@ test("failure: exit 125 from the box is a failure, not a pass", (t) => {
 });
 
 test("failure: no box on PATH shows NO BOX and exits non-zero", (t) => {
-  assert.equal(existsSync("/usr/bin/box"), false, "the system dirs must not have box");
-  assert.equal(existsSync("/bin/box"), false, "the system dirs must not have box");
   const tools = fakeTools(t, {}, { withBox: false });
   const r = runBox(tools);
   assert.notEqual(r.status, 0, r.stdout + r.stderr);

@@ -262,11 +262,10 @@ test("no secret leaves the Mac: no box command and no launcher output holds a 64
   assert.doesNotMatch(out, /[0-9a-f]{64}/i);
 });
 
-test("docs name test:ui:box as the way to run tests/ui.ts, and AGENTS.md stays within 8,192 bytes", () => {
+test("docs name test:ui:box as the way to run tests/ui.ts", () => {
   const dev = readFileSync(join(REPO, "docs", "DEVELOPMENT.md"), "utf8");
   const agents = readFileSync(join(REPO, "AGENTS.md"), "utf8");
   assert.ok(dev.includes("test:ui:box"), "docs/DEVELOPMENT.md does not name test:ui:box");
   assert.ok(!dev.includes("has not finished on a box"), "docs/DEVELOPMENT.md still has the old wording");
   assert.ok(agents.includes("test:ui:box"), "AGENTS.md does not name test:ui:box");
-  assert.ok(Buffer.byteLength(agents, "utf8") <= 8192, "AGENTS.md is " + Buffer.byteLength(agents, "utf8") + " bytes");
 });

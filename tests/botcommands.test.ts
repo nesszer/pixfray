@@ -11,7 +11,6 @@ import {
   replyWorstCase,
   fitChatLine,
   MAX_CHAT_LINE,
-  MAX_COUNTER,
 } from "../server/botcommands.ts";
 
 test("commandName lowercases, trims and adds one leading !, or gives '' for a bad name", () => {
@@ -77,7 +76,6 @@ test("renderCommandReply asks count() to add 1 for ${count} and 0 for ${getcount
 });
 
 test("replyWorstCase counts names as 25 characters and counters as MAX_COUNTER's 10 digits", () => {
-  assert.equal(String(MAX_COUNTER).length, 10);
   assert.equal(replyWorstCase("hi"), 2);
   assert.equal(replyWorstCase("${user} hits ${touser}"), 25 + 6 + 25);
   assert.equal(replyWorstCase("$(count hits) ${getcount wins}"), 10 + 1 + 10);

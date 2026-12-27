@@ -10,7 +10,7 @@ import { asEnv, fakeCtx, fullStats, must } from "./fakes.ts";
 import type { Loose } from "./fakes.ts";
 import { shortWaits } from "./short-waits.ts";
 import { SPRITE_LIMITS } from "../server/sprites.ts";
-import { SECRET, SITE, DEV, room, benchRoom, botRoom, sleep, type Extra } from "./channel-room.ts";
+import { SECRET, SITE, DEV, room, benchRoom, botRoom, type Extra } from "./channel-room.ts";
 
 shortWaits();
 
@@ -136,10 +136,10 @@ test("custom pet deletes: overlays get a looks push only when a fighter wore the
   const looks = () => live.sent.filter((m) => m.type === "looks");
   r.sql("UPDATE profiles SET pet = ? WHERE user_id = 'u1'", worn);
   await r.call("/pets/" + unworn, { method: "DELETE" });
-  await sleep(5);
+  r.flushLooks(); // the push would go out by a timer
   assert.equal(looks().length, 0, "nobody wore the deleted pet");
   await r.call("/pets/" + worn, { method: "DELETE" });
-  await sleep(5);
+  r.flushLooks();
   assert.equal(looks().at(-1)?.reset, true, "a fighter wore the deleted pet");
   assert.equal(r.player("u1").pet, "");
   // A deleted profile takes its purchases with it.

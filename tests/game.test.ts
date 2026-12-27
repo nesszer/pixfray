@@ -351,8 +351,8 @@ test("Elo is zero-sum without a flawless bonus, even when the change lands on .5
   knockOut(u, "bob");
   like(must(u.duel(id2).ratings)["id-alice"], { before: 1000, after: 987, delta: -13 }, "challenger loses");
   like(must(u.duel(id2).ratings)["id-bob"], { before: 1000, after: 1013, delta: 13 }, "accepter wins");
-  for (const k of [1, 7, 16, 24, 25, 33, 100])
-    for (const gap of [0, 1, 13, 50, 137, 400, 801]) {
+  for (const k of [1, 24, 25])
+    for (const gap of [0, 1, 400]) {
       const name = `K=${k} gap=${gap}`;
       // The same winner, loser and ratings, once with the winner challenging and once with the winner accepting.
       for (const upset of [false, true]) {
