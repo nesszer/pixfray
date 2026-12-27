@@ -7,6 +7,7 @@ import site from "./site.config.js";
 import { ensureDevVars } from "./scripts/lib/dev-vars.ts";
 import { linkServed, servedSources, servedVersion, stripServed } from "./scripts/lib/served.ts";
 import { MEDIAPIPE_DIR, MEDIAPIPE_FILES, MEDIAPIPE_VERSION } from "./src/tap-files.ts";
+import { convertSheets } from "./scripts/lib/webp-sheets.ts";
 // Multi-page build: index.html (viewer dashboard: /?channel= and the /play/ picker), "/admin/", "/admin/dev/", "/start/" (streamer sign-up), "/changelog/",
 // intro/index.html (3D showcase, served at "/" by server/worker.ts page()).
 // Add new pages here as extra inputs; files in public/ are copied as-is.
@@ -155,6 +156,19 @@ const mediapipe = {
     for (const { name, file } of mediapipeFiles()) copyFileSync(file, join(out, name));
   },
 } satisfies Plugin;
+// The character sprite sheets are sent as lossless WebP under their .png names (scripts/lib/webp-sheets.ts).
+const webpSheets = {
+  name: "webp-sheets",
+  apply: "build",
+  async closeBundle() {
+    if (this.environment && this.environment.name !== "client") return;
+    const { sheets, before, after } = await convertSheets(
+      this.environment ? this.environment.config.build.outDir : "dist",
+    );
+    console.log(`webp-sheets: ${sheets} sheets, ${before} -> ${after} bytes`);
+  },
+} satisfies Plugin;
+
 export default defineConfig(({ command, isPreview }) => {
   if (command === "serve" && !isPreview && ensureDevVars(import.meta.dirname))
     console.log("Wrote .dev.vars with random throwaway values: this checkout had none.");
@@ -167,6 +181,7 @@ export default defineConfig(({ command, isPreview }) => {
       servedDev,
       servedBuild,
       mediapipe,
+      webpSheets,
       cloudflare(process.env.MINI_PERSIST ? { persistState: { path: process.env.MINI_PERSIST } } : {}),
     ],
     // Hashed bundles go to /assets/build/, with the built pages' design sheet (hashed-design), which public/_headers
