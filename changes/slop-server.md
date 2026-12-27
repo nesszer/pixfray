@@ -13,4 +13,5 @@ Behind-the-scenes cleanup in the server. Behaviour is unchanged except one extra
   logs it; the line is still counted.
 - `server/`: `roomExport` counts inline; `game.ts` drops a ternary with equal branches; `auth.ts` drops a repeated `ctx`/`env` assignment.
 - `server/`: pets use `slugId` from `uploads.ts` in place of a copy of its slug code; `UploadsContext` is `PetsContext`; `str` lives in `parse.ts` and `fail` in `http.ts`, shared by `points.ts`, `eventsub.ts`, `developer.ts` and `developer-restore.ts`; `developer.ts` parses stored JSON with `parseText` in place of a copy; the upgrade budget loop drops a `break` it can't reach.
+- `server/room-shared.ts`: `randomHex` is `hex` from `digest.ts` over 24 random bytes, one copy of the hex code; the digits are unchanged.
 - `docs/LIVE_FIX.md` names the header as `INTERNAL_HEADER`; the analytics cap comment says 1,000 a day, matching the constant.
