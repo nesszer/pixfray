@@ -295,6 +295,22 @@ test("with room for one line in the shared budget the result takes it; the next 
   assert.match(String(tw.sent[2]?.message), /^New week! cara won/);
 });
 
+test("a ranked fight with someone out of the race still brings the new week", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom(tw.env, "alice", "bob", "cara");
+  lastWeek(r, { u3: 31 });
+  assert.equal((await r.admin("crownOut", { username: "alice", out: true })).status, 200);
+  await r.say("u1", "alice", "!challenge @bob");
+  await r.say("u2", "bob", "!accept");
+  const duel = r.completed();
+  assert.deepEqual([duel.crown, duel.unrated], [undefined, undefined], "ranked, but outside the race");
+  r.edit((s) => (must(s.duels.find((d) => d.id === duel.id)).revealAt = Date.now() - 1));
+  await r.alarm();
+  assert.equal(tw.sent.length, 2);
+  assert.match(String(tw.sent[0]?.message), RESULT_LINE);
+  assert.match(String(tw.sent[1]?.message), /^New week! cara won/);
+});
+
 test("near the room's reply cap the result still goes out and the new-week line waits", async (t) => {
   const tw = fakeTwitch(t);
   const r = await botRoom(tw.env, "alice", "bob", "cara");

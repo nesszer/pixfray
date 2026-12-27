@@ -1447,8 +1447,8 @@ async function postResultsOnce(room: ChannelRoom, channel: string, now: number):
       d.revealAt,
     );
   }
-  const raced = due.findLast((d) => d.crown);
-  if (raced) await postNewWeek(room, channel, raced.revealAt ?? now);
+  const ranked = due.findLast((d) => !d.unrated);
+  if (ranked) await postNewWeek(room, channel, ranked.revealAt ?? now);
 }
 
 // Last week's winner (sayNewWeek), only after every due result went out, so it never takes a result's place under a cap.
