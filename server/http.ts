@@ -27,6 +27,9 @@ export function toBase64(bytes: Uint8Array): string {
 /** Base64 as bytes; throws (from atob) on text that is not base64. */
 export const fromBase64 = (text: string): Uint8Array<ArrayBuffer> =>
   Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+export const b64url = (bytes: Uint8Array): string =>
+  toBase64(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+export const unb64url = (text: string): Uint8Array => fromBase64(text.replace(/-/g, "+").replace(/_/g, "/"));
 /** A POST with a JSON body. */
 export const postJson = (body: unknown): RequestInit => ({
   method: "POST",
