@@ -270,7 +270,7 @@ knight and ninja sprites.
 - **server-imports-src:** nothing under `server/` imports from a path containing `/src/`.
 - **site-literals:** no builtin channel, owner, bot login or listed domain in a string or template literal in `server/` or `src/`; read `site.config.js`. `src/served/chat-bots.ts` is exempt: the browser can't import that file, and `tests/served.test.ts` checks its copy.
 - **no-wrangler:** the word "wrangler" stays out of `package.json` scripts, `scripts/` and `.github/workflows/`.
-- **order-by-tiebreak:** an `ORDER BY` on one timestamp-like key (ending in `_at`, `at`, `_seen` or `time`) adds a second key such as `, rowid`.
+- **order-by-tiebreak:** an `ORDER BY` on one timestamp-like key (ending in `_at`, `at`, `_seen`, `time`, or camelCase `At` or `Time`; quoted or not) adds a second key such as `, rowid`.
 - **exact-deps:** every dependency and devDependency version is exact (no `^`, `~`, `*`, `x`, tags or ranges).
 - **agents-size:** `AGENTS.md` is at most 8,192 bytes.
 - **coderabbit-names:** every `name()` in `.coderabbit.yaml` is defined as a function, const, let, var or class in a repo `.ts` file.
