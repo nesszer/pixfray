@@ -1,19 +1,22 @@
 // The weekly crown on the overlay (src/served/crown.ts), its snapshot field, and the Ranks crown race parser.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { crownLift, crownPixel } from "../src/served/crown.ts";
+import { crownPlace, sizeHead } from "../src/served/crown.ts";
 import { parseArenaSnapshot, parseCrown } from "../src/served/parse.ts";
 import { parseCrownBoard } from "../src/parse.ts";
 
-test("the crown sprite scales with the stage and never drops below 2 px a cell", () => {
-  assert.equal(crownPixel(60), 3.2);
-  assert.equal(crownPixel(120), 6.4);
-  assert.equal(crownPixel(1), 2);
+test("the crown sits on the head: centred on it, one cell wider each side, two rows down over it", () => {
+  // a 100 x 200 frame drawn at (-50, -200) with a 44 px wide head whose top is 20 px down
+  const { px, x, y } = crownPlace({ top: 0.1, left: 0.28, right: 0.72 }, -50, -200, 100, 200);
+  const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-9, `${a} is not ${b}`);
+  near(px, 4);
+  near(x + (13 * px) / 2, 0);
+  near(y + 6 * px, -180 + 2 * px);
 });
 
-test("the die and floating text move up by the crown's height and a gap", () => {
-  assert.equal(crownLift(60), 28); // six cells of 3.2 px, rounded up, and 8 px
-  assert.equal(crownLift(1), 20);
+test("the crown keeps one size in every pose: raised arms don't grow it and a fallen head doesn't shrink it", () => {
+  assert.deepEqual(sizeHead({ top: 0.1, left: 0, right: 1 }, 0.5), { top: 0.1, left: 0.25, right: 0.75 });
+  assert.deepEqual(sizeHead({ top: 0.5, left: 0.5, right: 0.5 }, 0.5), { top: 0.5, left: 0.25, right: 0.75 });
 });
 
 test("a snapshot without a crown field has no champion", () => {

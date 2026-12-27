@@ -10,7 +10,7 @@ crown on stream for the whole next week.
 - `server/room-economy.ts`: `settleDuels` pays the dollars and scores the crown; both places that finish duels call it.
 - `server/replies.ts`: the crown part of the result line, of `!daily` and the new-week line.
 - `GET /api/crown/:channel`, and `crown.championId` in the snapshot.
-- `src/served/crown.ts`: the crown and its glow, drawn once per size.
+- `src/served/crown.ts`: the crown and its glow, worn on the head in place of a hat.
 
 <!-- page -->
 - New: A crown race every week. A ranked win is 3 crown points and a loss is 1, and only the first 3 fights a day

@@ -9,7 +9,7 @@ import { drawPet } from "./pets.ts";
 import { dot } from "./pixels.ts";
 import { parseDemoMessage, warnOnce } from "./parse.ts";
 import { startBeanDuel } from "./overlay-demo.ts";
-import { CHAMPION_NAME, crownLift, drawCrown } from "./crown.ts";
+import { CHAMPION_NAME, drawCrown } from "./crown.ts";
 import type { ArenaDuel } from "./parse.ts";
 import { readableColor, truncateText } from "./text.ts";
 import {
@@ -132,6 +132,8 @@ function animClock(p: Player, clock: number) {
   return clock;
 }
 
+// Last week's crown race winner: wears the crown in place of a hat, and the nameplate says so.
+const isChampion = (p: Player) => arena.championId !== "" && p.userId === arena.championId;
 const nameColors = new Map<string, string>(); // chat color -> readable nameplate color, computed once per color
 export const nameColor = (color: string) => {
   let out = nameColors.get(color);
@@ -305,8 +307,12 @@ function drawFighter(p: Player, y: number, s: number, clock: number, now: number
     const look = { headHint: sprite.head, t: clock + p.phase, moving };
     const place = [image, frame, left, -h, w, h] as const; // as const: a fixed tuple spread into the draw calls
     if (p.accessory) drawAccessory(ctx, p.accessory, ...place, { ...look, layer: "back" });
+    const champion = isChampion(p);
+    const standing = { image: sprite.image, frame: sprite.frames[0] ?? frame };
+    if (champion) drawCrown(ctx, "glow", ...place, sprite.head, standing, clock);
     drawBody(left);
-    if (p.hat) drawHat(ctx, p.hat, ...place, sprite.head);
+    if (champion) drawCrown(ctx, "crown", ...place, sprite.head, standing, clock);
+    else if (p.hat) drawHat(ctx, p.hat, ...place, sprite.head);
     if (p.accessory) drawAccessory(ctx, p.accessory, ...place, look);
   } else if (!sprite || sprite.failed) {
     if (ko) ctx.globalAlpha = 0.5;
@@ -389,20 +395,14 @@ function draw(now: number) {
     const s = size * p.grow;
     const ac = animClock(p, clock);
     drawFighter(p, y, s, clock, now, ac, moving);
-    // the champion wears the crown above its head (none while knocked out) and its nameplate says so
-    const champion = arena.championId !== "" && p.userId === arena.championId;
-    const crowned = champion && !(p.koUntil > clock);
-    drawEffects(p, p.x, y, clock, s, ac, crowned ? crownLift(s) : 0);
+    const champion = isChampion(p);
+    drawEffects(p, p.x, y, clock, s, ac);
     const health = healthOf(p, duel);
     if (health) {
       const barWidth = barWidthOf(s, room);
       drawHealthBar(p.x, y, health, s, barWidth);
       const half = barWidth / 2 + 4; // the bar and its "hp/max" text: bubbles stay clear
       bars.push({ lo: p.x - half, hi: p.x + half, top: y - s - 40, bottom: y - s - 8 });
-    }
-    if (crowned) {
-      const crown = drawCrown(ctx, p.x, y - s - (health ? 44 : 6), s, now);
-      if (crown) bars.push(crown); // nameplates and bubbles keep clear of it
     }
     const shownElo = replayRatings(p.userId)?.before ?? p.arenaProfile?.elo;
     const ranked = p.arenaProfile?.registered;

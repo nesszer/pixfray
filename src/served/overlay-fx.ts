@@ -288,8 +288,7 @@ export function drawBanners(now: number) {
 }
 // The ring color an animation flashes around its fighter.
 const RING: Partial<Record<string, string>> = { heal: "#4ade80", hit: "#fb7185", respawn: "#bfdbfe" };
-// lift moves the die and the floating text up, clear of a crown.
-export function drawEffects(p: Player, x: number, y: number, now: number, s: number, animNow: number, lift = 0) {
+export function drawEffects(p: Player, x: number, y: number, now: number, s: number, animNow: number) {
   const anim = p.anim && animNow < p.anim.until ? p.anim : null;
   const ring = anim && RING[anim.kind];
   if (anim && ring) {
@@ -313,10 +312,10 @@ export function drawEffects(p: Player, x: number, y: number, now: number, s: num
     ctx.lineWidth = 4;
     ctx.strokeStyle = "rgba(0,0,0,.85)";
     ctx.fillStyle = p.floatText.color;
-    outlined(p.floatText.text, x, y - lift - s - 46 - t * 30);
+    outlined(p.floatText.text, x, y - s - 46 - t * 30);
     ctx.restore();
   }
-  drawDie(p, x, y - lift, s, now);
+  drawDie(p, x, y, s, now);
 }
 export function drawParticles(now: number, dt: number) {
   prune(particles, (s) => now - s.born > s.life || !players.has(s.owner.key));

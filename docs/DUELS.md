@@ -115,8 +115,8 @@ The duel is rolled at once, the moment the challenge is accepted.
   pair's first 3 fights a day count."
 - The race starts over every Monday at 00:00 UTC. Only crown points go back to 0: Elo, dollars, pets and items stay. A
   rank reset leaves the race alone.
-- Last week's winner wears a glowing crown over their head and a CHAMPION tag on the overlay for the whole week, even
-  when someone else leads the new race. A tie goes to more wins, then to who got there first. After a week with no
+- Last week's winner wears a glowing crown on their head, in place of a hat, and a CHAMPION tag on the overlay for
+  the whole week, even when someone else leads the new race. A tie goes to more wins, then to who got there first. After a week with no
   counted fights nobody wears it.
 - The Ranks tab shows the race: the top 10, and your own row below it when you're further down.
 - In chat the winner's result line adds "+3 crown points, now 3rd, 4 behind Pixel.", and `!daily` adds your place and
