@@ -9,6 +9,7 @@ import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { cutRelease, pendingFragments, type ReleaseFiles } from "./lib/changes.ts";
+import { terminalSafe } from "./lib/terminal-text.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const FILES: Record<keyof ReleaseFiles, string> = {
@@ -32,7 +33,13 @@ function main(argv: string[]): number {
     }
   }
   const dir = path.join(root, "changes");
-  const names = pendingFragments(dir);
+  let names: string[];
+  try {
+    names = pendingFragments(dir);
+  } catch (e) {
+    console.error(terminalSafe(e instanceof Error ? e.message : String(e)));
+    return 1;
+  }
   if (names.length === 0) {
     console.error("no fragments in changes/, so nothing to release");
     return 1;
@@ -63,7 +70,7 @@ function main(argv: string[]): number {
       date,
     });
   } catch (e) {
-    console.error(e instanceof Error ? e.message : String(e));
+    console.error(terminalSafe(e instanceof Error ? e.message : String(e)));
     return 1;
   }
   // as: Object.keys loses the key type; FILES has exactly the ReleaseFiles keys
@@ -71,7 +78,7 @@ function main(argv: string[]): number {
   const changed = keys.filter((k) => cut.files[k] !== before[k]);
   const verb = dryRun ? "would change" : "changed";
   console.log(`release ${cut.version} - ${date} from ${names.length} fragment(s): ${names.join(", ")}`);
-  if (cut.latestRelease) console.log(`page release: ${cut.version} ${cut.latestRelease.name}`);
+  if (cut.latestRelease) console.log(`page release: ${cut.version} ${terminalSafe(cut.latestRelease.name)}`);
   else console.log("no page release (code-only); the page's #current-version still moves");
   console.log(`${verb}: ${changed.map((k) => FILES[k]).join(", ")}`);
   const same = keys.filter((k) => !changed.includes(k));
@@ -81,7 +88,14 @@ function main(argv: string[]): number {
     const md = cut.files.changelogMd;
     const start = md.indexOf(`## ${cut.version} - `);
     const end = md.indexOf("\n## ", start + 1);
-    console.log("\nCHANGELOG.md entry:\n\n" + md.slice(start, end < 0 ? undefined : end).trimEnd());
+    // per line, so the entry keeps its line breaks and each line is escaped on its own
+    const entry = md
+      .slice(start, end < 0 ? undefined : end)
+      .trimEnd()
+      .split("\n")
+      .map(terminalSafe)
+      .join("\n");
+    console.log("\nCHANGELOG.md entry:\n\n" + entry);
     return 0;
   }
   for (const k of changed) writeFileSync(path.join(root, FILES[k]), cut.files[k]);

@@ -17,6 +17,7 @@ import { pendingFragments } from "./lib/changes.ts";
 import { cfEnv, runAsync } from "./lib/cf.ts";
 import { healthRead, healthStreak, pinnedReadFailure } from "./lib/health.ts";
 import { overrideHeader } from "./lib/prod-check.ts";
+import { terminalSafe } from "./lib/terminal-text.ts";
 import {
   ancestry,
   branchRefusal,
@@ -26,6 +27,7 @@ import {
   deployTag,
   fetchOrigin,
   liveCommit,
+  liveConfigAt,
   localRefusal,
   parseDeployArgs,
   parseDeployments,
@@ -279,7 +281,7 @@ async function rollout(r: RolloutOpts) {
     const refusals = [guardChanged(g.deployment?.id, list) || splitRefusal(latest)];
     // the version serving all traffic now (a split was refused above); its commit's config is the one to compare
     const liveSha = (g.live[0]?.commit || "").replace(/-dirty$/, "");
-    const liveConfig = liveSha ? git(["show", `${liveSha}:cloudflare.config.ts`]) : null;
+    const liveConfig = liveConfigAt(liveSha, git);
     refusals.push(
       lifecycleRefusal(
         liveConfig && liveConfig.status === 0 ? liveConfig.stdout : null,
@@ -467,5 +469,11 @@ try {
   if (argv[0] === "rollout") await rollout(parseRolloutArgs(argv, process.env));
   else await fullDeploy(parseDeployArgs(argv, process.env));
 } catch (error) {
-  fail(String(error instanceof Error ? error.message : error));
+  // per line: a usage error has two lines
+  fail(
+    String(error instanceof Error ? error.message : error)
+      .split("\n")
+      .map(terminalSafe)
+      .join("\n"),
+  );
 }

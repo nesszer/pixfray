@@ -17,6 +17,7 @@ import {
   FETCH_TIMEOUT_MS,
   fetchOrigin,
   liveCommit,
+  liveConfigAt,
   localRefusal,
   parseDeployArgs,
   parseDeployments,
@@ -309,6 +310,45 @@ test("logs: a cf answer with no JSON says so, without a parse error", () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("logs: a cf error with an escape code prints it escaped, not raw", () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "logs-esc-"));
+  try {
+    writeFileSync(path.join(dir, "bunx"), "#!/bin/sh\nprintf 'boom \\033[31mred\\033[0m\\n' >&2\nexit 1\n", {
+      mode: 0o755,
+    });
+    const run = spawnSync(process.execPath, ["scripts/logs.ts", "--mode", "test"], {
+      cwd: path.resolve("."),
+      env: { ...process.env, PATH: dir + path.delimiter + (process.env.PATH ?? "") },
+      encoding: "utf8",
+    });
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, /boom \\u001b\[31mred/);
+    assert.doesNotMatch(run.stderr, /\x1b/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("liveConfigAt: only a plain hex sha reaches git, anything else is null with no git call", () => {
+  const calls: string[][] = [];
+  const git: Git = (args) => {
+    calls.push(args);
+    return { status: 0, stdout: "config" };
+  };
+  for (const sha of ["--output=/tmp/x", "45dcb99:../x", "", "f".repeat(41), "45dcb99 --help", "45dcb9", "45dcb99\n"]) {
+    assert.equal(liveConfigAt(sha, git), null, JSON.stringify(sha));
+  }
+  assert.deepEqual(calls, []);
+  assert.deepEqual(liveConfigAt("45dcb99", git), { status: 0, stdout: "config" });
+  assert.deepEqual(calls, [["show", "45dcb99:cloudflare.config.ts"]]);
+});
+
+test("deploy.ts reads a live version's config only through liveConfigAt", () => {
+  const source = readFileSync(path.join(import.meta.dirname, "..", "scripts", "deploy.ts"), "utf8");
+  assert.match(source, /liveConfigAt\(liveSha, git\)/);
+  assert.doesNotMatch(source, /git\(\["show", `\$\{liveSha\}/);
 });
 
 test("dirty files: a rename names the new path", () => {

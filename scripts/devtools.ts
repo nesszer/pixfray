@@ -71,7 +71,7 @@ async function site<T = unknown>(pathname: string, body?: unknown, verb?: "DELET
   } catch {
     data = text;
   }
-  const shown = typeof data === "string" ? data.slice(0, 200) : JSON.stringify(data);
+  const shown = terminalSafe(typeof data === "string" ? data.slice(0, 200) : JSON.stringify(data));
   if (
     res.status === 409 &&
     typeof data === "object" &&

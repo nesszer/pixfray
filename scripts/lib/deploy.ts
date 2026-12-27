@@ -178,6 +178,12 @@ export function commitFromTag(tag: string, git: Git): string {
   return r.status === 0 && /^[0-9a-f]{40}$/.test(sha) ? sha : "";
 }
 
+/** A live version's cloudflare.config.ts at its commit; null when the sha is not plain hex, so it never reaches git. */
+export function liveConfigAt(sha: string, git: Git): ReturnType<Git> | null {
+  if (!/^[0-9a-f]{7,40}$/.test(sha)) return null;
+  return git(["show", `${sha}:cloudflare.config.ts`]);
+}
+
 export type LiveCommit = {
   versionId: string;
   percentage: number;
