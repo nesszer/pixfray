@@ -1,0 +1,452 @@
+/* /start only: five scenes over one arena, and the setup steps under them. Tokens come from public/dashboard.css.
+   Plain, the scenes are full-height sections over pictures of the arena. With html.is-live (src/start.ts) they share one
+   stage that stays put while the page scrolls, and the arena is drawn in 3D behind it. */
+.topbar {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 5;
+  border-bottom: 0;
+  background: none;
+}
+.ring {
+  position: relative;
+  background: var(--topbar);
+}
+.ring-stage {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+.beat {
+  --beat-edge: clamp(16px, 6vw, 96px);
+  --shade: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--topbar) 82%, transparent),
+    color-mix(in srgb, var(--topbar) 45%, transparent) 30%,
+    transparent 52%
+  );
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: var(--space-4);
+  min-height: max(560px, 100vh);
+  min-height: max(560px, 100svh);
+  padding: var(--space-8) var(--beat-edge) var(--space-6);
+  padding-right: max(var(--beat-edge), 100% - 480px - var(--beat-edge));
+  background:
+    var(--shade),
+    var(--topbar) var(--still, none) center / cover no-repeat;
+}
+.beat.is-right {
+  --shade: linear-gradient(
+    270deg,
+    color-mix(in srgb, var(--topbar) 82%, transparent),
+    color-mix(in srgb, var(--topbar) 45%, transparent) 30%,
+    transparent 52%
+  );
+  padding-right: var(--beat-edge);
+  padding-left: max(var(--beat-edge), 100% - 480px - var(--beat-edge));
+}
+.beat.is-middle {
+  --shade: linear-gradient(color-mix(in srgb, var(--topbar) 75%, transparent), transparent 45%);
+  align-items: center;
+  justify-content: flex-start;
+  padding: 96px var(--beat-edge) var(--space-6);
+  text-align: center;
+}
+.beat > * {
+  max-width: 100%;
+  margin: 0;
+}
+.beat h1,
+.beat > h2 {
+  font-size: clamp(36px, 4.6vw, 56px);
+  line-height: 1.08;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.beat > p {
+  max-width: 26em;
+  color: var(--text-2);
+  font-size: var(--text-lg);
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+.beat > .hint {
+  font-size: var(--text-sm);
+}
+.beat > .beat-line {
+  color: var(--text);
+  font: 600 var(--text-lg) / 1.5 var(--font-mono);
+}
+.beat-line b {
+  color: var(--accent);
+}
+.beat .btn {
+  min-height: 44px;
+}
+.beat .btn-primary {
+  min-height: 48px;
+  padding-inline: var(--space-5);
+}
+
+/* the sign-in: one gold button, or the question and the problem Twitch sent someone back with */
+.signup {
+  display: grid;
+  gap: var(--space-3);
+  width: 100%;
+}
+.signup > * {
+  margin: 0;
+}
+.signup h2 {
+  font-size: var(--text-2xl);
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+.signup p {
+  color: var(--text-2);
+}
+.signup .callout {
+  background: var(--surface);
+}
+/* the optional Turnstile check (src/start.ts): its space is held at the widget's fixed 65px height, so the sign-in
+   button doesn't jump down when it loads */
+.signup-check {
+  min-height: 65px;
+}
+.is-asking h1 {
+  color: var(--text-2);
+  font-size: var(--text-lg);
+}
+.is-asking :is(.beat-lead, .try-form, .try-hint) {
+  display: none;
+}
+
+.try-form {
+  display: flex;
+  align-items: center;
+  width: min(440px, 100%);
+  padding: var(--space-1);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+}
+.try-form:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.try-form label {
+  margin: 0;
+  padding-left: var(--space-2);
+  color: var(--text);
+  font-size: var(--text-md);
+  font-weight: 650;
+}
+.try-form input {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 var(--space-2) 0 1px;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--text);
+  font: var(--text-md) / 1.4 var(--font-sans);
+}
+.try-form .btn {
+  flex: none;
+}
+
+#ring-scene,
+.ring-tags {
+  position: absolute;
+  inset: 0;
+  display: none;
+  width: 100%;
+  height: 100%;
+}
+.ring-tags {
+  overflow: hidden;
+  pointer-events: none;
+}
+.tag,
+.float {
+  position: absolute;
+  top: 0;
+  left: 0;
+  opacity: 0;
+  white-space: nowrap;
+  will-change: transform;
+}
+.tag span {
+  display: block;
+  width: max-content;
+  max-width: min(240px, 60vw);
+  margin: auto;
+  padding: var(--space-1) var(--space-2);
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--topbar);
+  font: 700 var(--text-sm) / 1.15 var(--font-sans);
+  text-overflow: ellipsis;
+}
+.tag i {
+  display: none;
+  width: 96px;
+  height: 8px;
+  margin: 0 auto var(--space-1);
+  border: 1px solid var(--border-strong);
+  background: var(--topbar);
+}
+.tag.lead i {
+  display: block;
+}
+.tag b {
+  display: block;
+  height: 100%;
+  background: var(--positive);
+}
+.float {
+  color: var(--text);
+  font: 800 40px / 1 var(--font-sans);
+  text-shadow:
+    0 3px 0 var(--topbar),
+    0 0 4px var(--topbar);
+}
+.float.crit {
+  color: var(--accent);
+  font-size: 72px;
+}
+.float.miss {
+  font-size: var(--text-xl);
+}
+.float.say {
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--text);
+  color: var(--on-accent);
+  font: 600 var(--text-md) / 1.4 var(--font-mono);
+  text-shadow: none;
+}
+
+/* ---- the live arena */
+.is-live .ring {
+  height: 620vh;
+}
+.is-live .ring-stage {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  height: 100svh;
+}
+.is-live :is(#ring-scene, .ring-tags) {
+  display: block;
+}
+#ring-scene {
+  opacity: 0;
+  transition: opacity 0.6s;
+}
+[data-scene="live"] #ring-scene {
+  opacity: 1;
+}
+.is-live .ring-tags {
+  z-index: 2;
+}
+.is-live .beat {
+  position: absolute;
+  z-index: 3;
+  top: 50%;
+  left: var(--beat-edge);
+  width: min(480px, 40vw);
+  min-height: 0;
+  padding: 0;
+  background: none;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-44%);
+  transition:
+    opacity 0.35s,
+    transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.is-live .beat.is-right {
+  right: var(--beat-edge);
+  left: auto;
+}
+.is-live .beat.is-middle {
+  top: 96px;
+  left: 50%;
+  width: min(720px, 92vw);
+  transform: translate(-50%, 16px);
+}
+.is-live .beat.on {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(-50%);
+}
+.is-live .beat.is-middle.on {
+  transform: translate(-50%, 0);
+}
+/* the shade under the copy follows the scene on screen */
+.is-live .ring-stage::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--topbar) 82%, transparent),
+    color-mix(in srgb, var(--topbar) 45%, transparent) 30%,
+    transparent 52%
+  );
+  pointer-events: none;
+}
+.is-live .ring-stage:has(.beat.is-right.on)::after {
+  transform: scaleX(-1);
+}
+.is-live .ring-stage:has(.beat.is-middle.on)::after {
+  background: linear-gradient(color-mix(in srgb, var(--topbar) 75%, transparent), transparent 45%);
+}
+/* ---- pictures instead of the live arena, one per scene (rendered from src/start-scene.ts with reduced motion). A
+   custom property loads nothing by itself: the browser fetches a picture only where --still uses it. */
+.beat:nth-child(3) {
+  --wide: url("/assets/scene/start-wide-0.webp");
+  --tall: url("/assets/scene/start-tall-0.webp");
+}
+.beat:nth-child(4) {
+  --wide: url("/assets/scene/start-wide-1.webp");
+  --tall: url("/assets/scene/start-tall-1.webp");
+}
+.beat:nth-child(5) {
+  --wide: url("/assets/scene/start-wide-2.webp");
+  --tall: url("/assets/scene/start-tall-2.webp");
+}
+.beat:nth-child(6) {
+  --wide: url("/assets/scene/start-wide-3.webp");
+  --tall: url("/assets/scene/start-tall-3.webp");
+}
+.beat:nth-child(7) {
+  --wide: url("/assets/scene/start-wide-4.webp");
+  --tall: url("/assets/scene/start-tall-4.webp");
+}
+[data-scene="still"] .beat {
+  --still: var(--wide);
+}
+@media (max-width: 760px) {
+  [data-scene="still"] .beat {
+    --still: var(--tall);
+  }
+}
+/* nothing in a picture answers a name or plays again */
+@media (scripting: none) {
+  .beat {
+    --still: var(--wide);
+  }
+  .try-form,
+  .try-hint,
+  .beat [data-again] {
+    display: none;
+  }
+}
+[data-scene="still"] :is(.try-form, .try-hint, [data-again]) {
+  display: none;
+}
+
+/* ---- the setup steps */
+.start-steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-6);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.start-steps h3 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-lg);
+}
+.start-steps p {
+  margin: 0;
+  color: var(--text-2);
+}
+
+@media (max-width: 760px) {
+  .beat,
+  .beat.is-right,
+  .beat.is-middle {
+    --beat-edge: var(--space-4);
+    --shade: linear-gradient(
+      color-mix(in srgb, var(--topbar) 88%, transparent),
+      color-mix(in srgb, var(--topbar) 58%, transparent) 42%,
+      transparent 58%
+    );
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: var(--space-3);
+    padding: 80px var(--space-4) var(--space-6);
+  }
+  .is-live .beat,
+  .is-live .beat.is-right,
+  .is-live .beat.is-middle {
+    top: 80px;
+    right: var(--space-4);
+    left: var(--space-4);
+    width: auto;
+    padding: 0;
+    transform: translateY(12px);
+  }
+  .is-live .beat.on,
+  .is-live .beat.is-middle.on {
+    transform: none;
+  }
+  .is-live .ring-stage::after,
+  .is-live .ring-stage:has(.beat.is-middle.on)::after {
+    background: linear-gradient(
+      color-mix(in srgb, var(--topbar) 88%, transparent),
+      color-mix(in srgb, var(--topbar) 58%, transparent) 42%,
+      transparent 58%
+    );
+  }
+  .beat h1,
+  .beat > h2 {
+    font-size: var(--text-2xl);
+  }
+  .is-asking h1 {
+    font-size: var(--text-md);
+  }
+  .beat > p,
+  .beat > .beat-line {
+    font-size: var(--text-md);
+  }
+  .beat > .btn {
+    align-self: flex-start;
+  }
+  .signup .toolbar > .btn,
+  .ready .toolbar > .btn {
+    flex: 1 1 100%;
+    justify-content: center;
+  }
+  .tag i {
+    width: 72px;
+  }
+  .float.crit {
+    font-size: 52px;
+  }
+  .start-steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 480px) {
+  .start-steps {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-5);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .is-live .beat,
+  #ring-scene {
+    transition: none;
+  }
+}

@@ -14,7 +14,7 @@ const BASE = [
   "object-src 'none'",
   "base-uri 'self'",
 ];
-// Pages (/ with the intro or a fighter page, /play, /admin, /start): no framing by other sites. The start page frames /overlay.html, which is same-origin.
+// Pages (/ with the intro or a fighter page, /play, /admin, /start): no framing by other sites. The mod page's preview frames /overlay.html, which is same-origin.
 // Cloudflare's edge adds its Web Analytics beacon to every page; pages allow its script and report URL, the overlay doesn't
 // (OBS sources would only count as visits).
 export const PAGE_CSP = [
@@ -27,7 +27,7 @@ export const PAGE_CSP = [
   "frame-ancestors 'none'",
 ].join("; ");
 // /start: the page policy plus Cloudflare Turnstile (the optional bot check before sign-up, server/turnstile.ts), whose
-// script and frame come from challenges.cloudflare.com. frame-src keeps 'self' for the overlay demo the page embeds.
+// script and frame come from challenges.cloudflare.com. frame-src keeps 'self': tests/ui.ts hosts overlays on this page.
 // The same policy whether or not Turnstile is configured, so public/_headers can repeat it.
 const TURNSTILE = "https://challenges.cloudflare.com";
 export const START_CSP = [
@@ -39,8 +39,8 @@ export const START_CSP = [
   "form-action 'self'",
   "frame-ancestors 'none'",
 ].join("; ");
-// The OBS overlay: src/served/chat.ts reads Twitch chat over IRC (wss), and the page stays frameable (the start page
-// demo embeds it).
+// The OBS overlay: src/served/chat.ts reads Twitch chat over IRC (wss), and the page stays frameable (the mod page's
+// preview embeds it).
 export const OVERLAY_CSP = [
   "default-src 'self'",
   "script-src 'self'",
