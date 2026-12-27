@@ -54,7 +54,7 @@ Node module loader in `tests/register.ts`, and `bun --bun cf build` exits with a
 
 Build with `bun run build` (add `--mode test` for the test site). It is `cf build` with two native threads, a compile
 cache in `node_modules/.cache` and memory handed back early: the same output for about 510 MB instead of 850.
-`bunx cf build` works too and takes the old amount.
+`bunx cf build` works too and takes the old amount. The first build also turns the character sheets into WebP: about 10 s and 300 MB more. Later builds take them from node_modules/.cache/webp-sheets: about 1 s and 150 MB more.
 
 - `bun run format` formats the code with `bun fmt` (`.oxfmtrc.json`, 120 columns); `bun run format:check` only reports.
   HTML, Markdown and `public/assets` are left alone.
