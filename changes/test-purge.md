@@ -7,6 +7,8 @@ The browser tests run faster and no longer fail at random, and 77 repeated tests
   and a test that stays noticed it. A reviewer then read all 77 and found nothing that only they guarded.
 - Trims in the tests that stay: asserts that only checked the test's own stub or repeated another assert, screenshots
   nobody compared, fixed sleeps, and loops that ran the same case many times.
+- `tests/seed-local.ts` puts the test logins in the right local database. Box runs failed once the one a box kept was over
+  6 hours old.
 - Four tests that failed at random are fixed. Blood Browser can report an iframe's load as the page's own, and
   Playwright then waited 30 s for a page load that never came (`scripts/lib/box-browser.ts`). The click on the home
   page's Rules link now waits until the link stops moving (`tests/ui.ts`). `tests/faster-box.test.ts` tries again when
