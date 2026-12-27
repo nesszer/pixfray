@@ -6,7 +6,6 @@
 // tests/fixtures/rig/scores.json,
 // screenshots/rig-sheet.png (still + 4 frames at 4x) and screenshots/rig-preview.html (looping preview of the 15 rig
 // pictures).
-import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
@@ -17,6 +16,7 @@ import { removeBackground, spritifyArt, TAP_CUT, type Img } from "../src/spritif
 import { MEDIAPIPE_VERSION } from "../src/tap-files.ts";
 import { launchChrome } from "../tests/chrome.ts";
 import { CUTOUT_DIR, iou, label } from "./lib/cutout-score.ts";
+import { cachedModel } from "./lib/model-file.ts";
 import { loadSegmenter, modelFile as tapModelFile, segmentMask, tapPoint } from "./lib/tap-model.ts";
 import { blank, blit, decodePng, encodePng, resizeNearest, type Image } from "./lib/png-io.ts";
 
@@ -39,20 +39,6 @@ const wantJson = args.includes("--json");
 const wantCpu = args.includes("--cpu");
 const appCut = args.includes("--app-cut");
 const tapCut = args.includes("--tap-cut");
-
-async function poseModelFile() {
-  if (!existsSync(MODEL_FILE)) {
-    const res = await fetch(POSE_MODEL_URL);
-    if (!res.ok) throw new Error(`model download: HTTP ${res.status}`);
-    mkdirSync(path.dirname(MODEL_FILE), { recursive: true });
-    writeFileSync(MODEL_FILE, new Uint8Array(await res.arrayBuffer()));
-  }
-  const bytes = readFileSync(MODEL_FILE);
-  const sha = createHash("sha256").update(bytes).digest("hex");
-  if (bytes.length !== POSE_MODEL_BYTES || sha !== POSE_MODEL_SHA256)
-    throw new Error(`${MODEL_FILE}: ${bytes.length} bytes, sha256 ${sha}; delete it to download again`);
-  return bytes;
-}
 
 const TYPES: Record<string, string> = {
   ".html": "text/html",
@@ -161,7 +147,12 @@ function cutArt(img: Img, truth: Uint8Array) {
 }
 
 async function runModel() {
-  const model = await poseModelFile();
+  const model = await cachedModel({
+    url: POSE_MODEL_URL,
+    bytes: POSE_MODEL_BYTES,
+    sha256: POSE_MODEL_SHA256,
+    file: MODEL_FILE,
+  });
   const tapModel = tapCut ? await tapModelFile() : null;
   const { server, origin } = await serve(model, tapModel);
   const browser = await launchChrome();
