@@ -15,6 +15,42 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.36.0 - 2026-12-27
+
+The sign-up page is a scroll through five scenes of a live 3D arena: a duel under the name someone types, two chatters
+fighting, a loot drop, a raid, and the sign-in again.
+
+- `src/start-scene.ts` draws the arena with the home page's world and voxel fighters; `src/start-props.ts` holds its
+  chest, cubes and effects. It draws only while on screen.
+- `src/start-pace.ts`: a slow machine gets a smaller picture first, then stills. No WebGL, a lost graphics context, art
+  that can't load or a short window gets the same stills (`public/assets/scene/start-*.webp`). Reduced motion gets one
+  still per scene.
+- `src/start-duel.ts`: reads the channel name (a name, @name or twitch.tv link) and plans a duel in the game's ranges.
+- `src/start.ts`: the channel question and sign-in problems take the first scene. Sign-in, confirm, switch account and
+  the Turnstile check work as before.
+- `start/index.html`: a link preview with its own picture, `og-start.png` (`scripts/og-image.ts`). The page has no
+  **Pick your fighter** button.
+
+## 0.35.18 - 2026-12-27
+
+The `/play/` channel list answers at once from its stored copy while a new one is made behind it.
+
+- `server/edge-cache.ts`: `edgeCached` takes `stale`. A copy past its time but younger than `stale` goes out at once and
+  one refresh per isolate runs behind it; a failed refresh is logged and keeps the old copy without extending it.
+- `server/worker.ts`: `/api/picker` uses it for 2 minutes, and no longer keeps its answer for a minute in the isolate, so a
+  refresh always asks the rooms.
+- `docs/CONTRACTS.md`: a channel that was turned off can stay listed for at most 5 minutes (it was 4.5).
+
+The built character sheets (`/assets/<name>.png`, 194 files) now ship as lossless WebP under the same URLs, so the
+download drops from 18,975,002 to 13,440,242 bytes. The build encodes them in `scripts/lib/webp-sheets.ts` after the
+client bundle is written, and checks each one decodes to the same pixels as its PNG. Encoded files are cached in
+`node_modules/.cache/webp-sheets` by content hash. `public/_headers` sends `Content-Type: image/webp` for those paths;
+the cache rule is unchanged.
+
+- `vite.config.ts`: the `webpSheets` plugin runs on `closeBundle`.
+- `public/_headers`: `Content-Type: image/webp` on `/assets/:name.png`.
+- `package.json`, `bun.lock`: `sharp` 0.35.5 as a dev dependency, the version already in the lockfile.
+
 ## 0.35.17 - 2026-12-27
 
 The bot account's Twitch line allowance is shared by every channel it talks in. Before each line goes to Twitch, the

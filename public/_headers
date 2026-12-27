@@ -12,9 +12,12 @@
   Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' blob: https://storage.googleapis.com; object-src 'none'; base-uri 'self'
 
 # The character sprite sheets keep their names across builds, so they get a day (and a week served stale while the
-# browser or edge checks again). :name matches one path segment, so this never matches /assets/build/ (two rules that
-# both set Cache-Control would join their values). The character list changes with new characters: 5 minutes.
+# browser or edge checks again). The build sends these files as lossless WebP bytes under their .png names
+# (scripts/lib/webp-sheets.ts), so the type is image/webp. :name matches one path segment, so this never matches
+# /assets/build/ (two rules that both set Cache-Control would join their values). The character list changes with new
+# characters: 5 minutes.
 /assets/:name.png
+  Content-Type: image/webp
   Cache-Control: public, max-age=86400, stale-while-revalidate=604800
 
 # The picker's ready pictures (bun run build:thumbs) change only with their sheet, so they get the same day and week.
@@ -37,7 +40,7 @@
   Cache-Control: public, max-age=86400, stale-while-revalidate=604800
 
 # Pages with sign-in and mod actions can't be framed by other sites (clickjacking). The overlay stays frameable for OBS
-# and for the demo on /start. The pages in runWorkerFirst now pass through the Worker, which sets these itself
+# and for the mod page's preview. The pages in runWorkerFirst now pass through the Worker, which sets these itself
 # (server/worker.ts page()); these rules cover them if assets ever answer directly. The home page (/) serves the intro.
 /
   Content-Security-Policy: default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; object-src 'none'; base-uri 'self'; connect-src 'self' https://cloudflareinsights.com; form-action 'self'; frame-ancestors 'none'
@@ -63,7 +66,7 @@
   X-Frame-Options: DENY
 
 # no-transform keeps Cloudflare from adding its Web Analytics beacon, which OVERLAY_CSP blocks (a console error in OBS
-# and in the /start demo on every load). max-age=0 and must-revalidate are the assets default, so a new build still loads.
+# and in the mod page's preview on every load). max-age=0 and must-revalidate are the assets default, so a new build still loads.
 # The OBS overlay stays out of search results. The test site's pages and robots.txt say noindex from the Worker (server/worker.ts).
 /overlay*
   Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; object-src 'none'; base-uri 'self'; connect-src 'self' wss://irc-ws.chat.twitch.tv
