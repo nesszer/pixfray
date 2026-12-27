@@ -56,7 +56,7 @@ import { siteOrigin, channelPageRedirect, isPage, seoFile } from "./hosts.ts";
 import { sentryChannels } from "./sentry.ts";
 import { sendSentryNotice, sentryStatusEmbed, sentryUsageEmbed } from "./discord.ts";
 import { secure, PAGE_CSP, START_CSP, API_CSP } from "./security.ts";
-import { writeLimit } from "./ratelimit.ts";
+import { rankResetLimit, writeLimit } from "./ratelimit.ts";
 import { countStep, opensStart } from "./setup-steps.ts";
 import { joinChatOnSignIn } from "./sign-in-chat.ts";
 import { chatAction } from "./chat-source.ts";
@@ -633,9 +633,10 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
     if (!isOn(state) && !(state === "paused" && openWhenPaused)) return json(offError(state), 403);
     if (route === "live" && request.headers.get("Upgrade")?.toLowerCase() !== "websocket")
       return json({ error: "WebSocket upgrade required" }, 426);
-    // 30 writes a minute per signed-in user (profile saves, buys, uploads, admin changes), counted in AuthStore across channels. Reads and dev-token calls are not counted.
+    // 30 writes a minute per signed-in user (profile saves, buys, uploads, admin changes), counted in AuthStore across channels, then a daily total
+    // (300 viewer writes, 1,000 admin changes, counted apart). Reads and dev-token calls are not counted.
     if (mutating && user && !dev && WRITE_ROUTES.includes(route)) {
-      const limited = await writeLimit(env, user.id);
+      const limited = await writeLimit(env, user.id, { daily: route === "admin" ? "admin" : "viewer" });
       if (limited) return limited;
     }
     const reported = (p: Promise<unknown>) => ctx?.waitUntil(p.catch((e) => logWorkerError(env, e, { path })));
@@ -932,6 +933,8 @@ async function adminAction(
   const parsed = parseAdminBody(data);
   if (!parsed.ok) return json({ ok: false, reason: parsed.error, error: parsed.error }, 400);
   const { action, takeover, value } = parsed.value;
+  const limited = action === "resetAllRanks" && (await rankResetLimit(env, channel));
+  if (limited) return limited;
   // Check-in test mode: !checkin answers while offline for 15 minutes, saving nothing. Any mod can turn it on or off,
   // on the site's own channel only, so a test never reaches another streamer's chat.
   if (action === "checkinTest") {

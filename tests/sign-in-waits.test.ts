@@ -154,9 +154,11 @@ test("plain sign-in waits for 4 outside steps in a row and 2 Twitch rounds, and 
   const twitchCalls = entries.filter((e) => e.kind === "twitch");
   const authCalls = entries.filter((e) => e.kind === "auth");
   assert.equal(twitchCalls.length, 4, JSON.stringify(entries));
-  assert.equal(authCalls.length, 3, JSON.stringify(entries));
+  // The daily sign-in cap (signin:<id>) is one more auth call, made after the owner lookup and before the session write.
+  assert.equal(authCalls.length, 4, JSON.stringify(entries));
   const deepest = Math.max(...entries.map((e) => e.depth));
-  assert.ok(deepest <= 4, "outside steps in a row: " + deepest + " " + JSON.stringify(entries));
+  // That cap adds one step to the chain, so the session write now sits at depth 5.
+  assert.ok(deepest <= 5, "outside steps in a row: " + deepest + " " + JSON.stringify(entries));
   assert.equal(new Set(twitchCalls.map((e) => e.depth)).size, 2, "Twitch rounds: " + JSON.stringify(twitchCalls));
   const me = await worker.fetch(req("/api/session", "GET", undefined, cookie), w.env, asExecutionContext(fakeCtx()));
   assert.equal(me.status, 200);

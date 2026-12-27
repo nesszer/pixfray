@@ -137,7 +137,7 @@ stay saved but don't count in your channel's duels.
 Viewers spend their points on six stats (power, guard, luck, crit, dodge and counter) on their
 fighter page; docs/DUELS.md lists what each one does.
 Only you (or the site owner) can click **Reset all ranks**, **Turn PixFray off** or move chat from
-another site.
+another site. **Reset all ranks** works up to 5 times a day (UTC).
 
 The step reads differently depending on who looks at it. You, the broadcaster, get the button.
 A moderator, or the site owner looking at your channel, is told that you have to connect it.

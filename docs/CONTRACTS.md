@@ -59,14 +59,10 @@ a GET of `admin`, `leaderboard`, `catalog`, `shop` or `profile`, and a GET of th
   has the same without the beacon, `form-action` or `frame-ancestors` (OBS and the mod page's preview load it), and sends `Cache-Control: no-transform` so
   Cloudflare doesn't inject the beacon there. `/api/*` and `/auth/*` get a policy that
   allows nothing. The policies live in server/security.ts and are repeated in `public/_headers` (a test keeps them equal).
-- Writes (POST/PUT/DELETE on `/api/profile`, `/api/shop`, `/api/assets`, `/api/pets`, `/api/admin`) are limited to 30 a
-  minute per signed-in user across all channels (server/ratelimit.ts). On Cloudflare the `WRITE_LIMIT` Workers rate
-  limiter binding counts them (key `w:<user id>`, no Durable Object request); its count is per Cloudflare location and
-  approximate, so a user whose writes reach several locations, or a fast burst, can get a few more than 30 through.
-  Without the binding (local servers), or when it throws, a sliding window in an AuthStore rate-limit shard counts
-  exactly. Over the limit: 429 `{error, reason:"rate_limited", retryAfter}` plus a `Retry-After` header (seconds; 60
-  from the binding, which doesn't say when its window ends). Reads and dev-token requests are not counted. If neither
-  can count, the write goes through.
+- Writes (POST/PUT/DELETE on `/api/profile`, `/api/shop`, `/api/assets`, `/api/pets`, `/api/admin`) are limited per signed-in user across all channels (server/ratelimit.ts). The minute limit (30) is checked first; only a write it lets through takes one from a daily total. Viewer writes share a total of 300 a day (key `w:<user id>`); `/api/admin` writes have their own total of 1000 a day (key `wa:<user id>`). Days are UTC and reset at 00:00 UTC. On Cloudflare the `WRITE_LIMIT` Workers rate limiter binding counts the minute (key `w:<user id>`, no Durable Object request); its count is per Cloudflare location and approximate, so a user whose writes reach several locations, or a fast burst, can get a few more than 30 through.
+  Without the binding (local servers), or when it throws, a sliding window in an AuthStore rate-limit shard counts the minute exactly. The daily totals always count in an AuthStore rate-limit shard.
+  Over a limit: 429 `{error, reason, retryAfter}` plus a `Retry-After` header (seconds). Reasons: `rate_limited` (the minute; 60 from the binding, which doesn't say when its window ends) and `daily_limit` (the day; seconds to 00:00 UTC). Refused writes write no game rows. Reads and dev-token requests are not counted. If the minute limit can't count, the write goes through; if the daily shard is unreachable, the write goes through with a console warning.
+- Sign-ins: each account may complete 50 sign-ins a UTC day (key `signin:<user id>`, `signInLimited` in server/ratelimit.ts), checked in the `/auth` callback before anything is recorded. Over it, the callback answers 429 with `You've signed in 50 times today...` as its error, sets no session cookie and writes no rows. The refusal's log line carries reason `sign_in_limit`; the response body carries only `error`. If the shard is unreachable, sign-in goes through with a console warning.
 - Roles come from `GET /api/access/:channel`: `owner` (the nesszerra account: its Twitch id must equal
   `OWNER_TWITCH_ID` when that binding is set, otherwise the `owner:nesszerra` record), `broadcaster` (the
   channel's own account: same login and same Twitch id, see 2a), `moderator` (Helix moderator check, needs the stored broadcaster token) and
@@ -274,7 +270,7 @@ channel of that account only, so nobody can turn on someone else's channel.
 | `resetHealth` | none | Every active player goes to maxHp, and respawn is cleared. |
 | `resetRank` | `{userId}` | Sets elo to initialElo and wins and losses to 0, and clears the saved loss run (`loss_streak`, comeback sync). Works for offline profiles too. |
 | `restoreRank` | `{userId, elo, wins, losses}` or `{userId, before}` | Sets one fighter's elo (0 to 10,000), wins and losses (0 to 1,000,000), active or offline, to repair a rank lost to a bug, and clears the saved loss run (`loss_streak`). With `before` (epoch ms) it uses the fighter's last rank history row before that time (404 `no_rank_history` when there is none). Site owner only (403 `{error, reason:"owner_only"}`). 400 `invalid_rank`, 400 `profile_not_found`. Logged as a command (`<owner> restored rank <elo>/<wins>/<losses> -> <userId>`). |
-| `resetAllRanks` | none | The same reset for every stored profile, and the per-stream pair counts (`pairPlays`) start over. Broadcaster or owner only (403 `{error, reason:"broadcaster_only"}`); clear arena and the other resets stay with mods. |
+| `resetAllRanks` | none | The same reset for every stored profile, and the per-stream pair counts (`pairPlays`) start over. Broadcaster or owner only (403 `{error, reason:"broadcaster_only"}`); clear arena and the other resets stay with mods. At most 5 a UTC day per channel (key `ranks:<channel>`, counted like the daily totals in §1); over it 429 `{error, reason:"daily_limit", retryAfter}`. |
 | `resetRound` | none | Cancels open duels and sets `round` to 0. |
 | `resetAll` | none | Clears players, duels and locks. Stored profiles stay. |
 | `removePlayer` | `{userId}` | Removes the player from the arena and deletes the stored profile. Broadcaster or owner only (403 `{error, reason:"broadcaster_only"}`). |

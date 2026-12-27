@@ -6,7 +6,7 @@ import { authOrigin, safeNext } from "./hosts.ts";
 import { b64url, fromBase64, toBase64, unb64url } from "./http.ts";
 import { digest, randomToken } from "./digest.ts";
 import { sentSecret } from "./internal-key.ts";
-import { dailyHit, hit } from "./ratelimit.ts";
+import { dailyHit, hit, signInLimited } from "./ratelimit.ts";
 import { signedInRecords, storeReads } from "./request-auth.ts";
 import type { Reads } from "./request-auth.ts";
 import { addStep, sumSteps } from "./setup-steps.ts";
@@ -597,6 +597,13 @@ export async function handleAuth(
   if (!identity || validation.client_id !== env.TWITCH_CLIENT_ID || validation.user_id !== identity.id)
     return refuse("identity_mismatch", "Twitch identity mismatch", 403);
   const user = { id: identity.id, login: identity.login, displayName: identity.display_name };
+  // One account's sign-ins per UTC day: over the cap nothing is recorded and no session is written.
+  if (await signInLimited(env, user.id))
+    return refuse(
+      "sign_in_limit",
+      "You've signed in 50 times today, the most one account can. Try again after 00:00 UTC.",
+      429,
+    );
   // Resolve the channel's current immutable ID from Twitch, never from a claimed form field.
   // A failed lookup only blocks connecting chat; viewers still sign in and the last stored owner record stays.
   const owner = (await answer(ownerRes, parseHelixUsers))?.[0]; // an unreadable answer counts as a failed lookup
