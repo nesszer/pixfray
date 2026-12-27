@@ -28,7 +28,7 @@ const secs = Number(arg("secs", "8"));
 const only = arg("mode", "");
 const busy = arg("scene", "steady") === "busy"; // fighters walk on one by one while duels play, every cache cold
 const shot = arg("shot", "");
-const height = 1080;
+const height = Number(arg("height", "1080"));
 
 async function served(root: string) {
   const sources = servedSources(path.join(root, "src/served"));

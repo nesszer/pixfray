@@ -16,11 +16,16 @@ Test cleanup: removes filler from the test files and helpers (unused code, dupli
 - `scripts/lib/staging-check.ts`: exports `jsonOf`, moved from `tests/staging-check.ts` and `tests/prod-check.ts`, which both import it now.
 - `docs/DEVELOPMENT.md`: names the shared `gitFreeEnv` module.
 - `tests/dev-api.test.ts`: the backup-flow double is one `flowStub` that records what `create` receives; the pull-request helper calls the module's `pullAnswer`; one duplicated comment is gone.
-- `tests/hardening.test.ts`: the worker-fakes imports are one line; the unread request log in the in-memory auth setup is removed.
+- `tests/hardening.test.ts`: the worker-fakes imports are one import statement; the unread request log in the in-memory auth setup is removed.
 - `tests/loot.test.ts`: `noRecolor` omits `recolorPrice` from `PRICES` instead of copying the other seven prices.
 - `tests/overlay.test.ts`: one `channels()` helper parses the hex channels for both `luminance` and `hue`, which lose their own casts.
+- `tests/overlay-bench.ts`: the `--height` option stays (the viewport height defaults to 1080 px).
 - `tests/security.test.ts`: `environment()` no longer returns its unused `ctx`.
 - `tests/sentry.test.ts`: a `liveWarm` helper replaces five of the `devLive` and `warmUp` pairs.
-- `tests/overlay-bench.ts`: the `--height` option is removed; the viewport height is fixed at 1080 px.
-- `tests/intro-load.ts`: an `openAt1440` helper builds the context, page and error list for the three checks.
-- `tests/ui.ts`, `tests/channel-room.ts` and other test helpers: test-only edits.
+- `tests/intro-load.ts`: an `openAt1440` helper builds the context, page and error list for the three checks; the `.jpg` content-type entry is removed (the repo has no `.jpg` assets).
+- `tests/staging-check.ts`: the one-and-a-half-second wait after the restore check runs only after the undo read.
+- `tests/game.test.ts`, `tests/browser-parse.test.ts`, `tests/setup-steps.test.ts`: one assertion message reworded, one split call, and one single-case loop replaced by a direct assertion.
+- `tests/test-box.test.ts`: the `node:path` imports are merged.
+- `tests/arena-client.test.ts`: one comment moved next to its code.
+- `tests/channel-room.ts`: helper types are no longer exported.
+- `tests/ui.ts`: a `holdTapWorker` helper replaces four copies of the tap-worker gate; `addProbe` takes its page, so the demo probe waits for the iframe load like the live one.
