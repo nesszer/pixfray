@@ -62,6 +62,7 @@ import {
 import { botMayPost, currentStream, payDuels, streamNews, syncPetBoosts } from "./room-economy.ts";
 import { ensureSentrySchema } from "./sentry.ts";
 import { ensureFeedbackSchema } from "./feedback.ts";
+import { ensureStraySchema, strayBlocked, strayMessage } from "./stray-sockets.ts";
 import { parkIfOffline, timersParked, unparkForOverlay, unparkIfLive } from "./room-parking.ts";
 import { LOOT_LINE_GAP_MS, LOOT_SUMMARY_RETRY_MS, lootRuns } from "./loot.ts";
 import type { pingLimiter } from "./discord.ts";
@@ -258,6 +259,7 @@ export class ChannelRoom extends DurableObject<Env> {
     // Sentry mode: who chatted on how many live streams (server/sentry.ts). Its own table, never part of the game state.
     ensureSentrySchema(sql);
     ensureFeedbackSchema(sql);
+    ensureStraySchema(sql);
     // Test site only (DEV_TOOLS_TOKEN): a pretend live stream for !checkin. stream_id '' = pretend offline.
     sql.exec(
       "CREATE TABLE IF NOT EXISTS dev_live (id INTEGER PRIMARY KEY CHECK (id = 1), stream_id TEXT NOT NULL, started_at INTEGER NOT NULL)",
@@ -606,7 +608,8 @@ export class ChannelRoom extends DurableObject<Env> {
       return json({ error: "websocket upgrade required" }, 426);
     const ip = request.headers.get("X-Mini-Client-Ip"),
       clientTag = ip ? "ip:" + clientNetwork(ip) : null;
-    if (clientTag && this.ctx.getWebSockets(clientTag).length >= MAX_SOCKETS_PER_CLIENT) {
+    const refused = clientTag && strayBlocked(this, clientTag, Date.now());
+    if (refused || (clientTag && this.ctx.getWebSockets(clientTag).length >= MAX_SOCKETS_PER_CLIENT)) {
       return json({ error: "too many overlay connections from this network" }, 429);
     }
     const live = this.ctx.getWebSockets("live").filter((ws) => ws.readyState === WebSocket.OPEN);
@@ -640,9 +643,7 @@ export class ChannelRoom extends DurableObject<Env> {
   async webSocketMessage(ws: WebSocket): Promise<void> {
     // Overlay sockets are read-only snapshots. "ping" never reaches here: the auto-response in the constructor answers it.
     count(this, "ws_messages");
-    try {
-      ws.close(1008, "Read-only socket");
-    } catch {}
+    await strayMessage(this, ws, Date.now());
   }
 
   async eventsub(channel: string, msg: BotMessage, origin = ""): Promise<Response> {

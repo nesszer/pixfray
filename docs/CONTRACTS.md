@@ -297,6 +297,8 @@ without the wait. A looks or loot push sends any waiting snapshot first, so a pu
 before it. The only
 message a client may send is the text `ping`, which the room's WebSocket auto-response answers with
 `pong` without waking the Durable Object; any other client message closes the socket with 1008.
+A client that ignores the close and sends 20 more messages is cut off: the room resets (every socket reconnects) and
+refuses that network's sockets for 1 hour (429, `server/stray-sockets.ts`).
 `src/served/arena-client.ts` pings every 20 s and replaces a socket that has received nothing, not even
 `pong`, for 45 s (half open). After 35 s of silence it sends one more `ping` and waits 10 s for the answer, because a
 hidden page (an OBS source whose scene is off) can run its timers as rarely as once a minute and may not have pinged. Reconnect with backoff, and read `GET /api/state/:channel` once on load (the overlay's channel-off check and
