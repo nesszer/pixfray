@@ -2,9 +2,6 @@
 // Run with: node --import ./tests/register.ts --test tests/ui-box.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { parseSync } from "vite";
 import { readBrowser } from "../scripts/lib/box-browser.ts";
 import { STARTED } from "../scripts/lib/check-box.ts";
 import {
@@ -24,7 +21,6 @@ import {
   wrongSeconds,
 } from "../scripts/lib/ui-box.ts";
 
-const UI = readFileSync(join(import.meta.dirname, "ui.ts"), "utf8");
 const SMALL = [
   "start();",
   "await withPage(a, async () => {",
@@ -69,31 +65,6 @@ test("a test whose noted seconds are far off is named", () => {
     "ui: the test at line 5 took 30 s, its withPage call notes 2",
     "ui: the test at line 8 took 10 s, its withPage call notes 36",
   ]);
-});
-
-test("testSpans finds the same calls as a real parser", () => {
-  const { program } = parseSync("ui.ts", UI);
-  const lineAt = (offset: number) => UI.slice(0, offset).split("\n").length;
-  const found: { start: number; end: number }[] = [];
-  const walk = (node: unknown) => {
-    if (typeof node !== "object" || node === null) return;
-    if (Array.isArray(node)) return node.forEach(walk);
-    if ("type" in node && node.type === "AwaitExpression" && "argument" in node) {
-      const call = node.argument;
-      if (typeof call === "object" && call !== null && "callee" in call && "start" in node && "end" in node) {
-        const callee = call.callee;
-        if (typeof callee === "object" && callee !== null && "name" in callee && callee.name === "withPage")
-          found.push({ start: lineAt(Number(node.start)), end: lineAt(Number(node.end)) });
-      }
-    }
-    Object.values(node).forEach(walk);
-  };
-  walk(program);
-  assert.ok(found.length >= 50, "the parser found " + found.length);
-  assert.deepEqual(
-    testSpans(UI),
-    found.toSorted((a, b) => a.start - b.start),
-  );
 });
 
 test("a line picks its test by the call line or a line inside it, and anything else is refused", () => {

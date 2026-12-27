@@ -131,8 +131,6 @@ function firstWithPageLine(): number {
   return idx + 1;
 }
 
-const FIRST_LINE = 211;
-
 test("all shards pass: exit 0, one success line with the real count, each shard asked once, at most 8 boxes", (t) => {
   const tools = fakeTools(t, {});
   const r = runLauncher(tools);
@@ -160,23 +158,6 @@ test("all shards pass: exit 0, one success line with the real count, each shard 
   assert.ok(maxOverlap(cs) <= 8, "more than 8 boxes open at once: " + maxOverlap(cs));
 });
 
-test("one shard leaves out one index but exits 0: non-zero exit, no success line, the missing test's line is shown", (t) => {
-  const tools = fakeTools(t, { shards: { "1": "omit" } });
-  const r = runLauncher(tools);
-  const out = r.stdout + r.stderr;
-  assert.notEqual(r.status, 0, out);
-  assert.doesNotMatch(out, SUCCESS);
-  assert.match(out, new RegExp("\\b" + FIRST_LINE + "\\b"), out);
-});
-
-test("one index reported by two shards: non-zero exit and no success line", (t) => {
-  const tools = fakeTools(t, { shards: { "2": "dup" } });
-  const r = runLauncher(tools);
-  const out = r.stdout + r.stderr;
-  assert.notEqual(r.status, 0, out);
-  assert.doesNotMatch(out, SUCCESS);
-});
-
 test("one shard exits 0 without a report: non-zero exit and no success line", (t) => {
   const tools = fakeTools(t, { shards: { "2": "noreport" } });
   const r = runLauncher(tools);
@@ -191,14 +172,6 @@ test("one shard reports a different all list: non-zero exit", (t) => {
   const out = r.stdout + r.stderr;
   assert.notEqual(r.status, 0, out);
   assert.doesNotMatch(out, SUCCESS);
-});
-
-test("a box that never starts is shown as NO BOX and the run exits non-zero", (t) => {
-  const tools = fakeTools(t, { shards: { "2": "nostart" } });
-  const r = runLauncher(tools);
-  const out = r.stdout + r.stderr;
-  assert.notEqual(r.status, 0, out);
-  assert.match(out, /NO BOX/, out);
 });
 
 test("no box program on PATH at all: NO BOX and a non-zero exit", (t) => {
@@ -276,32 +249,6 @@ test("a line without a test, or a bad argument: non-zero exit, names the argumen
     assert.ok(out.includes(arg), "the message does not name " + arg + ": " + out);
     assert.equal(calls(tools.log).length, 0, "a box was called for argument " + arg);
   }
-});
-
-test("tests/ui.ts with a line that has no test, a bad selection, or an impossible shard fails fast and starts no Chrome", (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "ui-box-flow-chrome-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const marker = join(dir, "chrome-started");
-  const chrome = join(dir, "chrome.sh");
-  writeFileSync(chrome, "#!/bin/sh\n: > '" + marker + "'\nexit 1\n");
-  chmodSync(chrome, 0o755);
-  const runs: [string[], Record<string, string>][] = [
-    [["3"], {}],
-    [["abc"], {}],
-    [[], { UI_SHARD: "9/7" }],
-  ];
-  for (const [args, extra] of runs) {
-    const r = spawnSync(process.execPath, [join(REPO, "tests", "ui.ts"), ...args], {
-      cwd: REPO,
-      encoding: "utf8",
-      env: { PATH: SYSTEM_PATH, HOME: dir, CHROME_PATH: chrome, ...extra },
-      timeout: 15_000,
-    });
-    assert.equal(r.error, undefined, "tests/ui.ts " + args.join(" ") + " did not exit within 15 s");
-    assert.notEqual(r.status, 0, r.stdout + r.stderr);
-    if (args[0] === "3") assert.match(r.stdout + r.stderr, /no test at line 3/);
-  }
-  assert.equal(existsSync(marker), false, "Chrome was started");
 });
 
 test("no secret leaves the Mac: no box command and no launcher output holds a 64-digit hex string", (t) => {

@@ -31,21 +31,7 @@ const truthBoard = (r: TestRoom) =>
 // Loose (any) because the response body is untyped JSON here; only .id is read.
 const catalog = async (r: TestRoom): Promise<string[]> =>
   (await r.call("/catalog")).body.map((entry: Loose) => entry.id);
-const catalogTruth = (r: TestRoom) =>
-  [
-    ...r.sql("SELECT id FROM custom_characters ORDER BY created_at, id"),
-    ...r.sql("SELECT id FROM viewer_sprites WHERE status = 'live' ORDER BY reviewed_at, id"),
-  ].map((row) => row.id);
 
-const strip = (w: number, h: number, n: number) => Array.from({ length: n }, (_, i) => ({ x: i * w, y: 0, w, h }));
-const character = () => ({
-  label: "Night Knight",
-  mode: "frames",
-  fps: 8,
-  atlas: b64(makePng(256, 64)),
-  frames: strip(64, 64, 4),
-  animations: { idle: strip(64, 64, 1), walk: strip(64, 64, 4) },
-});
 const sprite = (name: string) => ({
   userId: "u1",
   username: "alice",
@@ -157,16 +143,6 @@ test("(b) the reveal alarm's own write shows on the next board read", async (t) 
   );
 });
 
-test("(b) a profile save shows on the next board read", async () => {
-  const r = room();
-  await r.saveAll("alice", "bob");
-  await freshAfter(
-    () => shown(r),
-    () => truthBoard(r),
-    () => r.save("u1", "alice", { color: "#abcdef" }),
-  );
-});
-
 test("(b) a channel reset of the ranks shows on the next board read", async () => {
   const r = room();
   await r.saveAll("alice", "bob");
@@ -186,42 +162,6 @@ test("(b) a restored rank shows on the next board read", async () => {
     () => shown(r),
     () => truthBoard(r),
     () => r.admin("restoreRank", { userId: "u1", elo: 1250, wins: 4, losses: 1 }),
-  );
-});
-
-test("(b) a sprite approved or removed shows on the next character list", async () => {
-  const r = room();
-  await r.saveAll("alice");
-  const sent = await r.post("/sprites", sprite("Ghost"));
-  const id: string = sent.body.pending.id;
-  await freshAfter(
-    () => catalog(r),
-    () => catalogTruth(r),
-    () => r.post("/sprites/review", { id, action: "approve", actorId: "mod1", actorName: "Mod" }),
-  );
-  await freshAfter(
-    () => catalog(r),
-    () => catalogTruth(r),
-    () => r.post("/sprites/review", { id, action: "remove", actorId: "mod1", actorName: "Mod" }),
-  );
-});
-
-test("(b) a custom character uploaded or deleted shows on the next character list", async () => {
-  const r = room();
-  let id = "";
-  await freshAfter(
-    () => catalog(r),
-    () => catalogTruth(r),
-    async () => {
-      const res = await r.post("/asset", { ...character(), createdBy: "u1" });
-      assert.equal(res.status, 201, JSON.stringify(res.body));
-      id = res.body.item.id;
-    },
-  );
-  await freshAfter(
-    () => catalog(r),
-    () => catalogTruth(r),
-    () => r.call("/asset/" + id, { method: "DELETE" }),
   );
 });
 

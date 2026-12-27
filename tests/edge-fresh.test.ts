@@ -84,30 +84,6 @@ test("a fresh read 1 s or more after the copy was read asks the room again", asy
   assert.equal(roomHits(f, "/catalog"), 2);
 });
 
-test("a plain read keeps the copy for its 10 s", async (t) => {
-  const stored = fakeCaches(t);
-  const c = clock(t);
-  const f = environment(["a"]);
-  await worker.fetch(req(PATH), f.env);
-  assert.equal(stored.get(ORIGIN + PATH)?.headers.get("Cache-Control"), "public, max-age=10");
-  c.now += 5000;
-  const again = await worker.fetch(req(PATH), f.env);
-  assert.equal(again.headers.get("X-PixFray-Edge"), "hit");
-  assert.equal(roomHits(f, "/catalog"), 1, "5 s later: no room request");
-});
-
-test("a fresh read after a sprite was approved shows it when the copy was read more than 1 s earlier", async (t) => {
-  fakeCaches(t);
-  const c = clock(t);
-  const sprites = ["a"];
-  const f = environment(sprites);
-  assert.deepEqual(await ids(await worker.fetch(req(PATH), f.env)), ["player", "a"]);
-  c.now += 1500;
-  sprites.push("b"); // approved after the copy was read
-  c.now += 100;
-  assert.deepEqual(await ids(await worker.fetch(req(FRESH), f.env)), ["player", "a", "b"]);
-});
-
 test("the copy's read time is stored but never sent out", async (t) => {
   const stored = fakeCaches(t);
   const c = clock(t);

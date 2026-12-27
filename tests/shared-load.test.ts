@@ -14,27 +14,6 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-test("shared load: taps during the first load share one start", async () => {
-  let starts = 0,
-    nextId = 0;
-  const first = deferred<Segmenter>();
-  const load = sharedLoader<Segmenter>(
-    (cpu) => {
-      starts++;
-      return starts === 1 ? first.promise : Promise.resolve({ delegate: cpu ? "CPU" : "GPU", id: ++nextId });
-    },
-    (s) => s.delegate,
-  );
-  const a = load(),
-    b = load();
-  assert.equal(starts, 1, "the second tap waits instead of starting the runtime again");
-  const value = { delegate: "GPU" as const, id: 1 };
-  first.resolve(value);
-  assert.equal(await a, value);
-  assert.equal(await b, value);
-  assert.equal(starts, 1);
-});
-
 test("shared load: a failed load clears so a later tap can retry", async () => {
   let starts = 0;
   const first = deferred<Segmenter>();

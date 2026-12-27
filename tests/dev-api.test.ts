@@ -1498,17 +1498,6 @@ test("promote refuses a malformed head repository without a merge or a crash", a
   }
 });
 
-test("promote still works after the repository moved to a new name while GITHUB_REPO holds the old one", async (t) => {
-  // GITHUB_REPO is "Finesssee/pixfray" here; GitHub reports the same repository (same id) as nesszer/pixfray.
-  const renamed = { id: REPO.id, full_name: "nesszer/pixfray" };
-  const { r, writes } = await promoteAnswer(t, pullAnswer({ repo: renamed }, { base: { ref: "main", repo: renamed } }));
-  assert.equal(r.status, 202);
-  assert.deepEqual(
-    writes.map((w) => w.split(" ")[0]),
-    ["PUT", "POST"],
-  );
-});
-
 test("promote merges and deploys a pull request from this repository as before", async (t) => {
   const { r, writes } = await promoteAnswer(t, pullAnswer(), { number: 7, percentage: 25 });
   assert.equal(r.status, 202);

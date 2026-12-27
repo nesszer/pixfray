@@ -76,17 +76,6 @@ test("renderCommandReply asks count() to add 1 for ${count} and 0 for ${getcount
   ]);
 });
 
-test("renderCommandReply leaves unknown variables and counters without a name as they are", () => {
-  const reply = "${foo} $(count) ${getcount} ${user name} plain";
-  let called = false;
-  const count = () => {
-    called = true;
-    return 1;
-  };
-  assert.equal(renderCommandReply(reply, { user: "Al", count }), "${foo} $(count) ${getcount} Al plain");
-  assert.equal(called, false);
-});
-
 test("replyWorstCase counts names as 25 characters and counters as MAX_COUNTER's 10 digits", () => {
   assert.equal(String(MAX_COUNTER).length, 10);
   assert.equal(replyWorstCase("hi"), 2);

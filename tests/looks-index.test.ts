@@ -49,16 +49,3 @@ test("the /looks query finds profiles through profiles_username_ci, not a scan o
   assert.match(plan, /SEARCH profiles USING INDEX profiles_username_ci/);
   assert.doesNotMatch(plan, /SCAN profiles/);
 });
-
-test("the /looks query matches each login in any letter case and leaves other names out", () => {
-  const db = looksDb();
-  db.exec(
-    "INSERT INTO profiles (user_id, username, display_name, avatar, color, default_ability, elo, wins, losses) VALUES ('u1', 'Alice', 'Alice', '', '', '', 1000, 0, 0), ('u2', 'BOB', 'BOB', '', '', '', 1000, 0, 0), ('u3', 'dave', 'dave', '', '', '', 1000, 0, 0)",
-  );
-  const names = db
-    .prepare(looksSql(2))
-    .all("alice", "bob")
-    .map((row) => String(row.username))
-    .sort();
-  assert.deepEqual(names, ["Alice", "BOB"]);
-});

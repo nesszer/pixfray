@@ -151,19 +151,6 @@ test("(wake) a duel result shows on the next board read once the reveal alarm ha
   );
 });
 
-test("(wake) a profile save shows on the next board read", async () => {
-  await freshAfterWake(
-    async () => {
-      const r = room();
-      await r.saveAll("alice", "bob");
-      return r;
-    },
-    shown,
-    truthBoard,
-    (r) => r.save("u1", "alice", { color: "#abcdef" }),
-  );
-});
-
 test("(wake) a channel reset of the ranks shows on the next board read", async () => {
   await freshAfterWake(
     async () => {

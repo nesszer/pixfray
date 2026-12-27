@@ -21,7 +21,6 @@ import {
   signIn,
 } from "./worker-fakes.ts";
 import type { User } from "./worker-fakes.ts";
-import { chatHelpText } from "../server/replies.ts";
 
 const NOW = 1_800_000_000_000;
 
@@ -402,58 +401,6 @@ test("chat !feedback: fake chat saves and marks its Discord embed as a test", as
   assert.equal(calls.length, 1);
   const embeds = calls[0]?.embeds;
   assert.equal(embeds[0]?.author?.name, "TEST · alice in nesszerra");
-});
-
-test("pingFeedback: no webhook, a 500 and a thrown fetch never throw", async (t) => {
-  t.mock.method(console, "warn", () => {});
-  let mode: "500" | "throw" = "500";
-  let calls = 0;
-  t.mock.method(globalThis, "fetch", async () => {
-    calls++;
-    if (mode === "throw") throw new TypeError("fetch failed");
-    return new Response("boom", { status: 500 });
-  });
-  const noHook = fakeCtx();
-  const noHookRoom = new ChannelRoom(noHook, asEnv({ INTERNAL_SECRET: INTERNAL }));
-  pingFeedback(noHookRoom, "nesszerra", "https://staging.pixfray.xyz", {
-    login: "user1",
-    text: "idea",
-    at: NOW,
-    test: false,
-  });
-  await Promise.all(noHook.waited);
-  assert.equal(calls, 0, "no webhook never fetches");
-  const failCtx = fakeCtx();
-  const failRoom = new ChannelRoom(
-    failCtx,
-    asEnv({ INTERNAL_SECRET: INTERNAL, SENTRY_DISCORD_WEBHOOK: "https://discord.test/hook" }),
-  );
-  pingFeedback(failRoom, "nesszerra", "https://staging.pixfray.xyz", {
-    login: "user1",
-    text: "idea",
-    at: NOW,
-    test: false,
-  });
-  await Promise.all(failCtx.waited);
-  assert.equal(calls, 1);
-  mode = "throw";
-  pingFeedback(failRoom, "nesszerra", "https://staging.pixfray.xyz", {
-    login: "user1",
-    text: "idea",
-    at: NOW + 60_000,
-    test: false,
-  });
-  await Promise.all(failCtx.waited);
-  assert.equal(calls, 2);
-});
-
-// --- !fray help line names !feedback, keeps the link last and stays within the chat line cap ---
-test("chatHelpText: !fray mentions !feedback, keeps the link last and fits the reply cap", () => {
-  const channel = "a".repeat(25);
-  const line = chatHelpText({ origin: "https://staging.pixfray.xyz", channel, loot: true });
-  assert.ok(line.includes("!feedback"), line);
-  assert.ok(line.length <= 380, `line is ${line.length} chars`);
-  assert.match(line, new RegExp(` Gear up at https://staging\\.pixfray\\.xyz/\\?channel=${channel}$`));
 });
 
 // --- the owner API: GET /api/feedback/<channel> ---

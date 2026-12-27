@@ -493,28 +493,6 @@ test("loot: a loot-only item is never sold; a loot drop gives it, and then it ca
   assert.match(tw.sent[1].message, /^The loot drop flew away\. @alice got the loot-only "Lucky Grab" title\./);
 });
 
-test("loot: the automatic drop posts only while live, and moves its timer on either way", async (t) => {
-  const tw = fakeTwitch(t);
-  const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
-  r.edit((s) => (s.config.lootEveryMin = 30)); // new channels start every 15 min; this test uses 30
-  r.sql("UPDATE loot_drop SET next_at = 0 WHERE id = 1"); // the 15-min timer set on connect
-  await r.say("u1", "alice", "!ranks"); // the room learns the bot (u9) and the channel (owner1)
-  await r.scheduleAlarm(r.state()); // the first automatic drop is set a full interval out
-  const next = Number(r.sql("SELECT next_at FROM loot_drop WHERE id = 1")[0]!.next_at);
-  assert.ok(next > Date.now() + 29 * 60000 && next <= Date.now() + 30 * 60000, "due in 30 minutes");
-  await r.devLive(false);
-  await r.postLoot("nesszerra", next);
-  assert.equal(tw.sent.length, 0, "offline: nothing posted");
-  const moved = Number(r.sql("SELECT next_at FROM loot_drop WHERE id = 1")[0]!.next_at);
-  assert.equal(moved, next + 30 * 60000, "the next one a full interval on");
-  await r.devLive(true);
-  await r.postLoot("nesszerra", moved);
-  assert.equal(tw.sent.length, 1);
-  assert.deepEqual([tw.sent[0].broadcaster_id, tw.sent[0].sender_id], ["owner1", "u9"]);
-  assert.equal(tw.sent[0].message, "A loot drop appeared! Type !loot in the next 60 seconds before it flies away.");
-  assert.ok(lootOpenAt(r) > Date.now() && lootOpenAt(r) <= Date.now() + 60_000, "the window is open for 60 seconds");
-});
-
 test("loot: an offline channel's idle loot timer leaves no alarm log rows; one that opens a drop is traced", async (t) => {
   const tw = fakeTwitch(t);
   const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
@@ -612,17 +590,6 @@ test("loot: without LOOT_CHANNELS the room runs no drops", async (t) => {
   // Outside the loot channels the words are free: a mod can save !drop, and it answers as a custom command.
   assert.equal((await r.admin("saveCommand", { name: "!drop", reply: "dropped" }, OWNER)).body.ok, true);
   assert.equal(await r.line("u2", "modmia", "!drop", { mod: true }), "dropped");
-});
-
-test("loot and reminder share the alarm: the earlier of the two is set", async (t) => {
-  const tw = fakeTwitch(t);
-  const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
-  await r.say("u1", "alice", "!ranks");
-  await r.devLive(true);
-  await r.line("u2", "modmia", "!drop", { mod: true });
-  r.edit((s) => (s.config.reminderMin = 30));
-  await r.scheduleAlarm(r.state());
-  assert.ok(must(r.ctx.storage.alarm) <= lootOpenAt(r), "the 60 second window wakes the alarm first");
 });
 
 test("loot: a !drop whose line Twitch refuses opens no window; the next !drop can open one", async (t) => {

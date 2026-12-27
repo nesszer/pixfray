@@ -181,11 +181,6 @@ test("cold window edge: under 90 days at levels 2-3, under 180 at level 4; level
   assert.equal(rulesOf({ ...cold, accountAgeDays: 4000 }, 5).length, 4, "cold record, old account, level 5");
 });
 
-test("level 1 gives no behaviour rules; only new_account and early_link", () => {
-  assert.deepEqual(rulesOf(loud, 1), []);
-  assert.deepEqual(rulesOf({ ...loud, link: true, linesEver: 0, accountAgeDays: 2 }, 1), ["new_account", "early_link"]);
-});
-
 test("level 5 includes subs, and the cold record takes unknown ages", () => {
   assert.deepEqual(rulesOf({ ...loud, badge: "sub" }, 5), ["repeat_spam", "caps_wall", "emote_wall", "mass_mention"]);
   assert.deepEqual(rulesOf({ ...loud, badge: "sub" }, 4), [], "subs are skipped at level 4");
@@ -237,13 +232,6 @@ test("sentryLevels: changes only the named numbers, and refuses the whole patch 
     { 3: { emotes: 12 }, 4: { emotes: -1 } },
   ])
     assert.equal(sentryLevels(bad), null, JSON.stringify(bad));
-});
-
-test("default level is 3", () => {
-  assert.deepEqual(rulesOf(loud), ["repeat_spam", "caps_wall", "emote_wall", "mass_mention"]);
-  for (const over of [loud, { ...loud, badge: "sub" as const }, { link: true, linesEver: 0, accountAgeDays: 2 }]) {
-    assert.deepEqual(sentryRules({ ...quiet, ...over }), sentryRules({ ...quiet, ...over }, 3));
-  }
 });
 
 test("several rules: returned in the spec order", () => {

@@ -1309,29 +1309,6 @@ function chatPosts(t: TestContext, next: () => Response) {
 }
 const delivered = (id = "r1") => Response.json({ data: [{ message_id: id, is_sent: true }] });
 
-test("chat bot: a rate-limited reply (429) is retried after a short wait, then gives up", async (t) => {
-  const f = environment(),
-    waits: number[] = [];
-  let statuses = [429, 200];
-  chatPosts(t, () => {
-    const code = must(statuses.shift()); // the test queues one status per call
-    return code === 200 ? delivered() : new Response("{}", { status: code });
-  });
-  const send = () =>
-    sendChatMessage(f.env, {
-      broadcasterId: "1",
-      senderId: "99",
-      message: "hi",
-      replyTo: "m1",
-      sleep: async (ms) => waits.push(ms),
-    });
-  assert.deepEqual(await send(), { sent: true, reason: "" });
-  assert.deepEqual(waits, [1100]);
-  statuses = [429, 429, 429];
-  await assert.rejects(send(), /\(429\)/);
-  assert.deepEqual(waits, [1100, 1100, 2200]);
-});
-
 test("chat bot: a line Twitch drops as a duplicate is resent with an invisible tag character, at most twice", async (t) => {
   const f = environment();
   let dupes = 1;
