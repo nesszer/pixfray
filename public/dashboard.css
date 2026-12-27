@@ -2049,7 +2049,7 @@ body.is-lost::before {
   margin-top: var(--space-5);
 }
 
-/* /start: the overlay demo plays over a still of the arena, like a stream behind the transparent overlay */
+/* Stream setup's preview: the overlay demo plays over a still of the arena, like a stream behind the transparent overlay */
 .stage {
   position: relative;
   background: var(--bg) url("/assets/scene/island.webp") center / cover no-repeat;

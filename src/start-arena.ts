@@ -127,7 +127,8 @@ function measure(entry: Entry, image: HTMLImageElement): Art | null {
   };
 }
 
-export type Arena = { start: (channel: string) => void };
+/** asked: false only shows the channel's fighter with reduced motion, and waits for the Duel button. */
+export type Arena = { start: (channel: string, asked?: boolean) => void };
 
 /** Sets the scene up in #try and plays it. calm (reduced motion) fights only when asked, with no zoom, shake or flash. */
 export function startArena(calm: boolean, bot: string): Arena {
@@ -152,7 +153,8 @@ export function startArena(calm: boolean, bot: string): Arena {
     titleAt = 0,
     last = 0,
     raf = 0,
-    ready = false,
+    ready = false, // the two duelists have their pictures
+    begin = () => {}, // the fight to show once ready
     paused = false,
     onScreen = true,
     unit = 1,
@@ -245,6 +247,7 @@ export function startArena(calm: boolean, bot: string): Arena {
     channel = name;
     titleAt = now;
     log.replaceChildren();
+    fightButton.disabled = true;
     lootButton.disabled = raidButton.disabled = false;
     fighters = [];
     SPOTS.forEach((x, i) =>
@@ -254,7 +257,6 @@ export function startArena(calm: boolean, bot: string): Arena {
     return add(name, STREAMER, -110, 0.85, { star: true, face: 1 });
   }
   async function story(star: Fighter) {
-    fightButton.disabled = true;
     if (!calm) {
       star.y = -520;
       star.fall = 300;
@@ -277,11 +279,6 @@ export function startArena(calm: boolean, bot: string): Arena {
   // After the first duel: another one by itself every few seconds, or at once on the Duel button.
   async function rounds() {
     for (;;) {
-      const near = fighters.filter((f) => art.has(f.id) && Math.abs(f.x) < 340);
-      if (new Set(near.map((f) => f.id)).size < 2) {
-        await wait(200); // the crowd's pictures are still loading
-        continue;
-      }
       fightButton.disabled = false;
       await new Promise<void>((go) => {
         nextFight = go;
@@ -289,9 +286,12 @@ export function startArena(calm: boolean, bot: string): Arena {
       });
       nextFight = null;
       fightButton.disabled = true;
-      const a = pick(near),
+      // picked after the wait, since a raid replaces the last one's fighters; the streamer and kai are always here
+      const near = fighters.filter((f) => art.has(f.id) && Math.abs(f.x) < 340),
+        a = pick(near),
         b = pick(near.filter((f) => f.id !== a.id)),
         home = [a, b].map((f) => ({ f, x: f.x, depth: f.depth }));
+      a.duel = b.duel = true; // a raid leaves them in from here
       say(a.name, "!fight @" + b.name);
       await wait(600);
       say(b.name, "!accept");
@@ -382,7 +382,7 @@ export function startArena(calm: boolean, bot: string): Arena {
       });
     for (const dollars of [4, 7, 12]) {
       await wait(600);
-      const f = pick(fighters);
+      const f = pick(fighters.filter((one) => art.has(one.id)));
       say(f.name, "!loot");
       if (!calm) hop(f, 260);
       word(f, "+$" + dollars, GOLD, 28);
@@ -392,10 +392,12 @@ export function startArena(calm: boolean, bot: string): Arena {
   async function raid() {
     raidButton.disabled = true;
     fighters = fighters.filter((f) => !f.raider || f.duel);
-    const half = Math.min(430, canvas.clientWidth / unit / 2 - 30);
+    const loaded = CROWD.filter((id) => art.has(id)),
+      cast = loaded.length ? loaded : [RIVAL],
+      half = Math.min(430, canvas.clientWidth / unit / 2 - 30);
     for (let i = 0; i < 40; i++) {
       const name = NAMES[i % NAMES.length]! + (i + 7); // in range: a remainder
-      add(name, pick(CROWD), between(-half, half), between(0, 0.7), {
+      add(name, pick(cast), between(-half, half), between(0, 0.7), {
         raider: true,
         ...(calm ? {} : { y: -between(420, 640), fall: between(0, 200) }),
       });
@@ -438,11 +440,13 @@ export function startArena(calm: boolean, bot: string): Arena {
           ? Math.min(cells.length - 1, Math.floor((age / 0.42) * cells.length * speed))
           : f.pose === "ko"
             ? Math.min(cells.length - 1, Math.floor(age * 7))
-            : Math.floor(Math.max(0, age) * (walking ? 9 : 7)) % cells.length,
+            : calm && !walking
+              ? 0 // reduced motion: no idle breathing
+              : Math.floor(Math.max(0, age) * (walking ? 9 : 7)) % cells.length,
       cell = cells[Math.max(0, step)];
     if (!cell) return;
     g.globalAlpha = 0.42 * Math.max(0.2, 1 + f.y / 500);
-    g.fillStyle = "#000";
+    g.fillStyle = BG;
     g.beginPath();
     g.ellipse(f.x, floor, tall * 0.36, tall * 0.075, 0, 0, Math.PI * 2);
     g.fill();
@@ -452,7 +456,7 @@ export function startArena(calm: boolean, bot: string): Arena {
     g.scale(f.face * scale, scale);
     const draw = () => g.drawImage(a.image, cell.x, cell.y, cell.w, cell.h, -a.middle, -a.feet, cell.w, cell.h);
     draw();
-    if (now - f.hitAt < 110) {
+    if (!calm && now - f.hitAt < 110) {
       g.globalCompositeOperation = "lighter"; // a hit lights the fighter up
       draw();
       draw();
@@ -460,23 +464,25 @@ export function startArena(calm: boolean, bot: string): Arena {
     g.restore();
     g.globalAlpha = 1;
     if (!f.duel && ((crowded && f.raider) || (dueling && Math.abs(f.x) < 215))) return; // no room for the name
-    const top = floor + f.y - tall - 8,
+    // the scene shrinks on phones; names keep the page's smallest sizes
+    const size = f.duel || f.star ? Math.max(15, 14 / unit) : Math.max(12, 12 / unit),
+      top = floor + f.y - tall - 8,
       name = f.name.length > 16 ? f.name.slice(0, 15) + "…" : f.name;
-    g.font = `650 ${f.duel || f.star ? 15 : 12}px ${token("--font-sans")}`;
+    g.font = `650 ${size}px ${token("--font-sans")}`;
     g.textAlign = "center";
     const width = g.measureText(name).width;
     g.fillStyle = token("--panel");
-    g.fillRect(f.x - width / 2 - 6, top - 17, width + 12, 19);
+    g.fillRect(f.x - width / 2 - 6, top - size - 2, width + 12, size + 4);
     g.fillStyle = f.star ? GOLD : colorOf(f.name);
     g.fillText(name, f.x, top - 3);
     if (!f.duel) return;
     f.shownHp += (f.hp - f.shownHp) * 0.12;
     g.fillStyle = BG;
-    g.fillRect(f.x - 42, top - 30, 84, 10);
+    g.fillRect(f.x - 42, top - size - 15, 84, 10);
     g.fillStyle = TEXT;
-    g.fillRect(f.x - 40, top - 28, 0.8 * f.shownHp, 6);
+    g.fillRect(f.x - 40, top - size - 13, 0.8 * f.shownHp, 6);
     g.fillStyle = f.hp > 35 ? WIN : LOSS;
-    g.fillRect(f.x - 40, top - 28, 0.8 * f.hp, 6);
+    g.fillRect(f.x - 40, top - size - 13, 0.8 * f.hp, 6);
   }
   function drawFloor() {
     const wood = g.createLinearGradient(0, FLOOR - 22, 0, VIEW + 20);
@@ -487,21 +493,24 @@ export function startArena(calm: boolean, bot: string): Arena {
     g.fillRect(-2000, FLOOR - 22, 4000, 190);
     g.fillStyle = token("--border-strong");
     g.fillRect(-2000, FLOOR - 24, 4000, 3);
-    g.fillStyle = "rgb(0 0 0 / 0.28)";
+    g.fillStyle = BG;
+    g.globalAlpha = 0.4;
     for (let r = 0; r < 5; r++) {
       g.fillRect(-2000, FLOOR - 2 + r * r * 7 + r * 12, 4000, 2);
       for (let i = -26; i < 26; i++) g.fillRect(i * 76 + (r % 2) * 38, FLOOR - 22 + r * r * 5 + r * 10, 2, 24 + r * 8);
     }
+    g.globalAlpha = 0.5;
     g.globalCompositeOperation = "lighter";
     for (const x of LAMPS) {
       const reach = 150 * (calm ? 1 : 1 + Math.sin(now / 90 + x) * 0.05 + Math.sin(now / 37 + x) * 0.04),
         glow = g.createRadialGradient(x, FLOOR - 86, 2, x, FLOOR - 86, reach);
-      glow.addColorStop(0, "rgb(255 170 70 / 0.5)");
-      glow.addColorStop(1, "rgb(255 120 30 / 0)");
+      glow.addColorStop(0, token("--warning"));
+      glow.addColorStop(1, "transparent");
       g.fillStyle = glow;
       g.fillRect(x - 165, FLOOR - 250, 330, 330);
     }
     g.globalCompositeOperation = "source-over";
+    g.globalAlpha = 1;
     for (const x of LAMPS) {
       g.fillStyle = token("--raised");
       g.fillRect(x - 4, FLOOR - 76, 8, 62);
@@ -669,26 +678,38 @@ export function startArena(calm: boolean, bot: string): Arena {
         const found = measure(entry, await load(entry.url));
         if (found) art.set(id, found);
       };
+    const slow = setTimeout(() => log.replaceChildren(h("p", {}, "Still loading the example fight…")), 6000),
+      extras = [
+        load("/assets/scene/island.webp").then((image) => (background = image)),
+        document.fonts.load("650 80px Fraunces"),
+      ];
     await Promise.allSettled([
       bring(STREAMER),
       bring(RIVAL),
-      load("/assets/scene/island.webp").then((image) => (background = image)),
-      document.fonts.load("650 80px Fraunces"),
+      Promise.race([Promise.allSettled(extras), new Promise((go) => setTimeout(go, 4000))]), // the fight can start without them
     ]);
+    clearTimeout(slow);
+    if (!art.has(STREAMER) || !art.has(RIVAL)) {
+      pauseButton.hidden = true;
+      const sorry = "The example fight couldn't load. Reload the page to try again. Signing in works without it.";
+      return log.replaceChildren(h("p", {}, sorry));
+    }
     ready = true;
+    begin();
     run();
     for (const id of CROWD) bring(id).catch(() => {}); // a fighter whose picture fails is left out
   })();
 
-  const start = (name: string) => {
-    const star = gather(name);
+  const start = (name: string, asked = true) => {
+    begin = () => {
+      const star = gather(name);
+      if (asked || !calm) return void story(star);
+      add("kai", RIVAL, 130, 0.85, { face: -1 });
+      void rounds();
+    };
     setPaused(false);
-    void story(star);
+    if (ready) begin();
   };
-  // reduced motion: the fighters stand still until someone asks for a duel
-  if (calm) {
-    gather(channel);
-    void rounds();
-  } else start(channel);
+  start(channel, false);
   return { start };
 }

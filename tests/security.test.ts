@@ -82,7 +82,7 @@ test("script policy: scripts load from this origin only, with no hashes, inline 
   assert.doesNotMatch(
     OVERLAY_CSP,
     /frame-ancestors/,
-    "the overlay stays frameable (the /start demo embeds it, OBS loads it directly)",
+    "the overlay stays frameable (the mod page's preview embeds it, OBS loads it directly)",
   );
   assert.match(OVERLAY_CSP, /connect-src 'self' wss:\/\/irc-ws\.chat\.twitch\.tv/);
   assert.match(API_CSP, /default-src 'none'/);

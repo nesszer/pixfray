@@ -36,8 +36,10 @@ function ask(asking: boolean) {
   plain = !asking;
   section.classList.toggle("is-asking", asking);
   const card = $<HTMLElement>("#signup");
-  if (asking) $(".try-head").after(card);
-  else section.append(card);
+  // only when it isn't there yet: moving the card would reload the Turnstile check inside it
+  if (!asking) {
+    if (section.lastElementChild !== card) section.append(card);
+  } else if ($(".try-head").nextElementSibling !== card) $(".try-head").after(card);
 }
 
 const PROBLEMS: Record<string, string | undefined> = {
@@ -117,7 +119,7 @@ async function askChannel(problem = "") {
   const { id, displayName } = r.data.user,
     known = Boolean(r.data.known),
     waiting = Boolean(r.data.waiting);
-  arena.start(displayName); // the scene under the question shows the channel it asks about
+  arena.start(displayName, false); // the scene under the question shows the channel it asks about
   let tried = false; // a yes that failed may have turned the channel on first, so the page can't say nothing was set up
   // One answer at a time: both buttons wait while either is sent.
   const send = (params: Record<string, string>) =>

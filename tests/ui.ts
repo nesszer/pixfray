@@ -3103,6 +3103,24 @@ try {
     await textIs(page, "#try-log", "");
     await page.click("#try-fight");
     await waitText(page, "#try-log", /!accept/);
+    // the channel question shows that channel's fighter, also without a fight
+    await page.route("**/auth/confirm*", (r) =>
+      json(r, { user: { id: "55", login: "nightowl", displayName: "NightOwl" }, known: false }),
+    );
+    await visit(page, "/start/?confirm=1", "#signup-actions button");
+    await page.waitForSelector("#try-fight:enabled");
+    await page.waitForTimeout(1500);
+    await textIs(page, "#try-log", "");
+  });
+
+  // 8a2. /start when the fighters can't load: the page says so, offers no dead buttons, and sign-in still works.
+  await withPage(sizes[0], async (page) => {
+    await page.route("**/assets/characters.json", (r) => json(r, []));
+    await page.goto(base + "/start/");
+    await waitText(page, "#try-log", /couldn't load/);
+    for (const id of ["#try-fight", "#try-loot", "#try-raid"]) assert.ok(await page.locator(id).isDisabled(), id);
+    await hidden(page, "#try-pause", "nothing to pause");
+    await page.waitForSelector("#signup-actions .btn-primary");
   });
 
   // 8b. /start after Twitch: the channel question. Yes finishes and opens setup, Use another account forgets it first,

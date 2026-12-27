@@ -72,7 +72,8 @@ Write one line for yourself before laying anything out: who opens this page and 
 - The arena moves only as **baked stills scrubbed by scroll** (`src/scrub.ts`, `public/assets/scene/seq/`). Only the
   home page (its duel picture) and the fighter stage run live WebGL.
 - `/start/` plays one 2D example fight (`src/start-arena.ts`): it stops off screen and on **Pause**, and with reduced
-  motion it stands still until a duel is asked for, with no zoom, shake or flash.
+  motion it stands still until someone asks for a fight, with no zoom, shake or flash. Its sprites scale with depth and
+  the camera, unsmoothed: the whole-pixel rule is for sprites on a page and the overlay.
 - Other motion is feedback for an interaction: hover lift, tab panel settling, the Save bar on Rules and the fighter page's phone chat stepping aside. No
   entrance or decorative scroll animations.
 - Everything respects `prefers-reduced-motion`: scrubs cut to whole steps, and the home page duel jumps to its result.
