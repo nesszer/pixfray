@@ -97,6 +97,9 @@ the character sprite sheets (`/assets/<name>.png`, one path segment, so never `/
 `/assets/characters.json` for 5 minutes plus a day stale (public/_headers; only one `Cache-Control` rule may match a
 path, tests/security.test.ts); everything else is revalidated. A changed file in the fonts, home or scene folders needs a
 new file name, because tests/cache-fixed-names.test.ts pins its content.
+The build sends the character sprite sheets as lossless WebP bytes under their .png names, with
+`Content-Type: image/webp` (scripts/lib/webp-sheets.ts): the same pixels in fewer bytes. The PNGs in public/assets stay
+the source, and the dev server sends those.
 
 Character tiles: a built-in character's tile shows its tile picture, a ready-made 3D render (`bun run build:thumbs`
 after a sheet or the 3D tile drawing in src/voxthumb.ts changes; tests/thumbs.test.ts fails on a missing picture or a changed idle frame, not on changed drawing code), and never requests its sheet, also without WebGL or with the browser's data saver on. An uploaded
