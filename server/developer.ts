@@ -136,6 +136,8 @@ const fail = (status: number, error: string, reason: string, extra: JsonObject =
   json({ error, reason, ...extra }, status);
 
 // ---------- Worker side ----------
+// Routes that read ?channel= themselves and answer for a channel that is not set up (a backup of it still downloads).
+const OWN_CHANNEL_OPS = ["backups", "export", "restore"];
 export async function handleDeveloper(request: Request, env: Env, c: DevContext): Promise<Response> {
   if (!c.user) return fail(401, "Sign in with Twitch", "sign_in_required");
   if (!c.owner) return fail(403, "Owner only", "owner_only");
@@ -172,9 +174,12 @@ export async function handleDeveloper(request: Request, env: Env, c: DevContext)
   }
   const detail = op === "rollback" ? body?.target : op === "restore" ? body?.channel : body?.action;
   if (c.dev && !devTokenAllowed(method, "dev/" + op, detail)) return devTokenRefused();
-  // ?channel= picks which channel's room to read (logs, diagnostics); Worker errors land in the default channel.
-  const asked = c.url.searchParams.get("channel") || "",
-    channel = asked && (await channelState(env, asked)) ? asked : site.defaultChannel;
+  // ?channel= picks the channel's room the handler reads (logs, diagnostics). A name that is not set up is refused
+  // here, before any handler runs, unless the route reads ?channel= itself (OWN_CHANNEL_OPS).
+  const asked = (c.url.searchParams.get("channel") || "").toLowerCase();
+  if (asked && !OWN_CHANNEL_OPS.includes(op) && !(await channelState(env, asked)))
+    return fail(404, `${asked} is not set up`, "unknown_channel");
+  const channel = asked || site.defaultChannel;
   try {
     return await handler({
       env,
@@ -731,8 +736,12 @@ async function promote({ g, gh, body }: GithubArgs): Promise<Response> {
       const error = "Only live-fix/* or hotfix/* pull requests into the base branch can be promoted";
       return fail(400, error, "invalid_pull_request");
     }
-    if (pr.data.merged) merged = { number: body.number, sha: pr.data.merge_commit_sha, alreadyMerged: true };
-    else {
+    if (pr.data.merged) {
+      // a merged pull request without its merge commit has no sha to deploy
+      if (!pr.data.merge_commit_sha)
+        return fail(409, "Pull request is merged, but GitHub gave no merge commit to deploy", "merge_commit_missing");
+      merged = { number: body.number, sha: pr.data.merge_commit_sha, alreadyMerged: true };
+    } else {
       if (pr.data.state !== "open") return fail(409, "Pull request is closed", "pull_request_closed");
       const m = await gh("/pulls/" + body.number + "/merge", parseGhMerge, {
         method: "PUT",
@@ -751,7 +760,11 @@ async function promote({ g, gh, body }: GithubArgs): Promise<Response> {
     percentage: String(percentage),
     reason: x.reason || (merged ? "promote #" + merged.number : "promote " + g.base),
   });
-  return d.ok ? json({ ok: true, merged, ...d.dispatched }, 202) : d.response;
+  if (d.ok) return json({ ok: true, merged, ...d.dispatched }, 202);
+  // the merge already happened, so the answer says so even though the deploy did not start
+  if (!merged) return d.response;
+  const failed = await d.response.json<JsonObject>(); // the body ghError made just above
+  return json({ ...failed, merged }, d.response.status);
 }
 
 // Hotfix: deploy a hotfix/* branch straight to production (unit tests still run), and open a PR so
