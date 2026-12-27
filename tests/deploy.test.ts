@@ -136,19 +136,37 @@ test("production deploys only commits on origin/main unless --force; staging tak
 // Before this, only `rollout start` refused pending fragments, so `bun run deploy:prod` from a main with merged PRs but
 // no release cut shipped an unbumped version (review 2026-12-18-224806, issue 1).
 test("the full deploy's local checks: a dirty tree, then pending fragments on production, neither forceable", () => {
-  assert.match(localRefusal("production", "", ["gradual-rollout.md"]), /changes\/ still has 1 fragment.*release:cut/);
-  assert.equal(localRefusal("test", "", ["gradual-rollout.md"]), "");
-  assert.equal(localRefusal("production", "", []), "");
   assert.match(
-    localRefusal("production", " M server/worker.ts\n", ["a.md"]),
+    localRefusal("production", "", () => ["gradual-rollout.md"]),
+    /changes\/ still has 1 fragment.*release:cut/,
+  );
+  assert.equal(
+    localRefusal("test", "", () => ["gradual-rollout.md"]),
+    "",
+  );
+  assert.equal(
+    localRefusal("production", "", () => []),
+    "",
+  );
+  assert.match(
+    localRefusal("production", " M server/worker.ts\n", () => ["a.md"]),
     /tree has changes[\s\S]*server\/worker\.ts/,
   );
   // the wrapper's guard (run by the full deploy and by rollout start) is where the check runs, before any network call
   const source = readFileSync("scripts/deploy.ts", "utf8");
   const guard = /async function guard\([\s\S]*?\n}\n/.exec(source)?.[0] || "";
-  assert.match(guard, /localRefusal\(\s*opts\.mode,[\s\S]*pendingFragments\(/);
+  assert.match(guard, /localRefusal\(\s*opts\.mode,[\s\S]*\(\) =>\s*pendingFragments\(/);
   assert.ok(guard.indexOf("localRefusal(") < guard.indexOf("fetchOrigin("), "local checks come before the fetch");
   assert.match(/async function fullDeploy\([\s\S]*?\n}\n/.exec(source)?.[0] || "", /await guard\(opts\)/);
+});
+
+// A folder or link named like a fragment makes pendingFragments throw. That stopped staging deploys too (review of #343).
+test("an odd entry in changes/ stops a production deploy, not a staging one", () => {
+  const odd = () => {
+    throw new Error("changes/notes.md: must be a regular file, not a link or folder");
+  };
+  assert.equal(localRefusal("test", "", odd), "");
+  assert.throws(() => localRefusal("production", "", odd), /must be a regular file/);
 });
 
 // Git asks for credentials on /dev/tty, not stdin, so the fetch must fail instead of waiting on a prompt (issue 5).
