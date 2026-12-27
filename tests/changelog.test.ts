@@ -10,7 +10,7 @@ import {
   changelogHeadings,
   consistencyProblems,
   cutRelease,
-  latestReleaseOf,
+  type LatestRelease,
   newerVersion,
   nextVersion,
   packageVersion,
@@ -19,6 +19,13 @@ import {
   parseFragment,
   pendingFragments,
 } from "../scripts/lib/changes.ts";
+
+/** server/release.ts's LATEST_RELEASE read from its text (the cut rewrites the file, so tests read the new text). */
+function latestReleaseOf(releaseTs: string): LatestRelease {
+  const m = /export const LATEST_RELEASE = \{ version: "([^"]*)", name: "([^"]*)" \};/.exec(releaseTs);
+  if (!m) throw new Error("cannot read LATEST_RELEASE from server/release.ts");
+  return { version: m[1] ?? "", name: m[2] ?? "" };
+}
 
 const read = (file: string) => readFileSync(new NodeURL("../" + file, import.meta.url), "utf8");
 const repo = {

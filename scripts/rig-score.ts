@@ -35,7 +35,6 @@ const argAfter = (flag: string) => {
 };
 const writePath = argAfter("--write") ?? SCORES_FILE;
 const sheetPath = argAfter("--sheet") ?? SHEET_FILE;
-const previewPath = PREVIEW_FILE;
 const wantJson = args.includes("--json");
 const wantCpu = args.includes("--cpu");
 const appCut = args.includes("--app-cut");
@@ -78,8 +77,7 @@ function serve(model: Buffer, tapModel: Buffer | null) {
     [/^\/pic\/([a-z0-9-]+)\.png$/, (m) => readFileSync(fixtureFile(m[1] ?? "", ".png"))],
     [/^\/mask\/([a-z0-9-]+)\.mask\.png$/, (m) => readFileSync(fixtureFile(m[1] ?? "", ".mask.png"))],
   ];
-  const tapFile = tapModel;
-  if (tapFile) routes.push([/^\/model\.tflite$/, () => tapFile]);
+  if (tapModel) routes.push([/^\/model\.tflite$/, () => tapModel]);
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://x").pathname;
     for (const [re, body] of routes) {
@@ -450,7 +448,7 @@ async function runModel() {
       `cut: ${r.cut.sheet ? "sheet" : esc(r.cut.reason ?? "-")} (${r.cut.pose_ms}+${r.cut.rig_ms} ms)`;
     blocks.push(previewBlock(r.name, meta, kept.get(r.name)));
   }
-  writePreview("Pose rig pilot — the 15 rig pictures (still, then walk loop)", blocks, previewPath);
+  writePreview("Pose rig pilot — the 15 rig pictures (still, then walk loop)", blocks, PREVIEW_FILE);
 }
 
 function paste(dst: Image, src: Image, dx: number, dy: number) {

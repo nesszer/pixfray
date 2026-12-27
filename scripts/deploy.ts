@@ -122,16 +122,6 @@ async function settle(origin: string, commit: string, headers: Record<string, st
   }
 }
 
-async function healthCommit(origin: string): Promise<string> {
-  try {
-    const r = await fetch(origin + "/api/health", { signal: AbortSignal.timeout(10_000) });
-    const body: unknown = await r.json();
-    return typeof body === "object" && body && "commit" in body && typeof body.commit === "string" ? body.commit : "";
-  } catch {
-    return "";
-  }
-}
-
 // Read /api/health until it reports `commit` `streak` times in a row (up to 60 s). A traffic change reaches every
 // Cloudflare location within seconds, not at once: on staging the first matching read after a promote was followed
 // by an old one, so the rollout steps ask for 10 in a row.
@@ -139,7 +129,7 @@ async function waitForHealth(origin: string, commit: string, version: string, st
   const until = Date.now() + 60_000;
   let run = 0;
   for (;;) {
-    const now = await healthCommit(origin);
+    const now = (await healthRead(origin)).commit;
     run = now === commit ? run + 1 : 0;
     if (run >= streak) {
       console.log(
@@ -188,7 +178,7 @@ async function guard(opts: DeployOpts) {
   const deployment = parseDeployments(
     cfJson([...profile, "workers", "deployments", "list", "--worker", worker, "--per-page", "1"]),
   );
-  const health = await healthCommit(origin);
+  const health = (await healthRead(origin)).commit;
   const live = (deployment?.versions || []).map((split) => {
     const info = parseVersion(
       cfJson([...profile, "workers", "versions", "get", split.versionId, "--worker-id", worker]),
@@ -388,7 +378,8 @@ async function rollout(r: RolloutOpts) {
     else if (isSplit(latest)) console.log("  a split this tool didn't plan (not two versions)");
     if (r.action === "status") {
       const state = roles ? "split" : "promoted";
-      for (const line of nextCommands(opts.mode, state, roles?.next || mainOf(latest), origin, list)) console.log(line);
+      for (const line of nextCommands(opts.mode, state, roles?.next || mainVersion(latest) || "", origin, list))
+        console.log(line);
       return;
     }
     // --soak: wait until the newest deployment has served that long, and until every live version with a commit
@@ -424,7 +415,7 @@ async function rollout(r: RolloutOpts) {
         : ["--no-expect"];
       return { id: info.id, args: ["tests/prod-check.ts", ...expect, "--version-id", info.id] };
     });
-    const watched = roles?.next || mainOf(latest);
+    const watched = roles?.next || mainVersion(latest) || "";
     const logArgs = [
       "scripts/logs.ts",
       ...(opts.mode === "test" ? ["--mode", "test"] : []),
@@ -515,8 +506,6 @@ async function rollout(r: RolloutOpts) {
   if (/^[0-9a-f]{40}$/.test(info.commit)) await waitForHealth(origin, info.commit, info.version, 10);
   for (const line of nextCommands(opts.mode, "rolled-back", plan.target, origin)) console.log(line);
 }
-
-const mainOf = (d: Deployment) => mainVersion(d) || "";
 
 try {
   const argv = process.argv.slice(2);
