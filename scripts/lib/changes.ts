@@ -286,10 +286,3 @@ export function cutRelease(input: ReleaseFiles & { fragments: { name: string; te
     files: { packageJson, changelogMd, changelogHtml, releaseTs },
   };
 }
-
-/** server/release.ts's LATEST_RELEASE read from its text (the cut rewrites the file, so tests read the new text). */
-export function latestReleaseOf(releaseTs: string): LatestRelease {
-  const m = /export const LATEST_RELEASE = \{ version: "([^"]*)", name: "([^"]*)" \};/.exec(releaseTs);
-  if (!m) throw new Error("cannot read LATEST_RELEASE from server/release.ts");
-  return { version: m[1] ?? "", name: m[2] ?? "" };
-}

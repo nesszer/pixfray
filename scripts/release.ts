@@ -16,15 +16,7 @@ import { findVersionByTag, missingSecrets, planDeploy, planRollback } from "./li
 import type { Deployment, Split, Version, VersionDetail } from "./lib/rollout.ts";
 
 // The planners live in scripts/lib/rollout.ts, shared with the local rollout (node scripts/deploy.ts rollout).
-export {
-  REQUIRED_SECRETS,
-  findVersionByTag,
-  mainVersion,
-  missingSecrets,
-  planDeploy,
-  planRollback,
-} from "./lib/rollout.ts";
-export type { Deployment, Split, Version, VersionDetail } from "./lib/rollout.ts";
+export { findVersionByTag, mainVersion, missingSecrets, planDeploy, planRollback } from "./lib/rollout.ts";
 
 /** Checked release options, as parseArgs returns them. */
 export type ReleaseOpts = {

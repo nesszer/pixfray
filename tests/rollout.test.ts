@@ -726,5 +726,8 @@ test("rollout status's undo line is a rollback that runs: bare in a rollout, --v
   }
   // status passes the deployments list it read
   const source = readFileSync("scripts/deploy.ts", "utf8");
-  assert.match(source, /nextCommands\(opts\.mode, state, roles\?\.next \|\| mainOf\(latest\), origin, list\)/);
+  assert.match(
+    source,
+    /nextCommands\(opts\.mode, state, roles\?\.next \|\| mainVersion\(latest\) \|\| "", origin, list\)/,
+  );
 });

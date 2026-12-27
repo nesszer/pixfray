@@ -335,7 +335,8 @@ async function rollout(r: RolloutOpts) {
     else if (isSplit(latest)) console.log("  a split this tool didn't plan (not two versions)");
     if (r.action === "status") {
       const state = roles ? "split" : "promoted";
-      for (const line of nextCommands(opts.mode, state, roles?.next || mainOf(latest), origin, list)) console.log(line);
+      for (const line of nextCommands(opts.mode, state, roles?.next || mainVersion(latest) || "", origin, list))
+        console.log(line);
       return;
     }
     // --soak: wait until the newest deployment has served that long, and until every live version with a commit
@@ -369,7 +370,7 @@ async function rollout(r: RolloutOpts) {
         : ["--no-expect"];
       return { id: info.id, args: ["tests/prod-check.ts", ...expect, "--version-id", info.id] };
     });
-    const watched = roles?.next || mainOf(latest);
+    const watched = roles?.next || mainVersion(latest) || "";
     const logArgs = [
       "scripts/logs.ts",
       ...(opts.mode === "test" ? ["--mode", "test"] : []),
@@ -460,8 +461,6 @@ async function rollout(r: RolloutOpts) {
   if (/^[0-9a-f]{40}$/.test(info.commit)) await waitForHealth(origin, info.commit, info.version, 10);
   for (const line of nextCommands(opts.mode, "rolled-back", plan.target, origin)) console.log(line);
 }
-
-const mainOf = (d: Deployment) => mainVersion(d) || "";
 
 try {
   const argv = process.argv.slice(2);
