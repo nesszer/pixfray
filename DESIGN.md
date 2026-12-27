@@ -71,9 +71,9 @@ Write one line for yourself before laying anything out: who opens this page and 
 
 - The arena moves only as **baked stills scrubbed by scroll** (`src/scrub.ts`, `public/assets/scene/seq/`). Only the
   home page (its duel picture), the fighter stage and the top of `/start/` run live WebGL.
-- `/start/` scrolls through five scenes of one 3D arena (`src/start-scene.ts`). It stops off screen, lowers its own
-  resolution on a slow machine, and with reduced motion each scene is one still that only a button changes. Without
-  WebGL, on a machine too slow for it or in a window too short for the copy, the same scenes are sections over
+- `/start/` scrolls through five scenes of one 3D arena (`src/start-scene.ts`). It stops off screen. On a slow
+  machine it drops smooth edges first, then resolution (`src/start-pace.ts`), and with reduced motion each scene is one still that only a button changes. Without
+  WebGL or a graphics card, on a machine too slow for it or in a window too short for the copy, the same scenes are sections over
   pictures (`public/assets/scene/start-*.webp`). No name is ever written across the scene: a typed one stands only on
   the small tag over the fighter.
 - Other motion is feedback for an interaction: hover lift, tab panel settling, the Save bar on Rules and the fighter page's phone chat stepping aside. No

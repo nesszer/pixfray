@@ -6,6 +6,7 @@
   "compilerOptions": { "lib": ["esnext"], "types": ["@cloudflare/workers-types", "node"] },
   "include": ["*.ts", "scripts/**/*.ts", "tests/**/*.ts", "types/lib-guards.ts", "types/site.ts", "site.config.js"],
   "exclude": [
+    "tests/voxels.test.ts",
     "tests/browser-parse.test.ts",
     "tests/overlay.test.ts",
     "tests/served.test.ts",

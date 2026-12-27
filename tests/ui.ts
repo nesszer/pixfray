@@ -479,13 +479,23 @@ type TestSize = Test["size"] & { seconds?: number };
 // Marks a test that takes 6 s or more on a cloud box in Blood Browser, with its seconds: they share the tests out over the
 // boxes evenly. bun run test:ui:box says when a number no longer fits.
 // /start: its arena turns itself into pictures on a machine too slow for it, as a box without a GPU is. Even frame times
-// keep it live, so a test asks for the pictures by name.
-const steadyFrames = (page: Page) =>
-  page.addInitScript(() => {
+// keep it live, and so does a graphics card's name in place of the software drawer's.
+const steadyFrames = async (page: Page) => {
+  await drawnBy(page, "Test Graphics Card");
+  await page.addInitScript(() => {
     const next = requestAnimationFrame.bind(window);
     let time = 0;
     window.requestAnimationFrame = (draw) => next(() => draw((time += 20)));
   });
+};
+/** From the next page load on, WebGL says this is what draws. The last call wins. */
+const drawnBy = (page: Page, card: string) =>
+  page.addInitScript((card) => {
+    const real = WebGL2RenderingContext.prototype.getParameter;
+    WebGL2RenderingContext.prototype.getParameter = function (name) {
+      return name === 0x9246 ? card : real.call(this, name); // UNMASKED_RENDERER_WEBGL
+    };
+  }, card);
 const sceneIs = (page: Page, state: "live" | "still") =>
   page.waitForSelector(`html[data-scene="${state}"]`, { timeout: 30_000 });
 const scrollToScene = (page: Page, scene: number) =>
@@ -3181,6 +3191,21 @@ try {
     );
     await visit(page, "/start/?confirm=1", "#signup-actions button");
     await waitText(page, "#ring-tags .tag.lead span", /^NightOwl$/);
+  });
+
+  // 8a1. /start in a browser without a graphics card: pictures at once, and nothing 3D is downloaded for them.
+  await withPage(slow(8, sizes[0]), async (page) => {
+    const asked: string[] = [];
+    page.on("request", (r) => /start-scene/.test(r.url()) && asked.push(r.url()));
+    await drawnBy(page, "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)");
+    await page.goto(base + "/start/");
+    await sceneIs(page, "still");
+    await page.waitForLoadState("load");
+    assert.deepEqual(asked, [], "no 3D download");
+    await steadyFrames(page);
+    await page.reload();
+    await sceneIs(page, "live");
+    assert.ok(asked.length, "with a card it is downloaded");
   });
 
   // 8a2. /start without the arena, at 1280/390: pictures behind the same copy, no buttons that do nothing, and sign-in
