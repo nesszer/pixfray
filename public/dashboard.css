@@ -2879,12 +2879,15 @@ body:has(#gate:not([hidden])) .gate {
 }
 /* Ranks: rank and name read left to right, the numbers line up under their headings, the table fills its column */
 #leaderboard th:first-child,
-#leaderboard td:first-child {
+#leaderboard td:first-child,
+#crown-table th:first-child,
+#crown-table tr:not(.empty) td.num:first-child {
   text-align: left;
   width: 4em;
 }
 /* the name keeps its color square on its line at 390 */
-#leaderboard td:nth-child(2) {
+#leaderboard td:nth-child(2),
+#crown-table td:nth-child(2) {
   overflow-wrap: anywhere;
 }
 #leaderboard .lb-char {

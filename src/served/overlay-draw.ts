@@ -9,7 +9,7 @@ import { drawPet } from "./pets.ts";
 import { dot } from "./pixels.ts";
 import { parseDemoMessage, warnOnce } from "./parse.ts";
 import { startBeanDuel } from "./overlay-demo.ts";
-import { CHAMPION_NAME, drawCrown } from "./crown.ts";
+import { CHAMPION_NAME, crownLift, drawCrown } from "./crown.ts";
 import type { ArenaDuel } from "./parse.ts";
 import { readableColor, truncateText } from "./text.ts";
 import {
@@ -389,7 +389,10 @@ function draw(now: number) {
     const s = size * p.grow;
     const ac = animClock(p, clock);
     drawFighter(p, y, s, clock, now, ac, moving);
-    drawEffects(p, p.x, y, clock, s, ac);
+    // the champion wears the crown above its head (none while knocked out) and its nameplate says so
+    const champion = arena.championId !== "" && p.userId === arena.championId;
+    const crowned = champion && !(p.koUntil > clock);
+    drawEffects(p, p.x, y, clock, s, ac, crowned ? crownLift(s) : 0);
     const health = healthOf(p, duel);
     if (health) {
       const barWidth = barWidthOf(s, room);
@@ -397,9 +400,7 @@ function draw(now: number) {
       const half = barWidth / 2 + 4; // the bar and its "hp/max" text: bubbles stay clear
       bars.push({ lo: p.x - half, hi: p.x + half, top: y - s - 40, bottom: y - s - 8 });
     }
-    // the champion wears the crown above its head (none while knocked out) and its nameplate says so
-    const champion = arena.championId !== "" && p.userId === arena.championId;
-    if (champion && !(p.koUntil > clock)) {
+    if (crowned) {
       const crown = drawCrown(ctx, p.x, y - s - (health ? 44 : 6), s, now);
       if (crown) bars.push(crown); // nameplates and bubbles keep clear of it
     }

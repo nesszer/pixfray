@@ -27,6 +27,9 @@ export function crownPixel(size: number): number {
   return Math.max(2, (size / 60) * 3.2);
 }
 
+/** How far the die and floating text over the wearer move up, so they land above the crown and not on it. */
+export const crownLift = (size: number) => Math.ceil(GRID_H * crownPixel(size)) + 8;
+
 function spriteAt(px: number): Sprite | null {
   const key = Math.round(px * 10);
   const cached = sprites.get(key);

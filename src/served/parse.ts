@@ -258,7 +258,7 @@ export function parseArenaSnapshot(value: unknown): Parsed<ArenaSnapshot> {
   const crownPart = crown === undefined ? {} : { crown: parseCrown(crown) };
   if ((!players || players.every(isPlayer)) && (!duels || duels.every(isDuel)) && (!events || events.every(isEvent))) {
     // as: every list entry passed the checks just above, and crownPart is the parsed crown field
-    return ok({ ...value, ...crownPart } as ArenaSnapshot);
+    return ok((crown === undefined ? value : { ...value, ...crownPart }) as ArenaSnapshot);
   }
   return ok({
     ...top,

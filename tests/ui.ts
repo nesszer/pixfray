@@ -1244,7 +1244,11 @@ try {
         /Pixel\s*Champion\s*16/,
         "the tag follows the champion",
       );
-      await shot(page, "viewer-ranks-" + s.name, false);
+      // the picture waits for the tab's fade-in to end
+      await page
+        .locator("#panel-ranks")
+        .evaluate((n) => Promise.all([n, ...n.children].flatMap((e) => e.getAnimations().map((a) => a.finished))));
+      await shot(page, "viewer-ranks-" + s.name, "#panel-ranks");
       assert.ok(await fitsWrap(page, "#crown-table"), "crown table fits without sideways scrolling at " + s.name);
       if (s.name !== "1280") {
         // phones: explanation tables wrap instead of scrolling sideways, and the fighter bar stays at the bottom while picking
