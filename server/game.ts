@@ -13,7 +13,7 @@ import {
 } from "./upgrades.ts";
 import { cleanBoost, TIERS } from "./pets.ts";
 import { cleanCosmetics } from "./cosmetics.ts";
-import { isObject } from "./parse.ts";
+import { isAbility, isObject } from "./parse.ts";
 import { dropDead, QUEUE_MAX, QUEUE_PER_FIGHTER, QUEUE_TTL_MS, QUEUEABLE, queueDead } from "./fight-queue.ts";
 import type { Stats } from "./upgrades.ts";
 import type {
@@ -83,9 +83,6 @@ export const NEW_ACCOUNT_MS = 7 * 86_400_000;
 export const BOT_FIGHT_COOLDOWN_MS = 30_000;
 const BOT_COLOR = "#4FA3FF";
 const MAX_PAIR_PLAYS = 2_000;
-// Set<unknown> so has() can test values nobody has checked yet.
-const ABILITIES = new Set<unknown>(["strike", "heavy", "heal"]);
-const isAbility = (value: unknown): value is AbilityName => ABILITIES.has(value);
 const RANK_KEYS = ["elo", "wins", "losses"] as const; // const: each key a Player number field
 
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value));
@@ -240,8 +237,7 @@ function recentProfile(
 
 const cleanColor = (value: unknown, fallback: string): string =>
   typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value) ? value.toUpperCase() : fallback;
-const cleanAbility = (value: unknown, fallback: string): string =>
-  typeof value === "string" && ABILITIES.has(value) ? value : fallback;
+const cleanAbility = (value: unknown, fallback: string): string => (isAbility(value) ? value : fallback);
 
 // Adds a fighter, dropping the longest-quiet one not in a duel when the stage is full; false when all of them are.
 function addPlayer(state: GameState, p: Player): boolean {
@@ -1324,7 +1320,7 @@ const EVENTS: {
     state.chat = {
       ...state.chat,
       connected: false,
-      status: reason === "disconnected" ? "disconnected" : reason,
+      status: reason,
       subscriptionId: "",
       revokedReason: reason === "disconnected" ? "" : reason,
       checkedAt: now,

@@ -1367,18 +1367,11 @@ test("reading a file falls back to main when the branch does not exist and rejec
 });
 
 test("test deploy, promote, hotfix and rollback dispatch the deploy workflow with checked inputs", async (t) => {
-  const pull = (number: number, head: string) => ({
-    number,
-    state: "open",
-    merged: false,
-    base: { ref: "main", repo: REPO },
-    head: { ref: head, sha: "1".repeat(40), repo: REPO },
-  });
   const calls = stubFetch(t, [
     ["POST", /\/actions\/workflows\/deploy\.yml\/dispatches$/, 204, null],
-    ["GET", /\/pulls\/7$/, 200, pull(7, "live-fix/overlay")],
+    ["GET", /\/pulls\/7$/, 200, pullAnswer({ ref: "live-fix/overlay" })],
     ["PUT", /\/pulls\/7\/merge$/, 200, { sha: "2".repeat(40), merged: true }],
-    ["GET", /\/pulls\/8$/, 200, pull(8, "feature/x")],
+    ["GET", /\/pulls\/8$/, 200, pullAnswer({ ref: "feature/x" }, { number: 8 })],
     ["GET", /\/pulls\?state=open&head=Finesssee%3Ahotfix%2Fcrash$/, 200, []],
     ["POST", /\/pulls$/, 201, { number: 9, html_url: "https://github.com/Finesssee/pixfray/pull/9" }],
   ]);
@@ -1445,9 +1438,14 @@ const pullAnswer = (head: Loose = {}, extra: Loose = {}): Loose => ({
   ...extra,
 });
 // Runs promote on one pull request answer; writes lists every call that changed GitHub (merge, dispatch).
-async function promoteAnswer(t: TestContext, pr: Loose, body: Loose = { number: 7 }) {
+async function promoteAnswer(
+  t: TestContext,
+  pr: Loose,
+  body: Loose = { number: 7 },
+  dispatch: Route = ["POST", /\/actions\/workflows\/deploy\.yml\/dispatches$/, 204, null],
+) {
   const calls = stubFetch(t, [
-    ["POST", /\/actions\/workflows\/deploy\.yml\/dispatches$/, 204, null],
+    dispatch,
     ["GET", /\/pulls\/7$/, 200, pr],
     ["PUT", /\/pulls\/7\/merge$/, 200, { sha: "2".repeat(40), merged: true }],
   ]);
@@ -1498,17 +1496,6 @@ test("promote refuses a malformed head repository without a merge or a crash", a
   }
 });
 
-test("promote still works after the repository moved to a new name while GITHUB_REPO holds the old one", async (t) => {
-  // GITHUB_REPO is "Finesssee/pixfray" here; GitHub reports the same repository (same id) as nesszer/pixfray.
-  const renamed = { id: REPO.id, full_name: "nesszer/pixfray" };
-  const { r, writes } = await promoteAnswer(t, pullAnswer({ repo: renamed }, { base: { ref: "main", repo: renamed } }));
-  assert.equal(r.status, 202);
-  assert.deepEqual(
-    writes.map((w) => w.split(" ")[0]),
-    ["PUT", "POST"],
-  );
-});
-
 test("promote merges and deploys a pull request from this repository as before", async (t) => {
   const { r, writes } = await promoteAnswer(t, pullAnswer(), { number: 7, percentage: 25 });
   assert.equal(r.status, 202);
@@ -1532,6 +1519,21 @@ test("promote refuses an already-merged pull request from a fork", async (t) => 
   const { r, writes } = await promoteAnswer(t, pr);
   assert.deepEqual(writes, [], "no deploy dispatch");
   assert.deepEqual([r.status, r.body.reason], [400, "invalid_pull_request"]);
+});
+
+test("promote refuses an already-merged pull request with no merge commit to deploy", async (t) => {
+  const pr = pullAnswer({}, { merged: true, state: "closed", merge_commit_sha: null });
+  const { r, writes } = await promoteAnswer(t, pr);
+  assert.deepEqual(writes, [], "no deploy dispatch with a null sha");
+  assert.deepEqual([r.status, r.body.reason], [409, "merge_commit_missing"]);
+});
+
+test("promote says the pull request merged when the deploy fails after the merge", async (t) => {
+  const failed: Route = ["POST", /\/actions\/workflows\/deploy\.yml\/dispatches$/, 500, { message: "down" }];
+  const { r, writes } = await promoteAnswer(t, pullAnswer(), { number: 7 }, failed);
+  assert.equal(writes.length, 2, "the merge and the failed dispatch");
+  assert.deepEqual(r.body.merged, { number: 7, sha: "2".repeat(40), alreadyMerged: false });
+  assert.equal(r.body.reason, "github_error");
 });
 
 test("promote with no number still deploys main", async (t) => {
@@ -1743,11 +1745,12 @@ test("the cron starts one Workflow instance per day when BACKUP_FLOW is bound, a
   assert.equal((await get(f, "backups?channel=nesszerra", owner)).body.backups.length, 1);
 });
 
-/** A BACKUP_FLOW stand-in: create() throws createError when set; get() resolves to what `instance` returns. */
-function flowStub(createError: string, instance: () => Promise<unknown>) {
+/** A BACKUP_FLOW stand-in: create() throws createError when set, else records its options in `created`; get() resolves to what `instance` returns. */
+function flowStub(createError: string, instance?: () => Promise<unknown>, created: unknown[] = []) {
   return {
-    async create() {
+    async create(options: unknown) {
       if (createError) throw new Error(createError);
+      created.push(options);
     },
     get: instance,
     // Test double: startBackupFlow only calls create and get on the binding.
@@ -1790,7 +1793,6 @@ test("a failed prune still logs the rooms that failed before it, then fails the 
 test("a log step that fails keeps the first error, and a report that fails still prunes", async (t) => {
   t.mock.method(console, "error", () => {});
   const at = Date.UTC(2026, 9, 9, 9);
-  // as: only do() is called; a step named in `down` fails for good
   const failing = (down: Record<string, string>, ran: string[] = []) =>
     ({
       do: async (name: string, ...rest: unknown[]) => {
@@ -1853,14 +1855,32 @@ test("a same-day start whose instance status can't be read does not run the back
 test("a normal day starts the instance once, and a Workflow that can't start still falls back", async (t) => {
   t.mock.method(console, "warn", () => {});
   const at = Date.UTC(2026, 9, 9, 9),
-    created: unknown[] = [],
-    flow = {
-      async create(options: unknown) {
-        created.push(options);
-      },
-      // Test double: startBackupFlow only calls create on the binding here.
-    } as unknown as Workflow<BackupParams>;
-  assert.equal(await startBackupFlow(flow, at), true);
+    created: unknown[] = [];
+  assert.equal(await startBackupFlow(flowStub("", undefined, created), at), true);
   assert.deepEqual(created, [{ id: "backup-2026-10-09", params: { at } }]);
-  assert.equal(await startBackupFlow(flowStub("workflow unreachable", instanceWith("errored")), at), false);
+  assert.equal(await startBackupFlow(flowStub("workflow unreachable"), at), false);
+});
+
+test("a mixed-case ?channel= reaches the named channel, not the default one", async () => {
+  const f = environment(),
+    owner = await f.freshOwner();
+  const r = await call(f.env, "/api/dev/logs?channel=MiolaFFF", "DELETE", undefined, owner);
+  assert.equal(r.status, 200);
+  assert.deepEqual(f.reads, ["miolafff"]);
+});
+
+test("an unknown ?channel= is refused before the handler runs, and writes nothing", async () => {
+  const f = environment(),
+    owner = await f.freshOwner();
+  const r = await call(f.env, "/api/dev/logs?channel=nobody_here", "DELETE", undefined, owner);
+  assert.deepEqual([r.status, r.body.reason, r.body.error], [404, "unknown_channel", "nobody_here is not set up"]);
+  assert.deepEqual(f.reads, [], "no room is touched");
+});
+
+test("backups of a channel that is not set up still answer", async () => {
+  const f = environment({ BACKUPS: fakeD1() }),
+    owner = await f.freshOwner();
+  const r = await get(f, "backups?channel=nobody_here", owner);
+  assert.equal(r.status, 200);
+  assert.equal(r.body.channel, "nobody_here");
 });

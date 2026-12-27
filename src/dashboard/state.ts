@@ -283,7 +283,7 @@ export const entryOf = (id: string | undefined) => state.catalog.find((x) => x.i
 // A viewer's approved sprite (server/sprites.ts) is only for them; state.catalog keeps everyone's for the ranks.
 export const pickable = () => state.catalog.filter((e) => !e.owner || e.owner === state.session?.user?.id);
 export const looks = (d = state.d) => Object.fromEntries(LOOK_FIELDS.map((f) => [f, d[f]]));
-// "+2 power, +1 guard", or "+1 guard, crit, dodge and vitality" when 3+ stats share a number (as server/pets.ts).
+// "+2 power, +1 guard", or "+1 guard, crit, dodge and vitality" when 3+ stats share a number.
 export function boostText(b: Partial<Stats> | undefined) {
   const keys = STATS.filter((k) => b?.[k]);
   const first = keys[0];

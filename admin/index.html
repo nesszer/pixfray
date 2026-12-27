@@ -5,7 +5,7 @@
 <meta name="theme-color" content="#17110c">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="preload" href="/assets/fonts/fraunces-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/dashboard.css" data-design></head>
+<link rel="stylesheet" href="/dashboard.css"></head>
 <body class="admin-page">
 <header class="topbar"><div class="topbar-inner">
   <a class="brand" href="/"><svg class="mark" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 2h6v6H2zM12 2h6v6h-6zM7 7h6v6H7zM2 12h6v6H2zM12 12h6v6h-6z"/></svg>PixFray</a>
@@ -93,7 +93,7 @@
       <!-- Owner page (admin/dev/index.html): only the configured owner account sees this. -->
       <section class="section" id="dev-section" aria-labelledby="dev-title" hidden>
         <h2 id="dev-title">Follow every channel on the owner page</h2>
-        <p class="small muted" id="dev-text">See who signed up, follow each streamer's setup, turn a channel off, and read error logs.</p>
+        <p class="small muted">See who signed up, follow each streamer's setup, turn a channel off, and read error logs.</p>
         <p><a class="btn" href="/admin/dev/" id="dev-open">Open owner page</a></p>
       </section>
     </div>
@@ -125,6 +125,18 @@
           <div><button class="btn" id="pair-send" type="submit">Reset pair count</button><p class="status" id="pair-status" role="status"></p></div>
         </form>
       </section>
+      <section class="section" aria-labelledby="crown-out-title">
+        <h2 id="crown-out-title">Take a fighter out of the weekly crown race</h2>
+        <p class="muted small">They keep their fighter, rank, dollars and items, but leave the race, and their fights score no crown points for either side. If they wear the crown, it goes to last week's runner-up. Putting them back brings back the points they had.</p>
+        <form id="crown-out-form" class="controls" novalidate>
+          <div><label for="crown-out-user">Viewer (Twitch name)</label><input id="crown-out-user" maxlength="26" autocomplete="off" spellcheck="false" required></div>
+          <div><button class="btn" id="crown-out-send" type="submit">Take out of the race</button><p class="status" id="crown-out-status" role="status"></p></div>
+        </form>
+        <div class="table-wrap"><table class="data" id="crown-out">
+          <thead><tr><th>Out of the race</th><th><span class="sr-only">Actions</span></th></tr></thead>
+          <tbody></tbody>
+        </table></div>
+      </section>
     </div>
     <div role="tabpanel" id="panel-rules" aria-labelledby="tab-rules" tabindex="0" hidden>
       <section class="section" aria-labelledby="config-title">
@@ -139,7 +151,7 @@
             <p class="status" id="config-status" role="status"></p>
           </div>
         </form>
-        <details class="history" id="history-box">
+        <details class="history">
           <summary id="history-title">Version history</summary>
           <div class="table-wrap"><table class="data" id="history">
           <thead><tr><th class="num">Version</th><th>Saved</th><th>By</th><th>Changes</th><th>Note</th><th><span class="sr-only">Actions</span></th></tr></thead>
@@ -166,8 +178,7 @@
           </figure>
           <div class="small muted" id="custom-list"></div>
         </div>
-        <!-- MOUNT POINT for Lane D's upload UI. admin.ts imports /upload.js (src/served/upload.ts) if it exists and calls
-             mountUpload(root, {channel, usage, limits, refresh}). Until then this box links nothing and says so. -->
+        <!-- MOUNT POINT: src/admin.ts calls mountUploads() (src/admin/characters.ts) to fill this box. -->
         <div class="mount section" id="upload-root" data-mount="upload"><p class="muted small">Uploading characters isn't available yet.</p></div>
       </section>
       <section class="section" aria-labelledby="pets-title">
@@ -275,7 +286,7 @@
         </div>
         <details class="small" id="overlay-settings"><summary>Overlay settings: size, sounds, announcements</summary>
           <div class="stack">
-            <fieldset class="stack" id="overlay-switches">
+            <fieldset class="stack">
               <legend>Overlay switches</legend>
               <p class="hint">Saved for the channel, not the link: open overlays change within seconds, and mods can flip these on the Rules tab.</p>
               <div class="stack" id="overlay-switch-list"></div>
@@ -311,7 +322,7 @@
         <h2 id="chat-title">Twitch chat connection</h2>
         <p class="muted small" id="chat-text"></p>
         <p class="small" id="bot-health" role="status" hidden></p>
-        <div class="toolbar" id="chat-actions"><button class="btn" id="connect-chat" type="button">Connect chat</button><button class="btn" id="disconnect-chat" type="button">Disconnect chat</button></div>
+        <div class="toolbar"><button class="btn" id="connect-chat" type="button">Connect chat</button><button class="btn" id="disconnect-chat" type="button">Disconnect chat</button></div>
         <p class="status" id="chat-status" role="status"></p>
         <div id="owner-chat" hidden class="stack section">
           <p class="small" data-channel>Twitch sends chat to this site through one EventSub subscription. It needs %SITE_CHANNEL%'s permission to read chat and check moderators. If Connect chat reports missing authorization, reconnect Twitch, then click Connect chat again.</p>
@@ -320,7 +331,7 @@
       </section>
       <section class="section" id="bot-commands" aria-labelledby="bot-commands-title" hidden>
         <h2 id="bot-commands-title">Chat commands</h2>
-        <p class="small muted" id="bot-commands-intro">The PixFray bot answers these in chat. Each one replies at most every 5 seconds, and every 15 seconds to the same viewer.</p>
+        <p class="small muted">The PixFray bot answers these in chat. Each one replies at most every 5 seconds, and every 15 seconds to the same viewer.</p>
         <div class="table-wrap"><table class="data" id="bot-commands-table">
           <thead><tr><th scope="col">Command</th><th scope="col">Reply</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
           <tbody></tbody>

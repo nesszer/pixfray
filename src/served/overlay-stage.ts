@@ -51,6 +51,8 @@ export const arena: {
   cap: number;
   /** The duel banner (off, top or bottom): the channel setting wins; ?announce= covers the demo and the first moment. */
   announce: string | null | undefined;
+  /** The weekly crown holder's user id; "" for none. overlay-sync.ts writes it from the snapshot's crown field. */
+  championId: string;
 } = {
   chat: null,
   transport: arenaDemo ? "demo" : "connecting",
@@ -61,6 +63,7 @@ export const arena: {
   paused: false,
   cap: urlCap,
   announce: ANNOUNCE.includes(params.get("announce")) ? params.get("announce") : "off",
+  championId: "",
 };
 
 export type Span = { start: number; until: number };
@@ -213,7 +216,7 @@ export function duelFor(p: Player) {
 }
 // Over the cap the stage keeps the most recent chatters and never touches a fighter (open duel or replay). A profile
 // sent off stage is remembered with its server lastSeen, so the next snapshot doesn't bring it straight back.
-export const isFighter = (p: Player) => inReplay(p) || duelFor(p) !== null;
+const isFighter = (p: Player) => inReplay(p) || duelFor(p) !== null;
 export const droppedAt = new Map<string, number>(); // userId -> the profile's server lastSeen when it left the stage
 // remember=false (the stage cap shrank, nobody took the place) lets a later snapshot bring it back as room frees.
 export function dropPlayer(p: Player, remember = true) {

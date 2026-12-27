@@ -53,6 +53,13 @@ const pictureRoom = () =>
 const PICTURE = "/api/assets/" + CHANNEL + "/player";
 // The room stamps the clock into its snapshot, so two answers made milliseconds apart differ only there.
 const noClock = (body: string) => body.replace(/"serverNow":\d+/g, '"serverNow":0');
+// The Worker's env with AUTH wrapped: `view` turns each stored AuthStore into the stub the Worker sees.
+function authView(w: { env: Env; auth: { AUTH: { get: (name: string) => Loose } } }, view: (s: Loose) => Loose) {
+  return asEnv({
+    ...w.env,
+    AUTH: { idFromName: (x: string) => x, get: (name: string) => view(w.auth.AUTH.get(name)) },
+  });
+}
 // A cold isolate: the copies the Worker keeps in memory are gone, the stored records stay.
 const cold = () => forgetStoreCaches();
 // The AuthStore calls a request made, as "name method key" lines in the order made.
@@ -227,12 +234,7 @@ test("an owner-off channel refuses viewers with owner_off, and the owner's pictu
 
 test("a channel paused by its broadcaster serves catalog and leaderboard and refuses state", async () => {
   const w = await world();
-  await record(
-    w.env,
-    "channel:" + CHANNEL,
-    { ...STREAMER, enabledAt: 1, pausedBy: "broadcaster", pausedAt: Date.now() },
-    Date.now() + 365 * DAY,
-  );
+  await pauseByBroadcaster(w.env);
   cold();
   assert.equal((await get(w.env, "/api/catalog/" + CHANNEL)).status, 200);
   assert.equal((await get(w.env, "/api/leaderboard/" + CHANNEL)).status, 200);
@@ -274,18 +276,22 @@ test("the bare /admin/ does not redirect when signed out, removed, sgen-raised, 
 
 test("the bare /admin/ still redirects the streamer of a paused channel", async () => {
   const w = await world();
-  await record(
-    w.env,
-    "channel:" + CHANNEL,
-    { ...STREAMER, enabledAt: 1, pausedBy: "broadcaster", pausedAt: Date.now() },
-    Date.now() + 365 * DAY,
-  );
+  await pauseByBroadcaster(w.env);
   const cookie = await signIn(w.env, { id: STREAMER.id, login: CHANNEL, displayName: CHANNEL });
   cold();
   const r = await worker.fetch(req("/admin/", "GET", undefined, cookie), w.env, asExecutionContext(fakeCtx()));
   assert.equal(r.status, 302);
 });
 
+// The channel record after its broadcaster paused it.
+async function pauseByBroadcaster(env: Env) {
+  await record(
+    env,
+    "channel:" + CHANNEL,
+    { ...STREAMER, enabledAt: 1, pausedBy: "broadcaster", pausedAt: Date.now() },
+    Date.now() + 365 * DAY,
+  );
+}
 // The broadcaster's sealed token, with moderation:read, validated now.
 async function sealBroadcaster(env: Env) {
   const token = {
@@ -320,25 +326,16 @@ test("the first moderator check makes 2 AuthStore calls and 1 Twitch call, and a
   let release: () => void = () => {};
   const gate = new Promise<void>((r) => (release = r));
   const written: number[] = [];
-  const held = asEnv({
-    ...w.env,
-    AUTH: {
-      idFromName: (x: string) => x,
-      get: (name: string) => {
-        const s = w.auth.AUTH.get(name);
-        return {
-          ...s,
-          write: async (k: string, v: unknown, e: number) => {
-            if (k.startsWith("mod:")) {
-              written.push(e);
-              await gate; // the verdict write waits here until the test releases it
-            }
-            return s.write(k, v, e);
-          },
-        };
-      },
+  const held = authView(w, (s) => ({
+    ...s,
+    write: async (k: string, v: unknown, e: number) => {
+      if (k.startsWith("mod:")) {
+        written.push(e);
+        await gate; // the verdict write waits here until the test releases it
+      }
+      return s.write(k, v, e);
     },
-  } as Loose); // as: the wrapper carries only the methods the Worker calls
+  }));
   const ctx = fakeCtx();
   const asked = modTwitch(t, [VIEWER.id]);
   w.calls.length = 0;
@@ -440,27 +437,19 @@ test("with an AuthStore that has no readSignedIn the answers match for viewer, m
     broadcaster: await signIn(w.env, { id: STREAMER.id, login: CHANNEL, displayName: CHANNEL }),
   };
   await record(w.env, "mod:" + CHANNEL + ":" + VIEWER.id, true, Date.now() + 60000);
-  const old = asEnv({
-    ...w.env,
-    AUTH: {
-      idFromName: (x: string) => x,
-      get: (name: string) => {
-        const s = w.auth.AUTH.get(name);
-        return {
-          fetch: s.fetch,
-          read: s.read,
-          write: s.write,
-          remove: s.remove,
-          take: s.take,
-          hit: s.hit,
-          daily: s.daily,
-          list: s.list,
-          addStep: s.addStep,
-          sumSteps: s.sumSteps,
-        };
-      },
-    },
-  } as Loose); // as: the stub without readSignedIn, the store the Worker had before
+  const old = authView(w, (s) => ({
+    // no readSignedIn: the store the Worker had before
+    fetch: s.fetch,
+    read: s.read,
+    write: s.write,
+    remove: s.remove,
+    take: s.take,
+    hit: s.hit,
+    daily: s.daily,
+    list: s.list,
+    addStep: s.addStep,
+    sumSteps: s.sumSteps,
+  }));
   for (const [who, cookie] of Object.entries(cookies)) {
     for (const p of [
       "/api/access/" + CHANNEL,

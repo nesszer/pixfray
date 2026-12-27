@@ -21,7 +21,7 @@ export const DAILY_STORE_CAP = 300;
 /** With ANALYTICS bound, busy sources store this many rows a day in SQLite; Analytics Engine has the rest. */
 export const ANALYTICS_STORE_CAP = 50;
 /** Data points a busy source sends a day per room, so one runaway room can't spend the account's 100k points. Only busy
- * sources send any, so this caps every point a room sends: 3,000 a day at most. */
+ * sources send any, so this caps every point a room sends: 1,000 a day at most. */
 export const ANALYTICS_DAILY_CAP = 1000;
 /** Context numbers sent as the data point's doubles, in this order (0 when missing). */
 export const ANALYTICS_DOUBLES = ["lateMs", "inMs", "ms", "run"];
@@ -36,7 +36,7 @@ export const BURST_RUN = 20;
 const BURST_GAP_MS = 1000;
 const BURST_ALERT_MS = 10 * 60_000;
 /** Requests plus alarms in one room and day that log a warning, once each (the Free plan allows 100k a day). */
-export const DAILY_ALERTS = [25_000, 50_000];
+const DAILY_ALERTS = [25_000, 50_000];
 
 type Counts = { [name: string]: number };
 type Tracker = {
@@ -137,7 +137,7 @@ export function settleCounts(room: Room, always = false): void {
 }
 
 /** Writes today's counters now (the stats route and tests read them straight after). Never throws. */
-export function flushCounts(room: Room): void {
+function flushCounts(room: Room): void {
   try {
     flush(room, tracker(room, Date.now()));
   } catch {}

@@ -277,20 +277,6 @@ input[type="color"] {
 .stack > * + * {
   margin-top: var(--space-4);
 }
-.grid-2,
-.grid-3 {
-  display: grid;
-  gap: var(--space-5);
-}
-.grid-2 {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-.grid-3 {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-.grid-2 + p {
-  margin-top: var(--space-5);
-}
 .split {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
@@ -483,6 +469,11 @@ table.data img.sprite-thumb {
   line-height: 1.5;
   color: var(--text-2);
 }
+.badge.champion {
+  margin-left: var(--space-2);
+  color: var(--accent);
+  border-color: currentColor;
+}
 .badge.positive {
   color: var(--positive);
   border-color: currentColor;
@@ -562,8 +553,6 @@ table.data img.sprite-thumb {
   h1 {
     font-size: var(--text-2xl);
   }
-  .grid-2,
-  .grid-3,
   .split {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -818,7 +807,7 @@ fieldset .status:empty {
 /* an overlay demo on a dark stage (the overlay itself is transparent on stream) */
 .stage {
   aspect-ratio: 16 / 9;
-  border: 1px solid var(--border-strong);
+  border: 1px solid;
   border-radius: var(--radius);
   overflow: hidden;
 }
@@ -836,7 +825,6 @@ fieldset .status:empty {
 /* the fighter card: 1px gold trim with an inner bronze line, like a framed card */
 .fighter-card {
   border-radius: var(--radius);
-  outline-offset: -6px;
   display: grid;
 }
 .fighter-card .toolbar > .btn {
@@ -1689,8 +1677,6 @@ body:has(#gate:not([hidden])) > main.page {
     gap: var(--space-5);
   }
 
-  /* the status line already says fighters are saved per channel */
-
   .with-index {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-5);
@@ -1945,7 +1931,7 @@ body:has(#gate:not([hidden])) > main.page {
 #preview3d.is-dragging {
   cursor: grabbing;
 }
-/* The not-found page: the arena island floats off to the right, the way back sits on the left */
+/* The not-found page: hides the body::before sky scene (page-sky.webp) */
 body.is-lost::before {
   content: none;
 }
@@ -2710,12 +2696,15 @@ body:has(#gate:not([hidden])) .gate {
 }
 /* Ranks: rank and name read left to right, the numbers line up under their headings, the table fills its column */
 #leaderboard th:first-child,
-#leaderboard td:first-child {
+#leaderboard td:first-child,
+#crown-table th:first-child,
+#crown-table tr:not(.empty) td.num:first-child {
   text-align: left;
   width: 4em;
 }
 /* the name keeps its color square on its line at 390 */
-#leaderboard td:nth-child(2) {
+#leaderboard td:nth-child(2),
+#crown-table td:nth-child(2) {
   overflow-wrap: anywhere;
 }
 #leaderboard .lb-char {
@@ -3664,10 +3653,7 @@ body:has(#gate:not([hidden])) .gate {
   min-height: 88px;
 }
 .top3 .place {
-  top: var(--space-2);
-  left: var(--space-3);
   font-variant-numeric: tabular-nums;
-  position: static;
   font: 650 var(--text-2xl)/1 var(--font-display);
   color: var(--trim);
   margin-bottom: var(--space-1);
@@ -4347,12 +4333,6 @@ input[type="file"]::file-selector-button:hover {
 #channel-status:empty {
   display: none;
 }
-#channel-status .invite-note {
-  display: block;
-  margin-top: var(--space-2);
-  font-size: var(--text-sm);
-  color: var(--text-2);
-}
 
 /* a viewer's own sprite (/play/) and the mods' review list (/admin/): pixel art drawn at whole-pixel scale */
 .check {
@@ -4375,7 +4355,7 @@ input[type="file"]::file-selector-button:hover {
 .sprite-fields input[type="file"] {
   padding: var(--space-1);
 }
-#sprite-walk-note {
+.sprite-walk-note {
   margin: 0;
 }
 .sprite-preview canvas,

@@ -88,7 +88,7 @@ async function cf() {
   }
   if (words.includes("versions")) {
     const id = words[words.indexOf("get") + 1];
-    await sleep(id === env.FAKE_SLOW_VERSION ? 1000 : env.FAKE_VERSION_DELAY_MS);
+    await sleep(id === env.FAKE_SLOW_VERSION ? 300 : env.FAKE_VERSION_DELAY_MS);
     log("versions-span " + t0 + " " + Date.now());
     const text = (value) => ({ type: "plain_text", text: value });
     const vars = { BUILD_COMMIT: text(env.FAKE_COMMIT), BUILD_VERSION: text("1.2.3") };
@@ -305,7 +305,7 @@ describe("logs.ts", { concurrency: 4 }, () => {
 
 describe("rollout status and check", { concurrency: 4 }, () => {
   test("status reads the versions at the same time, after the deployments list", async () => {
-    const r = await rollout(["status"], { FAKE_VERSION_DELAY_MS: "1500", FAKE_LIST_DELAY_MS: "300" });
+    const r = await rollout(["status"], { FAKE_VERSION_DELAY_MS: "500", FAKE_LIST_DELAY_MS: "100" });
     assert.equal(r.code, 0, r.out);
     const [a, b] = spans(r, "versions-span");
     assert.ok(a && b, r.log);
@@ -421,6 +421,28 @@ describe("rollout check --soak", { concurrency: 4 }, () => {
       assert.notEqual(r.code, 0, r.out);
       assert.doesNotMatch(r.out, /unknown argument/);
     });
+
+  test("a split version that never reports its commit fails with the soak message", async () => {
+    const r = await rollout(["check", "--soak", "5"], { FAKE_DEPLOYMENTS: splitList(ago(0)), FAKE_STUCK_VERSION: VB });
+    assert.equal(r.code, 1, r.out);
+    const message = VB + " did not report " + COMMIT + " 3 times in a row within 60 s (last answer: old)";
+    assert.ok(r.out.includes(message), "soak message differs: " + r.out);
+  });
+
+  test("a miss in the middle of a soak restarts the count on a single-version deployment", async () => {
+    const single = JSON.stringify({
+      deployments: [
+        { id: "dep-1", created_on: ago(7200), annotations: {}, versions: [{ version_id: VA, percentage: 100 }] },
+      ],
+    });
+    // the first entry is the unpinned read before the wait; then COMMIT, COMMIT, a miss, and 3 matches
+    const r = await rollout(["check", "--soak", "5"], {
+      FAKE_DEPLOYMENTS: single,
+      FAKE_HEALTH_COMMITS: ["old", COMMIT, COMMIT, "old", COMMIT, COMMIT, COMMIT].join(","),
+    });
+    assert.equal(r.code, 0, r.out);
+    assert.equal(entries(r, "health-poll").length, 7, r.log);
+  });
 });
 
 test("status, check and logs make no create, upload or deploy call", async () => {

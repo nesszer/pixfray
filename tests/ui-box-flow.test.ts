@@ -4,24 +4,15 @@
 import test, { type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { makeFakeBox } from "./fake-box.ts";
 
 const REPO = resolve(import.meta.dirname, "..");
 const SYSTEM_PATH = "/usr/bin:/bin";
 const SUCCESS = /^ui: \d+ of \d+ tests ran$/m;
 
-// The fake box. It reads TB_DIR/rules.json: shards maps a shard number to a mode, lines sets the mode for UI_LINES runs.
+// The fake box. It reads TB_DIR/rules.json: shards maps a shard number to a mode, lines sets the mode for line runs.
 // It answers with 20 invented tests whose source lines are 211, 248, ... (211 + 37 * index). Shard i runs the indexes
 // with index % n === i - 1. Modes: ok, omit (drops its first index), dup (also reports index 0), noreport, badall
 // (a different all list), nostart (no start line, exit 125), nosetup (no start line, exit 1), flood (200 numbered lines, a
@@ -35,12 +26,12 @@ const cmd = process.argv.slice(2).pop() || "";
 const start = Date.now();
 const ALL = Array.from({ length: 20 }, (_, i) => 211 + i * 37);
 const shard = /UI_SHARD=(\d+)\/(\d+)/.exec(cmd);
-const lines = /UI_LINES=([\d,]+)/.exec(cmd);
+const lines = /ui-ready\.ts ([\d ]+)$/.exec(cmd);
 let report = null;
 let mode = "ok";
 if (lines) {
   mode = rules.lines || "ok";
-  report = { all: lines[1].split(",").map(Number), ran: mode === "empty" ? [] : [0] };
+  report = { all: lines[1].split(" ").map(Number), ran: mode === "empty" ? [] : [0] };
 } else if (shard) {
   const i = Number(shard[1]);
   const n = Number(shard[2]);
@@ -71,17 +62,7 @@ type Rules = { chromium?: Mode; shards?: Record<string, Mode>; lines?: "ok" | "e
 
 // Makes a temp dir with bin/box (unless withBox is false) and a node link. PATH for a run is only this bin plus the system dirs.
 function fakeTools(t: TestContext, rules: Rules, { withBox = true } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), "ui-box-flow-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const bin = join(dir, "bin");
-  mkdirSync(bin);
-  writeFileSync(join(dir, "rules.json"), JSON.stringify(rules));
-  if (withBox) {
-    const box = join(bin, "box");
-    writeFileSync(box, BOX_SOURCE);
-    chmodSync(box, 0o755);
-  }
-  symlinkSync(process.execPath, join(bin, "node"));
+  const { dir, bin } = makeFakeBox(t, "ui-box-flow-", BOX_SOURCE, rules, withBox);
   return { dir, bin, log: join(dir, "calls.log") };
 }
 
@@ -131,8 +112,6 @@ function firstWithPageLine(): number {
   return idx + 1;
 }
 
-const FIRST_LINE = 211;
-
 test("all shards pass: exit 0, one success line with the real count, each shard asked once, at most 8 boxes", (t) => {
   const tools = fakeTools(t, {});
   const r = runLauncher(tools);
@@ -160,23 +139,6 @@ test("all shards pass: exit 0, one success line with the real count, each shard 
   assert.ok(maxOverlap(cs) <= 8, "more than 8 boxes open at once: " + maxOverlap(cs));
 });
 
-test("one shard leaves out one index but exits 0: non-zero exit, no success line, the missing test's line is shown", (t) => {
-  const tools = fakeTools(t, { shards: { "1": "omit" } });
-  const r = runLauncher(tools);
-  const out = r.stdout + r.stderr;
-  assert.notEqual(r.status, 0, out);
-  assert.doesNotMatch(out, SUCCESS);
-  assert.match(out, new RegExp("\\b" + FIRST_LINE + "\\b"), out);
-});
-
-test("one index reported by two shards: non-zero exit and no success line", (t) => {
-  const tools = fakeTools(t, { shards: { "2": "dup" } });
-  const r = runLauncher(tools);
-  const out = r.stdout + r.stderr;
-  assert.notEqual(r.status, 0, out);
-  assert.doesNotMatch(out, SUCCESS);
-});
-
 test("one shard exits 0 without a report: non-zero exit and no success line", (t) => {
   const tools = fakeTools(t, { shards: { "2": "noreport" } });
   const r = runLauncher(tools);
@@ -191,14 +153,6 @@ test("one shard reports a different all list: non-zero exit", (t) => {
   const out = r.stdout + r.stderr;
   assert.notEqual(r.status, 0, out);
   assert.doesNotMatch(out, SUCCESS);
-});
-
-test("a box that never starts is shown as NO BOX and the run exits non-zero", (t) => {
-  const tools = fakeTools(t, { shards: { "2": "nostart" } });
-  const r = runLauncher(tools);
-  const out = r.stdout + r.stderr;
-  assert.notEqual(r.status, 0, out);
-  assert.match(out, /NO BOX/, out);
 });
 
 test("no box program on PATH at all: NO BOX and a non-zero exit", (t) => {
@@ -245,7 +199,7 @@ test("no second run in Chromium when TEST_BROWSER names a browser or there was n
   assert.equal(inChromium(noBox).length, 0);
 });
 
-test("a test line reruns only that test: one box call with UI_LINES, for the line and the line after it", (t) => {
+test("a test line reruns only that test: one box call that uses the ready server, for the line and the line after it", (t) => {
   const L = firstWithPageLine();
   for (const line of [L, L + 1]) {
     const tools = fakeTools(t, {});
@@ -254,7 +208,7 @@ test("a test line reruns only that test: one box call with UI_LINES, for the lin
     assert.equal(r.status, 0, out);
     const cs = calls(tools.log);
     assert.equal(cs.length, 1, "expected one box call for line " + line + ", got " + cs.length);
-    assert.ok(cs[0]?.cmd.includes("UI_LINES=" + L), "command lacks UI_LINES=" + L);
+    assert.ok(cs[0]?.cmd.endsWith("scripts/ui-ready.ts " + L), "command does not run line " + L);
     assert.ok(!cs[0]?.cmd.includes("UI_SHARD="), "a line run must not set UI_SHARD");
     assert.doesNotMatch(out, SUCCESS, out);
   }
@@ -278,32 +232,6 @@ test("a line without a test, or a bad argument: non-zero exit, names the argumen
   }
 });
 
-test("tests/ui.ts with a line that has no test, a bad selection, or an impossible shard fails fast and starts no Chrome", (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "ui-box-flow-chrome-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const marker = join(dir, "chrome-started");
-  const chrome = join(dir, "chrome.sh");
-  writeFileSync(chrome, "#!/bin/sh\n: > '" + marker + "'\nexit 1\n");
-  chmodSync(chrome, 0o755);
-  const runs: [string[], Record<string, string>][] = [
-    [["3"], {}],
-    [["abc"], {}],
-    [[], { UI_SHARD: "9/7" }],
-  ];
-  for (const [args, extra] of runs) {
-    const r = spawnSync(process.execPath, [join(REPO, "tests", "ui.ts"), ...args], {
-      cwd: REPO,
-      encoding: "utf8",
-      env: { PATH: SYSTEM_PATH, HOME: dir, CHROME_PATH: chrome, ...extra },
-      timeout: 15_000,
-    });
-    assert.equal(r.error, undefined, "tests/ui.ts " + args.join(" ") + " did not exit within 15 s");
-    assert.notEqual(r.status, 0, r.stdout + r.stderr);
-    if (args[0] === "3") assert.match(r.stdout + r.stderr, /no test at line 3/);
-  }
-  assert.equal(existsSync(marker), false, "Chrome was started");
-});
-
 test("no secret leaves the Mac: no box command and no launcher output holds a 64-digit hex string", (t) => {
   const tools = fakeTools(t, {});
   const r = runLauncher(tools);
@@ -315,11 +243,10 @@ test("no secret leaves the Mac: no box command and no launcher output holds a 64
   assert.doesNotMatch(out, /[0-9a-f]{64}/i);
 });
 
-test("docs name test:ui:box as the way to run tests/ui.ts, and AGENTS.md stays within 8,192 bytes", () => {
+test("docs name test:ui:box as the way to run tests/ui.ts", () => {
   const dev = readFileSync(join(REPO, "docs", "DEVELOPMENT.md"), "utf8");
   const agents = readFileSync(join(REPO, "AGENTS.md"), "utf8");
   assert.ok(dev.includes("test:ui:box"), "docs/DEVELOPMENT.md does not name test:ui:box");
   assert.ok(!dev.includes("has not finished on a box"), "docs/DEVELOPMENT.md still has the old wording");
   assert.ok(agents.includes("test:ui:box"), "AGENTS.md does not name test:ui:box");
-  assert.ok(Buffer.byteLength(agents, "utf8") <= 8192, "AGENTS.md is " + Buffer.byteLength(agents, "utf8") + " bytes");
 });

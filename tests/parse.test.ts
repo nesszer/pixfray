@@ -135,7 +135,7 @@ test("shop and dev-tool parsers", () => {
     { id: "crown" },
   ]);
 
-  for (const parse of [p.parseDevLive, p.parseRoomDevLive]) {
+  for (const parse of [p.parseDevLive]) {
     keeps(parse, [{ live: true, streamId: "s1" }]);
     accepts(parse, [
       [{ live: false }, { live: false, streamId: "" }],

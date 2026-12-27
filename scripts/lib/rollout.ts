@@ -2,7 +2,17 @@
 // planners) and the local gradual rollout (`node scripts/deploy.ts rollout ...`, docs/LIVE_FIX.md). Pure: it runs no
 // git, network or Cloudflare call itself; a caller hands readDeployments the command runner and versionLine the `Git`
 // function. tests/dev-release.test.ts and tests/rollout.test.ts cover it.
-import { commitFromTag, parseDeployArgs, parseVersion, type DeployOpts, type Git, type Mode } from "./deploy.ts";
+import {
+  commitFromTag,
+  isObject,
+  parseDeployArgs,
+  parseVersion,
+  text,
+  type DeployOpts,
+  type Git,
+  type Json,
+  type Mode,
+} from "./deploy.ts";
 
 /** One traffic split of a deployment. */
 export type Split = { version_id: string; percentage: number };
@@ -165,10 +175,6 @@ export function soakLeft(soakSeconds: number, createdOn: string | undefined, ser
   if (Number.isNaN(from) || Number.isNaN(served)) return full;
   return Math.min(full, Math.max(0, full - (served - from)));
 }
-
-type Json = Record<string, unknown>;
-const isObject = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
-const text = (v: unknown): string => (typeof v === "string" ? v : "");
 
 /** Every deployment in `bunx cf workers deployments list --worker <name>` output, newest first. */
 export function parseDeploymentList(output: string): Deployment[] {
@@ -464,11 +470,15 @@ export function guardChanged(guardId: string | undefined, now: Deployment[]): st
   );
 }
 
+function rollbackBase(mode: Mode): string {
+  return `node scripts/deploy.ts rollout rollback${mode === "test" ? " --mode test" : ""}`;
+}
+
 /** The rollback command that runs now: bare when rollbackRefusal lets it (a split, or right after a promote) and the
  *  list still names an earlier version, else `--version` with the version a bare rollback would pick (`<uuid>` when
  *  there is none). */
 export function rollbackCommand(mode: Mode, deployments: Deployment[] | undefined): string {
-  const cmd = `node scripts/deploy.ts rollout rollback${mode === "test" ? " --mode test" : ""}`;
+  const cmd = rollbackBase(mode);
   const { target } = planRollback(deployments);
   if (target && !rollbackRefusal(deployments, "", false)) return cmd;
   return `${cmd} --version ${target || "<uuid>"}`;
@@ -477,7 +487,7 @@ export function rollbackCommand(mode: Mode, deployments: Deployment[] | undefine
 /** The command `rollout check` suggests when a check fails: rollbackCommand, and after a full deploy, another
  *  session's change or an earlier rollback (where a bare rollback refuses) also the `--force` form. */
 export function checkFailureHint(mode: Mode, deployments: Deployment[] | undefined): string {
-  const cmd = `node scripts/deploy.ts rollout rollback${mode === "test" ? " --mode test" : ""}`;
+  const cmd = rollbackBase(mode);
   if (!rollbackRefusal(deployments, "", false)) return `roll back with ${rollbackCommand(mode, deployments)}`;
   return (
     "the serving version didn't come from a rollout promote, so a bare rollback refuses; read rollout status, then " +

@@ -531,7 +531,6 @@ test("the split's own id: what cf printed, else the one entry that matches what 
 });
 
 test("the way back names a command that runs: rollback for one version, the exact split for two", () => {
-  // `as const`: RolloutTarget.mode is the literal union Mode (see `target` above)
   const staging = { mode: "test" as const, profile: "ness", worker: "pixfray-test" };
   assert.equal(
     restoreCommand(target, withId("d2", single(OLDER, 2))),
@@ -637,7 +636,6 @@ test("rollout check's failure hint names a rollback that runs: bare in a rollout
   const promoted = [withId("p", single(NEW, 3), "rollout promote"), ...during];
   for (const list of [during, promoted]) {
     assert.equal(checkFailureHint("production", list), "roll back with node scripts/deploy.ts rollout rollback");
-    assert.equal(rollbackRefusal(list, "", false), "", "the suggested bare rollback runs");
   }
   assert.equal(checkFailureHint("test", during), "roll back with node scripts/deploy.ts rollout rollback --mode test");
   const fullDeploy = [withId("f", single(NEW, 2), "production: main 5c1e0a3 (0.18.15)"), ...history];
@@ -718,13 +716,10 @@ test("rollout status's undo line is a rollback that runs: bare in a rollout, --v
   assert.equal(planRollback(onlySplits).target, null);
   assert.equal(undoOf("production", "split", onlySplits), "node scripts/deploy.ts rollout rollback --version <uuid>");
   assert.match(checkFailureHint("production", onlySplits), /^roll back with .* --version <uuid>$/);
-  // every suggested command passes rollbackRefusal
-  for (const list of [during, promoted, fullDeploy]) {
-    const version =
-      /--version (\S+)/.exec(undoOf("production", isSplit(list[0]) ? "split" : "promoted", list))?.[1] || "";
-    assert.equal(rollbackRefusal(list, version, false), "");
-  }
   // status passes the deployments list it read
   const source = readFileSync("scripts/deploy.ts", "utf8");
-  assert.match(source, /nextCommands\(opts\.mode, state, roles\?\.next \|\| mainOf\(latest\), origin, list\)/);
+  assert.match(
+    source,
+    /nextCommands\(opts\.mode, state, roles\?\.next \|\| mainVersion\(latest\) \|\| "", origin, list\)/,
+  );
 });

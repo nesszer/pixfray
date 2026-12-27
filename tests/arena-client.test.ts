@@ -73,13 +73,13 @@ function harness(
     ws.readyState = 1;
     ws.onopen();
   };
-  // a string goes out as it is (pong, broken JSON); anything else as JSON
   // a close from the server with a code, as a real socket reports it (readyState 3 first, then onclose)
   const closeWith = (code: number) => {
     const ws = must(sockets.at(-1));
     ws.readyState = 3;
     ws.onclose({ code });
   };
+  // a string goes out as it is (pong, broken JSON); anything else as JSON
   const send = (data: unknown) =>
     must(sockets.at(-1)).onmessage({ data: typeof data === "string" ? data : JSON.stringify(data) });
   return { client, sockets, events, snapshots, looks, fetches, open, closeWith, send, drops: () => drops };
@@ -118,14 +118,6 @@ test("arena client: a looks push goes to onLooks, not to events, and leaves the 
   assert.equal(h.events.length, 0);
   h.send({ type: "event", revision: 7, event: { id: "8", type: "challenge_created", at: Date.now() } });
   assert.equal(h.events.length, 1, "an event at the same revision still plays");
-  h.client.disconnect();
-});
-
-test("arena client: snapshots without serverNow pass through unchanged", () => {
-  const h = harness();
-  const at = Date.now() - 2000;
-  h.send({ type: "snapshot", revision: 1, players: [], events: [{ id: "1", type: "challenge_created", at }] });
-  assert.equal(h.events[0].at, at);
   h.client.disconnect();
 });
 
@@ -334,16 +326,6 @@ test("arena client watchdog: a room-full wait is not cut short by the 45 s watch
   assert.equal(h.sockets.length, 1, "no socket replacement while a room-full retry is pending");
   t.mock.timers.tick(14_970);
   assert.equal(h.sockets.length, 2, "the retry fires at 59.97 s");
-  h.client.disconnect();
-});
-
-test("arena client: an ordinary drop (1006) still reconnects within 1 s", (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
-  const h = harness();
-  h.open();
-  h.closeWith(1006);
-  t.mock.timers.tick(1000);
-  assert.equal(h.sockets.length, 2, "the fast retry is unchanged");
   h.client.disconnect();
 });
 

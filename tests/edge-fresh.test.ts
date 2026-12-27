@@ -9,24 +9,10 @@ import { record } from "../server/auth.ts";
 import { asEnv } from "./fakes.ts";
 import type { Loose } from "./fakes.ts";
 import { ORIGIN, SECRETS, namespace, req, sqliteAuth } from "./worker-fakes.ts";
+import { fakeCaches } from "./fake-edge-cache.ts";
 
 const PATH = "/api/catalog/nesszerra";
 const FRESH = PATH + "?fresh=1";
-
-/** A caches.default kept in a Map by URL, installed as the global for one test. */
-function fakeCaches(t: TestContext, { broken = false } = {}) {
-  const stored = new Map<string, Response>();
-  const cache = {
-    match: async (key: Request) => (broken ? Promise.reject(new Error("cache down")) : stored.get(key.url)?.clone()),
-    put: async (key: Request, r: Response) => {
-      if (broken) throw new Error("cache down");
-      stored.set(key.url, r);
-    },
-  };
-  Object.defineProperty(globalThis, "caches", { value: { default: cache }, configurable: true });
-  t.after(() => Reflect.deleteProperty(globalThis, "caches"));
-  return stored;
-}
 
 /** The worker with a room whose sprite list the test changes; every room request is recorded. */
 function environment(sprites: string[]) {
@@ -82,30 +68,6 @@ test("a fresh read 1 s or more after the copy was read asks the room again", asy
   const later = await worker.fetch(req(FRESH), f.env);
   assert.equal(later.headers.get("X-PixFray-Edge"), null, "1000 ms old: produced");
   assert.equal(roomHits(f, "/catalog"), 2);
-});
-
-test("a plain read keeps the copy for its 10 s", async (t) => {
-  const stored = fakeCaches(t);
-  const c = clock(t);
-  const f = environment(["a"]);
-  await worker.fetch(req(PATH), f.env);
-  assert.equal(stored.get(ORIGIN + PATH)?.headers.get("Cache-Control"), "public, max-age=10");
-  c.now += 5000;
-  const again = await worker.fetch(req(PATH), f.env);
-  assert.equal(again.headers.get("X-PixFray-Edge"), "hit");
-  assert.equal(roomHits(f, "/catalog"), 1, "5 s later: no room request");
-});
-
-test("a fresh read after a sprite was approved shows it when the copy was read more than 1 s earlier", async (t) => {
-  fakeCaches(t);
-  const c = clock(t);
-  const sprites = ["a"];
-  const f = environment(sprites);
-  assert.deepEqual(await ids(await worker.fetch(req(PATH), f.env)), ["player", "a"]);
-  c.now += 1500;
-  sprites.push("b"); // approved after the copy was read
-  c.now += 100;
-  assert.deepEqual(await ids(await worker.fetch(req(FRESH), f.env)), ["player", "a", "b"]);
 });
 
 test("the copy's read time is stored but never sent out", async (t) => {

@@ -1,28 +1,12 @@
 // The Worker's edge copy of /api/looks/<channel>?u=...: kept 2 s per channel and login list, never for the owner.
 import test from "node:test";
-import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
 import worker from "../server/worker.ts";
 import type { Env } from "../server/env.ts";
 import { looksLogins } from "../server/room-shared.ts";
 import { asEnv, type Loose } from "./fakes.ts";
 import { ORIGIN, SECRETS, memoryAuth, namespace, signedIn, req } from "./worker-fakes.ts";
-
-const HIT = "X-PixFray-Edge";
-
-// Its own copy of tests/worker.test.ts's fakeCaches: an in-memory caches.default.
-function fakeCaches(t: TestContext) {
-  const stored = new Map<string, Response>();
-  const cache = {
-    match: async (key: Request) => stored.get(key.url)?.clone(),
-    put: async (key: Request, r: Response) => {
-      stored.set(key.url, r);
-    },
-  };
-  Object.defineProperty(globalThis, "caches", { value: { default: cache }, configurable: true });
-  t.after(() => Reflect.deleteProperty(globalThis, "caches"));
-  return stored;
-}
+import { fakeCaches } from "./fake-edge-cache.ts";
 
 function setup() {
   const entries = new Map<string, Loose>(),
@@ -44,35 +28,6 @@ function setup() {
 }
 
 const get = (env: Env, path: string, cookie?: string) => worker.fetch(req(path, "GET", undefined, cookie), env);
-
-test("a looks list is stored per login list, normalised as the room reads it", async (t) => {
-  const stored = fakeCaches(t),
-    f = setup();
-  const first = await get(f.env, "/api/looks/nesszerra?u=Alice,bob");
-  assert.equal(first.status, 200);
-  const firstBody = await first.json<Loose>();
-  const again = await get(f.env, "/api/looks/nesszerra?u=@alice,BOB,alice");
-  assert.equal(again.headers.get(HIT), "hit");
-  assert.deepEqual(await again.json<Loose>(), firstBody);
-  assert.deepEqual(
-    f.room.asked.map((x) => x.search),
-    ["?u=alice%2Cbob"],
-    "the room is asked once",
-  );
-  assert.equal(
-    stored.get(ORIGIN + "/api/looks/nesszerra?u=alice%2Cbob")?.headers.get("Cache-Control"),
-    "public, max-age=2",
-  );
-});
-
-test("different login lists are different keys and answers", async (t) => {
-  fakeCaches(t);
-  const f = setup();
-  const one = await (await get(f.env, "/api/looks/nesszerra?u=alice")).json<Loose>();
-  const two = await (await get(f.env, "/api/looks/nesszerra?u=alice,bob")).json<Loose>();
-  assert.deepEqual([one.asked, two.asked], ["?u=alice", "?u=alice%2Cbob"]);
-  assert.equal(f.room.asked.length, 2);
-});
 
 test("the same list on two channels is two keys", async (t) => {
   const stored = fakeCaches(t),

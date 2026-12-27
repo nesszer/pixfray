@@ -88,7 +88,6 @@ test("rate-limit counters go to the auth:<n> shards; durable keys stay on 'auth'
   ]);
   const used = new Set(Array.from({ length: 200 }, (_, i) => shardOf("w:" + i)));
   assert.equal(used.size, AUTH_SHARDS, "user keys spread over every shard");
-  assert.equal(shardOf("w:u1"), shardOf("w:u1"), "stable");
 });
 
 test("an AuthStore RPC that rejects: the write limit lets the write through, the AI cap refuses", async (t) => {

@@ -13,10 +13,11 @@ import {
   SHARDS,
   chooseLines,
   coverage,
+  linesRun,
   missedLines,
   readReport,
   rerunLines,
-  uiRemote,
+  shardRun,
   uiSummary,
   wrongSeconds,
 } from "./lib/ui-box.ts";
@@ -37,15 +38,15 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 }
 
 const ranAgain: string[] = [];
-async function runBox(name: string, choice: string): Promise<Result> {
-  const first = await startBox(name, choice, browser);
+async function runBox(name: string, args: (browser: BoxBrowser) => string[]): Promise<Result> {
+  const first = await startBox(name, args(browser), browser);
   if (!fallsBack(process.env.TEST_BROWSER, first.status === "PASS", first.code)) return first;
   ranAgain.push(name);
   printFailures([first]);
-  return startBox(name + " Chromium", choice, "chromium");
+  return startBox(name + " Chromium", args("chromium"), "chromium");
 }
 
-function startBox(name: string, choice: string, browser: BoxBrowser): Promise<Result> {
+function startBox(name: string, args: string[], browser: BoxBrowser): Promise<Result> {
   const started = Date.now();
   return new Promise((resolve) => {
     let output = "";
@@ -60,7 +61,7 @@ function startBox(name: string, choice: string, browser: BoxBrowser): Promise<Re
     };
     let child: ChildProcess;
     try {
-      child = spawn("box", ["run", uiRemote(choice, browser)], { stdio: ["ignore", "pipe", "pipe"] });
+      child = spawn("box", args, { stdio: ["ignore", "pipe", "pipe"] });
     } catch (error) {
       output += String(error);
       finish(null);
@@ -97,7 +98,7 @@ function printReruns(results: Result[]) {
 }
 
 async function runLines(starts: number[]) {
-  const result = await runBox("line " + starts.join(", "), "UI_LINES=" + starts.join(","));
+  const result = await runBox("line " + starts.join(", "), (b) => linesRun(starts, b));
   printFailures([result]);
   const report = readReport(result.output);
   const pass = result.status === "PASS" && report !== null && missedLines(starts, report).length === 0;
@@ -109,7 +110,7 @@ async function runLines(starts: number[]) {
 
 async function runAll() {
   const results = await Promise.all(
-    Array.from({ length: SHARDS }, (_, i) => runBox(`shard ${i + 1}/${SHARDS}`, `UI_SHARD=${i + 1}/${SHARDS}`)),
+    Array.from({ length: SHARDS }, (_, i) => runBox(`shard ${i + 1}/${SHARDS}`, (b) => shardRun(i + 1, b))),
   );
   printFailures(results);
   const { text, code } = uiSummary(results, coverage(results.map((r) => readReport(r.output))));

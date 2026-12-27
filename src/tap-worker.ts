@@ -6,6 +6,7 @@ import { InteractiveSegmenter } from "@mediapipe/tasks-vision";
 import type { Img } from "./spritify.ts";
 import { MEDIAPIPE_DIR, MEDIAPIPE_FILES, MODEL_BYTES, MODEL_SHA256, MODEL_URL } from "./tap-files.ts";
 import { sharedLoader } from "./shared-load.ts";
+import { checkedModel, openTask, type Delegate } from "./worker-model.ts";
 
 /** x, y: the tap, 0-1 across the picture. */
 export type TapJob = { id: number; img: Img; x: number; y: number };
@@ -25,58 +26,20 @@ const scope = self as unknown as Worker;
 const at = (name: string) => new URL(MEDIAPIPE_DIR + "/" + name, self.location.href).href;
 const fileset = { wasmLoaderPath: at(MEDIAPIPE_FILES[0]), wasmBinaryPath: at(MEDIAPIPE_FILES[1]) };
 
-// The model, checked by size and SHA-256 so a changed file at Google's URL is refused.
-async function model() {
-  const res = await fetch(MODEL_URL);
-  if (!res.ok) throw new Error("model download: HTTP " + res.status);
-  const bytes = new Uint8Array(await res.arrayBuffer()),
-    hex = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))]
-      .map((b) => b.toString(16).padStart(2, "0"))
-      .join("");
-  if (bytes.length !== MODEL_BYTES || hex !== MODEL_SHA256) throw new Error("model file changed");
-  return bytes;
-}
-const open = async (bytes: Uint8Array<ArrayBuffer>, delegate: "GPU" | "CPU") => {
-  // The runtime clears self.ModuleFactory after each start, and a second import of the loader is cached and doesn't
-  // set it again, so the CPU retry after a failed GPU start sets it from the loader's default export.
-  const scopeFactory = self as unknown as { ModuleFactory?: unknown }; // the loader's global, read by the runtime
-  if (!scopeFactory.ModuleFactory) {
-    const loader: { default: unknown } = await import(/* @vite-ignore */ fileset.wasmLoaderPath);
-    scopeFactory.ModuleFactory = loader.default;
-  }
-  // The model goes in as a blob: URL of the checked bytes: 0.10.35 reads a URL into its file system, while its
-  // modelAssetBuffer path starts a graph with an empty model file.
-  const url = URL.createObjectURL(new Blob([bytes]));
-  try {
-    return await InteractiveSegmenter.createFromOptions(fileset, {
-      baseOptions: { modelAssetPath: url, delegate },
-      outputCategoryMask: false,
-      outputConfidenceMasks: true,
-    });
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-};
-
-let bytes: Promise<Uint8Array<ArrayBuffer>> | null = null,
-  segmenter: { seg: InteractiveSegmenter; delegate: "GPU" | "CPU" } | null = null;
+const modelBytes = checkedModel(MODEL_URL, MODEL_BYTES, MODEL_SHA256);
+let segmenter: { task: InteractiveSegmenter; delegate: Delegate } | null = null;
 // WebGL first; the CPU when the worker has no WebGL2 or the GPU graph fails.
 async function openSegmenter(cpu: boolean) {
-  bytes ??= model();
-  const b = await bytes.catch((error: unknown) => {
-    bytes = null; // a later tap tries the download again
-    throw error;
-  });
-  segmenter?.seg.close();
+  const b = await modelBytes();
+  segmenter?.task.close();
   segmenter = null;
-  if (!cpu)
-    try {
-      segmenter = { seg: await open(b, "GPU"), delegate: "GPU" };
-      return segmenter;
-    } catch {
-      // falls through to the CPU
-    }
-  segmenter = { seg: await open(b, "CPU"), delegate: "CPU" };
+  segmenter = await openTask(fileset, b, cpu, (fs, baseOptions) =>
+    InteractiveSegmenter.createFromOptions(fs, {
+      baseOptions,
+      outputCategoryMask: false,
+      outputConfidenceMasks: true,
+    }),
+  );
   return segmenter;
 }
 // Taps that arrive while the first load is still running wait on the same promise instead of starting the runtime
@@ -104,11 +67,11 @@ scope.onmessage = async ({ data }: MessageEvent<TapJob>) => {
     const t1 = performance.now();
     let prob: Float32Array;
     try {
-      prob = run(s.seg, data);
+      prob = run(s.task, data);
     } catch (error) {
       if (s.delegate === "CPU") throw error;
       s = await load(true); // the GPU graph failed on this machine: the same tap on the CPU
-      prob = run(s.seg, data);
+      prob = run(s.task, data);
     }
     const done: TapDone = {
       id: data.id,

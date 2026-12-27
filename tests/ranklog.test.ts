@@ -57,12 +57,6 @@ test("a fresh rank_log backfills the existing profiles at `now`, once", () => {
   assert.equal(logRows(sql).length, 2, "a second start does not backfill again");
 });
 
-test("an empty profiles table backfills nothing", () => {
-  const sql = profilesDb();
-  ensureRankLogSchema(sql, NOW);
-  assert.deepEqual(logRows(sql), []);
-});
-
 test("the triggers log a new profile and a change to elo, wins or losses, and nothing else", () => {
   const sql = profilesDb();
   ensureRankLogSchema(sql, Date.now());

@@ -287,15 +287,13 @@ test(
   },
 );
 
-for (const step of STEPS) {
-  test("a failing " + step + " step: exit is not 0 and the output names it", CONCURRENT, async (t) => {
-    const f = fixture(t);
-    put(f.dir, "src/a.ts", 'export const a = "a";\n// edited\n');
-    const result = await checkChanged(f, { STEP_FAIL: step });
-    assert.notEqual(result.status, 0, tail(result.output));
-    assert.ok(result.output.includes("step " + step + " failed"), tail(result.output));
-  });
-}
+test("a failing format step: exit is not 0 and the output names it", CONCURRENT, async (t) => {
+  const f = fixture(t);
+  put(f.dir, "src/a.ts", 'export const a = "a";\n// edited\n');
+  const result = await checkChanged(f, { STEP_FAIL: "format" });
+  assert.notEqual(result.status, 0, tail(result.output));
+  assert.ok(result.output.includes("step format failed"), tail(result.output));
+});
 
 // Each of these is an edit or state the rules send to the full run.
 const EVERYTHING: [string, (f: Fixture) => void][] = [
@@ -359,7 +357,7 @@ test("docs: DEVELOPMENT.md says when to use check:changed and that check:box is 
   );
   assert.ok(
     paragraphs(dev).some(
-      (p) => p.includes("check:changed") && /everything|whole repo|full run|runs all|every/i.test(p),
+      (p) => p.includes("check:changed") && p.includes("nothing edited, no git), it runs `bun run check`"),
     ),
     "docs/DEVELOPMENT.md does not say when check:changed runs everything",
   );

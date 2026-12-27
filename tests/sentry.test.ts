@@ -129,37 +129,6 @@ test("sentry room: a redelivered line counts once", async () => {
   assert.equal(rows(s)[0]!.messages, 1);
 });
 
-test("sentry: a plain line on a bot channel is counted, gets no reply, and never reaches the room's command path", async () => {
-  const recorded: Loose[] = [],
-    sent: Loose[] = [],
-    paths: string[] = [];
-  const res = await handleEventsub(
-    await signedChat(chatEvent({ message: { text: "hello there" } }), { broadcaster_user_id: "100", user_id: "bot1" }),
-    env,
-    deps({ recorded, sent, paths }),
-  );
-  assert.equal(res.status, 204);
-  assert.equal(recorded.length, 1);
-  assert.equal(recorded[0]!.userId, "2");
-  assert.deepEqual(sent, []);
-  assert.deepEqual(paths, []);
-});
-
-test("sentry: a command on a bot channel is counted and still answered", async () => {
-  const recorded: Loose[] = [],
-    sent: Loose[] = [],
-    paths: string[] = [];
-  const res = await handleEventsub(
-    await signedChat(chatEvent({ message: { text: "!ping" } }), { broadcaster_user_id: "100", user_id: "bot1" }),
-    env,
-    deps({ recorded, sent, paths, botReply: { replies: ["pong"] } }),
-  );
-  assert.equal(res.status, 204);
-  assert.equal(recorded.length, 1);
-  assert.deepEqual(sent[0]!.messages, ["pong"]);
-  assert.equal(paths.length, 1);
-});
-
 test("sentry: a recorder that throws leaves the command's reply unchanged", async () => {
   const recorded: Loose[] = [],
     sent: Loose[] = [],
@@ -552,6 +521,10 @@ const warmUp = (room: ChannelRoom) => {
   for (const id of ["w1", "w2", "w3"])
     room.ctx.storage.sql.exec("INSERT OR IGNORE INTO sentry_streams (stream_id, first_seen_at) VALUES (?, 0)", id);
 };
+const liveWarm = async (room: ChannelRoom) => {
+  await devLive(room, true, "s1");
+  warmUp(room);
+};
 const pingRows = (s: Setup) => Number(s.sql.exec("SELECT COUNT(*) AS n FROM sentry_pings").toArray()[0]!.n);
 /** The i-th webhook post's one embed. */
 const discordEmbed = (web: ReturnType<typeof webFake>, i: number) => {
@@ -618,8 +591,7 @@ test("sentry pings: one ping per chatter per stream", async (t) => {
   const web = webFake();
   t.mock.method(globalThis, "fetch", web.fetch);
   const s = setup({ SENTRY_DISCORD_WEBHOOK: HOOK });
-  await devLive(s.room, true, "s1");
-  warmUp(s.room);
+  await liveWarm(s.room);
   await sayWith(s.room, "2", "alice", feat({ letters: 30, upper: 30 }));
   await sayWith(s.room, "2", "alice", feat({ letters: 30, upper: 30 }));
   assert.equal(web.discordCalls().length, 1, "the second trip on the same stream is not pinged");
@@ -635,8 +607,7 @@ test("sentry pings: a sixth ping in a minute is held back, and the next ping tha
   const web = webFake();
   t.mock.method(globalThis, "fetch", web.fetch);
   const s = setup({ SENTRY_DISCORD_WEBHOOK: HOOK });
-  await devLive(s.room, true, "s1");
-  warmUp(s.room);
+  await liveWarm(s.room);
   const trip = (i: number, now: number) =>
     recordSentryChat(
       s.room,
@@ -654,31 +625,11 @@ test("sentry pings: a sixth ping in a minute is held back, and the next ping tha
   assert.equal(pingRows(s), 7);
 });
 
-test("sentry pings: with no webhook the row is still written and Discord is never fetched", async (t) => {
-  const web = webFake();
-  t.mock.method(globalThis, "fetch", web.fetch);
-  const s = setup();
-  await devLive(s.room, true, "s1");
-  warmUp(s.room);
-  assert.equal(
-    await recordSentryChat(
-      s.room,
-      "nesszerra",
-      { messageId: "x", userId: "2", login: "alice", features: feat({ letters: 30, upper: 30 }) },
-      NOW,
-    ),
-    true,
-  );
-  assert.equal(pingRows(s), 1);
-  assert.equal(web.calls.length, 0, "no fetch at all: no webhook and no Twitch lookup");
-});
-
 test("sentry pings: a Discord 500 leaves the line counted and the reply path unchanged", async (t) => {
   const web = webFake({ discord: 500 });
   t.mock.method(globalThis, "fetch", web.fetch);
   const s = setup({ SENTRY_DISCORD_WEBHOOK: HOOK });
-  await devLive(s.room, true, "s1");
-  warmUp(s.room);
+  await liveWarm(s.room);
   const r = await sayWith(s.room, "2", "alice", feat({ letters: 30, upper: 30 }));
   assert.equal(r.status, 200);
   assert.equal(r.body.recorded, true);
@@ -838,8 +789,7 @@ test("sentry rules: the same line three times in a minute trips repeat_spam, and
   const web = webFake();
   t.mock.method(globalThis, "fetch", web.fetch);
   const s = setup({ SENTRY_DISCORD_WEBHOOK: HOOK });
-  await devLive(s.room, true, "s1");
-  warmUp(s.room);
+  await liveWarm(s.room);
   const same = (i: number, now: number) =>
     recordSentryChat(
       s.room,
@@ -923,8 +873,7 @@ test("sentry settings: the stored level is the one the rules use", async (t) => 
   const web = webFake({ createdAt: Date.now() - 1000 * DAY });
   t.mock.method(globalThis, "fetch", web.fetch);
   const s = setup({ SENTRY_DISCORD_WEBHOOK: HOOK });
-  await devLive(s.room, true, "s1");
-  warmUp(s.room);
+  await liveWarm(s.room);
   // 15 letters, 12 of them upper (80%): caps_wall trips at level 5 (12 letters, 70%), not at level 3 (20 letters)
   await sayWith(s.room, "5", "shouter", feat({ hash: "0000000a" }));
   await sayWith(s.room, "5", "shouter", feat({ letters: 15, upper: 12, hash: "0000000b" }));

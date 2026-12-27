@@ -15,7 +15,7 @@ export function builtIn(catalog: Catalog[]): Catalog[] {
 }
 
 // The idle frame: animations.idle[0], else the first frame (the same frame composeLook draws).
-export function idleFrame(entry: Catalog): Frame {
+function idleFrame(entry: Catalog): Frame {
   const frame = entry.animations.idle?.[0] ?? entry.frames[0];
   if (!frame) throw new Error(entry.id + ": no frame");
   return frame;

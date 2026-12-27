@@ -1,13 +1,9 @@
 import { authStub, randomToken, record } from "./auth.ts";
 import { channelState, LOGIN } from "./channels.ts";
-import { json, postJson } from "./http.ts";
+import { fail, json, postJson } from "./http.ts";
 import { parseRestore } from "./parse.ts";
 import type { Env } from "./env.ts";
-import type { JsonObject } from "./parse.ts";
 import type { OwnerContext, RouteArgs } from "./developer.ts";
-
-const fail = (status: number, error: string, reason: string, extra: JsonObject = {}): Response =>
-  json({ error, reason, ...extra }, status);
 
 // Point-in-time restore. Cloudflare keeps 30 days of every change to a room's SQLite storage (fighters, ranks, dollars,
 // settings, logs), so one channel can go back to any minute in that window. POST {channel, at} restores to `at`;

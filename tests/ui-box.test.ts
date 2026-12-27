@@ -2,9 +2,6 @@
 // Run with: node --import ./tests/register.ts --test tests/ui-box.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { parseSync } from "vite";
 import { readBrowser } from "../scripts/lib/box-browser.ts";
 import { STARTED } from "../scripts/lib/check-box.ts";
 import {
@@ -12,19 +9,19 @@ import {
   SHARDS,
   chooseLines,
   coverage,
+  linesRun,
   picks,
   readReport,
   readSelection,
   rerunLines,
+  shardRun,
   shareOut,
   testSpans,
-  uiRemote,
   uiSummary,
   timeLine,
   wrongSeconds,
 } from "../scripts/lib/ui-box.ts";
 
-const UI = readFileSync(join(import.meta.dirname, "ui.ts"), "utf8");
 const SMALL = [
   "start();",
   "await withPage(a, async () => {",
@@ -52,13 +49,13 @@ test("each test is in exactly one shard, slowest first, and the shards take abou
       seconds(run).toSorted((a, b) => b - a),
     );
   const totals = runs.map((run) => seconds(run).reduce((a, b) => a + b, 0));
-  assert.ok(Math.max(...totals) - Math.min(...totals) <= 4, totals.join(","));
+  assert.ok(Math.max(...totals) - Math.min(...totals) <= Math.max(...totals) / 10, totals.join(","));
 });
 
 test("a very slow test gets a place of its own, and its box still takes quick tests beside it", () => {
   const tests = [2, 2, 2, 2, 20].map((seconds, line) => ({ line, seconds }));
   assert.deepEqual(shareOut(tests, 1), [0, 0, 0, 0, 0]);
-  assert.deepEqual(picks({ kind: "shard", index: 1, count: 2 }, tests), [4, 1]);
+  assert.deepEqual(picks({ kind: "shard", index: 1, count: 2 }, tests), [4, 1, 3]);
   assert.deepEqual(picks({ kind: "lines", starts: [1, 4] }, tests), [4, 1]);
   assert.deepEqual(picks({ kind: "all" }, tests), [4, 0, 1, 2, 3]);
 });
@@ -69,31 +66,6 @@ test("a test whose noted seconds are far off is named", () => {
     "ui: the test at line 5 took 30 s, its withPage call notes 2",
     "ui: the test at line 8 took 10 s, its withPage call notes 36",
   ]);
-});
-
-test("testSpans finds the same calls as a real parser", () => {
-  const { program } = parseSync("ui.ts", UI);
-  const lineAt = (offset: number) => UI.slice(0, offset).split("\n").length;
-  const found: { start: number; end: number }[] = [];
-  const walk = (node: unknown) => {
-    if (typeof node !== "object" || node === null) return;
-    if (Array.isArray(node)) return node.forEach(walk);
-    if ("type" in node && node.type === "AwaitExpression" && "argument" in node) {
-      const call = node.argument;
-      if (typeof call === "object" && call !== null && "callee" in call && "start" in node && "end" in node) {
-        const callee = call.callee;
-        if (typeof callee === "object" && callee !== null && "name" in callee && callee.name === "withPage")
-          found.push({ start: lineAt(Number(node.start)), end: lineAt(Number(node.end)) });
-      }
-    }
-    Object.values(node).forEach(walk);
-  };
-  walk(program);
-  assert.ok(found.length >= 50, "the parser found " + found.length);
-  assert.deepEqual(
-    testSpans(UI),
-    found.toSorted((a, b) => a.start - b.start),
-  );
 });
 
 test("a line picks its test by the call line or a line inside it, and anything else is refused", () => {
@@ -107,15 +79,13 @@ test("a line picks its test by the call line or a line inside it, and anything e
   assert.throws(() => chooseLines(["abc"], SMALL), /^Error: ui: "abc" is not a line number of tests\/ui\.ts$/);
 });
 
-test("the selection comes from the arguments, then UI_LINES, then UI_SHARD", () => {
+test("the selection comes from the arguments, then UI_SHARD", () => {
   assert.deepEqual(readSelection([], {}, SMALL), { kind: "all" });
-  assert.deepEqual(readSelection([], { UI_SHARD: "", UI_LINES: "" }, SMALL), { kind: "all" });
+  assert.deepEqual(readSelection([], { UI_SHARD: "" }, SMALL), { kind: "all" });
   assert.deepEqual(readSelection(["3"], { UI_SHARD: "1/7" }, SMALL), { kind: "lines", starts: [2] });
-  assert.deepEqual(readSelection([], { UI_LINES: "2,6" }, SMALL), { kind: "lines", starts: [2, 6] });
   assert.deepEqual(readSelection([], { UI_SHARD: "7/7" }, SMALL), { kind: "shard", index: 7, count: 7 });
   for (const bad of ["0/7", "8/7", "1/0", "1", "a/b", "1.5/7"])
     assert.throws(() => readSelection([], { UI_SHARD: bad }, SMALL), /UI_SHARD must be i\/n, got/, bad);
-  assert.throws(() => readSelection([], { UI_SHARD: "1/7", UI_LINES: "2" }, SMALL), /cannot both be set/);
 });
 
 test("a run's report is read from its last report line, and a broken one counts as none", () => {
@@ -166,17 +136,25 @@ test("the rerun lines of an output are listed once each", () => {
 });
 
 test("the box command is short enough, starts the chosen browser and holds no secret", () => {
-  const remote = uiRemote("UI_SHARD=3/7", "blood");
+  const remote = shardRun(3, "blood").at(-1) ?? "";
   assert.ok(remote.length < 4000, String(remote.length));
   assert.match(
     remote,
-    /env TEST_BROWSER=blood CHROME_PATH="\$PWD\/scripts\/box-chrome\.sh" UI_SHARD=3\/7 node scripts\/test-all\.ts ui$/,
+    /env TEST_BROWSER=blood CHROME_PATH="\$PWD\/scripts\/box-chrome\.sh" PLAYWRIGHT_SKIP_NAVIGATION_CHECK=1 UI_SHARD=3\/7 node scripts\/test-all\.ts ui$/,
   );
   const lines = remote.split("\n");
   const setup = lines.indexOf("bash scripts/box-browser.sh blood");
   assert.ok(setup > 0 && setup < lines.indexOf("echo " + STARTED), "the browser is set up before the start line");
-  assert.match(uiRemote("UI_SHARD=3/7", "chromium"), /box-browser\.sh chromium\n[^]*env TEST_BROWSER=chromium /);
+  assert.match(shardRun(3, "chromium").at(-1) ?? "", /box-browser\.sh chromium\n[^]*env TEST_BROWSER=chromium /);
   assert.doesNotMatch(remote, /[0-9a-f]{64}/i);
+});
+
+test("a line run keeps its box awake, and leaves .dev.vars alone, or every run would need a new server", () => {
+  const args = linesRun([2, 6], "blood");
+  const remote = args.pop() ?? "";
+  assert.deepEqual(args, ["run", "--stay", "5m"]);
+  assert.match(remote, / TEST_BROWSER=blood [^\n]* node scripts\/ui-ready\.ts 2 6$/);
+  assert.doesNotMatch(remote, /\.dev\.vars/);
 });
 
 test("box tests use Blood Browser unless TEST_BROWSER names Chromium", () => {

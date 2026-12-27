@@ -135,9 +135,18 @@ test("pingLimiter allows 5 per rolling minute, then holds back", () => {
   for (let i = 0; i < 5; i++) assert.equal(limit.take(1_000 + i), true);
   assert.equal(limit.take(1_010), false);
   assert.equal(limit.take(1_020), false);
-  assert.equal(limit.held(), 2);
   assert.equal(limit.drain(), 2);
-  assert.equal(limit.held(), 0);
+  assert.equal(limit.drain(), 0);
+});
+
+test("pingLimiter giveBack puts held-back pings back for the next drain", () => {
+  const limit = pingLimiter();
+  for (let i = 0; i < 5; i++) assert.equal(limit.take(1_000 + i), true);
+  assert.equal(limit.take(1_010), false);
+  assert.equal(limit.take(1_020), false);
+  assert.equal(limit.drain(), 2);
+  limit.giveBack(2); // a post that failed to go out
+  assert.equal(limit.drain(), 2);
   assert.equal(limit.drain(), 0);
 });
 
@@ -148,21 +157,7 @@ test("pingLimiter window rolls: a slot frees 60 s after its ping", () => {
   // All five pings are 60 s old at 60_000, so all five slots are free again.
   for (let i = 0; i < 5; i++) assert.equal(limit.take(60_000), true);
   assert.equal(limit.take(60_000), false);
-  assert.equal(limit.held(), 2);
-});
-
-test("sendSentryNotice posts the embed with no mentions and answers true on 2xx", async () => {
-  const calls: { url: string; body: Record<string, unknown> }[] = [];
-  const fakeFetch = (async (url: string | URL | Request, init?: RequestInit) => {
-    calls.push({ url: String(url), body: JSON.parse(String(init?.body)) });
-    return new Response(null, { status: 204 });
-  }) as unknown as typeof fetch;
-  const env = asEnv({ SENTRY_DISCORD_WEBHOOK: HOOK });
-  const embed = sentryStatusEmbed("miolafff", { enabled: false, level: 3 }, "owner", false, AT);
-  assert.equal(await sendSentryNotice(env, embed, fakeFetch), true);
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0]!.url, HOOK);
-  assert.deepEqual(calls[0]!.body, { embeds: [embed], allowed_mentions: { parse: [] } });
+  assert.equal(limit.drain(), 2);
 });
 
 test("sendFeedbackNotice uses its own webhook, falls back to the sentry one, and sentry pings never use it", async () => {

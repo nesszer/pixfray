@@ -17,7 +17,6 @@
     "server/room-routes.ts": 1,
     "server/room-shared.ts": 2,
     "server/sentry.ts": 2,
-    "server/sprites.ts": 1,
     "server/upgrades.ts": 1,
     "server/uploads.ts": 2,
     "server/worker.ts": 3,

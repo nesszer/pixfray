@@ -6,12 +6,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import zlib from "node:zlib";
 import * as png from "../scripts/lib/png-io.ts";
-import { loadSet, type CutoutEntry } from "../scripts/lib/cutout-score.ts";
 
 // A fixed-seed generator (mulberry32), so every run and every machine sees the same numbers.
 function rng(seed: number): () => number {
@@ -348,25 +344,10 @@ test("encoders and resizers give the stored results", () => {
       assert.equal(c.crc, zlib.crc32(Buffer.concat([Buffer.from(c.type, "latin1"), c.body])), c.type + " CRC");
 });
 
-test("loadSet decodes only the pictures it is asked for", () => {
-  const set = path.join(import.meta.dirname, "fixtures", "cutout");
-  // manifest.json is written by scripts/cutout-set.ts as a list of CutoutEntry.
-  const manifest = JSON.parse(readFileSync(path.join(set, "manifest.json"), "utf8")) as CutoutEntry[];
-  const entry = manifest[2];
-  assert.ok(entry, "the fixture set has a third entry");
-  const dir = mkdtempSync(path.join(os.tmpdir(), "png-io-"));
-  try {
-    // Only the third picture's files are copied; the other 25 are missing from the folder.
-    copyFileSync(path.join(set, "manifest.json"), path.join(dir, "manifest.json"));
-    copyFileSync(path.join(set, entry.name + ".png"), path.join(dir, entry.name + ".png"));
-    copyFileSync(path.join(set, entry.name + ".mask.png"), path.join(dir, entry.name + ".mask.png"));
-    const input = png.decodePng(readFileSync(path.join(set, entry.name + ".png")));
-    const got = loadSet(dir, (i) => i === 2);
-    assert.deepEqual(
-      got.map((p) => [p.entry.name, p.img.width, p.img.height, p.truth.length]),
-      [[entry.name, input.width, input.height, input.width * input.height]],
-    );
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+test("a palette index equal to the entry count is refused", () => {
+  const pal = Buffer.from([255, 0, 0, 0, 255, 0]);
+  const picture = (index: number) =>
+    file({ width: 1, height: 1, depth: 8, ctype: 3, palette: pal, raw: scanlines([packRow([index], 8)], 1, 0) });
+  assert.deepEqual([...png.decodePng(picture(1)).data], [0, 255, 0, 255]);
+  assert.throws(() => png.decodePng(picture(2)), /bad PNG palette index 2/);
 });

@@ -15,6 +15,7 @@ import { readFileSync } from "node:fs";
 import site from "../site.config.js";
 import { pendingFragments } from "./lib/changes.ts";
 import { cfEnv, runAsync } from "./lib/cf.ts";
+import { healthRead, healthStreak, pinnedReadFailure } from "./lib/health.ts";
 import { overrideHeader } from "./lib/prod-check.ts";
 import {
   ancestry,
@@ -89,67 +90,13 @@ function cfJson(args: string[], env?: NodeJS.ProcessEnv): string {
   return r.stdout;
 }
 
-/** One /api/health read: its commit and the server's Date header ("" when unreadable). `headers` pins a version. */
-async function healthRead(
-  origin: string,
-  headers: Record<string, string> = {},
-): Promise<{ commit: string; date: string }> {
-  try {
-    const r = await fetch(origin + "/api/health", { headers, signal: AbortSignal.timeout(10_000) });
-    const body: unknown = await r.json();
-    const commit =
-      typeof body === "object" && body && "commit" in body && typeof body.commit === "string" ? body.commit : "";
-    // Cloudflare always sends Date; the local clock stands in only for an answer without one.
-    return { commit, date: r.headers.get("date") ?? new Date(Date.now()).toUTCString() };
-  } catch {
-    return { commit: "", date: "" };
-  }
-}
-
-/** Reads /api/health with `headers` until it reports `commit` 3 times in a row. Exits 1 at once when that takes over 60 s. */
-async function settle(origin: string, commit: string, headers: Record<string, string>, label: string): Promise<void> {
-  const until = Date.now() + 60_000;
-  let run = 0;
-  for (;;) {
-    const now = await healthRead(origin, headers);
-    run = now.commit === commit ? run + 1 : 0;
-    if (run >= 3) return;
-    if (Date.now() > until)
-      fail(
-        `${label} did not report ${commit} 3 times in a row within 60 s (last answer: ${now.commit || "no commit"})`,
-      );
-    await new Promise((resolve) => setTimeout(resolve, run ? 1000 : 3000));
-  }
-}
-
-async function healthCommit(origin: string): Promise<string> {
-  try {
-    const r = await fetch(origin + "/api/health", { signal: AbortSignal.timeout(10_000) });
-    const body: unknown = await r.json();
-    return typeof body === "object" && body && "commit" in body && typeof body.commit === "string" ? body.commit : "";
-  } catch {
-    return "";
-  }
-}
-
 // Read /api/health until it reports `commit` `streak` times in a row (up to 60 s). A traffic change reaches every
 // Cloudflare location within seconds, not at once: on staging the first matching read after a promote was followed
 // by an old one, so the rollout steps ask for 10 in a row.
 async function waitForHealth(origin: string, commit: string, version: string, streak = 1) {
-  const until = Date.now() + 60_000;
-  let run = 0;
-  for (;;) {
-    const now = await healthCommit(origin);
-    run = now === commit ? run + 1 : 0;
-    if (run >= streak) {
-      console.log(
-        `${origin}/api/health reports ${commit} (${version})${streak > 1 ? `, ${streak} reads in a row` : ""}`,
-      );
-      return;
-    }
-    if (Date.now() > until) fail(`${origin}/api/health still reports ${now || "no commit"} after 60 s, not ${commit}`);
-    await new Promise((resolve) => setTimeout(resolve, run ? 1000 : 3000));
-  }
+  const r = await healthStreak(origin, commit, streak, {});
+  if (!r.ok) fail(`${origin}/api/health still reports ${r.last || "no commit"} after 60 s, not ${commit}`);
+  console.log(`${origin}/api/health reports ${commit} (${version})${streak > 1 ? `, ${streak} reads in a row` : ""}`);
 }
 
 /** The checks every deploy and `rollout start` run first (docs/LIVE_FIX.md "The deploy wrapper" 1 to 4); exits on
@@ -188,7 +135,7 @@ async function guard(opts: DeployOpts) {
   const deployment = parseDeployments(
     cfJson([...profile, "workers", "deployments", "list", "--worker", worker, "--per-page", "1"]),
   );
-  const health = await healthCommit(origin);
+  const health = (await healthRead(origin)).commit;
   const live = (deployment?.versions || []).map((split) => {
     const info = parseVersion(
       cfJson([...profile, "workers", "versions", "get", split.versionId, "--worker-id", worker]),
@@ -388,7 +335,8 @@ async function rollout(r: RolloutOpts) {
     else if (isSplit(latest)) console.log("  a split this tool didn't plan (not two versions)");
     if (r.action === "status") {
       const state = roles ? "split" : "promoted";
-      for (const line of nextCommands(opts.mode, state, roles?.next || mainOf(latest), origin, list)) console.log(line);
+      for (const line of nextCommands(opts.mode, state, roles?.next || mainVersion(latest) || "", origin, list))
+        console.log(line);
       return;
     }
     // --soak: wait until the newest deployment has served that long, and until every live version with a commit
@@ -400,14 +348,12 @@ async function rollout(r: RolloutOpts) {
       console.log(`soak: waiting ${Math.ceil(left / 1000)} s until deployment ${latest.id} has served ${r.soak} s`);
       await Promise.all([
         new Promise((resolve) => setTimeout(resolve, left)),
-        ...pinned.map(({ info }) =>
-          settle(
-            origin,
-            info.commit,
-            { "Cloudflare-Workers-Version-Overrides": overrideHeader(worker, info.id) },
-            info.id,
-          ),
-        ),
+        ...pinned.map(async ({ info }) => {
+          const r = await healthStreak(origin, info.commit, 3, {
+            "Cloudflare-Workers-Version-Overrides": overrideHeader(worker, info.id),
+          });
+          if (!r.ok) fail(pinnedReadFailure(info.id, info.commit, r.last));
+        }),
       ]);
       const after = readDeployments(cfRead, opts.profile, worker);
       if (!after) fail("the deployments list could not be read after the soak; run check again");
@@ -424,7 +370,7 @@ async function rollout(r: RolloutOpts) {
         : ["--no-expect"];
       return { id: info.id, args: ["tests/prod-check.ts", ...expect, "--version-id", info.id] };
     });
-    const watched = roles?.next || mainOf(latest);
+    const watched = roles?.next || mainVersion(latest) || "";
     const logArgs = [
       "scripts/logs.ts",
       ...(opts.mode === "test" ? ["--mode", "test"] : []),
@@ -515,8 +461,6 @@ async function rollout(r: RolloutOpts) {
   if (/^[0-9a-f]{40}$/.test(info.commit)) await waitForHealth(origin, info.commit, info.version, 10);
   for (const line of nextCommands(opts.mode, "rolled-back", plan.target, origin)) console.log(line);
 }
-
-const mainOf = (d: Deployment) => mainVersion(d) || "";
 
 try {
   const argv = process.argv.slice(2);

@@ -46,7 +46,7 @@ const s: {
   prob: Float32Array | null;
   tapping: boolean;
   reading: boolean;
-  walk: { still: Img; sheet: Img } | null;
+  walk: Walk | null;
   walkBusy: boolean;
   sending: boolean;
   redrawing: boolean;
@@ -204,12 +204,7 @@ function poseFailed(message: string) {
   clearPoseTimer();
   poseWorker?.terminate();
   poseWorker = null;
-  walkBuild = null;
-  s.walkBusy = false;
-  s.walk = null;
-  stopWalk();
-  stopWalk = () => {};
-  walkCanvas.hidden = true;
+  cancelWalk();
   setStatus(walkStatus, message, "warning");
   render();
 }
@@ -279,9 +274,7 @@ worker.onmessage = ({ data }: MessageEvent<SpriteReply>) => {
       setStatus(walkStatus, "Walk ready. A mod checks it before it shows.", "ok");
     } else {
       s.walk = null;
-      stopWalk();
-      stopWalk = () => {};
-      walkCanvas.hidden = true;
+      cancelWalk();
       setStatus(walkStatus, WALK_REFUSED, "warning");
     }
     render();
@@ -609,12 +602,13 @@ sendBtn.addEventListener("click", async () => {
     render();
     return;
   }
+  const noWalk = walk && r.data?.pending?.hasWalk !== true;
   setStatus(
     status,
-    walk && r.data?.pending?.hasWalk !== true
+    noWalk
       ? "Sent without the walk. Try again in a few minutes."
       : "Sent. A mod will check it; it shows in your character list once approved.",
-    walk && r.data?.pending?.hasWalk !== true ? "warning" : "ok",
+    noWalk ? "warning" : "ok",
   );
   s.source = s.redrawn = s.sprite = null;
   cancelWalk();

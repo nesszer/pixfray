@@ -32,6 +32,7 @@ import {
   chatFeedbackUsageText,
   chatGiveText,
   chatHelpText,
+  chatNewWeekText,
   chatReplyText,
   chatResultText,
   chatTarget,
@@ -68,12 +69,13 @@ import {
   lootLive,
   owned,
   ownsItem,
-  payDuels,
+  settleDuels,
   resetPair,
   streamNews,
   wallet,
 } from "./room-economy.ts";
 import { nextDropAt, nextReminderAt, timersParked } from "./room-parking.ts";
+import { crownResult, sayNewWeek } from "./crown.ts";
 import { cosmeticItem } from "./cosmetics.ts";
 import {
   LOOT_OPEN_STALE_MS,
@@ -309,7 +311,8 @@ export async function botCommand(
     );
   }
   if (off) return json({ ok: true, reason: "bot_off", reply: "" });
-  if (!fake) await postResults(room, channel, Date.now());
+  const heardAt = Date.now();
+  if (!fake) await postResults(room, channel, heardAt);
   if (feedbackWord) {
     // Every viewer, live or offline, with no saved fighter. The row is saved before say(), so a full reply cap still saves.
     const userId = validUserId(ev.chatter_user_id),
@@ -1023,7 +1026,7 @@ export function processChatMessage(
         }
       }
     }
-    let changed = payDuels(room, state) || steps.some((r) => r.changed);
+    let changed = settleDuels(room, state, now) || steps.some((r) => r.changed);
     if (changed || now - (Number(state.chat.lastSeen) || 0) >= LAST_SEEN_WRITE_MS) {
       state.chat.lastSeen = now;
       room.writeState(state);
@@ -1430,6 +1433,7 @@ async function postResultsOnce(room: ChannelRoom, channel: string, now: number):
       lPay: d.payout?.[loser],
       wHp: d.hp[d.winnerId as string],
       wMax: d.maxHp?.[d.winnerId as string] ?? d.rules?.maxHp,
+      crown: crownResult(room, d, now),
     });
     const { replies } = sendBotLines(room, [line], channel, 1);
     if (!replies.length) return;
@@ -1443,7 +1447,22 @@ async function postResultsOnce(room: ChannelRoom, channel: string, now: number):
       d.revealAt,
     );
   }
+  const ranked = due.findLast((d) => !d.unrated);
+  if (ranked) await postNewWeek(room, channel, ranked.revealAt ?? now);
 }
+
+// Last week's winner (sayNewWeek), only after every due result went out, so it never takes a result's place under a cap.
+// Takes no reserved line; when it can't go out, the next ranked result brings it.
+const postNewWeek = (room: ChannelRoom, channel: string, now: number): Promise<void> =>
+  sayNewWeek(room, now, async (won) => {
+    const text = chatNewWeekText(won, room.readState(channel).config.botCompact);
+    const sender = botSender(room),
+      line = sender && sendBotLines(room, [text], channel).replies[0];
+    if (!line) return false;
+    const { out, failed } = await sendAsBot(room, sender, line);
+    noteBotSent(room, channel, [out]);
+    return !failed && out.reason !== "bot_busy"; // bot_busy: the bot's shared budget was full
+  });
 
 type BotSender = { broadcaster_id: string; bot_id: string; origin: string };
 // Who the bot posts as, in which channel and for which site, saved from a bot command (bot_reminder); null before one.

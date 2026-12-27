@@ -3,13 +3,14 @@
 // node --import ./tests/register.ts --test tests/eventsub-owner.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { eventsubSecret, handleEventsub, signEventsub } from "../server/eventsub.ts";
+import { handleEventsub } from "../server/eventsub.ts";
 import type { EventsubDeps } from "../server/eventsub.ts";
 import * as channels from "../server/channels.ts";
 import { isOn } from "../server/channels.ts";
 import { REDEMPTION_TYPE } from "../server/points.ts";
 import type { Reads } from "../server/request-auth.ts";
 import { asEnv } from "./fakes.ts";
+import { signedDelivery } from "./eventsub-request.ts";
 import { shortWaits } from "./short-waits.ts";
 import { builtinIds, ORIGIN, SECRETS } from "./worker-fakes.ts";
 
@@ -50,19 +51,7 @@ function deps(over: Partial<EventsubDeps> = {}): EventsubDeps {
 }
 async function signed(type: string, subType: string, condition: object, event: object): Promise<Request> {
   const raw = JSON.stringify({ subscription: { id: "sub-1", status: "enabled", condition }, event });
-  const id = "owner-" + ++deliveries,
-    timestamp = new Date(NOW).toISOString();
-  return new Request(ORIGIN + "/api/eventsub", {
-    method: "POST",
-    headers: {
-      "Twitch-Eventsub-Message-Id": id,
-      "Twitch-Eventsub-Message-Timestamp": timestamp,
-      "Twitch-Eventsub-Message-Signature": await signEventsub(await eventsubSecret(env), id, timestamp, raw),
-      "Twitch-Eventsub-Message-Type": type,
-      "Twitch-Eventsub-Subscription-Type": subType,
-    },
-    body: raw,
-  });
+  return signedDelivery(env, "owner-" + ++deliveries, new Date(NOW).toISOString(), type, subType, raw);
 }
 const chatEvent = (over: Record<string, unknown> = {}) => ({
   broadcaster_user_id: BUILT_IN_ID,
@@ -141,7 +130,7 @@ test("shared chat is routed by the broadcaster id the channel is signed up with"
   reset();
   builtinIds(t, { nesszerra: BUILT_IN_ID });
   await sayChat(chatEvent({ source_broadcaster_user_id: "9", source_broadcaster_user_login: "othercast" }));
-  assert.equal(paths.length, 1);
+  assert.deepEqual(paths, ["nesszerra /eventsub"]);
 });
 
 test("a renamed streamer keeps routing; the account that took the old login is dropped", async () => {

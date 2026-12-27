@@ -44,15 +44,6 @@ test("the command runs accept, then the duel, then the win", () => {
   assert.deepEqual(practiceStep(fighting, { kind: "tick", now: 4 + ACCEPT_DELAY + DUEL_END + 0.1 }), { phase: "won" });
 });
 
-test("leaving halfway and entering again starts from the command", () => {
-  const halfway = run([{ kind: "enter" }, sendAt("!fight @trainingbot", 0), { kind: "tick", now: 2 }]);
-  assert.equal(halfway.phase, "fighting");
-  const left = practiceStep(halfway, { kind: "leave" });
-  assert.deepEqual(left, { phase: "idle" });
-  const again = run([{ kind: "enter" }, sendAt("!fight @trainingbot", 5), { kind: "tick", now: 5 + ACCEPT_DELAY }]);
-  assert.deepEqual(again, { phase: "fighting", startedAt: 5 + ACCEPT_DELAY });
-});
-
 test("enter while practice is already open keeps the duel", () => {
   const fighting = run([{ kind: "enter" }, sendAt("!fight @trainingbot", 0), { kind: "tick", now: 1 }]);
   assert.deepEqual(practiceStep(fighting, { kind: "enter" }), fighting);

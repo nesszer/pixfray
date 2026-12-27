@@ -15,15 +15,15 @@ import { ensureSetupSchema, markStep, welcomeFirstOverlay } from "./setup-steps.
 import { count, ensureTrackerSchema, noteAlarm, settleCounts, trace } from "./tracker.ts";
 import { botDropText, checkChatSubscription } from "./eventsub.ts";
 import { accountCreatedAt } from "./accounts.ts";
-import { admitCommand, isCommand } from "./chat-budget.ts";
-import { EVENTSUB_DEDUPE_MS, releaseMessage } from "./dedupe.ts";
+import { admitCommand, isCommand, releaseCommand } from "./chat-budget.ts";
+import { EVENTSUB_DEDUPE_MS } from "./dedupe.ts";
 import { STATS } from "./upgrades.ts";
 import { duringWrite } from "./room-kept.ts";
 import { ensurePointsSchema } from "./points.ts";
 import { ensurePetSchema } from "./pets.ts";
 import { ensureBalanceTriggers } from "./balances.ts";
 import { ensureSpriteSchema, SPRITE_COLUMNS } from "./sprites.ts";
-import { chatEventText, chatReminderText } from "./replies.ts";
+import { chatEventText, chatHelpText } from "./replies.ts";
 import { duelInactivityMs } from "./model.ts";
 import type { Duel, GameEvent, GameState, LootShow, ReduceOutput, Snapshot } from "./model.ts";
 import type { Env } from "./env.ts";
@@ -59,7 +59,8 @@ import {
   queueHeld,
   sendAsBot,
 } from "./room-bot.ts";
-import { botMayPost, currentStream, payDuels, streamNews, syncPetBoosts } from "./room-economy.ts";
+import { botMayPost, currentStream, settleDuels, streamNews, syncPetBoosts } from "./room-economy.ts";
+import { champion, createCrownTables, forgetCrown } from "./crown.ts";
 import { ensureSentrySchema } from "./sentry.ts";
 import { ensureFeedbackSchema } from "./feedback.ts";
 import { ensureStraySchema, isResetting, noteWrite, strayBlocked, strayMessage } from "./stray-sockets.ts";
@@ -239,6 +240,7 @@ export class ChannelRoom extends DurableObject<Env> {
       str("pet"),
     ]);
     ensureBalanceTriggers(sql);
+    createCrownTables(sql);
     const rolled = ensurePetSchema(sql);
     ensureSpriteSchema(sql);
     for (const [table, columns] of SPRITE_COLUMNS) addColumns(sql, table, columns);
@@ -403,9 +405,7 @@ export class ChannelRoom extends DurableObject<Env> {
     this.stateCache = { document, state: { channel: state.channel, value: normalizedState(state.channel, state) } };
   }
 
-  /**
-   * ctx.storage.transactionSync for any work that may call writeState: a throw rolls back and drops the state cache.
-   */
+  /** ctx.storage.transactionSync for any work that may call writeState: a throw rolls back and drops the state cache. */
   transaction<T>(fn: () => T): T {
     try {
       return duringWrite(this.ctx, () => this.ctx.storage.transactionSync(fn));
@@ -426,7 +426,7 @@ export class ChannelRoom extends DurableObject<Env> {
         const profile = result.state.players.find((item) => item.userId === userId);
         if (profile?.registered && !profile.bot) upsertProfile(this, profile);
       }
-      if (payDuels(this, result.state) || result.changed) this.writeState(result.state);
+      if (settleDuels(this, result.state, now) || result.changed) this.writeState(result.state);
       // A rank reset or restore also clears the saved loss run (comeback sync, server/upgrades.ts); otherwise the next
       // chat line reloads it onto the fighter.
       if (result.resetAllRanks) {
@@ -514,14 +514,12 @@ export class ChannelRoom extends DurableObject<Env> {
   }
 
   deleteProfile(userId: string): void {
-    const login = this.ctx.storage.sql
-      .exec<{ username: string }>("SELECT username FROM profiles WHERE user_id = ?", userId)
-      .toArray()[0]?.username;
-    if (login) (this.goneLooks ||= new Set()).add(login.toLowerCase());
+    const { sql } = this.ctx.storage;
+    const named = sql.exec<{ username: string }>("SELECT username FROM profiles WHERE user_id = ?", userId).toArray();
+    if (named[0]) (this.goneLooks ||= new Set()).add(named[0].username.toLowerCase());
     this.flushLooksSoon();
-    this.ctx.storage.sql.exec("DELETE FROM profiles WHERE user_id = ?", userId);
-    this.ctx.storage.sql.exec("DELETE FROM owned_items WHERE user_id = ?", userId);
-    this.ctx.storage.sql.exec("DELETE FROM builds WHERE user_id = ?", userId);
+    for (const t of ["profiles", "owned_items", "builds"]) sql.exec(`DELETE FROM ${t} WHERE user_id = ?`, userId);
+    forgetCrown(this, userId);
   }
 
   lookChanged(userId: unknown): void {
@@ -601,6 +599,7 @@ export class ChannelRoom extends DurableObject<Env> {
       build: String(this.env?.CF_VERSION_METADATA?.id || ""), // overlays reload themselves when a new deploy lands
       serverNow: Date.now(), // lets overlays on a PC with a wrong clock convert event times (arena-client.js)
       loot: lootShow(this, state.config),
+      crown: { championId: champion(this, Date.now())?.userId ?? "" },
     };
   }
 
@@ -675,7 +674,7 @@ export class ChannelRoom extends DurableObject<Env> {
       if (kind === "notification") this.ctx.waitUntil(unparkIfLive(this, channel, now, "wake:chat")); // never throws
       return out;
     } catch (error) {
-      if (durable) releaseMessage(this.ctx.storage.sql, id);
+      if (durable) releaseCommand(this, msg, id, now);
       throw error;
     } // a failed message may be redelivered
   }
@@ -1046,7 +1045,8 @@ export class ChannelRoom extends DurableObject<Env> {
     sql.exec("UPDATE bot_reminder SET next_at = ? WHERE id = 1", now + state.config.reminderMin * 60000);
     try {
       if (!(await currentStream(this, channel, now)) || !(await botMayPost(this, channel))) return;
-      const text = chatReminderText({ origin: row.origin, channel, compact: state.config.botCompact });
+      // The bot's timed reminder (config.reminderMin): the !fray line, which already lists the other commands.
+      const text = chatHelpText({ origin: row.origin, channel, compact: state.config.botCompact });
       const { out } = await sendAsBot(this, row, text);
       if (out.sent) logRoomEvent(this, "command", "bot reminder sent", { channel, via: "reminder" });
       noteBotSent(this, channel, [out], "reminder");
@@ -1058,7 +1058,7 @@ export class ChannelRoom extends DurableObject<Env> {
   // When the loot timers are next due: the open window's close (closes_at), the next try at a summary chat is owed (summary_next)
   // and the next automatic drop (next_at). next_at is set one interval out the first time, and only while the channel runs
   // drops, the bot is connected and on, and lootEveryMin > 0.
-  lootDue(state: GameState, now = Date.now()): number[] {
+  lootDue(state: GameState, now: number): number[] {
     const sql = this.ctx.storage.sql;
     const row = sql
       .exec<{ closes_at: number; next_at: number; summary: string | null; summary_next: number }>(

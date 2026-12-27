@@ -10,6 +10,9 @@ export const json = (data: unknown, status = 200): Response => Response.json(dat
 /** The {ok:false, reason, error} refusal of uploads, sprites and the admin actions. */
 export const refuse = (status: number, reason: string, error?: string): Response =>
   json({ ok: false, reason, error }, status);
+/** A JSON error answer: the error, the reason and any extra fields. */
+export const fail = (status: number, error: string, reason: string, extra: JsonObject = {}): Response =>
+  json({ error, reason, ...extra }, status);
 /** A PNG answer with the given Cache-Control. */
 export const png = (bytes: ArrayBuffer, cache: string): Response =>
   new Response(bytes, {

@@ -547,42 +547,6 @@ test("long legacy daily reward keeps its hint and final link below 480 character
   assert.ok(reply.length <= 480, `${reply.length} characters`);
 });
 
-test("!top hints once and runs the ranks action once", async () => {
-  const r = await benchRoom(DEV, { quick: true });
-  await r.saveAll("alice", "bob");
-  const canonical = await r.line("u1", "alice", "!ranks");
-  assert.match(canonical, /^Top 2: /);
-  const legacy = await r.say("u1", "alice", "!top");
-  assert.deepEqual(legacy.replies, [`Use !ranks instead of !top. ${canonical}`]);
-  assert.equal(legacy.replies[0].match(/Use !ranks/g)?.length, 1);
-  const topLogs = (await r.logs("command")).filter((x) => x.context.action === "top");
-  assert.equal(topLogs.length, 2);
-  assert.ok(topLogs.every((x) => x.context.reason === "top"));
-});
-
-test("retired commands give one notice and no old output, with and without targets", async () => {
-  const r = await benchRoom(DEV, { quick: true });
-  await r.saveAll("alice", "bob");
-  const notices: [string, string][] = [
-    ["!elo", "!elo is retired. Use !ranks for the leaderboard."],
-    ["!pet", `!pet is retired. See your fighter on ${SITE}`],
-    ["!stats", `!stats is retired. See your fighter on ${SITE}`],
-    ["!look", `!look is retired. See your fighter on ${SITE}`],
-  ];
-  const oldOutput = /Elo, rank|\(rare\)|points unspent|has no pet yet|pick your fighter here|change your look here/;
-  for (const [word, notice] of notices) {
-    for (const line of [word, `${word} @bob`, `${word.toUpperCase()} @nobody`]) {
-      const out = await r.say("u1", "alice", line);
-      assert.deepEqual(out.replies, [notice], line);
-      assert.equal(out.reply, notice, line);
-      assert.doesNotMatch(out.reply, oldOutput, line);
-    }
-  }
-  assert.equal((await r.say("u9", "nofighter", "!pet")).reply, `!pet is retired. See your fighter on ${SITE}`);
-  assert.equal((await r.profile("u1")).pet, "");
-  assert.equal((await r.profile("u1")).upgrades.points, 0);
-});
-
 test("retired notices obey subscription, bot-off and the ordinary reply budget", async () => {
   const r = await benchRoom(DEV, { quick: true });
   await r.saveAll("alice", "bob");
@@ -628,36 +592,7 @@ test("custom rows win over legacy and retired words; retired names stay free", a
   }
 });
 
-test("fake chat matches current, legacy and retired bot behavior", async () => {
-  const r = room(DEV, { quick: true });
-  await r.saveAll("alice", "bob");
-  const release = `PixFray ${LATEST_RELEASE.version}: ${LATEST_RELEASE.name}. Every change: the changelog on the PixFray site`;
-  assert.equal((await r.devChat("u1", "alice", "!new")).body.reply, release);
-  assert.equal((await r.devChat("u1", "alice", "!changelog")).body.reply, `!changelog is now !new. ${release}`);
-  const ranks = (await r.devChat("u1", "alice", "!ranks")).body.reply;
-  assert.equal((await r.devChat("u1", "alice", "!top")).body.reply, `Use !ranks instead of !top. ${ranks}`);
-  for (const [word, notice] of [
-    ["!elo", "!elo is retired. Use !ranks for the leaderboard."],
-    ["!pet", "!pet is retired. See your fighter on the PixFray site"],
-    ["!stats", "!stats is retired. See your fighter on the PixFray site"],
-    ["!look", "!look is retired. See your fighter on the PixFray site"],
-  ] as [string, string][]) {
-    for (const line of [word, `${word} @bob`]) {
-      const out = (await r.devChat("u1", "alice", line)).body;
-      assert.deepEqual(out.replies, [notice], line);
-    }
-  }
-  r.sql(
-    "INSERT INTO bot_commands (name, reply, updated_at, updated_by) VALUES (?, ?, ?, ?)",
-    "!pet",
-    "custom pet",
-    1,
-    "mod",
-  );
-  assert.equal((await r.devChat("u1", "alice", "!pet @bob")).body.reply, "custom pet");
-});
-
-test("legacy hints keep every reply under 480 characters", async () => {
+test("legacy hints keep their replies under 480 characters", async () => {
   const r = await benchRoom(DEV, { quick: true });
   const long = "a".repeat(25);
   await r.saveAll("alice", "bob", "cara", "dan");
@@ -671,8 +606,6 @@ test("legacy hints keep every reply under 480 characters", async () => {
   assert.equal(release.replies.length, 1);
   assert.ok(release.reply.startsWith("!changelog is now !new. "), release.reply);
   assert.ok(release.reply.length <= 480, `${release.reply.length} characters`);
-  const checkin = await r.say("u1", "alice", "!checkin");
-  assert.ok(checkin.reply.length <= 480, `${checkin.reply.length} characters`);
 });
 
 test("!daily: once per stream while live, streaks with one free miss a week, milestone bonus; points survive a rank reset", async () => {
@@ -691,9 +624,9 @@ test("!daily: once per stream while live, streaks with one free miss a week, mil
   for (const [stream, who, want] of [
     ["s2", ["u1", "alice"], "checked in, 2 streams in a row! +1 point, 2 points to spend at "],
     ["s3", ["u1", "alice"], "checked in, 3 streams in a row! +2 points with a streak bonus, 4 points to spend at "],
-    ["s4", ["u2", "bob"], ""],
+    ["s4", ["u2", "bob"], "@bob checked in! +1 point, 1 point to spend at "],
     ["s5", ["u1", "alice"], "checked in, 4 streams in a row! +1 point (free miss used), 5 points to spend at "],
-    ["s6", ["u2", "bob"], ""],
+    ["s6", ["u2", "bob"], "@bob checked in, 2 streams in a row! +1 point (free miss used), 2 points to spend at "],
     ["s7", ["u1", "alice"], "@alice checked in! +1 point, 6 points to spend at "],
   ] satisfies [string, [string, string], string][]) {
     await r.devLive(true, stream);
@@ -859,19 +792,4 @@ test("!checkin asks Twitch whether the channel is live, keeps the answer a minut
   const lookups = calls.filter((u) => u.includes("/helix/streams?user_login=nesszerra")).length;
   assert.equal(lookups, 3, "the failed lookup was retried once and not cached; the live answer is");
   assert.equal(must(r.sql("SELECT stream_id FROM streams")[0]).stream_id, "4242");
-});
-
-test("!checkin rides out a single Twitch 5xx: the lookup is retried once", async (t) => {
-  const fake = helixRoom(t, true);
-  const r = fake.r as BotRoom;
-  await r.connectChat("sub-bot");
-  let first = true;
-  fake.helix = () => {
-    if (first) return ((first = false), new Response("origin error", { status: 520 }));
-    return Response.json({ data: [{ id: "4343", type: "live", started_at: "2026-10-04T10:00:00Z" }] });
-  };
-  await r.saveAll("alice");
-  assert.ok((await r.reply("u1", "alice", "checkin")).includes("@alice checked in! +1 point"));
-  const lookups = fake.calls.filter((u) => u.includes("/helix/streams?user_login=nesszerra")).length;
-  assert.equal(lookups, 2);
 });

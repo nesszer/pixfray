@@ -15,7 +15,6 @@ import {
   SECRET,
   DEV,
   fakeSocket,
-  OWNER,
   TestRoom,
   room,
   sleep,
@@ -903,26 +902,6 @@ test("snapshots carry the deploy build id and the announce setting so open overl
   assert.equal(room().publicState(createInitialState("nesszerra")).build, "");
 });
 
-test("the chat bubbles switch: on by default, a saved off reaches the next overlay snapshot", async () => {
-  const r = room();
-  assert.equal(r.publicState(r.state()).config.overlayBubbles, true);
-  assert.equal((await r.admin("config", { patch: { overlayBubbles: false } }, OWNER)).body.ok, true);
-  assert.equal(r.state().config.overlayBubbles, false, "stored");
-  assert.equal((await r.call("/state")).body.config.overlayBubbles, false, "the overlay snapshot carries it");
-});
-
-test("the hit effects and duel sounds switches: their defaults and a saved value reach the overlay snapshot", async () => {
-  const r = room();
-  assert.equal(r.publicState(r.state()).config.overlayFx, true, "effects show until the channel says otherwise");
-  assert.equal(r.publicState(r.state()).config.overlaySound, false, "sounds stay opt-in");
-  assert.equal((await r.admin("config", { patch: { overlayFx: false, overlaySound: true } }, OWNER)).body.ok, true);
-  assert.equal(r.state().config.overlayFx, false, "stored");
-  assert.equal(r.state().config.overlaySound, true, "stored");
-  const sent = (await r.call("/state")).body.config;
-  assert.equal(sent.overlayFx, false, "the overlay snapshot carries the effects switch");
-  assert.equal(sent.overlaySound, true, "and the sounds switch");
-});
-
 test("state cache: game_state is read once per room instance; each read is a fresh copy of the saved state", async () => {
   const base = fakeSql();
   let reads = 0;
@@ -1155,13 +1134,6 @@ test("welcome: /dev-welcome is refused off the test site; on it, the next overla
   assert.equal((await r.post("/dev-welcome", {})).status, 200);
   await withFakePair(() => upgradeAt(r, "192.0.2.9", true));
   assert.equal(welcomes(lastSocket(r)), 1, "the next overlay plays the welcome again");
-});
-
-test("the owner's setup progress and the setup page both report when the first overlay connected", async () => {
-  const r = room();
-  for (const path of ["/dev/progress", "/admin"]) assert.equal((await r.call(path)).body.firstOverlayAt, 0, path);
-  await withFakePair(() => upgradeAt(r, "192.0.2.10", true));
-  for (const path of ["/dev/progress", "/admin"]) assert.ok((await r.call(path)).body.firstOverlayAt > 0, path);
 });
 
 // Full-room join rules: a page reloads a tab the room closed, so each closed tab joins again (rejoinLoop).

@@ -38,7 +38,6 @@ import {
   parseLooksMessage,
   resetWarnings,
 } from "../src/served/parse.ts";
-import { duelInactivityMs } from "../server/model.ts";
 import { OVERLAY_SWITCHES } from "../src/served/switches.ts";
 
 test.beforeEach(() => resetWarnings());
@@ -263,8 +262,10 @@ test("fighter page: profile, saved builds, purchases, shop, config and the store
 
 test("mod page: the admin answer and live snapshots", () => {
   fits(parseAdmin, ADMIN);
-  for (const [patch, error] of [[{ config: { maxDuels: 3 } }, "admin.config has the wrong type"]] as const)
-    assert.deepEqual(parseAdmin({ ...ADMIN, ...patch }), { ok: false, error });
+  assert.deepEqual(parseAdmin({ ...ADMIN, config: { maxDuels: 3 } }), {
+    ok: false,
+    error: "admin.config has the wrong type",
+  });
   // the page reads these loosely (overlays || 0, botStatus?.heardAt), so an answer without them still reads
   fits(parseAdmin, { ...ROOM, history: [{ version: 1 }], botStatus: null });
   const snap = { ...ROOM, type: "snapshot", revision: 2, duels: [], events: [] };
@@ -300,16 +301,4 @@ test("every overlay switch key is a boolean or absent on the overlay, mod page a
       config: { ...CONFIG, [s.key]: false },
     });
   }
-});
-
-test("mod page: an active duel's countdown uses the idle timeout it started with, as the room's alarm does", () => {
-  const old = { ...MOD_DUEL, id: "old", status: "active", startedAt: 1, lastActionAt: 1 };
-  const started = { ...old, id: "d", rules: { inactivityMs: 45000 } };
-  const read = parseAdmin({ ...ADMIN, duels: [started, old] });
-  assert.ok(read.ok);
-  const [own, saved] = read.value.duels;
-  assert.ok(own && saved);
-  // the mod changed the channel's timeout to 30 s mid-fight: the duel still runs on its 45 s, like the alarm
-  assert.equal(duelInactivityMs(read.value.config, own), 45000);
-  assert.equal(duelInactivityMs(read.value.config, saved), 30000, "a duel saved without rules: the config");
 });

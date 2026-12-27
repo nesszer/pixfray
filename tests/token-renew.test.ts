@@ -16,7 +16,7 @@ async function setup() {
   entries.set("broadcaster:somechannel", await seal(env, old));
   const stored = async () =>
     (await unseal<{ refresh_token: string }>(env, must(entries.get("broadcaster:somechannel")))).refresh_token;
-  return { env, stored };
+  return { env, entries, stored };
 }
 
 /** The first access token has expired. `recheck`: how Twitch answers the first check of a renewed one. */
@@ -57,4 +57,65 @@ test("an expired token is renewed, checked and saved when Twitch answers", async
   rotatingTwitch(t, "ok");
   assert.deepEqual(await must(await openBroadcaster(env, "somechannel")).validate(), { scopes: SCOPES, checked: true });
   assert.equal(await stored(), "refresh-2");
+});
+
+/** Every token request is answered by `answer`; the first access token is expired, so validation asks for a renewal. */
+function refusingTwitch(t: TestContext, answer: (refresh: string) => Response | Promise<Response>) {
+  t.mock.method(globalThis, "fetch", async (url: string | URL | Request, init: RequestInit = {}) => {
+    if (String(url) === "https://id.twitch.tv/oauth2/token")
+      return answer(String(new URLSearchParams(String(init.body)).get("refresh_token")));
+    assert.equal(String(url), "https://id.twitch.tv/oauth2/validate");
+    return Response.json({ message: "invalid access token" }, { status: 401 });
+  });
+}
+
+test("two renewals at once: the second one uses the token the first one saved", async (t) => {
+  const { env, stored } = await setup();
+  const a = must(await openBroadcaster(env, "somechannel"));
+  const b = must(await openBroadcaster(env, "somechannel"));
+  rotatingTwitch(t, "ok");
+  const checks = await Promise.all([a.validate(), b.validate()]);
+  assert.deepEqual(checks, [
+    { scopes: SCOPES, checked: true },
+    { scopes: SCOPES, checked: true },
+  ]);
+  assert.equal(await stored(), "refresh-2");
+});
+
+test("a disconnect during a renewal writes nothing back", async (t) => {
+  const { env, entries } = await setup();
+  const handle = must(await openBroadcaster(env, "somechannel"));
+  refusingTwitch(t, () => {
+    entries.delete("broadcaster:somechannel");
+    return Response.json({ message: "Invalid refresh token" }, { status: 400 });
+  });
+  await assert.rejects(handle.validate(), /must reconnect Twitch/);
+  assert.equal(entries.has("broadcaster:somechannel"), false, "nothing is saved for a channel that disconnected");
+});
+
+test("a 5xx on the renewal says Twitch is unavailable and keeps the stored token", async (t) => {
+  const { env, stored } = await setup();
+  refusingTwitch(t, () => new Response("", { status: 503 }));
+  await assert.rejects(must(await openBroadcaster(env, "somechannel")).validate(), {
+    message: "Twitch authorization unavailable",
+  });
+  assert.equal(await stored(), "refresh-1");
+});
+
+test("a definite refusal asks the broadcaster to reconnect and keeps the stored token", async (t) => {
+  const { env, stored } = await setup();
+  refusingTwitch(t, () => Response.json({ message: "Invalid refresh token" }, { status: 400 }));
+  await assert.rejects(must(await openBroadcaster(env, "somechannel")).validate(), {
+    message: "Broadcaster must reconnect Twitch",
+  });
+  assert.equal(await stored(), "refresh-1");
+});
+
+test("a 200 with an unreadable body keeps the reconnect error", async (t) => {
+  const { env, stored } = await setup();
+  refusingTwitch(t, () => new Response("not json", { status: 200 }));
+  await assert.rejects(must(await openBroadcaster(env, "somechannel")).validate(), {
+    message: "Broadcaster must reconnect Twitch",
+  });
+  assert.equal(await stored(), "refresh-1");
 });

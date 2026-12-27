@@ -111,7 +111,8 @@ function fight(): void {
   accepted = false;
   finished = false;
   rollShown = "";
-  if (reduced) sentAt -= (DUEL_END + ACCEPT_S) * 1000; // no motion: the whole duel is shown at once
+  // no motion: the whole duel is shown at once. The extra second keeps a rounding error from showing the line before the end
+  if (reduced) sentAt -= (DUEL_END + ACCEPT_S + 1) * 1000;
   tick();
 }
 

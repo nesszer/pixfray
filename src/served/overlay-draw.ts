@@ -9,6 +9,7 @@ import { drawPet } from "./pets.ts";
 import { dot } from "./pixels.ts";
 import { parseDemoMessage, warnOnce } from "./parse.ts";
 import { startBeanDuel } from "./overlay-demo.ts";
+import { CHAMPION_NAME, drawCrown } from "./crown.ts";
 import type { ArenaDuel } from "./parse.ts";
 import { readableColor, truncateText } from "./text.ts";
 import {
@@ -131,6 +132,8 @@ function animClock(p: Player, clock: number) {
   return clock;
 }
 
+// Last week's crown race winner: wears the crown in place of a hat, and the nameplate says so.
+const isChampion = (p: Player) => arena.championId !== "" && p.userId === arena.championId;
 const nameColors = new Map<string, string>(); // chat color -> readable nameplate color, computed once per color
 export const nameColor = (color: string) => {
   let out = nameColors.get(color);
@@ -304,8 +307,12 @@ function drawFighter(p: Player, y: number, s: number, clock: number, now: number
     const look = { headHint: sprite.head, t: clock + p.phase, moving };
     const place = [image, frame, left, -h, w, h] as const; // as const: a fixed tuple spread into the draw calls
     if (p.accessory) drawAccessory(ctx, p.accessory, ...place, { ...look, layer: "back" });
+    const champion = isChampion(p);
+    const standing = { image: sprite.image, frame: sprite.frames[0] ?? frame };
+    if (champion) drawCrown(ctx, "glow", ...place, sprite.head, standing, clock);
     drawBody(left);
-    if (p.hat) drawHat(ctx, p.hat, ...place, sprite.head);
+    if (champion) drawCrown(ctx, "crown", ...place, sprite.head, standing, clock);
+    else if (p.hat) drawHat(ctx, p.hat, ...place, sprite.head);
     if (p.accessory) drawAccessory(ctx, p.accessory, ...place, look);
   } else if (!sprite || sprite.failed) {
     if (ko) ctx.globalAlpha = 0.5;
@@ -388,6 +395,7 @@ function draw(now: number) {
     const s = size * p.grow;
     const ac = animClock(p, clock);
     drawFighter(p, y, s, clock, now, ac, moving);
+    const champion = isChampion(p);
     drawEffects(p, p.x, y, clock, s, ac);
     const health = healthOf(p, duel);
     if (health) {
@@ -400,10 +408,10 @@ function draw(now: number) {
     const ranked = p.arenaProfile?.registered;
     const text = ranked && Number.isFinite(Number(shownElo)) ? `${p.label} · ${Math.round(Number(shownElo))}` : p.label;
     p.labelWidth = textWidth(ctx, NAME_FONT, text); // measured once per text, not every frame
-    const title = ranked ? TITLES[p.title] || "" : "";
+    const title = champion ? "CHAMPION" : ranked ? TITLES[p.title] || "" : "";
     labels.push({
       text,
-      color: nameColor(p.color),
+      color: champion ? CHAMPION_NAME : nameColor(p.color),
       x: p.x,
       y: Math.round(y) + 18,
       w: p.labelWidth,

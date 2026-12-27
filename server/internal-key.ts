@@ -6,7 +6,6 @@
 // 2. senders use the new name (this release). OLD_INTERNAL_HEADER goes a release later.
 export const INTERNAL_HEADER = "X-Mini-Internal-Secret";
 export const OLD_INTERNAL_HEADER = "X-Mini-Internal";
-export const SEND_HEADER = INTERNAL_HEADER;
 
 /** The secret a request carries, under either name, or null. */
 export const sentSecret = (request: Request): string | null =>

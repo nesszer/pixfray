@@ -3,6 +3,7 @@
 import { hiddenResults, stripInvisible } from "./game.ts";
 import { LATEST_RELEASE } from "./release.ts";
 import type { Duel, GameLogEvent, GameResult, GameState, Player } from "./model.ts";
+import { ordinal } from "./crown.ts";
 
 // The PixFray bot's command words. They are fixed: no channel renames them. Chat, replies and the bot's lookups use these.
 export const BOT_WORDS = {
@@ -23,6 +24,7 @@ export type BotAction = keyof typeof BOT_WORDS;
 export const FEEDBACK_WORDS: readonly string[] = ["!feedback", "!suggest"];
 const chatName = (action: BotAction): string => BOT_WORDS[action];
 const MISSED_TEXT = "That move didn't land. Try again in a moment!";
+const REACH_TWITCH_TEXT = "Couldn't reach Twitch to check the stream. Try again in a minute!";
 const MAX_REPLY = 380; // the longest reply the chat line takes
 
 // A command's target word -> a Twitch login, or '' ('-' = no argument). Invisible characters chat clients append
@@ -97,9 +99,6 @@ export function chatChangelogText({ origin = "" }: ChatTextOptions = {}): string
   const { version, name } = LATEST_RELEASE;
   return `PixFray ${version}: ${name}. Every change: ${origin ? origin + "/changelog/" : "the changelog on the PixFray site"}`;
 }
-
-// The bot's timed reminder (config.reminderMin): the !fray line, which already lists the other commands.
-export const chatReminderText = chatHelpText;
 
 // The bot's line when a challenge runs out unanswered.
 export function chatExpiredText({
@@ -222,6 +221,7 @@ export function chatResultText(
     wHp?: number | undefined;
     wMax?: number | undefined;
     compact?: boolean | undefined;
+    crown?: CrownResult | undefined;
   } = {},
 ): string {
   const { winner = "someone", loser = "someone", w = {}, l = {}, wPay = 0, lPay = 0 } = r;
@@ -231,7 +231,8 @@ export function chatResultText(
   const d = (x: number | undefined) => ((x as number) < 0 ? "-" : "+") + Math.abs(Number(x) || 0);
   if (r.compact) {
     if (r.unrated) return `${winner} beat ${loser}! ${compactUnratedText(r.unrated)}` + (wPay > 0 ? ` +$${wPay}` : "");
-    return `${winner} beat ${loser}! ${d(w.delta)} Elo${pay(wPay)}`;
+    const race = r.crown && r.crown !== "capped" ? `, ${ordinal(r.crown.place)} in the crown race` : "";
+    return `${winner} beat ${loser}! ${d(w.delta)} Elo${pay(wPay)}${race}`;
   }
   const upset =
     !r.unrated && typeof w.before === "number" && typeof l.before === "number" && l.before - w.before >= UPSET_ELO;
@@ -242,8 +243,36 @@ export function chatResultText(
   }
   return (
     `${head} ${winner} ${w.after} Elo (${d(w.delta)}${pay(wPay)}), ${loser} ${l.after} Elo (${d(l.delta)}${pay(lPay)}).` +
-    (r.lastRanked ? " " + LAST_RANKED_TEXT : "")
+    (r.lastRanked ? " " + LAST_RANKED_TEXT : "") +
+    crownResultText(r.crown)
   );
+}
+
+/** The crown race beside a fighter: another one, and how many points lie between them. */
+type CrownGap = { name: string; login: string; by: number };
+/** A fighter's place this week, with the fighter above, or for first place the runner-up. */
+export type CrownPlace = { place: number; points: number; above?: CrownGap; second?: CrownGap };
+/** A result line's crown part: the winner's place and the points just won, or a duel past the pair's daily limit. */
+export type CrownResult = (CrownPlace & { won: number }) | "capped";
+/** Last week's race, for the new-week line. */
+export type CrownWeek = { winner: string; points: number; second?: CrownGap };
+
+const aheadOf = (second: CrownGap | undefined) =>
+  second ? (second.by ? `, ${second.by} ahead of ${second.name}` : `, level with ${second.name}`) : "";
+function crownResultText(crown: CrownResult | undefined): string {
+  if (!crown) return "";
+  if (crown === "capped") return " No crown points: only a pair's first 3 fights a day count.";
+  const { above } = crown;
+  const next = above ? (above.by ? `, ${above.by} behind ${above.name}` : `, level with ${above.name}`) : "";
+  return ` +${crown.won} crown points, now ${ordinal(crown.place)}${next || aheadOf(crown.second)}.`;
+}
+
+// Once a week, right after a ranked result: who won the crown (server/crown.ts newWeek).
+export function chatNewWeekText({ winner, points, second }: CrownWeek, compact = false): string {
+  const won = `New week! ${winner} won the crown with ${plural(points, "point")}`;
+  if (compact) return won + ".";
+  const by = second && !second.by ? `, on a tiebreak with ${second.name}` : aheadOf(second);
+  return `${won}${by}. Everyone is back to 0, so !fight to take it.`;
 }
 
 // !top: the first five of the leaderboard (rows in leaderboard order) on one line.
@@ -291,7 +320,24 @@ export type CheckinReply = {
   /** Points not spent on stats yet. */
   unspent?: number;
   test?: boolean;
+  /** The crown race after a real check-in; absent while nobody has points this week. */
+  crown?: CheckinCrown | undefined;
 };
+/** The viewer's place, or the leader (by = the leader's points) when the viewer has none. */
+export type CheckinCrown = CrownPlace | { leader: CrownGap };
+
+function crownCheckinText(crown: CheckinCrown, compact = false): string {
+  const at = ({ name, login }: CrownGap) => `type !fight @${name.toLowerCase() === login ? name : login}`;
+  if ("leader" in crown) {
+    const lead = `Crown race: ${crown.leader.name} leads with ${crown.leader.by}`;
+    return compact ? lead + "." : `${lead}, ${at(crown.leader)}.`;
+  }
+  const { above } = crown;
+  const mine = `Crown race: ${ordinal(crown.place)} with ${crown.points}`;
+  if (compact) return mine + ".";
+  if (!above) return `${mine}${aheadOf(crown.second)}.`;
+  return `${mine}. ${above.name} is ${above.by ? above.by + " ahead" : "level with you"}, ${at(above)}.`;
+}
 
 export function chatCheckinText(
   r: CheckinReply | null | undefined,
@@ -309,7 +355,8 @@ export function chatCheckinText(
             ? "Free miss used"
             : "";
         const compactLine = compactGain ? `${compactHead} ${compactGain}` : compactHead;
-        return r.test ? `[Test, not saved] ${compactLine}` : compactLine;
+        if (r.test) return `[Test, not saved] ${compactLine}`;
+        return r.crown ? `${compactLine}${compactGain ? "." : ""} ${crownCheckinText(r.crown, true)}` : compactLine;
       }
       const head = `@${me} ${r.test ? "would check in" : "checked in"}${streak > 1 ? `, ${streak} streams in a row!` : "!"}`;
       const gain = r.points
@@ -323,7 +370,11 @@ export function chatCheckinText(
       const body = [gain, spend].filter(Boolean).join(", ");
       // The link goes last with nothing after it (Twitch would take the punctuation into the link).
       const line = `${head}${body ? " " + body + (link && spend ? "" : ".") : ""}`;
-      return r.test ? `[Test, not saved] ${line}` : line;
+      if (r.test) return `[Test, not saved] ${line}`;
+      if (!r.crown) return line;
+      const race = [`${head}${gain ? ` ${gain}.` : ""}`, crownCheckinText(r.crown), spend && spend + (link ? "" : ".")];
+      const full = race.filter(Boolean).join(" ");
+      return full.length <= MAX_REPLY ? full : line;
     }
     case "already_checked_in":
       return `@${me}, you already checked in this stream (${r.streak}-stream streak). Come back next stream!`;
@@ -332,7 +383,7 @@ export function chatCheckinText(
     case "no_fighter":
       return noFighter(me, true, origin, channel);
     default:
-      return "Couldn't reach Twitch to check the stream. Try again in a minute!";
+      return REACH_TWITCH_TEXT;
   }
 }
 // !wallet: w = wallet() (server/room-economy.ts), or null (no fighter). Style dollars show only when there are some; the
@@ -393,7 +444,7 @@ export function chatGiveText(
         ? `@${short(r.to)} can hold only $${r.room} more.`
         : `@${short(r.to)} already holds the most dollars a fighter can.`;
     default:
-      return "Couldn't reach Twitch to check the stream. Try again in a minute!";
+      return REACH_TWITCH_TEXT;
   }
 }
 const nameOf = (state: GameState, id: string) => {

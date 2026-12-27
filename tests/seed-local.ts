@@ -16,9 +16,23 @@ export const users = {
 export const cookies = Object.fromEntries(
   Object.keys(users).map((k) => [k, sha("mini-chat-local-test-session:" + k)]),
 ) as Record<keyof typeof users, string>; // as Record: one cookie per user
+/** The name of the Durable Object a Miniflare file belongs to, or undefined for a file without one (metadata.sqlite). */
+function objectName(file: string): unknown {
+  const db = new DatabaseSync(file);
+  try {
+    const table = db.prepare("SELECT 1 FROM sqlite_master WHERE name = '__miniflare_do_name'").get();
+    return table && db.prepare("SELECT name FROM __miniflare_do_name").get()?.name;
+  } finally {
+    db.close();
+  }
+}
 export function seed(stateDir = ".cloudflare/e2e-state") {
   const dir = path.join(stateDir, "v3", "do", "nesszerra-mini-chat-AuthStore");
-  const file = fs.existsSync(dir) && fs.readdirSync(dir).find((f) => f.endsWith(".sqlite") && f !== "metadata.sqlite");
+  // The folder has a file for each AuthStore object. Sessions live in the one named 'auth' (authStub in server/auth.ts);
+  // the others hold rate limits.
+  const file =
+    fs.existsSync(dir) &&
+    fs.readdirSync(dir).find((f) => f.endsWith(".sqlite") && objectName(path.join(dir, f)) === "auth");
   if (!file)
     throw new Error(
       "No local AuthStore yet in " +

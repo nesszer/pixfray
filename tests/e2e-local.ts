@@ -8,8 +8,6 @@ import { launchChrome } from "./chrome.ts";
 import type { Page } from "@playwright/test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import fs from "node:fs";
-import { fileURLToPath } from "node:url";
 import { cookies, users } from "./seed-local.ts";
 import { enforceCsp, watchErrors } from "./csp-helper.ts";
 import { defaultConfig } from "../server/game.ts";
@@ -58,8 +56,6 @@ const ch = "nesszerra";
 // chat events carry the channel's own Twitch id: the server drops lines from any other account
 const chId = site.builtinChannelIds[ch];
 const arenaUrl = base + "/overlay.html?channel=" + ch + "&arena=1&size=64";
-const shots = fileURLToPath(new URL("../screenshots", import.meta.url));
-fs.mkdirSync(shots, { recursive: true });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const log = (...a: unknown[]) => console.log("[e2e]", ...a);
 async function api(path: string, { cookie, method = "GET", body }: ApiOptions = {}) {
@@ -333,7 +329,6 @@ try {
   const onCooldown = await expectRejected(users.alice, "!strike", "cooldown");
   assert.ok((onCooldown.retryAt ?? 0) > Date.now() - 1000, "cooldown ack carries retryAt");
   await expectOk(users.bob, "!heavy"); // bob can act while alice is on cooldown
-  await overlay.screenshot({ path: shots + "/e2e-overlay-duel-1280.png" });
   await sleep(1100);
   await expectOk(users.alice, "!strike"); // bob 60-25-10 = 25
   for (const wait of [1600, 1600]) {
@@ -359,7 +354,6 @@ try {
   assert.equal(d.chat?.bot, false, "a local subscription is not the PixFray bot");
   assert.equal(d.results.filter((r) => r.duelId === duel1.id).length, 1, "the overlay showed the winner once");
   assert.ok(!d.banners.some((b) => /wins/.test(b)), "no winner banner");
-  await overlay.screenshot({ path: shots + "/e2e-overlay-ko-1280.png" });
   log('duel KO: alice beat bob; overlay "' + d.results.at(-1).text + '", no banner');
 
   const rows = await leaderboard();
@@ -379,8 +373,44 @@ try {
   await expectOk(users.carol, "!accept");
   const duel2 = await activeDuel();
   log("ranked_sign_in_required confirmed; waiting for inactivity cancel");
-  assert.equal((await cancelled(duel2.id, "inactivity cancel", 16000)).reason, "inactivity");
-  log("inactive duel cancelled after 10 s, unscored");
+  // The pages are opened while the duel waits out its 10 s.
+  const visitPages = async (width: number, height: number) => {
+    const size = width + "";
+    const ctx = await browser.newContext({ viewport: { width, height } });
+    await enforceCsp(ctx);
+    const page = await ctx.newPage();
+    watchErrors(page, errors, size + " page: ");
+    await page.goto(arenaUrl + "&debug=1");
+    await page.waitForFunction(() => window.__arenaDebug?.().revision > 0);
+    await twoFrames(page);
+    // A __Host- cookie must be Secure with no Domain: Playwright's { url } form sets secure only for https and Chrome
+    // refuses it, while a domain without a leading dot is stored host-only (Chrome takes Secure on http loopback).
+    await ctx.addCookies([
+      { name: "__Host-mini_session", value: cookies.alice, domain: new URL(base).hostname, path: "/", secure: true },
+    ]);
+    await page.goto(base + "/?channel=" + ch);
+    await page.waitForFunction(() => !document.querySelector("#leaderboard tbody")?.textContent?.includes("Loading"));
+    assert.match((await page.locator("#leaderboard").textContent()) ?? "", /Alice_E2E|alice_e2e/);
+    await ctx.clearCookies();
+    await ctx.addCookies([
+      { name: "__Host-mini_session", value: cookies.owner, domain: new URL(base).hostname, path: "/", secure: true },
+    ]);
+    for (const [name, path] of [
+      ["admin", "/admin/"],
+      ["dev", "/admin/dev/"],
+    ]) {
+      const answer = await page.goto(base + path, { waitUntil: "networkidle" });
+      assert.equal(answer?.status(), 200, name + " page at " + size);
+    }
+    await ctx.close();
+  };
+  const [idle] = await Promise.all([
+    cancelled(duel2.id, "inactivity cancel", 16000),
+    visitPages(1280, 900),
+    visitPages(390, 844),
+  ]);
+  assert.equal(idle.reason, "inactivity");
+  log("inactive duel cancelled after 10 s, unscored; pages open at both sizes");
 
   // Chat disconnected mid-duel: the game pauses, the duel is cancelled unscored, ranks stay.
   const ranks = async () => (await leaderboard()).map((r) => [r.userId, r.elo, r.wins, r.losses]);
@@ -415,43 +445,6 @@ try {
   const chatStatus = (await adminApi(cookies.owner)).data.chatStatus;
   assert.deepEqual([chatStatus.connected, chatStatus.lastRevocationReason], [false, "authorization_revoked"]);
   log("revocation: paused, reason authorization_revoked recorded");
-
-  for (const [width, height] of [
-    [1280, 900],
-    [390, 844],
-  ] as const) {
-    const size = width + "";
-    const ctx = await browser.newContext({ viewport: { width, height } });
-    await enforceCsp(ctx);
-    const page = await ctx.newPage();
-    watchErrors(page, errors, size + " page: ");
-    await page.goto(arenaUrl + "&debug=1");
-    await page.waitForFunction(() => window.__arenaDebug?.().revision > 0);
-    await twoFrames(page);
-    await page.screenshot({ path: shots + "/e2e-overlay-" + size + ".png" });
-    // A __Host- cookie must be Secure with no Domain: Playwright's { url } form sets secure only for https and Chrome
-    // refuses it, while a domain without a leading dot is stored host-only (Chrome takes Secure on http loopback).
-    await ctx.addCookies([
-      { name: "__Host-mini_session", value: cookies.alice, domain: new URL(base).hostname, path: "/", secure: true },
-    ]);
-    await page.goto(base + "/?channel=" + ch);
-    await page.waitForFunction(() => !document.querySelector("#leaderboard tbody")?.textContent?.includes("Loading"));
-    assert.match((await page.locator("#leaderboard").textContent()) ?? "", /Alice_E2E|alice_e2e/);
-    await page.screenshot({ path: shots + "/e2e-dashboard-" + size + ".png", fullPage: true });
-    await ctx.clearCookies();
-    await ctx.addCookies([
-      { name: "__Host-mini_session", value: cookies.owner, domain: new URL(base).hostname, path: "/", secure: true },
-    ]);
-    for (const [name, path] of [
-      ["admin", "/admin/"],
-      ["dev", "/admin/dev/"],
-    ]) {
-      await page.goto(base + path, { waitUntil: "networkidle" });
-      await page.screenshot({ path: shots + "/e2e-" + name + "-" + size + ".png", fullPage: true });
-    }
-    await ctx.close();
-  }
-  log("screenshots written to " + shots + "/e2e-*.png");
 
   // Restore the default balance so reruns start from the same rules.
   const { maxHp, inactivityMs, quickDuel, abilities } = defaultConfig();

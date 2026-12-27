@@ -2,12 +2,11 @@
 // SHA-256, cached in .asset-src/mediapipe/), the tap point farthest inside the truth mask, and the in-page
 // Interactive Segmenter loader and confidence-mask call. Both scripts serve the runtime under /mp/ and the model
 // at /model.tflite, and each picture at /pic/<name>.png.
-import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { InteractiveSegmenter } from "@mediapipe/tasks-vision";
 import type { Page } from "@playwright/test";
 import { MODEL_BYTES, MODEL_SHA256, MODEL_URL } from "../../src/tap-files.ts";
+import { cachedModel } from "./model-file.ts";
 
 const ROOT = path.join(import.meta.dirname, "..", "..");
 // The model is the one the fighter page loads (src/tap-files.ts). tasks-vision 1.x needs the 30.5 MB int8 .task
@@ -16,18 +15,8 @@ const ROOT = path.join(import.meta.dirname, "..", "..");
 const MODEL_FILE = path.join(ROOT, ".asset-src", "mediapipe", "magic_touch.tflite");
 
 // ---------- the model file ----------
-export async function modelFile() {
-  if (!existsSync(MODEL_FILE)) {
-    const res = await fetch(MODEL_URL);
-    if (!res.ok) throw new Error(`model download: HTTP ${res.status}`);
-    mkdirSync(path.dirname(MODEL_FILE), { recursive: true });
-    writeFileSync(MODEL_FILE, new Uint8Array(await res.arrayBuffer()));
-  }
-  const bytes = readFileSync(MODEL_FILE),
-    sha = createHash("sha256").update(bytes).digest("hex");
-  if (bytes.length !== MODEL_BYTES || sha !== MODEL_SHA256)
-    throw new Error(`${MODEL_FILE}: ${bytes.length} bytes, sha256 ${sha}; delete it to download again`);
-  return bytes;
+export function modelFile() {
+  return cachedModel({ url: MODEL_URL, bytes: MODEL_BYTES, sha256: MODEL_SHA256, file: MODEL_FILE });
 }
 
 // The truth pixel farthest from the background (a 3-4 chamfer distance; outside the picture counts as background),

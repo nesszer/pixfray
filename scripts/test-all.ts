@@ -12,8 +12,7 @@
 // Nothing here deploys or talks to Twitch or a deployed site. The local `cf dev` runs with MINI_LOCAL_TEST=1, so
 // Connect chat records a local subscription, and e2e-local.ts signs EventSub webhooks with the AUTH_SECRET from
 // .dev.vars. That value is passed to the e2e process environment only and is never printed.
-import { spawn, spawnSync } from "node:child_process";
-import type { ChildProcess } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -132,7 +131,7 @@ type TestSpec = {
 const TESTS: Record<string, TestSpec> = {
   "build-versions": { label: "module versions", cmd: "node tests/build-versions.ts", server: false, quiet: false },
   "upload-workerd": { label: "upload (workerd)", cmd: "node tests/upload-workerd.ts", server: false, quiet: false },
-  ui: { label: "ui (dashboard/admin)", cmd: "node tests/ui.ts", server: true, quiet: false },
+  ui: { label: "ui (dashboard/admin)", cmd: "node tests/ui.ts", server: true, quiet: false, noBuild: true },
   "e2e-local": {
     label: "e2e local",
     cmd: "node tests/e2e-local.ts",

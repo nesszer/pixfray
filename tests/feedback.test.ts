@@ -21,7 +21,6 @@ import {
   signIn,
 } from "./worker-fakes.ts";
 import type { User } from "./worker-fakes.ts";
-import { chatHelpText } from "../server/replies.ts";
 
 const NOW = 1_800_000_000_000;
 
@@ -206,6 +205,32 @@ test("pingFeedback: 5 a minute per channel, held rows counted on the next ping",
   // as: the sixth posted body has the same shape, an array of embed objects.
   const embeds = calls[5]?.body.embeds as Record<string, unknown>[];
   assert.ok(JSON.stringify(embeds[0]?.footer).includes("2 more saved without a ping"));
+});
+
+test("pingFeedback: a post that fails puts its held-back count back for the next ping", async (t) => {
+  let status = 500;
+  const calls: { body: Record<string, unknown> }[] = [];
+  t.mock.method(globalThis, "fetch", async (_url: string | URL | Request, init: RequestInit = {}) => {
+    calls.push({ body: JSON.parse(String(init.body)) });
+    return new Response(null, { status });
+  });
+  const ctx = fakeCtx();
+  const room = new ChannelRoom(
+    ctx,
+    asEnv({ INTERNAL_SECRET: INTERNAL, SENTRY_DISCORD_WEBHOOK: "https://discord.test/hook" }),
+  );
+  const note = { login: "user1", text: "idea", at: NOW, test: false };
+  const ping = (at: number) => pingFeedback(room, "nesszerra", "https://staging.pixfray.xyz", { ...note, at });
+  for (let i = 0; i < 5; i++) ping(NOW + i);
+  ping(NOW + 10); // held back: the sixth in the minute
+  ping(NOW + 60_000); // sent with the held one, and the post fails (500)
+  await Promise.all(ctx.waited);
+  assert.equal(calls.length, 6);
+  status = 204;
+  ping(NOW + 60_001); // a slot is free again, and the held count went back
+  await Promise.all(ctx.waited);
+  assert.equal(calls.length, 7);
+  assert.match(JSON.stringify(calls[6]?.body.embeds), /1 more saved without a ping/);
 });
 
 // --- !feedback through the room's chat path (bot EventSub deliveries and the dev tools' fake chat) ---
@@ -402,58 +427,6 @@ test("chat !feedback: fake chat saves and marks its Discord embed as a test", as
   assert.equal(calls.length, 1);
   const embeds = calls[0]?.embeds;
   assert.equal(embeds[0]?.author?.name, "TEST · alice in nesszerra");
-});
-
-test("pingFeedback: no webhook, a 500 and a thrown fetch never throw", async (t) => {
-  t.mock.method(console, "warn", () => {});
-  let mode: "500" | "throw" = "500";
-  let calls = 0;
-  t.mock.method(globalThis, "fetch", async () => {
-    calls++;
-    if (mode === "throw") throw new TypeError("fetch failed");
-    return new Response("boom", { status: 500 });
-  });
-  const noHook = fakeCtx();
-  const noHookRoom = new ChannelRoom(noHook, asEnv({ INTERNAL_SECRET: INTERNAL }));
-  pingFeedback(noHookRoom, "nesszerra", "https://staging.pixfray.xyz", {
-    login: "user1",
-    text: "idea",
-    at: NOW,
-    test: false,
-  });
-  await Promise.all(noHook.waited);
-  assert.equal(calls, 0, "no webhook never fetches");
-  const failCtx = fakeCtx();
-  const failRoom = new ChannelRoom(
-    failCtx,
-    asEnv({ INTERNAL_SECRET: INTERNAL, SENTRY_DISCORD_WEBHOOK: "https://discord.test/hook" }),
-  );
-  pingFeedback(failRoom, "nesszerra", "https://staging.pixfray.xyz", {
-    login: "user1",
-    text: "idea",
-    at: NOW,
-    test: false,
-  });
-  await Promise.all(failCtx.waited);
-  assert.equal(calls, 1);
-  mode = "throw";
-  pingFeedback(failRoom, "nesszerra", "https://staging.pixfray.xyz", {
-    login: "user1",
-    text: "idea",
-    at: NOW + 60_000,
-    test: false,
-  });
-  await Promise.all(failCtx.waited);
-  assert.equal(calls, 2);
-});
-
-// --- !fray help line names !feedback, keeps the link last and stays within the chat line cap ---
-test("chatHelpText: !fray mentions !feedback, keeps the link last and fits the reply cap", () => {
-  const channel = "a".repeat(25);
-  const line = chatHelpText({ origin: "https://staging.pixfray.xyz", channel, loot: true });
-  assert.ok(line.includes("!feedback"), line);
-  assert.ok(line.length <= 380, `line is ${line.length} chars`);
-  assert.match(line, new RegExp(` Gear up at https://staging\\.pixfray\\.xyz/\\?channel=${channel}$`));
 });
 
 // --- the owner API: GET /api/feedback/<channel> ---

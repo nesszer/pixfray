@@ -10,7 +10,7 @@ import {
   changelogHeadings,
   consistencyProblems,
   cutRelease,
-  latestReleaseOf,
+  type LatestRelease,
   newerVersion,
   nextVersion,
   packageVersion,
@@ -19,6 +19,13 @@ import {
   parseFragment,
   pendingFragments,
 } from "../scripts/lib/changes.ts";
+
+/** server/release.ts's LATEST_RELEASE read from its text (the cut rewrites the file, so tests read the new text). */
+function latestReleaseOf(releaseTs: string): LatestRelease {
+  const m = /export const LATEST_RELEASE = \{ version: "([^"]*)", name: "([^"]*)" \};/.exec(releaseTs);
+  if (!m) throw new Error("cannot read LATEST_RELEASE from server/release.ts");
+  return { version: m[1] ?? "", name: m[2] ?? "" };
+}
 
 const read = (file: string) => readFileSync(new NodeURL("../" + file, import.meta.url), "utf8");
 const repo = {
@@ -194,4 +201,15 @@ test("a patch-only cut moves #current-version but leaves the page releases and L
   assert.deepEqual(consistencyProblems({ ...cut.files, latestRelease: LATEST_RELEASE }), []);
   assert.throws(() => cutRelease({ ...repo, fragments: [], date: "2027-01-05" }), /nothing to release/);
   assert.throws(() => cutRelease({ ...repo, fragments: [{ name: "a.md", text: PATCH }], date: "5 Jan" }), /--date/);
+});
+
+test("a cut refuses a date that is not a real day", () => {
+  assert.throws(
+    () => cutRelease({ ...repo, fragments: [{ name: "a.md", text: PATCH }], date: "2027-02-31" }),
+    /--date/,
+  );
+  assert.throws(
+    () => cutRelease({ ...repo, fragments: [{ name: "a.md", text: PATCH }], date: "2027-13-01" }),
+    /--date/,
+  );
 });

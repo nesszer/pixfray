@@ -109,7 +109,7 @@ export const FLASH_FILTER: Readonly<Record<"strike" | "hit", string>> = Object.f
 /** Whole degrees in radians, so a rotated pixel sprite keeps a stable stair pattern from frame to frame. */
 const wholeDegrees = (deg: number) => Math.round(deg) * DEG;
 /** Rounds to a whole pixel without a negative zero (deepEqual tells them apart). */
-export const snapPx = (n: number) => Math.round(n) + 0;
+const snapPx = (n: number) => Math.round(n) + 0;
 
 const NEUTRAL: Pose = Object.freeze({
   dx: 0,
