@@ -1,6 +1,7 @@
 import { cleanStats, emptyStats, knownHat, STATS } from "./upgrades.ts";
 import { petOf } from "./pets.ts";
 import { cleanCosmetics } from "./cosmetics.ts";
+import { hex } from "./digest.ts";
 import type { ChatEvent, Config, Cosmetics, Player, ReduceOutput } from "./model.ts";
 import type { ChannelRoom } from "./channel.ts";
 
@@ -241,9 +242,7 @@ export function safeJsonParse<T extends object, F = T>(value: string | null | un
   }
 }
 
-export function randomHex(): string {
-  return Array.from(crypto.getRandomValues(new Uint8Array(24)), (x) => x.toString(16).padStart(2, "0")).join("");
-}
+export const randomHex = (): string => hex(crypto.getRandomValues(new Uint8Array(24)));
 
 export function timingSafeEqual(a: unknown, b: unknown): boolean {
   if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;

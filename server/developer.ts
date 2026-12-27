@@ -32,11 +32,12 @@ import {
   parseRoomRestore,
   parseRoomRestored,
   parseSettings,
+  parseText,
 } from "./parse.ts";
 import { BACKUP_DAYS, backupChannels, backupDay, listBackups, readBackup, writeBackup } from "./backups.ts";
 import { forgetAfterRestore } from "./room-kept.ts";
-import { fromBase64, json, toBase64 } from "./http.ts";
-import { SEND_HEADER } from "./internal-key.ts";
+import { fail, fromBase64, json, toBase64 } from "./http.ts";
+import { INTERNAL_HEADER } from "./internal-key.ts";
 import type { HttpError } from "./http.ts";
 import type { Env } from "./env.ts";
 import type { GameState } from "./model.ts";
@@ -132,8 +133,6 @@ export const devTokenRefused = (): Response =>
 // Ops that change what runs need a recent Twitch sign-in, so a stolen long-lived session cookie can't ship code.
 const FRESH_OPS = ["code/save", "deploy", "promote", "hotfix", "rollback"];
 // A restore's write needs the same sign-in (checked where FRESH_OPS is read); reading that route (GET) stays open.
-const fail = (status: number, error: string, reason: string, extra: JsonObject = {}): Response =>
-  json({ error, reason, ...extra }, status);
 
 // ---------- Worker side ----------
 // Routes that read ?channel= themselves and answer for a channel that is not set up (a backup of it still downloads).
@@ -877,7 +876,7 @@ export async function handleRoomDeveloper(
       : sql
           .exec<LogRow>("SELECT id, at, source, message, context FROM error_log ORDER BY id DESC LIMIT ?", limit)
           .toArray();
-    return json(rows.map((r) => ({ ...r, context: safeParse(r.context) })));
+    return json(rows.map((r) => ({ ...r, context: parseText(r.context) ?? null })));
   }
   // A fighter's rank history, newest first: ?user=<login or id>&limit=1..500 (default 100).
   if (path === "/dev/ranks" && method === "GET") {
@@ -1028,7 +1027,7 @@ export async function logWorkerError(env: Env, error: unknown, context: JsonObje
     await env.ROOMS.get(env.ROOMS.idFromName(site.defaultChannel)).fetch("https://room/dev/log", {
       method: "POST",
       headers: {
-        [SEND_HEADER]: env.INTERNAL_SECRET,
+        [INTERNAL_HEADER]: env.INTERNAL_SECRET,
         "X-Mini-Channel": site.defaultChannel,
         "Content-Type": "application/json",
       },
@@ -1055,24 +1054,23 @@ function roomExport(room: DevRoom, channel: string) {
     FROM owned_items ORDER BY bought_at, user_id`);
   const builds = rows("SELECT user_id AS userId, slot, data FROM builds ORDER BY user_id, slot").map((x) => ({
     ...x,
-    data: safeParse(String(x.data)) || {},
+    data: parseText(String(x.data)) || {},
   }));
   const pets = rows(`SELECT id, label, tier, stat, stat2, bytes, width, height, created_by AS createdBy,
     created_at AS createdAt FROM custom_pets ORDER BY created_at, rowid`);
   const history = rows(`SELECT version, config, actor_id AS actorId, actor_name AS actorName, at, note
-    FROM config_history ORDER BY version DESC`).map((h) => ({ ...h, config: safeParse(String(h.config)) || {} }));
+    FROM config_history ORDER BY version DESC`).map((h) => ({ ...h, config: parseText(String(h.config)) || {} }));
   const characters = rows(`SELECT id, meta, bytes, created_by AS createdBy, created_at AS createdAt
-    FROM custom_characters ORDER BY created_at, rowid`).map((x) => ({ ...x, meta: safeParse(String(x.meta)) || {} }));
-  const counted = {
-    profiles,
-    configVersions: history,
-    customCharacters: characters,
-    purchases,
-    builds,
-    customPets: pets,
-  };
+    FROM custom_characters ORDER BY created_at, rowid`).map((x) => ({ ...x, meta: parseText(String(x.meta)) || {} }));
   return {
-    counts: Object.fromEntries(Object.entries(counted).map(([k, list]) => [k, list.length])),
+    counts: {
+      profiles: profiles.length,
+      configVersions: history.length,
+      customCharacters: characters.length,
+      purchases: purchases.length,
+      builds: builds.length,
+      customPets: pets.length,
+    },
     profiles,
     purchases,
     builds,
@@ -1082,13 +1080,4 @@ function roomExport(room: DevRoom, channel: string) {
     configHistory: history,
     customCharacters: characters,
   };
-}
-
-// null when the value is not JSON
-function safeParse(value: string): unknown {
-  try {
-    return JSON.parse(value);
-  } catch {
-    return null;
-  }
 }

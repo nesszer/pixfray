@@ -100,8 +100,6 @@ const checkKey = (key: unknown): string => {
 export class AuthStore extends DurableObject<Env, unknown> implements AuthApi {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
-    this.ctx = ctx;
-    this.env = env;
     ctx.storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS entries (key TEXT PRIMARY KEY, value TEXT NOT NULL, expires INTEGER NOT NULL)",
     );
@@ -248,7 +246,7 @@ export const authStub = (env: Pick<Env, "AUTH">, name = "auth"): AuthRpc =>
   // as: the binding is untyped (env.ts); AuthStore implements AuthApi, and its methods are what the stub exposes
   env.AUTH.get(env.AUTH.idFromName(name)) as unknown as AuthRpc;
 // Per-isolate copies of the records read on hot paths that change only at a sign-in: bot:twitch (read on every bot
-// command), owner:<login> and modsconnected:<login> (read on every mod page refresh, never deleted). A write through
+// command), owner:<login> and modsconnected:<login> (read on every mod page refresh). A write through
 // record() in this isolate updates the copy at once; another isolate sees a new bot sign-in within 5 minutes. A missing
 // record isn't kept, so the first sign-in counts at once everywhere. memoryAuth and sqliteAuth (tests) clear the
 // copies.

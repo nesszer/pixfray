@@ -298,7 +298,7 @@ Workers Logs keep request headers and hide a value only when the header's name c
 (`server/internal-key.ts`). A Worker can call a room on the other version during a rollout, so this takes these steps in order:
 
 1. Release the version whose rooms and AuthStore take both names, and promote it to 100%. Done in 0.34.2.
-2. Set `SEND_HEADER` to `INTERNAL_HEADER`, release that and promote it to 100%. Then check that new log entries show the
+2. Send the `X-Mini-Internal-Secret` header (`INTERNAL_HEADER`), release that and promote it to 100%. Then check that new log entries show the
    value as redacted and none still has `X-Mini-Internal`.
 3. Replace `INTERNAL_SECRET` on the Worker, since entries up to seven days old still hold the old one. Do it at a quiet
    time, with no rollout running, and straight to 100%, never as a split: while a Worker and a room hold different values,

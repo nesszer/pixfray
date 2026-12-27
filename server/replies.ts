@@ -23,6 +23,7 @@ export type BotAction = keyof typeof BOT_WORDS;
 export const FEEDBACK_WORDS: readonly string[] = ["!feedback", "!suggest"];
 const chatName = (action: BotAction): string => BOT_WORDS[action];
 const MISSED_TEXT = "That move didn't land. Try again in a moment!";
+const REACH_TWITCH_TEXT = "Couldn't reach Twitch to check the stream. Try again in a minute!";
 const MAX_REPLY = 380; // the longest reply the chat line takes
 
 // A command's target word -> a Twitch login, or '' ('-' = no argument). Invisible characters chat clients append
@@ -97,9 +98,6 @@ export function chatChangelogText({ origin = "" }: ChatTextOptions = {}): string
   const { version, name } = LATEST_RELEASE;
   return `PixFray ${version}: ${name}. Every change: ${origin ? origin + "/changelog/" : "the changelog on the PixFray site"}`;
 }
-
-// The bot's timed reminder (config.reminderMin): the !fray line, which already lists the other commands.
-export const chatReminderText = chatHelpText;
 
 // The bot's line when a challenge runs out unanswered.
 export function chatExpiredText({
@@ -332,7 +330,7 @@ export function chatCheckinText(
     case "no_fighter":
       return noFighter(me, true, origin, channel);
     default:
-      return "Couldn't reach Twitch to check the stream. Try again in a minute!";
+      return REACH_TWITCH_TEXT;
   }
 }
 // !wallet: w = wallet() (server/room-economy.ts), or null (no fighter). Style dollars show only when there are some; the
@@ -393,7 +391,7 @@ export function chatGiveText(
         ? `@${short(r.to)} can hold only $${r.room} more.`
         : `@${short(r.to)} already holds the most dollars a fighter can.`;
     default:
-      return "Couldn't reach Twitch to check the stream. Try again in a minute!";
+      return REACH_TWITCH_TEXT;
   }
 }
 const nameOf = (state: GameState, id: string) => {

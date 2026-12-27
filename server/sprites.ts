@@ -122,8 +122,7 @@ export const AI_PROMPT =
 /** A still-only sprite submission's body limit: the base64 of a 64 KB PNG plus the other fields. */
 export const STILL_BODY_LIMIT = Math.ceil(SPRITE_LIMITS.maxBytes / 3) * 4 + 2_000;
 /** A sprite submission's body limit: the base64 of a 64 KB PNG and a 64 KB walk PNG plus the other fields. */
-export const BODY_LIMIT =
-  (Math.ceil(SPRITE_LIMITS.maxBytes / 3) + Math.ceil(SPRITE_LIMITS.walkMaxBytes / 3)) * 4 + 2_000;
+const BODY_LIMIT = (Math.ceil(SPRITE_LIMITS.maxBytes / 3) + Math.ceil(SPRITE_LIMITS.walkMaxBytes / 3)) * 4 + 2_000;
 /**
  * Test site only (POST /api/devtools/:channel/sprite): the devtools bot fighters that may own a seeded sprite, logins
  * testbot_a to testbot_d with ids testbot:a to testbot:d (scripts/devtools.ts). Twitch ids are numeric, so no real
@@ -166,8 +165,6 @@ export function isAnimatedPng(bytes: Uint8Array): boolean {
   return false;
 }
 
-// Submit body (label and image already strings, parseSpriteSubmit) -> { label, bytes, width, height, ai } or
-// { status, reason, error }.
 // A sprite name without control characters or runs of spaces; "" when it is empty or too long.
 export function cleanLabel(raw: string): string {
   const label = raw
@@ -177,6 +174,8 @@ export function cleanLabel(raw: string): string {
   return label.length > SPRITE_LIMITS.maxLabel ? "" : label;
 }
 
+// Submit body (label and image already strings, parseSpriteSubmit) -> { label, bytes, width, height, ai } or
+// { status, reason, error }.
 export function validateSprite(
   body: Omit<SpriteSubmit, "ai"> & { ai?: boolean },
 ): OrRefusal<SpriteUpload, SpriteRefusal> {
