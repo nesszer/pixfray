@@ -761,9 +761,9 @@ test("local test mode marks chat connected without Twitch only for a loopback cf
 
 // ---------- Dev token (test site only) ----------
 const DEV = "dev-token-for-tests-0123456789abcdefghij";
-function devReq(path: string, data?: unknown, token = DEV) {
+function devReq(path: string, data?: unknown, token = DEV, method?: string) {
   return new Request("https://test.chat.miolaf.xyz" + path, {
-    method: data === undefined ? "GET" : "POST",
+    method: method ?? (data === undefined ? "GET" : "POST"),
     headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
     ...(data !== undefined ? { body: JSON.stringify(data) } : {}),
   });
@@ -888,15 +888,7 @@ test("dev token (test site only): nobody on /api/sentry; on /api/assets only the
   const f = environment();
   f.entries.set("owner:nesszerra", { id: "1" });
   f.env.DEV_TOOLS_TOKEN = DEV;
-  const send = (path: string, method: string, data?: unknown) =>
-    worker.fetch(
-      new Request("https://test.chat.miolaf.xyz" + path, {
-        method,
-        headers: { Authorization: "Bearer " + DEV, "Content-Type": "application/json" },
-        ...(data !== undefined ? { body: JSON.stringify(data) } : {}),
-      }),
-      f.env,
-    );
+  const send = (path: string, method: string, data?: unknown) => worker.fetch(devReq(path, data, DEV, method), f.env);
   const before = f.forwarded.length;
   assert.equal((await send("/api/sentry/nesszerra", "GET")).status, 401);
   assert.equal((await send("/api/sentry/nesszerra", "POST", { action: "forget", login: "bob" })).status, 401);
