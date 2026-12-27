@@ -78,7 +78,7 @@ function main(argv: string[]): number {
   const changed = keys.filter((k) => cut.files[k] !== before[k]);
   const verb = dryRun ? "would change" : "changed";
   console.log(`release ${cut.version} - ${date} from ${names.length} fragment(s): ${names.join(", ")}`);
-  if (cut.latestRelease) console.log(`page release: ${cut.version} ${cut.latestRelease.name}`);
+  if (cut.latestRelease) console.log(`page release: ${cut.version} ${terminalSafe(cut.latestRelease.name)}`);
   else console.log("no page release (code-only); the page's #current-version still moves");
   console.log(`${verb}: ${changed.map((k) => FILES[k]).join(", ")}`);
   const same = keys.filter((k) => !changed.includes(k));

@@ -365,6 +365,19 @@ test("release cut --dry-run prints the CHANGELOG entry with control codes escape
   );
 });
 
+test("release cut prints the page release name with control codes escaped", () => {
+  scratchRelease(
+    (changes) =>
+      writeFileSync(path.join(changes, "a-page.md"), MINOR.replace("Brawl & <banter>", "\u001b[31mTaunts\u001b[0m")),
+    (root) => {
+      const run = cutScratch(root, "--dry-run");
+      assert.equal(run.status, 0, run.stdout + run.stderr);
+      assert.match(run.stdout, /page release: \S+ \\u001b\[31mTaunts/);
+      assert.doesNotMatch(run.stdout + run.stderr, /\x1b/);
+    },
+  );
+});
+
 test("release cut prints a fragment name with an escape code escaped, not raw", () => {
   scratchRelease(
     (changes) => writeFileSync(path.join(changes, "bad\u001b[31m.md"), PATCH),
