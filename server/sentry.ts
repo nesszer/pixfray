@@ -264,20 +264,16 @@ async function checkRules(
   room.sentryLimiter ??= pingLimiter();
   if (!room.sentryLimiter.take(now)) return; // held back: the row is written, the next ping that goes out says so
   const heldBack = room.sentryLimiter.drain();
-  try {
-    await sendSentryPing(room.env, channel, {
-      login: line.login,
-      rules,
-      accountAgeDays: age,
-      streamsSeen,
-      firstTime: linesEver === 0,
-      heldBack,
-      level,
-      at: now,
-    });
-  } catch {
-    // sendSentryPing doesn't throw; this keeps the count safe anyway
-  }
+  await sendSentryPing(room.env, channel, {
+    login: line.login,
+    rules,
+    accountAgeDays: age,
+    streamsSeen,
+    firstTime: linesEver === 0,
+    heldBack,
+    level,
+    at: now,
+  });
 }
 
 /** The owner's view (GET /api/sentry/<channel>): the newest 200 chatters by last_seen_at, and the count of every row. */

@@ -549,8 +549,7 @@ export function parseCfEnvelope(v: unknown): Parsed<CfEnvelope> {
   if (!isObject(v)) return bad(CLOUDFLARE);
   const { success, errors } = v;
   if (!optBoolean(success)) return bad(CLOUDFLARE);
-  if (errors === undefined) return ok({ success, errors: undefined });
-  if (errors === null) return ok({ success, errors: null });
+  if (errors === undefined || errors === null) return ok({ success, errors });
   return Array.isArray(errors) ? ok({ success, errors }) : bad(CLOUDFLARE);
 }
 /** One workersInvocationsAdaptive row of the GraphQL Analytics answer. */
