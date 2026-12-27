@@ -633,9 +633,10 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
     if (!isOn(state) && !(state === "paused" && openWhenPaused)) return json(offError(state), 403);
     if (route === "live" && request.headers.get("Upgrade")?.toLowerCase() !== "websocket")
       return json({ error: "WebSocket upgrade required" }, 426);
-    // 30 writes a minute per signed-in user (profile saves, buys, uploads, admin changes), counted in AuthStore across channels. Reads and dev-token calls are not counted.
+    // 30 writes a minute per signed-in user (profile saves, buys, uploads, admin changes), counted in AuthStore across channels, then a daily total
+    // (300 viewer writes, 1,000 admin changes, counted apart). Reads and dev-token calls are not counted.
     if (mutating && user && !dev && WRITE_ROUTES.includes(route)) {
-      const limited = await writeLimit(env, user.id);
+      const limited = await writeLimit(env, user.id, { daily: route === "admin" ? "admin" : "viewer" });
       if (limited) return limited;
     }
     const reported = (p: Promise<unknown>) => ctx?.waitUntil(p.catch((e) => logWorkerError(env, e, { path })));

@@ -82,6 +82,8 @@ test("rate-limit counters go to the auth:<n> shards; durable keys stay on 'auth'
   await record(env, "channel:abc", { id: "5", login: "abc", enabledAt: 1 }, Date.now() + DAY);
   assert.deepEqual(auth.calls, [
     "auth:" + shardOf("w:u1") + " hit w:u1",
+    // the daily total for a viewer write runs in the shard after the minute check passes
+    "auth:" + shardOf("w:u1") + " daily w:u1",
     "auth:" + shardOf("ai:site") + " daily ai:site",
     "auth write session:abc",
     "auth write channel:abc",
@@ -123,7 +125,8 @@ test("with the WRITE_LIMIT binding the write limit asks the Workers rate limiter
   assert.equal(refused?.headers.get("Retry-After"), "60", "a whole window: the binding doesn't say when it ends");
   assert.equal((await refused?.json<{ reason: string }>())?.reason, "rate_limited");
   assert.deepEqual(keys, ["w:u1", "w:u1"]);
-  assert.deepEqual(auth.calls, [], "no AuthStore request");
+  // only the allowed write reaches AuthStore (its daily total); the refused minute check never does
+  assert.deepEqual(auth.calls, ["auth:" + shardOf("w:u1") + " daily w:u1"], "the daily total is in AuthStore");
   // other limits than the binding's, or a binding that throws, count in the AuthStore shard
   assert.equal(await writeLimit(env, "u2", { limit: 5 }), null);
   t.mock.method(console, "warn", () => {});
@@ -131,7 +134,13 @@ test("with the WRITE_LIMIT binding the write limit asks the Workers rate limiter
     throw new Error("limiter down");
   };
   assert.equal(await writeLimit(env, "u3"), null);
-  assert.deepEqual(auth.calls, ["auth:" + shardOf("w:u2") + " hit w:u2", "auth:" + shardOf("w:u3") + " hit w:u3"]);
+  assert.deepEqual(auth.calls, [
+    "auth:" + shardOf("w:u1") + " daily w:u1",
+    "auth:" + shardOf("w:u2") + " hit w:u2",
+    "auth:" + shardOf("w:u2") + " daily w:u2",
+    "auth:" + shardOf("w:u3") + " hit w:u3",
+    "auth:" + shardOf("w:u3") + " daily w:u3",
+  ]);
 });
 
 /** The real AuthStore plus a KV registry, with one channel already signed up. */

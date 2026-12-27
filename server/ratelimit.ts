@@ -13,6 +13,11 @@ export type DailyResult = { limited: boolean; used: number };
 // rows in the shard's `entries` table with a short expiry, so its hourly alarm removes them.
 export const WRITE_LIMIT = 30,
   WINDOW_MS = 60000;
+// Daily totals per signed-in account (UTC days): saves, buys, uploads and other viewer writes; admin changes, which keep their own total;
+// and sign-ins. They count after the minute check passes, and each one has its own key in the account's shard.
+export const WRITES_PER_DAY = 300,
+  ADMIN_WRITES_PER_DAY = 1000,
+  SIGN_INS_PER_DAY = 50;
 
 // Rate-limit counters carry nothing long-lived, so they stay off the 'auth' object that holds sessions and the registry:
 // each key lands on one of 8 AuthStore objects named auth:0 .. auth:7 by a stable hash (FNV-1a), which spreads the load
@@ -75,7 +80,11 @@ export async function hit(
 export async function writeLimit(
   env: Pick<Env, "AUTH" | "WRITE_LIMIT">,
   userId: string,
-  { limit = WRITE_LIMIT, windowMs = WINDOW_MS }: { limit?: number; windowMs?: number } = {},
+  {
+    limit = WRITE_LIMIT,
+    windowMs = WINDOW_MS,
+    daily = "viewer",
+  }: { limit?: number; windowMs?: number; daily?: "viewer" | "admin" } = {},
 ): Promise<Response | null> {
   let result: Partial<HitResult> | null = null;
   const key = "w:" + userId;
@@ -95,10 +104,15 @@ export async function writeLimit(
       // A thrown value of any kind: ?. reads undefined when it has no message
       console.warn("write limit check failed", (error as Error | undefined)?.message);
     }
-  if (!result?.limited) return null;
+  if (!result?.limited) return dailyWriteLimit(env, userId, daily);
   const retryAfter = Number(result.retryAfter) || 1;
+  return rateLimited("Too many changes in a minute. Try again in " + retryAfter + " s.", "rate_limited", retryAfter);
+}
+
+// The 429 for a refused write, the same body and headers for the minute limit and the daily total.
+function rateLimited(error: string, reason: string, retryAfter: number): Response {
   return Response.json(
-    { error: "Too many changes in a minute. Try again in " + retryAfter + " s.", reason: "rate_limited", retryAfter },
+    { error, reason, retryAfter },
     {
       status: 429,
       headers: { "Retry-After": String(retryAfter), "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
@@ -114,6 +128,50 @@ export const AI_SITE_PER_DAY = 250;
 // can't add up past this. The count is the AuthStore key "ai:user:<twitch id>".
 export const AI_ACCOUNT_PER_DAY = 6;
 const DAY_MS = 86400000;
+
+// Seconds from now until the next 00:00 UTC, at least 1: the Retry-After of a daily refusal.
+export function secondsToMidnight(now: number): number {
+  return Math.max(1, Math.ceil(((Math.floor(now / DAY_MS) + 1) * DAY_MS - now) / 1000));
+}
+
+// The daily total behind writeLimit, taken once the minute check has passed: one more for today in the account's shard,
+// under "w:<id>" (WRITES_PER_DAY) for viewer writes or "wa:<id>" (ADMIN_WRITES_PER_DAY) for admin changes. A refusal writes
+// nothing. Fails open like the minute check: if the shard can't be reached the write goes through.
+async function dailyWriteLimit(
+  env: Pick<Env, "AUTH">,
+  userId: string,
+  daily: "viewer" | "admin",
+): Promise<Response | null> {
+  const admin = daily === "admin";
+  const key = (admin ? "wa:" : "w:") + userId;
+  const limit = admin ? ADMIN_WRITES_PER_DAY : WRITES_PER_DAY;
+  let result: Partial<DailyResult> | null = null;
+  try {
+    result = await authShard(env, key).daily(key, limit);
+  } catch (error) {
+    // A thrown value of any kind: ?. reads undefined when it has no message
+    console.warn("daily write limit check failed", (error as Error | undefined)?.message);
+  }
+  if (!result?.limited) return null;
+  return rateLimited(
+    `You've made ${limit} changes today, the most one account can make in a day. Try again after 00:00 UTC.`,
+    "daily_limit",
+    secondsToMidnight(Date.now()),
+  );
+}
+
+// One account's sign-ins per UTC day (SIGN_INS_PER_DAY), checked by the auth callback before it writes anything. True when
+// today's count is used up. Fails open: if the shard can't be reached the sign-in goes through.
+export async function signInLimited(env: Pick<Env, "AUTH">, userId: string): Promise<boolean> {
+  const key = "signin:" + userId;
+  try {
+    return (await authShard(env, key).daily(key, SIGN_INS_PER_DAY)).limited;
+  } catch (error) {
+    // A thrown value of any kind: ?. reads undefined when it has no message
+    console.warn("sign-in limit check failed", (error as Error | undefined)?.message);
+    return false;
+  }
+}
 
 // Inside an AuthStore shard (the daily RPC, or POST /daily?key=<name>): one more for today (UTC) unless today already holds limit. The read and
 // the write run in one synchronous step, so two requests at once can't both take the last one. The row lives until a
@@ -170,7 +228,7 @@ async function aiDailyLimit(
       { error: "AI redraw isn't available right now. Try again later.", reason: "ai_unavailable" },
       { status: 503, headers },
     );
-  const retryAfter = Math.max(1, Math.ceil(((Math.floor(now / DAY_MS) + 1) * DAY_MS - now) / 1000));
+  const retryAfter = secondsToMidnight(now);
   return Response.json(
     { error: message, reason, retryAfter },
     { status: 429, headers: { ...headers, "Retry-After": String(retryAfter) } },
