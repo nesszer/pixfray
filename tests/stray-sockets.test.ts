@@ -1,8 +1,8 @@
 // A client that ignores the room's close must not keep running the room (server/stray-sockets.ts).
 import assert from "node:assert/strict";
 import test from "node:test";
-import { MAX_STRAYS, STRAY_BLOCK_MS, strayBlocked } from "../server/stray-sockets.ts";
-import { fakeSocket, newBotRoom, room, upgradeAt, withFakePair } from "./channel-room.ts";
+import { MAX_STRAYS, RESET_WAIT_MS, STRAY_BLOCK_MS, strayBlocked } from "../server/stray-sockets.ts";
+import { fakeSocket, newBotRoom, room, sleep, upgradeAt, withFakePair } from "./channel-room.ts";
 import type { FakeSocket, TestRoom } from "./channel-room.ts";
 
 const FLOODER = "203.0.113.7";
@@ -48,4 +48,50 @@ test("a socket with no network tag is still dropped, and refuses nobody", async 
   for (let i = 0; i <= MAX_STRAYS; i++) await send(r, ws);
   assert.equal(r.ctx.aborted.length, 1);
   assert.deepEqual(r.sql("SELECT * FROM socket_blocks"), []);
+});
+
+// Floods the room until it decides to reset; resolves when the reset ran.
+async function flood(r: TestRoom): Promise<void> {
+  const ws = await open(r, FLOODER);
+  for (let i = 0; i < MAX_STRAYS; i++) await send(r, ws);
+  await send(r, ws);
+}
+
+test("a reset waits for a chat command that is still running, and for one that starts meanwhile", async () => {
+  const r = room();
+  const finish: (() => void)[] = [];
+  const handled = r.handleEventsub.bind(r);
+  r.handleEventsub = async (...args) => {
+    await new Promise<void>((ok) => finish.push(ok)); // as when Twitch answers slowly
+    assert.deepEqual(r.ctx.aborted, [], "not cut off while it waits");
+    return handled(...args);
+  };
+  const first = r.chat("7", "ana", "!daily");
+  await sleep(5);
+  const reset = flood(r);
+  await sleep(20);
+  const second = r.chat("8", "bo", "!daily");
+  await sleep(5);
+  finish[0]!(); // the first command is waiting
+  assert.equal((await first).status, 200);
+  await sleep(150);
+  assert.deepEqual(r.ctx.aborted, [], "the second command is still running");
+  finish[1]!(); // and now the second
+  assert.equal((await second).status, 200);
+  await reset;
+  assert.equal(r.ctx.aborted.length, 1);
+});
+
+test("a write that never ends, or a failed save, delays the reset but can't stop it", async () => {
+  const r = room();
+  r.handleEventsub = () => new Promise(() => {});
+  r.ctx.storage.sync = async () => {
+    throw new Error("disk");
+  };
+  void r.chat("7", "ana", "!daily");
+  await sleep(5);
+  const began = Date.now();
+  await flood(r);
+  assert.equal(r.ctx.aborted.length, 1);
+  assert.ok(Date.now() - began < RESET_WAIT_MS + 1_000);
 });

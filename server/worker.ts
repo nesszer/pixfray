@@ -568,7 +568,9 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
     const dev = request.headers.has("Authorization") ? await devToken(request, env) : false;
     if (request.headers.has("Authorization") && !dev && path.startsWith("/api/"))
       return json({ error: "Invalid dev token" }, 401);
-    if (mutating && !dev && request.headers.get("Origin") !== url.origin)
+    // Browsers also name the page that opens a socket (server/stray-sockets.ts); scripts and tests send no Origin.
+    const checked = mutating || (request.headers.has("Upgrade") && request.headers.has("Origin"));
+    if (checked && !dev && request.headers.get("Origin") !== url.origin)
       return json({ error: "Same-origin request required" }, 403);
     if (path.startsWith("/auth/"))
       return await handleAuth(

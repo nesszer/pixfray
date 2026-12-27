@@ -62,7 +62,7 @@ import {
 import { botMayPost, currentStream, payDuels, streamNews, syncPetBoosts } from "./room-economy.ts";
 import { ensureSentrySchema } from "./sentry.ts";
 import { ensureFeedbackSchema } from "./feedback.ts";
-import { ensureStraySchema, strayBlocked, strayMessage } from "./stray-sockets.ts";
+import { ensureStraySchema, noteWrite, strayBlocked, strayMessage } from "./stray-sockets.ts";
 import { parkIfOffline, timersParked, unparkForOverlay, unparkIfLive } from "./room-parking.ts";
 import { LOOT_LINE_GAP_MS, LOOT_SUMMARY_RETRY_MS, lootRuns } from "./loot.ts";
 import type { pingLimiter } from "./discord.ts";
@@ -345,7 +345,7 @@ export class ChannelRoom extends DurableObject<Env> {
     if (!this.authorized(request)) return json({ error: "internal authorization required" }, 403);
     count(this, "requests");
     try {
-      return await route(this, request);
+      return await noteWrite(this, request.method, route(this, request));
     } catch (error) {
       logRoomError(this, error, { path: new URL(request.url).pathname, method: request.method });
       return json({ error: "room error" }, 500);

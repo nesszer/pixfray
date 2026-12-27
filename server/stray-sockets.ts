@@ -1,15 +1,52 @@
 // Overlay sockets are read-only. close() only asks the client to leave, so a socket that keeps sending afterwards is
-// dropped by a room reset, and its network can't open sockets in this room for an hour. No PixFray page sends anything
-// but "ping", which the runtime answers itself.
+// dropped by a room reset, and its network can't open sockets in this room for a while. No PixFray page sends anything
+// but "ping", which the runtime answers itself, and server/worker.ts refuses sockets opened by another site's page.
 import { logRoomEvent } from "./developer.ts";
 import type { ChannelRoom } from "./channel.ts";
 
 /** Messages a socket may still send after the room closed it (they can be in flight) before the room drops it. */
 export const MAX_STRAYS = 20;
 /** How long a network that kept sending can't open sockets in this room. Its overlays keep retrying meanwhile. */
-export const STRAY_BLOCK_MS = 60 * 60_000;
+export const STRAY_BLOCK_MS = 10 * 60_000;
+/** How long a reset waits, at most, for writes that are still running (a chat command can be waiting on Twitch). */
+export const RESET_WAIT_MS = 3_000;
+const ANSWER_MS = 100; // time for a finished write's answer to leave the room
 
 const resetting = new WeakSet<ChannelRoom>();
+type Writes = { running: Set<Promise<void>>; started: number };
+const writes = new WeakMap<ChannelRoom, Writes>();
+const writesOf = (room: ChannelRoom): Writes => {
+  let w = writes.get(room);
+  if (!w) writes.set(room, (w = { running: new Set(), started: 0 }));
+  return w;
+};
+const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+
+/** Notes a request that may write (not a GET), so a reset doesn't cut it off halfway. Returns `answer`. */
+export function noteWrite<T>(room: ChannelRoom, method: string, answer: Promise<T>): Promise<T> {
+  if (method === "GET") return answer;
+  const w = writesOf(room);
+  const done: Promise<void> = answer.then(
+    () => void w.running.delete(done),
+    () => void w.running.delete(done),
+  );
+  w.running.add(done);
+  w.started++;
+  return answer;
+}
+
+/** Resolves once no write is running, all are on disk and the last answers have left, or after RESET_WAIT_MS. */
+async function writesDone(room: ChannelRoom): Promise<void> {
+  const w = writesOf(room);
+  const end = Date.now() + RESET_WAIT_MS;
+  for (let left = RESET_WAIT_MS; left > 0; left = end - Date.now()) {
+    const { started } = w;
+    await Promise.race([Promise.all(w.running), wait(left)]);
+    await room.ctx.storage.sync().catch(() => {}); // if they can't be saved, waiting longer doesn't help
+    await wait(ANSWER_MS);
+    if (!w.running.size && w.started === started) return;
+  }
+}
 
 export function ensureStraySchema(sql: SqlStorage): void {
   sql.exec("CREATE TABLE IF NOT EXISTS socket_blocks (network TEXT PRIMARY KEY, until INTEGER NOT NULL)");
@@ -40,6 +77,6 @@ export async function strayMessage(room: ChannelRoom, ws: WebSocket, now: number
   if (network)
     sql.exec("INSERT OR REPLACE INTO socket_blocks (network, until) VALUES (?, ?)", network, now + STRAY_BLOCK_MS);
   logRoomEvent(room, "warn", "room reset: a client kept sending on a closed overlay socket", {});
-  await room.ctx.storage.sync(); // a reset drops writes that aren't on disk yet
+  await writesDone(room);
   room.ctx.abort("a client kept sending on a closed overlay socket");
 }

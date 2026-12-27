@@ -175,6 +175,16 @@ test("live sockets require a WebSocket upgrade; the relay routes are gone", asyn
   assert.equal(f.forwarded.length, 0);
 });
 
+test("another site's page can't open a live socket; this site's pages and scripts can", async () => {
+  const f = environment();
+  const open = (Origin?: string) =>
+    f.st("/api/live/nesszerra", "GET", undefined, undefined, { Upgrade: "websocket", ...(Origin ? { Origin } : {}) });
+  for (const other of ["https://evil.example", "null", ORIGIN + ".evil.example"]) assert.equal(await open(other), 403);
+  assert.equal(f.forwarded.length, 0);
+  for (const own of [ORIGIN, undefined]) assert.notEqual(await open(own), 403);
+  assert.equal(f.forwarded.length, 2);
+});
+
 test("unknown routes and channels that are not enabled", async () => {
   const f = environment();
   assert.equal(await f.st("/api/leaderboard/somechannel"), 403);
