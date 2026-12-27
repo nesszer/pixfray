@@ -12,9 +12,12 @@
   Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' blob: https://storage.googleapis.com; object-src 'none'; base-uri 'self'
 
 # The character sprite sheets keep their names across builds, so they get a day (and a week served stale while the
-# browser or edge checks again). :name matches one path segment, so this never matches /assets/build/ (two rules that
-# both set Cache-Control would join their values). The character list changes with new characters: 5 minutes.
+# browser or edge checks again). The build sends these files as lossless WebP bytes under their .png names
+# (scripts/lib/webp-sheets.ts), so the type is image/webp. :name matches one path segment, so this never matches
+# /assets/build/ (two rules that both set Cache-Control would join their values). The character list changes with new
+# characters: 5 minutes.
 /assets/:name.png
+  Content-Type: image/webp
   Cache-Control: public, max-age=86400, stale-while-revalidate=604800
 
 # The picker's ready pictures (bun run build:thumbs) change only with their sheet, so they get the same day and week.
