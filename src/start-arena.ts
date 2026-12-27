@@ -59,6 +59,7 @@ const NAMES =
   "moss juno pip dax vee otto lumi bo nyx zed fern koko milo suki ash remy tofu wren iggy lark basil echo rin sol".split(
     " ",
   );
+const NOBODY = "yourchannel"; // the streamer's fighter until a name is typed
 const VIEW = 520, // the scene is drawn 520 units tall and scaled to its box
   FLOOR = 408,
   SPOTS = [-335, -262, -190, 185, 258, 330, 420, -420],
@@ -143,7 +144,7 @@ export function startArena(calm: boolean, bot: string): Arena {
     bits: Bit[] = [],
     words: Word[] = [],
     waits: { at: number; go: () => void }[] = [],
-    channel = "yourchannel",
+    channel = NOBODY,
     background: HTMLImageElement | null = null,
     clock = 0, // the story's time, ms
     now = 0, // the drawing's time: the same, but slower during a knockout
@@ -408,6 +409,7 @@ export function startArena(calm: boolean, bot: string): Arena {
   }
 
   function drawTitle(width: number, zoom: number) {
+    if (channel === NOBODY) return; // only a typed name goes up in lights
     const age = Math.min(1, (now - titleAt) / 700),
       ease = calm ? 1 : 1 - (1 - age) ** 4,
       font = (size: number) => `650 ${size}px Fraunces, Georgia, serif`;
@@ -702,7 +704,7 @@ export function startArena(calm: boolean, bot: string): Arena {
 
   const start = (name: string, asked = true) => {
     begin = () => {
-      const star = gather(name);
+      const star = gather(name || NOBODY);
       if (asked || !calm) return void story(star);
       add("kai", RIVAL, 130, 0.85, { face: -1 });
       void rounds();

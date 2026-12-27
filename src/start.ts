@@ -25,7 +25,7 @@ $<HTMLFormElement>("#try-form").addEventListener("submit", (e) => {
   const field = $<HTMLInputElement>("#try-channel");
   typed = field.value = typedChannel(field.value);
   if (plain) $("#signup-title").textContent = invitation();
-  arena.start(typed || "yourchannel");
+  arena.start(typed);
   // phones: put the keyboard away and bring the whole scene up
   field.blur();
   $("#try-live").scrollIntoView({ block: "nearest", behavior: calm ? "auto" : "smooth" });
