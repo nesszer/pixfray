@@ -25,7 +25,7 @@
     "ci:all:box": "node scripts/ci-all-box.ts",
     "test": "node tests/smoke.ts",
     "test:unit": "node scripts/doctor.ts && node scripts/passes.ts run unit",
-    "test:unit:run": "node --import ./tests/register.ts --test \"tests/*.test.ts\"",
+    "test:unit:run": "node --import ./tests/register.ts --test-concurrency=8 --test \"tests/*.test.ts\"",
     "score:cutout": "node scripts/sprite-score.ts",
     "score:cutout:tap": "node scripts/sprite-score-tap.ts",
     "score:rig": "node scripts/rig-score.ts",

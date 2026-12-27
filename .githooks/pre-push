@@ -22,4 +22,4 @@ if node scripts/passes.ts has unit $pushing; then # unquoted: one argument per p
   echo "pre-push: these exact files already passed bun run test:unit, skipping it" >&2
   exit 0
 fi
-out=$(bun run --silent test:unit 2>&1) || { printf '%s\n' "$out"; echo "pre-push: bun run test:unit failed" >&2; exit 1; }
+out=$(bun run --silent test:unit 2>&1 </dev/null) || { printf '%s\n' "$out"; echo "pre-push: bun run test:unit failed" >&2; exit 1; }
