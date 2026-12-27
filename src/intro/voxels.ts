@@ -4,7 +4,7 @@
 import * as THREE from "three";
 import { bevel } from "./bevel.ts";
 
-type SpriteFrame = { x: number; y: number; w: number; h: number };
+export type SpriteFrame = { x: number; y: number; w: number; h: number };
 // Grid column q and row r, and the cell's place with the feet on y = 0.
 type SpriteCell = { q: number; r: number; color: THREE.Color; x: number; y: number };
 type SampledSprite = { cells: SpriteCell[]; cols: number; rows: number };

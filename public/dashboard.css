@@ -632,9 +632,6 @@ table.data img.sprite-thumb {
   .channel-go {
     flex: 1 0 100%;
   }
-  .stage-figure .stage {
-    aspect-ratio: 1 / 1;
-  }
 }
 @media print {
   .page {
@@ -792,10 +789,6 @@ fieldset .status:empty {
 .hero-pick {
   grid-area: pick;
 }
-/* wide screens: the demo runs under the copy and the sign-in card across the full width; fighters and nameplates need the room */
-.hero-grid:has(.signup-card) {
-  grid-template-areas: "copy card" "pick pick";
-}
 
 /* the next step takes the empty status line's place */
 .rules {
@@ -806,10 +799,7 @@ fieldset .status:empty {
 .rules li + li {
   margin-top: var(--space-1);
 }
-/* /start: the overlay demo on a dark stage (the overlay itself is transparent on stream) */
-.stage-figure {
-  margin: 0;
-}
+/* an overlay demo on a dark stage (the overlay itself is transparent on stream) */
 .stage {
   aspect-ratio: 16 / 9;
   border: 1px solid;
@@ -823,12 +813,6 @@ fieldset .status:empty {
   border: 0;
   color-scheme: normal;
 } /* matching the overlay's scheme keeps the frame transparent */
-.signup-card {
-  grid-area: card;
-}
-.signup-card h2 {
-  margin: 0;
-}
 .form-stack > * + * {
   margin-top: var(--space-5);
 }
@@ -1525,9 +1509,6 @@ details.history[open] > summary {
     grid-template-columns: 1fr;
     gap: var(--space-1);
   }
-  .step-grid > li:last-child {
-    padding-bottom: 0;
-  }
   .topbar nav {
     flex-wrap: nowrap;
     white-space: nowrap;
@@ -1657,9 +1638,6 @@ body:has(#gate:not([hidden])) > main.page {
   padding-block: var(--space-7) var(--space-6);
 }
 /* /start: the page ends at its last call to action */
-main.page:has(> .ready:last-child) {
-  padding-bottom: 0;
-}
 
 /* changelog: releases newest first, separated by rules; the change kind is a quiet badge, never win/loss colors */
 .release + .release {
@@ -1687,9 +1665,7 @@ main.page:has(> .ready:last-child) {
 }
 
 @media (max-width: 900px) {
-  /* :has() matches the wide /start rule's specificity, so the sign-in card also stacks */
-  .hero-grid,
-  .hero-grid:has(.signup-card) {
+  .hero-grid {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas: "copy" "card" "pick";
     padding: var(--space-6) var(--space-4);
@@ -2048,7 +2024,7 @@ body.is-lost::before {
   margin-top: var(--space-5);
 }
 
-/* /start: the overlay demo plays over a still of the arena, like a stream behind the transparent overlay */
+/* Stream setup's preview: the overlay demo plays over a still of the arena, like a stream behind the transparent overlay */
 .stage {
   position: relative;
   background: var(--bg) url("/assets/scene/island.webp") center / cover no-repeat;
@@ -2062,7 +2038,6 @@ body.is-lost::before {
   border-image: var(--lock) 10;
   pointer-events: none;
 }
-.signup-card,
 .card {
   background: var(--panel);
 }
@@ -2094,30 +2069,6 @@ body.is-lost::before {
 }
 
 /* /start: the four setup steps side by side, each under a rule with its number in gold */
-.step-grid {
-  list-style: none;
-  padding: 0;
-  margin: var(--space-6) 0 0;
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  counter-reset: step;
-}
-.step-grid > li::before {
-  content: counter(step);
-  font-variant-numeric: tabular-nums;
-  margin-bottom: var(--space-3);
-}
-.step-grid strong {
-  display: block;
-  color: var(--text);
-  font-size: var(--text-lg);
-  line-height: 1.3;
-  margin-bottom: var(--space-2);
-  /* /start: step titles use the display face like every other heading */
-  font-family: var(--font-display);
-  font-weight: 650;
-  letter-spacing: 0;
-}
 /* /admin signed out: what's locked on the left, what's inside on the right, as one panel */
 .gate {
   display: grid;
@@ -2263,17 +2214,6 @@ body:has(#gate:not([hidden])) .gate {
   border-color: var(--accent);
   color: var(--on-accent);
 }
-@media (max-width: 900px) {
-  .step-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-@media (max-width: 480px) {
-  .step-grid {
-    grid-template-columns: minmax(0, 1fr);
-    margin-left: var(--space-3);
-  }
-}
 .topbar .who:empty {
   display: none;
 }
@@ -2386,101 +2326,8 @@ body:has(#gate:not([hidden])) .gate {
 }
 
 /* /start: each step shows what it looks like; the permission is two short lists */
-.step-mock {
-  margin: 0 0 var(--space-3);
-  padding: var(--space-3);
-  min-height: 88px;
-  display: grid;
-  gap: var(--space-2);
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  margin-top: var(--space-2);
-  /* /start: the mock-ups read at body size; the step-3 command shows in full */
-  font-size: var(--text-sm);
-  /* /start: every step starts at the same line; the optional tag sits in its heading */
-  align-content: start;
-  /* /start mocks: labels at body contrast */
-  color: var(--text-2);
-}
-.step-mock .field {
-  padding: 4px var(--space-2);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  color: var(--text);
-  overflow: hidden;
-  white-space: normal;
-  text-overflow: clip;
-  font-family: var(--font-mono);
-  line-height: 1.5;
-}
-.step-mock .row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: var(--space-2);
-}
-.step-mock .switch {
-  width: 30px;
-  height: 16px;
-  border-radius: 4px;
-  border: 1px solid var(--border-strong);
-  position: relative;
-}
-.step-mock .switch::after {
-  content: "";
-  position: absolute;
-  left: 2px;
-  top: 2px;
-  width: 10px;
-  height: 10px;
-  border-radius: 2px;
-  background: var(--text-3);
-}
-.step-mock .mod {
-  color: var(--text);
-}
 /* setup steps: a small step badge instead of a big numeral */
-.step-grid > li::before {
-  display: grid;
-  place-items: center;
-  border: 1px solid var(--trim);
-  border-radius: var(--radius-sm);
-  font: 650 var(--text-xs)/1 var(--font-sans);
-}
-.step-grid {
-  gap: 0;
-}
-.step-grid > li {
-  counter-increment: step;
-  color: var(--text-2);
-  position: relative;
-  border-top: 2px solid var(--border-strong);
-  padding: var(--space-5) var(--space-5) 0 0;
-  font-size: var(--text-md);
-  line-height: 1.55;
-}
-.step-grid > li::before {
-  position: absolute;
-  left: 0;
-}
 /* /start steps: equal mock-ups so the headings share a baseline, larger numbered markers */
-.step-grid > li::before {
-  width: 32px;
-  height: 32px;
-  top: -17px;
-  font-size: var(--text-md);
-  background: var(--trim);
-  color: var(--on-accent);
-  border-color: var(--trim);
-}
-.step-grid > li.optional::before {
-  background: var(--bg);
-  color: var(--trim);
-}
-.step-grid > li.optional > .badge {
-  margin-bottom: var(--space-2);
-}
 .perm-lists {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2624,13 +2471,6 @@ body:has(#gate:not([hidden])) .gate {
 }
 .text-link:hover {
   color: var(--accent-hover);
-}
-@media (max-width: 480px) {
-  .step-grid > li {
-    border-top: 0;
-    border-left: 2px solid var(--border-strong);
-    padding: 0 0 var(--space-6) var(--space-6);
-  }
 }
 .gate-peek {
   margin: 0 0 var(--space-5);
@@ -2816,10 +2656,6 @@ body:has(#gate:not([hidden])) .gate {
   .hero-grid:has(.has-3d) {
     grid-template-columns: minmax(0, 1fr) 500px;
   }
-
-  .step-mock {
-    height: 144px;
-  }
   .item-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
@@ -2873,12 +2709,6 @@ body:has(#gate:not([hidden])) .gate {
   width: 40px;
   height: 40px;
   margin: 0;
-}
-@media (max-width: 480px) {
-  .step-grid > li::before {
-    top: -4px;
-    left: -17px;
-  }
 }
 /* phone: the hero is just the title; the rules sit one tab away */
 @media (max-width: 480px) {
@@ -3043,25 +2873,7 @@ body:has(#gate:not([hidden])) .gate {
   opacity: 0;
   transition: opacity 0.3s ease;
 }
-.step-grid strong .badge {
-  margin-left: var(--space-2);
-  vertical-align: 3px;
-  font-family: var(--font-sans);
-  font-weight: 600;
-}
-.step-mock .field {
-  font-size: var(--text-sm);
-  overflow-wrap: break-word;
-}
 /* /start step mocks: each card shows the state the step leaves behind */
-.step-mock .switch.on {
-  border-color: var(--trim);
-}
-.step-mock .switch.on::after {
-  left: auto;
-  right: 2px;
-  background: var(--trim);
-}
 /* "No pet" shows an empty slot where the pet would stand */
 .thumb.empty-slot {
   width: 64px;
@@ -3336,12 +3148,6 @@ body:has(#gate:not([hidden])) .gate {
 .gate-peek {
   background: var(--surface);
 }
-.step-mock .btn-mock {
-  padding: 2px var(--space-2);
-  border: 1px dashed var(--border-strong);
-  border-radius: var(--radius-sm);
-  color: var(--text-2);
-}
 /* the gate's right side is a window onto the arena the controls run, the locked preview floating in front */
 @media (min-width: 761px) {
   .gate-inside {
@@ -3351,38 +3157,6 @@ body:has(#gate:not([hidden])) .gate {
   }
 }
 /* /start ends on the next step: the arena scene with the sign-in link over it */
-.ready {
-  margin-top: var(--space-8);
-  padding: var(--space-7) 0;
-  border: 0;
-  border-top: 1px solid var(--border-strong);
-  border-radius: 0;
-  background: none;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-4) var(--space-6);
-}
-.ready h2 {
-  font-size: var(--text-2xl);
-  margin: 0 0 var(--space-3);
-}
-.ready p {
-  color: var(--text-2);
-  margin: 0 0 var(--space-5);
-}
-.ready,
-.ready-copy {
-  max-width: none;
-}
-@media (max-width: 760px) {
-  .ready .toolbar > .btn {
-    width: 100%;
-    justify-content: center;
-    min-height: 48px;
-  }
-}
 /* shop prices read as prices */
 .char-option .tag .price {
   color: var(--accent-hover);
@@ -3550,24 +3324,7 @@ body:has(#gate:not([hidden])) .gate {
   font-size: var(--text-sm);
 }
 /* /start: mock labels at 14px; the closing band is a plain ruled band, the hero keeps the scene */
-.step-mock .badge,
-.step-mock .btn-mock {
-  font-size: var(--text-sm);
-}
 /* /start: the mock example lines read at 14px like the rest of the mock */
-.step-mock .eg {
-  color: var(--text-2);
-  font-size: var(--text-sm);
-}
-.ready p {
-  max-width: var(--measure);
-}
-@media (max-width: 760px) {
-  .ready {
-    padding: var(--space-6) 0;
-    background: none;
-  }
-}
 
 /* shop: the section links are sub-tabs (one section shows at a time), drawn like the character filters */
 .jump {
@@ -3666,7 +3423,6 @@ body:has(#gate:not([hidden])) .gate {
 .hero-copy:has(.how) .lead {
   display: none;
 }
-/* /start: the lead keeps a reading width beside the sign-in card; each step reads heading, text, then its example */
 .hero-copy .lead {
   max-width: 52ch;
 }
@@ -3701,19 +3457,6 @@ body:has(#gate:not([hidden])) .gate {
 }
 
 /* /start step 3: what chat sees once the command is pasted */
-.step-mock .line {
-  color: var(--text-2);
-  font-size: var(--text-sm);
-  line-height: 1.4;
-}
-.step-mock .line b {
-  color: var(--text);
-  font-weight: 650;
-  margin-right: 4px;
-}
-.step-grid .step-mock {
-  margin: var(--space-3) 0 0;
-}
 /* phones: the stage's lock-on readout is just the name, small, so it stays clear of the fighter's head */
 @media (max-width: 900px) {
   .showcase .readout {
@@ -4025,167 +3768,8 @@ body:has(#gate:not([hidden])) .gate {
   }
 }
 /* /start: the four steps scroll past a scene that follows them, from the arena overhead to the ranking pillars */
-.story {
-  margin-top: var(--space-6);
-}
-.story-stage {
-  position: relative;
-  margin: 0;
-  overflow: hidden;
-  background: var(--topbar);
-}
-.story-stage canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  transition: opacity 0.4s ease;
-}
-.story-stage canvas.is-ready {
-  opacity: 1;
-}
-.story-stage figcaption {
-  position: absolute;
-  left: var(--space-4);
-  right: var(--space-4);
-  bottom: var(--space-4);
-  padding: var(--space-2) var(--space-3);
-  background: rgb(13 9 6 / 0.82);
-  border-left: 3px solid var(--trim);
-  border-radius: var(--radius-sm);
-  color: var(--text);
-  font-size: var(--text-md);
-  line-height: 1.4;
-}
-.story .step-grid > li.optional > .badge {
-  margin-bottom: 0;
-}
 /* /start: every step reads at full contrast; the active one is marked by its gold rule, not by dimming the rest */
-.story .step-grid > li {
-  opacity: 1;
-}
-@media (min-width: 961px) {
-  .story {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
-    gap: var(--space-8);
-    align-items: start;
-  }
-  .story .step-grid {
-    display: block;
-    margin: 0 0 0 var(--space-4);
-  }
-  .story .step-grid > li {
-    border-top: 0;
-    border-left: 2px solid var(--border-strong);
-    padding-inline: var(--space-6) 0;
-    transition:
-      opacity 0.25s ease,
-      border-color 0.25s ease;
-    border-left-color: rgb(201 164 92 / 0.35);
-    padding-block: var(--space-6);
-  }
-  .story .step-grid > li.is-active {
-    opacity: 1;
-    border-left-color: var(--trim);
-  }
-  .story .step-grid > li::before {
-    top: calc(50% - 16px);
-    left: -17px;
-  }
-  .story .step-mock {
-    height: auto;
-    min-height: 120px;
-    font-size: var(--text-md);
-    padding: var(--space-4);
-  }
-  .story .step-mock .line,
-  .story .step-mock .eg,
-  .story .step-mock .badge,
-  .story .step-mock .btn-mock {
-    font-size: var(--text-sm);
-  }
-  .story .step-grid strong {
-    font-size: var(--text-xl);
-  }
-  .story-stage {
-    position: sticky;
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius);
-    /* the scene is square like its frames, so nothing is cropped, and it pins near the middle of the screen */
-    height: auto;
-    aspect-ratio: 1 / 1;
-    width: min(100%, calc(100vh - 64px));
-    max-height: calc(100vh - 64px);
-    top: max(32px, calc(50vh - 300px));
-    justify-self: center;
-  }
-  .hero-grid:has(.signup-card) {
-    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-    grid-template-rows: auto 1fr;
-    grid-template-areas: "copy pick" "card pick";
-    column-gap: var(--space-7);
-    row-gap: var(--space-5);
-    align-items: start;
-  }
-  .hero-grid:has(.signup-card) .hero-copy h1 {
-    font-size: 48px;
-  }
-  .hero-grid:has(.signup-card) .stage {
-    aspect-ratio: 4 / 3;
-  }
-  .hero-grid .signup-card {
-    max-width: 440px;
-  }
-}
 /* phones and tablets: the scene fills the screen behind the steps, which pass over it as cards */
-@media (max-width: 960px) {
-  .story {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    overflow-x: visible;
-    overflow-y: clip;
-  } /* the pinned scene ends with the last step instead of hanging over the sections below */
-  .story-stage {
-    order: -1;
-    flex: none;
-    position: sticky;
-    top: 0;
-    z-index: 2;
-    margin: 0 calc(50% - 50vw) var(--space-5);
-    border-bottom: 1px solid var(--border-strong);
-    height: auto;
-    display: flex;
-    flex-direction: column;
-    background: var(--surface);
-  }
-  .story .step-grid > li:last-child {
-    margin-bottom: 0;
-  }
-  .story .step-grid > li::before {
-    position: static;
-    margin-bottom: var(--space-3);
-  }
-  .story .step-grid > li.is-active {
-    opacity: 1;
-    border-color: rgb(201 164 92 / 0.6);
-  }
-  /* /start phones: the strip's caption sits under the picture instead of over it, and the picture is shorter */
-  .story-stage canvas {
-    flex: none;
-    height: 168px;
-  }
-  .hero-grid:has(.signup-card) .lead {
-    font-size: var(--text-md);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .story .step-grid > li,
-  .story-stage canvas {
-    transition: none;
-  }
-}
 #loadout .slot-empty:hover {
   border-color: var(--trim);
   color: var(--text);
@@ -4413,62 +3997,7 @@ body:has(#gate:not([hidden])) .gate {
     line-height: 2.2;
   }
 }
-/* /start: the headline, its one action and the live overlay share the first screen; the sign-in is a line, not a card */
-.hero-grid .signup-card {
-  background: none;
-  border: 0;
-  border-top: 1px solid var(--border-strong);
-  border-radius: 0;
-  padding: var(--space-4) 0 0;
-  box-shadow: none;
-}
-.hero-grid .signup-card h2 {
-  font: 650 var(--text-md)/1.4 var(--font-sans);
-  color: var(--text);
-  letter-spacing: 0;
-}
-.hero-grid .signup-card #signup-text {
-  color: var(--text-2);
-}
-/* the optional Turnstile check (src/start.ts): its space is held at the widget's fixed 65px height, so the sign-in
-   button doesn't jump down when it loads */
-.signup-check {
-  min-height: 65px;
-}
 /* /start phones: the scene is a strip pinned along the top, with its caption, and the steps scroll by beneath it */
-@media (max-width: 960px) {
-  .story-stage figcaption {
-    display: block;
-    left: var(--space-3);
-    right: var(--space-3);
-    bottom: var(--space-3);
-    font-size: var(--text-sm);
-    position: static;
-    margin: 0;
-    padding: var(--space-2) var(--space-3);
-    border-radius: 0;
-    border-left: 3px solid var(--trim);
-    background: var(--surface);
-    line-height: 1.4;
-    min-height: calc(2 * 1.4em + var(--space-4));
-  }
-  .story .step-grid {
-    position: relative;
-    z-index: 1;
-    display: block;
-    margin: 0;
-    padding: 0 0 var(--space-6);
-  } /* the sections below keep the page scrolling, so the last step still reaches the middle */
-  .story .step-grid > li {
-    padding: var(--space-5);
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius);
-    background: rgb(13 9 6 / 0.92);
-    margin: 0 0 var(--space-5);
-    transition: opacity 0.25s ease;
-    scroll-margin-top: 240px;
-  }
-}
 /* Picker: each stream's fighter stands lit in its own portrait box, and the row whose fighter is on the island says so */
 @media (min-width: 621px) {
   .landing-who {
