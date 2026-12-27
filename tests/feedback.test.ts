@@ -208,6 +208,32 @@ test("pingFeedback: 5 a minute per channel, held rows counted on the next ping",
   assert.ok(JSON.stringify(embeds[0]?.footer).includes("2 more saved without a ping"));
 });
 
+test("pingFeedback: a post that fails puts its held-back count back for the next ping", async (t) => {
+  let status = 500;
+  const calls: { body: Record<string, unknown> }[] = [];
+  t.mock.method(globalThis, "fetch", async (_url: string | URL | Request, init: RequestInit = {}) => {
+    calls.push({ body: JSON.parse(String(init.body)) });
+    return new Response(null, { status });
+  });
+  const ctx = fakeCtx();
+  const room = new ChannelRoom(
+    ctx,
+    asEnv({ INTERNAL_SECRET: INTERNAL, SENTRY_DISCORD_WEBHOOK: "https://discord.test/hook" }),
+  );
+  const note = { login: "user1", text: "idea", at: NOW, test: false };
+  const ping = (at: number) => pingFeedback(room, "nesszerra", "https://staging.pixfray.xyz", { ...note, at });
+  for (let i = 0; i < 5; i++) ping(NOW + i);
+  ping(NOW + 10); // held back: the sixth in the minute
+  ping(NOW + 60_000); // sent with the held one, and the post fails (500)
+  await Promise.all(ctx.waited);
+  assert.equal(calls.length, 6);
+  status = 204;
+  ping(NOW + 60_001); // a slot is free again, and the held count went back
+  await Promise.all(ctx.waited);
+  assert.equal(calls.length, 7);
+  assert.match(JSON.stringify(calls[6]?.body.embeds), /1 more saved without a ping/);
+});
+
 // --- !feedback through the room's chat path (bot EventSub deliveries and the dev tools' fake chat) ---
 const BOT_ORIGIN = "https://staging.example";
 const countFeedback = (ctx: ReturnType<typeof fakeCtx>) =>

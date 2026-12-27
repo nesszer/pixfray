@@ -94,6 +94,42 @@ test("a picker answered without the built-in list is served but not stored", asy
   assert.equal(stored.has(ORIGIN + "/api/picker"), false, "a picker without its built-in catalog must not be cached");
 });
 
+// Rooms answer by path: /leaderboard and /catalog get the given answers, anything else an empty list.
+function roomsEnvironment(route: (path: string) => Response) {
+  const { AUTH } = sqliteAuth();
+  return asEnv({
+    ...SECRETS,
+    AUTH,
+    ROOMS: namespace(async (_channel, url) => route(new URL(url).pathname)),
+    ASSETS: { fetch: async () => Response.json([{ id: "player" }]) },
+  });
+}
+
+test("a picker whose channel leaderboard answers 503 is served but not stored", async (t) => {
+  const stored = fakeCaches(t);
+  const env = roomsEnvironment((p) =>
+    p === "/leaderboard" ? new Response("busy", { status: 503 }) : Response.json([]),
+  );
+  const r = await worker.fetch(req("/api/picker"), env);
+  assert.equal(r.status, 200);
+  assert.equal(stored.has(ORIGIN + "/api/picker"), false, "a channel that did not answer makes the picker degraded");
+});
+
+test("a picker whose channel catalog answers 503 is served but not stored", async (t) => {
+  const stored = fakeCaches(t);
+  const env = roomsEnvironment((p) => {
+    if (p === "/leaderboard")
+      return Response.json([
+        { displayName: "Ann", username: "ann", elo: 1200, avatar: "uploaded-1", wins: 3, losses: 1 },
+      ]);
+    return p === "/catalog" ? new Response("busy", { status: 503 }) : Response.json([]);
+  });
+  const r = await worker.fetch(req("/api/picker"), env);
+  assert.equal(r.status, 200);
+  assert.ok((await r.text()).includes("uploaded-1"), "the top fighter's uploaded look is in the answer");
+  assert.equal(stored.has(ORIGIN + "/api/picker"), false, "a missing uploaded-look list makes the picker degraded");
+});
+
 // A profile save checks the avatar against the built-in list, then the room's list. With the built-in list unreadable
 // an avatar neither list has is a 503 (try again), not an unknown character.
 async function saveAs(avatar: string, assets: () => Promise<Response>) {

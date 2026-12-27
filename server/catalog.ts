@@ -52,6 +52,7 @@ export async function picker(
         const own = top.filter((p) => !builtin.has(p.avatar)).map((p) => p.avatar);
         const c = own.length ? await room(login, "/catalog") : null,
           looks = c?.ok ? (await c.json<CatalogEntry[]>()).filter((e) => own.includes(e.id)) : [];
+        if (c && !c.ok) degraded = true; // a channel whose uploaded looks didn't answer
         return { login, top, ...(looks.length ? { catalog: looks } : {}) };
       } catch {
         degraded = true;
