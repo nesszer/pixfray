@@ -60,12 +60,15 @@ export async function strayMessage(room: ChannelRoom, ws: WebSocket, now: number
     return;
   }
   resetting.add(room);
-  const sql = room.ctx.storage.sql;
-  const network = room.ctx.getTags(ws).find((tag) => tag.startsWith("ip:"));
-  sql.exec("DELETE FROM socket_blocks WHERE until <= ?", now);
-  if (network)
-    sql.exec("INSERT OR REPLACE INTO socket_blocks (network, until) VALUES (?, ?)", network, now + STRAY_BLOCK_MS);
-  logRoomEvent(room, "warn", "room reset: a client kept sending on a closed overlay socket", {});
-  await writesDone(room);
-  room.ctx.abort("a client kept sending on a closed overlay socket");
+  // whatever fails here, the reset has to run: until it does, the room refuses every write
+  try {
+    const sql = room.ctx.storage.sql;
+    const network = room.ctx.getTags(ws).find((tag) => tag.startsWith("ip:"));
+    sql.exec("DELETE FROM socket_blocks WHERE until <= ?", now);
+    if (network)
+      sql.exec("INSERT OR REPLACE INTO socket_blocks (network, until) VALUES (?, ?)", network, now + STRAY_BLOCK_MS);
+    logRoomEvent(room, "warn", "room reset: a client kept sending on a closed overlay socket", {});
+  } finally {
+    await writesDone(room).finally(() => room.ctx.abort("a client kept sending on a closed overlay socket"));
+  }
 }

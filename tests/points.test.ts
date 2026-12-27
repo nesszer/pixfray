@@ -160,15 +160,21 @@ test("the redemption subscription's challenge is answered, and a revocation mark
   assert.equal(view.rewards[0]?.status, "authorization_revoked");
 });
 
-test("a room failure fails the delivery, so Twitch retries it", async () => {
-  await assert.rejects(
-    handleEventsub(await signed("notification", { subscription, event: redemption("red-4") }), env, {
-      channels: [],
-      roomFetch: async () => new Response("down", { status: 500 }),
-      now: NOW,
-    }),
-    /Room rejected redemption \(500\)/,
-  );
+test("a room failure fails the delivery, so Twitch sends the redemption or the revocation again", async () => {
+  const cases: [string, object][] = [
+    ["notification", { subscription, event: redemption("red-4") }],
+    ["revocation", { subscription: { ...subscription, status: "authorization_revoked" } }],
+  ];
+  for (const [type, body] of cases)
+    await assert.rejects(
+      handleEventsub(await signed(type, body), env, {
+        channels: ["nesszers"],
+        roomFetch: async () => new Response("{}", { status: 503 }),
+        findChannel: async () => "newstreamer",
+        now: NOW,
+      }),
+      new RegExp(`Room rejected EventSub ${type} \\(503\\)`),
+    );
 });
 
 // ---------- Admin actions through the Worker ----------

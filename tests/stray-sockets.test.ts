@@ -109,3 +109,12 @@ test("a write that never ends, or a failed save, delays the reset but can't stop
   assert.equal(r.ctx.aborted.length, 1);
   assert.ok(Date.now() - began < RESET_WAIT_MS + 1_000);
 });
+
+test("a room that can't save the network's refusal still resets", async () => {
+  const r = room();
+  const ws = await open(r, FLOODER);
+  for (let i = 0; i < MAX_STRAYS; i++) await send(r, ws);
+  r.ctx.storage.sql.exec("DROP TABLE socket_blocks");
+  await assert.rejects(send(r, ws), /socket_blocks/);
+  assert.equal(r.ctx.aborted.length, 1);
+});
