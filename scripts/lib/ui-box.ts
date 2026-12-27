@@ -54,17 +54,10 @@ export function chooseLines(args: string[], source: string): number[] {
   return starts;
 }
 
-// Args win; then UI_LINES (comma-separated lines); then UI_SHARD (i/n). Empty values count as not set.
-export function readSelection(
-  args: string[],
-  env: { UI_SHARD?: string | undefined; UI_LINES?: string | undefined },
-  source: string,
-): Selection {
-  const lines = env.UI_LINES ?? "";
+// Args win, then UI_SHARD (i/n). An empty UI_SHARD counts as not set.
+export function readSelection(args: string[], env: { UI_SHARD?: string | undefined }, source: string): Selection {
   const shard = env.UI_SHARD ?? "";
-  if (lines !== "" && shard !== "") throw new Error("ui: UI_LINES and UI_SHARD cannot both be set");
   if (args.length > 0) return { kind: "lines", starts: chooseLines(args, source) };
-  if (lines !== "") return { kind: "lines", starts: chooseLines(lines.split(","), source) };
   if (shard !== "") {
     const m = /^(\d+)\/(\d+)$/.exec(shard);
     if (!m) throw new Error(`ui: UI_SHARD must be i/n, got "${shard}"`);
@@ -158,17 +151,29 @@ const FONT_XML =
 export const FONTS_LINE =
   "mkdir -p \"$HOME/.config/fontconfig\" && printf '%s' '" + FONT_XML + '\' > "$HOME/.config/fontconfig/fonts.conf"';
 
-// The remote command of one box run of tests/ui.ts.
-export function uiRemote(choice: string, browser: BoxBrowser): string {
-  return [
+const remote = (setup: string[], browser: BoxBrowser, command: string) =>
+  [
     ...BOX_PRELUDE,
-    DEV_VARS_LINE,
+    ...setup,
     FONTS_LINE,
     setupLine(browser),
     "echo " + STARTED,
-    `timeout 480 env ${browserEnv(browser)} ${choice} node scripts/test-all.ts ui`,
+    `timeout 480 env ${browserEnv(browser)} ${command}`,
   ].join("\n");
-}
+
+// What `box` gets for one shard, and for the tests at some lines. A line run leaves its dev server on for the next one
+// (scripts/ui-ready.ts), so its box stays awake for 5 minutes, the longest `box` allows, and .dev.vars stays as it is: new
+// secrets would need a new server. The dev server makes one where there is none.
+export const shardRun = (index: number, browser: BoxBrowser) => [
+  "run",
+  remote([DEV_VARS_LINE], browser, `UI_SHARD=${index}/${SHARDS} node scripts/test-all.ts ui`),
+];
+export const linesRun = (starts: number[], browser: BoxBrowser) => [
+  "run",
+  "--stay",
+  "5m",
+  remote([], browser, "node scripts/ui-ready.ts " + starts.join(" ")),
+];
 
 // Problems and the count of the tests that ran. A test that ran twice is still one test.
 export function coverage(reports: (Report | null)[]): { total: number; ran: number; problems: string[] } {
