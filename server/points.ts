@@ -5,7 +5,7 @@ import { openBroadcaster, POINTS_SCOPE, randomToken } from "./auth.ts";
 import { appHelix, deleteSubscription, eventsubPath, eventsubSecret, localTestMode } from "./eventsub.ts";
 import { logRoomEvent } from "./developer.ts";
 import { count } from "./tracker.ts";
-import { isObject } from "./parse.ts";
+import { isObject, str } from "./parse.ts";
 import type { JsonObject } from "./parse.ts";
 import type { Env } from "./env.ts";
 import { httpError, json } from "./http.ts";
@@ -35,8 +35,6 @@ type RedeemOutcome = "granted" | "refunded" | "no_fighter" | "ignored";
 /** The fields of a redemption event PixFray reads (Twitch EventSub reference, redemption add). */
 export type Redemption = NonNullable<ReturnType<typeof parseRedemption>>;
 export type Mark = "FULFILLED" | "CANCELED";
-
-const str = (v: unknown, n: number): string => (typeof v === "string" ? v.slice(0, n) : "");
 
 /** The redemption event Twitch sent, cut to the fields PixFray reads; null without an id, user or reward. */
 export function parseRedemption(ev: JsonObject | null) {

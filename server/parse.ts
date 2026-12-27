@@ -28,6 +28,8 @@ const isPrice = (v: unknown): v is number | undefined =>
   v === undefined || (Number.isInteger(v) && v >= 0 && v <= 1000000);
 const ABILITIES: readonly AbilityName[] = ["strike", "heavy", "heal"];
 export const isAbility = (v: unknown): v is AbilityName => ABILITIES.some((a) => a === v);
+/** A string field cut to n characters; anything else is an empty string. */
+export const str = (v: unknown, n: number): string => (typeof v === "string" ? v.slice(0, n) : "");
 
 const INVALID_BODY = "invalid_body";
 
@@ -420,7 +422,7 @@ const optStringOrNull = (v: unknown): v is string | null | undefined => v == nul
 const optNumberOrNull = (v: unknown): v is number | null | undefined => v == null || typeof v === "number";
 const isStrings = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
 const isObjects = (v: unknown): v is JsonObject[] => Array.isArray(v) && v.every(isObject);
-const parseText = (text: string): unknown => {
+export const parseText = (text: string): unknown => {
   try {
     return JSON.parse(text);
   } catch {

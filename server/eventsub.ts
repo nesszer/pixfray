@@ -5,7 +5,7 @@ import site from "../site.config.js";
 import type { Sealed } from "./auth.ts";
 import type { Env } from "./env.ts";
 import { concat, httpError as fail, postJson, readBody } from "./http.ts";
-import { isObject, parseEventsubEnvelope } from "./parse.ts";
+import { isObject, parseEventsubEnvelope, str } from "./parse.ts";
 import type { JsonObject } from "./parse.ts";
 import type { ChatEvent, SendResult } from "./model.ts";
 import { parseRedemption, REDEMPTION_TYPE } from "./points.ts";
@@ -195,7 +195,6 @@ export function parseTwitchTime(value: string): number {
   return Date.parse(value.replace(/\.(\d{1,3})\d*/, ".$1"));
 }
 
-const str = (v: unknown, n: number): string => (typeof v === "string" ? v.slice(0, n) : "");
 // ev is channel.chat.message's event as Twitch sent it (parseEventsubEnvelope checked it is an object).
 // A badge that makes the bot a moderator (MOD_BADGES) or VIP in the channel; slimEvent keeps only the mod answer.
 const botModeratedBadges = (ev: JsonObject | null): boolean =>

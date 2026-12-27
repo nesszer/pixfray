@@ -2,7 +2,7 @@
 // src/served/pets.ts (same ids); uploads are custom_pets ("p-..."). A legendary boosts LEGENDARY_ROLL stats rolled per
 // owner on purchase (owned_items.roll), with one free reroll. Routes /api/pets: docs/CONTRACTS.md §2.
 import { cleanStats, emptyStats, STATS } from "./upgrades.ts";
-import { readPng } from "./uploads.ts";
+import { readPng, slugId } from "./uploads.ts";
 import type { Stat, Stats } from "./upgrades.ts";
 import type { Config } from "./model.ts";
 import { bodyOr, fromBase64, json, png, postJson, refuse } from "./http.ts";
@@ -257,19 +257,6 @@ export async function handlePets(request: Request, c: PetsContext): Promise<Resp
   return json({ error: "Method not allowed" }, 405);
 }
 
-function petId(label: string): string {
-  const slug =
-    label
-      .toLowerCase()
-      .normalize("NFKD")
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "")
-      .slice(0, 30)
-      .replace(/-+$/, "") || "pet";
-  const rand = [...crypto.getRandomValues(new Uint8Array(3))].map((b) => b.toString(16).padStart(2, "0")).join("");
-  return "p-" + slug + "-" + rand;
-}
-
 type RoomPetsOptions = {
   path: string;
   channel: string;
@@ -293,7 +280,7 @@ export async function handleRoomPets(
     if (body === undefined) return refuse(400, "invalid_upload", "Invalid JSON");
     const pet = validatePetUpload(body);
     if (pet.reason) return refuse(pet.status, pet.reason, pet.error);
-    const newId = petId(pet.label),
+    const newId = slugId("p-", pet.label, "pet"),
       createdBy = String(body.createdBy || "unknown").slice(0, 64);
     const inserted = writeTransaction(room.ctx, () => {
       // COUNT(*) always returns one row

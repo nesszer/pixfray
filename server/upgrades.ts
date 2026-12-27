@@ -117,7 +117,6 @@ function syncStats(stats: Stats, budget: number): Stats {
   let spent = spentOn(out);
   while (spent > budget) {
     const top = STATS.reduce((best, key) => (out[key] >= out[best] ? key : best), STATS[0]);
-    if (out[top] === 0) break;
     spent -= levelCost(out[top]--);
   }
   return out;
