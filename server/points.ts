@@ -317,8 +317,7 @@ export async function handleRoomPoints(
     const { rewardId, title, cost, dollars, subscriptionId, status, createdAt } = body.reward;
     if (typeof rewardId !== "string" || !rewardId || typeof subscriptionId !== "string" || typeof title !== "string")
       return refuse(400, "invalid_reward");
-    if (!Number.isInteger(cost) || !Number.isInteger(dollars) || rewardProblem(title, cost, dollars))
-      return refuse(400, "invalid_reward");
+    if (rewardProblem(title, cost, dollars)) return refuse(400, "invalid_reward");
     if (typeof status !== "string" || typeof createdAt !== "number") return refuse(400, "invalid_reward");
     // COUNT(*) always returns one row
     if (sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM point_rewards").toArray()[0]!.n >= MAX_POINT_REWARDS)

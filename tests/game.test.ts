@@ -33,7 +33,6 @@ import {
   chatHelpText,
   chatQueueExpiredText,
   chatQueueTurnText,
-  chatReminderText,
   chatReplyText,
   chatResultText,
   chatRetiredText,
@@ -860,7 +859,7 @@ test("compact bot lines (botCompact): the short form of each line", () => {
     ],
     [chatHelpText({ compact: true }), "Type !fight @name to duel, !accept to answer. More: the PixFray site"],
     [
-      chatReminderText({ origin, channel: "nightowl", compact: true }),
+      chatHelpText({ origin, channel: "nightowl", compact: true }),
       "Type !fight @name to duel, !accept to answer. More: https://pixfray.xyz/?channel=nightowl",
     ],
     [chatExpiredText({ a: "Pix", b: "Fray", timeoutMs: 60_000, compact: true }), "@Fray didn't answer Pix in 60 s."],

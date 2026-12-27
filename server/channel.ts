@@ -23,7 +23,7 @@ import { ensurePointsSchema } from "./points.ts";
 import { ensurePetSchema } from "./pets.ts";
 import { ensureBalanceTriggers } from "./balances.ts";
 import { ensureSpriteSchema, SPRITE_COLUMNS } from "./sprites.ts";
-import { chatEventText, chatReminderText } from "./replies.ts";
+import { chatEventText, chatHelpText } from "./replies.ts";
 import { duelInactivityMs } from "./model.ts";
 import type { Duel, GameEvent, GameState, LootShow, ReduceOutput, Snapshot } from "./model.ts";
 import type { Env } from "./env.ts";
@@ -1044,7 +1044,8 @@ export class ChannelRoom extends DurableObject<Env> {
     sql.exec("UPDATE bot_reminder SET next_at = ? WHERE id = 1", now + state.config.reminderMin * 60000);
     try {
       if (!(await currentStream(this, channel, now)) || !(await botMayPost(this, channel))) return;
-      const text = chatReminderText({ origin: row.origin, channel, compact: state.config.botCompact });
+      // The bot's timed reminder (config.reminderMin): the !fray line, which already lists the other commands.
+      const text = chatHelpText({ origin: row.origin, channel, compact: state.config.botCompact });
       const { out } = await sendAsBot(this, row, text);
       if (out.sent) logRoomEvent(this, "command", "bot reminder sent", { channel, via: "reminder" });
       noteBotSent(this, channel, [out], "reminder");
@@ -1056,7 +1057,7 @@ export class ChannelRoom extends DurableObject<Env> {
   // When the loot timers are next due: the open window's close (closes_at), the next try at a summary chat is owed (summary_next)
   // and the next automatic drop (next_at). next_at is set one interval out the first time, and only while the channel runs
   // drops, the bot is connected and on, and lootEveryMin > 0.
-  lootDue(state: GameState, now = Date.now()): number[] {
+  lootDue(state: GameState, now: number): number[] {
     const sql = this.ctx.storage.sql;
     const row = sql
       .exec<{ closes_at: number; next_at: number; summary: string | null; summary_next: number }>(

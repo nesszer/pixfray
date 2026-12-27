@@ -27,7 +27,7 @@ const optRepoRef = (v: unknown): v is { id: number } | null | undefined =>
 const isPrice = (v: unknown): v is number | undefined =>
   v === undefined || (Number.isInteger(v) && v >= 0 && v <= 1000000);
 const ABILITIES: readonly AbilityName[] = ["strike", "heavy", "heal"];
-const isAbility = (v: unknown): v is AbilityName => ABILITIES.some((a) => a === v);
+export const isAbility = (v: unknown): v is AbilityName => ABILITIES.some((a) => a === v);
 
 const INVALID_BODY = "invalid_body";
 
@@ -291,7 +291,6 @@ export function parseDevChat(body: JsonObject): Parsed<DevChat> {
   const account = parseDevAccount(body);
   return account.ok ? ok({ ...account.value, mod: body.mod === true }) : account;
 }
-export const parseRoomDevLive = parseDevLive;
 
 // ---------- POST /api/eventsub, after the signature check ----------
 

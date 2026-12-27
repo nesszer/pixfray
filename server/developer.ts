@@ -36,7 +36,7 @@ import {
 import { BACKUP_DAYS, backupChannels, backupDay, listBackups, readBackup, writeBackup } from "./backups.ts";
 import { forgetAfterRestore } from "./room-kept.ts";
 import { fromBase64, json, toBase64 } from "./http.ts";
-import { SEND_HEADER } from "./internal-key.ts";
+import { INTERNAL_HEADER } from "./internal-key.ts";
 import type { HttpError } from "./http.ts";
 import type { Env } from "./env.ts";
 import type { GameState } from "./model.ts";
@@ -1015,7 +1015,7 @@ export async function logWorkerError(env: Env, error: unknown, context: JsonObje
     await env.ROOMS.get(env.ROOMS.idFromName(site.defaultChannel)).fetch("https://room/dev/log", {
       method: "POST",
       headers: {
-        [SEND_HEADER]: env.INTERNAL_SECRET,
+        [INTERNAL_HEADER]: env.INTERNAL_SECRET,
         "X-Mini-Channel": site.defaultChannel,
         "Content-Type": "application/json",
       },
@@ -1050,16 +1050,15 @@ function roomExport(room: DevRoom, channel: string) {
     FROM config_history ORDER BY version DESC`).map((h) => ({ ...h, config: safeParse(String(h.config)) || {} }));
   const characters = rows(`SELECT id, meta, bytes, created_by AS createdBy, created_at AS createdAt
     FROM custom_characters ORDER BY created_at, rowid`).map((x) => ({ ...x, meta: safeParse(String(x.meta)) || {} }));
-  const counted = {
-    profiles,
-    configVersions: history,
-    customCharacters: characters,
-    purchases,
-    builds,
-    customPets: pets,
-  };
   return {
-    counts: Object.fromEntries(Object.entries(counted).map(([k, list]) => [k, list.length])),
+    counts: {
+      profiles: profiles.length,
+      configVersions: history.length,
+      customCharacters: characters.length,
+      purchases: purchases.length,
+      builds: builds.length,
+      customPets: pets.length,
+    },
     profiles,
     purchases,
     builds,

@@ -122,8 +122,7 @@ export const AI_PROMPT =
 /** A still-only sprite submission's body limit: the base64 of a 64 KB PNG plus the other fields. */
 export const STILL_BODY_LIMIT = Math.ceil(SPRITE_LIMITS.maxBytes / 3) * 4 + 2_000;
 /** A sprite submission's body limit: the base64 of a 64 KB PNG and a 64 KB walk PNG plus the other fields. */
-export const BODY_LIMIT =
-  (Math.ceil(SPRITE_LIMITS.maxBytes / 3) + Math.ceil(SPRITE_LIMITS.walkMaxBytes / 3)) * 4 + 2_000;
+const BODY_LIMIT = (Math.ceil(SPRITE_LIMITS.maxBytes / 3) + Math.ceil(SPRITE_LIMITS.walkMaxBytes / 3)) * 4 + 2_000;
 /**
  * Test site only (POST /api/devtools/:channel/sprite): the devtools bot fighters that may own a seeded sprite, logins
  * testbot_a to testbot_d with ids testbot:a to testbot:d (scripts/devtools.ts). Twitch ids are numeric, so no real

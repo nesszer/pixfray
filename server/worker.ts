@@ -64,7 +64,7 @@ import { chatAction } from "./chat-source.ts";
 import { EDGE_STALE, EDGE_TTL, edgeCached, pictureCached, restampState } from "./edge-cache.ts";
 import { looksLogins } from "./room-shared.ts";
 import { bodyJson, bodyOr, json, postJson, refuse } from "./http.ts";
-import { SEND_HEADER } from "./internal-key.ts";
+import { INTERNAL_HEADER } from "./internal-key.ts";
 import type { Env } from "./env.ts";
 import type { Access, TwitchUser } from "./auth.ts";
 import { ownAdmin } from "./own-admin.ts";
@@ -95,7 +95,7 @@ const WRITE_ROUTES = ["profile", "shop", "assets", "pets", "admin", "sprite", "s
 // Raw call into a ChannelRoom. Adds the internal secret and channel binding; the caller owns method/body.
 function roomFetch(request: Request | null, env: Env, channel: string, path: string, init: RequestInit = {}) {
   const h = new Headers(init.headers || {});
-  h.set(SEND_HEADER, env.INTERNAL_SECRET);
+  h.set(INTERNAL_HEADER, env.INTERNAL_SECRET);
   h.set("X-Mini-Channel", channel);
   if (request?.headers.get("Upgrade")) {
     h.set("Upgrade", "websocket");

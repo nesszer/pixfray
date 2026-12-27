@@ -17,7 +17,6 @@
     "server/room-routes.ts": 1,
     "server/room-shared.ts": 2,
     "server/sentry.ts": 2,
-    "server/sprites.ts": 1,
     "server/upgrades.ts": 1,
     "server/uploads.ts": 2,
     "server/worker.ts": 3,
@@ -60,13 +59,12 @@
     "server/room-routes.ts": 13
   },
   "file-size": {
-    "server/channel.ts": 1114,
-    "server/developer.ts": 1227,
-    "server/game.ts": 1509,
-    "server/room-bot.ts": 1513,
-    "server/room-routes.ts": 863,
-    "server/worker.ts": 967,
-    "src/dev.ts": 911,
-    "src/served/cosmetics.ts": 801
+    "server/channel.ts": 1113,
+    "server/developer.ts": 1080,
+    "server/game.ts": 1505,
+    "server/room-bot.ts": 1494,
+    "server/room-routes.ts": 846,
+    "server/worker.ts": 966,
+    "src/dev.ts": 902
   }
 }

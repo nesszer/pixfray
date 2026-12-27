@@ -3,13 +3,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ChannelRoom } from "../server/channel.ts";
-import {
-  CHANNEL_PER_DAY,
-  CHATTER_PER_HOUR,
-  CHATTER_PER_MINUTE,
-  DUELS_PER_DAY,
-  MOD_RESERVE,
-} from "../server/chat-budget.ts";
+import { DUELS_PER_DAY } from "../server/duel-day.ts";
+import { CHANNEL_PER_DAY, CHATTER_PER_HOUR, CHATTER_PER_MINUTE, MOD_RESERVE } from "../server/chat-budget.ts";
 import { claimMessage, commandsToday, EVENTSUB_DEDUPE_MS } from "../server/dedupe.ts";
 import { asEnv, fakeCtx, fakeSql } from "./fakes.ts";
 import { roomCall } from "./worker-fakes.ts";

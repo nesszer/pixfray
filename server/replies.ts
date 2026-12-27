@@ -98,9 +98,6 @@ export function chatChangelogText({ origin = "" }: ChatTextOptions = {}): string
   return `PixFray ${version}: ${name}. Every change: ${origin ? origin + "/changelog/" : "the changelog on the PixFray site"}`;
 }
 
-// The bot's timed reminder (config.reminderMin): the !fray line, which already lists the other commands.
-export const chatReminderText = chatHelpText;
-
 // The bot's line when a challenge runs out unanswered.
 export function chatExpiredText({
   a = "someone",
