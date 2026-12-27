@@ -10,7 +10,7 @@ export const PAD = 16;
 export type RigJoint = { x: number; y: number; z: number; visibility: number };
 /** One person's landmarks (MediaPipe's 33-point order); rig takes the list of detected poses. */
 export type RigPose = RigJoint[];
-export type RigResult = { still: Img; frames: Img[] } | { reason: string };
+type RigResult = { still: Img; frames: Img[] } | { reason: string };
 
 // MediaPipe pose landmark indices.
 const NOSE = 0,

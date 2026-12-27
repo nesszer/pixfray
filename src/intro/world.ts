@@ -22,7 +22,7 @@ export const glow = <T>(
   }) as ShaderMaterialOf<T>; // the uniforms passed in
 type RGB = [number, number, number];
 type Vec3 = [number, number, number];
-export type DieValue = 1 | 2 | 3 | 4 | 5 | 6;
+type DieValue = 1 | 2 | 3 | 4 | 5 | 6;
 type SkyMaterial = ShaderMaterialOf<{ uTime: number; uMoon: number; uMul: THREE.Vector3 }>;
 type CloudMaterial = ShaderMaterialOf<{
   uTime: number;
@@ -465,7 +465,7 @@ export function buildIslets() {
       }
     const mesh = new THREE.InstancedMesh(geo, mat, cols.length * 2);
     let i = 0;
-    let deep = cols[0]!; // the centre column (r = 0) is always in the list
+    let deep = cols[0]!; // the list is never empty: the loop first pushes the rim column (a = -n, b = 0, r = 1)
     for (const c of cols) {
       mesh.setMatrixAt(i, m4.makeScale(1, c.d, 1).setPosition(c.a * 0.3, c.top - c.d * 0.15 - 0.075, c.b * 0.3));
       const s = 0.13 + hash(c.a, c.b + x) * 0.05;

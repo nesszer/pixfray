@@ -15,7 +15,6 @@ const ROOT = 4,
 /** Pixels are numbered i = y * w + x outside this class and stored with an empty column and rows around them. */
 export class GridCut {
   w: number;
-  h: number;
   step: Int32Array; // from a pixel to its neighbor in each direction
   room: Float64Array; // what can still flow from pixel p in direction d, at p * 4 + d
   pull: Float64Array; // what can still flow from the source into p (above 0) or from p into the sink (below 0)
@@ -34,7 +33,6 @@ export class GridCut {
   constructor(w: number, h: number) {
     const size = (w + 1) * (h + 2) + 1;
     this.w = w;
-    this.h = h;
     this.step = Int32Array.of(1, -1, w + 1, -w - 1);
     this.room = new Float64Array(size * 4);
     this.pull = new Float64Array(size);

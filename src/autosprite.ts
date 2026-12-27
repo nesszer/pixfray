@@ -227,7 +227,7 @@ function otsu(v: Float32Array) {
 
 // A mixture of round Gaussians in Lab fitted to the pixels whose fg is value: 5 numbers each, the center, 1 / (2 *
 // variance) and the peak.
-function colorModel(lab: Float32Array, fg: Uint8Array, value: number, k = 5) {
+function colorModel(lab: Float32Array, fg: Uint8Array, value: number) {
   const all = new Float32Array(lab.length);
   let n = 0;
   for (let p = 0; p < fg.length; p++)
@@ -237,7 +237,7 @@ function colorModel(lab: Float32Array, fg: Uint8Array, value: number, k = 5) {
       all[n++ * 3 + 2] = lab[p * 3 + 2]!; // !: as above
     }
   const pts = all.subarray(0, n * 3),
-    { centers, label } = kmeans(pts, new Float32Array(n).fill(1), k, 6),
+    { centers, label } = kmeans(pts, new Float32Array(n).fill(1), 5, 6),
     K = centers.length / 3,
     cnt = new Float64Array(K),
     v = new Float64Array(K);

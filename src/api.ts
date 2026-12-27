@@ -5,7 +5,7 @@ import { edgeLimited } from "./served/parse.ts";
 export async function api(
   path: string,
   { method = "GET", body }: { method?: string; body?: unknown } = {},
-  // data is any: the JSON body as the server sent it; callers parse it (src/parse.ts) or read it loosely
+  // data is any: the JSON body as the server sent it; callers read it loosely or parse it
 ): Promise<{ ok: boolean; status: number; data: any }> {
   const init: RequestInit & { headers: Record<string, string> } = {
     method,

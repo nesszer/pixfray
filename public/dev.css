@@ -44,19 +44,6 @@ label.inline {
 select.narrow {
   width: auto;
 }
-.toggle {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  margin: var(--space-3) 0;
-}
-.toggle input {
-  width: 20px;
-  height: 20px;
-}
-.toggle label {
-  margin: 0;
-}
 .callout p {
   max-width: var(--measure);
 }

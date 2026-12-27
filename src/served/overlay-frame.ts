@@ -65,7 +65,7 @@ export const sceneIdle = (s: Scene) =>
 export const textWidth = createTextWidths();
 
 /** What the draw loop needs from the page (overlay-draw.ts passes requestAnimationFrame and setTimeout; tests fakes). */
-export type LoopHooks<T> = {
+type LoopHooks<T> = {
   /** Draws one frame and ends it with the loop's next(). */
   draw: (now: number) => void;
   /** The stage after the last frame is empty and still (sceneIdle). */
