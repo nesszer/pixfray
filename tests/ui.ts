@@ -3035,38 +3035,51 @@ try {
         "the closing band repeats the sign-in",
       );
       await hidden(page, "#signup-problem");
-      const stage = await box(page, ".stage"),
-        frame = await box(page, ".stage iframe");
-      const want = s.name === "390" ? 1 : 4 / 3; // phones get a square crop: the fighters stay readable and every nameplate fits
-      assert.ok(
-        Math.abs(stage.width / stage.height - want) < 0.03,
-        "demo stage is " + (s.name === "390" ? "1:1" : "4:3") + ", got " + stage.width + "x" + stage.height,
-      );
+      // the example fight: the headline, the channel box and most of the scene share the first screen
+      const scene = await box(page, "#try-scene"),
+        form = await box(page, "#try-form");
+      assert.ok(form.y + form.height <= scene.y, "the channel box sits above the scene");
       if (s.name === "1280")
         assert.ok(
-          stage.width > 560 && stage.y + stage.height < 800,
-          "demo stage sits beside the headline in the first screen at 1280, got " + JSON.stringify(stage),
+          scene.y < 420 && scene.width > 900,
+          "the scene starts in the first screen, got " + JSON.stringify(scene),
         );
-      assert.ok(
-        Math.abs(frame.width - stage.width) < 4 && Math.abs(frame.height - stage.height) < 4,
-        "overlay frame fills the stage",
-      );
-      assert.ok(
-        await page.locator(".stage iframe").evaluate((f: HTMLIFrameElement) => f.offsetWidth >= 640),
-        "overlay lays out at 640px or wider",
-      );
-      // the sign-in line sits below the copy (beside the demo on wide screens), never over it
-      await waitText(page, "#signup-text", /\S/);
-      const copy = await box(page, ".hero-copy"),
-        card = await box(page, "#signup");
-      const apart = card.x >= copy.x + copy.width || card.y >= copy.y + copy.height;
-      assert.ok(apart, `start ${s.name}: sign-in card overlaps the copy`);
-      assert.ok(copy.width >= Math.min(s.width * 0.5, 400), `start ${s.name}: copy squeezed to ${copy.width}px`);
-      await page.waitForTimeout(5000); // let the demo fighters walk in before the screenshot
+      else assert.ok(scene.width >= s.width - 2, "phones: the scene is as wide as the screen");
+      await waitText(page, "#try-log", /kai !fight @yourchannel/); // it plays by itself
+      // a pasted link becomes the channel's name, in the example chat and over the sign-in
+      await page.fill("#try-channel", "https://www.twitch.tv/NightOwl?x=1");
+      await page.press("#try-channel", "Enter");
+      assert.equal(await page.inputValue("#try-channel"), "NightOwl");
+      await textIs(page, "#signup-title", "Put this on NightOwl");
+      await waitText(page, "#try-log", /@kai challenges @NightOwl! @NightOwl, type !accept to fight\./);
       await shot(page, "start-valid-" + s.name);
+      // every button does something, also from a paused scene
+      await page.click("#try-pause");
+      await textIs(page, "#try-pause", "Play");
+      await page.click("#try-loot");
+      await textIs(page, "#try-pause", "Pause");
+      await waitText(page, "#try-log", /!loot/);
+      await page.click("#try-raid");
+      await disabledIs(page, "#try-raid", true, "the raid is walking in");
+      await page.waitForSelector("#try-raid:not([disabled])");
+      await page.waitForSelector("#try-fight:not([disabled])", { timeout: 30_000 }); // the first duel ends
+      await page.click("#try-fight");
+      await disabledIs(page, "#try-fight", true, "a duel is on");
+      // the longest name still fits
+      await page.fill("#try-channel", "W".repeat(25));
+      await page.press("#try-channel", "Enter");
+      await textIs(page, "#signup-title", "Put this on " + "W".repeat(25));
+      assert.ok(
+        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+        "a 25-letter name makes no sideways scroll at " + s.name,
+      );
       // back from Twitch after cancelling the permission: offer setup without mod access, and drop ?error from the URL
       await visit(page, "/start/?error=denied", "#signup-problem:not([hidden])");
       await textHas(page, "#signup-problem", /cancelled the Twitch permission/);
+      assert.ok(
+        (await box(page, "#signup")).y < (await box(page, "#try-scene")).y,
+        "back from Twitch, the problem comes before the scene",
+      );
       assert.deepEqual(await hrefs(page, "#signup-actions a"), ["/auth/login?signup=1", "/auth/login?signup=1&mods=0"]);
       assert.equal(new URL(page.url()).search, "");
       if (s.name === "390") await page.locator("#signup").screenshot({ path: shots + "/start-denied-390.png" });
@@ -3081,6 +3094,16 @@ try {
       await page.goto(base + "/start/?invite=" + "ab".repeat(16));
       await hidden(page, "#signup-problem", "an old invite link opens the plain sign-up");
     });
+
+  // 8a. /start with reduced motion: nothing fights until it is asked to.
+  await withPage(sizes[0], async (page) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(base + "/start/");
+    await page.waitForTimeout(2500);
+    await textIs(page, "#try-log", "");
+    await page.click("#try-fight");
+    await waitText(page, "#try-log", /!accept/);
+  });
 
   // 8b. /start after Twitch: the channel question. Yes finishes and opens setup, Use another account forgets it first,
   // and a changed account is asked about again.

@@ -1,7 +1,9 @@
-import { fitStage } from "./fit-stage.ts";
-// /start: what PixFray is, the Twitch sign-in that turns it on for a streamer's channel, and the setup steps.
+// /start: a fight to try with your own channel name, the Twitch sign-in that turns PixFray on for a streamer's channel,
+// and the setup steps.
 import { api, busy, button, errorText, h, $ } from "./ui.ts";
 import { scrub, skyBackdrop } from "./scrub.ts";
+import { startArena } from "./start-arena.ts";
+import { typedChannel } from "./start-duel.ts";
 import site from "../site.config.js";
 
 const ENV = location.origin === site.origins.test ? "test" : "production";
@@ -12,28 +14,31 @@ const TURNSTILE_KEY = site.turnstile?.[ENV] || "";
 const query = new URLSearchParams(location.search),
   error = query.get("error") || "";
 
-// The overlay lays fighters out in the pixels it gets. Narrow stages render it at least 640px wide (in the stage's own
-// shape: 16:9 wide, 4:5 on phones) and scale it down, so the nameplates keep their room and stay readable.
-const stage = $<HTMLDivElement>(".stage"),
-  frame = $<HTMLIFrameElement>("iframe", stage);
-// the demo loads once the stage comes near the screen, capped at 6 fighters so it stays light on phones
-const demoSrc =
-  "/overlay.html?" + new URLSearchParams({ channel: site.defaultChannel, arena: "1", demo: "1", size: "64", cap: "6" });
-const fit = () => fitStage(stage, frame);
-new ResizeObserver(fit).observe(stage);
-fit();
-// the demo only draws while it's on screen
-new IntersectionObserver(
-  ([en]) => {
-    if (en!.isIntersecting && !frame.src) frame.src = demoSrc; // en!: an observer callback always gets an entry
-    frame.contentWindow?.postMessage({ demoPaused: !en!.isIntersecting }, location.origin); // en!: as above
-  },
-  { rootMargin: "200px 0px" },
-).observe(stage);
-frame.addEventListener("load", () => {
-  const r = stage.getBoundingClientRect();
-  frame.contentWindow?.postMessage({ demoPaused: r.bottom < 0 || r.top > innerHeight }, location.origin);
+// The example fight: whatever name is typed walks in and duels. The name stays on the page.
+const section = $("#try"),
+  calm = matchMedia("(prefers-reduced-motion: reduce)").matches,
+  arena = startArena(calm, site.bot?.[ENV] || "bot");
+let typed = "",
+  plain = true; // the sign-in shows its ordinary invitation, not a question or a problem
+$<HTMLFormElement>("#try-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const field = $<HTMLInputElement>("#try-channel");
+  typed = field.value = typedChannel(field.value);
+  if (plain) $("#signup-title").textContent = invitation();
+  arena.start(typed || "yourchannel");
+  // phones: put the keyboard away and bring the whole scene up
+  field.blur();
+  $("#try-live").scrollIntoView({ block: "nearest", behavior: calm ? "auto" : "smooth" });
 });
+const invitation = () => `Put this on ${typed || "your channel"}`;
+// A question or a problem goes above the scene, right under the headline.
+function ask(asking: boolean) {
+  plain = !asking;
+  section.classList.toggle("is-asking", asking);
+  const card = $<HTMLElement>("#signup");
+  if (asking) $(".try-head").after(card);
+  else section.append(card);
+}
 
 const PROBLEMS: Record<string, string | undefined> = {
   full: "PixFray is full right now. Try again in a few days.",
@@ -83,9 +88,11 @@ if (query.has("confirm")) {
 else signInCard(PROBLEMS[error]);
 
 function signInCard(problem = "") {
+  ask(Boolean(problem));
   show(
-    "Sign in with the Twitch account you stream on",
-    "You confirm the channel, then PixFray turns on and the Stream setup page opens. Twitch asks you to allow reading your moderator list" +
+    problem ? "Sign in with the Twitch account you stream on" : invitation(),
+    (problem ? "" : "PixFray is free. Sign in with the Twitch account you stream on. ") +
+      "You confirm the channel, then PixFray turns on and the Stream setup page opens. Twitch asks you to allow reading your moderator list" +
       (BOT ? " and the PixFray bot in your chat." : "."),
     error === "denied" ? [signIn(), signIn(false)] : [signIn()],
     problem,
@@ -95,6 +102,7 @@ function signInCard(problem = "") {
 // The question between Twitch and setup: Twitch signs in whichever account the browser has open, so the name comes first.
 async function askChannel(problem = "") {
   const card = $("#signup");
+  ask(true);
   show("Checking your Twitch account", "One moment.");
   card.scrollIntoView({ block: "nearest" });
   const r = await api("/auth/confirm");
@@ -109,6 +117,7 @@ async function askChannel(problem = "") {
   const { id, displayName } = r.data.user,
     known = Boolean(r.data.known),
     waiting = Boolean(r.data.waiting);
+  arena.start(displayName); // the scene under the question shows the channel it asks about
   let tried = false; // a yes that failed may have turned the channel on first, so the page can't say nothing was set up
   // One answer at a time: both buttons wait while either is sent.
   const send = (params: Record<string, string>) =>
@@ -153,6 +162,7 @@ async function askChannel(problem = "") {
 }
 // Only Twitch can change which account it signs in, so the person switches there first.
 function switchAccount(declined = "") {
+  ask(true);
   show(
     "Switch your Twitch account",
     (declined ? `Nothing was set up on ${declined}. ` : "") +

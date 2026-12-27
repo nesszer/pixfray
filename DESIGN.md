@@ -16,7 +16,7 @@ Write one line for yourself before laying anything out: who opens this page and 
 | `/play/` | A viewer: find the stream they watch | "Which stream are you watching?", the search, the channel rows |
 | `/changelog/` | A viewer or streamer: see what changed and when | The current version, then releases newest first |
 | `/?channel=` | A viewer: build their fighter and save it | The 3D fighter stage with its character rail, the "On stream" preview with **Try one duel**, and the practice chat with **Send** |
-| `/start/` | A streamer: set PixFray up | The headline, **Sign in with Twitch**, the live overlay demo |
+| `/start/` | A streamer: see it with their own name, then set it up | The headline, the channel box, the example fight. Back from Twitch with a question or a problem: that, above the fight |
 | `/admin/` | A mod or the broadcaster: run duels live | The live state, Pause duels, the setup checklist |
 | overlay | Stream viewers, through OBS | Fighters and duels only, on a transparent page |
 
@@ -46,7 +46,7 @@ Write one line for yourself before laying anything out: who opens this page and 
 - Name chat commands exactly as typed (`!fight @name`, `!accept`) in `code`.
 - Errors say what went wrong and what to do next. A locked or unavailable control says why, in quiet text.
 - No marketing filler, exclamation marks or emoji in headings, buttons or bot lines. Never invent numbers,
-  channels or fighters for a page; demos use `demo=1` data and say so.
+  channels or fighters for a page; demos use `demo=1` data and say so. The example fight on `/start/` uses the name the visitor types and says its chatters are made up.
 
 ## 4. Visual rules
 
@@ -56,7 +56,7 @@ Write one line for yourself before laying anything out: who opens this page and 
   the primary button, the selected item, the active tab underline and the brand mark. `--positive` and
   `--negative` mean win/loss or ok/error and always repeat a word, never carry meaning alone. Never add a new color.
 - **Type:** Fraunces (`--font-display`) for `h1`–`h3`, legends, the brand and channel names; the system sans for
-  everything else. Scale 12/14/16/20/24/32/44 px (`--text-xs`…`--text-3xl`); hero titles may go to 52–56 px.
+  everything else. Scale 12/14/16/20/24/32/44 px (`--text-xs`…`--text-3xl`); hero titles may go to 52–56 px, and the `/start/` headline to 80.
   Weight 650 for headings and strong labels. Small text never goes under 14 px except badges and captions (12).
   Numbers use tabular figures (`.num`, `font-variant-numeric: tabular-nums`). Monospace is only for commands,
   links to copy and keys.
@@ -71,6 +71,8 @@ Write one line for yourself before laying anything out: who opens this page and 
 
 - The arena moves only as **baked stills scrubbed by scroll** (`src/scrub.ts`, `public/assets/scene/seq/`). Only the
   home page (its duel picture) and the fighter stage run live WebGL.
+- `/start/` plays one 2D example fight (`src/start-arena.ts`): it stops off screen and on **Pause**, and with reduced
+  motion it stands still until a duel is asked for, with no zoom, shake or flash.
 - Other motion is feedback for an interaction: hover lift, tab panel settling, the Save bar on Rules and the fighter page's phone chat stepping aside. No
   entrance or decorative scroll animations.
 - Everything respects `prefers-reduced-motion`: scrubs cut to whole steps, and the home page duel jumps to its result.

@@ -11,7 +11,7 @@
 | `/privacy/` | What PixFray keeps about viewers and streamers. |
 | `/terms/` | The rules for using PixFray, linked in every footer. The contact address comes from `owner.email` in `site.config.js`. |
 | `/intro/` | Redirects to `/`. |
-| `/start/` | Streamer sign-up. |
+| `/start/` | Streamer sign-up. Above the sign-in, an example fight: type a channel (a name, `@name` or a twitch.tv link) and its fighter walks in and duels a made-up chatter, with buttons for a duel, a loot drop and a raid. It only uses the name as text: nothing is looked up, sent or saved, and it never reaches Twitch. Back from Twitch, the channel question or the problem comes first. |
 | `/admin/?channel=<login>` | The mod controls. A signed-in streamer who opens `/admin/` lands on their own channel. Viewer sprites waiting for review are at the top of the Characters tab. |
 
 Signing in or out comes back to the same page, channel and tab.

@@ -3,34 +3,62 @@
 <title>Set up PixFray on your Twitch channel</title>
 <meta name="description" content="PixFray lets viewers pick a pixel fighter and duel each other with chat commands, live on your stream.">
 <meta name="theme-color" content="#17110c">
+<link rel="canonical" href="%SITE_ORIGIN%/start/">
+<meta property="og:type" content="website"><meta property="og:site_name" content="PixFray"><meta property="og:url" content="%SITE_ORIGIN%/start/">
+<meta property="og:title" content="Let your Twitch chat fight on your stream">
+<meta property="og:description" content="Type your channel and watch your chat duel. Free, added to OBS as one browser source.">
+<meta property="og:image" content="%SITE_ORIGIN%/og-start.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Two pixel fighters dueling in a night arena under the words: Your Twitch chat, in the ring">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="preload" href="/assets/fonts/fraunces-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/dashboard.css" data-design></head>
+<link rel="stylesheet" href="/dashboard.css" data-design>
+<link rel="stylesheet" href="/src/start.css"></head>
 <body>
 <header class="topbar"><div class="topbar-inner">
   <a class="brand" href="/"><svg class="mark" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 2h6v6H2zM12 2h6v6h-6zM7 7h6v6H7zM2 12h6v6H2zM12 12h6v6h-6z"/></svg>PixFray</a>
   <nav aria-label="Pages"><a href="/">See a duel</a><a href="/start/" aria-current="page">For streamers</a><a class="nav-cta" href="/play/">Pick your fighter</a></nav>
 </div></header>
 
-<section class="hero" aria-labelledby="start-title">
-  <div class="hero-grid">
-    <header class="hero-copy">
-      <h1 id="start-title">Set up PixFray on your Twitch channel</h1>
-      <p class="lead">Viewers pick a pixel fighter on this site and duel each other with chat commands. The fights play out on your stream through an OBS browser source.</p>
-    </header>
-
-    <figure class="hero-pick stage-figure">
-      <div class="stage"><iframe title="PixFray overlay demo: fighters walk in and duel" loading="lazy" tabindex="-1"></iframe></div>
-      <figcaption class="hint">The overlay as it looks on stream, with demo fighters. On your stream it's transparent, over your game.</figcaption>
-    </figure>
-
-    <aside class="signup-card fighter-card" aria-labelledby="signup-title" id="signup">
-      <h2 id="signup-title">Sign in with the Twitch account you stream on</h2>
-      <p id="signup-text" class="small">PixFray is free. It turns on for that channel, then the Stream setup page opens. Twitch asks you to allow reading your moderator list and the PixFray bot in your chat.</p>
-      <div class="toolbar" id="signup-actions"><a class="btn btn-primary" href="/auth/login?signup=1">Sign in with Twitch</a></div>
-      <p class="callout small" id="signup-problem" role="alert" hidden></p>
-    </aside>
+<section class="try" id="try" aria-labelledby="start-title">
+  <div class="try-head">
+    <h1 id="start-title">Let your chat fight on your stream</h1>
+    <div class="try-ask" id="try-ask">
+      <p>Type your channel and watch your chat duel. No sign-in for this part.</p>
+      <form class="try-form" id="try-form">
+        <label for="try-channel">twitch.tv/</label>
+        <input id="try-channel" name="channel" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="80" placeholder="yourchannel">
+        <button class="btn" type="submit">Start the fight</button>
+      </form>
+      <p class="small">Seen enough? <a href="#signup">Go to the sign-in</a></p>
+    </div>
   </div>
+
+  <div class="try-live" id="try-live">
+    <div class="try-stage">
+      <canvas id="try-scene" role="img" aria-label="Example fight: your channel's fighter duels a chatter in a night arena, with more chatters watching"></canvas>
+      <button class="btn btn-small" type="button" id="try-pause">Pause</button>
+    </div>
+    <div class="try-chat">
+      <h2>Example chat</h2>
+      <div class="try-log" id="try-log"></div>
+      <div class="try-keys">
+        <button class="btn" type="button" id="try-fight" disabled><code>!fight</code> <span>Duel</span></button>
+        <button class="btn" type="button" id="try-loot"><code>!loot</code> <span>Loot drop</span></button>
+        <button class="btn" type="button" id="try-raid"><b>Raid</b> <span>40 arrive</span></button>
+      </div>
+    </div>
+  </div>
+  <p class="try-note hint">An example with made-up chatters. On your stream only the fighters show, over your game.</p>
+
+  <aside class="signup" aria-labelledby="signup-title" id="signup">
+    <div>
+      <h2 id="signup-title">Put this on your channel</h2>
+      <p id="signup-text">PixFray is free. Sign in with the Twitch account you stream on and confirm the channel, then the Stream setup page opens. Twitch asks you to allow reading your moderator list and the PixFray bot in your chat.</p>
+      <p class="callout small" id="signup-problem" role="alert" hidden></p>
+    </div>
+    <div class="signup-do"><div class="toolbar" id="signup-actions"><a class="btn btn-primary" href="/auth/login?signup=1">Sign in with Twitch</a></div></div>
+  </aside>
 </section>
 
 <main class="page">

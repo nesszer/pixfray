@@ -648,9 +648,6 @@ table.data img.sprite-thumb {
   .channel-go {
     flex: 1 0 100%;
   }
-  .stage-figure .stage {
-    aspect-ratio: 1 / 1;
-  }
 }
 @media print {
   .page {
@@ -808,10 +805,6 @@ fieldset .status:empty {
 .hero-pick {
   grid-area: pick;
 }
-/* wide screens: the demo runs under the copy and the sign-in card across the full width; fighters and nameplates need the room */
-.hero-grid:has(.signup-card) {
-  grid-template-areas: "copy card" "pick pick";
-}
 
 /* the next step takes the empty status line's place */
 .rules {
@@ -822,10 +815,7 @@ fieldset .status:empty {
 .rules li + li {
   margin-top: var(--space-1);
 }
-/* /start: the overlay demo on a dark stage (the overlay itself is transparent on stream) */
-.stage-figure {
-  margin: 0;
-}
+/* an overlay demo on a dark stage (the overlay itself is transparent on stream) */
 .stage {
   aspect-ratio: 16 / 9;
   border: 1px solid var(--border-strong);
@@ -839,12 +829,6 @@ fieldset .status:empty {
   border: 0;
   color-scheme: normal;
 } /* matching the overlay's scheme keeps the frame transparent */
-.signup-card {
-  grid-area: card;
-}
-.signup-card h2 {
-  margin: 0;
-}
 .form-stack > * + * {
   margin-top: var(--space-5);
 }
@@ -1704,9 +1688,7 @@ main.page:has(> .ready:last-child) {
 }
 
 @media (max-width: 900px) {
-  /* :has() matches the wide /start rule's specificity, so the sign-in card also stacks */
-  .hero-grid,
-  .hero-grid:has(.signup-card) {
+  .hero-grid {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas: "copy" "card" "pick";
     padding: var(--space-6) var(--space-4);
@@ -2081,7 +2063,6 @@ body.is-lost::before {
   border-image: var(--lock) 10;
   pointer-events: none;
 }
-.signup-card,
 .card {
   background: var(--panel);
 }
@@ -3685,7 +3666,6 @@ body:has(#gate:not([hidden])) .gate {
 .hero-copy:has(.how) .lead {
   display: none;
 }
-/* /start: the lead keeps a reading width beside the sign-in card; each step reads heading, text, then its example */
 .hero-copy .lead {
   max-width: 52ch;
 }
@@ -4142,23 +4122,6 @@ body:has(#gate:not([hidden])) .gate {
     top: max(32px, calc(50vh - 300px));
     justify-self: center;
   }
-  .hero-grid:has(.signup-card) {
-    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-    grid-template-rows: auto 1fr;
-    grid-template-areas: "copy pick" "card pick";
-    column-gap: var(--space-7);
-    row-gap: var(--space-5);
-    align-items: start;
-  }
-  .hero-grid:has(.signup-card) .hero-copy h1 {
-    font-size: 48px;
-  }
-  .hero-grid:has(.signup-card) .stage {
-    aspect-ratio: 4 / 3;
-  }
-  .hero-grid .signup-card {
-    max-width: 440px;
-  }
 }
 /* phones and tablets: the scene fills the screen behind the steps, which pass over it as cards */
 @media (max-width: 960px) {
@@ -4197,9 +4160,6 @@ body:has(#gate:not([hidden])) .gate {
   .story-stage canvas {
     flex: none;
     height: 168px;
-  }
-  .hero-grid:has(.signup-card) .lead {
-    font-size: var(--text-md);
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -4434,28 +4394,6 @@ body:has(#gate:not([hidden])) .gate {
   .caveat:has(a) {
     line-height: 2.2;
   }
-}
-/* /start: the headline, its one action and the live overlay share the first screen; the sign-in is a line, not a card */
-.hero-grid .signup-card {
-  background: none;
-  border: 0;
-  border-top: 1px solid var(--border-strong);
-  border-radius: 0;
-  padding: var(--space-4) 0 0;
-  box-shadow: none;
-}
-.hero-grid .signup-card h2 {
-  font: 650 var(--text-md)/1.4 var(--font-sans);
-  color: var(--text);
-  letter-spacing: 0;
-}
-.hero-grid .signup-card #signup-text {
-  color: var(--text-2);
-}
-/* the optional Turnstile check (src/start.ts): its space is held at the widget's fixed 65px height, so the sign-in
-   button doesn't jump down when it loads */
-.signup-check {
-  min-height: 65px;
 }
 /* /start phones: the scene is a strip pinned along the top, with its caption, and the steps scroll by beneath it */
 @media (max-width: 960px) {
