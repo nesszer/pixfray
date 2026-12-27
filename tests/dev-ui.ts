@@ -402,15 +402,15 @@ async function configured(size: Size) {
     void d.dismiss();
   };
   page.on("dialog", onPrompt);
-  await page.fill("#pr-number", "");
-  await page.locator("#pr-number").pressSequentially("7e");
-  await page.click("#promote");
-  await waitText(page, "#release-status", /The PR number must be a whole number, 1 or more\./);
+  // The percentage first: Blood Browser still reports the bad text after a number box is emptied.
   await page.fill("#pr-number", "");
   await page.fill("#percentage", "");
   await page.locator("#percentage").pressSequentially("7e");
   await page.click("#promote");
   await waitText(page, "#release-status", /The percentage must be a whole number from 1 to 100\./);
+  await page.locator("#pr-number").pressSequentially("7e");
+  await page.click("#promote");
+  await waitText(page, "#release-status", /The PR number must be a whole number, 1 or more\./);
   page.off("dialog", onPrompt);
   assert.deepEqual(prompts, [], "no confirm for text in a number box");
   page.on("dialog", (d) => d.accept());
