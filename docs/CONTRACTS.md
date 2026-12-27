@@ -297,8 +297,8 @@ without the wait. A looks or loot push sends any waiting snapshot first, so a pu
 before it. The only
 message a client may send is the text `ping`, which the room's WebSocket auto-response answers with
 `pong` without waking the Durable Object; any other client message closes the socket with 1008.
-A client that ignores the close and sends 20 more messages is cut off: the room finishes the writes in progress (3 s at
-most), resets (every socket reconnects) and refuses that network's sockets for 10 minutes (429,
+A client that ignores the close and sends 20 more messages is cut off: the room refuses new writes (503, so Twitch
+redelivers), finishes the ones in progress (3 s at most), resets (every socket reconnects) and refuses that network's sockets for 10 minutes (429,
 `server/stray-sockets.ts`). An upgrade whose `Origin` is another site gets 403.
 `src/served/arena-client.ts` pings every 20 s and replaces a socket that has received nothing, not even
 `pong`, for 45 s (half open). After 35 s of silence it sends one more `ping` and waits 10 s for the answer, because a

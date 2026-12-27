@@ -62,7 +62,7 @@ import {
 import { botMayPost, currentStream, payDuels, streamNews, syncPetBoosts } from "./room-economy.ts";
 import { ensureSentrySchema } from "./sentry.ts";
 import { ensureFeedbackSchema } from "./feedback.ts";
-import { ensureStraySchema, noteWrite, strayBlocked, strayMessage } from "./stray-sockets.ts";
+import { ensureStraySchema, isResetting, noteWrite, strayBlocked, strayMessage } from "./stray-sockets.ts";
 import { parkIfOffline, timersParked, unparkForOverlay, unparkIfLive } from "./room-parking.ts";
 import { LOOT_LINE_GAP_MS, LOOT_SUMMARY_RETRY_MS, lootRuns } from "./loot.ts";
 import type { pingLimiter } from "./discord.ts";
@@ -343,6 +343,7 @@ export class ChannelRoom extends DurableObject<Env> {
 
   async fetch(request: Request): Promise<Response> {
     if (!this.authorized(request)) return json({ error: "internal authorization required" }, 403);
+    if (request.method !== "GET" && isResetting(this)) return json({ error: "room restarting, try again" }, 503);
     count(this, "requests");
     try {
       return await noteWrite(this, request.method, route(this, request));

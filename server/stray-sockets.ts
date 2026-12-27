@@ -13,39 +13,28 @@ export const RESET_WAIT_MS = 3_000;
 const ANSWER_MS = 100; // time for a finished write's answer to leave the room
 
 const resetting = new WeakSet<ChannelRoom>();
-type Writes = { running: Set<Promise<void>>; started: number };
-const writes = new WeakMap<ChannelRoom, Writes>();
-const writesOf = (room: ChannelRoom): Writes => {
-  let w = writes.get(room);
-  if (!w) writes.set(room, (w = { running: new Set(), started: 0 }));
-  return w;
-};
+const writes = new WeakMap<ChannelRoom, Set<Promise<void>>>(); // the ones still running
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+
+/** Whether the room is about to reset. It refuses new writes then, before recording them, so Twitch can redeliver. */
+export const isResetting = (room: ChannelRoom): boolean => resetting.has(room);
 
 /** Notes a request that may write (not a GET), so a reset doesn't cut it off halfway. Returns `answer`. */
 export function noteWrite<T>(room: ChannelRoom, method: string, answer: Promise<T>): Promise<T> {
   if (method === "GET") return answer;
-  const w = writesOf(room);
-  const done: Promise<void> = answer.then(
-    () => void w.running.delete(done),
-    () => void w.running.delete(done),
-  );
-  w.running.add(done);
-  w.started++;
+  let running = writes.get(room);
+  if (!running) writes.set(room, (running = new Set()));
+  const over = () => void running.delete(done);
+  const done: Promise<void> = answer.then(over, over);
+  running.add(done);
   return answer;
 }
 
-/** Resolves once no write is running, all are on disk and the last answers have left, or after RESET_WAIT_MS. */
+/** Resolves once no write is running, all are on disk and the last answers have left; waits RESET_WAIT_MS at most. */
 async function writesDone(room: ChannelRoom): Promise<void> {
-  const w = writesOf(room);
-  const end = Date.now() + RESET_WAIT_MS;
-  for (let left = RESET_WAIT_MS; left > 0; left = end - Date.now()) {
-    const { started } = w;
-    await Promise.race([Promise.all(w.running), wait(left)]);
-    await room.ctx.storage.sync().catch(() => {}); // if they can't be saved, waiting longer doesn't help
-    await wait(ANSWER_MS);
-    if (!w.running.size && w.started === started) return;
-  }
+  await Promise.race([Promise.all(writes.get(room) ?? new Set<Promise<void>>()), wait(RESET_WAIT_MS)]);
+  await Promise.race([room.ctx.storage.sync().catch(() => {}), wait(RESET_WAIT_MS)]); // unsaved writes would be lost
+  await wait(ANSWER_MS);
 }
 
 export function ensureStraySchema(sql: SqlStorage): void {

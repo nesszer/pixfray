@@ -2,8 +2,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { MAX_STRAYS, RESET_WAIT_MS, STRAY_BLOCK_MS, strayBlocked } from "../server/stray-sockets.ts";
-import { fakeSocket, newBotRoom, room, sleep, upgradeAt, withFakePair } from "./channel-room.ts";
-import type { FakeSocket, TestRoom } from "./channel-room.ts";
+import { asEnv, fakeCtx } from "./fakes.ts";
+import {
+  SECRET,
+  TestRoom,
+  chatter,
+  fakeSocket,
+  newBotRoom,
+  room,
+  sleep,
+  upgradeAt,
+  withFakePair,
+} from "./channel-room.ts";
+import type { FakeSocket } from "./channel-room.ts";
 
 const FLOODER = "203.0.113.7";
 async function open(r: TestRoom, ip: string, overlay = false): Promise<FakeSocket> {
@@ -57,29 +68,32 @@ async function flood(r: TestRoom): Promise<void> {
   await send(r, ws);
 }
 
-test("a reset waits for a chat command that is still running, and for one that starts meanwhile", async () => {
+test("a reset waits for a running chat command, and refuses a new one so that its redelivery still plays", async () => {
   const r = room();
-  const finish: (() => void)[] = [];
+  await r.saveAll("alice", "bob");
+  let finish = () => {};
   const handled = r.handleEventsub.bind(r);
   r.handleEventsub = async (...args) => {
-    await new Promise<void>((ok) => finish.push(ok)); // as when Twitch answers slowly
+    await new Promise<void>((ok) => (finish = ok)); // as when Twitch answers slowly
     assert.deepEqual(r.ctx.aborted, [], "not cut off while it waits");
     return handled(...args);
   };
-  const first = r.chat("7", "ana", "!daily");
+  const first = r.chat("u1", "alice", "!fight @bob", { messageId: "running" });
   await sleep(5);
   const reset = flood(r);
   await sleep(20);
-  const second = r.chat("8", "bo", "!daily");
-  await sleep(5);
-  finish[0]!(); // the first command is waiting
+  const late = await r.chat("u2", "bob", "!accept", { messageId: "late" });
+  assert.equal(late.status, 503);
+  assert.equal((await r.call("/state")).status, 200, "reads go on");
+  finish(); // the first command goes on
   assert.equal((await first).status, 200);
-  await sleep(150);
-  assert.deepEqual(r.ctx.aborted, [], "the second command is still running");
-  finish[1]!(); // and now the second
-  assert.equal((await second).status, 200);
   await reset;
   assert.equal(r.ctx.aborted.length, 1);
+  const restarted = new TestRoom(fakeCtx({ sql: r.ctx.storage.sql }), asEnv({ INTERNAL_SECRET: SECRET }));
+  const event = { broadcaster_user_login: "nesszerra", ...chatter("u2", "bob"), message: { text: "!accept" } };
+  const again = await restarted.notify("notification", { messageId: "late", event });
+  assert.equal(again.status, 200);
+  assert.notEqual(again.body.duplicate, true, "the refused command was never recorded");
 });
 
 test("a write that never ends, or a failed save, delays the reset but can't stop it", async () => {
