@@ -15,8 +15,8 @@ import { ensureSetupSchema, markStep, welcomeFirstOverlay } from "./setup-steps.
 import { count, ensureTrackerSchema, noteAlarm, settleCounts, trace } from "./tracker.ts";
 import { botDropText, checkChatSubscription } from "./eventsub.ts";
 import { accountCreatedAt } from "./accounts.ts";
-import { admitCommand, isCommand } from "./chat-budget.ts";
-import { EVENTSUB_DEDUPE_MS, releaseMessage } from "./dedupe.ts";
+import { admitCommand, isCommand, releaseCommand } from "./chat-budget.ts";
+import { EVENTSUB_DEDUPE_MS } from "./dedupe.ts";
 import { STATS } from "./upgrades.ts";
 import { duringWrite } from "./room-kept.ts";
 import { ensurePointsSchema } from "./points.ts";
@@ -673,7 +673,7 @@ export class ChannelRoom extends DurableObject<Env> {
       if (kind === "notification") this.ctx.waitUntil(unparkIfLive(this, channel, now, "wake:chat")); // never throws
       return out;
     } catch (error) {
-      if (durable) releaseMessage(this.ctx.storage.sql, id);
+      if (durable) releaseCommand(this, msg, id, now);
       throw error;
     } // a failed message may be redelivered
   }

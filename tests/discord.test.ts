@@ -135,9 +135,18 @@ test("pingLimiter allows 5 per rolling minute, then holds back", () => {
   for (let i = 0; i < 5; i++) assert.equal(limit.take(1_000 + i), true);
   assert.equal(limit.take(1_010), false);
   assert.equal(limit.take(1_020), false);
-  assert.equal(limit.held(), 2);
   assert.equal(limit.drain(), 2);
-  assert.equal(limit.held(), 0);
+  assert.equal(limit.drain(), 0);
+});
+
+test("pingLimiter giveBack puts held-back pings back for the next drain", () => {
+  const limit = pingLimiter();
+  for (let i = 0; i < 5; i++) assert.equal(limit.take(1_000 + i), true);
+  assert.equal(limit.take(1_010), false);
+  assert.equal(limit.take(1_020), false);
+  assert.equal(limit.drain(), 2);
+  limit.giveBack(2); // a post that failed to go out
+  assert.equal(limit.drain(), 2);
   assert.equal(limit.drain(), 0);
 });
 
@@ -148,7 +157,7 @@ test("pingLimiter window rolls: a slot frees 60 s after its ping", () => {
   // All five pings are 60 s old at 60_000, so all five slots are free again.
   for (let i = 0; i < 5; i++) assert.equal(limit.take(60_000), true);
   assert.equal(limit.take(60_000), false);
-  assert.equal(limit.held(), 2);
+  assert.equal(limit.drain(), 2);
 });
 
 test("sendSentryNotice posts the embed with no mentions and answers true on 2xx", async () => {
