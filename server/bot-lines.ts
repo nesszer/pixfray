@@ -44,6 +44,8 @@ const BOT_WINDOW_KEY = "bot-lines:window";
 const BOT_MODERATED_KEY = "bot-moderated";
 const windows = new WeakMap<SqlStorage, BotLine[]>();
 const SAVE_AT_LINES = 6;
+/** Stands for a line that may have gone out just before a restart, unsaved. No real channel id is empty. */
+const UNSAVED_CHANNEL = "";
 type ModeratedMap = Record<string, { moderated: boolean; at: number }>;
 const readWindow = (sql: SqlStorage, now: number): BotLine[] => {
   const [row] = [
@@ -59,18 +61,29 @@ const readModerated = (sql: SqlStorage, now: number): ModeratedMap => {
   // as: only recordBotModerated writes this row, always as a JSON map of channel -> { moderated, at }
   return row ? (JSON.parse(row.value) as ModeratedMap) : {};
 };
+/**
+ * The window after a restart. Fewer than SAVE_AT_LINES lines may have been sent and never saved, so the saved window is
+ * filled up to that many, dated now: the true total stays within the budget, and a quiet bot still writes nothing.
+ */
+const restartWindow = (sql: SqlStorage, now: number): BotLine[] => {
+  const lines = readWindow(sql, now);
+  while (lines.length < SAVE_AT_LINES - 1) lines.push({ time: now, channel: UNSAVED_CHANNEL });
+  return lines;
+};
 /** The stored answer for a channel, or undefined when none is known (never reported, or older than 2 h). */
 const moderatedAnswer = (sql: SqlStorage, channel: string, now: number): boolean | undefined => {
   const seen = readModerated(sql, now)[channel];
   return seen && now - seen.at < MODERATED_KNOWN_MS ? seen.moderated : undefined;
 };
 export function takeBotLine(sql: SqlStorage, line: BotLineIn, now = Date.now()): { ok: boolean } {
-  const lines = pruneBotLines(windows.get(sql) ?? readWindow(sql, now), now);
+  const lines = pruneBotLines(windows.get(sql) ?? restartWindow(sql, now), now);
   const moderated = moderatedAnswer(sql, line.channel, now) === true;
-  const ok = botLineFits(lines, line.channel, line.system, moderated);
+  const seen = lines.filter((sent) => sent.channel !== UNSAVED_CHANNEL);
+  // A moderated channel stops at 95 seen lines, so 5 unseen ones still keep the account within Twitch's 100.
+  const ok = botLineFits(moderated ? seen : lines, line.channel, line.system, moderated);
   if (ok) lines.push({ time: now, channel: line.channel });
   windows.set(sql, lines);
-  if (ok && lines.length >= SAVE_AT_LINES) {
+  if (ok && seen.length + 1 >= SAVE_AT_LINES) {
     sql.exec(
       "INSERT INTO entries(key,value,expires) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,expires=excluded.expires",
       BOT_WINDOW_KEY,

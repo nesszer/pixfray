@@ -505,7 +505,8 @@ Bot replies and status (room table `bot_status`, one row):
   per 30 min while the answer is unchanged, at once when it changes). An answer older than 2 h counts as unknown and
   uses the 14/17/18 rule. A refused line is not sent; its drop reads `bot_busy` in words (`botDropText`). If the gate
   doesn't answer within 2 s, the line is sent and a warning is logged. Quiet use writes no rows; a window of 6+ lines is saved
-  as one `entries` row, overwritten each time.
+  as one `entries` row, overwritten each time. Up to 5 lines may be unsaved when the object restarts, so it then assumes
+  5 lines were just sent: for the next 30 s 13 lines fit instead of 18 (9 replies from one channel instead of 14); moderated channels keep their 75.
 - A challenge that runs out unanswered gets one line from the bot: "Challenge expired: @b didn't
   answer a within 60 s. a, try again with !fight @b". The room alarm posts it through Helix
   (counted as a sent or dropped reply); if a chat command notices the expiry first, the line goes

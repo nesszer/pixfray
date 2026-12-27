@@ -60,6 +60,15 @@ async function fill(gate: Gate, n: number) {
   for (let i = 0; i < n; i++) assert.ok((await gate.botLine({ channel: "fill", system: true })).ok);
 }
 
+/** A gate that started 31 s ago, so the lines it assumes after a restart have left the window. Leaves the clock at NOW. */
+async function warmGate(t: TestContext, sql: FakeSql) {
+  const { store, gate } = gateStore(sql);
+  t.mock.timers.setTime(NOW - 31000);
+  await gate.botLine({ channel: "warm", system: false });
+  t.mock.timers.setTime(NOW);
+  return { store, gate };
+}
+
 /** The most posts in any 30 s window that ends at a post. */
 const worstWindow = (posts: Post[]) =>
   Math.max(0, ...posts.map((end) => posts.filter((p) => p.at > end.at - WINDOW_MS && p.at <= end.at).length));
@@ -87,10 +96,9 @@ async function flood(
   tw: Tw,
   { seconds, rooms, bypass = false, swapAt = -1 }: FloodOptions,
 ): Promise<Post[]> {
-  t.mock.timers.setTime(NOW);
   forgetStoreCaches();
   const db = fakeSql();
-  const first = gateStore(db);
+  const first = await warmGate(t, db);
   let gate: Gate = first.gate;
   const env = { ...tw.env, AUTH: authOf(first.store, () => gate) };
   const posting = { ...tw.env, AUTH: authOf(first.store, () => (bypass ? OPEN : gate)) };
@@ -164,7 +172,7 @@ test("B4 a duel result refused as bot_busy is posted once, after the window clea
   t.mock.timers.enable({ apis: ["Date"], now: NOW });
   const tw = fakeTwitch(t);
   forgetStoreCaches();
-  const { store, gate } = gateStore(fakeSql());
+  const { store, gate } = await warmGate(t, fakeSql());
   const env = { ...tw.env, AUTH: authOf(store, () => gate) };
   await fill(gate, 18);
   const r = await botRoom(env, "alice", "bob");
@@ -220,7 +228,7 @@ test("B6 a reminder refused as bot_busy does not throw and next_at moves on", as
   t.mock.timers.enable({ apis: ["Date"], now: NOW });
   const tw = fakeTwitch(t);
   forgetStoreCaches();
-  const { store, gate } = gateStore(fakeSql());
+  const { store, gate } = await warmGate(t, fakeSql());
   const env = { ...tw.env, AUTH: authOf(store, () => gate) };
   await fill(gate, 18);
   const r = await botRoom(env, "alice");
@@ -238,7 +246,7 @@ test("B7 17 slots taken, two lines at once: exactly one gets the last slot", asy
   t.mock.timers.enable({ apis: ["Date"], now: NOW });
   const tw = fakeTwitch(t);
   forgetStoreCaches();
-  const { store, gate } = gateStore(fakeSql());
+  const { store, gate } = await warmGate(t, fakeSql());
   const env = asEnv({ ...tw.env, AUTH: authOf(store, () => gate) });
   await fill(gate, 17);
   const lines = ["first line", "second line"].map((message) =>
@@ -274,6 +282,45 @@ test("B9 the window is written to entries on the sixth line, not before", async 
   assert.equal(saved(), 1);
 });
 
+/** How many of 30 lines the gate lets through. */
+async function takeUpTo30(gate: Gate, channel: string, system: boolean) {
+  let ok = 0;
+  for (let i = 0; i < 30; i++) if ((await gate.botLine({ channel, system })).ok) ok++;
+  return ok;
+}
+
+test("B10 a restart after any number of lines never lets more than 18 out in 30 s, and still answers", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: NOW });
+  for (const system of [true, false])
+    for (let before = 0; before <= 18; before++) {
+      const db = fakeSql();
+      const { gate } = await warmGate(t, db);
+      let sent = 0;
+      for (let i = 0; i < before; i++) if ((await gate.botLine({ channel: "b1", system })).ok) sent++;
+      const after = await takeUpTo30(gateStore(handle(db)).gate, "b2", true);
+      assert.ok(sent + after <= 18, `${before} lines, then a restart: ${sent + after} in 30 s`);
+      if (before <= 5) assert.equal(after, 13, `after ${before} lines`);
+    }
+});
+
+test("B11 a restart late in a busy window counts the saved lines still in it and the unsaved ones", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: NOW });
+  const db = fakeSql();
+  const { gate } = await warmGate(t, db);
+  await fill(gate, 7); // saved
+  t.mock.timers.setTime(NOW + 31000);
+  await fill(gate, 5); // the saved lines are out of the window, these five are not saved
+  assert.equal(await takeUpTo30(gateStore(handle(db)).gate, "b2", true), 13);
+});
+
+test("B12 30 s after a restart the whole budget is back", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: NOW });
+  const { gate } = gateStore(fakeSql());
+  assert.ok((await gate.botLine({ channel: "b1", system: false })).ok);
+  t.mock.timers.setTime(NOW + 30000);
+  assert.equal(await takeUpTo30(gate, "b1", true), 18);
+});
+
 test("T4 four moderated rooms, 18 lines each inside 30 s: all 72 are posted", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: NOW });
   const tw = fakeTwitch(t);
@@ -301,7 +348,7 @@ test("T5 a moderated channel keeps posting after an unmoderated one is refused",
   t.mock.timers.enable({ apis: ["Date"], now: NOW });
   const tw = fakeTwitch(t);
   forgetStoreCaches();
-  const { store, gate } = gateStore(fakeSql());
+  const { store, gate } = await warmGate(t, fakeSql());
   const env = asEnv({ ...tw.env, AUTH: authOf(store, () => gate) });
   await gate.botModerated({ channel: "mod", moderated: true });
   let n = 0;

@@ -6,7 +6,7 @@ import type { Env } from "../server/env.ts";
 import { botLineFits, type BotLine } from "../server/bot-lines.ts";
 import { sendChatMessage } from "../server/eventsub.ts";
 import { sendAsBot } from "../server/room-bot.ts";
-import { asEnv } from "./fakes.ts";
+import { asEnv, fakeCtx } from "./fakes.ts";
 import { SECRETS, sqliteAuth } from "./worker-fakes.ts";
 
 // The bot account shares one Twitch allowance of 20 chat lines per 30 s across all channels. The gate keeps 18 of them.
@@ -59,6 +59,13 @@ const send = (env: Env, message: string, broadcasterId = "1", system = false) =>
 const allowed = async (AUTH: object, channel: string, system = false): Promise<boolean> =>
   (await authStub(asEnv({ AUTH }), "bot-lines").botLine({ channel, system })).ok;
 
+/** Starts the gate 31 s earlier, so the lines it assumes after a restart have left the window. */
+async function warm(now: { ms: number }, AUTH: object) {
+  now.ms -= 31000;
+  await allowed(AUTH, "warm");
+  now.ms += 31000;
+}
+
 const countPosts = (calls: string[]) => calls.filter((c) => c === CHAT).length;
 
 test("bot lines: a 19th line in one 30 s window is held back before Twitch sees it", async (t) => {
@@ -72,23 +79,26 @@ test("bot lines: a 19th line in one 30 s window is held back before Twitch sees 
 });
 
 test("bot lines: the account budget is 18 in 30 s, system lines included", async (t) => {
-  clock(t);
+  const now = clock(t);
   const { AUTH } = sqliteAuth();
+  await warm(now, AUTH);
   for (let i = 0; i < 18; i++) assert.equal(await allowed(AUTH, "1", true), true, "system line " + i);
   assert.equal(await allowed(AUTH, "1", true), false, "19th system line");
   assert.equal(await allowed(AUTH, "2"), false, "viewer line after 18");
 });
 
 test("bot lines: one channel gets 14 lines, then the 15th is refused", async (t) => {
-  clock(t);
+  const now = clock(t);
   const { AUTH } = sqliteAuth();
+  await warm(now, AUTH);
   for (let i = 0; i < 14; i++) assert.equal(await allowed(AUTH, "1"), true, "line " + i);
   assert.equal(await allowed(AUTH, "1"), false, "15th line from the same channel");
 });
 
 test("bot lines: other channels get 3 lines each above 14, up to 17 in total", async (t) => {
-  clock(t);
+  const now = clock(t);
   const { AUTH } = sqliteAuth();
+  await warm(now, AUTH);
   for (let i = 0; i < 14; i++) assert.equal(await allowed(AUTH, "1"), true, "ch1 line " + i);
   for (let i = 0; i < 3; i++) assert.equal(await allowed(AUTH, "2"), true, "ch2 line " + i);
   assert.equal(await allowed(AUTH, "2"), false, "ch2 fourth line");
@@ -96,8 +106,9 @@ test("bot lines: other channels get 3 lines each above 14, up to 17 in total", a
 });
 
 test("bot lines: a refused line is not counted against the window", async (t) => {
-  clock(t);
+  const now = clock(t);
   const { AUTH } = sqliteAuth();
+  await warm(now, AUTH);
   for (let i = 0; i < 14; i++) assert.equal(await allowed(AUTH, "1"), true, "ch1 line " + i);
   assert.equal(await allowed(AUTH, "1"), false, "ch1 15th line");
   for (let i = 0; i < 2; i++) assert.equal(await allowed(AUTH, "2"), true, "ch2 line " + i);
@@ -107,6 +118,7 @@ test("bot lines: a refused line is not counted against the window", async (t) =>
 test("bot lines: 30 s later the budget is free again", async (t) => {
   const now = clock(t);
   const { AUTH } = sqliteAuth();
+  await warm(now, AUTH);
   for (let i = 0; i < 18; i++) assert.equal(await allowed(AUTH, "1", true), true, "system line " + i);
   assert.equal(await allowed(AUTH, "1"), false, "viewer line inside the window");
   now.ms += 30001;
@@ -114,17 +126,24 @@ test("bot lines: 30 s later the budget is free again", async (t) => {
 });
 
 test("bot lines: the window is read back after the gate object restarts", async (t) => {
-  clock(t);
+  const now = clock(t);
   const fake = sqliteAuth();
+  await warm(now, fake.AUTH);
   for (let i = 0; i < 14; i++) assert.equal(await allowed(fake.AUTH, "1"), true, "line " + i);
-  const restarted = new AuthStore(fake.ctx, asEnv({ INTERNAL_SECRET: SECRETS.INTERNAL_SECRET }));
+  // A new handle on the same rows: the gate keeps its window in memory per handle.
+  const rows = fake.ctx.storage.sql;
+  const restarted = new AuthStore(
+    fakeCtx({ sql: { exec: (query, ...params) => rows.exec(query, ...params) } }),
+    asEnv({ INTERNAL_SECRET: SECRETS.INTERNAL_SECRET }),
+  );
   assert.equal((await restarted.botLine({ channel: "1", system: false })).ok, false, "15th line after restart");
 });
 
 test("bot lines: a viewer line waits while the 18 slots are taken", async (t) => {
-  clock(t);
+  const now = clock(t);
   const calls = stubChat(t, [{ status: 200 }]);
   const fake = sqliteAuth();
+  await warm(now, fake.AUTH);
   for (let i = 0; i < 18; i++) assert.equal(await allowed(fake.AUTH, "1", true), true, "system line " + i);
   const result = await send(asEnv({ ...SECRETS, AUTH: fake.AUTH }), "viewer line");
   assert.deepEqual(result, { sent: false, reason: "bot_busy" });
@@ -132,9 +151,10 @@ test("bot lines: a viewer line waits while the 18 slots are taken", async (t) =>
 });
 
 test("bot lines: a duplicate re-post takes its own slot", async (t) => {
-  clock(t);
+  const now = clock(t);
   const calls = stubChat(t, [{ status: 200, drop: "msg_duplicate" }, { status: 200 }]);
   const fake = sqliteAuth();
+  await warm(now, fake.AUTH);
   for (let i = 0; i < 12; i++) assert.equal(await allowed(fake.AUTH, "1"), true, "line " + i);
   const result = await send(asEnv({ ...SECRETS, AUTH: fake.AUTH }), "unique duplicate line");
   assert.deepEqual(result, { sent: true, reason: "" });
@@ -143,9 +163,10 @@ test("bot lines: a duplicate re-post takes its own slot", async (t) => {
 });
 
 test("bot lines: a 429 retry of the same line takes no extra slot", async (t) => {
-  clock(t);
+  const now = clock(t);
   const calls = stubChat(t, [{ status: 429, remaining: "0" }, { status: 200 }]);
   const fake = sqliteAuth();
+  await warm(now, fake.AUTH);
   for (let i = 0; i < 17; i++) assert.equal(await allowed(fake.AUTH, "1", true), true, "system line " + i);
   const result = await send(asEnv({ ...SECRETS, AUTH: fake.AUTH }), "room line", "1", true);
   assert.deepEqual(result, { sent: true, reason: "" });
@@ -236,6 +257,7 @@ test("bot lines: an unmoderated channel still stops at 17 lines in total", () =>
 test("bot lines: a moderated report holds until 2 h later, then the unknown answer uses the 14 rule", async (t) => {
   const now = clock(t);
   const { AUTH } = sqliteAuth();
+  await warm(now, AUTH);
   await reportModerated(AUTH, "1", true);
   for (let i = 0; i < 75; i++) assert.equal(await allowed(AUTH, "1"), true, "moderated line " + i);
   assert.equal(await allowed(AUTH, "1"), false, "76th line from the moderated channel");
