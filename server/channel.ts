@@ -13,7 +13,7 @@ import { ensureRankLogSchema } from "./ranklog.ts";
 import { ensureDeveloperSchema, logRoomError, logRoomEvent } from "./developer.ts";
 import { ensureSetupSchema, markStep, welcomeFirstOverlay } from "./setup-steps.ts";
 import { count, ensureTrackerSchema, noteAlarm, settleCounts, trace } from "./tracker.ts";
-import { botDropText, checkChatSubscription, sendChatMessage } from "./eventsub.ts";
+import { botDropText, checkChatSubscription } from "./eventsub.ts";
 import { accountCreatedAt } from "./accounts.ts";
 import { admitCommand, isCommand } from "./chat-budget.ts";
 import { EVENTSUB_DEDUPE_MS, releaseMessage } from "./dedupe.ts";
@@ -57,6 +57,7 @@ import {
   postResults,
   processChatMessage,
   queueHeld,
+  sendAsBot,
 } from "./room-bot.ts";
 import { botMayPost, currentStream, payDuels, streamNews, syncPetBoosts } from "./room-economy.ts";
 import { ensureSentrySchema } from "./sentry.ts";
@@ -1043,11 +1044,8 @@ export class ChannelRoom extends DurableObject<Env> {
     sql.exec("UPDATE bot_reminder SET next_at = ? WHERE id = 1", now + state.config.reminderMin * 60000);
     try {
       if (!(await currentStream(this, channel, now)) || !(await botMayPost(this, channel))) return;
-      const out = await sendChatMessage(this.env, {
-        broadcasterId: row.broadcaster_id,
-        senderId: row.bot_id,
-        message: chatReminderText({ origin: row.origin, channel, compact: state.config.botCompact }),
-      });
+      const text = chatReminderText({ origin: row.origin, channel, compact: state.config.botCompact });
+      const { out } = await sendAsBot(this, row, text);
       if (out.sent) logRoomEvent(this, "command", "bot reminder sent", { channel, via: "reminder" });
       noteBotSent(this, channel, [out], "reminder");
     } catch (error) {

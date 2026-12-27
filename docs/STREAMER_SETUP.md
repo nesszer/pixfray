@@ -209,6 +209,7 @@ The same answers are under "If something doesn't work" at the bottom of Stream s
 - **The bot doesn't answer anything at all:** it may be turned off. Type `!fray on` (broadcaster or
   a mod), or turn on **Bot answers commands** under Rules, Chat bot. `!fray off` turns it off again.
 - **The bot answers only every other command:** type `/mod pixfray` in your chat.
+- **The bot goes quiet when chat is busy:** type `/mod pixfray` in your chat so Twitch lets it keep answering.
 - **A command answers "wrong key":** copy that row's reply again and replace the old one.
 - **The mod page says "Couldn't load the arena":** the controls stay hidden until the arena loads.
   Click **Try again** in a minute.

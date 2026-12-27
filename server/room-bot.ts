@@ -1436,7 +1436,8 @@ async function postResultsOnce(room: ChannelRoom, channel: string, now: number):
     // A failed call is retried; a line Twitch dropped (AutoMod, chat settings) would drop again, so it counts as done.
     const { out, failed } = await sendAsBot(room, sender, replies[0]!); // checked non-empty above
     noteBotSent(room, channel, [out]);
-    if (failed) return;
+    // A line the shared budget refused is not done: the next alarm posts it again.
+    if (failed || out.reason === "bot_busy") return;
     room.ctx.storage.sql.exec(
       "UPDATE bot_reminder SET results_through = MAX(results_through, ?) WHERE id = 1",
       d.revealAt,
@@ -1453,13 +1454,19 @@ function botSender(room: ChannelRoom): BotSender | null {
   return row?.broadcaster_id && row.bot_id ? row : null;
 }
 // One line posted as the bot. A call that throws (network, Twitch 5xx or 429 after its retries) comes back `failed`.
-async function sendAsBot(
+// Every caller posts one of the room's own lines, so the line is a system line for the bot's shared budget.
+export async function sendAsBot(
   room: ChannelRoom,
   to: BotSender,
   message: string,
 ): Promise<{ out: SendResult; failed: boolean }> {
   try {
-    const out = await sendChatMessage(room.env, { broadcasterId: to.broadcaster_id, senderId: to.bot_id, message });
+    const out = await sendChatMessage(room.env, {
+      broadcasterId: to.broadcaster_id,
+      senderId: to.bot_id,
+      message,
+      system: true,
+    });
     return { out, failed: false };
   } catch (error) {
     return { out: { sent: false, reason: errorText(error) }, failed: true };

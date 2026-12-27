@@ -15,6 +15,34 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.35.17 - 2026-12-27
+
+The bot account's Twitch line allowance is shared by every channel it talks in. Before each line goes to Twitch, the
+Worker now takes a slot from that shared budget (18 lines per 30 s), so one busy channel can't use up the lines
+other channels need. A line over the budget is not sent and shows as a dropped reply. Quiet channels see no change.
+For 30 s after the budget's object starts, 5 of the 18 lines count as already sent, so a restart can't break the limit.
+Channels where the bot is a moderator, the broadcaster or a VIP get a bigger share of the budget: while the shared
+total is under 75 lines per 30 s they always get their reply, from 75 they get up to 3 lines each, and nothing once
+the total reaches 95, because Twitch lets a moderator post more often.
+
+- `server/bot-lines.ts`: the budget's decision and its saved 30 s window.
+- `server/auth.ts`: `AuthStore.botLine` and `AuthStore.botModerated`, the budget's named object `bot-lines`.
+- `server/eventsub.ts`: `sendChatMessage` takes a slot before each post; `bot_busy` drop text; each chat line reports its channel's moderator status.
+- `server/room-bot.ts`, `server/channel.ts`: room results and reminders go through `sendAsBot`, marked as system lines.
+
+A pull request merges only after its last commit passed every box test.
+
+- `scripts/ci-all-box.ts` posts its result on the commit on GitHub as `box tests`, which `main` requires. A commit that
+  already passed is not tested again; a second run only posts the pass.
+- `tests/pass-record.test.ts` finds Bun's own path, so a wrapper named `bun` on PATH no longer makes it loop forever.
+- `docs/DEVELOPMENT.md` and `docs/LIVE_FIX.md` say when to run it.
+
+The edge rate limit now counts the old webhook address `/api/eventsub` like every other API path; Twitch posts to the
+private address instead. The docs and the site checks' pacing say so.
+
+- `docs/CONTRACTS.md`: what the edge rule covers.
+- `scripts/lib/site-check.ts`: `edgeCounted` counts `/api/eventsub`.
+
 ## 0.35.16 - 2026-12-26
 
 New Twitch subscriptions for chat and channel point rewards use the private webhook address. A subscription already on the

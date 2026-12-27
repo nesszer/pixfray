@@ -5,6 +5,8 @@
 
 /** Seconds a public read stays in caches.default. */
 export const EDGE_TTL = { picker: 30, catalog: 10, state: 2, looks: 2, image: 60 };
+/** Seconds after its read began that a copy past its EDGE_TTL may still be served, while one refresh runs behind it. */
+export const EDGE_STALE = { picker: 120 };
 /** On every answer from caches.default (the tests and the owner can tell). */
 export const EDGE_HIT_HEADER = "X-PixFray-Edge";
 /** On a stored copy only, the Cache-Control the browser should get; never sent out. */
@@ -13,11 +15,15 @@ const KEPT_CACHE_CONTROL = "X-PixFray-Cache-Control";
 const KEPT_STARTED = "X-PixFray-Started";
 /** A fresh read may use a stored copy whose read began less than this long ago. */
 const FRESH_MS = 1000;
-// A copy with no readable time counts as old.
-const justRead = (copy: Response): boolean => {
-  const age = Date.now() - Number(copy.headers.get(KEPT_STARTED));
-  return age >= 0 && age < FRESH_MS;
+/** Milliseconds since the copy's read began; Infinity when it carries no usable time. */
+const ageOf = (copy: Response): number => {
+  const age = Date.now() - Number(copy.headers.get(KEPT_STARTED) || NaN);
+  return age >= 0 ? age : Infinity;
 };
+/** When each key's background refresh began (ms epoch), in this isolate. */
+const refreshing = new Map<string, number>();
+/** The runtime cuts waitUntil work off 30 s after the answer and it then never settles, so it stops holding back the next refresh. */
+const REFRESH_MS = 30_000;
 
 type Waiter = { waitUntil?(promise: Promise<unknown>): void } | undefined;
 type EdgeOptions = {
@@ -30,6 +36,9 @@ type EdgeOptions = {
   fresh?: boolean;
   /** True: a cached answer goes out with the Cache-Control produce() gave it, not no-store (pictures, which browsers may keep). */
   keepCacheControl?: boolean;
+  /** Seconds after its read began that a copy past ttl is still served, with one refresh behind it. 0, or no waitUntil to run
+   * the refresh under: the copy is kept for ttl only and the next reader waits. */
+  stale?: number;
 };
 
 // caches.default, or null where there is none (Node; the type says it always exists, the runtime check is the point)
@@ -40,20 +49,51 @@ function edgeCache(): Cache | null {
 /**
  * The cached answer for `key` (a URL; only looks has a query, its normalised login list), else `produce()`, stored for `ttl` seconds when it is a 200 with
  * no Set-Cookie. The put runs under waitUntil when there is a ctx and is awaited otherwise. A cache error never fails
- * the read.
+ * the read. With `stale` the copy is stored that long instead, and a failed refresh is logged and leaves it as it was.
  */
 export async function edgeCached(
   key: string,
   ttl: number,
   waiter: Waiter,
   produce: () => Promise<Response>,
-  { store = true, restamp, fresh = false, keepCacheControl = false }: EdgeOptions = {},
+  { store = true, restamp, fresh = false, keepCacheControl = false, stale = 0 }: EdgeOptions = {},
 ): Promise<Response> {
   const cache = edgeCache();
   if (!cache) return produce();
   const keyRequest = new Request(key);
+  // How long the colo keeps the copy. When that is past ttl, the copy's own read time decides what may be served.
+  const keep = waiter?.waitUntil ? Math.max(ttl, stale) : ttl;
+  // behind: a refresh nobody waits for, so its body goes only to the copy and an answer that can't be stored is a failure
+  const read = async (behind = false): Promise<Response> => {
+    const started = Date.now();
+    const r = await produce();
+    if (!store || r.status !== 200 || r.headers.has("Set-Cookie") || r.webSocket) {
+      if (behind) throw new Error("answer not storable, status " + r.status);
+      return r;
+    }
+    const copy = new Response(behind ? r.body : r.clone().body, r);
+    const produced = r.headers.get("Cache-Control");
+    if (keepCacheControl && produced) copy.headers.set(KEPT_CACHE_CONTROL, produced);
+    copy.headers.set(KEPT_STARTED, String(started));
+    copy.headers.set("Cache-Control", `public, max-age=${keep}`);
+    const put = cache.put(keyRequest, copy).catch((e) => console.warn("edge cache put failed", e?.message));
+    if (waiter?.waitUntil && !behind) waiter.waitUntil(put);
+    else await put;
+    return r;
+  };
   const hit = await cache.match(keyRequest).catch(() => undefined);
-  if (hit && (!fresh || justRead(hit))) {
+  const age = hit ? ageOf(hit) : Infinity;
+  if (hit && (fresh ? age < FRESH_MS : keep === ttl || age < keep * 1000)) {
+    const now = Date.now();
+    if (keep > ttl && age >= ttl * 1000 && now - (refreshing.get(key) ?? -Infinity) >= REFRESH_MS) {
+      refreshing.set(key, now);
+      const refresh = read(true)
+        .catch((e) => console.warn("edge cache refresh failed", e?.message))
+        .finally(() => {
+          if (refreshing.get(key) === now) refreshing.delete(key);
+        });
+      waiter?.waitUntil?.(refresh);
+    }
     const out = new Response(hit.body, hit);
     // what json() sends: the browser must not keep it beyond this answer; a picture keeps the Cache-Control it was made with
     const kept = hit.headers.get(KEPT_CACHE_CONTROL);
@@ -65,18 +105,7 @@ export async function edgeCached(
     out.headers.set(EDGE_HIT_HEADER, "hit");
     return restamp ? restamp(out) : out;
   }
-  const started = Date.now();
-  const r = await produce();
-  if (!store || r.status !== 200 || r.headers.has("Set-Cookie") || r.webSocket) return r;
-  const copy = new Response(r.clone().body, r);
-  const produced = r.headers.get("Cache-Control");
-  if (keepCacheControl && produced) copy.headers.set(KEPT_CACHE_CONTROL, produced);
-  copy.headers.set(KEPT_STARTED, String(started));
-  copy.headers.set("Cache-Control", `public, max-age=${ttl}`);
-  const put = cache.put(keyRequest, copy).catch((e) => console.warn("edge cache put failed", e?.message));
-  if (waiter?.waitUntil) waiter.waitUntil(put);
-  else await put;
-  return r;
+  return read();
 }
 
 /**
