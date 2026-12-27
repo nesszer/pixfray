@@ -46,8 +46,9 @@ export function createCrownTables(sql: SqlStorage): void {
   sql.exec("CREATE TABLE IF NOT EXISTS crown_said (id INTEGER PRIMARY KEY CHECK (id = 1), week INTEGER NOT NULL)");
 }
 
-// Scores the room's finished ranked duels once each (the duel's crown mark). settleDuels (room-economy.ts) runs it; the caller writes
-// state when this returns true.
+// Scores the ranked duels that end at now, once each (the duel's crown mark). An older finished duel never scores: one from
+// before the race existed could change the champion mid-week. settleDuels (room-economy.ts) runs it in the transaction that
+// ends a duel; the caller writes state when this returns true.
 export function recordCrown(room: ChannelRoom, state: GameState, now: number): boolean {
   const sql = room.ctx.storage.sql;
   const fighters = new Map(state.players.map((player) => [player.userId, player]));
@@ -57,11 +58,11 @@ export function recordCrown(room: ChannelRoom, state: GameState, now: number): b
   };
   let marked = false;
   for (const duel of state.duels) {
-    if (duel.status !== "completed" || !duel.winnerId || duel.unrated || duel.crown) continue;
+    if (duel.status !== "completed" || duel.endedAt !== now || !duel.winnerId || duel.unrated || duel.crown) continue;
     const winner = duel.winnerId;
     const loser = duel.a === winner ? duel.b : duel.a;
     if (!saved(winner) || !saved(loser)) continue;
-    const shownAt = duel.revealAt || duel.endedAt || now;
+    const shownAt = duel.revealAt || now;
     const day = Math.floor(shownAt / DAY_MS) * DAY_MS;
     // One won=1 row per counted fight, so this counts the pair's fights on that day in either direction.
     const played = sql

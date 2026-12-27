@@ -419,7 +419,6 @@ export async function botCommand(
       subscriptionId,
       botId: validUserId(msg.botId),
     });
-    if (!fake && action === "checkin" && out.reason === "checked_in") await postNewWeek(room, channel, heardAt);
     const expired = expiredLines(room, room.readState(channel), since);
     lines = [
       ...expired,
@@ -428,7 +427,9 @@ export async function botCommand(
         ? await botAnswer(room, channel, input, out, { botId, origin, subscriptionId })
         : []),
     ];
-    return json(sendBotLines(room, lines, channel, expired.length));
+    const body = sendBotLines(room, lines, channel, expired.length);
+    if (!fake && action === "checkin" && out.reason === "checked_in") await postNewWeek(room, channel, heardAt);
+    return json(body);
   }
   return json(sendBotLines(room, lines, channel));
 }
@@ -1422,7 +1423,6 @@ async function postResultsOnce(room: ChannelRoom, channel: string, now: number):
   const name = (id: string) => fighterName(room, state, id);
   for (const d of due) {
     // in reveal order; one that can't go out now stops the rest, so chat keeps the order
-    if (d.crown) await postNewWeek(room, channel, d.revealAt ?? now);
     const loser = d.winnerId === d.a ? d.b : d.a;
     const line = chatResultText({
       ...d,
@@ -1439,6 +1439,7 @@ async function postResultsOnce(room: ChannelRoom, channel: string, now: number):
     });
     const { replies } = sendBotLines(room, [line], channel, 1);
     if (!replies.length) return;
+    if (d.crown) await postNewWeek(room, channel, d.revealAt ?? now);
     // A failed call is retried; a line Twitch dropped (AutoMod, chat settings) would drop again, so it counts as done.
     const { out, failed } = await sendAsBot(room, sender, replies[0]!); // checked non-empty above
     noteBotSent(room, channel, [out]);
@@ -1451,12 +1452,12 @@ async function postResultsOnce(room: ChannelRoom, channel: string, now: number):
   }
 }
 
-// Who won last week's crown, before the first ranked result of the week or on its first !daily (sayNewWeek).
+// Last week's winner (sayNewWeek). Called once the line after it has its place under the cap; takes no reserved line.
 const postNewWeek = (room: ChannelRoom, channel: string, now: number): Promise<void> =>
   sayNewWeek(room, now, async (won) => {
     const text = chatNewWeekText(won, room.readState(channel).config.botCompact);
     const sender = botSender(room),
-      line = sender && sendBotLines(room, [text], channel, 1).replies[0];
+      line = sender && sendBotLines(room, [text], channel).replies[0];
     if (!line) return false;
     const { out, failed } = await sendAsBot(room, sender, line);
     noteBotSent(room, channel, [out]);

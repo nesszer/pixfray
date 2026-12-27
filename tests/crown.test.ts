@@ -37,6 +37,7 @@ function fight(r: TestRoom, winner: string, loser: string, at: number, extra: Pa
     b: winner,
     status: "completed",
     winnerId: winner,
+    endedAt: at,
     revealAt: at,
     ...extra,
   };
@@ -142,14 +143,22 @@ test("last week's winner keeps the crown all week, even when overtaken, and ever
   assert.equal(champion(r, next + 2 * WEEK), null, "a week without fights has no champion");
 });
 
-test("a duel shown last week but scored late still moves the crown", async () => {
+test("a duel that ended before the race existed never scores, so the champion can't change mid-week", async () => {
   const r = await fighters("alice", "bob");
   const next = MONDAY + WEEK;
-  assert.equal(champion(r, next), null);
   const s = r.state();
-  s.duels.push({ id: "late", a: "u1", b: "u2", status: "completed", winnerId: "u2", revealAt: next - 1 } as Duel); // partial, as in fight()
-  recordCrown(r, s, next + 1);
-  assert.equal(champion(r, next + 2)?.userId, "u2");
+  // as an older version left it: finished last week, no crown mark
+  s.duels.push({
+    id: "old",
+    a: "u1",
+    b: "u2",
+    status: "completed",
+    winnerId: "u2",
+    endedAt: next - 9000,
+    revealAt: next - 1,
+  } as Duel); // partial, as in fight()
+  assert.equal(recordCrown(r, s, next + 1), false);
+  assert.equal(champion(r, next + 2), null);
 });
 
 test("a deleted fighter leaves the race and passes the crown on; opponents keep their points", async () => {
@@ -256,6 +265,25 @@ test("a new-week line the bot's shared line budget refuses is said later", async
   await r.line("u2", "bob", "!daily");
   assert.equal(tw.sent.length, 1);
   assert.equal(newWeek(r, Date.now()), null);
+});
+
+test("near the reply cap the new-week line waits; the result and the !daily reply still go out", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom(tw.env, "alice", "bob", "cara");
+  lastWeek(r, { u3: 31 });
+  await chatDuel(r);
+  r.botReplies = Array(17).fill(Date.now());
+  await r.alarm();
+  assert.equal(tw.sent.length, 1);
+  assert.match(String(tw.sent[0]?.message), RESULT_LINE);
+  await r.devLive(true);
+  r.botReplies = Array(13).fill(Date.now());
+  assert.match(await r.line("u1", "alice", "!daily"), /^@alice checked in/);
+  assert.equal(tw.sent.length, 1);
+  assert.ok(newWeek(r, Date.now()), "still owed");
+  r.botReplies = [];
+  await r.line("u2", "bob", "!daily");
+  assert.match(String(tw.sent[1]?.message), /^New week! cara won/);
 });
 
 test("two check-ins at once say the new week once", async (t) => {
