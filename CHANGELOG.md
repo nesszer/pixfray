@@ -15,6 +15,22 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.36.0 - 2026-12-27
+
+The sign-up page is a scroll through five scenes of a live 3D arena: a duel under the name someone types, two chatters
+fighting, a loot drop, a raid, and the sign-in again.
+
+- `src/start-scene.ts` draws the arena with the home page's world and voxel fighters; `src/start-props.ts` holds its
+  chest, cubes and effects. It draws only while on screen.
+- `src/start-pace.ts`: a slow machine gets a smaller picture first, then stills. No WebGL, a lost graphics context, art
+  that can't load or a short window gets the same stills (`public/assets/scene/start-*.webp`). Reduced motion gets one
+  still per scene.
+- `src/start-duel.ts`: reads the channel name (a name, @name or twitch.tv link) and plans a duel in the game's ranges.
+- `src/start.ts`: the channel question and sign-in problems take the first scene. Sign-in, confirm, switch account and
+  the Turnstile check work as before.
+- `start/index.html`: a link preview with its own picture, `og-start.png` (`scripts/og-image.ts`). The page has no
+  **Pick your fighter** button.
+
 ## 0.35.18 - 2026-12-27
 
 The `/play/` channel list answers at once from its stored copy while a new one is made behind it.
