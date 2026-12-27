@@ -36,7 +36,7 @@ test("only a person opening the sign-up page counts", async () => {
   const { env, store, calls, ctx } = environment();
   assert.equal(await open(env, "/start/"), 200);
   assert.equal(await open(env, "/start/?ref=discord", { "If-None-Match": '"etag"' }), 304, "a repeat visit counts too");
-  assert.deepEqual([store.sumSteps().start, ctx.storage.alarm !== null], [2, true], "and old days get cleaned up");
+  assert.deepEqual([store.sumSteps().start, ctx.storage.alarm !== null], [2, true], "and an alarm is scheduled");
   for (const q of ["error=review", "confirm=1", "switch=1"]) await open(env, "/start/?" + q); // back from Twitch or Stream setup
   await open(env, "/start/", { "Sec-Fetch-Dest": "empty" }); // a script's fetch
   await open(env, "/start/", { "Sec-Purpose": "prefetch;prerender" });

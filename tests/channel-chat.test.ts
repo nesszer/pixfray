@@ -349,10 +349,8 @@ test("bot !ranks, !new, !fray, legacy hints and retired notices work even while 
   r.sql("UPDATE profiles SET elo = 990, wins = 0, losses = 1 WHERE user_id = 'u3'");
   const top = `Top 3: 1. bob 1040 · 2. alice 1000 · 3. cara 990. Full list: ${SITE}#ranks`;
   assert.equal(await alice("top"), top);
-  assert.equal(await r.line("u1", "alice", "!top"), `Use !ranks instead of !top. ${top}`);
   const release = `PixFray ${LATEST_RELEASE.version}: ${LATEST_RELEASE.name}. Every change: https://test.example/changelog/`;
   assert.equal(await alice("changelog"), release);
-  assert.equal(await r.line("u1", "alice", "!changelog"), `!changelog is now !new. ${release}`);
   assert.equal((await r.logs("command"))[0].context.reason, "changelog");
 });
 

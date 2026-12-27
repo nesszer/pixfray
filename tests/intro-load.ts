@@ -368,7 +368,6 @@ function contentType(file: string): string {
     ".json": "application/json",
     ".png": "image/png",
     ".webp": "image/webp",
-    ".jpg": "image/jpeg",
     ".svg": "image/svg+xml",
     ".woff2": "font/woff2",
     ".ico": "image/x-icon",

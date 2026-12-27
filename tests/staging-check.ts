@@ -499,7 +499,7 @@ await check("restore and undo: the leaderboard and character list follow", async
       const now = await lists();
       expect(now.board === before.board, "the leaderboard differs " + when);
       expect(now.catalog === before.catalog, "the character list differs " + when);
-      await sleep(1500);
+      if (when === "after the undo") await sleep(1500);
     }
   } finally {
     await removeBot();

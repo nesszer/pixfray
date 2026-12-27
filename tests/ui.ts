@@ -1426,7 +1426,7 @@ try {
   // 3d. Add a walk: ticked without a tap downloads nothing and sends the still; after a tap the walk is built and sent.
   await withPage(sizes[0], async (page) => {
     await fakeTapWorker(page);
-    await fakePoseWorker(page, 0);
+    await fakePoseWorker(page);
     const seen: string[] = [];
     page.context().on("request", (r) => void seen.push(r.url()));
     const sent = await stubSpriteMaker(page, undefined, 300);
@@ -1554,7 +1554,7 @@ try {
   // 3h. An AI redraw locks the walk maker until its answer arrives.
   await withPage(sizes[0], async (page) => {
     await fakeTapWorker(page);
-    await fakePoseWorker(page, 0);
+    await fakePoseWorker(page);
     const sent = await stubSpriteMaker(page, () => ({ ok: true, image: "", left: 2 }));
     let redraws = 0,
       started = () => {};
@@ -1616,7 +1616,7 @@ try {
   // 3j. Unticking Remove the background after a walk drops the walk and says why.
   await withPage(sizes[0], async (page) => {
     await fakeTapWorker(page);
-    await fakePoseWorker(page, 0);
+    await fakePoseWorker(page);
     const sent = await stubSpriteMaker(page);
     await visit(page, "/?channel=nesszerra", "#sprite-maker:not([hidden])");
     await loadFigure(page);
@@ -1674,7 +1674,7 @@ try {
       await tapGate;
       return r.fulfill({ status: 200, contentType: "text/javascript", body: FAKE_TAP_JS });
     });
-    await fakePoseWorker(page, 0);
+    await fakePoseWorker(page);
     const sent = await stubSpriteMaker(page, () => ({ ok: true, image: "", left: 2 }));
     await visit(page, "/?channel=nesszerra", "#sprite-maker:not([hidden])");
     await loadFigure(page);
@@ -1703,7 +1703,7 @@ try {
       await tapGate;
       return r.fulfill({ status: 200, contentType: "text/javascript", body: FAKE_TAP_JS });
     });
-    await fakePoseWorker(page, 0);
+    await fakePoseWorker(page);
     const sent = await stubSpriteMaker(page);
     await visit(page, "/?channel=nesszerra", "#sprite-maker:not([hidden])");
     await loadFigure(page);
@@ -2681,7 +2681,7 @@ try {
       await waitText(page, "#command-status", /Deleted !sens/);
       assert.deepEqual(posts.at(-1), { action: "deleteCommand", payload: { name: "!sens" } });
     });
-  // 7b. Step 4 "Let your moderators help" reads differently for the broadcaster, the site owner on another channel, and a moderator.
+  // Step 4 "Let your moderators help" reads differently for the broadcaster, the site owner on another channel, and a moderator.
   {
     const reconnect = "/auth/login?channel=newstreamer&connect=mods";
     const roles = {
@@ -2788,7 +2788,6 @@ try {
           if (query) {
             // the address only points at Connect chat: nothing is posted until the broadcaster presses it
             await waitText(page, "#bot-status", /bot is allowed.*Press Connect chat/);
-            await textHas(page, "#bot-status", /bot is allowed.*Press Connect chat/);
             assert.deepEqual(posts, [], "bot=allowed posts nothing by itself");
             assert.equal(new URL(page.url()).searchParams.get("bot"), null, "the flag leaves the address");
             assert.equal(
@@ -4408,7 +4407,6 @@ try {
     await page.waitForTimeout(4000);
     assert.equal((await doneCounts(page)).demo ?? 0, 0, "B4: a message from a sibling window is ignored in demo mode");
     const other = await context.newPage();
-    await context.route(/twitch\.tv|ttvnw|jtvnw/, (r) => r.abort());
     const elsewhere = new URL("/start/", base);
     elsewhere.hostname = elsewhere.hostname === "localhost" ? "127.0.0.1" : "localhost";
     assert.notEqual(elsewhere.origin, new URL(base).origin, "B4: the other page has another origin");

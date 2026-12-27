@@ -182,7 +182,7 @@ test("reads the deployments list and versions get output shapes", () => {
   assert.equal(parseDeployments(JSON.stringify({ deployments: [] })), null);
   assert.throws(() => parseDeployments("{}"), /no deployments array/);
   assert.throws(() => parseDeployments(JSON.stringify({ deployments: [{ versions: [{}] }] })), /version split/);
-  // before this change: no BUILD_COMMIT binding
+  // versions deployed before the BUILD_COMMIT binding have no commit
   assert.deepEqual(parseVersion(versionJson({})), {
     id: "b27b9bb9-aeb3-4227-ba1e-e8d430991b22",
     commit: "",

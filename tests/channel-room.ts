@@ -56,9 +56,9 @@ export function fakeSocket(attachment: unknown, tag: string): FakeSocket {
   };
 }
 
-export type CallOptions = { method?: string; body?: unknown; userId?: string | undefined; secret?: string };
+type CallOptions = { method?: string; body?: unknown; userId?: string | undefined; secret?: string };
 export type Extra = Record<string, unknown>;
-export type Actor = { actorId?: string; actorName?: string; actorRole?: string };
+type Actor = { actorId?: string; actorName?: string; actorRole?: string };
 // Loose: a leaderboard or player row from a JSON reply; tests read whichever fields they assert on
 export type Ranked = Loose;
 // Loose: a console.error or dev-log record; tests read message and context fields
@@ -67,16 +67,16 @@ export const OWNER: Actor = { actorId: "owner1", actorName: "nesszerra" };
 
 // as: WebSocketPair and WebSocketRequestResponsePair are Workers globals declared outside globalThis's type; tests swap
 // in fakes and restore them
-export const workerGlobals = globalThis as unknown as {
+const workerGlobals = globalThis as unknown as {
   WebSocketPair?: unknown;
   WebSocketRequestResponsePair?: unknown;
 };
 
 /** A completed duel, which always carries the time the stream reveals it (Duel types revealAt as optional). */
-export type Revealed = Duel & { revealAt: number };
+type Revealed = Duel & { revealAt: number };
 
 export const BOT = "u9"; // the bot account's id, under either login
-export const LOGIN_IDS: Record<string, string> = {
+const LOGIN_IDS: Record<string, string> = {
   alice: "u1",
   bob: "u2",
   cara: "u3",
@@ -321,7 +321,7 @@ export const lootOpenAt = (r: TestRoom) => Number(r.sql("SELECT closes_at FROM l
 export const lootRolls = (r: TestRoom) => r.sql("SELECT user_id, outcome FROM loot_roll ORDER BY user_id");
 
 // The summary a closed window still owes chat (loot_drop.summary), or null.
-export const lootSummaryOwed = (r: TestRoom) => r.sql("SELECT summary FROM loot_drop WHERE id = 1")[0]!.summary ?? null;
+export const lootSummaryOwed = (r: TestRoom) => r.sql("SELECT summary FROM loot_drop WHERE id = 1")[0]!.summary;
 export const LOOT_CLOSED = /^The loot drop flew away\./;
 // A drop opened by a mod, with one roll; returns the room and the window's close.
 export async function lootWindowWithRoll(tw: ReturnType<typeof fakeTwitch>) {

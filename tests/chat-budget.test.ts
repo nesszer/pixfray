@@ -201,7 +201,6 @@ test("duel limit: at 500 duels a day a new challenge, a bot fight and a rematch 
   now += 10 * 60_000;
   assert.match(await r.line("u1", "alice", "!fight @pixfray"), DUEL_LIMIT_TEXT, "a bot fight answers after 10 minutes");
   assert.equal(r.state().duels.length, duels, "no duel opened or started");
-  // The bot joins the arena as a fighter before a bot fight is refused; its row is the only new one.
   assert.deepEqual(
     money(r).filter(([id]) => before.some(([b]) => b === id)),
     before,

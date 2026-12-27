@@ -284,7 +284,7 @@ test("hit(): the 31st write in a minute is refused; the window slides instead of
   // after a full quiet minute everything is open again
   assert.equal(await limited("a", T + 3 * 60000), false);
   // counts expire with AuthStore's hourly sweep, and it is scheduled
-  assert.ok((ctx.storage.alarm as number) > 0); // null fails the comparison, as it did before types
+  assert.ok((ctx.storage.alarm as number) > 0); // null fails the comparison,
   assert.ok(ctx.storage.sql.exec("SELECT COUNT(*) AS n FROM entries WHERE key LIKE 'rl:%'").toArray()[0].n > 0);
 });
 
@@ -333,7 +333,7 @@ test("shop buys, uploads and admin changes share the user's 30 writes a minute, 
 });
 
 test("dev-token requests and signed-out requests are not counted", async () => {
-  const f = environment({ DEV_TOKEN_UNUSED: 1, DEV_TOOLS_TOKEN: DEV_TOKEN });
+  const f = environment({ DEV_TOOLS_TOKEN: DEV_TOKEN });
   for (let i = 0; i < 40; i++) {
     const code = await status(
       f.env,
