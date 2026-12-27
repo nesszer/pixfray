@@ -82,29 +82,24 @@ Pages (server/worker.ts `page()`): `/` is the intro (intro/index.html); `/?chann
 a `CHANGELOG.md` heading with the same date, whose newest equals `package.json`, checked by tests/changelog.test.ts);
 `/terms/` is the plain-language terms page (terms/index.html, static, linked next to Privacy in every footer): who can use PixFray, art and names that are not allowed, what can be removed, no guarantees, and no tie to Twitch. `%SITE_EMAIL%` is the owner's contact email from site.config.js.
 
-`/privacy/` is the plain-language privacy page (privacy/index.html, static; `%SITE_OWNER%` names the owner from
-site.config.js). It also says the first tap on the fighter page's sprite maker downloads the cutout model from Google's
-storage.googleapis.com, which sees the viewer's IP address, and that viewers who never tap download nothing from it; and
-under "Adding a walk" that ticking Add a walk and tapping your character downloads a pose model from
-storage.googleapis.com (which sees the viewer's IP address; viewers who never tick it download nothing for it), that the
-browser finds the pose itself, and that walk frames are stored with the sprite for moderators and shown on stream once
-approved. It also says that `!feedback` (or `!suggest`) messages are saved with the Twitch login and account id and sent
-to the site owner, and that Cloudflare's request log keeps a visit's IP address, rough location, browser, address,
-referring page and time for seven days. `/intro/` moves to `/` (301). `/admin/` without `?channel=` sends a signed-in
-streamer whose own channel is set up (on or turned off) and who can manage it to `/admin/?channel=<their login>` (302);
-anyone else gets the page, which offers sign-in or `/start`. The intro's main buttons say "Back to <channel>" when the
-fighter page stored one in this browser (`localStorage` `pixfray:channel`, src/intro/back.ts). Pages on the staging and
-test hosts also send `X-Robots-Tag: noindex, nofollow`. Hashed bundles under `/assets/build/`, with the built pages'
-design sheet and the owner page's own (vite.config.ts `hashed-design`), are cached for a year (`immutable`);
-`/dashboard.css` and `/dev.css` keep their fixed names too, for the not-found page and pages already open; the character
-sprite sheets (`/assets/<name>.png`, one path segment, so never `/assets/build/`), their idle pictures
+`/privacy/` is the plain-language privacy page (privacy/index.html, static; `%SITE_OWNER%` names the owner from site.config.js). It also says the first tap on the fighter page's sprite maker downloads the cutout model from Google's storage.googleapis.com, which sees the viewer's IP address, and that viewers who never tap download nothing from it; and under "Adding a walk" that ticking Add a walk and tapping your character downloads a pose model from storage.googleapis.com (which sees the viewer's IP address; viewers who never tick it download nothing for it), that the browser finds the pose itself, and that walk frames are stored with the sprite for moderators and shown on stream once approved. It also says that `!feedback` (or `!suggest`) messages are saved with the Twitch login and account id and sent to the site owner, and that Cloudflare's request log keeps a visit's IP address, rough location, browser, address, referring page and time for seven days.
+`/intro/` moves to `/` (301).
+`/admin/` without `?channel=` sends a signed-in streamer whose own channel is set up (on or turned off) and who can manage
+it to `/admin/?channel=<their login>` (302); anyone else
+gets the page, which offers sign-in or `/start`. The intro's main buttons say "Back to <channel>" when the fighter page
+stored one in this browser (`localStorage` `pixfray:channel`, src/intro/back.ts). Pages on the staging and test hosts also
+send `X-Robots-Tag: noindex, nofollow`. Hashed bundles under `/assets/build/`, with the built pages' design
+sheet and the owner page's own (vite.config.ts `hashed-design`), are cached for a year (`immutable`); `/dashboard.css`
+and `/dev.css` keep their fixed names too, for the not-found page and pages already open;
+the character sprite sheets (`/assets/<name>.png`, one path segment, so never `/assets/build/`), their idle pictures
 (`/assets/idle/<name>.png`), tile pictures (`/assets/thumb/<id>.webp`), the page font (`/assets/fonts/`), home stills
 (`/assets/home/`) and scene pictures (`/assets/scene/`) for a day plus a week of `stale-while-revalidate`, and
 `/assets/characters.json` for 5 minutes plus a day stale (public/_headers; only one `Cache-Control` rule may match a
-path, tests/security.test.ts); everything else is revalidated. The build sends the character sprite sheets as lossless
-WebP bytes under their .png names, with Content-Type: image/webp (scripts/lib/webp-sheets.ts): the same pixels in fewer
-bytes. The PNGs in public/assets stay the source, and the dev server sends those. A changed file in the fonts, home or
-scene folders needs a new file name, because tests/cache-fixed-names.test.ts pins its content.
+path, tests/security.test.ts); everything else is revalidated. A changed file in the fonts, home or scene folders needs a
+new file name, because tests/cache-fixed-names.test.ts pins its content.
+The build sends the character sprite sheets as lossless WebP bytes under their .png names, with
+`Content-Type: image/webp` (scripts/lib/webp-sheets.ts): the same pixels in fewer bytes. The PNGs in public/assets stay
+the source, and the dev server sends those.
 
 Character tiles: a built-in character's tile shows its tile picture, a ready-made 3D render (`bun run build:thumbs`
 after a sheet or the 3D tile drawing in src/voxthumb.ts changes; tests/thumbs.test.ts fails on a missing picture or a changed idle frame, not on changed drawing code), and never requests its sheet, also without WebGL or with the browser's data saver on. An uploaded

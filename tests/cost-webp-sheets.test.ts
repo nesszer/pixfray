@@ -270,7 +270,27 @@ test("header rule: /assets/<name>.png is served as image/webp with the same Cach
     assert.equal(headersFor(rules, site)["content-type"], undefined, `${site} gets no content-type from _headers`);
 });
 
-test("wired into the build: vite.config.ts imports the WebP sheet step", () => {
-  const config = readFileSync(path.join(ROOT, "vite.config.ts"), "utf8");
-  assert.match(config, /import\s[^;]*["'][^"']*scripts\/lib\/webp-sheets\.ts["']/);
+test("wired into the build: the plugin converts the client output only and prints its totals", async (t) => {
+  const { default: config } = await import("../vite.config.ts");
+  const { plugins = [] } = config({ command: "build", mode: "production" });
+  const step = plugins.flat().find((p) => p && "name" in p && p.name === "webp-sheets");
+  assert.ok(step && "closeBundle" in step && typeof step.closeBundle === "function", "the plugin is in the list");
+  assert.equal(step.apply, "build", "the dev server keeps the PNGs");
+  const { closeBundle } = step;
+  const out = tempDir(t);
+  const file = path.join(out, "assets", "a.png");
+  const png = makePng(16, 12, { pixel: mixed });
+  writeFiles(out, { "assets/a.png": png });
+  const log = t.mock.method(console, "log", () => {});
+  const build = async (name: string): Promise<void> => {
+    await Reflect.apply(closeBundle, { environment: { name, config: { build: { outDir: out } } } }, []);
+  };
+
+  await build("pixfray");
+  assert.ok(sameBytes(readFileSync(file), png), "the Worker's build converts nothing");
+  await build("client");
+  const webp = readFileSync(file);
+  assert.ok(isWebp(webp), "the client build's sheet becomes WebP");
+  const printed = log.mock.calls.map((call) => call.arguments.join(" "));
+  assert.deepEqual(printed, [`webp-sheets: 1 sheets, ${png.length} -> ${webp.length} bytes`]);
 });
