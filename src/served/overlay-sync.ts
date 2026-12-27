@@ -183,7 +183,11 @@ export function acceptArenaSnapshot(incoming: ArenaSnapshot, metadata: { revisio
     }
   }
   arena.paused = snapshot.paused === true;
-  arena.revision = [metadata.revision, snapshot.revision].map(Number).find(Number.isFinite) ?? arena.revision;
+  arena.revision =
+    [metadata.revision, snapshot.revision]
+      .filter((value) => value != null)
+      .map(Number)
+      .find(Number.isFinite) ?? arena.revision;
   profilesById.clear();
   for (const profile of snapshot.players ?? [])
     if (profile.userId != null) profilesById.set(String(profile.userId), profile);

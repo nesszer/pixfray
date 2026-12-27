@@ -20,7 +20,7 @@ export const S: {
 // failed reload keeps the old value.
 export const admin = () => S.admin as Admin; // as: see above
 export const access = () => S.access as Access; // as: see above
-// The chat source as the live snapshot last saw it, else as the admin read did.
+// The chat source: chatStatus, else chat (the admin read and the live snapshot both set them).
 export const liveChat = (a: Admin): ChatStatus => a.chatStatus || a.chat || {};
 export const OPEN = new Set(["pending", "active"]);
 export const mayBroadcast = () => !!(S.access?.broadcaster || S.access?.owner);
@@ -133,7 +133,7 @@ export async function load() {
 }
 export async function loadLeaderboard() {
   const r = parseAnswer(await api("/api/leaderboard/" + CHANNEL + "?private=1"), parseLeaderboard, "the leaderboard");
-  S.leaderboard = r.ok ? r.data : [];
+  if (r.ok) S.leaderboard = r.data;
   if (S.admin) for (const draw of RENDER.ranks) draw();
 }
 
@@ -191,10 +191,12 @@ export function connectLive() {
     const snap = parsed.value;
     if (!S.admin || snap.revision <= S.admin.revision) return;
     const versionChanged = snap.configVersion !== S.admin.configVersion;
+    const chatChanged = Boolean(snap.chat?.connected) !== Boolean(S.admin.chatStatus?.connected);
     Object.assign(S.admin, {
       revision: snap.revision,
       paused: snap.paused,
       chat: snap.chat,
+      chatStatus: snap.chat,
       config: snap.config,
       configVersion: snap.configVersion,
       round: snap.round,
@@ -202,7 +204,7 @@ export function connectLive() {
       duels: snap.duels,
       events: snap.events,
     });
-    if (versionChanged || Boolean(snap.chat?.connected) !== Boolean(S.admin.chatStatus?.connected)) load();
+    if (versionChanged || chatChanged) load();
     else renderAll();
   };
   ws.onclose = ({ code }) => {
