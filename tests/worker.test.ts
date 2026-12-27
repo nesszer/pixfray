@@ -39,6 +39,7 @@ import {
   builtinIds,
 } from "./worker-fakes.ts";
 import type { StubInit } from "./worker-fakes.ts";
+import { fakeCaches } from "./fake-edge-cache.ts";
 
 type Fixture = ReturnType<typeof environment>;
 type RoomFetch = (channel: string, url: string, init: StubInit) => Promise<Response>;
@@ -1724,19 +1725,6 @@ test("AI redraw: the third failure in a day stops that viewer in that channel, b
 });
 
 // ---------- edge cache (server/edge-cache.ts) ----------
-/** A caches.default kept in a Map by URL, installed as the global for one test. */
-function fakeCaches(t: TestContext) {
-  const stored = new Map<string, Response>();
-  const cache = {
-    match: async (key: Request) => stored.get(key.url)?.clone(),
-    put: async (key: Request, r: Response) => {
-      stored.set(key.url, r);
-    },
-  };
-  Object.defineProperty(globalThis, "caches", { value: { default: cache }, configurable: true });
-  t.after(() => Reflect.deleteProperty(globalThis, "caches"));
-  return stored;
-}
 const roomCalls = (f: Fixture, path: string) => f.forwarded.filter((x) => x.path === path).length;
 
 test("public state, catalog and picker reads are stored in caches.default and served from it", async (t) => {
