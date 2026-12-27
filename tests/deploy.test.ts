@@ -5,6 +5,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { gitFreeEnv } from "../scripts/lib/git-env.ts";
 import {
   ancestry,
   branchRefusal,
@@ -250,13 +251,6 @@ test("the guard: ancestors go, anything else refuses unless --force", () => {
   assert.equal(decide([live(A, true, [], 90), live(B, false, [], 10)], B, false).go, false);
   assert.match(decide([live(A + "-dirty", false)], B, false).lines[0] || "", /local changes/);
 });
-
-// A scratch repo with the parent's GIT_* variables stripped (they point at this repo when run from a hook).
-function gitFreeEnv(from: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  const env = { ...from };
-  for (const key of Object.keys(env)) if (key.startsWith("GIT_")) delete env[key];
-  return env;
-}
 
 test("ancestry against real git: older, newer, sideways, dirty and unknown commits", (t) => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "pixfray-deploy-"));

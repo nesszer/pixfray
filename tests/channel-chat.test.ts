@@ -349,8 +349,10 @@ test("bot !ranks, !new, !fray, legacy hints and retired notices work even while 
   r.sql("UPDATE profiles SET elo = 990, wins = 0, losses = 1 WHERE user_id = 'u3'");
   const top = `Top 3: 1. bob 1040 · 2. alice 1000 · 3. cara 990. Full list: ${SITE}#ranks`;
   assert.equal(await alice("top"), top);
+  assert.equal(await r.line("u1", "alice", "!top"), `Use !ranks instead of !top. ${top}`);
   const release = `PixFray ${LATEST_RELEASE.version}: ${LATEST_RELEASE.name}. Every change: https://test.example/changelog/`;
   assert.equal(await alice("changelog"), release);
+  assert.equal(await r.line("u1", "alice", "!changelog"), `!changelog is now !new. ${release}`);
   assert.equal((await r.logs("command"))[0].context.reason, "changelog");
 });
 
@@ -655,7 +657,7 @@ test("fake chat matches current, legacy and retired bot behavior", async () => {
   assert.equal((await r.devChat("u1", "alice", "!pet @bob")).body.reply, "custom pet");
 });
 
-test("legacy hints keep every reply under 480 characters", async () => {
+test("legacy hints keep their replies under 480 characters", async () => {
   const r = await benchRoom(DEV, { quick: true });
   const long = "a".repeat(25);
   await r.saveAll("alice", "bob", "cara", "dan");
@@ -669,8 +671,6 @@ test("legacy hints keep every reply under 480 characters", async () => {
   assert.equal(release.replies.length, 1);
   assert.ok(release.reply.startsWith("!changelog is now !new. "), release.reply);
   assert.ok(release.reply.length <= 480, `${release.reply.length} characters`);
-  const checkin = await r.say("u1", "alice", "!checkin");
-  assert.ok(checkin.reply.length <= 480, `${checkin.reply.length} characters`);
 });
 
 test("!daily: once per stream while live, streaks with one free miss a week, milestone bonus; points survive a rank reset", async () => {

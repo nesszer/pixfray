@@ -18,6 +18,7 @@ import {
   edgeWaitMs,
   headerProblems,
   headersFor,
+  jsonOf,
   parseFlags,
   parseHeadersFile,
   pickChatChannel,
@@ -100,15 +101,6 @@ async function call(
     if (!wait || tries >= 2) return r;
     if (r.body) await r.body.cancel().catch(() => {});
     await sleep(wait);
-  }
-}
-// JSON answers are typed by the caller, which names the fields it reads
-async function jsonOf<T>(r: Response): Promise<T> {
-  const text = await r.text();
-  try {
-    return JSON.parse(text) as T; // the route's JSON answer; T names the fields read
-  } catch {
-    throw new Error(`${r.status} not JSON: ${text.slice(0, 120)}`);
   }
 }
 const stateOf = async (channel: string) => jsonOf<PublicState>(await call(`/api/state/${channel}`));

@@ -4,7 +4,7 @@
 // Also writes scripts/thumbs.json: per id, the sha256 of the idle frame's decoded pixels and its width and height, so a
 // test can tell when a sheet changed and its picture is stale.
 import fs from "node:fs";
-import net from "node:net";
+import { freePort } from "./lib/free-port.ts";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer, type Plugin } from "vite";
@@ -35,18 +35,6 @@ function servePage(): Plugin {
       });
     },
   };
-}
-
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const probe = net.createServer();
-    probe.once("error", reject);
-    probe.listen(0, "127.0.0.1", () => {
-      // A TCP probe listens on a port, so address() is AddressInfo (its type also allows a pipe string).
-      const port = (probe.address() as net.AddressInfo).port;
-      probe.close(() => resolve(port));
-    });
-  });
 }
 
 type ThumbsApi = {

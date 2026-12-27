@@ -137,10 +137,13 @@ test("Twitch's own messages pass a channel at its limit", async () => {
   assert.equal((await say(r, "", { type: "revocation", bot: false })).reason, "chat_disconnected");
 });
 
+// the count is kept per sql handle, so a new handle on the same tables is a restarted room
+const restartOf = (db: ReturnType<typeof fakeSql>) =>
+  new Proxy(db, { get: (_, key) => (key === "exec" ? db.exec.bind(db) : undefined) });
+
 test("the day's count survives a restart and the sweep, and a duplicate doesn't add to it", () => {
   const db = fakeSql();
-  // the count is kept per sql handle, so a new handle on the same tables is a restarted room
-  const restart = () => new Proxy(db, { get: (_, key) => (key === "exec" ? db.exec.bind(db) : undefined) });
+  const restart = () => restartOf(db);
   let sql = restart(),
     now = START;
   for (let i = 0; i < 40; i++) {
@@ -163,7 +166,7 @@ test("a line from before midnight that arrives after it doesn't use up the new d
   claimMessage(db, "late", midnight - 2_000, midnight + 5_000);
   claimMessage(db, "new", midnight + 6_000, midnight + 6_000);
   assert.equal(commandsToday(db, midnight + 6_000), 1);
-  const restarted = { exec: db.exec.bind(db) } as typeof db; // a new handle on the same tables, all this code uses of it
+  const restarted = restartOf(db);
   assert.equal(commandsToday(restarted, midnight + 6_000), 1);
   assert.equal(commandsToday(db, midnight - 1), 2, "a clock that steps back a day finds that day's own count");
 });

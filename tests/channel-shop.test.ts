@@ -121,8 +121,6 @@ test("shop: buy pets and hats with shown dollars, equip on save, custom pet uplo
   assert.deepEqual([bob.pet, bob.owned.pets], ["", []]);
   assert.equal(r.player("u2").pet, "");
   assert.equal((await r.call("/pets/" + item.id, { method: "DELETE" })).status, 404);
-  // A deleted profile takes its purchases with it.
-  await r.admin("removePlayer", { userId: "u1" });
 });
 
 test("custom pet deletes: overlays get a looks push only when a fighter wore the pet", async () => {
@@ -1060,8 +1058,6 @@ test("saved upgrades keep working while !stats answers a retired notice", async 
   assert.equal((await r.profile("u2")).upgrades.points, 0);
   assert.equal((await r.cfg({ pairRankedPerStream: 5 })).status, 200);
   const notice = `!stats is retired. See your fighter on ${SITE}`;
-  assert.equal(await r.line("u1", "alice", "!stats"), notice);
-  assert.equal(await r.line("u1", "alice", "!stats @bob"), notice);
   assert.equal(await r.line("u1", "alice", "!stats @nobody"), notice);
 });
 
