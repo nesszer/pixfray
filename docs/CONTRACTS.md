@@ -1029,7 +1029,7 @@ bun run release:cut        # release PR only: roll changes/*.md into package.jso
   `tests/changelog.test.ts` parses every fragment and runs `consistencyProblems` (scripts/lib/changes.ts) on the repo
   files and on `cutRelease` output; `pendingFragments(dir)` lists unreleased fragments.
 - `scripts/deploy.ts` keeps its rules in `scripts/lib/deploy.ts` (`parseDeployArgs`, `dirtyFiles`, `localRefusal`
-  with `fragmentRefusal` (pending fragments refuse production, full deploy and `rollout start` alike), `fetchOrigin`
+  with `fragmentRefusal` (pending fragments refuse production, full deploy and `rollout start` alike; staging never reads them), `fetchOrigin`
   (no prompt, 30 s limit), `deployTag`, `parseDeployments`, `parseVersion`, `liveCommit`, `ancestry`, `decide`),
   covered by `tests/deploy.test.ts`.
 - The traffic planners live in `scripts/lib/rollout.ts` (`planDeploy`, `planRollback`, `mainVersion`,

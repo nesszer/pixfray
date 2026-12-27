@@ -53,11 +53,12 @@ export function fragmentRefusal(mode: Mode, pending: string[]): string {
 }
 
 /** The checks on the checkout alone, before any network call: a dirty tree (`git status --porcelain`), then pending
- *  fragments on production. "" when the deploy may go on; --force overrides neither. */
-export function localRefusal(mode: Mode, porcelain: string, pending: string[]): string {
+ *  fragments on production. "" when the deploy may go on; --force overrides neither. `pending` lists changes/ and throws
+ *  on an odd entry, so it runs on production only: staging carries fragments and never refuses because of them. */
+export function localRefusal(mode: Mode, porcelain: string, pending: () => string[]): string {
   const dirty = dirtyFiles(porcelain);
   if (dirty.length) return `refusing: the tree has changes that would reach the build:\n  ${dirty.join("\n  ")}`;
-  return fragmentRefusal(mode, pending);
+  return fragmentRefusal(mode, mode === "production" ? pending() : []);
 }
 
 /** Runs a command with extra environment and a time limit; status null when it timed out or couldn't start. */

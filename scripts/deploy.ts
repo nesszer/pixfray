@@ -110,9 +110,7 @@ async function guard(opts: DeployOpts) {
 
   // 1. a clean tree (tracked changes and untracked files that are not ignored would both reach the build), and on
   // production no pending changes/ fragment, so production always runs a cut version
-  const local = localRefusal(
-    opts.mode,
-    git(["status", "--porcelain"]).stdout,
+  const local = localRefusal(opts.mode, git(["status", "--porcelain"]).stdout, () =>
     pendingFragments(path.join(root, "changes")),
   );
   if (local) fail(local);
