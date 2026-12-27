@@ -122,6 +122,16 @@ async function settle(origin: string, commit: string, headers: Record<string, st
   }
 }
 
+async function healthCommit(origin: string): Promise<string> {
+  try {
+    const r = await fetch(origin + "/api/health", { signal: AbortSignal.timeout(10_000) });
+    const body: unknown = await r.json();
+    return typeof body === "object" && body && "commit" in body && typeof body.commit === "string" ? body.commit : "";
+  } catch {
+    return "";
+  }
+}
+
 // Read /api/health until it reports `commit` `streak` times in a row (up to 60 s). A traffic change reaches every
 // Cloudflare location within seconds, not at once: on staging the first matching read after a promote was followed
 // by an old one, so the rollout steps ask for 10 in a row.
@@ -129,7 +139,7 @@ async function waitForHealth(origin: string, commit: string, version: string, st
   const until = Date.now() + 60_000;
   let run = 0;
   for (;;) {
-    const now = (await healthRead(origin)).commit;
+    const now = await healthCommit(origin);
     run = now === commit ? run + 1 : 0;
     if (run >= streak) {
       console.log(
@@ -178,7 +188,7 @@ async function guard(opts: DeployOpts) {
   const deployment = parseDeployments(
     cfJson([...profile, "workers", "deployments", "list", "--worker", worker, "--per-page", "1"]),
   );
-  const health = (await healthRead(origin)).commit;
+  const health = await healthCommit(origin);
   const live = (deployment?.versions || []).map((split) => {
     const info = parseVersion(
       cfJson([...profile, "workers", "versions", "get", split.versionId, "--worker-id", worker]),
