@@ -18,6 +18,9 @@ export const WRITE_LIMIT = 30,
 export const WRITES_PER_DAY = 300,
   ADMIN_WRITES_PER_DAY = 1000,
   SIGN_INS_PER_DAY = 50;
+// "Reset all ranks" per channel and UTC day: one press writes several rows for every saved fighter, so the admin total
+// alone would let one channel use up the rows all channels share.
+export const RANK_RESETS_PER_DAY = 5;
 
 // Rate-limit counters carry nothing long-lived, so they stay off the 'auth' object that holds sessions and the registry:
 // each key lands on one of 8 AuthStore objects named auth:0 .. auth:7 by a stable hash (FNV-1a), which spreads the load
@@ -145,6 +148,18 @@ async function dailyWriteLimit(
   const admin = daily === "admin";
   const key = (admin ? "wa:" : "w:") + userId;
   const limit = admin ? ADMIN_WRITES_PER_DAY : WRITES_PER_DAY;
+  const error = `You've made ${limit} changes today, the most one account can make in a day. Try again after 00:00 UTC.`;
+  return dailyLimit(env, key, limit, error);
+}
+
+// Before a reset of every rank in a channel, once the caller's role is checked: null, or the 429 to return.
+export async function rankResetLimit(env: Pick<Env, "AUTH">, channel: string): Promise<Response | null> {
+  const error = `Ranks were reset ${RANK_RESETS_PER_DAY} times today, the most a channel can. Try again after 00:00 UTC.`;
+  return dailyLimit(env, "ranks:" + channel, RANK_RESETS_PER_DAY, error);
+}
+
+// One more for today under key, or the 429 once the day holds limit. Fails open with a warning.
+async function dailyLimit(env: Pick<Env, "AUTH">, key: string, limit: number, error: string): Promise<Response | null> {
   let result: Partial<DailyResult> | null = null;
   try {
     result = await authShard(env, key).daily(key, limit);
@@ -153,11 +168,7 @@ async function dailyWriteLimit(
     console.warn("daily write limit check failed", (error as Error | undefined)?.message);
   }
   if (!result?.limited) return null;
-  return rateLimited(
-    `You've made ${limit} changes today, the most one account can make in a day. Try again after 00:00 UTC.`,
-    "daily_limit",
-    secondsToMidnight(Date.now()),
-  );
+  return rateLimited(error, "daily_limit", secondsToMidnight(Date.now()));
 }
 
 // One account's sign-ins per UTC day (SIGN_INS_PER_DAY), checked by the auth callback before it writes anything. True when

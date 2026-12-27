@@ -140,6 +140,8 @@ function site(t: TestContext, { binding = true, shardDown = false }: { binding?:
       measure(() => send(cookie, "/api/admin/nesszerra", "POST", { action, payload })),
     rows,
     channelRows: roomRows,
+    // as: the same FakeState as roomRows above
+    sql: (name: string) => (rooms.room(name).ctx as unknown as FakeState).storage.sql,
   };
 }
 
@@ -389,3 +391,43 @@ for (const binding of [true, false]) {
     assert.ok(s.warns.length > warnedSave, "no warning on sign-in");
   });
 }
+
+test("resetting every rank: 5 a day per channel, unchanged fighters cost nothing, a refused caller uses none up", async (t) => {
+  const s = site(t);
+  const owner = await signIn(s.env, OWNER);
+  const viewer = await signIn(s.env, VIEWER);
+  assert.equal((await s.save(viewer, "nesszerra", 0)).status, 200);
+  const sql = s.sql("nesszerra");
+  for (let i = 0; i < 300; i++)
+    sql.exec(
+      "INSERT INTO profiles (user_id, username, display_name, avatar, color, default_ability, elo, wins, losses) VALUES (?,?,?,'player','#112233','strike',1234,3,1)",
+      String(5000 + i),
+      "f" + i,
+      "f" + i,
+    );
+  const notReset = () =>
+    Number(sql.exec("SELECT COUNT(*) AS n FROM profiles WHERE elo = 1234 OR wins > 0 OR losses > 0").toArray()[0].n);
+  for (let i = 0; i < 6; i++) assert.equal((await s.admin(viewer, "resetAllRanks")).status, 403);
+  assert.equal(notReset(), 300);
+  const first = await s.admin(owner, "resetAllRanks");
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  assert.equal(notReset(), 0, "every fighter is reset");
+  assert.ok(first.game >= 300, "rows " + first.game);
+  const again = await s.admin(owner, "resetAllRanks");
+  assert.equal(again.status, 200);
+  assert.ok(again.game < 20, "a second reset wrote " + again.game + " rows");
+  // 3 left, 6 pressed at once
+  const burst = await Promise.all(
+    Array.from({ length: 6 }, () => s.send(owner, "/api/admin/nesszerra", "POST", { action: "resetAllRanks" })),
+  );
+  assert.equal(burst.filter((r) => r.status === 200).length, 3);
+  const refused = burst.find((r) => r.status === 429);
+  assert.equal(refused?.body?.reason, "daily_limit");
+  assert.equal(
+    refused?.body?.error,
+    "Ranks were reset 5 times today, the most a channel can. Try again after 00:00 UTC.",
+  );
+  assert.equal((await s.admin(owner, "resetRank", { userId: "5000" })).status, 200, "one fighter's reset still works");
+  s.step(DAY);
+  assert.equal((await s.admin(await signIn(s.env, OWNER), "resetAllRanks")).status, 200, "a new day starts over");
+});

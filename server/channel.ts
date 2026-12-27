@@ -428,10 +428,10 @@ export class ChannelRoom extends DurableObject<Env> {
       }
       if (settleDuels(this, result.state, now) || result.changed) this.writeState(result.state);
       // A rank reset or restore also clears the saved loss run (comeback sync, server/upgrades.ts); otherwise the next
-      // chat line reloads it onto the fighter.
+      // chat line reloads it onto the fighter. Only rows that change are written: each costs index and rank log rows too.
       if (result.resetAllRanks) {
         this.ctx.storage.sql.exec(
-          "UPDATE profiles SET elo = ?, wins = 0, losses = 0, loss_streak = 0",
+          "UPDATE profiles SET elo = ?1, wins = 0, losses = 0, loss_streak = 0 WHERE elo IS NOT ?1 OR wins IS NOT 0 OR losses IS NOT 0 OR loss_streak IS NOT 0",
           result.state.config.initialElo,
         );
         this.looksReset = true;

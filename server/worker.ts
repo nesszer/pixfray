@@ -56,7 +56,7 @@ import { siteOrigin, channelPageRedirect, isPage, seoFile } from "./hosts.ts";
 import { sentryChannels } from "./sentry.ts";
 import { sendSentryNotice, sentryStatusEmbed, sentryUsageEmbed } from "./discord.ts";
 import { secure, PAGE_CSP, START_CSP, API_CSP } from "./security.ts";
-import { writeLimit } from "./ratelimit.ts";
+import { rankResetLimit, writeLimit } from "./ratelimit.ts";
 import { countStep, opensStart } from "./setup-steps.ts";
 import { joinChatOnSignIn } from "./sign-in-chat.ts";
 import { chatAction } from "./chat-source.ts";
@@ -933,6 +933,8 @@ async function adminAction(
   const parsed = parseAdminBody(data);
   if (!parsed.ok) return json({ ok: false, reason: parsed.error, error: parsed.error }, 400);
   const { action, takeover, value } = parsed.value;
+  const limited = action === "resetAllRanks" && (await rankResetLimit(env, channel));
+  if (limited) return limited;
   // Check-in test mode: !checkin answers while offline for 15 minutes, saving nothing. Any mod can turn it on or off,
   // on the site's own channel only, so a test never reaches another streamer's chat.
   if (action === "checkinTest") {
