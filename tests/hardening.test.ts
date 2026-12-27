@@ -6,9 +6,18 @@ import worker from "../server/worker.ts";
 import { seal, unseal, isOwner, access } from "../server/auth.ts";
 import { forgetChannel } from "../server/channels.ts";
 import { asEnv, must, type Loose } from "./fakes.ts";
-import { INTERNAL, ORIGIN, SECRETS, builtinIds, memoryAuth, namespace, signIn, sqliteAuth } from "./worker-fakes.ts";
-import { twitchSignIn } from "./worker-fakes.ts";
-import type { StubInit } from "./worker-fakes.ts";
+import {
+  INTERNAL,
+  ORIGIN,
+  SECRETS,
+  builtinIds,
+  memoryAuth,
+  namespace,
+  signIn,
+  sqliteAuth,
+  twitchSignIn,
+  type StubInit,
+} from "./worker-fakes.ts";
 
 const DAY = 86400000;
 const ME = { id: "445610108", login: "nesszerra", displayName: "nesszerra" },
@@ -19,24 +28,21 @@ const answered: RoomFetch = async (_, url) =>
   new URL(url).pathname === "/admin"
     ? Response.json({ revision: 1, history: [] })
     : Response.json({ reply: "room answered" });
-// The Worker over an in-memory AuthStore; `room` answers the room calls, which `fetched` lists with their bodies.
+// The Worker over an in-memory AuthStore; `room` answers the room calls.
 function environment(room = answered) {
   // entries hold whatever JSON the Worker stored; tests read them by property
   const entries = new Map<string, Loose>(),
-    expires = new Map<string, number>(),
-    // Loose: the parsed request body, read by field
-    fetched: { channel: string; path: string; body?: Loose }[] = [];
+    expires = new Map<string, number>();
   const env = asEnv({
     ...SECRETS,
     PUBLIC_ORIGIN: ORIGIN,
     AUTH: memoryAuth(entries, expires),
     ROOMS: namespace(async (channel, url, init) => {
-      fetched.push({ channel, path: new URL(url).pathname, body: init.body ? JSON.parse(init.body) : undefined });
       return room(channel, url, init);
     }),
     ASSETS: { fetch: async () => Response.json([]) },
   });
-  return { env, entries, expires, fetched };
+  return { env, entries, expires };
 }
 type Fixture = ReturnType<typeof environment>;
 /** Asserts that `key` expires about `days` days after `before`. */

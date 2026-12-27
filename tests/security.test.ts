@@ -34,7 +34,7 @@ const DEV_TOKEN = "d".repeat(40),
 /** AuthStore on SQLite behind a namespace that counts /hit calls; with `down`, /hit throws. */
 function environment(extra: object = {}, down = false) {
   forgetChannel();
-  const { store, ctx } = sqliteAuth(),
+  const { store } = sqliteAuth(),
     rooms: { channel: string; path: string }[] = [],
     hits: number[] = [];
   const asset = (path: string) =>
@@ -59,7 +59,7 @@ function environment(extra: object = {}, down = false) {
     ASSETS: { fetch: async (request: Request) => asset(new URL(request.url).pathname) },
     ...extra,
   });
-  return { env, ctx, rooms, hits };
+  return { env, rooms, hits };
 }
 const profile = { avatar: "player", color: "#123456", defaultAbility: "strike" };
 
