@@ -40,6 +40,7 @@ test("staging check: the test origin by default; production and its channel doma
     "https://PROD.example/",
     "http://prod.example:8443",
     "https://chat.alice.example",
+    "https://prod.example.",
   ])
     assert.match(productionRefusal(base, CONFIG), /^refusing to run against production/, base);
   assert.match(productionRefusal("not a url", CONFIG), /^not a URL/);

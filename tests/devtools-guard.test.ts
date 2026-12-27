@@ -14,7 +14,14 @@ const run = (base: string) =>
   });
 
 test("devtools refuses the production origin in exact, upper-case, http and port spellings", () => {
-  for (const base of ["https://pixfray.xyz", "https://PIXFRAY.xyz", "http://pixfray.xyz", "https://pixfray.xyz:443"]) {
+  for (const base of [
+    "https://pixfray.xyz",
+    "https://PIXFRAY.xyz",
+    "http://pixfray.xyz",
+    "https://pixfray.xyz:443",
+    "https://pixfray.xyz.",
+    "https://pixfray.xyz./",
+  ]) {
     const r = run(base);
     assert.equal(r.status, 1, base + ": " + r.stdout + r.stderr);
     assert.match(r.stdout + r.stderr, /refusing/, base);

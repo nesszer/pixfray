@@ -320,4 +320,5 @@ test("logs: a cf answer with no JSON says so, without a parse error", () => {
 test("dirty files: a rename names the new path", () => {
   assert.deepEqual(dirtyFiles("R  scripts/old.ts -> scripts/new.ts\n"), ["scripts/new.ts"]);
   assert.deepEqual(dirtyFiles(" M server/auth.ts\n"), ["server/auth.ts"]);
+  assert.deepEqual(dirtyFiles(" M a -> b.ts\n"), ["a -> b.ts"]);
 });

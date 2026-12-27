@@ -17,16 +17,17 @@ export function baseUrl(env: Record<string, string | undefined>, config: Pick<Si
 
 /** Why this check must not run against `base` (a production origin or production channel domain), or "" when it may. */
 export function productionRefusal(base: string, config: Pick<SiteConfig, "origins" | "channelDomains">): string {
+  const key = (name: string) => name.toLowerCase().replace(/\.$/, "");
   let host: string;
   try {
-    host = new URL(base).hostname.toLowerCase();
+    host = key(new URL(base).hostname);
   } catch {
     return `not a URL: ${base}`;
   }
   const production = [
     new URL(config.origins.production).hostname,
     ...Object.keys(config.channelDomains.production || {}),
-  ].map((h) => h.toLowerCase());
+  ].map(key);
   return production.includes(host) ? `refusing to run against production (${host}); this check is test-site only` : "";
 }
 

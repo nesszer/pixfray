@@ -35,7 +35,10 @@ export function dirtyFiles(porcelain: string): string[] {
   return porcelain
     .split("\n")
     .filter((line) => line.trim())
-    .map((line) => line.slice(3).replace(/^.* -> /, ""));
+    .map((line) => {
+      const path = line.slice(3);
+      return /[RC]/.test(line.slice(0, 2)) ? path.replace(/^.* -> /, "") : path;
+    });
 }
 
 /** Production deploys only once the release cut has rolled every changes/ fragment into a version (docs/LIVE_FIX.md
