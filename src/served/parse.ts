@@ -201,7 +201,20 @@ export type ArenaSnapshot = {
   loot?: unknown;
   // The demo writes this like the server; not read here.
   channel?: string;
+  /** The weekly crown: read by parseCrown, never fails the frame. */
+  crown?: CrownField | undefined;
 };
+
+/** The snapshot's crown field: the champion's user id, or "" for no champion. */
+export type CrownField = { championId: string };
+
+/** A bad crown field reads as no champion, with one warning; it never fails the frame. */
+export function parseCrown(value: unknown): CrownField {
+  if (value === undefined) return { championId: "" };
+  if (isObject(value) && typeof value.championId === "string") return { championId: value.championId };
+  warnOnce("the crown field", "crown is not { championId: string }");
+  return { championId: "" };
+}
 /** chat as the overlay and the mod page read it; null (or absent) means no chat state yet. */
 export const isArenaChat = (v: unknown): v is ArenaChat | null | undefined =>
   v == null || (isObject(v) && optBoolean(v.connected) && optNumber(v.lastSeen) && optString(v.status));
@@ -237,13 +250,16 @@ const isSnapshotTop = (
 export function parseArenaSnapshot(value: unknown): Parsed<ArenaSnapshot> {
   if (!isObject(value)) return bad("snapshot is not an object");
   if (!isSnapshotTop(value)) return bad("a snapshot field has the wrong type");
-  const { players, duels, events, ...top } = value;
+  const { players, duels, events, crown, ...top } = value;
+  // a snapshot without a crown field stays without one; the overlay reads an absent field as no champion
+  const crownPart = crown === undefined ? {} : { crown: parseCrown(crown) };
   if ((!players || players.every(isPlayer)) && (!duels || duels.every(isDuel)) && (!events || events.every(isEvent))) {
-    // every list entry passed the checks just above
-    return ok(value as ArenaSnapshot);
+    // as: every list entry passed the checks just above, and crownPart is the parsed crown field
+    return ok((crown === undefined ? value : { ...value, ...crownPart }) as ArenaSnapshot);
   }
   return ok({
     ...top,
+    ...crownPart,
     ...(players && { players: keepGood(players, "an arena player", parseArenaPlayer) }),
     ...(duels && { duels: keepGood(duels, "an arena duel", parseArenaDuel) }),
     ...(events && { events: keepGood(events, "an arena event", parseArenaEvent) }),
