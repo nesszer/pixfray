@@ -238,6 +238,7 @@ function outcome(make: () => png.Image): ReturnType<typeof hex> | "throws" {
 }
 
 test("decodeCrop is crop(decodePng)", () => {
+  assert.equal(typeof png.decodeCrop, "function", "scripts/lib/png-io.ts has no decodeCrop yet");
   for (const c of cases()) {
     const full = png.decodePng(c.file);
     for (const r of rects(c.want.width, c.want.height))

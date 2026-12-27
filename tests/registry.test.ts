@@ -353,6 +353,7 @@ test("owner Channels box: list, turn a channel off and on; the owner's off stick
   const post = async (data: object) => (await call(env, "/api/dev/channels", "POST", data, owner)).body;
   const list = (await call(env, "/api/dev/channels", "GET", undefined, owner)).body;
   assert.deepEqual(list.channels, [{ login: "live1", enabledAt: 2, pausedAt: 0, pausedBy: "" }]);
+  assert.equal("invites" in list, false);
   const off = await post({ action: "pause", login: "live1" });
   assert.deepEqual([off.channels[0].pausedAt > 0, off.channels[0].pausedBy], [true, "owner"]);
   assert.equal(await status(env, "/api/state/live1"), 403);
@@ -364,6 +365,7 @@ test("owner Channels box: list, turn a channel off and on; the owner's off stick
   assert.equal((await post({ action: "resume", login: "live1" })).channels[0].pausedAt, 0);
   assert.equal(await status(env, "/api/state/live1"), 200);
   assert.equal((await post({ action: "invite", login: "someone" })).reason, "unknown_action");
+  assert.equal(await status(env, "/api/invite/" + "f".repeat(32)), 404, "the invite lookup is gone");
 });
 
 test("a channel held for review or turned off by the owner refuses admin writes, uploads and image bytes", async (t) => {
