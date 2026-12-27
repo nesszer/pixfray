@@ -58,8 +58,6 @@ export type OAuthPending = {
   verify?: boolean;
   next?: string;
 };
-/** The broadcaster token as it is sealed in broadcaster:<login>: Twitch's token answer plus the account and check. */
-type BroadcasterToken = TwitchTokens & { userId: string; validatedAt: number; scopes?: string[] };
 type EntryRow = { value: string; expires: number };
 /** What AuthStore.write answers: ok, or the refusal with the HTTP status the fetch route gives it. */
 export type WriteResult = { ok: true } | { ok: false; error: string; status: 400 | 409 | 413 };
@@ -719,80 +717,5 @@ export const backTo = (location: string): Response =>
 // Back to /start with the reason sign-up didn't finish (full, denied, failed, turnstile_failed, ...).
 const startPage = (error: string) => backTo("/start/?error=" + encodeURIComponent(error));
 const adminPage = (channel: string, query: string) => backTo("/admin/?channel=" + channel + "&" + query + "#chat");
-/** A channel's stored broadcaster token (broadcaster:<login>), from openBroadcaster. */
-export type Broadcaster = {
-  userId: string;
-  /** The scopes Twitch granted: from the hourly validation, else the token answer. */
-  scopes: () => string[];
-  /** Checks the token with Twitch at most hourly (renewing it when expired); `checked` says whether it ran now. */
-  validate: () => Promise<{ scopes: string[]; checked: boolean }>;
-  /** A Helix call as the broadcaster; a 401 renews the token once and retries. */
-  helix: (path: string, init?: RequestInit) => Promise<Response>;
-};
-// The broadcaster token a sign-in stored for this channel, or null. Renewals and validations are saved back.
-export async function openBroadcaster(
-  env: Env,
-  channel: string,
-  read: Reads = storeReads(env),
-): Promise<Broadcaster | null> {
-  const encrypted = await read<StoredSeal | null>("broadcaster:" + channel);
-  if (!encrypted) return null;
-  let token = await unseal<BroadcasterToken>(env, encrypted);
-  const keep = async () => keepBroadcaster(env, channel, await seal(env, token));
-  const renew = async () => {
-    const r = await fetch("https://id.twitch.tv/oauth2/token", {
-      method: "POST",
-      body: new URLSearchParams({
-        grant_type: "refresh_token",
-        refresh_token: token.refresh_token,
-        client_id: env.TWITCH_CLIENT_ID,
-        client_secret: env.TWITCH_CLIENT_SECRET,
-      }),
-    });
-    const renewed = await answer(r, parseTwitchTokens);
-    if (!renewed) throw new Error("Broadcaster must reconnect Twitch");
-    token = { ...token, ...renewed, validatedAt: 0 };
-    await keep(); // before any use: Twitch may have retired the old refresh token already
-  };
-  // Twitch's token answer lists its scopes as `scope`; a validation stores them as `scopes`.
-  const scopes = (): string[] =>
-    token.scopes || (Array.isArray(token.scope) ? token.scope.filter((x) => typeof x === "string") : []);
-  return {
-    userId: token.userId,
-    scopes,
-    async validate() {
-      if (Date.now() - token.validatedAt <= 3600000) return { scopes: scopes(), checked: false };
-      const check = () =>
-        fetch("https://id.twitch.tv/oauth2/validate", { headers: { Authorization: "OAuth " + token.access_token } });
-      let r = await check();
-      if (r.status === 401) {
-        await renew();
-        r = await check();
-      }
-      const v = await answer(r, parseTwitchValidation);
-      if (!v) throw new Error("Twitch authorization unavailable");
-      if (v.user_id !== token.userId || v.client_id !== env.TWITCH_CLIENT_ID)
-        throw new Error("Broadcaster authorization is invalid");
-      token = { ...token, scopes: v.scopes || [], validatedAt: Date.now() };
-      await keep();
-      return { scopes: scopes(), checked: true };
-    },
-    async helix(path, init = {}) {
-      const call = () =>
-        fetch("https://api.twitch.tv/helix" + path, {
-          ...init,
-          headers: {
-            "Client-Id": env.TWITCH_CLIENT_ID,
-            Authorization: "Bearer " + token.access_token,
-            ...(init.body ? { "Content-Type": "application/json" } : {}),
-          },
-        });
-      let r = await call();
-      if (r.status === 401) {
-        await renew();
-        r = await call();
-      }
-      return r;
-    },
-  };
-}
+export type { Broadcaster } from "./broadcaster.ts";
+export { openBroadcaster } from "./broadcaster.ts";

@@ -1445,9 +1445,14 @@ const pullAnswer = (head: Loose = {}, extra: Loose = {}): Loose => ({
   ...extra,
 });
 // Runs promote on one pull request answer; writes lists every call that changed GitHub (merge, dispatch).
-async function promoteAnswer(t: TestContext, pr: Loose, body: Loose = { number: 7 }) {
+async function promoteAnswer(
+  t: TestContext,
+  pr: Loose,
+  body: Loose = { number: 7 },
+  dispatch: Route = ["POST", /\/actions\/workflows\/deploy\.yml\/dispatches$/, 204, null],
+) {
   const calls = stubFetch(t, [
-    ["POST", /\/actions\/workflows\/deploy\.yml\/dispatches$/, 204, null],
+    dispatch,
     ["GET", /\/pulls\/7$/, 200, pr],
     ["PUT", /\/pulls\/7\/merge$/, 200, { sha: "2".repeat(40), merged: true }],
   ]);
@@ -1532,6 +1537,21 @@ test("promote refuses an already-merged pull request from a fork", async (t) => 
   const { r, writes } = await promoteAnswer(t, pr);
   assert.deepEqual(writes, [], "no deploy dispatch");
   assert.deepEqual([r.status, r.body.reason], [400, "invalid_pull_request"]);
+});
+
+test("promote refuses an already-merged pull request with no merge commit to deploy", async (t) => {
+  const pr = pullAnswer({}, { merged: true, state: "closed", merge_commit_sha: null });
+  const { r, writes } = await promoteAnswer(t, pr);
+  assert.deepEqual(writes, [], "no deploy dispatch with a null sha");
+  assert.deepEqual([r.status, r.body.reason], [409, "merge_commit_missing"]);
+});
+
+test("promote says the pull request merged when the deploy fails after the merge", async (t) => {
+  const failed: Route = ["POST", /\/actions\/workflows\/deploy\.yml\/dispatches$/, 500, { message: "down" }];
+  const { r, writes } = await promoteAnswer(t, pullAnswer(), { number: 7 }, failed);
+  assert.equal(writes.length, 2, "the merge and the failed dispatch");
+  assert.deepEqual(r.body.merged, { number: 7, sha: "2".repeat(40), alreadyMerged: false });
+  assert.equal(r.body.reason, "github_error");
 });
 
 test("promote with no number still deploys main", async (t) => {
@@ -1863,4 +1883,28 @@ test("a normal day starts the instance once, and a Workflow that can't start sti
   assert.equal(await startBackupFlow(flow, at), true);
   assert.deepEqual(created, [{ id: "backup-2026-10-09", params: { at } }]);
   assert.equal(await startBackupFlow(flowStub("workflow unreachable", instanceWith("errored")), at), false);
+});
+
+test("a mixed-case ?channel= reaches the named channel, not the default one", async () => {
+  const f = environment(),
+    owner = await f.freshOwner();
+  const r = await call(f.env, "/api/dev/logs?channel=MiolaFFF", "DELETE", undefined, owner);
+  assert.equal(r.status, 200);
+  assert.deepEqual(f.reads, ["miolafff"]);
+});
+
+test("an unknown ?channel= is refused before the handler runs, and writes nothing", async () => {
+  const f = environment(),
+    owner = await f.freshOwner();
+  const r = await call(f.env, "/api/dev/logs?channel=nobody_here", "DELETE", undefined, owner);
+  assert.deepEqual([r.status, r.body.reason, r.body.error], [404, "unknown_channel", "nobody_here is not set up"]);
+  assert.deepEqual(f.reads, [], "no room is touched");
+});
+
+test("backups of a channel that is not set up still answer", async () => {
+  const f = environment({ BACKUPS: fakeD1() }),
+    owner = await f.freshOwner();
+  const r = await get(f, "backups?channel=nobody_here", owner);
+  assert.equal(r.status, 200);
+  assert.equal(r.body.channel, "nobody_here");
 });
