@@ -99,7 +99,8 @@ while (got < limit) {
     });
   } catch (e) {
     // the CLI's own message names what to fix (signed out, wrong account); the body never holds a secret
-    console.error("cf observability query failed:", String((e as { stderr?: unknown }).stderr || e).slice(0, 400)); // as: execFileSync errors carry stderr
+    const message = String((e as { stderr?: unknown }).stderr || e).slice(0, 400); // as: execFileSync errors carry stderr
+    console.error("cf observability query failed:", terminalSafe(message));
     process.exit(1);
   }
   // A log answer that is not a finished query with an events list fails the run: it must never read as healthy.

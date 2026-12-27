@@ -2,7 +2,7 @@
 // release cut (scripts/cut-release.ts, `bun run release:cut`) rolls every fragment into package.json, CHANGELOG.md,
 // changelog/index.html and server/release.ts and bumps the version once, so parallel PRs never edit those lines.
 // Pure helpers, tested by tests/changelog.test.ts; only pendingFragments() reads the disk.
-import { readdirSync } from "node:fs";
+import { readdirSync, type Dirent } from "node:fs";
 
 /** How far a fragment moves the version: minor for things players or streamers see, patch for the rest. */
 export type Bump = "patch" | "minor";
@@ -24,13 +24,17 @@ const FILE_NAME = /^[a-z0-9][a-z0-9._-]*\.md$/;
 
 /** Fragment file names in `dir` (every `*.md` but README.md), sorted; none when the folder is missing. */
 export function pendingFragments(dir: string): string[] {
-  let names: string[];
+  let entries: Dirent[];
   try {
-    names = readdirSync(dir);
+    entries = readdirSync(dir, { withFileTypes: true });
   } catch {
     return [];
   }
-  return names.filter((n) => n.endsWith(".md") && n.toLowerCase() !== "readme.md").sort();
+  const notes = entries.filter((e) => e.name.endsWith(".md") && e.name.toLowerCase() !== "readme.md");
+  // a link would cut its target's text into the release, and a folder has no text; refuse both before anything is written
+  const odd = notes.find((e) => !e.isFile());
+  if (odd) throw new Error(`changes/${odd.name}: must be a regular file, not a link or folder`);
+  return notes.map((e) => e.name).sort();
 }
 
 /** Parses one fragment, or throws an error naming the file and what is wrong. */

@@ -3,9 +3,13 @@
 // Run with: node --import ./tests/register.ts --test tests/changelog.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { fileURLToPath, URL as NodeURL } from "node:url";
 import { LATEST_RELEASE } from "../server/release.ts";
+import { gitFreeEnv } from "../scripts/lib/git-env.ts";
 import {
   changelogHeadings,
   consistencyProblems,
@@ -211,5 +215,164 @@ test("a cut refuses a date that is not a real day", () => {
   assert.throws(
     () => cutRelease({ ...repo, fragments: [{ name: "a.md", text: PATCH }], date: "2027-13-01" }),
     /--date/,
+  );
+});
+
+/** Runs `fn` with a scratch folder that is removed afterwards. */
+function inScratch(fn: (root: string) => void): void {
+  const root = mkdtempSync(path.join(os.tmpdir(), "outside-text-"));
+  try {
+    fn(root);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+test("pendingFragments lists every note but README.md, and a missing folder has none", () => {
+  inScratch((root) => {
+    const dir = path.join(root, "changes");
+    assert.deepEqual(pendingFragments(dir), []);
+    mkdirSync(dir);
+    writeFileSync(path.join(dir, "README.md"), "# changes\n");
+    writeFileSync(path.join(dir, "b.md"), PATCH);
+    writeFileSync(path.join(dir, "a.md"), PATCH);
+    assert.deepEqual(pendingFragments(dir), ["a.md", "b.md"]);
+  });
+});
+
+test("pendingFragments refuses a linked note and a folder named like a note", () => {
+  inScratch((root) => {
+    const dir = path.join(root, "changes");
+    mkdirSync(dir);
+    writeFileSync(path.join(root, "outside.md"), PATCH);
+    symlinkSync(path.join(root, "outside.md"), path.join(dir, "link.md"));
+    assert.throws(() => pendingFragments(dir), {
+      message: "changes/link.md: must be a regular file, not a link or folder",
+    });
+  });
+  inScratch((root) => {
+    const dir = path.join(root, "changes");
+    mkdirSync(path.join(dir, "folder.md"), { recursive: true });
+    writeFileSync(path.join(dir, "folder.md", "a.md"), PATCH);
+    assert.throws(() => pendingFragments(dir), {
+      message: "changes/folder.md: must be a regular file, not a link or folder",
+    });
+  });
+});
+
+const repoFile = (file: string) => fileURLToPath(new NodeURL("../" + file, import.meta.url));
+const RELEASE_FILES = ["package.json", "CHANGELOG.md", "changelog/index.html", "server/release.ts"];
+
+/** A scratch repo with the cut script, its lib and the four release files, then `fragments(changes/)`, committed clean. */
+function scratchRelease(fragments: (changes: string) => void, fn: (root: string) => void): void {
+  inScratch((root) => {
+    mkdirSync(path.join(root, "scripts"));
+    cpSync(repoFile("scripts/cut-release.ts"), path.join(root, "scripts/cut-release.ts"));
+    cpSync(repoFile("scripts/lib"), path.join(root, "scripts/lib"), { recursive: true });
+    for (const file of [...RELEASE_FILES, "changes/README.md"]) {
+      mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      cpSync(repoFile(file), path.join(root, file));
+    }
+    fragments(path.join(root, "changes"));
+    const env = {
+      ...gitFreeEnv(),
+      GIT_AUTHOR_NAME: "scratch",
+      GIT_AUTHOR_EMAIL: "scratch@example.invalid",
+      GIT_COMMITTER_NAME: "scratch",
+      GIT_COMMITTER_EMAIL: "scratch@example.invalid",
+    };
+    const git = (args: string[]) =>
+      execFileSync("git", ["-c", "commit.gpgsign=false", ...args], { cwd: root, env, encoding: "utf8" });
+    git(["init", "-q", "-b", "main"]);
+    git(["add", "-A"]);
+    git(["commit", "-q", "-m", "scratch"]);
+    fn(root);
+  });
+}
+
+const cutScratch = (root: string, ...extra: string[]) =>
+  spawnSync(process.execPath, [path.join(root, "scripts/cut-release.ts"), "--date", "2099-01-02", ...extra], {
+    cwd: root,
+    encoding: "utf8",
+    env: gitFreeEnv(),
+  });
+const scratchSnapshot = (root: string) =>
+  Object.fromEntries(
+    [...RELEASE_FILES, "changes/a-patch.md"].map((f) => [f, readFileSync(path.join(root, f), "utf8")]),
+  );
+
+test("release cut from a scratch repo cuts a normal fragment and removes it", () => {
+  scratchRelease(
+    (changes) => writeFileSync(path.join(changes, "a-patch.md"), PATCH),
+    (root) => {
+      const before = readFileSync(path.join(root, "package.json"), "utf8");
+      const run = cutScratch(root);
+      assert.equal(run.status, 0, run.stdout + run.stderr);
+      assert.equal(existsSync(path.join(root, "changes/a-patch.md")), false);
+      assert.notEqual(readFileSync(path.join(root, "package.json"), "utf8"), before);
+    },
+  );
+});
+
+test("release cut refuses a linked note with its message and writes nothing", () => {
+  scratchRelease(
+    (changes) => {
+      writeFileSync(path.join(changes, "a-patch.md"), PATCH);
+      writeFileSync(path.join(path.dirname(changes), "outside.md"), PATCH);
+      symlinkSync(path.join(path.dirname(changes), "outside.md"), path.join(changes, "link.md"));
+    },
+    (root) => {
+      const before = scratchSnapshot(root);
+      const run = cutScratch(root);
+      assert.equal(run.status, 1, run.stdout + run.stderr);
+      assert.match(run.stderr, /changes\/link\.md: must be a regular file, not a link or folder/);
+      assert.deepEqual(scratchSnapshot(root), before);
+      assert.ok(existsSync(path.join(root, "changes/link.md")));
+    },
+  );
+});
+
+test("release cut refuses a folder named like a note with its message and writes nothing", () => {
+  scratchRelease(
+    (changes) => {
+      writeFileSync(path.join(changes, "a-patch.md"), PATCH);
+      mkdirSync(path.join(changes, "folder.md"));
+      writeFileSync(path.join(changes, "folder.md", "a.md"), PATCH);
+    },
+    (root) => {
+      const before = scratchSnapshot(root);
+      const run = cutScratch(root);
+      assert.equal(run.status, 1, run.stdout + run.stderr);
+      assert.match(run.stderr, /changes\/folder\.md: must be a regular file, not a link or folder/);
+      assert.deepEqual(scratchSnapshot(root), before);
+    },
+  );
+});
+
+test("release cut --dry-run prints the CHANGELOG entry with control codes escaped", () => {
+  scratchRelease(
+    (changes) =>
+      writeFileSync(
+        path.join(changes, "a-patch.md"),
+        PATCH.replace("The release cut", "\u001b[31mThe\u001b[0m release cut"),
+      ),
+    (root) => {
+      const run = cutScratch(root, "--dry-run");
+      assert.equal(run.status, 0, run.stdout + run.stderr);
+      assert.match(run.stdout, /\\u001b\[31mThe/);
+      assert.doesNotMatch(run.stdout + run.stderr, /\x1b/);
+    },
+  );
+});
+
+test("release cut prints a fragment name with an escape code escaped, not raw", () => {
+  scratchRelease(
+    (changes) => writeFileSync(path.join(changes, "bad\u001b[31m.md"), PATCH),
+    (root) => {
+      const run = cutScratch(root);
+      assert.equal(run.status, 1, run.stdout + run.stderr);
+      assert.doesNotMatch(run.stderr, /\x1b/);
+      assert.match(run.stderr, /bad\\u001b/);
+    },
   );
 });
