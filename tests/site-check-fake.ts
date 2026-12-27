@@ -228,8 +228,8 @@ export async function startSite(opts: SiteOptions = {}): Promise<FakeSite> {
             return;
           }
           res.writeHead(200, {
-            ...headersFor(rules, pathname),
             "content-type": pathname.endsWith(".png") ? "image/png" : "text/html",
+            ...headersFor(rules, pathname), // after it: _headers can name a file's type, as on the real site
           });
           res.end(pathname.endsWith(".png") ? "png" : "<!doctype html><title>PixFray</title>");
           return;
