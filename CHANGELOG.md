@@ -15,6 +15,16 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.36.1 - 2026-12-27
+
+Git hooks now run from a folder inside the git directory, so a branch that adds a hook file to `.githooks/` cannot run it on checkout.
+
+- `scripts/install-hooks.ts`: points `core.hooksPath` at `<git dir>/pixfray-hooks/`, which holds two shims (`pre-commit`, `pre-push`) that run the checked-out `.githooks/` scripts. A failed step prints one line and leaves the setting unchanged.
+- `tests/install-hooks.test.ts`: runs the hooks in temp repos, including a linked worktree and a branch that adds hook files.
+- `docs/DEVELOPMENT.md`: where the hooks folder is and why.
+
+- The arena drops connections that keep sending data after being closed.
+
 ## 0.36.0 - 2026-12-27
 
 The sign-up page is a scroll through five scenes of a live 3D arena: a duel under the name someone types, two chatters

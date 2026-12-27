@@ -299,11 +299,14 @@ export async function handleEventsub(
     const own = await findChannel(String(condition.broadcaster_user_id || "")).catch(() => "");
     return own && !channels.includes(own) ? [...channels, own] : channels;
   };
-  const send = async (channel: string, extra: { bot?: boolean; botId?: string } = {}): Promise<Response> => {
-    const query = extra.bot ? "?origin=" + encodeURIComponent(origin(channel)) : "";
-    const r = await roomFetch(channel, "/eventsub" + query, postJson({ ...message, ...extra, event: chat }));
-    if (r.status >= 500) throw new Error("Room rejected EventSub message (" + r.status + ")");
+  const toRoom = async (channel: string, path: string, data: object): Promise<Response> => {
+    const r = await roomFetch(channel, path, postJson(data));
+    if (r.status >= 500) throw new Error("Room rejected EventSub " + type + " (" + r.status + ")");
     return r;
+  };
+  const send = (channel: string, extra: { bot?: boolean; botId?: string } = {}): Promise<Response> => {
+    const query = extra.bot ? "?origin=" + encodeURIComponent(origin(channel)) : "";
+    return toRoom(channel, "/eventsub" + query, { ...message, ...extra, event: chat });
   };
   if (type === "webhook_callback_verification") {
     if (typeof body.challenge !== "string" || !body.challenge || body.challenge.length > 1000)
@@ -313,10 +316,9 @@ export async function handleEventsub(
   }
   // Channel point redemptions (server/points.ts). The redemption id keys the room's row, so a retry grants nothing twice.
   if (subType === REDEMPTION_TYPE) {
-    const points = (channel: string, path: string, data: object) => roomFetch(channel, path, postJson(data));
     if (type === "revocation") {
       for (const channel of await rooms())
-        await points(channel, "/points/rewards", {
+        await toRoom(channel, "/points/rewards", {
           op: "revoked",
           subscriptionId: message.subscription.id,
           status: message.subscription.status,
@@ -327,8 +329,7 @@ export async function handleEventsub(
     // No isEnabled gate: each subscription is for a reward PixFray made, and the room ignores rewards it doesn't hold.
     // A paused channel still grants, so a viewer's spent points never sit unmarked in the streamer's queue.
     if (!r || (await fromOtherAccount(channelOwnerId, r.channel, r.broadcasterId))) return noContent();
-    const res = await points(r.channel, "/points/redeem", { redemption: body.event, origin: origin(r.channel) });
-    if (res.status >= 500) throw new Error("Room rejected redemption (" + res.status + ")");
+    const res = await toRoom(r.channel, "/points/redeem", { redemption: body.event, origin: origin(r.channel) });
     const d: { mark?: unknown; reply?: unknown } = res.ok ? await res.json<object>().catch(() => ({})) : {};
     const mark = d.mark === "FULFILLED" || d.mark === "CANCELED" ? d.mark : null,
       reply = typeof d.reply === "string" ? d.reply : "";

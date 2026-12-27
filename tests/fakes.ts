@@ -41,6 +41,7 @@ export type FakeSocketLike = { tags: string[]; readyState: number };
 type FakeStorage = {
   sql: FakeSql;
   transactionSync<T>(fn: () => T): T;
+  sync(): Promise<void>;
   /** The time the last setAlarm asked for, or null. */
   alarm: number | null;
   /** setAlarm and deleteAlarm calls so far: each one is a storage write on Cloudflare. */
@@ -55,6 +56,9 @@ type FakeContext = {
   acceptWebSocket(ws: FakeSocketLike, tags: string[]): void;
   getWebSockets(tag: string): FakeSocketLike[];
   getTags(ws: Loose): string[];
+  /** Records the reason; Cloudflare would restart the object here. */
+  abort(reason?: string): void;
+  aborted: string[];
   /** Every socket accepted, open or closed, in order. */
   sockets: FakeSocketLike[];
   /** Promises handed to waitUntil, in order, so tests can await background posts. */
@@ -90,6 +94,7 @@ export function fakeCtx({ sql = fakeSql() }: { sql?: FakeSql } = {}): FakeState 
         depth--;
       }
     },
+    async sync() {},
     alarm: null,
     alarmWrites: 0,
     async setAlarm(t) {
@@ -115,6 +120,10 @@ export function fakeCtx({ sql = fakeSql() }: { sql?: FakeSql } = {}): FakeState 
     },
     getTags(ws) {
       return ws.tags;
+    },
+    aborted: [],
+    abort(reason = "") {
+      ctx.aborted.push(reason);
     },
     sockets,
     waited: [],
