@@ -133,13 +133,12 @@ async function signInFlow(env: Env, query: string, log?: Log) {
 const cookieOf = (r: Response) => must(must(r.headers.get("set-cookie")).split(";")[0]);
 const writesTo = (calls: string[], prefix: string) => calls.filter((c) => c.includes(" write " + prefix));
 
-function world(auth = sqliteAuth(), log = depthLog(), extra: Record<string, unknown> = {}) {
+function world(auth = sqliteAuth(), log = depthLog()) {
   const env = asEnv({
     ...SECRETS,
     OWNER_TWITCH_ID: OWNER.id,
     AUTH: timedAuth(auth, log),
     ROOMS: namespace(realRooms().fetch),
-    ...extra,
   });
   return { env, auth, log };
 }

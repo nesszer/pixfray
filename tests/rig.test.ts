@@ -2,7 +2,7 @@
 // feet on the bottom row and the darkened reused far leg.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { FRAMES, PAD, rig, type RigJoint, type RigPose } from "../src/rig.ts";
+import { diffFraction, FRAMES, PAD, rig, type RigJoint, type RigPose } from "../src/rig.ts";
 import { outline, type Img, type SpriteArt } from "../src/spritify.ts";
 import { SPRITE_LIMITS, WALK_FRAMES, WALK_PAD } from "../server/sprites.ts";
 
@@ -336,28 +336,6 @@ test("rig: the still is the 1x outlined art", () => {
   if (!("frames" in result)) return;
   assert.deepEqual(result.still, outline(art));
 });
-
-// Same measure as rig.ts diffFraction: share of opaque-union pixels whose color or opacity differs.
-function diffFraction(a: Img, b: Img) {
-  let diff = 0,
-    opaque = 0;
-  for (let p = 0; p < a.width * a.height; p++) {
-    const i = p * 4,
-      aa = (a.data[i + 3] ?? 0) >= 128,
-      ba = (b.data[i + 3] ?? 0) >= 128;
-    if (!aa && !ba) continue;
-    opaque++;
-    if (aa !== ba) diff++;
-    else if (
-      aa &&
-      ((a.data[i] ?? 0) !== (b.data[i] ?? 0) ||
-        (a.data[i + 1] ?? 0) !== (b.data[i + 1] ?? 0) ||
-        (a.data[i + 2] ?? 0) !== (b.data[i + 2] ?? 0))
-    )
-      diff++;
-  }
-  return opaque ? diff / opaque : 0;
-}
 
 test("rig: front walk frame 0 differs from the still by at least 0.08", () => {
   const art = makeArt(FRONT.w, FRONT.h, FRONT.draw),

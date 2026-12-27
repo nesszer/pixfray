@@ -393,10 +393,10 @@ function addFighters(r: TestRoom, count: number): void {
 }
 
 /** The answer built straight from the query: no saved rows and no memory, the full board cut to `top`. */
-function queryAnswer(r: TestRoom, top: number | undefined, ranked: boolean): string[] {
+function queryAnswer(r: TestRoom, top: number, ranked: boolean): string[] {
   r.ctx.storage.sql.exec("DELETE FROM kept_rows");
   const full = leaderboard(wake(r), CHANNEL, Date.now(), { ranked });
-  return (top === undefined ? full : full.slice(0, top)).map((p) => JSON.stringify(p));
+  return full.slice(0, top).map((p) => JSON.stringify(p));
 }
 
 test("(wake) top=1 to 99 keeps at most three saved rows, and one profile write deletes at most one of them", async () => {

@@ -34,7 +34,7 @@ export type Namespace = { idFromName(name: string): string; get(name: string): S
  * AuthStore's RPC methods carried over its HTTP form (the routes AuthStore.fetch answers), so a fake written as a
  * fetch handler also serves the Worker's RPC calls. A refused call rejects, as a failed RPC does.
  */
-export function rpcOverFetch(fetch: (url: string, init: StubInit) => Promise<Response>): AuthRpc {
+function rpcOverFetch(fetch: (url: string, init: StubInit) => Promise<Response>): AuthRpc {
   const headers = { "X-Mini-Internal": INTERNAL, "Content-Type": "application/json" };
   const ask = async (path: string, key: string, init: StubInit = {}): Promise<unknown> => {
     const r = await fetch("https://auth" + path + "?key=" + encodeURIComponent(key), { headers, ...init });

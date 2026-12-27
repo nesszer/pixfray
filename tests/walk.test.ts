@@ -107,7 +107,6 @@ test("walk: sheet is 4*(still.width+64) by still.height", () => {
   const { img, tap } = figure();
   const result = buildWalk(img, tap, [], [FRONT.pose()]);
   assert.ok("sheet" in result, "reason" in result ? result.reason : "");
-  if (!("sheet" in result)) return;
   assert.equal(result.sheet.width, 4 * (result.still.width + 64));
   assert.equal(result.sheet.height, result.still.height);
   // The still is the rig's 1x still doubled, so both sides are even.
@@ -121,14 +120,13 @@ test("walk: cut poses win over raw", () => {
     rawPose = FRONT.pose();
   const wrist = rawPose[15];
   assert.ok(wrist);
-  if (wrist) wrist.x = 1; // a clearly different arm angle from the cut pose
+  wrist.x = 1; // a clearly different arm angle from the cut pose
   const cutWins = buildWalk(img, tap, [rawPose], [cutPose]);
   const cutOnly = buildWalk(img, tap, [], [cutPose]);
   const rawOnly = buildWalk(img, tap, [rawPose], []);
   assert.ok("sheet" in cutWins, "reason" in cutWins ? cutWins.reason : "");
   assert.ok("sheet" in cutOnly, "reason" in cutOnly ? cutOnly.reason : "");
   assert.ok("sheet" in rawOnly, "reason" in rawOnly ? rawOnly.reason : "");
-  if (!("sheet" in cutWins) || !("sheet" in cutOnly) || !("sheet" in rawOnly)) return;
   assert.deepEqual(cutWins.sheet, cutOnly.sheet);
   assert.notDeepEqual(rawOnly.sheet, cutOnly.sheet);
 });
@@ -137,10 +135,10 @@ test("walk: empty poses give a reason", () => {
   const { img, tap } = figure();
   const result = buildWalk(img, tap, [], []);
   assert.ok(!("sheet" in result));
-  if (!("sheet" in result)) assert.equal(result.reason, "pose_count");
+  assert.equal(result.reason, "pose_count");
   const noArt = buildWalk(img, new Float32Array(FRONT.w * FRONT.h), [], [FRONT.pose()]);
   assert.ok(!("sheet" in noArt));
-  if (!("sheet" in noArt)) assert.equal(noArt.reason, "no_art");
+  assert.equal(noArt.reason, "no_art");
 });
 
 test("walk: grayCut greys transparent pixels only", () => {
