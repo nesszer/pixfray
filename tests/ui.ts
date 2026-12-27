@@ -3076,6 +3076,11 @@ try {
       // the scroll picks the scene, the keyboard brings a scene in too, and Again keeps the page where it is
       await scrollToScene(page, 2);
       await waitText(page, ".beat.on h2", /^A chest drops, chat grabs$/);
+      // Playwright scrolls the page itself to click a button that is still fading in
+      await page.waitForFunction(() => {
+        const copy = document.querySelector(".beat.on");
+        return copy && getComputedStyle(copy).opacity === "1" && !copy.getAnimations().length;
+      });
       const at = await page.evaluate(() => scrollY);
       await page.click(".beat.on [data-again]");
       assert.equal(await page.evaluate(() => scrollY), at);
