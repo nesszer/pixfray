@@ -166,7 +166,7 @@ const remote = (setup: string[], browser: BoxBrowser, command: string) =>
 // secrets would need a new server. The dev server makes one where there is none.
 export const shardRun = (index: number, browser: BoxBrowser) => [
   "run",
-  remote([DEV_VARS_LINE], browser, `UI_SHARD=${index}/${SHARDS} node scripts/test-all.ts ui`),
+  remote([DEV_VARS_LINE], browser, `UI_SHARD=${index}/${SHARDS} node scripts/ui-ready.ts`),
 ];
 export const linesRun = (starts: number[], browser: BoxBrowser) => [
   "run",

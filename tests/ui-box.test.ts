@@ -140,7 +140,7 @@ test("the box command is short enough, starts the chosen browser and holds no se
   assert.ok(remote.length < 4000, String(remote.length));
   assert.match(
     remote,
-    /env TEST_BROWSER=blood CHROME_PATH="\$PWD\/scripts\/box-chrome\.sh" PLAYWRIGHT_SKIP_NAVIGATION_CHECK=1 UI_SHARD=3\/7 node scripts\/test-all\.ts ui$/,
+    /env TEST_BROWSER=blood CHROME_PATH="\$PWD\/scripts\/box-chrome\.sh" PLAYWRIGHT_SKIP_NAVIGATION_CHECK=1 UI_SHARD=3\/7 node scripts\/ui-ready\.ts$/,
   );
   const lines = remote.split("\n");
   const setup = lines.indexOf("bash scripts/box-browser.sh blood");

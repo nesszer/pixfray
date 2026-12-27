@@ -2,7 +2,7 @@
 // back every graphics call and some of the pictures, so two browsers can be compared number by number.
 import { createFighter3D, type Look } from "../src/fighter3d.ts";
 
-const FRAME = 1000 / 30;
+const FRAME = 1000 / 60;
 let now = 1000,
   nextId = 1,
   seed = 7;
@@ -40,6 +40,8 @@ const ask = WebGL2RenderingContext.prototype.getParameter;
 WebGL2RenderingContext.prototype.getParameter = function (key: number) {
   return LIMITS[key] ?? ask.call(this, key);
 };
+// the browser's own, so the test's use of them is not in the list of calls
+const { enable, disable } = WebGL2RenderingContext.prototype;
 // Questions to the driver are left out: their answers and number may differ between two correct browsers.
 const ASKS = /^(get|is[A-Z]|check|fence|clientWait|deleteSync|waitSync|readPixels|flush|finish)/;
 // as: the methods are wrapped by name below
@@ -67,20 +69,23 @@ const look = (n: number): Look => {
   g.fillRect(10, 8 + n * 2, 4 + n, 4);
   return { key: "look" + n, body, frameH: 48, pet: null, petH: 0 };
 };
-const SIZE = 200;
+const SIZE = 400;
 const canvas = document.createElement("canvas"); // left at its default size: the scene sizes it on its first frame
-canvas.style.cssText = "position:fixed;top:0;left:0;width:200px;height:200px";
+canvas.style.cssText = "position:fixed;top:0;left:0;width:400px;height:400px";
 document.body.appendChild(canvas);
 const fighter = createFighter3D(canvas);
 const STEPS: Record<number, () => void> = {
   0: () => fighter.set(look(0)),
-  30: () => fighter.setRival(look(1)),
-  35: () => fighter.duel(0),
-  65: () => fighter.duel(null),
-  70: () => (fighter.setRival(null), fighter.set(look(2))),
+  60: () => fighter.setRival(look(1)),
+  70: () => fighter.duel(0),
+  130: () => fighter.duel(null),
+  140: () => (fighter.setRival(null), fighter.set(look(2))),
 };
-const FRAMES = 100;
-const PICTURES = [15, 32, 50, 75, 99];
+const FRAMES = 200;
+const PICTURES = [30, 65, 100, 150, 199];
+// Every frame makes all its graphics calls, but only a picture's frame and the one before it are drawn: nothing looks at
+// the others, and without a GPU drawing takes most of the time.
+const isDrawn = (i: number) => PICTURES.includes(i) || PICTURES.includes(i + 1);
 
 async function scene() {
   const frames: string[][] = [],
@@ -92,7 +97,11 @@ async function scene() {
     STEPS[i]?.();
     const due = queue;
     queue = new Map();
+    // !: the scene made this canvas's WebGL2 context
+    const gl = canvas.getContext("webgl2")!;
+    if (!isDrawn(i)) enable.call(gl, gl.RASTERIZER_DISCARD);
     for (const run of due.values()) run(now);
+    disable.call(gl, gl.RASTERIZER_DISCARD);
     if (PICTURES.includes(i)) {
       const copy = Object.assign(document.createElement("canvas"), { width: SIZE, height: SIZE });
       // !: a 2D context is always available in the browser
