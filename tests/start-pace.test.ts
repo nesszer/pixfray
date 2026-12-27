@@ -108,6 +108,23 @@ test("a picture made smaller by a busy moment grows back, once", () => {
   assert.ok(changes <= 4, changes + " changes: it must not keep switching");
 });
 
+test("only smooth runs in a row grow the picture back: a machine that is slow half the time stays small", () => {
+  const pace = pacer();
+  let state: number | "still" = 0;
+  const feed = (ms: number, count = 40) => run(ms, count).forEach((gap) => (state = pace(gap, true)));
+  feed(70, 36);
+  feed(50);
+  feed(30);
+  assert.equal(state, last, "the smallest size, and each step down helped");
+  for (let i = 0; i < 20; i++) {
+    feed(16);
+    feed(30);
+    assert.equal(state, last, "after " + (i + 1) + " smooth runs with slow ones between");
+  }
+  for (let i = 0; i < 6; i++) feed(16);
+  assert.equal(state, last - 1, "six in a row");
+});
+
 test("softwareGl knows the drawers that run without a graphics card", () => {
   for (const name of [
     "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",

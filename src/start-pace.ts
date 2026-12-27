@@ -69,7 +69,9 @@ export function pacer() {
       before = middle; // of this very scene: the next one may be lighter or heavier
       from = quality === PLAIN ? base : quality;
       smooth = 0;
-    } else if (quality > 0 && !grown && middle <= SMOOTH && ++smooth >= RESTED) {
+    } else if (middle > SMOOTH) {
+      smooth = 0; // slow at the smallest size
+    } else if (quality > 0 && !grown && ++smooth >= RESTED) {
       grown = true;
       return --quality;
     }
