@@ -86,6 +86,8 @@ test("edgeCounted follows the edge rule, ignoring the query", () => {
     "/api/picker",
     "/api/picker?x=1",
     "/auth/login",
+    "/api/eventsub",
+    "/api/eventsub/x",
     "/",
     "/index.html",
     "/robots.txt",
@@ -98,7 +100,7 @@ test("edgeCounted follows the edge rule, ignoring the query", () => {
     "/terms",
     "/intro",
   ];
-  const uncounted = ["/api/eventsub", "/api/eventsub/x", "/assets/adventurer.png", "/overlay.html", "/overlay"];
+  const uncounted = ["/api/eventsub/" + "0a".repeat(16), "/assets/adventurer.png", "/overlay.html", "/overlay"];
   for (const p of counted) assert.equal(edgeCounted(p), true, p);
   for (const p of uncounted) assert.equal(edgeCounted(p), false, p);
 });

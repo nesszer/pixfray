@@ -1,8 +1,10 @@
 import { DurableObject } from "cloudflare:workers";
 import site from "../site.config.js";
+import { recordBotModerated, takeBotLine, type BotGate, type BotLineIn, type ModeratedReport } from "./bot-lines.ts";
 import { channelState, isBroadcaster } from "./channels.ts";
 import { authOrigin, safeNext } from "./hosts.ts";
-import { fromBase64, toBase64 } from "./http.ts";
+import { b64url, fromBase64, toBase64, unb64url } from "./http.ts";
+import { digest, randomToken } from "./digest.ts";
 import { sentSecret } from "./internal-key.ts";
 import { dailyHit, hit } from "./ratelimit.ts";
 import { signedInRecords, storeReads } from "./request-auth.ts";
@@ -67,7 +69,7 @@ export type ListedRow = { key: string; value: unknown };
  * AuthStore's RPC methods (the Worker calls them on the stub; docs/CONTRACTS.md §8). Each throws "Invalid key" for an
  * empty key or one over 200 characters.
  */
-export interface AuthApi {
+export interface AuthApi extends BotGate {
   /** The live value (null when missing or expired); a session comes back with its sign-out generation applied. */
   read(key: string): unknown;
   /** The live records a signed-in channel request needs, by key (server/request-auth.ts); RPC only. */
@@ -180,6 +182,12 @@ export class AuthStore extends DurableObject<Env, unknown> implements AuthApi {
   sumSteps(): StepTotals {
     return sumSteps(this.ctx.storage.sql);
   }
+  async botLine(line: BotLineIn): Promise<{ ok: boolean }> {
+    return takeBotLine(this.ctx.storage.sql, line);
+  }
+  async botModerated(report: ModeratedReport): Promise<void> {
+    recordBotModerated(this.ctx.storage.sql, report);
+  }
   // The HTTP form of the methods above (not the sign-up steps or readSignedIn), for the deploy window and the tests that drive it; the Worker uses RPC.
   async fetch(request: Request): Promise<Response> {
     if (!this.env.INTERNAL_SECRET || sentSecret(request) !== this.env.INTERNAL_SECRET)
@@ -224,11 +232,7 @@ export class AuthStore extends DurableObject<Env, unknown> implements AuthApi {
     if (n) await this.ctx.storage.setAlarm(Date.now() + 3600000);
   }
 }
-export const hex = (bytes: ArrayBuffer | Uint8Array): string =>
-  Array.from(new Uint8Array(bytes), (x) => x.toString(16).padStart(2, "0")).join("");
-export const randomToken = () => hex(crypto.getRandomValues(new Uint8Array(32)));
-export const digest = async (value: string): Promise<string> =>
-  hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)));
+export { digest, hex, randomToken } from "./digest.ts";
 // Sign-in lasts 30 days, so a viewer coming back for the next stream still sees their own fighter. Signing out ends it.
 export const SESSION_S = 30 * 86400;
 // Changing production (owner code saves, deploys, promote, hotfix, rollback) needs a sign-in this recent.
@@ -317,9 +321,6 @@ export async function seal(env: Env, value: unknown): Promise<Sealed> {
   return { iv: toBase64(iv), data: toBase64(new Uint8Array(cipher)) };
 }
 // OAuth state: sealed with AUTH_SECRET, in the state parameter and __Host-mini_oauth; no AuthStore write per login.
-const b64url = (bytes: Uint8Array): string =>
-  toBase64(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-const unb64url = (text: string): Uint8Array => fromBase64(text.replace(/-/g, "+").replace(/_/g, "/"));
 export const OAUTH_STATE = /^[A-Za-z0-9_-]{40,1500}$/;
 export const OAUTH_COOKIE = "__Host-mini_oauth";
 export async function sealState(env: Env, pending: OAuthPending): Promise<string> {
