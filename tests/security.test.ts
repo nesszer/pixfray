@@ -284,7 +284,7 @@ test("hit(): the 31st write in a minute is refused; the window slides instead of
   // after a full quiet minute everything is open again
   assert.equal(await limited("a", T + 3 * 60000), false);
   // counts expire with AuthStore's hourly sweep, and it is scheduled
-  assert.ok((ctx.storage.alarm as number) > 0); // null fails the comparison,
+  assert.ok((ctx.storage.alarm as number) > 0); // null fails the comparison
   assert.ok(ctx.storage.sql.exec("SELECT COUNT(*) AS n FROM entries WHERE key LIKE 'rl:%'").toArray()[0].n > 0);
 });
 

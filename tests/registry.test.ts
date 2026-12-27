@@ -174,7 +174,7 @@ test("a renamed Twitch name: the new holder of the login gets no say over the ol
   assert.equal((await call(env, "/api/access/newstreamer", "GET", undefined, original)).body.broadcaster, true);
   // the cleanup alarm is set once, not pushed back by every write
   const first = ctx.storage.alarm;
-  assert.ok((first as number) > Date.now()); // null fails the comparison,
+  assert.ok((first as number) > Date.now()); // null fails the comparison
   await new Promise((r) => setTimeout(r, 5));
   await record(env, "session:x", { user: STREAMER }, Date.now() + 60000);
   assert.equal(ctx.storage.alarm, first);

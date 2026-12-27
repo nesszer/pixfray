@@ -328,6 +328,18 @@ const fakePoseWorker = (page: Page, delay = 0) =>
   page.route(/pose-worker/, (r) =>
     r.fulfill({ status: 200, contentType: "text/javascript", body: FAKE_POSE_JS(delay) }),
   );
+// A tap worker that answers only after the returned release() is called, so a test can hold a tap open.
+const holdTapWorker = async (page: Page) => {
+  let releaseTap = () => {};
+  const tapGate = new Promise<void>((r) => {
+    releaseTap = r;
+  });
+  await page.route(/tap-worker/, async (r) => {
+    await tapGate;
+    return r.fulfill({ status: 200, contentType: "text/javascript", body: FAKE_TAP_JS });
+  });
+  return releaseTap;
+};
 // The 28 x 42 front figure from tests/rig.test.ts as a real PNG for the walk UI checks.
 function figurePng() {
   const W = 28,
@@ -1596,14 +1608,7 @@ try {
 
   // 3i. A tap held open with the box ticked says the walk is being built.
   await withPage(sizes[0], async (page) => {
-    let releaseTap = () => {};
-    const tapGate = new Promise<void>((r) => {
-      releaseTap = r;
-    });
-    await page.route(/tap-worker/, async (r) => {
-      await tapGate;
-      return r.fulfill({ status: 200, contentType: "text/javascript", body: FAKE_TAP_JS });
-    });
+    const releaseTap = await holdTapWorker(page);
     await stubSpriteMaker(page);
     await visit(page, "/?channel=nesszerra", "#sprite-maker:not([hidden])");
     await loadFigure(page);
@@ -1666,14 +1671,7 @@ try {
 
   // 3l. Unticking the walk box while a tap is held open keeps Send and Redraw locked; the tap's answer rebuilds.
   await withPage(sizes[0], async (page) => {
-    let releaseTap = () => {};
-    const tapGate = new Promise<void>((r) => {
-      releaseTap = r;
-    });
-    await page.route(/tap-worker/, async (r) => {
-      await tapGate;
-      return r.fulfill({ status: 200, contentType: "text/javascript", body: FAKE_TAP_JS });
-    });
+    const releaseTap = await holdTapWorker(page);
     await fakePoseWorker(page);
     const sent = await stubSpriteMaker(page, () => ({ ok: true, image: "", left: 2 }));
     await visit(page, "/?channel=nesszerra", "#sprite-maker:not([hidden])");
@@ -1695,14 +1693,7 @@ try {
 
   // 3m. The box ticked, unticked and ticked again during a held tap still builds the walk after release.
   await withPage(sizes[0], async (page) => {
-    let releaseTap = () => {};
-    const tapGate = new Promise<void>((r) => {
-      releaseTap = r;
-    });
-    await page.route(/tap-worker/, async (r) => {
-      await tapGate;
-      return r.fulfill({ status: 200, contentType: "text/javascript", body: FAKE_TAP_JS });
-    });
+    const releaseTap = await holdTapWorker(page);
     await fakePoseWorker(page);
     const sent = await stubSpriteMaker(page);
     await visit(page, "/?channel=nesszerra", "#sprite-maker:not([hidden])");
@@ -1721,14 +1712,7 @@ try {
 
   // 3n. A new picture during a held tap turns Send on for it; the old tap's late answer changes nothing.
   await withPage(sizes[0], async (page) => {
-    let releaseTap = () => {};
-    const tapGate = new Promise<void>((r) => {
-      releaseTap = r;
-    });
-    await page.route(/tap-worker/, async (r) => {
-      await tapGate;
-      return r.fulfill({ status: 200, contentType: "text/javascript", body: FAKE_TAP_JS });
-    });
+    const releaseTap = await holdTapWorker(page);
     await stubSpriteMaker(page);
     await visit(page, "/?channel=nesszerra", "#sprite-maker:not([hidden])");
     await loadFigure(page);
@@ -4362,8 +4346,8 @@ try {
         document.body.dataset.done = JSON.stringify(seen);
       });
     };
-    const addProbe = (name: string, src: string) =>
-      page.evaluate(
+    const addProbe = (p: Page, name: string, src: string) =>
+      p.evaluate(
         ({ name, src }: { name: string; src: string }) =>
           new Promise<void>((resolve) => {
             const f = document.createElement("iframe");
@@ -4386,8 +4370,8 @@ try {
     };
     await visit(page, "/start/", "body");
     await page.evaluate(listen);
-    await addProbe("live", overlayUrl);
-    await addProbe("demo", overlayUrl + "&demo=1");
+    await addProbe(page, "live", overlayUrl);
+    await addProbe(page, "demo", overlayUrl + "&demo=1");
     await sendTo("live");
     await page.waitForTimeout(4000);
     assert.equal((await doneCounts(page)).live ?? 0, 0, "B4: the live overlay plays nothing for {demoDuel:true}");
@@ -4413,12 +4397,7 @@ try {
     await other.goto(elsewhere.href);
     await other.waitForSelector("body");
     await other.evaluate(listen);
-    await other.evaluate((src) => {
-      const f = document.createElement("iframe");
-      f.dataset.probe = "demo";
-      f.src = src;
-      document.body.appendChild(f);
-    }, overlayUrl + "&demo=1");
+    await addProbe(other, "demo", overlayUrl + "&demo=1");
     await other.waitForTimeout(2000);
     await other.evaluate(() => {
       document
