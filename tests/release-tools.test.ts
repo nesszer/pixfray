@@ -321,7 +321,7 @@ describe("rollout status and check", { concurrency: 4 }, () => {
   });
 
   test("check runs the smoke tests and the log query at the same time", async () => {
-    const r = await rollout(["check"], { FAKE_TELEMETRY_DELAY_MS: "500", FAKE_SMOKE_DELAY_MS: "500" });
+    const r = await rollout(["check"], { FAKE_TELEMETRY_DELAY_MS: "2000", FAKE_SMOKE_DELAY_MS: "2000" });
     assert.equal(r.code, 0, r.out);
     const smokes = spans(r, "smoke-span");
     const [a, b] = smokes;
