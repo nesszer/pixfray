@@ -40,6 +40,31 @@ test("cubes left alone because they rest are where a full rewrite puts them", ()
   }
 });
 
+test("a cube in flight stands and turns as three itself would place it", () => {
+  const f = build("rain"),
+    t = 0.4,
+    at = (a: Float32Array, i: number) => new THREE.Vector3().fromArray(a, i * 3),
+    written = new THREE.Matrix4();
+  f.update(t);
+  let flying = 0;
+  for (let i = 0; i < f.count; i++) {
+    const part = Math.min(1, Math.max(0, (t - f.delay[i]! * 0.55) / 0.45)), // in range: i is below count
+      a = 1 - (1 - part) ** 3;
+    if (a <= 0 || a >= 1) continue;
+    flying++;
+    const turn = at(f.spin, i).multiplyScalar(1 - a),
+      size = 0.18 + 0.82 * a * a,
+      wanted = new THREE.Matrix4().compose(
+        at(f.from, i).lerp(at(f.home, i), a),
+        new THREE.Quaternion().setFromEuler(new THREE.Euler(turn.x, turn.y, turn.z)),
+        new THREE.Vector3(size, size, size),
+      );
+    f.mesh.getMatrixAt(i, written);
+    written.elements.forEach((v, k) => assert.ok(Math.abs(v - wanted.elements[k]!) < 1e-5, "cube " + i)); // 16 each
+  }
+  assert.ok(flying > 100, flying + " cubes in flight");
+});
+
 test("a fighter at rest is not sent to the graphics card again", () => {
   const f = build("burst");
   f.update(1);

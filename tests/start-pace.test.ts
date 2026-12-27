@@ -57,6 +57,9 @@ test("a frozen page gives up within seconds, even while the arena opens; one lon
   assert.equal(pace(9000, false), 0, "one stop: the laptop woke up");
   assert.equal(pace(16, false), 0);
   assert.equal(pace(2000, false), 0);
+  assert.equal(pace(16, false), 0);
+  assert.equal(pace(9000, false), 0);
+  assert.equal(pace(260, false), 0, "a slow frame right after waking up");
 });
 
 test("a slow graphics card gets a smaller picture; a slow processor keeps the sharp one", () => {
@@ -72,6 +75,21 @@ test("the plain step comes first: alone when it is enough, and never judged as a
   // plain edges don't help here, a smaller picture does
   const weak = play((q) => 2 + 38 * QUALITY[q]! ** 2, 30); // in range: a quality step
   assert.ok(weak.state !== "still" && weak.state > PLAIN, "it went on to a smaller one: " + weak.state);
+});
+
+test("a heavier scene after a light one is judged by its own frames", () => {
+  // fixed cost + pixels + smoothing edges; the raid costs twice the duel
+  for (const [fixed, pixels, edges] of [
+    [2, 18, 10],
+    [4, 15, 8],
+    [1, 20, 4],
+  ] as const) {
+    const pace = pacer(),
+      cost = (heavy: number) => (q: number) => heavy * (fixed + pixels * QUALITY[q]! ** 2 + (q < PLAIN ? edges : 0)); // in range
+    assert.equal(play(cost(1), 20, pace).state, PLAIN, "the light scene needs only plain edges");
+    const { state } = play(cost(2), 30, pace);
+    assert.ok(state !== "still" && state > PLAIN, "the heavy one gets a smaller picture: " + state);
+  }
 });
 
 test("a picture made smaller by a busy moment grows back, once", () => {

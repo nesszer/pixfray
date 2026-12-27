@@ -673,6 +673,7 @@ export async function startScene({ canvas, tags, progress, copyEnd, copyLeft, ca
   renderer.setRenderTarget(drawn); // a program depends on what it draws into
   await Promise.race([renderer.compileAsync(scene, camera).catch(() => {}), new Promise((go) => setTimeout(go, 3000))]);
   renderer.setRenderTarget(null);
+  if (renderer.getContext().isContextLost()) throw new Error("the graphics card dropped the arena while it loaded");
 
   let stopped = false,
     seen = true,

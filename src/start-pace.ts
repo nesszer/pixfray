@@ -32,14 +32,16 @@ export function pacer() {
     frames: number[] = [],
     frozen: number[] = [],
     before = 0, // the middle frame time that made the picture smaller, until the next run judges it
-    from = 0, // the size it had then
+    from = 0, // the step to go back to if smaller didn't help
+    base = 0, // that step for the first smaller picture: plain edges if they helped, else smooth ones
     pinned = false, // a smaller picture didn't help: the size stays
     smooth = 0,
     grown = false; // it grew back once; the next drop is for good
   const sum = (list: number[]) => list.reduce((a, b) => a + b, 0);
   /** open: the opening flight is over, so these frames count toward the size. */
   return function frame(gap: number, open: boolean): number | "still" {
-    frozen = gap > FROZEN ? [...frozen, gap] : [];
+    // one long stop is a laptop that woke up, so it counts for at most half of what ends the arena
+    frozen = gap > FROZEN ? [...frozen, Math.min(gap, FROZEN_FOR / 2)] : [];
     if (frozen.length > 1 && sum(frozen) >= FROZEN_FOR) return "still";
     if (!open) return quality;
     frames.push(gap);
@@ -48,7 +50,11 @@ export function pacer() {
     const run = frames,
       middle = [...run].sort((a, b) => a - b)[Math.floor(run.length / 2)]!; // in range: at least 8 frames
     frames = [];
-    if (before && quality > PLAIN) {
+    if (before && quality === PLAIN) {
+      base = middle <= Math.max(SMOOTH, before * GAIN) ? PLAIN : 0;
+      before = 0;
+    }
+    if (before) {
       if (middle > SMOOTH && middle > before * GAIN) {
         pinned = true;
         quality = from;
@@ -60,10 +66,8 @@ export function pacer() {
     const next = nextQuality(run, quality);
     if (next === "still") return next;
     if (next !== quality) {
-      if (!before) {
-        before = middle; // kept through the plain step, which is no smaller
-        from = quality;
-      }
+      before = middle; // of this very scene: the next one may be lighter or heavier
+      from = quality === PLAIN ? base : quality;
       smooth = 0;
     } else if (quality > 0 && !grown && middle <= SMOOTH && ++smooth >= RESTED) {
       grown = true;
