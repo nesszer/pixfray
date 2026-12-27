@@ -198,6 +198,8 @@ export type Duel = {
   play?: { swings: number; finish: Swing["outcome"]; oneBlow?: true; behindHp?: number };
   /** Until this time chat keeps the result hidden (hiddenResults). */
   revealAt?: number;
+  /** The weekly crown race: "counted" when its points were scored, "capped" past the pair's daily limit (server/crown.ts). */
+  crown?: "counted" | "capped";
 };
 
 /** A refused !fight waiting for its turn: challenger a, target b. */
@@ -397,6 +399,8 @@ export type Snapshot = {
   serverNow: number;
   /** The loot drop as overlays show it. */
   loot: LootShow;
+  /** The weekly crown champion's user id, "" when none (server/crown.ts). */
+  crown: { championId: string };
 };
 
 /** A loot drop as overlays show it (the snapshot's loot and the live { type: "loot" } message): when its window opened and

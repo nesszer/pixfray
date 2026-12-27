@@ -11,6 +11,7 @@ import { customUsage, handleRoomAssets } from "./uploads.ts";
 import type { CatalogEntry } from "./uploads.ts";
 import { rankBefore } from "./ranklog.ts";
 import { leaderboard, onStage } from "./room-leaderboard.ts";
+import { crownBoard, crownOut, setCrownOut } from "./crown.ts";
 export { leaderboard } from "./room-leaderboard.ts";
 import { handleRoomDeveloper, logRoomEvent } from "./developer.ts";
 import { cleanStats, emptyStats, hatUnlocked, knownHat, upgradeRules, validStats } from "./upgrades.ts";
@@ -126,6 +127,8 @@ const EXPORT_TABLES = [
   "custom_pets",
   "owned_items",
   "viewer_sprites",
+  "crown_points",
+  "crown_out",
 ];
 const SHOP_STATUS = {
   no_fighter: 404,
@@ -245,10 +248,13 @@ const ROUTES: { [route: string]: Handler } = {
       ...overlayProgress(room),
       checkinTest: checkinTest(room),
       botCommands: botCommands(room),
+      crownOut: crownOut(room),
       botStatus: room.botStatus(),
       points: pointsView(room),
     });
   },
+  // The weekly crown race: this week's board and the champion (last week's first place). Public, like /leaderboard.
+  "GET /crown": (room) => json(crownBoard(room)),
   // Dollars and style dollars are private: the Worker asks for them (?private=1) only for mods and the owner.
   "GET /leaderboard": (room, { url, channel }) => {
     // ?top=N: the first N rows, ranked fighters only (the /play/ picker asks for 3); anything but 1-100 is absent
@@ -576,6 +582,8 @@ const ADMIN_ACTIONS: { [action: string]: (room: ChannelRoom, ask: AdminAsk) => R
   },
   resetPair: (room, { channel, payload, actorId, actorName }) =>
     answer(resetPair(room, channel, payload.a, payload.b, actorId, actorName), PROFILE_STATUS),
+  crownOut: (room, { channel, payload, actorId, actorName }) =>
+    answer(setCrownOut(room, channel, payload, actorId, actorName), PROFILE_STATUS),
   saveCommand: editCommands,
   deleteCommand: editCommands,
   setCounter: editCommands,

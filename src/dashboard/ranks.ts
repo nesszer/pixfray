@@ -1,7 +1,7 @@
 // The Ranks and Rules tabs: the leaderboard, its podium, and the duel rules filled in from the channel config.
 import { api, emptyRow, errorText, h, $, seconds, CHANNEL } from "../ui.ts";
-import { parseAnswer, parseLeaderboard } from "../parse.ts";
-import type { LeaderRow } from "../parse.ts";
+import { parseAnswer, parseCrownBoard, parseLeaderboard } from "../parse.ts";
+import type { CrownRow, LeaderRow } from "../parse.ts";
 import { state, thumb, entryOf, signedIn, money } from "./state.ts";
 
 export function renderCommands() {
@@ -99,6 +99,56 @@ export async function loadLeaderboard() {
       h("td", { class: "num" }, p.elo),
       h("td", { class: "num" }, p.wins),
       h("td", { class: "num" }, p.losses),
+    );
+  const top = rows.slice(0, 10).map(row);
+  const mine = rows.findIndex((p) => p.userId === me);
+  if (mine >= 10) top.push(row(rows[mine]!, mine)); // !: findIndex found this row
+  tbody.replaceChildren(...top);
+}
+
+// The crown race this week: who wears the crown from last week, then the top 10 and the viewer's own row.
+export async function loadCrown() {
+  const r = parseAnswer(await api("/api/crown/" + CHANNEL), parseCrownBoard, "the crown race");
+  const holder = $("#crown-champ"),
+    tbody = $("#crown-table tbody");
+  holder.hidden = !r.ok;
+  if (!r.ok) {
+    const off = r.status === 403 && r.data?.off;
+    const why = off ? "No race yet: PixFray isn't on for " + CHANNEL + "." : "Couldn't load the race: " + errorText(r);
+    return tbody.replaceChildren(emptyRow(3, why));
+  }
+  const { champion, rows } = r.data;
+  const me = state.session?.user?.id;
+  holder.textContent = champion
+    ? (champion.displayName || champion.username) +
+      " won last week with " +
+      champion.points +
+      " points and wears the crown on stream all week."
+    : "Nobody wears the crown yet. Whoever leads when the week ends wears it on stream all next week.";
+  if (!rows.length) {
+    const cell = h(
+      "td",
+      { colspan: 3 },
+      h("strong", {}, "No fights yet this week, so first place is open."),
+      " Type ",
+      h("code", {}, "!fight @viewer"),
+      " in chat while the stream is live.",
+    );
+    return tbody.replaceChildren(h("tr", { class: "empty" }, cell));
+  }
+  const row = (p: CrownRow, i: number) =>
+    h(
+      "tr",
+      { class: p.userId === me ? "me" : null },
+      h("td", { class: "num" }, i + 1),
+      h(
+        "td",
+        {},
+        p.displayName || p.username,
+        p.userId === me ? h("span", { class: "muted" }, " (you)") : null,
+        p.userId === champion?.userId ? h("span", { class: "badge champion" }, "Champion") : null,
+      ),
+      h("td", { class: "num" }, p.points),
     );
   const top = rows.slice(0, 10).map(row);
   const mine = rows.findIndex((p) => p.userId === me);

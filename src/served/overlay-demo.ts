@@ -66,6 +66,8 @@ export function setupDemoArena() {
     duel: ArenaDuel | null = null,
     lastPair = "",
     nextAt = Date.now() + 1500;
+  // Mochi holds the demo crown
+  const demoChampion = demoProfiles.find((p) => p.displayName === "Mochi")?.userId ?? "";
   const snapshot = () =>
     acceptArenaSnapshot(
       {
@@ -74,6 +76,7 @@ export function setupDemoArena() {
         paused: false,
         chat: { connected: true, lastSeen: Date.now(), status: "enabled" },
         config: { maxHp: 100 },
+        crown: { championId: demoChampion },
         players: demoProfiles,
         duels: duel ? [duel] : [],
         events: [],

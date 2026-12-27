@@ -12,7 +12,7 @@ const REPO = resolve(import.meta.dirname, "..");
 const SYSTEM_PATH = "/usr/bin:/bin";
 const SUCCESS = /^ui: \d+ of \d+ tests ran$/m;
 
-// The fake box. It reads TB_DIR/rules.json: shards maps a shard number to a mode, lines sets the mode for UI_LINES runs.
+// The fake box. It reads TB_DIR/rules.json: shards maps a shard number to a mode, lines sets the mode for line runs.
 // It answers with 20 invented tests whose source lines are 211, 248, ... (211 + 37 * index). Shard i runs the indexes
 // with index % n === i - 1. Modes: ok, omit (drops its first index), dup (also reports index 0), noreport, badall
 // (a different all list), nostart (no start line, exit 125), nosetup (no start line, exit 1), flood (200 numbered lines, a
@@ -26,12 +26,12 @@ const cmd = process.argv.slice(2).pop() || "";
 const start = Date.now();
 const ALL = Array.from({ length: 20 }, (_, i) => 211 + i * 37);
 const shard = /UI_SHARD=(\d+)\/(\d+)/.exec(cmd);
-const lines = /UI_LINES=([\d,]+)/.exec(cmd);
+const lines = /ui-ready\.ts ([\d ]+)$/.exec(cmd);
 let report = null;
 let mode = "ok";
 if (lines) {
   mode = rules.lines || "ok";
-  report = { all: lines[1].split(",").map(Number), ran: mode === "empty" ? [] : [0] };
+  report = { all: lines[1].split(" ").map(Number), ran: mode === "empty" ? [] : [0] };
 } else if (shard) {
   const i = Number(shard[1]);
   const n = Number(shard[2]);
@@ -199,7 +199,7 @@ test("no second run in Chromium when TEST_BROWSER names a browser or there was n
   assert.equal(inChromium(noBox).length, 0);
 });
 
-test("a test line reruns only that test: one box call with UI_LINES, for the line and the line after it", (t) => {
+test("a test line reruns only that test: one box call that uses the ready server, for the line and the line after it", (t) => {
   const L = firstWithPageLine();
   for (const line of [L, L + 1]) {
     const tools = fakeTools(t, {});
@@ -208,7 +208,7 @@ test("a test line reruns only that test: one box call with UI_LINES, for the lin
     assert.equal(r.status, 0, out);
     const cs = calls(tools.log);
     assert.equal(cs.length, 1, "expected one box call for line " + line + ", got " + cs.length);
-    assert.ok(cs[0]?.cmd.includes("UI_LINES=" + L), "command lacks UI_LINES=" + L);
+    assert.ok(cs[0]?.cmd.endsWith("scripts/ui-ready.ts " + L), "command does not run line " + L);
     assert.ok(!cs[0]?.cmd.includes("UI_SHARD="), "a line run must not set UI_SHARD");
     assert.doesNotMatch(out, SUCCESS, out);
   }

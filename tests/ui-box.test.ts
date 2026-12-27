@@ -9,13 +9,14 @@ import {
   SHARDS,
   chooseLines,
   coverage,
+  linesRun,
   picks,
   readReport,
   readSelection,
   rerunLines,
+  shardRun,
   shareOut,
   testSpans,
-  uiRemote,
   uiSummary,
   timeLine,
   wrongSeconds,
@@ -78,15 +79,13 @@ test("a line picks its test by the call line or a line inside it, and anything e
   assert.throws(() => chooseLines(["abc"], SMALL), /^Error: ui: "abc" is not a line number of tests\/ui\.ts$/);
 });
 
-test("the selection comes from the arguments, then UI_LINES, then UI_SHARD", () => {
+test("the selection comes from the arguments, then UI_SHARD", () => {
   assert.deepEqual(readSelection([], {}, SMALL), { kind: "all" });
-  assert.deepEqual(readSelection([], { UI_SHARD: "", UI_LINES: "" }, SMALL), { kind: "all" });
+  assert.deepEqual(readSelection([], { UI_SHARD: "" }, SMALL), { kind: "all" });
   assert.deepEqual(readSelection(["3"], { UI_SHARD: "1/7" }, SMALL), { kind: "lines", starts: [2] });
-  assert.deepEqual(readSelection([], { UI_LINES: "2,6" }, SMALL), { kind: "lines", starts: [2, 6] });
   assert.deepEqual(readSelection([], { UI_SHARD: "7/7" }, SMALL), { kind: "shard", index: 7, count: 7 });
   for (const bad of ["0/7", "8/7", "1/0", "1", "a/b", "1.5/7"])
     assert.throws(() => readSelection([], { UI_SHARD: bad }, SMALL), /UI_SHARD must be i\/n, got/, bad);
-  assert.throws(() => readSelection([], { UI_SHARD: "1/7", UI_LINES: "2" }, SMALL), /cannot both be set/);
 });
 
 test("a run's report is read from its last report line, and a broken one counts as none", () => {
@@ -137,7 +136,7 @@ test("the rerun lines of an output are listed once each", () => {
 });
 
 test("the box command is short enough, starts the chosen browser and holds no secret", () => {
-  const remote = uiRemote("UI_SHARD=3/7", "blood");
+  const remote = shardRun(3, "blood").at(-1) ?? "";
   assert.ok(remote.length < 4000, String(remote.length));
   assert.match(
     remote,
@@ -146,8 +145,16 @@ test("the box command is short enough, starts the chosen browser and holds no se
   const lines = remote.split("\n");
   const setup = lines.indexOf("bash scripts/box-browser.sh blood");
   assert.ok(setup > 0 && setup < lines.indexOf("echo " + STARTED), "the browser is set up before the start line");
-  assert.match(uiRemote("UI_SHARD=3/7", "chromium"), /box-browser\.sh chromium\n[^]*env TEST_BROWSER=chromium /);
+  assert.match(shardRun(3, "chromium").at(-1) ?? "", /box-browser\.sh chromium\n[^]*env TEST_BROWSER=chromium /);
   assert.doesNotMatch(remote, /[0-9a-f]{64}/i);
+});
+
+test("a line run keeps its box awake, and leaves .dev.vars alone, or every run would need a new server", () => {
+  const args = linesRun([2, 6], "blood");
+  const remote = args.pop() ?? "";
+  assert.deepEqual(args, ["run", "--stay", "5m"]);
+  assert.match(remote, / TEST_BROWSER=blood [^\n]* node scripts\/ui-ready\.ts 2 6$/);
+  assert.doesNotMatch(remote, /\.dev\.vars/);
 });
 
 test("box tests use Blood Browser unless TEST_BROWSER names Chromium", () => {
