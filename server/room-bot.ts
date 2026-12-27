@@ -32,6 +32,7 @@ import {
   chatFeedbackUsageText,
   chatGiveText,
   chatHelpText,
+  chatNewWeekText,
   chatReplyText,
   chatResultText,
   chatTarget,
@@ -68,12 +69,13 @@ import {
   lootLive,
   owned,
   ownsItem,
-  payDuels,
+  settleDuels,
   resetPair,
   streamNews,
   wallet,
 } from "./room-economy.ts";
 import { nextDropAt, nextReminderAt, timersParked } from "./room-parking.ts";
+import { crownResult, markNewWeek, newWeek } from "./crown.ts";
 import { cosmeticItem } from "./cosmetics.ts";
 import {
   LOOT_OPEN_STALE_MS,
@@ -309,7 +311,8 @@ export async function botCommand(
     );
   }
   if (off) return json({ ok: true, reason: "bot_off", reply: "" });
-  if (!fake) await postResults(room, channel, Date.now());
+  const heardAt = Date.now();
+  if (!fake) await postResults(room, channel, heardAt);
   if (feedbackWord) {
     // Every viewer, live or offline, with no saved fighter. The row is saved before say(), so a full reply cap still saves.
     const userId = validUserId(ev.chatter_user_id),
@@ -416,6 +419,7 @@ export async function botCommand(
       subscriptionId,
       botId: validUserId(msg.botId),
     });
+    if (!fake && action === "checkin" && out.reason === "checked_in") await postNewWeek(room, channel, heardAt);
     const expired = expiredLines(room, room.readState(channel), since);
     lines = [
       ...expired,
@@ -1023,7 +1027,7 @@ export function processChatMessage(
         }
       }
     }
-    let changed = payDuels(room, state) || steps.some((r) => r.changed);
+    let changed = settleDuels(room, state, now) || steps.some((r) => r.changed);
     if (changed || now - (Number(state.chat.lastSeen) || 0) >= LAST_SEEN_WRITE_MS) {
       state.chat.lastSeen = now;
       room.writeState(state);
@@ -1418,6 +1422,7 @@ async function postResultsOnce(room: ChannelRoom, channel: string, now: number):
   const name = (id: string) => fighterName(room, state, id);
   for (const d of due) {
     // in reveal order; one that can't go out now stops the rest, so chat keeps the order
+    if (d.crown) await postNewWeek(room, channel, d.revealAt ?? now);
     const loser = d.winnerId === d.a ? d.b : d.a;
     const line = chatResultText({
       ...d,
@@ -1430,6 +1435,7 @@ async function postResultsOnce(room: ChannelRoom, channel: string, now: number):
       lPay: d.payout?.[loser],
       wHp: d.hp[d.winnerId as string],
       wMax: d.maxHp?.[d.winnerId as string] ?? d.rules?.maxHp,
+      crown: crownResult(room, d, now),
     });
     const { replies } = sendBotLines(room, [line], channel, 1);
     if (!replies.length) return;
@@ -1443,6 +1449,21 @@ async function postResultsOnce(room: ChannelRoom, channel: string, now: number):
       d.revealAt,
     );
   }
+}
+
+// Who won last week's crown, once a week: before the first ranked result or on the first !daily. Marked before the send,
+// so two at once say it once; a send that fails is tried again at the next chance and never holds up the line after it.
+async function postNewWeek(room: ChannelRoom, channel: string, now: number): Promise<void> {
+  const won = newWeek(room, now),
+    sender = won && botSender(room);
+  if (!won || !sender) return;
+  const text = chatNewWeekText(won, room.readState(channel).config.botCompact);
+  const line = sendBotLines(room, [text], channel, 1).replies[0];
+  if (!line) return;
+  markNewWeek(room, now);
+  const { out, failed } = await sendAsBot(room, sender, line);
+  noteBotSent(room, channel, [out]);
+  if (failed) markNewWeek(room, now, false);
 }
 
 type BotSender = { broadcaster_id: string; bot_id: string; origin: string };

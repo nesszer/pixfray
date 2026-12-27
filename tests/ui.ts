@@ -633,11 +633,20 @@ const myFighter = (fields: object) => ({
   lastSeen: now,
   ...fields,
 });
+// The crown race (GET /api/crown/:channel): Pixel won last week; this week Knight leads with 21 points.
+const crownBoard = {
+  champion: { userId: "u-pixel", username: "pixel", displayName: "Pixel", points: 31, wins: 10, losses: 1 },
+  rows: [
+    { userId: "u-knight", username: "knight", displayName: "Knight", points: 21, wins: 7, losses: 0 },
+    { userId: "u-pixel", username: "pixel", displayName: "Pixel", points: 16, wins: 5, losses: 1 },
+  ],
+};
 // A signed-in viewer on nesszerra: the profile answer (or handler), and the leaderboard when one is given.
 async function stubViewer(page: Page, profile: object | null | ((r: Route) => unknown), lb?: unknown[]) {
   await stubSession(page, user);
   await page.route("**/api/access/nesszerra", (r) => json(r, viewerAccess));
   if (lb) await page.route("**/api/leaderboard/nesszerra*", (r) => json(r, lb));
+  await page.route("**/api/crown/nesszerra*", (r) => json(r, crownBoard));
   await page.route("**/api/profile/nesszerra", (r) => (typeof profile === "function" ? profile(r) : json(r, profile)));
 }
 type AdminStub = {
@@ -658,6 +667,7 @@ async function stubAdmin(page: Page, o: AdminStub = {}) {
   await stubSession(page, o.who ?? mod, o.isOwner);
   await page.route("**/api/access/" + ch, (r) => json(r, access));
   await page.route("**/api/leaderboard/" + ch + "*", (r) => json(r, o.lb ?? []));
+  await page.route("**/api/crown/" + ch + "*", (r) => json(r, crownBoard));
   await page.route("**/api/assets/" + ch, (r) =>
     json(r, {
       items: [],
@@ -1219,6 +1229,23 @@ try {
       await textHas(page, "#upgrade-list", /2 \/ 16 \+1/, "the mouse adds +1 power past the points");
       await textHas(page, "#upgrade-list", /\+12% damage dealt \(1 from your pet\)/, "plain numbers, pet included");
       await noOverflow(page, "viewer signed-in " + s.name);
+      // the crown race above the leaderboard: last week's winner, rows, and no sideways scroll at this width
+      await page.locator("#tab-ranks").click();
+      await page.waitForFunction(() => document.querySelectorAll("#crown-table tbody tr").length === 2);
+      await textHas(
+        page,
+        "#crown-champ",
+        /Pixel won last week with 31 points and wears the crown/,
+        "the champion is named at " + s.name,
+      );
+      await textHas(
+        page,
+        "#crown-table tbody tr:nth-child(2)",
+        /Pixel\s*Champion\s*16/,
+        "the tag follows the champion",
+      );
+      await shot(page, "viewer-ranks-" + s.name, false);
+      assert.ok(await fitsWrap(page, "#crown-table"), "crown table fits without sideways scrolling at " + s.name);
       if (s.name !== "1280") {
         // phones: explanation tables wrap instead of scrolling sideways, and the fighter bar stays at the bottom while picking
         await page.locator("#tab-rules").click();

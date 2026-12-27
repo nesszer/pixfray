@@ -9,6 +9,7 @@ import { hatPrice, parseRoll, petCatalog, rollLegendary } from "./pets.ts";
 import { buildOf, COSMETIC_KINDS, cosmeticItem, cosmeticPrice, MAX_BUILDS, slotPrice } from "./cosmetics.ts";
 import type { CosmeticKind } from "./cosmetics.ts";
 import type { CheckinReply, GiveReply } from "./replies.ts";
+import { crownCheckin, recordCrown } from "./crown.ts";
 import type { Duel, GameState } from "./model.ts";
 import { errorText, getProfile, getProfileByUsername, MAX_DOLLARS, safeJsonParse } from "./room-shared.ts";
 import type { JsonObject, ProfileTable } from "./room-shared.ts";
@@ -101,7 +102,16 @@ export async function checkin(
       active.bonus = bonus;
       room.writeState(state);
     } // the next duel counts the new points
-    return { reason: "checked_in", streak, points, milestone, freeMiss, total, unspent };
+    return {
+      reason: "checked_in",
+      streak,
+      points,
+      milestone,
+      freeMiss,
+      total,
+      unspent,
+      crown: crownCheckin(room, userId, now),
+    };
   });
 }
 
@@ -522,9 +532,15 @@ export function resetPair(
   };
 }
 
+// What a finished duel is worth to its fighters: dollars, then points in the weekly crown race. Both always run.
+export function settleDuels(room: ChannelRoom, state: GameState, now: number): boolean {
+  const paid = payDuels(room, state);
+  return recordCrown(room, state, now) || paid;
+}
+
 // Dollars for finished duels: game.ts finishDuel sets duel.payout, and this adds it to the saved profiles once
 // (duel.paid). Called inside the transaction that wrote the result; returns true when the state needs writing.
-export function payDuels(room: ChannelRoom, state: GameState): boolean {
+function payDuels(room: ChannelRoom, state: GameState): boolean {
   let paid = false;
   // paid is the room's own mark, kept on the duel but not part of the game's Duel type
   for (const duel of state.duels as (Duel & { paid?: boolean })[]) {

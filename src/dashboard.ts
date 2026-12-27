@@ -21,7 +21,7 @@ import {
   watchChat,
   KNOWN_KEY,
 } from "./dashboard/save.ts";
-import { renderCommands, loadLeaderboard } from "./dashboard/ranks.ts";
+import { renderCommands, loadCrown, loadLeaderboard } from "./dashboard/ranks.ts";
 import { pickChannel } from "./dashboard/picker.ts";
 import "./dashboard/practice-view.ts";
 skyBackdrop();
@@ -209,6 +209,7 @@ async function init() {
   welcome();
   if (!restoreDraft()) loadOthers();
   loadLeaderboard();
+  loadCrown();
   if (signedIn() && !state.off) initSpriteMaker({ onChange: reloadCharacters });
 }
 // The viewer removed their approved sprite: the server put fighters wearing it back on the default character.

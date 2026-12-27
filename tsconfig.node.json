@@ -36,6 +36,7 @@
     "tests/arena-client.test.ts",
     "tests/overlay-welcome.test.ts",
     "tests/atlas.test.ts",
+    "tests/crown-overlay.test.ts",
     "tests/cosmetics.test.ts",
     "tests/spritify.test.ts",
     "tests/rig.test.ts",

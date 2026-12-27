@@ -51,6 +51,8 @@ export const arena: {
   cap: number;
   /** The duel banner (off, top or bottom): the channel setting wins; ?announce= covers the demo and the first moment. */
   announce: string | null | undefined;
+  /** The weekly crown holder's user id; "" for none. overlay-sync.ts writes it from the snapshot's crown field. */
+  championId: string;
 } = {
   chat: null,
   transport: arenaDemo ? "demo" : "connecting",
@@ -61,6 +63,7 @@ export const arena: {
   paused: false,
   cap: urlCap,
   announce: ANNOUNCE.includes(params.get("announce")) ? params.get("announce") : "off",
+  championId: "",
 };
 
 export type Span = { start: number; until: number };

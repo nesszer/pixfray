@@ -90,7 +90,7 @@ type PickerData = {
 };
 // A turned-off channel keeps its admin page (to turn it back on) and its public lists; the overlay feed, the viewer
 // page's state and profile saves are refused.
-const OPEN_WHEN_PAUSED = ["access", "admin", "leaderboard", "catalog", "assets", "pets", "sprites"];
+const OPEN_WHEN_PAUSED = ["access", "admin", "leaderboard", "crown", "catalog", "assets", "pets", "sprites"];
 const WRITE_ROUTES = ["profile", "shop", "assets", "pets", "admin", "sprite", "sprites"];
 // Raw call into a ChannelRoom. Adds the internal secret and channel binding; the caller owns method/body.
 function roomFetch(request: Request | null, env: Env, channel: string, path: string, init: RequestInit = {}) {
@@ -732,8 +732,7 @@ const getOnly =
   async (a) =>
     a.request.method === "GET" ? route(a) : json({ error: "Method not allowed" }, 405);
 const ROUTES = {
-  // The public snapshot, the same for every viewer, kept 2 s in the colo's cache (server/edge-cache.ts). Stored
-  // only when `share` allows it.
+  // The public snapshot: kept 2 s in the colo's cache (server/edge-cache.ts) for every viewer when `share` allows it.
   state: getOnly(({ request, env, url, channel, share, ctx }) =>
     edgeCached(url.origin + url.pathname, EDGE_TTL.state, ctx, () => internal(request, env, channel, "/state"), {
       store: share,
@@ -745,6 +744,7 @@ const ROUTES = {
   ),
   profile,
   leaderboard: getOnly(leaderboard),
+  crown: getOnly(({ request, env, channel }) => internal(request, env, channel, "/crown")),
   // Saved looks for the overlay: public, the same fields the leaderboard shows, kept 2 s in the colo's cache per login
   // list, when `share` allows it, as for state.
   looks: getOnly(({ request, env, url, channel, share, ctx }) => {

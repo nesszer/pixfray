@@ -483,6 +483,11 @@ table.data img.sprite-thumb {
   line-height: 1.5;
   color: var(--text-2);
 }
+.badge.champion {
+  margin-left: var(--space-2);
+  color: var(--accent);
+  border-color: currentColor;
+}
 .badge.positive {
   color: var(--positive);
   border-color: currentColor;

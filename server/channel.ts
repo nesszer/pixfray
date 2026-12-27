@@ -59,7 +59,8 @@ import {
   queueHeld,
   sendAsBot,
 } from "./room-bot.ts";
-import { botMayPost, currentStream, payDuels, streamNews, syncPetBoosts } from "./room-economy.ts";
+import { botMayPost, currentStream, settleDuels, streamNews, syncPetBoosts } from "./room-economy.ts";
+import { champion, createCrownTables, forgetCrown } from "./crown.ts";
 import { ensureSentrySchema } from "./sentry.ts";
 import { ensureFeedbackSchema } from "./feedback.ts";
 import { parkIfOffline, timersParked, unparkForOverlay, unparkIfLive } from "./room-parking.ts";
@@ -238,6 +239,7 @@ export class ChannelRoom extends DurableObject<Env> {
       str("pet"),
     ]);
     ensureBalanceTriggers(sql);
+    createCrownTables(sql);
     const rolled = ensurePetSchema(sql);
     ensureSpriteSchema(sql);
     for (const [table, columns] of SPRITE_COLUMNS) addColumns(sql, table, columns);
@@ -400,9 +402,7 @@ export class ChannelRoom extends DurableObject<Env> {
     this.stateCache = { document, state: { channel: state.channel, value: normalizedState(state.channel, state) } };
   }
 
-  /**
-   * ctx.storage.transactionSync for any work that may call writeState: a throw rolls back and drops the state cache.
-   */
+  /** ctx.storage.transactionSync for any work that may call writeState: a throw rolls back and drops the state cache. */
   transaction<T>(fn: () => T): T {
     try {
       return duringWrite(this.ctx, () => this.ctx.storage.transactionSync(fn));
@@ -423,7 +423,7 @@ export class ChannelRoom extends DurableObject<Env> {
         const profile = result.state.players.find((item) => item.userId === userId);
         if (profile?.registered && !profile.bot) upsertProfile(this, profile);
       }
-      if (payDuels(this, result.state) || result.changed) this.writeState(result.state);
+      if (settleDuels(this, result.state, now) || result.changed) this.writeState(result.state);
       // A rank reset or restore also clears the saved loss run (comeback sync, server/upgrades.ts); otherwise the next
       // chat line reloads it onto the fighter.
       if (result.resetAllRanks) {
@@ -511,14 +511,12 @@ export class ChannelRoom extends DurableObject<Env> {
   }
 
   deleteProfile(userId: string): void {
-    const login = this.ctx.storage.sql
-      .exec<{ username: string }>("SELECT username FROM profiles WHERE user_id = ?", userId)
-      .toArray()[0]?.username;
-    if (login) (this.goneLooks ||= new Set()).add(login.toLowerCase());
+    const { sql } = this.ctx.storage;
+    const named = sql.exec<{ username: string }>("SELECT username FROM profiles WHERE user_id = ?", userId).toArray();
+    if (named[0]) (this.goneLooks ||= new Set()).add(named[0].username.toLowerCase());
     this.flushLooksSoon();
-    this.ctx.storage.sql.exec("DELETE FROM profiles WHERE user_id = ?", userId);
-    this.ctx.storage.sql.exec("DELETE FROM owned_items WHERE user_id = ?", userId);
-    this.ctx.storage.sql.exec("DELETE FROM builds WHERE user_id = ?", userId);
+    for (const t of ["profiles", "owned_items", "builds"]) sql.exec(`DELETE FROM ${t} WHERE user_id = ?`, userId);
+    forgetCrown(this, userId);
   }
 
   lookChanged(userId: unknown): void {
@@ -598,6 +596,7 @@ export class ChannelRoom extends DurableObject<Env> {
       build: String(this.env?.CF_VERSION_METADATA?.id || ""), // overlays reload themselves when a new deploy lands
       serverNow: Date.now(), // lets overlays on a PC with a wrong clock convert event times (arena-client.js)
       loot: lootShow(this, state.config),
+      crown: { championId: champion(this, Date.now())?.userId ?? "" },
     };
   }
 

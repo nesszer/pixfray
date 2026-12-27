@@ -166,6 +166,7 @@ export function acceptArenaSnapshot(incoming: ArenaSnapshot, metadata: { revisio
   const snapshot = welcomeMerge(incoming);
   arena.chat = snapshot.chat || null;
   if (snapshot.config) arena.config = snapshot.config;
+  if (snapshot.crown) arena.championId = snapshot.crown.championId;
   if (ANNOUNCE.includes(arena.config.announce)) arena.announce = arena.config.announce;
   // Overlay switches: each link value settles against the channel setting, so a snapshot never fights the link (switches.ts).
   for (const s of OVERLAY_SWITCHES) switches[s.key] = switchOn(switchParams[s.key], arena.config[s.key], s);

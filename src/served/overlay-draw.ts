@@ -9,6 +9,7 @@ import { drawPet } from "./pets.ts";
 import { dot } from "./pixels.ts";
 import { parseDemoMessage, warnOnce } from "./parse.ts";
 import { startBeanDuel } from "./overlay-demo.ts";
+import { CHAMPION_NAME, drawCrown } from "./crown.ts";
 import type { ArenaDuel } from "./parse.ts";
 import { readableColor, truncateText } from "./text.ts";
 import {
@@ -396,14 +397,20 @@ function draw(now: number) {
       const half = barWidth / 2 + 4; // the bar and its "hp/max" text: bubbles stay clear
       bars.push({ lo: p.x - half, hi: p.x + half, top: y - s - 40, bottom: y - s - 8 });
     }
+    // the champion wears the crown above its head (none while knocked out) and its nameplate says so
+    const champion = arena.championId !== "" && p.userId === arena.championId;
+    if (champion && !(p.koUntil > clock)) {
+      const crown = drawCrown(ctx, p.x, y - s - (health ? 44 : 6), s, now);
+      if (crown) bars.push(crown); // nameplates and bubbles keep clear of it
+    }
     const shownElo = replayRatings(p.userId)?.before ?? p.arenaProfile?.elo;
     const ranked = p.arenaProfile?.registered;
     const text = ranked && Number.isFinite(Number(shownElo)) ? `${p.label} · ${Math.round(Number(shownElo))}` : p.label;
     p.labelWidth = textWidth(ctx, NAME_FONT, text); // measured once per text, not every frame
-    const title = ranked ? TITLES[p.title] || "" : "";
+    const title = champion ? "CHAMPION" : ranked ? TITLES[p.title] || "" : "";
     labels.push({
       text,
-      color: nameColor(p.color),
+      color: champion ? CHAMPION_NAME : nameColor(p.color),
       x: p.x,
       y: Math.round(y) + 18,
       w: p.labelWidth,
