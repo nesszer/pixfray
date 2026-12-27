@@ -165,8 +165,6 @@ export function isAnimatedPng(bytes: Uint8Array): boolean {
   return false;
 }
 
-// Submit body (label and image already strings, parseSpriteSubmit) -> { label, bytes, width, height, ai } or
-// { status, reason, error }.
 // A sprite name without control characters or runs of spaces; "" when it is empty or too long.
 export function cleanLabel(raw: string): string {
   const label = raw
@@ -176,6 +174,8 @@ export function cleanLabel(raw: string): string {
   return label.length > SPRITE_LIMITS.maxLabel ? "" : label;
 }
 
+// Submit body (label and image already strings, parseSpriteSubmit) -> { label, bytes, width, height, ai } or
+// { status, reason, error }.
 export function validateSprite(
   body: Omit<SpriteSubmit, "ai"> & { ai?: boolean },
 ): OrRefusal<SpriteUpload, SpriteRefusal> {

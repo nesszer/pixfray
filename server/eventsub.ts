@@ -726,7 +726,7 @@ export async function sendChatMessage(
     for (const wait of [1100, 2200]) {
       if (r.status !== 429) break;
       const spent = r.headers.get("Ratelimit-Remaining")?.trim() === "0";
-      const reset = spent ? resetWaitMs(r.headers.get("Ratelimit-Reset"), Date.now()) : null;
+      const reset = spent ? resetWaitMs(r.headers.get("Ratelimit-Reset")) : null;
       if (reset !== null && reset > 2000) break;
       await sleep(Math.max(wait, reset ?? 0));
       r = await appHelix(env, "POST", "/chat/messages", body);

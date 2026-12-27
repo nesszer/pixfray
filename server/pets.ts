@@ -130,16 +130,6 @@ export function petOf(id: string, custom: unknown = "", roll: unknown = "") {
   return TIERS.includes(tier) ? { id, tier, boost: tierBoost(tier, stat, stat2, parseRoll(roll)) } : null;
 }
 
-// "+2 power" / "+2 power, +1 guard" / "+1 power, guard and luck" / "+1 guard, crit, dodge and vitality" (same wording
-// as the viewer page). Three or more stats with the same boost share one number.
-export function boostText(boost: Stats): string {
-  const keys = STATS.filter((k) => boost?.[k] > 0);
-  const first = keys[0];
-  if (first && keys.length >= 3 && keys.every((k) => boost[k] === boost[first]))
-    return `+${boost[first]} ${keys.slice(0, -1).join(", ")} and ${keys.at(-1)}`;
-  return keys.map((k) => `+${boost[k]} ${k}`).join(", ");
-}
-
 const petPrice = (tier: string, config: PetPriceConfig | null | undefined): number | null =>
   // An unknown tier reads PRICE_KEYS as undefined, and config[undefined] as undefined, so ?? gives null
   config?.[PRICE_KEYS[tier as keyof typeof PRICE_KEYS]] ?? null;
