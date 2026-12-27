@@ -1244,11 +1244,6 @@ try {
         /Pixel\s*Champion\s*16/,
         "the tag follows the champion",
       );
-      // the picture waits for the tab's fade-in to end
-      await page
-        .locator("#panel-ranks")
-        .evaluate((n) => Promise.all([n, ...n.children].flatMap((e) => e.getAnimations().map((a) => a.finished))));
-      await shot(page, "viewer-ranks-" + s.name, "#panel-ranks");
       assert.ok(await fitsWrap(page, "#crown-table"), "crown table fits without sideways scrolling at " + s.name);
       if (s.name !== "1280") {
         // phones: explanation tables wrap instead of scrolling sideways, and the fighter bar stays at the bottom while picking
@@ -1282,6 +1277,13 @@ try {
         await page.screenshot({ path: shots + "/viewer-signed-in-picking-" + s.name + ".png" });
       }
       await page.screenshot({ path: shots + "/viewer-signed-in-" + s.name + ".png", fullPage: true });
+      // last, because it scrolls the page
+      await page.locator("#tab-ranks").click();
+      // the picture waits for the tab's fade-in to end
+      await page
+        .locator("#panel-ranks")
+        .evaluate((n) => Promise.all([n, ...n.children].flatMap((e) => e.getAnimations().map((a) => a.finished))));
+      await shot(page, "viewer-ranks-" + s.name, "#panel-ranks");
     });
 
   // 3a. A purchase the server took but whose answer the page can't read: the page says it may have gone through and
