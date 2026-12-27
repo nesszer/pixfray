@@ -120,8 +120,11 @@ The duel is rolled at once, the moment the challenge is accepted.
   counted fights nobody wears it.
 - The Ranks tab shows the race: the top 10, and your own row below it when you're further down.
 - In chat the winner's result line adds "+3 crown points, now 3rd, 4 behind Pixel.", and `!daily` adds your place and
-  who to fight next. Once a week, before the first ranked result or on the first `!daily`, the bot names last week's
-  winner.
+  who to fight next. Once a week, right after a ranked result, the bot names last week's winner.
+- Mods can take someone out of the race on the mod page (**Players** tab, "Take a fighter out of the weekly crown
+  race") and put them back there. They keep their fighter, rank, dollars and items. Their fights score no crown points
+  for either side, and if they wear the crown it goes to last week's runner-up. A Twitch ban or timeout doesn't do this
+  by itself.
 
 ## Ranked and unrated duels
 

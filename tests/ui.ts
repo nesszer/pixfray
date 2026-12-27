@@ -1953,6 +1953,16 @@ try {
                 amount: body.payload.amount,
                 dollars: 75,
               });
+            if (body.action === "crownOut") {
+              const cara = { userId: "u-cara", username: "cara", displayName: "Cara" };
+              const { out } = body.payload;
+              return json(r, {
+                ok: true,
+                reason: out ? "crown_out" : "crown_in",
+                displayName: "Cara",
+                crownOut: out ? [cara] : [],
+              });
+            }
             if (body.action === "disconnectChat") {
               chatStatus = { ...chatStatus, connected: false, status: "disconnected", subscriptionId: "" };
               return json(r, { ok: true, reason: "chat_disconnected", revision: 52, chatStatus });
@@ -2199,6 +2209,16 @@ try {
         await page.locator("#gift-send").click();
         await waitText(page, "#gift-status", /^Gave/);
         assert.deepEqual(posts.at(-1), { action: "giftDollars", payload: { username: "Cara", amount: 25 } });
+        // the crown race: out by Twitch name, back in from the list
+        await page.locator("#crown-out-user").fill("@Cara");
+        await page.locator("#crown-out-send").click();
+        await waitText(page, "#crown-out-status", /^Cara is out of/);
+        assert.deepEqual(posts.at(-1), { action: "crownOut", payload: { username: "Cara", out: true } });
+        await shot(page, "admin-crown-out", "section[aria-labelledby=crown-out-title]");
+        await page.locator("#crown-out").getByRole("button", { name: "Put Cara back in the crown race" }).click();
+        await waitText(page, "#crown-out-status", /^Cara is back in/);
+        assert.deepEqual(posts.at(-1), { action: "crownOut", payload: { username: "cara", out: false } });
+        await textHas(page, "#crown-out", /Nobody/);
         // config: invalid value blocks save, valid value saves only the changed field
         await page.click("#tab-rules");
         await visibleIs(page, "#history", false, "version history starts collapsed");

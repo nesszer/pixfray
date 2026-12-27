@@ -415,6 +415,38 @@ onSubmit("#pair-form", async () => {
     typeof r.data.left === "number" ? `${r.data.left} ranked duels left this stream.` : "no limit on this channel.";
   setStatus(status, `Reset ${r.data.a} and ${r.data.b}: ${left}`, "ok");
 });
+// The weekly crown race: who a mod took out of it (server/crown.ts setCrownOut), each with a way back in.
+export function renderCrownOut() {
+  const rows = (admin().crownOut || []).map((p) =>
+    row([
+      p.displayName || p.username,
+      button("Put back", (b) => setCrownOut(b, p.username, false), {
+        "data-key": "crown-in:" + p.userId,
+        "aria-label": `Put ${p.displayName || p.username} back in the crown race`,
+      }),
+    ]),
+  );
+  fillTable("crown-out", rows, 2, "Nobody: every fighter is in the race.");
+}
+async function setCrownOut(b: HTMLButtonElement, username: string, out: boolean) {
+  const status = $("#crown-out-status");
+  setStatus(status, "Saving…");
+  const r = await busy(b, () => post({ action: "crownOut", payload: { username, out } }));
+  if (!r.ok) {
+    const why =
+      r.status === 404 ? `${username} has no saved fighter on ${CHANNEL}.` : `Couldn't save: ${errorText(r)}.`;
+    return setStatus(status, why, "error");
+  }
+  setStatus(status, `${r.data.displayName} is ${out ? "out of" : "back in"} the crown race.`, "ok");
+  if (out) $<HTMLInputElement>("#crown-out-user").value = "";
+  admin().crownOut = r.data.crownOut;
+  renderCrownOut();
+}
+onSubmit("#crown-out-form", async () => {
+  const username = nameIn("#crown-out-user");
+  if (!NAME.test(username)) return setStatus($("#crown-out-status"), "Type the viewer's Twitch name.", "error");
+  await setCrownOut($<HTMLButtonElement>("#crown-out-send"), username, true);
+});
 // Countdown text in the duels table ages; refresh it every few seconds without refetching.
 setInterval(() => {
   if (S.admin && !document.hidden) renderDuels();

@@ -416,6 +416,7 @@ const ADMIN = {
   customUsage: opt(isObject),
   checkinTest: opt(orNull(isObject)),
   botCommands: opt(isObject),
+  crownOut: opt(listOf(isObject)),
   points: opt(isObject),
 };
 /** GET /api/admin/:channel: the room's state plus the mod page's panels. */
@@ -426,6 +427,7 @@ type OneLevel = {
   customUsage: { count: number; limit?: number; bytes: number };
   checkinTest: { until: number; by?: string } | null;
   botCommands: { commands: { name: string; reply: string }[]; counters: { name: string; value: number }[] };
+  crownOut: { userId: string; username: string; displayName: string }[];
   points: PointsPanel;
 };
 export const parseAdmin = shape<Spec, Admin>(ADMIN, "admin", ROOM_LISTS);

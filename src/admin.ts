@@ -18,7 +18,7 @@ import { skyBackdrop } from "./scrub.ts";
 import site from "../site.config.js";
 import { parseAccess, parseAnswer, parseSession } from "./parse.ts";
 import { S, BARE, RENDER, gate, load, loadLeaderboard, connectLive } from "./admin/state.ts";
-import { renderSummary, renderDuels, renderPlayers, renderRanks } from "./admin/arena.ts";
+import { renderSummary, renderDuels, renderPlayers, renderRanks, renderCrownOut } from "./admin/arena.ts";
 import { renderConfig, renderHistory } from "./admin/rules.ts";
 import { renderUsage, loadCustom, loadPets, loadSprites, mountUploads } from "./admin/characters.ts";
 import { renderChat, renderChecklist, renderCheckinTest, noteBotJoined, openSetupStep } from "./admin/stream.ts";
@@ -32,6 +32,7 @@ RENDER.all = [
   renderDuels,
   renderPlayers,
   renderRanks,
+  renderCrownOut,
   renderConfig,
   renderHistory,
   renderUsage,

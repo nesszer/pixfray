@@ -427,9 +427,7 @@ export async function botCommand(
         ? await botAnswer(room, channel, input, out, { botId, origin, subscriptionId })
         : []),
     ];
-    const body = sendBotLines(room, lines, channel, expired.length);
-    if (!fake && action === "checkin" && out.reason === "checked_in") await postNewWeek(room, channel, heardAt);
-    return json(body);
+    return json(sendBotLines(room, lines, channel, expired.length));
   }
   return json(sendBotLines(room, lines, channel));
 }
@@ -1439,7 +1437,6 @@ async function postResultsOnce(room: ChannelRoom, channel: string, now: number):
     });
     const { replies } = sendBotLines(room, [line], channel, 1);
     if (!replies.length) return;
-    if (d.crown) await postNewWeek(room, channel, d.revealAt ?? now);
     // A failed call is retried; a line Twitch dropped (AutoMod, chat settings) would drop again, so it counts as done.
     const { out, failed } = await sendAsBot(room, sender, replies[0]!); // checked non-empty above
     noteBotSent(room, channel, [out]);
@@ -1450,9 +1447,12 @@ async function postResultsOnce(room: ChannelRoom, channel: string, now: number):
       d.revealAt,
     );
   }
+  const raced = due.findLast((d) => d.crown);
+  if (raced) await postNewWeek(room, channel, raced.revealAt ?? now);
 }
 
-// Last week's winner (sayNewWeek). Called once the line after it has its place under the cap; takes no reserved line.
+// Last week's winner (sayNewWeek), only after every due result went out, so it never takes a result's place under a cap.
+// Takes no reserved line; when it can't go out, the next ranked result brings it.
 const postNewWeek = (room: ChannelRoom, channel: string, now: number): Promise<void> =>
   sayNewWeek(room, now, async (won) => {
     const text = chatNewWeekText(won, room.readState(channel).config.botCompact);

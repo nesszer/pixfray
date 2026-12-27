@@ -5,6 +5,7 @@ import {
   champion,
   crownBoard,
   crownCheckin,
+  crownOut,
   crownResult,
   forgetCrown,
   newWeek,
@@ -191,7 +192,7 @@ test("GET /crown and the snapshot name the champion", async () => {
   assert.deepEqual([status, body.champion.displayName, body.champion.points, body.rows], [200, "bob", 9, []]);
 });
 
-test("the bot says the winner's crown points and place, after last week's winner, each once", async (t) => {
+test("the bot says the winner's crown points and place, then last week's winner, each once", async (t) => {
   const tw = fakeTwitch(t);
   const r = await botRoom(tw.env, "alice", "bob", "cara");
   lastWeek(r, { u3: 31, u1: 29 });
@@ -200,11 +201,11 @@ test("the bot says the winner's crown points and place, after last week's winner
   const said = tw.sent.map((m) => String(m.message));
   assert.equal(said.length, 2);
   assert.equal(
-    said[0],
+    said[1],
     "New week! cara won the crown with 31 points, 2 ahead of alice. Everyone is back to 0, so !fight to take it.",
   );
-  assert.match(must(said[1]), RESULT_LINE);
-  assert.match(must(said[1]), / \+3 crown points, now 1st, 2 ahead of (alice|bob)\.$/);
+  assert.match(must(said[0]), RESULT_LINE);
+  assert.match(must(said[0]), / \+3 crown points, now 1st, 2 ahead of (alice|bob)\.$/);
   await r.alarm();
   assert.equal(tw.sent.length, 2, "said once");
   await r.devLive(true);
@@ -215,59 +216,86 @@ test("the bot says the winner's crown points and place, after last week's winner
   assert.equal(tw.sent.length, 2, "not again on a check-in the same week");
 });
 
-test("the first check-in of the week names last week's winner; fake chat doesn't", async (t) => {
+test("a check-in never posts the new-week line, from real or fake chat", async (t) => {
   const tw = fakeTwitch(t);
   const r = await botRoom(tw.env, "alice", "bob");
   lastWeek(r, { u2: 7 });
   await r.devLive(true);
   await r.devChat("u1", "alice", "!daily");
-  assert.equal(tw.sent.length, 0, "fake chat posts nothing");
   const reply = await r.line("u2", "bob", "!daily");
   assert.match(reply, /^@bob checked in/);
   assert.doesNotMatch(reply, /Crown race/, "nobody has points this week");
-  assert.deepEqual(
-    tw.sent.map((m) => m.message),
-    ["New week! bob won the crown with 7 points. Everyone is back to 0, so !fight to take it."],
-  );
+  assert.equal(tw.sent.length, 0);
+  assert.ok(newWeek(r, Date.now()), "still owed, to the first fight");
 });
 
-test("a new-week line Twitch refuses is tried again and never holds up the reply", async (t) => {
-  const tw = fakeTwitch(t);
-  const r = await botRoom(tw.env, "alice", "bob");
+/** A result refused at first: nothing goes out and the new week stays owed; once lines get through, both do, in order. */
+async function refusedThenSaid(
+  r: Awaited<ReturnType<typeof botRoom>>,
+  tw: ReturnType<typeof fakeTwitch>,
+  open: () => void,
+) {
   lastWeek(r, { u2: 7 });
-  await r.devLive(true);
-  tw.down = true;
-  assert.match(await r.line("u1", "alice", "!daily"), /^@alice checked in/);
+  await chatDuel(r);
+  await r.alarm();
   assert.equal(tw.sent.length, 0);
   assert.ok(newWeek(r, Date.now()), "still owed");
-  tw.down = false;
-  await r.line("u2", "bob", "!daily");
-  assert.equal(tw.sent.length, 1);
+  open();
+  await r.alarm();
+  assert.equal(tw.sent.length, 2);
+  assert.match(String(tw.sent[0]?.message), RESULT_LINE);
+  assert.match(String(tw.sent[1]?.message), /^New week! bob won/);
   assert.equal(newWeek(r, Date.now()), null);
+}
+
+test("while Twitch refuses the result, the new-week line stays owed", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom(tw.env, "alice", "bob");
+  tw.down = true;
+  await refusedThenSaid(r, tw, () => (tw.down = false));
 });
 
-test("a new-week line the bot's shared line budget refuses is said later", async (t) => {
-  const tw = fakeTwitch(t);
-  let ok = false;
-  // The Worker's AUTH binding with only its line budget changed: full until `ok` turns true.
+/** The Worker's AUTH binding with only its line budget changed: `left` more lines fit. */
+function lineBudget(tw: ReturnType<typeof fakeTwitch>, left: number) {
+  const budget = { left };
+  const botLine = async () => ({ ok: budget.left-- > 0 });
   const auth = tw.env.AUTH;
   const AUTH = {
     idFromName: (name: string) => name,
-    get: (name: string) => (name === "bot-lines" ? { botLine: async () => ({ ok }) } : auth.get()),
+    get: (name: string) => (name === "bot-lines" ? { botLine } : auth.get()),
   };
-  const r = await botRoom({ ...tw.env, AUTH }, "alice", "bob");
-  lastWeek(r, { u2: 7 });
-  await r.devLive(true);
-  assert.match(await r.line("u1", "alice", "!daily"), /^@alice checked in/);
-  assert.equal(tw.sent.length, 0);
-  assert.ok(newWeek(r, Date.now()), "still owed");
-  ok = true;
-  await r.line("u2", "bob", "!daily");
-  assert.equal(tw.sent.length, 1);
-  assert.equal(newWeek(r, Date.now()), null);
+  return { budget, env: { ...tw.env, AUTH } };
+}
+
+test("while the bot's shared line budget is full, the result and the new-week line both wait", async (t) => {
+  const tw = fakeTwitch(t);
+  const { budget, env } = lineBudget(tw, 0);
+  const r = await botRoom(env, "alice", "bob");
+  await refusedThenSaid(r, tw, () => (budget.left = 9));
 });
 
-test("near the reply cap the new-week line waits; the result and the !daily reply still go out", async (t) => {
+test("with room for one line in the shared budget the result takes it; the next result brings the new week", async (t) => {
+  const tw = fakeTwitch(t);
+  const { budget, env } = lineBudget(tw, 1);
+  const r = await botRoom(env, "alice", "bob", "cara");
+  lastWeek(r, { u3: 31 });
+  await chatDuel(r);
+  await r.alarm();
+  assert.equal(tw.sent.length, 1);
+  assert.match(String(tw.sent[0]?.message), RESULT_LINE);
+  assert.ok(newWeek(r, Date.now()), "still owed");
+  budget.left = 9;
+  await r.alarm();
+  assert.equal(tw.sent.length, 1, "it waits for a fight");
+  // the same duel as a second one, shown just now
+  r.edit((s) => s.duels.push({ ...must(s.duels.at(-1)), id: "again", revealAt: Date.now() }));
+  await r.alarm();
+  assert.equal(tw.sent.length, 3);
+  assert.match(String(tw.sent[1]?.message), RESULT_LINE);
+  assert.match(String(tw.sent[2]?.message), /^New week! cara won/);
+});
+
+test("near the room's reply cap the result still goes out and the new-week line waits", async (t) => {
   const tw = fakeTwitch(t);
   const r = await botRoom(tw.env, "alice", "bob", "cara");
   lastWeek(r, { u3: 31 });
@@ -276,23 +304,91 @@ test("near the reply cap the new-week line waits; the result and the !daily repl
   await r.alarm();
   assert.equal(tw.sent.length, 1);
   assert.match(String(tw.sent[0]?.message), RESULT_LINE);
-  await r.devLive(true);
-  r.botReplies = Array(13).fill(Date.now());
-  assert.match(await r.line("u1", "alice", "!daily"), /^@alice checked in/);
-  assert.equal(tw.sent.length, 1);
   assert.ok(newWeek(r, Date.now()), "still owed");
-  r.botReplies = [];
-  await r.line("u2", "bob", "!daily");
-  assert.match(String(tw.sent[1]?.message), /^New week! cara won/);
 });
 
-test("two check-ins at once say the new week once", async (t) => {
+test("a banned chatter keeps their crown points: a Twitch ban doesn't reach the race", async (t) => {
   const tw = fakeTwitch(t);
   const r = await botRoom(tw.env, "alice", "bob");
-  lastWeek(r, { u2: 7 });
-  await r.devLive(true);
-  await Promise.all([r.line("u1", "alice", "!daily"), r.line("u2", "bob", "!daily")]);
-  assert.equal(tw.sent.length, 1);
+  fight(r, "u1", "u2", Date.now() - 1);
+  // PixFray subscribes to no ban event, so one that arrives anyway changes nothing.
+  await r.eventsub("nesszerra", {
+    messageId: "ban1",
+    messageType: "notification",
+    subscriptionType: "channel.ban",
+    // Twitch's ban event, not a chat line: ChatEvent has none of these fields
+    event: { user_id: "u1", user_login: "alice", is_permanent: true } as object,
+  });
+  assert.equal(crownBoard(r).rows[0]?.userId, "u1", "a mod takes them out by hand (crownOut)");
+});
+
+test("a mod takes a fighter out of the race and puts them back; the fighter and opponents' points stay", async () => {
+  const r = await fighters("alice", "bob");
+  const now = Date.now();
+  fight(r, "u1", "u2", now - 1);
+  const before = crownBoard(r).rows,
+    saved = await r.profile("u1");
+  const out = await r.admin("crownOut", { username: "@Alice", out: true });
+  assert.deepEqual([out.status, out.body.reason, out.body.displayName], [200, "crown_out", "alice"]);
+  assert.deepEqual(out.body.crownOut, [{ userId: "u1", username: "alice", displayName: "alice" }]);
+  assert.deepEqual((await r.adminView()).crownOut, out.body.crownOut);
+  assert.deepEqual(
+    crownBoard(r).rows.map((p) => [p.userId, p.points]),
+    [["u2", 1]],
+  );
+  assert.deepEqual(await r.profile("u1"), saved);
+  assert.equal(crownCheckin(r, "u1", now), undefined, "!daily doesn't send them after the leader");
+  assert.equal((await r.admin("crownOut", { username: "alice", out: true })).status, 200, "twice is fine");
+  const back = await r.admin("crownOut", { username: "alice", out: false });
+  assert.deepEqual([back.body.reason, back.body.crownOut], ["crown_in", []]);
+  assert.deepEqual(crownBoard(r).rows, before, "with the points they had");
+});
+
+test("fights with someone out of the race score for neither side, and never later", async () => {
+  const r = await fighters("alice", "bob", "cara");
+  await r.admin("crownOut", { username: "alice", out: true });
+  const lost = fight(r, "u2", "u1", NOON);
+  const won = fight(r, "u1", "u2", NOON + 1);
+  assert.deepEqual([lost.marked, won.marked], [false, false]);
+  assert.equal(crownResult(r, won.duel, NOON + 1), undefined, "the result line says nothing about the race");
+  assert.equal(fight(r, "u2", "u3", NOON + 2).marked, true, "others go on");
+  await r.admin("crownOut", { username: "alice", out: false });
+  assert.equal(recordCrown(r, won.state, NOON + 3), false);
+  assert.equal(fight(r, "u1", "u2", NOON + 4).marked, true, "back in, from the next fight on");
+});
+
+test("taking the champion out passes the crown to the runner-up on every open overlay", async () => {
+  const r = await fighters("alice", "bob");
+  lastWeek(r, { u1: 9, u2: 4 });
+  const worn = () => r.publicState(r.state()).crown.championId;
+  assert.equal(worn(), "u1");
+  assert.equal((await r.admin("crownOut", { username: "alice", out: true })).status, 200);
+  assert.equal(r.liveState !== undefined, true, "a snapshot is on its way to the overlays");
+  assert.equal(worn(), "u2");
+  assert.equal(newWeek(r, Date.now())?.winner, "bob");
+  await r.admin("crownOut", { username: "bob", out: true });
+  assert.equal(worn(), "", "nobody left");
+  await r.admin("crownOut", { username: "alice", out: false });
+  assert.equal(worn(), "u1");
+});
+
+test("out of the race outlasts a deleted fighter, so saving a new one is no way back", async () => {
+  const r = await fighters("alice", "bob");
+  await r.admin("crownOut", { username: "alice", out: true });
+  r.deleteProfile("u1");
+  assert.deepEqual(crownOut(r), [], "no fighter to show");
+  await r.save("u1", "alice");
+  assert.equal(crownOut(r).length, 1);
+  assert.equal(fight(r, "u1", "u2", NOON).marked, false);
+});
+
+test("crownOut needs a saved fighter and a true or false", async () => {
+  const r = await fighters("alice");
+  const missing = await r.admin("crownOut", { username: "zed", out: true });
+  assert.deepEqual([missing.status, missing.body.reason], [404, "profile_not_found"]);
+  const unclear = await r.admin("crownOut", { username: "alice", out: "yes" });
+  assert.deepEqual([unclear.status, unclear.body.reason], [400, "invalid_out"]);
+  assert.deepEqual(crownOut(r), []);
 });
 
 test("the result line gives the points won, the place and the gap", () => {

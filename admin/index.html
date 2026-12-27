@@ -125,6 +125,18 @@
           <div><button class="btn" id="pair-send" type="submit">Reset pair count</button><p class="status" id="pair-status" role="status"></p></div>
         </form>
       </section>
+      <section class="section" aria-labelledby="crown-out-title">
+        <h2 id="crown-out-title">Take a fighter out of the weekly crown race</h2>
+        <p class="muted small">They keep their fighter, rank, dollars and items, but leave the race, and their fights score no crown points for either side. If they wear the crown, it goes to last week's runner-up. Putting them back brings back the points they had.</p>
+        <form id="crown-out-form" class="controls" novalidate>
+          <div><label for="crown-out-user">Viewer (Twitch name)</label><input id="crown-out-user" maxlength="26" autocomplete="off" spellcheck="false" required></div>
+          <div><button class="btn" id="crown-out-send" type="submit">Take out of the race</button><p class="status" id="crown-out-status" role="status"></p></div>
+        </form>
+        <div class="table-wrap"><table class="data" id="crown-out">
+          <thead><tr><th>Out of the race</th><th><span class="sr-only">Actions</span></th></tr></thead>
+          <tbody></tbody>
+        </table></div>
+      </section>
     </div>
     <div role="tabpanel" id="panel-rules" aria-labelledby="tab-rules" tabindex="0" hidden>
       <section class="section" aria-labelledby="config-title">

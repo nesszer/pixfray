@@ -11,7 +11,7 @@ import { customUsage, handleRoomAssets } from "./uploads.ts";
 import type { CatalogEntry } from "./uploads.ts";
 import { rankBefore } from "./ranklog.ts";
 import { leaderboard, onStage } from "./room-leaderboard.ts";
-import { crownBoard } from "./crown.ts";
+import { crownBoard, crownOut, setCrownOut } from "./crown.ts";
 export { leaderboard } from "./room-leaderboard.ts";
 import { handleRoomDeveloper, logRoomEvent } from "./developer.ts";
 import { cleanStats, emptyStats, hatUnlocked, knownHat, upgradeRules, validStats } from "./upgrades.ts";
@@ -128,6 +128,7 @@ const EXPORT_TABLES = [
   "owned_items",
   "viewer_sprites",
   "crown_points",
+  "crown_out",
 ];
 const SHOP_STATUS = {
   no_fighter: 404,
@@ -247,6 +248,7 @@ const ROUTES: { [route: string]: Handler } = {
       ...overlayProgress(room),
       checkinTest: checkinTest(room),
       botCommands: botCommands(room),
+      crownOut: crownOut(room),
       botStatus: room.botStatus(),
       points: pointsView(room),
     });
@@ -580,6 +582,8 @@ const ADMIN_ACTIONS: { [action: string]: (room: ChannelRoom, ask: AdminAsk) => R
   },
   resetPair: (room, { channel, payload, actorId, actorName }) =>
     answer(resetPair(room, channel, payload.a, payload.b, actorId, actorName), PROFILE_STATUS),
+  crownOut: (room, { channel, payload, actorId, actorName }) =>
+    answer(setCrownOut(room, channel, payload, actorId, actorName), PROFILE_STATUS),
   saveCommand: editCommands,
   deleteCommand: editCommands,
   setCounter: editCommands,

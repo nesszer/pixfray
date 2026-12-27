@@ -267,7 +267,7 @@ function crownResultText(crown: CrownResult | undefined): string {
   return ` +${crown.won} crown points, now ${ordinal(crown.place)}${next || aheadOf(crown.second)}.`;
 }
 
-// Once a week, before the first ranked result or on the first !daily: who won the crown (server/crown.ts newWeek).
+// Once a week, right after a ranked result: who won the crown (server/crown.ts newWeek).
 export function chatNewWeekText({ winner, points, second }: CrownWeek, compact = false): string {
   const won = `New week! ${winner} won the crown with ${plural(points, "point")}`;
   if (compact) return won + ".";
