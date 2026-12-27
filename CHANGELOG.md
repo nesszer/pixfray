@@ -15,6 +15,23 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.37.2 - 2026-12-27
+
+Accounts now have a daily total of 300 changes (1000 for admin changes) and 50 sign-ins, on top of the 30-a-minute limit. A channel can reset all ranks 5 times a day.
+
+The release scripts now refuse a linked or folder entry in `changes/` that is named like a fragment, and print the
+error with control codes escaped. `release:cut` writes nothing when it refuses. The dry run prints the CHANGELOG entry
+with control codes escaped too. The deploy guard and `devtools` error bodies and `logs` cf errors also print outside text escaped. A
+deploy reads a version's `cloudflare.config.ts` from git only when its commit is a plain hex sha.
+
+- `scripts/lib/changes.ts`: `pendingFragments` throws on a non-regular `.md` entry.
+- `scripts/cut-release.ts`, `scripts/deploy.ts`, `scripts/devtools.ts`, `scripts/logs.ts`: outside text goes through `terminalSafe`.
+- `scripts/lib/deploy.ts`: `liveConfigAt` checks the sha before `git show`.
+
+A folder or link in `changes/` that is named like a fragment no longer stops a staging deploy. Production still refuses it.
+
+- `scripts/deploy.ts`, `scripts/lib/deploy.ts`: `localRefusal` reads `changes/` for a production deploy only.
+
 ## 0.37.1 - 2026-12-27
 
 Cheaper reads for the crown board.
