@@ -60,7 +60,7 @@ export const OPENS: Record<string, { hash: string; opens: string[] }> = {
   "tests/thumbs.test.ts": { hash: "eec27cbde998", opens: ["public/"] },
   "tests/tool-speed.test.ts": { hash: "d0ec89711854", opens: ["scripts/devtools.ts", "scripts/ops.ts"] },
   "tests/ui-box-flow.test.ts": {
-    hash: "816bc0b61ccd",
+    hash: "70563dd40a1a",
     opens: ["AGENTS.md", "docs/DEVELOPMENT.md", "scripts/ui-box.ts", "tests/ui.ts"],
   },
 };

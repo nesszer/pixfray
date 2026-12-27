@@ -16,7 +16,7 @@ import { FAST, JOBS_PER_BOX, REPORT, missedLines, picks, readSelection, timeLine
 const base = process.env.MINI_BASE_URL || "http://127.0.0.1:5173";
 const shots = fileURLToPath(new URL("../screenshots", import.meta.url));
 fs.mkdirSync(shots, { recursive: true });
-// The tests this run picks: by source line (arguments or UI_LINES), by shard (UI_SHARD=i/n), or all of them. A bad
+// The tests this run picks: by source line (arguments), by shard (UI_SHARD=i/n), or all of them. A bad
 // selection ends the run here, before Chrome starts or takes the browser turn.
 const selection = (() => {
   try {
