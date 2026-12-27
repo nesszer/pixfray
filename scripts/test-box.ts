@@ -1,5 +1,6 @@
 // Runs the test suite on cloud boxes: one box per job (scripts/lib/test-box.ts), at most 8 at once, with one summary.
 // Usage: bun run test:all:box      in Blood Browser, and a job that does not pass runs again in Chromium
+//        --no-check leaves the check job out (scripts/ci-all-box.ts, where ci:box runs it)
 //        TEST_BROWSER=chromium or TEST_BROWSER=blood in front uses only that browser
 // A box that cannot start its job (no `box` command, or it never printed the start line) is NO BOX and fails the run.
 // Nothing runs on this machine. tests/ui.ts is not covered: run `node scripts/test-all.ts ui` here.
@@ -8,6 +9,7 @@ import { fallbackNote, fallsBack, readBrowser, type BoxBrowser } from "./lib/box
 import { JOBS, jobRemote, jobVerdict, summary, type Job, type Row, type Verdict } from "./lib/test-box.ts";
 
 const LIMIT = 8;
+const jobs = process.argv.includes("--no-check") ? JOBS.filter((job) => job.name !== "check") : JOBS;
 const browser = readBrowser(process.env.TEST_BROWSER);
 console.log("browser: " + browser);
 type Result = Row & { output: string; code: number | null };
@@ -71,12 +73,12 @@ function startJob(job: Job, name: string, browser: BoxBrowser): Promise<Result> 
   });
 }
 
-const queue = JOBS.slice();
+const queue = jobs.slice();
 const done: Result[] = [];
 async function worker() {
   for (let job = queue.shift(); job; job = queue.shift()) done.push(await runJob(job));
 }
-await Promise.all(Array.from({ length: Math.min(LIMIT, JOBS.length) }, worker));
+await Promise.all(Array.from({ length: Math.min(LIMIT, jobs.length) }, worker));
 
 for (const result of done) if (result.status !== "PASS") printFailure(result);
 const { text, code } = summary(done);

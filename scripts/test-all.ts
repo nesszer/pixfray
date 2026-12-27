@@ -8,7 +8,7 @@
 //                                   that was started with MINI_LOCAL_TEST=1, and MINI_AUTH_SECRET to its AUTH_SECRET)
 //          node scripts/test-all.ts <name>...  runs only the named tests, in the order given. The two builds run first only when a named test reads their output (no noBuild).
 //                                   Names: build-versions, upload-workerd, ui, e2e-local, smoke, dev-ui, arena-browser,
-//                                   encode-failures, browser-match (box only), overlay-gpu-restart, shaders. `bun run test:all:box` runs the suite on cloud boxes.
+//                                   encode-failures, browser-match (box only), overlay-gpu-restart, shaders, twitch-loop. `bun run test:all:box` runs the suite on cloud boxes.
 // Nothing here deploys or talks to Twitch or a deployed site. The local `cf dev` runs with MINI_LOCAL_TEST=1, so
 // Connect chat records a local subscription, and e2e-local.ts signs EventSub webhooks with the AUTH_SECRET from
 // .dev.vars. That value is passed to the e2e process environment only and is never printed.
@@ -171,6 +171,8 @@ const TESTS: Record<string, TestSpec> = {
     noBuild: true,
   },
   shaders: { label: "home page shaders", cmd: "node tests/shaders.ts", server: false, quiet: true },
+  // reads the test site's build, which is the last of the two builds
+  "twitch-loop": { label: "sign-up to first !fray", cmd: "node tests/twitch-loop.ts", server: false, quiet: true },
 };
 // Named mode: every name must be known before any build or child process starts.
 const names = process.argv.slice(2);
@@ -234,6 +236,7 @@ try {
         await runTest("encode-failures");
         await runTest("overlay-gpu-restart");
         await runTest("shaders");
+        await runTest("twitch-loop");
       })(),
     ]);
   }

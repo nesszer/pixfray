@@ -16,7 +16,7 @@ const TEST_JOBS = [
   "dev-ui arena-browser",
   "browser-match",
   "smoke encode-failures",
-  "build-versions upload-workerd overlay-gpu-restart shaders",
+  "build-versions upload-workerd overlay-gpu-restart shaders twitch-loop",
 ];
 // Six jobs: the test jobs, then the checks.
 export const JOBS: Job[] = [
@@ -60,7 +60,7 @@ export function jobVerdict(output: string, status: number | null): Verdict {
 
 // The summary lines and the exit code: 0 only when every job is PASS.
 export function summary(rows: Row[]): { text: string; code: number } {
-  const lines = ["=== summary", ...rows.map((r) => r.status.padEnd(7) + r.name.padEnd(71) + r.seconds + " s")];
+  const lines = ["=== summary", ...rows.map((r) => r.status.padEnd(7) + r.name.padEnd(84) + r.seconds + " s")];
   lines.push("not covered: ui. Run it with bun run test:ui:box.");
   return { text: lines.join("\n"), code: rows.every((r) => r.status === "PASS") ? 0 : 1 };
 }
