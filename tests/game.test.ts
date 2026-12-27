@@ -340,7 +340,11 @@ test("completed duels rate Elo (start 1000, K=24); an upset gains more", () => {
   const id = w.fight("alice", "bob");
   knockOut(w, "alice");
   assert.deepEqual(must(w.duel(id).ratings)["id-alice"], { before: 1000, after: 1012, delta: 12 });
-  assert.deepEqual(w.last.dirtyProfileIds.length, 0, "channel persists participants on duel_completed");
+  assert.deepEqual(
+    w.last.dirtyProfileIds.length,
+    0,
+    "duel_completed marks no profile dirty; payouts persist via payDuels",
+  );
   // Upset: lower-rated bob beats alice and gains more than 12.
   w.advance(30_000);
   const id2 = w.fight("bob", "alice");

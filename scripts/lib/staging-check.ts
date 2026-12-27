@@ -241,3 +241,13 @@ export function summarize(results: CheckResult[]): { line: string; failed: boole
   const n = (o: Outcome) => results.filter((r) => r.outcome === o).length;
   return { line: `${n("PASS")} passed, ${n("FAIL")} failed, ${n("SKIP")} skipped`, failed: n("FAIL") > 0 };
 }
+
+// JSON answers are typed by the caller, which names the fields it reads
+export async function jsonOf<T>(r: Response): Promise<T> {
+  const text = await r.text();
+  try {
+    return JSON.parse(text) as T; // the route's JSON answer; T names the fields read
+  } catch {
+    throw new Error(`${r.status} not JSON: ${text.slice(0, 120)}`);
+  }
+}

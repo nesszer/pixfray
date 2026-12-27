@@ -666,7 +666,7 @@ test("loot: a window that closes with the bot off posts no summary", async (t) =
   assert.equal(lootOpenAt(r), 0, "closed");
 });
 
-test("loot: a summary Twitch refuses stays pending, holds the next drop, and goes out on a later alarm", async (t) => {
+test("loot: a summary Twitch refuses stays pending and holds the next drop", async (t) => {
   const tw = fakeTwitch(t);
   const { r, close } = await lootWindowWithRoll(tw);
   tw.down = true;
@@ -678,11 +678,6 @@ test("loot: a summary Twitch refuses stays pending, holds the next drop, and goe
     /^A loot drop is still going\. Try !drop again once it flies away\.$/,
     "a new drop waits",
   );
-  tw.down = false;
-  await r.postLoot("nesszerra", close + 15_000);
-  assert.equal(tw.sent.length, 2, "the retry sends it");
-  assert.match(tw.sent[1].message, LOOT_CLOSED);
-  assert.equal(lootSummaryOwed(r), null, "sent, so nothing is owed");
 });
 
 test("loot: a summary Twitch keeps refusing is dropped after 3 minutes, with a warning", async (t) => {

@@ -552,6 +552,10 @@ const warmUp = (room: ChannelRoom) => {
   for (const id of ["w1", "w2", "w3"])
     room.ctx.storage.sql.exec("INSERT OR IGNORE INTO sentry_streams (stream_id, first_seen_at) VALUES (?, 0)", id);
 };
+const liveWarm = async (room: ChannelRoom) => {
+  await devLive(room, true, "s1");
+  warmUp(room);
+};
 const pingRows = (s: Setup) => Number(s.sql.exec("SELECT COUNT(*) AS n FROM sentry_pings").toArray()[0]!.n);
 /** The i-th webhook post's one embed. */
 const discordEmbed = (web: ReturnType<typeof webFake>, i: number) => {
@@ -618,8 +622,7 @@ test("sentry pings: one ping per chatter per stream", async (t) => {
   const web = webFake();
   t.mock.method(globalThis, "fetch", web.fetch);
   const s = setup({ SENTRY_DISCORD_WEBHOOK: HOOK });
-  await devLive(s.room, true, "s1");
-  warmUp(s.room);
+  await liveWarm(s.room);
   await sayWith(s.room, "2", "alice", feat({ letters: 30, upper: 30 }));
   await sayWith(s.room, "2", "alice", feat({ letters: 30, upper: 30 }));
   assert.equal(web.discordCalls().length, 1, "the second trip on the same stream is not pinged");
@@ -635,8 +638,7 @@ test("sentry pings: a sixth ping in a minute is held back, and the next ping tha
   const web = webFake();
   t.mock.method(globalThis, "fetch", web.fetch);
   const s = setup({ SENTRY_DISCORD_WEBHOOK: HOOK });
-  await devLive(s.room, true, "s1");
-  warmUp(s.room);
+  await liveWarm(s.room);
   const trip = (i: number, now: number) =>
     recordSentryChat(
       s.room,
@@ -677,8 +679,7 @@ test("sentry pings: a Discord 500 leaves the line counted and the reply path unc
   const web = webFake({ discord: 500 });
   t.mock.method(globalThis, "fetch", web.fetch);
   const s = setup({ SENTRY_DISCORD_WEBHOOK: HOOK });
-  await devLive(s.room, true, "s1");
-  warmUp(s.room);
+  await liveWarm(s.room);
   const r = await sayWith(s.room, "2", "alice", feat({ letters: 30, upper: 30 }));
   assert.equal(r.status, 200);
   assert.equal(r.body.recorded, true);
@@ -838,8 +839,7 @@ test("sentry rules: the same line three times in a minute trips repeat_spam, and
   const web = webFake();
   t.mock.method(globalThis, "fetch", web.fetch);
   const s = setup({ SENTRY_DISCORD_WEBHOOK: HOOK });
-  await devLive(s.room, true, "s1");
-  warmUp(s.room);
+  await liveWarm(s.room);
   const same = (i: number, now: number) =>
     recordSentryChat(
       s.room,
@@ -923,8 +923,7 @@ test("sentry settings: the stored level is the one the rules use", async (t) => 
   const web = webFake({ createdAt: Date.now() - 1000 * DAY });
   t.mock.method(globalThis, "fetch", web.fetch);
   const s = setup({ SENTRY_DISCORD_WEBHOOK: HOOK });
-  await devLive(s.room, true, "s1");
-  warmUp(s.room);
+  await liveWarm(s.room);
   // 15 letters, 12 of them upper (80%): caps_wall trips at level 5 (12 letters, 70%), not at level 3 (20 letters)
   await sayWith(s.room, "5", "shouter", feat({ hash: "0000000a" }));
   await sayWith(s.room, "5", "shouter", feat({ letters: 15, upper: 12, hash: "0000000b" }));

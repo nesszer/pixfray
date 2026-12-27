@@ -9,6 +9,7 @@ import type { Browser, BrowserContext, BrowserContextOptions, CDPSession, Page }
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
+import { freePort } from "../scripts/lib/free-port.ts";
 import os from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -73,17 +74,6 @@ export async function removeLeftovers(dir: string, now = Date.now()) {
 
 // Run by a second node process: its stdin closes when this process ends, however it ends, and then it ends Chrome.
 const WATCH = 'process.stdin.resume().on("end", () => { try { process.kill(Number(process.argv[1])); } catch {} });';
-
-function freePort() {
-  return new Promise<number>((resolve, reject) => {
-    const server = net.createServer().listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      server.close(() =>
-        address && typeof address === "object" ? resolve(address.port) : reject(new Error("no port")),
-      );
-    });
-  });
-}
 
 // One browser test at a time on a machine, across every checkout: the process that has Chrome open listens on this port.
 // A port and not a lock file, because the OS frees it however the process ends. It sits below every OS's range of

@@ -24,20 +24,25 @@ function run(cwd: string, args: string[]) {
   });
 }
 
-// Writes a temp repo root with the given files on top of a clean base, runs the checker there, and removes the root.
-async function lint(files: Record<string, string>, args: string[] = []) {
-  const dir = mkdtempSync(path.join(tmpdir(), "agent-rules-"));
+// Writes the clean base files plus the given ones into dir.
+function writeRepo(dir: string, files: Record<string, string>) {
   const base: Record<string, string> = {
     "package.json": CLEAN_PACKAGE,
     "site.config.js": SITE,
     "scripts/.keep": "",
     ...files,
   };
+  for (const [name, content] of Object.entries(base)) {
+    mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+    writeFileSync(path.join(dir, name), content);
+  }
+}
+
+// Writes a temp repo root with the given files on top of a clean base, runs the checker there, and removes the root.
+async function lint(files: Record<string, string>, args: string[] = []) {
+  const dir = mkdtempSync(path.join(tmpdir(), "agent-rules-"));
   try {
-    for (const [name, content] of Object.entries(base)) {
-      mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
-      writeFileSync(path.join(dir, name), content);
-    }
+    writeRepo(dir, files);
     return await run(dir, args);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -196,17 +201,7 @@ test("--update refuses an increase unless --allow-increase is passed, then a dro
 
   const dir = mkdtempSync(path.join(tmpdir(), "agent-rules-update-"));
   try {
-    const seed = (files: Record<string, string>) => {
-      for (const [name, content] of Object.entries({
-        "package.json": CLEAN_PACKAGE,
-        "site.config.js": SITE,
-        "scripts/.keep": "",
-        ...files,
-      })) {
-        mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
-        writeFileSync(path.join(dir, name), content);
-      }
-    };
+    const seed = (files: Record<string, string>) => writeRepo(dir, files);
     seed(cast);
     assert.equal((await run(dir, ["--update", "--allow-increase"])).status, 0);
     const baseline = JSON.parse(readFileSync(path.join(dir, "scripts/agent-rules.baseline.json"), "utf8")) as Record<
