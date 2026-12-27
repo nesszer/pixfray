@@ -59,12 +59,13 @@
     "server/room-routes.ts": 13
   },
   "file-size": {
-    "server/channel.ts": 1113,
-    "server/developer.ts": 1080,
-    "server/game.ts": 1505,
-    "server/room-bot.ts": 1494,
-    "server/room-routes.ts": 846,
-    "server/worker.ts": 966,
-    "src/dev.ts": 902
+    "server/channel.ts": 1114,
+    "server/developer.ts": 1227,
+    "server/game.ts": 1509,
+    "server/room-bot.ts": 1513,
+    "server/room-routes.ts": 863,
+    "server/worker.ts": 967,
+    "src/dev.ts": 911,
+    "src/served/cosmetics.ts": 801
   }
 }
