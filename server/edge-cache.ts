@@ -4,7 +4,7 @@
 // the answer is the same for every viewer (store false otherwise). Without caches (unit tests, Node) every read is produced.
 
 /** Seconds a public read stays in caches.default. */
-export const EDGE_TTL = { picker: 30, catalog: 10, state: 2, looks: 2, image: 60 };
+export const EDGE_TTL = { picker: 30, catalog: 10, crown: 10, state: 2, looks: 2, image: 60 };
 /** Seconds after its read began that a copy past its EDGE_TTL may still be served, while one refresh runs behind it. */
 export const EDGE_STALE = { picker: 120 };
 /** On every answer from caches.default (the tests and the owner can tell). */

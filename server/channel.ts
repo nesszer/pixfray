@@ -240,7 +240,6 @@ export class ChannelRoom extends DurableObject<Env> {
       str("pet"),
     ]);
     ensureBalanceTriggers(sql);
-    createCrownTables(sql);
     const rolled = ensurePetSchema(sql);
     ensureSpriteSchema(sql);
     for (const [table, columns] of SPRITE_COLUMNS) addColumns(sql, table, columns);
@@ -325,6 +324,7 @@ export class ChannelRoom extends DurableObject<Env> {
     );
     addColumns(sql, "config_history", [str("actor_name")]);
     ensureUploadSchema(sql);
+    createCrownTables(sql);
     ensureDeveloperSchema(sql);
     ensureTrackerSchema(sql);
     ensureSetupSchema(sql);

@@ -707,23 +707,40 @@ const getOnly =
 const ROUTES = {
   // The public snapshot: kept 2 s in the colo's cache (server/edge-cache.ts) for every viewer when `share` allows it.
   state: getOnly(({ request, env, url, channel, share, ctx }) =>
-    edgeCached(url.origin + url.pathname, EDGE_TTL.state, ctx, () => internal(request, env, channel, "/state"), {
-      store: share,
-      restamp: restampState,
-    }),
+    edgeCached(
+      `${url.origin}/api/state/${channel}`,
+      EDGE_TTL.state,
+      ctx,
+      () => internal(request, env, channel, "/state"),
+      {
+        store: share,
+        restamp: restampState,
+      },
+    ),
   ),
   live: getOnly(({ request, env, url, channel }) =>
     internal(request, env, channel, url.searchParams.get("role") === "overlay" ? "/live?role=overlay" : "/live"),
   ),
   profile,
   leaderboard: getOnly(leaderboard),
-  crown: getOnly(({ request, env, channel }) => internal(request, env, channel, "/crown")),
+  // The weekly crown race, the same for every viewer: kept 10 s in the colo's cache when `share` allows it, as for state.
+  crown: getOnly(({ request, env, url, channel, share, ctx }) =>
+    edgeCached(
+      `${url.origin}/api/crown/${channel}`,
+      EDGE_TTL.crown,
+      ctx,
+      () => internal(request, env, channel, "/crown"),
+      {
+        store: share,
+      },
+    ),
+  ),
   // Saved looks for the overlay: public, the same fields the leaderboard shows, kept 2 s in the colo's cache per login
   // list, when `share` allows it, as for state.
   looks: getOnly(({ request, env, url, channel, share, ctx }) => {
     const u = "?u=" + encodeURIComponent(looksLogins((url.searchParams.get("u") || "").slice(0, 600)).join(","));
     const ask = () => internal(request, env, channel, "/looks" + u);
-    return edgeCached(url.origin + url.pathname + u, EDGE_TTL.looks, ctx, ask, { store: share });
+    return edgeCached(`${url.origin}/api/looks/${channel}${u}`, EDGE_TTL.looks, ctx, ask, { store: share });
   }),
   // Built-in characters plus the channel's own, the same for every viewer: kept 10 s in the colo's cache. ?fresh=1 uses
   // a copy only if it was read under 1 s ago, else asks the room: the overlay after an unknown sprite id, the fighter page after a change.
@@ -731,7 +748,7 @@ const ROUTES = {
     // a room that didn't answer leaves its characters out: that answer is not kept at the edge
     let degraded = false;
     return edgeCached(
-      url.origin + url.pathname,
+      `${url.origin}/api/catalog/${channel}`,
       EDGE_TTL.catalog,
       ctx,
       async () => {
