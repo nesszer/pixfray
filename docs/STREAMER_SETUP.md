@@ -8,7 +8,8 @@ once it works. Setup takes about 10 minutes.
 
 ## 1. Sign in on /start
 
-Open `https://pixfray.xyz/start/` and click **Sign in with Twitch**, as the Twitch account you
+Open `https://pixfray.xyz/start/`. Type your channel and press **Start the fight** to see an example first, if you like;
+that part needs no sign-in and changes nothing. Then click **Sign in with Twitch**, as the Twitch account you
 stream on. Back on /start, PixFray asks **Set up PixFray on \<your name\>?** Nothing turns on and the bot stays out
 of every chat until you press **Yes, set it up**. PixFray turns on for that channel only; nobody can turn it on for
 someone else's. The question waits 10 minutes; after that, sign in again.

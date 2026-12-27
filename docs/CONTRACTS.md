@@ -56,7 +56,7 @@ a GET of `admin`, `leaderboard`, `catalog`, `shop` or `profile`, and a GET of th
 - Every response carries `Strict-Transport-Security: max-age=31536000; includeSubDomains` on https. Pages get a
   Content-Security-Policy with `script-src 'self'` plus Cloudflare's Web Analytics beacon (no inline script, no eval), `form-action 'self'`
   (no page posts a form; sign-in uses links) and `frame-ancestors 'none'`; the overlay
-  has the same without the beacon, `form-action` or `frame-ancestors` (OBS and the /start demo load it), and sends `Cache-Control: no-transform` so
+  has the same without the beacon, `form-action` or `frame-ancestors` (OBS and the mod page's preview load it), and sends `Cache-Control: no-transform` so
   Cloudflare doesn't inject the beacon there. `/api/*` and `/auth/*` get a policy that
   allows nothing. The policies live in server/security.ts and are repeated in `public/_headers` (a test keeps them equal).
 - Writes (POST/PUT/DELETE on `/api/profile`, `/api/shop`, `/api/assets`, `/api/pets`, `/api/admin`) are limited to 30 a
