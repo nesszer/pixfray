@@ -11,7 +11,7 @@ bun install
 
 Packages install from registry.npmjs.org, and versions are pinned exactly (no floating tags such as `beta`).
 
-`bun install` also points git at the hooks in `.githooks/` (`scripts/install-hooks.ts`). Before
+`bun install` also points git at a hooks folder inside the git directory (`<git dir>/pixfray-hooks/`, set by `scripts/install-hooks.ts`), and its two shims run the `.githooks/` scripts of the checkout being committed or pushed. The folder is fixed rather than `.githooks/`, so a branch that adds a hook such as `.githooks/post-checkout` can't make git run it. Before
 each commit they run [gitleaks](https://github.com/gitleaks/gitleaks) over the staged changes and
 `bun run check:fast` (format, lint and types); before each push they scan the commits being pushed for secrets
 and run `bun run test:unit` (with git's `GIT_*` variables removed, so a test's `git init` can't touch this repo). Install gitleaks
@@ -139,7 +139,7 @@ Changes reach `main` through a pull request:
    `box tests`, with this machine's `gh` login. `main` takes a merge only when that is a pass on the PR's last commit, so
    every PR needs it, docs and releases too. Run it before the push, so the push skips the local unit tests; the commit is not
    on GitHub yet then, so run it once more after the push: a commit that passed is not tested again, only posted.
-   Each new commit needs its own run. For a PR from a fork, read its code before you run it here. Don't wait for CircleCI or start the GitHub Actions
+   Each new commit needs its own run. For a PR from a fork, read its code with `gh pr diff` before you check it out here. Installing, committing or running its checks runs its code, and a PR that changes the check scripts can make its own check pass, so read those files first. Don't wait for CircleCI or start the GitHub Actions
    workflow by hand; that workflow is for PRs from forks. A fresh reviewer agent, one that didn't write the
    change, reviews the PR against `AGENTS.md` and `DESIGN.md` and posts its findings on the PR. CodeRabbit no longer
    reviews: the nesszer org's subscription is cancelled. `.coderabbit.yaml` stays in the repo unused.
