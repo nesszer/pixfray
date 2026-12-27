@@ -27,7 +27,7 @@ export const PAGE_CSP = [
   "frame-ancestors 'none'",
 ].join("; ");
 // /start: the page policy plus Cloudflare Turnstile (the optional bot check before sign-up, server/turnstile.ts), whose
-// script and frame come from challenges.cloudflare.com.
+// script and frame come from challenges.cloudflare.com. frame-src keeps 'self': tests/ui.ts hosts overlays on this page.
 // The same policy whether or not Turnstile is configured, so public/_headers can repeat it.
 const TURNSTILE = "https://challenges.cloudflare.com";
 export const START_CSP = [
@@ -35,7 +35,7 @@ export const START_CSP = [
   "script-src 'self' https://static.cloudflareinsights.com " + TURNSTILE,
   ...BASE,
   "connect-src 'self' https://cloudflareinsights.com",
-  "frame-src " + TURNSTILE,
+  "frame-src 'self' " + TURNSTILE,
   "form-action 'self'",
   "frame-ancestors 'none'",
 ].join("; ");
