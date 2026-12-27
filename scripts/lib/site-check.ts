@@ -58,7 +58,8 @@ export function orderedChecks(
 /** Whether a request to this path counts against the edge rate limit (docs/CONTRACTS.md section 2). Query is ignored. */
 export function edgeCounted(pathname: string): boolean {
   const path = pathname.split("?", 1)[0] ?? "";
-  if (/^\/(?:api|auth)\//.test(path)) return !/^\/api\/eventsub(?:\/|$)/.test(path);
+  // Under /api/eventsub only the private webhook address is left out, and no site check knows it.
+  if (/^\/(?:api|auth)\//.test(path)) return !/^\/api\/eventsub\/[0-9a-f]{32}$/.test(path);
   if (path === "/" || path === "/index.html" || path === "/robots.txt" || path === "/sitemap.xml") return true;
   return /^\/(?:admin|start|play|changelog|privacy|terms|intro)/.test(path);
 }

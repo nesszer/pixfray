@@ -61,7 +61,7 @@ import { writeLimit } from "./ratelimit.ts";
 import { countStep, opensStart } from "./setup-steps.ts";
 import { joinChatOnSignIn } from "./sign-in-chat.ts";
 import { chatAction } from "./chat-source.ts";
-import { EDGE_TTL, edgeCached, pictureCached, restampState } from "./edge-cache.ts";
+import { EDGE_STALE, EDGE_TTL, edgeCached, pictureCached, restampState } from "./edge-cache.ts";
 import { looksLogins } from "./room-shared.ts";
 import { bodyJson, bodyOr, json, postJson, refuse } from "./http.ts";
 import { SEND_HEADER } from "./internal-key.ts";
@@ -444,10 +444,9 @@ async function staticCatalog(env: Env, url: URL): Promise<CatalogEntry[]> {
 }
 // The /play/ channel picker in one request: each listed channel with its top three ranked fighters (and the uploaded
 // looks they wear, which only that channel's catalog has), plus the built-in catalog once, and whether this site is full
-// (the search then can't invite a streamer here). Kept a minute per isolate.
-let pickerCache: { data: PickerData; at: number } | null = null;
+// (the search then can't invite a streamer here). Only the colo keeps the answer: a second copy in the isolate would be
+// stored there again as newly read.
 async function picker(request: Request, env: Env, url: URL): Promise<PickerData> {
-  if (pickerCache && Date.now() - pickerCache.at < 60000) return pickerCache.data;
   const [logins, catalog, full] = await Promise.all([publicChannels(env), staticCatalog(env, url), isFull(env)]),
     builtin = new Set(catalog.map((e) => e.id));
   const channels = await Promise.all(
@@ -468,8 +467,7 @@ async function picker(request: Request, env: Env, url: URL): Promise<PickerData>
       }
     }),
   );
-  pickerCache = { data: { channels, catalog, full }, at: Date.now() };
-  return pickerCache.data;
+  return { channels, catalog, full };
 }
 // Every response leaves through secure() (server/security.ts): HSTS on https, and a locked-down CSP on /api and /auth.
 const API_PATH = /^\/(api|auth)\//;
@@ -599,11 +597,12 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
     // /play/ asks which stream the viewer watches, so nobody saves a fighter on the wrong channel.
     if (path === "/api/channels")
       return json({ channels: await publicChannels(env), defaultChannel: site.defaultChannel });
-    // Also kept in the colo's cache, so a cold isolate doesn't ask every channel's room again (server/edge-cache.ts).
-    if (path === "/api/picker")
-      return await edgeCached(url.origin + path, EDGE_TTL.picker, ctx, async () =>
-        json(await picker(request, env, url)),
-      );
+    // Kept in the colo's cache, so a page load doesn't ask every channel's room again; a copy past its 30 s still answers
+    // until it is 2 minutes old, while one refresh runs behind it (server/edge-cache.ts).
+    if (path === "/api/picker") {
+      const ask = async () => json(await picker(request, env, url));
+      return await edgeCached(url.origin + path, EDGE_TTL.picker, ctx, ask, { stale: EDGE_STALE.picker });
+    }
     const match = CHANNEL_ROUTE.exec(path);
     // A public read of a channel that is on answers everyone alike, so it looks nobody up. A paused channel still
     // reads who asks: the site owner passes the owner's switch.
