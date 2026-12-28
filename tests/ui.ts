@@ -84,6 +84,7 @@ const config = {
   overlayBubbles: true,
   overlayFx: true,
   overlaySound: false,
+  overlaySize: 60,
   botCompact: false,
   petPriceCommon: 30,
   petPriceUncommon: 75,
@@ -1919,7 +1920,9 @@ try {
         let version = 3,
           conflictNext = false,
           reconnectNext = true,
-          quickOff = false; // quickOff: the HP-fight abilities only matter when config.quickDuel is false
+          quickOff = false, // quickOff: the HP-fight abilities only matter when config.quickDuel is false
+          sizeFail = false, // sizeFail: the next overlaySize save is refused
+          savedSize = 60; // the saved overlaySize, as the snapshot reports it
         let chatStatus = chatOn({ subscriptionId: "sub-1", lastNotificationAt: now - 4000, checkedAt: now - 600000 });
         const heavy = (damage: number) => ({
           ...config,
@@ -1935,7 +1938,7 @@ try {
           chatStatus,
           history,
           customUsage: { count: 1, limit: 24, bytes: 48213 },
-          config: quickOff ? { ...config, quickDuel: false } : config,
+          config: { ...(quickOff ? { ...config, quickDuel: false } : config), overlaySize: savedSize },
           configVersion: version,
           round: 7,
           players: [
@@ -1987,6 +1990,12 @@ try {
               version = 4;
               return json(r, { ok: false, reason: "config_version_conflict", error: "config_version_conflict" }, 409);
             }
+            const patch = body.payload?.patch ?? {};
+            if (sizeFail && "overlaySize" in patch) {
+              sizeFail = false;
+              return json(r, { error: "Server is busy" }, 500);
+            }
+            if (patch.overlaySize !== undefined) savedSize = patch.overlaySize;
             if (body.action === "config" || body.action === "rollbackConfig") version += 1;
             if (body.action === "connectChat") {
               if (reconnectNext) {
@@ -2106,20 +2115,27 @@ try {
         await page.click("#tab-chat");
         assert.equal(new URL(page.url()).hash, "#chat");
         // the OBS Browser Source link moved here from the viewer page
-        await valueHas(page, "#obs-url", /\/overlay\.html\?channel=nesszerra&size=64&arena=1$/);
-        await attrHas(page, "#demo", "href", /arena=1&demo=1$/);
-        // the tile carries the same link plus the name and size OBS reads on drop, and follows the size slider
-        const setSize = (value: string) =>
+        await valueHas(page, "#obs-url", /\/overlay\.html\?channel=nesszerra&arena=1$/, "the link has no size");
+        await attrHas(page, "#demo", "href", /arena=1&demo=1&size=60$/);
+        // the tile carries the same link plus the name OBS reads on drop; the size slider moves only the demo link
+        // read in the same step as the move: a page refresh may put an unfocused slider back to the saved size
+        const linksAt = (value: string) =>
           page.locator("#size").evaluate((n: HTMLInputElement, v) => {
             n.value = v;
             n.dispatchEvent(new Event("input", { bubbles: true }));
+            const href = (id: string) => document.querySelector(id)!.getAttribute("href"); // the page has both links
+            return {
+              link: document.querySelector<HTMLInputElement>("#obs-url")!.value, // the page has this field
+              tile: href("#obs-tile"),
+              demo: href("#demo") || "",
+            };
           }, value);
         const layer = "&layer-name=PixFray%20overlay&layer-width=1920&layer-height=1080";
-        for (const px of ["72", "64"]) {
-          await setSize(px);
-          const link = await page.inputValue("#obs-url");
-          assert.match(link, new RegExp(`size=${px}&`));
-          assert.equal(await page.getAttribute("#obs-tile", "href"), link + layer);
+        for (const px of ["72", "60"]) {
+          const { link, tile, demo } = await linksAt(px);
+          assert.doesNotMatch(link, /size=/, "a new link has no size");
+          assert.equal(tile, link + layer);
+          assert.match(demo, new RegExp(`size=${px}$`));
         }
         if (await page.evaluate(() => matchMedia("(hover: hover) and (pointer: fine)").matches)) {
           await attrHas(page, "#obs-tile", "draggable", /^true$/);
@@ -2335,16 +2351,57 @@ try {
         await waitText(page, "#announce-status", /within seconds/);
         await page.waitForSelector("#announce:enabled");
         assert.deepEqual(posts.at(-1).payload.patch, { announce: "top" });
-        await valueHas(page, "#obs-url", /size=\d+&arena=1$/, "the settings are not in the link");
+        const obsLink = await page.inputValue("#obs-url");
+        assert.ok(obsLink.endsWith("&arena=1") && !obsLink.includes("size="), "the settings are not in the link");
         // The on-stream limit is a channel setting too; out-of-range values are refused before posting.
         await page.fill("#cap", "9");
         await page.locator("#cap").dispatchEvent("change");
         await textHas(page, "#cap-status", /15 to 100/);
         await page.fill("#cap", "30");
-        await page.locator("#cap").dispatchEvent("change");
+        await page.locator("#cap").blur(); // the browser's own change: a made-up one would leave a second for later
         await waitText(page, "#cap-status", /up to 30/);
         await page.waitForSelector("#cap:enabled");
         assert.deepEqual(posts.at(-1).payload.patch, { maxOnStream: 30 });
+        // the size slider previews while it is dragged and saves on change; a refused save puts everything back
+        const slide = (value: string, event: string) =>
+          page.locator("#size").evaluate(
+            (n: HTMLInputElement, a: { v: string; e: string }) => {
+              n.value = a.v;
+              n.dispatchEvent(new Event(a.e, { bubbles: true }));
+            },
+            { v: value, e: event },
+          );
+        const before = posts.length;
+        await page.locator("#size").focus();
+        await slide("96", "input");
+        await textIs(page, "#size-label", "96px");
+        await attrHas(page, "#demo", "href", /size=96$/);
+        await checkedIs(page, 'input[name="pick-size"][value="96"]', true, "the drag checks the large pick");
+        assert.equal(posts.length, before, "a drag saves nothing");
+        await slide("72", "input");
+        await checkedIs(page, 'input[name="pick-size"][value="96"]', false, "72 checks no pick");
+        await slide("72", "change");
+        await waitText(page, "#size-status", /^Saved\. Overlays resize to 72px within seconds\.$/);
+        assert.deepEqual(posts.at(-1).payload.patch, { overlaySize: 72 });
+        assert.equal(posts.length, before + 1, "one change saves once");
+        sizeFail = true;
+        await page.locator("#size").focus();
+        await slide("96", "input");
+        await slide("96", "change");
+        await waitText(page, "#size-status", /^Couldn't save: .+\.$/);
+        await valueIs(page, "#size", "72");
+        await textIs(page, "#size-label", "72px");
+        await attrHas(page, "#demo", "href", /size=72$/);
+        await attrHas(page, "#sample-frame", "src", /size=72&/);
+        await checkedIs(page, 'input[name="pick-size"][value="96"]', false, "the refused size goes back");
+        // a later refresh shows a saved 60 again: the slider, label, tiles and pictures all follow it
+        await page.locator("#size").evaluate((n: HTMLInputElement) => n.blur());
+        savedSize = 60;
+        await valueIs(page, "#size", "60", "the refresh moves the slider to the saved size");
+        await textIs(page, "#size-label", "60px");
+        await attrHas(page, "#demo", "href", /size=60$/);
+        await attrHas(page, "#sample-frame", "src", /size=60&/);
+        await checkedIs(page, 'input[name="pick-size"][value="60"]', true, "the refresh checks the medium pick");
       });
     }
   // 6b. Mod page walk review: a pending sprite with a walk shows its still, an animated canvas and the full four-frame
@@ -2586,7 +2643,7 @@ try {
       await textIs(page, "#check-title", "Stream setup: 1 of 3 steps done");
       await page.click("#setup-next a");
       await visibleIs(page, "#picks", true, "the picks show while OBS is not connected");
-      await checkedIs(page, 'input[name="pick-size"][value="64"]', true);
+      await checkedIs(page, 'input[name="pick-size"][value="60"]', true);
       await checkedIs(page, 'input[name="pick-sound"][value="off"]', true);
       await checkedIs(
         page,
@@ -2597,12 +2654,13 @@ try {
       await checkedIs(page, 'input[name="pick-loot"][value="lively"]', false);
       await checkedIs(page, 'input[name="pick-reply"][value="full"]', true);
       await shot(page, "admin-picks-" + s.name, "#picks");
-      // a size pick only moves the slider: the tile follows, nothing is saved
+      // a size pick saves the channel setting; the slider and the demo link follow it
       await page.click('#picks label.pick:has(input[name="pick-size"][value="96"])');
+      await waitText(page, "#picks-status", /^Saved\. Character size: large \(96px\)\.$/);
+      assert.deepEqual(posts.at(-1)?.payload.patch, { overlaySize: 96 });
       await valueIs(page, "#size", "96");
       await checkedIs(page, 'input[name="pick-size"][value="96"]', true);
-      await attrHas(page, "#obs-tile", "href", /size=96&/);
-      assert.equal(posts.length, 0, "a size pick saves nothing");
+      await attrHas(page, "#demo", "href", /size=96$/);
       await page.click('#picks label.pick:has(input[name="pick-reply"][value="short"])');
       await waitText(page, "#picks-status", /^Saved\. Bot replies: compact\.$/);
       assert.deepEqual(posts.at(-1)?.payload.patch, { botCompact: true });
@@ -2655,7 +2713,7 @@ try {
     });
     await visit(page, "/admin/", "#setup-next:not([hidden])");
     await page.click("#setup-next a");
-    await visibleIs(page, '#picks input[name="pick-size"][value="64"]', true);
+    await visibleIs(page, '#picks input[name="pick-size"][value="60"]', true);
     await hidden(page, '#picks fieldset:has(input[name="pick-loot"])', "no bot: no loot pick");
     await hidden(page, '#picks fieldset:has(input[name="pick-reply"])', "no bot: no replies pick");
   });
@@ -4657,7 +4715,7 @@ try {
   });
 
   // B5: the three saved picks save, and a failed save puts the pick back with a message and no chat line. A size pick
-  // only moves the slider and the picture (no save).
+  // saves the channel setting and moves the slider and the picture.
   await withPage({ width: 1280, height: 800 }, async (page, context) => {
     const state = newState();
     state.refuse = true;
@@ -4719,7 +4777,13 @@ try {
       "B5: the size pick reloads the picture at 96",
     );
     await textHas(page, "#test-log", /PixFray: Characters are large\./, "B5: the size line");
-    assert.equal(posts.length, before, "B5: a size pick saves nothing");
+    await waitText(page, "#picks-status", /^Saved\. Character size: large \(96px\)\.$/, { timeout: 10000 });
+    assert.deepEqual(
+      posts.slice(before).map((b) => b.payload.patch),
+      [{ overlaySize: 96 }],
+      "B5: the size pick saves the channel setting once",
+    );
+    await attrHas(page, "#demo", "href", /size=96$/);
     const lines = await logLines(page);
     assert.equal(
       lines.find((line) => line.text.includes("Duel sounds are on"))?.tone,
@@ -4818,13 +4882,18 @@ try {
       undefined,
       { timeout: 10000 },
     );
-    await page.evaluate(() => {
-      const size = document.querySelector<HTMLInputElement>("#size");
-      if (size) {
-        size.value = "96";
-        size.dispatchEvent(new Event("input"));
-      }
-    });
+    await Promise.all([
+      page.waitForResponse((res) => res.request().method() === "POST" && res.url().includes("/api/admin/nesszerra")),
+      page.evaluate(() => {
+        const size = document.querySelector<HTMLInputElement>("#size");
+        if (size) {
+          size.value = "96";
+          size.dispatchEvent(new Event("input", { bubbles: true }));
+          size.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+      }),
+    ]);
+    await waitText(page, "#size-status", /^Saved\. Overlays resize to 96px within seconds\.$/, { timeout: 10000 });
     await waitText(page, "#test-log", /PixFray: The picture changed size, so the duel stopped\./, { timeout: 5000 });
     assert.equal(await countLines(page, "PixFray: The picture changed size"), 1, "(c) the size change adds one line");
     await textIs(page, "#test-send", "Send", "(c) a size change ends the duel with the button back to Send");

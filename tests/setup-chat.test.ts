@@ -40,7 +40,8 @@ test("pick lines: each saved value says what changed", () => {
   assert.equal(pickLine("pick-sound", "on"), "Duel sounds are on.");
   assert.equal(pickLine("pick-sound", "off"), "Duel sounds are off.");
   assert.equal(pickLine("pick-size", "48"), "Characters are small.");
-  assert.equal(pickLine("pick-size", "64"), "Characters are medium.");
+  assert.equal(pickLine("pick-size", "60"), "Characters are medium.");
+  assert.equal(pickLine("pick-size", "64"), undefined, "64 is no longer a size pick");
   assert.equal(pickLine("pick-size", "96"), "Characters are large.");
   assert.equal(pickLine("pick-reply", "full"), "Bot replies are detailed.");
   assert.equal(pickLine("pick-reply", "short"), "Bot replies are compact.");

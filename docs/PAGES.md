@@ -23,7 +23,7 @@ The overlay link is `/overlay.html?channel=<login>` plus any of these:
 | Option | What it does |
 |---|---|
 | `channel` | The channel to show. Without it, the overlay shows `defaultChannel` from `site.config.js`. |
-| `size=24..96` | Fighter size in pixels (clamped; default 60). A smaller size fits more fighters side by side (see `cap`). |
+| `size=24..96` | Fighter size in pixels (24 to 96, clamped; default 60). New links omit it and follow the channel's **Character size** setting on the mod page's Stream setup tab within seconds (with `arena=1`). A link with a valid numeric `size=` keeps that size whatever the setting says; a non-numeric `size=` counts as absent. A smaller size fits more fighters side by side (see `cap`). |
 | `cap=1..100` | At most this many fighters (whole numbers; anything else means no limit of its own). With `arena=1`, the lower of this and the channel's on-stream limit applies. The stage also holds at most what fits its width with room to stroll, about width / (1.1 × size): 29 at 1920 px and size 60, 18 at size 96. A new fighter walks on at the most open spot. Each fighter then strolls to spots of its own between its neighbours, rests a moment at each, and keeps its distance: up to 3 × size on a quiet stage, 0.75 × size on a full one. |
 | `arena=1` | Show duels. |
 | `announce=off\|top\|bottom` | Where the duel banner shows. `off`, the default, shows none. The channel setting in the mod controls overrides it. |

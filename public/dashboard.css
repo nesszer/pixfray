@@ -1485,7 +1485,7 @@ details.history[open] > summary {
   justify-items: center;
 }
 .fig {
-  --n: 64;
+  --n: 60;
   display: block;
   width: calc(var(--n) * 1px * 80 / 110);
   height: calc(var(--n) * 1px);

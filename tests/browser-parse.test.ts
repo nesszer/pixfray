@@ -99,6 +99,15 @@ test("overlay looks, players, duels and snapshots: typed fields checked, extra f
   assert.deepEqual(parseArenaSnapshot(off).value?.config, { maxHp: 100, overlayBubbles: false }, "the bubbles switch");
 });
 
+test("overlay snapshot: the channel's overlaySize is typed as a number when present, and may be absent", () => {
+  fits(parseArenaSnapshot, { revision: 5, config: { overlaySize: 72 } });
+  fits(parseArenaSnapshot, { revision: 5, config: { maxHp: 100 } });
+  assert.deepEqual(parseArenaSnapshot({ revision: 5, config: { overlaySize: "72" } }), {
+    ok: false,
+    error: "a snapshot field has the wrong type",
+  });
+});
+
 test("overlay looks push, saved chat looks and demo messages", () => {
   fits(parseLooksMessage, { type: "looks", looks: { ann: { avatar: "mage" }, bob: null } });
 

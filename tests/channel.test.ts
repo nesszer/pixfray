@@ -902,6 +902,13 @@ test("snapshots carry the deploy build id and the announce setting so open overl
   assert.equal(room().publicState(createInitialState("nesszerra")).build, "");
 });
 
+test("a saved overlay size reaches the overlay snapshot", async () => {
+  const r = room();
+  const saved = await r.admin("config", { baseVersion: 1, patch: { overlaySize: 72 } });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  assert.equal(r.publicState(r.state()).config.overlaySize, 72);
+});
+
 test("state cache: game_state is read once per room instance; each read is a fresh copy of the saved state", async () => {
   const base = fakeSql();
   let reads = 0;

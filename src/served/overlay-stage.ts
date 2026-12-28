@@ -1,5 +1,5 @@
 // The overlay's link options, its canvas and the roster: who stands on stage, and the duels they are in.
-import { channelName, parseCap, sanitizeColor } from "./text.ts";
+import { channelName, effectiveSize, parseCap, parseSize, sanitizeColor } from "./text.ts";
 import { parseCosmeticSettings, warnOnce } from "./parse.ts";
 import type { ArenaChat, ArenaConfig, ArenaDuel, ArenaProfile, CosmeticField, CosmeticSettings } from "./parse.ts";
 import { ids, sprites } from "./overlay-sprites.ts";
@@ -14,7 +14,8 @@ export const arenaDemo = arenaEnabled && demo;
 // overlay.html?preview=1 (the link the setup page's "Open live overlay" opens): a browser tab that connects as a viewer, not OBS.
 export const preview = params.get("preview") === "1";
 export const debug = params.get("debug") === "1";
-export const size = Math.max(24, Math.min(96, Number(params.get("size")) || 60));
+export const urlSize = parseSize(params.get("size"));
+export let size = effectiveSize(urlSize, undefined);
 /** The link's value for each overlay switch (switches.ts), e.g. bubbles=0; null when the link doesn't say. */
 export const switchParams = switchMap((s) => params.get(s.param));
 /**
@@ -143,9 +144,25 @@ export function resize() {
   ctx.canvas.style.height = `${Math.max(1, innerHeight)}px`;
   ctx.setTransform(ratio * zoom, 0, 0, ratio * zoom, 0, 0);
   ctx.imageSmoothingEnabled = false;
-  for (const p of players.values()) p.x = Math.max(size / 2, Math.min(width - size / 2, p.x));
+  clampPlayersX();
   trimToCap(); // a narrower window holds fewer fighters
   wake(); // the resized canvas is blank until the next frame
+}
+function clampPlayersX() {
+  const left = Math.min(size / 2, width / 2);
+  const right = Math.max(left, width - size / 2);
+  for (const p of players.values()) p.x = Math.max(left, Math.min(right, p.x));
+}
+// The channel's character size (overlaySize) settles against the link's ?size=: a link with a size keeps it.
+// Returns true when the size changed so the caller can refit duels and the welcome zoom.
+export function setSize(serverSize: unknown): boolean {
+  const next = effectiveSize(urlSize, serverSize);
+  if (next === size) return false;
+  size = next;
+  clampPlayersX();
+  trimToCap();
+  wake();
+  return true;
 }
 
 export let channel = "";

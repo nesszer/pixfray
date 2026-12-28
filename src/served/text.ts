@@ -35,6 +35,21 @@ export function effectiveCap(urlCap: unknown, serverMax: unknown) {
   const server = Number.isInteger(serverMax) ? Math.max(1, Math.min(100, serverMax)) : 100;
   return Math.min(parseCap(urlCap), server);
 }
+// Fighter size in pixels: 24..96, default 60. A link's ?size= wins over the channel setting (overlaySize).
+export const DEFAULT_SIZE = 60;
+export function parseSize(value: unknown): number | null {
+  if (value == null || typeof value === "boolean") return null;
+  if (typeof value === "string" && !value.trim()) return null;
+  const n = Number(value);
+  if (!Number.isFinite(n) || n === 0) return null;
+  return Math.max(24, Math.min(96, n));
+}
+export function effectiveSize(urlSize: number | null, serverSize: unknown): number {
+  if (urlSize !== null) return urlSize;
+  return typeof serverSize === "number" && Number.isInteger(serverSize)
+    ? Math.max(24, Math.min(96, serverSize))
+    : DEFAULT_SIZE;
+}
 
 // Text cuts by whole characters (grapheme clusters), never through an emoji, a flag or a ZWJ family; Array.from
 // (code points) is the fallback where Intl.Segmenter is missing. Zalgo is limited to 2 combining marks per character.

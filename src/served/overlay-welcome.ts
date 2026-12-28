@@ -139,6 +139,12 @@ export function script(): ArenaEvent[] {
 // Big enough to read from the back of a room: a fighter is about a fifth of the window height.
 // At least 400 stage px stay in view across, so both fighters and their words fit a narrow source.
 const wantedZoom = () => (active ? Math.max(1, Math.min(4, (0.18 * innerHeight) / size, innerWidth / 400)) : 1);
+// A live character size change refits the welcome zoom at once (overlay-sync calls this after setSize).
+export function refreshWelcomeZoom() {
+  if (!active) return;
+  const target = wantedZoom();
+  if (target !== zoom) setZoom(target);
+}
 
 let active = false;
 let played = false;
@@ -185,8 +191,7 @@ function playDuel() {
 
 function tick() {
   if (!active) return;
-  const target = wantedZoom();
-  if (target !== zoom) setZoom(target); // also follows a window resize
+  refreshWelcomeZoom(); // also follows a window resize
   if (!queuedAt) return;
   if (Date.now() - startedAt > GIVE_UP_MS) return endWelcome();
   if (duelQueues.has(DUEL_ID) || replays.has(DUEL_ID)) return;
