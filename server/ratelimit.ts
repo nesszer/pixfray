@@ -1,10 +1,12 @@
 import { authStub } from "./auth.ts";
 import type { Env } from "./env.ts";
+import { bodyJson } from "./http.ts";
 
 /** What hit() returns and AuthStore sends back from POST /hit. */
 export type HitResult = { limited: boolean; retryAfter: number };
-/** What dailyHit() returns and AuthStore sends back from POST /daily: limited, and today's count after this call. */
-export type DailyResult = { limited: boolean; used: number };
+/** What dailyHit() returns and AuthStore sends back from POST /daily: limited, today's count after this
+ * call, and the seconds left of the day it counted (a caller's own clock may already be past midnight). */
+export type DailyResult = { limited: boolean; used: number; retryAfter: number };
 
 // Per-user write limit: 30 writes per minute for profile saves, shop buys, uploads and admin changes.
 // On Cloudflare the WRITE_LIMIT rate limiter binding counts them (writeLimit below). Otherwise the counter lives in an AuthStore shard (authShard: one of AUTH_SHARDS objects picked by the key, so the count follows
@@ -21,6 +23,11 @@ export const WRITES_PER_DAY = 300,
 // "Reset all ranks" per channel and UTC day: one press writes several rows for every saved fighter, so the admin total
 // alone would let one channel use up the rows all channels share.
 export const RANK_RESETS_PER_DAY = 5;
+// Past the daily totals, what must still work, each capped per account so it can't use up rows either: turning PixFray back
+// on, and the sign-ins that renew access (server/auth.ts). Turning it off has no cap, so nobody is stuck with it on: an
+// off of a channel that is already off saves nothing (setPaused), so offs that write can't outnumber ons by more than one.
+export const RESUMES_PAST_TOTAL = 5;
+export const RENEWALS_PAST_TOTAL = 10;
 
 // Rate-limit counters carry nothing long-lived, so they stay off the 'auth' object that holds sessions and the registry:
 // each key lands on one of 8 AuthStore objects named auth:0 .. auth:7 by a stable hash (FNV-1a), which spreads the load
@@ -87,7 +94,14 @@ export async function writeLimit(
     limit = WRITE_LIMIT,
     windowMs = WINDOW_MS,
     daily = "viewer",
-  }: { limit?: number; windowMs?: number; daily?: "viewer" | "admin" } = {},
+    passes,
+  }: {
+    limit?: number;
+    windowMs?: number;
+    daily?: "viewer" | "admin";
+    /** Asked only when the daily total is used up: true lets the write through all the same. */
+    passes?: () => Promise<boolean>;
+  } = {},
 ): Promise<Response | null> {
   let result: Partial<HitResult> | null = null;
   const key = "w:" + userId;
@@ -107,9 +121,32 @@ export async function writeLimit(
       // A thrown value of any kind: ?. reads undefined when it has no message
       console.warn("write limit check failed", (error as Error | undefined)?.message);
     }
-  if (!result?.limited) return dailyWriteLimit(env, userId, daily);
+  if (!result?.limited) {
+    const refused = await dailyWriteLimit(env, userId, daily);
+    return refused && (await passes?.()) ? null : refused;
+  }
   const retryAfter = Number(result.retryAfter) || 1;
   return rateLimited("Too many changes in a minute. Try again in " + retryAfter + " s.", "rate_limited", retryAfter);
+}
+
+// The limits on one write to a channel route: the 429 to return, or the request to go on with. Only an admin change past the
+// daily total has its body read here, to let the off and on switch through (pastTotal; an on then asks resumeLimit); that
+// request carries the body again.
+export async function limitWrite(
+  env: Pick<Env, "AUTH" | "WRITE_LIMIT">,
+  userId: string,
+  request: Request,
+  admin: boolean,
+): Promise<Response | { request: Request; pastTotal: boolean }> {
+  let next = { request, pastTotal: false };
+  const passes = async (): Promise<boolean> => {
+    const data = await bodyJson(request, 12000).catch(() => null); // malformed or too long: no switch
+    const action = data?.action;
+    if (action !== "pauseChannel" && action !== "resumeChannel") return false;
+    next = { request: new Request(request, { body: JSON.stringify({ action }) }), pastTotal: true };
+    return true;
+  };
+  return (await writeLimit(env, userId, admin ? { daily: "admin", passes } : {})) ?? next;
 }
 
 // The 429 for a refused write, the same body and headers for the minute limit and the daily total.
@@ -148,9 +185,14 @@ async function dailyWriteLimit(
   const admin = daily === "admin";
   const key = (admin ? "wa:" : "w:") + userId;
   const limit = admin ? ADMIN_WRITES_PER_DAY : WRITES_PER_DAY;
-  const error = `You've made ${limit} changes today, the most one account can make in a day. Try again after 00:00 UTC.`;
-  return dailyLimit(env, key, limit, error);
+  return dailyLimit(env, key, limit, madeToday(limit));
 }
+const madeToday = (limit: number): string =>
+  `You've made ${limit} changes today, the most one account can make in a day. Try again after 00:00 UTC.`;
+
+// Before an account past its admin total turns PixFray back on: null, or the 429 to return.
+export const resumeLimit = (env: Pick<Env, "AUTH">, userId: string): Promise<Response | null> =>
+  dailyLimit(env, "resumeChannel:" + userId, RESUMES_PAST_TOTAL, madeToday(ADMIN_WRITES_PER_DAY));
 
 // Before a reset of every rank in a channel, once the caller's role is checked: null, or the 429 to return.
 export async function rankResetLimit(env: Pick<Env, "AUTH">, channel: string): Promise<Response | null> {
@@ -160,33 +202,41 @@ export async function rankResetLimit(env: Pick<Env, "AUTH">, channel: string): P
 
 // One more for today under key, or the 429 once the day holds limit. Fails open with a warning.
 async function dailyLimit(env: Pick<Env, "AUTH">, key: string, limit: number, error: string): Promise<Response | null> {
-  let result: Partial<DailyResult> | null = null;
+  const result = await takeDaily(env, key, limit);
+  if (!result?.limited) return null;
+  // a shard still on the version before retryAfter doesn't send it
+  return rateLimited(error, "daily_limit", result.retryAfter || secondsToMidnight(Date.now()));
+}
+
+// One more for today under key in its shard, or null with a warning when the shard can't be reached.
+async function takeDaily(
+  env: Pick<Env, "AUTH">,
+  key: string,
+  limit: number,
+  what = "daily write",
+): Promise<Partial<DailyResult> | null> {
   try {
-    result = await authShard(env, key).daily(key, limit);
+    return await authShard(env, key).daily(key, limit);
   } catch (error) {
     // A thrown value of any kind: ?. reads undefined when it has no message
-    console.warn("daily write limit check failed", (error as Error | undefined)?.message);
+    console.warn(what + " limit check failed", (error as Error | undefined)?.message);
+    return null;
   }
-  if (!result?.limited) return null;
-  return rateLimited(error, "daily_limit", secondsToMidnight(Date.now()));
 }
 
 // One account's sign-ins per UTC day (SIGN_INS_PER_DAY), checked by the auth callback before it writes anything. True when
 // today's count is used up. Fails open: if the shard can't be reached the sign-in goes through.
 export async function signInLimited(env: Pick<Env, "AUTH">, userId: string): Promise<boolean> {
-  const key = "signin:" + userId;
-  try {
-    return (await authShard(env, key).daily(key, SIGN_INS_PER_DAY)).limited;
-  } catch (error) {
-    // A thrown value of any kind: ?. reads undefined when it has no message
-    console.warn("sign-in limit check failed", (error as Error | undefined)?.message);
-    return false;
-  }
+  return Boolean((await takeDaily(env, "signin:" + userId, SIGN_INS_PER_DAY, "sign-in"))?.limited);
+}
+// The same for the sign-ins that must still work past that total: RENEWALS_PAST_TOTAL more, counted apart.
+export async function renewalLimited(env: Pick<Env, "AUTH">, userId: string): Promise<boolean> {
+  return Boolean((await takeDaily(env, "renewal:" + userId, RENEWALS_PAST_TOTAL, "sign-in"))?.limited);
 }
 
 // Inside an AuthStore shard (the daily RPC, or POST /daily?key=<name>): one more for today (UTC) unless today already holds limit. The read and
 // the write run in one synchronous step, so two requests at once can't both take the last one. The row lives until a
-// day after its day ends, then the hourly alarm removes it. Returns { limited, used }.
+// day after its day ends, then the hourly alarm removes it. Returns { limited, used, retryAfter }.
 export async function dailyHit(
   ctx: Pick<DurableObjectState, "storage">,
   key: string,
@@ -201,7 +251,8 @@ export async function dailyHit(
     Number(
       sql.exec<{ value: string }>("SELECT value FROM entries WHERE key=? AND expires>?", slot, now).toArray()[0]?.value,
     ) || 0;
-  if (used >= limit) return { limited: true, used };
+  const retryAfter = secondsToMidnight(now);
+  if (used >= limit) return { limited: true, used, retryAfter };
   sql.exec(
     "INSERT INTO entries(key,value,expires) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,expires=excluded.expires",
     slot,
@@ -209,7 +260,7 @@ export async function dailyHit(
     (day + 2) * DAY_MS,
   );
   if ((await ctx.storage.getAlarm()) === null) await ctx.storage.setAlarm(now + 3600000);
-  return { limited: false, used: used + 1 };
+  return { limited: false, used: used + 1, retryAfter };
 }
 
 // Inside the Worker, before an AI redraw runs: null when the count can take one more, else the response to return.
@@ -239,7 +290,7 @@ async function aiDailyLimit(
       { error: "AI redraw isn't available right now. Try again later.", reason: "ai_unavailable" },
       { status: 503, headers },
     );
-  const retryAfter = secondsToMidnight(now);
+  const retryAfter = result.retryAfter || secondsToMidnight(now);
   return Response.json(
     { error: message, reason, retryAfter },
     { status: 429, headers: { ...headers, "Retry-After": String(retryAfter) } },

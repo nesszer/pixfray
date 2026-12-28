@@ -6,7 +6,7 @@ import { authOrigin, safeNext } from "./hosts.ts";
 import { b64url, fromBase64, toBase64, unb64url } from "./http.ts";
 import { digest, randomToken } from "./digest.ts";
 import { sentSecret } from "./internal-key.ts";
-import { dailyHit, hit, signInLimited } from "./ratelimit.ts";
+import { dailyHit, hit, renewalLimited, signInLimited } from "./ratelimit.ts";
 import { signedInRecords, storeReads } from "./request-auth.ts";
 import type { Reads } from "./request-auth.ts";
 import { addStep, sumSteps } from "./setup-steps.ts";
@@ -427,6 +427,7 @@ function signedOut(): Response {
 export async function migrateSessionCookie(request: Request, env: Env, response: Response): Promise<Response> {
   const raw = cookieValue(request, OLD_SESSION_COOKIE);
   if (!raw || cookieValue(request, SESSION_COOKIE) || response.status === 101 || response.webSocket) return response;
+  if (response.status === 429) return response; // over a limit: the cookie moves on the next answer instead
   if (/\bpublic\b/.test(response.headers.get("Cache-Control") || "")) return response;
   const named = (c: string) => c.startsWith(SESSION_COOKIE + "=") || c.startsWith(OLD_SESSION_COOKIE + "=");
   if (response.headers.getSetCookie().some(named)) return response;
@@ -597,13 +598,19 @@ export async function handleAuth(
   if (!identity || validation.client_id !== env.TWITCH_CLIENT_ID || validation.user_id !== identity.id)
     return refuse("identity_mismatch", "Twitch identity mismatch", 403);
   const user = { id: identity.id, login: identity.login, displayName: identity.display_name };
-  // One account's sign-ins per UTC day: over the cap nothing is recorded and no session is written.
-  if (await signInLimited(env, user.id))
-    return refuse(
-      "sign_in_limit",
-      "You've signed in 50 times today, the most one account can. Try again after 00:00 UTC.",
-      429,
-    );
+  // One account's sign-ins per UTC day: over the cap nothing is recorded and no session is written. The site owner (whose
+  // page rolls production back) and the links that reconnect Twitch, mods, points or the bot get a few more.
+  if (await signInLimited(env, user.id)) {
+    const renews = pending.connect || pending.connectMods || pending.bot || (await isOwner(env, user));
+    if (!renews || (await renewalLimited(env, user.id))) {
+      if (!pending.signup) console.log(JSON.stringify({ log: "signin", message: "refused", reason: "sign_in_limit" }));
+      return refuse(
+        "sign_in_limit",
+        "You've signed in 50 times today, the most one account can. Try again after 00:00 UTC.",
+        429,
+      );
+    }
+  }
   // Resolve the channel's current immutable ID from Twitch, never from a claimed form field.
   // A failed lookup only blocks connecting chat; viewers still sign in and the last stored owner record stays.
   const owner = (await answer(ownerRes, parseHelixUsers))?.[0]; // an unreadable answer counts as a failed lookup

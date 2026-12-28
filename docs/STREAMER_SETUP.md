@@ -225,12 +225,16 @@ The same answers are under "If something doesn't work" at the bottom of Stream s
   1920 px and the default size; a smaller `size=` in the overlay link (docs/PAGES.md) fits more.
 - **Mod access expired:** your moderators can't open the mod controls. Click **Reconnect mod
   access** under **Let your moderators help** while signed in to Twitch as yourself.
+- **"You've signed in 50 times today":** plain sign-ins wait until 00:00 UTC. The links that reconnect mod access,
+  channel point rewards or the bot still work, 10 more times that day, and they sign you in too.
 
 ## Turning PixFray off
 
 At the bottom of the Stream setup tab, **Turn PixFray off** stops the overlay, the chat commands
 and the viewer page on your channel. Fighters, ranks and settings are kept, and **Turn PixFray
 back on** picks up where you left off. If the site owner turned your channel off, only the owner can
-turn it back on. Other servers notice the change within about a minute. An
+turn it back on. Other servers notice the change within about a minute. You can
+always turn PixFray off, even after the daily limit of 1,000 changes on your mod page. Past that limit you
+can turn it back on 5 more times that day. The count starts over at 00:00 UTC. An
 overlay that was already open keeps showing chatters until OBS reloads it; a stopped overlay checks
 again every 5 minutes, so turning PixFray back on needs no OBS refresh.
