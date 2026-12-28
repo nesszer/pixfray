@@ -2,8 +2,10 @@
 // cases (owner, bot, reads, other accounts) are expected to pass before the fix too.
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { AuthStore, BOT_SCOPES } from "../server/auth.ts";
-import { asEnv, fakeCtx, rpcOf, type FakeState } from "./fakes.ts";
+import { AuthStore, authStub, BOT_SCOPES, CONNECT_SCOPES, digest, record } from "../server/auth.ts";
+import { authShard } from "../server/ratelimit.ts";
+import config from "../site.config.js";
+import { asEnv, fakeCtx, must, rpcOf, type FakeState } from "./fakes.ts";
 import {
   forgetStoreCaches,
   INTERNAL,
@@ -29,6 +31,12 @@ const BOT: User = { id: "9", login: "pixbot", displayName: "pixbot" };
 const SAVE_TEXT = "You've made 300 changes today, the most one account can make in a day. Try again after 00:00 UTC.";
 const ADMIN_TEXT = "You've made 1000 changes today, the most one account can make in a day. Try again after 00:00 UTC.";
 const SIGN_IN_TEXT = "You've signed in 50 times today, the most one account can. Try again after 00:00 UTC.";
+
+const HOME = config.defaultChannel;
+// must: site.config.js lists a second built-in channel; without one the cross-channel tests can't run
+const SECOND = must(config.builtinChannels.find((c) => c !== HOME));
+// a signed-up channel (built-in ones are always on) and its broadcaster
+const STREAMER: User = { id: "55", login: "newstreamer", displayName: "newstreamer" };
 
 type Body = { error?: string; reason?: string; retryAfter?: number; configVersion?: number } | null;
 type Sent = { status: number; body: Body; retryAfter: string | null };
@@ -134,10 +142,11 @@ function site(t: TestContext, { binding = true, shardDown = false }: { binding?:
       now += ms;
     },
     send,
+    measure,
     save: (cookie: string, channel: string, i: number) =>
       measure(() => send(cookie, "/api/profile/" + channel, "POST", { ...LOOK, color: i % 2 ? "#112233" : "#445566" })),
     admin: (cookie: string, action: string, payload?: unknown) =>
-      measure(() => send(cookie, "/api/admin/nesszerra", "POST", { action, payload })),
+      measure(() => send(cookie, "/api/admin/" + HOME, "POST", { action, payload })),
     rows,
     channelRows: roomRows,
     // as: the same FakeState as roomRows above
@@ -166,7 +175,7 @@ async function spend(
   user: User,
   blocks: number,
   stepMs: number,
-  { perBlock = 30, channel = () => "nesszerra" }: { perBlock?: number; channel?: (save: number) => string } = {},
+  { perBlock = 30, channel = () => HOME }: { perBlock?: number; channel?: (save: number) => string } = {},
 ): Promise<Tally> {
   const tally: Tally = { landed: 0, daily: 0, unexpected: 0, refusedGame: 0, refusedShard: 0 };
   let cookie = "";
@@ -188,8 +197,8 @@ async function spend(
 test("control: the 31st save in a minute is refused and writes no row", async (t) => {
   const s = site(t);
   const cookie = await signIn(s.env, VIEWER);
-  for (let i = 0; i < 30; i++) assert.equal((await s.save(cookie, "nesszerra", i)).status, 200);
-  const refused = await s.save(cookie, "nesszerra", 30);
+  for (let i = 0; i < 30; i++) assert.equal((await s.save(cookie, HOME, i)).status, 200);
+  const refused = await s.save(cookie, HOME, 30);
   assert.equal(refused.status, 429);
   assert.equal(refused.body?.reason, "rate_limited");
   assert.equal(refused.game + refused.shard, 0);
@@ -201,7 +210,7 @@ test("24 h at the full minute rate: 300 saves land, the rest are refused, rows s
   const tally = await spend(s, VIEWER, 1440, MIN);
   const used = s.rows();
   s.step(MIN); // START + 24 h
-  const next = await s.save(await signIn(s.env, VIEWER), "nesszerra", 0);
+  const next = await s.save(await signIn(s.env, VIEWER), HOME, 0);
   const game = used.game - from.game;
   const shard = used.shard - from.shard;
   console.info(
@@ -231,7 +240,7 @@ test("24 h with no WRITE_LIMIT binding: the minute check runs in the shard and t
   const tally = await spend(s, VIEWER, 720, 2 * MIN);
   const used = s.rows();
   s.step(2 * MIN); // START + 24 h
-  const next = await s.save(await signIn(s.env, VIEWER), "nesszerra", 0);
+  const next = await s.save(await signIn(s.env, VIEWER), HOME, 0);
   const game = used.game - from.game;
   const shard = used.shard - from.shard;
   console.info(
@@ -261,11 +270,11 @@ test("24 h with no WRITE_LIMIT binding: the minute check runs in the shard and t
 async function acrossChannels(t: TestContext, binding: boolean) {
   const s = site(t, { binding });
   const step = binding ? MIN : 2 * MIN;
-  const tally = await spend(s, VIEWER, 10, step, { channel: (i) => (i % 2 ? "miolafff" : "nesszerra") });
+  const tally = await spend(s, VIEWER, 10, step, { channel: (i) => (i % 2 ? SECOND : HOME) });
   assert.equal(tally.landed, 300, JSON.stringify(tally));
-  assert.ok(s.channelRows("miolafff") > 0 && s.channelRows("nesszerra") > 0, "both channels took saves");
+  assert.ok(s.channelRows(SECOND) > 0 && s.channelRows(HOME) > 0, "both channels took saves");
   s.step(step);
-  const refused = await s.save(await signIn(s.env, VIEWER), "miolafff", 301);
+  const refused = await s.save(await signIn(s.env, VIEWER), SECOND, 301);
   assert.equal(refused.status, 429);
   assert.equal(refused.body?.reason, "daily_limit");
   assert.equal(refused.body?.error, SAVE_TEXT);
@@ -279,16 +288,16 @@ test("the 301st save gives the time of the reset; another account saves; the nex
   const tally = await spend(s, VIEWER, 10, MIN);
   assert.equal(tally.landed, 300, JSON.stringify(tally));
   s.setTime(START + 12 * 60 * MIN);
-  const refused = await s.save(await signIn(s.env, VIEWER), "nesszerra", 301);
+  const refused = await s.save(await signIn(s.env, VIEWER), HOME, 301);
   assert.equal(refused.status, 429);
   assert.equal(refused.body?.reason, "daily_limit");
   assert.equal(refused.body?.error, SAVE_TEXT);
   assert.equal(refused.body?.retryAfter, 43_200);
   assert.equal(refused.retryAfter, "43200");
   assert.equal(refused.game + refused.shard, 0);
-  assert.equal((await s.save(await signIn(s.env, OTHER), "nesszerra", 0)).status, 200);
+  assert.equal((await s.save(await signIn(s.env, OTHER), HOME, 0)).status, 200);
   s.setTime(START + DAY + MIN);
-  assert.equal((await s.save(await signIn(s.env, VIEWER), "nesszerra", 1)).status, 200);
+  assert.equal((await s.save(await signIn(s.env, VIEWER), HOME, 1)).status, 200);
 });
 
 test("after the 300 saves the owner's admin changes and reads still work; the 1,001st admin change is refused", async (t) => {
@@ -297,33 +306,33 @@ test("after the 300 saves the owner's admin changes and reads still work; the 1,
   const tally = await spend(s, OWNER, 10, MIN);
   assert.equal(tally.landed, 300, JSON.stringify(tally));
   s.setTime(START + 10 * MIN);
-  const profile = await s.save(owner, "nesszerra", 301);
+  const profile = await s.save(owner, HOME, 301);
   assert.equal(profile.body?.reason, "daily_limit");
   assert.equal(profile.body?.error, SAVE_TEXT);
-  assert.equal((await s.send(owner, "/api/admin/nesszerra", "GET")).status, 200);
+  assert.equal((await s.send(owner, "/api/admin/" + HOME, "GET")).status, 200);
   const first = await s.admin(owner, "resetRound");
-  assert.notEqual(first.status, 429, JSON.stringify(first.body));
-  let limited = 0;
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  let landed = 1;
   for (let i = 1; i < 1000; i++) {
     if (i % 25 === 0) s.setTime(s.at() + MIN); // 25 a minute, under the 30 a minute
-    if ((await s.admin(owner, "resetRound")).status === 429) limited++;
+    if ((await s.admin(owner, "resetRound")).status === 200) landed++;
   }
-  assert.equal(limited, 0, "admin changes refused before the 1,000th");
+  assert.equal(landed, 1000, "admin changes that landed");
   s.setTime(s.at() + MIN);
   const over = await s.admin(owner, "resetRound");
   assert.equal(over.status, 429);
   assert.equal(over.body?.reason, "daily_limit");
   assert.equal(over.body?.error, ADMIN_TEXT);
-  assert.equal((await s.send(owner, "/api/admin/nesszerra", "GET")).status, 200);
+  assert.equal((await s.send(owner, "/api/admin/" + HOME, "GET")).status, 200);
 });
 
 test("admin changes: rows written by each of the commonest actions", async (t) => {
   // src/admin call sites: config 3, giftDollars 1, crownOut 1, resetPair 1 (a tie at 1 for the last three)
   const s = site(t);
   const owner = await signIn(s.env, OWNER);
-  assert.equal((await s.save(await signIn(s.env, VIEWER), "nesszerra", 0)).status, 200);
-  assert.equal((await s.save(await signIn(s.env, OTHER), "nesszerra", 0)).status, 200);
-  const baseVersion = (await s.send(owner, "/api/admin/nesszerra", "GET")).body?.configVersion;
+  assert.equal((await s.save(await signIn(s.env, VIEWER), HOME, 0)).status, 200);
+  assert.equal((await s.save(await signIn(s.env, OTHER), HOME, 0)).status, 200);
+  const baseVersion = (await s.send(owner, "/api/admin/" + HOME, "GET")).body?.configVersion;
   const actions: [string, unknown][] = [
     ["config", { patch: { enabled: true }, baseVersion, note: "measure" }],
     ["giftDollars", { username: "viewer", amount: 1 }],
@@ -364,11 +373,11 @@ test("two saves racing for the last slot: exactly one lands", async (t) => {
   const tally = await spend(s, VIEWER, 9, MIN); // 270 saves, START to START + 8 min
   s.setTime(START + 9 * MIN);
   const cookie = await signIn(s.env, VIEWER);
-  for (let i = 270; i < 299; i++) tallySave(tally, await s.save(cookie, "nesszerra", i));
+  for (let i = 270; i < 299; i++) tallySave(tally, await s.save(cookie, HOME, i));
   assert.equal(tally.landed, 299, JSON.stringify(tally));
   s.setTime(START + 10 * MIN);
   // one process, interleaved at the awaits; not a true race across isolates
-  const [a, b] = await Promise.all([s.save(cookie, "nesszerra", 299), s.save(cookie, "nesszerra", 300)]);
+  const [a, b] = await Promise.all([s.save(cookie, HOME, 299), s.save(cookie, HOME, 300)]);
   assert.deepEqual(
     [a.status, b.status].sort((x, y) => x - y),
     [200, 429],
@@ -382,7 +391,7 @@ for (const binding of [true, false]) {
     const s = site(t, { binding, shardDown: true });
     const cookie = await signIn(s.env, VIEWER);
     const warnedBefore = s.warns.length;
-    const saved = await s.save(cookie, "nesszerra", 1);
+    const saved = await s.save(cookie, HOME, 1);
     assert.equal(saved.status, 200, JSON.stringify(saved.body));
     assert.ok(s.warns.length > warnedBefore, "no warning on save");
     const warnedSave = s.warns.length;
@@ -396,8 +405,8 @@ test("resetting every rank: 5 a day per channel, unchanged fighters cost nothing
   const s = site(t);
   const owner = await signIn(s.env, OWNER);
   const viewer = await signIn(s.env, VIEWER);
-  assert.equal((await s.save(viewer, "nesszerra", 0)).status, 200);
-  const sql = s.sql("nesszerra");
+  assert.equal((await s.save(viewer, HOME, 0)).status, 200);
+  const sql = s.sql(HOME);
   for (let i = 0; i < 300; i++)
     sql.exec(
       "INSERT INTO profiles (user_id, username, display_name, avatar, color, default_ability, elo, wins, losses) VALUES (?,?,?,'player','#112233','strike',1234,3,1)",
@@ -418,7 +427,7 @@ test("resetting every rank: 5 a day per channel, unchanged fighters cost nothing
   assert.ok(again.game < 20, "a second reset wrote " + again.game + " rows");
   // 3 left, 6 pressed at once
   const burst = await Promise.all(
-    Array.from({ length: 6 }, () => s.send(owner, "/api/admin/nesszerra", "POST", { action: "resetAllRanks" })),
+    Array.from({ length: 6 }, () => s.send(owner, "/api/admin/" + HOME, "POST", { action: "resetAllRanks" })),
   );
   assert.equal(burst.filter((r) => r.status === 200).length, 3);
   const refused = burst.find((r) => r.status === 429);
@@ -430,4 +439,162 @@ test("resetting every rank: 5 a day per channel, unchanged fighters cost nothing
   assert.equal((await s.admin(owner, "resetRank", { userId: "5000" })).status, 200, "one fighter's reset still works");
   s.step(DAY);
   assert.equal((await s.admin(await signIn(s.env, OWNER), "resetAllRanks")).status, 200, "a new day starts over");
+});
+
+// Uses up a daily total straight in its shard, as that many counted requests would.
+async function useUp(s: Site, key: string, times: number): Promise<void> {
+  for (let i = 0; i < times; i++) assert.equal((await authShard(s.env, key).daily(key, times)).limited, false);
+}
+
+async function streamerPastAdminTotal(t: TestContext) {
+  const s = site(t);
+  const channel = STREAMER.login;
+  await record(s.env, "channel:" + channel, { login: channel, id: STREAMER.id, enabledAt: START }, START + 90 * DAY);
+  await useUp(s, "wa:" + STREAMER.id, 1000);
+  const cookie = await signIn(s.env, STREAMER);
+  const press = (action: string, as = cookie) =>
+    s.measure(() => s.send(as, "/api/admin/" + channel, "POST", { action }));
+  return { s, cookie, press };
+}
+
+test("past 1,000 admin changes the broadcaster still turns PixFray off and on; other changes stay refused", async (t) => {
+  const { s, press } = await streamerPastAdminTotal(t);
+  const off = await press("pauseChannel");
+  assert.equal(off.status, 200, JSON.stringify(off.body));
+  assert.equal((await record(s.env, "channel:" + STREAMER.login)).pausedBy, "broadcaster");
+  assert.equal((await press("resumeChannel")).status, 200);
+  assert.equal((await record(s.env, "channel:" + STREAMER.login)).pausedAt, undefined);
+  const other = await press("resetRound");
+  assert.equal(other.status, 429);
+  assert.equal(other.body?.reason, "daily_limit");
+  assert.equal(other.game + other.shard, 0);
+});
+
+test("the off switch past the total has its own cap: off always outlasts on, and pressing all day writes few rows", async (t) => {
+  const { s, press } = await streamerPastAdminTotal(t);
+  const from = s.rows();
+  const landed = { pauseChannel: 0, resumeChannel: 0 };
+  let last: Measured | undefined;
+  for (let i = 0; i < 200; i++) {
+    if (i % 10 === 0) s.step(MIN);
+    for (const action of ["pauseChannel", "resumeChannel"] as const) {
+      const r = await press(action);
+      if (r.status === 200) landed[action]++;
+      else {
+        assert.equal(r.body?.reason, "daily_limit", JSON.stringify(r.body));
+        assert.equal(r.body?.error, ADMIN_TEXT);
+        assert.equal(r.game + r.shard, 0, "a refused press writes nothing");
+      }
+      last = r;
+    }
+  }
+  const to = s.rows();
+  assert.equal(last?.status, 429);
+  assert.deepEqual(landed, { pauseChannel: 10, resumeChannel: 5 });
+  assert.ok(to.game + to.shard - from.game - from.shard <= 50, "rows " + (to.game + to.shard - from.game - from.shard));
+  assert.ok((await record(s.env, "channel:" + STREAMER.login)).pausedAt, "it ends turned off");
+});
+
+test("past the admin total a mod or viewer still can't use the off switch, and a malformed body is refused", async (t) => {
+  const { s, cookie, press } = await streamerPastAdminTotal(t);
+  await useUp(s, "wa:" + VIEWER.id, 1000);
+  assert.equal((await press("pauseChannel", await signIn(s.env, VIEWER))).status, 403);
+  assert.equal((await record(s.env, "channel:" + STREAMER.login)).pausedAt, undefined);
+  const path = "/api/admin/" + STREAMER.login;
+  for (const body of [
+    ["pauseChannel"],
+    { action: ["pauseChannel"] },
+    { action: "pauseChannel", pad: "x".repeat(13_000) },
+  ])
+    assert.equal((await s.send(cookie, path, "POST", body)).status, 429);
+});
+
+test("past 50 sign-ins the owner and every reconnect still get in, up to 10 more a day", async (t) => {
+  const s = site(t);
+  const botEnv = asEnv({ ...s.env, CHAT_BOT: "1", BOT_LOGIN: BOT.login });
+  await record(
+    s.env,
+    "channel:" + STREAMER.login,
+    { login: STREAMER.login, id: STREAMER.id, enabledAt: START },
+    START + 90 * DAY,
+  );
+  for (const u of [OWNER, STREAMER, BOT, VIEWER]) await useUp(s, "signin:" + u.id, 50);
+  const at = (query: string, as: User, scopes: string[] = []) => twitchSignIn(t, botEnv, query, { as, scopes });
+  const next = "next=%2Fadmin%2Fdev%2F";
+  assert.equal((await at(next + "&fresh=1", OWNER)).status, 303, "the owner's fresh sign-in");
+  assert.equal((await at(next, OWNER)).status, 303, "the owner's page when signed out");
+  assert.equal((await at("connect=1", OWNER, CONNECT_SCOPES)).status, 303, "Reconnect Twitch");
+  const mods = await at("channel=newstreamer&connect=mods", STREAMER, ["moderation:read"]);
+  assert.match(must(mods.headers.get("Location")), /mods=connected/);
+  const bot = await at("channel=newstreamer&connect=bot", STREAMER, ["moderation:read", "channel:bot"]);
+  assert.match(must(bot.headers.get("Location")), /bot=/);
+  assert.equal((await at("bot=1", BOT, BOT_SCOPES)).status, 303, "the bot account");
+  assert.equal((await at("", STREAMER)).status, 429, "a plain sign-in stays refused");
+  assert.equal((await at("fresh=1", VIEWER)).status, 429, "asking for a fresh sign-in is no way around it");
+  // the extra ones run out: 2 used by the streamer above, 8 left
+  let landed = 0;
+  const from = s.rows();
+  for (let i = 0; i < 40; i++)
+    if ((await at("channel=newstreamer&connect=mods", STREAMER, ["moderation:read"])).status === 303) landed++;
+  assert.equal(landed, 8);
+  const refusedRows = s.rows();
+  assert.ok(refusedRows.shard - from.shard <= 40 + 8 * 8, "rows " + (refusedRows.shard - from.shard));
+  s.step(DAY);
+  assert.equal((await at("", STREAMER)).status, 303, "a new day starts over");
+});
+
+test("a refused plain sign-in is logged with its reason and moves no old session cookie", async (t) => {
+  const s = site(t);
+  await useUp(s, "signin:" + VIEWER.id, 50);
+  const old = "a".repeat(64);
+  await record(
+    s.env,
+    "session:" + (await digest(old)),
+    { user: VIEWER, createdAt: START, signedInAt: START, gen: 0 },
+    START + DAY,
+  );
+  const lines: string[] = [];
+  t.mock.method(console, "log", (line: unknown) => lines.push(String(line)));
+  const refused = await twitchSignIn(t, s.env, "", { as: VIEWER, cookie: "mini_session=" + old });
+  assert.equal(refused.status, 429);
+  assert.deepEqual(refused.headers.getSetCookie(), []);
+  assert.deepEqual(
+    lines.filter((l) => l.includes("sign_in_limit")).map((l) => JSON.parse(l)),
+    [{ log: "signin", message: "refused", reason: "sign_in_limit" }],
+  );
+});
+
+test("a refusal counted just before midnight says to wait seconds, not a day", async (t) => {
+  const s = site(t);
+  const cookie = await signIn(s.env, VIEWER);
+  await useUp(s, "w:" + VIEWER.id, 300);
+  s.setTime(START + DAY - 1);
+  await record(
+    s.env,
+    "session:" + (await digest(must(cookie.split("=")[1]))),
+    { user: VIEWER, createdAt: s.at(), signedInAt: s.at(), gen: 0 },
+    s.at() + DAY,
+  );
+  // the shard counts at 23:59:59.999 and its answer arrives after midnight
+  const auth = s.env.AUTH;
+  const env = asEnv({
+    ...s.env,
+    AUTH: {
+      idFromName: (x: string) => x,
+      get: (name: string) => {
+        const stub = authStub({ AUTH: auth }, name);
+        return {
+          ...stub,
+          daily: async (key: string, limit: number) => {
+            const answer = await stub.daily(key, limit);
+            s.step(2);
+            return answer;
+          },
+        };
+      },
+    },
+  });
+  const r = await worker.fetch(req("/api/profile/" + HOME, "POST", { ...LOOK, color: "#112233" }, cookie), env);
+  assert.equal(r.status, 429);
+  assert.equal(r.headers.get("Retry-After"), "1");
 });

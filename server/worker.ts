@@ -56,7 +56,7 @@ import { siteOrigin, channelPageRedirect, isPage, seoFile } from "./hosts.ts";
 import { sentryChannels } from "./sentry.ts";
 import { sendSentryNotice, sentryStatusEmbed, sentryUsageEmbed } from "./discord.ts";
 import { secure, PAGE_CSP, START_CSP, API_CSP } from "./security.ts";
-import { rankResetLimit, writeLimit } from "./ratelimit.ts";
+import { limitWrite, rankResetLimit } from "./ratelimit.ts";
 import { countStep, opensStart } from "./setup-steps.ts";
 import { joinChatOnSignIn } from "./sign-in-chat.ts";
 import { chatAction } from "./chat-source.ts";
@@ -633,11 +633,11 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
     if (!isOn(state) && !(state === "paused" && openWhenPaused)) return json(offError(state), 403);
     if (route === "live" && request.headers.get("Upgrade")?.toLowerCase() !== "websocket")
       return json({ error: "WebSocket upgrade required" }, 426);
-    // 30 writes a minute per signed-in user (profile saves, buys, uploads, admin changes), counted in AuthStore across channels, then a daily total
-    // (300 viewer writes, 1,000 admin changes, counted apart). Reads and dev-token calls are not counted.
+    // Per signed-in user across channels: 30 writes a minute, then a daily total (server/ratelimit.ts). Reads and dev-token calls don't count.
     if (mutating && user && !dev && WRITE_ROUTES.includes(route)) {
-      const limited = await writeLimit(env, user.id, { daily: route === "admin" ? "admin" : "viewer" });
-      if (limited) return limited;
+      const next = await limitWrite(env, user.id, request, route === "admin");
+      if (next instanceof Response) return next;
+      request = next;
     }
     const reported = (p: Promise<unknown>) => ctx?.waitUntil(p.catch((e) => logWorkerError(env, e, { path })));
     return await ROUTES[route]({
