@@ -62,7 +62,7 @@ export function safeNext(v: unknown): string {
 }
 
 // robots.txt and sitemap.xml follow the host: the production site lists its public pages, and the test site stays out of search.
-const PUBLIC_PAGES = ["/", "/play/", "/start/", "/changelog/", "/privacy/", "/terms/"];
+const PUBLIC_PAGES = ["/", "/play/", "/changelog/", "/privacy/", "/terms/"];
 export function seoFile(url: URL, path: string): Response {
   const text = (body: string, type: string) =>
     new Response(body, {

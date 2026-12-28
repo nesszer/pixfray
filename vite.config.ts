@@ -8,8 +8,8 @@ import { ensureDevVars } from "./scripts/lib/dev-vars.ts";
 import { linkServed, servedSources, servedVersion, stripServed } from "./scripts/lib/served.ts";
 import { MEDIAPIPE_DIR, MEDIAPIPE_FILES, MEDIAPIPE_VERSION } from "./src/tap-files.ts";
 import { convertSheets } from "./scripts/lib/webp-sheets.ts";
-// Multi-page build: index.html (viewer dashboard: /?channel= and the /play/ picker), "/admin/", "/admin/dev/", "/start/" (streamer sign-up), "/changelog/",
-// intro/index.html (3D showcase, served at "/" by server/worker.ts page()).
+// Multi-page build: index.html (fighter page, /?channel=), "/admin/", "/admin/dev/", "/changelog/", "/privacy/", "/terms/",
+// start/index.html (3D arena home page at "/" and streamer sign-up at "/start/"), intro/index.html (example duel, served at "/play/").
 // Add new pages here as extra inputs; files in public/ are copied as-is.
 // The pages' HTML names the site through tokens filled in from site.config.js, so a copy of PixFray needs no HTML edits:
 // %SITE_CHANNEL% (default channel), %SITE_OWNER% (owner login), %SITE_EMAIL% (owner's contact email), %SITE_ORIGIN%, %SITE_HOST% and %SITE_TEST_ORIGIN% (production and test sites).

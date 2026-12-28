@@ -197,9 +197,7 @@ async function pointsAction(
 }
 
 // Pages pass through the Worker (run_worker_first), and public/_headers doesn't reach responses a Worker returns,
-// so the page headers are set here: no framing by other sites (clickjacking), and the staging and test sites stay out of search.
-// The home page (/) is the intro; with ?channel= it is that channel's fighter page. /play/ is the channel picker (the
-// viewer page without a channel), and /intro/ was the intro's old address.
+// so page headers are set here: no framing by other sites, staging/test noindex. / is the 3D arena (/start/); ?channel= is a fighter page. /play/ is the example duel.
 async function page(request: Request, env: Env, url: URL, ctx: ExecutionContext | undefined): Promise<Response> {
   const path = url.pathname,
     channel = url.searchParams.get("channel");
@@ -211,15 +209,15 @@ async function page(request: Request, env: Env, url: URL, ctx: ExecutionContext 
     const own = await ownAdmin(request, env, url);
     if (own) return Response.redirect(own, 302);
   }
-  const doc = path === "/" && !channel ? "/intro/" : path === "/play/" ? "/" : "";
+  const doc = /^\/(index\.html)?$/.test(path) && !channel ? "/start/" : path === "/play/" ? "/intro/" : "";
   const r = await env.ASSETS.fetch(doc ? new Request(url.origin + doc, request) : request);
   if (!isPage(path)) return r;
   // 304: the browser already had the page
   if ((r.ok || r.status === 304) && opensStart(request, url)) countStep(env, "start", (p) => ctx?.waitUntil?.(p));
   const out = new Response(r.body, r);
   for (const [name, value] of Object.entries(PAGE_HEADERS)) out.headers.set(name, value);
-  // /start also loads the optional Turnstile check (server/security.ts START_CSP)
-  if (path === "/start" || path.startsWith("/start/")) out.headers.set("Content-Security-Policy", START_CSP);
+  // / and /start/ load the optional Turnstile check (server/security.ts START_CSP)
+  if (/^\/start(\/|$)/.test(doc || path)) out.headers.set("Content-Security-Policy", START_CSP);
   if (/^(staging|test)\./.test(url.hostname)) out.headers.set("X-Robots-Tag", "noindex, nofollow");
   return out;
 }

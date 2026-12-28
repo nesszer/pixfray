@@ -137,9 +137,10 @@ test("public/_headers repeats the Worker policies for pages assets serve without
     assert.ok(found, `${path} has no ${name}`);
     return found.value;
   };
-  for (const path of ["/", "/admin/*", "/play/*", "/changelog/*", "/privacy/*", "/terms/*"])
+  for (const path of ["/", "/start/*"])
+    assert.equal(header(path, "content-security-policy"), START_CSP, path + " allows Turnstile");
+  for (const path of ["/admin/*", "/play/*", "/changelog/*", "/privacy/*", "/terms/*"])
     assert.equal(header(path, "content-security-policy"), PAGE_CSP, path);
-  assert.equal(header("/start/*", "content-security-policy"), START_CSP, "/start/* allows Turnstile");
   assert.equal(header("/overlay*", "content-security-policy"), OVERLAY_CSP);
   assert.equal(header("/assets/build/*", "content-security-policy"), WORKER_CSP, "the bundles carry the worker policy");
   const overlay = header("/overlay*", "cache-control"),
@@ -173,7 +174,7 @@ test("public/_headers gives sprites and the character list lifetimes, and only o
   assert.equal(cacheOf("/overlay.html"), "public, max-age=0, must-revalidate, no-transform");
 });
 
-test("/start alone may load Turnstile: its script and frame from challenges.cloudflare.com", () => {
+test("/ and /start/ alone may load Turnstile: its script and frame from challenges.cloudflare.com", () => {
   const turnstile = "https://challenges.cloudflare.com";
   assert.match(
     START_CSP,
@@ -194,8 +195,10 @@ test("HSTS goes on every https response, a locked-down CSP on /api and /auth, th
   assert.equal(HSTS, "max-age=31536000; includeSubDomains");
   // [request, status (0: not checked), CSP ("": not checked), HSTS]
   const cases: [Request, number, string, string | null][] = [
-    [req("/"), 0, PAGE_CSP, HSTS],
+    [req("/"), 0, START_CSP, HSTS],
     [req("/start/"), 0, START_CSP, HSTS],
+    [req("/?channel=nesszerra"), 0, PAGE_CSP, HSTS],
+    [req("/play/"), 0, PAGE_CSP, HSTS],
     [req("/api/session"), 200, API_CSP, HSTS],
     [req("/api/nope"), 404, API_CSP, HSTS], // errors too
     [req("/auth/login?channel=nesszerra"), 0, API_CSP, HSTS], // redirects too

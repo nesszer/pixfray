@@ -1,12 +1,12 @@
 <!doctype html>
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>PixFray: Twitch chat duels on your stream</title>
-<meta name="description" content="PixFray turns Twitch chatters into pixel fighters that duel on stream. Free, added to OBS as one browser source.">
-<link rel="canonical" href="%SITE_ORIGIN%/">
+<title>PixFray: pick your stream</title>
+<meta name="description" content="Try an example PixFray duel, then pick the Twitch stream you watch to build your pixel fighter.">
+<link rel="canonical" href="%SITE_ORIGIN%/play/">
 <meta name="theme-color" content="#0d0906">
-<meta property="og:type" content="website"><meta property="og:site_name" content="PixFray"><meta property="og:url" content="%SITE_ORIGIN%/">
-<meta property="og:title" content="PixFray: Twitch chat duels on your stream">
-<meta property="og:description" content="Chatters pick a pixel fighter once, then duel each other with !fight and !accept. Wins move a live ladder.">
+<meta property="og:type" content="website"><meta property="og:site_name" content="PixFray"><meta property="og:url" content="%SITE_ORIGIN%/play/">
+<meta property="og:title" content="PixFray: pick your stream">
+<meta property="og:description" content="Try an example PixFray duel in chat, then pick the Twitch stream you watch to choose your fighter.">
 <meta property="og:image" content="%SITE_ORIGIN%/og.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="PixFray characters lined up under the PixFray name">
 <meta name="twitter:card" content="summary_large_image">
@@ -18,8 +18,9 @@
 <body>
 <a class="skip" href="#hero-actions">Skip to the links</a>
 <header class="topbar"><div class="topbar-inner">
-  <a class="brand" href="/" aria-current="page"><svg class="mark" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 2h6v6H2zM12 2h6v6h-6zM7 7h6v6H7zM2 12h6v6H2zM12 12h6v6h-6z"/></svg>PixFray</a>
-  <nav aria-label="Pages"><a href="/play/">Pick a channel</a><a href="/start/">For streamers</a></nav>
+  <a class="brand" href="/"><svg class="mark" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 2h6v6H2zM12 2h6v6h-6zM7 7h6v6H7zM2 12h6v6H2zM12 12h6v6h-6z"/></svg>PixFray</a>
+  <nav aria-label="Pages"><a href="/play/" aria-current="page">Pick your fighter</a><a href="/start/">For streamers</a></nav>
+  <div class="who" id="who"></div>
 </div></header>
 <main>
 <section class="home" aria-labelledby="home-title">
@@ -27,10 +28,9 @@
     <div class="band">
       <h1 id="home-title">Your Twitch chat, in the ring.</h1>
       <div class="row">
-        <p>Type in the chat to start a duel. Free.</p>
+        <p>Try a duel here, then pick the stream you watch.</p>
         <div class="links" id="hero-actions">
-          <a class="btn" href="/play/" data-pick>Pick your fighter</a>
-          <a class="btn" href="/start/">I stream: set up my channel</a>
+          <a class="btn" href="#pick" data-pick>Find your stream</a>
         </div>
       </div>
     </div>
@@ -60,18 +60,28 @@
     <p class="chat-hint" id="chat-hint" role="status" hidden>Type a message first.</p>
   </aside>
 </section>
-<section class="how" aria-labelledby="how-title">
-  <h2 id="how-title">How it works</h2>
-  <ol><li>Pick a fighter once.</li><li>Type !fight @name in chat.</li><li>The duel plays on the stream.</li></ol>
+<section class="landing" id="pick" aria-labelledby="pick-title">
+  <div class="landing-inner">
+    <h2 id="pick-title">Which stream are you watching?</h2>
+    <p class="lead">Your fighter belongs to one streamer's chat. Pick that channel, then choose your character.</p>
+    <form class="channel-search" id="channel-search" role="search">
+      <label for="channel-q">Find a stream</label>
+      <input id="channel-q" name="q" type="search" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="The streamer's Twitch name" maxlength="40">
+    </form>
+    <ul class="channel-list" id="channel-list"><li class="muted">Loading channels…</li></ul>
+    <p class="small muted" id="channel-status" role="status"></p>
+    <p class="caveat">Fights happen in a streamer's chat, so a channel needs its streamer to set PixFray up first. Streamers can do that in about 10 minutes on <a href="/start/">/start</a>.</p>
+  </div>
 </section>
 </main>
 <footer class="site-foot"><div class="site-foot-inner">
   <a class="foot-brand" href="/"><svg class="mark" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 2h6v6H2zM12 2h6v6h-6zM7 7h6v6H7zM2 12h6v6H2zM12 12h6v6h-6z"/></svg>PixFray</a>
-  <nav aria-label="More"><a href="/" aria-current="page">See a duel</a><a href="/play/">Pick a channel</a><a href="/start/">For streamers</a><a href="/changelog/">Changelog</a><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a></nav>
+  <nav aria-label="More"><a href="/play/" aria-current="page">Pick your fighter</a><a href="/start/">For streamers</a><a href="/changelog/">Changelog</a><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a></nav>
   <p>Duels for Twitch chat. Your fighter is saved per channel, and signing in shares only your public Twitch name.</p>
 </div></footer>
 <noscript><p class="nojs">The 3D arena needs JavaScript. Everything it explains is in the text above.</p></noscript>
 <script type="module" src="/src/intro/back.ts"></script>
+<script type="module" src="/src/intro/pick.ts"></script>
 <script type="module" src="/src/intro/chat.ts"></script>
 <script type="module" src="/src/intro/main.ts"></script>
 </body></html>

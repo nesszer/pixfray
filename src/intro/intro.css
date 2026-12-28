@@ -2,7 +2,7 @@
   --night: #0d0906;
 }
 
-/* Home page only: the band, the live picture and the example chat. Tokens, buttons, topbar and footer come from dashboard.css. */
+/* Play page only: the band, the live picture and the example chat. Tokens, buttons, topbar and footer come from dashboard.css. */
 .skip {
   position: absolute;
   left: 8px;
@@ -19,7 +19,7 @@
 .home {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 400px;
-  height: clamp(620px, calc(100svh - 76px), 860px);
+  height: clamp(520px, calc(78svh - 76px), 720px);
 }
 .left {
   min-width: 0;
@@ -28,7 +28,8 @@
 }
 
 .band {
-  height: 148px;
+  min-height: 148px;
+  height: auto;
   box-sizing: border-box;
   padding: 16px 48px 20px;
   background: var(--bg);
@@ -192,19 +193,43 @@
   }
 }
 
-.how {
-  padding: 48px;
+/* the channel list under the duel */
+#pick {
+  min-height: 0;
   background: var(--bg);
+  border-top: 1px solid var(--border);
+  border-bottom: 0;
 }
-.how h2 {
-  margin: 0 0 12px;
-  font-size: 24px;
+#pick .landing-inner {
+  padding: 40px var(--space-5) 48px;
 }
-.how ol {
-  margin: 0;
-  padding-left: 24px;
-  font-size: 16px;
-  line-height: 1.8;
+#pick #channel-status:empty {
+  display: none;
+}
+.site-foot {
+  margin-top: 0;
+}
+#pick h2 {
+  margin-top: 0;
+  font-size: 32px;
+}
+@media (min-width: 1000px) {
+  /* the question and the search on the left, the channels beside them */
+  #pick .landing-inner {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+    grid-template-rows: repeat(4, auto) 1fr;
+    column-gap: 64px;
+  }
+  #pick .landing-inner > * {
+    grid-column: 1;
+  }
+  #pick .channel-list {
+    grid-area: 1 / 2 / -1 / 3;
+    align-self: start;
+    max-width: none;
+    margin: 0;
+  }
 }
 
 .nojs {
@@ -295,8 +320,8 @@
   .chat {
     height: 300px;
   }
-  .how {
-    padding: 24px 16px;
+  #pick .landing-inner {
+    padding: 32px var(--space-4) 48px;
   }
   .nojs {
     padding: 16px;

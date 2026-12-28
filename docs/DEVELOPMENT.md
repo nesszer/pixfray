@@ -161,7 +161,7 @@ Changes reach `main` through a pull request:
 - `bun run check` (format, lint, types and the unit tests; `bun run test:unit` on its own; `bun run check:box` splits it over three cloud boxes, and runs a part here when its box does not start),
 - both builds and the workerd upload test,
 - the browser tests,
-- the home page's film and bevel shaders, checked by the pixels they draw (`bun run test:shaders`; needs no dev server),
+- the `/play/` example duel's film and bevel shaders (intro/index.html), checked by the pixels they draw (`bun run test:shaders`; needs no dev server),
 - a new streamer's sign-up up to the first answered `!fray`, against a stand-in for Twitch (`tests/twitch-loop.ts`),
 - a local end-to-end duel against a `cf dev` it starts on port 5199 with its own state folder.
 
@@ -211,7 +211,7 @@ A test that runs git in a scratch folder passes it an env without the `GIT_*` va
 `gitFreeEnv` in `scripts/lib/git-env.ts`, used by `tests/strict-check.test.ts` and
 `tests/deploy.test.ts`). Hooks export `GIT_DIR`, so from a linked worktree a child `git init` would re-initialize the real repo and set `core.bare = true`.
 
-`node tests/intro-bench.ts` measures the home page intro as a visitor gets it (run `bun run build` first; `box run "bun install --frozen-lockfile && bun run build && node tests/intro-bench.ts"` runs it on a box). It serves the built site to Chrome in five cases: no network limit at 1440 px with 1x and 6x CPU slowdown, slow 4G (1.6 Mbps, 150 ms) at 1440 px with 1x CPU, slow 4G on a 390 px phone view with 6x CPU slowdown, and slow 4G with the knight picture and `characters.json` blocked. Each run prints the time to the first 3D frame, the picture step, the longest freeze, the blocking time, the JS and draw calls per frame, and the KB loaded. `--runs N` sets runs per case (default 3). It exits 1 when a run never reaches the first 3D frame or has a page error. `node tests/intro-load.ts` checks what loads before the first 3D frame and that the arena uploads the same geometry and makes the same draw calls (it builds the page itself; it does not see positions, colours, lights or the camera).
+`node tests/intro-bench.ts` measures the `/play/` example duel (intro/index.html) as a visitor gets it (run `bun run build` first; `box run "bun install --frozen-lockfile && bun run build && node tests/intro-bench.ts"` runs it on a box). It serves the built site to Chrome in five cases: no network limit at 1440 px with 1x and 6x CPU slowdown, slow 4G (1.6 Mbps, 150 ms) at 1440 px with 1x CPU, slow 4G on a 390 px phone view with 6x CPU slowdown, and slow 4G with the knight picture and `characters.json` blocked. Each run prints the time to the first 3D frame, the picture step, the longest freeze, the blocking time, the JS and draw calls per frame, and the KB loaded. `--runs N` sets runs per case (default 3). It exits 1 when a run never reaches the first 3D frame or has a page error. `node tests/intro-load.ts` checks what loads before the first 3D frame and that the arena uploads the same geometry and makes the same draw calls (it builds the page itself; it does not see positions, colours, lights or the camera).
 
 ### Cutout score set
 
