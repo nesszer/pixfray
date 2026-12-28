@@ -28,6 +28,15 @@ export type OverlaySwitch = {
 /** Every overlay switch; its keys are the only SwitchKey values, so a page type and its check follow this list. */
 export const OVERLAY_SWITCHES = [
   {
+    key: "overlayShown",
+    param: "show",
+    force: "0",
+    defaultOn: true,
+    label: "Show overlay",
+    hint: "Turn off to hide fighters, effects and sound on stream; duels, chat commands, loot and ranks still work",
+    note: "overlay",
+  },
+  {
     key: "overlayBubbles",
     param: "bubbles",
     force: "0",

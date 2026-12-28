@@ -1,0 +1,2 @@
+/o/:channel /overlay?channel=:channel&arena=1 302
+/o/:channel/ /overlay?channel=:channel&arena=1 302

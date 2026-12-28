@@ -81,6 +81,7 @@ const config = {
   lootOwnedCommon: 25,
   lootOwnedRare: 50,
   lootOverlay: true,
+  overlayShown: true,
   overlayBubbles: true,
   overlayFx: true,
   overlaySound: false,
@@ -2659,6 +2660,192 @@ try {
     await hidden(page, '#picks fieldset:has(input[name="pick-loot"])', "no bot: no loot pick");
     await hidden(page, '#picks fieldset:has(input[name="pick-reply"])', "no bot: no replies pick");
   });
+  // 7p. Show overlay: the switch first on Stream setup, the notice above the tabs and its Show overlay button.
+  for (const s of sizes)
+    await withPage(s, async (page) => {
+      let cfg: Loose = { ...config, overlayShown: true };
+      let version = 1;
+      let refuse = false;
+      const posts = await stubAdmin(page, {
+        lb: board,
+        snapshot: () => ({
+          ...botSite,
+          overlays: 1,
+          firstOverlayAt: now,
+          chatStatus: chatOn({ source: "twitch", createdAt: now }),
+          config: cfg,
+          configVersion: version,
+        }),
+        post: (body, r) => {
+          if (body.action !== "config") return null;
+          if (refuse) return json(r, { error: "Config is locked by another mod" }, 409);
+          cfg = { ...cfg, ...body.payload.patch };
+          version += 1;
+          return json(r, { ok: true });
+        },
+      });
+      await visit(page, "/admin/", "#app:not([hidden])");
+      await waitText(page, "#summary-title", /^Duels are live$/);
+      await hidden(page, "#overlay-hidden-note");
+      await page.click("#tab-chat");
+      await textHas(page, "#check-overlay [data-detail]", /^1 overlay is connected right now\.$/);
+      await textIs(page, "#overlay-settings > summary", "Overlay settings: show or hide, size, sounds, announcements");
+      await textHas(
+        page,
+        "#troubleshoot ol li >> nth=0",
+        /Check that Show overlay is turned on under Overlay settings/,
+      );
+      await page.click("#overlay-settings > summary");
+      assert.equal(
+        await page.locator("#overlay-switch-list input").first().getAttribute("id"),
+        "switch-overlayShown",
+        "Show overlay is the first switch on Stream setup",
+      );
+      await checkedIs(page, "#switch-overlayShown", true);
+      await page.locator("#switch-overlayShown").uncheck();
+      await waitText(
+        page,
+        "#switch-overlayShown-status",
+        /^Show overlay off\. Open overlays change within seconds, no new link needed\.$/,
+      );
+      assert.deepEqual(posts.at(-1), {
+        action: "config",
+        payload: { patch: { overlayShown: false }, baseVersion: 1, note: "overlay off" },
+      });
+      await visibleIs(page, "#overlay-hidden-note", true);
+      await textHas(
+        page,
+        "#overlay-hidden-note",
+        /The overlay is hidden on stream\. Duels, chat commands, loot and ranks still work\./,
+      );
+      await textHas(page, "#check-overlay [data-detail]", /^1 overlay is connected right now\. Hidden on stream\.$/);
+      for (const tab of ["live", "players", "rules", "characters", "chat"]) {
+        await page.click("#tab-" + tab);
+        await visibleIs(page, "#overlay-hidden-note", true, "hidden note on " + tab);
+        if (tab === "rules") {
+          const firstId = await page.evaluate(() => {
+            const groups = [...document.querySelectorAll("#config-fields .config-group")];
+            const group = groups.find((g) => g.querySelector("legend")?.textContent === "Overlay");
+            return group?.querySelector("input")?.id ?? "";
+          });
+          assert.equal(firstId, "cfg-overlayShown", "Show overlay is the first rule in Overlay");
+          await checkedIs(page, "#cfg-overlayShown", false);
+        }
+      }
+      await page.click("#tab-live");
+      await countIs(page, ".btn-primary:visible", 1, "one primary button on the screen");
+      await countIs(page, "#overlay-hidden-note .btn-primary", 0, "Show overlay is a plain button");
+      const buttonBox = await box(page, "#show-overlay-now");
+      assert.ok(buttonBox.height >= 44, "Show overlay is at least 44 px high, it is " + buttonBox.height);
+      const noteBox = await box(page, "#overlay-hidden-note");
+      const tabsBox = await box(page, ".tabs");
+      assert.ok(noteBox.y + noteBox.height <= tabsBox.y + 1, "the notice stands above the tabs");
+      await noOverflow(page, "hidden note " + s.name);
+      refuse = true;
+      await page.click("#show-overlay-now");
+      await waitText(page, "#show-overlay-status", /^Couldn't save: Config is locked by another mod\.$/);
+      await visibleIs(page, "#overlay-hidden-note", true);
+      await disabledIs(page, "#show-overlay-now", false, "the button is usable again after a failed save");
+      assert.deepEqual(posts.at(-1), {
+        action: "config",
+        payload: { patch: { overlayShown: true }, baseVersion: 2, note: "overlay on" },
+      });
+      refuse = false;
+      await page.click("#show-overlay-now");
+      await hidden(page, "#overlay-hidden-note");
+      await textIs(page, "#show-overlay-status", "");
+      assert.deepEqual(posts.at(-1), {
+        action: "config",
+        payload: { patch: { overlayShown: true }, baseVersion: 2, note: "overlay on" },
+      });
+      for (const tab of ["live", "players", "rules", "characters", "chat"]) {
+        await page.click("#tab-" + tab);
+        await hidden(page, "#overlay-hidden-note", "no hidden note on " + tab + " when the overlay is shown");
+      }
+      await checkedIs(page, "#switch-overlayShown", true);
+      await textHas(page, "#check-overlay [data-detail]", /^1 overlay is connected right now\.$/);
+    });
+  // 7q. Show overlay: the notice stands beside waiting for chat, paused duels and a paused channel; old servers stay clean.
+  for (const s of sizes)
+    await withPage(s, async (page) => {
+      let cfg: Loose = { ...config, overlayShown: false };
+      let version = 1;
+      let overlays = 0;
+      let chatStatus: Loose = disconnected;
+      let channelState = "on";
+      await stubAdmin(page, {
+        who: owner,
+        isOwner: true,
+        access: ownerAccess,
+        lb: board,
+        snapshot: () => ({
+          ...botSite,
+          overlays,
+          firstOverlayAt: overlays ? now : 0,
+          chatStatus,
+          config: cfg,
+          configVersion: version,
+          channelState,
+        }),
+      });
+      await visit(page, "/admin/", "#app:not([hidden])");
+      await waitText(page, "#summary-title", /^Waiting for chat$/);
+      await visibleIs(page, "#open-chat-setup", true);
+      await visibleIs(page, "#overlay-hidden-note", true, "the notice stands beside waiting for chat");
+      await page.click("#tab-chat");
+      assert.doesNotMatch(
+        await text(page, "#check-overlay [data-detail]"),
+        /Hidden on stream/,
+        "no hidden suffix while no overlay is open",
+      );
+      cfg = { ...config, overlayShown: false, enabled: false };
+      overlays = 1;
+      chatStatus = chatOn({ source: "twitch", createdAt: now });
+      version = 2;
+      await page.reload();
+      await page.waitForSelector("#app:not([hidden])");
+      await waitText(page, "#summary-title", /^Duels are paused by a moderator$/);
+      await visibleIs(page, "#overlay-hidden-note", true, "the notice stands beside paused duels");
+      await textIs(page, "#toggle-duels", "Turn duels on");
+      await page.click("#tab-chat");
+      await textHas(page, "#check-overlay [data-detail]", /^1 overlay is connected right now\. Hidden on stream\.$/);
+      await visibleIs(page, "#overlay-hidden-note", true, "the notice shows on Stream setup too");
+      cfg = { ...config, overlayShown: false };
+      channelState = "paused";
+      version = 3;
+      await page.reload();
+      await page.waitForSelector("#paused-note:not([hidden])");
+      await visibleIs(page, "#overlay-hidden-note", true, "the notice stands beside the paused channel note");
+      await textHas(page, "#paused-note", /^PixFray is off on nesszerra/);
+      cfg = { ...config };
+      delete cfg.overlayShown;
+      channelState = "on";
+      version = 4;
+      await page.reload();
+      await page.waitForSelector("#app:not([hidden])");
+      await hidden(page, "#overlay-hidden-note");
+      await page.click("#tab-rules");
+      const firstId = await page.evaluate(() => {
+        const groups = [...document.querySelectorAll("#config-fields .config-group")];
+        const group = groups.find((g) => g.querySelector("legend")?.textContent === "Overlay");
+        return group?.querySelector("input")?.id ?? "";
+      });
+      assert.equal(firstId, "cfg-overlayShown", "Show overlay is the first rule in Overlay");
+      await checkedIs(page, "#cfg-overlayShown", true);
+      assert.equal(
+        await page.locator("#cfg-overlayShown").evaluate((el) => el.closest("label")?.classList.contains("changed")),
+        false,
+        "an absent overlayShown is not marked changed",
+      );
+      assert.equal(
+        await page.locator("#config-bar").evaluate((el) => el.classList.contains("dirty")),
+        false,
+        "an absent overlayShown leaves the save bar clean",
+      );
+      await disabledIs(page, "#config-save", true);
+      await page.click("#tab-chat");
+      await checkedIs(page, "#switch-overlayShown", true);
+    });
   // 7a. Chat commands: shown while the PixFray bot reads chat; add, edit, delete and set a counter.
   for (const s of sizes)
     await withPage(s, async (page) => {

@@ -1,5 +1,5 @@
 // Duel effects: hit sparks and glows, the knockout push-in, shakes, floating text, dice, banners and sounds.
-import { ctx, DUEL_GROW, FLOOR, height, players, size, switches, width } from "./overlay-stage.ts";
+import { ctx, DUEL_GROW, FLOOR, height, overlayHidden, players, size, switches, width } from "./overlay-stage.ts";
 import type { Player, Span } from "./overlay-stage.ts";
 import { dot } from "./pixels.ts";
 import { textWidth } from "./overlay-frame.ts";
@@ -17,6 +17,14 @@ export const banners: Banner[] = []; // the "Sudden death!" banner above a duel 
 export let push: { x: number; y: number; start: number } | null = null; // knockout push-in: the view zooms toward it
 /** Effects still on screen; the draw loop keeps running while any are (overlay-frame.ts sceneIdle). */
 export const effectCount = () => particles.length + glows.length + sparks.length + banners.length;
+/** Drops every effect on screen: particles, glows, sparks, banners and the knockout push-in. */
+export function clearEffects() {
+  particles.length = 0;
+  glows.length = 0;
+  sparks.length = 0;
+  banners.length = 0;
+  push = null;
+}
 const PUSH = 0.18,
   PUSH_IN = 250,
   PUSH_HOLD = 1600,
@@ -107,7 +115,7 @@ export function outlined(text: string, x: number, y: number, maxWidth?: number) 
 // files. Browsers and OBS allow this without a click.
 let audio: AudioContext | null = null;
 export function playSound(kind: "hit" | "parry" | "ko" | "miss" | "chime" | "coin") {
-  if (!switches.overlaySound) return;
+  if (!switches.overlaySound || overlayHidden()) return;
   try {
     audio ||= new AudioContext();
     const t = audio.currentTime,

@@ -9,6 +9,7 @@ import {
   inReplay,
   KO_HOLD_MS,
   meetPoints,
+  overlayHidden,
   profilesById,
   replays,
   size,
@@ -35,6 +36,15 @@ const CANCEL_TEXT: Record<string, string> = {
 
 // Top banner lines: one per duel id and one for the arena; a newer line for the same key replaces the old one.
 const announcements: { key: string; text: string; color: string; until: number }[] = [];
+let duelEpoch = 0; // bumped when the overlay hides, so in-flight timers from before the hide do nothing
+/** Stops every queued duel, replay, meeting point and announcement, and cancels in-flight duel timers. */
+export function clearDuels() {
+  duelEpoch++;
+  duelQueues.clear();
+  replays.clear();
+  meetPoints.clear();
+  announcements.length = 0;
+}
 function announceArena(text: string, color = "#fde68a", key = "arena") {
   if (!text) return;
   wake();
@@ -56,6 +66,7 @@ const ROLL_REVEAL_MS = 450,
   IMPACT_MS = 200;
 function playRoll(event: ArenaEvent, replay: ArenaDuel | undefined) {
   const now = Date.now();
+  const epoch = duelEpoch;
   const dealer = findPlayer(event.userId),
     target = findPlayer(event.targetId);
   const roller = event.counter ? target : dealer,
@@ -78,6 +89,7 @@ function playRoll(event: ArenaEvent, replay: ArenaDuel | undefined) {
     if (replay && event.hp && typeof event.hp === "object") replay.hp = { ...event.hp };
   }; // the bar moves when the blow lands
   setTimeout(() => {
+    if (epoch !== duelEpoch || overlayHidden()) return;
     const t = Date.now(),
       look = event.ability === "heavy" ? "smash" : event.ability === "heal" ? "glow" : "slash";
     if (event.miss) {
@@ -100,7 +112,10 @@ function playRoll(event: ArenaEvent, replay: ArenaDuel | undefined) {
         floatText(dealer, "DODGE", "#e2e8f0");
       }
       dealer.parry = { start: parry, until: parry + 380 };
-      setTimeout(() => floatText(dealer, "COUNTER", "#fbbf24"), parry - t);
+      setTimeout(() => {
+        if (epoch !== duelEpoch || overlayHidden()) return;
+        floatText(dealer, "COUNTER", "#fbbf24");
+      }, parry - t);
       swing = parry + 300;
       playSound("parry");
     }
@@ -117,6 +132,7 @@ function playRoll(event: ArenaEvent, replay: ArenaDuel | undefined) {
       }
     setTimeout(
       () => {
+        if (epoch !== duelEpoch || overlayHidden()) return;
         const at = Date.now(),
           amount = Number(event.amount) || 0;
         showHp();
@@ -156,6 +172,7 @@ const pendingKnockout = (p: Player) =>
     ),
   );
 export function queueArenaEvent(event: ArenaEvent) {
+  if (overlayHidden()) return;
   const id = event.duelId;
   if (!id) return handleArenaEvent(event);
   let q = duelQueues.get(id);
@@ -164,6 +181,8 @@ export function queueArenaEvent(event: ArenaEvent) {
   if (!q.busy) pumpDuel(id, q);
 }
 function pumpDuel(id: string, q: DuelQueue) {
+  if (overlayHidden()) return;
+  const epoch = duelEpoch;
   const item = q.items.shift();
   if (!item) {
     q.busy = false;
@@ -180,7 +199,11 @@ function pumpDuel(id: string, q: DuelQueue) {
       : event.type === "duel_action" && event.finisher && Number.isFinite(event.die)
         ? FINISHER_GAP_MS
         : DUEL_EVENT_GAP_MS[event.type] || 0;
-  if (gap) setTimeout(() => pumpDuel(id, q), gap);
+  if (gap)
+    setTimeout(() => {
+      if (epoch !== duelEpoch || overlayHidden()) return;
+      pumpDuel(id, q);
+    }, gap);
   else pumpDuel(id, q);
 }
 // Events that only announce a line: its text and color, or null for no line.
@@ -222,7 +245,11 @@ const ON_EVENT: Partial<Record<string, (event: ArenaEvent, now: number) => void>
         if (f && !(f.koHoldUntil > now)) f.koUntil = 0;
       } // state may already show the KO
       // safety net if duel_completed never arrives (!: duel events carry a duelId; without one this deletes nothing)
-      setTimeout(() => replays.delete(event.duelId!), 60000);
+      const epoch = duelEpoch;
+      setTimeout(() => {
+        // !: duel events carry a duelId; without one this deletes nothing
+        if (epoch === duelEpoch) replays.delete(event.duelId!);
+      }, 60000);
     }
     announceArena(`Round ${event.round}: ${nameOf(event.a)} vs ${nameOf(event.b)}`, undefined, event.duelId);
   },
@@ -257,8 +284,8 @@ const ON_EVENT: Partial<Record<string, (event: ArenaEvent, now: number) => void>
     const winner = findPlayer(event.winnerId),
       loser = findPlayer(event.loserId);
     // !: an event without a duelId deletes nothing
-    replays.delete(event.duelId!);
-    meetPoints.delete(event.duelId!);
+    replays.delete(event.duelId!); // !: an event without a duelId deletes nothing
+    meetPoints.delete(event.duelId!); // !: an event without a duelId deletes nothing
     if (loser) {
       const down = loser.koUntil > now; // the finishing blow already knocked them down
       if (!down) {
@@ -288,6 +315,7 @@ const ON_EVENT: Partial<Record<string, (event: ArenaEvent, now: number) => void>
     // An unrated duel ("new_account" or "pair_cap") moves no Elo: "Just for fun" instead of "+0 Elo".
     const unrated = Boolean(event.unrated);
     // !: a missing id reads the key "undefined", which holds no rating
+    // !: missing ids read the key "undefined", which holds no rating
     const rw = unrated ? null : event.ratings?.[event.winnerId!],
       rl = unrated ? null : event.ratings?.[event.loserId!];
     if (unrated) floatText(winner, "Just for fun", "#e2e8f0", 2200);
@@ -302,11 +330,21 @@ const ON_EVENT: Partial<Record<string, (event: ArenaEvent, now: number) => void>
   },
   player_respawned(event, now) {
     const p = findPlayer(event.userId);
+    const epoch = duelEpoch;
     // The overlay's replay runs longer than the server's settled duel: the respawn waits for it and the KO hold.
     if (p && (inReplay(p) || pendingKnockout(p)) && (event.tries || 0) < 400)
-      setTimeout(() => handleArenaEvent({ ...event, at: undefined, tries: (event.tries || 0) + 1 }), 250);
+      setTimeout(() => {
+        if (epoch !== duelEpoch || overlayHidden()) return;
+        handleArenaEvent({ ...event, at: undefined, tries: (event.tries || 0) + 1 });
+      }, 250);
     else if (p && p.koHoldUntil > now)
-      setTimeout(() => handleArenaEvent({ ...event, at: undefined }), p.koHoldUntil - now + 20); // stand up after the replayed KO
+      setTimeout(
+        () => {
+          if (epoch !== duelEpoch || overlayHidden()) return;
+          handleArenaEvent({ ...event, at: undefined });
+        },
+        p.koHoldUntil - now + 20,
+      ); // stand up after the replayed KO
     else if (p) {
       p.koUntil = 0;
       p.anim = { kind: "respawn", start: now, until: now + 700 };
@@ -315,6 +353,7 @@ const ON_EVENT: Partial<Record<string, (event: ArenaEvent, now: number) => void>
   },
 };
 function handleArenaEvent(event: ArenaEvent) {
+  if (overlayHidden()) return;
   wake(); // an event may bring a banner, an announcement or a fighter back on stage
   if (Number.isFinite(event.at) && Date.now() - event.at > EVENT_FRESH_MS) return;
   const now = Date.now(),
@@ -334,7 +373,8 @@ export function barRoom() {
   let room = Infinity;
   for (let i = 0; i < xs.length; i++) {
     // i (and i - 1 when i > 0) are indexes of xs
-    room = Math.min(room, xs[i]!.gap - 8);
+    room = Math.min(room, xs[i]!.gap - 8); // !: i is an index of xs
+    // !: i and i - 1 are indexes of xs
     if (i) room = Math.min(room, xs[i]!.x - xs[i - 1]!.x - (xs[i]!.gap + xs[i - 1]!.gap) / 2 - 8);
   }
   return room;
@@ -386,9 +426,9 @@ export function placeMeet(mid: number) {
     prev = it.x;
   }
   for (let i = items.length - 1; i >= 0; i--) {
-    // i counts down over the list
+    // i counts down over the list; !: i is an index of items
     items[i]!.x = Math.min(hi, items[i]!.x, next - step);
-    next = items[i]!.x;
+    next = items[i]!.x; // !: i is an index of items
   }
   for (const it of items)
     if (it.m) {

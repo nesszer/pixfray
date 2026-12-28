@@ -146,6 +146,20 @@ test("public/_headers repeats the Worker policies for pages assets serve without
   const overlay = header("/overlay*", "cache-control"),
     bundles = header("/assets/build/*", "cache-control");
   assert.match(overlay, /(^|, )no-transform(,|$)/, "Cloudflare must not inject its analytics beacon into the overlay");
+  assert.equal(header("/overlay*", "x-robots-tag"), "noindex, nofollow", "the overlay stays out of search results");
+  assert.equal(
+    HEADERS.find((h) => h.path === "/overlay*" && h.name === "x-frame-options"),
+    undefined,
+    "the overlay stays frameable for OBS",
+  );
+  const shortRobots = header("/o/*", "x-robots-tag");
+  assert.match(shortRobots, /noindex/);
+  assert.match(shortRobots, /nofollow/);
+  assert.equal(
+    HEADERS.find((h) => h.path === "/o/*" && h.name === "x-frame-options"),
+    undefined,
+    "the short overlay links stay frameable",
+  );
   assert.equal(bundles, "public, max-age=31536000, immutable", "hashed bundles are cached for a year");
   assert.equal(header("/*", "strict-transport-security"), HSTS);
 });

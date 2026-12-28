@@ -48,6 +48,7 @@
 
   <div id="app" hidden>
     <p class="callout warning" id="paused-note" hidden></p>
+    <div class="callout warning" id="overlay-hidden-note" hidden><p>The overlay is hidden on stream. Duels, chat commands, loot and ranks still work.</p><button class="btn" id="show-overlay-now" type="button">Show overlay</button><p class="status" id="show-overlay-status" role="status"></p></div>
     <div class="tabs" role="tablist" aria-label="Mod controls">
       <button type="button" role="tab" id="tab-live" aria-controls="panel-live" aria-selected="true">Live</button>
       <button type="button" role="tab" id="tab-players" aria-controls="panel-players" aria-selected="false" tabindex="-1">Players</button>
@@ -284,7 +285,7 @@
           <p>Setting up <strong id="setup-account-name"></strong>. Not the account you stream on?</p>
           <a class="btn btn-small" href="/start/?switch=1">Switch account</a>
         </div>
-        <details class="small" id="overlay-settings"><summary>Overlay settings: size, sounds, announcements</summary>
+        <details class="small" id="overlay-settings"><summary>Overlay settings: show or hide, size, sounds, announcements</summary>
           <div class="stack">
             <fieldset class="stack">
               <legend>Overlay switches</legend>
@@ -379,6 +380,7 @@
         <h2 id="trouble-title">If something doesn't work</h2>
         <details class="small"><summary>The overlay is blank in OBS</summary>
           <ol>
+            <li>Check that Show overlay is turned on under Overlay settings above (when it's off, a notice appears above the tabs).</li>
             <li>Click Copy link again and paste the whole link into the Browser Source URL.</li>
             <li>Set the source to 1920 × 1080.</li>
             <li>Turn off "Shutdown source when not visible".</li>

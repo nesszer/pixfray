@@ -5,6 +5,7 @@ import type { BotStatus, ChatStatus } from "../parse.ts";
 import site from "../../site.config.js";
 import { S, admin, access, mayBroadcast, broadcasterHere, post, load, selectTab } from "./state.ts";
 import { say } from "./setup-side.ts";
+import { OVERLAY_SWITCHES, settingOn } from "../served/switches.ts";
 
 // The chat source as the admin read saw it.
 const chatOf = (): ChatStatus => admin().chatStatus || {};
@@ -319,7 +320,7 @@ export function renderChecklist() {
     badge.className = "badge" + (kind ? " " + kind : "");
   }
   // A waiting overlay step that is open shows only its live line; a folded one that is not done says so.
-  const overlayText =
+  let overlayText =
     overlays > 1
       ? duplicateText(overlays)
       : !overlayNow
@@ -329,6 +330,8 @@ export function renderChecklist() {
         : overlays
           ? overlays + " overlay" + (overlays === 1 ? " is" : "s are") + " connected right now."
           : "OBS isn't open right now.";
+  const shownSwitch = OVERLAY_SWITCHES.find((s) => s.key === "overlayShown") ?? OVERLAY_SWITCHES[0];
+  if (overlays > 0 && !settingOn(a.config.overlayShown, shownSwitch)) overlayText += " Hidden on stream.";
   detail("check-overlay", overlayText);
   $("#check-overlay [data-detail]").hidden = !overlayText;
   if (a.chatBot) {

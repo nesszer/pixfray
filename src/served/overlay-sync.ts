@@ -24,6 +24,7 @@ import {
   arena,
   arenaDemo,
   arenaEnabled,
+  arenaSettled,
   channel,
   debug,
   demo,
@@ -33,11 +34,15 @@ import {
   inReplay,
   meetPoints,
   openDuels,
+  overlayHidden,
   persist,
   preview,
   players,
   profilesById,
   replays,
+  resetPlayerPoses,
+  setArenaSettled,
+  setZoom,
   settings,
   spawn,
   stageCap,
@@ -46,16 +51,20 @@ import {
   switchParams,
   trimToCap,
   urlCap,
+  wake,
+  zoom,
 } from "./overlay-stage.ts";
 import type { Player } from "./overlay-stage.ts";
 import { lastCatalogFetch, loadArenaCatalog, missingAvatars, sprites } from "./overlay-sprites.ts";
-import { queueArenaEvent } from "./overlay-duels.ts";
-import { acceptLoot } from "./overlay-loot.ts";
+import { clearDuels, queueArenaEvent } from "./overlay-duels.ts";
+import { clearEffects } from "./overlay-fx.ts";
+import { acceptLoot, clearLoot } from "./overlay-loot.ts";
 import { demoChat, setupDemoArena } from "./overlay-demo.ts";
+import { stopHiddenDraw } from "./overlay-draw.ts";
 
 export function updateStatus(detail = "") {
   if (!status) return;
-  if (!debug) {
+  if (!debug || overlayHidden()) {
     // nothing on stream; the admin page shows whether chat is connected
     status.textContent = "";
     status.hidden = true;
@@ -162,7 +171,24 @@ function applyArenaProfile(p: Player) {
 export const ownVersion = overlayVersionFromUrl(import.meta.url); // empty on the dev server, which never reloads
 export const build = { first: "", last: "", stale: false, changed: false, checkAt: 0, checking: false };
 
+// Events and loot that arrive with the snapshot which brings a hidden overlay back are backlog from the hidden
+// window: skip them for this tick only, so later live events still play.
+let suppressSnapshotEvents: Set<string> | null = null;
+let suppressFreshLoot = false;
+
+function applyLiveKo(now: number) {
+  for (const p of players.values()) {
+    const respawnAt = Number(p.arenaProfile?.respawnAt) || 0;
+    if (respawnAt > now) {
+      p.koStart = now;
+      p.koUntil = respawnAt;
+    } else p.koUntil = 0;
+  }
+}
+
 export function acceptArenaSnapshot(incoming: ArenaSnapshot, metadata: { revision?: number | null } = {}) {
+  const wasSettled = arenaSettled;
+  const wasHiddenBySwitch = !demo && !switches.overlayShown;
   const snapshot = welcomeMerge(incoming);
   arena.chat = snapshot.chat || null;
   if (snapshot.config) arena.config = snapshot.config;
@@ -246,6 +272,32 @@ export function acceptArenaSnapshot(incoming: ArenaSnapshot, metadata: { revisio
   for (const id of meetPoints.keys())
     if (!replays.has(id) && !arena.duels.some((duel) => duel.id === id && duel.status === "active"))
       meetPoints.delete(id);
+  setArenaSettled(true);
+  if (overlayHidden()) {
+    endWelcome();
+    clearDuels();
+    clearEffects();
+    clearLoot();
+    resetPlayerPoses();
+    if (zoom !== 1) setZoom(1);
+    stopHiddenDraw();
+  } else if (wasHiddenBySwitch) {
+    resetPlayerPoses();
+    if (zoom !== 1) setZoom(1);
+    applyLiveKo(now);
+    const ids = (snapshot.events ?? [])
+      .map((e) => e.id)
+      .filter((id): id is string => typeof id === "string" && id !== "");
+    suppressSnapshotEvents = new Set(ids);
+    suppressFreshLoot = true;
+    queueMicrotask(() => {
+      suppressSnapshotEvents = null;
+      suppressFreshLoot = false;
+    });
+    wake();
+  } else if (!wasSettled) {
+    wake();
+  }
   updateStatus();
 }
 // The served overlay page names the current code hash; at most one check every 30 s, a failed fetch retries.
@@ -301,13 +353,14 @@ export function onMessage(message: { [K in keyof ChatMessage]?: ChatMessage[K] |
   // With the socket up, a chatter with no saved look or a stale one is asked for; a held look waits for the shared 15 min refresh.
   if (!profilesById.get(p.userId)?.registered) lookQueue.queue(username);
   const ranked = Boolean(p.arenaProfile?.registered);
+  const hidden = overlayHidden();
   p.lastSeen = now;
   p.messageId = message.id || "";
-  p.text = switches.overlayBubbles ? truncateText(message.text || "", 72) : "";
-  p.bubbleUntil = now + 4000;
+  p.text = !hidden && switches.overlayBubbles ? truncateText(message.text || "", 72) : "";
+  p.bubbleUntil = hidden ? 0 : now + 4000;
   const command = parseCommand(message.text || "");
   if (command?.type === "jump") {
-    if (now - p.lastJump >= 3000) {
+    if (!hidden && now - p.lastJump >= 3000) {
       p.vy = -300;
       p.lastJump = now;
     }
@@ -321,7 +374,7 @@ export function onMessage(message: { [K in keyof ChatMessage]?: ChatMessage[K] |
       if (command.type === "avatar") applyArenaProfile(p);
     }
     p.text = "";
-  } else if (now - (p.lastReaction || 0) > 1500 && !duelFor(p)) {
+  } else if (!hidden && now - (p.lastReaction || 0) > 1500 && !duelFor(p)) {
     p.vy = -140;
     p.lastReaction = now;
   }
@@ -353,9 +406,12 @@ export function connect(first?: FirstState) {
           first,
           role: preview ? "" : "overlay",
           onSnapshot: acceptArenaSnapshot,
-          onEvent: queueArenaEvent,
+          onEvent: (event) => {
+            if (event.id && suppressSnapshotEvents?.has(event.id)) return;
+            queueArenaEvent(event);
+          },
           onLooks: acceptLooks,
-          onLoot: (loot) => acceptLoot(loot),
+          onLoot: (loot) => acceptLoot(loot, Date.now(), suppressFreshLoot),
           onWelcome: () => startWelcome(acceptArenaSnapshot),
           // the new build id sits inside the frames this client can't read, so ask the page for its version instead
           onDrop() {

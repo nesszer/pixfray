@@ -16,7 +16,16 @@ type BoolField = {
   unit?: never;
 };
 type Field = NumberField | BoolField;
-type Label = { key?: string; label: string; unit?: string; min?: number; max?: number; ms?: true; bool?: true };
+type Label = {
+  key?: string;
+  label: string;
+  unit?: string;
+  min?: number;
+  max?: number;
+  ms?: true;
+  bool?: true;
+  defaultOn?: boolean | undefined;
+};
 // Editable config fields. `ms` fields are edited in seconds and sent as integer ms.
 const GROUPS: { title: string; visible?: (config: Config, admin: Admin) => boolean; fields: Field[] }[] = [
   {
@@ -273,17 +282,19 @@ function buildPatch() {
   for (const input of fields.querySelectorAll<HTMLInputElement>("input[data-key]")) {
     // the selector asks for a data-key
     const key = input.dataset.key!,
-      r = readField(input);
+      r = readField(input),
+      f = LABELS[key],
+      saved = f?.bool ? settingOn(get(editedConfig, key), f) : get(editedConfig, key);
     input.setCustomValidity(r.error || "");
     if (r.error) input.setAttribute("aria-invalid", "true");
     else input.removeAttribute("aria-invalid");
     // each input sits in its field's div
-    input.parentElement!.classList.toggle("changed", !r.error && r.value !== get(editedConfig, key));
+    input.parentElement!.classList.toggle("changed", !r.error && r.value !== saved);
     if (r.error) {
       errors.push(r.error);
       continue;
     }
-    if (r.value === get(editedConfig, key)) continue;
+    if (r.value === saved) continue;
     const path = key.split(".");
     let node = patch;
     // each level is an object this loop made

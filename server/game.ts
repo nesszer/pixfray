@@ -966,6 +966,7 @@ const CONFIG_CHECKS: { [key in Exclude<keyof Config, "abilities">]: Check } = {
   botEnabled: flag,
   botCompact: flag,
   lootOverlay: flag,
+  overlayShown: flag,
   overlayBubbles: flag,
   overlayFx: flag,
   overlaySound: flag,

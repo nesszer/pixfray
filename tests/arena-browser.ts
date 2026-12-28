@@ -30,6 +30,10 @@ type ArenaDebug = {
   profiles: number;
   announce: string;
   build: string;
+  staleBuild: boolean;
+  buildChanged: boolean;
+  ownVersion: string;
+  shown: boolean;
   cap: number;
   stageCap: number;
   players: ArenaRow[];
@@ -59,6 +63,10 @@ type ArenaWindow = {
   __arenaMove(userId: string, x: number): void;
   __stageFilters: string[];
   __tick(ms: number): void; // handClock below
+  __sounds: number; // spyInit below
+  __raf: number; // spyInit below
+  devicePixelRatio: number;
+  requestAnimationFrame(draw: FrameRequestCallback): number;
   WebSocket: unknown; // replaced by the init script's FakeWebSocket
 };
 declare const window: ArenaWindow;
@@ -755,6 +763,472 @@ try {
     await looksPage.close();
   }
 
+  // Show overlay: a hidden overlay draws nothing and plays no sound, stays connected and reconnects hidden, and shows
+  // the present moment again without replaying what happened while it was hidden.
+  async function hiddenChecks() {
+    const spyInit = () => {
+      window.__sounds = 0;
+      window.__raf = 0;
+      const next = window.requestAnimationFrame.bind(window);
+      window.requestAnimationFrame = (draw) => {
+        window.__raf++;
+        return next(draw);
+      };
+      class FakeAudio {
+        currentTime = 0;
+        sampleRate = 44100;
+        destination = {};
+        createGain() {
+          return {
+            connect() {},
+            gain: { value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {} },
+          };
+        }
+        createOscillator() {
+          return {
+            type: "",
+            frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {} },
+            connect() {},
+            start() {
+              window.__sounds++;
+            },
+            stop() {},
+          };
+        }
+        createBuffer(_channels: number, length: number) {
+          return { getChannelData: () => new Float32Array(length) };
+        }
+        createBufferSource() {
+          return {
+            buffer: null,
+            connect() {},
+            start() {
+              window.__sounds++;
+            },
+          };
+        }
+        createBiquadFilter() {
+          return { type: "", frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} };
+        }
+      }
+      Object.defineProperty(window, "AudioContext", { value: FakeAudio, configurable: true, writable: true });
+    };
+    const paintedPixels = (page: Page) =>
+      page.evaluate(() => {
+        const c = document.querySelector<HTMLCanvasElement>("#stage");
+        const ctx = c?.getContext("2d");
+        if (!c || !ctx) return -1;
+        const d = ctx.getImageData(0, 0, c.width, c.height).data;
+        let painted = 0;
+        for (let i = 3; i < d.length; i += 4) if (d[i]) painted++;
+        return painted;
+      });
+    const assertTransparent = async (page: Page, label: string) =>
+      assert.equal(await paintedPixels(page), 0, label + ": #stage is 100% transparent");
+    const statusOf = (page: Page) =>
+      page.evaluate(() => {
+        const s = document.querySelector<HTMLElement>("#status");
+        return s ? { text: s.textContent ?? "", hidden: s.hidden } : null;
+      });
+    const assertStatusHidden = async (page: Page, label: string) => {
+      const s = await statusOf(page);
+      assert.equal(s?.text, "", label + ": #status is empty");
+      assert.equal(s?.hidden, true, label + ": #status is hidden");
+    };
+    const stageScale = (page: Page) =>
+      page.evaluate(() => {
+        const c = document.querySelector<HTMLCanvasElement>("#stage");
+        const ctx = c?.getContext("2d");
+        if (!ctx) return null;
+        const m = ctx.getTransform();
+        return { a: m.a, d: m.d, ratio: Math.min(window.devicePixelRatio || 1, 2) };
+      });
+    const assertZoomOne = async (page: Page, label: string) => {
+      const scale = await stageScale(page);
+      assert.ok(scale, label + ": the stage has a 2d context");
+      assert.ok(scale.a === scale.ratio && scale.d === scale.ratio, label + ": zoom is 1, transform " + scale.a);
+    };
+    const cfgShown = { maxHp: 100, overlayShown: true, overlaySound: true, announce: "top", maxOnStream: 15 };
+    const hiddenState = { ...initial, config: { maxHp: 100, overlayShown: false, overlaySound: true } };
+    const shownState = { ...initial, config: cfgShown };
+    // 1. Initial load while hidden: nothing is drawn and the status stays hidden even with debug=1.
+    const p1 = await openOverlay(
+      ARENA,
+      {
+        "**/api/state/**": (route) => route.fulfill(json(hiddenState)),
+        "**/api/catalog/**": (route) => route.fulfill(json(NEON)),
+      },
+      spyInit,
+    );
+    await p1.waitForFunction(() => window.__arenaSockets.length === 1 && window.__arenaDebug?.().revision === 1);
+    await p1.waitForTimeout(300);
+    assert.equal(await p1.evaluate(() => window.__arenaDebug().shown), false, "initial load while hidden stays hidden");
+    await assertTransparent(p1, "initial hidden load");
+    await assertStatusHidden(p1, "initial hidden load");
+    await sendIrc(p1, [irc("aria", "101", "hidden hello")]);
+    await p1.waitForTimeout(200);
+    await assertTransparent(p1, "chat while hidden");
+    await assertStatusHidden(p1, "chat while hidden");
+    await p1.close();
+    // 2. Before the first snapshot settles, the stage and status are still blank and hidden.
+    let stateCalls = 0;
+    let releaseState = () => {};
+    const stateGate = new Promise<void>((resolve) => {
+      releaseState = resolve;
+    });
+    const p2 = await openOverlay(
+      ARENA,
+      {
+        "**/api/state/**": async (route) => {
+          stateCalls++;
+          if (stateCalls === 1) return route.fulfill({ status: 500, contentType: "application/json", body: "{}" });
+          await stateGate;
+          return route.fulfill(json(hiddenState));
+        },
+        "**/api/catalog/**": (route) => route.fulfill(json(NEON)),
+      },
+      spyInit,
+    );
+    await p2.waitForFunction(() => window.__arenaDebug?.().revision === null);
+    assert.equal(await p2.evaluate(() => window.__arenaDebug().shown), false, "pre-snapshot is hidden");
+    await assertTransparent(p2, "pre-snapshot");
+    await assertStatusHidden(p2, "pre-snapshot");
+    await sendIrc(p2, [irc("newbie", "303", "hello before snapshot")]);
+    await p2.waitForTimeout(150);
+    await assertTransparent(p2, "chat before snapshot");
+    await assertStatusHidden(p2, "chat before snapshot");
+    releaseState();
+    await p2.waitForFunction(() => window.__arenaDebug?.().revision === 1);
+    await p2.waitForTimeout(150);
+    await assertTransparent(p2, "hidden first snapshot");
+    await assertStatusHidden(p2, "hidden first snapshot");
+    await p2.close();
+    // 3. show=0 in the link hides the overlay even when the channel's overlayShown is on.
+    const p3 = await openOverlay(
+      ARENA + "&show=0",
+      {
+        "**/api/state/**": (route) => route.fulfill(json(shownState)),
+        "**/api/catalog/**": (route) => route.fulfill(json(NEON)),
+      },
+      spyInit,
+    );
+    await p3.waitForFunction(() => window.__arenaDebug?.().revision === 1);
+    assert.equal(await p3.evaluate(() => window.__arenaDebug().shown), false, "show=0 overrides overlayShown: true");
+    await assertTransparent(p3, "show=0");
+    await assertStatusHidden(p3, "show=0");
+    await p3.close();
+    // 4. Hiding stops frames and sound, keeps the role=overlay socket open, stays hidden across a reconnect, and
+    //    showing again draws the present moment without a backlog burst.
+    let currentState: Loose = shownState;
+    const p4 = await openOverlay(
+      ARENA,
+      {
+        "**/api/state/**": (route) => route.fulfill(json(currentState)),
+        "**/api/catalog/**": (route) => route.fulfill(json(NEON)),
+      },
+      spyInit,
+    );
+    await p4.waitForFunction(
+      () =>
+        window.__arenaSockets.length === 1 &&
+        window.__arenaDebug?.().revision === 1 &&
+        window.__arenaDebug().profiles === 2,
+    );
+    await p4.waitForFunction(
+      () => {
+        const c = document.querySelector<HTMLCanvasElement>("#stage");
+        const ctx = c?.getContext("2d");
+        if (!c || !ctx) return false;
+        const d = ctx.getImageData(0, 0, c.width, c.height).data;
+        let painted = 0;
+        for (let i = 3; i < d.length; i += 4) if (d[i]) painted++;
+        return painted > 500;
+      },
+      null,
+      { timeout: 6000 },
+    );
+    const socketBefore = await p4.evaluate(() => ({
+      count: window.__arenaSockets.length,
+      url: window.__arenaSockets[0]?.url ?? "",
+      state: window.__arenaSockets[0]?.readyState,
+    }));
+    assert.equal(socketBefore.count, 1);
+    assert.match(socketBefore.url, /\/api\/live\/nesszerra\?role=overlay$/, "the role=overlay socket is open");
+    assert.equal(socketBefore.state, 1);
+    await sendEvent(p4, 2, {
+      id: "shown-hit",
+      type: "duel_action",
+      duelId: "duel-1",
+      userId: "202",
+      targetId: "101",
+      ability: "heavy",
+      amount: 15,
+      die: 5,
+      hp: { 101: 65, 202: 100 },
+    });
+    await p4.waitForFunction(() => window.__sounds > 0, null, { timeout: 5000 });
+    const hiddenSnapshot = {
+      ...shownState,
+      type: "snapshot",
+      revision: 3,
+      config: { ...cfgShown, overlayShown: false },
+      players: shownState.players,
+      duels: shownState.duels,
+      events: [],
+    };
+    await sendArena(p4, hiddenSnapshot);
+    await p4.waitForFunction(() => window.__arenaDebug?.().shown === false && window.__arenaDebug().revision === 3);
+    await p4.waitForTimeout(200);
+    await assertTransparent(p4, "hidden after shown");
+    await assertStatusHidden(p4, "hidden after shown");
+    const rafBefore = await p4.evaluate(() => window.__raf);
+    await p4.waitForTimeout(500);
+    assert.equal(await p4.evaluate(() => window.__raf), rafBefore, "hidden stops asking for animation frames");
+    const soundsBefore = await p4.evaluate(() => window.__sounds);
+    const hiddenAt = Date.now();
+    await sendEvent(p4, 4, {
+      id: "hidden-hit",
+      type: "duel_action",
+      duelId: "duel-1",
+      userId: "202",
+      targetId: "101",
+      ability: "heavy",
+      amount: 15,
+      die: 5,
+      hp: { 101: 50, 202: 100 },
+    });
+    await sendEvent(p4, 5, {
+      id: "hidden-complete",
+      type: "duel_completed",
+      duelId: "duel-1",
+      winnerId: "101",
+      loserId: "202",
+      flawless: true,
+      ratings: {
+        101: { before: 1720, after: 1731, delta: 11 },
+        202: { before: 1690, after: 1679, delta: -11 },
+      },
+    });
+    await sendArena(p4, {
+      type: "loot",
+      openedAt: hiddenAt,
+      closesAt: hiddenAt + 10000,
+      grabs: [{ userId: "101", login: "aria", prize: "$5" }],
+    });
+    await sendIrc(p4, [irc("aria", "101", "hidden bubble")]);
+    await p4.waitForTimeout(900);
+    assert.equal(await p4.evaluate(() => window.__sounds), soundsBefore, "hidden plays no sound");
+    await assertTransparent(p4, "hidden after events");
+    const socketHidden = await p4.evaluate(() => ({
+      count: window.__arenaSockets.length,
+      state: window.__arenaSockets[0]?.readyState,
+      shown: window.__arenaDebug().shown,
+    }));
+    assert.deepEqual(socketHidden, { count: 1, state: 1, shown: false }, "hidden keeps the overlay socket open");
+    currentState = { ...hiddenSnapshot, revision: 4 };
+    await p4.evaluate(() => window.__arenaSockets[0]?.close());
+    await p4.waitForFunction(() => window.__arenaSockets.length === 2, null, { timeout: 6000 });
+    await p4.waitForFunction(() => window.__arenaSockets[1]?.readyState === 1, null, { timeout: 4000 });
+    await p4.waitForTimeout(200);
+    assert.equal(await p4.evaluate(() => window.__arenaDebug().shown), false, "reconnect while hidden stays hidden");
+    await assertTransparent(p4, "reconnected while hidden");
+    await assertStatusHidden(p4, "reconnected while hidden");
+    const nowBack = Date.now();
+    const returnSnapshot = {
+      ...shownState,
+      type: "snapshot",
+      revision: 6,
+      config: cfgShown,
+      players: shownState.players,
+      duels: [{ ...initial.duels[0], hp: { 101: 70, 202: 100 }, round: 2 }],
+      events: [
+        {
+          id: "backlog-hit",
+          type: "duel_action",
+          at: nowBack,
+          duelId: "duel-1",
+          userId: "202",
+          targetId: "101",
+          ability: "heavy",
+          amount: 15,
+          die: 5,
+          hp: { 101: 70, 202: 100 },
+        },
+        {
+          id: "backlog-done",
+          type: "duel_completed",
+          at: nowBack,
+          duelId: "duel-1",
+          winnerId: "101",
+          loserId: "202",
+          flawless: true,
+          ratings: {
+            101: { before: 1720, after: 1731, delta: 11 },
+            202: { before: 1690, after: 1679, delta: -11 },
+          },
+        },
+        { id: "backlog-challenge", type: "challenge_created", at: nowBack, duelId: "duel-2", a: "101", b: "202" },
+      ],
+      loot: {
+        openedAt: nowBack - 1000,
+        closesAt: nowBack + 10000,
+        grabs: [{ userId: "101", login: "aria", prize: "$5" }],
+      },
+    };
+    const soundsBeforeBack = await p4.evaluate(() => window.__sounds);
+    await sendArena(p4, returnSnapshot, 1);
+    await p4.waitForFunction(
+      () => window.__arenaDebug?.().shown === true && window.__arenaDebug().revision === 6,
+      null,
+      { timeout: 5000 },
+    );
+    await p4.waitForFunction(
+      () => {
+        const c = document.querySelector<HTMLCanvasElement>("#stage");
+        const ctx = c?.getContext("2d");
+        if (!c || !ctx) return false;
+        const d = ctx.getImageData(0, 0, c.width, c.height).data;
+        let painted = 0;
+        for (let i = 3; i < d.length; i += 4) if (d[i]) painted++;
+        return painted > 500;
+      },
+      null,
+      { timeout: 6000 },
+    );
+    const back = await debugOf(p4);
+    assert.equal(back.players.length, 2, "the present fighters are back");
+    assert.equal(byId(back.players, "101").label, "Aria Prime");
+    assert.equal(back.duels[0].status, "active");
+    assert.equal(back.duels[0].hp["101"], 70, "the open duel shows its present state");
+    assert.deepEqual(back.results, [], "no result from the hidden window");
+    assert.deepEqual(back.banners, [], "no banner from the hidden window");
+    assert.equal(back.announcement, "", "no announcement from the hidden window");
+    assert.deepEqual(back.replays, [], "no replay from the hidden window");
+    assert.ok(
+      back.players.every((p) => !p.anim && !p.bubble && !p.float),
+      "nobody is stuck in an old pose, bubble or float",
+    );
+    assert.deepEqual([back.sparks, back.glows, back.push], [0, 0, false], "no old effects");
+    assert.deepEqual(
+      [back.loot.shown, back.loot.open, back.loot.grabs, back.loot.flying],
+      [true, true, 1, 0],
+      "loot shows at its present state without replaying grabs",
+    );
+    assert.equal(await p4.evaluate(() => window.__sounds), soundsBeforeBack, "no backlog chime or coin sound");
+    await assertZoomOne(p4, "shown again");
+    await p4.close();
+    // 5. The deploy watcher keeps checking the page version while hidden.
+    let versionChecks = 0;
+    const p5 = await openOverlay(
+      ARENA,
+      {
+        "**/api/state/**": (route) =>
+          route.fulfill(json({ ...initial, config: { maxHp: 100, overlayShown: false }, build: "build-old" })),
+        "**/api/catalog/**": (route) => route.fulfill(json(NEON)),
+        "**/overlay.js*": async (route) => {
+          const response = await route.fetch();
+          const text = (await response.text()).replaceAll("./overlay-sync.js", "./overlay-sync.js?v=aaaaaa");
+          await route.fulfill({ status: response.status(), headers: response.headers(), body: text });
+        },
+        "**/overlay.html*": async (route) => {
+          if (route.request().resourceType() === "fetch") {
+            versionChecks++;
+            return route.fulfill({
+              status: 200,
+              contentType: "text/html",
+              body: '<!doctype html><script type="module" src="./overlay.js?v=bbbbbb"></script>',
+            });
+          }
+          return route.fallback();
+        },
+      },
+      spyInit,
+    );
+    await p5.waitForFunction(
+      () => window.__arenaDebug?.().revision === 1 && window.__arenaDebug().ownVersion === "aaaaaa",
+      null,
+      { timeout: 6000 },
+    );
+    await sendArena(p5, {
+      ...initial,
+      type: "snapshot",
+      revision: 2,
+      build: "build-new",
+      config: { maxHp: 100, overlayShown: false },
+    });
+    await p5.waitForFunction(() => window.__arenaDebug?.().buildChanged === true, null, { timeout: 5000 });
+    await p5.waitForFunction(() => window.__arenaDebug?.().staleBuild === true, null, { timeout: 12000 });
+    assert.ok(versionChecks > 0, "the hidden overlay checked for a new page version");
+    assert.equal(await p5.evaluate(() => window.__arenaDebug().shown), false, "still hidden after the deploy check");
+    await assertTransparent(p5, "deploy check while hidden");
+    await p5.close();
+    // 6. The welcome fight does not start while hidden; hiding a zoomed welcome resets zoom to 1.
+    const p6 = await openOverlay(
+      ARENA,
+      {
+        "**/api/state/**": (route) =>
+          route.fulfill(json({ ...initial, players: [], duels: [], config: { maxHp: 100, overlayShown: false } })),
+        "**/api/catalog/**": (route) => route.fulfill(json(NEON)),
+      },
+      spyInit,
+    );
+    await p6.waitForFunction(() => window.__arenaSockets.length === 1 && window.__arenaDebug?.().revision === 1);
+    await sendArena(p6, { type: "welcome" });
+    await p6.waitForTimeout(500);
+    assert.equal((await debugOf(p6)).players.length, 0, "no welcome fight while hidden");
+    await assertTransparent(p6, "welcome while hidden");
+    await p6.close();
+    const p7 = await openOverlay(
+      ARENA,
+      {
+        "**/api/state/**": (route) =>
+          route.fulfill(json({ ...initial, players: [], duels: [], config: { maxHp: 100, overlayShown: true } })),
+        "**/api/catalog/**": (route) => route.fulfill(json(NEON)),
+      },
+      spyInit,
+    );
+    await p7.waitForFunction(() => window.__arenaSockets.length === 1 && window.__arenaDebug?.().revision === 1);
+    await sendArena(p7, { type: "welcome" });
+    await p7.waitForFunction(() => window.__arenaDebug?.().players.length === 2, null, { timeout: 4000 });
+    await p7.waitForFunction(
+      () => {
+        const c = document.querySelector<HTMLCanvasElement>("#stage");
+        const ctx = c?.getContext("2d");
+        if (!ctx) return false;
+        return ctx.getTransform().a > Math.min(window.devicePixelRatio || 1, 2) * 1.1;
+      },
+      null,
+      { timeout: 4000 },
+    );
+    await sendArena(p7, {
+      ...initial,
+      type: "snapshot",
+      revision: 2,
+      config: { maxHp: 100, overlayShown: false },
+    });
+    await p7.waitForFunction(() => window.__arenaDebug?.().shown === false && window.__arenaDebug().revision === 2);
+    await p7.waitForTimeout(150);
+    await assertTransparent(p7, "welcome hidden");
+    await assertZoomOne(p7, "hidden after a zoomed welcome");
+    await sendArena(p7, {
+      ...initial,
+      type: "snapshot",
+      revision: 3,
+      config: { maxHp: 100, overlayShown: true },
+    });
+    await p7.waitForFunction(() => window.__arenaDebug?.().shown === true && window.__arenaDebug().revision === 3);
+    await assertZoomOne(p7, "shown after a zoomed welcome");
+    await p7.close();
+    // 7. The demo overlay is unaffected: show=0 does not hide it and it still draws.
+    const p8 = await openOverlay("arena=1&demo=1&debug=1&show=0&cap=8&size=64", {
+      "**/api/**": (route) => route.fulfill({ status: 500, contentType: "application/json", body: "{}" }),
+    });
+    await p8.waitForFunction(() => window.__arenaDebug?.().players.length === 8, null, { timeout: 10000 });
+    assert.equal(await p8.evaluate(() => window.__arenaDebug().shown), true, "demo ignores show=0");
+    await p8.waitForTimeout(300);
+    assert.ok((await paintedPixels(p8)) > 500, "demo still draws");
+    await p8.close();
+  }
   // Walk sheets: four flat walk frames draw only while moving and only when the sheet is exactly 4 frames wide and one
   // frame high. The walker's still is magenta and its sheet green; lost's sheet answers 404 and wide's is 32x16.
   {
@@ -985,6 +1459,7 @@ try {
     await statePage.close();
   }
   await Promise.all([demoRun, looksRun]);
+  await hiddenChecks();
   assert.deepEqual(errors, []);
   await context.close();
   console.log(

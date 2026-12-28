@@ -68,6 +68,8 @@ export const DEFAULT_CONFIG = {
   lootOwnedRare: 50,
   // Whether open overlays show the drop: a chest on the arena floor while its window is open, and each grab.
   lootOverlay: true,
+  // Whether open overlays show anything on stream: off hides fighters, effects and sound (also off when the link has show=0).
+  overlayShown: true,
   // Whether open overlays show chat bubbles and win taunts over fighters (also off when the link has bubbles=0).
   overlayBubbles: true,
   // Whether open overlays draw hit glow, sparks, shake and the knockout push-in (also off when the link has fx=off).

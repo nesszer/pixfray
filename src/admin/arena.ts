@@ -23,7 +23,9 @@ import {
 export function renderSummary() {
   const a = admin(),
     c = a.config,
-    open = a.duels.filter((d) => OPEN.has(d.status));
+    open = a.duels.filter((d) => OPEN.has(d.status)),
+    shownSwitch = OVERLAY_SWITCHES.find((s) => s.key === "overlayShown") ?? OVERLAY_SWITCHES[0],
+    overlayShown = settingOn(c.overlayShown, shownSwitch);
   const chat = liveChat(a),
     health = chatHealth();
   // resetting all ranks and moving chat from another site are the broadcaster's (server/worker.ts)
@@ -60,6 +62,8 @@ export function renderSummary() {
     stat("Open duels", open.length + " / " + c.maxDuels),
     stat("In the arena", a.players.length),
   );
+  $("#overlay-hidden-note").hidden = overlayShown;
+  if (overlayShown) setStatus($("#show-overlay-status"), "");
   const announce = $<HTMLSelectElement>("#announce"),
     cap = $<HTMLInputElement>("#cap");
   if (document.activeElement !== announce) announce.value = c.announce || "off";
@@ -252,6 +256,19 @@ on("#toggle-duels", (b) => {
       done: enabled ? "Duels are on." : "Duels are paused. Open duels were cancelled without scoring.",
     },
   );
+});
+on("#show-overlay-now", async (b) => {
+  const status = $("#show-overlay-status");
+  setStatus(status, "Saving…");
+  const r = await busy(b, () =>
+    post({
+      action: "config",
+      payload: { patch: { overlayShown: true }, baseVersion: admin().configVersion, note: "overlay on" },
+    }),
+  );
+  if (!r.ok) return setStatus(status, "Couldn't save: " + errorText(r) + ".", "error");
+  setStatus(status, "");
+  await load();
 });
 // The overlay switches (src/served/switches.ts) on the Stream setup tab: one checkbox per entry, built once here;
 // renderSummary sets each from the channel config, and a flip saves through saveSetting.

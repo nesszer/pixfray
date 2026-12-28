@@ -24,6 +24,13 @@ export const switchParams = switchMap((s) => params.get(s.param));
  * overlaySound (off unless the link has sound=1 or the channel turned it on) plays the duel blips.
  */
 export const switches = switchMap((s) => switchOn(switchParams[s.key], undefined, s));
+/** The first arena snapshot has settled the switches (always true without an arena or in the demo). */
+export let arenaSettled = !arenaEnabled || arenaDemo;
+export function setArenaSettled(v: boolean) {
+  arenaSettled = v;
+}
+/** Hidden on stream: the Show overlay switch is off, show=0 is in the link, or the first snapshot hasn't settled yet. */
+export const overlayHidden = () => !demo && (!switches.overlayShown || (arenaEnabled && !arenaSettled));
 export const urlCap = parseCap(params.get("cap"));
 // includes() is handed the raw values (null or undefined when unset) and lets only these three strings through
 export const ANNOUNCE: (string | null | undefined)[] = ["off", "top", "bottom"];
@@ -134,6 +141,7 @@ export function setZoom(next: number) {
   resize();
 }
 export function resize() {
+  if (!stage) return;
   width = Math.max(1, innerWidth / zoom);
   height = Math.max(1, innerHeight / zoom);
   const ratio = Math.min(devicePixelRatio || 1, 2);
@@ -146,6 +154,38 @@ export function resize() {
   for (const p of players.values()) p.x = Math.max(size / 2, Math.min(width - size / 2, p.x));
   trimToCap(); // a narrower window holds fewer fighters
   wake(); // the resized canvas is blank until the next frame
+}
+
+/** Clears the whole stage canvas to transparent pixels (hidden overlay). */
+export function clearStage() {
+  if (!stage) return;
+  stage.save();
+  stage.setTransform(1, 0, 0, 1, 0, 0);
+  stage.clearRect(0, 0, stage.canvas.width, stage.canvas.height);
+  stage.restore();
+}
+/** Puts every fighter back to a plain standing pose, dropping animations, effects and bubbles. */
+export function resetPlayerPoses() {
+  for (const p of players.values()) {
+    p.anim = null;
+    p.y = 0;
+    p.vy = 0;
+    p.grow = 1;
+    p.bigUntil = 0;
+    p.holdUntil = 0;
+    p.koHoldUntil = 0;
+    p.stopStart = 0;
+    p.stopUntil = 0;
+    delete p.die;
+    delete p.fx;
+    delete p.parry;
+    delete p.whoosh;
+    delete p.shake;
+    delete p.floatText;
+    p.winFx = null;
+    p.text = "";
+    p.bubbleUntil = 0;
+  }
 }
 
 export let channel = "";

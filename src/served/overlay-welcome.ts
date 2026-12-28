@@ -6,6 +6,7 @@ import {
   arena,
   dropPlayer,
   KO_HOLD_MS,
+  overlayHidden,
   players,
   profilesById,
   replays,
@@ -153,7 +154,7 @@ let playTimer: ReturnType<typeof setTimeout> | undefined;
 // already on stage. A chat that isn't connected yet doesn't stop it: a streamer may add the overlay before the bot, and the
 // server sends the welcome only once.
 export function startWelcome(acceptSnapshot: Accept) {
-  if (active || played || players.size > 0 || arena.config.enabled === false) return;
+  if (active || played || players.size > 0 || arena.config.enabled === false || overlayHidden()) return;
   active = true;
   played = true;
   accept = acceptSnapshot;
@@ -220,6 +221,6 @@ export function endWelcome() {
   profilesById.delete(PIX);
   profilesById.delete(FRAY);
   arena.duels = arena.duels.filter((d) => !isWelcomeId(d.id));
-  setZoom(1);
+  if (zoom !== 1) setZoom(1);
   wake();
 }

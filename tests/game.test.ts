@@ -638,6 +638,23 @@ test("new channels start Lively (loot every 15 min, reminder every 30); stored c
   assert.deepEqual([bare.config.lootEveryMin, bare.config.reminderMin], [30, 0]);
 });
 
+test("Show overlay is on for new and stored channels; a saved off setting survives; a missing key takes on", () => {
+  assert.equal(createInitialState("x").config.overlayShown, true);
+  assert.equal(defaultConfig().overlayShown, true);
+  const offConfig = { ...defaultConfig(), overlayShown: false };
+  const off = normalizeGameState({ ...createInitialState("x"), config: offConfig, configVersion: 4 });
+  assert.equal(off.config.overlayShown, false, "a saved off stays off");
+  const partial: Record<string, unknown> = { ...defaultConfig() };
+  delete partial.overlayShown;
+  const missing = normalizeGameState({ ...createInitialState("x"), config: partial, configVersion: 4 });
+  assert.equal(missing.config.overlayShown, true, "a stored config without the key takes DEFAULT_CONFIG");
+  const w = new Arena();
+  assert.equal(w.config({ overlayShown: false }).ok, true, "a valid patch is saved");
+  assert.equal(w.state.config.overlayShown, false);
+  assert.equal(w.config({ overlayShown: true }).ok, true);
+  assert.equal(w.state.config.overlayShown, true);
+});
+
 test("mods can cancel duels (unscored) and disabling duels cancels all of them", () => {
   const w = new Arena();
   const id = w.fight("alice", "bob");
@@ -680,6 +697,7 @@ test("config patches out of range are refused without bumping the version", () =
     ...["no", 0].map((v): Row => [{ overlayBubbles: v }, "invalid_config_overlayBubbles"]),
     ...["no", 0].map((v): Row => [{ overlayFx: v }, "invalid_config_overlayFx"]),
     ...["no", 0].map((v): Row => [{ overlaySound: v }, "invalid_config_overlaySound"]),
+    ...["no", 0].map((v): Row => [{ overlayShown: v }, "invalid_config_overlayShown"]),
     ...[14, 101, 30.5, "30"].map((v): Row => [{ maxOnStream: v }, "invalid_config_maxOnStream"]),
     ...[-1, 60_001, 1.5, "9000"].map((v): Row => [{ streamDelayMs: v }, "invalid_config_streamDelayMs"]),
   ];
