@@ -6,15 +6,33 @@ import type { Head } from "./hats.ts";
 import { blank, drawGrid } from "./pixels.ts";
 import type { Frame } from "./pixels.ts";
 
-const ROWS = ["Y.....Y.....Y", "YY...YWY...YY", "YYY.YYYYY.YYY", "YYYYYYYYYYYYY", "YRYYYYBYYYYRY", "DDDDDDDDDDDDD"];
-const COLORS: Record<string, string> = { Y: "#f2c230", W: "#fff3b0", R: "#d63b3b", B: "#3b82d6", D: "#b9861a" };
-const GLOW = "#ffcf40";
-/** The champion's name colour on the nameplate, and the title line above it. */
+const ROWS = [
+  ".K.....K.....K.",
+  "KYK...KYK...KYK",
+  "KYYK.KYWYK.KYYK",
+  "KYYYKYYYYYKYYYK",
+  "KYYYYYYYYYYYYYK",
+  "KYRYYYYBYYYYRYK",
+  "KDDDDDDDDDDDDDK",
+  ".KKKKKKKKKKKKK.",
+];
+const COLORS: Record<string, string> = {
+  Y: "#f2c230",
+  W: "#fff3b0",
+  R: "#d63b3b",
+  B: "#3b82d6",
+  D: "#b9861a",
+  K: "#1f1204",
+};
+/** The champion's name colour on the nameplate, and the tag line under it. */
 export const CHAMPION_NAME = "#ffd75e";
-const GRID_W = 13;
-const HEAD_COLS = 11; // the head's width in cells: the crown is one cell wider on each side
+/** The tag under the weekly champion's name, distinct from the buyable "Champion" title. */
+export const CHAMPION_TITLE = "WEEKLY CHAMPION";
+const GRID_W = 15;
+const HEAD_COLS = 11; // the head's width in cells: the crown is two cells wider on each side
 const SINK = 2; // rows the crown comes down over the top of the head
-const GLOW_PX = 64;
+const GLOW_W = 24;
+const GLOW_H = 28;
 
 /**
  * The head at a fixed `width` (a fraction of the frame) about its centre. A pose measures wrong: raised arms make a far
@@ -28,20 +46,35 @@ export function sizeHead(head: Head, width: number): Head {
 /** Where the crown sits on a frame drawn at (dx, dy, dw, dh): its top-left corner and the size of one cell. */
 export function crownPlace(head: Head, dx: number, dy: number, dw: number, dh: number) {
   const px = ((head.right - head.left) * dw) / HEAD_COLS;
-  return { px, x: dx + head.left * dw - px, y: dy + head.top * dh - (ROWS.length - SINK) * px };
+  return { px, x: dx + head.left * dw - 2 * px, y: dy + head.top * dh - (ROWS.length - SINK) * px };
+}
+
+/** Clamps a label's centre x so a box `span` wide stays 4px inside the screen edges. */
+export function clampLabelX(x: number, span: number, width: number): number {
+  if (span + 8 >= width) return Math.round(width / 2);
+  return Math.round(Math.max(span / 2 + 4, Math.min(width - span / 2 - 4, x)));
 }
 
 let glow: CanvasImageSource | null | undefined; // undefined: not drawn yet; null: the page has no canvas
 function glowSprite() {
   if (glow !== undefined) return glow;
-  const g = blank(GLOW_PX, GLOW_PX, true);
+  const g = blank(GLOW_W, GLOW_H, true);
   if (!g) return (glow = null);
-  const r = GLOW_PX / 2;
-  const gradient = g.createRadialGradient(r, r, 0, r, r, r);
-  gradient.addColorStop(0, GLOW);
-  gradient.addColorStop(1, "rgba(255, 207, 64, 0)");
-  g.fillStyle = gradient;
-  g.fillRect(0, 0, GLOW_PX, GLOW_PX);
+  for (let row = 0; row < GLOW_H; row++) {
+    for (let col = 0; col < GLOW_W; col++) {
+      const d = Math.hypot((col + 0.5 - 12) / 12, (row + 0.5 - 14) / 14);
+      if (d > 1) continue;
+      g.fillStyle =
+        d <= 0.6
+          ? "rgba(255, 246, 160, 0.94)"
+          : d <= 0.78
+            ? "rgba(255, 218, 46, 0.88)"
+            : d <= 0.91
+              ? "rgba(255, 194, 24, 0.56)"
+              : "rgba(255, 212, 56, 0.24)";
+      g.fillRect(col, row, 1, 1);
+    }
+  }
   return (glow = g.canvas);
 }
 
@@ -70,9 +103,19 @@ export function drawCrown(
   if (layer === "crown") return drawGrid(ctx, ROWS, COLORS, x, y, px);
   const sprite = glowSprite();
   if (!sprite) return;
-  const r = GRID_W * px;
+  const cx = x + (GRID_W * px) / 2;
+  const top = Math.min(y - 2 * px, dy + dh * 0.25);
+  const bottom = dy + dh;
+  const y0 = Math.round(Math.min(top, bottom - GRID_W * px));
+  const h0 = Math.round(bottom) - y0;
+  const rawW = Math.max(GRID_W * px * 1.5, Math.min(dw, dh) * 1.15);
+  const w0 = Math.min(Math.max(1, Math.floor(h0 * 0.92)), Math.round(rawW));
+  const x0 = Math.round(cx - w0 / 2);
   const alpha = ctx.globalAlpha;
-  ctx.globalAlpha = alpha * (0.6 + 0.3 * Math.sin(now / 300));
-  ctx.drawImage(sprite, x + (GRID_W * px) / 2 - r, y + (ROWS.length * px) / 2 - r, r * 2, r * 2);
+  const smoothing = ctx.imageSmoothingEnabled;
+  ctx.globalAlpha = alpha * (0.82 + 0.14 * Math.sin(now / 300));
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(sprite, x0, y0, w0, h0);
+  ctx.imageSmoothingEnabled = smoothing;
   ctx.globalAlpha = alpha;
 }
