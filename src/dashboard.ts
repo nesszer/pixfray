@@ -1,6 +1,6 @@
 // Viewer dashboard for a channel page (/?channel=) with its tabs (routes: docs/CONTRACTS.md §2).
 // Each part lives in src/dashboard/; this entry wires the tabs and loads the page.
-import { api, $, tabKey, CHANNEL, applyChannel } from "./ui.ts";
+import { api, $, tabKey, CHANNEL, CHANNEL_PICKED, applyChannel } from "./ui.ts";
 import { skyBackdrop } from "./scrub.ts";
 import { initSpriteMaker } from "./sprite-maker.ts";
 import { parseAnswer, parseProfileOrNone, parseSession, parseShop, parseStateConfig, parseAccess } from "./parse.ts";
@@ -239,4 +239,6 @@ const update = () => {
 };
 addEventListener("scroll", update, { passive: true });
 addEventListener("resize", update);
-init();
+// A ?channel= that no channel can have goes to the picker, not to the default channel's fighter.
+if (CHANNEL_PICKED) init();
+else location.replace("/play/");

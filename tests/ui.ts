@@ -897,6 +897,9 @@ try {
       await textHas(page, "#hero-title", /miolafff/);
       await attrIs(page, ".topbar .nav-cta", "href", "/?channel=miolafff", '"Pick your fighter" keeps the channel');
       await attrIs(page, ".brand", "href", "/", "the brand goes home");
+      // a ?channel= no channel can have opens the picker and leaves the remembered channel alone
+      await page.goto(base + "/?channel=bad%20name");
+      await page.waitForURL(base + "/play/");
       // the intro (/play/) offers the way back to the channel picked last
       await page.goto(base + "/play/");
       await waitText(page, "#hero-actions [data-pick]", /^Back to miolafff$/);
