@@ -18,7 +18,7 @@ type FakeSocket = {
 type MockWindow = { __draw: boolean; __sockets: FakeSocket[]; __irc(data: string): void };
 // Page callbacks below run in the overlay, where the init script adds them.
 declare const window: Window & typeof globalThis & MockWindow;
-// the home page's 3D scene is drawn on the CPU on a box, so it gets its own Chrome
+// the /play/ page's 3D scene is drawn on the CPU on a box, so it gets its own Chrome
 // No test here reaches Twitch: its names don't resolve.
 const noTwitch = ["--host-resolver-rules=MAP *.twitch.tv ~NOTFOUND"];
 const [browser, homeBrowser] = await Promise.all([launchChrome(noTwitch), launchChrome(noTwitch)]);
@@ -64,7 +64,7 @@ try {
       }
     });
     await page.clock.install();
-    await page.goto(base);
+    await page.goto(base + "/play/");
     await page.locator(".is-3d").waitFor();
     await page.clock.pauseAt(Date.now() + 1000);
     // 3 s of the scene: src/intro/main.ts moves at most 0.05 s a frame

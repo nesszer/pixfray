@@ -83,6 +83,8 @@ test("chat.miolaf.xyz opens miolafff's pages and sends every other page to pixfr
 test("pages keep their no-framing headers when they pass through the Worker", async () => {
   for (const url of [
     MAIN + "/",
+    MAIN + "/?channel=miolafff",
+    MAIN + "/play/",
     MIOLAF + "/admin/?channel=miolafff",
     MAIN + "/start/",
     MAIN + "/changelog/",
@@ -91,8 +93,9 @@ test("pages keep their no-framing headers when they pass through the Worker", as
   ]) {
     const r = await get(url);
     assert.equal(r.headers.get("X-Frame-Options"), "DENY", url);
-    // /start adds the optional Turnstile check's origin (server/security.ts START_CSP)
-    assert.equal(r.headers.get("Content-Security-Policy"), url.includes("/start/") ? START_CSP : PAGE_CSP, url);
+    // / and /start/ (same document) add the optional Turnstile check's origin (server/security.ts START_CSP)
+    const start = url === MAIN + "/" || url === MAIN + "/start/";
+    assert.equal(r.headers.get("Content-Security-Policy"), start ? START_CSP : PAGE_CSP, url);
     assert.equal(r.headers.get("X-Robots-Tag"), null, url);
   }
   for (const site of ["https://staging.pixfray.xyz/", "https://test.chat.miolaf.xyz/?channel=miolafff"])

@@ -4,6 +4,8 @@ import type { TestContext } from "node:test";
 import worker from "../server/worker.ts";
 import { access, digest, record, seal, unseal, openState, safeNext, CONNECT_SCOPES } from "../server/auth.ts";
 import { isBroadcaster } from "../server/channels.ts";
+import { PAGE_CSP, START_CSP } from "../server/security.ts";
+import { opensStart } from "../server/setup-steps.ts";
 import { INTERNAL_HEADER, OLD_INTERNAL_HEADER } from "../server/internal-key.ts";
 import { asEnv, must, type Loose } from "./fakes.ts";
 import { ORIGIN, OWNER, SECRETS, memoryAuth, namespace, signIn, signedIn, req, call, status } from "./worker-fakes.ts";
@@ -533,20 +535,32 @@ test("a room or auth route whose binding throws gets the Worker's error answer, 
   ])
     assert.deepEqual(r, { status: 503, body: { error: "Service unavailable; check owner diagnostics" } });
 });
-test("pages: / is the intro, /?channel= the fighter page, /play/ the picker, and /intro/ moves to /", async () => {
+test("pages: / and /start/ serve the arena, /?channel= the fighter page, /play/ the example duel", async () => {
   const f = environment(ECHO);
-  const get = (path: string) => worker.fetch(req(path), f.env),
-    body = async (path: string) => (await get(path)).text();
+  const get = (path: string, headers?: Record<string, string>) =>
+    worker.fetch(req(path, "GET", undefined, undefined, headers), f.env);
   const moved = async (path: string, status: number) => {
     const r = await get(path);
     assert.equal(r.status, status, path);
     return r.headers.get("Location");
   };
-  assert.equal(await body("/"), "asset /intro/");
-  assert.equal(await body("/?signed_in=1"), "asset /intro/");
-  assert.equal(await body("/?channel=miolafff"), "asset /");
-  assert.equal(await body("/play/"), "asset /");
-  assert.equal((await get("/")).headers.get("X-Frame-Options"), "DENY", "the intro gets the page headers too");
+  for (const path of ["/", "/?signed_in=1", "/index.html", "/start/"]) {
+    const r = await get(path);
+    assert.equal(await r.text(), "asset /start/", path);
+    assert.equal(r.headers.get("Content-Security-Policy"), START_CSP, path);
+    assert.equal(r.headers.get("X-Frame-Options"), "DENY", path);
+  }
+  for (const [path, asset] of [
+    ["/?channel=miolafff", "asset /"],
+    ["/index.html?channel=miolafff", "asset /index.html"],
+  ] as const) {
+    const r = await get(path);
+    assert.equal(await r.text(), asset, path);
+    assert.equal(r.headers.get("Content-Security-Policy"), PAGE_CSP, path);
+  }
+  const play = await get("/play/");
+  assert.equal(await play.text(), "asset /intro/");
+  assert.equal(play.headers.get("Content-Security-Policy"), PAGE_CSP);
   assert.equal(await moved("/play", 301), ORIGIN + "/play/");
   assert.equal(await moved("/changelog", 301), ORIGIN + "/changelog/");
   assert.equal(await moved("/privacy", 301), ORIGIN + "/privacy/");
@@ -554,6 +568,10 @@ test("pages: / is the intro, /?channel= the fighter page, /play/ the picker, and
   assert.equal(await moved("/play/?channel=miolafff", 302), ORIGIN + "/?channel=miolafff");
   for (const old of ["/intro", "/intro/", "/intro/index.html"]) assert.equal(await moved(old, 301), ORIGIN + "/");
   assert.equal(await moved("/intro/?ref=x", 301), ORIGIN + "/?ref=x");
+  const doc = { "Sec-Fetch-Dest": "document" };
+  const open = (path: string) => opensStart(req(path, "GET", undefined, undefined, doc), new URL(ORIGIN + path));
+  assert.equal(open("/start/"), true, "only /start/ opens count as sign-up page opens");
+  for (const path of ["/", "/index.html"]) assert.equal(open(path), false, path);
 });
 test("a streamer opening the bare mod page goes straight to their own channel; others get the page", async () => {
   const f = environment(ECHO),

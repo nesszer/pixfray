@@ -97,6 +97,27 @@
   gap: var(--space-3);
   width: 100%;
 }
+/* sign in for streamers, pick a fighter for viewers */
+.choose {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-3);
+  width: 100%;
+}
+:root:not(.is-asking) .choose .signup {
+  width: auto;
+}
+.choose .watch-btn {
+  justify-content: center;
+  min-height: 48px;
+}
+@media (max-width: 760px) {
+  .choose > *,
+  :root:not(.is-asking) .choose .signup {
+    width: 100%;
+  }
+}
 .signup > * {
   margin: 0;
 }
@@ -120,7 +141,7 @@
   color: var(--text-2);
   font-size: var(--text-lg);
 }
-.is-asking :is(.beat-lead, .try-form, .try-hint) {
+.is-asking :is(.beat-lead, .watch-btn, .try-form, .try-hint) {
   display: none;
 }
 

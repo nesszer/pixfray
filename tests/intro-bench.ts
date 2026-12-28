@@ -1,4 +1,4 @@
-// Measures the home page intro the way a visitor gets it, over the built site (.cloudflare/output/v0/workers/default/assets).
+// Measures the /play/ page intro the way a visitor gets it, over the built site (.cloudflare/output/v0/workers/default/assets).
 // Each case runs Chrome with a CPU throttle and, for "slow 4G", a network throttle (1600 kbps down, 150 ms). Per run it
 // prints one line: time to the first 3D frame (#picture gets is-3d), the picture step (loader 50% to 90%), the longest
 // freeze and the total blocking time (longtask entries, 50 ms each counted past 50 ms), the JS ms and draw calls per
@@ -49,7 +49,7 @@ const CASES: Case[] = [
   { name: "slow4g-cpu1-blocked", cpu: 1, slow: true, viewport: DESKTOP, dpr: 1, blocked: true },
 ];
 
-// Static server over the built site. "/" is the home page, intro/index.html. Text files go out as brotli.
+// Static server over the built site. "/play/" is intro/index.html. Text files go out as brotli.
 const TYPES = new Map<string, string>([
   [".html", "text/html; charset=utf-8"],
   [".js", "text/javascript; charset=utf-8"],
@@ -65,7 +65,7 @@ const BROTLI = new Set([".html", ".js", ".css", ".json", ".svg"]);
 const cache = new Map<string, Buffer>();
 function serve(req: http.IncomingMessage, res: http.ServerResponse) {
   let rel = new URL(req.url ?? "/", "http://bench").pathname;
-  if (rel === "/") rel = "/intro/index.html";
+  if (rel === "/play/") rel = "/intro/index.html";
   if (rel.endsWith("/")) rel += "index.html";
   const file = path.join(assets, rel);
   if (!file.startsWith(assets + path.sep) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
@@ -206,7 +206,7 @@ async function runOnce(browser: Browser, origin: string, c: Case, run: number): 
       });
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: c.cpu });
     if (c.blocked) await page.route(BLOCKED, (route) => route.abort());
-    await page.goto(origin + "/", { waitUntil: "commit" });
+    await page.goto(origin + "/play/", { waitUntil: "commit" });
     const reached = await page.waitForFunction(REACHED, undefined, { timeout: FIRST_FRAME_WAIT_MS, polling: 100 }).then(
       () => true,
       () => false,

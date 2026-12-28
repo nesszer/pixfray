@@ -858,11 +858,17 @@ try {
   for (const s of sizes)
     await withPage(s, async (page, context) => {
       await visit(page, "/play/", "#channel-list a");
-      await attrIs(page, ".topbar .nav-cta", "href", "/play/", "the picker is the current page, not a channel");
+      await attrIs(
+        page,
+        '.topbar nav a[aria-current="page"]',
+        "href",
+        "/play/",
+        "the picker is the current page, not a channel",
+      );
       const links = await hrefs(page, "#channel-list a");
       assert.deepEqual(links.slice(0, 2), ["/?channel=nesszerra", "/?channel=miolafff"], "built-in channels first");
-      await hidden(page, "#fighter", "no fighter form until a channel is picked");
-      await visibleIs(page, "#save-signin", false);
+      await countIs(page, "#fighter", 0, "no fighter form on /play/");
+      await countIs(page, "#save-signin", 0);
       await shot(page, "viewer-picker-" + s.name);
       // the search only finds channels with PixFray on; any other name gets this site's /start/ link to send its streamer
       await page.fill("#channel-q", "some_streamer");
@@ -890,11 +896,25 @@ try {
       await page.waitForSelector("#characters input[name=character]");
       await textHas(page, "#hero-title", /miolafff/);
       await attrIs(page, ".topbar .nav-cta", "href", "/?channel=miolafff", '"Pick your fighter" keeps the channel');
-      await attrIs(page, ".brand", "href", "/", "the brand goes home (the intro)");
-      // the home page is the intro, and it offers the way back to the channel picked last
-      await page.goto(base + "/");
+      await attrIs(page, ".brand", "href", "/", "the brand goes home");
+      // a ?channel= no channel can have opens the picker and leaves the remembered channel alone
+      await page.goto(base + "/?channel=bad%20name");
+      await page.waitForURL(base + "/play/");
+      // the intro (/play/) offers the way back to the channel picked last
+      await page.goto(base + "/play/");
       await waitText(page, "#hero-actions [data-pick]", /^Back to miolafff$/);
       await attrIs(page, "#hero-actions [data-pick]", "href", "/?channel=miolafff");
+      await page.waitForSelector("#channel-list a");
+      const homeBox = await page.locator("section.home").boundingBox();
+      const pickBox = await page.locator("#pick").boundingBox();
+      assert.ok(homeBox && pickBox && pickBox.y >= homeBox.y + homeBox.height - 1, "channel list sits under the duel");
+      await page.locator("#pick").scrollIntoViewIfNeeded();
+      await visibleIs(
+        page,
+        "#channel-list li:first-child a",
+        true,
+        "channel list stays reachable with a remembered channel",
+      );
     });
   // 1c. With many channels signed up, eight rows show and the rest are a search away.
   await withPage(sizes[0], async (page) => {
@@ -3441,14 +3461,16 @@ try {
     await countIs(page, "#build-list > *", 5, "five builds and no buy button");
     assert.doesNotMatch(await text(page, "#build-list"), /null/, "no slot for sale leaves no text");
   });
-  // The home page (/intro/ moves there): the headline, the links and the chat are there before the 3D arena is, Send
-  // plays the example duel to kai's win, and nothing overflows. A first visit offers the picker.
+  // The intro (/play/): the headline, the links and the chat are there before the 3D arena is, Send plays the
+  // example duel to kai's win, and nothing overflows. A first visit offers the channel list under the duel.
   for (const size of sizes)
     await withPage(slow(13, size), async (page) => {
       await page.route("**/api/leaderboard/**", (r) => json(r, board));
       await page.goto(base + "/intro/");
       assert.equal(new URL(page.url()).pathname, "/", "the old /intro/ address moves to the home page");
-      await attrIs(page, "#hero-actions [data-pick]", "href", "/play/");
+      await page.goto(base + "/play/");
+      assert.equal(new URL(page.url()).pathname, "/play/", "the intro lives at /play/");
+      await attrIs(page, "#hero-actions [data-pick]", "href", "#pick");
       for (const sel of ["h1", "#hero-actions", "#log", "#send"])
         assert.ok(await page.locator(sel).isVisible(), `home ${size.name}: ${sel} hidden before the arena is up`);
       await countIs(page, ".btn-primary:visible", 1, "one gold button");
@@ -3483,6 +3505,46 @@ try {
       await noOverflow(page, `home ${size.name} after the duel`);
       await shot(page, "home-duel-end-" + size.name);
     });
+  // The home page (/) is the 3D arena: its one pick button goes to /play/, and a remembered channel changes it.
+  // Sign-in messages (?error, ?confirm, ?switch) hide the pick button while the sign-up panel asks.
+  for (const size of sizes)
+    await withPage(size, async (page) => {
+      await page.goto(base + "/");
+      await attrIs(page, "a.btn.watch-btn[data-pick]", "href", "/play/");
+      await textIs(page, "a.btn.watch-btn[data-pick]", "Pick your fighter");
+      await visibleIs(page, "a.btn.watch-btn[data-pick]", true, "pick button shows on /");
+      await countIs(page, "#signup-actions a.btn-primary", 1, "one gold sign-in button");
+      await noOverflow(page, `home arena ${size.name}`);
+    });
+  await withPage(sizes[0], async (page) => {
+    await page.addInitScript(() => localStorage.setItem("pixfray:channel", "miolafff"));
+    await page.goto(base + "/");
+    await waitText(page, "a.btn.watch-btn[data-pick]", /^Back to miolafff$/);
+    await attrIs(page, "a.btn.watch-btn[data-pick]", "href", "/?channel=miolafff");
+    await visibleIs(page, "a.btn.watch-btn[data-pick]", true, "remembered pick button shows on /");
+  });
+  for (const query of ["?error=full", "?confirm=1", "?switch=1"])
+    await withPage(sizes[0], async (page) => {
+      await page.goto(base + "/start/" + query);
+      await page.waitForFunction(() => document.documentElement.classList.contains("is-asking"));
+      await visibleIs(page, "a.btn.watch-btn[data-pick]", false, "pick button hidden on /start/" + query);
+    });
+  await withPage(sizes[0], async (page) => {
+    await page.goto(base + "/?signed_in=1");
+    await visibleIs(page, "a.btn.watch-btn[data-pick]", true, "pick button shows on / with signed_in");
+    await attrIs(page, "a.btn.watch-btn[data-pick]", "href", "/play/");
+    await countIs(page, "#signup-actions a.btn-primary", 1, "one gold sign-in button with signed_in");
+    await noOverflow(page, "home arena signed_in");
+  });
+  // The footer and header on the intro carry one link to each place, and the brand goes home.
+  await withPage(sizes[0], async (page) => {
+    await page.goto(base + "/play/");
+    await attrIs(page, ".brand", "href", "/");
+    await countIs(page, "footer nav a[href='/play/']", 1, "one Pick your fighter link in the footer");
+    await countIs(page, "footer nav a[href='/start/']", 1, "one For streamers link in the footer");
+    for (const sel of [".landing-3d", ".landing-who", ".landing-links", ".how"])
+      await countIs(page, sel, 0, sel + " is gone from the intro");
+  });
   // On phones no header link touches the wordmark or another link, on every page, down to 320px. The fighter page is
   // measured as a mod sees it, with its Mods link.
   const fighterPage = "/?channel=nesszerra";
@@ -4297,7 +4359,7 @@ try {
   // With reduced motion the duel's result shows at once.
   await withPage(sizes[0], async (page) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.goto(base + "/");
+    await page.goto(base + "/play/");
     // read in the same step as the click, so a duel that plays out first fails here
     const shown = await page.evaluate(() => {
       document.querySelector<HTMLButtonElement>("#send")!.click(); // the page has this button

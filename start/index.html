@@ -1,12 +1,12 @@
 <!doctype html>
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Set up PixFray on your Twitch channel</title>
-<meta name="description" content="PixFray lets viewers pick a pixel fighter and duel each other with chat commands, live on your stream.">
+<title>PixFray: Twitch chat duels on your stream</title>
+<meta name="description" content="PixFray turns Twitch chatters into pixel fighters that duel live on stream. Free, added to OBS as one browser source.">
 <meta name="theme-color" content="#17110c">
-<link rel="canonical" href="%SITE_ORIGIN%/start/">
-<meta property="og:type" content="website"><meta property="og:site_name" content="PixFray"><meta property="og:url" content="%SITE_ORIGIN%/start/">
-<meta property="og:title" content="Let your Twitch chat fight on your stream">
-<meta property="og:description" content="Type your channel and watch your chat duel. Free, added to OBS as one browser source.">
+<link rel="canonical" href="%SITE_ORIGIN%/">
+<meta property="og:type" content="website"><meta property="og:site_name" content="PixFray"><meta property="og:url" content="%SITE_ORIGIN%/">
+<meta property="og:title" content="PixFray: Twitch chat duels on your stream">
+<meta property="og:description" content="Chatters pick a pixel fighter and duel in Twitch chat, live on your stream. Free, added to OBS as one browser source.">
 <meta property="og:image" content="%SITE_ORIGIN%/og-start.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Two pixel fighters dueling in a night arena under the words: Your Twitch chat, in the ring">
 <meta name="twitter:card" content="summary_large_image">
@@ -17,7 +17,7 @@
 <body>
 <header class="topbar"><div class="topbar-inner">
   <a class="brand" href="/"><svg class="mark" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 2h6v6H2zM12 2h6v6h-6zM7 7h6v6H7zM2 12h6v6H2zM12 12h6v6h-6z"/></svg>PixFray</a>
-  <nav aria-label="Pages"><a href="/">See a duel</a><a href="/start/" aria-current="page">For streamers</a></nav>
+  <nav aria-label="Pages"><a href="/play/">Pick your fighter</a><a href="#setup">Set it up</a></nav>
 </div></header>
 
 <div class="ring" id="ring">
@@ -27,12 +27,15 @@
     <div class="beat on" id="ask">
       <h1 id="start-title">Let your chat fight on your stream</h1>
       <p class="beat-lead">Chatters type a command. Their pixel fighters duel over your game, for free.</p>
+      <div class="choose">
       <section class="signup" id="signup" aria-label="Sign in">
         <h2 id="signup-title" hidden></h2>
         <p id="signup-text" hidden></p>
         <p class="callout small" id="signup-problem" role="alert" hidden></p>
         <div class="toolbar" id="signup-actions"><a class="btn btn-primary" href="/auth/login?signup=1">Sign in with Twitch</a></div>
       </section>
+      <a class="btn watch-btn" href="/play/" data-pick>Pick your fighter</a>
+      </div>
       <form class="try-form" id="try-form">
         <label for="try-channel">twitch.tv/</label>
         <input id="try-channel" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="80" placeholder="yourchannel">
@@ -100,8 +103,9 @@
 </main>
 <footer class="site-foot"><div class="site-foot-inner">
   <a class="foot-brand" href="/"><svg class="mark" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 2h6v6H2zM12 2h6v6h-6zM7 7h6v6H7zM2 12h6v6H2zM12 12h6v6h-6z"/></svg>PixFray</a>
-  <nav aria-label="More"><a href="/">See a duel</a><a href="/play/">Pick a channel</a><a href="/start/">For streamers</a><a href="/changelog/">Changelog</a><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a></nav>
+  <nav aria-label="More"><a href="/play/">Pick your fighter</a><a href="/start/">For streamers</a><a href="/changelog/">Changelog</a><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a></nav>
   <p>Duels for Twitch chat. Your fighter is saved per channel, and signing in shares only your public Twitch name.</p>
 </div></footer>
+<script type="module" src="/src/intro/back.ts"></script>
 <script type="module" src="/src/start.ts"></script>
 </body></html>

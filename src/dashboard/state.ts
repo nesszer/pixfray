@@ -1,29 +1,13 @@
 // Fighter page state and shared helpers: the loadout being edited, what the fighter owns, preview, thumbnails.
-import {
-  h,
-  $,
-  addSprite,
-  addStage,
-  composeLook,
-  onLooksReady,
-  whenImage,
-  CHANNEL_PICKED,
-  DEFAULT_COLOR,
-} from "../ui.ts";
+import { $, addStage, composeLook, onLooksReady, whenImage, DEFAULT_COLOR } from "../ui.ts";
 import { upgradeRules, effectiveStats, STATS } from "../../server/upgrades.ts";
 import type { Fighter3D, Look } from "../fighter3d.ts";
-import type { voxThumb as voxThumbFn } from "../voxthumb.ts";
+import type { CatalogEntry } from "./thumb.ts";
 import type { Stats } from "../../server/upgrades.ts";
 import type { CosmeticKind } from "../../server/cosmetics.ts";
 import type { Build, Owned, Profile, Session, Shop, ShopPet, StateConfig as Config } from "../parse.ts";
 
 // The shapes this page reads from the API (docs/CONTRACTS.md section 2), with only the fields it uses.
-/** A catalog character (ui.ts's sprite entry) plus the words and owner the picker shows. */
-export type CatalogEntry = NonNullable<Parameters<typeof addSprite>[1]> & {
-  label?: string;
-  custom?: boolean;
-  owner?: string;
-};
 /** The profile field each cosmetic kind wears. */
 type LookField = "recolor" | "petColor" | "accessory" | "trail" | "winEffect" | "taunt" | "title";
 export type KindKey = keyof typeof KINDS;
@@ -41,7 +25,6 @@ export type Loadout = {
 } & Record<LookField, string>;
 /** The viewer's base look on another channel; useOther still checks color and ability as the server stores them. */
 export type Other = { channel: string; avatar: string; color: string; defaultAbility: string };
-type SpriteOpts = NonNullable<Parameters<typeof addSprite>[2]>;
 
 export const form = $<HTMLFormElement>("#profile-form"),
   saveBtn = $<HTMLButtonElement>("#save"),
@@ -104,7 +87,7 @@ export const state: {
 export const stage = addStage($<HTMLCanvasElement>("#preview"));
 // The 3D fighter loads after the page works; without WebGL or under reduced motion the card keeps the 2D stage.
 let fighter3d: Fighter3D | null = null;
-if (CHANNEL_PICKED && !navigator.connection?.saveData && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+if (!navigator.connection?.saveData && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
   import("../fighter3d.ts")
     .then(({ createFighter3D }) => {
       try {
@@ -154,66 +137,8 @@ export function render3d(d: Loadout = state.d) {
   if (pet?.url) whenImage(pet.url, () => render3d(wanted));
 }
 onLooksReady($<HTMLCanvasElement>("#preview3d"), () => render3d(wanted || state.d));
-// Uploaded characters' tiles get voxel thumbnails (src/voxthumb.ts); until it loads, or without WebGL, they show flat
-// sprites. Built-in characters use ready pictures instead, see thumb().
-const voxJobs = new Map<HTMLCanvasElement, () => Look | null>();
-let voxThumb: typeof voxThumbFn | null = null;
-export function vox(canvas: HTMLCanvasElement, make: () => Look | null) {
-  if (voxJobs.size > 400) for (const c of voxJobs.keys()) if (!c.isConnected) voxJobs.delete(c);
-  voxJobs.set(canvas, make);
-  voxThumb?.(canvas, make);
-}
-const redraw = () => voxJobs.forEach((make, c) => c.isConnected && voxThumb?.(c, make));
-// a hat, pet or accessory drawing module arriving changes how the tiles' looks draw
-onLooksReady($<HTMLCanvasElement>("#preview3d"), redraw);
-if (!navigator.connection?.saveData) {
-  import("../voxthumb.ts")
-    .then((m) => {
-      voxThumb = m.voxThumb;
-      redraw();
-    })
-    .catch(() => {});
-}
-export const voxCanvas = () => h("canvas", { class: "vox", width: 128, height: 128, "aria-hidden": "true" });
-// The vox canvas and the flat sprite canvas for a live picture.
-function liveCanvases(entry: CatalogEntry | null, size: number, opts: SpriteOpts, open: string): HTMLCanvasElement[] {
-  const canvas = h("canvas", { class: "sprite" + open, width: size, height: size, "aria-hidden": "true" }),
-    v = voxCanvas();
-  if (entry) {
-    addSprite(canvas, entry, { lazy: true, ...opts });
-    vox(v, () => composeLook(entry));
-  }
-  return [v, canvas];
-}
-// A character's picture: its voxels over the flat sprite, loaded near the screen unless opts say lazy: false.
-// `open` marks the open spot on the picker. If a ready picture fails to load, the live canvases take its place.
-// Built-in characters (url /assets/<id>.png) have a ready picture, scripts/build-thumbs.ts writes it to
-// /assets/thumb/<id>.webp, so a tile loads one image and draws nothing. Owner and uploaded characters keep the live draw.
-export function thumb(entry: CatalogEntry | null, size: number, opts: SpriteOpts = { active: () => false }, open = "") {
-  if (entry && entry.url === `/assets/${entry.id}.png`) {
-    const img = h("img", {
-      class: "vox",
-      width: 128,
-      height: 128,
-      alt: "",
-      "aria-hidden": "true",
-      loading: opts.lazy === false ? "eager" : "lazy",
-      decoding: "async",
-    });
-    const span = h("span", { class: "thumb has-vox" + open }, img);
-    img.addEventListener(
-      "error",
-      () => {
-        span.classList.remove("has-vox");
-        span.replaceChildren(...liveCanvases(entry, size, opts, open));
-      },
-      { once: true },
-    );
-    img.src = `/assets/thumb/${entry.id}.webp`;
-    return span;
-  }
-  return h("span", { class: "thumb" + open }, ...liveCanvases(entry, size, opts, open));
-}
+export { thumb, vox, voxCanvas } from "./thumb.ts";
+export type { CatalogEntry } from "./thumb.ts";
 // Hovering a tile tries it on the 3D fighter for a moment; leaving puts the picked look back.
 let peekTimer = 0;
 export function peekOn(el: HTMLElement, field: keyof Loadout, value: string) {

@@ -73,10 +73,14 @@ test("staging check: public/_headers rules as Cloudflare applies them, and the h
   assert.equal(headersFor(rules, "/admin/")["x-frame-options"], "DENY");
   assert.equal(headersFor(rules, "/overlay")["x-frame-options"], undefined, "the overlay stays frameable");
   assert.match(headersFor(rules, "/overlay")["cache-control"] || "", /no-transform/);
-  assert.equal(
-    headersFor(rules, "/play/")["content-security-policy"],
-    headersFor(rules, "/")["content-security-policy"],
-  );
+  const rootCsp = headersFor(rules, "/")["content-security-policy"] || "";
+  const playCsp = headersFor(rules, "/play/")["content-security-policy"] || "";
+  assert.equal(rootCsp, headersFor(rules, "/start/")["content-security-policy"]);
+  assert.match(rootCsp, /script-src[^;]*https:\/\/challenges\.cloudflare\.com/);
+  assert.match(rootCsp, /frame-src[^;]*https:\/\/challenges\.cloudflare\.com/);
+  assert.equal(playCsp, headersFor(rules, "/admin/")["content-security-policy"]);
+  assert.doesNotMatch(playCsp, /challenges\.cloudflare\.com/);
+  assert.match(playCsp, /frame-ancestors 'none'/);
   const joined = headersFor(parseHeadersFile("/*\n  X-A: 1\n/a\n  X-A: 2\n"), "/a");
   assert.equal(joined["x-a"], "1, 2", "two rules setting one header join");
   const answer = new Headers({ "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800" });

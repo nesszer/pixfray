@@ -1,4 +1,4 @@
-// Viewer dashboard ("/") with its tabs, or the /play/ channel picker without ?channel= (routes: docs/CONTRACTS.md §2).
+// Viewer dashboard for a channel page (/?channel=) with its tabs (routes: docs/CONTRACTS.md §2).
 // Each part lives in src/dashboard/; this entry wires the tabs and loads the page.
 import { api, $, tabKey, CHANNEL, CHANNEL_PICKED, applyChannel } from "./ui.ts";
 import { skyBackdrop } from "./scrub.ts";
@@ -22,7 +22,6 @@ import {
   KNOWN_KEY,
 } from "./dashboard/save.ts";
 import { renderCommands, loadCrown, loadLeaderboard } from "./dashboard/ranks.ts";
-import { pickChannel } from "./dashboard/picker.ts";
 import "./dashboard/practice-view.ts";
 skyBackdrop();
 applyChannel();
@@ -184,7 +183,7 @@ async function init() {
   state.session = session.ok ? session.data : null;
   if (catalog.ok && Array.isArray(catalog.data) && catalog.data.length) state.catalog = catalog.data; // else the static list stays
   state.config = live.ok ? live.data : null;
-  // the intro's main button offers this channel next time (src/intro/back.ts)
+  // the /play/ page's pick button offers this channel next time (src/intro/back.ts)
   if (live.ok) remember("pixfray:channel", CHANNEL);
   const hash = location.hash.slice(1),
     tab = tabOf(hash);
@@ -222,24 +221,24 @@ async function reloadCharacters() {
   renderCharacters();
   renderAll();
 }
-if (CHANNEL_PICKED) {
-  watchChat();
-  placePreview();
-  phoneQuery.addEventListener("change", placePreview);
-  $("#see-all").addEventListener("click", seeAll);
-  // Phones: once the tabs scroll under the stuck preview, it shrinks to a short strip so the choices get the screen.
-  // Shrinking moves the page, so it switches back only after scrolling clearly above the tabs.
-  const root = document.documentElement;
-  const update = () => {
-    if (innerWidth > 900 || !$("#showcase").classList.contains("has-3d")) return root.classList.remove("compact");
-    // where the tabs' bottom would be in the flow (they stick once compact, so measure from their section)
-    // parentElement!: the tabs sit inside their section
-    const y = tabs.parentElement!.getBoundingClientRect().top + tabs.offsetHeight,
-      on = root.classList.contains("compact");
-    if (!on && y < 0) root.classList.add("compact");
-    else if (on && y > 120) root.classList.remove("compact");
-  };
-  addEventListener("scroll", update, { passive: true });
-  addEventListener("resize", update);
-  init();
-} else pickChannel();
+watchChat();
+placePreview();
+phoneQuery.addEventListener("change", placePreview);
+$("#see-all").addEventListener("click", seeAll);
+// Phones: once the tabs scroll under the stuck preview, it shrinks to a short strip so the choices get the screen.
+// Shrinking moves the page, so it switches back only after scrolling clearly above the tabs.
+const root = document.documentElement;
+const update = () => {
+  if (innerWidth > 900 || !$("#showcase").classList.contains("has-3d")) return root.classList.remove("compact");
+  // where the tabs' bottom would be in the flow (they stick once compact, so measure from their section)
+  // parentElement!: the tabs sit inside their section
+  const y = tabs.parentElement!.getBoundingClientRect().top + tabs.offsetHeight,
+    on = root.classList.contains("compact");
+  if (!on && y < 0) root.classList.add("compact");
+  else if (on && y > 120) root.classList.remove("compact");
+};
+addEventListener("scroll", update, { passive: true });
+addEventListener("resize", update);
+// A ?channel= that no channel can have goes to the picker, not to the default channel's fighter.
+if (CHANNEL_PICKED) init();
+else location.replace("/play/");

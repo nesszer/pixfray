@@ -1,4 +1,4 @@
-// Checks the home page intro as a visitor gets it. It measures what loads before the arena's first 3D frame, that the
+// Checks the /play/ page intro as a visitor gets it. It measures what loads before the arena's first 3D frame, that the
 // arena uploads the same geometry and makes the same draw calls (at a fixed random seed; it does not see where a fighter
 // stands, which way it faces, colours, lights or the camera: those are uniforms) and that a missing fighter picture
 // or characters.json still starts the arena. Send and the sound button are checked too. Needs no dev server: it builds
@@ -134,7 +134,7 @@ async function grab(page: Page): Promise<Snapshot> {
   return { buffers: uniqSorted(raw.buffers), draws: tally(raw.draws) };
 }
 
-// Opens the home page at a size, waits for the first 3D frame, then takes a snapshot 3 drawn frames later and another after Send.
+// Opens the /play/ page at a size, waits for the first 3D frame, then takes a snapshot 3 drawn frames later and another after Send.
 async function capture(browser: Browser, origin: string, size: { width: number; height: number }, block?: RegExp) {
   const context = await browser.newContext({ viewport: size, reducedMotion: "reduce" });
   try {
@@ -143,7 +143,7 @@ async function capture(browser: Browser, origin: string, size: { width: number; 
     page.on("pageerror", (e) => errors.push(e.message));
     if (block) await page.route(block, (route) => route.abort());
     await page.addInitScript(SCENE);
-    await page.goto(origin + "/");
+    await page.goto(origin + "/play/");
     await page.waitForFunction(IS_3D, undefined, { timeout: WAIT_MS });
     await settle(page);
     const idle = await grab(page);
@@ -171,7 +171,7 @@ async function loadCheck(browser: Browser, origin: string): Promise<string> {
       const r = asked.get(e.requestId);
       if (r) r.bytes = e.encodedDataLength ?? 0;
     });
-    await page.goto(origin + "/");
+    await page.goto(origin + "/play/");
     await page.waitForFunction(IS_3D, undefined, { timeout: WAIT_MS });
     const before = [...asked.values()];
     const paths = before.map((r) => r.path);
@@ -223,7 +223,7 @@ async function knightCheck(browser: Browser, origin: string, fixture: Fixture): 
   const { context, page, errors } = await openAt1440(browser, /\/assets\/(idle\/)?knight\.png/);
   try {
     await page.addInitScript(SCENE);
-    await page.goto(origin + "/");
+    await page.goto(origin + "/play/");
     await page.waitForFunction(IS_3D, undefined, { timeout: WAIT_MS });
     await settle(page);
     const got = await grab(page);
@@ -251,7 +251,7 @@ async function catalogCheck(browser: Browser, origin: string, fixture: Fixture):
   const { context, page, errors } = await openAt1440(browser, /\/assets\/characters\.json/);
   try {
     await page.addInitScript(SCENE);
-    await page.goto(origin + "/");
+    await page.goto(origin + "/play/");
     await page.waitForFunction(IS_3D, undefined, { timeout: WAIT_MS });
     await settle(page);
     const got = await grab(page);
@@ -268,7 +268,7 @@ async function catalogCheck(browser: Browser, origin: string, fixture: Fixture):
 async function controlsCheck(browser: Browser, origin: string): Promise<string> {
   const { context, page, errors } = await openAt1440(browser);
   try {
-    await page.goto(origin + "/");
+    await page.goto(origin + "/play/");
     await page.waitForFunction("document.getElementById('loader').classList.contains('is-done')", undefined, {
       timeout: WAIT_MS,
     });
@@ -305,7 +305,7 @@ async function main() {
     const dirs = [tmp, path.join(root, "public")];
     server = http.createServer((req, res) => {
       const pathname = decodeURIComponent(new URL(req.url ?? "/", "http://127.0.0.1").pathname);
-      const rel = pathname === "/" ? "/intro/index.html" : pathname;
+      const rel = pathname === "/play/" ? "/intro/index.html" : pathname;
       for (const dir of dirs) {
         const file = path.join(dir, rel);
         if (!file.startsWith(dir + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) continue;
