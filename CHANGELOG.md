@@ -15,6 +15,15 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.37.4 - 2026-12-28
+
+The weekly crown race winner now stands out from the shop Crown hat and the buyable Champion title: a longer
+tag, a dark-outlined crown and a stronger crisp pixel glow behind the fighter.
+
+- `src/served/crown.ts`: 15x8 outlined crown sprite, cached pixel-band glow sprite with pixelated blitting, `CHAMPION_TITLE` and `clampLabelX`.
+- `src/served/overlay-draw.ts`: draws the glow behind the fighter, uses the `WEEKLY CHAMPION` tag in champion gold and clamps the wider title inside the screen edges.
+- `docs/DUELS.md`: names the `WEEKLY CHAMPION` tag.
+
 ## 0.37.3 - 2026-12-28
 
 The daily totals no longer lock people out of what they need most.
