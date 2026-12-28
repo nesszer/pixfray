@@ -15,6 +15,15 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.37.3 - 2026-12-28
+
+The daily totals no longer lock people out of what they need most.
+
+- `server/ratelimit.ts`: past 1000 admin changes a broadcaster can always turn PixFray off, and back on 5 times that day.
+- `server/channels.ts`: an off or on that changes nothing saves nothing.
+- `server/auth.ts`: past 50 sign-ins the site owner and the reconnect links get 10 more sign-ins that day.
+- `Retry-After` follows the day that was counted, every sign-in refusal is logged, and a refusal moves no old cookie.
+
 ## 0.37.2 - 2026-12-27
 
 Accounts now have a daily total of 300 changes (1000 for admin changes) and 50 sign-ins, on top of the 30-a-minute limit. A channel can reset all ranks 5 times a day.

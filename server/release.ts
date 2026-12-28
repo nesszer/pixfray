@@ -1,3 +1,3 @@
 // The newest release on the /changelog/ page (changelog/index.html), for the !new chat line.
 // tests/changelog.test.ts keeps it equal to the page's newest release.
-export const LATEST_RELEASE = { version: "0.37.0", name: "Weekly crown" };
+export const LATEST_RELEASE = { version: "0.37.3", name: "Turning PixFray off always works" };
