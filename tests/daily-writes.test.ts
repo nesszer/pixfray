@@ -454,7 +454,8 @@ async function streamerPastAdminTotal(t: TestContext) {
   const cookie = await signIn(s.env, STREAMER);
   const press = (action: string, as = cookie) =>
     s.measure(() => s.send(as, "/api/admin/" + channel, "POST", { action }));
-  return { s, cookie, press };
+  const isOff = async () => Boolean((await record(s.env, "channel:" + channel)).pausedAt);
+  return { s, cookie, press, isOff };
 }
 
 test("past 1,000 admin changes the broadcaster still turns PixFray off and on; other changes stay refused", async (t) => {
@@ -470,11 +471,10 @@ test("past 1,000 admin changes the broadcaster still turns PixFray off and on; o
   assert.equal(other.game + other.shard, 0);
 });
 
-test("the off switch past the total has its own cap: off always outlasts on, and pressing all day writes few rows", async (t) => {
-  const { s, press } = await streamerPastAdminTotal(t);
+test("past the total: on works 5 times, off always, and a day of pressing writes few rows", async (t) => {
+  const { s, press, isOff } = await streamerPastAdminTotal(t);
   const from = s.rows();
   const landed = { pauseChannel: 0, resumeChannel: 0 };
-  let last: Measured | undefined;
   for (let i = 0; i < 200; i++) {
     if (i % 10 === 0) s.step(MIN);
     for (const action of ["pauseChannel", "resumeChannel"] as const) {
@@ -483,22 +483,71 @@ test("the off switch past the total has its own cap: off always outlasts on, and
       else {
         assert.equal(r.body?.reason, "daily_limit", JSON.stringify(r.body));
         assert.equal(r.body?.error, ADMIN_TEXT);
+        assert.ok(Number(r.retryAfter) > 0);
         assert.equal(r.game + r.shard, 0, "a refused press writes nothing");
       }
-      last = r;
     }
   }
   const to = s.rows();
-  assert.equal(last?.status, 429);
-  assert.deepEqual(landed, { pauseChannel: 10, resumeChannel: 5 });
-  assert.ok(to.game + to.shard - from.game - from.shard <= 50, "rows " + (to.game + to.shard - from.game - from.shard));
-  assert.ok((await record(s.env, "channel:" + STREAMER.login)).pausedAt, "it ends turned off");
+  assert.deepEqual(landed, { pauseChannel: 200, resumeChannel: 5 });
+  const wrote = to.game + to.shard - from.game - from.shard;
+  console.info("past the total, 400 presses wrote", wrote, "rows");
+  assert.ok(wrote <= 20, "rows " + wrote);
+  assert.ok(await isOff(), "it ends turned off");
+});
+
+test("repeat offs use nothing up and write no row; on then off still works after any number of them", async (t) => {
+  const { s, press, isOff } = await streamerPastAdminTotal(t);
+  assert.equal((await press("pauseChannel")).status, 200);
+  const rows: number[] = [];
+  for (let i = 0; i < 100; i++) {
+    if (i % 20 === 0) s.step(MIN);
+    const r = await press("pauseChannel");
+    assert.equal(r.status, 200);
+    rows.push(r.game + r.shard);
+  }
+  console.info("rows per repeat off, most", Math.max(...rows));
+  assert.equal(Math.max(...rows), 0);
+  assert.equal((await press("resumeChannel")).status, 200);
+  assert.equal(await isOff(), false);
+  s.step(MIN);
+  const again = await press("resumeChannel");
+  assert.equal(again.status, 200);
+  assert.equal(again.game + again.shard, 0, "a repeat on writes nothing either");
+  assert.equal((await press("pauseChannel")).status, 200);
+  assert.ok(await isOff());
+});
+
+test("off and on in any order, one by one or at once: an off always leaves the channel off, rows stay few", async (t) => {
+  const { s, press, isOff } = await streamerPastAdminTotal(t);
+  const from = s.rows();
+  let seed = 7;
+  const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647; // the same order every run
+  for (let round = 0; round < 50; round++) {
+    s.step(MIN);
+    const burst = Array.from({ length: 1 + Math.floor(random() * 6) }, () =>
+      random() < 0.5 ? "pauseChannel" : "resumeChannel",
+    );
+    if (round % 2) for (const action of burst) await press(action);
+    // 409 changed: another press of the same burst won three times over
+    else for (const r of await Promise.all(burst.map((x) => press(x)))) assert.ok([200, 409, 429].includes(r.status));
+    assert.equal((await press("pauseChannel")).status, 200, "round " + round);
+    assert.ok(await isOff(), "round " + round);
+  }
+  const to = s.rows();
+  const wrote = to.game + to.shard - from.game - from.shard;
+  assert.ok(wrote <= 20, "rows " + wrote);
 });
 
 test("past the admin total a mod or viewer still can't use the off switch, and a malformed body is refused", async (t) => {
   const { s, cookie, press } = await streamerPastAdminTotal(t);
   await useUp(s, "wa:" + VIEWER.id, 1000);
-  assert.equal((await press("pauseChannel", await signIn(s.env, VIEWER))).status, 403);
+  const viewer = await signIn(s.env, VIEWER);
+  for (let i = 0; i < 20; i++) {
+    const r = await press(i % 2 ? "resumeChannel" : "pauseChannel", viewer);
+    assert.equal(r.status, 403);
+    assert.equal(r.game + r.shard, 0, "a refused caller writes nothing");
+  }
   assert.equal((await record(s.env, "channel:" + STREAMER.login)).pausedAt, undefined);
   const path = "/api/admin/" + STREAMER.login;
   for (const body of [

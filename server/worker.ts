@@ -39,7 +39,7 @@ import {
   isOn,
   offError,
   ownerTurnedOff,
-  setPaused,
+  switchChannel,
   publicChannels,
   listRecords,
 } from "./channels.ts";
@@ -56,7 +56,7 @@ import { siteOrigin, channelPageRedirect, isPage, seoFile } from "./hosts.ts";
 import { sentryChannels } from "./sentry.ts";
 import { sendSentryNotice, sentryStatusEmbed, sentryUsageEmbed } from "./discord.ts";
 import { secure, PAGE_CSP, START_CSP, API_CSP } from "./security.ts";
-import { limitWrite, rankResetLimit } from "./ratelimit.ts";
+import { limitWrite, rankResetLimit, resumeLimit } from "./ratelimit.ts";
 import { countStep, opensStart } from "./setup-steps.ts";
 import { joinChatOnSignIn } from "./sign-in-chat.ts";
 import { chatAction } from "./chat-source.ts";
@@ -633,11 +633,12 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
     if (!isOn(state) && !(state === "paused" && openWhenPaused)) return json(offError(state), 403);
     if (route === "live" && request.headers.get("Upgrade")?.toLowerCase() !== "websocket")
       return json({ error: "WebSocket upgrade required" }, 426);
+    let pastTotal = false;
     // Per signed-in user across channels: 30 writes a minute, then a daily total (server/ratelimit.ts). Reads and dev-token calls don't count.
     if (mutating && user && !dev && WRITE_ROUTES.includes(route)) {
       const next = await limitWrite(env, user.id, request, route === "admin");
       if (next instanceof Response) return next;
-      request = next;
+      ({ request, pastTotal } = next);
     }
     const reported = (p: Promise<unknown>) => ctx?.waitUntil(p.catch((e) => logWorkerError(env, e, { path })));
     return await ROUTES[route]({
@@ -649,6 +650,7 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
       user,
       owner,
       dev,
+      pastTotal,
       share: !dev && !heldByOwner,
       id: id || "",
       bodyJson,
@@ -689,6 +691,7 @@ type RouteArgs = {
   /** The test site's dev token sent this. It is the owner only on DEV_OWNER_PATHS, and on /api/dev, /api/admin and
    * /api/assets writes only for the ops in developer.ts DEV_TOKEN_ALLOWED; elsewhere it is nobody. */
   dev: boolean;
+  pastTotal: boolean; // an off or on let through past the account's daily admin total (ratelimit.ts limitWrite)
   /** The answer may be kept in the colo's cache: false for the dev token, and while the site owner has the channel off
    * (then only the owner gets one). */
   share: boolean;
@@ -904,7 +907,7 @@ async function adminView({ request, env, channel, state }: RouteArgs, roles: Acc
 }
 
 async function adminAction(
-  { request, env, url, channel, dev, roomFetch: room }: RouteArgs,
+  { request, env, url, channel, dev, pastTotal, roomFetch: room }: RouteArgs,
   roles: Access,
   user: TwitchUser,
 ): Promise<Response> {
@@ -914,10 +917,8 @@ async function adminAction(
   if (dev && !devTokenAllowed("POST", "admin", data.action)) return devTokenRefused();
   // Turn PixFray off or back on: the broadcaster or the owner, never a mod. Fighters and ranks are kept.
   if (data.action === "pauseChannel" || data.action === "resumeChannel") {
-    if (!roles.owner && !roles.broadcaster)
-      return json({ error: "Only " + channel + " can turn PixFray off or on" }, 403);
-    await setPaused(env, channel, data.action === "pauseChannel", roles.owner ? "owner" : "broadcaster");
-    return json({ ok: true, channelState: data.action === "pauseChannel" ? "paused" : "on" });
+    const admitOn = pastTotal ? () => resumeLimit(env, user.id) : undefined;
+    return switchChannel(env, channel, data.action === "pauseChannel", roles, admitOn);
   }
   // Sets one fighter's rank by hand, to repair a rank lost to a bug: the site owner only, so no channel can raise its own.
   if (data.action === "restoreRank" && !roles.owner)

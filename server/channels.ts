@@ -3,7 +3,7 @@
 //   channel:<login> = { id, login, enabledAt, pausedAt?, pausedBy?, review? }   kept ~20 years; paused keeps fighters and ranks
 //   review = { reasons, at }: sign-up didn't pass the streamer check and waits, off, for the owner to turn it on.
 import { authStub, record, CHANNELS, BUILTIN_IDS } from "./auth.ts";
-import { httpError } from "./http.ts";
+import { httpError, json } from "./http.ts";
 import { parseChannelRows } from "./parse.ts";
 import type { TwitchUser, HelixUser } from "./auth.ts";
 import type { Env } from "./env.ts";
@@ -283,21 +283,44 @@ export async function isBroadcaster(
   return !!rec?.id && rec.id === user.id;
 }
 
+// The admin page's off and on switch, for the broadcaster or the site owner.
+export async function switchChannel(
+  env: Env,
+  channel: string,
+  off: boolean,
+  roles: { owner?: boolean; broadcaster?: boolean },
+  admitOn?: () => Promise<Response | null>,
+): Promise<Response> {
+  if (!roles.owner && !roles.broadcaster)
+    return json({ error: "Only " + channel + " can turn PixFray off or on" }, 403);
+  const done = await setPaused(env, channel, off, roles.owner ? "owner" : "broadcaster", admitOn);
+  return done instanceof Response ? done : json({ ok: true, channelState: off ? "paused" : "on" });
+}
+
 // Off and back on. by = 'owner' | 'broadcaster'. A channel the owner turned off stays off until the owner turns it
-// back on; that's the owner's switch for a channel that misuses open sign-up.
+// back on; that's the owner's switch for a channel that misuses open sign-up. admitOn is asked once, before an on that
+// would change the channel is saved; the response it gives back is the refusal to return.
 export async function setPaused(
   env: Env,
   login: string,
   paused: boolean,
   by: PausedBy = "owner",
+  admitOn?: () => Promise<Response | null>,
   tries = 3,
-): Promise<ChannelRecord> {
+): Promise<ChannelRecord | Response> {
   if (CHANNELS.includes(login)) throw fail(400, login + " is built in and always on", "builtin");
   const rec = await record<ChannelRecord | null>(env, "channel:" + login);
   if (!rec) throw fail(404, login + " is not set up", "not_found");
   if (!paused && rec.pausedBy === "owner" && by !== "owner")
     throw fail(403, "The site owner turned PixFray off for this channel", "owner_off");
   if (!paused && rec.pausedAt && (await fullNow(env))) throw fail(403, "PixFray is full right now", "full");
+  // Nothing would change: nothing is saved, and this isolate reads the channel again in case its copy was old.
+  if (paused ? rec.pausedAt && (rec.pausedBy === "owner" || rec.pausedBy === by) : !rec.pausedAt && !rec.review) {
+    forgetChannel(login);
+    return rec;
+  }
+  const held = paused ? null : await admitOn?.();
+  if (held) return held;
   // turning it on approves a channel waiting for review
   const { pausedAt, pausedBy, review, ...rest } = rec;
   const next: ChannelRecord = paused
@@ -312,7 +335,7 @@ export async function setPaused(
   // that lands in between is read again and refused above instead of being overwritten.
   if (await saveChannel(env, next, by === "owner" ? undefined : rec)) return next;
   if (tries <= 1) throw fail(409, "This channel was just changed somewhere else. Try again.", "changed");
-  return setPaused(env, login, paused, by, tries - 1);
+  return setPaused(env, login, paused, by, undefined, tries - 1); // already admitted
 }
 
 // Owner view for /admin/dev: live channels, newest first.

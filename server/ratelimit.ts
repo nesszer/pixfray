@@ -23,11 +23,10 @@ export const WRITES_PER_DAY = 300,
 // "Reset all ranks" per channel and UTC day: one press writes several rows for every saved fighter, so the admin total
 // alone would let one channel use up the rows all channels share.
 export const RANK_RESETS_PER_DAY = 5;
-// Past the daily totals, what must still work, each under its own small cap per account so it can't use up rows either:
-// turning PixFray off and back on (more offs than ons, so an account that can turn it on can always turn it off again),
-// and the sign-ins that renew access (server/auth.ts).
-export const SWITCHES_PAST_TOTAL = { pauseChannel: 10, resumeChannel: 5 };
-export type ChannelSwitch = keyof typeof SWITCHES_PAST_TOTAL;
+// Past the daily totals, what must still work, each capped per account so it can't use up rows either: turning PixFray back
+// on, and the sign-ins that renew access (server/auth.ts). Turning it off has no cap, so nobody is stuck with it on: an
+// off of a channel that is already off saves nothing (setPaused), so offs that write can't outnumber ons by more than one.
+export const RESUMES_PAST_TOTAL = 5;
 export const RENEWALS_PAST_TOTAL = 10;
 
 // Rate-limit counters carry nothing long-lived, so they stay off the 'auth' object that holds sessions and the registry:
@@ -95,13 +94,13 @@ export async function writeLimit(
     limit = WRITE_LIMIT,
     windowMs = WINDOW_MS,
     daily = "viewer",
-    channelSwitch,
+    passes,
   }: {
     limit?: number;
     windowMs?: number;
     daily?: "viewer" | "admin";
-    /** Asked only when the daily total is used up: the off or on switch this request presses, or null. */
-    channelSwitch?: () => Promise<ChannelSwitch | null>;
+    /** Asked only when the daily total is used up: true lets the write through all the same. */
+    passes?: () => Promise<boolean>;
   } = {},
 ): Promise<Response | null> {
   let result: Partial<HitResult> | null = null;
@@ -124,32 +123,30 @@ export async function writeLimit(
     }
   if (!result?.limited) {
     const refused = await dailyWriteLimit(env, userId, daily);
-    const pressed = refused && (await channelSwitch?.());
-    if (!pressed) return refused;
-    const spare = await takeDaily(env, pressed + ":" + userId, SWITCHES_PAST_TOTAL[pressed]);
-    return spare?.limited ? refused : null;
+    return refused && (await passes?.()) ? null : refused;
   }
   const retryAfter = Number(result.retryAfter) || 1;
   return rateLimited("Too many changes in a minute. Try again in " + retryAfter + " s.", "rate_limited", retryAfter);
 }
 
 // The limits on one write to a channel route: the 429 to return, or the request to go on with. Only an admin change past the
-// daily total has its body read here, to let the off and on switch through; that request then carries the body again.
+// daily total has its body read here, to let the off and on switch through (pastTotal; an on then asks resumeLimit); that
+// request carries the body again.
 export async function limitWrite(
   env: Pick<Env, "AUTH" | "WRITE_LIMIT">,
   userId: string,
   request: Request,
   admin: boolean,
-): Promise<Response | Request> {
-  let next = request;
-  const channelSwitch = async (): Promise<ChannelSwitch | null> => {
+): Promise<Response | { request: Request; pastTotal: boolean }> {
+  let next = { request, pastTotal: false };
+  const passes = async (): Promise<boolean> => {
     const data = await bodyJson(request, 12000).catch(() => null); // malformed or too long: no switch
     const action = data?.action;
-    if (action !== "pauseChannel" && action !== "resumeChannel") return null;
-    next = new Request(request, { body: JSON.stringify({ action }) });
-    return action;
+    if (action !== "pauseChannel" && action !== "resumeChannel") return false;
+    next = { request: new Request(request, { body: JSON.stringify({ action }) }), pastTotal: true };
+    return true;
   };
-  return (await writeLimit(env, userId, admin ? { daily: "admin", channelSwitch } : {})) ?? next;
+  return (await writeLimit(env, userId, admin ? { daily: "admin", passes } : {})) ?? next;
 }
 
 // The 429 for a refused write, the same body and headers for the minute limit and the daily total.
@@ -188,9 +185,14 @@ async function dailyWriteLimit(
   const admin = daily === "admin";
   const key = (admin ? "wa:" : "w:") + userId;
   const limit = admin ? ADMIN_WRITES_PER_DAY : WRITES_PER_DAY;
-  const error = `You've made ${limit} changes today, the most one account can make in a day. Try again after 00:00 UTC.`;
-  return dailyLimit(env, key, limit, error);
+  return dailyLimit(env, key, limit, madeToday(limit));
 }
+const madeToday = (limit: number): string =>
+  `You've made ${limit} changes today, the most one account can make in a day. Try again after 00:00 UTC.`;
+
+// Before an account past its admin total turns PixFray back on: null, or the 429 to return.
+export const resumeLimit = (env: Pick<Env, "AUTH">, userId: string): Promise<Response | null> =>
+  dailyLimit(env, "resumeChannel:" + userId, RESUMES_PAST_TOTAL, madeToday(ADMIN_WRITES_PER_DAY));
 
 // Before a reset of every rank in a channel, once the caller's role is checked: null, or the 429 to return.
 export async function rankResetLimit(env: Pick<Env, "AUTH">, channel: string): Promise<Response | null> {
