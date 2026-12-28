@@ -9,7 +9,7 @@ import { drawPet } from "./pets.ts";
 import { dot } from "./pixels.ts";
 import { parseDemoMessage, warnOnce } from "./parse.ts";
 import { startBeanDuel } from "./overlay-demo.ts";
-import { CHAMPION_NAME, drawCrown } from "./crown.ts";
+import { CHAMPION_NAME, CHAMPION_TITLE, clampLabelX, drawCrown } from "./crown.ts";
 import type { ArenaDuel } from "./parse.ts";
 import { readableColor, truncateText } from "./text.ts";
 import {
@@ -47,7 +47,16 @@ import { updateStatus } from "./overlay-sync.ts";
 import { floorGap, separate, stillWalking } from "./crowd.ts";
 
 type Box = { lo: number; hi: number; top: number; bottom: number };
-type Label = { text: string; color: string; x: number; y: number; w: number; rank: number; title: string };
+type Label = {
+  text: string;
+  color: string;
+  x: number;
+  y: number;
+  w: number;
+  rank: number;
+  title: string;
+  titleColor: string;
+};
 type Bubble = { text: string; x: number; top: number; w: number; until: number };
 
 const TITLE_ROW = 15,
@@ -158,7 +167,8 @@ function drawLabels(labels: Label[], bubbles: Bubble[], bars: Box[]) {
   ctx.strokeStyle = "#000";
   const placed: Box[] = [];
   for (const l of labels.sort((a, b) => b.rank - a.rank)) {
-    const x = Math.round(Math.max(l.w / 2 + 4, Math.min(width - l.w / 2 - 4, l.x))); // steps with the body
+    const tw = l.title ? textWidth(ctx, TITLE_FONT, l.title) : 0;
+    let x = clampLabelX(l.x, Math.max(l.w, tw), width); // steps with the body
     const row = (w: number, y: number, h: number) => ({
       lo: x - w / 2 - 4,
       hi: x + w / 2 + 4,
@@ -167,20 +177,22 @@ function drawLabels(labels: Label[], bubbles: Bubble[], bars: Box[]) {
     });
     const free = (list: Box[]) => !list.some((box) => placed.some((o) => overlaps(box, o)));
     let boxes = [row(l.w, l.y, LABEL_ROW)];
-    if (l.title) boxes.push(row(textWidth(ctx, TITLE_FONT, l.title), l.y + TITLE_ROW, TITLE_ROW));
+    if (l.title) boxes.push(row(tw, l.y + TITLE_ROW, TITLE_ROW));
     if (!free(boxes)) {
       l.y += LABEL_ROW;
       l.title = "";
+      x = clampLabelX(l.x, l.w, width);
       boxes = [row(l.w, l.y, LABEL_ROW)];
       if (!free(boxes)) continue;
     }
     placed.push(...boxes);
     ctx.fillStyle = l.color;
+    setFont(ctx, NAME_FONT);
     outlined(l.text, x, l.y);
     if (l.title) {
       setFont(ctx, TITLE_FONT);
       ctx.lineWidth = 4;
-      ctx.fillStyle = "#fde68a";
+      ctx.fillStyle = l.titleColor;
       outlined(l.title, x, l.y + TITLE_ROW);
       setFont(ctx, NAME_FONT);
       ctx.lineWidth = 4;
@@ -306,10 +318,10 @@ function drawFighter(p: Player, y: number, s: number, clock: number, now: number
     ctx.scale(p.direction, 1); // sources face right; mirror left walking
     const look = { headHint: sprite.head, t: clock + p.phase, moving };
     const place = [image, frame, left, -h, w, h] as const; // as const: a fixed tuple spread into the draw calls
-    if (p.accessory) drawAccessory(ctx, p.accessory, ...place, { ...look, layer: "back" });
     const champion = isChampion(p);
     const standing = { image: sprite.image, frame: sprite.frames[0] ?? frame };
     if (champion) drawCrown(ctx, "glow", ...place, sprite.head, standing, clock);
+    if (p.accessory) drawAccessory(ctx, p.accessory, ...place, { ...look, layer: "back" });
     drawBody(left);
     if (champion) drawCrown(ctx, "crown", ...place, sprite.head, standing, clock);
     else if (p.hat) drawHat(ctx, p.hat, ...place, sprite.head);
@@ -408,7 +420,7 @@ function draw(now: number) {
     const ranked = p.arenaProfile?.registered;
     const text = ranked && Number.isFinite(Number(shownElo)) ? `${p.label} · ${Math.round(Number(shownElo))}` : p.label;
     p.labelWidth = textWidth(ctx, NAME_FONT, text); // measured once per text, not every frame
-    const title = champion ? "CHAMPION" : ranked ? TITLES[p.title] || "" : "";
+    const title = champion ? CHAMPION_TITLE : ranked ? TITLES[p.title] || "" : "";
     labels.push({
       text,
       color: champion ? CHAMPION_NAME : nameColor(p.color),
@@ -417,6 +429,7 @@ function draw(now: number) {
       w: p.labelWidth,
       rank: duel ? Infinity : p.lastSeen,
       title,
+      titleColor: champion ? CHAMPION_NAME : "#fde68a",
     });
     if (p.winFx && clock - p.winFx.start < WIN_EFFECT_MS) wins.push({ fx: p.winFx, x: p.x, y, s });
     else p.winFx = null;
