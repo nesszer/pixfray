@@ -18,7 +18,7 @@ import type { ArenaProfile, ArenaSnapshot, LooksMessage } from "./parse.ts";
 import { createLookQueue, loginOf, lookOf, socketChange } from "./look-queue.ts";
 import { OVERLAY_SWITCHES, switchOn } from "./switches.ts";
 import { clearBubble, hideBubbles } from "./overlay-bubbles.ts";
-import { endWelcome, isWelcomeId, startWelcome, welcomeMerge } from "./overlay-welcome.ts";
+import { endWelcome, isWelcomeId, refreshWelcomeZoom, startWelcome, welcomeMerge } from "./overlay-welcome.ts";
 import {
   ANNOUNCE,
   arena,
@@ -42,6 +42,7 @@ import {
   replays,
   resetPlayerPoses,
   setArenaSettled,
+  setSize,
   setZoom,
   settings,
   spawn,
@@ -56,7 +57,7 @@ import {
 } from "./overlay-stage.ts";
 import type { Player } from "./overlay-stage.ts";
 import { lastCatalogFetch, loadArenaCatalog, missingAvatars, sprites } from "./overlay-sprites.ts";
-import { clearDuels, queueArenaEvent } from "./overlay-duels.ts";
+import { clearDuels, queueArenaEvent, refitMeets } from "./overlay-duels.ts";
 import { clearEffects } from "./overlay-fx.ts";
 import { acceptLoot, clearLoot } from "./overlay-loot.ts";
 import { demoChat, setupDemoArena } from "./overlay-demo.ts";
@@ -201,6 +202,10 @@ export function acceptArenaSnapshot(incoming: ArenaSnapshot, metadata: { revisio
   if (wanted !== arena.cap) {
     arena.cap = wanted;
     trimToCap(); // a lower limit sends the longest-quiet chatters off first; fighters (open duel or replay) stay
+  }
+  if (setSize(arena.config.overlaySize)) {
+    refreshWelcomeZoom(); // update width first so refitMeets sees the new stage width
+    refitMeets();
   }
   if (snapshot.build) {
     if (!build.first) build.first = build.last = snapshot.build;

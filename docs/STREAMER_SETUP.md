@@ -114,7 +114,7 @@ with `sound=1` keeps playing sounds after you turn **Duel sounds** off. Copy the
 
 The step also has four quick picks, each one saved on its own:
 
-- **Character size** sets how big the characters are on the overlay (64 px by default). It is part of the link, so copy the link again after changing it.
+- **Character size** sets how big the characters are on the overlay (60 px by default: Small 48, Medium 60, Large 96). Saved for the channel, so open overlays change within seconds. An older link with `size=` keeps that size until you copy the link again.
 - **Duel sounds** turns the duel blips on or off, the same as the overlay switch above.
 - **Bot posts by itself** sets the loot drops and the `!fray` reminder: loot every 15 minutes with the reminder every 30 (**lively**, the default for new channels), or loot every 30 minutes with no reminder (**chill**).
 - **Bot replies** picks the full chat lines (the default) or compact ones: short lines with just the result.
@@ -229,7 +229,7 @@ The same answers are under "If something doesn't work" at the bottom of Stream s
   most recent chatters. A chatter sent off to make room for a newer one comes back when they chat
   again. Chatters who don't fit yet, or who left because the window got narrower or the limit
   dropped, walk on once there is room (with `arena=1`). The stage holds about 29 fighters at
-  1920 px and the default size; a smaller `size=` in the overlay link (docs/PAGES.md) fits more.
+  1920 px and the default size; lowering **Character size** under **Overlay settings** (or a smaller `size=` in an older link, docs/PAGES.md) fits more.
 - **Mod access expired:** your moderators can't open the mod controls. Click **Reconnect mod
   access** under **Let your moderators help** while signed in to Twitch as yourself.
 - **"You've signed in 50 times today":** plain sign-ins wait until 00:00 UTC. The links that reconnect mod access,

@@ -367,6 +367,53 @@ function handleArenaEvent(event: ArenaEvent) {
 const duelGap = () => Math.max(size * 2, 190);
 const duelGapMin = () => Math.min(duelGap(), Math.max(96, size * DUEL_GROW));
 const barBase = (s: number) => Math.max(72, Math.min(116, s * 0.9)); // the hp bar; its "100/100" text fits the minimum
+// After a live character size change, refit every active duel's meeting point in place: clamp its gap and x into
+// the new bounds, spread the points evenly if they now overlap, and speed up anyone that had to move. Running
+// duels and replays are never deleted or restarted.
+export function refitMeets() {
+  if (!meetPoints.size) return;
+  const full = duelGap(),
+    least = duelGapMin(),
+    clearBars = barBase(size * DUEL_GROW) + 16;
+  const list = [...meetPoints.values()].sort((a, b) => a.x - b.x);
+  const before = new Map<Meet, { x: number; gap: number }>();
+  for (const m of list) before.set(m, { x: m.x, gap: m.gap });
+  for (const m of list) {
+    m.gap = Math.max(least, Math.min(full, m.gap));
+    m.x = Math.max(m.gap, Math.min(Math.max(m.gap, width - m.gap), m.x));
+  }
+  let crowded = false,
+    last: Meet | null = null;
+  for (const m of list) {
+    if (last && m.x - last.x < (last.gap + m.gap) / 2 + clearBars) crowded = true;
+    last = m;
+  }
+  if (crowded) {
+    let gap = full;
+    while (gap > least && (list.length - 1) * (gap + clearBars) > Math.max(gap, width - gap) - gap)
+      gap = Math.max(least, gap - 8);
+    const lo = gap,
+      hi = Math.max(gap, width - gap),
+      step = list.length > 1 ? Math.min(gap + clearBars, (hi - lo) / (list.length - 1)) : 0;
+    let prev = -Infinity,
+      next = Infinity;
+    for (const m of list) {
+      m.x = Math.max(lo, m.x, prev + step);
+      m.gap = gap;
+      prev = m.x;
+    }
+    for (let i = list.length - 1; i >= 0; i--) {
+      const m = list[i];
+      if (!m) continue;
+      m.x = Math.min(hi, m.x, next - step);
+      next = m.x;
+    }
+  }
+  for (const m of list) {
+    const prior = before.get(m);
+    if (prior && (m.x !== prior.x || m.gap !== prior.gap)) m.speed = Math.max(m.speed || 110, 180);
+  }
+}
 // The widest bar the meeting points leave room for: a frame asks once, after everyone moved, and hands it to barWidthOf.
 export function barRoom() {
   const xs = [...meetPoints.values()].sort((p, q) => p.x - q.x);

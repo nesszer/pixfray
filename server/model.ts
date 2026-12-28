@@ -76,6 +76,8 @@ export const DEFAULT_CONFIG = {
   overlayFx: true,
   // Whether open overlays play the duel blips; opt-in, and a link with sound=1 still plays them (switches.ts).
   overlaySound: false,
+  // Fighter size in px (24 to 96); a link with a valid numeric size= keeps its own.
+  overlaySize: 60,
   // A duel pays about $4, so a common pet is ~3 duels, a recolor ~5 and a legendary pet ~75.
   petPriceCommon: 10,
   petPriceUncommon: 25,

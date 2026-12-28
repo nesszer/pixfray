@@ -28,7 +28,7 @@ export function isDemoReady(data: unknown): boolean {
   return typeof data === "object" && data !== null && "demoReady" in data && data.demoReady === true;
 }
 
-const SIZE_NAMES: Record<string, string> = { "48": "small", "64": "medium", "96": "large" };
+const SIZE_NAMES: Record<string, string> = { "48": "small", "60": "medium", "96": "large" };
 
 // The line the chat gets after a pick saves. Undefined for a value with no line.
 export function pickLine(name: string, value: string): string | undefined {

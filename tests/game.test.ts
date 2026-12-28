@@ -699,6 +699,7 @@ test("config patches out of range are refused without bumping the version", () =
     ...["no", 0].map((v): Row => [{ overlaySound: v }, "invalid_config_overlaySound"]),
     ...["no", 0].map((v): Row => [{ overlayShown: v }, "invalid_config_overlayShown"]),
     ...[14, 101, 30.5, "30"].map((v): Row => [{ maxOnStream: v }, "invalid_config_maxOnStream"]),
+    ...[23, 97, 60.5, "60", null].map((v): Row => [{ overlaySize: v }, "invalid_config_overlaySize"]),
     ...[-1, 60_001, 1.5, "9000"].map((v): Row => [{ streamDelayMs: v }, "invalid_config_streamDelayMs"]),
   ];
   for (const [patch, reason] of cases) assert.equal(w.config(patch).reason, reason, JSON.stringify(patch));
@@ -1488,6 +1489,25 @@ test("quick duels work through a mutual challenge; the banner, stream cap and st
   const duel = w.duel(w.fight("cara", "dan"));
   assert.equal(duel.revealAt, w.now + replayMs(must(w.last.result.swings).length) + 20_000, "the delay moves revealAt");
   assert.equal(w.config({ quickDuel: false }).ok, true);
+});
+
+test("the fighter size is a channel setting: 60 by default, 24 to 96 kept, stored values clamped", () => {
+  const w = new Arena({ quick: true });
+  assert.equal(w.state.config.overlaySize, 60, "60 px by default");
+  assert.equal(w.config({ overlaySize: 24 }).ok, true);
+  assert.equal(w.state.config.overlaySize, 24);
+  assert.equal(w.config({ overlaySize: 96 }).ok, true);
+  assert.equal(w.state.config.overlaySize, 96);
+  // A stored state from before the key exists takes the default.
+  const old: Record<string, unknown> = { ...defaultConfig() };
+  delete old.overlaySize;
+  const missing = normalizeGameState({ ...createInitialState("x"), config: old, configVersion: 4 });
+  assert.equal(missing.config.overlaySize, 60);
+  const stored = (overlaySize: unknown) =>
+    normalizeGameState({ ...createInitialState("x"), config: { ...defaultConfig(), overlaySize }, configVersion: 4 });
+  assert.equal(stored(10).config.overlaySize, 24, "a stored value below 24 clamps");
+  assert.equal(stored(200).config.overlaySize, 96, "a stored value above 96 clamps");
+  assert.equal(stored("big").config.overlaySize, 60, "a stored non-integer resets to the default");
 });
 
 test("quick duels hide the result until the stream has played it out (revealAt)", () => {

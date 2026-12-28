@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import {
   parseCap,
   effectiveCap,
+  parseSize,
+  effectiveSize,
   stripExtraMarks,
   truncateText,
   readableColor,
@@ -111,4 +113,20 @@ test("overlay: the overlay version is the ?v= hash on its own script URL and on 
     [null, ""],
   ];
   for (const [html, v] of pages) assert.equal(overlayVersionFromHtml(html), v, String(html));
+});
+
+test("overlay: parseSize reads a number clamped to 24..96, and anything else is null", () => {
+  for (const [value, px] of Object.entries({ 24: 24, 60: 60, 96: 96, 72.7: 72.7, 10: 24, 200: 96, "-5": 24 }))
+    assert.equal(parseSize(value), px, "size " + value);
+  for (const bad of [null, undefined, "", "   ", "0", "abc", "Infinity", "-Infinity", true])
+    assert.equal(parseSize(bad), null, "no size for " + String(bad));
+});
+
+test("overlay: effectiveSize keeps a link's size and otherwise follows the channel setting", () => {
+  assert.equal(effectiveSize(48, 96), 48, "the link wins over the channel setting");
+  assert.equal(effectiveSize(null, 72), 72, "a bare link follows the channel setting");
+  assert.equal(effectiveSize(null, undefined), 60, "no setting gives the default");
+  assert.equal(effectiveSize(null, 30.5), 60, "a non-integer setting falls back to the default");
+  assert.equal(effectiveSize(null, 10), 24, "an out-of-range setting clamps to 24");
+  assert.equal(effectiveSize(null, 200), 96, "an out-of-range setting clamps to 96");
 });

@@ -300,6 +300,7 @@ const ADMIN_CONFIG = {
   inactivityMs: num,
   announce: opt(str),
   maxOnStream: opt(num),
+  overlaySize: opt(num),
   botEnabled: opt(bool),
   botCompact: opt(bool),
   lootEveryMin: opt(num),

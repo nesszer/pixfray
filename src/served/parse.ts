@@ -186,6 +186,7 @@ export type ArenaConfig = {
   maxHp?: number | undefined;
   announce?: string | undefined;
   maxOnStream?: number | undefined;
+  overlaySize?: number | undefined;
 } & SwitchFlags;
 export type ArenaSnapshot = {
   chat?: ArenaChat | null | undefined;
@@ -225,6 +226,7 @@ const isConfig = (v: unknown): v is ArenaConfig | undefined =>
     optNumber(v.maxHp) &&
     optString(v.announce) &&
     optNumber(v.maxOnStream) &&
+    optNumber(v.overlaySize) &&
     // every switch key of the one list (switches.ts), boolean or absent
     OVERLAY_SWITCHES.every((s) => optBoolean(v[s.key])));
 const isSnapshotTop = (

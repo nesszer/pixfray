@@ -19,6 +19,7 @@ import {
   selectTab,
   fillTable,
 } from "./state.ts";
+import { setSliderSaving, syncSizeControl } from "./picks.ts";
 
 export function renderSummary() {
   const a = admin(),
@@ -68,6 +69,8 @@ export function renderSummary() {
     cap = $<HTMLInputElement>("#cap");
   if (document.activeElement !== announce) announce.value = c.announce || "off";
   if (document.activeElement !== cap) cap.value = String(c.maxOnStream || 50);
+  // Keep the slider on the saved config unless the user is editing it or a size save is in flight.
+  syncSizeControl(String(c.overlaySize ?? 60));
   // no focus guard here: a checkbox saves the moment it flips, so there is no half-made edit to keep
   for (const s of OVERLAY_SWITCHES) $<HTMLInputElement>("#" + switchId(s.key)).checked = settingOn(c[s.key], s);
 }
@@ -303,14 +306,15 @@ $("#overlay-switch-list").replaceChildren(
     );
   }),
 );
-// Announcements and the on-screen limit live in the channel config: every open overlay picks a change up from its
-// next snapshot. A failed save puts the control back to the saved value.
+// Announcements, character size and the on-screen limit live in the channel config: every open overlay picks a
+// change up from its next snapshot. A failed save puts the control back to the saved value.
 async function saveSetting(
   control: HTMLInputElement | HTMLSelectElement,
   patch: Record<string, unknown>,
   note: string,
   done: string,
   saved: () => string | boolean,
+  onRevert?: () => void,
 ) {
   const status = $("#" + control.id + "-status");
   setStatus(status, "Saving…");
@@ -322,9 +326,11 @@ async function saveSetting(
     const back = saved();
     if (typeof back === "boolean" && control instanceof HTMLInputElement) control.checked = back;
     else control.value = String(back);
+    onRevert?.();
     return;
   }
   setStatus(status, done, "ok");
+  S.admin = { ...admin(), config: { ...admin().config, ...patch } };
   await load();
 }
 on<HTMLSelectElement>(
@@ -356,6 +362,34 @@ on<HTMLInputElement>(
       );
     setStatus($("#cap-status"), "Pick a whole number from 15 to 100.", "error");
     input.value = saved();
+  },
+  "change",
+);
+on<HTMLInputElement>(
+  "#size",
+  (input) => {
+    const value = Number(input.value),
+      saved = () => String(admin().config.overlaySize ?? 60);
+    if (Number.isInteger(value) && value >= 24 && value <= 96) {
+      return (async () => {
+        setSliderSaving(true);
+        try {
+          await saveSetting(
+            input,
+            { overlaySize: value },
+            "character size " + value + "px",
+            "Saved. Overlays resize to " + value + "px within seconds.",
+            saved,
+            () => input.dispatchEvent(new Event("input")),
+          );
+        } finally {
+          setSliderSaving(false);
+        }
+      })();
+    }
+    setStatus($("#size-status"), "Pick a whole number from 24 to 96.", "error");
+    input.value = saved();
+    input.dispatchEvent(new Event("input"));
   },
   "change",
 );

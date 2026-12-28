@@ -11,6 +11,23 @@ const LOOT = {
   lively: { lootEveryMin: 15, reminderMin: 30 },
 };
 const CHOICES: Record<string, Record<string, Choice>> = {
+  "pick-size": {
+    "48": {
+      done: "Character size: small (48px)",
+      patch: { overlaySize: 48 },
+      note: "setup pick: character size small",
+    },
+    "60": {
+      done: "Character size: medium (60px)",
+      patch: { overlaySize: 60 },
+      note: "setup pick: character size medium",
+    },
+    "96": {
+      done: "Character size: large (96px)",
+      patch: { overlaySize: 96 },
+      note: "setup pick: character size large",
+    },
+  },
   "pick-sound": {
     off: { done: "Duel sounds: silent fights", patch: { overlaySound: false }, note: "setup pick: duel sounds off" },
     on: { done: "Duel sounds: hits play in OBS", patch: { overlaySound: true }, note: "setup pick: duel sounds on" },
@@ -35,6 +52,7 @@ function saved(name: string): string | undefined {
   const c = admin().config;
   if (name === "pick-sound") return c.overlaySound ? "on" : "off";
   if (name === "pick-reply") return c.botCompact ? "short" : "full";
+  if (name === "pick-size") return String(c.overlaySize ?? 60);
   return Object.entries(LOOT).find(
     ([, want]) => c.lootEveryMin === want.lootEveryMin && c.reminderMin === want.reminderMin,
   )?.[0];
@@ -43,19 +61,47 @@ function saved(name: string): string | undefined {
 // Saves run one at a time. They send no baseVersion: a pick sets only its own fields, so another mod's save can't conflict.
 let queue: Promise<void> = Promise.resolve();
 let queued = 0;
+let sizeQueued = 0;
+let restoreSize = false;
 let failure = ""; // why a save in this run failed; it stays on screen when a later one works
+let sliderSaving = false;
+let sizeDragging = false;
+size.addEventListener("pointerdown", () => {
+  sizeDragging = true;
+});
+const sizeReleased = () => {
+  sizeDragging = false;
+};
+globalThis.addEventListener("pointerup", sizeReleased);
+globalThis.addEventListener("pointercancel", sizeReleased);
+export const isSizeDragging = () => sizeDragging;
+export const sizePickSaving = () => sizeQueued > 0;
+export function setSliderSaving(saving: boolean) {
+  sliderSaving = saving;
+}
+// Keeps the slider on the saved config unless the user is editing it or a save is running.
+export function syncSizeControl(next: string) {
+  if (document.activeElement === size || sizeDragging || sliderSaving || sizeQueued > 0) return;
+  if (size.value !== next) {
+    size.value = next;
+    size.dispatchEvent(new Event("input"));
+  }
+}
 
-function save(choice: Choice, line: string | undefined) {
+function save(choice: Choice, line: string | undefined, isSize = false) {
   if (!queued) failure = "";
   queued += 1;
+  if (isSize) sizeQueued += 1;
   setStatus(status, "Saving…");
   const run = async () => {
     const r = await post({ action: "config", payload: { patch: choice.patch, note: choice.note } });
     if (r.ok && line) say(line);
+    if (isSize) restoreSize = !r.ok;
     // Right even when the reload below fails. A new object: the Rules form compares its fields with the one it was built from.
     if (r.ok) S.admin = { ...admin(), config: { ...admin().config, ...choice.patch } };
     else failure = "Couldn't save: " + errorText(r).replace(/\.$/, "") + ".";
     await load();
+    if (isSize) sizeQueued -= 1;
     queued -= 1;
     if (queued) return;
     if (failure) setStatus(status, failure, "error");
@@ -71,23 +117,26 @@ export function renderPicks() {
   const a = admin();
   for (const bot of picks.querySelectorAll<HTMLElement>(".bot")) bot.hidden = !a.chatBot;
   if (queued > 0) return;
-  for (const name of Object.keys(CHOICES))
+  if (restoreSize) {
+    restoreSize = false;
+    syncSizeControl(String(admin().config.overlaySize ?? 60));
+  }
+  for (const name of Object.keys(CHOICES)) {
+    if (name === "pick-size" && (document.activeElement === size || sizeDragging || sliderSaving || size.disabled))
+      continue;
     for (const input of radios(name)) input.checked = input.value === saved(name);
+  }
 }
 
 picks.addEventListener("change", (e) => {
   if (!(e.target instanceof HTMLInputElement)) return;
   const { name, value } = e.target;
-  // Size is not a saved config, so its line is said at once. The other picks say theirs after a save.
   if (name === "pick-size") {
     size.value = value;
     size.dispatchEvent(new Event("input"));
-    const line = pickLine(name, value);
-    if (line) say(line);
-    return;
   }
   const choice = CHOICES[name]?.[value];
-  if (choice) save(choice, pickLine(name, value));
+  if (choice) save(choice, pickLine(name, value), name === "pick-size");
 });
 
 // The slider is the size's only home: moving it to a pick checks that pick, and any other value checks none.
