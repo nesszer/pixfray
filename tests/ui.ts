@@ -2116,8 +2116,8 @@ try {
         await page.click("#tab-chat");
         assert.equal(new URL(page.url()).hash, "#chat");
         // the OBS Browser Source link moved here from the viewer page
-        await valueHas(page, "#obs-url", /\/overlay\.html\?channel=nesszerra&arena=1$/, "the link has no size");
-        await attrHas(page, "#demo", "href", /arena=1&demo=1&size=60$/);
+        await valueHas(page, "#obs-url", /\/o\/nesszerra$/, "the link is the short address with no query");
+        await attrHas(page, "#demo", "href", /\/overlay\.html\?channel=nesszerra&arena=1&demo=1&size=60$/);
         // the tile carries the same link plus the name OBS reads on drop; the size slider moves only the demo link
         // read in the same step as the move: a page refresh may put an unfocused slider back to the saved size
         const linksAt = (value: string) =>
@@ -2131,7 +2131,7 @@ try {
               demo: href("#demo") || "",
             };
           }, value);
-        const layer = "&layer-name=PixFray%20overlay&layer-width=1920&layer-height=1080";
+        const layer = "?layer-name=PixFray%20overlay&layer-width=1920&layer-height=1080";
         for (const px of ["72", "60"]) {
           const { link, tile, demo } = await linksAt(px);
           assert.doesNotMatch(link, /size=/, "a new link has no size");
@@ -2353,7 +2353,10 @@ try {
         await page.waitForSelector("#announce:enabled");
         assert.deepEqual(posts.at(-1).payload.patch, { announce: "top" });
         const obsLink = await page.inputValue("#obs-url");
-        assert.ok(obsLink.endsWith("&arena=1") && !obsLink.includes("size="), "the settings are not in the link");
+        assert.ok(
+          obsLink.endsWith("/o/nesszerra") && !obsLink.includes("?") && !obsLink.includes("size="),
+          "the settings are not in the link",
+        );
         // The on-stream limit is a channel setting too; out-of-range values are refused before posting.
         await page.fill("#cap", "9");
         await page.locator("#cap").dispatchEvent("change");

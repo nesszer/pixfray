@@ -1094,7 +1094,7 @@ bun run release:cut        # release PR only: roll changes/*.md into package.jso
 - `bun run test:twitch-loop` (`tests/twitch-loop.ts`) runs the test site's build against a stand-in for Twitch: sign-up,
   the bot joining, `!fray` as a signed webhook and the answer the bot posts, with Stream setup open. It never contacts
   Twitch, so it can't show that Twitch delivers a line or accepts an answer.
-- The overlay draws the arena only with `arena=1` (the OBS URL from the setup page adds it).
+- The overlay draws the arena only with `arena=1` (the setup page's `/o/<channel>` link redirects to `/overlay?channel=<channel>&arena=1`, and older `/overlay` and `/overlay.html` links keep working unchanged).
 - Worker unit tests share `tests/worker-fakes.ts`: the bound `SECRETS`, `namespace()` room fakes, `realRooms()`
   (real ChannelRooms on `node:sqlite`) and `roomCall()`, `memoryAuth()` and `sqliteAuth()` stores, `signIn()`,
   `req()` / `call()` for same-origin requests, and `twitchApi()` / `twitchSignIn()` for mocked Twitch calls.

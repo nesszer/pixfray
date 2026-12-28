@@ -82,7 +82,9 @@ asks. OBS adds a Browser Source named PixFray overlay at 1920 × 1080. The link 
 reads and takes off the URL.
 
 To add it by hand, or from a phone or tablet (no tile there), click **Copy link**. In OBS add a Browser Source, paste
-the whole link and set 1920 × 1080 at 30 FPS. Turn off "Shutdown source when not visible".
+the link and set 1920 × 1080 at 30 FPS. Turn off "Shutdown source when not visible".
+**Copy link** gives the short `/o/<channel>` address, and existing `/overlay` and `/overlay.html` links keep working
+unchanged.
 
 The step **Add the overlay to OBS** turns to Done within 10 seconds of the source loading.
 
@@ -209,7 +211,7 @@ the page asks you to allow them again.
 The same answers are under "If something doesn't work" at the bottom of Stream setup.
 
 - **The overlay is blank in OBS:** check that **Show overlay** is turned on under **Overlay settings** first,
-  then paste the full link again, check 1920 × 1080, turn off "Shutdown source when not visible", then
+  then click **Copy link** again and paste the link, check 1920 × 1080, turn off "Shutdown source when not visible", then
   right-click the source and choose Refresh.
 - **The bot doesn't answer:** check that **Add the PixFray bot** is Done, then type `!fray debug`;
   the bot health line under Twitch chat connection shows what it last heard and sent.

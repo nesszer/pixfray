@@ -190,20 +190,26 @@ function applyLiveKo(now: number) {
 export function acceptArenaSnapshot(incoming: ArenaSnapshot, metadata: { revision?: number | null } = {}) {
   const wasSettled = arenaSettled;
   const wasHiddenBySwitch = !demo && !switches.overlayShown;
-  const snapshot = welcomeMerge(incoming);
-  arena.chat = snapshot.chat || null;
-  if (snapshot.config) arena.config = snapshot.config;
-  if (snapshot.crown) arena.championId = snapshot.crown.championId;
+  if (incoming.config) arena.config = incoming.config;
   if (ANNOUNCE.includes(arena.config.announce)) arena.announce = arena.config.announce;
   // Overlay switches: each link value settles against the channel setting, so a snapshot never fights the link (switches.ts).
   for (const s of OVERLAY_SWITCHES) switches[s.key] = switchOn(switchParams[s.key], arena.config[s.key], s);
+  const hiddenNow = !demo && !switches.overlayShown;
+  if (hiddenNow) endWelcome();
+  const snapshot = welcomeMerge(incoming);
+  arena.chat = snapshot.chat || null;
+  if (snapshot.crown) arena.championId = snapshot.crown.championId;
   hideBubbles(switches.overlayBubbles, players.values()); // gone now, not after its 4 s
+  arena.duels = snapshot.duels ?? [];
+  for (const id of meetPoints.keys())
+    if (!replays.has(id) && !arena.duels.some((duel) => duel.id === id && duel.status === "active"))
+      meetPoints.delete(id);
   const wanted = effectiveCap(urlCap, arena.config.maxOnStream); // the lower of the link's ?cap= and the channel setting
   if (wanted !== arena.cap) {
     arena.cap = wanted;
     trimToCap(); // a lower limit sends the longest-quiet chatters off first; fighters (open duel or replay) stay
   }
-  if (setSize(arena.config.overlaySize)) {
+  if (setSize(arena.config.overlaySize) && !hiddenNow) {
     refreshWelcomeZoom(); // update width first so refitMeets sees the new stage width
     refitMeets();
   }
@@ -230,7 +236,6 @@ export function acceptArenaSnapshot(incoming: ArenaSnapshot, metadata: { revisio
     if (profile.registered && login && !isWelcomeId(profile.userId))
       lookQueue.record(login, lookAt, lookOf(profile, login));
   }
-  arena.duels = snapshot.duels ?? [];
   if (arena.chat?.connected === true) arena.transport = "live";
   // Every overlay shows the server's player list, even with its own chat down; players it dropped leave the stage.
   for (const [key, p] of players) if (p.fromArena && !profilesById.has(p.userId)) players.delete(key);
@@ -274,9 +279,6 @@ export function acceptArenaSnapshot(incoming: ArenaSnapshot, metadata: { revisio
     if (respawnAt > now && !(p.koUntil > now)) p.koStart = now;
     p.koUntil = respawnAt > now ? respawnAt : 0;
   }
-  for (const id of meetPoints.keys())
-    if (!replays.has(id) && !arena.duels.some((duel) => duel.id === id && duel.status === "active"))
-      meetPoints.delete(id);
   setArenaSettled(true);
   if (overlayHidden()) {
     endWelcome();

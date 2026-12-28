@@ -12,7 +12,7 @@ The fighter size moves from the OBS link to a channel setting, `overlaySize` (24
 - `src/served/overlay-duels.ts`: meet points of a running duel are re-fitted in place, without restarting the duel.
 - `src/served/overlay-welcome.ts`: welcome zoom refreshes on a live change.
 - `src/served/overlay-sync.ts`: applies `overlaySize` from each snapshot.
-- `src/obs-link.ts`: new links, the OBS drag tile and the live preview link no longer carry `size=`; `arena=1` stays. The demo link keeps `size=`.
+- `src/obs-link.ts`: `overlay` and `drop` now use `/o/<channel>` (redirecting with `arena=1` and no `size=`), while `preview` and `demo` keep `/overlay.html` with `arena=1` (and `demo` keeps `size=`).
 - `src/setup.ts`, `admin/index.html`, `public/dashboard.css`: the Character size slider and Small / Medium / Large tiles save the channel setting; Medium is 60 px.
 - `src/admin/arena.ts`, `src/admin/picks.ts`, `src/admin/chat-lines.ts`: the slider and tiles save through the same path as the other picks, and the live refresh does not move the slider while it is being used.
 

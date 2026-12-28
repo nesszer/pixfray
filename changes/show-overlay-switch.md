@@ -11,9 +11,11 @@ Streamers can hide the whole OBS overlay at once from the mod page, and the over
   **Show overlay** button.
 - `public/_redirects`, `public/_headers`: `/o/<channel>` redirects straight to `/overlay?channel=<channel>&arena=1`
   with noindex headers.
+- `src/obs-link.ts`: `overlay` and `drop` now hand out `/o/<channel>` (with OBS's `?layer-*` fields on `drop`),
+  while `preview` and `demo` keep `/overlay.html` with `arena=1`.
 
 <!-- page -->
 - New: Show overlay on the mod page turns the whole overlay off and on without touching OBS. Duels, chat
   commands, loot and ranks keep working while it is hidden, and a notice above the mod page tabs reminds you it
   is off.
-- New: a short overlay address, `/o/<channel>`, redirects straight to your overlay link.
+- New: Copy link now gives a short overlay address, `/o/<channel>`, that redirects straight to your overlay. Existing links in OBS keep working unchanged.
