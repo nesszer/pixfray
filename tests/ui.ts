@@ -2013,14 +2013,16 @@ try {
       // Hidden tab plus a resize: the chooser canvas repaints at the stage's new real width.
       await page.locator("#tab-fighter").click();
       await page.setViewportSize({ width: s.name === "1280" ? 700 : 500, height: s.height });
-      await page.locator("#tab-pets").click();
-      const resizedCanvas = await canvasSize();
-      assert.ok(resizedCanvas.clientWidth > 0, "the chooser canvas has a width back on the Pets tab");
-      assert.equal(
-        resizedCanvas.width,
-        Math.round(resizedCanvas.clientWidth),
-        "the chooser canvas matches its stage width after a hidden-tab resize",
-      );
+      await clickSteady(page, "#tab-pets");
+      await settles(async () => {
+        const resizedCanvas = await canvasSize();
+        assert.ok(resizedCanvas.clientWidth > 0, "the chooser canvas has a width back on the Pets tab");
+        assert.equal(
+          resizedCanvas.width,
+          Math.round(resizedCanvas.clientWidth),
+          "the chooser canvas matches its stage width after a hidden-tab resize",
+        );
+      });
       await page.setViewportSize({ width: s.width, height: s.height });
 
       if (s.name !== "1280") {
