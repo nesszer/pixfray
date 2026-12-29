@@ -3362,9 +3362,10 @@ try {
     });
 
     // 5b15. Phone: opening a section from the address scrolls the chip row sideways to its chip and leaves the page
-    //       alone: nothing above it moved, the chip sits whole inside the row, and clear of the 48 px fade on its end.
+    //       alone: the chip sits whole inside the row, clear of the fade, which follows a row that grows or shrinks.
     await withPage(slow(9, sizes[1]), async (page) => {
-      await layered(page, {}, { who: owner, isOwner: true, access: ownerAccess });
+      const over: Loose = {};
+      await layered(page, over, { who: owner, isOwner: true, access: ownerAccess });
       // Where the open chip sits inside its row: a negative `left` or `right` is how far it hangs past that edge, and
       // `fade` says the row still has chips off to the right under its fade.
       const chipRow = (tab: string) =>
@@ -3443,6 +3444,71 @@ try {
       // A shorter window re-measures the row without moving the page or uncovering the chip.
       await page.setViewportSize({ width: 390, height: 600 });
       await settles(() => check("#players/crown at 390x600", "players", last));
+      // A section that joins the chip row while the tab is open (chat connects, src/admin/channel.ts) is added without
+      // uncovering the chip that stays open.
+      await page.setViewportSize({ width: 390, height: 844 });
+      over.chatStatus = { connected: false };
+      await visit(page, "/admin/?channel=nesszerra#chat/help", "#app:not([hidden])");
+      // an address that differs only by its hash is the same document: this reload reads the chat state again
+      await page.reload();
+      await page.waitForSelector("#app:not([hidden])");
+      await settles(async () =>
+        assert.equal(
+          await sectionShown(page, "chat", "commands"),
+          false,
+          "Chat commands leaves the row while chat is off",
+        ),
+      );
+      await settles(() => check("#chat/help while disconnected", "chat", last));
+      over.chatStatus = { connected: true };
+      // pushed as one string: the snapshot's shape is the page's, and its config lives on the Node side
+      await page.evaluate(
+        (sent: string) => {
+          // StubWindow: the WebSocket stub's list (newPage), not in lib.dom
+          const w = (window as unknown as StubWindow).__sockets.find((x) => x.url.endsWith("/api/live/nesszerra"));
+          w?.onmessage?.({ data: sent });
+        },
+        JSON.stringify({
+          type: "snapshot",
+          revision: 92,
+          paused: false,
+          chat: { connected: true },
+          config: { ...config, quickDuel: false },
+          configVersion: 3,
+          round: 1,
+          players: [],
+          duels: [],
+          events: [],
+        }),
+      );
+      await settles(async () => {
+        assert.equal(await sectionShown(page, "chat", "commands"), true, "the returning section joins the row again");
+        await check("#chat/help after chat connects", "chat", last);
+      });
+      // The Rules row fits while it is clean and fades once its badges make it wider: clearing the badges (Discard)
+      // has to drop the fade too, or the row claims chips it no longer has.
+      await page.setViewportSize({ width: 580, height: 844 });
+      await visit(page, "/admin/?channel=nesszerra#rules/duels", "#app:not([hidden])");
+      await settles(async () =>
+        assert.equal((await chipRow("rules"))?.fade, false, "the clean Rules chip row fits with no fade"),
+      );
+      await typeInto(page, "#cfg-maxHp", "150");
+      await openSection(page, "rules", "ranking");
+      await typeInto(page, "#cfg-initialElo", "1100");
+      await openSection(page, "rules", "checkins");
+      await typeInto(page, "#cfg-checkinPoints", "2");
+      await openSection(page, "rules", "duels");
+      await settles(async () =>
+        assert.equal((await chipRow("rules"))?.fade, true, "three Edited badges make the row wider than the screen"),
+      );
+      await page.click("#config-discard");
+      await settles(async () =>
+        assert.equal(
+          (await chipRow("rules"))?.fade,
+          false,
+          "clearing badges removes the scroll fade when the row fits",
+        ),
+      );
     });
   }
 

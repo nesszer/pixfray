@@ -135,7 +135,10 @@ function paint(layer: Layer) {
 // so a chip that is not the last one stops short of it; the last chip has nothing past it and sits at the end.
 function revealActive(layer: Layer) {
   const nav = layer.nav;
-  if (nav.scrollWidth <= nav.clientWidth) return;
+  if (nav.scrollWidth <= nav.clientWidth) {
+    fade(layer);
+    return;
+  }
   const item = layer.items.find((i) => i.key === layer.active && i.visible);
   if (!item) return;
   const navRect = nav.getBoundingClientRect();
@@ -181,6 +184,7 @@ export function setSectionVisible(tab: string, key: string, visible: boolean) {
     }
   }
   paint(layer);
+  revealActive(layer);
 }
 
 // What needs attention, shown without opening the section: "3 waiting", "Edited", "Error" (src/admin/characters.ts,
