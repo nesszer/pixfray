@@ -23,8 +23,9 @@ body::before {
   justify-content: center;
   min-height: max(580px, 92vh);
   min-height: max(580px, 92svh);
-  padding: var(--space-9) clamp(16px, 6vw, 96px) calc(var(--space-8) + 64px);
+  padding: var(--space-9) clamp(16px, 6vw, 96px) calc(var(--space-8) + 140px);
   background:
+    linear-gradient(0deg, color-mix(in srgb, var(--bg) 85%, transparent), transparent 200px),
     linear-gradient(
       90deg,
       color-mix(in srgb, var(--topbar) 82%, transparent),
@@ -66,17 +67,17 @@ body::before {
   font-size: var(--text-sm);
   color: var(--text-2);
 }
-/* pixel gradient seam 1: the arena dissolves into the page in stepped, dithered 8px blocks (Bayer 4x4) */
+/* pixel gradient seam 1: the arena dissolves into the page in stepped, dithered 5px blocks (Bayer 4x4) */
 .px-dissolve {
   position: absolute;
   inset: auto 0 0;
   z-index: 2;
-  height: 64px;
+  height: 140px;
   pointer-events: none;
   image-rendering: pixelated;
   background-repeat: repeat-x;
-  background-size: 32px 64px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 8' width='4' height='8' shape-rendering='crispEdges'%3E%3Crect x='1' y='1' width='1' height='1' fill='%23c9a45c'/%3E%3Crect x='0' y='2' width='1' height='1' fill='%236b5234'/%3E%3Crect x='2' y='2' width='1' height='1' fill='%23d9825b'/%3E%3Crect x='3' y='2' width='1' height='1' fill='%23c9a45c'/%3E%3Crect x='0' y='3' width='1' height='1' fill='%236b5234'/%3E%3Crect x='1' y='3' width='1' height='1' fill='%236b5234'/%3E%3Crect x='2' y='3' width='1' height='1' fill='%236b5234'/%3E%3Crect x='3' y='3' width='1' height='1' fill='%2333261a'/%3E%3Crect x='0' y='4' width='1' height='1' fill='%2333261a'/%3E%3Crect x='1' y='4' width='1' height='1' fill='%236b5234'/%3E%3Crect x='2' y='4' width='1' height='1' fill='%2333261a'/%3E%3Crect x='3' y='4' width='1' height='1' fill='%2333261a'/%3E%3Crect x='0' y='5' width='1' height='1' fill='%2318110b'/%3E%3Crect x='1' y='5' width='1' height='1' fill='%2333261a'/%3E%3Crect x='2' y='5' width='1' height='1' fill='%2318110b'/%3E%3Crect x='3' y='5' width='1' height='1' fill='%2333261a'/%3E%3Crect x='0' y='6' width='1' height='1' fill='%230d0906'/%3E%3Crect x='1' y='6' width='1' height='1' fill='%2318110b'/%3E%3Crect x='2' y='6' width='1' height='1' fill='%230d0906'/%3E%3Crect x='3' y='6' width='1' height='1' fill='%2318110b'/%3E%3Crect x='0' y='7' width='4' height='1' fill='%230d0906'/%3E%3C/svg%3E");
+  background-size: 20px 140px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 28' width='4' height='28' shape-rendering='crispEdges'%3E%3Crect x='0' y='0' width='1' height='1' fill='%23c9a45c'/%3E%3Crect x='0' y='4' width='1' height='1' fill='%23d9825b'/%3E%3Crect x='2' y='4' width='1' height='1' fill='%23d9825b'/%3E%3Crect x='0' y='6' width='1' height='1' fill='%23d9825b'/%3E%3Crect x='2' y='6' width='1' height='1' fill='%23d9825b'/%3E%3Crect x='0' y='8' width='1' height='1' fill='%23d9825b'/%3E%3Crect x='2' y='8' width='1' height='1' fill='%23d9825b'/%3E%3Crect x='1' y='9' width='1' height='1' fill='%23d9825b'/%3E%3Crect x='3' y='9' width='1' height='1' fill='%23d9825b'/%3E%3Crect x='0' y='10' width='1' height='1' fill='%23d9825b'/%3E%3Crect x='2' y='10' width='1' height='1' fill='%23d9825b'/%3E%3Crect x='1' y='11' width='1' height='1' fill='%23d9825b'/%3E%3Crect x='3' y='11' width='1' height='1' fill='%23d9825b'/%3E%3Crect x='0' y='12' width='1' height='1' fill='%236b5234'/%3E%3Crect x='1' y='12' width='1' height='1' fill='%236b5234'/%3E%3Crect x='2' y='12' width='1' height='1' fill='%236b5234'/%3E%3Crect x='3' y='12' width='1' height='1' fill='%236b5234'/%3E%3Crect x='1' y='13' width='1' height='1' fill='%236b5234'/%3E%3Crect x='3' y='13' width='1' height='1' fill='%236b5234'/%3E%3Crect x='0' y='14' width='1' height='1' fill='%236b5234'/%3E%3Crect x='2' y='14' width='1' height='1' fill='%236b5234'/%3E%3Crect x='3' y='14' width='1' height='1' fill='%236b5234'/%3E%3Crect x='1' y='15' width='1' height='1' fill='%236b5234'/%3E%3Crect x='3' y='15' width='1' height='1' fill='%236b5234'/%3E%3Crect x='0' y='16' width='1' height='1' fill='%236b5234'/%3E%3Crect x='1' y='16' width='1' height='1' fill='%2333261a'/%3E%3Crect x='2' y='16' width='1' height='1' fill='%236b5234'/%3E%3Crect x='3' y='16' width='1' height='1' fill='%2333261a'/%3E%3Crect x='0' y='17' width='1' height='1' fill='%2333261a'/%3E%3Crect x='1' y='17' width='1' height='1' fill='%236b5234'/%3E%3Crect x='2' y='17' width='1' height='1' fill='%2333261a'/%3E%3Crect x='3' y='17' width='1' height='1' fill='%236b5234'/%3E%3Crect x='0' y='18' width='1' height='1' fill='%236b5234'/%3E%3Crect x='1' y='18' width='1' height='1' fill='%2333261a'/%3E%3Crect x='2' y='18' width='1' height='1' fill='%236b5234'/%3E%3Crect x='3' y='18' width='1' height='1' fill='%2333261a'/%3E%3Crect x='0' y='19' width='1' height='1' fill='%2333261a'/%3E%3Crect x='1' y='19' width='1' height='1' fill='%236b5234'/%3E%3Crect x='2' y='19' width='1' height='1' fill='%2333261a'/%3E%3Crect x='3' y='19' width='1' height='1' fill='%236b5234'/%3E%3Crect x='0' y='20' width='1' height='1' fill='%2333261a'/%3E%3Crect x='1' y='20' width='1' height='1' fill='%2318110b'/%3E%3Crect x='2' y='20' width='1' height='1' fill='%2333261a'/%3E%3Crect x='3' y='20' width='1' height='1' fill='%2318110b'/%3E%3Crect x='0' y='21' width='1' height='1' fill='%2318110b'/%3E%3Crect x='1' y='21' width='1' height='1' fill='%2333261a'/%3E%3Crect x='2' y='21' width='1' height='1' fill='%2318110b'/%3E%3Crect x='3' y='21' width='1' height='1' fill='%2333261a'/%3E%3Crect x='0' y='22' width='1' height='1' fill='%2333261a'/%3E%3Crect x='1' y='22' width='1' height='1' fill='%2318110b'/%3E%3Crect x='2' y='22' width='1' height='1' fill='%2333261a'/%3E%3Crect x='3' y='22' width='1' height='1' fill='%2318110b'/%3E%3Crect x='0' y='23' width='1' height='1' fill='%2318110b'/%3E%3Crect x='1' y='23' width='1' height='1' fill='%2333261a'/%3E%3Crect x='2' y='23' width='1' height='1' fill='%2318110b'/%3E%3Crect x='3' y='23' width='1' height='1' fill='%2333261a'/%3E%3Crect x='0' y='24' width='1' height='1' fill='%2318110b'/%3E%3Crect x='1' y='24' width='1' height='1' fill='%230d0906'/%3E%3Crect x='2' y='24' width='1' height='1' fill='%2318110b'/%3E%3Crect x='3' y='24' width='1' height='1' fill='%230d0906'/%3E%3Crect x='0' y='25' width='1' height='1' fill='%230d0906'/%3E%3Crect x='1' y='25' width='1' height='1' fill='%2318110b'/%3E%3Crect x='2' y='25' width='1' height='1' fill='%230d0906'/%3E%3Crect x='3' y='25' width='1' height='1' fill='%2318110b'/%3E%3Crect x='0' y='26' width='1' height='1' fill='%2318110b'/%3E%3Crect x='1' y='26' width='1' height='1' fill='%230d0906'/%3E%3Crect x='2' y='26' width='1' height='1' fill='%2318110b'/%3E%3Crect x='3' y='26' width='1' height='1' fill='%230d0906'/%3E%3Crect x='0' y='27' width='1' height='1' fill='%230d0906'/%3E%3Crect x='1' y='27' width='1' height='1' fill='%2318110b'/%3E%3Crect x='2' y='27' width='1' height='1' fill='%230d0906'/%3E%3Crect x='3' y='27' width='1' height='1' fill='%2318110b'/%3E%3C/svg%3E");
 }
 
 /* ---- the page body: the hero carries the top padding, sections space themselves */
@@ -97,13 +98,13 @@ body::before {
   border-radius: var(--radius);
   overflow: hidden;
 }
-/* pixel gradient seam 2: a 12px ember rim along the top of the comparison, gold at its crest, no text on it */
+/* pixel gradient seam 2: a 16px stepped rim along the top of the comparison, gold at its crest, no text on it */
 .px-bar {
-  height: 12px;
+  height: 16px;
   image-rendering: pixelated;
   background-repeat: repeat-x;
-  background-size: 32px 12px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 3' width='8' height='3' shape-rendering='crispEdges'%3E%3Crect x='0' y='0' width='8' height='3' fill='%230d0906'/%3E%3Crect x='0' y='0' width='1' height='1' fill='%2333261a'/%3E%3Crect x='7' y='0' width='1' height='1' fill='%2333261a'/%3E%3Crect x='1' y='0' width='1' height='1' fill='%236b5234'/%3E%3Crect x='6' y='0' width='1' height='1' fill='%236b5234'/%3E%3Crect x='2' y='0' width='1' height='1' fill='%23d9825b'/%3E%3Crect x='5' y='0' width='1' height='1' fill='%23d9825b'/%3E%3Crect x='3' y='0' width='1' height='1' fill='%23c9a45c'/%3E%3Crect x='4' y='0' width='1' height='1' fill='%23c9a45c'/%3E%3Crect x='1' y='1' width='1' height='1' fill='%2333261a'/%3E%3Crect x='2' y='1' width='1' height='1' fill='%236b5234'/%3E%3Crect x='7' y='1' width='1' height='1' fill='%236b5234'/%3E%3Crect x='3' y='1' width='1' height='1' fill='%23d9825b'/%3E%3Crect x='6' y='1' width='1' height='1' fill='%23d9825b'/%3E%3Crect x='4' y='1' width='1' height='1' fill='%23c9a45c'/%3E%3Crect x='5' y='1' width='1' height='1' fill='%23c9a45c'/%3E%3Crect x='0' y='2' width='1' height='1' fill='%2333261a'/%3E%3Crect x='2' y='2' width='1' height='1' fill='%2333261a'/%3E%3Crect x='6' y='2' width='1' height='1' fill='%2333261a'/%3E%3Crect x='3' y='2' width='1' height='1' fill='%236b5234'/%3E%3Crect x='5' y='2' width='1' height='1' fill='%236b5234'/%3E%3Crect x='4' y='2' width='1' height='1' fill='%23d9825b'/%3E%3C/svg%3E");
+  background-size: 8px 16px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 2 4' width='2' height='4' shape-rendering='crispEdges'%3E%3Crect x='0' y='0' width='1' height='1' fill='%23c9a45c'/%3E%3Crect x='1' y='0' width='1' height='1' fill='%23c9a45c'/%3E%3Crect x='0' y='1' width='1' height='1' fill='%23c9a45c'/%3E%3Crect x='1' y='1' width='1' height='1' fill='%23d9825b'/%3E%3Crect x='0' y='2' width='1' height='1' fill='%236b5234'/%3E%3Crect x='1' y='2' width='1' height='1' fill='%23d9825b'/%3E%3Crect x='0' y='3' width='1' height='1' fill='%236b5234'/%3E%3Crect x='1' y='3' width='1' height='1' fill='%2333261a'/%3E%3C/svg%3E");
 }
 /* the comparison: PixFray's column is the raised, gold-edged one */
 table.data.versus {
@@ -115,9 +116,9 @@ table.data.versus th,
 table.data.versus td {
   padding: var(--space-4) var(--space-5);
 }
-/* the header row carries 32px sprites beside "PixFray", so its headings share one centreline */
 table.data.versus thead th {
-  vertical-align: middle;
+  vertical-align: bottom;
+  font-size: var(--text-lg);
 }
 table.data.versus :is(th, td):nth-child(1) {
   width: 20%;
@@ -136,22 +137,30 @@ table.data.versus :is(th, td):nth-child(3) {
   background: var(--surface);
 }
 .versus-head {
-  display: inline-flex;
-  align-items: center;
+  display: flex;
+  align-items: flex-end;
   gap: var(--space-3);
   color: var(--text);
 }
 .versus-sprites {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
+  display: flex;
+  flex: none;
+  align-items: flex-end;
+  gap: var(--space-2);
 }
 .versus-sprites img {
   display: block;
-  width: 32px;
-  height: 32px;
-  object-fit: contain;
+  flex: none;
+  width: 128px;
+  height: auto;
+  max-width: none;
   image-rendering: pixelated;
+}
+.versus-sprites img:first-child {
+  margin: 0 -28px 0 -34px;
+}
+.versus-sprites img:last-child {
+  margin: 0 -39px;
 }
 /* prices and counts sit in prose here, not right-aligned in a figure column */
 table.data.versus .num {
@@ -257,22 +266,22 @@ table.data.versus .num {
   margin-top: var(--space-9);
   position: relative;
   overflow: hidden;
-  min-height: 420px;
+  min-height: max(1040px, calc(56.25vw + 340px));
   background:
-    linear-gradient(rgb(13 9 6 / 0.82), rgb(13 9 6 / 0.72) 55%, rgb(13 9 6 / 0.92)),
-    var(--bg) url("/assets/scene/start-wide-4.webp") center / cover no-repeat;
+    linear-gradient(var(--bg) 180px, rgb(13 9 6 / 0.6) 360px, transparent 520px),
+    var(--bg) url("/assets/scene/start-wide-4.webp") center bottom / max(100%, 1280px) auto no-repeat;
 }
 /* pixel gradient seam 3: the same dither reversed, the page sinking into the horizon */
 .px-horizon {
   position: absolute;
   inset: 0 0 auto;
   z-index: 2;
-  height: 48px;
+  height: 140px;
   pointer-events: none;
   image-rendering: pixelated;
   background-repeat: repeat-x;
-  background-size: 32px 48px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 6' width='4' height='6' shape-rendering='crispEdges'%3E%3Crect x='0' y='0' width='4' height='1' fill='%230d0906'/%3E%3Crect x='0' y='1' width='1' height='1' fill='%230d0906'/%3E%3Crect x='1' y='1' width='1' height='1' fill='%2318110b'/%3E%3Crect x='2' y='1' width='1' height='1' fill='%230d0906'/%3E%3Crect x='3' y='1' width='1' height='1' fill='%2318110b'/%3E%3Crect x='0' y='2' width='1' height='1' fill='%2333261a'/%3E%3Crect x='1' y='2' width='1' height='1' fill='%2318110b'/%3E%3Crect x='2' y='2' width='1' height='1' fill='%2333261a'/%3E%3Crect x='3' y='2' width='1' height='1' fill='%2318110b'/%3E%3Crect x='0' y='3' width='1' height='1' fill='%236b5234'/%3E%3Crect x='1' y='3' width='1' height='1' fill='%2333261a'/%3E%3Crect x='2' y='3' width='1' height='1' fill='%236b5234'/%3E%3Crect x='3' y='3' width='1' height='1' fill='%236b5234'/%3E%3Crect x='0' y='4' width='1' height='1' fill='%23d9825b'/%3E%3Crect x='2' y='4' width='1' height='1' fill='%236b5234'/%3E%3Crect x='3' y='4' width='1' height='1' fill='%23c9a45c'/%3E%3Crect x='1' y='5' width='1' height='1' fill='%23c9a45c'/%3E%3C/svg%3E");
+  background-size: 20px 140px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 28' width='4' height='28' shape-rendering='crispEdges'%3E%3Crect x='0' y='0' width='1' height='1' fill='%230d0906'/%3E%3Crect x='1' y='0' width='1' height='1' fill='%2318110b'/%3E%3Crect x='2' y='0' width='1' height='1' fill='%230d0906'/%3E%3Crect x='3' y='0' width='1' height='1' fill='%2318110b'/%3E%3Crect x='0' y='1' width='1' height='1' fill='%2318110b'/%3E%3Crect x='1' y='1' width='1' height='1' fill='%230d0906'/%3E%3Crect x='2' y='1' width='1' height='1' fill='%2318110b'/%3E%3Crect x='3' y='1' width='1' height='1' fill='%230d0906'/%3E%3Crect x='0' y='2' width='1' height='1' fill='%230d0906'/%3E%3Crect x='1' y='2' width='1' height='1' fill='%2318110b'/%3E%3Crect x='2' y='2' width='1' height='1' fill='%230d0906'/%3E%3Crect x='3' y='2' width='1' height='1' fill='%2318110b'/%3E%3Crect x='0' y='3' width='1' height='1' fill='%2318110b'/%3E%3Crect x='1' y='3' width='1' height='1' fill='%230d0906'/%3E%3Crect x='2' y='3' width='1' height='1' fill='%2318110b'/%3E%3Crect x='3' y='3' width='1' height='1' fill='%230d0906'/%3E%3Crect x='0' y='4' width='1' height='1' fill='%2318110b'/%3E%3Crect x='1' y='4' width='1' height='1' fill='%2333261a'/%3E%3Crect x='2' y='4' width='1' height='1' fill='%2318110b'/%3E%3Crect x='3' y='4' width='1' height='1' fill='%2333261a'/%3E%3Crect x='0' y='5' width='1' height='1' fill='%2333261a'/%3E%3Crect x='1' y='5' width='1' height='1' fill='%2318110b'/%3E%3Crect x='2' y='5' width='1' height='1' fill='%2333261a'/%3E%3Crect x='3' y='5' width='1' height='1' fill='%2318110b'/%3E%3Crect x='0' y='6' width='1' height='1' fill='%2318110b'/%3E%3Crect x='1' y='6' width='1' height='1' fill='%2333261a'/%3E%3Crect x='2' y='6' width='1' height='1' fill='%2318110b'/%3E%3Crect x='3' y='6' width='1' height='1' fill='%2333261a'/%3E%3Crect x='0' y='7' width='1' height='1' fill='%2333261a'/%3E%3Crect x='1' y='7' width='1' height='1' fill='%2318110b'/%3E%3Crect x='2' y='7' width='1' height='1' fill='%2333261a'/%3E%3Crect x='3' y='7' width='1' height='1' fill='%2318110b'/%3E%3Crect x='0' y='8' width='1' height='1' fill='%2333261a'/%3E%3Crect x='1' y='8' width='1' height='1' fill='%236b5234'/%3E%3Crect x='2' y='8' width='1' height='1' fill='%2333261a'/%3E%3Crect x='3' y='8' width='1' height='1' fill='%236b5234'/%3E%3Crect x='0' y='9' width='1' height='1' fill='%236b5234'/%3E%3Crect x='1' y='9' width='1' height='1' fill='%2333261a'/%3E%3Crect x='2' y='9' width='1' height='1' fill='%236b5234'/%3E%3Crect x='3' y='9' width='1' height='1' fill='%2333261a'/%3E%3Crect x='0' y='10' width='1' height='1' fill='%2333261a'/%3E%3Crect x='1' y='10' width='1' height='1' fill='%236b5234'/%3E%3Crect x='2' y='10' width='1' height='1' fill='%2333261a'/%3E%3Crect x='3' y='10' width='1' height='1' fill='%236b5234'/%3E%3Crect x='0' y='11' width='1' height='1' fill='%236b5234'/%3E%3Crect x='1' y='11' width='1' height='1' fill='%2333261a'/%3E%3Crect x='2' y='11' width='1' height='1' fill='%236b5234'/%3E%3Crect x='3' y='11' width='1' height='1' fill='%2333261a'/%3E%3Crect x='1' y='12' width='1' height='1' fill='%236b5234'/%3E%3Crect x='3' y='12' width='1' height='1' fill='%236b5234'/%3E%3Crect x='0' y='13' width='1' height='1' fill='%236b5234'/%3E%3Crect x='2' y='13' width='1' height='1' fill='%236b5234'/%3E%3Crect x='3' y='13' width='1' height='1' fill='%236b5234'/%3E%3Crect x='1' y='14' width='1' height='1' fill='%236b5234'/%3E%3Crect x='3' y='14' width='1' height='1' fill='%236b5234'/%3E%3Crect x='0' y='15' width='1' height='1' fill='%236b5234'/%3E%3Crect x='1' y='15' width='1' height='1' fill='%236b5234'/%3E%3Crect x='2' y='15' width='1' height='1' fill='%236b5234'/%3E%3Crect x='3' y='15' width='1' height='1' fill='%236b5234'/%3E%3Crect x='1' y='16' width='1' height='1' fill='%23d9825b'/%3E%3Crect x='3' y='16' width='1' height='1' fill='%23d9825b'/%3E%3Crect x='0' y='17' width='1' height='1' fill='%23d9825b'/%3E%3Crect x='2' y='17' width='1' height='1' fill='%23d9825b'/%3E%3Crect x='1' y='18' width='1' height='1' fill='%23d9825b'/%3E%3Crect x='3' y='18' width='1' height='1' fill='%23d9825b'/%3E%3Crect x='0' y='19' width='1' height='1' fill='%23d9825b'/%3E%3Crect x='2' y='19' width='1' height='1' fill='%23d9825b'/%3E%3Crect x='0' y='21' width='1' height='1' fill='%23d9825b'/%3E%3Crect x='2' y='21' width='1' height='1' fill='%23d9825b'/%3E%3Crect x='0' y='23' width='1' height='1' fill='%23d9825b'/%3E%3Crect x='2' y='23' width='1' height='1' fill='%23d9825b'/%3E%3Crect x='0' y='27' width='1' height='1' fill='%23c9a45c'/%3E%3C/svg%3E");
 }
 .alt-close-inner {
   position: relative;
@@ -283,7 +292,7 @@ table.data.versus .num {
   gap: var(--space-4);
   max-width: 680px;
   margin: 0 auto;
-  padding: calc(var(--space-8) + 48px) var(--space-4) var(--space-8);
+  padding: calc(140px + var(--space-5)) var(--space-4) var(--space-8);
   text-align: center;
 }
 .alt-close h2 {
@@ -322,8 +331,9 @@ table.data.versus .num {
     min-height: max(720px, 92vh);
     min-height: max(720px, 92svh);
     justify-content: flex-start;
-    padding: 80px var(--space-4) calc(var(--space-7) + 48px);
+    padding: 80px var(--space-4) calc(var(--space-7) + 112px);
     background:
+      linear-gradient(0deg, color-mix(in srgb, var(--bg) 85%, transparent), transparent 200px),
       linear-gradient(
         color-mix(in srgb, var(--topbar) 90%, transparent),
         color-mix(in srgb, var(--topbar) 72%, transparent) 50%,
@@ -346,28 +356,22 @@ table.data.versus .num {
     font-size: var(--text-md);
   }
   .px-dissolve {
-    height: 48px;
-    background-size: 24px 48px;
+    height: 112px;
+    background-size: 16px 112px;
   }
   .alt-page .section > h2:first-child,
   .alt-clip-copy h2 {
     font-size: var(--text-xl);
   }
-  .alt-close {
-    min-height: 360px;
-    background:
-      linear-gradient(rgb(13 9 6 / 0.82), rgb(13 9 6 / 0.72) 55%, rgb(13 9 6 / 0.92)),
-      var(--bg) url("/assets/scene/start-tall-4.webp") center / cover no-repeat;
-  }
   .alt-close h2 {
     font-size: var(--text-2xl);
   }
   .px-horizon {
-    height: 36px;
-    background-size: 24px 36px;
+    height: 112px;
+    background-size: 16px 112px;
   }
   .alt-close-inner {
-    padding: calc(var(--space-6) + 36px) var(--space-4) var(--space-7);
+    padding: calc(112px + var(--space-5)) var(--space-4) var(--space-7);
   }
   /* the comparison reflows to one card per row: the row name over the two answers, PixFray on the gold edge */
   table.data.versus,
@@ -407,15 +411,18 @@ table.data.versus .num {
   }
   table.data.versus thead tr {
     margin: 0 0 var(--space-2);
-    align-items: center;
+    align-items: end;
     padding: var(--space-3) var(--space-4);
   }
   .versus-head {
+    flex-direction: column;
+    align-items: flex-start;
     gap: var(--space-2);
   }
   table.data.versus thead th {
     color: var(--text);
     font-weight: 650;
+    font-size: var(--text-md);
   }
   table.data.versus thead th:first-child {
     display: none;
@@ -423,5 +430,13 @@ table.data.versus .num {
   table.data.versus td code {
     white-space: normal;
     overflow-wrap: anywhere;
+  }
+}
+@media (max-width: 500px) {
+  .alt-close {
+    min-height: 980px;
+    background:
+      linear-gradient(var(--bg) 216px, rgb(13 9 6 / 0.65) 480px, transparent 640px),
+      var(--bg) url("/assets/scene/start-tall-4.webp") center bottom / max(100%, 430px) auto no-repeat;
   }
 }
