@@ -33,6 +33,8 @@ The overlay link is `/overlay.html?channel=<login>` plus any of these:
 | `demo=1` | A preview with fake chatters. |
 | `debug=1` | Debug readout. |
 
+The short address `/o/<channel>` (and `/o/<channel>/`) is a working overlay link: it 302-redirects straight to `/overlay?channel=<channel>&arena=1` in one hop, with `X-Robots-Tag: noindex, nofollow` so it stays out of search results. It is a static redirect (`public/_redirects`), so it costs no Worker request. A query string on it is dropped; use `/overlay?channel=<channel>&arena=1&...` when you need link options.
+
 The overlay joins chat over anonymous read-only Twitch IRC to show who is chatting
 ([src/served/chat.ts](../src/served/chat.ts)). Twitch may change anonymous access. Duels and ranks go
 through the Worker.
