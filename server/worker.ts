@@ -70,6 +70,7 @@ import type { Access, TwitchUser } from "./auth.ts";
 import { ownAdmin } from "./own-admin.ts";
 import { isPublicRead, requestReads } from "./request-auth.ts";
 import { lootRuns } from "./loot.ts";
+import { clip } from "./clips.ts";
 export { ChannelRoom, AuthStore, BackupWorkflow };
 import type { JsonObject } from "./parse.ts";
 import type { HttpError } from "./http.ts";
@@ -548,6 +549,7 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
           }),
       );
     if (path === "/robots.txt" || path === "/sitemap.xml") return seoFile(url, path);
+    if (path.startsWith("/assets/clips/")) return await clip(request, env);
     if (!path.startsWith("/api/")) return channelPageRedirect(env, url) || (await page(request, env, url, ctx));
     // Public health check: up or not, plus the build's app version and commit (public: the version is on /changelog/,
     // the commit is a build id) so scripts/deploy.ts can tell what is live. Twitch setup stays in /api/dev/diagnostics.

@@ -441,3 +441,9 @@ table.data.versus .num {
       linear-gradient(var(--bg) calc(100% - var(--art)), transparent 0), url("/assets/scene/start-tall-4.webp");
   }
 }
+/* the narrowest phones: the knight and both names no longer fit side by side */
+@media (max-width: 374px) {
+  .versus-sprites {
+    display: none;
+  }
+}

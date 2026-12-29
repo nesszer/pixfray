@@ -76,6 +76,7 @@ export default defineConfig(({ mode }) => {
           "/terms/*",
           "/stream-avatars-alternative",
           "/stream-avatars-alternative/*",
+          "/assets/clips/*", // byte ranges for video (server/clips.ts)
           "/intro",
           "/intro/*",
           "/robots.txt",

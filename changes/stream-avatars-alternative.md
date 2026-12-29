@@ -10,6 +10,7 @@ A static comparison page for streamers who look for a Stream Avatars alternative
 - `start/index.html`: one quiet link in the setup section.
 - `server/hosts.ts`: the page is a public page.
 - `server/worker.ts`: the trailing-slash redirect.
+- `server/clips.ts`: byte ranges for the clip, which iPhone Safari needs to play it.
 - `cloudflare.config.ts`: the page routes.
 - `public/_headers`: the page security headers.
 - `DESIGN.md`: the pixel-gradient rule.
