@@ -5472,6 +5472,15 @@ try {
     const before = await tags();
     await page.waitForTimeout(1500);
     assert.equal(await tags(), before, "nothing moves by itself");
+    // a new size draws the same moment again: back at the first size, every label is where it was
+    const size = page.viewportSize()!; // set by withPage
+    for (let i = 0; i < 5; i++) {
+      await page.setViewportSize({ width: size.width - 40, height: size.height });
+      await settles(async () => assert.notEqual(await tags(), before));
+      await page.setViewportSize(size);
+      await page.waitForTimeout(150);
+    }
+    await settles(async () => assert.equal(await tags(), before, "a resize and back moves nothing"));
     await page.fill("#try-channel", "nightowl");
     await page.press("#try-channel", "Enter");
     await waitText(page, "#ring-tags .tag.lead span", /^nightowl$/);
