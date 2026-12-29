@@ -13,7 +13,7 @@ type Item = Section & {
   badge: HTMLSpanElement;
   pane: HTMLElement;
 };
-type Layer = { nav: HTMLElement; items: Item[]; active: string };
+type Layer = { nav: HTMLElement; items: Item[]; active: string; lastWidth: number };
 export type BadgeKind = "" | "positive" | "warning" | "negative";
 // focus: put the caret on the switcher link; remember: keep it as the section this tab returns to;
 // updateHash: write the section into the address (src/admin/state.ts owns the address).
@@ -109,7 +109,12 @@ function fade(layer: Layer) {
 
 export function refreshScrollFades(tab: string) {
   const layer = LAYERS.get(tab);
-  if (layer) fade(layer);
+  if (layer) revealActive(layer);
+}
+
+// After the panel shows (init, or a tab switch back): a chip row measured while it hid needs revealing again.
+export function refreshAllScrollFades() {
+  for (const tab of LAYERS.keys()) refreshScrollFades(tab);
 }
 
 // One pane open, the rest hidden; a hidden section leaves the switcher and loses its selection.
@@ -126,6 +131,29 @@ function paint(layer: Layer) {
   fade(layer);
 }
 
+// Bringing the open chip into view on a phone: sideways only, so the page never moves. The row ends in a 48 px fade,
+// so a chip that is not the last one stops short of it; the last chip has nothing past it and sits at the end.
+function revealActive(layer: Layer) {
+  const nav = layer.nav;
+  if (nav.scrollWidth <= nav.clientWidth) return;
+  const item = layer.items.find((i) => i.key === layer.active && i.visible);
+  if (!item) return;
+  const navRect = nav.getBoundingClientRect();
+  const linkRect = item.link.getBoundingClientRect();
+  const linkLeft = linkRect.left - navRect.left + nav.scrollLeft;
+  const linkRight = linkRect.right - navRect.left + nav.scrollLeft;
+  const maxScroll = Math.max(0, nav.scrollWidth - nav.clientWidth);
+  const isLast = !layer.items.slice(layer.items.indexOf(item) + 1).some((i) => i.visible);
+  if (isLast) nav.scrollLeft = maxScroll;
+  else {
+    const padRight = 56;
+    if (linkRight + padRight > nav.scrollLeft + nav.clientWidth)
+      nav.scrollLeft = Math.max(0, Math.min(maxScroll, linkLeft, linkRight + padRight - nav.clientWidth));
+    else if (linkLeft < nav.scrollLeft) nav.scrollLeft = Math.max(0, linkLeft - 8);
+  }
+  fade(layer);
+}
+
 export function selectSection(tab: string, key: string, opts: SectionOpts = {}) {
   const layer = LAYERS.get(tab);
   const item = layer?.items.find((i) => i.key === key && i.visible);
@@ -134,9 +162,7 @@ export function selectSection(tab: string, key: string, opts: SectionOpts = {}) 
   if (opts.remember !== false) LAST.set(tab, item.key);
   paint(layer);
   if (opts.focus) item.link.focus({ preventScroll: true });
-  // A chip row scrolls sideways to show what was picked; the page under it never moves.
-  if (layer.nav.scrollWidth > layer.nav.clientWidth)
-    item.link.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  revealActive(layer);
   if (opts.updateHash !== false) writeHash?.();
   for (const fn of CHANGED.get(tab) ?? []) fn(item.key);
   return true;
@@ -162,9 +188,13 @@ export function setSectionVisible(tab: string, key: string, visible: boolean) {
 export function setSectionBadge(tab: string, key: string, text: string, kind: BadgeKind = "") {
   const item = itemOf(tab, key);
   if (!item) return;
+  const cls = "sec-badge badge" + (kind ? " " + kind : "");
+  if (item.badge.textContent === text && item.badge.className === cls) return;
   item.badge.textContent = text;
-  item.badge.className = "sec-badge badge" + (kind ? " " + kind : "");
+  item.badge.className = cls;
   item.badge.hidden = !text;
+  const layer = LAYERS.get(tab);
+  if (layer) revealActive(layer);
 }
 
 // Runs fn whenever the tab's open section changes, for a redraw that follows it (the Rules save bar).
@@ -203,10 +233,15 @@ function mountSections(tab: string, onSelect: (key: string, focus: boolean) => v
     ),
   );
   layout.insertBefore(nav, layout.firstChild);
-  const layer: Layer = { nav, items, active: "" };
+  const layer: Layer = { nav, items, active: "", lastWidth: 0 };
   LAYERS.set(tab, layer);
   nav.addEventListener("scroll", () => fade(layer), { passive: true });
-  new ResizeObserver(() => fade(layer)).observe(nav);
+  new ResizeObserver(() => {
+    // The first real width is when a hidden panel gets laid out (init, or a tab switch back): reveal then.
+    if (layer.lastWidth === 0 && nav.clientWidth > 0) revealActive(layer);
+    layer.lastWidth = nav.clientWidth;
+    fade(layer);
+  }).observe(nav);
   for (const item of items) {
     item.link.addEventListener("click", (e) => {
       e.preventDefault(); // the href keeps the address readable; the section changes without a page jump
@@ -232,7 +267,5 @@ function mountSections(tab: string, onSelect: (key: string, focus: boolean) => v
 export function mountAllSections(onHashUpdate?: () => void) {
   writeHash = onHashUpdate ?? null;
   for (const tab of Object.keys(META)) mountSections(tab, (key, focus) => void selectSection(tab, key, { focus }));
-  addEventListener("resize", () => {
-    for (const tab of LAYERS.keys()) refreshScrollFades(tab);
-  });
+  addEventListener("resize", refreshAllScrollFades);
 }

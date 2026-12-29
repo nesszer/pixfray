@@ -2661,7 +2661,8 @@ try {
 
     // 5b2. A live snapshot redraws the page without moving the mod off the section, the typed value or the caret.
     await withPage(slow(6, sizes[0]), async (page) => {
-      await layered(page);
+      const over: Loose = {};
+      await layered(page, over);
       await visit(page, "/admin/?channel=nesszerra#rules/shop", "#app:not([hidden])");
       await typeInto(page, "#cfg-maxHp", "150"); // the Duels section is closed, so this is the field in words only
       await page.fill("#cfg-petPriceCommon", "55");
@@ -2737,6 +2738,31 @@ try {
         "cfg-petPriceCommon",
         "and the caret stays in the field being typed into",
       );
+      // the !fray reminder sits in the Chat bot group of Duels: a snapshot that drops the chat keeps the typed value on screen
+      await openSection(page, "rules", "duels");
+      await typeInto(page, "#cfg-reminderMin", "45");
+      over.chatStatus = { connected: false };
+      await page.evaluate(
+        (sent: string) => {
+          // StubWindow: the WebSocket stub's list (newPage), not in lib.dom
+          const w = (window as unknown as StubWindow).__sockets.find((x) => x.url.endsWith("/api/live/nesszerra"));
+          w?.onmessage?.({ data: sent });
+        },
+        JSON.stringify({
+          type: "snapshot",
+          revision: 92,
+          paused: false,
+          chat: { connected: false },
+          config: { ...config, quickDuel: false },
+          configVersion: 3,
+          round: 1,
+          players: [],
+          duels: [],
+          events: [],
+        }),
+      );
+      await visibleIs(page, "#cfg-reminderMin", true, "the field stays on screen when the chat drops out");
+      await valueIs(page, "#cfg-reminderMin", "45", "with the typed value still in it");
     });
 
     // 5b3. Arrow keys, Home and End move between the sections of the open tab, and a key typed in a field doesn't.
@@ -2785,6 +2811,13 @@ try {
     //      place a section is named, so a tap moves the section without widening the page.
     await withPage(slow(6, sizes[1]), async (page) => {
       await layered(page);
+      await visit(page, "/admin/?channel=nesszerra#rules/history", "#app:not([hidden])");
+      await settles(async () => {
+        const chip = await box(page, "#panel-rules .sec-link[aria-current]");
+        const row = await box(page, "#panel-rules .sec-nav");
+        assert.ok(chip.x >= row.x - 1, "the open chip is not cut off on the left");
+        assert.ok(chip.x + chip.width <= row.x + row.width + 1, "the open chip is not cut off on the right");
+      });
       await visit(page, "/admin/?channel=nesszerra#players", "#app:not([hidden])");
       await page.evaluate(() => document.querySelector<HTMLElement>("#app")?.focus());
       await page.screenshot({ path: shots + "/ui-admin-sections-phone.png" });
@@ -2910,7 +2943,7 @@ try {
     // 5b7. The sample picture only runs while the Stream setup steps are on screen: another tab and the Help & power
     //      section both leave it unloaded, and going back to the steps brings it up and pauses it on the way out.
     await withPage(slow(7, sizes[0]), async (page) => {
-      await layered(page);
+      await layered(page, { checkinTestAllowed: true, checkinTest: { until: Date.now() + 8000, by: "" } });
       // A picture that says it is ready, and counts the pause the page sends it instead of running a demo.
       const SAMPLE =
         '<!doctype html><html data-paused="-"><script>addEventListener("message", (e) => { if (e.data && "demoPaused" in e.data) document.documentElement.dataset.paused = String(e.data.demoPaused); }); parent.postMessage({ demoReady: true }, location.origin);</script></html>';
@@ -2930,6 +2963,9 @@ try {
       await visit(page, "/admin/?channel=nesszerra#chat/help", "#app:not([hidden])");
       await settles(async () => assert.equal(await openPane(page, "chat"), "help", "Help & power opens by address"));
       await visibleIs(page, "#troubleshoot", true, "its list shows");
+      // test mode is on, then runs out and the card flips back by itself, with no reload from the server
+      await textIs(page, "#checkin-test-title", "!daily test mode is on", "the test mode shows while it runs");
+      await waitText(page, "#checkin-test-title", /^Test !daily while offline$/, { timeout: 20000 });
       await page.waitForTimeout(700);
       assert.equal(hits, 0, "with the steps closed no sample picture is asked for");
       assert.equal(
@@ -3068,6 +3104,14 @@ try {
       assert.deepEqual(posts[0].payload.patch, { maxHp: 150, petPriceCommon: 55 }, "both values ride in it");
       assert.equal(posts[0].payload.note, "HP fights, common pet", "with the note that explains them");
       await textIs(page, "#config-status", "Saved as version 4.");
+      await openSection(page, "rules", "history");
+      await openSection(page, "rules", "duels");
+      await textIs(
+        page,
+        "#config-status",
+        "Saved as version 4.",
+        "the save's answer stays while the mod moves between sections",
+      );
       await settles(async () =>
         assert.deepEqual(
           await page
@@ -3315,6 +3359,90 @@ try {
         "and focuses the switch it leads to",
       );
       assert.equal(new URL(page.url()).hash, "#chat/help", "the address names the section the note opened");
+    });
+
+    // 5b15. Phone: opening a section from the address scrolls the chip row sideways to its chip and leaves the page
+    //       alone: nothing above it moved, the chip sits whole inside the row, and clear of the 48 px fade on its end.
+    await withPage(slow(9, sizes[1]), async (page) => {
+      await layered(page, {}, { who: owner, isOwner: true, access: ownerAccess });
+      // Where the open chip sits inside its row: a negative `left` or `right` is how far it hangs past that edge, and
+      // `fade` says the row still has chips off to the right under its fade.
+      const chipRow = (tab: string) =>
+        page.evaluate((t: string) => {
+          const nav = document.querySelector<HTMLElement>(`#panel-${t} .sec-nav`);
+          const chip = document.querySelector<HTMLElement>(`#panel-${t} .sec-link[aria-current="true"]`);
+          if (!nav || !chip) return null;
+          const row = nav.getBoundingClientRect(),
+            link = chip.getBoundingClientRect();
+          return {
+            left: link.left - row.left,
+            right: row.right - link.right,
+            chip: link.width,
+            row: row.width,
+            y: window.scrollY,
+            fade: nav.classList.contains("can-scroll-right"),
+            slid: nav.scrollLeft,
+            max: Math.max(0, nav.scrollWidth - nav.clientWidth),
+          };
+        }, tab);
+      const check = async (where: string, tab: string, want: { atEnd?: boolean; moved?: boolean } = {}) => {
+        const at = await chipRow(tab);
+        assert.ok(at, `${where}: ${tab} has a switcher with exactly one open chip`);
+        assert.equal(at.y, 0, `${where}: revealing the chip never scrolls the page (scrollY ${Math.round(at.y)})`);
+        assert.ok(
+          at.left >= -1,
+          `${where}: the open chip is not cut off at the row's left edge (${Math.round(-at.left)} px past it)`,
+        );
+        assert.ok(
+          at.right >= -1,
+          `${where}: the open chip is not cut off at the row's right edge (${Math.round(-at.right)} px past it)`,
+        );
+        if (at.fade && at.chip <= at.row - 48)
+          assert.ok(
+            at.right >= 47,
+            `${where}: the open chip sits clear of the row's fade (${Math.round(at.right)} px from its right edge)`,
+          );
+        if (want.atEnd)
+          assert.ok(
+            at.slid >= at.max - 1,
+            `${where}: the row is scrolled to its end for its last chip (${Math.round(at.slid)} of ${Math.round(at.max)} px)`,
+          );
+        if (want.moved)
+          assert.ok(
+            at.slid > 0,
+            `${where}: the row really moved sideways for that chip (${Math.round(at.slid)} px of ${Math.round(at.max)})`,
+          );
+      };
+      // Each tab's far chip: the row has to move sideways to reach it, so these are the ones a load can leave hidden.
+      const last = { atEnd: true, moved: true };
+      for (const [hash, tab, far] of [
+        ["#players/crown", "players", true],
+        ["#rules/history", "rules", true],
+        ["#characters/pets", "characters", true],
+        ["#chat/chat", "chat", false],
+      ] as const) {
+        const want = far ? last : {};
+        await visit(page, "/admin/?channel=nesszerra" + hash, "#app:not([hidden])");
+        await settles(() => check(hash, tab, want));
+        await page.waitForTimeout(500); // a reveal or a page scroll that lands a frame later shows up in this reading
+        await check(hash, tab, want);
+        await noOverflow(page, hash);
+      }
+      // A section change by key, then leaving the tab and coming back: both keep the chip revealed, sideways only.
+      await page.click("#tab-players");
+      await settles(() => check("#players/ranks after the tab switch", "players"));
+      await page.focus('#panel-players [data-section-link="ranks"]');
+      await page.keyboard.press("End"); // Crown race, the chip at the far end of the row
+      await settles(async () => {
+        assert.equal(await openPane(page, "players"), "crown", "End opens the last section");
+        await check("#players/crown by key", "players", last);
+      });
+      await page.click("#tab-chat");
+      await page.click("#tab-players");
+      await settles(() => check("#players/crown after a round trip", "players", last));
+      // A shorter window re-measures the row without moving the page or uncovering the chip.
+      await page.setViewportSize({ width: 390, height: 600 });
+      await settles(() => check("#players/crown at 390x600", "players", last));
     });
   }
 

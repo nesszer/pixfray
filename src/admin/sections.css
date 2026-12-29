@@ -50,6 +50,10 @@
     color: var(--text);
     font-weight: 650;
   }
+  /* the reward form has four columns, so they all fit one row beside the rail */
+  #points-form.controls {
+    grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  }
 }
 
 /* Phones and narrow windows: the rail becomes one row of chips above the section. */
@@ -128,12 +132,33 @@
   margin-bottom: var(--space-3);
   border-bottom: 1px solid var(--border);
 }
+/* the first group in a Rules pane is that pane's heading, so it reads at the h2 scale of the other panes */
+.sec-pane .rules-groups > .config-group:first-child > legend {
+  font-size: var(--text-lg);
+  padding-bottom: var(--space-2);
+  margin-bottom: var(--space-3);
+  border-bottom: 1px solid var(--border);
+}
 /* one short form per section reads at a column, not across the whole tab */
 .sec-pane.sec-compact {
   max-width: 720px;
 }
 .sec-pane .controls {
-  align-items: end;
+  align-items: start;
+}
+/* a button column carries no label, so it drops by the label's height to sit level with the inputs */
+.sec-pane .controls > div:not(:has(> label)) {
+  padding-top: calc(var(--text-sm) * 1.55 + var(--space-1));
+}
+/* the status line spans the form under its fields, and an empty one takes no room */
+.sec-pane .controls > .status {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.sec-pane .controls > .status:empty {
+  display: none;
+  min-height: 0;
+  margin: 0;
 }
 /* the switcher already narrows the column, so a Rules table takes all of it */
 .admin-page #panel-rules .table-wrap {
@@ -216,8 +241,18 @@ html:has(.config-bar.dirty) {
     margin-bottom: var(--space-2);
   }
   .sec-pane .controls {
+    grid-template-columns: minmax(0, 1fr);
     padding: var(--space-3);
     gap: var(--space-3);
+  }
+  /* one column: the button already sits under its field, so it needs no label offset */
+  .sec-pane .controls > div:not(:has(> label)) {
+    padding-top: 0;
+  }
+  .sec-pane .rules-groups > .config-group:first-child > legend {
+    font-size: var(--text-md);
+    padding-bottom: var(--space-1);
+    margin-bottom: var(--space-2);
   }
   .sec-pane .btn {
     min-height: 44px;

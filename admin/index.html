@@ -166,7 +166,8 @@
         <form id="gift-form" class="controls" novalidate>
           <div><label for="gift-user">Viewer (Twitch name)</label><input id="gift-user" maxlength="26" autocomplete="off" spellcheck="false" required></div>
           <div><label for="gift-amount">Amount ($)</label><input id="gift-amount" type="number" min="-10000" max="10000" step="1" inputmode="numeric" required><p class="hint">-10000 to 10000</p></div>
-          <div><button class="btn" id="gift-send" type="submit">Gift dollars</button><p class="status" id="gift-status" role="status"></p></div>
+          <div><button class="btn" id="gift-send" type="submit">Gift dollars</button></div>
+          <p class="status" id="gift-status" role="status"></p>
         </form>
       </section>
       </div>
@@ -177,7 +178,8 @@
         <form id="pair-form" class="controls" novalidate>
           <div><label for="pair-a">First viewer (Twitch name)</label><input id="pair-a" maxlength="26" autocomplete="off" spellcheck="false" required></div>
           <div><label for="pair-b">Second viewer (Twitch name)</label><input id="pair-b" maxlength="26" autocomplete="off" spellcheck="false" required></div>
-          <div><button class="btn" id="pair-send" type="submit">Reset pair count</button><p class="status" id="pair-status" role="status"></p></div>
+          <div><button class="btn" id="pair-send" type="submit">Reset pair count</button></div>
+          <p class="status" id="pair-status" role="status"></p>
         </form>
       </section>
       </div>
@@ -188,7 +190,8 @@
         <details class="sec-more"><summary>More</summary><p class="small muted">Their fights score no crown points for either side. If they wear the crown, it goes to last week's runner-up. Putting them back brings back the points they had.</p></details>
         <form id="crown-out-form" class="controls" novalidate>
           <div><label for="crown-out-user">Viewer (Twitch name)</label><input id="crown-out-user" maxlength="26" autocomplete="off" spellcheck="false" required></div>
-          <div><button class="btn" id="crown-out-send" type="submit">Take out of the race</button><p class="status" id="crown-out-status" role="status"></p></div>
+          <div><button class="btn" id="crown-out-send" type="submit">Take out of the race</button></div>
+          <p class="status" id="crown-out-status" role="status"></p>
         </form>
         <div class="table-wrap"><table class="data" id="crown-out">
           <thead><tr><th>Out of the race</th><th><span class="sr-only">Actions</span></th></tr></thead>
@@ -207,8 +210,8 @@
         <form id="config-form" novalidate>
           <div id="config-fields">
             <div class="sec-pane" data-section="duels">
-              <details class="sec-more"><summary>More</summary><p class="small muted">Quick duels use max health, timing and ranking. Stream delay is how far your stream runs behind chat: the bot holds results until the overlay has shown them plus this long, so set it to your Twitch latency.</p></details>
               <div class="rules-groups" data-rules-pane="duels"></div>
+              <details class="sec-more"><summary>More about quick duels and stream delay</summary><p class="small muted">Quick duels use max health, timing and ranking. Stream delay is how far your stream runs behind chat: the bot holds results until the overlay has shown them plus this long, so set it to your Twitch latency.</p></details>
             </div>
             <div class="sec-pane" data-section="ranking" hidden><div class="rules-groups" data-rules-pane="ranking"></div></div>
             <div class="sec-pane" data-section="checkins" hidden><div class="rules-groups" data-rules-pane="checkins"></div></div>
@@ -275,7 +278,8 @@
           <div><label for="pet-tier">Tier</label><select id="pet-tier"><option value="common">Common: +1 to a stat</option><option value="uncommon">Uncommon: +1 to a stat</option><option value="rare" selected>Rare: +2 to a stat</option><option value="epic">Epic: +2 and +1</option><option value="legendary">Legendary: +1 to every stat</option></select></div>
           <div id="pet-stat-wrap"><label for="pet-stat">Boosts</label><select id="pet-stat"><option value="power">Power</option><option value="guard">Guard</option><option value="luck">Luck</option></select></div>
           <div id="pet-stat2-wrap" hidden><label for="pet-stat2">Also boosts (+1)</label><select id="pet-stat2"><option value="power">Power</option><option value="guard" selected>Guard</option><option value="luck">Luck</option></select></div>
-          <div><button class="btn" id="pet-upload" type="submit">Upload pet</button><p class="status" id="pet-upload-status" role="status"></p></div>
+          <div><button class="btn" id="pet-upload" type="submit">Upload pet</button></div>
+          <p class="status" id="pet-upload-status" role="status"></p>
         </form>
       </section>
       </div>
@@ -403,7 +407,8 @@
         <form id="command-form" class="controls" novalidate>
           <div><label for="command-name">Command</label><input id="command-name" maxlength="25" autocomplete="off" spellcheck="false" placeholder="!sens" required></div>
           <div><label for="command-reply">Reply</label><input id="command-reply" maxlength="400" autocomplete="off" required><p class="hint"><code>${user}</code> is who typed it, <code>${touser}</code> the @name after the command. <code>${count deaths}</code> adds 1 to the counter "deaths" and shows it.</p></div>
-          <div><div class="toolbar"><button class="btn" id="command-save" type="submit">Add command</button><button class="btn" id="command-cancel" type="button" hidden>Cancel</button></div><p class="status" id="command-status" role="status"></p></div>
+          <div><div class="toolbar"><button class="btn" id="command-save" type="submit">Add command</button><button class="btn" id="command-cancel" type="button" hidden>Cancel</button></div></div>
+          <p class="status" id="command-status" role="status"></p>
         </form>
         <div id="bot-counters" class="stack" hidden>
           <h3>Counters</h3>
@@ -452,7 +457,7 @@
             <li>Click Copy link again and paste the link into the Browser Source URL.</li>
             <li>Set the source to 1920 × 1080.</li>
             <li>Turn off "Shutdown source when not visible".</li>
-            <li>Right-click the source and choose Refresh. "Add the overlay to OBS" above turns to Done within 10 seconds.</li>
+            <li>Right-click the source and choose Refresh. "Add the overlay to OBS" in Setup steps turns to Done within 10 seconds.</li>
           </ol>
         </details>
       </section>

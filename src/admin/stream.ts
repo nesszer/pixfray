@@ -111,7 +111,7 @@ async function chatAct(action: string, b: HTMLButtonElement, takeover = false, s
   if (!r.ok) {
     const fix = r.data?.reconnect
       ? access().owner
-        ? " Use Reconnect Twitch below."
+        ? " Use Reconnect Twitch under Stream setup, Chat connection."
         : " Ask " + site.owner.login + " to reconnect Twitch."
       : "";
     return setStatus(status, "That didn't work: " + errorText(r) + fix, "error");
@@ -486,11 +486,15 @@ export function syncHelpBadge() {
   const paused = admin().channelState === "paused";
   setSectionBadge("chat", "help", paused ? "Off" : testOn() ? "Test on" : "", paused ? "warning" : "");
 }
+let testEnds: ReturnType<typeof setTimeout> | undefined;
 export function renderCheckinTest() {
   $("#checkin-test").hidden = !admin().checkinTestAllowed;
   syncHelpBadge();
   const t = testOn(),
     until = t && new Date(t.until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  // The card flips back by itself when test mode runs out, without asking the server.
+  clearTimeout(testEnds);
+  if (t) testEnds = setTimeout(renderCheckinTest, t.until - Date.now() + 500);
   $("#checkin-test-title").textContent = t ? "!daily test mode is on" : "Test !daily while offline";
   $("#checkin-test-text").replaceChildren(
     t ? `Until ${until}${t.by ? ` (turned on by ${t.by})` : ""}, ` : "For 15 minutes, ",

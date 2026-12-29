@@ -221,10 +221,17 @@ const SECTION_OF = Object.fromEntries<RuleSection>(
 const paneOf = (section: RuleSection) => fields.querySelector<HTMLElement>('[data-rules-pane="' + section + '"]');
 // A conditional group's box appears or vanishes between redraws without rebuilding inputs someone is typing in.
 function syncGroupVisibility(config: Config, a: Admin) {
+  // also marks each changed field .changed
+  const { errors } = buildPatch();
   for (const fs of fields.querySelectorAll<HTMLFieldSetElement>("fieldset.config-group[data-rules-group]")) {
     // the attribute is the GROUPS index this fieldset was built from
     const g = GROUPS[Number(fs.dataset.rulesGroup)];
-    if (g) fs.hidden = !!(g.visible && !g.visible(config, a));
+    // a group stays while it holds an edit or a wrong value, so Save never writes what the mod cannot see
+    if (g)
+      fs.hidden =
+        !!(g.visible && !g.visible(config, a)) &&
+        !fs.querySelector(".changed") &&
+        !errors.some((e) => fs.contains(e.input));
   }
 }
 // Empties the section panes of their groups and keeps the .sec-pane wrappers the switcher points at, so a discard, a
@@ -440,7 +447,16 @@ function jumpTo(err: RuleError) {
   err.input.focus({ preventScroll: true });
 }
 onSectionChange("rules", () => {
-  if (S.admin && rendered) syncConfigButtons();
+  if (!S.admin || !rendered) return;
+  const said = configStatus.textContent ?? "",
+    look = configStatus.className,
+    clean = !hasEdits();
+  syncConfigButtons();
+  // a save's answer stays while the mod moves between sections
+  if (clean || said.startsWith("Not saved")) {
+    configStatus.textContent = said;
+    configStatus.className = look;
+  }
 }); // moving to or from History, or to an errored section, updates the bar and the note at once
 on<HTMLFormElement>("#config-form", syncConfigButtons, "input");
 on("#config-discard", () => {

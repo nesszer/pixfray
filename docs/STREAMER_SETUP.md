@@ -104,8 +104,7 @@ step turns Done once chat is connected.
 
 Viewers' `!feedback <text>` messages are saved with their Twitch login and sent to the PixFray owner.
 
-A moderator, or the site owner looking at your channel, sees **Connect chat** in the same
-**Chat connection** section instead. It works
+A moderator, or the site owner looking at your channel, sees **Connect chat** on this step instead. It works
 once you allowed the bot or made it a moderator.
 
 ## 3. Add the overlay to OBS

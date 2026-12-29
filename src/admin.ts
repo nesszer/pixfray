@@ -26,7 +26,7 @@ import { renderBotCommands, renderPoints, renderPower } from "./admin/channel.ts
 import { renderPicks } from "./admin/picks.ts";
 import { initControlRoom, renderControlRoom } from "./admin/control-room.ts";
 import { initSetupSide } from "./admin/setup-side.ts";
-import { isSectionVisible } from "./admin/sections.ts";
+import { isSectionVisible, refreshAllScrollFades } from "./admin/sections.ts";
 import "./admin/setup.css";
 import "./admin/control-room.css";
 import "./admin/sections.css";
@@ -169,6 +169,7 @@ async function init() {
     );
   $("#gate").hidden = true;
   $("#app").hidden = false;
+  refreshAllScrollFades(); // the chip rows were measured while the page hid behind the gate
   initSetupSide();
   initControlRoom();
   $("#dev-link").hidden = $("#dev-section").hidden = !S.access.owner;
