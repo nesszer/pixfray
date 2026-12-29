@@ -102,6 +102,8 @@ const config = {
   titlePrice: 50,
   buildSlotPrice: 200,
   buildSlotPriceMore: 400,
+  petSlotPrice: 100,
+  petSlotPriceMore: 250,
   abilities: {
     strike: { damage: 20, cooldownMs: 2000 },
     heavy: { damage: 35, cooldownMs: 5000 },
