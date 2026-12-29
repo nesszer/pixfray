@@ -47,6 +47,8 @@
     "tests/staging-check.ts",
     "tests/staging-check.test.ts",
     "tests/staging-overlay.ts",
-    "tests/shaders-page.ts"
+    "tests/shaders-page.ts",
+    "tests/steady-head.test.ts",
+    "tests/pet-motion.test.ts"
   ]
 }

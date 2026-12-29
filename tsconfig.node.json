@@ -61,6 +61,8 @@
     "tests/shaders-page.ts",
     "tests/browser-match.ts",
     "tests/browser-match-page.ts",
-    "tests/encode-failures.ts"
+    "tests/encode-failures.ts",
+    "tests/steady-head.test.ts",
+    "tests/pet-motion.test.ts"
   ]
 }
