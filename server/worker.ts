@@ -52,7 +52,7 @@ import {
   parseShopBuy,
   parseSpriteSubmit,
 } from "./parse.ts";
-import { siteOrigin, channelPageRedirect, isPage, seoFile } from "./hosts.ts";
+import { siteOrigin, channelPageRedirect, isPage, needsSlash, seoFile } from "./hosts.ts";
 import { sentryChannels } from "./sentry.ts";
 import { sendSentryNotice, sentryStatusEmbed, sentryUsageEmbed } from "./discord.ts";
 import { secure, PAGE_CSP, START_CSP, API_CSP } from "./security.ts";
@@ -203,7 +203,7 @@ async function page(request: Request, env: Env, url: URL, ctx: ExecutionContext 
     channel = url.searchParams.get("channel");
   if (/^\/intro(\/(index\.html)?)?$/.test(path)) return Response.redirect(url.origin + "/" + url.search, 301);
   if (path === "/play") return Response.redirect(url.origin + "/play/" + url.search, 301);
-  if (/^\/(changelog|privacy|terms)$/.test(path)) return Response.redirect(url.origin + path + "/", 301);
+  if (needsSlash(path)) return Response.redirect(url.origin + path + "/", 301);
   if (path === "/play/" && channel) return Response.redirect(url.origin + "/" + url.search, 302);
   if (path === "/admin/" && !channel) {
     const own = await ownAdmin(request, env, url);

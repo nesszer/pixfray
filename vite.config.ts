@@ -8,7 +8,7 @@ import { ensureDevVars } from "./scripts/lib/dev-vars.ts";
 import { linkServed, servedSources, servedVersion, stripServed } from "./scripts/lib/served.ts";
 import { MEDIAPIPE_DIR, MEDIAPIPE_FILES, MEDIAPIPE_VERSION } from "./src/tap-files.ts";
 import { convertSheets } from "./scripts/lib/webp-sheets.ts";
-// Multi-page build: index.html (fighter page, /?channel=), "/admin/", "/admin/dev/", "/changelog/", "/privacy/", "/terms/",
+// Multi-page build: index.html (fighter page, /?channel=), "/admin/", "/admin/dev/", "/changelog/", "/privacy/", "/terms/", "/stream-avatars-alternative/",
 // start/index.html (3D arena home page at "/" and streamer sign-up at "/start/"), intro/index.html (example duel, served at "/play/").
 // Add new pages here as extra inputs; files in public/ are copied as-is.
 // The pages' HTML names the site through tokens filled in from site.config.js, so a copy of PixFray needs no HTML edits:
@@ -200,6 +200,7 @@ export default defineConfig(({ command, isPreview }) => {
               changelog: "changelog/index.html",
               privacy: "privacy/index.html",
               terms: "terms/index.html",
+              alternative: "stream-avatars-alternative/index.html",
               intro: "intro/index.html",
             },
           },

@@ -1,0 +1,409 @@
+/* /stream-avatars-alternative/ only: a still-arena hero, the comparison, and the closing call. Tokens and
+   primitives come from public/dashboard.css; the page loads no scripts, so every scene here is a still picture
+   and the pixel gradients are static inline SVG. */
+/* the hero art covers the page top, so drop the shared page-sky wash (dashboard.css body::before) */
+body::before {
+  content: none;
+}
+/* the header sits over the arena art instead of on its own plank */
+.topbar {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 5;
+  border-bottom: 0;
+  background: none;
+}
+
+/* ---- the hero: one arena still under a warm scrim, copy left, CTA pair */
+.alt-hero {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: max(580px, 92vh);
+  min-height: max(580px, 92svh);
+  padding: var(--space-9) clamp(16px, 6vw, 96px) calc(var(--space-8) + 64px);
+  background:
+    linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--topbar) 82%, transparent),
+      color-mix(in srgb, var(--topbar) 45%, transparent) 30%,
+      transparent 52%
+    ),
+    var(--topbar) url("/assets/scene/start-wide-0.webp") center / cover no-repeat;
+}
+.alt-hero-inner {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-4);
+  width: 100%;
+  max-width: 520px;
+}
+.alt-hero h1 {
+  margin: 0;
+  font-size: clamp(36px, 4.6vw, 56px);
+  line-height: 1.05;
+  letter-spacing: -0.01em;
+}
+.alt-lead {
+  margin: 0;
+  font-size: var(--text-lg);
+  line-height: 1.5;
+  color: var(--text);
+}
+.alt-hero .btn {
+  min-height: 48px;
+}
+.alt-hero .btn-primary {
+  padding-inline: var(--space-5);
+}
+.alt-hero .meta {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text-2);
+}
+/* pixel gradient seam 1: the arena dissolves into the page in stepped, dithered 8px blocks (Bayer 4x4) */
+.px-dissolve {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 2;
+  height: 64px;
+  pointer-events: none;
+  image-rendering: pixelated;
+  background-repeat: repeat-x;
+  background-size: 32px 64px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 8' width='4' height='8' shape-rendering='crispEdges'%3E%3Crect x='1' y='1' width='1' height='1' fill='%23c9a45c'/%3E%3Crect x='0' y='2' width='1' height='1' fill='%236b5234'/%3E%3Crect x='2' y='2' width='1' height='1' fill='%23d9825b'/%3E%3Crect x='3' y='2' width='1' height='1' fill='%23c9a45c'/%3E%3Crect x='0' y='3' width='1' height='1' fill='%236b5234'/%3E%3Crect x='1' y='3' width='1' height='1' fill='%236b5234'/%3E%3Crect x='2' y='3' width='1' height='1' fill='%236b5234'/%3E%3Crect x='3' y='3' width='1' height='1' fill='%2333261a'/%3E%3Crect x='0' y='4' width='1' height='1' fill='%2333261a'/%3E%3Crect x='1' y='4' width='1' height='1' fill='%236b5234'/%3E%3Crect x='2' y='4' width='1' height='1' fill='%2333261a'/%3E%3Crect x='3' y='4' width='1' height='1' fill='%2333261a'/%3E%3Crect x='0' y='5' width='1' height='1' fill='%2318110b'/%3E%3Crect x='1' y='5' width='1' height='1' fill='%2333261a'/%3E%3Crect x='2' y='5' width='1' height='1' fill='%2318110b'/%3E%3Crect x='3' y='5' width='1' height='1' fill='%2333261a'/%3E%3Crect x='0' y='6' width='1' height='1' fill='%230d0906'/%3E%3Crect x='1' y='6' width='1' height='1' fill='%2318110b'/%3E%3Crect x='2' y='6' width='1' height='1' fill='%230d0906'/%3E%3Crect x='3' y='6' width='1' height='1' fill='%2318110b'/%3E%3Crect x='0' y='7' width='4' height='1' fill='%230d0906'/%3E%3C/svg%3E");
+}
+
+/* ---- the page body: the hero carries the top padding, sections space themselves */
+.alt-page {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+.alt-compare {
+  margin-top: var(--space-8);
+}
+.alt-page .section > h2:first-child {
+  margin: 0 0 var(--space-5);
+  padding-bottom: 0;
+  border-bottom: 0;
+  font-size: var(--text-2xl);
+}
+.alt-compare-frame {
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+/* pixel gradient seam 2: a 12px ember rim along the top of the comparison, gold at its crest, no text on it */
+.px-bar {
+  height: 12px;
+  image-rendering: pixelated;
+  background-repeat: repeat-x;
+  background-size: 32px 12px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 3' width='8' height='3' shape-rendering='crispEdges'%3E%3Crect x='0' y='0' width='8' height='3' fill='%230d0906'/%3E%3Crect x='0' y='0' width='1' height='1' fill='%2333261a'/%3E%3Crect x='7' y='0' width='1' height='1' fill='%2333261a'/%3E%3Crect x='1' y='0' width='1' height='1' fill='%236b5234'/%3E%3Crect x='6' y='0' width='1' height='1' fill='%236b5234'/%3E%3Crect x='2' y='0' width='1' height='1' fill='%23d9825b'/%3E%3Crect x='5' y='0' width='1' height='1' fill='%23d9825b'/%3E%3Crect x='3' y='0' width='1' height='1' fill='%23c9a45c'/%3E%3Crect x='4' y='0' width='1' height='1' fill='%23c9a45c'/%3E%3Crect x='1' y='1' width='1' height='1' fill='%2333261a'/%3E%3Crect x='2' y='1' width='1' height='1' fill='%236b5234'/%3E%3Crect x='7' y='1' width='1' height='1' fill='%236b5234'/%3E%3Crect x='3' y='1' width='1' height='1' fill='%23d9825b'/%3E%3Crect x='6' y='1' width='1' height='1' fill='%23d9825b'/%3E%3Crect x='4' y='1' width='1' height='1' fill='%23c9a45c'/%3E%3Crect x='5' y='1' width='1' height='1' fill='%23c9a45c'/%3E%3Crect x='0' y='2' width='1' height='1' fill='%2333261a'/%3E%3Crect x='2' y='2' width='1' height='1' fill='%2333261a'/%3E%3Crect x='6' y='2' width='1' height='1' fill='%2333261a'/%3E%3Crect x='3' y='2' width='1' height='1' fill='%236b5234'/%3E%3Crect x='5' y='2' width='1' height='1' fill='%236b5234'/%3E%3Crect x='4' y='2' width='1' height='1' fill='%23d9825b'/%3E%3C/svg%3E");
+}
+/* the comparison: PixFray's column is the raised, gold-edged one */
+table.data.versus {
+  width: 100%;
+  table-layout: fixed;
+  font-size: var(--text-md);
+}
+table.data.versus th,
+table.data.versus td {
+  padding: var(--space-4) var(--space-5);
+}
+table.data.versus :is(th, td):nth-child(1) {
+  width: 20%;
+  color: var(--text-2);
+  background: var(--bg);
+}
+table.data.versus :is(th, td):nth-child(2) {
+  width: 40%;
+  color: var(--text);
+  background: var(--raised);
+  border-left: 2px solid var(--accent);
+}
+table.data.versus :is(th, td):nth-child(3) {
+  width: 40%;
+  color: var(--text);
+  background: var(--surface);
+}
+.versus-head {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--text);
+}
+.versus-sprites {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.versus-sprites img {
+  display: block;
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+/* prices and counts sit in prose here, not right-aligned in a figure column */
+table.data.versus .num {
+  text-align: inherit;
+  white-space: normal;
+}
+.alt-compare .caveat {
+  max-width: none;
+  border-top: 0;
+  padding-top: 0;
+}
+
+/* ---- the clip: the video locked on with gold brackets, its copy beside it */
+.alt-clip-band {
+  margin-top: var(--space-9);
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  gap: var(--space-7);
+  align-items: center;
+}
+.alt-clip {
+  margin: 0;
+  border: 10px solid transparent;
+  border-image: var(--lock) 10 fill / 10px / 0;
+  background: var(--surface);
+}
+.alt-clip video {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.alt-clip-copy h2 {
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-2xl);
+}
+.alt-clip-copy p {
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-md);
+  color: var(--text);
+}
+.alt-clip-copy .hint {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text-2);
+}
+
+/* ---- the fit split: two plain blocks, no frames */
+.alt-fit {
+  margin-top: var(--space-9);
+}
+.alt-fit-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-5);
+  margin-top: 0;
+}
+.alt-fit-pixfray {
+  background: var(--raised);
+  padding: var(--space-6);
+  border-radius: var(--radius);
+}
+.alt-fit-sa {
+  background: var(--surface);
+  padding: var(--space-6);
+  border-radius: var(--radius);
+}
+.alt-fit h3 {
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-lg);
+}
+.alt-fit ul.marks.yes {
+  color: var(--text);
+}
+
+/* ---- the switching ledger: one rule between items, never a box around them */
+.alt-switch {
+  margin-top: var(--space-9);
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
+  gap: var(--space-7);
+  align-items: start;
+}
+.alt-ledger-item {
+  border-top: 1px solid var(--border);
+  padding: var(--space-5) 0;
+}
+.alt-ledger-item:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.alt-ledger-item h3 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-lg);
+}
+.alt-ledger-item p {
+  margin: 0;
+  font-size: var(--text-md);
+  color: var(--text-2);
+}
+
+/* ---- the close: the far end of the arena, copy centred on it */
+.alt-close {
+  margin-top: var(--space-9);
+  position: relative;
+  overflow: hidden;
+  min-height: 420px;
+  background:
+    linear-gradient(rgb(13 9 6 / 0.82), rgb(13 9 6 / 0.72) 55%, rgb(13 9 6 / 0.92)),
+    var(--bg) url("/assets/scene/start-wide-4.webp") center / cover no-repeat;
+}
+/* pixel gradient seam 3: the same dither reversed, the page sinking into the horizon */
+.px-horizon {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 2;
+  height: 48px;
+  pointer-events: none;
+  image-rendering: pixelated;
+  background-repeat: repeat-x;
+  background-size: 32px 48px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 6' width='4' height='6' shape-rendering='crispEdges'%3E%3Crect x='0' y='0' width='4' height='1' fill='%230d0906'/%3E%3Crect x='0' y='1' width='1' height='1' fill='%230d0906'/%3E%3Crect x='1' y='1' width='1' height='1' fill='%2318110b'/%3E%3Crect x='2' y='1' width='1' height='1' fill='%230d0906'/%3E%3Crect x='3' y='1' width='1' height='1' fill='%2318110b'/%3E%3Crect x='0' y='2' width='1' height='1' fill='%2333261a'/%3E%3Crect x='1' y='2' width='1' height='1' fill='%2318110b'/%3E%3Crect x='2' y='2' width='1' height='1' fill='%2333261a'/%3E%3Crect x='3' y='2' width='1' height='1' fill='%2318110b'/%3E%3Crect x='0' y='3' width='1' height='1' fill='%236b5234'/%3E%3Crect x='1' y='3' width='1' height='1' fill='%2333261a'/%3E%3Crect x='2' y='3' width='1' height='1' fill='%236b5234'/%3E%3Crect x='3' y='3' width='1' height='1' fill='%236b5234'/%3E%3Crect x='0' y='4' width='1' height='1' fill='%23d9825b'/%3E%3Crect x='2' y='4' width='1' height='1' fill='%236b5234'/%3E%3Crect x='3' y='4' width='1' height='1' fill='%23c9a45c'/%3E%3Crect x='1' y='5' width='1' height='1' fill='%23c9a45c'/%3E%3C/svg%3E");
+}
+.alt-close-inner {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-4);
+  max-width: 680px;
+  margin: 0 auto;
+  padding: calc(var(--space-8) + 48px) var(--space-4) var(--space-8);
+  text-align: center;
+}
+.alt-close h2 {
+  margin: 0;
+  font-size: clamp(28px, 3.6vw, 44px);
+  line-height: 1.1;
+}
+.alt-close p {
+  margin: 0;
+  font-size: var(--text-md);
+  color: var(--text);
+}
+.alt-close .btn-primary {
+  min-height: 48px;
+  padding-inline: var(--space-5);
+}
+.alt-close .small {
+  font-size: var(--text-sm);
+  color: var(--text-2);
+}
+/* the close's art runs to the footer rule; no gap band between them */
+.site-foot {
+  margin-top: 0;
+}
+
+@media (max-width: 900px) {
+  .alt-clip-band,
+  .alt-fit-grid,
+  .alt-switch {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-6);
+  }
+}
+@media (max-width: 760px) {
+  .alt-hero {
+    min-height: 540px;
+    justify-content: flex-start;
+    padding: 80px var(--space-4) calc(var(--space-6) + 48px);
+    background:
+      linear-gradient(
+        color-mix(in srgb, var(--topbar) 88%, transparent),
+        color-mix(in srgb, var(--topbar) 58%, transparent) 42%,
+        transparent 58%
+      ),
+      var(--topbar) url("/assets/scene/start-tall-0.webp") center / cover no-repeat;
+  }
+  .alt-hero h1 {
+    font-size: var(--text-2xl);
+  }
+  .alt-lead {
+    font-size: var(--text-md);
+  }
+  .px-dissolve {
+    height: 48px;
+    background-size: 24px 48px;
+  }
+  .alt-page .section > h2:first-child,
+  .alt-clip-copy h2 {
+    font-size: var(--text-xl);
+  }
+  .alt-close {
+    min-height: 360px;
+    background:
+      linear-gradient(rgb(13 9 6 / 0.82), rgb(13 9 6 / 0.72) 55%, rgb(13 9 6 / 0.92)),
+      var(--bg) url("/assets/scene/start-tall-4.webp") center / cover no-repeat;
+  }
+  .alt-close h2 {
+    font-size: var(--text-2xl);
+  }
+  .px-horizon {
+    height: 36px;
+    background-size: 24px 36px;
+  }
+  .alt-close-inner {
+    padding: calc(var(--space-6) + 36px) var(--space-4) var(--space-7);
+  }
+  /* the comparison reflows to one card per row: the row name over the two answers, PixFray on the gold edge */
+  table.data.versus,
+  table.data.versus thead,
+  table.data.versus tbody {
+    display: block;
+  }
+  table.data.versus tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--space-2) var(--space-4);
+    border-bottom: 0;
+  }
+  table.data.versus tbody tr {
+    background: var(--surface);
+    border-radius: var(--radius);
+    padding: var(--space-4);
+    margin-bottom: var(--space-3);
+  }
+  /* :nth-child(n) matches the desktop column rules' specificity so the phone reset wins by source order */
+  table.data.versus :is(th, td):nth-child(n) {
+    display: block;
+    width: auto;
+    padding: 0;
+    border: 0;
+    background: none;
+    white-space: normal;
+  }
+  table.data.versus :is(th, td):nth-child(2) {
+    border-left: 2px solid var(--accent);
+    padding-left: var(--space-3);
+  }
+  table.data.versus tbody td:first-child {
+    grid-column: 1 / -1;
+    font-weight: 650;
+    color: var(--text);
+  }
+  table.data.versus thead tr {
+    margin: 0 0 var(--space-2);
+  }
+  table.data.versus thead th {
+    color: var(--text);
+    font-weight: 650;
+  }
+  table.data.versus thead th:first-child {
+    display: none;
+  }
+  table.data.versus td code {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}

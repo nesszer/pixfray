@@ -74,6 +74,8 @@ export default defineConfig(({ mode }) => {
           "/privacy/*",
           "/terms",
           "/terms/*",
+          "/stream-avatars-alternative",
+          "/stream-avatars-alternative/*",
           "/intro",
           "/intro/*",
           "/robots.txt",

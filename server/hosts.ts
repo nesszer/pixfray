@@ -26,9 +26,15 @@ export function siteOrigin(env: HostEnv, url: URL, channel: string): string {
 export function authOrigin(env: HostEnv, url: URL): string {
   return hostChannel(env, url) ? url.origin : env.PUBLIC_ORIGIN || url.origin;
 }
+// The reading pages, served with and without a trailing slash; both need one canonical address (server/worker.ts).
+const READING_PAGE = /^\/(changelog|privacy|terms|stream-avatars-alternative)(\/|$)/;
+// A reading page requested without its trailing slash: "/terms" but not "/terms/index.html".
+export const needsSlash = (path: string): boolean => READING_PAGE.test(path) && path.indexOf("/", 1) < 0;
 // The home, picker, mod, signup and changelog pages (the paths cloudflare.config.ts sends through the Worker; /intro/ only redirects).
 export const isPage = (path: string): boolean =>
-  /^\/(index\.html)?$|^\/(admin|start|play|changelog|privacy|terms)(\/|$)/.test(path);
+  /^\/(index\.html)?$|^\/(admin|start|play)(\/|$)/.test(path) || READING_PAGE.test(path);
+// Site-wide pages: they never take a ?channel=, so on a channel domain they always move to the main site.
+const isSitePage = (path: string): boolean => /^\/(start|play|admin\/dev)(\/|$)/.test(path) || READING_PAGE.test(path);
 // Page requests on a channel domain: other channels and the site-wide pages (/start, /play, /changelog, /privacy, /terms, /admin/dev) move to the main
 // site; a page without ?channel= gets the domain's channel. 302, so a later change is not stuck in browser caches.
 export function channelPageRedirect(env: HostEnv, url: URL): Response | null {
@@ -36,12 +42,9 @@ export function channelPageRedirect(env: HostEnv, url: URL): Response | null {
     path = url.pathname;
   if (!channel || !isPage(path)) return null;
   const asked = (url.searchParams.get("channel") || "").toLowerCase();
-  if (
-    env.PUBLIC_ORIGIN &&
-    (/^\/(start|play|changelog|privacy|terms|admin\/dev)(\/|$)/.test(path) || (asked && asked !== channel))
-  )
+  if (env.PUBLIC_ORIGIN && (isSitePage(path) || (asked && asked !== channel)))
     return Response.redirect(env.PUBLIC_ORIGIN + path + url.search + url.hash, 302);
-  if (!asked && !/^\/(start|play|changelog|privacy|terms|admin\/dev)(\/|$)/.test(path)) {
+  if (!asked && !isSitePage(path)) {
     const to = new URL(url);
     to.searchParams.set("channel", channel);
     return Response.redirect(to.href, 302);
@@ -62,7 +65,7 @@ export function safeNext(v: unknown): string {
 }
 
 // robots.txt and sitemap.xml follow the host: the production site lists its public pages, and the test site stays out of search.
-const PUBLIC_PAGES = ["/", "/play/", "/changelog/", "/privacy/", "/terms/"];
+const PUBLIC_PAGES = ["/", "/play/", "/changelog/", "/privacy/", "/terms/", "/stream-avatars-alternative/"];
 export function seoFile(url: URL, path: string): Response {
   const text = (body: string, type: string) =>
     new Response(body, {

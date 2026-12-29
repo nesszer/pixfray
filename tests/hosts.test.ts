@@ -72,6 +72,7 @@ test("chat.miolaf.xyz opens miolafff's pages and sends every other page to pixfr
   assert.equal(await moved(MIOLAF + "/changelog/"), MAIN + "/changelog/");
   assert.equal(await moved(MIOLAF + "/privacy/"), MAIN + "/privacy/");
   assert.equal(await moved(MIOLAF + "/terms/"), MAIN + "/terms/");
+  assert.equal(await moved(MIOLAF + "/stream-avatars-alternative/"), MAIN + "/stream-avatars-alternative/");
   // Older OBS overlay links and assets keep working for every channel.
   assert.equal(await moved(MIOLAF + "/overlay.html?channel=nesszerra&size=64"), "served 200");
   assert.equal(await moved(MIOLAF + "/assets/characters.json"), "served 200");
@@ -90,6 +91,7 @@ test("pages keep their no-framing headers when they pass through the Worker", as
     MAIN + "/changelog/",
     MAIN + "/privacy/",
     MAIN + "/terms/",
+    MAIN + "/stream-avatars-alternative/",
   ]) {
     const r = await get(url);
     assert.equal(r.headers.get("X-Frame-Options"), "DENY", url);

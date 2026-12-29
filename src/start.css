@@ -392,6 +392,9 @@
   margin: 0;
   color: var(--text-2);
 }
+.setup-compare {
+  margin: var(--space-5) 0 0;
+}
 
 @media (max-width: 760px) {
   .beat,
