@@ -162,7 +162,7 @@ const OWN: Record<string, string[]> = {
   "intro/index.html": ["src/intro/intro.css"],
   "start/index.html": ["src/start.css"],
   "stream-avatars-alternative/index.html": ["src/alternative.css"],
-  "admin/index.html": ["src/admin/setup.css"],
+  "admin/index.html": ["src/admin/setup.css", "src/admin/control-room.css", "src/admin/sections.css"],
   "admin/dev/index.html": ["public/dev.css"],
 };
 for (const page of PAGES) {

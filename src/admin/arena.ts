@@ -3,6 +3,7 @@ import { errorText, h, $, setStatus, seconds, timeAgo, on, onSubmit, busy, butto
 import type { AdminPlayer, LeaderRow } from "../parse.ts";
 import { duelInactivityMs } from "../../server/model.ts";
 import { OVERLAY_SWITCHES, settingOn } from "../served/switches.ts";
+import type { SwitchEntry } from "../served/switches.ts";
 import {
   S,
   admin,
@@ -16,10 +17,11 @@ import {
   post,
   load,
   loadLeaderboard,
-  selectTab,
+  openTabSection,
   fillTable,
 } from "./state.ts";
 import { setSliderSaving, syncSizeControl } from "./picks.ts";
+import { renderControlRoom } from "./control-room.ts";
 
 export function renderSummary() {
   const a = admin(),
@@ -65,14 +67,17 @@ export function renderSummary() {
   );
   $("#overlay-hidden-note").hidden = overlayShown;
   if (overlayShown) setStatus($("#show-overlay-status"), "");
-  const announce = $<HTMLSelectElement>("#announce"),
-    cap = $<HTMLInputElement>("#cap");
-  if (document.activeElement !== announce) announce.value = c.announce || "off";
+  const cap = $<HTMLInputElement>("#cap");
   if (document.activeElement !== cap) cap.value = String(c.maxOnStream || 50);
+  syncAnnounce();
   // Keep the slider on the saved config unless the user is editing it or a size save is in flight.
   syncSizeControl(String(c.overlaySize ?? 60));
-  // no focus guard here: a checkbox saves the moment it flips, so there is no half-made edit to keep
-  for (const s of OVERLAY_SWITCHES) $<HTMLInputElement>("#" + switchId(s.key)).checked = settingOn(c[s.key], s);
+  // no focus guard here: a checkbox saves the moment it flips, so there is no half-made edit to keep. A switch
+  // disabled for its own save keeps the flip the user made until the snapshot says whether it was saved.
+  for (const s of OVERLAY_SWITCHES) {
+    const input = $<HTMLInputElement>("#" + switchId(s.key));
+    if (!input.disabled) input.checked = settingOn(c[s.key], s);
+  }
 }
 // Where chat comes from and whether it works: the PixFray bot reads Twitch chat, so Twitch chat being connected is the signal.
 function chatHealth():
@@ -273,93 +278,114 @@ on("#show-overlay-now", async (b) => {
   setStatus(status, "");
   await load();
 });
-// The overlay switches (src/served/switches.ts) on the Stream setup tab: one checkbox per entry, built once here;
-// renderSummary sets each from the channel config, and a flip saves through saveSetting.
+// The overlay switches (src/served/switches.ts) as rows in the Control room's Overlay box, built once here:
+// "Show overlay on stream" stands on its own above the size picks, the rest follow under it. renderSummary sets each
+// row from the channel config and a flip saves through saveSetting.
 const switchId = (key: string) => "switch-" + key;
-$("#overlay-switch-list").replaceChildren(
-  ...OVERLAY_SWITCHES.map((s) => {
-    const id = switchId(s.key);
-    const input = h("input", { id, type: "checkbox", checked: s.defaultOn });
-    input.addEventListener("change", () =>
-      saveSetting(
-        input,
-        { [s.key]: input.checked },
-        s.note + (input.checked ? " on" : " off"),
+// The box says what each switch does in fewer words than its label; the status line and the version-history note
+// (src/admin/rules.ts) keep the full label from switches.ts.
+const SWITCH_ROW_TEXT: Record<string, string> = {
+  overlayShown: "Show overlay on stream",
+  overlayBubbles: "Chat bubbles",
+};
+const shownSwitch = OVERLAY_SWITCHES.find((s) => s.key === "overlayShown") ?? OVERLAY_SWITCHES[0];
+function switchRow(s: SwitchEntry) {
+  const id = switchId(s.key);
+  const input = h("input", { id, type: "checkbox", role: "switch", checked: s.defaultOn });
+  input.addEventListener("change", () =>
+    saveSetting({
+      status: $("#" + id + "-status"),
+      lock: [input],
+      restore: () => {
+        input.checked = settingOn(admin().config[s.key], s);
+      },
+      patch: { [s.key]: input.checked },
+      note: s.note + (input.checked ? " on" : " off"),
+      done:
         (input.checked ? s.label + " on." : s.label + " off.") +
-          " Open overlays change within seconds, no new link needed.",
-        () => settingOn(admin().config[s.key], s),
-      ),
-    );
-    return h(
-      "div",
-      {},
-      h("label", { class: "check", for: id }, input, " " + s.label),
-      // the link's value wins over this switch either way (switchOn), so say so: the page can't see the streamer's link
-      h(
-        "p",
-        { class: "hint" },
-        `${s.hint}. A link with `,
-        h("code", {}, `${s.param}=${s.force}`),
-        s.defaultOn ? " keeps it off; copy the link again." : " keeps it on, whatever this says; copy the link again.",
-      ),
-      h("p", { class: "status", id: id + "-status", role: "status" }),
-    );
-  }),
-);
+        " Open overlays change within seconds, no new link needed.",
+    }),
+  );
+  return h(
+    "div",
+    { class: "cr-item" },
+    h("label", { class: "cr-switch-row", for: id }, h("span", {}, SWITCH_ROW_TEXT[s.key] ?? s.label), input),
+    h("p", { class: "status", id: id + "-status", role: "status" }),
+  );
+}
+$("#cr-switch-shown").replaceChildren(switchRow(shownSwitch));
+$("#cr-switch-rest").replaceChildren(...OVERLAY_SWITCHES.filter((s) => s.key !== shownSwitch.key).map(switchRow));
+// The Banner picks are one segmented group in the same box.
+const announceRadios = () => [
+  ...$<HTMLElement>("#cr-announce").querySelectorAll<HTMLInputElement>('input[name="cr-announce"]'),
+];
+// The group follows the saved config unless a save is running: its radios are disabled then, and that pick is the
+// one the snapshot must not undo.
+function syncAnnounce() {
+  const radios = announceRadios();
+  if (radios.some((radio) => radio.disabled)) return;
+  const want = admin().config.announce || "off";
+  for (const radio of radios) radio.checked = radio.value === want;
+}
+$<HTMLElement>("#cr-announce").addEventListener("change", (e) => {
+  // a radio group's change event always names the radio the user picked
+  if (!(e.target instanceof HTMLInputElement)) return;
+  saveSetting({
+    status: $("#announce-status"),
+    lock: announceRadios(),
+    restore: syncAnnounce,
+    patch: { announce: e.target.value },
+    note: "announcements " + e.target.value,
+    done:
+      e.target.value === "off"
+        ? "Announcements hidden on every overlay."
+        : "Saved. Overlays show announcements within seconds.",
+  });
+});
 // Announcements, character size and the on-screen limit live in the channel config: every open overlay picks a
 // change up from its next snapshot. A failed save puts the control back to the saved value.
-async function saveSetting(
-  control: HTMLInputElement | HTMLSelectElement,
-  patch: Record<string, unknown>,
-  note: string,
-  done: string,
-  saved: () => string | boolean,
-  onRevert?: () => void,
-) {
-  const status = $("#" + control.id + "-status");
+async function saveSetting(opts: {
+  status: HTMLElement;
+  lock: HTMLInputElement[]; // every control of the setting's row: a save in flight has nothing else to disable
+  restore: () => void; // the control, or each radio of a group, back on the saved value
+  patch: Record<string, unknown>;
+  note: string;
+  done: string;
+}) {
+  const { status, lock, restore, patch, note, done } = opts;
   setStatus(status, "Saving…");
-  const r = await busy(control, () =>
-    post({ action: "config", payload: { patch, baseVersion: admin().configVersion, note } }),
-  );
+  for (const control of lock) control.disabled = true;
+  const r = await post({ action: "config", payload: { patch, baseVersion: admin().configVersion, note } });
+  for (const control of lock) control.disabled = false;
   if (!r.ok) {
     setStatus(status, "Couldn't save: " + errorText(r) + ".", "error");
-    const back = saved();
-    if (typeof back === "boolean" && control instanceof HTMLInputElement) control.checked = back;
-    else control.value = String(back);
-    onRevert?.();
+    restore();
     return;
   }
   setStatus(status, done, "ok");
+  // Right even when the reload below fails. A new object: the Rules form compares its fields with the one it was built from.
   S.admin = { ...admin(), config: { ...admin().config, ...patch } };
+  // The controls and the overlay picture both answer from this snapshot, so show it at once, then confirm with the reload.
+  renderSummary();
+  renderControlRoom();
   await load();
 }
-on<HTMLSelectElement>(
-  "#announce",
-  (select) =>
-    saveSetting(
-      select,
-      { announce: select.value },
-      "announcements " + select.value,
-      select.value === "off"
-        ? "Announcements hidden on every overlay."
-        : "Saved. Overlays show announcements within seconds.",
-      () => admin().config.announce || "off",
-    ),
-  "change",
-);
 on<HTMLInputElement>(
   "#cap",
   (input) => {
     const value = Number(input.value),
       saved = () => String(admin().config.maxOnStream || 50);
     if (Number.isInteger(value) && value >= 15 && value <= 100)
-      return saveSetting(
-        input,
-        { maxOnStream: value },
-        "up to " + value + " on stream",
-        "Saved. Overlays show up to " + value + " characters within seconds.",
-        saved,
-      );
+      return saveSetting({
+        status: $("#cap-status"),
+        lock: [input],
+        restore: () => {
+          input.value = saved();
+        },
+        patch: { maxOnStream: value },
+        note: "up to " + value + " on stream",
+        done: "Saved. Overlays show up to " + value + " characters within seconds.",
+      });
     setStatus($("#cap-status"), "Pick a whole number from 15 to 100.", "error");
     input.value = saved();
   },
@@ -374,14 +400,18 @@ on<HTMLInputElement>(
       return (async () => {
         setSliderSaving(true);
         try {
-          await saveSetting(
-            input,
-            { overlaySize: value },
-            "character size " + value + "px",
-            "Saved. Overlays resize to " + value + "px within seconds.",
-            saved,
-            () => input.dispatchEvent(new Event("input")),
-          );
+          await saveSetting({
+            status: $("#size-status"),
+            lock: [input],
+            // the slider's own value is what the size picks and the "More" label read, so it is redrawn too
+            restore: () => {
+              input.value = saved();
+              input.dispatchEvent(new Event("input"));
+            },
+            patch: { overlaySize: value },
+            note: "character size " + value + "px",
+            done: "Saved. Overlays resize to " + value + "px within seconds.",
+          });
         } finally {
           setSliderSaving(false);
         }
@@ -393,7 +423,7 @@ on<HTMLInputElement>(
   },
   "change",
 );
-on("#open-chat-setup", () => selectTab($("#tab-chat"), true));
+on("#open-chat-setup", () => openTabSection("chat", "steps", { focusTab: true }));
 // [button, action, confirm text, done text]: the arena-wide resets.
 const RESETS = [
   [
@@ -502,3 +532,14 @@ onSubmit("#crown-out-form", async () => {
 setInterval(() => {
   if (S.admin && !document.hidden) renderDuels();
 }, 5000);
+// The live socket brings duels, fighters and settings, but not how many overlays OBS has open. That count only comes
+// with a reload, so the Control room asks for one every 10 s while it is on screen, as Stream setup does.
+let deskRefreshing = false;
+let deskRefetchedAt = 0;
+setInterval(() => {
+  if (!S.admin || document.hidden || deskRefreshing || $("#app").hidden || $("#panel-live").hidden) return;
+  if (Date.now() - deskRefetchedAt < 10_000) return;
+  deskRefetchedAt = Date.now();
+  deskRefreshing = true;
+  load().finally(() => (deskRefreshing = false));
+}, 1000);

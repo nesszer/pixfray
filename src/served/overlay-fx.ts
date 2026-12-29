@@ -1,5 +1,16 @@
 // Duel effects: hit sparks and glows, the knockout push-in, shakes, floating text, dice, banners and sounds.
-import { ctx, DUEL_GROW, FLOOR, height, overlayHidden, players, size, switches, width } from "./overlay-stage.ts";
+import {
+  ctx,
+  DUEL_GROW,
+  FLOOR,
+  height,
+  mutedPreview,
+  overlayHidden,
+  players,
+  size,
+  switches,
+  width,
+} from "./overlay-stage.ts";
 import type { Player, Span } from "./overlay-stage.ts";
 import { dot } from "./pixels.ts";
 import { textWidth } from "./overlay-frame.ts";
@@ -112,10 +123,11 @@ export function outlined(text: string, x: number, y: number, maxWidth?: number) 
   ctx.fillText(text, x, y, maxWidth);
 }
 // The Duel sounds switch, or &sound=1 in the link (src/served/switches.ts): short synthesized blips, no audio
-// files. Browsers and OBS allow this without a click.
+// files. Browsers and OBS allow this without a click. The Control room's embedded preview stays silent (mutedPreview)
+// so it never plays the blips a second time over what OBS is already playing.
 let audio: AudioContext | null = null;
 export function playSound(kind: "hit" | "parry" | "ko" | "miss" | "chime" | "coin") {
-  if (!switches.overlaySound || overlayHidden()) return;
+  if (mutedPreview || !switches.overlaySound || overlayHidden()) return;
   try {
     audio ||= new AudioContext();
     const t = audio.currentTime,

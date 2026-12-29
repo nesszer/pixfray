@@ -2,9 +2,37 @@
 
 This guide is for a streamer adding PixFray to their Twitch channel. After you sign in (step 1),
 steps 2 to 5 below match the four steps of **Stream setup** on the mod controls page
-(`/admin/?channel=<you>#chat`), in the same order and under the same titles. pixfray.xyz answers
+(`/admin/?channel=<you>#chat/steps`), in the same order and under the same titles. pixfray.xyz answers
 chat with its own bot account, `pixfray`. Each step holds its own buttons and turns Done by itself
 once it works. Setup takes about 10 minutes.
+
+## How the mod controls page is laid out
+
+The page has five tabs: **Control room**, **Players**, **Rules**, **Characters** and **Stream setup**. The last
+four are split into sections behind a small switcher, so you pick the thing to configure and see only that: a rail
+beside the section on a wide screen, one scrolling row of chips above it on a phone. The address names both, and a
+reload keeps the section open (docs/PAGES.md, "Mod page sections").
+
+- Players (`#players`): **Ranks** `#players/ranks`, **Gift dollars** `#players/gift`, **Pair limit**
+  `#players/pair`, **Crown race** `#players/crown`.
+- Rules (`#rules`): **Duels** `#rules/duels`, **Ranking** `#rules/ranking`, **Check-ins** `#rules/checkins`,
+  **Dollars** `#rules/dollars`, **Shop** `#rules/shop`, **History** `#rules/history`. The five editable sections
+  are one form: edits made in several of them are kept while you switch, one **Save** writes them as a single
+  version with one note, and **Discard** drops them all. A section you changed, or one holding a value that is
+  wrong, is marked in the switcher in words, and the message names a wrong field in a section you closed and leads
+  you there. **History** lists past versions open, each with **Revert**.
+- Characters (`#characters`): **Viewer sprites** `#characters/review`, **Custom characters**
+  `#characters/custom`, **Custom pets** `#characters/pets`.
+- Stream setup (`#chat`): **Setup steps** `#chat/steps`, **Chat connection** `#chat/chat`, **Chat commands**
+  `#chat/commands`, **Channel points** `#chat/rewards`, **Help & power** `#chat/help`. The sample stream and the
+  test chat stay beside the steps and rest while another section is open. **Help & power** holds the sections
+  "If something doesn't work", "Test !daily while offline" and "Turn PixFray off".
+
+**Control room** is one desk and keeps its own address, `#live`. A link to a tab alone still opens it, at its first
+section. A section that doesn't apply to your channel, or that a moderator may not use, isn't in the switcher at all:
+**Chat commands** only once the bot is in your chat, **Channel points** only where Twitch offers channel points,
+**Chat connection** only where there is a bot to connect, and "Turn PixFray off" only for the broadcaster or the site
+owner. The marks the switcher shows are the same state the page already shows.
 
 ## 1. Sign in on /start
 
@@ -34,26 +62,29 @@ someone else's. The question waits 10 minutes; after that, sign in again.
   is in OBS. **Switch account** opens the same steps. Turn the wrong channel off with **Turn PixFray off** on its
   mod controls page first.
 
-After sign-in you land on the Stream setup tab of your mod controls. Later, opening `/admin/` while
+After sign-in you land on the Stream setup tab of your mod controls, open at its **Setup steps** section
+(`/admin/?channel=<you>#chat/steps`). Later, opening `/admin/` while
 signed in takes you straight to your channel, and signing in or out keeps you on the same page.
 
 ### Try a duel before you go live
 
-Beside the checklist (below it on a narrow screen) is a **Sample stream**: the overlay with made-up fighters. Under it
+Beside the checklist (below it on a narrow screen), inside **Setup steps**, is a **Sample stream**: the overlay
+with made-up fighters. Under it
 is a **Test chat** with `!fight @Mochi` already typed. Press **Send** and Bean and Mochi fight one duel in the sample
 stream, the way your viewers will see it. You can do this before the bot or OBS is connected.
 
 - Nothing is saved, nothing is posted in your Twitch chat and nothing shows on your stream.
 - If Send says the picture hasn't loaded yet, scroll to the sample stream and send again.
-- Changing a quick pick in the overlay step (character size, duel sounds, bot posts, bot replies) says in the test chat
-  what it changed. The sample stream reloads at the new character size.
+- Changing a quick pick on Stream setup (**Bot posts by itself**, **Bot replies**) says in the test chat what it
+  changed. Changing **Fighter size** on the **Control room** tab reloads the sample stream at the new size.
 - With reduced motion turned on in your system settings, the test chat gives the result without playing the duel.
 
 ## 2. Add the PixFray bot to your chat
 
 If you allowed the bot when you signed up, or when you click **Add the PixFray bot** and approve on
 Twitch, PixFray joins your chat as soon as you sign in, and this step is Done with the note **It joined when
-you signed in.** If that join fails, the page comes back with **Connect chat** highlighted and a status line
+you signed in.** If that join fails, the page comes back at the **Chat connection** section (`#chat/chat`) with
+**Connect chat** highlighted and a status line
 saying the bot is allowed. Press **Connect chat** to connect it. Nothing connects until you press it, and this
 step turns Done once chat is connected.
 
@@ -61,18 +92,19 @@ step turns Done once chat is connected.
   command a second.
 - The bot answers 11 commands: `!fight`, `!accept`, `!decline`,
   `!rematch`, `!daily`, `!wallet`, `!give` (`!pay` also works), `!ranks`, `!fray`, `!new` and `!feedback`. The
-  **Chat commands** section below the checklist adds your own text commands. `!checkin` still runs
+  **Chat commands** section (`#chat/commands`) adds your own text commands; it shows once the bot is in your chat.
+  `!checkin` still runs
   `!daily` once with "!checkin is now !daily." before the normal reply, `!changelog` runs `!new`
   with "!changelog is now !new.", and `!top` runs `!ranks` with "Use !ranks instead of !top.";
   rewards still count once per live stream, not per calendar day. Existing custom replies for those
   words keep working, but mods can't save new commands with those names. `!pet`, `!stats`, `!look`
   and `!elo` are retired: they answer one notice line pointing to the fighter page (or `!ranks` for
   `!elo`), show no old output, and an existing custom command with one of those names still wins.
-- Loot drops run on every channel with the bot. New channels start with a drop every 15 minutes and the `!fray` reminder every 30 minutes; a channel that already has settings keeps them. A broadcaster's or mod's `!drop` opens one now. Change the drops on the Rules tab under Loot drops and the reminder under Chat bot, or both with the setup step's **Bot posts by itself** pick.
+- Loot drops run on every channel with the bot. New channels start with a drop every 15 minutes and the `!fray` reminder every 30 minutes; a channel that already has settings keeps them. A broadcaster's or mod's `!drop` opens one now. Change the drops on the Rules tab's **Dollars** section (`#rules/dollars`) under Loot drops and the reminder under **Duels** (`#rules/duels`) in its Chat bot group, or both with the setup step's **Bot posts by itself** pick.
 
 Viewers' `!feedback <text>` messages are saved with their Twitch login and sent to the PixFray owner.
 
-A moderator, or the site owner looking at your channel, sees **Connect chat** instead. It works
+A moderator, or the site owner looking at your channel, sees **Connect chat** on this step instead. It works
 once you allowed the bot or made it a moderator.
 
 ## 3. Add the overlay to OBS
@@ -98,30 +130,53 @@ If two overlays connect at once, the step shows **Check** and says how many are 
 PixFray source added twice: delete the extra one under Sources in OBS. If you stream from two PCs, two is fine.
 Three or more means PixFray was added more than once.
 
-Below the link, **Overlay switches** turn overlay features on or off for your channel, so the link stays short.
-**Show overlay** is the master switch: turn it off and the whole overlay goes quiet on stream within seconds
-(fighters, nameplates, bubbles, duels, duel bars, banners, announcements, loot chests and coins, effects, the
-welcome fight and the status text, with no sound and a transparent background) while duels, chat commands, loot
-and ranks keep working. While it is off, a notice above the tabs on the mod page says the overlay is hidden on
-stream, with a **Show overlay** button to turn it back on. Turning it back on shows the present moment: fighters
-who are active now and any duel still running, with no replay of what happened while it was hidden.
-**Chat bubbles over fighters** shows each chat message and win taunt above the chatter's fighter, **Hit effects**
-draws the glow, sparks, shake and knockout push-in on a landed blow, and **Duel sounds** plays the short synthesized
-blips (off until you or the link turns it on). Flip a switch and open overlays change within seconds, with no new
-link (a hand-made link without `arena=1` doesn't follow them). Your mods can flip the same switches on the Rules tab.
+The overlay's look has one home: the **Control room** tab, the first tab of the mod controls
+(`/admin/?channel=<you>#live`). On its left is your stream: the overlay page loaded inside the mod page, muted, so it
+makes no sound there and is not counted as an overlay in OBS. It is open only while you have that tab in front of you.
+Under the picture are the moderation buttons: **Pause duels**, **Reset everyone's health** and **Cancel open duels and
+restart rounds**. On the right is one **Overlay** box, so you change the look while you watch it, and it holds
+**Copy link** too. An empty arena says fighters appear when viewers chat. Under the picture a line says whether OBS has
+the overlay open now: **OBS connected**, **Not open in OBS** with the link to this step, or how many are open.
+
+Every control in the **Overlay** box saves the moment you change it, and says saving, saved or failed under its row, so
+the link stays short instead of carrying options. A change another mod makes shows up in the box on its own.
+
+- **Show overlay on stream** is the master switch: turn it off and the whole overlay goes quiet on stream within seconds
+  (fighters, nameplates, bubbles, duels, duel bars, banners, announcements, loot chests and coins, effects, the
+  welcome fight and the status text, with no sound and a transparent background) while duels, chat commands, loot and
+  ranks keep working. While it is off the picture says **Hidden on stream** and a notice above the tabs on the mod page
+  says the overlay is hidden on stream, with a **Show overlay** button to turn it back on. Turning it back on shows the
+  present moment: fighters who are active now and any duel still running, with no replay of what happened while it was
+  hidden.
+- **Fighter size** sets how big the characters are on the overlay: Small (48 px), Medium (60 px, the default) or
+  Large (96 px). Saved for the channel, so open overlays change within seconds. An older link with `size=` keeps that
+  size until you copy the link again.
+- **Chat bubbles** shows each chat message and win taunt above the chatter's fighter.
+- **Hit effects** draws the glow, sparks, shake and knockout push-in on a landed blow.
+- **Duel sounds** plays the short synthesized blips (off until you or the link turns it on).
+- **Banner** picks where the duel announcement shows: **Off** (the default), **Top** or **Bottom**.
+
+A closed **More** at the bottom of the box holds the rest: an **Exact fighter size** slider (24 to 96 px), **Most
+characters on stream** (15 to 100; when it is full, the chatter who has been quiet longest leaves), **Open live
+overlay** (your overlay in its own tab) and **Open demo duel** (a preview with made-up chatters).
+
+Flip a control and open overlays change within seconds, with no new link (a hand-made link without `arena=1` doesn't
+follow them). You and your moderators change the same controls on the **Control room** tab; what each of you is allowed
+to save is unchanged.
 
 A link that already names one of these wins over the switch, because the page can't see the links you pasted: an
 older link with `bubbles=0`, `fx=off` or `show=0` keeps that feature hidden whatever the switch says, and one
 with `sound=1` keeps playing sounds after you turn **Duel sounds** off. Copy the link again to drop the old one.
 
-The step also has four quick picks, each one saved on its own:
+The step has two quick picks of its own, each one saved on its own:
 
-- **Character size** sets how big the characters are on the overlay (60 px by default: Small 48, Medium 60, Large 96). Saved for the channel, so open overlays change within seconds. An older link with `size=` keeps that size until you copy the link again.
-- **Duel sounds** turns the duel blips on or off, the same as the overlay switch above.
 - **Bot posts by itself** sets the loot drops and the `!fray` reminder: loot every 15 minutes with the reminder every 30 (**lively**, the default for new channels), or loot every 30 minutes with no reminder (**chill**).
 - **Bot replies** picks the full chat lines (the default) or compact ones: short lines with just the result.
 
-To change them later: on the Rules tab, the reminder and compact replies are under **Chat bot**, the loot timing under **Loot drops** and duel sounds under **Overlay**. The size slider is on the Stream setup tab, under **Overlay settings**.
+To change them later: on the Rules tab's **Duels** section (`#rules/duels`) the reminder and compact replies are
+under **Chat bot**, and on its **Dollars** section (`#rules/dollars`) the loot timing is under **Loot drops**.
+**Show loot drops on the overlay** is with them, since it belongs to loot. Everything else about the overlay's look is on
+the **Control room** tab, not on the Rules tab or in the setup steps.
 
 A chatter who hasn't chosen a character walks on as a random one that nobody on stage is wearing and that isn't
 a recolour of one on stage (the pick repeats only when every character family is taken). Characters viewers
@@ -140,12 +195,14 @@ it, click **Connect mod access** and approve the permission while signed in to T
 is never folded: it always shows its text and button, so your moderators' status stays in view.
 
 Moderators can edit chat commands, use Clear arena, change the balance and review viewer sprites.
-The Rules tab's Check-ins group has **Highest stat level that counts** (16 by default): fighters' upgrade levels above it
+The Rules tab's **Check-ins** section (`#rules/checkins`) has the Check-ins group's **Highest stat level that
+counts** (16 by default): fighters' upgrade levels above it
 stay saved but don't count in your channel's duels.
 Viewers spend their points on six stats (power, guard, luck, crit, dodge and counter) on their
 fighter page; docs/DUELS.md lists what each one does.
-Only you (or the site owner) can click **Reset all ranks**, **Turn PixFray off** or move chat from
-another site. **Reset all ranks** works up to 5 times a day (UTC).
+Only you (or the site owner) can click **Reset all ranks** on the Players tab's **Ranks** section
+(`#players/ranks`), **Turn PixFray off** on Stream setup's **Help & power** section (`#chat/help`) or move chat from
+another site. **Reset all ranks** works up to 5 times a day (UTC). A moderator who can't use a section doesn't see it.
 
 The step reads differently depending on who looks at it. You, the broadcaster, get the button.
 A moderator, or the site owner looking at your channel, is told that you have to connect it.
@@ -157,7 +214,9 @@ the mod controls keeps it alive. A lapsed step shows an "Expired" badge and the 
 ## 6. Review viewer sprites
 
 Viewers can turn any picture into a pixel sprite on your fighter page. Nothing reaches the stream until you or a
-moderator approves it under **Viewer sprites waiting for review** on the Characters tab. Approving puts the viewer in
+moderator approves it under **Viewer sprites waiting for review** on the Characters tab's **Viewer sprites** section
+(`#characters/review`); its entry in the tab's switcher says how many are waiting, and so does the tab.
+Approving puts the viewer in
 their sprite; **Turn down** drops the picture; an approved sprite can be removed later. Each viewer can send 6 a day;
 the AI redraw is limited to 3 per viewer and 60 per channel a day. After 3 failed redraws in a day, a viewer can try
 again the next day (UTC); the pixel version always works. On stream, an approved sprite walks, breathes while it stands,
@@ -210,7 +269,7 @@ the page asks you to allow them again.
 
 The same answers are under "If something doesn't work" at the bottom of Stream setup.
 
-- **The overlay is blank in OBS:** check that **Show overlay** is turned on under **Overlay settings** first,
+- **The overlay is blank in OBS:** check that **Show overlay on stream** is turned on on the **Control room** tab first,
   then click **Copy link** again and paste the link, check 1920 × 1080, turn off "Shutdown source when not visible", then
   right-click the source and choose Refresh.
 - **The bot doesn't answer:** check that **Add the PixFray bot** is Done, then type `!fray debug`;
@@ -231,7 +290,7 @@ The same answers are under "If something doesn't work" at the bottom of Stream s
   most recent chatters. A chatter sent off to make room for a newer one comes back when they chat
   again. Chatters who don't fit yet, or who left because the window got narrower or the limit
   dropped, walk on once there is room (with `arena=1`). The stage holds about 29 fighters at
-  1920 px and the default size; lowering **Character size** under **Overlay settings** (or a smaller `size=` in an older link, docs/PAGES.md) fits more.
+  1920 px and the default size; lowering **Fighter size** on the **Control room** tab (or a smaller `size=` in an older link, docs/PAGES.md) fits more.
 - **Mod access expired:** your moderators can't open the mod controls. Click **Reconnect mod
   access** under **Let your moderators help** while signed in to Twitch as yourself.
 - **"You've signed in 50 times today":** plain sign-ins wait until 00:00 UTC. The links that reconnect mod access,

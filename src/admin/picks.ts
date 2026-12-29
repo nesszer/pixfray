@@ -1,4 +1,5 @@
-// The four quick picks under "Add the overlay to OBS": each one saves a config patch, one save at a time.
+// The quick picks: the bot picks under "Add the overlay to OBS" and the Fighter size picks in the Control room's
+// Overlay box. Each pick saves a config patch, and every box reports to its own status line.
 import { errorText, $, setStatus } from "../ui.ts";
 import { S, admin, load, post } from "./state.ts";
 import { say } from "./setup-side.ts";
@@ -28,10 +29,6 @@ const CHOICES: Record<string, Record<string, Choice>> = {
       note: "setup pick: character size large",
     },
   },
-  "pick-sound": {
-    off: { done: "Duel sounds: silent fights", patch: { overlaySound: false }, note: "setup pick: duel sounds off" },
-    on: { done: "Duel sounds: hits play in OBS", patch: { overlaySound: true }, note: "setup pick: duel sounds on" },
-  },
   "pick-loot": {
     chill: { done: "Bot posts: loot every 30 min", patch: LOOT.chill, note: "setup pick: bot posts chill" },
     lively: { done: "Bot posts: loot every 15 min", patch: LOOT.lively, note: "setup pick: bot posts lively" },
@@ -42,15 +39,37 @@ const CHOICES: Record<string, Record<string, Choice>> = {
   },
 };
 
-const picks = $<HTMLElement>("#picks");
-const status = $<HTMLParagraphElement>("#picks-status");
+// One box of picks with the status line its saves report to.
+type Bucket = { box: HTMLElement; status: HTMLParagraphElement; queued: number; failure: string };
+const botPicks: Bucket = {
+  box: $<HTMLElement>("#picks"),
+  status: $<HTMLParagraphElement>("#picks-status"),
+  queued: 0,
+  failure: "",
+};
+const sizePicks: Bucket = {
+  box: $<HTMLElement>("#cr-size-picks"),
+  status: $<HTMLParagraphElement>("#cr-size-status"),
+  queued: 0,
+  failure: "",
+};
+const BUCKETS = [botPicks, sizePicks];
+
+// Which bucket saves each pick group.
+const GROUPS: { name: string; bucket: Bucket }[] = [
+  { name: "pick-size", bucket: sizePicks },
+  { name: "pick-loot", bucket: botPicks },
+  { name: "pick-reply", bucket: botPicks },
+];
+
 const size = $<HTMLInputElement>("#size");
-const radios = (name: string) => [...picks.querySelectorAll<HTMLInputElement>('input[name="' + name + '"]')];
+const radios = (box: Element, name: string) => [
+  ...box.querySelectorAll<HTMLInputElement>('input[name="' + name + '"]'),
+];
 
 // The saved value of each pick group; undefined when the config matches neither Chill nor Lively.
 function saved(name: string): string | undefined {
   const c = admin().config;
-  if (name === "pick-sound") return c.overlaySound ? "on" : "off";
   if (name === "pick-reply") return c.botCompact ? "short" : "full";
   if (name === "pick-size") return String(c.overlaySize ?? 60);
   return Object.entries(LOOT).find(
@@ -58,12 +77,10 @@ function saved(name: string): string | undefined {
   )?.[0];
 }
 
-// Saves run one at a time. They send no baseVersion: a pick sets only its own fields, so another mod's save can't conflict.
+// Saves run one at a time across both boxes. They send no baseVersion: a pick sets only its own fields, so another
+// mod's save can't conflict.
 let queue: Promise<void> = Promise.resolve();
-let queued = 0;
-let sizeQueued = 0;
 let restoreSize = false;
-let failure = ""; // why a save in this run failed; it stays on screen when a later one works
 let sliderSaving = false;
 let sizeDragging = false;
 size.addEventListener("pointerdown", () => {
@@ -75,71 +92,74 @@ const sizeReleased = () => {
 globalThis.addEventListener("pointerup", sizeReleased);
 globalThis.addEventListener("pointercancel", sizeReleased);
 export const isSizeDragging = () => sizeDragging;
-export const sizePickSaving = () => sizeQueued > 0;
+export const sizePickSaving = () => sizePicks.queued > 0;
 export function setSliderSaving(saving: boolean) {
   sliderSaving = saving;
 }
-// Keeps the slider on the saved config unless the user is editing it or a save is running.
+// Keeps the slider on the saved config unless the user is editing it or a size save is running.
 export function syncSizeControl(next: string) {
-  if (document.activeElement === size || sizeDragging || sliderSaving || sizeQueued > 0) return;
+  if (document.activeElement === size || sizeDragging || sliderSaving || sizePicks.queued > 0) return;
   if (size.value !== next) {
     size.value = next;
     size.dispatchEvent(new Event("input"));
   }
 }
 
-function save(choice: Choice, line: string | undefined, isSize = false) {
-  if (!queued) failure = "";
-  queued += 1;
-  if (isSize) sizeQueued += 1;
-  setStatus(status, "Saving…");
+function save(choice: Choice, line: string | undefined, bucket: Bucket) {
+  if (!bucket.queued) bucket.failure = "";
+  bucket.queued += 1;
+  setStatus(bucket.status, "Saving…");
   const run = async () => {
     const r = await post({ action: "config", payload: { patch: choice.patch, note: choice.note } });
     if (r.ok && line) say(line);
-    if (isSize) restoreSize = !r.ok;
+    if (bucket === sizePicks) restoreSize = !r.ok;
     // Right even when the reload below fails. A new object: the Rules form compares its fields with the one it was built from.
     if (r.ok) S.admin = { ...admin(), config: { ...admin().config, ...choice.patch } };
-    else failure = "Couldn't save: " + errorText(r).replace(/\.$/, "") + ".";
+    else bucket.failure = "Couldn't save: " + errorText(r).replace(/\.$/, "") + ".";
     await load();
-    if (isSize) sizeQueued -= 1;
-    queued -= 1;
-    if (queued) return;
-    if (failure) setStatus(status, failure, "error");
-    else setStatus(status, "Saved. " + choice.done + ".", "ok");
+    bucket.queued -= 1;
     renderPicks();
+    // A burst of picks in one box stays on "Saving…" until every queued write finishes, then reports the first failure.
+    if (bucket.queued) return;
+    setStatus(bucket.status, bucket.failure || "Saved. " + choice.done + ".", bucket.failure ? "error" : "ok");
   };
   queue = queue.then(run, run);
 }
 
-// Keeps the radios on the saved config. Skipped while saves are queued, so a pick the user just made stays until it saves.
+// Keeps the radios on the saved config. Skipped while that box has a save queued, so a pick the user just made
+// stays on screen until it is saved.
 export function renderPicks() {
   if (!S.admin) return;
-  const a = admin();
-  for (const bot of picks.querySelectorAll<HTMLElement>(".bot")) bot.hidden = !a.chatBot;
-  if (queued > 0) return;
-  if (restoreSize) {
-    restoreSize = false;
-    syncSizeControl(String(admin().config.overlaySize ?? 60));
-  }
-  for (const name of Object.keys(CHOICES)) {
-    if (name === "pick-size" && (document.activeElement === size || sizeDragging || sliderSaving || size.disabled))
-      continue;
-    for (const input of radios(name)) input.checked = input.value === saved(name);
+  // without the PixFray bot the bot picks have nothing to change; stream.ts hides the box again once OBS is connected
+  if (!admin().chatBot) botPicks.box.hidden = true;
+  for (const { name, bucket } of GROUPS) {
+    if (bucket.queued > 0) continue;
+    if (name === "pick-size") {
+      if (restoreSize) {
+        restoreSize = false;
+        syncSizeControl(String(admin().config.overlaySize ?? 60));
+      }
+      if (document.activeElement === size || sizeDragging || sliderSaving || size.disabled) continue;
+    }
+    for (const input of radios(bucket.box, name)) input.checked = input.value === saved(name);
   }
 }
 
-picks.addEventListener("change", (e) => {
-  if (!(e.target instanceof HTMLInputElement)) return;
-  const { name, value } = e.target;
-  if (name === "pick-size") {
-    size.value = value;
-    size.dispatchEvent(new Event("input"));
-  }
-  const choice = CHOICES[name]?.[value];
-  if (choice) save(choice, pickLine(name, value), name === "pick-size");
-});
+for (const bucket of BUCKETS)
+  bucket.box.addEventListener("change", (e) => {
+    // a radio group's change event always names the radio the user picked
+    if (!(e.target instanceof HTMLInputElement)) return;
+    const { name, value } = e.target;
+    if (name === "pick-size") {
+      size.value = value;
+      size.dispatchEvent(new Event("input"));
+    }
+    const choice = CHOICES[name]?.[value];
+    if (choice) save(choice, pickLine(name, value), bucket);
+  });
 
-// The slider is the size's only home: moving it to a pick checks that pick, and any other value checks none.
+// The slider in "More overlay options" is the size's exact value: moving it onto a pick checks that pick, and any
+// other value checks none.
 size.addEventListener("input", () => {
-  for (const input of radios("pick-size")) input.checked = input.value === size.value;
+  for (const input of radios(sizePicks.box, "pick-size")) input.checked = input.value === size.value;
 });

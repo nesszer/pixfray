@@ -283,7 +283,8 @@ test("overlay hidden and shown: no drawing or sound while hidden, no backlog whe
 });
 
 // Runs an overlay scenario in a clean Node process with browser stubs, so module state (size, zoom, draw loop,
-// welcome fight, players) starts fresh for each join case between overlayShown and overlaySize.
+// welcome fight, players) starts fresh for each join case between overlayShown and overlaySize. `inFrame` says
+// whether the page runs inside an iframe (window.self !== window.top), which is what mutes an embedded preview.
 const repoRoot = path.join(import.meta.dirname, "..");
 const servedUrl = pathToFileURL(path.join(repoRoot, "src", "served") + "/").href;
 function runNode(args: string[]): Promise<string> {
@@ -294,7 +295,7 @@ function runNode(args: string[]): Promise<string> {
     });
   });
 }
-async function overlayRuntime<T>(query: string, w: number, h: number, body: string): Promise<T> {
+async function overlayRuntime<T>(query: string, w: number, h: number, body: string, inFrame = false): Promise<T> {
   const script = `
 const g = globalThis;
 const stats = { cleared: 0, rafCalls: 0, audioCreated: 0, transforms: [] };
@@ -347,6 +348,8 @@ g.document = {
   createElement() { return { getContext: () => null }; },
 };
 g.window = g;
+g.self = g;
+g.top = ${inFrame ? "{}" : "g"};
 g.innerWidth = ${w};
 g.innerHeight = ${h};
 g.devicePixelRatio = 1;
@@ -854,4 +857,42 @@ return { urlSize: stage.urlSize, sizes, hidden };
   assert.equal(r.urlSize, 48, "the link's size= is read");
   assert.deepEqual(r.sizes, [48, 48, 48], "the link's size wins over every channel setting");
   assert.deepEqual(r.hidden, [false, true, false], "the overlay hides and shows normally");
+});
+
+type PreviewMute = { muted: boolean; hidden: boolean; audio: number };
+
+// The overlay is silent whenever it is not the OBS scene: the Control room tab embeds ?preview=1 in an iframe
+// (overlay-stage.ts mutedPreview), and mute=1 silences any page, while a top-level overlay keeps its duel sound.
+const MUTE_PROBE = `
+await stage.configure();
+sync.acceptArenaSnapshot({
+  revision: 1, paused: false, build: "x",
+  config: makeConfig({ overlayShown: true, overlaySound: true }),
+  players: [makeProfile(1), makeProfile(2)], duels: [], events: [],
+});
+fx.playSound("hit");
+return { muted: stage.mutedPreview, hidden: stage.overlayHidden(), audio: stats.audioCreated };
+`;
+
+test("an embedded preview and mute=1 stay silent, and top-level OBS still plays the blip", async () => {
+  const framed = await overlayRuntime<PreviewMute>(
+    "?arena=1&channel=nesszerra&preview=1",
+    1920,
+    1080,
+    MUTE_PROBE,
+    true,
+  );
+  assert.equal(framed.muted, true, "?preview=1 inside an iframe is muted");
+  assert.equal(framed.hidden, false, "the preview still shows the overlay");
+  assert.equal(framed.audio, 0, "a muted preview: playSound opens no AudioContext");
+
+  const forced = await overlayRuntime<PreviewMute>("?arena=1&channel=nesszerra&mute=1", 1920, 1080, MUTE_PROBE);
+  assert.equal(forced.muted, true, "mute=1 mutes even a top-level page");
+  assert.equal(forced.hidden, false, "mute=1 silences only, it never hides the overlay");
+  assert.equal(forced.audio, 0, "mute=1: playSound opens no AudioContext");
+
+  const obs = await overlayRuntime<PreviewMute>("?arena=1&channel=nesszerra", 1920, 1080, MUTE_PROBE);
+  assert.equal(obs.muted, false, "a top-level OBS page is not muted");
+  assert.equal(obs.hidden, false, "OBS shows the overlay");
+  assert.equal(obs.audio, 1, "OBS: the blip opens its one AudioContext");
 });

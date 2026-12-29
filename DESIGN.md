@@ -129,6 +129,10 @@ All in `public/dashboard.css`; use these names instead of new ones.
   (`td.num`, `tr.total`, `tr.me`, `tr.podium`), `.bars`.
 - **Controls:** `.btn`, `.btn-primary`, `.btn-small`, `.btn-danger`, `.badge[.positive|.negative|.warning]`,
   `.toolbar`, `.controls`, `.config-grid`, `.config-bar` (sticky Save), `.tabs`, `.filter-buttons`, `.swatches`.
+- **Mod page sections** (`src/admin/sections.css`): `.sec-layout` > `.sec-nav` > `.sec-link`, one section open at a
+  time and keyed by `#<tab>/<section>`. Wide screens get a sticky left rail beside `.sec-main`; phones get one
+  scrolling chip row that fades at the edge when `.sec-nav` has `.can-scroll-right`. The open section's link holds
+  `aria-current="true"`; this is a `nav` of links, never a `role="tablist"` nested inside the page's `.tabs`.
 - **PixFray pieces:** `.showcase` (3D stage with lock-on), `.preview` (on-stream view),
   `.char-grid` > `.char-option`, `.build-bar` > `.build`, `.upgrade-list`, `.checklist`, `.setup-steps`,
   `.obs-tile` (drag into OBS), `#picks` (setup quick picks: `label.pick` in a `fieldset`, lock-on when checked),

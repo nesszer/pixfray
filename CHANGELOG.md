@@ -15,6 +15,29 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.41.0 - 2026-12-29
+
+The first tab of the mod page is now the Control room. A streamer or mod sees the real stream overlay there and changes it from the same screen, without switching tabs. The Overlay box holds every overlay switch, the fighter size, the banner, and the OBS link. The picture is a muted live preview. It loads only while the tab is open and the browser window is visible, so it holds no connection when hidden.
+
+Each overlay control now has one home on the Control room. The overlay switches were removed from the Rules tab, and the Overlay settings box was removed from Stream setup. Stream setup keeps the first-time steps and points to the Control room for overlay settings.
+
+- `admin/index.html`: the Live tab is labelled Control room, with the overlay picture, Overlay box and moderation buttons at the top.
+- `src/admin/control-room.ts`: mounts the muted preview iframe only while the tab is open and visible.
+- `src/served/overlay-stage.ts` and `src/served/overlay-fx.ts`: the preview does not play sound.
+- `src/admin/rules.ts`: the Overlay group is removed from the Rules tab.
+
+The four tabs after the Control room on the mod controls page (`/admin/`) have a second layer. Each one gets a section switcher: a rail beside the section on a wide screen, one scrolling row of chips above it on a phone. A mod or streamer picks the thing to configure and sees only that, instead of a page of everything at once. The address names the section, so `#rules/shop` opens Rules at Shop, a reload keeps it, and going back to a tab in the same visit reopens the section left there. Old tab-only addresses still open their tab, at its first section.
+
+Rules is still one form. Edits made in several sections are kept while switching, one Save writes them as a single version, and Discard drops them all. A section with unsaved edits or a wrong value says so in the switcher in words, and an error in a section that is closed names the field and leads to it. The switcher also shows what needs attention without opening anything: how many viewer sprites wait for review, and on Stream setup how many steps are undone or whether chat is disconnected. A section a channel or a mod's rights hides is absent from the switcher too, and permissions are unchanged.
+
+The sample stream and the test chat stay beside the setup steps, where they help, and stop running while another section is open. The offline `!daily` test, the trouble notes and Turn PixFray off sit together under Help & power. Long explanations are cut to one line, with the rest behind a closed More. Nothing was removed, and no control changed what it does.
+
+- `src/admin/sections.ts` and `src/admin/sections.css`: the one section switcher, used by all four tabs.
+- `admin/index.html`: Players, Rules, Characters and Stream setup split into their sections.
+- `src/admin/state.ts`: the `#<tab>/<section>` address, the last section per tab for a visit, and old tab hashes.
+- `src/admin/rules.ts`: one form across the Rules sections, with a per-section edited or error mark.
+- `src/admin/setup-side.ts` and `src/admin/stream.ts`: the sample stream and its refresh pause off screen.
+
 ## 0.40.0 - 2026-12-29
 
 A one-minute PixFray video on the home page, between the arena and the setup steps. It loads only on press.

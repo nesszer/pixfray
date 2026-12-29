@@ -5,6 +5,16 @@ import { parseAdmin, parseAdminSnapshot, parseAnswer, parseLeaderboard } from ".
 import type { Access, Admin, ChatStatus, LeaderRow, Session } from "../parse.ts";
 import { isObject, warnOnce } from "../served/parse.ts";
 import { ROOM_FULL_CODE, ROOM_FULL_RESET_MS, roomFullWaitMs } from "../served/room-full.ts";
+import {
+  mountAllSections,
+  isLayeredTab,
+  lastSection,
+  firstVisibleSection,
+  isSectionVisible,
+  currentSection,
+  selectSection,
+  refreshScrollFades,
+} from "./sections.ts";
 import site from "../../site.config.js";
 
 export const S: {
@@ -29,10 +39,27 @@ export const broadcasterHere = () => !!S.access?.broadcaster || (!!S.access?.own
 export const BARE = !CHANNEL_PICKED;
 const actionStatus = $<HTMLParagraphElement>("#action-status");
 
-// ---------- tabs ----------
-// One panel at a time; the URL hash (#players, #rules, ...) keeps the tab across reloads and links.
+// ---------- tabs and sections ----------
+// One panel at a time, and inside Players, Rules, Characters and Stream setup one section at a time
+// (src/admin/sections.ts). The address keeps both: #rules/shop opens Rules at Shop; the Control room stays bare.
 const TABS = [...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
-export function selectTab(tab: HTMLElement, focus = false) {
+let onScreen = "live"; // which tab is open, so picking a section writes the address of the tab it belongs to
+
+function writeAddress(tab: string, section: string) {
+  // The Control room is the page's default, so it keeps the bare address instead of carrying #live.
+  const hash = tab === "live" ? "" : section && isLayeredTab(tab) ? "#" + tab + "/" + section : "#" + tab;
+  if (location.hash === hash) return;
+  history.replaceState(null, "", hash || location.pathname + location.search);
+}
+
+// The section a layered tab opens on: the one asked for, else the one this visit left it on, else its first.
+function targetSection(tab: string, section: string | undefined) {
+  const wanted = section ?? lastSection(tab);
+  return wanted && isSectionVisible(tab, wanted) ? wanted : firstVisibleSection(tab);
+}
+
+export function selectTab(tab: HTMLElement, focus = false, section?: string) {
+  const name = tab.id.slice(4);
   for (const t of TABS) {
     const on = t === tab;
     t.setAttribute("aria-selected", String(on));
@@ -40,10 +67,38 @@ export function selectTab(tab: HTMLElement, focus = false) {
     $("#panel-" + t.id.slice(4)).hidden = !on;
   }
   if (focus) tab.focus();
-  const hash = "#" + tab.id.slice(4);
-  if (location.hash !== hash)
-    history.replaceState(null, "", hash === "#live" ? location.pathname + location.search : hash);
+  onScreen = name;
+  if (isLayeredTab(name)) selectSection(name, targetSection(name, section), { updateHash: false });
+  writeAddress(name, currentSection(name));
+  refreshScrollFades(name); // the chip row was measured while the panel hid it
 }
+
+// #players/ranks opens Players at Ranks; an old bare address (#players, #rules, #characters, #chat, #live) or a
+// section this channel can't use opens the tab at its first section, not a section from earlier in the visit.
+function openFromHash() {
+  const [rawTab, rawSection] = location.hash.slice(1).split("/");
+  const tab = rawTab || "live";
+  const button = document.getElementById("tab-" + tab) || $<HTMLElement>("#tab-live");
+  selectTab(button, false, rawSection === undefined ? firstVisibleSection(tab) : rawSection);
+}
+
+// Opens a tab on one of its sections, for the links and scripts that land inside a tab: a setup step, the chat box,
+// version history. Returns false when the page has no such tab.
+export function openTabSection(tab: string, section?: string, opts: { focusTab?: boolean; focusLink?: boolean } = {}) {
+  const button = document.getElementById("tab-" + tab);
+  if (!button) return false;
+  selectTab(button, !!opts.focusTab, section);
+  if (opts.focusLink) focusSectionLink(tab, currentSection(tab));
+  return true;
+}
+
+function focusSectionLink(tab: string, key: string) {
+  if (!key) return;
+  const panel = $<HTMLElement | null>("#panel-" + tab);
+  const link = panel && $<HTMLElement | null>('[data-section-link="' + CSS.escape(key) + '"]', panel);
+  link?.focus({ preventScroll: true });
+}
+
 for (const t of TABS) {
   t.addEventListener("click", () => selectTab(t));
   t.addEventListener("keydown", (e) => {
@@ -53,7 +108,9 @@ for (const t of TABS) {
     selectTab(next, true);
   });
 }
-selectTab(document.getElementById("tab-" + location.hash.slice(1)) || $("#tab-live"));
+mountAllSections(() => writeAddress(onScreen, currentSection(onScreen)));
+addEventListener("hashchange", openFromHash);
+openFromHash();
 
 // ---------- rendering ----------
 // The entry lists every renderer in page order; the `ranks` ones also redraw when the leaderboard loads.

@@ -17,18 +17,23 @@ import {
 import { skyBackdrop } from "./scrub.ts";
 import site from "../site.config.js";
 import { parseAccess, parseAnswer, parseSession } from "./parse.ts";
-import { S, BARE, RENDER, gate, load, loadLeaderboard, connectLive } from "./admin/state.ts";
+import { S, BARE, RENDER, gate, load, loadLeaderboard, connectLive, openTabSection } from "./admin/state.ts";
 import { renderSummary, renderDuels, renderPlayers, renderRanks, renderCrownOut } from "./admin/arena.ts";
 import { renderConfig, renderHistory } from "./admin/rules.ts";
 import { renderUsage, loadCustom, loadPets, loadSprites, mountUploads } from "./admin/characters.ts";
 import { renderChat, renderChecklist, renderCheckinTest, noteBotJoined, openSetupStep } from "./admin/stream.ts";
 import { renderBotCommands, renderPoints, renderPower } from "./admin/channel.ts";
 import { renderPicks } from "./admin/picks.ts";
+import { initControlRoom, renderControlRoom } from "./admin/control-room.ts";
 import { initSetupSide } from "./admin/setup-side.ts";
+import { isSectionVisible, refreshAllScrollFades } from "./admin/sections.ts";
 import "./admin/setup.css";
+import "./admin/control-room.css";
+import "./admin/sections.css";
 
 RENDER.all = [
   renderSummary,
+  renderControlRoom,
   renderDuels,
   renderPlayers,
   renderRanks,
@@ -72,10 +77,12 @@ const GATE_REASONS: Record<string, string | undefined> = {
     CHANNEL +
     " hasn't connected mod access yet, so moderators can't sign in until they do it on their Stream setup page.",
 };
-// Back from a Twitch permission: "Connect mod access" (?mods=) or "Allow channel point rewards" (?points=).
-const RETURNS: Record<string, { status: string; texts: Record<string, string | undefined> }> = {
+// Back from a Twitch permission: "Connect mod access" (?mods=) or "Allow channel point rewards" (?points=). The note
+// is written into a Stream setup section, so the page opens that section too.
+const RETURNS: Record<string, { status: string; section: string; texts: Record<string, string | undefined> }> = {
   mods: {
     status: "#check-status",
+    section: "steps",
     texts: {
       connected: "Mod access is connected. Your Twitch moderators can sign in to this page now.",
       denied: "The Twitch permission was cancelled, so mod access isn't connected.",
@@ -84,6 +91,7 @@ const RETURNS: Record<string, { status: string; texts: Record<string, string | u
   },
   points: {
     status: "#points-status",
+    section: "rewards",
     texts: {
       connected: "Channel point rewards are allowed. Add a reward below.",
       denied: "The Twitch permission was cancelled, so PixFray can't make channel point rewards.",
@@ -161,7 +169,9 @@ async function init() {
     );
   $("#gate").hidden = true;
   $("#app").hidden = false;
+  refreshAllScrollFades(); // the chip rows were measured while the page hid behind the gate
   initSetupSide();
+  initControlRoom();
   $("#dev-link").hidden = $("#dev-section").hidden = !S.access.owner;
   $("#owner-chat").hidden = !S.access.owner || CHANNEL !== site.defaultChannel;
   const [loaded] = await Promise.all([load(), loadLeaderboard(), loadCustom(), loadPets(), loadSprites()]);
@@ -170,34 +180,41 @@ async function init() {
     return loaded === false ? retry("Couldn't load the arena right now. Try again in a minute.") : undefined;
   if (S.admin.channelState !== "paused") connectLive();
   const params = new URLSearchParams(location.search);
-  for (const [name, { status, texts }] of Object.entries(RETURNS)) {
+  for (const [name, { status, section, texts }] of Object.entries(RETURNS)) {
     const value = params.get(name),
       // without the parameter this looks up "null", which isn't a key
       text = texts[value as string];
     if (!text) continue;
     setStatus($(status), text, value === "connected" ? "ok" : "error");
+    openTabSection("chat", section);
     dropParam(name);
   }
   // The server connected the bot to chat: the bot step says so.
   if (params.get("bot") === "joined") {
     dropParam("bot");
+    openTabSection("chat", "steps");
     noteBotJoined();
   }
-  // Back from "Add the PixFray bot" (/auth/login?connect=bot) or sign-up with channel:bot. The address never writes:
-  // it only points at Connect chat, and a click there connects the bot.
+  // Back from "Add the PixFray bot" (/auth/login?connect=bot) or sign-up with channel:bot. Connect chat and the bot
+  // step sit in two sections, so this lands on the one the mod can use and puts them on it.
   if (params.get("bot") === "allowed") {
     dropParam("bot");
     const c = S.admin.chatStatus || {};
     if (S.admin.chatBot?.login && !(c.connected && c.source === "twitch")) {
+      const allowed = "The PixFray bot is allowed for this channel. Press Connect chat to connect it.";
+      setStatus($("#bot-status"), allowed, "ok");
+      setStatus($("#chat-status"), allowed, "ok");
       openSetupStep("check-bot");
-      const connect = $<HTMLButtonElement>("#connect-chat");
-      setStatus(
-        $("#bot-status"),
-        "The PixFray bot is allowed for this channel. Press Connect chat to connect it.",
-        "ok",
-      );
-      connect.scrollIntoView({ block: "center" });
-      connect.focus();
+      if (isSectionVisible("chat", "chat")) {
+        openTabSection("chat", "chat");
+        const connect = $<HTMLButtonElement>("#connect-chat");
+        connect.scrollIntoView({ block: "center" });
+        connect.focus();
+      } else {
+        const step = $("#check-bot");
+        step.scrollIntoView({ block: "center" });
+        step.focus({ preventScroll: true });
+      }
     }
   }
   mountUploads();

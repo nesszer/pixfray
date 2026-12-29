@@ -1,7 +1,9 @@
 // The channel's own extras on the Stream setup tab: the bot's text commands and counters, channel point rewards, and
 // turning PixFray off.
 import { errorText, h, $, setStatus, dateTime, on, onSubmit, busy, button, row, emptyRow, CHANNEL } from "../ui.ts";
-import { S, admin, liveChat, mayBroadcast, broadcasterHere, post, load, selectTab, connectLive } from "./state.ts";
+import { S, admin, liveChat, mayBroadcast, broadcasterHere, post, load, openTabSection, connectLive } from "./state.ts";
+import { setSectionVisible } from "./sections.ts";
+import { syncHelpBadge } from "./stream.ts";
 import { webHref } from "../safe-href.ts";
 
 // ---------- the bot's own text commands (server/botcommands.ts), shown while the PixFray bot reads chat ----------
@@ -22,6 +24,8 @@ export function renderBotCommands() {
     data = a.botCommands || { commands: [], counters: [] },
     section = $("#bot-commands");
   section.hidden = !(a.chatBot && chat.connected === true);
+  // the section leaves the switcher with its box (src/admin/sections.ts)
+  setSectionVisible("chat", "commands", !section.hidden);
   const key = JSON.stringify(data),
     focused = document.activeElement;
   // keep a counter being typed into
@@ -144,6 +148,8 @@ export function renderPoints() {
   const a = admin(),
     p = a.points;
   $("#points").hidden = !p;
+  // a channel without the rewards box loses the section from the switcher too (src/admin/sections.ts)
+  setSectionVisible("chat", "rewards", Boolean(p));
   if (!p) return;
   const { rewards, redemptions } = p,
     max = p.limits.maxRewards,
@@ -266,10 +272,11 @@ export function renderPower() {
         ? h(
             "a",
             {
-              href: "#chat",
+              href: "#chat/help",
               onclick: (e: Event) => {
                 e.preventDefault();
-                selectTab($("#tab-chat"));
+                // the switch lives in the Help & power section, so open it before scrolling to it
+                openTabSection("chat", "help");
                 $("#channel-power").scrollIntoView({ block: "center" });
                 powerToggle.focus({ preventScroll: true });
               },
@@ -278,6 +285,7 @@ export function renderPower() {
           )
         : CHANNEL + " can turn it back on.",
     );
+  syncHelpBadge();
 }
 on("#power-toggle", async (b) => {
   const pause = admin().channelState !== "paused";

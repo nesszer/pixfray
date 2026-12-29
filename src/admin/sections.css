@@ -1,0 +1,272 @@
+/* The mod page's section switcher: one section of a tab open at a time, with the other sections one click away.
+   Wide screens get a sticky rail beside the section; phones get one scrolling chip row above it. */
+
+/* Desktop: the rail is a left rule with a marked edge, never a filled gold box or a card frame. */
+@media (min-width: 901px) {
+  .sec-layout {
+    display: grid;
+    grid-template-columns: 184px minmax(0, 1fr);
+    gap: var(--space-5);
+    align-items: start;
+    /* a short section still sits beside the whole rail instead of pulling it up */
+    min-height: 280px;
+  }
+  .sec-nav {
+    position: sticky;
+    top: var(--space-4);
+  }
+  .sec-nav ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    border-left: 1px solid var(--border);
+  }
+  .sec-nav li {
+    max-width: none;
+    margin: 0;
+  }
+  .sec-link {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    min-height: 44px;
+    padding: var(--space-2) var(--space-3);
+    margin-left: -1px;
+    border-left: 2px solid transparent;
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+    font: 600 var(--text-sm) / 1.25 var(--font-sans);
+    color: var(--text-2);
+    text-decoration: none;
+  }
+  .sec-link:hover {
+    background: var(--surface);
+    border-left-color: var(--border-strong);
+    color: var(--text);
+  }
+  .sec-link[aria-current="true"] {
+    background: var(--accent-soft);
+    border-left-color: var(--trim);
+    color: var(--text);
+    font-weight: 650;
+  }
+  /* the reward form has four columns, so they all fit one row beside the rail */
+  #points-form.controls {
+    grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  }
+}
+
+/* Phones and narrow windows: the rail becomes one row of chips above the section. */
+@media (max-width: 900px) {
+  .sec-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-4);
+  }
+  .sec-nav {
+    position: static;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-bottom: var(--space-2);
+    border-bottom: 1px solid var(--border);
+  }
+  .sec-nav::-webkit-scrollbar {
+    display: none;
+  }
+  .sec-nav ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    border-left: 0;
+    display: flex;
+    flex-wrap: nowrap;
+    gap: var(--space-2);
+  }
+  .sec-nav li {
+    max-width: none;
+    margin: 0;
+    flex: 0 0 auto;
+  }
+  .sec-link {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex: 0 0 auto;
+    min-height: 44px;
+    padding: 0 var(--space-3);
+    margin-left: 0;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    background: var(--bg);
+    color: var(--text-2);
+    font: 600 var(--text-sm) / 1 var(--font-sans);
+    white-space: nowrap;
+    text-decoration: none;
+  }
+  .sec-link[aria-current="true"] {
+    border-color: var(--trim);
+    background: var(--accent-soft);
+    color: var(--text);
+    font-weight: 650;
+  }
+  /* set by script while more chips sit off the right edge, so the row shows that it scrolls */
+  .sec-nav.can-scroll-right {
+    mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
+    padding-right: var(--space-7);
+  }
+}
+
+/* The open section, and the rhythm a section's own heading follows. */
+.sec-main {
+  min-width: 0;
+}
+.sec-pane > .section:first-child,
+.sec-pane > h2:first-child {
+  margin-top: 0;
+}
+.sec-pane .section > h2:first-child,
+.sec-pane > h2:first-child {
+  font-size: var(--text-lg);
+  padding-bottom: var(--space-2);
+  margin-bottom: var(--space-3);
+  border-bottom: 1px solid var(--border);
+}
+/* the first group in a Rules pane is that pane's heading, so it reads at the h2 scale of the other panes */
+.sec-pane .rules-groups > .config-group:first-child > legend {
+  font-size: var(--text-lg);
+  padding-bottom: var(--space-2);
+  margin-bottom: var(--space-3);
+  border-bottom: 1px solid var(--border);
+}
+/* one short form per section reads at a column, not across the whole tab */
+.sec-pane.sec-compact {
+  max-width: 720px;
+}
+.sec-pane .controls {
+  align-items: start;
+}
+/* a button column carries no label, so it drops by the label's height to sit level with the inputs */
+.sec-pane .controls > div:not(:has(> label)) {
+  padding-top: calc(var(--text-sm) * 1.55 + var(--space-1));
+}
+/* the status line spans the form under its fields, and an empty one takes no room */
+.sec-pane .controls > .status {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.sec-pane .controls > .status:empty {
+  display: none;
+  min-height: 0;
+  margin: 0;
+}
+/* the switcher already narrows the column, so a Rules table takes all of it */
+.admin-page #panel-rules .table-wrap {
+  max-width: none;
+}
+.rules-meta {
+  margin: 0 0 var(--space-3);
+}
+/* list-item keeps the native disclosure triangle other details summaries show */
+.sec-more {
+  margin-top: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+.sec-more > summary {
+  display: list-item;
+  line-height: 36px;
+  min-height: 36px;
+  cursor: pointer;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-2);
+}
+.sec-more[open] > summary {
+  margin-bottom: var(--space-2);
+}
+.sec-more p {
+  margin: 0 0 var(--space-2);
+}
+.sec-more p:last-child {
+  margin-bottom: 0;
+}
+.sec-badge {
+  flex: none;
+}
+
+/* Rules: the note travels with the Save bar, and a wrong value elsewhere leads you to it. */
+.config-note-row {
+  display: grid;
+  gap: var(--space-1);
+  margin-bottom: var(--space-3);
+  max-width: 520px;
+}
+.config-note-row label {
+  margin: 0;
+}
+.config-bar.dirty .config-note-row {
+  margin-bottom: var(--space-2);
+}
+/* the Save bar now carries a note row too, so fields clear it by more than the flat page did */
+html:has(.config-bar.dirty) {
+  scroll-padding-bottom: 180px;
+}
+.sec-jump {
+  background: none;
+  border: 0;
+  padding: 0;
+  margin-left: var(--space-2);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+@media (max-width: 900px) {
+  .sec-more > summary {
+    min-height: 44px;
+    line-height: 44px;
+  }
+}
+
+/* The narrowest phones: the switcher, headings and controls shrink so the first control sits on the first screen. */
+@media (max-width: 600px) {
+  .sec-layout {
+    gap: var(--space-3);
+  }
+  .sec-pane > .section > h2:first-child,
+  .sec-pane > h2:first-child {
+    font-size: var(--text-md);
+    padding-bottom: var(--space-1);
+    margin-bottom: var(--space-2);
+  }
+  .sec-pane .controls {
+    grid-template-columns: minmax(0, 1fr);
+    padding: var(--space-3);
+    gap: var(--space-3);
+  }
+  /* one column: the button already sits under its field, so it needs no label offset */
+  .sec-pane .controls > div:not(:has(> label)) {
+    padding-top: 0;
+  }
+  .sec-pane .rules-groups > .config-group:first-child > legend {
+    font-size: var(--text-md);
+    padding-bottom: var(--space-1);
+    margin-bottom: var(--space-2);
+  }
+  .sec-pane .btn {
+    min-height: 44px;
+  }
+  #config-bar.dirty {
+    padding: var(--space-2) var(--space-3);
+  }
+  #config-bar.dirty .config-note-row label {
+    font-size: var(--text-xs);
+  }
+  #config-bar.dirty .config-note-row input {
+    min-height: 36px;
+  }
+  #config-bar .toolbar {
+    gap: var(--space-2);
+  }
+}

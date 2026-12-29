@@ -1,7 +1,9 @@
-// The Rules tab: the channel config editor (docs/CONTRACTS.md section 7) and its version history.
+// The Rules tab: the channel config editor (docs/CONTRACTS.md section 7) and its version history. One form shown a
+// section at a time (src/admin/sections.ts): edits in several sections are kept while switching and save as one version.
 import { errorText, h, $, setStatus, seconds, dateTime, onSubmit, on, button, row } from "../ui.ts";
 import type { Admin, AdminConfig as Config } from "../parse.ts";
-import { S, admin, liveChat, nameOf, act, post, load, fillTable } from "./state.ts";
+import { S, admin, liveChat, nameOf, act, post, load, fillTable, openTabSection } from "./state.ts";
+import { currentSection, sectionLabel, setSectionBadge, onSectionChange } from "./sections.ts";
 import { OVERLAY_SWITCHES, settingOn } from "../served/switches.ts";
 
 type NumberField = { key: string; label: string; unit: string; min: number; max: number; ms?: true; bool?: never };
@@ -26,10 +28,20 @@ type Label = {
   bool?: true;
   defaultOn?: boolean | undefined;
 };
+// The Rules section each group's fieldsets sit in (admin/index.html, src/admin/sections.ts). "history", the version
+// list, is not part of this form.
+type RuleSection = "duels" | "ranking" | "checkins" | "dollars" | "shop";
+const EDITABLE: RuleSection[] = ["duels", "ranking", "checkins", "dollars", "shop"];
 // Editable config fields. `ms` fields are edited in seconds and sent as integer ms.
-const GROUPS: { title: string; visible?: (config: Config, admin: Admin) => boolean; fields: Field[] }[] = [
+const GROUPS: {
+  title: string;
+  section: RuleSection;
+  visible?: (config: Config, admin: Admin) => boolean;
+  fields: Field[];
+}[] = [
   {
     title: "Health and duels",
+    section: "duels",
     fields: [
       { key: "maxHp", label: "Max health", unit: "HP", min: 1, max: 1000 },
       { key: "maxDuels", label: "Duels at the same time", unit: "duels", min: 1, max: 5 },
@@ -42,6 +54,7 @@ const GROUPS: { title: string; visible?: (config: Config, admin: Admin) => boole
   },
   {
     title: "Ranking",
+    section: "ranking",
     fields: [
       { key: "initialElo", label: "Starting Elo", unit: "Elo", min: 0, max: 10000 },
       { key: "eloK", label: "Elo K-factor", unit: "K", min: 1, max: 100 },
@@ -57,6 +70,7 @@ const GROUPS: { title: string; visible?: (config: Config, admin: Admin) => boole
   // !checkin (server/room-economy.ts checkin) and how far upgrade levels count here (server/upgrades.ts effectiveStats).
   {
     title: "Check-ins",
+    section: "checkins",
     fields: [
       { key: "checkinPoints", label: "Upgrade points per check-in", unit: "points", min: 0, max: 3 },
       {
@@ -71,6 +85,7 @@ const GROUPS: { title: string; visible?: (config: Config, admin: Admin) => boole
   // PixFray dollars (server/room-economy.ts payDuels and give). Mods gift dollars from the Players tab.
   {
     title: "Dollars",
+    section: "dollars",
     fields: [
       { key: "winDollars", label: "Dollars for a win", unit: "$", min: 0, max: 100 },
       { key: "lossDollars", label: "Dollars for a loss", unit: "$", min: 0, max: 100 },
@@ -86,6 +101,7 @@ const GROUPS: { title: string; visible?: (config: Config, admin: Admin) => boole
   // The PixFray bot as a whole (server/room-bot.ts botCommand) and its timed !fray line (server/channel.ts postReminder). Only channels the bot reads chat for.
   {
     title: "Chat bot",
+    section: "duels",
     visible: (_, a) => Boolean(a.chatBot) && liveChat(a).connected === true,
     fields: [
       {
@@ -106,6 +122,7 @@ const GROUPS: { title: string; visible?: (config: Config, admin: Admin) => boole
   // The loot drops (server/loot.ts): shown only in the channels that run them (the admin snapshot's lootOn).
   {
     title: "Loot drops",
+    section: "dollars",
     visible: (_, a) => Boolean(a.chatBot) && liveChat(a).connected === true && a.lootOn === true,
     fields: [
       { key: "lootEveryMin", label: "Loot drop every (0 = off)", unit: "min", min: 0, max: 240 },
@@ -122,20 +139,10 @@ const GROUPS: { title: string; visible?: (config: Config, admin: Admin) => boole
       },
     ],
   },
-  // The overlay switches (src/served/switches.ts), also on the Stream setup tab: the same channel settings.
-  {
-    title: "Overlay",
-    fields: OVERLAY_SWITCHES.map((s): BoolField => ({
-      key: s.key,
-      label: s.label,
-      bool: true,
-      hint: s.hint,
-      defaultOn: s.defaultOn,
-    })),
-  },
   // The shop (server/pets.ts): pet prices by tier, and locked hats cost this much per win they need (0 = not for sale).
   {
     title: "Shop",
+    section: "shop",
     fields: [
       { key: "petPriceCommon", label: "Common pet", unit: "$", min: 1, max: 100000 },
       { key: "petPriceUncommon", label: "Uncommon pet", unit: "$", min: 1, max: 100000 },
@@ -157,6 +164,7 @@ const GROUPS: { title: string; visible?: (config: Config, admin: Admin) => boole
   // Only used when config.quickDuel is false, and no screen turns that off, so the group stays hidden (but in the form, so saving keeps its values).
   {
     title: "HP fight abilities",
+    section: "duels",
     visible: (c) => c.quickDuel === false,
     fields: [
       { key: "abilities.strike.damage", label: "Strike damage", unit: "HP", min: 1, max: 1000 },
@@ -169,7 +177,16 @@ const GROUPS: { title: string; visible?: (config: Config, admin: Admin) => boole
     ],
   },
 ];
-const FIELDS = GROUPS.flatMap((g) => g.fields);
+// The overlay switches (src/served/switches.ts) are edited on the Control room tab (src/admin/arena.ts), not in this
+// form, but their saves still land in Version history: listed here so a diff reads "chat bubbles: on → off".
+const SWITCH_FIELDS = OVERLAY_SWITCHES.map((s): BoolField => ({
+  key: s.key,
+  label: s.label,
+  bool: true,
+  hint: s.hint,
+  defaultOn: s.defaultOn,
+}));
+const FIELDS = [...GROUPS.flatMap((g) => g.fields), ...SWITCH_FIELDS];
 const LABELS = Object.fromEntries<Label>([
   ...FIELDS.map((f): [string, Label] => [f.key, f]),
   ["enabled", { label: "Duels enabled" }],
@@ -191,27 +208,72 @@ function show(key: string, v: unknown) {
 const configStatus = $<HTMLParagraphElement>("#config-status"),
   fields = $<HTMLDivElement>("#config-fields");
 
-// The form remembers the version it was built from. Unsaved edits survive live updates; if someone else saves in
-// the meantime, the save is sent with the old baseVersion and the server answers 409 (handled below).
+// The form remembers the version it was built from. Unsaved edits survive live updates and section switches; if
+// someone else saves in the meantime, the save is sent with the old baseVersion and the server answers 409 (below).
 let editedBase = 0,
-  editedConfig: Config | null = null;
+  editedConfig: Config | null = null,
+  rendered = false,
+  saving = false; // a save is on its way: Save stays locked and says so, whatever is typed or opened meanwhile
+// Which section a field's group sits in, so a badge or an error can name it.
+const SECTION_OF = Object.fromEntries<RuleSection>(
+  GROUPS.flatMap((g): [string, RuleSection][] => g.fields.map((f) => [f.key, g.section])),
+);
+// The pane one section's fieldsets go in; a form without panes keeps them in #config-fields.
+const paneOf = (section: RuleSection) => fields.querySelector<HTMLElement>('[data-rules-pane="' + section + '"]');
+// A conditional group's box appears or vanishes between redraws without rebuilding inputs someone is typing in.
+function syncGroupVisibility(config: Config, a: Admin) {
+  // also marks each changed field .changed
+  const { errors } = buildPatch();
+  for (const fs of fields.querySelectorAll<HTMLFieldSetElement>("fieldset.config-group[data-rules-group]")) {
+    // the attribute is the GROUPS index this fieldset was built from
+    const g = GROUPS[Number(fs.dataset.rulesGroup)];
+    // a group stays while it holds an edit or a wrong value, so Save never writes what the mod cannot see
+    if (g)
+      fs.hidden =
+        !!(g.visible && !g.visible(config, a)) &&
+        !fs.querySelector(".changed") &&
+        !errors.some((e) => fs.contains(e.input));
+  }
+}
+// Empties the section panes of their groups and keeps the .sec-pane wrappers the switcher points at, so a discard, a
+// save or a 409 never unmounts a section out from under the address.
+function clearRuleFields() {
+  let panned = false;
+  for (const section of EDITABLE) {
+    const pane = paneOf(section);
+    if (!pane) continue;
+    pane.replaceChildren();
+    panned = true;
+  }
+  if (!panned) fields.replaceChildren();
+  rendered = false;
+}
 export function renderConfig() {
   const a = admin(),
     config = a.config;
-  if (fields.childElementCount && formDirty()) {
-    if (editedBase !== a.configVersion) {
-      const why = `Version ${a.configVersion} was saved by someone else while you were editing.`;
-      setStatus(configStatus, why + " Discard your changes to load it.", "error");
+  if (rendered) {
+    syncGroupVisibility(config, a);
+    if (hasEdits()) {
+      if (editedBase !== a.configVersion) syncConfigButtons(); // says so, beside any wrong value
+      return;
     }
-    return;
+    // Clean on the same version: the inputs already hold these values, so a live update leaves them, and the caret,
+    // exactly where they are.
+    if (editedBase === a.configVersion) return syncConfigButtons();
   }
+  // A rebuild replaces every input, so the caret goes back to the field it was in.
+  const focused = document.activeElement;
+  const focusId = focused instanceof HTMLInputElement && fields.contains(focused) ? focused.id : "";
   editedBase = a.configVersion;
   editedConfig = config;
-  fields.replaceChildren(
-    ...GROUPS.map((g) =>
+  const panes = new Map<HTMLElement, HTMLElement[]>();
+  const put = (pane: HTMLElement, fs: HTMLElement) => panes.set(pane, [...(panes.get(pane) ?? []), fs]);
+  GROUPS.forEach((g, i) =>
+    put(
+      paneOf(g.section) ?? fields,
       h(
         "fieldset",
-        { class: "config-group", hidden: g.visible && !g.visible(config, a) },
+        { class: "config-group", "data-rules-group": i, hidden: g.visible && !g.visible(config, a) },
         h("legend", {}, g.title),
         h(
           "div",
@@ -230,7 +292,7 @@ export function renderConfig() {
                     id,
                     type: "checkbox",
                     "data-key": f.key,
-                    // an unset switch reads as its own default, like the Stream setup tab (src/admin/arena.ts)
+                    // an unset switch reads as its own default, like the Control room tab (src/admin/arena.ts)
                     checked: settingOn(value, f),
                   }),
                   " " + f.label,
@@ -261,7 +323,10 @@ export function renderConfig() {
       ),
     ),
   );
+  for (const [pane, list] of panes) pane.replaceChildren(...list);
+  rendered = true;
   syncConfigButtons();
+  if (focusId) $<HTMLInputElement | null>("#" + CSS.escape(focusId))?.focus({ preventScroll: true });
 }
 function readField(input: HTMLInputElement): { value?: unknown; error?: string } {
   // the inputs carry a FIELDS key in data-key (renderConfig), so the entry is a Field
@@ -276,12 +341,24 @@ function readField(input: HTMLInputElement): { value?: unknown; error?: string }
     return { error: f.label + " must be between " + show(f.key, f.min) + " and " + show(f.key, f.max) + "." };
   return { value };
 }
-function buildPatch() {
+// A wrong value, the input holding it, and the Rules section a reader has to open to fix it.
+type RuleError = { message: string; input: HTMLInputElement; section: string };
+type SectionTally = { changed: number; errors: number };
+function buildPatch(): {
+  patch: Record<string, unknown>;
+  errors: RuleError[];
+  bySection: Record<string, SectionTally>;
+} {
   const patch: Record<string, unknown> = {},
-    errors: string[] = [];
+    errors: RuleError[] = [],
+    bySection: Record<string, SectionTally> = {};
+  const tally = (section: string): SectionTally => (bySection[section] ??= { changed: 0, errors: 0 });
   for (const input of fields.querySelectorAll<HTMLInputElement>("input[data-key]")) {
     // the selector asks for a data-key
     const key = input.dataset.key!,
+      // every data-key here was rendered from GROUPS, so it has a section
+      section = SECTION_OF[key] ?? "",
+      counts = tally(section),
       r = readField(input),
       f = LABELS[key],
       saved = f?.bool ? settingOn(get(editedConfig, key), f) : get(editedConfig, key);
@@ -291,10 +368,12 @@ function buildPatch() {
     // each input sits in its field's div
     input.parentElement!.classList.toggle("changed", !r.error && r.value !== saved);
     if (r.error) {
-      errors.push(r.error);
+      counts.errors++;
+      errors.push({ message: r.error, input, section });
       continue;
     }
     if (r.value === saved) continue;
+    counts.changed++;
     const path = key.split(".");
     let node = patch;
     // each level is an object this loop made
@@ -302,35 +381,92 @@ function buildPatch() {
     // split() returns at least one part
     node[path.at(-1)!] = r.value;
   }
-  return { patch, errors };
+  return { patch, errors, bySection };
 }
-const formDirty = () => Object.keys(buildPatch().patch).length > 0;
+const hasEdits = () => {
+  const { patch, errors } = buildPatch();
+  return Object.keys(patch).length > 0 || errors.length > 0;
+};
 addEventListener("beforeunload", (e) => {
-  if (S.admin && formDirty()) e.preventDefault();
+  if (S.admin && hasEdits()) e.preventDefault();
 }); // unsaved rule edits
+// One Save bar and one set of word badges for the whole form: an edit made in Duels is still marked, and still
+// saves, while the mod reads Shop, and a wrong value in a closed section names its field and leads there.
 function syncConfigButtons() {
-  const { patch, errors } = buildPatch(),
+  const { patch, errors, bySection } = buildPatch(),
     changed = Object.keys(patch).length > 0,
-    version = admin().configVersion;
+    dirty = changed || errors.length > 0,
+    version = admin().configVersion,
+    open = currentSection("rules");
   const save = $<HTMLButtonElement>("#config-save");
-  save.disabled = !changed || errors.length > 0;
+  save.disabled = saving || !changed || errors.length > 0;
   save.className = "btn" + (changed && !errors.length ? " btn-primary" : "");
-  $<HTMLButtonElement>("#config-discard").disabled = !changed;
+  $<HTMLButtonElement>("#config-discard").disabled = !dirty;
   const bar = $("#config-bar");
-  bar.classList.toggle("dirty", changed);
-  if (errors.length) setStatus(configStatus, errors[0], "error");
+  bar.classList.toggle("dirty", dirty);
+  // the bar rides along in every section; the history list needs it only while something is unsaved
+  bar.hidden = !dirty && open === "history";
+  for (const section of EDITABLE) {
+    const s: SectionTally = bySection[section] ?? { changed: 0, errors: 0 };
+    setSectionBadge(
+      "rules",
+      section,
+      s.errors > 0 ? "Error" : s.changed > 0 ? "Edited" : "",
+      s.errors > 0 ? "negative" : s.changed > 0 ? "warning" : "",
+    );
+  }
+  const first = errors[0];
+  const conflict =
+    dirty && editedBase !== version
+      ? `Version ${version} was saved by someone else while you were editing. Discard your changes to load it.`
+      : "";
+  if (saving) {
+    // the status line keeps "Saving…" until the answer is in
+  } else if (first && first.section && first.section !== open) {
+    // the badge on that section says Error in a word; this says which field and how to reach it
+    setStatus(configStatus, null);
+    configStatus.append(
+      first.message + " ",
+      h(
+        "button",
+        { class: "text-link sec-jump", type: "button", onclick: () => jumpTo(first) },
+        "Go to " + sectionLabel("rules", first.section),
+      ),
+      conflict && " " + conflict,
+    );
+    configStatus.className = "status error";
+  } else if (first) setStatus(configStatus, first.message + (conflict && " " + conflict), "error");
+  else if (conflict) setStatus(configStatus, conflict, "error");
   else if (editedBase === version)
     setStatus(configStatus, changed ? "Unsaved changes. Saving creates version " + (version + 1) + "." : "");
   // The bar appears with the first edit; if it lands on the field being typed in, scroll that field above it.
   const field = document.activeElement;
-  if (changed && field && fields.contains(field)) {
+  if (dirty && !bar.hidden && field && fields.contains(field)) {
     const overlap = field.getBoundingClientRect().bottom + 12 - bar.getBoundingClientRect().top;
     if (overlap > 0) scrollBy(0, overlap);
   }
 }
+// Opens the section a wrong value sits in, then shows the field and puts the caret in it.
+function jumpTo(err: RuleError) {
+  openTabSection("rules", err.section);
+  err.input.scrollIntoView({ block: "center" });
+  err.input.focus({ preventScroll: true });
+}
+onSectionChange("rules", () => {
+  if (!S.admin || !rendered) return;
+  const said = configStatus.textContent ?? "",
+    look = configStatus.className,
+    clean = !hasEdits();
+  syncConfigButtons();
+  // a save's answer stays while the mod moves between sections
+  if (clean || said.startsWith("Not saved")) {
+    configStatus.textContent = said;
+    configStatus.className = look;
+  }
+}); // moving to or from History, or to an errored section, updates the bar and the note at once
 on<HTMLFormElement>("#config-form", syncConfigButtons, "input");
 on("#config-discard", () => {
-  fields.replaceChildren();
+  clearRuleFields();
   renderConfig();
 });
 const mergeConfig = (base: Config, patch: Partial<Config>) => ({
@@ -344,26 +480,27 @@ onSubmit("#config-form", async () => {
   const { patch, errors } = buildPatch();
   if (errors.length || !Object.keys(patch).length) return;
   const save = $<HTMLButtonElement>("#config-save");
-  save.disabled = true;
+  saving = save.disabled = true;
   setStatus(configStatus, "Saving…");
   const note = $<HTMLInputElement>("#config-note");
   const r = await post({ action: "config", payload: { patch, baseVersion: editedBase, note: note.value.trim() } });
+  saving = false;
   if (r.status === 409) {
     // editedConfig!: the form was built from it; buildPatch nests dotted keys, so patch has Config's shape
     const mine = diff(editedConfig, mergeConfig(editedConfig!, patch as Partial<Config>));
-    fields.replaceChildren();
+    clearRuleFields();
     await load();
     const now = `Not saved: someone else saved version ${admin().configVersion} first.`;
     setStatus(configStatus, `${now} The form now shows the current values. Your change was: ${mine}.`, "error");
     return;
   }
   if (!r.ok) {
-    save.disabled = false;
+    syncConfigButtons();
     setStatus(configStatus, "Not saved: " + errorText(r), "error");
     return;
   }
   note.value = "";
-  fields.replaceChildren();
+  clearRuleFields();
   await load();
   setStatus(configStatus, "Saved as version " + admin().configVersion + ".", "ok");
 });

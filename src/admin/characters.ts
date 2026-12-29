@@ -3,6 +3,7 @@ import { api, errorText, h, $, setStatus, dateTime, on, onSubmit, busy, button, 
 import { formatBytes, LIMITS } from "../served/atlas.ts";
 import { playWalk } from "../walk-preview.ts";
 import { admin, load } from "./state.ts";
+import { setSectionBadge } from "./sections.ts";
 // Shapes of the /api/assets, /api/pets and /api/sprites bodies; each place that keeps one casts it once.
 type CustomItem = {
   id: string;
@@ -92,6 +93,13 @@ export async function loadSprites() {
   const { pending = [], live = [] } = r.data as { pending?: Sprite[]; live?: Sprite[] };
   $("#sprite-count").textContent = "(" + pending.length + ")";
   $("#tab-characters").textContent = pending.length ? "Characters (" + pending.length + ")" : "Characters";
+  // the switcher says how many wait without opening the section (src/admin/sections.ts)
+  setSectionBadge(
+    "characters",
+    "review",
+    pending.length ? pending.length + " waiting" : "",
+    pending.length ? "warning" : "",
+  );
   const thumb = (x: Sprite) =>
     h("img", {
       class: "sprite-thumb",
