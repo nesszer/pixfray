@@ -73,7 +73,11 @@ const FAILS: [() => unknown, string][] = [
   [() => parseProfile({ wins: 1, losses: 0 }), "profile.elo has the wrong type"],
   [() => parseProfileSaved({}), "profile is not an object"],
   [() => parseBought({ dollars: 3, owned: { slots: "2" } }), "purchase.owned has the wrong type"],
+  [() => parseBought({ dollars: 3, owned: { slots: 2, petSlots: "3" } }), "purchase.owned has the wrong type"],
+  [() => parseProfile({ ...PROFILE, owned: { slots: 1, petSlots: ["2"] } }), "profile.owned has the wrong type"],
   [() => parseShop({ pets: [{ id: "cat", label: "Cat" }] }), "shop.pets has the wrong type"],
+  [() => parseShop({ pets: [], petSlots: { prices: [100, "250"] } }), "shop.petSlots has the wrong type"],
+  [() => parseShop({ pets: [], petSlots: { max: "3" } }), "shop.petSlots has the wrong type"],
   [() => parseStateConfig({ config: { initialElo: 1000 } }), "state.config.challengeTimeoutMs has the wrong type"],
   [() => parseLeaderboard({}), "leaderboard is not a list"],
   [() => parseDraft("{"), "draft is not JSON"],
@@ -272,11 +276,26 @@ test("fighter page: profile, saved builds, purchases, shop, config and the store
   fits(parseProfileOrNone, null);
   fits(parseProfileSaved, { profile: { wins: 0, losses: 0, elo: 1000, dollars: 0 } });
   fits(parseBought, { dollars: 3, owned: { pets: ["cat"], slots: 2 } });
+  // owned.petSlots counts the pet slots bought, the way owned.slots counts build slots.
+  fits(parseBought, { dollars: 3, owned: { pets: ["cat"], slots: 2, petSlots: 3 } });
+  fits(parseProfile, {
+    ...PROFILE,
+    pet: "cat",
+    morePets: ["fox", "slime"],
+    owned: { pets: ["cat", "fox", "slime"], slots: 1, petSlots: 2, rolls: { cat: ["atk"] }, rerolled: ["cat"] },
+  });
   fits(parseShop, {
     pets: [{ id: "cat", label: "Cat", tier: "common", price: null, boost: { atk: 1 } }],
     items: { hats: [{ id: "cap", label: "Cap", price: 20 }] },
     slots: { prices: [null, 40], max: 3 },
+    petSlots: { prices: [null, 100, 250], max: 3 },
   });
+  assert.equal(parseShop({ pets: [] }).ok, true, "a shop answer from an older server has no pet slot prices");
+  // morePets rides through as an extra field on every look-shaped value; loadoutOf is what cleans it.
+  const pack = { avatar: "mage", pet: "cat", morePets: ["fox", "slime"] };
+  fits(parseProfile, { ...PROFILE, builds: [null, pack] });
+  assert.deepEqual(parseDraft(JSON.stringify({ d: pack, at: 5 })), { ok: true, value: { d: pack, at: 5 } });
+  assert.equal(parseProfile({ ...PROFILE, morePets: "fox" }).ok, true, "a look field the page cleans itself");
   const config = { initialElo: 1000, challengeTimeoutMs: 60000, rematchDelayMs: 0, quickDuel: true };
   assert.deepEqual(parseStateConfig({ config, players: [] }), { ok: true, value: config });
   fits(parseDraft, null);

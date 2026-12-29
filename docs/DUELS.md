@@ -92,6 +92,12 @@ The duel is rolled at once, the moment the challenge is accepted.
   still wins, and those names stay free for new custom commands.
 - A legendary pet gives +1 to 4 different stats, rolled at random when you buy it. You can reroll them
   once for free on the Fighter tab; the new set is always different. Not during a challenge or duel.
+- A fighter can bring up to 3 pets at once: a lead pet and up to two more, in order. Every brought pet's stat
+  boost adds up, on top of the level the channel allows (3 rare pets of one stat give up to 6 on that stat).
+  Level sync counts the sum. Changing which pets are brought is refused during a challenge or duel, as before.
+- A fighter starts with 1 pet slot. The 2nd and 3rd slots are bought on the fighter page with duel dollars
+  (2nd for 100 by default, 3rd for 250; the mod page sets both prices). Once bought, a slot stays. Pet slots
+  are never paid with style dollars, and they are not loot prizes.
 
 ## PixFray dollars
 
@@ -104,7 +110,7 @@ The duel is rolled at once, the moment the challenge is accepted.
   and the bot says your style balance. Without a saved fighter the redemption is refunded and the bot links the
   fighter page. The broadcaster sets these rewards up on the mod page (docs/STREAMER_SETUP.md).
 - Style dollars buy looks, hats and build slots, and they're spent before your duel dollars. They never buy pets
-  (pets are the only thing in the shop that adds stats), and `!give` / `!pay` can't move them, so channel points
+  or pet slots (pets are the only thing in the shop that adds stats), and `!give` / `!pay` can't move them, so channel points
   don't buy duel strength.
 - Dollars and style dollars show only to you, mods and the owner on the website.
 

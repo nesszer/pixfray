@@ -1,6 +1,7 @@
 // Fighter page state and shared helpers: the loadout being edited, what the fighter owns, preview, thumbnails.
 import { $, addStage, composeLook, onLooksReady, whenImage, DEFAULT_COLOR } from "../ui.ts";
 import { upgradeRules, effectiveStats, STATS } from "../../server/upgrades.ts";
+import { MAX_MORE_PETS, MAX_PET_SLOTS } from "../../server/pet-ids.ts";
 import type { Fighter3D, Look } from "../fighter3d.ts";
 import type { CatalogEntry } from "./thumb.ts";
 import type { Stats } from "../../server/upgrades.ts";
@@ -12,9 +13,9 @@ import type { Build, Owned, Profile, Session, Shop, ShopPet, StateConfig as Conf
 type LookField = "recolor" | "petColor" | "accessory" | "trail" | "winEffect" | "taunt" | "title";
 export type KindKey = keyof typeof KINDS;
 export type Kind = (typeof KINDS)[KindKey];
-/** What a picker tile or a Buy button is for: a cosmetic kind, a hat or a pet (and a build slot for Buy). */
+/** What a picker tile or a Buy button is for: a cosmetic kind, a hat or a pet (and a slot for Buy). */
 export type ItemKind = KindKey | "hat" | "pet";
-export type BuyKind = ItemKind | "slot";
+export type BuyKind = ItemKind | "slot" | "petslot";
 export type Loadout = {
   avatar: string;
   color: string;
@@ -22,6 +23,8 @@ export type Loadout = {
   stats: Stats;
   hat: string;
   pet: string;
+  /** The 2nd and 3rd pets brought, lead first; at most MAX_MORE_PETS, and only petSlotCount() of the 3 slots are open. */
+  morePets: string[];
 } & Record<LookField, string>;
 /** The viewer's base look on another channel; useOther still checks color and ability as the server stores them. */
 export type Other = { channel: string; avatar: string; color: string; defaultAbility: string };
@@ -49,6 +52,7 @@ export const emptyOwned = () =>
     hats: [],
     ...Object.fromEntries(Object.keys(KINDS).map((k) => [k, []])),
     slots: 1,
+    petSlots: 1,
     rolls: {},
     rerolled: [],
   }) as unknown as Owned; // as: Object.fromEntries types its keys as string; they are the KINDS keys
@@ -124,8 +128,8 @@ export function render3d(d: Loadout = state.d) {
   // practice keeps the fighter it opened with; leave() in practice-view.ts redraws the picked look afterwards
   if (onStage && $("#showcase").classList.contains("practicing")) return;
   const entry = entryOf(d.avatar),
-    pet = petById(d.pet);
-  const look = composeLook(entry, { hat: d.hat, pet, looks: looks(d) });
+    pack = allPets(d).map(petById);
+  const look = composeLook(entry, { hat: d.hat, pets: pack, looks: looks(d) });
   if (look) {
     fighter3d.set(look);
     onStage = true;
@@ -134,12 +138,13 @@ export function render3d(d: Loadout = state.d) {
     $("#readout-name").textContent = entry!.label || entry!.id; // entry!: as above
     $("#readout-sub").textContent = i >= 0 ? "Character " + (i + 1) + " of " + pickable().length : "";
   } else if (entry) whenImage(entry.url, () => render3d(wanted));
-  if (pet?.url) whenImage(pet.url, () => render3d(wanted));
+  for (const pet of pack) if (pet?.url) whenImage(pet.url, () => render3d(wanted));
 }
 onLooksReady($<HTMLCanvasElement>("#preview3d"), () => render3d(wanted || state.d));
 export { thumb, vox, voxCanvas } from "./thumb.ts";
 export type { CatalogEntry } from "./thumb.ts";
 // Hovering a tile tries it on the 3D fighter for a moment; leaving puts the picked look back.
+// A pet previews in the pack's next open slot (replacing the last one when every slot is brought), as the Pets tab's tap does.
 let peekTimer = 0;
 export function peekOn(el: HTMLElement, field: keyof Loadout, value: string) {
   const peek = (type: "pointerenter" | "pointerleave", ms: number, d: () => Loadout) =>
@@ -148,7 +153,11 @@ export function peekOn(el: HTMLElement, field: keyof Loadout, value: string) {
       clearTimeout(peekTimer);
       peekTimer = setTimeout(() => render3d(d()), ms);
     });
-  peek("pointerenter", 140, () => ({ ...state.d, [field]: value }));
+  peek("pointerenter", 140, () =>
+    field === "pet"
+      ? packInto(state.d, tryOnPack(allPets(state.d), petSlotCount(), value))
+      : { ...state.d, [field]: value },
+  );
   peek("pointerleave", 80, () => state.d);
 }
 
@@ -159,6 +168,11 @@ export const REASONS: Record<string, string> = {
   invalid_upgrades: "those upgrades need more wins.",
   hat_locked: "that hat needs more wins.",
   pet_locked: "buy that pet first.",
+  // three-pet pack refusals (server/room-shared.ts, server/room-economy.ts)
+  max_pet_slots: "you already have all 3 pet slots.",
+  pet_slot_locked: "unlock another pet slot before bringing that many pets.",
+  duplicate_pet: "you can't bring the same pet twice.",
+  unknown_pet: "that pet isn't in the shop anymore.",
   not_enough: "you don't have enough dollars.",
   owned: "you already own it.",
   no_fighter: "save your fighter first.",
@@ -175,7 +189,8 @@ const str = (v: unknown) => (typeof v === "string" ? v : "");
 export const rules = () => upgradeRules(state.profile ?? {}, state.config?.maxStatLevel);
 // A saved build (or profile) as an editable loadout, with only ids this page knows.
 export function loadoutOf(b: Build | null | undefined): Loadout {
-  const p = state.profile;
+  const p = state.profile,
+    pet = str(b?.pet);
   return {
     // b!.avatar!: some() matched a catalog id to b?.avatar, so b and its avatar are set
     avatar: state.catalog.some((x) => x.id === b?.avatar) ? b!.avatar! : state.catalog[0]?.id || "",
@@ -184,15 +199,30 @@ export function loadoutOf(b: Build | null | undefined): Loadout {
     defaultAbility: str(b?.defaultAbility) || p?.defaultAbility || "strike", // only used by the HP fight
     stats: effectiveStats(b?.stats, p ?? {}),
     hat: str(b?.hat),
-    pet: str(b?.pet),
+    pet,
+    morePets: moreIds(b?.morePets, pet),
     // as: Object.fromEntries types its keys as string; they are LOOK_FIELDS
     ...(Object.fromEntries(LOOK_FIELDS.map((f) => [f, str(b?.[f])])) as Record<LookField, string>),
   };
 }
-export const copy = (d: Loadout) => ({ ...d, stats: { ...d.stats } });
+// The follower list of an answer or draft, cleaned like server/pet-ids.ts splitMorePets: strings only, no blanks,
+// no lead and no repeats, cut to the two follower slots. An old save without the field gives [].
+function moreIds(raw: unknown, lead: string): string[] {
+  const seen = new Set(lead ? [lead] : []),
+    out: string[] = [];
+  for (const id of Array.isArray(raw) ? raw : []) {
+    if (typeof id !== "string" || !id.trim() || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id.trim());
+    if (out.length === MAX_MORE_PETS) break;
+  }
+  return out;
+}
+export const copy = (d: Loadout) => ({ ...d, stats: { ...d.stats }, morePets: [...d.morePets] });
 export const same = (a: Loadout | null, b: Loadout | null) =>
   Boolean(a && b) &&
   (["avatar", "color", "hat", "pet", ...LOOK_FIELDS] satisfies (keyof Loadout)[]).every((f) => a![f] === b![f]) && // a!, b!: Boolean(a && b) above
+  a!.morePets.join(",") === b!.morePets.join(",") && // a!, b!: as above; the pack's order is part of the look
   STATS.every((k) => a!.stats[k] === b!.stats[k]); // a!, b!: Boolean(a && b) above
 export const current = () => ({ ...copy(state.d), build: state.slot });
 export const activeBuild = () => state.profile?.build || 0;
@@ -228,6 +258,41 @@ export const petTag = (pet: ShopPet) => {
   const tier = pet.tier.charAt(0).toUpperCase() + pet.tier.slice(1);
   return tier + ", " + (unrolled ? "+1 to 4 random stats" : boostText(petBoost(pet)));
 };
+// The pets a loadout brings, in slot order, lead first; the gaps close, so a follower leads when the lead is gone.
+export const allPets = (d: Loadout) => [d.pet, ...d.morePets].filter(Boolean).slice(0, MAX_PET_SLOTS);
+// How many pet slots this fighter has open: the free one, plus the two bought ones (owned_items kind "petslot").
+export const petSlotCount = () => Math.min(MAX_PET_SLOTS, Math.max(1, Math.floor(state.owned.petSlots) || 1));
+// A pack written onto a loadout copy (a hover preview); setPack does the same on the one being edited.
+export const packInto = (d: Loadout, ids: readonly string[]): Loadout => ({
+  ...d,
+  pet: ids[0] || "",
+  morePets: ids.slice(1, 1 + MAX_MORE_PETS).filter((x) => x && x !== ids[0]),
+});
+export const setPack = (ids: readonly string[]) => {
+  Object.assign(state.d, packInto(state.d, ids));
+};
+// The summed boost of a pack, on top of maxStatLevel: each pet's own boost (an owned legendary's rolled stats,
+// other pets their catalog boost).
+export function packBoost(ids: readonly string[]): Partial<Stats> {
+  const out: Partial<Stats> = {};
+  for (const id of ids) {
+    const b = petBoost(petById(id));
+    if (!b) continue;
+    for (const k of STATS) {
+      const n = b[k];
+      if (n) out[k] = (out[k] || 0) + n;
+    }
+  }
+  return out;
+}
+// Trying an unowned pet on: it replaces one already tried on, else takes the next open slot, else the last one.
+export function tryOnPack(ids: readonly string[], slots: number, id: string): string[] {
+  if (ids.includes(id)) return [...ids];
+  const tried = ids.find((x) => !owns("pet", x));
+  if (tried) return ids.map((x) => (x === tried ? id : x));
+  if (ids.length < slots) return [...ids, id];
+  return [...ids.slice(0, Math.max(0, slots - 1)), id];
+}
 export const canShop = () => Boolean(state.session?.user && state.profile) && !state.off;
 export const signedIn = () => Boolean(state.session?.user);
 export const money = (n: number | null | undefined) => "$" + (n || 0);
@@ -249,7 +314,7 @@ export const itemLabel = (kind: ItemKind, id: string) =>
 export function lockedWorn() {
   const out: [ItemKind, string][] = [];
   if (!owns("hat", state.d.hat)) out.push(["hat", state.d.hat]);
-  if (!owns("pet", state.d.pet)) out.push(["pet", state.d.pet]);
+  for (const id of allPets(state.d)) if (!owns("pet", id)) out.push(["pet", id]);
   // as: Object.entries types its keys as string; they are the KINDS keys
   for (const [kind, k] of Object.entries(KINDS) as [KindKey, Kind][])
     if (!owns(kind, state.d[k.field])) out.push([kind, state.d[k.field]]);

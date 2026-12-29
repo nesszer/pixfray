@@ -208,22 +208,44 @@ async function equip() {
   const b = botByName(args[0]),
     p = (await state()).players.find((x) => x.userId === b.userId);
   if (!p) fail(b.username + " is not in the arena; run seed first");
-  const fields = args.slice(2).map((a) => a.split("="));
-  const r = await dev<{ error?: string; profile?: Record<string, string | number | undefined> }>("profile", {
+  // The pack the bot brings: the pet word is the whole pack, lead first ("fox,owl,dragon"). "-" or no word keeps the
+  // saved one, "none" takes every pet off; a pet= or morePets= field names those places on their own.
+  const fields = args.slice(2).map((a) => a.split("=")),
+    named = (key: string) => fields.find(([k]) => k === key)?.[1],
+    ids = (raw: string) =>
+      raw === "none" || raw === "-"
+        ? []
+        : raw
+            .split(",")
+            .map((id) => id.trim())
+            .filter(Boolean),
+    lead = named("pet") ?? args[1] ?? "-",
+    pack = ids(lead),
+    followers = named("morePets");
+  const r = await dev<{ error?: string; profile?: Record<string, string | number | string[] | undefined> }>("profile", {
     ...b,
     avatar: p.avatar,
     color: p.color,
     defaultAbility: p.defaultAbility || "strike",
-    pet: args[1] === "none" ? "" : args[1] === "-" ? undefined : args[1],
-    ...Object.fromEntries(fields.map(([k, v]) => [k, k === "build" ? Number(v) : v === "none" ? "" : v || ""])),
+    ...(lead !== "-" && { pet: pack[0] ?? "" }),
+    ...(lead === "-" && followers === undefined
+      ? {}
+      : { morePets: followers === undefined ? pack.slice(1) : ids(followers) }),
+    ...Object.fromEntries(
+      fields
+        .filter(([k]) => k !== "pet" && k !== "morePets")
+        .map(([k, v]) => [k, k === "build" ? Number(v) : v === "none" ? "" : v || ""]),
+    ),
   });
   if (r.error) fail(b.username + ": " + terminalSafe(r.error));
   const prof = r.profile ?? {};
+  // An older server answers without morePets, so the pack is read from whatever the profile carries.
+  const brought = [String(prof.pet || ""), ...(Array.isArray(prof.morePets) ? prof.morePets : [])].filter(Boolean);
   const worn = ["recolor", "petColor", "accessory", "trail", "winEffect", "taunt", "title"].filter((k) => prof[k]);
   console.log(
-    `${b.username}: pet ${terminalSafe(String(prof.pet || "none"))} (${terminalSafe(String(prof.petTier || "-"))})` +
+    `${b.username}: pet ${terminalSafe(brought.join(", ") || "none")} (${terminalSafe(String(prof.petTier || "-"))})` +
       worn.map((k) => ` ${k}=${terminalSafe(String(prof[k] ?? ""))}`).join("") +
-      ` build=${prof.build ?? 0}`,
+      ` build=${String(prof.build ?? 0)}`,
   );
 }
 
@@ -237,9 +259,12 @@ Bots on the test site
   state                       players and open duels
   live on|off|real [--stream id]  pretend the channel is live for !daily and !pay (real = ask Twitch)
   welcome                     the next overlay opened plays the welcome fight again
-  buy <bot> <kind> [id]       the bot buys with its dollars: pet|hat|recolor|petcolor|accessory|trail|effect|taunt|title <id>, or slot
-  equip <bot> <pet|none|-> [field=id ...]
-                              the bot brings a pet it owns (- keeps it) and wears cosmetics it owns, e.g.
+  buy <bot> <kind> [id]       the bot buys with its dollars: pet|hat|recolor|petcolor|accessory|trail|effect|taunt|title <id>,
+                              slot (a build slot), or petslot (the 2nd or 3rd pet slot, duel dollars only)
+  equip <bot> <pets|none|-> [field=id ...]
+                              the bot brings pets it owns, lead first and comma-separated (fox,owl,dragon);
+                              - keeps the saved pack, none takes every pet off; morePets= names the followers alone.
+                              Wears cosmetics it owns too, e.g.
                               recolor=crimson petColor=gold accessory=cape trail=flames winEffect=confetti taunt=gg title=legend build=1
   gift <bot> <amount>         a mod gift of PixFray dollars (negative takes them back)
   style <bot> <amount>        style dollars as a channel point reward adds them (negative takes them back)

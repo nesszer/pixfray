@@ -1200,5 +1200,6 @@ test("legendary rolls: 4 different stats in STATS order, never the set it replac
   const rolled = petOf("dragon", "", "crit,dodge,luck,vitality")?.boost;
   assert.deepEqual(rolled, fullStats({ luck: 1, crit: 1, dodge: 1, vitality: 1 }));
   assert.deepEqual(petOf("dragon")?.boost, fullStats({}), "an unrolled legendary boosts nothing");
-  assert.deepEqual(cleanBoost({ vitality: 1, counter: 5, crit: "x" }), fullStats({ vitality: 1, counter: 2 }));
+  // the boost ceiling is a full pack of 3 rare pets, not one pet (server/pets.ts MAX_BOOST)
+  assert.deepEqual(cleanBoost({ vitality: 1, counter: 9, crit: "x" }), fullStats({ vitality: 1, counter: 6 }));
 });

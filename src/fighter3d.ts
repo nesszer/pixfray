@@ -1,6 +1,6 @@
 // The fighter page's 3D preview: the viewer's fighter rebuilt as voxels, standing in the intro's night arena.
 // Loaded lazily by dashboard.ts; if WebGL is missing or the page runs slowly, the card keeps the 2D stage only.
-// set({ body, pet }) takes canvases already drawn by ui.ts (hat, recolor and accessory included) and re-assembles
+// set({ body, pets }) takes canvases already drawn by ui.ts (hat, recolor and accessory included) and re-assembles
 // the voxels when the look changes. Drag turns the fighter; the cursor nudges its cubes aside.
 import * as THREE from "three";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
@@ -26,14 +26,24 @@ const DUEL_X = 1.2; // the viewer's fighter stands at -DUEL_X and the rival at +
 const PAIR_SPAN = 4.6; // world width both fighters and their lunges need on screen: the camera pulls back on a narrow card to fit it
 const TURN_TO_FACE = 0.4; // radians each fighter turns toward the other in the duel stance (the home page's pose)
 
-// look: ui.ts composeLook() — the idle frame and the pet drawn flat, plus the key that names the whole look
+// look: ui.ts composeLook() — the idle frame and the pets drawn flat, plus the key that names the whole look
 export interface Look {
   key: string;
   body: HTMLCanvasElement;
   frameH: number;
-  pet: HTMLCanvasElement | null;
+  pet: HTMLCanvasElement | null; // the lead pet, for a caller that draws one (src/voxthumb.ts)
   petH: number;
+  pets?: { canvas: HTMLCanvasElement; frameH: number; hover: boolean }[]; // the pack in slot order, lead first
 }
+// Where each pet slot stands on the turntable, in world units: behind and to the side of the fighter, small enough
+// that three read as a pack and never hide it. Slots 2 and 3 keep clear of the practice rival at +DUEL_X.
+const PET_PLACES = [
+  { x: -1.0, z: -0.4, height: 0.42, rowsSmall: 16, rowsWide: 22, seed: 9 },
+  { x: -1.45, z: -0.95, height: 0.38, rowsSmall: 14, rowsWide: 20, seed: 11 },
+  { x: 0.85, z: -0.8, height: 0.38, rowsSmall: 14, rowsWide: 20, seed: 13 },
+];
+const PET_HOVER_Y = 0.22; // a hovering pet (a legendary) floats this high off the table
+const PET_IN = [0.15, 0.22, 0.29]; // how much later each slot finishes gathering in
 export type ScreenBox = { x0: number; y0: number; x1: number; y1: number }; // a fighter's box on the canvas, CSS pixels
 export type Fighter3D = {
   set: (look: Look | null | undefined) => void;
@@ -92,11 +102,11 @@ export function createFighter3D(canvas: HTMLCanvasElement, { zoom = 1 }: { zoom?
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
 
-  // the fighter and its pet turn together on a turntable
+  // the fighter and its pets turn together on a turntable
   const table = new THREE.Group();
   scene.add(table);
   let fighter: VoxelFighter | null = null,
-    pet: VoxelFighter | null = null,
+    pets: VoxelFighter[] = [],
     lookKey = "",
     builtAt = 0,
     buildMs = 1100;
@@ -132,18 +142,26 @@ export function createFighter3D(canvas: HTMLCanvasElement, { zoom = 1 }: { zoom?
     for (const l of leaving.splice(0))
       if (l.rival) leaving.push(l);
       else l.f.dispose();
-    if (reduced || first) {
-      fighter?.dispose();
-      pet?.dispose();
-    } else for (const f of [fighter, pet]) if (f) leaving.push({ f, at: performance.now() });
+    const gone = [fighter, ...pets];
+    if (reduced || first) for (const f of gone) f?.dispose();
+    else for (const f of gone) if (f) leaving.push({ f, at: performance.now() });
     const small = innerWidth < 700;
     fighter = voxels(look.body, look.frameH, HEIGHT, small ? 40 : 52, { layers: 14, seed: 3 });
     if (fighter) table.add(fighter.group);
-    pet = look.pet ? voxels(look.pet, look.petH, HEIGHT * 0.42, small ? 16 : 22, { layers: 6, seed: 9 }) : null;
-    if (pet) {
-      pet.group.position.set(-1.0, 0, -0.4);
-      table.add(pet.group);
-    }
+    // the pack in slot order; a pet that fails to build leaves its own slot empty rather than shifting the line
+    const pack = look.pets ?? (look.pet ? [{ canvas: look.pet, frameH: look.petH, hover: false }] : []);
+    pets = [];
+    pack.slice(0, PET_PLACES.length).forEach((p, i) => {
+      const place = PET_PLACES[i]!; // i is inside the slice above
+      const v = voxels(p.canvas, p.frameH, HEIGHT * place.height, small ? place.rowsSmall : place.rowsWide, {
+        layers: 6,
+        seed: place.seed,
+      });
+      if (!v) return;
+      v.group.position.set(place.x, p.hover ? PET_HOVER_Y : 0, place.z);
+      pets.push(v);
+      table.add(v.group);
+    });
     builtAt = reduced ? -1e9 : performance.now();
     buildMs = leaving.some((l) => !l.rival) ? 750 : 1100;
     dirty = true;
@@ -337,10 +355,10 @@ export function createFighter3D(canvas: HTMLCanvasElement, { zoom = 1 }: { zoom?
       fighter.update(a);
       fighter.group.rotation.z = -(0.07 * mood + (swing?.by === "kai" ? lunge : 0) * 0.25);
     }
-    if (pet) {
+    pets.forEach((pet, i) => {
       pet.pointer = null;
-      pet.update(Math.max(0, a * 1.15 - 0.15));
-    }
+      pet.update(Math.max(0, a * 1.15 - (PET_IN[i] ?? 0.29))); // each slot gathers in later than the one before it
+    });
     if (rival) {
       const step = swing?.by === "rin" ? lunge : 0,
         // stands apart and facing the viewer's fighter before the command, built through the duel; gone when the winner is called

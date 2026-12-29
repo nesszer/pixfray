@@ -18,6 +18,9 @@ export const optString = (v: unknown): v is string | undefined => v === undefine
 export const optNumber = (v: unknown): v is number | undefined =>
   v === undefined || (typeof v === "number" && Number.isFinite(v));
 export const optBoolean = (v: unknown): v is boolean | undefined => v === undefined || typeof v === "boolean";
+/** A list of strings, as the pets behind the lead arrive. */
+export const isStringList = (v: unknown): v is string[] => Array.isArray(v) && v.every((s) => typeof s === "string");
+const optStringList = (v: unknown): v is string[] | undefined => v === undefined || isStringList(v);
 const isNumberMap = (v: unknown): v is Record<string, number> =>
   isObject(v) && Object.values(v).every((n) => typeof n === "number" && Number.isFinite(n));
 
@@ -86,17 +89,23 @@ export const COSMETIC_FIELDS = ["recolor", "petColor", "accessory", "trail", "wi
 export type CosmeticField = (typeof COSMETIC_FIELDS)[number];
 /** The string fields of a saved look. */
 export const LOOK_STRINGS = ["avatar", "color", "hat", "pet", "petTier", "defaultAbility", ...COSMETIC_FIELDS] as const;
+/** The list fields of a saved look: the pets behind the lead, in slot order, with their tiers in the same order. */
+export const LOOK_LISTS = ["morePets", "morePetTiers"] as const;
 const PROFILE_STRINGS = ["userId", "username", "displayName", ...LOOK_STRINGS] as const;
 const PROFILE_NUMBERS = ["elo", "lastSeen", "respawnAt"] as const;
 /** A fighter in the snapshot, or a saved look from /api/looks or a looks push. */
 export type ArenaProfile = { [K in (typeof PROFILE_STRINGS)[number]]?: string | undefined } & {
   [K in (typeof PROFILE_NUMBERS)[number]]?: number | undefined;
-} & { registered?: boolean | undefined; [field: string]: unknown };
+} & { [K in (typeof LOOK_LISTS)[number]]?: string[] | undefined } & {
+  registered?: boolean | undefined;
+  [field: string]: unknown;
+};
 
 const isLook = (v: unknown): v is ArenaProfile =>
   isObject(v) &&
   !badField(v, PROFILE_STRINGS, optString) &&
   !badField(v, PROFILE_NUMBERS, optNumber) &&
+  !badField(v, LOOK_LISTS, optStringList) &&
   optBoolean(v.registered);
 /** A saved look (/api/looks, a looks push): the look fields typed as the overlay reads them, when present. */
 export function parseLook(value: unknown): Parsed<ArenaProfile> {

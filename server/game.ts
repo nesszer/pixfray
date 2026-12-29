@@ -11,7 +11,8 @@ import {
   syncPair,
   HP_CRIT_BONUS,
 } from "./upgrades.ts";
-import { cleanBoost, TIERS } from "./pets.ts";
+import { cleanBoost } from "./pets.ts";
+import { packFieldsFromProfile } from "./pet-pack.ts";
 import { cleanCosmetics } from "./cosmetics.ts";
 import { isAbility, isObject } from "./parse.ts";
 import { dropDead, QUEUE_MAX, QUEUE_PER_FIGHTER, QUEUE_TTL_MS, QUEUEABLE, queueDead } from "./fight-queue.ts";
@@ -112,6 +113,8 @@ function defaultProfile(userId: string, config: Config, now: number): Player {
     bonus: 0,
     pet: "",
     petTier: "",
+    morePets: [],
+    morePetTiers: [],
     petBoost: emptyStats(),
     ...cleanCosmetics(null),
   };
@@ -223,7 +226,7 @@ function recentProfile(
     if (profile.stats) merged.stats = cleanStats(profile.stats);
     if (typeof profile.hat === "string") merged.hat = knownHat(profile.hat) ? profile.hat : "";
     if (Number.isInteger(profile.bonus)) merged.bonus = Math.max(0, profile.bonus);
-    if (typeof profile.pet === "string") Object.assign(merged, petFields(profile));
+    if (typeof profile.pet === "string") Object.assign(merged, packFieldsFromProfile(profile));
     if (typeof profile.recolor === "string") Object.assign(merged, cleanCosmetics(profile));
     // !rematch: the last finished duel's opponent. The game's own value is newer than a saved one.
     if (!merged.lastOpponentId && normalizeUserId(profile.lastOpponentId))
@@ -994,6 +997,8 @@ const CONFIG_CHECKS: { [key in Exclude<keyof Config, "abilities">]: Check } = {
   titlePrice: price,
   buildSlotPrice: price,
   buildSlotPriceMore: price,
+  petSlotPrice: price,
+  petSlotPriceMore: price,
 };
 function validateConfigPatch(patch: Untrusted): { ok: true; patch: ConfigPatch } | { ok: false; reason: string } {
   if (!isObject(patch)) return { ok: false, reason: "invalid_config" };
@@ -1206,17 +1211,6 @@ export function parseGameCommand(text: unknown): { action: string; target: strin
   return { action, target };
 }
 
-// The pet fields a saved profile carries (channel.ts normalizeProfileRow works them out from the pet id).
-function petFields(profile: ProfileInput | null | undefined): { pet: string; petTier: string; petBoost: Stats } {
-  const pet = safeString(profile?.pet, 48);
-  const tier = profile?.petTier;
-  return {
-    pet,
-    petTier: pet && typeof tier === "string" && TIERS.includes(tier) ? tier : "",
-    petBoost: pet ? cleanBoost(profile?.petBoost) : emptyStats(),
-  };
-}
-
 // A dashboard save: the fighter's looks and build, and for one off the stage their saved rank and record.
 function applyProfile(
   state: GameState,
@@ -1232,7 +1226,7 @@ function applyProfile(
     defaultAbility: cleanAbility(profile?.defaultAbility, "strike"),
     stats: cleanStats(profile?.stats),
     hat: knownHat(profile?.hat) ? profile.hat : "",
-    ...petFields(profile),
+    ...packFieldsFromProfile(profile),
     ...cleanCosmetics(profile),
   };
   if (!userId || !fields.username) return { ok: false, reason: "invalid_profile" };

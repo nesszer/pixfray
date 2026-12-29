@@ -92,6 +92,9 @@ export const DEFAULT_CONFIG = {
   titlePrice: 15,
   buildSlotPrice: 60,
   buildSlotPriceMore: 120,
+  // The 2nd and 3rd pet slot (the 1st is free). Extra pets add stats, so these cost duel dollars only, like a pet.
+  petSlotPrice: 100,
+  petSlotPriceMore: 250,
   abilities: {
     strike: { damage: 20, cooldownMs: 2_000 },
     heavy: { damage: 35, cooldownMs: 5_000 },
@@ -145,6 +148,11 @@ export type Player = Cosmetics & {
   bonus: number;
   pet: string;
   petTier: string;
+  /** The 2nd and 3rd pets brought, lead first (server/pet-pack.ts); [] when only the free slot is used. */
+  morePets: string[];
+  /** Each follower's tier from this channel's catalog, aligned to morePets ("" when its upload is gone). */
+  morePetTiers: string[];
+  /** The summed boost of every pet brought, on top of the upgrade levels. */
   petBoost: Stats;
   /** The last finished duel's opponent, for !rematch. */
   lastOpponentId?: string;

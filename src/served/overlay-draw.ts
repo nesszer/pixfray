@@ -5,7 +5,7 @@ import { recoloredFrame, sweepRecolored } from "./recolor-cache.ts";
 import { drawLootBack, drawLootFront, lootShowing } from "./overlay-loot.ts";
 import { createDrawLoop, sceneIdle, setFont, textWidth } from "./overlay-frame.ts";
 import { FLASH_FILTER, ghostTrail, showWalk, singlePose, walkIndex } from "./overlay-motion.ts";
-import { drawPet } from "./pets.ts";
+import { PET_LEAD, drawPet, petPackLayout } from "./pets.ts";
 import { dot } from "./pixels.ts";
 import { parseDemoMessage, warnOnce } from "./parse.ts";
 import { startBeanDuel } from "./overlay-demo.ts";
@@ -225,8 +225,27 @@ const SWAY: Partial<Record<string, [number, number]>> = {
   hit: [-0.16, -0.3],
   dodge: [-0.4, -0.4],
 };
-// Draws one fighter (pet, trail, body, hat, accessory) at its feet position; the canvas state is restored after.
-function drawFighter(p: Player, y: number, s: number, clock: number, now: number, ac: number, moving: boolean) {
+// How far the nearest fighter stands behind this one, in the direction it came from (undefined when none does).
+function neighbourBehind(row: number[], x: number, direction: number) {
+  let gap: number | undefined;
+  for (const other of row) {
+    const dist = direction > 0 ? x - other : other - x;
+    if (dist > 0 && (gap === undefined || dist < gap)) gap = dist;
+  }
+  return gap;
+}
+// Draws one fighter (pets, trail, body, hat, accessory) at its feet position; the canvas state is restored after.
+// `behind` is how far the nearest fighter stands behind this one, so a pet pack knows how much room its line has.
+function drawFighter(
+  p: Player,
+  y: number,
+  s: number,
+  clock: number,
+  now: number,
+  ac: number,
+  moving: boolean,
+  behind: number | undefined,
+) {
   const ko = p.koUntil > clock;
   const sprite = sprites.get(p.renderAvatar) || sprites.get(p.avatar);
   sprite?.load();
@@ -235,15 +254,42 @@ function drawFighter(p: Player, y: number, s: number, clock: number, now: number
   const sway = anim && progress > 0 ? SWAY[anim.kind] : undefined;
   const lunge = sway ? Math.sin(progress * Math.PI) * s * sway[anim?.heavy ? 1 : 0] * p.direction : 0;
   const offset = lunge + shakeOffset(p, clock);
-  // The pet trots behind its fighter, drawn first so the fighter stays in front.
+  // The pets trot in a line behind their fighter, drawn back-to-front first, so the fighter stays in front of the pack
+  // and the lead in front of its followers. Each pet keeps the tier written at its own index; the pet color is baked
+  // into a cached copy (pets.ts), never run on ctx.
+  const pets: string[] = [],
+    tiers: string[] = [];
   if (p.pet) {
-    drawPet(ctx, petArt(p.pet), p.x - p.direction * s * 0.55, y, s * 0.42, {
-      facing: p.direction,
-      t: clock + p.phase,
-      moving,
-      tier: p.petTier,
-      tint: recolorFilter(p.petColor) || "none",
+    pets.push(p.pet);
+    tiers.push(p.petTier);
+  }
+  for (const [slot, id] of p.morePets.entries()) {
+    if (id) {
+      pets.push(id);
+      tiers.push(p.morePetTiers[slot] ?? ""); // a profile that lists fewer tiers than pets leaves the rest plain
+    }
+  }
+  if (pets.length) {
+    const tint = recolorFilter(p.petColor) || "none";
+    const spots = petPackLayout(pets.length, {
+      x: p.x,
+      direction: p.direction,
+      size: s,
+      width,
+      avail: behind === undefined ? undefined : behind - s * PET_LEAD,
     });
+    for (let slot = spots.length - 1; slot >= 0; slot--) {
+      const spot = spots[slot],
+        pet = pets[slot];
+      if (!spot || !pet) continue; // both lists hold the same slots, in order
+      drawPet(ctx, petArt(pet), spot.x, y, s * spot.height, {
+        facing: p.direction,
+        t: clock + p.phase + spot.clock,
+        moving,
+        tier: tiers[slot] || "",
+        tint,
+      });
+    }
   }
   if (p.trail && moving && !ko) trail.spawn(p.key, p.trail, p.x, y, s, p.direction, clock);
   ctx.save();
@@ -405,6 +451,9 @@ function draw(now: number) {
   const right = Math.max(left, width - size / 2);
   separate(free, { minGap: floorGap(width, size, players.size), step: Math.min(1, dt * 6), left, right });
   for (const e of free) e.moving = stillWalking(e.p, e.x - e.from, dt) && e.moving;
+  // Where everyone stands once pushed, sorted once for the frame: a pet pack shortens rather than walk through the
+  // fighter standing behind its own.
+  const row = crowd.map((e) => e.x).sort((a, b) => a - b);
   for (const { p, duel, moving, x } of crowd) {
     p.x = x;
     const y = height - FLOOR + p.y;
@@ -412,7 +461,7 @@ function draw(now: number) {
     p.grow = (p.grow || 1) + (grow - (p.grow || 1)) * Math.min(1, dt * 6);
     const s = size * p.grow;
     const ac = animClock(p, clock);
-    drawFighter(p, y, s, clock, now, ac, moving);
+    drawFighter(p, y, s, clock, now, ac, moving, neighbourBehind(row, x, p.direction));
     const champion = isChampion(p);
     drawEffects(p, p.x, y, clock, s, ac);
     const health = healthOf(p, duel);

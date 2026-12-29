@@ -243,8 +243,8 @@ tab, where the four frames are shown; `!charac reject` and `!charac remove` stil
 ## 7. Channel point rewards (optional)
 
 Channel point rewards let viewers spend their Twitch channel points on style dollars for their
-saved fighter. Style dollars buy looks, hats and build slots, never pets (the only shop item that
-adds stats), and `!give` can't move them, so channel points don't buy duel strength. Twitch offers
+saved fighter. Style dollars buy looks, hats and build slots, never pets or pet slots (the only shop items that
+adds stats), and `!give` can't move them, so channel points don't buy duel strength. Pet slots are paid in duel dollars only, at the prices set in the Shop section of the mod page (the 2nd pet slot is $100 by default, the 3rd $250). Twitch offers
 channel points only to Affiliates and Partners; on other channels adding a reward fails and the
 page says why.
 

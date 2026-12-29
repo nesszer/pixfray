@@ -1,7 +1,9 @@
-// Pets: bought with PixFray dollars, one active per fighter, a small stat boost by tier. Built-in ones are drawn in
-// src/served/pets.ts (same ids); uploads are custom_pets ("p-..."). A legendary boosts LEGENDARY_ROLL stats rolled per
-// owner on purchase (owned_items.roll), with one free reroll. Routes /api/pets: docs/CONTRACTS.md §2.
+// Pets: bought with PixFray dollars, up to 3 per fighter (the lead in `pet`, the followers in `morePets`), each adding
+// a small stat boost by tier. Built-in ones are drawn in src/served/pets.ts (same ids); uploads are custom_pets
+// ("p-..."). A legendary's boost goes to LEGENDARY_ROLL stats rolled per owner on purchase (owned_items.roll), with one
+// free reroll. The pack a fighter brings is worked out in server/pet-pack.ts. Routes /api/pets: docs/CONTRACTS.md §2.
 import { cleanStats, emptyStats, STATS } from "./upgrades.ts";
+import { MAX_MORE_PETS, MAX_PET_SLOTS, joinMorePets, stripDeletedPetFromPack } from "./pet-ids.ts";
 import { readPng, slugId } from "./uploads.ts";
 import type { Stat, Stats } from "./upgrades.ts";
 import type { Config } from "./model.ts";
@@ -56,11 +58,17 @@ const PRICE_KEYS = {
   legendary: "petPriceLegendary",
 } as const; // const: each value a literal, so PetPriceConfig names them
 /** The config keys pet and hat prices come from (a missing one means not for sale). */
-type PetPriceConfig = Partial<Pick<Config, (typeof PRICE_KEYS)[keyof typeof PRICE_KEYS] | "hatPricePerWin">>;
+type PetPriceConfig = Partial<
+  // petSlotPrice/petSlotPriceMore are here so petSlotPrice below reads them the way petPrice reads the tier keys
+  Pick<Config, (typeof PRICE_KEYS)[keyof typeof PRICE_KEYS] | "hatPricePerWin" | "petSlotPrice" | "petSlotPriceMore">
+>;
 // Common to epic pets boost power, guard or luck; a legendary's rolled stats can be any of STATS.
 const PET_STATS: readonly unknown[] = ["power", "guard", "luck"] satisfies readonly Stat[];
 const isPetStat = (stat: unknown): stat is Stat => PET_STATS.includes(stat);
-const MAX_BOOST = 2; // per stat, on top of the upgrade points (it may go past the channel's maxStatLevel)
+// A fighter brings the free slot plus the two bought ones; the ids and their stored list are in server/pet-ids.ts.
+export { MAX_MORE_PETS, MAX_PET_SLOTS };
+// Per stat, on top of the upgrade points (it may pass the channel's maxStatLevel): 3 pets x the +2 a rare gives one.
+const MAX_BOOST = MAX_PET_SLOTS * 2;
 const CUSTOM_PET_ID = /^p-[a-z0-9-]{1,40}$/;
 const PET_LIMITS = Object.freeze({ maxPets: 24, maxBytes: 65_536, maxSide: 64, maxLabel: 24 });
 const BODY_LIMIT = Math.ceil(PET_LIMITS.maxBytes / 3) * 4 + 4_000;
@@ -133,6 +141,9 @@ export function petOf(id: string, custom: unknown = "", roll: unknown = "") {
 const petPrice = (tier: string, config: PetPriceConfig | null | undefined): number | null =>
   // An unknown tier reads PRICE_KEYS as undefined, and config[undefined] as undefined, so ?? gives null
   config?.[PRICE_KEYS[tier as keyof typeof PRICE_KEYS]] ?? null;
+// The next pet slot's price: the 1st is free, the 2nd costs petSlotPrice, the 3rd petSlotPriceMore. null = all 3 are owned.
+export const petSlotPrice = (slots: number, config: PetPriceConfig | null | undefined): number | null =>
+  slots >= MAX_PET_SLOTS ? null : slots <= 1 ? (config?.petSlotPrice ?? null) : (config?.petSlotPriceMore ?? null);
 // Hats can be bought before the wins unlock them: wins needed x hatPricePerWin. null = not for sale (0 turns it off).
 export const hatPrice = (
   hat: { wins: number } | null | undefined,
@@ -263,10 +274,25 @@ type RoomPetsOptions = {
   config: PetPriceConfig;
   onDelete?: (id: string, wore: boolean) => void;
 };
+/** A room: its storage, and ChannelRoom's transaction when it has one (kept rows and the state cache stay right). */
+type PetsRoom = { ctx: DurableObjectState; transaction?: <T>(fn: () => T) => T };
+// The profiles or builds JSON a pet id can sit in, as text; an id is [a-z0-9-] so no LIKE wildcard needs escaping.
+const inJson = (id: string) => `%"${id}"%`;
+// A builds.data row, or null when it isn't a JSON object (this code only ever writes one).
+const isRecord = (value: unknown): value is { [field: string]: unknown } =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+function parseBuild(data: string): { [field: string]: unknown } | null {
+  try {
+    const value: unknown = JSON.parse(data);
+    return isRecord(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
 
 // Durable Object side: /pets and /pets/<id>. onDelete(id, wore) clears the pet from fighters and tells the room whether anyone wore it.
 export async function handleRoomPets(
-  room: { ctx: DurableObjectState },
+  room: PetsRoom,
   request: Request,
   { path, channel, config, onDelete }: RoomPetsOptions,
 ): Promise<Response> {
@@ -315,12 +341,49 @@ export async function handleRoomPets(
   if (id && request.method === "DELETE") {
     if (!CUSTOM_PET_ID.test(id) || !sql.exec("SELECT 1 FROM custom_pets WHERE id = ?", id).toArray().length)
       return refuse(404, "not_found", "Custom pet not found");
-    writeTransaction(room.ctx, () => {
+    // ChannelRoom.transaction (kept rows off, state cache dropped on a throw) when the caller is one; a bare ctx still
+    // gets a storage transaction.
+    const inTransaction = <T>(fn: () => T): T =>
+      room.transaction ? room.transaction(fn) : writeTransaction(room.ctx, fn);
+    inTransaction(() => {
       sql.exec("DELETE FROM custom_pets WHERE id = ?", id);
       sql.exec("DELETE FROM owned_items WHERE kind = 'pet' AND item_id = ?", id);
-      const wore = sql.exec("SELECT 1 FROM profiles WHERE pet = ? LIMIT 1", id).toArray().length > 0;
-      sql.exec("UPDATE profiles SET pet = '' WHERE pet = ?", id);
-      onDelete?.(id, wore);
+      // Whoever brought it, in any slot: the pack closes its gap, so a follower leads when the lead was deleted.
+      const wearing = sql
+        .exec<{ user_id: string; pet: string; more_pets: string }>(
+          "SELECT user_id, pet, more_pets FROM profiles WHERE pet = ? OR ',' || more_pets || ',' LIKE ?",
+          id,
+          `%,${id},%`,
+        )
+        .toArray();
+      for (const row of wearing) {
+        const pack = stripDeletedPetFromPack(row.pet, row.more_pets, id);
+        sql.exec(
+          "UPDATE profiles SET pet = ?, more_pets = ? WHERE user_id = ?",
+          pack.pet,
+          joinMorePets(pack.morePets),
+          row.user_id,
+        );
+      }
+      // Saved builds hold the same pack as JSON; a row that didn't bring the pet keeps its text untouched.
+      for (const row of sql
+        .exec<{ user_id: string; slot: number; data: string }>(
+          "SELECT user_id, slot, data FROM builds WHERE data LIKE ?",
+          inJson(id),
+        )
+        .toArray()) {
+        const build = parseBuild(row.data);
+        if (!build) continue;
+        const pack = stripDeletedPetFromPack(build.pet, build.morePets, id);
+        if (!pack.changed) continue;
+        sql.exec(
+          "UPDATE builds SET data = ? WHERE user_id = ? AND slot = ?",
+          JSON.stringify({ ...build, pet: pack.pet, morePets: pack.morePets }),
+          row.user_id,
+          row.slot,
+        );
+      }
+      onDelete?.(id, wearing.length > 0);
     });
     return json({ ok: true, id });
   }

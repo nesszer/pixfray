@@ -239,6 +239,56 @@ function petFrame(art: PetArt, rows: string[], cols: number, tint: string): PetC
   });
 }
 
+// The pack line: pets stand in a short row behind the fighter, the lead nearest. Offsets, heights, the smallest step
+// and the edge are shares of the fighter's height; the clocks stagger the trot so a pack never steps in lockstep.
+const PET_OFFSETS: readonly [number, number, number] = [0.55, 1.07, 1.55],
+  PET_HEIGHTS: readonly [number, number, number] = [0.42, 0.39, 0.36],
+  PET_CLOCKS: readonly [number, number, number] = [0, 190, 380],
+  PET_MIN_STEP = 0.36,
+  PET_EDGE = 0.25;
+
+/** One pet's place in the pack: `offset` and `height` are shares of the fighter's height, `clock` is added to the walk
+ * clock, `x` is the spot on the floor line in stage pixels. */
+export type PetSpot = { offset: number; height: number; clock: number; x: number };
+/** How far behind the fighter the lead pet stands, as a share of the fighter's height (petPackLayout). */
+export const PET_LEAD = PET_OFFSETS[0];
+type PackPlace = { x: number; direction: number; size: number; width: number; avail?: number | undefined };
+
+/**
+ * Where the `count` pets (1 to 3) a fighter brings stand, in slot order. Pure, so the line is checkable without a
+ * canvas. One pet is placed exactly where it has always been, edge included. A line of 2 or 3 closes up and stays
+ * inside the frame when there is no room for it: `avail` is how far behind the fighter the pack may reach (the distance
+ * to the nearest neighbour less the lead's own step), and the stage edge limits it too. The lead keeps its step and a
+ * follower never closes nearer than PET_MIN_STEP, so the pets stay separate.
+ */
+export function petPackLayout(count: number, { x, direction, size, width, avail }: PackPlace): PetSpot[] {
+  const [o1, o2, o3] = PET_OFFSETS,
+    [h1, h2, h3] = PET_HEIGHTS,
+    [c1, c2, c3] = PET_CLOCKS,
+    lead = o1 * size;
+  const slots = Math.max(0, Math.min(PET_OFFSETS.length, Math.floor(count)));
+  if (!slots) return [];
+  if (slots === 1) return [{ offset: o1, height: h1, clock: c1, x: x - direction * lead }];
+  const step = PET_MIN_STEP * size,
+    edge = direction > 0 ? x - PET_EDGE * size : width - PET_EDGE * size - x,
+    room = Math.min(edge, avail ?? Infinity),
+    reach = (slots === 3 ? o3 : o2) * size,
+    scale = room >= reach ? 1 : Math.min(1, Math.max(0, room - lead) / (reach - lead)),
+    d2 = scale === 1 ? o2 * size : lead + Math.max(step, (o2 - o1) * size * scale),
+    lo = PET_EDGE * size,
+    hi = width - PET_EDGE * size,
+    at = (d: number) => Math.max(lo, Math.min(hi, x - direction * d));
+  const spots: PetSpot[] = [
+    { offset: o1, height: h1, clock: c1, x: at(lead) },
+    { offset: scale === 1 ? o2 : d2 / size, height: h2, clock: c2, x: at(d2) },
+  ];
+  if (slots === 3) {
+    const d3 = scale === 1 ? o3 * size : d2 + Math.max(step, (o3 - o2) * size * scale);
+    spots.push({ offset: scale === 1 ? o3 : d3 / size, height: h3, clock: c3, x: at(d3) });
+  }
+  return spots;
+}
+
 // Draws pet `pet` (a built-in id, or {image} for an uploaded pet) standing on (x, baseY), about `size` px tall, facing
 // `facing` (1 right, -1 left). t is a clock in ms for the hop, hover and sparkles; tier adds the epic/legendary sparkle.
 // Unknown ids draw nothing.

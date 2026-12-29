@@ -5,7 +5,8 @@ import { logRoomEvent } from "./developer.ts";
 import { liveStream } from "./eventsub.ts";
 import { effectiveStats, HATS, hatUnlocked, pointsFor, spentOn } from "./upgrades.ts";
 import type { Stat } from "./upgrades.ts";
-import { hatPrice, parseRoll, petCatalog, rollLegendary } from "./pets.ts";
+import { hatPrice, MAX_PET_SLOTS, parseRoll, petCatalog, petSlotPrice, rollLegendary } from "./pets.ts";
+import { splitMorePets } from "./pet-ids.ts";
 import { buildOf, COSMETIC_KINDS, cosmeticItem, cosmeticPrice, MAX_BUILDS, slotPrice } from "./cosmetics.ts";
 import type { CosmeticKind } from "./cosmetics.ts";
 import type { CheckinReply, GiveReply } from "./replies.ts";
@@ -16,9 +17,15 @@ import type { JsonObject, ProfileTable } from "./room-shared.ts";
 import type { ActorRole } from "./parse.ts";
 import type { ChannelRoom } from "./channel.ts";
 
-type Owned = { pets: string[]; hats: string[]; slots: number; rolls: { [pet: string]: Stat[] }; rerolled: string[] } & {
-  [kind in CosmeticKind]: string[];
-};
+type Owned = {
+  pets: string[];
+  hats: string[];
+  slots: number;
+  /** Pet slots this fighter has: the free one plus each bought "petslot" (max server/pet-ids.ts MAX_PET_SLOTS). */
+  petSlots: number;
+  rolls: { [pet: string]: Stat[] };
+  rerolled: string[];
+} & { [kind in CosmeticKind]: string[] };
 type CheckinRow = Pick<
   ProfileTable,
   Stat | "wins" | "losses" | "bonus_points" | "streak" | "last_stream" | "last_stream_seq" | "free_miss_at"
@@ -206,6 +213,7 @@ export function owned(room: ChannelRoom, userId: string): Owned {
       [kind in CosmeticKind]: string[];
     }),
     slots: 1,
+    petSlots: 1,
     rolls: {},
     rerolled: [],
   };
@@ -221,6 +229,7 @@ export function owned(room: ChannelRoom, userId: string): Owned {
       if (r.rerolled) out.rerolled.push(r.item_id);
     } else if (r.kind === "hat") out.hats.push(r.item_id);
     else if (r.kind === "slot") out.slots += 1;
+    else if (r.kind === "petslot") out.petSlots += 1;
     // a cosmetic kind; any other reads undefined and is skipped
     else if (out[r.kind as CosmeticKind]) out[r.kind as CosmeticKind].push(r.item_id);
   }
@@ -244,6 +253,16 @@ export function buildSlots(room: ChannelRoom, userId: string): number {
   );
 }
 
+/** How many pets this fighter may bring: the free slot plus each bought one (shop kind "petslot"). */
+export function petSlots(room: ChannelRoom, userId: string): number {
+  return (
+    1 +
+    room.ctx.storage.sql
+      .exec<{ n: number }>("SELECT COUNT(*) AS n FROM owned_items WHERE user_id = ? AND kind = 'petslot'", userId)
+      .toArray()[0]!.n // COUNT(*) always returns one row
+  );
+}
+
 // Every build slot's loadout, in slot order; null for a bought slot that was never saved. The active slot is
 // always the profile itself (a fighter saved before builds has no row yet).
 export function builds(
@@ -256,17 +275,23 @@ export function builds(
     .exec<{ slot: number; data: string }>("SELECT slot, data FROM builds WHERE user_id = ?", profile.userId)
     .toArray()) {
     if (r.slot >= out.length) continue;
-    const build = safeJsonParse<{ pet?: unknown; [field: string]: unknown }, null>(r.data, null);
-    // a pet id that isn't a string is never owned
-    if (build?.pet && !pets.has(build.pet as string)) build.pet = ""; // an uploaded pet a mod deleted since this build was saved
+    const build = safeJsonParse<{ pet?: unknown; morePets?: unknown; [field: string]: unknown }, null>(r.data, null);
+    // A pet an owner no longer has (an upload a mod deleted, say) comes out of the pack, which closes its gap: the
+    // first kept follower leads once its lead went. (The ids are strings but for a hand-edited row, which owns nothing.)
+    if (build) {
+      const kept = splitMorePets(build.morePets).filter((id) => pets.has(id));
+      const lead = (typeof build.pet === "string" && pets.has(build.pet) && build.pet) || (kept.shift() ?? "");
+      build.pet = lead;
+      build.morePets = lead ? kept.filter((id) => id !== lead) : [];
+    }
     out[r.slot] = build;
   }
   if ((profile.build || 0) < out.length) out[profile.build || 0] = buildOf(profile);
   return out;
 }
 
-// Shop: paid with the dollars the stream has shown. A pet takes duel dollars only; anything else spends style dollars
-// first. Buying doesn't equip; the dashboard selects it and the viewer saves.
+// Shop: paid with the dollars the stream has shown. A pet or a pet slot takes duel dollars only; anything else spends
+// style dollars first. Buying doesn't equip; the dashboard selects it and the viewer saves.
 export function buy(
   room: ChannelRoom,
   channel: string,
@@ -299,6 +324,13 @@ export function buy(
       if (slots >= MAX_BUILDS) return { ok: false, reason: "max_slots" };
       price = slotPrice(slots, config);
       id = String(slots + 1); // the slot number it adds, so each bought slot is its own owned_items row
+    } else if (kind === "petslot") {
+      // The next pet slot only: a pet slot has no id of its own, and the 1st one is free.
+      if (id !== "") return { ok: false, reason: "unknown_item" };
+      const slots = petSlots(room, userId);
+      if (slots >= MAX_PET_SLOTS) return { ok: false, reason: "max_pet_slots" };
+      price = petSlotPrice(slots, config);
+      id = String(slots + 1); // so each bought pet slot is its own owned_items row
       // includes() is true only for a cosmetic kind; cosmeticItem finds no item for an id that isn't a string
     } else if (COSMETIC_KINDS.includes(kind as CosmeticKind)) {
       const item = cosmeticItem(kind as CosmeticKind, id as string);
@@ -310,7 +342,8 @@ export function buy(
     // The page sends the price it showed; a mod may have changed it since, and the viewer should see the new one first.
     if (expected !== undefined && expected !== price) return { ok: false, reason: "price_changed", price };
     const dollars = Math.max(0, row.dollars - h.dollars),
-      fromStyle = kind === "pet" ? 0 : Math.min(row.style_dollars, price),
+      // A pet and a pet slot both add to the fighter's stats, so only duel dollars pay for them.
+      fromStyle = kind === "pet" || kind === "petslot" ? 0 : Math.min(row.style_dollars, price),
       fromDollars = price - fromStyle;
     if (fromDollars > dollars)
       return { ok: false, reason: "not_enough", price, dollars, styleDollars: row.style_dollars };
@@ -377,7 +410,8 @@ export function reroll(room: ChannelRoom, channel: string, userId: string, id: s
         : undefined;
     if (!row) return { ok: false, reason: "unknown_item" };
     if (row.rerolled) return { ok: false, reason: "rerolled" };
-    const out = state.players.some((p) => p.userId === userId && p.pet === id);
+    // Brought in any of the three places counts as worn on stage (the reroll would change the summed boost).
+    const out = state.players.some((p) => p.userId === userId && (p.pet === id || Boolean(p.morePets?.includes(id))));
     if (out && hasOpenDuel(state, userId)) return { ok: false, reason: "in_duel" };
     const roll = rollLegendary(Math.random, parseRoll(row.roll));
     sql.exec(
@@ -411,13 +445,15 @@ export function reroll(room: ChannelRoom, channel: string, userId: string, id: s
   });
 }
 
-// Fighters on stage whose active pet's stored roll differs from their boost take the stored one; true when any did.
+// Fighters on stage whose pets' stored rolls differ from the boost they carry take the stored sum; true when any did.
 export function syncPetBoosts(room: ChannelRoom, state: GameState, userIds: readonly string[]): boolean {
   let changed = false;
   for (const p of state.players) {
     if (!p.pet || !userIds.includes(p.userId)) continue;
     const saved = getProfile(room, p.userId, state.config);
-    if (saved?.pet !== p.pet || JSON.stringify(saved.petBoost) === JSON.stringify(p.petBoost)) continue;
+    // only a fighter still bringing the same pack, so a save mid-flight never borrows another's boost
+    if (!saved || saved.pet !== p.pet || (saved.morePets || []).join() !== (p.morePets || []).join()) continue;
+    if (JSON.stringify(saved.petBoost) === JSON.stringify(p.petBoost)) continue;
     p.petBoost = saved.petBoost;
     changed = true;
   }

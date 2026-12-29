@@ -251,10 +251,12 @@ export function renderSignedIn() {
     "Spend the PixFray dollars you earn in duels. Everything here changes looks only, not stats, and you can wear it in any build." +
     (signedIn() ? "" : " Try anything on now; sign in to buy.");
 }
-// A 401 means the session ran out: show the page signed out.
+// A 401 means the session ran out: show the page signed out, Pets tab Buy buttons included.
 export function expired() {
   state.session = { ...state.session, user: null };
   renderSignedIn();
+  // Buy buttons and the pets strip key off canShop(), which just turned false; the strip lives in the Pets tab only.
+  if (state.d) renderAll();
 }
 
 addEventListener("beforeunload", (e) => {

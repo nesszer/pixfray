@@ -333,6 +333,24 @@ function drawPet(ctx: CanvasRenderingContext2D, pet: Pet, color: string | undefi
 }
 // With a hat or an accessory, the figure is shrunk a little so it stays inside the canvas.
 const room = (hat: string, looks: Looks) => ((hat && hats) || (looks.accessory && cosmetics) ? 0.8 : 1);
+// A pet pack: the pets a fighter brings, in slot order, lead first (at most PET_AT.length of them).
+type Pack = (Pet | null | undefined)[];
+// Where each slot sits behind the fighter, in fighter sizes: how far back and how tall, and the walk-clock gap.
+// The overlay draws the same line (src/served/overlay-draw.ts), so the preview and the stream agree.
+const PET_AT = [
+  { back: 0.55, size: 0.42 },
+  { back: 1.07, size: 0.39 },
+  { back: 1.55, size: 0.36 },
+];
+const PET_STAGGER = 190; // ms of walk clock between pets, so a pack trots rather than marches
+// A pet's own still picture for the 3D stage: frameH is its drawn height in canvas pixels, inside a taller canvas so
+// a hovering pet and its sparkles have room above.
+const PET_CANVAS = { w: 160, h: 128, baseY: 126, frameH: 64 };
+// The pets a look brings, in slot order: the pack when one is given, else the single lead.
+const petPack = (pets: Pack | null | undefined, pet: Pet | null | undefined): Pet[] =>
+  (pets ?? [pet]).filter((p): p is Pet => Boolean(p?.id)).slice(0, PET_AT.length);
+// src/served/pets.ts lifts a legendary the same way; the built-in flyers are legendary, so the tier is enough here.
+const petHovers = (pet: Pet) => String(pet.tier) === "legendary";
 // A still pet on its own canvas (the dashboard's pet list).
 export function addPet(canvas: HTMLCanvasElement, pet: Pet | null | undefined, { color }: { color: string }) {
   const draw = () => {
@@ -522,45 +540,54 @@ function tick(now: number) {
 }
 
 // ---------- the 3D preview's source pictures ----------
+// A pet drawn once, still, on its own canvas, for src/fighter3d.ts to rebuild as voxels.
+function petPicture(pet: Pet, color: string | undefined) {
+  const c = document.createElement("canvas");
+  c.width = PET_CANVAS.w;
+  c.height = PET_CANVAS.h;
+  drawPet(paint(c), pet, color, [PET_CANVAS.w / 2, PET_CANVAS.baseY, PET_CANVAS.frameH], { still: true });
+  return { canvas: c, frameH: PET_CANVAS.frameH, hover: petHovers(pet) };
+}
 // The look as flat pictures for src/fighter3d.ts to rebuild as voxels: the idle frame with its hat, recolor and
-// accessory, and the pet on its own canvas. frameH is the sprite's drawn height in pixels, so every character keeps
-// its size relative to the frame, as on stream. Returns null until the character image has loaded.
+// accessory, and one canvas per pet the fighter brings. frameH is the sprite's drawn height in pixels, so every
+// character keeps its size relative to the frame, as on stream. Returns null until the character image has loaded.
 export function composeLook(
   entry: Entry | null | undefined,
-  { hat = "", pet = null, looks = {} }: { hat?: string; pet?: Pet | null; looks?: Looks } = {},
+  {
+    hat = "",
+    pet = null,
+    pets: pack = null,
+    looks = {},
+  }: { hat?: string; pet?: Pet | null; pets?: Pack | null; looks?: Looks } = {},
 ) {
   const frame = framesFor(entry, "idle")[0];
   if (!entry || !frame) return null;
+  const bring = petPack(pack, pet);
   const body = document.createElement("canvas");
   body.width = frame.w;
   body.height = frame.h;
   if (!drawFrame(body, entry, frame, hat, looks)) return null;
-  const out: { body: HTMLCanvasElement; frameH: number; pet: HTMLCanvasElement | null; petH: number; key: string } = {
+  const drawn = pets ? bring.map((p) => petPicture(p, looks.petColor)) : []; // no pets.js, no pet pictures
+  return {
     body,
     frameH: frame.h * room(hat, looks),
-    pet: null,
-    petH: 64,
+    pet: drawn[0]?.canvas ?? null, // the lead, for the callers that draw one pet (src/voxthumb.ts)
+    petH: PET_CANVAS.frameH,
+    pets: drawn,
     key: [
       entry.id,
       hat,
       looks.recolor,
       looks.accessory,
-      pet?.id,
-      pet?.tier,
+      ...bring.flatMap((p) => [p.id, String(p.tier)]),
       looks.petColor,
       Boolean(hats),
       Boolean(cosmetics),
       Boolean(pets),
+      // an uploaded pet with no picture yet draws nothing: naming readiness lets the stage rebuild once it arrives
+      ...bring.map((p) => (p.url ? ready(p.url) !== null : true)),
     ].join(":"),
   };
-  if (pet?.id && pets) {
-    const c = document.createElement("canvas");
-    c.width = 160;
-    c.height = 128;
-    drawPet(paint(c), pet, looks.petColor, [80, 126, out.petH], { still: true });
-    out.pet = c;
-  }
-  return out;
 }
 // Runs fn once the still picture is loaded (the sheet, for a character without one).
 export function whenImage(url: string, fn: () => void) {
@@ -577,7 +604,7 @@ export function whenImage(url: string, fn: () => void) {
 
 // ---------- the on-stream preview ----------
 // The viewer page's stage: the fighter walking in place as the overlay draws it (src/served/overlay.ts), with its
-// pet, trail, recolor, hat, accessory, the nameplate "name · Elo" and title, and on play() its win effect and taunt.
+// pets, trail, recolor, hat, accessory, the nameplate "name · Elo" and title, and on play() its win effect and taunt.
 // Sizes follow the overlay's 60 px fighter, 20 px nameplate and 14 px title, scaled to the canvas height.
 const fits = new Map<string, number>();
 // The overlay's bulkFit: big, square sprites are drawn a little smaller.
@@ -592,6 +619,7 @@ type Stage = {
   entry: Entry | null;
   hat: string;
   pet: Pet | null;
+  pets: Pack | null; // the pack in slot order; null falls back to the single pet
   color: string;
   name: string;
   elo: number | null;
@@ -604,6 +632,7 @@ export function addStage(canvas: HTMLCanvasElement) {
     entry: null,
     hat: "",
     pet: null,
+    pets: null,
     color: DEFAULT_COLOR,
     name: "you",
     elo: null,
@@ -648,8 +677,10 @@ export function addStage(canvas: HTMLCanvasElement) {
       k = Math.max(H / 170, 0.8 * dpr),
       s = 60 * k,
       ground = Math.round(H - 46 * k),
-      x = Math.round(W * 0.56);
-    const win = st.win && now - st.win.start < 4500 ? st.win : null,
+      bring = petPack(st.pets, st.pet),
+      // a 2- or 3-pet pack trails to the left: the fighter steps right so the line sits centered in the strip
+      x = Math.round(W * (bring.length > 1 ? 0.62 : 0.56)),
+      win = st.win && now - st.win.start < 4500 ? st.win : null,
       effectOn = win && now - win.start < (cosmetics?.WIN_EFFECT_MS || 3000);
     const moving = !still && !effectOn,
       L = st.looks;
@@ -672,13 +703,18 @@ export function addStage(canvas: HTMLCanvasElement) {
       trail.draw(ctx, now);
       if (still) cosmetics.drawTrailSample(ctx, trailId, x - s * 0.35, ground - s * 0.05, s);
     }
-    if (st.pet?.id && pets)
-      drawPet(ctx, st.pet, L.petColor, [x - s * 0.55, ground, s * 0.42], {
-        facing: 1,
-        t: still ? 0 : now,
-        moving,
-        still,
-      });
+    // The pack, farthest pet first, so the lead stands nearest the fighter and in front of the others.
+    if (pets)
+      for (let i = bring.length - 1; i >= 0; i--) {
+        const at = PET_AT[i]!, // i counts down from bring.length, which petPack caps at PET_AT.length
+          pet = bring[i]!; // petPack dropped the empty slots, so each index holds a pet
+        drawPet(ctx, pet, L.petColor, [x - s * at.back, ground, s * at.size], {
+          facing: 1,
+          t: still ? 0 : now + i * PET_STAGGER,
+          moving,
+          still,
+        });
+      }
     const entry = st.entry,
       img = loaded(entry?.url);
     const frames = framesFor(entry, moving ? "walk" : effectOn ? "cheer" : "idle"),
@@ -735,8 +771,11 @@ export function addStage(canvas: HTMLCanvasElement) {
   return {
     set(next: Partial<Stage>) {
       Object.assign(st, next);
+      // a caller that names the lead but no pack replaces the whole pack: the stage never keeps a pet from the last look
+      if (next.pet !== undefined && next.pets === undefined) st.pets = null;
       if (next.entry) image(next.entry.url).addEventListener("load", kick, { once: true });
-      if (next.pet?.url) image(next.pet.url).addEventListener("load", kick, { once: true });
+      for (const pet of petPack(next.pets, next.pet))
+        if (pet.url) image(pet.url).addEventListener("load", kick, { once: true });
       kick();
     },
     // false when there is neither a win effect nor a taunt

@@ -33,7 +33,8 @@ import {
   pickable,
   signedIn,
   form,
-  petBoost,
+  packBoost,
+  allPets,
   looks,
   owns,
   itemLabel,
@@ -66,7 +67,10 @@ export function renderBuilds() {
     status = $<HTMLParagraphElement>("#status-slot");
   $<HTMLDivElement>("#build-list").replaceChildren(
     ...Array.from({ length: slots }, (_, i) => {
-      const b = state.builds[i];
+      const b = state.builds[i],
+        // the pack that build would bring: the open draft, the saved build, or the build being edited now
+        src = i === state.slot ? state.d : (state.drafts[i] ?? (b ? loadoutOf(b) : null)),
+        pets = src ? allPets(src) : [];
       return h(
         "button",
         {
@@ -85,6 +89,9 @@ export function renderBuilds() {
           { class: "muted small" },
           i === activeBuild() ? "On stream" : b ? entryOf(b.avatar)?.label || b.avatar : "Not saved yet",
         ),
+        pets.length
+          ? h("span", { class: "build-pets muted small" }, pets.map((id) => itemLabel("pet", id)).join(", "))
+          : null,
       );
     }),
     ...(price ? [buyButton("slot", "", `build slot ${n}`, price, status, `Add build ${n} for $${price}`)] : []),
@@ -126,6 +133,10 @@ export function renderUpgrades() {
     : `Save your fighter, then each win, each stream check-in (!daily in chat) and every ${r.lossesPerPoint} ` +
       "losses give an upgrade point.";
   const shown = canEdit ? state.d.stats : emptyStats();
+  // The pet bonus is the summed boost of every pet the pack brings (up to 3).
+  const bring = allPets(state.d),
+    petBonus = packBoost(bring),
+    petWord = bring.length >= 2 ? "pets" : "pet";
   const link = $<HTMLAnchorElement>("#points-link");
   link.hidden = !canEdit || left <= 0;
   link.textContent = left + (left === 1 ? " upgrade point" : " upgrade points") + " to spend";
@@ -139,13 +150,15 @@ export function renderUpgrades() {
       const t = STAT_TEXT[k],
         n = shown[k],
         counted = Math.min(n, r.maxLevel),
-        extra = petBoost(petById(state.d.pet))?.[k] || 0,
+        extra = petBonus[k] || 0,
         total = counted + extra,
         cost = levelCost(n + 1),
         atCap = n >= r.maxLevel;
       const step = (d: number) => () => restat({ ...state.d.stats, [k]: state.d.stats[k] + d });
-      // The plain effect of everything the fighter has in this stat, pet included.
-      const effect = total ? t.effect(total) + (extra ? ` (${extra} from your pet)` : "") : t.effect(1) + " per level";
+      // The plain effect of everything the fighter has in this stat, its pets' summed bonus included.
+      const effect = total
+        ? t.effect(total) + (extra ? ` (${extra} from your ${petWord})` : "")
+        : t.effect(1) + " per level";
       // Why "+" is off, or what it costs, in quiet text next to the stat.
       const next = !canEdit
         ? ""
@@ -178,7 +191,7 @@ export function renderUpgrades() {
         }),
         h(
           "span",
-          { class: "upgrade-value num", title: extra ? "+" + extra + " from your pet" : null },
+          { class: "upgrade-value num", title: extra ? "+" + extra + " from your " + petWord : null },
           n + " / " + r.maxLevel + (extra ? " +" + extra : ""),
         ),
         button("+", step(1), {
@@ -351,10 +364,12 @@ const EMPTY: Partial<Record<ItemKind, [string, string]>> = {
 export function renderPreview() {
   const d = state.d,
     entry = entryOf(d.avatar),
+    bring = allPets(d),
+    pets = bring.map(petById),
     user = state.session?.user,
     name = user?.displayName || user?.login || "you",
     elo = state.profile?.elo ?? state.config?.initialElo ?? 1000;
-  stage.set({ entry, hat: d.hat, pet: petById(d.pet), color: d.color, name, elo, looks: looks(d) });
+  stage.set({ entry, hat: d.hat, pet: pets[0] ?? null, pets, color: d.color, name, elo, looks: looks(d) });
   render3d();
   renderRail();
   if (document.activeElement !== chatLine) chatLine.value = entry ? chatLineFor(entry, pickable()) : "I fight as ";
@@ -376,7 +391,7 @@ export function renderPreview() {
     d.hat && itemLabel("hat", d.hat),
     d.accessory && itemLabel("accessory", d.accessory),
     d.recolor && itemLabel("recolor", d.recolor) + " colors",
-    d.pet && "with " + itemLabel("pet", d.pet),
+    bring.length && "with " + bring.map((id) => itemLabel("pet", id)).join(", "),
     d.trail && itemLabel("trail", d.trail) + " trail",
     d.title && "title " + itemLabel("title", d.title),
   ].filter(Boolean);
@@ -402,6 +417,17 @@ export function renderPreview() {
   let total = 0;
   box.replaceChildren(
     ...rows.flatMap(([label, kind, id]) => {
+      // The pet row names every pet the pack brings; a tried-on one carries its price into the total.
+      if (kind === "pet") {
+        if (!bring.length)
+          return [h("dt", {}, "Pet"), h("dd", {}, h("a", { class: "slot-empty", href: "#pets" }, "Add a pet"))];
+        const cells = bring.map((pid) => {
+          const price = owns("pet", pid) ? 0 : priceOf("pet", pid);
+          total += price;
+          return [itemLabel("pet", pid), price ? h("span", { class: "badge" }, "Try-on " + money(price)) : null];
+        });
+        return [h("dt", {}, bring.length >= 2 ? "Pets" : "Pet"), h("dd", { class: "loadout-pets" }, ...cells)];
+      }
       const empty = kind && !id && EMPTY[kind];
       if (empty)
         return [h("dt", {}, label), h("dd", {}, h("a", { class: "slot-empty", href: "#" + empty[0] }, empty[1]))];

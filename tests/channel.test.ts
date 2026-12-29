@@ -680,7 +680,18 @@ test("/looks returns saved looks by login for the overlay: saved profiles only, 
   const r = room();
   await r.save("u1", "Alice", { avatar: "toon-ghoul", color: "#112233" });
   const looks = (await r.call("/looks?u=alice,nobody,bad%20name,ALICE")).body;
-  const blank = { hat: "", pet: "", petTier: "", recolor: "", petColor: "", accessory: "", trail: "", winEffect: "" };
+  const blank = {
+    hat: "",
+    pet: "",
+    petTier: "",
+    morePets: [],
+    morePetTiers: [],
+    recolor: "",
+    petColor: "",
+    accessory: "",
+    trail: "",
+    winEffect: "",
+  };
   const alice = { avatar: "toon-ghoul", color: "#112233", ...blank, taunt: "", title: "", displayName: "Alice" };
   assert.deepEqual(looks, { alice: { ...alice, elo: 1000 } });
   assert.deepEqual((await r.call("/looks")).body, {});

@@ -12,7 +12,6 @@
     "tests/browser-parse.test.ts",
     "tests/voxels.test.ts",
     "tests/crown-overlay.test.ts",
-    "tests/three-pets-overlay.test.ts",
     "tests/overlay.test.ts",
     "tests/overlay-welcome.test.ts",
     "tests/overlay-revision.test.ts",
