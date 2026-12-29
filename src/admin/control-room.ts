@@ -6,7 +6,7 @@ import { $, h, CHANNEL } from "../ui.ts";
 import { overlayLinks } from "../obs-link.ts";
 import { fitStage } from "../fit-stage.ts";
 import { OVERLAY_SWITCHES, settingOn } from "../served/switches.ts";
-import { S, admin, OPEN, selectTab } from "./state.ts";
+import { S, admin, OPEN } from "./state.ts";
 import { openSetupStep } from "./stream.ts";
 
 let frame: HTMLIFrameElement | null = null;
@@ -83,8 +83,7 @@ function renderObs(overlays: number) {
           id: "cr-obs-setup-link",
           onclick: (e: Event) => {
             e.preventDefault();
-            openSetupStep("check-overlay");
-            selectTab($("#tab-chat"));
+            openSetupStep("check-overlay"); // opens Stream setup at its Setup steps section
             const step = $("#check-overlay");
             step.scrollIntoView({ block: "center" });
             step.focus({ preventScroll: true });

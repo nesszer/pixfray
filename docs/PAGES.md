@@ -12,9 +12,40 @@
 | `/terms/` | The rules for using PixFray, linked in every footer. The contact address comes from `owner.email` in `site.config.js`. |
 | `/intro/` | Redirects to `/`. |
 | `/start/` | Streamer sign-up, serving the same document as `/` (canonical `/`) and what the sign-up open counter counts. Five scenes over one live 3D arena, picked by the scroll: the headline with **Sign in with Twitch** and a channel box, a duel, a loot drop, a raid, and the sign-in again; the setup steps and permissions follow. Type a channel (a name, `@name` or a twitch.tv link) and press **Start the fight**: the name stands over one fighter. It is only text on the page: nothing is looked up, sent or saved, and it never reaches Twitch. A weaker graphics card first gets plain edges, then a smaller picture. Without WebGL or a graphics card, on a machine too slow for it or in a short window, the scenes are sections over pictures and the channel box is left out. Back from Twitch, the channel question or the problem takes the first scene. |
-| `/admin/?channel=<login>` | The mod controls, in tabs: Control room, Players, Rules, Characters and Stream setup. A signed-in streamer who opens `/admin/` lands on their own channel. Viewer sprites waiting for review are at the top of the Characters tab. The first tab, **Control room** (still addressed as `#live`), is the overlay desk. On the left is the channel's own overlay in a picture: `overlay.html?…&preview=1` inside a frame, so it connects as a viewer and is not counted as the OBS overlay, and it stays silent there; the frame is made only while that tab is in front of you and is taken away when the tab or the window is hidden. Under the picture are **Pause duels**, **Reset everyone's health** and **Cancel open duels and restart rounds**. On the right is one **Overlay** box with every overlay control shown openly: **Show overlay on stream**, **Fighter size** (Small 48, Medium 60 or Large 96 px), **Chat bubbles**, **Hit effects**, **Duel sounds**, **Banner** (Off, Top or Bottom) and the short OBS link in a field with **Copy link**. A closed **More** under them holds the exact 24 to 96 px size slider, **Most characters on stream**, **Open live overlay** and **Open demo duel**. Each control saves the moment you change it and says saving, saved or failed, and a change another mod made appears in the box. When OBS has no overlay open a line by the picture says so and points at the Stream setup step; when the overlay is off the picture reads **Hidden on stream**, and an empty arena says fighters appear when viewers chat. Below both: open duels, then who is in the arena, then the rest. |
+| `/admin/?channel=<login>` | The mod controls, in tabs: Control room, Players, Rules, Characters and Stream setup. The last four are split into sections behind one switcher, so one section shows at a time (see "Mod page sections" below). A signed-in streamer who opens `/admin/` lands on their own channel. Viewer sprites waiting for review are at the top of the Characters tab's first section. The first tab, **Control room** (still addressed as `#live`), is the overlay desk. On the left is the channel's own overlay in a picture: `overlay.html?…&preview=1` inside a frame, so it connects as a viewer and is not counted as the OBS overlay, and it stays silent there; the frame is made only while that tab is in front of you and is taken away when the tab or the window is hidden. Under the picture are **Pause duels**, **Reset everyone's health** and **Cancel open duels and restart rounds**. On the right is one **Overlay** box with every overlay control shown openly: **Show overlay on stream**, **Fighter size** (Small 48, Medium 60 or Large 96 px), **Chat bubbles**, **Hit effects**, **Duel sounds**, **Banner** (Off, Top or Bottom) and the short OBS link in a field with **Copy link**. A closed **More** under them holds the exact 24 to 96 px size slider, **Most characters on stream**, **Open live overlay** and **Open demo duel**. Each control saves the moment you change it and says saving, saved or failed, and a change another mod made appears in the box. When OBS has no overlay open a line by the picture says so and points at the Stream setup step; when the overlay is off the picture reads **Hidden on stream**, and an empty arena says fighters appear when viewers chat. Below both: open duels, then who is in the arena, then the rest. |
 
 Signing in or out comes back to the same page, channel and tab.
+
+### Mod page sections
+
+The last four tabs of `/admin/?channel=<login>` are layered: one switcher (`src/admin/sections.ts`,
+`src/admin/sections.css`, DESIGN.md §8) shows one section at a time, as a sticky rail beside it on a wide screen and
+one scrolling row of chips above it on a phone. The address is `#<tab>/<section>`:
+
+| Tab | Sections, in order |
+|---|---|
+| Players (`#players`) | `#players/ranks` Ranks, `#players/gift` Gift dollars, `#players/pair` Pair limit, `#players/crown` Crown race |
+| Rules (`#rules`) | `#rules/duels` Duels, `#rules/ranking` Ranking, `#rules/checkins` Check-ins, `#rules/dollars` Dollars, `#rules/shop` Shop, `#rules/history` History |
+| Characters (`#characters`) | `#characters/review` Viewer sprites, `#characters/custom` Custom characters, `#characters/pets` Custom pets |
+| Stream setup (`#chat`) | `#chat/steps` Setup steps, `#chat/chat` Chat connection, `#chat/commands` Chat commands, `#chat/rewards` Channel points, `#chat/help` Help & power |
+
+- The first tab, **Control room**, stays one long desk and keeps its bare `#live` address.
+- Reloading keeps the open section, and going back to a tab in the same visit reopens the section last used there.
+  A bare tab address or an unknown section name opens that tab at its first visible section, so old
+  `#players`, `#rules`, `#characters` and `#chat` links still work. Links and redirects that pointed at a tab name
+  the section that holds the control now: a setup step and the bot joins open `#chat/steps`, the chat connection
+  box `#chat/chat`, **Turn PixFray off** and the offline `!daily` test `#chat/help`.
+- A section a channel or the viewer's rights hides is absent from the switcher too (the chat connection box,
+  **Chat commands**, **Channel points**, **Turn PixFray off**), and permissions are unchanged. If the open section
+  becomes hidden, the first visible one opens.
+- Rules is one form across its sections: edits made in several of them are kept while switching, one **Save**
+  writes them as one version, and **Discard** drops them all. A section with unsaved edits or a wrong value says so
+  in the switcher in words, and an error in a closed section names it and links there.
+- The switcher shows what needs attention without opening a section: how many sprites wait for review, and on
+  Stream setup how many setup steps are undone or whether chat is disconnected. The Characters tab keeps its
+  pending count in the tab strip.
+- Long notes are cut to one line, with the rest behind a closed **More**. The sample stream and the test chat stay
+  in `#chat/steps` beside the checklist, and stop running while another section is open.
 
 ## Overlay link options
 

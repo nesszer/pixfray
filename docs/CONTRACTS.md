@@ -85,7 +85,24 @@ a `CHANGELOG.md` heading with the same date, whose newest equals `package.json`,
 `/o/<channel>` and `/o/<channel>/` are static 302 redirects straight to `/overlay?channel=<channel>&arena=1` in one hop, declared in `public/_redirects` (not in `runWorkerFirst`, so the assets layer answers with no Worker request); `public/_headers` gives `/o/*` `X-Robots-Tag: noindex, nofollow` so the short links stay out of search results, while `/overlay*` keeps the overlay's CSP, noindex and cache headers. A query string on `/o/<channel>` is dropped because the destination carries its own query string.
 `/admin/` without `?channel=` sends a signed-in streamer whose own channel is set up (on or turned off) and who can manage
 it to `/admin/?channel=<their login>` (302); anyone else
-gets the page, which offers sign-in or `/start`. `src/intro/back.ts` rewrites `[data-pick]` buttons on `/`, `/start/`
+gets the page, which offers sign-in or `/start`.
+`/admin/?channel=<login>` is the mod controls page: five tabs, kept in the URL hash. The last four are layered into
+sections behind one shared switcher (`mountSections()` in `src/admin/sections.ts`, styled in `src/admin/sections.css`;
+`.sec-layout` > `.sec-nav` > `.sec-link`, one `.sec-pane[data-section]` shown at a time — DESIGN.md §8), and the hash
+is `#<tab>/<section>`: Players `#players/ranks|gift|pair|crown`, Rules `#rules/duels|ranking|checkins|dollars|shop|history`,
+Characters `#characters/review|custom|pets` and Stream setup `#chat/steps|chat|commands|rewards|help`. Control room
+keeps its bare `#live` and is not layered. The section is client-side only: it changes no route, no payload and no
+permission, and adds no request. A bare tab hash, or a section name that tab doesn't have, opens that tab at its first
+visible section, so `#players`, `#rules`, `#characters`, `#chat` and `#live` links and the sign-in redirects that come
+back to `#chat` keep working (the page opens the section the query flag is about: Setup steps for a bot join or mod
+access, Channel points for the points grant, Chat connection when the bot is allowed). Returning to a tab in one visit
+reopens the section last used there, a live snapshot or a reload never closes the open section or moves focus, and a
+half-typed edit survives a redraw in an open or a closed section. A section whose controls are hidden for this channel
+or this role (the chat connection box without a bot, Chat commands until the bot is in chat, Channel points on a
+channel with no points, "Turn PixFray off" and "Test !daily while offline" for a mod) is hidden from the switcher too;
+if the open one becomes hidden, the first visible section opens. Stream setup's last section, **Help & power**
+(`#chat/help`), holds "If something doesn't work", "Test !daily while offline" and "Turn PixFray off".
+`src/intro/back.ts` rewrites `[data-pick]` buttons on `/`, `/start/`
 and `/play/` to say "Back to <channel>" when the fighter page stored one in this browser (`localStorage`
 `pixfray:channel`). Pages on the staging and test hosts also
 send `X-Robots-Tag: noindex, nofollow`. Hashed bundles under `/assets/build/`, with the built pages' design
@@ -832,7 +849,7 @@ The balance triggers (`server/balances.ts`) are checked once per room: after the
 | overlaySound | false | boolean (the synthesized duel blips, set only on the Control room tab; the Stream setup tab no longer carries it. Opt-in, unlike the other overlay switches: it plays when the overlay link has `sound=1` **or** the channel turns it on, so an old link with `sound=1` keeps its sounds whatever the switch says and turning it off starts no new sound. `OVERLAY_SWITCHES` carries it as the one entry with `defaultOn: false`, whose link value turns a switch on instead of off) |
 | overlaySize | 60 | 24 to 96 (set on the Control room tab: Small, Medium or Large, with the exact slider under More; fighter size in pixels on open overlays with `arena=1`; new links omit `size=` and follow this setting within seconds, while a link with a valid numeric `size=` keeps that size and a non-numeric `size=` counts as absent) |
 | botEnabled | true | boolean (off: the bot ignores every other command and posts nothing except its one-line reply to `!fray on` or `!fray off` from the broadcaster or a mod; chatters still walk on the overlay; `!fray off` and `!fray on` from the broadcaster or a mod set it) |
-| botCompact | false | boolean (off: the detailed bot lines, as before; on: short lines for the fight, result, wallet, check-in, `!fray`, reminder, challenge and loot messages, with the same words and results. Rules tab, Chat bot, "Compact bot replies", or the setup step's **Bot replies** pick) |
+| botCompact | false | boolean (off: the detailed bot lines, as before; on: short lines for the fight, result, wallet, check-in, `!fray`, reminder, challenge and loot messages, with the same words and results. Rules tab's **Duels** section, Chat bot group, "Compact bot replies", or the setup step's **Bot replies** pick) |
 | petPriceCommon, petPriceUncommon, petPriceRare, petPriceEpic, petPriceLegendary | 10, 25, 60, 140, 300 | 1 to 100000 (dollars per pet of that tier) |
 | hatPricePerWin | 3 | 0 to 1000 (a locked hat costs this times the wins it needs; 0 = hats aren't sold) |
 | recolorPrice, petColorPrice, accessoryPrice, trailPrice, effectPrice, tauntPrice, titlePrice | 20, 15, 25, 40, 50, 10, 15 | 1 to 100000 (dollars per item of that kind) |
@@ -850,6 +867,17 @@ subset of fields. Versioning works like this:
   the last 200 versions are kept.
 - The dashboard should send `baseVersion` and, on a 409, reload and show the conflict. The setup step's quick picks send none:
   each sets only its own fields.
+- The Rules tab's five editable sections (`#rules/duels|ranking|checkins|dollars|shop`) are one `<form id="config-form">`
+  with one fieldset per group, spread over sections that switch without unmounting it: an edit made in one section is
+  still there when you come back, one **Save** posts a single `config` action holding every change plus one note (so one
+  new version), and **Discard** drops them all. The Save bar (`#config-bar`, with the note field inside it) shows on the
+  five editable sections while the form is clean and turns sticky at the bottom of the window as soon as anything is
+  dirty, so it follows you into History too and never covers a field. A section holding an edit or an invalid value
+  says "Edited" or "Error" in
+  the switcher (in words, not by colour alone), and an invalid value in a section that is closed is named in
+  `#config-status` with a link that opens that section, scrolls to the field and focuses it. The sixth section,
+  **History** (`#rules/history`), lists the stored versions open in the same column; its **Revert** buttons are
+  `type="button"`, so they never submit the form, and post `rollbackConfig` (see §2).
 
 ## 8. Lane modules and file ownership
 
@@ -893,6 +921,7 @@ The channel Durable Object is split along these seams; each room module takes th
 | `src/served/look-queue.ts`, `tests/look-queue.test.ts` | The overlay's saved-look queue for `/api/looks`: batches of 20 logins every 2 s; socket up, chat asks only for a missing or stale look and one shared 15 min refresh covers the rest; socket down, a 5 min cache and a minute re-ask for on-stage viewers; retry after 10 s; and the push-wins rule for in-flight answers |
 | `src/intro/main.ts` | `/play/` entry (intro/index.html): the live 3D ring. Each fighter is its idle picture (`/assets/idle/<id>.png`, about 30 KB for all six), not its sheet. `chat.ts` the example chat, which owns the duel's clock and works without WebGL; `duel.ts` the sample duel's timeline (`duelAt`, `readCommand`); `page.ts` the loader and shared page helpers, `film.ts` the post-processing pass, `world.ts` the arena scene |
 | `src/admin/characters.ts` | Uploads; takes `formatBytes` and `LIMITS` from `src/served/atlas.ts` |
+| `src/admin/sections.ts`, `src/admin/sections.css` | The mod page's one shared section switcher (`mountSections`), used by the Players, Rules, Characters and Stream setup tabs: a `nav.sec-nav` of `a.sec-link` per section, one `.sec-pane[data-section]` visible at a time, `#<tab>/<section>` in the hash (docs/PAGES.md "Mod page sections"), the last section per tab for this visit, and each section's word badge (an edit or an error on Rules, a pending count on Characters, steps or chat state on Stream setup). Built once and only updated on redraw, so a snapshot never rebuilds it or moves focus; it sends no request and changes no permission |
 
 `ChannelRoom` keeps the `game_state` row in memory (`stateCache`): `readStoredState` and `readState` select it once per
 instance, and `readState` hands each caller a `structuredClone` of the normalized state, so a caller may change it and
@@ -985,8 +1014,9 @@ export function parseAnswer(r, parse, kind)  // an ok answer whose body fails ->
 export function acceptedUnreadable(r)        // true for that case (a 2xx it couldn't read): the write may have gone through
 // the fighter page's profile save and shop purchase then say so and keep the button off, so a purchase can't run twice
 // src/ui.ts: shared page helpers ($, on, busy, api, dataTable, setStatus, tabKey). src/admin.ts and src/dashboard.ts are
-// the entries; each tab lives in src/admin/ (stream, arena, rules, characters, channel, control-room) or src/dashboard/ (fighter,
-// picker, shop, ranks, save), with the page's shared state in its state.ts
+// the entries; each tab lives in src/admin/ (stream, arena, rules, characters, channel, control-room) or src/dashboard/
+// (fighter, picker, shop, ranks, save), with the page's shared state in its state.ts and the mod page's four layered
+// tabs sharing mountSections in src/admin/sections.ts
 ```
 
 `roomFetch` adds the internal secret and channel headers. `room.ctx.storage.sql` is the DO's SQLite.

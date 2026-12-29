@@ -3,7 +3,8 @@
 import { errorText, h, $, setStatus, timeAgo, on, busy, button, CHANNEL } from "../ui.ts";
 import type { BotStatus, ChatStatus } from "../parse.ts";
 import site from "../../site.config.js";
-import { S, admin, access, mayBroadcast, broadcasterHere, post, load, selectTab } from "./state.ts";
+import { S, admin, access, mayBroadcast, broadcasterHere, post, load, selectTab, openTabSection } from "./state.ts";
+import { setSectionBadge, setSectionVisible } from "./sections.ts";
 import { say } from "./setup-side.ts";
 import { OVERLAY_SWITCHES, settingOn } from "../served/switches.ts";
 
@@ -37,7 +38,18 @@ export function renderChat() {
   if (c.lastRevocationReason)
     parts.push("Last revocation: " + (CHAT_STATUS[c.lastRevocationReason] || c.lastRevocationReason) + ".");
   const bot = a.chatBot;
-  $("#chat-box").hidden = CHANNEL !== site.defaultChannel && !bot; // without the bot, other channels have no chat to connect
+  // without the bot, other channels have no chat to connect
+  const chatHidden = CHANNEL !== site.defaultChannel && !bot;
+  $("#chat-box").hidden = chatHidden;
+  // the section leaves the switcher with its box (src/admin/sections.ts)
+  setSectionVisible("chat", "chat", !chatHidden);
+  const botFailing = Boolean(a.botStatus && a.botStatus.failedAt > a.botStatus.sentAt);
+  setSectionBadge(
+    "chat",
+    "chat",
+    !c.connected ? "Off" : botFailing ? "Issue" : "On",
+    !c.connected || botFailing ? "warning" : "positive",
+  );
   if (bot)
     parts.push(
       bot.login
@@ -354,6 +366,14 @@ export function renderChecklist() {
   $<HTMLElement>("#picks").hidden = !a.chatBot || overlayLit;
   const progress = `Stream setup: ${done} of ${required.length} steps done`;
   $("#check-title").textContent = done === required.length ? "Stream setup is done" : progress;
+  // what the steps section still needs, in words, so the switcher shows it without opening (src/admin/sections.ts)
+  const todo = required.length - done;
+  setSectionBadge(
+    "chat",
+    "steps",
+    todo > 0 ? todo + " to do" : overlays > 1 ? "Check" : a.modsLapsed && !a.modsReady ? "Mods" : "Done",
+    todo > 0 || overlays > 1 || (!!a.modsLapsed && !a.modsReady) ? "warning" : "positive",
+  );
   const pointer = $("#setup-next");
   // one primary button: the bot step's while it's the next step, otherwise Copy link where the drag tile can't show
   const stepAction = $<HTMLElement | null>("#bot-actions [data-step-action]"),
@@ -370,9 +390,7 @@ export function renderChecklist() {
           href: "#chat",
           onclick: (e: Event) => {
             e.preventDefault();
-            openId = next.id;
-            renderChecklist();
-            selectTab($("#tab-chat"));
+            openSetupStep(next.id);
             const li = $("#" + next.id);
             li.scrollIntoView({ block: "center" });
             li.focus({ preventScroll: true });
@@ -437,8 +455,10 @@ $<HTMLElement>("#open-control-room").addEventListener("click", (e) => {
   selectTab($("#tab-live"), true);
 });
 // The admin page opens a step from its own links (bot=allowed) and draws the bot's join result (bot=joined).
+// A step lives in the Setup steps section, so opening one goes to Stream setup → Setup steps first.
 export function openSetupStep(id: string) {
   openId = id;
+  openTabSection("chat", "steps");
   renderChecklist();
 }
 export function noteBotJoined() {
@@ -448,6 +468,8 @@ export function noteBotJoined() {
 // Refetch while setup is on screen: every 3 s while the overlay or !fray step waits or just finished, else every 10 s. Never when hidden.
 setInterval(() => {
   if (!S.admin || document.hidden || refreshing || $("#panel-chat").hidden) return;
+  // another section is open: nothing on the steps pane would change on screen
+  if ($<HTMLElement | null>('#panel-chat [data-section="steps"]')?.hidden) return;
   if (Date.now() - refreshedAt < (watching ? 3000 : 10000)) return;
   refreshedAt = Date.now();
   refreshing = true;
@@ -459,8 +481,14 @@ const testOn = () => {
   const t = admin().checkinTest;
   return t && t.until > Date.now() ? t : null;
 };
+// The Help & power badge: PixFray turned off, or !daily test mode left running — the two things a mod may need to undo.
+export function syncHelpBadge() {
+  const paused = admin().channelState === "paused";
+  setSectionBadge("chat", "help", paused ? "Off" : testOn() ? "Test on" : "", paused ? "warning" : "");
+}
 export function renderCheckinTest() {
   $("#checkin-test").hidden = !admin().checkinTestAllowed;
+  syncHelpBadge();
   const t = testOn(),
     until = t && new Date(t.until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   $("#checkin-test-title").textContent = t ? "!daily test mode is on" : "Test !daily while offline";

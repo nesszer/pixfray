@@ -45,7 +45,8 @@ export function initSetupSide() {
   let stale = false; // a duel timed out; the picture may still send its done signal for it, so no new duel starts
   let loadedSize = ""; // the size the picture was asked for; "" until it first loads
   let ready = false; // the picture at loadedSize said it listens for duels
-  let visible = false;
+  let visible = false; // on screen and inside the open Setup steps section: the only time the picture runs
+  let intersecting = false; // on screen per the observer, before which section is open
 
   const postPaused = () => frame.contentWindow?.postMessage({ demoPaused: !visible }, location.origin);
   const loadPicture = () => {
@@ -55,16 +56,26 @@ export function initSetupSide() {
     stale = false; // a new document has no duel running
     frame.src = sampleSrc(CHANNEL, size.value);
   };
-  // Hidden tabs and places off screen both read as not intersecting, so the picture pauses there.
+  // A hidden tab, a closed section or a place off screen all read as "not on screen", so the picture pauses there and
+  // never loads while the mod is in another section.
+  const panelChat = $<HTMLElement>("#panel-chat");
+  const stepsPane = $<HTMLElement | null>('#panel-chat [data-section="steps"]');
+  const syncShown = () => {
+    visible = intersecting && !panelChat.hidden && !(stepsPane?.hidden ?? false);
+    if (visible && !loadedSize) loadPicture();
+    else if (loadedSize) postPaused();
+  };
   new IntersectionObserver(
     ([entry]) => {
       if (!entry) return;
-      visible = entry.isIntersecting;
-      if (visible && !loadedSize) loadPicture();
-      else if (loadedSize) postPaused();
+      intersecting = entry.isIntersecting;
+      syncShown();
     },
     { rootMargin: "200px 0px" },
   ).observe(stage);
+  const paneWatch = new MutationObserver(syncShown);
+  paneWatch.observe(panelChat, { attributes: true, attributeFilter: ["hidden"] });
+  if (stepsPane) paneWatch.observe(stepsPane, { attributes: true, attributeFilter: ["hidden"] });
   size.addEventListener("input", () => {
     if (!loadedSize || size.value === loadedSize) return;
     if (playing) endDuel(RESIZED);

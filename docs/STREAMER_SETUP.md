@@ -2,9 +2,37 @@
 
 This guide is for a streamer adding PixFray to their Twitch channel. After you sign in (step 1),
 steps 2 to 5 below match the four steps of **Stream setup** on the mod controls page
-(`/admin/?channel=<you>#chat`), in the same order and under the same titles. pixfray.xyz answers
+(`/admin/?channel=<you>#chat/steps`), in the same order and under the same titles. pixfray.xyz answers
 chat with its own bot account, `pixfray`. Each step holds its own buttons and turns Done by itself
 once it works. Setup takes about 10 minutes.
+
+## How the mod controls page is laid out
+
+The page has five tabs: **Control room**, **Players**, **Rules**, **Characters** and **Stream setup**. The last
+four are split into sections behind a small switcher, so you pick the thing to configure and see only that: a rail
+beside the section on a wide screen, one scrolling row of chips above it on a phone. The address names both, and a
+reload keeps the section open (docs/PAGES.md, "Mod page sections").
+
+- Players (`#players`): **Ranks** `#players/ranks`, **Gift dollars** `#players/gift`, **Pair limit**
+  `#players/pair`, **Crown race** `#players/crown`.
+- Rules (`#rules`): **Duels** `#rules/duels`, **Ranking** `#rules/ranking`, **Check-ins** `#rules/checkins`,
+  **Dollars** `#rules/dollars`, **Shop** `#rules/shop`, **History** `#rules/history`. The five editable sections
+  are one form: edits made in several of them are kept while you switch, one **Save** writes them as a single
+  version with one note, and **Discard** drops them all. A section you changed, or one holding a value that is
+  wrong, is marked in the switcher in words, and the message names a wrong field in a section you closed and leads
+  you there. **History** lists past versions open, each with **Revert**.
+- Characters (`#characters`): **Viewer sprites** `#characters/review`, **Custom characters**
+  `#characters/custom`, **Custom pets** `#characters/pets`.
+- Stream setup (`#chat`): **Setup steps** `#chat/steps`, **Chat connection** `#chat/chat`, **Chat commands**
+  `#chat/commands`, **Channel points** `#chat/rewards`, **Help & power** `#chat/help`. The sample stream and the
+  test chat stay beside the steps and rest while another section is open. **Help & power** holds the sections
+  "If something doesn't work", "Test !daily while offline" and "Turn PixFray off".
+
+**Control room** is one desk and keeps its own address, `#live`. A link to a tab alone still opens it, at its first
+section. A section that doesn't apply to your channel, or that a moderator may not use, isn't in the switcher at all:
+**Chat commands** only once the bot is in your chat, **Channel points** only where Twitch offers channel points,
+**Chat connection** only where there is a bot to connect, and "Turn PixFray off" only for the broadcaster or the site
+owner. The marks the switcher shows are the same state the page already shows.
 
 ## 1. Sign in on /start
 
@@ -34,12 +62,14 @@ someone else's. The question waits 10 minutes; after that, sign in again.
   is in OBS. **Switch account** opens the same steps. Turn the wrong channel off with **Turn PixFray off** on its
   mod controls page first.
 
-After sign-in you land on the Stream setup tab of your mod controls. Later, opening `/admin/` while
+After sign-in you land on the Stream setup tab of your mod controls, open at its **Setup steps** section
+(`/admin/?channel=<you>#chat/steps`). Later, opening `/admin/` while
 signed in takes you straight to your channel, and signing in or out keeps you on the same page.
 
 ### Try a duel before you go live
 
-Beside the checklist (below it on a narrow screen) is a **Sample stream**: the overlay with made-up fighters. Under it
+Beside the checklist (below it on a narrow screen), inside **Setup steps**, is a **Sample stream**: the overlay
+with made-up fighters. Under it
 is a **Test chat** with `!fight @Mochi` already typed. Press **Send** and Bean and Mochi fight one duel in the sample
 stream, the way your viewers will see it. You can do this before the bot or OBS is connected.
 
@@ -53,7 +83,8 @@ stream, the way your viewers will see it. You can do this before the bot or OBS 
 
 If you allowed the bot when you signed up, or when you click **Add the PixFray bot** and approve on
 Twitch, PixFray joins your chat as soon as you sign in, and this step is Done with the note **It joined when
-you signed in.** If that join fails, the page comes back with **Connect chat** highlighted and a status line
+you signed in.** If that join fails, the page comes back at the **Chat connection** section (`#chat/chat`) with
+**Connect chat** highlighted and a status line
 saying the bot is allowed. Press **Connect chat** to connect it. Nothing connects until you press it, and this
 step turns Done once chat is connected.
 
@@ -61,18 +92,20 @@ step turns Done once chat is connected.
   command a second.
 - The bot answers 11 commands: `!fight`, `!accept`, `!decline`,
   `!rematch`, `!daily`, `!wallet`, `!give` (`!pay` also works), `!ranks`, `!fray`, `!new` and `!feedback`. The
-  **Chat commands** section below the checklist adds your own text commands. `!checkin` still runs
+  **Chat commands** section (`#chat/commands`) adds your own text commands; it shows once the bot is in your chat.
+  `!checkin` still runs
   `!daily` once with "!checkin is now !daily." before the normal reply, `!changelog` runs `!new`
   with "!changelog is now !new.", and `!top` runs `!ranks` with "Use !ranks instead of !top.";
   rewards still count once per live stream, not per calendar day. Existing custom replies for those
   words keep working, but mods can't save new commands with those names. `!pet`, `!stats`, `!look`
   and `!elo` are retired: they answer one notice line pointing to the fighter page (or `!ranks` for
   `!elo`), show no old output, and an existing custom command with one of those names still wins.
-- Loot drops run on every channel with the bot. New channels start with a drop every 15 minutes and the `!fray` reminder every 30 minutes; a channel that already has settings keeps them. A broadcaster's or mod's `!drop` opens one now. Change the drops on the Rules tab under Loot drops and the reminder under Chat bot, or both with the setup step's **Bot posts by itself** pick.
+- Loot drops run on every channel with the bot. New channels start with a drop every 15 minutes and the `!fray` reminder every 30 minutes; a channel that already has settings keeps them. A broadcaster's or mod's `!drop` opens one now. Change the drops on the Rules tab's **Dollars** section (`#rules/dollars`) under Loot drops and the reminder under **Duels** (`#rules/duels`) in its Chat bot group, or both with the setup step's **Bot posts by itself** pick.
 
 Viewers' `!feedback <text>` messages are saved with their Twitch login and sent to the PixFray owner.
 
-A moderator, or the site owner looking at your channel, sees **Connect chat** instead. It works
+A moderator, or the site owner looking at your channel, sees **Connect chat** in the same
+**Chat connection** section instead. It works
 once you allowed the bot or made it a moderator.
 
 ## 3. Add the overlay to OBS
@@ -141,8 +174,9 @@ The step has two quick picks of its own, each one saved on its own:
 - **Bot posts by itself** sets the loot drops and the `!fray` reminder: loot every 15 minutes with the reminder every 30 (**lively**, the default for new channels), or loot every 30 minutes with no reminder (**chill**).
 - **Bot replies** picks the full chat lines (the default) or compact ones: short lines with just the result.
 
-To change them later: on the Rules tab, the reminder and compact replies are under **Chat bot** and the loot timing
-under **Loot drops**. Nothing about the overlay's look is on the Rules tab or in the setup steps: it all sits on the
+To change them later: on the Rules tab's **Duels** section (`#rules/duels`) the reminder and compact replies are
+under **Chat bot**, and on its **Dollars** section (`#rules/dollars`) the loot timing is under **Loot drops**.
+Nothing about the overlay's look is on the Rules tab or in the setup steps: it all sits on the
 **Control room** tab.
 
 A chatter who hasn't chosen a character walks on as a random one that nobody on stage is wearing and that isn't
@@ -162,12 +196,14 @@ it, click **Connect mod access** and approve the permission while signed in to T
 is never folded: it always shows its text and button, so your moderators' status stays in view.
 
 Moderators can edit chat commands, use Clear arena, change the balance and review viewer sprites.
-The Rules tab's Check-ins group has **Highest stat level that counts** (16 by default): fighters' upgrade levels above it
+The Rules tab's **Check-ins** section (`#rules/checkins`) has the Check-ins group's **Highest stat level that
+counts** (16 by default): fighters' upgrade levels above it
 stay saved but don't count in your channel's duels.
 Viewers spend their points on six stats (power, guard, luck, crit, dodge and counter) on their
 fighter page; docs/DUELS.md lists what each one does.
-Only you (or the site owner) can click **Reset all ranks**, **Turn PixFray off** or move chat from
-another site. **Reset all ranks** works up to 5 times a day (UTC).
+Only you (or the site owner) can click **Reset all ranks** on the Players tab's **Ranks** section
+(`#players/ranks`), **Turn PixFray off** on Stream setup's **Help & power** section (`#chat/help`) or move chat from
+another site. **Reset all ranks** works up to 5 times a day (UTC). A moderator who can't use a section doesn't see it.
 
 The step reads differently depending on who looks at it. You, the broadcaster, get the button.
 A moderator, or the site owner looking at your channel, is told that you have to connect it.
@@ -179,7 +215,9 @@ the mod controls keeps it alive. A lapsed step shows an "Expired" badge and the 
 ## 6. Review viewer sprites
 
 Viewers can turn any picture into a pixel sprite on your fighter page. Nothing reaches the stream until you or a
-moderator approves it under **Viewer sprites waiting for review** on the Characters tab. Approving puts the viewer in
+moderator approves it under **Viewer sprites waiting for review** on the Characters tab's **Viewer sprites** section
+(`#characters/review`); its entry in the tab's switcher says how many are waiting, and so does the tab.
+Approving puts the viewer in
 their sprite; **Turn down** drops the picture; an approved sprite can be removed later. Each viewer can send 6 a day;
 the AI redraw is limited to 3 per viewer and 60 per channel a day. After 3 failed redraws in a day, a viewer can try
 again the next day (UTC); the pixel version always works. On stream, an approved sprite walks, breathes while it stands,

@@ -40,8 +40,9 @@ const browsers = await Promise.all(
 );
 const idle = [...browsers];
 const errors: string[] = [];
-// The init script's WebSocket stub keeps each socket the page opens on window.__sockets (not in lib.dom).
-type StubWindow = { __sockets: { url: string }[] };
+// The init script's WebSocket stub keeps each socket the page opens on window.__sockets (not in lib.dom). onmessage is
+// the handler the page assigns, so a test can hand one socket a frame the way the server would.
+type StubWindow = { __sockets: { url: string; onmessage?: (e: { data: string }) => void }[] };
 type Size = { name: string; width: number; height: number };
 const sizes: [Size, Size] = [
   { name: "1280", width: 1280, height: 900 },
@@ -630,6 +631,68 @@ async function visit(page: Page, path: string, ready: string) {
   await page.goto(base + path);
   await page.waitForSelector(ready);
 }
+// The mod page shows one section per tab (src/admin/sections.ts): this opens the section a control sits in. The click
+// fails loudly when the switcher has no such item, which is what a section hidden for this channel looks like.
+const openSection = (page: Page, tab: string, section: string) =>
+  page.click(`#panel-${tab} [data-section-link="${section}"]`);
+// the section a mod page tab shows right now: exactly one, named by its switcher link
+const openPane = (page: Page, tab: string) =>
+  page.locator(`#panel-${tab} .sec-pane:not([hidden])`).getAttribute("data-section");
+// what a section's switcher link marks in words ("" while it shows nothing)
+const sectionBadge = (page: Page, tab: string, section: string) =>
+  page
+    .locator(`#panel-${tab} [data-section-link="${section}"] .sec-badge`)
+    .evaluate((n: HTMLElement) => (n.hidden ? "" : (n.textContent ?? "").trim()));
+// the words a hidden badge holds (so a test knows an empty mark is hidden, not missing)
+const badgeWords = (page: Page, tab: string, section: string) =>
+  page.locator(`#panel-${tab} [data-section-link="${section}"] .sec-badge`).textContent();
+// where the page sits and where a tab's switcher sits: the check that moving between sections moves neither
+const switcherAt = (page: Page, tab: string) =>
+  page.evaluate((sel: string) => {
+    const nav = document.querySelector(sel);
+    return {
+      y: window.scrollY,
+      top: nav?.getBoundingClientRect().top ?? -1,
+      left: nav?.getBoundingClientRect().left ?? -1,
+    };
+  }, `#panel-${tab} .sec-nav`);
+// a field's value whether its section is open or closed (a hidden field takes no fill, click or keystroke)
+const heldValue = (page: Page, sel: string) => page.locator(sel).evaluate((n: HTMLInputElement) => n.value);
+// types the way a real keystroke does, for a field inside a closed section
+const typeInto = (page: Page, sel: string, value: string) =>
+  page.locator(sel).evaluate((n: HTMLInputElement, v: string) => {
+    n.value = v;
+    n.dispatchEvent(new Event("input", { bubbles: true }));
+  }, value);
+// Clicks every section of an open tab in turn: one pane shows, its link is the current one, the address follows it,
+// and neither the page nor the switcher moves.
+async function walkSections(page: Page, tab: string, keys: string[]) {
+  for (const key of keys) {
+    const link = `#panel-${tab} [data-section-link="${key}"]`;
+    const before = await switcherAt(page, tab);
+    await page.click(link);
+    await settles(async () => {
+      assert.equal(await openPane(page, tab), key, `${tab}: ${key} is the open section`);
+      assert.equal(
+        await page.locator(`#panel-${tab} .sec-pane:not([hidden])`).count(),
+        1,
+        `${tab}/${key}: exactly one section shows`,
+      );
+      assert.equal(
+        await page.locator(`#panel-${tab} .sec-link[aria-current]`).count(),
+        1,
+        `${tab}/${key}: exactly one switcher link is current`,
+      );
+      assert.equal(
+        await page.locator(link).getAttribute("aria-current"),
+        "true",
+        `${tab}/${key}: its own link is current`,
+      );
+      assert.equal(new URL(page.url()).hash, `#${tab}/${key}`, `${tab}/${key}: the address keeps the section`);
+      assert.deepEqual(await switcherAt(page, tab), before, `${tab}/${key}: neither the page nor the switcher moved`);
+    });
+  }
+}
 async function box(page: Page, sel: string) {
   const b = await page.locator(sel).boundingBox();
   assert.ok(b, sel + " has a box");
@@ -666,6 +729,16 @@ const botSite = {
   chatBot: { login: "pixfray", debug: false },
   botCommands: { commands: [], counters: [], max: 50 },
   botStatus: null,
+};
+// One reward and two redemptions, so the channel point rewards section has a place in the switcher (src/admin/channel.ts).
+const pointsPanel = {
+  rewards: [
+    { rewardId: "rw1", title: "PixFray $100", cost: 500, dollars: 100, status: "enabled", createdAt: now - 3600000 },
+  ],
+  redemptions: [
+    { id: "rd1", at: now - 120000, rewardId: "rw1", user: "bob", outcome: "refunded", dollars: 0, marked: 401 },
+  ],
+  limits: { titleMax: 45, costMax: 1000000, dollarsMax: 10000, maxRewards: 5 },
 };
 // The bot's status as server/channel.ts botStatus() answers it: every field present, zero or empty when unused.
 const botStatusOf = (fields: object) => ({
@@ -2091,6 +2164,19 @@ try {
           r.fulfill({ status: 200, contentType: "image/png", body: spritePng([120, 200, 60, 255]) }),
         );
         await visit(page, "/admin/", "#app:not([hidden])");
+        // Rules sits in sections now, so "the groups that apply show" is read one section at a time: walk them all
+        // and collect the legends each pane shows, in the order the form holds them.
+        const ruleGroups = async () => {
+          const shown: string[] = [];
+          for (const sec of ["duels", "ranking", "checkins", "dollars", "shop"]) {
+            await openSection(page, "rules", sec);
+            const legends = await page
+              .locator(`#panel-rules [data-section="${sec}"] .config-group:visible legend`)
+              .allTextContents();
+            shown.push(...legends.map((t) => t.trim()));
+          }
+          return shown;
+        };
         await waitText(page, "#summary-title", /^Duels are live$/);
         await hidden(page, "#open-chat-setup", "no chat-setup shortcut while chat is live");
         await countIs(page, "#duels tbody tr", 2);
@@ -2114,7 +2200,7 @@ try {
         );
         await hidden(page, "#panel-chat", "only the Control room tab shows at first");
         await page.click("#tab-chat");
-        assert.equal(new URL(page.url()).hash, "#chat");
+        assert.equal(new URL(page.url()).hash, "#chat/steps", "the address keeps the open section");
         // the OBS Browser Source link moved here from the viewer page
         await valueHas(page, "#obs-url", /\/o\/nesszerra$/, "the link is the short address with no query");
         await attrHas(page, "#demo", "href", /\/overlay\.html\?channel=nesszerra&arena=1&demo=1&size=60$/);
@@ -2168,6 +2254,8 @@ try {
           assert.equal(page.url(), before, "the tile never leaves the page");
           await page.click("#obs-manual > summary");
         } else await hidden(page, "#obs-tile", "no drag tile on touch screens");
+        // the chat connection is its own section: open it, then the box and its buttons are on screen
+        await openSection(page, "chat", "chat");
         await visibleIs(page, "#owner-chat", role === "owner");
         // the server refuses a mod's removePlayer (broadcaster or owner only), so a mod gets no Remove button on the
         // players or ranks rows; the owner does
@@ -2223,13 +2311,16 @@ try {
           }
           if (tab === "rules") {
             // Health and duels, Ranking, Check-ins, Dollars, Shop; chat and HP-fight groups hidden
-            await countIs(page, "#config-fields .config-group:visible", 5, "only the groups that apply show");
+            const shown = await ruleGroups();
+            assert.equal(shown.length, 5, "only the groups that apply show: " + shown.join(", "));
             // the overlay switches have one home: the Control room's Overlay box, not a Rules group
             await countIs(page, "#cfg-overlayShown", 0, "Rules has no Show overlay field");
             const legends = (await page.locator("#config-fields .config-group legend").allTextContents()).map((t) =>
               t.trim(),
             );
             assert.ok(!legends.includes("Overlay"), "Rules has no Overlay group: " + legends.join(", "));
+            // the HP fight inputs sit in the Duels section, so open it before asking whether it shows them
+            await openSection(page, "rules", "duels");
             await countIs(page, "#cfg-abilities-strike-damage", 1, "the HP fight inputs stay in the form");
             await visibleIs(
               page,
@@ -2248,6 +2339,7 @@ try {
         if (s.name === "390") {
           // phones: with unsaved rule changes the Save bar stays at the bottom of the screen
           await page.click("#tab-rules");
+          await openSection(page, "rules", "duels"); // #cfg-maxHp sits in the Duels section
           await page.locator("#cfg-maxHp").fill("120");
           // the elements are on the page, so they have boxes; newPage sets a viewport
           const field = await box(page, "#cfg-maxHp"),
@@ -2282,10 +2374,12 @@ try {
         await posted(page.locator("#reset-health"), { action: "resetHealth" });
         await posted(page.locator("#reset-round"), { action: "resetRound" });
         await page.click("#tab-players");
+        await openSection(page, "players", "ranks"); // the ranks table is its own section
         const resetRank = page.locator("#ranks tbody tr").first().getByRole("button", { name: "Reset rank" });
         await posted(resetRank, { action: "resetRank", payload: { userId: "3003" } });
         await hidden(page, "#reset-all-ranks", "resetting every rank is the broadcaster's");
         // mod gift: a Twitch name (with or without @) and a whole amount
+        await openSection(page, "players", "gift");
         await page.locator("#gift-user").fill("@Cara");
         await page.locator("#gift-send").click();
         await textHas(page, "#gift-status", /whole number/);
@@ -2294,6 +2388,7 @@ try {
         await waitText(page, "#gift-status", /^Gave/);
         assert.deepEqual(posts.at(-1), { action: "giftDollars", payload: { username: "Cara", amount: 25 } });
         // the crown race: out by Twitch name, back in from the list
+        await openSection(page, "players", "crown");
         await page.locator("#crown-out-user").fill("@Cara");
         await page.locator("#crown-out-send").click();
         await waitText(page, "#crown-out-status", /^Cara is out of/);
@@ -2305,7 +2400,8 @@ try {
         await textHas(page, "#crown-out", /Nobody/);
         // config: invalid value blocks save, valid value saves only the changed field
         await page.click("#tab-rules");
-        await visibleIs(page, "#history", false, "version history starts collapsed");
+        await openSection(page, "rules", "duels");
+        await visibleIs(page, "#history", false, "version history sits in its own section");
         const save = async () => {
           await page.locator("#config-save").click();
           await waitText(page, "#config-status", /^Saved as version/);
@@ -2314,6 +2410,7 @@ try {
         await page.locator("#cfg-maxHp").fill("120");
         await save();
         assert.deepEqual(posts.at(-1).payload.patch, { maxHp: 120 });
+        await openSection(page, "rules", "checkins"); // the streak bonus sits in the Check-ins section
         await page.locator("#cfg-streakBonus").uncheck();
         await save();
         assert.deepEqual(posts.at(-1).payload.patch, { streakBonus: false });
@@ -2322,8 +2419,10 @@ try {
         await page.reload();
         await page.waitForSelector("#app:not([hidden])");
         await page.click("#tab-rules");
-        await countIs(page, "#config-fields .config-group:visible", 6, "the HP fight group joins the five");
-        await textHas(page, "#config-fields .config-group:visible >> nth=-1 >> legend", /HP fight abilities/);
+        assert.equal((await ruleGroups()).length, 6, "the HP fight group joins the five");
+        // the last group in the Duels section is the HP fight one
+        await openSection(page, "rules", "duels");
+        await textHas(page, `[data-section="duels"] .config-group:visible >> nth=-1 >> legend`, /HP fight abilities/);
         const strike = page.locator("#cfg-abilities-strike-damage");
         await strike.fill("5000");
         await disabledIs(page, "#config-save", true);
@@ -2348,10 +2447,11 @@ try {
         await waitText(page, "#config-status", /someone else saved/);
         await textHas(page, "#config-status", /Max health 100 HP → 150 HP/);
         await page.locator("#config-form").screenshot({ path: shots + "/admin-config-conflict-1280.png" });
-        await page.click("#history-title");
+        await openSection(page, "rules", "history"); // version history is its own section
         const revert = page.locator("#history tbody tr >> nth=1").getByRole("button", { name: /Revert to v2/ });
         await posted(revert, { action: "rollbackConfig", payload: { version: 2 } });
         await page.click("#tab-chat");
+        await openSection(page, "chat", "steps"); // the on-stream sample sits in the Setup steps section
         // The banner, the exact size and the on-screen limit all live in the Control room's Overlay box now, open on
         // the tab (live overlays follow the channel config); the OBS link stays the short address.
         await page.locator("#sample-stage").scrollIntoViewIfNeeded(); // the picture loads once, then every size change reloads it
@@ -2442,6 +2542,782 @@ try {
         );
       });
     }
+  // 5b. The section switcher itself (src/admin/sections.ts, src/admin/rules.ts): the address opens a section and keeps
+  //     it, one section shows at a time, keys and touch move between them, and the Rules form stays one version across
+  //     its sections. Every case here is the same mod at 1280 px unless a phone is the point.
+  {
+    // A saved config a "config" post writes back, so a reload after a save reads the saved value. 24 versions plus the
+    // HP-fight group (quickDuel off) make every Rules section long enough that switching cannot move the page.
+    const layered = async (page: Page, over: Loose = {}, stub: Omit<AdminStub, "snapshot" | "post"> = {}) => {
+      let version = 3;
+      let saved: Loose = { ...config, quickDuel: false }; // Loose: the snapshot config, patched by the fields it holds
+      const posts = await stubAdmin(page, {
+        lb: board,
+        ...stub,
+        snapshot: () => ({
+          revision: 40 + posts.length,
+          ...botSite,
+          chatStatus: chatOn({ source: "twitch", createdAt: now }),
+          channelState: "on",
+          points: pointsPanel,
+          config: saved,
+          configVersion: version,
+          history: Array.from({ length: 24 }, (_, i) => ({
+            version: 24 - i,
+            config,
+            actorId: mod.id,
+            at: now - i * 3600000,
+            note: i === 0 ? "wider arena" : "",
+          })),
+          ...over,
+        }),
+        post: (body, r) => {
+          if (body.action === "config") {
+            saved = { ...saved, ...body.payload.patch };
+            version += 1;
+          }
+          return json(r, { ok: true, reason: "ok" });
+        },
+      });
+      return posts;
+    };
+
+    // A section this channel or a mod's rights can't use leaves the switcher: its item hides with its pane, so the
+    // only thing a mod sees is the sections that work here.
+    const sectionShown = (page: Page, tab: string, section: string) =>
+      page.locator(`#panel-${tab} li:has(> [data-section-link="${section}"])`).evaluate((n: HTMLElement) => !n.hidden);
+    // the sections a tab's switcher shows, in order
+    const shownSections = (page: Page, tab: string) =>
+      page
+        .locator(`#panel-${tab} li:not([hidden]) .sec-link`)
+        .evaluateAll((a) => a.map((n) => n.getAttribute("data-section-link") ?? ""));
+
+    // 5b1. #rules/shop opens Shop alone; a reload and an address to the tab or an unknown section name fall back the
+    //      way the step says; one section is visible at a time with its link current; a tab comes back where it was left.
+    await withPage(slow(7, sizes[0]), async (page) => {
+      await layered(page);
+      await visit(page, "/admin/?channel=nesszerra#rules/shop", "#app:not([hidden])");
+      await attrIs(page, "#tab-rules", "aria-selected", "true", "#rules/shop opens the Rules tab");
+      await walkSections(page, "rules", ["shop", "duels", "ranking", "checkins", "dollars", "history"]);
+      await page.reload();
+      await page.waitForSelector("#app:not([hidden])");
+      await attrIs(
+        page,
+        '#panel-rules [data-section-link="history"]',
+        "aria-current",
+        "true",
+        "a reload keeps History open",
+      );
+      assert.equal(await page.locator("#config-bar.dirty").count(), 0, "a reload drops the unsaved mark with the edit");
+      await page.goto(base + "/admin/?channel=nesszerra#rules/no-such-section");
+      await attrIs(
+        page,
+        '#panel-rules [data-section-link="duels"]',
+        "aria-current",
+        "true",
+        "an unknown section opens the first one",
+      );
+      assert.equal(new URL(page.url()).hash, "#rules/duels", "the address is rewritten to the section that opened");
+      await page.goto(base + "/admin/?channel=nesszerra#players");
+      await attrIs(
+        page,
+        '#panel-players [data-section-link="ranks"]',
+        "aria-current",
+        "true",
+        "#players opens Players at its first section",
+      );
+      // leave Players on Pair, so returning to the tab below must reopen Pair
+      await walkSections(page, "players", ["pair"]);
+      await page.click("#tab-rules");
+      await attrIs(
+        page,
+        '#panel-rules [data-section-link="duels"]',
+        "aria-current",
+        "true",
+        "Rules came back on the section its address last named",
+      );
+      await page.click("#tab-players");
+      await attrIs(
+        page,
+        '#panel-players [data-section-link="pair"]',
+        "aria-current",
+        "true",
+        "Players came back on Pair",
+      );
+      await page.goto(base + "/admin/?channel=nesszerra#live");
+      await page.waitForSelector("#cr-frame");
+      assert.equal(new URL(page.url()).hash, "", "#live opens the bare Control room address");
+      await attrIs(page, "#tab-live", "aria-selected", "true", "the Control room opens");
+      assert.equal(
+        await page.locator("#panel-live .sec-link").count(),
+        0,
+        "the Control room keeps no section switcher of its own",
+      );
+      await page.click("#tab-characters");
+      await walkSections(page, "characters", ["review", "custom", "pets"]);
+      await page.click("#tab-chat");
+      await walkSections(page, "chat", ["steps", "chat", "commands", "rewards", "help"]);
+    });
+
+    // 5b2. A live snapshot redraws the page without moving the mod off the section, the typed value or the caret.
+    await withPage(slow(6, sizes[0]), async (page) => {
+      await layered(page);
+      await visit(page, "/admin/?channel=nesszerra#rules/shop", "#app:not([hidden])");
+      await typeInto(page, "#cfg-maxHp", "150"); // the Duels section is closed, so this is the field in words only
+      await page.fill("#cfg-petPriceCommon", "55");
+      await page.focus("#cfg-petPriceCommon");
+      await settles(async () =>
+        assert.equal(
+          await page.locator("#config-bar.dirty").count(),
+          1,
+          "both sections are marked before the snapshot",
+        ),
+      );
+      assert.deepEqual(
+        await page
+          .locator("#panel-rules .sec-badge:not([hidden])")
+          .evaluateAll((a) => a.map((n) => n.textContent ?? "")),
+        ["Edited", "Edited"],
+        "Duels and Shop each carry their own mark",
+      );
+      // pushed as one string: the snapshot's shape is the page's, and `config` and `now` live on the Node side
+      await page.evaluate(
+        (sent: string) => {
+          // StubWindow: the WebSocket stub's list (newPage), not in lib.dom
+          const w = (window as unknown as StubWindow).__sockets.find((x) => x.url.endsWith("/api/live/nesszerra"));
+          w?.onmessage?.({ data: sent });
+        },
+        JSON.stringify({
+          type: "snapshot",
+          revision: 91,
+          paused: false,
+          chat: { connected: true, status: "enabled", lastSeen: now },
+          config: { ...config, quickDuel: false, petPriceCommon: 44 },
+          configVersion: 3,
+          round: 1,
+          players: [
+            {
+              userId: "9002",
+              username: "vex",
+              displayName: "Vex",
+              color: "#8ac",
+              registered: true,
+              respawnAt: now - 60000,
+              hp: 20,
+              elo: 1200,
+              wins: 1,
+              losses: 0,
+              lastSeen: now - 60000,
+            },
+          ],
+          duels: [],
+          events: [],
+        }),
+      );
+      await textHas(page, "#players tbody", /Vex/, "the live snapshot redraws the page");
+      await attrIs(
+        page,
+        '#panel-rules [data-section-link="shop"]',
+        "aria-current",
+        "true",
+        "a snapshot leaves the open section alone",
+      );
+      assert.equal(new URL(page.url()).hash, "#rules/shop", "a snapshot leaves the address alone");
+      await valueIs(page, "#cfg-petPriceCommon", "55", "it keeps the half-typed value in the open section");
+      assert.equal(await heldValue(page, "#cfg-maxHp"), "150", "and the half-typed value in the closed Duels section");
+      assert.equal(
+        await page
+          .locator('#panel-rules [data-section-link="duels"] .sec-badge')
+          .evaluate((n: HTMLElement) => n.hidden),
+        false,
+        "the closed section is still marked after the snapshot",
+      );
+      assert.equal(
+        await page.evaluate(() => document.activeElement?.id ?? ""),
+        "cfg-petPriceCommon",
+        "and the caret stays in the field being typed into",
+      );
+    });
+
+    // 5b3. Arrow keys, Home and End move between the sections of the open tab, and a key typed in a field doesn't.
+    await withPage(slow(7, sizes[0]), async (page) => {
+      await layered(page);
+      await visit(page, "/admin/?channel=nesszerra#rules/dollars", "#cfg-winDollars");
+      const onLink = () => page.evaluate(() => document.activeElement?.getAttribute("data-section-link") ?? "");
+      const goes = async (tab: string, key: string, want: string, why: string) => {
+        await page.keyboard.press(key);
+        await settles(async () => assert.equal(await openPane(page, tab), want, `${why}: ${key} opens ${want}`));
+        assert.equal(new URL(page.url()).hash, `#${tab}/` + want, `${why}: the address follows the key`);
+        assert.equal(await onLink(), want, `${why}: focus moves to the section's link`);
+      };
+      await page.focus('#panel-rules [data-section-link="dollars"]');
+      assert.equal(await onLink(), "dollars", "the switcher link of the open section takes focus");
+      await goes("rules", "Home", "duels", "Home opens the first section");
+      await goes("rules", "ArrowDown", "ranking", "the list runs downwards");
+      await goes("rules", "ArrowUp", "duels", "and back up");
+      await goes("rules", "End", "history", "End opens the last section");
+      await goes("rules", "ArrowRight", "duels", "past the last section it wraps to the first");
+      await page.click("#tab-chat");
+      await settles(async () => assert.equal(await openPane(page, "chat"), "steps", "Setup steps opens with the tab"));
+      await page.click('#panel-chat [data-section-link="commands"]');
+      await settles(async () =>
+        assert.equal(await page.inputValue("#command-name"), "", "the bot command form is empty"),
+      );
+      await page.fill("#command-name", "zz");
+      await page.keyboard.press("ArrowRight");
+      assert.equal(await openPane(page, "chat"), "commands", "a key typed inside a section stays in that section");
+      assert.equal(new URL(page.url()).hash, "#chat/commands", "and leaves the address as it was");
+      await page.focus('#panel-chat [data-section-link="commands"]');
+      await goes("chat", "ArrowRight", "rewards", "from the chip the key moves on");
+      await goes("chat", "End", "help", "End opens the last section of this tab too");
+      await goes("chat", "Home", "steps", "and Home the first");
+      await page.click('#panel-chat [data-section-link="commands"]');
+      await settles(async () => assert.equal(await openPane(page, "chat"), "commands", "back to the commands section"));
+      await visibleIs(page, "#command-form", true, "the form shows again");
+      await valueIs(page, "#command-name", "zz", "the half-typed command name survived the three switches");
+      await page.click("#tab-rules");
+      await settles(async () =>
+        assert.equal(await openPane(page, "rules"), "duels", "Rules returns to the section the keys left it on"),
+      );
+    });
+
+    // 5b4. Touch: the phone gets one scrolling chip row, the picked chip is scrolled into it, and it is still the only
+    //      place a section is named, so a tap moves the section without widening the page.
+    await withPage(slow(6, sizes[1]), async (page) => {
+      await layered(page);
+      await visit(page, "/admin/?channel=nesszerra#players", "#app:not([hidden])");
+      await page.evaluate(() => document.querySelector<HTMLElement>("#app")?.focus());
+      await page.screenshot({ path: shots + "/ui-admin-sections-phone.png" });
+      const navBox = await box(page, "#panel-players .sec-nav");
+      const pageBox = await box(page, ".page");
+      assert.ok(navBox.width <= pageBox.width + 1, "the chip row sits inside the page, not past it");
+      await walkSections(page, "players", ["pair", "crown", "gift", "ranks"]);
+      const rowState = () =>
+        page.evaluate(() => {
+          const nav = document.querySelector<HTMLElement>("#panel-players .sec-nav");
+          return nav
+            ? {
+                left: Math.round(nav.scrollLeft),
+                wide: nav.scrollWidth > nav.clientWidth + 4,
+                fade: nav.classList.contains("can-scroll-right"),
+              }
+            : { left: -1, wide: false, fade: false };
+        });
+      const start = await rowState();
+      assert.ok(start.wide && start.fade, "the chip row says more chips sit off the right edge");
+      await page.evaluate(() =>
+        document.querySelector<HTMLElement>('#panel-players [data-section-link="crown"]')?.focus(),
+      );
+      await page.keyboard.press("Enter");
+      await settles(async () =>
+        assert.equal(await openPane(page, "players"), "crown", "tapping the last chip opens Crown race"),
+      );
+      const moved = await rowState();
+      assert.ok(moved.left > start.left, "the chip row scrolls sideways to the picked chip");
+      assert.ok(!moved.fade, "and drops the fade once its end is in view");
+      await openSection(page, "players", "gift");
+      await settles(async () => assert.equal(await openPane(page, "players"), "gift", "the chip row moves to Gifts"));
+      assert.equal(
+        await page.evaluate(
+          () => document.querySelectorAll<HTMLElement>("#panel-players .sec-pane:not([hidden])").length,
+        ),
+        1,
+        "one section of Players shows",
+      );
+      await page.goto(base + "/admin/?channel=nesszerra#live");
+      await page.waitForSelector("#cr-frame");
+      assert.equal(
+        await page.locator("#panel-live .sec-nav").count(),
+        0,
+        "the Control room gets no chip row on a phone",
+      );
+    });
+
+    // 5b5. A channel without the bot has no chat to connect, no commands and no rewards: those sections leave the
+    //      switcher, their pane stays shut, and an address to one opens Setup steps. A control the mod's rights don't
+    //      cover is hidden inside the section that stays.
+    await withPage(slow(7, sizes[0]), async (page) => {
+      // botCommands and points are left out entirely (undefined, dropped by the JSON body): src/parse.ts takes their
+      // absence but not a null, and a snapshot it rejects leaves the page at its gate with nothing drawn.
+      await layered(
+        page,
+        { chatBot: null, botCommands: undefined, botStatus: null, points: undefined },
+        { channel: "newstreamer" },
+      );
+      await visit(page, "/admin/?channel=newstreamer#chat/rewards", "#app:not([hidden])");
+      await attrIs(page, "#tab-chat", "aria-selected", "true", "#chat/rewards opens the Stream setup tab");
+      await settles(async () =>
+        assert.equal(
+          await openPane(page, "chat"),
+          "steps",
+          "a section this channel lacks opens nothing but steps, with " +
+            (await page.evaluate(() =>
+              [...document.querySelectorAll<HTMLElement>("#panel-chat .sec-pane")]
+                .map((n) => (n.dataset.section ?? "?") + (n.hidden ? "-closed" : "-OPEN"))
+                .join(" "),
+            )),
+        ),
+      );
+      assert.equal(new URL(page.url()).hash, "#chat/steps", "the address is rewritten to the section that opened");
+      assert.deepEqual(
+        await shownSections(page, "chat"),
+        ["steps", "help"],
+        "only the sections that work here are left",
+      );
+      assert.equal(await sectionShown(page, "chat", "rewards"), false, "the channel point section is gone");
+      assert.equal(
+        await sectionShown(page, "chat", "chat"),
+        false,
+        "as is the chat connection, with no bot to connect",
+      );
+      assert.equal(
+        await page.evaluate(
+          () => document.querySelectorAll<HTMLElement>("#panel-chat [data-section]:not([hidden])").length,
+        ),
+        1,
+        "and one pane of Stream setup shows, so no blank panel is left on the page",
+      );
+      await page.goto(base + "/admin/?channel=newstreamer#chat/commands");
+      await settles(async () =>
+        assert.equal(await openPane(page, "chat"), "steps", "an address to the command section opens steps too"),
+      );
+      // the help section stays for a mod, but the switch that only the broadcaster may throw does not
+      await page.goto(base + "/admin/?channel=newstreamer#chat/help");
+      await settles(async () => assert.equal(await openPane(page, "chat"), "help", "Help & power opens by address"));
+      await visibleIs(page, "#troubleshoot", true, "the troubleshooting list shows for a mod");
+      await hidden(page, "#channel-power", "the off switch sits behind the broadcaster's own rights");
+      await page.click("#tab-players");
+      assert.deepEqual(await shownSections(page, "players"), ["ranks", "gift", "pair", "crown"]);
+    });
+
+    // 5b6. Dropping the chat connection takes the bot's commands out of the switcher while the chat section, which
+    //      still has something to do about it, stays with its own word badge.
+    await withPage(slow(6, sizes[0]), async (page) => {
+      await layered(page, { chatStatus: disconnected });
+      await visit(page, "/admin/?channel=nesszerra#chat/commands", "#app:not([hidden])");
+      await settles(async () =>
+        assert.equal(await openPane(page, "chat"), "steps", "with chat off the command section can't open"),
+      );
+      assert.equal(await sectionShown(page, "chat", "commands"), false, "and its item leaves the switcher");
+      assert.equal(await sectionShown(page, "chat", "chat"), true, "the chat connection section stays: it has a fix");
+      assert.equal(await sectionBadge(page, "chat", "chat"), "Off", "said in words on its own link");
+      await page.goto(base + "/admin/?channel=nesszerra#chat/rewards");
+      await settles(async () =>
+        assert.equal(await openPane(page, "chat"), "rewards", "channel points still work without chat"),
+      );
+    });
+
+    // 5b7. The sample picture only runs while the Stream setup steps are on screen: another tab and the Help & power
+    //      section both leave it unloaded, and going back to the steps brings it up and pauses it on the way out.
+    await withPage(slow(7, sizes[0]), async (page) => {
+      await layered(page);
+      // A picture that says it is ready, and counts the pause the page sends it instead of running a demo.
+      const SAMPLE =
+        '<!doctype html><html data-paused="-"><script>addEventListener("message", (e) => { if (e.data && "demoPaused" in e.data) document.documentElement.dataset.paused = String(e.data.demoPaused); }); parent.postMessage({ demoReady: true }, location.origin);</script></html>';
+      let hits = 0;
+      const asked: string[] = [];
+      await page.route("**/overlay.html*", (r) => {
+        hits += 1;
+        asked.push(r.request().url());
+        return r.fulfill({ status: 200, contentType: "text/html", body: SAMPLE });
+      });
+      const paused = () =>
+        page.evaluate(
+          () =>
+            document.querySelector<HTMLIFrameElement>("#sample-frame")?.contentDocument?.documentElement.dataset
+              .paused ?? "",
+        );
+      await visit(page, "/admin/?channel=nesszerra#chat/help", "#app:not([hidden])");
+      await settles(async () => assert.equal(await openPane(page, "chat"), "help", "Help & power opens by address"));
+      await visibleIs(page, "#troubleshoot", true, "its list shows");
+      await page.waitForTimeout(700);
+      assert.equal(hits, 0, "with the steps closed no sample picture is asked for");
+      assert.equal(
+        await page.evaluate(() => document.querySelector("#sample-frame")?.getAttribute("src") ?? ""),
+        "",
+        "so the picture holds no demo URL at all",
+      );
+      await page.click('#panel-chat [data-section-link="steps"]');
+      await settles(async () => assert.equal(await openPane(page, "chat"), "steps", "the steps section opens"));
+      assert.ok(
+        asked.every((u) => u.includes("demo=1")),
+        "the sample picture asks for a demo, not a live preview",
+      );
+      await page.locator("#sample-stage").scrollIntoViewIfNeeded();
+      await page.waitForSelector("#sample-frame[data-ready]");
+      assert.equal(await paused(), "false", "on screen it runs");
+      await page.click("#tab-players");
+      await settles(async () => assert.equal(await paused(), "true", "leaving the tab pauses it"));
+      const loaded = hits;
+      await page.waitForTimeout(500);
+      assert.equal(hits, loaded, "and a paused picture asks the server for nothing more");
+      await page.click("#tab-chat");
+      await settles(async () => assert.equal(await openPane(page, "chat"), "steps", "the tab returns to Setup steps"));
+      await settles(async () => assert.equal(await paused(), "false", "the picture runs again on screen"));
+      await page.click('#panel-chat [data-section-link="help"]');
+      await settles(async () => assert.equal(await openPane(page, "chat"), "help", "Help & power opens"));
+      await settles(async () => assert.equal(await paused(), "true", "and closes the demo as it goes"));
+      await page.waitForTimeout(500);
+      assert.equal(hits, loaded, "the Help & power section asks for no sample picture of its own");
+    });
+
+    // 5b8. A wrong value in the closed Duels section is named in words, said to belong to another section, and its
+    //      button opens that section and puts the caret in the field.
+    await withPage(slow(7, sizes[0]), async (page) => {
+      await layered(page);
+      await visit(page, "/admin/?channel=nesszerra#rules/shop", "#cfg-petPriceCommon");
+      await typeInto(page, "#cfg-maxHp", "5000"); // past the cap, in a section that is closed right now
+      await settles(async () =>
+        assert.match(
+          await text(page, "#config-status"),
+          /Max health must be between 1 HP and 1000 HP\./,
+          "the message names the field and its limits",
+        ),
+      );
+      await textIs(page, "#config-status .sec-jump", "Go to Duels", "and says which section holds it");
+      assert.equal(new URL(page.url()).hash, "#rules/shop", "reading the message keeps Shop open");
+      assert.equal(await openPane(page, "rules"), "shop", "so the wrong value never moves the page");
+      await settles(async () =>
+        assert.equal(await sectionBadge(page, "rules", "duels"), "Error", "the closed section is marked Error"),
+      );
+      await visibleIs(
+        page,
+        '#panel-rules [data-section-link="duels"] .sec-badge.negative',
+        true,
+        "the badge marks it in words and as an error",
+      );
+      await disabledIs(page, "#config-save", true, "a wrong value blocks the save");
+      const goTo = page.locator("#config-status .sec-jump");
+      assert.ok(await goTo.isVisible(), "the way there is a real button, not a note");
+      await goTo.click();
+      await settles(async () =>
+        assert.equal(await openPane(page, "rules"), "duels", "the button opens the Duels section"),
+      );
+      assert.equal(new URL(page.url()).hash, "#rules/duels", "the address follows it");
+      assert.equal(
+        await page.evaluate(() => document.activeElement?.id ?? ""),
+        "cfg-maxHp",
+        "and focuses the field it complains about",
+      );
+      await valueIs(page, "#cfg-maxHp", "5000", "the bad value is still there to fix");
+      await attrIs(page, "#cfg-maxHp", "aria-invalid", "true", "the field itself is marked invalid");
+      await countIs(page, "#config-status .sec-jump", 0, "with the section open the note needs no jump");
+      await page.fill("#cfg-maxHp", "120");
+      await settles(async () =>
+        assert.equal(await sectionBadge(page, "rules", "duels"), "Edited", "fixing it turns Error into Edited"),
+      );
+      await disabledIs(page, "#config-save", false, "and the save frees");
+      await textHas(page, "#config-status", /Unsaved changes\. Saving creates version 4\./);
+    });
+
+    // 5b9. One section's Edited badge is the only place a mod learns the closed section has a change waiting.
+    await withPage(slow(6, sizes[0]), async (page) => {
+      await layered(page);
+      await visit(page, "/admin/?channel=nesszerra#rules/duels", "#cfg-maxHp");
+      await typeInto(page, "#cfg-maxHp", "150");
+      await openSection(page, "rules", "dollars");
+      await settles(async () =>
+        assert.equal(await sectionBadge(page, "rules", "duels"), "Edited", "the closed section is marked in words"),
+      );
+      assert.equal(
+        await page
+          .locator('#panel-rules [data-section-link="duels"] .sec-badge')
+          .evaluate((n: HTMLElement) => n.hidden),
+        false,
+        "and the mark shows while its section is closed",
+      );
+      await typeInto(page, "#cfg-winDollars", "9");
+      await settles(async () =>
+        assert.equal(await sectionBadge(page, "rules", "dollars"), "Edited", "the open section marks itself too"),
+      );
+      await openSection(page, "rules", "shop");
+      await settles(async () =>
+        assert.equal(await sectionBadge(page, "rules", "shop"), "", "a section nobody touched carries no mark"),
+      );
+      assert.ok(
+        (await badgeWords(page, "rules", "shop")) === null || (await badgeWords(page, "rules", "shop")) === "",
+        "and the empty badge holds no words either",
+      );
+    });
+
+    // 5b10. Edited sections, one save for both values, and Discard taking both back.
+    await withPage(slow(8, sizes[0]), async (page) => {
+      const posts = await layered(page);
+      await visit(page, "/admin/?channel=nesszerra#rules/duels", "#cfg-maxHp");
+      await page.fill("#cfg-maxHp", "150");
+      await openSection(page, "rules", "shop");
+      await settles(async () =>
+        assert.equal(await sectionBadge(page, "rules", "duels"), "Edited", "Duels keeps its mark once closed"),
+      );
+      await page.fill("#cfg-petPriceCommon", "55");
+      await settles(async () =>
+        assert.equal(await sectionBadge(page, "rules", "shop"), "Edited", "and Shop gets its own"),
+      );
+      assert.deepEqual(
+        await page
+          .locator("#panel-rules .sec-badge:not([hidden])")
+          .evaluateAll((a) => a.map((n) => n.textContent ?? "")),
+        ["Edited", "Edited"],
+        "two sections marked, nothing else",
+      );
+      await visibleIs(page, "#config-bar .config-clean", false, "the bar says there is something to save");
+      await disabledIs(page, "#config-save", false, "and Save works from the section that is open");
+      await page.fill("#config-note", "HP fights, common pet");
+      await page.click("#config-save");
+      await settles(async () => assert.equal(posts.length, 1, "one Save sends one request"));
+      assert.deepEqual(posts[0].payload.patch, { maxHp: 150, petPriceCommon: 55 }, "both values ride in it");
+      assert.equal(posts[0].payload.note, "HP fights, common pet", "with the note that explains them");
+      await textIs(page, "#config-status", "Saved as version 4.");
+      await settles(async () =>
+        assert.deepEqual(
+          await page
+            .locator("#panel-rules .sec-badge:not([hidden])")
+            .evaluateAll((a) => a.map((n) => n.textContent ?? "")),
+          [],
+          "both marks clear once saved",
+        ),
+      );
+      await valueIs(page, "#config-note", "", "the note is spent");
+      await openSection(page, "rules", "duels");
+      await valueIs(page, "#cfg-maxHp", "150", "the saved value stays in its field");
+      await typeInto(page, "#cfg-maxHp", "180");
+      await openSection(page, "rules", "shop");
+      await typeInto(page, "#cfg-petPriceCommon", "70");
+      await settles(async () =>
+        assert.equal(await page.locator("#config-bar.dirty").count(), 1, "both sections are marked again"),
+      );
+      await page.click("#config-discard");
+      await settles(async () =>
+        assert.deepEqual(
+          await page
+            .locator("#panel-rules .sec-badge:not([hidden])")
+            .evaluateAll((a) => a.map((n) => n.textContent ?? "")),
+          [],
+          "Discard drops the marks of both sections",
+        ),
+      );
+      await valueIs(page, "#cfg-petPriceCommon", "55", "the open section goes back to the saved value");
+      await openSection(page, "rules", "duels");
+      await valueIs(page, "#cfg-maxHp", "150", "and the closed one with it");
+      assert.equal(posts.length, 1, "Discard asked the server for nothing");
+    });
+
+    // 5b11. Every section of every tab opens from the address, the switcher links carry exactly those addresses, and a
+    //       section that needs attention says so in words while it stays closed.
+    await withPage(slow(9, sizes[0]), async (page) => {
+      await layered(page);
+      await page.route("**/api/sprites/nesszerra", (r) =>
+        json(r, {
+          pending: [
+            { id: "v-dog-aaaaaa", label: "Dog", status: "pending", ai: true, createdAt: now - 7200000 },
+            { id: "v-cat-bbbbbb", label: "Cat", status: "pending", ai: false, createdAt: now - 3600000 },
+          ],
+          live: [],
+        }),
+      );
+      await page.route("**/api/sprites/nesszerra/*", (r) =>
+        r.fulfill({ status: 200, contentType: "image/png", body: spritePng([120, 200, 60, 255]) }),
+      );
+      const addresses: [string, string, string][] = [
+        ["#players/ranks", "players", "ranks"],
+        ["#players/gift", "players", "gift"],
+        ["#players/pair", "players", "pair"],
+        ["#players/crown", "players", "crown"],
+        ["#rules/duels", "rules", "duels"],
+        ["#rules/ranking", "rules", "ranking"],
+        ["#rules/checkins", "rules", "checkins"],
+        ["#rules/dollars", "rules", "dollars"],
+        ["#rules/shop", "rules", "shop"],
+        ["#rules/history", "rules", "history"],
+        ["#characters/review", "characters", "review"],
+        ["#characters/custom", "characters", "custom"],
+        ["#characters/pets", "characters", "pets"],
+        ["#chat/steps", "chat", "steps"],
+        ["#chat/chat", "chat", "chat"],
+        ["#chat/commands", "chat", "commands"],
+        ["#chat/rewards", "chat", "rewards"],
+        ["#chat/help", "chat", "help"],
+      ];
+      for (const [hash, tab, key] of addresses) {
+        await visit(page, "/admin/?channel=nesszerra" + hash, "#app:not([hidden])");
+        await attrIs(page, "#tab-" + tab, "aria-selected", "true", hash + " opens its tab");
+        await settles(async () => assert.equal(await openPane(page, tab), key, hash + " opens that section"));
+        assert.equal(new URL(page.url()).hash, hash, hash + " stays in the address");
+        assert.equal(
+          await page.locator(`#panel-${tab} .sec-pane:not([hidden])`).count(),
+          1,
+          hash + " leaves one section of its tab open",
+        );
+        assert.equal(
+          await page.locator(`#panel-${tab} [data-section-link="${key}"]`).getAttribute("aria-current"),
+          "true",
+          hash + " marks its own link",
+        );
+      }
+      // every switcher link's href is the address that opens its section, in the order the rail lists them
+      assert.deepEqual(await hrefs(page, ".sec-link"), [
+        "#players/ranks",
+        "#players/gift",
+        "#players/pair",
+        "#players/crown",
+        "#rules/duels",
+        "#rules/ranking",
+        "#rules/checkins",
+        "#rules/dollars",
+        "#rules/shop",
+        "#rules/history",
+        "#characters/review",
+        "#characters/custom",
+        "#characters/pets",
+        "#chat/steps",
+        "#chat/chat",
+        "#chat/commands",
+        "#chat/rewards",
+        "#chat/help",
+      ]);
+      await page.click("#tab-characters");
+      await settles(async () =>
+        assert.equal(
+          await sectionBadge(page, "characters", "review"),
+          "2 waiting",
+          "a closed section says what waits inside it",
+        ),
+      );
+      await page.click("#tab-chat");
+      assert.equal(await sectionBadge(page, "chat", "steps"), "1 to do", "the setup list counts what is left");
+      assert.equal(await sectionBadge(page, "chat", "chat"), "On", "and the chat connection says how it reads");
+      assert.equal(await sectionBadge(page, "chat", "help"), "", "a section with nothing wrong carries no mark");
+      await countIs(
+        page,
+        "#panel-rules .sec-badge:not([hidden])",
+        0,
+        "no Rules section is marked while nothing is edited",
+      );
+    });
+
+    // 5b12. On a phone the switcher is one row of chips above the section, and no section of any tab makes the page
+    //       wider than the screen.
+    await withPage(slow(9, sizes[1]), async (page) => {
+      await layered(page);
+      await visit(page, "/admin/?channel=nesszerra#players", "#app:not([hidden])");
+      const nav = await box(page, "#panel-players .sec-nav");
+      const layout = await box(page, "#panel-players .sec-layout");
+      assert.ok(Math.abs(nav.width - layout.width) <= 1, "the switcher is one row across the phone");
+      assert.ok(
+        await page.evaluate(() => {
+          const tops = [...document.querySelectorAll("#panel-players .sec-link")].map(
+            (n) => n.getBoundingClientRect().top,
+          );
+          return tops.length > 1 && tops.every((top) => Math.abs(top - tops[0]!) < 1); // !: the rail always holds a chip
+        }),
+        "the chips of one tab sit side by side on a phone",
+      );
+      assert.ok(
+        await page.evaluate(() => {
+          const link = document.querySelector('#panel-players [data-section-link="pair"]');
+          const chip = link?.getBoundingClientRect();
+          return !!chip && chip.width >= 44 && chip.height >= 44;
+        }),
+        "each chip is a touch target",
+      );
+      const phoneTabs: [string, string[]][] = [
+        ["players", ["ranks", "gift", "pair", "crown"]],
+        ["rules", ["duels", "ranking", "checkins", "dollars", "shop", "history"]],
+        ["characters", ["review", "custom", "pets"]],
+        ["chat", ["steps", "chat", "commands", "rewards", "help"]],
+      ];
+      for (const [tab, keys] of phoneTabs) {
+        await page.click("#tab-" + tab);
+        for (const key of keys) {
+          await openSection(page, tab, key);
+          await settles(async () => assert.equal(await openPane(page, tab), key, `${tab}/${key} opens on a phone`));
+          await noOverflow(page, `#/${tab}/${key}`);
+          assert.ok(
+            await page.evaluate((t: string) => {
+              const open = document.querySelector(`#panel-${t} .sec-pane:not([hidden])`);
+              const pane = open?.getBoundingClientRect();
+              const rail = document.querySelector(`#panel-${t} .sec-nav`)?.getBoundingClientRect();
+              if (!pane || !rail) return false;
+              return (
+                pane.height > 0 &&
+                pane.left >= 0 &&
+                pane.right <= window.innerWidth + 1 &&
+                rail.top >= 0 &&
+                rail.bottom <= window.innerHeight
+              );
+            }, tab),
+            `${tab}/${key}: the switcher and the open section stay on the screen`,
+          );
+        }
+      }
+    });
+
+    // 5b13. The Control room's OBS link and its summary pointer leave their own tab for the Setup steps section, and
+    //       focus the step they name.
+    await withPage(slow(8, sizes[0]), async (page) => {
+      await layered(page, { overlays: 0, firstOverlayAt: 0 });
+      await visit(page, "/admin/?channel=nesszerra#live", "#cr-frame");
+      await textHas(page, "#cr-obs-status", /Not open in OBS/);
+      await visibleIs(page, "#cr-obs-setup-link", true, "the picture says what to do about it");
+      await attrIs(page, "#cr-obs-setup-link", "href", "#chat", "its address is the tab it opens");
+      // the pointer sits in the Control room's summary, so it reads from there
+      await textIs(
+        page,
+        "#setup-next",
+        "Stream setup: 1 of 3 steps done. Next: open the overlay in OBS.",
+        "the summary counts what the setup still needs, in words",
+      );
+      await visibleIs(page, "#setup-next", true, "the summary shows the pointer while a step is missing");
+      await page.click("#setup-next a");
+      await settles(async () =>
+        assert.equal(await openPane(page, "chat"), "steps", "it opens Stream setup at its Setup steps section"),
+      );
+      assert.equal(new URL(page.url()).hash, "#chat/steps", "the address follows the section it opened");
+      assert.equal(
+        await page.evaluate(() => document.activeElement?.id ?? ""),
+        "check-overlay",
+        "and focuses the overlay step it names",
+      );
+      await page.goto(base + "/admin/?channel=nesszerra#live");
+      await page.waitForSelector("#cr-frame");
+      await page.evaluate(() => document.querySelector<HTMLElement>("#tab-live")?.focus());
+      assert.equal(
+        await page.evaluate(() => document.activeElement?.id ?? ""),
+        "tab-live",
+        "the caret starts on the Control room's own tab button",
+      );
+      await page.click("#cr-obs-setup-link");
+      await settles(async () =>
+        assert.equal(
+          await page.evaluate(() => document.activeElement?.id ?? ""),
+          "check-overlay",
+          "the link under the picture leads to the same step from a fresh look",
+        ),
+      );
+      assert.equal(await openPane(page, "chat"), "steps", "in the Setup steps section");
+      assert.equal(new URL(page.url()).hash, "#chat/steps", "and its address");
+    });
+
+    // 5b14. A channel turned off shows its switch to the broadcaster, and the note on another section leads to it.
+    await withPage(slow(7, sizes[0]), async (page) => {
+      await layered(page, { channelState: "paused" }, { access: broadcasterAccess });
+      await visit(page, "/admin/?channel=nesszerra#chat/help", "#power-toggle");
+      await settles(async () => assert.equal(await openPane(page, "chat"), "help", "Help & power opens by address"));
+      await visibleIs(page, "#channel-power", true, "the broadcaster gets the off switch");
+      await textHas(page, "#power-title", /PixFray is off on nesszerra/);
+      await textHas(page, "#paused-note", /Turn it back on/);
+      await countIs(page, '#panel-chat [data-section-link="help"] .sec-badge.warning', 1, "the section is marked Off");
+      await page.click("#paused-note a");
+      await settles(async () => assert.equal(await openPane(page, "chat"), "help", "the note stays in its section"));
+      assert.equal(
+        await page.evaluate(() => document.activeElement?.id ?? ""),
+        "power-toggle",
+        "and focuses the switch it leads to",
+      );
+      assert.equal(new URL(page.url()).hash, "#chat/help", "the address names the section the note opened");
+    });
+  }
+
   // 6b. Mod page walk review: a pending sprite with a walk shows its still, an animated canvas and the full four-frame
   //     strip; Approve with walk posts walk:true.
   for (const s of sizes)
@@ -2521,8 +3397,9 @@ try {
       );
       await visit(page, "/admin/?channel=nesszerra", "#app:not([hidden])");
       await page.click("#tab-characters");
+      await openSection(page, "characters", "review"); // the sprite review is its own section
       await page.waitForSelector("#sprite-pending img.sprite-walk-strip");
-      await textHas(page, "#panel-characters", /A walk shows its four frames; check each one\./);
+      await textHas(page, `[data-section="review"]`, /A walk shows its four frames; check each one before approving\./);
       await countIs(page, "#sprite-pending img.sprite-thumb", 1, "the still stays");
       await countIs(page, "#sprite-pending canvas.sprite-walk", 1, "the animated canvas shows");
       await countIs(page, "#sprite-pending img.sprite-walk-strip", 1, "the full strip shows");
@@ -2644,6 +3521,7 @@ try {
         /^2 overlays are connected, so you may have added PixFray twice\. Delete the extra one/,
       );
       // check-in test mode: on for 15 minutes, then off again
+      await openSection(page, "chat", "help"); // the !daily test sits in the Help & power section
       await page.click("#checkin-test-toggle");
       await waitText(page, "#checkin-test-title", /^!daily test mode is on$/);
       assert.deepEqual(posts.at(-1), { action: "checkinTest", value: true });
@@ -3057,7 +3935,7 @@ try {
       await hidden(page, "#cr-hidden-cover", "no cover while the overlay is shown");
       await clickSteady(page, "#cr-obs-setup-link");
       await visibleIs(page, "#panel-chat", true, "the caption opens Stream setup");
-      assert.equal(new URL(page.url()).hash, "#chat", "and the tab address follows");
+      assert.equal(new URL(page.url()).hash, "#chat/steps", "and the tab and section address follows");
       await visibleIs(page, "#check-overlay", true, "the OBS step is the one it opens");
       assert.equal(await page.evaluate(() => document.activeElement?.id), "check-overlay", "the step takes focus");
       // OBS open: the caption changes and stops offering the step
@@ -3144,6 +4022,8 @@ try {
       });
       await page.goto(base + "/admin/");
       await page.click("#tab-chat");
+      // the command form is its own section; the tab opens on Setup steps
+      await openSection(page, "chat", "commands");
       await page.waitForSelector("#bot-commands:not([hidden])");
       // a bot site: the bot step is the chat step, Done while the bot reads chat
       await textIs(page, "#check-bot [data-badge]", "Done");
@@ -3293,7 +4173,10 @@ try {
           });
           await visit(page, "/admin/?channel=" + ch + query + "#chat", "#app:not([hidden])");
           await waitText(page, "#check-bot [data-detail]", /[\s\S]/);
+          // Chat connection is its own section; the bot=allowed landing opens it itself, so only the other cases move.
+          if (!query) await openSection(page, "chat", "chat");
           await visibleIs(page, "#chat-box", true, name + ": the chat connection shows on a signed-up channel");
+          if (!query) await openSection(page, "chat", "steps"); // back to Setup steps, where the bot buttons sit
           if (query) {
             // the address only points at Connect chat: nothing is posted until the broadcaster presses it
             await waitText(page, "#bot-status", /bot is allowed.*Press Connect chat/);
@@ -3469,7 +4352,7 @@ try {
               return json(r, { ok: true, rewards, redemptions, limits });
             },
           });
-          await visit(page, "/admin/?channel=" + ch + "#chat", "#points:not([hidden])");
+          await visit(page, "/admin/?channel=" + ch + "#chat/rewards", "#points:not([hidden])");
           assert.deepEqual(await page.locator("#points-table tbody tr").first().locator("td").allTextContents(), [
             "PixFray $100",
             "500",
@@ -3777,6 +4660,9 @@ try {
       assert.equal(new URL(page.url()).search, "?channel=newstreamer", "the mods flag is dropped from the URL");
       await attrIs(page, "#check-mods a", "href", "/auth/login?channel=newstreamer&connect=mods");
       await hidden(page, "#chat-box", "Twitch chat connection is for nesszerra only");
+      // the section leaves the switcher with its box
+      await hidden(page, '#panel-chat [data-section-link="chat"]', "no Chat connection section for this channel");
+      await openSection(page, "chat", "help"); // the fixes and the power switch sit in Help & power
       await visibleIs(page, "#troubleshoot", true);
       assert.deepEqual(await page.locator("#checklist > li:not([hidden]) h3").allTextContents(), [
         "Add the overlay to OBS",
@@ -4879,11 +5765,13 @@ try {
     const send = await box(page, "#test-send");
     const drag = await box(page, "#obs-drag");
     assert.equal(await page.evaluate(() => window.scrollY), 0, "B1: the page starts unscrolled");
-    assert.ok(Math.abs(tile.height - 150) < 1, "B1: the tile is 150px high, it is " + tile.height);
+    assert.ok(Math.abs(tile.height - 132) < 1, "B1: the tile is 132px high, it is " + tile.height);
     assert.ok(tile.width >= drag.width - 2, "B1: the tile fills its step column, " + tile.width + " of " + drag.width);
+    // The section rail narrows the column at 1280, so the intro takes its own line; the promise is that the head
+    // stays two short lines, so the checklist keeps its place on the first screen.
     assert.ok(
-      intro.y < title.y + title.height && intro.y + intro.height > title.y,
-      "B1: the intro is on the h2's line",
+      intro.y >= title.y && intro.y + intro.height <= title.y + 60,
+      `B1: the head stays under two lines, title at ${title.y}, intro ends ${intro.y + intro.height}`,
     );
     assert.ok(note.x >= live.x + live.width - 1, "B1: the drop note sits right of #live");
     assert.ok(Math.abs(note.y - live.y) < 24, "B1: the drop note is on #live's row");

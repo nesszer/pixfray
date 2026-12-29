@@ -160,7 +160,7 @@ const OWN: Record<string, string[]> = {
   "index.html": ["src/dashboard/fighter.css", "src/dashboard/practice.css"],
   "intro/index.html": ["src/intro/intro.css"],
   "start/index.html": ["src/start.css"],
-  "admin/index.html": ["src/admin/setup.css", "src/admin/control-room.css"],
+  "admin/index.html": ["src/admin/setup.css", "src/admin/control-room.css", "src/admin/sections.css"],
   "admin/dev/index.html": ["public/dev.css"],
 };
 for (const page of PAGES) {

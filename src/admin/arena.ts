@@ -17,7 +17,7 @@ import {
   post,
   load,
   loadLeaderboard,
-  selectTab,
+  openTabSection,
   fillTable,
 } from "./state.ts";
 import { setSliderSaving, syncSizeControl } from "./picks.ts";
@@ -423,7 +423,7 @@ on<HTMLInputElement>(
   },
   "change",
 );
-on("#open-chat-setup", () => selectTab($("#tab-chat"), true));
+on("#open-chat-setup", () => openTabSection("chat", "steps", { focusTab: true }));
 // [button, action, confirm text, done text]: the arena-wide resets.
 const RESETS = [
   [
