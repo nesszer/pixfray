@@ -1,5 +1,18 @@
 // Shop and Pets tabs: picker tiles that try items on, Buy buttons that confirm first, and the free legendary reroll.
-import { api, errorText, h, $, setStatus, addSprite, addPet, addCosmeticSample, composeLook, CHANNEL } from "../ui.ts";
+import {
+  api,
+  errorText,
+  h,
+  $,
+  button,
+  setStatus,
+  addSprite,
+  addPet,
+  addCosmeticSample,
+  composeLook,
+  CHANNEL,
+} from "../ui.ts";
+import { MAX_PET_SLOTS } from "../../server/pet-ids.ts";
 import { acceptedUnreadable, parseAnswer, parseBought, parseShop } from "../parse.ts";
 import type { Profile, ShopItem, ShopPet } from "../parse.ts";
 import type { Look } from "../fighter3d.ts";
@@ -20,6 +33,11 @@ import {
   petTag,
   boostText,
   petBoost,
+  allPets,
+  packBoost,
+  petSlotCount,
+  setPack,
+  tryOnPack,
   vox,
   voxCanvas,
   peekOn,
@@ -27,7 +45,9 @@ import {
 import type { BuyKind, CatalogEntry, ItemKind, Kind, KindKey } from "./state.ts";
 import { renderAll } from "../dashboard.ts";
 import { renderSave, expired } from "./save.ts";
-import { switchBuild, renderPreview, renderUpgrades, playWin } from "./fighter.ts";
+import { switchBuild, renderPreview, playWin } from "./fighter.ts";
+import { renderPetSpots, selectedPetSpot, pickPetForSpot, clearPetSpotSelection } from "./pet-spots.ts";
+import { PET_SPOT_LABELS, resolvePetSpots } from "../served/pet-spots.ts";
 
 // The first click asks to confirm; after 6 s unconfirmed the button says `text` again.
 function confirmFirst(btn: HTMLButtonElement, ask: string, text: string) {
@@ -69,6 +89,8 @@ async function reroll(pet: ShopPet, btn: HTMLButtonElement, out: Element) {
   renderAll();
   setStatus(out, "Rerolled " + pet.label + ": " + boostText(petBoost(pet)) + ".", "ok");
 }
+// A pet slot has no id of its own, so a second request would buy the next one: one at a time, whatever is redrawn.
+let slotBuying = false;
 export const buyButton = (
   kind: BuyKind,
   item: string,
@@ -77,12 +99,17 @@ export const buyButton = (
   out: Element,
   text = "Buy for $" + price,
 ) => {
-  // A pet takes duel dollars only; anything else spends style dollars (channel point rewards) first.
-  const have = (state.profile?.dollars || 0) + (kind === "pet" ? 0 : state.profile?.styleDollars || 0),
+  // A pet or a pet slot takes duel dollars only; anything else spends style dollars (channel point rewards) first.
+  const duelOnly = kind === "pet" || kind === "petslot",
+    have = (state.profile?.dollars || 0) + (duelOnly ? 0 : state.profile?.styleDollars || 0),
     short = canShop() && have < price;
   // A bought item is worn right away; Save brings it on stream. A bought build slot opens as a copy of this build.
   const buy = async (btn: HTMLButtonElement) => {
     if (confirmFirst(btn, "Confirm: spend $" + price, text)) return;
+    if (kind === "petslot") {
+      if (slotBuying) return;
+      slotBuying = true;
+    }
     btn.disabled = true;
     setStatus(out, "Buying…");
     const r = parseAnswer(
@@ -90,6 +117,11 @@ export const buyButton = (
       parseBought,
       "a purchase",
     );
+    // an unreadable answer may have spent the dollars: the slot stays off until a reload
+    if (kind === "petslot" && !acceptedUnreadable(r)) {
+      slotBuying = false;
+      if (!r.ok) renderAll(); // the strip may have been redrawn with its button off
+    }
     if (r.data?.error === "price_changed") {
       // A mod changed the price after this page loaded: show the new prices and let the viewer decide again.
       const shop = parseAnswer(await api("/api/shop/" + CHANNEL), parseShop, "the shop");
@@ -115,7 +147,11 @@ export const buyButton = (
     }
     if (!r.ok) {
       retry(btn, text);
-      setStatus(out, "Not bought: " + (REASONS[r.data?.error] || errorText(r)), "error");
+      const why =
+        duelOnly && r.data?.error === "not_enough"
+          ? "you don't have enough duel dollars."
+          : REASONS[r.data?.error] || errorText(r);
+      setStatus(out, "Not bought: " + why, "error");
       return;
     }
     // as Profile: only a fighter with a profile can buy (canShop), so the spread copies one
@@ -125,9 +161,20 @@ export const buyButton = (
       styleDollars: r.data.styleDollars ?? state.profile?.styleDollars,
     } as Profile;
     state.owned = { ...emptyOwned(), ...(r.data.owned || state.owned) };
+    // Whether a bought pet went into the pack: kept in place if tried on, else appended, else the lead swap at 1 slot.
+    let worn = true;
     if (kind === "slot") switchBuild(state.owned.slots - 1, copy(state.d));
-    else if (kind === "pet") state.d.pet = item;
-    else if (kind === "hat") state.d.hat = item;
+    else if (kind === "petslot") {
+      // The slot is kept for good; the purchase wears nothing (the strip shows the new open place).
+    } else if (kind === "pet") {
+      const pack = allPets(state.d),
+        slots = petSlotCount();
+      if (!pack.includes(item)) {
+        if (pack.length < slots) setPack([...pack, item]);
+        else if (slots === 1) setPack([item]);
+        else worn = false; // a full pack keeps its pets: say so instead of dropping one
+      }
+    } else if (kind === "hat") state.d.hat = item;
     else state.d[KINDS[kind].field] = item;
     renderAll();
     setStatus(
@@ -135,7 +182,13 @@ export const buyButton = (
       kind === "slot"
         ? `Bought build ${state.owned.slots} for $${price}. ` +
             "It starts as a copy; change it and save to put it on stream."
-        : `Bought ${label} for $${price}. Save your fighter to bring it on stream.`,
+        : kind === "petslot"
+          ? // petSlots is 2 right after the 2nd slot's purchase and 3 after the 3rd's
+            `Unlocked your ${state.owned.petSlots === 2 ? "2nd" : "3rd"} pet slot for $${price}. ` +
+            "Pick another pet below to bring it."
+          : kind === "pet" && !worn
+            ? `Bought ${label} for $${price}. Remove a pet above to make room, then save.`
+            : `Bought ${label} for $${price}. Save your fighter to bring it on stream.`,
       "ok",
     );
   };
@@ -145,9 +198,9 @@ export const buyButton = (
     {
       type: "button",
       class: "btn btn-small buy" + (short ? " short" : ""),
-      disabled: !canShop() || short,
+      disabled: !canShop() || short || (kind === "petslot" && slotBuying),
       title: short
-        ? `Costs $${price}; you have $${have}` + (kind === "pet" && state.profile?.styleDollars ? " duel dollars" : "")
+        ? `Costs $${price}; you have $${have}` + (duelOnly && state.profile?.styleDollars ? " duel dollars" : "")
         : null,
       "aria-label": "Buy " + label + " for $" + price + (short ? ", you need $" + (price - have) + " more" : ""),
       // as: the handler sits on this button
@@ -338,32 +391,185 @@ export function renderItems(kind: KindKey) {
     : "";
 }
 
-// Pets: tier, boost and price; a bought pet adds to the stats on top of the upgrade limit.
+// Pets: the 3-slot strip (filled, open, locked-with-price), the total boost line, and the multi-select grid.
+// A pet adds its boost on top of the upgrade limit; extra pets stack, and slots 2 and 3 cost duel dollars.
 export function renderPets() {
-  const box = $<HTMLDivElement>("#pet-list"),
+  const slots = $<HTMLDivElement>("#pet-slots"),
+    box = $<HTMLDivElement>("#pet-list"),
     out = $<HTMLParagraphElement>("#pet-status");
-  if (!state.shop) return loadingNote(box, "Loading pets…", "Pets couldn't load. Reload to try again.");
-  const option = (pet: ShopPet | null) =>
-    tile({
-      kind: "pet",
-      id: pet?.id || "",
-      label: pet ? pet.label : "No pet",
-      visual: pet ? petThumb(pet, state.d.petColor) : h("span", { class: "thumb empty-slot", "aria-hidden": "true" }),
-      price: pet?.price,
-      out,
-      tag: pet ? petTag(pet) : null,
-      tier: pet?.tier,
-      onPick: (id) => {
-        state.d.pet = id;
-        renderUpgrades();
-        renderItems("petcolor");
-      },
+  if (!state.shop) {
+    slots.replaceChildren();
+    $("#pet-total").textContent = "";
+    renderPetSpots();
+    return loadingNote(box, "Loading pets…", "Pets couldn't load. Reload to try again.");
+  }
+  const open = petSlotCount(),
+    pack = allPets(state.d);
+  // A pack change redraws the strip, badges, boosts, preview and Wearing list; keyboard place comes back after it.
+  // `focus`: where the keyboard goes when the button used is redrawn as another pet's or gone.
+  const bring = (next: string[], msg = "", tone = "", focus = "") => {
+    const active = document.activeElement;
+    const keep =
+      active instanceof HTMLElement && active.id && (slots.contains(active) || box.contains(active)) ? active.id : "";
+    clearPetSpotSelection();
+    setPack(next);
+    renderAll();
+    if (focus) (document.getElementById(focus) ?? box.querySelector<HTMLElement>("input"))?.focus();
+    else if (keep) document.getElementById(keep)?.focus();
+    setStatus(out, msg, tone);
+  };
+  // The shop list prices the 2nd and 3rd slots (prices[0], prices[1]); the channel defaults cover a missing list.
+  const slotPrice = (n: number): number | null => {
+    const fromShop = state.shop?.petSlots?.prices?.[n - 2];
+    if (fromShop !== undefined) return fromShop; // null: not for sale on this channel
+    return n === 2 ? 100 : 250;
+  };
+  const slotCard = (n: number) => {
+    const role = n === 1 ? "Lead" : n === 2 ? "2nd pet" : "3rd pet";
+    if (n > open) {
+      const next = n === open + 1,
+        price = slotPrice(n);
+      return h(
+        "div",
+        { class: "pet-slot is-locked" + (next ? " is-next" : "") },
+        h("span", { class: "pet-slot-role" }, role),
+        h("span", { class: "pet-slot-lock", "aria-hidden": "true" }),
+        price ? h("strong", { class: "pet-slot-price num" }, money(price)) : null,
+        // Only the next slot is buyable (pets buy in order); Buy confirms first like other purchases.
+        next && canShop() && price
+          ? buyButton("petslot", "", (n === 2 ? "2nd" : "3rd") + " pet slot", price, out, "Unlock for " + money(price))
+          : next
+            ? h("span", { class: "muted small pet-slot-meta" }, "Duel dollars only")
+            : h("span", { class: "muted small pet-slot-meta" }, "Unlock 2nd slot first"),
+      );
+    }
+    const id = pack[n - 1];
+    if (!id)
+      return h(
+        "div",
+        { class: "pet-slot" },
+        h("span", { class: "pet-slot-role" }, role),
+        h("span", { class: "thumb empty-slot", "aria-hidden": "true" }),
+        h("strong", { class: "pet-slot-name" }, "Empty"),
+        h("span", { class: "muted small pet-slot-meta" }, n === 1 ? "Pick a pet below" : "Open slot"),
+      );
+    const pet = petById(id),
+      unowned = !owns("pet", id),
+      boost = pet ? boostText(petBoost(pet)) : "",
+      spot = resolvePetSpots(pack.length, state.d.petSpots)[n - 1],
+      picked = selectedPetSpot() === n - 1;
+    return h(
+      "div",
+      { class: "pet-slot" + (n === 1 ? " is-lead" : "") + (picked ? " is-picked" : "") },
+      h("span", { class: "pet-slot-role" }, role),
+      // the pet body picks the pet in the spot chooser; Make lead / Remove below keep each pet's own spot
+      h(
+        "button",
+        {
+          type: "button",
+          class: "pet-slot-pick",
+          id: "pet-pick-" + n,
+          "aria-pressed": String(picked),
+          onclick: () => pickPetForSpot(n - 1),
+        },
+        pet ? petThumb(pet, state.d.petColor) : h("span", { class: "thumb empty-slot", "aria-hidden": "true" }),
+        // A pet id the shop list no longer has (a removed upload before this save round trip) shows its id alone.
+        h("strong", { class: "pet-slot-name" }, pet ? pet.label : id),
+        spot ? h("span", { class: "badge pet-slot-spot" }, PET_SPOT_LABELS[spot]) : null,
+        h(
+          "span",
+          { class: "muted small pet-slot-meta" },
+          unowned && pet?.price
+            ? "Try-on · " + money(pet.price)
+            : boost || (pet ? petTag(pet) : "Waiting for its stats"),
+        ),
+      ),
+      h(
+        "div",
+        { class: "pet-slot-actions" },
+        n > 1 ? button("Make lead", () => bring([id, ...pack.filter((x) => x !== id)], "", "", "pet-pick-1")) : null,
+        // the pets behind it shift forward to close the gap; the keyboard goes to the pet now nearest that place
+        button("Remove", () =>
+          bring(
+            pack.filter((x) => x !== id),
+            "",
+            "",
+            "pet-pick-" + Math.max(1, Math.min(n, pack.length - 1)),
+          ),
+        ),
+      ),
+    );
+  };
+  slots.replaceChildren(...Array.from({ length: MAX_PET_SLOTS }, (_, i) => slotCard(i + 1)));
+  const sum = boostText(packBoost(pack)),
+    unrolled = pack.some((id) => {
+      const p = petById(id);
+      return p && !owns("pet", p.id) && p.tier === "legendary" && !state.owned.rolls[p.id]?.length;
     });
-  // An owned legendary keeps its free reroll button until it's used.
-  const withReroll = (pet: ShopPet) => {
-    const el = option(pet);
-    if (pet.tier === "legendary" && canShop() && owns("pet", pet.id) && !state.owned.rerolled.includes(pet.id))
-      el.append(
+  const boostLine = [sum, unrolled ? "+1 to 4 random stats" : ""].filter(Boolean).join(", ");
+  $("#pet-total").textContent = pack.length
+    ? "Total pet boost: " + (boostLine || "no stats yet")
+    : canShop()
+      ? "No pets brought yet. Tap an owned pet below."
+      : "Sign in and save to buy pets and extra slots.";
+  // A checkbox per pet (several may be brought), not a radio: Space toggles it into the pack.
+  const petTile = (pet: ShopPet) => {
+    const have = owns("pet", pet.id),
+      at = pack.indexOf(pet.id),
+      inputId = "pet-" + pet.id,
+      price = pet.price ?? 0,
+      forSale = !have && price > 0,
+      quiet = forSale && !signedIn(),
+      input = h("input", { type: "checkbox", name: "pets", id: inputId, value: pet.id });
+    input.checked = at >= 0;
+    input.addEventListener("change", () => {
+      if (at >= 0) return bring(pack.filter((x) => x !== pet.id)); // brought: take it out, later pets shift forward
+      if (have) {
+        if (open === 1) return bring([pet.id]); // one slot: tapping swaps the lead, as easy as before
+        if (pack.length < open) return bring([...pack, pet.id]); // a free slot: append it
+        input.checked = false; // every slot is full: say so and undo the tick
+        const third = slotPrice(3);
+        return setStatus(
+          out,
+          open === 2
+            ? "All 2 pet slots are full. Tap a brought pet to remove it, or unlock the 3rd slot for " +
+                money(third || 250) +
+                "."
+            : "All 3 pet slots are full. Tap a brought pet to remove it first.",
+          "warning",
+        );
+      }
+      const how = canShop()
+        ? "Buy it to bring it on stream."
+        : signedIn()
+          ? "Save your fighter, then buy it to bring it on stream."
+          : "Sign in to buy it.";
+      return bring(tryOnPack(pack, open, pet.id), "Trying on " + pet.label + " in the preview. " + how);
+    });
+    const option = h(
+      "div",
+      { class: "char-option" + (have ? "" : " locked") + (pet.tier ? " tier-" + pet.tier : "") },
+      input,
+      h(
+        "label",
+        { for: inputId },
+        at >= 0
+          ? h(
+              "span",
+              { class: "pet-place-badge" + (at === 0 ? " is-lead" : "") },
+              at === 0 ? "Lead" : at === 1 ? "2nd" : "3rd",
+            )
+          : null,
+        petThumb(pet, state.d.petColor),
+        h("span", {}, pet.label),
+        h("span", { class: "tag" }, petTag(pet), quiet ? h("b", { class: "price" }, money(price)) : null),
+      ),
+      // forSale: the price came through as a number above 0
+      forSale && !quiet ? buyButton("pet", pet.id, pet.label, price, out) : null,
+    );
+    // An owned legendary keeps its free reroll button until it's used, in any slot.
+    if (pet.tier === "legendary" && canShop() && have && !state.owned.rerolled.includes(pet.id))
+      option.append(
         h(
           "button",
           {
@@ -376,16 +582,23 @@ export function renderPets() {
           REROLL,
         ),
       );
-    return el;
+    peekOn(option, "pet", pet.id);
+    return option;
   };
-  box.replaceChildren(option(null), ...state.shop.pets.map(withReroll));
-  checkPicked(box, state.d.pet);
-  const p = state.profile!; // profile!: read only when canShop(), which needs one
-  $("#pet-note").textContent = canShop()
-    ? `(you own ${state.owned.pets.length}, you have ${money(p.dollars)}` +
-      `${p.styleDollars ? " in duel dollars; style dollars don't buy pets" : ""})`
-    : "";
-  $("#petcolor-help").textContent = petById(state.d.pet)
-    ? "Tints your pet on stream."
-    : "Tints your pet on stream. The samples show a " + (state.shop.pets[0]?.label || "pet") + " until you pick one.";
+  box.replaceChildren(...state.shop.pets.map(petTile));
+  // p: canShop() needs a profile; signed out or without one the note stays quiet, as before.
+  const p = state.profile;
+  $("#pet-note").textContent =
+    canShop() && p
+      ? `(${state.owned.pets.length} owned, ${open} of ${MAX_PET_SLOTS} slots, ${money(p.dollars)} duel dollars)`
+      : "";
+  $("#petcolor-help").textContent =
+    pack.length >= 2
+      ? "Tints all your pets on stream."
+      : pack.length === 1
+        ? "Tints your pet on stream."
+        : "Tints your pets on stream. The samples show a " +
+          (state.shop.pets[0]?.label || "pet") +
+          " until you pick one.";
+  renderPetSpots();
 }

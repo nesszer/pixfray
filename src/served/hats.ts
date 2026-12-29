@@ -3,11 +3,13 @@
 // Each hat is a grid ('.' = empty, letters = colors). span = the grid columns that cover the head's width;
 // sink = how many grid rows the hat comes down over the top of the head (negative floats above it).
 // Grids face right like the character sprites; the overlay mirrors both together.
-import { drawGrid, frameKey, opaqueBox, perSource } from "./pixels.ts";
+import { drawGrid } from "./pixels.ts";
 import type { Frame } from "./pixels.ts";
+import { headFor } from "./steady-head.ts";
+import type { Head } from "./steady-head.ts";
+export { headFor, steadyHead } from "./steady-head.ts";
+export type { Head } from "./steady-head.ts";
 type Hat = { span: [number, number]; sink: number; colors: Record<string, string>; rows: string[] };
-/** Where the head is in a frame, as fractions of it. */
-export type Head = { top: number; left: number; right: number };
 
 const HATS: Record<string, Hat> = {
   cap: {
@@ -72,35 +74,15 @@ const HATS: Record<string, Hat> = {
   },
 };
 
-// Where the head is in one frame, as fractions of the frame: the top opaque row, and the widest opaque
-// row in the top fifth of the figure. Measured once per frame; images the page can't read get a guess.
-const heads = perSource<Head>();
-const headOf = (image: CanvasImageSource, frame: Frame) =>
-  heads(image, frameKey(frame), () => {
-    const body = opaqueBox(image, frame);
-    const band =
-      body &&
-      opaqueBox(
-        image,
-        frame,
-        body.top,
-        Math.min(frame.h - 1, body.top + Math.max(2, Math.round((body.bottom - body.top) * 0.2))),
-      );
-    return band
-      ? { top: body.top / frame.h, left: band.left / frame.w, right: (band.right + 1) / frame.w }
-      : { top: 0, left: 0.25, right: 0.75 };
-  });
-
-// A catalog entry may say where the head is ({top, left, right} as fractions of the cell) when the top of the figure
-// isn't the head, like the turtle's shell.
-const validHead = (h: Head | null) =>
-  h &&
-  (["top", "left", "right"] satisfies (keyof Head)[]).every((k) => Number.isFinite(h[k]) && h[k] >= 0 && h[k] <= 1) &&
-  h.right > h.left;
-// The head of a frame: the catalog hint when it has one, else measured. Accessories (cosmetics.ts) use it too.
-// headHint! : validHead is false for null.
-export const headFor = (image: CanvasImageSource, frame: Frame, headHint: Head | null = null): Head =>
-  validHead(headHint) ? headHint! : headOf(image, frame);
+/** The top pixel Y of hat `id` on a head at (dy, dw, dh) (dx mirrors drawHat but a top needs no x), or of the bare head. */
+export function hatTopY(id: string, head: Head, dx: number, dy: number, dw: number, dh: number): number {
+  void dx; // the top of the hat does not depend on where horizontally it is drawn
+  const hat = HATS[id];
+  const bareTop = dy + head.top * dh;
+  if (!hat) return bareTop;
+  const px = ((head.right - head.left) * dw) / (hat.span[1] - hat.span[0]);
+  return bareTop + hat.sink * px - hat.rows.length * px;
+}
 
 // Draws hat `id` on a sprite frame drawn at (dx, dy, dw, dh) in the current transform. Unknown ids draw nothing.
 export function drawHat(

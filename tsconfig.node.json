@@ -39,6 +39,7 @@
     "tests/overlay-revision.test.ts",
     "tests/atlas.test.ts",
     "tests/crown-overlay.test.ts",
+    "tests/three-pets-overlay.test.ts",
     "tests/cosmetics.test.ts",
     "tests/spritify.test.ts",
     "tests/rig.test.ts",
@@ -60,6 +61,8 @@
     "tests/shaders-page.ts",
     "tests/browser-match.ts",
     "tests/browser-match-page.ts",
-    "tests/encode-failures.ts"
+    "tests/encode-failures.ts",
+    "tests/steady-head.test.ts",
+    "tests/pet-motion.test.ts"
   ]
 }

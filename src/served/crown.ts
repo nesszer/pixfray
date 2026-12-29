@@ -49,6 +49,22 @@ export function crownPlace(head: Head, dx: number, dy: number, dw: number, dh: n
   return { px, x: dx + head.left * dw - 2 * px, y: dy + head.top * dh - (ROWS.length - SINK) * px };
 }
 
+/** The top pixel Y of the weekly crown on a frame drawn at (dx, dy, dw, dh), sized from `standing` like drawCrown. */
+export function crownTopY(
+  image: CanvasImageSource,
+  frame: Frame,
+  dx: number,
+  dy: number,
+  dw: number,
+  dh: number,
+  headHint: Head | null | undefined,
+  standing: { image: CanvasImageSource; frame: Frame },
+): number {
+  const still = headFor(standing.image, standing.frame, headHint);
+  const width = ((still.right - still.left) * standing.frame.w * dh) / standing.frame.h / dw;
+  return crownPlace(sizeHead(headFor(image, frame, headHint), width), dx, dy, dw, dh).y;
+}
+
 /** Clamps a label's centre x so a box `span` wide stays 4px inside the screen edges. */
 export function clampLabelX(x: number, span: number, width: number): number {
   if (span + 8 >= width) return Math.round(width / 2);

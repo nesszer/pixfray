@@ -14,9 +14,10 @@ import { leaderboard, onStage } from "./room-leaderboard.ts";
 import { crownBoard, crownOut, setCrownOut } from "./crown.ts";
 export { leaderboard } from "./room-leaderboard.ts";
 import { handleRoomDeveloper, logRoomEvent } from "./developer.ts";
-import { cleanStats, emptyStats, hatUnlocked, knownHat, upgradeRules, validStats } from "./upgrades.ts";
+import { cleanStats, hatUnlocked, knownHat, upgradeRules, validStats } from "./upgrades.ts";
 import { handleRoomPoints, pointsView } from "./points.ts";
-import { handleRoomPets, petCatalog, petOf } from "./pets.ts";
+import { handleRoomPets, MAX_PET_SLOTS, petCatalog, petSlotPrice } from "./pets.ts";
+import { resolvePetPack } from "./pet-pack.ts";
 import { handleRoomSprites, removeDevSprites, seedDevSprite, spriteCatalog } from "./sprites.ts";
 import type { SpriteHooks } from "./sprites.ts";
 import {
@@ -56,7 +57,8 @@ import {
   looksLogins,
   normalizeUsername,
   own,
-  petFields,
+  packAfterDelete,
+  petWorn,
   PROFILE_COLUMNS,
   randomHex,
   safeJsonParse,
@@ -85,6 +87,7 @@ import {
   giftDollars,
   owned,
   ownsItem,
+  petSlots,
   reroll,
   resetPair,
   streamNews,
@@ -133,7 +136,7 @@ const EXPORT_TABLES = [
 const SHOP_STATUS = {
   no_fighter: 404,
   ...Object.fromEntries(
-    ["not_enough", "owned", "max_slots", "price_changed", "rerolled", "in_duel"].map((r) => [r, 409]),
+    ["not_enough", "owned", "max_slots", "max_pet_slots", "price_changed", "rerolled", "in_duel"].map((r) => [r, 409]),
   ),
 };
 const PROFILE_STATUS = { profile_not_found: 404 };
@@ -218,6 +221,7 @@ const ROUTES: { [route: string]: Handler } = {
       hatPricePerWin: config.hatPricePerWin,
       items: cosmeticCatalog(config),
       slots: { max: MAX_BUILDS, prices: Array.from({ length: MAX_BUILDS - 1 }, (_, i) => slotPrice(i + 1, config)) },
+      petSlots: { max: MAX_PET_SLOTS, prices: [petSlotPrice(1, config), petSlotPrice(2, config)] },
     });
   },
   // Buy a pet, a hat, a cosmetic or a build slot with PixFray dollars (signed-in viewer; the Worker sets the user header).
@@ -549,20 +553,22 @@ const PREFIXES: [RegExp, Handler][] = [
   [
     /^\/pets(\/|$)/,
     async (room, { request, path, channel }) => {
-      // A deleted upload leaves the fighters using it with no pet; the stored profiles are cleared by handleRoomPets.
+      // A deleted upload leaves the fighters wearing it without that pet; the stored profiles go through handleRoomPets.
       let cleared: GameState | null = null;
+      const config = room.readState(channel).config;
       const response = await handleRoomPets(room, request, {
         path,
         channel,
-        config: room.readState(channel).config,
+        config,
         onDelete: (id, wore) => {
           // overlays drop the saved looks that wore it, as with a reset
           if (wore) {
             room.looksReset = true;
             room.flushLooksSoon();
           }
-          const none = () => ({ pet: "", petTier: "", petBoost: emptyStats() });
-          cleared = clearOnStage(room, channel, (p) => p.pet === id, none) || cleared;
+          // the pack rebuilds around the gap rather than wiping it: a follower can move up to lead
+          const repack = (p: Player) => packAfterDelete(room, config, p, id);
+          cleared = clearOnStage(room, channel, (p) => petWorn(p, id), repack) || cleared;
         },
       });
       if (cleared) room.broadcast(cleared);
@@ -745,20 +751,21 @@ function saveProfile(room: ChannelRoom, channel: string, userId: string, input: 
       !(knownHat(hat) && ownsItem(room, userId, "hat", hat))
     )
       return { ok: false, reason: knownHat(hat) ? "hat_locked" : "invalid_profile" };
-    // Pet: "" (none) or one the fighter bought that still exists.
-    const petId = input.pet === undefined ? existing?.pet || "" : input.pet;
-    const bought = petId
-      ? room.ctx.storage.sql
-          .exec<{ custom: string | null; roll: string }>(
-            "SELECT (SELECT tier || ':' || stat || ':' || stat2 FROM custom_pets WHERE id = ?) AS custom, roll FROM owned_items WHERE user_id = ? AND kind = 'pet' AND item_id = ?",
-            petId,
-            userId,
-            petId,
-          )
-          .toArray()[0]
-      : undefined;
-    const pet = bought ? petOf(petId, bought.custom, bought.roll) : null;
-    if (petId && !pet) return { ok: false, reason: "pet_locked" };
+    // Pet pack: "" (none) or pets this fighter bought that still exist, up to the slots they own (server/pet-pack.ts).
+    const pack = resolvePetPack(
+      room.ctx.storage.sql,
+      userId,
+      input.pet === undefined ? existing?.pet || "" : input.pet,
+      input.morePets === undefined ? existing?.morePets || [] : input.morePets,
+      // A request from before three pets leaves morePets out; its lead may name one of the saved followers.
+      input.morePets === undefined,
+      petSlots(room, userId),
+      input.petSpots,
+      existing,
+    );
+    if (!pack.ok) return { ok: false, reason: pack.reason };
+    // The ok tag names the result, not the profile: only the pack fields are copied in.
+    const { ok: _kept, ...pet } = pack;
     // Cosmetics: "" (none) or one the fighter bought. Left out = keep the saved one.
     const cosmetics: Partial<Cosmetics> = {};
     for (const kind of COSMETIC_KINDS) {
@@ -790,7 +797,7 @@ function saveProfile(room: ChannelRoom, channel: string, userId: string, input: 
       defaultAbility,
       stats: stats || cleanStats(),
       hat,
-      ...petFields(pet),
+      ...pet,
       ...cosmetics,
       build,
       registered: true,
@@ -823,17 +830,17 @@ function saveProfile(room: ChannelRoom, channel: string, userId: string, input: 
   return out;
 }
 
-// Fighters on stage that match take the patch; returns the written state when any did, else null.
+// Fighters on stage that match take the patch, built from that player; returns the written state when any did, else null.
 function clearOnStage(
   room: ChannelRoom,
   channel: string,
   match: (p: Player) => boolean,
-  patch: () => Partial<Player>,
+  patch: (p: Player) => Partial<Player>,
 ): GameState | null {
   const state = room.readState(channel);
   const hit = state.players.filter(match);
   if (!hit.length) return null;
-  for (const p of hit) Object.assign(p, patch());
+  for (const p of hit) Object.assign(p, patch(p));
   state.revision += 1;
   room.writeState(state);
   return state;

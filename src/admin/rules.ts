@@ -158,6 +158,9 @@ const GROUPS: {
       { key: "titlePrice", label: "Title", unit: "$", min: 1, max: 100000 },
       { key: "buildSlotPrice", label: "2nd build slot", unit: "$", min: 1, max: 100000 },
       { key: "buildSlotPriceMore", label: "Each build slot after that", unit: "$", min: 1, max: 100000 },
+      // Pets add stats, so these take duel dollars only, like a pet (server/room-economy.ts buy).
+      { key: "petSlotPrice", label: "2nd pet slot", unit: "$", min: 1, max: 100000 },
+      { key: "petSlotPriceMore", label: "3rd pet slot", unit: "$", min: 1, max: 100000 },
     ],
   },
   // Only used when config.quickDuel is false, and no screen turns that off, so the group stays hidden (but in the form, so saving keeps its values).

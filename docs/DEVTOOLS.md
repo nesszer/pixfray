@@ -70,6 +70,7 @@ node scripts/devtools.ts say a "!pay @testbot_b 10"
 node scripts/devtools.ts gift a 300
 node scripts/devtools.ts style a 200
 node scripts/devtools.ts buy a pet fox
+node scripts/devtools.ts buy a petslot
 node scripts/devtools.ts equip a fox
 node scripts/devtools.ts say a "!ranks"
 node scripts/devtools.ts say c "!drop" --mod
@@ -87,12 +88,20 @@ node scripts/devtools.ts clean
 - `live on` makes `!daily` see a live stream with a new stream id, so each `live on` is the next
   stream for streaks (`--stream <id>` reuses one). `!pay` needs it too. `live off` answers "not live", and `live real`
   goes back to asking Twitch. Only the test Worker reads this, because only it has the token.
-- `buy <bot> <pet|hat|recolor|petcolor|accessory|trail|effect|taunt|title> <id>` (or `buy <bot> slot`)
-  spends the bot's dollars like the viewer page's Buy button (`gift` them first, or `style` for anything but a pet).
+- `buy <bot> <pet|hat|recolor|petcolor|accessory|trail|effect|taunt|title> <id>` (or `buy <bot> slot`, or `buy <bot> petslot`, which takes no id and buys the bot's next pet slot)
+  spends the bot's dollars like the viewer page's Buy button (`gift` them first, or `style` for anything but a pet or a pet slot; pets and pet slots take duel dollars only).
   `style <bot> <amount>` adds style dollars the way a channel point reward does. `equip <bot> <pet|none|->`
-  brings a pet the bot owns (`-` keeps the current one) and takes `field=id` pairs for cosmetics it owns
+  brings a pet the bot owns (`-` keeps the current ones). Give up to three pets in order to bring several at once, the first one leading; `none` takes them all out and takes `field=id` pairs for cosmetics it owns
   (`recolor`, `petColor`, `accessory`, `trail`, `winEffect`, `taunt`, `title`, `build`). It keeps the
-  character, color and hat.
+  character, color and hat. `petSpots=<spot,spot,...>` sets where each brought pet stands, comma-separated in
+  place order (lead, 2nd, 3rd), e.g. `petSpots=behind,above`; each spot is one of `behind`, `front`, `shoulder`,
+  `head`, `above`, `far`, and no spot may repeat. Leaving `petSpots` out keeps the bot's saved ones.
+- `/api/devtools/<channel>/profile` takes `morePets`, a list of up to two more pet ids in order after `pet`. It
+  makes the same checks as a viewer save: each pet must be owned and exist, no pet may repeat, and the bot needs
+  the slot. Leaving `morePets` out keeps the bot's saved ones. It also takes `petSpots`, a list of at most three
+  spot ids in place order (lead, 2nd, 3rd) from `behind|front|shoulder|head|above|far`, beside `pet` and
+  `morePets`; an unknown id or the same spot twice is refused, and leaving `petSpots` out keeps the bot's saved
+  ones.
 
 ## Viewer sprites for bots
 

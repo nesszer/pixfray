@@ -1,15 +1,19 @@
 // The frame loop: fighters with their cosmetics, health bars, nameplates, chat bubbles and the announcement lines.
 import { createTrail, drawAccessory, drawWinEffect, recolorFilter, TITLES, WIN_EFFECT_MS } from "./cosmetics.ts";
-import { drawHat } from "./hats.ts";
+import { drawHat, hatTopY, headFor } from "./hats.ts";
+import { accessorySwing, resetPetMotion, stepPeriodMs, updatePetMotion } from "./pet-motion.ts";
+import type { DrawnPet, PetMotionOutput } from "./pet-motion.ts";
+import { steadyHead } from "./steady-head.ts";
 import { recoloredFrame, sweepRecolored } from "./recolor-cache.ts";
 import { drawLootBack, drawLootFront, lootShowing } from "./overlay-loot.ts";
 import { createDrawLoop, sceneIdle, setFont, textWidth } from "./overlay-frame.ts";
 import { FLASH_FILTER, ghostTrail, showWalk, singlePose, walkIndex } from "./overlay-motion.ts";
-import { drawPet } from "./pets.ts";
+import { drawPet, petSpotLayout } from "./pets.ts";
+import type { PetSpotLayout } from "./pets.ts";
 import { dot } from "./pixels.ts";
 import { parseDemoMessage, warnOnce } from "./parse.ts";
 import { startBeanDuel } from "./overlay-demo.ts";
-import { CHAMPION_NAME, CHAMPION_TITLE, clampLabelX, drawCrown } from "./crown.ts";
+import { CHAMPION_NAME, CHAMPION_TITLE, clampLabelX, crownTopY, drawCrown } from "./crown.ts";
 import type { ArenaDuel } from "./parse.ts";
 import { readableColor, truncateText } from "./text.ts";
 import {
@@ -71,6 +75,7 @@ const NAME_FONT = "bold 16px Tahoma, system-ui, sans-serif",
   NAME_CONTRAST = 13,
   SMALL_FONT = "bold 14px system-ui, sans-serif",
   ANNOUNCE_FONT = "700 24px system-ui, sans-serif";
+const reducedMotion = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : null;
 let trail = createTrail(); // walking trails, in screen space
 let lastFrame = performance.now(),
   lastCleanup = 0;
@@ -93,9 +98,22 @@ function drawFallback(p: Player, x: number, y: number, time: number) {
   ctx.fillRect(x + p.direction * 3 - 5, y - 42, 3, 4);
   ctx.fillRect(x + p.direction * 3 + 2, y - 42, 3, 4);
 }
-function drawHealthBar(x: number, y: number, health: { current: number; max: number }, s: number, barWidth: number) {
+// The health bar's top. A pet on the head or above lifts the bar clear of it, but never so far that the numbers over the
+// bar leave the picture; with no such pet the bar stays exactly where it was.
+const healthTop = (y: number, s: number, lift: number) => {
+  const rest = y - s - 20;
+  return lift > 0 ? Math.max(Math.min(22, rest), rest - lift) : rest;
+};
+function drawHealthBar(
+  x: number,
+  y: number,
+  health: { current: number; max: number },
+  s: number,
+  barWidth: number,
+  lift = 0,
+) {
   const left = x - barWidth / 2;
-  const top = y - s - 20;
+  const top = healthTop(y, s, lift);
   const ratio = Math.max(0, Math.min(1, health.current / health.max));
   ctx.fillStyle = "rgba(9,12,18,.86)";
   ctx.fillRect(left - 2, top - 2, barWidth + 4, 12);
@@ -219,14 +237,37 @@ function drawLabels(labels: Label[], bubbles: Bubble[], bars: Box[]) {
   ctx.restore();
 }
 
+// Worn on the face. A drawn knockout frame turns the face where no measure finds it, so these come off until it stands.
+const FACE_WEAR = new Set(["glasses", "shades", "monocle", "eyepatch", "mustache"]);
 // Lunge for attacks, knockback for hits and dodges, as a share of the size [normal, heavy]; on top of drawn frames too.
 const SWAY: Partial<Record<string, [number, number]>> = {
   attack: [0.3, 0.45],
   hit: [-0.16, -0.3],
   dodge: [-0.4, -0.4],
 };
-// Draws one fighter (pet, trail, body, hat, accessory) at its feet position; the canvas state is restored after.
-function drawFighter(p: Player, y: number, s: number, clock: number, now: number, ac: number, moving: boolean) {
+// How far the nearest fighter stands behind this one, in the direction it came from (undefined when none does).
+function neighbourBehind(row: number[], x: number, direction: number) {
+  let gap: number | undefined;
+  for (const other of row) {
+    const dist = direction > 0 ? x - other : other - x;
+    if (dist > 0 && (gap === undefined || dist < gap)) gap = dist;
+  }
+  return gap;
+}
+// Draws one fighter (pets, trail, body, hat, accessory) at its feet position; the canvas state is restored after.
+// `behind` is how far the nearest fighter stands behind this one, so a trailing pet knows how much room it has.
+// Returns how far the overhead UI must lift (a pet on the head or above); 0 when no pet is up there.
+function drawFighter(
+  p: Player,
+  y: number,
+  s: number,
+  clock: number,
+  now: number,
+  ac: number,
+  moving: boolean,
+  behind: number | undefined,
+  inDuel = false,
+): number {
   const ko = p.koUntil > clock;
   const sprite = sprites.get(p.renderAvatar) || sprites.get(p.avatar);
   sprite?.load();
@@ -235,53 +276,162 @@ function drawFighter(p: Player, y: number, s: number, clock: number, now: number
   const sway = anim && progress > 0 ? SWAY[anim.kind] : undefined;
   const lunge = sway ? Math.sin(progress * Math.PI) * s * sway[anim?.heavy ? 1 : 0] * p.direction : 0;
   const offset = lunge + shakeOffset(p, clock);
-  // The pet trots behind its fighter, drawn first so the fighter stays in front.
+  // Each pet keeps the tier written at its own index; the pet color is baked into a cached copy (pets.ts),
+  // never run on ctx. Each pet stands on the spot its viewer chose (pet-spots.ts), not in a line.
+  const pets: string[] = [],
+    tiers: string[] = [];
   if (p.pet) {
-    drawPet(ctx, petArt(p.pet), p.x - p.direction * s * 0.55, y, s * 0.42, {
-      facing: p.direction,
-      t: clock + p.phase,
-      moving,
-      tier: p.petTier,
-      tint: recolorFilter(p.petColor) || "none",
+    pets.push(p.pet);
+    tiers.push(p.petTier);
+  }
+  for (const [slot, id] of p.morePets.entries()) {
+    if (id) {
+      pets.push(id);
+      tiers.push(p.morePetTiers[slot] ?? ""); // a profile that lists fewer tiers than pets leaves the rest plain
+    }
+  }
+  // The frame this fighter draws, worked out before its pets: a pet on the shoulder, head or above must sit on the
+  // drawn head, clearing the hat or weekly crown on it. A single-frame sprite has no drawn walk, idle or strike, so
+  // overlay-motion.ts poses it. Every fighter's box lands on whole pixels: between two, unsmoothed pixel art drops
+  // and doubles other columns on each frame, and a slow walk shimmers.
+  const picked = sprite?.loaded ? frameFor(sprite, p, ac, moving) : null;
+  const drawn = picked?.drawn;
+  const single = sprite ? sprite.mode === "single" || sprite.frames.length === 1 : false;
+  const walking =
+    sprite && picked
+      ? showWalk({ ready: Boolean(sprite.walk?.ready), moving, ko, striking: Boolean(anim && progress > 0), y: p.y })
+      : false;
+  const image = sprite && picked ? (walking && sprite.walk ? sprite.walk.image : sprite.image) : undefined;
+  const frame =
+    sprite && picked
+      ? walking && sprite.walk
+        ? sprite.walk.frames[walkIndex(ac + p.phase)]! // !: walk has 4 frames
+        : picked.frame
+      : undefined;
+  const pose =
+    sprite && picked && single && !drawn
+      ? singlePose({
+          t: ac,
+          phase: p.phase,
+          moving,
+          anim,
+          progress,
+          direction: p.direction,
+          s,
+          ko,
+          walkFrames: walking,
+        })
+      : null;
+  const h0 = sprite && frame ? s * (sprite.fit || 1) : 0,
+    w0 = frame ? (h0 * frame.w) / frame.h : 0;
+  const h = Math.round(h0 * (pose?.scaleY ?? 1)),
+    w = Math.round(w0 * (pose?.scaleX ?? 1)),
+    left = -Math.round(w / 2);
+  const champion = isChampion(p);
+  const hasLook = Boolean(pets.length || p.hat || p.accessory || champion);
+  const steady = hasLook && sprite?.loaded && image && frame ? steadyHead(sprite, image, frame) : undefined;
+  const still = Boolean(reducedMotion?.matches);
+  const stepMs = stepPeriodMs({
+    walkSheet: walking && Boolean(sprite?.walk),
+    walkFrames: sprite?.animations.walk?.length || (!single ? (sprite?.frames.length ?? 0) : 0),
+    fps: sprite?.fps ?? 8,
+  });
+  const groundY = y - p.y;
+  const feetX = Math.round(p.x + offset + (pose?.dx ?? 0));
+  const feetY = Math.round(y + (pose?.dy ?? 0));
+  const koTheta =
+    ko && !drawn ? (-p.direction * Math.min(1, (clock - (p.koStart || clock - 400)) / 400) * Math.PI) / 2 : 0;
+  const theta = koTheta + (pose?.tilt ?? 0);
+  let head: { cx: number; w: number; neckY: number } | undefined;
+  let topClearY: number | undefined;
+  if (pets.length && sprite && image && frame) {
+    const measured = headFor(image, frame, steady ?? sprite.head);
+    const bareTopY = feetY - h + measured.top * h,
+      headW = (measured.right - measured.left) * w;
+    head = {
+      cx: feetX + p.direction * (left + ((measured.left + measured.right) / 2) * w),
+      w: headW,
+      neckY: Math.min(feetY - h + h * 0.72, bareTopY + headW * 0.95),
+    };
+    topClearY = champion
+      ? feetY +
+        crownTopY(
+          image,
+          frame,
+          left,
+          -h,
+          w,
+          h,
+          steady ?? sprite.head,
+          steady ? { image, frame } : { image: sprite.image, frame: sprite.frames[0] ?? frame },
+        )
+      : p.hat
+        ? feetY + hatTopY(p.hat, measured, left, -h, w, h)
+        : bareTopY;
+  }
+  const tint = recolorFilter(p.petColor) || "none";
+  const drawMotionPet = (drawnPet: DrawnPet) => {
+    const pet = pets[drawnPet.slot];
+    if (!pet) return;
+    drawPet(ctx, petArt(pet), drawnPet.x, drawnPet.baseY, drawnPet.height, {
+      facing: drawnPet.facing,
+      t: clock + p.phase + drawnPet.clock,
+      moving: drawnPet.moving,
+      tier: tiers[drawnPet.slot] || "",
+      tint,
+      spot: drawnPet.spot,
+      fighterSize: s,
+      still: still || drawnPet.grounded,
+      hop: drawnPet.hop,
+      lift: drawnPet.lift,
     });
+  };
+  let layout: PetSpotLayout | null = null;
+  let motion: PetMotionOutput | null = null;
+  if (pets.length) {
+    layout = petSpotLayout(pets.length, {
+      x: p.x,
+      y,
+      direction: p.direction,
+      size: s,
+      width,
+      spots: p.petSpots,
+      head,
+      topClearY,
+      behindGap: behind,
+      inDuel,
+      // Flying pets (the flying built-ins, or a legendary tier) hover in place of hopping; drawPet lifts them by spot.
+      flying: pets.map((pet, slot) => tiers[slot] === "legendary" || pet === "dragon" || pet === "phoenix"),
+    });
+    motion = updatePetMotion({
+      key: p,
+      layout,
+      petIds: pets,
+      x: p.x,
+      groundY,
+      jumpY: p.y,
+      feetX,
+      feetY,
+      theta,
+      direction: p.direction,
+      size: s,
+      width,
+      topClearY: topClearY ?? y - s,
+      clock,
+      ac,
+      phase: p.phase,
+      moving,
+      stepMs,
+      anim,
+      ko,
+      koStart: p.koStart ?? clock,
+      still,
+    });
+    for (const drawnPet of motion.back) drawMotionPet(drawnPet); // far, then behind: before the fighter
   }
   if (p.trail && moving && !ko) trail.spawn(p.key, p.trail, p.x, y, s, p.direction, clock);
   ctx.save();
-  if (sprite?.loaded) {
-    const picked = frameFor(sprite, p, ac, moving);
-    const drawn = picked.drawn;
-    const single = sprite.mode === "single" || sprite.frames.length === 1;
-    const walking = showWalk({
-      ready: Boolean(sprite.walk?.ready),
-      moving,
-      ko,
-      striking: Boolean(anim && progress > 0),
-      y: p.y,
-    });
-    const image = walking && sprite.walk ? sprite.walk.image : sprite.image;
-    const frame = walking && sprite.walk ? sprite.walk.frames[walkIndex(ac + p.phase)]! : picked.frame; // !: walk has 4 frames
-    // A single-frame sprite has no drawn walk, idle or strike, so overlay-motion.ts poses it. Every fighter's box
-    // lands on whole pixels: between two, unsmoothed pixel art drops and doubles other columns on each frame, and a
-    // slow walk shimmers.
-    const pose =
-      single && !drawn
-        ? singlePose({
-            t: ac,
-            phase: p.phase,
-            moving,
-            anim,
-            progress,
-            direction: p.direction,
-            s,
-            ko,
-            walkFrames: walking,
-          })
-        : null;
-    const h0 = s * (sprite.fit || 1),
-      w0 = (h0 * frame.w) / frame.h;
-    const h = Math.round(h0 * (pose?.scaleY ?? 1)),
-      w = Math.round(w0 * (pose?.scaleX ?? 1)),
-      left = -Math.round(w / 2);
+  if (sprite?.loaded && image && frame) {
     ctx.translate(Math.round(p.x + offset + (pose?.dx ?? 0)), Math.round(y + (pose?.dy ?? 0)));
     if (ko && !drawn) {
       const fall = Math.min(1, (clock - (p.koStart || clock - 400)) / 400);
@@ -318,16 +468,18 @@ function drawFighter(p: Player, y: number, s: number, clock: number, now: number
     }
     if (pose?.tilt) ctx.rotate(pose.tilt); // around the feet, in screen space: positive leans right
     ctx.scale(p.direction, 1); // sources face right; mirror left walking
-    const look = { headHint: sprite.head, t: clock + p.phase, moving };
+    const swing = p.accessory
+      ? accessorySwing(p.accessory, { ac, clock, phase: p.phase, stepMs, moving, anim, progress, ko, still })
+      : undefined;
+    const look = { headHint: steady ?? sprite.head, t: clock + p.phase, moving, swing };
     const place = [image, frame, left, -h, w, h] as const; // as const: a fixed tuple spread into the draw calls
-    const champion = isChampion(p);
-    const standing = { image: sprite.image, frame: sprite.frames[0] ?? frame };
-    if (champion) drawCrown(ctx, "glow", ...place, sprite.head, standing, clock);
+    const standing = steady ? { image, frame } : { image: sprite.image, frame: sprite.frames[0] ?? frame };
+    if (champion) drawCrown(ctx, "glow", ...place, steady ?? sprite.head, standing, clock);
     if (p.accessory) drawAccessory(ctx, p.accessory, ...place, { ...look, layer: "back" });
     drawBody(left);
-    if (champion) drawCrown(ctx, "crown", ...place, sprite.head, standing, clock);
-    else if (p.hat) drawHat(ctx, p.hat, ...place, sprite.head);
-    if (p.accessory) drawAccessory(ctx, p.accessory, ...place, look);
+    if (champion) drawCrown(ctx, "crown", ...place, steady ?? sprite.head, standing, clock);
+    else if (p.hat) drawHat(ctx, p.hat, ...place, steady ?? sprite.head);
+    if (p.accessory && !(ko && drawn && FACE_WEAR.has(p.accessory))) drawAccessory(ctx, p.accessory, ...place, look);
   } else if (!sprite || sprite.failed) {
     if (ko) ctx.globalAlpha = 0.5;
     ctx.translate(p.x + offset, y);
@@ -335,6 +487,8 @@ function drawFighter(p: Player, y: number, s: number, clock: number, now: number
     drawFallback(p, 0, 0, now);
   }
   ctx.restore();
+  if (motion) for (const drawnPet of motion.front) drawMotionPet(drawnPet); // shoulder, head, above, front: after the fighter
+  return motion ? motion.overheadLift : 0;
 }
 
 function draw(now: number) {
@@ -405,6 +559,9 @@ function draw(now: number) {
   const right = Math.max(left, width - size / 2);
   separate(free, { minGap: floorGap(width, size, players.size), step: Math.min(1, dt * 6), left, right });
   for (const e of free) e.moving = stillWalking(e.p, e.x - e.from, dt) && e.moving;
+  // Where everyone stands once pushed, sorted once for the frame: a pet pack shortens rather than walk through the
+  // fighter standing behind its own.
+  const row = crowd.map((e) => e.x).sort((a, b) => a - b);
   for (const { p, duel, moving, x } of crowd) {
     p.x = x;
     const y = height - FLOOR + p.y;
@@ -412,15 +569,26 @@ function draw(now: number) {
     p.grow = (p.grow || 1) + (grow - (p.grow || 1)) * Math.min(1, dt * 6);
     const s = size * p.grow;
     const ac = animClock(p, clock);
-    drawFighter(p, y, s, clock, now, ac, moving);
+    const overheadLift = drawFighter(
+      p,
+      y,
+      s,
+      clock,
+      now,
+      ac,
+      moving,
+      neighbourBehind(row, x, p.direction),
+      duel?.status === "active",
+    );
     const champion = isChampion(p);
     drawEffects(p, p.x, y, clock, s, ac);
     const health = healthOf(p, duel);
     if (health) {
       const barWidth = barWidthOf(s, room);
-      drawHealthBar(p.x, y, health, s, barWidth);
+      drawHealthBar(p.x, y, health, s, barWidth, overheadLift);
       const half = barWidth / 2 + 4; // the bar and its "hp/max" text: bubbles stay clear
-      bars.push({ lo: p.x - half, hi: p.x + half, top: y - s - 40, bottom: y - s - 8 });
+      const barTop = healthTop(y, s, overheadLift) - 20;
+      bars.push({ lo: p.x - half, hi: p.x + half, top: barTop, bottom: barTop + 32 });
     }
     const shownElo = replayRatings(p.userId)?.before ?? p.arenaProfile?.elo;
     const ranked = p.arenaProfile?.registered;
@@ -445,7 +613,8 @@ function draw(now: number) {
         p.short = truncateText(p.text, 38, "…"); // cut once per message, by whole characters
       }
       const w = Math.min(width, textWidth(ctx, SMALL_FONT, p.short) + 16);
-      bubbles.push({ text: p.short, x: p.x, top: y - s - 33, w, until: p.bubbleUntil });
+      const bubbleTop = overheadLift > 0 ? Math.max(4, y - s - 33 - overheadLift) : y - s - 33;
+      bubbles.push({ text: p.short, x: p.x, top: bubbleTop, w, until: p.bubbleUntil });
     }
   }
   drawLabels(labels, bubbles, bars);
@@ -503,6 +672,7 @@ const loop = createDrawLoop({
 const wake = loop.wake;
 /** Stops the draw loop and clears the stage while the overlay is hidden. */
 export function stopHiddenDraw() {
+  resetPetMotion();
   frameToken++;
   trail = createTrail();
   clearStage();

@@ -2,7 +2,7 @@
 // 1 min. With it up, a look is kept until it is marked stale (socket open, reset, failed request); chat asks only for
 // missing or stale looks, and every 15 min all on-stage unlisted viewers are asked again together. Requests carry 20 logins at a time, every 2 s,
 // to stay under the edge rate limit (docs/CONTRACTS.md, Edge rate limit).
-import { LOOK_STRINGS, isObject, parseLook, warnOnce } from "./parse.ts";
+import { LOOK_LISTS, LOOK_STRINGS, isObject, isStringList, parseLook, warnOnce } from "./parse.ts";
 import type { ArenaProfile, LooksMessage } from "./parse.ts";
 
 export const loginOf = (v: unknown) =>
@@ -10,9 +10,11 @@ export const loginOf = (v: unknown) =>
     .toLowerCase()
     .slice(0, 64);
 const LOOK_FIELDS = [...LOOK_STRINGS, "displayName", "elo"];
-export function lookOf(profile: ArenaProfile, username: string) {
+export function lookOf(profile: ArenaProfile, username = profile.username ?? "") {
   const look: ArenaProfile = { username, registered: true };
   for (const field of LOOK_FIELDS) if (profile[field] !== undefined) look[field] = profile[field];
+  // Copied, so a later snapshot never shares the array; a look from before the extra slots gets empty lists.
+  for (const field of LOOK_LISTS) look[field] = isStringList(profile[field]) ? [...profile[field]] : [];
   return look;
 }
 

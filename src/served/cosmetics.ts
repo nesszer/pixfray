@@ -64,8 +64,8 @@ export const recolorFilter = (id: string, now = Date.now()) =>
 // Drawn in the sprite's own box, facing right; callers mirror for left. The cape and wings are behind the body (layer
 // "back", BACK), the rest in front. Placement follows the head found by hats.ts: x0 and hw are its left edge and width.
 type Wear = { x0: number; hw: number; cx: number; eyeY: number; neckY: number; line: number; bottom: number };
-type Sway = { t: number; moving: boolean };
-type Wearing = { headHint?: Head | null | undefined; layer?: string; t?: number; moving?: boolean };
+type Sway = { t: number; moving: boolean; swing?: number | undefined };
+type Wearing = { headHint?: Head | null | undefined; layer?: string } & Partial<Sway>;
 function specs(ctx: Ctx, { x0, hw, cx, eyeY, line }: Wear, shades: boolean) {
   const r = hw * 0.13,
     a = cx + hw * 0.02,
@@ -137,8 +137,8 @@ const ACCESSORIES: Record<string, (ctx: Ctx, w: Wear, s: Sway) => void> = {
     ctx.fillStyle = "#7f1020";
     ctx.fillRect(bx - hw * 0.045, neckY - hw * 0.05, hw * 0.09, hw * 0.1);
   },
-  scarf(ctx, { hw, cx, neckY }, { t, moving }) {
-    const sway = Math.sin(t / 180) * hw * (moving ? 0.12 : 0.04),
+  scarf(ctx, { hw, cx, neckY }, { t, moving, swing }) {
+    const sway = swing !== undefined ? -swing * hw : Math.sin(t / 180) * hw * (moving ? 0.12 : 0.04),
       bandH = hw * 0.15;
     ctx.fillStyle = "#2f6fd6";
     ctx.beginPath();
@@ -155,8 +155,8 @@ const ACCESSORIES: Record<string, (ctx: Ctx, w: Wear, s: Sway) => void> = {
     ctx.fillStyle = "#f5f7fb";
     for (const k of [-0.22, 0.02, 0.26]) ctx.fillRect(cx + hw * k, neckY - bandH / 2, hw * 0.06, bandH);
   },
-  cape(ctx, { hw, cx, neckY, bottom }, { t, moving }) {
-    const sway = Math.sin(t / 200) * hw * (moving ? 0.16 : 0.05);
+  cape(ctx, { hw, cx, neckY, bottom }, { t, moving, swing }) {
+    const sway = swing !== undefined ? swing * hw : Math.sin(t / 200) * hw * (moving ? 0.16 : 0.05);
     const grad = ctx.createLinearGradient(0, neckY, 0, bottom);
     grad.addColorStop(0, "#9b1c22");
     grad.addColorStop(1, "#c62a32");
@@ -229,11 +229,11 @@ const ACCESSORIES: Record<string, (ctx: Ctx, w: Wear, s: Sway) => void> = {
     dot(ctx, mx - r * 0.3, my + r * 0.6, r * 0.25);
   },
   // Behind the body like the cape: two wings at the shoulders, beating faster while walking.
-  wings(ctx, { hw, cx, neckY }, { t, moving }) {
+  wings(ctx, { hw, cx, neckY }, { t, moving, swing }) {
     const sx = cx - hw * 0.1,
       sy = neckY + hw * 0.2,
       span = hw * 1.2,
-      beat = Math.sin(t / (moving ? 90 : 220)) * (moving ? 0.3 : 0.1);
+      beat = swing !== undefined ? swing : Math.sin(t / (moving ? 90 : 220)) * (moving ? 0.3 : 0.1);
     // the far wing first, darker, a little higher and further up
     for (const [dx, dy, tilt, fill] of [
       [hw * 0.22, -hw * 0.1, 0.3, "#d8d2bd"],
@@ -280,7 +280,7 @@ export function drawAccessory(
   dy: number,
   dw: number,
   dh: number,
-  { headHint = null, layer = "front", t = 0, moving = false }: Wearing = {},
+  { headHint = null, layer = "front", t = 0, moving = false, swing }: Wearing = {},
 ) {
   const draw = ACCESSORIES[id];
   if (!draw || !image || !frame || BACK.has(id) !== (layer === "back")) return;
@@ -292,7 +292,11 @@ export function drawAccessory(
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
   const wear = { x0, hw, cx: x0 + hw / 2, eyeY: top + hw * 0.46, line: Math.max(1.5, hw * 0.055) };
-  draw(ctx, { ...wear, neckY: Math.min(dy + dh * 0.72, top + hw * 0.95), bottom: dy + dh * 0.93 }, { t, moving });
+  draw(
+    ctx,
+    { ...wear, neckY: Math.min(dy + dh * 0.72, top + hw * 0.95), bottom: dy + dh * 0.93 },
+    { t, moving, swing },
+  );
   ctx.restore();
 }
 

@@ -50,6 +50,8 @@ export const stage = document.querySelector<HTMLCanvasElement>("#stage")?.getCon
 export const ctx = stage!;
 
 export const OPEN = new Set(["pending", "active"]);
+// Pets behind the lead, in slot order: matching MAX_MORE_PETS in server/pet-pack.ts.
+export const MAX_MORE_PETS = 2;
 export const KO_HOLD_MS = 2500; // how long the loser stays down after a replayed knockout
 export const DUEL_GROW = 1.5; // fighters stand this much bigger while they duel
 export const FLOOR = 46; // the one floor line everyone stands on; two rows of nameplates fit under the feet
@@ -111,6 +113,11 @@ export type Player = Record<CosmeticField, string> & {
   hat: string;
   pet: string;
   petTier: string;
+  /** The pets behind the lead, in slot order (max MAX_MORE_PETS), each with its tier at the same index ("" when unknown). */
+  morePets: string[];
+  morePetTiers: string[];
+  /** The chosen spot of each brought pet, in place order (lead, then followers); empty means nobody chose. */
+  petSpots: string[];
   // Timers: unset (undefined) until first set, which every comparison reads as not running.
   koUntil: number;
   koHoldUntil: number;
@@ -348,6 +355,10 @@ export function spawn(key: string, init: Partial<Player>) {
     phase: Math.random() * 1000,
     lastSeen: Date.now(),
     anim: null,
+    // Always a list, even before a profile arrives: the draw loop walks them for every fighter.
+    morePets: [],
+    morePetTiers: [],
+    petSpots: [],
     ...init,
   } as Player;
   players.set(key, p);

@@ -3,7 +3,10 @@
 // `Buffer` as `any`, which hides its methods. DOM and Node types. One entry per file.
 {
   "extends": "./tsconfig.base.json",
-  "compilerOptions": { "lib": ["esnext", "dom", "dom.iterable"], "types": ["node"] },
+  "compilerOptions": {
+    "lib": ["esnext", "dom", "dom.iterable"],
+    "types": ["node"]
+  },
   "files": [
     "types/lib-guards.ts",
     "types/site.ts",
@@ -47,6 +50,8 @@
     "tests/staging-check.ts",
     "tests/staging-check.test.ts",
     "tests/staging-overlay.ts",
-    "tests/shaders-page.ts"
+    "tests/shaders-page.ts",
+    "tests/steady-head.test.ts",
+    "tests/pet-motion.test.ts"
   ]
 }

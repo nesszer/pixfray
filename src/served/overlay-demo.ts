@@ -24,6 +24,13 @@ export function startBeanDuel() {
 
 // A local-only duel preview, shaped like real server snapshots and events; returns its timer.
 export function setupDemoArena() {
+  // The pets behind each fighter's lead, in slot order (index = the fighter below). Ness leads a full pack of 3 with a
+  // gold tint, Mochi brings 2 in their natural colors, and the rest show a single pet or none, so the demo stage
+  // reads as a crowd with every pack size rather than clutter.
+  const petFollowers: string[][] = [["fox", "slime"], [], ["chick"], [], [], [], [], []];
+  const petFollowerTiers: string[][] = [["rare", "common"], [], ["common"], [], [], [], [], []];
+  // The spots the demo pets stand on, per place: Ness floats, fronts and trails behind; Sunny sits; Mochi trails and perches.
+  const demoPetSpots: string[][] = [["above", "front", "behind"], ["shoulder"], ["far", "head"], [], [], [], [], []];
   const demoProfiles = (
     [
       ["Ness", "toon-ranger", "#fb923c", "heavy", 1220],
@@ -50,10 +57,13 @@ export function setupDemoArena() {
     lastSeen: Date.now(),
     respawnAt: 0,
     hat: ["crown", "cap", "halo", "tophat", "horns", "wizard", "beanie", "bandana"][index],
-    pet: ["dragon", "fox", "cat", "", "owl", "slime", "phoenix", "frog"][index],
-    petTier: ["legendary", "rare", "uncommon", "", "epic", "common", "legendary", "uncommon"][index],
+    pet: ["dragon", "cat", "wolf", "", "", "", "", ""][index],
+    petTier: ["legendary", "uncommon", "epic", "", "", "", "", ""][index],
+    morePets: petFollowers[index],
+    morePetTiers: petFollowerTiers[index],
+    petSpots: demoPetSpots[index],
     recolor: ["", "", "violet", "", "", "gold", "", ""][index],
-    petColor: ["", "ocean", "", "", "", "", "", "crimson"][index],
+    petColor: ["gold", "ocean", "", "", "", "", "", "crimson"][index],
     accessory: ["cape", "glasses", "", "shades", "", "scarf", "monocle", "bowtie"][index],
     trail: ["flames", "", "hearts", "", "sparkles", "", "notes", ""][index],
     winEffect: ["fireworks", "confetti", "banner", "confetti", "fireworks", "banner", "confetti", "banner"][index],

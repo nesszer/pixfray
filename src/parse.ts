@@ -139,29 +139,30 @@ export type Access = Value<typeof parseAccess>;
 // ---------- the fighter page (src/dashboard.ts) ----------
 
 /**
- * A saved build or profile, from the API or a stored draft. The page's loadoutOf reads hat, pet, stats and the look
- * fields through str() and effectiveStats(), so they stay unknown; avatar, color and defaultAbility are strings when
- * set.
+ * A saved build or profile, from the API or a stored draft. The page's loadoutOf reads hat, pet, morePets, stats and
+ * the look fields and cleans each one itself, so they stay unknown; avatar, color and defaultAbility are strings
+ * when set.
  */
 export type Build = { avatar?: string; color?: string; defaultAbility?: string; [field: string]: unknown };
 const BUILD = { avatar: opt(str), color: opt(str), defaultAbility: opt(str) };
 const isBuild = fits(BUILD);
 /**
- * What a fighter owns: pets, hats, each cosmetic kind's items and the number of build slots, plus each legendary pet's
- * rolled stats and the legendaries whose free reroll is used.
+ * What a fighter owns: pets, hats, each cosmetic kind's items and the number of build and pet slots, plus each
+ * legendary pet's rolled stats and the legendaries whose free reroll is used.
  */
 export type Owned = {
   pets: string[];
   hats: string[];
   slots: number;
+  petSlots: number;
   rolls: Record<string, string[]>;
   rerolled: string[];
 } & Record<CosmeticKind, string[]>;
-// slots a number, rolls an object of stat lists, every other list a list of ids
+// slots and petSlots a number, rolls an object of stat lists, every other list a list of ids
 const isOwned = (v: unknown): v is Partial<Owned> =>
   isObject(v) &&
   Object.entries(v).every(([kind, list]) =>
-    kind === "slots" ? num(list) : kind === "rolls" ? mapOf(strList)(list) : strList(list),
+    kind === "slots" || kind === "petSlots" ? num(list) : kind === "rolls" ? mapOf(strList)(list) : strList(list),
   );
 const PROFILE = {
   ...BUILD,
@@ -208,19 +209,26 @@ export type ShopPet = Omit<Infer<typeof SHOP_PET>, "boost"> & { boost?: Partial<
 /** A cosmetic for sale; price null when it isn't. loot: only a loot drop gives it. */
 const SHOP_ITEM = { id: str, label: str, price: opt(orNull(num)), loot: opt(bool) };
 export type ShopItem = Infer<typeof SHOP_ITEM>;
+/** A shop's slot offering: the price of each paid slot, cheapest first (the 2nd slot is prices[0]; null when it
+ * isn't for sale), and how many slots exist. */
+const SLOT_PRICES = fits({ prices: opt(listOf(orNull(num))), max: opt(num) });
+type SlotPrices = Of<typeof SLOT_PRICES>;
 /** GET /api/shop/:channel, or GET /api/pets/:channel (pets only) when the shop list isn't there. */
 export type Shop = {
   pets: ShopPet[];
   items?: Partial<Record<CosmeticKind, ShopItem[]>>;
   hatPricePerWin?: number;
-  slots?: { prices?: (number | null)[]; max?: number };
+  slots?: SlotPrices;
+  // the pet slots: prices[0] is the 2nd slot and prices[1] the 3rd, matched to owned.petSlots
+  petSlots?: SlotPrices;
 };
 export const parseShop = shape<Spec, Shop>(
   {
     pets: listOf(fits(SHOP_PET)),
     items: opt(mapOf(listOf(fits(SHOP_ITEM)))),
     hatPricePerWin: opt(num),
-    slots: opt(fits({ prices: opt(listOf(orNull(num))), max: opt(num) })),
+    slots: opt(SLOT_PRICES),
+    petSlots: opt(SLOT_PRICES),
   },
   "shop",
 );

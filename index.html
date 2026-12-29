@@ -68,7 +68,7 @@
           </div>
           <fieldset id="builds" hidden>
             <legend>Builds <span class="muted small" id="build-note"></span></legend>
-            <p class="muted small">Each build keeps its own character, colors, upgrades, hat, pet and cosmetics. Saving a build puts it on stream.</p>
+            <p class="muted small">Each build keeps its own character, colors, upgrades, hat, pets and cosmetics. Saving a build puts it on stream.</p>
             <div class="build-bar" id="build-list" role="group" aria-label="Build"></div>
             <p class="status" id="status-slot" role="status"></p>
           </fieldset>
@@ -174,9 +174,23 @@
 
         <div class="form-stack" role="tabpanel" id="panel-pets" aria-labelledby="tab-pets" hidden>
           <fieldset id="pets">
-            <legend>Pet <span class="muted small" id="pet-note"></span></legend>
-            <p class="muted small">A pet follows your fighter on stream and adds to its stats, on top of the channel's level limit. Buy pets with the PixFray dollars you earn in duels. You keep every pet you buy and bring one at a time.</p>
-            <div class="char-grid item-grid" id="pet-list" role="radiogroup" aria-label="Pet"></div>
+            <legend>Pets <span class="muted small" id="pet-note"></span></legend>
+            <p class="muted small">Bring up to 3 pets; boosts stack. Duel dollars only.</p>
+            <div class="pet-slots" id="pet-slots" role="group" aria-label="Pet slots"></div>
+            <section class="pet-spots" id="pet-spots" aria-labelledby="pet-spots-title" hidden>
+              <div class="pet-spots-head">
+                <div class="pet-spots-copy">
+                  <h3 class="pet-spots-title" id="pet-spots-title">Pet spots</h3>
+                  <p class="muted small pet-spots-hint" id="pet-spots-hint" aria-live="polite"></p>
+                </div>
+                <button type="button" class="btn btn-small" id="pet-spots-reset">Reset spots</button>
+              </div>
+              <div class="pet-spot-stage" id="pet-spot-stage">
+                <canvas class="pet-spot-canvas" id="pet-spot-canvas" aria-hidden="true"></canvas>
+              </div>
+            </section>
+            <p class="pet-total small" id="pet-total"></p>
+            <div class="char-grid item-grid" id="pet-list" role="group" aria-label="Pets"></div>
             <p class="status" id="pet-status" role="status"></p>
           </fieldset>
           <fieldset id="pet-color">

@@ -1,6 +1,7 @@
 // Cosmetics: looks only, bought in the shop (room-economy.ts buy), owned forever (owned_items) and worn per build.
 // Taunts and titles are preset lines so no viewer-typed text reaches the stream; ids match src/served/cosmetics.ts.
 
+import { cleanPetSpots, splitMorePets } from "./pet-ids.ts";
 import type { Cosmetics } from "./model.ts";
 
 // kind -> the profile field that wears it, and the config key with its price (every item of a kind costs the same).
@@ -136,14 +137,38 @@ export function cleanCosmetics(input: unknown): Cosmetics {
 export const MAX_BUILDS = 5;
 export const slotPrice = (slots: number, config: CosmeticPriceConfig | null | undefined): number | null =>
   slots >= MAX_BUILDS ? null : slots <= 1 ? (config?.buildSlotPrice ?? null) : (config?.buildSlotPriceMore ?? null);
-// What a build keeps (each slot spends the full point pool on its own stats).
-const BUILD_FIELDS = ["avatar", "color", "defaultAbility", "stats", "hat", "pet", ...Object.values(COSMETIC_FIELDS)];
+// What a build keeps (each slot spends the full point pool on its own stats). morePets is the pack's follower list.
+const BUILD_FIELDS = [
+  "avatar",
+  "color",
+  "defaultAbility",
+  "stats",
+  "hat",
+  "pet",
+  "morePets",
+  "petSpots",
+  ...Object.values(COSMETIC_FIELDS),
+];
 // Any profile-shaped value: ?. reads undefined from a missing one. stats is cast for the spread: spreading any
-// value copies its own enumerable fields, and undefined, null or a number copy nothing.
-export const buildOf = (profile: { readonly [field: string]: unknown } | null | undefined): Record<string, unknown> =>
-  Object.fromEntries(
-    BUILD_FIELDS.map((f) => [f, f === "stats" ? { ...(profile?.stats as object | undefined) } : (profile?.[f] ?? "")]),
+// value copies its own enumerable fields, and undefined, null or a number copy nothing. A build holds strings but
+// stats, morePets (the follower list; a value that isn't a list reads as no followers) and petSpots, cleaned to the
+// build's pet count (the lead, when it has one, plus the followers, capped by cleanPetSpots at a full pack).
+export const buildOf = (profile: { readonly [field: string]: unknown } | null | undefined): Record<string, unknown> => {
+  const petCount =
+    (typeof profile?.pet === "string" && profile.pet.trim() ? 1 : 0) + splitMorePets(profile?.morePets).length;
+  return Object.fromEntries(
+    BUILD_FIELDS.map((f) => [
+      f,
+      f === "stats"
+        ? { ...(profile?.stats as object | undefined) }
+        : f === "morePets"
+          ? splitMorePets(profile?.[f])
+          : f === "petSpots"
+            ? cleanPetSpots(profile?.[f], petCount)
+            : (profile?.[f] ?? ""),
+    ]),
   );
+};
 
 // The public shop list with this channel's prices (GET /api/shop). A loot-only item is listed with no price.
 export function cosmeticCatalog(config: CosmeticPriceConfig | null | undefined) {

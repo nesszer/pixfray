@@ -21,6 +21,7 @@ import { clearBubble, hideBubbles } from "./overlay-bubbles.ts";
 import { endWelcome, isWelcomeId, refreshWelcomeZoom, startWelcome, welcomeMerge } from "./overlay-welcome.ts";
 import {
   ANNOUNCE,
+  MAX_MORE_PETS,
   arena,
   arenaDemo,
   arenaEnabled,
@@ -138,6 +139,9 @@ function applyArenaProfile(p: Player) {
   p.arenaProfile = profile || null;
   p.renderAvatar = p.avatar;
   p.defaultAbility = p.hat = p.pet = p.petTier = "";
+  p.morePets = [];
+  p.morePetTiers = [];
+  p.petSpots = [];
   for (const field of COSMETIC_FIELDS) p[field] = "";
   if (!profile) return;
   if (profile.displayName || profile.username) p.label = clipName(profile.displayName || profile.username);
@@ -163,6 +167,18 @@ function applyArenaProfile(p: Player) {
   p.defaultAbility = String(profile.defaultAbility || "").slice(0, 20);
   for (const field of ["hat", "pet", "petTier"] as const)
     p[field] = typeof profile[field] === "string" ? profile[field] : "";
+  // The pets behind the lead, in slot order. Each id keeps the tier written at the same index ("" when the profile
+  // lists fewer tiers than pets), so a short tier list never shifts a follower onto another pet's tier.
+  const followers = profile.morePets ?? [];
+  const tiers = profile.morePetTiers ?? [];
+  const brought = followers
+    .map((id, at) => ({ id, tier: typeof tiers[at] === "string" ? tiers[at] : "" }))
+    .filter((pet) => pet.id)
+    .slice(0, MAX_MORE_PETS);
+  p.morePets = brought.map((pet) => pet.id);
+  p.morePetTiers = brought.map((pet) => pet.tier);
+  // Each brought pet's chosen spot, in the same place order; absent on older profiles, so the layout takes the defaults.
+  p.petSpots = Array.isArray(profile.petSpots) ? [...profile.petSpots] : [];
   // Cosmetics (cosmetics.ts): ids only; unknown ones draw nothing.
   for (const field of COSMETIC_FIELDS) p[field] = typeof profile[field] === "string" ? profile[field].slice(0, 32) : "";
 }
