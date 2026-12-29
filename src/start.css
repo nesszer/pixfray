@@ -375,6 +375,16 @@
   display: none;
 }
 
+/* ---- the one-minute video, loaded only on press */
+.home-video {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-bottom: var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+}
+
 /* ---- the setup steps */
 .start-steps {
   display: grid;

@@ -1,3 +1,4 @@
+import site from "../site.config.js";
 // Security headers: the Worker adds them to every response it returns (server/worker.ts), and public/_headers repeats
 // the same policies for the files assets serve without the Worker (/overlay.html and /assets/build/*); tests/security.test.ts keeps both in step.
 // No inline script runs anywhere (every page loads <script type="module" src>), so script-src is 'self' (pages add Cloudflare's analytics beacon): no hashes,
@@ -28,12 +29,12 @@ export const PAGE_CSP = [
 ].join("; ");
 // / and /start/ (same document): the page policy plus Cloudflare Turnstile (the optional bot check before sign-up, server/turnstile.ts), whose
 // script and frame come from challenges.cloudflare.com. frame-src keeps 'self': tests/ui.ts hosts overlays on this page.
-// The same policy whether or not Turnstile is configured, so public/_headers can repeat it.
+// The same policy whether or not Turnstile is configured, so public/_headers can repeat it. Its video plays from the media bucket.
 const TURNSTILE = "https://challenges.cloudflare.com";
 export const START_CSP = [
   "default-src 'self'",
   "script-src 'self' https://static.cloudflareinsights.com " + TURNSTILE,
-  ...BASE,
+  ...BASE.map((rule) => (rule.startsWith("media-src") ? rule + " " + site.media : rule)),
   "connect-src 'self' https://cloudflareinsights.com",
   "frame-src 'self' " + TURNSTILE,
   "form-action 'self'",
