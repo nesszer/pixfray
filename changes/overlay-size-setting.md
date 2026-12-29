@@ -1,6 +1,6 @@
 ---
 bump: minor
-page: Live fighter size
+page: Overlay controls
 ---
 The fighter size moves from the OBS link to a channel setting, `overlaySize` (24 to 96, default 60). Streamers and mods can resize fighters live from the mod page while the overlay is open. A link with a valid `size=` keeps that size; a link without one follows the channel setting within seconds, with no reload. A `size` that is present but not a number counts as absent.
 
