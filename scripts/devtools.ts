@@ -221,7 +221,17 @@ async function equip() {
             .filter(Boolean),
     lead = named("pet") ?? args[1] ?? "-",
     pack = ids(lead),
-    followers = named("morePets");
+    followers = named("morePets"),
+    spotsRaw = named("petSpots") ?? named("spots"),
+    spots =
+      spotsRaw === undefined
+        ? undefined
+        : spotsRaw === "none" || spotsRaw === "default"
+          ? []
+          : spotsRaw
+              .split(",")
+              .map((spot) => spot.trim())
+              .filter(Boolean);
   const r = await dev<{ error?: string; profile?: Record<string, string | number | string[] | undefined> }>("profile", {
     ...b,
     avatar: p.avatar,
@@ -231,9 +241,10 @@ async function equip() {
     ...(lead === "-" && followers === undefined
       ? {}
       : { morePets: followers === undefined ? pack.slice(1) : ids(followers) }),
+    ...(spots === undefined ? {} : { petSpots: spots }),
     ...Object.fromEntries(
       fields
-        .filter(([k]) => k !== "pet" && k !== "morePets")
+        .filter(([k]) => k !== "pet" && k !== "morePets" && k !== "petSpots" && k !== "spots")
         .map(([k, v]) => [k, k === "build" ? Number(v) : v === "none" ? "" : v || ""]),
     ),
   });
@@ -242,8 +253,9 @@ async function equip() {
   // An older server answers without morePets, so the pack is read from whatever the profile carries.
   const brought = [String(prof.pet || ""), ...(Array.isArray(prof.morePets) ? prof.morePets : [])].filter(Boolean);
   const worn = ["recolor", "petColor", "accessory", "trail", "winEffect", "taunt", "title"].filter((k) => prof[k]);
+  const shownSpots = Array.isArray(prof.petSpots) ? ` spots=${terminalSafe(prof.petSpots.join(",") || "none")}` : "";
   console.log(
-    `${b.username}: pet ${terminalSafe(brought.join(", ") || "none")} (${terminalSafe(String(prof.petTier || "-"))})` +
+    `${b.username}: pet ${terminalSafe(brought.join(", ") || "none")} (${terminalSafe(String(prof.petTier || "-"))})${shownSpots}` +
       worn.map((k) => ` ${k}=${terminalSafe(String(prof[k] ?? ""))}`).join("") +
       ` build=${String(prof.build ?? 0)}`,
   );
@@ -264,6 +276,7 @@ Bots on the test site
   equip <bot> <pets|none|-> [field=id ...]
                               the bot brings pets it owns, lead first and comma-separated (fox,owl,dragon);
                               - keeps the saved pack, none takes every pet off; morePets= names the followers alone.
+                              petSpots= moves each pet to a spot (behind,front,shoulder,head,above,far; spots= is an alias); none or default resets them.
                               Wears cosmetics it owns too, e.g.
                               recolor=crimson petColor=gold accessory=cape trail=flames winEffect=confetti taunt=gg title=legend build=1
   gift <bot> <amount>         a mod gift of PixFray dollars (negative takes them back)

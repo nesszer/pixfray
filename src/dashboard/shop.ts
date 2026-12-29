@@ -46,6 +46,8 @@ import type { BuyKind, CatalogEntry, ItemKind, Kind, KindKey } from "./state.ts"
 import { renderAll } from "../dashboard.ts";
 import { renderSave, expired } from "./save.ts";
 import { switchBuild, renderPreview, playWin } from "./fighter.ts";
+import { renderPetSpots, selectedPetSpot, pickPetForSpot, clearPetSpotSelection } from "./pet-spots.ts";
+import { PET_SPOT_LABELS, resolvePetSpots } from "../served/pet-spots.ts";
 
 // The first click asks to confirm; after 6 s unconfirmed the button says `text` again.
 function confirmFirst(btn: HTMLButtonElement, ask: string, text: string) {
@@ -387,6 +389,7 @@ export function renderPets() {
   if (!state.shop) {
     slots.replaceChildren();
     $("#pet-total").textContent = "";
+    renderPetSpots();
     return loadingNote(box, "Loading pets…", "Pets couldn't load. Reload to try again.");
   }
   const open = petSlotCount(),
@@ -396,6 +399,7 @@ export function renderPets() {
     const active = document.activeElement;
     const keep =
       active instanceof HTMLElement && active.id && (slots.contains(active) || box.contains(active)) ? active.id : "";
+    clearPetSpotSelection();
     setPack(next);
     renderAll();
     if (keep) document.getElementById(keep)?.focus();
@@ -438,18 +442,33 @@ export function renderPets() {
       );
     const pet = petById(id),
       unowned = !owns("pet", id),
-      boost = pet ? boostText(petBoost(pet)) : "";
+      boost = pet ? boostText(petBoost(pet)) : "",
+      spot = resolvePetSpots(pack.length, state.d.petSpots)[n - 1],
+      picked = selectedPetSpot() === n - 1;
     return h(
       "div",
-      { class: "pet-slot" + (n === 1 ? " is-lead" : "") },
+      { class: "pet-slot" + (n === 1 ? " is-lead" : "") + (picked ? " is-picked" : "") },
       h("span", { class: "pet-slot-role" }, role),
-      pet ? petThumb(pet, state.d.petColor) : h("span", { class: "thumb empty-slot", "aria-hidden": "true" }),
-      // A pet id the shop list no longer has (a removed upload before this save round trip) shows its id alone.
-      h("strong", { class: "pet-slot-name" }, pet ? pet.label : id),
+      // the pet body picks the pet in the spot chooser; Make lead / Remove below keep each pet's own spot
       h(
-        "span",
-        { class: "muted small pet-slot-meta" },
-        unowned && pet?.price ? "Try-on · " + money(pet.price) : boost || (pet ? petTag(pet) : "Waiting for its stats"),
+        "button",
+        {
+          type: "button",
+          class: "pet-slot-pick",
+          "aria-pressed": String(picked),
+          onclick: () => pickPetForSpot(n - 1),
+        },
+        pet ? petThumb(pet, state.d.petColor) : h("span", { class: "thumb empty-slot", "aria-hidden": "true" }),
+        // A pet id the shop list no longer has (a removed upload before this save round trip) shows its id alone.
+        h("strong", { class: "pet-slot-name" }, pet ? pet.label : id),
+        spot ? h("span", { class: "badge pet-slot-spot" }, PET_SPOT_LABELS[spot]) : null,
+        h(
+          "span",
+          { class: "muted small pet-slot-meta" },
+          unowned && pet?.price
+            ? "Try-on · " + money(pet.price)
+            : boost || (pet ? petTag(pet) : "Waiting for its stats"),
+        ),
       ),
       h(
         "div",
@@ -559,4 +578,5 @@ export function renderPets() {
         : "Tints your pets on stream. The samples show a " +
           (state.shop.pets[0]?.label || "pet") +
           " until you pick one.";
+  renderPetSpots();
 }

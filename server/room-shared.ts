@@ -1,6 +1,13 @@
 import { cleanStats, knownHat, STATS } from "./upgrades.ts";
 import { cleanBoost, petOf } from "./pets.ts";
-import { MAX_PET_SLOTS, PET_ID_MAX, joinMorePets, stripDeletedPetFromPack } from "./pet-ids.ts";
+import {
+  MAX_PET_SLOTS,
+  PET_ID_MAX,
+  cleanPetSpots,
+  joinMorePets,
+  joinPetSpots,
+  stripDeletedPetFromPack,
+} from "./pet-ids.ts";
 import { packFieldsFromProfile, sumBoosts } from "./pet-pack.ts";
 import type { PetPack } from "./pet-pack.ts";
 import { cleanCosmetics } from "./cosmetics.ts";
@@ -44,6 +51,8 @@ export type ProfileTable = {
   pet: string;
   /** The 2nd and 3rd pet ids, comma-separated (server/pet-ids.ts joinMorePets). */
   more_pets: string;
+  /** Each brought pet's spot (lead, 2nd, 3rd), comma-separated (server/pet-ids.ts joinPetSpots). */
+  pet_spots: string;
   recolor: string;
   pet_color: string;
   accessory: string;
@@ -122,6 +131,8 @@ type ProfileWrite = Pick<
     pet?: string;
     /** The followers (server/pet-pack.ts). Absent keeps the stored more_pets value. */
     morePets?: string[];
+    /** Each brought pet's spot, aligned to pet + morePets. Absent keeps the stored pet_spots value. */
+    petSpots?: string[];
     lastOpponentId?: string | undefined;
     lossStreak?: number | undefined;
   };
@@ -158,7 +169,7 @@ const petSlotColumns = (after: number): string => {
 };
 // Every query that builds a profile with normalizeProfileRow reads these columns.
 const PROFILE_BASE_COLUMNS =
-  "user_id, username, display_name, avatar, color, default_ability, elo, wins, losses, last_seen, power, guard, luck, crit, dodge, counter, vitality, hat, bonus_points, checkins, streak, loss_streak, dollars, style_dollars, pet, more_pets, recolor, pet_color, accessory, trail, win_effect, taunt, title, build, (SELECT tier || ':' || stat || ':' || stat2 FROM custom_pets WHERE custom_pets.id = profiles.pet) AS pet_custom, (SELECT roll FROM owned_items o WHERE o.user_id = profiles.user_id AND o.kind = 'pet' AND o.item_id = profiles.pet) AS pet_roll";
+  "user_id, username, display_name, avatar, color, default_ability, elo, wins, losses, last_seen, power, guard, luck, crit, dodge, counter, vitality, hat, bonus_points, checkins, streak, loss_streak, dollars, style_dollars, pet, more_pets, pet_spots, recolor, pet_color, accessory, trail, win_effect, taunt, title, build, (SELECT tier || ':' || stat || ':' || stat2 FROM custom_pets WHERE custom_pets.id = profiles.pet) AS pet_custom, (SELECT roll FROM owned_items o WHERE o.user_id = profiles.user_id AND o.kind = 'pet' AND o.item_id = profiles.pet) AS pet_roll";
 export const PROFILE_COLUMNS = PROFILE_BASE_COLUMNS + petSlotColumns(1) + petSlotColumns(2);
 
 // What was thrown, as text.
@@ -225,6 +236,7 @@ export function savedLook(p: Player) {
     // The followers, lead first, each with the tier this channel's catalog gives it (src/served/pets.ts draws the line).
     morePets: p.morePets || [],
     morePetTiers: p.morePetTiers || [],
+    petSpots: p.petSpots || [],
     ...cleanCosmetics(p),
     displayName: p.displayName,
     elo: p.elo,
@@ -283,13 +295,23 @@ function rowPetPack(row: ProfileRow): PetPack {
   ];
   const brought: NonNullable<ReturnType<typeof petOf>>[] = [];
   const seen = new Set<string>();
-  for (const [at, raw] of [String(row.pet || ""), ...String(row.more_pets || "").split(",")].entries()) {
+  const rawIds = [String(row.pet || ""), ...String(row.more_pets || "").split(",")];
+  // The stored spots align to the raw pack places first, so a pet whose upload is gone takes its own spot with it
+  // and every survivor keeps the spot it stood on (cleanPetSpots falls back to the defaults for a stored bad list).
+  const rawSpots = cleanPetSpots(row.pet_spots, rawIds.filter((raw) => raw.trim()).length);
+  const broughtSpots: string[] = [];
+  let spotAt = -1;
+  for (const [at, raw] of rawIds.entries()) {
     const id = raw.trim().slice(0, PET_ID_MAX);
-    if (!id || seen.has(id) || seen.size >= MAX_PET_SLOTS) continue;
+    if (!id) continue;
+    spotAt += 1;
+    if (seen.has(id) || seen.size >= MAX_PET_SLOTS) continue;
     const pet = petOf(id, specs[at]?.[0], specs[at]?.[1]);
     if (!pet) continue; // a deleted upload boosts nothing
     seen.add(id);
     brought.push(pet);
+    const spot = rawSpots[spotAt];
+    if (spot) broughtSpots.push(spot);
   }
   const followers = brought.slice(1);
   return {
@@ -297,6 +319,7 @@ function rowPetPack(row: ProfileRow): PetPack {
     petTier: brought[0]?.tier ?? "",
     morePets: followers.map((pet) => pet.id),
     morePetTiers: followers.map((pet) => pet.tier),
+    petSpots: brought.length ? cleanPetSpots(broughtSpots, brought.length) : [],
     petBoost: cleanBoost(sumBoosts(brought.map((pet) => pet.boost))),
   };
 }
@@ -312,13 +335,14 @@ export const petWorn = (p: { pet: string; morePets?: string[] }, id: string): bo
 export function packAfterDelete(
   room: ChannelRoom,
   config: Config,
-  p: { userId: string } & PetPack,
+  // A state player carries spots as plain strings; the pack's own spots are the checked ids it settles to.
+  p: { userId: string } & Omit<PetPack, "petSpots"> & { petSpots?: readonly string[] | undefined },
   id: string,
 ): PetPack {
   const saved = getProfile(room, p.userId, config);
   if (saved) return packFieldsFromProfile(saved);
-  const fell = stripDeletedPetFromPack(p.pet, p.morePets, id);
-  return { ...p, pet: fell.pet, morePets: fell.morePets };
+  const fell = stripDeletedPetFromPack(p.pet, p.morePets, id, p.petSpots);
+  return { ...p, pet: fell.pet, morePets: fell.morePets, petSpots: fell.petSpots };
 }
 
 // T is the object the caller stored; F is what a missing, broken or non-object value reads as.
@@ -360,6 +384,14 @@ export function upsertProfile(room: ChannelRoom, profile: ProfileWrite): void {
   const stats = cleanStats(profile.stats);
   // null (no follower list on this value) keeps the stored more_pets; a list, even an empty one, replaces it.
   const more = Array.isArray(profile.morePets) ? joinMorePets(profile.morePets) : null;
+  // The same for the spots: no list keeps the stored pet_spots, a list (cleaned to the pack) replaces it.
+  const spots = Array.isArray(profile.petSpots)
+    ? joinPetSpots(
+        profile.petSpots,
+        (typeof profile.pet === "string" && profile.pet ? 1 : 0) + (profile.morePets?.length || 0) ||
+          profile.petSpots.length,
+      )
+    : null;
   // Twitch logins can be renamed and later reused; free the login if a stale row still holds it.
   room.ctx.storage.sql.exec(
     "UPDATE profiles SET username = '~' || user_id WHERE username = ? COLLATE NOCASE AND user_id <> ?",
@@ -367,13 +399,15 @@ export function upsertProfile(room: ChannelRoom, profile: ProfileWrite): void {
     profile.userId,
   );
   room.ctx.storage.sql.exec(
-    "INSERT INTO profiles (user_id, username, display_name, avatar, color, default_ability, elo, wins, losses, last_seen, power, guard, luck, crit, dodge, counter, vitality, hat, last_opponent, pet, more_pets) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, ''), COALESCE(?, '')) " +
+    "INSERT INTO profiles (user_id, username, display_name, avatar, color, default_ability, elo, wins, losses, last_seen, power, guard, luck, crit, dodge, counter, vitality, hat, last_opponent, pet, more_pets, pet_spots) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, ''), COALESCE(?, ''), COALESCE(?, '')) " +
       "ON CONFLICT(user_id) DO UPDATE SET username = excluded.username, display_name = excluded.display_name, avatar = excluded.avatar, color = excluded.color, default_ability = excluded.default_ability, elo = excluded.elo, wins = excluded.wins, losses = excluded.losses, last_seen = excluded.last_seen, " +
       "power = excluded.power, guard = excluded.guard, luck = excluded.luck, crit = excluded.crit, dodge = excluded.dodge, counter = excluded.counter, vitality = excluded.vitality, hat = excluded.hat, " +
       // A game state player from before pets has no pet field; keep the stored one then.
       "pet = CASE WHEN ? IS NULL THEN profiles.pet ELSE excluded.pet END, " +
       // A save from before three pets carries no follower list; keep the stored followers then.
       "more_pets = CASE WHEN ? IS NULL THEN profiles.more_pets ELSE excluded.more_pets END, " +
+      // A save from before spots carries no spot list; keep the stored spots then.
+      "pet_spots = CASE WHEN ? IS NULL THEN profiles.pet_spots ELSE excluded.pet_spots END, " +
       // A website save carries no opponent; keep the stored one.
       "last_opponent = CASE WHEN excluded.last_opponent <> '' THEN excluded.last_opponent ELSE profiles.last_opponent END, " +
       // Only the game knows the losing run; a website save carries none, so keep the stored one.
@@ -394,8 +428,10 @@ export function upsertProfile(room: ChannelRoom, profile: ProfileWrite): void {
     // the VALUES pair, then the two CASE guards in the statement's order
     typeof profile.pet === "string" ? profile.pet : null,
     more,
+    spots,
     typeof profile.pet === "string" ? profile.pet : null,
     more,
+    spots,
     Number.isInteger(profile.lossStreak) ? profile.lossStreak : null,
     Number.isInteger(profile.lossStreak) ? profile.lossStreak : null,
   );

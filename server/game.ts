@@ -114,6 +114,7 @@ function defaultProfile(userId: string, config: Config, now: number): Player {
     pet: "",
     petTier: "",
     morePets: [],
+    petSpots: [],
     morePetTiers: [],
     petBoost: emptyStats(),
     ...cleanCosmetics(null),

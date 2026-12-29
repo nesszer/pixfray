@@ -27,6 +27,7 @@ import type { Loadout, Other } from "./state.ts";
 import { renderCharacters } from "./fighter.ts";
 import { loadLeaderboard } from "./ranks.ts";
 import { renderAll, applyProfile } from "../dashboard.ts";
+import { clearPetSpotSelection } from "./pet-spots.ts";
 
 const saveSignin = $<HTMLAnchorElement>("#save-signin"),
   chatForm = $<HTMLFormElement>("#chat-form"),
@@ -253,6 +254,7 @@ export function renderSignedIn() {
 }
 // A 401 means the session ran out: show the page signed out, Pets tab Buy buttons included.
 export function expired() {
+  clearPetSpotSelection();
   state.session = { ...state.session, user: null };
   renderSignedIn();
   // Buy buttons and the pets strip key off canShop(), which just turned false; the strip lives in the Pets tab only.

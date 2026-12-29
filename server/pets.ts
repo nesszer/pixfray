@@ -3,7 +3,7 @@
 // ("p-..."). A legendary's boost goes to LEGENDARY_ROLL stats rolled per owner on purchase (owned_items.roll), with one
 // free reroll. The pack a fighter brings is worked out in server/pet-pack.ts. Routes /api/pets: docs/CONTRACTS.md §2.
 import { cleanStats, emptyStats, STATS } from "./upgrades.ts";
-import { MAX_MORE_PETS, MAX_PET_SLOTS, joinMorePets, stripDeletedPetFromPack } from "./pet-ids.ts";
+import { MAX_MORE_PETS, MAX_PET_SLOTS, joinMorePets, joinPetSpots, stripDeletedPetFromPack } from "./pet-ids.ts";
 import { readPng, slugId } from "./uploads.ts";
 import type { Stat, Stats } from "./upgrades.ts";
 import type { Config } from "./model.ts";
@@ -350,18 +350,19 @@ export async function handleRoomPets(
       sql.exec("DELETE FROM owned_items WHERE kind = 'pet' AND item_id = ?", id);
       // Whoever brought it, in any slot: the pack closes its gap, so a follower leads when the lead was deleted.
       const wearing = sql
-        .exec<{ user_id: string; pet: string; more_pets: string }>(
-          "SELECT user_id, pet, more_pets FROM profiles WHERE pet = ? OR ',' || more_pets || ',' LIKE ?",
+        .exec<{ user_id: string; pet: string; more_pets: string; pet_spots: string }>(
+          "SELECT user_id, pet, more_pets, pet_spots FROM profiles WHERE pet = ? OR ',' || more_pets || ',' LIKE ?",
           id,
           `%,${id},%`,
         )
         .toArray();
       for (const row of wearing) {
-        const pack = stripDeletedPetFromPack(row.pet, row.more_pets, id);
+        const pack = stripDeletedPetFromPack(row.pet, row.more_pets, id, row.pet_spots);
         sql.exec(
-          "UPDATE profiles SET pet = ?, more_pets = ? WHERE user_id = ?",
+          "UPDATE profiles SET pet = ?, more_pets = ?, pet_spots = ? WHERE user_id = ?",
           pack.pet,
           joinMorePets(pack.morePets),
+          joinPetSpots(pack.petSpots, pack.petSpots.length),
           row.user_id,
         );
       }
@@ -374,11 +375,11 @@ export async function handleRoomPets(
         .toArray()) {
         const build = parseBuild(row.data);
         if (!build) continue;
-        const pack = stripDeletedPetFromPack(build.pet, build.morePets, id);
+        const pack = stripDeletedPetFromPack(build.pet, build.morePets, id, build.petSpots);
         if (!pack.changed) continue;
         sql.exec(
           "UPDATE builds SET data = ? WHERE user_id = ? AND slot = ?",
-          JSON.stringify({ ...build, pet: pack.pet, morePets: pack.morePets }),
+          JSON.stringify({ ...build, pet: pack.pet, morePets: pack.morePets, petSpots: pack.petSpots }),
           row.user_id,
           row.slot,
         );

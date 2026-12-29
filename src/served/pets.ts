@@ -14,8 +14,14 @@ type PetOptions = {
   tier?: string | undefined;
   still?: boolean;
   tint?: string | undefined;
+  /** The spot this pet stands on (pet-spots.ts); seated and floating spots lift differently from floor spots. */
+  spot?: PetSpotId | undefined;
+  /** The fighter's drawn height in px, for the floating spot's bob; defaults to this pet's share of it. */
+  fighterSize?: number | undefined;
 };
 import { blank, drawGrid, filtered, perSource } from "./pixels.ts";
+import type { PetSpotId } from "./pet-spots.ts";
+export * from "./pet-spots.ts";
 
 const PETS: Record<string, PetArt> = {
   mouse: {
@@ -239,67 +245,8 @@ function petFrame(art: PetArt, rows: string[], cols: number, tint: string): PetC
   });
 }
 
-// The pack line: pets stand in a short row behind the fighter, the lead nearest. Offsets, heights, the smallest step
-// and the edge are shares of the fighter's height; the clocks stagger the trot so a pack never steps in lockstep.
-const PET_OFFSETS: readonly [number, number, number] = [0.55, 1.07, 1.55],
-  PET_HEIGHTS: readonly [number, number, number] = [0.42, 0.39, 0.36],
-  PET_CLOCKS: readonly [number, number, number] = [0, 190, 380],
-  PET_MIN_STEP = 0.36,
-  PET_EDGE = 0.25;
-
-/** One pet's place in the pack: `offset` and `height` are shares of the fighter's height, `clock` is added to the walk
- * clock, `x` is the spot on the floor line in stage pixels. */
-export type PetSpot = { offset: number; height: number; clock: number; x: number };
-/** How far behind the fighter the lead pet stands, as a share of the fighter's height (petPackLayout). */
-export const PET_LEAD = PET_OFFSETS[0];
-type PackPlace = { x: number; direction: number; size: number; width: number; avail?: number | undefined };
-
-/**
- * Where the `count` pets (1 to 3) a fighter brings stand, in slot order. Pure, so the line is checkable without a
- * canvas. One pet is placed exactly where it has always been, edge included. A line of 2 or 3 stands behind the
- * fighter, the lead nearest: `avail` is how far behind the fighter the pack may reach (the distance to the nearest
- * neighbour less the lead's own step), and the stage edge limits it too. The lead keeps its step and a follower never
- * closes nearer than PET_MIN_STEP, so the pets stay separate. When there is no room behind the fighter for even that
- * smallest line, but the way ahead has more room, the pack flips to stand on the open side instead of piling up
- * against the edge. On a stage too narrow for the flipped line either, the pack anchors inward from the far edge,
- * spaced evenly with the lead nearest the fighter.
- */
-export function petPackLayout(count: number, { x, direction, size, width, avail }: PackPlace): PetSpot[] {
-  const [o1, o2, o3] = PET_OFFSETS,
-    [h1, h2, h3] = PET_HEIGHTS,
-    [c1, c2, c3] = PET_CLOCKS,
-    lead = o1 * size;
-  const slots = Math.max(0, Math.min(PET_OFFSETS.length, Math.floor(count)));
-  if (!slots) return [];
-  if (slots === 1) return [{ offset: o1, height: h1, clock: c1, x: x - direction * lead }];
-  const step = PET_MIN_STEP * size,
-    lo = PET_EDGE * size,
-    hi = width - PET_EDGE * size,
-    minReach = lead + (slots - 1) * step,
-    edgeBehind = direction > 0 ? x - lo : hi - x,
-    edgeFront = direction > 0 ? hi - x : x - lo,
-    flip = edgeBehind < minReach && edgeFront > edgeBehind,
-    side = flip ? direction : -direction,
-    room = flip ? edgeFront : Math.min(edgeBehind, avail ?? Infinity),
-    reach = (slots === 3 ? o3 : o2) * size,
-    scale = room >= reach ? 1 : Math.min(1, Math.max(0, room - lead) / (reach - lead)),
-    d2 = scale === 1 ? o2 * size : lead + Math.max(step, (o2 - o1) * size * scale),
-    d3 = slots === 3 ? (scale === 1 ? o3 * size : d2 + Math.max(step, (o3 - o2) * size * scale)) : 0;
-  const spots: PetSpot[] = [
-    { offset: o1, height: h1, clock: c1, x: x + side * lead },
-    { offset: scale === 1 ? o2 : d2 / size, height: h2, clock: c2, x: x + side * d2 },
-  ];
-  if (slots === 3) spots.push({ offset: scale === 1 ? o3 : d3 / size, height: h3, clock: c3, x: x + side * d3 });
-  const farthest = spots[slots - 1];
-  if (farthest && ((side < 0 && farthest.x < lo) || (side > 0 && farthest.x > hi))) {
-    const gap = Math.min(step, Math.max(0, hi - lo) / (slots - 1));
-    for (let i = 0; i < slots; i++) {
-      const spot = spots[i];
-      if (spot) spot.x = side < 0 ? lo + (slots - 1 - i) * gap : hi - (slots - 1 - i) * gap;
-    }
-  }
-  return spots;
-}
+// Where a fighter's pets stand is the named-spot layout in pet-spots.ts (re-exported above): each pet stands on
+// the spot its viewer chose (or the default for its place), never in a line.
 
 // Draws pet `pet` (a built-in id, or {image} for an uploaded pet) standing on (x, baseY), about `size` px tall, facing
 // `facing` (1 right, -1 left). t is a clock in ms for the hop, hover and sparkles; tier adds the epic/legendary sparkle.
@@ -311,14 +258,31 @@ export function drawPet(
   x: number,
   baseY: number,
   size: number,
-  { facing = 1, t = 0, moving = false, tier = "", still = false, tint = "none" }: PetOptions = {},
+  { facing = 1, t = 0, moving = false, tier = "", still = false, tint = "none", spot, fighterSize }: PetOptions = {},
 ) {
   const art = typeof pet === "string" ? PETS[pet] : null;
   const image = pet && typeof pet === "object" ? pet.image : null;
   if (!art && !(image?.complete && image.naturalWidth)) return;
   const hover = art?.fly || tier === "legendary";
   const hop = moving && !still ? Math.abs(Math.sin(t / 110)) * size * 0.18 : 0;
-  const lift = hover ? size * (still ? 0.25 : 0.3 + 0.08 * Math.sin(t / 260)) : hop;
+  // Seated spots plant the pet (a flying pet only just lifts off the shoulder or head); the floating spot bobs for
+  // every pet; floor spots (behind, far, front, or no spot) keep the hop and hover lift they have always had.
+  const lift =
+    spot === "shoulder"
+      ? hover
+        ? size * 0.1
+        : 0
+      : spot === "head"
+        ? hover
+          ? size * 0.06
+          : 0
+        : spot === "above"
+          ? still
+            ? 0
+            : Math.sin(t / 300) * 0.05 * (fighterSize ?? size / 0.34)
+          : hover
+            ? size * (still ? 0.25 : 0.3 + 0.08 * Math.sin(t / 260))
+            : hop;
   const filter = tint || "none";
   ctx.save();
   ctx.translate(x, baseY - lift);

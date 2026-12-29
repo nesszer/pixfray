@@ -102,6 +102,16 @@ const validHead = (h: Head | null) =>
 export const headFor = (image: CanvasImageSource, frame: Frame, headHint: Head | null = null): Head =>
   validHead(headHint) ? headHint! : headOf(image, frame);
 
+/** The top pixel Y of hat `id` on a head at (dy, dw, dh) (dx mirrors drawHat but a top needs no x), or of the bare head. */
+export function hatTopY(id: string, head: Head, dx: number, dy: number, dw: number, dh: number): number {
+  void dx; // the top of the hat does not depend on where horizontally it is drawn
+  const hat = HATS[id];
+  const bareTop = dy + head.top * dh;
+  if (!hat) return bareTop;
+  const px = ((head.right - head.left) * dw) / (hat.span[1] - hat.span[0]);
+  return bareTop + hat.sink * px - hat.rows.length * px;
+}
+
 // Draws hat `id` on a sprite frame drawn at (dx, dy, dw, dh) in the current transform. Unknown ids draw nothing.
 export function drawHat(
   ctx: CanvasRenderingContext2D,

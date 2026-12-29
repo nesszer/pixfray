@@ -2,6 +2,7 @@
 import site from "../site.config.js";
 import { channelParam } from "./channel-param.ts";
 import { opaqueBox } from "./served/pixels.ts";
+import { petSpotLayout, resolvePetSpots, type PetSpotPlacement } from "./served/pet-spots.ts";
 import { api, errorText } from "./api.ts";
 import { webHref } from "./safe-href.ts";
 import type { Frame } from "./served/pixels.ts";
@@ -68,7 +69,6 @@ export const webLink = (url: unknown, label: string): HTMLElement => {
 };
 
 // Tiny DOM builder. Strings become text nodes, so user-supplied names are never parsed as HTML.
-// Returns the element type of the tag, so callers can set its own properties (input.value, img.src).
 export function h<K extends keyof HTMLElementTagNameMap>(
   tag: K,
   attrs: Record<string, unknown> = {},
@@ -201,8 +201,7 @@ export function renderWho(
     container.append(h("a", { class: "btn", href: loginHref(), "data-login": "" }, "Sign in with Twitch"));
   }
 }
-// Signing out stays on this page and channel (minus the sign-in flags). Both are used as click handlers, so neither
-// takes an argument.
+// Signing out stays on this page and channel; both are click handlers, so neither takes an argument.
 export const signOut = () => leave("/auth/logout");
 // Ends every session of this account on every device and browser, this one included.
 export const signOutEverywhere = () => leave("/auth/logout-everywhere");
@@ -214,8 +213,7 @@ async function leave(path: string) {
 }
 
 // ---------- sprite previews ----------
-// One requestAnimationFrame loop drives every animated canvas. Thumbnails stay on a still frame and animate only
-// while hovered, focused or selected; the main preview loops the walk cycle. prefers-reduced-motion keeps all still.
+// One animation loop drives every animated canvas; thumbnails are stills unless hovered, focused or selected.
 // A catalog character as the API sends it (the fields drawn here).
 type Entry = {
   id: string;
@@ -225,7 +223,6 @@ type Entry = {
   fps?: number;
   head?: unknown;
 };
-// Uploaded pets have a url to their PNG.
 type Pet = { id?: string; tier?: unknown; url?: string };
 // cosmetics.js ids.
 type Looks = Partial<Record<"recolor" | "accessory" | "petColor" | "trail" | "winEffect" | "title" | "taunt", string>>;
@@ -239,7 +236,6 @@ type Sprite = {
   drawn: string;
 };
 const images = new Map<string, HTMLImageElement>();
-// Pictures that failed to load (a 404 idle picture falls back to its sheet).
 const failedPictures = new Set<string>();
 const sprites = new Set<Sprite>();
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
@@ -249,8 +245,7 @@ const redrawAll = () => {
   start();
   for (const d of redraws.keys()) d();
 };
-// Lists rebuild their canvases on every render; the old ones are dropped a moment later, once the new list is in
-// the page (a canvas is added here before it is attached).
+// Lists rebuild their canvases on every render; old ones are dropped once the new list is in the page.
 let sweep: ReturnType<typeof setTimeout> | undefined; // undefined means no sweep is pending
 // Calls draw whenever a drawing module (hats, pets, cosmetics) or a watched image arrives.
 export function onLooksReady(canvas: Element, draw: () => void) {
@@ -276,30 +271,25 @@ function image(url: string) {
   }
   return images.get(url)!; // set just above when it was missing
 }
-// The picture at url once it has decoded, else null.
 const loaded = (url: string | undefined) => {
   const img = url ? image(url) : null;
   return img?.complete && img.naturalWidth ? img : null;
 };
-// The same as loaded, but it never starts a request.
 const ready = (url: string | undefined) => {
   const img = url ? images.get(url) : undefined;
   return img?.complete && img.naturalWidth ? img : null;
 };
-// A built-in character's still picture (public/assets/idle/<id>.png, scripts/build-idle.ts); uploads and
-// custom characters have none, and neither does one that failed to load.
+// A built-in character's still picture (public/assets/idle/<id>.png); uploads have none, nor failed ones.
 const idleUrl = (url: string | undefined) => {
   const id = /^\/assets\/([^/]+)\.png$/.exec(url || "")?.[1];
   const pic = id ? `/assets/idle/${id}.png` : undefined;
   return pic && !failedPictures.has(pic) ? pic : undefined;
 };
-// What a still sprite draws, requested as soon as the sprite is admitted: waiting for the first draw costs a frame,
-// and the 3D thumbnails then hold the page for seconds.
 const stillUrl = (url: string | undefined) => idleUrl(url) ?? url;
-// A cleared 2D context; as: a canvas only drawn in 2D always has one.
-const paint = (canvas: HTMLCanvasElement) => {
+// A 2D context, cleared unless the caller paints the rest of the canvas itself; as: a 2D canvas always has one.
+const paint = (canvas: HTMLCanvasElement, clear = true) => {
   const ctx = canvas.getContext("2d") as CanvasRenderingContext2D;
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (clear) ctx.clearRect(0, 0, canvas.width, canvas.height);
   return ctx;
 };
 const framesFor = (entry: Entry | null | undefined, anim: string) => {
@@ -307,9 +297,7 @@ const framesFor = (entry: Entry | null | undefined, anim: string) => {
   const list = a[anim] || (anim === "walk" ? undefined : a.idle) || entry?.frames;
   return Array.isArray(list) && list.length ? list : [];
 };
-// Hats, pets and cosmetics are the overlay's own modules (src/served/), served as /hats.js, /pets.js and
-// /cosmetics.js (vite.config.ts) rather than bundled, so they load at runtime.
-// any: these modules load at runtime from their URLs, so no types reach here
+// any: hats, pets and cosmetics load at runtime from their URLs (vite.config.ts), so no types reach here
 let hats: any = null,
   pets: any = null,
   cosmetics: any = null;
@@ -326,32 +314,19 @@ served("hats", (m) => (hats = m));
 served("pets", (m) => (pets = m));
 served("cosmetics", (m) => (cosmetics = m));
 const tint = (id: string | undefined) => cosmetics?.recolorFilter(id) || "none";
-// A pet in a pet color (cosmetics.js); opts adds drawPet's motion fields.
 function drawPet(ctx: CanvasRenderingContext2D, pet: Pet, color: string | undefined, at: number[], opts: object) {
   const arg = pet.url ? { image: image(pet.url) } : pet.id || "";
   pets.drawPet(ctx, arg, ...at, { tier: pet.tier, ...opts, tint: tint(color) });
 }
-// With a hat or an accessory, the figure is shrunk a little so it stays inside the canvas.
 const room = (hat: string, looks: Looks) => ((hat && hats) || (looks.accessory && cosmetics) ? 0.8 : 1);
-// A pet pack: the pets a fighter brings, in slot order, lead first (at most PET_AT.length of them).
+// A pet pack: the pets a fighter brings, in slot order, lead first (at most 3 of them, on their chosen spots).
 type Pack = (Pet | null | undefined)[];
-// Where each slot sits behind the fighter, in fighter sizes: how far back and how tall, and the walk-clock gap.
-// The overlay draws the same line (src/served/overlay-draw.ts), so the preview and the stream agree.
-const PET_AT = [
-  { back: 0.55, size: 0.42 },
-  { back: 1.07, size: 0.39 },
-  { back: 1.55, size: 0.36 },
-];
-const PET_STAGGER = 190; // ms of walk clock between pets, so a pack trots rather than marches
-// A pet's own still picture for the 3D stage: frameH is its drawn height in canvas pixels, inside a taller canvas so
-// a hovering pet and its sparkles have room above.
 const PET_CANVAS = { w: 160, h: 128, baseY: 126, frameH: 64 };
 // The pets a look brings, in slot order: the pack when one is given, else the single lead.
 const petPack = (pets: Pack | null | undefined, pet: Pet | null | undefined): Pet[] =>
-  (pets ?? [pet]).filter((p): p is Pet => Boolean(p?.id)).slice(0, PET_AT.length);
+  (pets ?? [pet]).filter((p): p is Pet => Boolean(p?.id)).slice(0, 3);
 // src/served/pets.ts lifts a legendary the same way; the built-in flyers are legendary, so the tier is enough here.
 const petHovers = (pet: Pet) => String(pet.tier) === "legendary";
-// A still pet on its own canvas (the dashboard's pet list).
 export function addPet(canvas: HTMLCanvasElement, pet: Pet | null | undefined, { color }: { color: string }) {
   const draw = () => {
     const ctx = paint(canvas);
@@ -362,7 +337,6 @@ export function addPet(canvas: HTMLCanvasElement, pet: Pet | null | undefined, {
   if (pet?.url) image(pet.url).addEventListener("load", draw, { once: true });
   draw();
 }
-// A still sample of a trail or a win effect for the shop lists, at the moment of the effect that shows it best.
 const SAMPLE_PHASE: Record<string, number> = {
   fireworks: 0.42,
   banner: 0.5,
@@ -383,15 +357,16 @@ export function addCosmeticSample(canvas: HTMLCanvasElement, kind: string, id: s
   onLooksReady(canvas, draw);
   draw();
 }
-// Drawn as on stream; false until the character image has loaded.
 function drawFrame(
   canvas: HTMLCanvasElement,
   entry: Entry | null | undefined,
   wanted: Frame | undefined,
   hat: string,
   looks: Looks,
+  at?: { height: number; cx: number; baseY: number },
+  clear = true,
 ) {
-  const ctx = paint(canvas),
+  const ctx = paint(canvas, clear),
     url = entry?.url,
     // A built-in character draws its idle picture until the sheet is loaded; only a moving sprite requests the sheet (tick).
     sheet = idleUrl(url) ? ready(url) : loaded(url),
@@ -400,14 +375,14 @@ function drawFrame(
     // The idle picture is exactly the idle still, so it is drawn whole.
     frame = still ? { x: 0, y: 0, w: still.naturalWidth, h: still.naturalHeight } : wanted;
   if (!entry || !frame || !img) return false;
-  const scale = Math.min(canvas.width / frame.w, canvas.height / frame.h);
+  const scale = at ? at.height / frame.h : Math.min(canvas.width / frame.w, canvas.height / frame.h);
   const w = Math.round(frame.w * scale),
     h2 = Math.round(frame.h * scale);
   ctx.imageSmoothingEnabled = false;
   const dw = Math.round(w * room(hat, looks)),
     dh = Math.round(h2 * room(hat, looks)),
-    dx = Math.round((canvas.width - dw) / 2),
-    dy = canvas.height - dh;
+    dx = at ? Math.round(at.cx - dw / 2) : Math.round((canvas.width - dw) / 2),
+    dy = at ? Math.round(at.baseY - dh) : canvas.height - dh;
   drawFighter(ctx, entry, img, frame, [dx, dy, dw, dh], hat, looks, 0, false);
   return true;
 }
@@ -417,7 +392,7 @@ function drawFighter(
   entry: Entry,
   img: HTMLImageElement,
   frame: Frame,
-  box: [number, number, number, number],
+  box: readonly [number, number, number, number],
   hat: string,
   looks: Looks,
   t: number,
@@ -433,8 +408,18 @@ function drawFighter(
   if (hat && hats) hats.drawHat(ctx, hat, img, frame, ...box, entry.head);
   if (looks.accessory && cosmetics) cosmetics.drawAccessory(ctx, looks.accessory, img, frame, ...box, look);
 }
-// Lazy sprites (the picker's tiles) wait here until their canvas is within 200px of the screen; only then are they
-// added to sprites and their picture requested.
+// A still idle fighter; `at` places it by height, centre x and feet y on a shared canvas (the pet-spot chooser).
+export function drawMiniFighter(
+  canvas: HTMLCanvasElement,
+  entry: Entry | null | undefined,
+  hat = "",
+  lk: Looks = {},
+  at?: { height: number; cx: number; baseY: number },
+  clear = true,
+) {
+  return drawFrame(canvas, entry, framesFor(entry, "idle")[0], hat, lk, at, clear);
+}
+// Lazy sprites wait until their canvas is within 200px of the screen; only then are they loaded.
 let near: IntersectionObserver | null = null;
 const waiting = new WeakMap<Element, () => void>(); // weak, so a tile dropped unseen can be freed
 function whenNear(canvas: HTMLCanvasElement, wake: () => void) {
@@ -453,8 +438,7 @@ function whenNear(canvas: HTMLCanvasElement, wake: () => void) {
   waiting.set(canvas, wake);
   near.observe(canvas);
 }
-// The returned handle changes the character. With lazy, the sprite waits until its canvas nears the screen; until then
-// the handle only stores the character.
+// The returned handle changes the character; with lazy, the sprite waits until its canvas nears the screen.
 export function addSprite(
   canvas: HTMLCanvasElement,
   entry: Entry | null | undefined,
@@ -540,7 +524,6 @@ function tick(now: number) {
 }
 
 // ---------- the 3D preview's source pictures ----------
-// A pet drawn once, still, on its own canvas, for src/fighter3d.ts to rebuild as voxels.
 function petPicture(pet: Pet, color: string | undefined) {
   const c = document.createElement("canvas");
   c.width = PET_CANVAS.w;
@@ -548,9 +531,7 @@ function petPicture(pet: Pet, color: string | undefined) {
   drawPet(paint(c), pet, color, [PET_CANVAS.w / 2, PET_CANVAS.baseY, PET_CANVAS.frameH], { still: true });
   return { canvas: c, frameH: PET_CANVAS.frameH, hover: petHovers(pet) };
 }
-// The look as flat pictures for src/fighter3d.ts to rebuild as voxels: the idle frame with its hat, recolor and
-// accessory, and one canvas per pet the fighter brings. frameH is the sprite's drawn height in pixels, so every
-// character keeps its size relative to the frame, as on stream. Returns null until the character image has loaded.
+// The look as flat pictures for src/fighter3d.ts: the idle frame with hat, recolor and accessory, one canvas per pet.
 export function composeLook(
   entry: Entry | null | undefined,
   {
@@ -589,7 +570,6 @@ export function composeLook(
     ].join(":"),
   };
 }
-// Runs fn once the still picture is loaded (the sheet, for a character without one).
 export function whenImage(url: string, fn: () => void) {
   const pic = idleUrl(url);
   if (!pic) {
@@ -603,9 +583,7 @@ export function whenImage(url: string, fn: () => void) {
 }
 
 // ---------- the on-stream preview ----------
-// The viewer page's stage: the fighter walking in place as the overlay draws it (src/served/overlay.ts), with its
-// pets, trail, recolor, hat, accessory, the nameplate "name · Elo" and title, and on play() its win effect and taunt.
-// Sizes follow the overlay's 60 px fighter, 20 px nameplate and 14 px title, scaled to the canvas height.
+// The viewer page's stage: the fighter as the overlay draws it, with pets, trail, hat and nameplate.
 const fits = new Map<string, number>();
 // The overlay's bulkFit: big, square sprites are drawn a little smaller.
 function fitOf(entry: Entry, img: HTMLImageElement, frame: Frame) {
@@ -620,6 +598,7 @@ type Stage = {
   hat: string;
   pet: Pet | null;
   pets: Pack | null; // the pack in slot order; null falls back to the single pet
+  petSpots: string[]; // the spot each pet in the pack stands on, in pack order
   color: string;
   name: string;
   elo: number | null;
@@ -633,6 +612,7 @@ export function addStage(canvas: HTMLCanvasElement) {
     hat: "",
     pet: null,
     pets: null,
+    petSpots: [],
     color: DEFAULT_COLOR,
     name: "you",
     elo: null,
@@ -678,17 +658,63 @@ export function addStage(canvas: HTMLCanvasElement) {
       s = 60 * k,
       ground = Math.round(H - 46 * k),
       bring = petPack(st.pets, st.pet),
-      // a 2- or 3-pet pack trails to the left: the fighter steps right so the line sits centered in the strip
-      x = Math.round(W * (bring.length > 1 ? 0.62 : 0.56)),
+      spots = bring.length ? resolvePetSpots(bring.length, st.petSpots) : [],
+      // a far-trailing pet needs room on the left, so the fighter steps right; a front pet balances it a little
+      x = Math.round(W * (spots.includes("far") ? (spots.includes("front") ? 0.52 : 0.56) : 0.5)),
       win = st.win && now - st.win.start < 4500 ? st.win : null,
       effectOn = win && now - win.start < (cosmetics?.WIN_EFFECT_MS || 3000);
     const moving = !still && !effectOn,
       L = st.looks;
+    const entry = st.entry,
+      img = loaded(entry?.url),
+      frames = framesFor(entry, moving ? "walk" : effectOn ? "cheer" : "idle"),
+      first = frames[0],
+      frame = still ? first : frames[Math.floor(now / (1000 / (entry?.fps || 8))) % frames.length];
+    // Where the pack stands on its chosen spots, with the head (and hat on it) setting head, above and shoulder.
+    const layoutFor = (size: number) => {
+      const dh = entry && img && first ? size * fitOf(entry, img, first) : size,
+        src = frame || first,
+        dw = src ? (dh * src.w) / src.h : size,
+        dx = x - dw / 2,
+        dy = ground - dh;
+      let head: { cx: number; w: number; neckY: number } | undefined, topClearY: number | undefined;
+      if (entry && img && frame && hats?.headFor) {
+        const hf = hats.headFor(img, frame, entry.head),
+          hw = (hf.right - hf.left) * dw;
+        head = {
+          cx: dx + ((hf.left + hf.right) / 2) * dw,
+          w: hw,
+          neckY: Math.min(dy + dh * 0.72, dy + hf.top * dh + hw * 0.95),
+        };
+        topClearY = hats.hatTopY ? hats.hatTopY(st.hat, hf, dx, dy, dw, dh) : dy + hf.top * dh;
+      }
+      const place = { x, y: ground, direction: 1, size, width: W, spots: st.petSpots, head, topClearY };
+      return { lay: bring.length ? petSpotLayout(bring.length, place) : null, box: [dx, dy, dw, dh] as const };
+    };
+    let effS = s,
+      made = layoutFor(effS);
+    const topPet = made.lay?.highestPetTopY;
+    if (topPet !== null && topPet !== undefined && topPet < 4 * k && ground - topPet > 0) {
+      effS = Math.max(1, effS * ((ground - 4 * k) / (ground - topPet)));
+      made = layoutFor(effS);
+    }
+    const drawPlaced = (p: PetSpotPlacement) => {
+      const pet = bring[p.slot],
+        o = {
+          facing: 1,
+          t: still ? 0 : now + p.clock,
+          moving: p.moving && moving,
+          still,
+          spot: p.spot,
+          fighterSize: effS,
+        };
+      if (pet) drawPet(ctx, pet, L.petColor, [p.x, p.baseY, p.height], o);
+    };
     // The floor, with marks that slide back while the fighter walks in place.
     ctx.fillStyle = "rgba(201,164,92,.35)";
     ctx.fillRect(0, ground + Math.round(2 * k), W, Math.max(1, Math.round(k)));
     const gap = 46 * k,
-      slide = moving ? ((now / 1000) * s * 1.4) % gap : 0;
+      slide = moving ? ((now / 1000) * effS * 1.4) % gap : 0;
     for (let mx = -slide; mx < W; mx += gap)
       ctx.fillRect(Math.round(mx), ground + Math.round(5 * k), Math.round(10 * k), Math.max(1, Math.round(k)));
     ctx.imageSmoothingEnabled = false;
@@ -699,32 +725,14 @@ export function addStage(canvas: HTMLCanvasElement) {
     }
     if (cosmetics && trailId) {
       trail ||= cosmetics.createTrail(160);
-      if (moving) trail.spawn("me", trailId, x, ground, s, 1, now, -s * 1.4);
+      if (moving) trail.spawn("me", trailId, x, ground, effS, 1, now, -effS * 1.4);
       trail.draw(ctx, now);
-      if (still) cosmetics.drawTrailSample(ctx, trailId, x - s * 0.35, ground - s * 0.05, s);
+      if (still) cosmetics.drawTrailSample(ctx, trailId, x - effS * 0.35, ground - effS * 0.05, effS);
     }
-    // The pack, farthest pet first, so the lead stands nearest the fighter and in front of the others.
-    if (pets)
-      for (let i = bring.length - 1; i >= 0; i--) {
-        const at = PET_AT[i]!, // i counts down from bring.length, which petPack caps at PET_AT.length
-          pet = bring[i]!; // petPack dropped the empty slots, so each index holds a pet
-        drawPet(ctx, pet, L.petColor, [x - s * at.back, ground, s * at.size], {
-          facing: 1,
-          t: still ? 0 : now + i * PET_STAGGER,
-          moving,
-          still,
-        });
-      }
-    const entry = st.entry,
-      img = loaded(entry?.url);
-    const frames = framesFor(entry, moving ? "walk" : effectOn ? "cheer" : "idle"),
-      first = frames[0];
-    const frame = still ? first : frames[Math.floor(now / (1000 / (entry?.fps || 8))) % frames.length];
-    if (entry && img && first && frame) {
-      const dh = s * fitOf(entry, img, first),
-        dw = (dh * frame.w) / frame.h;
-      drawFighter(ctx, entry, img, frame, [x - dw / 2, ground - dh, dw, dh], st.hat, L, now, moving);
-    }
+    // Back-layer pets (far, behind) stand behind the fighter; front-layer pets are drawn after it below.
+    if (pets && made.lay) for (const p of made.lay.back) drawPlaced(p);
+    if (entry && img && first && frame) drawFighter(ctx, entry, img, frame, made.box, st.hat, L, now, moving);
+    if (pets && made.lay) for (const p of made.lay.front) drawPlaced(p);
     // The win effect, shrunk if the stage is too short for it; a still page shows one frame of it.
     if (effectOn && L.winEffect && cosmetics) {
       const size = Math.min(s, (ground - 4 * k) / 2.85),
@@ -757,7 +765,7 @@ export function addStage(canvas: HTMLCanvasElement) {
     if (taunt) {
       ctx.font = "bold " + Math.round(14 * k) + "px system-ui, sans-serif";
       const bw = Math.min(W, ctx.measureText(taunt).width + 16 * k),
-        top = ground - s - 33 * k,
+        top = Math.max(4 * k, ground - s - 33 * k - (made.lay?.overheadLift || 0)),
         bx = Math.max(bw / 2, Math.min(W - bw / 2, x));
       ctx.fillStyle = "rgba(18,18,26,.88)";
       ctx.fillRect(bx - bw / 2, top, bw, 25 * k);
@@ -773,6 +781,7 @@ export function addStage(canvas: HTMLCanvasElement) {
       Object.assign(st, next);
       // a caller that names the lead but no pack replaces the whole pack: the stage never keeps a pet from the last look
       if (next.pet !== undefined && next.pets === undefined) st.pets = null;
+      if (next.petSpots === undefined && (next.pets !== undefined || next.pet)) st.petSpots = [];
       if (next.entry) image(next.entry.url).addEventListener("load", kick, { once: true });
       for (const pet of petPack(next.pets, next.pet))
         if (pet.url) image(pet.url).addEventListener("load", kick, { once: true });

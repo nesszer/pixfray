@@ -93,10 +93,15 @@ node scripts/devtools.ts clean
   `style <bot> <amount>` adds style dollars the way a channel point reward does. `equip <bot> <pet|none|->`
   brings a pet the bot owns (`-` keeps the current ones). Give up to three pets in order to bring several at once, the first one leading; `none` takes them all out and takes `field=id` pairs for cosmetics it owns
   (`recolor`, `petColor`, `accessory`, `trail`, `winEffect`, `taunt`, `title`, `build`). It keeps the
-  character, color and hat.
+  character, color and hat. `petSpots=<spot,spot,...>` sets where each brought pet stands, comma-separated in
+  place order (lead, 2nd, 3rd), e.g. `petSpots=behind,above`; each spot is one of `behind`, `front`, `shoulder`,
+  `head`, `above`, `far`, and no spot may repeat. Leaving `petSpots` out keeps the bot's saved ones.
 - `/api/devtools/<channel>/profile` takes `morePets`, a list of up to two more pet ids in order after `pet`. It
   makes the same checks as a viewer save: each pet must be owned and exist, no pet may repeat, and the bot needs
-  the slot. Leaving `morePets` out keeps the bot's saved ones.
+  the slot. Leaving `morePets` out keeps the bot's saved ones. It also takes `petSpots`, a list of at most three
+  spot ids in place order (lead, 2nd, 3rd) from `behind|front|shoulder|head|above|far`, beside `pet` and
+  `morePets`; an unknown id or the same spot twice is refused, and leaving `petSpots` out keeps the bot's saved
+  ones.
 
 ## Viewer sprites for bots
 

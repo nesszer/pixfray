@@ -4643,6 +4643,209 @@ img.sprite-walk-strip {
 #loadout .loadout-pet .badge {
   margin-left: var(--space-1);
 }
+/* Pet spots chooser (src/dashboard/pet-spots.ts): a header on the page, then one framed mini stage.
+   Only the stage rectangle carries a frame; the spot buttons sit on the fighter drawn in the canvas. */
+.pet-spots {
+  margin-top: var(--space-4);
+}
+.pet-spots-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+.pet-spots-copy {
+  display: grid;
+  gap: var(--space-1);
+}
+.pet-spots-title {
+  font: 650 var(--text-md) / 1.3 var(--font-display);
+  color: var(--text);
+  margin: 0;
+}
+.pet-spots-hint {
+  margin: 0;
+}
+#pet-spots-reset {
+  min-height: 44px;
+}
+.pet-spot-stage {
+  position: relative;
+  width: 100%;
+  max-width: 520px;
+  height: 236px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.pet-spot-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+.pet-spot-btn {
+  position: absolute;
+  touch-action: none;
+  transform: translate(-50%, -50%);
+  width: 48px;
+  height: 48px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: var(--radius);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  background: var(--surface);
+  border: 1px dashed var(--border-strong);
+  color: var(--text);
+}
+.pet-spot-btn[data-spot="above"] {
+  left: 54%;
+  top: 30px;
+}
+.pet-spot-btn[data-spot="head"] {
+  left: 54%;
+  top: 84px;
+}
+.pet-spot-btn[data-spot="shoulder"] {
+  left: calc(54% - 62px);
+  top: 120px;
+}
+.pet-spot-btn[data-spot="behind"] {
+  left: calc(54% - 64px);
+  top: 174px;
+}
+.pet-spot-btn[data-spot="far"] {
+  left: calc(54% - 142px);
+  top: 174px;
+}
+.pet-spot-btn[data-spot="front"] {
+  left: calc(54% + 76px);
+  top: 174px;
+}
+.pet-spot-label {
+  position: absolute;
+  font-size: var(--text-xs);
+  line-height: 1.2;
+  color: var(--text-2);
+  pointer-events: none;
+}
+.pet-spot-btn[data-spot="above"] .pet-spot-label,
+.pet-spot-btn[data-spot="head"] .pet-spot-label {
+  left: calc(100% + 6px);
+  top: 50%;
+  transform: translateY(-50%);
+  white-space: nowrap;
+  text-align: left;
+}
+.pet-spot-btn[data-spot="shoulder"] .pet-spot-label {
+  right: calc(100% + 6px);
+  top: 50%;
+  transform: translateY(-50%);
+  max-width: 92px;
+  text-align: right;
+}
+.pet-spot-btn[data-spot="behind"] .pet-spot-label,
+.pet-spot-btn[data-spot="front"] .pet-spot-label {
+  top: calc(100% + 4px);
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  text-align: center;
+}
+.pet-spot-btn[data-spot="far"] .pet-spot-label {
+  top: calc(100% + 4px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: 88px;
+  text-align: center;
+}
+.pet-spots.is-moving .pet-spot-btn.is-empty {
+  border-color: var(--trim);
+}
+.pet-spots.is-moving .pet-spot-btn.is-empty::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 2px;
+  background: var(--trim);
+}
+.pet-spot-btn.is-occupied {
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+}
+.pet-spot-pet {
+  width: 36px;
+  height: 36px;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+.pet-spot-pip {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+  pointer-events: none;
+}
+.pet-spot-pip.is-lead {
+  color: var(--trim);
+}
+.pet-spot-btn[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: var(--trim);
+}
+.pet-spot-btn[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border: 10px solid transparent;
+  border-image: var(--lock) 10;
+  pointer-events: none;
+}
+.pet-spot-btn:hover,
+.pet-spot-btn.is-drop {
+  background: var(--raised);
+  border-color: var(--accent-hover);
+  border-style: solid;
+}
+.pet-slot-pick {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-1);
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+.pet-slot.is-picked {
+  background: var(--accent-soft);
+}
+.pet-slot.is-picked::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border: 10px solid transparent;
+  border-image: var(--lock) 10;
+  pointer-events: none;
+}
+.pet-slot-spot {
+  justify-self: center;
+}
 @media (max-width: 900px) and (min-width: 761px) {
   .pet-slot-actions {
     flex-direction: column;
@@ -4667,11 +4870,23 @@ img.sprite-walk-strip {
     gap: var(--space-1) var(--space-3);
     padding: var(--space-2) var(--space-3);
   }
+  .pet-slot-pick {
+    grid-column: 1 / -1;
+    grid-row: 1 / 4;
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+    grid-template-rows: auto auto auto;
+    gap: var(--space-1) var(--space-3);
+    align-items: start;
+    justify-items: start;
+    text-align: left;
+    min-height: 44px;
+  }
   .pet-slot .thumb,
   .pet-slot .thumb.empty-slot,
   .pet-slot-lock {
     grid-column: 1;
-    grid-row: 1 / 3;
+    grid-row: 1 / 4;
     width: 44px;
     height: 44px;
     margin: 0;
@@ -4693,17 +4908,24 @@ img.sprite-walk-strip {
     grid-column: 3;
     grid-row: 1;
     justify-self: end;
+    z-index: 1;
+    pointer-events: none;
+  }
+  .pet-slot-spot {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: start;
   }
   .pet-slot-meta {
     grid-column: 2 / 4;
-    grid-row: 2;
+    grid-row: 3;
     font-size: var(--text-sm);
     line-height: 1.3;
     white-space: normal;
   }
   .pet-slot-actions {
     grid-column: 2 / 4;
-    grid-row: 3;
+    grid-row: 4;
     display: flex;
     flex-direction: row;
     flex-wrap: nowrap;
@@ -4760,5 +4982,13 @@ img.sprite-walk-strip {
   .pet-slot.is-locked:not(.is-next) .pet-slot-meta {
     grid-column: 2 / 4;
     grid-row: 2;
+  }
+  .pet-spot-btn {
+    width: 44px;
+    height: 44px;
+  }
+  #pet-spots-reset,
+  .pet-slot-actions .btn {
+    min-height: 44px;
   }
 }

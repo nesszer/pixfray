@@ -93,17 +93,37 @@ export type ProfileInput = JsonObject & {
   pet?: string | undefined;
   /** The 2nd and 3rd pets brought (server/pet-ids.ts). Absent keeps the saved ones, [] takes them all out. */
   morePets?: string[] | undefined;
+  /** Where each brought pet stands, lead first. Absent keeps the saved ones, [] resets to the defaults. */
+  petSpots?: string[] | undefined;
 };
 /** Ids a save sends as a list: absent, or an array of strings. The room cuts it to the pack and refuses a bigger one. */
 const optPetIds = (v: unknown): v is string[] | undefined =>
   v === undefined || (Array.isArray(v) && v.every((id) => typeof id === "string"));
 export function parseProfileInput(body: JsonObject): Parsed<ProfileInput> {
-  const { username, color, defaultAbility, displayName, avatar, hat, pet, morePets } = body;
+  const { username, color, defaultAbility, displayName, avatar, hat, pet, morePets, petSpots } = body;
   if (typeof username !== "string" || typeof color !== "string" || typeof defaultAbility !== "string")
     return bad("invalid_profile");
-  if (!optString(displayName) || !optString(avatar) || !optString(hat) || !optString(pet) || !optPetIds(morePets))
+  if (
+    !optString(displayName) ||
+    !optString(avatar) ||
+    !optString(hat) ||
+    !optString(pet) ||
+    !optPetIds(morePets) ||
+    !optPetIds(petSpots)
+  )
     return bad("invalid_profile");
-  return ok({ ...body, username, color, defaultAbility, displayName, avatar, hat, pet, ...(morePets && { morePets }) });
+  return ok({
+    ...body,
+    username,
+    color,
+    defaultAbility,
+    displayName,
+    avatar,
+    hat,
+    pet,
+    ...(morePets && { morePets }),
+    ...(petSpots && { petSpots }),
+  });
 }
 
 /** POST /api/profile/<channel>, as the Worker forwards it; the room checks stats against the saved wins. */
@@ -141,6 +161,13 @@ export function parseProfileSave(body: JsonObject): Parsed<ProfileSave> {
     if (!optPetIds(morePets) || morePets.length > 10 || morePets.some((id) => id.length > 64))
       return bad("invalid_fields");
     loadout.morePets = morePets;
+  }
+  // The chosen pet spots travel in the loadout like the followers; the room refuses an unknown or repeated one.
+  const { petSpots } = body;
+  if (petSpots !== undefined) {
+    if (!optPetIds(petSpots) || petSpots.length > 3 || petSpots.some((id) => id.length > 32))
+      return bad("invalid_fields");
+    loadout.petSpots = petSpots;
   }
   if (!optObject(stats) || !optString(hat) || !optString(pet) || (pet !== undefined && pet.length > 64))
     return bad("invalid_fields");

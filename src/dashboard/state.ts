@@ -2,6 +2,7 @@
 import { $, addStage, composeLook, onLooksReady, whenImage, DEFAULT_COLOR } from "../ui.ts";
 import { upgradeRules, effectiveStats, STATS } from "../../server/upgrades.ts";
 import { MAX_MORE_PETS, MAX_PET_SLOTS } from "../../server/pet-ids.ts";
+import { DEFAULT_PET_SPOTS, PET_SPOT_IDS, resolvePetSpots } from "../served/pet-spots.ts";
 import type { Fighter3D, Look } from "../fighter3d.ts";
 import type { CatalogEntry } from "./thumb.ts";
 import type { Stats } from "../../server/upgrades.ts";
@@ -25,6 +26,8 @@ export type Loadout = {
   pet: string;
   /** The 2nd and 3rd pets brought, lead first; at most MAX_MORE_PETS, and only petSlotCount() of the 3 slots are open. */
   morePets: string[];
+  /** The spot each brought pet stands on, in pack order (lead first); resolved defaults when nobody chose. */
+  petSpots: string[];
 } & Record<LookField, string>;
 /** The viewer's base look on another channel; useOther still checks color and ability as the server stores them. */
 export type Other = { channel: string; avatar: string; color: string; defaultAbility: string };
@@ -173,6 +176,8 @@ export const REASONS: Record<string, string> = {
   pet_slot_locked: "unlock another pet slot before bringing that many pets.",
   duplicate_pet: "you can't bring the same pet twice.",
   unknown_pet: "that pet isn't in the shop anymore.",
+  unknown_pet_spot: "that pet spot isn't one of the spots.",
+  duplicate_pet_spot: "two pets can't share a spot.",
   not_enough: "you don't have enough dollars.",
   owned: "you already own it.",
   no_fighter: "save your fighter first.",
@@ -190,7 +195,8 @@ export const rules = () => upgradeRules(state.profile ?? {}, state.config?.maxSt
 // A saved build (or profile) as an editable loadout, with only ids this page knows.
 export function loadoutOf(b: Build | null | undefined): Loadout {
   const p = state.profile,
-    pet = str(b?.pet);
+    pet = str(b?.pet),
+    morePets = moreIds(b?.morePets, pet);
   return {
     // b!.avatar!: some() matched a catalog id to b?.avatar, so b and its avatar are set
     avatar: state.catalog.some((x) => x.id === b?.avatar) ? b!.avatar! : state.catalog[0]?.id || "",
@@ -200,7 +206,13 @@ export function loadoutOf(b: Build | null | undefined): Loadout {
     stats: effectiveStats(b?.stats, p ?? {}),
     hat: str(b?.hat),
     pet,
-    morePets: moreIds(b?.morePets, pet),
+    morePets,
+    petSpots: (() => {
+      const count = [pet, ...morePets].filter(Boolean).length;
+      return Array.isArray(b?.petSpots) && b.petSpots.length
+        ? resolvePetSpots(count, b.petSpots)
+        : [...DEFAULT_PET_SPOTS].slice(0, count);
+    })(),
     // as: Object.fromEntries types its keys as string; they are LOOK_FIELDS
     ...(Object.fromEntries(LOOK_FIELDS.map((f) => [f, str(b?.[f])])) as Record<LookField, string>),
   };
@@ -218,11 +230,17 @@ function moreIds(raw: unknown, lead: string): string[] {
   }
   return out;
 }
-export const copy = (d: Loadout) => ({ ...d, stats: { ...d.stats }, morePets: [...d.morePets] });
+export const copy = (d: Loadout) => ({
+  ...d,
+  stats: { ...d.stats },
+  morePets: [...d.morePets],
+  petSpots: [...d.petSpots],
+});
 export const same = (a: Loadout | null, b: Loadout | null) =>
   Boolean(a && b) &&
   (["avatar", "color", "hat", "pet", ...LOOK_FIELDS] satisfies (keyof Loadout)[]).every((f) => a![f] === b![f]) && // a!, b!: Boolean(a && b) above
   a!.morePets.join(",") === b!.morePets.join(",") && // a!, b!: as above; the pack's order is part of the look
+  a!.petSpots.join(",") === b!.petSpots.join(",") && // a!, b!: as above; each pet's spot is part of the look
   STATS.every((k) => a!.stats[k] === b!.stats[k]); // a!, b!: Boolean(a && b) above
 export const current = () => ({ ...copy(state.d), build: state.slot });
 export const activeBuild = () => state.profile?.build || 0;
@@ -263,11 +281,21 @@ export const allPets = (d: Loadout) => [d.pet, ...d.morePets].filter(Boolean).sl
 // How many pet slots this fighter has open: the free one, plus the two bought ones (owned_items kind "petslot").
 export const petSlotCount = () => Math.min(MAX_PET_SLOTS, Math.max(1, Math.floor(state.owned.petSlots) || 1));
 // A pack written onto a loadout copy (a hover preview); setPack does the same on the one being edited.
-export const packInto = (d: Loadout, ids: readonly string[]): Loadout => ({
-  ...d,
-  pet: ids[0] || "",
-  morePets: ids.slice(1, 1 + MAX_MORE_PETS).filter((x) => x && x !== ids[0]),
-});
+// Each surviving pet keeps the spot it stood on (so when another pet becomes the lead, spots follow their pets);
+// a newly added pet takes the first spot from PET_SPOT_IDS that nobody in the new pack already has.
+export const packInto = (d: Loadout, ids: readonly string[]): Loadout => {
+  const pack = [ids[0] || "", ...ids.slice(1, 1 + MAX_MORE_PETS).filter((x) => x && x !== ids[0])].filter(Boolean);
+  const before = allPets(d),
+    beforeSpots = resolvePetSpots(before.length, d.petSpots),
+    used = new Set<string>(),
+    petSpots = pack.map((id) => {
+      const kept = beforeSpots[before.indexOf(id)];
+      const spot = kept && !used.has(kept) ? kept : PET_SPOT_IDS.find((s) => !used.has(s)) || kept || "";
+      used.add(spot);
+      return spot;
+    });
+  return { ...d, pet: pack[0] || "", morePets: pack.slice(1), petSpots };
+};
 export const setPack = (ids: readonly string[]) => {
   Object.assign(state.d, packInto(state.d, ids));
 };

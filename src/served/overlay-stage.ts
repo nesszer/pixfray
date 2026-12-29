@@ -116,6 +116,8 @@ export type Player = Record<CosmeticField, string> & {
   /** The pets behind the lead, in slot order (max MAX_MORE_PETS), each with its tier at the same index ("" when unknown). */
   morePets: string[];
   morePetTiers: string[];
+  /** The chosen spot of each brought pet, in place order (lead, then followers); empty means nobody chose. */
+  petSpots: string[];
   // Timers: unset (undefined) until first set, which every comparison reads as not running.
   koUntil: number;
   koHoldUntil: number;
@@ -356,6 +358,7 @@ export function spawn(key: string, init: Partial<Player>) {
     // Always a list, even before a profile arrives: the draw loop walks them for every fighter.
     morePets: [],
     morePetTiers: [],
+    petSpots: [],
     ...init,
   } as Player;
   players.set(key, p);

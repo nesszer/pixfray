@@ -760,6 +760,8 @@ function saveProfile(room: ChannelRoom, channel: string, userId: string, input: 
       // A request from before three pets leaves morePets out; its lead may name one of the saved followers.
       input.morePets === undefined,
       petSlots(room, userId),
+      input.petSpots,
+      existing,
     );
     if (!pack.ok) return { ok: false, reason: pack.reason };
     // The ok tag names the result, not the profile: only the pack fields are copied in.

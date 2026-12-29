@@ -1396,6 +1396,7 @@ try {
         hat: "cap",
         pet: "mouse",
         morePets: [], // an untouched pack saves as an empty follower list, not a missing field
+        petSpots: ["behind"], // a newly brought pet stands behind until it is moved
         build: 0,
       });
       await textHas(page, "#upgrade-list", /2 \/ 16 \+1/, "the mouse adds +1 power past the points");
@@ -1591,7 +1592,7 @@ try {
       await textIs(page, "#pet-slots .pet-slot:nth-child(1) .pet-slot-name", "Mouse");
       await textIs(page, "#pet-total", "Total pet boost: +1 power");
       await textIs(page, "#petcolor-help", "Tints your pet on stream.");
-      await attrHas(page, "#preview", "aria-label", /with Mouse$/);
+      await attrHas(page, "#preview", "aria-label", /with Mouse \(Behind\)$/);
       await page.evaluate(() => document.querySelector<HTMLInputElement>("#pet-frog")?.focus());
       await page.keyboard.press("Space");
       await checkedIs(page, "#pet-frog", true, "the pet that takes the place");
@@ -1714,7 +1715,12 @@ try {
       await textIs(page, "#loadout dd.loadout-pets", "Chick, Mouse, Slime");
       await countIs(page, "#loadout dd.loadout-pets .loadout-pet", 3, "each brought pet is its own Wearing entry");
       await hidden(page, "#loadout-total", "nothing in the pack is left to buy");
-      await attrHas(page, "#preview", "aria-label", /with Chick, Mouse, Slime/);
+      await attrHas(
+        page,
+        "#preview",
+        "aria-label",
+        /with Chick \(On the shoulder\), Mouse \(In front\), Slime \(Behind\)/,
+      );
       await textIs(page, "#build-list .build .build-pets", "Chick, Mouse, Slime");
       await textHas(page, "#upgrade-list", /\(1 from your pets\)/, "each stat names what the pack adds to it");
 
@@ -1787,6 +1793,258 @@ try {
       await noOverflow(page, "pets with 3 brought at " + s.name);
       await page.evaluate(() => scrollTo(0, 0));
       await shot(page, "viewer-pet-pack-" + s.name, "#pets");
+    });
+
+  // 3a1b. Pet spots: the chooser is hidden with no pet and shown with 1 to 3; one tap moves a lone pet; with a pack,
+  //       tap a pet (its spot button or its card), then tap an empty spot to move or a taken spot to swap. Make lead
+  //       and Remove keep each pet on its spot, keyboard Enter/Space select and Escape clears, Reset restores the
+  //       defaults, and the chosen spots save and survive a reload. On a phone every target stays at least 44px.
+  for (const s of sizes)
+    await withPage(slow(22, s), async (page) => {
+      const ownedNow = () => ({
+        pets: ["mouse", "frog", "chick", "slime"],
+        hats: [],
+        slots: 1,
+        petSlots: 3,
+        rolls: {},
+        rerolled: [],
+      });
+      let saved: Loose = null; // Loose: each saved profile body, sent back on reload by these fields
+      await stubViewer(
+        page,
+        (r) => {
+          if (r.request().method() !== "POST")
+            return json(r, myFighter({ bonus: 0, dollars: 500, styleDollars: 0, owned: ownedNow(), ...saved }));
+          saved = r.request().postDataJSON();
+          return json(r, { profile: { ...board[1], ...saved, dollars: 500, owned: ownedNow() }, revision: 11 });
+        },
+        board,
+      );
+      const spotBtn = (spot: string) => `.pet-spot-btn[data-spot="${spot}"]`,
+        canvasSize = () =>
+          page.locator("#pet-spot-canvas").evaluate((c) => {
+            // c is #pet-spot-canvas, always a canvas element here
+            const canvas = c as HTMLCanvasElement;
+            return { width: canvas.width, clientWidth: canvas.clientWidth };
+          }),
+        badgeIs = (slot: number, label: string, msg?: string) =>
+          textIs(page, `#pet-slots .pet-slot:nth-child(${slot}) .pet-slot-spot`, label, msg);
+      await visit(page, "/?channel=nesszerra", "#save:not([hidden])");
+      await page.locator("#tab-pets").click();
+      await hidden(page, "#pet-spots", "no spot chooser with no pet brought at " + s.name);
+      // One pet: the chooser appears, the lone pet is already picked, and one tap on a spot moves it.
+      await clickSteady(page, "label[for=pet-mouse]");
+      await checkedIs(page, "#pet-mouse", true, "the mouse comes along");
+      await visibleIs(page, "#pet-spots", true, "the spot chooser shows with one pet at " + s.name);
+      await countIs(page, ".pet-spot-btn", 6, "six spots to choose from");
+      await textIs(page, "#pet-spots-hint", "Tap a spot to move your pet.");
+      await badgeIs(1, "Behind", "a pet nobody placed stands behind");
+      await attrIs(page, spotBtn("behind"), "aria-label", "Behind: Mouse (Lead), selected");
+      await attrIs(page, spotBtn("front"), "aria-label", "Move Mouse to In front");
+      await attrIs(page, spotBtn("head"), "aria-label", "Move Mouse to On the head");
+      await disabledIs(page, "#pet-spots-reset", true, "Reset spots is off at the default place");
+      await clickSteady(page, spotBtn("head"));
+      await badgeIs(1, "On the head", "one tap moves the lone pet onto the head");
+      await attrHas(page, "#preview", "aria-label", /with Mouse \(On the head\)/, "the preview names the new spot");
+      // Escape unpicks the lone pet (it stays picked after a move); one tap on an empty spot still moves it.
+      await page.keyboard.press("Escape");
+      await attrIs(page, spotBtn("head"), "aria-label", "On the head: Mouse (Lead). Select to move");
+      await attrIs(page, spotBtn("head"), "aria-pressed", "false");
+      await clickSteady(page, spotBtn("front"));
+      await badgeIs(1, "In front", "one tap moves the lone pet again after Escape");
+      await clickSteady(page, spotBtn("head"));
+      await badgeIs(1, "On the head", "the lone pet moves back on the head");
+      await disabledIs(page, "#pet-spots-reset", false, "Reset spots wakes up after a move");
+      await page.locator("#save").click();
+      await waitText(page, "#save-status", /^Saved/);
+      assert.equal(saved?.pet, "mouse", "the lead pet still saves in the old field");
+      assert.deepEqual(saved?.morePets, [], "no followers ride along");
+      assert.deepEqual(saved?.petSpots, ["head"], "the chosen spot saves with the rest of the fighter");
+      await visit(page, "/?channel=nesszerra", "#save:not([hidden])");
+      await page.locator("#tab-pets").click();
+      await badgeIs(1, "On the head", "the chosen spot survives a reload");
+      await clickSteady(page, "#pet-spots-reset");
+      await badgeIs(1, "Behind", "Reset spots restores the default place");
+      await disabledIs(page, "#pet-spots-reset", true, "Reset spots is off once the defaults are back");
+      await attrHas(page, "#preview", "aria-label", /with Mouse \(Behind\)/);
+      // A full pack stands behind, in front and on the shoulder by default. Escape forgets the pick the lone pet kept.
+      await clickSteady(page, "label[for=pet-frog]");
+      await clickSteady(page, "label[for=pet-chick]");
+      assert.deepEqual(
+        await page.locator("#pet-slots .pet-slot-name").allTextContents(),
+        ["Mouse", "Frog", "Chick"],
+        "all 3 pets come along",
+      );
+      await badgeIs(1, "Behind");
+      await badgeIs(2, "In front");
+      await badgeIs(3, "On the shoulder");
+      await page.keyboard.press("Escape");
+      await textIs(page, "#pet-spots-hint", "Tap a pet, then tap a spot.");
+      await attrIs(page, spotBtn("behind"), "aria-label", "Behind: Mouse (Lead). Select to move");
+      // Tap a pet on its spot button, then an empty spot: the pet moves there alone.
+      await clickSteady(page, spotBtn("front"));
+      await textIs(page, "#pet-spots-hint", "Moving Frog: tap a spot or another pet to swap.");
+      await attrIs(page, spotBtn("front"), "aria-label", "In front: Frog (2nd), selected");
+      await attrIs(page, spotBtn("front"), "aria-pressed", "true");
+      await attrIs(page, spotBtn("behind"), "aria-label", "Behind: Mouse. Swap with Frog");
+      await clickSteady(page, spotBtn("head"));
+      await badgeIs(1, "Behind", "only the moved pet changes place");
+      await badgeIs(2, "On the head", "the frog now stands on the head");
+      await badgeIs(3, "On the shoulder");
+      await attrHas(
+        page,
+        "#preview",
+        "aria-label",
+        /with Mouse \(Behind\), Frog \(On the head\), Chick \(On the shoulder\)/,
+      );
+      // Tap a pet on its card, then a taken spot: the two pets swap spots.
+      await clickSteady(page, "#pet-slots .pet-slot:nth-child(1) .pet-slot-pick");
+      await textIs(page, "#pet-spots-hint", "Moving Mouse: tap a spot or another pet to swap.");
+      await attrIs(page, "#pet-slots .pet-slot:nth-child(1) .pet-slot-pick", "aria-pressed", "true");
+      await attrIs(page, spotBtn("behind"), "aria-label", "Behind: Mouse (Lead), selected");
+      await clickSteady(page, spotBtn("shoulder"));
+      await badgeIs(1, "On the shoulder", "the mouse takes the chick's spot");
+      await badgeIs(2, "On the head");
+      await badgeIs(3, "Behind", "the chick takes the mouse's spot");
+      await attrHas(
+        page,
+        "#preview",
+        "aria-label",
+        /with Mouse \(On the shoulder\), Frog \(On the head\), Chick \(Behind\)/,
+        "the preview names every swapped spot",
+      );
+      // Keyboard: Enter picks the pet on the focused spot, Escape clears the pick and returns focus to that spot;
+      // Space picks the same way.
+      await page.locator(spotBtn("head")).focus();
+      await page.keyboard.press("Enter");
+      await textIs(page, "#pet-spots-hint", "Moving Frog: tap a spot or another pet to swap.");
+      await attrIs(page, spotBtn("head"), "aria-label", "On the head: Frog (2nd), selected");
+      await attrIs(page, spotBtn("head"), "aria-pressed", "true");
+      await page.keyboard.press("Escape");
+      await textIs(page, "#pet-spots-hint", "Tap a pet, then tap a spot.");
+      await attrIs(page, spotBtn("head"), "aria-pressed", "false");
+      assert.equal(
+        await page.evaluate(() => document.activeElement?.getAttribute("data-spot")),
+        "head",
+        "Escape puts focus back on the spot that was moving",
+      );
+      await page.locator(spotBtn("behind")).focus();
+      await page.keyboard.press("Space");
+      await attrIs(
+        page,
+        spotBtn("behind"),
+        "aria-label",
+        "Behind: Chick (3rd), selected",
+        "Space picks the focused spot too",
+      );
+      await page.keyboard.press("Escape");
+      // A pick made before a pack change must not follow the place index onto another pet.
+      await clickSteady(page, "#pet-slots .pet-slot:nth-child(3) .pet-slot-pick");
+      await attrIs(page, "#pet-slots .pet-slot:nth-child(3) .pet-slot-pick", "aria-pressed", "true");
+      // Make lead and Remove move pets between places, never off their spots.
+      await clickSteady(page, "#pet-slots .pet-slot:nth-child(3) .pet-slot-actions button:nth-child(1)");
+      await textIs(page, "#pet-spots-hint", "Tap a pet, then tap a spot.", "the pack change clears the stale pick");
+      await attrIs(
+        page,
+        "#pet-slots .pet-slot:nth-child(3) .pet-slot-pick",
+        "aria-pressed",
+        "false",
+        "no pet in the old picked place stays picked",
+      );
+      assert.deepEqual(
+        await page.locator("#pet-slots .pet-slot-name").allTextContents(),
+        ["Chick", "Mouse", "Frog"],
+        "Make lead moves the chick up",
+      );
+      await badgeIs(1, "Behind", "the new lead keeps the behind spot");
+      await badgeIs(2, "On the shoulder", "the mouse keeps the shoulder spot as 2nd");
+      await badgeIs(3, "On the head", "the frog keeps the head spot as 3rd");
+      await clickSteady(page, "#pet-slots .pet-slot:nth-child(2) .pet-slot-actions button:nth-child(2)");
+      assert.deepEqual(
+        await page.locator("#pet-slots .pet-slot-name").allTextContents(),
+        ["Chick", "Frog", "Empty"],
+        "Remove takes the mouse out",
+      );
+      await badgeIs(1, "Behind", "the chick keeps its spot");
+      await badgeIs(2, "On the head", "the frog keeps its spot without the mouse");
+      // The remaining spots save in pack order and survive a reload; Reset restores the two-pet defaults.
+      await page.locator("#save").click();
+      await waitText(page, "#save-status", /^Saved/);
+      assert.equal(saved?.pet, "chick", "the new lead saves in the old field");
+      assert.deepEqual(saved?.morePets, ["frog"], "the follower saves behind it");
+      assert.deepEqual(saved?.petSpots, ["behind", "head"], "each pet's spot saves in pack order");
+      await visit(page, "/?channel=nesszerra", "#save:not([hidden])");
+      await page.locator("#tab-pets").click();
+      assert.deepEqual(await page.locator("#pet-slots .pet-slot-name").allTextContents(), ["Chick", "Frog", "Empty"]);
+      await badgeIs(1, "Behind", "the lead's spot survives the reload");
+      await badgeIs(2, "On the head", "the follower's spot survives the reload");
+      await disabledIs(page, "#pet-spots-reset", false, "Reset spots is on away from the defaults");
+      await clickSteady(page, "#pet-spots-reset");
+      await badgeIs(1, "Behind");
+      await badgeIs(2, "In front", "Reset restores the 2-pet default places");
+      await disabledIs(page, "#pet-spots-reset", true, "Reset spots is off at the defaults again");
+      // Touch pointer drag: press the frog on In front and release over On the head to move it there.
+      const dragFrom = await page.locator(spotBtn("front")).boundingBox(),
+        dragTo = await page.locator(spotBtn("head")).boundingBox();
+      assert.ok(dragFrom && dragTo, "both spot buttons have boxes to drag between");
+      await page.evaluate(
+        ({ from, to, spot }) => {
+          const el = document.querySelector(`.pet-spot-btn[data-spot="${spot}"]`);
+          el?.dispatchEvent(
+            new PointerEvent("pointerdown", {
+              pointerType: "touch",
+              bubbles: true,
+              clientX: from.x + from.width / 2,
+              clientY: from.y + from.height / 2,
+            }),
+          );
+          window.dispatchEvent(
+            new PointerEvent("pointerup", {
+              pointerType: "touch",
+              bubbles: true,
+              clientX: to.x + to.width / 2,
+              clientY: to.y + to.height / 2,
+            }),
+          );
+        },
+        { from: dragFrom, to: dragTo, spot: "front" },
+      );
+      await badgeIs(2, "On the head", "a touch drag moves the frog to the head");
+      // Hidden tab plus a resize: the chooser canvas repaints at the stage's new real width.
+      await page.locator("#tab-fighter").click();
+      await page.setViewportSize({ width: s.name === "1280" ? 700 : 500, height: s.height });
+      await page.locator("#tab-pets").click();
+      const resizedCanvas = await canvasSize();
+      assert.ok(resizedCanvas.clientWidth > 0, "the chooser canvas has a width back on the Pets tab");
+      assert.equal(
+        resizedCanvas.width,
+        Math.round(resizedCanvas.clientWidth),
+        "the chooser canvas matches its stage width after a hidden-tab resize",
+      );
+      await page.setViewportSize({ width: s.width, height: s.height });
+
+      if (s.name !== "1280") {
+        // Phone: no sideways scrolling, and every spot, Reset and slot-action target is at least 44px both ways.
+        for (const sel of [".pet-spot-btn", "#pet-spots-reset", ".pet-slot-pick", ".pet-slot-actions .btn:visible"]) {
+          const sizesOf = await page.locator(sel).evaluateAll((els) => els.map((e) => e.getBoundingClientRect()));
+          assert.ok(
+            sizesOf.length > 0 && sizesOf.every((r) => r.width >= 44 && r.height >= 44),
+            "every " +
+              sel +
+              " target is at least 44px at 390: " +
+              sizesOf.map((r) => r.width + "x" + r.height).join(", "),
+          );
+        }
+        await noOverflow(page, "pet spots with 2 pets at 390");
+        // The chooser canvas paints at its real width, so the stage is not squished sideways.
+        const stageCanvas = await canvasSize();
+        assert.equal(
+          stageCanvas.width,
+          Math.round(stageCanvas.clientWidth),
+          "the chooser canvas matches its stage width at 390",
+        );
+      }
+      await shot(page, "viewer-pet-spots-" + s.name, "#pets");
     });
 
   // 3a2. Signed out, the Pets tab only invites a sign-in; signed in, an uploaded pet in the 2nd place survives a reload.

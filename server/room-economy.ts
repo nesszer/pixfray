@@ -6,7 +6,7 @@ import { liveStream } from "./eventsub.ts";
 import { effectiveStats, HATS, hatUnlocked, pointsFor, spentOn } from "./upgrades.ts";
 import type { Stat } from "./upgrades.ts";
 import { hatPrice, MAX_PET_SLOTS, parseRoll, petCatalog, petSlotPrice, rollLegendary } from "./pets.ts";
-import { splitMorePets } from "./pet-ids.ts";
+import { cleanPetSpots, splitMorePets } from "./pet-ids.ts";
 import { buildOf, COSMETIC_KINDS, cosmeticItem, cosmeticPrice, MAX_BUILDS, slotPrice } from "./cosmetics.ts";
 import type { CosmeticKind } from "./cosmetics.ts";
 import type { CheckinReply, GiveReply } from "./replies.ts";
@@ -279,10 +279,24 @@ export function builds(
     // A pet an owner no longer has (an upload a mod deleted, say) comes out of the pack, which closes its gap: the
     // first kept follower leads once its lead went. (The ids are strings but for a hand-edited row, which owns nothing.)
     if (build) {
-      const kept = splitMorePets(build.morePets).filter((id) => pets.has(id));
-      const lead = (typeof build.pet === "string" && pets.has(build.pet) && build.pet) || (kept.shift() ?? "");
+      // Spots align to the raw pack first, so a pet that goes takes its spot with it and each survivor keeps its own.
+      const rawIds = [
+        ...(typeof build.pet === "string" && build.pet ? [build.pet] : []),
+        ...splitMorePets(build.morePets),
+      ];
+      const rawSpots = cleanPetSpots(build.petSpots, rawIds.length);
+      const kept = rawIds
+        .map((id, at) => ({ id, spot: rawSpots[at] ?? "" }))
+        .filter((entry, at, all) => pets.has(entry.id) && all.findIndex((other) => other.id === entry.id) === at);
+      const lead = kept[0]?.id ?? "";
       build.pet = lead;
-      build.morePets = lead ? kept.filter((id) => id !== lead) : [];
+      build.morePets = lead ? kept.slice(1).map((entry) => entry.id) : [];
+      build.petSpots = lead
+        ? cleanPetSpots(
+            kept.map((entry) => entry.spot),
+            kept.length,
+          )
+        : [];
     }
     out[r.slot] = build;
   }

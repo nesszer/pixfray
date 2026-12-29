@@ -7,7 +7,7 @@ import { shortWaits } from "./short-waits.ts";
 import { room } from "./channel-room.ts";
 import { b64, makePng } from "./upload-helpers.ts";
 import { parseProfileSave } from "../server/parse.ts";
-import { PET_SPOT_IDS, DEFAULT_PET_SPOTS } from "../src/served/pets.ts";
+import { PET_SPOT_IDS, DEFAULT_PET_SPOTS } from "../server/pet-ids.ts";
 
 test("pet spots default to the spots for the number of pets", async () => {
   shortWaits();

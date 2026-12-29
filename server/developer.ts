@@ -4,7 +4,7 @@ import { CHANNELS, hex, type TwitchUser } from "./auth.ts";
 import { channelState, overview, listRecords, setPaused, LOGIN } from "./channels.ts";
 import { rankHistory } from "./ranklog.ts";
 import { restore, restoreInfo } from "./developer-restore.ts";
-import { splitMorePets } from "./pet-ids.ts";
+import { cleanPetSpots, splitMorePets } from "./pet-ids.ts";
 import { buildInfo } from "./build.ts";
 import { reportError } from "./error-report.ts";
 import { EVENTSUB_PATH, eventsubPath, oldAddressSubscriptions } from "./eventsub.ts";
@@ -1048,13 +1048,13 @@ function roomExport(room: DevRoom, channel: string) {
   const profiles = rows(`SELECT user_id AS userId, username, display_name AS displayName, avatar, color,
     default_ability AS defaultAbility, elo, wins, losses, last_seen AS lastSeen, power, guard, luck, crit, dodge,
     counter, vitality, hat, last_opponent AS lastOpponentId, bonus_points AS bonus, checkins, streak,
-    loss_streak AS lossStreak, dollars, style_dollars AS styleDollars, pet, more_pets AS morePets, recolor,
-    pet_color AS petColor, accessory, trail, win_effect AS winEffect,
-    taunt, title, build FROM profiles ORDER BY elo DESC, wins DESC, username COLLATE NOCASE ASC`).map((row) => ({
-    // profiles.more_pets is one comma-separated text; the backup carries the followers as the list a save sends.
-    ...row,
-    morePets: splitMorePets(row.morePets),
-  }));
+    loss_streak AS lossStreak, dollars, style_dollars AS styleDollars, pet, more_pets AS morePets,
+    pet_spots AS petSpots, recolor, pet_color AS petColor, accessory, trail, win_effect AS winEffect,
+    taunt, title, build FROM profiles ORDER BY elo DESC, wins DESC, username COLLATE NOCASE ASC`).map((row) => {
+    // profiles.more_pets/pet_spots are comma-separated texts; the backup carries them as the lists a save sends.
+    const morePets = splitMorePets(row.morePets);
+    return { ...row, morePets, petSpots: cleanPetSpots(row.petSpots, (row.pet ? 1 : 0) + morePets.length) };
+  });
   const purchases = rows(`SELECT user_id AS userId, kind, item_id AS itemId, price, bought_at AS boughtAt
     FROM owned_items ORDER BY bought_at, user_id`);
   const builds = rows("SELECT user_id AS userId, slot, data FROM builds ORDER BY user_id, slot").map((x) => ({

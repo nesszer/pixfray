@@ -150,6 +150,8 @@ export type Player = Cosmetics & {
   petTier: string;
   /** The 2nd and 3rd pets brought, lead first (server/pet-pack.ts); [] when only the free slot is used. */
   morePets: string[];
+  /** Where each brought pet stands, aligned to pet + morePets (server/pet-ids.ts PET_SPOT_IDS); [] with no pet. */
+  petSpots: string[];
   /** Each follower's tier from this channel's catalog, aligned to morePets ("" when its upload is gone). */
   morePetTiers: string[];
   /** The summed boost of every pet brought, on top of the upgrade levels. */

@@ -47,9 +47,33 @@ test("one pet at behind keeps today's offset and mirrors with the fighter", () =
   assert.equal(out.overheadLift, 0);
   const mirror = must(petSpotLayout(1, { x: 200, y: 500, direction: -1, size: SIZE, width: WIDTH }).pets[0]);
   assert.ok(near(mirror.x, 200 + 0.55 * SIZE));
-  // at the edge too: a single pet nobody placed is drawn where it always was
+  // at the edges too: one pet walking behind is drawn exactly where it was before packs
   const edge = must(petSpotLayout(1, { x: 20, y: 500, direction: 1, size: SIZE, width: WIDTH }).pets[0]);
   assert.ok(near(edge.x, 20 - 0.55 * SIZE));
+  const rightEdge = must(petSpotLayout(1, { x: WIDTH - 20, y: 500, direction: -1, size: SIZE, width: WIDTH }).pets[0]);
+  assert.ok(near(rightEdge.x, WIDTH - 20 + 0.55 * SIZE));
+  // a chosen spot with no room moves inside
+  const chosen = must(
+    petSpotLayout(1, { x: 20, y: 500, direction: -1, size: SIZE, width: WIDTH, spots: ["front"] }).pets[0],
+  );
+  assert.ok(chosen.x >= 0.25 * SIZE - NEAR);
+});
+
+test("a floor pet at an edge moves to shoulder past a close floor pet, and a duel pack never crosses to the front", () => {
+  // Tight stage: the front pet is out of bounds and mirroring would land within 0.36 * size of the behind pet,
+  // but shoulder is not a floor spot, so sharing that horizontal space does not block it.
+  const tight = must(
+    petSpotLayout(3, { x: 50, y: 300, direction: 1, size: 40, width: 80, spots: ["behind", "front", "far"] }),
+  );
+  assert.ok(tight.pets.some((p) => p.spot === "shoulder"));
+  // In a duel at the edge the behind pet must not mirror onto the front side toward the opponent.
+  const duel = must(
+    petSpotLayout(2, { x: 20, y: 500, direction: 1, size: SIZE, width: WIDTH, spots: ["behind", "far"], inDuel: true }),
+  );
+  for (const p of duel.pets) {
+    assert.ok(p.x >= 0.25 * SIZE - NEAR && p.x <= WIDTH - 0.25 * SIZE + NEAR, p.spot);
+    assert.ok(p.x <= 20, p.spot);
+  }
 });
 
 // The exact place of each spot, for the fighter at x 200 with the head and clearance used below.

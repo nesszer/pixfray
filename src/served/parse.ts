@@ -89,8 +89,8 @@ export const COSMETIC_FIELDS = ["recolor", "petColor", "accessory", "trail", "wi
 export type CosmeticField = (typeof COSMETIC_FIELDS)[number];
 /** The string fields of a saved look. */
 export const LOOK_STRINGS = ["avatar", "color", "hat", "pet", "petTier", "defaultAbility", ...COSMETIC_FIELDS] as const;
-/** The list fields of a saved look: the pets behind the lead, in slot order, with their tiers in the same order. */
-export const LOOK_LISTS = ["morePets", "morePetTiers"] as const;
+/** The list fields of a saved look: the pets behind the lead, in slot order, with their tiers in the same order, and each pet's chosen spot in the same order. */
+export const LOOK_LISTS = ["morePets", "morePetTiers", "petSpots"] as const;
 const PROFILE_STRINGS = ["userId", "username", "displayName", ...LOOK_STRINGS] as const;
 const PROFILE_NUMBERS = ["elo", "lastSeen", "respawnAt"] as const;
 /** A fighter in the snapshot, or a saved look from /api/looks or a looks push. */

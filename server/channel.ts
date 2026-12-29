@@ -237,7 +237,7 @@ export class ChannelRoom extends DurableObject<Env> {
       int("given_in_stream"),
       str("give_stream"),
       int("style_dollars"),
-      ...["pet", "more_pets"].map(str), // more_pets: the 2nd and 3rd pet ids, comma-separated (server/pet-ids.ts)
+      ...["pet", "more_pets", "pet_spots"].map(str), // more_pets: the 2nd and 3rd pet ids; pet_spots: each pet's spot, both comma-separated (server/pet-ids.ts)
     ]);
     ensureBalanceTriggers(sql);
     const rolled = ensurePetSchema(sql);

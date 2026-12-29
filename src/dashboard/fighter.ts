@@ -44,6 +44,8 @@ import type { CatalogEntry, ItemKind, Loadout } from "./state.ts";
 import { buyButton, lookSprites, lookVox } from "./shop.ts";
 import { renderAll } from "../dashboard.ts";
 import { renderSave } from "./save.ts";
+import { clearPetSpotSelection } from "./pet-spots.ts";
+import { PET_SPOT_LABELS, resolvePetSpots } from "../served/pet-spots.ts";
 
 const colorInput = $<HTMLInputElement>("#color"),
   playBtn = $<HTMLButtonElement>("#play-win"),
@@ -51,6 +53,7 @@ const colorInput = $<HTMLInputElement>("#color"),
   chatLine = $<HTMLInputElement>("#chat-line");
 // Builds: one free slot, more for dollars. Each keeps its own loadout; saving one puts it on stream.
 export function switchBuild(slot: number, start: Loadout | null = null) {
+  clearPetSpotSelection();
   state.drafts[state.slot] = copy(state.d);
   state.slot = slot;
   state.d = state.drafts[slot] || start || (state.builds[slot] ? loadoutOf(state.builds[slot]) : copy(state.d));
@@ -369,7 +372,18 @@ export function renderPreview() {
     user = state.session?.user,
     name = user?.displayName || user?.login || "you",
     elo = state.profile?.elo ?? state.config?.initialElo ?? 1000;
-  stage.set({ entry, hat: d.hat, pet: pets[0] ?? null, pets, color: d.color, name, elo, looks: looks(d) });
+  const spots = resolvePetSpots(bring.length, d.petSpots);
+  stage.set({
+    entry,
+    hat: d.hat,
+    pet: pets[0] ?? null,
+    pets,
+    petSpots: spots,
+    color: d.color,
+    name,
+    elo,
+    looks: looks(d),
+  });
   render3d();
   renderRail();
   if (document.activeElement !== chatLine) chatLine.value = entry ? chatLineFor(entry, pickable()) : "I fight as ";
@@ -391,7 +405,11 @@ export function renderPreview() {
     d.hat && itemLabel("hat", d.hat),
     d.accessory && itemLabel("accessory", d.accessory),
     d.recolor && itemLabel("recolor", d.recolor) + " colors",
-    bring.length && "with " + bring.map((id) => itemLabel("pet", id)).join(", "),
+    bring.length &&
+      "with " +
+        bring
+          .map((id, i) => itemLabel("pet", id) + (spots[i] ? " (" + PET_SPOT_LABELS[spots[i]] + ")" : ""))
+          .join(", "),
     d.trail && itemLabel("trail", d.trail) + " trail",
     d.title && "title " + itemLabel("title", d.title),
   ].filter(Boolean);

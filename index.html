@@ -177,6 +177,18 @@
             <legend>Pets <span class="muted small" id="pet-note"></span></legend>
             <p class="muted small">Bring up to 3 pets; boosts stack. Duel dollars only.</p>
             <div class="pet-slots" id="pet-slots" role="group" aria-label="Pet slots"></div>
+            <section class="pet-spots" id="pet-spots" aria-labelledby="pet-spots-title" hidden>
+              <div class="pet-spots-head">
+                <div class="pet-spots-copy">
+                  <h3 class="pet-spots-title" id="pet-spots-title">Pet spots</h3>
+                  <p class="muted small pet-spots-hint" id="pet-spots-hint" aria-live="polite"></p>
+                </div>
+                <button type="button" class="btn btn-small" id="pet-spots-reset">Reset spots</button>
+              </div>
+              <div class="pet-spot-stage" id="pet-spot-stage">
+                <canvas class="pet-spot-canvas" id="pet-spot-canvas" aria-hidden="true"></canvas>
+              </div>
+            </section>
             <p class="pet-total small" id="pet-total"></p>
             <div class="char-grid item-grid" id="pet-list" role="group" aria-label="Pets"></div>
             <p class="status" id="pet-status" role="status"></p>

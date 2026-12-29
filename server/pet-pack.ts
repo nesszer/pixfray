@@ -3,7 +3,17 @@
 // with duel dollars in server/room-economy.ts (owned_items kind "petslot"); a pack bigger than the slots a fighter has
 // is refused as pet_slot_locked. The tiers always come from this channel's catalog, never from what a save sent.
 import { PETS, TIERS, cleanBoost, petOf } from "./pets.ts";
-import { MAX_MORE_PETS, PET_ID_MAX, splitMorePets } from "./pet-ids.ts";
+import {
+  DEFAULT_PET_SPOTS,
+  MAX_MORE_PETS,
+  PET_ID_MAX,
+  PET_SPOT_IDS,
+  cleanPetSpots,
+  isPetSpot,
+  joinPetSpots,
+  splitMorePets,
+} from "./pet-ids.ts";
+import type { PetSpotId } from "./pet-ids.ts";
 import { STATS, emptyStats } from "./upgrades.ts";
 import type { Stats } from "./upgrades.ts";
 // The slot count and the stored-list helpers live in server/pet-ids.ts, which imports nothing so that
@@ -11,17 +21,34 @@ import type { Stats } from "./upgrades.ts";
 export { MAX_MORE_PETS, MAX_PET_SLOTS, joinMorePets, splitMorePets, stripDeletedPetFromPack } from "./pet-ids.ts";
 /** A save's or a row's follower list, cut to the pack size (duplicates are the caller's to refuse). */
 export { splitMorePets as cleanMorePets } from "./pet-ids.ts";
+export { DEFAULT_PET_SPOTS, PET_SPOT_IDS, cleanPetSpots, joinPetSpots };
 
 const TIER_MAX = 16;
 const BUILTIN = new Set(PETS.map((pet) => pet.id));
 
 /** The pet fields one fighter's pack fills on a profile, a saved build or a state player. */
-export type PetPack = { pet: string; petTier: string; morePets: string[]; morePetTiers: string[]; petBoost: Stats };
+export type PetPack = {
+  pet: string;
+  petTier: string;
+  morePets: string[];
+  morePetTiers: string[];
+  petBoost: Stats;
+  petSpots: PetSpotId[];
+};
 
 /** resolvePetPack's answer: the pack with its tiers and summed boost, or the refusal the page names. */
 export type PetPackResult =
   | ({ ok: true } & PetPack)
-  | { ok: false; reason: "duplicate_pet" | "pet_slot_locked" | "unknown_pet" | "pet_locked" };
+  | {
+      ok: false;
+      reason:
+        | "duplicate_pet"
+        | "pet_slot_locked"
+        | "unknown_pet"
+        | "pet_locked"
+        | "unknown_pet_spot"
+        | "duplicate_pet_spot";
+    };
 
 /** A custom_pets row for one id, in the "tier:stat:stat2" shape petOf reads. */
 type PetSpecRow = { id: string; spec: string };
@@ -41,6 +68,21 @@ const words = (raw: unknown, max: number): string[] =>
 // Pet ids as they arrive, with the blanks a hand-typed list or a short stored value leaves out. Longer than a pack:
 // resolvePetPack refuses the extra ones instead of dropping them. (The stored list is server/pet-ids.ts.)
 const idsOf = (raw: unknown): string[] => words(raw, PET_ID_MAX).filter(Boolean);
+
+// A chosen list cut to the pack size and filled with the first spots nobody took, so no two pets share a spot and a
+// short list (an empty one resets the places) still gives every pet one.
+const fillPetSpots = (wanted: readonly PetSpotId[], count: number): PetSpotId[] => {
+  const spots: PetSpotId[] = [];
+  for (const spot of wanted) {
+    if (spots.length >= count) break;
+    if (!spots.includes(spot)) spots.push(spot);
+  }
+  for (const spot of PET_SPOT_IDS) {
+    if (spots.length >= count) break;
+    if (!spots.includes(spot)) spots.push(spot);
+  }
+  return spots;
+};
 
 /** One tier per follower, aligned to `ids` and only ever a tier the catalog has; "" when it is missing or unknown. */
 export const cleanMorePetTiers = (ids: readonly string[], raw: unknown): string[] => {
@@ -69,6 +111,7 @@ export function packFieldsFromProfile(profile: { [field: string]: unknown } | nu
     petTier: pet && TIERS.includes(tier) ? tier : "",
     morePets,
     morePetTiers: cleanMorePetTiers(morePets, profile?.morePetTiers),
+    petSpots: pet ? cleanPetSpots(profile?.petSpots, 1 + morePets.length) : [],
     petBoost: pet ? cleanBoost(profile?.petBoost) : emptyStats(),
   };
 }
@@ -86,6 +129,8 @@ export function resolvePetPack(
   rawMore: unknown,
   legacyOmittedMore: boolean,
   slots: number,
+  rawSpots?: unknown,
+  existing?: { pet?: unknown; morePets?: unknown; petSpots?: unknown } | null,
 ): PetPackResult {
   const lead = trimmed(rawLead, PET_ID_MAX);
   let followers = idsOf(rawMore);
@@ -97,7 +142,51 @@ export function resolvePetPack(
   if (morePets.length > Math.min(MAX_MORE_PETS, Math.max(0, slots - 1)))
     return { ok: false, reason: "pet_slot_locked" };
   const ids = pet ? [pet, ...morePets] : [];
-  if (!ids.length) return { ok: true, pet: "", petTier: "", morePets: [], morePetTiers: [], petBoost: emptyStats() };
+  // Spots, aligned to the places (lead, followers): a sent list is refused whole when a spot is unknown or repeated,
+  // and otherwise cut/filled to the pack (an empty list resets to the defaults); a list left out keeps every surviving
+  // pet on the spot it stood on, so a reorder or a promoted follower changes no pet's place.
+  let petSpots: PetSpotId[];
+  if (rawSpots !== undefined) {
+    if (!Array.isArray(rawSpots)) return { ok: false, reason: "unknown_pet_spot" };
+    const tokens = rawSpots.map((spot) => (typeof spot === "string" ? spot.trim() : ""));
+    if (tokens.some((spot) => !isPetSpot(spot))) return { ok: false, reason: "unknown_pet_spot" };
+    if (new Set(tokens).size !== tokens.length) return { ok: false, reason: "duplicate_pet_spot" };
+    const chosen = tokens.filter(isPetSpot);
+    if (!ids.length) petSpots = [];
+    else {
+      // No lead was sent, so the first follower became the lead; a list longer than the survivors still carries the
+      // vacated lead's place first, and that place goes with it.
+      const wanted = !lead && followers.length > 0 && chosen.length > ids.length ? chosen.slice(1) : chosen;
+      petSpots = fillPetSpots(wanted, ids.length);
+    }
+  } else if (!ids.length) petSpots = [];
+  else {
+    const prevLead = trimmed(existing?.pet, PET_ID_MAX);
+    const prevFollowers = splitMorePets(existing?.morePets);
+    const prevIds = prevLead ? [prevLead, ...prevFollowers] : [...prevFollowers];
+    const prevSpots = cleanPetSpots(existing?.petSpots, prevIds.length);
+    const keptSpot = new Map(prevIds.map((id, at) => [id, prevSpots[at]]));
+    // A pet keeps its own spot; a pet that only replaces another one-for-one keeps that place's spot, unless a
+    // survivor already holds it. Anything still unplaced takes the first spot nobody took.
+    const placed: (PetSpotId | undefined)[] = ids.map((id) => keptSpot.get(id));
+    const taken = new Set(placed.filter((spot): spot is PetSpotId => spot !== undefined));
+    if (ids.length === prevIds.length)
+      ids.forEach((id, at) => {
+        const inherited = prevSpots[at];
+        if (!keptSpot.has(id) && inherited && !taken.has(inherited)) {
+          placed[at] = inherited;
+          taken.add(inherited);
+        }
+      });
+    petSpots = placed.map((spot) => {
+      if (spot) return spot;
+      const free = PET_SPOT_IDS.find((candidate) => !taken.has(candidate)) ?? PET_SPOT_IDS[0];
+      taken.add(free);
+      return free;
+    });
+  }
+  if (!ids.length)
+    return { ok: true, pet: "", petTier: "", morePets: [], morePetTiers: [], petBoost: emptyStats(), petSpots: [] };
   const marks = ids.map(() => "?").join(",");
   // One query for the uploaded pets in the pack and one for their buys, so a save costs no more reads per pet than one
   // did before. A built-in id simply has no custom_pets row, and petOf reads it from the catalog.
@@ -133,6 +222,7 @@ export function resolvePetPack(
     petTier: brought[0]?.tier ?? "",
     morePets,
     morePetTiers: brought.slice(1).map((bought) => bought.tier),
+    petSpots,
     petBoost: cleanBoost(sumBoosts(brought.map((bought) => bought.boost))),
   };
 }

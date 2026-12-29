@@ -22,6 +22,7 @@ import {
   KNOWN_KEY,
 } from "./dashboard/save.ts";
 import { renderCommands, loadCrown, loadLeaderboard } from "./dashboard/ranks.ts";
+import { clearPetSpotSelection } from "./dashboard/pet-spots.ts";
 import "./dashboard/practice-view.ts";
 skyBackdrop();
 applyChannel();
@@ -145,6 +146,7 @@ export function renderAll() {
 }
 
 export function applyProfile(p: Profile | null) {
+  clearPetSpotSelection();
   state.owned = { ...emptyOwned(), ...p?.owned };
   state.builds = Array.isArray(p?.builds) ? [...p.builds] : [];
   if (p && !state.builds[p.build || 0]) state.builds[p.build || 0] = p; // the active build is always the profile itself
