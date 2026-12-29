@@ -1,7 +1,7 @@
-// Overlay switches: overlay link options that are also channel settings, flipped on the mod page's Stream setup tab
-// and Rules tab, so the OBS link stays short. The overlay (overlay-stage.ts, overlay-sync.ts), both mod-page tabs
-// (src/admin/arena.ts, src/admin/rules.ts) and the page parsers (src/parse.ts, src/served/parse.ts) read this one
-// list, so a new key needs no type or field check written anywhere. A new switch is one entry here plus its
+// Overlay switches: overlay link options that are also channel settings, flipped on the mod page's Control room tab,
+// noted in the Rules version history, so the OBS link stays short. The overlay (overlay-stage.ts, overlay-sync.ts),
+// the Control room tab (src/admin/arena.ts) and the page parsers (src/parse.ts, src/served/parse.ts) read
+// this one list, so a new key needs no type or field check written anywhere. A new switch is one entry here plus its
 // DEFAULT_CONFIG line (server/model.ts) and its CONFIG_CHECKS line (server/game.ts, `flag`); typecheck fails when
 // either is missing. Then the code that acts on it, its row in docs/CONTRACTS.md §7 and its line in the
 // config stub of tests/ui.ts. No DOM here.

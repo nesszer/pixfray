@@ -122,17 +122,6 @@ const GROUPS: { title: string; visible?: (config: Config, admin: Admin) => boole
       },
     ],
   },
-  // The overlay switches (src/served/switches.ts), also on the Stream setup tab: the same channel settings.
-  {
-    title: "Overlay",
-    fields: OVERLAY_SWITCHES.map((s): BoolField => ({
-      key: s.key,
-      label: s.label,
-      bool: true,
-      hint: s.hint,
-      defaultOn: s.defaultOn,
-    })),
-  },
   // The shop (server/pets.ts): pet prices by tier, and locked hats cost this much per win they need (0 = not for sale).
   {
     title: "Shop",
@@ -169,7 +158,16 @@ const GROUPS: { title: string; visible?: (config: Config, admin: Admin) => boole
     ],
   },
 ];
-const FIELDS = GROUPS.flatMap((g) => g.fields);
+// The overlay switches (src/served/switches.ts) are edited on the Control room tab (src/admin/arena.ts), not in this
+// form, but their saves still land in Version history: listed here so a diff reads "chat bubbles: on → off".
+const SWITCH_FIELDS = OVERLAY_SWITCHES.map((s): BoolField => ({
+  key: s.key,
+  label: s.label,
+  bool: true,
+  hint: s.hint,
+  defaultOn: s.defaultOn,
+}));
+const FIELDS = [...GROUPS.flatMap((g) => g.fields), ...SWITCH_FIELDS];
 const LABELS = Object.fromEntries<Label>([
   ...FIELDS.map((f): [string, Label] => [f.key, f]),
   ["enabled", { label: "Duels enabled" }],
@@ -230,7 +228,7 @@ export function renderConfig() {
                     id,
                     type: "checkbox",
                     "data-key": f.key,
-                    // an unset switch reads as its own default, like the Stream setup tab (src/admin/arena.ts)
+                    // an unset switch reads as its own default, like the Control room tab (src/admin/arena.ts)
                     checked: settingOn(value, f),
                   }),
                   " " + f.label,

@@ -37,7 +37,7 @@
     </div>
     <div class="gate-inside">
       <div class="gate-peek" aria-hidden="true" inert>
-        <div class="peek-tabs"><span class="on" aria-disabled="true">Live</span><span aria-disabled="true">Players</span><span aria-disabled="true">Rules</span><span aria-disabled="true">Stream setup</span><span class="peek-tag">Locked preview</span></div>
+        <div class="peek-tabs"><span class="on" aria-disabled="true">Control room</span><span aria-disabled="true">Players</span><span aria-disabled="true">Rules</span><span aria-disabled="true">Stream setup</span><span class="peek-tag">Locked preview</span></div>
         <div class="peek-row"><span>Duels are running</span><span class="switch on"></span></div>
         <div class="peek-row"><span>Current fight</span><span class="peek-btn">Cancel fight</span></div>
         <div class="peek-row"><span>Everyone's health</span><span class="peek-btn">Reset health</span></div>
@@ -50,7 +50,7 @@
     <p class="callout warning" id="paused-note" hidden></p>
     <div class="callout warning" id="overlay-hidden-note" hidden><p>The overlay is hidden on stream. Duels, chat commands, loot and ranks still work.</p><button class="btn" id="show-overlay-now" type="button">Show overlay</button><p class="status" id="show-overlay-status" role="status"></p></div>
     <div class="tabs" role="tablist" aria-label="Mod controls">
-      <button type="button" role="tab" id="tab-live" aria-controls="panel-live" aria-selected="true">Live</button>
+      <button type="button" role="tab" id="tab-live" aria-controls="panel-live" aria-selected="true">Control room</button>
       <button type="button" role="tab" id="tab-players" aria-controls="panel-players" aria-selected="false" tabindex="-1">Players</button>
       <button type="button" role="tab" id="tab-rules" aria-controls="panel-rules" aria-selected="false" tabindex="-1">Rules</button>
       <button type="button" role="tab" id="tab-characters" aria-controls="panel-characters" aria-selected="false" tabindex="-1">Characters</button>
@@ -67,15 +67,61 @@
       <section class="section" aria-label="Arena numbers">
         <div class="stat-strip" id="stats"></div>
       </section>
-      <section class="section moderation" aria-labelledby="moderation-title">
-        <h2 id="moderation-title">Moderation</h2>
-        <div class="toolbar">
-          <button class="btn" id="toggle-duels" type="button">Pause duels</button>
-          <button class="btn" id="reset-health" type="button">Reset everyone's health</button>
-          <button class="btn btn-danger" id="reset-round" type="button">Cancel open duels and restart rounds</button>
-        </div>
-        <p class="status" id="action-status" role="status"></p>
-      </section>
+      <div class="control-desk">
+        <figure class="cr-stagebox">
+          <div class="cr-stage" id="cr-stage">
+            <div class="cr-frame-slot" id="cr-frame-slot"></div>
+            <div class="cr-hidden-cover" id="cr-hidden-cover" hidden><strong>Hidden on stream</strong><span>Duels, chat commands, loot and ranks still work.</span></div>
+            <p class="cr-empty" id="cr-empty-note" hidden>No fighters on stage yet. Fighters appear when viewers chat.</p>
+          </div>
+          <figcaption class="cr-caption" id="cr-caption"><span>Your overlay right now</span><span class="cr-obs" id="cr-obs-status"></span></figcaption>
+        </figure>
+        <section class="cr-overlay card" aria-labelledby="cr-overlay-title">
+          <h2 id="cr-overlay-title">Overlay</h2>
+          <div id="cr-switch-shown"></div>
+          <div class="cr-item">
+            <div class="cr-row"><span>Fighter size</span>
+              <div class="cr-seg" id="cr-size-picks" role="radiogroup" aria-label="Fighter size">
+                <label><input type="radio" name="pick-size" value="48"><span>Small</span></label>
+                <label><input type="radio" name="pick-size" value="60" checked><span>Medium</span></label>
+                <label><input type="radio" name="pick-size" value="96"><span>Large</span></label>
+              </div>
+            </div>
+            <p class="status" id="cr-size-status" role="status"></p>
+          </div>
+          <div id="cr-switch-rest"></div>
+          <div class="cr-item">
+            <div class="cr-row"><span>Banner</span>
+              <div class="cr-seg" id="cr-announce" role="radiogroup" aria-label="Banner">
+                <label><input type="radio" name="cr-announce" value="off" checked><span>Off</span></label>
+                <label><input type="radio" name="cr-announce" value="top"><span>Top</span></label>
+                <label><input type="radio" name="cr-announce" value="bottom"><span>Bottom</span></label>
+              </div>
+            </div>
+            <p class="status" id="announce-status" role="status"></p>
+          </div>
+          <div class="cr-linkrow"><label class="sr-only" for="cr-obs-url">OBS overlay link</label><input id="cr-obs-url" class="cr-link-input" readonly><button class="btn" id="cr-copy-link" type="button">Copy link</button></div>
+          <p class="status" id="cr-copy-status" role="status"></p>
+          <details class="cr-more" id="overlay-more">
+            <summary>More</summary>
+            <div class="stack">
+              <div><label for="size">Exact fighter size <output id="size-label">60px</output></label><input id="size" type="range" min="24" max="96" value="60"><p class="status" id="size-status" role="status"></p></div>
+              <div><label for="cap">Most characters on stream</label><input id="cap" type="number" min="15" max="100" step="1" value="50" inputmode="numeric"><p class="hint">15 to 100. Quietest chatters leave first when full.</p><p class="status" id="cap-status" role="status"></p></div>
+              <div class="toolbar"><a class="btn" id="preview-link" target="_blank" rel="noopener">Open live overlay</a><a class="btn" id="demo" target="_blank" rel="noopener">Open demo duel</a></div>
+              <p class="hint">Old OBS links with <code>size=</code>, <code>show=0</code>, <code>bubbles=0</code>, <code>fx=off</code> or <code>sound=1</code> keep that option until you copy the link again.</p>
+            </div>
+          </details>
+        </section>
+        <section class="moderation" aria-labelledby="moderation-title">
+          <h2 id="moderation-title" class="sr-only">Moderation</h2>
+          <div class="toolbar">
+            <button class="btn" id="toggle-duels" type="button">Pause duels</button>
+            <button class="btn" id="reset-health" type="button">Reset everyone's health</button>
+            <button class="btn btn-danger" id="reset-round" type="button">Cancel open duels and restart rounds</button>
+          </div>
+          <p class="status" id="action-status" role="status"></p>
+        </section>
+      </div>
       <section class="section" aria-labelledby="duels-title">
         <h2 id="duels-title">Open duels</h2>
         <div class="table-wrap"><table class="data" id="duels">
@@ -229,24 +275,10 @@
                   <div><label for="obs-url">OBS Browser Source URL</label><input id="obs-url" readonly></div>
                 </div>
               </details>
+              <p class="small muted" id="setup-overlay-note">Change fighter size, bubbles, effects, sounds and visibility anytime on the <a href="#live" id="open-control-room">Control room</a> tab.</p>
               <div id="picks">
-                <p class="small muted">These are ready to go. Change any now, or later in the settings.</p>
+                <p class="small muted">Bot defaults are ready to go. Change them now, or later on the Rules tab.</p>
                 <div class="two">
-                  <fieldset>
-                    <legend>Character size</legend>
-                    <div class="picks">
-                      <label class="pick sz"><input type="radio" name="pick-size" value="48"><span class="fig fig-48" aria-hidden="true"></span><strong>Small</strong></label>
-                      <label class="pick sz"><input type="radio" name="pick-size" value="60" checked><span class="fig fig-60" aria-hidden="true"></span><strong>Medium</strong></label>
-                      <label class="pick sz"><input type="radio" name="pick-size" value="96"><span class="fig fig-96" aria-hidden="true"></span><strong>Large</strong></label>
-                    </div>
-                  </fieldset>
-                  <fieldset>
-                    <legend>Duel sounds</legend>
-                    <div class="picks">
-                      <label class="pick"><input type="radio" name="pick-sound" value="off" checked><strong>Off</strong><span class="muted">Silent fights</span></label>
-                      <label class="pick"><input type="radio" name="pick-sound" value="on"><strong>On</strong><span class="muted">Hits play in OBS</span></label>
-                    </div>
-                  </fieldset>
                   <fieldset class="bot">
                     <legend>Bot posts by itself</legend>
                     <div class="picks">
@@ -285,22 +317,6 @@
           <p>Setting up <strong id="setup-account-name"></strong>. Not the account you stream on?</p>
           <a class="btn btn-small" href="/start/?switch=1">Switch account</a>
         </div>
-        <details class="small" id="overlay-settings"><summary>Overlay settings: show or hide, size, sounds, announcements</summary>
-          <div class="stack">
-            <fieldset class="stack">
-              <legend>Overlay switches</legend>
-              <p class="hint">Saved for the channel, not the link: open overlays change within seconds, and mods can flip these on the Rules tab.</p>
-              <div class="stack" id="overlay-switch-list"></div>
-            </fieldset>
-            <div class="toolbar"><a class="btn" id="preview-link" target="_blank" rel="noopener">Open live overlay</a><a class="btn" id="demo" target="_blank" rel="noopener">Open demo overlay</a></div>
-            <p class="hint">The background is transparent. The demo plays made-up duels and saves nothing.</p>
-            <div class="controls">
-              <div><label for="size">Character size <output id="size-label">60px</output></label><input id="size" type="range" min="24" max="96" value="60"><p class="hint" id="size-status" role="status">Saved for the channel. Open overlays change within seconds. An older link with a size in it keeps that size until you copy the link again.</p></div>
-              <div><label for="cap">Most characters on stream</label><input id="cap" type="number" min="15" max="100" step="1" value="50" inputmode="numeric"><p class="hint" id="cap-status" role="status">15 to 100. When it's full, the chatter who has been quiet longest leaves. Saved for the channel.</p></div>
-              <div><label for="announce">Duel announcements</label><select id="announce"><option value="off" selected>Hidden</option><option value="top">Top of the screen</option><option value="bottom">Just above the fighters</option></select><p class="hint" id="announce-status" role="status">Saved for the channel. Open overlays change within seconds, no new link needed.</p></div>
-            </div>
-          </div>
-        </details>
       </section>
         </div>
         <aside class="setup-side" aria-label="Sample stream and test chat">
@@ -380,7 +396,7 @@
         <h2 id="trouble-title">If something doesn't work</h2>
         <details class="small"><summary>The overlay is blank in OBS</summary>
           <ol>
-            <li>Check that Show overlay is turned on under Overlay settings above (when it's off, a notice appears above the tabs).</li>
+            <li>Check that Show overlay on stream is turned on on the Control room tab (when it's off, a notice appears above the tabs).</li>
             <li>Click Copy link again and paste the link into the Browser Source URL.</li>
             <li>Set the source to 1920 × 1080.</li>
             <li>Turn off "Shutdown source when not visible".</li>

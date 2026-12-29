@@ -45,8 +45,8 @@ stream, the way your viewers will see it. You can do this before the bot or OBS 
 
 - Nothing is saved, nothing is posted in your Twitch chat and nothing shows on your stream.
 - If Send says the picture hasn't loaded yet, scroll to the sample stream and send again.
-- Changing a quick pick in the overlay step (character size, duel sounds, bot posts, bot replies) says in the test chat
-  what it changed. The sample stream reloads at the new character size.
+- Changing a quick pick on Stream setup (**Bot posts by itself**, **Bot replies**) says in the test chat what it
+  changed. Changing **Fighter size** on the **Control room** tab reloads the sample stream at the new size.
 - With reduced motion turned on in your system settings, the test chat gives the result without playing the duel.
 
 ## 2. Add the PixFray bot to your chat
@@ -98,30 +98,52 @@ If two overlays connect at once, the step shows **Check** and says how many are 
 PixFray source added twice: delete the extra one under Sources in OBS. If you stream from two PCs, two is fine.
 Three or more means PixFray was added more than once.
 
-Below the link, **Overlay switches** turn overlay features on or off for your channel, so the link stays short.
-**Show overlay** is the master switch: turn it off and the whole overlay goes quiet on stream within seconds
-(fighters, nameplates, bubbles, duels, duel bars, banners, announcements, loot chests and coins, effects, the
-welcome fight and the status text, with no sound and a transparent background) while duels, chat commands, loot
-and ranks keep working. While it is off, a notice above the tabs on the mod page says the overlay is hidden on
-stream, with a **Show overlay** button to turn it back on. Turning it back on shows the present moment: fighters
-who are active now and any duel still running, with no replay of what happened while it was hidden.
-**Chat bubbles over fighters** shows each chat message and win taunt above the chatter's fighter, **Hit effects**
-draws the glow, sparks, shake and knockout push-in on a landed blow, and **Duel sounds** plays the short synthesized
-blips (off until you or the link turns it on). Flip a switch and open overlays change within seconds, with no new
-link (a hand-made link without `arena=1` doesn't follow them). Your mods can flip the same switches on the Rules tab.
+The overlay's look has one home: the **Control room** tab, the first tab of the mod controls
+(`/admin/?channel=<you>#live`). On its left is your stream: the overlay page loaded inside the mod page, muted, so it
+makes no sound there and is not counted as an overlay in OBS. It is open only while you have that tab in front of you.
+Under the picture are the moderation buttons: **Pause duels**, **Reset everyone's health** and **Cancel open duels and
+restart rounds**. On the right is one **Overlay** box, so you change the look while you watch it, and it holds
+**Copy link** too. An empty arena says fighters appear when viewers chat. Under the picture a line says whether OBS has
+the overlay open now: **OBS connected**, **Not open in OBS** with the link to this step, or how many are open.
+
+Every control in the **Overlay** box saves the moment you change it, and says saving, saved or failed under its row, so
+the link stays short instead of carrying options. A change another mod makes shows up in the box on its own.
+
+- **Show overlay on stream** is the master switch: turn it off and the whole overlay goes quiet on stream within seconds
+  (fighters, nameplates, bubbles, duels, duel bars, banners, announcements, loot chests and coins, effects, the
+  welcome fight and the status text, with no sound and a transparent background) while duels, chat commands, loot and
+  ranks keep working. While it is off the picture says **Hidden on stream** and a notice above the tabs on the mod page
+  says the overlay is hidden on stream, with a **Show overlay** button to turn it back on. Turning it back on shows the
+  present moment: fighters who are active now and any duel still running, with no replay of what happened while it was
+  hidden.
+- **Fighter size** sets how big the characters are on the overlay: Small (48 px), Medium (60 px, the default) or
+  Large (96 px). Saved for the channel, so open overlays change within seconds. An older link with `size=` keeps that
+  size until you copy the link again.
+- **Chat bubbles** shows each chat message and win taunt above the chatter's fighter.
+- **Hit effects** draws the glow, sparks, shake and knockout push-in on a landed blow.
+- **Duel sounds** plays the short synthesized blips (off until you or the link turns it on).
+- **Banner** picks where the duel announcement shows: **Off** (the default), **Top** or **Bottom**.
+
+A closed **More** at the bottom of the box holds the rest: an **Exact fighter size** slider (24 to 96 px), **Most
+characters on stream** (15 to 100; when it is full, the chatter who has been quiet longest leaves), **Open live
+overlay** (your overlay in its own tab) and **Open demo duel** (a preview with made-up chatters).
+
+Flip a control and open overlays change within seconds, with no new link (a hand-made link without `arena=1` doesn't
+follow them). You and your moderators change the same controls on the **Control room** tab; what each of you is allowed
+to save is unchanged.
 
 A link that already names one of these wins over the switch, because the page can't see the links you pasted: an
 older link with `bubbles=0`, `fx=off` or `show=0` keeps that feature hidden whatever the switch says, and one
 with `sound=1` keeps playing sounds after you turn **Duel sounds** off. Copy the link again to drop the old one.
 
-The step also has four quick picks, each one saved on its own:
+The step has two quick picks of its own, each one saved on its own:
 
-- **Character size** sets how big the characters are on the overlay (60 px by default: Small 48, Medium 60, Large 96). Saved for the channel, so open overlays change within seconds. An older link with `size=` keeps that size until you copy the link again.
-- **Duel sounds** turns the duel blips on or off, the same as the overlay switch above.
 - **Bot posts by itself** sets the loot drops and the `!fray` reminder: loot every 15 minutes with the reminder every 30 (**lively**, the default for new channels), or loot every 30 minutes with no reminder (**chill**).
 - **Bot replies** picks the full chat lines (the default) or compact ones: short lines with just the result.
 
-To change them later: on the Rules tab, the reminder and compact replies are under **Chat bot**, the loot timing under **Loot drops** and duel sounds under **Overlay**. The size slider is on the Stream setup tab, under **Overlay settings**.
+To change them later: on the Rules tab, the reminder and compact replies are under **Chat bot** and the loot timing
+under **Loot drops**. Nothing about the overlay's look is on the Rules tab or in the setup steps: it all sits on the
+**Control room** tab.
 
 A chatter who hasn't chosen a character walks on as a random one that nobody on stage is wearing and that isn't
 a recolour of one on stage (the pick repeats only when every character family is taken). Characters viewers
@@ -210,7 +232,7 @@ the page asks you to allow them again.
 
 The same answers are under "If something doesn't work" at the bottom of Stream setup.
 
-- **The overlay is blank in OBS:** check that **Show overlay** is turned on under **Overlay settings** first,
+- **The overlay is blank in OBS:** check that **Show overlay on stream** is turned on on the **Control room** tab first,
   then click **Copy link** again and paste the link, check 1920 × 1080, turn off "Shutdown source when not visible", then
   right-click the source and choose Refresh.
 - **The bot doesn't answer:** check that **Add the PixFray bot** is Done, then type `!fray debug`;
@@ -231,7 +253,7 @@ The same answers are under "If something doesn't work" at the bottom of Stream s
   most recent chatters. A chatter sent off to make room for a newer one comes back when they chat
   again. Chatters who don't fit yet, or who left because the window got narrower or the limit
   dropped, walk on once there is room (with `arena=1`). The stage holds about 29 fighters at
-  1920 px and the default size; lowering **Character size** under **Overlay settings** (or a smaller `size=` in an older link, docs/PAGES.md) fits more.
+  1920 px and the default size; lowering **Fighter size** on the **Control room** tab (or a smaller `size=` in an older link, docs/PAGES.md) fits more.
 - **Mod access expired:** your moderators can't open the mod controls. Click **Reconnect mod
   access** under **Let your moderators help** while signed in to Twitch as yourself.
 - **"You've signed in 50 times today":** plain sign-ins wait until 00:00 UTC. The links that reconnect mod access,

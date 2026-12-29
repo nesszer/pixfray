@@ -24,11 +24,14 @@ import { renderUsage, loadCustom, loadPets, loadSprites, mountUploads } from "./
 import { renderChat, renderChecklist, renderCheckinTest, noteBotJoined, openSetupStep } from "./admin/stream.ts";
 import { renderBotCommands, renderPoints, renderPower } from "./admin/channel.ts";
 import { renderPicks } from "./admin/picks.ts";
+import { initControlRoom, renderControlRoom } from "./admin/control-room.ts";
 import { initSetupSide } from "./admin/setup-side.ts";
 import "./admin/setup.css";
+import "./admin/control-room.css";
 
 RENDER.all = [
   renderSummary,
+  renderControlRoom,
   renderDuels,
   renderPlayers,
   renderRanks,
@@ -162,6 +165,7 @@ async function init() {
   $("#gate").hidden = true;
   $("#app").hidden = false;
   initSetupSide();
+  initControlRoom();
   $("#dev-link").hidden = $("#dev-section").hidden = !S.access.owner;
   $("#owner-chat").hidden = !S.access.owner || CHANNEL !== site.defaultChannel;
   const [loaded] = await Promise.all([load(), loadLeaderboard(), loadCustom(), loadPets(), loadSprites()]);

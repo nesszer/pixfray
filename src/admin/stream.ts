@@ -351,7 +351,7 @@ export function renderChecklist() {
   else setStatus(live, open === "check-overlay" && !overlayNow ? "Waiting for OBS" : "");
   $<HTMLElement>("#obs-drag").hidden = overlayLit;
   $<HTMLElement>("#obs-drop-note").hidden = overlayLit;
-  $<HTMLElement>("#picks").hidden = overlayLit;
+  $<HTMLElement>("#picks").hidden = !a.chatBot || overlayLit;
   const progress = `Stream setup: ${done} of ${required.length} steps done`;
   $("#check-title").textContent = done === required.length ? "Stream setup is done" : progress;
   const pointer = $("#setup-next");
@@ -429,6 +429,12 @@ $("#checklist").addEventListener("click", (e) => {
     celebrateUntil = 0;
   } else openId = id;
   renderChecklist();
+});
+// The overlay controls moved to the Control room tab, so the setup note walks the streamer there instead of
+// following the hash.
+$<HTMLElement>("#open-control-room").addEventListener("click", (e) => {
+  e.preventDefault();
+  selectTab($("#tab-live"), true);
 });
 // The admin page opens a step from its own links (bot=allowed) and draws the bot's join result (bot=joined).
 export function openSetupStep(id: string) {

@@ -13,6 +13,15 @@ export const arenaEnabled = params.get("arena") === "1";
 export const arenaDemo = arenaEnabled && demo;
 // overlay.html?preview=1 (the link the setup page's "Open live overlay" opens): a browser tab that connects as a viewer, not OBS.
 export const preview = params.get("preview") === "1";
+// The Control room tab embeds ?preview=1 in an iframe, where the streamer watches their own overlay, so it must stay
+// silent. mute=1 silences any page, and a preview loaded inside a frame is silent on its own.
+let inFrame = false;
+try {
+  inFrame = window.self !== window.top;
+} catch {
+  inFrame = true; // a cross-origin frame blocks the read, which means it is framed
+}
+export const mutedPreview = params.get("mute") === "1" || (preview && inFrame);
 export const debug = params.get("debug") === "1";
 export const urlSize = parseSize(params.get("size"));
 export let size = effectiveSize(urlSize, undefined);

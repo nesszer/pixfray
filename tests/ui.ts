@@ -2095,7 +2095,7 @@ try {
         await hidden(page, "#open-chat-setup", "no chat-setup shortcut while chat is live");
         await countIs(page, "#duels tbody tr", 2);
         await textHas(page, "#history tbody tr >> nth=1", /Heavy strike damage 35 HP → 30 HP/);
-        await visibleIs(page, "#dev-open", role === "owner"); // on the Live tab, shown first
+        await visibleIs(page, "#dev-open", role === "owner"); // on the Control room tab, shown first
         await textHas(page, "#stats", /Twitch chat\s*Connected/);
         await textHas(page, "#stats", /Duels\s*On\s*accepting commands/);
         // the summary holds at most the one primary action; the stats and then the moderation buttons follow, all inside the 1280x800 fold
@@ -2112,12 +2112,13 @@ try {
           ),
           "Moderation comes after the stats",
         );
-        await hidden(page, "#panel-chat", "only the Live tab shows at first");
+        await hidden(page, "#panel-chat", "only the Control room tab shows at first");
         await page.click("#tab-chat");
         assert.equal(new URL(page.url()).hash, "#chat");
         // the OBS Browser Source link moved here from the viewer page
         await valueHas(page, "#obs-url", /\/o\/nesszerra$/, "the link is the short address with no query");
         await attrHas(page, "#demo", "href", /\/overlay\.html\?channel=nesszerra&arena=1&demo=1&size=60$/);
+        await countIs(page, "#panel-live #overlay-more #demo", 1, "the demo link sits under More on the Control room");
         // the tile carries the same link plus the name OBS reads on drop; the size slider moves only the demo link
         // read in the same step as the move: a page refresh may put an unfocused slider back to the saved size
         const linksAt = (value: string) =>
@@ -2221,8 +2222,14 @@ try {
             await textHas(page, "#tab-characters", /Characters \(1\)/);
           }
           if (tab === "rules") {
-            // Health and duels, Ranking, Check-ins, Dollars, Overlay (always, #129), Shop; chat and HP-fight groups hidden
-            await countIs(page, "#config-fields .config-group:visible", 6, "only the groups that apply show");
+            // Health and duels, Ranking, Check-ins, Dollars, Shop; chat and HP-fight groups hidden
+            await countIs(page, "#config-fields .config-group:visible", 5, "only the groups that apply show");
+            // the overlay switches have one home: the Control room's Overlay box, not a Rules group
+            await countIs(page, "#cfg-overlayShown", 0, "Rules has no Show overlay field");
+            const legends = (await page.locator("#config-fields .config-group legend").allTextContents()).map((t) =>
+              t.trim(),
+            );
+            assert.ok(!legends.includes("Overlay"), "Rules has no Overlay group: " + legends.join(", "));
             await countIs(page, "#cfg-abilities-strike-damage", 1, "the HP fight inputs stay in the form");
             await visibleIs(
               page,
@@ -2310,12 +2317,12 @@ try {
         await page.locator("#cfg-streakBonus").uncheck();
         await save();
         assert.deepEqual(posts.at(-1).payload.patch, { streakBonus: false });
-        // with quick duels off the HP-fight group shows too (7 with the always-on Overlay group, #129)
+        // with quick duels off the HP-fight group shows too (the five always-on groups plus it)
         quickOff = true;
         await page.reload();
         await page.waitForSelector("#app:not([hidden])");
         await page.click("#tab-rules");
-        await countIs(page, "#config-fields .config-group:visible", 7, "the HP fight group joins the six");
+        await countIs(page, "#config-fields .config-group:visible", 6, "the HP fight group joins the five");
         await textHas(page, "#config-fields .config-group:visible >> nth=-1 >> legend", /HP fight abilities/);
         const strike = page.locator("#cfg-abilities-strike-damage");
         await strike.fill("5000");
@@ -2345,18 +2352,26 @@ try {
         const revert = page.locator("#history tbody tr >> nth=1").getByRole("button", { name: /Revert to v2/ });
         await posted(revert, { action: "rollbackConfig", payload: { version: 2 } });
         await page.click("#tab-chat");
-        // Duel announcements save to the channel config (live overlays follow it); the link stays the same.
-        await page.click("#overlay-settings > summary"); // overlay options start folded
-        await valueIs(page, "#announce", "off");
-        await page.selectOption("#announce", "top");
+        // The banner, the exact size and the on-screen limit all live in the Control room's Overlay box now, open on
+        // the tab (live overlays follow the channel config); the OBS link stays the short address.
+        await page.locator("#sample-stage").scrollIntoViewIfNeeded(); // the picture loads once, then every size change reloads it
+        await page.waitForSelector("#sample-frame[src]", { timeout: 10000 });
+        await page.click("#tab-live");
+        await textIs(page, "#cr-overlay-title", "Overlay");
+        await countIs(page, "#overlay-settings", 0, "Stream setup keeps no overlay settings box");
+        await checkedIs(page, 'input[name="cr-announce"][value="off"]', true, "the banner starts off");
+        await page.click('#cr-announce label:has(input[name="cr-announce"][value="top"])');
         await waitText(page, "#announce-status", /within seconds/);
-        await page.waitForSelector("#announce:enabled");
+        await page.waitForSelector('input[name="cr-announce"]:enabled');
         assert.deepEqual(posts.at(-1).payload.patch, { announce: "top" });
         const obsLink = await page.inputValue("#obs-url");
         assert.ok(
           obsLink.endsWith("/o/nesszerra") && !obsLink.includes("?") && !obsLink.includes("size="),
           "the settings are not in the link",
         );
+        // the exact size slider and the character limit sit under a closed More
+        await visibleIs(page, "#size", false, "More starts closed");
+        await page.click("#overlay-more > summary");
         // The on-stream limit is a channel setting too; out-of-range values are refused before posting.
         await page.fill("#cap", "9");
         await page.locator("#cap").dispatchEvent("change");
@@ -2380,10 +2395,15 @@ try {
         await slide("96", "input");
         await textIs(page, "#size-label", "96px");
         await attrHas(page, "#demo", "href", /size=96$/);
-        await checkedIs(page, 'input[name="pick-size"][value="96"]', true, "the drag checks the large pick");
+        await checkedIs(
+          page,
+          '#cr-size-picks input[name="pick-size"][value="96"]',
+          true,
+          "the drag checks the large pick",
+        );
         assert.equal(posts.length, before, "a drag saves nothing");
         await slide("72", "input");
-        await checkedIs(page, 'input[name="pick-size"][value="96"]', false, "72 checks no pick");
+        await checkedIs(page, '#cr-size-picks input[name="pick-size"][value="96"]', false, "72 checks no pick");
         await slide("72", "change");
         await waitText(page, "#size-status", /^Saved\. Overlays resize to 72px within seconds\.$/);
         assert.deepEqual(posts.at(-1).payload.patch, { overlaySize: 72 });
@@ -2397,7 +2417,12 @@ try {
         await textIs(page, "#size-label", "72px");
         await attrHas(page, "#demo", "href", /size=72$/);
         await attrHas(page, "#sample-frame", "src", /size=72&/);
-        await checkedIs(page, 'input[name="pick-size"][value="96"]', false, "the refused size goes back");
+        await checkedIs(
+          page,
+          '#cr-size-picks input[name="pick-size"][value="96"]',
+          false,
+          "the refused size goes back",
+        );
         // a later refresh shows a saved 60 again: the slider, label, tiles and pictures all follow it
         await page.locator("#size").evaluate((n: HTMLInputElement) => n.blur());
         savedSize = 60;
@@ -2405,7 +2430,12 @@ try {
         await textIs(page, "#size-label", "60px");
         await attrHas(page, "#demo", "href", /size=60$/);
         await attrHas(page, "#sample-frame", "src", /size=60&/);
-        await checkedIs(page, 'input[name="pick-size"][value="60"]', true, "the refresh checks the medium pick");
+        await checkedIs(
+          page,
+          '#cr-size-picks input[name="pick-size"][value="60"]',
+          true,
+          "the refresh checks the medium pick",
+        );
       });
     }
   // 6b. Mod page walk review: a pending sprite with a walk shows its still, an animated canvas and the full four-frame
@@ -2647,53 +2677,65 @@ try {
       await textIs(page, "#check-title", "Stream setup: 1 of 3 steps done");
       await page.click("#setup-next a");
       await visibleIs(page, "#picks", true, "the picks show while OBS is not connected");
-      await checkedIs(page, 'input[name="pick-size"][value="60"]', true);
-      await checkedIs(page, 'input[name="pick-sound"][value="off"]', true);
       await checkedIs(
         page,
-        'input[name="pick-loot"][value="chill"]',
+        '#picks input[name="pick-loot"][value="chill"]',
         true,
         "the config's 30 min and no reminder check Chill",
       );
-      await checkedIs(page, 'input[name="pick-loot"][value="lively"]', false);
-      await checkedIs(page, 'input[name="pick-reply"][value="full"]', true);
+      await checkedIs(page, '#picks input[name="pick-loot"][value="lively"]', false);
+      await checkedIs(page, '#picks input[name="pick-reply"][value="full"]', true);
       await shot(page, "admin-picks-" + s.name, "#picks");
-      // a size pick saves the channel setting; the slider and the demo link follow it
-      await page.click('#picks label.pick:has(input[name="pick-size"][value="96"])');
-      await waitText(page, "#picks-status", /^Saved\. Character size: large \(96px\)\.$/);
-      assert.deepEqual(posts.at(-1)?.payload.patch, { overlaySize: 96 });
-      await valueIs(page, "#size", "96");
-      await checkedIs(page, 'input[name="pick-size"][value="96"]', true);
-      await attrHas(page, "#demo", "href", /size=96$/);
+      // the two bot picks stay here: a pick saves the channel setting and says so
       await page.click('#picks label.pick:has(input[name="pick-reply"][value="short"])');
       await waitText(page, "#picks-status", /^Saved\. Bot replies: compact\.$/);
       assert.deepEqual(posts.at(-1)?.payload.patch, { botCompact: true });
-      await checkedIs(page, 'input[name="pick-reply"][value="short"]', true, "the saved pick stays checked");
+      await checkedIs(page, '#picks input[name="pick-reply"][value="short"]', true, "the saved pick stays checked");
       // two fast picks: both are saved, in order
       const before = posts.length;
-      await page.click('#picks label.pick:has(input[name="pick-sound"][value="on"])');
       await page.click('#picks label.pick:has(input[name="pick-loot"][value="lively"])');
+      await page.click('#picks label.pick:has(input[name="pick-reply"][value="full"])');
       await waitText(page, "#picks-status", /^Saved\. Bot posts: loot every 15 min\.$/);
       const sent = posts.slice(before);
       assert.deepEqual(
         sent.map((b) => b.payload.patch),
-        [{ overlaySound: true }, { lootEveryMin: 15, reminderMin: 30 }],
+        [{ lootEveryMin: 15, reminderMin: 30 }, { botCompact: false }],
       );
       assert.ok(!sent.some((b) => "baseVersion" in b.payload), "another mod's save can't refuse a pick");
-      await checkedIs(page, 'input[name="pick-loot"][value="lively"]', true);
-      await checkedIs(page, 'input[name="pick-sound"][value="on"]', true);
+      await checkedIs(page, '#picks input[name="pick-loot"][value="lively"]', true);
+      await checkedIs(page, '#picks input[name="pick-reply"][value="full"]', true, "the second pick saved too");
       // a refused save puts the radio back on the saved pick and says why
       refuse = true;
-      await page.click('#picks label.pick:has(input[name="pick-reply"][value="full"])');
+      await page.click('#picks label.pick:has(input[name="pick-loot"][value="chill"])');
       await waitText(page, "#picks-status", /^Couldn't save: Config is locked by another mod\.$/);
       await checkedIs(
         page,
-        'input[name="pick-reply"][value="short"]',
+        '#picks input[name="pick-loot"][value="lively"]',
         true,
         "the refused pick goes back to the saved one",
       );
-      await checkedIs(page, 'input[name="pick-reply"][value="full"]', false);
+      await checkedIs(page, '#picks input[name="pick-loot"][value="chill"]', false);
       refuse = false;
+      // Fighter size and Duel sounds moved to the Control room's Overlay box: the size pick saves the channel setting
+      // and the slider and the demo link follow it, and the sound switch saves on its own row.
+      await page.click("#tab-live");
+      await checkedIs(page, '#cr-size-picks input[name="pick-size"][value="60"]', true, "Medium is the saved size");
+      await countIs(
+        page,
+        '#picks input[name="pick-size"], #picks input[name="pick-sound"]',
+        0,
+        "no size or sound pick is left on Stream setup",
+      );
+      await page.click('#cr-size-picks label:has(input[name="pick-size"][value="96"])');
+      await waitText(page, "#cr-size-status", /^Saved\. Character size: large \(96px\)\.$/);
+      assert.deepEqual(posts.at(-1)?.payload.patch, { overlaySize: 96 });
+      await valueIs(page, "#size", "96", "the size pick moves the exact slider");
+      await checkedIs(page, '#cr-size-picks input[name="pick-size"][value="96"]', true);
+      await attrHas(page, "#demo", "href", /size=96$/);
+      await checkedIs(page, "#switch-overlaySound", false, "the channel config has duel sounds off");
+      await page.locator("#switch-overlaySound").check();
+      await waitText(page, "#switch-overlaySound-status", /^Duel sounds on\./);
+      assert.deepEqual(posts.at(-1)?.payload.patch, { overlaySound: true });
       // OBS connects: the picks go away with the drag tile
       await textIs(page, "#live", "Waiting for OBS");
       overlays = 1;
@@ -2701,7 +2743,8 @@ try {
       await hidden(page, "#obs-drag");
       await hidden(page, "#picks", "the picks hide once OBS connects");
     });
-  // Without the PixFray bot, the two bot picks have nothing to change, so only size and sounds show.
+  // Without the PixFray bot the two bot picks have nothing to change, so the picks box hides; the Control room still
+  // offers fighter size and duel sounds.
   await withPage(sizes[0]!, async (page) => {
     await stubAdmin(page, {
       lb: board,
@@ -2717,11 +2760,12 @@ try {
     });
     await visit(page, "/admin/", "#setup-next:not([hidden])");
     await page.click("#setup-next a");
-    await visibleIs(page, '#picks input[name="pick-size"][value="60"]', true);
-    await hidden(page, '#picks fieldset:has(input[name="pick-loot"])', "no bot: no loot pick");
-    await hidden(page, '#picks fieldset:has(input[name="pick-reply"])', "no bot: no replies pick");
+    await hidden(page, "#picks", "no bot: nothing is left for the picks to change");
+    await page.click("#tab-live");
+    await visibleIs(page, '#cr-size-picks input[name="pick-size"][value="60"]', true, "no bot: size still shows");
+    await visibleIs(page, "#switch-overlaySound", true, "no bot: duel sounds still show");
   });
-  // 7p. Show overlay: the switch first on Stream setup, the notice above the tabs and its Show overlay button.
+  // 7p. Show overlay: the switch first in the Control room's Overlay box, the notice above the tabs and its button.
   for (const s of sizes)
     await withPage(s, async (page) => {
       let cfg: Loose = { ...config, overlayShown: true };
@@ -2748,20 +2792,21 @@ try {
       await visit(page, "/admin/", "#app:not([hidden])");
       await waitText(page, "#summary-title", /^Duels are live$/);
       await hidden(page, "#overlay-hidden-note");
+      // the Overlay box sits open on the Control room, and Show overlay is its first switch
+      await textIs(page, "#cr-overlay-title", "Overlay");
+      assert.equal(
+        await page.locator('.cr-overlay input[type="checkbox"]').first().getAttribute("id"),
+        "switch-overlayShown",
+        "Show overlay is the first switch in the Overlay box",
+      );
       await page.click("#tab-chat");
       await textHas(page, "#check-overlay [data-detail]", /^1 overlay is connected right now\.$/);
-      await textIs(page, "#overlay-settings > summary", "Overlay settings: show or hide, size, sounds, announcements");
       await textHas(
         page,
         "#troubleshoot ol li >> nth=0",
-        /Check that Show overlay is turned on under Overlay settings/,
+        /Check that Show overlay on stream is turned on on the Control room tab/,
       );
-      await page.click("#overlay-settings > summary");
-      assert.equal(
-        await page.locator("#overlay-switch-list input").first().getAttribute("id"),
-        "switch-overlayShown",
-        "Show overlay is the first switch on Stream setup",
-      );
+      await page.click("#tab-live");
       await checkedIs(page, "#switch-overlayShown", true);
       await page.locator("#switch-overlayShown").uncheck();
       await waitText(
@@ -2786,11 +2831,15 @@ try {
         if (tab === "rules") {
           const firstId = await page.evaluate(() => {
             const groups = [...document.querySelectorAll("#config-fields .config-group")];
-            const group = groups.find((g) => g.querySelector("legend")?.textContent === "Overlay");
+            const group = groups.find((g) => g.querySelector("legend")?.textContent?.trim() === "Overlay");
             return group?.querySelector("input")?.id ?? "";
           });
-          assert.equal(firstId, "cfg-overlayShown", "Show overlay is the first rule in Overlay");
-          await checkedIs(page, "#cfg-overlayShown", false);
+          assert.equal(firstId, "", "the Rules tab has no Overlay group any more");
+          await countIs(page, "#cfg-overlayShown", 0, "Show overlay is not a rule");
+        }
+        if (tab === "live") {
+          await checkedIs(page, "#switch-overlayShown", false, "the Overlay box shows the saved state");
+          await visibleIs(page, "#cr-hidden-cover", true, "the picture says the overlay is hidden");
         }
       }
       await page.click("#tab-live");
@@ -2888,24 +2937,148 @@ try {
       await page.click("#tab-rules");
       const firstId = await page.evaluate(() => {
         const groups = [...document.querySelectorAll("#config-fields .config-group")];
-        const group = groups.find((g) => g.querySelector("legend")?.textContent === "Overlay");
+        const group = groups.find((g) => g.querySelector("legend")?.textContent?.trim() === "Overlay");
         return group?.querySelector("input")?.id ?? "";
       });
-      assert.equal(firstId, "cfg-overlayShown", "Show overlay is the first rule in Overlay");
-      await checkedIs(page, "#cfg-overlayShown", true);
-      assert.equal(
-        await page.locator("#cfg-overlayShown").evaluate((el) => el.closest("label")?.classList.contains("changed")),
-        false,
-        "an absent overlayShown is not marked changed",
-      );
+      assert.equal(firstId, "", "the Rules tab has no Overlay group any more");
+      await countIs(page, "#cfg-overlayShown", 0, "Show overlay is not a rule");
       assert.equal(
         await page.locator("#config-bar").evaluate((el) => el.classList.contains("dirty")),
         false,
         "an absent overlayShown leaves the save bar clean",
       );
       await disabledIs(page, "#config-save", true);
-      await page.click("#tab-chat");
+      await page.click("#tab-live");
+      // the Control room reads an absent overlayShown as on, the way the overlay renders it
       await checkedIs(page, "#switch-overlayShown", true);
+      await visibleIs(page, "#cr-hidden-cover", false, "no hidden cover while the overlay is shown");
+    });
+  // 7r. The Control room: its label, the desk above the fold at 1280x900, the phone order at 390, the live picture's
+  //     lifecycle, and what the picture says when OBS isn't open, the arena is empty or the overlay is hidden.
+  for (const s of sizes)
+    await withPage(slow(9, s), async (page, context) => {
+      let cfg: Loose = { ...config }; // Loose: the channel config, read and saved field by field
+      let overlays = 0;
+      let players: Loose[] = []; // Loose: the snapshot's player rows
+      await stubAdmin(page, {
+        lb: board,
+        snapshot: () => ({
+          ...botSite,
+          chatStatus: chatOn({ source: "twitch", createdAt: now }),
+          config: cfg,
+          configVersion: 1,
+          players,
+          overlays,
+          firstOverlayAt: overlays ? now : 0,
+        }),
+      });
+      // The picture is the real overlay page in a frame. Here it answers nothing: these checks read the frame
+      // element and the page around it, never its pixels.
+      await context.route("**/overlay.html*", (r) =>
+        r.fulfill({ contentType: "text/html", body: "<!doctype html><title>overlay</title>" }),
+      );
+      await visit(page, "/admin/", "#app:not([hidden])");
+      await waitText(page, "#summary-title", /^Duels are live$/);
+      // the first tab is the Control room, and it opens on it
+      await textIs(page, "#tab-live", "Control room");
+      await attrIs(page, "#tab-live", "aria-selected", "true", "the Control room is the open tab");
+      await visibleIs(page, "#panel-live", true);
+      if (s.name === "1280") {
+        // nothing was scrolled: the picture and the main overlay controls are already on screen
+        assert.equal(await page.evaluate(() => scrollY), 0, "the Control room opens at the top");
+        const fold = page.viewportSize()!.height; // newPage sets a viewport
+        const bottom = async (sel: string) => {
+          const b = await box(page, sel);
+          return b.y + b.height;
+        };
+        for (const sel of [
+          "#cr-stage",
+          ".cr-overlay",
+          "#switch-overlayShown",
+          "#cr-size-picks",
+          "#switch-overlayBubbles",
+          "#switch-overlayFx",
+          "#switch-overlaySound",
+          "#cr-announce",
+        ])
+          assert.ok((await bottom(sel)) <= fold, sel + " is above the 1280x900 fold");
+        assert.ok(
+          (await box(page, "#cr-stage")).width > (await box(page, ".cr-overlay")).width,
+          "the picture is the wide half of the desk",
+        );
+      }
+      if (s.name === "390") {
+        // a phone reads: the picture, the Overlay box, the moderation buttons, then the lists
+        const at = (sel: string) => page.locator(sel).evaluate((el) => el.getBoundingClientRect().top + scrollY); // each one is on the page
+        const stage = await at("#cr-stage"),
+          desk = await at(".cr-overlay"),
+          mod = await at(".moderation"),
+          list = await at("#duels");
+        assert.ok(stage < desk && desk < mod && mod < list, `390 order: ${stage}, ${desk}, ${mod}, ${list}`);
+      }
+      // the Overlay box carries the short OBS link too, so nothing about the overlay needs another tab
+      await valueHas(page, "#cr-obs-url", /\/o\/nesszerra$/, "the OBS link sits in the Overlay box");
+      await countIs(page, "#cr-copy-link", 1, "beside its Copy link button");
+      // the live picture: the preview link, silent by being a framed preview, and never a thing to click or tab into
+      await countIs(page, "#cr-frame", 1, "the Control room mounts the picture");
+      await attrIs(page, "#cr-frame", "tabindex", "-1", "the picture never takes keyboard focus");
+      await attrHas(page, "#cr-frame", "title", /nesszerra/); // it says whose overlay the reader is looking at
+      await attrHas(page, "#cr-frame", "src", /preview=1/); // a viewer connection, never counted as an OBS overlay
+      assert.equal(
+        await page.locator("#cr-frame").evaluate((el) => getComputedStyle(el).pointerEvents),
+        "none",
+        "the picture is a monitor, not a page to click through",
+      );
+      // leaving the tab, or going back behind the gate, takes the picture away so it holds no connection
+      for (const away of ["rules", "chat"]) {
+        await page.click("#tab-" + away);
+        await countIs(page, "#cr-frame", 0, "the picture goes when the " + away + " tab opens");
+      }
+      await page.click("#tab-live");
+      await countIs(page, "#cr-frame", 1, "the picture returns with the tab");
+      await page.evaluate(() => {
+        document.querySelector<HTMLElement>("#app")!.hidden = true; // the page has this element
+      });
+      await countIs(page, "#cr-frame", 0, "no picture while the page sits behind the gate");
+      await page.evaluate(() => {
+        document.querySelector<HTMLElement>("#app")!.hidden = false; // as above
+      });
+      await countIs(page, "#cr-frame", 1, "and it comes back past the gate");
+      // no OBS overlay open: the caption says so under the picture and points at the setup step
+      await textHas(page, "#cr-obs-status", /Not open in OBS/);
+      await textIs(page, "#cr-obs-setup-link", "Open OBS setup");
+      // an empty arena says fighters come from chat
+      await visibleIs(page, "#cr-empty-note", true, "the picture says what stands on an empty stage");
+      await textHas(page, "#cr-empty-note", /No fighters on stage yet\. Fighters appear when viewers chat\./);
+      await hidden(page, "#cr-hidden-cover", "no cover while the overlay is shown");
+      await clickSteady(page, "#cr-obs-setup-link");
+      await visibleIs(page, "#panel-chat", true, "the caption opens Stream setup");
+      assert.equal(new URL(page.url()).hash, "#chat", "and the tab address follows");
+      await visibleIs(page, "#check-overlay", true, "the OBS step is the one it opens");
+      assert.equal(await page.evaluate(() => document.activeElement?.id), "check-overlay", "the step takes focus");
+      // OBS open: the caption changes and stops offering the step
+      overlays = 1;
+      await page.reload();
+      await page.waitForSelector("#app:not([hidden])");
+      await page.click("#tab-live");
+      await textHas(page, "#cr-obs-status", /OBS connected/);
+      await countIs(page, "#cr-obs-setup-link", 0, "no setup link once OBS is open");
+      // a fighter on stage retires the empty line
+      players = [{ ...board[0], hp: 62, lastSeen: now, registered: true, respawnAt: 0 }];
+      await page.reload();
+      await page.waitForSelector("#app:not([hidden])");
+      await page.click("#tab-live");
+      await hidden(page, "#cr-empty-note", "the empty line goes once a fighter is on stage");
+      // the overlay hidden on stream: the picture says so, and the Overlay box reads the same state
+      cfg = { ...cfg, overlayShown: false };
+      await page.reload();
+      await page.waitForSelector("#app:not([hidden])");
+      await page.click("#tab-live");
+      await visibleIs(page, "#cr-hidden-cover", true, "the picture is covered when the overlay is hidden");
+      await textHas(page, "#cr-hidden-cover", /Hidden on stream/);
+      await hidden(page, "#cr-empty-note", "the cover speaks instead of the empty-stage line");
+      await checkedIs(page, "#switch-overlayShown", false, "the Overlay box reads the hidden state");
+      await shot(page, "admin-control-room-" + s.name);
     });
   // 7a. Chat commands: shown while the PixFray bot reads chat; add, edit, delete and set a counter.
   for (const s of sizes)
@@ -3208,11 +3381,9 @@ try {
         channelState: "on",
       }),
     });
-    await visit(page, "/admin/?channel=miolafff#chat", "#app:not([hidden])");
-    // the field sits in a closed details: open it the way a person would
-    await page.evaluate(() => {
-      for (const d of document.querySelectorAll("details")) if (d.querySelector("#cap")) d.open = true;
-    });
+    await visit(page, "/admin/?channel=miolafff#live", "#app:not([hidden])");
+    // the field sits in a closed More on the Control room: open it the way a person would
+    await page.click("#overlay-more > summary");
     await page.fill("#cap", "45");
     await page.focus("#cap");
     await page.waitForTimeout(11000);
@@ -4729,64 +4900,88 @@ try {
     );
   });
 
-  // Pick groups: every group fits its column, no two tiles or columns overlap, the size tiles stay in one row and every
-  // tile is at least 44 px high, at 390, 1101, 1280 and 1440 wide.
+  // Pick groups: every group fits its column, no two tiles or columns overlap, a group's tiles stay in one row and
+  // every tile is tall enough, at 390, 1101, 1280 and 1440 wide. The two bot picks stay on Stream setup; fighter size
+  // and the banner are the Control room's segmented groups.
   for (const width of [390, 1101, 1280, 1440])
     await withPage({ width, height: 800 }, async (page, context) => {
       await openSetup(page, context, newState());
       await visibleIs(page, "#picks", true, "picks " + width + ": the picks show");
-      const geometry = await page.evaluate(() => {
-        const rect = (el: Element) => {
-          const r = el.getBoundingClientRect();
-          return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, height: r.height };
-        };
-        const shown = (sel: string) =>
-          [...document.querySelectorAll<HTMLElement>(sel)].filter((el) => el.getClientRects().length > 0);
-        const label = (el: Element) => el.querySelector("strong")?.textContent?.trim() ?? "";
-        return {
-          columns: shown("#picks fieldset:has(label.pick)").map((el) => ({ name: label(el), ...rect(el) })),
-          groups: shown("#picks .picks").map((el) => ({
-            size: el.querySelector('input[name="pick-size"]') !== null,
-            rows: new Set([...el.querySelectorAll("label.pick")].map((t) => Math.round(t.getBoundingClientRect().top)))
-              .size,
-            column: el.closest("fieldset") ? rect(el.closest("fieldset") as Element) : null, // the fieldset is the column
-            ...rect(el),
-          })),
-          tiles: shown("#picks label.pick").map((el) => ({ name: label(el), ...rect(el) })),
-        };
-      });
+      // one measure pass over a container: the boxes that hold a group, the groups and their tiles
+      const measure = (root: string, tileMin: number) =>
+        page.evaluate(
+          ([sel, min]) => {
+            const rect = (el: Element) => {
+              const r = el.getBoundingClientRect();
+              return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, height: r.height };
+            };
+            const shown = (list: string) =>
+              [...document.querySelectorAll<HTMLElement>(sel + " " + list)].filter(
+                (el) => el.getClientRects().length > 0,
+              );
+            const holder = (el: Element) => el.closest("fieldset, .cr-item");
+            // a column is named by its legend or its row label; a tile by the text it shows
+            const head = (el: Element) =>
+              el.matches("fieldset, .cr-item")
+                ? (el.querySelector("legend, .cr-row > span")?.textContent?.trim() ?? "")
+                : (el.textContent?.trim().replace(/\s+/g, " ") ?? "");
+            return {
+              min,
+              columns: shown("fieldset, .cr-item").map((el) => ({ name: head(el), ...rect(el) })),
+              groups: shown(".picks, .cr-seg").map((el) => ({
+                name: holder(el)?.querySelector("legend, .cr-row > span")?.textContent?.trim() ?? "",
+                rows: new Set([...el.querySelectorAll("label")].map((t) => Math.round(t.getBoundingClientRect().top)))
+                  .size,
+                column: holder(el) ? rect(holder(el) as Element) : null, // the box that holds the group
+                ...rect(el),
+              })),
+              tiles: shown(".picks label.pick, .cr-seg label").map((el) => ({ name: head(el), ...rect(el) })),
+            };
+          },
+          [root, tileMin] as const,
+        );
+      type Desk = Awaited<ReturnType<typeof measure>>;
       const overlaps = (a: { left: number; right: number; top: number; bottom: number }, b: typeof a) =>
         a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
-      assert.ok(geometry.tiles.length >= 6, "picks " + width + ": the six or more tiles show");
-      geometry.tiles.forEach((a, i) =>
-        geometry.tiles.slice(i + 1).forEach((b) => {
-          assert.ok(!overlaps(a, b), "picks " + width + ": tile " + a.name + " overlaps tile " + b.name);
-        }),
-      );
-      geometry.columns.forEach((a, i) =>
-        geometry.columns.slice(i + 1).forEach((b) => {
-          assert.ok(!overlaps(a, b), "picks " + width + ": column " + a.name + " overlaps " + b.name);
-        }),
-      );
-      for (const group of geometry.groups) {
-        assert.ok(group.column, "picks " + width + ": a group sits in a fieldset");
-        assert.ok(
-          group.left >= group.column.left - 0.5 && group.right <= group.column.right + 0.5,
-          "picks " +
-            width +
-            ": a group runs past its column, group " +
-            group.left +
-            "-" +
-            group.right +
-            ", column " +
-            group.column.left +
-            "-" +
-            group.column.right,
+      const check = (label: string, geometry: Desk) => {
+        assert.ok(geometry.tiles.length >= 4, label + ": the four or more tiles show");
+        geometry.tiles.forEach((a, i) =>
+          geometry.tiles.slice(i + 1).forEach((b) => {
+            assert.ok(!overlaps(a, b), label + ": tile " + a.name + " overlaps tile " + b.name);
+          }),
         );
-        if (group.size) assert.equal(group.rows, 1, "picks " + width + ": the three size tiles share one row");
-      }
-      for (const tile of geometry.tiles)
-        assert.ok(tile.height >= 44, "picks " + width + ": tile " + tile.name + " is " + tile.height + " px high");
+        geometry.columns.forEach((a, i) =>
+          geometry.columns.slice(i + 1).forEach((b) => {
+            assert.ok(!overlaps(a, b), label + ": column " + a.name + " overlaps " + b.name);
+          }),
+        );
+        assert.ok(geometry.groups.length >= 2, label + ": the groups show");
+        for (const group of geometry.groups) {
+          assert.ok(group.column, label + ": a group sits in its box");
+          assert.ok(
+            group.left >= group.column.left - 0.5 && group.right <= group.column.right + 0.5,
+            label +
+              ": a group runs past its column, " +
+              group.name +
+              " " +
+              group.left +
+              "-" +
+              group.right +
+              ", column " +
+              group.column.left +
+              "-" +
+              group.column.right,
+          );
+          assert.equal(group.rows, 1, label + ": " + group.name + " keeps its tiles in one row");
+        }
+        for (const tile of geometry.tiles)
+          assert.ok(tile.height >= geometry.min, label + ": tile " + tile.name + " is " + tile.height + " px high");
+      };
+      check("picks " + width, await measure("#picks", 44));
+      await page.click("#tab-live");
+      await visibleIs(page, "#cr-size-picks", true, "control room " + width + ": the Overlay box shows");
+      check("control room " + width, await measure(".cr-overlay", width <= 900 ? 44 : 36));
+      await countIs(page, ".cr-overlay .cr-seg", 2, "the Overlay box holds the size and banner groups");
     });
 
   // B3: two duels in a row play Bean against Mochi in the picture, Bean wins both, and nothing leaves the page.
@@ -4904,23 +5099,21 @@ try {
     });
   });
 
-  // B5: the three saved picks save, and a failed save puts the pick back with a message and no chat line. A size pick
-  // saves the channel setting and moves the slider and the picture.
+  // B5: the picks save, and a failed save puts the pick back with a message and no chat line. Fighter size and Duel
+  // sounds now sit in the Control room's Overlay box: the size pick saves the channel setting and moves the slider,
+  // the picks and the picture, and the sound switch saves on its own.
   await withPage({ width: 1280, height: 800 }, async (page, context) => {
     const state = newState();
     state.refuse = true;
     const { posts } = await openSetup(page, context, state);
-    const pick = (name: string, value: string) =>
-      '#picks label.pick:has(input[name="' + name + '"][value="' + value + '"])';
+    const pick = (name: string, value: string, where = "#picks") =>
+      where + ' label:has(input[name="' + name + '"][value="' + value + '"])';
     const save = async (sel: string) => {
       await Promise.all([
         page.waitForResponse((res) => res.request().method() === "POST" && res.url().includes("/api/admin/nesszerra")),
         page.click(sel),
       ]);
     };
-    await save(pick("pick-sound", "on"));
-    await waitText(page, "#picks-status", /Couldn't save/, { timeout: 10000 });
-    await checkedIs(page, 'input[name="pick-sound"][value="off"]', true, "B5: the failed sound pick goes back to off");
     await save(pick("pick-loot", "lively"));
     await waitText(page, "#picks-status", /Couldn't save/, { timeout: 10000 });
     await checkedIs(
@@ -4937,20 +5130,47 @@ try {
       true,
       "B5: the failed reply pick goes back to full",
     );
+    // Duel sounds is a switch in the Overlay box now, so its failed save speaks through its own status, not the chat.
+    await page.click("#tab-live");
+    await save("#switch-overlaySound");
+    await waitText(page, "#switch-overlaySound-status", /Couldn't save/, { timeout: 10000 });
+    await checkedIs(page, "#switch-overlaySound", false, "B5: the failed sound switch goes back to off");
+    await save(pick("pick-size", "96", "#cr-size-picks"));
+    await waitText(page, "#cr-size-status", /Couldn't save/, { timeout: 10000 });
+    await checkedIs(
+      page,
+      '#cr-size-picks input[name="pick-size"][value="60"]',
+      true,
+      "B5: the failed size pick goes back to medium",
+    );
     assert.equal(await countLines(page, "Duel sounds"), 0, "B5: a failed save says nothing in the chat");
     state.refuse = false;
-    await save(pick("pick-sound", "on"));
-    await waitText(page, "#picks-status", /^Saved\. Duel sounds: hits play in OBS\.$/, { timeout: 10000 });
+    await save("#switch-overlaySound");
+    await waitText(page, "#switch-overlaySound-status", /^Duel sounds on\./, { timeout: 10000 });
+    assert.deepEqual(posts.at(-1)?.payload.patch, { overlaySound: true }, "B5: the switch saves its own field");
+    assert.equal(typeof posts.at(-1)?.payload.baseVersion, "number", "B5: a switch save sends the version it read");
+    await save(pick("pick-size", "96", "#cr-size-picks"));
+    await waitText(page, "#cr-size-status", /^Saved\. Character size: large \(96px\)\.$/, { timeout: 10000 });
+    assert.deepEqual(
+      posts.slice(-1).map((b) => b.payload.patch),
+      [{ overlaySize: 96 }],
+      "B5: the size pick saves the channel setting once",
+    );
+    assert.equal(posts.at(-1)?.payload.baseVersion, undefined, "B5: a pick sends no baseVersion");
+    await valueIs(page, "#size", "96", "B5: the size pick moves the slider");
+    await textIs(page, "#size-label", "96px", "B5: and its label");
+    await attrHas(page, "#demo", "href", /size=96$/);
+    await page.click("#tab-chat");
     await save(pick("pick-loot", "lively"));
     await waitText(page, "#picks-status", /^Saved\. Bot posts: loot every 15 min\.$/, { timeout: 10000 });
     await save(pick("pick-reply", "short"));
     await waitText(page, "#picks-status", /^Saved\. Bot replies: compact\.$/, { timeout: 10000 });
+    await attrHas(page, "#sample-frame", "src", /size=96/); // B5: the size pick reloads the picture at 96
     assert.deepEqual(
-      posts.slice(-3).map((b) => b.payload.patch),
-      [{ overlaySound: true }, { lootEveryMin: 15, reminderMin: 30 }, { botCompact: true }],
+      posts.slice(-2).map((b) => b.payload.patch),
+      [{ lootEveryMin: 15, reminderMin: 30 }, { botCompact: true }],
       "B5: the saved picks, in order",
     );
-    await textHas(page, "#test-log", /PixFray: Duel sounds are on\./, "B5: the sound line");
     await textHas(
       page,
       "#test-log",
@@ -4958,25 +5178,10 @@ try {
       "B5: the loot line",
     );
     await textHas(page, "#test-log", /PixFray: Bot replies are compact\./, "B5: the reply line");
-    const before = posts.length;
-    await page.click(pick("pick-size", "96"));
-    await valueIs(page, "#size", "96", "B5: the size pick moves the slider");
-    assert.match(
-      (await page.locator("#sample-frame").getAttribute("src")) ?? "",
-      /size=96/,
-      "B5: the size pick reloads the picture at 96",
-    );
     await textHas(page, "#test-log", /PixFray: Characters are large\./, "B5: the size line");
-    await waitText(page, "#picks-status", /^Saved\. Character size: large \(96px\)\.$/, { timeout: 10000 });
-    assert.deepEqual(
-      posts.slice(before).map((b) => b.payload.patch),
-      [{ overlaySize: 96 }],
-      "B5: the size pick saves the channel setting once",
-    );
-    await attrHas(page, "#demo", "href", /size=96$/);
     const lines = await logLines(page);
     assert.equal(
-      lines.find((line) => line.text.includes("Duel sounds are on"))?.tone,
+      lines.find((line) => line.text.includes("Bot replies are compact"))?.tone,
       "n-bot",
       "B5: the pick line takes the bot tone",
     );
@@ -5072,6 +5277,9 @@ try {
       undefined,
       { timeout: 10000 },
     );
+    // (c) the exact size slider sits under More on the Control room tab; the duel needs the picture on this tab, so
+    // the test drives the same slider from here rather than switching tabs mid-duel.
+    await countIs(page, "#panel-live #overlay-more #size", 1, "(c) the slider's home is the Control room's More");
     await Promise.all([
       page.waitForResponse((res) => res.request().method() === "POST" && res.url().includes("/api/admin/nesszerra")),
       page.evaluate(() => {

@@ -1,0 +1,399 @@
+/* Control room tab: the live overlay picture, its moderation bar and the Overlay box share the first screen. */
+
+/* Chrome: the header, the tabs and the page top are cut so the desk sits above the fold at 1280x900. */
+.admin-page main.page {
+  padding-top: var(--space-4);
+}
+.admin-page .page-header.compact {
+  padding-bottom: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+.admin-page .tabs {
+  margin-bottom: var(--space-4);
+}
+
+/* The arena state as one bar: words left, actions right, the next step on a line of its own. */
+.admin-page #panel-live > .summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-2) var(--space-4);
+}
+#summary-title {
+  font-size: var(--text-md);
+  margin: 0;
+}
+#summary-text {
+  font-size: var(--text-sm);
+  color: var(--text-2);
+  margin: 0;
+}
+.admin-page #panel-live > .summary .toolbar {
+  margin-left: auto;
+  gap: var(--space-2);
+}
+/* nothing to offer yet: the bar collapses instead of holding an empty row */
+.admin-page #panel-live > .summary .toolbar:not(:has(button:not([hidden]))) {
+  display: none;
+}
+#summary-status:empty {
+  display: none;
+  min-height: 0;
+  margin: 0;
+}
+#setup-next {
+  flex: 1 0 100%;
+  margin: 0;
+}
+
+/* The four numbers: one short row under the summary. */
+.admin-page #panel-live > .summary + .section {
+  margin-top: var(--space-3);
+}
+#stats {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+#stats .stat {
+  padding: var(--space-2) var(--space-3);
+}
+#stats .label,
+#stats .delta {
+  font-size: var(--text-xs);
+}
+#stats .value {
+  font-size: var(--text-lg);
+  margin-top: 2px;
+}
+#stats .value.word {
+  font-size: var(--text-md);
+}
+@media (max-width: 760px) {
+  #stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* The desk: picture and moderation on the left, the Overlay box the full height on the right. */
+.control-desk {
+  display: grid;
+  margin-top: var(--space-4);
+}
+@media (min-width: 901px) {
+  .control-desk {
+    grid-template-columns: minmax(0, 1fr) 380px;
+    grid-template-rows: auto 1fr;
+    grid-template-areas:
+      "stage overlay"
+      "mod overlay";
+    gap: var(--space-3) var(--space-5);
+    align-items: start;
+  }
+}
+/* under 1080px the Overlay box would squeeze the picture past its readable width */
+@media (min-width: 901px) and (max-width: 1080px) {
+  .control-desk {
+    grid-template-columns: minmax(0, 1fr) 340px;
+    gap: var(--space-3) var(--space-4);
+  }
+}
+@media (max-width: 900px) {
+  .control-desk {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
+    grid-template-areas:
+      "stage"
+      "overlay"
+      "mod";
+    gap: var(--space-4);
+  }
+}
+.cr-stagebox {
+  grid-area: stage;
+  margin: 0;
+  min-width: 0;
+}
+.cr-overlay {
+  grid-area: overlay;
+  min-width: 0;
+}
+.control-desk > .moderation {
+  grid-area: mod;
+  margin-top: 0;
+  min-width: 0;
+}
+.control-desk .moderation .toolbar {
+  gap: var(--space-2);
+}
+#action-status:empty {
+  display: none;
+  min-height: 0;
+  margin: 0;
+}
+@media (max-width: 900px) {
+  .control-desk .moderation .btn {
+    min-height: 44px;
+  }
+}
+
+/* The live overlay: the real page in a frame, so the arena shows through wherever the overlay is transparent. */
+.cr-stage {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg) url("/assets/scene/island.webp") center / cover no-repeat;
+}
+.cr-stage::after {
+  content: "";
+  position: absolute;
+  inset: 6px;
+  border: 10px solid transparent;
+  border-image: var(--lock) 10;
+  pointer-events: none;
+  z-index: 3;
+}
+.cr-frame-slot {
+  position: absolute;
+  inset: 0;
+}
+/* pointer-events: the picture is a monitor, not a second page to click through. */
+.cr-stage iframe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border: 0;
+  color-scheme: normal;
+  pointer-events: none;
+}
+.cr-hidden-cover {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-content: center;
+  gap: var(--space-1);
+  text-align: center;
+  padding: var(--space-4);
+  background: var(--panel);
+}
+.cr-hidden-cover strong {
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  font-weight: 650;
+}
+.cr-hidden-cover span {
+  font-size: var(--text-sm);
+  color: var(--text-2);
+}
+/* an empty arena reads as an empty stage, so the line sits on it rather than replacing it */
+.cr-empty {
+  position: absolute;
+  left: var(--space-4);
+  right: var(--space-4);
+  bottom: var(--space-4);
+  z-index: 1;
+  margin: 0 auto;
+  width: fit-content;
+  max-width: calc(100% - var(--space-6));
+  padding: var(--space-1) var(--space-3);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+  color: var(--text-2);
+  text-align: center;
+  pointer-events: none;
+}
+.cr-caption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+  margin-top: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--text-2);
+}
+.cr-obs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* The Overlay box: every overlay control in one place, each row saving on its own. */
+.cr-overlay.card {
+  padding: var(--space-4);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+#cr-overlay-title {
+  font-size: var(--text-lg);
+  margin: 0 0 var(--space-2);
+}
+.cr-item {
+  border-bottom: 1px solid var(--border);
+}
+.cr-switch-row,
+.cr-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: 44px;
+  padding: var(--space-1) 0;
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--text);
+}
+.cr-switch-row {
+  cursor: pointer;
+}
+.cr-switch-row input[type="checkbox"][role="switch"] {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 38px;
+  height: 22px;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  cursor: pointer;
+}
+.cr-switch-row input[type="checkbox"][role="switch"]::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 14px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--text-3);
+}
+.cr-switch-row input[type="checkbox"][role="switch"]:checked {
+  border-color: var(--trim);
+  background: var(--accent-soft);
+}
+.cr-switch-row input[type="checkbox"][role="switch"]:checked::after {
+  left: 19px;
+  background: var(--trim);
+}
+.cr-switch-row input[type="checkbox"][role="switch"]:disabled {
+  cursor: not-allowed;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cr-switch-row input[type="checkbox"][role="switch"]::after {
+    transition: left 0.18s ease;
+  }
+}
+/* one joined bar per choice group: the picked option is locked, not filled gold */
+.cr-seg {
+  display: inline-flex;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(--bg);
+}
+.cr-seg label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  white-space: nowrap;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.cr-seg label + label {
+  border-left: 1px solid var(--border);
+}
+.cr-seg label:hover {
+  color: var(--text);
+}
+.cr-seg input[type="radio"] {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+}
+.cr-seg label:has(:checked) {
+  background: var(--accent-soft);
+  color: var(--text);
+  font-weight: 650;
+  box-shadow: inset 0 0 0 1px var(--trim);
+}
+.cr-seg label:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px; /* the bar clips its own edges, so the ring is drawn inside the option */
+}
+.cr-seg label:has(:disabled) {
+  cursor: not-allowed;
+}
+@media (max-width: 900px) {
+  .cr-seg label {
+    min-height: 44px;
+  }
+}
+/* an idle status row holds no height: the saving, saved and failed lines push the box open only when they speak */
+.cr-overlay .status:empty {
+  display: none;
+  min-height: 0;
+  margin: 0;
+}
+.cr-overlay .status:not(:empty) {
+  margin: 0 0 var(--space-2);
+}
+.cr-linkrow {
+  position: relative; /* holds the sr-only label the row is read with */
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+.cr-link-input {
+  flex: 1 1 180px;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+.cr-linkrow .btn {
+  flex: none;
+}
+.cr-more {
+  margin-top: var(--space-3);
+  border-top: 1px solid var(--border);
+  padding-top: var(--space-2);
+}
+.cr-more > summary {
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+  cursor: pointer;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-2);
+}
+.cr-more[open] > summary {
+  margin-bottom: var(--space-2);
+}
+.cr-more .stack > * + * {
+  margin-top: var(--space-3);
+}
+@media (max-width: 900px) {
+  .cr-more > summary {
+    min-height: 44px;
+  }
+}
