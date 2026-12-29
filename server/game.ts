@@ -148,6 +148,7 @@ function normalizeConfig(config: { [key: string]: unknown } | null | undefined):
     }
   }
   delete merged.relayLeaseMs;
+  delete merged.lootDropWaitMin; // !drop waited this long after the last drop until 0.41
   delete merged.giveMaxPerStream; // !give's per-stream limit, removed 2026-12-05
   // every field was checked above, or reset to its default
   return merged as Config;
@@ -975,7 +976,6 @@ const CONFIG_CHECKS: { [key in Exclude<keyof Config, "abilities">]: Check } = {
   overlaySize: int(24, 96),
   lootEveryMin: (value) => value === 0 || int(10, 240)(value),
   lootWindowSec: int(10, 300),
-  lootDropWaitMin: int(0, 60),
   lootStreamerLuck: int(0, 100),
   lootOwnedCommon: int(1, 500),
   lootOwnedRare: int(1, 500),
@@ -999,7 +999,7 @@ function validateConfigPatch(patch: Untrusted): { ok: true; patch: ConfigPatch }
   if (!isObject(patch)) return { ok: false, reason: "invalid_config" };
   const out: ConfigPatch = {};
   for (const [key, value] of Object.entries(patch)) {
-    if (key === "relayLeaseMs") continue; // the relay's old field: old history versions may carry it, so rollbacks skip it
+    if (key === "relayLeaseMs" || key === "lootDropWaitMin") continue; // retired: old versions may carry them
     if (key === "abilities") {
       if (!isObject(value)) return { ok: false, reason: "invalid_config_abilities" };
       const abilities: { [name: string]: { [field: string]: number } } = {};

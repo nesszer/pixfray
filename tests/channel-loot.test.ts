@@ -39,7 +39,7 @@ test("loot: an open is stamped and its window opened at the clock's time", async
     stampWhileOpening = Number(r.sql("SELECT opening_at FROM loot_drop WHERE id = 1")[0]!.opening_at);
     return now + 5000 * ++calls;
   };
-  assert.equal(await openLootDrop(r, "nesszerra", now, false, [], later), "");
+  assert.equal(await openLootDrop(r, "nesszerra", now, [], later), "");
   assert.equal(stampWhileOpening, now + 5000, "the reservation carries the clock's time when it was taken");
   assert.equal(lootOpenAt(r), now + 10_000 + 60_000, "the 60 second window starts at the clock's time");
 });
@@ -298,7 +298,6 @@ test("loot: the window's close posts one summary naming the winners; a later !lo
   );
   assert.equal(await r.line("u1", "alice", "!loot"), "", "then silent");
   // The next drop opens: everyone may be told again after it.
-  r.ctx.storage.sql.exec("UPDATE loot_drop SET opened_at = ? WHERE id = 1", Date.now() - 5 * 60_000 - 1000);
   await r.line("u7", "modmia", "!drop", { mod: true });
   assert.equal(r.sql("SELECT user_id FROM loot_closed").length, 0, "emptied at the open");
   assert.match(await r.line("u2", "bob", "!loot"), /^@bob grabbed /, "bob rolls in the new drop");
@@ -329,7 +328,6 @@ test("loot overlay: the open, each paying grab and the close reach open overlays
   assert.deepEqual(shown().at(-1), closed, "the close");
   // Off: a drop still runs in chat, and overlays show nothing.
   assert.equal((await r.admin("config", { patch: { lootOverlay: false } }, OWNER)).body.ok, true);
-  r.ctx.storage.sql.exec("UPDATE loot_drop SET opened_at = ? WHERE id = 1", Date.now() - 5 * 60_000 - 1000);
   await r.line("u7", "modmia", "!drop", { mod: true });
   assert.ok(lootOpenAt(r) > Date.now(), "the drop opened");
   assert.deepEqual(shown().at(-1), closed, "the overlay is told nothing is open");
@@ -397,36 +395,43 @@ test("loot: a new account's !loot rolls nothing even before its age is known", a
   );
 });
 
-test("loot: a manual !drop waits lootDropWaitMin (5 by default, 0 = none) after the last window opened; an automatic drop doesn't wait", async (t) => {
+test("loot: a mod's !drop opens right after any drop, and never moves or replaces the automatic one", async (t) => {
   const tw = fakeTwitch(t);
   const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
+  const nextAt = () => Number(r.sql("SELECT next_at FROM loot_drop WHERE id = 1")[0]!.next_at);
   await r.say("u1", "alice", "!ranks"); // the room learns the bot and the channel, as the timed-drop test does
   await r.devLive(true);
-  await r.line("u2", "modmia", "!drop", { mod: true });
-  await r.postLoot("nesszerra", lootOpenAt(r));
-  assert.equal(
-    await r.line("u2", "modmia", "!drop", { mod: true }),
-    "The next loot drop can start in 5 min.",
-    "refused",
-  );
-  assert.equal(tw.sent.length, 2, "refused: only the open and unclaimed lines went out");
   await r.scheduleAlarm(r.state());
-  const next = Number(r.sql("SELECT next_at FROM loot_drop WHERE id = 1")[0]!.next_at);
-  await r.postLoot("nesszerra", next);
-  assert.equal(tw.sent.length, 3, "the automatic drop opens inside the cooldown");
-  assert.match(tw.sent[2].message, /^A loot drop appeared!/);
+  const due = nextAt();
+  // Two manual drops back to back: no wait between them.
+  assert.equal(await r.line("u2", "modmia", "!drop", { mod: true }), "", "the first opens");
   await r.postLoot("nesszerra", lootOpenAt(r));
-  r.ctx.storage.sql.exec("UPDATE loot_drop SET opened_at = ? WHERE id = 1", Date.now() - 5 * 60_000 - 1000);
-  assert.equal(await r.line("u2", "modmia", "!drop", { mod: true }), "", "five minutes on: opens");
-  assert.equal(tw.sent.length, 5, "its unclaimed line, then the manual drop's line");
-  // Mods set the wait: 0 lets the next !drop open as soon as the last one has flown away.
+  assert.equal(await r.line("u2", "modmia", "!drop", { mod: true }), "", "the second opens at once");
+  assert.equal(nextAt(), due, "the automatic drop stays when it was due");
+  // The automatic drop falls due while the second is open: it waits for the close instead of being skipped.
+  const closes = lootOpenAt(r);
+  r.ctx.storage.sql.exec("UPDATE loot_drop SET next_at = ? WHERE id = 1", closes - 1000);
+  await r.postLoot("nesszerra", closes - 1000);
+  assert.equal(lootOpenAt(r), closes, "the open window is untouched");
+  assert.equal(nextAt(), closes + 15_000, "due again just after the close");
+  await r.postLoot("nesszerra", closes);
+  assert.equal(lootOpenAt(r), 0, "closed and summed");
+  const lines = tw.sent.length;
+  await r.postLoot("nesszerra", nextAt());
+  assert.equal(tw.sent.length, lines + 1);
+  assert.match(tw.sent.at(-1)!.message, /^A loot drop appeared!/, "then the automatic drop opens");
+  // And straight after an automatic drop a mod can open one too.
   await r.postLoot("nesszerra", lootOpenAt(r));
-  assert.equal((await r.admin("config", { patch: { lootDropWaitMin: 0 } }, OWNER)).body.ok, true);
-  assert.equal(await r.line("u2", "modmia", "!drop", { mod: true }), "", "no wait: opens at once");
-  assert.equal(tw.sent.length, 7);
-  await r.postLoot("nesszerra", lootOpenAt(r));
-  assert.equal((await r.admin("config", { patch: { lootDropWaitMin: 20 } }, OWNER)).body.ok, true);
-  assert.equal(await r.line("u2", "modmia", "!drop", { mod: true }), "The next loot drop can start in 20 min.");
+  assert.equal(await r.line("u2", "modmia", "!drop", { mod: true }), "", "no wait after an automatic drop");
+});
+
+test("loot: the retired !drop wait is dropped from a saved config and skipped in an old one", async () => {
+  const r = room({ ...LOOT });
+  await r.saveAll("alice");
+  const out = await r.admin("config", { patch: { lootDropWaitMin: 20, lootWindowSec: 90 } }, OWNER);
+  assert.equal(out.body.ok, true, "an old version or an open old page still saves");
+  assert.equal(r.state().config.lootWindowSec, 90);
+  assert.equal("lootDropWaitMin" in r.state().config, false);
 });
 
 test("loot: the log credits the dollars a wallet gained, after the MAX_DOLLARS cap", async (t) => {
@@ -561,7 +566,7 @@ test("loot: a shorter interval moves the next automatic drop in at once", async 
   assert.ok(near <= Date.now() + 10 * 60000, "due within 10 minutes, not after the old 4 hours");
 });
 
-test("loot: the admin sets the interval (0 or 10 to 240 minutes), the window (10 to 300 seconds), the !drop wait (0 to 60 minutes) and the owned payouts ($1 to $500)", async () => {
+test("loot: the admin sets the interval (0 or 10 to 240 minutes), the window (10 to 300 seconds) and the owned payouts ($1 to $500)", async () => {
   const r = room({ ...LOOT });
   await r.saveAll("alice");
   const cfg = (patch: Extra) => r.admin("config", { patch }, OWNER);
@@ -569,9 +574,6 @@ test("loot: the admin sets the interval (0 or 10 to 240 minutes), the window (10
   for (const v of [0, 10, 240]) assert.equal((await cfg({ lootEveryMin: v })).body.ok, true, "every " + v);
   assert.equal((await cfg({ lootWindowSec: 9 })).body.reason, "invalid_config_lootWindowSec");
   for (const v of [10, 300]) assert.equal((await cfg({ lootWindowSec: v })).body.ok, true, "window " + v);
-  for (const v of [-1, 61, 2.5])
-    assert.equal((await cfg({ lootDropWaitMin: v })).body.reason, "invalid_config_lootDropWaitMin", "wait " + v);
-  for (const v of [0, 60]) assert.equal((await cfg({ lootDropWaitMin: v })).body.ok, true, "wait " + v);
   for (const key of ["lootOwnedCommon", "lootOwnedRare"]) {
     for (const v of [0, 501])
       assert.equal((await cfg({ [key]: v })).body.reason, "invalid_config_" + key, key + " " + v);
@@ -765,8 +767,6 @@ test("loot: an automatic open after a slow summary send still holds its reservat
   const tw = fakeTwitch(t);
   const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
   await r.devLive(true);
-  // No !drop wait, so only the reservation stands between a !drop and a second open line.
-  r.edit((s) => (s.config.lootDropWaitMin = 0));
   const start = Date.now();
   t.mock.timers.enable({ apis: ["Date"], now: start });
   await r.line("u2", "modmia", "!drop", { mod: true });
