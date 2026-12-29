@@ -299,7 +299,7 @@ test("robots.txt and sitemap.xml follow the host: production lists its pages, th
   assert.match(robots.body, /Disallow: \/api\//);
   assert.match(robots.body, new RegExp("Sitemap: " + site.origins.production + "/sitemap.xml"));
   const map = await get(site.origins.production, "/sitemap.xml");
-  for (const p of ["/", "/play/", "/changelog/", "/privacy/", "/terms/"])
+  for (const p of ["/", "/play/", "/changelog/", "/privacy/", "/terms/", "/stream-avatars-alternative/"])
     assert.match(map.body, new RegExp("<loc>" + site.origins.production + p + "</loc>"));
   assert.equal(map.body.includes("/start/"), false, "the home document is listed once, at /");
   assert.equal((await get(site.origins.test, "/robots.txt")).body, "User-agent: *\nDisallow: /\n");

@@ -16,6 +16,7 @@ test("pages and browser scripts carry no hard-coded owner, channel or domain", a
     "changelog/index.html",
     "privacy/index.html",
     "terms/index.html",
+    "stream-avatars-alternative/index.html",
     "intro/index.html",
     "public/overlay.html",
     ...dir("src/served"),

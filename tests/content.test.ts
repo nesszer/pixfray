@@ -146,6 +146,7 @@ test("the terms page names the banned art, removal, no guarantees and no tie to 
     "changelog/index",
     "privacy/index",
     "terms/index",
+    "stream-avatars-alternative/index",
     "admin/index",
     "admin/dev/index",
     "public/404",

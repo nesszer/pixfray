@@ -64,7 +64,9 @@ test("sitemap.xml on production lists the home document once and omits /start/",
   assert.equal(r.status, 200);
   const locs = [...(await r.text()).matchAll(/<loc>([^<]*)<\/loc>/g)].map((m) => m[1] ?? "");
   const origin = site.origins.production;
-  const expected = ["/", "/play/", "/changelog/", "/privacy/", "/terms/"].map((p) => origin + p);
+  const expected = ["/", "/play/", "/changelog/", "/privacy/", "/terms/", "/stream-avatars-alternative/"].map(
+    (p) => origin + p,
+  );
   assert.deepEqual(locs, expected);
 });
 test("the sign-up counter counts a person opening /start/, never the home address", () => {
@@ -101,6 +103,7 @@ test("public/_headers gives / and /start/* START_CSP, and the other pages PAGE_C
     ["/changelog/*", PAGE_CSP],
     ["/privacy/*", PAGE_CSP],
     ["/terms/*", PAGE_CSP],
+    ["/stream-avatars-alternative/*", PAGE_CSP],
   ];
   for (const [p, csp] of wanted) {
     const actual = rules.get(p)?.get("Content-Security-Policy");
@@ -109,7 +112,7 @@ test("public/_headers gives / and /start/* START_CSP, and the other pages PAGE_C
   }
 });
 
-// The nine pages that share the header and footer
+// The ten pages that share the header and footer
 const PAGES = [
   "start/index.html",
   "intro/index.html",
@@ -119,6 +122,7 @@ const PAGES = [
   "changelog/index.html",
   "privacy/index.html",
   "terms/index.html",
+  "stream-avatars-alternative/index.html",
   "public/404.html",
 ];
 type Link = { href: string; text: string; attrs: string };
@@ -178,7 +182,13 @@ test("admin/index.html's header sends 'See a duel' to /play/", () => {
   assert.ok(linked(headerLinks(read("admin/index.html")), "See a duel", "/play/"));
 });
 test("changelog, privacy, terms, admin/dev and the 404 header have no 'See a duel' and link the two main pages", () => {
-  const others = ["changelog/index.html", "privacy/index.html", "terms/index.html", "admin/dev/index.html"];
+  const others = [
+    "changelog/index.html",
+    "privacy/index.html",
+    "terms/index.html",
+    "stream-avatars-alternative/index.html",
+    "admin/dev/index.html",
+  ];
   for (const file of [...others, "public/404.html"]) {
     const h = headerLinks(read(file));
     assert.ok(!h.some((l) => l.text === "See a duel"), file + ": 'See a duel' sits beside Pick your fighter");

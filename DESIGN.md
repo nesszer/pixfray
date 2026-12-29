@@ -72,6 +72,10 @@ Write one line for yourself before laying anything out: who opens this page and 
 - **Selection is a lock-on:** a picked tile, build, channel row or the 3D stage gets the four gold corner brackets
   (`--lock` via `border-image`), not a filled gold box.
 - **Pixel art stays pixel art:** sprites draw at whole-pixel scale with `image-rendering: pixelated`.
+- **Pixel gradient:** stepped, ordered-dither square pixels from existing color tokens only (`--bg` through
+  `--border-strong` / `--chart-3` to `--accent`), rendered as static CSS/SVG or a crisp PNG under 150 KB with
+  `image-rendering: pixelated` and no JS animation; use only at purposeful seams (art-to-page dissolves or one accent
+  rim), never behind text or as wallpaper.
 
 ## 5. Motion
 

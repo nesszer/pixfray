@@ -97,6 +97,7 @@ test("no page runs inline script, so script-src needs no hashes", () => {
     "changelog/index.html",
     "privacy/index.html",
     "terms/index.html",
+    "stream-avatars-alternative/index.html",
   ];
   for (const file of [...pages, "intro/index.html", "public/overlay.html", "public/404.html"]) {
     const html = readFileSync(new NodeURL("../" + file, import.meta.url), "utf8");
@@ -139,7 +140,7 @@ test("public/_headers repeats the Worker policies for pages assets serve without
   };
   for (const path of ["/", "/start/*"])
     assert.equal(header(path, "content-security-policy"), START_CSP, path + " allows Turnstile");
-  for (const path of ["/admin/*", "/play/*", "/changelog/*", "/privacy/*", "/terms/*"])
+  for (const path of ["/admin/*", "/play/*", "/changelog/*", "/privacy/*", "/terms/*", "/stream-avatars-alternative/*"])
     assert.equal(header(path, "content-security-policy"), PAGE_CSP, path);
   assert.equal(header("/overlay*", "content-security-policy"), OVERLAY_CSP);
   assert.equal(header("/assets/build/*", "content-security-policy"), WORKER_CSP, "the bundles carry the worker policy");
