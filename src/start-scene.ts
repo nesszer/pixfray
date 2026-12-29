@@ -709,7 +709,7 @@ export async function startScene({ canvas, tags, progress, copyEnd, copyLeft, ca
   const sizes = new ResizeObserver(() =>
       safely(() => {
         resize();
-        if (calm && canvas.clientWidth) step(0.001);
+        if (calm && canvas.clientWidth) step(0); // the same moment at the new size: a still never moves on
       }),
     ),
     sight = new IntersectionObserver((all) => {
@@ -758,7 +758,7 @@ export async function startScene({ canvas, tags, progress, copyEnd, copyLeft, ca
   return {
     call: (name) => {
       call(name);
-      if (calm) safely(() => step(0.001)); // the tag's new width moves it
+      if (calm) safely(() => step(0)); // the tag's new width moves it
     },
     duel: (name) => {
       call(name);
