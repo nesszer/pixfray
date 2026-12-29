@@ -99,6 +99,29 @@ test("overlay looks, players, duels and snapshots: typed fields checked, extra f
   assert.deepEqual(parseArenaSnapshot(off).value?.config, { maxHp: 100, overlayBubbles: false }, "the bubbles switch");
 });
 
+test("Show overlay on the overlay snapshot: true, false or absent parse; a text value is refused", () => {
+  const base = { revision: 6, paused: false, chat: null, build: "abc", players: [], duels: [], events: [] };
+  fits(parseArenaSnapshot, { ...base, config: { overlayShown: true } });
+  fits(parseArenaSnapshot, { ...base, config: { overlayShown: false } });
+  assert.deepEqual(parseArenaSnapshot({ ...base, config: { maxHp: 100 } }).value?.config, { maxHp: 100 }, "absent");
+  for (const bad of ["off", 1]) {
+    assert.deepEqual(
+      parseArenaSnapshot({ revision: 6, config: { overlayShown: bad } }),
+      { ok: false, error: "a snapshot field has the wrong type" },
+      "overlayShown as " + JSON.stringify(bad),
+    );
+  }
+});
+
+test("overlay snapshot: the channel's overlaySize is typed as a number when present, and may be absent", () => {
+  fits(parseArenaSnapshot, { revision: 5, config: { overlaySize: 72 } });
+  fits(parseArenaSnapshot, { revision: 5, config: { maxHp: 100 } });
+  assert.deepEqual(parseArenaSnapshot({ revision: 5, config: { overlaySize: "72" } }), {
+    ok: false,
+    error: "a snapshot field has the wrong type",
+  });
+});
+
 test("overlay looks push, saved chat looks and demo messages", () => {
   fits(parseLooksMessage, { type: "looks", looks: { ann: { avatar: "mage" }, bob: null } });
 

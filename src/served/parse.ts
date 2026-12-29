@@ -179,13 +179,14 @@ export function parseArenaEvent(value: unknown): Parsed<ArenaEvent> {
 
 export type ArenaChat = { connected?: boolean | undefined; lastSeen?: number | undefined; status?: string | undefined };
 /** The channel config as the overlay reads it, plus one boolean per overlay switch (switches.ts): it settles
- * against the link's value, and an absent key is that switch's own default (on for bubbles and hit effects,
- * off for duel sounds). */
+ * against the link's value, and an absent key is that switch's own default (on for the overlay and bubbles
+ * and hit effects, off for duel sounds). */
 export type ArenaConfig = {
   enabled?: boolean | undefined;
   maxHp?: number | undefined;
   announce?: string | undefined;
   maxOnStream?: number | undefined;
+  overlaySize?: number | undefined;
 } & SwitchFlags;
 export type ArenaSnapshot = {
   chat?: ArenaChat | null | undefined;
@@ -225,6 +226,7 @@ const isConfig = (v: unknown): v is ArenaConfig | undefined =>
     optNumber(v.maxHp) &&
     optString(v.announce) &&
     optNumber(v.maxOnStream) &&
+    optNumber(v.overlaySize) &&
     // every switch key of the one list (switches.ts), boolean or absent
     OVERLAY_SWITCHES.every((s) => optBoolean(v[s.key])));
 const isSnapshotTop = (

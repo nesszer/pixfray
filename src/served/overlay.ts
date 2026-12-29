@@ -10,6 +10,7 @@ import {
   demo,
   findPlayer,
   meetPoints,
+  overlayHidden,
   players,
   profilesById,
   replayRatings,
@@ -95,6 +96,7 @@ function exposeDebug() {
     stageCap: stageCap(), // arena.cap, or fewer when the stage is too narrow for them all
     build: build.first,
     staleBuild: build.stale,
+    shown: !overlayHidden(),
     fx: switches.overlayFx ? "on" : "off",
     glows: glows.length,
     sparks: sparks.length,

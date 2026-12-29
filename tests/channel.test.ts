@@ -22,6 +22,10 @@ import {
   helixRoom,
   withFakePair,
   upgradeAt,
+  botRoom,
+  fakeTwitch,
+  LOOT,
+  lootRolls,
   type FakeSocket,
   type Extra,
   type Ranked,
@@ -93,6 +97,40 @@ test("chat commands run a full duel; Elo persists to the leaderboard; overlays g
   assert.deepEqual([last.type, last.revision], ["snapshot", state.revision]);
   assert.equal("appliedMessageIds" in last, false, "internal bookkeeping is not broadcast");
   assert.equal("relay" in last, false);
+});
+
+test("Show overlay off reaches the overlay snapshot; duels, chat and ranks keep working", async () => {
+  const r = room();
+  await r.saveAll("alice", "bob");
+  const live = r.live();
+  assert.equal((await r.connectChat()).body.chatStatus.connected, true);
+  assert.equal((await r.cfg({ overlayShown: false })).body.ok, true);
+  r.flushLive();
+  assert.equal(live.sent.at(-1).config.overlayShown, false, "the overlay snapshot carries the switch");
+  assert.equal((await r.chat("u1", "alice", "!challenge @bob")).body.ok, true);
+  assert.equal((await r.chat("u2", "bob", "!accept")).body.ok, true);
+  for (let i = 0; i < 4; i++) {
+    await r.chat("u1", "alice", "!heavy");
+    const s = r.state();
+    const duel = s.duels.find((d) => d.status === "active");
+    if (!duel) break;
+    must(duel.cooldowns).u1 = { sharedUntil: 0, strikeUntil: 0, heavyUntil: 0, healUntil: 0 };
+    r.writeState(s);
+  }
+  const state = (await r.call("/state")).body;
+  assert.deepEqual([state.duels[0].status, state.duels[0].winnerId], ["completed", "u1"]);
+  assert.equal(state.chat.connected, true);
+  assert.deepEqual(ranks(await r.board()), [1012, 1, 0, 988, 0, 1], "ranks still move while hidden");
+});
+
+test("Show overlay off: loot drops still open and roll", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
+  await r.devLive(true);
+  assert.equal((await r.cfg({ overlayShown: false })).body.ok, true);
+  assert.equal(await r.line("u2", "modmia", "!drop", { mod: true }), "");
+  assert.match(await r.line("u1", "alice", "!loot"), /^@alice grabbed (\$\d+|the .+) from the loot drop!$/);
+  assert.equal(lootRolls(r).length, 1, "the roll happened while the overlay was hidden");
 });
 
 test("chat bots like StreamElements never join the arena", async () => {
@@ -900,6 +938,13 @@ test("snapshots carry the deploy build id and the announce setting so open overl
   const snap = r.publicState(r.state());
   assert.deepEqual([snap.build, snap.config.announce], ["build-42", "off"]);
   assert.equal(room().publicState(createInitialState("nesszerra")).build, "");
+});
+
+test("a saved overlay size reaches the overlay snapshot", async () => {
+  const r = room();
+  const saved = await r.admin("config", { baseVersion: 1, patch: { overlaySize: 72 } });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  assert.equal(r.publicState(r.state()).config.overlaySize, 72);
 });
 
 test("state cache: game_state is read once per room instance; each read is a fresh copy of the saved state", async () => {

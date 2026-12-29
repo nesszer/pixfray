@@ -1,5 +1,5 @@
 // OBS Browser Source link for this channel (mod controls, Stream setup tab).
-// Duel announcements and the on-screen limit are channel settings (src/admin/arena.ts), not part of the link, so they change without touching OBS.
+// Character size, duel announcements and the on-screen limit are channel settings (src/admin/arena.ts), not part of the link, so they change without touching OBS.
 import { overlayLinks } from "./obs-link.ts";
 import { $, CHANNEL } from "./ui.ts";
 const size = $<HTMLInputElement>("#size");

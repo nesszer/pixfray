@@ -18,11 +18,12 @@
 <main class="page">
   <header class="page-header">
     <h1>What's new in PixFray</h1>
-    <p class="subtitle">What changed for players and streamers, newest first. PixFray is on version <span class="num" id="current-version">0.38.1</span>.</p>
+    <p class="subtitle">What changed for players and streamers, newest first. PixFray is on version <span class="num" id="current-version">0.39.0</span>.</p>
   </header>
 
   <div class="with-index changelog">
     <nav class="page-index" aria-label="Releases"><ol>
+      <li><a href="#v0.39.0">0.39.0 Overlay controls</a></li>
       <li><a href="#v0.38.0">0.38.0 3D arena home page</a></li>
       <li><a href="#v0.37.4">0.37.4 Clearer weekly champion</a></li>
       <li><a href="#v0.37.3">0.37.3 Turning PixFray off always works</a></li>
@@ -75,6 +76,15 @@
     </ol></nav>
 
     <div>
+      <section class="release" id="v0.39.0" aria-labelledby="v0.39.0-title">
+        <h2 id="v0.39.0-title"><span class="num">0.39.0</span> Overlay controls</h2>
+        <p class="meta"><time datetime="2026-12-29">29 December 2026</time></p>
+        <ul>
+          <li><span class="badge">Changed</span> Character size on the mod page's Stream setup tab now saves for the channel and resizes open OBS overlays within seconds without copying a new link. New overlay links no longer carry <code>size=</code>; older links that still include <code>size=</code> keep their size until copied again.</li>
+          <li><span class="badge">New</span> Show overlay on the mod page turns the whole overlay off and on without touching OBS. Duels, chat commands, loot and ranks keep working while it is hidden, and a notice above the mod page tabs reminds you it is off.</li>
+          <li><span class="badge">New</span> Copy link now gives a short overlay address, <code>/o/&lt;channel&gt;</code>, that redirects straight to your overlay. Existing links in OBS keep working unchanged.</li>
+        </ul>
+      </section>
       <section class="release" id="v0.38.0" aria-labelledby="v0.38.0-title">
         <h2 id="v0.38.0-title"><span class="num">0.38.0</span> 3D arena home page</h2>
         <p class="meta"><time datetime="2026-12-28">28 December 2026</time></p>

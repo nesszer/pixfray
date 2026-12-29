@@ -6,6 +6,7 @@ import {
   arena,
   dropPlayer,
   KO_HOLD_MS,
+  overlayHidden,
   players,
   profilesById,
   replays,
@@ -139,6 +140,12 @@ export function script(): ArenaEvent[] {
 // Big enough to read from the back of a room: a fighter is about a fifth of the window height.
 // At least 400 stage px stay in view across, so both fighters and their words fit a narrow source.
 const wantedZoom = () => (active ? Math.max(1, Math.min(4, (0.18 * innerHeight) / size, innerWidth / 400)) : 1);
+// A live character size change refits the welcome zoom at once (overlay-sync calls this after setSize).
+export function refreshWelcomeZoom() {
+  if (!active) return;
+  const target = wantedZoom();
+  if (target !== zoom) setZoom(target);
+}
 
 let active = false;
 let played = false;
@@ -153,7 +160,7 @@ let playTimer: ReturnType<typeof setTimeout> | undefined;
 // already on stage. A chat that isn't connected yet doesn't stop it: a streamer may add the overlay before the bot, and the
 // server sends the welcome only once.
 export function startWelcome(acceptSnapshot: Accept) {
-  if (active || played || players.size > 0 || arena.config.enabled === false) return;
+  if (active || played || players.size > 0 || arena.config.enabled === false || overlayHidden()) return;
   active = true;
   played = true;
   accept = acceptSnapshot;
@@ -185,8 +192,7 @@ function playDuel() {
 
 function tick() {
   if (!active) return;
-  const target = wantedZoom();
-  if (target !== zoom) setZoom(target); // also follows a window resize
+  refreshWelcomeZoom(); // also follows a window resize
   if (!queuedAt) return;
   if (Date.now() - startedAt > GIVE_UP_MS) return endWelcome();
   if (duelQueues.has(DUEL_ID) || replays.has(DUEL_ID)) return;
@@ -220,6 +226,6 @@ export function endWelcome() {
   profilesById.delete(PIX);
   profilesById.delete(FRAY);
   arena.duels = arena.duels.filter((d) => !isWelcomeId(d.id));
-  setZoom(1);
+  if (zoom !== 1) setZoom(1);
   wake();
 }

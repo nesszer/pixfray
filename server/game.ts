@@ -135,6 +135,8 @@ function normalizeConfig(config: { [key: string]: unknown } | null | undefined):
     else if (key === "announce") merged[key] = ANNOUNCE.includes(merged[key]) ? merged[key] : value;
     else if (key === "maxOnStream")
       merged[key] = Number.isInteger(merged[key]) ? Math.max(ON_STREAM[0], Math.min(ON_STREAM[1], merged[key])) : value;
+    else if (key === "overlaySize")
+      merged[key] = Number.isInteger(merged[key]) ? Math.max(24, Math.min(96, merged[key])) : value;
     else if (!Number.isInteger(merged[key])) merged[key] = value;
   }
   for (const [name, defaults] of Object.entries(DEFAULT_CONFIG.abilities)) {
@@ -966,9 +968,11 @@ const CONFIG_CHECKS: { [key in Exclude<keyof Config, "abilities">]: Check } = {
   botEnabled: flag,
   botCompact: flag,
   lootOverlay: flag,
+  overlayShown: flag,
   overlayBubbles: flag,
   overlayFx: flag,
   overlaySound: flag,
+  overlaySize: int(24, 96),
   lootEveryMin: (value) => value === 0 || int(10, 240)(value),
   lootWindowSec: int(10, 300),
   lootDropWaitMin: int(0, 60),

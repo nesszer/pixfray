@@ -158,3 +158,31 @@ test("overlay draw loop: the idle check starts a loop nothing woke; a paused dem
   loop.wake();
   assert.deepEqual([loop.drawing, f.frames.length], [true, 1]);
 });
+
+test("overlay draw loop: stop() cancels a pending idle check, so a stopped loop starts only on wake()", () => {
+  const { f, loop, tick } = fakeLoop();
+  loop.next(); // an idle frame leaves one check waiting
+  assert.equal(f.timers.size, 1);
+  loop.stop();
+  assert.equal(f.timers.size, 0, "the pending check is cancelled");
+  tick();
+  assert.deepEqual([loop.drawing, f.checks, f.frames.length], [false, 0, 0], "nothing runs while stopped");
+  loop.wake();
+  assert.deepEqual([loop.drawing, f.frames.length], [true, 1], "wake() starts it again");
+});
+
+test("overlay draw loop: a hidden (paused) overlay draws nothing; coming back draws one frame, no backlog", () => {
+  const { f, loop, repaint, tick } = fakeLoop();
+  loop.next(); // an idle frame before the switch went off
+  f.paused = true; // hidden: the hook overlay-draw.ts passes is true
+  loop.stop();
+  f.stage = 3; // things come on stage while hidden
+  loop.wake();
+  tick();
+  repaint();
+  assert.deepEqual([loop.drawing, f.drawn, f.frames.length, f.woken], [false, 0, 0, 0], "hidden: no frame, no wake");
+  f.paused = false;
+  loop.wake();
+  repaint();
+  assert.deepEqual([loop.drawing, f.woken, f.drawn, f.frames.length], [true, 1, 1, 1], "one frame, then live");
+});

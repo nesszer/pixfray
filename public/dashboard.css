@@ -337,6 +337,28 @@ input[type="color"] {
 .callout.negative {
   border-color: var(--negative);
 }
+#overlay-hidden-note:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  margin: 0 0 var(--space-4);
+}
+#overlay-hidden-note p {
+  margin: 0;
+}
+#overlay-hidden-note .btn {
+  min-height: 44px;
+  flex: 0 0 auto;
+}
+#overlay-hidden-note .status {
+  flex: 1 0 100%;
+  margin: 0;
+}
+#overlay-hidden-note .status:empty {
+  display: none;
+}
 
 /* ---------- numbers ---------- */
 .stat-strip {
@@ -1485,7 +1507,7 @@ details.history[open] > summary {
   justify-items: center;
 }
 .fig {
-  --n: 64;
+  --n: 60;
   display: block;
   width: calc(var(--n) * 1px * 80 / 110);
   height: calc(var(--n) * 1px);

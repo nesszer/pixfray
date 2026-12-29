@@ -114,8 +114,10 @@ export function createDrawLoop<T>(h: LoopHooks<T>) {
       drawing = false;
       timer = h.later(check, h.checkMs);
     },
-    /** No more frames until wake() (the paused demo). */
+    /** No more frames until wake() (the paused demo or a hidden overlay). */
     stop() {
+      h.cancel(timer);
+      timer = undefined;
       drawing = false;
     },
     get drawing() {

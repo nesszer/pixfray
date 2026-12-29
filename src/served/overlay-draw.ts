@@ -15,6 +15,7 @@ import { readableColor, truncateText } from "./text.ts";
 import {
   arena,
   arenaEnabled,
+  clearStage,
   ctx,
   demo,
   DUEL_GROW,
@@ -22,6 +23,7 @@ import {
   height,
   onWake,
   openDuels,
+  overlayHidden,
   players,
   replayRatings,
   size,
@@ -69,7 +71,7 @@ const NAME_FONT = "bold 16px Tahoma, system-ui, sans-serif",
   NAME_CONTRAST = 13,
   SMALL_FONT = "bold 14px system-ui, sans-serif",
   ANNOUNCE_FONT = "700 24px system-ui, sans-serif";
-const trail = createTrail(); // walking trails, in screen space
+let trail = createTrail(); // walking trails, in screen space
 let lastFrame = performance.now(),
   lastCleanup = 0;
 
@@ -337,8 +339,12 @@ function drawFighter(p: Player, y: number, s: number, clock: number, now: number
 
 function draw(now: number) {
   if (demoPaused) return loop.stop();
+  if (overlayHidden()) {
+    clearStage();
+    return loop.stop();
+  }
   if (demo && now - lastFrame < 30) {
-    requestAnimationFrame(draw);
+    scheduleFrame(draw);
     return;
   }
   const dt = Math.min(0.05, Math.max(0, (now - lastFrame) / 1000));
@@ -469,13 +475,20 @@ const scene = () => ({
 // The demo embedded on the site (?demo=1) draws at 30 fps and stops while its page scrolls it out of view (the page
 // posts { demoPaused }); the overlay on stream keeps the full frame rate.
 let demoPaused = false;
+let frameToken = 0;
+function scheduleFrame(next: (now: number) => void) {
+  const token = ++frameToken;
+  requestAnimationFrame((now) => {
+    if (token === frameToken) next(now);
+  });
+}
 // Stops on an idle stage (overlay-frame.ts). The idle check is the backstop: anything that came on stage without a
 // wake() (a timer in a module, say) starts it within IDLE_CHECK_MS.
 const loop = createDrawLoop({
   draw,
   idle: () => !demo && sceneIdle(scene()),
-  paused: () => demoPaused,
-  frame: (next) => requestAnimationFrame(next),
+  paused: () => demoPaused || overlayHidden(),
+  frame: scheduleFrame,
   later: (check, ms) => setTimeout(check, ms),
   cancel: (timer) => clearTimeout(timer),
   onWake: () => (lastFrame = performance.now()),
@@ -488,6 +501,13 @@ const loop = createDrawLoop({
   checkMs: IDLE_CHECK_MS,
 });
 const wake = loop.wake;
+/** Stops the draw loop and clears the stage while the overlay is hidden. */
+export function stopHiddenDraw() {
+  frameToken++;
+  trail = createTrail();
+  clearStage();
+  loop.stop();
+}
 export function startDrawing() {
   if (demo)
     addEventListener("message", (e) => {
@@ -504,5 +524,8 @@ export function startDrawing() {
       if (!demoPaused) wake();
     });
   onWake(wake);
-  requestAnimationFrame(draw);
+  if (overlayHidden()) {
+    clearStage();
+    loop.stop();
+  } else scheduleFrame(draw);
 }

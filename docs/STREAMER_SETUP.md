@@ -82,7 +82,9 @@ asks. OBS adds a Browser Source named PixFray overlay at 1920 × 1080. The link 
 reads and takes off the URL.
 
 To add it by hand, or from a phone or tablet (no tile there), click **Copy link**. In OBS add a Browser Source, paste
-the whole link and set 1920 × 1080 at 30 FPS. Turn off "Shutdown source when not visible".
+the link and set 1920 × 1080 at 30 FPS. Turn off "Shutdown source when not visible".
+**Copy link** gives the short `/o/<channel>` address, and existing `/overlay` and `/overlay.html` links keep working
+unchanged.
 
 The step **Add the overlay to OBS** turns to Done within 10 seconds of the source loading.
 
@@ -97,18 +99,24 @@ PixFray source added twice: delete the extra one under Sources in OBS. If you st
 Three or more means PixFray was added more than once.
 
 Below the link, **Overlay switches** turn overlay features on or off for your channel, so the link stays short.
+**Show overlay** is the master switch: turn it off and the whole overlay goes quiet on stream within seconds
+(fighters, nameplates, bubbles, duels, duel bars, banners, announcements, loot chests and coins, effects, the
+welcome fight and the status text, with no sound and a transparent background) while duels, chat commands, loot
+and ranks keep working. While it is off, a notice above the tabs on the mod page says the overlay is hidden on
+stream, with a **Show overlay** button to turn it back on. Turning it back on shows the present moment: fighters
+who are active now and any duel still running, with no replay of what happened while it was hidden.
 **Chat bubbles over fighters** shows each chat message and win taunt above the chatter's fighter, **Hit effects**
 draws the glow, sparks, shake and knockout push-in on a landed blow, and **Duel sounds** plays the short synthesized
 blips (off until you or the link turns it on). Flip a switch and open overlays change within seconds, with no new
 link (a hand-made link without `arena=1` doesn't follow them). Your mods can flip the same switches on the Rules tab.
 
 A link that already names one of these wins over the switch, because the page can't see the links you pasted: an
-older link with `bubbles=0` or `fx=off` keeps that feature hidden whatever the switch says, and one with `sound=1`
-keeps playing sounds after you turn **Duel sounds** off. Copy the link again to drop the old one.
+older link with `bubbles=0`, `fx=off` or `show=0` keeps that feature hidden whatever the switch says, and one
+with `sound=1` keeps playing sounds after you turn **Duel sounds** off. Copy the link again to drop the old one.
 
 The step also has four quick picks, each one saved on its own:
 
-- **Character size** sets how big the characters are on the overlay (64 px by default). It is part of the link, so copy the link again after changing it.
+- **Character size** sets how big the characters are on the overlay (60 px by default: Small 48, Medium 60, Large 96). Saved for the channel, so open overlays change within seconds. An older link with `size=` keeps that size until you copy the link again.
 - **Duel sounds** turns the duel blips on or off, the same as the overlay switch above.
 - **Bot posts by itself** sets the loot drops and the `!fray` reminder: loot every 15 minutes with the reminder every 30 (**lively**, the default for new channels), or loot every 30 minutes with no reminder (**chill**).
 - **Bot replies** picks the full chat lines (the default) or compact ones: short lines with just the result.
@@ -202,8 +210,9 @@ the page asks you to allow them again.
 
 The same answers are under "If something doesn't work" at the bottom of Stream setup.
 
-- **The overlay is blank in OBS:** paste the full link again, check 1920 × 1080, turn off "Shutdown
-  source when not visible", then right-click the source and choose Refresh.
+- **The overlay is blank in OBS:** check that **Show overlay** is turned on under **Overlay settings** first,
+  then click **Copy link** again and paste the link, check 1920 × 1080, turn off "Shutdown source when not visible", then
+  right-click the source and choose Refresh.
 - **The bot doesn't answer:** check that **Add the PixFray bot** is Done, then type `!fray debug`;
   the bot health line under Twitch chat connection shows what it last heard and sent.
 - **The bot doesn't answer anything at all:** it may be turned off. Type `!fray on` (broadcaster or
@@ -222,7 +231,7 @@ The same answers are under "If something doesn't work" at the bottom of Stream s
   most recent chatters. A chatter sent off to make room for a newer one comes back when they chat
   again. Chatters who don't fit yet, or who left because the window got narrower or the limit
   dropped, walk on once there is room (with `arena=1`). The stage holds about 29 fighters at
-  1920 px and the default size; a smaller `size=` in the overlay link (docs/PAGES.md) fits more.
+  1920 px and the default size; lowering **Character size** under **Overlay settings** (or a smaller `size=` in an older link, docs/PAGES.md) fits more.
 - **Mod access expired:** your moderators can't open the mod controls. Click **Reconnect mod
   access** under **Let your moderators help** while signed in to Twitch as yourself.
 - **"You've signed in 50 times today":** plain sign-ins wait until 00:00 UTC. The links that reconnect mod access,

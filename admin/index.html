@@ -48,6 +48,7 @@
 
   <div id="app" hidden>
     <p class="callout warning" id="paused-note" hidden></p>
+    <div class="callout warning" id="overlay-hidden-note" hidden><p>The overlay is hidden on stream. Duels, chat commands, loot and ranks still work.</p><button class="btn" id="show-overlay-now" type="button">Show overlay</button><p class="status" id="show-overlay-status" role="status"></p></div>
     <div class="tabs" role="tablist" aria-label="Mod controls">
       <button type="button" role="tab" id="tab-live" aria-controls="panel-live" aria-selected="true">Live</button>
       <button type="button" role="tab" id="tab-players" aria-controls="panel-players" aria-selected="false" tabindex="-1">Players</button>
@@ -222,7 +223,7 @@
                 <div class="stack">
                   <ol>
                     <li>Click Copy link.</li>
-                    <li>In OBS, add a Browser Source and paste the whole link as its URL.</li>
+                    <li>In OBS, add a Browser Source and paste the link as its URL.</li>
                     <li>Set it to 1920 × 1080 at 30 FPS, and turn off "Shutdown source when not visible".</li>
                   </ol>
                   <div><label for="obs-url">OBS Browser Source URL</label><input id="obs-url" readonly></div>
@@ -235,7 +236,7 @@
                     <legend>Character size</legend>
                     <div class="picks">
                       <label class="pick sz"><input type="radio" name="pick-size" value="48"><span class="fig fig-48" aria-hidden="true"></span><strong>Small</strong></label>
-                      <label class="pick sz"><input type="radio" name="pick-size" value="64" checked><span class="fig fig-64" aria-hidden="true"></span><strong>Medium</strong></label>
+                      <label class="pick sz"><input type="radio" name="pick-size" value="60" checked><span class="fig fig-60" aria-hidden="true"></span><strong>Medium</strong></label>
                       <label class="pick sz"><input type="radio" name="pick-size" value="96"><span class="fig fig-96" aria-hidden="true"></span><strong>Large</strong></label>
                     </div>
                   </fieldset>
@@ -284,7 +285,7 @@
           <p>Setting up <strong id="setup-account-name"></strong>. Not the account you stream on?</p>
           <a class="btn btn-small" href="/start/?switch=1">Switch account</a>
         </div>
-        <details class="small" id="overlay-settings"><summary>Overlay settings: size, sounds, announcements</summary>
+        <details class="small" id="overlay-settings"><summary>Overlay settings: show or hide, size, sounds, announcements</summary>
           <div class="stack">
             <fieldset class="stack">
               <legend>Overlay switches</legend>
@@ -294,7 +295,7 @@
             <div class="toolbar"><a class="btn" id="preview-link" target="_blank" rel="noopener">Open live overlay</a><a class="btn" id="demo" target="_blank" rel="noopener">Open demo overlay</a></div>
             <p class="hint">The background is transparent. The demo plays made-up duels and saves nothing.</p>
             <div class="controls">
-              <div><label for="size">Character size <output id="size-label">64px</output></label><input id="size" type="range" min="24" max="96" value="64"><p class="hint">Part of the link: copy it again after changing.</p></div>
+              <div><label for="size">Character size <output id="size-label">60px</output></label><input id="size" type="range" min="24" max="96" value="60"><p class="hint" id="size-status" role="status">Saved for the channel. Open overlays change within seconds. An older link with a size in it keeps that size until you copy the link again.</p></div>
               <div><label for="cap">Most characters on stream</label><input id="cap" type="number" min="15" max="100" step="1" value="50" inputmode="numeric"><p class="hint" id="cap-status" role="status">15 to 100. When it's full, the chatter who has been quiet longest leaves. Saved for the channel.</p></div>
               <div><label for="announce">Duel announcements</label><select id="announce"><option value="off" selected>Hidden</option><option value="top">Top of the screen</option><option value="bottom">Just above the fighters</option></select><p class="hint" id="announce-status" role="status">Saved for the channel. Open overlays change within seconds, no new link needed.</p></div>
             </div>
@@ -379,7 +380,8 @@
         <h2 id="trouble-title">If something doesn't work</h2>
         <details class="small"><summary>The overlay is blank in OBS</summary>
           <ol>
-            <li>Click Copy link again and paste the whole link into the Browser Source URL.</li>
+            <li>Check that Show overlay is turned on under Overlay settings above (when it's off, a notice appears above the tabs).</li>
+            <li>Click Copy link again and paste the link into the Browser Source URL.</li>
             <li>Set the source to 1920 × 1080.</li>
             <li>Turn off "Shutdown source when not visible".</li>
             <li>Right-click the source and choose Refresh. "Add the overlay to OBS" above turns to Done within 10 seconds.</li>

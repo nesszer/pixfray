@@ -826,9 +826,11 @@ The balance triggers (`server/balances.ts`) are checked once per room: after the
 | lootOwnedCommon | 25 | 1 to 500: dollars a loot roll pays when it lands on the common cosmetics (taunt, title, recolor, accessory) and the viewer owns every one for sale. Not tied to the shop prices. |
 | lootOwnedRare | 50 | 1 to 500: the same for the rare cosmetics (trail, win effect), and for the loot-only items (which the shop never sells) once the viewer owns all of them. |
 | lootOverlay | true | boolean (open overlays show the drop: a chest on the arena floor while its window is open, and each grab; see the loot push above) |
+| overlayShown | true | boolean (the whole overlay is shown on stream; off also when the overlay link has `show=0`: either one off hides it. While hidden nothing is drawn or played (fighters, nameplates, bubbles, duels, duel bars, banners, announcements, loot chests and coins, effects, the welcome fight and the debug status), the page stays transparent and drawing stops, while the overlay stays connected and the channel's duels, chat commands, loot and ranks keep working. Turning it back on shows the present moment with no replay of what happened while hidden. An overlay switch like `overlayBubbles` below, and an overlay with `arena=1` follows it within seconds. Demo overlays and the setup preview get no channel settings) |
 | overlayBubbles | true | boolean (chat bubbles and win taunts on the overlay; off also when the overlay link has `bubbles=0`: either one off hides them. An overlay switch: one entry in `OVERLAY_SWITCHES` (`src/served/switches.ts`), the list the Stream setup tab, the Rules tab, the overlay and both page parsers read, so its key needs no type or check written elsewhere. Only overlays with `arena=1` receive the config; without it the link alone decides) |
 | overlayFx | true | boolean (hit glow, sparks, shake and the knockout push-in on the overlay; off also when the overlay link has `fx=off`: either one off stops drawing new effects, and ones already on screen finish. An overlay switch like `overlayBubbles` above, and an overlay with `arena=1` follows it within seconds) |
 | overlaySound | false | boolean (the synthesized duel blips. Opt-in, unlike the other overlay switches: it plays when the overlay link has `sound=1` **or** the channel turns it on, so an old link with `sound=1` keeps its sounds whatever the switch says and turning it off starts no new sound. `OVERLAY_SWITCHES` carries it as the one entry with `defaultOn: false`, whose link value turns a switch on instead of off) |
+| overlaySize | 60 | 24 to 96 (fighter size in pixels on open overlays with `arena=1`; new links omit `size=` and follow this setting within seconds, while a link with a valid numeric `size=` keeps that size and a non-numeric `size=` counts as absent) |
 | botEnabled | true | boolean (off: the bot ignores every other command and posts nothing except its one-line reply to `!fray on` or `!fray off` from the broadcaster or a mod; chatters still walk on the overlay; `!fray off` and `!fray on` from the broadcaster or a mod set it) |
 | botCompact | false | boolean (off: the detailed bot lines, as before; on: short lines for the fight, result, wallet, check-in, `!fray`, reminder, challenge and loot messages, with the same words and results. Rules tab, Chat bot, "Compact bot replies", or the setup step's **Bot replies** pick) |
 | petPriceCommon, petPriceUncommon, petPriceRare, petPriceEpic, petPriceLegendary | 10, 25, 60, 140, 300 | 1 to 100000 (dollars per pet of that tier) |
@@ -839,7 +841,7 @@ The balance triggers (`server/balances.ts`) are checked once per room: after the
 | abilities.heavy | `{damage:35, cooldownMs:5000}` | same as strike |
 | abilities.heal | `{amount:15, cooldownMs:12000}` | amount 1 to 1000, cooldownMs 250 to 600000 |
 
-Values must be integers (except `enabled`, `quickDuel`, `streakBonus`, `giveEnabled`, `botEnabled`, `botCompact`, `lootOverlay`, `overlayBubbles`, `overlayFx` and `overlaySound`, which are booleans, and `announce`, which is text). Unknown fields are rejected, except `relayLeaseMs`,
+Values must be integers (except `enabled`, `quickDuel`, `streakBonus`, `giveEnabled`, `botEnabled`, `botCompact`, `lootOverlay`, `overlayShown`, `overlayBubbles`, `overlayFx` and `overlaySound`, which are booleans, and `announce`, which is text). Unknown fields are rejected, except `relayLeaseMs`,
 which belonged to the removed chat relay and which older history versions still carry; it is ignored (and dropped when a config is read) so those versions can still be rolled back. A patch may contain any
 subset of fields. Versioning works like this:
 - The first preset was strike 10 / heavy 25 / heal 15 with `inactivityMs` 60000. A channel still at `configVersion` 1 with exactly that config moves to the current defaults when its room loads; a channel whose config was edited keeps its values.
@@ -1092,7 +1094,7 @@ bun run release:cut        # release PR only: roll changes/*.md into package.jso
 - `bun run test:twitch-loop` (`tests/twitch-loop.ts`) runs the test site's build against a stand-in for Twitch: sign-up,
   the bot joining, `!fray` as a signed webhook and the answer the bot posts, with Stream setup open. It never contacts
   Twitch, so it can't show that Twitch delivers a line or accepts an answer.
-- The overlay draws the arena only with `arena=1` (the OBS URL from the setup page adds it).
+- The overlay draws the arena only with `arena=1` (the setup page's `/o/<channel>` link redirects to `/overlay?channel=<channel>&arena=1`, and older `/overlay` and `/overlay.html` links keep working unchanged).
 - Worker unit tests share `tests/worker-fakes.ts`: the bound `SECRETS`, `namespace()` room fakes, `realRooms()`
   (real ChannelRooms on `node:sqlite`) and `roomCall()`, `memoryAuth()` and `sqliteAuth()` stores, `signIn()`,
   `req()` / `call()` for same-origin requests, and `twitchApi()` / `twitchSignIn()` for mocked Twitch calls.

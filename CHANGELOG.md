@@ -15,6 +15,32 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.39.0 - 2026-12-29
+
+The fighter size moves from the OBS link to a channel setting, `overlaySize` (24 to 96, default 60). Streamers and mods can resize fighters live from the mod page while the overlay is open. A link with a valid `size=` keeps that size; a link without one follows the channel setting within seconds, with no reload. A `size` that is present but not a number counts as absent.
+
+- `server/model.ts`: `overlaySize` in DEFAULT_CONFIG.
+- `server/game.ts`: `overlaySize` in CONFIG_CHECKS, rejected as `invalid_config_overlaySize` when out of range.
+- `src/parse.ts`, `src/served/parse.ts`: parse `overlaySize` from the page and the overlay snapshot.
+- `src/served/text.ts`: `DEFAULT_SIZE`, `parseSize` and `effectiveSize` resolve the link's `size=` against the channel setting (clamped 24..96, default 60).
+- `src/served/overlay-stage.ts`: `size` is a live value; a setter updates it, re-clamps x, trims the stage cap and redraws.
+- `src/served/overlay-duels.ts`: meet points of a running duel are re-fitted in place, without restarting the duel.
+- `src/served/overlay-welcome.ts`: welcome zoom refreshes on a live change.
+- `src/served/overlay-sync.ts`: applies `overlaySize` from each snapshot.
+- `src/obs-link.ts`: `overlay` and `drop` now use `/o/<channel>` (redirecting with `arena=1` and no `size=`), while `preview` and `demo` keep `/overlay.html` with `arena=1` (and `demo` keeps `size=`).
+- `src/setup.ts`, `admin/index.html`, `public/dashboard.css`: the Character size slider and Small / Medium / Large tiles save the channel setting; Medium is 60 px.
+- `src/admin/arena.ts`, `src/admin/picks.ts`, `src/admin/chat-lines.ts`: the slider and tiles save through the same path as the other picks, and the live refresh does not move the slider while it is being used.
+
+Streamers can hide the whole OBS overlay at once from the mod page, and the page hands out the short overlay address.
+
+- `src/served/switches.ts`: new first overlay switch `overlayShown` (param `show=0`, default on) hides everything
+  drawn or played on the overlay while it stays connected, keeps duels, chat commands, loot and ranks working, and
+  shows the present moment when turned back on.
+- `src/admin/arena.ts`, `admin/index.html`: a notice above the mod page tabs while the overlay is hidden, with a
+  **Show overlay** button.
+- `src/obs-link.ts`: `overlay` and `drop` now hand out `/o/<channel>` (with OBS's `?layer-*` fields on `drop`),
+  while `preview` and `demo` keep `/overlay.html` with `arena=1`.
+
 ## 0.38.1 - 2026-12-29
 
 The overlay gets a short address, `/o/<channel>`. The mod page still copies the long link; it starts handing out the short one in a later release, so a copied link works on every version that is live at the time.
