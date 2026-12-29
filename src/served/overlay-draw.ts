@@ -232,6 +232,8 @@ function drawLabels(labels: Label[], bubbles: Bubble[], bars: Box[]) {
   ctx.restore();
 }
 
+// Worn on the face. A drawn knockout frame turns the face where no measure finds it, so these come off until it stands.
+const FACE_WEAR = new Set(["glasses", "shades", "monocle", "eyepatch", "mustache"]);
 // Lunge for attacks, knockback for hits and dodges, as a share of the size [normal, heavy]; on top of drawn frames too.
 const SWAY: Partial<Record<string, [number, number]>> = {
   attack: [0.3, 0.45],
@@ -472,7 +474,7 @@ function drawFighter(
     drawBody(left);
     if (champion) drawCrown(ctx, "crown", ...place, steady ?? sprite.head, standing, clock);
     else if (p.hat) drawHat(ctx, p.hat, ...place, steady ?? sprite.head);
-    if (p.accessory) drawAccessory(ctx, p.accessory, ...place, look);
+    if (p.accessory && !(ko && drawn && FACE_WEAR.has(p.accessory))) drawAccessory(ctx, p.accessory, ...place, look);
   } else if (!sprite || sprite.failed) {
     if (ko) ctx.globalAlpha = 0.5;
     ctx.translate(p.x + offset, y);

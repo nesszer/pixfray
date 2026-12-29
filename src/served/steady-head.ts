@@ -478,16 +478,25 @@ const measureWalk = (sprite: SteadySprite): SheetHeads | null => {
   return sheet;
 };
 
+// Found heads by the frame object itself: the overlay asks for every dressed fighter on every frame it draws, and a
+// string key per question showed in the bench. The image is kept beside it, as the website draws one frame from two.
+const foundHeads = new WeakMap<Frame, { image: CanvasImageSource; head: Head }>();
+
 /** The steady head of `frame` in `image` for `sprite`: the catalog hint unchanged, else the sheet's measured heads. */
 export function steadyHead(sprite: SteadySprite | null | undefined, image: CanvasImageSource, frame: Frame): Head {
   const hint = sprite?.head;
   if (hint && validHead(hint)) return hint;
   if (!sprite) return headFor(image, frame, null);
+  const found = foundHeads.get(frame);
+  if (found && found.image === image) return found.head;
   const isWalk = Boolean(
     sprite.walk && sprite.walk.image === image && sprite.walk.frames.some((f) => frameKey(f) === frameKey(frame)),
   );
   const sheet = isWalk ? measureWalk(sprite) : measureSheet(sprite, image);
   const head = sheet?.byFrame.get(frameKey(frame));
-  if (head) return head;
+  if (head) {
+    foundHeads.set(frame, { image, head });
+    return head;
+  }
   return headFor(image, frame, null);
 }
