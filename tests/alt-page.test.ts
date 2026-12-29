@@ -1,6 +1,5 @@
 // The /stream-avatars-alternative/ page, checked from outside: the Worker's routes, headers, channel-domain redirect and
-// sitemap, the page's HTML, copy, assets and CSS, the start page's link to it, and the wiring, docs and changelog
-// fragment. Reads files and calls the Worker with fakes; no browser and no build output.
+// sitemap, the page's HTML, copy, assets and CSS, the start page's link to it, and the wiring, docs and changelog. Reads files and calls the Worker with fakes; no browser and no build output.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -9,7 +8,6 @@ import site from "../site.config.js";
 import worker from "../server/worker.ts";
 import { PAGE_CSP, START_CSP } from "../server/security.ts";
 import { isPage } from "../server/hosts.ts";
-import { parseFragment } from "../scripts/lib/changes.ts";
 import type { Env } from "../server/env.ts";
 import { asEnv, must } from "./fakes.ts";
 import { SECRETS, memoryAuth, namespace } from "./worker-fakes.ts";
@@ -384,7 +382,6 @@ test("no wiring, doc or page file mentions the retired page or the retired wordi
     "start/index.html",
     PAGE_FILE,
     "src/alternative.css",
-    "changes/stream-avatars-alternative.md",
   ];
   for (const f of files) {
     const text = read(f);
@@ -407,9 +404,6 @@ test("docs/PAGES.md and docs/CONTRACTS.md document the page", () => {
   for (const doc of ["docs/PAGES.md", "docs/CONTRACTS.md"]) assert.ok(read(doc).includes(PAGE), doc + " names " + PAGE);
 });
 
-test("changes/stream-avatars-alternative.md parses as a fragment and names the page", () => {
-  const text = read("changes/stream-avatars-alternative.md");
-  const fragment = parseFragment("stream-avatars-alternative.md", text);
-  assert.ok(fragment.body.length > 0, "the fragment has a body");
-  assert.ok(text.includes(PAGE), "names the page");
+test("the changelog page names the page (its fragment is gone after the 0.40.0 cut)", () => {
+  assert.ok(read("changelog/index.html").includes(PAGE), "names the page");
 });
