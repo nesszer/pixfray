@@ -422,8 +422,8 @@ export function renderPets() {
         next && canShop() && price
           ? buyButton("petslot", "", (n === 2 ? "2nd" : "3rd") + " pet slot", price, out, "Unlock for " + money(price))
           : next
-            ? h("span", { class: "muted small" }, "Duel dollars only")
-            : h("span", { class: "muted small" }, "Unlock 2nd slot first"),
+            ? h("span", { class: "muted small pet-slot-meta" }, "Duel dollars only")
+            : h("span", { class: "muted small pet-slot-meta" }, "Unlock 2nd slot first"),
       );
     }
     const id = pack[n - 1];
@@ -434,7 +434,7 @@ export function renderPets() {
         h("span", { class: "pet-slot-role" }, role),
         h("span", { class: "thumb empty-slot", "aria-hidden": "true" }),
         h("strong", { class: "pet-slot-name" }, "Empty"),
-        h("span", { class: "muted small" }, n === 1 ? "Pick a pet below" : "Open slot"),
+        h("span", { class: "muted small pet-slot-meta" }, n === 1 ? "Pick a pet below" : "Open slot"),
       );
     const pet = petById(id),
       unowned = !owns("pet", id),
@@ -448,7 +448,7 @@ export function renderPets() {
       h("strong", { class: "pet-slot-name" }, pet ? pet.label : id),
       h(
         "span",
-        { class: "muted small" },
+        { class: "muted small pet-slot-meta" },
         unowned && pet?.price ? "Try-on · " + money(pet.price) : boost || (pet ? petTag(pet) : "Waiting for its stats"),
       ),
       h(
@@ -469,8 +469,8 @@ export function renderPets() {
   $("#pet-total").textContent = pack.length
     ? "Total pet boost: " + (boostLine || "no stats yet")
     : canShop()
-      ? "No pets brought yet. Tap an owned pet below to bring it."
-      : "Sign in and save your fighter to buy pets and unlock extra slots.";
+      ? "No pets brought yet. Tap an owned pet below."
+      : "Sign in and save to buy pets and extra slots.";
   // A checkbox per pet (several may be brought), not a radio: Space toggles it into the pack.
   const petTile = (pet: ShopPet) => {
     const have = owns("pet", pet.id),
@@ -549,8 +549,7 @@ export function renderPets() {
   const p = state.profile;
   $("#pet-note").textContent =
     canShop() && p
-      ? `(${state.owned.pets.length} owned, ${open} of ${MAX_PET_SLOTS} slots, ${money(p.dollars)} duel dollars` +
-        `${p.styleDollars ? "; style dollars don't buy pets or slots" : ""})`
+      ? `(${state.owned.pets.length} owned, ${open} of ${MAX_PET_SLOTS} slots, ${money(p.dollars)} duel dollars)`
       : "";
   $("#petcolor-help").textContent =
     pack.length >= 2

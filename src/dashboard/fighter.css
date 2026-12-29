@@ -262,6 +262,9 @@
     z-index: 2;
     background: var(--bg);
   }
+  .fight-pick [role="tabpanel"] fieldset {
+    scroll-margin-top: calc(var(--stuck-h, 0px) + 56px);
+  }
 }
 
 /* The status line reads as a PixFray chat line, and is gone while empty. */

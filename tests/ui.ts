@@ -1356,7 +1356,7 @@ try {
       await countIs(page, "#pet-slots .pet-slot", 3, "the Pets tab opens on 3 places");
       await textIs(page, "#pet-slots .pet-slot:nth-child(1) .pet-slot-name", "Empty");
       await countIs(page, "#pet-slots .pet-slot.is-locked", 2, "a fighter that bought no slot has one place open");
-      await textIs(page, "#pet-total", "No pets brought yet. Tap an owned pet below to bring it.");
+      await textIs(page, "#pet-total", "No pets brought yet. Tap an owned pet below.");
       await buttonOff(page, "Buy Dragon for $300");
       const buyMouse = page.getByRole("button", { name: "Buy Mouse for $10" });
       await buyMouse.click();
@@ -1533,6 +1533,16 @@ try {
         document.documentElement.dataset.petPage = "kept";
       });
       await page.locator("#tab-pets").click();
+      // On a phone every locked place's Buy stays a 44px tap target, shown with 1 slot and with 2.
+      const lockedBuysTall = async () => {
+        const heights = await page
+          .locator(".pet-slot .buy:visible")
+          .evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height));
+        assert.ok(
+          heights.length > 0 && heights.every((h) => h >= 44),
+          "every visible locked-slot Buy is at least 44px tall at 390: " + heights.join(", "),
+        );
+      };
 
       // The 3 places lead the tab, then a checkbox per pet (several can be brought, so not a radio group).
       await countIs(page, "#pet-slots .pet-slot", 3, "3 places show as cards");
@@ -1546,6 +1556,7 @@ try {
       await attrHas(page, "#pet-slots .pet-slot:nth-child(2)", "class", /is-next/, "only the next place is buyable");
       await textHas(page, "#pet-slots .pet-slot:nth-child(3)", /Unlock 2nd slot first/);
       await countIs(page, "#pet-slots .pet-slot:nth-child(3) .buy", 0, "the 3rd place isn't offered before the 2nd");
+      if (s.name === "390") await lockedBuysTall();
       await attrIs(page, "#pet-list", "role", "group", "more than one pet can be brought, so it is not a radio group");
       await countIs(page, "#pet-list input[type=radio]", 0, "no radio is left in the pet grid");
       await countIs(page, "#pet-none", 0, "taking every pet out is Remove, not a No pet tile");
@@ -1553,11 +1564,7 @@ try {
         (await page.locator("#pet-list input[name=pets]").count()) >= ownedPets.length,
         "every pet has a box to bring it",
       );
-      await textIs(
-        page,
-        "#pet-note",
-        "(4 owned, 1 of 3 slots, $120 duel dollars; style dollars don't buy pets or slots)",
-      );
+      await textIs(page, "#pet-note", "(4 owned, 1 of 3 slots, $120 duel dollars)");
       // pets and their places take duel dollars only: the $40 of style dollars never counts toward one
       const buyDragon = page.getByRole("button", { name: "Buy Dragon for $300, you need $180 more" });
       assert.equal(await buyDragon.isDisabled(), true, "$120 of duel dollars is short of a $300 pet");
@@ -1602,6 +1609,7 @@ try {
         "the bought place shows without reloading the page",
       );
       await textIs(page, "#stat-dollars", "$20");
+      if (s.name === "390") await lockedBuysTall();
 
       // Two places: an owned pet joins the lead, and a third one says what to do instead of dropping a pet.
       await clickSteady(page, "label[for=pet-chick]");
@@ -1690,31 +1698,172 @@ try {
         ["Character", "Colors", "Hat", "Accessory", "Pets", "Trail", "Win effect", "Title"],
         "the Wearing list says Pets once 2 or more are brought",
       );
-      assert.deepEqual(
-        await page
-          .locator("#loadout dd.loadout-pets")
-          .evaluate((dd) => [...dd.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent)),
-        ["Chick", "Mouse", "Slime"],
-        "the Wearing list keeps the pack order",
-      );
+      await textIs(page, "#loadout dd.loadout-pets", "Chick, Mouse, Slime");
+      await countIs(page, "#loadout dd.loadout-pets .loadout-pet", 3, "each brought pet is its own Wearing entry");
       await hidden(page, "#loadout-total", "nothing in the pack is left to buy");
       await attrHas(page, "#preview", "aria-label", /with Chick, Mouse, Slime/);
       await textIs(page, "#build-list .build .build-pets", "Chick, Mouse, Slime");
       await textHas(page, "#upgrade-list", /\(1 from your pets\)/, "each stat names what the pack adds to it");
 
-      // The 3 places sit side by side at both widths, and the pack never pushes the page sideways.
+      // Desktop: the 3 places share one row. Phone: they stack in one column, buttons stay 44px and on one row,
+      // the heading/intro/total are never clipped or covered, and the pack never pushes the page sideways.
       const leadAt = await box(page, "#pet-slots .pet-slot:nth-child(1)"),
         secondAt = await box(page, "#pet-slots .pet-slot:nth-child(2)"),
         thirdAt = await box(page, "#pet-slots .pet-slot:nth-child(3)"),
         wide = page.viewportSize()?.width ?? 0; // newPage sets a viewport
-      assert.equal(leadAt.y, secondAt.y, "the 3 places share one row at " + s.name);
-      assert.equal(secondAt.y, thirdAt.y, "the 3 places share one row at " + s.name);
-      assert.ok(secondAt.x > leadAt.x && thirdAt.x > secondAt.x, "lead, then 2nd, then 3rd at " + s.name);
+      if (s.name === "1280") {
+        assert.equal(leadAt.y, secondAt.y, "the 3 places share one row at " + s.name);
+        assert.equal(secondAt.y, thirdAt.y, "the 3 places share one row at " + s.name);
+        assert.ok(secondAt.x > leadAt.x && thirdAt.x > secondAt.x, "lead, then 2nd, then 3rd at " + s.name);
+      } else {
+        assert.ok(secondAt.y > leadAt.y && thirdAt.y > secondAt.y, "the 3 places stack vertically at 390");
+        assert.ok(
+          Math.abs(secondAt.x - leadAt.x) <= 1 && Math.abs(thirdAt.x - leadAt.x) <= 1,
+          "the 3 places are one column at 390: " + JSON.stringify({ leadAt, secondAt, thirdAt }),
+        );
+        const actionHeights = await page
+          .locator(".pet-slot-actions .btn:visible")
+          .evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height));
+        assert.ok(
+          actionHeights.length > 0 && actionHeights.every((h) => h >= 44),
+          "every slot action button is at least 44px tall at 390: " + actionHeights.join(", "),
+        );
+        for (const n of [2, 3]) {
+          const makeLead = await box(
+              page,
+              `#pet-slots .pet-slot:nth-child(${n}) .pet-slot-actions button:nth-child(1)`,
+            ),
+            remove = await box(page, `#pet-slots .pet-slot:nth-child(${n}) .pet-slot-actions button:nth-child(2)`);
+          assert.ok(
+            Math.abs(makeLead.y - remove.y) < 4,
+            `Make lead and Remove share a row on the ${n === 2 ? "2nd" : "3rd"} card at 390: ` +
+              JSON.stringify({ makeLead, remove }),
+          );
+        }
+        await page.locator("#pet-slots").scrollIntoViewIfNeeded();
+        const slotsAt = await box(page, "#pet-slots");
+        for (const sel of ["#pets > legend", "#pets > p.muted.small", "#pet-total"]) {
+          const at = await box(page, sel),
+            dims = await page.locator(sel).evaluate((e) => ({ sw: e.scrollWidth, cw: e.clientWidth }));
+          assert.ok(dims.sw <= dims.cw + 1, sel + " is not clipped sideways at 390: " + JSON.stringify(dims));
+          assert.ok(at.x >= -1 && at.x + at.width <= 391, sel + " stays within 390px: " + JSON.stringify(at));
+          assert.ok(
+            at.y + at.height <= slotsAt.y + 1 || at.y >= slotsAt.y + slotsAt.height - 1,
+            sel + " does not overlap #pet-slots at 390: " + JSON.stringify({ at, slotsAt }),
+          );
+        }
+        // Jumping to #pets from another tab lands the heading and intro below the sticky stage and tabs.
+        await page.locator("#tab-ranks").click();
+        await page.evaluate(() => {
+          location.hash = "pets";
+        });
+        await page.waitForFunction(() => document.querySelector("#tab-pets")?.getAttribute("aria-selected") === "true");
+        const stageAt = await box(page, ".fight-stage"),
+          tabsAt = await box(page, ".fight-pick .tabs"),
+          legendAt = await box(page, "#pets > legend"),
+          introAt = await box(page, "#pets > p.muted.small"),
+          clearY = Math.max(stageAt.y + stageAt.height, tabsAt.y + tabsAt.height) - 1;
+        assert.ok(
+          legendAt.y >= clearY && introAt.y >= clearY,
+          "the Pets heading and intro clear the sticky stage and tabs at 390: " +
+            JSON.stringify({ legendAt, introAt, stageAt, tabsAt }),
+        );
+        await page.locator("#tab-pets").click();
+      }
       assert.ok(thirdAt.x + thirdAt.width <= wide + 1, "the last place stays inside the page at " + s.name);
       await noOverflow(page, "pets with 3 brought at " + s.name);
       await page.evaluate(() => scrollTo(0, 0));
       await shot(page, "viewer-pet-pack-" + s.name, "#pets");
     });
+
+  // 3a2. Signed out, the Pets tab only invites a sign-in; signed in, an uploaded pet in the 2nd place survives a reload.
+  await withPage(sizes[1], async (page) => {
+    await page.goto(base + "/?channel=nesszerra");
+    await page.waitForSelector("#tab-pets");
+    await page.locator("#tab-pets").click();
+    await textIs(page, "#pet-total", "Sign in and save to buy pets and extra slots.");
+    await textIs(page, "#pet-note", "");
+    await textHas(page, "#pet-slots .pet-slot:nth-child(2)", /Duel dollars only/);
+    await countIs(page, "#pet-slots .pet-slot.is-locked", 2, "signed out, both paid places stay locked");
+  });
+  await withPage(sizes[0], async (page) => {
+    const ownedNow = () => ({
+      pets: ["mouse", "p-mochi"],
+      hats: [],
+      slots: 1,
+      petSlots: 2,
+      rolls: {},
+      rerolled: [],
+    });
+    let saved: Loose = null; // Loose: each saved profile body, sent back on reload by these fields
+    await stubViewer(
+      page,
+      (r) => {
+        if (r.request().method() !== "POST")
+          return json(
+            r,
+            myFighter({
+              bonus: 0,
+              dollars: 500,
+              styleDollars: 0,
+              owned: ownedNow(),
+              pet: "mouse",
+              morePets: [],
+              ...saved,
+            }),
+          );
+        saved = r.request().postDataJSON();
+        return json(r, { profile: { ...board[1], ...saved, dollars: 500, owned: ownedNow() }, revision: 11 });
+      },
+      board,
+    );
+    await page.route("**/api/shop/nesszerra", async (r) => {
+      if (r.request().method() !== "GET") return r.continue();
+      const real = await (await r.fetch()).json();
+      return json(r, {
+        ...real,
+        pets: [
+          ...real.pets,
+          {
+            id: "p-mochi",
+            label: "Mochi",
+            tier: "rare",
+            price: null,
+            boost: { guard: 2 },
+            custom: true,
+            url: "/api/pets/nesszerra/p-mochi",
+          },
+        ],
+      });
+    });
+    await page.route("**/api/pets/nesszerra/p-mochi", (r) =>
+      r.fulfill({ status: 200, contentType: "image/png", body: spritePng([120, 200, 60, 255]) }),
+    );
+    await visit(page, "/?channel=nesszerra", "#save:not([hidden])");
+    await page.locator("#tab-pets").click();
+    await clickSteady(page, "label[for=pet-p-mochi]");
+    await checkedIs(page, "#pet-p-mochi", true, "the uploaded pet comes along in the open 2nd place");
+    await textIs(page, "#pet-slots .pet-slot:nth-child(2) .pet-slot-name", "Mochi");
+    await textIs(page, "#pet-list .char-option:has(#pet-p-mochi) .pet-place-badge", "2nd");
+    await textIs(page, "#pet-total", "Total pet boost: +1 power, +2 guard");
+    await textIs(page, "#loadout dd.loadout-pets", "Mouse, Mochi");
+    await page.locator("#save").click();
+    await waitText(page, "#save-status", /^Saved/);
+    assert.equal(saved?.pet, "mouse", "the lead stays in the field an older server reads");
+    assert.deepEqual(saved?.morePets, ["p-mochi"], "the uploaded pet saves in the follower list");
+    await visit(page, "/?channel=nesszerra", "#save:not([hidden])");
+    await page.locator("#tab-pets").click();
+    await textIs(
+      page,
+      "#pet-slots .pet-slot:nth-child(2) .pet-slot-name",
+      "Mochi",
+      "the uploaded pet is still 2nd after a reload",
+    );
+    await textIs(page, "#pet-list .char-option:has(#pet-p-mochi) .pet-place-badge", "2nd");
+    await textIs(page, "#pet-total", "Total pet boost: +1 power, +2 guard");
+    await textIs(page, "#loadout dd.loadout-pets", "Mouse, Mochi");
+    await countIs(page, "#loadout dd.loadout-pets .loadout-pet", 2, "both pets are Wearing entries after a reload");
+  });
 
   // 3b. First run: back from Twitch sign-in with no fighter, save one, then the next step until the first duel.
   for (const s of sizes)

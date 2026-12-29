@@ -256,10 +256,13 @@ type PackPlace = { x: number; direction: number; size: number; width: number; av
 
 /**
  * Where the `count` pets (1 to 3) a fighter brings stand, in slot order. Pure, so the line is checkable without a
- * canvas. One pet is placed exactly where it has always been, edge included. A line of 2 or 3 closes up and stays
- * inside the frame when there is no room for it: `avail` is how far behind the fighter the pack may reach (the distance
- * to the nearest neighbour less the lead's own step), and the stage edge limits it too. The lead keeps its step and a
- * follower never closes nearer than PET_MIN_STEP, so the pets stay separate.
+ * canvas. One pet is placed exactly where it has always been, edge included. A line of 2 or 3 stands behind the
+ * fighter, the lead nearest: `avail` is how far behind the fighter the pack may reach (the distance to the nearest
+ * neighbour less the lead's own step), and the stage edge limits it too. The lead keeps its step and a follower never
+ * closes nearer than PET_MIN_STEP, so the pets stay separate. When there is no room behind the fighter for even that
+ * smallest line, but the way ahead has more room, the pack flips to stand on the open side instead of piling up
+ * against the edge. On a stage too narrow for the flipped line either, the pack anchors inward from the far edge,
+ * spaced evenly with the lead nearest the fighter.
  */
 export function petPackLayout(count: number, { x, direction, size, width, avail }: PackPlace): PetSpot[] {
   const [o1, o2, o3] = PET_OFFSETS,
@@ -270,21 +273,30 @@ export function petPackLayout(count: number, { x, direction, size, width, avail 
   if (!slots) return [];
   if (slots === 1) return [{ offset: o1, height: h1, clock: c1, x: x - direction * lead }];
   const step = PET_MIN_STEP * size,
-    edge = direction > 0 ? x - PET_EDGE * size : width - PET_EDGE * size - x,
-    room = Math.min(edge, avail ?? Infinity),
+    lo = PET_EDGE * size,
+    hi = width - PET_EDGE * size,
+    minReach = lead + (slots - 1) * step,
+    edgeBehind = direction > 0 ? x - lo : hi - x,
+    edgeFront = direction > 0 ? hi - x : x - lo,
+    flip = edgeBehind < minReach && edgeFront > edgeBehind,
+    side = flip ? direction : -direction,
+    room = flip ? edgeFront : Math.min(edgeBehind, avail ?? Infinity),
     reach = (slots === 3 ? o3 : o2) * size,
     scale = room >= reach ? 1 : Math.min(1, Math.max(0, room - lead) / (reach - lead)),
     d2 = scale === 1 ? o2 * size : lead + Math.max(step, (o2 - o1) * size * scale),
-    lo = PET_EDGE * size,
-    hi = width - PET_EDGE * size,
-    at = (d: number) => Math.max(lo, Math.min(hi, x - direction * d));
+    d3 = slots === 3 ? (scale === 1 ? o3 * size : d2 + Math.max(step, (o3 - o2) * size * scale)) : 0;
   const spots: PetSpot[] = [
-    { offset: o1, height: h1, clock: c1, x: at(lead) },
-    { offset: scale === 1 ? o2 : d2 / size, height: h2, clock: c2, x: at(d2) },
+    { offset: o1, height: h1, clock: c1, x: x + side * lead },
+    { offset: scale === 1 ? o2 : d2 / size, height: h2, clock: c2, x: x + side * d2 },
   ];
-  if (slots === 3) {
-    const d3 = scale === 1 ? o3 * size : d2 + Math.max(step, (o3 - o2) * size * scale);
-    spots.push({ offset: scale === 1 ? o3 : d3 / size, height: h3, clock: c3, x: at(d3) });
+  if (slots === 3) spots.push({ offset: scale === 1 ? o3 : d3 / size, height: h3, clock: c3, x: x + side * d3 });
+  const farthest = spots[slots - 1];
+  if (farthest && ((side < 0 && farthest.x < lo) || (side > 0 && farthest.x > hi))) {
+    const gap = Math.min(step, Math.max(0, hi - lo) / (slots - 1));
+    for (let i = 0; i < slots; i++) {
+      const spot = spots[i];
+      if (spot) spot.x = side < 0 ? lo + (slots - 1 - i) * gap : hi - (slots - 1 - i) * gap;
+    }
   }
   return spots;
 }

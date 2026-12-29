@@ -56,19 +56,92 @@ test("pack layout: in a crowd the lead keeps its offset and each follower steps 
   }
 });
 
-test("pack layout: a lead near the left edge is clamped inside the frame", () => {
+test("pack layout: a lead near the left edge flips the pack to the open side and keeps the pets apart", () => {
   const pets = petPackLayout(3, { x: 30, direction: 1, size: SIZE, width: WIDTH });
-  assert.equal(must(pets[0]).x, 16);
+  assert.equal(must(pets[0]).x, 65.2);
+  assert.deepEqual(
+    pets.map((p) => p.x),
+    [65.2, 98.48, 129.2],
+  );
   for (const p of pets) {
     assert.ok(p.x >= 16 && p.x <= 384, "x " + p.x + " outside [16,384]");
   }
+  for (let i = 1; i < pets.length; i++) {
+    assert.ok(Math.abs(must(pets[i]).x - must(pets[i - 1]).x) >= 0.36 * SIZE - 1e-9, "gap " + i);
+  }
 });
 
-test("pack layout: a pack near the right edge is clamped to 384; a single pet stays where it always was", () => {
+test("pack layout: a pack near the right edge flips to the open side; a single pet stays where it always was", () => {
   const pack = petPackLayout(3, { x: 370, direction: -1, size: SIZE, width: WIDTH });
-  assert.equal(must(pack[0]).x, 384);
+  assert.equal(must(pack[0]).x, 334.8);
+  assert.deepEqual(
+    pack.map((p) => p.x),
+    [334.8, 301.52, 270.8],
+  );
+  for (const p of pack) {
+    assert.ok(p.x >= 16 && p.x <= 384, "x " + p.x + " outside [16,384]");
+  }
+  for (let i = 1; i < pack.length; i++) {
+    assert.ok(Math.abs(must(pack[i]).x - must(pack[i - 1]).x) >= 0.36 * SIZE - 1e-9, "gap " + i);
+  }
   const single = petPackLayout(1, { x: 370, direction: -1, size: SIZE, width: WIDTH });
   assert.equal(must(single[0]).x, 370 + 0.55 * SIZE, "one pet draws exactly as before");
+});
+
+test("pack layout: a centred pack on an ultra-narrow stage anchors inside the frame, evenly spaced, lead on the fighter's side", () => {
+  const pack = petPackLayout(3, { x: 50, direction: 1, size: SIZE, width: 100 });
+  const gap = Math.min(0.36 * SIZE, (84 - 16) / 2);
+  for (const p of pack) {
+    assert.ok(p.x >= 16 && p.x <= 84, "x " + p.x + " outside [16,84]");
+  }
+  for (let i = 1; i < pack.length; i++) {
+    assert.ok(Math.abs(must(pack[i]).x - must(pack[i - 1]).x) >= gap - 1e-9, "gap " + i);
+  }
+  assert.deepEqual(
+    pack.map((p) => p.x),
+    [16 + 2 * gap, 16 + gap, 16],
+  );
+  assert.equal(must(pack[2]).x, 16);
+  assert.ok(
+    must(pack[0]).x > must(pack[1]).x && must(pack[1]).x > must(pack[2]).x,
+    "lead on the fighter's side of the anchor",
+  );
+});
+
+test("pack layout: a flipped pack on an ultra-narrow stage anchors at the far edge, lead nearest the fighter", () => {
+  const pack = petPackLayout(3, { x: 30, direction: 1, size: SIZE, width: 100 });
+  const gap = Math.min(0.36 * SIZE, (84 - 16) / 2);
+  for (const p of pack) {
+    assert.ok(p.x >= 16 && p.x <= 84, "x " + p.x + " outside [16,84]");
+  }
+  for (let i = 1; i < pack.length; i++) {
+    assert.ok(Math.abs(must(pack[i]).x - must(pack[i - 1]).x) >= gap - 1e-9, "gap " + i);
+  }
+  assert.deepEqual(
+    pack.map((p) => p.x),
+    [84 - 2 * gap, 84 - gap, 84],
+  );
+  assert.equal(must(pack[2]).x, 84);
+  assert.ok(must(pack[0]).x < must(pack[1]).x && must(pack[1]).x < must(pack[2]).x);
+  const nearest = pack.reduce((a, b) => (Math.abs(b.x - 30) < Math.abs(a.x - 30) ? b : a));
+  assert.equal(nearest, must(pack[0]), "lead nearest to x = 30");
+});
+
+test("pack layout: a gap narrower than PET_MIN_STEP still anchors inside the frame, lead nearest the fighter", () => {
+  const tight = petPackLayout(3, { x: 48, direction: 1, size: SIZE, width: 64 });
+  const tightGap = (48 - 16) / 2;
+  assert.deepEqual(
+    tight.map((p) => p.x),
+    [48, 32, 16],
+  );
+  for (const p of tight) {
+    assert.ok(p.x >= 16 && p.x <= 48, "x " + p.x + " outside [16,48]");
+  }
+  for (let i = 1; i < tight.length; i++) {
+    assert.ok(Math.abs(must(tight[i]).x - must(tight[i - 1]).x) >= tightGap - 1e-9, "gap " + i);
+  }
+  const nearest = tight.reduce((a, b) => (Math.abs(b.x - 48) < Math.abs(a.x - 48) ? b : a));
+  assert.equal(nearest, must(tight[0]), "lead nearest to x = 48");
 });
 
 test("look queue: lookOf carries the lead and follower pets with their tiers", () => {

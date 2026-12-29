@@ -421,10 +421,16 @@ export function renderPreview() {
       if (kind === "pet") {
         if (!bring.length)
           return [h("dt", {}, "Pet"), h("dd", {}, h("a", { class: "slot-empty", href: "#pets" }, "Add a pet"))];
-        const cells = bring.map((pid) => {
+        const cells = bring.map((pid, i) => {
           const price = owns("pet", pid) ? 0 : priceOf("pet", pid);
           total += price;
-          return [itemLabel("pet", pid), price ? h("span", { class: "badge" }, "Try-on " + money(price)) : null];
+          return h(
+            "span",
+            { class: "loadout-pet" },
+            itemLabel("pet", pid),
+            price ? [" ", h("span", { class: "badge" }, "Try-on " + money(price))] : null,
+            i < bring.length - 1 ? ", " : null,
+          );
         });
         return [h("dt", {}, bring.length >= 2 ? "Pets" : "Pet"), h("dd", { class: "loadout-pets" }, ...cells)];
       }
