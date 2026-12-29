@@ -255,7 +255,7 @@ test("the comparison table: nine rows that match the current code and docs", () 
     [...(row[0] ?? "").matchAll(/<(?:th|td)[^>]*>([\s\S]*?)<\/(?:th|td)>/g)].map((c) => plain(c[1] ?? "")),
   );
   const n = builtInCount();
-  assert.equal(n, 179, "the built-in fighter count in characters.json");
+  assert.equal(n, 194, "the built-in fighter count in characters.json");
   assert.deepEqual(rows, expectedRows(n));
 });
 

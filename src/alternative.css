@@ -115,6 +115,10 @@ table.data.versus th,
 table.data.versus td {
   padding: var(--space-4) var(--space-5);
 }
+/* the header row carries 32px sprites beside "PixFray", so its headings share one centreline */
+table.data.versus thead th {
+  vertical-align: middle;
+}
 table.data.versus :is(th, td):nth-child(1) {
   width: 20%;
   color: var(--text-2);
@@ -315,16 +319,25 @@ table.data.versus .num {
 }
 @media (max-width: 760px) {
   .alt-hero {
-    min-height: 540px;
+    min-height: max(720px, 92vh);
+    min-height: max(720px, 92svh);
     justify-content: flex-start;
-    padding: 80px var(--space-4) calc(var(--space-6) + 48px);
+    padding: 80px var(--space-4) calc(var(--space-7) + 48px);
     background:
       linear-gradient(
-        color-mix(in srgb, var(--topbar) 88%, transparent),
-        color-mix(in srgb, var(--topbar) 58%, transparent) 42%,
-        transparent 58%
+        color-mix(in srgb, var(--topbar) 90%, transparent),
+        color-mix(in srgb, var(--topbar) 72%, transparent) 50%,
+        transparent 66%
       ),
       var(--topbar) url("/assets/scene/start-tall-0.webp") center / cover no-repeat;
+  }
+  /* the hero buttons span the phone width, one under the other, like the home page's */
+  .alt-hero .toolbar {
+    width: 100%;
+  }
+  .alt-hero .toolbar .btn {
+    flex: 1 1 100%;
+    justify-content: center;
   }
   .alt-hero h1 {
     font-size: var(--text-2xl);
@@ -394,6 +407,11 @@ table.data.versus .num {
   }
   table.data.versus thead tr {
     margin: 0 0 var(--space-2);
+    align-items: center;
+    padding: var(--space-3) var(--space-4);
+  }
+  .versus-head {
+    gap: var(--space-2);
   }
   table.data.versus thead th {
     color: var(--text);
