@@ -2,10 +2,21 @@
 // hats, crowns and pets stay put. Measures are in frame heights: cx from the frame's centre, top from its top.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { computeSteadySheet, computeSteadyWalk, headFor, steadyHead, validHead } from "../src/served/steady-head.ts";
+import {
+  computeSteadySheet,
+  computeSteadyWalk,
+  headFor,
+  indexSteadyHeads,
+  steadyHead,
+  validHead,
+} from "../src/served/steady-head.ts";
 import type { RawFrameMeasure, RawLyingInfo } from "../src/served/steady-head.ts";
 import * as hats from "../src/served/hats.ts";
-import { must } from "./fakes.ts";
+
+function must<T>(value: T | null | undefined, message?: string): T {
+  assert.ok(value !== undefined && value !== null, message ?? "expected a value");
+  return value;
+}
 
 type Rgb = readonly [number, number, number];
 const FRAME = { x: 0, y: 0, w: 1000, h: 1000 };
@@ -119,6 +130,54 @@ test("a fallen fighter's head is the end that has the head's colours, without th
   near(must(knockout(null)[1]).cx, -0.25, "unknown colours: left", 0.002);
   const tie = { ...lying, leftRgb: [50, 100, 100], rightRgb: [150, 100, 100] } satisfies RawLyingInfo;
   near(must(knockout([100, 100, 100], tie)[1]).cx, -0.25, "a tie: left", 0.002);
+});
+
+test("a fallen frame that is only a little shorter still uses the lying end, not the upright head", () => {
+  const fallen = (standingRgb: Rgb) =>
+    must(
+      computeSteadySheet({
+        frames: IDLE,
+        animations: {
+          idle: IDLE,
+          ko: [
+            { frame: FRAME, raw: raw(0, 0.12) },
+            // bodyH 0.65 is ~0.72x home 0.9, top 0.34 is +0.24 below home 0.1, w 0.18 is narrow: not believable,
+            // and not under 0.65x home, so only the little-shorter lying rule can place this head.
+            { frame: FRAME, raw: raw(0, 0.34, 0.18, 0.65), lying },
+          ],
+        },
+        standingRgb,
+      }).animations.ko,
+    ).map(back);
+  const left = fallen([200, 40, 40]);
+  const right = fallen([25, 30, 215]);
+  near(must(left[1]).cx, -0.25, "left end", 0.002);
+  near(must(left[1]).top, 0.7, "left end top", 0.002);
+  near(must(right[1]).cx, 0.25, "right end", 0.002);
+  near(must(right[1]).top, 0.65, "right end top", 0.002);
+  assert.ok(Math.abs(must(left[1]).top - 0.12) > 0.1, "does not snap back up to the upright ko frame");
+});
+
+test("indexSteadyHeads prefers the clamped walk head over the unclamped frames head for a shared frame", () => {
+  const f0 = { x: 0, y: 0, w: 1000, h: 1000 };
+  const f1 = { x: 1000, y: 0, w: 1000, h: 1000 };
+  const idleAt = [2000, 3000, 4000].map((x) => ({ frame: { x, y: 0, w: 1000, h: 1000 }, raw: raw(0, 0.1) }));
+  const walkEntries = [
+    { frame: f0, raw: raw(0, 0.1) },
+    { frame: f1, raw: raw(0, 0.26) },
+  ];
+  const result = computeSteadySheet({ frames: walkEntries, animations: { idle: idleAt, walk: walkEntries } });
+  near(must(result.frames[1]).top, 0.26, "the frames list itself is unclamped");
+  near(must(must(result.animations.walk)[1]).top, 0.18, "the walk list clamps the step to 0.08");
+  const indexed = indexSteadyHeads(
+    [f0, f1],
+    {
+      idle: idleAt.map((e) => e.frame),
+      walk: [f0, f1],
+    },
+    result,
+  );
+  near(must(indexed.get("1000,0,1000,1000")).top, 0.18, "the clamped walk head wins over the frames head");
 });
 
 test("a walk sheet with wider cells keeps the head's size and centre", () => {

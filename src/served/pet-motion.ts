@@ -173,9 +173,12 @@ type SlotState = {
   koFromX: number;
   koFromY: number;
 };
+const NO_BLOW = { dx: 0, hop: 0 };
+
 type PlayerMotionState = {
   epoch: number;
   seen: boolean;
+  lastPetIds: string[];
   lastClock: number;
   gait: number;
   jumpLift: number;
@@ -234,6 +237,7 @@ const newSlot = (): SlotState => ({
 const newPlayerState = (): PlayerMotionState => ({
   epoch: motionEpoch,
   seen: false,
+  lastPetIds: [],
   lastClock: 0,
   gait: 0,
   jumpLift: 0,
@@ -314,9 +318,17 @@ export function updatePetMotion(input: PetMotionInput): PetMotionOutput {
   }
   const gait = state.gait;
 
+  // Pet ids are tracked in place (no per-frame allocation); a changed set snaps the overhead lift with the rest.
+  let petIdsChanged = state.lastPetIds.length !== input.petIds.length;
+  for (let i = 0; !petIdsChanged && i < input.petIds.length; i++) {
+    petIdsChanged = state.lastPetIds[i] !== input.petIds[i];
+  }
+  state.lastPetIds.length = input.petIds.length;
+  for (let i = 0; i < input.petIds.length; i++) state.lastPetIds[i] = input.petIds[i] ?? "";
+
   // Overhead lift: eased over the same 260 ms place change, snapping with everything else.
   const ohTarget = ko ? 0 : layout.overheadLift;
-  if (snapAll) {
+  if (snapAll || petIdsChanged) {
     state.ohCur = ohTarget;
     state.ohActive = false;
   } else if (state.ohActive) {
@@ -331,6 +343,8 @@ export function updatePetMotion(input: PetMotionInput): PetMotionOutput {
       state.ohCur = ohTarget;
       state.ohActive = false;
     }
+  } else if (!state.ohActive && Math.abs(ohTarget - state.ohCur) <= 2) {
+    state.ohCur = ohTarget;
   } else if (Math.abs(ohTarget - state.ohCur) > 2) {
     state.ohFrom = state.ohCur;
     state.ohStart = clock;
@@ -340,20 +354,26 @@ export function updatePetMotion(input: PetMotionInput): PetMotionOutput {
 
   state.back.length = 0;
   state.front.length = 0;
-  const hasFrontFloorPet = layout.pets.some((p) => p.spot === "front");
+  let hasFrontFloorPet = false;
+  for (const p of layout.pets) {
+    if (p.spot === "front") {
+      hasFrontFloorPet = true;
+      break;
+    }
+  }
 
   for (const placement of layout.pets) {
     const slotIndex = placement.slot;
     const slot = slotAt(state, slotIndex);
     const petId = input.petIds[slotIndex] ?? "";
     const slotSnap = snapAll || !slot.init || slot.petId !== petId;
+    if (slotSnap) slot.tweenActive = false;
     const riding = isRiding(placement.spot);
-    const blow = riding || ko ? { dx: 0, hop: 0 } : blowReaction(anim, ac, slotIndex, dir, size, still);
+    const blow = riding || ko ? NO_BLOW : blowReaction(anim, ac, slotIndex, dir, size, still);
 
     // The live target this frame, before any place-change tween.
     let targetX = placement.x;
     let targetY = placement.baseY;
-    let uprightX = placement.x;
     if (riding) {
       const desiredRelY = placement.baseY - feetY;
       if (slotSnap) {
@@ -375,23 +395,27 @@ export function updatePetMotion(input: PetMotionInput): PetMotionOutput {
       targetX = placement.x + Math.round(-dir * 0.08 * size * gait) + blow.dx;
       targetY = groundY - Math.round(state.jumpLift) - blow.hop;
     }
-    uprightX = riding ? placement.x : targetX;
 
     // Knockout state for riding pets: carried for a breath, a hop down to the floor, landed facing the fighter,
     // then a hop back to the perch when the fighter stands.
     if (riding) {
       if (slotSnap) {
         slot.koState = ko ? 3 : 0;
+        slot.tweenActive = false;
       } else if (ko && !slot.prevKo) {
         slot.koState = 1;
+        slot.tweenActive = false;
       } else if (!ko && slot.prevKo && (slot.koState === 2 || slot.koState === 3)) {
         slot.koState = 4;
+        slot.tweenActive = false;
         slot.koHopStart = clock;
         slot.koFromX = slot.lastRelX;
         slot.koFromY = slot.lastRelY;
       } else if (!ko && slot.prevKo && slot.koState === 1) {
         slot.koState = 0;
       }
+    } else {
+      slot.koState = 0;
     }
 
     // Where a landed riding pet stands: beside the fighter, in slot order, clear of a front floor pet, inside the stage.
@@ -406,7 +430,14 @@ export function updatePetMotion(input: PetMotionInput): PetMotionOutput {
       if (hi >= lo) landX = clampRange(landX, lo, hi);
     }
 
-    const side = placement.spot === "head" || placement.spot === "above" ? 0 : uprightX >= x ? 1 : -1;
+    const side =
+      placement.spot === "head" || placement.spot === "above"
+        ? 0
+        : placement.spot === "shoulder"
+          ? -dir
+          : placement.x >= x
+            ? 1
+            : -1;
     const keyChanged =
       slot.init && !slotSnap && (slot.spot !== placement.spot || slot.side !== side || slot.koFlag !== ko);
 
@@ -429,6 +460,7 @@ export function updatePetMotion(input: PetMotionInput): PetMotionOutput {
     } else if (riding && slot.koState === 1) {
       if (clock >= koStart + KO_WAIT_MS) {
         slot.koState = 2;
+        slot.tweenActive = false;
         slot.koHopStart = koStart + KO_WAIT_MS;
         slot.koFromX = slot.lastRelX;
         slot.koFromY = slot.lastRelY;
@@ -445,7 +477,10 @@ export function updatePetMotion(input: PetMotionInput): PetMotionOutput {
       facing = landX >= x ? -1 : 1;
       hop = 0;
       lift = 0;
-      if (p >= 1) slot.koState = 3;
+      if (p >= 1) {
+        slot.koState = 3;
+        slot.tweenActive = false;
+      }
     } else if (riding && slot.koState === 4) {
       const p = clamp01((clock - slot.koHopStart) / KO_HOP_MS);
       const e = easeInOutSine(p);
@@ -460,10 +495,14 @@ export function updatePetMotion(input: PetMotionInput): PetMotionOutput {
       if (p >= 1) slot.koState = 0;
     } else if (!(riding && (slot.koState === 1 || slot.koState === 3))) {
       // The 260 ms place change (turn, spot change, edge, duel, floor pets stepping clear in a knockout).
-      if (keyChanged && !(riding && slot.koState !== 0)) {
+      // A pet that stays put (same spot, under 1 px away) flips in place without a tween.
+      const fromX = x + slot.lastRelX * s;
+      const fromY = groundY + slot.lastRelY * s;
+      const movedEnough = slot.spot !== placement.spot || Math.hypot(targetX - fromX, targetY - fromY) > 1;
+      if (keyChanged && movedEnough && !(riding && slot.koState !== 0)) {
         const fromFloor = !isRiding(slot.spot);
         const toFloor = !riding;
-        slot.tweenActive = true;
+        slot.tweenActive = Math.hypot(targetX - (x + slot.lastRelX * s), targetY - (groundY + slot.lastRelY * s)) >= 1;
         slot.tweenStart = clock;
         slot.tweenFromX = slot.lastRelX;
         slot.tweenFromY = slot.lastRelY;

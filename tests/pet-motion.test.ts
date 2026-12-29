@@ -15,7 +15,6 @@ import type { PetMotionInput } from "../src/served/pet-motion.ts";
 import { petSpotLayout } from "../src/served/pet-spots.ts";
 import { drawPet } from "../src/served/pets.ts";
 import { drawAccessory } from "../src/served/cosmetics.ts";
-import { must } from "./fakes.ts";
 
 const S = 60,
   WIDTH = 1000,
@@ -23,6 +22,10 @@ const S = 60,
   HEAD_TOP = GROUND - 60;
 const near = (actual: number, expected: number, tol: number, what: string) =>
   assert.ok(Math.abs(actual - expected) <= tol, what + ": " + actual + " is not " + expected + " within " + tol);
+function must<T>(value: T | null | undefined, message?: string): T {
+  assert.ok(value !== undefined && value !== null, message ?? "expected a value");
+  return value;
+}
 
 type Scene = Partial<PetMotionInput> & { spots?: string[]; topY?: number };
 /** One frame of a fighter with a pet on each of `spots`. */
@@ -37,7 +40,7 @@ function frame(key: object, over: Scene = {}) {
     size: S,
     width: WIDTH,
     spots,
-    head: { cx: x, w: 20, neckY: topY + 20 },
+    head: { cx: more.feetX ?? x, w: 20, neckY: topY + 20 },
     topClearY: topY,
   });
   const out = updatePetMotion({
@@ -255,6 +258,52 @@ test("nothing slides in on a first look, a new pet, a long pause, a reset or whe
   const swapped = {};
   frame(swapped);
   near(frame(swapped, { direction: -1, clock: 1016, ac: 1016, petIds: ["bear"] }).first.x, there, 0.5, "another pet");
+});
+
+test("a shoulder pet rides a heavy strike lunge with the body, both ways, and stays off the head line", () => {
+  const ms = 1000 / 60;
+  for (const direction of [1, -1]) {
+    const key = {};
+    const rest = frame(key, { spots: ["shoulder"], direction }).first;
+    const anim = { kind: "attack", start: 1000, until: 1400, heavy: true };
+    for (let t = 1000 + ms; t <= 1400; t += ms) {
+      const p = Math.min(1, (t - 1000) / 400);
+      const lean = Math.sin(Math.PI * p);
+      const feetX = 500 + direction * 0.45 * S * lean;
+      const theta = direction * 0.24 * lean;
+      const at = frame(key, { spots: ["shoulder"], direction, feetX, theta, clock: t, ac: t, anim }).first;
+      const want = carry({ x: feetX + (rest.x - 500), y: rest.baseY }, { x: feetX, y: GROUND }, theta);
+      near(at.x, want.x, 2, "x at " + t + " facing " + direction);
+      near(at.baseY, want.y, 2, "y at " + t + " facing " + direction);
+      assert.ok(at.baseY >= HEAD_TOP - 2, "arcs above the head line at " + t);
+    }
+  }
+});
+
+test("a turn under way snaps at once on a reset or a new pet, and stays snapped", () => {
+  const there = 500 + 0.55 * S;
+  for (const how of ["reset", "pet"] as const) {
+    const key = {};
+    frame(key, { clock: 1000, ac: 1000 });
+    frame(key, { direction: -1, clock: 1016, ac: 1016 });
+    const mid = frame(key, { direction: -1, clock: 1040, ac: 1040 }).first;
+    assert.ok(Math.abs(mid.x - there) > 5, how + " is caught mid-walk");
+    const petIds = how === "pet" ? ["bear"] : ["fox"];
+    if (how === "reset") resetPetMotion();
+    near(frame(key, { direction: -1, clock: 1050, ac: 1050, petIds }).first.x, there, 0.5, how + " snaps");
+    near(frame(key, { direction: -1, clock: 1066, ac: 1066, petIds }).first.x, there, 0.5, how + " stays at 1066");
+    near(frame(key, { direction: -1, clock: 1082, ac: 1082, petIds }).first.x, there, 0.5, how + " stays at 1082");
+  }
+});
+
+test("a new pet set drops the health bar's lift at once, even while it is moving", () => {
+  const key = {};
+  const up = frame(key, { spots: ["head"], clock: 1000, ac: 1000 });
+  assert.ok(up.lift > 0);
+  const moving = frame(key, { spots: ["behind"], clock: 1016, ac: 1016 });
+  assert.ok(moving.lift > 0, "still easing down");
+  const swapped = frame(key, { spots: ["behind"], petIds: ["bear"], clock: 1032, ac: 1032 });
+  assert.equal(swapped.lift, 0, "snapped to the new place");
 });
 
 const swing = (id: string, over: Partial<Parameters<typeof accessorySwing>[1]> = {}) =>

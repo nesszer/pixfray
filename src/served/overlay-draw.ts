@@ -326,7 +326,7 @@ function drawFighter(
   const still = Boolean(reducedMotion?.matches);
   const stepMs = stepPeriodMs({
     walkSheet: walking && Boolean(sprite?.walk),
-    walkFrames: sprite?.animations.walk?.length ?? 0,
+    walkFrames: sprite?.animations.walk?.length || (!single ? (sprite?.frames.length ?? 0) : 0),
     fps: sprite?.fps ?? 8,
   });
   const groundY = y - p.y;

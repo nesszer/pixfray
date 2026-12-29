@@ -102,6 +102,14 @@ const believable = (raw: RawFrameMeasure | null, home: RawFrameMeasure): boolean
   raw.top - home.top >= -0.06 &&
   raw.top - home.top <= 0.18;
 
+// A lying (knockout) frame: clearly shorter than standing, or wider than it is tall and shorter than the standing
+// figure (a lying toon body, like the ranger's second knockout frame). Needs the lying pixel facts.
+const isLyingFrame = (e: RawEntry, home: RawFrameMeasure): boolean => {
+  if (!e.raw || !e.lying) return false;
+  if (e.raw.bodyH < 0.65 * home.bodyH) return true;
+  return e.raw.bodyH < 0.85 * home.bodyH && (e.lying.figRight - e.lying.figLeft + 1) / e.frame.h > e.raw.bodyH;
+};
+
 const toHead = (kept: Kept, home: RawFrameMeasure, frame: Frame): Head => {
   const wFrac = Math.min(1, Math.max(1e-4, (home.w * frame.h) / frame.w));
   const cxFrac = 0.5 + (kept.cx * frame.h) / frame.w;
@@ -109,9 +117,14 @@ const toHead = (kept: Kept, home: RawFrameMeasure, frame: Frame): Head => {
   return { top: Math.max(0, Math.min(1, kept.top)), left, right: Math.min(1, left + wFrac) };
 };
 
-const koEndOf = (list: readonly RawEntry[], standingRgb: RawSheetInput["standingRgb"]): "left" | "right" => {
+const koEndOf = (
+  list: readonly RawEntry[],
+  home: RawFrameMeasure,
+  standingRgb: RawSheetInput["standingRgb"],
+): "left" | "right" => {
   let info: RawLyingInfo | null = null;
-  for (const e of list) if (e.lying) info = e.lying;
+  for (const e of list) if (isLyingFrame(e, home)) info = e.lying ?? null;
+  if (!info) for (const e of list) if (e.lying) info = e.lying;
   if (!info || !standingRgb || !info.leftRgb || !info.rightRgb) return "left";
   const dist = (rgb: readonly [number, number, number]) =>
     (rgb[0] - standingRgb[0]) ** 2 + (rgb[1] - standingRgb[1]) ** 2 + (rgb[2] - standingRgb[2]) ** 2;
@@ -126,7 +139,7 @@ const settleList = (
   standingRgb: RawSheetInput["standingRgb"],
 ): Head[] => {
   const ok = list.map((e) => believable(e.raw, home));
-  const end = isKo ? koEndOf(list, standingRgb) : "left";
+  const end = isKo ? koEndOf(list, home, standingRgb) : "left";
   const nearest = (i: number): Kept => {
     let best = -1;
     for (let j = 0; j < list.length; j++) {
@@ -143,7 +156,7 @@ const settleList = (
       kept.push(i > 0 ? kept[i - 1]! : { cx: home.cx, top: home.top }); // !: i > 0 means a previous kept head exists
       return;
     }
-    if (isKo && e.raw && e.raw.bodyH < 0.65 * home.bodyH && e.lying) {
+    if (isKo && e.raw && isLyingFrame(e, home) && e.lying) {
       const info = e.lying;
       const headWpx = Math.max(1, Math.round(home.w * e.frame.h));
       const usedW = Math.min(info.figRight - info.figLeft + 1, headWpx);
@@ -155,6 +168,16 @@ const settleList = (
       return;
     }
     if (ok[i] && e.raw) kept.push({ cx: e.raw.cx, top: e.raw.top });
+    // A KO frame that slumped or knelt keeps its own head: snapping it back to a standing neighbour would lift the hat.
+    else if (
+      isKo &&
+      e.raw &&
+      e.raw.w >= 0.7 * home.w &&
+      e.raw.w <= 1.4 * home.w &&
+      e.raw.top >= home.top - 0.06 &&
+      Math.abs(e.raw.cx - home.cx) <= 0.25
+    )
+      kept.push({ cx: e.raw.cx, top: e.raw.top });
     else kept.push(nearest(i));
   });
   if (clamp)
@@ -368,6 +391,32 @@ const fitsImage = (image: CanvasImageSource, frames: readonly Frame[]): boolean 
   return frames.every((f) => f.x >= 0 && f.y >= 0 && f.x + f.w <= w && f.y + f.h <= h);
 };
 
+/** Index a sheet's steady heads by frame key, earlier animations winning for a shared frame. */
+export function indexSteadyHeads(
+  frames: readonly Frame[],
+  animations: Readonly<Record<string, readonly Frame[]>>,
+  result: SteadySheetResult,
+): Map<string, Head> {
+  const byFrame = new Map<string, Head>();
+  const offer = (frame: Frame, head: Head) => {
+    const key = frameKey(frame);
+    if (!byFrame.has(key)) byFrame.set(key, head);
+  };
+  const priority = ["idle", "walk", "attack", "cheer"] as const;
+  const prioritized = new Set<string>(priority);
+  for (const name of priority) {
+    const list = animations[name];
+    if (!list) continue;
+    (result.animations[name] || []).forEach((head, i) => offer(list[i]!, head)); // !: result lists mirror the sheet lists
+  }
+  for (const [name, list] of Object.entries(animations)) {
+    if (prioritized.has(name)) continue;
+    (result.animations[name] || []).forEach((head, i) => offer(list[i]!, head)); // !: result lists mirror the sheet lists
+  }
+  result.frames.forEach((head, i) => offer(frames[i]!, head)); // !: result.frames mirrors sprite.frames
+  return byFrame;
+}
+
 const measureSheet = (sprite: SteadySprite, image: CanvasImageSource): SheetHeads | null => {
   const cached = sheetCache.get(image);
   if (cached) return cached;
@@ -405,14 +454,7 @@ const measureSheet = (sprite: SteadySprite, image: CanvasImageSource): SheetHead
     );
     result = withLying;
   }
-  const byFrame = new Map<string, Head>();
-  const offer = (frame: Frame, head: Head) => {
-    const key = frameKey(frame);
-    if (!byFrame.has(key)) byFrame.set(key, head);
-  };
-  result.frames.forEach((head, i) => offer(frames[i]!, head)); // !: result.frames mirrors sprite.frames
-  for (const [name, list] of Object.entries(animations))
-    (result.animations[name] || []).forEach((head, i) => offer(list[i]!, head)); // !: result lists mirror the sheet lists
+  const byFrame = indexSteadyHeads(frames, animations, result);
   const sheet: SheetHeads = { byFrame, home: result.home };
   sheetCache.set(image, sheet);
   return sheet;
