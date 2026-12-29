@@ -480,9 +480,9 @@ test("the live picture mounts while shown, drops while hidden and never navigate
   assert.equal(r.mount.tabindex, "-1");
   assert.equal(r.mount.title, "Live stream overlay for nesszerra");
   assert.ok(r.mount.src.endsWith(PREVIEW_TAIL), "the picture is the viewer preview link: " + r.mount.src);
-  assert.equal(r.mount.width, "800px", "the frame is fitted to the stage it sits in");
-  assert.equal(r.mount.height, "450px");
-  assert.equal(r.mount.transform, "scale(1)");
+  assert.equal(r.mount.width, "1920px", "the frame is laid out at the OBS width, then scaled to its stage");
+  assert.equal(r.mount.height, "1080px");
+  assert.equal(r.mount.transform, `scale(${800 / 1920})`);
 
   for (const [name, step] of Object.entries(r.steps)) {
     assert.equal(step.gone, true, "hiding the " + name + " must take the picture away");
