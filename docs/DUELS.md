@@ -94,7 +94,7 @@ The duel is rolled at once, the moment the challenge is accepted.
   once for free on the Fighter tab; the new set is always different. Not during a challenge or duel.
 - A fighter can bring up to 3 pets at once: a lead pet and up to two more, in order. Every brought pet's stat
   boost adds up, on top of the level the channel allows (3 rare pets of one stat give up to 6 on that stat).
-  Level sync counts the sum. Changing which pets are brought is refused during a challenge or duel, as before.
+  Level sync counts the sum. A change of pets that changes the boost is refused during a challenge or duel, as before.
 - Viewers choose where each brought pet stands around their fighter, from the named spots `behind`, `front`,
   `shoulder`, `head`, `above` and `far`. With no choice the defaults are `behind` for one pet, `behind,front`
   for two and `behind,front,shoulder` for three. Choosing spots is free for everyone with a pet, also with one

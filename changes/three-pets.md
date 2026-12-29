@@ -20,6 +20,6 @@ The spots are saved as `petSpots`, a list of at most three spot ids for the lead
 - New: Buy a second and a third pet slot with duel dollars on the Fighter page.
 - New: Choose where each pet stands around your fighter, with six named spots: Behind, In front, On the shoulder, On the head, Floating above and Trailing far behind. Tap a pet, then tap a spot. Free for everyone with a pet.
 - New: Set the channel's second and third pet slot prices on the Mod page, in the Rules tab, Shop section.
-- Changed: Tap an owned pet on the Fighter page to bring it, and tap it again to take it out. Tap another one to make it the lead.
+- Changed: Tap an owned pet on the Fighter page to bring it, and tap it again to take it out. Make lead puts another one first.
 - Changed: Pets, builds and the Wearing list show every pet you bring, and each pet keeps its spot when the lead changes.
 - Changed: Pets, hats and capes now move with their fighter: they step, lean and flinch with it, and riding pets hop down when it is knocked out.

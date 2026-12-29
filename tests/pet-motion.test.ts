@@ -153,6 +153,33 @@ test("two riders land apart, clear of the pet in front, and inside the stage", (
   assert.ok(at >= 0.25 * S && at <= WIDTH - 0.25 * S, "edge " + at);
 });
 
+test("beside a fallen fighter no two pets share a place, also at both edges", () => {
+  for (const spots of [
+    ["behind", "head"],
+    ["behind", "far"],
+    ["behind", "far", "head"],
+    ["head", "shoulder", "above"],
+    ["behind", "front", "shoulder"],
+  ])
+    for (const x of [35, 50, 500, 950, 965])
+      for (const direction of [1, -1]) {
+        const seen = frame({}, { spots, x, direction, ko: true, koStart: 900 });
+        const xs = seen.pets.map((p) => p.x).sort((a, b) => a - b);
+        const what = [spots, x, direction, xs].join(" ");
+        xs.forEach((at, i) => {
+          assert.ok(at >= 0.25 * S - 1 && at <= WIDTH - 0.25 * S + 1, "inside: " + what);
+          if (i) assert.ok(at - must(xs[i - 1]) >= 0.28 * S - 1, "apart: " + what);
+        });
+      }
+});
+
+test("a pack walking at the edge stays inside the picture", () => {
+  const key = {},
+    scene = { spots: ["behind", "front"], x: 50, moving: true };
+  frame(key, scene);
+  for (const p of run(key, 1000, 1700, scene).pets) assert.ok(p.x >= 0.25 * S, "x " + p.x);
+});
+
 test("a fighter first seen knocked out has its pets on the floor already", () => {
   const seen = frame({}, { spots: ["head"], ko: true, koStart: 900, clock: 1000, ac: 1000 });
   assert.equal(seen.first.grounded, true);

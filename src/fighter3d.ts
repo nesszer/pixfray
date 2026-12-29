@@ -357,7 +357,8 @@ export function createFighter3D(canvas: HTMLCanvasElement, { zoom = 1 }: { zoom?
     }
     pets.forEach((pet, i) => {
       pet.pointer = null;
-      pet.update(Math.max(0, a * 1.15 - (PET_IN[i] ?? 0.29))); // each slot gathers in later than the one before it
+      const late = PET_IN[i] ?? 0.29; // each slot gathers in later than the one before it, and all of them finish
+      pet.update(Math.max(0, (a * 1.15 - late) / (1.15 - late)));
     });
     if (rival) {
       const step = swing?.by === "rin" ? lunge : 0,

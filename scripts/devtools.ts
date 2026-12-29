@@ -238,7 +238,8 @@ async function equip() {
     color: p.color,
     defaultAbility: p.defaultAbility || "strike",
     ...(lead !== "-" && { pet: pack[0] ?? "" }),
-    ...(lead === "-" && followers === undefined
+    // pet=<one id> moves only the lead; the saved followers stay
+    ...((lead === "-" || (named("pet") !== undefined && pack.length === 1)) && followers === undefined
       ? {}
       : { morePets: followers === undefined ? pack.slice(1) : ids(followers) }),
     ...(spots === undefined ? {} : { petSpots: spots }),

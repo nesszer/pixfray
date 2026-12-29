@@ -89,6 +89,8 @@ async function reroll(pet: ShopPet, btn: HTMLButtonElement, out: Element) {
   renderAll();
   setStatus(out, "Rerolled " + pet.label + ": " + boostText(petBoost(pet)) + ".", "ok");
 }
+// A pet slot has no id of its own, so a second request would buy the next one: one at a time, whatever is redrawn.
+let slotBuying = false;
 export const buyButton = (
   kind: BuyKind,
   item: string,
@@ -104,6 +106,10 @@ export const buyButton = (
   // A bought item is worn right away; Save brings it on stream. A bought build slot opens as a copy of this build.
   const buy = async (btn: HTMLButtonElement) => {
     if (confirmFirst(btn, "Confirm: spend $" + price, text)) return;
+    if (kind === "petslot") {
+      if (slotBuying) return;
+      slotBuying = true;
+    }
     btn.disabled = true;
     setStatus(out, "Buying…");
     const r = parseAnswer(
@@ -111,6 +117,11 @@ export const buyButton = (
       parseBought,
       "a purchase",
     );
+    // an unreadable answer may have spent the dollars: the slot stays off until a reload
+    if (kind === "petslot" && !acceptedUnreadable(r)) {
+      slotBuying = false;
+      if (!r.ok) renderAll(); // the strip may have been redrawn with its button off
+    }
     if (r.data?.error === "price_changed") {
       // A mod changed the price after this page loaded: show the new prices and let the viewer decide again.
       const shop = parseAnswer(await api("/api/shop/" + CHANNEL), parseShop, "the shop");
@@ -187,7 +198,7 @@ export const buyButton = (
     {
       type: "button",
       class: "btn btn-small buy" + (short ? " short" : ""),
-      disabled: !canShop() || short,
+      disabled: !canShop() || short || (kind === "petslot" && slotBuying),
       title: short
         ? `Costs $${price}; you have $${have}` + (duelOnly && state.profile?.styleDollars ? " duel dollars" : "")
         : null,
@@ -395,14 +406,16 @@ export function renderPets() {
   const open = petSlotCount(),
     pack = allPets(state.d);
   // A pack change redraws the strip, badges, boosts, preview and Wearing list; keyboard place comes back after it.
-  const bring = (next: string[], msg = "", tone = "") => {
+  // `focus`: where the keyboard goes when the button used is redrawn as another pet's or gone.
+  const bring = (next: string[], msg = "", tone = "", focus = "") => {
     const active = document.activeElement;
     const keep =
       active instanceof HTMLElement && active.id && (slots.contains(active) || box.contains(active)) ? active.id : "";
     clearPetSpotSelection();
     setPack(next);
     renderAll();
-    if (keep) document.getElementById(keep)?.focus();
+    if (focus) (document.getElementById(focus) ?? box.querySelector<HTMLElement>("input"))?.focus();
+    else if (keep) document.getElementById(keep)?.focus();
     setStatus(out, msg, tone);
   };
   // The shop list prices the 2nd and 3rd slots (prices[0], prices[1]); the channel defaults cover a missing list.
@@ -455,6 +468,7 @@ export function renderPets() {
         {
           type: "button",
           class: "pet-slot-pick",
+          id: "pet-pick-" + n,
           "aria-pressed": String(picked),
           onclick: () => pickPetForSpot(n - 1),
         },
@@ -473,8 +487,16 @@ export function renderPets() {
       h(
         "div",
         { class: "pet-slot-actions" },
-        n > 1 ? button("Make lead", () => bring([id, ...pack.filter((x) => x !== id)])) : null,
-        button("Remove", () => bring(pack.filter((x) => x !== id))), // the pets behind it shift forward to close the gap
+        n > 1 ? button("Make lead", () => bring([id, ...pack.filter((x) => x !== id)], "", "", "pet-pick-1")) : null,
+        // the pets behind it shift forward to close the gap; the keyboard goes to the pet now nearest that place
+        button("Remove", () =>
+          bring(
+            pack.filter((x) => x !== id),
+            "",
+            "",
+            "pet-pick-" + Math.max(1, Math.min(n, pack.length - 1)),
+          ),
+        ),
       ),
     );
   };

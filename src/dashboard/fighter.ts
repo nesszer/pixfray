@@ -373,12 +373,13 @@ export function renderPreview() {
     name = user?.displayName || user?.login || "you",
     elo = state.profile?.elo ?? state.config?.initialElo ?? 1000;
   const spots = resolvePetSpots(bring.length, d.petSpots);
+  const shown = pets.flatMap((pet, i) => (pet ? [{ pet, spot: spots[i] ?? "behind" }] : [])); // without a deleted upload
   stage.set({
     entry,
     hat: d.hat,
-    pet: pets[0] ?? null,
-    pets,
-    petSpots: spots,
+    pet: shown[0]?.pet ?? null,
+    pets: shown.map((x) => x.pet),
+    petSpots: shown.map((x) => x.spot),
     color: d.color,
     name,
     elo,

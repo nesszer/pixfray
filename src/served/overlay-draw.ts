@@ -98,6 +98,12 @@ function drawFallback(p: Player, x: number, y: number, time: number) {
   ctx.fillRect(x + p.direction * 3 - 5, y - 42, 3, 4);
   ctx.fillRect(x + p.direction * 3 + 2, y - 42, 3, 4);
 }
+// The health bar's top. A pet on the head or above lifts the bar clear of it, but never so far that the numbers over the
+// bar leave the picture; with no such pet the bar stays exactly where it was.
+const healthTop = (y: number, s: number, lift: number) => {
+  const rest = y - s - 20;
+  return lift > 0 ? Math.max(Math.min(22, rest), rest - lift) : rest;
+};
 function drawHealthBar(
   x: number,
   y: number,
@@ -107,8 +113,7 @@ function drawHealthBar(
   lift = 0,
 ) {
   const left = x - barWidth / 2;
-  // A pet on the head or above lifts the bar clear of it; with no such pet the bar stays exactly where it was.
-  const top = lift > 0 ? Math.max(4, y - s - 20 - lift) : y - s - 20;
+  const top = healthTop(y, s, lift);
   const ratio = Math.max(0, Math.min(1, health.current / health.max));
   ctx.fillStyle = "rgba(9,12,18,.86)";
   ctx.fillRect(left - 2, top - 2, barWidth + 4, 12);
@@ -582,7 +587,7 @@ function draw(now: number) {
       const barWidth = barWidthOf(s, room);
       drawHealthBar(p.x, y, health, s, barWidth, overheadLift);
       const half = barWidth / 2 + 4; // the bar and its "hp/max" text: bubbles stay clear
-      const barTop = overheadLift > 0 ? Math.max(4, y - s - 40 - overheadLift) : y - s - 40;
+      const barTop = healthTop(y, s, overheadLift) - 20;
       bars.push({ lo: p.x - half, hi: p.x + half, top: barTop, bottom: barTop + 32 });
     }
     const shownElo = replayRatings(p.userId)?.before ?? p.arenaProfile?.elo;

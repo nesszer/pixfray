@@ -278,11 +278,11 @@ test("a close neighbour behind pulls far inward or moves it to a free spot", () 
       spots: ["behind", "front", "far"],
       head: HEAD,
       topClearY: TOP_CLEAR,
-      behindGap: 1.0 * SIZE,
+      behindGap: 1.5 * SIZE,
     }),
   );
   const far = must(open.pets.find((p) => p.spot === "far"));
-  assert.ok(200 - far.x >= 0.91 * SIZE - NEAR);
+  assert.ok(near(200 - far.x, SIZE), "half a body short of the neighbour");
   const crowd = must(
     petSpotLayout(3, {
       x: 200,

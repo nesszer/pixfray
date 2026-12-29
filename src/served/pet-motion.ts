@@ -172,6 +172,8 @@ type SlotState = {
   koHopStart: number;
   koFromX: number;
   koFromY: number;
+  /** Where this pet waits on the floor while its fighter lies knocked out. */
+  restX: number;
 };
 const NO_BLOW = { dx: 0, hop: 0 };
 
@@ -233,6 +235,7 @@ const newSlot = (): SlotState => ({
   koHopStart: 0,
   koFromX: 0,
   koFromY: 0,
+  restX: 0,
 });
 const newPlayerState = (): PlayerMotionState => ({
   epoch: motionEpoch,
@@ -265,6 +268,57 @@ const isRiding = (spot: PetSpotId): boolean => spot === "shoulder" || spot === "
 const PLACE_MS = 260,
   KO_HOP_MS = 300,
   KO_WAIT_MS = 80;
+
+const REST_GAP = 0.28; // pets waiting beside a fallen fighter stand at least this share of its size apart
+// Whether `x` is inside the stage and clear of the pets already given a place (`taken`, one bit a slot).
+const restFits = (
+  state: PlayerMotionState,
+  taken: number,
+  x: number,
+  size: number,
+  lo: number,
+  hi: number,
+): boolean => {
+  if (x < lo || x > hi) return false;
+  for (let i = 0; i < 3; i++)
+    if (taken & (1 << i) && Math.abs(slotAt(state, i).restX - x) < REST_GAP * size - 1e-6) return false;
+  return true;
+};
+/**
+ * Gives every pet its place beside a knocked-out fighter: a pet in front stays, one behind steps clear of the body and
+ * riders land in front, each a step further out until it is free, then on the other side.
+ */
+function placeRests(
+  state: PlayerMotionState,
+  layout: PetSpotLayout,
+  x: number,
+  dir: number,
+  size: number,
+  lo: number,
+  hi: number,
+): void {
+  let taken = 0;
+  for (const p of layout.pets) {
+    if (p.spot !== "front") continue;
+    slotAt(state, p.slot).restX = p.x;
+    taken |= 1 << p.slot;
+  }
+  for (const riders of [false, true]) {
+    for (let index = 0; index < 3; index++) {
+      for (const p of layout.pets) {
+        if (p.slot !== index || p.spot === "front" || isRiding(p.spot) !== riders) continue;
+        const side = riders ? dir : -dir,
+          near = riders ? 0.62 : p.spot === "far" ? 1.45 : 1.1,
+          across = riders ? 1.1 : 0.62;
+        let at = x + side * size * near;
+        for (let step = 0; step < 12 && !restFits(state, taken, at, size, lo, hi); step++)
+          at = step < 5 ? x + side * size * (near + 0.3 * (step + 1)) : x - side * size * (across + 0.3 * (step - 5));
+        slotAt(state, index).restX = clampRange(at, lo, hi);
+        taken |= 1 << index;
+      }
+    }
+  }
+}
 
 export function updatePetMotion(input: PetMotionInput): PetMotionOutput {
   let state = motionByPlayer.get(input.key);
@@ -354,13 +408,9 @@ export function updatePetMotion(input: PetMotionInput): PetMotionOutput {
 
   state.back.length = 0;
   state.front.length = 0;
-  let hasFrontFloorPet = false;
-  for (const p of layout.pets) {
-    if (p.spot === "front") {
-      hasFrontFloorPet = true;
-      break;
-    }
-  }
+  if (ko) placeRests(state, layout, x, dir, size, lo, hi);
+  // One pet walking behind is drawn where it always was, past the stage edge too; every other floor pet stays inside.
+  const lonePet = layout.pets.length === 1 && layout.pets[0]?.spot === "behind";
 
   for (const placement of layout.pets) {
     const slotIndex = placement.slot;
@@ -388,11 +438,11 @@ export function updatePetMotion(input: PetMotionInput): PetMotionOutput {
       targetX = carried.x;
       targetY = carried.y;
     } else if (ko) {
-      if (placement.spot === "behind") targetX = clampRange(x - dir * 1.1 * size, lo, hi);
-      else if (placement.spot === "far") targetX = clampRange(x - dir * 1.45 * size, lo, hi);
+      targetX = slot.restX;
       targetY = groundY;
     } else {
       targetX = placement.x + Math.round(-dir * 0.08 * size * gait) + blow.dx;
+      if (!lonePet) targetX = clampRange(targetX, lo, hi);
       targetY = groundY - Math.round(state.jumpLift) - blow.hop;
     }
 
@@ -418,17 +468,7 @@ export function updatePetMotion(input: PetMotionInput): PetMotionOutput {
       slot.koState = 0;
     }
 
-    // Where a landed riding pet stands: beside the fighter, in slot order, clear of a front floor pet, inside the stage.
-    let landX = x;
-    if (riding) {
-      let i = hasFrontFloorPet ? 1 : 0;
-      for (const other of layout.pets) {
-        if (other.slot < slotIndex && isRiding(other.spot)) i++;
-      }
-      landX = x + dir * size * (0.62 + 0.3 * i);
-      if (landX < lo || landX > width - 0.25 * size) landX = x - dir * size * (1.1 + 0.3 * i);
-      if (hi >= lo) landX = clampRange(landX, lo, hi);
-    }
+    const landX = slot.restX; // where a riding pet lands
 
     const side =
       placement.spot === "head" || placement.spot === "above"

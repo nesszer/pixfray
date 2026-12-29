@@ -215,11 +215,13 @@ export function petSpotLayout(count: number, place: PetSpotPlace): PetSpotLayout
     }
   }
 
-  if (place.behindGap !== undefined && place.behindGap < 1.12 * s) {
+  // How far behind a trailing pet may stand: half a body short of the fighter there.
+  const farRoom = place.behindGap === undefined ? Infinity : place.behindGap - 0.5 * s;
+  if (farRoom < 1.12 * s) {
     for (const entry of entries) {
       if (entry.spot !== "far") continue;
-      if (place.behindGap >= 0.91 * s) {
-        entry.x = x - dir * place.behindGap;
+      if (farRoom >= 0.91 * s) {
+        entry.x = x - dir * farRoom;
       } else {
         const free = CROWD_FREE.find((spot) => !usedBy(spot, entry.slot));
         if (free) placeOn(entry, free);
@@ -233,10 +235,7 @@ export function petSpotLayout(count: number, place: PetSpotPlace): PetSpotLayout
   const lonePet = n === 1 && entries[0]?.spot === "behind";
   if (hi >= lo && s > 0 && !lonePet) {
     const gap = MIN_FLOOR_GAP * s;
-    const farPulled =
-      place.behindGap !== undefined && place.behindGap >= 0.91 * s && place.behindGap < 1.12 * s
-        ? x - dir * place.behindGap
-        : null;
+    const farPulled = farRoom >= 0.91 * s && farRoom < 1.12 * s ? x - dir * farRoom : null;
     const candidateX = (spot: PetSpotId): number =>
       spot === "far" && farPulled !== null ? farPulled : geomFor(spot, norm).x;
     const fits = (spot: PetSpotId, cx: number, exceptSlot: number): boolean => {

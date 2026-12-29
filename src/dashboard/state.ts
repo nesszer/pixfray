@@ -287,10 +287,10 @@ export const packInto = (d: Loadout, ids: readonly string[]): Loadout => {
   const pack = [ids[0] || "", ...ids.slice(1, 1 + MAX_MORE_PETS).filter((x) => x && x !== ids[0])].filter(Boolean);
   const before = allPets(d),
     beforeSpots = resolvePetSpots(before.length, d.petSpots),
-    used = new Set<string>(),
+    keptSpot = (id: string) => beforeSpots[before.indexOf(id)],
+    used = new Set<string | undefined>(pack.map(keptSpot)), // taken before any newcomer picks
     petSpots = pack.map((id) => {
-      const kept = beforeSpots[before.indexOf(id)];
-      const spot = kept && !used.has(kept) ? kept : PET_SPOT_IDS.find((s) => !used.has(s)) || kept || "";
+      const spot = keptSpot(id) ?? PET_SPOT_IDS.find((s) => !used.has(s)) ?? "";
       used.add(spot);
       return spot;
     });

@@ -34,6 +34,7 @@ export function pickPetForSpot(slot: number) {
   if (slot < 0 || slot >= pack.length) return;
   selected = selected === slot && pack.length > 1 ? null : slot;
   renderAll();
+  document.getElementById("pet-pick-" + (slot + 1))?.focus(); // the card was redrawn under the keyboard
 }
 
 const spotsOf = () => resolvePetSpots(allPets(state.d).length, state.d.petSpots);

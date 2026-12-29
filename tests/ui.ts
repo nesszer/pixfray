@@ -1484,6 +1484,47 @@ try {
     assert.equal(buys, 1);
   });
 
+  // 3a0. A pet slot being bought can't be bought again from a redrawn button, even when both slots cost the same; and
+  //      the keyboard stays with the pets after a card is redrawn.
+  await withPage(slow(8, sizes[0]!), async (page) => {
+    let petSlots = 1,
+      dollars = 900;
+    const buys: Loose[] = []; // Loose: each /api/shop POST body, only counted
+    const ownedNow = () => ({ pets: ["mouse", "frog"], hats: [], slots: 1, petSlots, rolls: {}, rerolled: [] });
+    let answer = () => {};
+    const held = new Promise<void>((done) => (answer = done));
+    await page.route("**/api/shop/nesszerra", async (r) => {
+      if (r.request().method() === "GET") return r.continue();
+      buys.push(r.request().postDataJSON());
+      await held;
+      petSlots++;
+      dollars -= 100;
+      return json(r, { ok: true, reason: "bought", kind: "petslot", id: "", price: 100, dollars, owned: ownedNow() });
+    });
+    await stubViewer(page, (r) => json(r, myFighter({ bonus: 0, dollars, owned: ownedNow() })), board);
+    await visit(page, "/?channel=nesszerra", "#save:not([hidden])");
+    await clickSteady(page, "#tab-pets");
+    const next = "#pet-slots .pet-slot.is-next .buy";
+    await clickSteady(page, next);
+    await clickSteady(page, next);
+    await settles(async () => assert.equal(buys.length, 1));
+    await page.evaluate(() => document.querySelector<HTMLInputElement>("#pet-mouse")?.click()); // redraws the strip
+    await disabledIs(page, next, true, "the redrawn button waits for the answer");
+    answer();
+    await waitText(page, "#pet-status", /^Unlocked your 2nd pet slot/);
+    assert.equal(buys.length, 1, "one slot, one purchase");
+    await disabledIs(page, next, false, "the 3rd slot can be bought now");
+    await page.evaluate(() => document.querySelector<HTMLInputElement>("#pet-frog")?.click());
+    const focused = () => page.evaluate(() => document.activeElement?.id ?? "");
+    await clickSteady(page, "#pet-slots .pet-slot:nth-child(2) .pet-slot-actions .btn:first-child");
+    await textIs(page, "#pet-slots .pet-slot:nth-child(1) .pet-slot-name", "Frog", "Make lead");
+    assert.equal(await focused(), "pet-pick-1", "on the new lead");
+    await clickSteady(page, "#pet-pick-2");
+    assert.equal(await focused(), "pet-pick-2", "on the pet picked for a spot");
+    await clickSteady(page, "#pet-slots .pet-slot:nth-child(2) .pet-slot-actions .btn:last-child");
+    assert.equal(await focused(), "pet-pick-1", "on the pet left after Remove");
+  });
+
   // 3a1. The Pets tab brings up to 3 pets at once: the 3 places at the top, the 2nd and 3rd bought in order with duel
   //      dollars only, taps and keyboard Space to bring a pet and take it out, the summed boost, trying on a pet not
   //      owned, and the pack in the save, the Wearing list, the preview and the builds line. A bought slot needs no reload.
