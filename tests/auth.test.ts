@@ -565,6 +565,7 @@ test("pages: / and /start/ serve the arena, /?channel= the fighter page, /play/ 
   assert.equal(await moved("/changelog", 301), ORIGIN + "/changelog/");
   assert.equal(await moved("/privacy", 301), ORIGIN + "/privacy/");
   assert.equal(await moved("/terms", 301), ORIGIN + "/terms/");
+  assert.equal(await moved("/stream-avatars-alternative", 301), ORIGIN + "/stream-avatars-alternative/");
   assert.equal(await moved("/play/?channel=miolafff", 302), ORIGIN + "/?channel=miolafff");
   for (const old of ["/intro", "/intro/", "/intro/index.html"]) assert.equal(await moved(old, 301), ORIGIN + "/");
   assert.equal(await moved("/intro/?ref=x", 301), ORIGIN + "/?ref=x");

@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>A free Stream Avatars alternative for Twitch: PixFray</title>
+<meta name="description" content="PixFray and Stream Avatars compared: price, setup, duels, platforms and custom avatars, including where Stream Avatars is the better pick.">
+<link rel="canonical" href="%SITE_ORIGIN%/stream-avatars-alternative/">
+<meta name="theme-color" content="#17110c">
+<meta property="og:type" content="website"><meta property="og:site_name" content="PixFray"><meta property="og:url" content="%SITE_ORIGIN%/stream-avatars-alternative/">
+<meta property="og:title" content="A free Stream Avatars alternative for Twitch: PixFray">
+<meta property="og:description" content="PixFray and Stream Avatars compared: price, setup, duels, platforms and custom avatars, including where Stream Avatars is the better pick.">
+<meta property="og:image" content="%SITE_ORIGIN%/og.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="PixFray characters lined up under the PixFray name">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preload" href="/assets/fonts/fraunces-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/dashboard.css">
+<link rel="stylesheet" href="/src/alternative.css"></head>
+<body>
+<header class="topbar"><div class="topbar-inner">
+  <a class="brand" href="/"><svg class="mark" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 2h6v6H2zM12 2h6v6h-6zM7 7h6v6H7zM2 12h6v6H2zM12 12h6v6h-6z"/></svg>PixFray</a>
+  <nav aria-label="Pages"><a href="/start/">For streamers</a><a class="nav-cta" href="/play/">Pick your fighter</a></nav>
+</div></header>
+
+<section class="alt-hero" aria-labelledby="alt-title">
+  <div class="alt-hero-inner">
+    <h1 id="alt-title">A free Stream Avatars alternative</h1>
+    <p class="alt-lead">Put Twitch chatters on stream as pixel fighters. PixFray is free and built around ranked duels; Stream Avatars is a paid app with more platforms and minigames.</p>
+    <div class="toolbar"><a class="btn btn-primary" href="/start/">Set up PixFray on your channel</a><a class="btn" href="#compare">Compare features</a></div>
+    <p class="meta">We make PixFray, so weigh this page with that in mind.</p>
+  </div>
+  <div class="px-dissolve" aria-hidden="true"></div>
+</section>
+
+<main class="page alt-page">
+  <section class="section alt-compare" id="compare">
+    <h2>PixFray vs Stream Avatars</h2>
+    <div class="alt-compare-frame">
+      <div class="px-bar" aria-hidden="true"></div>
+      <div class="table-wrap"><table class="data prose-table versus">
+        <thead><tr>
+          <th scope="col">What</th>
+          <th scope="col"><span class="versus-head"><span class="versus-sprites" aria-hidden="true"><img src="/assets/idle/gilded-knight.png" alt="" aria-hidden="true" width="128" height="98"><img src="/assets/idle/red-samurai.png" alt="" aria-hidden="true" width="128" height="78"></span>PixFray</span></th>
+          <th scope="col">Stream Avatars</th>
+        </tr></thead>
+        <tbody>
+          <tr><td>Price</td><td>Free</td><td><span class="num">$14.99</span> on Steam before discounts</td></tr>
+          <tr><td>How it runs</td><td>On our servers. Paste one browser source into OBS.</td><td>An app on your computer. OBS captures it, with a Spout2 (Windows) or Syphon (Mac) plugin recommended.</td></tr>
+          <tr><td>Platforms</td><td>Twitch only</td><td>Twitch, YouTube, Kick, Facebook, Trovo and others</td></tr>
+          <tr><td>Duels</td><td><code>!fight @viewer</code>, then <code>!accept</code>. Dice rolls decide it, and live duels change both fighters' Elo.</td><td><code>!duel</code> with a viewer's name and a bet in loyalty points, then <code>!accept</code></td></tr>
+          <tr><td>Ranking</td><td><code>!ranks</code> goes by duel Elo, plus a weekly crown race (resets Monday 00:00 UTC) whose winner wears a crown on stream all week.</td><td><code>!leaderboard</code> shows the top <span class="num">10</span> by loyalty points</td></tr>
+          <tr><td>Group games</td><td>None. Loot drops are open to all of chat.</td><td>Boss battles, battle royale and basketball</td></tr>
+          <tr><td>What viewers earn</td><td>Upgrade points for seven stats, hats, and PixFray dollars for looks, build slots and pets (plus optional channel point rewards for style dollars).</td><td>Loyalty points for avatars, colors, gear, nametags and actions</td></tr>
+          <tr><td>Custom characters</td><td><span class="num">194</span> built in. Viewers can turn a picture into a sprite (optional AI redraw and walk frames), and a mod approves it first.</td><td>Steam Workshop packs, or your own avatars, gear, bosses and backgrounds</td></tr>
+          <tr><td>Scripting</td><td>No scripting. The code is open source under the MIT license.</td><td>Lua scripts</td></tr>
+        </tbody>
+      </table></div>
+    </div>
+    <p class="caveat">Sources: Stream Avatars docs checked December 26, 2026 on <a href="https://docs.streamavatars.com/stream-avatars/introduction" rel="noopener">platforms</a>, <a href="https://docs.streamavatars.com/stream-avatars/how-to-overlay/obs" rel="noopener">OBS setup</a>, <a href="https://docs.streamavatars.com/stream-avatars/commands/minigames-and-fun-commands/duel-user-amount" rel="noopener">duels</a>, <a href="https://docs.streamavatars.com/stream-avatars/commands/minigames-and-fun-commands/boss" rel="noopener">boss battles</a>, <a href="https://docs.streamavatars.com/stream-avatars/commands/leaderboard" rel="noopener">the leaderboard</a> and <a href="https://docs.streamavatars.com/stream-avatars/content-creating" rel="noopener">custom content</a>. List price ($14.99 before discounts) checked December 29, 2026 via <a href="https://steamspy.com/app/665300" rel="noopener">SteamSpy</a>. Check the <a href="https://store.steampowered.com/app/665300/Stream_Avatars/" rel="noopener">Steam page</a> for today's price.</p>
+  </section>
+
+  <section class="section alt-clip-band">
+    <figure class="alt-clip">
+      <video controls playsinline preload="none" width="960" height="540" poster="/assets/clips/duel.jpg" aria-label="A 17-second PixFray clip: a chat challenge, a duel and a loot drop"><source src="/assets/clips/duel.mp4" type="video/mp4"></video>
+    </figure>
+    <div class="alt-clip-copy">
+      <h2>See a duel in 17 seconds</h2>
+      <p>A chatter types <code>!fight</code>, their opponent types <code>!accept</code>, and both pixel fighters clash over your stream before a loot chest drops for chat.</p>
+      <p class="hint">17 seconds, with sound. The stream, the chat and the fighters in it are staged for the demo.</p>
+    </div>
+  </section>
+
+  <section class="section alt-fit">
+    <h2>Which one fits your stream</h2>
+    <div class="perm-lists alt-fit-grid">
+      <div class="alt-fit-pixfray">
+        <h3>Pick PixFray if</h3>
+        <ul class="marks yes">
+          <li>You stream on Twitch and want it free</li>
+          <li>You don't want another app running beside your game</li>
+          <li>You want viewers to build a fighter and climb a ranking</li>
+        </ul>
+      </div>
+      <div class="alt-fit-sa">
+        <h3>Pick Stream Avatars if</h3>
+        <ul class="marks yes">
+          <li>You stream on YouTube, Kick, Facebook or Trovo</li>
+          <li>You want boss battles, a battle royale, basketball or slots</li>
+          <li>You want to install community avatars or script your own features</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="section alt-switch">
+    <h2>Try both without breaking OBS</h2>
+    <div class="alt-ledger">
+      <div class="alt-ledger-item">
+        <h3>They can share OBS</h3>
+        <p>PixFray is its own source in OBS, so you can hide or delete it without touching your Stream Avatars setup.</p>
+      </div>
+      <div class="alt-ledger-item">
+        <h3>Test one at a time</h3>
+        <p>Close Stream Avatars while you test. Both answer <code>!duel</code> and <code>!accept</code>, so one command could set off both.</p>
+      </div>
+      <div class="alt-ledger-item">
+        <h3>Viewers start fresh</h3>
+        <p>Points and avatars don't carry over from Stream Avatars. Viewers start with a new fighter.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<section class="alt-close" aria-labelledby="alt-close-title">
+  <div class="px-horizon" aria-hidden="true"></div>
+  <div class="alt-close-inner">
+    <h2 id="alt-close-title">On your stream in about 10 minutes</h2>
+    <p>Sign in with Twitch, paste one 1920×1080 Browser Source into OBS, add the PixFray bot in one click, and try <code>!fight @name</code> in chat. Up to <span class="num">200</span> channels can have PixFray on at once, and new or rarely live Twitch accounts may wait for approval.</p>
+    <div class="toolbar"><a class="btn btn-primary" href="/start/">Set up PixFray on your channel</a></div>
+    <p class="small">PixFray isn't connected to Stream Avatars or its developer.</p>
+  </div>
+</section>
+<footer class="site-foot"><div class="site-foot-inner">
+  <a class="foot-brand" href="/"><svg class="mark" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 2h6v6H2zM12 2h6v6h-6zM7 7h6v6H7zM2 12h6v6H2zM12 12h6v6h-6z"/></svg>PixFray</a>
+  <nav aria-label="More"><a href="/play/">Pick your fighter</a><a href="/start/">For streamers</a><a href="/changelog/">Changelog</a><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a></nav>
+  <p>Duels for Twitch chat. Your fighter is saved per channel, and signing in shares only your public Twitch name.</p>
+</div></footer>
+</body></html>

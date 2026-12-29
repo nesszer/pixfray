@@ -175,8 +175,8 @@ The step has two quick picks of its own, each one saved on its own:
 
 To change them later: on the Rules tab's **Duels** section (`#rules/duels`) the reminder and compact replies are
 under **Chat bot**, and on its **Dollars** section (`#rules/dollars`) the loot timing is under **Loot drops**.
-Nothing about the overlay's look is on the Rules tab or in the setup steps: it all sits on the
-**Control room** tab.
+**Show loot drops on the overlay** is with them, since it belongs to loot. Everything else about the overlay's look is on
+the **Control room** tab, not on the Rules tab or in the setup steps.
 
 A chatter who hasn't chosen a character walks on as a random one that nobody on stage is wearing and that isn't
 a recolour of one on stage (the pick repeats only when every character family is taken). Characters viewers

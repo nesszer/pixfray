@@ -9,6 +9,8 @@ import { OVERLAY_SWITCHES, settingOn } from "../served/switches.ts";
 import { S, admin, OPEN } from "./state.ts";
 import { openSetupStep } from "./stream.ts";
 
+// The browser source's width in OBS (docs/STREAMER_SETUP.md): laid out at it, the picture holds the same fighters as the stream.
+const OBS_WIDTH = 1920;
 let frame: HTMLIFrameElement | null = null;
 
 // The picture only belongs on screen while the app is past the gate, this tab is the open one and the window shows.
@@ -21,7 +23,7 @@ const frameSrc = () =>
 const fitFrame = () => {
   if (!frame) return;
   const stage = $<HTMLElement>("#cr-stage");
-  if (stage.clientWidth > 0 && stage.clientHeight > 0) fitStage(stage, frame);
+  if (stage.clientWidth > 0 && stage.clientHeight > 0) fitStage(stage, frame, OBS_WIDTH);
 };
 
 // The preview reloads when a mod changes the fighter size, so compare against the mounted source and only

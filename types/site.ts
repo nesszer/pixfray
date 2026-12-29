@@ -8,6 +8,8 @@ export type SiteConfig = {
   defaultChannel: string;
   workers: Record<Environment, string>;
   origins: Record<Environment, string>;
+  // Origin of the bucket that holds the home page video; public/_headers repeats it.
+  media: string;
   channelDomains: Record<Environment, Record<string, string>>;
   // The one channel the test site's dev token may restore to an earlier time (tests/staging-check.ts); omit to allow none.
   restoreTestChannel?: string;

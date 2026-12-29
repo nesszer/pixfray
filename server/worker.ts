@@ -52,7 +52,7 @@ import {
   parseShopBuy,
   parseSpriteSubmit,
 } from "./parse.ts";
-import { siteOrigin, channelPageRedirect, isPage, seoFile } from "./hosts.ts";
+import { siteOrigin, channelPageRedirect, isPage, needsSlash, seoFile } from "./hosts.ts";
 import { sentryChannels } from "./sentry.ts";
 import { sendSentryNotice, sentryStatusEmbed, sentryUsageEmbed } from "./discord.ts";
 import { secure, PAGE_CSP, START_CSP, API_CSP } from "./security.ts";
@@ -70,6 +70,7 @@ import type { Access, TwitchUser } from "./auth.ts";
 import { ownAdmin } from "./own-admin.ts";
 import { isPublicRead, requestReads } from "./request-auth.ts";
 import { lootRuns } from "./loot.ts";
+import { clip } from "./clips.ts";
 export { ChannelRoom, AuthStore, BackupWorkflow };
 import type { JsonObject } from "./parse.ts";
 import type { HttpError } from "./http.ts";
@@ -203,7 +204,7 @@ async function page(request: Request, env: Env, url: URL, ctx: ExecutionContext 
     channel = url.searchParams.get("channel");
   if (/^\/intro(\/(index\.html)?)?$/.test(path)) return Response.redirect(url.origin + "/" + url.search, 301);
   if (path === "/play") return Response.redirect(url.origin + "/play/" + url.search, 301);
-  if (/^\/(changelog|privacy|terms)$/.test(path)) return Response.redirect(url.origin + path + "/", 301);
+  if (needsSlash(path)) return Response.redirect(url.origin + path + "/", 301);
   if (path === "/play/" && channel) return Response.redirect(url.origin + "/" + url.search, 302);
   if (path === "/admin/" && !channel) {
     const own = await ownAdmin(request, env, url);
@@ -548,6 +549,7 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
           }),
       );
     if (path === "/robots.txt" || path === "/sitemap.xml") return seoFile(url, path);
+    if (path.startsWith("/assets/clips/")) return await clip(request, env);
     if (!path.startsWith("/api/")) return channelPageRedirect(env, url) || (await page(request, env, url, ctx));
     // Public health check: up or not, plus the build's app version and commit (public: the version is on /changelog/,
     // the commit is a build id) so scripts/deploy.ts can tell what is live. Twitch setup stays in /api/dev/diagnostics.

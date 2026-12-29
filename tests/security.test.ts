@@ -4,6 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
+import site from "../site.config.js";
 import worker from "../server/worker.ts";
 import { hit, WRITE_LIMIT } from "../server/ratelimit.ts";
 import { secure, PAGE_CSP, START_CSP, OVERLAY_CSP, API_CSP, WORKER_CSP, HSTS } from "../server/security.ts";
@@ -97,6 +98,7 @@ test("no page runs inline script, so script-src needs no hashes", () => {
     "changelog/index.html",
     "privacy/index.html",
     "terms/index.html",
+    "stream-avatars-alternative/index.html",
   ];
   for (const file of [...pages, "intro/index.html", "public/overlay.html", "public/404.html"]) {
     const html = readFileSync(new NodeURL("../" + file, import.meta.url), "utf8");
@@ -139,7 +141,7 @@ test("public/_headers repeats the Worker policies for pages assets serve without
   };
   for (const path of ["/", "/start/*"])
     assert.equal(header(path, "content-security-policy"), START_CSP, path + " allows Turnstile");
-  for (const path of ["/admin/*", "/play/*", "/changelog/*", "/privacy/*", "/terms/*"])
+  for (const path of ["/admin/*", "/play/*", "/changelog/*", "/privacy/*", "/terms/*", "/stream-avatars-alternative/*"])
     assert.equal(header(path, "content-security-policy"), PAGE_CSP, path);
   assert.equal(header("/overlay*", "content-security-policy"), OVERLAY_CSP);
   assert.equal(header("/assets/build/*", "content-security-policy"), WORKER_CSP, "the bundles carry the worker policy");
@@ -199,7 +201,14 @@ test("/ and /start/ alone may load Turnstile: its script and frame from challeng
     /(^|; )frame-src 'self' https:\/\/challenges\.cloudflare\.com(;|$)/,
     "and same-origin frames",
   );
-  assert.equal(START_CSP.replace(" " + turnstile, "").replace("; frame-src 'self' " + turnstile, ""), PAGE_CSP);
+  assert.equal(
+    START_CSP.replace(" " + turnstile, "")
+      .replace("; frame-src 'self' " + turnstile, "")
+      .replace("media-src 'self' data: blob: " + site.media, "media-src 'self' data: blob:"),
+    PAGE_CSP,
+  );
+  assert.ok(START_CSP.includes("media-src 'self' data: blob: " + site.media + ";"), "the home video may play");
+  for (const csp of [PAGE_CSP, OVERLAY_CSP, API_CSP]) assert.ok(!csp.includes(site.media), "no other page loads media");
   for (const csp of [PAGE_CSP, OVERLAY_CSP, API_CSP]) assert.doesNotMatch(csp, /challenges\.cloudflare\.com/);
   assert.doesNotMatch(START_CSP, /script-src[^;]*('unsafe-inline'|'unsafe-eval'|'wasm-unsafe-eval'|sha256-|nonce-)/);
 });

@@ -242,7 +242,7 @@ test("the picture mounts while the Control room is open and the window shows, wi
   assert.equal(frame.title, "Live stream overlay for nesszerra");
   assert.deepEqual(
     [frame.style.width, frame.style.height, frame.style.transform],
-    ["640px", "360px", "scale(0.5)"],
+    ["1920px", "1080px", `scale(${320 / 1920})`],
     "fitted to the stage",
   );
 });

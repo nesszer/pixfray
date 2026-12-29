@@ -5058,6 +5058,7 @@ try {
     "/start/",
     "/privacy/",
     "/terms/",
+    "/stream-avatars-alternative/",
     "/changelog/",
     "/admin/",
     "/admin/dev/",

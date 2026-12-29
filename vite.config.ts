@@ -8,11 +8,11 @@ import { ensureDevVars } from "./scripts/lib/dev-vars.ts";
 import { linkServed, servedSources, servedVersion, stripServed } from "./scripts/lib/served.ts";
 import { MEDIAPIPE_DIR, MEDIAPIPE_FILES, MEDIAPIPE_VERSION } from "./src/tap-files.ts";
 import { convertSheets } from "./scripts/lib/webp-sheets.ts";
-// Multi-page build: index.html (fighter page, /?channel=), "/admin/", "/admin/dev/", "/changelog/", "/privacy/", "/terms/",
+// Multi-page build: index.html (fighter page, /?channel=), "/admin/", "/admin/dev/", "/changelog/", "/privacy/", "/terms/", "/stream-avatars-alternative/",
 // start/index.html (3D arena home page at "/" and streamer sign-up at "/start/"), intro/index.html (example duel, served at "/play/").
 // Add new pages here as extra inputs; files in public/ are copied as-is.
 // The pages' HTML names the site through tokens filled in from site.config.js, so a copy of PixFray needs no HTML edits:
-// %SITE_CHANNEL% (default channel), %SITE_OWNER% (owner login), %SITE_EMAIL% (owner's contact email), %SITE_ORIGIN%, %SITE_HOST% and %SITE_TEST_ORIGIN% (production and test sites).
+// %SITE_CHANNEL% (default channel), %SITE_OWNER% (owner login), %SITE_EMAIL% (owner's contact email), %SITE_ORIGIN%, %SITE_HOST% and %SITE_TEST_ORIGIN% (production and test sites), %SITE_MEDIA% (video storage).
 const SITE_TOKENS = {
   SITE_CHANNEL: site.defaultChannel,
   SITE_OWNER: site.owner.login,
@@ -20,6 +20,7 @@ const SITE_TOKENS = {
   SITE_ORIGIN: site.origins.production,
   SITE_HOST: new URL(site.origins.production).host,
   SITE_TEST_ORIGIN: site.origins.test,
+  SITE_MEDIA: site.media,
 };
 const siteTokens = {
   name: "site-tokens",
@@ -200,6 +201,7 @@ export default defineConfig(({ command, isPreview }) => {
               changelog: "changelog/index.html",
               privacy: "privacy/index.html",
               terms: "terms/index.html",
+              alternative: "stream-avatars-alternative/index.html",
               intro: "intro/index.html",
             },
           },

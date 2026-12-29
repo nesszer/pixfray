@@ -15,6 +15,28 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.40.0 - 2026-12-29
+
+A one-minute PixFray video on the home page, between the arena and the setup steps. It loads only on press.
+
+- `start/index.html`, `src/start.css`: the video section and a link to the full-quality file.
+- `site.config.js` `media`: the public R2 bucket the video plays from; it is too big for the site's own files.
+- `server/security.ts`, `public/_headers`: `/` and `/start/` alone may play media from that origin.
+- `public/assets/clips/one-pixel.jpg`: the poster.
+
+A static comparison page for streamers who look for a Stream Avatars alternative, with a dated, sourced table that says where Stream Avatars is better. The page has a pixel-gradient seam and a 17-second duel clip that loads only on press. The start page links to it from its setup section.
+
+- `stream-avatars-alternative/index.html`: the page and its head tags.
+- `src/alternative.css`: the page styles and the pixel-gradient bands.
+- `public/assets/clips/`: the duel clip and its poster.
+- `start/index.html`: one quiet link in the setup section.
+- `server/hosts.ts`: the page is a public page.
+- `server/worker.ts`: the trailing-slash redirect.
+- `server/clips.ts`: byte ranges for the clip, which iPhone Safari needs to play it.
+- `cloudflare.config.ts`: the page routes.
+- `public/_headers`: the page security headers.
+- `DESIGN.md`: the pixel-gradient rule.
+
 ## 0.39.0 - 2026-12-29
 
 The fighter size moves from the OBS link to a channel setting, `overlaySize` (24 to 96, default 60). Streamers and mods can resize fighters live from the mod page while the overlay is open. A link with a valid `size=` keeps that size; a link without one follows the channel setting within seconds, with no reload. A `size` that is present but not a number counts as absent.

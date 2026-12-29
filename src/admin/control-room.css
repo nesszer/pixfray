@@ -325,6 +325,12 @@
   color: var(--text-2);
   cursor: pointer;
 }
+/* a finger needs 44px at any width: touch laptops and wide tablets too */
+@media (pointer: coarse) {
+  .cr-seg label {
+    min-height: 44px;
+  }
+}
 .cr-seg label + label {
   border-left: 1px solid var(--border);
 }
