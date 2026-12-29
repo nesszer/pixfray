@@ -72,6 +72,9 @@ export function isLayeredTab(tab: string) {
   return Object.hasOwn(META, tab);
 }
 
+// Own names only: an address such as #constructor must read as unknown, not as something every object inherits.
+const metaOf = (tab: string) => (isLayeredTab(tab) ? META[tab] : undefined);
+
 const itemOf = (tab: string, key: string) => LAYERS.get(tab)?.items.find((i) => i.key === key);
 
 // The section open in a tab, "" while it has no switcher.
@@ -92,13 +95,13 @@ export function isSectionVisible(tab: string, key: string) {
 }
 
 export function sectionLabel(tab: string, key: string) {
-  return itemOf(tab, key)?.label ?? META[tab]?.sections.find((s) => s.key === key)?.label ?? key;
+  return itemOf(tab, key)?.label ?? metaOf(tab)?.sections.find((s) => s.key === key)?.label ?? key;
 }
 
 // The section a tab opens at when nothing points somewhere else: the first one this channel and role can use.
 export function firstVisibleSection(tab: string) {
   const layer = LAYERS.get(tab);
-  return (layer ? layer.items.find((i) => i.visible)?.key : META[tab]?.sections[0]?.key) ?? "";
+  return (layer ? layer.items.find((i) => i.visible)?.key : metaOf(tab)?.sections[0]?.key) ?? "";
 }
 
 // The chip row says it scrolls while a chip sits past the right edge; a rail never does.

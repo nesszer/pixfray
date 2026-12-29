@@ -3046,6 +3046,72 @@ try {
       await textHas(page, "#config-status", /Unsaved changes\. Saving creates version 4\./);
     });
 
+    // 5b8b. Someone else's save doesn't hide a wrong value in a closed section or the way to it, a save under way stays
+    //       locked while the mod changes section, and an address with a name every object has opens the Control room.
+    await withPage(slow(6, sizes[0]), async (page) => {
+      const over: Loose = {};
+      const posts = await layered(page, over);
+      await visit(page, "/admin/?channel=nesszerra#constructor", "#app:not([hidden])");
+      await attrIs(page, "#tab-live", "aria-selected", "true", "#constructor opens the Control room");
+      await visit(page, "/admin/?channel=nesszerra#rules/shop", "#cfg-petPriceCommon");
+      await typeInto(page, "#cfg-maxHp", "5000");
+      await textIs(page, "#config-status .sec-jump", "Go to Duels");
+      over.configVersion = 9; // the page reloads when a snapshot names a new version
+      await page.evaluate(
+        (sent: string) => {
+          // StubWindow: the WebSocket stub's list (newPage), not in lib.dom
+          const w = (window as unknown as StubWindow).__sockets.find((x) => x.url.endsWith("/api/live/nesszerra"));
+          w?.onmessage?.({ data: sent });
+        },
+        JSON.stringify({
+          type: "snapshot",
+          revision: 92,
+          paused: false,
+          chat: { connected: true, status: "enabled", lastSeen: now },
+          config: { ...config, quickDuel: false },
+          configVersion: 9,
+          round: 1,
+          players: [],
+          duels: [],
+          events: [],
+        }),
+      );
+      await textHas(page, "#config-status", /Version 9 was saved by someone else/);
+      await textHas(page, "#config-status", /Max health must be between/, "the wrong value is still named");
+      await textIs(page, "#config-status .sec-jump", "Go to Duels", "and still has its button");
+
+      await page.click("#config-discard");
+      let answer = () => {};
+      const held = new Promise<void>((done) => (answer = done));
+      await page.route("**/api/admin/nesszerra", async (r) => {
+        if (r.request().method() === "POST") await held;
+        await r.fallback();
+      });
+      await page.fill("#cfg-petPriceCommon", "55");
+      await page.click("#config-save");
+      await textIs(page, "#config-status", "Saving…");
+      await openSection(page, "rules", "duels");
+      await disabledIs(page, "#config-save", true, "a save under way stays locked in another section");
+      await textIs(page, "#config-status", "Saving…", "and still says so");
+      answer();
+      await textHas(page, "#config-status", /Saved as version/);
+      assert.equal(posts.length, 1, "one save, one request");
+    });
+
+    // 5b8c. Chat connection keeps itself fresh: a reply the bot failed to send shows without touching the page.
+    await withPage(slow(14, sizes[0]), async (page) => {
+      const over: Loose = {};
+      await layered(page, over);
+      await visit(page, "/admin/?channel=nesszerra#chat/chat", "#app:not([hidden])");
+      await settles(async () => assert.equal(await sectionBadge(page, "chat", "chat"), "On"));
+      over.botStatus = { heardAt: now, sentAt: now - 60000, failedAt: now };
+      await page.waitForFunction(
+        () => document.querySelector('#panel-chat [data-section-link="chat"] .sec-badge')?.textContent === "Issue",
+        undefined,
+        { timeout: 15000 },
+      );
+    });
+
     // 5b9. One section's Edited badge is the only place a mod learns the closed section has a change waiting.
     await withPage(slow(6, sizes[0]), async (page) => {
       await layered(page);

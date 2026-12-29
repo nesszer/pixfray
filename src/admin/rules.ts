@@ -212,7 +212,8 @@ const configStatus = $<HTMLParagraphElement>("#config-status"),
 // someone else saves in the meantime, the save is sent with the old baseVersion and the server answers 409 (below).
 let editedBase = 0,
   editedConfig: Config | null = null,
-  rendered = false;
+  rendered = false,
+  saving = false; // a save is on its way: Save stays locked and says so, whatever is typed or opened meanwhile
 // Which section a field's group sits in, so a badge or an error can name it.
 const SECTION_OF = Object.fromEntries<RuleSection>(
   GROUPS.flatMap((g): [string, RuleSection][] => g.fields.map((f) => [f.key, g.section])),
@@ -253,10 +254,7 @@ export function renderConfig() {
   if (rendered) {
     syncGroupVisibility(config, a);
     if (hasEdits()) {
-      if (editedBase !== a.configVersion) {
-        const why = `Version ${a.configVersion} was saved by someone else while you were editing.`;
-        setStatus(configStatus, why + " Discard your changes to load it.", "error");
-      }
+      if (editedBase !== a.configVersion) syncConfigButtons(); // says so, beside any wrong value
       return;
     }
     // Clean on the same version: the inputs already hold these values, so a live update leaves them, and the caret,
@@ -401,7 +399,7 @@ function syncConfigButtons() {
     version = admin().configVersion,
     open = currentSection("rules");
   const save = $<HTMLButtonElement>("#config-save");
-  save.disabled = !changed || errors.length > 0;
+  save.disabled = saving || !changed || errors.length > 0;
   save.className = "btn" + (changed && !errors.length ? " btn-primary" : "");
   $<HTMLButtonElement>("#config-discard").disabled = !dirty;
   const bar = $("#config-bar");
@@ -418,7 +416,13 @@ function syncConfigButtons() {
     );
   }
   const first = errors[0];
-  if (first && first.section && first.section !== open) {
+  const conflict =
+    dirty && editedBase !== version
+      ? `Version ${version} was saved by someone else while you were editing. Discard your changes to load it.`
+      : "";
+  if (saving) {
+    // the status line keeps "Saving…" until the answer is in
+  } else if (first && first.section && first.section !== open) {
     // the badge on that section says Error in a word; this says which field and how to reach it
     setStatus(configStatus, null);
     configStatus.append(
@@ -428,9 +432,11 @@ function syncConfigButtons() {
         { class: "text-link sec-jump", type: "button", onclick: () => jumpTo(first) },
         "Go to " + sectionLabel("rules", first.section),
       ),
+      conflict && " " + conflict,
     );
     configStatus.className = "status error";
-  } else if (first) setStatus(configStatus, first.message, "error");
+  } else if (first) setStatus(configStatus, first.message + (conflict && " " + conflict), "error");
+  else if (conflict) setStatus(configStatus, conflict, "error");
   else if (editedBase === version)
     setStatus(configStatus, changed ? "Unsaved changes. Saving creates version " + (version + 1) + "." : "");
   // The bar appears with the first edit; if it lands on the field being typed in, scroll that field above it.
@@ -474,10 +480,11 @@ onSubmit("#config-form", async () => {
   const { patch, errors } = buildPatch();
   if (errors.length || !Object.keys(patch).length) return;
   const save = $<HTMLButtonElement>("#config-save");
-  save.disabled = true;
+  saving = save.disabled = true;
   setStatus(configStatus, "Saving…");
   const note = $<HTMLInputElement>("#config-note");
   const r = await post({ action: "config", payload: { patch, baseVersion: editedBase, note: note.value.trim() } });
+  saving = false;
   if (r.status === 409) {
     // editedConfig!: the form was built from it; buildPatch nests dotted keys, so patch has Config's shape
     const mine = diff(editedConfig, mergeConfig(editedConfig!, patch as Partial<Config>));
@@ -488,7 +495,7 @@ onSubmit("#config-form", async () => {
     return;
   }
   if (!r.ok) {
-    save.disabled = false;
+    syncConfigButtons();
     setStatus(configStatus, "Not saved: " + errorText(r), "error");
     return;
   }

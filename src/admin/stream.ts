@@ -4,7 +4,7 @@ import { errorText, h, $, setStatus, timeAgo, on, busy, button, CHANNEL } from "
 import type { BotStatus, ChatStatus } from "../parse.ts";
 import site from "../../site.config.js";
 import { S, admin, access, mayBroadcast, broadcasterHere, post, load, selectTab, openTabSection } from "./state.ts";
-import { setSectionBadge, setSectionVisible } from "./sections.ts";
+import { currentSection, setSectionBadge, setSectionVisible } from "./sections.ts";
 import { say } from "./setup-side.ts";
 import { OVERLAY_SWITCHES, settingOn } from "../served/switches.ts";
 
@@ -468,9 +468,10 @@ export function noteBotJoined() {
 // Refetch while setup is on screen: every 3 s while the overlay or !fray step waits or just finished, else every 10 s. Never when hidden.
 setInterval(() => {
   if (!S.admin || document.hidden || refreshing || $("#panel-chat").hidden) return;
-  // another section is open: nothing on the steps pane would change on screen
-  if ($<HTMLElement | null>('#panel-chat [data-section="steps"]')?.hidden) return;
-  if (Date.now() - refreshedAt < (watching ? 3000 : 10000)) return;
+  // only Setup steps and Chat connection show what a refetch brings (the bot's last reply isn't in live updates)
+  const open = currentSection("chat");
+  if (open && open !== "steps" && open !== "chat") return;
+  if (Date.now() - refreshedAt < (watching && open !== "chat" ? 3000 : 10000)) return;
   refreshedAt = Date.now();
   refreshing = true;
   load().finally(() => (refreshing = false));
