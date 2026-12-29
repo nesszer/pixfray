@@ -364,14 +364,11 @@ export async function botCommand(
   }
   if (dropWord) {
     if (!boss) return say("Only the broadcaster or a mod can use !drop.");
-    // The window opens once Twitch takes its line (openLootDrop), as the automatic drop does. Fake chat gets the line back.
+    // Opens at once, whenever the last drop was, and leaves the automatic drop's timer alone. The window opens once Twitch
+    // takes its line (openLootDrop), as the automatic drop does. Fake chat gets the line back.
     const opened: string[] = [];
-    const why = await openLootDrop(room, channel, Date.now(), true, fake ? opened : null);
+    const why = await openLootDrop(room, channel, Date.now(), fake ? opened : null);
     if (!why) return json({ ok: true, reason: "loot_opened", reply: opened[0] || "", replies: opened });
-    if (why === "cooldown")
-      return say(
-        `The next loot drop can start in ${Math.max(1, Math.ceil(lootCooldownMs(room, channel, Date.now()) / 60_000))} min.`,
-      );
     return say(
       why === "offline"
         ? "A loot drop can't open while the stream is offline."
@@ -1112,21 +1109,11 @@ function lootPending(room: ChannelRoom, now: number): boolean {
       (row.opening_at !== 0 && now - row.opening_at < LOOT_OPEN_STALE_MS)),
   );
 }
-// Ms left before a manual !drop may open: config.lootDropWaitMin after the last window opened (opened_at); 0 when it may.
-function lootCooldownMs(room: ChannelRoom, channel: string, now: number): number {
-  const wait = room.readState(channel).config.lootDropWaitMin * 60_000;
-  const opened =
-    room.ctx.storage.sql.exec<{ opened_at: number }>("SELECT opened_at FROM loot_drop WHERE id = 1").toArray()[0]
-      ?.opened_at ?? 0;
-  return opened ? Math.max(0, opened + wait - now) : 0;
-}
 // Reserves the open before its line goes out. Checked and set in one transaction, so a concurrent !drop or alarm refuses.
-// "" when reserved, else why not: "unavailable" (a window, summary or open line is pending) or "cooldown" (a manual drop
-// within config.lootDropWaitMin of the last one).
-function reserveLootOpen(room: ChannelRoom, channel: string, now: number, manual: boolean): string {
+// "" when reserved, else "unavailable" (a window, summary or open line is pending).
+function reserveLootOpen(room: ChannelRoom, now: number): string {
   return room.transaction((): string => {
     if (lootPending(room, now)) return "unavailable";
-    if (manual && lootCooldownMs(room, channel, now) > 0) return "cooldown";
     room.ctx.storage.sql.exec("UPDATE loot_drop SET opening_at = ? WHERE id = 1", now);
     return "";
   });
@@ -1339,8 +1326,7 @@ async function postLootSummary(room: ChannelRoom, channel: string, now: number):
 // Opens a drop's window with its line, posted as the bot (the automatic drop and !drop). The open is reserved before the line
 // goes out (reserveLootOpen); the window opens only once Twitch accepts the line, and the alarm is set for its close. Returns
 // "" when it opened, else "offline" (Twitch says the channel isn't live), "unavailable" (a window, summary or open line is
-// pending), "not_sent" (no reply slot, or Twitch refused the line), or "cooldown" (a manual !drop within
-// config.lootDropWaitMin of the last open). fake (a !drop from the test site's fake chat): the open line is pushed onto it
+// pending) or "not_sent" (no reply slot, or Twitch refused the line). fake (a !drop from the test site's fake chat): the open line is pushed onto it
 // instead of going to Twitch, and the window opens as fake.
 // Whether this open still holds its reservation (stamp), rather than one a later open took over after it went stale.
 function ownsLootOpen(room: ChannelRoom, stamp: number): boolean {
@@ -1354,7 +1340,6 @@ export async function openLootDrop(
   room: ChannelRoom,
   channel: string,
   now: number,
-  manual = false,
   fake: string[] | null = null,
   clock: () => number = Date.now,
 ): Promise<string> {
@@ -1367,7 +1352,7 @@ export async function openLootDrop(
   if (!botOn || customLoot(room)) return "unavailable";
   // Read after the live lookup: an older stamp would look stale early and let a later open take this one over.
   const stamp = clock();
-  const refused = reserveLootOpen(room, channel, stamp, manual);
+  const refused = reserveLootOpen(room, stamp);
   if (refused) return refused;
   let why = "not_sent";
   try {
@@ -1396,9 +1381,17 @@ export async function openLootDrop(
   return "";
 }
 
-// The automatic drop, when it's due (channel.ts postLoot); true when it opened.
+// The automatic drop, when it's due (channel.ts postLoot, which has already set next_at a full interval on); true when it
+// opened. When a mod's !drop is still open or not yet summed, the automatic one comes right after it instead of being lost.
 export async function postLootOpen(room: ChannelRoom, channel: string, now: number): Promise<boolean> {
-  return !(await openLootDrop(room, channel, now));
+  const why = await openLootDrop(room, channel, now);
+  if (why === "unavailable" && lootPending(room, now))
+    room.ctx.storage.sql.exec(
+      "UPDATE loot_drop SET next_at = MAX(closes_at, ?) + ? WHERE id = 1",
+      now,
+      LOOT_SUMMARY_RETRY_MS,
+    );
+  return !why;
 }
 
 // The result of each duel the stream has now played (revealAt in the last 2 minutes), once, so chat never spoils the

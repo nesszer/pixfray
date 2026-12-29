@@ -100,7 +100,7 @@ step turns Done once chat is connected.
   words keep working, but mods can't save new commands with those names. `!pet`, `!stats`, `!look`
   and `!elo` are retired: they answer one notice line pointing to the fighter page (or `!ranks` for
   `!elo`), show no old output, and an existing custom command with one of those names still wins.
-- Loot drops run on every channel with the bot. New channels start with a drop every 15 minutes and the `!fray` reminder every 30 minutes; a channel that already has settings keeps them. A broadcaster's or mod's `!drop` opens one now. Change the drops on the Rules tab's **Dollars** section (`#rules/dollars`) under Loot drops and the reminder under **Duels** (`#rules/duels`) in its Chat bot group, or both with the setup step's **Bot posts by itself** pick.
+- Loot drops run on every channel with the bot. New channels start with a drop every 15 minutes and the `!fray` reminder every 30 minutes; a channel that already has settings keeps them. A broadcaster's or mod's `!drop` opens an extra one right away while the stream is live, however recent the last drop was, and doesn't move the automatic ones. Change the drops on the Rules tab's **Dollars** section (`#rules/dollars`) under Loot drops and the reminder under **Duels** (`#rules/duels`) in its Chat bot group, or both with the setup step's **Bot posts by itself** pick.
 
 Viewers' `!feedback <text>` messages are saved with their Twitch login and sent to the PixFray owner.
 

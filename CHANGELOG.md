@@ -15,6 +15,15 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.42.0 - 2026-12-29
+
+A broadcaster's or mod's `!drop` opens a loot drop at once. It used to be refused for 5 minutes after any drop, automatic ones included. It also no longer costs the channel its automatic drop: one that falls due while a manual drop is open now comes about 15 seconds after it closes, where it used to be skipped for a whole interval.
+
+One drop is still open at a time, and none opens while the stream is offline.
+
+- `server/room-bot.ts`: the wait is gone from `openLootDrop`, and `postLootOpen` moves an automatic drop behind an open one.
+- `lootDropWaitMin` is retired: dropped from saved configs, skipped in old versions, gone from the Rules tab.
+
 ## 0.41.0 - 2026-12-29
 
 The first tab of the mod page is now the Control room. A streamer or mod sees the real stream overlay there and changes it from the same screen, without switching tabs. The Overlay box holds every overlay switch, the fighter size, the banner, and the OBS link. The picture is a muted live preview. It loads only while the tab is open and the browser window is visible, so it holds no connection when hidden.
