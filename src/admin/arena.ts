@@ -532,13 +532,13 @@ onSubmit("#crown-out-form", async () => {
 setInterval(() => {
   if (S.admin && !document.hidden) renderDuels();
 }, 5000);
-// The Control room is the streamer's own overlay, so its picture and controls stay current while the tab is on
-// screen: a socket push usually brings a change, and this refetch covers the case where it hasn't arrived.
+// The live socket brings duels, fighters and settings, but not how many overlays OBS has open. That count only comes
+// with a reload, so the Control room asks for one every 10 s while it is on screen, as Stream setup does.
 let deskRefreshing = false;
 let deskRefetchedAt = 0;
 setInterval(() => {
   if (!S.admin || document.hidden || deskRefreshing || $("#app").hidden || $("#panel-live").hidden) return;
-  if (Date.now() - deskRefetchedAt < 3000) return;
+  if (Date.now() - deskRefetchedAt < 10_000) return;
   deskRefetchedAt = Date.now();
   deskRefreshing = true;
   load().finally(() => (deskRefreshing = false));

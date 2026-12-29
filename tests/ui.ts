@@ -2426,6 +2426,10 @@ try {
         // a later refresh shows a saved 60 again: the slider, label, tiles and pictures all follow it
         await page.locator("#size").evaluate((n: HTMLInputElement) => n.blur());
         savedSize = 60;
+        // the Control room refetches every 10 s, longer than valueIs waits
+        await page.waitForFunction(() => document.querySelector<HTMLInputElement>("#size")?.value === "60", null, {
+          timeout: 15000,
+        });
         await valueIs(page, "#size", "60", "the refresh moves the slider to the saved size");
         await textIs(page, "#size-label", "60px");
         await attrHas(page, "#demo", "href", /size=60$/);
