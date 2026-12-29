@@ -234,6 +234,35 @@ pending.push(
   }),
 );
 pending.push(
+  check("short overlay address /o/<channel>", async () => {
+    for (const path of [`/o/${channel}`, `/o/${channel}/`]) {
+      const r = await call(path, { redirect: "manual" });
+      expect(r.status === 302, `${path}: status ${r.status}`);
+      const robots = r.headers.get("x-robots-tag") || "";
+      expect(/noindex/i.test(robots) && /nofollow/i.test(robots), `${path}: x-robots-tag "${robots}"`);
+      const location = r.headers.get("location") || "";
+      const target = new URL(location, BASE);
+      expect(target.pathname === "/overlay", `${path}: location ${location}`);
+      expect(target.searchParams.get("channel") === channel, `${path}: channel ${target.searchParams.get("channel")}`);
+      expect(target.searchParams.get("arena") === "1", `${path}: arena ${target.searchParams.get("arena")}`);
+      if (r.body) await r.body.cancel().catch(() => {});
+    }
+    const r = await call(`/o/${channel}`);
+    expect(r.status === 200, "status " + r.status);
+    const final = new URL(r.url);
+    expect(final.pathname === "/overlay", "landed on " + final.pathname);
+    expect(final.searchParams.get("channel") === channel, "channel " + final.searchParams.get("channel"));
+    expect(final.searchParams.get("arena") === "1", "arena " + final.searchParams.get("arena"));
+    const problems = headerProblems(r.headers, headersFor(rules, final.pathname), [
+      "content-security-policy",
+      "x-robots-tag",
+      "cache-control",
+    ]);
+    expect(!problems.length, problems.join("; "));
+    return "landed on " + final.pathname + (r.redirected ? " (redirected)" : "");
+  }),
+);
+pending.push(
   check("live without Upgrade is 426", async () => {
     const r = await call(`/api/live/${channel}`);
     expect(r.status === 426, "status " + r.status);

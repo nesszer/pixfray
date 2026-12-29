@@ -215,6 +215,15 @@ export async function startSite(opts: SiteOptions = {}): Promise<FakeSite> {
           return;
         }
         if (!pathname.startsWith("/api/")) {
+          const shortChannel = /^\/o\/([^/]+)\/?$/.exec(pathname)?.[1];
+          if (shortChannel) {
+            res.writeHead(302, {
+              ...headersFor(rules, pathname),
+              location: "/overlay?channel=" + shortChannel + "&arena=1",
+            });
+            res.end();
+            return;
+          }
           if (pathname === "/overlay.html") {
             res.writeHead(302, { ...headersFor(rules, pathname), location: "/overlay/" });
             res.end();

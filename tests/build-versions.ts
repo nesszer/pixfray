@@ -24,6 +24,14 @@ assert.ok(
   refs.some((r) => r.f === "overlay.html" && r.name === "overlay"),
   "overlay.html loads overlay.js",
 );
+const redirectsPath = path.join(out, "_redirects");
+assert.ok(fs.existsSync(redirectsPath), "_redirects is in the build output");
+const redirects = fs.readFileSync(redirectsPath, "utf8").split(/\r?\n/);
+for (const line of [
+  "/o/:channel /overlay?channel=:channel&arena=1 302",
+  "/o/:channel/ /overlay?channel=:channel&arena=1 302",
+])
+  assert.ok(redirects.includes(line), `_redirects has ${line}`);
 assert.ok(
   refs.some((r) => r.f === "overlay-draw.js" && r.name === "cosmetics"),
   "overlay-draw.js imports cosmetics.js",
