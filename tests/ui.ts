@@ -1557,6 +1557,19 @@ try {
       await textHas(page, "#pet-slots .pet-slot:nth-child(3)", /Unlock 2nd slot first/);
       await countIs(page, "#pet-slots .pet-slot:nth-child(3) .buy", 0, "the 3rd place isn't offered before the 2nd");
       if (s.name === "390") await lockedBuysTall();
+      // The desktop thumb and the locked place's lock icon are both 64px square, so the row reads as one size.
+      if (s.name === "1280") {
+        const thumb = await box(page, "#pet-slots .pet-slot:nth-child(1) .thumb");
+        const lock = await box(page, "#pet-slots .pet-slot:nth-child(2) .pet-slot-lock");
+        assert.ok(
+          Math.abs(thumb.width - 64) <= 1 && Math.abs(thumb.height - 64) <= 1,
+          "pet thumb is 64px square at 1280: " + thumb.width + "x" + thumb.height,
+        );
+        assert.ok(
+          Math.abs(lock.width - 64) <= 1 && Math.abs(lock.height - 64) <= 1,
+          "locked place lock is 64px square at 1280: " + lock.width + "x" + lock.height,
+        );
+      }
       await attrIs(page, "#pet-list", "role", "group", "more than one pet can be brought, so it is not a radio group");
       await countIs(page, "#pet-list input[type=radio]", 0, "no radio is left in the pet grid");
       await countIs(page, "#pet-none", 0, "taking every pet out is Remove, not a No pet tile");
