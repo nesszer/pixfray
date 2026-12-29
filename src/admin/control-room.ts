@@ -1,6 +1,6 @@
 // The Control room tab: the streamer's own overlay as a live picture, built from the preview link so it reads as a
 // viewer and is never counted as an OBS overlay. The iframe is mounted only while this tab is on screen and the
-// browser window is visible, then dropped (about:blank) so it holds no connection while the mod page sits on another
+// browser window is visible, then removed from the DOM so it holds no connection while the mod page sits on another
 // tab or the window is hidden. It stays silent: the preview link inside a frame is muted (src/served/overlay-stage.ts).
 import { $, h, CHANNEL } from "../ui.ts";
 import { overlayLinks } from "../obs-link.ts";
@@ -51,7 +51,6 @@ const mount = () => {
 // Dropping the frame closes the WebSocket and IRC connection the preview holds; it comes back when shown again.
 const unmount = () => {
   if (!frame) return;
-  frame.src = "about:blank";
   frame.remove();
   frame = null;
 };
@@ -94,7 +93,10 @@ function renderObs(overlays: number) {
         overlays > 1 ? "Check OBS setup" : "Open OBS setup",
       ),
     );
+  // Redrawn on every snapshot, so a keyboard user focused here is not left at the top of the page.
+  const refocus = document.activeElement?.id === "cr-obs-setup-link";
   $<HTMLElement>("#cr-obs-status").replaceChildren(...nodes);
+  if (refocus) $<HTMLElement | null>("#cr-obs-setup-link")?.focus();
 }
 
 // Redrawn with the rest of the page on every snapshot, so a change made by another mod shows here too.

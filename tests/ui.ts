@@ -2695,7 +2695,7 @@ try {
       const before = posts.length;
       await page.click('#picks label.pick:has(input[name="pick-loot"][value="lively"])');
       await page.click('#picks label.pick:has(input[name="pick-reply"][value="full"])');
-      await waitText(page, "#picks-status", /^Saved\. Bot posts: loot every 15 min\.$/);
+      await waitText(page, "#picks-status", /^Saved\. Bot replies: full lines\.$/);
       const sent = posts.slice(before);
       assert.deepEqual(
         sent.map((b) => b.payload.patch),
@@ -5206,9 +5206,14 @@ try {
   // (b) !fight before the picture has loaded: the hint asks for a scroll and resend, the input stays usable, and the
   // send works once the picture arrives. The picture request is held until the test answers it.
   await withPage({ width: 1280, height: 800 }, async (page, context) => {
+    let hold: (route: Route) => void = () => {};
     const held = new Promise<Route>((resolve) => {
-      void context.route("**/overlay.html*", (r) => resolve(r));
+      hold = resolve;
     });
+    await context.route(
+      (url) => url.pathname === "/overlay.html" && url.searchParams.get("demo") === "1",
+      (r) => hold(r),
+    );
     await openSetup(page, context, newState(), false);
     await page.click("#test-send");
     await textHas(

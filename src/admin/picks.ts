@@ -116,11 +116,12 @@ function save(choice: Choice, line: string | undefined, bucket: Bucket) {
     // Right even when the reload below fails. A new object: the Rules form compares its fields with the one it was built from.
     if (r.ok) S.admin = { ...admin(), config: { ...admin().config, ...choice.patch } };
     else bucket.failure = "Couldn't save: " + errorText(r).replace(/\.$/, "") + ".";
-    // Reported before the reload, so a pick's own line reads as soon as its save answers.
-    setStatus(bucket.status, bucket.failure || "Saved. " + choice.done + ".", bucket.failure ? "error" : "ok");
     await load();
     bucket.queued -= 1;
     renderPicks();
+    // A burst of picks in one box stays on "Saving…" until every queued write finishes, then reports the first failure.
+    if (bucket.queued) return;
+    setStatus(bucket.status, bucket.failure || "Saved. " + choice.done + ".", bucket.failure ? "error" : "ok");
   };
   queue = queue.then(run, run);
 }

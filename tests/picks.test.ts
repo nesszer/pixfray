@@ -23,16 +23,21 @@ const radios = [
   radio("pick-size", "48"),
   radio("pick-size", "60"),
   radio("pick-size", "96"),
-  radio("pick-sound", "off"),
-  radio("pick-sound", "on"),
   radio("pick-loot", "chill"),
   radio("pick-loot", "lively"),
   radio("pick-reply", "full"),
   radio("pick-reply", "short"),
 ];
 const picks = new FakeElement();
-picks.querySelectorAll = (selector) => radios.filter((r) => selector.includes('"' + r.name + '"'));
-const nodes = new Map([["#picks", picks]]);
+picks.querySelectorAll = (selector) =>
+  radios.filter((r) => r.name !== "pick-size" && selector.includes('"' + r.name + '"'));
+const sizePicks = new FakeElement();
+sizePicks.querySelectorAll = (selector) =>
+  radios.filter((r) => r.name === "pick-size" && selector.includes('"' + r.name + '"'));
+const nodes = new Map([
+  ["#picks", picks],
+  ["#cr-size-picks", sizePicks],
+]);
 function node(selector: string) {
   const found = nodes.get(selector) ?? new FakeElement();
   nodes.set(selector, found);
@@ -110,6 +115,7 @@ const { renderPicks, setSliderSaving, syncSizeControl }: Picks = await module("p
 RENDER.all = [renderPicks];
 
 const status = () => node("#picks-status").textContent;
+const sizeStatus = () => node("#cr-size-status").textContent;
 const chosen = () => radios.filter((r) => r.checked).map((r) => r.value);
 function pick(name: string, value: string) {
   for (const r of radios) if (r.name === name) r.checked = r.value === value;
@@ -117,46 +123,51 @@ function pick(name: string, value: string) {
   Object.defineProperty(event, "target", {
     value: radios.find((r) => r.name === name && r.value === value),
   });
-  picks.dispatchEvent(event);
+  (name === "pick-size" ? sizePicks : picks).dispatchEvent(event);
 }
-async function settled() {
-  for (let i = 0; i < 200 && status() === "Saving…"; i++) await new Promise((resolve) => setImmediate(resolve));
-  assert.notEqual(status(), "Saving…", "the saves finished");
+// Both boxes share one save queue, so wait for either to finish writing.
+async function settled(read: () => string = status) {
+  for (let i = 0; i < 200 && (status() === "Saving…" || sizeStatus() === "Saving…"); i++)
+    await new Promise((resolve) => setImmediate(resolve));
+  assert.notEqual(read(), "Saving…", "the saves finished");
 }
 async function open() {
-  config = { ...defaultConfig(), overlaySound: true };
+  config = defaultConfig();
   version += 1;
   patches.length = 0;
+  node("#picks-status").textContent = "";
+  node("#cr-size-status").textContent = "";
   node("#size").value = "60";
   assert.equal(await load(), true);
 }
 
 test("fast picks save one after another, each with only its own fields, and the last one wins", async () => {
   await open();
-  assert.deepEqual(chosen(), ["60", "on", "chill", "full"], "the radios show the saved settings");
+  assert.deepEqual(chosen(), ["60", "chill", "full"], "the radios show the saved settings");
   pick("pick-loot", "lively");
   pick("pick-loot", "chill");
   pick("pick-reply", "short");
+  assert.equal(status(), "Saving…", "the bucket stays on Saving… while its writes are queued");
   await settled();
   assert.deepEqual(patches, [
     { lootEveryMin: 15, reminderMin: 30 },
     { lootEveryMin: 30, reminderMin: 0 },
     { botCompact: true },
   ]);
-  assert.deepEqual([status(), chosen()], ["Saved. Bot replies: compact.", ["60", "on", "chill", "short"]]);
+  assert.deepEqual([status(), chosen()], ["Saved. Bot replies: compact.", ["60", "chill", "short"]]);
 });
 
 test("a refused pick says why and goes back to the saved setting; the next pick still saves", async () => {
   await open();
   refuse = true;
-  pick("pick-sound", "off");
+  pick("pick-reply", "short");
   await settled();
   refuse = false;
   assert.match(status(), /^Couldn't save: /);
-  assert.deepEqual(chosen(), ["60", "on", "chill", "full"]);
-  pick("pick-sound", "off");
+  assert.deepEqual(chosen(), ["60", "chill", "full"]);
+  pick("pick-reply", "short");
   await settled();
-  assert.deepEqual([status(), chosen()], ["Saved. Duel sounds: silent fights.", ["60", "off", "chill", "full"]]);
+  assert.deepEqual([status(), chosen()], ["Saved. Bot replies: compact.", ["60", "chill", "short"]]);
 });
 
 test("a read asked before a pick and answered after it doesn't bring the old setting back", async () => {
@@ -169,7 +180,7 @@ test("a read asked before a pick and answered after it doesn't bring the old set
   release();
   await stale;
   assert.equal(admin().config.botCompact, true);
-  assert.deepEqual(chosen(), ["60", "on", "chill", "short"]);
+  assert.deepEqual(chosen(), ["60", "chill", "short"]);
 });
 
 test("a saved pick leaves the config object the Rules form was built from as it was", async () => {
@@ -225,7 +236,9 @@ test("a pick-size save posts the size, and a later sync brings the slider back t
   let inputs = 0;
   sizeInput.addEventListener("input", () => inputs++);
   pick("pick-size", "96");
-  await settled();
+  await settled(sizeStatus);
+  assert.equal(sizeStatus(), "Saved. Character size: large (96px).");
+  assert.equal(status(), "", "the size save does not touch the bot picks box");
   assert.deepEqual(patches, [{ overlaySize: 96 }]);
   assert.equal(admin().config.overlaySize, 96);
   assert.equal(sizeInput.value, "96");
@@ -233,7 +246,7 @@ test("a pick-size save posts the size, and a later sync brings the slider back t
   syncSizeControl("60");
   assert.equal(sizeInput.value, "60");
   assert.equal(inputs, 1, "the slider announces the value it was moved to");
-  assert.deepEqual(chosen(), ["60", "on", "chill", "full"]);
+  assert.deepEqual(chosen(), ["60", "chill", "full"]);
 });
 
 test("a refused pick-size save puts the slider back to the saved 72 and checks no preset", async () => {
@@ -243,11 +256,12 @@ test("a refused pick-size save puts the slider back to the saved 72 and checks n
   assert.equal(await load(), true);
   refuse = true;
   pick("pick-size", "96");
-  await settled();
+  await settled(sizeStatus);
   refuse = false;
-  assert.match(status(), /^Couldn't save: /);
+  assert.match(sizeStatus(), /^Couldn't save: /);
   assert.equal(node("#size").value, "72");
-  assert.deepEqual(chosen(), ["on", "chill", "full"]);
+  assert.deepEqual(chosen(), ["chill", "full"]);
+  assert.equal(status(), "", "the bot picks box stays quiet");
 });
 
 test("syncSizeControl leaves the slider alone during a save and resyncs stale values once idle", () => {
