@@ -18,6 +18,8 @@ type PetOptions = {
   spot?: PetSpotId | undefined;
   /** The fighter's drawn height in px, for the floating spot's bob; defaults to this pet's share of it. */
   fighterSize?: number | undefined;
+  hop?: number | undefined;
+  lift?: number | undefined;
 };
 import { blank, drawGrid, filtered, perSource } from "./pixels.ts";
 import type { PetSpotId } from "./pet-spots.ts";
@@ -258,34 +260,47 @@ export function drawPet(
   x: number,
   baseY: number,
   size: number,
-  { facing = 1, t = 0, moving = false, tier = "", still = false, tint = "none", spot, fighterSize }: PetOptions = {},
+  {
+    facing = 1,
+    t = 0,
+    moving = false,
+    tier = "",
+    still = false,
+    tint = "none",
+    spot,
+    fighterSize,
+    hop,
+    lift,
+  }: PetOptions = {},
 ) {
   const art = typeof pet === "string" ? PETS[pet] : null;
   const image = pet && typeof pet === "object" ? pet.image : null;
   if (!art && !(image?.complete && image.naturalWidth)) return;
   const hover = art?.fly || tier === "legendary";
-  const hop = moving && !still ? Math.abs(Math.sin(t / 110)) * size * 0.18 : 0;
+  const walkHop = hop !== undefined ? hop : moving && !still ? Math.abs(Math.sin(t / 110)) * size * 0.18 : 0;
   // Seated spots plant the pet (a flying pet only just lifts off the shoulder or head); the floating spot bobs for
   // every pet; floor spots (behind, far, front, or no spot) keep the hop and hover lift they have always had.
-  const lift =
-    spot === "shoulder"
-      ? hover
-        ? size * 0.1
-        : 0
-      : spot === "head"
+  const activeLift =
+    lift !== undefined
+      ? lift
+      : spot === "shoulder"
         ? hover
-          ? size * 0.06
+          ? size * 0.1
           : 0
-        : spot === "above"
-          ? still
-            ? 0
-            : Math.sin(t / 300) * 0.05 * (fighterSize ?? size / 0.34)
-          : hover
-            ? size * (still ? 0.25 : 0.3 + 0.08 * Math.sin(t / 260))
-            : hop;
+        : spot === "head"
+          ? hover
+            ? size * 0.06
+            : 0
+          : spot === "above"
+            ? still
+              ? 0
+              : Math.sin(t / 300) * 0.05 * (fighterSize ?? size / 0.34)
+            : hover
+              ? size * (still ? 0.25 : 0.3 + 0.08 * Math.sin(t / 260))
+              : walkHop;
   const filter = tint || "none";
   ctx.save();
-  ctx.translate(x, baseY - lift);
+  ctx.translate(x, baseY - activeLift);
   if (facing < 0) ctx.scale(-1, 1);
   ctx.imageSmoothingEnabled = false;
   if (art) {

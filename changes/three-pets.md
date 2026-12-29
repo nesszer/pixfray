@@ -22,3 +22,4 @@ The spots are saved as `petSpots`, a list of at most three spot ids for the lead
 - New: Set the channel's second and third pet slot prices on the Mod page, in the Rules tab, Shop section.
 - Changed: Tap an owned pet on the Fighter page to bring it, and tap it again to take it out. Tap another one to make it the lead.
 - Changed: Pets, builds and the Wearing list show every pet you bring, and each pet keeps its spot when the lead changes.
+- Changed: Pets, hats and capes now move with their fighter: they step, lean and flinch with it, and riding pets hop down when it is knocked out.

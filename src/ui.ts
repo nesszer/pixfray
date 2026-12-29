@@ -398,14 +398,15 @@ function drawFighter(
   t: number,
   moving: boolean,
 ) {
-  const look = { headHint: entry.head, t, moving };
+  const head = hats?.steadyHead?.(entry, img, frame) ?? entry.head;
+  const look = { headHint: head, t, moving };
   if (looks.accessory && cosmetics)
     cosmetics.drawAccessory(ctx, looks.accessory, img, frame, ...box, { ...look, layer: "back" });
   ctx.save();
   ctx.filter = tint(looks.recolor); // the recolor tints the body only
   ctx.drawImage(img, frame.x, frame.y, frame.w, frame.h, ...box);
   ctx.restore();
-  if (hat && hats) hats.drawHat(ctx, hat, img, frame, ...box, entry.head);
+  if (hat && hats) hats.drawHat(ctx, hat, img, frame, ...box, head);
   if (looks.accessory && cosmetics) cosmetics.drawAccessory(ctx, looks.accessory, img, frame, ...box, look);
 }
 // A still idle fighter; `at` places it by height, centre x and feet y on a shared canvas (the pet-spot chooser).
@@ -679,7 +680,7 @@ export function addStage(canvas: HTMLCanvasElement) {
         dy = ground - dh;
       let head: { cx: number; w: number; neckY: number } | undefined, topClearY: number | undefined;
       if (entry && img && frame && hats?.headFor) {
-        const hf = hats.headFor(img, frame, entry.head),
+        const hf = hats.steadyHead ? hats.steadyHead(entry, img, frame) : hats.headFor(img, frame, entry.head),
           hw = (hf.right - hf.left) * dw;
         head = {
           cx: dx + ((hf.left + hf.right) / 2) * dw,

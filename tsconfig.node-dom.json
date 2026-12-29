@@ -3,12 +3,18 @@
 // `Buffer` as `any`, which hides its methods. DOM and Node types. One entry per file.
 {
   "extends": "./tsconfig.base.json",
-  "compilerOptions": { "lib": ["esnext", "dom", "dom.iterable"], "types": ["node"] },
+  "compilerOptions": {
+    "lib": ["esnext", "dom", "dom.iterable"],
+    "types": ["node"],
+    "paths": { "cloudflare:workers": ["./types/node-dom-workers.ts"] }
+  },
   "files": [
     "types/lib-guards.ts",
     "types/site.ts",
     "site.config.js",
     "types/dom.ts",
+    "types/node-dom-server.ts",
+    "types/node-dom-workers.ts",
     "tests/browser-parse.test.ts",
     "tests/voxels.test.ts",
     "tests/crown-overlay.test.ts",
