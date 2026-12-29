@@ -2,7 +2,7 @@
 // page. Reads files and calls the Worker; no browser and no build output.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import site from "../site.config.js";
 import worker from "../server/worker.ts";
@@ -164,6 +164,15 @@ test("start/index.html is the home document: PixFray title, canonical and og:url
     watch.some((l) => l.href === "/play/" && l.text === "Pick your fighter"),
     "the pick button goes to /play/",
   );
+});
+test("the home video loads only on press, from the media storage, with a small poster of its own", () => {
+  const video = /<video\b[^>]*>.*?<\/video>/s.exec(read("start/index.html"))?.[0] ?? "";
+  assert.match(video, / preload="none"/);
+  assert.match(video, / controls /);
+  assert.doesNotMatch(video, /autoplay/);
+  assert.ok(video.includes('src="%SITE_MEDIA%/pixfray-one-pixel-web.mp4"'));
+  assert.ok(video.includes('poster="/assets/clips/one-pixel.jpg"'));
+  assert.ok(statSync(path.join(root, "public/assets/clips/one-pixel.jpg")).size < 153_600);
 });
 test("intro/index.html is /play/: its own title, canonical and og:url, the duel, the channel list and who", () => {
   const html = read("intro/index.html");

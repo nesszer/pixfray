@@ -26,6 +26,7 @@ import type { PublicChat } from "../scripts/lib/staging-check.ts";
 
 const CONFIG = {
   origins: { production: "https://prod.example", test: "https://staging.example" },
+  media: "https://media.alice.example",
   channelDomains: { production: { "chat.alice.example": "alice" }, test: { "chat-test.alice.example": "alice" } },
 };
 
