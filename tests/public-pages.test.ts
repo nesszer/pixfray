@@ -179,6 +179,16 @@ test("the public pages and the README never call PixFray free", () => {
     assert.doesNotMatch(read(file), /\bfree\b/i, file);
   assert.doesNotMatch(read("README.md").replace("on the free plan", ""), /\bfree\b/i, "README.md");
 });
+test("every page footer links this copy's source code, as AGPL section 13 asks", () => {
+  for (const file of PAGES.filter((p) => p !== "public/404.html"))
+    // copied as is, so it gets no site tokens
+    assert.match(
+      read(file),
+      /<nav aria-label="More">.*<a href="%SITE_SOURCE%" rel="noopener">Source<\/a><\/nav>/,
+      file,
+    );
+  assert.match(read("LICENSE"), /GNU AFFERO GENERAL PUBLIC LICENSE/);
+});
 test("intro/index.html is /play/: its own title, canonical and og:url, the duel, the channel list and who", () => {
   const html = read("intro/index.html");
   assert.equal(titleOf(html), "PixFray: pick your stream");

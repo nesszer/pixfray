@@ -2,7 +2,7 @@
   "name": "pixfray",
   "version": "0.43.2",
   "private": true,
-  "license": "MIT",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
     "dev": "cf dev",

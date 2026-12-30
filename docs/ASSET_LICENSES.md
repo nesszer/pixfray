@@ -7,7 +7,7 @@ https://creativecommons.org/publicdomain/zero/1.0/
 
 Attribution is optional under CC0; this project credits Kenney as a courtesy. The assets may be used
 in personal and commercial projects, redistributed and modified. The software license (`LICENSE`,
-MIT) is separate from these asset licenses.
+AGPL-3.0) is separate from these asset licenses.
 
 The artwork of the 15 launch characters is unchanged. Only the atlas layout changed: each pose was copied
 into a single-row atlas, bottom-centre aligned in a fixed cell, so the frame rectangles in
