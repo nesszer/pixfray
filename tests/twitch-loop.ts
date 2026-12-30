@@ -265,12 +265,24 @@ try {
   const refused = page.waitForEvent("requestfailed", (r) => new URL(r.url()).host === "id.twitch.tv");
   await page.locator("#signup-actions a.btn-primary").click();
   await page.goto((await refused).url(), { waitUntil: "commit" });
-  await page.locator("#signup-title", { hasText: "Set up PixFray on NewStreamer?" }).waitFor({ timeout: 15_000 });
-  assert.equal(subscriptions.length, 0, "the bot stays out until the yes");
+  await page.locator(".pact").waitFor({ timeout: 15_000 });
+  await page.locator("#pact-next", { hasText: "Yes, that's my channel" }).waitFor({ timeout: 15_000 });
+  await shown(page.locator(".pact-log", { hasText: "NewStreamer" }));
+  assert.equal(subscriptions.length, 0, "the bot stays out until the seal");
   await page.screenshot({ path: path.join(shots, "twitch-loop-question.png") });
   ok("a new streamer is asked about their channel, and the bot has not joined yet");
 
-  await page.locator("#signup-actions button.btn-primary").click();
+  await page.locator("#pact-next").click();
+  await page.locator("#pact-next", { hasText: "Got it" }).waitFor({ timeout: 15_000 });
+  await page.locator("#pact-next").click();
+  await page.locator("#pact-next", { hasText: "Sounds good" }).waitFor({ timeout: 15_000 });
+  await page.locator("#pact-next").click();
+  await page.locator("#pact-next", { hasText: "Deal" }).waitFor({ timeout: 15_000 });
+  await page.locator("#pact-next").click();
+  await page.locator("#pact-seal").waitFor({ timeout: 15_000 });
+  assert.equal(subscriptions.length, 0, "the bot stays out until the seal");
+  await page.locator("#pact-seal").focus();
+  await page.keyboard.press("Enter");
   await page.waitForURL(/\/admin\/\?.*channel=newstreamer/, { timeout: 15_000 });
   await until("the chat subscription", () => subscriptions.length === 1);
   const sub = subscriptions[0]!; // !: until() saw one

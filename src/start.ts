@@ -231,7 +231,7 @@ async function askChannel(problem = "") {
   const { id, displayName } = r.data.user,
     known = Boolean(r.data.known),
     waiting = Boolean(r.data.waiting),
-    termsNeeded = Boolean(r.data.termsNeeded),
+    termsNeeded = r.data.termsNeeded !== false,
     termsVersion = typeof r.data.termsVersion === "string" ? r.data.termsVersion : "";
   name = displayName; // the arena behind the question shows the channel it asks about
   asked = false;

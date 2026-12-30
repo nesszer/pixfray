@@ -4,6 +4,11 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 const FLAME_OUTER = "M17 1c3 9 13 14 13 27a13 13 0 0 1-26 0C4 20 10 18 11 10c4 3 5 6 5 9 2-5 2-11 1-18z";
 const FLAME_INNER = "M17 20c2 6 7 8 7 14a7 7 0 0 1-14 0c0-5 5-7 7-14z";
 const SEAL_PATH = "M2 2h6v6H2zM12 2h6v6h-6zM7 7h6v6H7zM2 12h6v6H2zM12 12h6v6h-6z";
+const SHAFT_PATH = "M13 47h8v3h-1v7h-6v-7h-1z";
+const CUP_PATH = "M8 40h18v4h-2v3H10v-3H8z";
+const BAND_PATH = "M10 42h14v2H10z";
+const WAX_EDGE_PATH =
+  "M50 2C58 2 64 6 71 7C79 8 86 14 89 22C92 30 97 35 97 44C97 53 94 60 93 68C92 77 85 84 77 88C69 92 63 97 54 97C45 97 38 93 30 92C21 91 13 85 10 77C7 69 3 62 3 53C3 44 6 37 7 29C8 20 15 13 23 10C31 7 41 2 50 2Z";
 const TORCH_LABELS = ["Chat", "Control", "Clean"];
 const HOLD_MS = 700;
 const BOT_LABEL = "PixFray:";
@@ -30,7 +35,10 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text 
   return node;
 }
 
-function svg(tag: "svg" | "path", attrs: Record<string, string>): SVGElement {
+function svg(
+  tag: "svg" | "path" | "g" | "circle" | "defs" | "radialGradient" | "stop",
+  attrs: Record<string, string>,
+): SVGElement {
   const node = document.createElementNS(SVG_NS, tag);
   for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
   return node;
@@ -45,6 +53,10 @@ export function mountPact(opts: PactOptions): () => void {
   let pending: { span: HTMLElement; text: string } | null = null;
   let step = 0;
   let stamping = false;
+  let cancelling = false;
+  let next: HTMLButtonElement | null = null;
+  let seal: HTMLButtonElement | null = null;
+  let dropHold: (() => void) | null = null;
 
   const script: string[] = [
     waiting
@@ -72,8 +84,19 @@ export function mountPact(opts: PactOptions): () => void {
   const torches: HTMLElement[] = TORCH_LABELS.map((label) => {
     const torch = el("div", "pact-torch");
     torch.dataset.lit = "false";
-    const flame = svg("svg", { viewBox: "0 0 34 46", "aria-hidden": "true" });
-    flame.append(svg("path", { d: FLAME_OUTER }), svg("path", { d: FLAME_INNER }));
+    const flame = svg("svg", { class: "pact-torch-svg", viewBox: "2 0 30 58", "aria-hidden": "true" });
+    const fire = svg("g", { class: "pact-flame" });
+    fire.append(
+      svg("path", { class: "pact-flame-outer", d: FLAME_OUTER }),
+      svg("path", { class: "pact-flame-inner", d: FLAME_INNER }),
+    );
+    const handle = svg("g", { class: "pact-handle" });
+    handle.append(
+      svg("path", { class: "pact-shaft", d: SHAFT_PATH }),
+      svg("path", { class: "pact-cup", d: CUP_PATH }),
+      svg("path", { class: "pact-band", d: BAND_PATH }),
+    );
+    flame.append(fire, handle);
     torch.append(flame, el("span", "", label));
     torchesBox.append(torch);
     return torch;
@@ -83,6 +106,12 @@ export function mountPact(opts: PactOptions): () => void {
   const log = el("div", "pact-log");
   log.setAttribute("role", "log");
   log.setAttribute("aria-live", "polite");
+  const syncLogFade = () => log.classList.toggle("is-scrolled", log.scrollTop > 0);
+  const scrollLog = () => {
+    log.scrollTop = log.scrollHeight;
+    syncLogFade();
+  };
+  log.addEventListener("scroll", syncLogFade, { signal });
   const foot = el("div", "pact-foot");
   pact.append(head, log, foot);
   opts.host.append(pact);
@@ -91,7 +120,7 @@ export function mountPact(opts: PactOptions): () => void {
     const p = el("p");
     p.append(el("b", "n-" + tone, label), " " + text);
     log.append(p);
-    log.scrollTop = log.scrollHeight;
+    scrollLog();
     return p;
   };
   const finishPending = () => {
@@ -100,7 +129,7 @@ export function mountPact(opts: PactOptions): () => void {
     const { span, text } = pending;
     pending = null;
     span.replaceWith(document.createTextNode(text));
-    log.scrollTop = log.scrollHeight;
+    scrollLog();
   };
   const sayBot = (text: string) => {
     finishPending();
@@ -113,7 +142,7 @@ export function mountPact(opts: PactOptions): () => void {
     dots.setAttribute("aria-hidden", "true");
     p.append(el("b", "n-bot", BOT_LABEL), " ", dots);
     log.append(p);
-    log.scrollTop = log.scrollHeight;
+    scrollLog();
     pending = { span: dots, text };
     timer = setTimeout(() => {
       if (pending?.span === dots) finishPending();
@@ -121,11 +150,27 @@ export function mountPact(opts: PactOptions): () => void {
   };
   log.addEventListener("click", finishPending, { signal });
 
-  const other = el("button", "btn", "Use another account");
+  const other = el("button", "btn pact-other", "Use another account");
   other.type = "button";
-  other.addEventListener("click", () => void opts.onCancel(other), { signal });
+  other.addEventListener(
+    "click",
+    () => {
+      if (cancelling) return;
+      cancelling = true;
+      if (next) next.disabled = true;
+      if (seal) seal.disabled = true;
+      dropHold?.();
+      const restore = () => {
+        if (!pact.isConnected) return;
+        cancelling = false;
+        if (next) next.disabled = false;
+        if (seal) seal.disabled = false;
+      };
+      void opts.onCancel(other).then(restore, restore);
+    },
+    { signal },
+  );
 
-  let next: HTMLButtonElement | null = null;
   const renderFoot = () => {
     if (step < 4) {
       next = el("button", "btn btn-primary", nextLabels[step] ?? "");
@@ -165,18 +210,40 @@ export function mountPact(opts: PactOptions): () => void {
 
   const setP = (value: number) => seal?.style.setProperty("--p", String(value));
 
-  let seal: HTMLButtonElement | null = null;
   const renderSeal = () => {
     const row = el("div", "pact-seal-row");
     seal = el("button", "pact-seal");
     seal.type = "button";
     seal.id = "pact-seal";
     seal.setAttribute("aria-label", "Hold to seal: agree to the Terms and Privacy page");
-    const disc = el("span");
-    const mark = svg("svg", { viewBox: "0 0 20 20", "aria-hidden": "true" });
-    mark.append(svg("path", { d: SEAL_PATH }));
-    disc.append(mark);
-    seal.append(disc);
+    const wax = el("span", "pact-seal-wax");
+    const blob = svg("svg", { class: "pact-seal-blob", viewBox: "0 0 100 100", "aria-hidden": "true" });
+    const defs = svg("defs", {});
+    const grad = svg("radialGradient", { id: "pact-wax-grad", cx: "36%", cy: "30%", r: "72%" });
+    grad.append(
+      svg("stop", { offset: "0%", class: "pact-wax-stop-hi" }),
+      svg("stop", { offset: "58%", class: "pact-wax-stop-mid" }),
+      svg("stop", { offset: "100%", class: "pact-wax-stop-deep" }),
+    );
+    defs.append(grad);
+    const marks = svg("g", { transform: "translate(28 28) scale(2.2)" });
+    marks.append(
+      svg("path", { class: "pact-seal-mark-shadow", transform: "translate(0 0.7)", d: SEAL_PATH }),
+      svg("path", { class: "pact-seal-mark", d: SEAL_PATH }),
+    );
+    blob.append(
+      defs,
+      svg("path", { class: "pact-wax-edge", d: WAX_EDGE_PATH }),
+      svg("circle", { class: "pact-wax-dish", cx: "50", cy: "50", r: "31" }),
+      svg("circle", { class: "pact-wax-rim-outer", cx: "50", cy: "50", r: "34" }),
+      svg("circle", { class: "pact-wax-rim-inner", cx: "50", cy: "50", r: "32.2" }),
+      marks,
+    );
+    wax.append(blob);
+    const embers = el("span", "pact-embers");
+    embers.setAttribute("aria-hidden", "true");
+    for (let i = 0; i < 8; i += 1) embers.append(el("i"));
+    seal.append(wax, embers);
 
     const copy = el("div", "pact-seal-copy");
     const title = el("p", "pact-seal-title", "Hold to seal");
@@ -213,6 +280,7 @@ export function mountPact(opts: PactOptions): () => void {
     const button = seal;
 
     const stopHold = () => {
+      button.classList.remove("is-holding");
       if (raf) {
         cancelAnimationFrame(raf);
         raf = 0;
@@ -221,6 +289,10 @@ export function mountPact(opts: PactOptions): () => void {
     const resetHold = () => {
       stopHold();
       setP(0);
+    };
+    dropHold = () => {
+      resetHold();
+      statusEl.textContent = "";
     };
     const stamp = () => {
       if (stamping || button.disabled) return;
@@ -245,6 +317,7 @@ export function mountPact(opts: PactOptions): () => void {
     };
     const startHold = (at: number) => {
       stopHold();
+      button.classList.add("is-holding");
       setP(0);
       const tick = (now: number) => {
         const p = Math.min(100, ((now - at) / HOLD_MS) * 100);
@@ -307,6 +380,7 @@ export function mountPact(opts: PactOptions): () => void {
     clearTimeout(timer);
     if (raf) cancelAnimationFrame(raf);
     pending = null;
+    dropHold = null;
     pact.remove();
   };
 }

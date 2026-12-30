@@ -5523,7 +5523,11 @@ try {
     await waitText(page, "#ring-tags .tag.lead span", /^nightowl$/);
     // the channel question shows that channel's fighter
     await page.route("**/auth/confirm*", (r) =>
-      json(r, { user: { id: "55", login: "nightowl", displayName: "NightOwl" }, known: false }),
+      json(r, {
+        user: { id: "55", login: "nightowl", displayName: "NightOwl" },
+        known: false,
+        termsNeeded: false,
+      }),
     );
     await visit(page, "/start/?confirm=1", "#signup-actions button");
     await waitText(page, "#ring-tags .tag.lead span", /^NightOwl$/);
@@ -5592,7 +5596,7 @@ try {
         answer: { status: number; body: object } = { status: 409, body: { error: "changed" } };
       await page.route("**/auth/confirm*", (r) => {
         if (r.request().method() === "GET")
-          return waitingFails ? json(r, { error: "Try again" }, 503) : json(r, { user, known });
+          return waitingFails ? json(r, { error: "Try again" }, 503) : json(r, { user, known, termsNeeded: false });
         const query = new URL(r.request().url()).search;
         posts.push(query);
         return query === "?cancel=1" ? json(r, { forgotten: true }) : json(r, answer.body, answer.status);
@@ -5776,6 +5780,36 @@ try {
     await stubPact(page);
     await visit(page, "/start/?confirm=1", "#pact-next");
     await sceneIs(page, "live");
+    const askStyle = await page.locator(".is-live.is-pact .beat#ask").evaluate((el) => {
+      const style = getComputedStyle(el);
+      return { paddingTop: style.paddingTop, top: parseFloat(style.top) };
+    });
+    assert.equal(askStyle.paddingTop, "0px", "the mobile pact beat has no extra top padding");
+    assert.ok(askStyle.top <= 60, "the mobile pact beat sits under the header (" + askStyle.top + ")");
+    const nextFillsRow = async () => {
+      const m = await page.evaluate(() => {
+        const foot = document.querySelector<HTMLElement>(".pact-foot");
+        const next = document.querySelector<HTMLElement>("#pact-next");
+        if (!foot || !next) return null;
+        const f = foot.getBoundingClientRect(),
+          s = getComputedStyle(foot),
+          n = next.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(next);
+        const label = range.getBoundingClientRect();
+        return {
+          footContent: f.width - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight),
+          button: n.width,
+          labelOff: (label.left + label.right) / 2 - (n.left + n.right) / 2,
+        };
+      });
+      assert.ok(m, "the foot and next button are on the page");
+      assert.ok(
+        Math.abs(m.button - m.footContent) <= 4,
+        "the next button fills the foot row (" + m.button + " vs " + m.footContent + ")",
+      );
+      assert.ok(Math.abs(m.labelOff) <= 2, "the next label is centred (" + m.labelOff + ")");
+    };
     const inScreen = async (sel: string) => {
       const b = await box(page, sel);
       assert.ok(
@@ -5785,20 +5819,51 @@ try {
       assert.ok(b.width >= 44 && b.height >= 44, `${sel} is at least 44 px (${b.width}x${b.height})`);
     };
     await inScreen("#pact-next");
+    await nextFillsRow();
     await inScreen(".pact-foot button:not(.btn-primary)");
+    assert.equal(
+      await page.locator(".pact-log").evaluate((el) => el.classList.contains("is-scrolled")),
+      false,
+      "no top fade before the chat scrolls",
+    );
+    const other = await page.locator(".pact-other").evaluate((el) => {
+      const style = getComputedStyle(el);
+      return {
+        height: el.getBoundingClientRect().height,
+        background: style.backgroundColor,
+        borders: [style.borderTopColor, style.borderRightColor, style.borderBottomColor, style.borderLeftColor],
+      };
+    });
+    assert.ok(other.height >= 44, ".pact-other is at least 44 px tall (" + other.height + ")");
+    assert.equal(other.background, "rgba(0, 0, 0, 0)", ".pact-other has no background box");
+    assert.deepEqual(
+      other.borders,
+      ["rgba(0, 0, 0, 0)", "rgba(0, 0, 0, 0)", "rgba(0, 0, 0, 0)", "rgba(0, 0, 0, 0)"],
+      ".pact-other has no visible border",
+    );
     await noOverflow(page, "pact step 0 at 390x700");
     for (const label of ["Got it", "Sounds good", "Deal"]) {
       await page.click("#pact-next");
       await textIs(page, "#pact-next", label);
       await inScreen("#pact-next");
+      await nextFillsRow();
       await noOverflow(page, "pact " + label + " at 390x700");
     }
     await page.click("#pact-next");
     await page.waitForSelector("#pact-seal");
+    assert.equal(
+      await page.locator(".pact-log").evaluate((el) => el.classList.contains("is-scrolled")),
+      true,
+      "the chat fades its top once scrolled",
+    );
     await inScreen("#pact-seal");
     await inScreen(".pact-foot button:not(.pact-seal)");
     const panel = await box(page, ".pact");
     assert.ok(panel.y >= 0 && panel.y + panel.height <= 700, "the whole pact panel is in the first 390x700 screen");
+    assert.ok(
+      panel.y + panel.height <= 560,
+      "the pact leaves the arena visible below (" + (panel.y + panel.height) + ")",
+    );
     await noOverflow(page, "pact step 4 at 390x700");
   });
 
@@ -5858,6 +5923,42 @@ try {
     assert.deepEqual(posts, ["?user=55&terms=" + TERMS_VERSION, "?user=55&terms=" + TERMS_VERSION]);
   });
 
+  // 8g2. A slow Use another account: the seal is disabled while the cancel is in flight, Enter on it posts no yes,
+  // and when the cancel fails the seal opens again and still stamps.
+  await withPage(slow(12, sizes[0]), async (page) => {
+    let releaseCancel = () => {};
+    const cancelGate = new Promise<void>((resolve) => {
+      releaseCancel = resolve;
+    });
+    const posts = await stubPact(page, {
+      post: async (query, r) => {
+        if (query === "?cancel=1") {
+          await cancelGate;
+          return json(r, { error: "Try again" }, 503);
+        }
+        return json(r, { to: "/start/?error=full" });
+      },
+    });
+    await visit(page, "/start/?confirm=1", "#pact-next");
+    await textIs(page, "#pact-next", "Yes, that's my channel");
+    await pactToSeal(page);
+    const cancelSent = page.waitForRequest((r) => r.method() === "POST" && r.url().includes("cancel=1"));
+    await page.click(".pact-other");
+    await cancelSent;
+    await disabledIs(page, "#pact-seal", true, "the seal is disabled while Use another account is sent");
+    await page.locator("#pact-seal").press("Enter");
+    assert.deepEqual(posts, ["?cancel=1"], "Enter on the disabled seal posts no yes");
+    releaseCancel();
+    await disabledIs(page, "#pact-seal", false, "the seal opens again when the cancel fails");
+    await visibleIs(page, "#signup-problem", true, "the cancel error shows");
+    await textHas(page, "#signup-problem", /Try again/);
+    const yes = page.waitForRequest((r) => r.method() === "POST" && r.url().includes("user=55"));
+    await page.locator("#pact-seal").press("Enter");
+    await yes;
+    await page.waitForURL(/\/start\/\?error=full/);
+    assert.deepEqual(posts, ["?cancel=1", "?user=55&terms=" + TERMS_VERSION]);
+  });
+
   // 8h. Reduced motion: no typing delay, no typing dots, no torch flicker and no stamp animation.
   await withPage(slow(10, sizes[0]), async (page) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
@@ -5901,6 +6002,20 @@ try {
       torchAnims.every((a) => a.name === "none" && a.running === 0),
       "no torch flicker under reduced motion",
     );
+    const torchFlares = await page
+      .locator(".pact-torch")
+      .evaluateAll((all) => all.map((t) => getComputedStyle(t, "::before").animationName));
+    assert.ok(
+      torchFlares.every((name) => name === "none"),
+      "no torch flare under reduced motion",
+    );
+    const holdBox = await box(page, "#pact-seal");
+    await page.mouse.move(holdBox.x + holdBox.width / 2, holdBox.y + holdBox.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(150);
+    const waxHold = await page.locator(".pact-seal-wax").evaluate((el) => getComputedStyle(el).transform);
+    assert.equal(waxHold, "none", "the wax does not sink while held under reduced motion");
+    await page.mouse.up();
     await page.focus("#pact-seal");
     await page.keyboard.press("Enter");
     await textIs(page, "#pact-seal-title", "Sealing…");
@@ -5909,6 +6024,20 @@ try {
       running: el.getAnimations().length,
     }));
     assert.ok(sealAnim.name === "none" && sealAnim.running === 0, "no stamp animation under reduced motion");
+    const stamped = await page.evaluate(() => {
+      const embers = document.querySelector<HTMLElement>(".pact-embers");
+      const wax = document.querySelector<HTMLElement>(".pact-seal-wax");
+      if (!embers || !wax) return null;
+      return {
+        embers: getComputedStyle(embers).display,
+        waxName: getComputedStyle(wax).animationName,
+        waxAnims: wax.getAnimations().length,
+      };
+    });
+    assert.ok(stamped, "the embers and wax are on the page");
+    assert.equal(stamped.embers, "none", "no embers under reduced motion");
+    assert.equal(stamped.waxName, "none", "no wax stamp animation under reduced motion");
+    assert.equal(stamped.waxAnims, 0, "the wax runs no animations under reduced motion");
     releasePost();
     await page.waitForURL(/\/start\/\?error=full/);
   });
@@ -5925,6 +6054,16 @@ try {
     );
     await countIs(page, ".pact", 0, "no pact panel for an agreed account");
     await countIs(page, "#pact-next", 0, "no pact-next for an agreed account");
+  });
+
+  // 8i2. A GET /auth/confirm without termsNeeded still asks for the pact: the default is termsNeeded !== false.
+  await withPage(slow(6, sizes[0]), async (page) => {
+    await page.route("**/auth/confirm*", (r) => json(r, { user: pactUser, known: false, waiting: false }));
+    await visit(page, "/start/?confirm=1", "#pact-next");
+    await visibleIs(page, ".pact", true, "the pact panel shows without termsNeeded");
+    await visibleIs(page, "#pact-next", true, "the pact next button shows");
+    await countIs(page, ".pact-torch:visible", 3, "three torches show");
+    await hidden(page, "#signup-title", "the short question title stays hidden");
   });
 
   // 8j. The broadcaster's mod page notice: shown only when termsNeeded is true, plain .btn, error stays open, saved once.
@@ -6118,6 +6257,126 @@ try {
     assert.equal(none.terms, "Not yet", "no agreement shows Not yet");
     await noOverflow(page, "owner channel table at 390px");
   });
+
+  // 8n. The pact's torches and red wax seal at 1280 and 390x700: the torches sit on their own row below the channel,
+  // the channel stays on one line at 390, the torch drawings and seal keep their size, and holding presses the wax in.
+  for (const size of [sizes[0], { name: "390x700", width: 390, height: 700 }])
+    await withPage(slow(12, size), async (page) => {
+      await stubPact(page);
+      await visit(page, "/start/?confirm=1", "#pact-next");
+      const channelBox = await box(page, ".pact-channel"),
+        torchesBox = await box(page, ".pact-torches");
+      assert.ok(
+        torchesBox.y >= channelBox.y + channelBox.height - 1,
+        size.name + ": the torches sit on their own row below the channel",
+      );
+      if (size.width === 390) {
+        const lines = await page.locator(".pact-channel").evaluate((el) => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          return new Set(
+            [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0).map((r) => Math.round(r.top)),
+          ).size;
+        });
+        assert.equal(lines, 1, "the channel title is one line at 390px");
+      }
+      const torchSizes = await page.locator(".pact-torch svg").evaluateAll((all) =>
+        all.map((svg) => {
+          const box = svg.getBoundingClientRect();
+          return {
+            width: box.width,
+            height: box.height,
+            flames: svg.querySelectorAll(".pact-flame path").length,
+            hasHandle: Boolean(svg.querySelector(".pact-handle")),
+          };
+        }),
+      );
+      assert.equal(torchSizes.length, 3, "three torch drawings");
+      for (const torch of torchSizes) {
+        assert.equal(torch.flames, 2, size.name + ": each torch has two flame paths");
+        assert.ok(torch.hasHandle, size.name + ": each torch has a handle");
+        if (size.width === 1280)
+          assert.ok(
+            torch.width >= 30 && torch.height >= 56,
+            size.name + ": the torch is large (" + torch.width + "x" + torch.height + ")",
+          );
+        else
+          assert.ok(
+            torch.width >= 22 && torch.height >= 40,
+            size.name + ": the torch stays large on a phone (" + torch.width + "x" + torch.height + ")",
+          );
+      }
+      await pactToSeal(page);
+      const sealBox = await box(page, "#pact-seal");
+      const minSeal = size.width === 1280 ? 100 : 92,
+        maxSeal = size.width === 1280 ? 108 : 100;
+      assert.ok(
+        sealBox.width >= minSeal && sealBox.width <= maxSeal && sealBox.height >= minSeal && sealBox.height <= maxSeal,
+        size.name + ": the seal is " + minSeal + ".." + maxSeal + " px (" + sealBox.width + "x" + sealBox.height + ")",
+      );
+      const sealParts = await page.evaluate(() => {
+        const seal = document.querySelector<HTMLElement>("#pact-seal");
+        if (!seal) return null;
+        const waxVar = getComputedStyle(seal).getPropertyValue("--pact-wax").trim();
+        const probe = document.createElement("span");
+        probe.style.color = "var(--pact-wax)";
+        seal.appendChild(probe);
+        const waxColor = getComputedStyle(probe).color;
+        probe.remove();
+        const match = /rgba?\((\d+), (\d+), (\d+)/.exec(waxColor);
+        return {
+          waxVar,
+          rgb: match ? { red: Number(match[1]), green: Number(match[2]), blue: Number(match[3]) } : null,
+          blob: seal.querySelectorAll(".pact-seal-blob").length,
+          edge: seal.querySelectorAll(".pact-wax-edge").length,
+          mark: seal.querySelectorAll(".pact-seal-mark").length,
+          embers: seal.querySelectorAll(".pact-embers i").length,
+        };
+      });
+      assert.ok(sealParts, "the seal is on the page");
+      assert.ok(sealParts.waxVar.length > 0, size.name + ": --pact-wax is set");
+      const rgb = sealParts.rgb;
+      assert.ok(rgb, size.name + ": --pact-wax resolves to a color");
+      const { red, green, blue } = rgb;
+      assert.ok(red > 100 && red > green * 2 && red > blue * 2, size.name + ": --pact-wax is a saturated red");
+      assert.equal(sealParts.blob, 1, "the seal has its wax blob");
+      assert.equal(sealParts.edge, 1, "the seal has its wax edge");
+      assert.equal(sealParts.mark, 1, "the seal has its mark");
+      assert.equal(sealParts.embers, 8, "the seal has eight embers");
+      // Holding the seal presses the wax in, and letting go early resets it without stamping.
+      const holdBox = await box(page, "#pact-seal");
+      await page.mouse.move(holdBox.x + holdBox.width / 2, holdBox.y + holdBox.height / 2);
+      await page.mouse.down();
+      await page.waitForTimeout(150);
+      const holding = await page.evaluate(() => {
+        const seal = document.querySelector<HTMLElement>("#pact-seal");
+        const wax = document.querySelector<HTMLElement>(".pact-seal-wax");
+        if (!seal || !wax) return null;
+        return {
+          holding: seal.classList.contains("is-holding"),
+          p: Number(getComputedStyle(seal).getPropertyValue("--p")),
+          transform: getComputedStyle(wax).transform,
+        };
+      });
+      assert.ok(holding, "the seal and wax are on the page");
+      assert.equal(holding.holding, true, size.name + ": the seal is marked as held");
+      assert.ok(holding.p > 0, size.name + ": holding advances --p");
+      assert.notEqual(holding.transform, "none", size.name + ": holding presses the wax in");
+      await page.mouse.up();
+      await settles(async () => {
+        const released = await page.evaluate(() => {
+          const seal = document.querySelector<HTMLElement>("#pact-seal");
+          if (!seal) return null;
+          return {
+            holding: seal.classList.contains("is-holding"),
+            p: Number(getComputedStyle(seal).getPropertyValue("--p")),
+          };
+        });
+        assert.ok(released, "the seal is on the page");
+        assert.equal(released.holding, false, size.name + ": the hold class clears on release");
+        assert.equal(released.p, 0, size.name + ": --p resets to 0 on release");
+      });
+    });
 
   // 9. A signed-up channel's own admin page: connect mod access later, turn PixFray off and back on.
   for (const s of sizes)
@@ -6860,6 +7119,7 @@ try {
     const leaks = practiceLeaks(page);
     await visit(page, fighterPage, "#try-duel");
     await practiceEnter(page, leaks);
+    await hidden(page, "#viewer-terms", "viewer terms line stays hidden during practice");
     await practiceToWin(page, leaks);
     const newest = await page.evaluate(() => {
       // index.html always renders #chat-log and #practice-copy, and the win line is in the log, so these `!` are safe.

@@ -146,6 +146,7 @@
 }
 /* the signed-out Terms line under the chat form: one row, no box */
 .fight-chat .viewer-terms {
+  flex: none;
   margin: 0;
   padding: 0 var(--space-4) var(--space-2);
   font-size: var(--text-xs);

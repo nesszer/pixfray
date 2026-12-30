@@ -33,7 +33,7 @@ const saveSignin = $<HTMLAnchorElement>("#save-signin"),
   chatForm = $<HTMLFormElement>("#chat-form"),
   nextDuel = $<HTMLButtonElement>("#next-duel"),
   greet = $<HTMLParagraphElement>("#chat-greet"),
-  viewerTerms = $<HTMLParagraphElement>("#viewer-terms"); // kept: practice takes it out of the page while a save can still finish
+  viewerTerms = $<HTMLParagraphElement>("#viewer-terms");
 export function renderSave() {
   saveBtn.disabled = Boolean(state.off);
   const locked = lockedWorn();
@@ -216,8 +216,9 @@ export function renderSignedIn() {
     note = $("#signin-note");
   renderWho($<HTMLDivElement>("#who"), s, signOut);
   saveBtn.hidden = !signedIn();
-  saveSignin.hidden = signedIn() || s?.configured === false;
-  viewerTerms.hidden = signedIn() || s?.configured === false;
+  const hideSignin = signedIn() || s?.configured === false;
+  saveSignin.hidden = hideSignin;
+  viewerTerms.hidden = hideSignin;
   saveSignin.textContent = knownViewer() || p ? "Sign in to load yours" : "Sign in to save";
   // the practice chat's first line says what to do next for this viewer
   const greetWho = document.createElement("b");
