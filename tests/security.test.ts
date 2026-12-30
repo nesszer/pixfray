@@ -95,6 +95,7 @@ test("no page runs inline script, so script-src needs no hashes", () => {
     "admin/index.html",
     "admin/dev/index.html",
     "start/index.html",
+    "start/onboarding/index.html",
     "changelog/index.html",
     "privacy/index.html",
     "terms/index.html",
@@ -219,7 +220,10 @@ test("HSTS goes on every https response, a locked-down CSP on /api and /auth, th
   // [request, status (0: not checked), CSP ("": not checked), HSTS]
   const cases: [Request, number, string, string | null][] = [
     [req("/"), 0, START_CSP, HSTS],
-    [req("/start/"), 0, START_CSP, HSTS],
+    [req("/start/"), 302, "", HSTS],
+    [req("/start/?confirm=1"), 200, START_CSP, HSTS],
+    [req("/start/?error=full"), 200, START_CSP, HSTS],
+    [req("/start/?switch=1"), 200, START_CSP, HSTS],
     [req("/?channel=nesszerra"), 0, PAGE_CSP, HSTS],
     [req("/play/"), 0, PAGE_CSP, HSTS],
     [req("/api/session"), 200, API_CSP, HSTS],

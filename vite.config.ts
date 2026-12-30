@@ -10,7 +10,7 @@ import { MEDIAPIPE_DIR, MEDIAPIPE_FILES, MEDIAPIPE_VERSION } from "./src/tap-fil
 import { convertSheets } from "./scripts/lib/webp-sheets.ts";
 import { TERMS_VERSION } from "./server/terms-version.ts";
 // Multi-page build: index.html (fighter page, /?channel=), "/admin/", "/admin/dev/", "/changelog/", "/privacy/", "/terms/", "/stream-avatars-alternative/",
-// start/index.html (3D arena home page at "/" and streamer sign-up at "/start/"), intro/index.html (example duel, served at "/play/").
+// start/index.html (3D arena home page at "/"), start/onboarding/index.html (streamer sign-up at "/start/" with ?confirm=, ?error= or ?switch=), intro/index.html (example duel, served at "/play/").
 // Add new pages here as extra inputs; files in public/ are copied as-is.
 // The pages' HTML names the site through tokens filled in from site.config.js, so a copy of PixFray needs no HTML edits:
 // %SITE_CHANNEL% (default channel), %SITE_OWNER% (owner login), %SITE_EMAIL% (owner's contact email), %SITE_ORIGIN%, %SITE_HOST% and %SITE_TEST_ORIGIN% (production and test sites), %SITE_MEDIA% (video storage) and %TERMS_VERSION% (from server/terms-version.ts).
@@ -201,6 +201,7 @@ export default defineConfig(({ command, isPreview }) => {
               admin: "admin/index.html",
               dev: "admin/dev/index.html",
               start: "start/index.html",
+              onboarding: "start/onboarding/index.html",
               changelog: "changelog/index.html",
               privacy: "privacy/index.html",
               terms: "terms/index.html",

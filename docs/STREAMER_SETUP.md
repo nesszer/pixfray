@@ -38,9 +38,9 @@ When the channel's own broadcaster has not agreed to the current terms, one calm
 
 ## 1. Sign in on /start
 
-Open `https://pixfray.xyz/start/` (it shares the home page at `/`). Type your channel and press **Start the fight** to see an example first, if you like;
+Open `https://pixfray.xyz/start/`: it redirects to the home page at `/` for sign-in. Type your channel and press **Start the fight** to see an example first, if you like;
 that part needs no sign-in and changes nothing. Then click **Sign in with Twitch**, as the Twitch account you
-stream on. Back on /start, the page asks which channel to set up. Nothing turns on and the bot stays out
+stream on. After Twitch returns you to `/start/`, the dedicated full-screen onboarding screen asks which channel to set up. Nothing turns on and the bot stays out
 of every chat until you agree. If you have not agreed to the current terms, the question is a short chat with the
 PixFray bot over the arena: it checks the channel name, makes three points (the bot joins chat and only keeps what
 people send with `!feedback`, you stay in charge and can pause duels or turn PixFray off, and keep it clean under

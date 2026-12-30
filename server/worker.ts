@@ -52,7 +52,7 @@ import {
   parseShopBuy,
   parseSpriteSubmit,
 } from "./parse.ts";
-import { siteOrigin, channelPageRedirect, isPage, needsSlash, seoFile } from "./hosts.ts";
+import { siteOrigin, channelPageRedirect, isPage, needsSlash, seoFile, pageDocument, startRedirect } from "./hosts.ts";
 import { sentryChannels } from "./sentry.ts";
 import { sendSentryNotice, sentryStatusEmbed, sentryUsageEmbed } from "./discord.ts";
 import { secure, PAGE_CSP, START_CSP, API_CSP } from "./security.ts";
@@ -204,18 +204,19 @@ async function page(request: Request, env: Env, url: URL, ctx: ExecutionContext 
   const path = url.pathname,
     channel = url.searchParams.get("channel");
   if (/^\/intro(\/(index\.html)?)?$/.test(path)) return Response.redirect(url.origin + "/" + url.search, 301);
-  if (path === "/play") return Response.redirect(url.origin + "/play/" + url.search, 301);
+  if (path === "/play" || path === "/start") return Response.redirect(url.origin + path + "/" + url.search, 301);
   if (needsSlash(path)) return Response.redirect(url.origin + path + "/", 301);
   if (path === "/play/" && channel) return Response.redirect(url.origin + "/" + url.search, 302);
   if (path === "/admin/" && !channel) {
     const own = await ownAdmin(request, env, url);
     if (own) return Response.redirect(own, 302);
   }
-  const doc = /^\/(index\.html)?$/.test(path) && !channel ? "/start/" : path === "/play/" ? "/intro/" : "";
+  const startTo = startRedirect(url);
+  if (startTo && opensStart(request, url)) countStep(env, "start", (p) => ctx?.waitUntil?.(p));
+  if (startTo) return Response.redirect(startTo, 302);
+  const doc = pageDocument(path, channel);
   const r = await env.ASSETS.fetch(doc ? new Request(url.origin + doc, request) : request);
   if (!isPage(path)) return r;
-  // 304: the browser already had the page
-  if ((r.ok || r.status === 304) && opensStart(request, url)) countStep(env, "start", (p) => ctx?.waitUntil?.(p));
   const out = new Response(r.body, r);
   for (const [name, value] of Object.entries(PAGE_HEADERS)) out.headers.set(name, value);
   // / and /start/ load the optional Turnstile check (server/security.ts START_CSP)

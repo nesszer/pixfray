@@ -52,6 +52,23 @@ export function channelPageRedirect(env: HostEnv, url: URL): Response | null {
   return null;
 }
 
+// The onboarding document: /start/ with ?confirm=, ?error= or ?switch= is a separate page (start/onboarding/index.html)
+// so the home page never flashes behind it. Bare /start/ and /start/index.html redirect to / (counting the open first).
+const ONBOARDING_QUERY = ["confirm", "error", "switch"];
+export const isStartPage = (path: string): boolean => /^\/start\/(index\.html)?$/.test(path);
+export const hasOnboardingQuery = (url: URL): boolean => ONBOARDING_QUERY.some((k) => url.searchParams.has(k));
+export function startRedirect(url: URL): string | null {
+  if (isStartPage(url.pathname) && !hasOnboardingQuery(url)) return url.origin + "/" + url.search;
+  if (/^\/start\/onboarding(\/|$)/.test(url.pathname))
+    return url.origin + (hasOnboardingQuery(url) ? "/start/" : "/") + url.search;
+  return null;
+}
+export function pageDocument(path: string, channel: string | null): string {
+  if (/^\/(index\.html)?$/.test(path) && !channel) return "/start/";
+  if (isStartPage(path)) return "/start/onboarding/";
+  return path === "/play/" ? "/intro/" : "";
+}
+
 // Where sign-in returns: a page on this site (the one the sign-in started on, with its ?channel= and #tab), never
 // another site, /auth/ or /api/.
 export function safeNext(v: unknown): string {

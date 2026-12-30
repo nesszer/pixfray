@@ -280,14 +280,16 @@ export function buildIsland({
   };
   const ringMat = new THREE.MeshStandardMaterial({ roughness: 0.32, metalness: 0.85, color: 0xffffff });
   const bodyMat = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0.0 });
+  const vein = { value: 1 };
   bodyMat.onBeforeCompile = (sh) => {
+    sh.uniforms.uVein = vein;
     sh.vertexShader = after(sh.vertexShader, {
       common: "varying vec3 vWp;",
       worldpos_vertex: " vWp = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;",
     });
     sh.fragmentShader = after(sh.fragmentShader, {
       common: `
-      varying vec3 vWp;
+      varying vec3 vWp; uniform float uVein;
       ${NOISE}`,
       color_fragment: `
         vec3 wq = floor(vWp / ${(cell * 0.5).toFixed(3)}) * ${(cell * 0.5).toFixed(3)};
@@ -296,7 +298,7 @@ export function buildIsland({
       emissivemap_fragment: `
         float va = atan(wq.z, wq.x) * 4.0, vein = abs(vn(vec2(va, wq.y * 0.9)) - 0.5);
         float glow = (1.0 - smoothstep(0.0, 0.035, vein)) * smoothstep(0.2, -1.2, wq.y);
-        totalEmissiveRadiance += vec3(1.0, 0.42, 0.1) * glow * 2.4 + diffuseColor.rgb * 0.12 * smoothstep(0.0, -2.0, wq.y);`,
+        totalEmissiveRadiance += (vec3(1.0, 0.42, 0.1) * glow * 2.4 + diffuseColor.rgb * 0.12 * smoothstep(0.0, -2.0, wq.y)) * uVein;`,
     });
   };
   for (const m of [topMat, ringMat, bodyMat]) bevel(m, [cell * 0.4925, 0.5, cell * 0.4925]);
@@ -341,6 +343,8 @@ export function buildIsland({
   group.add(disc);
   group.userData.rune = rune;
   group.userData.floor = floorTint;
+  group.userData.vein = vein;
+  group.userData.ringMat = ringMat;
   const body = make(bodies, bodyMat, (b, i) => {
     const h = b.top - b.bottom,
       s = 0.085 + hash(i, 5) * 0.035;
@@ -432,9 +436,12 @@ export function buildIslets() {
   const group = new THREE.Group(),
     list: { g: THREE.Group; y: number; seed: number }[] = [];
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.9 });
+  const vein = { value: 1 };
   mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uVein = vein;
     sh.fragmentShader = after(sh.fragmentShader, {
-      emissivemap_fragment: " totalEmissiveRadiance += diffuseColor.rgb * 0.22;",
+      common: "uniform float uVein;",
+      emissivemap_fragment: " totalEmissiveRadiance += diffuseColor.rgb * 0.22 * uVein;",
     });
   };
   const lampMat = new THREE.MeshStandardMaterial(FLAME);
@@ -481,7 +488,7 @@ export function buildIslets() {
     group.add(g);
     list.push({ g, y, seed: x * 0.37 });
   }
-  return { group, list };
+  return { group, list, mat, lampMat, vein };
 }
 
 // A voxel d6: a 5x5x5 block with its pips in dark inlay; FACE_UP turns a value to the top.

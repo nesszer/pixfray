@@ -1,12 +1,7 @@
 // The /start?confirm=1 pact: a short chat with the bot, three torches, and the hold-to-seal wax seal.
 // Every piece of text goes in as textContent, because the channel name comes from Twitch.
 const SVG_NS = "http://www.w3.org/2000/svg";
-const FLAME_OUTER = "M17 1c3 9 13 14 13 27a13 13 0 0 1-26 0C4 20 10 18 11 10c4 3 5 6 5 9 2-5 2-11 1-18z";
-const FLAME_INNER = "M17 20c2 6 7 8 7 14a7 7 0 0 1-14 0c0-5 5-7 7-14z";
 const SEAL_PATH = "M2 2h6v6H2zM12 2h6v6h-6zM7 7h6v6H7zM2 12h6v6H2zM12 12h6v6h-6z";
-const SHAFT_PATH = "M13 47h8v3h-1v7h-6v-7h-1z";
-const CUP_PATH = "M8 40h18v4h-2v3H10v-3H8z";
-const BAND_PATH = "M10 42h14v2H10z";
 const WAX_EDGE_PATH =
   "M50 2C58 2 64 6 71 7C79 8 86 14 89 22C92 30 97 35 97 44C97 53 94 60 93 68C92 77 85 84 77 88C69 92 63 97 54 97C45 97 38 93 30 92C21 91 13 85 10 77C7 69 3 62 3 53C3 44 6 37 7 29C8 20 15 13 23 10C31 7 41 2 50 2Z";
 const TORCH_LABELS = ["Chat", "Control", "Clean"];
@@ -21,6 +16,8 @@ export interface PactOptions {
   bot: boolean;
   calm: boolean;
   onClash: () => void;
+  onTorch?: (lit: 0 | 1 | 2 | 3) => void;
+  onSealFail?: () => void;
   onSeal: () => Promise<"ok" | "reload" | { error: string }>;
   onCancel: (btn: HTMLButtonElement) => Promise<void>;
   onLayout: () => void;
@@ -79,27 +76,18 @@ export function mountPact(opts: PactOptions): () => void {
 
   const pact = el("div", "pact");
   const head = el("div", "pact-head");
-  const channel = el("div", "pact-channel", `${displayName}'s arena`);
-  const torchesBox = el("div", "pact-torches");
-  const torches: HTMLElement[] = TORCH_LABELS.map((label) => {
-    const torch = el("div", "pact-torch");
+  const channel = el("h1", "pact-channel", `${displayName}'s arena`);
+  const torchesBox = el("ol", "pact-torches");
+  torchesBox.setAttribute("aria-label", "Arena torches: 0 of 3 lit");
+  const torches = TORCH_LABELS.map((label) => {
+    const torch = el("li", "pact-torch");
     torch.dataset.lit = "false";
-    const flame = svg("svg", { class: "pact-torch-svg", viewBox: "2 0 30 58", "aria-hidden": "true" });
-    const fire = svg("g", { class: "pact-flame" });
-    fire.append(
-      svg("path", { class: "pact-flame-outer", d: FLAME_OUTER }),
-      svg("path", { class: "pact-flame-inner", d: FLAME_INNER }),
-    );
-    const handle = svg("g", { class: "pact-handle" });
-    handle.append(
-      svg("path", { class: "pact-shaft", d: SHAFT_PATH }),
-      svg("path", { class: "pact-cup", d: CUP_PATH }),
-      svg("path", { class: "pact-band", d: BAND_PATH }),
-    );
-    flame.append(fire, handle);
-    torch.append(flame, el("span", "", label));
+    const pip = el("span", "pact-pip");
+    pip.setAttribute("aria-hidden", "true");
+    const status = el("span", "sr-only", ", not lit");
+    torch.append(pip, el("span", "", label), status);
     torchesBox.append(torch);
-    return torch;
+    return { torch, status };
   });
   head.append(channel, torchesBox);
 
@@ -195,8 +183,14 @@ export function mountPact(opts: PactOptions): () => void {
     if (step > 3) return;
     line(displayName + ":", "you", nextLabels[step] ?? "");
     if (step >= 1) {
-      const torch = torches[step - 1];
-      if (torch) torch.dataset.lit = "true";
+      const torch = torches[step - 1],
+        lit = step === 1 ? 1 : step === 2 ? 2 : 3;
+      if (torch) {
+        torch.torch.dataset.lit = "true";
+        torch.status.textContent = ", lit";
+        torchesBox.setAttribute("aria-label", `Arena torches: ${lit} of 3 lit`);
+        opts.onTorch?.(lit);
+      }
     }
     step += 1;
     sayBot(script[step] ?? "");
@@ -313,6 +307,7 @@ export function mountPact(opts: PactOptions): () => void {
         button.classList.remove("is-stamped");
         setP(0);
         titleEl.textContent = "Hold to seal again";
+        opts.onSealFail?.();
       });
     };
     const startHold = (at: number) => {

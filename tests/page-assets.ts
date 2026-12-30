@@ -1,4 +1,4 @@
-// After `bun run build`, in the build output: every built page (9 pages) loads its stylesheets from /assets/build/ under
+// After `bun run build`, in the build output: every built page (10 pages) loads its stylesheets from /assets/build/ under
 // a content hash. The shared design sheet is the first stylesheet on each page, appears once, and keeps the rules of
 // public/dashboard.css in the same order. The page's font preload is the font URL the sheet uses. Each page's
 // own sheets keep their rules too, and the fixed-name /dashboard.css and /dev.css stay in the build.
@@ -14,6 +14,7 @@ const PAGES = [
   "index.html",
   "intro/index.html",
   "start/index.html",
+  "start/onboarding/index.html",
   "changelog/index.html",
   "privacy/index.html",
   "terms/index.html",
@@ -99,7 +100,7 @@ for (const page of PAGES) {
     assert.ok(fs.existsSync(path.join(OUT, l.href)), `${page} links ${l.href}, which is not in the build`);
   }
 }
-pass("9 pages load their stylesheets from /assets/build/ under a content hash; the font preload exists");
+pass("10 pages load their stylesheets from /assets/build/ under a content hash; the font preload exists");
 
 // Order: the design sheet is the first stylesheet, once. The home page has its own sheet after it.
 for (const page of PAGES) {
@@ -160,7 +161,8 @@ pass("the built design sheet has the same rules, in the same order, as public/da
 const OWN: Record<string, string[]> = {
   "index.html": ["src/dashboard/fighter.css", "src/dashboard/practice.css"],
   "intro/index.html": ["src/intro/intro.css"],
-  "start/index.html": ["src/start.css", "src/start-pact.css"],
+  "start/index.html": ["src/start.css"],
+  "start/onboarding/index.html": ["src/start-onboarding.css", "src/start-pact.css"],
   "stream-avatars-alternative/index.html": ["src/alternative.css"],
   "admin/index.html": ["src/admin/setup.css", "src/admin/control-room.css", "src/admin/sections.css"],
   "admin/dev/index.html": ["public/dev.css"],

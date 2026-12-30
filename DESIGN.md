@@ -1,12 +1,12 @@
 # PixFray design
 
-Applies to every page PixFray renders: the 3D arena home page (`/`, shared with `/start/`), the example duel and
-channel picker (`/play/`), a channel's fighter page (`/?channel=`), `/changelog/`, the mod page (`/admin/`), the
-owner page, the not-found page and the OBS overlay.
+Applies to every page PixFray renders: the 3D arena home page (`/`), the full-screen onboarding screen (`/start/`),
+the example duel and channel picker (`/play/`), a channel's fighter page (`/?channel=`), `/changelog/`, the mod page
+(`/admin/`), the owner page, the not-found page and the OBS overlay.
 The look is a **night arena tavern**: warm near-black wood, one gold trim accent, Fraunces headings, and the 3D
 arena scene behind the page. Everything here is already built in `public/dashboard.css` (pages), `src/start.css`
-(the home page and `/start/`) and `src/intro/intro.css` (`/play/`); this file says how to use it. Read it before
-changing any page.
+(the home page), `src/start-onboarding.css` (the onboarding screen) and `src/intro/intro.css` (`/play/`); this file
+says how to use it. Read it before changing any page.
 
 ## 1. Who each page is for
 
@@ -18,7 +18,7 @@ Write one line for yourself before laying anything out: who opens this page and 
 | `/play/` | A viewer: try a duel, then find the stream they watch | The example chat beside the 3D ring above "Which stream are you watching?", the search and the channel rows |
 | `/changelog/` | A viewer or streamer: see what changed and when | The current version, then releases newest first |
 | `/?channel=` | A viewer: build their fighter and save it | The 3D fighter stage with its character rail, the "On stream" preview with **Try one duel**, and the practice chat with **Send** |
-| `/start/` | A streamer: sign up and see it with their own name | The same document as `/` (canonical `/`): the headline, **Sign in with Twitch**, **Pick your fighter**, the channel box and the live 3D fight. Back from Twitch with a question or a problem: that replaces the headline copy and hides **Pick your fighter** |
+| `/start/` | A streamer back from Twitch: confirm their channel and agree to the terms | The full-screen onboarding card over the dark-to-bright 3D arena with three torches: the channel question, the pact chat and wax seal, or the problem Twitch sent them back with. Only the small PixFray logo and **Back to home** link sit above it |
 | `/admin/` | A mod or the broadcaster: run duels live | The live state, Pause duels, the setup checklist |
 | overlay | Stream viewers, through OBS | Fighters and duels only, on a transparent page |
 
@@ -34,9 +34,10 @@ Write one line for yourself before laying anything out: who opens this page and 
 - Every page uses the shared header (brand to `/`, plain links, "Pick your fighter" to `/play/` as a gold-edged
   button, "For streamers" to `/start/`) and the shared quiet footer ("Pick your fighter" to `/play/`,
   "For streamers" to `/start/`, then Changelog, Privacy, Terms). Don't build a page-specific header. The home page
-  (`/`, `/start/`) keeps "Pick your fighter" and "Set it up" to `#setup` in its header; channel pages have
-  "See a duel" to `/play/` beside their own "Pick your fighter" button. `/start/` hides "Pick your fighter" when
-  the visitor is back from Twitch with `?error=`, `?confirm=` or `?switch=`.
+  (`/`) keeps "Pick your fighter" and "Set it up" to `#setup` in its header; channel pages have
+  "See a duel" to `/play/` beside their own "Pick your fighter" button. The onboarding screen (`/start/` with
+  `?error=`, `?confirm=` or `?switch=`) keeps only the small PixFray logo and a **Back to home** link, with no top
+  menu or footer.
 - Tabs hold sections on the fighter and mod pages (`.tabs`, `role="tab"`, arrow keys move between them, the hash
   follows the tab). Ranks and Rules are reading tabs: switching to them never moves the page.
 - Separate sections with space and 1px rules, never with nested boxes. A picture may keep its corner brackets;
@@ -52,7 +53,7 @@ Write one line for yourself before laying anything out: who opens this page and 
 - Name chat commands exactly as typed (`!fight @name`, `!accept`) in `code`.
 - Errors say what went wrong and what to do next. A locked or unavailable control says why, in quiet text.
 - No marketing filler, exclamation marks or emoji in headings, buttons or bot lines. Never invent numbers,
-  channels or fighters for a page; demos use `demo=1` data and say so. The example fight on `/` and `/start/` uses the name the visitor types and says its chatters are made up.
+  channels or fighters for a page; demos use `demo=1` data and say so. The example fight on `/` uses the name the visitor types and says its chatters are made up.
 
 ## 4. Visual rules
 
@@ -80,13 +81,16 @@ Write one line for yourself before laying anything out: who opens this page and 
 ## 5. Motion
 
 - The arena moves only as **baked stills scrubbed by scroll** (`src/scrub.ts`, `public/assets/scene/seq/`). Only the
-  home page (`/` and `/start/`, its five-scene arena), the `/play/` example duel picture and the `/?channel=`
-  fighter stage run live WebGL.
-- The home page (`/` and `/start/`) scrolls through five scenes of one 3D arena (`src/start-scene.ts`). It stops off screen. On a slow
+  home page (`/`, its five-scene arena), the onboarding screen (`/start/`, the same arena with stepped torch lighting),
+  the `/play/` example duel picture and the `/?channel=` fighter stage run live WebGL.
+- The home page (`/`) scrolls through five scenes of one 3D arena (`src/start-scene.ts`). It stops off screen. On a slow
   machine it drops smooth edges first, then resolution (`src/start-pace.ts`), and with reduced motion each scene is one still that only a button changes. Without
   WebGL or a graphics card, on a machine too slow for it or in a window too short for the copy, the same scenes are sections over
   pictures (`public/assets/scene/start-*.webp`). No name is ever written across the scene: a typed one stands only on
   the small tag over the fighter.
+- The onboarding screen (`/start/` with `?confirm=`, `?error=` or `?switch=`) shares that 3D arena behind its card: it starts dark,
+  each pact answer lights one of three big torches, and holding the wax seal lights the whole arena. Without WebGL or a graphics
+  card, a still picture uses CSS brightness steps for the same light levels.
 - Other motion is feedback for an interaction: hover lift, tab panel settling, the Save bar on Rules and the fighter page's phone chat stepping aside. No
   entrance or decorative scroll animations.
 - Everything respects `prefers-reduced-motion`: scrubs cut to whole steps, and the `/play/` example duel jumps to its result.
@@ -146,7 +150,7 @@ Each of these came back in a review round. Check for them by name.
 2. **Second gold button:** more than one `.btn-primary` on a screen, or the header button competing with the page's.
 3. **Gold fill selection:** a filled gold box instead of the lock-on corners.
 4. **New color or size:** a hex value, font size, radius or spacing outside the tokens.
-5. **Live backdrop:** a live WebGL scene behind a page's text. Only the home page (`/` and `/start/`) has one: its five-scene arena is the page's subject, and a shade keeps the copy readable. `/play/` runs its example duel picture beside the copy, and `/?channel=` runs the fighter stage as a tool.
+5. **Live backdrop:** a live WebGL scene behind a page's text. Only the home page (`/`) and the onboarding screen (`/start/`) have one: the five-scene arena is the home page's subject, the onboarding screen shares the arena with its card, and a shade keeps the copy readable. `/play/` runs its example duel picture beside the copy, and `/?channel=` runs the fighter stage as a tool.
 6. **Dimmed steps:** marking the active step by fading the others; the active step is the open one, and the rest fold to one line at full contrast.
 7. **Fake controls:** a picture of controls (the locked mod-page preview) drawn so it looks clickable.
 8. **Hidden row:** chips or tabs cut off at the edge with no sign they scroll.
