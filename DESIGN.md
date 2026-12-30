@@ -33,7 +33,7 @@ Write one line for yourself before laying anything out: who opens this page and 
   "Duel controls for nesszerra"). Headings are sentence case and upright.
 - Every page uses the shared header (brand to `/`, plain links, "Pick your fighter" to `/play/` as a gold-edged
   button, "For streamers" to `/start/`) and the shared quiet footer ("Pick your fighter" to `/play/`,
-  "For streamers" to `/start/`, then Changelog, Privacy, Terms). Don't build a page-specific header. The home page
+  "For streamers" to `/start/`, then Changelog, Privacy, Terms, Source). Don't build a page-specific header. The home page
   (`/`) keeps "Pick your fighter" and "Set it up" to `#setup` in its header; channel pages have
   "See a duel" to `/play/` beside their own "Pick your fighter" button. The onboarding screen (`/start/` with
   `?error=`, `?confirm=` or `?switch=`) keeps only the small PixFray logo and a **Back to home** link, with no top

@@ -6,7 +6,7 @@ Pixel fighters for Twitch chat. Every viewer who chats gets a small character on
 Viewers challenge each other in chat, and the duel plays out on the overlay, with Elo ranks, hats
 and pets. Viewers can also turn any picture into their own sprite, which a mod approves.
 
-Free for streamers and open source (MIT). Runs on one Cloudflare Worker on the free plan.
+Open source (AGPL-3.0). Runs on one Cloudflare Worker on the free plan.
 
 - Live site: https://pixfray.xyz
 - Test site: https://staging.pixfray.xyz
@@ -60,9 +60,14 @@ Needs [Bun](https://bun.sh) 1.5.0+ and Node 22.18+ first. See
 - [Pages and overlay options](docs/PAGES.md)
 - [Development and tests](docs/DEVELOPMENT.md)
 - [Run your own copy](docs/SELF_HOSTING.md)
+- [Contribute](CONTRIBUTING.md)
 - [All docs](docs/README.md)
 
 ## License
 
-MIT for the software; the character artwork is CC0. See
-[docs/ASSET_LICENSES.md](docs/ASSET_LICENSES.md). No Twitch or OBS credentials are included.
+Copyright (c) 2026 PixFray contributors. The software is under the [GNU Affero General Public License,
+version 3 only](LICENSE): if you change PixFray and let others use your copy, also over a network, you must offer
+them your changed source under the same license. Versions up to 0.43.2 were published under the
+[MIT license](docs/LICENSE_MIT.txt), which still covers that code.
+
+The character artwork is CC0. See [docs/ASSET_LICENSES.md](docs/ASSET_LICENSES.md). No Twitch or OBS credentials are included.

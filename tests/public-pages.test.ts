@@ -207,9 +207,24 @@ test("the home video loads only on press, from the media storage, with a small p
   assert.match(video, / preload="none"/);
   assert.match(video, / controls /);
   assert.doesNotMatch(video, /autoplay/);
-  assert.ok(video.includes('src="%SITE_MEDIA%/pixfray-one-pixel-2-web.mp4"'));
+  assert.ok(video.includes('src="%SITE_MEDIA%/pixfray-one-pixel-3-web.mp4"'));
   assert.ok(video.includes('poster="/assets/clips/one-pixel.jpg"'));
   assert.ok(statSync(path.join(root, "public/assets/clips/one-pixel.jpg")).size < 153_600);
+});
+test("the public pages and the README never call PixFray free", () => {
+  for (const file of ["start", "intro", "stream-avatars-alternative", "terms", "privacy"].map((p) => p + "/index.html"))
+    assert.doesNotMatch(read(file), /\bfree\b/i, file);
+  assert.doesNotMatch(read("README.md").replace("on the free plan", ""), /\bfree\b/i, "README.md");
+});
+test("every page footer links this copy's source code, as AGPL section 13 asks", () => {
+  for (const file of PAGES.filter((p) => p !== "public/404.html"))
+    // copied as is, so it gets no site tokens
+    assert.match(
+      read(file),
+      /<nav aria-label="More">.*<a href="%SITE_SOURCE%" rel="noopener">Source<\/a><\/nav>/,
+      file,
+    );
+  assert.match(read("LICENSE"), /GNU AFFERO GENERAL PUBLIC LICENSE/);
 });
 test("intro/index.html is /play/: its own title, canonical and og:url, the duel, the channel list and who", () => {
   const html = read("intro/index.html");

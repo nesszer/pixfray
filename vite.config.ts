@@ -13,7 +13,7 @@ import { TERMS_VERSION } from "./server/terms-version.ts";
 // start/index.html (3D arena home page at "/"), start/onboarding/index.html (streamer sign-up at "/start/" with ?confirm=, ?error= or ?switch=), intro/index.html (example duel, served at "/play/").
 // Add new pages here as extra inputs; files in public/ are copied as-is.
 // The pages' HTML names the site through tokens filled in from site.config.js, so a copy of PixFray needs no HTML edits:
-// %SITE_CHANNEL% (default channel), %SITE_OWNER% (owner login), %SITE_EMAIL% (owner's contact email), %SITE_ORIGIN%, %SITE_HOST% and %SITE_TEST_ORIGIN% (production and test sites), %SITE_MEDIA% (video storage) and %TERMS_VERSION% (from server/terms-version.ts).
+// %SITE_CHANNEL% (default channel), %SITE_OWNER% (owner login), %SITE_EMAIL% (owner's contact email), %SITE_ORIGIN%, %SITE_HOST% and %SITE_TEST_ORIGIN% (production and test sites), %SITE_MEDIA% (video storage), %SITE_SOURCE% (this copy's source code) and %TERMS_VERSION% (from server/terms-version.ts).
 const SITE_TOKENS = {
   SITE_CHANNEL: site.defaultChannel,
   SITE_OWNER: site.owner.login,
@@ -23,6 +23,7 @@ const SITE_TOKENS = {
   SITE_TEST_ORIGIN: site.origins.test,
   SITE_MEDIA: site.media,
   TERMS_VERSION,
+  SITE_SOURCE: site.source,
 };
 const TOKEN_RE = new RegExp("%(" + Object.keys(SITE_TOKENS).join("|") + ")%", "g");
 const siteTokens = {
