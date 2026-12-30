@@ -22,8 +22,9 @@ The site and the home page video no longer call PixFray free, and the video's en
 - The video: the end card says "A game for livestream chat". Everything else is the same.
 - `start/index.html`: plays `pixfray-one-pixel-3-web.mp4` and links `pixfray-one-pixel-3.mp4`. The earlier files stay in storage for a rollback. The lead line and both descriptions drop "free".
 - `stream-avatars-alternative/index.html`: no "free" in the title, heading or text, and no price row or price source.
+- `terms/index.html`: "a duel game for Twitch chat", without "free".
 - `public/assets/clips/one-pixel.jpg`: the poster shows the new end card.
-- `tests/public-pages.test.ts`: fails if a landing page or the README calls PixFray free.
+- `tests/public-pages.test.ts`: fails if a public page or the README calls PixFray free.
 
 ## 0.43.1 - 2026-12-30
 

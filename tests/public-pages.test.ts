@@ -174,8 +174,8 @@ test("the home video loads only on press, from the media storage, with a small p
   assert.ok(video.includes('poster="/assets/clips/one-pixel.jpg"'));
   assert.ok(statSync(path.join(root, "public/assets/clips/one-pixel.jpg")).size < 153_600);
 });
-test("the public landing pages and the README never call PixFray free", () => {
-  for (const file of ["start/index.html", "intro/index.html", "stream-avatars-alternative/index.html"])
+test("the public pages and the README never call PixFray free", () => {
+  for (const file of ["start", "intro", "stream-avatars-alternative", "terms", "privacy"].map((p) => p + "/index.html"))
     assert.doesNotMatch(read(file), /\bfree\b/i, file);
   assert.doesNotMatch(read("README.md").replace("on the free plan", ""), /\bfree\b/i, "README.md");
 });
