@@ -22,7 +22,8 @@ root.classList.add("is-onboarding", "is-asking");
 
 let arena: Scene | null = null,
   name = "",
-  currentLight: LightLevel = 0;
+  currentLight: LightLevel = 0,
+  broken = !canDraw(); // no arena on this page load any more
 
 function setLight(level: LightLevel) {
   currentLight = level;
@@ -32,7 +33,8 @@ function setLight(level: LightLevel) {
 
 const layout = () => {
   root.classList.toggle("has-arena", Boolean(arena));
-  root.classList.toggle("is-live", Boolean(arena));
+  // before the arena is there too: it measures its canvas while it is built, and a hidden one has no size
+  root.classList.toggle("is-live", !broken);
 };
 
 /** Whether a graphics card draws here. Asked before anything 3D is downloaded. */
@@ -46,11 +48,14 @@ function canDraw() {
 }
 
 async function loadScene() {
-  if (!canDraw()) {
+  const lost = () => {
+    arena = null;
+    broken = true;
     root.dataset.scene = "still";
     layout();
-    return;
-  }
+  };
+  if (broken) return lost();
+  layout();
   try {
     const { startScene } = await import("./start-scene.ts");
     arena = await startScene({
@@ -63,20 +68,14 @@ async function loadScene() {
       copyEnd: () => 0,
       copyLeft: () => Infinity,
       calm,
-      onFail: () => {
-        arena = null;
-        root.dataset.scene = "still";
-        layout();
-      },
+      onFail: lost,
     });
     root.dataset.scene = "live";
     arena.setLight(currentLight);
     if (name) arena.call(name);
     layout();
   } catch {
-    arena = null;
-    root.dataset.scene = "still";
-    layout();
+    lost();
   }
 }
 

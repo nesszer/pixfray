@@ -265,6 +265,7 @@ export function frameOnboarding(
   camera.position.copy(pos);
   camera.lookAt(look);
   camera.setViewOffset(W, H, 0, tall ? -H * 0.22 : 0, W, H);
+  camera.updateMatrixWorld(); // the name tags of this very frame are placed through it, before the drawing would update it
   return shake;
 }
 

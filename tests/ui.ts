@@ -6610,7 +6610,9 @@ try {
       await page.waitForFunction(() =>
         [...document.querySelectorAll<HTMLElement>(".tag.lead")].some((t) => t.style.opacity === "1"),
       );
-      const layout = await page.evaluate(() => {
+      const layout = await page.evaluate(async () => {
+        // a new name changes a tag's width between two frames: look once the arena has drawn with it
+        for (let i = 0; i < 2; i++) await new Promise((done) => requestAnimationFrame(done));
         const panel = document.querySelector(".pact")?.getBoundingClientRect();
         if (!panel) return null;
         const tags = [...document.querySelectorAll<HTMLElement>(".tag.lead")]
