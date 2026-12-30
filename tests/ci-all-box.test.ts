@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { test, type TestContext } from "node:test";
 import { finalLines, githubRepo } from "../scripts/lib/ci-all-box.ts";
+import { CLA_REPO, signers, unsigned } from "../scripts/lib/cla.ts";
 
 // A git hook exports GIT_DIR and more. A child git that inherits them works on the real repo, not the scratch one.
 for (const key of Object.keys(process.env)) if (key.startsWith("GIT_")) delete process.env[key];
@@ -25,10 +26,17 @@ if (process.env.BOX_TOUCH) require("fs").writeFileSync("new.txt", "");
 process.exit(process.env.BOX_FAIL && cmd.includes(process.env.BOX_FAIL) ? 1 : 0);
 `;
 
-// Records the call; answers as GitHub does for a commit it doesn't have when $GH_MISSING is set.
+// Records the call; answers as GitHub does for a commit it doesn't have when $GH_MISSING is set. $GH_AUTHORS and $GH_OPENERS
+// are the JSON lists of who wrote the commits and who opened the pull request.
 const GH = `#!/usr/bin/env node
 require("fs").appendFileSync(process.env.GH_LOG, process.argv.slice(2).join(" ") + "\\n");
 if (process.env.GH_MISSING) { console.error("gh: No commit found for SHA: abc (HTTP 422)"); process.exit(1); }
+const path = process.argv[3] ?? "";
+if (path.includes("/compare/")) {
+  if (!process.env.GH_AUTHORS) { console.error("gh: Server Error (HTTP 502)"); process.exit(1); }
+  console.log(process.env.GH_AUTHORS);
+}
+if (path.endsWith("/pulls")) console.log(process.env.GH_OPENERS ?? "[]");
 `;
 
 // With again, the same commit is run a second time, after it is on GitHub.
@@ -50,7 +58,13 @@ function runAll(t: TestContext, env: Record<string, string> = {}, dirty = false,
     execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { cwd: repo });
   git("init", "-q");
   git("commit", "-q", "--allow-empty", "-m", "one");
-  git("remote", "add", "origin", "https://github.com/some/repo.git");
+  if (env.SIGNED !== undefined) {
+    mkdirSync(join(repo, "docs"));
+    writeFileSync(join(repo, "docs", "CLA_SIGNATURES.md"), env.SIGNED);
+    git("add", "-A");
+    git("commit", "-q", "-m", "signatures");
+  }
+  git("remote", "add", "origin", `https://github.com/${env.SIGNED === undefined ? "some/repo" : CLA_REPO}.git`);
   if (dirty) writeFileSync(join(repo, "edit.txt"), "");
   const { TEST_BROWSER: _, ...inherited } = process.env;
   const start = (extra: Record<string, string>) =>
@@ -143,4 +157,39 @@ test("a killed command fails the run, and what passed only in Chromium is repeat
   const all = { name: "test:all:box", output: "x\n" + note, code: 0 };
   assert.ok(finalLines("abc", [ok, all, { ...ok, name: "test:ui:box" }], false, 9).lines.includes(note));
   assert.equal(finalLines("abc", [ok, all, { name: "test:ui:box", output: "", code: null }], false, 9).code, 1);
+});
+
+const SIGNED = "| GitHub username | Date | Version |\n|---|---|---|\n| @Ann-1 | 2026-12-30 | 1.0 |\n";
+
+test("contributor agreement: only full signature lines count, in any letter case", () => {
+  assert.deepEqual([...signers(SIGNED)], ["ann-1"]);
+  assert.equal(signers("| @bob | | 1.0 |\n| @cat | 2026-12-30 | 0.9 |\ndan signed\n").size, 0);
+  assert.deepEqual(unsigned(["Finesssee", "ANN-1", "bob", "bob"], SIGNED), ["@bob"]);
+  assert.deepEqual(unsigned([null], SIGNED), ["a commit author without a GitHub account"]);
+});
+
+for (const [what, authors, openers] of [
+  ["wrote a commit", '["Finesssee","bob"]', '["Finesssee"]'],
+  ["opened the pull request with the owner's email on the commits", '["Finesssee"]', '["bob"]'],
+] as const)
+  test(`contributor agreement: tests pass, but bob, who ${what}, has not signed`, UNIX, (t) => {
+    const run = runAll(t, { SIGNED, GH_AUTHORS: authors, GH_OPENERS: openers });
+    assert.equal(run.status, 1, run.stdout + run.stderr);
+    assert.match(run.last, /^ci:all:box: [0-9a-f]+ FAILED: the contributor agreement is not signed$/);
+    assert.match(run.stdout, /not signed \(CLA\.md\): @bob$/m);
+    assert.doesNotMatch(run.stdout, /ci:all:box: [0-9a-f]+ passed/);
+    assert.match(run.posts.at(-1) ?? "", /state=failure -f context=box tests /);
+  });
+
+test("contributor agreement: the owner and people who signed get a pass", UNIX, (t) => {
+  const run = runAll(t, { SIGNED, GH_AUTHORS: '["Finesssee","ann-1"]', GH_OPENERS: '["ann-1"]' });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.match(run.last, / passed in \d+ s$/);
+  assert.match(run.posts.at(-1) ?? "", /state=success/);
+});
+
+test("contributor agreement: no pass is posted when GitHub can't say who wrote the commits", UNIX, (t) => {
+  const run = runAll(t, { SIGNED });
+  assert.match(run.stdout, /^not posted, run this again: could not read who wrote the commits$/m);
+  assert.ok(run.posts.every((call) => !call.includes("/statuses/")));
 });

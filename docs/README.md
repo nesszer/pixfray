@@ -10,6 +10,7 @@
 ## For developers
 
 - [DEVELOPMENT.md](DEVELOPMENT.md): run it locally and run the tests.
+- [Contributing](../CONTRIBUTING.md): how to send a change, and the agreement to sign first.
 - [SELF_HOSTING.md](SELF_HOSTING.md): run your own copy on Cloudflare, plus limits and security.
 - [TWITCH_SETUP.md](TWITCH_SETUP.md): the Twitch app, the EventSub chat connection and the chat bot.
 - [CONTRACTS.md](CONTRACTS.md): every route, rule and data format.
