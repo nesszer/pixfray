@@ -15,6 +15,25 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.44.0 - 2026-12-30
+
+People who contribute to PixFray now sign a contributor agreement first. They keep their copyright, and the owner may license their work under other terms, including commercial ones.
+
+- `CLA.md`: the agreement. `docs/CLA_SIGNATURES.md`: who signed. `CONTRIBUTING.md` and a pull request template say how.
+- `scripts/ci-all-box.ts`, `scripts/lib/cla.ts`: `box tests`, which `main` requires, is posted as a failure when a commit author or the person who opened the pull request has not signed.
+
+Streamers now agree to the Terms and Privacy page as part of a short, playful sign-up flow, and the agreement is saved by the server once per version.
+
+- `server/terms.ts`: one `TERMS_VERSION` date constant, the saved `terms:<userId>` agreement record, and the broadcaster-only mod page notice fields and action.
+- `server/sign-up.ts`: `/auth/confirm` reports `termsNeeded` and `termsVersion`, requires the current version in the yes when it is still needed, and saves the agreement with the sign-up. Missing or outdated versions are refused with a readable reason and nothing turns on.
+- `server/worker.ts`, `server/auth.ts`: the admin page returns `termsNeeded` and `termsVersion`, accepts the `agreeTerms` action from the channel's own broadcaster, and the owner overview includes each channel's agreement summary. AuthStore accepts `terms:` records and `list("terms:")`.
+- `src/start-pact.ts`, `src/start-pact.css`, `src/start-scene.ts`: the sign-up pact chat with the bot, three torches, the hold-to-seal wax seal with Terms and Privacy links, and a small arena clash when it stamps. It works by mouse, touch and keyboard, fits a phone screen and respects reduced motion.
+- `src/admin/terms.ts`, `admin/index.html`, `src/admin/setup.css`: the calm broadcaster notice above the mod page tabs with an I agree button.
+- `index.html`, `src/dashboard/save.ts`, `src/dashboard/fighter.css`: the signed-out viewer line "By signing in you agree to the Terms." on the fighter page.
+- `terms/index.html`, `privacy/index.html`, `vite.config.ts`: the Terms page shows its version date, and the Privacy page explains the streamer agreement record.
+- `admin/dev/index.html`, `src/dev.ts`, `src/parse.ts`: the owner channel table gains a Terms column showing Agreed, Older or Not yet from the existing channels answer.
+- `start/onboarding/index.html`, `src/start-onboarding.ts`, `src/start-onboarding-3d.ts`, `src/start-tags.ts`, `server/hosts.ts`: sign-up is its own full screen at `/start/` with `?confirm=`, `?error=` or `?switch=`. The arena starts dark and brightens with each torch. `/start/` without them is counted, then redirects to `/`.
+
 ## 0.43.3 - 2026-12-30
 
 PixFray moves from the MIT license to the GNU Affero General Public License, version 3 only. Anyone who changes PixFray and lets others use their copy must offer those people the changed source. Versions up to 0.43.2 stay under MIT.
