@@ -15,6 +15,19 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.43.1 - 2026-12-30
+
+With reduced motion on, the start page's scene stays exactly where it is. Redrawing it at a new size, or with a new name on a label, used to move its clock on by a millisecond, which shifted a fighter by a tenth of a pixel.
+
+- `src/start-scene.ts`: those redraws no longer advance the clock.
+- `tests/ui.ts`: a resize and back must leave every label in place. This was also why "nothing moves by itself" failed now and then.
+
+The home page video now says what PixFray is. A viewer couldn't tell whether it was a game or a tool.
+
+- `start/index.html`: plays `pixfray-one-pixel-2-web.mp4` and links `pixfray-one-pixel-2.mp4`. The new names keep the earlier files in place, so a rollback still plays the earlier video.
+- The video: three captions changed, to "A game your chat plays on your stream", "Add it to OBS. You're live." and "A free game for Twitch chat". Length and sound are the same.
+- `public/assets/clips/one-pixel.jpg`: the poster shows the new end card.
+
 ## 0.43.0 - 2026-12-29
 
 Fighters can now bring up to three pets at the same time. Every fighter has one pet slot free. The second and third slots are bought with duel dollars, in order, and stay unlocked. Their boosts add up, on top of the channel's stat limit.
