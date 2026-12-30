@@ -20,7 +20,7 @@ that.
 ## 2. Patent license
 
 You give the owner, and everyone who receives PixFray from the owner, a perpetual, worldwide, non-exclusive, royalty-free,
-irrevocable patent license to make, use, sell, offer to sell, import and otherwise transfer your contributions. It covers
+irrevocable patent license to make, have made, use, sell, offer to sell, import and otherwise transfer your contributions. It covers
 only the patent claims you can license that your contribution infringes, by itself or combined with the version of PixFray
 you sent it to. If someone sues claiming that PixFray or a contribution infringes a patent, the patent licenses they got
 under this agreement for that work end on the day they sue.
