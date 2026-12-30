@@ -48,6 +48,7 @@ export type Scene = {
   duel: (name: string) => void; // the opening fight again, with this name over the streamer's fighter
   call: (name: string) => void; // only the name
   again: () => void; // the scene on screen, from its start
+  clash: (name?: string) => void; // the seal's stamp: a flash, a shockwave and a fresh exchange
   stop: () => void;
 };
 
@@ -773,6 +774,21 @@ export async function startScene({ canvas, tags, progress, copyEnd, copyLeft, ca
         enter(beat);
         if (calm) still(beat === GUESTS);
       }),
+    clash: (name) => {
+      if (name) call(name);
+      safely(() => {
+        flash = 0.95;
+        shock(0, 0);
+        cubes.burst(0, 1.35, 0.3, small ? 35 : 60, 3.2, [0xffd9a0, 0xff9a40, 0xe0b45a], 0.065);
+        if (calm) {
+          shake = 0;
+          step(0);
+        } else {
+          shake = 0.6;
+          newDuel(0.15);
+        }
+      });
+    },
     stop,
   };
 }

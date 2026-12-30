@@ -32,7 +32,8 @@ import { clearPetSpotSelection } from "./pet-spots.ts";
 const saveSignin = $<HTMLAnchorElement>("#save-signin"),
   chatForm = $<HTMLFormElement>("#chat-form"),
   nextDuel = $<HTMLButtonElement>("#next-duel"),
-  greet = $<HTMLParagraphElement>("#chat-greet"); // kept: practice takes it out of the page while a save can still finish
+  greet = $<HTMLParagraphElement>("#chat-greet"),
+  viewerTerms = $<HTMLParagraphElement>("#viewer-terms"); // kept: practice takes it out of the page while a save can still finish
 export function renderSave() {
   saveBtn.disabled = Boolean(state.off);
   const locked = lockedWorn();
@@ -216,6 +217,7 @@ export function renderSignedIn() {
   renderWho($<HTMLDivElement>("#who"), s, signOut);
   saveBtn.hidden = !signedIn();
   saveSignin.hidden = signedIn() || s?.configured === false;
+  viewerTerms.hidden = signedIn() || s?.configured === false;
   saveSignin.textContent = knownViewer() || p ? "Sign in to load yours" : "Sign in to save";
   // the practice chat's first line says what to do next for this viewer
   const greetWho = document.createElement("b");

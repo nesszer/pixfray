@@ -212,6 +212,12 @@
     height: auto;
     padding: 8px 16px calc(8px + env(safe-area-inset-bottom));
   }
+  .fight-chat:has(#viewer-terms:not([hidden])) .chat-form {
+    padding-bottom: var(--space-1);
+  }
+  .fight-chat .viewer-terms {
+    padding-bottom: calc(var(--space-2) + env(safe-area-inset-bottom));
+  }
   /* fighters from other channels: one row that scrolls sideways, in place of the title and its own sentence (the status
      line says fighters are saved per channel), so the log and the form keep their room in the fixed panel */
   .fight-chat:has(> #others:not([hidden])) > #chat-title,
@@ -233,7 +239,7 @@
   .fight-chat.folded {
     height: auto;
   }
-  .fight-chat.folded > :not(.chat-form):not(#save-status) {
+  .fight-chat.folded > :not(.chat-form):not(#save-status):not(#viewer-terms) {
     display: none;
   }
   .fight-chat.folded #save-status:not([hidden]) {
@@ -321,4 +327,17 @@
   .fight-chat.away {
     transform: translateY(100%);
   }
+}
+
+/* the signed-out Terms line under the chat form: one row, no box */
+.fight-chat .viewer-terms {
+  margin: 0;
+  padding: 0 var(--space-4) var(--space-2);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.fight-chat:has(#viewer-terms:not([hidden])) .chat-form {
+  padding-bottom: var(--space-1);
 }

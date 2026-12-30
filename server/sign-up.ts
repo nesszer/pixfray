@@ -16,6 +16,7 @@ import {
 import { isBroadcaster, reviewReasons, signUp } from "./channels.ts";
 import { parseHelixPage } from "./parse.ts";
 import { countStep } from "./setup-steps.ts";
+import { TERMS_VERSION, needsTerms, readTerms, saveTermsAgreement } from "./terms.ts";
 import type { HelixUser, Sealed, TwitchUser } from "./auth.ts";
 import type { ChannelRecord, HelixPage } from "./channels.ts";
 import type { Env } from "./env.ts";
@@ -45,6 +46,8 @@ type SignUpStep =
   | "other_account"
   | "cancelled"
   | "yes_failed"
+  | "terms_required"
+  | "terms_outdated"
   | "done";
 /**
  * One line in Workers Logs per sign-up step ({log:"signup"}, read by scripts/logs.ts --source signup), so a sign-up that
@@ -116,22 +119,54 @@ export async function confirmSignUp(
     account = { id: user.id, login: user.login, displayName: user.displayName },
     login = user.login.toLowerCase();
   if (request.method === "GET") {
-    const known = await isBroadcaster(env, user, login),
+    const [known, existingTerms] = await Promise.all([isBroadcaster(env, user, login), readTerms(env, user.id)]),
       // waiting: held for the site owner's approval, so a yes only checks on it
       waiting = known && Boolean((await record<ChannelRecord | null>(env, "channel:" + login))?.review);
     logSignUp("shown", { channel: login, known, waiting });
-    return reply({ user: account, known, waiting });
+    return reply({
+      user: account,
+      known,
+      waiting,
+      termsNeeded: needsTerms(existingTerms),
+      termsVersion: TERMS_VERSION,
+    });
   }
   // Another tab signed in as someone else since the question was drawn: a yes counts only for the name it showed.
   if (url.searchParams.get("user") !== user.id) {
     logSignUp("other_account", { channel: login });
     return Response.json({ error: "Another account signed in. Check the name again" }, { status: 409 });
   }
+  const existingTerms = await readTerms(env, user.id),
+    needed = needsTerms(existingTerms),
+    agreed = url.searchParams.get("terms");
+  if (needed && !agreed) {
+    logSignUp("terms_required", { channel: login });
+    return Response.json(
+      {
+        error: "Reload the page to review and agree to the Terms and Privacy page before setting up PixFray.",
+        reason: "terms_required",
+        termsVersion: TERMS_VERSION,
+      },
+      { status: 400 },
+    );
+  }
+  if (needed && agreed !== TERMS_VERSION) {
+    logSignUp("terms_outdated", { channel: login });
+    return Response.json(
+      {
+        error: "The Terms have been updated. Reload the page to review the current version and agree again.",
+        reason: "terms_outdated",
+        termsVersion: TERMS_VERSION,
+      },
+      { status: 400 },
+    );
+  }
   if (!(await consume(env, recordKey))) {
     notWaiting();
     return gone();
   }
   try {
+    if (needed) await saveTermsAgreement(env, user, TERMS_VERSION, "signup");
     const helix = async (p: string): Promise<HelixPage> => {
       const r = await fetch("https://api.twitch.tv/helix" + p, {
         headers: { "Client-Id": env.TWITCH_CLIENT_ID, Authorization: "Bearer " + tokens.access_token },

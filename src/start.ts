@@ -3,6 +3,7 @@
 import { api, busy, button, errorText, h, $ } from "./ui.ts";
 import { typedChannel } from "./start-duel.ts";
 import { softwareGl } from "./start-pace.ts";
+import { mountPact } from "./start-pact.ts";
 import type { Scene } from "./start-scene.ts";
 import site from "../site.config.js";
 
@@ -71,7 +72,7 @@ const copyLeft = () => {
 };
 /** Every scene's copy fits the window under the header, so nothing is cut off on a stage that can't scroll. */
 function fits() {
-  const top = innerWidth <= 760 ? 80 : 72;
+  const top = innerWidth <= 760 ? (root.classList.contains("is-pact") ? 56 : 80) : 72;
   return beats.every((b, i) => {
     const above = i === 4 ? 96 : top;
     // beside the fighters the copy stands in the middle, so it needs the header's room on both sides
@@ -139,7 +140,15 @@ $<HTMLFormElement>("#try-form").addEventListener("submit", (e) => {
   field.blur(); // phones: put the keyboard away, it covers the fight
 });
 // A question or a problem takes the place of the copy and the name box in the first scene.
+let cleanupPact: (() => void) | null = null;
+function clearPact() {
+  cleanupPact?.();
+  cleanupPact = null;
+  root.classList.remove("is-pact");
+  $("#signup-actions").hidden = false;
+}
 function ask(asking: boolean) {
+  if (!asking) clearPact();
   root.classList.toggle("is-asking", asking);
   for (const id of ["#signup-title", "#signup-text"]) $(id).hidden = !asking;
   if (asking) goTo(0);
@@ -161,6 +170,7 @@ const PROBLEMS: Record<string, string | undefined> = {
 
 let checking = false; // the Turnstile check has started
 function show(title: string, text: string, actions: HTMLElement[] = [], problem = "") {
+  clearPact();
   $("#signup-title").textContent = title;
   $("#signup-text").textContent = text;
   $("#signup-actions").replaceChildren(...actions);
@@ -206,6 +216,7 @@ function signInCard(problem = "") {
 }
 // The question between Twitch and setup: Twitch signs in whichever account the browser has open, so the name comes first.
 async function askChannel(problem = "") {
+  clearPact();
   ask(true);
   show("Checking your Twitch account", "One moment.");
   const r = await api("/auth/confirm");
@@ -219,18 +230,82 @@ async function askChannel(problem = "") {
   }
   const { id, displayName } = r.data.user,
     known = Boolean(r.data.known),
-    waiting = Boolean(r.data.waiting);
+    waiting = Boolean(r.data.waiting),
+    termsNeeded = Boolean(r.data.termsNeeded),
+    termsVersion = typeof r.data.termsVersion === "string" ? r.data.termsVersion : "";
   name = displayName; // the arena behind the question shows the channel it asks about
   asked = false;
   arena?.call(name);
   let tried = false; // a yes that failed may have turned the channel on first, so the page can't say nothing was set up
+  const problemBox = $("#signup-problem");
+  const showProblem = (message: string) => {
+    problemBox.textContent = message;
+    problemBox.hidden = !message;
+    problemBox.className = "callout small" + (message ? " warning" : "");
+  };
+  if (termsNeeded) {
+    root.classList.add("is-pact");
+    $("#signup-title").hidden = true;
+    $("#signup-text").hidden = true;
+    $("#signup-actions").replaceChildren();
+    $("#ready").hidden = true;
+    showProblem(problem);
+    cleanupPact = mountPact({
+      host: $("#signup"),
+      displayName,
+      known,
+      waiting,
+      bot: BOT,
+      calm,
+      onClash: () => arena?.clash(displayName),
+      onSeal: async () => {
+        const done = await api("/auth/confirm?" + new URLSearchParams({ user: id, terms: termsVersion }), {
+          method: "POST",
+        });
+        if (done.ok) {
+          plainAddress();
+          location.assign(done.data.to);
+          return "ok";
+        }
+        if (done.status === 409) {
+          void askChannel("Another account signed in since. Check the name.");
+          return "reload";
+        }
+        if (done.status === 400 && done.data?.reason === "terms_outdated") {
+          void askChannel(errorText(done));
+          return "reload";
+        }
+        tried = true;
+        showProblem(errorText(done));
+        layout();
+        return { error: errorText(done) };
+      },
+      onCancel: async (btn) => {
+        const gone = await busy(btn, () =>
+          api("/auth/confirm?" + new URLSearchParams({ cancel: "1" }), { method: "POST" }),
+        );
+        if (!gone.ok) {
+          showProblem(errorText(gone));
+          layout();
+          return;
+        }
+        clearPact();
+        plainAddress();
+        switchAccount(gone.data.forgotten && !known && !tried ? displayName : "");
+        $("#signup-actions a").focus({ preventScroll: true }); // the pressed button is gone
+      },
+      onLayout: layout,
+    });
+    layout();
+    return;
+  }
   // One answer at a time: both buttons wait while either is sent.
   const send = (params: Record<string, string>) =>
     busy(yes, () => busy(other, () => api("/auth/confirm?" + new URLSearchParams(params), { method: "POST" })));
   const yes = button(
     waiting ? "Yes, check again" : known ? "Yes, open Stream setup" : "Yes, set it up",
     async () => {
-      const done = await send({ user: id });
+      const done = await send({ user: id, terms: termsVersion });
       if (done.ok) {
         yes.disabled = other.disabled = true; // the page is leaving: a second yes would find the sign-up already used
         plainAddress();
@@ -238,6 +313,7 @@ async function askChannel(problem = "") {
       }
       if (done.status !== 409) tried = true;
       if (done.status === 409) return askChannel("Another account signed in since. Check the name.");
+      if (done.status === 400 && done.data?.reason === "terms_outdated") return askChannel(errorText(done));
       show(title, text, [yes, other], errorText(done));
     },
     { class: "btn btn-primary" },

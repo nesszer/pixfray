@@ -8,6 +8,7 @@ import { ensureDevVars } from "./scripts/lib/dev-vars.ts";
 import { linkServed, servedSources, servedVersion, stripServed } from "./scripts/lib/served.ts";
 import { MEDIAPIPE_DIR, MEDIAPIPE_FILES, MEDIAPIPE_VERSION } from "./src/tap-files.ts";
 import { convertSheets } from "./scripts/lib/webp-sheets.ts";
+import { TERMS_VERSION } from "./server/terms.ts";
 // Multi-page build: index.html (fighter page, /?channel=), "/admin/", "/admin/dev/", "/changelog/", "/privacy/", "/terms/", "/stream-avatars-alternative/",
 // start/index.html (3D arena home page at "/" and streamer sign-up at "/start/"), intro/index.html (example duel, served at "/play/").
 // Add new pages here as extra inputs; files in public/ are copied as-is.
@@ -21,12 +22,14 @@ const SITE_TOKENS = {
   SITE_HOST: new URL(site.origins.production).host,
   SITE_TEST_ORIGIN: site.origins.test,
   SITE_MEDIA: site.media,
+  TERMS_VERSION,
 };
 const siteTokens = {
   name: "site-tokens",
   transformIndexHtml: {
     order: "pre",
-    handler: (html) => html.replace(/%(SITE_[A-Z_]+)%/g, (m, k: keyof typeof SITE_TOKENS) => SITE_TOKENS[k] ?? m),
+    handler: (html) =>
+      html.replace(/%((?:SITE|TERMS)_[A-Z_]+)%/g, (m, k: keyof typeof SITE_TOKENS) => SITE_TOKENS[k] ?? m),
   },
 } satisfies Plugin;
 // The pages' design sheet (public/dashboard.css) and the owner page's (public/dev.css) keep fixed names for the

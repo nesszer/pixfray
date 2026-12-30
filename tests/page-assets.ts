@@ -160,7 +160,7 @@ pass("the built design sheet has the same rules, in the same order, as public/da
 const OWN: Record<string, string[]> = {
   "index.html": ["src/dashboard/fighter.css", "src/dashboard/practice.css"],
   "intro/index.html": ["src/intro/intro.css"],
-  "start/index.html": ["src/start.css"],
+  "start/index.html": ["src/start.css", "src/start-pact.css"],
   "stream-avatars-alternative/index.html": ["src/alternative.css"],
   "admin/index.html": ["src/admin/setup.css", "src/admin/control-room.css", "src/admin/sections.css"],
   "admin/dev/index.html": ["public/dev.css"],

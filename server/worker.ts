@@ -58,6 +58,7 @@ import { sendSentryNotice, sentryStatusEmbed, sentryUsageEmbed } from "./discord
 import { secure, PAGE_CSP, START_CSP, API_CSP } from "./security.ts";
 import { limitWrite, rankResetLimit, resumeLimit } from "./ratelimit.ts";
 import { countStep, opensStart } from "./setup-steps.ts";
+import { adminTermsFields, agreeTermsAction } from "./terms.ts";
 import { joinChatOnSignIn } from "./sign-in-chat.ts";
 import { chatAction } from "./chat-source.ts";
 import { EDGE_STALE, EDGE_TTL, edgeCached, pictureCached, restampState } from "./edge-cache.ts";
@@ -861,28 +862,24 @@ async function profile({ request, env, url, channel, user, id }: RouteArgs): Pro
 async function admin(a: RouteArgs): Promise<Response> {
   if (a.request.method !== "GET" && a.request.method !== "POST") return json({ error: "Use GET or POST" }, 405);
   const roles = await a.access();
-  if (!roles.canManage) return json({ error: roles.reason || "Moderator role required" }, a.user ? 403 : 401);
+  if (!roles.canManage || !a.user)
+    return json({ error: roles.reason || "Moderator role required" }, a.user ? 403 : 401);
   if (a.dev && a.request.method === "GET" && !devTokenAllowed("GET", "admin")) return devTokenRefused();
-  // canManage means a signed-in user
-  return a.request.method === "GET" ? adminView(a, roles) : adminAction(a, roles, a.user!);
+  return a.request.method === "GET" ? adminView(a, roles) : adminAction(a, roles, a.user);
 }
 
-async function adminView({ request, env, channel, state }: RouteArgs, roles: Access): Promise<Response> {
+async function adminView({ request, env, channel, state, user, dev }: RouteArgs, roles: Access): Promise<Response> {
   const r = await internal(request, env, channel, "/admin");
   if (!r.ok) return r;
   const data = await r.json<JsonObject>();
-  // modsReady: the broadcaster's token is stored, so moderators can be checked and open this page too.
-  // modsLapsed: mod access was connected once (modsconnected:<login>, never expires) but the token has expired since.
-  // Viewing this page keeps a stored token alive, and a token seen without its marker (connected before the marker
-  // existed) gets one.
-  const [broadcaster, marker] = await Promise.all([
+  // modsReady: broadcaster token stored; modsLapsed: mod access was connected once but its token has expired since.
+  const [broadcaster, marker, terms] = await Promise.all([
     record(env, "broadcaster:" + channel),
     record(env, "modsconnected:" + channel),
+    adminTermsFields(env, channel, roles, user, dev),
   ]);
   const modsReady = !!broadcaster,
     modsLapsed = !modsReady && !!marker;
-  // pointsReady: the stored token carries channel:manage:redemptions (the points sign-in), read from the scopes sealed
-  // with it; renewals keep them. Twitch can still refuse later, which createPointReward answers with the sign-in link.
   const pointsReady = broadcaster
     ? !!(await unseal<{ scopes?: string[] }>(env, broadcaster).catch(() => null))?.scopes?.includes(POINTS_SCOPE)
     : false;
@@ -903,6 +900,7 @@ async function adminView({ request, env, channel, state }: RouteArgs, roles: Acc
     pointsLogin: pointsLoginUrl(channel),
     pointsReady,
     channelState: state,
+    ...terms,
   });
 }
 
@@ -915,12 +913,13 @@ async function adminAction(
   // Until the role checks below pass, data.action and data.takeover are only compared; then the body is parsed.
   const data = await bodyJson(request, 12000);
   if (dev && !devTokenAllowed("POST", "admin", data.action)) return devTokenRefused();
-  // Turn PixFray off or back on: the broadcaster or the owner, never a mod. Fighters and ranks are kept.
+  if (data.action === "agreeTerms") return agreeTermsAction(env, channel, roles, user, data);
+  // Turn PixFray off or back on: broadcaster or owner, never a mod. Fighters and ranks are kept.
   if (data.action === "pauseChannel" || data.action === "resumeChannel") {
     const admitOn = pastTotal ? () => resumeLimit(env, user.id) : undefined;
     return switchChannel(env, channel, data.action === "pauseChannel", roles, admitOn);
   }
-  // Sets one fighter's rank by hand, to repair a rank lost to a bug: the site owner only, so no channel can raise its own.
+  // Restores one fighter's rank by hand: site owner only, so no channel can raise its own.
   if (data.action === "restoreRank" && !roles.owner)
     return json({ error: "Only the site owner can restore a rank", reason: "owner_only" }, 403);
   // Can't be undone, or moves chat away from another site: the broadcaster or the owner, never a mod.

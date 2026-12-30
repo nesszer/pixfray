@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import worker from "../server/worker.ts";
 import { POINTS_SCOPE, keepToken, openBroadcaster, record } from "../server/auth.ts";
 import { forgetChannel } from "../server/channels.ts";
+import { TERMS_VERSION } from "../server/terms.ts";
 import { asEnv, must } from "./fakes.ts";
 import type { Session } from "../server/auth.ts";
 import { ORIGIN, SECRETS, sqliteAuth } from "./worker-fakes.ts";
@@ -71,18 +72,27 @@ test("Twitch's answer turns nothing on: no channel, session or stored token unti
   assert.deepEqual(new Set(written), new Set(["owner", "confirm"]));
   assert.equal(cookie.includes("mini_session"), false);
   const { body } = await confirm(env, cookie);
-  assert.deepEqual(body, { user: WRONG, known: false, waiting: false });
+  assert.deepEqual(body, {
+    user: WRONG,
+    known: false,
+    waiting: false,
+    termsNeeded: true,
+    termsVersion: TERMS_VERSION,
+  });
   assert.equal(await record(env, "channel:nightowl"), null, "asking again changes nothing");
   assert.equal(store.sumSteps().signin, 0);
 
-  const yes = await confirm(env, cookie, "POST", "?user=55");
+  const yes = await confirm(env, cookie, "POST", `?user=55&terms=${TERMS_VERSION}`);
   assert.equal(yes.body.to, "/admin/?channel=nightowl&signed_in=1#chat");
   assert.ok(yes.cookies.some((c) => c.startsWith("__Host-mini_session=")));
   assert.ok(await record(env, "channel:nightowl"));
   assert.ok(await record(env, "broadcaster:nightowl"));
   // the sign-up is used up
   assert.deepEqual((await confirm(env, cookie)).body, { user: null });
-  assert.equal((await confirm(env, cookie, "POST", "?user=55")).body.to, "/start/?error=expired");
+  assert.equal(
+    (await confirm(env, cookie, "POST", `?user=55&terms=${TERMS_VERSION}`)).body.to,
+    "/start/?error=expired",
+  );
 });
 
 test("Use another account forgets the sign-up: the channel can't be turned on with it any more", async (t) => {
@@ -91,7 +101,7 @@ test("Use another account forgets the sign-up: the channel can't be turned on wi
   const cookie = await ask(env);
   const gone = await confirm(env, cookie, "POST", "?cancel=1");
   assert.deepEqual(gone.body, { forgotten: true });
-  const late = await confirm(env, cookie, "POST", "?user=55");
+  const late = await confirm(env, cookie, "POST", `?user=55&terms=${TERMS_VERSION}`);
   assert.equal(late.body.to, "/start/?error=expired");
   assert.equal(await record(env, "channel:nightowl"), null);
 });
@@ -100,7 +110,7 @@ test("an answered sign-up leaves the browser's cookie alone: it may hold a newer
   const { env } = environment();
   twitch(t);
   const touched = (cookies: string[]) => cookies.some((c) => c.startsWith("__Host-pixfray_confirm="));
-  for (const query of ["?cancel=1", "?user=55"]) {
+  for (const query of ["?cancel=1", `?user=55&terms=${TERMS_VERSION}`]) {
     const older = await ask(env),
       newer = await ask(env);
     assert.equal(touched((await confirm(env, older, "POST", query)).cookies), false, query);
@@ -124,10 +134,13 @@ test("a yes keeps a Channel Points connection made while the question waited, an
   const cookie = await ask(env);
   t.mock.timers.tick(60000);
   await points();
-  assert.equal((await confirm(env, cookie, "POST", "?user=55")).body.to, "/admin/?channel=nightowl&signed_in=1#chat");
+  assert.equal(
+    (await confirm(env, cookie, "POST", `?user=55&terms=${TERMS_VERSION}`)).body.to,
+    "/admin/?channel=nightowl&signed_in=1#chat",
+  );
   assert.equal(await hasPoints(), true);
   t.mock.timers.tick(60000);
-  await confirm(env, await ask(env), "POST", "?user=55");
+  await confirm(env, await ask(env), "POST", `?user=55&terms=${TERMS_VERSION}`);
   assert.equal(await hasPoints(), false, "a sign-in newer than the points one is stored, as before");
 });
 
@@ -135,10 +148,13 @@ test("a yes counts only from our own page, with this browser's cookie, for the a
   const { env } = environment();
   twitch(t);
   const cookie = await ask(env);
-  assert.equal((await confirm(env, cookie, "POST", "?user=55", "https://evil.example")).status, 403);
-  assert.equal((await confirm(env, cookie, "POST", "?user=56")).status, 409);
+  assert.equal(
+    (await confirm(env, cookie, "POST", `?user=55&terms=${TERMS_VERSION}`, "https://evil.example")).status,
+    403,
+  );
+  assert.equal((await confirm(env, cookie, "POST", `?user=56&terms=${TERMS_VERSION}`)).status, 409);
   assert.equal((await confirm(env, cookie, "POST")).status, 409);
-  assert.equal((await confirm(env, "", "POST", "?user=55")).body.to, "/start/?error=expired");
+  assert.equal((await confirm(env, "", "POST", `?user=55&terms=${TERMS_VERSION}`)).body.to, "/start/?error=expired");
   assert.equal(await record(env, "channel:nightowl"), null);
   assert.equal((await confirm(env, cookie)).body.user.id, "55", "a refused yes leaves the question open");
 });
@@ -162,9 +178,12 @@ test("a yes that hits a storage failure can be pressed again", async (t) => {
     if (key.startsWith("channel:")) throw new Error("storage down");
     return write(key, value, expires);
   };
-  assert.ok((await confirm(env, cookie, "POST", "?user=55")).status >= 500);
+  assert.ok((await confirm(env, cookie, "POST", `?user=55&terms=${TERMS_VERSION}`)).status >= 500);
   store.write = write;
-  assert.equal((await confirm(env, cookie, "POST", "?user=55")).body.to, "/admin/?channel=nightowl&signed_in=1#chat");
+  assert.equal(
+    (await confirm(env, cookie, "POST", `?user=55&terms=${TERMS_VERSION}`)).body.to,
+    "/admin/?channel=nightowl&signed_in=1#chat",
+  );
 });
 
 /** Holds the past-broadcast lookup open, so a yes stops in the middle until release(). */
@@ -187,10 +206,13 @@ test("one press acts: a second yes and a cancel during a yes do nothing and say 
   twitch(t);
   const cookie = await ask(env),
     videos = holdVideos(t),
-    first = confirm(env, cookie, "POST", "?user=55");
+    first = confirm(env, cookie, "POST", `?user=55&terms=${TERMS_VERSION}`);
   await videos.reached;
   assert.deepEqual((await confirm(env, cookie, "POST", "?cancel=1")).body, { forgotten: false });
-  assert.equal((await confirm(env, cookie, "POST", "?user=55")).body.to, "/start/?error=expired");
+  assert.equal(
+    (await confirm(env, cookie, "POST", `?user=55&terms=${TERMS_VERSION}`)).body.to,
+    "/start/?error=expired",
+  );
   videos.release();
   assert.equal((await first).body.to, "/admin/?channel=nightowl&signed_in=1#chat");
   assert.equal(store.sumSteps().signin, 1);
@@ -211,14 +233,14 @@ test("the session is as old as the Twitch sign-in, and a retry never extends the
     return write(key, value, expires);
   };
   t.mock.timers.tick(5 * 60000);
-  assert.ok((await confirm(env, cookie, "POST", "?user=55")).status >= 500);
+  assert.ok((await confirm(env, cookie, "POST", `?user=55&terms=${TERMS_VERSION}`)).status >= 500);
   assert.deepEqual(kept, [asked + 600000]);
   store.write = (key, value, expires) => {
     if (key.startsWith("session:")) sessions.push(value);
     return write(key, value, expires);
   };
   t.mock.timers.tick(4 * 60000);
-  await confirm(env, cookie, "POST", "?user=55");
+  await confirm(env, cookie, "POST", `?user=55&terms=${TERMS_VERSION}`);
   // as: startSession writes a Session
   assert.equal((sessions[0] as Session).signedInAt, asked);
   // the sign-up asked Twitch to verify, so its session is verified at the same moment
@@ -241,8 +263,14 @@ test("a channel held for approval is named as waiting", async (t) => {
   await record(env, "channel:nightowl", held, Date.now() + DAY);
   twitch(t);
   const cookie = await ask(env);
-  assert.deepEqual((await confirm(env, cookie)).body, { user: WRONG, known: true, waiting: true });
-  assert.equal((await confirm(env, cookie, "POST", "?user=55")).body.to, "/start/?error=review");
+  assert.deepEqual((await confirm(env, cookie)).body, {
+    user: WRONG,
+    known: true,
+    waiting: true,
+    termsNeeded: true,
+    termsVersion: TERMS_VERSION,
+  });
+  assert.equal((await confirm(env, cookie, "POST", `?user=55&terms=${TERMS_VERSION}`)).body.to, "/start/?error=review");
 });
 
 /** The sign-up lines printed from now on, without their `log` field. */
@@ -269,11 +297,11 @@ test("each step of a sign-up prints one line, with the channel once Twitch has n
   assert.deepEqual(lines(), [{ message: "sent_to_twitch" }, { message: "asked", channel }]);
   await confirm(env, cookie);
   assert.deepEqual(lines(), [{ message: "shown", channel, known: false, waiting: false }]);
-  await confirm(env, cookie, "POST", "?user=56");
+  await confirm(env, cookie, "POST", `?user=56&terms=${TERMS_VERSION}`);
   assert.deepEqual(lines(), [{ message: "other_account", channel }]);
-  await confirm(env, cookie, "POST", "?user=55");
+  await confirm(env, cookie, "POST", `?user=55&terms=${TERMS_VERSION}`);
   assert.deepEqual(lines(), [{ message: "done", channel, new: true, bot: "not_asked" }]);
-  await confirm(env, cookie, "POST", "?user=55");
+  await confirm(env, cookie, "POST", `?user=55&terms=${TERMS_VERSION}`);
   await confirm(env, "");
   await confirm(env, cookie, "POST", "?cancel=1");
   assert.deepEqual(lines(), [
@@ -285,7 +313,7 @@ test("each step of a sign-up prints one line, with the channel once Twitch has n
   lines();
   await confirm(env, again, "POST", "?cancel=1");
   assert.deepEqual(lines(), [{ message: "cancelled" }]);
-  await confirm(env, await ask(env), "POST", "?user=55");
+  await confirm(env, await ask(env), "POST", `?user=55&terms=${TERMS_VERSION}`);
   assert.deepEqual(lines().at(-1), { message: "done", channel, new: false, bot: "not_asked" });
 });
 
@@ -326,10 +354,10 @@ test("a sign-up that stops prints why: at Twitch, on the way back, held for appr
     return write(key, value, expires);
   };
   lines();
-  await confirm(env, cookie, "POST", "?user=55");
+  await confirm(env, cookie, "POST", `?user=55&terms=${TERMS_VERSION}`);
   assert.deepEqual(lines(), [{ message: "yes_failed", channel: "nightowl" }]);
   store.write = write;
   await record(env, "channel:nightowl", heldForReview, Date.now() + DAY);
-  await confirm(env, cookie, "POST", "?user=55");
+  await confirm(env, cookie, "POST", `?user=55&terms=${TERMS_VERSION}`);
   assert.deepEqual(lines(), [{ message: "refused", channel: "nightowl", reason: "review" }]);
 });

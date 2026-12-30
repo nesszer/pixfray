@@ -123,7 +123,7 @@ export class AuthStore extends DurableObject<Env, unknown> implements AuthApi {
     // Channel registry rows and the modsconnected markers live ~20 years; everything else at most 100 days.
     if (
       !Number.isFinite(expires) ||
-      expires > Date.now() + (/^(channel|modsconnected|bot):/.test(key) ? 21 * 365 : 100) * 86400000
+      expires > Date.now() + (/^(channel|modsconnected|bot|terms):/.test(key) ? 21 * 365 : 100) * 86400000
     )
       return { ok: false, error: "Invalid expiry", status: 400 };
     const text = JSON.stringify(value);
@@ -157,8 +157,9 @@ export class AuthStore extends DurableObject<Env, unknown> implements AuthApi {
     return dailyHit(this.ctx, checkKey(key), Number(limit));
   }
   list(prefix: string): ListedRow[] {
-    // Owner listings only: the channel registry (server/channels.ts). Never sessions or tokens.
-    if (checkKey(prefix) !== "channel:") throw new Error("Invalid prefix");
+    // Owner listings only: the channel registry (server/channels.ts) and terms records. Never sessions or tokens.
+    const key = checkKey(prefix);
+    if (key !== "channel:" && key !== "terms:") throw new Error("Invalid prefix");
     const end = prefix.slice(0, -1) + ";"; // ';' sorts right after ':'
     const rows = [
       ...this.ctx.storage.sql.exec<{ key: string; value: string }>(
@@ -203,7 +204,7 @@ export class AuthStore extends DurableObject<Env, unknown> implements AuthApi {
     }
     if (url.pathname === "/consume" && request.method === "POST") return Response.json(this.take(key));
     if (url.pathname === "/list" && request.method === "GET") {
-      if (key !== "channel:") return Response.json({ error: "Invalid prefix" }, { status: 400 });
+      if (key !== "channel:" && key !== "terms:") return Response.json({ error: "Invalid prefix" }, { status: 400 });
       return Response.json(this.list(key));
     }
     if (request.method === "GET") return Response.json(this.read(key));

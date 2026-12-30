@@ -1,0 +1,244 @@
+/* /start?confirm=1 pact: chat, three torches and the wax seal. Tokens come from public/dashboard.css. */
+.is-pact #signup-title,
+.is-pact #signup-text,
+.is-pact #signup-actions {
+  display: none;
+}
+.pact {
+  width: min(460px, 100%);
+  min-width: 0;
+  overflow-x: hidden;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  display: flex;
+  flex-direction: column;
+}
+.pact-head {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.pact-channel {
+  font-family: var(--font-display);
+  font-weight: 650;
+  font-size: var(--text-md);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.pact-torches {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex: none;
+}
+.pact-torch {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding-bottom: 2px;
+  border-bottom: 2px solid transparent;
+  font-size: var(--text-xs);
+  color: var(--text-3);
+  opacity: 1;
+}
+.pact-torch svg {
+  width: 20px;
+  height: 28px;
+  flex: none;
+}
+.pact-torch path {
+  fill: var(--border-strong);
+}
+.pact-torch path + path {
+  fill: var(--border);
+}
+.pact-torch[data-lit="true"] {
+  color: var(--accent-hover);
+  border-bottom-color: var(--trim);
+}
+.pact-torch[data-lit="true"] svg {
+  filter: drop-shadow(0 0 8px color-mix(in srgb, var(--warning) 60%, transparent));
+  transform-origin: 50% 100%;
+  animation: pact-flicker 0.5s infinite alternate;
+}
+.pact-torch[data-lit="true"] path {
+  fill: var(--warning);
+}
+.pact-torch[data-lit="true"] path + path {
+  fill: var(--text);
+}
+@keyframes pact-flicker {
+  to {
+    transform: scale(1.07, 1.13) skewX(3deg);
+  }
+}
+.pact-log {
+  height: 228px;
+  overflow-y: auto;
+  padding: var(--space-3) var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  font-size: var(--text-md);
+  line-height: 1.45;
+}
+.pact-log p {
+  margin: 0;
+  color: var(--text);
+}
+.pact-dots {
+  color: var(--text-2);
+  animation: pact-blink 0.8s infinite;
+}
+@keyframes pact-blink {
+  50% {
+    opacity: 0.35;
+  }
+}
+.pact-foot {
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.pact-foot .btn {
+  min-height: 44px;
+}
+.pact-seal-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+}
+.pact-seal {
+  --p: 0;
+  position: relative;
+  flex: 0 0 auto;
+  width: 80px;
+  height: 80px;
+  border-radius: 50%;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  background: conic-gradient(var(--accent) calc(var(--p, 0) * 1%), var(--border) 0);
+}
+.pact-seal:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.pact-seal:disabled {
+  cursor: default;
+}
+.pact-seal > span {
+  position: absolute;
+  inset: 6px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(
+    circle at 35% 30%,
+    color-mix(in srgb, var(--negative) 58%, var(--bg)),
+    color-mix(in srgb, var(--negative) 32%, var(--bg)) 72%
+  );
+  box-shadow:
+    inset 0 0 0 2px color-mix(in srgb, var(--bg) 45%, transparent),
+    inset 0 -6px 10px color-mix(in srgb, var(--bg) 60%, transparent);
+  transition: transform 0.15s;
+}
+.pact-seal:active:not(:disabled) > span {
+  transform: scale(0.93);
+}
+.pact-seal.is-stamped > span {
+  animation: pact-stamp 0.4s cubic-bezier(0.2, 1.6, 0.4, 1);
+}
+@keyframes pact-stamp {
+  0% {
+    transform: scale(1.45);
+  }
+  60% {
+    transform: scale(0.92);
+  }
+  100% {
+    transform: none;
+  }
+}
+.pact-seal svg {
+  width: 32px;
+  height: 32px;
+  fill: var(--text);
+}
+.pact-seal-copy {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.pact-seal-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 650;
+  font-size: var(--text-md);
+  color: var(--text);
+}
+.pact-legal {
+  margin: 2px 0 0;
+  font-size: var(--text-sm);
+  color: var(--text-2);
+}
+.pact-seal-status {
+  margin: 2px 0 0;
+  font-size: var(--text-xs);
+  color: var(--text-2);
+  min-height: 0;
+}
+.pact-seal-status:empty {
+  display: none;
+}
+@media (max-width: 760px) {
+  .is-pact .beat#ask {
+    padding-top: 56px;
+    gap: var(--space-2);
+  }
+  .is-live.is-pact .beat#ask {
+    top: 56px;
+    gap: var(--space-2);
+  }
+  .pact {
+    width: 100%;
+  }
+  .pact-torch svg {
+    width: 18px;
+    height: 24px;
+  }
+  .pact-log {
+    height: 188px;
+    font-size: var(--text-sm);
+  }
+  .pact-foot #pact-next {
+    flex: 1 1 auto;
+  }
+  .pact-seal {
+    width: 72px;
+    height: 72px;
+  }
+  .pact-seal-title {
+    font-size: var(--text-sm);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pact-torch[data-lit="true"] svg,
+  .pact-dots,
+  .pact-seal.is-stamped > span {
+    animation: none;
+  }
+  .pact-seal > span {
+    transition: none;
+  }
+}

@@ -10,6 +10,7 @@ import type { Loose } from "./fakes.ts";
 import { MODEL_URL } from "../src/tap-files.ts";
 import { POSE_MODEL_URL } from "../src/pose-files.ts";
 import { ACCEPT_MS, DUEL_TIMEOUT_MS } from "../src/admin/chat-lines.ts";
+import { TERMS_VERSION } from "../server/terms.ts";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { FAST, JOBS_PER_BOX, REPORT, missedLines, picks, readSelection, timeLine } from "../scripts/lib/ui-box.ts";
@@ -849,6 +850,42 @@ async function stubAdmin(page: Page, o: AdminStub = {}) {
     });
   });
   return posts;
+}
+const pactUser = { id: "55", login: "nightowl", displayName: "NightOwl" };
+type PactStub = {
+  known?: boolean;
+  waiting?: boolean;
+  termsNeeded?: boolean;
+  post?: (query: string, r: Route) => unknown;
+};
+// A /auth/confirm stub for the /start pact: GET names the waiting account and whether the terms are needed, POST records
+// each query and answers with the given handler or a full-site redirect.
+async function stubPact(page: Page, o: PactStub = {}) {
+  const posts: string[] = [];
+  await page.route("**/auth/confirm*", (r) => {
+    if (r.request().method() === "GET")
+      return json(r, {
+        user: pactUser,
+        known: o.known ?? false,
+        waiting: o.waiting ?? false,
+        termsNeeded: o.termsNeeded ?? true,
+        termsVersion: TERMS_VERSION,
+      });
+    const query = new URL(r.request().url()).search;
+    posts.push(query);
+    return o.post ? o.post(query, r) : json(r, { to: "/start/?error=full" });
+  });
+  return posts;
+}
+const pactTorches = (page: Page) =>
+  page.locator(".pact-torch").evaluateAll((all) => all.map((t) => t.getAttribute("data-lit")));
+async function pactToSeal(page: Page) {
+  for (const label of ["Got it", "Sounds good", "Deal"]) {
+    await page.click("#pact-next");
+    await textIs(page, "#pact-next", label);
+  }
+  await page.click("#pact-next");
+  await page.waitForSelector("#pact-seal");
 }
 try {
   // 1. Signed out, real server (no Twitch credentials locally).
@@ -5612,6 +5649,475 @@ try {
       await visit(page, "/start/?switch=1", "#signup-actions a");
       await textHas(page, "#signup-text", /^On Twitch, log out, then log in/);
     });
+
+  // 8c. /start?confirm=1 terms pact by mouse: the bot asks, three answers light three torches, a short tap on the seal
+  // agrees to nothing, and holding it sends the yes with the terms version and opens the server's page.
+  await withPage(slow(12, sizes[0]), async (page) => {
+    const posts = await stubPact(page);
+    await visit(page, "/start/?confirm=1", "#pact-next");
+    await page.waitForFunction(() => {
+      const c = document.documentElement.classList;
+      return c.contains("is-pact") && c.contains("is-asking");
+    });
+    await countIs(page, ".pact", 1, "one pact panel");
+    await textHas(page, ".pact-log", /Ready to open NightOwl's arena\. Is this the channel you stream on\?/);
+    await textIs(page, "#pact-next", "Yes, that's my channel");
+    await countIs(page, ".pact-torch", 3, "three torches");
+    assert.deepEqual(await pactTorches(page), ["false", "false", "false"], "torches start unlit");
+    await visibleIs(
+      page,
+      ".pact-foot button:not(.btn-primary):not(.pact-seal)",
+      true,
+      "Use another account is offered",
+    );
+    await page.click("#pact-next");
+    await waitText(
+      page,
+      ".pact-log",
+      /I'll join your chat and answer commands\. I don't keep messages, except what people send with !feedback\./,
+    );
+    await textIs(page, "#pact-next", "Got it");
+    assert.deepEqual(await pactTorches(page), ["false", "false", "false"], "the first answer lights no torch");
+    await page.click("#pact-next");
+    await waitText(page, ".pact-log", /You stay in charge\. Pause duels or turn PixFray off at any time\./);
+    await textIs(page, "#pact-next", "Sounds good");
+    assert.deepEqual(await pactTorches(page), ["true", "false", "false"], "the Chat torch is lit");
+    await page.click("#pact-next");
+    await waitText(
+      page,
+      ".pact-log",
+      /One rule: keep it clean\. No hateful or stolen art, and Twitch's rules still count\./,
+    );
+    await textIs(page, "#pact-next", "Deal");
+    assert.deepEqual(await pactTorches(page), ["true", "true", "false"], "the Control torch is lit");
+    await page.click("#pact-next");
+    await page.waitForSelector("#pact-seal");
+    await waitText(page, ".pact-log", /All three torches are lit\. Hold the seal to open your arena\./);
+    assert.deepEqual(await pactTorches(page), ["true", "true", "true"], "the Clean torch is lit");
+    await countIs(page, "#pact-next", 0, "the next button is replaced by the seal");
+    await textIs(page, "#pact-seal-title", "Hold to seal");
+    await textHas(page, ".pact-legal", /Sealing means you agree to the Terms and have read the Privacy page\./);
+    assert.deepEqual(
+      await page
+        .locator(".pact-legal a")
+        .evaluateAll((all) =>
+          all.map((a) => [a.getAttribute("href"), a.getAttribute("target"), a.getAttribute("rel")]),
+        ),
+      [
+        ["/terms/", "_blank", "noopener"],
+        ["/privacy/", "_blank", "noopener"],
+      ],
+    );
+    assert.equal(await page.locator("#pact-seal").evaluate((el) => el.tagName), "BUTTON", "the seal is a real button");
+    await visibleIs(
+      page,
+      ".pact-foot button:not(.btn-primary):not(.pact-seal)",
+      true,
+      "Use another account stays in Step 4",
+    );
+    // A short tap does not agree.
+    const sealBox = await box(page, "#pact-seal");
+    await page.mouse.move(sealBox.x + sealBox.width / 2, sealBox.y + sealBox.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(120);
+    await page.mouse.up();
+    await textIs(page, "#pact-seal-status", "Keep holding the seal to agree.");
+    assert.equal(posts.length, 0, "a short tap sends nothing");
+    await visibleIs(page, "#pact-seal", true);
+    // Holding the seal stamps and sends the yes with the current terms version.
+    const request = page.waitForRequest((r) => r.method() === "POST" && r.url().includes("/auth/confirm"));
+    const heldBox = await box(page, "#pact-seal");
+    await page.mouse.move(heldBox.x + heldBox.width / 2, heldBox.y + heldBox.height / 2);
+    await page.mouse.down();
+    const sent = await request;
+    await page.mouse.up().catch(() => undefined);
+    assert.equal(new URL(sent.url()).search, "?user=55&terms=" + TERMS_VERSION);
+    assert.equal(posts.length, 1, "one POST for the seal");
+    await page.waitForURL(/\/start\/\?error=full/);
+  });
+
+  // 8d. The same pact by keyboard: Enter and Space move the four steps, focus stays on the button and moves to the
+  // seal, and one Enter on the seal stamps immediately without a hold.
+  await withPage(slow(12, sizes[0]), async (page) => {
+    const posts = await stubPact(page);
+    await visit(page, "/start/?confirm=1", "#pact-next");
+    await textIs(page, "#pact-next", "Yes, that's my channel");
+    await page.focus("#pact-next");
+    const steps = [
+      ["Enter", "Got it"],
+      ["Space", "Sounds good"],
+      ["Enter", "Deal"],
+    ];
+    for (const [key, label] of steps) {
+      await page.keyboard.press(key ?? "");
+      await textIs(page, "#pact-next", label ?? "");
+      await settles(async () =>
+        assert.equal(
+          await page.evaluate(() => document.activeElement?.id ?? ""),
+          "pact-next",
+          "focus stays on pact-next",
+        ),
+      );
+    }
+    await page.keyboard.press("Space");
+    await page.waitForSelector("#pact-seal");
+    await settles(async () =>
+      assert.equal(await page.evaluate(() => document.activeElement?.id ?? ""), "pact-seal", "focus moves to the seal"),
+    );
+    await page.keyboard.press("Enter");
+    await page.waitForURL(/\/start\/\?error=full/);
+    assert.deepEqual(posts, ["?user=55&terms=" + TERMS_VERSION]);
+  });
+
+  // 8e. The pact on a 390x700 phone: the button stays in the first screen at every step, targets are at least 44 px,
+  // and there is no sideways scroll.
+  await withPage(slow(14, { width: 390, height: 700 }), async (page) => {
+    await steadyFrames(page);
+    await stubPact(page);
+    await visit(page, "/start/?confirm=1", "#pact-next");
+    await sceneIs(page, "live");
+    const inScreen = async (sel: string) => {
+      const b = await box(page, sel);
+      assert.ok(
+        b.y >= 0 && b.y + b.height <= 700,
+        `${sel} sits inside the first 390x700 screen (bottom ${b.y + b.height})`,
+      );
+      assert.ok(b.width >= 44 && b.height >= 44, `${sel} is at least 44 px (${b.width}x${b.height})`);
+    };
+    await inScreen("#pact-next");
+    await inScreen(".pact-foot button:not(.btn-primary)");
+    await noOverflow(page, "pact step 0 at 390x700");
+    for (const label of ["Got it", "Sounds good", "Deal"]) {
+      await page.click("#pact-next");
+      await textIs(page, "#pact-next", label);
+      await inScreen("#pact-next");
+      await noOverflow(page, "pact " + label + " at 390x700");
+    }
+    await page.click("#pact-next");
+    await page.waitForSelector("#pact-seal");
+    await inScreen("#pact-seal");
+    await inScreen(".pact-foot button:not(.pact-seal)");
+    const panel = await box(page, ".pact");
+    assert.ok(panel.y >= 0 && panel.y + panel.height <= 700, "the whole pact panel is in the first 390x700 screen");
+    await noOverflow(page, "pact step 4 at 390x700");
+  });
+
+  // 8f. A reload in the middle of the pact starts the chat again, with no torch lit and nothing agreed.
+  await withPage(slow(8, sizes[0]), async (page) => {
+    const posts = await stubPact(page);
+    await visit(page, "/start/?confirm=1", "#pact-next");
+    await page.click("#pact-next");
+    await textIs(page, "#pact-next", "Got it");
+    await page.click("#pact-next");
+    await textIs(page, "#pact-next", "Sounds good");
+    assert.deepEqual(await pactTorches(page), ["true", "false", "false"]);
+    await page.reload();
+    await page.waitForSelector("#pact-next");
+    await textIs(page, "#pact-next", "Yes, that's my channel");
+    await textHas(page, ".pact-log", /Ready to open NightOwl's arena/);
+    assert.deepEqual(await pactTorches(page), ["false", "false", "false"], "a reload starts the chat again");
+    assert.equal(posts.length, 0, "nothing was agreed");
+  });
+
+  // 8g. A failed yes on the seal: the seal and Use another account open again, --p resets, the torches stay lit,
+  // the error shows, and a retry with Space succeeds.
+  await withPage(slow(12, sizes[0]), async (page) => {
+    let calls = 0;
+    const posts = await stubPact(page, {
+      post: (_query, r) => {
+        calls++;
+        return calls === 1 ? json(r, { error: "Try again" }, 500) : json(r, { to: "/start/?error=full" });
+      },
+    });
+    await visit(page, "/start/?confirm=1", "#pact-next");
+    await textIs(page, "#pact-next", "Yes, that's my channel");
+    await pactToSeal(page);
+    const response = page.waitForResponse((r) => r.request().method() === "POST" && r.url().includes("/auth/confirm"));
+    const sealBox = await box(page, "#pact-seal");
+    await page.mouse.move(sealBox.x + sealBox.width / 2, sealBox.y + sealBox.height / 2);
+    await page.mouse.down();
+    await response;
+    await page.mouse.up().catch(() => undefined);
+    await visibleIs(page, "#signup-problem", true, "the error shows");
+    await textHas(page, "#signup-problem", /Try again/);
+    await textIs(page, "#pact-seal-title", "Hold to seal again");
+    assert.deepEqual(await pactTorches(page), ["true", "true", "true"], "the torches stay lit");
+    assert.equal(await page.locator("#pact-seal").isEnabled(), true, "the seal opens again");
+    assert.equal(
+      await page.locator(".pact-foot button:not(.pact-seal)").isEnabled(),
+      true,
+      "Use another account is usable again",
+    );
+    const p = await page.locator("#pact-seal").evaluate((el) => getComputedStyle(el).getPropertyValue("--p").trim());
+    assert.ok(p === "" || Number(p) === 0, "--p resets to 0, got " + p);
+    const retry = page.waitForResponse((r) => r.request().method() === "POST" && r.url().includes("/auth/confirm"));
+    await page.focus("#pact-seal");
+    await page.keyboard.press("Space");
+    await retry;
+    await page.waitForURL(/\/start\/\?error=full/);
+    assert.deepEqual(posts, ["?user=55&terms=" + TERMS_VERSION, "?user=55&terms=" + TERMS_VERSION]);
+  });
+
+  // 8h. Reduced motion: no typing delay, no typing dots, no torch flicker and no stamp animation.
+  await withPage(slow(10, sizes[0]), async (page) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    let releasePost = () => {};
+    const gate = new Promise<void>((resolve) => {
+      releasePost = resolve;
+    });
+    await stubPact(page, {
+      post: async (_query, r) => {
+        await gate;
+        return json(r, { to: "/start/?error=full" });
+      },
+    });
+    await visit(page, "/start/?confirm=1", "#pact-next");
+    await textIs(page, "#pact-next", "Yes, that's my channel");
+    const immediate = await page.locator("#pact-next").evaluate(async (el: HTMLElement) => {
+      el.click();
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+      return {
+        next: document.querySelector("#pact-next")?.textContent ?? "",
+        dots: document.querySelectorAll(".pact-dots").length,
+        log: document.querySelector(".pact-log")?.textContent ?? "",
+      };
+    });
+    assert.equal(immediate.next, "Got it", "no typing delay before the next button");
+    assert.equal(immediate.dots, 0, "no typing dots under reduced motion");
+    assert.match(immediate.log, /I'll join your chat and answer commands/, "the bot line shows at once");
+    await page.click("#pact-next");
+    await textIs(page, "#pact-next", "Sounds good");
+    await page.click("#pact-next");
+    await textIs(page, "#pact-next", "Deal");
+    await page.click("#pact-next");
+    await page.waitForSelector("#pact-seal");
+    const torchAnims = await page.evaluate(() =>
+      [...document.querySelectorAll(".pact-torch, .pact-torch *")].map((el) => ({
+        name: getComputedStyle(el).animationName,
+        running: el.getAnimations().length,
+      })),
+    );
+    assert.ok(
+      torchAnims.every((a) => a.name === "none" && a.running === 0),
+      "no torch flicker under reduced motion",
+    );
+    await page.focus("#pact-seal");
+    await page.keyboard.press("Enter");
+    await textIs(page, "#pact-seal-title", "Sealing…");
+    const sealAnim = await page.locator("#pact-seal").evaluate((el) => ({
+      name: getComputedStyle(el).animationName,
+      running: el.getAnimations().length,
+    }));
+    assert.ok(sealAnim.name === "none" && sealAnim.running === 0, "no stamp animation under reduced motion");
+    releasePost();
+    await page.waitForURL(/\/start\/\?error=full/);
+  });
+
+  // 8i. An account that already agreed to the current version keeps the short question, with no chat or pact.
+  await withPage(slow(6, sizes[0]), async (page) => {
+    await stubPact(page, { known: true, termsNeeded: false });
+    await visit(page, "/start/?confirm=1", "#signup-actions button");
+    await textIs(page, "#signup-title", "Open Stream setup for NightOwl?");
+    assert.equal(
+      await page.evaluate(() => document.documentElement.classList.contains("is-pact")),
+      false,
+      "no is-pact for an agreed account",
+    );
+    await countIs(page, ".pact", 0, "no pact panel for an agreed account");
+    await countIs(page, "#pact-next", 0, "no pact-next for an agreed account");
+  });
+
+  // 8j. The broadcaster's mod page notice: shown only when termsNeeded is true, plain .btn, error stays open, saved once.
+  for (const s of sizes)
+    await withPage(slow(6, s), async (page) => {
+      let needed = true,
+        fail = true;
+      const posts = await stubAdmin(page, {
+        channel: "newstreamer",
+        who: newstreamer,
+        access: broadcasterAccess,
+        snapshot: () => ({ termsNeeded: needed, termsVersion: TERMS_VERSION }),
+        post: (body, r) => {
+          if (body.action !== "agreeTerms") return json(r, { ok: true });
+          if (fail) return json(r, { error: "Try again" }, 503);
+          needed = false;
+          return json(r, { ok: true, termsNeeded: false, version: TERMS_VERSION, at: now });
+        },
+      });
+      await visit(page, "/admin/?channel=newstreamer", "#app:not([hidden])");
+      await visibleIs(page, "#terms-notice", true, "the terms notice shows");
+      await textHas(page, "#terms-notice", /Review PixFray's Terms and Privacy page, then confirm you agree\./);
+      assert.deepEqual(
+        await page
+          .locator("#terms-notice a")
+          .evaluateAll((all) => all.map((a) => [a.getAttribute("href"), a.getAttribute("target")])),
+        [
+          ["/terms/", "_blank"],
+          ["/privacy/", "_blank"],
+        ],
+      );
+      await textIs(page, "#terms-agree", "I agree");
+      const agreeClass = (await page.locator("#terms-agree").getAttribute("class")) ?? "";
+      const classes = agreeClass.split(/\s+/);
+      assert.ok(classes.includes("btn") && !classes.includes("btn-primary"), "I agree is a plain .btn");
+      const noticeBox = await box(page, "#terms-notice");
+      const tabsBox = await box(page, ".tabs");
+      assert.ok(noticeBox.y + noticeBox.height <= tabsBox.y + 1, "the notice stands above the tabs");
+      await page.click("#terms-agree");
+      await waitText(page, "#terms-status", /Try again/);
+      assert.equal(
+        await page.locator("#terms-status").evaluate((el) => el.classList.contains("error")),
+        true,
+        "a failed save shows an error",
+      );
+      await visibleIs(page, "#terms-notice", true, "the notice stays open on error");
+      assert.deepEqual(posts.at(-1), { action: "agreeTerms", version: TERMS_VERSION });
+      assert.equal(await page.locator("#terms-agree").isEnabled(), true, "I agree works again after an error");
+      fail = false;
+      await page.click("#terms-agree");
+      await hidden(page, "#terms-notice", "the notice hides once saved");
+      assert.deepEqual(posts.at(-1), { action: "agreeTerms", version: TERMS_VERSION });
+      await page.reload();
+      await page.waitForSelector("#app:not([hidden])");
+      await hidden(page, "#terms-notice", "no notice when termsNeeded is false");
+    });
+
+  // 8k. The fighter page's signed-out viewer line: one small row at 1280 and 390, no overflow, hidden once signed in.
+  for (const s of sizes)
+    await withPage(slow(7, s), async (page) => {
+      await stubSession(page, null);
+      await visit(page, "/?channel=nesszerra", "#save-signin:visible");
+      await visibleIs(page, "#viewer-terms", true, "the viewer terms line shows signed out");
+      await textIs(page, "#viewer-terms", "By signing in you agree to the Terms.");
+      await attrIs(page, "#viewer-terms a", "href", "/terms/");
+      await attrIs(page, "#viewer-terms a", "target", "_blank");
+      await noOverflow(page, "viewer terms " + s.name);
+      const oneLine = await page.locator("#viewer-terms").evaluate((el) => {
+        const style = getComputedStyle(el);
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const tops = new Set(
+          [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0).map((r) => Math.round(r.top)),
+        );
+        return {
+          height: el.getBoundingClientRect().height,
+          lineHeight: parseFloat(style.lineHeight),
+          lines: tops.size,
+          scrollWidth: el.scrollWidth,
+          clientWidth: el.clientWidth,
+        };
+      });
+      assert.equal(oneLine.lines, 1, "one line at " + s.name);
+      assert.ok(oneLine.height <= oneLine.lineHeight * 1.5, "one line tall at " + s.name);
+      assert.ok(oneLine.scrollWidth <= oneLine.clientWidth + 1, "the line does not overflow at " + s.name);
+    });
+  await withPage(slow(8, sizes[0]), async (page) => {
+    const look = { ...noItems, color: "#60a5fa", stats: { power: 0, guard: 0, luck: 0 } };
+    await stubViewer(
+      page,
+      myFighter({
+        ...look,
+        avatar: "player",
+        bonus: 0,
+        dollars: 500,
+        build: 0,
+        owned: { pets: [], hats: [], slots: 2 },
+        builds: [{ ...look, avatar: "player" }],
+      }),
+    );
+    await visit(page, "/?channel=nesszerra", "#save:not([hidden])");
+    await hidden(page, "#viewer-terms", "the viewer terms line hides once signed in");
+  });
+
+  // 8l. Terms shows its version date, and Privacy names the streamer agreement record.
+  await withPage(slow(5, sizes[0]), async (page) => {
+    assert.match(TERMS_VERSION, /^\d{4}-\d{2}-\d{2}$/, "the terms version is a date");
+    await page.goto(base + "/terms/");
+    await textIs(page, ".page-header .meta", "Version " + TERMS_VERSION);
+    await page.goto(base + "/privacy/");
+    await textHas(
+      page,
+      ".section ul li:last-child",
+      /^Streamer terms agreements: when a broadcaster agreed to the terms, which version they agreed to, and their Twitch account id and login name\. PixFray keeps this record for as long as the channel is kept on record\.$/,
+    );
+  });
+
+  // 8m. The owner page's channel table has a Terms column (Agreed, Older, Not yet) and no page overflow at 390px.
+  await withPage(slow(8, { width: 390, height: 844 }), async (page) => {
+    await page.route("**/api/session", (r) =>
+      json(r, { user: owner, owner: true, configured: true, channels: ["nesszerra"], productionEnabled: false }),
+    );
+    await page.route("**/api/dev/**", (r) => {
+      const u = new URL(r.request().url());
+      const op = u.pathname.slice("/api/dev/".length);
+      if (op === "settings") return json(r, { config: { enabled: true }, configVersion: 1, history: [] });
+      if (op === "diagnostics")
+        return json(r, {
+          worker: { version: "0.2.0", deployedVersion: null },
+          room: { chatStatus: { connected: false }, errors: 0, sockets: { live: 0 } },
+          integrations: {
+            github: { configured: false, missing: ["GITHUB_TOKEN", "GITHUB_REPO"], repo: "" },
+            cloudflare: { configured: false, missing: [], versionMetadata: false },
+          },
+          usage: { configured: false },
+        });
+      if (op === "logs") return json(r, []);
+      if (op === "stats") return json(r, { channel: "nesszerra", days: [] });
+      if (op === "channels")
+        return json(r, {
+          builtin: ["nesszerra"],
+          max: 200,
+          progressBatch: 40,
+          currentVersion: TERMS_VERSION,
+          builtinTerms: { nesszerra: null },
+          channels: [
+            { login: "newer", enabledAt: now - 1000, terms: { version: TERMS_VERSION, at: now - 500 } },
+            { login: "older", enabledAt: now - 2000, terms: { version: "2020-01-01", at: now - 1000 } },
+            { login: "none", enabledAt: now - 3000, terms: null },
+          ],
+        });
+      if (op === "progress") return json(r, { progress: {} });
+      if (op === "signups") return json(r, { days: 30, from: 0, start: 0, signin: 0 });
+      if (op === "runs") return json(r, []);
+      if (op === "versions")
+        return json(r, {
+          production: { script: "x", deployments: [], versions: [] },
+          test: { script: "y", deployments: [], versions: [] },
+        });
+      if (op === "restore") return json(r, { channel: "nesszerra", last: null, windowDays: 30 });
+      return json(r, { error: "unexpected " + op }, 500);
+    });
+    await visit(page, "/admin/dev/", "#app:not([hidden])");
+    await waitText(page, "#channels", /newer/);
+    const headers = await page.locator("#channels").evaluate((tbody) => {
+      const table = tbody.closest("table");
+      return table ? [...table.querySelectorAll("thead th")].map((th) => (th.textContent ?? "").trim()) : [];
+    });
+    assert.deepEqual(
+      headers,
+      ["Channel", "Status", "Overlay in OBS", "Chat", "Last chat activity", "Terms", "Actions"],
+      "the Terms column sits between Last chat activity and Actions",
+    );
+    const rows = await page.locator("#channels tr").evaluateAll((trs) =>
+      trs.map((tr) => {
+        const tds = [...tr.children];
+        return {
+          login: (tds[0]?.textContent ?? "").trim(),
+          terms: (tds[5]?.textContent ?? "").replace(/\s+/g, " ").trim(),
+          badge: tds[5]?.querySelector(".badge")?.className ?? "",
+        };
+      }),
+    );
+    const newer = rows.find((r) => r.login === "newer") ?? { login: "", terms: "", badge: "" };
+    const older = rows.find((r) => r.login === "older") ?? { login: "", terms: "", badge: "" };
+    const none = rows.find((r) => r.login === "none") ?? { login: "", terms: "", badge: "" };
+    assert.ok(newer.terms.includes("Agreed") && newer.terms.includes(TERMS_VERSION), "current version shows Agreed");
+    assert.ok(newer.badge.includes("positive"), "Agreed has a positive badge");
+    assert.ok(older.terms.includes("Older") && older.terms.includes("2020-01-01"), "an older version shows Older");
+    assert.ok(older.badge.includes("warning"), "Older has a warning badge");
+    assert.equal(none.terms, "Not yet", "no agreement shows Not yet");
+    await noOverflow(page, "owner channel table at 390px");
+  });
 
   // 9. A signed-up channel's own admin page: connect mod access later, turn PixFray off and back on.
   for (const s of sizes)

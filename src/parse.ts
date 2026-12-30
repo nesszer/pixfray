@@ -419,6 +419,8 @@ const ADMIN = {
   channelState: opt(str),
   pointsLogin: opt(str),
   pointsReady: opt(bool),
+  termsNeeded: opt(bool),
+  termsVersion: opt(str),
   // one level deep (see the top of this file)
   history: opt(listOf(isObject)),
   botStatus: opt(orNull(isObject)),
@@ -505,6 +507,8 @@ export const parseSettings = shape<Spec, Settings>(
   { history: ["a config version", parseConfigVersion] },
 );
 
+/** A broadcaster's saved agreement to one version of the terms. */
+const isTermsSummary = fits({ version: str, at: num });
 /** A signed-up channel (server/channels.ts): off when pausedAt is set, waiting for approval when review is. */
 const parseChannel = shape(
   {
@@ -513,14 +517,29 @@ const parseChannel = shape(
     pausedAt: opt(orNull(num)),
     pausedBy: opt(str),
     review: opt(fits({ reasons: strList, at: num })),
+    terms: opt(orNull(isTermsSummary)),
   },
   "channel",
 );
 export type Channel = Value<typeof parseChannel>;
 /** GET or POST /api/dev/channels: the cap, the built-in channels and the signed-up ones. */
-export type Channels = { max: number; builtin: string[]; channels: Channel[]; progressBatch?: number };
+export type Channels = {
+  max: number;
+  builtin: string[];
+  channels: Channel[];
+  progressBatch?: number;
+  currentVersion?: string;
+  builtinTerms?: Record<string, { version: string; at: number } | null>;
+};
 export const parseChannels = shape<Spec, Channels>(
-  { max: num, builtin: strList, channels: Array.isArray, progressBatch: opt(num) },
+  {
+    max: num,
+    builtin: strList,
+    channels: Array.isArray,
+    progressBatch: opt(num),
+    currentVersion: opt(str),
+    builtinTerms: opt(mapOf(orNull(isTermsSummary))),
+  },
   "channels",
   { channels: ["a channel", parseChannel] },
 );
