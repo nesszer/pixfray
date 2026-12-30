@@ -17,6 +17,7 @@ Fork the repo and run `bun install`.
 | `restoreTestChannel` | Optional: the one channel on your test site that `bun run test:staging` may restore to an earlier time. Don't use your own channel. |
 | `workers`, `origins` | Your Worker names and the https sites they answer on. Durable Object data belongs to the Worker name, so don't rename a Worker that has data. |
 | `media` | The https origin that holds the home page video (`pixfray-one-pixel-3-web.mp4` and `pixfray-one-pixel-3.mp4`), such as a public R2 bucket on your domain. Put the same origin in the `media-src` of `/` and `/start/*` in `public/_headers`. |
+| `source` | Where your copy's source code is public. Every page footer links it. If you change PixFray and let others use it, the [license](../LICENSE) (AGPL-3.0, section 13) says you must offer them your changed source, so point this at your fork. |
 | `channelDomains` | A streamer's own domain that opens only their channel. Use `{}` for none. |
 | `bot` | The Twitch account of your PixFray chat bot, per site. The PixFray bot is the chat source. Without one, only the site's default channel can connect chat (the way the local tests run); every other channel needs the bot. |
 

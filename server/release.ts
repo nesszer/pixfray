@@ -1,3 +1,3 @@
 // The newest release on the /changelog/ page (changelog/index.html), for the !new chat line.
 // tests/changelog.test.ts keeps it equal to the page's newest release.
-export const LATEST_RELEASE = { version: "0.43.2", name: "A new end card" };
+export const LATEST_RELEASE = { version: "0.43.3", name: "A new license" };

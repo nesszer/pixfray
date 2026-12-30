@@ -10,6 +10,7 @@ export default {
   workers: { production: "nesszerra-mini-chat", test: "nesszerra-mini-chat-test" }, // Durable Object data is tied to these names
   origins: { production: "https://pixfray.xyz", test: "https://staging.pixfray.xyz" },
   media: "https://media.pixfray.xyz", // public file storage (R2) for videos too big for the site's own files; the home page plays its video from here
+  source: "https://github.com/nesszer/pixfray", // where this copy's source code is; every footer links it, as the AGPL asks of a changed copy
   channelDomains: { production: {}, test: {} }, // miolafff moved to pixfray.xyz; the old chat.miolaf.xyz Workers were deleted on 2026-10-08
   restoreTestChannel: "nesszers", // the only channel the test site's dev token may restore (bun run test:staging); omit it to allow none
   loot: { production: ["*"], test: ["*"] }, // loot drops: "*" runs them on every channel, or list logins to run them on those only (server/loot.ts); omit an env to run none

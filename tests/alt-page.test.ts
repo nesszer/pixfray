@@ -109,7 +109,7 @@ function expectedRows(n: number): string[][] {
         " built in. Viewers can turn a picture into a sprite (optional AI redraw and walk frames), and a mod approves it first.",
       "Steam Workshop packs, or your own avatars, gear, bosses and backgrounds",
     ],
-    ["Scripting", "No scripting. The code is open source under the MIT license.", "Lua scripts"],
+    ["Scripting", "No scripting. The code is open source under the AGPL-3.0 license.", "Lua scripts"],
   ];
 }
 
