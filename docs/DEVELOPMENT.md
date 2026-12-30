@@ -139,7 +139,9 @@ Changes reach `main` through a pull request:
    `box tests`, with this machine's `gh` login. `main` takes a merge only when that is a pass on the PR's last commit, so
    every PR needs it, docs and releases too. Run it before the push, so the push skips the local unit tests; the commit is not
    on GitHub yet then, so run it once more after the push: a commit that passed is not tested again, only posted.
-   Each new commit needs its own run. For a PR from a fork, read its code with `gh pr diff` before you check it out here. Installing, committing or running its checks runs its code, and a PR that changes the check scripts can make its own check pass, so read those files first. Don't wait for CircleCI or start the GitHub Actions
+   Each new commit needs its own run. For a PR from a fork, read its code with `gh pr diff` before you check it out here. Installing, committing or running its checks runs its code, and a PR that changes the check scripts can make its own check pass, so read those files first.
+   Everyone but the owner signs the contributor agreement (`CLA.md`) with a line in `docs/CLA_SIGNATURES.md`; until they do,
+   the posted result is a failure. Check that the line was added from that person's own account. Don't wait for CircleCI or start the GitHub Actions
    workflow by hand; that workflow is for PRs from forks. A fresh reviewer agent, one that didn't write the
    change, reviews the PR against `AGENTS.md` and `DESIGN.md` and posts its findings on the PR. CodeRabbit no longer
    reviews: the nesszer org's subscription is cancelled. `.coderabbit.yaml` stays in the repo unused.

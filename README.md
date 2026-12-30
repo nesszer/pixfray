@@ -60,6 +60,7 @@ Needs [Bun](https://bun.sh) 1.5.0+ and Node 22.18+ first. See
 - [Pages and overlay options](docs/PAGES.md)
 - [Development and tests](docs/DEVELOPMENT.md)
 - [Run your own copy](docs/SELF_HOSTING.md)
+- [Contribute](CONTRIBUTING.md)
 - [All docs](docs/README.md)
 
 ## License
