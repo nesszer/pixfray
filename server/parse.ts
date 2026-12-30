@@ -1,6 +1,7 @@
 import { COSMETIC_KINDS, COSMETIC_FIELDS, MAX_BUILDS } from "./cosmetics.ts";
 import type { AbilityName, BackupExport, ChatEvent, SendResult } from "./model.ts";
 import type { ChannelRecord, ChannelRow } from "./channels.ts";
+import { PLATFORM_IDS } from "./platforms.ts";
 import type { SentryBadge, SentryFeatures, SentryLevel } from "./sentry-rules.ts";
 
 // Request bodies and outside answers, checked once where they arrive (docs/CONTRACTS.md §1). Each parser checks only
@@ -524,8 +525,9 @@ export function parseModerators(v: unknown): Parsed<string[]> {
 
 const isChannelRecord = (v: unknown): v is ChannelRecord => {
   if (!isObject(v)) return false;
-  const { id, login, enabledAt, pausedAt, pausedBy, review } = v;
+  const { id, login, enabledAt, pausedAt, pausedBy, review, platform } = v;
   if (typeof id !== "string" || typeof login !== "string" || typeof enabledAt !== "number") return false;
+  if (platform !== undefined && !PLATFORM_IDS.some((p) => p === platform)) return false;
   if (!optNumber(pausedAt) || (pausedBy !== undefined && pausedBy !== "owner" && pausedBy !== "broadcaster"))
     return false;
   return review === undefined || (isObject(review) && isStrings(review.reasons) && typeof review.at === "number");

@@ -8,6 +8,16 @@ import { parseChannelRows } from "./parse.ts";
 import type { TwitchUser, HelixUser } from "./auth.ts";
 import type { Env } from "./env.ts";
 import { storeReads } from "./request-auth.ts";
+import {
+  channelPlatform,
+  formatChannelKey,
+  isPlatformEnabled,
+  isValidChannelKey,
+  parseChannelKey,
+  platformUserId,
+  userPlatform,
+} from "./platforms.ts";
+import type { PlatformId } from "./platforms.ts";
 import { listTermsMap, TERMS_VERSION } from "./terms.ts";
 import type { Reads } from "./request-auth.ts";
 
@@ -17,6 +27,7 @@ export type PausedBy = "owner" | "broadcaster";
 export type ChannelRecord = {
   id: string;
   login: string;
+  platform?: PlatformId;
   enabledAt: number;
   pausedAt?: number;
   pausedBy?: PausedBy;
@@ -59,16 +70,19 @@ async function channelRecordState(
   channel: string,
   read: Reads,
 ): Promise<{ state: ChannelState; id: string }> {
-  if (CHANNELS.includes(channel)) return { state: "builtin", id: BUILTIN_IDS[channel] || "" };
-  if (!LOGIN.test(channel || "")) return { state: null, id: "" };
-  const hit = cache.get(channel),
+  const parsed = parseChannelKey(channel);
+  if (!parsed || (parsed.platform !== "twitch" && !isPlatformEnabled(env, parsed.platform)))
+    return { state: null, id: "" };
+  const key = parsed.key;
+  if (parsed.platform === "twitch" && CHANNELS.includes(key)) return { state: "builtin", id: BUILTIN_IDS[key] || "" };
+  const hit = cache.get(key),
     now = Date.now();
   if (hit && now - hit.at < (hit.state ? HIT_MS : MISS_MS)) return hit;
-  const rec = await read<ChannelRecord | null>("channel:" + channel);
+  const rec = await read<ChannelRecord | null>("channel:" + key);
   const state: ChannelState = !rec ? null : rec.pausedAt ? "paused" : "on";
   const entry = { state, id: rec?.id || "", at: now };
   if (cache.size > 1000) cache.clear();
-  cache.set(channel, entry);
+  cache.set(key, entry);
   return entry;
 }
 export async function channelState(env: Env, channel: string, read: Reads = storeReads(env)): Promise<ChannelState> {
@@ -82,7 +96,9 @@ export async function channelOwnerId(env: Env, channel: string, read: Reads = st
 export const isOn = (state: ChannelState): boolean => state === "builtin" || state === "on";
 // True when the owner turned the channel off, including a sign-up held for review (pausedBy owner).
 export async function ownerTurnedOff(env: Env, channel: string, read: Reads = storeReads(env)): Promise<boolean> {
-  const rec = await read<ChannelRecord | null>("channel:" + channel);
+  const key = parseChannelKey(channel)?.key;
+  if (!key) return false;
+  const rec = await read<ChannelRecord | null>("channel:" + key);
   return rec?.pausedBy === "owner";
 }
 // The refusal for a channel that is off: 403 with off = 'paused' | 'not_enabled'.
@@ -177,10 +193,16 @@ export async function registryRows(env: Env): Promise<ChannelRow[]> {
 let channelList: { logins: string[]; at: number } | null = null;
 export async function publicChannels(env: Env): Promise<string[]> {
   if (channelList && Date.now() - channelList.at < HIT_MS) return channelList.logins;
+  const keyOf = (c: ChannelRecord) => formatChannelKey(c.platform ?? "twitch", c.login || "");
   const rows = (await registryRows(env))
     .map((r) => r.value)
-    .filter((c) => c && !c.pausedAt && LOGIN.test(c.login || "") && !CHANNELS.includes(c.login));
-  const logins = [...CHANNELS, ...rows.sort((a, b) => (a.enabledAt || 0) - (b.enabledAt || 0)).map((c) => c.login)];
+    .filter((c) => {
+      if (!c || c.pausedAt) return false;
+      const key = keyOf(c),
+        platform = channelPlatform(key);
+      return !!platform && isValidChannelKey(key) && isPlatformEnabled(env, platform) && !CHANNELS.includes(key);
+    });
+  const logins = [...CHANNELS, ...rows.sort((a, b) => (a.enabledAt || 0) - (b.enabledAt || 0)).map(keyOf)];
   channelList = { logins, at: Date.now() };
   return logins;
 }
@@ -188,9 +210,10 @@ export async function publicChannels(env: Env): Promise<string[]> {
 // A registry change takes effect in this isolate at once (its copies are replaced) and is written through to KV.
 // `was` is the record the caller read (null for none): the save is refused, with false, when it has changed since.
 const saveChannel = async (env: Env, rec: ChannelRecord, was?: ChannelRecord | null): Promise<boolean> => {
-  forgetChannel(rec.login);
+  const key = formatChannelKey(rec.platform ?? "twitch", rec.login);
+  forgetChannel(key);
   const until = rec.review ? rec.review.at + REVIEW_MS : Date.now() + CHANNEL_MS;
-  const done = await authStub(env).write("channel:" + rec.login, rec, until, was);
+  const done = await authStub(env).write("channel:" + key, rec, until, was);
   if (!done.ok && done.status === 409) return false;
   if (!done.ok) throw new Error("Auth storage unavailable");
   channelList = null;
@@ -242,31 +265,56 @@ export async function reviewReasons(
 // fails check() is saved off with a review note for the owner, and sign-up stops with 'review'. When about MAX_WAITING
 // such notes already wait, a new failing sign-up is refused 'full' and nothing is saved.
 export async function signUp(env: Env, user: TwitchUser, check = async (): Promise<string[]> => []): Promise<string> {
-  const login = String(user.login || "").toLowerCase();
-  if (!LOGIN.test(login)) throw fail(400, "This Twitch account name is not supported", "failed");
+  const platform = userPlatform(user),
+    login = String(user.login || "").toLowerCase(),
+    key = formatChannelKey(platform, login),
+    userId = platformUserId(platform, user.id);
+  if (!parseChannelKey(key) || (platform === "twitch" && !LOGIN.test(login)))
+    throw fail(
+      400,
+      platform === "twitch" ? "This Twitch account name is not supported" : "This account name is not supported",
+      "failed",
+    );
   // A Twitch name can pass to a new account after a rename; the channel stays with the account that set it up.
-  const taken = () => fail(403, "This channel name was set up by another Twitch account", "taken");
-  if (CHANNELS.includes(login)) {
-    if (BUILTIN_IDS[login] !== user.id) throw taken();
-    return login;
+  const taken = () =>
+    fail(
+      403,
+      platform === "twitch"
+        ? "This channel name was set up by another Twitch account"
+        : "This channel name was set up by another account",
+      "taken",
+    );
+  if (platform === "twitch" && CHANNELS.includes(key)) {
+    if (BUILTIN_IDS[key] !== user.id) throw taken();
+    return key;
   }
-  const existing = await record<ChannelRecord | null>(env, "channel:" + login);
-  if (existing?.id && existing.id !== user.id) throw taken();
+  const existing = await record<ChannelRecord | null>(env, "channel:" + key);
+  if (existing?.id && existing.id !== userId) throw taken();
   if (existing?.review) throw fail(403, "This channel is waiting for the site owner to approve it", "review");
-  if (existing) return login;
+  if (existing) return key;
   const rows = await listRecords(env, "channel:");
   if (enabledCount(rows) >= MAX_CHANNELS) throw fail(403, "PixFray is full right now", "full");
   const reasons = await check();
+  const extra = platform === "twitch" ? {} : { platform };
   if (reasons.length) {
     if (waitingCount(rows) >= MAX_WAITING) throw fail(403, "PixFray is full right now", "full");
     const now = Date.now();
     const review = { reasons, at: now };
-    const held: ChannelRecord = { id: user.id, login, enabledAt: now, pausedAt: now, pausedBy: "owner", review };
+    const held: ChannelRecord = {
+      id: userId,
+      login,
+      ...extra,
+      enabledAt: now,
+      pausedAt: now,
+      pausedBy: "owner",
+      review,
+    };
     if (!(await saveChannel(env, held, null))) return signUp(env, user, check); // saved meanwhile: answer from that record
     throw fail(403, "This channel is waiting for the site owner to approve it", "review");
   }
-  if (!(await saveChannel(env, { id: user.id, login, enabledAt: Date.now() }, null))) return signUp(env, user, check);
-  return login;
+  if (!(await saveChannel(env, { id: userId, login, ...extra, enabledAt: Date.now() }, null)))
+    return signUp(env, user, check);
+  return key;
 }
 
 // The signed-in account is this channel's broadcaster: same login and the same Twitch id, so a new holder of a renamed
@@ -278,10 +326,20 @@ export async function isBroadcaster(
   channel: string,
   read: Reads = storeReads(env),
 ): Promise<boolean> {
-  if (!user?.id || String(user.login || "").toLowerCase() !== channel) return false;
-  if (CHANNELS.includes(channel)) return BUILTIN_IDS[channel] === user.id;
-  const rec = await read<ChannelRecord | null>("channel:" + channel);
-  return !!rec?.id && rec.id === user.id;
+  const parsed = parseChannelKey(channel);
+  if (!parsed) {
+    // Test and dev channel names outside the Twitch login shape keep the old Twitch broadcaster check.
+    if (!user?.id || userPlatform(user) !== "twitch" || String(user.login || "").toLowerCase() !== channel)
+      return false;
+    if (CHANNELS.includes(channel)) return BUILTIN_IDS[channel] === user.id;
+    const rec = await read<ChannelRecord | null>("channel:" + channel);
+    return !!rec?.id && rec.id === user.id;
+  }
+  if (!user?.id || userPlatform(user) !== parsed.platform) return false;
+  if (String(user.login || "").toLowerCase() !== parsed.slug) return false;
+  if (parsed.platform === "twitch" && CHANNELS.includes(parsed.key)) return BUILTIN_IDS[parsed.key] === user.id;
+  const rec = await read<ChannelRecord | null>("channel:" + parsed.key);
+  return !!rec?.id && rec.id === user.id && (rec.platform ?? "twitch") === parsed.platform;
 }
 
 // The admin page's off and on switch, for the broadcaster or the site owner.
@@ -309,15 +367,18 @@ export async function setPaused(
   admitOn?: () => Promise<Response | null>,
   tries = 3,
 ): Promise<ChannelRecord | Response> {
-  if (CHANNELS.includes(login)) throw fail(400, login + " is built in and always on", "builtin");
-  const rec = await record<ChannelRecord | null>(env, "channel:" + login);
-  if (!rec) throw fail(404, login + " is not set up", "not_found");
+  const parsed = parseChannelKey(login),
+    key = parsed?.key ?? login;
+  if (parsed?.platform === "twitch" && CHANNELS.includes(key))
+    throw fail(400, key + " is built in and always on", "builtin");
+  const rec = await record<ChannelRecord | null>(env, "channel:" + key);
+  if (!rec) throw fail(404, key + " is not set up", "not_found");
   if (!paused && rec.pausedBy === "owner" && by !== "owner")
     throw fail(403, "The site owner turned PixFray off for this channel", "owner_off");
   if (!paused && rec.pausedAt && (await fullNow(env))) throw fail(403, "PixFray is full right now", "full");
   // Nothing would change: nothing is saved, and this isolate reads the channel again in case its copy was old.
   if (paused ? rec.pausedAt && (rec.pausedBy === "owner" || rec.pausedBy === by) : !rec.pausedAt && !rec.review) {
-    forgetChannel(login);
+    forgetChannel(key);
     return rec;
   }
   const held = paused ? null : await admitOn?.();

@@ -25,6 +25,7 @@ export type Env = {
   OWNER_TWITCH_ID?: string;
   DEV_TOOLS_TOKEN?: string; // test site only
   CHAT_BOT?: string; // "1" when the PixFray bot is configured
+  ENABLED_PLATFORMS?: string; // comma list or JSON array of non-Twitch platforms to switch on (server/platforms.ts); Twitch is always on
   BOT_LOGIN?: string;
   BOT_DEBUG?: string; // test site only
   SENTRY_DISCORD_WEBHOOK?: string; // Worker secret: the owner's Discord webhook for sentry pings (server/discord.ts)

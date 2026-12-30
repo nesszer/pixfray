@@ -71,14 +71,13 @@ import type { Access, TwitchUser } from "./auth.ts";
 import { ownAdmin } from "./own-admin.ts";
 import { isPublicRead, requestReads } from "./request-auth.ts";
 import { lootRuns } from "./loot.ts";
+import { FIGHTER_INDEX_MAX, FIGHTER_INDEX_MS, fighterIndex, fightersElsewhere } from "./profile-elsewhere.ts";
+import { CHANNEL_KEY_PATTERN, channelPlatform, isPlatformEnabled, userPlatform } from "./platforms.ts";
 import { clip } from "./clips.ts";
 export { ChannelRoom, AuthStore, BackupWorkflow };
 import type { JsonObject } from "./parse.ts";
 import type { HttpError } from "./http.ts";
 
-// The fields read here of: a catalog entry, a leaderboard row, a saved profile, and the room's admin reply.
-type SavedLook = { avatar?: unknown; color?: unknown; defaultAbility?: unknown; lastSeen?: unknown } | null;
-type Fighter = { channel: string; avatar: string; color: unknown; defaultAbility: unknown; lastSeen: number };
 // A turned-off channel keeps its admin page (to turn it back on) and its public lists; the overlay feed, the viewer
 // page's state and profile saves are refused.
 const OPEN_WHEN_PAUSED = ["access", "admin", "leaderboard", "crown", "catalog", "assets", "pets", "sprites"];
@@ -94,45 +93,6 @@ function roomFetch(request: Request | null, env: Env, channel: string, path: str
     if (ip) h.set("X-Mini-Client-Ip", ip);
   }
   return env.ROOMS.get(env.ROOMS.idFromName(channel)).fetch("https://room" + path, { ...init, headers: h });
-}
-// Fighters are saved per channel. AuthStore `fighters:<userId>` lists the channels a viewer saved one on, newest first,
-// so a channel where they have none yet can offer the look they use elsewhere (GET /api/profile/:channel/others).
-// The index is rewritten on every save, so its expiry (AuthStore keeps keys like this at most 100 days) moves with it.
-const FIGHTER_INDEX_MAX = 8,
-  FIGHTER_INDEX_MS = 90 * 86400000,
-  OTHERS_MAX = 5;
-const fighterIndex = async (env: Env, userId: string) =>
-  (await record<{ channels?: string[] } | null>(env, "fighters:" + userId))?.channels || [];
-// The viewer's base look (character, color, ability) on their other channels, newest save first. The built-in channels
-// are always checked, since fighters saved before the index existed aren't in it. Gear stays per channel.
-async function fightersElsewhere(request: Request, env: Env, user: TwitchUser, channel: string) {
-  const indexed = await fighterIndex(env, user.id);
-  const candidates = [...new Set([...indexed, ...CHANNELS])]
-    .filter((c) => c !== channel && /^[a-z0-9_]{1,25}$/.test(c))
-    .slice(0, OTHERS_MAX);
-  const found = await Promise.all(
-    candidates.map(async (c) => {
-      try {
-        const st = await channelState(env, c);
-        if (!isOn(st) && st !== "paused") return null;
-        const r = await internal(request, env, c, "/profile?userId=" + encodeURIComponent(user.id));
-        if (!r.ok) return null;
-        const p = await r.json<SavedLook>();
-        if (!p || typeof p.avatar !== "string") return null;
-        return {
-          channel: c,
-          avatar: p.avatar,
-          color: p.color,
-          defaultAbility: p.defaultAbility,
-          lastSeen: Number(p.lastSeen) || 0,
-        };
-      } catch {
-        return null;
-      }
-    }),
-  );
-  // filter(Boolean) drops the nulls
-  return (found.filter(Boolean) as Fighter[]).sort((a, b) => b.lastSeen - a.lastSeen);
 }
 // userId: the signed-in user's Twitch id (or the dev tools' checked account), sent as X-Mini-User-Id; never read
 // from the body, which can hold whatever the page sent.
@@ -613,6 +573,8 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
     if (!match) return json({ error: "Not found" }, 404);
     // route and channel are required groups in the pattern, and route is a ROUTES key; id is optional
     const [, route, channel, id] = match as RegExpExecArray & [string, keyof typeof ROUTES, string, string | undefined];
+    const platform = channelPlatform(channel);
+    if (!platform || !isPlatformEnabled(env, platform)) return json(offError(null), 403);
     const state = seen !== undefined ? seen : await channelState(env, channel, read);
     const reads = request.method === "GET";
     // A channel the owner turned off, or held for review, keeps only the streamer's sign-in and admin page (read),
@@ -629,6 +591,15 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
         { error: "The site owner turned PixFray off for this channel", reason: "owner_off", off: "paused" },
         403,
       );
+    if (
+      mutating &&
+      user &&
+      !owner &&
+      route !== "admin" &&
+      userPlatform(user) !== platform &&
+      WRITE_ROUTES.includes(route)
+    )
+      return json({ error: "This account cannot write to this channel" }, 403);
     // The shop list and the viewer's own profile stay readable while paused (like pets), so viewers still see their
     // fighter and what they own; saving and buying stay closed.
     const openWhenPaused = OPEN_WHEN_PAUSED.includes(route) || ((route === "shop" || route === "profile") && reads);
@@ -781,7 +752,7 @@ const ROUTES = {
   sprites: (a) => handleSprites(a.request, a.env, a, false),
 } satisfies { [route: string]: Route };
 const CHANNEL_ROUTE = new RegExp(
-  "^/api/(" + Object.keys(ROUTES).join("|") + ")/([a-z0-9_]{1,25})(?:/([a-z0-9_-]{1,64}))?$",
+  "^/api/(" + Object.keys(ROUTES).join("|") + ")/(" + CHANNEL_KEY_PATTERN + ")(?:/([a-z0-9_-]{1,64}))?$",
 );
 
 // The leaderboard is public; ?private=1 (the mod page) adds dollars for mods and the owner only.
@@ -804,7 +775,12 @@ async function shop({ request, env, channel, user, id }: RouteArgs): Promise<Res
 async function profile({ request, env, url, channel, user, id }: RouteArgs): Promise<Response> {
   if (!user) return json({ error: "Sign in to customize your profile" }, 401);
   if (id && (id !== "others" || request.method !== "GET")) return json({ error: "Not found" }, 404);
-  if (id) return json({ fighters: await fightersElsewhere(request, env, user, channel) });
+  if (id)
+    return json({
+      fighters: await fightersElsewhere(env, user, channel, (c, u) =>
+        internal(request, env, c, "/profile?userId=" + encodeURIComponent(u)),
+      ),
+    });
   if (request.method === "GET")
     return internal(request, env, channel, "/profile?userId=" + encodeURIComponent(user.id));
   if (request.method !== "POST") return json({ error: "Use GET or POST" }, 405);
