@@ -33,7 +33,8 @@ import {
   easeOut,
   range,
 } from "./start-props.ts";
-import { h } from "./ui.ts";
+import * as arena3d from "./start-onboarding-3d.ts";
+import { drawLabels, makeFloat, makeTag, setTagText, type LabelFloat } from "./start-tags.ts";
 
 type Parts = {
   canvas: HTMLCanvasElement; // fills the stage
@@ -43,11 +44,16 @@ type Parts = {
   copyLeft: () => number; // px from the stage's left where copy on the right starts, or Infinity
   calm: boolean; // reduced motion: each scene is one finished still
   onFail: () => void; // the arena stopped for good: a lost context, an error or a machine too slow for it
+  mode?: "home" | "onboarding"; // onboarding centers the arena behind the card
+  initialLight?: arena3d.LightLevel;
+  panelRect?: () => arena3d.PanelBox | null; // the card's box on the stage, so name tags stay clear of it
 };
 export type Scene = {
   duel: (name: string) => void; // the opening fight again, with this name over the streamer's fighter
   call: (name: string) => void; // only the name
   again: () => void; // the scene on screen, from its start
+  clash: (name?: string) => void; // the seal's stamp: a flash, a shockwave and a fresh exchange
+  setLight: (level: arena3d.LightLevel) => void; // onboarding: light one more torch or seal the arena
   stop: () => void;
 };
 
@@ -79,7 +85,6 @@ const RAIDERS = 40,
     "knight pumpkin robot mushroom pirate-captain npp-frog space-soldier cat hero-knight santa ninja pixel-raptor".split(
       " ",
     );
-const HEADER = 60; // px the page's header takes at the top of the stage
 const BLOW = 1.5, // seconds one blow takes, and when in it the hit lands
   HIT = 0.62;
 
@@ -87,8 +92,11 @@ const BLOW = 1.5, // seconds one blow takes, and when in it the hit lands
 const breathe = () => new Promise<void>((go) => setTimeout(go));
 
 /** Loads the art, builds the arena and starts it. Rejects without WebGL or when a picture can't load. */
-export async function startScene({ canvas, tags, progress, copyEnd, copyLeft, calm, onFail }: Parts): Promise<Scene> {
-  const small = matchMedia("(max-width: 760px)").matches,
+export async function startScene(parts: Parts): Promise<Scene> {
+  const { canvas, tags, progress, copyEnd, copyLeft, calm, onFail } = parts,
+    { mode, initialLight, panelRect } = parts,
+    onboarding = mode === "onboarding",
+    small = matchMedia("(max-width: 760px)").matches,
     shadows = !small;
   // the art first: without it there is no arena to set up
   const ids = new Set([...Object.keys(ATTACKS), ...CROWD.map(([id]) => id), ...RAID_LOOKS]),
@@ -134,6 +142,11 @@ export async function startScene({ canvas, tags, progress, copyEnd, copyLeft, ca
   scene.add(island, lanterns.group, embers, islets.group, clouds.group, clash);
   scene.add(cubes.mesh, slash, wave, chest, ...streaks);
 
+  const torches = onboarding ? arena3d.buildPactTorches() : null,
+    arenaLighting = torches
+      ? arena3d.createArenaLighting({ scene, lights, sky, lanterns, island, islets, torches }, initialLight ?? 0, calm)
+      : null;
+  if (torches) scene.add(torches.group);
   const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: small ? 0 : 4 }),
     composer = new EffectComposer(renderer, target),
     bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.6, 0.55, 0.8),
@@ -158,11 +171,6 @@ export async function startScene({ canvas, tags, progress, copyEnd, copyLeft, ca
       seed: id.length,
       shadows,
     });
-  }
-  function tag(name: string, lead = false) {
-    const el = h("div", { class: lead ? "tag lead" : "tag" }, h("i", {}, h("b")), h("span", {}, name));
-    tags.append(el);
-    return el;
   }
   type Lead = {
     side: 1 | -1;
@@ -189,9 +197,9 @@ export async function startScene({ canvas, tags, progress, copyEnd, copyLeft, ca
     root.add(standing.group, attack.group);
     root.scale.x = -side;
     root.position.x = side * 1.45;
-    root.visible = false;
+    root.visible = onboarding;
     scene.add(root);
-    const label = tag(name, true);
+    const label = makeTag(tags, name, true);
     const place = { x: root.position.x, z: 0 };
     return {
       side,
@@ -202,7 +210,7 @@ export async function startScene({ canvas, tags, progress, copyEnd, copyLeft, ca
       ...place,
       hp: 100,
       shown: 100,
-      built: 0,
+      built: onboarding ? 1 : 0,
       down: false,
       hopAt: -9,
     };
@@ -221,7 +229,7 @@ export async function startScene({ canvas, tags, progress, copyEnd, copyLeft, ca
     f.group.rotation.y = -x * 0.13;
     if (x > 0) f.group.scale.x = -1;
     scene.add(f.group);
-    crowd.push({ f, x, z, i, label: tag(name), hopAt: -9 });
+    crowd.push({ f, x, z, i, label: makeTag(tags, name), hopAt: -9 });
     await breathe();
   }
   // raiders share one set of cubes per look, so 40 of them stay cheap
@@ -267,13 +275,7 @@ export async function startScene({ canvas, tags, progress, copyEnd, copyLeft, ca
     slashAt = -9,
     slashDir = 1,
     waveAt = -9;
-  const floats: { el: HTMLElement; at: THREE.Vector3; since: number; life: number; rise: number }[] = [];
-  function float(text: string, x: number, y: number, z: number, kind: "hit" | "crit" | "miss" | "say") {
-    const el = h("div", { class: "float " + kind }, text),
-      say = kind === "say";
-    tags.append(el);
-    floats.push({ el, at: new THREE.Vector3(x, y, z), since: now, life: say ? 1.9 : 1.15, rise: say ? 0.15 : 0.75 });
-  }
+  const floats: LabelFloat[] = [];
   function shock(x: number, z: number) {
     wave.position.set(x, 0.075, z);
     waveAt = now;
@@ -302,7 +304,7 @@ export async function startScene({ canvas, tags, progress, copyEnd, copyLeft, ca
     beat = next;
     beatAt = now;
     chestStep = 0;
-    leads = beat === GUESTS ? guests : hosts;
+    leads = onboarding ? hosts : beat === GUESTS ? guests : hosts;
     for (const f of everyone)
       if (!leads.includes(f)) {
         f.root.visible = false;
@@ -312,7 +314,7 @@ export async function startScene({ canvas, tags, progress, copyEnd, copyLeft, ca
         f.down = false;
       }
     newDuel(beat === LOOT || beat === RAID ? 1.6 : 2);
-    if (beat === GUESTS) float("!fight @suki", -1.45, 3.3, 0, "say");
+    if (beat === GUESTS) makeFloat(tags, floats, now, "!fight @suki", -1.45, 3.3, 0, "say");
     for (const r of raiders) {
       const { x, z } = r.group.position;
       r.landed = false;
@@ -345,7 +347,7 @@ export async function startScene({ canvas, tags, progress, copyEnd, copyLeft, ca
     if (blow.crit) slashAt = now;
     slashDir = dir;
     slash.position.set(at - dir * 0.75, 1.25, 0.75);
-    if (!blow.damage) return float("miss", x, 2.7, 0.4, "miss");
+    if (!blow.damage) return makeFloat(tags, floats, now, "miss", x, 2.7, 0.4, "miss");
     foe.hp = blow.left;
     foe.hopAt = now;
     flash = blow.crit ? 1 : 0.55;
@@ -353,7 +355,7 @@ export async function startScene({ canvas, tags, progress, copyEnd, copyLeft, ca
       shake = blow.crit ? 1 : 0.45;
       slow = blow.crit || !blow.left ? 0.16 : 0.5;
     }
-    float("-" + blow.damage, x, 2.8, 0.5, blow.crit ? "crit" : "hit");
+    makeFloat(tags, floats, now, "-" + blow.damage, x, 2.8, 0.5, blow.crit ? "crit" : "hit");
     const sparks = [0xffd9a0, 0xff7a2a, 0xc23a28];
     cubes.burst(at, 1.3, 0.3, blow.crit ? 90 : 40, blow.crit ? 3.4 : 2.3, sparks, 0.055, dir * 2.2);
     shock(x, 0);
@@ -367,7 +369,7 @@ export async function startScene({ canvas, tags, progress, copyEnd, copyLeft, ca
     let actor: Lead | null = null,
       swing = 0; // -0.3 draws back, 1 is the full lunge
     const blow = blows[turn];
-    if (!aside && overAt < 0 && now >= turnAt && blow) {
+    if (!onboarding && !aside && overAt < 0 && now >= turnAt && blow) {
       const t = now - turnAt,
         foe = leads[blow.by ? 0 : 1];
       actor = leads[blow.by];
@@ -395,7 +397,7 @@ export async function startScene({ canvas, tags, progress, copyEnd, copyLeft, ca
           if (now - f.hopAt > 1.1) f.hopAt = now; // the winner hops
         }
     if (overAt > 0 && now - overAt > 3.6) newDuel(1.7);
-    const spot = aside ? 4.6 : beat === GUESTS ? 1.25 : 1.45;
+    const spot = onboarding ? (W / H < 0.8 ? 1.45 : 2.95) : aside ? 4.6 : beat === GUESTS ? 1.25 : 1.45;
     for (const f of leads) {
       const acting = actor === f,
         lunge = acting ? -Math.max(0, swing) * 1.5 - Math.min(0, swing) * 1.2 : 0,
@@ -403,8 +405,10 @@ export async function startScene({ canvas, tags, progress, copyEnd, copyLeft, ca
         won = overAt > 0;
       f.shown += (f.hp - f.shown) * (1 - Math.exp(-dt * 8));
       f.built = Math.min(1, f.built + dt * 0.55);
-      f.x += (f.side * (spot + lunge) - f.x) * (1 - Math.exp(-dt * (acting ? 26 : 5)));
-      f.z += ((aside ? -1.4 : 0) - f.z) * (1 - Math.exp(-dt * 4));
+      f.x = onboarding
+        ? f.side * spot
+        : f.x + (f.side * (spot + lunge) - f.x) * (1 - Math.exp(-dt * (acting ? 26 : 5)));
+      f.z = onboarding ? 0.2 : f.z + ((aside ? -1.4 : 0) - f.z) * (1 - Math.exp(-dt * 4));
       const reel = f.hp < 100 && hop < 0.4 && !won ? Math.sin((hop / 0.4) * Math.PI) : 0,
         jump = hop < 0.5 ? Math.sin((hop / 0.5) * Math.PI) * (won ? 0.55 : 0.12) : 0;
       f.root.position.set(f.x + f.side * reel * 0.45, jump, f.z);
@@ -451,7 +455,7 @@ export async function startScene({ canvas, tags, progress, copyEnd, copyLeft, ca
     if (looter === undefined || down < 1.5 + (chestStep - 2) * 0.62) return;
     chestStep++;
     const c = crowd[looter]!; // in range
-    float("!loot", c.x, 2.15, c.z, "say");
+    makeFloat(tags, floats, now, "!loot", c.x, 2.15, c.z, "say");
     c.hopAt = now + 0.75;
     for (let n = 0; n < 16; n++) {
       const start = new THREE.Vector3(between(-0.3, 0.3), 0.9, 0.7),
@@ -511,14 +515,19 @@ export async function startScene({ canvas, tags, progress, copyEnd, copyLeft, ca
     H = 1,
     quality = 0;
   function shoot(dt: number) {
+    const tall = W / H < 0.8;
+    if (onboarding) {
+      if (beat !== 0) enter(0);
+      shake = arena3d.frameOnboarding(camera, pos, look, W, H, dt, now, calm, pointer, shake);
+      return;
+    }
     const at = clamp(progress() / 4) * 4,
       b = calm ? Math.round(at) : at,
       i = Math.min(3, Math.floor(b)),
       k = ease(range(b - i, 0.22, 0.78)),
       a = SHOTS[i]!, // in range
       z = SHOTS[i + 1]!, // in range
-      on = Math.round(b),
-      tall = W / H < 0.8;
+      on = Math.round(b);
     if (on !== beat) enter(on);
     pos.fromArray(a.p).lerp(spare.fromArray(z.p), k);
     look.fromArray(a.l).lerp(spare.fromArray(z.l), k);
@@ -549,43 +558,26 @@ export async function startScene({ canvas, tags, progress, copyEnd, copyLeft, ca
     const side = THREE.MathUtils.lerp(a.side, z.side, k);
     camera.setViewOffset(W, H, tall ? 0 : -side * W * 0.17, tall ? -H * 0.16 : side ? 0 : -H * 0.1, W, H);
   }
-  function place(el: HTMLElement, at: THREE.Vector3, visible: boolean, opacity = 1) {
-    spare.copy(at).project(camera);
-    const y = Math.max(HEADER + el.offsetHeight, (0.5 - spare.y * 0.5) * H),
-      // kept inside the stage and under the page's header, so a long name or a high number isn't cut off or on a link
-      half = Math.min(el.offsetWidth / 2, W / 2),
-      x = Math.min(W - half, Math.max(half, (spare.x * 0.5 + 0.5) * W)),
-      on = visible && spare.z < 1 && y - el.offsetHeight >= covered && x + half + 8 <= edge;
-    el.style.opacity = on ? String(opacity) : "0";
-    if (!on) return;
-    el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-100%)`;
-  }
-  const over = new THREE.Vector3();
-  let covered = 0, // a label that would touch the copy is left out
-    edge = Infinity;
   function labels() {
-    covered = copyEnd();
-    edge = copyLeft();
-    for (const f of everyone) {
-      over.copy(f.root.position).y += f.idle.height + 0.28;
-      place(f.label, over, leads.includes(f) && !f.down && f.built > 0.9 && beat <= GUESTS);
-      f.label.querySelector("b")!.style.width = f.shown.toFixed(0) + "%"; // tag() made it
-    }
-    for (const c of crowd) {
-      over.set(c.x, 1.65 + c.f.group.position.y, c.z);
-      place(c.label, over, beat === LOOT && !small && now - beatAt > 0.5);
-    }
-    for (let i = floats.length - 1; i >= 0; i--) {
-      const f = floats[i]!, // in range
-        t = (now - f.since) / f.life;
-      if (t >= 1) {
-        f.el.remove();
-        floats.splice(i, 1);
-        continue;
-      }
-      over.copy(f.at).y += easeOut(t) * f.rise;
-      place(f.el, over, true, 1 - range(t, 0.7, 1));
-    }
+    drawLabels({
+      camera,
+      spare,
+      W,
+      H,
+      copyEnd,
+      copyLeft,
+      panelRect,
+      beat,
+      leadUpTo: GUESTS,
+      crowdAt: LOOT,
+      small,
+      now,
+      beatAt,
+      everyone,
+      leads,
+      crowd,
+      floats,
+    });
   }
 
   // ---- drawing
@@ -606,6 +598,7 @@ export async function startScene({ canvas, tags, progress, copyEnd, copyLeft, ca
     if (!canvas.clientWidth || !canvas.clientHeight) return; // the page shows its pictures instead
     W = canvas.clientWidth;
     H = canvas.clientHeight;
+    arenaLighting?.layout(W / H < 0.8);
     const most = Math.min(devicePixelRatio || 1, small ? 1.5 : 2, Math.sqrt((2560 * 1440) / (W * H))),
       ratio = most * QUALITY[quality]!; // in range
     renderer.setPixelRatio(ratio);
@@ -646,13 +639,16 @@ export async function startScene({ canvas, tags, progress, copyEnd, copyLeft, ca
     embers.material.uniforms.uTime.value = now;
     embers.material.uniforms.uBurst.value = flash * 2;
     for (const m of clouds.mats) m.uniforms.uTime.value = now;
-    lights.warm.forEach((l, i) => (l.intensity = 16 + Math.sin(now * 7 + i * 2) * 1.5));
-    for (const f of lanterns.flames) f.mesh.material.emissiveIntensity = 2.8 + Math.sin(now * 9 + f.seed) * 0.4;
+    if (arenaLighting) arenaLighting.apply(dt, now, flash);
+    else {
+      lights.warm.forEach((l, i) => (l.intensity = 16 + Math.sin(now * 7 + i * 2) * 1.5));
+      for (const f of lanterns.flames) f.mesh.material.emissiveIntensity = 2.8 + Math.sin(now * 9 + f.seed) * 0.4;
+      island.userData.rune.uI.value = 1.1 + flash * 1.6;
+    }
     islets.list.forEach((islet, i) => {
       islet.g.position.y = islet.y + Math.sin(now * 0.4 + islet.seed) * 0.25;
       islet.g.rotation.y = now * 0.03 * (i % 2 ? 1 : -1);
     });
-    island.userData.rune.uI.value = 1.1 + flash * 1.6;
     island.userData.rune.uTime.value = now;
     if (!draw) return;
     labels();
@@ -752,8 +748,16 @@ export async function startScene({ canvas, tags, progress, copyEnd, copyLeft, ca
   sight.observe(canvas);
   if (!calm) requestAnimationFrame(loop);
 
-  const call = (name: string) => {
-    hosts[0].label.querySelector("span")!.textContent = name; // tag() made it
+  const call = (name: string) => setTagText(hosts[0].label, name);
+  let lightAt: arena3d.LightLevel = initialLight ?? 0;
+  const setLight = (level: arena3d.LightLevel) => {
+    if (level > lightAt && level < 4 && !calm) {
+      const s = arena3d.torchSpots(W / H < 0.8)[level - 1]!; // in range: 1, 2 or 3
+      cubes.burst(s.x, s.flameY, s.z, 28, 2.4, [0xffd9a0, 0xff9a40, 0xe0b45a], 0.06);
+    }
+    lightAt = level;
+    arenaLighting?.setLevel(level);
+    if (calm) safely(() => step(0));
   };
   return {
     call: (name) => {
@@ -773,6 +777,23 @@ export async function startScene({ canvas, tags, progress, copyEnd, copyLeft, ca
         enter(beat);
         if (calm) still(beat === GUESTS);
       }),
+    clash: (name) => {
+      if (name) call(name);
+      safely(() => {
+        arenaLighting?.setLevel(4);
+        flash = 0.95;
+        shock(0, 0);
+        cubes.burst(0, 1.35, 0.3, small ? 35 : 60, 3.2, [0xffd9a0, 0xff9a40, 0xe0b45a], 0.065);
+        if (calm) {
+          shake = 0;
+          step(0);
+        } else {
+          shake = 0.6;
+          newDuel(0.15);
+        }
+      });
+    },
+    setLight,
     stop,
   };
 }

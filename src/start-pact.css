@@ -1,0 +1,394 @@
+/* /start?confirm=1 pact: chat, three torches and the wax seal. Tokens come from public/dashboard.css. */
+.is-pact #signup-title,
+.is-pact #signup-text,
+.is-pact #signup-actions {
+  display: none;
+}
+.pact {
+  --pact-wax-hi: #cf3b2d;
+  --pact-wax: #a3231c;
+  --pact-wax-deep: #5e110d;
+  --pact-wax-hot: #e34a34;
+  --pact-wax-mark: #f4d9a0;
+  --pact-flame-core: #ffe49c;
+  --pact-ember: #ff9a3c;
+  width: 100%;
+  min-width: 0;
+  overflow-x: hidden;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  display: flex;
+  flex-direction: column;
+}
+.pact-head {
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.pact-channel {
+  min-width: 0;
+  line-height: 1.2;
+  font-family: var(--font-display);
+  font-weight: 650;
+  font-size: var(--text-md);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.pact-torches {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+  width: 100%;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.pact-torch {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: var(--space-1) 0 5px;
+  border-bottom: 2px solid var(--border);
+  font-size: var(--text-xs);
+  line-height: 1.2;
+  color: var(--text-3);
+  transition:
+    color 0.2s ease,
+    border-color 0.2s ease;
+}
+.pact-pip {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  transform: rotate(45deg);
+  background: var(--border-strong);
+  transition:
+    background 0.2s ease,
+    box-shadow 0.2s ease;
+}
+.pact-torch[data-lit="true"] {
+  color: var(--accent-hover);
+  border-bottom-color: var(--trim);
+}
+.pact-torch[data-lit="true"] .pact-pip {
+  background: var(--warning);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--warning) 70%, transparent);
+}
+.pact-log {
+  height: 172px;
+  overflow-y: auto;
+  padding: var(--space-3) var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  font-size: var(--text-md);
+  line-height: 1.45;
+}
+.pact-log.is-scrolled {
+  mask-image: linear-gradient(to bottom, transparent, #000 20px);
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 20px);
+}
+.pact-log p {
+  margin: 0;
+  color: var(--text);
+}
+.pact-dots {
+  color: var(--text-2);
+  animation: pact-blink 0.8s infinite;
+}
+@keyframes pact-blink {
+  50% {
+    opacity: 0.35;
+  }
+}
+.pact-foot {
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.pact-foot .btn {
+  min-height: 44px;
+}
+.pact-foot #pact-next {
+  min-height: 44px;
+  justify-content: center;
+  text-align: center;
+}
+.pact-foot .pact-other {
+  min-height: 44px;
+  padding: 0 var(--space-2);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-2);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  justify-content: center;
+}
+.pact-foot .pact-other:hover:not(:disabled) {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text);
+}
+.pact-foot .pact-other:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.pact-seal-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+}
+.pact-seal {
+  --p: 0;
+  position: relative;
+  flex: 0 0 auto;
+  width: 104px;
+  height: 104px;
+  border-radius: 50%;
+  overflow: visible;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  background: conic-gradient(var(--accent) calc(var(--p, 0) * 1%), var(--border) 0);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--bg) 70%, transparent);
+}
+.pact-seal:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.pact-seal:disabled {
+  cursor: default;
+}
+.pact-seal-wax {
+  position: absolute;
+  inset: 6px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  transition:
+    transform 0.14s ease,
+    filter 0.14s ease;
+}
+.pact-seal-blob {
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: visible;
+}
+.pact-wax-stop-hi {
+  stop-color: var(--pact-wax-hi);
+}
+.pact-wax-stop-mid {
+  stop-color: var(--pact-wax);
+}
+.pact-wax-stop-deep {
+  stop-color: var(--pact-wax-deep);
+}
+.pact-wax-edge {
+  fill: url(#pact-wax-grad);
+  stroke: var(--pact-wax-deep);
+  stroke-width: 2;
+}
+.pact-wax-dish {
+  fill: var(--pact-wax-deep);
+  opacity: 0.28;
+}
+.pact-wax-rim-outer {
+  fill: none;
+  stroke: var(--pact-wax-deep);
+  stroke-width: 3;
+  opacity: 0.65;
+}
+.pact-wax-rim-inner {
+  fill: none;
+  stroke: var(--pact-wax-hi);
+  stroke-width: 1.2;
+  opacity: 0.55;
+}
+.pact-seal-mark-shadow {
+  fill: var(--pact-wax-deep);
+  opacity: 0.7;
+}
+.pact-seal-mark {
+  fill: var(--pact-wax-mark);
+}
+.pact-seal.is-holding .pact-seal-wax,
+.pact-seal:active:not(:disabled) .pact-seal-wax {
+  transform: scale(0.91) translateY(2px);
+  filter: brightness(1.14) saturate(1.18) drop-shadow(0 0 12px color-mix(in srgb, var(--pact-wax-hot) 65%, transparent));
+}
+.pact-seal.is-stamped .pact-seal-wax {
+  animation: pact-stamp 0.42s cubic-bezier(0.2, 1.55, 0.35, 1);
+}
+@keyframes pact-stamp {
+  0% {
+    transform: scale(1.26) translateY(-4px);
+  }
+  38% {
+    transform: scale(0.86) translateY(3px);
+  }
+  68% {
+    transform: scale(1.04) translateY(0);
+  }
+  100% {
+    transform: none;
+  }
+}
+.pact-embers {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.pact-embers i {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  margin: -2px 0 0 -2px;
+  opacity: 0;
+  background: var(--pact-ember);
+}
+.pact-embers i:nth-child(even) {
+  background: var(--accent-hover);
+}
+.pact-embers i:nth-child(3n) {
+  background: var(--pact-flame-core);
+}
+.pact-embers i:nth-child(1) {
+  --dx: -52px;
+  --dy: -24px;
+}
+.pact-embers i:nth-child(2) {
+  --dx: 0px;
+  --dy: -58px;
+}
+.pact-embers i:nth-child(3) {
+  --dx: 50px;
+  --dy: -28px;
+}
+.pact-embers i:nth-child(4) {
+  --dx: 58px;
+  --dy: 6px;
+}
+.pact-embers i:nth-child(5) {
+  --dx: 44px;
+  --dy: 44px;
+}
+.pact-embers i:nth-child(6) {
+  --dx: -8px;
+  --dy: 56px;
+}
+.pact-embers i:nth-child(7) {
+  --dx: -50px;
+  --dy: 38px;
+}
+.pact-embers i:nth-child(8) {
+  --dx: -58px;
+  --dy: -4px;
+}
+.pact-seal.is-stamped .pact-embers i {
+  animation: pact-ember-burst 0.52s cubic-bezier(0.15, 0.85, 0.3, 1) forwards;
+}
+@keyframes pact-ember-burst {
+  0% {
+    opacity: 1;
+    transform: translate(0, 0) scale(1.2);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--dx), var(--dy)) scale(0.2);
+  }
+}
+.pact-seal-copy {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.pact-seal-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 650;
+  font-size: var(--text-md);
+  color: var(--text);
+}
+.pact-legal {
+  margin: 2px 0 0;
+  font-size: var(--text-sm);
+  color: var(--text-2);
+}
+.pact-seal-status {
+  margin: 2px 0 0;
+  font-size: var(--text-xs);
+  color: var(--text-2);
+  min-height: 0;
+}
+.pact-seal-status:empty {
+  display: none;
+}
+@media (max-width: 760px) {
+  .pact {
+    width: 100%;
+  }
+  .pact-head {
+    padding: var(--space-2) var(--space-3);
+    gap: var(--space-1);
+  }
+  .pact-channel {
+    font-size: var(--text-sm);
+  }
+  .pact-log {
+    height: 124px;
+    padding: var(--space-2) var(--space-3);
+    font-size: var(--text-sm);
+  }
+  .pact-foot {
+    padding: var(--space-2) var(--space-3);
+    gap: var(--space-1);
+  }
+  .pact-foot #pact-next {
+    flex: 1 0 100%;
+    width: 100%;
+    justify-content: center;
+  }
+  .pact-seal {
+    width: 96px;
+    height: 96px;
+  }
+  .pact-seal-title {
+    font-size: var(--text-sm);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pact-torch,
+  .pact-pip {
+    transition: none;
+    animation: none;
+  }
+  .pact-dots,
+  .pact-seal.is-stamped .pact-seal-wax,
+  .pact-embers i {
+    animation: none;
+  }
+  .pact-seal-wax {
+    transition: none;
+  }
+  .pact-seal.is-holding .pact-seal-wax,
+  .pact-seal:active:not(:disabled) .pact-seal-wax {
+    transform: none;
+    filter: none;
+  }
+  .pact-embers {
+    display: none;
+  }
+}

@@ -4,6 +4,7 @@ import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { CHANNELS, handleAuth, record } from "../server/auth.ts";
 import { forgetChannel } from "../server/channels.ts";
+import { TERMS_VERSION } from "../server/terms.ts";
 import { asEnv, must } from "./fakes.ts";
 import { ORIGIN, SECRETS, sqliteAuth } from "./worker-fakes.ts";
 
@@ -80,7 +81,10 @@ async function signIn(
   if (to === "/start/?confirm=1") {
     assert.deepEqual(joins, [], "nothing joins before the person confirms the channel");
     const yes = await handleAuth(
-      new Request(ORIGIN + "/auth/confirm?user=" + as.id, { method: "POST", headers: { Cookie: cookiesOf(callback) } }),
+      new Request(ORIGIN + "/auth/confirm?user=" + as.id + "&terms=" + TERMS_VERSION, {
+        method: "POST",
+        headers: { Cookie: cookiesOf(callback) },
+      }),
       env,
       undefined,
       joinChat,

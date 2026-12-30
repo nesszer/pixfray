@@ -34,13 +34,22 @@ section. A section that doesn't apply to your channel, or that a moderator may n
 **Chat connection** only where there is a bot to connect, and "Turn PixFray off" only for the broadcaster or the site
 owner. The marks the switcher shows are the same state the page already shows.
 
+When the channel's own broadcaster has not agreed to the current terms, one calm notice sits above the tabs: it links the Terms and Privacy page and has an **I agree** button. It hides once saved and blocks nothing, so chat, duels, the overlay and all controls keep working. Only the broadcaster sees it, not moderators or the site owner on someone else's channel. If saving fails, the notice stays open, says why, and **I agree** can be tried again.
+
 ## 1. Sign in on /start
 
-Open `https://pixfray.xyz/start/` (it shares the home page at `/`). Type your channel and press **Start the fight** to see an example first, if you like;
+Open `https://pixfray.xyz/start/`: it redirects to the home page at `/` for sign-in. Type your channel and press **Start the fight** to see an example first, if you like;
 that part needs no sign-in and changes nothing. Then click **Sign in with Twitch**, as the Twitch account you
-stream on. Back on /start, PixFray asks **Set up PixFray on \<your name\>?** Nothing turns on and the bot stays out
-of every chat until you press **Yes, set it up**. PixFray turns on for that channel only; nobody can turn it on for
-someone else's. The question waits 10 minutes; after that, sign in again.
+stream on. After Twitch returns you to `/start/`, the dedicated full-screen onboarding screen asks which channel to set up. Nothing turns on and the bot stays out
+of every chat until you agree. If you have not agreed to the current terms, the question is a short chat with the
+PixFray bot over the arena: it checks the channel name, makes three points (the bot joins chat and only keeps what
+people send with `!feedback`, you stay in charge and can pause duels or turn PixFray off, and keep it clean under
+Twitch's rules), and each answer lights one of three torches. When all three burn, on a mouse or touch screen hold
+the wax seal for about 0.7 seconds to stamp it; with a keyboard or screen reader one press stamps it. The Terms and
+Privacy page links are shown beside the seal, and nothing counts as agreed before the seal. A reload starts the chat again. If you already agreed to the current terms, the short question
+(**Open Stream setup for \<your name\>?** or **Set up PixFray on \<your name\>?**) opens with **Yes, set it up** as
+before. PixFray turns on for that channel only; nobody can turn it on for someone else's. The question waits 10
+minutes; after that, sign in again. If agreeing fails, the seal opens again and you can retry with the torches still lit.
 
 - Some sites show Cloudflare's "not a bot" check above the button. Finish it first; if sign-in sends you back with
   "The check that you're not a bot didn't pass or ran out of time", finish it again and sign in.
@@ -55,12 +64,14 @@ someone else's. The question waits 10 minutes; after that, sign in again.
 - If you cancel those permissions, /start offers **Set up without these permissions**. Only you
   can then open your mod controls, and the bot stays out of your chat, until you click **Add the
   PixFray bot** and **Connect mod access** in the checklist.
-- If the question names the wrong account, press **Use another account**. Nothing is set up on it. Twitch signs in
+- If the question names the wrong account, press **Use another account** (it stays available until the seal sends the yes). Nothing is set up on it. Twitch signs in
   whichever account your browser has open there, so log out on twitch.tv, log in to your streaming account, then come
   back and sign in.
 - If you notice only later, Stream setup says **Setting up \<name\>. Not the account you stream on?** until the overlay
   is in OBS. **Switch account** opens the same steps. Turn the wrong channel off with **Turn PixFray off** on its
   mod controls page first.
+
+On your channel's viewer page, signed-out viewers see one small line by **Sign in to save**: "By signing in you agree to the Terms." with the Terms link; it hides once they sign in.
 
 After sign-in you land on the Stream setup tab of your mod controls, open at its **Setup steps** section
 (`/admin/?channel=<you>#chat/steps`). Later, opening `/admin/` while

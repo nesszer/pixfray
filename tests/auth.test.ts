@@ -535,7 +535,7 @@ test("a room or auth route whose binding throws gets the Worker's error answer, 
   ])
     assert.deepEqual(r, { status: 503, body: { error: "Service unavailable; check owner diagnostics" } });
 });
-test("pages: / and /start/ serve the arena, /?channel= the fighter page, /play/ the example duel", async () => {
+test("pages: / serves the arena, /start/ redirects to it, /?channel= the fighter page, /play/ the example duel", async () => {
   const f = environment(ECHO);
   const get = (path: string, headers?: Record<string, string>) =>
     worker.fetch(req(path, "GET", undefined, undefined, headers), f.env);
@@ -544,9 +544,22 @@ test("pages: / and /start/ serve the arena, /?channel= the fighter page, /play/ 
     assert.equal(r.status, status, path);
     return r.headers.get("Location");
   };
-  for (const path of ["/", "/?signed_in=1", "/index.html", "/start/"]) {
+  for (const path of ["/", "/?signed_in=1", "/index.html"]) {
     const r = await get(path);
     assert.equal(await r.text(), "asset /start/", path);
+    assert.equal(r.headers.get("Content-Security-Policy"), START_CSP, path);
+    assert.equal(r.headers.get("X-Frame-Options"), "DENY", path);
+  }
+  assert.equal(await moved("/start", 301), ORIGIN + "/start/");
+  assert.equal(await moved("/start/", 302), ORIGIN + "/");
+  assert.equal(await moved("/start/?ref=discord", 302), ORIGIN + "/?ref=discord");
+  assert.equal(await moved("/start/?invite=abc", 302), ORIGIN + "/?invite=abc");
+  assert.equal(await moved("/start/onboarding/", 302), ORIGIN + "/");
+  assert.equal(await moved("/start/onboarding/?confirm=1", 302), ORIGIN + "/start/?confirm=1");
+  for (const path of ["/start/?confirm=1", "/start/?error=full", "/start/?switch=1"]) {
+    const r = await get(path);
+    assert.equal(r.status, 200, path);
+    assert.equal(await r.text(), "asset /start/onboarding/", path);
     assert.equal(r.headers.get("Content-Security-Policy"), START_CSP, path);
     assert.equal(r.headers.get("X-Frame-Options"), "DENY", path);
   }

@@ -25,7 +25,8 @@
 .fight-stage.practicing .showcase-tag {
   display: none;
 }
-.fight:has(#showcase.practicing) #win-link {
+.fight:has(#showcase.practicing) #win-link,
+.fight:has(#showcase.practicing) #viewer-terms {
   display: none;
 }
 /* The Try button is hidden here by its hidden attribute, which takes its row with it. The bar keeps the row's 48 px, so the "On stream" preview stays the same height as outside practice. */

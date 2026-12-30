@@ -8,6 +8,7 @@ import { parseChannelRows } from "./parse.ts";
 import type { TwitchUser, HelixUser } from "./auth.ts";
 import type { Env } from "./env.ts";
 import { storeReads } from "./request-auth.ts";
+import { listTermsMap, TERMS_VERSION } from "./terms.ts";
 import type { Reads } from "./request-auth.ts";
 
 /** Who turned a channel off. */
@@ -340,9 +341,16 @@ export async function setPaused(
 
 // Owner view for /admin/dev: live channels, newest first.
 export async function overview(env: Env) {
-  const channels = await listRecords(env, "channel:");
+  const [channels, terms] = await Promise.all([listRecords(env, "channel:"), listTermsMap(env)]);
+  const summaryOf = (id: string) => {
+    const rec = terms?.get(id);
+    return rec ? { version: rec.version, at: rec.at } : null;
+  };
   return {
     builtin: CHANNELS,
+    builtinTerms: Object.fromEntries(CHANNELS.map((login) => [login, summaryOf(BUILTIN_IDS[login] || "")])),
+    termsKnown: terms !== null,
+    currentVersion: TERMS_VERSION,
     max: MAX_CHANNELS,
     channels: channels
       .map((r) => ({
@@ -351,6 +359,7 @@ export async function overview(env: Env) {
         pausedAt: r.value.pausedAt || 0,
         pausedBy: r.value.pausedBy || "",
         ...(r.value.review ? { review: r.value.review } : {}),
+        terms: summaryOf(r.value.id),
       }))
       .sort((a, b) => b.enabledAt - a.enabledAt),
   };

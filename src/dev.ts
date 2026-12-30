@@ -12,6 +12,7 @@ import {
   parseVersions,
 } from "./parse.ts";
 import type { Channel, Channels, Progress, Signups, TargetVersions } from "./parse.ts";
+import { channelTerms, termsCell } from "./dev-terms.ts";
 import { $, api, busy, button, emptyRow, errorText, h, on, row, setStatus, signOut, signOutEverywhere } from "./ui.ts";
 import { webLink } from "./ui.ts";
 // The /api/dev/* answers the page lists from are parsed where they arrive (src/parse.ts); the smaller ones (diagnostics,
@@ -500,7 +501,6 @@ on("#save-config", (b) =>
     loadConfig();
   }),
 );
-
 // ---------- channels (server/channels.ts) ----------
 // renderChannels draws the channel table and the sign-up steps from S alone, so both always agree. An answer
 // that a later request or a turn on or off has overtaken is dropped, so an old list or error can't replace a newer one.
@@ -695,6 +695,7 @@ function renderChannels() {
               ? "Off since " + fmtTime(c.pausedAt)
               : "–",
       ),
+      termsCell(channelTerms(d, c, login), d.currentVersion || "", fmtTime),
       h(
         "td",
         {},
@@ -730,7 +731,7 @@ function renderChannels() {
       ...d.channels.filter((c) => !c.review).map((c) => row(c.login, c.pausedAt ? "off" : "on", c)),
     ],
     "No channels.",
-    6,
+    7,
   );
   const on = d.builtin.length + d.channels.filter((c) => !c.pausedAt).length;
   const done = Object.values(S.progress).filter((p) => p.overlays > 0).length;

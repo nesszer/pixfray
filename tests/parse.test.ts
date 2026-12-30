@@ -14,6 +14,7 @@ import { listRecords } from "../server/channels.ts";
 import { usage } from "../server/cloudflare.ts";
 import { eventsubSecret, signEventsub } from "../server/eventsub.ts";
 import { ensureUploadSchema, handleRoomAssets } from "../server/uploads.ts";
+import { TERMS_VERSION } from "../server/terms.ts";
 import { asEnv, fakeCtx, fakeSql, type Loose } from "./fakes.ts";
 import { INTERNAL, SECRETS, call, memoryAuth, namespace, realRooms, req, roomCall, signedIn } from "./worker-fakes.ts";
 
@@ -992,7 +993,18 @@ test("sign-up: an unreadable past-broadcast list makes the streamer check say un
   );
   const asked = await oauth(f, "?signup=1");
   assert.equal(asked.location, "/start/?confirm=1");
-  const yes = await worker.fetch(req("/auth/confirm?user=55", "POST", undefined, asked.cookie), f.env);
+  // This test is about the review check, so the agreement is already saved.
+  f.entries.set("terms:55", {
+    userId: "55",
+    login: "newstreamer",
+    version: TERMS_VERSION,
+    at: Date.now(),
+    where: "signup",
+  });
+  const yes = await worker.fetch(
+    req("/auth/confirm?user=55&terms=" + TERMS_VERSION, "POST", undefined, asked.cookie),
+    f.env,
+  );
   assert.equal((await yes.json<{ to: string }>()).to, "/start/?error=review");
   assert.deepEqual(f.entries.get("channel:newstreamer")?.review?.reasons, ["unchecked"]);
 });

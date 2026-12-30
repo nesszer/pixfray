@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import worker from "../server/worker.ts";
 import { access, forgetAuthCaches, keepToken, openBroadcaster } from "../server/auth.ts";
 import { forgetChannel } from "../server/channels.ts";
+import { TERMS_VERSION } from "../server/terms.ts";
 import { asEnv, must } from "./fakes.ts";
 import { ORIGIN, OWNER, SECRETS, builtinIds, sqliteAuth, twitchSignIn } from "./worker-fakes.ts";
 
@@ -32,7 +33,7 @@ async function signUp(t: TestContext, env: Env, as: typeof STREAMER) {
     .getSetCookie()
     .map((c) => must(c.split(";")[0]))
     .join("; ");
-  const yes = new Request(ORIGIN + "/auth/confirm?user=" + as.id, {
+  const yes = new Request(ORIGIN + "/auth/confirm?user=" + as.id + "&terms=" + TERMS_VERSION, {
     method: "POST",
     headers: { Cookie, Origin: ORIGIN },
   });

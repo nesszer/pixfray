@@ -1,0 +1,270 @@
+/* /start/ onboarding document: the sign-in card over the 3D night arena. Tokens come from public/dashboard.css.
+   The home page keeps src/start.css; this page is only the streamer's sign-up and question flow. */
+.onboard-bar {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 48px;
+  padding: var(--space-1) var(--space-4);
+  pointer-events: none;
+}
+.onboard-bar a {
+  pointer-events: auto;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+}
+.onboard-bar .brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text);
+  font: 650 22px / 1.2 var(--font-display);
+  letter-spacing: 0.01em;
+  text-decoration: none;
+}
+.onboard-bar .brand .mark {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  fill: var(--accent);
+}
+.onboard-home {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.onboard-home:hover {
+  color: var(--text);
+}
+.onboard-stage {
+  position: relative;
+  min-height: 100vh;
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 56px var(--space-4) var(--space-4);
+  overflow-x: hidden;
+  isolation: isolate;
+  background: var(--topbar);
+}
+#ring-scene,
+.ring-tags {
+  position: fixed;
+  inset: 0;
+  display: none;
+  width: 100%;
+  height: 100%;
+}
+.is-live :is(#ring-scene, .ring-tags) {
+  display: block;
+}
+#ring-scene {
+  z-index: 0;
+  opacity: 0;
+  transition: opacity 0.45s;
+}
+[data-scene="live"] #ring-scene {
+  opacity: 1;
+}
+.ring-tags {
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+}
+.tag,
+.float {
+  position: absolute;
+  top: 0;
+  left: 0;
+  opacity: 0;
+  white-space: nowrap;
+  will-change: transform;
+}
+.tag span {
+  display: block;
+  width: max-content;
+  max-width: min(240px, 60vw);
+  margin: auto;
+  padding: var(--space-1) var(--space-2);
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--topbar);
+  font: 700 var(--text-sm) / 1.15 var(--font-sans);
+  text-overflow: ellipsis;
+}
+.tag i {
+  display: none;
+  width: 96px;
+  height: 8px;
+  margin: 0 auto var(--space-1);
+  border: 1px solid var(--border-strong);
+  background: var(--topbar);
+}
+.tag.lead i {
+  display: block;
+}
+.tag b {
+  display: block;
+  height: 100%;
+  background: var(--positive);
+}
+.float {
+  color: var(--text);
+  font: 800 40px / 1 var(--font-sans);
+  text-shadow:
+    0 3px 0 var(--topbar),
+    0 0 4px var(--topbar);
+}
+.float.crit {
+  color: var(--accent);
+  font-size: 72px;
+}
+.float.miss {
+  font-size: var(--text-xl);
+}
+.float.say {
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--text);
+  color: var(--on-accent);
+  font: 600 var(--text-md) / 1.4 var(--font-mono);
+  text-shadow: none;
+}
+/* No-WebGL still picture: stepped brightness follows the same light level as the arena torches. */
+.onboard-stage::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  display: none;
+  pointer-events: none;
+  background: var(--topbar) url("/assets/scene/start-wide-4.webp") center 55% / 210% auto no-repeat;
+  filter: brightness(0.22) saturate(0.75);
+  transition: filter 0.45s ease;
+}
+[data-scene="still"] .onboard-stage::before {
+  display: block;
+}
+@media (scripting: none) {
+  .onboard-stage::before {
+    display: block;
+  }
+}
+html[data-light="0"] .onboard-stage::before {
+  filter: brightness(0.22) saturate(0.75);
+}
+html[data-light="1"] .onboard-stage::before {
+  filter: brightness(0.42) saturate(0.85);
+}
+html[data-light="2"] .onboard-stage::before {
+  filter: brightness(0.64) saturate(0.92);
+}
+html[data-light="3"] .onboard-stage::before {
+  filter: brightness(0.86) saturate(0.98);
+}
+html[data-light="4"] .onboard-stage::before {
+  filter: brightness(1.08) saturate(1.08);
+}
+.onboard-slot {
+  position: relative;
+  z-index: 3;
+  width: min(520px, 100%);
+  max-width: 100%;
+}
+:root:not(.is-pact) .onboard-card {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-5);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+.onboard-card > * {
+  margin: 0;
+}
+#signup-title {
+  font-family: var(--font-display);
+  font-weight: 650;
+  font-size: var(--text-2xl);
+  line-height: 1.15;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.onboard-card p {
+  color: var(--text-2);
+}
+.onboard-card .callout {
+  background: var(--surface);
+}
+.onboard-card .signup-check {
+  min-height: 65px;
+}
+.is-pact .onboard-card {
+  display: grid;
+  gap: var(--space-2);
+  padding: 0;
+  border: 0;
+  background: none;
+}
+@media (max-width: 480px) {
+  .onboard-bar .brand {
+    gap: var(--space-1);
+    font-size: var(--text-md);
+  }
+  .onboard-bar .brand .mark {
+    width: 18px;
+    height: 18px;
+  }
+}
+@media (max-width: 350px) {
+  .onboard-bar .brand {
+    font-size: 0;
+    min-width: 44px;
+  }
+}
+@media (max-width: 760px) {
+  .onboard-stage {
+    justify-content: flex-start;
+    padding: 52px var(--space-3) var(--space-3);
+  }
+  .onboard-stage::before {
+    background: var(--topbar) url("/assets/scene/start-tall-0.webp") center / cover no-repeat;
+  }
+  .onboard-slot {
+    width: 100%;
+  }
+  :root:not(.is-pact) .onboard-card {
+    padding: var(--space-4);
+    gap: var(--space-2);
+  }
+  #signup-title {
+    font-size: var(--text-xl);
+  }
+  .signup .toolbar > .btn {
+    flex: 1 1 100%;
+    justify-content: center;
+    min-height: 44px;
+  }
+  .tag i {
+    width: 72px;
+  }
+  .float.crit {
+    font-size: 52px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #ring-scene {
+    transition: none;
+  }
+  .onboard-stage::before {
+    transition: none;
+  }
+}

@@ -105,7 +105,7 @@
   gap: var(--space-3);
   width: 100%;
 }
-:root:not(.is-asking) .choose .signup {
+.choose .signup {
   width: auto;
 }
 .choose .watch-btn {
@@ -114,7 +114,7 @@
 }
 @media (max-width: 760px) {
   .choose > *,
-  :root:not(.is-asking) .choose .signup {
+  .choose .signup {
     width: 100%;
   }
 }
@@ -136,13 +136,6 @@
    button doesn't jump down when it loads */
 .signup-check {
   min-height: 65px;
-}
-.is-asking h1 {
-  color: var(--text-2);
-  font-size: var(--text-lg);
-}
-.is-asking :is(.beat-lead, .watch-btn, .try-form, .try-hint) {
-  display: none;
 }
 
 .try-form {
@@ -446,9 +439,6 @@
   .beat h1,
   .beat > h2 {
     font-size: var(--text-2xl);
-  }
-  .is-asking h1 {
-    font-size: var(--text-md);
   }
   .beat > p,
   .beat > .beat-line {

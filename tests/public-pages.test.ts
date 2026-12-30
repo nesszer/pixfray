@@ -26,13 +26,50 @@ const ECHO = { ASSETS: { fetch: async (r: Request) => new Response("asset " + ne
 const pageEnv = () =>
   asEnv({ ...SECRETS, ...ECHO, AUTH: memoryAuth(new Map()), ROOMS: namespace(async () => Response.json({})) });
 
-test("/, /?signed_in=1, /index.html and /start/ serve the home document with START_CSP", async () => {
+test("/, /?signed_in=1 and /index.html serve the home document with START_CSP", async () => {
   const env = pageEnv();
-  for (const p of ["/", "/?signed_in=1", "/index.html", "/start/"]) {
+  for (const p of ["/", "/?signed_in=1", "/index.html"]) {
     const r = await worker.fetch(req(p), env);
     assert.equal(await r.text(), "asset /start/", p + " should serve start/index.html");
     assert.equal(r.headers.get("Content-Security-Policy"), START_CSP, p);
     assert.equal(r.headers.get("X-Frame-Options"), "DENY", p);
+  }
+});
+test("/start/ redirects to / and keeps its query, and /start -> /start/", async () => {
+  const env = pageEnv();
+  for (const [p, status, to] of [
+    ["/start", 301, "/start/"],
+    ["/start/", 302, "/"],
+    ["/start/?ref=discord", 302, "/?ref=discord"],
+    ["/start/?invite=abc", 302, "/?invite=abc"],
+    ["/start/index.html?ref=discord", 302, "/?ref=discord"],
+  ] as const) {
+    const r = await worker.fetch(req(p), env);
+    assert.equal(r.status, status, p);
+    assert.equal(r.headers.get("Location"), ORIGIN + to, p);
+  }
+});
+test("/start/ with an onboarding query serves the separate document with START_CSP", async () => {
+  const env = pageEnv();
+  for (const p of ["/start/?confirm=1", "/start/?error=full", "/start/?switch=1"]) {
+    const r = await worker.fetch(req(p), env);
+    assert.equal(r.status, 200, p);
+    assert.equal(await r.text(), "asset /start/onboarding/", p);
+    assert.equal(r.headers.get("Content-Security-Policy"), START_CSP, p);
+    assert.equal(r.headers.get("X-Frame-Options"), "DENY", p);
+  }
+});
+test("the internal onboarding path redirects to / or /start/ and is never served directly", async () => {
+  const env = pageEnv();
+  for (const [p, status, to] of [
+    ["/start/onboarding/", 302, "/"],
+    ["/start/onboarding/?confirm=1", 302, "/start/?confirm=1"],
+    ["/start/onboarding/?error=full", 302, "/start/?error=full"],
+    ["/start/onboarding/?switch=1", 302, "/start/?switch=1"],
+  ] as const) {
+    const r = await worker.fetch(req(p), env);
+    assert.equal(r.status, status, p);
+    assert.equal(r.headers.get("Location"), ORIGIN + to, p);
   }
 });
 test("with ?channel= the fighter page keeps PAGE_CSP, and /play/ serves the example duel with PAGE_CSP", async () => {

@@ -81,13 +81,33 @@ test("chat.miolaf.xyz opens miolafff's pages and sends every other page to pixfr
   assert.equal(await moved(MAIN + "/?channel=miolafff"), "served 200");
 });
 
+test("/start/ redirects to /, keeps its query and onboarding serves its own document", async () => {
+  const bare = await get(MAIN + "/start");
+  assert.equal(bare.status, 301);
+  assert.equal(bare.headers.get("Location"), MAIN + "/start/");
+  assert.equal(await moved(MAIN + "/start/"), MAIN + "/");
+  assert.equal(await moved(MAIN + "/start/?ref=discord"), MAIN + "/?ref=discord");
+  assert.equal(await moved(MAIN + "/start/?invite=abc"), MAIN + "/?invite=abc");
+  assert.equal(await moved(MAIN + "/start/onboarding/"), MAIN + "/");
+  assert.equal(await moved(MAIN + "/start/onboarding/?confirm=1"), MAIN + "/start/?confirm=1");
+  const env = environment();
+  for (const p of ["/start/?confirm=1", "/start/?error=full", "/start/?switch=1"]) {
+    const r = await get(MAIN + p, env);
+    assert.equal(r.status, 200, p);
+    assert.equal(await r.text(), "asset /start/onboarding/", p);
+    assert.equal(r.headers.get("Content-Security-Policy"), START_CSP, p);
+    assert.equal(r.headers.get("X-Frame-Options"), "DENY", p);
+  }
+});
 test("pages keep their no-framing headers when they pass through the Worker", async () => {
   for (const url of [
     MAIN + "/",
     MAIN + "/?channel=miolafff",
     MAIN + "/play/",
     MIOLAF + "/admin/?channel=miolafff",
-    MAIN + "/start/",
+    MAIN + "/start/?confirm=1",
+    MAIN + "/start/?error=full",
+    MAIN + "/start/?switch=1",
     MAIN + "/changelog/",
     MAIN + "/privacy/",
     MAIN + "/terms/",
@@ -95,8 +115,8 @@ test("pages keep their no-framing headers when they pass through the Worker", as
   ]) {
     const r = await get(url);
     assert.equal(r.headers.get("X-Frame-Options"), "DENY", url);
-    // / and /start/ (same document) add the optional Turnstile check's origin (server/security.ts START_CSP)
-    const start = url === MAIN + "/" || url === MAIN + "/start/";
+    // / and /start/ with an onboarding query add the optional Turnstile check's origin (server/security.ts START_CSP)
+    const start = url === MAIN + "/" || url.startsWith(MAIN + "/start/?");
     assert.equal(r.headers.get("Content-Security-Policy"), start ? START_CSP : PAGE_CSP, url);
     assert.equal(r.headers.get("X-Robots-Tag"), null, url);
   }

@@ -171,7 +171,9 @@ test("baseline routes keep their status, redirect and CSP", async () => {
   assert.equal(terms.headers.get("Location"), PROD + "/terms/");
   const served: [string, string][] = [
     ["/", START_CSP],
-    ["/start/", START_CSP],
+    ["/start/?confirm=1", START_CSP],
+    ["/start/?error=full", START_CSP],
+    ["/start/?switch=1", START_CSP],
     ["/play/", PAGE_CSP],
     ["/terms/", PAGE_CSP],
   ];
@@ -179,6 +181,23 @@ test("baseline routes keep their status, redirect and CSP", async () => {
     const r = await get(PROD + p);
     assert.equal(r.status, 200, p);
     assert.equal(r.headers.get("Content-Security-Policy"), csp, p);
+    if (p.startsWith("/start/")) assert.equal(r.headers.get("X-Frame-Options"), "DENY", p);
+  }
+  for (const [p, status, to] of [
+    ["/start", 301, "/start/"],
+    ["/start/", 302, "/"],
+    ["/start/?ref=discord", 302, "/?ref=discord"],
+    ["/start/?invite=abc", 302, "/?invite=abc"],
+    ["/start/onboarding/", 302, "/"],
+    ["/start/onboarding/?confirm=1", 302, "/start/?confirm=1"],
+  ] as const) {
+    const r = await get(PROD + p);
+    assert.equal(r.status, status, p);
+    assert.equal(r.headers.get("Location"), PROD + to, p);
+  }
+  for (const p of ["/start/?confirm=1", "/start/?error=full", "/start/?switch=1"]) {
+    const r = await get(PROD + p);
+    assert.equal(await r.text(), "asset /start/onboarding/", p);
   }
 });
 

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>PixFray: Set up your Twitch channel</title>
+<meta name="theme-color" content="#17110c">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="preload" href="/assets/fonts/fraunces-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/dashboard.css">
+<link rel="stylesheet" href="/src/start-onboarding.css"><link rel="stylesheet" href="/src/start-pact.css"></head>
+<body>
+<header class="onboard-bar">
+  <a class="brand" href="/"><svg class="mark" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 2h6v6H2zM12 2h6v6h-6zM7 7h6v6H7zM2 12h6v6H2zM12 12h6v6h-6z"/></svg>PixFray</a>
+  <a class="onboard-home" href="/">Back to home</a>
+</header>
+<main class="onboard-stage" id="ring-stage">
+  <canvas id="ring-scene" role="img" aria-label="3D night arena with three torches that light as you set up your channel"></canvas>
+  <div class="ring-tags" id="ring-tags" aria-hidden="true"></div>
+  <div class="onboard-slot">
+    <section class="signup onboard-card" id="signup" aria-label="Sign in">
+      <h1 id="signup-title" hidden></h1>
+      <p id="signup-text" hidden></p>
+      <p class="callout small" id="signup-problem" role="alert" hidden></p>
+      <div class="toolbar" id="signup-actions"></div>
+    </section>
+  </div>
+</main>
+<script type="module" src="/src/start-onboarding.ts"></script>
+</body></html>

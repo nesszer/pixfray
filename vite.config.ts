@@ -8,11 +8,12 @@ import { ensureDevVars } from "./scripts/lib/dev-vars.ts";
 import { linkServed, servedSources, servedVersion, stripServed } from "./scripts/lib/served.ts";
 import { MEDIAPIPE_DIR, MEDIAPIPE_FILES, MEDIAPIPE_VERSION } from "./src/tap-files.ts";
 import { convertSheets } from "./scripts/lib/webp-sheets.ts";
+import { TERMS_VERSION } from "./server/terms-version.ts";
 // Multi-page build: index.html (fighter page, /?channel=), "/admin/", "/admin/dev/", "/changelog/", "/privacy/", "/terms/", "/stream-avatars-alternative/",
-// start/index.html (3D arena home page at "/" and streamer sign-up at "/start/"), intro/index.html (example duel, served at "/play/").
+// start/index.html (3D arena home page at "/"), start/onboarding/index.html (streamer sign-up at "/start/" with ?confirm=, ?error= or ?switch=), intro/index.html (example duel, served at "/play/").
 // Add new pages here as extra inputs; files in public/ are copied as-is.
 // The pages' HTML names the site through tokens filled in from site.config.js, so a copy of PixFray needs no HTML edits:
-// %SITE_CHANNEL% (default channel), %SITE_OWNER% (owner login), %SITE_EMAIL% (owner's contact email), %SITE_ORIGIN%, %SITE_HOST% and %SITE_TEST_ORIGIN% (production and test sites), %SITE_MEDIA% (video storage), %SITE_SOURCE% (this copy's source code).
+// %SITE_CHANNEL% (default channel), %SITE_OWNER% (owner login), %SITE_EMAIL% (owner's contact email), %SITE_ORIGIN%, %SITE_HOST% and %SITE_TEST_ORIGIN% (production and test sites), %SITE_MEDIA% (video storage), %SITE_SOURCE% (this copy's source code) and %TERMS_VERSION% (from server/terms-version.ts).
 const SITE_TOKENS = {
   SITE_CHANNEL: site.defaultChannel,
   SITE_OWNER: site.owner.login,
@@ -21,13 +22,15 @@ const SITE_TOKENS = {
   SITE_HOST: new URL(site.origins.production).host,
   SITE_TEST_ORIGIN: site.origins.test,
   SITE_MEDIA: site.media,
+  TERMS_VERSION,
   SITE_SOURCE: site.source,
 };
+const TOKEN_RE = new RegExp("%(" + Object.keys(SITE_TOKENS).join("|") + ")%", "g");
 const siteTokens = {
   name: "site-tokens",
   transformIndexHtml: {
     order: "pre",
-    handler: (html) => html.replace(/%(SITE_[A-Z_]+)%/g, (m, k: keyof typeof SITE_TOKENS) => SITE_TOKENS[k] ?? m),
+    handler: (html) => html.replace(TOKEN_RE, (m, k: keyof typeof SITE_TOKENS) => SITE_TOKENS[k] ?? m),
   },
 } satisfies Plugin;
 // The pages' design sheet (public/dashboard.css) and the owner page's (public/dev.css) keep fixed names for the
@@ -199,6 +202,7 @@ export default defineConfig(({ command, isPreview }) => {
               admin: "admin/index.html",
               dev: "admin/dev/index.html",
               start: "start/index.html",
+              onboarding: "start/onboarding/index.html",
               changelog: "changelog/index.html",
               privacy: "privacy/index.html",
               terms: "terms/index.html",

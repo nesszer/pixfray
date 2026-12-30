@@ -26,12 +26,14 @@ import { renderBotCommands, renderPoints, renderPower } from "./admin/channel.ts
 import { renderPicks } from "./admin/picks.ts";
 import { initControlRoom, renderControlRoom } from "./admin/control-room.ts";
 import { initSetupSide } from "./admin/setup-side.ts";
+import { initTermsNotice, renderTermsNotice } from "./admin/terms.ts";
 import { isSectionVisible, refreshAllScrollFades } from "./admin/sections.ts";
 import "./admin/setup.css";
 import "./admin/control-room.css";
 import "./admin/sections.css";
 
 RENDER.all = [
+  renderTermsNotice,
   renderSummary,
   renderControlRoom,
   renderDuels,
@@ -172,6 +174,7 @@ async function init() {
   refreshAllScrollFades(); // the chip rows were measured while the page hid behind the gate
   initSetupSide();
   initControlRoom();
+  initTermsNotice();
   $("#dev-link").hidden = $("#dev-section").hidden = !S.access.owner;
   $("#owner-chat").hidden = !S.access.owner || CHANNEL !== site.defaultChannel;
   const [loaded] = await Promise.all([load(), loadLeaderboard(), loadCustom(), loadPets(), loadSprites()]);
