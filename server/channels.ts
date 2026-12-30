@@ -343,12 +343,13 @@ export async function setPaused(
 export async function overview(env: Env) {
   const [channels, terms] = await Promise.all([listRecords(env, "channel:"), listTermsMap(env)]);
   const summaryOf = (id: string) => {
-    const rec = terms.get(id);
+    const rec = terms?.get(id);
     return rec ? { version: rec.version, at: rec.at } : null;
   };
   return {
     builtin: CHANNELS,
     builtinTerms: Object.fromEntries(CHANNELS.map((login) => [login, summaryOf(BUILTIN_IDS[login] || "")])),
+    termsKnown: terms !== null,
     currentVersion: TERMS_VERSION,
     max: MAX_CHANNELS,
     channels: channels

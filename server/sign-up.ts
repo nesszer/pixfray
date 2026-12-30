@@ -14,6 +14,7 @@ import {
   unseal,
 } from "./auth.ts";
 import { isBroadcaster, reviewReasons, signUp } from "./channels.ts";
+import { json } from "./http.ts";
 import { parseHelixPage } from "./parse.ts";
 import { countStep } from "./setup-steps.ts";
 import { TERMS_VERSION, needsTerms, readTerms, saveTermsAgreement } from "./terms.ts";
@@ -141,24 +142,24 @@ export async function confirmSignUp(
     agreed = url.searchParams.get("terms");
   if (needed && !agreed) {
     logSignUp("terms_required", { channel: login });
-    return Response.json(
+    return json(
       {
         error: "Reload the page to review and agree to the Terms and Privacy page before setting up PixFray.",
         reason: "terms_required",
         termsVersion: TERMS_VERSION,
       },
-      { status: 400 },
+      400,
     );
   }
   if (needed && agreed !== TERMS_VERSION) {
     logSignUp("terms_outdated", { channel: login });
-    return Response.json(
+    return json(
       {
         error: "The Terms have been updated. Reload the page to review the current version and agree again.",
         reason: "terms_outdated",
         termsVersion: TERMS_VERSION,
       },
-      { status: 400 },
+      400,
     );
   }
   if (!(await consume(env, recordKey))) {

@@ -159,11 +159,15 @@ export function mountPact(opts: PactOptions): () => void {
     { signal },
   );
 
+  const blockRepeat = (e: KeyboardEvent) => {
+    if (e.repeat && (e.key === "Enter" || e.key === " ")) e.preventDefault();
+  };
   const renderFoot = () => {
     if (step < 4) {
       next = el("button", "btn btn-primary", nextLabels[step] ?? "");
       next.type = "button";
       next.id = "pact-next";
+      next.addEventListener("keydown", blockRepeat, { signal });
       next.addEventListener(
         "click",
         () => {
@@ -327,6 +331,7 @@ export function mountPact(opts: PactOptions): () => void {
       raf = requestAnimationFrame(tick);
     };
 
+    button.addEventListener("keydown", blockRepeat, { signal });
     button.addEventListener(
       "pointerdown",
       (e) => {

@@ -5823,6 +5823,31 @@ try {
     assert.deepEqual(posts, ["?user=55&terms=" + TERMS_VERSION]);
   });
 
+  // 8d2. Holding Enter down does not answer several questions or stamp the seal: a repeated keydown is prevented,
+  // so only one step is taken, no yes is sent, and after release single presses still reach the seal and stamp it.
+  await withPage(slow(8, sizes[0]), async (page) => {
+    const posts = await stubPact(page);
+    await visit(page, "/start/?confirm=1", "#pact-next");
+    await textIs(page, "#pact-next", "Yes, that's my channel");
+    await page.focus("#pact-next");
+    for (let i = 0; i < 12; i += 1) await page.keyboard.down("Enter");
+    await textIs(page, "#pact-next", "Got it", "holding Enter takes only one step");
+    await countIs(page, "#pact-seal", 0, "holding Enter does not reach the seal");
+    assert.deepEqual(await pactTorches(page), ["false", "false", "false"], "no extra torches light");
+    assert.equal(posts.length, 0, "holding Enter sends no yes");
+    await page.keyboard.up("Enter");
+    for (const label of ["Sounds good", "Deal"]) {
+      await page.keyboard.press("Enter");
+      await textIs(page, "#pact-next", label);
+    }
+    await page.keyboard.press("Enter");
+    await page.waitForSelector("#pact-seal");
+    assert.equal(posts.length, 0, "nothing is agreed before the seal");
+    await page.keyboard.press("Enter");
+    await page.waitForURL(/\/start\/\?error=full/);
+    assert.deepEqual(posts, ["?user=55&terms=" + TERMS_VERSION], "one Enter on the seal stamps once");
+  });
+
   // 8e. The pact on a 390x700 phone: the button stays in the first screen at every step, targets are at least 44 px,
   // and there is no sideways scroll.
   await withPage(slow(14, { width: 390, height: 700 }), async (page) => {
@@ -6211,6 +6236,35 @@ try {
       await hidden(page, "#terms-notice", "no notice when termsNeeded is false");
     });
 
+  // 8j2. A newer terms version arriving while I agree is in flight keeps the notice for the newer version.
+  await withPage(slow(6, sizes[0]), async (page) => {
+    const nextVersion = "2099-01-01";
+    const posts = await stubAdmin(page, {
+      channel: "newstreamer",
+      who: newstreamer,
+      access: broadcasterAccess,
+      snapshot: () => ({ termsNeeded: true, termsVersion: TERMS_VERSION }),
+      post: async (body, r) => {
+        if (body.action !== "agreeTerms") return json(r, { ok: true });
+        assert.equal(body.version, TERMS_VERSION, "the click sends the version it showed");
+        await page.evaluate(async (v: string) => {
+          // the path is in a variable: TypeScript cannot resolve a browser-served module path
+          const modulePath = "/src/admin/state.ts";
+          const { S } = await import(modulePath);
+          if (S.admin) S.admin.termsVersion = v;
+        }, nextVersion);
+        return json(r, { ok: true, termsNeeded: false, version: TERMS_VERSION, at: now });
+      },
+    });
+    await visit(page, "/admin/?channel=newstreamer", "#app:not([hidden])");
+    await visibleIs(page, "#terms-notice", true, "the terms notice shows");
+    await page.click("#terms-agree");
+    await settles(async () => {
+      assert.deepEqual(posts, [{ action: "agreeTerms", version: TERMS_VERSION }]);
+      assert.equal(await page.locator("#terms-notice").isVisible(), true, "the newer version's notice stays");
+    });
+  });
+
   // 8k. The fighter page's signed-out viewer line: one small row at 1280 and 390, no overflow, hidden once signed in.
   for (const s of sizes)
     await withPage(slow(7, s), async (page) => {
@@ -6267,12 +6321,14 @@ try {
     await textHas(
       page,
       ".section ul li:last-child",
-      /^Streamer terms agreements: when a broadcaster agreed to the terms, which version they agreed to, and their Twitch account id and login name\. PixFray keeps this record for as long as the channel is kept on record\.$/,
+      /^Streamer terms agreements: when a broadcaster agreed to the terms, which version they agreed to, and their Twitch account id and login name\. PixFray keeps this record for about 20 years as the record of what was agreed, even if the channel is removed from PixFray\.$/,
     );
   });
 
-  // 8m. The owner page's channel table has a Terms column (Agreed, Older, Not yet) and no page overflow at 390px.
+  // 8m. The owner page's channel table has a Terms column (Agreed, Older, Not yet, or Unknown when listing fails)
+  // and no page overflow at 390px.
   await withPage(slow(8, { width: 390, height: 844 }), async (page) => {
+    let termsKnown = true;
     await page.route("**/api/session", (r) =>
       json(r, { user: owner, owner: true, configured: true, channels: ["nesszerra"], productionEnabled: false }),
     );
@@ -6298,6 +6354,7 @@ try {
           max: 200,
           progressBatch: 40,
           currentVersion: TERMS_VERSION,
+          termsKnown,
           builtinTerms: { nesszerra: null },
           channels: [
             { login: "newer", enabledAt: now - 1000, terms: { version: TERMS_VERSION, at: now - 500 } },
@@ -6345,6 +6402,28 @@ try {
     assert.ok(older.terms.includes("Older") && older.terms.includes("2020-01-01"), "an older version shows Older");
     assert.ok(older.badge.includes("warning"), "Older has a warning badge");
     assert.equal(none.terms, "Not yet", "no agreement shows Not yet");
+    termsKnown = false;
+    await page.reload();
+    await waitText(page, "#channels", /newer/);
+    const unknownRows = await page.locator("#channels tr").evaluateAll((trs) =>
+      trs.map((tr) => {
+        const tds = [...tr.children];
+        return {
+          login: (tds[0]?.textContent ?? "").trim(),
+          terms: (tds[5]?.textContent ?? "").replace(/\s+/g, " ").trim(),
+        };
+      }),
+    );
+    assert.deepEqual(
+      unknownRows.map((r) => r.login),
+      ["nesszerra", "newer", "older", "none"],
+      "the channel list stays when the terms listing fails",
+    );
+    assert.deepEqual(
+      unknownRows.map((r) => r.terms),
+      ["Unknown", "Unknown", "Unknown", "Unknown"],
+      "a failed terms listing shows Unknown, never Not yet",
+    );
     await noOverflow(page, "owner channel table at 390px");
   });
 

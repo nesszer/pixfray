@@ -12,7 +12,7 @@ import {
   parseVersions,
 } from "./parse.ts";
 import type { Channel, Channels, Progress, Signups, TargetVersions } from "./parse.ts";
-import { termsCell } from "./dev-terms.ts";
+import { channelTerms, termsCell } from "./dev-terms.ts";
 import { $, api, busy, button, emptyRow, errorText, h, on, row, setStatus, signOut, signOutEverywhere } from "./ui.ts";
 import { webLink } from "./ui.ts";
 // The /api/dev/* answers the page lists from are parsed where they arrive (src/parse.ts); the smaller ones (diagnostics,
@@ -695,7 +695,7 @@ function renderChannels() {
               ? "Off since " + fmtTime(c.pausedAt)
               : "–",
       ),
-      termsCell(c ? c.terms : d.builtinTerms?.[login], d.currentVersion || "", fmtTime),
+      termsCell(channelTerms(d, c, login), d.currentVersion || "", fmtTime),
       h(
         "td",
         {},

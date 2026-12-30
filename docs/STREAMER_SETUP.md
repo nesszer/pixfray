@@ -44,9 +44,9 @@ stream on. After Twitch returns you to `/start/`, the dedicated full-screen onbo
 of every chat until you agree. If you have not agreed to the current terms, the question is a short chat with the
 PixFray bot over the arena: it checks the channel name, makes three points (the bot joins chat and only keeps what
 people send with `!feedback`, you stay in charge and can pause duels or turn PixFray off, and keep it clean under
-Twitch's rules), and each answer lights one of three torches. When all three burn, hold the wax seal for about
-0.7 seconds to stamp it; the Terms and Privacy page links are shown beside the seal, and nothing counts as agreed
-before the seal. A reload starts the chat again. If you already agreed to the current terms, the short question
+Twitch's rules), and each answer lights one of three torches. When all three burn, on a mouse or touch screen hold
+the wax seal for about 0.7 seconds to stamp it; with a keyboard or screen reader one press stamps it. The Terms and
+Privacy page links are shown beside the seal, and nothing counts as agreed before the seal. A reload starts the chat again. If you already agreed to the current terms, the short question
 (**Open Stream setup for \<your name\>?** or **Set up PixFray on \<your name\>?**) opens with **Yes, set it up** as
 before. PixFray turns on for that channel only; nobody can turn it on for someone else's. The question waits 10
 minutes; after that, sign in again. If agreeing fails, the seal opens again and you can retry with the torches still lit.

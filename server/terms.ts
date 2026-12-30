@@ -79,11 +79,14 @@ const isTermsRecord = (value: unknown): value is TermsRecord => {
   );
 };
 
-/** Every valid saved agreement, by Twitch user id; a failed listing or a bad row is left out. */
-export async function listTermsMap(env: Env): Promise<Map<string, TermsRecord>> {
-  const rows: ListedRow[] = await authStub(env)
-    .list("terms:")
-    .catch(() => []);
+/** Every valid saved agreement, by Twitch user id; null when the listing fails; a bad row is left out. */
+export async function listTermsMap(env: Env): Promise<Map<string, TermsRecord> | null> {
+  let rows: ListedRow[];
+  try {
+    rows = await authStub(env).list("terms:");
+  } catch {
+    return null;
+  }
   const map = new Map<string, TermsRecord>();
   for (const row of rows) if (isTermsRecord(row.value)) map.set(row.value.userId, row.value);
   return map;

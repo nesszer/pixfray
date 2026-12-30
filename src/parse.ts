@@ -529,6 +529,7 @@ export type Channels = {
   channels: Channel[];
   progressBatch?: number;
   currentVersion?: string;
+  termsKnown?: boolean;
   builtinTerms?: Record<string, { version: string; at: number } | null>;
 };
 export const parseChannels = shape<Spec, Channels>(
@@ -538,6 +539,7 @@ export const parseChannels = shape<Spec, Channels>(
     channels: Array.isArray,
     progressBatch: opt(num),
     currentVersion: opt(str),
+    termsKnown: opt(bool),
     builtinTerms: opt(mapOf(orNull(isTermsSummary))),
   },
   "channels",

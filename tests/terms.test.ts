@@ -3,6 +3,7 @@ import test from "node:test";
 import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import site from "../site.config.js";
 import worker from "../server/worker.ts";
 import { OWNER_KEY, record } from "../server/auth.ts";
 import { TERMS_VERSION } from "../server/terms.ts";
@@ -57,8 +58,10 @@ function twitch(t: TestContext) {
     if (u.endsWith("/oauth2/token")) return Response.json({ access_token: "secret-token", refresh_token: "r" });
     if (u.endsWith("/oauth2/validate"))
       return Response.json({ client_id: "test-app", user_id: NIGHT.id, scopes: ["moderation:read"] });
-    if (u.includes("login=nesszerra"))
-      return Response.json({ data: [{ id: "1", login: "nesszerra", display_name: "nesszerra" }] });
+    if (u.includes("login=" + site.owner.login))
+      return Response.json({
+        data: [{ id: OWNER.id, login: site.owner.login, display_name: site.owner.login }],
+      });
     if (u.includes("/helix/videos")) return Response.json({ data: [{ id: "v1" }] });
     const created_at = "2020-01-01T00:00:00Z";
     return Response.json({ data: [{ id: NIGHT.id, login: NIGHT.login, display_name: NIGHT.displayName, created_at }] });
@@ -86,7 +89,12 @@ const confirm = async (env: Env, Cookie: string, method = "GET", query = "", Ori
     env,
   );
   // any: each test reads the fields of its own answer
-  return { status: r.status, body: await r.json<Loose>(), cookies: r.headers.getSetCookie() };
+  return {
+    status: r.status,
+    body: await r.json<Loose>(),
+    cookies: r.headers.getSetCookie(),
+    cacheControl: r.headers.get("Cache-Control"),
+  };
 };
 const channelRow = (login: string, id: string, enabledAt = 1) => ({ id, login, enabledAt });
 
@@ -106,6 +114,7 @@ test("a new streamer agrees in the sign-up: the question names the version, and 
   const missing = await confirm(f.env, cookie, "POST", "?user=55");
   assert.equal(missing.status, 400);
   assert.equal(missing.body.reason, "terms_required");
+  assert.equal(missing.cacheControl, "no-store", "a refused yes is never cached");
   assert.ok(typeof missing.body.error === "string" && missing.body.error.length > 0, "a readable error text");
   assert.equal(await record(f.env, "channel:nightowl"), null);
   assert.equal(await termsOf(f.env, "55"), null);
@@ -114,6 +123,7 @@ test("a new streamer agrees in the sign-up: the question names the version, and 
   const outdated = await confirm(f.env, cookie, "POST", "?user=55&terms=" + OLD);
   assert.equal(outdated.status, 400);
   assert.equal(outdated.body.reason, "terms_outdated");
+  assert.equal(outdated.cacheControl, "no-store", "an outdated version is never cached");
   assert.equal(await record(f.env, "channel:nightowl"), null);
   assert.equal(await termsOf(f.env, "55"), null);
   assert.equal(f.writes.length, 0, "no agreement written for a refused yes");
@@ -245,7 +255,7 @@ test("a newer agreement is never overwritten by an older version", async (t) => 
 
 test("the mod page notice is for the broadcaster only, and an agreement from the page is saved once", async (t) => {
   const f = environment({ DEV_TOOLS_TOKEN: DEV_TOKEN });
-  builtinIds(t, { nesszerra: OWNER.id });
+  builtinIds(t, { [site.defaultChannel]: OWNER.id });
   await record(f.env, "channel:nightowl", channelRow("nightowl", "55"), Date.now() + DAY);
   await record(f.env, "mod:nightowl:2", true, Date.now() + DAY);
   await record(f.env, OWNER_KEY, { id: OWNER.id }, Date.now() + DAY);
@@ -306,15 +316,10 @@ test("the mod page notice is for the broadcaster only, and an agreement from the
   assert.equal(f.writes.length, after, "a second agreement writes nothing");
 
   // The site owner on the site's own channel is the broadcaster there.
-  const ownNotice = await shown(owner, "/api/admin/nesszerra");
+  const ownPath = "/api/admin/" + site.defaultChannel;
+  const ownNotice = await shown(owner, ownPath);
   assert.equal(ownNotice.body.termsNeeded, true);
-  const ownYes = await call(
-    f.env,
-    "/api/admin/nesszerra",
-    "POST",
-    { action: "agreeTerms", version: TERMS_VERSION },
-    owner,
-  );
+  const ownYes = await call(f.env, ownPath, "POST", { action: "agreeTerms", version: TERMS_VERSION }, owner);
   assert.equal(ownYes.status, 200);
 });
 
@@ -342,12 +347,43 @@ test("the owner overview shows each channel's agreement from the same read, with
   assert.equal(must(owlet).at, 5000);
 });
 
+test("when the terms listing fails, the owner overview keeps the channels and marks terms unknown", async (t) => {
+  const f = environment(GITHUB);
+  await record(f.env, "channel:nightowl", channelRow("nightowl", "55", 2), Date.now() + DAY);
+  await record(
+    f.env,
+    "terms:55",
+    { userId: "55", login: "nightowl", version: TERMS_VERSION, at: 5000, where: "signup" },
+    Date.now() + 90 * DAY,
+  );
+  await record(f.env, OWNER_KEY, { id: OWNER.id }, Date.now() + DAY);
+  const list = f.store.list.bind(f.store);
+  f.store.list = (prefix) => {
+    if (prefix === "terms:") throw new Error("storage down");
+    return list(prefix);
+  };
+  twitch(t);
+  const owner = await signIn(f.env, OWNER, true);
+  const overview = await call(f.env, "/api/dev/channels", "GET", undefined, owner);
+  assert.equal(overview.status, 200, "the channel list still answers");
+  assert.equal(overview.body.termsKnown, false, "the terms listing is marked unknown");
+  // as: the overview rows carry the channel fields and null terms when the listing failed
+  const rows = overview.body.channels as { login: string; terms: { version: string; at: number } | null }[];
+  assert.deepEqual(
+    rows.map((r) => r.login),
+    ["nightowl"],
+    "the channel list is kept",
+  );
+  assert.equal(rows[0]?.terms, null);
+  assert.equal(overview.body.builtinTerms[site.defaultChannel], null);
+});
+
 test("signed-in viewers and the overlay read no agreement on the channel routes", async (t) => {
   const f = environment();
   twitch(t);
   const viewer = await signIn(f.env, VIEWER, false);
   f.reads.length = 0;
-  for (const path of ["/api/state/nesszerra", "/api/profile/nesszerra", "/api/access/nesszerra"]) {
+  for (const path of ["/api/state/", "/api/profile/", "/api/access/"].map((p) => p + site.defaultChannel)) {
     const r = await call(f.env, path, "GET", undefined, viewer);
     assert.ok(r.status < 500, path);
   }
@@ -363,6 +399,6 @@ test("the Terms page shows its version and the Privacy page names what a streame
   const privacy = await readFile(new URL("../privacy/index.html", import.meta.url), "utf8");
   assert.match(
     privacy,
-    /Streamer terms agreements:[^<]*version[^<]*Twitch account id[^<]*login name[^<]*kept on record/,
+    /Streamer terms agreements:[^<]*version[^<]*Twitch account id[^<]*login name[^<]*about 20 years[^<]*record of what was agreed[^<]*even if the channel is removed from PixFray/,
   );
 });

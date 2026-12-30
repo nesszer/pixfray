@@ -15,12 +15,13 @@ export function renderTermsNotice() {
 export function initTermsNotice() {
   const agree = $<HTMLButtonElement>("#terms-agree");
   agree.addEventListener("click", async () => {
-    const r = await busy(agree, () => post({ action: "agreeTerms", version: S.admin?.termsVersion || "" }));
+    const version = S.admin?.termsVersion;
+    const r = await busy(agree, () => post({ action: "agreeTerms", version: version || "" }));
     if (r.ok) {
-      agreedVersion = S.admin?.termsVersion || "agreed";
-      if (S.admin) S.admin.termsNeeded = false;
-      $<HTMLElement>("#terms-notice").hidden = true;
+      agreedVersion = version || "agreed";
+      if (S.admin && S.admin.termsVersion === version) S.admin.termsNeeded = false;
       setStatus($("#terms-status"), "");
+      renderTermsNotice();
       return;
     }
     $<HTMLElement>("#terms-notice").hidden = false;
