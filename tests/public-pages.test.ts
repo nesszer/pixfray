@@ -170,9 +170,14 @@ test("the home video loads only on press, from the media storage, with a small p
   assert.match(video, / preload="none"/);
   assert.match(video, / controls /);
   assert.doesNotMatch(video, /autoplay/);
-  assert.ok(video.includes('src="%SITE_MEDIA%/pixfray-one-pixel-2-web.mp4"'));
+  assert.ok(video.includes('src="%SITE_MEDIA%/pixfray-one-pixel-3-web.mp4"'));
   assert.ok(video.includes('poster="/assets/clips/one-pixel.jpg"'));
   assert.ok(statSync(path.join(root, "public/assets/clips/one-pixel.jpg")).size < 153_600);
+});
+test("the public landing pages and the README never call PixFray free", () => {
+  for (const file of ["start/index.html", "intro/index.html", "stream-avatars-alternative/index.html"])
+    assert.doesNotMatch(read(file), /\bfree\b/i, file);
+  assert.doesNotMatch(read("README.md").replace("on the free plan", ""), /\bfree\b/i, "README.md");
 });
 test("intro/index.html is /play/: its own title, canonical and og:url, the duel, the channel list and who", () => {
   const html = read("intro/index.html");

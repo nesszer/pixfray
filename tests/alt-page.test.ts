@@ -81,7 +81,6 @@ function ruleBodies(css: string, selector: string): string {
 // The rows the comparison must show: [row name, PixFray, Stream Avatars]. Every fact comes from the current code and docs.
 function expectedRows(n: number): string[][] {
   return [
-    ["Price", "Free", "$14.99 on Steam before discounts"],
     [
       "How it runs",
       "On our servers. Paste one browser source into OBS.",
@@ -187,7 +186,7 @@ test("baseline routes keep their status, redirect and CSP", async () => {
 
 test("the document head: exact title, canonical and social tags, font preload, two stylesheets in order, no data-design", () => {
   const html = read(PAGE_FILE);
-  assert.ok(html.includes("<title>A free Stream Avatars alternative for Twitch: PixFray</title>"), "title");
+  assert.ok(html.includes("<title>A Stream Avatars alternative for Twitch: PixFray</title>"), "title");
   const link = (rel: string) => tags(html, "link").filter((a) => a.rel === rel);
   assert.equal(link("canonical")[0]?.href, "%SITE_ORIGIN%/stream-avatars-alternative/", "canonical");
   const meta = (key: string) => tags(html, "meta").find((a) => a.property === key || a.name === key)?.content;
@@ -239,13 +238,13 @@ test("the copy: about 10 minutes, the 200-channel limit, the disclosure, and no 
   assert.ok(text.includes("We make PixFray"), "disclosure");
   assert.ok(text.includes("Stream Avatars"), "names the other app");
   const h1 = plain(first(html, /<h1[\s\S]*?<\/h1>/, "h1"));
-  assert.ok(h1.includes("A free Stream Avatars alternative"), "headline");
+  assert.ok(h1.includes("A Stream Avatars alternative"), "headline");
   assert.equal(/under a minute/i.test(html), false, "no under a minute");
   assert.equal(html.includes("Over 190"), false, "no Over 190");
   assert.equal(html.includes("twitch-chat-fighting-game"), false, "no link to the retired page");
 });
 
-test("the comparison table: nine rows that match the current code and docs", () => {
+test("the comparison table: eight rows that match the current code and docs", () => {
   const html = read(PAGE_FILE);
   const table = first(html, /<table[^>]*class="[^"]*\bversus\b[^"]*"[\s\S]*?<\/table>/, "table.versus");
   const body = first(table, /<tbody[\s\S]*?<\/tbody>/, "table body");
@@ -257,14 +256,10 @@ test("the comparison table: nine rows that match the current code and docs", () 
   assert.deepEqual(rows, expectedRows(n));
 });
 
-test("the caveat dates the sources: docs on December 26, 2026, the list price on December 29, 2026; every outside link has rel noopener", () => {
+test("the caveat dates the sources: docs on December 26, 2026; every outside link has rel noopener", () => {
   const html = read(PAGE_FILE);
   const caveat = plain(first(html, /<p class="caveat">[\s\S]*?<\/p>/, "caveat"));
   assert.ok(caveat.includes("Stream Avatars docs checked December 26, 2026"), "docs date");
-  assert.ok(
-    caveat.includes("List price ($14.99 before discounts) checked December 29, 2026 via SteamSpy"),
-    "price date",
-  );
   const external = tags(html, "a").filter((a) => (a.href ?? "").startsWith("https://"));
   assert.ok(external.length > 0, "source links exist");
   for (const a of external) assert.ok((a.rel ?? "").split(" ").includes("noopener"), a.href);
