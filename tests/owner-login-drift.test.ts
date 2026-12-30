@@ -5,6 +5,7 @@ import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
 import worker from "../server/worker.ts";
 import { forgetAuthCaches, isOwner, record } from "../server/auth.ts";
+import { TERMS_VERSION } from "../server/terms.ts";
 import { forgetChannel } from "../server/channels.ts";
 import { asEnv, must } from "./fakes.ts";
 import { ORIGIN, OWNER, SECRETS, VIEWER, sqliteAuth, twitchSignIn, type User } from "./worker-fakes.ts";
@@ -45,7 +46,7 @@ async function signUp(t: TestContext, env: Env, as: User, owner: User) {
           data: [{ id: as.id, login: as.login, display_name: as.displayName, created_at: as.createdAt }],
         }),
   );
-  const yes = new Request(ORIGIN + "/auth/confirm?user=" + as.id, {
+  const yes = new Request(ORIGIN + "/auth/confirm?user=" + as.id + "&terms=" + TERMS_VERSION, {
     method: "POST",
     headers: { Cookie, Origin: ORIGIN },
   });

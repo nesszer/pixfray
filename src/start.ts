@@ -271,7 +271,7 @@ async function askChannel(problem = "") {
           void askChannel("Another account signed in since. Check the name.");
           return "reload";
         }
-        if (done.status === 400 && done.data?.reason === "terms_outdated") {
+        if (done.status === 400 && (done.data?.reason === "terms_outdated" || done.data?.reason === "terms_required")) {
           void askChannel(errorText(done));
           return "reload";
         }
@@ -305,7 +305,7 @@ async function askChannel(problem = "") {
   const yes = button(
     waiting ? "Yes, check again" : known ? "Yes, open Stream setup" : "Yes, set it up",
     async () => {
-      const done = await send({ user: id, terms: termsVersion });
+      const done = await send({ user: id });
       if (done.ok) {
         yes.disabled = other.disabled = true; // the page is leaving: a second yes would find the sign-up already used
         plainAddress();
@@ -313,7 +313,8 @@ async function askChannel(problem = "") {
       }
       if (done.status !== 409) tried = true;
       if (done.status === 409) return askChannel("Another account signed in since. Check the name.");
-      if (done.status === 400 && done.data?.reason === "terms_outdated") return askChannel(errorText(done));
+      if (done.status === 400 && (done.data?.reason === "terms_outdated" || done.data?.reason === "terms_required"))
+        return askChannel(errorText(done));
       show(title, text, [yes, other], errorText(done));
     },
     { class: "btn btn-primary" },

@@ -6,6 +6,7 @@ const FLAME_INNER = "M17 20c2 6 7 8 7 14a7 7 0 0 1-14 0c0-5 5-7 7-14z";
 const SEAL_PATH = "M2 2h6v6H2zM12 2h6v6h-6zM7 7h6v6H7zM2 12h6v6H2zM12 12h6v6h-6z";
 const TORCH_LABELS = ["Chat", "Control", "Clean"];
 const HOLD_MS = 700;
+const BOT_LABEL = "PixFray:";
 
 export interface PactOptions {
   host: HTMLElement;
@@ -86,9 +87,9 @@ export function mountPact(opts: PactOptions): () => void {
   pact.append(head, log, foot);
   opts.host.append(pact);
 
-  const line = (who: string, tone: "bot" | "you", text: string) => {
+  const line = (label: string, tone: "bot" | "you", text: string) => {
     const p = el("p");
-    p.append(el("b", "n-" + tone, who + ":"), " " + text);
+    p.append(el("b", "n-" + tone, label), " " + text);
     log.append(p);
     log.scrollTop = log.scrollHeight;
     return p;
@@ -103,19 +104,20 @@ export function mountPact(opts: PactOptions): () => void {
   };
   const sayBot = (text: string) => {
     finishPending();
+    if (calm) {
+      line(BOT_LABEL, "bot", text);
+      return;
+    }
     const p = el("p");
     const dots = el("span", "pact-dots", "...");
     dots.setAttribute("aria-hidden", "true");
-    p.append(el("b", "n-bot", "PixFray:"), " ", dots);
+    p.append(el("b", "n-bot", BOT_LABEL), " ", dots);
     log.append(p);
     log.scrollTop = log.scrollHeight;
     pending = { span: dots, text };
-    timer = setTimeout(
-      () => {
-        if (pending?.span === dots) finishPending();
-      },
-      calm ? 0 : 350,
-    );
+    timer = setTimeout(() => {
+      if (pending?.span === dots) finishPending();
+    }, 350);
   };
   log.addEventListener("click", finishPending, { signal });
 
@@ -146,7 +148,7 @@ export function mountPact(opts: PactOptions): () => void {
 
   const advance = () => {
     if (step > 3) return;
-    line(displayName, "you", nextLabels[step] ?? "");
+    line(displayName + ":", "you", nextLabels[step] ?? "");
     if (step >= 1) {
       const torch = torches[step - 1];
       if (torch) torch.dataset.lit = "true";
@@ -204,6 +206,7 @@ export function mountPact(opts: PactOptions): () => void {
     copy.append(title, legal, status);
     row.append(seal, copy);
     foot.replaceChildren(row, other);
+    opts.onLayout();
 
     const statusEl = status;
     const titleEl = title;
@@ -270,10 +273,21 @@ export function mountPact(opts: PactOptions): () => void {
     const release = () => {
       if (!raf) return;
       resetHold();
-      if (!button.disabled) statusEl.textContent = "Keep holding the seal to agree.";
+      if (!button.disabled) {
+        statusEl.textContent = "Keep holding the seal to agree.";
+        opts.onLayout();
+      }
     };
-    button.addEventListener("pointerup", release, { signal });
-    button.addEventListener("pointercancel", release, { signal });
+    window.addEventListener("pointerup", release, { signal });
+    window.addEventListener("pointercancel", release, { signal });
+    window.addEventListener("blur", release, { signal });
+    button.addEventListener(
+      "pointerleave",
+      (e) => {
+        if (e.pointerType === "mouse") release();
+      },
+      { signal },
+    );
     button.addEventListener("contextmenu", (e) => e.preventDefault(), { signal });
     button.addEventListener(
       "click",

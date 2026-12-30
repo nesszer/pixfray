@@ -10,7 +10,7 @@ import type { Loose } from "./fakes.ts";
 import { MODEL_URL } from "../src/tap-files.ts";
 import { POSE_MODEL_URL } from "../src/pose-files.ts";
 import { ACCEPT_MS, DUEL_TIMEOUT_MS } from "../src/admin/chat-lines.ts";
-import { TERMS_VERSION } from "../server/terms.ts";
+import { TERMS_VERSION } from "../server/terms-version.ts";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { FAST, JOBS_PER_BOX, REPORT, missedLines, picks, readSelection, timeLine } from "../scripts/lib/ui-box.ts";

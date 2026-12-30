@@ -2,12 +2,12 @@
 import site from "../site.config.js";
 import { authStub, record } from "./auth.ts";
 import { json } from "./http.ts";
+import { TERMS_VERSION } from "./terms-version.ts";
 import type { Access, ListedRow, TwitchUser, WriteResult } from "./auth.ts";
 import type { Env } from "./env.ts";
 import type { JsonObject } from "./parse.ts";
 
-/** The current version of the Terms and Privacy page, as an ISO date; the pages and server read this one value. */
-export const TERMS_VERSION = "2026-12-30";
+export { TERMS_VERSION } from "./terms-version.ts";
 /** How long an agreement is kept: as long as a channel record, about 20 years. */
 export const TERMS_MS = 20 * 365 * 86400000;
 /** Where the streamer agreed: the sign-up question or the mod page notice. */
@@ -98,7 +98,7 @@ export const isChannelBroadcaster = (
 ): boolean => {
   if (dev || !user) return false;
   if (roles.broadcaster) return true;
-  return Boolean(roles.owner && channel === site.defaultChannel && user.login.toLowerCase() === channel);
+  return Boolean(roles.owner && channel === site.defaultChannel);
 };
 
 /** The mod page's terms notice fields; reads the agreement only for the channel's own broadcaster. */
