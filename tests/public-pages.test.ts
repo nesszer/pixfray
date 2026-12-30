@@ -170,7 +170,7 @@ test("the home video loads only on press, from the media storage, with a small p
   assert.match(video, / preload="none"/);
   assert.match(video, / controls /);
   assert.doesNotMatch(video, /autoplay/);
-  assert.ok(video.includes('src="%SITE_MEDIA%/pixfray-one-pixel-web.mp4"'));
+  assert.ok(video.includes('src="%SITE_MEDIA%/pixfray-one-pixel-2-web.mp4"'));
   assert.ok(video.includes('poster="/assets/clips/one-pixel.jpg"'));
   assert.ok(statSync(path.join(root, "public/assets/clips/one-pixel.jpg")).size < 153_600);
 });
