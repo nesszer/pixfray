@@ -13,9 +13,9 @@ import { ensureRankLogSchema } from "./ranklog.ts";
 import { ensureDeveloperSchema, logRoomError, logRoomEvent } from "./developer.ts";
 import { ensureSetupSchema, markStep, welcomeFirstOverlay } from "./setup-steps.ts";
 import { count, ensureTrackerSchema, noteAlarm, settleCounts, trace } from "./tracker.ts";
-import { botDropText, checkChatSubscription } from "./eventsub.ts";
-import { channelPlatform, parseChannelKey, userIdPlatform } from "./platforms.ts";
-import { accountCreatedAt } from "./accounts.ts";
+import { botDropText } from "./eventsub.ts";
+import { checkChannelSubscription, lookupAccountAge, subscriptionCheckDue } from "./chat-adapter.ts";
+import { channelPlatform, parseChannelKey } from "./platforms.ts";
 import { admitCommand, isCommand, releaseCommand } from "./chat-budget.ts";
 import { EVENTSUB_DEDUPE_MS } from "./dedupe.ts";
 import { STATS } from "./upgrades.ts";
@@ -157,9 +157,7 @@ function addColumns(sql: SqlStorage, table: string, columns: string[]): void {
 }
 
 function chatCheckDue(state: GameState): number | null {
-  const id = channelPlatform(state.channel) === "twitch" ? state.chat?.subscriptionId : "";
-  if (!id || id.startsWith("local-")) return null;
-  return (Number(state.chat.checkedAt) || 0) + (state.chat.connected ? CHAT_CHECK_MS : CHAT_PENDING_CHECK_MS);
+  return subscriptionCheckDue(state.channel, state.chat, CHAT_CHECK_MS, CHAT_PENDING_CHECK_MS);
 }
 
 export class ChannelRoom extends DurableObject<Env> {
@@ -696,7 +694,7 @@ export class ChannelRoom extends DurableObject<Env> {
         {
           channel,
           via: msg.bot === true ? "bot" : origin || "eventsub",
-          user: normalizeUsername(msg.event?.chatter_user_login) || "?",
+          user: normalizeUsername(msg.event?.chatter_user_login, channelPlatform(channel) ?? "twitch") || "?",
           first: text.trim().startsWith("!") ? text.trim().split(/\s+/)[0]!.slice(0, 32) : "", // split always has one item
           length: text.length,
         },
@@ -756,7 +754,7 @@ export class ChannelRoom extends DurableObject<Env> {
   }
 
   lookupAccount(userId: string): Promise<number> {
-    return userIdPlatform(userId) === "twitch" ? accountCreatedAt(this.env, userId) : Promise.resolve(0);
+    return lookupAccountAge(this.env, userId);
   }
 
   // After a finished duel the stored profiles must match the game state, or the next command undoes the result.
@@ -928,7 +926,7 @@ export class ChannelRoom extends DurableObject<Env> {
       if (chatDue !== null && Date.now() >= chatDue) {
         // Only a definite answer disconnects (missing, failed or revoked); a failed Helix call just waits for the next check.
         // A subscription still pending verification stays pending; one that failed verification is recorded as such.
-        const status = await checkChatSubscription(this.env, state.chat.subscriptionId);
+        const status = await checkChannelSubscription(this.env, channel, state.chat.subscriptionId);
         const subscriptionId = state.chat.subscriptionId;
         if (this.readState(channel).chat.subscriptionId === subscriptionId) {
           const event: GameEvent =
@@ -1045,7 +1043,7 @@ export class ChannelRoom extends DurableObject<Env> {
       if (!(await currentStream(this, channel, now)) || !(await botMayPost(this, channel))) return;
       // The bot's timed reminder (config.reminderMin): the !fray line, which already lists the other commands.
       const text = chatHelpText({ origin: row.origin, channel, compact: state.config.botCompact });
-      const { out } = await sendAsBot(this, row, text);
+      const { out } = await sendAsBot(this, row, text, channel);
       if (out.sent) logRoomEvent(this, "command", "bot reminder sent", { channel, via: "reminder" });
       noteBotSent(this, channel, [out], "reminder");
     } catch (error) {

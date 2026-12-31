@@ -5,6 +5,7 @@ import { matchBotWord } from "./bot-words.ts";
 import { claimMessage, commandsToday, releaseMessage } from "./dedupe.ts";
 import { logRoomEvent } from "./developer.ts";
 import { parseGameCommand } from "./game.ts";
+import { channelPlatform } from "./platforms.ts";
 import { normalizeUsername, validUserId } from "./room-shared.ts";
 import { count } from "./tracker.ts";
 import type { BotMessage } from "./room-shared.ts";
@@ -27,7 +28,8 @@ const chatters = new WeakMap<ChannelRoom, Map<string, Chatter>>();
 /** Whether this chat message is a command the room would act on. Anything else needs no durable record. */
 export function isCommand(room: ChannelRoom, channel: string, msg: BotMessage): boolean {
   const text = msg.event?.message?.text;
-  return msg.bot === true ? matchBotWord(room, channel, text) !== null : parseGameCommand(text) !== null;
+  const platform = channelPlatform(channel) ?? "twitch";
+  return msg.bot === true ? matchBotWord(room, channel, text) !== null : parseGameCommand(text, platform) !== null;
 }
 
 /** The key a chatter's limits are kept under: their user id, or else their login (lines with no usable id share it). */

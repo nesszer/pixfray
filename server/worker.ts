@@ -77,6 +77,7 @@ import {
   channelPlatform,
   decodeChannelKey,
   isPlatformEnabled,
+  platformLoginPattern,
   userPlatform,
 } from "./platforms.ts";
 import { clip } from "./clips.ts";
@@ -339,7 +340,10 @@ async function devtoolsRoute(request: Request, env: Env, path: string, dev: bool
   const userId = account.value.userId,
     username = account.value.username.toLowerCase(),
     displayName = (account.value.displayName || username).slice(0, 48);
-  if (!/^[a-zA-Z0-9_:-]{1,64}$/.test(userId) || !/^[a-z0-9_]{1,25}$/.test(username))
+  if (
+    !/^[a-zA-Z0-9_:-]{1,64}$/.test(userId) ||
+    !platformLoginPattern(channelPlatform(channel) ?? "twitch").test(username)
+  )
     return json({ error: "userId and username required" }, 400);
   if (action === "profile") {
     // The dev tools may leave the look out (a plain fighter), and never send upgrades or a hat.
@@ -722,7 +726,9 @@ const ROUTES = {
   // Saved looks for the overlay: public, the same fields the leaderboard shows, kept 2 s in the colo's cache per login
   // list, when `share` allows it, as for state.
   looks: getOnly(({ request, env, url, channel, share, ctx }) => {
-    const u = "?u=" + encodeURIComponent(looksLogins((url.searchParams.get("u") || "").slice(0, 600)).join(","));
+    const platform = channelPlatform(channel) ?? "twitch";
+    const u =
+      "?u=" + encodeURIComponent(looksLogins((url.searchParams.get("u") || "").slice(0, 600), platform).join(","));
     const ask = () => internal(request, env, channel, "/looks" + u);
     return edgeCached(`${url.origin}/api/looks/${channel}${u}`, EDGE_TTL.looks, ctx, ask, { store: share });
   }),

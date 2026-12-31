@@ -1,8 +1,6 @@
 // Platform-neutral channel and user keys for multi-platform support (docs/CONTRACTS.md §1).
 // Twitch keeps its bare lowercase login and numeric ids unchanged; every other platform uses "<platform>:<slug>"
 // channel keys and "<platform>:<nativeId>" user ids, so Twitch data never moves and the two can never collide.
-import type { Env } from "./env.ts";
-
 export type PlatformId = "twitch" | "kick";
 export const PLATFORM_IDS: readonly PlatformId[] = ["twitch", "kick"];
 /** What each platform supports, so callers can skip a Twitch-only check or UI step. */
@@ -48,6 +46,23 @@ const KICK_SLUG = /^[a-z0-9_-]{3,40}$/;
 const PREFIXED = /^([a-z]+):([a-z0-9_-]+)$/;
 /** Regex source for a channel key in a route path: a bare Twitch login or "<platform>:<slug>". */
 export const CHANNEL_KEY_PATTERN = "(?:[a-z0-9_]{1,25}|kick:[a-z0-9_-]{3,40})";
+/** Regex source for a platform login/handle: Twitch stays strict; Kick slugs and handles allow hyphens. */
+export function platformLoginSource(platform: PlatformId = "twitch"): string {
+  return platform === "kick" ? "[a-z0-9_-]{1,40}" : "[a-z0-9_]{1,25}";
+}
+/** The longest login/handle a platform accepts. */
+export const platformLoginMax = (platform: PlatformId = "twitch"): number => (platform === "kick" ? 40 : 25);
+/** Anchored lowercase login/handle pattern for a platform. */
+export const platformLoginPattern = (platform: PlatformId = "twitch"): RegExp =>
+  new RegExp("^" + platformLoginSource(platform) + "$");
+/** Whether a value is a valid login/handle on a platform. */
+export const isValidPlatformLogin = (value: string, platform: PlatformId = "twitch"): boolean =>
+  platformLoginPattern(platform).test(value);
+/** Anchored target word pattern (optional @, trailing chat punctuation) for a platform. */
+export const platformTargetPattern = (platform: PlatformId = "twitch"): RegExp =>
+  new RegExp("^@*(" + platformLoginSource(platform) + ")[,.!?;:]*$", "i");
+/** A known platform id, or Twitch when a stored/event field is missing or unknown. */
+export const asPlatformId = (raw: unknown): PlatformId => PLATFORM_IDS.find((p) => p === raw) ?? "twitch";
 /** Regex source for a channel key in a URL path: the colon may arrive percent-encoded (%3A / %3a). */
 export const CHANNEL_ROUTE_PATTERN = "(?:[a-z0-9_]{1,25}|kick(?:%3[Aa]|:)[a-z0-9_-]{3,40})";
 
@@ -69,6 +84,17 @@ export function parseChannelKey(raw: unknown): ChannelKey | null {
   return { platform, slug, key: platform + ":" + slug };
 }
 export const isValidChannelKey = (raw: unknown): boolean => parseChannelKey(raw) !== null;
+/** The canonical channel key from stored or URL input; anything outside the key shapes keeps the old 25-character lowercase cut. */
+export function channelKeyOf(value: unknown, fallback: string): string {
+  return (
+    parseChannelKey(value)?.key ??
+    (String(value ?? "")
+      .trim()
+      .slice(0, 25)
+      .toLowerCase() ||
+      fallback)
+  );
+}
 /** Decodes a percent-encoded channel path segment and returns its canonical key; null for malformed escapes or an invalid key. */
 export function decodeChannelKey(raw: unknown): string | null {
   let value = String(raw ?? "");
@@ -112,7 +138,7 @@ export function platformUserId(platform: PlatformId, nativeId: string): string {
 }
 /** Whether a non-Twitch platform is switched on by ENABLED_PLATFORMS (comma list or JSON array); Twitch is always on. */
 export function isPlatformEnabled(
-  env: Pick<Env, "ENABLED_PLATFORMS"> | null | undefined,
+  env: { ENABLED_PLATFORMS?: string } | null | undefined,
   platform: PlatformId,
 ): boolean {
   if (platform === "twitch") return true;

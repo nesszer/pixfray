@@ -452,14 +452,16 @@ export function connect(first?: FirstState) {
   if (client) setInterval(refreshLooks, 60_000);
   const chat = demo
     ? demoChat()
-    : connectChat(channel, {
-        onMessage,
-        onModeration,
-        onStatus(event) {
-          arena.connection = event.state;
-          updateStatus(event.message || "");
-        },
-      });
+    : !channel.includes(":")
+      ? connectChat(channel, {
+          onMessage,
+          onModeration,
+          onStatus(event) {
+            arena.connection = event.state;
+            updateStatus(event.message || "");
+          },
+        })
+      : { disconnect() {} };
   addEventListener(
     "pagehide",
     () => {
