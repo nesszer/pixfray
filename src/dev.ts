@@ -529,7 +529,7 @@ function showChannels(d: Channels) {
 async function loadProgress(only?: string[]) {
   const d = S.channels!, // !: both callers have a list
     run = only ? S.progressRun : (S.progressRun = (S.progressRun || 0) + 1);
-  const logins = only || [...d.builtin, ...d.channels.filter((c) => !c.pausedAt).map((c) => c.login)];
+  const logins = only || [...d.builtin, ...d.channels.filter((c) => !c.pausedAt).map((c) => c.key || c.login)];
   if (only) S.progressSingles++;
   else {
     S.progressTotal = logins.length;
@@ -585,7 +585,7 @@ function renderSignups() {
   // a minute early still counts: a sign-in that is the first count is counted just after its channel is saved
   const signed = d.channels.filter((c) => (c.enabledAt || 0) >= s.from - 60000),
     on = signed.filter((c) => !c.pausedAt),
-    read = on.flatMap((c) => S.progress[c.login] || []);
+    read = on.flatMap((c) => S.progress[c.key || c.login] || []);
   const reached = (at: "firstOverlayAt" | "firstDuelAt") => (checking ? null : read.filter((p) => p[at]).length);
   const steps: [string, number | null][] = [
     ["Opened the sign-up page", s.start],
@@ -704,7 +704,7 @@ function renderChannels() {
           { class: "toolbar" },
           c
             ? button(c.review ? "Approve" : c.pausedAt ? "Turn on" : "Turn off", (b) =>
-                channelAction(c.pausedAt ? "resume" : "pause", c.login, b, !!c.review),
+                channelAction(c.pausedAt ? "resume" : "pause", c.key || c.login, b, !!c.review),
               )
             : null,
           h(
@@ -748,7 +748,7 @@ function renderChannels() {
     const pick = $<HTMLSelectElement>(id),
       current = pick.value;
     pick.replaceChildren(
-      ...[...d.builtin, ...d.channels.map((c) => c.login)].map((login) => h("option", { value: login }, login)),
+      ...d.builtin.concat(d.channels.map((c) => c.key || c.login)).map((login) => h("option", { value: login }, login)),
     );
     if (current) pick.value = current;
   }

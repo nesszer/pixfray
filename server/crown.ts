@@ -4,6 +4,7 @@ import type { Duel, GameState } from "./model.ts";
 import type { CheckinCrown, CrownPlace, CrownResult, CrownWeek } from "./replies.ts";
 import { currentRows, keptRows, queryTag, writeTransaction } from "./room-kept.ts";
 import { errorText, getProfileByUsername } from "./room-shared.ts";
+import { channelPlatform } from "./platforms.ts";
 
 // Weekly crown race: a ranked win is 3 points, a ranked loss 1. A week runs Monday 00:00 UTC to the next Monday.
 // Last week's first place is the champion for the current week. Elo, dollars, pets and items never change with it.
@@ -294,7 +295,7 @@ export function setCrownOut(
 ) {
   if (typeof out !== "boolean") return { ok: false, reason: "invalid_out" };
   const state = room.readState(channel),
-    profile = getProfileByUsername(room, username, state.config);
+    profile = getProfileByUsername(room, username, state.config, channelPlatform(channel) ?? "twitch");
   if (!profile) return { ok: false, reason: "profile_not_found" };
   room.ctx.storage.sql.exec(
     out ? "INSERT OR IGNORE INTO crown_out (user_id) VALUES (?)" : "DELETE FROM crown_out WHERE user_id = ?",

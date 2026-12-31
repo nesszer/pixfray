@@ -512,6 +512,7 @@ const isTermsSummary = fits({ version: str, at: num });
 /** A signed-up channel (server/channels.ts): off when pausedAt is set, waiting for approval when review is. */
 const parseChannel = shape(
   {
+    key: opt(str),
     login: str,
     enabledAt: opt(num),
     pausedAt: opt(orNull(num)),

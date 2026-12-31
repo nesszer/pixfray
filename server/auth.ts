@@ -122,10 +122,10 @@ export class AuthStore extends DurableObject<Env, unknown> implements AuthApi {
   }
   async write(key: string, value: unknown, expires: number, was?: unknown): Promise<WriteResult> {
     checkKey(key);
-    // Channel registry rows and the modsconnected markers live ~20 years; everything else at most 100 days.
+    // Channel registry rows, ingest bridge secrets and the modsconnected markers live ~20 years; everything else at most 100 days.
     if (
       !Number.isFinite(expires) ||
-      expires > Date.now() + (/^(channel|modsconnected|bot|terms):/.test(key) ? 21 * 365 : 100) * 86400000
+      expires > Date.now() + (/^(channel|modsconnected|bot|terms|ingest):/.test(key) ? 21 * 365 : 100) * 86400000
     )
       return { ok: false, error: "Invalid expiry", status: 400 };
     const text = JSON.stringify(value);

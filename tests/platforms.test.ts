@@ -15,6 +15,7 @@ import {
   isPlatformEnabled,
   isValidChannelKey,
   parseChannelKey,
+  userIdPlatform,
 } from "../server/platforms.ts";
 import { asEnv, fakeCtx, must } from "./fakes.ts";
 import { INTERNAL, SECRETS, call, memoryAuth, namespace, signIn, status } from "./worker-fakes.ts";
@@ -242,6 +243,8 @@ test("a normalized Kick chat event runs a duel in its own room with no Twitch ca
   assert.deepEqual([twitchState.players.length, twitchState.duels.length], [0, 0]);
   // Non-Twitch rooms make no Twitch Helix account-age or chat-subscription checks.
   assert.equal(await room.lookupAccount("kick:101"), 0);
+  assert.equal(userIdPlatform("yt:u1"), null);
+  assert.equal(await room.lookupAccount("yt:u1"), 0, "an unknown bridge prefix never asks Twitch");
   assert.equal(
     room.alarmDue(state, Date.now()).some((d) => d.why === "chat_check"),
     false,
@@ -260,6 +263,74 @@ test("long Kick channel keys survive game-state normalization, and encoded chann
   assert.equal(f.forwarded.at(-1)?.channel, long);
   const malformed = await call(f.env, "/api/state/kick%ZZdemo", "GET");
   assert.equal(malformed.status, 404);
+});
+
+test("Kick usernames longer than 25 characters are saved and can be duel targets", async (t) => {
+  t.mock.method(globalThis, "fetch", async () => {
+    throw new Error("no Twitch call expected");
+  });
+  const channel = "kick:demo_ch";
+  const room = new ChannelRoom(fakeCtx(), asEnv({ INTERNAL_SECRET: INTERNAL }));
+  const callRoom = async (path: string, method: string, body?: unknown, userId?: string) => {
+    const headers: Record<string, string> = {
+      "X-Mini-Internal": INTERNAL,
+      "X-Mini-Channel": channel,
+      "Content-Type": "application/json",
+    };
+    if (userId) headers["X-Mini-User-Id"] = userId;
+    const res = await room.fetch(
+      new Request("https://room" + path, {
+        method,
+        headers,
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      }),
+    );
+    return { status: res.status, body: await res.json<Loose>() };
+  };
+  await callRoom("/chat", "POST", {
+    action: "connected",
+    subscriptionId: "kick-sub-long",
+    status: "enabled",
+    createdAt: Date.now(),
+  });
+  const long = "a".repeat(30);
+  for (const [id, login] of [
+    ["kick:101", long],
+    ["kick:102", "bob"],
+  ]) {
+    const saved = await callRoom(
+      "/profile",
+      "POST",
+      { userId: id, username: login, displayName: login, avatar: "player", color: "#123456", defaultAbility: "strike" },
+      id,
+    );
+    assert.equal(saved.status, 200);
+  }
+  let n = 0;
+  const say = (id: string, username: string, text: string) => {
+    n += 1;
+    const ev: NormalizedChatEvent = {
+      platform: "kick",
+      channelKey: channel,
+      subscriptionId: "kick-sub-long",
+      messageId: "kl" + n,
+      timestamp: Date.now(),
+      broadcasterId: "kick:99",
+      chatterId: id,
+      username,
+      displayName: username,
+      color: "#ff4500",
+      text,
+      isBroadcaster: false,
+      isMod: false,
+    };
+    return room.eventsub(channel, toRoomBotMessage(ev));
+  };
+  assert.equal((await say("kick:102", "bob", "!challenge @" + long)).status, 200);
+  assert.equal((await say("kick:101", long, "!accept")).status, 200);
+  const state = room.readState(channel);
+  assert.ok(state.players.some((p) => p.userId === "kick:101" && p.username === long));
+  assert.ok(state.duels.some((d) => d.status === "completed"));
 });
 
 test("a Twitch session cannot save a profile on a Kick channel through record helpers", async () => {

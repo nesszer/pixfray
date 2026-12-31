@@ -415,6 +415,7 @@ export async function overview(env: Env) {
     max: MAX_CHANNELS,
     channels: channels
       .map((r) => ({
+        key: formatChannelKey(r.value.platform ?? "twitch", r.value.login),
         login: r.value.login,
         enabledAt: r.value.enabledAt,
         pausedAt: r.value.pausedAt || 0,

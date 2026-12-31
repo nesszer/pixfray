@@ -276,6 +276,68 @@ latest 20. If a line says Twitch's request queue wasn't updated, the redemption 
 Twitch's queue: refund or complete it there. If Twitch stops letting PixFray manage the rewards,
 the page asks you to allow them again.
 
+## Local bridge (YouTube, TikTok, Rumble)
+
+You can forward `!` commands from YouTube, TikTok, Rumble or a multi-chat bridge (Streamer.bot, Mix It Up, SAMMI or
+your own bot) into your PixFray channel without OAuth, polling or scraping. The bridge posts only `!` command lines to
+a per-channel signed HTTPS webhook, and PixFray returns the bot's reply lines in the response so your bridge can post
+them back to that chat. Nothing is posted to Twitch or to the other platform by PixFray.
+
+**Get the secret (not yet in the mod page UI).** Sign in as the channel's broadcaster (or the site owner) and call the
+admin action once from a terminal with your session cookie:
+
+```sh
+curl -X POST "https://pixfray.xyz/api/admin/<channel>" \
+  -H "Content-Type: application/json" -H "Origin: https://pixfray.xyz" \
+  -b "__Host-mini_session=<your cookie>" \
+  -d '{"action":"ingestSecret"}'
+```
+
+It answers `{"ok":true,"secret":"...","webhookUrl":"https://pixfray.xyz/api/ingest/<channel>"}`. The secret is shown
+only in that answer and is stored sealed; calling `ingestSecret` again rotates it and the old secret stops working at
+once. Only the broadcaster or the site owner can call it; moderators cannot.
+
+**Request format.** `POST <webhookUrl>` with headers:
+
+- `Content-Type: application/json`
+- `X-PixFray-Timestamp`: current Unix time in **seconds** (requests more than 5 minutes off are refused)
+- `X-PixFray-Signature`: `sha256=` plus the hex HMAC-SHA256 of `<timestamp>.<raw body>` keyed with the secret
+
+Payload JSON example (max 4096 bytes; `platform` defaults to `bridge`):
+
+```json
+{
+  "platform": "youtube",
+  "messageId": "yt-abc123",
+  "timestamp": 1767225600000,
+  "user": { "id": "UC123", "login": "alice", "displayName": "Alice", "color": "#ff0000", "isMod": false, "isBroadcaster": false },
+  "text": "!fray"
+}
+```
+
+`messageId`, `user.id`, `user.login` and `text` (1-512 characters) are required; `timestamp` is optional. A `user.id`
+without a `:` is prefixed by platform (`yt:`, `tt:`, `rumble:`, `bridge:`) so it never collides with Twitch or Kick
+users; `kick:` and `twitch:` prefixes are refused. `user.login` is lowercased and cleaned to letters, digits and `_`.
+
+Example with `openssl`:
+
+```sh
+BODY='{"platform":"youtube","messageId":"yt-abc123","user":{"id":"UC123","login":"alice","displayName":"Alice"},"text":"!fray"}'
+TS=$(date +%s)
+SIG="sha256=$(printf '%s' "$TS.$BODY" | openssl dgst -sha256 -hmac "$SECRET" -hex | awk '{print $NF}')"
+curl -X POST "https://pixfray.xyz/api/ingest/<channel>" \
+  -H "Content-Type: application/json" -H "X-PixFray-Timestamp: $TS" -H "X-PixFray-Signature: $SIG" \
+  -d "$BODY"
+```
+
+A command answers `{"ok":true,"accepted":true,"reason":"...","reply":"...","replies":["..."]}`; lines that do not
+start with `!` are answered `{"ok":true,"accepted":false,"reason":"not_command"}` without waking the room. The same
+`messageId` repeated within 10 minutes in one Worker isolate is refused `409 duplicate`; that dedupe is in memory and
+not shared across isolates. Commands run through the same room as chat (duels, `!daily`, custom commands, `!fray`
+etc.); replies are returned synchronously and the bridge posts them. Bridge rooms use a local chat subscription when
+they have no Twitch chat connection, so no Twitch chat is needed. A channel that is off, a disabled platform
+(`ENABLED_PLATFORMS`), or a channel with no secret is refused before the room is touched. Twitch channels work too.
+
 ## If something doesn't work
 
 The same answers are under "If something doesn't work" at the bottom of Stream setup.

@@ -118,18 +118,17 @@ export function channelPlatform(raw: unknown): PlatformId | null {
 export function channelSlug(raw: unknown): string {
   return parseChannelKey(raw)?.slug ?? "";
 }
-/** The platform a user id belongs to: a prefixed id names its platform, a bare numeric id is Twitch. */
-export function userIdPlatform(id: string): PlatformId {
+/** The platform a user id belongs to: a known prefixed id names its platform, a bare id is Twitch, an unknown prefix is null. */
+export function userIdPlatform(id: string): PlatformId | null {
   const m = PREFIXED.exec(id);
   if (!m) return "twitch";
-  const platform = PLATFORM_IDS.find((p) => p === m[1]);
-  return platform ?? "twitch";
+  return PLATFORM_IDS.find((p) => p === m[1]) ?? null;
 }
-/** The platform of a signed-in user: the explicit field when set, else the id prefix. */
+/** The platform of a signed-in user: the explicit field when set, else the id prefix (unknown prefixes fall back to Twitch). */
 export function userPlatform(user: { id: string; platform?: PlatformId } | null | undefined): PlatformId {
   if (!user) return "twitch";
   if (user.platform) return user.platform;
-  return userIdPlatform(user.id);
+  return userIdPlatform(user.id) ?? "twitch";
 }
 /** A platform's user id: Twitch ids stay bare, other platforms are prefixed once. */
 export function platformUserId(platform: PlatformId, nativeId: string): string {
