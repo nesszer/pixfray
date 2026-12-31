@@ -1,3 +1,5 @@
+import { platformLoginSource } from "./platforms.ts";
+import type { PlatformId } from "./platforms.ts";
 // The bot's own text commands (admin page, Chat commands). A reply may use ${user}, ${touser} (the @name after the
 // command, else ${user}), ${count name} (adds 1 and shows it) and ${getcount name}; $(...) works the same.
 
@@ -48,12 +50,13 @@ export function renderCommandReply(
     user = "",
     toUser = "",
     count = () => 0,
-  }: { user?: string; toUser?: string; count?: (name: string, add: number) => number } = {},
+    platform = "twitch",
+  }: { user?: string; toUser?: string; count?: (name: string, add: number) => number; platform?: PlatformId } = {},
 ): string {
   const target =
     String(toUser || "")
       .replace(/^@/, "")
-      .match(/^[a-z0-9_]{1,25}/i)?.[0] || user;
+      .match(new RegExp("^" + platformLoginSource(platform), "i"))?.[0] || user;
   return String(reply).replace(VARIABLE, (whole: string, kind: string, name: string | undefined) => {
     kind = kind.toLowerCase();
     if (kind === "user" || kind === "sender") return user;

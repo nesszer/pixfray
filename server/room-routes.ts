@@ -46,6 +46,7 @@ import {
 } from "./parse.ts";
 import type { ActorRole, DevChat, Parsed, ProfileInput } from "./parse.ts";
 import { legacyCommandReply } from "./bot-words.ts";
+import { channelPlatform, isValidPlatformLogin } from "./platforms.ts";
 import { claimMessage, releaseMessage } from "./dedupe.ts";
 import { recordSentryChat, sentryForget, sentryList, sentrySettings, setSentrySettings } from "./sentry.ts";
 import { feedbackList } from "./feedback.ts";
@@ -269,7 +270,7 @@ const ROUTES: { [route: string]: Handler } = {
   },
   // Saved looks by login for the overlay (?u=a,b,c, at most 20): only viewers with a saved fighter are listed.
   "GET /looks": (room, { url, channel }) => {
-    const logins = looksLogins(url.searchParams.get("u") || "");
+    const logins = looksLogins(url.searchParams.get("u") || "", channelPlatform(channel) ?? "twitch");
     if (!logins.length) return json({});
     const state = room.readState(channel),
       hidden = hiddenResults(state, Date.now()),
@@ -297,7 +298,7 @@ const ROUTES: { [route: string]: Handler } = {
   "POST /profile": withBody(async (room, { request, channel }, body) => {
     const actorId = validUserId(request.headers.get(USER_HEADER));
     const requestedId = validUserId(body.userId);
-    const login = normalizeUsername(body.username) || actorId || "?";
+    const login = normalizeUsername(body.username, channelPlatform(channel) ?? "twitch") || actorId || "?";
     const logCtx = { channel, action: "save", userId: actorId, user: login };
     const input = parseProfileInput(body);
     const result: SaveResult =
@@ -673,7 +674,7 @@ async function devChat(room: ChannelRoom, { channel }: Ctx, body: DevChat): Prom
   const quick =
     /^!(wallet|give|pay)(?:\s+(\S+))?(?:\s+(\S+))?\s*$/i.exec(line.trim()) ??
     /^!(checkin|daily)(?:\s|$)/i.exec(line.trim());
-  const parsed = parseGameCommand(line);
+  const parsed = parseGameCommand(line, channelPlatform(channel) ?? "twitch");
   const customCheckin =
     quick?.[1]?.toLowerCase() === "checkin" &&
     room.ctx.storage.sql.exec("SELECT 1 FROM bot_commands WHERE name = ?", "!checkin").toArray().length > 0;
@@ -694,9 +695,9 @@ async function devChat(room: ChannelRoom, { channel }: Ctx, body: DevChat): Prom
     const out = await QUICK_COMMANDS[action]?.(room, {
       channel,
       userId: validUserId(userId),
-      username: normalizeUsername(username),
+      username: normalizeUsername(username, channelPlatform(channel) ?? "twitch"),
       who: displayName || username,
-      target: normalizeUsername(quick[2]),
+      target: normalizeUsername(quick[2], channelPlatform(channel) ?? "twitch"),
       amount: quick[3],
       origin: "",
       now,
@@ -721,14 +722,14 @@ async function devChat(room: ChannelRoom, { channel }: Ctx, body: DevChat): Prom
 }
 
 function saveProfile(room: ChannelRoom, channel: string, userId: string, input: ProfileInput): SaveResult {
-  const username = normalizeUsername(input.username);
+  const platform = channelPlatform(channel) ?? "twitch";
+  const username = normalizeUsername(input.username, platform);
   const displayName = (input.displayName || username).trim().slice(0, 48);
   const avatar = (input.avatar || "player").trim().slice(0, 64);
   const color = /^#[0-9a-f]{6}$/i.test(input.color) ? input.color.toUpperCase() : "";
   const defaultAbility = ["strike", "heavy", "heal"].includes(input.defaultAbility) ? input.defaultAbility : "";
-  if (!username || !/^[a-z0-9_]{1,25}$/.test(username) || !displayName || !avatar || !color || !defaultAbility) {
+  if (!username || !isValidPlatformLogin(username, platform) || !displayName || !avatar || !color || !defaultAbility)
     return { ok: false, reason: "invalid_profile" };
-  }
 
   const now = Date.now();
   let since = 0;

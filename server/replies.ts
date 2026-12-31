@@ -1,5 +1,7 @@
 // Reply builders for the PixFray chat bot: the lines it posts for each command (server/room-bot.ts) and the
 // command words it answers to (BOT_WORDS). Pure text; no storage and no requests.
+import { platformTargetPattern } from "./platforms.ts";
+import type { PlatformId } from "./platforms.ts";
 import { hiddenResults, stripInvisible } from "./game.ts";
 import { LATEST_RELEASE } from "./release.ts";
 import type { Duel, GameLogEvent, GameResult, GameState, Player } from "./model.ts";
@@ -27,11 +29,11 @@ const MISSED_TEXT = "That move didn't land. Try again in a moment!";
 const REACH_TWITCH_TEXT = "Couldn't reach Twitch to check the stream. Try again in a minute!";
 const MAX_REPLY = 380; // the longest reply the chat line takes
 
-// A command's target word -> a Twitch login, or '' ('-' = no argument). Invisible characters chat clients append
+// A command's target word -> a platform login, or '' ('-' = no argument). Invisible characters chat clients append
 // (U+E0000, U+034F) are stripped first; extra @ and trailing punctuation ("@@bob", "bob!") still mean bob.
 const bare = (text: string): string => stripInvisible(text).replace(/\s/g, "");
-export function chatTarget(raw: unknown): string {
-  const m = /^@*([a-z0-9_]{1,25})[,.!?;:]*$/i.exec(bare(String(raw || "")));
+export function chatTarget(raw: unknown, platform: PlatformId = "twitch"): string {
+  const m = platformTargetPattern(platform).exec(bare(String(raw || "")));
   // m[1]! : group 1 is not optional in the regex
   return m ? m[1]!.toLowerCase() : "";
 }

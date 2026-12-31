@@ -2,7 +2,7 @@ import { hiddenResults, pairRankedLeft, parseGameCommand, shownProfile } from ".
 import { hasOpenDuel } from "./duel-day.ts";
 import { channelState, isOn } from "./channels.ts";
 import { logRoomEvent } from "./developer.ts";
-import { liveStream } from "./eventsub.ts";
+import { getChatAdapter } from "./chat-adapter.ts";
 import { channelPlatform } from "./platforms.ts";
 import { effectiveStats, HATS, hatUnlocked, pointsFor, spentOn } from "./upgrades.ts";
 import type { Stat } from "./upgrades.ts";
@@ -160,7 +160,7 @@ export async function give(
   const giver = userId && getProfile(room, userId, config);
   if (!giver) return { reason: "no_fighter" };
   if (!target || (asked !== "all" && (!Number.isInteger(asked) || asked < 1))) return { reason: "give_usage" };
-  const to = getProfileByUsername(room, target, config);
+  const to = getProfileByUsername(room, target, config, channelPlatform(channel) ?? "twitch");
   if (!to) return { reason: "target_not_found" };
   if (to.userId === giver.userId) return { reason: "self_give" };
   const stream = await liveOrError(room, channel, now);
@@ -494,7 +494,12 @@ export function giftDollars(
   const amount = Number(payload.amount);
   if (!Number.isInteger(amount) || amount === 0 || Math.abs(amount) > MAX_GIFT)
     return { ok: false, reason: "invalid_amount" };
-  const row = getProfileByUsername(room, payload.username, room.readState(channel).config);
+  const row = getProfileByUsername(
+    room,
+    payload.username,
+    room.readState(channel).config,
+    channelPlatform(channel) ?? "twitch",
+  );
   if (!row) return { ok: false, reason: "profile_not_found" };
   const sql = room.ctx.storage.sql,
     mod = actorRole === "mod",
@@ -553,8 +558,9 @@ export function resetPair(
   actorId: string,
   actorName: string,
 ) {
+  const platform = channelPlatform(channel) ?? "twitch";
   const config = room.readState(channel).config,
-    find = (name: unknown) => getProfileByUsername(room, name, config);
+    find = (name: unknown) => getProfileByUsername(room, name, config, platform);
   const one = find(a),
     two = find(b);
   if (!one || !two) return { ok: false, reason: "profile_not_found", missing: one ? String(b || "") : String(a || "") };
@@ -634,7 +640,6 @@ export async function lootLive(room: ChannelRoom, channel: string, now: number):
 
 // The channel's live stream {id, startedAt} or null. Twitch's answer is kept for a minute; a failed lookup throws.
 export async function currentStream(room: ChannelRoom, channel: string, now: number) {
-  if (channelPlatform(channel) !== "twitch") return null;
   if (room.env?.DEV_TOOLS_TOKEN) {
     const dev = room.ctx.storage.sql
       .exec<{ stream_id: string; started_at: number }>("SELECT stream_id, started_at FROM dev_live WHERE id = 1")
@@ -642,7 +647,9 @@ export async function currentStream(room: ChannelRoom, channel: string, now: num
     if (dev) return dev.stream_id ? { id: dev.stream_id, startedAt: dev.started_at } : null;
   }
   if (room.liveCache && now - room.liveCache.at < LIVE_CACHE_MS) return room.liveCache.stream;
-  const stream = await liveStream(room.env, channel);
+  const adapter = getChatAdapter(channelPlatform(channel) ?? "twitch");
+  if (!adapter.caps.liveCheck || !adapter.liveStream) return null;
+  const stream = await adapter.liveStream(room.env, channel);
   room.liveCache = { at: now, stream };
   return stream;
 }
@@ -660,13 +667,15 @@ async function liveOrError(room: ChannelRoom, channel: string, now: number) {
 // The live check for a chat line that can start a duel (game.ts noteStream): {id, startedAt}, null offline, or
 // undefined (another command, no Twitch app, or Twitch didn't answer) so the room keeps its last answer.
 export async function streamNews(room: ChannelRoom, channel: string, text: unknown, now: number) {
-  const action = parseGameCommand(text)?.action;
+  const platform = channelPlatform(channel) ?? "twitch";
+  const action = parseGameCommand(text, platform)?.action;
   if (action !== "duel" && action !== "accept" && action !== "rematch") return undefined;
   const dev =
     Boolean(room.env?.DEV_TOOLS_TOKEN) &&
     room.ctx.storage.sql.exec("SELECT 1 FROM dev_live WHERE id = 1").toArray().length > 0;
-  // Non-Twitch rooms have no live lookup yet: leave the room's last answer unknown instead of asking Twitch.
-  if (!dev && (channelPlatform(channel) !== "twitch" || !room.env?.TWITCH_CLIENT_ID)) return undefined;
+  const adapter = getChatAdapter(platform);
+  const canAsk = adapter.caps.liveCheck && Boolean(adapter.liveStream);
+  if (!dev && (platform === "twitch" ? !room.env?.TWITCH_CLIENT_ID : !canAsk)) return undefined;
   try {
     return await currentStream(room, channel, now);
   } catch (error) {

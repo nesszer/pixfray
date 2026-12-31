@@ -12,6 +12,7 @@ import { packFieldsFromProfile, sumBoosts } from "./pet-pack.ts";
 import type { PetPack } from "./pet-pack.ts";
 import { cleanCosmetics } from "./cosmetics.ts";
 import { hex } from "./digest.ts";
+import { platformLoginMax, platformLoginPattern, type PlatformId } from "./platforms.ts";
 import type { ChatEvent, Config, Cosmetics, Player, ReduceOutput } from "./model.ts";
 import type { ChannelRoom } from "./channel.ts";
 
@@ -185,24 +186,26 @@ export function validUserId(value: unknown): string {
   return id.length > 0 && id.length <= MAX_PROFILE_ID_LENGTH && /^[a-zA-Z0-9_:-]+$/.test(id) ? id : "";
 }
 
-export function normalizeUsername(value: unknown): string {
+export function normalizeUsername(value: unknown, platform: PlatformId = "twitch"): string {
   return String(value || "")
     .trim()
     .replace(/^@/, "")
     .toLowerCase()
-    .slice(0, 25);
+    .slice(0, platformLoginMax(platform));
 }
 export const MAX_LOOKS = 20; // logins per /looks call
 /** The logins a /looks list asks for (?u=a,b,c), as the room reads them; the Worker's cache key uses the same list. */
-export const looksLogins = (list: string): string[] =>
-  [
+export const looksLogins = (list: string, platform: PlatformId = "twitch"): string[] => {
+  const login = platformLoginPattern(platform);
+  return [
     ...new Set(
       list
         .split(",")
-        .map(normalizeUsername)
-        .filter((u) => /^[a-z0-9_]+$/.test(u)),
+        .map((value) => normalizeUsername(value, platform))
+        .filter((u) => login.test(u)),
     ),
   ].slice(0, MAX_LOOKS);
+};
 
 // Cosmetics: profile field -> profiles column (server/cosmetics.ts).
 const COSMETIC_COLUMNS: { [field in keyof Cosmetics]: keyof ProfileTable } = {
@@ -371,8 +374,13 @@ export function getProfile(room: ChannelRoom, userId: string, config: Config): P
   return normalizeProfileRow(row, config);
 }
 
-export function getProfileByUsername(room: ChannelRoom, username: unknown, config: Config): Profile | null {
-  const name = normalizeUsername(username);
+export function getProfileByUsername(
+  room: ChannelRoom,
+  username: unknown,
+  config: Config,
+  platform: PlatformId = "twitch",
+): Profile | null {
+  const name = normalizeUsername(username, platform);
   if (!name) return null;
   const row = room.ctx.storage.sql
     .exec<ProfileRow>(`SELECT ${PROFILE_COLUMNS} FROM profiles WHERE username = ? COLLATE NOCASE`, name)

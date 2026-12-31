@@ -5,7 +5,8 @@
 import type { Env } from "./env.ts";
 import type { ChannelRoom } from "./channel.ts";
 import { currentStream } from "./room-economy.ts";
-import { accountCreatedAt } from "./accounts.ts";
+import { getChatAdapter } from "./chat-adapter.ts";
+import { channelPlatform } from "./platforms.ts";
 import { pingLimiter, sendSentryPing } from "./discord.ts";
 import { REPEAT_KEEP, sentryLevels, sentryRules } from "./sentry-rules.ts";
 import type { SentryFeatures, SentryLevel } from "./sentry-rules.ts";
@@ -127,7 +128,10 @@ export async function recordSentryChat(
   const dev =
     Boolean(room.env?.DEV_TOOLS_TOKEN) &&
     room.ctx.storage.sql.exec("SELECT 1 FROM dev_live WHERE id = 1").toArray().length > 0;
-  if (!dev && !room.env?.TWITCH_CLIENT_ID) return skip();
+  const platform = channelPlatform(channel) ?? "twitch";
+  const adapter = getChatAdapter(platform);
+  const canAsk = adapter.caps.liveCheck && Boolean(adapter.liveStream);
+  if (!dev && (platform === "twitch" ? !room.env?.TWITCH_CLIENT_ID : !canAsk)) return skip();
   if (!dev && now - (room.sentryLiveFailedAt ?? -Infinity) < LIVE_RETRY_MS) return skip();
   let stream: { id: string; startedAt: number } | null;
   try {
@@ -209,7 +213,7 @@ async function accountAgeDays(
     if (lookups.length >= LOOKUPS_PER_MINUTE) return null;
     lookups.push(now);
     try {
-      created = await accountCreatedAt(room.env, line.userId);
+      created = await room.lookupAccount(line.userId);
     } catch {
       return null; // Twitch not configured or not answering: unknown for this line
     }

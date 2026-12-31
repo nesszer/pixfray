@@ -2,7 +2,10 @@ import { NEW_ACCOUNT_MS, parseGameCommand, QUICK_ROLLS, reduceGame } from "./gam
 import { logRoomEvent } from "./developer.ts";
 import { count, trace } from "./tracker.ts";
 import { CHAT_BOTS } from "./chat-bots.ts";
-import { botDropText, sendChatMessage } from "./eventsub.ts";
+import { botDropText } from "./eventsub.ts";
+import { sendChatTo } from "./chat-adapter.ts";
+import { channelPlatform, platformLoginPattern } from "./platforms.ts";
+import type { PlatformId } from "./platforms.ts";
 import {
   COMMAND_COOLDOWN_MS,
   COMMAND_USER_COOLDOWN_MS,
@@ -263,6 +266,7 @@ export async function botCommand(
   const match = matchBotWord(room, channel, ev.message?.text);
   if (!match) return json({ ok: true, reason: "not_command", reply: "" });
   const { words, first, action, custom, retired, pairReset, charac, feedbackWord, lootWord, dropWord } = match;
+  const platform = channelPlatform(channel) ?? "twitch";
   const subscriptionId = String(msg.subscription?.id || "");
   const state = room.readState(channel);
   if (!subscriptionId || subscriptionId !== state.chat.subscriptionId) {
@@ -270,7 +274,7 @@ export async function botCommand(
     return json({ ok: true, reason: "unknown_subscription", reply: "" });
   }
   const before = room.botStatus();
-  const heard = `${normalizeUsername(ev.chatter_user_login) || "?"} ${first}`.slice(0, 80);
+  const heard = `${normalizeUsername(ev.chatter_user_login, platform) || "?"} ${first}`.slice(0, 80);
   room.ctx.storage.sql.exec("UPDATE bot_status SET heard_at = ?, heard = ? WHERE id = 1", Date.now(), heard);
   if (!fake) rememberReminder(room, String(ev.broadcaster_user_id || ""), validUserId(msg.botId), origin);
   if (!fake && !state.chat.connected) {
@@ -316,7 +320,7 @@ export async function botCommand(
   if (feedbackWord) {
     // Every viewer, live or offline, with no saved fighter. The row is saved before say(), so a full reply cap still saves.
     const userId = validUserId(ev.chatter_user_id),
-      login = normalizeUsername(ev.chatter_user_login);
+      login = normalizeUsername(ev.chatter_user_login, platform);
     if (!userId || !login) return json({ ok: true, reason: "no_user", reply: "" });
     const text = cleanFeedback(String(ev.message?.text || ""));
     if (!text) return say(chatFeedbackUsageText(login));
@@ -341,7 +345,7 @@ export async function botCommand(
   if (custom) {
     // A reply the cap would drop doesn't start the cooldown or add to its counters.
     if (!botReplyRoom(room, Date.now())) return say(custom.name);
-    const line = customReply(room, custom, ev, words, Date.now());
+    const line = customReply(room, custom, ev, words, Date.now(), platform);
     if (!line) noteBotHeld(room, channel, "cooldown", { command: custom.name }, false);
     return say(line);
   }
@@ -354,7 +358,7 @@ export async function botCommand(
       out.ok
         ? `Ranked duels reset for ${out.a} and ${out.b}: ${typeof out.left === "number" ? out.left + " left this stream" : "no limit on this channel"}.`
         : out.reason === "profile_not_found"
-          ? `@${normalizeUsername(String(out.missing || "").replace(/^@/, ""))} has no saved fighter on this channel.`
+          ? `@${normalizeUsername(String(out.missing || "").replace(/^@/, ""), platform)} has no saved fighter on this channel.`
           : "Pick two different fighters: !resetpair @name @name",
     );
   }
@@ -389,7 +393,7 @@ export async function botCommand(
     userId: ev.chatter_user_id,
     username: ev.chatter_user_login,
     displayName: ev.chatter_user_name,
-    target: chatTarget(words[1]),
+    target: chatTarget(words[1], platform),
     targetRaw: words[1] || "",
     ...(action === "give" ? { amount: String(words[2] || "").slice(0, 16) } : {}),
     messageId: String(ev.message_id || msg.messageId || ""),
@@ -404,8 +408,8 @@ export async function botCommand(
     !botId &&
     BOT_TARGET_ACTIONS[action] &&
     input.target &&
-    (getProfileByUsername(room, input.target, state.config)?.userId === validUserId(msg.botId) ||
-      normalizeUsername(input.target) === normalizeUsername(room.env?.BOT_LOGIN)) // no saved profile yet: the login still names the bot
+    (getProfileByUsername(room, input.target, state.config, platform)?.userId === validUserId(msg.botId) ||
+      normalizeUsername(input.target, platform) === normalizeUsername(room.env?.BOT_LOGIN, platform)) // no saved profile yet: the login still names the bot
   ) {
     // The bot takes no dollars (bot fights use its fixed fighter, game.ts ensureBotFighter); the test site's sparring bot still plays.
     lines = [BOT_TARGET_ACTIONS[action]!]; // checked in the condition above
@@ -527,7 +531,7 @@ async function botDebug(
   }
   const allowed = userId === botId || userId === validUserId(ev.broadcaster_user_id) || ev.mod === true;
   if (!allowed) return ["PixFray debug: only the broadcaster or a mod can run !fray e2e."];
-  const named = chatTarget(words[2]);
+  const named = chatTarget(words[2], channelPlatform(channel) ?? "twitch");
   const opponent = named
     ? getProfileByUsername(room, named, config)
     : userId === botId
@@ -594,7 +598,7 @@ export async function runCommand(
   const action = BOT_ACTIONS.includes(input.action as string) ? (input.action as string) : "";
   const userId = validUserId(input.userId);
   const username = normalizeUsername(input.username);
-  const target = normalizeUsername(input.target);
+  const target = normalizeUsername(input.target, channelPlatform(channel) ?? "twitch");
   const now = Date.now();
   const state0 = room.readState(channel);
   // Every command is logged with what came in, what the game decided and what the bot said.
@@ -849,6 +853,7 @@ export function customReply(
   ev: Partial<ChatEvent>,
   words: string[],
   now: number,
+  platform: PlatformId = "twitch",
 ): string {
   const user = String(ev.chatter_user_id || ""),
     cool = (room.commandCooldowns ||= new Map());
@@ -861,6 +866,7 @@ export function customReply(
     renderCommandReply(row.reply, {
       user: String(ev.chatter_user_name || ev.chatter_user_login || ""),
       toUser: words[1] || "",
+      platform,
       count: (name, add) =>
         add
           ? sql
@@ -922,8 +928,9 @@ export function processChatMessage(
   stream?: { id: string; startedAt: number } | null,
 ): ChatOutcome {
   const ev: Partial<ChatEvent> = msg.event && typeof msg.event === "object" ? msg.event : {};
+  const platform = channelPlatform(channel) ?? "twitch";
   const userId = validUserId(ev.chatter_user_id);
-  const username = normalizeUsername(ev.chatter_user_login);
+  const username = normalizeUsername(ev.chatter_user_login, platform);
   const displayName = String(ev.chatter_user_name || username)
     .trim()
     .slice(0, 48);
@@ -946,7 +953,7 @@ export function processChatMessage(
     // Twitch only notifies enabled subscriptions, so a notification also confirms a pending one.
     if (!state.chat.connected) step({ type: "chat_verified", subscriptionId });
     let main: { result: GameResult } | null = null;
-    if (!userId || !/^[a-z0-9_]{1,25}$/.test(username) || !displayName)
+    if (!userId || !platformLoginPattern(platform).test(username) || !displayName)
       main = { result: { ok: false, reason: "invalid_event" } };
     else if (CHAT_BOTS.has(username) && msg.botPlays !== true) main = { result: { ok: false, reason: "chat_bot" } };
     else {
@@ -955,7 +962,7 @@ export function processChatMessage(
       const profile = userProfile
         ? { ...userProfile, username, displayName }
         : { userId, username, displayName, ...(color ? { color } : {}) };
-      const parsed = parseGameCommand(textValue);
+      const parsed = parseGameCommand(textValue, platform);
       if (parsed) {
         const lastId =
           parsed.action === "rematch"
@@ -963,11 +970,11 @@ export function processChatMessage(
             : "";
         // The PixFray bot (a bot delivery on a bot channel names its account): its fixed fighter comes from botFighter.
         const botId = validUserId(msg.botId);
-        const botLogin = normalizeUsername(room.env?.BOT_LOGIN);
+        const botLogin = normalizeUsername(room.env?.BOT_LOGIN, platform);
         const botFighter =
           room.env?.CHAT_BOT === "1" && botId && botLogin ? { userId: botId, username: botLogin } : undefined;
         const found = parsed.target
-          ? getProfileByUsername(room, parsed.target, state.config)
+          ? getProfileByUsername(room, parsed.target, state.config, platform)
           : lastId
             ? getProfile(room, lastId, state.config)
             : null;
@@ -977,6 +984,7 @@ export function processChatMessage(
         const young = newAccounts(room, [userId, targetProfile?.userId, lastId, ...challengers], now);
         main = step({
           type: "command",
+          platform,
           messageId: String(ev.message_id || msg.messageId).slice(0, 64),
           userId,
           username,
@@ -1069,7 +1077,7 @@ export async function postExpired(room: ChannelRoom, channel: string, since: num
   const sender = botSender(room);
   if (!sender) return;
   for (const message of sendBotLines(room, lines, channel, lines.length).replies)
-    noteBotSent(room, channel, [(await sendAsBot(room, sender, message)).out]);
+    noteBotSent(room, channel, [(await sendAsBot(room, sender, message, channel)).out]);
 }
 
 // A queued fight's turn waits while a result line is due or fewer than 2 bot replies fit under the cap.
@@ -1305,7 +1313,7 @@ async function postLootSummary(room: ChannelRoom, channel: string, now: number):
   if (sender) {
     const { replies } = sendBotLines(room, [owed.summary], channel, 1);
     for (const message of replies) {
-      const { out } = await sendAsBot(room, sender, message);
+      const { out } = await sendAsBot(room, sender, message, channel);
       noteBotSent(room, channel, [out], "loot");
       if (out.sent) sent = true;
     }
@@ -1359,7 +1367,7 @@ export async function openLootDrop(
     const openConfig = room.readState(channel).config;
     const { replies } = sendBotLines(room, [lootOpenText(openConfig.lootWindowSec, openConfig.botCompact)], channel, 1);
     if (replies.length && sender) {
-      const { out, failed } = await sendAsBot(room, sender, replies[0]!); // checked non-empty above
+      const { out, failed } = await sendAsBot(room, sender, replies[0]!, channel); // checked non-empty above
       noteBotSent(room, channel, [out], "loot");
       if (!failed && out.sent) why = "";
     } else if (replies.length && fake) {
@@ -1431,7 +1439,7 @@ async function postResultsOnce(room: ChannelRoom, channel: string, now: number):
     const { replies } = sendBotLines(room, [line], channel, 1);
     if (!replies.length) return;
     // A failed call is retried; a line Twitch dropped (AutoMod, chat settings) would drop again, so it counts as done.
-    const { out, failed } = await sendAsBot(room, sender, replies[0]!); // checked non-empty above
+    const { out, failed } = await sendAsBot(room, sender, replies[0]!, channel); // checked non-empty above
     noteBotSent(room, channel, [out]);
     // A line the shared budget refused is not done: the next alarm posts it again.
     if (failed || out.reason === "bot_busy") return;
@@ -1452,7 +1460,7 @@ const postNewWeek = (room: ChannelRoom, channel: string, now: number): Promise<v
     const sender = botSender(room),
       line = sender && sendBotLines(room, [text], channel).replies[0];
     if (!line) return false;
-    const { out, failed } = await sendAsBot(room, sender, line);
+    const { out, failed } = await sendAsBot(room, sender, line, channel);
     noteBotSent(room, channel, [out]);
     return !failed && out.reason !== "bot_busy"; // bot_busy: the bot's shared budget was full
   });
@@ -1471,15 +1479,13 @@ export async function sendAsBot(
   room: ChannelRoom,
   to: BotSender,
   message: string,
+  channel = "",
 ): Promise<{ out: SendResult; failed: boolean }> {
   try {
-    const out = await sendChatMessage(room.env, {
-      broadcasterId: to.broadcaster_id,
-      senderId: to.bot_id,
-      message,
-      system: true,
-    });
-    return { out, failed: false };
+    const sent = sendChatTo(room.env, channel, to.broadcaster_id, { senderId: to.bot_id, message, system: true });
+    return sent
+      ? { out: await sent, failed: false }
+      : { out: { sent: false, reason: "platform_unsupported" }, failed: true };
   } catch (error) {
     return { out: { sent: false, reason: errorText(error) }, failed: true };
   }

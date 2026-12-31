@@ -300,6 +300,8 @@ export type CommandEvent = {
   stream?: unknown;
   /** The bot account on a bot channel, sent with every command there: `!fight` on it starts a bot fight. */
   botFighter?: { userId: string; username: string } | undefined;
+  /** The platform the line came from (server/platforms.ts); Twitch when absent. */
+  platform?: unknown;
 };
 
 export type AdminEvent = AdminPayload & {

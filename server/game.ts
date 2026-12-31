@@ -38,7 +38,8 @@ import type {
 import { DEFAULT_CONFIG, duelInactivityMs } from "./model.ts";
 import { countDuel, duelDayFull, normalizeDuelDay } from "./duel-day.ts";
 import { duelHasUser, hasOpenDuel, isOpen, openDuels, pairKey, setDuel } from "./duel-day.ts";
-import { parseChannelKey } from "./platforms.ts";
+import { asPlatformId, channelKeyOf, platformLoginMax, platformLoginSource } from "./platforms.ts";
+import type { PlatformId } from "./platforms.ts";
 
 // Shop prices before the 2026-10-06 cut. A stored config still at one of these moves to the new default once
 // (priceSchema 2); a price a mod changed is kept.
@@ -90,12 +91,9 @@ const RANK_KEYS = ["elo", "wins", "losses"] as const; // const: each key a Playe
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 const safeString = (value: unknown, maxLength = 64): string =>
   typeof value === "string" ? value.trim().slice(0, maxLength) : "";
-// The canonical channel key: a valid platform key keeps its full length (Kick keys can pass 25 characters), anything
-// else keeps the old 25-character lowercase cut.
-const channelKey = (value: unknown): string =>
-  parseChannelKey(value)?.key ?? (safeString(value, 25).toLowerCase() || site.defaultChannel);
-// "@" comes off before the 25-character cut, so "@" plus a 25-character login keeps its last letter.
-const normalizeUsername = (value: unknown): string => safeString(value).replace(/^@/, "").toLowerCase().slice(0, 25);
+// "@" comes off before the cut, so "@" plus a longest login keeps its last letter.
+const normalizeUsername = (value: unknown, platform: PlatformId = "twitch"): string =>
+  safeString(value).replace(/^@/, "").toLowerCase().slice(0, platformLoginMax(platform));
 const normalizeUserId = (value: unknown): string => safeString(String(value ?? ""), 64);
 
 function defaultProfile(userId: string, config: Config, now: number): Player {
@@ -168,7 +166,7 @@ const NEW_CHANNEL_CONFIG: Config = { ...DEFAULT_CONFIG, lootEveryMin: 15, remind
 
 export function createInitialState(channel: unknown = site.defaultChannel): GameState {
   return {
-    channel: channelKey(channel),
+    channel: channelKeyOf(channel, site.defaultChannel),
     revision: 0,
     chat: {
       connected: false,
@@ -1202,17 +1200,19 @@ export function shownProfile<P extends { userId: string; wins: number; losses: n
 export const stripInvisible = (text: string): string =>
   text.replace(/[\u{E0000}-\u{E007F}\u034F\u180E\u200B-\u200D\u2060\uFEFF]/gu, "");
 
-export function parseGameCommand(text: unknown): { action: string; target: string } | null {
+export function parseGameCommand(
+  text: unknown,
+  platform: PlatformId = "twitch",
+): { action: string; target: string } | null {
   if (typeof text !== "string") return null;
-  const match =
-    /^!(duel|challenge|rematch|accept|fight|decline|attack|strike|heavy|heal)(?:\s+(@?[a-z0-9_]{1,25}))?\s*$/i.exec(
-      stripInvisible(text).trim(),
-    );
+  const login = platformLoginSource(platform);
+  const commands = "duel|challenge|rematch|accept|fight|decline|attack|strike|heavy|heal";
+  const match = new RegExp(`^!(${commands})(?:\\s+(@?${login}))?\\s*$`, "i").exec(stripInvisible(text).trim());
   if (!match) return null;
   // group 1 is not optional in the regex
   let action = match[1]!.toLowerCase();
   if (action === "challenge" || action === "fight") action = "duel"; // a bare !fight has no target, so it is null below
-  const target = match[2] && action !== "rematch" ? normalizeUsername(match[2]) : ""; // !rematch always means the last opponent
+  const target = match[2] && action !== "rematch" ? normalizeUsername(match[2], platform) : ""; // !rematch always means the last opponent
   if (action === "duel" && !target) return null;
   return { action, target };
 }
@@ -1358,7 +1358,7 @@ const EVENTS: {
       return { ok: false, reason: "stale_command" };
     noteStream(state, event.stream);
     const userId = normalizeUserId(event.userId);
-    const parsed = parseGameCommand(event.text);
+    const parsed = parseGameCommand(event.text, asPlatformId(event.platform));
     const actor = recentProfile(state, chatter(event, userId), now);
     if (!actor) return { ok: false, reason: "active_player_cap" };
     const result = applyCommand(state, event, actor, parsed, now);
@@ -1428,7 +1428,7 @@ type StoredState = { [key: string]: unknown } | null | undefined;
 export function normalizeGameState(input: StoredState): GameState {
   const initial = createInitialState(input?.channel || site.defaultChannel);
   const state = { ...initial, ...(input && typeof input === "object" ? clone(input) : {}) };
-  state.channel = channelKey(state.channel);
+  state.channel = channelKeyOf(state.channel, site.defaultChannel);
   state.revision = Number.isInteger(state.revision) && state.revision >= 0 ? state.revision : 0;
   state.chat = { ...initial.chat, ...(state.chat && typeof state.chat === "object" ? state.chat : {}) };
   delete state.relay;
