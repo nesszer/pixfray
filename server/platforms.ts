@@ -48,6 +48,8 @@ const KICK_SLUG = /^[a-z0-9_-]{3,40}$/;
 const PREFIXED = /^([a-z]+):([a-z0-9_-]+)$/;
 /** Regex source for a channel key in a route path: a bare Twitch login or "<platform>:<slug>". */
 export const CHANNEL_KEY_PATTERN = "(?:[a-z0-9_]{1,25}|kick:[a-z0-9_-]{3,40})";
+/** Regex source for a channel key in a URL path: the colon may arrive percent-encoded (%3A / %3a). */
+export const CHANNEL_ROUTE_PATTERN = "(?:[a-z0-9_]{1,25}|kick(?:%3[Aa]|:)[a-z0-9_-]{3,40})";
 
 export type ChannelKey = { platform: PlatformId; slug: string; key: string };
 
@@ -67,6 +69,16 @@ export function parseChannelKey(raw: unknown): ChannelKey | null {
   return { platform, slug, key: platform + ":" + slug };
 }
 export const isValidChannelKey = (raw: unknown): boolean => parseChannelKey(raw) !== null;
+/** Decodes a percent-encoded channel path segment and returns its canonical key; null for malformed escapes or an invalid key. */
+export function decodeChannelKey(raw: unknown): string | null {
+  let value = String(raw ?? "");
+  try {
+    value = decodeURIComponent(value);
+  } catch {
+    return null;
+  }
+  return parseChannelKey(value)?.key ?? null;
+}
 /** The canonical key for a platform and its login/slug. */
 export function formatChannelKey(platform: PlatformId, slug: string): string {
   const clean = slug.trim().toLowerCase();

@@ -6,6 +6,7 @@ import { AuthStore, access, isOwner, record } from "../server/auth.ts";
 import { CHANNEL_MS, isBroadcaster } from "../server/channels.ts";
 import { ChannelRoom } from "../server/channel.ts";
 import { parseChannelRows } from "../server/parse.ts";
+import { createInitialState, normalizeGameState } from "../server/game.ts";
 import { toRoomBotMessage } from "../server/chat-adapter.ts";
 import type { NormalizedChatEvent } from "../server/chat-adapter.ts";
 import {
@@ -155,11 +156,16 @@ test("channel registry lists Twitch and prefixed rows and skips a malformed plat
 });
 
 test("a normalized Kick chat event runs a duel in its own room with no Twitch calls", async (t) => {
+  let fetches = 0;
   t.mock.method(globalThis, "fetch", async () => {
+    fetches += 1;
     throw new Error("no Twitch call expected");
   });
   const channel = "kick:demo_ch";
-  const room = new ChannelRoom(fakeCtx(), asEnv({ INTERNAL_SECRET: INTERNAL }));
+  const room = new ChannelRoom(
+    fakeCtx(),
+    asEnv({ INTERNAL_SECRET: INTERNAL, TWITCH_CLIENT_ID: "cid", TWITCH_CLIENT_SECRET: "secret" }),
+  );
   const callRoom = async (path: string, method: string, body?: unknown, userId?: string) => {
     const headers: Record<string, string> = {
       "X-Mini-Internal": INTERNAL,
@@ -240,6 +246,20 @@ test("a normalized Kick chat event runs a duel in its own room with no Twitch ca
     room.alarmDue(state, Date.now()).some((d) => d.why === "chat_check"),
     false,
   );
+  assert.equal(fetches, 0, "a Kick room never calls Twitch");
+});
+
+test("long Kick channel keys survive game-state normalization, and encoded channel paths route", async () => {
+  const long = "kick:" + "a".repeat(21);
+  assert.equal(createInitialState(long).channel, long);
+  assert.equal(normalizeGameState({ channel: long }).channel, long);
+  const f = environment({ ENABLED_PLATFORMS: "kick" });
+  f.entries.set("channel:" + long, { id: "kick:99", login: "a".repeat(21), platform: "kick", enabledAt: 1 });
+  const encoded = await call(f.env, "/api/state/" + encodeURIComponent(long), "GET");
+  assert.equal(encoded.status, 200);
+  assert.equal(f.forwarded.at(-1)?.channel, long);
+  const malformed = await call(f.env, "/api/state/kick%ZZdemo", "GET");
+  assert.equal(malformed.status, 404);
 });
 
 test("a Twitch session cannot save a profile on a Kick channel through record helpers", async () => {

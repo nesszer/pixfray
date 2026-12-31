@@ -3,6 +3,7 @@ import { hasOpenDuel } from "./duel-day.ts";
 import { channelState, isOn } from "./channels.ts";
 import { logRoomEvent } from "./developer.ts";
 import { liveStream } from "./eventsub.ts";
+import { channelPlatform } from "./platforms.ts";
 import { effectiveStats, HATS, hatUnlocked, pointsFor, spentOn } from "./upgrades.ts";
 import type { Stat } from "./upgrades.ts";
 import { hatPrice, MAX_PET_SLOTS, parseRoll, petCatalog, petSlotPrice, rollLegendary } from "./pets.ts";
@@ -633,6 +634,7 @@ export async function lootLive(room: ChannelRoom, channel: string, now: number):
 
 // The channel's live stream {id, startedAt} or null. Twitch's answer is kept for a minute; a failed lookup throws.
 export async function currentStream(room: ChannelRoom, channel: string, now: number) {
+  if (channelPlatform(channel) !== "twitch") return null;
   if (room.env?.DEV_TOOLS_TOKEN) {
     const dev = room.ctx.storage.sql
       .exec<{ stream_id: string; started_at: number }>("SELECT stream_id, started_at FROM dev_live WHERE id = 1")
@@ -663,7 +665,8 @@ export async function streamNews(room: ChannelRoom, channel: string, text: unkno
   const dev =
     Boolean(room.env?.DEV_TOOLS_TOKEN) &&
     room.ctx.storage.sql.exec("SELECT 1 FROM dev_live WHERE id = 1").toArray().length > 0;
-  if (!dev && !room.env?.TWITCH_CLIENT_ID) return undefined;
+  // Non-Twitch rooms have no live lookup yet: leave the room's last answer unknown instead of asking Twitch.
+  if (!dev && (channelPlatform(channel) !== "twitch" || !room.env?.TWITCH_CLIENT_ID)) return undefined;
   try {
     return await currentStream(room, channel, now);
   } catch (error) {

@@ -72,7 +72,13 @@ import { ownAdmin } from "./own-admin.ts";
 import { isPublicRead, requestReads } from "./request-auth.ts";
 import { lootRuns } from "./loot.ts";
 import { FIGHTER_INDEX_MAX, FIGHTER_INDEX_MS, fighterIndex, fightersElsewhere } from "./profile-elsewhere.ts";
-import { CHANNEL_KEY_PATTERN, channelPlatform, isPlatformEnabled, userPlatform } from "./platforms.ts";
+import {
+  CHANNEL_ROUTE_PATTERN,
+  channelPlatform,
+  decodeChannelKey,
+  isPlatformEnabled,
+  userPlatform,
+} from "./platforms.ts";
 import { clip } from "./clips.ts";
 export { ChannelRoom, AuthStore, BackupWorkflow };
 import type { JsonObject } from "./parse.ts";
@@ -540,16 +546,17 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
       });
     }
     const match = CHANNEL_ROUTE.exec(path);
+    const channel = match?.[2] ? decodeChannelKey(match[2]) : null;
     // A public read of a channel that is on answers everyone alike, so it looks nobody up. A paused channel still
     // reads who asks: the site owner passes the owner's switch.
     const seen =
-      !dev && match?.[1] && match[2] && isPublicRead(request, url, match[1], match[3])
-        ? await channelState(env, match[2])
+      !dev && match?.[1] && channel && isPublicRead(request, url, match[1], match[3])
+        ? await channelState(env, channel)
         : undefined;
     const nobody = dev || (seen !== undefined && seen !== "paused");
     // The dev token is the owner only on DEV_OWNER_PATHS; elsewhere it is nobody (and reads no session cookie).
     // Any other signed-in channel request reads its session, owner, channel and mod records in one call (request-auth.ts).
-    const read = nobody ? undefined : await requestReads(request, env, match?.[2]);
+    const read = nobody ? undefined : await requestReads(request, env, channel ?? undefined);
     const s = nobody ? null : await session(request, env, read),
       user = dev ? (DEV_OWNER_PATHS.test(path) ? await devUser(env) : null) : s?.user || null,
       owner = await isOwner(env, user, read);
@@ -570,9 +577,9 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
         chatAction: (channel, action, opts) => chatAction(internal, env, url, channel, action, opts),
         waitUntil: (p) => ctx?.waitUntil?.(p),
       });
-    if (!match) return json({ error: "Not found" }, 404);
+    if (!match || !channel) return json({ error: "Not found" }, 404);
     // route and channel are required groups in the pattern, and route is a ROUTES key; id is optional
-    const [, route, channel, id] = match as RegExpExecArray & [string, keyof typeof ROUTES, string, string | undefined];
+    const [, route, , id] = match as RegExpExecArray & [string, keyof typeof ROUTES, string, string | undefined];
     const platform = channelPlatform(channel);
     if (!platform || !isPlatformEnabled(env, platform)) return json(offError(null), 403);
     const state = seen !== undefined ? seen : await channelState(env, channel, read);
@@ -752,7 +759,7 @@ const ROUTES = {
   sprites: (a) => handleSprites(a.request, a.env, a, false),
 } satisfies { [route: string]: Route };
 const CHANNEL_ROUTE = new RegExp(
-  "^/api/(" + Object.keys(ROUTES).join("|") + ")/(" + CHANNEL_KEY_PATTERN + ")(?:/([a-z0-9_-]{1,64}))?$",
+  "^/api/(" + Object.keys(ROUTES).join("|") + ")/(" + CHANNEL_ROUTE_PATTERN + ")(?:/([a-z0-9_-]{1,64}))?$",
 );
 
 // The leaderboard is public; ?private=1 (the mod page) adds dollars for mods and the owner only.
