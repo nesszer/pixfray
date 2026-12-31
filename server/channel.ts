@@ -14,6 +14,7 @@ import { ensureDeveloperSchema, logRoomError, logRoomEvent } from "./developer.t
 import { ensureSetupSchema, markStep, welcomeFirstOverlay } from "./setup-steps.ts";
 import { count, ensureTrackerSchema, noteAlarm, settleCounts, trace } from "./tracker.ts";
 import { botDropText, checkChatSubscription } from "./eventsub.ts";
+import { channelPlatform, parseChannelKey, userIdPlatform } from "./platforms.ts";
 import { accountCreatedAt } from "./accounts.ts";
 import { admitCommand, isCommand, releaseCommand } from "./chat-budget.ts";
 import { EVENTSUB_DEDUPE_MS } from "./dedupe.ts";
@@ -142,10 +143,7 @@ export function clientNetwork(ip: string): string {
 }
 
 function normalizeChannel(value: unknown): string {
-  const channel = String(value || "")
-    .trim()
-    .toLowerCase();
-  return /^[a-z0-9_]{1,25}$/.test(channel) ? channel : "";
+  return parseChannelKey(value)?.key || "";
 }
 
 // Adds each "name TYPE ..." column the table doesn't have yet.
@@ -159,7 +157,7 @@ function addColumns(sql: SqlStorage, table: string, columns: string[]): void {
 }
 
 function chatCheckDue(state: GameState): number | null {
-  const id = state.chat?.subscriptionId;
+  const id = channelPlatform(state.channel) === "twitch" ? state.chat?.subscriptionId : "";
   if (!id || id.startsWith("local-")) return null;
   return (Number(state.chat.checkedAt) || 0) + (state.chat.connected ? CHAT_CHECK_MS : CHAT_PENDING_CHECK_MS);
 }
@@ -758,7 +756,7 @@ export class ChannelRoom extends DurableObject<Env> {
   }
 
   lookupAccount(userId: string): Promise<number> {
-    return accountCreatedAt(this.env, userId);
+    return userIdPlatform(userId) === "twitch" ? accountCreatedAt(this.env, userId) : Promise.resolve(0);
   }
 
   // After a finished duel the stored profiles must match the game state, or the next command undoes the result.

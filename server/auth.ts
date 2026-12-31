@@ -15,12 +15,14 @@ import { turnstileOn, verifyTurnstile } from "./turnstile.ts";
 import type { DailyResult, HitResult } from "./ratelimit.ts";
 import type { SiteStep, StepTotals } from "./setup-steps.ts";
 import { parseHelixUsers, parseTwitchTokens, parseTwitchValidation } from "./parse.ts";
+import { userPlatform } from "./platforms.ts";
+import type { PlatformId } from "./platforms.ts";
 import type { Env } from "./env.ts";
 import type { Parsed, TwitchTokens } from "./parse.ts";
 export type { HelixUser } from "./parse.ts";
 
-/** A signed-in Twitch account: the immutable id, the login and the display name Twitch gave at sign-in. */
-export type TwitchUser = { id: string; login: string; displayName: string };
+/** A signed-in account: the immutable id, the login and the display name the platform gave at sign-in. */
+export type TwitchUser = { id: string; login: string; displayName: string; platform?: PlatformId };
 /**
  * The session:<sha256 of the session cookie's value> record in AuthStore, written at sign-in. signedInAt is when Twitch
  * sign-in finished; verifiedAt is set only when that sign-in was one Twitch made the person approve again (force_verify:
@@ -253,7 +255,7 @@ export const authStub = (env: Pick<Env, "AUTH">, name = "auth"): AuthRpc =>
 // copies.
 const RECORD_MS = 300000;
 const cachedRecords = new Map<string, { value: unknown; at: number }>();
-const cachedKey = (key: string): boolean => key === "bot:twitch" || /^(owner|modsconnected):/.test(key);
+const cachedKey = (key: string): boolean => /^(bot|owner|modsconnected):/.test(key);
 export const OWNER_KEY = "owner:" + site.owner.login;
 export function forgetAuthCaches(): void {
   cachedRecords.clear();
@@ -403,7 +405,7 @@ export async function isOwner(
   user: TwitchUser | null | undefined,
   read: Reads = storeReads(env),
 ): Promise<boolean> {
-  if (!user) return false;
+  if (!user || userPlatform(user) !== "twitch") return false;
   if (env.OWNER_TWITCH_ID) return user.id === env.OWNER_TWITCH_ID;
   const owner = await read<{ id: string } | null>(OWNER_KEY);
   return owner?.id === user.id;

@@ -38,6 +38,7 @@ import type {
 import { DEFAULT_CONFIG, duelInactivityMs } from "./model.ts";
 import { countDuel, duelDayFull, normalizeDuelDay } from "./duel-day.ts";
 import { duelHasUser, hasOpenDuel, isOpen, openDuels, pairKey, setDuel } from "./duel-day.ts";
+import { parseChannelKey } from "./platforms.ts";
 
 // Shop prices before the 2026-10-06 cut. A stored config still at one of these moves to the new default once
 // (priceSchema 2); a price a mod changed is kept.
@@ -89,6 +90,10 @@ const RANK_KEYS = ["elo", "wins", "losses"] as const; // const: each key a Playe
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 const safeString = (value: unknown, maxLength = 64): string =>
   typeof value === "string" ? value.trim().slice(0, maxLength) : "";
+// The canonical channel key: a valid platform key keeps its full length (Kick keys can pass 25 characters), anything
+// else keeps the old 25-character lowercase cut.
+const channelKey = (value: unknown): string =>
+  parseChannelKey(value)?.key ?? (safeString(value, 25).toLowerCase() || site.defaultChannel);
 // "@" comes off before the 25-character cut, so "@" plus a 25-character login keeps its last letter.
 const normalizeUsername = (value: unknown): string => safeString(value).replace(/^@/, "").toLowerCase().slice(0, 25);
 const normalizeUserId = (value: unknown): string => safeString(String(value ?? ""), 64);
@@ -163,7 +168,7 @@ const NEW_CHANNEL_CONFIG: Config = { ...DEFAULT_CONFIG, lootEveryMin: 15, remind
 
 export function createInitialState(channel: unknown = site.defaultChannel): GameState {
   return {
-    channel: safeString(channel, 25).toLowerCase() || site.defaultChannel,
+    channel: channelKey(channel),
     revision: 0,
     chat: {
       connected: false,
@@ -1423,7 +1428,7 @@ type StoredState = { [key: string]: unknown } | null | undefined;
 export function normalizeGameState(input: StoredState): GameState {
   const initial = createInitialState(input?.channel || site.defaultChannel);
   const state = { ...initial, ...(input && typeof input === "object" ? clone(input) : {}) };
-  state.channel = safeString(state.channel, 25).toLowerCase() || site.defaultChannel;
+  state.channel = channelKey(state.channel);
   state.revision = Number.isInteger(state.revision) && state.revision >= 0 ? state.revision : 0;
   state.chat = { ...initial.chat, ...(state.chat && typeof state.chat === "object" ? state.chat : {}) };
   delete state.relay;

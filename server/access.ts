@@ -7,6 +7,7 @@ import { parseModerators } from "./parse.ts";
 import { storeReads } from "./request-auth.ts";
 import type { Reads } from "./request-auth.ts";
 import { resetWaitMs } from "./twitch-limit.ts";
+import { PLATFORM_CAPS, channelPlatform, userPlatform } from "./platforms.ts";
 
 // After Twitch answers 429 to a channel's moderator lookup, this isolate asks no more for that channel until the reset (at most 60 s; 5 s with no header).
 const modLookupBlockedUntil = new Map<string, number>();
@@ -29,9 +30,14 @@ export async function access(
   const owner = await isOwner(env, user, read);
   if (owner) return { owner: true, moderator: false, canManage: true };
   if (!user) return { owner: false, moderator: false, canManage: false, reason: "Sign in with Twitch" };
-  // The broadcaster manages their own channel; the login comes from Twitch at sign-in, never from a form field.
+  const platform = channelPlatform(channel) ?? "twitch";
+  // A session from another platform never manages this channel, even with the same login.
+  if (userPlatform(user) !== platform) return verdict(false, "This account cannot manage this channel");
+  // The broadcaster manages their own channel; the login comes from the platform at sign-in, never from a form field.
   if (await isBroadcaster(env, user, channel, read))
     return { owner: false, broadcaster: true, moderator: false, canManage: true };
+  if (!PLATFORM_CAPS[platform].webModCheck)
+    return verdict(false, "Only the broadcaster can open mod controls on this platform");
   // The Helix verdict is cached for a minute so a raid of signed-in viewers can't exhaust the broadcaster's rate limit.
   const cacheKey = "mod:" + channel + ":" + user.id,
     cached = await read<boolean | null>(cacheKey);

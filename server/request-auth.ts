@@ -2,6 +2,7 @@
 import { BUILTIN_IDS, OWNER_KEY, authStub, readRecord, record, sessionKey } from "./auth.ts";
 import type { Session } from "./auth.ts";
 import type { Env } from "./env.ts";
+import { PLATFORM_CAPS, channelPlatform, formatChannelKey, userPlatform } from "./platforms.ts";
 
 /** Reads one AuthStore record by key, as record(env, key) does. */
 export type Reads = <T>(key: string) => Promise<T>;
@@ -24,17 +25,21 @@ export function signedInRecords(read: (key: string) => unknown, key: string, cha
   const s = read(key) as Session | null;
   const out: Record<string, unknown> = { [key]: s, [OWNER_KEY]: read(OWNER_KEY) };
   const user = s?.user,
-    of = channel || user?.login;
+    of = channel || (user ? formatChannelKey(userPlatform(user), user.login) : "");
   if (!of) return out;
   // as: AuthStore holds only channel records under channel: keys
   const at = (out["channel:" + of] = read("channel:" + of) as { id?: string } | null);
   if (!user?.id) return out;
+  const platform = channelPlatform(of) ?? "twitch",
+    same = userPlatform(user) === platform;
   // as: AuthStore holds the owner's account record under owner: keys
   const owner = out[OWNER_KEY] as { id?: string } | null;
-  const verdict = (out["mod:" + of + ":" + user.id] = read("mod:" + of + ":" + user.id));
+  let verdict: unknown = null;
+  if (same) verdict = out["mod:" + of + ":" + user.id] = read("mod:" + of + ":" + user.id);
   // No kept verdict: access() asks Twitch with the broadcaster's token next, unless they are the site owner or it is their own channel.
-  const own = owner?.id === user.id || at?.id === user.id || BUILTIN_IDS[of] === user.id;
-  if (verdict === null && !own) out["broadcaster:" + of] = read("broadcaster:" + of);
+  const own = owner?.id === user.id || at?.id === user.id || (platform === "twitch" && BUILTIN_IDS[of] === user.id);
+  if (verdict === null && !own && same && PLATFORM_CAPS[platform].webModCheck)
+    out["broadcaster:" + of] = read("broadcaster:" + of);
   return out;
 }
 
