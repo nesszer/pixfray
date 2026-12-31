@@ -4,6 +4,7 @@
 
 import { CHANNELS } from "./auth.ts";
 import { listRecords } from "./channels.ts";
+import { formatChannelKey } from "./platforms.ts";
 import { parseBackupExport } from "./parse.ts";
 import type { Env } from "./env.ts";
 import type { Parsed } from "./parse.ts";
@@ -47,8 +48,10 @@ type RoomCall = (channel: string, path: string, init: RequestInit) => Promise<Re
 export async function backupTargets(env: Env): Promise<BackupTarget[]> {
   const records = await listRecords(env, "channel:");
   const status = new Map<string, BackupTarget[1]>(CHANNELS.map((login) => [login, "builtin"]));
-  for (const { value } of records)
-    if (value?.login && !status.has(value.login)) status.set(value.login, value.pausedAt ? "paused" : "on");
+  for (const { value } of records) {
+    const key = formatChannelKey(value?.platform ?? "twitch", value?.login || "");
+    if (value?.login && !status.has(key)) status.set(key, value.pausedAt ? "paused" : "on");
+  }
   return [...status];
 }
 

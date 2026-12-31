@@ -315,7 +315,7 @@ export function parseChatEvent(event: unknown): Parsed<RoomChatEvent | undefined
   return ok(out);
 }
 /** An EventSub message as the Worker forwards it to the room's /eventsub. */
-type RoomEventsub = JsonObject & {
+export type RoomEventsub = JsonObject & {
   subscription: { id?: unknown; status?: unknown; [field: string]: unknown } | undefined;
   event: RoomChatEvent | undefined;
 };

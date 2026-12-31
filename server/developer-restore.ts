@@ -1,5 +1,6 @@
 import { authStub, randomToken, record } from "./auth.ts";
-import { channelState, LOGIN } from "./channels.ts";
+import { channelState } from "./channels.ts";
+import { parseChannelKey } from "./platforms.ts";
 import { fail, json, postJson } from "./http.ts";
 import { parseRestore } from "./parse.ts";
 import type { Env } from "./env.ts";
@@ -19,8 +20,8 @@ const DAY_MS = 86400000,
   // A restore holds restore-lock:<login> while it runs. The lock expires by itself, so a restore that dies frees the channel.
   RESTORE_LOCK_MS = 2 * 60000;
 export async function restoreInfo({ env, query }: RouteArgs): Promise<Response> {
-  const login = String(query.get("channel") || "").toLowerCase();
-  if (!LOGIN.test(login)) return fail(400, "Use ?channel=<login>", "channel_required");
+  const login = parseChannelKey(String(query.get("channel") || ""))?.key || "";
+  if (!login) return fail(400, "Use ?channel=<login>", "channel_required");
   const last = await record<RestoreRecord | null>(env, "restore:" + login);
   return json({
     channel: login,
@@ -59,9 +60,9 @@ async function releaseRestoreLock(env: Env, login: string, token: string): Promi
 export async function restore({ env, c, body }: RouteArgs): Promise<Response> {
   const input = parseRestore(body);
   if (!input.ok) return fail(400, "Send {channel, at} or {channel, undo: true}", input.error);
-  const login = input.value.channel.toLowerCase(),
+  const login = parseChannelKey(input.value.channel)?.key || "",
     now = Date.now();
-  if (!LOGIN.test(login) || !(await channelState(env, login)))
+  if (!login || !(await channelState(env, login)))
     return fail(404, `${login || "That channel"} is not set up`, "unknown_channel");
   // Two overlapping restores could leave the room on one restore and the record naming the other, so one runs at a time.
   const lock = await takeRestoreLock(env, login);

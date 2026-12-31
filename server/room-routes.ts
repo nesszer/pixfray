@@ -1,12 +1,4 @@
-import {
-  chatStatus,
-  defaultConfig,
-  hiddenResults,
-  parseGameCommand,
-  realChatSubscription,
-  reduceGame,
-  shownProfile,
-} from "./game.ts";
+import { chatStatus, defaultConfig, hiddenResults, realChatSubscription, reduceGame, shownProfile } from "./game.ts";
 import { customUsage, handleRoomAssets } from "./uploads.ts";
 import type { CatalogEntry } from "./uploads.ts";
 import { rankBefore } from "./ranklog.ts";
@@ -30,7 +22,6 @@ import {
   slotPrice,
 } from "./cosmetics.ts";
 import { setDevLive, unparkIfLive } from "./room-parking.ts";
-import { chatReplyText } from "./replies.ts";
 import {
   isObject,
   parseBotSent,
@@ -45,7 +36,6 @@ import {
   parseSentrySettings,
 } from "./parse.ts";
 import type { ActorRole, DevChat, Parsed, ProfileInput } from "./parse.ts";
-import { legacyCommandReply } from "./bot-words.ts";
 import { channelPlatform, isValidPlatformLogin } from "./platforms.ts";
 import { claimMessage, releaseMessage } from "./dedupe.ts";
 import { recordSentryChat, sentryForget, sentryList, sentrySettings, setSentrySettings } from "./sentry.ts";
@@ -61,7 +51,6 @@ import {
   packAfterDelete,
   petWorn,
   PROFILE_COLUMNS,
-  randomHex,
   safeJsonParse,
   savedLook,
   upsertProfile,
@@ -70,16 +59,9 @@ import {
 } from "./room-shared.ts";
 import { json, refuse } from "./http.ts";
 import { overlayProgress, replayWelcome } from "./setup-steps.ts";
-import type { BotMessage, JsonObject, Look, ProfileRow, SavedProfile } from "./room-shared.ts";
-import {
-  botCommand,
-  botCommands,
-  checkAccountAge,
-  editBotCommands,
-  noteBotSent,
-  processChatMessage,
-  QUICK_COMMANDS,
-} from "./room-bot.ts";
+import type { JsonObject, Look, ProfileRow, SavedProfile } from "./room-shared.ts";
+import { botCommands, editBotCommands, noteBotSent } from "./room-bot.ts";
+import { ingestChat, runLocalChat } from "./local-chat.ts";
 import {
   builds,
   buildSlots,
@@ -91,7 +73,6 @@ import {
   petSlots,
   reroll,
   resetPair,
-  streamNews,
 } from "./room-economy.ts";
 import type { ChannelRoom } from "./channel.ts";
 
@@ -406,6 +387,8 @@ const ROUTES: { [route: string]: Handler } = {
   }),
   // One fake chat line, answered in the JSON and never posted (devChat).
   "POST /dev-chat": devOnly(parsed(parseDevChat, devChat)),
+  // One local-bridge chat line (Worker-only, server/ingest.ts): replies come back in the JSON, nothing is posted.
+  "POST /ingest-chat": parsed(parseRoomEventsub, ingestChat),
   // Add style dollars to a saved fighter (or take them back), as a channel point redemption would.
   "POST /dev-style": devOnly(
     withBody((room, _ctx, { userId, amount }) => {
@@ -626,99 +609,16 @@ const ADMIN_PAYLOADS: {
   },
 };
 
-// Test site: one fake chat line, read as the PixFray bot reads chat. The bot's reply comes back in the JSON (reply, and
-// replies when there are several); nothing is posted to Twitch. A room on a real Twitch subscription (connected or still
-// pending; a dead one is cleared by chat_disconnected) refuses with 409 real_chat_connected and changes nothing: its
-// alarm would post the fake duels' results and expired challenges as the bot in real chat. A room with no chat
-// subscription first gets a local one (local-dev-…): the room never treats local- ids as Twitch (botSource, the Helix
-// check and disconnectChat skip them), so fake chat needs no real chat and the bot posts nothing on its own for it. A
-// real subscription connected later skips the fake duels' results (POST /chat). Each line takes one path: !wallet, !give,
-// !pay, !daily, !checkin and game commands as below; any other ! line through botCommand (fake), as the bot would read it;
-// plain lines (and ! lines that aren't commands) as presence. mod: the chatter wears a mod badge (!drop, !fray on/off).
-// The bot account the room saved from real chat (bot_reminder, read only) is the bot here too (!fray debug, spar, e2e).
+// Test site: one fake chat line, read as the PixFray bot reads chat. A room on a real Twitch subscription refuses with
+// 409 real_chat_connected, and a later real chat connect skips the results of every duel ended by then.
 async function devChat(room: ChannelRoom, { channel }: Ctx, body: DevChat): Promise<Response> {
   const chat = room.readState(channel).chat;
   if (realChatSubscription(chat)) return refuse(409, "real_chat_connected", "real_chat_connected");
-  // A later real chat connect skips the results of every duel ended by then (POST /chat, dueResults).
   room.ctx.storage.sql.exec(
     "INSERT INTO dev_chat (id, used) VALUES (1, 1) ON CONFLICT(id) DO UPDATE SET used = 1 WHERE used = 0",
   );
-  const { userId, username, displayName, text: line, mod } = body;
-  const now = Date.now(),
-    messageId = "dev:" + randomHex().slice(0, 24);
-  let subscriptionId = chat.subscriptionId || "";
-  if (!subscriptionId) {
-    subscriptionId = "local-dev-" + randomHex().slice(0, 16);
-    const event: GameEvent = { type: "chat_subscription", subscriptionId, status: "enabled", createdAt: now };
-    const connected = room.advance(channel, event, now);
-    if (connected.visible) room.broadcast(connected.state);
-    await room.scheduleAlarm(connected.state);
-  }
-  const botId =
-    room.ctx.storage.sql.exec<{ bot_id: string }>("SELECT bot_id FROM bot_reminder WHERE id = 1").toArray()[0]
-      ?.bot_id || "";
-  const msg: BotMessage = {
-    messageId,
-    timestamp: now,
-    ...(botId ? { botId } : {}),
-    subscription: { id: subscriptionId },
-    event: {
-      chatter_user_id: userId,
-      chatter_user_login: username,
-      chatter_user_name: displayName,
-      message_id: messageId,
-      message: { text: line },
-      ...(mod ? { mod: true } : {}),
-    },
-  };
-  const quick =
-    /^!(wallet|give|pay)(?:\s+(\S+))?(?:\s+(\S+))?\s*$/i.exec(line.trim()) ??
-    /^!(checkin|daily)(?:\s|$)/i.exec(line.trim());
-  const parsed = parseGameCommand(line, channelPlatform(channel) ?? "twitch");
-  const customCheckin =
-    quick?.[1]?.toLowerCase() === "checkin" &&
-    room.ctx.storage.sql.exec("SELECT 1 FROM bot_commands WHERE name = ?", "!checkin").toArray().length > 0;
-  if ((!quick || customCheckin) && !parsed && line.trim().startsWith("!")) {
-    const bot = await botCommand(room, channel, msg, "", true);
-    // not_command: botCommand did nothing, so the line is plain chat below
-    if ((await bot.clone().json<{ reason?: string }>()).reason !== "not_command") return bot;
-  }
-  await checkAccountAge(room, userId);
-  const result = processChatMessage(room, channel, msg, now, await streamNews(room, channel, line, now));
-  if (result.visible) room.broadcast(result.state);
-  if (result.changed) await room.scheduleAlarm(result.state);
-  const r = result.result;
-  if (r.reason === "quick_duel" || r.reason === "duel_completed") room.checkSavedProfiles(result.state, r.duelId);
-  if (quick) {
-    const word = String(quick[1]).toLowerCase();
-    const action = word === "daily" ? "checkin" : word === "pay" ? "give" : word;
-    const out = await QUICK_COMMANDS[action]?.(room, {
-      channel,
-      userId: validUserId(userId),
-      username: normalizeUsername(username, channelPlatform(channel) ?? "twitch"),
-      who: displayName || username,
-      target: normalizeUsername(quick[2], channelPlatform(channel) ?? "twitch"),
-      amount: quick[3],
-      origin: "",
-      now,
-    });
-    if (out) return json({ ...out.data, reply: legacyCommandReply("!" + word, action, out.reply) });
-  }
-  return json({
-    ...r,
-    revision: result.state.revision,
-    reply: parsed
-      ? chatReplyText({
-          result: r,
-          state: result.state,
-          actorId: userId,
-          action: parsed.action === "duel" ? "challenge" : parsed.action,
-          target: parsed.target,
-          origin: "",
-          now,
-        })
-      : "",
-  });
+  const { userId, username, displayName, text, mod } = body;
+  return runLocalChat(room, channel, { userId, username, displayName, text, mod, source: "dev" });
 }
 
 function saveProfile(room: ChannelRoom, channel: string, userId: string, input: ProfileInput): SaveResult {

@@ -87,7 +87,9 @@ registerChatAdapter({
 
 /** The platform adapter's account-age lookup; 0 when the platform has no account-age capability. */
 export function lookupAccountAge(env: Env, userId: string): Promise<number> {
-  const adapter = getChatAdapter(userIdPlatform(userId));
+  const platform = userIdPlatform(userId);
+  if (!platform) return Promise.resolve(0);
+  const adapter = getChatAdapter(platform);
   return adapter.caps.accountAge && adapter.accountCreatedAt
     ? adapter.accountCreatedAt(env, userId)
     : Promise.resolve(0);
@@ -124,7 +126,7 @@ export function sendChatTo(
   broadcasterId: string,
   line: Omit<ChatLine, "broadcasterId">,
 ): Promise<SendResult> | null {
-  const adapter = getChatAdapter(channelPlatform(channel) ?? userIdPlatform(broadcasterId));
+  const adapter = getChatAdapter(channelPlatform(channel) ?? userIdPlatform(broadcasterId) ?? "twitch");
   return adapter.caps.chatOut && adapter.sendChat ? adapter.sendChat(env, { channel, broadcasterId, ...line }) : null;
 }
 

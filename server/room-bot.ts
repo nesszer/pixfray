@@ -221,7 +221,7 @@ function characReply(room: ChannelRoom, channel: string, words: string[], actor:
     return line(shown);
   }
   if (verb !== "approve" && verb !== "reject" && verb !== "remove") return CHARAC_USAGE;
-  const login = normalizeUsername(words[2]);
+  const login = normalizeUsername(words[2], channelPlatform(channel) ?? "twitch");
   if (!login) return CHARAC_USAGE;
   if (loginCount(room, login, verb === "remove" ? "live" : "pending") > 1) return twoAccountsText(login);
   const id = spriteOfLogin(room, login, verb === "remove" ? "live" : "pending");
@@ -495,14 +495,13 @@ async function botAnswer(
 ): Promise<string[]> {
   const bot = getProfile(room, ctx.botId, room.readState(channel).config);
   if (!bot) return [];
-  const userId = validUserId(input.userId);
+  const userId = validUserId(input.userId),
+    platform = channelPlatform(channel) ?? "twitch";
   if (room.readState(channel).duels.some((d) => d.status === "pending" && d.a === userId && d.b === ctx.botId))
     return [(await botPlays(room, channel, bot, "accept", "", ctx)).reply];
-  if (input.action === "give" && out.reason === "given" && normalizeUsername(input.target) === bot.username) {
-    return [
-      (await botPlays(room, channel, bot, "give", normalizeUsername(input.username), { ...ctx, amount: input.amount }))
-        .reply,
-    ];
+  if (input.action === "give" && out.reason === "given" && normalizeUsername(input.target, platform) === bot.username) {
+    const who = normalizeUsername(input.username, platform);
+    return [(await botPlays(room, channel, bot, "give", who, { ...ctx, amount: input.amount })).reply];
   }
   return [];
 }
@@ -519,7 +518,7 @@ async function botDebug(
   const config = room.readState(channel).config,
     bot = getProfile(room, botId, config);
   const userId = validUserId(ev.chatter_user_id),
-    username = normalizeUsername(ev.chatter_user_login);
+    username = normalizeUsername(ev.chatter_user_login, channelPlatform(channel) ?? "twitch");
   if (!bot)
     return [
       `PixFray debug: the bot account has no saved fighter here yet. Sign in as the bot at ${origin}/?channel=${channel} and save one.`,
@@ -533,7 +532,7 @@ async function botDebug(
   if (!allowed) return ["PixFray debug: only the broadcaster or a mod can run !fray e2e."];
   const named = chatTarget(words[2], channelPlatform(channel) ?? "twitch");
   const opponent = named
-    ? getProfileByUsername(room, named, config)
+    ? getProfileByUsername(room, named, config, channelPlatform(channel) ?? "twitch")
     : userId === botId
       ? null
       : getProfile(room, userId, config);
@@ -596,9 +595,10 @@ export async function runCommand(
 ): Promise<CommandReply> {
   // includes() is true only for one of those strings
   const action = BOT_ACTIONS.includes(input.action as string) ? (input.action as string) : "";
-  const userId = validUserId(input.userId);
-  const username = normalizeUsername(input.username);
-  const target = normalizeUsername(input.target, channelPlatform(channel) ?? "twitch");
+  const userId = validUserId(input.userId),
+    platform = channelPlatform(channel) ?? "twitch",
+    username = normalizeUsername(input.username, platform),
+    target = normalizeUsername(input.target, platform);
   const now = Date.now();
   const state0 = room.readState(channel);
   // Every command is logged with what came in, what the game decided and what the bot said.
@@ -1146,7 +1146,7 @@ function openLootWindow(room: ChannelRoom, channel: string, now: number, fake: b
 // the reward and the roll row commit together.
 function lootCommand(room: ChannelRoom, channel: string, ev: Partial<ChatEvent>, origin: string, now: number): string {
   const userId = validUserId(ev.chatter_user_id),
-    username = normalizeUsername(ev.chatter_user_login);
+    username = normalizeUsername(ev.chatter_user_login, channelPlatform(channel) ?? "twitch");
   if (!userId || !username) return "";
   const sql = room.ctx.storage.sql;
   // outcome: why a !loot paid nothing, logged after the transaction (a paid roll logs itself, with what it paid).

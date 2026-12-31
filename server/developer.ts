@@ -1,7 +1,8 @@
 import { chatStatus } from "./game.ts";
 import site from "../site.config.js";
 import { CHANNELS, hex, type TwitchUser } from "./auth.ts";
-import { channelState, overview, listRecords, setPaused, LOGIN } from "./channels.ts";
+import { channelState, overview, listRecords, setPaused } from "./channels.ts";
+import { formatChannelKey, isValidChannelKey, parseChannelKey } from "./platforms.ts";
 import { rankHistory } from "./ranklog.ts";
 import { restore, restoreInfo } from "./developer-restore.ts";
 import { cleanPetSpots, splitMorePets } from "./pet-ids.ts";
@@ -241,7 +242,7 @@ const PROGRESS_MAX = 40;
 async function progress({ env, c, query }: RouteArgs): Promise<Response> {
   const raw = String(query.get("logins") || "")
       .split(",")
-      .map((x) => x.trim().toLowerCase())
+      .map((x) => parseChannelKey(x)?.key || x.trim().toLowerCase())
       .filter(Boolean),
     logins = [...new Set(raw)];
   if (!logins.length)
@@ -250,9 +251,11 @@ async function progress({ env, c, query }: RouteArgs): Promise<Response> {
     return fail(400, `At most ${PROGRESS_MAX} logins per request`, "too_many_logins", { max: PROGRESS_MAX });
   const on = new Set([
     ...CHANNELS,
-    ...(await listRecords(env, "channel:")).filter((r) => !r.value.pausedAt).map((r) => r.value.login),
+    ...(await listRecords(env, "channel:"))
+      .filter((r) => !r.value.pausedAt)
+      .map((r) => formatChannelKey(r.value.platform ?? "twitch", r.value.login)),
   ]);
-  const invalid = logins.filter((login) => !LOGIN.test(login) || !on.has(login));
+  const invalid = logins.filter((login) => !isValidChannelKey(login) || !on.has(login));
   if (invalid.length)
     return fail(400, `Not a channel that is on: ${invalid.slice(0, 5).join(", ")}`, "unknown_channel", { invalid });
   const reads = await Promise.all(
@@ -320,12 +323,12 @@ const exportHead = (at: number) => ({ format: "mini-chat-export", version: 1, ex
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 async function backupsRead({ env, query }: RouteArgs): Promise<Response> {
   if (!env.BACKUPS) return fail(501, "No BACKUPS database is bound (local dev)", "backups_unavailable");
-  const login = String(query.get("channel") || "").toLowerCase(),
+  const login = parseChannelKey(String(query.get("channel") || ""))?.key || "",
     day = query.get("day") || "",
     user = String(query.get("user") || "")
       .replace(/^@/, "")
       .slice(0, 64);
-  if (!LOGIN.test(login)) return fail(400, "Use ?channel=<login>", "channel_required");
+  if (!login) return fail(400, "Use ?channel=<login>", "channel_required");
   if (!day) return json({ channel: login, keepDays: BACKUP_DAYS, backups: await listBackups(env.BACKUPS, login) });
   if (!DAY.test(day)) return fail(400, "Use &day=YYYY-MM-DD", "invalid_day");
   const stored = await readBackup(env.BACKUPS, login, day);
@@ -351,7 +354,8 @@ async function backupsRun({ env, c, body }: RouteArgs): Promise<Response> {
   if (!env.BACKUPS) return fail(501, "No BACKUPS database is bound (local dev)", "backups_unavailable");
   const input = parseBackupsRun(body);
   if (!input.ok) return fail(400, "channel must be a login", input.error);
-  const login = input.value.channel.toLowerCase();
+  const login = parseChannelKey(input.value.channel)?.key || "";
+  if (input.value.channel && !login) return fail(400, "channel must be a channel login", "invalid_body");
   if (login && !(await channelState(env, login))) return fail(404, `${login} is not set up`, "unknown_channel");
   const now = Date.now();
   return json({ day: backupDay(now), channels: await backupChannels(env, now, c.roomFetch, login) });

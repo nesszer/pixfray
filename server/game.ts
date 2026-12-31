@@ -38,7 +38,7 @@ import type {
 import { DEFAULT_CONFIG, duelInactivityMs } from "./model.ts";
 import { countDuel, duelDayFull, normalizeDuelDay } from "./duel-day.ts";
 import { duelHasUser, hasOpenDuel, isOpen, openDuels, pairKey, setDuel } from "./duel-day.ts";
-import { asPlatformId, channelKeyOf, platformLoginMax, platformLoginSource } from "./platforms.ts";
+import { asPlatformId, channelKeyOf, channelPlatform, platformLoginMax, platformLoginSource } from "./platforms.ts";
 import type { PlatformId } from "./platforms.ts";
 
 // Shop prices before the 2026-10-06 cut. A stored config still at one of these moves to the new default once
@@ -211,7 +211,7 @@ function recentProfile(
   if (!userId) return null;
   const existing = player(state, userId);
   const base = existing ? { ...existing } : defaultProfile(userId, state.config, now);
-  const username = normalizeUsername(profile.username);
+  const username = normalizeUsername(profile.username, channelPlatform(state.channel) ?? "twitch");
   const displayName = safeString(profile.displayName || username || base.displayName, 48);
   const merged: Player = {
     ...base,
@@ -279,7 +279,7 @@ function revive(p: Player | undefined, hp: number): void {
 function ensureBotFighter(state: GameState, bot: { userId: string; username: string }, now: number): boolean {
   const fixed: Player = {
     ...defaultProfile(normalizeUserId(bot.userId), state.config, now),
-    username: normalizeUsername(bot.username),
+    username: normalizeUsername(bot.username, channelPlatform(state.channel) ?? "twitch"),
     displayName: "PixFray bot",
     avatar: "robot",
     color: BOT_COLOR,
@@ -855,7 +855,7 @@ function applyCommand(
     // The bot joins the stage only when a command aims at it, so other fights never make room for it.
     const bot = event.botFighter;
     const botId = normalizeUserId(bot?.userId),
-      botName = normalizeUsername(bot?.username);
+      botName = normalizeUsername(bot?.username, asPlatformId(event.platform));
     // A waiting challenge is what !rematch answers, so it doesn't aim at the bot even when the bot was the last opponent.
     const incoming = openDuels(state).find((item) => item.status === "pending" && item.b === actor.userId);
     const aimsAtBot =
@@ -880,7 +880,7 @@ function applyCommand(
     } else {
       target =
         state.players.find((item) => item.username === parsed.target) ||
-        (normalizeUsername(event.targetProfile?.username) === parsed.target
+        (normalizeUsername(event.targetProfile?.username, asPlatformId(event.platform)) === parsed.target
           ? recentProfile(state, event.targetProfile, now)
           : null);
       if (!target) return { ok: false, reason: "target_not_found" };
@@ -1225,7 +1225,7 @@ function applyProfile(
 ): { ok: true; profile: Player } | { ok: false; reason: string } {
   const userId = normalizeUserId(profile?.userId);
   const fields = {
-    username: normalizeUsername(profile?.username),
+    username: normalizeUsername(profile?.username, channelPlatform(state.channel) ?? "twitch"),
     displayName: safeString(profile?.displayName || profile?.username, 48),
     avatar: safeString(profile?.avatar || "player", 64),
     color: cleanColor(profile?.color, "#A78BFA"),

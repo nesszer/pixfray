@@ -353,7 +353,9 @@ test("owner Channels box: list, turn a channel off and on; the owner's off stick
     streamer = await signIn(env, { id: "5", login: "live1", displayName: "live1" });
   const post = async (data: object) => (await call(env, "/api/dev/channels", "POST", data, owner)).body;
   const list = (await call(env, "/api/dev/channels", "GET", undefined, owner)).body;
-  assert.deepEqual(list.channels, [{ login: "live1", enabledAt: 2, pausedAt: 0, pausedBy: "", terms: null }]);
+  assert.deepEqual(list.channels, [
+    { key: "live1", login: "live1", enabledAt: 2, pausedAt: 0, pausedBy: "", terms: null },
+  ]);
   assert.equal("invites" in list, false);
   const off = await post({ action: "pause", login: "live1" });
   assert.deepEqual([off.channels[0].pausedAt > 0, off.channels[0].pausedBy], [true, "owner"]);

@@ -81,6 +81,7 @@ import {
   userPlatform,
 } from "./platforms.ts";
 import { clip } from "./clips.ts";
+import { handleIngest, ingestSecretAction } from "./ingest.ts";
 export { ChannelRoom, AuthStore, BackupWorkflow };
 import type { JsonObject } from "./parse.ts";
 import type { HttpError } from "./http.ts";
@@ -500,6 +501,9 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
           ),
       });
     }
+    // Local bridge webhook (server/ingest.ts): HMAC-authenticated, no session or Origin check.
+    const ingest = /^\/api\/ingest\/([^/]+)$/.exec(url.pathname);
+    if (ingest) return await handleIngest(request, env, ingest[1] ?? "", { roomFetch: rooms });
     // A dev token is not a browser credential, so it skips the same-origin check; a wrong one is refused outright.
     const dev = request.headers.has("Authorization") ? await devToken(request, env) : false;
     if (request.headers.has("Authorization") && !dev && path.startsWith("/api/"))
@@ -917,6 +921,7 @@ async function adminAction(
     (data.action === "resetAllRanks" && "reset all ranks") ||
     (data.takeover === true && "move chat from another site") ||
     ((data.action === "createPointReward" || data.action === "deletePointReward") && "change channel point rewards") ||
+    (data.action === "ingestSecret" && "manage the local bridge secret") ||
     (data.action === "removePlayer" && "remove a fighter's saved profile");
   if (only && !roles.owner && !roles.broadcaster)
     return json({ error: `Only ${channel} can ${only}`, reason: "broadcaster_only" }, 403);
@@ -935,6 +940,7 @@ async function adminAction(
   }
   if (action === "createPointReward" || action === "deletePointReward")
     return pointsAction(env, url, channel, action, parsed.value.payload, actor);
+  if (action === "ingestSecret") return ingestSecretAction(env, url, channel);
   if (action === "connectChat" && env.CHAT_BOT !== "1" && channel !== site.defaultChannel)
     return json({ error: "This channel needs the PixFray chat bot for chat." }, 400);
   if (action === "connectChat" || action === "disconnectChat")
