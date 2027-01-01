@@ -950,7 +950,9 @@ test("fall, slam freeze, jolt, dust, chunks, knockback, roar, name and sign", ()
     "white top layer on the big name",
   );
   assert.ok(
-    held.some((o) => o.type === "strokeText" && String(o.strokeStyle).includes("0,0,0") && Number(o.lineWidth) >= 11),
+    held.some(
+      (o) => o.type === "strokeText" && normColor(o.strokeStyle).includes("0,0,0") && Number(o.lineWidth) >= 11,
+    ),
     "dark outline on the big name",
   );
   list = bossFrame(base + 3100);
@@ -1060,26 +1062,40 @@ test("knock-back moves fighters away, clamps to the stage, lands on the floor an
   openBoss(base);
   // start the full draw loop from the opening
   fullFrame(base);
-  for (let t = base + 16; t <= base + 2120; t += 16) fullFrame(t);
-  // launch was applied at 2120; advance in 16 ms steps to landing
+  for (let t = base + 16; t < base + 2120; t += 16) fullFrame(t);
+  const nearX0 = near.x,
+    farX0 = far.x,
+    edgeX0 = edge.x;
+  fullFrame(base + 2120);
+  // launch was applied at 2120; advance in 16 ms steps to landing, and note where each one lands: an early lander may
+  // stroll off again before the last one is down
   let nearLand = 0,
     farLand = 0,
     edgeLand = 0;
-  let nearX0 = near.x,
-    farX0 = far.x,
-    edgeX0 = edge.x;
+  let nearLandX = 0,
+    farLandX = 0,
+    edgeLandX = 0;
   for (let t = base + 2136; t <= base + 4000; t += 16) {
     fullFrame(t);
-    if (!nearLand && near.y === 0 && near.vy === 0) nearLand = t;
-    if (!farLand && far.y === 0 && far.vy === 0) farLand = t;
-    if (!edgeLand && edge.y === 0 && edge.vy === 0) edgeLand = t;
+    if (!nearLand && near.y === 0 && near.vy === 0) {
+      nearLand = t;
+      nearLandX = near.x;
+    }
+    if (!farLand && far.y === 0 && far.vy === 0) {
+      farLand = t;
+      farLandX = far.x;
+    }
+    if (!edgeLand && edge.y === 0 && edge.vy === 0) {
+      edgeLand = t;
+      edgeLandX = edge.x;
+    }
     if (nearLand && farLand && edgeLand) break;
   }
   assert.ok(nearLand > 0 && farLand > 0 && edgeLand > 0, "all knocked-up fighters land");
-  assert.ok(near.x < nearX0, "near fighter is pushed away from the boss (left)");
-  assert.ok(edge.x >= edgeX0 - 1, "edge fighter is pushed right");
-  assert.ok(edge.x <= 1920 - stage.size / 2 + 0.5, "edge fighter is clamped to the stage right bound: " + edge.x);
-  assert.ok(far.x <= farX0 + 1, "far fighter stays near its spot");
+  assert.ok(nearLandX < nearX0, "near fighter is pushed away from the boss (left)");
+  assert.ok(edgeLandX >= edgeX0 - 1, "edge fighter is pushed right");
+  assert.ok(edgeLandX <= 1920 - stage.size / 2 + 0.5, "edge fighter is clamped to the stage right bound: " + edgeLandX);
+  assert.ok(farLandX <= farX0 + 1, "far fighter stays near its spot");
   for (const p of [near, edge, far]) {
     assert.equal(p.y, 0, "fighter lands on the floor");
     assert.ok(p.x >= stage.size / 2 - 0.5 && p.x <= 1920 - stage.size / 2 + 0.5, "fighter stays inside the stage");
