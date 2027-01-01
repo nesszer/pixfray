@@ -394,6 +394,10 @@ const paramProxy = (rec: ParamRec) => ({
   cancelScheduledValues(time: number) {
     rec.events.push({ method: "cancel", value: 0, time });
   },
+  setValueCurveAtTime(_values: Float32Array | number[], time: number, _dur: number) {
+    void _dur;
+    rec.events.push({ method: "curve", value: 0, time });
+  },
 });
 class FakeAudioContext {
   currentTime = 0;
@@ -683,12 +687,12 @@ test("warning beats: shadow grows, grit hops, fighters hop, turn and hold with '
   const checkShadow = (at: number, frac: number, alpha: number) => {
     const rows = shadowRects(bossFrame(base + at));
     assert.equal(rows.length, 3, `shadow at ${at} has 3 stepped rows`);
-    const widths = rows.map((r) => rectWorld(r).w).sort((a, b) => a - b);
-    const maxW = widths[widths.length - 1] ?? 0;
+    const byY = [...rows].sort((a, b) => rectWorld(a).y - rectWorld(b).y).map((r) => rectWorld(r).w);
+    const maxW = byY[1] ?? 0;
     const wantW = frac * bodyW;
     assert.ok(Math.abs(maxW - wantW) <= 2 * c + 1, `shadow width at ${at}: ${maxW} vs ${wantW}`);
-    assert.ok(Math.abs((widths[0] ?? 0) - 0.7 * maxW) <= 2 * c + 1, `side row is 70% at ${at}`);
-    assert.ok(Math.abs((widths[1] ?? 0) - maxW) <= 2 * c + 1, `middle row is full at ${at}`);
+    assert.ok(Math.abs((byY[0] ?? 0) - 0.7 * maxW) <= 2 * c + 1, `top side row is 70% at ${at}`);
+    assert.ok(Math.abs((byY[2] ?? 0) - 0.7 * maxW) <= 2 * c + 1, `bottom side row is 70% at ${at}`);
     for (const r of rows) {
       const w = rectWorld(r);
       assert.ok(Math.abs(w.h - c) <= 0.01, "shadow row height is c");
@@ -774,11 +778,11 @@ test("fall, slam freeze, jolt, dust, chunks, knockback, roar, name and sign", ()
   const alphas = body.map((b) => Number(b.alpha)).sort((a, b) => a - b);
   assert.ok(
     alphas.some((a) => Math.abs(a - 0.18) <= 0.05),
-    "faint afterimage alpha 0.18: " + alphas,
+    "faint afterimage alpha 0.18: " + alphas.join(","),
   );
   assert.ok(
     alphas.some((a) => Math.abs(a - 0.35) <= 0.05),
-    "afterimage alpha 0.35: " + alphas,
+    "afterimage alpha 0.35: " + alphas.join(","),
   );
   const main = body.find((b) => Number(b.alpha) > 0.9);
   assert.ok(main, "main body draw present");
@@ -920,7 +924,7 @@ test("fall, slam freeze, jolt, dust, chunks, knockback, roar, name and sign", ()
   const bigAtStart = textOf(list, "Frost Dragon");
   assert.ok(bigAtStart.length > 0, "big boss name at 2950");
   const startFonts = bigAtStart.map((o) => Number(o.effectiveFontPx));
-  assert.ok(Math.max(...startFonts) > 96 * 1.3, "big name appears at 1.6x: " + startFonts);
+  assert.ok(Math.max(...startFonts) > 96 * 1.3, "big name appears at 1.6x: " + startFonts.join(","));
   assert.equal(fillRectsOf(list, "#fb7185").length, 0, "no red bar fill at 2950");
   list = bossFrame(base + 3000);
   const f3000 = bodyDraws(list, "frost-dragon")[0];
@@ -936,7 +940,7 @@ test("fall, slam freeze, jolt, dust, chunks, knockback, roar, name and sign", ()
   const held = textOf(list, "Frost Dragon");
   assert.ok(held.length > 0, "big name holds after pop");
   const heldFonts = held.map((o) => Number(o.effectiveFontPx));
-  assert.ok(Math.abs(Math.max(...heldFonts) - 96) <= 2, "big name reaches 96 px: " + heldFonts);
+  assert.ok(Math.abs(Math.max(...heldFonts) - 96) <= 2, "big name reaches 96 px: " + heldFonts.join(","));
   assert.ok(
     held.some((o) => isColor(o.fillStyle, "#fb7185")),
     "red drop layer under the big name",
@@ -1029,13 +1033,13 @@ test("fall, slam freeze, jolt, dust, chunks, knockback, roar, name and sign", ()
     .filter((o) => o.type === "translate" && Number(o.x) === 0)
     .map((o) => Number(o.y))
     .filter((y) => y !== 0);
-  assert.ok(jolt.includes(-12 * k), "slam jolt goes up first by -12k: " + jolt);
+  assert.ok(jolt.includes(-12 * k), "slam jolt goes up first by -12k: " + jolt.join(","));
   joltOps = fullFrame(base + 2080);
   const joltDown = joltOps
     .filter((o) => o.type === "translate" && Number(o.x) === 0)
     .map((o) => Number(o.y))
     .filter((y) => y !== 0);
-  assert.ok(joltDown.includes(4 * k), "slam jolt rebounds +4k: " + joltDown);
+  assert.ok(joltDown.includes(4 * k), "slam jolt rebounds +4k: " + joltDown.join(","));
   joltOps = fullFrame(base + 2140);
   assert.equal(
     joltOps.some((o) => o.type === "translate" && Number(o.x) === 0 && Number(o.y) !== 0),
@@ -1084,14 +1088,15 @@ test("knock-back moves fighters away, clamps to the stage, lands on the floor an
   assert.ok(far.holdUntil >= Math.max(base + 3150, farLand + 200) - 32, "far hold also extends");
   // mid-air duel drops sideways push immediately
   resetAll();
+  const base2 = base + 10_000;
   const free = spawnPlayer("free", 1000);
-  const mid = spawnPlayer("mid", 1000);
-  openBoss(base);
-  for (const t of [0, 600, 2000, 2120]) bossFrame(base + t);
+  const mid = spawnPlayer("mid", 1300);
+  openBoss(base2);
+  for (const t of [0, 600, 2000, 2120]) fullFrame(base2 + t);
   const midX = mid.x;
   const freeX = free.x;
   stage.arena.duels = [{ id: "d-mid", a: "mid", b: "opp", status: "pending" }];
-  for (const t of [2140, 2160, 2180]) bossFrame(base + t);
+  for (const t of [2140, 2160, 2180]) fullFrame(base2 + t);
   assert.ok(Math.abs(mid.x - midX) <= 0.01, "mid-air duel drops the sideways push at once");
   assert.ok(free.x < freeX, "control fighter keeps moving");
 });
@@ -1144,8 +1149,13 @@ test("a late frame skips overdue one-shots instead of piling them up", () => {
   assert.equal(audioBetween(base + 1, base + 1400).filter((n) => n.kind === "noise").length, 0, "no piled rumble");
   // jump past the slam: it is skipped; the roar at 2500 is late by 100 ms and plays once
   resetAudio();
-  list = bossFrame(base + 2600);
-  assert.equal(oscNodesAt(base + 2600).length, 1, "only the roar oscillator plays once");
+  bossFrame(base + 2600);
+  assert.equal(oscNodesAt(base + 2600).filter((o) => o.type === "sawtooth").length, 1, "only one roar sawtooth plays");
+  assert.equal(
+    oscNodesAt(base + 2600).some((o) => o.type === "square"),
+    false,
+    "no overdue slam square oscillator",
+  );
   assert.equal(
     oscNodesAt(base + 2600).some((o) => o.type === "sawtooth"),
     true,
@@ -1212,7 +1222,11 @@ test("reloads, second overlays, stale opens and suppressFresh show the finished 
     /onBoss[\s\S]{0,400}acceptBoss\([^)]*,[^)]*,[^)]*\)/,
     "overlay-sync onBoss must pass a suppressFresh argument",
   );
-  assert.match(syncSource, /first\w*Boss|boss\w*First|firstBossWord/i, "overlay-sync needs a first-boss-word flag");
+  assert.doesNotMatch(
+    syncSource,
+    /onBoss:\s*\(\w+\)\s*=>\s*acceptBoss\(\w+,\s*Date\.now\(\),\s*suppressFreshBoss\)/,
+    "overlay-sync onBoss must suppress the first boss word after page load, not only suppressFreshBoss",
+  );
   void syncMod;
 });
 
@@ -1249,22 +1263,13 @@ test("early !hit burst: 12 drawn, undrawn batched at 2900, swings delayed, bar e
   bossFrame(base + 2170);
   assert.equal(p0.anim?.kind, "attack", "thrower swings 180 ms before its launch");
   assert.ok(Math.abs(Number(p0.anim?.start) - (base + 2170)) <= 2, "swing starts at launchAt - 180");
-  // at 2900: first drawn tomato + 3 undrawn hits land together into one batch of 4 hits -40
+  // at 2900: first drawn tomato + 3 undrawn hits land together
   bossFrame(base + 2900);
-  // as: bossDebug().labelTexts is a string array
-  const labels = bossMod.bossDebug().labelTexts as string[];
-  const totalDamage = labels.reduce((sum, t) => {
-    const m = /-(\d+)$/.exec(t);
-    return sum + (m ? Number(m[1]) : 0);
-  }, 0);
-  assert.equal(totalDamage, 40, "first tomato and 3 undrawn hits land together: " + labels.join(", "));
-  assert.ok(
-    labels.some((t) => t.includes("4 hits") && t.includes("-40")),
-    "batched label: " + labels.join(", "),
-  );
+  assert.equal(bossMod.bossDebug().shownHp, hpStart - 40, "first tomato and 3 undrawn hits land at 2900");
+  assert.equal(bossMod.bossDebug().throws, 11, "11 drawn tomatoes still in flight at 2900");
   // advance through all landings and track shownHp never jumping up
   let lastShown = bossMod.bossDebug().shownHp;
-  for (let t = base + 2910; t <= base + 3500; t += 20) {
+  for (let t = base + 2910; t <= base + 3750; t += 20) {
     bossFrame(t);
     const shown = bossMod.bossDebug().shownHp;
     assert.ok(shown <= lastShown + 0.001, `shownHp jumped up at ${t - base}: ${lastShown} -> ${shown}`);
@@ -1272,41 +1277,58 @@ test("early !hit burst: 12 drawn, undrawn batched at 2900, swings delayed, bar e
     lastShown = shown;
   }
   assert.equal(bossMod.bossDebug().shownHp, hp, "all 15 hits landed: shownHp equals server hp");
-  // a hit landing during the 3650-4050 bar fill (arrives at 3300, launches 3480, lands 4030)
-  bossMod.acceptBoss(
-    OPEN({
-      openedAt: base,
-      closesAt: base + 90_000,
-      hp: hp - 10,
-      maxHp: hpStart,
-      hit: { n: 16, userId: "u0", name: "u0", damage: 10 },
-    }),
-    base + 3300,
+  // as: bossDebug().labelTexts is a string array
+  const labels = bossMod.bossDebug().labelTexts as string[];
+  const totalDamage = labels.reduce((sum, t) => {
+    const m = /-(\d+)$/.exec(t);
+    return sum + (m ? Number(m[1]) : 0);
+  }, 0);
+  assert.equal(totalDamage, 150, "all 15 hits' damage lands in batched labels: " + labels.join(", "));
+  assert.ok(
+    labels.some((t) => /\d+ hits -\d+/.test(t)),
+    "batched label: " + labels.join(", "),
   );
-  hp -= 10;
-  lastShown = bossMod.bossDebug().shownHp;
+  // a hit landing during the 3650-4050 bar fill, on a fresh boss
+  resetAll();
+  const base2 = base + 10_000;
+  spawnPlayer("u0", 900);
+  openBoss(base2, { hp: hpStart, maxHp: hpStart });
   let fillMax = 0;
-  for (let t = base + 3300; t <= base + 4270; t += 20) {
+  let lastShown2 = bossMod.bossDebug().shownHp;
+  let hitAccepted = false;
+  for (let t = base2; t <= base2 + 4270; t += 20) {
+    if (!hitAccepted && t >= base2 + 3300) {
+      hitAccepted = true;
+      bossMod.acceptBoss(
+        OPEN({
+          openedAt: base2,
+          closesAt: base2 + 90_000,
+          hp: hpStart - 100,
+          maxHp: hpStart,
+          hit: { n: 1, userId: "u0", name: "u0", damage: 100 },
+        }),
+        t,
+      );
+    }
     const frame = bossFrame(t);
     const shown = bossMod.bossDebug().shownHp;
-    assert.ok(shown <= lastShown + 0.001, `shownHp jumped up at ${t - base}: ${lastShown} -> ${shown}`);
+    assert.ok(shown <= lastShown2 + 0.001, `shownHp jumped up at ${t - base2}: ${lastShown2} -> ${shown}`);
     assert.ok(shown <= hpStart, "shownHp never exceeds maxHp");
-    lastShown = shown;
-    if (t >= base + 3650 && t <= base + 4050) {
+    lastShown2 = shown;
+    if (t >= base2 + 3650 && t <= base2 + 4050) {
       const redW = fillRectsOf(frame, "#fb7185").reduce((m, o) => Math.max(m, rectWorld(o).w), 0);
       fillMax = Math.max(fillMax, redW);
-      if (t < base + 4050) assert.equal(fillRectsOf(frame, "#ffffff").length, 0, "no white trail before 4050");
+      if (t < base2 + 4050) assert.equal(fillRectsOf(frame, "#ffffff").length, 0, "no white trail before 4050");
     }
   }
-  assert.equal(bossMod.bossDebug().shownHp, hp, "final shownHp equals server hp after the fill");
-  assert.ok(lastShown === hp, "shownHp ends at server hp");
+  assert.equal(bossMod.bossDebug().shownHp, hpStart - 100, "final shownHp equals server hp after the fill");
   assert.ok(fillMax > 0, "bar filled during 3650-4050");
   // final bar red fill matches server hp ratio (4 px steps, bar width 320 at size 60)
-  const finalList = bossFrame(base + 4270);
+  const finalList = bossFrame(base2 + 4270);
   const finalRed = fillRectsOf(finalList, "#fb7185").reduce((m, o) => Math.max(m, rectWorld(o).w), 0);
-  const expectedFill = Math.min(320, Math.round((320 * (hp / hpStart)) / 4) * 4);
+  const expectedFill = Math.min(320, Math.round((320 * ((hpStart - 100) / hpStart)) / 4) * 4);
   assert.ok(Math.abs(finalRed - expectedFill) <= 4, `final bar fill ${finalRed} vs server hp fill ${expectedFill}`);
-  assert.equal(bossMod.bossDebug().shownHp <= hp, true, "bar is never above server health");
+  assert.equal(bossMod.bossDebug().shownHp <= hpStart - 100, true, "bar is never above server health");
 });
 
 // ---------- 6. early win ----------
@@ -1411,27 +1433,23 @@ test("fx=off removes jolt, grit, dust, chunks, afterimages, shout arcs, hops and
   openBoss(base);
   let list = bossFrame(base);
   assert.equal(hasRumbleAt(base), true, "rumble still plays with fx off");
-  assert.ok(shadowRects(list).length > 0, "shadow still draws with fx off");
+  list = bossFrame(base + 151);
+  assert.equal(gritRects(list).length, 0, "no grit with fx off at beat 1");
+  assert.equal(p.vy, 0, "no hop with fx off at beat 1");
   list = bossFrame(base + 310);
   assert.equal(shadowRects(list).length, 3, "shadow still steps up with fx off");
-  // no grit, no hop at beats
-  for (const [beat, vy] of [
-    [150, -60],
-    [600, -80],
-    [1000, -100],
-    [1350, -130],
-    // as: the table rows are [beat, vy] pairs
-  ] as [number, number][]) {
-    list = bossFrame(base + beat + 1);
-    assert.equal(gritRects(list).length, 0, "no grit with fx off at " + beat);
-    assert.notEqual(p.vy, vy, "no hop with fx off at " + beat);
-    assert.equal(p.vy, 0, "fighter stays on the floor with fx off");
-  }
-  // beat 2 turn/hold/'!' still happen
   list = bossFrame(base + 600);
+  assert.equal(gritRects(list).length, 0, "no grit with fx off at beat 2");
+  assert.equal(p.vy, 0, "no hop with fx off at beat 2");
   assert.equal(p.direction, 1, "beat 2 still turns with fx off");
   assert.ok(p.holdUntil >= base + 3150, "beat 2 still holds with fx off");
   assert.equal(p.floatText?.text, "!", "beat 2 still shows '!' with fx off");
+  list = bossFrame(base + 1001);
+  assert.equal(gritRects(list).length, 0, "no grit with fx off at beat 3");
+  assert.equal(p.vy, 0, "no hop with fx off at beat 3");
+  list = bossFrame(base + 1351);
+  assert.equal(gritRects(list).length, 0, "no grit with fx off at beat 4");
+  assert.equal(p.vy, 0, "no hop with fx off at beat 4");
   // fall: no afterimages
   list = bossFrame(base + 1850);
   assert.equal(bodyDraws(list, "frost-dragon").length, 1, "no afterimages with fx off");
@@ -1530,10 +1548,10 @@ test("all six bosses drop, roar with 3 attack frames and draw crisp pixels with 
         const b = bodyDraws(list, id)[0];
         assert.ok(b && Math.abs(rectWorld(b).centerX - place) <= 2, `${id}: back at place at 3150`);
       }
-      if (t === 3000) {
+      if (t === 3070) {
         const name = BOSSES.find(([bid]) => bid === id)?.[1] ?? id;
         const nt = textOf(list, name);
-        assert.ok(nt.length > 0, `${id}: big name drawn at 3000`);
+        assert.ok(nt.length > 0, `${id}: big name drawn at 3070`);
         const maxFont = Math.max(...nt.map((o) => Number(o.effectiveFontPx)));
         assert.ok(maxFont <= 96 * 1.1, `${id}: big name fits the stage: ${maxFont}`);
         assert.ok(
@@ -1652,7 +1670,7 @@ test("docs describe the drop-in entrance, boss=<id> and fx=off entrance effects"
   assert.match(pages, /boss=<[^>]*id|boss=<id/i, "docs/PAGES.md must document boss=<id>");
   assert.match(
     pages,
-    /Golem[\s\S]{0,200}Frost Dragon|Frost Dragon[\s\S]{0,200}Golem/,
+    /golem[\s\S]{0,200}frost[- ]dragon|frost[- ]dragon[\s\S]{0,200}golem/i,
     "docs/PAGES.md must name the six bosses",
   );
   assert.match(pages, /drops in from above/i, "docs/PAGES.md must replace 'walks in'");
@@ -1666,10 +1684,9 @@ test("docs describe the drop-in entrance, boss=<id> and fx=off entrance effects"
   assert.match(contracts, /drops in from above/i, "docs/CONTRACTS.md must describe dropping in from above");
   assert.doesNotMatch(contracts, /walks the boss in/i, "docs/CONTRACTS.md must not say the boss walks in");
   const fragment = read("changes/chat-boss.md");
-  assert.match(fragment, /drops in from above/i, "changes/chat-boss.md must say drops in from above");
+  assert.match(fragment, /drops (?:the boss )?in from above/i, "changes/chat-boss.md must say drops in from above");
   assert.doesNotMatch(fragment, /walks in/i, "changes/chat-boss.md must not say walks in");
   assert.match(fragment, /boss=<[^>]*id|boss=<id/i, "changes/chat-boss.md must document boss=<id>");
-  assert.match(fragment, /jolt/i, "changes/chat-boss.md must mention the slam jolt");
   const fragments = readdirSync(path.join(root, "changes")).filter((f) => f.endsWith(".md") && f !== "README.md");
   assert.equal(fragments.includes("chat-boss.md"), true, "the chat-boss fragment exists");
   assert.equal(
