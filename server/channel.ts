@@ -627,10 +627,10 @@ export class ChannelRoom extends DurableObject<Env> {
       ...(clientTag ? [clientTag] : []),
       ...(protectedOverlay ? ["overlay"] : []),
     ]); // "overlay": a protected OBS browser source, counted for /admin
-    server.serializeAttachment({ kind, channel, overlay });
+    server.serializeAttachment({ kind, channel, overlay: protectedOverlay });
     const result = this.advance(channel, { type: "tick" }, Date.now());
     server.send(JSON.stringify(this.publicState(result.state))); // a new socket never waits for the coalesced send
-    if (overlay) welcomeFirstOverlay(this, server, result.state);
+    if (protectedOverlay) welcomeFirstOverlay(this, server, result.state);
     // A snapshot still waiting would be older than the one this socket just got: the others get this one instead.
     if (result.changed || this.liveState) this.broadcast(result.state);
     if (protectedOverlay) await unparkForOverlay(this, channel, Date.now());
