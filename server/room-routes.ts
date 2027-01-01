@@ -58,6 +58,7 @@ import {
   validUserId,
 } from "./room-shared.ts";
 import { json, refuse } from "./http.ts";
+import { restrictedConfigKeys } from "./config-roles.ts";
 import { overlayProgress, replayWelcome } from "./setup-steps.ts";
 import type { JsonObject, Look, ProfileRow, SavedProfile } from "./room-shared.ts";
 import { botCommands, editBotCommands, noteBotSent } from "./room-bot.ts";
@@ -315,6 +316,14 @@ const ROUTES: { [route: string]: Handler } = {
         actorRole: admin.value.actorRole,
         payload: admin.value.payload,
       };
+    if (
+      ask.actorRole === "mod" &&
+      (action === "rollbackConfig" || (action === "config" && restrictedConfigKeys(ask.payload).length > 0))
+    )
+      return json(
+        { error: "Only the channel's broadcaster can change these settings", reason: "broadcaster_only" },
+        403,
+      );
     const special = own(ADMIN_ACTIONS, action);
     if (special) return special(room, ask);
     const rewritten = own(ADMIN_PAYLOADS, action)?.(room, ask.payload) ?? { payload: ask.payload };
