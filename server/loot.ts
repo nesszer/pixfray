@@ -3,6 +3,7 @@
 import { COSMETIC_KINDS, COSMETICS, cosmeticPrice } from "./cosmetics.ts";
 import type { CosmeticKind } from "./cosmetics.ts";
 import type { Env } from "./env.ts";
+import type { ChannelRoom } from "./channel.ts";
 
 /** The shop prices (a tier's kinds with no price are never rolled) and the payouts for a fully owned tier. */
 type LootConfig = NonNullable<Parameters<typeof cosmeticPrice>[1]> & { lootOwnedCommon: number; lootOwnedRare: number };
@@ -169,4 +170,23 @@ export function lootSummary(rows: LootRow[], backInMin: number | null): string {
     text = next;
   }
   return text + "." + back;
+}
+
+/** How many on-demand !drop drops a moderator may open per channel per UTC day (the broadcaster is not limited). */
+export const MOD_DROPS_PER_DAY = 10;
+const DAY_MS = 86400000;
+/** Gate for a mod's !drop: "check" returns the refusal text (or "" when allowed); "count" records one opened drop. */
+export function modDropGate(room: ChannelRoom, now: number, mode: "check" | "count"): string {
+  const day = Math.floor(now / DAY_MS);
+  if (mode === "count") {
+    room.ctx.storage.sql.exec(
+      "INSERT INTO loot_manual (day, n) VALUES (?, 1) ON CONFLICT(day) DO UPDATE SET n = n + 1",
+      day,
+    );
+    return "";
+  }
+  const row = room.ctx.storage.sql.exec<{ n: number }>("SELECT n FROM loot_manual WHERE day = ?", day).toArray()[0];
+  return (row?.n ?? 0) >= MOD_DROPS_PER_DAY
+    ? `Mods can open ${MOD_DROPS_PER_DAY} loot drops a day. Try again after 00:00 UTC.`
+    : "";
 }

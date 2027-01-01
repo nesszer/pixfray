@@ -94,6 +94,7 @@ import {
   lootPrize,
   lootSummary,
   rollLoot,
+  modDropGate,
 } from "./loot.ts";
 import { BOT_LEGACY_WORDS, legacyCommandReply, matchBotWord } from "./bot-words.ts";
 import type { ChannelRoom } from "./channel.ts";
@@ -365,10 +366,12 @@ export async function botCommand(
   }
   if (dropWord) {
     if (!boss) return say("Only the broadcaster or a mod can use !drop.");
-    // Opens at once, whenever the last drop was, and leaves the automatic drop's timer alone. The window opens once Twitch
-    // takes its line (openLootDrop), as the automatic drop does. Fake chat gets the line back.
+    // Opens at once (up to MOD_DROPS_PER_DAY for a mod), leaves the automatic timer alone; opens once Twitch takes its line.
+    const modOnly = chatterId !== validUserId(ev.broadcaster_user_id),
+      denied = modOnly ? modDropGate(room, Date.now(), "check") : "";
+    if (denied) return say(denied);
     const opened: string[] = [];
-    const why = await openLootDrop(room, channel, Date.now(), fake ? opened : null);
+    const why = await openLootDrop(room, channel, Date.now(), fake ? opened : null, Date.now, modOnly);
     if (!why) return json({ ok: true, reason: "loot_opened", reply: opened[0] || "", replies: opened });
     return say(
       why === "offline"
@@ -1346,6 +1349,7 @@ export async function openLootDrop(
   now: number,
   fake: string[] | null = null,
   clock: () => number = Date.now,
+  modOnly = false,
 ): Promise<string> {
   const sender = fake ? null : botSender(room);
   if (!fake && !sender) return "unavailable";
@@ -1374,6 +1378,7 @@ export async function openLootDrop(
       // A send slower than LOOT_OPEN_STALE_MS can see its reservation taken by a later open: then this one opens nothing.
       if (ownsLootOpen(room, stamp)) {
         openLootWindow(room, channel, clock(), Boolean(fake));
+        if (modOnly) modDropGate(room, clock(), "count");
         sendLootShow(room, channel);
       } else why = "unavailable";
     }

@@ -284,6 +284,7 @@ export class ChannelRoom extends DurableObject<Env> {
       "CREATE TABLE IF NOT EXISTS loot_drop (id INTEGER PRIMARY KEY CHECK (id = 1), closes_at INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL DEFAULT 0)",
     );
     sql.exec("INSERT OR IGNORE INTO loot_drop (id) VALUES (1)");
+    sql.exec("CREATE TABLE IF NOT EXISTS loot_manual (day INTEGER PRIMARY KEY, n INTEGER NOT NULL)");
     addColumns(sql, "loot_drop", [
       "opening_at INTEGER NOT NULL DEFAULT 0",
       "opened_at INTEGER NOT NULL DEFAULT 0",
