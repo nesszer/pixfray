@@ -15,6 +15,19 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.44.2 - 2027-01-01
+
+Overlay-key hardening: the channel's overlay key is returned only to its broadcaster or the site owner (not moderators), can be rotated with the `rotateOverlayKey` admin action so old copied links stop being trusted, and live upgrades use a short per-isolate key cache with a 64-hex shape check so anonymous attempts do not read AuthStore on every request.
+
+- `server/overlay-key.ts`: per-isolate cache (5 min present, 30 s absent), shape check before reads, compare-and-set first creation, `rotateOverlayKey`.
+- `server/worker.ts`: `overlayKey` only for broadcaster/owner; new broadcaster/owner `rotateOverlayKey` action.
+- `docs/CONTRACTS.md`: admin view, action row and `overlaykey:` record notes.
+
+An untrusted `role=overlay` socket (no overlay key) now connects as an ordinary socket in every respect: it gets no welcome fight, does not mark the channel's overlay setup step, and is not treated as having asked for the overlay slot.
+
+- `server/channel.ts`: `serializeAttachment` stores `overlay: protectedOverlay`; `welcomeFirstOverlay` runs only for a protected (trusted, keyed) overlay socket.
+- `docs/CONTRACTS.md`: first protected overlay gets the welcome; untrusted sockets do not mark the step.
+
 ## 0.44.1 - 2027-01-01
 
 Local bridge webhook lines go through the same chat command budget and durable dedupe as Twitch chat, stay silent when the bot is switched off, and mark local chat used so a later real chat connect never posts bridge duel results.
