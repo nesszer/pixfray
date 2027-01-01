@@ -15,6 +15,61 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.44.1 - 2027-01-01
+
+Local bridge webhook lines go through the same chat command budget and durable dedupe as Twitch chat, stay silent when the bot is switched off, and mark local chat used so a later real chat connect never posts bridge duel results.
+
+- `server/local-chat.ts`: ingest lines are admitted with `admitCommand` (per-chatter and 5,000/day channel caps) before any state write, released on error, and refused with `accepted:false`; quick and game commands obey `botEnabled`; local chat sets `dev_chat.used`.
+- `server/ingest.ts`: passes `accepted:false` through on a refused command.
+
+`GET /api/profile/:channel/others` answers repeated requests from a short per-viewer cache, so one signed-in account can't spend the shared Durable Object request quota by polling it; the cache clears on a profile save or channel change.
+
+- `server/profile-elsewhere.ts`: 60 s per-viewer cache of the found looks, filtered per requested channel.
+- `server/channels.ts`: channel generation counter bumped by `forgetChannel`.
+- `server/worker.ts`: clears the viewer's cache after a profile save.
+
+Protected OBS overlay slots now require the channel's unguessable overlay key: the admin view creates and returns it, the copied OBS link carries it as `/o/<channel>/<key>`, and the Worker passes `trusted=1` to the room only when it matches. Old `/o/<channel>` links keep working as ordinary overlay sockets.
+
+- `server/overlay-key.ts`: lazy `overlaykey:<channel>` read/create and constant-time live-path check.
+- `server/worker.ts`, `server/room-routes.ts`, `server/channel.ts`: trusted flag gates protected overlay slots.
+- `src/obs-link.ts`, `src/setup.ts`, `src/served/*`: carry the key into the copied link and overlay socket.
+- `public/_redirects`, `docs/CONTRACTS.md`, `docs/STREAMER_SETUP.md`: short link rule and docs.
+
+Small hardening fixes: the overlay keeps platform channel keys instead of stripping them to a Twitch login (so a `kick:` channel will show its own state and chat), `siteOrigin` ignores inherited object keys, and the sign-in and owner dev routes canonicalize `?channel=` with `parseChannelKey`.
+
+- `src/served/text.ts`, `src/served/arena-client.ts`, `src/served/overlay-stage.ts`: `channelKey` validates Twitch logins and `kick:` keys; the overlay uses the canonical key.
+- `server/hosts.ts`: `siteOrigin` uses `Object.hasOwn` before reading `channelOrigins`.
+- `server/auth.ts`, `server/developer.ts`: canonicalize channel input on `/auth/login` and `/api/dev` routes.
+- `docs/CONTRACTS.md`: updated route rows and the `pauseChannel` note.
+
+Viewer sprite pictures and walk sheets are cached for 60 s in browsers and at the edge instead of a day with `immutable`, so a sprite a moderator removes stops showing within a minute. The contract also notes that the edge rate-limit rule covers `/assets/clips/` and `/stream-avatars-alternative`.
+
+- `server/sprites.ts`: viewer sprite and walk responses use `Cache-Control: public, max-age=60`.
+- `docs/CONTRACTS.md`: sprite cache note and edge rate-limit rule paths.
+
+Behind-the-scenes groundwork for supporting streaming platforms besides Twitch: platform-aware channel keys and user ids, an `ENABLED_PLATFORMS` switch, cross-platform access isolation and a normalized chat-event adapter. Twitch keys, sessions, rooms and behavior are unchanged, and no platform besides Twitch is enabled yet.
+
+- `server/platforms.ts`: canonical keys (`<login>` for Twitch, `<platform>:<slug>` otherwise), prefixed non-Twitch user ids, per-platform capability flags and `isPlatformEnabled`.
+- `server/chat-adapter.ts`: `NormalizedChatEvent` and `toRoomBotMessage`, which turns a platform event into the `BotMessage` the room already reads.
+- `server/auth.ts`, `server/channels.ts`, `server/access.ts`, `server/request-auth.ts`, `server/channel.ts`, `server/worker.ts`: platform-aware channel records, broadcaster and owner checks, cross-platform write refusal, disabled-platform 403s, and Twitch-only guards for Helix account-age and chat-subscription checks.
+- `docs/CONTRACTS.md`: §1 conventions and §2a registry notes for platform keys and the feature switch.
+
+First slice of the opt-in Open Ingest / Local Bridge Webhook: streamers can forward `!` chat commands from YouTube, TikTok, Rumble or a local bridge into their existing PixFray room through a per-channel signed HTTPS webhook, with synchronous reply lines in the JSON and no Twitch behavior change.
+
+- `server/ingest.ts`: sealed per-channel bridge secrets under `ingest:<channelKey>` (issue/rotate/read/clear), HMAC-SHA256 verification over `<timestamp>.<raw body>` with ±5 minute skew, payload validation and platform-prefixed user ids, per-isolate `messageId` dedupe, non-`!` line drop, and `POST /api/ingest/:channel` handling.
+- `server/local-chat.ts`, `server/room-routes.ts`: shared local chat path for `/dev-chat` and the new Worker-only `POST /ingest-chat` room route, returning bot replies synchronously without posting to Twitch.
+- `server/worker.ts`: ingest route before session/CSRF gates, and admin action `ingestSecret` (broadcaster or owner only) returning the secret once with its webhook URL.
+- `server/auth.ts`: AuthStore allows the ~20-year expiry for `ingest:` records.
+- `docs/CONTRACTS.md`, `docs/STREAMER_SETUP.md`: routes, admin action, storage record and a Local bridge setup section with request/signature examples and limits.
+
+Multi-platform Phase 2: ChannelRoom's chat, live and account-age paths now go through the per-platform `ChatAdapter` instead of calling Twitch directly, and username/target parsing is platform-aware. Twitch behavior, keys and routes are unchanged; non-Twitch platforms without an adapter operation degrade safely with no Twitch Helix calls.
+
+- `server/chat-adapter.ts`: added the Twitch adapter wrapping `sendChatMessage`, `checkChatSubscription`, `liveStream`, `accountCreatedAt`, `connectChat`, `disconnectChat` and `twitchUserId`, plus channel-routed helpers for sending, checking, live lookups and account age.
+- `server/channel.ts`, `server/room-bot.ts`, `server/room-economy.ts`, `server/chat-source.ts`, `server/own-admin.ts`, `server/sentry.ts`: route per-channel Twitch operations through the channel's adapter; refuse chat connect/disconnect with a clear 400 when the platform has no chat lifecycle; own-admin opens the signed-in account's own platform channel key.
+- `server/platforms.ts`, `server/room-shared.ts`, `server/game.ts`, `server/replies.ts`, `server/botcommands.ts`, `server/room-routes.ts`, `server/chat-budget.ts`, `server/worker.ts`, `src/channel-param.ts`, `src/served/overlay-sync.ts`: one home for platform login/target rules (Twitch strict; Kick accepts hyphens), applied to profiles, duels, looks, chat commands and `?channel=`.
+- `tests/chat-adapter.test.ts`: Twitch adapter paths, fake Kick adapter routing with no Twitch fetch, safe degradation, and hyphenated Kick duels beside Twitch rejection.
+- `docs/CONTRACTS.md`: §1 platform adapter and login rules, §8 module signatures.
+
 ## 0.44.0 - 2026-12-30
 
 People who contribute to PixFray now sign a contributor agreement first. They keep their copyright, and the owner may license their work under other terms, including commercial ones.
