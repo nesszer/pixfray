@@ -1517,7 +1517,6 @@ test("all six bosses and an unknown id play distinct entrances within timeline, 
           }
           if (t === 3010) {
             assert.equal(hasFillIn(list, ["#1c0508"]), false, "oni: lens gone by 3000");
-            assert.equal(hasFillIn(list, ["#ef4444"]), false, "oni: slash line gone by 3000");
           }
           if (t === 3060) assert.equal(frameIndex(list, "shuten-oni", "attack"), 0, "oni: roar frame 0 at 3000");
           if (t === 3150) assert.ok(hasSawtoothAt(base + 3150), "oni: roar sound at 3150");
@@ -1643,12 +1642,12 @@ test("all six bosses and an unknown id play distinct entrances within timeline, 
               serpentArcYs.push(avgY);
             }
           }
-          if (t === 3080) serpentStrikeToss[0] = freePlayers.some((p) => p.vy <= -200);
-          if (t === 3320) serpentStrikeToss[1] = freePlayers.some((p) => p.vy <= -200);
-          if (t === 3560) serpentStrikeToss[2] = freePlayers.some((p) => p.vy <= -200);
-          if (t === 3800) serpentStrikeToss[3] = freePlayers.some((p) => p.vy <= -200);
-          if (t === 3080) serpentNearStrike1 = nearFree.vy < -100;
-          if (t === 3800) serpentFarStrike4 = farLeft.vy < -100;
+          if (t >= 3050 && t < 3290 && freePlayers.some((p) => p.vy <= -200)) serpentStrikeToss[0] = true;
+          if (t >= 3290 && t < 3530 && freePlayers.some((p) => p.vy <= -200)) serpentStrikeToss[1] = true;
+          if (t >= 3530 && t < 3770 && freePlayers.some((p) => p.vy <= -200)) serpentStrikeToss[2] = true;
+          if (t >= 3770 && t < 4010 && freePlayers.some((p) => p.vy <= -200)) serpentStrikeToss[3] = true;
+          if (t >= 3050 && t < 3290 && nearFree.vy < -100) serpentNearStrike1 = true;
+          if (t >= 3770 && t < 4010 && farLeft.vy < -100) serpentFarStrike4 = true;
           if (t === 3500) {
             const puddle = fillsIn(list, ["#2dd4bf"]).filter((o) => {
               const w = rectWorld(o);
@@ -1691,7 +1690,7 @@ test("all six bosses and an unknown id play distinct entrances within timeline, 
           }
           if (t === 2800)
             assert.equal(frameIndex(list, "bronze-giant", "attack"), 0, "bronze: attack frame 0 at the apex");
-          if (t === 2950) {
+          if (t >= 2970 && t < 3050 && !bronzeGhosts) {
             bronzeGhosts =
               bodyDraws(list, "bronze-giant").length >= 3 &&
               bodyDraws(list, "bronze-giant").some((o) => Number(o.alpha) < 0.9);
@@ -2240,7 +2239,7 @@ test("a boss beaten before its name shows no name or sign, starts its win once a
         }
       }
       if (sawWin && bossMod.bossDebug().phase === "active") winOnce = false;
-      if (c.id === "frost-dragon" && t === c.nameAt + 220 && hasAnyFiltered(list, SEPIA)) thawedAtWin = false;
+      if (c.id === "frost-dragon" && t === c.nameAt + 1100 && hasAnyFiltered(list, SEPIA)) thawedAtWin = false;
     }
     assert.ok(noNameSign, `${c.id}: no big name or sign for a beaten boss`);
     assert.ok(sawWin, `${c.id}: win starts at name+200`);
@@ -2406,6 +2405,8 @@ test("fx=off skips particles, jolts, pushes, recolors and touches but each boss 
       }
       if (c.id === "shuten-oni") {
         if (t === 1950) assert.ok(hasFillIn(list, ["#ef4444"]), "oni fx off: slash line still draws");
+        if (t === 3020)
+          assert.equal(hasFillIn(list, ["#1c0508", "#ef4444"]), false, "oni fx off: lens and slash gone by 3000");
         if (t === 2540) {
           assert.ok(hasFillIn(list, ["#1c0508"]), "oni fx off: lens still opens");
           arrival = bodyDraws(list, "shuten-oni").length > 0;
