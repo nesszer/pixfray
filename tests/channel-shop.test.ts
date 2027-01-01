@@ -634,7 +634,7 @@ test("sprite walks: walk:true serves <id>_walk and lists it in the catalog", asy
   });
   const pub = await raw("/asset/" + id + "_walk");
   assert.deepEqual([pub.status, pub.headers.get("content-type")], [200, "image/png"]);
-  assert.equal(pub.headers.get("cache-control"), "public, max-age=86400, immutable");
+  assert.equal(pub.headers.get("cache-control"), "public, max-age=60");
   assert.deepEqual(Buffer.from(await pub.arrayBuffer()), walk);
   const mod = await raw("/sprites/png/" + id + "_walk");
   assert.deepEqual([mod.status, mod.headers.get("cache-control")], [200, "private, no-store"]);
