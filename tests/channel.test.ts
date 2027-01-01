@@ -841,7 +841,7 @@ test("a full room drops a viewer before a streamer's overlay when every other ne
 test("a streamer's three overlay sources from one network stay open while an attacker network holds more", async () => {
   const r = room();
   for (let i = 0; i < 8; i++) r.ctx.acceptWebSocket(fakeSocket(null, "live"), ["live", "ip:198.51.100.9", "overlay"]);
-  for (let i = 0; i < 3; i++) await withFakePair(() => upgradeAt(r, "192.0.2.7", true));
+  for (let i = 0; i < 3; i++) await withFakePair(() => upgradeAt(r, "192.0.2.7", true, true));
   for (let i = 0; i < 8; i++) await withFakePair(() => upgradeAt(r, "198.51.100.9", false));
   for (let i = 0; i < 181; i++) r.ctx.acceptWebSocket(fakeSocket(null, "live"), ["live", "ip:10.3.0." + (i + 1)]);
   // as: every socket this room accepted is a fakeSocket, which records how it was closed
@@ -864,7 +864,7 @@ test("a full room treats small networks alike: protected overlays and a second t
   for (let i = 0; i < 5; i++) r.ctx.acceptWebSocket(fakeSocket(null, "live"), ["live", "ip:198.51.100.9", "overlay"]);
   for (let i = 0; i < 189; i++) r.ctx.acceptWebSocket(fakeSocket(null, "live"), ["live", "ip:10.4.0." + (i + 1)]);
   for (let i = 0; i < 2; i++) r.ctx.acceptWebSocket(fakeSocket(null, "live"), ["live", "ip:203.0.113.50"]);
-  await withFakePair(() => upgradeAt(r, "192.0.2.7", true)); // the streamer's 4th source, past the protected 8
+  await withFakePair(() => upgradeAt(r, "192.0.2.7", true, true)); // the streamer's 4th source, past the protected 8
   // as: every socket this room accepted is a fakeSocket, which records how it was closed
   const sockets = fakeSockets(r);
   for (let k = 0; k < 5; k++) await withFakePair(() => upgradeAt(r, "192.0.2." + (100 + k), false));
@@ -1137,21 +1137,29 @@ test("welcome: a channel's first overlay gets one welcome; viewers and later ove
   const r = room();
   await withFakePair(() => upgradeAt(r, "192.0.2.1", false));
   assert.equal(welcomes(lastSocket(r)), 0, "a viewer gets no welcome");
-  await withFakePair(() => upgradeAt(r, "192.0.2.2", true));
+  await withFakePair(() => upgradeAt(r, "192.0.2.2", true, true));
   assert.equal(welcomes(lastSocket(r)), 1, "the first overlay gets the welcome, after the viewer did not take it");
-  await withFakePair(() => upgradeAt(r, "192.0.2.3", true));
+  await withFakePair(() => upgradeAt(r, "192.0.2.3", true, true));
   assert.equal(welcomes(lastSocket(r)), 0, "a second overlay does not");
+});
+
+test("welcome: an untrusted role=overlay socket gets no welcome and does not mark the setup step", async () => {
+  const r = room();
+  await withFakePair(() => upgradeAt(r, "192.0.2.1", true, false));
+  const stranger = lastSocket(r);
+  assert.equal(welcomes(stranger), 0, "an untrusted role=overlay socket gets no welcome");
+  assert.equal((await r.call("/admin")).body.firstOverlayAt || 0, 0, "it does not mark the overlay setup step");
 });
 
 test("welcome: not sent while a chatter is on the stage, and the first overlay keeps its mark", async () => {
   const r = room(DEV);
   await r.devChat("u1", "alice", "hi");
   assert.ok(r.state().players.length > 0, "a chatter is on the stage");
-  await withFakePair(() => upgradeAt(r, "192.0.2.4", true));
+  await withFakePair(() => upgradeAt(r, "192.0.2.4", true, true));
   assert.equal(welcomes(lastSocket(r)), 0);
   r.rested();
   r.edit((s) => (s.players = []));
-  await withFakePair(() => upgradeAt(r, "192.0.2.5", true));
+  await withFakePair(() => upgradeAt(r, "192.0.2.5", true, true));
   assert.equal(welcomes(lastSocket(r)), 0, "the first overlay was already marked, so an empty stage later gets none");
 });
 
@@ -1162,11 +1170,11 @@ test("welcome: a channel played before first overlays were counted gets none, un
   r.edit((s) => (s.players = []));
   assert.equal(r.ctx.storage.sql.exec("SELECT 1 FROM profiles").toArray().length, 1, "alice's fighter is saved");
   assert.equal(r.ctx.storage.sql.exec("SELECT 1 FROM setup_steps").toArray().length, 0, "no first overlay was kept");
-  await withFakePair(() => upgradeAt(r, "192.0.2.11", true));
+  await withFakePair(() => upgradeAt(r, "192.0.2.11", true, true));
   assert.equal(welcomes(lastSocket(r)), 0);
   assert.ok((await r.call("/admin")).body.firstOverlayAt > 0, "the overlay still counts as the first");
   assert.equal((await r.post("/dev-welcome", {})).status, 200);
-  await withFakePair(() => upgradeAt(r, "192.0.2.12", true));
+  await withFakePair(() => upgradeAt(r, "192.0.2.12", true, true));
   assert.equal(welcomes(lastSocket(r)), 1);
 });
 
@@ -1186,16 +1194,16 @@ test("welcome: a socket that closed while connecting doesn't break the connectio
 test("welcome: /dev-welcome is refused off the test site; on it, the next overlay gets the welcome again", async () => {
   const production = room();
   assert.equal((await production.post("/dev-welcome", {})).status, 404);
-  await withFakePair(() => upgradeAt(production, "192.0.2.6", true));
+  await withFakePair(() => upgradeAt(production, "192.0.2.6", true, true));
   assert.equal(welcomes(lastSocket(production)), 1);
-  await withFakePair(() => upgradeAt(production, "192.0.2.7", true));
+  await withFakePair(() => upgradeAt(production, "192.0.2.7", true, true));
   assert.equal(welcomes(lastSocket(production)), 0);
 
   const r = room(DEV);
-  await withFakePair(() => upgradeAt(r, "192.0.2.8", true));
+  await withFakePair(() => upgradeAt(r, "192.0.2.8", true, true));
   assert.equal(welcomes(lastSocket(r)), 1);
   assert.equal((await r.post("/dev-welcome", {})).status, 200);
-  await withFakePair(() => upgradeAt(r, "192.0.2.9", true));
+  await withFakePair(() => upgradeAt(r, "192.0.2.9", true, true));
   assert.equal(welcomes(lastSocket(r)), 1, "the next overlay plays the welcome again");
 });
 
@@ -1227,11 +1235,11 @@ function fillRoom(r: TestRoom) {
 }
 
 /** One join: "in" when the room accepted the socket, else the refusal status. */
-async function join(r: TestRoom, ip: string, overlay: boolean): Promise<"in" | number> {
+async function join(r: TestRoom, ip: string, overlay: boolean, trusted = false): Promise<"in" | number> {
   const before = r.ctx.sockets.length;
   const got: { status?: number } = {};
   await withFakePair(async () => {
-    got.status = (await upgradeAt(r, ip, overlay)).status;
+    got.status = (await upgradeAt(r, ip, overlay, trusted)).status;
   });
   return r.ctx.sockets.length > before ? "in" : must(got.status);
 }
@@ -1432,7 +1440,7 @@ test("a protected overlay join closes its own network's oldest tab before anothe
   addTabs(r, b, 8);
   addTabs(r, a, 8);
   fillRoom(r);
-  for (let i = 0; i < 8; i++) assert.equal(await join(r, a, true), "in");
+  for (let i = 0; i < 8; i++) assert.equal(await join(r, a, true, true), "in");
   const closedNetworks = fakeSockets(r)
     .filter((ws) => ws.closed)
     .map((ws) => ws.tags.find((t) => t.startsWith("ip:")));
@@ -1453,10 +1461,10 @@ test("a protected overlay join closes another network's tab only when its own ne
     fakeSockets(r)
       .filter((ws) => ws.closed)
       .map((ws) => ws.tags.find((t) => t.startsWith("ip:")));
-  assert.equal(await join(r, a, true), "in");
+  assert.equal(await join(r, a, true, true), "in");
   // fakeSockets lists in creation order, so check the closes after each join rather than their order overall
   assert.deepEqual(closedNetworks(), ["ip:" + a], "its one ordinary tab goes first");
-  assert.equal(await join(r, a, true), "in");
+  assert.equal(await join(r, a, true, true), "in");
   assert.equal(closedNetworks().length, 2, "then the busiest network, since its own has none left");
   assert.ok(closedNetworks().includes("ip:" + b), "the second close is from the busiest network");
 });
