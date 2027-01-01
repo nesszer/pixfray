@@ -63,7 +63,7 @@ import { joinChatOnSignIn } from "./sign-in-chat.ts";
 import { chatAction } from "./chat-source.ts";
 import { EDGE_STALE, EDGE_TTL, edgeCached, pictureCached, restampState } from "./edge-cache.ts";
 import { looksLogins } from "./room-shared.ts";
-import { livePath, overlayKeyFor } from "./overlay-key.ts";
+import { keyAdminAction, livePath, overlayKeyFor } from "./overlay-key.ts";
 import { picker, staticCatalog, type CatalogEntry } from "./catalog.ts";
 import { bodyJson, bodyOr, json, postJson, refuse } from "./http.ts";
 import { INTERNAL_HEADER } from "./internal-key.ts";
@@ -83,7 +83,7 @@ import {
   userPlatform,
 } from "./platforms.ts";
 import { clip } from "./clips.ts";
-import { handleIngest, ingestSecretAction } from "./ingest.ts";
+import { handleIngest } from "./ingest.ts";
 export { ChannelRoom, AuthStore, BackupWorkflow };
 import type { JsonObject } from "./parse.ts";
 import type { HttpError } from "./http.ts";
@@ -895,7 +895,7 @@ async function adminView({ request, env, channel, state, user, dev }: RouteArgs,
     lootOn: lootRuns(env, channel),
     modsReady,
     modsLapsed,
-    overlayKey: await overlayKeyFor(env, channel),
+    ...(roles.broadcaster || roles.owner ? { overlayKey: await overlayKeyFor(env, channel) } : {}),
     pointsLogin: pointsLoginUrl(channel),
     pointsReady,
     channelState: state,
@@ -926,7 +926,7 @@ async function adminAction(
     (data.action === "resetAllRanks" && "reset all ranks") ||
     (data.takeover === true && "move chat from another site") ||
     ((data.action === "createPointReward" || data.action === "deletePointReward") && "change channel point rewards") ||
-    (data.action === "ingestSecret" && "manage the local bridge secret") ||
+    ((data.action === "ingestSecret" || data.action === "rotateOverlayKey") && "manage channel keys") ||
     (data.action === "removePlayer" && "remove a fighter's saved profile");
   if (only && !roles.owner && !roles.broadcaster)
     return json({ error: `Only ${channel} can ${only}`, reason: "broadcaster_only" }, 403);
@@ -945,7 +945,7 @@ async function adminAction(
   }
   if (action === "createPointReward" || action === "deletePointReward")
     return pointsAction(env, url, channel, action, parsed.value.payload, actor);
-  if (action === "ingestSecret") return ingestSecretAction(env, url, channel);
+  if (action === "ingestSecret" || action === "rotateOverlayKey") return keyAdminAction(env, url, channel, action);
   if (action === "connectChat" && env.CHAT_BOT !== "1" && channel !== site.defaultChannel)
     return json({ error: "This channel needs the PixFray chat bot for chat." }, 400);
   if (action === "connectChat" || action === "disconnectChat")

@@ -90,7 +90,7 @@ test("signed-in channel requests make the same answers with [old, new] AuthStore
       cookie: viewer,
       counts: [4, 1],
     },
-    { name: "mod GET /api/admin", path: "/api/admin/streamer_a", cookie: viewer, counts: [5, 2] },
+    { name: "mod GET /api/admin", path: "/api/admin/streamer_a", cookie: viewer, counts: [4, 1] },
     { name: "broadcaster GET /api/access", path: "/api/access/streamer_a", cookie: broadcaster, counts: [4, 1] },
     { name: "owner GET /api/admin", path: "/api/admin/streamer_a", cookie: owner, counts: [4, 2] },
     { name: "signed-out GET /api/access", path: "/api/access/streamer_a", counts: [1, 1] },

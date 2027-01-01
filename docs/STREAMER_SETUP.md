@@ -126,8 +126,9 @@ reads and takes off the URL.
 
 To add it by hand, or from a phone or tablet (no tile there), click **Copy link**. In OBS add a Browser Source, paste
 the link and set 1920 × 1080 at 30 FPS. Turn off "Shutdown source when not visible".
-**Copy link** gives the short `/o/<channel>/<key>` address (the key lets your OBS overlay take one of the 8 protected
-overlay slots), and existing `/overlay` and `/overlay.html` links keep working as ordinary sockets.
+On the channel's broadcaster or site-owner page, **Copy link** gives the short `/o/<channel>/<key>` address (the key
+lets your OBS overlay take one of the 8 protected overlay slots). A moderator's page gives the plain `/o/<channel>`
+address, and existing `/overlay` and `/overlay.html` links keep working as ordinary sockets.
 
 The step **Add the overlay to OBS** turns to Done within 10 seconds of the source loading.
 
