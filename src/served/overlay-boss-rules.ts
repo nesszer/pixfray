@@ -3,6 +3,7 @@
 // right-side placement. No DOM, so tests read it directly.
 
 export const FRESH_MS = 1500; // a fight seen this soon after it opened plays its entrance; a later one is already standing
+export const SAME_FIGHT_MS = 10_000; // openedAt is shifted by a clock offset measured again on every snapshot, so one fight's value moves a little
 export const ENTRANCE_MS = 4270; // warning, fall, slam, roar, big name and sign build
 export const LAUNCH_MS = 180; // a hit's tomato leaves this long after the message
 export const FLIGHT_MS = 550;

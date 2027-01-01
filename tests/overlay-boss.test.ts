@@ -16,6 +16,7 @@ const bossMod = await import("../src/served/overlay-boss.ts");
 const stage = await import("../src/served/overlay-stage.ts");
 const rules = await import("../src/served/overlay-boss-rules.ts");
 const entrance = await import("../src/served/overlay-boss-entrance.ts");
+const { createArenaClient } = await import("../src/served/arena-client.ts");
 const spritesMod = await import("../src/served/overlay-sprites.ts");
 const { acceptBoss, clearBoss, bossShowing, bossDebug, drawBossBack, bossScale, bossPlaceX, BOSS_CAPS, step } = bossMod;
 stage.setArenaSettled(true);
@@ -722,4 +723,74 @@ test("all six catalog bosses step through their attack frames during the roar", 
     spritesMod.sprites.clear();
     for (const [id, sprite] of saved) spritesMod.sprites.set(id, sprite);
   }
+});
+
+test("a snapshot whose clock offset moved by a few ms keeps the same fight: entrance, tomatoes and win go on", (t) => {
+  resetBossTest();
+  const base = 6_000_000;
+  let clock = base;
+  t.mock.method(Date, "now", () => clock);
+  const sockets: FakeSocket[] = [];
+  class FakeSocket {
+    readyState = 1;
+    onopen: (() => void) | null = null;
+    onmessage: ((message: { data: string }) => void) | null = null;
+    constructor() {
+      sockets.push(this);
+    }
+    send() {}
+    close() {}
+  }
+  const none = OPEN({ openedAt: 0, closesAt: 0, bossId: "", name: "", hp: 0, maxHp: 0 });
+  const open = OPEN({ openedAt: base, closesAt: base + 90_000, hp: 40, maxHp: 40 });
+  const snapshot = (latency: number, boss: BossShow) => ({
+    revision: 1,
+    players: [],
+    duels: [],
+    events: [],
+    serverNow: clock - latency,
+    boss,
+  });
+  const client = createArenaClient({
+    channel: "test",
+    first: { state: snapshot(30, none), at: clock },
+    onBoss: (show) => acceptBoss(show, clock),
+    pingMs: 0,
+    watchdogMs: 0,
+    // as: the client only uses the socket members the fake has
+    WebSocketImpl: FakeSocket as unknown as new (url: string) => WebSocket,
+  });
+  const send = (message: unknown) => sockets[0]?.onmessage?.({ data: JSON.stringify(message) });
+  sockets[0]?.onopen?.();
+  send(snapshot(30, none));
+  send({ type: "boss", ...open });
+  const enteredAt = bossMod.boss?.enteredAt;
+  clock = base + 1000;
+  send({ type: "boss", ...open, hp: 20, hit: { n: 1, userId: "u1", name: "Alice", damage: 20 } });
+  for (const [time, latency] of [
+    [1200, 34],
+    [1800, 27],
+    // as: each pair is a known [time, latency] literal
+  ] as [number, number][]) {
+    clock = base + time;
+    send(snapshot(latency, { ...open, hp: 20 }));
+    assert.equal(bossMod.boss?.fresh, true);
+    assert.equal(bossMod.boss?.enteredAt, enteredAt);
+    assert.equal(bossDebug().throws, 1);
+    assert.equal(bossDebug().shownHp, 40);
+  }
+  clock = base + 5000;
+  send({ ...snapshot(40, none), revision: 0 });
+  send({
+    type: "boss",
+    ...open,
+    closesAt: 0,
+    hp: 0,
+    hit: { n: 2, userId: "u1", name: "Alice", damage: 20 },
+    result: { won: true, hitters: 1, top: { userId: "u1", name: "Alice", damage: 40 }, pay: 10, paid: ["u1"] },
+  });
+  step(clock + 730);
+  assert.equal(bossDebug().phase, "win");
+  client.disconnect();
+  clearBoss();
 });

@@ -34,6 +34,7 @@ import {
   POP_START,
   ROAR_END,
   ROAR_START,
+  SAME_FIGHT_MS,
   SIGN_AT,
   SILENT_MS,
   SPLAT_LIFE_MS,
@@ -480,6 +481,10 @@ function applyHit(show: BossShow, now: number) {
   else throws.push(throwHit);
 }
 
+// The server never picks the same boss twice in a row, so the id plus a close opening time names one fight.
+const sameFight = (b: Boss, show: BossShow) =>
+  b.bossId === show.bossId && Math.abs(b.openedAt - show.openedAt) < SAME_FIGHT_MS;
+
 /** The server's word on the boss (local times): snapshot, open, hit or ending. */
 export function acceptBoss(show: BossShow, now = Date.now(), suppressFresh = false) {
   if (overlayHidden()) {
@@ -490,7 +495,7 @@ export function acceptBoss(show: BossShow, now = Date.now(), suppressFresh = fal
   if (show.result) {
     const b = boss;
     if (!b || b.phase !== "active" || b.result) return;
-    if (show.openedAt > 0 && b.openedAt !== show.openedAt) return;
+    if (show.openedAt > 0 && !sameFight(b, show)) return;
     if (show.bossId && b.bossId !== show.bossId) return;
     if (show.hit) applyHit(show, now);
     b.hp = show.hp;
@@ -508,7 +513,7 @@ export function acceptBoss(show: BossShow, now = Date.now(), suppressFresh = fal
     return;
   }
   if (show.closesAt > 0) {
-    if (!boss || boss.openedAt !== show.openedAt || boss.phase !== "active") {
+    if (!boss || !sameFight(boss, show) || boss.phase !== "active") {
       if (boss && boss.phase !== "active") return; // an ending is still playing
       const fresh = !suppressFresh && now - show.openedAt < FRESH_MS;
       clearEntrance(true, now);
