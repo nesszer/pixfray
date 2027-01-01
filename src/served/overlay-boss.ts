@@ -301,7 +301,10 @@ function startTimeout(now: number, b: Boss, result: BossResult) {
   if (result.pay > 0) {
     for (const id of result.paid) {
       const p = findPlayer(id);
-      if (p) floatText(p, `+$${result.pay}`, "#fde047", 2600);
+      if (p) {
+        floatText(p, `+$${result.pay}`, "#fde047", 2600);
+        p.bubbleUntil = now;
+      }
     }
   }
 }
@@ -322,7 +325,8 @@ function flushBatch(at: number, b: Boss) {
   const m = layoutOf(b);
   const bx = bodyX(b, at);
   const x = bx + (LABEL_OFFSETS[slot] ?? 0) * m.bodyW;
-  const y = m.top + (slot % 2 === 1 ? 0.55 : 0.75) * m.bodyH;
+  // 55 % and 75 % of the body height, up from the floor
+  const y = m.top + (slot % 2 === 1 ? 0.45 : 0.25) * m.bodyH;
   if (labels.length >= MAX_FLOAT_LABELS) labels.shift();
   labels.push({ text, color, start: at, x, y });
 }
@@ -386,6 +390,7 @@ function spawnDust(bx: number, bodyW: number, clock: number) {
 }
 
 function startThud(clock: number, b: Boss) {
+  labels.length = 0;
   playSound("ko");
   const m = layoutOf(b);
   const bx = bodyX(b, clock);
@@ -492,7 +497,7 @@ export function acceptBoss(show: BossShow, now = Date.now(), suppressFresh = fal
   wake();
   if (show.result) {
     const b = boss;
-    if (!b || b.phase !== "active") return;
+    if (!b || b.phase !== "active" || b.result) return;
     if (show.openedAt > 0 && b.openedAt !== show.openedAt) return;
     if (show.bossId && b.bossId !== show.bossId) return;
     if (show.hit) applyHit(show, now);
@@ -523,7 +528,7 @@ export function acceptBoss(show: BossShow, now = Date.now(), suppressFresh = fal
   }
   if (show.openedAt === 0 && show.closesAt === 0) {
     const b = boss;
-    if (!b || b.phase !== "active") return;
+    if (!b || b.phase !== "active" || b.result) return;
     if (show.bossId && b.bossId !== show.bossId) return;
     startSilent(now, b);
   }
@@ -537,6 +542,7 @@ function updateCoins(clock: number, b: Boss) {
     const p = findPlayer(c.userId);
     if (!p) continue;
     floatText(p, `+$${c.pay}`, "#fde047", 2600);
+    p.bubbleUntil = clock;
     if (clock - b.lastCoinSoundAt >= HIT_SOUND_GAP_MS) {
       b.lastCoinSoundAt = clock;
       playSound("coin");
@@ -651,6 +657,16 @@ export function drawBossThrows(clock: number) {
       ctx.fillRect(Math.round(s.x + s.vx * t) - 3, Math.round(s.y + s.vy * t + 0.5 * 900 * t * t) - 3, 6, 6);
       ctx.restore();
     }
+    for (const d of dust) {
+      const age = clock - d.born;
+      if (age >= d.life) continue;
+      const t = age / 1000;
+      ctx.save();
+      ctx.globalAlpha *= 1 - age / d.life;
+      ctx.fillStyle = "#e2e8f0";
+      ctx.fillRect(Math.round(d.x + d.vx * t) - 4, Math.round(d.y + d.vy * t) - 4, 8, 8);
+      ctx.restore();
+    }
   }
   ctx.save();
   ctx.textBaseline = "alphabetic";
@@ -719,18 +735,6 @@ export function drawBossFront(clock: number) {
       closesAt: b.closesAt,
     });
     return;
-  }
-  if (switches.overlayFx) {
-    for (const d of dust) {
-      const age = clock - d.born;
-      if (age >= d.life) continue;
-      const t = age / 1000;
-      ctx.save();
-      ctx.globalAlpha *= 1 - age / d.life;
-      ctx.fillStyle = "#e2e8f0";
-      ctx.fillRect(Math.round(d.x + d.vx * t) - 4, Math.round(d.y + d.vy * t) - 4, 8, 8);
-      ctx.restore();
-    }
   }
   if (b.phase === "win") {
     const m = layoutOf(b);

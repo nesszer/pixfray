@@ -226,6 +226,42 @@ test("win waits for the last tomato, then the clip ends and bossShowing goes idl
   assert.equal(bossShowing(), false, "cleared after the 5.5 s clip");
 });
 
+test("a snapshot never cancels a decided win, but still ends an open fight silently", () => {
+  clearBoss();
+  const base = Date.now();
+  const won = {
+    won: true,
+    hitters: 1,
+    top: { userId: "u1", name: "alice", damage: 10 },
+    pay: 10,
+    paid: ["u1"],
+  };
+  acceptBoss(OPEN({ openedAt: base - 6000, closesAt: base + 90_000, hp: 10, maxHp: 10 }), base);
+  acceptBoss(
+    OPEN({
+      openedAt: base - 6000,
+      closesAt: base + 90_000,
+      hp: 0,
+      maxHp: 10,
+      hit: { n: 1, userId: "u1", name: "alice", damage: 10 },
+      result: won,
+    }),
+    base,
+  );
+  acceptBoss(OPEN({ openedAt: 0, closesAt: 0, bossId: "", name: "", hp: 0, maxHp: 0 }), base + 100);
+  drawBossBack(base + 730);
+  assert.equal(bossDebug().phase, "win", "the decided win is not replaced by a silent ending");
+  drawBossBack(base + 730 + 1160);
+  assert.equal(bossDebug().labels, 0, "old damage numbers clear at the thud");
+  clearBoss();
+
+  const openBase = Date.now();
+  acceptBoss(OPEN({ openedAt: openBase - 6000, closesAt: openBase + 90_000 }), openBase);
+  acceptBoss(OPEN({ openedAt: 0, closesAt: 0, bossId: "", name: "", hp: 0, maxHp: 0 }), openBase + 100);
+  assert.equal(bossDebug().phase, "silent", "an open fight with no result still ends silently");
+  clearBoss();
+});
+
 test("overkill killing hit: bar never rises past the old health, number shows full damage", () => {
   clearBoss();
   stage.players.clear();

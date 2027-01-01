@@ -19,7 +19,8 @@ import { logRoomEvent } from "./developer.ts";
 import { channelPlatform } from "./platforms.ts";
 import { botMayPost, lootLive, ownsItem } from "./room-economy.ts";
 import { MAX_DOLLARS, normalizeUsername, validUserId } from "./room-shared.ts";
-import { botSender, lootPending, newAccounts, noteBotSent, sendAsBot, sendBotLines } from "./room-bot.ts";
+import { botSender, lootPending, noteBotSent, sendAsBot, sendBotLines } from "./room-bot.ts";
+import { NEW_ACCOUNT_MS } from "./game.ts";
 import type { BossHit, BossResult, BossShow } from "./model.ts";
 import type { ChannelRoom } from "./channel.ts";
 
@@ -269,24 +270,25 @@ function settleBossInTx(
   const top = topRow
     ? { userId: topRow.user_id, name: topRow.display_name || topRow.login, damage: topRow.damage }
     : null;
-  const ids = rows.map((r) => r.user_id);
   const saved = new Set(
-    ids.length
-      ? sql
-          .exec<{ user_id: string }>(
-            `SELECT user_id FROM profiles WHERE user_id IN (${ids.map(() => "?").join(", ")})`,
-            ...ids,
-          )
-          .toArray()
-          .map((r) => r.user_id)
-      : [],
+    sql
+      .exec<{ user_id: string }>("SELECT user_id FROM profiles WHERE user_id IN (SELECT user_id FROM boss_hit)")
+      .toArray()
+      .map((r) => r.user_id),
   );
-  const young = new Set(newAccounts(room, ids, now));
+  const young = new Set(
+    sql
+      .exec<{ user_id: string }>(
+        "SELECT user_id FROM profiles WHERE account_created_at > ? AND user_id IN (SELECT user_id FROM boss_hit)",
+        now - NEW_ACCOUNT_MS,
+      )
+      .toArray()
+      .map((r) => r.user_id),
+  );
   const pay = hitters > 0 ? (won ? config.bossWinDollars : config.bossLossDollars) : 0;
   const paid: string[] = [];
   if (pay > 0) {
     for (const r of rows) {
-      if (paid.length >= BOSS_PAID_CAP) break;
       if (!saved.has(r.user_id) || young.has(r.user_id)) continue;
       const before =
         sql.exec<{ dollars: number }>("SELECT dollars FROM profiles WHERE user_id = ?", r.user_id).toArray()[0]
@@ -353,7 +355,7 @@ function settleBossInTx(
       hitSeq,
       hitters,
     );
-  const result: BossResult = { won, hitters, top, pay, paid };
+  const result: BossResult = { won, hitters, top, pay, paid: paid.slice(0, BOSS_PAID_CAP) };
   const show: BossShow = {
     openedAt: fight?.opened_at ?? 0,
     closesAt: 0,

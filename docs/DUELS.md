@@ -130,8 +130,7 @@ The duel is rolled at once, the moment the challenge is accepted.
   apart. A hit does a random whole number from 10 to 30. Hats, levels and pets change nothing, so a newcomer counts as
   much as a regular. A hit that can't count (no boss open, all 5 used, or still inside the 4 seconds) is treated as
   plain chat and uses none of the command limits. The bot never replies to `!hit`.
-- The boss's health is fixed when it opens: 70 times the number of distinct hitters in that channel's last boss
-  fight, clamped to 3 to 100 (3 when there was none).
+- The boss's health is set when it opens: 70 for each viewer who hit the channel's last boss, counting at least 3 and at most 100 viewers (3 when there was no last boss). So it runs from 210 to 7,000 and grows and shrinks with the chat.
 - Win: when its health reaches 0 the boss is down at once. Each hitter with a saved fighter gets `bossWinDollars`
   (10 PixFray dollars by default). The top hitter (most damage; a tie goes to whoever reached it first) gets the
   "Boss Slayer" title, kept forever and never sold or given by a loot drop. A Twitch account under 7 days old can hit

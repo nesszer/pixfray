@@ -291,6 +291,49 @@ test("boss: tiebreak to the earliest, young and unsaved hitters skipped for pay 
   assert.deepEqual(titles(r, "u1"), ["slayer"], "no second title row");
 });
 
+test("boss: more than 100 hitters all get paid; only the overlay list stops at 100", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom({ ...tw.env, ...BOSS }, "alice");
+  const live = r.live();
+  const start = Date.UTC(2026, 11, 26, 12);
+  t.mock.timers.enable({ apis: ["Date"], now: start });
+  t.mock.method(Math, "random", () => 0.5); // 20 damage
+  r.lookupAccount = async () => Date.now() - 400 * 86_400_000;
+  await r.devLive(true);
+  assert.equal(await r.line("m1", "modmia", "!boss", { mod: true }), "");
+  for (let i = 0; i < 150; i++) {
+    const id = `big${i}`;
+    r.sql(
+      "INSERT INTO profiles (user_id, username, display_name, avatar, color, default_ability, elo, wins, losses, last_seen, dollars) VALUES (?, ?, ?, '', '#ffffff', 'strike', 1000, 0, 0, 0, 0)",
+      id,
+      id,
+      id,
+    );
+    r.sql(
+      "INSERT INTO boss_hit (user_id, login, display_name, hits, damage, last_hit_at, reached_at, reached_seq) VALUES (?, ?, ?, 1, 15, ?, ?, ?)",
+      id,
+      id,
+      id,
+      start,
+      start,
+      i + 1,
+    );
+  }
+  r.sql("UPDATE boss_fight SET hp = 1 WHERE id = 1");
+  assert.equal(await r.line("u1", "alice", "!hit"), "");
+  const last = bossPushes(live).at(-1);
+  assert.ok(last?.result, "the killing push carries the result");
+  assert.equal(last.result.won, true);
+  assert.equal(last.result.hitters, 151);
+  assert.equal(last.result.pay, 10);
+  assert.equal(last.result.paid.length, 100, "overlay list capped at 100");
+  for (let i = 0; i < 150; i++) assert.equal(dollars(r, `big${i}`), 10, `big${i} paid`);
+  assert.equal(dollars(r, "u1"), 10, "alice paid");
+  const endLine = tw.sent.at(-1)?.message ?? "";
+  assert.match(endLine, /151 viewers fought it/, "the chat line counts every hitter");
+  assert.ok(endLine.length <= 500, "fits Twitch's 500 characters");
+});
+
 test("boss: a timeout pays once even when the close runs again or a late !hit arrives", async (t) => {
   const tw = fakeTwitch(t);
   const r = await botRoom({ ...tw.env, ...BOSS }, "alice");

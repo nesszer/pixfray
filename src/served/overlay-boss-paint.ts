@@ -274,7 +274,7 @@ export function drawWinText(v: WinTextView) {
   ctx.textBaseline = "alphabetic";
   ctx.lineJoin = "round";
   ctx.strokeStyle = "rgba(0,0,0,.85)";
-  ctx.translate(Math.round(cx), Math.round(v.bossTop + 40));
+  ctx.translate(Math.round(cx), Math.round(v.bossTop + 8));
   ctx.scale(pop, pop);
   ctx.font = titleFont;
   ctx.lineWidth = 7;
@@ -320,12 +320,12 @@ export function drawTimeoutText(v: TimeoutTextView) {
   ctx.font = titleFont;
   ctx.lineWidth = 7;
   ctx.fillStyle = "#e2e8f0";
-  outlined(title, Math.round(cx), Math.round(v.bossTop + 40), Math.max(1, width - 32));
+  outlined(title, Math.round(cx), Math.round(v.bossTop + (sub ? -116 : -40)), Math.max(1, width - 32));
   if (sub) {
     ctx.font = subFont;
     ctx.lineWidth = 5;
     ctx.fillStyle = "#ffffff";
-    outlined(sub, Math.round(cx), Math.round(v.bossTop + 76), Math.max(1, width - 32));
+    outlined(sub, Math.round(cx), Math.round(v.bossTop - 80), Math.max(1, width - 32));
   }
   ctx.restore();
 }
