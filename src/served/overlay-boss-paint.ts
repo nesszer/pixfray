@@ -191,16 +191,11 @@ export function drawBossBack(clock: number) {
     const lay = entranceBodyLayout(b, m, place, FLOOR_Y(), clock);
     if (!lay.draw || !lay.frame) return;
     for (const g of lay.ghosts) drawBody(lay.frame, g.x, g.feetY, g.alpha, false);
-    const tinted = switches.overlayFx && (lay.tinted || clock - b.tintStart < TINT_MS);
+    const tinted = (switches.overlayFx && lay.tinted) || clock - b.tintStart < TINT_MS;
     if (lay.clipLens) {
       ctx.save();
       ctx.beginPath();
-      ctx.rect(
-        lay.clipLens.cx - lay.clipLens.halfW,
-        lay.clipLens.top,
-        lay.clipLens.halfW * 2,
-        lay.clipLens.bottom - lay.clipLens.top,
-      );
+      for (const col of lay.clipLens.columns) ctx.rect(col.x, col.top, col.w, col.h);
       ctx.clip();
       drawBody(lay.frame, lay.x, lay.feetY, lay.alpha, tinted);
       ctx.restore();
@@ -228,7 +223,7 @@ export function drawBossBack(clock: number) {
   ctx.translate(Math.round(bf.x + shift), Math.round(FLOOR_Y()));
   if (bf.tilt) ctx.rotate(bf.tilt);
   ctx.scale(bf.mirror * m.scale, m.scale);
-  const tinted = switches.overlayFx && bf.tinted ? recoloredFrame(sprite.image, bf.frame, "", FLASH_FILTER.hit) : null;
+  const tinted = bf.tinted ? recoloredFrame(sprite.image, bf.frame, "", FLASH_FILTER.hit) : null;
   if (tinted) ctx.drawImage(tinted, 0, 0, tinted.width, tinted.height, -m.centerX, -m.bottomY, bf.frame.w, bf.frame.h);
   else
     ctx.drawImage(

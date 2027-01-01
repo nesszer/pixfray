@@ -38,7 +38,7 @@ export type BodyLayout = {
   x: number;
   feetY: number;
   clipFloor: number | null;
-  clipLens: { cx: number; halfW: number; top: number; bottom: number } | null;
+  clipLens: { columns: { x: number; top: number; w: number; h: number }[] } | null;
   frame: Frame | null;
   tinted: boolean;
   alpha: number;
@@ -64,6 +64,22 @@ export const BOULDER_COLORS: Record<string, string> = {
   M: "#78716c",
   D: "#57534e",
   G: "#65803a",
+};
+export const BOULDER_GLOW_ROWS = [
+  "............",
+  "............",
+  ".....F......",
+  "....FY......",
+  ".....FY..F..",
+  "...F..YFY...",
+  "..FYF.FY....",
+  "....YF......",
+  ".....F......",
+  "............",
+];
+export const BOULDER_GLOW_COLORS: Record<string, string> = {
+  F: "#f97316",
+  Y: "#fde047",
 };
 export const BULGE_ROWS = [
   "......KKKKKKKK......",
@@ -130,11 +146,11 @@ export const LEAF_COLORS: Record<string, string> = {
 export const CHUNK_PALETTES: Readonly<Record<string, Record<string, string>>> = {
   golem: { K: "#0f172a", L: "#a8a29e", M: "#78716c", D: "#65803a" },
   "frost-dragon": { K: "#0f172a", L: "#ffffff", M: "#bae6fd", D: "#38bdf8" },
-  "ancient-treant": { K: "#0f172a", L: "#8a6a4f", M: "#5c4332", D: "#3d2b20" },
+  "ancient-treant": { K: "#3d2b20", L: "#d6b08c", M: "#8a6a4f", D: "#5c4332" },
   "bronze-giant": { K: "#0f172a", L: "#fcd34d", M: "#b45309", D: "#57534e" },
 };
 
-function fillSquare(x: number, y: number, w: number, h: number, color: string, alpha = 1) {
+export function fillSquare(x: number, y: number, w: number, h: number, color: string, alpha = 1) {
   ctx.save();
   if (alpha !== 1) ctx.globalAlpha *= alpha;
   ctx.fillStyle = color;
@@ -186,8 +202,8 @@ export const GOLEM_BOULDER_SPECS: readonly { cellMul: number; xOff: number; hAbo
   { cellMul: 1.5, xOff: -0.28, hAbove: 0, at: 300 },
   { cellMul: 1.5, xOff: 0.3, hAbove: 0, at: 800 },
   { cellMul: 2, xOff: 0, hAbove: 0, at: 1250 },
-  { cellMul: 2, xOff: -0.14, hAbove: 0.2, at: 1650 },
-  { cellMul: 2.5, xOff: 0.08, hAbove: 0.34, at: 2000 },
+  { cellMul: 2, xOff: -0.16, hAbove: 0.2, at: 1650 },
+  { cellMul: 2.5, xOff: 0.1, hAbove: 0.24, at: 2000 },
 ];
 
 export type BoulderPlacement = { cell: number; cx: number; underside: number; top: number; left: number };
@@ -213,22 +229,20 @@ export function drawGolemProps(m: BossMetrics, place: number, floorY: number, el
         ? -c
         : c
       : 0;
-  // Crack glow behind and between the boulders, five 100 ms steps during the hush.
-  if (switches.overlayFx && elapsed >= 2060) {
-    const step = Math.min(4, Math.floor((elapsed - 2060) / 100));
-    const shown = step + 1;
-    const glowC = 2 * c;
-    for (let i = 0; i < 7; i++) {
-      if (i >= shown) break;
-      const bx = place + (-0.42 + (0.84 * i) / 6) * m.bodyW;
-      const by = floorY - 0.5 * c - (i % 2) * 2 * c - 3 * c;
-      fillSquare(bx - c, by - c, glowC, glowC, "#f97316");
-      fillSquare(bx - c / 2, by - c / 2, c, c, "#fde047");
+  const step = switches.overlayFx && elapsed >= 2060 ? Math.min(4, Math.floor((elapsed - 2060) / 100)) : -1;
+  if (step >= 0) {
+    const lightMul = (step + 1) / 5;
+    const rects: [number, number][] = [
+      [1.3, 3],
+      [1.15, 14],
+      [1.0, 28],
+      [0.75, 46],
+    ];
+    for (const [wFrac, hCells] of rects) {
+      const w = Math.round(wFrac * m.bodyW);
+      const h = hCells * c;
+      fillSquare(Math.round(place - w / 2), Math.round(floorY - h), w, h, "#f97316", 0.13 * lightMul);
     }
-    const lightW = 1.2 * m.bodyW;
-    const lightH = 3 * c;
-    const a = 0.35 * ((step + 1) / 5);
-    fillSquare(place - lightW / 2, floorY - lightH, lightW, lightH, "#f97316", a);
   }
   for (let i = 0; i < GOLEM_BOULDER_SPECS.length; i++) {
     const spec = GOLEM_BOULDER_SPECS[i];
@@ -242,14 +256,12 @@ export function drawGolemProps(m: BossMetrics, place: number, floorY: number, el
       const t = clamp01((elapsed - startAt) / 250);
       underside = Math.round(startUnderside + (hp.underside - startUnderside) * t * t);
     }
-    drawGrid(
-      ctx,
-      BOULDER_ROWS,
-      BOULDER_COLORS,
-      Math.round(hp.left + shake),
-      Math.round(underside - BOULDER_ROWS.length * hp.cell),
-      hp.cell,
-    );
+    const left = Math.round(hp.left + shake);
+    const top = Math.round(underside - BOULDER_ROWS.length * hp.cell);
+    drawGrid(ctx, BOULDER_ROWS, BOULDER_COLORS, left, top, hp.cell);
+    if (switches.overlayFx && elapsed >= 2060 + 100 * i) {
+      drawGrid(ctx, BOULDER_GLOW_ROWS, BOULDER_GLOW_COLORS, left, top, hp.cell);
+    }
   }
 }
 
@@ -260,15 +272,17 @@ const FLYOVER_END = 1250;
 export function drawDragonFlyover(sprite: Sprite | undefined, m: BossMetrics, elapsed: number) {
   if (!switches.overlayFx || elapsed < FLYOVER_START || elapsed >= FLYOVER_END) return;
   if (!sprite?.loaded) return;
-  const walk = sprite.animations.walk?.length ? sprite.animations.walk : sprite.frames;
-  const frame = walk[Math.floor(elapsed / 120) % walk.length];
+  const attack = sprite.animations.attack?.length ? sprite.animations.attack : sprite.frames;
+  const useFour = Math.floor(elapsed / 200) % 2 === 1;
+  const frame = attack[Math.min(attack.length - 1, useFour ? 4 : 3)] ?? attack[0];
   if (!frame) return;
   const img = recoloredFrame(sprite.image, frame, "", "brightness(0.15)");
   if (!img) return;
+  const c = cellPx();
   const p = clamp01((elapsed - FLYOVER_START) / (FLYOVER_END - FLYOVER_START));
   const half = m.bodyW;
   const cx = -half + p * (width + 2 * half);
-  const feetY = Math.round(0.44 * height);
+  const feetY = Math.round(0.44 * height - (useFour ? 3 * c : 0));
   const scale = 2 * m.scale;
   ctx.save();
   ctx.globalAlpha *= 0.7;
@@ -286,7 +300,7 @@ export function drawDragonFrost(m: BossMetrics, place: number, floorY: number, e
   const cols = Math.min(160, Math.max(1, Math.ceil(width / c)));
   const colW = width / cols;
   const leftReach = place * grow;
-  const rightReach = place + (width - place) * grow;
+  const rightFront = width - (width - place) * grow;
   const melt = elapsed >= 4250 ? clamp01((elapsed - 4250) / 500) : 0;
   if (melt >= 1) return;
   const topRowY = floorY - 2 * c + melt * c;
@@ -295,15 +309,16 @@ export function drawDragonFrost(m: BossMetrics, place: number, floorY: number, e
     const x = i * colW;
     const center = x + colW / 2;
     const leftSide = center < place;
-    const reach = leftSide ? leftReach : rightReach;
-    if (leftSide ? x >= reach && center > reach : x > reach) continue;
+    if (leftSide ? x >= leftReach && center > leftReach : x + colW <= rightFront) continue;
     const cx = Math.round(x);
-    const w = Math.max(1, Math.round(colW));
+    const w = Math.max(1, Math.round(x + colW) - cx);
     if (melt < 0.5) fillSquare(cx, topRowY, w, c, "#e0f2fe", 1 - melt * 2);
     fillSquare(cx, lowRowY, w, c, "#7dd3fc", 1 - melt);
-    if (i % 3 === 0) {
-      const spikeH = (1 + ((i / 3) % 4)) * c;
-      fillSquare(cx, topRowY - spikeH, w, spikeH, "#bae6fd");
+    if (frac(i, 61) > 0.45) {
+      const spikeH = (1 + Math.floor(frac(i, 62) * 6)) * c * (1 - melt);
+      if (spikeH < 1) continue;
+      fillSquare(cx, topRowY - spikeH / 2, w, spikeH / 2, "#bae6fd");
+      fillSquare(center - c / 2, topRowY - spikeH, c, spikeH, "#bae6fd");
     }
   }
 }
@@ -314,37 +329,53 @@ export function drawDragonJet(m: BossMetrics, place: number, floorY: number, ela
   const fade = elapsed >= 3850 ? 1 - clamp01((elapsed - 3850) / 150) : 1;
   if (fade <= 0) return;
   const cutX = place - 0.5 * m.bodyW;
-  const cutY = floorY - 0.385 * m.bodyH;
   const floorX = place - 0.85 * m.bodyW;
+  if (elapsed < 3850) {
+    const span = cutX - floorX;
+    const steps = Math.max(1, Math.round(span / c));
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const x = Math.round(cutX + (floorX - cutX) * t);
+      const top = Math.round(floorY - 0.55 * m.bodyH + (floorY - 10 * c - (floorY - 0.55 * m.bodyH)) * t);
+      const bottom = Math.round(floorY - 0.22 * m.bodyH + (floorY - (floorY - 0.22 * m.bodyH)) * t);
+      if (bottom <= top) continue;
+      const left = Math.round(x - c / 2);
+      fillSquare(left, top, c, bottom - top, "#bae6fd", fade);
+      const midTop = Math.round(top + (bottom - top) * 0.25);
+      const midBot = Math.round(top + (bottom - top) * 0.75);
+      if (midBot > midTop) fillSquare(left, midTop, c, midBot - midTop, "#ffffff", fade);
+      if (frac(i + Math.floor(elapsed / 60), 63) > 0.5) {
+        fillSquare(left, top - c, c, c, "#38bdf8", fade);
+        if (bottom + c <= floorY) fillSquare(left, bottom, c, c, "#38bdf8", fade);
+      }
+    }
+  }
   const frontP = clamp01((elapsed - 3250) / 450);
   const frontX = floorX * (1 - frontP);
-  const step = 2 * c;
-  // Stepped diagonal from the sprite's cut edge down to the floor.
-  const diagSteps = Math.max(1, Math.ceil((cutX - floorX) / step));
-  for (let i = 0; i <= diagSteps; i++) {
-    const t = i / diagSteps;
-    const x = cutX + (floorX - cutX) * t;
-    const y = cutY + (floorY - cutY) * t;
-    const sx = Math.round(x - step / 2);
-    const sy = Math.round(y - step / 2);
-    fillSquare(sx, sy - c, step, step, "#38bdf8", fade * 0.9);
-    fillSquare(sx, sy, step, c, "#bae6fd", fade);
-    fillSquare(sx + c / 2, sy, c, c, "#ffffff", fade);
-  }
-  // Horizontal breath along the floor, tapering from 10c near the dragon to 4c at the far edge.
-  const span = Math.max(1, floorX - frontX);
-  const segs = Math.min(40, Math.max(1, Math.ceil(span / (2 * c))));
-  for (let i = 0; i < segs; i++) {
-    const t = i / Math.max(1, segs - 1);
-    const x = frontX + span * t;
-    const w = Math.max(c, span / segs + 1);
-    const h = Math.round((4 * c + 6 * c * ((x - 0) / Math.max(1, floorX))) / c) * c;
-    fillSquare(x, floorY - 2 * c, w, 2 * c, "#ffffff", fade);
-    fillSquare(x, floorY - 4 * c, w, 2 * c, "#bae6fd", fade);
-    if (h >= 6 * c) fillSquare(x, floorY - 6 * c, w, 2 * c, "#bae6fd", fade);
-    if (i % 2 === 0) {
-      const outerH = Math.max(c, h - 6 * c);
-      fillSquare(x, floorY - 6 * c - outerH, w, outerH, "#38bdf8", fade * 0.85);
+  if (floorX > 0 && frontX < floorX) {
+    const n = Math.max(1, Math.min(120, Math.ceil(floorX / (2 * c))));
+    const colW = floorX / n;
+    const frontIdx = Math.floor(frontX / colW);
+    for (let i = 0; i < n; i++) {
+      const x0 = Math.round(i * colW);
+      const x1 = Math.round((i + 1) * colW);
+      if (x1 <= frontX) continue;
+      const dist = i - frontIdx;
+      const cut = dist === 0 ? 6 * c : dist === 1 ? 4 * c : dist === 2 ? 2 * c : 0;
+      const xc = i * colW + colW / 2;
+      const baseH = Math.round(4 * c + 6 * c * (xc / Math.max(1, floorX)));
+      const h = Math.max(2 * c, baseH - cut);
+      const drawX = Math.round(Math.max(x0, frontX));
+      const w = x1 - drawX;
+      if (w <= 0) continue;
+      fillSquare(drawX, floorY - h, w, h, "#bae6fd", fade);
+      const whiteTop = Math.round(floorY - 0.75 * h);
+      const whiteBot = Math.round(floorY - 0.25 * h);
+      if (whiteBot > whiteTop) fillSquare(drawX, whiteTop, w, whiteBot - whiteTop, "#ffffff", fade);
+      if (frac(i, 65) > 0.35) {
+        const capH = (1 + Math.floor(frac(i + Math.floor(elapsed / 60), 64) * 3)) * c;
+        fillSquare(drawX, floorY - h - capH, w, capH, "#38bdf8", fade);
+      }
     }
   }
 }
@@ -384,358 +415,5 @@ export function drawShoutArcs(spec: ShoutArcSpec) {
       fillSquare(x - spec.c, y - spec.c, 2 * spec.c, 2 * spec.c, spec.color, alpha);
       drawn++;
     }
-  }
-}
-
-// ---------- ancient treant ----------
-export function drawTreantCracks(place: number, floorY: number, elapsed: number) {
-  if (!switches.overlayFx || elapsed < 0 || elapsed > 1000) return;
-  const c = cellPx();
-  const p = clamp01(elapsed / 1000);
-  const cells = Math.min(120, Math.max(2, Math.floor(width / c)));
-  const half = Math.floor(cells / 2);
-  for (let i = 0; i < half; i++) {
-    const leftX = i * c;
-    const rightX = width - (i + 1) * c;
-    if (leftX > place * p) continue;
-    if (rightX < place + (width - place) * (1 - p)) continue;
-    const step = i % 3 === 0 ? 0 : i % 3 === 1 ? c : 2 * c;
-    const colorL = i % 4 === 0 ? "#84cc16" : "#1c1410";
-    const colorR = (half - 1 - i) % 4 === 0 ? "#84cc16" : "#1c1410";
-    fillSquare(leftX, floorY + step, c, c, colorL);
-    fillSquare(rightX, floorY + step, c, c, colorR);
-  }
-}
-
-export const ROOT_STRIPS = 6;
-/** Strip order: farthest from place first. */
-export const treantStripOrder = (place: number) =>
-  Array.from({ length: ROOT_STRIPS }, (_, i) => i).sort((a, b) => {
-    const stripW = width / ROOT_STRIPS;
-    const da = Math.abs((a + 0.5) * stripW - place);
-    const db = Math.abs((b + 0.5) * stripW - place);
-    return db - da;
-  });
-export const treantStripAt = (place: number, step: number) => treantStripOrder(place)[step] ?? 0;
-export const treantStripMid = (idx: number) => ((idx + 0.5) * width) / ROOT_STRIPS;
-type Root = { x: number; mirror: number; order: number };
-const treantRoots: Root[] = [];
-export function spawnTreantRoot(x: number, _strip: number, mirror: number, order: number) {
-  if (treantRoots.length >= 12) return;
-  treantRoots.push({ x, mirror, order });
-}
-export function clearProps() {
-  treantRoots.length = 0;
-}
-export function drawTreantRoots(floorY: number, elapsed: number) {
-  if (!switches.overlayFx || elapsed < 700 || elapsed >= 1900) return;
-  const c = cellPx();
-  const sink = elapsed >= 1750 ? clamp01((elapsed - 1750) / 150) : 0;
-  for (const r of treantRoots) {
-    const startAt = 700 + r.order * 180;
-    if (elapsed < startAt) continue;
-    const grow = clamp01((elapsed - startAt) / 120);
-    if (grow <= 0) continue;
-    const height = ROOT_ROWS.length * c * grow;
-    const x = Math.round(r.x - 3.5 * c);
-    const base = Math.round(floorY + sink * height);
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(x - c, base - height - c, 9 * c, height + c);
-    ctx.clip();
-    ctx.translate(Math.round(x + 3.5 * c), Math.round(base));
-    if (r.mirror) ctx.scale(-1, 1);
-    drawGrid(ctx, ROOT_ROWS, ROOT_COLORS, Math.round(-3.5 * c), Math.round(-height), c);
-    ctx.restore();
-  }
-}
-export function drawTreantMound(m: BossMetrics, place: number, floorY: number, elapsed: number) {
-  if (elapsed < 2300 || elapsed >= 4700) return;
-  const c = cellPx();
-  const w = 1.1 * m.bodyW;
-  const h = 3 * c;
-  fillSquare(place - w / 2, floorY - h, w, h, "#3d2b20");
-  fillSquare(place - w * 0.35, floorY - h - c / 2, w * 0.7, c / 2, "#5c4332");
-}
-const TREANT_LEAF_FALL_START = 4650;
-const TREANT_LEAF_FALL_MS = 500;
-function drawTreantLeafHalf(m: BossMetrics, place: number, floorY: number, elapsed: number, front: boolean) {
-  if (!switches.overlayFx || elapsed < 2300 || elapsed >= TREANT_LEAF_FALL_START + TREANT_LEAF_FALL_MS) return;
-  const c = cellPx();
-  const count = 24;
-  const fallT =
-    elapsed > TREANT_LEAF_FALL_START ? clamp01((elapsed - TREANT_LEAF_FALL_START) / TREANT_LEAF_FALL_MS) : 0;
-  const alpha = 1 - fallT;
-  for (let i = front ? 1 : 0; i < count; i += 2) {
-    const phase = (elapsed - 2300) / 1400 + i / count;
-    const angle = phase * Math.PI * 2;
-    const spread = 0.75 * m.bodyW * 0.5;
-    const heightFrac = (i + 0.5) / count;
-    const cx = place + Math.cos(angle) * spread;
-    const cy = floorY - heightFrac * m.bodyH + Math.sin(angle) * 0.06 * m.bodyH;
-    const y = cy + fallT * fallT * Math.max(0, floorY - cy);
-    drawLeaf(cx, y, c, alpha);
-  }
-}
-export function drawTreantLeaves(m: BossMetrics, place: number, floorY: number, elapsed: number) {
-  drawTreantLeafHalf(m, place, floorY, elapsed, false);
-}
-export function drawTreantLeavesFront(m: BossMetrics, place: number, floorY: number, elapsed: number) {
-  drawTreantLeafHalf(m, place, floorY, elapsed, true);
-}
-function drawLeaf(cx: number, cy: number, c: number, alpha: number) {
-  ctx.save();
-  ctx.globalAlpha *= alpha;
-  drawGrid(ctx, LEAF_ROWS, LEAF_COLORS, Math.round(cx), Math.round(cy), c);
-  ctx.restore();
-}
-export function drawTreantSplinters(place: number, floorY: number, elapsed: number) {
-  if (!switches.overlayFx || elapsed < 4230 || elapsed >= 4700) return;
-  const c = cellPx();
-  const p = clamp01((elapsed - 4230) / 470);
-  for (let i = 0; i < 20; i++) {
-    const vx = -220 - frac(i, 1) * 380;
-    const vy = -180 - frac(i, 2) * 280;
-    const x = place + (vx * p * 470) / 1000;
-    const y = floorY - 0.3 * c + (vy * p * 470) / 1000 + 0.5 * 900 * (p * 0.47) * (p * 0.47);
-    fillSquare(x, y, c, c, i % 2 ? "#8a6a4f" : "#d6b08c", 1 - p * 0.5);
-  }
-}
-
-// ---------- shuten oni ----------
-export const ONI_LANTERNS: readonly { at: number; xFrac: number; atPlace: boolean }[] = [
-  { at: 300, xFrac: 0.12, atPlace: false },
-  { at: 600, xFrac: 0.28, atPlace: false },
-  { at: 900, xFrac: 0.44, atPlace: false },
-  { at: 1200, xFrac: 0.6, atPlace: false },
-  { at: 1500, xFrac: 0, atPlace: true },
-];
-export function drawOniProps(m: BossMetrics, place: number, floorY: number, elapsed: number) {
-  const c = cellPx();
-  const k = scaleK();
-  for (const l of ONI_LANTERNS) {
-    if (!switches.overlayFx) break;
-    if (elapsed < l.at || elapsed >= 2000) continue;
-    const age = elapsed - l.at;
-    const step = age < 60 ? 1 : 2;
-    const x = l.atPlace ? place : width * l.xFrac;
-    const underside = l.atPlace ? m.top - 20 * k : floorY - 200 * k;
-    if (step >= 2) {
-      ctx.save();
-      const baseAlpha = ctx.globalAlpha;
-      ctx.fillStyle = "#f59e0b";
-      ctx.globalAlpha = baseAlpha * 0.1;
-      ctx.fillRect(Math.round(x - 9 * c), Math.round(underside - 5 * c), 18 * c, 18 * c);
-      ctx.globalAlpha = baseAlpha * 0.18;
-      ctx.fillRect(Math.round(x - 6 * c), Math.round(underside - 5 * c), 12 * c, 12 * c);
-      ctx.restore();
-      drawGrid(ctx, LANTERN_ROWS, LANTERN_COLORS, Math.round(x - 3.5 * c), Math.round(underside - 10 * c), c);
-    } else {
-      ctx.save();
-      ctx.globalAlpha *= 0.18;
-      ctx.fillStyle = "#f59e0b";
-      ctx.fillRect(Math.round(x - 6 * c), Math.round(underside - 5 * c), 12 * c, 12 * c);
-      ctx.restore();
-      // First 60 ms: the lower half of the lantern shows, hanging from the same underside.
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(Math.round(x - 3.5 * c), Math.round(underside - 5 * c), 7 * c, 5 * c);
-      ctx.clip();
-      drawGrid(ctx, LANTERN_ROWS, LANTERN_COLORS, Math.round(x - 3.5 * c), Math.round(underside - 10 * c), c);
-      ctx.restore();
-    }
-  }
-  // Slash line 1900-2500, then lens at place 2500-3000.
-  if (elapsed >= 1900 && elapsed < 2500) {
-    drawOniLine(m, place, floorY, elapsed);
-  }
-  if (elapsed >= 2500 && elapsed < 3000) {
-    drawOniLens(m, place, floorY, elapsed);
-    if (switches.overlayFx) drawOniSplits(place, floorY, m, elapsed);
-  }
-}
-function oniLineY(m: BossMetrics, floorY: number, x: number) {
-  const leftY = floorY - 0.1 * m.bodyH;
-  const rightY = floorY - 0.6 * m.bodyH;
-  const t = width > 0 ? clamp01(x / width) : 0;
-  return leftY + (rightY - leftY) * t;
-}
-function drawOniLine(m: BossMetrics, place: number, floorY: number, elapsed: number) {
-  const c = cellPx();
-  const p = clamp01((elapsed - 1900) / 100);
-  const headX = width - p * width;
-  const core = elapsed < 2000;
-  for (let x = Math.round(headX / c) * c; x < width; x += c) {
-    const y = Math.round(oniLineY(m, floorY, x) / c) * c;
-    fillSquare(x, y - c, c, c, "#ef4444");
-    fillSquare(x, y, c, c, "#ef4444");
-    if (core) fillSquare(x, y - c / 2, c, c, "#ffffff");
-  }
-  void place;
-}
-export function oniLensHalfWidth(m: BossMetrics, elapsed: number) {
-  if (elapsed < 2500 || elapsed >= 3000) return 0;
-  if (elapsed < 2580) return 0.75 * m.bodyW * clamp01((elapsed - 2500) / 80);
-  if (elapsed < 2850) return 0.75 * m.bodyW;
-  return 0.75 * m.bodyW * (1 - clamp01((elapsed - 2850) / 150));
-}
-function drawOniLens(m: BossMetrics, place: number, floorY: number, elapsed: number) {
-  const c = cellPx();
-  const half = oniLensHalfWidth(m, elapsed);
-  if (half <= 0) {
-    // after closing, a thin line remains until 3000
-    if (elapsed < 3000) {
-      const y = Math.round(oniLineY(m, floorY, place) / c) * c;
-      fillSquare(place - 0.75 * m.bodyW, y - c, 1.5 * m.bodyW, 2 * c, "#ef4444");
-    }
-    return;
-  }
-  const top = m.top;
-  const bottom = floorY;
-  const cols = Math.max(1, Math.floor((half * 2) / (2 * c)));
-  const colW = 2 * c;
-  for (let i = 0; i < cols; i++) {
-    const x = place - half + i * colW;
-    const edge = i === 0 || i === cols - 1;
-    fillSquare(x, top, colW, bottom - top, edge ? "#ef4444" : "#1c0508");
-    if (edge && elapsed < 2580) fillSquare(x + c / 2, top, c, bottom - top, "#ffffff");
-  }
-}
-export function drawOniSplits(place: number, floorY: number, m: BossMetrics, elapsed: number) {
-  if (!switches.overlayFx || elapsed < 2500 || elapsed >= 3000) return;
-  const c = cellPx();
-  const p = clamp01((elapsed - 2500) / 500);
-  for (let i = 0; i < 30; i++) {
-    const dir = i % 2 === 0 ? -1 : 1;
-    const sx = place + dir * (0.75 * m.bodyW + p * 300 * frac(i, 3));
-    const sy = oniLineY(m, floorY, sx) + (frac(i, 4) - 0.5) * 4 * c;
-    fillSquare(sx, sy, c, c, "#ef4444", 1 - p);
-  }
-}
-
-// ---------- eight head serpent ----------
-export function serpentBulgeX(place: number, elapsed: number) {
-  const leftX = 0.06 * width;
-  if (elapsed < 200 || elapsed >= 2500) return null;
-  if (elapsed >= 2000) return place;
-  if (elapsed < 1300) {
-    const t = clamp01((elapsed - 200) / 1100);
-    const ease = t * t * (3 - 2 * t);
-    return width + (leftX - width) * ease;
-  }
-  const t = clamp01((elapsed - 1300) / 700);
-  const ease = t * t * (3 - 2 * t);
-  return leftX + (place - leftX) * ease;
-}
-export function drawSerpentProps(m: BossMetrics, place: number, floorY: number, elapsed: number) {
-  const c = cellPx();
-  const cell = 2 * c;
-  const bx = serpentBulgeX(place, elapsed);
-  if (bx !== null) {
-    const hush = elapsed >= 2000 && elapsed < 2500;
-    const bob = hush ? 0 : Math.floor(elapsed / 120) % 2 === 0 ? -c : c;
-    const rows = hush ? 2 : BULGE_ROWS.length;
-    const rowsShown = BULGE_ROWS.slice(BULGE_ROWS.length - rows);
-    const w = BULGE_ROWS[0]?.length ?? 20;
-    const left = Math.round(bx - (w * cell) / 2);
-    const top = Math.round(floorY - rows * cell + bob);
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(left - cell, top - cell, w * cell + 2 * cell, rows * cell + 2 * cell);
-    ctx.clip();
-    drawGrid(ctx, rowsShown, BULGE_COLORS, left, top, cell);
-    ctx.restore();
-    if (hush && switches.overlayFx) {
-      for (let i = 0; i < 6; i++) {
-        const deg = (i / 6) * Math.PI * 2;
-        const rx = bx + Math.cos(deg) * 2.5 * cell;
-        const ry = floorY + Math.sin(deg) * c;
-        fillSquare(rx, ry, c, c, "#ccfbf1", 0.8);
-      }
-    }
-  }
-  // puddle after the eruption
-  if (switches.overlayFx && elapsed >= 2500 && elapsed < 4750) {
-    const dry = elapsed > 4250 ? clamp01((elapsed - 4250) / 500) : 0;
-    const w = 1.2 * m.bodyW;
-    fillSquare(place - w / 2, floorY - 2 * c, w, 2 * c * (1 - dry), "#2dd4bf", 0.5);
-  }
-  // water column 2500-3300
-  if (switches.overlayFx && elapsed >= 2500 && elapsed < 3300) {
-    let heightFrac: number;
-    if (elapsed < 2680) heightFrac = 1.35 * clamp01((elapsed - 2500) / 180);
-    else if (elapsed <= 3000) heightFrac = 1.35;
-    else heightFrac = 1.35 * (1 - clamp01((elapsed - 3000) / 300));
-    const colH = Math.max(0, heightFrac * m.bodyH);
-    if (colH > 0) {
-      const colW = 0.8 * m.bodyW;
-      const cols = Math.max(1, Math.floor(colW / (2 * c)));
-      const colCell = 2 * c;
-      const left = place - colW / 2;
-      const tick = Math.floor(elapsed / 60);
-      for (let i = 0; i < cols; i++) {
-        const x = left + i * colCell;
-        const edge = i === 0 || i === cols - 1;
-        const topOff = (frac(i + tick, 7) * 4 * c) | 0;
-        const h = Math.max(0, colH - topOff);
-        if (h <= 0) continue;
-        const mid = i > 0 && i < cols - 1;
-        fillSquare(x, floorY - h, colCell, h, edge ? "#0f766e" : "#2dd4bf", 0.85);
-        if (mid) fillSquare(x, floorY - h, colCell, Math.min(2 * c, h), "#ccfbf1", 0.85);
-      }
-    }
-  }
-}
-export function drawSerpentFoam(m: BossMetrics, place: number, floorY: number, elapsed: number) {
-  if (!switches.overlayFx || elapsed < 2580 || elapsed >= 3300) return;
-  const c = cellPx();
-  const colH = Math.min(1.35 * m.bodyH, ((elapsed - 2580) / 420) * 1.35 * m.bodyH);
-  const colW = 0.8 * m.bodyW;
-  for (let i = 0; i < 10; i++) {
-    const x = place - colW / 2 + frac(i, 11) * colW;
-    const y = floorY - frac(i, 12) * colH;
-    fillSquare(x, y, 2 * c, 2 * c, "#ccfbf1", 0.85);
-  }
-}
-
-// ---------- bronze giant ----------
-export function drawBronzeShock(m: BossMetrics, place: number, floorY: number, elapsed: number) {
-  if (!switches.overlayFx || elapsed < 3230 || elapsed >= 3730) return;
-  const c = cellPx();
-  const originX = place - 0.7 * m.bodyW;
-  const p = clamp01((elapsed - 3230) / 500);
-  const leftFront = originX * (1 - p);
-  const rightFront = originX + (width - originX) * p;
-  const segW = 2 * c;
-  for (let x = 0; x < width; x += segW) {
-    if (x < leftFront || x > rightFront) continue;
-    const farLeft = clamp01(x / Math.max(1, originX));
-    const farRight = clamp01((width - x) / Math.max(1, width - originX));
-    const far = Math.max(x < originX ? farLeft : 0, x > originX ? farRight : 0);
-    const h = Math.round((8 * c + (3 * c - 8 * c) * far) / c) * c;
-    fillSquare(x, floorY - h, segW, h, "#f97316", 0.55);
-    if ((Math.floor(x / segW) + Math.floor(elapsed / 60)) % 2 === 0) {
-      fillSquare(x, floorY - h, c, c, "#fbbf24");
-      fillSquare(x + c, floorY - h + c, c, c, "#fed7aa");
-    }
-  }
-}
-export function drawBronzeSteam(m: BossMetrics, place: number, floorY: number, elapsed: number) {
-  if (!switches.overlayFx || elapsed < 3300 || elapsed >= 4250) return;
-  const c = cellPx();
-  const bx = place + 0.3 * m.bodyW;
-  const by = floorY - 0.7 * m.bodyH;
-  for (let i = 0; i < 10; i++) {
-    const born = 3300 + i * 95;
-    const age = elapsed - born;
-    if (age < 0 || age >= 950) continue;
-    const p = age / 950;
-    const cell = i % 2 === 0 ? c : 2 * c;
-    const x = bx + (frac(i, 21) - 0.5) * 3 * c;
-    const y = by - p * 90 * scaleK();
-    ctx.save();
-    ctx.globalAlpha *= 0.7 * (1 - p);
-    drawGrid(ctx, PUFF_ROWS, PUFF_COLORS, Math.round(x), Math.round(y), cell);
-    ctx.restore();
   }
 }

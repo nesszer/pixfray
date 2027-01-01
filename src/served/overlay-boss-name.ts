@@ -27,68 +27,76 @@ function drawTouch(
   baseline: number,
   textW: number,
   pk: (n: number) => number,
+  arrMs: number,
 ) {
   if (!switches.overlayFx) return;
   const c = cellPx();
-  const p = clamp01(elapsed / 500);
+  const p = clamp01((elapsed - arrMs) / (500 - arrMs));
   if (bossId === "golem") {
     for (let i = 0; i < 6; i++) {
       const x = cx - textW / 2 + ((i + 0.5) / 6) * textW;
       const y = baseline + pk(8) + p * pk(40) + frac(i, 1) * pk(18) + p * p * pk(20);
       ctx.fillStyle = i % 2 ? "#78716c" : "#f59e0b";
-      ctx.fillRect(Math.round(x), Math.round(y), c, c);
+      ctx.fillRect(Math.round(x), Math.round(y), 2 * c, 2 * c);
     }
   } else if (bossId === "frost-dragon") {
     for (let i = 0; i < 8; i++) {
       const x = cx - textW / 2 + ((i + 0.5) / 8) * textW;
-      const len = Math.round((2 + (i % 4)) * c * Math.min(1, p * 1.5));
+      const len = Math.round((3 + (i % 5)) * c * Math.min(1, p * 1.5));
       if (len <= 0) continue;
-      ctx.fillStyle = "#e0f2fe";
-      ctx.fillRect(Math.round(x - c / 2), Math.round(baseline + c), c, len);
+      const y = Math.round(baseline + pk(8));
+      const x0 = Math.round(x - c);
+      const iceLen = Math.min(2 * c, len);
+      if (len > iceLen) {
+        ctx.fillStyle = "#e0f2fe";
+        ctx.fillRect(x0, y, 2 * c, len - iceLen);
+      }
       ctx.fillStyle = "#7dd3fc";
-      ctx.fillRect(Math.round(x - c / 2), Math.round(baseline + c + len - c), c, c);
+      ctx.fillRect(x0, y + len - iceLen, 2 * c, iceLen);
     }
   } else if (bossId === "ancient-treant") {
-    const y = Math.round(baseline + c);
+    const y = Math.round(baseline + pk(12));
     for (let x = Math.round(cx - textW / 2); x < cx + textW / 2; x += c) {
       ctx.fillStyle = "#4d7c0f";
-      ctx.fillRect(x, y, c, c);
+      ctx.fillRect(x, y, c, 2 * c);
     }
     for (let i = 0; i < 5; i++) {
       const x = cx - textW / 2 + ((i + 0.5) / 5) * textW;
-      drawGrid(ctx, LEAF_ROWS_SAFE, LEAF_COLORS, Math.round(x), y - c, c);
+      drawGrid(ctx, LEAF_ROWS, LEAF_COLORS, Math.round(x), y + 2 * c, 2 * c);
     }
-  } else if (bossId === "shuten-oni") {
-    const midY = Math.round(baseline - pk(96) * 0.32);
-    const halfW = textW / 2 + pk(20);
-    ctx.fillStyle = "#ef4444";
-    ctx.fillRect(Math.round(cx - halfW), midY, Math.round(halfW * 2), c);
   } else if (bossId === "eight-head-serpent") {
     for (let i = 0; i < 8; i++) {
       const x = cx - textW / 2 + ((i + 0.5) / 8) * textW;
-      const y = baseline + c + p * pk(50) + frac(i, 2) * pk(20);
+      const y = baseline + pk(12) + p * pk(50) + frac(i, 2) * pk(20);
       ctx.fillStyle = "#2dd4bf";
-      ctx.fillRect(Math.round(x), Math.round(y), c, c);
+      ctx.fillRect(Math.round(x), Math.round(y), 2 * c, 2 * c);
     }
   } else if (bossId === "bronze-giant") {
     for (let i = 0; i < 12; i++) {
       const dir = i % 2 === 0 ? -1 : 1;
       const x = cx + dir * (textW / 2 + pk(10) + p * pk(60) * (0.4 + frac(i, 3)));
       const y = baseline - pk(20) + (frac(i, 4) - 0.5) * pk(30) + p * p * pk(20);
+      const size = i % 2 === 0 ? 2 * c : c;
       ctx.fillStyle = i % 3 === 0 ? "#fde047" : i % 3 === 1 ? "#fb923c" : "#ffffff";
-      ctx.fillRect(Math.round(x), Math.round(y), c, c);
+      ctx.fillRect(Math.round(x), Math.round(y), size, size);
     }
-    const cell = c;
-    drawGrid(ctx, PUFF_ROWS, PUFF_COLORS, Math.round(cx - textW / 2 - pk(24)), Math.round(baseline - pk(18)), cell);
-    drawGrid(ctx, PUFF_ROWS, PUFF_COLORS, Math.round(cx + textW / 2 + pk(18)), Math.round(baseline - pk(18)), cell);
+    const cell = 2 * c;
+    const puffW = 6 * cell;
+    const left = Math.round(cx - textW / 2 - pk(16) - p * pk(24) - puffW);
+    const right = Math.round(cx + textW / 2 + pk(16) + p * pk(24));
+    const py = Math.round(baseline - pk(18));
+    ctx.globalAlpha = 1 - p;
+    drawGrid(ctx, PUFF_ROWS, PUFF_COLORS, left, py, cell);
+    drawGrid(ctx, PUFF_ROWS, PUFF_COLORS, right, py, cell);
+    ctx.globalAlpha = 1;
   }
 }
-const LEAF_ROWS_SAFE = LEAF_ROWS;
 
 export function drawBigName(input: BigNameInput) {
   const { name, bossId, accent, accentOffset, m, place, elapsed, nameAt, nameHoldEnd, signAt } = input;
   if (elapsed < nameAt || elapsed >= signAt) return;
   const k = scaleK();
+  const c = cellPx();
   const pk = (n: number) => Math.round(n * k);
   const stageW = width;
   const barW = pk(320);
@@ -129,8 +137,13 @@ export function drawBigName(input: BigNameInput) {
     } else if (bossId === "shuten-oni") {
       oniSlide = (1 - t) * 60 * k;
     } else if (bossId === "eight-head-serpent") {
-      clip = { top: 0, bottom: Math.round(m.top - pk(40)) };
-      offY = (1 - t) * bigFont;
+      if (age < 120) {
+        clip = {
+          top: 0,
+          bottom: Math.round(m.top - pk(40)) + Math.round(0.3 * bigFont),
+        };
+      }
+      offY = (1 - t) * 1.3 * bigFont;
     } else if (bossId === "bronze-giant") {
       const s = 2 - t;
       scaleX = s;
@@ -139,7 +152,7 @@ export function drawBigName(input: BigNameInput) {
     const drawW = textW * scaleX;
     const centerX = Math.max(16 + drawW / 2, Math.min(stageW - 16 - drawW / 2, place));
     const baseline = Math.round(m.top - pk(40) + offY);
-    const drawHalf = (clipHalf: "upper" | "lower" | null) => {
+    const drawHalf = (clipHalf: "upper" | "lower" | null, xOff = 0) => {
       ctx.save();
       if (clipHalf) {
         const mid = Math.round(m.top - pk(40) - bigFont * 0.32);
@@ -149,7 +162,7 @@ export function drawBigName(input: BigNameInput) {
         ctx.clip();
       }
       ctx.textAlign = "center";
-      ctx.translate(Math.round(centerX), baseline);
+      ctx.translate(Math.round(centerX + xOff), baseline);
       if (scaleX !== 1 || scaleY !== 1) ctx.scale(scaleX, scaleY);
       ctx.font = fontOf(900, bigFont);
       ctx.lineWidth = Math.max(1, pk(12));
@@ -160,36 +173,16 @@ export function drawBigName(input: BigNameInput) {
       ctx.fillText(name, 0, 0);
       ctx.restore();
     };
+    // The oni's red cut is drawn under the letters from the first frame of the name, so only the gaps and ends show it.
+    if (bossId === "shuten-oni" && switches.overlayFx) {
+      const midY = Math.round(m.top - pk(40) - bigFont * 0.32);
+      const halfW = textW / 2 + pk(20);
+      ctx.fillStyle = "#ef4444";
+      ctx.fillRect(Math.round(centerX - halfW), midY, Math.round(halfW * 2), 2 * c);
+    }
     if (bossId === "shuten-oni" && oniSlide !== null) {
-      ctx.save();
-      const mid = Math.round(m.top - pk(40) - bigFont * 0.32);
-      ctx.beginPath();
-      ctx.rect(0, 0, stageW, mid);
-      ctx.clip();
-      ctx.textAlign = "center";
-      ctx.translate(Math.round(centerX + oniSlide), baseline);
-      ctx.font = fontOf(900, bigFont);
-      ctx.lineWidth = Math.max(1, pk(12));
-      ctx.strokeText(name, 0, 0);
-      ctx.fillStyle = accent;
-      ctx.fillText(name, 0, pk(accentOffset));
-      ctx.fillStyle = "#ffffff";
-      ctx.fillText(name, 0, 0);
-      ctx.restore();
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(0, mid, stageW, Math.max(1, baseline + bigFont));
-      ctx.clip();
-      ctx.textAlign = "center";
-      ctx.translate(Math.round(centerX - oniSlide), baseline);
-      ctx.font = fontOf(900, bigFont);
-      ctx.lineWidth = Math.max(1, pk(12));
-      ctx.strokeText(name, 0, 0);
-      ctx.fillStyle = accent;
-      ctx.fillText(name, 0, pk(accentOffset));
-      ctx.fillStyle = "#ffffff";
-      ctx.fillText(name, 0, 0);
-      ctx.restore();
+      drawHalf("upper", oniSlide);
+      drawHalf("lower", -oniSlide);
     } else if (clip) {
       ctx.save();
       ctx.beginPath();
@@ -200,10 +193,10 @@ export function drawBigName(input: BigNameInput) {
     } else {
       drawHalf(null);
     }
-    // Small per-boss touch lives only from name to name+500.
-    if (elapsed < nameHoldEnd) {
+    // Small per-boss touch starts after the arrival and lives only from name to name+500.
+    if (age >= arrMs) {
       ctx.save();
-      drawTouch(bossId, age, centerX, baseline, textW, pk);
+      drawTouch(bossId, age, centerX, baseline, textW, pk, arrMs);
       ctx.restore();
     }
     return;
@@ -221,8 +214,6 @@ export function drawBigName(input: BigNameInput) {
   ctx.font = fontOf(weight, curFont);
   ctx.lineWidth = lineW;
   ctx.strokeText(name, x, baseline);
-  ctx.fillStyle = accent;
-  ctx.fillText(name, x, baseline + Math.round(pk(accentOffset) * (1 - ease) + pk(5) * ease));
   ctx.fillStyle = "#ffffff";
   ctx.fillText(name, x, baseline);
   ctx.restore();

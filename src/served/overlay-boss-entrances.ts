@@ -30,7 +30,14 @@ import {
   drawShoutArcs,
   golemHeap,
 } from "./overlay-boss-props.ts";
-import { spawnChunks, spawnDust, spawnFlyingBoulder, spawnGritCount, spawnParticle } from "./overlay-boss-particles.ts";
+import {
+  spawnChunks,
+  spawnFlyingBoulder,
+  spawnGrit,
+  spawnGritCount,
+  spawnParticle,
+  spawnSlamDust,
+} from "./overlay-boss-particles.ts";
 import { frac } from "./overlay-boss-rules.ts";
 
 export type EntranceBossLike = {
@@ -100,6 +107,7 @@ export type EntranceSpec = {
   hush: [number, number];
   drawProps: (m: BossMetrics, place: number, floorY: number, elapsed: number) => void;
   drawFrontProps?: (m: BossMetrics, place: number, floorY: number, elapsed: number) => void;
+  drawOver?: (m: BossMetrics, place: number, floorY: number, elapsed: number) => void;
   body: (input: BodyInput) => BodyLayout;
   step: (ctx: StepCtx) => void;
 };
@@ -154,7 +162,8 @@ const dropSpec: EntranceSpec = {
   hush: [1450, 1700],
   drawProps: (m, place, floorY, elapsed) => {
     drawDropShadow(m, place, floorY, elapsed);
-    if (!switches.overlayFx) return;
+  },
+  drawOver: (m, place, _floorY, elapsed) => {
     drawShoutProper(ROAR_ARCS, "#f8fafc", place - 0.35 * m.bodyW, m.top + 0.3 * m.bodyH, elapsed);
   },
   body: ({ m, place, floorY, elapsed, idle, attack }) => {
@@ -234,7 +243,7 @@ const dropSpec: EntranceSpec = {
       const atMs = [150, 600, 1000, 1350][beat] ?? 0;
       once("beat" + beat, atMs, () => {
         if (!switches.overlayFx) return;
-        spawnGritCount(BEAT_GRIT_COUNTS[beat] ?? 0, clock, floorY, BEAT_GRIT_SPEEDS[beat] ?? 1);
+        spawnGrit(beat, clock, floorY, BEAT_GRIT_COUNTS[beat] ?? 0, BEAT_GRIT_SPEEDS[beat] ?? 1, width);
         const hop = BEAT_HOP_VY[beat] ?? 0;
         for (const p of players.values()) if (ctx.movable(p)) p.vy = hop;
       });
@@ -242,23 +251,9 @@ const dropSpec: EntranceSpec = {
     once("slam", SLAM_AT, () => {
       playSound("slam");
       if (!switches.overlayFx) return;
-      const c = cellPx();
       const moveAt = b.enteredAt + FREEZE_END;
       spawnChunks(place, floorY, m.bodyW, clock, moveAt);
-      spawnDust(place, m.bodyW, clock, {
-        count: 40,
-        minSpeed: 300,
-        maxSpeed: 1500,
-        sizes: [2 * c, 3 * c, 4 * c],
-        spread: 0.4,
-        life: 700,
-        moveAt,
-        drag: 3,
-        riseMax: 40,
-        alpha0: 0.9,
-        atFloor: true,
-        entrance: true,
-      });
+      spawnSlamDust(place, m.bodyW, clock, moveAt, 40);
     });
     once("knock", times.freezeEnd ?? FREEZE_END, () => ctx.slamKnockback());
     once("roar", ROAR_LUNGE_AT, () => playSound("roar"));
@@ -335,6 +330,7 @@ const golemSpec: EntranceSpec = {
   step: (ctx) => {
     const { b, m, place, floorY, clock, elapsed, once, times } = ctx;
     const k = scaleK();
+    const c = cellPx();
     for (let i = 0; i < 5; i++) {
       const atMs = [300, 800, 1250, 1650, 2000][i] ?? 0;
       once("boulder" + i, atMs, () => {
@@ -357,15 +353,15 @@ const golemSpec: EntranceSpec = {
         spawnFlyingBoulder(hp.cx, hp.underside - 5 * hp.cell, (vxs[i] ?? 0) * k, vys[i] ?? -420, clock, hp.cell);
       }
       spawnChunks(place, floorY, m.bodyW, clock, clock, "golem");
-      spawnDust(place, m.bodyW, clock, { count: 24, sizes: [4, 6], spread: 0.35, life: 600, entrance: true });
+      spawnSlamDust(place, m.bodyW, clock, b.enteredAt + 2740, 32);
       for (let i = 0; i < 16; i++) {
         spawnParticle({
           x: place + (frac(i, 31) - 0.5) * m.bodyW,
           y: floorY - 0.4 * m.bodyH * frac(i, 32),
-          vx: (frac(i, 33) - 0.5) * 220,
-          vy: -120 - frac(i, 34) * 180,
+          vx: (frac(i, 33) - 0.5) * 520,
+          vy: -260 - frac(i, 34) * 320,
           gravity: 300,
-          size: 2,
+          size: i % 2 ? c : 2 * c,
           color: i % 2 ? "#f97316" : "#fde047",
           life: 600,
           born: clock,
@@ -377,14 +373,7 @@ const golemSpec: EntranceSpec = {
     once("slam", 3440, () => {
       playSound("boulder", 4);
       if (!switches.overlayFx) return;
-      spawnDust(place, m.bodyW, clock, {
-        count: 16,
-        sizes: [4, 6],
-        spread: 0.45,
-        life: 600,
-        entrance: true,
-        atFloor: true,
-      });
+      spawnSlamDust(place, m.bodyW, clock, clock, 28);
       for (const p of players.values()) if (ctx.movable(p)) p.vy = -260;
     });
     void b;
@@ -503,15 +492,7 @@ const dragonSpec: EntranceSpec = {
       playSound("dragonLand");
       if (!switches.overlayFx) return;
       spawnChunks(place, floorY, m.bodyW, clock, clock, "frost-dragon");
-      spawnDust(place, m.bodyW, clock, {
-        count: 30,
-        sizes: [4, 6],
-        spread: 0.35,
-        life: 650,
-        entrance: true,
-        atFloor: true,
-        color: "#e0f2fe",
-      });
+      spawnSlamDust(place, m.bodyW, clock, b.enteredAt + 2770, 34, "#e0f2fe");
     });
     once("knock", times.freezeEnd ?? 2770, () => ctx.slamKnockback());
     once("breath", 3250, () => {
@@ -531,7 +512,7 @@ const dragonSpec: EntranceSpec = {
         });
       }
     });
-    if (switches.overlayFx && elapsed >= 3250 && elapsed < 3700) {
+    if (switches.overlayFx && elapsed >= 3250 && elapsed < 3850) {
       const floorX = place - 0.85 * m.bodyW;
       const frontP = clamp01((elapsed - 3250) / 450);
       const frontX = floorX * (1 - frontP);

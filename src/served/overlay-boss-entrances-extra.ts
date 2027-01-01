@@ -7,25 +7,27 @@ import { clamp01, frac } from "./overlay-boss-rules.ts";
 import type { EntranceSpec, EntranceTimes } from "./overlay-boss-entrances.ts";
 import type { BodyLayout } from "./overlay-boss-props.ts";
 import { cellPx, scaleK } from "./overlay-boss-props.ts";
+import { drawShoutArcs } from "./overlay-boss-props.ts";
 import {
+  drawBronzeHeat,
   drawBronzeSteam,
   drawOniProps,
   drawSerpentFoam,
   drawSerpentProps,
-  drawShoutArcs,
   drawTreantCracks,
   drawTreantLeaves,
   drawTreantLeavesFront,
   drawTreantMound,
   drawTreantRoots,
   drawTreantSplinters,
-  oniLensHalfWidth,
+  oniLensColumns,
   serpentBulgeX,
   spawnTreantRoot,
+  treantRise,
   treantStripAt,
   treantStripMid,
-} from "./overlay-boss-props.ts";
-import { spawnChunks, spawnDust, spawnGritCount, spawnParticle } from "./overlay-boss-particles.ts";
+} from "./overlay-boss-props-extra.ts";
+import { spawnChunks, spawnDust, spawnGritCount, spawnParticle, spawnSlamDust } from "./overlay-boss-particles.ts";
 
 function makeTimes(
   holdAt: number,
@@ -84,24 +86,6 @@ function drawShoutProper(
 }
 
 // ---------- ancient treant ----------
-function treantRise(elapsed: number) {
-  if (elapsed < 2300) return 0;
-  if (elapsed < 2650) {
-    const t = clamp01((elapsed - 2300) / 350);
-    return 0.35 * (1 - (1 - t) * (1 - t));
-  }
-  if (elapsed < 2800) return 0.35;
-  if (elapsed < 3150) {
-    const t = clamp01((elapsed - 2800) / 350);
-    return 0.35 + 0.3 * (1 - (1 - t) * (1 - t));
-  }
-  if (elapsed < 3300) return 0.65;
-  if (elapsed < 3650) {
-    const t = clamp01((elapsed - 3300) / 350);
-    return 0.65 + 0.35 * (1 - (1 - t) * (1 - t));
-  }
-  return 1;
-}
 const treantSpec: EntranceSpec = {
   id: "ancient-treant",
   accent: "#84cc16",
@@ -119,7 +103,7 @@ const treantSpec: EntranceSpec = {
     drawTreantRoots(floorY, elapsed);
     drawTreantMound(m, place, floorY, elapsed);
     drawTreantLeaves(m, place, floorY, elapsed);
-    drawTreantSplinters(place, floorY, elapsed);
+    drawTreantSplinters(m, place, floorY, elapsed);
     if (switches.overlayFx)
       drawShoutProper([3850, 3980, 4110], "#bef264", place - 0.35 * m.bodyW, m.top + 0.3 * m.bodyH, elapsed);
   },
@@ -178,6 +162,7 @@ const treantSpec: EntranceSpec = {
           any = true;
         }
         if (!any) spawnTreantRoot(treantStripMid(idx), idx, mirror, order);
+        const c = cellPx();
         for (let i = 0; i < 4; i++) {
           spawnParticle({
             x: treantStripMid(idx) + (frac(i + order, 61) - 0.5) * stripW * 0.5,
@@ -185,7 +170,7 @@ const treantSpec: EntranceSpec = {
             vx: (frac(i, 62) - 0.5) * 160,
             vy: -180 - frac(i, 63) * 120,
             gravity: 900,
-            size: 2,
+            size: 2 * c,
             color: i % 2 ? "#5c4332" : "#3d2b20",
             life: 500,
             born: clock,
@@ -207,6 +192,7 @@ const treantSpec: EntranceSpec = {
       playSound("smash");
       if (!switches.overlayFx) return;
       spawnChunks(place, floorY, m.bodyW, clock, clock, "ancient-treant");
+      spawnSlamDust(place, m.bodyW, clock, b.enteredAt + 4360, 28, "#d6b08c");
       for (const p of players.values()) {
         if (!ctx.movable(p)) continue;
         if (p.x < place) {
@@ -240,17 +226,11 @@ const oniSpec: EntranceSpec = {
     if (!attack0) return HIDDEN;
     if (elapsed < 2500) return HIDDEN;
     if (elapsed < 2620) {
-      const half = Math.max(3, oniLensHalfWidth(m, elapsed));
       return layout({
         draw: true,
         x: Math.round(place),
         feetY: floorY,
-        clipLens: {
-          cx: Math.round(place),
-          halfW: Math.round(half),
-          top: Math.round(m.top),
-          bottom: Math.round(floorY),
-        },
+        clipLens: { columns: oniLensColumns(m, place, floorY, elapsed) },
         frame: at(attack, 1, attack0),
       });
     }
@@ -383,15 +363,17 @@ const serpentSpec: EntranceSpec = {
       once("drop" + k, atMs, () => {
         if (!switches.overlayFx) return;
         const bx = serpentBulgeX(place, elapsed) ?? width;
+        const c = cellPx();
+        const dir = elapsed < 1300 ? -1 : 1;
         for (let j = 0; j < 2; j++) {
           spawnParticle({
-            x: bx + (frac(k * 2 + j, 71) - 0.5) * 20,
-            y: floorY - 2 * frac(k * 2 + j, 72) * 6,
+            x: bx + dir * 18 * c + (frac(k * 2 + j, 71) - 0.5) * 6 * c,
+            y: floorY - 2 * c,
             vx: (frac(k * 2 + j, 73) - 0.5) * 120,
-            vy: -80 - frac(k * 2 + j, 74) * 120,
+            vy: -160 - frac(k * 2 + j, 74) * 200,
             gravity: 700,
-            size: 2,
-            color: "#ccfbf1",
+            size: j === 0 ? 2 * c : c,
+            color: j === 0 ? "#ccfbf1" : "#2dd4bf",
             life: 450,
             born: clock,
           });
@@ -500,6 +482,7 @@ const bronzeSpec: EntranceSpec = {
   ],
   hush: [2150, 2600],
   drawProps: (m, place, floorY, elapsed) => {
+    drawBronzeHeat(floorY, elapsed);
     drawBronzeSteam(m, place, floorY, elapsed);
     if (switches.overlayFx)
       drawShoutProper([3600, 3730, 3860], "#fdba74", place - 0.35 * m.bodyW, m.top + 0.3 * m.bodyH, elapsed);
@@ -569,7 +552,7 @@ const bronzeSpec: EntranceSpec = {
   step: (ctx) => {
     const { b, m, place, floorY, clock, elapsed, once, times } = ctx;
     const stepTimes = [200, 750, 1250, 1700, 2100];
-    const stepSparks = [6, 8, 10, 12, 14];
+    const stepSparks = [10, 12, 14, 16, 18];
     const stepHops = [-80, -100, -125, -150, -185];
     for (let i = 0; i < stepTimes.length; i++) {
       const atMs = stepTimes[i] ?? 0;
@@ -577,20 +560,35 @@ const bronzeSpec: EntranceSpec = {
         playSound("clank", i);
         if (!switches.overlayFx) return;
         const c = cellPx();
-        const baseX = width - 60 * scaleK() * i;
+        const k = scaleK();
+        const baseX = width - 60 * k * i;
         for (let j = 0; j < (stepSparks[i] ?? 0); j++) {
           spawnParticle({
-            x: baseX - frac(j + i, 91) * 20,
+            x: baseX - frac(j + i, 91) * 60 * k,
             y: floorY - c - frac(j + i, 92) * 6 * c,
-            vx: -60 - frac(j + i, 93) * 180,
-            vy: -120 - frac(j + i, 94) * 160,
+            vx: (frac(j + i, 93) - 0.7) * 420,
+            vy: -320 - frac(j + i, 94) * 300,
             gravity: 700,
-            size: c,
+            size: j % 2 === 0 ? 3 * c : 2 * c,
             color: j % 3 === 0 ? "#fde047" : j % 3 === 1 ? "#fb923c" : "#ffffff",
-            life: 500,
+            life: 800,
+            hold: 0.6,
             born: clock,
           });
         }
+        spawnDust(baseX, 200 * k, clock, {
+          count: 8,
+          minSpeed: 60,
+          maxSpeed: 300,
+          sizes: [2 * c, 3 * c],
+          spread: 0.25,
+          life: 500,
+          drag: 3,
+          riseMax: 40,
+          alpha0: 0.9,
+          atFloor: true,
+          entrance: true,
+        });
         const hop = stepHops[i] ?? 0;
         for (const p of players.values()) if (ctx.movable(p)) p.vy = hop;
       });
@@ -599,19 +597,26 @@ const bronzeSpec: EntranceSpec = {
       playSound("hammer");
       if (!switches.overlayFx) return;
       spawnChunks(place, floorY, m.bodyW, clock, clock, "bronze-giant");
-      spawnDust(place, m.bodyW, clock, {
-        count: 36,
-        sizes: [4, 6],
-        spread: 0.4,
-        life: 650,
-        entrance: true,
-        atFloor: true,
-      });
+      spawnSlamDust(place, m.bodyW, clock, b.enteredAt + 3230, 40);
+      const c = cellPx();
+      for (let i = 0; i < 28; i++) {
+        spawnParticle({
+          x: place - 0.7 * m.bodyW,
+          y: floorY - c,
+          vx: (frac(i, 105) - 0.5) * 1400,
+          vy: -320 - frac(i, 106) * 480,
+          gravity: 900,
+          size: i % 2 === 0 ? 3 * c : 2 * c,
+          color: i % 3 === 0 ? "#fde047" : i % 3 === 1 ? "#fb923c" : "#ffffff",
+          life: 600,
+          hold: 0.5,
+          born: clock,
+        });
+      }
     });
     once("steam", 3300, () => playSound("steam"));
     once("roar", 3600, () => playSound("roar"));
     if (switches.overlayFx && elapsed >= 3230 && elapsed < 3730) {
-      const c = cellPx();
       const k = scaleK();
       const hammerX = place - 0.7 * m.bodyW;
       const p = clamp01((elapsed - 3230) / 500);
@@ -630,23 +635,6 @@ const bronzeSpec: EntranceSpec = {
           vx: dir * 300 * k * distF,
           anim: "dodge",
           animMs: 500,
-        });
-      }
-      for (let i = 0; i < 3; i++) {
-        const side = i % 2 === 0 ? -1 : 1;
-        const fx0 = side < 0 ? leftFront : rightFront;
-        const cx = fx0 + side * frac(i + Math.floor(elapsed / 40), 101) * 6 * c;
-        spawnParticle({
-          x: cx,
-          y: floorY - (3 + frac(i + Math.floor(elapsed / 40), 102) * 5) * c,
-          vx: side * (60 + frac(i, 103) * 160),
-          vy: -120 - frac(i, 104) * 120,
-          gravity: 700,
-          size: c,
-          color: i % 3 === 0 ? "#fde047" : i % 3 === 1 ? "#fb923c" : "#ffffff",
-          life: 300,
-          born: clock,
-          tag: "shock",
         });
       }
     }

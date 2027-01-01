@@ -84,6 +84,32 @@ export function spawnDust(bx: number, bodyW: number, clock: number, opts: DustOp
     });
   }
 }
+/** The slam dust shared by the drop and the golem and dragon landings. */
+export function spawnSlamDust(
+  place: number,
+  bodyW: number,
+  clock: number,
+  moveAt: number,
+  count: number,
+  color?: string,
+) {
+  const c = cellPx();
+  spawnDust(place, bodyW, clock, {
+    count,
+    minSpeed: 300,
+    maxSpeed: 1500,
+    sizes: [2 * c, 3 * c, 4 * c],
+    spread: 0.4,
+    life: 700,
+    moveAt,
+    drag: 3,
+    riseMax: 40,
+    alpha0: 0.9,
+    atFloor: true,
+    entrance: true,
+    ...(color ? { color } : {}),
+  });
+}
 export function stepDust(clock: number) {
   for (let i = dust.length - 1; i >= 0; i--) {
     const d = dust[i];
@@ -310,6 +336,7 @@ export type ParticleOpts = {
   swayPeriod?: number;
   phase?: number;
   alpha0?: number;
+  hold?: number;
   life: number;
   born: number;
   tag?: string;
@@ -328,6 +355,7 @@ type MovingParticle = Required<Pick<ParticleOpts, "x" | "y" | "life" | "born">> 
   swayPeriod: number;
   phase: number;
   alpha0: number;
+  hold: number;
   tag: string;
 };
 export const MAX_MOVING_PARTICLES = 110;
@@ -361,6 +389,7 @@ export function spawnParticle(opts: ParticleOpts) {
     swayPeriod: opts.swayPeriod ?? 1,
     phase: opts.phase ?? 0,
     alpha0: opts.alpha0 ?? 1,
+    hold: opts.hold ?? 0,
     life: opts.life,
     born: opts.born,
     tag: opts.tag ?? "",
@@ -384,12 +413,13 @@ function drawMoving(clock: number) {
     const y = p.y + p.vy * t + 0.5 * p.gravity * t * t;
     const prog = age / p.life;
     ctx.save();
+    const fade = prog < p.hold ? 1 : (1 - prog) / (1 - p.hold);
     if (p.grid && p.colors) {
       const cell = p.growTo > 0 ? p.size + (p.growTo - p.size) * prog : p.size;
-      ctx.globalAlpha *= p.alpha0 * (1 - prog);
+      ctx.globalAlpha *= p.alpha0 * fade;
       drawGrid(ctx, p.grid, p.colors, Math.round(x), Math.round(y), Math.max(1, Math.round(cell)));
     } else {
-      ctx.globalAlpha *= p.alpha0 * (1 - prog);
+      ctx.globalAlpha *= p.alpha0 * fade;
       ctx.fillStyle = p.color;
       ctx.fillRect(Math.round(x), Math.round(y), Math.round(p.size), Math.round(p.size));
     }

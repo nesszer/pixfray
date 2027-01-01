@@ -478,6 +478,9 @@ const spritesMod = await load("overlay-sprites");
 const drawMod = await load("overlay-draw");
 const demoMod = await load("overlay-demo");
 const syncMod = await load("overlay-sync");
+const nameMod = await load("overlay-boss-name");
+const entrancesMod = await load("overlay-boss-entrances");
+const particlesMod = await load("overlay-boss-particles");
 
 stage.resize();
 await stage.configure();
@@ -988,9 +991,10 @@ test("fall, slam freeze, jolt, dust, chunks, knockback, roar, name and sign", ()
   assert.ok(sliding.length > 0, "name slides into the sign");
   const slideFont = Math.max(...sliding.map((o) => Number(o.effectiveFontPx)));
   assert.ok(slideFont < 90 && slideFont > 22, "slide font shrinks between 96 and 22: " + slideFont);
-  assert.ok(
+  assert.equal(
     sliding.some((o) => isColor(o.fillStyle, "#fb7185")),
-    "accent edge stays through the slide",
+    false,
+    "red drop layer dropped as slide starts",
   );
   list = bossFrame(base + 3600);
   assert.equal(fillRectsOf(list, "#fb7185").length, 0, "no red bar fill at 3600");
@@ -1942,4 +1946,242 @@ test("docs describe the six specialized entrances, the limits, the fx=off list, 
     1,
     "there must be only one boss changes fragment: " + fragments.join(", "),
   );
+});
+
+// ---------- 11. big name touches and clipping ----------
+const bigNameInput = (bossId: string, name: string, age: number) => ({
+  name,
+  bossId,
+  accent: "#fb7185",
+  accentOffset: 5,
+  m: {
+    h0: 60,
+    rawW: 126,
+    cellW: 126,
+    cellH: 90,
+    centerX: 1536,
+    bottomY: 900,
+    scale: 3,
+    bodyW: 378,
+    bodyH: 270,
+    top: 630,
+  },
+  place: 1536,
+  elapsed: 10_000 + age,
+  nameAt: 10_000,
+  nameHoldEnd: 10_500,
+  signAt: 10_700,
+});
+const drawBigNameAt = (bossId: string, name: string, age: number) => {
+  resetOps();
+  clock = 10_000 + age;
+  nameMod.drawBigName(bigNameInput(bossId, name, age));
+  return [...ops];
+};
+
+test("serpent big name draws without a clip from 120 ms on", () => {
+  const early = drawBigNameAt("eight-head-serpent", "Eight Head Serpent", 40);
+  assert.ok(textOf(early, "Eight Head Serpent").length > 0, "serpent name draws during the arrival");
+  assert.ok(ofType(early, "clip").length > 0, "serpent name is clipped while it rises from its baseline");
+  const later = drawBigNameAt("eight-head-serpent", "Eight Head Serpent", 200);
+  assert.ok(textOf(later, "Eight Head Serpent").length > 0, "serpent name still draws at name + 200 ms");
+  assert.equal(ofType(later, "clip").length, 0, "serpent name has no clip at name + 200 ms");
+});
+
+test("no boss touch draws before its arrival ends, except the oni cut line", () => {
+  const six: [string, string][] = [
+    ["golem", "Golem"],
+    ["frost-dragon", "Frost Dragon"],
+    ["ancient-treant", "Ancient Treant"],
+    ["shuten-oni", "Shuten Oni"],
+    ["eight-head-serpent", "Eight Head Serpent"],
+    ["bronze-giant", "Bronze Giant"],
+  ];
+  for (const [id, name] of six) {
+    const early = drawBigNameAt(id, name, 40);
+    assert.ok(textOf(early, name).length > 0, `${id}: big name draws during the arrival`);
+    const fills = ofType(early, "fillRect");
+    if (id === "shuten-oni") {
+      assert.ok(
+        fills.length > 0 && fills.every((o) => isColor(o.fillStyle, "#ef4444")),
+        "shuten-oni: only the red cut line shows before the arrival ends",
+      );
+    } else {
+      assert.equal(fills.length, 0, `${id}: no touch before the arrival ends`);
+    }
+    const after = drawBigNameAt(id, name, 200);
+    assert.ok(ofType(after, "fillRect").length > 0, `${id}: touch draws after the arrival ends`);
+  }
+});
+
+// ---------- 12. hit flash, drop grit and shout arcs, caps and silent close ----------
+test("hits and the win fall flash the boss with effects on and off", () => {
+  for (const fxOn of [true, false]) {
+    resetAll();
+    stage.switches.overlayFx = fxOn;
+    const base = 5_000_000 + (fxOn ? 0 : 100_000);
+    spawnPlayer("u1", 900);
+    clock = base;
+    bossMod.clearBoss();
+    bossMod.acceptBoss(
+      OPEN({ openedAt: base, closesAt: base + 90_000, bossId: "golem", name: "Golem", hp: 40, maxHp: 40 }),
+      base,
+      true,
+    );
+    const flashOf = (list: Op[]) =>
+      bodyDraws(list, "golem").some((o) => {
+        // as: the fake offscreen canvas records its filter marker on __filter
+        const img = o.image as Record<string, unknown> | null;
+        return String(img?.__filter ?? "").includes("brightness(2.2)");
+      });
+    bossMod.acceptBoss(
+      OPEN({
+        openedAt: base,
+        closesAt: base + 90_000,
+        bossId: "golem",
+        name: "Golem",
+        hp: 20,
+        maxHp: 40,
+        hit: { n: 1, userId: "u1", name: "u1", damage: 20 },
+      }),
+      base,
+    );
+    let hitFlash = false;
+    for (let t = base; t <= base + 1500; t += 20) {
+      if (flashOf(fullFrame(t))) hitFlash = true;
+    }
+    assert.equal(hitFlash, true, `hit flash on boss with fx ${fxOn ? "on" : "off"}`);
+    const t2 = base + 1520;
+    bossMod.acceptBoss(
+      OPEN({
+        openedAt: base,
+        closesAt: base + 90_000,
+        bossId: "golem",
+        name: "Golem",
+        hp: 0,
+        maxHp: 40,
+        hit: { n: 2, userId: "u1", name: "u1", damage: 20 },
+        result: {
+          won: true,
+          hitters: 1,
+          top: { userId: "u1", name: "u1", damage: 20 },
+          pay: 10,
+          paid: ["u1"],
+        },
+      }),
+      t2,
+    );
+    let winAt = 0;
+    let winFlash = false;
+    for (let t = t2; t <= t2 + 3000 && !winAt; t += 20) {
+      const frame = fullFrame(t);
+      if (bossMod.bossDebug().phase === "win") {
+        winAt = t;
+        if (flashOf(frame)) winFlash = true;
+      }
+    }
+    assert.ok(winAt > 0, `win phase starts with fx ${fxOn ? "on" : "off"}`);
+    for (let t = winAt + 20; t <= winAt + 200; t += 20) {
+      if (flashOf(fullFrame(t))) winFlash = true;
+    }
+    assert.equal(winFlash, true, `win fall flash on boss with fx ${fxOn ? "on" : "off"}`);
+  }
+});
+
+test("drop grit is spread evenly and shout arcs lie over the boss", () => {
+  resetAll();
+  const base = 5_300_000;
+  openBoss(base);
+  const list = bossFrame(base + 1350);
+  const grit = gritRects(list);
+  assert.equal(grit.length, 18, "beat 4 spawns 18 grit squares");
+  const xs = grit.map((o) => rectWorld(o).centerX).sort((a, b) => a - b);
+  for (let i = 0; i < 18; i++) {
+    const x = xs[i] ?? 0;
+    const low = (i * 1920) / 18 - 3;
+    const high = ((i + 1) * 1920) / 18 + 3;
+    assert.ok(x >= low && x <= high, `grit square ${i} at ${x} lies in its even band [${low}, ${high}]`);
+  }
+  resetAll();
+  openBoss(base);
+  const roarList = bossFrame(base + 2600);
+  const shoutIndex = roarList.findIndex((o) => o.type === "fillRect" && isColor(o.fillStyle, "#f8fafc"));
+  assert.ok(shoutIndex >= 0, "shout arc squares draw at 2600");
+  const draws = bodyDraws(roarList, "mystery-boss");
+  const lastBody = draws[draws.length - 1];
+  assert.ok(lastBody, "boss body draws at 2600");
+  const lastBodyIndex = roarList.lastIndexOf(lastBody);
+  assert.ok(shoutIndex > lastBodyIndex, "shout arcs draw over the boss body");
+});
+
+test("particle caps hold for all six entrances", () => {
+  const ids = ["golem", "frost-dragon", "ancient-treant", "shuten-oni", "eight-head-serpent", "bronze-giant"];
+  for (const id of ids) {
+    resetAll();
+    const base = 5_500_000;
+    for (let i = 0; i < 30; i++) spawnPlayer("f" + i, ((i + 0.5) * 1920) / 30);
+    openBoss(base, { bossId: id, name: id });
+    const endAt = entrancesMod.entranceFor(id).times.endAt;
+    const check = (t: number) => {
+      bossFrame(base + t);
+      const counts = particlesMod.bossParticleCounts();
+      assert.ok(counts.moving <= 110, `${id} at ${t}: moving ${counts.moving} over 110`);
+      assert.ok(counts.grit <= 48, `${id} at ${t}: grit ${counts.grit} over 48`);
+      assert.ok(counts.dust <= 40, `${id} at ${t}: dust ${counts.dust} over 40`);
+      assert.ok(counts.chunks <= 14, `${id} at ${t}: chunks ${counts.chunks} over 14`);
+      assert.ok(counts.flying <= 5, `${id} at ${t}: flying ${counts.flying} over 5`);
+    };
+    for (let t = 0; t < endAt; t += 20) check(t);
+    check(endAt);
+    const atEnd = particlesMod.bossParticleCounts();
+    assert.equal(atEnd.moving, 0, `${id}: moving particles cleared at endAt`);
+    assert.equal(atEnd.grit, 0, `${id}: grit cleared at endAt`);
+    assert.equal(atEnd.dust, 0, `${id}: dust cleared at endAt`);
+    assert.equal(atEnd.chunks, 0, `${id}: chunks cleared at endAt`);
+    assert.equal(atEnd.flying, 0, `${id}: flying boulders cleared at endAt`);
+    for (let i = 0; i < 150; i++) {
+      particlesMod.spawnParticle({ x: i, y: 0, life: 1000, born: clock });
+    }
+    assert.equal(particlesMod.movingParticleCount(), 110, "moving particle list caps at 110");
+    particlesMod.clearBossParticles();
+  }
+});
+
+test("a silent close at any moment of any entrance leaves nothing behind", () => {
+  const ids = ["golem", "frost-dragon", "ancient-treant", "shuten-oni", "eight-head-serpent", "bronze-giant"];
+  for (const id of ids) {
+    const times = entrancesMod.entranceFor(id).times;
+    const moments: number[] = [];
+    for (let m = 50; m < times.endAt; m += 250) moments.push(m);
+    moments.push(times.endAt);
+    for (const moment of moments) {
+      resetAll();
+      const base = 6_000_000;
+      const fighters = [spawnPlayer("a", 300), spawnPlayer("b", 900), spawnPlayer("c", 1500)];
+      openBoss(base, { bossId: id, name: id });
+      for (let t = 0; t <= moment; t += 50) fullFrame(base + t);
+      clock = base + moment;
+      bossMod.acceptBoss(OPEN({ openedAt: 0, closesAt: 0, bossId: "", name: "", hp: 0, maxHp: 0 }), base + moment);
+      const counts = particlesMod.bossParticleCounts();
+      assert.equal(counts.moving, 0, `${id} at ${moment}: moving particles cleared`);
+      assert.equal(counts.grit, 0, `${id} at ${moment}: grit cleared`);
+      assert.equal(counts.dust, 0, `${id} at ${moment}: dust cleared`);
+      assert.equal(counts.chunks, 0, `${id} at ${moment}: chunks cleared`);
+      assert.equal(counts.flying, 0, `${id} at ${moment}: flying boulders cleared`);
+      const beforeStands = moment < times.standsAt;
+      if (beforeStands) {
+        assert.equal(bossMod.bossShowing(), false, `${id} at ${moment}: boss gone before it stands`);
+      } else {
+        assert.equal(bossMod.bossDebug().phase, "silent", `${id} at ${moment}: walks off from standsAt`);
+      }
+      const after = bossFrame(base + moment + 10);
+      assert.equal(ofType(after, "clip").length, 0, `${id} at ${moment}: no clip left behind`);
+      if (beforeStands) {
+        assert.equal(ofType(after, "fillRect").length, 0, `${id} at ${moment}: nothing drawn before it stands`);
+      }
+      for (let t = base + moment; t <= base + moment + 2100; t += 20) fullFrame(t);
+      assert.equal(bossMod.bossShowing(), false, `${id} at ${moment}: boss gone after the walk-off`);
+      for (const p of fighters) assert.equal(p.y, 0, `${id} at ${moment}: fighter back on the floor`);
+    }
+  }
 });

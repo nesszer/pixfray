@@ -10,7 +10,8 @@ import type { ArenaDuel } from "./parse.ts";
 import { LATE_SKIP_MS, NAME_AT, ROAR_END, ROAR_START, clamp01 } from "./overlay-boss-rules.ts";
 import { entranceFor } from "./overlay-boss-entrances.ts";
 import type { EntranceSpec, StepCtx } from "./overlay-boss-entrances.ts";
-import { cellPx, clearProps, drawBronzeShock, scaleK } from "./overlay-boss-props.ts";
+import { cellPx, scaleK } from "./overlay-boss-props.ts";
+import { clearProps, drawBronzeShock } from "./overlay-boss-props-extra.ts";
 import type { BossMetrics, BodyLayout } from "./overlay-boss-props.ts";
 import {
   bossParticlesShowing,
@@ -349,6 +350,7 @@ export function drawEntranceThrows(b: EntranceBoss, m: Metrics, place: number, c
   if (b.phase === "active" && b.fresh) {
     const spec = entranceFor(b.bossId);
     const elapsed = clock - b.enteredAt;
+    if (elapsed < spec.times.endAt) spec.drawOver?.(m, place, height - FLOOR, elapsed);
     if (spec.id === "bronze-giant" && elapsed < spec.times.endAt) drawBronzeShock(m, place, height - FLOOR, elapsed);
   }
   const c = cellPx();

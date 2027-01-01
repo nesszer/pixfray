@@ -9,8 +9,58 @@ import type { BossShow } from "../src/served/parse.ts";
 const g = globalThis as unknown as Record<string, unknown>;
 g.location ??= { search: "?arena=1&channel=test" };
 g.localStorage ??= { getItem: () => null, setItem() {}, removeItem() {} };
-g.document ??= { querySelector: () => null, createElement: () => ({ getContext: () => null }) };
+const drawnFills: { color: string; x: number; y: number; w: number; h: number }[] = [];
+const stageDraw = {
+  canvas: { width: 1920, height: 1080, style: {} },
+  fillStyle: "",
+  strokeStyle: "",
+  globalAlpha: 1,
+  font: "",
+  textBaseline: "alphabetic",
+  lineJoin: "round",
+  imageSmoothingEnabled: false,
+  save() {},
+  restore() {},
+  translate() {},
+  scale() {},
+  rotate() {},
+  setTransform() {},
+  clearRect() {},
+  fillRect(x: number, y: number, w: number, h: number) {
+    drawnFills.push({ color: this.fillStyle, x, y, w, h });
+  },
+  strokeRect() {},
+  drawImage() {},
+  fillText() {},
+  strokeText() {},
+  measureText(text: string) {
+    return { width: Math.max(1, text.length * 10) };
+  },
+  beginPath() {},
+  rect() {},
+  clip() {},
+  fill() {},
+  stroke() {},
+  createRadialGradient() {
+    return { addColorStop() {} };
+  },
+  setLineDash() {},
+};
+const stageCanvas = {
+  width: 1920,
+  height: 1080,
+  style: {},
+  getContext: () => stageDraw,
+};
+stageDraw.canvas = stageCanvas;
+g.document ??= {
+  querySelector: (selector: string) => (selector === "#stage" ? stageCanvas : null),
+  createElement: () => ({ getContext: () => null }),
+};
 g.window ??= g;
+g.innerWidth = 1920;
+g.innerHeight = 1080;
+g.devicePixelRatio = 1;
 
 const bossMod = await import("../src/served/overlay-boss.ts");
 const stage = await import("../src/served/overlay-stage.ts");
@@ -18,6 +68,7 @@ const rules = await import("../src/served/overlay-boss-rules.ts");
 const entrance = await import("../src/served/overlay-boss-entrance.ts");
 const { createArenaClient } = await import("../src/served/arena-client.ts");
 const spritesMod = await import("../src/served/overlay-sprites.ts");
+const bossProps = await import("../src/served/overlay-boss-props.ts");
 const { acceptBoss, clearBoss, bossShowing, bossDebug, drawBossBack, bossScale, bossPlaceX, BOSS_CAPS, step } = bossMod;
 stage.setArenaSettled(true);
 
@@ -966,4 +1017,223 @@ test("the next boss that opens during an ending replaces it and plays its whole 
     assert.equal(bossDebug().phase, "active");
     clearBoss();
   }
+});
+
+test("a fighter at the left edge of the stage is frozen by the breath when frames come 40 ms apart", () => {
+  resetBossTest();
+  stage.resize();
+  const base = 7_100_000;
+  const p = stage.spawn("edge", { userId: "edge", label: "Edge", x: 0 });
+  assert.ok(p);
+  acceptBoss(OPEN({ openedAt: base, closesAt: base + 90_000, bossId: "frost-dragon", name: "Frost Dragon" }), base);
+  for (let t = 3250; t < 3850; t += 40) step(base + t);
+  assert.equal(entrance.isFighterFrozen(p, base + 3810), true, "the breath reaches the left edge between frames");
+  resetBossTest();
+});
+
+test("all five golem boulders carry glow colors at 2550", () => {
+  resetBossTest();
+  stage.resize();
+  const base = 7_200_000;
+  acceptBoss(OPEN({ openedAt: base, closesAt: base + 90_000, bossId: "golem", name: "Golem" }), base);
+  drawnFills.length = 0;
+  drawBossBack(base + 2550);
+  const glowColor = bossProps.BOULDER_GLOW_COLORS.Y ?? "";
+  const yRunsPerGrid = bossProps.BOULDER_GLOW_ROWS.reduce((sum, row) => {
+    let runs = 0;
+    for (let i = 0; i < row.length; i++) if (row[i] === "Y" && row[i - 1] !== "Y") runs++;
+    return sum + runs;
+  }, 0);
+  const glowFills = drawnFills.filter((f) => f.color === glowColor);
+  assert.equal(glowFills.length, 5 * yRunsPerGrid, "every boulder glows through its cracks at 2550");
+  resetBossTest();
+});
+
+test("treant cracks reach the treant's place from both sides by 1000 ms", () => {
+  resetBossTest();
+  stage.resize();
+  const base = 7_300_000;
+  acceptBoss(OPEN({ openedAt: base, closesAt: base + 90_000, bossId: "ancient-treant", name: "Ancient Treant" }), base);
+  drawnFills.length = 0;
+  drawBossBack(base + 1000);
+  const place = bossPlaceX(88, bossScale(88, 60, 1080), stage.width);
+  const crackFills = drawnFills.filter((f) => f.color === "#84cc16" || f.color === "#1c1410");
+  assert.ok(crackFills.length > 0, "treant cracks are drawn at 1000 ms");
+  const leftNear = crackFills.filter((f) => f.x < place && f.x + f.w >= place - 30);
+  const rightNear = crackFills.filter((f) => f.x >= place && f.x <= place + 30);
+  assert.ok(leftNear.length > 0, "a left crack cell sits within 30 px of the treant");
+  assert.ok(rightNear.length > 0, "a right crack cell sits within 30 px of the treant");
+  resetBossTest();
+});
+
+test("the oni cut is pointed: twice as tall at its middle as at its second column from either end", () => {
+  resetBossTest();
+  stage.resize();
+  const base = 7_400_000;
+  acceptBoss(OPEN({ openedAt: base, closesAt: base + 90_000, bossId: "shuten-oni", name: "Shuten Oni" }), base);
+  drawnFills.length = 0;
+  drawBossBack(base + 2590);
+  const dark = drawnFills.filter((f) => f.color === "#1c0508").sort((a, b) => a.x - b.x);
+  assert.ok(dark.length >= 5, "the cut is built from columns");
+  const mid = dark[Math.floor(dark.length / 2)];
+  const nearEnd = dark[1];
+  const nearOtherEnd = dark[dark.length - 2];
+  assert.ok(mid && nearEnd && nearOtherEnd, "middle and end columns exist");
+  assert.ok(mid.h >= 2 * nearEnd.h, `middle ${mid.h} vs left end ${nearEnd.h}`);
+  assert.ok(mid.h >= 2 * nearOtherEnd.h, `middle ${mid.h} vs right end ${nearOtherEnd.h}`);
+  resetBossTest();
+});
+
+test("serpent water is a dome: the middle columns stand well above the outer ones at 2680 ms", () => {
+  resetBossTest();
+  stage.resize();
+  const base = 7_500_000;
+  const c = bossProps.cellPx();
+  const bodyH = bossMod.bossScale(46, stage.size, stage.height) * 46;
+  const bodyW = 126 * bossMod.bossScale(46, stage.size, stage.height);
+  const place = bossPlaceX(126, bossMod.bossScale(46, stage.size, stage.height), stage.width);
+  acceptBoss(
+    OPEN({ openedAt: base, closesAt: base + 90_000, bossId: "eight-head-serpent", name: "Eight Head Serpent" }),
+    base,
+  );
+  drawnFills.length = 0;
+  drawBossBack(base + 2680);
+  const columns = drawnFills.filter(
+    (f) => (f.color === "#2dd4bf" || f.color === "#0f766e") && f.h > 2 * c + 1 && f.w === 2 * c,
+  );
+  assert.ok(columns.length >= 4, `water columns drawn at 2680 ms: ${columns.length}`);
+  const centered = columns.map((f) => ({ top: f.y, cx: f.x + f.w / 2 }));
+  const outerLeft = centered.reduce((a, b) => (b.cx < a.cx ? b : a));
+  const outerRight = centered.reduce((a, b) => (b.cx > a.cx ? b : a));
+  const outerTop = Math.min(outerLeft.top, outerRight.top);
+  const middle = centered.filter((col) => Math.abs(col.cx - place) <= (0.8 * bodyW) / 6);
+  assert.ok(middle.length > 0, "middle third columns exist");
+  const midTop = Math.min(...middle.map((col) => col.top));
+  assert.ok(
+    outerTop - midTop >= 0.3 * bodyH,
+    `middle water ${midTop} must be at least 0.3 bodyH above outer water ${outerTop}`,
+  );
+  resetBossTest();
+});
+
+test("bronze shock wave has no wide bar on the floor at 3600 ms", () => {
+  resetBossTest();
+  stage.resize();
+  const base = 7_600_000;
+  const c = bossProps.cellPx();
+  const floorY = stage.height - stage.FLOOR;
+  acceptBoss(OPEN({ openedAt: base, closesAt: base + 90_000, bossId: "bronze-giant", name: "Bronze Giant" }), base);
+  drawnFills.length = 0;
+  drawBossBack(base + 3600);
+  bossMod.drawBossThrows(base + 3600);
+  const shockColors = new Set(["#fde047", "#fb923c", "#f97316", "#ffffff"]);
+  const band = drawnFills.filter(
+    (f) => shockColors.has(f.color) && f.y + f.h > floorY - 10 * c && f.y < floorY + 3 * c,
+  );
+  assert.ok(band.length > 0, "shock crest and trail squares are drawn at 3600 ms");
+  const widest = Math.max(...band.map((f) => f.w));
+  assert.ok(widest <= 4 * c, `widest shock rectangle ${widest} must not exceed 4c (${4 * c})`);
+  resetBossTest();
+});
+
+test("serpent bulge is wide at 1000 ms", () => {
+  resetBossTest();
+  stage.resize();
+  const base = 7_700_000;
+  acceptBoss(
+    OPEN({ openedAt: base, closesAt: base + 90_000, bossId: "eight-head-serpent", name: "Eight Head Serpent" }),
+    base,
+  );
+  drawnFills.length = 0;
+  drawBossBack(base + 1000);
+  const c = bossProps.cellPx();
+  const green = drawnFills.filter((f) => f.color === "#166534");
+  assert.ok(green.length > 0, "the bulge is drawn at 1000 ms");
+  const left = Math.min(...green.map((f) => f.x));
+  const right = Math.max(...green.map((f) => f.x + f.w));
+  assert.ok(right - left >= 20 * c, `bulge green span ${right - left} at least 20c (${20 * c})`);
+  resetBossTest();
+});
+
+test("bronze footsteps throw big sparks near the right edge at 1000 ms", () => {
+  resetBossTest();
+  stage.resize();
+  const base = 7_800_000;
+  acceptBoss(OPEN({ openedAt: base, closesAt: base + 90_000, bossId: "bronze-giant", name: "Bronze Giant" }), base);
+  for (let t = 0; t <= 1000; t += 20) step(base + t);
+  drawnFills.length = 0;
+  drawBossBack(base + 1000);
+  bossMod.drawBossThrows(base + 1000);
+  const c = bossProps.cellPx();
+  const sparks = drawnFills.filter(
+    (f) =>
+      (f.color === "#fde047" || f.color === "#fb923c" || f.color === "#ffffff") &&
+      f.w >= 2 * c &&
+      f.h >= 2 * c &&
+      f.x > stage.width * 0.7,
+  );
+  assert.ok(sparks.length >= 8, `bronze: at least 8 big sparks at the right edge, got ${sparks.length}`);
+  resetBossTest();
+});
+
+test("treant crack is one unbroken dark line across the stage at 1000 ms", () => {
+  resetBossTest();
+  stage.resize();
+  const base = 7_900_000;
+  acceptBoss(OPEN({ openedAt: base, closesAt: base + 90_000, bossId: "ancient-treant", name: "Ancient Treant" }), base);
+  drawnFills.length = 0;
+  drawBossBack(base + 1000);
+  const dark = drawnFills.filter((f) => f.color === "#1c1410").sort((a, b) => a.x - b.x);
+  assert.ok(dark.length > 0, "treant crack is drawn at 1000 ms");
+  let reach = 0;
+  for (const f of dark) {
+    if (f.x > reach) assert.ok(f.x - reach <= 1, `treant crack gap ${f.x - reach} at x ${reach}`);
+    reach = Math.max(reach, f.x + f.w);
+  }
+  assert.ok(reach >= stage.width - 1, `treant crack reaches the right edge, reach ${reach}`);
+  resetBossTest();
+});
+
+test("dragon frost creeps in from the right stage edge toward its place at 1200 ms", () => {
+  resetBossTest();
+  stage.resize();
+  const base = 8_000_000;
+  const scale = bossMod.bossScale(88, 60, 1080);
+  const place = bossPlaceX(88, scale, stage.width);
+  acceptBoss(OPEN({ openedAt: base, closesAt: base + 90_000, bossId: "frost-dragon", name: "Frost Dragon" }), base);
+  drawnFills.length = 0;
+  drawBossBack(base + 1200);
+  const ice = drawnFills.filter((f) => f.color === "#7dd3fc");
+  const right = ice.filter((f) => f.x >= place);
+  assert.ok(right.length > 0, "frost is drawn on the right side at 1200 ms");
+  assert.ok(
+    right.some((f) => f.x + f.w >= stage.width - 1),
+    "a frost column touches the right stage edge",
+  );
+  const nearPlace = right.filter((f) => f.x < place + 100);
+  assert.equal(nearPlace.length, 0, "no frost column lies within 100 px right of place yet");
+  resetBossTest();
+});
+
+test("dragon floor jet has no gap between its rectangles at 3750 ms", () => {
+  resetBossTest();
+  stage.resize();
+  const base = 8_100_000;
+  const scale = bossMod.bossScale(88, 60, 1080);
+  const place = bossPlaceX(88, scale, stage.width);
+  const bodyW = 88 * scale;
+  const floorY = stage.height - stage.FLOOR;
+  acceptBoss(OPEN({ openedAt: base, closesAt: base + 90_000, bossId: "frost-dragon", name: "Frost Dragon" }), base);
+  drawnFills.length = 0;
+  drawBossBack(base + 3750);
+  const floorJet = drawnFills
+    .filter((f) => f.color === "#bae6fd" && f.y + f.h === floorY && f.x + f.w <= place - 0.85 * bodyW + 1)
+    .sort((a, b) => a.x - b.x);
+  assert.ok(floorJet.length > 4, `floor jet rectangles drawn at 3750 ms: ${floorJet.length}`);
+  let reach = 0;
+  for (const f of floorJet) {
+    if (f.x > reach) assert.ok(f.x - reach <= 1, `floor jet gap ${f.x - reach} at x ${reach}`);
+    reach = Math.max(reach, f.x + f.w);
+  }
+  resetBossTest();
 });
