@@ -10,7 +10,8 @@ import type { RoomEventsub } from "./parse.ts";
 import type { GameEvent } from "./model.ts";
 import type { BotMessage } from "./room-shared.ts";
 import { normalizeUsername, randomHex, validUserId } from "./room-shared.ts";
-import { botCommand, botTargetRefusal, checkAccountAge, processChatMessage, QUICK_COMMANDS } from "./room-bot.ts";
+import { botCommand, checkAccountAge, processChatMessage, QUICK_COMMANDS } from "./room-bot.ts";
+import { botTargetRefusal } from "./bot-target.ts";
 import { streamNews } from "./room-economy.ts";
 import type { ChannelRoom } from "./channel.ts";
 

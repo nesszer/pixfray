@@ -2,6 +2,7 @@ import { NEW_ACCOUNT_MS, parseGameCommand, QUICK_ROLLS, reduceGame } from "./gam
 import { logRoomEvent } from "./developer.ts";
 import { count, trace } from "./tracker.ts";
 import { CHAT_BOTS } from "./chat-bots.ts";
+import { botTargetRefusal } from "./bot-target.ts";
 import { botDropText } from "./eventsub.ts";
 import { sendChatTo } from "./chat-adapter.ts";
 import { channelPlatform, platformLoginPattern } from "./platforms.ts";
@@ -103,29 +104,6 @@ type BotCtx = { origin: string; subscriptionId: string };
 type CommandReply = { reply: string; reason: string };
 
 const BOT_RESERVED_LINES = 4; // of BOT_REPLIES_PER_30S, kept for the bot's own result and expired-challenge lines
-// Commands that refuse the bot account as their target, with the reply (outside the BOT_DEBUG test site).
-const BOT_TARGET_ACTIONS: { [action: string]: string } = {
-  give: "The bot doesn't take dollars. Give them to a rival!",
-};
-/** The refusal line when a command targets the bot account; the single check used by Twitch chat and local chat. */
-export function botTargetRefusal(
-  room: ChannelRoom,
-  target: string,
-  action: string,
-  config: Config,
-  platform: PlatformId,
-  botId: string,
-  debug: boolean,
-): string {
-  if (debug || !BOT_TARGET_ACTIONS[action] || !target) return "";
-  const saved = getProfileByUsername(room, target, config, platform)?.userId;
-  if (
-    (botId !== "" && saved === botId) ||
-    normalizeUsername(target, platform) === normalizeUsername(room.env?.BOT_LOGIN, platform)
-  )
-    return BOT_TARGET_ACTIONS[action]!; // the action is in BOT_TARGET_ACTIONS, so its line is a string
-  return "";
-}
 // !fray e2e (BOT_DEBUG): [who, action, target, expected reasons, gate]. B is the bot account, O the opponent. A gate step
 // starts or answers a duel the next steps need, so the run stops when it fails.
 const E2E_STEPS: [who: "B" | "O", action: string, target: "" | "O", want: string[], gate?: boolean][] = [
@@ -419,22 +397,15 @@ export async function botCommand(
   };
   // BOT_DEBUG (test site): the bot account also plays. "!fray spar" and "!fray e2e" replace the help reply.
   const botId = room.env?.BOT_DEBUG === "1" ? validUserId(msg.botId) : "";
-  const mode = botId ? sub : "",
-    botRefusal = botTargetRefusal(
-      room,
-      input.target,
-      action,
-      state.config,
-      platform,
-      validUserId(msg.botId),
-      botId !== "",
-    );
+  const mode = botId ? sub : "";
   let lines: string[];
   if (mode === "spar" || mode === "e2e")
     lines = await botDebug(room, channel, mode, { ev, words, botId, origin, subscriptionId });
-  else if (botRefusal) {
+  else if (botTargetRefusal(room, input.target, action, state.config, platform, validUserId(msg.botId), botId !== "")) {
     // The bot takes no dollars (bot fights use its fixed fighter, game.ts ensureBotFighter); the test site's sparring bot still plays.
-    lines = [botRefusal];
+    lines = [
+      botTargetRefusal(room, input.target, action, state.config, platform, validUserId(msg.botId), botId !== ""),
+    ];
   } else {
     const since = room.readState(channel).revision;
     const out = await runCommand(room, channel, input, origin, {
