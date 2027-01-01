@@ -124,7 +124,13 @@ type Value<P> = P extends (value: unknown) => Parsed<infer T> ? T : never;
 
 /** /api/session: who is signed in. */
 export const parseSession = shape(
-  { user: opt(orNull(fits({ id: str, login: str, displayName: opt(str) }))), configured: opt(bool), owner: opt(bool) },
+  {
+    user: opt(orNull(fits({ id: str, login: str, displayName: opt(str), platform: opt(str) }))),
+    configured: opt(bool),
+    kickEnabled: opt(bool),
+    kickConfigured: opt(bool),
+    owner: opt(bool),
+  },
   "session",
 );
 export type Session = Value<typeof parseSession>;
@@ -405,6 +411,7 @@ const ROOM_LISTS: Lists = { duels: ["a duel", parseAdminDuel], players: ["a play
 const ADMIN = {
   ...ROOM,
   revision: num,
+  platform: opt(str),
   config: fits(ADMIN_CONFIG),
   configVersion: num,
   overlays: opt(num),
@@ -428,7 +435,7 @@ const ADMIN = {
   checkinTest: opt(orNull(isObject)),
   botCommands: opt(isObject),
   crownOut: opt(listOf(isObject)),
-  points: opt(isObject),
+  points: opt(orNull(isObject)),
 };
 /** GET /api/admin/:channel: the room's state plus the mod page's panels. */
 export type Admin = Omit<Infer<typeof ADMIN>, keyof OneLevel | keyof Room> & Room & Partial<OneLevel>;
@@ -439,7 +446,7 @@ type OneLevel = {
   checkinTest: { until: number; by?: string } | null;
   botCommands: { commands: { name: string; reply: string }[]; counters: { name: string; value: number }[] };
   crownOut: { userId: string; username: string; displayName: string }[];
-  points: PointsPanel;
+  points: PointsPanel | null;
 };
 export const parseAdmin = shape<Spec, Admin>(ADMIN, "admin", ROOM_LISTS);
 /** A snapshot on the mod page's /api/live socket, as far as it reads one. */

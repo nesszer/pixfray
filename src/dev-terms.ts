@@ -18,6 +18,18 @@ export function termsCell(
   );
 }
 
+// Why a sign-up waits for approval (server/channels.ts reviewReasons).
+const REVIEW: Record<string, string | undefined> = {
+  young: "Twitch account under 30 days old",
+  never_streamed: "no past broadcast, not Affiliate or Partner",
+  unchecked: "past broadcasts couldn't be checked",
+  kick_no_subscribers: "Kick channel has no active subscribers (Kick gives no account age)",
+  kick_unchecked: "Kick channel details couldn't be checked",
+};
+
+/** The reasons a channel is waiting for owner approval, in words. */
+export const reviewReasons = (c: Channel) => (c.review ? c.review.reasons : []).map((r) => REVIEW[r] || r).join("; ");
+
 /** The terms summary a channel row shows, or undefined when the owner overview could not list agreements. */
 export function channelTerms(d: Channels, c: Channel | undefined, login: string) {
   return d.termsKnown === false ? undefined : c ? c.terms : d.builtinTerms?.[login];

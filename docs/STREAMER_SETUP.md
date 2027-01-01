@@ -1,6 +1,6 @@
 # Streamer setup
 
-This guide is for a streamer adding PixFray to their Twitch channel. After you sign in (step 1),
+This guide is for a streamer adding PixFray to their Twitch channel (Kick channels work too; see [Kick channels](#kick-channels)). After you sign in (step 1),
 steps 2 to 5 below match the four steps of **Stream setup** on the mod controls page
 (`/admin/?channel=<you>#chat/steps`), in the same order and under the same titles. pixfray.xyz answers
 chat with its own bot account, `pixfray`. Each step holds its own buttons and turns Done by itself
@@ -275,6 +275,41 @@ fighter gets the points back and the bot links the fighter page. **Recent redemp
 latest 20. If a line says Twitch's request queue wasn't updated, the redemption is still pending in
 Twitch's queue: refund or complete it there. If Twitch stops letting PixFray manage the rewards,
 the page asks you to allow them again.
+
+## Kick channels
+
+When the site has Kick switched on, Kick streamers and viewers can use PixFray alongside Twitch. Twitch setup stays
+as described above.
+
+- **Sign in with Kick.** The home page (`/`) and the bare mod page (`/admin/`) show **Sign in with Kick** beside
+  **Sign in with Twitch**. On `/start/` the sign-in button is **Sign in with Kick**, and the sign-up pact asks the
+  same questions with Kick's rules instead of Twitch's. Kick sign-in uses the Kick account you stream on; it asks for
+  permission to read your channel and, for setup, to post chat as the bot and manage your chat subscription.
+- **Eligibility and owner review.** A Kick sign-up turns on at once only when Kick reports active subscribers on the
+  channel (`active_subscribers_count > 0`). A channel with no active subscribers is held for the site owner's review
+  (`kick_no_subscribers`), and a channel whose details could not be checked is held too (`kick_unchecked`); `/start/`
+  says it is waiting for the owner's approval, and you sign in again later to check. The owner approves or turns off
+  Kick channels on `/admin/dev/`.
+- **OBS overlay.** Add the overlay the same way: **Copy link** or the drag tile gives the short link
+  `/o/kick%3A<your-slug>` (for example `/o/kick%3Ademo_ch`), which redirects to
+  `/overlay?channel=kick%3A<your-slug>&arena=1`; `/overlay.html?channel=kick:<your-slug>&arena=1` also works. The
+  overlay, welcome fight and Control room preview behave as on Twitch, and fighters and duels come through the arena
+  socket (Kick has no browser IRC chat).
+- **Kick chat connection.** In Stream setup, **Connect chat** subscribes to your Kick `chat.message.sent` webhook
+  events. PixFray reads your Kick chat and posts duel replies only as the PixFray bot, never as you or another person's
+  account. The bot step never asks you to type `/mod`. If Kick asks for permission again, use **Reconnect Kick**.
+  PixFray keeps a sealed Kick broadcaster token to post those bot replies and manage the chat subscription; turning
+  PixFray off or disconnecting chat removes the subscription, and turning it back on reconnects it when the token is
+  still there.
+- **Kick moderators.** In v1 the Kick mod page is for the broadcaster only: a Kick viewer who is not the broadcaster
+  sees a gate explaining that only your Kick account opens mod controls, and that Kick moderators use chat commands
+  (`!fray off`, `!fray on`, `!resetpair`, `!charac`, `!drop`). Stream setup says the same and has no mod-connect link.
+  Kick channels do not have channel point rewards, so that section is hidden. The **Switch account** link on Stream
+  setup opens `/start/?switch=1&platform=kick`.
+- **Turning PixFray off.** **Turn PixFray off** on Stream setup's **Help & power** section works the same on Kick: it
+  stops the overlay, chat commands and viewer page, keeps fighters, ranks and settings, and unsubscribes Kick chat.
+  **Turn PixFray back on** resumes the channel and reconnects Kick chat when the broadcaster token is stored. The site
+  owner can also turn a Kick channel off and back on from the owner page.
 
 ## Local bridge (YouTube, TikTok, Rumble)
 

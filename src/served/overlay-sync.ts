@@ -450,18 +450,21 @@ export function connect(first?: FirstState) {
         })
       : null;
   if (client) setInterval(refreshLooks, 60_000);
-  const chat = demo
-    ? demoChat()
-    : !channel.includes(":")
-      ? connectChat(channel, {
-          onMessage,
-          onModeration,
-          onStatus(event) {
-            arena.connection = event.state;
-            updateStatus(event.message || "");
-          },
-        })
-      : { disconnect() {} };
+  let chat: { disconnect(): void };
+  if (demo) chat = demoChat();
+  else if (channel.includes(":")) {
+    // Kick has no browser IRC chat: the arena feed carries its events.
+    arena.connection = "arena";
+    chat = { disconnect() {} };
+  } else
+    chat = connectChat(channel, {
+      onMessage,
+      onModeration,
+      onStatus(event) {
+        arena.connection = event.state;
+        updateStatus(event.message || "");
+      },
+    });
   addEventListener(
     "pagehide",
     () => {

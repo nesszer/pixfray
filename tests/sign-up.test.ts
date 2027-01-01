@@ -78,6 +78,8 @@ test("Twitch's answer turns nothing on: no channel, session or stored token unti
     waiting: false,
     termsNeeded: true,
     termsVersion: TERMS_VERSION,
+    platform: "twitch",
+    channel: "nightowl",
   });
   assert.equal(await record(env, "channel:nightowl"), null, "asking again changes nothing");
   assert.equal(store.sumSteps().signin, 0);
@@ -269,6 +271,8 @@ test("a channel held for approval is named as waiting", async (t) => {
     waiting: true,
     termsNeeded: true,
     termsVersion: TERMS_VERSION,
+    platform: "twitch",
+    channel: "nightowl",
   });
   assert.equal((await confirm(env, cookie, "POST", `?user=55&terms=${TERMS_VERSION}`)).body.to, "/start/?error=review");
 });

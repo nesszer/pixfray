@@ -59,7 +59,7 @@ export async function readBody(request: Request, limit: number): Promise<Uint8Ar
   return concat(chunks);
 }
 /** The parts as one byte array. */
-export function concat(parts: Uint8Array[]): Uint8Array {
+export function concat(parts: Uint8Array[]): Uint8Array<ArrayBuffer> {
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let at = 0;
   for (const p of parts) {

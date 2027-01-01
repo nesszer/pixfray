@@ -109,6 +109,8 @@ test("a new streamer agrees in the sign-up: the question names the version, and 
     waiting: false,
     termsNeeded: true,
     termsVersion: TERMS_VERSION,
+    platform: "twitch",
+    channel: "nightowl",
   });
 
   const missing = await confirm(f.env, cookie, "POST", "?user=55");
@@ -161,6 +163,8 @@ test("a known streamer is asked again without an agreement or with an older one,
     waiting: false,
     termsNeeded: true,
     termsVersion: TERMS_VERSION,
+    platform: "twitch",
+    channel: "nightowl",
   });
 
   await record(

@@ -164,26 +164,38 @@ test("non-Twitch without an adapter degrades safely and refuses Twitch-only acti
   t.mock.method(globalThis, "fetch", async () => {
     throw new Error("no Twitch call expected");
   });
-  const channel = "kick:demo_ch";
-  const room = new ChannelRoom(fakeCtx(), asEnv({ INTERNAL_SECRET: INTERNAL }));
-  await connectRoom(room, channel, "kick-sub-1");
-  const sent = await sendAsBot(room, { broadcaster_id: "kick:99", bot_id: "kick:5", origin: "" }, "hello", channel);
-  assert.deepEqual(sent, { out: { sent: false, reason: "platform_unsupported" }, failed: true });
-  assert.equal(await currentStream(room, channel, Date.now()), null);
-  assert.equal(await room.lookupAccount("kick:101"), 0);
-  await room.runAlarm();
-  const env = asEnv({ ...SECRETS, AUTH: memoryAuth() });
-  const roomCall: Parameters<typeof chatAction>[0] = async (_request, _env, _channel, path) =>
-    Response.json(path === "/chat" ? { subscriptionId: "", state: "", message: "" } : {});
-  const url = new URL("https://test.example/admin/?channel=" + channel);
-  await assert.rejects(
-    chatAction(roomCall, env, url, channel, "connectChat"),
-    /Chat connect is not available for kick channels yet/,
-  );
-  await assert.rejects(
-    chatAction(roomCall, env, url, channel, "disconnectChat"),
-    /Chat disconnect is not available for kick channels yet/,
-  );
+  const defaultKick = getChatAdapter("kick");
+  registerChatAdapter({ platform: "kick", caps: PLATFORM_CAPS.kick });
+  try {
+    const channel = "kick:demo_ch";
+    const room = new ChannelRoom(fakeCtx(), asEnv({ INTERNAL_SECRET: INTERNAL }));
+    await connectRoom(room, channel, "kick-sub-1");
+    const sent = await sendAsBot(room, { broadcaster_id: "kick:99", bot_id: "kick:5", origin: "" }, "hello", channel);
+    assert.deepEqual(sent, { out: { sent: false, reason: "platform_unsupported" }, failed: true });
+    assert.equal(await currentStream(room, channel, Date.now()), null);
+    assert.equal(await room.lookupAccount("kick:101"), 0);
+    await room.runAlarm();
+    const env = asEnv({
+      ...SECRETS,
+      AUTH: memoryAuth(),
+      ENABLED_PLATFORMS: "kick",
+      KICK_CLIENT_ID: "kick-app",
+      KICK_CLIENT_SECRET: "kick-secret",
+    });
+    const roomCall: Parameters<typeof chatAction>[0] = async (_request, _env, _channel, path) =>
+      Response.json(path === "/chat" ? { subscriptionId: "", state: "", message: "" } : {});
+    const url = new URL("https://test.example/admin/?channel=" + channel);
+    await assert.rejects(
+      chatAction(roomCall, env, url, channel, "connectChat"),
+      /Chat connect is not available for kick channels yet/,
+    );
+    await assert.rejects(
+      chatAction(roomCall, env, url, channel, "disconnectChat"),
+      /Chat disconnect is not available for kick channels yet/,
+    );
+  } finally {
+    registerChatAdapter(defaultKick);
+  }
 });
 
 test("Kick rooms accept hyphenated names and targets; Twitch stays strict", async (t) => {

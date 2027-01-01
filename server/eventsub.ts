@@ -131,10 +131,10 @@ const HELIX = "https://api.twitch.tv/helix";
 const enc = new TextEncoder();
 const text = (body: string, status: number): Response =>
   new Response(body, { status, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
-const hmacKey = (secret: string, usage: string): Promise<CryptoKey> =>
+const hmacKey = (secret: string, usage: "sign" | "verify"): Promise<CryptoKey> =>
   crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, [usage]);
 // What Twitch signs: the message id, the timestamp and the raw body.
-const signed = (messageId: string, timestamp: string, body: Uint8Array): Uint8Array =>
+const signed = (messageId: string, timestamp: string, body: Uint8Array): Uint8Array<ArrayBuffer> =>
   concat([enc.encode(messageId + timestamp), body]);
 const noContent = (): Response => new Response(null, { status: 204 });
 

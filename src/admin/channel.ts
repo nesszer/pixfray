@@ -5,6 +5,7 @@ import { S, admin, liveChat, mayBroadcast, broadcasterHere, post, load, openTabS
 import { setSectionVisible } from "./sections.ts";
 import { syncHelpBadge } from "./stream.ts";
 import { webHref } from "../safe-href.ts";
+import { channelDisplay } from "../platform-ui.ts";
 
 // ---------- the bot's own text commands (server/botcommands.ts), shown while the PixFray bot reads chat ----------
 let editingCommand = "",
@@ -256,10 +257,10 @@ const powerToggle = $<HTMLButtonElement>("#power-toggle"),
 export function renderPower() {
   const paused = admin().channelState === "paused";
   $("#channel-power").hidden = !mayPower();
-  $("#power-title").textContent = paused ? "PixFray is off on " + CHANNEL : "Turn PixFray off";
+  $("#power-title").textContent = paused ? "PixFray is off on " + channelDisplay(CHANNEL) : "Turn PixFray off";
   $("#power-text").textContent = paused
     ? "The overlay, the chat commands and the viewer page are stopped. Fighters and ranks are kept, so turning it back on picks up where it left off."
-    : `Stops the overlay, the chat commands and the viewer page on ${CHANNEL}. ` +
+    : `Stops the overlay, the chat commands and the viewer page on ${channelDisplay(CHANNEL)}. ` +
       "Fighters and ranks are kept, and you can turn it back on here at any time.";
   powerToggle.textContent = paused ? "Turn PixFray back on" : "Turn PixFray off";
   powerToggle.className = paused ? "btn btn-primary" : "btn btn-danger";
@@ -267,7 +268,7 @@ export function renderPower() {
   note.hidden = !paused;
   if (paused)
     note.replaceChildren(
-      "PixFray is off on " + CHANNEL + ": the overlay, the commands and the viewer page are stopped. ",
+      "PixFray is off on " + channelDisplay(CHANNEL) + ": the overlay, the commands and the viewer page are stopped. ",
       mayPower()
         ? h(
             "a",
@@ -283,7 +284,7 @@ export function renderPower() {
             },
             "Turn it back on",
           )
-        : CHANNEL + " can turn it back on.",
+        : channelDisplay(CHANNEL) + " can turn it back on.",
     );
   syncHelpBadge();
 }

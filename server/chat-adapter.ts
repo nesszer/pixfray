@@ -40,6 +40,9 @@ export type NormalizedChatEvent = {
   isMod: boolean;
 };
 
+/** The result of an hourly subscription reconciliation. */
+export type SubscriptionCheck = { status: string; subscriptionId?: string; createdAt?: number };
+
 /** A platform's chat hooks. Missing operations (or a false capability) degrade cleanly instead of calling Twitch. */
 export type ChatAdapter = {
   platform: PlatformId;
@@ -48,6 +51,8 @@ export type ChatAdapter = {
   sendChat?: (env: Env, line: ChatLine & { channel: string }) => Promise<SendResult>;
   /** Check a channel's chat subscription, when the platform has a subscription to check. */
   checkSubscription?: (env: Env, channel: string, subscriptionId: string) => Promise<string | null>;
+  /** Reconcile a channel's chat subscription (repair or report a new id), when the platform can do more than check. */
+  reconcileSubscription?: (env: Env, channel: string, subscriptionId: string) => Promise<SubscriptionCheck | null>;
   /** Ask whether a channel is live. */
   liveStream?: (env: Env, channel: string) => Promise<{ id: string; startedAt: number } | null>;
   /** When an account was created (ms), 0 when unknown. */
@@ -103,7 +108,7 @@ export function subscriptionCheckDue(
   pendingMs: number,
 ): number | null {
   const adapter = getChatAdapter(channelPlatform(channel) ?? "twitch");
-  if (!adapter.caps.webhookPush || !adapter.checkSubscription) return null;
+  if (!adapter.caps.webhookPush || !(adapter.reconcileSubscription || adapter.checkSubscription)) return null;
   const id = chat?.subscriptionId || "";
   if (!id || id.startsWith("local-")) return null;
   return (Number(chat?.checkedAt) || 0) + (chat?.connected ? checkMs : pendingMs);
@@ -117,6 +122,19 @@ export async function checkChannelSubscription(
 ): Promise<string | null> {
   const adapter = getChatAdapter(channelPlatform(channel) ?? "twitch");
   return adapter.checkSubscription ? adapter.checkSubscription(env, channel, subscriptionId) : null;
+}
+
+/** Reconcile a channel's subscription: the platform's richer hook when present, else its status check. */
+export async function reconcileChannelSubscription(
+  env: Env,
+  channel: string,
+  subscriptionId: string,
+): Promise<SubscriptionCheck | null> {
+  const adapter = getChatAdapter(channelPlatform(channel) ?? "twitch");
+  if (adapter.reconcileSubscription) return adapter.reconcileSubscription(env, channel, subscriptionId);
+  if (!adapter.checkSubscription) return null;
+  const status = await adapter.checkSubscription(env, channel, subscriptionId);
+  return status === null ? null : { status };
 }
 
 /** Send one chat line through the channel's platform adapter; null when chat output is not wired for it. */

@@ -17,6 +17,8 @@ export type Env = {
   INTERNAL_SECRET: string;
   TWITCH_CLIENT_ID: string;
   TWITCH_CLIENT_SECRET: string;
+  KICK_CLIENT_ID?: string; // optional Worker secret: Kick app client id; Kick stays off without it and KICK_CLIENT_SECRET
+  KICK_CLIENT_SECRET?: string; // optional Worker secret: Kick app client secret (server/kick.ts)
   CF_VERSION_METADATA: WorkerVersionMetadata;
   PUBLIC_ORIGIN: string;
   BUILD_VERSION?: string; // package.json version at build time (server/build.ts); public

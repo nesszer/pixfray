@@ -241,13 +241,13 @@ test("a normalized Kick chat event runs a duel in its own room with no Twitch ca
   const twitchRoom = new ChannelRoom(fakeCtx(), asEnv({ INTERNAL_SECRET: INTERNAL }));
   const twitchState = twitchRoom.readState("demo_ch");
   assert.deepEqual([twitchState.players.length, twitchState.duels.length], [0, 0]);
-  // Non-Twitch rooms make no Twitch Helix account-age or chat-subscription checks.
+  // Non-Twitch rooms make no Twitch Helix account-age checks; Kick checks its own subscription through its adapter.
   assert.equal(await room.lookupAccount("kick:101"), 0);
   assert.equal(userIdPlatform("yt:u1"), null);
   assert.equal(await room.lookupAccount("yt:u1"), 0, "an unknown bridge prefix never asks Twitch");
   assert.equal(
     room.alarmDue(state, Date.now()).some((d) => d.why === "chat_check"),
-    false,
+    true,
   );
   assert.equal(fetches, 0, "a Kick room never calls Twitch");
 });

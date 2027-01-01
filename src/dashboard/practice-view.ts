@@ -1,6 +1,7 @@
 // The practice duel on the fighter page: the DOM side of src/dashboard/practice.ts. Practice swaps the chat
 // form for its own command line and back; it never reads or writes #chat-line, so the saved draft stays put.
 import { $, CHANNEL, composeLook, whenImage } from "../ui.ts";
+import { platformChatUrl } from "../platform-ui.ts";
 import { state, pickable, render3d, setRival3d, duel3d } from "./state.ts";
 import { chatPanel } from "../chat-panel.ts";
 import { phoneQuery, tuckChat } from "./save.ts";
@@ -217,7 +218,7 @@ function copyCommand() {
     () => panel.add({ who: "", text: "PixFray: Copied. Add a name in chat and press Send." }),
     () => panel.add({ who: "", text: "PixFray: Couldn't copy. Type !fight @name in chat." }),
   );
-  window.open("https://www.twitch.tv/popout/" + CHANNEL + "/chat", "_blank", "noopener");
+  window.open(platformChatUrl(CHANNEL), "_blank", "noopener");
 }
 
 tryBtn.addEventListener("click", enter);

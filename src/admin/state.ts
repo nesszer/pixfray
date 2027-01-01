@@ -16,6 +16,7 @@ import {
   refreshScrollFades,
 } from "./sections.ts";
 import site from "../../site.config.js";
+import { isKickChannel } from "../platform-ui.ts";
 
 export const S: {
   session: Session | null;
@@ -133,7 +134,7 @@ export function nameOf(id: string | undefined) {
   if (!id) return "—";
   if (id === "system") return "System";
   if (S.session?.user?.id === id) return (S.session.user.displayName || S.session.user.login) + " (you)";
-  return S.names.get(id) || "Twitch user " + id;
+  return S.names.get(id) || (isKickChannel(CHANNEL) || id.startsWith("kick:") ? "Kick user " : "Twitch user ") + id;
 }
 
 // ---------- loading ----------

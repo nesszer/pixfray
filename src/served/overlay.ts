@@ -33,7 +33,10 @@ import { lootDebug } from "./overlay-loot.ts";
 async function readChannel(): Promise<{ off: string; first?: FirstState }> {
   try {
     // no-store: the answer is the arena's first snapshot, so a cached copy would start the overlay on old state
-    const r = await fetch(`/api/state/${channel}`, { cache: "no-store", headers: { Accept: "application/json" } });
+    const r = await fetch(`/api/state/${encodeURIComponent(channel)}`, {
+      cache: "no-store",
+      headers: { Accept: "application/json" },
+    });
     if (r.status === 403) return { off: String((await r.json())?.off || "") };
     if (!r.ok) return { off: "" };
     return { off: "", first: { state: await r.json(), at: Date.now() } };

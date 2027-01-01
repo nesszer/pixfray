@@ -18,6 +18,14 @@ type Turnstile = {
   ) => string;
 };
 
+const SIGN_IN_LINKS = 'a[href^="/auth/login?"], a[href^="/auth/kick/login?"]';
+const synced = new WeakMap<HTMLElement, () => void>();
+
+/** Re-applies the current Turnstile token to sign-in links added after the check was solved. */
+export function syncTurnstileLinks(actionsEl: HTMLElement) {
+  synced.get(actionsEl)?.();
+}
+
 /** Mounts the Turnstile check before `actionsEl`, returning a cleanup that removes the widget and its listeners. */
 export function mountTurnstile(actionsEl: HTMLElement, sitekey: string, onHint?: () => void): () => void {
   let token = "",
@@ -28,7 +36,7 @@ export function mountTurnstile(actionsEl: HTMLElement, sitekey: string, onHint?:
   actionsEl.before(box, hint);
   const update = (next: string) => {
     token = next;
-    for (const a of document.querySelectorAll<HTMLAnchorElement>('a[href^="/auth/login?"]')) {
+    for (const a of document.querySelectorAll<HTMLAnchorElement>(SIGN_IN_LINKS)) {
       const url = new URL(a.href);
       if (token) url.searchParams.set("turnstile", token);
       else url.searchParams.delete("turnstile");
@@ -36,14 +44,17 @@ export function mountTurnstile(actionsEl: HTMLElement, sitekey: string, onHint?:
     }
     if (token) hint.hidden = true;
   };
+  synced.set(actionsEl, () => update(token));
   document.addEventListener(
     "click",
     (e) => {
       // a click lands on an element; closest() finds the sign-in link it is in, if any
-      const a = (e.target as Element | null)?.closest?.('a[href^="/auth/login?"]');
+      const a = (e.target as Element | null)?.closest?.(SIGN_IN_LINKS);
       if (!a || token) return;
       e.preventDefault();
-      hint.textContent = "Finish the check above, then sign in with Twitch.";
+      hint.textContent = document.querySelector('a[href^="/auth/kick/login?"]')
+        ? "Finish the check above, then sign in."
+        : "Finish the check above, then sign in with Twitch.";
       hint.hidden = false;
       onHint?.();
     },
@@ -72,6 +83,7 @@ export function mountTurnstile(actionsEl: HTMLElement, sitekey: string, onHint?:
   document.head.append(script);
   return () => {
     disposed = true;
+    synced.delete(actionsEl);
     controller.abort();
     box.remove();
     hint.remove();

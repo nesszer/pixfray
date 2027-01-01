@@ -49,7 +49,7 @@ interface Measured extends RatchetResult {
 const BASELINE = "scripts/agent-rules.baseline.json";
 const SELF = "scripts/agent-rules.ts";
 const SKIP_DIRS = new Set([".git", "node_modules", "dist", ".wrangler", ".cloudflare"]);
-const BADGE_READERS = new Set(["server/eventsub.ts", "server/sentry-rules.ts"]);
+const BADGE_READERS = new Set(["server/eventsub.ts", "server/sentry-rules.ts", "server/kick-webhook.ts"]);
 const LINE_LIMIT = 800;
 const AGENTS_BYTE_LIMIT = 8192;
 const EXACT_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/; // x.y.z with an optional tag
@@ -173,7 +173,7 @@ const modBadges: HardRule = {
         )
           hits.push({ file, line, message: "mod badge id written as a string literal" });
         if (!BADGE_READERS.has(file) && namesRead(node).includes("badges"))
-          hits.push({ file, line, message: ".badges read outside the two badge readers" });
+          hits.push({ file, line, message: ".badges read outside the badge readers" });
       }
     }
     return hits;

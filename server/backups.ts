@@ -25,8 +25,10 @@ const SCHEMA =
   "CREATE TABLE IF NOT EXISTS backups (channel TEXT NOT NULL, day TEXT NOT NULL, at INTEGER NOT NULL, bytes INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY (channel, day))";
 export const backupDay = (at: number): string => new Date(at).toISOString().slice(0, 10);
 
-const through = (stream: ReadableStream<Uint8Array>, codec: CompressionStream | DecompressionStream): Response =>
-  new Response(stream.pipeThrough(codec));
+const through = (
+  stream: ReadableStream<Uint8Array<ArrayBuffer>>,
+  codec: CompressionStream | DecompressionStream,
+): Response => new Response(stream.pipeThrough(codec));
 
 /** Called by the channel room. Returns the stored (gzipped) size in bytes. */
 export async function writeBackup(db: D1Database, channel: string, at: number, data: unknown): Promise<number> {

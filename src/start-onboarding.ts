@@ -14,7 +14,10 @@ const BOT = Boolean(site.bot?.[ENV]);
 // Sites with a Turnstile site key (site.config.js turnstile) show Cloudflare's bot check before sign-in.
 const TURNSTILE_KEY = site.turnstile?.[ENV] || "";
 const query = new URLSearchParams(location.search),
-  error = query.get("error") || "";
+  error = query.get("error") || "",
+  queryPlatform = query.get("platform") === "kick" ? "kick" : "twitch";
+let platform: "twitch" | "kick" = queryPlatform;
+if (platform === "kick") document.title = "PixFray: Set up your Kick channel";
 
 const root = document.documentElement,
   calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -88,7 +91,7 @@ function clearPact() {
   $("#signup-actions").hidden = false;
 }
 
-const PROBLEMS: Record<string, string | undefined> = {
+const TWITCH_PROBLEMS: Record<string, string | undefined> = {
   full: "PixFray is full right now. Try again in a few days.",
   denied: BOT
     ? "You cancelled the Twitch permissions. You can set up without them and allow them later from the Stream setup page. Until then only you can open your mod controls, and the bot stays out of your chat."
@@ -101,6 +104,21 @@ const PROBLEMS: Record<string, string | undefined> = {
     "This channel name was set up by a different Twitch account (an earlier owner of the name). Ask the site owner to move it to you.",
   turnstile_failed: "The check that you're not a bot didn't pass or ran out of time. Finish it again, then sign in.",
 };
+const KICK_PROBLEMS: Record<string, string | undefined> = {
+  full: TWITCH_PROBLEMS.full,
+  denied: BOT
+    ? "You cancelled the Kick permissions. You can set up without them and allow them later from the Stream setup page. Until then only you can open your mod controls, and the bot stays out of your chat."
+    : "You cancelled the Kick permission. You can set up without it: only you can open your mod controls until you connect it from the Stream setup page.",
+  failed: "Kick sign-in didn't finish. Try again.",
+  expired: TWITCH_PROBLEMS.expired,
+  review:
+    "Your Kick channel is waiting for the site owner's approval. New Kick channels without active subscribers are reviewed first. Sign in here again later to check.",
+  taken:
+    "This channel name was set up by a different Kick account (an earlier owner of the name). Ask the site owner to move it to you.",
+  turnstile_failed: TWITCH_PROBLEMS.turnstile_failed,
+  kick_not_configured: "Kick sign-in isn't set up on this server yet.",
+};
+const problems = () => (platform === "kick" ? KICK_PROBLEMS : TWITCH_PROBLEMS);
 
 let checking = false; // the Turnstile check has started
 function show(title: string, text: string, actions: HTMLElement[] = [], problem = "") {
@@ -119,8 +137,17 @@ function show(title: string, text: string, actions: HTMLElement[] = [], problem 
   layout();
 }
 function signIn(mods = true) {
-  const href = "/auth/login?" + new URLSearchParams(mods ? { signup: "1" } : { signup: "1", mods: "0" }),
-    label = mods ? "Sign in with Twitch" : BOT ? "Set up without these permissions" : "Set up without mod access";
+  const kick = platform === "kick",
+    href =
+      (kick ? "/auth/kick/login?" : "/auth/login?") +
+      new URLSearchParams(mods ? { signup: "1" } : { signup: "1", mods: "0" }),
+    label = mods
+      ? kick
+        ? "Sign in with Kick"
+        : "Sign in with Twitch"
+      : BOT
+        ? "Set up without these permissions"
+        : "Set up without mod access";
   return h("a", { class: mods ? "btn btn-primary" : "btn", href }, label);
 }
 
@@ -140,15 +167,19 @@ if (query.has("confirm")) {
 } else {
   if (error) plainAddress();
   setLight(2);
-  signInCard(PROBLEMS[error]);
+  signInCard(problems()[error]);
 }
 void loadScene();
 
 function signInCard(problem = "") {
+  const kick = platform === "kick";
   show(
-    "Sign in with the Twitch account you stream on",
-    "You confirm the channel, then PixFray turns on and the Stream setup page opens. Twitch asks you to allow reading your moderator list" +
-      (BOT ? " and the PixFray bot in your chat." : "."),
+    kick ? "Sign in with the Kick account you stream on" : "Sign in with the Twitch account you stream on",
+    kick
+      ? "You confirm the channel, then PixFray turns on and the Stream setup page opens. Kick asks you to allow reading your channel" +
+          (BOT ? " and the PixFray bot in your chat." : ".")
+      : "You confirm the channel, then PixFray turns on and the Stream setup page opens. Twitch asks you to allow reading your moderator list" +
+          (BOT ? " and the PixFray bot in your chat." : "."),
     error === "denied" ? [signIn(), signIn(false)] : [signIn()],
     problem,
   );
@@ -159,17 +190,22 @@ function signInCard(problem = "") {
 async function askChannel(problem = "") {
   setLight(0);
   clearPact();
-  show("Checking your Twitch account", "One moment.");
+  const label = () => (platform === "kick" ? "Kick" : "Twitch");
+  show("Checking your " + label() + " account", "One moment.");
   const r = await api("/auth/confirm");
+  if (r.data?.platform === "kick") {
+    platform = "kick";
+    document.title = "PixFray: Set up your Kick channel";
+  } else if (r.ok) platform = "twitch";
   if (!r.ok) {
     setLight(2);
     const again = button("Try again", () => askChannel(), { class: "btn btn-primary" });
-    return show("Couldn't check your Twitch account", "Try again in a moment.", [again], errorText(r));
+    return show("Couldn't check your " + label() + " account", "Try again in a moment.", [again], errorText(r));
   }
   if (!r.data.user) {
     setLight(2);
     plainAddress();
-    return signInCard(PROBLEMS.expired);
+    return signInCard(problems().expired);
   }
   const { id, displayName } = r.data.user,
     known = Boolean(r.data.known),
@@ -198,6 +234,7 @@ async function askChannel(problem = "") {
       waiting,
       bot: BOT,
       calm,
+      platform,
       onTorch: (n) => setLight(n),
       onClash: () => {
         setLight(4);
@@ -292,12 +329,24 @@ async function askChannel(problem = "") {
 // Only Twitch can change which account it signs in, so the person switches there first.
 function switchAccount(declined = "") {
   setLight(2);
+  const kick = platform === "kick";
   show(
-    "Switch your Twitch account",
+    kick ? "Switch your Kick account" : "Switch your Twitch account",
     (declined ? `Nothing was set up on ${declined}. ` : "") +
-      "On Twitch, log out, then log in to the account you stream on. Come back here and sign in.",
+      (kick
+        ? "On Kick, log out, then log in to the account you stream on. Come back here and sign in."
+        : "On Twitch, log out, then log in to the account you stream on. Come back here and sign in."),
     [
-      h("a", { class: "btn", href: "https://www.twitch.tv/", target: "_blank", rel: "noopener" }, "Open Twitch"),
+      h(
+        "a",
+        {
+          class: "btn",
+          href: kick ? "https://kick.com/" : "https://www.twitch.tv/",
+          target: "_blank",
+          rel: "noopener",
+        },
+        kick ? "Open Kick" : "Open Twitch",
+      ),
       signIn(),
     ],
   );

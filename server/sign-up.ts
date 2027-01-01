@@ -15,26 +15,33 @@ import {
 } from "./auth.ts";
 import { isBroadcaster, reviewReasons, signUp } from "./channels.ts";
 import { json } from "./http.ts";
+import { keepKickToken } from "./kick.ts";
 import { parseHelixPage } from "./parse.ts";
+import { formatChannelKey } from "./platforms.ts";
 import { countStep } from "./setup-steps.ts";
 import { TERMS_VERSION, needsTerms, readTerms, saveTermsAgreement } from "./terms.ts";
 import type { HelixUser, Sealed, TwitchUser } from "./auth.ts";
 import type { ChannelRecord, HelixPage } from "./channels.ts";
 import type { Env } from "./env.ts";
+import type { KickTokens } from "./kick.ts";
 import type { TwitchTokens } from "./parse.ts";
+import type { PlatformId } from "./platforms.ts";
 
 // A sign-up that Twitch has answered and the person hasn't confirmed yet: this browser's token for it. The sign-up itself
 // waits sealed in AuthStore (confirm:<sha256 of the token>) for CONFIRM_S; nothing is turned on until they say yes.
 export const CONFIRM_COOKIE = "__Host-pixfray_confirm";
 const CONFIRM_S = 600;
 /** `at` is when Twitch answered: the question closes CONFIRM_S later, and the session it makes is as fresh as that. */
+type KickHeld = { nativeId: string; slug: string; activeSubscribers: number | null; channelChecked: boolean };
 type HeldSignUp = {
-  tokens: TwitchTokens;
+  tokens: TwitchTokens | KickTokens;
   identity: HelixUser;
   scopes: string[];
   mods: boolean;
   verify: boolean;
   at: number;
+  platform?: PlatformId;
+  kick?: KickHeld;
 };
 const closesAt = (held: HeldSignUp): number => held.at + CONFIRM_S * 1000;
 /** What a sign-up line says happened; docs/LIVE_FIX.md "Follow a sign-up" says what each one means. */
@@ -63,6 +70,51 @@ export async function holdSignUp(env: Env, answered: Omit<HeldSignUp, "at">): Pr
     held: HeldSignUp = { ...answered, at: Date.now() };
   await record(env, "confirm:" + (await digest(token)), await seal(env, held), closesAt(held));
   logSignUp("asked", { channel: answered.identity.login.toLowerCase() });
+  const response = backTo("/start/?confirm=1");
+  response.headers.append("Set-Cookie", cookie(CONFIRM_COOKIE, token, CONFIRM_S));
+  return response;
+}
+/** Why a Kick sign-up waits for the owner: only a channel with active subscribers is admitted automatically. */
+export function kickReviewReasons(kick: Pick<KickHeld, "channelChecked" | "activeSubscribers">): string[] {
+  if (!kick.channelChecked) return ["kick_unchecked"];
+  return (kick.activeSubscribers ?? 0) > 0 ? [] : ["kick_no_subscribers"];
+}
+/** Keeps a Kick sign-up sealed and sends the person to /start to confirm the channel. */
+export async function holdKickSignUp(
+  env: Env,
+  answered: {
+    tokens: KickTokens;
+    user: TwitchUser;
+    nativeId: string;
+    slug: string;
+    scopes: string[];
+    activeSubscribers: number | null;
+    channelChecked: boolean;
+    verify: boolean;
+  },
+): Promise<Response> {
+  const token = randomToken(),
+    held: HeldSignUp = {
+      tokens: answered.tokens,
+      identity: {
+        id: answered.user.id,
+        login: answered.user.login,
+        display_name: answered.user.displayName,
+      },
+      scopes: answered.scopes,
+      mods: false,
+      verify: answered.verify,
+      at: Date.now(),
+      platform: "kick",
+      kick: {
+        nativeId: answered.nativeId,
+        slug: answered.slug,
+        activeSubscribers: answered.activeSubscribers,
+        channelChecked: answered.channelChecked,
+      },
+    };
+  await record(env, "confirm:" + (await digest(token)), await seal(env, held), closesAt(held));
+  logSignUp("asked", { channel: answered.user.login.toLowerCase() });
   const response = backTo("/start/?confirm=1");
   response.headers.append("Set-Cookie", cookie(CONFIRM_COOKIE, token, CONFIRM_S));
   return response;
@@ -115,14 +167,21 @@ export async function confirmSignUp(
     return request.method === "GET" ? reply({ user: null }) : gone();
   }
   const held = await unseal<HeldSignUp>(env, sealed),
-    { tokens, identity, scopes, mods } = held;
-  const user: TwitchUser = { id: identity.id, login: identity.login, displayName: identity.display_name },
+    { tokens, identity, scopes, mods } = held,
+    platform = held.platform ?? "twitch";
+  const user: TwitchUser = {
+      id: identity.id,
+      login: identity.login,
+      displayName: identity.display_name,
+      ...(platform === "twitch" ? {} : { platform }),
+    },
     account = { id: user.id, login: user.login, displayName: user.displayName },
-    login = user.login.toLowerCase();
+    login = user.login.toLowerCase(),
+    channelKey = formatChannelKey(platform, login);
   if (request.method === "GET") {
-    const [known, existingTerms] = await Promise.all([isBroadcaster(env, user, login), readTerms(env, user.id)]),
+    const [known, existingTerms] = await Promise.all([isBroadcaster(env, user, channelKey), readTerms(env, user.id)]),
       // waiting: held for the site owner's approval, so a yes only checks on it
-      waiting = known && Boolean((await record<ChannelRecord | null>(env, "channel:" + login))?.review);
+      waiting = known && Boolean((await record<ChannelRecord | null>(env, "channel:" + channelKey))?.review);
     logSignUp("shown", { channel: login, known, waiting });
     return reply({
       user: account,
@@ -130,6 +189,8 @@ export async function confirmSignUp(
       waiting,
       termsNeeded: needsTerms(existingTerms),
       termsVersion: TERMS_VERSION,
+      platform,
+      channel: channelKey,
     });
   }
   // Another tab signed in as someone else since the question was drawn: a yes counts only for the name it showed.
@@ -168,6 +229,35 @@ export async function confirmSignUp(
   }
   try {
     if (needed) await saveTermsAgreement(env, user, TERMS_VERSION, "signup");
+    if (platform === "kick") {
+      if (!held.kick) throw new Error("Kick sign-up is incomplete");
+      const kick = held.kick;
+      let fresh = false,
+        channel: string;
+      try {
+        channel = await signUp(env, user, () => {
+          fresh = true;
+          return Promise.resolve(kickReviewReasons(kick));
+        });
+        if (fresh) countStep(env, "signin", waitUntil);
+      } catch (e: any /* any: signUp's fail() Error carries .reason; anything else is rethrown */) {
+        if (!e.reason) throw e;
+        if (fresh && e.reason === "review") countStep(env, "signin", waitUntil);
+        logSignUp("refused", { channel: login, reason: String(e.reason) });
+        return reply({ to: "/start/?error=" + encodeURIComponent(e.reason) + "&platform=kick" });
+      }
+      await keepKickToken(env, channel, tokens as KickTokens /* as: platform kick stores KickTokens */, {
+        userId: user.id,
+        nativeId: kick.nativeId,
+        slug: kick.slug,
+        scope: scopes.join(" "),
+      });
+      const joined = Boolean(await joinChat?.(channel, false));
+      const to = new URLSearchParams({ channel, signed_in: "1", bot: joined ? "joined" : "allowed" });
+      const signedIn = await startSession(env, user, held.at, undefined, held.verify);
+      logSignUp("done", { channel, new: fresh, bot: joined ? "joined" : "allowed" });
+      return reply({ to: "/admin/?" + to + "#chat" }, signedIn);
+    }
     const helix = async (p: string): Promise<HelixPage> => {
       const r = await fetch("https://api.twitch.tv/helix" + p, {
         headers: { "Client-Id": env.TWITCH_CLIENT_ID, Authorization: "Bearer " + tokens.access_token },
@@ -193,7 +283,7 @@ export async function confirmSignUp(
       return reply({ to: "/start/?error=" + encodeURIComponent(e.reason) });
     }
     if (mods && scopes.includes("moderation:read") && !(await pointsSince(env, channel, user.id, held.at)))
-      await keepToken(env, channel, tokens, user.id);
+      await keepToken(env, channel, tokens as TwitchTokens /* as: platform twitch stores TwitchTokens */, user.id);
     // sign-in-chat.ts decides whether the bot joins: never on a paused channel or a chat disconnected on purpose
     const botScope = env.CHAT_BOT === "1" && scopes.includes("channel:bot"),
       joined = botScope && (await isBroadcaster(env, user, channel)) && (await joinChat?.(channel, false));

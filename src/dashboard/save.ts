@@ -1,5 +1,6 @@
 // The Save bar and its status line, sign-in state, drafts kept across the Twitch round trip, other-channel fighters.
 import { api, errorText, h, $, setStatus, renderWho, signOut, button, CHANNEL } from "../ui.ts";
+import { channelDisplay, isKickChannel, platformLabel, wrongPlatformMessage } from "../platform-ui.ts";
 import { acceptedUnreadable, parseAnswer, parseDraft, parseProfileSaved } from "../parse.ts";
 import { warnOnce } from "../served/parse.ts";
 import {
@@ -19,6 +20,7 @@ import {
   pickable,
   canShop,
   signedIn,
+  wrongPlatform,
   money,
   lockedWorn,
   wornList,
@@ -34,6 +36,21 @@ const saveSignin = $<HTMLAnchorElement>("#save-signin"),
   nextDuel = $<HTMLButtonElement>("#next-duel"),
   greet = $<HTMLParagraphElement>("#chat-greet"),
   viewerTerms = $<HTMLParagraphElement>("#viewer-terms");
+const KICK = isKickChannel(CHANNEL),
+  PLATFORM = platformLabel(KICK ? "kick" : "twitch"),
+  CHANNEL_NAME = channelDisplay(CHANNEL);
+// The page HTML carries Twitch prose; on a Kick channel it says Kick instead. Kick off leaves the text untouched.
+function kickProse() {
+  if (!KICK) return;
+  for (const el of [
+    document.querySelector("#hp-mode-note"),
+    document.querySelector(".page > .caveat"),
+    document.querySelector(".site-foot p"),
+  ]) {
+    if (el?.textContent) el.textContent = el.textContent.replaceAll("Twitch", "Kick");
+  }
+}
+kickProse();
 export function renderSave() {
   saveBtn.disabled = Boolean(state.off);
   const locked = lockedWorn();
@@ -61,7 +78,7 @@ export function renderSave() {
       locked.length
         ? "Trying on " + wornList(locked) + ". Save a fighter first, then buy it."
         : state.others.length
-          ? "You don't have a fighter on " + CHANNEL + "'s channel yet. Fighters are saved per channel."
+          ? "You don't have a fighter on " + CHANNEL_NAME + "'s channel yet. Fighters are saved per channel."
           : "",
     );
   } else if (knownViewer() && !status.textContent && !state.loading) {
@@ -87,7 +104,7 @@ export function renderSave() {
       h("b", { class: "n-bot" }, ($("#chat-log").dataset.bot ?? "") + ":"),
       " ",
       h("strong", {}, "Saved. Next: "),
-      "in " + CHANNEL + "'s chat, type ",
+      "in " + CHANNEL_NAME + "'s chat, type ",
       h("code", {}, "!fight @friend"),
       ". They answer ",
       h("code", {}, "!accept"),
@@ -202,24 +219,41 @@ function useOther(f: Other) {
   });
   renderCharacters();
   renderAll();
-  setStatus(status, "Copied your " + f.channel + " fighter. Press Send to keep it on " + CHANNEL + "'s channel.");
+  setStatus(
+    status,
+    "Copied your " + channelDisplay(f.channel) + " fighter. Press Send to keep it on " + CHANNEL_NAME + "'s channel.",
+  );
 }
 
 const signinNotes = {
   none: "Couldn't check your sign-in. Wait 10 seconds, then reload the page to save your fighter.",
-  off: "Twitch sign-in isn't set up on this server yet, so profiles can't be saved. You can still browse characters and the leaderboard.",
-  on: "Sign in with Twitch to save your fighter. It shares only your public Twitch name, and ranked duels need a saved profile.",
+  off:
+    PLATFORM +
+    " sign-in isn't set up on this server yet, so profiles can't be saved. You can still browse characters and the leaderboard.",
+  on: KICK
+    ? "Sign in with Kick to save your fighter. It shares only your public Kick name, and ranked duels need a saved profile."
+    : "Sign in with Twitch to save your fighter. It shares only your public Twitch name, and ranked duels need a saved profile.",
 };
 export function renderSignedIn() {
   const s = state.session,
     p = state.profile,
-    note = $("#signin-note");
+    note = $("#signin-note"),
+    wrong = wrongPlatform(),
+    off = KICK ? s?.kickConfigured === false : s?.configured === false;
   renderWho($<HTMLDivElement>("#who"), s, signOut);
   saveBtn.hidden = !signedIn();
-  const hideSignin = signedIn() || s?.configured === false;
+  const hideSignin = off || (wrong ? false : signedIn());
   saveSignin.hidden = hideSignin;
   viewerTerms.hidden = hideSignin;
-  saveSignin.textContent = knownViewer() || p ? "Sign in to load yours" : "Sign in to save";
+  saveSignin.textContent = wrong
+    ? "Sign in with " + PLATFORM
+    : KICK
+      ? knownViewer() || p
+        ? "Sign in with Kick to load yours"
+        : "Sign in with Kick to save"
+      : knownViewer() || p
+        ? "Sign in to load yours"
+        : "Sign in to save";
   // the practice chat's first line says what to do next for this viewer
   const greetWho = document.createElement("b");
   greetWho.className = "n-bot";
@@ -229,14 +263,26 @@ export function renderSignedIn() {
     " " +
       (signedIn()
         ? "Pick a fighter, then press Send."
-        : "Pick a fighter, then sign in with Twitch to save it. It shares only your public Twitch name. Ranked duels need a saved fighter."),
+        : "Pick a fighter, then sign in with " +
+          PLATFORM +
+          " to save it. It shares only your public " +
+          PLATFORM +
+          " name. Ranked duels need a saved fighter."),
   );
   // one sign-in button: the preview card's, next to what it saves
-  if (!saveSignin.hidden) $("#who").replaceChildren();
+  if (!saveSignin.hidden && !wrong) $("#who").replaceChildren();
   // hidden until the first answers arrive, and in the usual signed-out case: the card's hint says what sign-in shares
-  note.hidden = state.loading || signedIn() || Boolean(s?.configured);
   $("#signin-hint").hidden = true; // the greeting carries its sentence
-  note.textContent = signinNotes[!s ? "none" : s.configured === false ? "off" : "on"];
+  if (off) {
+    note.hidden = state.loading || (!KICK && signedIn());
+    note.textContent = signinNotes.off;
+  } else if (wrong && s?.user) {
+    note.hidden = false;
+    note.textContent = wrongPlatformMessage(s.user, CHANNEL);
+  } else {
+    note.hidden = state.loading || signedIn() || Boolean(KICK ? s?.kickConfigured : s?.configured);
+    note.textContent = signinNotes[!s ? "none" : "on"];
+  }
   $("#my-stats").hidden = !p;
   if (p) {
     $("#stat-elo").textContent = String(p.elo);
@@ -321,14 +367,17 @@ export function showOff(off: string) {
   note.hidden = false;
   if (off === "paused") {
     note.textContent =
-      "PixFray is off on " + CHANNEL + "'s channel right now. Saved fighters and ranks are kept for when it's back.";
+      "PixFray is off on " +
+      CHANNEL_NAME +
+      "'s channel right now. Saved fighters and ranks are kept for when it's back.";
     return;
   }
   note.replaceChildren(
     "PixFray isn't set up on " +
-      CHANNEL +
-      "'s channel yet. Fights happen in their chat, so " +
-      CHANNEL +
+      CHANNEL_NAME +
+      "'s channel yet. " +
+      (KICK ? "Fights happen in their Kick chat, so " : "Fights happen in their chat, so ") +
+      CHANNEL_NAME +
       " turns it on first, on ",
     h("a", { href: "/start/" }, "/start"),
     ". Until then, ",

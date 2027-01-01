@@ -8,7 +8,7 @@ import test from "node:test";
 import { linkServed, servedSources, servedVersion, stripServed } from "../scripts/lib/served.ts";
 import { CHAT_BOTS as SERVER_CHAT_BOTS } from "../server/chat-bots.ts";
 import { CHAT_BOTS as OVERLAY_CHAT_BOTS } from "../src/served/chat-bots.ts";
-import { overlayVersionFromHtml, overlayVersionFromUrl } from "../src/served/text.ts";
+import { channelName, overlayVersionFromHtml, overlayVersionFromUrl } from "../src/served/text.ts";
 
 const NAMES = ["overlay", "hats", "arena-client"];
 
@@ -118,4 +118,13 @@ test("served modules import only other served modules: the browser loads each as
 
 test("the overlay's chat-bot list matches the server's", () => {
   assert.deepEqual([...OVERLAY_CHAT_BOTS].sort(), [...SERVER_CHAT_BOTS].sort());
+});
+
+test("channelName: Kick keys stay whole, Twitch logins keep the old cleanup", () => {
+  assert.equal(channelName("kick:demo-ch"), "kick:demo-ch");
+  assert.equal(channelName("kick%3Ademo_ch"), "kick:demo_ch");
+  assert.equal(channelName("kick%3ademo-ch"), "kick:demo-ch");
+  assert.equal(channelName(" kick:demo_ch "), "kick:demo_ch");
+  assert.equal(channelName("kick:ab"), "kickab");
+  assert.equal(channelName("NessZerra"), "nesszerra");
 });

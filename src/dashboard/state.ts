@@ -1,5 +1,6 @@
 // Fighter page state and shared helpers: the loadout being edited, what the fighter owns, preview, thumbnails.
-import { $, addStage, composeLook, onLooksReady, whenImage, DEFAULT_COLOR } from "../ui.ts";
+import { $, addStage, composeLook, onLooksReady, whenImage, DEFAULT_COLOR, CHANNEL } from "../ui.ts";
+import { isWrongPlatform } from "../platform-ui.ts";
 import { upgradeRules, effectiveStats, STATS } from "../../server/upgrades.ts";
 import { MAX_MORE_PETS, MAX_PET_SLOTS } from "../../server/pet-ids.ts";
 import { DEFAULT_PET_SPOTS, PET_SPOT_IDS, resolvePetSpots } from "../served/pet-spots.ts";
@@ -321,8 +322,9 @@ export function tryOnPack(ids: readonly string[], slots: number, id: string): st
   if (ids.length < slots) return [...ids, id];
   return [...ids.slice(0, Math.max(0, slots - 1)), id];
 }
-export const canShop = () => Boolean(state.session?.user && state.profile) && !state.off;
-export const signedIn = () => Boolean(state.session?.user);
+export const wrongPlatform = () => isWrongPlatform(state.session?.user, CHANNEL);
+export const canShop = () => signedIn() && Boolean(state.profile) && !state.off;
+export const signedIn = () => Boolean(state.session?.user) && !wrongPlatform();
 export const money = (n: number | null | undefined) => "$" + (n || 0);
 
 // What the fighter owns: hats unlocked by wins count as owned, and "none" always is.
