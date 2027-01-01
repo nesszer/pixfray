@@ -54,7 +54,7 @@ type EntranceBoss = {
   enteredAt: number;
   fresh: boolean;
   phase: string;
-  result: { won?: boolean } | null;
+  beatenEarly: boolean;
   bossId: string;
   name: string;
 };
@@ -88,7 +88,7 @@ type Knockback = { vx: number; place: number; enteredAt: number };
 const grit: Grit[] = [];
 const chunks: Chunk[] = [];
 const knockbacks = new Map<Player, Knockback>();
-const heldByEntrance = new Map<Player, number>();
+const heldByEntrance = new Map<Player, { set: number; prev: number }>();
 type Dust = {
   x: number;
   y: number;
@@ -201,8 +201,8 @@ export function clearEntrance(releaseHeld = false, clock = Date.now()) {
   shots.openedAt = null;
   shots.fired.clear();
   if (releaseHeld) {
-    for (const [p, heldUntilSet] of heldByEntrance) {
-      if (p.holdUntil <= heldUntilSet && movableFighter(p, clock)) p.holdUntil = 0;
+    for (const [p, h] of heldByEntrance) {
+      if (p.holdUntil <= h.set && movableFighter(p, clock)) p.holdUntil = h.prev;
     }
   }
   heldByEntrance.clear();
@@ -476,8 +476,9 @@ export function stepEntrance(
         if (!movableFighter(p, clock)) continue;
         p.goal = undefined;
         p.direction = p.x < place ? 1 : -1;
-        p.holdUntil = Math.max(p.holdUntil || 0, b.enteredAt + ROAR_END);
-        heldByEntrance.set(p, p.holdUntil);
+        const prev = p.holdUntil || 0;
+        p.holdUntil = Math.max(prev, b.enteredAt + ROAR_END);
+        heldByEntrance.set(p, { set: p.holdUntil, prev });
         p.bubbleUntil = clock;
         if (!(p.floatText && clock < p.floatText.until)) floatText(p, "!", "#fde047", 900, clock);
       }
@@ -510,10 +511,10 @@ export function stepEntrance(
 
   once("roar", ROAR_LUNGE_AT, () => playSound("roar"));
   once("name", NAME_AT, () => {
-    if (!b.result?.won) playSound("hit");
+    if (!b.beatenEarly) playSound("hit");
   });
   once("pop", POP_START, () => {
-    if (!b.result?.won) playSound("chime");
+    if (!b.beatenEarly) playSound("chime");
   });
 }
 
@@ -645,7 +646,7 @@ export function drawEntranceThrows(b: EntranceBoss, m: Metrics, place: number, c
 }
 
 export function drawEntranceBigName(b: EntranceBoss, m: Metrics, place: number, clock: number) {
-  if (b.phase !== "active" || !b.fresh || b.result?.won) return;
+  if (b.phase !== "active" || !b.fresh || b.beatenEarly) return;
   const elapsed = clock - b.enteredAt;
   if (elapsed < NAME_AT || elapsed >= SIGN_AT) return;
   const k = scaleK();

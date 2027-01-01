@@ -120,6 +120,7 @@ export type Boss = {
   phase: Phase;
   endAt: number;
   result: BossResult | null;
+  beatenEarly: boolean;
   timedOut: boolean;
   turned: boolean;
   thudDone: boolean;
@@ -246,6 +247,7 @@ function createBoss(show: BossShow, now: number, fresh: boolean): Boss {
     phase: "active",
     endAt: 0,
     result: null,
+    beatenEarly: false,
     timedOut: false,
     turned: false,
     thudDone: false,
@@ -493,6 +495,7 @@ export function acceptBoss(show: BossShow, now = Date.now(), suppressFresh = fal
     if (show.hit) applyHit(show, now);
     b.hp = show.hp;
     b.result = show.result;
+    b.beatenEarly = show.result.won && b.fresh && now < b.enteredAt + NAME_AT;
     if (!show.result.won) {
       if (b.fresh && now < b.enteredAt + FREEZE_END) {
         clearEntrance(true, now);
@@ -672,7 +675,7 @@ export function drawBossFront(clock: number) {
     const trailHp = trailValue(b, clock, hp);
     if (b.fresh) {
       const elapsed = clock - b.enteredAt;
-      if (b.result?.won) return;
+      if (b.beatenEarly) return;
       if (elapsed < SIGN_AT) {
         if (elapsed >= NAME_AT) drawEntranceBigName(b, m, place, clock);
         return;
@@ -747,6 +750,7 @@ export function bossDebug() {
     shown: bossShowing(clock),
     open: Boolean(b && b.phase === "active"),
     phase: b?.phase ?? "",
+    beatenEarly: b?.beatenEarly ?? false,
     bossId: b?.bossId ?? "",
     hp: b?.hp ?? 0,
     shownHp: b ? shownHpOf(b) : 0,

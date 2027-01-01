@@ -426,6 +426,71 @@ test("a win during the entrance shows no name or sign and starts once after 3150
   assert.equal(entrance.entranceDebug().chunks, 0);
 });
 
+test("only a boss beaten before its name shows loses its sign", () => {
+  resetBossTest();
+  const base = 5_350_000;
+  const won = {
+    won: true,
+    hitters: 1,
+    top: { userId: "u1", name: "Alice", damage: 20 },
+    pay: 10,
+    paid: ["u1"],
+  };
+  acceptBoss(OPEN({ openedAt: base, closesAt: base + 90_000, hp: 20, maxHp: 20 }), base);
+  acceptBoss(
+    OPEN({
+      openedAt: base,
+      closesAt: base + 90_000,
+      hp: 0,
+      maxHp: 20,
+      hit: { n: 1, userId: "u1", name: "Alice", damage: 20 },
+      result: won,
+    }),
+    base + 800,
+  );
+  assert.equal(bossDebug().beatenEarly, true, "beaten at 800 ms is early");
+
+  resetBossTest();
+  const base2 = base + 20_000;
+  acceptBoss(OPEN({ openedAt: base2, closesAt: base2 + 90_000, hp: 20, maxHp: 20 }), base2);
+  acceptBoss(
+    OPEN({
+      openedAt: base2,
+      closesAt: base2 + 90_000,
+      hp: 0,
+      maxHp: 20,
+      hit: { n: 1, userId: "u1", name: "Alice", damage: 20 },
+      result: won,
+    }),
+    base2 + 3000,
+  );
+  assert.equal(bossDebug().beatenEarly, false, "beaten at 3000 ms keeps the name and sign");
+  assert.equal(bossDebug().phase, "active");
+  step(base2 + 3730);
+  assert.equal(bossDebug().phase, "win");
+
+  resetBossTest();
+  const base3 = base + 40_000;
+  acceptBoss(OPEN({ openedAt: base3, closesAt: base3 + 90_000, hp: 20, maxHp: 20 }), base3);
+  acceptBoss(
+    OPEN({
+      openedAt: base3,
+      closesAt: base3 + 90_000,
+      hp: 0,
+      maxHp: 20,
+      hit: { n: 1, userId: "u1", name: "Alice", damage: 20 },
+      result: won,
+    }),
+    base3 + 20_000,
+  );
+  assert.equal(bossDebug().beatenEarly, false, "beaten after the entrance keeps the sign");
+  assert.equal(bossDebug().phase, "active");
+  assert.equal(bossDebug().shownHp, 20, "the hit is still in the air");
+  step(base3 + 20_730);
+  assert.equal(bossDebug().phase, "win");
+  assert.equal(bossDebug().shownHp, 0);
+});
+
 test("early non-win close releases held fighters and clears at once; later close walks off", () => {
   resetBossTest();
   const base = 5_400_000;
@@ -445,6 +510,21 @@ test("early non-win close releases held fighters and clears at once; later close
   assert.equal(bossDebug().phase, "silent", "late close walks off from place");
   step(base2 + 2200 + 2100);
   assert.equal(bossShowing(base2 + 2200 + 2100), false);
+});
+
+test("early close restores a fighter's pre-existing holdUntil instead of clearing it", () => {
+  resetBossTest();
+  const base = 5_450_000;
+  const p = stage.spawn("alice", { userId: "u1", label: "Alice", x: 300 });
+  assert.ok(p);
+  p.holdUntil = base + 3000;
+  acceptBoss(OPEN({ openedAt: base, closesAt: base + 90_000 }), base);
+  step(base + 600);
+  assert.ok((p.holdUntil || 0) >= base + 3150);
+  acceptBoss(OPEN({ openedAt: 0, closesAt: 0, bossId: "", name: "", hp: 0, maxHp: 0 }), base + 800);
+  assert.equal(bossShowing(base + 800), false, "early close clears the boss at once");
+  assert.equal(p.holdUntil, base + 3000, "pre-existing hold is restored");
+  resetBossTest();
 });
 
 test("fx off removes grit, dust, chunks, hops and knock-back but keeps beats, drop, roar and sign", () => {
@@ -619,6 +699,7 @@ test("all six catalog bosses step through their attack frames during the roar", 
         enteredAt: base,
         fresh: true,
         phase: "active",
+        beatenEarly: false,
         result: null,
         bossId: id,
         name: id,
