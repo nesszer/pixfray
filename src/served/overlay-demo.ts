@@ -5,6 +5,7 @@ import { ids } from "./overlay-sprites.ts";
 import { duelQueues, queueArenaEvent } from "./overlay-duels.ts";
 import { acceptArenaSnapshot, onMessage } from "./overlay-sync.ts";
 import { acceptLoot } from "./overlay-loot.ts";
+import { acceptBoss } from "./overlay-boss.ts";
 
 const DEMO_PRIZES = ["$4", "$7", "$12", "$3", "the Ocean recolor", "$50", "the Sparkles trail", "$6"];
 
@@ -249,8 +250,55 @@ export function setupDemoArena() {
     }
     quickDuel(true);
   }
+  // With ?boss=1 a full local boss fight plays first: Frost Dragon opens at 2 s, 28 hits land from 5.5 s (total 560),
+  // it falls at about 27 s and the clip ends by 33 s. Without boss=1 none of this runs.
+  const withBoss = arenaEnabled && new URLSearchParams(location.search).get("boss") === "1";
+  if (withBoss) {
+    const damages = [12, 28, 17, 23, 20, 14, 26];
+    const bossBase = { bossId: "frost-dragon", name: "Frost Dragon", maxHp: 560 };
+    const start = Date.now();
+    let openAt = 0,
+      hp = 560;
+    setTimeout(() => {
+      openAt = Date.now();
+      acceptBoss({ ...bossBase, openedAt: openAt, closesAt: openAt + 90_000, hp: 560 }, openAt);
+    }, 2000);
+    for (let i = 0; i < 28; i++) {
+      const fighter = demoProfiles[i % demoProfiles.length]!; // i modulo the 8 demo profiles
+      const damage = damages[i % damages.length]!; // i modulo the 7 damages
+      hp = Math.max(0, hp - damage);
+      const hitHp = hp;
+      setTimeout(
+        () => {
+          const now = Date.now();
+          const hit = { n: i + 1, userId: fighter.userId, name: fighter.displayName, damage };
+          const last = i === 27;
+          acceptBoss(
+            last
+              ? {
+                  ...bossBase,
+                  openedAt: 0,
+                  closesAt: 0,
+                  hp: 0,
+                  hit,
+                  result: {
+                    won: true,
+                    hitters: 8,
+                    top: { userId: "demo-1", name: "Sunny", damage: 88 },
+                    pay: 10,
+                    paid: demoProfiles.map((p) => p.userId),
+                  },
+                }
+              : { ...bossBase, openedAt: openAt, closesAt: openAt + 90_000, hp: hitHp, hit },
+            now,
+          );
+        },
+        start + 5500 + i * 770 - Date.now(),
+      );
+    }
+  }
   // A loot drop now and then, shaped like the server's (server/room-bot.ts lootShow): three fighters grab one each.
-  let lootAt = Date.now() + 6000,
+  let lootAt = Date.now() + (withBoss ? 36_000 : 6000),
     loot: LootShow | null = null,
     grabAt: number[] = [];
   function demoLoot(now: number) {

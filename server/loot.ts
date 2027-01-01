@@ -30,11 +30,11 @@ export const LOOT_SUMMARY_GIVE_UP_MS = 180_000;
 export const LOOT_OPEN_STALE_MS = 30_000;
 export const LOOT_LINE_GAP_MS = 1100;
 
-/** The loot channels: LOOT_CHANNELS (JSON array of logins or "*" for every channel, set from site.config.js), else none. */
-export function lootChannels(env: Pick<Env, "LOOT_CHANNELS"> | undefined): string[] {
+/** A channel list binding (JSON array of logins or "*" for every channel), lowercased and checked; anything else is empty. */
+export function parseChannelList(raw: string | undefined): string[] {
   let list: unknown;
   try {
-    list = JSON.parse(env?.LOOT_CHANNELS || "[]");
+    list = JSON.parse(raw || "[]");
   } catch {
     return [];
   }
@@ -43,6 +43,11 @@ export function lootChannels(env: Pick<Env, "LOOT_CHANNELS"> | undefined): strin
     .filter((c): c is string => typeof c === "string")
     .map((c) => c.toLowerCase())
     .filter((c) => c === "*" || LOGIN.test(c));
+}
+
+/** The loot channels: LOOT_CHANNELS (JSON array of logins or "*" for every channel, set from site.config.js), else none. */
+export function lootChannels(env: Pick<Env, "LOOT_CHANNELS"> | undefined): string[] {
+  return parseChannelList(env?.LOOT_CHANNELS);
 }
 
 /** Whether a channel runs loot drops: "*" in the list means every channel. */
@@ -92,7 +97,7 @@ export function rollLoot(
     for (const kind of tier === "common" ? COMMON_KINDS : RARE_KINDS) {
       const price = cosmeticPrice(kind, config);
       if (price === null) continue;
-      for (const item of COSMETICS[kind]) if (!item.loot) full.push({ kind, id: item.id, price });
+      for (const item of COSMETICS[kind]) if (!item.loot && !item.boss) full.push({ kind, id: item.id, price });
     }
   const pool = full.filter((x) => !(owned[x.kind] || []).includes(x.id));
   if (pool.length) {

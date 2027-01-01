@@ -61,6 +61,7 @@ import { lastCatalogFetch, loadArenaCatalog, missingAvatars, sprites } from "./o
 import { clearDuels, queueArenaEvent, refitMeets } from "./overlay-duels.ts";
 import { clearEffects } from "./overlay-fx.ts";
 import { acceptLoot, clearLoot } from "./overlay-loot.ts";
+import { acceptBoss, bossShowing, clearBoss } from "./overlay-boss.ts";
 import { demoChat, setupDemoArena } from "./overlay-demo.ts";
 import { stopHiddenDraw } from "./overlay-draw.ts";
 
@@ -192,6 +193,7 @@ export const build = { first: "", last: "", stale: false, changed: false, checkA
 // window: skip them for this tick only, so later live events still play.
 let suppressSnapshotEvents: Set<string> | null = null;
 let suppressFreshLoot = false;
+let suppressFreshBoss = false;
 
 function applyLiveKo(now: number) {
   for (const p of players.values()) {
@@ -301,6 +303,7 @@ export function acceptArenaSnapshot(incoming: ArenaSnapshot, metadata: { revisio
     clearDuels();
     clearEffects();
     clearLoot();
+    clearBoss();
     resetPlayerPoses();
     if (zoom !== 1) setZoom(1);
     stopHiddenDraw();
@@ -313,9 +316,11 @@ export function acceptArenaSnapshot(incoming: ArenaSnapshot, metadata: { revisio
       .filter((id): id is string => typeof id === "string" && id !== "");
     suppressSnapshotEvents = new Set(ids);
     suppressFreshLoot = true;
+    suppressFreshBoss = true;
     queueMicrotask(() => {
       suppressSnapshotEvents = null;
       suppressFreshLoot = false;
+      suppressFreshBoss = false;
     });
     wake();
   } else if (!wasSettled) {
@@ -377,10 +382,11 @@ export function onMessage(message: { [K in keyof ChatMessage]?: ChatMessage[K] |
   if (!profilesById.get(p.userId)?.registered) lookQueue.queue(username);
   const ranked = Boolean(p.arenaProfile?.registered);
   const hidden = overlayHidden();
+  const bossHitLine = bossShowing() && (message.text || "").trim().toLowerCase() === "!hit";
   p.lastSeen = now;
   p.messageId = message.id || "";
-  p.text = !hidden && switches.overlayBubbles ? truncateText(message.text || "", 72) : "";
-  p.bubbleUntil = hidden ? 0 : now + 4000;
+  p.text = !hidden && switches.overlayBubbles && !bossHitLine ? truncateText(message.text || "", 72) : "";
+  p.bubbleUntil = hidden || bossHitLine ? 0 : now + 4000;
   const command = parseCommand(message.text || "");
   if (command?.type === "jump") {
     if (!hidden && now - p.lastJump >= 3000) {
@@ -397,7 +403,7 @@ export function onMessage(message: { [K in keyof ChatMessage]?: ChatMessage[K] |
       if (command.type === "avatar") applyArenaProfile(p);
     }
     p.text = "";
-  } else if (!hidden && now - (p.lastReaction || 0) > 1500 && !duelFor(p)) {
+  } else if (!bossHitLine && !hidden && now - (p.lastReaction || 0) > 1500 && !duelFor(p)) {
     p.vy = -140;
     p.lastReaction = now;
   }
@@ -435,6 +441,7 @@ export function connect(first?: FirstState) {
           },
           onLooks: acceptLooks,
           onLoot: (loot) => acceptLoot(loot, Date.now(), suppressFreshLoot),
+          onBoss: (boss) => acceptBoss(boss, Date.now(), suppressFreshBoss),
           onWelcome: () => startWelcome(acceptArenaSnapshot),
           // the new build id sits inside the frames this client can't read, so ask the page for its version instead
           onDrop() {

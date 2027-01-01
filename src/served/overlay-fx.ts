@@ -95,6 +95,11 @@ export function knockout(p: Player | null, at: number) {
   p.shake = { start: at, until: at + 450, mag: 9 };
   push = { x: p.x, y: height - FLOOR, start: at };
 }
+// A push-in on a point of the floor (the chat boss falling), unless fx is off or one is already running.
+export function pushFocus(x: number, at: number) {
+  if (!switches.overlayFx || push) return;
+  push = { x, y: height - FLOOR, start: at };
+}
 // Only the struck fighter shakes, side to side on a smooth curve that dies out. Shaking the whole stage by a random
 // offset each frame moved every nameplate and bubble over a still game, and on stream that read as the overlay lagging.
 export function shakeOffset(p: Player, clock: number) {

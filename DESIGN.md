@@ -99,8 +99,8 @@ Write one line for yourself before laying anything out: who opens this page and 
 
 ## 6. Overlay (OBS)
 
-- Transparent page at 1920×1080; nothing but fighters, nameplates, speech bubbles and duel effects. No panels,
-  no logo, no winner banner (the bot names the winner in chat).
+- Transparent page at 1920x1080; nothing but fighters, nameplates, speech bubbles, duel effects, loot drops and the chat boss. No panels, no logo, no duel winner banner (the bot names the winner in chat).
+- The chat boss stands on the right, behind the fighters, 4 to 5 times their height at a whole-number pixel scale. Its name, health bar, time and !hit sit right above it as outlined game text, never in a box. It is the only thing that may announce a result on stream: one line for how it ended and one for the top hitter, gone within 6 seconds.
 - Duel effects are 2D (glow, sparks, shake, knockout push-in) and turn off with `fx=off` or the channel's hit
   effects switch; duel sounds turn on with `sound=1` or the channel's duel sounds switch. Bubbles turn off with
   `bubbles=0` or the channel's chat bubbles switch (`src/served/switches.ts`, one entry per switch). Size and

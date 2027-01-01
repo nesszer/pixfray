@@ -71,6 +71,7 @@ import type { Access, TwitchUser } from "./auth.ts";
 import { ownAdmin } from "./own-admin.ts";
 import { isPublicRead, requestReads } from "./request-auth.ts";
 import { lootRuns } from "./loot.ts";
+import { bossRuns } from "./boss.ts";
 import { FIGHTER_INDEX_MAX, FIGHTER_INDEX_MS, fighterIndex, fightersElsewhere } from "./profile-elsewhere.ts";
 import {
   CHANNEL_ROUTE_PATTERN,
@@ -889,6 +890,7 @@ async function adminView({ request, env, channel, state, user, dev }: RouteArgs,
     checkinTestAllowed: channel === site.defaultChannel,
     chatBot: env.CHAT_BOT === "1" ? { login: bot?.login || "", debug: env.BOT_DEBUG === "1" } : null,
     lootOn: lootRuns(env, channel),
+    bossOn: bossRuns(env, channel),
     modsReady,
     modsLapsed,
     pointsLogin: pointsLoginUrl(channel),

@@ -1,0 +1,428 @@
+// ChannelRoom tests: chat boss fights (server/room-boss.ts, server/room-bot.ts, server/boss.ts).
+// Run with: node --import ./tests/register.ts --test tests/channel-boss.test.ts
+import test from "node:test";
+import assert from "node:assert/strict";
+import { shortWaits } from "./short-waits.ts";
+import { MAX_DOLLARS } from "../server/room-shared.ts";
+import { commandsToday } from "../server/dedupe.ts";
+import { postBossClose } from "../server/room-boss.ts";
+import { DEV, OWNER, botRoom, fakeTwitch, newBotRoom, room, LOOT, type TestRoom } from "./channel-room.ts";
+import type { Loose } from "./fakes.ts";
+
+shortWaits();
+
+const BOSS = { BOSS_CHANNELS: '["nesszerra"]' };
+const BOTH = { ...LOOT, ...BOSS };
+const LCG = (seed: number) => {
+  let s = seed;
+  return () => {
+    s = (s * 1103515245 + 12345) % 2147483648;
+    return s / 2147483648;
+  };
+};
+const bossOf = async (r: TestRoom): Promise<Loose> => (await r.call("/state")).body.boss;
+const changes = (r: TestRoom): number => Number(r.sql("SELECT total_changes() AS n")[0]?.n ?? 0);
+const dollars = (r: TestRoom, id: string): number =>
+  Number(r.sql("SELECT dollars FROM profiles WHERE user_id = ?", id)[0]?.dollars ?? -1);
+const titles = (r: TestRoom, id: string): string[] =>
+  r.sql("SELECT item_id FROM owned_items WHERE user_id = ? AND kind = 'title'", id).map((x) => String(x.item_id));
+const bossPushes = (live: Loose): Loose[] => live.sent.filter((m: Loose) => m.type === "boss");
+
+test("boss: !boss opens one fight with its line; mod, offline, already-open refusals; bot off runs neither", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom({ ...tw.env, ...BOSS }, "alice");
+  const live = r.live();
+  await r.devLive(false);
+  assert.equal(await r.line("m1", "modmia", "!boss", { mod: true }), "A boss can't come while the stream is offline.");
+  assert.equal(await r.line("u1", "alice", "!boss"), "Only the broadcaster or a mod can use !boss.");
+  await r.devLive(true);
+  assert.equal(await r.line("m1", "modmia", "!boss", { mod: true }), "", "the mod opens the boss");
+  const boss = await bossOf(r);
+  assert.ok(boss?.openedAt > 0, "the snapshot carries the boss");
+  assert.equal(boss.closesAt - boss.openedAt, 90_000, "90 s default");
+  assert.equal(boss.maxHp, 210, "no last fight: 3 hitters x 70");
+  assert.equal(boss.hp, boss.maxHp);
+  assert.equal(bossPushes(live).length, 1, "one live open push");
+  assert.equal(tw.sent.length, 1, "one open line");
+  assert.match(
+    tw.sent[0].message,
+    /^.+ is on stream\. Everyone type !hit to beat it in 90 seconds\. You get 5 hits each, 4 seconds apart\.$/,
+  );
+  assert.equal(await r.line("m1", "modmia", "!boss", { mod: true }), "A boss is already here. Type !hit to fight it.");
+  assert.equal((await bossOf(r)).openedAt, boss.openedAt, "the first fight is untouched");
+  // The broadcaster can also use !boss.
+  const off = await botRoom({ ...tw.env, ...BOSS }, "alice");
+  await off.devLive(true);
+  assert.equal((await off.admin("config", { patch: { botEnabled: false } }, OWNER)).body.ok, true);
+  assert.equal(await off.line("m1", "modmia", "!boss", { mod: true }), "", "bot off: silent");
+  assert.equal(await off.line("u1", "alice", "!hit"), "", "bot off: silent");
+  assert.equal((await bossOf(off)).openedAt, 0, "no boss with the bot off");
+});
+
+test("boss: !boss and !drop refuse each other; an owed ending line holds the next !boss", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom({ ...tw.env, ...BOTH }, "alice");
+  const start = Date.UTC(2026, 11, 26, 12);
+  t.mock.timers.enable({ apis: ["Date"], now: start });
+  await r.devLive(true);
+  assert.equal(await r.line("m1", "modmia", "!drop", { mod: true }), "");
+  assert.equal(
+    await r.line("m2", "modbo", "!boss", { mod: true }),
+    "A loot drop is still going. Try !boss again once it flies away.",
+  );
+  assert.equal((await bossOf(r)).openedAt, 0, "no boss during a loot drop");
+  t.mock.timers.tick(61_000);
+  await r.alarm();
+  assert.equal(await r.line("m2", "modbo", "!boss", { mod: true }), "", "a boss opens after the drop");
+  const boss = await bossOf(r);
+  assert.equal(
+    await r.line("m1", "modmia", "!drop", { mod: true }),
+    "A boss is on stream. Try !drop again once it is gone.",
+  );
+  // Twitch refuses the ending line: the summary stays owed and the next !boss waits.
+  tw.down = true;
+  t.mock.timers.tick(boss.closesAt - Date.now() + 1);
+  await r.alarm();
+  assert.equal((await bossOf(r)).openedAt, 0, "the fight ended");
+  assert.equal(
+    await r.line("m2", "modbo", "!boss", { mod: true }),
+    "The last boss is still leaving. Try !boss again in a minute.",
+  );
+  tw.down = false;
+  for (let i = 0; i < 3 && !tw.sent.some((m) => /left bored/.test(m.message)); i++) {
+    t.mock.timers.tick(16_000);
+    await r.alarm();
+  }
+  assert.ok(
+    tw.sent.some((m) => /left bored/.test(m.message)),
+    "the owed ending line goes out on retry",
+  );
+  t.mock.timers.tick(61_000);
+  assert.equal(await r.line("m2", "modbo", "!boss", { mod: true }), "", "then the next boss opens");
+});
+
+test("boss: bossSec, bossWinDollars and bossLossDollars change the fight and its pay", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom({ ...tw.env, ...BOSS }, "alice");
+  const start = Date.UTC(2026, 11, 26, 12);
+  t.mock.timers.enable({ apis: ["Date"], now: start });
+  let randomSource = LCG(9);
+  t.mock.method(Math, "random", () => randomSource());
+  r.lookupAccount = async () => Date.now() - 400 * 86_400_000;
+  await r.devLive(true);
+  assert.equal(
+    (await r.admin("config", { patch: { bossSec: 30, bossWinDollars: 0, bossLossDollars: 1 } }, OWNER)).body.ok,
+    true,
+  );
+  assert.equal(await r.line("m1", "modmia", "!boss", { mod: true }), "");
+  const first = await bossOf(r);
+  assert.equal(first.closesAt - first.openedAt, 30_000, "bossSec 30");
+  randomSource = () => 0; // 10 damage
+  assert.equal(await r.line("u1", "alice", "!hit"), "");
+  r.sql("UPDATE boss_fight SET hp = 10 WHERE id = 1");
+  t.mock.timers.tick(4000);
+  assert.equal(await r.line("u1", "alice", "!hit"), "", "the killing hit");
+  assert.equal((await bossOf(r)).openedAt, 0, "closed on the killing blow");
+  const winLine = tw.sent.at(-1)?.message ?? "";
+  assert.equal(
+    winLine,
+    `${first.name} is down. 1 viewer fought it. Top hitter: @alice with 20 damage. @alice takes the "Boss Slayer" title.`,
+    "no pay sentence when bossWinDollars is 0",
+  );
+  assert.equal(dollars(r, "u1"), 0, "bossWinDollars 0 pays nothing");
+  // A timeout with bossLossDollars 1: singular dollar.
+  assert.equal(await r.line("m1", "modmia", "!boss", { mod: true }), "");
+  const second = await bossOf(r);
+  t.mock.timers.tick(4000);
+  assert.equal(await r.line("u1", "alice", "!hit"), "");
+  t.mock.timers.tick(second.closesAt - Date.now() + 1);
+  await r.alarm();
+  const lossLine = tw.sent.at(-1)?.message ?? "";
+  assert.match(
+    lossLine,
+    /^.+ got away with \d+% health left\. 1 viewer fought it\. Top hitter: @alice with 10 damage\. Saved fighters got 1 PixFray dollar each\.$/,
+  );
+  assert.equal(dollars(r, "u1"), 1, "bossLossDollars 1 paid once");
+});
+
+test("boss: !hit is 5 per viewer 4 s apart with 10..30 damage, never answered; non-counting !hit writes nothing", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom({ ...tw.env, ...BOSS }, "alice", "bob");
+  const start = Date.UTC(2026, 11, 26, 12);
+  t.mock.timers.enable({ apis: ["Date"], now: start });
+  t.mock.method(Math, "random", () => 0.5); // 20 damage
+  r.lookupAccount = async () => Date.now() - 400 * 86_400_000;
+  await r.devLive(true);
+  // No boss open: !hit is plain chat (zero writes, no budget).
+  let before = changes(r),
+    used = commandsToday(r.ctx.storage.sql, Date.now());
+  assert.equal(await r.line("u1", "alice", "!hit"), "");
+  assert.equal(changes(r), before, "no boss: no row written");
+  assert.equal(commandsToday(r.ctx.storage.sql, Date.now()), used, "no boss: no command used");
+  assert.equal(await r.line("m1", "modmia", "!boss", { mod: true }), "");
+  const boss = await bossOf(r);
+  used = commandsToday(r.ctx.storage.sql, Date.now());
+  assert.equal(await r.line("u1", "alice", "!hit"), "", "counted hit: no reply");
+  assert.ok(commandsToday(r.ctx.storage.sql, Date.now()) > used, "counted hit uses the command budget");
+  // Inside the 4 s cooldown: plain chat again.
+  before = changes(r);
+  used = commandsToday(r.ctx.storage.sql, Date.now());
+  assert.equal(await r.line("u1", "alice", "!hit"), "");
+  assert.equal(changes(r), before, "cooldown: no row written");
+  assert.equal(commandsToday(r.ctx.storage.sql, Date.now()), used, "cooldown: no command used");
+  // Another viewer can hit at the same moment.
+  assert.equal(await r.line("u2", "bob", "!hit"), "");
+  for (let i = 0; i < 4; i++) {
+    t.mock.timers.tick(4000);
+    assert.equal(await r.line("u1", "alice", "!hit"), "");
+  }
+  const rows = r.sql("SELECT user_id, hits, damage FROM boss_hit ORDER BY user_id");
+  assert.deepEqual(
+    rows.map((x) => [x.user_id, x.hits, x.damage]),
+    [
+      ["u1", 5, 100],
+      ["u2", 1, 20],
+    ],
+  );
+  assert.equal((await bossOf(r)).hp, boss.maxHp - 120, "6 counted hits of 20");
+  // The 6th hit by alice is past the cooldown but her 5 are used: plain chat.
+  t.mock.timers.tick(4000);
+  before = changes(r);
+  used = commandsToday(r.ctx.storage.sql, Date.now());
+  assert.equal(await r.line("u1", "alice", "!hit"), "");
+  assert.equal(changes(r), before, "5 hits used: no row written");
+  assert.equal(commandsToday(r.ctx.storage.sql, Date.now()), used, "5 hits used: no command used");
+});
+
+test("boss: health scales from the last fight's distinct hitters, clamped 3..100; never the same boss twice", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom({ ...tw.env, ...BOSS }, "alice", "bob");
+  const start = Date.UTC(2026, 11, 26, 12);
+  t.mock.timers.enable({ apis: ["Date"], now: start });
+  t.mock.method(Math, "random", () => 0.5); // 20 damage
+  r.lookupAccount = async () => Date.now() - 400 * 86_400_000;
+  await r.devLive(true);
+  assert.equal(await r.line("m1", "modmia", "!boss", { mod: true }), "");
+  const first = await bossOf(r);
+  assert.equal(first.maxHp, 210, "no last fight: 3 hitters");
+  // Four distinct hitters (two without saved fighters).
+  for (const [id, login] of [
+    ["u1", "alice"],
+    ["u2", "bob"],
+    ["u3", "cara"],
+    ["u4", "dan"],
+  ] as const)
+    assert.equal(await r.line(id, login, "!hit"), "");
+  r.sql("UPDATE boss_fight SET hp = 10 WHERE id = 1");
+  t.mock.timers.tick(4000);
+  assert.equal(await r.line("u1", "alice", "!hit"), "", "kills the boss");
+  assert.equal((await bossOf(r)).openedAt, 0, "closed");
+  assert.equal(await r.line("m1", "modmia", "!boss", { mod: true }), "");
+  const second = await bossOf(r);
+  assert.notEqual(second.bossId, first.bossId, "never the same boss twice in a row");
+  assert.equal(second.maxHp, 280, "4 distinct hitters last fight");
+  // Clamp to 100 hitters (7000 HP).
+  t.mock.timers.tick(second.closesAt - Date.now() + 1);
+  await r.alarm();
+  r.sql("UPDATE boss_fight SET last_hitters = 150 WHERE id = 1");
+  t.mock.timers.tick(61_000);
+  assert.equal(await r.line("m1", "modmia", "!boss", { mod: true }), "");
+  assert.equal((await bossOf(r)).maxHp, 7000, "clamped at 100 hitters");
+});
+
+test("boss: tiebreak to the earliest, young and unsaved hitters skipped for pay and title, cap holds", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom({ ...tw.env, ...BOSS }, "alice", "bob", "dan");
+  const live = r.live();
+  const start = Date.UTC(2026, 11, 26, 12);
+  t.mock.timers.enable({ apis: ["Date"], now: start });
+  let randomSource = LCG(21);
+  t.mock.method(Math, "random", () => randomSource());
+  r.lookupAccount = async (id) => (id === "u4" ? Date.now() - 86_400_000 : Date.now() - 400 * 86_400_000);
+  await r.devLive(true);
+  r.sql("UPDATE profiles SET dollars = ? WHERE user_id = 'u2'", MAX_DOLLARS - 2);
+  assert.equal(await r.line("m1", "modmia", "!boss", { mod: true }), "");
+  const boss = await bossOf(r);
+  r.sql("UPDATE boss_fight SET hp = 80 WHERE id = 1");
+  randomSource = () => 0; // 10 damage each
+  // t0: dan, alice, bob, cara (unsaved). t+4s: dan, alice, bob, cara; bob's hit kills (20 each, dan first).
+  for (const [id, login] of [
+    ["u4", "dan"],
+    ["u1", "alice"],
+    ["u2", "bob"],
+    ["u3", "cara"],
+  ] as const)
+    assert.equal(await r.line(id, login, "!hit"), "");
+  t.mock.timers.tick(4000);
+  for (const [id, login] of [
+    ["u4", "dan"],
+    ["u1", "alice"],
+    ["u2", "bob"],
+    ["u3", "cara"],
+  ] as const)
+    assert.equal(await r.line(id, login, "!hit"), "");
+  const last = bossPushes(live).at(-1);
+  assert.ok(last?.result, "the killing push carries the result");
+  assert.equal(last.result.won, true);
+  assert.equal(last.result.hitters, 4);
+  assert.deepEqual(last.result.top, { userId: "u4", name: "dan", damage: 20 }, "most damage, even though young");
+  assert.equal(last.result.pay, 10);
+  assert.deepEqual([...last.result.paid].sort(), ["u1", "u2"], "alice and bob paid; dan young, cara unsaved");
+  assert.equal(dollars(r, "u1"), 10);
+  assert.equal(dollars(r, "u2"), MAX_DOLLARS, "capped at MAX_DOLLARS");
+  assert.equal(dollars(r, "u4"), 0, "under 7 days old paid nothing");
+  assert.deepEqual(titles(r, "u1"), ["slayer"], "earliest eligible top hitter gets the title");
+  assert.equal(titles(r, "u2").length, 0, "the later tied hitter does not");
+  assert.equal(titles(r, "u4").length, 0, "a young account cannot take the title");
+  const endLine = tw.sent.at(-1)?.message ?? "";
+  const link = r.botOrigin + "/?channel=nesszerra";
+  assert.equal(
+    endLine,
+    `${boss.name} is down. 4 viewers fought it. Top hitter: @dan with 20 damage. Saved fighters got 10 PixFray dollars each. @alice takes the "Boss Slayer" title. No fighter yet? Make one: ${link}`,
+  );
+  assert.ok(endLine.length <= 500, "fits Twitch's 500 characters");
+  // A second win where alice already owns the title: no "takes the title" sentence, one row stays.
+  t.mock.timers.tick(4000);
+  assert.equal(await r.line("m1", "modmia", "!boss", { mod: true }), "");
+  r.sql("UPDATE boss_fight SET hp = 10 WHERE id = 1");
+  assert.equal(await r.line("u1", "alice", "!hit"), "");
+  const secondLine = tw.sent.at(-1)?.message ?? "";
+  assert.equal(secondLine.includes("Boss Slayer"), false, "already-owned title is not announced again");
+  assert.deepEqual(titles(r, "u1"), ["slayer"], "no second title row");
+});
+
+test("boss: a timeout pays once even when the close runs again or a late !hit arrives", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom({ ...tw.env, ...BOSS }, "alice");
+  const start = Date.UTC(2026, 11, 26, 12);
+  t.mock.timers.enable({ apis: ["Date"], now: start });
+  let randomSource = LCG(33);
+  t.mock.method(Math, "random", () => randomSource());
+  r.lookupAccount = async () => Date.now() - 400 * 86_400_000;
+  await r.devLive(true);
+  assert.equal(await r.line("m1", "modmia", "!boss", { mod: true }), "");
+  const boss = await bossOf(r);
+  randomSource = () => 0;
+  assert.equal(await r.line("u1", "alice", "!hit"), "");
+  assert.equal(dollars(r, "u1"), 0);
+  t.mock.timers.tick(boss.closesAt - Date.now() + 1);
+  await r.alarm();
+  assert.equal(dollars(r, "u1"), 3, "timeout paid once");
+  const sent = tw.sent.length;
+  await postBossClose(r, "nesszerra", Date.now() + 1000, r.botOrigin);
+  await r.alarm();
+  assert.equal(dollars(r, "u1"), 3, "no double pay on a second close or alarm");
+  assert.equal(tw.sent.length, sent, "no second ending line");
+  assert.equal(await r.line("u1", "alice", "!hit"), "", "a late !hit is plain chat");
+  assert.equal(dollars(r, "u1"), 3, "no pay after the fight");
+});
+
+test("boss: going offline cancels silently with no pay; PixFray off closes and pays at most once", async (t) => {
+  const tw = fakeTwitch(t);
+  const start = Date.UTC(2026, 11, 26, 12);
+  t.mock.timers.enable({ apis: ["Date"], now: start });
+  const randomSource = LCG(31);
+  t.mock.method(Math, "random", () => randomSource());
+  // Offline at timeout: silent cancel, zero pay, zeros push with no result.
+  const offline = await botRoom({ ...tw.env, ...BOSS }, "alice");
+  const live = offline.live();
+  await offline.devLive(true);
+  assert.equal(await offline.line("m1", "modmia", "!boss", { mod: true }), "");
+  const b1 = await bossOf(offline);
+  assert.equal(await offline.line("u1", "alice", "!hit"), "");
+  const sentBefore = tw.sent.length;
+  await offline.devLive(false);
+  t.mock.timers.tick(b1.closesAt - Date.now() + 1);
+  await offline.alarm();
+  assert.equal((await bossOf(offline)).openedAt, 0, "not stuck open");
+  assert.equal(dollars(offline, "u1"), 0, "offline pays nothing");
+  assert.equal(tw.sent.length, sentBefore, "no ending line offline");
+  const push = bossPushes(live).at(-1);
+  assert.deepEqual([push?.openedAt, push?.closesAt], [0, 0], "zeros push");
+  assert.equal("result" in (push ?? {}), false, "no result on silent cancel");
+  await offline.alarm();
+  assert.equal(dollars(offline, "u1"), 0, "still nothing");
+  // PixFray off: closes cleanly, pays nothing or one timeout pay, never twice.
+  const off = await botRoom({ ...tw.env, ...BOSS }, "alice");
+  await off.devLive(true);
+  assert.equal(await off.line("m1", "modmia", "!boss", { mod: true }), "");
+  const b2 = await bossOf(off);
+  assert.equal(await off.line("u1", "alice", "!hit"), "");
+  assert.equal((await off.admin("config", { patch: { enabled: false } }, OWNER)).body.ok, true);
+  t.mock.timers.tick(b2.closesAt - Date.now() + 1);
+  await off.alarm();
+  assert.equal((await bossOf(off)).openedAt, 0, "closed");
+  const paid = dollars(off, "u1");
+  assert.ok(paid === 0 || paid === 3, "paid nothing or one timeout pay, got " + paid);
+  await off.alarm();
+  assert.equal(dollars(off, "u1"), paid, "no double pay");
+});
+
+test("boss: fake chat opens, hits and times out; its summary is logged, never posted to Twitch", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = newBotRoom({ ...DEV, ...tw.env, ...BOSS });
+  await r.saveAll("alice");
+  await r.devLive(true, "s1");
+  const opened = (await r.devChat("m1", "modmia", "!boss", { mod: true })).body;
+  assert.match(opened.reply, /is on stream\. Everyone type !hit/);
+  const boss = await bossOf(r);
+  assert.ok(boss.openedAt > 0, "the boss opened from fake chat");
+  t.mock.method(Math, "random", () => 0.5);
+  const hit = (await r.devChat("u1", "alice", "!hit")).body;
+  assert.equal(hit.reply, "", "no reply to !hit in fake chat");
+  assert.equal((await bossOf(r)).hp, boss.hp - 20, "the hit counted");
+  r.sql("UPDATE boss_fight SET closes_at = ? WHERE id = 1", Date.now() - 1);
+  await r.alarm();
+  assert.equal((await bossOf(r)).openedAt, 0, "closed");
+  assert.equal(dollars(r, "u1"), 3, "timeout paid the saved hitter");
+  assert.equal(r.sql("SELECT summary FROM boss_fight WHERE id = 1")[0]?.summary ?? null, null, "no summary owed");
+  const logged = (await r.logs("command")).some((l) => /^fake chat boss summary \(not posted\): ./.test(l.message));
+  assert.ok(logged, "the ending line went to the room log");
+  assert.deepEqual(tw.sent, [], "nothing posted to Twitch");
+});
+
+test("boss: editBotCommands reserves !boss and !hit where bosses run, still edits saved rows, free elsewhere", async () => {
+  const r = room({ ...BOSS });
+  assert.equal((await r.admin("saveCommand", { name: "!boss", reply: "x" }, OWNER)).body.error, "command_name_taken");
+  assert.equal((await r.admin("saveCommand", { name: "!hit", reply: "x" }, OWNER)).body.error, "command_name_taken");
+  r.sql("INSERT INTO bot_commands (name, reply, updated_at, updated_by) VALUES ('!boss', 'old', 1, 'owner1')");
+  const edited = await r.admin("saveCommand", { name: "!boss", reply: "edited", oldName: "!boss" }, OWNER);
+  assert.equal(edited.body.ok, true, "an already-saved !boss stays editable");
+  const free = room();
+  assert.equal((await free.admin("saveCommand", { name: "!boss", reply: "mine" }, OWNER)).body.ok, true);
+  assert.equal((await free.admin("saveCommand", { name: "!hit", reply: "mine" }, OWNER)).body.ok, true);
+});
+
+test("boss: a saved custom !boss wins, and a saved custom !hit keeps a boss from opening", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom({ ...tw.env, ...BOSS }, "alice");
+  await r.devLive(true);
+  r.sql("INSERT INTO bot_commands (name, reply, updated_at, updated_by) VALUES ('!hit', 'my hit', 1, 'owner1')");
+  assert.equal(await r.line("u1", "alice", "!hit"), "my hit");
+  assert.equal(
+    await r.line("m1", "modmia", "!boss", { mod: true }),
+    "The boss didn't come: its line wasn't sent. Try !boss again.",
+    "no boss can open when !hit is a custom command",
+  );
+  assert.equal((await bossOf(r)).openedAt, 0, "no boss opened");
+  r.sql("DELETE FROM bot_commands WHERE name = '!hit'");
+  r.sql("INSERT INTO bot_commands (name, reply, updated_at, updated_by) VALUES ('!boss', 'my boss', 1, 'owner1')");
+  assert.equal(await r.line("m1", "modmia", "!boss", { mod: true }), "my boss");
+  assert.equal((await bossOf(r)).openedAt, 0, "the custom !boss opened nothing");
+});
+
+test("boss: config defaults and invalid_config_* rejections", async () => {
+  const r = room({ ...BOSS });
+  await r.saveAll("alice");
+  const defaults = r.state().config;
+  assert.deepEqual([defaults.bossSec, defaults.bossWinDollars, defaults.bossLossDollars], [90, 10, 3]);
+  const cfg = (patch: Record<string, unknown>) => r.admin("config", { patch }, OWNER);
+  for (const v of [30, 300]) assert.equal((await cfg({ bossSec: v })).body.ok, true, "bossSec " + v);
+  for (const v of [29, 301, 90.5, "90"])
+    assert.equal((await cfg({ bossSec: v })).body.reason, "invalid_config_bossSec", "bossSec " + String(v));
+  for (const key of ["bossWinDollars", "bossLossDollars"]) {
+    for (const v of [0, 500]) assert.equal((await cfg({ [key]: v })).body.ok, true, key + " " + v);
+    for (const v of [-1, 501, 1.5, "3"])
+      assert.equal((await cfg({ [key]: v })).body.reason, "invalid_config_" + key, key + " " + String(v));
+  }
+});

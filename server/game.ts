@@ -36,13 +36,13 @@ import type {
   Untrusted,
 } from "./model.ts";
 import { DEFAULT_CONFIG, duelInactivityMs } from "./model.ts";
+import { BOSS_CONFIG_CHECKS } from "./boss.ts";
 import { countDuel, duelDayFull, normalizeDuelDay } from "./duel-day.ts";
 import { duelHasUser, hasOpenDuel, isOpen, openDuels, pairKey, setDuel } from "./duel-day.ts";
 import { asPlatformId, channelKeyOf, channelPlatform, platformLoginMax, platformLoginSource } from "./platforms.ts";
 import type { PlatformId } from "./platforms.ts";
 
-// Shop prices before the 2026-10-06 cut. A stored config still at one of these moves to the new default once
-// (priceSchema 2); a price a mod changed is kept.
+// Shop prices before the 2026-10-06 cut. A stored config still at one of these moves to the new default once (priceSchema 2); a price a mod changed is kept.
 const OLD_PRICES = {
   petPriceCommon: 30,
   petPriceUncommon: 75,
@@ -79,8 +79,7 @@ const MAX_RECENT_EVENTS = 100;
 const MAX_APPLIED_MESSAGE_IDS = 1_000;
 const MAX_DUEL_HISTORY = 25;
 const ACTIVE_TTL_MS = 10 * 60_000;
-// Anti-farming: mods may cap the ranked duels between two fighters per live stream (config.pairRankedPerStream), and a Twitch
-// account younger than NEW_ACCOUNT_MS (the room looks it up) can duel but doesn't move Elo, wins or dollars.
+// Anti-farming: mods may cap the ranked duels between two fighters per live stream (config.pairRankedPerStream), and a Twitch account younger than NEW_ACCOUNT_MS (the room looks it up) can duel but doesn't move Elo, wins or dollars.
 export const NEW_ACCOUNT_MS = 7 * 86_400_000;
 // A viewer waits this long between fights with the PixFray bot. Bot fights settle at once, so this is their only spacing.
 export const BOT_FIGHT_COOLDOWN_MS = 30_000;
@@ -1003,6 +1002,7 @@ const CONFIG_CHECKS: { [key in Exclude<keyof Config, "abilities">]: Check } = {
   buildSlotPriceMore: price,
   petSlotPrice: price,
   petSlotPriceMore: price,
+  ...BOSS_CONFIG_CHECKS,
 };
 function validateConfigPatch(patch: Untrusted): { ok: true; patch: ConfigPatch } | { ok: false; reason: string } {
   if (!isObject(patch)) return { ok: false, reason: "invalid_config" };

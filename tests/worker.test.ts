@@ -78,7 +78,10 @@ test("admin dashboard data requires a mod or the owner", async () => {
   assert.equal(await f.st("/api/admin/nesszerra"), 401);
   assert.equal(await f.st("/api/admin/nesszerra", "GET", undefined, await signedIn(f)), 403);
   const r = await call(f.env, "/api/admin/nesszerra", "GET", undefined, await signedIn(f, true));
-  assert.deepEqual([r.status, r.body.revision, r.body.access.canManage], [200, 3, true]);
+  assert.deepEqual([r.status, r.body.revision, r.body.access.canManage, r.body.bossOn], [200, 3, true, false]);
+  f.env.BOSS_CHANNELS = '["nesszerra"]';
+  const on = await call(f.env, "/api/admin/nesszerra", "GET", undefined, await signedIn(f, true));
+  assert.equal(on.body.bossOn, true, "bossOn follows BOSS_CHANNELS");
 });
 
 test("admin actions carry the session user as actor, never a forged one", async () => {
@@ -1085,6 +1088,7 @@ test("a local server (cf dev) gets no bot, loot or cloud bindings; deploys do", 
     "CHAT_BOT",
     "BOT_LOGIN",
     "LOOT_CHANNELS",
+    "BOSS_CHANNELS",
     "AI",
     "REGISTRY",
     "ANALYTICS",

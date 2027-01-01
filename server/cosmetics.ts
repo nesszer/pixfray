@@ -8,8 +8,8 @@ import type { Cosmetics } from "./model.ts";
 export const COSMETIC_KINDS = ["recolor", "petcolor", "accessory", "trail", "effect", "taunt", "title"] as const; // const: each kind a literal
 export type CosmeticKind = (typeof COSMETIC_KINDS)[number];
 /** One item of a kind: its id (stored on the profile) and the label the shop and chat show. loot: only a loot drop
- * gives it (server/loot.ts); the shop never sells it. */
-type CosmeticItem = { id: string; label: string; loot?: true };
+ * gives it (server/loot.ts); boss: only a beaten chat boss (server/boss.ts); the shop never sells either. */
+type CosmeticItem = { id: string; label: string; loot?: true; boss?: true };
 /** Prices from the channel config (DEFAULT_CONFIG in server/model.ts); a missing key means not for sale. */
 type CosmeticPriceConfig = {
   [key in (typeof COSMETIC_PRICE_KEYS)[CosmeticKind] | "buildSlotPrice" | "buildSlotPriceMore"]?: number;
@@ -112,6 +112,7 @@ export const COSMETICS: Record<CosmeticKind, CosmeticItem[]> = {
     { id: "hunter", label: "Treasure Hunter", loot: true },
     { id: "chaser", label: "Drop Chaser", loot: true },
     { id: "grab", label: "Lucky Grab", loot: true },
+    { id: "slayer", label: "Boss Slayer", boss: true },
   ],
 };
 const BY_KIND = Object.fromEntries(COSMETIC_KINDS.map((k) => [k, new Map(COSMETICS[k].map((x) => [x.id, x]))]));
@@ -175,7 +176,11 @@ export function cosmeticCatalog(config: CosmeticPriceConfig | null | undefined) 
   return Object.fromEntries(
     COSMETIC_KINDS.map((kind) => [
       kind,
-      COSMETICS[kind].map((x) => ({ ...x, price: x.loot ? null : cosmeticPrice(kind, config) })),
+      COSMETICS[kind].map((x) => ({
+        ...x,
+        ...(x.boss ? { boss: true } : {}),
+        price: x.loot || x.boss ? null : cosmeticPrice(kind, config),
+      })),
     ]),
   );
 }

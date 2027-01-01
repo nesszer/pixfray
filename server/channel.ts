@@ -26,7 +26,7 @@ import { ensureBalanceTriggers } from "./balances.ts";
 import { ensureSpriteSchema, SPRITE_COLUMNS } from "./sprites.ts";
 import { chatEventText, chatHelpText } from "./replies.ts";
 import { duelInactivityMs } from "./model.ts";
-import type { Duel, GameEvent, GameState, LootShow, ReduceOutput, Snapshot } from "./model.ts";
+import type { BossShow, Duel, GameEvent, GameState, LootShow, ReduceOutput, Snapshot } from "./model.ts";
 import type { Env } from "./env.ts";
 import {
   BOT_REPLIES_PER_30S,
@@ -51,6 +51,7 @@ import {
   checkAccountAge,
   noteBotSent,
   postExpired,
+  botSender,
   lootShow,
   postLootClose,
   postLootOpen,
@@ -67,6 +68,7 @@ import { ensureFeedbackSchema } from "./feedback.ts";
 import { ensureStraySchema, isResetting, noteWrite, strayBlocked, strayMessage } from "./stray-sockets.ts";
 import { parkIfOffline, timersParked, unparkForOverlay, unparkIfLive } from "./room-parking.ts";
 import { LOOT_LINE_GAP_MS, LOOT_SUMMARY_RETRY_MS, lootRuns } from "./loot.ts";
+import { bossDue, bossShow, cancelBoss, initBossTables, postBossClose } from "./room-boss.ts";
 import type { pingLimiter } from "./discord.ts";
 
 type BotStatusRow = {
@@ -85,7 +87,8 @@ type BotStatusRow = {
 type LiveMessage =
   | (Snapshot & { build: string })
   | { type: "looks"; looks: { [login: string]: Look | null }; reset?: boolean }
-  | ({ type: "loot" } & LootShow);
+  | ({ type: "loot" } & LootShow)
+  | ({ type: "boss" } & BossShow);
 /** A duel whose result chat may now hear (dueResults): completed, rated and revealed. */
 type DueDuel = Duel & { ratings: NonNullable<Duel["ratings"]>; revealAt: number };
 /** Any reducer event; the admin fields advance logs are absent on the others. */
@@ -109,9 +112,7 @@ const CHAT_PENDING_CHECK_MS = 3 * 60_000; // a subscription still awaiting webho
 export const PROFILES_TABLE =
   "CREATE TABLE IF NOT EXISTS profiles (user_id TEXT PRIMARY KEY, username TEXT NOT NULL, display_name TEXT NOT NULL, avatar TEXT NOT NULL, color TEXT NOT NULL, default_ability TEXT NOT NULL, elo INTEGER NOT NULL, wins INTEGER NOT NULL, losses INTEGER NOT NULL, last_seen INTEGER NOT NULL DEFAULT 0)";
 
-// The key the per-client socket cap counts by: an IPv4 address as it is, an IPv6 address as its /64. One home or
-// server usually holds a whole /64, so counting each IPv6 address apart would let one network take every slot.
-// An IPv4-mapped address (::ffff:a.b.c.d) counts as its IPv4; anything that doesn't parse is kept as sent.
+// The key the per-client socket cap counts by: an IPv4 address as it is, an IPv6 address as its /64. One home or server usually holds a whole /64, so counting each IPv6 address apart would let one network take every slot. An IPv4-mapped address (::ffff:a.b.c.d) counts as its IPv4; anything that doesn't parse is kept as sent.
 export function clientNetwork(ip: string): string {
   const raw = ip.trim().toLowerCase().slice(0, 64);
   if (!raw.includes(":")) return raw;
@@ -221,8 +222,7 @@ export class ChannelRoom extends DurableObject<Env> {
     sql.exec(PROFILES_TABLE);
     const int = (column: string) => column + " INTEGER NOT NULL DEFAULT 0";
     const str = (column: string) => column + " TEXT NOT NULL DEFAULT ''";
-    // bonus_points live apart from wins so a rank reset keeps them; upsertProfile never writes them or dollars.
-    // style_dollars (channel point rewards) buy looks and build slots, never pets, and !give never moves them.
+    // bonus_points live apart from wins so a rank reset keeps them; upsertProfile never writes them or dollars. style_dollars (channel point rewards) buy looks and build slots, never pets, and !give never moves them.
     addColumns(sql, "profiles", [
       ...STATS.map(int),
       str("hat"),
@@ -264,9 +264,7 @@ export class ChannelRoom extends DurableObject<Env> {
     sql.exec(
       "CREATE TABLE IF NOT EXISTS checkin_test (id INTEGER PRIMARY KEY CHECK (id = 1), until INTEGER NOT NULL, by_name TEXT NOT NULL)",
     );
-    // Test site only (fake chat, devChat): used = 1 once a fake line ran since the last real chat connect; skip_through
-    // is that connect's time, and the bot never announces a duel that ended by then (dueResults), so a fake duel's
-    // result never reaches real chat. Production never writes it (DEV_TOOLS_TOKEN), so its results are untouched.
+    // Test site only (fake chat, devChat): used = 1 once a fake line ran since the last real chat connect; skip_through is that connect's time, and the bot never announces a duel that ended by then (dueResults), so a fake duel's result never reaches real chat. Production never writes it (DEV_TOOLS_TOKEN), so its results are untouched.
     sql.exec(
       "CREATE TABLE IF NOT EXISTS dev_chat (id INTEGER PRIMARY KEY CHECK (id = 1), used INTEGER NOT NULL DEFAULT 0, skip_through INTEGER NOT NULL DEFAULT 0)",
     );
@@ -299,6 +297,7 @@ export class ChannelRoom extends DurableObject<Env> {
     );
     // The viewers told no drop is open since the last one opened (one reply each); emptied when a drop opens.
     sql.exec("CREATE TABLE IF NOT EXISTS loot_closed (user_id TEXT PRIMARY KEY)");
+    initBossTables(sql);
     sql.exec(
       "CREATE TABLE IF NOT EXISTS bot_commands (name TEXT PRIMARY KEY, reply TEXT NOT NULL, updated_at INTEGER NOT NULL, updated_by TEXT NOT NULL DEFAULT '')",
     );
@@ -388,9 +387,7 @@ export class ChannelRoom extends DurableObject<Env> {
     return structuredClone(value);
   }
 
-  // The cache takes the saved text only once the SQL write returned; inside room.transaction a throw clears it. It also
-  // keeps the state as readState would rebuild it from that text (normalizeGameState copies it through JSON, so
-  // undefined and NaN read back as they would from SQLite), so the read after a write skips parsing the text again.
+  // The cache takes the saved text only once the SQL write returned; inside room.transaction a throw clears it. It also keeps the state as readState would rebuild it from that text (normalizeGameState copies it through JSON, so undefined and NaN read back as they would from SQLite), so the read after a write skips parsing the text again.
   writeState(state: GameState): void {
     const document = JSON.stringify(state);
     this.ctx.storage.sql.exec(
@@ -423,8 +420,7 @@ export class ChannelRoom extends DurableObject<Env> {
         if (profile?.registered && !profile.bot) upsertProfile(this, profile);
       }
       if (settleDuels(this, result.state, now) || result.changed) this.writeState(result.state);
-      // A rank reset or restore also clears the saved loss run (comeback sync, server/upgrades.ts); otherwise the next
-      // chat line reloads it onto the fighter. Only rows that change are written: each costs index and rank log rows too.
+      // A rank reset or restore also clears the saved loss run (comeback sync, server/upgrades.ts); otherwise the next chat line reloads it onto the fighter. Only rows that change are written: each costs index and rank log rows too.
       if (result.resetAllRanks) {
         this.ctx.storage.sql.exec(
           "UPDATE profiles SET elo = ?1, wins = 0, losses = 0, loss_streak = 0 WHERE elo IS NOT ?1 OR wins IS NOT 0 OR losses IS NOT 0 OR loss_streak IS NOT 0",
@@ -595,6 +591,7 @@ export class ChannelRoom extends DurableObject<Env> {
       build: String(this.env?.CF_VERSION_METADATA?.id || ""), // overlays reload themselves when a new deploy lands
       serverNow: Date.now(), // lets overlays on a PC with a wrong clock convert event times (arena-client.js)
       loot: lootShow(this, state.config),
+      boss: bossShow(this),
       crown: { championId: champion(this, Date.now())?.userId ?? "" },
     };
   }
@@ -646,9 +643,7 @@ export class ChannelRoom extends DurableObject<Env> {
     const now = Date.now();
     const id = String(msg.messageId || "").slice(0, 100);
     if (!id) return json({ error: "messageId required" }, 400);
-    // Both dedupe layers age from the message's own Twitch timestamp, the number the Worker's acceptance check read
-    // (server/dedupe.ts). server/eventsub.ts always forwards it; a call that carries none (a test or a hand-made
-    // internal one) ages from arrival.
+    // Both dedupe layers age from the message's own Twitch timestamp, the number the Worker's acceptance check read (server/dedupe.ts). server/eventsub.ts always forwards it; a call that carries none (a test or a hand-made internal one) ages from arrival.
     const stamp = Number(msg.timestamp);
     const at = Number.isFinite(stamp) && stamp > 0 ? stamp : now;
     for (const [key, seen] of this.seenMessages) {
@@ -659,7 +654,7 @@ export class ChannelRoom extends DurableObject<Env> {
     const kind = String(msg.messageType || "");
     // Commands are limited (server/chat-budget.ts) and deduped durably in SQLite, so a redelivery after a restart or to
     // another isolate is ignored too; other lines only in memory (server/dedupe.ts).
-    const durable = kind === "notification" && isCommand(this, channel, msg);
+    const durable = kind === "notification" && isCommand(this, channel, msg, now);
     if (kind !== "webhook_callback_verification") {
       const no = durable ? admitCommand(this, msg, id, at, now) : this.seenMessages.has(id) ? "duplicate" : "";
       if (no) return json(no === "duplicate" ? { ok: true, duplicate: true } : { ok: true, reason: no, reply: "" });
@@ -712,6 +707,7 @@ export class ChannelRoom extends DurableObject<Env> {
         { type: "chat_disconnected", reason: String(msg.subscription?.status || "revoked") },
         now,
       );
+      cancelBoss(this, channel);
     } else if (kind === "notification" && msg.bot === true) return botCommand(this, channel, msg, origin);
     else if (kind === "notification") {
       await checkAccountAge(this, msg.event?.chatter_user_id);
@@ -856,6 +852,7 @@ export class ChannelRoom extends DurableObject<Env> {
     const reminder = this.reminderDue(state);
     if (reminder && !timersParked(this)) due.push({ at: reminder, why: "reminder" });
     for (const at of this.lootDue(state, now)) due.push({ at, why: "loot" });
+    for (const at of bossDue(this)) due.push({ at, why: "boss" });
     return due;
   }
 
@@ -936,6 +933,7 @@ export class ChannelRoom extends DurableObject<Env> {
                 ? { type: "chat_checked" }
                 : { type: "chat_disconnected", reason: status === "missing" ? "subscription_missing" : status };
           result = this.advance(channel, event, Date.now());
+          if (event.type === "chat_disconnected") cancelBoss(this, channel);
           let visible = result.visible;
           if (event.type === "chat_verified") {
             result = this.advance(channel, { type: "chat_checked" }, Date.now());
@@ -967,6 +965,11 @@ export class ChannelRoom extends DurableObject<Env> {
       await this.postReminder(channel, Date.now());
     } catch (error) {
       logRoomError(this, error, { path: "alarm:reminder", method: "ALARM" });
+    }
+    try {
+      await postBossClose(this, channel, Date.now(), botSender(this)?.origin || "");
+    } catch (error) {
+      logRoomError(this, error, { path: "alarm:boss", method: "ALARM" });
     }
     const acted = await this.postLoot(channel, Date.now());
     await parkIfOffline(this, channel, reasons, Date.now());

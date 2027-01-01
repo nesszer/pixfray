@@ -6,6 +6,7 @@ import type { DrawnPet, PetMotionOutput } from "./pet-motion.ts";
 import { steadyHead } from "./steady-head.ts";
 import { recoloredFrame, sweepRecolored } from "./recolor-cache.ts";
 import { drawLootBack, drawLootFront, lootShowing } from "./overlay-loot.ts";
+import { bossShowing, drawBossBack, drawBossFront, drawBossThrows } from "./overlay-boss.ts";
 import { createDrawLoop, sceneIdle, setFont, textWidth } from "./overlay-frame.ts";
 import { FLASH_FILTER, ghostTrail, showWalk, singlePose, walkIndex } from "./overlay-motion.ts";
 import { drawPet, petSpotLayout } from "./pets.ts";
@@ -523,6 +524,7 @@ function draw(now: number) {
     wins: { fx: WinFx; x: number; y: number; s: number }[] = [];
   trail.draw(ctx, clock); // behind every fighter
   drawLootBack(clock);
+  drawBossBack(clock);
   // One look-up of the open duels for the whole frame: scanning them per fighter grew with fighters times duels.
   const open = openDuels();
   const everyone = [...players.values()];
@@ -617,10 +619,12 @@ function draw(now: number) {
       bubbles.push({ text: p.short, x: p.x, top: bubbleTop, w, until: p.bubbleUntil });
     }
   }
+  drawBossThrows(clock);
   drawLabels(labels, bubbles, bars);
   drawParticles(clock, dt);
   drawImpacts(clock, dt);
   drawLootFront(clock);
+  drawBossFront(clock);
   for (const w of wins) drawWinEffect(ctx, w.fx.id, w.x, w.y, w.s, (clock - w.fx.start) / WIN_EFFECT_MS, w.fx.seed);
   drawBanners(clock);
   ctx.restore();
@@ -638,6 +642,7 @@ const scene = () => ({
   announcements: arena.announce === "off" ? 0 : liveAnnouncements().length,
   queued: duelQueues.size,
   loot: lootShowing(),
+  boss: bossShowing(),
   push: push !== null,
 });
 

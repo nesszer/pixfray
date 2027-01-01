@@ -118,6 +118,36 @@ The duel is rolled at once, the moment the challenge is accepted.
   don't buy duel strength.
 - Dollars and style dollars show only to you, mods and the owner on the website.
 
+## The chat boss
+
+- On channels that run chat bosses (production: the owner's channel; test: every channel), the broadcaster or a mod
+  can type `!boss` while the stream is live to bring one of six giants on stream: Golem, Frost Dragon, Ancient
+  Treant, Shuten Oni, Eight Head Serpent or Bronze Giant. The same boss never comes twice in a row. There is one boss
+  at a time and at most 5 a UTC day. A boss never opens while a loot drop is open or still owes its summary, and a
+  loot drop never opens during a boss; an automatic drop that falls due then comes shortly after the boss ends. Each
+  refusal gets one plain line.
+- Everyone can type `!hit`, even without a saved fighter. Each viewer gets 5 counted hits per boss, at least 4 seconds
+  apart. A hit does a random whole number from 10 to 30. Hats, levels and pets change nothing, so a newcomer counts as
+  much as a regular. A hit that can't count (no boss open, all 5 used, or still inside the 4 seconds) is treated as
+  plain chat and uses none of the command limits. The bot never replies to `!hit`.
+- The boss's health is fixed when it opens: 70 times the number of distinct hitters in that channel's last boss
+  fight, clamped to 3 to 100 (3 when there was none).
+- Win: when its health reaches 0 the boss is down at once. Each hitter with a saved fighter gets `bossWinDollars`
+  (10 PixFray dollars by default). The top hitter (most damage; a tie goes to whoever reached it first) gets the
+  "Boss Slayer" title, kept forever and never sold or given by a loot drop. A Twitch account under 7 days old can hit
+  but is paid nothing and can't take the title, which goes to the next eligible hitter; hitters without a saved fighter
+  are paid nothing either. Payouts hold at the dollars cap.
+- Time out: when `bossSec` (90 seconds by default, 30 to 300) runs out, the boss leaves and each hitter with a saved
+  fighter gets `bossLossDollars` (3 PixFray dollars by default). Nobody hitting means no payout and the line says it
+  left bored.
+- The bot posts one line when the boss opens (who came, type `!hit`, the seconds) and one when it ends: the boss's
+  name, win or not, how many fought, the top hitter and the pay. If any hitter had no saved fighter the line ends
+  with one invite and the fighter page link. With **Compact bot replies** on, both lines are shorter.
+- Going offline, the bot being turned off, a rank reset or PixFray being turned off during a fight closes the boss
+  silently and pays nothing.
+- The overlay shows the boss on the right behind the fighters, with its name, health bar, `!hit` and the time left.
+  While it shows, a `!hit` line gives no speech bubble and no hop.
+
 ## The weekly crown
 
 - A ranked win is 3 crown points and a ranked loss is 1. Unrated duels and bot fights score nothing.
