@@ -177,7 +177,10 @@ export async function handleDeveloper(request: Request, env: Env, c: DevContext)
   if (c.dev && !devTokenAllowed(method, "dev/" + op, detail)) return devTokenRefused();
   // ?channel= picks the channel's room the handler reads (logs, diagnostics). A name that is not set up is refused
   // here, before any handler runs, unless the route reads ?channel= itself (OWN_CHANNEL_OPS).
-  const asked = (c.url.searchParams.get("channel") || "").toLowerCase();
+  const rawAsked = c.url.searchParams.get("channel") || "",
+    asked = rawAsked ? (parseChannelKey(rawAsked)?.key ?? "") : "";
+  if (rawAsked && !asked && !OWN_CHANNEL_OPS.includes(op))
+    return fail(404, `${rawAsked.toLowerCase()} is not set up`, "unknown_channel");
   if (asked && !OWN_CHANNEL_OPS.includes(op) && !(await channelState(env, asked)))
     return fail(404, `${asked} is not set up`, "unknown_channel");
   const channel = asked || site.defaultChannel;
@@ -303,8 +306,10 @@ async function exportData({ env, c, query }: RouteArgs): Promise<Response> {
       `mini-chat-channels-${day}.json`,
     );
   }
-  const login = String(query.get("channel") || "").toLowerCase();
-  if (!login) return fail(400, "Use ?channel=<login> or ?registry=1", "export_target_required");
+  const raw = String(query.get("channel") || "");
+  if (!raw.trim()) return fail(400, "Use ?channel=<login> or ?registry=1", "export_target_required");
+  const login = parseChannelKey(raw)?.key ?? "";
+  if (!login) return fail(404, `${raw.trim().toLowerCase()} is not set up`, "unknown_channel");
   const state = await channelState(env, login);
   if (!state) return fail(404, `${login} is not set up`, "unknown_channel");
   const r = await c.roomFetch(login, "/dev/export");

@@ -93,6 +93,14 @@ test("miolafff: the broadcaster manages their own channel, with no Twitch chat c
   const login = await worker.fetch(req("/auth/login?channel=miolafff&next=/admin/"), f.env);
   assert.equal(login.status, 302);
   assert.deepEqual(await openState(f.env, stateOf(login)), { channel: "miolafff", connect: false, next: "/admin/" });
+  const padded = await worker.fetch(req("/auth/login?channel=%20miolafff&next=/admin/"), f.env);
+  assert.equal(padded.status, 302);
+  assert.deepEqual(
+    await openState(f.env, stateOf(padded)),
+    { channel: "miolafff", connect: false, next: "/admin/" },
+    "a padded channel is stored in the pending sign-in under its canonical key",
+  );
+  assert.equal(await status(f.env, "/auth/login?channel=../etc"), 403, "an invalid channel is still refused");
   const wrote = [...f.entries.keys()].some((k) => k.startsWith("oauth:"));
   assert.equal(wrote, false, "sign-in start writes nothing to AuthStore");
   assert.equal(await status(f.env, "/auth/login?channel=miolafff&connect=1"), 403);
