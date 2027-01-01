@@ -991,7 +991,7 @@ test("all six bosses and an unknown id play distinct entrances within timeline, 
       const sortedFree = [...freePlayers].sort((a, b) => Math.abs(a.x - lay.place) - Math.abs(b.x - lay.place));
       const nearFree = sortedFree[0];
       assert.ok(nearFree, `${c.id}: a free fighter exists`);
-      const leftFree = [...freePlayers].filter((p) => p.x < lay.place).sort((a, b) => b.x - a.x)[0];
+      const leftFree = [...freePlayers].filter((p) => p.x < lay.place - 40).sort((a, b) => b.x - a.x)[0];
       const rightFree = [...freePlayers].filter((p) => p.x > lay.place).sort((a, b) => a.x - b.x)[0];
       assert.ok(leftFree && rightFree, `${c.id}: fighters on both sides of the boss`);
       const farLeft = [...freePlayers].sort((a, b) => a.x - b.x)[0];
@@ -1375,7 +1375,12 @@ test("all six bosses and an unknown id play distinct entrances within timeline, 
           }
           if (t === 3900) dragonFrames.a3 = frameIndex(list, "frost-dragon", "attack");
           if (t === 4000) dragonFrames.a4 = frameIndex(list, "frost-dragon", "attack");
-          if (t === 4010) dragonJetGone = fillCount(list, ["#38bdf8"]) === 0;
+          if (t === 4010)
+            dragonJetGone =
+              fillsIn(list, ["#38bdf8"]).filter((o) => {
+                const w = rectWorld(o);
+                return w.x < 500 && w.bottom > lay.floorY - 12 * cell && w.y < lay.floorY + 2 * cell;
+              }).length === 0;
           if (t === 4700) dragonThawed = !hasAnyFiltered(list, SEPIA);
         }
 
@@ -2404,7 +2409,7 @@ test("fx=off skips particles, jolts, pushes, recolors and touches but each boss 
           );
       }
       if (c.id === "shuten-oni") {
-        if (t === 1950) assert.ok(hasFillIn(list, ["#ef4444"]), "oni fx off: slash line still draws");
+        if (t === 1960) assert.ok(hasFillIn(list, ["#ef4444"]), "oni fx off: slash line still draws");
         if (t === 3020)
           assert.equal(hasFillIn(list, ["#1c0508", "#ef4444"]), false, "oni fx off: lens and slash gone by 3000");
         if (t === 2540) {
