@@ -13,6 +13,8 @@ export const arenaEnabled = params.get("arena") === "1";
 export const arenaDemo = arenaEnabled && demo;
 // overlay.html?preview=1 (the link the setup page's "Open live overlay" opens): a browser tab that connects as a viewer, not OBS.
 export const preview = params.get("preview") === "1";
+// overlay.html?...&key=<key> (the streamer's copied link): the per-channel overlay key for a protected OBS slot.
+export const overlayKey = params.get("key") || "";
 // The Control room tab embeds ?preview=1 in an iframe, where the streamer watches their own overlay, so it must stay
 // silent. mute=1 silences any page, and a preview loaded inside a frame is silent on its own.
 let inFrame = false;

@@ -63,6 +63,7 @@ import { joinChatOnSignIn } from "./sign-in-chat.ts";
 import { chatAction } from "./chat-source.ts";
 import { EDGE_STALE, EDGE_TTL, edgeCached, pictureCached, restampState } from "./edge-cache.ts";
 import { looksLogins } from "./room-shared.ts";
+import { livePath, overlayKeyFor } from "./overlay-key.ts";
 import { picker, staticCatalog, type CatalogEntry } from "./catalog.ts";
 import { bodyJson, bodyOr, json, postJson, refuse } from "./http.ts";
 import { INTERNAL_HEADER } from "./internal-key.ts";
@@ -711,8 +712,9 @@ const ROUTES = {
       },
     ),
   ),
-  live: getOnly(({ request, env, url, channel }) =>
-    internal(request, env, channel, url.searchParams.get("role") === "overlay" ? "/live?role=overlay" : "/live"),
+  // role=overlay sockets are trusted for a protected slot only with the channel's overlay key (server/overlay-key.ts).
+  live: getOnly(async ({ request, env, url, channel }) =>
+    internal(request, env, channel, await livePath(env, channel, url)),
   ),
   profile,
   leaderboard: getOnly(leaderboard),
@@ -893,6 +895,7 @@ async function adminView({ request, env, channel, state, user, dev }: RouteArgs,
     lootOn: lootRuns(env, channel),
     modsReady,
     modsLapsed,
+    overlayKey: await overlayKeyFor(env, channel),
     pointsLogin: pointsLoginUrl(channel),
     pointsReady,
     channelState: state,

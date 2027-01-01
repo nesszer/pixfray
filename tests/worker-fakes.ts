@@ -161,7 +161,7 @@ export function memoryAuth(entries = new Map<string, Loose>(), expires = new Map
     const body = JSON.parse(String(init.body));
     if (
       !Number.isFinite(body.expires) ||
-      body.expires > Date.now() + (/^(channel|modsconnected|bot|ingest):/.test(key) ? 21 * 365 : 100) * DAY
+      body.expires > Date.now() + (/^(channel|modsconnected|bot|ingest|overlaykey):/.test(key) ? 21 * 365 : 100) * DAY
     )
       return Response.json({ error: "Invalid expiry" }, { status: 400 });
     if (body.was !== undefined && JSON.stringify(body.was) !== JSON.stringify(value))

@@ -25,7 +25,8 @@ const record = (v: unknown): Record<string, unknown> =>
 test("/o/<channel> redirects to the overlay page with the arena on", async () => {
   const redirects = await read("public/_redirects").catch(() => "");
   assert.ok(redirects !== "", "public/_redirects is missing: the /o/:channel redirect has not been added");
-  const rule = redirects.split("\n").find((l) => l.trim().startsWith("/o/:channel"));
+  const lines = redirects.split("\n").map((l) => l.trim());
+  const rule = lines.find((l) => l.startsWith("/o/:channel "));
   assert.ok(rule, "public/_redirects has no /o/:channel rule");
   assert.match(
     rule,
@@ -33,6 +34,13 @@ test("/o/<channel> redirects to the overlay page with the arena on", async () =>
     "the /o/:channel rule must target /overlay?channel=:channel&arena=1 with 302",
   );
   assert.doesNotMatch(rule, /overlay\.html/, "the short address must not point at /overlay.html");
+  const keyed = lines.find((l) => l.startsWith("/o/:channel/:key "));
+  assert.ok(keyed, "public/_redirects has no /o/:channel/:key rule");
+  assert.match(
+    keyed,
+    /\/overlay\?channel=:channel&arena=1&key=:key\s+302$/,
+    "the /o/:channel/:key rule must carry the key to the overlay with 302",
+  );
 });
 
 test("the short address is served by the Worker-first list only through static assets", async () => {

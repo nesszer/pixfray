@@ -223,9 +223,9 @@ export async function withFakePair(open: () => Promise<unknown>) {
   }
 }
 
-export function upgradeAt(target: TestRoom, ip: string, overlay: boolean) {
+export function upgradeAt(target: TestRoom, ip: string, overlay: boolean, trusted = false) {
   const headers = { Upgrade: "websocket", "X-Mini-Client-Ip": ip };
-  return target.upgrade(new Request("https://room/live", { headers }), "live", "nesszerra", overlay);
+  return target.upgrade(new Request("https://room/live", { headers }), "live", "nesszerra", overlay, trusted);
 }
 
 // BOT_DEBUG: the bot account (u9 pixbot) plays back. The Worker forwards the subscription's bot id and a mod flag.

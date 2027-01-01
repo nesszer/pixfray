@@ -149,6 +149,7 @@ test("the AuthStore accepts ~20-year expiry for modsconnected markers but caps o
       .then((r) => r.status);
   const cases: [key: string, days: number, status: number][] = [
     ["modsconnected:miolafff", 20 * 365, 200],
+    ["overlaykey:miolafff", 20 * 365, 200],
     ["channel:miolafff", 20 * 365, 200],
     ["broadcaster:miolafff", 90, 200],
     ["broadcaster:miolafff", 120, 400],

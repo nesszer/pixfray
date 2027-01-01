@@ -182,7 +182,7 @@ test("offline: an overlay connecting to a parked room sets an alarm within 15 mi
   const r = await parkedRoom(t, tw);
   const before = must(r.ctx.storage.alarm, "the hourly check is set");
   assert.ok(before > Date.now() + 15 * MIN, "while parked only the hourly check is set");
-  await withFakePair(() => upgradeAt(r, "1.2.3.4", true));
+  await withFakePair(() => upgradeAt(r, "1.2.3.4", true, true));
   await Promise.all(r.ctx.waited);
   assert.equal(parkedFlag(r), 0, "the overlay starts the timers again");
   const alarm = must(r.ctx.storage.alarm, "an alarm is set for the overlay");
@@ -194,7 +194,7 @@ test("offline: an open overlay for 3 hours keeps waking the room at least 12 tim
   const tw = fakeTwitch(t);
   const r = await timerRoom(tw, "alice");
   await r.devLive(false);
-  await withFakePair(() => upgradeAt(r, "1.2.3.4", true));
+  await withFakePair(() => upgradeAt(r, "1.2.3.4", true, true));
   await Promise.all(r.ctx.waited);
   const wakes = await runAlarms(t, r, 3 * HOUR);
   assert.ok(wakes >= 12, "the overlay keeps the room on a short check, got " + wakes);
