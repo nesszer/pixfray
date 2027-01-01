@@ -6321,7 +6321,7 @@ try {
     await textHas(
       page,
       ".section ul li:last-child",
-      /^Streamer terms agreements: when a broadcaster agreed to the terms, which version they agreed to, and their Twitch account id and login name\. PixFray keeps this record for about 20 years as the record of what was agreed, even if the channel is removed from PixFray\.$/,
+      /^Streamer terms agreements: when a broadcaster agreed to the terms, which version they agreed to, and their Twitch account id and login name\. PixFray keeps this record for about 20 years as the record of what was agreed, even if the channel is removed from PixFray\. For a Kick channel, the same record keeps the broadcaster's Kick account id and login name for about 20 years\.$/,
     );
   });
 
