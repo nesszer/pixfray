@@ -472,6 +472,7 @@ const load = (m: string) => import("../src/served/" + m + ".ts");
 const rules = await load("overlay-boss-rules");
 const stage = await load("overlay-stage");
 const bossMod = await load("overlay-boss");
+const entranceMod = await load("overlay-boss-entrance");
 const fx = await load("overlay-fx");
 const spritesMod = await load("overlay-sprites");
 const drawMod = await load("overlay-draw");
@@ -1518,6 +1519,39 @@ test("fx=off removes jolt, grit, dust, chunks, afterimages, shout arcs, hops and
   );
 });
 
+test("turning fx off mid-entrance drops frozen tints, holds and knock-back at once", () => {
+  resetAll();
+  const base = 3_400_000;
+  const left = spawnPlayer("left", 600, { avatar: "mystery-boss", renderAvatar: "mystery-boss" });
+  openBoss(base, { bossId: "frost-dragon", name: "Frost Dragon", hp: 560, maxHp: 560 });
+  for (let t = 0; t <= 3500; t += 20) fullFrame(base + t);
+  const sepiaDraws = (list: Op[]) =>
+    ofType(list, "drawImage").filter((o) => {
+      // as: the fake offscreen canvas records its filter marker on __filter
+      const img = o.image as Record<string, unknown> | null;
+      return String(img?.__filter ?? "").includes("sepia");
+    });
+  const frozenList = fullFrame(base + 3500);
+  assert.ok(sepiaDraws(frozenList).length > 0, "frost dragon tints the fighter while fx is on");
+  assert.equal(entranceMod.isFighterFrozen(left, base + 3500), true, "fighter is frozen while fx is on");
+  stage.switches.overlayFx = false;
+  const offList = fullFrame(base + 3520);
+  assert.equal(sepiaDraws(offList).length, 0, "no frozen tint after fx turns off");
+  assert.equal(entranceMod.isFighterFrozen(left, base + 3520), false, "frozen hold drops after fx turns off");
+  assert.equal(entranceMod.frozenFighterState(left), undefined, "frozen state clears after fx turns off");
+
+  resetAll();
+  const base2 = 3_500_000;
+  const pushed = spawnPlayer("pushed", 1200);
+  openBoss(base2, { bossId: "golem", name: "Golem", hp: 560, maxHp: 560 });
+  for (let t = 0; t <= 2760; t += 16) fullFrame(base2 + t);
+  const movingX = pushed.x;
+  stage.switches.overlayFx = false;
+  fullFrame(base2 + 2776);
+  fullFrame(base2 + 2792);
+  assert.equal(pushed.x, movingX, "knock-back stops as soon as fx turns off");
+});
+
 // ---------- 9. all six bosses ----------
 test("each of the six bosses plays its own entrance frames with crisp pixels, caps and no filter", () => {
   type SixCase = {
@@ -1688,6 +1722,51 @@ test("each of the six bosses plays its own entrance frames with crisp pixels, ca
     assert.ok(maxShout <= 21, `${c.id}: shout cap ${maxShout}`);
     assert.ok(scale >= 1, `${c.id}: scale`);
   }
+});
+
+test("frost dragon dives in from 300k right of place and lands on place", () => {
+  resetAll();
+  const base = 2_500_000;
+  const place = 1536;
+  const k = kOf();
+  openBoss(base, { bossId: "frost-dragon", name: "Frost Dragon" });
+  const mainAt = (t: number) => {
+    const list = bossFrame(base + t);
+    const body = bodyDraws(list, "frost-dragon").find((b) => Number(b.alpha) > 0.9);
+    assert.ok(body, `dragon main body drawn at ${t}`);
+    return rectWorld(body).centerX;
+  };
+  const x2400 = mainAt(2400);
+  const x2500 = mainAt(2500);
+  const x2600 = mainAt(2600);
+  const x2640 = mainAt(2640);
+  const x2650 = mainAt(2650);
+  assert.ok(x2400 >= place + 250 * k, `dive starts right of place at 2400: ${x2400}`);
+  assert.ok(x2400 <= place + 350 * k, `dive starts 300k right at 2400: ${x2400}`);
+  assert.ok(x2500 < x2400 && x2600 < x2500 && x2640 < x2600, "dive moves left toward place");
+  assert.ok(x2640 - place < 30 * k, `dive nearly at place by 2640: ${x2640}`);
+  assert.ok(Math.abs(x2650 - place) <= 2, `dive lands on place at 2650: ${x2650}`);
+});
+
+test("late one-shots that would run inside a hush are skipped", () => {
+  resetAll();
+  const base = 2_700_000;
+  const p = spawnPlayer("free", 800);
+  openBoss(base, { bossId: "golem", name: "Golem" });
+  bossFrame(base + 1990);
+  bossFrame(base + 2100);
+  assert.equal(audioBetween(base + 2060, base + 2600).length, 0, "golem hush starts no sound");
+  assert.equal(p.vy, 0, "late boulder4 does not hop fighters in the hush");
+
+  resetAll();
+  const base2 = 2_800_000;
+  const p2 = spawnPlayer("free", 800);
+  openBoss(base2);
+  bossFrame(base2 + 1340);
+  const list = bossFrame(base2 + 1500);
+  assert.equal(audioBetween(base2 + 1450, base2 + 1700).length, 0, "drop hush starts no sound");
+  assert.equal(p2.vy, 0, "late beat3 does not hop fighters in the hush");
+  assert.equal(gritRects(list).length, 0, "late beat3 spawns no grit in the hush");
 });
 
 // ---------- 10. demo and docs ----------

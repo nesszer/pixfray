@@ -1567,16 +1567,25 @@ test("all six bosses and an unknown id play distinct entrances within timeline, 
               const w = rectWorld(o);
               return w.bottom <= lay.floorY + 3 && w.bottom > lay.floorY - 4 * cell;
             });
-            if (bulge.length) {
-              const ys = bulge.map((o) => rectWorld(o));
-              const top = Math.min(...ys.map((w) => w.y));
-              const bottom = Math.max(...ys.map((w) => w.bottom));
-              assert.ok(
-                bottom - top <= 4 * cell + 3,
-                `serpent: bulge sinks to top two rows in the hush, height ${bottom - top}`,
+            assert.ok(bulge.length > 0, "serpent: bulge stays in the hush");
+            const ys = bulge.map((o) => rectWorld(o));
+            const top = Math.min(...ys.map((w) => w.y));
+            const bottom = Math.max(...ys.map((w) => w.bottom));
+            assert.ok(
+              bottom - top <= 4 * cell + 3,
+              `serpent: bulge sinks to top two rows in the hush, height ${bottom - top}`,
+            );
+            const ring = fillsIn(list, ["#ccfbf1"]).filter((o) => {
+              const w = rectWorld(o);
+              return (
+                Math.abs(w.w - cell) <= 1 &&
+                Math.abs(w.h - cell) <= 1 &&
+                w.bottom <= lay.floorY + 3 * cell &&
+                w.bottom > lay.floorY - 3 * cell &&
+                Math.abs(w.centerX - lay.place) <= 6 * cell
               );
-            }
-            assert.ok(hasFillIn(list, ["#ccfbf1"]), "serpent: ring spreads in the hush");
+            });
+            assert.ok(ring.length >= 6, `serpent: ring spreads in the hush, got ${ring.length} squares`);
           }
           if (t === 2500) assert.ok(Math.abs(Math.abs(j) - 14 * k) <= 1.5, "serpent: big jolt 14k at 2500");
           if (t === 2520)

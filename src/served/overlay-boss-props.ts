@@ -522,11 +522,12 @@ export function drawOniProps(m: BossMetrics, place: number, floorY: number, elap
     const underside = l.atPlace ? m.top - 20 * k : floorY - 200 * k;
     if (step >= 2) {
       ctx.save();
-      ctx.globalAlpha *= 0.18;
+      const baseAlpha = ctx.globalAlpha;
       ctx.fillStyle = "#f59e0b";
-      ctx.fillRect(Math.round(x - 6 * c), Math.round(underside - 5 * c), 12 * c, 12 * c);
-      ctx.globalAlpha = 0.1 / 0.18;
+      ctx.globalAlpha = baseAlpha * 0.1;
       ctx.fillRect(Math.round(x - 9 * c), Math.round(underside - 5 * c), 18 * c, 18 * c);
+      ctx.globalAlpha = baseAlpha * 0.18;
+      ctx.fillRect(Math.round(x - 6 * c), Math.round(underside - 5 * c), 12 * c, 12 * c);
       ctx.restore();
       drawGrid(ctx, LANTERN_ROWS, LANTERN_COLORS, Math.round(x - 3.5 * c), Math.round(underside - 10 * c), c);
     } else {
@@ -615,7 +616,8 @@ export function drawOniSplits(place: number, floorY: number, m: BossMetrics, ela
 // ---------- eight head serpent ----------
 export function serpentBulgeX(place: number, elapsed: number) {
   const leftX = 0.06 * width;
-  if (elapsed < 200 || elapsed >= 2000) return null;
+  if (elapsed < 200 || elapsed >= 2500) return null;
+  if (elapsed >= 2000) return place;
   if (elapsed < 1300) {
     const t = clamp01((elapsed - 200) / 1100);
     const ease = t * t * (3 - 2 * t);

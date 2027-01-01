@@ -413,7 +413,7 @@ const dragonSpec: EntranceSpec = {
     if (elapsed < 2650) {
       const t = clamp01((elapsed - 2400) / 250);
       const feetY = Math.round(-8 + (floorY + 8) * t * t);
-      const x = Math.round(place + 300 * k * t * (1 - t * t));
+      const x = Math.round(place + 300 * k * (1 - t * t));
       const ghosts: BodyLayout["ghosts"] = [];
       if (switches.overlayFx) {
         for (const [back, alpha] of [
@@ -424,7 +424,7 @@ const dragonSpec: EntranceSpec = {
           if (e >= 2400 && e < 2650) {
             const te = clamp01((e - 2400) / 250);
             ghosts.push({
-              x: Math.round(place + 300 * k * te * (1 - te * te)),
+              x: Math.round(place + 300 * k * (1 - te * te)),
               feetY: Math.round(-8 + (floorY + 8) * te * te),
               alpha,
             });

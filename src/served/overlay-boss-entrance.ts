@@ -60,9 +60,11 @@ export function movableFighter(p: Player, clock: number) {
 }
 
 export function frozenFighterState(p: Player) {
+  if (!switches.overlayFx) return undefined;
   return frozenFighters.get(p);
 }
 export function isFighterFrozen(p: Player, clock?: number) {
+  if (!switches.overlayFx) return false;
   const f = frozenFighters.get(p);
   if (!f) return false;
   return clock === undefined ? true : clock < f.until;
@@ -236,6 +238,7 @@ export function stepEntrance(b: EntranceBoss, m: Metrics, place: number, floorY:
     if (elapsed < at) return;
     shots.fired.add(name);
     if (elapsed - at > LATE_SKIP_MS) return;
+    if (at < spec.hush[0] && elapsed >= spec.hush[0] && elapsed < spec.hush[1]) return;
     run();
   };
   once("hold", spec.times.holdAt, () => holdFighters(b, spec, place, clock));
@@ -265,6 +268,10 @@ export function stepEntrance(b: EntranceBoss, m: Metrics, place: number, floorY:
 }
 
 export function stepEntranceEffects(clock: number) {
+  if (!switches.overlayFx) {
+    frozenFighters.clear();
+    knockbacks.clear();
+  }
   stepBossParticles(clock);
   for (const [p, f] of frozenFighters) {
     if (!players.has(p.key) || !movableFighter(p, clock)) {
@@ -302,6 +309,10 @@ export function stepBossKnockback(
   left: number,
   right: number,
 ) {
+  if (!switches.overlayFx) {
+    knockbacks.delete(p);
+    return;
+  }
   const kb = knockbacks.get(p);
   if (!kb) return;
   if (duel || inReplay(p) || p.koUntil > clock || p.koHoldUntil > clock) {

@@ -296,7 +296,7 @@ function drawFighter(
   // drawn head, clearing the hat or weekly crown on it. A single-frame sprite has no drawn walk, idle or strike, so
   // overlay-motion.ts poses it. Every fighter's box lands on whole pixels: between two, unsmoothed pixel art drops
   // and doubles other columns on each frame, and a slow walk shimmers.
-  const frozen = isFighterFrozen(p, clock);
+  const frozen = switches.overlayFx && isFighterFrozen(p, clock);
   const picked = sprite?.loaded ? frameFor(sprite, p, ac, moving) : null;
   const drawn = picked?.drawn;
   const single = sprite ? sprite.mode === "single" || sprite.frames.length === 1 : false;
