@@ -15,6 +15,14 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.44.4 - 2027-01-01
+
+The home page video has a new ending.
+
+- The video, from 48 s: the logo bounces on its notes, the line hits full screen word by word, and the stream on the end card switches to another arcade game on every beat until the cursor clicks pixfray.xyz. The music changes only there.
+- `start/index.html`: plays `pixfray-one-pixel-5-web.mp4` and links `pixfray-one-pixel-5.mp4`. The earlier files stay in storage for a rollback.
+- `public/assets/clips/one-pixel.jpg`: the poster shows the new end card.
+
 ## 0.44.3 - 2027-01-01
 
 Small hardening fixes from the round-3 hunt: a made-up `oldName` can no longer bypass the 50 custom-command cap, the bridge quick `!give`/`!pay` path uses the same bot-target refusal as Twitch chat, a bridge line no longer marks `dev_chat` (so a later real Twitch reconnect does not drop a pending duel result), and a dev-token catalog/picker read is not stored in the colo cache.
