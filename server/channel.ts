@@ -599,7 +599,7 @@ export class ChannelRoom extends DurableObject<Env> {
     };
   }
 
-  async upgrade(request: Request, kind: string, channel: string, overlay = false): Promise<Response> {
+  async upgrade(request: Request, kind: string, channel: string, overlay = false, trusted = false): Promise<Response> {
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket")
       return json({ error: "websocket upgrade required" }, 426);
     const ip = request.headers.get("X-Mini-Client-Ip"),
@@ -609,8 +609,9 @@ export class ChannelRoom extends DurableObject<Env> {
       return json({ error: "too many overlay connections from this network" }, 429);
     }
     const live = this.ctx.getWebSockets("live").filter((ws) => ws.readyState === WebSocket.OPEN);
-    // Only the first MAX_PROTECTED_OVERLAYS role=overlay sockets are protected; any others connect as viewer sockets.
-    const protectedOverlay = overlay && this.ctx.getWebSockets("overlay").length < MAX_PROTECTED_OVERLAYS;
+    // Only the first MAX_PROTECTED_OVERLAYS role=overlay sockets carrying the channel's overlay key are protected; any
+    // others (including untrusted role=overlay sockets and old links without a key) connect as ordinary sockets.
+    const protectedOverlay = overlay && trusted && this.ctx.getWebSockets("overlay").length < MAX_PROTECTED_OVERLAYS;
     if (live.length >= MAX_LIVE_SOCKETS) {
       // Full: joinerSpare picks the socket to drop, or refuses. Protected overlays (OBS sources) are never dropped.
       const overlays = new Set(this.ctx.getWebSockets("overlay"));

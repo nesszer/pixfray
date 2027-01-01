@@ -36,6 +36,7 @@ import {
   meetPoints,
   openDuels,
   overlayHidden,
+  overlayKey,
   persist,
   preview,
   players,
@@ -428,6 +429,7 @@ export function connect(first?: FirstState) {
           channel,
           first,
           role: preview ? "" : "overlay",
+          key: overlayKey,
           onSnapshot: acceptArenaSnapshot,
           onEvent: (event) => {
             if (event.id && suppressSnapshotEvents?.has(event.id)) return;

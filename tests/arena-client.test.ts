@@ -29,6 +29,7 @@ function harness(
   extra: {
     channel?: string;
     role?: string;
+    key?: string;
     onWelcome?: () => void;
     pingMs?: number;
     onStatus?: (status: Parameters<typeof socketChange>[0]) => void;
@@ -407,6 +408,15 @@ test("arena client: the overlay role asks the server for an overlay socket; a bl
     /\/api\/live\/nesszerra$/,
     "preview is a viewer, not a counted overlay",
   );
+  preview.client.disconnect();
+});
+
+test("arena client: an overlay key rides on the overlay socket URL; a preview never carries it", () => {
+  const overlay = harness({ role: "overlay", key: "abc123" });
+  assert.match(must(overlay.sockets.at(-1)).url, /\/api\/live\/nesszerra\?role=overlay&key=abc123$/);
+  overlay.client.disconnect();
+  const preview = harness({ role: "", key: "abc123" });
+  assert.match(must(preview.sockets.at(-1)).url, /\/api\/live\/nesszerra$/);
   preview.client.disconnect();
 });
 

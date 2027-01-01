@@ -415,6 +415,7 @@ const ADMIN = {
   lootOn: opt(bool),
   modsReady: opt(bool),
   modsLapsed: opt(bool),
+  overlayKey: opt(str),
   checkinTestAllowed: opt(bool),
   channelState: opt(str),
   pointsLogin: opt(str),

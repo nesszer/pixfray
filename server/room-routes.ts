@@ -338,7 +338,13 @@ const ROUTES: { [route: string]: Handler } = {
     return json({ ...result.result, revision: result.state.revision });
   }),
   "GET /live": (room, { request, url, channel }) =>
-    room.upgrade(request, "live", channel, url.searchParams.get("role") === "overlay"),
+    room.upgrade(
+      request,
+      "live",
+      channel,
+      url.searchParams.get("role") === "overlay",
+      url.searchParams.get("trusted") === "1",
+    ),
   // Worker-only routes (never reachable from /api/admin): verified EventSub messages and subscription bookkeeping.
   // A chat line on a sentry channel, counted while it is live (server/sentry.ts). The Worker sends ids, the login and the rule features, never text.
   "POST /sentry/chat": parsed(parseSentryChat, async (room, { channel }, line) =>

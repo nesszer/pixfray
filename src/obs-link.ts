@@ -1,7 +1,11 @@
 // The overlay links on the Stream setup tab, built without the page so a unit test can check them.
-export function overlayLinks(origin: string, channel: string, size: string, sourceName: string) {
-  // public/_redirects redirects /o/<channel> to /overlay?channel=<channel>&arena=1, so the copied link is short.
-  const overlay = new URL(`/o/${encodeURIComponent(channel)}`, origin).href;
+export function overlayLinks(origin: string, channel: string, size: string, sourceName: string, overlayKey?: string) {
+  // public/_redirects redirects /o/<channel>[/<key>] to /overlay?channel=<channel>&arena=1[&key=<key>], so the copied link is short.
+  // The key marks the streamer's OBS overlay as trusted for a protected slot; without one the link is the plain short address.
+  const overlay = new URL(
+    `/o/${encodeURIComponent(channel)}` + (overlayKey ? `/${encodeURIComponent(overlayKey)}` : ""),
+    origin,
+  ).href;
   // OBS adds a dropped link as a Browser Source; it reads the layer-* fields for the source's name and size and takes
   // them off the URL (AddDropURL in obs-studio's OBSBasic_Dropfiles.cpp). It keeps "+" as a plus, so spaces go as %20.
   const drop = `${overlay}?layer-name=${encodeURIComponent(sourceName)}&layer-width=1920&layer-height=1080`;

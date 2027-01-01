@@ -28,6 +28,7 @@ const redirectsPath = path.join(out, "_redirects");
 assert.ok(fs.existsSync(redirectsPath), "_redirects is in the build output");
 const redirects = fs.readFileSync(redirectsPath, "utf8").split(/\r?\n/);
 for (const line of [
+  "/o/:channel/:key /overlay?channel=:channel&arena=1&key=:key 302",
   "/o/:channel /overlay?channel=:channel&arena=1 302",
   "/o/:channel/ /overlay?channel=:channel&arena=1 302",
 ])

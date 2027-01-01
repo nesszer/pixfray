@@ -3,20 +3,21 @@
 // Character size, duel announcements and the on-screen limit are channel settings (src/admin/arena.ts), not part of the link, so they change without touching OBS.
 import { overlayLinks } from "./obs-link.ts";
 import { $, CHANNEL } from "./ui.ts";
+import { S } from "./admin/state.ts";
 const size = $<HTMLInputElement>("#size");
 const tile = $<HTMLAnchorElement>("#obs-tile");
 const obsUrl = $<HTMLInputElement>("#obs-url");
 const OBS_DONE = "Copied. Paste it into your OBS Browser Source.";
-function update() {
+export function renderOverlayLinks() {
   const name = $("#obs-tile strong").textContent; // the source is named as the tile
-  const links = overlayLinks(location.origin, CHANNEL, size.value, name);
+  const links = overlayLinks(location.origin, CHANNEL, size.value, name, S.admin?.overlayKey);
   $<HTMLInputElement>("#cr-obs-url").value = obsUrl.value = links.overlay;
   $<HTMLAnchorElement>("#preview-link").href = links.preview;
   tile.href = links.drop;
   $<HTMLAnchorElement>("#demo").href = links.demo;
   $<HTMLOutputElement>("#size-label").value = size.value + "px";
 }
-size.addEventListener("input", update);
+size.addEventListener("input", renderOverlayLinks);
 async function copyLink(input: HTMLInputElement, status: HTMLParagraphElement, done: string, reveal?: () => void) {
   try {
     await navigator.clipboard.writeText(input.value);
@@ -49,4 +50,4 @@ tile.addEventListener("click", (e) => {
     },
   );
 });
-update();
+renderOverlayLinks();
