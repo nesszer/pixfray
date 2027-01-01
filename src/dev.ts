@@ -12,7 +12,7 @@ import {
   parseVersions,
 } from "./parse.ts";
 import type { Channel, Channels, Progress, Signups, TargetVersions } from "./parse.ts";
-import { channelTerms, termsCell } from "./dev-terms.ts";
+import { channelTerms, reviewReasons, termsCell } from "./dev-terms.ts";
 import { $, api, busy, button, emptyRow, errorText, h, on, row, setStatus, signOut, signOutEverywhere } from "./ui.ts";
 import { webLink } from "./ui.ts";
 // The /api/dev/* answers the page lists from are parsed where they arrive (src/parse.ts); the smaller ones (diagnostics,
@@ -646,23 +646,15 @@ function channelAction(action: string, login: string, control: HTMLButtonElement
 // Chat in the Channels table: Twitch chat once it is connected.
 function chatCell(p: Progress | null | undefined) {
   if (!p) return "–";
-  return p.source === "twitch" ? "Twitch chat" : "Not connected";
+  return p.source === "twitch" ? "Twitch chat" : p.source === "kick" ? "Kick chat" : "Not connected";
 }
-// Why a sign-up waits for approval (server/channels.ts reviewReasons).
-const REVIEW: Record<string, string | undefined> = {
-  young: "Twitch account under 30 days old",
-  never_streamed: "no past broadcast, not Affiliate or Partner",
-  unchecked: "past broadcasts couldn't be checked",
-};
-// c.review!: only rows waiting for approval show the reasons
-const reviewText = (c: Channel) => c.review!.reasons.map((r) => REVIEW[r] || r).join("; ");
 function renderChannels() {
   renderSignups();
   if (S.channelsError) return rows("#channels", [], S.channelsError, 7);
   const d = S.channels;
   if (!d) return;
   $("#channels-max").textContent = String(d.max);
-  const admin = (login: string) => h("a", { href: "/admin/?channel=" + login + "#chat" }, login);
+  const admin = (login: string) => h("a", { href: "/admin/?channel=" + encodeURIComponent(login) + "#chat" }, login);
   const row = (login: string, state: "builtin" | "on" | "off", c?: Channel) => {
     const p = state === "off" ? null : S.progress[login];
     return h(
@@ -680,7 +672,7 @@ function renderChannels() {
               ? "Off (by you)"
               : { builtin: "Built in", on: "On", off: "Off" }[state],
         ),
-        c?.review ? h("div", { class: "small muted" }, reviewText(c)) : null,
+        c?.review ? h("div", { class: "small muted" }, reviewReasons(c)) : null,
       ),
       h("td", {}, p ? (p.overlays ? p.overlays + " open" : "Not open") : "–"),
       h("td", {}, chatCell(p)),
@@ -726,9 +718,9 @@ function renderChannels() {
   rows(
     "#channels",
     [
-      ...waiting.map((c) => row(c.login, "off", c)),
+      ...waiting.map((c) => row(c.key || c.login, "off", c)),
       ...d.builtin.map((login) => row(login, "builtin")),
-      ...d.channels.filter((c) => !c.review).map((c) => row(c.login, c.pausedAt ? "off" : "on", c)),
+      ...d.channels.filter((c) => !c.review).map((c) => row(c.key || c.login, c.pausedAt ? "off" : "on", c)),
     ],
     "No channels.",
     7,

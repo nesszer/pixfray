@@ -26,6 +26,15 @@ Fork the repo and run `bun install`.
 Follow [TWITCH_SETUP.md](TWITCH_SETUP.md), with `<origin>/auth/callback` as a redirect URL for
 every origin and channel domain.
 
+### Kick app (optional)
+
+Kick support is off until you configure it. To turn it on, sign in to Kick with an account that has two-factor
+authentication (2FA) enabled, open the [Kick developer settings](https://kick.com/settings/developer), and create an
+app. Add the exact redirect URI `<origin>/auth/kick/callback` to the app (Kick matches it exactly; it does not use
+prefix matching). Kick has one webhook URL per app: set it to `<origin>/api/kick/webhook` and turn webhooks on. Use a
+separate Kick app for staging and production, each with its own redirect URI and webhook URL, because one app cannot
+point its webhook at two sites. The same Kick app's client id and secret go in the Worker secrets file for that site.
+
 ## 4. Store the secrets
 
 Put the deploy secrets in two files outside the repo folder, `~/.pixfray/secrets.json` for production and
@@ -33,6 +42,12 @@ Put the deploy secrets in two files outside the repo folder, `~/.pixfray/secrets
 
 - `AUTH_SECRET` and `INTERNAL_SECRET`: long random strings, for example `openssl rand -hex 32`.
 - `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET`.
+- `KICK_CLIENT_ID` and `KICK_CLIENT_SECRET` (optional): the Kick app's client id and secret. Both are needed for Kick
+  sign-in, chat and webhooks; leave them out to keep Kick off. Use the staging app's credentials in
+  `secrets.test.json` and the production app's in `secrets.json`.
+- `ENABLED_PLATFORMS` (optional): set it to `kick` (or a comma list/JSON array such as `kick`) to switch Kick on for
+  that Worker. Without it Kick routes answer 404/403 and the pages stay Twitch-only. Put it in the same secrets file
+  as the Kick credentials for the site you are enabling.
 - `TURNSTILE_SECRET` (optional): the secret key of a Turnstile widget, for the bot check before sign-up (section 5).
 - `ERROR_REPORT_DSN` (optional): your Sentry project's DSN, to get server errors there. Without it none are sent.
 - `SENTRY_CONFIG` (optional): sentry mode, which counts chatters and pings you on Discord, as JSON text:

@@ -8449,6 +8449,355 @@ try {
     );
   });
 
+  // Kick UI and full Kick streamer path. Every /api and /auth answer is stubbed, so nothing leaves the browser.
+  const stubNoNetwork = async (page: Page) => {
+    await page.route("**/api/**", (r) => json(r, { error: "Not stubbed" }, 404));
+    await page.route("**/auth/**", (r) => json(r, { error: "Not stubbed" }, 404));
+  };
+  const kickSession = (user: object | null, enabled: boolean, configured: boolean) => ({
+    user,
+    owner: false,
+    configured: true,
+    channels: ["nesszerra"],
+    productionEnabled: false,
+    kickEnabled: enabled,
+    kickConfigured: configured,
+  });
+  const twitchViewer = { id: "1001", login: "viewer_one", displayName: "Viewer_One" };
+  const kickViewerUser = { id: "kick:55", login: "kick_viewer", displayName: "Kick_Viewer", platform: "kick" };
+  const kickBroadcaster = { id: "kick:99", login: "demo_ch", displayName: "Demo_Ch", platform: "kick" };
+  const kickOtherViewer = { id: "kick:200", login: "viewer_k", displayName: "Viewer_K", platform: "kick" };
+  // A channel page's answers: session, catalog, state, shop, leaderboard, crown, profile and access.
+  const stubDash = async (page: Page, session: object, profile: object | null = null) => {
+    await page.route("**/api/session", (r) => json(r, session));
+    await page.route("**/api/catalog/*", (r) => json(r, []));
+    await page.route("**/api/state/*", (r) => json(r, { config }));
+    await page.route("**/api/shop/*", (r) => json(r, { pets: [] }));
+    await page.route("**/api/pets/*", (r) => json(r, { pets: [] }));
+    await page.route("**/api/leaderboard/*", (r) => json(r, []));
+    await page.route("**/api/crown/*", (r) => json(r, { champion: null, rows: [] }));
+    await page.route("**/api/profile/*", (r) => json(r, profile));
+    await page.route("**/api/profile/*/others", (r) => json(r, { fighters: [] }));
+    await page.route("**/api/access/*", (r) => json(r, viewerAccess));
+  };
+  const visibleText = (page: Page) => page.locator("body").innerText();
+
+  // Test A. Kick off and on: home sign-in buttons, bare /admin/, and the unconfigured notices at 1280 and 390 px.
+  for (const s of sizes)
+    await withPage(slow(8, s), async (page) => {
+      await stubNoNetwork(page);
+      // Kick off: the home page and bare /admin/ offer Twitch only.
+      await stubDash(page, kickSession(null, false, false));
+      const offResponse = page.waitForResponse((r) => r.url().endsWith("/api/session"));
+      await page.goto(base + "/");
+      await offResponse;
+      await page.waitForTimeout(150);
+      assert.deepEqual(await page.locator("#signup-actions a").allTextContents(), ["Sign in with Twitch"]);
+      assert.deepEqual(await hrefs(page, "#signup-actions a"), ["/auth/login?signup=1"]);
+      await countIs(page, '#signup-actions a[href^="/auth/kick/login"]', 0, "Kick off: no Kick sign-in");
+      assert.deepEqual(await page.locator("#ready-actions a").allTextContents(), ["Sign in with Twitch"]);
+      await countIs(page, '#ready-actions a[href^="/auth/kick/login"]', 0, "Kick off: ready band has no Kick sign-in");
+      await shot(page, "kick-off-home-" + s.name, false);
+      await page.goto(base + "/admin/");
+      await page.waitForFunction(() => !document.querySelector("#gate-text")?.textContent?.includes("Checking"));
+      await countIs(page, '#gate-actions a[href^="/auth/kick/login"]', 0, "Kick off: bare admin has no Kick button");
+      await textHas(page, "#gate-actions", /Sign in with Twitch/);
+      await shot(page, "kick-off-admin-" + s.name, false);
+
+      // Kick on and configured: Kick is a plain button beside Twitch, never the primary one.
+      await stubDash(page, kickSession(null, true, true));
+      const onResponse = page.waitForResponse((r) => r.url().endsWith("/api/session"));
+      await page.goto(base + "/");
+      await onResponse;
+      await page.waitForSelector('#signup-actions a[href="/auth/kick/login?signup=1"]');
+      await page.waitForSelector('#ready-actions a[href="/auth/kick/login?signup=1"]');
+      assert.deepEqual(await page.locator("#signup-actions a").allTextContents(), [
+        "Sign in with Twitch",
+        "Sign in with Kick",
+      ]);
+      assert.deepEqual(await hrefs(page, "#signup-actions a"), ["/auth/login?signup=1", "/auth/kick/login?signup=1"]);
+      await countIs(page, "#signup-actions a.btn-primary", 1, "only Twitch is the primary sign-in");
+      await attrIs(page, '#signup-actions a[href="/auth/kick/login?signup=1"]', "class", "btn");
+      assert.deepEqual(await page.locator("#ready-actions a").allTextContents(), [
+        "Sign in with Twitch",
+        "Sign in with Kick",
+      ]);
+      assert.deepEqual(await hrefs(page, "#ready-actions a"), ["/auth/login?signup=1", "/auth/kick/login?signup=1"]);
+      await countIs(page, "#ready-actions a.btn-primary", 1, "only Twitch is the primary sign-in in the last scene");
+      await shot(page, "kick-on-home-" + s.name, false);
+      await page.goto(base + "/admin/");
+      await page.waitForSelector('#gate-actions a[href="/auth/kick/login?next=%2Fadmin%2F"]');
+      assert.deepEqual(await hrefs(page, "#gate-actions a"), [
+        "/auth/login?next=%2Fadmin%2F",
+        "/auth/kick/login?next=%2Fadmin%2F",
+        "/start/",
+      ]);
+      assert.deepEqual(await page.locator("#gate-actions a").allTextContents(), [
+        "Sign in with Twitch",
+        "Sign in with Kick",
+        "Set up PixFray for your channel",
+      ]);
+      await shot(page, "kick-on-admin-" + s.name, false);
+
+      // Kick on but not configured: a quiet notice on /, and clear messages on the Kick viewer and admin pages.
+      await stubDash(page, kickSession(null, true, false));
+      const unconfiguredResponse = page.waitForResponse((r) => r.url().endsWith("/api/session"));
+      await page.goto(base + "/");
+      await unconfiguredResponse;
+      await waitText(page, "#signup .hint", /^Kick sign-in isn't set up yet\.$/);
+      assert.deepEqual(await page.locator("#signup-actions a").allTextContents(), ["Sign in with Twitch"]);
+      assert.deepEqual(await hrefs(page, "#signup-actions a"), ["/auth/login?signup=1"]);
+      await countIs(page, '#signup-actions a[href^="/auth/kick/login"]', 0, "unconfigured Kick adds no sign-in");
+      assert.deepEqual(await page.locator("#ready-actions a").allTextContents(), ["Sign in with Twitch"]);
+      await countIs(page, '#ready-actions a[href^="/auth/kick/login"]', 0);
+      await shot(page, "kick-unconfigured-home-" + s.name, false);
+      await stubDash(page, kickSession(null, true, false));
+      await visit(page, "/?channel=kick:demo_ch", "#signin-note:visible");
+      await textHas(page, "#signin-note", /Kick sign-in isn't set up on this server yet/);
+      await textHas(page, "#who", /Kick sign-in isn't set up on this server yet/);
+      await hidden(page, "#save-signin", "no sign-in button when Kick is unconfigured");
+      await shot(page, "kick-unconfigured-viewer-" + s.name, false);
+      await page.goto(base + "/admin/?channel=kick:demo_ch");
+      await waitText(
+        page,
+        "#gate-text",
+        /^Kick sign-in isn't set up on this server yet, so mod controls are unavailable\.$/,
+      );
+      await hidden(page, "#app");
+      await shot(page, "kick-unconfigured-admin-" + s.name, false);
+    });
+
+  // Test B. Kick viewer page, wrong-platform notices and the /play/ picker at 1280 and 390 px.
+  for (const s of sizes)
+    await withPage(slow(10, s), async (page) => {
+      await stubNoNetwork(page);
+      // Signed out on a Kick channel: Kick heading and sign-in link, no Twitch-only wording.
+      await stubDash(page, kickSession(null, true, true));
+      await visit(page, "/?channel=kick:demo_ch", "#save-signin:visible");
+      await textIs(page, "#hero-title", "Your fighter in demo_ch's chat");
+      await textIs(page, "#save-signin", "Sign in with Kick to save");
+      await attrHas(page, "#save-signin", "href", /^\/auth\/kick\/login\?/);
+      const signedOutHref = new URL((await page.locator("#save-signin").getAttribute("href")) ?? "", base);
+      assert.equal(signedOutHref.pathname, "/auth/kick/login");
+      assert.equal(signedOutHref.searchParams.get("channel"), "kick:demo_ch");
+      assert.equal(decodeURIComponent(signedOutHref.searchParams.get("next") ?? ""), "/?channel=kick:demo_ch");
+      assert.equal((await visibleText(page)).includes("Twitch"), false, "Kick viewer page has no Twitch wording");
+      await shot(page, "kick-viewer-signed-out-" + s.name, false);
+
+      // Signed in with Twitch on a Kick channel: the note names both platforms and offers Kick sign-in.
+      await stubDash(page, kickSession(twitchViewer, true, true));
+      await visit(page, "/?channel=kick:demo_ch", "#signin-note:visible");
+      await textIs(
+        page,
+        "#signin-note",
+        "You're signed in with Twitch as Viewer_One. This is a Kick channel — sign in with Kick to save your fighter here.",
+      );
+      await textIs(page, "#save-signin", "Sign in with Kick");
+      await attrHas(page, "#save-signin", "href", /^\/auth\/kick\/login\?/);
+      await hidden(page, "#save", "wrong-platform viewer cannot save");
+      await shot(page, "kick-viewer-wrong-twitch-" + s.name, false);
+
+      // Signed in with Kick on a Twitch channel: the note names both platforms and offers Twitch sign-in.
+      await stubDash(page, kickSession(kickViewerUser, true, true));
+      await visit(page, "/?channel=nesszerra", "#signin-note:visible");
+      await textIs(
+        page,
+        "#signin-note",
+        "You're signed in with Kick as Kick_Viewer. This is a Twitch channel — sign in with Twitch to save your fighter here.",
+      );
+      await textIs(page, "#save-signin", "Sign in with Twitch");
+      await attrHas(page, "#save-signin", "href", /^\/auth\/login\?/);
+      await hidden(page, "#save", "wrong-platform Kick viewer cannot save on a Twitch channel");
+      await shot(page, "kick-viewer-wrong-kick-" + s.name, false);
+
+      // The /play/ picker lists a Kick channel with its badge and finds it by name or pasted Kick link.
+      await page.route("**/api/session", (r) => json(r, kickSession(null, true, true)));
+      await page.route("**/api/picker", (r) =>
+        json(r, { channels: [{ login: "kick:demo_ch", top: [] }], catalog: [] }),
+      );
+      await page.goto(base + "/play/");
+      await page.waitForSelector("#channel-list a");
+      const row = '#channel-list li[data-login="kick:demo_ch"]';
+      await countIs(page, row, 1, "the picker lists the Kick channel");
+      await attrIs(page, row + " a", "href", "/?channel=kick%3Ademo_ch");
+      await textIs(page, row + " .badge", "Kick");
+      await page.fill("#channel-q", "demo_ch");
+      await visibleIs(page, row, true, "search finds demo_ch");
+      await countIs(page, "#channel-list li:visible", 1);
+      await page.fill("#channel-q", "https://kick.com/demo_ch");
+      await visibleIs(page, row, true, "search finds a pasted Kick link");
+      await countIs(page, "#channel-list li:visible", 1);
+      await attrIs(page, row + " a", "href", "/?channel=kick%3Ademo_ch");
+      await shot(page, "kick-picker-" + s.name, false);
+    });
+
+  // Test C. Kick streamer's whole path: sign-up pact, review and switch pages, mod page and non-broadcaster gate.
+  for (const s of sizes)
+    await withPage(slow(18, s), async (page) => {
+      await stubNoNetwork(page);
+      // The Kick sign-up pact: Kick wording, three torches, and the seal sends user=kick:99 with the terms version.
+      const confirmPosts: string[] = [];
+      await page.route("**/auth/confirm*", (r) => {
+        if (r.request().method() === "GET")
+          return json(r, {
+            user: { id: "kick:99", login: "demo_ch", displayName: "Demo_Ch" },
+            platform: "kick",
+            channel: "kick:demo_ch",
+            known: false,
+            waiting: false,
+            termsNeeded: true,
+            termsVersion: TERMS_VERSION,
+          });
+        confirmPosts.push(new URL(r.request().url()).search);
+        return json(r, { to: "/start/?error=full" });
+      });
+      await visit(page, "/start/?confirm=1", "#pact-next");
+      await textIs(page, "#pact-next", "Yes, that's my channel");
+      await textHas(page, ".pact-log", /Ready to open Demo_Ch's arena\./);
+      for (const label of ["Got it", "Sounds good", "Deal"]) {
+        await page.click("#pact-next");
+        await textIs(page, "#pact-next", label);
+      }
+      await page.click("#pact-next");
+      await page.waitForSelector("#pact-seal");
+      assert.deepEqual(await pactTorches(page), ["true", "true", "true"]);
+      await waitText(
+        page,
+        ".pact-log",
+        /One rule: keep it clean\. No hateful or stolen art, and Kick's rules still count\./,
+      );
+      assert.equal((await text(page, ".pact")).includes("Twitch"), false, "the Kick pact has no Twitch wording");
+      await shot(page, "kick-start-pact-" + s.name, false);
+      const sealRequest = page.waitForRequest((r) => r.method() === "POST" && r.url().includes("/auth/confirm"));
+      await page.focus("#pact-seal");
+      await page.keyboard.press("Enter");
+      const sealed = await sealRequest;
+      const sealedUrl = new URL(sealed.url());
+      assert.equal(sealedUrl.pathname, "/auth/confirm");
+      assert.equal(sealedUrl.searchParams.get("user"), "kick:99");
+      assert.equal(sealedUrl.searchParams.get("terms"), TERMS_VERSION);
+      await page.waitForURL(/\/start\/\?error=full/);
+      assert.deepEqual(confirmPosts, ["?" + new URLSearchParams({ user: "kick:99", terms: TERMS_VERSION }).toString()]);
+
+      // Kick review and switch pages: Kick copy, Kick links, and no Twitch mentions.
+      await page.goto(base + "/start/?error=review&platform=kick");
+      await page.waitForSelector("#signup-problem:not([hidden])");
+      await textIs(page, "#signup-title", "Sign in with the Kick account you stream on");
+      await textHas(page, "#signup-problem", /waiting for the site owner's approval/);
+      await textHas(page, "#signup-problem", /New Kick channels without active subscribers are reviewed first/);
+      assert.deepEqual(await hrefs(page, "#signup-actions a"), ["/auth/kick/login?signup=1"]);
+      assert.deepEqual(await page.locator("#signup-actions a").allTextContents(), ["Sign in with Kick"]);
+      assert.equal((await visibleText(page)).includes("Twitch"), false, "Kick review page has no Twitch wording");
+      assert.equal((await page.title()).includes("Twitch"), false, "Kick review page title has no Twitch");
+      await shot(page, "kick-start-review-" + s.name, false);
+      await page.goto(base + "/start/?switch=1&platform=kick");
+      await page.waitForSelector("#signup-actions a");
+      await textIs(page, "#signup-title", "Switch your Kick account");
+      await textHas(page, "#signup-text", /^On Kick, log out/);
+      assert.deepEqual(await hrefs(page, "#signup-actions a"), ["https://kick.com/", "/auth/kick/login?signup=1"]);
+      assert.deepEqual(await page.locator("#signup-actions a").allTextContents(), ["Open Kick", "Sign in with Kick"]);
+      assert.equal((await visibleText(page)).includes("Twitch"), false, "Kick switch page has no Twitch wording");
+      assert.equal((await page.title()).includes("Twitch"), false, "Kick switch page title has no Twitch");
+      await shot(page, "kick-start-switch-" + s.name, false);
+
+      // The Kick broadcaster's mod page: Kick chat, hyphenated gift, Kick setup wording and hidden points.
+      const adminPosts = await stubAdmin(page, {
+        channel: "kick:demo_ch",
+        who: kickBroadcaster,
+        access: { broadcaster: true, canManage: true },
+        snapshot: () => ({
+          platform: "kick",
+          points: null,
+          chatStatus: { connected: true, source: "kick", status: "enabled" },
+          chatBot: { login: "PixFray", debug: false },
+          channelState: "on",
+          overlays: 0,
+          firstOverlayAt: 0,
+        }),
+        post: (body, r) => {
+          if (body.action === "giftDollars")
+            return json(r, {
+              ok: true,
+              reason: "dollars_gifted",
+              username: "cool-viewer",
+              displayName: "Cool-Viewer",
+              amount: 10,
+              dollars: 10,
+            });
+          return null;
+        },
+      });
+      await page.route("**/api/session", (r) => json(r, kickSession(kickBroadcaster, true, true)));
+      await page.route("**/api/sprites/*", (r) => json(r, { pending: [], live: [] }));
+      await page.route("**/api/pets/*", (r) => json(r, { pets: [], limits: { maxPets: 24 } }));
+      await visit(page, "/admin/?channel=kick:demo_ch", "#app:not([hidden])");
+      await textHas(page, "#stats", /Kick chat/);
+      assert.equal((await text(page, "#stats")).includes("Twitch chat"), false, "Control room says Kick chat");
+      assert.equal((await visibleText(page)).includes("Twitch"), false, "Kick mod page has no visible Twitch wording");
+      await shot(page, "kick-admin-control-" + s.name, false);
+      await page.goto(base + "/admin/?channel=kick:demo_ch#players/gift");
+      await page.waitForSelector("#app:not([hidden])");
+      await visibleIs(page, "#gift-form", true);
+      await textIs(page, 'label[for="gift-user"]', "Viewer (Kick name)");
+      await page.fill("#gift-user", "cool-viewer");
+      await page.fill("#gift-amount", "10");
+      await page.click("#gift-send");
+      await textIs(page, "#gift-status", "Gave $10 to Cool-Viewer. They have $10 now.");
+      assert.deepEqual(adminPosts.at(-1), { action: "giftDollars", payload: { username: "cool-viewer", amount: 10 } });
+      await page.goto(base + "/admin/?channel=kick:demo_ch#chat/steps");
+      await page.waitForSelector("#app:not([hidden])");
+      await visibleIs(page, "#check-bot", true);
+      if (await page.locator("#check-bot .step-toggle").isVisible()) await page.click("#check-bot .step-toggle");
+      await textHas(page, "#check-bot", /PixFray reads your Kick chat and answers duel commands as a bot\./);
+      assert.equal((await text(page, "#check-bot")).includes("/mod"), false, "Kick bot step never asks for /mod");
+      await settles(async () => assert.match(await heldValue(page, "#obs-url"), /\/o\/kick%3Ademo_ch$/));
+      await attrIs(page, "#fray-open", "href", "https://kick.com/demo_ch");
+      await textHas(page, "#check-mods", /Kick moderators use chat commands/);
+      await countIs(page, "#check-mods a", 0, "no Twitch mod connect link on Kick");
+      assert.equal(await page.locator('a[href*="connect=mods"]').count(), 0);
+      await textIs(page, "#chat-title", "Kick chat connection");
+      await hidden(page, "#points");
+      await visibleIs(page, '#panel-chat [data-section-link="rewards"]', false, "rewards section hidden for Kick");
+      await attrIs(page, "#setup-account a", "href", "/start/?switch=1&platform=kick");
+      await visibleIs(page, "#setup-account", true, "switch account note shows for the broadcaster");
+      assert.equal(
+        (await visibleText(page)).includes("Twitch"),
+        false,
+        "Kick stream setup has no visible Twitch wording",
+      );
+      await shot(page, "kick-admin-stream-" + s.name, false);
+      await page.goto(base + "/admin/?channel=kick:demo_ch#chat/chat");
+      await page.waitForSelector("#chat-box:not([hidden])");
+      await textIs(page, "#chat-title", "Kick chat connection");
+      await textHas(
+        page,
+        "#chat-text",
+        /PixFray reads your Kick chat through Kick webhooks and replies as a bot, never as your personal account\./,
+      );
+      assert.equal(
+        (await visibleText(page)).includes("Twitch"),
+        false,
+        "Kick chat connection has no visible Twitch wording",
+      );
+
+      // A Kick viewer who is not the broadcaster sees the gate's Kick wording.
+      await stubAdmin(page, {
+        channel: "kick:demo_ch",
+        who: kickOtherViewer,
+        access: { broadcaster: false, moderator: false, owner: false, canManage: false },
+      });
+      await page.route("**/api/session", (r) => json(r, kickSession(kickOtherViewer, true, true)));
+      await page.goto(base + "/admin/?channel=kick:demo_ch");
+      await waitText(
+        page,
+        "#gate-text",
+        /^Only the demo_ch Kick account can open mod controls\. Kick moderators use chat commands/,
+      );
+      await hidden(page, "#app");
+      await attrIs(page, "#gate-actions a", "href", "/?channel=kick:demo_ch");
+      await shot(page, "kick-admin-gate-" + s.name, false);
+    });
+
   await allPages();
   // a browser without WebGL2 gets the text-only page and this one deliberate error
   // (in dev, Vite's client also logs when it can't forward that error to the server, and the worker's dev HMR client

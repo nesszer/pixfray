@@ -2,6 +2,8 @@
 import { errorText, h, $, setStatus, seconds, timeAgo, on, onSubmit, busy, button, row, CHANNEL } from "../ui.ts";
 import type { AdminPlayer, LeaderRow } from "../parse.ts";
 import { duelInactivityMs } from "../../server/model.ts";
+import { channelPlatform, platformLoginPattern } from "../../server/platforms.ts";
+import { isKickChannel, platformLabel } from "../platform-ui.ts";
 import { OVERLAY_SWITCHES, settingOn } from "../served/switches.ts";
 import type { SwitchEntry } from "../served/switches.ts";
 import {
@@ -22,6 +24,8 @@ import {
 } from "./state.ts";
 import { setSliderSaving, syncSizeControl } from "./picks.ts";
 import { renderControlRoom } from "./control-room.ts";
+
+const platform = channelPlatform(CHANNEL) ?? "twitch";
 
 export function renderSummary() {
   const a = admin(),
@@ -44,7 +48,10 @@ export function renderSummary() {
   $("#summary-text").textContent = !c.enabled
     ? "Chat commands are ignored until duels are turned back on."
     : waiting
-      ? health.text + (chat.lastRevocationReason ? " Twitch revoked access: " + chat.lastRevocationReason + "." : "")
+      ? health.text +
+        (chat.lastRevocationReason
+          ? " " + platformLabel(platform) + " revoked access: " + chat.lastRevocationReason + "."
+          : "")
       : `${open.length} of ${c.maxDuels} duel slots in use, ${a.players.length} viewers in the arena.`;
   const toggle = $("#toggle-duels");
   toggle.textContent = c.enabled ? "Pause duels" : "Turn duels on";
@@ -96,7 +103,7 @@ function chatHealth():
   const last = c.lastNotificationAt ?? c.lastSeen;
   return {
     ok: true,
-    label: "Twitch chat",
+    label: isKickChannel(CHANNEL) ? "Kick chat" : "Twitch chat",
     value: "Connected",
     note: last ? "last message " + timeAgo(last) : "no messages yet",
   };
@@ -453,14 +460,15 @@ const RESETS = [
 ] as const;
 for (const [id, action, confirmText, done] of RESETS)
   on(id, (b) => act(action, undefined, { button: b, confirmText, done }));
-const NAME = /^[a-z0-9_]{1,25}$/i;
+const NAME = platformLoginPattern(platform);
 const nameIn = (id: string) => $<HTMLInputElement>(id).value.trim().replace(/^@/, "");
 // Mod gift: dollars to one saved fighter (server/room-economy.ts giftDollars). Negative takes them back.
 onSubmit("#gift-form", async () => {
   const status = $("#gift-status"),
     username = nameIn("#gift-user"),
     amount = Number($<HTMLInputElement>("#gift-amount").value);
-  if (!NAME.test(username)) return setStatus(status, "Type the viewer's Twitch name.", "error");
+  if (!NAME.test(username.toLowerCase()))
+    return setStatus(status, "Type the viewer's " + platformLabel(platform) + " name.", "error");
   if (!Number.isInteger(amount) || !amount || Math.abs(amount) > 10000)
     return setStatus(status, "Pick a whole number from -10000 to 10000, not 0.", "error");
   setStatus(status, "Saving…");
@@ -482,7 +490,8 @@ onSubmit("#pair-form", async () => {
   const status = $("#pair-status"),
     a = nameIn("#pair-a"),
     b = nameIn("#pair-b");
-  if (!NAME.test(a) || !NAME.test(b)) return setStatus(status, "Type both viewers' Twitch names.", "error");
+  if (!NAME.test(a.toLowerCase()) || !NAME.test(b.toLowerCase()))
+    return setStatus(status, "Type both viewers' " + platformLabel(platform) + " names.", "error");
   if (a.toLowerCase() === b.toLowerCase()) return setStatus(status, "Pick two different viewers.", "error");
   setStatus(status, "Saving…");
   const r = await busy($<HTMLButtonElement>("#pair-send"), () => post({ action: "resetPair", payload: { a, b } }));
@@ -525,7 +534,8 @@ async function setCrownOut(b: HTMLButtonElement, username: string, out: boolean)
 }
 onSubmit("#crown-out-form", async () => {
   const username = nameIn("#crown-out-user");
-  if (!NAME.test(username)) return setStatus($("#crown-out-status"), "Type the viewer's Twitch name.", "error");
+  if (!NAME.test(username.toLowerCase()))
+    return setStatus($("#crown-out-status"), "Type the viewer's " + platformLabel(platform) + " name.", "error");
   await setCrownOut($<HTMLButtonElement>("#crown-out-send"), username, true);
 });
 // Countdown text in the duels table ages; refresh it every few seconds without refetching.

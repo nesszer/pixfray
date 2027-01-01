@@ -2,6 +2,7 @@
 import { $, CHANNEL } from "../ui.ts";
 import { chatPanel, type ChatPanel } from "../chat-panel.ts";
 import { fitStage } from "../fit-stage.ts";
+import { channelDisplay } from "../platform-ui.ts";
 import {
   ACCEPT_MS,
   DUEL_TEXT,
@@ -156,7 +157,7 @@ export function initSetupSide() {
   // The h1 names the channel for the tab it sits on; the tabs flip aria-selected whichever code selects them.
   const setTitle = () => {
     const onChat = tabChat.getAttribute("aria-selected") === "true";
-    title.textContent = (onChat ? "Stream setup for " : "Duel controls for ") + CHANNEL;
+    title.textContent = (onChat ? "Stream setup for " : "Duel controls for ") + channelDisplay(CHANNEL);
   };
   new MutationObserver(setTitle).observe(tabChat, { attributes: true, attributeFilter: ["aria-selected"] });
   setTitle();

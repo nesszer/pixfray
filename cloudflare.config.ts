@@ -135,6 +135,8 @@ export default defineConfig(({ mode }) => {
         // Live-fix (/admin/dev): current version id. GITHUB_TOKEN, GITHUB_REPO, CF_API_TOKEN and CF_ACCOUNT_ID are optional:
         // add them to the file `cf deploy --secrets-file` uploads (docs/SELF_HOSTING.md); declaring them here would make
         // them required (docs/LIVE_FIX.md).
+        // KICK_CLIENT_ID and KICK_CLIENT_SECRET are optional secrets kept in that same secrets file and not declared
+        // here (like TURNSTILE_SECRET and GITHUB_TOKEN); ENABLED_PLATFORMS switches Kick on (server/platforms.ts).
         CF_VERSION_METADATA: bindings.versionMetadata(),
         PUBLIC_ORIGIN: bindings.text(origin),
         BUILD_VERSION: bindings.text(buildVersion),

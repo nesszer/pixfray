@@ -13,8 +13,6 @@ import {
   CHANNELS,
   touchBroadcaster,
   markModsConnected,
-  unseal,
-  POINTS_SCOPE,
 } from "./auth.ts";
 import { devTokenAllowed, devTokenRefused, handleDeveloper, logWorkerError } from "./developer.ts";
 import { backupChannels } from "./backups.ts";
@@ -33,6 +31,8 @@ import {
 } from "./points.ts";
 import type { PointReward } from "./points.ts";
 import { EVENTSUB_PATH, handleEventsub, sendChatMessages, type SentryCommand } from "./eventsub.ts";
+import { KICK_WEBHOOK_PATH, handleKickWebhookRoute } from "./kick-webhook.ts";
+import { adminViewFields } from "./kick.ts";
 import {
   channelState,
   channelOwnerId,
@@ -60,7 +60,7 @@ import { limitWrite, rankResetLimit, resumeLimit } from "./ratelimit.ts";
 import { countStep, opensStart } from "./setup-steps.ts";
 import { adminTermsFields, agreeTermsAction } from "./terms.ts";
 import { joinChatOnSignIn } from "./sign-in-chat.ts";
-import { chatAction } from "./chat-source.ts";
+import { chatAction, connectNeedsChatBot, syncKickChannelChat, kickConfigured, kickEnabled } from "./chat-source.ts";
 import { EDGE_STALE, EDGE_TTL, edgeCached, pictureCached, restampState } from "./edge-cache.ts";
 import { looksLogins } from "./room-shared.ts";
 import { picker, staticCatalog, type CatalogEntry } from "./catalog.ts";
@@ -85,7 +85,6 @@ import { handleIngest, ingestSecretAction } from "./ingest.ts";
 export { ChannelRoom, AuthStore, BackupWorkflow };
 import type { JsonObject } from "./parse.ts";
 import type { HttpError } from "./http.ts";
-
 // A turned-off channel keeps its admin page (to turn it back on) and its public lists; the overlay feed, the viewer
 // page's state and profile saves are refused.
 const OPEN_WHEN_PAUSED = ["access", "admin", "leaderboard", "crown", "catalog", "assets", "pets", "sprites"];
@@ -295,7 +294,8 @@ async function feedbackRoute(
 ): Promise<Response> {
   if (!user) return json({ error: "Sign in with Twitch", reason: "sign_in_required" }, 401);
   if (!owner) return json({ error: "Owner only", reason: "owner_only" }, 403);
-  const channel = /^\/api\/feedback\/([a-z0-9_]{1,25})$/.exec(path)?.[1] ?? "";
+  const raw = new RegExp("^/api/feedback/(" + CHANNEL_ROUTE_PATTERN + ")$").exec(path)?.[1];
+  const channel = raw ? decodeChannelKey(raw) : null;
   if (!channel || (await channelState(env, channel)) === null) return json({ error: "Not found" }, 404);
   if (request.method !== "GET") return json({ error: "Use GET" }, 405);
   const r = await roomFetch(null, env, channel, "/feedback");
@@ -501,6 +501,7 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
           ),
       });
     }
+    if (url.pathname === KICK_WEBHOOK_PATH) return await handleKickWebhookRoute(request, env, url, ctx, rooms);
     // Local bridge webhook (server/ingest.ts): HMAC-authenticated, no session or Origin check.
     const ingest = /^\/api\/ingest\/([^/]+)$/.exec(url.pathname);
     if (ingest) return await handleIngest(request, env, ingest[1] ?? "", { roomFetch: rooms });
@@ -568,8 +569,9 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
     const s = nobody ? null : await session(request, env, read),
       user = dev ? (DEV_OWNER_PATHS.test(path) ? await devUser(env) : null) : s?.user || null,
       owner = await isOwner(env, user, read);
+    const kick = { kickEnabled: kickEnabled(env), kickConfigured: kickConfigured(env) };
     if (path === "/api/session")
-      return json({ user, owner, configured: configured(env), channels: CHANNELS, productionEnabled: false });
+      return json({ user, owner, configured: configured(env), channels: CHANNELS, productionEnabled: false, ...kick });
     if (path.startsWith("/api/sentry/")) return await sentryRoute(request, env, path, user, owner);
     if (path.startsWith("/api/feedback/")) return await feedbackRoute(request, env, path, user, owner);
     if (path.startsWith("/api/dev/"))
@@ -867,32 +869,17 @@ async function adminView({ request, env, channel, state, user, dev }: RouteArgs,
   if (!r.ok) return r;
   const data = await r.json<JsonObject>();
   // modsReady: broadcaster token stored; modsLapsed: mod access was connected once but its token has expired since.
-  const [broadcaster, marker, terms] = await Promise.all([
-    record(env, "broadcaster:" + channel),
-    record(env, "modsconnected:" + channel),
+  const [bot, terms] = await Promise.all([
+    env.CHAT_BOT === "1" ? record<{ login?: string } | null>(env, "bot:twitch") : null,
     adminTermsFields(env, channel, roles, user, dev),
   ]);
-  const modsReady = !!broadcaster,
-    modsLapsed = !modsReady && !!marker;
-  const pointsReady = broadcaster
-    ? !!(await unseal<{ scopes?: string[] }>(env, broadcaster).catch(() => null))?.scopes?.includes(POINTS_SCOPE)
-    : false;
-  if (broadcaster)
-    await Promise.all([
-      touchBroadcaster(env, channel, broadcaster),
-      marker ? null : markModsConnected(env, channel),
-    ]).catch((e) => console.warn("mods record refresh failed", e?.message)); // rare writes: weekly, and once per channel
-  const bot = env.CHAT_BOT === "1" ? await record<{ login?: string } | null>(env, "bot:twitch") : null;
   return json({
     ...data,
+    ...(await adminViewFields(env, channel, bot, touchBroadcaster, markModsConnected)),
     access: roles,
     checkinTestAllowed: channel === site.defaultChannel,
-    chatBot: env.CHAT_BOT === "1" ? { login: bot?.login || "", debug: env.BOT_DEBUG === "1" } : null,
     lootOn: lootRuns(env, channel),
-    modsReady,
-    modsLapsed,
     pointsLogin: pointsLoginUrl(channel),
-    pointsReady,
     channelState: state,
     ...terms,
   });
@@ -911,7 +898,10 @@ async function adminAction(
   // Turn PixFray off or back on: broadcaster or owner, never a mod. Fighters and ranks are kept.
   if (data.action === "pauseChannel" || data.action === "resumeChannel") {
     const admitOn = pastTotal ? () => resumeLimit(env, user.id) : undefined;
-    return switchChannel(env, channel, data.action === "pauseChannel", roles, admitOn);
+    const paused = data.action === "pauseChannel";
+    const done = await switchChannel(env, channel, paused, roles, admitOn);
+    await syncKickChannelChat(internal, env, url, channel, paused, done);
+    return done;
   }
   // Restores one fighter's rank by hand: site owner only, so no channel can raise its own.
   if (data.action === "restoreRank" && !roles.owner)
@@ -941,7 +931,7 @@ async function adminAction(
   if (action === "createPointReward" || action === "deletePointReward")
     return pointsAction(env, url, channel, action, parsed.value.payload, actor);
   if (action === "ingestSecret") return ingestSecretAction(env, url, channel);
-  if (action === "connectChat" && env.CHAT_BOT !== "1" && channel !== site.defaultChannel)
+  if (action === "connectChat" && connectNeedsChatBot(env, channel))
     return json({ error: "This channel needs the PixFray chat bot for chat." }, 400);
   if (action === "connectChat" || action === "disconnectChat")
     return chatAction(internal, env, url, channel, action, { takeover });

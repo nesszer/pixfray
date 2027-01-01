@@ -17,6 +17,7 @@ import {
 import { skyBackdrop } from "./scrub.ts";
 import site from "../site.config.js";
 import { parseAccess, parseAnswer, parseSession } from "./parse.ts";
+import { channelDisplay, isKickChannel, isWrongPlatform, platformLabel, wrongPlatformMessage } from "./platform-ui.ts";
 import { S, BARE, RENDER, gate, load, loadLeaderboard, connectLive, openTabSection } from "./admin/state.ts";
 import { renderSummary, renderDuels, renderPlayers, renderRanks, renderCrownOut } from "./admin/arena.ts";
 import { renderConfig, renderHistory } from "./admin/rules.ts";
@@ -60,12 +61,24 @@ const title = (h1: string | null, subtitle: string) => {
   $(".page-header .subtitle").textContent = subtitle;
 };
 if (CHANNEL !== site.defaultChannel)
-  title(null, "For the " + CHANNEL + " broadcaster. Changes reach every OBS overlay right away.");
+  title(
+    null,
+    isKickChannel(CHANNEL)
+      ? "For the " +
+          channelDisplay(CHANNEL) +
+          " broadcaster. Kick moderators use chat commands. Changes reach every OBS overlay right away."
+      : "For the " + CHANNEL + " broadcaster. Changes reach every OBS overlay right away.",
+  );
 if (BARE)
   title("PixFray mod controls", "For streamers and their moderators. Changes reach every OBS overlay right away.");
 const startLink = (primary?: boolean) =>
   h("a", { class: primary ? "btn btn-primary" : "btn", href: "/start/" }, "Set up PixFray for your channel");
-const signIn = () => h("a", { class: "btn btn-primary", href: loginHref(), "data-login": "" }, "Sign in with Twitch");
+const signIn = () =>
+  h(
+    "a",
+    { class: "btn btn-primary", href: loginHref(), "data-login": "" },
+    isKickChannel(CHANNEL) ? "Sign in with Kick" : "Sign in with Twitch",
+  );
 const retry = (text: string) =>
   gate(text, [
     h("button", { class: "btn btn-primary", type: "button", onclick: () => location.reload() }, "Try again"),
@@ -109,7 +122,13 @@ const dropParam = (name: string) => {
 async function init() {
   // a slow or rate-limited check shouldn't leave the gate blank: offer sign-in while it finishes
   const slow = setTimeout(
-    () => gate("Still checking your access. If you aren't signed in yet, sign in with Twitch.", [signIn()]),
+    () =>
+      gate(
+        "Still checking your access. If you aren't signed in yet, sign in with " +
+          platformLabel(isKickChannel(CHANNEL) ? "kick" : "twitch") +
+          ".",
+        [signIn()],
+      ),
     1500,
   );
   const session = parseAnswer(await api("/api/session"), parseSession, "the session");
@@ -118,6 +137,17 @@ async function init() {
   renderWho($("#who"), S.session, signOut, signOutEverywhere);
   if (!S.session) return retry("We can't check sign-in right now. Try again in a minute.");
   if (!S.session.user) {
+    if (isKickChannel(CHANNEL)) {
+      if (S.session.kickConfigured === false)
+        return gate("Kick sign-in isn't set up on this server yet, so mod controls are unavailable.");
+      $("#who").replaceChildren(); // one sign-in button: the gate's
+      return gate(
+        "Sign in with the " +
+          channelDisplay(CHANNEL) +
+          " Kick account to open mod controls. Kick moderators use chat commands.",
+        [signIn()],
+      );
+    }
     if (S.session.configured === false)
       return gate("Twitch sign-in isn't set up on this server yet, so mod controls are unavailable.");
     $("#who").replaceChildren(); // one sign-in button: the gate's
@@ -126,7 +156,13 @@ async function init() {
     if (BARE)
       return gate(
         "Sign in with Twitch to open mod controls. Streamers land on their own channel. Moderators: open the mod link your streamer shares; it ends in ?\u2060channel= and their name.",
-        [signIn(), startLink()],
+        [
+          signIn(),
+          ...(S.session.kickEnabled && S.session.kickConfigured
+            ? [h("a", { class: "btn", href: "/auth/kick/login?next=%2Fadmin%2F" }, "Sign in with Kick")]
+            : []),
+          startLink(),
+        ],
       );
     return gate(
       CHANNEL === site.defaultChannel
@@ -152,9 +188,21 @@ async function init() {
         h("a", { class: "btn", href: "/play/" }, "Pick a channel"),
       ],
     );
+  if (!S.access?.canManage && isWrongPlatform(S.session.user, CHANNEL))
+    return gate(wrongPlatformMessage(S.session.user, CHANNEL), [signIn()]);
+  if (!S.access?.canManage && isKickChannel(CHANNEL)) {
+    const back = h("a", { class: "btn", href: withChannel("/") }, "Back to your fighter");
+    return gate(
+      "Only the " +
+        channelDisplay(CHANNEL) +
+        " Kick account can open mod controls. Kick moderators use chat commands (!fray off, !fray on, !resetpair, !charac, !drop).",
+      [back],
+    );
+  }
   if (!S.access?.canManage) {
     const why = !access.ok
-      ? "Twitch couldn't confirm moderators right now. Try again in a minute."
+      ? platformLabel(isKickChannel(CHANNEL) ? "kick" : "twitch") +
+        " couldn't confirm moderators right now. Try again in a minute."
       : // a missing reason looks up "undefined", which isn't a key
         GATE_REASONS[S.access?.reason as string] || "";
     const only =
@@ -171,6 +219,19 @@ async function init() {
     );
   $("#gate").hidden = true;
   $("#app").hidden = false;
+  if (isKickChannel(CHANNEL)) {
+    for (const id of ["gift-user", "pair-a", "pair-b", "crown-out-user"]) {
+      const label = $("label[for=" + id + "]");
+      if (label) label.textContent = "Viewer (Kick name)";
+      const input = $<HTMLInputElement>("#" + id);
+      if (input) input.maxLength = 40;
+    }
+    for (const p of document.querySelectorAll("details.sec-more p"))
+      if (p.textContent?.includes("Twitch latency"))
+        p.textContent = p.textContent.replace("Twitch latency", "Kick latency");
+    const foot = $(".site-foot p");
+    if (foot?.textContent) foot.textContent = foot.textContent.replaceAll("Twitch", "Kick");
+  }
   refreshAllScrollFades(); // the chip rows were measured while the page hid behind the gate
   initSetupSide();
   initControlRoom();

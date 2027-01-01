@@ -7,10 +7,13 @@ import { S, admin, access, mayBroadcast, broadcasterHere, post, load, selectTab,
 import { currentSection, setSectionBadge, setSectionVisible } from "./sections.ts";
 import { say } from "./setup-side.ts";
 import { OVERLAY_SWITCHES, settingOn } from "../served/switches.ts";
+import { channelDisplay, isKickChannel, platformChatUrl } from "../platform-ui.ts";
 
 // The chat source as the admin read saw it.
 const chatOf = (): ChatStatus => admin().chatStatus || {};
-const twitchChat = (c: ChatStatus) => c.connected && c.source === "twitch";
+const isKick = isKickChannel(CHANNEL);
+const kickReconnectHref = () => "/auth/kick/login?" + new URLSearchParams({ channel: CHANNEL, connect: "bot" });
+const livePlatformChat = (c: ChatStatus) => Boolean(c.connected && (c.source === "twitch" || c.source === "kick"));
 
 // ---------- chat connection ----------
 const CHAT_STATUS: Record<string, string | undefined> = {
@@ -24,19 +27,23 @@ const CHAT_STATUS: Record<string, string | undefined> = {
   version_removed: "Twitch retired this subscription version",
   subscription_missing: "the subscription no longer exists on Twitch",
 };
+const statusText = (key: string | undefined) => {
+  const text = CHAT_STATUS[key ?? ""] || key || "not connected";
+  return isKick ? text.replaceAll("Twitch", "Kick") : text;
+};
 let verifying = false; // "Twitch is verifying" note shown after Connect chat; replaced once the webhook is verified
 export function renderChat() {
   const a = admin(),
     c = chatOf();
+  $("#chat-title").textContent = isKick ? "Kick chat connection" : "Twitch chat connection";
   if (verifying && c.connected) {
     verifying = false;
     setStatus($("#chat-status"), "Chat connected. Duels are live.", "ok");
   }
   // a missing status looks up "undefined", which isn't a key
-  const parts = ["Status: " + (CHAT_STATUS[c.status as string] || c.status || "not connected") + "."];
+  const parts = ["Status: " + statusText(c.status as string) + "."];
   if (c.lastNotificationAt) parts.push("Last chat message " + timeAgo(c.lastNotificationAt) + ".");
-  if (c.lastRevocationReason)
-    parts.push("Last revocation: " + (CHAT_STATUS[c.lastRevocationReason] || c.lastRevocationReason) + ".");
+  if (c.lastRevocationReason) parts.push("Last revocation: " + statusText(c.lastRevocationReason) + ".");
   const bot = a.chatBot;
   // without the bot, other channels have no chat to connect
   const chatHidden = CHANNEL !== site.defaultChannel && !bot;
@@ -50,12 +57,18 @@ export function renderChat() {
     !c.connected ? "Off" : botFailing ? "Issue" : "On",
     !c.connected || botFailing ? "warning" : "positive",
   );
-  if (bot)
-    parts.push(
-      bot.login
-        ? `The PixFray bot (${bot.login}) reads chat and answers commands. Type /mod ${bot.login} in your chat so it can answer more than one command a second.`
-        : "Sign in the PixFray bot account at /auth/login?bot=1, then click Connect chat.",
-    );
+  if (bot) {
+    if (isKick)
+      parts.push(
+        "PixFray reads your Kick chat through Kick webhooks and replies as a bot, never as your personal account.",
+      );
+    else
+      parts.push(
+        bot.login
+          ? `The PixFray bot (${bot.login}) reads chat and answers commands. Type /mod ${bot.login} in your chat so it can answer more than one command a second.`
+          : "Sign in the PixFray bot account at /auth/login?bot=1, then click Connect chat.",
+      );
+  }
   if (bot?.login && bot.debug)
     parts.push(
       `Debug: challenge @${bot.login} and it fights back, !fray spar makes it challenge you, and !fray e2e (you or a mod) plays every command once and posts which passed.`,
@@ -93,10 +106,17 @@ function renderBotHealth(b: BotStatus | null | undefined) {
 async function chatAct(action: string, b: HTMLButtonElement, takeover = false, status = $("#chat-status")) {
   if (
     action === "disconnectChat" &&
-    !confirm("Disconnect Twitch chat? Duels pause and open duels are cancelled without scoring.")
+    !confirm(
+      "Disconnect " + (isKick ? "Kick" : "Twitch") + " chat? Duels pause and open duels are cancelled without scoring.",
+    )
   )
     return;
-  setStatus(status, action === "connectChat" ? "Asking Twitch for a chat subscription…" : "Disconnecting…");
+  setStatus(
+    status,
+    action === "connectChat"
+      ? "Asking " + (isKick ? "Kick" : "Twitch") + " for a chat subscription…"
+      : "Disconnecting…",
+  );
   const r = await busy(b, () => post(takeover ? { action, takeover: true } : { action }));
   // One Twitch app serves both sites, and Twitch allows one chat subscription per channel: offer to move it here.
   const move = `Chat is connected to ${r.data?.connectedElsewhere}. Only one site can receive chat at a time.`;
@@ -109,6 +129,11 @@ async function chatAct(action: string, b: HTMLButtonElement, takeover = false, s
   )
     return chatAct(action, b, true, status);
   if (!r.ok) {
+    if (r.data?.reconnect && isKick) {
+      setStatus(status, "That didn't work: " + errorText(r) + " ", "error");
+      status.append(h("a", { href: kickReconnectHref() }, "Reconnect Kick"));
+      return;
+    }
     const fix = r.data?.reconnect
       ? access().owner
         ? " Use Reconnect Twitch under Stream setup, Chat connection."
@@ -122,7 +147,9 @@ async function chatAct(action: string, b: HTMLButtonElement, takeover = false, s
     action === "disconnectChat"
       ? "Chat disconnected. Duels are paused."
       : verifying
-        ? "Subscription created. Twitch is checking the connection; this updates when it's done."
+        ? "Subscription created. " +
+          (isKick ? "Kick" : "Twitch") +
+          " is checking the connection; this updates when it's done."
         : "Chat connected. Duels are live.",
     "ok",
   );
@@ -156,7 +183,7 @@ const botOff = () => admin().config.botEnabled === false;
 const frayDone = () => !botOff() && Boolean(admin().botStatus?.heardAt && admin().botStatus?.sentAt);
 function setupSteps(): SetupStep[] {
   const a = admin(),
-    twitch = twitchChat(chatOf());
+    twitch = livePlatformChat(chatOf());
   return [
     ...(a.chatBot ? [{ id: "check-bot", done: twitch, next: "add the PixFray bot to your chat" }] : []),
     { id: "check-overlay", done: overlayDone(), next: "open the overlay in OBS" },
@@ -181,6 +208,16 @@ function renderBotStep(done: boolean | undefined, folded: boolean) {
   const heard = a.botStatus?.heardAt ? " It last answered a command " + timeAgo(a.botStatus.heardAt) + "." : "";
   if (done) {
     const off = botOff();
+    if (isKick) {
+      detail(
+        "check-bot",
+        off
+          ? `The PixFray bot (${login}) is turned off: it ignores every command and posts nothing. Type !fray on in ` +
+              "your chat, or turn on Bot answers commands under Rules, Chat bot."
+          : "PixFray reads your Kick chat and answers duel commands as a bot.",
+      );
+      return actions.replaceChildren();
+    }
     detail(
       "check-bot",
       off
@@ -194,6 +231,30 @@ function renderBotStep(done: boolean | undefined, folded: boolean) {
             "your chat so it can answer more than one command a second.",
     );
     return actions.replaceChildren();
+  }
+  if (isKick) {
+    const connect = button("Connect chat", (b) => chatAct("connectChat", b, false, $("#bot-status")), {
+      class: "btn",
+      "data-step-action": "",
+    });
+    if (broadcasterHere()) {
+      detail(
+        "check-bot",
+        "The PixFray bot reads your Kick chat and answers !fight, !accept and the other commands. " +
+          "Press Connect chat here, or reconnect Kick if Kick asks for permission again.",
+      );
+      actions.replaceChildren(
+        h("a", { class: "btn", "data-step-action": "", href: kickReconnectHref() }, "Reconnect Kick"),
+        connect,
+      );
+    } else {
+      detail(
+        "check-bot",
+        `Ask ${CHANNEL} to open this page and connect Kick chat. Then Connect chat works for you too.`,
+      );
+      actions.replaceChildren(connect);
+    }
+    return;
   }
   if (broadcasterHere()) {
     detail(
@@ -229,7 +290,7 @@ function renderBotStep(done: boolean | undefined, folded: boolean) {
 // The !fray step: what to type, then what came of it. A reply Twitch dropped says why.
 function renderFrayStep(done: boolean, celebrating: boolean, open: boolean) {
   const a = admin(),
-    twitch = twitchChat(chatOf()),
+    twitch = livePlatformChat(chatOf()),
     off = botOff(),
     failed = !done && !off && a.botStatus?.heardAt ? a.botStatus.failedText : "";
   // an open step says the rest in its live line, which folding hides
@@ -243,8 +304,8 @@ function renderFrayStep(done: boolean, celebrating: boolean, open: boolean) {
       ? "The bot is turned off. Type !fray on in your chat first, then !fray."
       : "The bot answers in your chat, so you know viewers can play.";
   $("#fray-setup").hidden = celebrating;
-  $<HTMLAnchorElement>("#fray-open").href = "https://www.twitch.tv/popout/" + CHANNEL + "/chat";
-  $("#fray-open").textContent = broadcasterHere() ? "Open my chat" : "Open " + CHANNEL + "'s chat";
+  $<HTMLAnchorElement>("#fray-open").href = platformChatUrl(CHANNEL);
+  $("#fray-open").textContent = broadcasterHere() ? "Open my chat" : "Open " + channelDisplay(CHANNEL) + "'s chat";
   const live = $("#fray-live");
   if (celebrating) setStatus(live, celebrateText, "ok");
   else if (done || !twitch) setStatus(live, "");
@@ -269,7 +330,7 @@ function celebrate(id: string, text: string) {
 }
 export function renderChecklist() {
   const a = admin(),
-    twitch = twitchChat(chatOf()),
+    twitch = livePlatformChat(chatOf()),
     focused = document.activeElement,
     refocusAction = !!focused?.hasAttribute("data-step-action"),
     refocusNext = !!focused?.closest("#setup-next");
@@ -303,7 +364,8 @@ export function renderChecklist() {
   watching = next?.id === "check-overlay" || next?.id === "check-fray" || !!celebrated;
   // the way out for the wrong Twitch account, until the overlay is in OBS
   $("#setup-account").hidden = !broadcasterHere() || overlayNow;
-  $("#setup-account-name").textContent = CHANNEL;
+  $("#setup-account-name").textContent = channelDisplay(CHANNEL);
+  $<HTMLAnchorElement>("#setup-account a").href = isKick ? "/start/?switch=1&platform=kick" : "/start/?switch=1";
   for (const li of document.querySelectorAll<HTMLLIElement>("#checklist > li"))
     li.hidden = !steps.some((s) => s.id === li.id);
   for (const s of steps) {
@@ -317,7 +379,7 @@ export function renderChecklist() {
       toggle.setAttribute("aria-expanded", String(!folded));
     }
     const duplicate = s.id === "check-overlay" && overlays > 1,
-      expired = s.id === "check-mods" && !!a.modsLapsed && !a.modsReady,
+      expired = s.id === "check-mods" && !isKick && !!a.modsLapsed && !a.modsReady,
       [label, kind] = duplicate
         ? ["Check", "warning"]
         : expired
@@ -354,7 +416,9 @@ export function renderChecklist() {
   if (botJoined)
     setStatus(
       $("#bot-status"),
-      twitch ? "The PixFray bot joined your chat." : "Twitch is checking the connection; this updates when it's done.",
+      twitch
+        ? "The PixFray bot joined your chat."
+        : (isKick ? "Kick" : "Twitch") + " is checking the connection; this updates when it's done.",
       twitch ? "ok" : "",
     );
   const live = $("#live"),
@@ -408,6 +472,10 @@ export function renderChecklist() {
 }
 // The moderators step reads differently for the broadcaster (who can connect), the site owner looking at another channel, and a moderator.
 function modsDetail() {
+  if (isKick)
+    return [
+      "Kick moderators use chat commands (!fray off, !fray on, !resetpair, !charac, !drop). Only the broadcaster opens this page.",
+    ];
   const a = admin(),
     lapsed = !!a.modsLapsed;
   if (a.modsReady && !lapsed) return ["Your Twitch moderators can sign in."];

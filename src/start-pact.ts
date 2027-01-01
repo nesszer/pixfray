@@ -15,6 +15,7 @@ export interface PactOptions {
   waiting: boolean;
   bot: boolean;
   calm: boolean;
+  platform?: "twitch" | "kick";
   onClash: () => void;
   onTorch?: (lit: 0 | 1 | 2 | 3) => void;
   onSealFail?: () => void;
@@ -42,7 +43,7 @@ function svg(
 }
 
 export function mountPact(opts: PactOptions): () => void {
-  const { displayName, known, waiting, bot, calm } = opts;
+  const { displayName, known, waiting, bot, calm, platform = "twitch" } = opts;
   const controller = new AbortController();
   const { signal } = controller;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -65,7 +66,9 @@ export function mountPact(opts: PactOptions): () => void {
       ? "I'll join your chat and answer commands. I don't keep messages, except what people send with !feedback."
       : "PixFray reads commands in your chat and doesn't keep messages, except what people send with !feedback.",
     "You stay in charge. Pause duels or turn PixFray off at any time.",
-    "One rule: keep it clean. No hateful or stolen art, and Twitch's rules still count.",
+    "One rule: keep it clean. No hateful or stolen art, and " +
+      (platform === "kick" ? "Kick" : "Twitch") +
+      "'s rules still count.",
     waiting
       ? "All three torches are lit. Hold the seal to check on your channel."
       : known

@@ -1478,7 +1478,7 @@ export function defaultConfig(): Config {
 /** The admin and diagnostics view of the chat source. */
 export type ChatStatus = {
   connected: boolean;
-  source: "twitch" | "";
+  source: PlatformId | "";
   status: string;
   subscriptionId: string;
   createdAt: number;
@@ -1493,12 +1493,12 @@ export function realChatSubscription(chat: { subscriptionId?: string | null | un
   return Boolean(id) && !id.startsWith("local-");
 }
 
-export function chatStatus(state: { chat?: Partial<GameState["chat"]> | null | undefined }): ChatStatus {
+export function chatStatus(state: { channel?: string; chat?: Partial<GameState["chat"]> | null }): ChatStatus {
   const chat = state.chat || {};
   const subscriptionId = String(chat.subscriptionId || "");
   return {
     connected: Boolean(chat.connected),
-    source: subscriptionId ? "twitch" : "",
+    source: subscriptionId ? (channelPlatform(state.channel) ?? "twitch") : "",
     status: String(chat.status || "disconnected"),
     subscriptionId,
     createdAt: Number(chat.createdAt) || 0,

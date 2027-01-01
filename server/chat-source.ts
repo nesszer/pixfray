@@ -1,7 +1,10 @@
 import site from "../site.config.js";
 import { record } from "./auth.ts";
+import { channelOwnerId } from "./channels.ts";
 import { BOT_LOGIN_URL } from "./eventsub.ts";
 import { getChatAdapter } from "./chat-adapter.ts";
+import { kickConfigured, kickEnabled, openKickBroadcaster } from "./kick.ts";
+export { kickConfigured, kickEnabled };
 import { channelPlatform } from "./platforms.ts";
 import { httpError } from "./http.ts";
 import type { ChatStatus } from "./game.ts";
@@ -23,6 +26,10 @@ export async function chatAction(
   const room = (path: string, body?: JsonObject) => internal(null, env, channel, path, body);
   const platform = channelPlatform(channel) ?? "twitch";
   const adapter = getChatAdapter(platform);
+  if (platform === "kick") {
+    if (!kickEnabled(env)) throw httpError("Kick is not enabled", 403);
+    if (!kickConfigured(env)) throw httpError("Kick is not set up yet", 503);
+  }
   const current = await (await room("/chat")).json<ChatStatus>();
   if (action === "disconnectChat") {
     if (!adapter.disconnectChat) throw httpError(`Chat disconnect is not available for ${platform} channels yet`, 400);
@@ -44,9 +51,33 @@ export async function chatAction(
     return room("/chat", { action: "connected", ...sub });
   }
   const broadcasterId =
-    (platform === "twitch" ? env.OWNER_TWITCH_ID || "" : "") ||
-    (await record<{ id?: string } | null>(env, "owner:" + channel))?.id ||
-    "";
+    platform === "kick"
+      ? await channelOwnerId(env, channel)
+      : (platform === "twitch" ? env.OWNER_TWITCH_ID || "" : "") ||
+        (await record<{ id?: string } | null>(env, "owner:" + channel))?.id ||
+        "";
   const sub = await adapter.connectChat(env, { broadcasterId, channel, origin, url, takeover });
   return room("/chat", { action: "connected", ...sub });
+}
+
+/** Whether connectChat needs the PixFray bot account (a Twitch channel other than the default without CHAT_BOT). */
+export const connectNeedsChatBot = (env: Env, channel: string): boolean =>
+  channelPlatform(channel) === "twitch" && env.CHAT_BOT !== "1" && channel !== site.defaultChannel;
+
+/** Best-effort Kick subscription sync after pause/resume, so the room's chat state matches the channel switch. */
+export async function syncKickChannelChat(
+  internal: RoomCall,
+  env: Env,
+  url: URL,
+  channel: string,
+  paused: boolean,
+  done: Response,
+): Promise<void> {
+  if (channelPlatform(channel) !== "kick" || !done.ok) return;
+  try {
+    if (paused) await chatAction(internal, env, url, channel, "disconnectChat");
+    else if (await openKickBroadcaster(env, channel)) await chatAction(internal, env, url, channel, "connectChat");
+  } catch (error) {
+    console.warn("Kick chat sync failed", error instanceof Error ? error.message : String(error));
+  }
 }

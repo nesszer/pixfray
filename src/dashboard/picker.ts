@@ -3,6 +3,7 @@ import { api, button, h, $, renderWho, signOut } from "../ui.ts";
 import { parseAnswer, parseSession } from "../parse.ts";
 import { CHARACTER_GROUPS } from "../character-groups.ts";
 import site from "../../site.config.js";
+import { channelDisplay, isKickChannel } from "../platform-ui.ts";
 import { thumb } from "./thumb.ts";
 import type { CatalogEntry } from "./thumb.ts";
 
@@ -27,13 +28,24 @@ export async function pickChannel() {
   const builtin: CatalogEntry[] = list.ok && Array.isArray(list.data?.catalog) ? list.data.catalog : [];
   const rows = picked.map(({ login: c, top, catalog = [] }) => {
     const crew = h("span", { class: "channel-crew", "aria-hidden": "true" }),
-      meta = h("span", { class: "channel-meta" });
+      meta = h("span", { class: "channel-meta" }),
+      name = channelDisplay(c);
     const link = h(
       "a",
       { class: "channel", href: "/?channel=" + encodeURIComponent(c) },
       crew,
-      h("span", { class: "channel-text" }, h("span", { class: "channel-name" }, c), meta),
-      h("span", { class: "channel-go" }, "Fight in " + c),
+      h(
+        "span",
+        { class: "channel-text" },
+        h(
+          "span",
+          { class: "channel-name" },
+          name,
+          isKickChannel(c) ? [" ", h("span", { class: "badge" }, "Kick")] : null,
+        ),
+        meta,
+      ),
+      h("span", { class: "channel-go" }, "Fight in " + name),
     );
     const byId = new Map([...builtin, ...catalog].map((e): [string, CatalogEntry] => [e.id, e]));
     channelRanks(c, link, crew, meta, top, byId);
@@ -49,12 +61,14 @@ export async function pickChannel() {
       .toLowerCase()
       .replace(/^@/, "")
       .replace(/^(https?:\/\/)?(www\.)?twitch\.tv\//, "")
+      .replace(/^(https?:\/\/)?(www\.)?kick\.com\//, "")
       .replace(/[/?#].*$/, "");
   const filter = () => {
     const q = norm(input.value);
     let shown = 0;
     for (const li of rows) {
-      const hit = q ? (li.dataset.login || "").includes(q) : shown < SHOWN;
+      const login = li.dataset.login || "";
+      const hit = q ? login.includes(q) || channelDisplay(login).includes(q) : shown < SHOWN;
       li.hidden = !hit;
       shown += hit ? 1 : 0;
     }
@@ -75,7 +89,11 @@ export async function pickChannel() {
     e.preventDefault();
     const q = norm(input.value),
       visible = rows.filter((li) => !li.hidden);
-    const go = visible.find((li) => li.dataset.login === q) || (visible.length === 1 ? visible[0] : null);
+    const go =
+      visible.find((li) => {
+        const login = li.dataset.login || "";
+        return login === q || channelDisplay(login) === q;
+      }) || (visible.length === 1 ? visible[0] : null);
     if (go) location.href = go.querySelector("a")!.href; // !: every row pickChannel builds holds its link
   });
 }

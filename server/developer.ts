@@ -2,13 +2,14 @@ import { chatStatus } from "./game.ts";
 import site from "../site.config.js";
 import { CHANNELS, hex, type TwitchUser } from "./auth.ts";
 import { channelState, overview, listRecords, setPaused } from "./channels.ts";
-import { formatChannelKey, isValidChannelKey, parseChannelKey } from "./platforms.ts";
+import { channelPlatform, formatChannelKey, isValidChannelKey, parseChannelKey } from "./platforms.ts";
 import { rankHistory } from "./ranklog.ts";
 import { restore, restoreInfo } from "./developer-restore.ts";
 import { cleanPetSpots, splitMorePets } from "./pet-ids.ts";
 import { buildInfo } from "./build.ts";
 import { reportError } from "./error-report.ts";
 import { EVENTSUB_PATH, eventsubPath, oldAddressSubscriptions } from "./eventsub.ts";
+import { kickConfigured, kickEnabled } from "./kick.ts";
 import { ok, refused } from "./api-result.ts";
 import type { ApiResult, Reader } from "./api-result.ts";
 import { cf, cloudflarePublic, usage } from "./cloudflare.ts";
@@ -312,7 +313,7 @@ async function exportData({ env, c, query }: RouteArgs): Promise<Response> {
   return download(
     // the room's roomExport()
     { ...head, kind: "channel", channel: login, status: state, ...(await r.json<JsonObject>()) },
-    `mini-chat-${login}-${day}.json`,
+    `mini-chat-${login.replace(/:/g, "-")}-${day}.json`,
   );
 }
 
@@ -362,7 +363,7 @@ async function backupsRun({ env, c, body }: RouteArgs): Promise<Response> {
 }
 
 // Owner Channels box: turn a channel off or on. Off from here sticks: the streamer can't turn it back on.
-async function channelsAction({ env, body }: RouteArgs): Promise<Response> {
+async function channelsAction({ env, body, c }: RouteArgs): Promise<Response> {
   const input = parseChannelsAction(body);
   if (!input.ok) return fail(400, "login must be a channel login", input.error);
   const { action, login } = input.value;
@@ -373,6 +374,10 @@ async function channelsAction({ env, body }: RouteArgs): Promise<Response> {
     const e = error as HttpError; // setPaused throws an HttpError with a status and reason; anything else is unexpected
     if (e.status && e.reason) return fail(e.status, e.message, e.reason);
     throw error;
+  }
+  if (channelPlatform(login) === "kick") {
+    const chat = action === "pause" ? "disconnectChat" : "connectChat";
+    await c.chatAction(login, chat, {}).catch(() => undefined);
   }
   return json({ ok: true, ...(await overview(env)) });
 }
@@ -391,6 +396,8 @@ async function diagnostics({ c, env, room }: RouteArgs): Promise<Response> {
       twitchConfigured: !!(env.TWITCH_CLIENT_ID && env.TWITCH_CLIENT_SECRET),
       productionEnabled: false,
       deployedVersion: meta?.id ? { id: meta.id, tag: meta.tag || "", timestamp: meta.timestamp || "" } : null,
+      kickEnabled: kickEnabled(env),
+      kickConfigured: kickConfigured(env),
     },
     room: r.ok ? await r.json() : { error: "Room unavailable", status: r.status },
     integrations: { github: { ...gh, repo: gh.configured ? gh.repo : "" }, cloudflare: cloudflarePublic(env) },

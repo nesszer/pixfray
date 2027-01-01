@@ -1,9 +1,10 @@
 // /start: the streamer's page. Five scenes over a 3D arena that plays the visitor's own channel name, the Twitch sign-in
 // that turns PixFray on for their channel, and the setup steps.
 import { h, $ } from "./ui.ts";
+import { api } from "./api.ts";
 import { typedChannel } from "./start-duel.ts";
 import { softwareGl } from "./start-pace.ts";
-import { mountTurnstile } from "./start-turnstile.ts";
+import { mountTurnstile, syncTurnstileLinks } from "./start-turnstile.ts";
 import type { Scene } from "./start-scene.ts";
 import site from "../site.config.js";
 
@@ -156,3 +157,22 @@ function startCheck() {
   });
 }
 showSignIn();
+// Kick is added only when the server says it is on, so a site without Kick never waits on this or changes.
+function addKickSignIn(session: { kickConfigured?: boolean }) {
+  const actions = $("#signup-actions");
+  if (session.kickConfigured === false) {
+    actions.after(h("p", { class: "hint" }, "Kick sign-in isn't set up yet."));
+    layout();
+    return;
+  }
+  actions.append(h("a", { class: "btn", href: "/auth/kick/login?signup=1" }, "Sign in with Kick"));
+  $("#ready-actions").append(h("a", { class: "btn", href: "/auth/kick/login?signup=1" }, "Sign in with Kick"));
+  syncTurnstileLinks(actions);
+  layout();
+}
+void api("/api/session").then(
+  (r) => {
+    if (r.ok && r.data?.kickEnabled === true) addKickSignIn(r.data);
+  },
+  () => {},
+);

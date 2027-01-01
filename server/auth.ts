@@ -11,6 +11,7 @@ import { signedInRecords, storeReads } from "./request-auth.ts";
 import type { Reads } from "./request-auth.ts";
 import { addStep, sumSteps } from "./setup-steps.ts";
 import { confirmSignUp, holdSignUp, logSignUp } from "./sign-up.ts";
+import { handleKickAuth } from "./kick-auth.ts";
 import { turnstileOn, verifyTurnstile } from "./turnstile.ts";
 import type { DailyResult, HitResult } from "./ratelimit.ts";
 import type { SiteStep, StepTotals } from "./setup-steps.ts";
@@ -59,6 +60,12 @@ export type OAuthPending = {
   /** force_verify was sent to Twitch: the sign-in is a verified one (Session.verifiedAt). Sealed, so the client cannot set it. */
   verify?: boolean;
   next?: string;
+  /** Which platform this sign-in is for; absent means Twitch. */
+  platform?: PlatformId;
+  /** PKCE code verifier for a Kick sign-in. */
+  verifier?: string;
+  /** Kick admin-page sign-in: read the channels list at the callback for the account's slug. Sealed, never from the client. */
+  kickAdmin?: boolean;
 };
 type EntryRow = { value: string; expires: number };
 /** What AuthStore.write answers: ok, or the refusal with the HTTP status the fetch route gives it. */
@@ -470,6 +477,9 @@ export async function handleAuth(
     await record(env, "session:" + (await digest(sessionCookie(request)!)), null); // !: session() found it
     return signedOut();
   }
+  // Kick has its own app credentials and routes, so it works independently of the Twitch configuration.
+  if (path === "/auth/kick/login" || path === "/auth/kick/callback")
+    return handleKickAuth(request, env, waitUntil, joinChat);
   if (!configured(env))
     return fail("Twitch app is not configured yet. Add the app client ID and secret to the Worker.", 503);
   const callback = authOrigin(env, url) + "/auth/callback";
@@ -558,6 +568,8 @@ export async function handleAuth(
     return fail("OAuth state mismatch. Restart sign-in.", 400);
   }
   const pending = await openState(env, state);
+  // A Kick sign-in's state never completes at the Twitch callback.
+  if (pending?.platform === "kick") return fail("OAuth state mismatch. Restart sign-in.", 400);
   if (pending?.signup && !url.searchParams.get("code")) {
     const reason = url.searchParams.get("error") === "access_denied" ? "denied" : "failed";
     logSignUp("refused", { reason });

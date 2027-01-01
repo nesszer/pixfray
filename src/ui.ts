@@ -1,11 +1,11 @@
 // Shared helpers for the pages. ?channel=<login> picks the channel, else the configured default.
 import site from "../site.config.js";
 import { channelParam } from "./channel-param.ts";
-import { opaqueBox } from "./served/pixels.ts";
+import { opaqueBox, type Frame } from "./served/pixels.ts";
 import { petSpotLayout, resolvePetSpots, type PetSpotPlacement } from "./served/pet-spots.ts";
 import { api, errorText } from "./api.ts";
 import { webHref } from "./safe-href.ts";
-import type { Frame } from "./served/pixels.ts";
+import { channelText, platformLoginHref, signInWho, type WhoSession } from "./platform-ui.ts";
 // The pages' HTML names the default channel (%SITE_CHANNEL%, vite.config.ts); applyChannel swaps it for the current one.
 const TEMPLATE_CHANNEL = site.defaultChannel;
 const raw = new URLSearchParams(location.search).get("channel");
@@ -26,9 +26,8 @@ function here() {
   for (const k of ["signed_in", "mods", "bot"]) u.searchParams.delete(k);
   return u.pathname + u.search + u.hash;
 }
-// Twitch sign-in that comes back to this page, its channel and its tab.
-export const loginHref = () =>
-  "/auth/login?" + new URLSearchParams({ ...(CHANNEL_PICKED ? { channel: CHANNEL } : {}), next: here() });
+// Platform sign-in that comes back to this page, its channel and its tab.
+export const loginHref = () => platformLoginHref(CHANNEL, here(), CHANNEL_PICKED);
 // Sign-in links (data-login) take the tab that is open when they're clicked, not the one open when they were drawn.
 document.addEventListener(
   "click",
@@ -51,11 +50,11 @@ export function applyChannel() {
     a.setAttribute("href", withChannel(a.getAttribute("href") as string)); // the page HTML gives each of these links an href
   for (const a of document.querySelectorAll("a[data-login]")) a.setAttribute("href", loginHref());
   if (CHANNEL === TEMPLATE_CHANNEL) return;
-  document.title = document.title.replaceAll(TEMPLATE_CHANNEL, CHANNEL);
+  document.title = channelText(document.title, TEMPLATE_CHANNEL, CHANNEL);
   for (const el of document.querySelectorAll("[data-channel]")) {
     if (el instanceof HTMLInputElement) el.value = CHANNEL;
-    else if (el instanceof HTMLMetaElement) el.content = el.content.replaceAll(TEMPLATE_CHANNEL, CHANNEL);
-    else el.textContent = (el.textContent as string).replaceAll(TEMPLATE_CHANNEL, CHANNEL); // an element's textContent is never null
+    else if (el instanceof HTMLMetaElement) el.content = channelText(el.content, TEMPLATE_CHANNEL, CHANNEL);
+    else el.textContent = channelText(el.textContent as string, TEMPLATE_CHANNEL, CHANNEL); // an element's textContent is never null
   }
 }
 export const DEFAULT_COLOR = "#a78bfa";
@@ -181,7 +180,7 @@ export const dateTime = (ms: number | null | undefined) =>
 // Fills the signed-in area of the top bar on both pages. onSignOutEverywhere adds a "Sign out everywhere" button.
 export function renderWho(
   container: Element,
-  session: { user?: { login: string; displayName?: string } | null; configured?: boolean } | null | undefined,
+  session: WhoSession | null | undefined,
   onSignOut: () => void,
   onSignOutEverywhere?: () => void,
 ) {
@@ -195,10 +194,10 @@ export function renderWho(
       container.append(
         h("button", { class: "btn btn-small", type: "button", onclick: onSignOutEverywhere }, "Sign out everywhere"),
       );
-  } else if (session && session.configured === false) {
-    container.append(h("span", {}, "Twitch sign-in isn't set up on this server yet"));
   } else {
-    container.append(h("a", { class: "btn", href: loginHref(), "data-login": "" }, "Sign in with Twitch"));
+    const { off, label, text } = signInWho(CHANNEL, session);
+    if (off) container.append(h("span", {}, text));
+    else container.append(h("a", { class: "btn", href: loginHref(), "data-login": "" }, label));
   }
 }
 // Signing out stays on this page and channel; both are click handlers, so neither takes an argument.

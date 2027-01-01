@@ -14,7 +14,9 @@ import { ensureDeveloperSchema, logRoomError, logRoomEvent } from "./developer.t
 import { ensureSetupSchema, markStep, welcomeFirstOverlay } from "./setup-steps.ts";
 import { count, ensureTrackerSchema, noteAlarm, settleCounts, trace } from "./tracker.ts";
 import { botDropText } from "./eventsub.ts";
-import { checkChannelSubscription, lookupAccountAge, subscriptionCheckDue } from "./chat-adapter.ts";
+import { lookupAccountAge, subscriptionCheckDue } from "./chat-adapter.ts";
+import { checkAlarmChat } from "./chat-alarm.ts";
+import "./kick.ts";
 import { channelPlatform, parseChannelKey } from "./platforms.ts";
 import { admitCommand, isCommand, releaseCommand } from "./chat-budget.ts";
 import { EVENTSUB_DEDUPE_MS } from "./dedupe.ts";
@@ -731,7 +733,8 @@ export class ChannelRoom extends DurableObject<Env> {
   // A connected PixFray chat bot (test site, CHAT_BOT=1): an EventSub subscription that reads chat as the bot account.
   botSource(state: GameState): boolean {
     const id = state.chat.subscriptionId;
-    return this.env?.CHAT_BOT === "1" && state.chat.connected && Boolean(id) && !id.startsWith("local-");
+    const kick = channelPlatform(state.channel) === "kick";
+    return (kick || this.env?.CHAT_BOT === "1") && state.chat.connected && Boolean(id) && !id.startsWith("local-");
   }
 
   botStatus() {
@@ -926,23 +929,7 @@ export class ChannelRoom extends DurableObject<Env> {
       if (chatDue !== null && Date.now() >= chatDue) {
         // Only a definite answer disconnects (missing, failed or revoked); a failed Helix call just waits for the next check.
         // A subscription still pending verification stays pending; one that failed verification is recorded as such.
-        const status = await checkChannelSubscription(this.env, channel, state.chat.subscriptionId);
-        const subscriptionId = state.chat.subscriptionId;
-        if (this.readState(channel).chat.subscriptionId === subscriptionId) {
-          const event: GameEvent =
-            status === "enabled" && !state.chat.connected
-              ? { type: "chat_verified", subscriptionId }
-              : !status || status === "enabled" || status === "webhook_callback_verification_pending"
-                ? { type: "chat_checked" }
-                : { type: "chat_disconnected", reason: status === "missing" ? "subscription_missing" : status };
-          result = this.advance(channel, event, Date.now());
-          let visible = result.visible;
-          if (event.type === "chat_verified") {
-            result = this.advance(channel, { type: "chat_checked" }, Date.now());
-            visible ||= result.visible;
-          }
-          if (visible) this.broadcast(result.state);
-        }
+        await checkAlarmChat(this, channel, state);
       }
     } catch (error) {
       logRoomError(this, error, { path: "alarm:advance", method: "ALARM" });
