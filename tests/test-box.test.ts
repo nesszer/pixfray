@@ -111,6 +111,19 @@ test("all pass: exit 0, every check runs on the box, and the summary shows secon
   assert.match(r.stdout, /not covered: ui\. Run it with bun run test:ui:box/);
 });
 
+test("every job starts without an old build or old test server state", (t) => {
+  const tools = fakeTools(t, ALL_PASS);
+  const r = runBox(tools);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const jobs = calls(tools.log);
+  assert.ok(jobs.length > 0, "the box ran jobs");
+  for (const { cmd } of jobs) {
+    const wipe = cmd.indexOf("rm -rf .cloudflare/output .cloudflare/e2e-state");
+    assert.ok(wipe >= 0, "no wipe in: " + cmd);
+    assert.ok(wipe < cmd.indexOf("echo check:box: started"), "the wipe comes before the job");
+  }
+});
+
 test("all pass: the box runs checks in parallel, never more than 8 at once, and at least 2 at once", (t) => {
   const tools = fakeTools(t, ALL_PASS);
   const r = runBox(tools);

@@ -414,7 +414,7 @@ login; `result.top` is the most damage, even if the title went to someone else. 
 the clock offset like the event times. The overlay (`src/served/overlay-boss.ts`, `overlay-boss-entrance.ts`)
 drops in from above on the right side of the arena, draws its name, health bar, `!hit` and time above it,
 throws a tomato from each hitter's fighter, and plays the win or time-out ending. An overlay that loads mid-fight shows the boss already standing with the present
-health and time. A silent close (offline, bot off, rank reset, PixFray off) sends the closed push with no result.
+health and time. A new boss that opens while the last ending still plays replaces it at once and plays its whole entrance. A silent close (offline, bot off, rank reset, PixFray off) sends the closed push with no result.
 
 Event types and their fields:
 

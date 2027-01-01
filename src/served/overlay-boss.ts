@@ -514,7 +514,7 @@ export function acceptBoss(show: BossShow, now = Date.now(), suppressFresh = fal
   }
   if (show.closesAt > 0) {
     if (!boss || !sameFight(boss, show) || boss.phase !== "active") {
-      if (boss && boss.phase !== "active") return; // an ending is still playing
+      if (boss && boss.phase !== "active" && sameFight(boss, show)) return; // a late word on the fight whose ending is playing
       const fresh = !suppressFresh && now - show.openedAt < FRESH_MS;
       clearEntrance(true, now);
       boss = createBoss(show, now, fresh);

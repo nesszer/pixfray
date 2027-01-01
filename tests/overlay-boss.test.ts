@@ -794,3 +794,54 @@ test("a snapshot whose clock offset moved by a few ms keeps the same fight: entr
   client.disconnect();
   clearBoss();
 });
+
+test("the next boss that opens during an ending replaces it and plays its whole entrance", () => {
+  const top = { userId: "u1", name: "Alice", damage: 10 };
+  for (const [i, ending] of (["win", "timeout", "silent"] as const).entries()) {
+    resetBossTest();
+    const base = 10_000_000 + i * 100_000;
+    const golem = OPEN({
+      openedAt: base - 6000,
+      closesAt: base + 90_000,
+      bossId: "golem",
+      name: "Golem",
+      hp: 10,
+      maxHp: 10,
+    });
+    acceptBoss(golem, base);
+    if (ending === "win") {
+      const hit = { n: 1, ...top };
+      acceptBoss(
+        { ...golem, closesAt: 0, hp: 0, hit, result: { won: true, hitters: 1, top, pay: 10, paid: ["u1"] } },
+        base,
+      );
+      step(base + 730);
+    } else if (ending === "timeout") {
+      acceptBoss({ ...golem, closesAt: 0, result: { won: false, hitters: 1, top, pay: 3, paid: [] } }, base);
+    } else acceptBoss(OPEN({ openedAt: 0, closesAt: 0, bossId: "", name: "", hp: 0, maxHp: 0 }), base);
+    assert.equal(bossDebug().phase, ending);
+
+    acceptBoss(golem, base + 1000); // a late word on the old fight changes nothing
+    assert.equal(bossDebug().phase, ending);
+    assert.equal(bossMod.boss?.bossId, "golem");
+
+    const next = base + 1500;
+    const dragon = OPEN({ openedAt: next, closesAt: next + 90_000, hp: 210, maxHp: 210 });
+    acceptBoss(dragon, next);
+    assert.equal(bossDebug().phase, "active", ending);
+    assert.equal(bossMod.boss?.bossId, "frost-dragon");
+    assert.equal(bossMod.boss?.fresh, true);
+    assert.equal(bossMod.boss?.enteredAt, next);
+    assert.equal(bossDebug().labels, 0);
+    assert.equal(bossDebug().coins, 0);
+
+    acceptBoss({ ...dragon, hp: 190, hit: { n: 1, userId: "u1", name: "Alice", damage: 20 } }, next + 500);
+    assert.equal(bossDebug().throws, 1);
+    assert.equal(bossDebug().shownHp, 210);
+    step(next + 2900);
+    assert.equal(bossDebug().throws, 0);
+    assert.equal(bossDebug().shownHp, 190);
+    assert.equal(bossDebug().phase, "active");
+    clearBoss();
+  }
+});
