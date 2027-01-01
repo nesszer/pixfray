@@ -58,6 +58,15 @@ test("a channel domain belongs to its channel; links for a channel use its domai
   assert.equal(channelPageRedirect(bare, new URL(MIOLAF + "/")), null, "no channel domains configured: nothing moves");
 });
 
+test("siteOrigin: a channel named like an Object property falls back to PUBLIC_ORIGIN", () => {
+  const env = environment();
+  for (const channel of ["constructor", "toString", "__proto__", "valueOf", "hasOwnProperty"])
+    assert.equal(siteOrigin(env, new URL(MAIN), channel), MAIN, channel);
+  // as: HostEnv only reads these two bindings
+  const none = { CHANNEL_ORIGINS: "{}", PUBLIC_ORIGIN: MAIN } as Env;
+  assert.equal(siteOrigin(none, new URL(MAIN), "constructor"), MAIN, "no channel domains configured");
+});
+
 test("chat.miolaf.xyz opens miolafff's pages and sends every other page to pixfray.xyz", async () => {
   assert.equal(await moved(MIOLAF + "/"), MIOLAF + "/?channel=miolafff");
   assert.equal(await moved(MIOLAF + "/?signed_in=1"), MIOLAF + "/?signed_in=1&channel=miolafff");

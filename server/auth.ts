@@ -15,7 +15,7 @@ import { turnstileOn, verifyTurnstile } from "./turnstile.ts";
 import type { DailyResult, HitResult } from "./ratelimit.ts";
 import type { SiteStep, StepTotals } from "./setup-steps.ts";
 import { parseHelixUsers, parseTwitchTokens, parseTwitchValidation } from "./parse.ts";
-import { userPlatform } from "./platforms.ts";
+import { parseChannelKey, userPlatform } from "./platforms.ts";
 import type { PlatformId } from "./platforms.ts";
 import type { Env } from "./env.ts";
 import type { Parsed, TwitchTokens } from "./parse.ts";
@@ -501,9 +501,10 @@ export async function handleAuth(
         askedUrl = new URL(asked, "https://next.invalid");
       const bare =
           !url.searchParams.get("channel") && askedUrl.pathname === "/admin/" && !askedUrl.searchParams.get("channel"),
-        channel = url.searchParams.get("channel") || site.defaultChannel;
+        rawChannel = url.searchParams.get("channel") || "",
+        channel = rawChannel ? (parseChannelKey(rawChannel)?.key ?? "") : site.defaultChannel;
       // A turned-off channel still signs in, so its broadcaster can turn it back on.
-      if (!(await channelState(env, channel))) return fail("PixFray is not enabled for this channel", 403);
+      if (!channel || !(await channelState(env, channel))) return fail("PixFray is not enabled for this channel", 403);
       const connect = url.searchParams.get("connect") === "1",
         connectBot = env.CHAT_BOT === "1" && url.searchParams.get("connect") === "bot",
         connectPoints = url.searchParams.get("connect") === "points",
