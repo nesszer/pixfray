@@ -146,8 +146,13 @@ test("a saved fighter is indexed per viewer, and /others lists their look on oth
   assert.deepEqual(f.entries.get("fighters:2"), { channels: ["nesszerra", "newstreamer"] });
   const listed = (await others()).map((x) => x.channel);
   assert.deepEqual(listed, ["newstreamer", "miolafff"]);
-  const asked = f.forwarded.some((x) => x.channel === "nesszerra" && x.path === "/profile" && !x.body);
-  assert.ok(!asked, "this channel is not asked");
+  // The answer is cached per viewer for a minute, so another call asks no room again.
+  f.forwarded.length = 0;
+  assert.deepEqual(
+    (await others()).map((x) => x.channel),
+    ["newstreamer", "miolafff"],
+  );
+  assert.equal(f.forwarded.length, 0, "repeated calls use the cache");
   // A channel that was turned off is skipped.
   f.entries.delete("channel:newstreamer");
   forgetChannel("newstreamer");

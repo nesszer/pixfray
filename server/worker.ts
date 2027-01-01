@@ -72,6 +72,7 @@ import { ownAdmin } from "./own-admin.ts";
 import { isPublicRead, requestReads } from "./request-auth.ts";
 import { lootRuns } from "./loot.ts";
 import { FIGHTER_INDEX_MAX, FIGHTER_INDEX_MS, fighterIndex, fightersElsewhere } from "./profile-elsewhere.ts";
+import { forgetOthers } from "./profile-elsewhere.ts";
 import {
   CHANNEL_ROUTE_PATTERN,
   channelPlatform,
@@ -844,11 +845,12 @@ async function profile({ request, env, url, channel, user, id }: RouteArgs): Pro
     user.id,
   );
   if (saved.ok) {
-    const channels = [channel, ...(await fighterIndex(env, user.id)).filter((c) => c !== channel)];
-    const until = Date.now() + FIGHTER_INDEX_MS;
+    const channels = [channel, ...(await fighterIndex(env, user.id)).filter((c) => c !== channel)],
+      until = Date.now() + FIGHTER_INDEX_MS;
     await record(env, "fighters:" + user.id, { channels: channels.slice(0, FIGHTER_INDEX_MAX) }, until).catch((e) =>
       console.warn("fighter index write failed", e?.message),
     );
+    forgetOthers(user.id);
   }
   return saved;
 }
