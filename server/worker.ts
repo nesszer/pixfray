@@ -552,7 +552,7 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext | undefi
       };
       return await edgeCached(url.origin + path, EDGE_TTL.picker, ctx, ask, {
         stale: EDGE_STALE.picker,
-        store: () => !degraded,
+        store: () => !degraded && !dev,
       });
     }
     const match = CHANNEL_ROUTE.exec(path);
@@ -741,7 +741,7 @@ const ROUTES = {
   }),
   // Built-in characters plus the channel's own, the same for every viewer: kept 10 s in the colo's cache. ?fresh=1 uses
   // a copy only if it was read under 1 s ago, else asks the room: the overlay after an unknown sprite id, the fighter page after a change.
-  catalog: getOnly(({ request, env, url, channel, ctx }) => {
+  catalog: getOnly(({ request, env, url, channel, share, ctx }) => {
     // a room that didn't answer leaves its characters out: that answer is not kept at the edge
     let degraded = false;
     return edgeCached(
@@ -753,7 +753,7 @@ const ROUTES = {
         degraded = s === null || !d.ok;
         return json([...(s ?? []), ...(d.ok ? await d.json<CatalogEntry[]>() : [])]);
       },
-      { fresh: url.searchParams.get("fresh") === "1", store: () => !degraded },
+      { fresh: url.searchParams.get("fresh") === "1", store: () => !degraded && share },
     );
   }),
   access: async (a) => json(await a.access()),
