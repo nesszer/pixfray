@@ -157,6 +157,31 @@ test("overlay key: rotateOverlayKey is broadcaster/owner only and invalidates th
   assert.equal((await call(f.env, "/api/admin/alpha", "POST", { action: "rotateOverlayKey" }, viewer)).status, 403);
 });
 
+test("overlay key: a broadcaster's admin view in another isolate returns the rotated key, not its cached old one", async () => {
+  const entries = new Map<string, Loose>();
+  entries.set("channel:alpha", { id: "4", login: "alpha", enabledAt: 1 });
+  const make = () =>
+    asEnv({
+      ...SECRETS,
+      AUTH: memoryAuth(entries),
+      ROOMS: namespace(async () => Response.json({ path: "/live" })),
+      ASSETS: { fetch: async () => Response.json([]) },
+    });
+  const a = make(),
+    b = make();
+  const cookie = await signIn(a, { id: "4", login: "alpha", displayName: "alpha" });
+  // Both isolates cache the first key (each env has its own AuthStore stub object).
+  const first = (await call(a, "/api/admin/alpha", "GET", undefined, cookie)).body.overlayKey;
+  assert.equal((await call(b, "/api/admin/alpha", "GET", undefined, cookie)).body.overlayKey, first);
+  const rotated = (await call(a, "/api/admin/alpha", "POST", { action: "rotateOverlayKey" }, cookie)).body.overlayKey;
+  assert.notEqual(rotated, first);
+  assert.equal(
+    (await call(b, "/api/admin/alpha", "GET", undefined, cookie)).body.overlayKey,
+    rotated,
+    "another isolate's admin view reads the stored key directly",
+  );
+});
+
 test("overlay key: live attempts use the per-isolate cache instead of reading AuthStore every time", async () => {
   const entries = new Map<string, Loose>();
   const counts = { reads: 0 };

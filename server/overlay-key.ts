@@ -42,10 +42,15 @@ async function readKey(env: Env, channel: string): Promise<string | null> {
   return value;
 }
 
-/** The channel's overlay key, created on first read (the admin view); a race with another view keeps the stored one. */
+/** The channel's overlay key, created on first read (the admin view); reads AuthStore directly so a rotated key is
+ * returned at once even by an isolate whose live cache still holds the old one. A race with another view keeps the
+ * stored key. */
 export async function overlayKeyFor(env: Env, channel: string): Promise<string> {
-  const existing = await readKey(env, channel);
-  if (existing) return existing;
+  const stored = await record<string | null>(env, "overlaykey:" + channel);
+  if (typeof stored === "string" && stored) {
+    remember(env, channel, stored);
+    return stored;
+  }
   const key = randomToken();
   const done = await authStub(env).write("overlaykey:" + channel, key, Date.now() + OVERLAY_KEY_MS, null);
   if (done.ok) {
