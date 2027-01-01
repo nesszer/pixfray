@@ -1,10 +1,9 @@
-// Pure constants and layout math for the chat boss overlay (overlay-boss.ts, overlay-boss-paint.ts): timing, the
-// tomato grid, the whole-number scale and the right-side placement. No DOM, so tests read it directly.
+// Pure constants and layout math for the chat boss overlay (overlay-boss.ts, overlay-boss-paint.ts,
+// overlay-boss-entrance.ts): timing, the drop-in entrance beats, the tomato grid, the whole-number scale and the
+// right-side placement. No DOM, so tests read it directly.
 
-export const FRESH_MS = 5000; // a fight seen this soon after it opened plays its entrance; a later one is already standing
-export const WALK_MS = 1800; // walking in from the right edge
-export const ROAR_MS = 900; // the attack frames once, after the walk
-export const ENTRANCE_MS = WALK_MS + ROAR_MS;
+export const FRESH_MS = 1500; // a fight seen this soon after it opened plays its entrance; a later one is already standing
+export const ENTRANCE_MS = 4270; // warning, fall, slam, roar, big name and sign build
 export const LAUNCH_MS = 180; // a hit's tomato leaves this long after the message
 export const FLIGHT_MS = 550;
 export const HIT_ANIM_MS = 450;
@@ -30,6 +29,51 @@ export const DUST_LIFE_MS = 600;
 export const DUST_COUNT = 24;
 export const COIN_MAX = 30;
 
+// ---------- drop-in entrance timeline (ms after openedAt) ----------
+export const BEAT_TIMES = [150, 600, 1000, 1350];
+export const BEAT_GRIT_COUNTS = [6, 10, 14, 18];
+export const BEAT_GRIT_SPEEDS = [0.6, 0.8, 1, 1.25];
+export const BEAT_HOP_VY = [-60, -80, -100, -130];
+export const BEAT_SHADOW_W = [0.25, 0.45, 0.7, 1];
+export const BEAT_SHADOW_A = [0.25, 0.35, 0.45, 0.6];
+export const BEAT_SHADOW_RAMP_MS = 150;
+export const HUSH_START = 1450;
+export const FALL_START = 1700;
+export const SLAM_AT = 2000;
+export const SLAM_TINT_END = 2060;
+export const JOLT_SWITCH_AT = 2080;
+export const FREEZE_END = 2120;
+export const JOLT_END = 2140;
+export const SETTLE_END = 2350;
+export const ROAR_START = 2350;
+export const ROAR_LUNGE_AT = 2500;
+export const ROAR_HOLD_AT = 2580;
+export const ROAR_ARCS = [2500, 2630, 2760];
+export const ROAR_ARC_LIFE_MS = 500;
+export const NAME_AT = 2950;
+export const NAME_SLAM_MS = 120;
+export const ROAR_END = 3150;
+export const NAME_HOLD_END = 3450;
+export const SIGN_AT = 3650;
+export const BAR_FILL_END = 4050;
+export const POP_START = 4050;
+export const POP_MS = 220;
+export const LATE_SKIP_MS = 250;
+export const EARLY_HIT_LAND_AT = 2900;
+export const EARLY_HIT_GAP_MS = 50;
+export const MAX_GRIT = 48;
+export const MAX_ENTRANCE_DUST = 40;
+export const MAX_CHUNKS = 14;
+export const MAX_SHOUT_SQUARES = 21;
+export const GRIT_COLORS = ["#e2e8f0", "#94a3b8", "#64748b"];
+export const CHUNK_ROWS = [".KKK.", "KLMMK", "KMMDK", ".KKK."];
+export const CHUNK_COLORS: Record<string, string> = {
+  K: "#0f172a",
+  L: "#cbd5e1",
+  M: "#94a3b8",
+  D: "#64748b",
+};
+
 export const TOMATO_ROWS = [
   "...KGK...",
   ".KKGGGKK.",
@@ -49,6 +93,24 @@ export const TOMATO_COLORS: Record<string, string> = {
   W: "#fecaca",
 };
 export const LABEL_OFFSETS = [-0.3, 0.3, 0, -0.42, 0.42, 0.14];
+
+// The six catalog bosses, same ids and labels as server/boss.ts BOSSES, for the demo's boss=<id> link option.
+export const DEMO_BOSSES: readonly (readonly [string, string])[] = [
+  ["golem", "Golem"],
+  ["frost-dragon", "Frost Dragon"],
+  ["ancient-treant", "Ancient Treant"],
+  ["shuten-oni", "Shuten Oni"],
+  ["eight-head-serpent", "Eight Head Serpent"],
+  ["bronze-giant", "Bronze Giant"],
+];
+/** The demo's boss=<id> value: null when absent or empty; a matching catalog boss; Frost Dragon for 1 or any other value. */
+export function demoBossFor(param: string | null): { bossId: string; name: string } | null {
+  const key = (param ?? "").trim().toLowerCase();
+  if (!key) return null;
+  const found = DEMO_BOSSES.find(([id]) => id === key);
+  if (found) return { bossId: found[0], name: found[1] };
+  return { bossId: "frost-dragon", name: "Frost Dragon" };
+}
 
 export const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 /** A stable 0..1 value from a hit number and a salt, so every overlay aims at the same spot. */

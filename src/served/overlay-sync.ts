@@ -194,6 +194,7 @@ export const build = { first: "", last: "", stale: false, changed: false, checkA
 let suppressSnapshotEvents: Set<string> | null = null;
 let suppressFreshLoot = false;
 let suppressFreshBoss = false;
+let firstBossWord = true;
 
 function applyLiveKo(now: number) {
   for (const p of players.values()) {
@@ -324,6 +325,7 @@ export function acceptArenaSnapshot(incoming: ArenaSnapshot, metadata: { revisio
     });
     wake();
   } else if (!wasSettled) {
+    if (!snapshot.boss) firstBossWord = false;
     wake();
   }
   updateStatus();
@@ -441,7 +443,12 @@ export function connect(first?: FirstState) {
           },
           onLooks: acceptLooks,
           onLoot: (loot) => acceptLoot(loot, Date.now(), suppressFreshLoot),
-          onBoss: (boss) => acceptBoss(boss, Date.now(), suppressFreshBoss),
+          onBoss: (boss) => {
+            const silent = suppressFreshBoss || firstBossWord;
+            firstBossWord = false;
+            const now = Date.now();
+            acceptBoss(boss, now, silent);
+          },
           onWelcome: () => startWelcome(acceptArenaSnapshot),
           // the new build id sits inside the frames this client can't read, so ask the page for its version instead
           onDrop() {

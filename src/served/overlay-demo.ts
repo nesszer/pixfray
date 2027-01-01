@@ -6,6 +6,7 @@ import { duelQueues, queueArenaEvent } from "./overlay-duels.ts";
 import { acceptArenaSnapshot, onMessage } from "./overlay-sync.ts";
 import { acceptLoot } from "./overlay-loot.ts";
 import { acceptBoss } from "./overlay-boss.ts";
+import { demoBossFor } from "./overlay-boss-rules.ts";
 
 const DEMO_PRIZES = ["$4", "$7", "$12", "$3", "the Ocean recolor", "$50", "the Sparkles trail", "$6"];
 
@@ -250,12 +251,13 @@ export function setupDemoArena() {
     }
     quickDuel(true);
   }
-  // With ?boss=1 a full local boss fight plays first: Frost Dragon opens at 2 s, 28 hits land from 5.5 s (total 560),
-  // it falls at about 27 s and the clip ends by 33 s. Without boss=1 none of this runs.
-  const withBoss = arenaEnabled && new URLSearchParams(location.search).get("boss") === "1";
-  if (withBoss) {
+  // With ?boss=1 or ?boss=<id> a full local boss fight plays first: the boss drops in at 2 s, 28 hits land from 6.6 s
+  // (total 560), it falls at about 27 s and the clip ends by 33 s. Without boss= none of this runs.
+  const demoBoss = arenaEnabled ? demoBossFor(new URLSearchParams(location.search).get("boss")) : null;
+  const withBoss = demoBoss !== null;
+  if (demoBoss) {
     const damages = [12, 28, 17, 23, 20, 14, 26];
-    const bossBase = { bossId: "frost-dragon", name: "Frost Dragon", maxHp: 560 };
+    const bossBase = { bossId: demoBoss.bossId, name: demoBoss.name, maxHp: 560 };
     const start = Date.now();
     let openAt = 0,
       hp = 560;
@@ -293,7 +295,7 @@ export function setupDemoArena() {
             now,
           );
         },
-        start + 5500 + i * 770 - Date.now(),
+        start + 6600 + i * 730 - Date.now(),
       );
     }
   }

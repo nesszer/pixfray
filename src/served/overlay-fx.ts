@@ -119,8 +119,8 @@ export function pushZoom(clock: number) {
   push = null;
   return 1;
 }
-export function floatText(p: Player | null, text: string, color: string, life = 1200) {
-  if (p) p.floatText = { text, color, life, until: Date.now() + life };
+export function floatText(p: Player | null, text: string, color: string, life = 1200, now = Date.now()) {
+  if (p) p.floatText = { text, color, life, until: now + life };
 }
 // Outlined game text: the current stroke under the current fill.
 export function outlined(text: string, x: number, y: number, maxWidth?: number) {
@@ -131,20 +131,109 @@ export function outlined(text: string, x: number, y: number, maxWidth?: number) 
 // files. Browsers and OBS allow this without a click. The Control room's embedded preview stays silent (mutedPreview)
 // so it never plays the blips a second time over what OBS is already playing.
 let audio: AudioContext | null = null;
-export function playSound(kind: "hit" | "parry" | "ko" | "miss" | "chime" | "coin") {
+export function playSound(kind: "hit" | "parry" | "ko" | "miss" | "chime" | "coin" | "rumble" | "slam" | "roar") {
   if (mutedPreview || !switches.overlaySound || overlayHidden()) return;
   try {
     audio ||= new AudioContext();
-    const t = audio.currentTime,
-      gain = audio.createGain();
-    gain.connect(audio.destination);
+    const ac = audio,
+      t = ac.currentTime,
+      gain = ac.createGain();
+    gain.connect(ac.destination);
+    const noiseBuffer = (seconds: number) => {
+      const len = Math.floor(ac.sampleRate * seconds),
+        buffer = ac.createBuffer(1, len, ac.sampleRate),
+        data = buffer.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+      return buffer;
+    };
+    if (kind === "rumble") {
+      const src = ac.createBufferSource(),
+        low = ac.createBiquadFilter();
+      low.type = "lowpass";
+      low.frequency.setValueAtTime(120, t);
+      low.frequency.linearRampToValueAtTime(320, t + 1.4);
+      src.buffer = noiseBuffer(1.45);
+      src.connect(low);
+      low.connect(gain);
+      gain.gain.setValueAtTime(0.02, t);
+      gain.gain.linearRampToValueAtTime(0.1, t + 1.4);
+      gain.gain.linearRampToValueAtTime(0.0001, t + 1.45);
+      src.start(t);
+      src.stop(t + 1.45);
+      return;
+    }
+    if (kind === "slam") {
+      const osc = ac.createOscillator(),
+        oscGain = ac.createGain();
+      osc.type = "square";
+      osc.frequency.setValueAtTime(120, t);
+      osc.frequency.exponentialRampToValueAtTime(28, t + 0.45);
+      oscGain.gain.setValueAtTime(0.08, t);
+      oscGain.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
+      osc.connect(oscGain);
+      oscGain.connect(ac.destination);
+      osc.start(t);
+      osc.stop(t + 0.47);
+      const src = ac.createBufferSource(),
+        low = ac.createBiquadFilter(),
+        noiseGain = ac.createGain();
+      low.type = "lowpass";
+      low.frequency.setValueAtTime(900, t);
+      low.frequency.exponentialRampToValueAtTime(80, t + 0.35);
+      src.buffer = noiseBuffer(0.35);
+      src.connect(low);
+      low.connect(noiseGain);
+      noiseGain.connect(ac.destination);
+      noiseGain.gain.setValueAtTime(0.12, t);
+      noiseGain.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+      src.start(t);
+      src.stop(t + 0.35);
+      return;
+    }
+    if (kind === "roar") {
+      const osc = ac.createOscillator(),
+        oscGain = ac.createGain(),
+        lfo = ac.createOscillator(),
+        lfoGain = ac.createGain();
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(150, t);
+      osc.frequency.exponentialRampToValueAtTime(60, t + 0.65);
+      lfo.type = "sine";
+      lfo.frequency.setValueAtTime(27, t);
+      lfoGain.gain.setValueAtTime(25, t);
+      lfo.connect(lfoGain);
+      lfoGain.connect(osc.frequency);
+      oscGain.gain.setValueAtTime(0.08, t);
+      oscGain.gain.exponentialRampToValueAtTime(0.001, t + 0.65);
+      osc.connect(oscGain);
+      oscGain.connect(ac.destination);
+      lfo.start(t);
+      lfo.stop(t + 0.65);
+      osc.start(t);
+      osc.stop(t + 0.67);
+      const src = ac.createBufferSource(),
+        band = ac.createBiquadFilter(),
+        noiseGain = ac.createGain();
+      band.type = "bandpass";
+      band.frequency.setValueAtTime(500, t);
+      band.frequency.exponentialRampToValueAtTime(250, t + 0.65);
+      src.buffer = noiseBuffer(0.65);
+      src.connect(band);
+      band.connect(noiseGain);
+      noiseGain.connect(ac.destination);
+      noiseGain.gain.setValueAtTime(0.07, t);
+      noiseGain.gain.exponentialRampToValueAtTime(0.001, t + 0.65);
+      src.start(t);
+      src.stop(t + 0.65);
+      return;
+    }
     if (kind === "miss") {
-      const len = Math.floor(audio.sampleRate * 0.22),
-        buffer = audio.createBuffer(1, len, audio.sampleRate),
+      const len = Math.floor(ac.sampleRate * 0.22),
+        buffer = ac.createBuffer(1, len, ac.sampleRate),
         data = buffer.getChannelData(0);
       for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * Math.sin((Math.PI * i) / len);
-      const src = audio.createBufferSource(),
-        band = audio.createBiquadFilter();
+      const src = ac.createBufferSource(),
+        band = ac.createBiquadFilter();
       band.type = "bandpass";
       band.frequency.setValueAtTime(700, t);
       band.frequency.exponentialRampToValueAtTime(2600, t + 0.22);
@@ -164,7 +253,7 @@ export function playSound(kind: "hit" | "parry" | "ko" | "miss" | "chime" | "coi
         coin: ["square", 1300, 1900, 0.08, 0.04], // someone grabbed it
       } satisfies Record<string, [OscillatorType, number, number, number, number]>
     )[kind];
-    const osc = audio.createOscillator();
+    const osc = ac.createOscillator();
     osc.type = type;
     osc.frequency.setValueAtTime(from, t);
     osc.frequency.exponentialRampToValueAtTime(to, t + dur);

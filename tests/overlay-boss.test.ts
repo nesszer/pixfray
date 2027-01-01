@@ -7,14 +7,27 @@ import type { BossShow } from "../src/served/parse.ts";
 
 // The overlay modules read the page when they load. These stubs let them load in Node; nothing is drawn.
 const g = globalThis as unknown as Record<string, unknown>;
-g.location ??= { search: "" };
+g.location ??= { search: "?arena=1&channel=test" };
 g.localStorage ??= { getItem: () => null, setItem() {}, removeItem() {} };
 g.document ??= { querySelector: () => null, createElement: () => ({ getContext: () => null }) };
 g.window ??= g;
 
 const bossMod = await import("../src/served/overlay-boss.ts");
 const stage = await import("../src/served/overlay-stage.ts");
-const { acceptBoss, clearBoss, bossShowing, bossDebug, drawBossBack, bossScale, bossPlaceX, BOSS_CAPS } = bossMod;
+const rules = await import("../src/served/overlay-boss-rules.ts");
+const entrance = await import("../src/served/overlay-boss-entrance.ts");
+const spritesMod = await import("../src/served/overlay-sprites.ts");
+const { acceptBoss, clearBoss, bossShowing, bossDebug, drawBossBack, bossScale, bossPlaceX, BOSS_CAPS, step } = bossMod;
+stage.setArenaSettled(true);
+
+const resetBossTest = () => {
+  clearBoss();
+  stage.players.clear();
+  stage.replays.clear();
+  stage.arena.duels = [];
+  stage.switches.overlayShown = true;
+  stage.switches.overlayFx = true;
+};
 
 const OPEN = (over: Partial<BossShow> = {}): BossShow => ({
   openedAt: 1000,
@@ -85,19 +98,22 @@ test("scale and placement for all six catalog bosses", () => {
   assert.equal(bossPlaceX(126, 3, 1920), 1536);
 });
 
-test("entrance plays only for a fresh open; a reload or stale open stands still", () => {
-  clearBoss();
+test("entrance plays only for a fresh open; a reload, stale open or suppressFresh stands still", () => {
+  resetBossTest();
   assert.equal(bossShowing(), false);
   const now = Date.now();
   acceptBoss(OPEN({ openedAt: now - 6000, closesAt: now + 90_000 }), now);
-  const staleX = bossDebug().x;
   assert.equal(bossDebug().open, true);
+  step(now + 150);
+  assert.equal(entrance.entranceDebug().grit, 0, "a stale open has no warning beats");
   clearBoss();
   acceptBoss(OPEN({ openedAt: now - 100, closesAt: now + 90_000 }), now);
-  assert.ok(bossDebug().x > staleX, "a fresh open is still walking in from the right edge");
+  step(now + 150);
+  assert.ok(entrance.entranceDebug().grit > 0, "a fresh open plays the drop-in warning beats");
   clearBoss();
   acceptBoss(OPEN({ openedAt: now - 100, closesAt: now + 90_000 }), now, true);
-  assert.equal(bossDebug().x, staleX, "suppressFresh (returning from hidden) skips the entrance");
+  step(now + 150);
+  assert.equal(entrance.entranceDebug().grit, 0, "suppressFresh (returning from hidden) skips the entrance");
   clearBoss();
 });
 
@@ -296,4 +312,333 @@ test("overkill killing hit: bar never rises past the old health, number shows fu
   );
   clearBoss();
   stage.players.clear();
+});
+
+// ---------- drop-in entrance timeline, hits, endings, fx off, immunity, caps, cleanup ----------
+test("drop-in timeline beats, slam, roar, big name and sign build in order within 4270 ms", () => {
+  resetBossTest();
+  const base = 5_000_000;
+  const p = stage.spawn("alice", { userId: "u1", label: "Alice", x: 300 });
+  assert.ok(p);
+  acceptBoss(OPEN({ openedAt: base, closesAt: base + 90_000 }), base);
+  assert.equal(rules.ENTRANCE_MS, 4270);
+  assert.equal(rules.FRESH_MS, 1500);
+  assert.equal("WALK_MS" in rules, false);
+  // as: the pairs are fixed test data, each a time and its expected grit count
+  const beatCounts: [number, number][] = [
+    [150, 6],
+    [600, 10],
+    [1000, 14],
+    [1350, 18],
+  ];
+  for (const [at, count] of beatCounts) {
+    step(base + at);
+    assert.equal(entrance.entranceDebug().grit, count, "grit at beat " + at);
+  }
+  step(base + 600);
+  assert.ok((p.holdUntil || 0) >= base + 3150, "beat 2 holds fighters");
+  assert.equal(p.floatText?.text, "!", "beat 2 shows '!'");
+  assert.equal(p.direction, -1, "beat 2 turns toward the boss");
+  step(base + 2000);
+  assert.ok(entrance.entranceDebug().chunks > 0, "slam spawns floor chunks");
+  assert.ok(bossDebug().dust > 0, "slam spawns dust");
+  step(base + 3150);
+  assert.equal(entrance.entranceDebug().chunks <= rules.MAX_CHUNKS, true);
+  step(base + 4270);
+  assert.equal(entrance.entranceDebug().grit, 0, "grit cleared by the end");
+});
+
+test("late frames skip overdue one-shots instead of firing them late", () => {
+  resetBossTest();
+  const base = 5_100_000;
+  acceptBoss(OPEN({ openedAt: base, closesAt: base + 90_000 }), base);
+  step(base);
+  step(base + 1400);
+  assert.equal(entrance.entranceDebug().grit, 18, "only the due beat fires, none pile up");
+  step(base + 2600);
+  assert.equal(entrance.entranceDebug().chunks, 0, "overdue slam is skipped");
+});
+
+test("early !hit queues tomatoes, delays the swing, caps at 12 and ends at server health", () => {
+  resetBossTest();
+  const base = 5_200_000;
+  const p = stage.spawn("alice", { userId: "u1", label: "Alice", x: 300 });
+  assert.ok(p);
+  acceptBoss(OPEN({ openedAt: base, closesAt: base + 90_000, hp: 1000, maxHp: 1000 }), base);
+  let hp = 1000;
+  for (let i = 1; i <= 15; i++) {
+    hp -= 10;
+    acceptBoss(
+      OPEN({
+        openedAt: base,
+        closesAt: base + 90_000,
+        hp,
+        maxHp: 1000,
+        hit: { n: i, userId: "u1", name: "Alice", damage: 10 },
+      }),
+      base + 500,
+    );
+  }
+  assert.equal(bossDebug().throws, BOSS_CAPS.MAX_AIR_TOMATOES, "only 12 tomatoes drawn");
+  assert.equal(bossDebug().shownHp, 1000, "early damage counts as in the air");
+  step(base + 1000);
+  assert.notEqual(p.anim?.kind, "attack", "thrower does not swing on message arrival");
+  step(base + 2170);
+  assert.equal(p.anim?.kind, "attack", "thrower swings 180 ms before launch");
+  step(base + 2900);
+  assert.equal(bossDebug().shownHp, 960, "first tomato and 3 undrawn hits land together");
+  let last = bossDebug().shownHp;
+  for (let t = base + 2910; t <= base + 3750; t += 20) {
+    step(t);
+    const shown = bossDebug().shownHp;
+    assert.ok(shown <= last + 0.001, "shown health never jumps up");
+    assert.ok(shown <= 1000, "never above max health");
+    last = shown;
+  }
+  assert.equal(bossDebug().shownHp, hp, "bar ends at server health");
+  assert.equal(bossDebug().throws, 0);
+});
+
+test("a win during the entrance shows no name or sign and starts once after 3150, then clears", () => {
+  resetBossTest();
+  const base = 5_300_000;
+  acceptBoss(OPEN({ openedAt: base, closesAt: base + 90_000, hp: 20, maxHp: 20 }), base);
+  acceptBoss(
+    OPEN({
+      openedAt: base,
+      closesAt: base + 90_000,
+      hp: 0,
+      maxHp: 20,
+      hit: { n: 1, userId: "u1", name: "Alice", damage: 20 },
+      result: { won: true, hitters: 1, top: { userId: "u1", name: "Alice", damage: 20 }, pay: 10, paid: ["u1"] },
+    }),
+    base + 800,
+  );
+  for (const t of [0, 600, 1700, 2000, 2120, 2500, 2900, 3100, 3140]) {
+    step(base + t);
+    assert.equal(bossDebug().phase, "active", "still active at " + t);
+  }
+  step(base + 3150);
+  assert.equal(bossDebug().phase, "win", "win starts at 3150");
+  step(base + 3150 + 5500 + 10);
+  assert.equal(bossShowing(base + 3150 + 5500 + 10), false, "boss and entrance clear after the win");
+  assert.equal(entrance.entranceDebug().grit, 0);
+  assert.equal(entrance.entranceDebug().chunks, 0);
+});
+
+test("early non-win close releases held fighters and clears at once; later close walks off", () => {
+  resetBossTest();
+  const base = 5_400_000;
+  const p = stage.spawn("alice", { userId: "u1", label: "Alice", x: 300 });
+  assert.ok(p);
+  acceptBoss(OPEN({ openedAt: base, closesAt: base + 90_000 }), base);
+  step(base + 600);
+  assert.ok((p.holdUntil || 0) >= base + 3150);
+  acceptBoss(OPEN({ openedAt: 0, closesAt: 0, bossId: "", name: "", hp: 0, maxHp: 0 }), base + 800);
+  assert.equal(bossShowing(base + 800), false, "early close clears the boss at once");
+  assert.ok(!((p.holdUntil || 0) > base + 800), "held fighter is released");
+  resetBossTest();
+  const base2 = 5_410_000;
+  acceptBoss(OPEN({ openedAt: base2, closesAt: base2 + 90_000 }), base2);
+  step(base2 + 2200);
+  acceptBoss(OPEN({ openedAt: 0, closesAt: 0, bossId: "", name: "", hp: 0, maxHp: 0 }), base2 + 2200);
+  assert.equal(bossDebug().phase, "silent", "late close walks off from place");
+  step(base2 + 2200 + 2100);
+  assert.equal(bossShowing(base2 + 2200 + 2100), false);
+});
+
+test("fx off removes grit, dust, chunks, hops and knock-back but keeps beats, drop, roar and sign", () => {
+  resetBossTest();
+  stage.switches.overlayFx = false;
+  const base = 5_500_000;
+  const p = stage.spawn("alice", { userId: "u1", label: "Alice", x: 300 });
+  assert.ok(p);
+  acceptBoss(OPEN({ openedAt: base, closesAt: base + 90_000 }), base);
+  for (const at of [150, 600, 1000, 1350]) {
+    step(base + at);
+    assert.equal(entrance.entranceDebug().grit, 0, "no grit with fx off");
+    assert.equal(p.vy, 0, "no hop with fx off");
+  }
+  step(base + 600);
+  assert.ok((p.holdUntil || 0) >= base + 3150, "beat 2 still holds");
+  assert.equal(p.floatText?.text, "!", "beat 2 still shows '!'");
+  step(base + 2000);
+  assert.equal(entrance.entranceDebug().chunks, 0, "no chunks with fx off");
+  assert.equal(bossDebug().dust, 0, "no dust with fx off");
+  step(base + 2120);
+  assert.equal(p.vy, 0, "no knock-back with fx off");
+  assert.notEqual(p.anim?.kind, "dodge");
+  stage.switches.overlayFx = true;
+});
+
+test("duelists, replaying and knocked-out fighters are untouched by the entrance", () => {
+  resetBossTest();
+  const base = 5_600_000;
+  const duel = stage.spawn("duel", { userId: "duel", label: "Duel", x: 300 });
+  const replay = stage.spawn("replay", { userId: "replay", label: "Replay", x: 320 });
+  const ko = stage.spawn("ko", { userId: "ko", label: "Ko", x: 340 });
+  const free = stage.spawn("free", { userId: "free", label: "Free", x: 360 });
+  assert.ok(duel && replay && ko && free);
+  stage.arena.duels = [{ id: "d1", a: "duel", b: "opp", status: "active", hp: {} }];
+  stage.replays.set("r1", { id: "r1", a: "replay", b: "replayopp", status: "active", hp: {} });
+  ko.koUntil = base + 20_000;
+  ko.koHoldUntil = base + 20_000;
+  acceptBoss(OPEN({ openedAt: base, closesAt: base + 90_000 }), base);
+  const snap = (p: typeof duel) => ({
+    direction: p.direction,
+    vy: p.vy,
+    holdUntil: p.holdUntil,
+    bubbleUntil: p.bubbleUntil,
+    floatText: p.floatText,
+    anim: p.anim,
+  });
+  const before = [duel, replay, ko].map(snap);
+  for (const t of [150, 600, 1000, 1350, 1700, 2000, 2120, 2500]) step(base + t);
+  assert.deepEqual([duel, replay, ko].map(snap), before, "immune fighters untouched");
+  assert.ok((free.holdUntil || 0) >= base + 3150, "free fighter held");
+  assert.equal(free.floatText?.text, "!");
+});
+
+test("particle caps hold and every list clears at the end; demo bosses match the server list", () => {
+  resetBossTest();
+  assert.equal(rules.MAX_GRIT, 48);
+  assert.equal(rules.MAX_ENTRANCE_DUST, 40);
+  assert.equal(rules.MAX_CHUNKS, 14);
+  assert.equal(rules.MAX_SHOUT_SQUARES, 21);
+  assert.equal(BOSS_CAPS.MAX_AIR_TOMATOES, 12);
+  assert.deepEqual(
+    rules.DEMO_BOSSES.map(([id, name]) => [id, name]),
+    [
+      ["golem", "Golem"],
+      ["frost-dragon", "Frost Dragon"],
+      ["ancient-treant", "Ancient Treant"],
+      ["shuten-oni", "Shuten Oni"],
+      ["eight-head-serpent", "Eight Head Serpent"],
+      ["bronze-giant", "Bronze Giant"],
+    ],
+    "demo bosses match server/boss.ts BOSSES",
+  );
+  assert.equal(rules.demoBossFor(null), null);
+  assert.equal(rules.demoBossFor(""), null);
+  assert.deepEqual(rules.demoBossFor("golem"), { bossId: "golem", name: "Golem" });
+  assert.deepEqual(rules.demoBossFor("not-a-boss"), { bossId: "frost-dragon", name: "Frost Dragon" });
+  const base = 5_700_000;
+  acceptBoss(OPEN({ openedAt: base, closesAt: base + 90_000 }), base);
+  step(base + 1350);
+  assert.ok(entrance.entranceDebug().grit <= 48, "grit cap");
+  step(base + 2000);
+  assert.ok(entrance.entranceDebug().chunks <= 14, "chunk cap");
+  assert.ok(bossDebug().dust <= 40, "dust cap");
+  clearBoss();
+  assert.equal(bossShowing(base + 2000), false, "clearBoss clears everything");
+  assert.deepEqual(entrance.entranceDebug(), { grit: 0, chunks: 0 });
+  assert.equal(bossDebug().dust, 0);
+  assert.equal(bossDebug().throws, 0);
+});
+
+test("slam jolt, roar sway and mid-air duel knock-back cancellation", () => {
+  resetBossTest();
+  const base = 5_800_000;
+  const place = bossMod.bossPlaceX(126, bossMod.bossScale(90, stage.size, stage.height), stage.width);
+  const p = stage.spawn("alice", { userId: "u1", label: "Alice", x: place - 10 });
+  assert.ok(p);
+  acceptBoss(OPEN({ openedAt: base, closesAt: base + 90_000 }), base);
+  const k = entrance.scaleK();
+  assert.equal(bossMod.bossStageJolt(base + 1999), 0, "no jolt before the slam");
+  assert.equal(bossMod.bossStageJolt(base + 2000), Math.round(-12 * k), "jolt up at the slam");
+  assert.equal(bossMod.bossStageJolt(base + 2079), Math.round(-12 * k), "jolt stays up through 2080");
+  assert.equal(bossMod.bossStageJolt(base + 2080), Math.round(4 * k), "small rebound after 2080");
+  assert.equal(bossMod.bossStageJolt(base + 2139), Math.round(4 * k), "rebound holds to 2140");
+  assert.equal(bossMod.bossStageJolt(base + 2140), 0, "jolt ends at 2140");
+  assert.equal(entrance.roarOffsetX(rules.ROAR_START, 2), 0, "no sway at roar start");
+  assert.equal(entrance.roarOffsetX(2400, 2), 2, "leans back partway at 2400");
+  assert.equal(entrance.roarOffsetX(rules.ROAR_LUNGE_AT, 2), 8, "leans back right at 2500");
+  assert.equal(entrance.roarOffsetX(rules.ROAR_HOLD_AT, 2), -12, "lunges left past place at 2580");
+  assert.equal(entrance.roarOffsetX(2700, 2), -12, "holds the lunge");
+  assert.equal(entrance.roarOffsetX(rules.ROAR_END, 2), 0, "returns to place by 3150");
+  stage.switches.overlayFx = false;
+  assert.equal(bossMod.bossStageJolt(base + 2000), 0, "no jolt with fx off");
+  stage.switches.overlayFx = true;
+  step(base + rules.FREEZE_END);
+  const duel = { id: "d1", a: "u1", b: "opp", status: "active", hp: {} };
+  const beforeX = p.x;
+  entrance.stepBossKnockback(p, null, base + rules.FREEZE_END, 0.05, -1000, 1000);
+  assert.ok(p.x < beforeX, "knock-back pushes a fighter away from the boss");
+  const pushedX = p.x;
+  entrance.stepBossKnockback(p, duel, base + rules.FREEZE_END + 50, 0.05, -1000, 1000);
+  assert.equal(p.x, pushedX, "entering a duel mid-air drops the sideways push");
+  entrance.stepBossKnockback(p, null, base + rules.FREEZE_END + 100, 0.05, -1000, 1000);
+  assert.equal(p.x, pushedX, "no push resumes after the duel cancelled it");
+  clearBoss();
+  stage.players.clear();
+});
+
+test("all six catalog bosses step through their attack frames during the roar", () => {
+  const specs: [string, number, number][] = [
+    ["golem", 126, 99],
+    ["frost-dragon", 126, 88],
+    ["ancient-treant", 88, 88],
+    ["shuten-oni", 128, 83],
+    ["eight-head-serpent", 126, 46],
+    ["bronze-giant", 126, 73],
+  ];
+  const saved = new Map(spritesMod.sprites);
+  try {
+    for (const [id, w, h] of specs) {
+      const frames = Array.from({ length: 7 }, (_, i) => ({ x: i * w, y: 0, w, h }));
+      // !: the fixed 7-frame test sheet always has indices 0..6
+      const attack = [frames[4]!, frames[5]!, frames[6]!];
+      spritesMod.sprites.set(id, {
+        // as: the Node test stub only needs the image's width and height
+        image: { width: w * 7, height: h } as unknown as HTMLImageElement,
+        loaded: true,
+        failed: false,
+        fps: 8,
+        // !: fixed 7-frame test sheet indices
+        frames: [frames[0]!],
+        // !: fixed 7-frame test sheet indices
+        animations: { idle: [frames[0]!, frames[1]!], walk: [frames[2]!, frames[3]!], attack, ko: [frames[0]!] },
+        load() {},
+      });
+      const scale = 2;
+      const m = {
+        h0: h,
+        rawW: w,
+        cellW: w,
+        cellH: h,
+        centerX: w / 2,
+        bottomY: h,
+        scale,
+        bodyW: w * scale,
+        bodyH: h * scale,
+        top: 1080 - 46 - h * scale,
+      };
+      const base = 5_900_000;
+      const b = {
+        openedAt: base,
+        enteredAt: base,
+        fresh: true,
+        phase: "active",
+        result: null,
+        bossId: id,
+        name: id,
+        // as: the entrance layout only reads these boss fields
+      } as Parameters<typeof entrance.entranceBodyLayout>[0];
+      const place = 1536;
+      const seen = new Set<number>();
+      for (const at of [2400, 2700, 3000]) {
+        const lay = entrance.entranceBodyLayout(b, m, place, 1034, base + at);
+        assert.ok(lay.draw && lay.frame, `${id}: draws at ${at}`);
+        seen.add(lay.frame.x);
+      }
+      assert.equal(seen.size, 3, `${id}: all 3 attack frames play during the roar`);
+      const lean = entrance.entranceBodyLayout(b, m, place, 1034, base + rules.ROAR_LUNGE_AT);
+      assert.ok(lean.x > place, `${id}: leans back at 2500`);
+      const lunge = entrance.entranceBodyLayout(b, m, place, 1034, base + rules.ROAR_HOLD_AT);
+      assert.ok(lunge.x < place, `${id}: lunges forward at 2580`);
+    }
+  } finally {
+    spritesMod.sprites.clear();
+    for (const [id, sprite] of saved) spritesMod.sprites.set(id, sprite);
+  }
 });

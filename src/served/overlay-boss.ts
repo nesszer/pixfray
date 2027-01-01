@@ -1,11 +1,7 @@
-// The chat boss on the overlay: a giant from the catalog walks in on the right, chat throws tomatoes with !hit, and it
-// falls or walks away. The server owns the rules and the money; this file only shows the fight and its ending.
-import { coin } from "./cosmetics.ts";
-import { floatText, outlined, playSound, pushFocus } from "./overlay-fx.ts";
-import { sprites } from "./overlay-sprites.ts";
-import type { Sprite } from "./overlay-sprites.ts";
+// The chat boss on the overlay: a giant from the catalog drops in from above on the right, chat throws tomatoes with
+// !hit, and it falls or walks away. The server owns the rules and the money; this file only shows the fight and its ending.
+import { floatText, playSound, pushFocus } from "./overlay-fx.ts";
 import {
-  ctx,
   duelFor,
   findPlayer,
   FLOOR,
@@ -13,44 +9,59 @@ import {
   inReplay,
   overlayHidden,
   players,
-  size,
   switches,
   wake,
   width,
 } from "./overlay-stage.ts";
 import type { BossHit, BossResult, BossShow } from "./parse.ts";
-import { opaqueBox } from "./pixels.ts";
-import type { Frame } from "./pixels.ts";
 import { truncateText } from "./text.ts";
 import {
+  BAR_FILL_END,
   COIN_FLIGHT_MS,
   COIN_MAX,
-  DUST_COUNT,
-  DUST_LIFE_MS,
+  EARLY_HIT_GAP_MS,
+  EARLY_HIT_LAND_AT,
   ENTRANCE_MS,
   FLIGHT_MS,
+  FREEZE_END,
   FRESH_MS,
   HIT_ANIM_MS,
   LABEL_OFFSETS,
   LAUNCH_MS,
-  NAME_ROW_H,
+  NAME_AT,
   NAME_ROW_LIFE_MS,
   NUMBER_LIFE_MS,
+  POP_START,
+  ROAR_END,
+  ROAR_START,
+  SIGN_AT,
   SILENT_MS,
   SPLAT_LIFE_MS,
   TIMEOUT_LAUGH_MS,
   TIMEOUT_MS,
   TIMEOUT_WALK_MS,
-  WALK_MS,
   WIN_THUD_MS,
   WIN_TOTAL_MS,
   bossPlaceX,
-  bossScale,
   clamp01,
   frac,
 } from "./overlay-boss-rules.ts";
-import { drawSign, drawTimeoutText, drawTomato, drawWinText } from "./overlay-boss-paint.ts";
-export { drawBossBack } from "./overlay-boss-paint.ts";
+import {
+  bossStageJoltFor,
+  cellPx,
+  clearEntrance,
+  drawEntranceBigName,
+  clearDust,
+  dustCount,
+  entranceShowing,
+  spawnDust,
+  stepDust,
+  roarOffsetX,
+  stepEntrance,
+} from "./overlay-boss-entrance.ts";
+import { drawSign, drawTimeoutText, drawWinText, layoutOf } from "./overlay-boss-paint.ts";
+import type { Metrics } from "./overlay-boss-paint.ts";
+export { drawBossBack, drawBossThrows } from "./overlay-boss-paint.ts";
 export { bossPlaceX, bossScale } from "./overlay-boss-rules.ts";
 
 export const FLOOR_Y = () => height - FLOOR;
@@ -74,8 +85,7 @@ export const BOSS_CAPS = Object.freeze({
 });
 
 // ---------- state ----------
-type RawMetrics = { h0: number; rawW: number; cellW: number; cellH: number; centerX: number; bottomY: number };
-type Metrics = RawMetrics & { scale: number; bodyW: number; bodyH: number; top: number };
+export type RawMetrics = { h0: number; rawW: number; cellW: number; cellH: number; centerX: number; bottomY: number };
 type Throw = {
   n: number;
   userId: string;
@@ -89,11 +99,13 @@ type Throw = {
   targetY: number;
   startX: number | null;
   startY: number | null;
+  swingAt: number;
+  swung: boolean;
+  early: boolean;
 };
 type FloatLabel = { text: string; color: string; start: number; x: number; y: number };
 type NameRow = { slot: number; text: string; start: number };
 type Splat = { x: number; y: number; vx: number; vy: number; born: number; life: number; color: string };
-type Dust = { x: number; y: number; vx: number; vy: number; born: number; life: number };
 type CoinFlight = { userId: string; pay: number; start: number; fromX: number; fromY: number };
 type Phase = "active" | "win" | "timeout" | "silent";
 export type Boss = {
@@ -105,7 +117,6 @@ export type Boss = {
   maxHp: number;
   enteredAt: number;
   fresh: boolean;
-  roared: boolean;
   phase: Phase;
   endAt: number;
   result: BossResult | null;
@@ -128,21 +139,27 @@ export type Boss = {
   raw: RawMetrics | null;
 };
 
-export let boss: Boss | null = null;
 const throws: Throw[] = [];
+const undrawnHits: Throw[] = [];
 const labels: FloatLabel[] = [];
 const nameRows: NameRow[] = [];
 const splats: Splat[] = [];
-const dust: Dust[] = [];
 const coins: CoinFlight[] = [];
+export const bossThrows = throws;
+export const bossLabels = labels;
+export const bossNameRows = nameRows;
+export const bossSplats = splats;
+export const bossCoins = coins;
+export let boss: Boss | null = null;
 let steppedAt = -Infinity;
 
 function clearTransient() {
   throws.length = 0;
+  undrawnHits.length = 0;
   labels.length = 0;
   nameRows.length = 0;
   splats.length = 0;
-  dust.length = 0;
+  clearDust();
   coins.length = 0;
 }
 
@@ -150,6 +167,7 @@ function clearTransient() {
 export function clearBoss() {
   boss = null;
   clearTransient();
+  clearEntrance(true, Date.now());
   steppedAt = -Infinity;
 }
 
@@ -159,54 +177,16 @@ export function bossShowing(now = Date.now()) {
   if (now - steppedAt < 0) return false;
   return (
     throws.length > 0 ||
+    undrawnHits.length > 0 ||
     labels.length > 0 ||
     nameRows.length > 0 ||
     splats.length > 0 ||
-    dust.length > 0 ||
-    coins.length > 0
+    dustCount() > 0 ||
+    coins.length > 0 ||
+    entranceShowing()
   );
 }
 
-function spriteOf(b: Boss): Sprite | undefined {
-  return sprites.get(b.bossId);
-}
-function frameList(sprite: Sprite | undefined, name: string): Frame[] {
-  const list = sprite?.animations[name];
-  return list && list.length ? list : (sprite?.frames ?? []);
-}
-function rawMetricsOf(b: Boss): RawMetrics {
-  const sprite = spriteOf(b);
-  sprite?.load();
-  const idle = frameList(sprite, "idle");
-  const f0 = idle[0];
-  if (sprite?.loaded && f0) {
-    if (!b.raw) {
-      const box = opaqueBox(sprite.image, f0);
-      const left = box?.left ?? 0,
-        right = box?.right ?? f0.w - 1,
-        top = box?.top ?? 0,
-        bottom = box?.bottom ?? f0.h - 1;
-      b.raw = {
-        h0: bottom - top + 1,
-        rawW: right - left + 1,
-        cellW: f0.w,
-        cellH: f0.h,
-        centerX: (left + right + 1) / 2,
-        bottomY: bottom + 1,
-      };
-    }
-    return b.raw;
-  }
-  const w = f0?.w ?? 126,
-    h = f0?.h ?? 90;
-  return { h0: h, rawW: w, cellW: w, cellH: h, centerX: w / 2, bottomY: h };
-}
-export function layoutOf(b: Boss): Metrics {
-  const raw = rawMetricsOf(b);
-  const scale = bossScale(raw.h0, size, height);
-  const bodyH = raw.h0 * scale;
-  return { ...raw, scale, bodyW: raw.rawW * scale, bodyH, top: FLOOR_Y() - bodyH };
-}
 function placeXOf(b: Boss) {
   const m = layoutOf(b);
   return bossPlaceX(m.cellW, m.scale, width);
@@ -217,10 +197,12 @@ function offRightOf(m: Metrics) {
 export function bodyX(b: Boss, clock: number) {
   const m = layoutOf(b);
   const place = bossPlaceX(m.cellW, m.scale, width);
-  if (b.phase === "active" && b.fresh && clock < b.enteredAt + WALK_MS) {
-    const t = clamp01((clock - b.enteredAt) / WALK_MS);
-    const off = offRightOf(m);
-    return off + (place - off) * t;
+  if (b.phase === "active") {
+    if (b.fresh) {
+      const elapsed = clock - b.enteredAt;
+      if (elapsed >= ROAR_START && elapsed < ROAR_END) return place + roarOffsetX(elapsed, m.scale);
+    }
+    return place;
   }
   if (b.phase === "timeout") {
     const age = clock - b.endAt;
@@ -238,6 +220,7 @@ export function bodyX(b: Boss, clock: number) {
 function inAirDamage() {
   let sum = 0;
   for (const t of throws) sum += t.hpDamage;
+  for (const t of undrawnHits) sum += t.hpDamage;
   return sum;
 }
 function shownHpOf(b: Boss) {
@@ -260,7 +243,6 @@ function createBoss(show: BossShow, now: number, fresh: boolean): Boss {
     maxHp: show.maxHp,
     enteredAt: fresh ? show.openedAt : now - ENTRANCE_MS,
     fresh,
-    roared: !fresh,
     phase: "active",
     endAt: 0,
     result: null,
@@ -312,6 +294,7 @@ function startTimeout(now: number, b: Boss, result: BossResult) {
 function finishBoss() {
   boss = null;
   clearTransient();
+  clearEntrance(true, Date.now());
 }
 
 function flushBatch(at: number, b: Boss) {
@@ -371,20 +354,6 @@ function spawnSplats(x: number, y: number, clock: number) {
       born: clock,
       life: SPLAT_LIFE_MS,
       color: i % 2 ? "#b91c1c" : "#ef4444",
-    });
-  }
-}
-
-function spawnDust(bx: number, bodyW: number, clock: number) {
-  for (let i = 0; i < DUST_COUNT; i++) {
-    const dir = i % 2 ? 1 : -1;
-    dust.push({
-      x: bx + (Math.random() - 0.5) * bodyW * 0.5,
-      y: FLOOR_Y() - 4,
-      vx: dir * (70 + Math.random() * 140),
-      vy: -(Math.random() * 30),
-      born: clock,
-      life: DUST_LIFE_MS,
     });
   }
 }
@@ -461,15 +430,23 @@ function applyHit(show: BossShow, now: number) {
   b.maxHp = show.maxHp;
   const p = findPlayer(hit.userId);
   const onStage = Boolean(p);
-  if (p && !duelFor(p) && !inReplay(p) && !(p.koUntil > now)) {
+  const early = b.fresh && b.phase === "active" && now < b.enteredAt + EARLY_HIT_LAND_AT;
+  const m = layoutOf(b);
+  const place = placeXOf(b);
+  const baseX = early ? place : bodyX(b, now);
+  const targetX = baseX + (frac(hit.n, 1) * 2 - 1) * 0.25 * m.bodyW;
+  const targetY = m.top + (0.35 + frac(hit.n, 2) * 0.4) * m.bodyH;
+  let launchAt = now + LAUNCH_MS;
+  let swingAt = now;
+  if (early) {
+    const i = throws.filter((t) => t.early).length;
+    launchAt = Math.max(now + LAUNCH_MS, b.enteredAt + ROAR_START + EARLY_HIT_GAP_MS * i);
+    swingAt = launchAt - LAUNCH_MS;
+  } else if (p && !duelFor(p) && !inReplay(p) && !(p.koUntil > now)) {
     p.direction = 1;
     p.anim = { kind: "attack", start: now, until: now + HIT_ANIM_MS };
     p.holdUntil = Math.max(p.holdUntil || 0, now + HIT_ANIM_MS);
   }
-  const m = layoutOf(b);
-  const bx = bodyX(b, now);
-  const targetX = bx + (frac(hit.n, 1) * 2 - 1) * 0.25 * m.bodyW;
-  const targetY = m.top + (0.35 + frac(hit.n, 2) * 0.4) * m.bodyH;
   const throwHit: Throw = {
     n: hit.n,
     userId: hit.userId,
@@ -477,14 +454,27 @@ function applyHit(show: BossShow, now: number) {
     damage: hit.damage,
     hpDamage: Math.min(hit.damage, remaining),
     onStage,
-    launchAt: now + LAUNCH_MS,
-    landAt: now + LAUNCH_MS + FLIGHT_MS,
+    launchAt,
+    landAt: launchAt + FLIGHT_MS,
     targetX,
     targetY,
     startX: null,
     startY: null,
+    swingAt,
+    swung: early ? false : true,
+    early,
   };
-  if (throws.length >= MAX_AIR_TOMATOES) landHit(throwHit, now, b, before);
+  if (early) {
+    if (throws.length >= MAX_AIR_TOMATOES) {
+      undrawnHits.push({
+        ...throwHit,
+        launchAt: b.enteredAt + EARLY_HIT_LAND_AT,
+        landAt: b.enteredAt + EARLY_HIT_LAND_AT,
+        swingAt: 0,
+        swung: true,
+      });
+    } else throws.push(throwHit);
+  } else if (throws.length >= MAX_AIR_TOMATOES) landHit(throwHit, now, b, before);
   else throws.push(throwHit);
 }
 
@@ -503,16 +493,24 @@ export function acceptBoss(show: BossShow, now = Date.now(), suppressFresh = fal
     if (show.hit) applyHit(show, now);
     b.hp = show.hp;
     b.result = show.result;
-    if (!show.result.won) startTimeout(now, b, show.result);
+    if (!show.result.won) {
+      if (b.fresh && now < b.enteredAt + FREEZE_END) {
+        clearEntrance(true, now);
+        clearBoss();
+        return;
+      }
+      clearEntrance(true, now);
+      startTimeout(now, b, show.result);
+    }
     return;
   }
   if (show.closesAt > 0) {
     if (!boss || boss.openedAt !== show.openedAt || boss.phase !== "active") {
       if (boss && boss.phase !== "active") return; // an ending is still playing
       const fresh = !suppressFresh && now - show.openedAt < FRESH_MS;
+      clearEntrance(true, now);
       boss = createBoss(show, now, fresh);
       clearTransient();
-      if (fresh) playSound("chime");
     } else {
       const b = boss;
       b.closesAt = show.closesAt;
@@ -530,6 +528,12 @@ export function acceptBoss(show: BossShow, now = Date.now(), suppressFresh = fal
     const b = boss;
     if (!b || b.phase !== "active" || b.result) return;
     if (show.bossId && b.bossId !== show.bossId) return;
+    if (b.fresh && now < b.enteredAt + FREEZE_END) {
+      clearEntrance(true, now);
+      clearBoss();
+      return;
+    }
+    clearEntrance(true, now);
     startSilent(now, b);
   }
 }
@@ -555,15 +559,36 @@ export function step(clock: number) {
   steppedAt = clock;
   const b = boss;
   if (b) {
-    if (b.phase === "active" && b.fresh && !b.roared && clock >= b.enteredAt + WALK_MS) {
-      b.roared = true;
-      playSound("ko");
-      if (switches.overlayFx) {
-        for (const p of players.values()) {
-          if (duelFor(p) || p.koUntil > clock) continue;
-          p.vy = -180;
-        }
-      }
+    if (b.phase === "active" && b.fresh) {
+      const m = layoutOf(b);
+      const place = placeXOf(b);
+      const c = cellPx();
+      stepEntrance(b, m, place, FLOOR_Y(), clock, (dustPlace, dustM, moveAt, dustClock) => {
+        spawnDust(dustPlace, dustM.bodyW, dustClock, {
+          count: 40,
+          minSpeed: 300,
+          maxSpeed: 1500,
+          sizes: [2 * c, 3 * c, 4 * c],
+          spread: 0.4,
+          life: 700,
+          moveAt,
+          drag: 3,
+          riseMax: 40,
+          alpha0: 0.9,
+          atFloor: true,
+          entrance: true,
+        });
+      });
+    }
+    for (const t of throws) {
+      if (t.swung || clock < t.swingAt) continue;
+      t.swung = true;
+      if (!t.onStage) continue;
+      const p = findPlayer(t.userId);
+      if (!p || duelFor(p) || inReplay(p) || p.koUntil > clock) continue;
+      p.direction = 1;
+      p.anim = { kind: "attack", start: clock, until: clock + HIT_ANIM_MS };
+      p.holdUntil = Math.max(p.holdUntil || 0, clock + HIT_ANIM_MS);
     }
     for (let i = throws.length - 1; i >= 0; i--) {
       const t = throws[i]!; // i counts down over the list
@@ -572,8 +597,22 @@ export function step(clock: number) {
       throws.splice(i, 1);
       landHit(t, clock, b, before);
     }
+    for (let i = undrawnHits.length - 1; i >= 0; i--) {
+      const t = undrawnHits[i]!; // i counts down over the list
+      if (clock < t.landAt) continue;
+      const before = shownHpOf(b);
+      undrawnHits.splice(i, 1);
+      landHit(t, clock, b, before);
+    }
     if (b.batch && clock >= b.batch.start + NUMBER_BATCH_MS) flushBatch(b.batch.start + NUMBER_BATCH_MS, b);
-    if (b.phase === "active" && b.result?.won && b.hp <= 0 && throws.length === 0) {
+    if (
+      b.phase === "active" &&
+      b.result?.won &&
+      b.hp <= 0 &&
+      throws.length === 0 &&
+      undrawnHits.length === 0 &&
+      (!b.fresh || clock >= b.enteredAt + ROAR_END)
+    ) {
       b.phase = "win";
       b.endAt = clock;
       b.thudDone = false;
@@ -611,110 +650,16 @@ export function step(clock: number) {
     const sp = splats[i]!; // !: i counts down over splats
     if (clock - sp.born >= sp.life) splats.splice(i, 1);
   }
-  for (let i = dust.length - 1; i >= 0; i--) {
-    const d = dust[i]!; // !: i counts down over dust
-    if (clock - d.born >= d.life) dust.splice(i, 1);
-  }
+  stepDust(clock);
   if (boss?.overflow && clock - boss.overflow.start >= NAME_ROW_LIFE_MS) boss.overflow = null;
 }
 
-// ---------- drawing ----------
-/** Tomatoes in flight, splats, damage numbers, off-stage name rows and win coins: over the fighters, under nameplates. */
-export function drawBossThrows(clock: number) {
-  step(clock);
-  const b = boss;
-  if (!b) return;
-  const m = layoutOf(b);
-  const bx = bodyX(b, clock);
-  const cell = Math.max(2, Math.round(size / 16));
-  for (const t of throws) {
-    if (clock < t.launchAt) continue;
-    const progress = (clock - t.launchAt) / FLIGHT_MS;
-    if (progress >= 1) continue;
-    if (t.startX === null || t.startY === null) {
-      const p = t.onStage ? findPlayer(t.userId) : null;
-      if (p) {
-        t.startX = p.x;
-        t.startY = FLOOR_Y() + p.y - size * (p.grow || 1);
-      } else {
-        t.startX = bx - (220 + frac(t.n, 3) * 200);
-        t.startY = height + 40;
-      }
-    }
-    const x = t.startX + (t.targetX - t.startX) * progress;
-    const y = t.startY + (t.targetY - t.startY) * progress - Math.sin(Math.PI * progress) * size * 1.4;
-    const turn = Math.floor((clock - t.launchAt) / 90) % 4;
-    drawTomato(x, y, turn, cell);
-  }
-  if (switches.overlayFx) {
-    for (const s of splats) {
-      const age = clock - s.born,
-        t = age / 1000;
-      if (age >= s.life) continue;
-      ctx.save();
-      ctx.globalAlpha *= 1 - age / s.life;
-      ctx.fillStyle = s.color;
-      ctx.fillRect(Math.round(s.x + s.vx * t) - 3, Math.round(s.y + s.vy * t + 0.5 * 900 * t * t) - 3, 6, 6);
-      ctx.restore();
-    }
-    for (const d of dust) {
-      const age = clock - d.born;
-      if (age >= d.life) continue;
-      const t = age / 1000;
-      ctx.save();
-      ctx.globalAlpha *= 1 - age / d.life;
-      ctx.fillStyle = "#e2e8f0";
-      ctx.fillRect(Math.round(d.x + d.vx * t) - 4, Math.round(d.y + d.vy * t) - 4, 8, 8);
-      ctx.restore();
-    }
-  }
-  ctx.save();
-  ctx.textBaseline = "alphabetic";
-  ctx.lineJoin = "round";
-  ctx.strokeStyle = "rgba(0,0,0,.85)";
-  for (const l of labels) {
-    const age = clock - l.start;
-    if (age >= NUMBER_LIFE_MS) continue;
-    const rise = 40 * (age / NUMBER_LIFE_MS);
-    const alpha = age > NUMBER_LIFE_MS - 300 ? (NUMBER_LIFE_MS - age) / 300 : 1;
-    ctx.save();
-    ctx.globalAlpha *= alpha;
-    ctx.font = "800 30px system-ui, sans-serif";
-    ctx.lineWidth = 5;
-    ctx.textAlign = "center";
-    ctx.fillStyle = l.color;
-    outlined(l.text, Math.round(l.x), Math.round(l.y - rise));
-    ctx.restore();
-  }
-  const rightX = Math.round(bx - m.bodyW / 2 - 16);
-  const baseY = Math.round(FLOOR_Y() - size - 60);
-  ctx.font = "800 20px system-ui, sans-serif";
-  ctx.lineWidth = 4;
-  ctx.textAlign = "right";
-  ctx.fillStyle = "#ffffff";
-  for (const r of nameRows) {
-    if (clock - r.start >= NAME_ROW_LIFE_MS) continue;
-    outlined(r.text, rightX, baseY - r.slot * NAME_ROW_H);
-  }
-  if (b.overflow && clock - b.overflow.start < NAME_ROW_LIFE_MS) {
-    outlined(`+${b.overflow.count} more`, rightX, baseY - MAX_NAME_ROWS * NAME_ROW_H);
-  }
-  ctx.restore();
-  for (const c of coins) {
-    const p = findPlayer(c.userId);
-    if (!p) continue;
-    const t = clamp01((clock - c.start) / COIN_FLIGHT_MS);
-    const toX = p.x,
-      toY = FLOOR_Y() + p.y - size * (p.grow || 1);
-    const x = c.fromX + (toX - c.fromX) * t;
-    const y = c.fromY + (toY - c.fromY) * t - Math.sin(Math.PI * t) * size * 1.4;
-    ctx.save();
-    ctx.translate(Math.round(x), Math.round(y));
-    coin(ctx, size * 0.16, Math.cos(clock / 60));
-    ctx.restore();
-  }
+/** The whole-overlay slam jolt (fx on only): up first, then a small rebound, then zero. */
+export function bossStageJolt(clock: number) {
+  return bossStageJoltFor(boss, clock);
 }
 
+// ---------- drawing ----------
 /** The boss's sign (active) or its ending text (win, timeout): over the fighters and loot. */
 export function drawBossFront(clock: number) {
   step(clock);
@@ -722,8 +667,36 @@ export function drawBossFront(clock: number) {
   if (!b) return;
   if (b.phase === "active") {
     const m = layoutOf(b);
+    const place = placeXOf(b);
     const hp = Math.max(0, shownHpOf(b));
     const trailHp = trailValue(b, clock, hp);
+    if (b.fresh) {
+      const elapsed = clock - b.enteredAt;
+      if (b.result?.won) return;
+      if (elapsed < SIGN_AT) {
+        if (elapsed >= NAME_AT) drawEntranceBigName(b, m, place, clock);
+        return;
+      }
+      if (elapsed < ENTRANCE_MS) {
+        const fillProgress = elapsed < BAR_FILL_END ? clamp01((elapsed - SIGN_AT) / (BAR_FILL_END - SIGN_AT)) : 1;
+        const showTrail = elapsed >= BAR_FILL_END;
+        const hitPopAge = elapsed >= POP_START ? elapsed - POP_START : null;
+        drawSign({
+          clock,
+          bx: bodyX(b, clock),
+          bossTop: FLOOR_Y() - m.bodyH,
+          hp,
+          trailHp,
+          maxHp: b.maxHp,
+          name: b.name,
+          closesAt: b.closesAt,
+          fillProgress,
+          showTrail,
+          hitPopAge,
+        });
+        return;
+      }
+    }
     drawSign({
       clock,
       bx: bodyX(b, clock),
@@ -785,6 +758,7 @@ export function bossDebug() {
     nameRows: nameRows.length,
     overflow: b?.overflow?.count ?? 0,
     splats: splats.length,
+    dust: dustCount(),
     coins: coins.length,
   };
 }

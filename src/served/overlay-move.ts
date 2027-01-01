@@ -4,6 +4,7 @@ import { DUEL_GROW, meetPoints, players, size, width } from "./overlay-stage.ts"
 import type { Player } from "./overlay-stage.ts";
 import { placeMeet } from "./overlay-duels.ts";
 import { keepOnStage, roomGap, walkStep } from "./crowd.ts";
+import { stepBossKnockback } from "./overlay-boss-entrance.ts";
 
 export const LABEL_ROW = 18; // nameplate line height
 type Zone = { x: number; gap: number; label: number };
@@ -79,5 +80,6 @@ export function moveFighter(p: Player, duel: ArenaDuel | null, clock: number, dt
     p.y = 0;
     p.vy = 0;
   }
+  stepBossKnockback(p, duel, clock, dt, left, right);
   return moving;
 }

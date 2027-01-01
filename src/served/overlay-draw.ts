@@ -6,7 +6,7 @@ import type { DrawnPet, PetMotionOutput } from "./pet-motion.ts";
 import { steadyHead } from "./steady-head.ts";
 import { recoloredFrame, sweepRecolored } from "./recolor-cache.ts";
 import { drawLootBack, drawLootFront, lootShowing } from "./overlay-loot.ts";
-import { bossShowing, drawBossBack, drawBossFront, drawBossThrows } from "./overlay-boss.ts";
+import { bossShowing, bossStageJolt, drawBossBack, drawBossFront, drawBossThrows } from "./overlay-boss.ts";
 import { createDrawLoop, sceneIdle, setFont, textWidth } from "./overlay-frame.ts";
 import { FLASH_FILTER, ghostTrail, showWalk, singlePose, walkIndex } from "./overlay-motion.ts";
 import { drawPet, petSpotLayout } from "./pets.ts";
@@ -507,6 +507,8 @@ function draw(now: number) {
   const clock = Date.now();
   ctx.clearRect(0, 0, width, height);
   ctx.save();
+  const jolt = bossStageJolt(clock);
+  if (jolt) ctx.translate(0, jolt);
   const zoom = pushZoom(clock);
   if (push && zoom !== 1) {
     ctx.translate(push.x, push.y);

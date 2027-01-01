@@ -1,33 +1,60 @@
 // The chat boss's painted pieces: the pixel tomato, the sign over the boss and its two ending lines. All take plain
 // values so overlay-boss.ts keeps the state and timeline.
+import { coin } from "./cosmetics.ts";
 import { outlined } from "./overlay-fx.ts";
 import { FLASH_FILTER } from "./overlay-motion.ts";
 import { recoloredFrame } from "./recolor-cache.ts";
 import { sprites } from "./overlay-sprites.ts";
 import type { Sprite } from "./overlay-sprites.ts";
-import { ctx, size, switches, width } from "./overlay-stage.ts";
+import { ctx, findPlayer, height, size, switches, width } from "./overlay-stage.ts";
 import type { Frame } from "./pixels.ts";
-import { drawGrid } from "./pixels.ts";
-import { TOMATO_COLORS, TOMATO_ROWS, clamp01 } from "./overlay-boss-rules.ts";
+import { drawGrid, opaqueBox } from "./pixels.ts";
 import {
-  ENTRANCE_MS,
+  COIN_FLIGHT_MS,
+  ROAR_END,
+  FLIGHT_MS,
+  NAME_ROW_H,
+  NAME_ROW_LIFE_MS,
+  NUMBER_LIFE_MS,
+  POP_MS,
   SHIFT_MS,
   SHIFT_PX,
   SILENT_MS,
   TINT_MS,
   TIMEOUT_LAUGH_MS,
   TIMEOUT_WALK_MS,
-  WALK_MS,
-  ROAR_MS,
   WIN_FALL_MS,
   WIN_KO_MS,
   WIN_TEXT_MS,
   WIN_THUD_MS,
   WIN_TOTAL_MS,
+  TOMATO_COLORS,
+  TOMATO_ROWS,
+  bossPlaceX,
+  bossScale,
+  clamp01,
+  frac,
 } from "./overlay-boss-rules.ts";
-import { FLOOR_Y, bodyX, boss, layoutOf, step } from "./overlay-boss.ts";
-import type { Boss } from "./overlay-boss.ts";
-
+import {
+  FLOOR_Y,
+  MAX_NAME_ROWS,
+  boss,
+  bossCoins,
+  bossLabels,
+  bossNameRows,
+  bossSplats,
+  bossThrows,
+  bodyX,
+  step,
+} from "./overlay-boss.ts";
+import type { Boss, RawMetrics } from "./overlay-boss.ts";
+import {
+  cellPx,
+  drawDust,
+  drawEntranceShadow,
+  drawEntranceThrows,
+  entranceBodyLayout,
+} from "./overlay-boss-entrance.ts";
 function spriteOf(b: Boss): Sprite | undefined {
   return sprites.get(b.bossId);
 }
@@ -35,6 +62,41 @@ function frameList(sprite: Sprite | undefined, name: string): Frame[] {
   const list = sprite?.animations[name];
   return list && list.length ? list : (sprite?.frames ?? []);
 }
+function rawMetricsOf(b: Boss): RawMetrics {
+  const sprite = spriteOf(b);
+  sprite?.load();
+  const idle = frameList(sprite, "idle");
+  const f0 = idle[0];
+  if (sprite?.loaded && f0) {
+    if (!b.raw) {
+      const box = opaqueBox(sprite.image, f0);
+      const left = box?.left ?? 0,
+        right = box?.right ?? f0.w - 1,
+        top = box?.top ?? 0,
+        bottom = box?.bottom ?? f0.h - 1;
+      b.raw = {
+        h0: bottom - top + 1,
+        rawW: right - left + 1,
+        cellW: f0.w,
+        cellH: f0.h,
+        centerX: (left + right + 1) / 2,
+        bottomY: bottom + 1,
+      };
+    }
+    return b.raw;
+  }
+  const w = f0?.w ?? 126,
+    h = f0?.h ?? 90;
+  return { h0: h, rawW: w, cellW: w, cellH: h, centerX: w / 2, bottomY: h };
+}
+export type Metrics = RawMetrics & { scale: number; bodyW: number; bodyH: number; top: number };
+export function layoutOf(b: Boss): Metrics {
+  const raw = rawMetricsOf(b);
+  const scale = bossScale(raw.h0, size, height);
+  const bodyH = raw.h0 * scale;
+  return { ...raw, scale, bodyW: raw.rawW * scale, bodyH, top: FLOOR_Y() - bodyH };
+}
+
 type BodyFrame = {
   frame: Frame;
   mirror: number;
@@ -62,13 +124,6 @@ function bodyFrame(b: Boss, clock: number): BodyFrame | null {
   let tilt = 0;
   let draw = true;
   if (b.phase === "active") {
-    const elapsed = clock - b.enteredAt;
-    if (b.fresh && elapsed < WALK_MS) {
-      frame = walk[Math.floor((clock / 1000) * fps) % walk.length]!; // walk falls back to idle, non-empty
-    } else if (b.fresh && elapsed < ENTRANCE_MS) {
-      const p = clamp01((elapsed - WALK_MS) / ROAR_MS);
-      frame = attack[Math.min(attack.length - 1, Math.floor(p * attack.length))]!; // attack non-empty
-    }
     tinted = clock - b.tintStart < TINT_MS;
   } else if (b.phase === "win") {
     const age = clock - b.endAt;
@@ -113,11 +168,40 @@ export function drawBossBack(clock: number) {
   step(clock);
   const b = boss;
   if (!b) return;
-  const bf = bodyFrame(b, clock);
-  if (!bf || !bf.draw) return;
+  const m = layoutOf(b);
+  const place = bossPlaceX(m.cellW, m.scale, width);
+  if (b.phase === "active" && b.fresh) drawEntranceShadow(b, m, place, FLOOR_Y(), clock);
   const sprite = spriteOf(b);
   if (!sprite?.loaded) return;
-  const m = layoutOf(b);
+  const drawBody = (frame: Frame, x: number, feetY: number, alpha: number, tintedFlag: boolean) => {
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    ctx.imageSmoothingEnabled = false;
+    ctx.translate(Math.round(x), Math.round(feetY));
+    ctx.scale(-m.scale, m.scale);
+    const tintedImg = tintedFlag ? recoloredFrame(sprite.image, frame, "", FLASH_FILTER.hit) : null;
+    if (tintedImg)
+      ctx.drawImage(tintedImg, 0, 0, tintedImg.width, tintedImg.height, -m.centerX, -m.bottomY, frame.w, frame.h);
+    else ctx.drawImage(sprite.image, frame.x, frame.y, frame.w, frame.h, -m.centerX, -m.bottomY, frame.w, frame.h);
+    ctx.restore();
+  };
+  if (b.phase === "active" && b.fresh && clock - b.enteredAt < ROAR_END) {
+    const lay = entranceBodyLayout(b, m, place, FLOOR_Y(), clock);
+    if (!lay.draw || !lay.frame) return;
+    for (const g of lay.ghosts) drawBody(lay.frame, lay.x, g.feetY, g.alpha, false);
+    const tinted = lay.tinted || clock - b.tintStart < TINT_MS;
+    if (lay.clipFloor !== null) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, width, lay.clipFloor);
+      ctx.clip();
+      drawBody(lay.frame, lay.x, lay.feetY, lay.alpha, tinted);
+      ctx.restore();
+    } else drawBody(lay.frame, lay.x, lay.feetY, lay.alpha, tinted);
+    return;
+  }
+  const bf = bodyFrame(b, clock);
+  if (!bf || !bf.draw) return;
   let shift = 0;
   if (switches.overlayFx && b.phase === "active" && clock - b.shiftStart < SHIFT_MS) {
     const t = (clock - b.shiftStart) / SHIFT_MS;
@@ -156,6 +240,96 @@ export function drawTomato(x: number, y: number, turn: number, cell: number) {
   ctx.restore();
 }
 
+/** Tomatoes in flight, bossSplats, damage numbers, off-stage name rows and win bossCoins: over the fighters, under nameplates. */
+export function drawBossThrows(clock: number) {
+  step(clock);
+  const b = boss;
+  if (!b) return;
+  const m = layoutOf(b);
+  const bx = bodyX(b, clock);
+  const cell = cellPx();
+  for (const t of bossThrows) {
+    if (clock < t.launchAt) continue;
+    const progress = (clock - t.launchAt) / FLIGHT_MS;
+    if (progress >= 1) continue;
+    if (t.startX === null || t.startY === null) {
+      const p = t.onStage ? findPlayer(t.userId) : null;
+      if (p) {
+        t.startX = p.x;
+        t.startY = FLOOR_Y() + p.y - size * (p.grow || 1);
+      } else {
+        t.startX = bx - (220 + frac(t.n, 3) * 200);
+        t.startY = height + 40;
+      }
+    }
+    const x = t.startX + (t.targetX - t.startX) * progress;
+    const y = t.startY + (t.targetY - t.startY) * progress - Math.sin(Math.PI * progress) * size * 1.4;
+    const turn = Math.floor((clock - t.launchAt) / 90) % 4;
+    drawTomato(x, y, turn, cell);
+  }
+  if (switches.overlayFx) {
+    for (const s of bossSplats) {
+      const age = clock - s.born,
+        t = age / 1000;
+      if (age >= s.life) continue;
+      ctx.save();
+      ctx.globalAlpha *= 1 - age / s.life;
+      ctx.fillStyle = s.color;
+      ctx.fillRect(Math.round(s.x + s.vx * t) - 3, Math.round(s.y + s.vy * t + 0.5 * 900 * t * t) - 3, 6, 6);
+      ctx.restore();
+    }
+    drawDust(clock);
+  }
+  if (b.phase === "active" || b.phase === "win") {
+    drawEntranceThrows(b, m, bossPlaceX(m.cellW, m.scale, width), clock);
+  }
+  ctx.save();
+  ctx.textBaseline = "alphabetic";
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = "rgba(0,0,0,.85)";
+  for (const l of bossLabels) {
+    const age = clock - l.start;
+    if (age >= NUMBER_LIFE_MS) continue;
+    const rise = 40 * (age / NUMBER_LIFE_MS);
+    const alpha = age > NUMBER_LIFE_MS - 300 ? (NUMBER_LIFE_MS - age) / 300 : 1;
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    ctx.font = "800 30px system-ui, sans-serif";
+    ctx.lineWidth = 5;
+    ctx.textAlign = "center";
+    ctx.fillStyle = l.color;
+    outlined(l.text, Math.round(l.x), Math.round(l.y - rise));
+    ctx.restore();
+  }
+  const rightX = Math.round(bx - m.bodyW / 2 - 16);
+  const baseY = Math.round(FLOOR_Y() - size - 60);
+  ctx.font = "800 20px system-ui, sans-serif";
+  ctx.lineWidth = 4;
+  ctx.textAlign = "right";
+  ctx.fillStyle = "#ffffff";
+  for (const r of bossNameRows) {
+    if (clock - r.start >= NAME_ROW_LIFE_MS) continue;
+    outlined(r.text, rightX, baseY - r.slot * NAME_ROW_H);
+  }
+  if (b.overflow && clock - b.overflow.start < NAME_ROW_LIFE_MS) {
+    outlined(`+${b.overflow.count} more`, rightX, baseY - MAX_NAME_ROWS * NAME_ROW_H);
+  }
+  ctx.restore();
+  for (const c of bossCoins) {
+    const p = findPlayer(c.userId);
+    if (!p) continue;
+    const t = clamp01((clock - c.start) / COIN_FLIGHT_MS);
+    const toX = p.x,
+      toY = FLOOR_Y() + p.y - size * (p.grow || 1);
+    const x = c.fromX + (toX - c.fromX) * t;
+    const y = c.fromY + (toY - c.fromY) * t - Math.sin(Math.PI * t) * size * 1.4;
+    ctx.save();
+    ctx.translate(Math.round(x), Math.round(y));
+    coin(ctx, size * 0.16, Math.cos(clock / 60));
+    ctx.restore();
+  }
+}
+
 export type SignView = {
   clock: number;
   bx: number;
@@ -165,6 +339,9 @@ export type SignView = {
   maxHp: number;
   name: string;
   closesAt: number;
+  fillProgress?: number;
+  showTrail?: boolean;
+  hitPopAge?: number | null;
 };
 
 /** The boss's name, health bar, time left and "Type !hit", as outlined game text over it. */
@@ -180,15 +357,18 @@ export function drawSign(v: SignView) {
   const barTop = barBottom - barH;
   const ratio = v.maxHp > 0 ? Math.min(1, Math.max(0, v.hp / v.maxHp)) : 0;
   const snap = (r: number) => Math.min(barW, Math.round((barW * r) / 4) * 4);
-  const fillW = snap(ratio);
-  const trailW = snap(Math.min(1, Math.max(0, v.trailHp / Math.max(1, v.maxHp))));
+  const fillProgress = clamp01(v.fillProgress ?? 1);
+  const showTrail = v.showTrail ?? true;
+  const hitPopAge = v.hitPopAge ?? null;
+  const fillW = snap(ratio * fillProgress);
+  const trailW = showTrail ? snap(Math.min(1, Math.max(0, v.trailHp / Math.max(1, v.maxHp)))) : 0;
   ctx.save();
   ctx.textBaseline = "alphabetic";
   ctx.lineJoin = "round";
   ctx.strokeStyle = "rgba(0,0,0,.85)";
   ctx.fillStyle = "rgba(9,12,18,.86)";
   ctx.fillRect(left - pk(4), barTop - pk(4), barW + pk(8), barH + pk(8));
-  if (trailW > fillW) {
+  if (showTrail && trailW > fillW) {
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(left + fillW, barTop, trailW - fillW, barH);
   }
@@ -231,14 +411,36 @@ export function drawSign(v: SignView) {
   ctx.font = fontHit;
   const wHit = ctx.measureText("!hit").width;
   const startX = Math.round(cx - (wType + wHit) / 2);
-  ctx.font = fontType;
-  ctx.lineWidth = pk(5);
-  ctx.fillStyle = "#ffffff";
-  outlined("Type ", startX, yHit);
-  ctx.font = fontHit;
-  ctx.lineWidth = pk(7);
-  ctx.fillStyle = "#fde047";
-  outlined("!hit", startX + wType, yHit);
+  if (hitPopAge !== null) {
+    const age = Math.max(0, hitPopAge);
+    const t = Math.min(1, age / POP_MS);
+    const pop = 1 + 0.35 * (1 - t) * (1 - t) - 0.06 * Math.sin(Math.PI * t);
+    const alpha = Math.min(1, age / 80);
+    const total = wType + wHit;
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    ctx.translate(startX + total / 2, yHit);
+    ctx.scale(pop, pop);
+    ctx.textAlign = "left";
+    ctx.font = fontType;
+    ctx.lineWidth = pk(5);
+    ctx.fillStyle = "#ffffff";
+    outlined("Type ", -total / 2, 0);
+    ctx.font = fontHit;
+    ctx.lineWidth = pk(7);
+    ctx.fillStyle = "#fde047";
+    outlined("!hit", -total / 2 + wType, 0);
+    ctx.restore();
+  } else if (fillProgress >= 1) {
+    ctx.font = fontType;
+    ctx.lineWidth = pk(5);
+    ctx.fillStyle = "#ffffff";
+    outlined("Type ", startX, yHit);
+    ctx.font = fontHit;
+    ctx.lineWidth = pk(7);
+    ctx.fillStyle = "#fde047";
+    outlined("!hit", startX + wType, yHit);
+  }
   ctx.restore();
 }
 
