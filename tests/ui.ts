@@ -846,6 +846,7 @@ async function stubAdmin(page: Page, o: AdminStub = {}) {
     const c = snap.chatStatus;
     return json(r, {
       ...snap,
+      overlayKey: "a".repeat(64),
       chat: { connected: c.connected, lastSeen: c.lastNotificationAt ?? 0, status: c.status },
     });
   });
