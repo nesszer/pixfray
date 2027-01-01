@@ -775,7 +775,9 @@ export async function handleRoomSprites(
     if (!out.ok) return fail(out.status, out.reason, out.error);
     return json({ ok: true, id, status: out.status });
   }
-  // An approved sprite's PNG (public, through /api/assets/:channel/:id). The id changes with every approval.
+  // An approved sprite's PNG (public, through /api/assets/:channel/:id). The id changes with every approval. A mod
+  // can remove a live sprite, so browsers keep it for 60 s only (like the edge cache) rather than a day: a removed
+  // picture must not keep showing on overlays for hours.
   if (path.startsWith("/asset/v-") && request.method === "GET") {
     const id = path.slice(7);
     if (id.endsWith(WALK_SUFFIX)) {
@@ -787,10 +789,10 @@ export async function handleRoomSprites(
           "SELECT walk FROM viewer_sprites WHERE id = ? AND status = 'live' AND walk_ok = 1 AND walk IS NOT NULL",
           base,
         );
-      return row ? png(row.walk, "public, max-age=86400, immutable") : json({ error: "Not found" }, 404);
+      return row ? png(row.walk, "public, max-age=60") : json({ error: "Not found" }, 404);
     }
     const row = SPRITE_ID.test(id) && first<{ png: ArrayBuffer }>(sql, PNG_OF + "id = ? AND status = 'live'", id);
-    return row ? png(row.png, "public, max-age=86400, immutable") : json({ error: "Not found" }, 404);
+    return row ? png(row.png, "public, max-age=60") : json({ error: "Not found" }, 404);
   }
   return json({ error: "Method not allowed" }, 405);
 }
