@@ -50,6 +50,7 @@ import {
 } from "./overlay-fx.ts";
 import { barRoom, barWidthOf, duelQueues, liveAnnouncements } from "./overlay-duels.ts";
 import { duelZones, LABEL_ROW, moveFighter } from "./overlay-move.ts";
+import { FROST_FILTER, frozenFighterState, isFighterFrozen } from "./overlay-boss-entrance.ts";
 import { updateStatus } from "./overlay-sync.ts";
 import { floorGap, separate, stillWalking } from "./crowd.ts";
 
@@ -295,6 +296,7 @@ function drawFighter(
   // drawn head, clearing the hat or weekly crown on it. A single-frame sprite has no drawn walk, idle or strike, so
   // overlay-motion.ts poses it. Every fighter's box lands on whole pixels: between two, unsmoothed pixel art drops
   // and doubles other columns on each frame, and a slow walk shimmers.
+  const frozen = isFighterFrozen(p, clock);
   const picked = sprite?.loaded ? frameFor(sprite, p, ac, moving) : null;
   const drawn = picked?.drawn;
   const single = sprite ? sprite.mode === "single" || sprite.frames.length === 1 : false;
@@ -448,7 +450,9 @@ function drawFighter(
           : "";
     // The recolor and the hit flash tint the body only, from a cached tinted frame: ctx.filter on the stage costs a
     // filter pass over the whole 1920x1080 canvas, felt on stream as a hitch on every hit. A cape hangs behind the body.
-    const body = recoloredFrame(image, frame, p.recolor, flash);
+    const body = frozen
+      ? recoloredFrame(image, frame, "", FROST_FILTER)
+      : recoloredFrame(image, frame, p.recolor, flash);
     const drawBody = (x: number) => {
       if (body) ctx.drawImage(body, 0, 0, body.width, body.height, x, -h, w, h);
       else ctx.drawImage(image, frame.x, frame.y, frame.w, frame.h, x, -h, w, h);
@@ -516,7 +520,8 @@ function draw(now: number) {
     ctx.translate(-push.x, -push.y);
   }
   if (clock - lastCleanup > 1000) {
-    for (const [key, p] of players) if (!p.fromArena && clock - p.lastSeen > 600000) players.delete(key);
+    if (!bossShowing())
+      for (const [key, p] of players) if (!p.fromArena && clock - p.lastSeen > 600000) players.delete(key);
     lastCleanup = clock;
     updateStatus();
   }
@@ -554,7 +559,14 @@ function draw(now: number) {
     const duel = (arenaEnabled && p.userId && duelOf.get(p.userId)) || null;
     const from = p.x;
     const moving = moveFighter(p, duel, clock, dt, { zones, everyone, byId });
-    const entry = { p, duel, moving, from, x: p.x, fixed: p.koUntil > clock || p.holdUntil > clock };
+    const entry = {
+      p,
+      duel,
+      moving,
+      from,
+      x: p.x,
+      fixed: p.koUntil > clock || p.holdUntil > clock || isFighterFrozen(p, clock),
+    };
     crowd.push(entry);
     if (!duel) free.push(entry);
   }
@@ -572,7 +584,8 @@ function draw(now: number) {
     const grow = duel?.status === "active" || p.bigUntil > clock ? DUEL_GROW : 1;
     p.grow = (p.grow || 1) + (grow - (p.grow || 1)) * Math.min(1, dt * 6);
     const s = size * p.grow;
-    const ac = animClock(p, clock);
+    const fz = frozenFighterState(p);
+    const ac = fz && clock < fz.until ? fz.start : animClock(p, clock);
     const overheadLift = drawFighter(
       p,
       y,

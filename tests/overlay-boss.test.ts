@@ -30,11 +30,12 @@ const resetBossTest = () => {
   stage.switches.overlayFx = true;
 };
 
+// The drop fallback is tested with an unknown boss id; the six catalog ids have their own entrances.
 const OPEN = (over: Partial<BossShow> = {}): BossShow => ({
   openedAt: 1000,
   closesAt: 91_000,
-  bossId: "frost-dragon",
-  name: "Frost Dragon",
+  bossId: "mystery-boss",
+  name: "Mystery Boss",
   hp: 560,
   maxHp: 560,
   ...over,
@@ -67,7 +68,7 @@ test("parseArenaSnapshot: a good boss stays, a bad boss is dropped without faili
   const base = { revision: 1, paused: false, chat: null, build: "x", players: [], duels: [], events: [] };
   const good = parseArenaSnapshot({ ...base, boss: OPEN() });
   assert.equal(good.ok, true);
-  assert.equal(good.value?.boss?.bossId, "frost-dragon");
+  assert.equal(good.value?.boss?.bossId, "mystery-boss");
   const bad = parseArenaSnapshot({ ...base, boss: { bossId: 3 } });
   assert.equal(bad.ok, true, "a bad boss never fails the frame");
   assert.equal(bad.value?.boss, undefined);
@@ -654,31 +655,120 @@ test("slam jolt, roar sway and mid-air duel knock-back cancellation", () => {
   stage.players.clear();
 });
 
-test("all six catalog bosses step through their attack frames during the roar", () => {
-  const specs: [string, number, number][] = [
-    ["golem", 126, 99],
-    ["frost-dragon", 126, 88],
-    ["ancient-treant", 88, 88],
-    ["shuten-oni", 128, 83],
-    ["eight-head-serpent", 126, 46],
-    ["bronze-giant", 126, 73],
+test("each of the six bosses plays its own attack frames and poses at its own times", () => {
+  type BossSpec = {
+    id: string;
+    w: number;
+    h: number;
+    counts: Record<string, number>;
+    checks: [number, string, number][];
+  };
+  const specs: BossSpec[] = [
+    {
+      id: "golem",
+      w: 126,
+      h: 99,
+      counts: { idle: 1, walk: 1, attack: 12, ko: 1 },
+      checks: [
+        [2600, "attack", 11],
+        [3440, "attack", 0],
+        [3700, "idle", 0],
+      ],
+    },
+    {
+      id: "frost-dragon",
+      w: 126,
+      h: 88,
+      counts: { idle: 1, walk: 4, attack: 5, ko: 1 },
+      checks: [
+        [2500, "attack", 4],
+        [3000, "attack", 0],
+        [3150, "attack", 1],
+        [3400, "attack", 2],
+        [3900, "attack", 3],
+        [4000, "attack", 4],
+        [4050, "idle", 0],
+      ],
+    },
+    {
+      id: "ancient-treant",
+      w: 88,
+      h: 88,
+      counts: { idle: 1, walk: 1, attack: 10, ko: 1 },
+      checks: [
+        [3650, "attack", 1],
+        [3750, "attack", 2],
+        [4000, "attack", 3],
+        [4200, "attack", 4],
+        [4240, "attack", 5],
+        [4700, "idle", 0],
+      ],
+    },
+    {
+      id: "shuten-oni",
+      w: 128,
+      h: 83,
+      counts: { idle: 1, walk: 1, attack: 3, ko: 1 },
+      checks: [
+        [2540, "attack", 1],
+        [2800, "attack", 2],
+        [3060, "attack", 0],
+        [3200, "attack", 1],
+        [3400, "attack", 2],
+        [3900, "idle", 0],
+      ],
+    },
+    {
+      id: "eight-head-serpent",
+      w: 126,
+      h: 46,
+      counts: { idle: 1, walk: 1, attack: 3, ko: 1 },
+      checks: [
+        [2700, "idle", 0],
+        [3080, "attack", 0],
+        [3160, "attack", 1],
+        [3260, "attack", 2],
+        [4100, "idle", 0],
+      ],
+    },
+    {
+      id: "bronze-giant",
+      w: 126,
+      h: 73,
+      counts: { idle: 1, walk: 1, attack: 4, ko: 1, jump: 1 },
+      checks: [
+        [2650, "jump", 0],
+        [2800, "attack", 0],
+        [3050, "attack", 3],
+        [3220, "attack", 3],
+        [3500, "attack", 0],
+        [3650, "attack", 1],
+        [3850, "attack", 2],
+        [4300, "idle", 0],
+      ],
+    },
   ];
   const saved = new Map(spritesMod.sprites);
   try {
-    for (const [id, w, h] of specs) {
-      const frames = Array.from({ length: 7 }, (_, i) => ({ x: i * w, y: 0, w, h }));
-      // !: the fixed 7-frame test sheet always has indices 0..6
-      const attack = [frames[4]!, frames[5]!, frames[6]!];
+    for (const spec of specs) {
+      const { id, w, h, counts } = spec;
+      let total = 0;
+      for (const n of Object.values(counts)) total += n;
+      const frames = Array.from({ length: total }, (_, i) => ({ x: i * w, y: 0, w, h }));
+      const animations: Record<string, { x: number; y: number; w: number; h: number }[]> = {};
+      let cursor = 0;
+      for (const [name, n] of Object.entries(counts)) {
+        animations[name] = frames.slice(cursor, cursor + n);
+        cursor += n;
+      }
       spritesMod.sprites.set(id, {
         // as: the Node test stub only needs the image's width and height
-        image: { width: w * 7, height: h } as unknown as HTMLImageElement,
+        image: { width: w * total, height: h } as unknown as HTMLImageElement,
         loaded: true,
         failed: false,
         fps: 8,
-        // !: fixed 7-frame test sheet indices
-        frames: [frames[0]!],
-        // !: fixed 7-frame test sheet indices
-        animations: { idle: [frames[0]!, frames[1]!], walk: [frames[2]!, frames[3]!], attack, ko: [frames[0]!] },
+        frames,
+        animations,
         load() {},
       });
       const scale = 2;
@@ -707,17 +797,39 @@ test("all six catalog bosses step through their attack frames during the roar", 
         // as: the entrance layout only reads these boss fields
       } as Parameters<typeof entrance.entranceBodyLayout>[0];
       const place = 1536;
-      const seen = new Set<number>();
-      for (const at of [2400, 2700, 3000]) {
+      for (const [at, anim, idx] of spec.checks) {
         const lay = entrance.entranceBodyLayout(b, m, place, 1034, base + at);
         assert.ok(lay.draw && lay.frame, `${id}: draws at ${at}`);
-        seen.add(lay.frame.x);
+        const want = animations[anim]?.[idx];
+        assert.ok(want, `${id}: ${anim} frame ${idx} exists`);
+        assert.equal(lay.frame.x, want.x, `${id}: ${anim} frame ${idx} at ${at}`);
       }
-      assert.equal(seen.size, 3, `${id}: all 3 attack frames play during the roar`);
-      const lean = entrance.entranceBodyLayout(b, m, place, 1034, base + rules.ROAR_LUNGE_AT);
-      assert.ok(lean.x > place, `${id}: leans back at 2500`);
-      const lunge = entrance.entranceBodyLayout(b, m, place, 1034, base + rules.ROAR_HOLD_AT);
-      assert.ok(lunge.x < place, `${id}: lunges forward at 2580`);
+      if (id === "frost-dragon") {
+        const dive = entrance.entranceBodyLayout(b, m, place, 1034, base + 2500);
+        assert.ok(dive.x > place, "frost-dragon: dives in from the right");
+      }
+      if (id === "shuten-oni") {
+        const lean = entrance.entranceBodyLayout(b, m, place, 1034, base + 3150);
+        assert.ok(lean.x > place, "shuten-oni: leans back at 3150");
+        const lunge = entrance.entranceBodyLayout(b, m, place, 1034, base + 3230);
+        assert.ok(lunge.x < place, "shuten-oni: lunges forward at 3230");
+      }
+      if (id === "bronze-giant") {
+        const lean = entrance.entranceBodyLayout(b, m, place, 1034, base + 3600);
+        assert.ok(lean.x > place, "bronze-giant: leans back at 3600");
+        const lunge = entrance.entranceBodyLayout(b, m, place, 1034, base + 3680);
+        assert.ok(lunge.x < place, "bronze-giant: lunges forward at 3680");
+      }
+      if (id === "ancient-treant") {
+        const rising = entrance.entranceBodyLayout(b, m, place, 1034, base + 2350);
+        assert.ok(rising.draw && rising.clipFloor === 1034, "ancient-treant: rises clipped at the floor");
+      }
+      if (id === "eight-head-serpent") {
+        const rising = entrance.entranceBodyLayout(b, m, place, 1034, base + 2700);
+        assert.ok(rising.draw && rising.clipFloor === 1034, "eight-head-serpent: rises clipped at the floor");
+        const strike = entrance.entranceBodyLayout(b, m, place, 1034, base + 3160);
+        assert.ok(strike.x < place, "eight-head-serpent: shifts left on a strike");
+      }
     }
   } finally {
     spritesMod.sprites.clear();
@@ -826,7 +938,14 @@ test("the next boss that opens during an ending replaces it and plays its whole 
     assert.equal(bossMod.boss?.bossId, "golem");
 
     const next = base + 1500;
-    const dragon = OPEN({ openedAt: next, closesAt: next + 90_000, hp: 210, maxHp: 210 });
+    const dragon = OPEN({
+      openedAt: next,
+      closesAt: next + 90_000,
+      bossId: "frost-dragon",
+      name: "Frost Dragon",
+      hp: 210,
+      maxHp: 210,
+    });
     acceptBoss(dragon, next);
     assert.equal(bossDebug().phase, "active", ending);
     assert.equal(bossMod.boss?.bossId, "frost-dragon");
@@ -838,7 +957,10 @@ test("the next boss that opens during an ending replaces it and plays its whole 
     acceptBoss({ ...dragon, hp: 190, hit: { n: 1, userId: "u1", name: "Alice", damage: 20 } }, next + 500);
     assert.equal(bossDebug().throws, 1);
     assert.equal(bossDebug().shownHp, 210);
-    step(next + 2900);
+    // Frost Dragon's name lands at 4050, so early tomatoes land from name-50 = 4000.
+    step(next + 3990);
+    assert.equal(bossDebug().throws, 1, "tomato still in flight before name-50");
+    step(next + 4010);
     assert.equal(bossDebug().throws, 0);
     assert.equal(bossDebug().shownHp, 190);
     assert.equal(bossDebug().phase, "active");

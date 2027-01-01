@@ -251,8 +251,9 @@ export function setupDemoArena() {
     }
     quickDuel(true);
   }
-  // With ?boss=1 or ?boss=<id> a full local boss fight plays first: the boss drops in at 2 s, 28 hits land from 6.6 s
-  // (total 560), it falls at about 27 s and the clip ends by 33 s. Without boss= none of this runs.
+  // With ?boss=1 or ?boss=<id> a full local boss fight plays first: the boss opens at 2 s, 28 hits land from 8.4 s
+  // every 663 ms (total 560), after the longest sign (ancient-treant, 7970 ms) finishes; it falls at about 27 s and
+  // the clip ends by 33 s. Without boss= none of this runs.
   const demoBoss = arenaEnabled ? demoBossFor(new URLSearchParams(location.search).get("boss")) : null;
   const withBoss = demoBoss !== null;
   if (demoBoss) {
@@ -295,7 +296,7 @@ export function setupDemoArena() {
             now,
           );
         },
-        start + 6600 + i * 730 - Date.now(),
+        start + 8400 + i * 663 - Date.now(),
       );
     }
   }

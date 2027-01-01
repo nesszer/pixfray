@@ -14,6 +14,8 @@ import {
 import type { Player, Span } from "./overlay-stage.ts";
 import { dot } from "./pixels.ts";
 import { textWidth } from "./overlay-frame.ts";
+import { BOSS_SOUNDS } from "./overlay-boss-sounds.ts";
+import type { BossSoundKind } from "./overlay-boss-sounds.ts";
 
 // A particle, a spark or a glow; x and y are relative to the owner's feet on the floor.
 type Fx = { owner: Player; color: string; y: number; born: number; life: number };
@@ -131,7 +133,10 @@ export function outlined(text: string, x: number, y: number, maxWidth?: number) 
 // files. Browsers and OBS allow this without a click. The Control room's embedded preview stays silent (mutedPreview)
 // so it never plays the blips a second time over what OBS is already playing.
 let audio: AudioContext | null = null;
-export function playSound(kind: "hit" | "parry" | "ko" | "miss" | "chime" | "coin" | "rumble" | "slam" | "roar") {
+export function playSound(
+  kind: "hit" | "parry" | "ko" | "miss" | "chime" | "coin" | "rumble" | "slam" | "roar" | BossSoundKind,
+  step = 0,
+) {
   if (mutedPreview || !switches.overlaySound || overlayHidden()) return;
   try {
     audio ||= new AudioContext();
@@ -146,6 +151,44 @@ export function playSound(kind: "hit" | "parry" | "ko" | "miss" | "chime" | "coi
       for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
       return buffer;
     };
+    // as: BOSS_SOUNDS is keyed by BossSoundKind, and a missing key is undefined here
+    const layers = BOSS_SOUNDS[kind as BossSoundKind];
+    if (layers) {
+      const pitchMul = Math.pow(0.92, step);
+      const volOf = (v: number) => Math.min(0.12, v * Math.pow(1.1, step));
+      for (const layer of layers) {
+        const dur = layer.ms / 1000;
+        if (layer.kind === "osc") {
+          const osc = ac.createOscillator(),
+            oscGain = ac.createGain();
+          osc.type = layer.wave;
+          osc.frequency.setValueAtTime(layer.from * pitchMul, t);
+          osc.frequency.exponentialRampToValueAtTime(layer.to * pitchMul, t + dur);
+          oscGain.gain.setValueAtTime(volOf(layer.vol), t);
+          oscGain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+          osc.connect(oscGain);
+          oscGain.connect(ac.destination);
+          osc.start(t);
+          osc.stop(t + dur + 0.02);
+        } else {
+          const src = ac.createBufferSource(),
+            filter = ac.createBiquadFilter(),
+            noiseGain = ac.createGain();
+          filter.type = layer.filter;
+          filter.frequency.setValueAtTime(layer.from * pitchMul, t);
+          filter.frequency.exponentialRampToValueAtTime(layer.to * pitchMul, t + dur);
+          src.buffer = noiseBuffer(dur);
+          noiseGain.gain.setValueAtTime(volOf(layer.vol), t);
+          noiseGain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+          src.connect(filter);
+          filter.connect(noiseGain);
+          noiseGain.connect(ac.destination);
+          src.start(t);
+          src.stop(t + dur);
+        }
+      }
+      return;
+    }
     if (kind === "rumble") {
       const src = ac.createBufferSource(),
         low = ac.createBiquadFilter();
@@ -244,15 +287,15 @@ export function playSound(kind: "hit" | "parry" | "ko" | "miss" | "chime" | "coi
       src.start(t);
       return;
     }
-    const [type, from, to, dur, vol] = (
-      {
-        hit: ["square", 190, 55, 0.13, 0.07],
-        parry: ["triangle", 1100, 1500, 0.09, 0.08],
-        ko: ["sawtooth", 240, 50, 0.6, 0.06],
-        chime: ["triangle", 880, 1320, 0.35, 0.07], // a loot drop opens (overlay-loot.ts)
-        coin: ["square", 1300, 1900, 0.08, 0.04], // someone grabbed it
-      } satisfies Record<string, [OscillatorType, number, number, number, number]>
-    )[kind];
+    const basic = {
+      hit: ["square", 190, 55, 0.13, 0.07],
+      parry: ["triangle", 1100, 1500, 0.09, 0.08],
+      ko: ["sawtooth", 240, 50, 0.6, 0.06],
+      chime: ["triangle", 880, 1320, 0.35, 0.07], // a loot drop opens (overlay-loot.ts)
+      coin: ["square", 1300, 1900, 0.08, 0.04], // someone grabbed it
+    } satisfies Record<string, [OscillatorType, number, number, number, number]>;
+    // as: every remaining kind here is one of the basic rows above
+    const [type, from, to, dur, vol] = basic[kind as keyof typeof basic];
     const osc = ac.createOscillator();
     osc.type = type;
     osc.frequency.setValueAtTime(from, t);

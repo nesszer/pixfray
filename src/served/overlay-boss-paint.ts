@@ -11,7 +11,6 @@ import type { Frame } from "./pixels.ts";
 import { drawGrid, opaqueBox } from "./pixels.ts";
 import {
   COIN_FLIGHT_MS,
-  ROAR_END,
   FLIGHT_MS,
   NAME_ROW_H,
   NAME_ROW_LIFE_MS,
@@ -51,10 +50,12 @@ import type { Boss, RawMetrics } from "./overlay-boss.ts";
 import {
   cellPx,
   drawDust,
-  drawEntranceShadow,
+  drawEntranceBack,
+  drawEntranceMid,
   drawEntranceThrows,
   entranceBodyLayout,
 } from "./overlay-boss-entrance.ts";
+import { entranceFor } from "./overlay-boss-entrances.ts";
 function spriteOf(b: Boss): Sprite | undefined {
   return sprites.get(b.bossId);
 }
@@ -170,7 +171,7 @@ export function drawBossBack(clock: number) {
   if (!b) return;
   const m = layoutOf(b);
   const place = bossPlaceX(m.cellW, m.scale, width);
-  if (b.phase === "active" && b.fresh) drawEntranceShadow(b, m, place, FLOOR_Y(), clock);
+  if (b.phase === "active" && b.fresh) drawEntranceBack(b, m, place, FLOOR_Y(), clock);
   const sprite = spriteOf(b);
   if (!sprite?.loaded) return;
   const drawBody = (frame: Frame, x: number, feetY: number, alpha: number, tintedFlag: boolean) => {
@@ -185,12 +186,25 @@ export function drawBossBack(clock: number) {
     else ctx.drawImage(sprite.image, frame.x, frame.y, frame.w, frame.h, -m.centerX, -m.bottomY, frame.w, frame.h);
     ctx.restore();
   };
-  if (b.phase === "active" && b.fresh && clock - b.enteredAt < ROAR_END) {
+  const entranceSpec = entranceFor(b.bossId);
+  if (b.phase === "active" && b.fresh && clock - b.enteredAt < entranceSpec.times.endAt) {
     const lay = entranceBodyLayout(b, m, place, FLOOR_Y(), clock);
     if (!lay.draw || !lay.frame) return;
-    for (const g of lay.ghosts) drawBody(lay.frame, lay.x, g.feetY, g.alpha, false);
-    const tinted = lay.tinted || clock - b.tintStart < TINT_MS;
-    if (lay.clipFloor !== null) {
+    for (const g of lay.ghosts) drawBody(lay.frame, g.x, g.feetY, g.alpha, false);
+    const tinted = switches.overlayFx && (lay.tinted || clock - b.tintStart < TINT_MS);
+    if (lay.clipLens) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(
+        lay.clipLens.cx - lay.clipLens.halfW,
+        lay.clipLens.top,
+        lay.clipLens.halfW * 2,
+        lay.clipLens.bottom - lay.clipLens.top,
+      );
+      ctx.clip();
+      drawBody(lay.frame, lay.x, lay.feetY, lay.alpha, tinted);
+      ctx.restore();
+    } else if (lay.clipFloor !== null) {
       ctx.save();
       ctx.beginPath();
       ctx.rect(0, 0, width, lay.clipFloor);
@@ -198,6 +212,7 @@ export function drawBossBack(clock: number) {
       drawBody(lay.frame, lay.x, lay.feetY, lay.alpha, tinted);
       ctx.restore();
     } else drawBody(lay.frame, lay.x, lay.feetY, lay.alpha, tinted);
+    drawEntranceMid(b, m, place, FLOOR_Y(), clock);
     return;
   }
   const bf = bodyFrame(b, clock);
@@ -213,7 +228,7 @@ export function drawBossBack(clock: number) {
   ctx.translate(Math.round(bf.x + shift), Math.round(FLOOR_Y()));
   if (bf.tilt) ctx.rotate(bf.tilt);
   ctx.scale(bf.mirror * m.scale, m.scale);
-  const tinted = bf.tinted ? recoloredFrame(sprite.image, bf.frame, "", FLASH_FILTER.hit) : null;
+  const tinted = switches.overlayFx && bf.tinted ? recoloredFrame(sprite.image, bf.frame, "", FLASH_FILTER.hit) : null;
   if (tinted) ctx.drawImage(tinted, 0, 0, tinted.width, tinted.height, -m.centerX, -m.bottomY, bf.frame.w, bf.frame.h);
   else
     ctx.drawImage(

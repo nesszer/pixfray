@@ -16,26 +16,17 @@ import {
 import type { BossHit, BossResult, BossShow } from "./parse.ts";
 import { truncateText } from "./text.ts";
 import {
-  BAR_FILL_END,
   COIN_FLIGHT_MS,
   COIN_MAX,
   EARLY_HIT_GAP_MS,
-  EARLY_HIT_LAND_AT,
-  ENTRANCE_MS,
   FLIGHT_MS,
-  FREEZE_END,
   FRESH_MS,
   HIT_ANIM_MS,
   LABEL_OFFSETS,
   LAUNCH_MS,
-  NAME_AT,
   NAME_ROW_LIFE_MS,
   NUMBER_LIFE_MS,
-  POP_START,
-  ROAR_END,
-  ROAR_START,
   SAME_FIGHT_MS,
-  SIGN_AT,
   SILENT_MS,
   SPLAT_LIFE_MS,
   TIMEOUT_LAUGH_MS,
@@ -49,17 +40,19 @@ import {
 } from "./overlay-boss-rules.ts";
 import {
   bossStageJoltFor,
-  cellPx,
   clearEntrance,
   drawEntranceBigName,
   clearDust,
   dustCount,
+  entranceBodyX,
   entranceShowing,
+  isFighterFrozen,
   spawnDust,
   stepDust,
-  roarOffsetX,
   stepEntrance,
+  stepEntranceEffects,
 } from "./overlay-boss-entrance.ts";
+import { entranceFor } from "./overlay-boss-entrances.ts";
 import { drawSign, drawTimeoutText, drawWinText, layoutOf } from "./overlay-boss-paint.ts";
 import type { Metrics } from "./overlay-boss-paint.ts";
 export { drawBossBack, drawBossThrows } from "./overlay-boss-paint.ts";
@@ -200,10 +193,7 @@ export function bodyX(b: Boss, clock: number) {
   const m = layoutOf(b);
   const place = bossPlaceX(m.cellW, m.scale, width);
   if (b.phase === "active") {
-    if (b.fresh) {
-      const elapsed = clock - b.enteredAt;
-      if (elapsed >= ROAR_START && elapsed < ROAR_END) return place + roarOffsetX(elapsed, m.scale);
-    }
+    if (b.fresh) return entranceBodyX(b, m, place, clock);
     return place;
   }
   if (b.phase === "timeout") {
@@ -236,6 +226,7 @@ function trailValue(b: Boss, clock: number, current: number) {
 }
 
 function createBoss(show: BossShow, now: number, fresh: boolean): Boss {
+  const spec = entranceFor(show.bossId);
   return {
     openedAt: show.openedAt,
     closesAt: show.closesAt,
@@ -243,7 +234,7 @@ function createBoss(show: BossShow, now: number, fresh: boolean): Boss {
     name: show.name,
     hp: show.hp,
     maxHp: show.maxHp,
-    enteredAt: fresh ? show.openedAt : now - ENTRANCE_MS,
+    enteredAt: fresh ? show.openedAt : now - spec.times.endAt,
     fresh,
     phase: "active",
     endAt: 0,
@@ -433,7 +424,8 @@ function applyHit(show: BossShow, now: number) {
   b.maxHp = show.maxHp;
   const p = findPlayer(hit.userId);
   const onStage = Boolean(p);
-  const early = b.fresh && b.phase === "active" && now < b.enteredAt + EARLY_HIT_LAND_AT;
+  const times = entranceFor(b.bossId).times;
+  const early = b.fresh && b.phase === "active" && now < b.enteredAt + times.earlyLandAt;
   const m = layoutOf(b);
   const place = placeXOf(b);
   const baseX = early ? place : bodyX(b, now);
@@ -443,9 +435,9 @@ function applyHit(show: BossShow, now: number) {
   let swingAt = now;
   if (early) {
     const i = throws.filter((t) => t.early).length;
-    launchAt = Math.max(now + LAUNCH_MS, b.enteredAt + ROAR_START + EARLY_HIT_GAP_MS * i);
+    launchAt = Math.max(now + LAUNCH_MS, b.enteredAt + times.earlyLaunchAt + EARLY_HIT_GAP_MS * i);
     swingAt = launchAt - LAUNCH_MS;
-  } else if (p && !duelFor(p) && !inReplay(p) && !(p.koUntil > now)) {
+  } else if (p && !duelFor(p) && !inReplay(p) && !(p.koUntil > now) && !isFighterFrozen(p, now)) {
     p.direction = 1;
     p.anim = { kind: "attack", start: now, until: now + HIT_ANIM_MS };
     p.holdUntil = Math.max(p.holdUntil || 0, now + HIT_ANIM_MS);
@@ -471,8 +463,8 @@ function applyHit(show: BossShow, now: number) {
     if (throws.length >= MAX_AIR_TOMATOES) {
       undrawnHits.push({
         ...throwHit,
-        launchAt: b.enteredAt + EARLY_HIT_LAND_AT,
-        landAt: b.enteredAt + EARLY_HIT_LAND_AT,
+        launchAt: b.enteredAt + times.earlyLandAt,
+        landAt: b.enteredAt + times.earlyLandAt,
         swingAt: 0,
         swung: true,
       });
@@ -500,9 +492,10 @@ export function acceptBoss(show: BossShow, now = Date.now(), suppressFresh = fal
     if (show.hit) applyHit(show, now);
     b.hp = show.hp;
     b.result = show.result;
-    b.beatenEarly = show.result.won && b.fresh && now < b.enteredAt + NAME_AT;
+    const times = entranceFor(b.bossId).times;
+    b.beatenEarly = show.result.won && b.fresh && now < b.enteredAt + times.nameAt;
     if (!show.result.won) {
-      if (b.fresh && now < b.enteredAt + FREEZE_END) {
+      if (now < b.enteredAt + times.standsAt) {
         clearEntrance(true, now);
         clearBoss();
         return;
@@ -536,7 +529,7 @@ export function acceptBoss(show: BossShow, now = Date.now(), suppressFresh = fal
     const b = boss;
     if (!b || b.phase !== "active" || b.result) return;
     if (show.bossId && b.bossId !== show.bossId) return;
-    if (b.fresh && now < b.enteredAt + FREEZE_END) {
+    if (now < b.enteredAt + entranceFor(b.bossId).times.standsAt) {
       clearEntrance(true, now);
       clearBoss();
       return;
@@ -570,23 +563,7 @@ export function step(clock: number) {
     if (b.phase === "active" && b.fresh) {
       const m = layoutOf(b);
       const place = placeXOf(b);
-      const c = cellPx();
-      stepEntrance(b, m, place, FLOOR_Y(), clock, (dustPlace, dustM, moveAt, dustClock) => {
-        spawnDust(dustPlace, dustM.bodyW, dustClock, {
-          count: 40,
-          minSpeed: 300,
-          maxSpeed: 1500,
-          sizes: [2 * c, 3 * c, 4 * c],
-          spread: 0.4,
-          life: 700,
-          moveAt,
-          drag: 3,
-          riseMax: 40,
-          alpha0: 0.9,
-          atFloor: true,
-          entrance: true,
-        });
-      });
+      stepEntrance(b, m, place, FLOOR_Y(), clock);
     }
     for (const t of throws) {
       if (t.swung || clock < t.swingAt) continue;
@@ -594,6 +571,7 @@ export function step(clock: number) {
       if (!t.onStage) continue;
       const p = findPlayer(t.userId);
       if (!p || duelFor(p) || inReplay(p) || p.koUntil > clock) continue;
+      if (isFighterFrozen(p, clock)) continue;
       p.direction = 1;
       p.anim = { kind: "attack", start: clock, until: clock + HIT_ANIM_MS };
       p.holdUntil = Math.max(p.holdUntil || 0, clock + HIT_ANIM_MS);
@@ -619,7 +597,7 @@ export function step(clock: number) {
       b.hp <= 0 &&
       throws.length === 0 &&
       undrawnHits.length === 0 &&
-      (!b.fresh || clock >= b.enteredAt + ROAR_END)
+      (!b.fresh || clock >= b.enteredAt + entranceFor(b.bossId).times.releaseAt)
     ) {
       b.phase = "win";
       b.endAt = clock;
@@ -659,6 +637,7 @@ export function step(clock: number) {
     if (clock - sp.born >= sp.life) splats.splice(i, 1);
   }
   stepDust(clock);
+  stepEntranceEffects(clock);
   if (boss?.overflow && clock - boss.overflow.start >= NAME_ROW_LIFE_MS) boss.overflow = null;
 }
 
@@ -680,15 +659,17 @@ export function drawBossFront(clock: number) {
     const trailHp = trailValue(b, clock, hp);
     if (b.fresh) {
       const elapsed = clock - b.enteredAt;
+      const times = entranceFor(b.bossId).times;
       if (b.beatenEarly) return;
-      if (elapsed < SIGN_AT) {
-        if (elapsed >= NAME_AT) drawEntranceBigName(b, m, place, clock);
+      if (elapsed < times.signAt) {
+        if (elapsed >= times.nameAt) drawEntranceBigName(b, m, place, clock);
         return;
       }
-      if (elapsed < ENTRANCE_MS) {
-        const fillProgress = elapsed < BAR_FILL_END ? clamp01((elapsed - SIGN_AT) / (BAR_FILL_END - SIGN_AT)) : 1;
-        const showTrail = elapsed >= BAR_FILL_END;
-        const hitPopAge = elapsed >= POP_START ? elapsed - POP_START : null;
+      if (elapsed < times.endAt) {
+        const fillProgress =
+          elapsed < times.barFillEnd ? clamp01((elapsed - times.signAt) / (times.barFillEnd - times.signAt)) : 1;
+        const showTrail = elapsed >= times.barFillEnd;
+        const hitPopAge = elapsed >= times.popStart ? elapsed - times.popStart : null;
         drawSign({
           clock,
           bx: bodyX(b, clock),

@@ -118,16 +118,17 @@ let stageCanvas: Record<string, unknown>;
 let pathRects: { x: number; y: number; w: number; h: number }[] = [];
 let pathPoints: number[][] = [];
 const makeOffscreen = (w: number, h: number) => {
-  const canvas: Record<string, unknown> = { width: w, height: h, style: {}, __filter: "", __sprite: "" };
+  const canvas: Record<string, unknown> = { width: w, height: h, style: {}, __filter: "", __sprite: "", __sx: -1 };
   const octx: Record<string, unknown> = {
     canvas,
     filter: "none",
     globalAlpha: 1,
-    drawImage(image: unknown) {
+    drawImage(image: unknown, ...args: number[]) {
       // as: the fake image object is read for its test markers
       const src = image as Record<string, unknown> | null;
       canvas.__filter = String(octx.filter ?? "");
       canvas.__sprite = src && typeof src.__sprite === "string" ? src.__sprite : "";
+      canvas.__sx = args.length >= 8 ? (args[0] ?? -1) : -1;
     },
     getImageData(_x: number, _y: number, ww: number, hh: number) {
       const data = new Uint8ClampedArray(Math.max(0, ww * hh * 4));
@@ -490,28 +491,40 @@ const BOSS_SPECS: [string, number, number][] = [
   ["eight-head-serpent", 126, 48],
   ["bronze-giant", 126, 75],
 ];
-const spriteImages: Record<string, Record<string, unknown>> = {};
-for (const [id, w, h] of BOSS_SPECS) {
+const SPRITE_COUNTS: Record<string, [number, number, Record<string, number>]> = {
+  golem: [126, 100, { idle: 1, walk: 1, attack: 12, ko: 1 }],
+  "frost-dragon": [126, 90, { idle: 1, walk: 4, attack: 5, ko: 1 }],
+  "ancient-treant": [88, 90, { idle: 1, walk: 1, attack: 10, ko: 1 }],
+  "shuten-oni": [128, 85, { idle: 1, walk: 1, attack: 3, ko: 1 }],
+  "eight-head-serpent": [126, 48, { idle: 1, walk: 1, attack: 3, ko: 1 }],
+  "bronze-giant": [126, 75, { idle: 1, walk: 1, attack: 4, ko: 1, jump: 1 }],
+  "mystery-boss": [126, 90, { idle: 1, walk: 1, attack: 3, ko: 1 }],
+};
+for (const [id, [w, h, counts]] of Object.entries(SPRITE_COUNTS)) {
+  let total = 0;
+  for (const n of Object.values(counts)) total += n;
   const image: Record<string, unknown> = {
     __sprite: id,
-    width: w * 7,
+    width: w * total,
     height: h,
-    naturalWidth: w * 7,
+    naturalWidth: w * total,
     naturalHeight: h,
     src: "",
   };
-  spriteImages[id] = image;
-  const frames = Array.from({ length: 7 }, (_, i) => ({ x: i * w, y: 0, w, h }));
-  const idle = [frames[0], frames[1]];
-  const walk = [frames[2], frames[3]];
-  const attack = [frames[4], frames[5], frames[6]];
+  const frames = Array.from({ length: total }, (_, i) => ({ x: i * w, y: 0, w, h }));
+  const animations: Record<string, { x: number; y: number; w: number; h: number }[]> = {};
+  let cursor = 0;
+  for (const [name, n] of Object.entries(counts)) {
+    animations[name] = frames.slice(cursor, cursor + n);
+    cursor += n;
+  }
   spritesMod.sprites.set(id, {
     image,
     loaded: true,
     failed: false,
     fps: 8,
-    frames: [frames[0]],
-    animations: { idle, walk, attack, ko: [frames[0]] },
+    frames,
+    animations,
     load() {},
   });
 }
@@ -559,11 +572,12 @@ const fullFrame = (t: number) => {
   for (const cb of cbs) cb(t);
   return ops;
 };
+// The drop fallback is tested with an unknown boss id; the six catalog ids have their own entrances.
 const OPEN = (over: Record<string, unknown> = {}) => ({
   openedAt: clock,
   closesAt: clock + 90_000,
-  bossId: "frost-dragon",
-  name: "Frost Dragon",
+  bossId: "mystery-boss",
+  name: "Mystery Boss",
   hp: 560,
   maxHp: 560,
   ...over,
@@ -682,7 +696,7 @@ test("warning beats: shadow grows, grit hops, fighters hop, turn and hold with '
   // frame 0: rumble starts, no body yet
   let list = bossFrame(base);
   assert.ok(hasRumbleAt(base), "rumble sound must start at the entrance opening");
-  assert.equal(bodyDraws(list, "frost-dragon").length, 0, "no boss body before 1700 ms");
+  assert.equal(bodyDraws(list, "mystery-boss").length, 0, "no boss body before 1700 ms");
   assert.equal(texts(list).length, 0, "no text at the opening");
   const checkShadow = (at: number, frac: number, alpha: number) => {
     const rows = shadowRects(bossFrame(base + at));
@@ -742,14 +756,14 @@ test("warning beats: shadow grows, grit hops, fighters hop, turn and hold with '
         list = bossFrame(base + t);
         assert.equal(far.vy, beforeHush, "no new hop during the hush");
         assert.equal(texts(list).length, 0, `no text at ${t}`);
-        if (t === 1690) assert.equal(bodyDraws(list, "frost-dragon").length, 0, "no body before 1700");
+        if (t === 1690) assert.equal(bodyDraws(list, "mystery-boss").length, 0, "no body before 1700");
       }
       assert.equal(audioBetween(base + 1450, base + 1700).length, 0, "hush starts no new sound");
     }
   }
   assert.ok(maxGrit <= 48, "grit cap is 48 live");
   list = bossFrame(base + 1700);
-  assert.equal(bodyDraws(list, "frost-dragon").length > 0, true, "boss appears at 1700");
+  assert.equal(bodyDraws(list, "mystery-boss").length > 0, true, "boss appears at 1700");
   assert.equal(shadowRects(list).length, 3, "shadow holds through the fall");
   assert.equal(filterSets.length, 0, "no stage ctx.filter");
   assert.equal(shadowBlurSets.length, 0, "no shadowBlur");
@@ -767,13 +781,13 @@ test("fall, slam freeze, jolt, dust, chunks, knockback, roar, name and sign", ()
   openBoss(base);
   // fall from above: 1700 feet at -8, 1850 midway, 2000 lands
   let list = bossFrame(base + 1700);
-  let body = bodyDraws(list, "frost-dragon");
+  let body = bodyDraws(list, "mystery-boss");
   assert.equal(body.length, 1, "one body draw at 1700");
   let w = rectWorld(body[0]);
   assert.ok(w.bottom <= 0, "boss starts fully above the screen, feet y=" + w.bottom);
   assert.ok(Math.abs(w.centerX - place) <= 2, "boss falls at x=place");
   list = bossFrame(base + 1850);
-  body = bodyDraws(list, "frost-dragon");
+  body = bodyDraws(list, "mystery-boss");
   assert.ok(body.length >= 3, "fx on draws two afterimages during the fall");
   const alphas = body.map((b) => Number(b.alpha)).sort((a, b) => a - b);
   assert.ok(
@@ -798,7 +812,7 @@ test("fall, slam freeze, jolt, dust, chunks, knockback, roar, name and sign", ()
     "slam square oscillator at 2000",
   );
   assert.ok(noiseNodesAt(base + 2000).length > 0, "slam noise at 2000");
-  body = bodyDraws(list, "frost-dragon");
+  body = bodyDraws(list, "mystery-boss");
   assert.ok(body.length >= 1, "body drawn at slam");
   w = rectWorld(body[0]);
   assert.ok(w.bottom > floorY + 5, "slam body is sunk into the floor");
@@ -818,14 +832,14 @@ test("fall, slam freeze, jolt, dust, chunks, knockback, roar, name and sign", ()
     "hit tint on boss body during the first 60 ms",
   );
   // dust and chunks spawn frozen at 2000, then move after 2120
-  const sunkY = rectWorld(bodyDraws(list, "frost-dragon")[0]).bottom;
+  const sunkY = rectWorld(bodyDraws(list, "mystery-boss")[0]).bottom;
   list = bossFrame(base + 2010);
   const dust0 = dustRects(list);
   assert.equal(dust0.length, 40, "40 dust squares at slam");
   assert.equal(chunkCount(list), 14, "14 floor chunks at slam");
   const dustBefore = dust0.map((d) => rectWorld(d)).map((r) => [r.x, r.y]);
   list = bossFrame(base + 2080);
-  const frozen = bodyDraws(list, "frost-dragon")[0];
+  const frozen = bodyDraws(list, "mystery-boss")[0];
   assert.ok(frozen, "body still drawn in freeze");
   assert.ok(Math.abs(rectWorld(frozen).bottom - sunkY) <= 0.5, "body frozen for 120 ms");
   assert.equal(
@@ -851,7 +865,7 @@ test("fall, slam freeze, jolt, dust, chunks, knockback, roar, name and sign", ()
   assert.ok(midShadow.length === 3 && Number(midShadow[0]?.alpha) > 0 && Number(midShadow[0]?.alpha) < 0.6);
   list = bossFrame(base + 2350);
   assert.equal(shadowRects(list).filter((r) => Number(r.alpha) > 0.01).length, 0, "shadow gone at 2350");
-  body = bodyDraws(list, "frost-dragon");
+  body = bodyDraws(list, "mystery-boss");
   assert.ok(body.length >= 1, "body at 2350");
   assert.ok(Math.abs(rectWorld(body[0]).bottom - floorY) <= 1, "body back on the floor at 2350");
   assert.equal(texts(list).length, 0, "no name, bar or !hit at 2350");
@@ -878,7 +892,7 @@ test("fall, slam freeze, jolt, dust, chunks, knockback, roar, name and sign", ()
   // roar 2350-3150: attack frames, lean back, lunge left, shout arcs
   const seenFrames = new Set<number>();
   list = bossFrame(base + 2400);
-  const f2400 = bodyDraws(list, "frost-dragon")[0];
+  const f2400 = bodyDraws(list, "mystery-boss")[0];
   // as: drawImage ops record their source frame with numeric fields
   if (f2400) seenFrames.add(Number((f2400.source as Record<string, number> | null)?.x ?? -1));
   list = bossFrame(base + 2500);
@@ -891,17 +905,17 @@ test("fall, slam freeze, jolt, dust, chunks, knockback, roar, name and sign", ()
     filterNodesAt(base + 2500).some((f) => f.type === "bandpass"),
     "roar bandpass noise at 2500",
   );
-  const leaned = bodyDraws(list, "frost-dragon")[0];
+  const leaned = bodyDraws(list, "mystery-boss")[0];
   assert.ok(leaned, "body at 2500");
   assert.ok(rectWorld(leaned).centerX > place + 4 * scale - 2, "lean back right at 2500");
   list = bossFrame(base + 2580);
-  const lunged = bodyDraws(list, "frost-dragon")[0];
+  const lunged = bodyDraws(list, "mystery-boss")[0];
   assert.ok(lunged, "body at 2580");
   assert.ok(rectWorld(lunged).centerX < place - 4 * scale, "lunge left past place at 2580");
   const shots2580 = shoutRects(list);
   assert.ok(shots2580.length > 0 && shots2580.length <= 21, "pixel shout squares capped at 21");
   list = bossFrame(base + 2700);
-  const f2700 = bodyDraws(list, "frost-dragon")[0];
+  const f2700 = bodyDraws(list, "mystery-boss")[0];
   // as: drawImage ops record their source frame with numeric fields
   if (f2700) seenFrames.add(Number((f2700.source as Record<string, number> | null)?.x ?? -1));
   list = bossFrame(base + 2800);
@@ -921,13 +935,13 @@ test("fall, slam freeze, jolt, dust, chunks, knockback, roar, name and sign", ()
     true,
     "name lands with hit sound",
   );
-  const bigAtStart = textOf(list, "Frost Dragon");
+  const bigAtStart = textOf(list, "Mystery Boss");
   assert.ok(bigAtStart.length > 0, "big boss name at 2950");
   const startFonts = bigAtStart.map((o) => Number(o.effectiveFontPx));
   assert.ok(Math.max(...startFonts) > 96 * 1.3, "big name appears at 1.6x: " + startFonts.join(","));
   assert.equal(fillRectsOf(list, "#fb7185").length, 0, "no red bar fill at 2950");
   list = bossFrame(base + 3000);
-  const f3000 = bodyDraws(list, "frost-dragon")[0];
+  const f3000 = bodyDraws(list, "mystery-boss")[0];
   // as: drawImage ops record their source frame with numeric fields
   if (f3000) seenFrames.add(Number((f3000.source as Record<string, number> | null)?.x ?? -1));
   assert.ok(seenFrames.size >= 3, "3 attack frames play across the roar");
@@ -937,7 +951,7 @@ test("fall, slam freeze, jolt, dust, chunks, knockback, roar, name and sign", ()
     "no Type !hit at 3000",
   );
   list = bossFrame(base + 3070);
-  const held = textOf(list, "Frost Dragon");
+  const held = textOf(list, "Mystery Boss");
   assert.ok(held.length > 0, "big name holds after pop");
   const heldFonts = held.map((o) => Number(o.effectiveFontPx));
   assert.ok(Math.abs(Math.max(...heldFonts) - 96) <= 2, "big name reaches 96 px: " + heldFonts.join(","));
@@ -958,25 +972,24 @@ test("fall, slam freeze, jolt, dust, chunks, knockback, roar, name and sign", ()
   list = bossFrame(base + 3100);
   assert.equal(fillRectsOf(list, "#fb7185").length, 0, "no red bar fill at 3100");
   list = bossFrame(base + 3150);
-  body = bodyDraws(list, "frost-dragon");
+  body = bodyDraws(list, "mystery-boss");
   assert.ok(body.length >= 1, "body at 3150");
   assert.ok(Math.abs(rectWorld(body[0]).centerX - place) <= 2, "body returns to place at 3150");
   list = bossFrame(base + 3300);
   assert.equal(shoutRects(list).length, 0, "shout squares gone by 3300");
   list = bossFrame(base + 3400);
   assert.ok(
-    textOf(list, "Frost Dragon").some((o) => isColor(o.fillStyle, "#fb7185")),
+    textOf(list, "Mystery Boss").some((o) => isColor(o.fillStyle, "#fb7185")),
     "red layer still at 3400",
   );
   list = bossFrame(base + 3550);
-  const sliding = textOf(list, "Frost Dragon");
+  const sliding = textOf(list, "Mystery Boss");
   assert.ok(sliding.length > 0, "name slides into the sign");
   const slideFont = Math.max(...sliding.map((o) => Number(o.effectiveFontPx)));
   assert.ok(slideFont < 90 && slideFont > 22, "slide font shrinks between 96 and 22: " + slideFont);
-  assert.equal(
+  assert.ok(
     sliding.some((o) => isColor(o.fillStyle, "#fb7185")),
-    false,
-    "red drop layer dropped as slide starts",
+    "accent edge stays through the slide",
   );
   list = bossFrame(base + 3600);
   assert.equal(fillRectsOf(list, "#fb7185").length, 0, "no red bar fill at 3600");
@@ -994,10 +1007,10 @@ test("fall, slam freeze, jolt, dust, chunks, knockback, roar, name and sign", ()
   const fillAtStart = fillRectsOf(list, "#fb7185").reduce((m, o) => Math.max(m, rectWorld(o).w), 0);
   assert.equal(fillAtStart, 0, "bar starts empty at 3650");
   list = bossFrame(base + 3660);
-  const signName = textOf(list, "Frost Dragon");
+  const signName = textOf(list, "Mystery Boss");
   assert.ok(signName.length > 0, "sign name at 3660");
   assert.ok(Math.max(...signName.map((o) => Number(o.effectiveFontPx))) <= 24, "sign name is 22k px");
-  assert.equal(textOf(list, "Frost Dragon").length <= 2, true, "only one name (outline + fill) on screen");
+  assert.equal(textOf(list, "Mystery Boss").length <= 2, true, "only one name (outline + fill) on screen");
   list = bossFrame(base + 3800);
   const fillMid = fillRectsOf(list, "#fb7185").reduce((m, o) => Math.max(m, rectWorld(o).w), 0);
   assert.ok(fillMid > 0, "bar fills after 3650");
@@ -1206,7 +1219,7 @@ test("reloads, second overlays, stale opens and suppressFresh show the finished 
   assert.equal(gritRects(list).length, 0, "stale open draws no grit");
   assert.equal(dustRects(list).length, 0, "stale open draws no dust");
   assert.equal(p.holdUntil ?? 0, 0, "stale open does not hold fighters");
-  assert.ok(bodyDraws(list, "frost-dragon").length > 0, "stale open draws the standing boss");
+  assert.ok(bodyDraws(list, "mystery-boss").length > 0, "stale open draws the standing boss");
   assert.ok(
     texts(list).some((o) => String(o.text).includes("!hit")),
     "stale open shows the finished sign",
@@ -1374,7 +1387,7 @@ test("a boss beaten during the entrance shows no name or sign, then wins once af
   for (const t of [0, 150, 600, 1000, 1350, 1700, 2000, 2120, 2350, 2900, 2950, 3100, 3140]) {
     const list = bossFrame(base + t);
     if (t >= 2950) {
-      assert.equal(textOf(list, "Frost Dragon").length, 0, `no big name for a beaten boss at ${t}`);
+      assert.equal(textOf(list, "Mystery Boss").length, 0, `no big name for a beaten boss at ${t}`);
       assert.equal(fillRectsOf(list, "#fb7185").length, 0, `no sign for a beaten boss at ${t}`);
     }
     if (t < 3150) assert.equal(bossMod.bossDebug().phase, "active", `still active at ${t}`);
@@ -1406,7 +1419,7 @@ test("early silent close clears everything before 2120, walks off from 2120, and
   const list = bossFrame(base + 820);
   assert.equal(shadowRects(list).length, 0, "no shadow left");
   assert.equal(dustRects(list).length, 0, "no entrance particles left");
-  assert.equal(bodyDraws(list, "frost-dragon").length, 0, "no boss body left");
+  assert.equal(bodyDraws(list, "mystery-boss").length, 0, "no boss body left");
   assert.ok(!(p.holdUntil > base + 820), "entrance-held fighter is released");
   assert.equal(duelist.holdUntil, base + 9000, "a non-entrance duel hold stays");
   // silent close at >= 2120 plays the present walk-off from place
@@ -1468,7 +1481,7 @@ test("fx=off removes jolt, grit, dust, chunks, afterimages, shout arcs, hops and
   assert.equal(p.vy, 0, "no hop with fx off at beat 4");
   // fall: no afterimages
   list = bossFrame(base + 1850);
-  assert.equal(bodyDraws(list, "frost-dragon").length, 1, "no afterimages with fx off");
+  assert.equal(bodyDraws(list, "mystery-boss").length, 1, "no afterimages with fx off");
   // slam: no tint? no jolt, no dust/chunks, no knock-back
   list = bossFrame(base + 2000);
   assert.equal(dustRects(list).length, 0, "no dust with fx off");
@@ -1483,10 +1496,10 @@ test("fx=off removes jolt, grit, dust, chunks, afterimages, shout arcs, hops and
     "roar sound still plays",
   );
   assert.equal(shoutRects(list).length, 0, "no shout arcs with fx off");
-  assert.ok(bodyDraws(list, "frost-dragon").length > 0, "roar body still draws");
+  assert.ok(bodyDraws(list, "mystery-boss").length > 0, "roar body still draws");
   // name and sign still run
   list = bossFrame(base + 3000);
-  assert.ok(textOf(list, "Frost Dragon").length > 0, "big name still draws with fx off");
+  assert.ok(textOf(list, "Mystery Boss").length > 0, "big name still draws with fx off");
   list = bossFrame(base + 4050);
   assert.ok(
     texts(list).some((o) => String(o.text).includes("!hit")),
@@ -1506,93 +1519,179 @@ test("fx=off removes jolt, grit, dust, chunks, afterimages, shout arcs, hops and
 });
 
 // ---------- 9. all six bosses ----------
-test("all six bosses drop, roar with 3 attack frames and draw crisp pixels with caps and no filter", () => {
-  for (const [id, w, h] of BOSS_SPECS) {
+test("each of the six bosses plays its own entrance frames with crisp pixels, caps and no filter", () => {
+  type SixCase = {
+    id: string;
+    name: string;
+    nameAt: number;
+    endAt: number;
+    checks: [number, string, number][];
+  };
+  const cases: SixCase[] = [
+    {
+      id: "golem",
+      name: "Golem",
+      nameAt: 3700,
+      endAt: 5020,
+      checks: [
+        [2600, "attack", 11],
+        [3440, "attack", 0],
+        [3700, "idle", 0],
+      ],
+    },
+    {
+      id: "frost-dragon",
+      name: "Frost Dragon",
+      nameAt: 4050,
+      endAt: 5370,
+      checks: [
+        [2500, "attack", 4],
+        [3000, "attack", 0],
+        [3150, "attack", 1],
+        [3400, "attack", 2],
+        [3900, "attack", 3],
+        [4000, "attack", 4],
+        [4050, "idle", 0],
+      ],
+    },
+    {
+      id: "ancient-treant",
+      name: "Ancient Treant",
+      nameAt: 4650,
+      endAt: 5970,
+      checks: [
+        [3650, "attack", 1],
+        [3750, "attack", 2],
+        [4000, "attack", 3],
+        [4200, "attack", 4],
+        [4240, "attack", 5],
+        [4700, "idle", 0],
+      ],
+    },
+    {
+      id: "shuten-oni",
+      name: "Shuten Oni",
+      nameAt: 3600,
+      endAt: 4920,
+      checks: [
+        [2540, "attack", 1],
+        [2800, "attack", 2],
+        [3060, "attack", 0],
+        [3200, "attack", 1],
+        [3400, "attack", 2],
+        [3900, "idle", 0],
+      ],
+    },
+    {
+      id: "eight-head-serpent",
+      name: "Eight Head Serpent",
+      nameAt: 4050,
+      endAt: 5370,
+      checks: [
+        [2700, "idle", 0],
+        [3080, "attack", 0],
+        [3160, "attack", 1],
+        [3260, "attack", 2],
+        [4100, "idle", 0],
+      ],
+    },
+    {
+      id: "bronze-giant",
+      name: "Bronze Giant",
+      nameAt: 4050,
+      endAt: 5370,
+      checks: [
+        [2650, "jump", 0],
+        [2800, "attack", 0],
+        [3050, "attack", 3],
+        [3220, "attack", 3],
+        [3500, "attack", 0],
+        [3650, "attack", 1],
+        [3850, "attack", 2],
+        [4300, "idle", 0],
+      ],
+    },
+  ];
+  for (const c of cases) {
+    const spec = BOSS_SPECS.find(([id]) => id === c.id);
+    assert.ok(spec, `${c.id}: spec exists`);
+    const [, w, h] = spec;
     resetAll();
     const base = 3_500_000;
     const scale = rules.bossScale(h, 60, 1080);
-    const place = rules.bossPlaceX(w, scale, 1920);
-    openBoss(base, { bossId: id, name: BOSSES.find(([bid]) => bid === id)?.[1] ?? id });
-    let maxGrit = 0,
-      maxDust = 0,
+    openBoss(base, { bossId: c.id, name: c.name });
+    let maxDust = 0,
       maxChunks = 0,
       maxShout = 0;
-    const seen = new Set<number>();
-    const times = [
-      0, 150, 310, 600, 760, 1000, 1160, 1350, 1510, 1700, 1850, 2000, 2080, 2200, 2350, 2400, 2500, 2580, 2700, 2800,
-      2950, 3000, 3070, 3150, 3400, 3550, 3660, 3800, 4050, 4270,
-    ];
-    for (const t of times) {
-      const list = bossFrame(base + t);
-      assert.equal(arcCalls, 0, `${id}: no ctx.arc at ${t}`);
-      assert.equal(filterSets.length, 0, `${id}: no stage ctx.filter at ${t}`);
-      assert.equal(shadowBlurSets.length, 0, `${id}: no shadowBlur at ${t}`);
-      for (const r of shadowRects(list)) {
-        const wr = rectWorld(r);
-        assert.ok(
-          Number.isInteger(wr.x) && Number.isInteger(wr.y) && Number.isInteger(wr.w) && Number.isInteger(wr.h),
-          `${id}: shadow rects are whole pixels`,
-        );
+    const times = new Set<number>([
+      0, 150, 310, 500, 600, 760, 900, 1000, 1160, 1350, 1510, 1700, 1850, 1900, 2000, 2050, 2080, 2200, 2300, 2350,
+      2400, 2500, 2580, 2600, 2650, 2700, 2800, 2900, 2950, 3000, 3050, 3070, 3100, 3150, 3200, 3230, 3300, 3400, 3440,
+      3500, 3600, 3650, 3700, 3750, 3800, 3850, 3900, 4000, 4050, 4100, 4200, 4230, 4250, 4300, 4360, 4500, 4650, 4700,
+      4900, 5100,
+    ]);
+    times.add(c.nameAt + 150);
+    times.add(c.endAt);
+    for (const [t] of c.checks) times.add(t);
+    const sorted = [...times].sort((a, b) => a - b);
+    let list: Op[] = [];
+    for (const t of sorted) {
+      list = bossFrame(base + t);
+      assert.equal(arcCalls, 0, `${c.id}: no ctx.arc at ${t}`);
+      assert.equal(filterSets.length, 0, `${c.id}: no stage ctx.filter at ${t}`);
+      assert.equal(shadowBlurSets.length, 0, `${c.id}: no shadowBlur at ${t}`);
+      for (const d of bodyDraws(list, c.id)) {
+        assert.equal(d.smoothing, false, `${c.id}: image smoothing is off for the boss`);
       }
-      for (const r of gritRects(list)) {
-        const wr = rectWorld(r);
-        assert.ok(Number.isInteger(wr.x) && Number.isInteger(wr.y), `${id}: grit is whole pixels`);
-      }
-      for (const d of bodyDraws(list, id)) {
-        assert.equal(d.smoothing, false, `${id}: image smoothing is off for the boss`);
-      }
-      if (t < 1700) maxGrit = Math.max(maxGrit, gritRects(list).length);
-      if (t === 2000 || t === 2080) {
-        maxDust = Math.max(maxDust, dustRects(list).length);
-        maxChunks = Math.max(maxChunks, chunkCount(list));
-      }
-      if (t >= 2500 && t <= 3100) maxShout = Math.max(maxShout, shoutRects(list).length);
-      if (t === 2400 || t === 2700 || t === 3000) {
-        const b = bodyDraws(list, id)[0];
+      maxDust = Math.max(maxDust, dustRects(list).length);
+      if (t < 3300) maxChunks = Math.max(maxChunks, chunkCount(list));
+      maxShout = Math.max(maxShout, shoutRects(list).length);
+      for (const [at, anim, idx] of c.checks) {
+        if (t !== at) continue;
+        const body = bodyDraws(list, c.id)[0];
+        assert.ok(body, `${c.id}: body drawn at ${at}`);
+        const frames = SPRITE_COUNTS[c.id]?.[2];
+        assert.ok(frames, `${c.id}: frame counts exist`);
+        let cursor = 0;
+        for (const [name, n] of Object.entries(frames)) {
+          if (name === anim) break;
+          cursor += n;
+        }
+        const wantX = (cursor + idx) * w;
+        // as: the fake image object carries its recorded source frame on __sx
+        const img = body.image as Record<string, unknown> | null;
         // as: drawImage ops record their source frame with numeric fields
-        if (b) seen.add(Number((b.source as Record<string, number> | null)?.x ?? -1));
+        const src = body.source as Record<string, number> | null;
+        const gotX = typeof img?.__sx === "number" && img.__sx >= 0 ? img.__sx : Number(src?.x ?? -1);
+        assert.equal(gotX, wantX, `${c.id}: ${anim} frame ${idx} at ${at}`);
       }
-      if (t === 2500) {
-        const b = bodyDraws(list, id)[0];
-        assert.ok(b && rectWorld(b).centerX > place, `${id}: leans back at 2500`);
-      }
-      if (t === 2580) {
-        const b = bodyDraws(list, id)[0];
-        assert.ok(b && rectWorld(b).centerX < place, `${id}: lunges forward at 2580`);
-      }
-      if (t === 3150) {
-        const b = bodyDraws(list, id)[0];
-        assert.ok(b && Math.abs(rectWorld(b).centerX - place) <= 2, `${id}: back at place at 3150`);
-      }
-      if (t === 3070) {
-        const name = BOSSES.find(([bid]) => bid === id)?.[1] ?? id;
-        const nt = textOf(list, name);
-        assert.ok(nt.length > 0, `${id}: big name drawn at 3070`);
-        const maxFont = Math.max(...nt.map((o) => Number(o.effectiveFontPx)));
-        assert.ok(maxFont <= 96 * 1.1, `${id}: big name fits the stage: ${maxFont}`);
+      if (t === c.nameAt + 150) {
+        const nt = textOf(list, c.name);
+        assert.ok(nt.length > 0, `${c.id}: big name drawn at nameAt+150`);
+        assert.ok(
+          Math.max(...nt.map((o) => Number(o.effectiveFontPx))) <= 96 * 1.5,
+          `${c.id}: big name fits the stage`,
+        );
         assert.ok(
           nt.every((o) => Number.isInteger(Number(o.fontPx))),
-          `${id}: whole-pixel font sizes`,
+          `${c.id}: whole-pixel font sizes`,
         );
       }
-      if (t === 4050) {
+      if (t === c.endAt) {
         assert.ok(
           texts(list).some((o) => String(o.text).includes("!hit")),
-          `${id}: Type !hit at 4050`,
+          `${c.id}: Type !hit at ${c.endAt}`,
         );
       }
     }
-    assert.ok(maxGrit <= 48, `${id}: grit cap ${maxGrit}`);
-    assert.ok(maxDust <= 40, `${id}: dust cap ${maxDust}`);
-    assert.ok(maxChunks <= 14, `${id}: chunk cap ${maxChunks}`);
-    assert.ok(maxShout <= 21, `${id}: shout cap ${maxShout}`);
-    // 3 attack frames for the 3-frame sheet
-    assert.ok(seen.size >= 3, `${id}: all 3 attack frames play during the roar`);
+    assert.ok(maxDust <= 40, `${c.id}: dust cap ${maxDust}`);
+    assert.ok(maxChunks <= 14, `${c.id}: chunk cap ${maxChunks}`);
+    assert.ok(maxShout <= 21, `${c.id}: shout cap ${maxShout}`);
+    assert.ok(scale >= 1, `${c.id}: scale`);
   }
 });
 
 // ---------- 10. demo and docs ----------
-test("demo boss=<id> opens at 2 s, hits from 6.6 s every 730 ms, falls near 27 s and ends by 33 s", async () => {
+test("demo boss=<id> opens at 2 s, hits from 8.4 s every 663 ms, falls near 27 s and ends by 33 s", async () => {
   const specs: [string, string][] = [
     ...BOSSES.map(([id, name]): [string, string] => [id, name]),
     ["not-a-boss", "Frost Dragon"],
@@ -1613,17 +1712,28 @@ test("demo boss=<id> opens at 2 s, hits from 6.6 s every 730 ms, falls near 27 s
     assert.equal(timeouts.length, 29, `${param}: one open timer and 28 hit timers`);
     const openTimer = timeouts.find((t) => t.at === base + 2000);
     assert.ok(openTimer, `${param}: boss opens at 2000 ms`);
-    const hitTimers = timeouts.filter((t) => t.at >= base + 6600).sort((a, b) => a.at - b.at);
+    const hitTimers = timeouts.filter((t) => t.at >= base + 8000).sort((a, b) => a.at - b.at);
     assert.equal(hitTimers.length, 28, `${param}: 28 hits`);
     for (let i = 0; i < hitTimers.length; i++) {
-      assert.equal(hitTimers[i]?.at, base + 6600 + i * 730, `${param}: hit ${i + 1} at 6600 + 730*i ms`);
+      assert.equal(hitTimers[i]?.at, base + 8400 + i * 663, `${param}: hit ${i + 1} at 8400 + 663*i ms`);
     }
-    // open the boss, then draw at 3 s into the entrance to read its big name
+    // open the boss, then draw at its own nameAt + 150 to read its big name
     clearTimer(openTimer.id);
     clock = openTimer.at;
     openTimer.fn(...openTimer.args);
-    assert.equal(bossMod.bossDebug().bossId, param === "not-a-boss" ? "frost-dragon" : param, `${param}: boss id`);
-    let list = bossFrame(base + 5000);
+    const bossId = param === "not-a-boss" ? "frost-dragon" : param;
+    assert.equal(bossMod.bossDebug().bossId, bossId, `${param}: boss id`);
+    const NAME_AT: Record<string, number> = {
+      golem: 3700,
+      "frost-dragon": 4050,
+      "ancient-treant": 4650,
+      "shuten-oni": 3600,
+      "eight-head-serpent": 4050,
+      "bronze-giant": 4050,
+    };
+    const nameAt = NAME_AT[bossId] ?? 4050;
+    const bigAt = base + 2000 + nameAt + 150;
+    const list = bossFrame(bigAt);
     assert.ok(
       textOf(list, expectedName).length > 0,
       `${param}: big name is ${expectedName}, got ${texts(list)
@@ -1631,7 +1741,7 @@ test("demo boss=<id> opens at 2 s, hits from 6.6 s every 730 ms, falls near 27 s
         .join("|")}`,
     );
     // play all hits with frames in between; find when the win phase starts and when it ends
-    let lastT = base + 5000;
+    let lastT = bigAt;
     const stepFrames = (to: number) => {
       for (let t = lastT + 50; t <= to; t += 50) bossFrame(t);
       lastT = to;
@@ -1675,33 +1785,76 @@ test("demo boss=<id> opens at 2 s, hits from 6.6 s every 730 ms, falls near 27 s
   timers = [];
 });
 
-test("docs describe the drop-in entrance, boss=<id> and fx=off entrance effects", () => {
+test("docs describe the six specialized entrances, the limits, the fx=off list, the new modules and one boss fragment", () => {
   const design = read("DESIGN.md");
   const section = design.slice(design.indexOf("## 6. Overlay"), design.indexOf("## 7."));
-  assert.match(section, /drops in from above the screen/i, "DESIGN.md section 6 must describe the drop-in");
-  assert.match(section, /within 4\.5 seconds/i, "DESIGN.md section 6 must give the 4.5 s bound");
-  assert.match(section, /jolt/i, "DESIGN.md section 6 must allow the one slam jolt");
+  assert.match(section, /Each chat boss has its own entrance/i, "DESIGN.md section 6 must describe the six entrances");
+  assert.match(section, /assembled from falling boulders/i, "DESIGN.md must describe the Golem entrance");
+  assert.match(section, /flies over and dives/i, "DESIGN.md must describe the Frost Dragon entrance");
+  assert.match(section, /grows out of the floor/i, "DESIGN.md must describe the Ancient Treant entrance");
+  assert.match(section, /steps out of a red cut/i, "DESIGN.md must describe the Shuten Oni entrance");
+  assert.match(section, /erupts from below/i, "DESIGN.md must describe the Eight Head Serpent entrance");
+  assert.match(section, /leaps in with his hammer/i, "DESIGN.md must describe the Bronze Giant entrance");
+  assert.match(section, /4\.5 to 6\.5 seconds/i, "DESIGN.md must give the 4.5 to 6.5 s bound");
+  assert.match(section, /two jolts/i, "DESIGN.md must state at most two jolts");
+  assert.match(section, /6 px/i, "DESIGN.md must give the 6 px jolt limit");
+  assert.match(section, /2 seconds/i, "DESIGN.md must give the 2 s sky limit");
+  assert.match(section, /no dimming/i, "DESIGN.md must say the game is not dimmed");
+  assert.doesNotMatch(section, /drops in from above the screen/i, "DESIGN.md must replace the old shared drop bullet");
+
   const pages = read("docs/PAGES.md");
   assert.match(pages, /boss=1/, "docs/PAGES.md must keep boss=1");
   assert.match(pages, /boss=<[^>]*id|boss=<id/i, "docs/PAGES.md must document boss=<id>");
-  assert.match(
-    pages,
-    /golem[\s\S]{0,200}frost[- ]dragon|frost[- ]dragon[\s\S]{0,200}golem/i,
-    "docs/PAGES.md must name the six bosses",
-  );
-  assert.match(pages, /drops in from above/i, "docs/PAGES.md must replace 'walks in'");
-  assert.doesNotMatch(pages, /walks in/i, "docs/PAGES.md must not say 'walks in'");
+  const bossRow = pages.split("\n").find((l) => l.includes("boss=<id>")) ?? "";
+  for (const [id] of BOSS_SPECS) assert.ok(bossRow.includes(id), `PAGES.md boss row must name ${id}`);
+  assert.match(bossRow, /own entrance/i, "PAGES.md must say each of the six ids plays its own entrance");
+  assert.match(bossRow, /makes its entrance at about 2 s/i, "PAGES.md must say the entrance is at about 2 s");
+  assert.match(bossRow, /hit it from about 8 s/i, "PAGES.md must say the demo hits start about 8 s");
+  assert.doesNotMatch(bossRow, /drops in from above/i, "PAGES.md boss row must drop the old shared drop wording");
   const fxRow = pages.split("\n").find((l) => l.includes("`fx=off`")) ?? "";
-  assert.match(fxRow, /grit/i, "PAGES.md fx=off row must mention ground grit");
-  assert.match(fxRow, /jolt/i, "PAGES.md fx=off row must mention the slam jolt");
-  assert.match(fxRow, /knock-?back/i, "PAGES.md fx=off row must mention knock-back");
-  assert.match(fxRow, /dust/i, "PAGES.md fx=off row must mention dust");
+  assert.match(fxRow, /boss splats/i, "PAGES.md fx=off row must mention boss splats");
+  assert.match(fxRow, /boss entrance particles/i, "PAGES.md fx=off row must mention boss entrance particles");
+  assert.match(fxRow, /boss jolts/i, "PAGES.md fx=off row must mention boss jolts");
+  assert.match(fxRow, /boss knock-?back/i, "PAGES.md fx=off row must mention boss knock-back");
+  assert.match(fxRow, /light/i, "PAGES.md fx=off row must mention light");
+  assert.match(fxRow, /water/i, "PAGES.md fx=off row must mention water");
+  assert.match(fxRow, /frost/i, "PAGES.md fx=off row must mention frost");
+  assert.match(fxRow, /recolor/i, "PAGES.md fx=off row must mention recolor");
+  assert.match(
+    fxRow,
+    /each boss still arrives in its own way/i,
+    "PAGES.md fx=off row must say each boss still arrives its own way",
+  );
+  assert.match(fxRow, /roars and gets its sign/i, "PAGES.md fx=off row must say each boss roars and gets its sign");
+
   const contracts = read("docs/CONTRACTS.md");
-  assert.match(contracts, /drops in from above/i, "docs/CONTRACTS.md must describe dropping in from above");
-  assert.doesNotMatch(contracts, /walks the boss in/i, "docs/CONTRACTS.md must not say the boss walks in");
+  assert.match(contracts, /plays its own entrance/i, "CONTRACTS.md must say each boss plays its own entrance");
+  assert.doesNotMatch(contracts, /drops in from above/i, "CONTRACTS.md must replace 'drops in from above'");
+  assert.match(contracts, /boss entrance particles/i, "CONTRACTS.md fx list must mention boss entrance particles");
+  assert.match(contracts, /boss jolts/i, "CONTRACTS.md fx list must mention boss jolts");
+  assert.match(contracts, /boss knock-?back/i, "CONTRACTS.md fx list must mention boss knock-back");
+  for (const f of [
+    "overlay-boss-entrances.ts",
+    "overlay-boss-particles.ts",
+    "overlay-boss-props.ts",
+    "overlay-boss-name.ts",
+    "overlay-boss-sounds.ts",
+  ]) {
+    assert.ok(contracts.includes(f), `CONTRACTS.md module row must list ${f}`);
+  }
+
   const fragment = read("changes/chat-boss.md");
-  assert.match(fragment, /drops (?:the boss )?in from above/i, "changes/chat-boss.md must say drops in from above");
-  assert.doesNotMatch(fragment, /walks in/i, "changes/chat-boss.md must not say walks in");
+  assert.ok(
+    fragment.includes(
+      "- New: Each of the six bosses arrives in its own way, from a golem built out of falling boulders to a serpent that bursts up from below.",
+    ),
+    "changes/chat-boss.md must add the six entrances line",
+  );
+  assert.match(
+    fragment,
+    /own entrance/i,
+    "changes/chat-boss.md overlay bullet must describe the specialized entrances",
+  );
   assert.match(fragment, /boss=<[^>]*id|boss=<id/i, "changes/chat-boss.md must document boss=<id>");
   const fragments = readdirSync(path.join(root, "changes")).filter((f) => f.endsWith(".md") && f !== "README.md");
   assert.equal(fragments.includes("chat-boss.md"), true, "the chat-boss fragment exists");
