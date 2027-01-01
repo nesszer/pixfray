@@ -225,3 +225,39 @@ test("win waits for the last tomato, then the clip ends and bossShowing goes idl
   drawBossBack(base + 730 + 5600);
   assert.equal(bossShowing(), false, "cleared after the 5.5 s clip");
 });
+
+test("overkill killing hit: bar never rises past the old health, number shows full damage", () => {
+  clearBoss();
+  stage.players.clear();
+  const p = stage.spawn("alice", { userId: "u1", label: "Alice" });
+  assert.ok(p, "a demo fighter is on stage");
+  const base = Date.now();
+  acceptBoss(OPEN({ openedAt: base - 6000, closesAt: base + 90_000, hp: 10, maxHp: 70 }), base);
+  acceptBoss(
+    OPEN({
+      openedAt: base - 6000,
+      closesAt: base + 90_000,
+      hp: 0,
+      maxHp: 70,
+      hit: { n: 1, userId: "u1", name: "alice", damage: 20 },
+      result: {
+        won: true,
+        hitters: 1,
+        top: { userId: "u1", name: "alice", damage: 20 },
+        pay: 10,
+        paid: ["u1"],
+      },
+    }),
+    base,
+  );
+  assert.ok(bossDebug().shownHp <= 10, "shown health stays at or below 10, got " + bossDebug().shownHp);
+  drawBossBack(base + 730);
+  assert.equal(bossDebug().shownHp, 0, "bar empties when the tomato lands");
+  drawBossBack(base + 990);
+  assert.ok(
+    bossDebug().labelTexts.some((t) => t.includes("20")),
+    "the damage label shows the full 20: " + bossDebug().labelTexts.join(", "),
+  );
+  clearBoss();
+  stage.players.clear();
+});

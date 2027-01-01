@@ -81,6 +81,7 @@ type Throw = {
   userId: string;
   name: string;
   damage: number;
+  hpDamage: number;
   onStage: boolean;
   launchAt: number;
   landAt: number;
@@ -236,7 +237,7 @@ export function bodyX(b: Boss, clock: number) {
 }
 function inAirDamage() {
   let sum = 0;
-  for (const t of throws) sum += t.damage;
+  for (const t of throws) sum += t.hpDamage;
   return sum;
 }
 function shownHpOf(b: Boss) {
@@ -450,6 +451,7 @@ function applyHit(show: BossShow, now: number) {
   if (hit.n <= b.hitSeen) return;
   b.hitSeen = hit.n;
   const before = shownHpOf(b);
+  const remaining = Math.max(0, b.hp);
   b.hp = show.hp;
   b.maxHp = show.maxHp;
   const p = findPlayer(hit.userId);
@@ -468,6 +470,7 @@ function applyHit(show: BossShow, now: number) {
     userId: hit.userId,
     name: hit.name,
     damage: hit.damage,
+    hpDamage: Math.min(hit.damage, remaining),
     onStage,
     launchAt: now + LAUNCH_MS,
     landAt: now + LAUNCH_MS + FLIGHT_MS,
