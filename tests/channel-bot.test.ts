@@ -712,3 +712,22 @@ test("the bot's chat line is cut to 480 characters without leaving half an emoji
   assert.equal(line, "a".repeat(479));
   assert.equal(line.isWellFormed(), true);
 });
+
+test("chat bot: a made-up oldName cannot push custom commands past the 50 cap", async () => {
+  const r = await botRoom({});
+  const admin = (action: string, payload: Extra) => r.admin(action, payload, OWNER);
+  for (let i = 0; i < 50; i++) {
+    const saved = await admin("saveCommand", { name: "!c" + i, reply: "reply " + i });
+    assert.equal(saved.body.ok, true, "command " + i + " saved");
+  }
+  const over = await admin("saveCommand", { name: "!over", reply: "x" });
+  assert.equal(over.body.error, "too_many_commands");
+  const fakeRename = await admin("saveCommand", { name: "!over", reply: "x", oldName: "!nope" });
+  assert.equal(fakeRename.body.error, "too_many_commands", "a made-up oldName does not free a slot");
+  const rows = r.sql("SELECT COUNT(*) AS n FROM bot_commands")[0];
+  assert.equal(rows.n, 50, "still 50 rows");
+  const realRename = await admin("saveCommand", { name: "!c50", reply: "renamed", oldName: "!c0" });
+  assert.equal(realRename.body.ok, true, "a real rename still works at the cap");
+  const after = r.sql("SELECT COUNT(*) AS n FROM bot_commands")[0];
+  assert.equal(after.n, 50);
+});

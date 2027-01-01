@@ -107,6 +107,25 @@ const BOT_RESERVED_LINES = 4; // of BOT_REPLIES_PER_30S, kept for the bot's own 
 const BOT_TARGET_ACTIONS: { [action: string]: string } = {
   give: "The bot doesn't take dollars. Give them to a rival!",
 };
+/** The refusal line when a command targets the bot account; the single check used by Twitch chat and local chat. */
+export function botTargetRefusal(
+  room: ChannelRoom,
+  target: string,
+  action: string,
+  config: Config,
+  platform: PlatformId,
+  botId: string,
+  debug: boolean,
+): string {
+  if (debug || !BOT_TARGET_ACTIONS[action] || !target) return "";
+  const saved = getProfileByUsername(room, target, config, platform)?.userId;
+  if (
+    (botId !== "" && saved === botId) ||
+    normalizeUsername(target, platform) === normalizeUsername(room.env?.BOT_LOGIN, platform)
+  )
+    return BOT_TARGET_ACTIONS[action]!; // the action is in BOT_TARGET_ACTIONS, so its line is a string
+  return "";
+}
 // !fray e2e (BOT_DEBUG): [who, action, target, expected reasons, gate]. B is the bot account, O the opponent. A gate step
 // starts or answers a duel the next steps need, so the run stops when it fails.
 const E2E_STEPS: [who: "B" | "O", action: string, target: "" | "O", want: string[], gate?: boolean][] = [
@@ -400,19 +419,22 @@ export async function botCommand(
   };
   // BOT_DEBUG (test site): the bot account also plays. "!fray spar" and "!fray e2e" replace the help reply.
   const botId = room.env?.BOT_DEBUG === "1" ? validUserId(msg.botId) : "";
-  const mode = botId ? sub : "";
+  const mode = botId ? sub : "",
+    botRefusal = botTargetRefusal(
+      room,
+      input.target,
+      action,
+      state.config,
+      platform,
+      validUserId(msg.botId),
+      botId !== "",
+    );
   let lines: string[];
   if (mode === "spar" || mode === "e2e")
     lines = await botDebug(room, channel, mode, { ev, words, botId, origin, subscriptionId });
-  else if (
-    !botId &&
-    BOT_TARGET_ACTIONS[action] &&
-    input.target &&
-    (getProfileByUsername(room, input.target, state.config, platform)?.userId === validUserId(msg.botId) ||
-      normalizeUsername(input.target, platform) === normalizeUsername(room.env?.BOT_LOGIN, platform)) // no saved profile yet: the login still names the bot
-  ) {
+  else if (botRefusal) {
     // The bot takes no dollars (bot fights use its fixed fighter, game.ts ensureBotFighter); the test site's sparring bot still plays.
-    lines = [BOT_TARGET_ACTIONS[action]!]; // checked in the condition above
+    lines = [botRefusal];
   } else {
     const since = room.readState(channel).revision;
     const out = await runCommand(room, channel, input, origin, {
@@ -823,9 +845,12 @@ export function editBotCommands(
   if (lootRuns(room.env, channel) && !exists) taken.add("!loot").add("!drop");
   if (taken.has(name)) return { ok: false, reason: "command_name_taken" };
   if (exists && oldName !== name) return { ok: false, reason: "command_exists" };
+  const oldExists =
+    Boolean(oldName && oldName !== name) &&
+    sql.exec("SELECT 1 FROM bot_commands WHERE name = ?", oldName).toArray().length > 0;
   const total = sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM bot_commands").toArray()[0]!.n; // COUNT(*) always returns one row
-  if (!exists && !oldName && total >= MAX_BOT_COMMANDS) return { ok: false, reason: "too_many_commands" };
-  if (oldName && oldName !== name) sql.exec("DELETE FROM bot_commands WHERE name = ?", oldName);
+  if (!exists && !oldExists && total >= MAX_BOT_COMMANDS) return { ok: false, reason: "too_many_commands" };
+  if (oldExists) sql.exec("DELETE FROM bot_commands WHERE name = ?", oldName);
   sql.exec(
     "INSERT INTO bot_commands (name, reply, updated_at, updated_by) VALUES (?, ?, ?, ?) ON CONFLICT(name) DO UPDATE SET reply = excluded.reply, updated_at = excluded.updated_at, updated_by = excluded.updated_by",
     name,
