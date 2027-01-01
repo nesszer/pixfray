@@ -15,6 +15,15 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.44.3 - 2027-01-01
+
+Small hardening fixes from the round-3 hunt: a made-up `oldName` can no longer bypass the 50 custom-command cap, the bridge quick `!give`/`!pay` path uses the same bot-target refusal as Twitch chat, a bridge line no longer marks `dev_chat` (so a later real Twitch reconnect does not drop a pending duel result), and a dev-token catalog/picker read is not stored in the colo cache.
+
+- `server/room-bot.ts`: count only a real rename as freeing a command slot; one exported `botTargetRefusal` used by both chat paths.
+- `server/local-chat.ts`: refuse bot-target gifts, and stop writing `dev_chat` for bridge lines.
+- `server/worker.ts`: catalog/picker cache store honors `share`/dev-token.
+- `docs/CONTRACTS.md`: write limits include `/api/sprite` and `/api/sprites`.
+
 ## 0.44.2 - 2027-01-01
 
 Overlay-key hardening: the channel's overlay key is returned only to its broadcaster or the site owner (not moderators), can be rotated with the `rotateOverlayKey` admin action so old copied links stop being trusted, and live upgrades use a short per-isolate key cache with a 64-hex shape check so anonymous attempts do not read AuthStore on every request.
