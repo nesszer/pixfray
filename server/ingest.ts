@@ -329,7 +329,7 @@ export async function handleIngest(
     return json({ error: "Room unavailable", reason: "room_unavailable" }, 502);
   }
   if (!response.ok) return json({ error: "Room refused the message", reason: "room_refused" }, response.status);
-  const data: { reply?: unknown; replies?: unknown; reason?: unknown } = await response
+  const data: { reply?: unknown; replies?: unknown; reason?: unknown; accepted?: unknown } = await response
     .json<{ reply?: unknown; replies?: unknown; reason?: unknown }>()
     .catch(() => ({}));
   const reply = typeof data.reply === "string" ? data.reply : "";
@@ -340,7 +340,7 @@ export async function handleIngest(
       : [];
   return json({
     ok: true,
-    accepted: true,
+    accepted: data.accepted !== false,
     reason: typeof data.reason === "string" ? data.reason : "ok",
     reply,
     replies,
