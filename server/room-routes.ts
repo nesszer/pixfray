@@ -60,7 +60,8 @@ import {
 import { json, refuse } from "./http.ts";
 import { overlayProgress, replayWelcome } from "./setup-steps.ts";
 import type { JsonObject, Look, ProfileRow, SavedProfile } from "./room-shared.ts";
-import { botCommands, editBotCommands, noteBotSent } from "./room-bot.ts";
+import { noteBotSent } from "./room-bot.ts";
+import { botCommands, editBotCommands } from "./room-commands.ts";
 import { ingestChat, runLocalChat } from "./local-chat.ts";
 import { cancelBoss } from "./room-boss.ts";
 import {
@@ -345,7 +346,13 @@ const ROUTES: { [route: string]: Handler } = {
     return json({ ...result.result, revision: result.state.revision });
   }),
   "GET /live": (room, { request, url, channel }) =>
-    room.upgrade(request, "live", channel, url.searchParams.get("role") === "overlay"),
+    room.upgrade(
+      request,
+      "live",
+      channel,
+      url.searchParams.get("role") === "overlay",
+      url.searchParams.get("trusted") === "1",
+    ),
   // Worker-only routes (never reachable from /api/admin): verified EventSub messages and subscription bookkeeping.
   // A chat line on a sentry channel, counted while it is live (server/sentry.ts). The Worker sends ids, the login and the rule features, never text.
   "POST /sentry/chat": parsed(parseSentryChat, async (room, { channel }, line) =>
@@ -587,7 +594,7 @@ const ADMIN_ACTIONS: { [action: string]: (room: ChannelRoom, ask: AdminAsk) => R
   setCounter: editCommands,
 };
 function editCommands(room: ChannelRoom, { channel, action, payload, actorId, actorName }: AdminAsk): Response {
-  const out = editBotCommands(room, channel, action, payload, actorName || actorId);
+  const out = editBotCommands(room, channel, action, payload, actorName || actorId, Date.now());
   return out.ok ? json({ ...out, botCommands: botCommands(room) }) : answer(out);
 }
 // Admin actions whose payload is rewritten before the reducer sees it; a Response ends the request there.

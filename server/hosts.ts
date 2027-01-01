@@ -20,7 +20,8 @@ export function hostChannel(env: HostEnv, url: URL): string {
 }
 // Where links for a channel point: its own domain if it has one, else the main site.
 export function siteOrigin(env: HostEnv, url: URL, channel: string): string {
-  return channelOrigins(env)[channel] || env.PUBLIC_ORIGIN || url.origin;
+  const origins = channelOrigins(env);
+  return (Object.hasOwn(origins, channel) ? origins[channel] : "") || env.PUBLIC_ORIGIN || url.origin;
 }
 // Sign-in returns to the domain it started on (cookies are per domain), when that domain is one of ours.
 export function authOrigin(env: HostEnv, url: URL): string {

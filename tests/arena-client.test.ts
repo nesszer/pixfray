@@ -27,7 +27,9 @@ type FakeSocket = {
 };
 function harness(
   extra: {
+    channel?: string;
     role?: string;
+    key?: string;
     onWelcome?: () => void;
     pingMs?: number;
     onStatus?: (status: Parameters<typeof socketChange>[0]) => void;
@@ -56,7 +58,7 @@ function harness(
   }
   const client = createArenaClient({
     ...extra,
-    channel: "nesszerra",
+    channel: extra.channel ?? "nesszerra",
     onSnapshot: (s) => snapshots.push(s),
     onEvent: (e) => events.push(e),
     onLooks: (m) => looks.push(m),
@@ -409,6 +411,15 @@ test("arena client: the overlay role asks the server for an overlay socket; a bl
   preview.client.disconnect();
 });
 
+test("arena client: an overlay key rides on the overlay socket URL; a preview never carries it", () => {
+  const overlay = harness({ role: "overlay", key: "abc123" });
+  assert.match(must(overlay.sockets.at(-1)).url, /\/api\/live\/nesszerra\?role=overlay&key=abc123$/);
+  overlay.client.disconnect();
+  const preview = harness({ role: "", key: "abc123" });
+  assert.match(must(preview.sockets.at(-1)).url, /\/api\/live\/nesszerra$/);
+  preview.client.disconnect();
+});
+
 test("arena client: only the socket's own open and close change the look queue, not a chat that isn't connected", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
   const states: string[] = [],
@@ -430,5 +441,20 @@ test("arena client: only the socket's own open and close change the look queue, 
   t.mock.timers.tick(1000);
   h.open();
   assert.equal(changes.at(-1), "open", "and a reconnect opens it again");
+  h.client.disconnect();
+});
+
+test("arena client: a platform channel key keeps its colon and hyphen in the state and live URLs", () => {
+  const h = harness({ channel: "kick:demo-ch" });
+  assert.equal(
+    h.fetches[0],
+    "/api/state/kick%3Ademo-ch",
+    "the state read names the Kick channel, not a stripped Twitch login",
+  );
+  assert.equal(
+    h.sockets[0]?.url,
+    "wss://test.example/api/live/kick%3Ademo-ch",
+    "the live socket names the Kick channel",
+  );
   h.client.disconnect();
 });

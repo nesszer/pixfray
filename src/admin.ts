@@ -22,6 +22,7 @@ import { renderSummary, renderDuels, renderPlayers, renderRanks, renderCrownOut 
 import { renderConfig, renderHistory } from "./admin/rules.ts";
 import { renderUsage, loadCustom, loadPets, loadSprites, mountUploads } from "./admin/characters.ts";
 import { renderChat, renderChecklist, renderCheckinTest, noteBotJoined, openSetupStep } from "./admin/stream.ts";
+import { renderOverlayLinks } from "./setup.ts";
 import { renderBotCommands, renderPoints, renderPower } from "./admin/channel.ts";
 import { renderPicks } from "./admin/picks.ts";
 import { initControlRoom, renderControlRoom } from "./admin/control-room.ts";
@@ -36,6 +37,7 @@ RENDER.all = [
   renderTermsNotice,
   renderSummary,
   renderControlRoom,
+  renderOverlayLinks,
   renderDuels,
   renderPlayers,
   renderRanks,

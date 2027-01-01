@@ -1869,6 +1869,22 @@ test("a mixed-case ?channel= reaches the named channel, not the default one", as
   assert.deepEqual(f.reads, ["miolafff"]);
 });
 
+test("a padded ?channel= is canonicalized before the room is picked, and invalid names still refuse", async () => {
+  const f = environment(),
+    owner = await f.freshOwner();
+  const logs = await call(f.env, "/api/dev/logs?channel=%20nesszerra", "DELETE", undefined, owner);
+  assert.equal(logs.status, 200);
+  assert.deepEqual(f.reads, ["nesszerra"], "the room is the canonical channel, not ' nesszerra'");
+  f.reads.length = 0;
+  const exp = await get(f, "export?channel=%20nesszerra", owner);
+  assert.equal(exp.status, 200);
+  assert.deepEqual(f.reads, ["nesszerra"], "export reads the canonical channel's room");
+  f.reads.length = 0;
+  const bad = await call(f.env, "/api/dev/logs?channel=../etc", "DELETE", undefined, owner);
+  assert.equal(bad.status, 404);
+  assert.deepEqual(f.reads, [], "an invalid ?channel= still refuses before any room call");
+});
+
 test("an unknown ?channel= is refused before the handler runs, and writes nothing", async () => {
   const f = environment(),
     owner = await f.freshOwner();

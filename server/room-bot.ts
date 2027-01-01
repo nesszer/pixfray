@@ -5,22 +5,7 @@ import { CHAT_BOTS } from "./chat-bots.ts";
 import { botDropText } from "./eventsub.ts";
 import { sendChatTo } from "./chat-adapter.ts";
 import { channelPlatform, platformLoginPattern } from "./platforms.ts";
-import type { PlatformId } from "./platforms.ts";
-import {
-  COMMAND_COOLDOWN_MS,
-  COMMAND_USER_COOLDOWN_MS,
-  commandName,
-  commandReplyText,
-  counterName,
-  fitChatLine,
-  MAX_BOT_COMMANDS,
-  MAX_CHAT_LINE,
-  MAX_COMMAND_REPLY,
-  MAX_COUNTER,
-  renderCommandReply,
-  replyCounters,
-  replyWorstCase,
-} from "./botcommands.ts";
+import { MAX_CHAT_LINE } from "./botcommands.ts";
 import {
   BOT_WORDS,
   BOT_ACTIONS,
@@ -80,7 +65,8 @@ import {
 import { nextDropAt, nextReminderAt, timersParked } from "./room-parking.ts";
 import { crownResult, sayNewWeek } from "./crown.ts";
 import { cosmeticItem } from "./cosmetics.ts";
-import { BOSS_OPEN_REFUSALS, BOSS_REFUSALS, bossRuns } from "./boss.ts";
+import { BOSS_OPEN_REFUSALS, BOSS_REFUSALS } from "./boss.ts";
+import { customReply } from "./room-commands.ts";
 import { bossHitCommand, bossHitCounts, bossPending, cancelBoss, deferLootForBoss, openBoss } from "./room-boss.ts";
 import {
   LOOT_OPEN_STALE_MS,
@@ -96,7 +82,7 @@ import {
   lootSummary,
   rollLoot,
 } from "./loot.ts";
-import { BOT_LEGACY_WORDS, legacyCommandReply, matchBotWord } from "./bot-words.ts";
+import { legacyCommandReply, matchBotWord } from "./bot-words.ts";
 import type { ChannelRoom } from "./channel.ts";
 
 /** How a bot command reached the room, for its replies and the command log. */
@@ -109,7 +95,8 @@ const BOT_RESERVED_LINES = 4; // of BOT_REPLIES_PER_30S, kept for the bot's own 
 const BOT_TARGET_ACTIONS: { [action: string]: string } = {
   give: "The bot doesn't take dollars. Give them to a rival!",
 };
-// !fray e2e (BOT_DEBUG): [who, action, target, expected reasons, gate]. B is the bot account, O the opponent. A gate step starts or answers a duel the next steps need, so the run stops when it fails.
+// !fray e2e (BOT_DEBUG): [who, action, target, expected reasons, gate]. B is the bot account, O the opponent. A gate step
+// starts or answers a duel the next steps need, so the run stops when it fails.
 const E2E_STEPS: [who: "B" | "O", action: string, target: "" | "O", want: string[], gate?: boolean][] = [
   ["B", "help", "", ["help"]],
   ["B", "changelog", "", ["changelog"]],
@@ -253,7 +240,9 @@ function characReply(room: ChannelRoom, channel: string, words: string[], actor:
     : `Approved @${login}'s ${what}; they can pick it on their fighter page.`;
 }
 
-// A chat line read by the PixFray bot: only the channel's command names get a reply, capped per 30 s. fake: a line from the test site's fake chat (room-routes.ts devChat). Its reply lines come back in the JSON like any other, and it posts nothing itself (no due results, no !drop line) and leaves the saved bot account (bot_reminder) alone.
+// A chat line read by the PixFray bot: only the channel's command names get a reply, capped per 30 s.
+// fake: a line from the test site's fake chat (room-routes.ts devChat). Its reply lines come back in the JSON like any
+// other, and it posts nothing itself (no due results, no !drop line) and leaves the saved bot account (bot_reminder) alone.
 export async function botCommand(
   room: ChannelRoom,
   channel: string,
@@ -383,7 +372,8 @@ export async function botCommand(
   }
   if (dropWord) {
     if (!boss) return say("Only the broadcaster or a mod can use !drop.");
-    // Opens at once, whenever the last drop was, and leaves the automatic drop's timer alone. The window opens once Twitch takes its line (openLootDrop), as the automatic drop does. Fake chat gets the line back.
+    // Opens at once, whenever the last drop was, and leaves the automatic drop's timer alone. The window opens once Twitch
+    // takes its line (openLootDrop), as the automatic drop does. Fake chat gets the line back.
     const opened: string[] = [];
     const why = await openLootDrop(room, channel, Date.now(), fake ? opened : null);
     if (!why) return json({ ok: true, reason: "loot_opened", reply: opened[0] || "", replies: opened });
@@ -457,7 +447,9 @@ export function botReplyRoom(room: ChannelRoom, now: number): number {
   );
 }
 
-// The bot's reply lines that fit under BOT_REPLIES_PER_30S, as the Worker expects them: { reply, replies }. Replies to commands stop BOT_RESERVED_LINES short of the cap; the bot's own lines (results, expired challenges; the first `system` lines) may use the rest, so a chatter spamming commands can't crowd out who won.
+// The bot's reply lines that fit under BOT_REPLIES_PER_30S, as the Worker expects them: { reply, replies }.
+// Replies to commands stop BOT_RESERVED_LINES short of the cap; the bot's own lines (results, expired challenges;
+// the first `system` lines) may use the rest, so a chatter spamming commands can't crowd out who won.
 export function sendBotLines(room: ChannelRoom, lines: string[], channel: string, system = 0) {
   const now = Date.now(),
     sent: string[] = [];
@@ -520,7 +512,8 @@ async function botAnswer(
   return [];
 }
 
-// "!fray spar": the bot challenges whoever asked. "!fray e2e [@name]" (broadcaster, mods or the bot account): the bot plays every chat command once against @name (default: whoever asked) and posts which steps passed.
+// "!fray spar": the bot challenges whoever asked. "!fray e2e [@name]" (broadcaster, mods or the bot account): the bot
+// plays every chat command once against @name (default: whoever asked) and posts which steps passed.
 async function botDebug(
   room: ChannelRoom,
   channel: string,
@@ -702,7 +695,8 @@ export async function runCommand(
   );
 }
 
-// The duel-limit line goes out at most once every 10 minutes per room. The time is kept in bot_status (not memory), so a room that hibernates still counts it; the refusals in between stay silent and don't write it.
+// The duel-limit line goes out at most once every 10 minutes per room. The time is kept in bot_status (not memory), so
+// a room that hibernates still counts it; the refusals in between stay silent and don't write it.
 function duelLimitNoticeDue(room: ChannelRoom, now: number): boolean {
   const sql = room.ctx.storage.sql;
   const last = sql.exec<{ duel_limit_at: number }>("SELECT duel_limit_at FROM bot_status WHERE id = 1").toArray()[0];
@@ -724,7 +718,8 @@ function noteBotHeld(room: ChannelRoom, channel: string, reason: string, context
   logRoomEvent(room, "warn", "bot reply held back: " + reason, { channel, via: "bot", reason, ...context });
 }
 
-// What Twitch said about the bot's lines ({sent, reason} each, from sendChatMessage). A dropped or failed line is logged as a warning with Twitch's reason; sent lines only update the status.
+// What Twitch said about the bot's lines ({sent, reason} each, from sendChatMessage). A dropped or failed line is
+// logged as a warning with Twitch's reason; sent lines only update the status.
 export function noteBotSent(
   room: ChannelRoom,
   channel: string,
@@ -774,122 +769,6 @@ function botStatusLine(
   ]
     .filter(Boolean)
     .join(" · ");
-}
-
-// The bot's text commands and counters, for the admin page.
-export function botCommands(room: ChannelRoom) {
-  const sql = room.ctx.storage.sql;
-  return {
-    commands: sql.exec<{ name: string; reply: string }>("SELECT name, reply FROM bot_commands ORDER BY name").toArray(),
-    counters: sql.exec<{ name: string; value: number }>("SELECT name, value FROM bot_counters ORDER BY name").toArray(),
-    max: MAX_BOT_COMMANDS,
-  };
-}
-
-// Admin page: saveCommand {name, reply, oldName?}, deleteCommand {name}, setCounter {name, value}. A name can't be a PixFray command's (the bot's words, !challenge and !pay). A counter first used in a reply starts at 0.
-export function editBotCommands(
-  room: ChannelRoom,
-  channel: string,
-  action: string,
-  payload: JsonObject,
-  actorName: string,
-) {
-  const sql = room.ctx.storage.sql;
-  if (action === "setCounter") {
-    const name = counterName(payload.name),
-      value = Number(payload.value);
-    if (!name) return { ok: false, reason: "invalid_counter_name" };
-    if (!Number.isInteger(value) || value < 0 || value > MAX_COUNTER)
-      return { ok: false, reason: "invalid_counter_value" };
-    sql.exec(
-      "INSERT INTO bot_counters (name, value) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value",
-      name,
-      value,
-    );
-    logRoomEvent(room, "command", `${actorName} counter ${name} = ${value}`, { channel, action });
-    return { ok: true, reason: "counter_saved" };
-  }
-  const name = commandName(payload.name);
-  if (!name) return { ok: false, reason: "invalid_command_name" };
-  if (action === "deleteCommand") {
-    sql.exec("DELETE FROM bot_commands WHERE name = ?", name);
-    logRoomEvent(room, "command", `${actorName} deleted ${name}`, { channel, action });
-    return { ok: true, reason: "command_deleted" };
-  }
-  const reply = commandReplyText(payload.reply);
-  if (!reply) return { ok: false, reason: "empty_command_reply" };
-  if (reply.length > MAX_COMMAND_REPLY) return { ok: false, reason: "command_reply_too_long" };
-  // !challenge was the old word for !fight, and the legacy words stay taken; retired words stay free.
-  const taken = new Set([
-    "!pay",
-    "!challenge",
-    "!feedback",
-    ...Object.values(BOT_WORDS),
-    ...Object.keys(BOT_LEGACY_WORDS),
-  ]);
-  const oldName = commandName(payload.oldName);
-  const exists = sql.exec("SELECT 1 FROM bot_commands WHERE name = ?", name).toArray().length > 0;
-  // !loot and !drop are PixFray's where loot drops run, but one saved before that still wins, so it stays editable.
-  if (lootRuns(room.env, channel) && !exists) taken.add("!loot").add("!drop");
-  if (bossRuns(room.env, channel) && !exists) taken.add("!boss").add("!hit");
-  if (taken.has(name)) return { ok: false, reason: "command_name_taken" };
-  if (exists && oldName !== name) return { ok: false, reason: "command_exists" };
-  const total = sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM bot_commands").toArray()[0]!.n; // COUNT(*) always returns one row
-  if (!exists && !oldName && total >= MAX_BOT_COMMANDS) return { ok: false, reason: "too_many_commands" };
-  if (oldName && oldName !== name) sql.exec("DELETE FROM bot_commands WHERE name = ?", oldName);
-  sql.exec(
-    "INSERT INTO bot_commands (name, reply, updated_at, updated_by) VALUES (?, ?, ?, ?) ON CONFLICT(name) DO UPDATE SET reply = excluded.reply, updated_at = excluded.updated_at, updated_by = excluded.updated_by",
-    name,
-    reply,
-    Date.now(),
-    actorName,
-  );
-  for (const counter of replyCounters(reply))
-    sql.exec("INSERT OR IGNORE INTO bot_counters (name, value) VALUES (?, 0)", counter);
-  logRoomEvent(room, "command", `${actorName} saved ${name}`, { channel, action });
-  const longest = replyWorstCase(reply);
-  return {
-    ok: true,
-    reason: "command_saved",
-    name,
-    ...(longest > MAX_CHAT_LINE ? { warning: "reply_may_be_cut", longest, max: MAX_CHAT_LINE } : {}),
-  };
-}
-
-// A text command's reply, or "" during its cooldown (COMMAND_COOLDOWN_MS for everyone, COMMAND_USER_COOLDOWN_MS per chatter). Counters change only when the reply is sent.
-export function customReply(
-  room: ChannelRoom,
-  row: { name: string; reply: string },
-  ev: Partial<ChatEvent>,
-  words: string[],
-  now: number,
-  platform: PlatformId = "twitch",
-): string {
-  const user = String(ev.chatter_user_id || ""),
-    cool = (room.commandCooldowns ||= new Map());
-  if (now < (cool.get(row.name) || 0) || now < (cool.get(row.name + " " + user) || 0)) return "";
-  if (cool.size > 500) for (const [key, until] of cool) if (until <= now) cool.delete(key);
-  cool.set(row.name, now + COMMAND_COOLDOWN_MS);
-  cool.set(row.name + " " + user, now + COMMAND_USER_COOLDOWN_MS);
-  const sql = room.ctx.storage.sql;
-  return fitChatLine(
-    renderCommandReply(row.reply, {
-      user: String(ev.chatter_user_name || ev.chatter_user_login || ""),
-      toUser: words[1] || "",
-      platform,
-      count: (name, add) =>
-        add
-          ? sql
-              .exec<{ value: number }>(
-                "INSERT INTO bot_counters (name, value) VALUES (?, 1) ON CONFLICT(name) DO UPDATE SET value = MIN(value + 1, ?) RETURNING value",
-                name,
-                MAX_COUNTER,
-              )
-              .toArray()[0]!.value // RETURNING gives the upserted row
-          : (sql.exec<{ value: number }>("SELECT value FROM bot_counters WHERE name = ?", name).toArray()[0]?.value ??
-            0),
-    }),
-  );
 }
 
 // A saved fighter's Twitch account age, asked once (again after ACCOUNT_RETRY_MS while Twitch doesn't answer).
@@ -1058,7 +937,9 @@ export function processChatMessage(
   return outcome;
 }
 
-// The lines the bot says by itself for events after revision `since` (chatEventText: an expired challenge, a fight that ran out of time in line, a queued fight's turn), on a channel the bot reads. Each is said once: the alarm and a later command can both notice the same one.
+// The lines the bot says by itself for events after revision `since` (chatEventText: an expired challenge, a fight that
+// ran out of time in line, a queued fight's turn), on a channel the bot reads. Each is said once: the alarm and a later
+// command can both notice the same one.
 function expiredLines(room: ChannelRoom, state: GameState, since: number): string[] {
   since = Math.min(since, room.unsaidSince ?? since); // a page read can notice one first, and it says nothing itself
   room.unsaidSince = undefined;
@@ -1110,7 +991,8 @@ function lootOpen(room: ChannelRoom, now: number): boolean {
     .toArray()[0];
   return Boolean(row && row.closes_at > now);
 }
-// A new drop waits while a window is open or closed but not yet summed (closes_at), a summary is owed to chat, or an open line is in flight (opening_at; one older than LOOT_OPEN_STALE_MS was left by a restart and counts as cleared).
+// A new drop waits while a window is open or closed but not yet summed (closes_at), a summary is owed to chat, or an open
+// line is in flight (opening_at; one older than LOOT_OPEN_STALE_MS was left by a restart and counts as cleared).
 export function lootPending(room: ChannelRoom, now: number): boolean {
   const row = room.ctx.storage.sql
     .exec<{ closes_at: number; opening_at: number; summary: string | null }>(
@@ -1124,7 +1006,8 @@ export function lootPending(room: ChannelRoom, now: number): boolean {
       (row.opening_at !== 0 && now - row.opening_at < LOOT_OPEN_STALE_MS)),
   );
 }
-// Reserves the open before its line goes out. Checked and set in one transaction, so a concurrent !drop or alarm refuses. "" when reserved, else "unavailable" (a window, summary or open line is pending).
+// Reserves the open before its line goes out. Checked and set in one transaction, so a concurrent !drop or alarm refuses.
+// "" when reserved, else "unavailable" (a window, summary or open line is pending).
 function reserveLootOpen(room: ChannelRoom, now: number): string {
   return room.transaction((): string => {
     if (lootPending(room, now)) return "unavailable";
@@ -1133,7 +1016,8 @@ function reserveLootOpen(room: ChannelRoom, now: number): string {
     return "";
   });
 }
-// Opens a window of config.lootWindowSec and empties the rolls of the drop before. Sync; the caller holds the reservation. fake: opened from the test site's fake chat, so its summary is never posted (postLootClose).
+// Opens a window of config.lootWindowSec and empties the rolls of the drop before. Sync; the caller holds the reservation.
+// fake: opened from the test site's fake chat, so its summary is never posted (postLootClose).
 function openLootWindow(room: ChannelRoom, channel: string, now: number, fake: boolean): void {
   const sql = room.ctx.storage.sql;
   sql.exec(
@@ -1146,7 +1030,10 @@ function openLootWindow(room: ChannelRoom, channel: string, now: number, fake: b
   sql.exec("DELETE FROM loot_closed");
 }
 
-// !loot: one roll per fighter per open window, answered with what it won. With no drop open, each viewer is told so once until the next drop opens (loot_closed), whether or not they rolled in the last one. In a window, a viewer who can't roll (a new account, no fighter) is told why once (a marker row, LOOT_MARKERS). Any further !loot is silent. The roll, the reward and the roll row commit together.
+// !loot: one roll per fighter per open window, answered with what it won. With no drop open, each viewer is told so once
+// until the next drop opens (loot_closed), whether or not they rolled in the last one. In a window, a viewer who can't
+// roll (a new account, no fighter) is told why once (a marker row, LOOT_MARKERS). Any further !loot is silent. The roll,
+// the reward and the roll row commit together.
 function lootCommand(room: ChannelRoom, channel: string, ev: Partial<ChatEvent>, origin: string, now: number): string {
   const userId = validUserId(ev.chatter_user_id),
     username = normalizeUsername(ev.chatter_user_login, channelPlatform(channel) ?? "twitch");
@@ -1163,7 +1050,8 @@ function lootCommand(room: ChannelRoom, channel: string, ev: Partial<ChatEvent>,
     }
     if (sql.exec("SELECT 1 FROM loot_roll WHERE user_id = ?", userId).toArray().length)
       return { line: "", outcome: "already_rolled" };
-    // The viewer's one reply for this drop: a marker row that pays nothing and is left out of the summary, so their next !loot in it is silent (the check above).
+    // The viewer's one reply for this drop: a marker row that pays nothing and is left out of the summary, so their
+    // next !loot in it is silent (the check above).
     const mark = (outcome: (typeof LOOT_MARKERS)[number], line: string): Said => {
       sql.exec(
         "INSERT INTO loot_roll (user_id, login, outcome, kind, item_id, dollars, rolled_at) VALUES (?, ?, ?, '', '', 0, ?)",
@@ -1265,7 +1153,8 @@ function sendLootShow(room: ChannelRoom, channel: string): void {
   room.sendLive({ type: "loot", ...lootShow(room, room.readState(channel).config) });
 }
 
-// Closes an open window: its summary becomes owed to chat (kept in loot_drop.summary until Twitch takes it), then posts what is due. Returns true when a summary line went out. closes_at clears in the same transaction, so the close runs once.
+// Closes an open window: its summary becomes owed to chat (kept in loot_drop.summary until Twitch takes it), then posts what
+// is due. Returns true when a summary line went out. closes_at clears in the same transaction, so the close runs once.
 export async function postLootClose(room: ChannelRoom, channel: string, now: number): Promise<boolean> {
   const sql = room.ctx.storage.sql;
   const drop = sql
@@ -1291,7 +1180,8 @@ export async function postLootClose(room: ChannelRoom, channel: string, now: num
   return postLootSummary(room, channel, now);
 }
 
-// Posts the owed summary once it is due. Twitch takes it, or it is tried again every LOOT_SUMMARY_RETRY_MS until LOOT_SUMMARY_GIVE_UP_MS after the close, then it is dropped with a warning. Returns true when the line went out.
+// Posts the owed summary once it is due. Twitch takes it, or it is tried again every LOOT_SUMMARY_RETRY_MS until
+// LOOT_SUMMARY_GIVE_UP_MS after the close, then it is dropped with a warning. Returns true when the line went out.
 async function postLootSummary(room: ChannelRoom, channel: string, now: number): Promise<boolean> {
   const sql = room.ctx.storage.sql;
   const owed = sql
@@ -1389,7 +1279,8 @@ export async function openLootDrop(
   return "";
 }
 
-// The automatic drop, when it's due (channel.ts postLoot, which has already set next_at a full interval on); true when it opened. When a mod's !drop is still open or not yet summed, the automatic one comes right after it instead of being lost.
+// The automatic drop, when it's due (channel.ts postLoot, which has already set next_at a full interval on); true when it
+// opened. When a mod's !drop is still open or not yet summed, the automatic one comes right after it instead of being lost.
 export async function postLootOpen(room: ChannelRoom, channel: string, now: number): Promise<boolean> {
   const why = await openLootDrop(room, channel, now);
   if (why === "boss_open") deferLootForBoss(room, now);
@@ -1402,7 +1293,9 @@ export async function postLootOpen(room: ChannelRoom, channel: string, now: numb
   return !why;
 }
 
-// The result of each duel the stream has now played (revealAt in the last 2 minutes), once, so chat never spoils the replay. A line held back or refused stays due (the alarm wakes every RESULT_RETRY_MS) until it is 2 minutes old; a bot command also posts due results first, in case the alarm missed one.
+// The result of each duel the stream has now played (revealAt in the last 2 minutes), once, so chat never spoils the
+// replay. A line held back or refused stays due (the alarm wakes every RESULT_RETRY_MS) until it is 2 minutes old;
+// a bot command also posts due results first, in case the alarm missed one.
 export async function postResults(room: ChannelRoom, channel: string, now: number): Promise<void> {
   if (room.postingResults) return room.postingResults; // the alarm and a command at once: post each line once
   room.postingResults = postResultsOnce(room, channel, now).finally(() => {

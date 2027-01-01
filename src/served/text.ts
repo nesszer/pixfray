@@ -1,11 +1,19 @@
 // The overlay's pure helpers, kept apart from the canvas so Node tests can import them: link options (?cap=), chat
 // commands, nameplate text and colors, and the overlay's own code version.
-// A Twitch login from a link or option: lowercase letters, digits and _, at most 25.
-export const channelName = (v: unknown) =>
-  String(v ?? "")
-    .toLowerCase()
-    .replace(/[^a-z0-9_]/g, "")
-    .slice(0, 25);
+// A channel key from a link or option: a Twitch login (lowercase letters, digits and _, at most 25) or a platform key
+// such as kick:demo-ch; "" when it isn't one. Same rules as channelParam (src/channel-param.ts), which the served
+// modules can't import; trailing punctuation chat links carry is dropped.
+const TWITCH_LOGIN = /^[a-z0-9_]{1,25}$/,
+  PLATFORM_KEY = /^kick:[a-z0-9_-]{3,40}$/;
+export const channelKey = (v: unknown) => {
+  const m = /^([a-z0-9_:-]+)[^a-z0-9_:-]*$/.exec(
+    String(v ?? "")
+      .trim()
+      .toLowerCase(),
+  );
+  const key = m?.[1] ?? "";
+  return TWITCH_LOGIN.test(key) || PLATFORM_KEY.test(key) ? key : "";
+};
 export function sanitizeColor(value: unknown) {
   return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value.trim()) ? value.trim().toLowerCase() : null;
 }

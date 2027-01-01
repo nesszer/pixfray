@@ -1,6 +1,6 @@
 // Chat boss (version 1): the six catalog bosses, the health and damage rolls, the exact chat lines and the channels
 // that run bosses. Pure: the roll takes its random source; storage and chat live in room-boss.ts.
-import { parseChannelList } from "./loot.ts";
+import { intIn, lootRuns, parseChannelList } from "./loot.ts";
 import type { Env } from "./env.ts";
 
 /** The six bosses from public/assets/characters.json: id and the label chat and the overlay show. */
@@ -26,10 +26,6 @@ export const BOSS_TITLE_LABEL = "Boss Slayer";
 export const BOSS_PAID_CAP = 100;
 
 /** The boss config checks (server/game.ts CONFIG_CHECKS): whole numbers in range. */
-const intIn =
-  (min: number, max: number) =>
-  (value: unknown): boolean =>
-    typeof value === "number" && Number.isInteger(value) && value >= min && value <= max;
 export const BOSS_CONFIG_CHECKS = {
   bossSec: intIn(30, 300),
   bossWinDollars: intIn(0, 500),
@@ -148,3 +144,9 @@ export const BOSS_REFUSALS = {
   notSent: "The boss didn't come: its line wasn't sent. Try !boss again.",
   dropDuringBoss: "A boss is on stream. Try !drop again once it is gone.",
 };
+
+/** Which of the chat's shared games this channel runs, as the mod page reads them. */
+export const chatGames = (env: Pick<Env, "BOSS_CHANNELS" | "LOOT_CHANNELS"> | undefined, channel: string) => ({
+  lootOn: lootRuns(env, channel),
+  bossOn: bossRuns(env, channel),
+});

@@ -63,6 +63,7 @@ import { joinChatOnSignIn } from "./sign-in-chat.ts";
 import { chatAction } from "./chat-source.ts";
 import { EDGE_STALE, EDGE_TTL, edgeCached, pictureCached, restampState } from "./edge-cache.ts";
 import { looksLogins } from "./room-shared.ts";
+import { keyAdminAction, livePath, overlayKeyFor } from "./overlay-key.ts";
 import { picker, staticCatalog, type CatalogEntry } from "./catalog.ts";
 import { bodyJson, bodyOr, json, postJson, refuse } from "./http.ts";
 import { INTERNAL_HEADER } from "./internal-key.ts";
@@ -70,9 +71,9 @@ import type { Env } from "./env.ts";
 import type { Access, TwitchUser } from "./auth.ts";
 import { ownAdmin } from "./own-admin.ts";
 import { isPublicRead, requestReads } from "./request-auth.ts";
-import { lootRuns } from "./loot.ts";
-import { bossRuns } from "./boss.ts";
+import { chatGames } from "./boss.ts";
 import { FIGHTER_INDEX_MAX, FIGHTER_INDEX_MS, fighterIndex, fightersElsewhere } from "./profile-elsewhere.ts";
+import { forgetOthers } from "./profile-elsewhere.ts";
 import {
   CHANNEL_ROUTE_PATTERN,
   channelPlatform,
@@ -82,7 +83,7 @@ import {
   userPlatform,
 } from "./platforms.ts";
 import { clip } from "./clips.ts";
-import { handleIngest, ingestSecretAction } from "./ingest.ts";
+import { handleIngest } from "./ingest.ts";
 export { ChannelRoom, AuthStore, BackupWorkflow };
 import type { JsonObject } from "./parse.ts";
 import type { HttpError } from "./http.ts";
@@ -711,8 +712,9 @@ const ROUTES = {
       },
     ),
   ),
-  live: getOnly(({ request, env, url, channel }) =>
-    internal(request, env, channel, url.searchParams.get("role") === "overlay" ? "/live?role=overlay" : "/live"),
+  // role=overlay sockets are trusted for a protected slot only with the channel's overlay key (server/overlay-key.ts).
+  live: getOnly(async ({ request, env, url, channel }) =>
+    internal(request, env, channel, await livePath(env, channel, url)),
   ),
   profile,
   leaderboard: getOnly(leaderboard),
@@ -845,11 +847,12 @@ async function profile({ request, env, url, channel, user, id }: RouteArgs): Pro
     user.id,
   );
   if (saved.ok) {
-    const channels = [channel, ...(await fighterIndex(env, user.id)).filter((c) => c !== channel)];
-    const until = Date.now() + FIGHTER_INDEX_MS;
+    const channels = [channel, ...(await fighterIndex(env, user.id)).filter((c) => c !== channel)],
+      until = Date.now() + FIGHTER_INDEX_MS;
     await record(env, "fighters:" + user.id, { channels: channels.slice(0, FIGHTER_INDEX_MAX) }, until).catch((e) =>
       console.warn("fighter index write failed", e?.message),
     );
+    forgetOthers(user.id);
   }
   return saved;
 }
@@ -889,10 +892,10 @@ async function adminView({ request, env, channel, state, user, dev }: RouteArgs,
     access: roles,
     checkinTestAllowed: channel === site.defaultChannel,
     chatBot: env.CHAT_BOT === "1" ? { login: bot?.login || "", debug: env.BOT_DEBUG === "1" } : null,
-    lootOn: lootRuns(env, channel),
-    bossOn: bossRuns(env, channel),
+    ...chatGames(env, channel),
     modsReady,
     modsLapsed,
+    ...(roles.broadcaster || roles.owner ? { overlayKey: await overlayKeyFor(env, channel) } : {}),
     pointsLogin: pointsLoginUrl(channel),
     pointsReady,
     channelState: state,
@@ -923,7 +926,7 @@ async function adminAction(
     (data.action === "resetAllRanks" && "reset all ranks") ||
     (data.takeover === true && "move chat from another site") ||
     ((data.action === "createPointReward" || data.action === "deletePointReward") && "change channel point rewards") ||
-    (data.action === "ingestSecret" && "manage the local bridge secret") ||
+    ((data.action === "ingestSecret" || data.action === "rotateOverlayKey") && "manage channel keys") ||
     (data.action === "removePlayer" && "remove a fighter's saved profile");
   if (only && !roles.owner && !roles.broadcaster)
     return json({ error: `Only ${channel} can ${only}`, reason: "broadcaster_only" }, 403);
@@ -942,7 +945,7 @@ async function adminAction(
   }
   if (action === "createPointReward" || action === "deletePointReward")
     return pointsAction(env, url, channel, action, parsed.value.payload, actor);
-  if (action === "ingestSecret") return ingestSecretAction(env, url, channel);
+  if (action === "ingestSecret" || action === "rotateOverlayKey") return keyAdminAction(env, url, channel, action);
   if (action === "connectChat" && env.CHAT_BOT !== "1" && channel !== site.defaultChannel)
     return json({ error: "This channel needs the PixFray chat bot for chat." }, 400);
   if (action === "connectChat" || action === "disconnectChat")

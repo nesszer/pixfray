@@ -9,7 +9,7 @@ import {
   warnOnce,
 } from "./parse.ts";
 import type { ArenaChat, ArenaEvent, ArenaSnapshot, BossShow, LooksMessage, LootShow } from "./parse.ts";
-import { channelName } from "./text.ts";
+import { channelKey } from "./text.ts";
 import { ROOM_FULL_CODE, ROOM_FULL_RESET_MS, roomFullWaitMs } from "./room-full.ts";
 
 type SnapshotMeta = { revision: number | null; source: string };
@@ -27,6 +27,8 @@ export type FirstState = { state: unknown; at: number };
 type ArenaClientOptions = {
   channel: string;
   role?: string;
+  // the overlay's per-channel key: sent with role=overlay so the room can give the streamer's OBS a protected slot
+  key?: string;
   // the page's own first /api/state read (see readFirst); undefined makes the client read the state itself
   first?: FirstState | undefined;
   onSnapshot?: (snapshot: ArenaSnapshot, meta: SnapshotMeta) => void;
@@ -56,6 +58,7 @@ function revisionOf(value: unknown) {
 export function createArenaClient({
   channel,
   role = "", // 'overlay' lets the admin page count open OBS overlays
+  key = "",
   first,
   onSnapshot = () => {},
   onEvent = () => {},
@@ -81,7 +84,7 @@ export function createArenaClient({
     return new WebSocket(url);
   } as unknown as new (url: string) => WebSocket,
 }: ArenaClientOptions) {
-  const normalizedChannel = channelName(channel);
+  const normalizedChannel = channelKey(channel);
   if (!normalizedChannel) throw new Error("Invalid arena channel");
 
   let stopped = false;
@@ -367,7 +370,7 @@ export function createArenaClient({
     socket = null;
     status("connecting", { revision });
     const protocol = location.protocol === "https:" ? "wss:" : "ws:",
-      query = role === "overlay" ? "?role=overlay" : "";
+      query = role === "overlay" ? "?role=overlay" + (key ? "&key=" + encodeURIComponent(key) : "") : "";
     const url = `${protocol}//${location.host}/api/live/${encodeURIComponent(normalizedChannel)}${query}`;
     let activeSocket: WebSocket;
     try {

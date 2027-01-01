@@ -77,3 +77,10 @@ test("clips keep the site's security headers, 304 and 404", async () => {
 test("the clips folder goes through the Worker", () => {
   assert.match(readFileSync("cloudflare.config.ts", "utf8"), /"\/assets\/clips\/\*"/);
 });
+
+test("docs/CONTRACTS.md says the edge rate-limit rule must cover /assets/clips/ and /stream-avatars-alternative", () => {
+  const docs = readFileSync("docs/CONTRACTS.md", "utf8");
+  const rule = /Edge rate limit \(Cloudflare WAF\)[\s\S]*?\n\n/.exec(docs)?.[0] ?? "";
+  assert.match(rule, /\/assets\/clips\//, "the rule must cover clips");
+  assert.match(rule, /\/stream-avatars-alternative/, "the rule must cover the comparison page");
+});

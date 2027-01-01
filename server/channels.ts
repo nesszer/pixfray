@@ -54,8 +54,13 @@ export const STREAMER_MIN_AGE_MS = 30 * 86400000;
 const cache = new Map<string, { state: ChannelState; id: string; at: number }>();
 const HIT_MS = 60000,
   MISS_MS = 10000;
+// Bumped whenever a channel record or its cached state is forgotten, so short-lived per-channel caches elsewhere
+// (server/profile-elsewhere.ts) know to look again.
+let channelGeneration = 0;
+export const channelsGeneration = (): number => channelGeneration;
 // forgetChannel() with no channel also drops the registry list copies below (tests start each store with it).
 export function forgetChannel(channel?: string): void {
+  channelGeneration += 1;
   if (channel) return void cache.delete(channel);
   cache.clear();
   rowsCache = null;

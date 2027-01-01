@@ -849,6 +849,7 @@ async function stubAdmin(page: Page, o: AdminStub = {}) {
     const c = snap.chatStatus;
     return json(r, {
       ...snap,
+      overlayKey: "a".repeat(64),
       chat: { connected: c.connected, lastSeen: c.lastNotificationAt ?? 0, status: c.status },
     });
   });
@@ -2947,7 +2948,12 @@ try {
         await page.click("#tab-chat");
         assert.equal(new URL(page.url()).hash, "#chat/steps", "the address keeps the open section");
         // the OBS Browser Source link moved here from the viewer page
-        await valueHas(page, "#obs-url", /\/o\/nesszerra$/, "the link is the short address with no query");
+        await valueHas(
+          page,
+          "#obs-url",
+          /\/o\/nesszerra\/[0-9a-f]{64}$/,
+          "the link is the short address with the overlay key and no query",
+        );
         await attrHas(page, "#demo", "href", /\/overlay\.html\?channel=nesszerra&arena=1&demo=1&size=60$/);
         await countIs(page, "#panel-live #overlay-more #demo", 1, "the demo link sits under More on the Control room");
         // the tile carries the same link plus the name OBS reads on drop; the size slider moves only the demo link
@@ -3211,7 +3217,7 @@ try {
         assert.deepEqual(posts.at(-1).payload.patch, { announce: "top" });
         const obsLink = await page.inputValue("#obs-url");
         assert.ok(
-          obsLink.endsWith("/o/nesszerra") && !obsLink.includes("?") && !obsLink.includes("size="),
+          /\/o\/nesszerra\/[0-9a-f]{64}$/.test(obsLink) && !obsLink.includes("?") && !obsLink.includes("size="),
           "the settings are not in the link",
         );
         // the exact size slider and the character limit sit under a closed More
@@ -4904,7 +4910,7 @@ try {
         assert.ok(stage < desk && desk < mod && mod < list, `390 order: ${stage}, ${desk}, ${mod}, ${list}`);
       }
       // the Overlay box carries the short OBS link too, so nothing about the overlay needs another tab
-      await valueHas(page, "#cr-obs-url", /\/o\/nesszerra$/, "the OBS link sits in the Overlay box");
+      await valueHas(page, "#cr-obs-url", /\/o\/nesszerra\/[0-9a-f]{64}$/, "the OBS link sits in the Overlay box");
       await countIs(page, "#cr-copy-link", 1, "beside its Copy link button");
       // the live picture: the preview link, silent by being a framed preview, and never a thing to click or tab into
       await countIs(page, "#cr-frame", 1, "the Control room mounts the picture");

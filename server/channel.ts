@@ -23,6 +23,7 @@ import { duringWrite } from "./room-kept.ts";
 import { ensurePointsSchema } from "./points.ts";
 import { ensurePetSchema } from "./pets.ts";
 import { ensureBalanceTriggers } from "./balances.ts";
+import { clientNetwork } from "./client-network.ts";
 import { ensureSpriteSchema, SPRITE_COLUMNS } from "./sprites.ts";
 import { chatEventText, chatHelpText } from "./replies.ts";
 import { duelInactivityMs } from "./model.ts";
@@ -112,37 +113,6 @@ const CHAT_PENDING_CHECK_MS = 3 * 60_000; // a subscription still awaiting webho
 export const PROFILES_TABLE =
   "CREATE TABLE IF NOT EXISTS profiles (user_id TEXT PRIMARY KEY, username TEXT NOT NULL, display_name TEXT NOT NULL, avatar TEXT NOT NULL, color TEXT NOT NULL, default_ability TEXT NOT NULL, elo INTEGER NOT NULL, wins INTEGER NOT NULL, losses INTEGER NOT NULL, last_seen INTEGER NOT NULL DEFAULT 0)";
 
-// The key the per-client socket cap counts by: an IPv4 address as it is, an IPv6 address as its /64. One home or server usually holds a whole /64, so counting each IPv6 address apart would let one network take every slot. An IPv4-mapped address (::ffff:a.b.c.d) counts as its IPv4; anything that doesn't parse is kept as sent.
-export function clientNetwork(ip: string): string {
-  const raw = ip.trim().toLowerCase().slice(0, 64);
-  if (!raw.includes(":")) return raw;
-  let addr = raw.replace(/%.*$/, ""); // a zone id (fe80::1%eth0) names an interface, not a network
-  const v4 = /(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(addr);
-  if (v4) {
-    const b = v4.slice(1).map(Number);
-    if (b.some((n) => n > 255)) return raw;
-    addr = addr.slice(0, v4.index) + ((b[0]! << 8) | b[1]!).toString(16) + ":" + ((b[2]! << 8) | b[3]!).toString(16);
-  }
-  const halves = addr.split("::");
-  if (halves.length > 2) return raw;
-  const groups = (s: string | undefined) => (s ? s.split(":") : []);
-  const head = groups(halves[0]),
-    tail = groups(halves[1]),
-    gap = 8 - head.length - tail.length;
-  if (halves.length === 2 ? gap < 1 : gap !== 0) return raw;
-  const all = [...head, ...Array<string>(halves.length === 2 ? gap : 0).fill("0"), ...tail];
-  if (!all.every((g) => /^[0-9a-f]{1,4}$/.test(g))) return raw;
-  const n = all.map((g) => parseInt(g, 16));
-  if (n.slice(0, 5).every((x) => x === 0) && n[5] === 0xffff)
-    return [n[6]! >> 8, n[6]! & 255, n[7]! >> 8, n[7]! & 255].join(".");
-  return (
-    n
-      .slice(0, 4)
-      .map((x) => x.toString(16))
-      .join(":") + "::/64"
-  );
-}
-
 function normalizeChannel(value: unknown): string {
   return parseChannelKey(value)?.key || "";
 }
@@ -222,7 +192,8 @@ export class ChannelRoom extends DurableObject<Env> {
     sql.exec(PROFILES_TABLE);
     const int = (column: string) => column + " INTEGER NOT NULL DEFAULT 0";
     const str = (column: string) => column + " TEXT NOT NULL DEFAULT ''";
-    // bonus_points live apart from wins so a rank reset keeps them; upsertProfile never writes them or dollars. style_dollars (channel point rewards) buy looks and build slots, never pets, and !give never moves them.
+    // bonus_points live apart from wins so a rank reset keeps them; upsertProfile never writes them or dollars.
+    // style_dollars (channel point rewards) buy looks and build slots, never pets, and !give never moves them.
     addColumns(sql, "profiles", [
       ...STATS.map(int),
       str("hat"),
@@ -264,7 +235,9 @@ export class ChannelRoom extends DurableObject<Env> {
     sql.exec(
       "CREATE TABLE IF NOT EXISTS checkin_test (id INTEGER PRIMARY KEY CHECK (id = 1), until INTEGER NOT NULL, by_name TEXT NOT NULL)",
     );
-    // Test site only (fake chat, devChat): used = 1 once a fake line ran since the last real chat connect; skip_through is that connect's time, and the bot never announces a duel that ended by then (dueResults), so a fake duel's result never reaches real chat. Production never writes it (DEV_TOOLS_TOKEN), so its results are untouched.
+    // Test site only (fake chat, devChat): used = 1 once a fake line ran since the last real chat connect; skip_through
+    // is that connect's time, and the bot never announces a duel that ended by then (dueResults), so a fake duel's
+    // result never reaches real chat. Production never writes it (DEV_TOOLS_TOKEN), so its results are untouched.
     sql.exec(
       "CREATE TABLE IF NOT EXISTS dev_chat (id INTEGER PRIMARY KEY CHECK (id = 1), used INTEGER NOT NULL DEFAULT 0, skip_through INTEGER NOT NULL DEFAULT 0)",
     );
@@ -387,7 +360,9 @@ export class ChannelRoom extends DurableObject<Env> {
     return structuredClone(value);
   }
 
-  // The cache takes the saved text only once the SQL write returned; inside room.transaction a throw clears it. It also keeps the state as readState would rebuild it from that text (normalizeGameState copies it through JSON, so undefined and NaN read back as they would from SQLite), so the read after a write skips parsing the text again.
+  // The cache takes the saved text only once the SQL write returned; inside room.transaction a throw clears it. It also
+  // keeps the state as readState would rebuild it from that text (normalizeGameState copies it through JSON, so
+  // undefined and NaN read back as they would from SQLite), so the read after a write skips parsing the text again.
   writeState(state: GameState): void {
     const document = JSON.stringify(state);
     this.ctx.storage.sql.exec(
@@ -420,7 +395,8 @@ export class ChannelRoom extends DurableObject<Env> {
         if (profile?.registered && !profile.bot) upsertProfile(this, profile);
       }
       if (settleDuels(this, result.state, now) || result.changed) this.writeState(result.state);
-      // A rank reset or restore also clears the saved loss run (comeback sync, server/upgrades.ts); otherwise the next chat line reloads it onto the fighter. Only rows that change are written: each costs index and rank log rows too.
+      // A rank reset or restore also clears the saved loss run (comeback sync, server/upgrades.ts); otherwise the next
+      // chat line reloads it onto the fighter. Only rows that change are written: each costs index and rank log rows too.
       if (result.resetAllRanks) {
         this.ctx.storage.sql.exec(
           "UPDATE profiles SET elo = ?1, wins = 0, losses = 0, loss_streak = 0 WHERE elo IS NOT ?1 OR wins IS NOT 0 OR losses IS NOT 0 OR loss_streak IS NOT 0",
@@ -596,7 +572,7 @@ export class ChannelRoom extends DurableObject<Env> {
     };
   }
 
-  async upgrade(request: Request, kind: string, channel: string, overlay = false): Promise<Response> {
+  async upgrade(request: Request, kind: string, channel: string, overlay = false, trusted = false): Promise<Response> {
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket")
       return json({ error: "websocket upgrade required" }, 426);
     const ip = request.headers.get("X-Mini-Client-Ip"),
@@ -606,8 +582,10 @@ export class ChannelRoom extends DurableObject<Env> {
       return json({ error: "too many overlay connections from this network" }, 429);
     }
     const live = this.ctx.getWebSockets("live").filter((ws) => ws.readyState === WebSocket.OPEN);
-    // Only the first MAX_PROTECTED_OVERLAYS role=overlay sockets are protected; any others connect as viewer sockets.
-    const protectedOverlay = overlay && this.ctx.getWebSockets("overlay").length < MAX_PROTECTED_OVERLAYS;
+    // Only the first MAX_PROTECTED_OVERLAYS role=overlay sockets carrying the channel's overlay key are protected; any
+    // others (including untrusted role=overlay sockets and old links without a key) connect as ordinary sockets.
+    const trustedOverlay = overlay && trusted,
+      protectedOverlay = trustedOverlay && this.ctx.getWebSockets("overlay").length < MAX_PROTECTED_OVERLAYS;
     if (live.length >= MAX_LIVE_SOCKETS) {
       // Full: joinerSpare picks the socket to drop, or refuses. Protected overlays (OBS sources) are never dropped.
       const overlays = new Set(this.ctx.getWebSockets("overlay"));
@@ -623,10 +601,10 @@ export class ChannelRoom extends DurableObject<Env> {
       ...(clientTag ? [clientTag] : []),
       ...(protectedOverlay ? ["overlay"] : []),
     ]); // "overlay": a protected OBS browser source, counted for /admin
-    server.serializeAttachment({ kind, channel, overlay });
+    server.serializeAttachment({ kind, channel, overlay: trustedOverlay });
     const result = this.advance(channel, { type: "tick" }, Date.now());
     server.send(JSON.stringify(this.publicState(result.state))); // a new socket never waits for the coalesced send
-    if (overlay) welcomeFirstOverlay(this, server, result.state);
+    if (trustedOverlay) welcomeFirstOverlay(this, server, result.state);
     // A snapshot still waiting would be older than the one this socket just got: the others get this one instead.
     if (result.changed || this.liveState) this.broadcast(result.state);
     if (protectedOverlay) await unparkForOverlay(this, channel, Date.now());
@@ -643,7 +621,9 @@ export class ChannelRoom extends DurableObject<Env> {
     const now = Date.now();
     const id = String(msg.messageId || "").slice(0, 100);
     if (!id) return json({ error: "messageId required" }, 400);
-    // Both dedupe layers age from the message's own Twitch timestamp, the number the Worker's acceptance check read (server/dedupe.ts). server/eventsub.ts always forwards it; a call that carries none (a test or a hand-made internal one) ages from arrival.
+    // Both dedupe layers age from the message's own Twitch timestamp, the number the Worker's acceptance check read
+    // (server/dedupe.ts). server/eventsub.ts always forwards it; a call that carries none (a test or a hand-made
+    // internal one) ages from arrival.
     const stamp = Number(msg.timestamp);
     const at = Number.isFinite(stamp) && stamp > 0 ? stamp : now;
     for (const [key, seen] of this.seenMessages) {

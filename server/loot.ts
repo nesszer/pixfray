@@ -45,6 +45,19 @@ export function parseChannelList(raw: string | undefined): string[] {
     .filter((c) => c === "*" || LOGIN.test(c));
 }
 
+/** A config check: a whole number in range. */
+export const intIn =
+  (min: number, max: number) =>
+  (value: unknown): boolean =>
+    typeof value === "number" && Number.isInteger(value) && value >= min && value <= max;
+/** The loot config checks besides lootEveryMin and lootOverlay (server/game.ts CONFIG_CHECKS). */
+export const LOOT_CONFIG_CHECKS = {
+  lootWindowSec: intIn(10, 300),
+  lootStreamerLuck: intIn(0, 100),
+  lootOwnedCommon: intIn(1, 500),
+  lootOwnedRare: intIn(1, 500),
+};
+
 /** The loot channels: LOOT_CHANNELS (JSON array of logins or "*" for every channel, set from site.config.js), else none. */
 export function lootChannels(env: Pick<Env, "LOOT_CHANNELS"> | undefined): string[] {
   return parseChannelList(env?.LOOT_CHANNELS);

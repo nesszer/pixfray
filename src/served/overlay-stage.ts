@@ -1,5 +1,5 @@
 // The overlay's link options, its canvas and the roster: who stands on stage, and the duels they are in.
-import { channelName, effectiveSize, parseCap, parseSize, sanitizeColor } from "./text.ts";
+import { channelKey, effectiveSize, parseCap, parseSize, sanitizeColor } from "./text.ts";
 import { parseCosmeticSettings, warnOnce } from "./parse.ts";
 import type { ArenaChat, ArenaConfig, ArenaDuel, ArenaProfile, CosmeticField, CosmeticSettings } from "./parse.ts";
 import { ids, sprites } from "./overlay-sprites.ts";
@@ -13,6 +13,8 @@ export const arenaEnabled = params.get("arena") === "1";
 export const arenaDemo = arenaEnabled && demo;
 // overlay.html?preview=1 (the link the setup page's "Open live overlay" opens): a browser tab that connects as a viewer, not OBS.
 export const preview = params.get("preview") === "1";
+// overlay.html?...&key=<key> (the streamer's copied link): the per-channel overlay key for a protected OBS slot.
+export const overlayKey = params.get("key") || "";
 // The Control room tab embeds ?preview=1 in an iframe, where the streamer watches their own overlay, so it must stay
 // silent. mute=1 silences any page, and a preview loaded inside a frame is silent on its own.
 let inFrame = false;
@@ -229,7 +231,7 @@ export let settings = Object.create(null) as CosmeticSettings;
 // names. The demo makes no API calls.
 export async function configure() {
   channel =
-    channelName(params.get("channel")) ||
+    channelKey(params.get("channel")) ||
     (demo
       ? ""
       : await fetch("/api/channels")
