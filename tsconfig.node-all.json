@@ -10,6 +10,7 @@
     "site.config.js",
     "types/dom.ts",
     "tests/arena-client.test.ts",
+    "tests/overlay-channel-key.test.ts",
     "tests/atlas.test.ts",
     "tests/cosmetics.test.ts",
     "tests/three-pets-overlay.test.ts",

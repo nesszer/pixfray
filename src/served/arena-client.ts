@@ -8,7 +8,7 @@ import {
   warnOnce,
 } from "./parse.ts";
 import type { ArenaChat, ArenaEvent, ArenaSnapshot, LooksMessage, LootShow } from "./parse.ts";
-import { channelName } from "./text.ts";
+import { channelKey } from "./text.ts";
 import { ROOM_FULL_CODE, ROOM_FULL_RESET_MS, roomFullWaitMs } from "./room-full.ts";
 
 type SnapshotMeta = { revision: number | null; source: string };
@@ -78,7 +78,7 @@ export function createArenaClient({
     return new WebSocket(url);
   } as unknown as new (url: string) => WebSocket,
 }: ArenaClientOptions) {
-  const normalizedChannel = channelName(channel);
+  const normalizedChannel = channelKey(channel);
   if (!normalizedChannel) throw new Error("Invalid arena channel");
 
   let stopped = false;
