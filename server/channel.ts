@@ -611,7 +611,8 @@ export class ChannelRoom extends DurableObject<Env> {
     const live = this.ctx.getWebSockets("live").filter((ws) => ws.readyState === WebSocket.OPEN);
     // Only the first MAX_PROTECTED_OVERLAYS role=overlay sockets carrying the channel's overlay key are protected; any
     // others (including untrusted role=overlay sockets and old links without a key) connect as ordinary sockets.
-    const protectedOverlay = overlay && trusted && this.ctx.getWebSockets("overlay").length < MAX_PROTECTED_OVERLAYS;
+    const trustedOverlay = overlay && trusted,
+      protectedOverlay = trustedOverlay && this.ctx.getWebSockets("overlay").length < MAX_PROTECTED_OVERLAYS;
     if (live.length >= MAX_LIVE_SOCKETS) {
       // Full: joinerSpare picks the socket to drop, or refuses. Protected overlays (OBS sources) are never dropped.
       const overlays = new Set(this.ctx.getWebSockets("overlay"));
@@ -627,10 +628,10 @@ export class ChannelRoom extends DurableObject<Env> {
       ...(clientTag ? [clientTag] : []),
       ...(protectedOverlay ? ["overlay"] : []),
     ]); // "overlay": a protected OBS browser source, counted for /admin
-    server.serializeAttachment({ kind, channel, overlay: protectedOverlay });
+    server.serializeAttachment({ kind, channel, overlay: trustedOverlay });
     const result = this.advance(channel, { type: "tick" }, Date.now());
     server.send(JSON.stringify(this.publicState(result.state))); // a new socket never waits for the coalesced send
-    if (protectedOverlay) welcomeFirstOverlay(this, server, result.state);
+    if (trustedOverlay) welcomeFirstOverlay(this, server, result.state);
     // A snapshot still waiting would be older than the one this socket just got: the others get this one instead.
     if (result.changed || this.liveState) this.broadcast(result.state);
     if (protectedOverlay) await unparkForOverlay(this, channel, Date.now());

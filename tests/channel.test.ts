@@ -1235,11 +1235,11 @@ function fillRoom(r: TestRoom) {
 }
 
 /** One join: "in" when the room accepted the socket, else the refusal status. */
-async function join(r: TestRoom, ip: string, overlay: boolean): Promise<"in" | number> {
+async function join(r: TestRoom, ip: string, overlay: boolean, trusted = false): Promise<"in" | number> {
   const before = r.ctx.sockets.length;
   const got: { status?: number } = {};
   await withFakePair(async () => {
-    got.status = (await upgradeAt(r, ip, overlay)).status;
+    got.status = (await upgradeAt(r, ip, overlay, trusted)).status;
   });
   return r.ctx.sockets.length > before ? "in" : must(got.status);
 }
@@ -1440,7 +1440,7 @@ test("a protected overlay join closes its own network's oldest tab before anothe
   addTabs(r, b, 8);
   addTabs(r, a, 8);
   fillRoom(r);
-  for (let i = 0; i < 8; i++) assert.equal(await join(r, a, true), "in");
+  for (let i = 0; i < 8; i++) assert.equal(await join(r, a, true, true), "in");
   const closedNetworks = fakeSockets(r)
     .filter((ws) => ws.closed)
     .map((ws) => ws.tags.find((t) => t.startsWith("ip:")));
@@ -1461,10 +1461,10 @@ test("a protected overlay join closes another network's tab only when its own ne
     fakeSockets(r)
       .filter((ws) => ws.closed)
       .map((ws) => ws.tags.find((t) => t.startsWith("ip:")));
-  assert.equal(await join(r, a, true), "in");
+  assert.equal(await join(r, a, true, true), "in");
   // fakeSockets lists in creation order, so check the closes after each join rather than their order overall
   assert.deepEqual(closedNetworks(), ["ip:" + a], "its one ordinary tab goes first");
-  assert.equal(await join(r, a, true), "in");
+  assert.equal(await join(r, a, true, true), "in");
   assert.equal(closedNetworks().length, 2, "then the busiest network, since its own has none left");
   assert.ok(closedNetworks().includes("ip:" + b), "the second close is from the busiest network");
 });
