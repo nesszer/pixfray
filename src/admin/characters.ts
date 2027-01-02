@@ -250,7 +250,7 @@ export async function loadPets() {
           ]),
           [3],
         )
-      : h("p", { class: "muted small" }, "No custom pets yet. Viewers can buy the 14 built-in pets."),
+      : h("p", { class: "muted small" }, "No custom pets yet. Viewers can buy the 28 built-in pets."),
   );
 }
 async function deletePet(p: Pet, b: HTMLButtonElement) {
