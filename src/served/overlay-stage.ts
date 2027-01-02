@@ -31,11 +31,13 @@ export let size = effectiveSize(urlSize, undefined);
 export const switchParams = switchMap((s) => params.get(s.param));
 /**
  * Each overlay switch as it stands now: settled by the link's value and the channel setting (switchOn). Seeded from
- * the link; acceptArenaSnapshot (overlay-sync.ts) updates it from every snapshot. overlayBubbles off hides chat
- * messages and win taunts, overlayFx off stops drawing hit glow, sparks, shake and the knockout push-in, and
+ * the link; acceptArenaSnapshot (overlay-sync.ts) updates it from every snapshot. overlayChatText (off unless the
+ * link has chat=1 or the channel turned it on) shows chat messages, overlayBubbles off hides win taunts, overlayFx off stops drawing hit glow, sparks, shake and the knockout push-in, and
  * overlaySound (off unless the link has sound=1 or the channel turned it on) plays the duel blips.
  */
 export const switches = switchMap((s) => switchOn(switchParams[s.key], undefined, s));
+/** Chat messages show over fighters: the switch is on, and the link has no bubbles=0, which hides every bubble. */
+export const chatTextShown = () => switches.overlayChatText && switchParams.overlayBubbles !== "0";
 /** The first arena snapshot has settled the switches (always true without an arena or in the demo). */
 export let arenaSettled = !arenaEnabled || arenaDemo;
 export function setArenaSettled(v: boolean) {

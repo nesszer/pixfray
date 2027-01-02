@@ -301,7 +301,8 @@ const switchId = (key: string) => "switch-" + key;
 // (src/admin/rules.ts) keep the full label from switches.ts.
 const SWITCH_ROW_TEXT: Record<string, string> = {
   overlayShown: "Show overlay on stream",
-  overlayBubbles: "Chat bubbles",
+  overlayChatText: "Chat messages",
+  overlayBubbles: "Win taunts",
 };
 const shownSwitch = OVERLAY_SWITCHES.find((s) => s.key === "overlayShown") ?? OVERLAY_SWITCHES[0];
 function switchRow(s: SwitchEntry) {
