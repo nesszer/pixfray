@@ -58,7 +58,7 @@ import {
   zoom,
 } from "./overlay-stage.ts";
 import type { Player } from "./overlay-stage.ts";
-import { lastCatalogFetch, loadArenaCatalog, missingAvatars, sprites } from "./overlay-sprites.ts";
+import { canWear, lastCatalogFetch, loadArenaCatalog, missingAvatars, sprites } from "./overlay-sprites.ts";
 import { clearDuels, queueArenaEvent, refitMeets } from "./overlay-duels.ts";
 import { clearEffects } from "./overlay-fx.ts";
 import { acceptLoot, clearLoot } from "./overlay-loot.ts";
@@ -399,7 +399,7 @@ export function onMessage(message: { [K in keyof ChatMessage]?: ChatMessage[K] |
     p.text = "";
   } else if (command) {
     // !avatar and !color: chat looks are kept in this browser, for unranked viewers only
-    if (!ranked && (command.type === "color" || sprites.has(command.value))) {
+    if (!ranked && (command.type === "color" || canWear(command.value))) {
       p[command.type] = command.value;
       settings[username] = { avatar: p.avatar, color: p.color };
       persist();

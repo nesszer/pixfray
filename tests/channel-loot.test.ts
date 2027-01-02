@@ -81,6 +81,7 @@ test("loot: one roll per fighter per drop; a viewer with no fighter is told so a
   const tw = fakeTwitch(t);
   const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
   await r.devLive(true);
+  await r.cfg({ lootNothingPct: 0 });
   await r.line("u2", "modmia", "!drop", { mod: true });
   assert.match(
     await r.line("u1", "alice", "!loot"),
@@ -102,6 +103,7 @@ test("loot: the typos !loor, !lot and !lott roll like !loot, unless the channel 
   const tw = fakeTwitch(t);
   const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
   await r.devLive(true);
+  await r.cfg({ lootNothingPct: 0 });
   await r.line("u2", "modmia", "!drop", { mod: true });
   assert.match(
     await r.line("u1", "alice", "!loor"),
@@ -128,6 +130,7 @@ test("dev-chat (test site) with no chat subscription: every command answers in t
   );
   const reminder = r.sql("SELECT broadcaster_id, bot_id, origin FROM bot_reminder");
   await r.devLive(true, "s1");
+  await r.cfg({ lootNothingPct: 0 });
   assert.equal(r.state().chat.subscriptionId, "", "no chat subscription");
   const say = async (id: string, login: string, text: string, mod = false) =>
     (await r.devChat(id, login, text, mod ? { mod } : {})).body;
@@ -279,6 +282,7 @@ test("loot: the window's close posts one summary naming the winners; a later !lo
   const r = await botRoom({ ...tw.env, ...LOOT }, "alice", "bob");
   await r.devLive(true);
   await r.line("u7", "modmia", "!drop", { mod: true });
+  await r.cfg({ lootNothingPct: 0 });
   t.mock.method(Math, "random", () => 0); // the roll pays $3
   assert.equal(await r.line("u1", "alice", "!loot"), "@alice grabbed $3 from the loot drop!");
   await r.postLoot("nesszerra", lootOpenAt(r));
@@ -311,6 +315,7 @@ test("loot overlay: the open, each paying grab and the close reach open overlays
   const closed = { type: "loot", openedAt: 0, closesAt: 0, grabs: [] };
   assert.deepEqual((await r.call("/state")).body.loot, { openedAt: 0, closesAt: 0, grabs: [] }, "no drop open");
   await r.devLive(true);
+  await r.cfg({ lootNothingPct: 0 });
   await r.line("u7", "modmia", "!drop", { mod: true });
   const opened = shown().at(-1);
   assert.equal(shown().length, 1, "the open");
@@ -354,6 +359,7 @@ test("loot: a Twitch account under 7 days old gets no roll and is told why once"
   const tw = fakeTwitch(t);
   const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
   await r.devLive(true);
+  await r.cfg({ lootNothingPct: 0 });
   await r.line("u2", "modmia", "!drop", { mod: true });
   r.ctx.storage.sql.exec("UPDATE profiles SET account_created_at = ? WHERE user_id = ?", Date.now() - 86_400_000, "u1");
   assert.equal(await r.line("u1", "alice", "!loot"), "@alice, Twitch accounts under 7 days old can't claim loot yet.");
@@ -440,6 +446,7 @@ test("loot: the log credits the dollars a wallet gained, after the MAX_DOLLARS c
   await r.devLive(true);
   await r.line("u2", "modmia", "!drop", { mod: true });
   r.ctx.storage.sql.exec("UPDATE profiles SET dollars = ? WHERE user_id = ?", MAX_DOLLARS - 1, "u1");
+  await r.cfg({ lootNothingPct: 0 });
   t.mock.method(Math, "random", () => 0); // the roll pays $3
   await r.line("u1", "alice", "!loot");
   const logged = (await r.logs("command")).filter((x) => x.context.action === "loot");
@@ -540,6 +547,33 @@ test("loot: every !loot that pays nothing is logged with why", async (t) => {
   ]);
 });
 
+test("loot: a roll that finds nothing answers once, pays nothing, shows as empty on the overlay and isn't named in the summary", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
+  const live = r.live();
+  await r.devLive(true);
+  await r.line("u2", "modmia", "!drop", { mod: true });
+  const dollars = () => must(r.sql("SELECT dollars FROM profiles WHERE user_id = 'u1'")[0]).dollars;
+  const before = dollars();
+  t.mock.method(Math, "random", () => 0.1); // n = 1000, inside the default 25% nothing band
+  assert.equal(await r.line("u1", "alice", "!loot"), "@alice opened the chest and found... nothing!");
+  assert.equal(await r.line("u1", "alice", "!loot"), "", "the second !loot is silent");
+  assert.equal(dollars(), before, "pays nothing");
+  assert.deepEqual(
+    live.sent.filter((m) => m.type === "loot").at(-1).grabs,
+    [{ userId: "u1", login: "alice", prize: "nothing" }],
+    "an empty grab on the overlay",
+  );
+  const outcomes = (await r.logs("command")).filter((x) => x.context.action === "loot").map((x) => x.message);
+  assert.ok(outcomes.includes("alice loot -> nothing"), outcomes.join(" | "));
+  await r.postLoot("nesszerra", lootOpenAt(r));
+  assert.match(
+    tw.sent[1].message,
+    /^The loot drop flew away\. Everyone who opened the chest found nothing\./,
+    "not named",
+  );
+});
+
 test("loot: a window that is already past its close can't loop the alarm", async (t) => {
   const tw = fakeTwitch(t);
   const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
@@ -579,6 +613,10 @@ test("loot: the admin sets the interval (0 or 10 to 240 minutes), the window (10
       assert.equal((await cfg({ [key]: v })).body.reason, "invalid_config_" + key, key + " " + v);
     for (const v of [1, 500]) assert.equal((await cfg({ [key]: v })).body.ok, true, key + " " + v);
   }
+  assert.equal((await cfg({ lootNothingPct: -1 })).body.reason, "invalid_config_lootNothingPct");
+  assert.equal((await cfg({ lootNothingPct: 101 })).body.reason, "invalid_config_lootNothingPct");
+  assert.equal((await cfg({ lootNothingPct: 2.5 })).body.reason, "invalid_config_lootNothingPct");
+  for (const v of [0, 25, 100]) assert.equal((await cfg({ lootNothingPct: v })).body.ok, true, "nothing " + v);
 });
 
 test("loot: without LOOT_CHANNELS the room runs no drops", async (t) => {
@@ -612,6 +650,7 @@ test("loot: a !drop wakes the alarm at its close, and that alarm posts the summa
   await r.devLive(true);
   const start = Date.now();
   t.mock.timers.enable({ apis: ["Date"], now: start });
+  await r.cfg({ lootNothingPct: 0 });
   await r.line("u2", "modmia", "!drop", { mod: true }); // no scheduleAlarm by hand
   assert.equal(lootOpenAt(r), start + 60_000);
   assert.equal(r.ctx.storage.alarm, start + 60_000, "the alarm wakes at the close");
@@ -627,6 +666,7 @@ test("loot: a window that closes with the bot off posts no summary", async (t) =
   const tw = fakeTwitch(t);
   const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
   await r.devLive(true);
+  await r.cfg({ lootNothingPct: 0 });
   await r.line("u2", "modmia", "!drop", { mod: true });
   await r.line("u1", "alice", "!loot");
   r.edit((s) => (s.config.botEnabled = false));
@@ -669,6 +709,7 @@ test("loot: a summary and the next automatic open line in one alarm go out about
   const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
   await r.say("u1", "alice", "!ranks"); // the room learns the bot (u9) and the channel (owner1)
   await r.devLive(true);
+  await r.cfg({ lootNothingPct: 0 });
   await r.line("u2", "modmia", "!drop", { mod: true });
   await r.line("u1", "alice", "!loot");
   const close = lootOpenAt(r);
@@ -723,6 +764,7 @@ test("loot: a refused summary is retried by the alarm itself, 15 seconds on, unt
   await r.devLive(true);
   const start = Date.now();
   t.mock.timers.enable({ apis: ["Date"], now: start });
+  await r.cfg({ lootNothingPct: 0 });
   await r.line("u2", "modmia", "!drop", { mod: true });
   await r.line("u1", "alice", "!loot");
   const close = lootOpenAt(r);
