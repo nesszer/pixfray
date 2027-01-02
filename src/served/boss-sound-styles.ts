@@ -2,10 +2,11 @@
 // data: each style is the classic sounds (overlay-boss-sounds.ts) reshaped, so a new boss sound has every style at once.
 // The mod page reads the list too. No DOM or WebAudio here.
 import { BOSS_SOUNDS } from "./overlay-boss-sounds.ts";
-import { isBossSoundStyle } from "../../types/boss-sounds.ts";
-import type { BossSoundStyle } from "../../types/boss-sounds.ts";
 import type { BossSoundLayer, BossWave } from "./overlay-boss-sounds.ts";
 
+/** A style's id. Written out again in types/boss-sounds.ts for the server, since a served module can't import it
+ * (tests/boss-sound-styles.test.ts holds the two together). */
+export type BossSoundStyle = "classic" | "deep" | "arcade" | "soft" | "off";
 /** Each style with its name on the Rules tab. */
 export const BOSS_SOUND_STYLES: readonly (readonly [BossSoundStyle, string])[] = [
   ["classic", "Classic"],
@@ -14,6 +15,8 @@ export const BOSS_SOUND_STYLES: readonly (readonly [BossSoundStyle, string])[] =
   ["soft", "Soft: quiet and rounded"],
   ["off", "Off: the boss makes no sounds"],
 ];
+
+const isBossSoundStyle = (v: unknown): v is BossSoundStyle => BOSS_SOUND_STYLES.some(([id]) => id === v);
 
 /** The link's style, else the channel's, else classic. */
 export const bossSoundStyle = (link: unknown, setting: unknown): BossSoundStyle =>
@@ -31,11 +34,16 @@ const SHARED: Readonly<Record<string, readonly BossSoundLayer[]>> = {
     { kind: "noise", filter: "bandpass", from: 500, to: 250, ms: 650, vol: 0.07 },
   ],
 };
-type Shape = { pitch: number; length: number; vol: number; noise: number; wave: BossWave };
+// tone: the oscillators' pitch, loudness and wave; hiss: the noise filter's pitch and loudness; length: both
+type Shape = {
+  length: number;
+  tone: { pitch: number; vol: number; wave?: BossWave };
+  hiss: { pitch: number; vol: number };
+};
 const SHAPES: Readonly<Record<Exclude<BossSoundStyle, "classic" | "off">, Shape>> = {
-  deep: { pitch: 0.6, length: 1.5, vol: 1.3, noise: 1, wave: "sawtooth" },
-  arcade: { pitch: 2.2, length: 0.55, vol: 0.7, noise: 0.25, wave: "square" },
-  soft: { pitch: 0.9, length: 1.1, vol: 0.6, noise: 0.45, wave: "sine" },
+  deep: { length: 1.7, tone: { pitch: 0.8, vol: 1.5 }, hiss: { pitch: 0.4, vol: 1.5 } },
+  arcade: { length: 0.55, tone: { pitch: 2.8, vol: 0.8, wave: "square" }, hiss: { pitch: 1.6, vol: 0.2 } },
+  soft: { length: 1.1, tone: { pitch: 1.1, vol: 0.6, wave: "triangle" }, hiss: { pitch: 0.7, vol: 0.35 } },
 };
 
 /** The layers a boss sound plays in a style; [] is silence, and null means overlay-fx.ts plays it its own way (every
@@ -46,11 +54,10 @@ export function bossLayers(kind: string, style: BossSoundStyle): readonly BossSo
   if (!layers) return null;
   if (style === "off") return [];
   if (style === "classic") return own;
-  const s = SHAPES[style];
+  const { length, tone, hiss } = SHAPES[style];
   return layers.map((l) => {
-    const shared = { from: l.from * s.pitch, to: l.to * s.pitch, ms: l.ms * s.length };
-    return l.kind === "osc"
-      ? { ...l, ...shared, wave: s.wave, vol: l.vol * s.vol }
-      : { ...l, ...shared, vol: l.vol * s.noise };
+    const by = l.kind === "osc" ? tone : hiss;
+    const shaped = { from: l.from * by.pitch, to: l.to * by.pitch, ms: l.ms * length, vol: l.vol * by.vol };
+    return l.kind === "osc" ? { ...l, ...shaped, wave: tone.wave ?? l.wave } : { ...l, ...shaped };
   });
 }

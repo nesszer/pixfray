@@ -4,6 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { BOSS_CONFIG_CHECKS } from "../server/boss.ts";
 import { createInitialState, defaultConfig } from "../server/game.ts";
+import { BOSS_SOUND_IDS } from "../types/boss-sounds.ts";
 import { BOSS_SOUND_STYLES, bossLayers, bossSoundStyle } from "../src/served/boss-sound-styles.ts";
 import { BOSS_SOUNDS } from "../src/served/overlay-boss-sounds.ts";
 
@@ -36,6 +37,11 @@ test("every style gives every boss sound audible layers WebAudio accepts, and no
 });
 
 test("the link wins over the channel, and anything unknown is classic", () => {
+  assert.deepEqual(
+    BOSS_SOUND_STYLES.map(([id]) => id),
+    BOSS_SOUND_IDS,
+    "the overlay and the server know the same styles",
+  );
   assert.equal(bossSoundStyle("deep", "soft"), "deep");
   assert.equal(bossSoundStyle(null, "soft"), "soft");
   assert.equal(bossSoundStyle("loud", "soft"), "soft");
