@@ -7,6 +7,7 @@ import {
   queueNextAt,
   reduceGame,
   shownProfile,
+  tickSettlesNothing,
 } from "./game.ts";
 import { ensureUploadSchema } from "./uploads.ts";
 import { ensureRankLogSchema } from "./ranklog.ts";
@@ -395,6 +396,21 @@ export class ChannelRoom extends DurableObject<Env> {
   }
 
   advance(channel: string, event: RoomEvent, now: number): ReduceOutput {
+    if (event.type === "tick" && !event.openQueue) {
+      const cached = this.stateCache?.state;
+      // Idle ticks read the cached state only; the fast path never mutates it (callers only read out.state).
+      if (cached && cached.channel === channel && tickSettlesNothing(cached.value, now))
+        return {
+          state: cached.value,
+          result: { ok: true, reason: "no_change" },
+          changed: false,
+          visible: false,
+          dirtyProfileIds: [],
+          deletedProfileIds: [],
+          rankResetIds: [],
+          resetAllRanks: false,
+        };
+    }
     let since = 0;
     const out = this.transaction(() => {
       const state = this.readState(channel);
