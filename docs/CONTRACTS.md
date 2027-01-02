@@ -57,8 +57,8 @@ a GET of `admin`, `leaderboard`, `catalog`, `shop` or `profile`, and a GET of th
 - Every response carries `Strict-Transport-Security: max-age=31536000; includeSubDomains` on https. Pages get a
   Content-Security-Policy with `script-src 'self'` plus Cloudflare's Web Analytics beacon (no inline script, no eval), `form-action 'self'`
   (no page posts a form; sign-in uses links) and `frame-ancestors 'none'`; the overlay
-  has the same without the beacon, `form-action` or `frame-ancestors` (OBS and the mod page's preview load it), and sends `Cache-Control: no-transform` so
-  Cloudflare doesn't inject the beacon there. `/api/*` and `/auth/*` get a policy that
+  has the same without the beacon, `form-action` or `frame-ancestors` (OBS and the mod page's preview load it), and the page (not its script, which that would
+  leave uncompressed) sends `Cache-Control: no-transform` so Cloudflare doesn't inject the beacon there. `/api/*` and `/auth/*` get a policy that
   allows nothing. The policies live in server/security.ts and are repeated in `public/_headers` (a test keeps them equal).
 - Writes (POST/PUT/DELETE on `/api/profile`, `/api/shop`, `/api/assets`, `/api/pets`, `/api/sprite`, `/api/sprites`, `/api/admin`) are limited per signed-in user across all channels (server/ratelimit.ts). The minute limit (30) is checked first; only a write it lets through takes one from a daily total. Viewer writes share a total of 300 a day (key `w:<user id>`); `/api/admin` writes have their own total of 1000 a day (key `wa:<user id>`). An account past its admin total can always turn PixFray off, and back on 5 times that day (`RESUMES_PAST_TOTAL`, key `resumeChannel:<user id>`). Days are UTC and reset at 00:00 UTC. On Cloudflare the `WRITE_LIMIT` Workers rate limiter binding counts the minute (key `w:<user id>`, no Durable Object request); its count is per Cloudflare location and approximate, so a user whose writes reach several locations, or a fast burst, can get a few more than 30 through.
   Without the binding (local servers), or when it throws, a sliding window in an AuthStore rate-limit shard counts the minute exactly. The daily totals always count in an AuthStore rate-limit shard.
@@ -1198,9 +1198,11 @@ bun run release:cut        # release PR only: roll changes/*.md into package.jso
 - Served modules: `src/served/<name>.js` or `.ts` is served at `/<name>.js` as JavaScript, types stripped by
   oxc and comments kept (`scripts/lib/served.ts`, the `served-modules` steps in `vite.config.ts`); a name with
   both a `.js` and a `.ts` source fails. `bun run dev` serves them as `text/javascript` with `Cache-Control: no-cache`
-  and no version. The build writes them to the output root and rewrites each `./<name>.ts` or `./<name>.js`
-  between them, and in `public/*.html`, to `./<name>.js?v=<hash>`: the first 10 hex digits of a SHA-256 over
-  each module's name and served code. The overlay compares the `?v=` it was loaded with against the one in
+  and no version. The build bundles the `overlay.ts` graph into one minified `/overlay.js` with rolldown (so the
+  overlay fetches no other served module), and writes every other module to the output root as its own file. It
+  rewrites each `./<name>.ts` or `./<name>.js` between those other modules, and in `public/*.html`, to
+  `./<name>.js?v=<hash>`: the first 10 hex digits of a SHA-256 over each module's name and served code (the
+  overlay's hash still covers its source modules). The overlay compares the `?v=` it was loaded with against the one in
   `overlay.html` after a deploy and reloads itself between duels when they differ (`overlayVersionFromUrl` in `src/served/text.ts`).
   Pages bundled by Vite (`src/ui.ts`, `src/admin/characters.ts`) load `/hats.js`, `/pets.js`, `/cosmetics.js` and
   `/upload.js` by full URL at run time, without a version. URLs, `public/overlay.html` and `public/_headers`

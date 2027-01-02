@@ -1,11 +1,13 @@
 // The modules served at fixed URLs (/overlay.js, /hats.js, /upload.js, ...): their source is src/served/<name>.js or
-// .ts, and vite.config.ts serves each as plain JavaScript under /<name>.js. OBS keeps running cached code after a
+// .ts, and vite.config.ts serves each as plain JavaScript under /<name>.js. The build bundles the overlay's whole
+// graph into /overlay.js; the other modules stay one file each for pages, tests and the upload loader. OBS keeps running cached code after a
 // reload, so the build adds ?v=<hash of the served code> to every reference between them and in public/*.html, and
 // the overlay compares that hash with the page's to reload itself (src/served/overlay-sync.ts). Kept under scripts/, so
 // the owner editor can read it but never save it (server/developer.ts BUILD_FILE).
 import { createHash } from "node:crypto";
 import { readdirSync } from "node:fs";
 import path from "node:path";
+import { build } from "rolldown";
 import { transformWithOxc } from "vite";
 
 const SERVED_DIR = "src/served";
@@ -33,6 +35,22 @@ export async function stripServed(file: string, source: string): Promise<string>
     typescript: { onlyRemoveTypeImports: true },
   });
   return code;
+}
+
+/** The overlay's whole import graph as one browser ES module, minified, with no imports left to fetch over HTTP.
+ * Rolldown is Vite's own bundler, so this uses no extra dependency. */
+export async function bundleServed(entry: string): Promise<string> {
+  const result = await build({
+    input: entry,
+    write: false,
+    platform: "browser",
+    output: { format: "esm", minify: true },
+  });
+  const chunks = result.output.filter((o) => o.type === "chunk");
+  const [chunk] = chunks;
+  if (!chunk || chunks.length !== 1) throw new Error(`bundleServed: ${entry} gave ${chunks.length} chunks, expected 1`);
+  // as string: a chunk's code is text; the type also allows a Uint8Array for binary assets
+  return chunk.code as string;
 }
 
 /** Points every quoted `./<name>.ts` or `./<name>.js` of a served module at `./<name>.js?v=<version>`, or at

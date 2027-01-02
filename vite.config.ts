@@ -5,7 +5,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFi
 import { join } from "node:path";
 import site from "./site.config.js";
 import { ensureDevVars } from "./scripts/lib/dev-vars.ts";
-import { linkServed, servedSources, servedVersion, stripServed } from "./scripts/lib/served.ts";
+import { bundleServed, linkServed, servedSources, servedVersion, stripServed } from "./scripts/lib/served.ts";
 import { MEDIAPIPE_DIR, MEDIAPIPE_FILES, MEDIAPIPE_VERSION } from "./src/tap-files.ts";
 import { convertSheets } from "./scripts/lib/webp-sheets.ts";
 import { TERMS_VERSION } from "./server/terms-version.ts";
@@ -116,15 +116,20 @@ const servedBuild = {
     if (this.environment && this.environment.name !== "client") return;
     const out = this.environment ? this.environment.config.build.outDir : "dist";
     if (!existsSync(out)) throw new Error(`served-modules: build output ${out} is missing`);
+    const sources = servedSources();
     const modules = await Promise.all(
-      servedSources().map(async ({ name, file }) => ({
+      sources.map(async ({ name, file }) => ({
         name,
         code: await stripServed(file, readFileSync(file, "utf8")),
       })),
     );
     const names = modules.map((m) => m.name),
       v = servedVersion(modules);
-    for (const { name, code } of modules) writeFileSync(join(out, name + ".js"), linkServed(code, names, v));
+    // The overlay loads its whole graph at once, so ship it as one request instead of 51 modules.
+    const overlay = sources.find((m) => m.name === "overlay");
+    const overlayCode = overlay ? await bundleServed(overlay.file) : "";
+    for (const { name, code } of modules)
+      writeFileSync(join(out, name + ".js"), name === "overlay" ? overlayCode : linkServed(code, names, v));
     for (const f of readdirSync("public").filter((f) => f.endsWith(".html"))) {
       const file = join(out, f);
       writeFileSync(file, linkServed(readFileSync(file, "utf8"), names, v));

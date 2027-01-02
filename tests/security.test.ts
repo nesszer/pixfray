@@ -146,7 +146,7 @@ test("public/_headers repeats the Worker policies for pages assets serve without
     assert.equal(header(path, "content-security-policy"), PAGE_CSP, path);
   assert.equal(header("/overlay*", "content-security-policy"), OVERLAY_CSP);
   assert.equal(header("/assets/build/*", "content-security-policy"), WORKER_CSP, "the bundles carry the worker policy");
-  const overlay = header("/overlay*", "cache-control"),
+  const overlay = header("/overlay", "cache-control"),
     bundles = header("/assets/build/*", "cache-control");
   assert.match(overlay, /(^|, )no-transform(,|$)/, "Cloudflare must not inject its analytics beacon into the overlay");
   assert.equal(header("/overlay*", "x-robots-tag"), "noindex, nofollow", "the overlay stays out of search results");

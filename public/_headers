@@ -77,4 +77,8 @@
 /overlay*
   Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; object-src 'none'; base-uri 'self'; connect-src 'self' wss://irc-ws.chat.twitch.tv
   X-Robots-Tag: noindex, nofollow
+# Only the page: the beacon goes into HTML, and no-transform also stops Cloudflare from compressing the script.
+/overlay
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
+/overlay.html
   Cache-Control: public, max-age=0, must-revalidate, no-transform

@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { linkServed, servedSources, servedVersion, stripServed } from "../scripts/lib/served.ts";
+import { bundleServed, linkServed, servedSources, servedVersion, stripServed } from "../scripts/lib/served.ts";
 import { CHAT_BOTS as SERVER_CHAT_BOTS } from "../server/chat-bots.ts";
 import { CHAT_BOTS as OVERLAY_CHAT_BOTS } from "../src/served/chat-bots.ts";
 import { overlayVersionFromHtml, overlayVersionFromUrl } from "../src/served/text.ts";
@@ -114,6 +114,16 @@ test("served modules import only other served modules: the browser loads each as
       assert.match(spec ?? "", /^\.\/[\w-]+\.(?:ts|js)$/, `${name} imports ${spec}`);
     }
   }
+});
+
+test("the overlay bundle: one module with no relative imports left, boss code included", async () => {
+  const overlay = servedSources().find((m) => m.name === "overlay");
+  assert.ok(overlay, "src/served/ holds overlay");
+  const code = await bundleServed(overlay.file);
+  assert.ok(code.length > 100_000, "the whole overlay graph is in one module");
+  assert.doesNotMatch(code, /(?:\bfrom|\bimport)\s*["']\.\//, "no import left to fetch over HTTP");
+  assert.doesNotMatch(code, /\bimport\(\s*["']\.\//, "no dynamic relative import");
+  assert.match(code, /frost-dragon/, "the boss graph is bundled in");
 });
 
 test("the overlay's chat-bot list matches the server's", () => {

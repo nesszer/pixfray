@@ -33,6 +33,9 @@ for (const line of [
   "/o/:channel/ /overlay?channel=:channel&arena=1 302",
 ])
   assert.ok(redirects.includes(line), `_redirects has ${line}`);
+const overlayCode = fs.readFileSync(path.join(out, "overlay.js"), "utf8");
+assert.doesNotMatch(overlayCode, /\bfrom\s*["']\.\/[\w-]+\.js/, "overlay.js is bundled, with no imports to fetch");
+assert.ok(overlayCode.length < 300_000, "overlay.js is minified");
 assert.ok(
   refs.some((r) => r.f === "overlay-draw.js" && r.name === "cosmetics"),
   "overlay-draw.js imports cosmetics.js",
