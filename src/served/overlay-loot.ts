@@ -1,6 +1,6 @@
 // The loot drop on the overlay (server/room-bot.ts lootShow). While a drop's !loot window is open, a chest parachutes onto
 // the arena floor with "!loot" over it and a bar that empties until the close. Each grab sends a coin from the chest to that
-// viewer's fighter, with the prize over them. At the close the chest floats off under its parachute, leaving how many grabbed.
+// viewer's fighter, with the prize over them; a roll that found nothing sends a moth instead. At the close the chest floats off under its parachute, leaving how many grabbed.
 import { coin, drawChest } from "./cosmetics.ts";
 import type { LootShow } from "./parse.ts";
 import { ctx, findPlayer, FLOOR, height, overlayHidden, size, wake, width } from "./overlay-stage.ts";
@@ -12,9 +12,12 @@ const FALL_MS = 1600, // the parachute down to the floor
   TALLY_MS = 3200, // how long "N grabbed" stays
   FLIGHT_MS = 750, // a coin from the chest to the grabber
   LID_MS = 500, // the lid popping open for a grab
+  MOTH_MS = 1500, // the moth's slower flutter from an empty chest
   NOTE_MS = 2400, // a prize over the chest, for a grabber not on screen
   FRESH_MS = 5000; // a drop seen this soon after it opened plays its fall and chime; a later one (a reload) is already down
 const CANOPY = ["#ef4444", "#fef3c7"];
+const NOTHING = "nothing"; // the prize the server sends for an empty roll (server/loot.ts lootPrize)
+const wordColor = (empty: boolean) => (empty ? "#cbd5e1" : "#fde047");
 
 // openedAt: the server's open, which names the drop; start: when its fall began here (a reload finds it already down).
 type Drop = {
@@ -24,12 +27,13 @@ type Drop = {
   closedAt: number;
   x: number;
   seen: Set<string>;
+  empty: number; // how many of seen found nothing
   lidAt: number;
 };
-type Flight = { userId: string; prize: string; start: number };
+type Flight = { userId: string; prize: string; empty: boolean; start: number };
 let drop: Drop | null = null;
 const flights: Flight[] = [];
-const notes: { text: string; start: number }[] = [];
+const notes: { text: string; empty: boolean; start: number }[] = [];
 /** Drops the chest, coin flights and prize notes on screen (hidden overlay). */
 export function clearLoot() {
   drop = null;
@@ -41,7 +45,8 @@ export function clearLoot() {
 /** A chest, a coin in flight or a prize note is still on screen. */
 export const lootShowing = () => drop !== null || flights.length > 0 || notes.length > 0;
 
-const shown = (prize: string) => (prize.startsWith("$") ? "+" + prize : prize.replace(/^the /, ""));
+const shown = (prize: string) =>
+  prize === NOTHING ? "Nothing!" : prize.startsWith("$") ? "+" + prize : prize.replace(/^the /, "");
 const clamp = (v: number) => Math.min(1, Math.max(0, v));
 
 /** The server's word on the drop (local times). A window still open shows; anything else closes the shown one. */
@@ -62,18 +67,21 @@ export function acceptLoot(show: LootShow, now = Date.now(), silent = false) {
         closedAt: 0,
         x: 0.3 + 0.4 * spot,
         seen: new Set(fresh ? [] : show.grabs.map((g) => g.userId)), // grabs from before a reload aren't replayed
+        empty: 0,
         lidAt: 0,
       };
       flights.length = notes.length = 0;
       if (fresh) playSound("chime");
     }
     drop.closesAt = show.closesAt;
+    drop.empty = show.grabs.filter((g) => g.prize === NOTHING).length;
     for (const g of show.grabs)
       if (!drop.seen.has(g.userId)) {
         drop.seen.add(g.userId);
         drop.lidAt = now;
-        flights.push({ userId: g.userId, prize: shown(g.prize), start: now });
-        playSound("coin");
+        const empty = g.prize === NOTHING;
+        flights.push({ userId: g.userId, prize: shown(g.prize), empty, start: now });
+        playSound(empty ? "miss" : "coin");
       }
   } else if (drop && !drop.closedAt) drop.closedAt = Math.min(now, drop.closesAt);
 }
@@ -156,7 +164,30 @@ export function drawLootBack(clock: number) {
   ctx.restore();
 }
 
-/** "!loot" with the time bar, the coins in flight, prizes and the tally: drawn over the fighters. */
+/** A moth, wings beating: what flies out of an empty chest. */
+function drawMoth(r: number, clock: number) {
+  const beat = 0.3 + 0.7 * Math.abs(Math.sin(clock / 70));
+  ctx.strokeStyle = "rgba(0,0,0,.7)";
+  ctx.lineWidth = 1.5;
+  for (const side of [-1, 1]) {
+    ctx.fillStyle = "#d6c7a8";
+    ctx.beginPath();
+    ctx.ellipse(side * r * 0.65 * beat, -r * 0.25, r * 0.7 * beat, r * 0.6, side * 0.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#a8957a";
+    ctx.beginPath();
+    ctx.ellipse(side * r * 0.45 * beat, r * 0.4, r * 0.45 * beat, r * 0.4, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.fillStyle = "#57493a";
+  ctx.beginPath();
+  ctx.ellipse(0, 0, r * 0.16, r * 0.6, 0, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+/** "!loot" with the time bar, the coins and moths in flight, prizes and the tally: drawn over the fighters. */
 export function drawLootFront(clock: number) {
   const d = drop;
   if (!d) return;
@@ -184,34 +215,38 @@ export function drawLootFront(clock: number) {
     ctx.roundRect(x - barW / 2, top - 16, barW * clamp(left), 5, 3);
     ctx.fill();
   } else if (clock - closeAt < TALLY_MS) {
-    const n = d.seen.size,
+    const n = d.seen.size - d.empty,
       k = (clock - closeAt) / TALLY_MS;
     ctx.globalAlpha = k > 0.8 ? (1 - k) / 0.2 : 1;
     ctx.font = "bold 20px system-ui, sans-serif";
     ctx.lineWidth = 4;
     ctx.fillStyle = n ? "#fde047" : "#e2e8f0";
-    outlined(n ? `${n} grabbed` : "Nobody grabbed it", landX, groundY() - size * 1.3 - k * 14);
+    const tally = n ? `${n} grabbed` : d.empty ? "Nothing inside!" : "Nobody grabbed it";
+    outlined(tally, landX, groundY() - size * 1.3 - k * 14);
   }
   ctx.restore();
   const from = { x, y: y - h };
   for (let i = flights.length - 1; i >= 0; i--) {
     const f = flights[i]!, // i counts down over the list
       p = findPlayer(f.userId),
-      t = (clock - f.start) / FLIGHT_MS;
+      t = (clock - f.start) / (f.empty ? MOTH_MS : FLIGHT_MS);
     if (!p) {
-      notes.push({ text: f.prize, start: clock });
+      notes.push({ text: f.prize, empty: f.empty, start: clock });
       flights.splice(i, 1);
       continue;
     }
     const to = { x: p.x, y: height - FLOOR + p.y - size * (p.grow || 1) };
     if (t >= 1) {
-      floatText(p, f.prize, "#fde047", 2600);
+      floatText(p, f.prize, wordColor(f.empty), 2600);
       flights.splice(i, 1);
       continue;
     }
     ctx.save();
     ctx.translate(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t - Math.sin(Math.PI * t) * size * 1.4);
-    coin(ctx, size * 0.16, Math.cos(clock / 60));
+    if (f.empty) {
+      ctx.translate(Math.sin(t * 17) * size * 0.18, Math.sin(t * 23) * size * 0.1); // it wanders
+      drawMoth(size * 0.24, clock);
+    } else coin(ctx, size * 0.16, Math.cos(clock / 60));
     ctx.restore();
   }
   for (let i = notes.length - 1; i >= 0; i--) {
@@ -228,7 +263,7 @@ export function drawLootFront(clock: number) {
     ctx.font = "bold 18px system-ui, sans-serif";
     ctx.lineWidth = 4;
     ctx.strokeStyle = "rgba(0,0,0,.85)";
-    ctx.fillStyle = "#fde047";
+    ctx.fillStyle = wordColor(n.empty);
     outlined(n.text, landX, groundY() - h * 2.4 - k * 30);
     ctx.restore();
   }

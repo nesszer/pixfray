@@ -8,7 +8,7 @@ import { acceptLoot } from "./overlay-loot.ts";
 import { acceptBoss } from "./overlay-boss.ts";
 import { demoBossFor } from "./overlay-boss-rules.ts";
 
-const DEMO_PRIZES = ["$4", "$7", "$12", "$3", "the Ocean recolor", "$50", "the Sparkles trail", "$6"];
+const DEMO_PRIZES = ["$4", "$7", "$12", "nothing", "$3", "the Ocean recolor", "$50", "the Sparkles trail", "$6"];
 
 // The scripted duel the site's test chat asks for: Bean always crits and Mochi always misses, so Bean wins.
 // "asked": it waits for the random duel on stage to stop. "playing": until its events have played. Random duels wait.

@@ -5,11 +5,16 @@ import type { CosmeticKind } from "./cosmetics.ts";
 import type { Env } from "./env.ts";
 
 /** The shop prices (a tier's kinds with no price are never rolled) and the payouts for a fully owned tier. */
-type LootConfig = NonNullable<Parameters<typeof cosmeticPrice>[1]> & { lootOwnedCommon: number; lootOwnedRare: number };
+type LootConfig = NonNullable<Parameters<typeof cosmeticPrice>[1]> & {
+  lootOwnedCommon: number;
+  lootOwnedRare: number;
+  lootNothingPct: number;
+};
 /** loot: the loot-only items (COSMETICS entries with loot set), which the shop never sells. */
 export type LootTier = "common" | "rare" | "loot";
-/** One roll: dollars, a cosmetic the fighter doesn't own yet, or (when the tier is all owned) the tier's owned payout. */
+/** One roll: nothing, dollars, a cosmetic the fighter doesn't own yet, or (when the tier is all owned) the tier's owned payout. */
 export type LootRoll =
+  | { outcome: "nothing" }
   | { outcome: "dollars"; dollars: number }
   | { outcome: "cosmetic"; kind: CosmeticKind; id: string; tier: LootTier; price: number }
   | { outcome: "owned_all"; dollars: number; tier: LootTier };
@@ -17,7 +22,7 @@ export type LootRoll =
 export type LootRow = { login: string; outcome: string; kind: string; label: string; dollars: number; loot?: boolean };
 
 /** loot_roll outcomes that pay nothing and stay out of the summary: each marks the one reply a viewer got. */
-export const LOOT_MARKERS = ["no_fighter", "new_account"] as const;
+export const LOOT_MARKERS = ["no_fighter", "new_account", "nothing"] as const;
 export const COMMON_KINDS: CosmeticKind[] = ["taunt", "title", "recolor", "accessory"];
 export const RARE_KINDS: CosmeticKind[] = ["trail", "effect"];
 const LOGIN = /^[a-z0-9_]{1,25}$/;
@@ -53,6 +58,7 @@ export const intIn =
 /** The loot config checks besides lootEveryMin and lootOverlay (server/game.ts CONFIG_CHECKS). */
 export const LOOT_CONFIG_CHECKS = {
   lootWindowSec: intIn(10, 300),
+  lootNothingPct: intIn(0, 100),
   lootStreamerLuck: intIn(0, 100),
   lootOwnedCommon: intIn(1, 500),
   lootOwnedRare: intIn(1, 500),
@@ -80,11 +86,13 @@ export const lootOpenText = (windowSec: number, compact = false): string =>
 const GOOD_BANDS = [1800, 400, 100, 250, 50];
 
 /**
- * One roll. Odds in 10000ths: 74% $3-8, 18% $10-25, 4% $50, 1% a loot-only item, 2.5% a common cosmetic, 0.5% a
- * rare one. luck (0 to 100, the channel's lootStreamerLuck for its broadcaster) makes each good band that many percent
- * wider, out of $3-8. A common or rare pick is uniform over the tier's items that are for sale and not owned; a loot pick
- * over the loot-only items not owned (price 0: never sold). When none is left, it pays the tier's set payout instead
- * (lootOwnedCommon, or lootOwnedRare for rare and loot), never a shop price. Pets and pet colors are never in a tier.
+ * One roll. Odds in 10000ths: lootNothingPct% nothing, then the rest is 74% $3-8, 18% $10-25, 4% $50, 1% a loot-only
+ * item, 2.5% a common cosmetic, 0.5% a rare one before the nothing band (with the default 25: 25% nothing, 49% $3-8,
+ * then the same good bands). luck (0 to 100, the channel's lootStreamerLuck for its broadcaster) makes each good band
+ * that many percent wider, out of $3-8; the nothing band stays as set (capped so the good bands still fit). A common or
+ * rare pick is uniform over the tier's items that are for sale and not owned; a loot pick over the loot-only items not
+ * owned (price 0: never sold). When none is left, it pays the tier's set payout instead (lootOwnedCommon, or
+ * lootOwnedRare for rare and loot), never a shop price. Pets and pet colors are never in a tier.
  */
 export function rollLoot(
   rand: () => number,
@@ -94,8 +102,11 @@ export function rollLoot(
 ): LootRoll {
   const n = Math.floor(rand() * 10000);
   const good = GOOD_BANDS.map((w) => (w * (100 + luck)) / 100);
+  const goodTotal = good.reduce((a, b) => a + b, 0);
+  const nothing = Math.min(Math.max(0, config.lootNothingPct) * 100, 10000 - goodTotal);
+  if (n < nothing) return { outcome: "nothing" };
   const edges: number[] = [];
-  let edge = 10000 - good.reduce((a, b) => a + b, 0);
+  let edge = 10000 - goodTotal;
   for (const w of good) edges.push((edge += w) - w); // each good band's start
   const [two = 0, fifty = 0, only = 0, common = 0, rare = 0] = edges;
   if (n < two) return { outcome: "dollars", dollars: 3 + Math.floor(rand() * 6) };
@@ -133,6 +144,7 @@ const KIND_WORD: Record<CosmeticKind, string> = {
 
 /** What a roll won, as chat reads it: "$7", "the Flames trail", or 'the loot-only "Loot Goblin" title'. */
 export function lootPrize(r: Pick<LootRow, "outcome" | "kind" | "label" | "dollars" | "loot">): string {
+  if (r.outcome === "nothing") return "nothing";
   if (r.outcome !== "cosmetic") return `$${r.dollars}`;
   const label = r.kind === "taunt" || r.kind === "title" ? `"${r.label}"` : r.label;
   return `the ${r.loot ? "loot-only " : ""}${label} ${KIND_WORD[r.kind as CosmeticKind] ?? r.kind}`;
@@ -141,6 +153,8 @@ const TIER_WORD: Record<LootTier, string> = { common: "common", rare: "rare", lo
 
 /** The reply to a !loot that rolled; label is the cosmetic's (unused for dollars). */
 export function lootClaimText(login: string, roll: LootRoll, label: string, compact = false): string {
+  if (roll.outcome === "nothing")
+    return compact ? `@${login} found an empty chest!` : `@${login} opened the chest and found... nothing!`;
   if (compact) {
     const won =
       roll.outcome === "cosmetic"
@@ -167,11 +181,12 @@ export const lootNewAccountText = (login: string): string =>
 
 /**
  * The line that closes a drop: every winner by name with what they got, in roll order, then "and N more" for those past
- * SUMMARY_MAX; with no winners, that it flew away unclaimed. backInMin (when the next automatic drop is due, null when none
+ * SUMMARY_MAX; with no winners, that it flew away unclaimed, or empty when `empty` viewers rolled and found nothing. backInMin (when the next automatic drop is due, null when none
  * is set) ends the line.
  */
-export function lootSummary(rows: LootRow[], backInMin: number | null): string {
+export function lootSummary(rows: LootRow[], backInMin: number | null, empty = 0): string {
   const back = backInMin ? ` Back in about ${backInMin} min.` : "";
+  if (!rows.length && empty) return `The loot drop flew away. Everyone who opened the chest found nothing.${back}`;
   if (!rows.length) return `Nobody grabbed the loot drop and it flew away.${back}`;
   const max = SUMMARY_MAX - back.length;
   let text = "The loot drop flew away.";
