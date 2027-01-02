@@ -54,6 +54,7 @@ RENDER.all = [
   renderPower,
 ];
 RENDER.ranks = [renderRanks, renderHistory];
+RENDER.tables = [renderPlayers, renderRanks, renderCrownOut, renderHistory];
 
 skyBackdrop();
 applyChannel();

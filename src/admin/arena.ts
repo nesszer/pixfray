@@ -19,6 +19,7 @@ import {
   loadLeaderboard,
   openTabSection,
   fillTable,
+  tabShown,
 } from "./state.ts";
 import { setSliderSaving, syncSizeControl } from "./picks.ts";
 import { renderControlRoom } from "./control-room.ts";
@@ -169,6 +170,7 @@ export function renderDuels() {
   fillTable("duels", rows, 6, "No open duels. Viewers start one with !fight @viewer.");
 }
 export function renderPlayers() {
+  if (!tabShown("players")) return;
   const now = Date.now(),
     a = admin(),
     // A fighter in a duel has its vitality max HP there.
@@ -217,6 +219,7 @@ const removeButton = (p: AdminPlayer | LeaderRow, key: string) =>
         { class: "btn btn-small btn-danger", "data-key": key + p.userId, "aria-label": "Remove " + who(p) },
       );
 export function renderRanks() {
+  if (!tabShown("players")) return;
   const rows = S.leaderboard.map((p, i) =>
     row(
       [
@@ -498,6 +501,7 @@ onSubmit("#pair-form", async () => {
 });
 // The weekly crown race: who a mod took out of it (server/crown.ts setCrownOut), each with a way back in.
 export function renderCrownOut() {
+  if (!tabShown("players")) return;
   const rows = (admin().crownOut || []).map((p) =>
     row([
       p.displayName || p.username,

@@ -2,7 +2,7 @@
 // section at a time (src/admin/sections.ts): edits in several sections are kept while switching and save as one version.
 import { errorText, h, $, setStatus, seconds, dateTime, onSubmit, on, button, row } from "../ui.ts";
 import type { Admin, AdminConfig as Config } from "../parse.ts";
-import { S, admin, liveChat, nameOf, act, post, load, fillTable, openTabSection } from "./state.ts";
+import { S, admin, liveChat, nameOf, act, post, load, fillTable, openTabSection, tabShown } from "./state.ts";
 import { currentSection, sectionLabel, setSectionBadge, onSectionChange } from "./sections.ts";
 import { OVERLAY_SWITCHES, settingOn } from "../served/switches.ts";
 import { BOSS_SOUND_STYLES } from "../served/boss-sound-styles.ts";
@@ -583,6 +583,7 @@ function diff(prev: Config | null | undefined, next: Config) {
   return changes.length ? changes.join("; ") : "No value changes";
 }
 export function renderHistory() {
+  if (!tabShown("rules")) return;
   const a = admin(),
     rows = a.history || [];
   $("#history-title").textContent = `Version history (${rows.length} version${rows.length === 1 ? "" : "s"})`;
