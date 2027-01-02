@@ -113,25 +113,29 @@ function addSprite(id: string, item: CatalogItem) {
   }
   sprites.set(id, sprite);
 }
-// Adds every character of a catalog (an array, docs/CONTRACTS.md section 5); false when it could not be read.
+// Adds every character of a catalog (an array, docs/CONTRACTS.md section 5); false when it could not be read or was empty.
 export async function addCatalog(url: string) {
   try {
     const response = await fetch(url, { cache: "no-store", headers: { accept: "application/json" } });
     if (!response.ok) return false;
     const data = await response.json();
+    let count = 0;
     for (const item of Array.isArray(data) ? data : [])
-      if (typeof item?.id === "string") addSprite(item.id.toLowerCase(), item);
-    return true;
+      if (typeof item?.id === "string") {
+        addSprite(item.id.toLowerCase(), item);
+        count++;
+      }
+    return count > 0;
   } catch {
     return false;
   }
 }
 // Custom characters can be uploaded while OBS is running; fetch the merged catalog again when one is missing. A refetch
-// (fresh) skips the server's 10 s edge copy, which may predate the approval that made the id.
+// (fresh) skips the server's 10 s edge copy, which may predate the approval that made the id. True when it added entries.
 export async function loadArenaCatalog(fresh = false) {
   lastCatalogFetch = Date.now();
   // on failure the bundled sprite set stays
-  await addCatalog(`/api/catalog/${encodeURIComponent(channel)}${fresh ? "?fresh=1" : ""}`);
+  return addCatalog(`/api/catalog/${encodeURIComponent(channel)}${fresh ? "?fresh=1" : ""}`);
 }
 
 // Uploaded pets are PNGs served by /api/pets/<channel>/<id>; built-in pets are drawn in code (src/served/pets.ts).
