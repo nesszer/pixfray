@@ -128,11 +128,11 @@ export function pictureCached(
 /** A cached /api/state answer with serverNow set to now, so the overlay's clock offset ignores the cache age. */
 export async function restampState(cached: Response): Promise<Response> {
   try {
-    // json() is typed unknown; only a JSON object with a numeric serverNow is changed
-    const body = await cached.clone().json<{ serverNow?: unknown }>();
-    if (!body || typeof body !== "object" || typeof body.serverNow !== "number") return cached;
-    body.serverNow = Date.now();
-    return new Response(JSON.stringify(body), cached);
+    // The cached body is a JSON object with one numeric serverNow; replace those digits in place instead of parsing and
+    // stringifying the whole snapshot (hundreds of KB on a busy channel).
+    const text = await cached.text();
+    const restamped = /^\s*\{/.test(text) ? text.replace(/("serverNow"\s*:\s*)\d+/, `$1${Date.now()}`) : text;
+    return new Response(restamped, cached);
   } catch {
     return cached;
   }
