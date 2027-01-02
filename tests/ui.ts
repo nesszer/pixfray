@@ -2353,8 +2353,10 @@ try {
       // still, the longest task is 147 ms (measured), under the same cap.
       if (softGpu && s.name === "1280") await page.emulateMedia({ reducedMotion: "reduce" });
       await visit(page, "/?channel=nesszerra", "#sprite-maker:not([hidden])");
+      await page.locator("#more-chars").click(); // tiles past the first 12 are built on "Show all"
       await countIs(page, "#char-v-mine-aaaaaa", 1, "the viewer's own sprite is in their list");
       await countIs(page, "#char-v-other-bbbbbb", 0, "another viewer's sprite is not");
+      await page.locator("#more-chars").click();
       await textHas(page, "#sprite-current", /Mine is approved/);
       await disabledIs(page, "#sprite-send", true);
       await page
