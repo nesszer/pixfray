@@ -13,7 +13,7 @@ g.document ??= { querySelector: () => null, createElement: () => ({ getContext: 
 g.window ??= g;
 
 const { acceptArenaSnapshot } = await import("../src/served/overlay-sync.ts");
-const { arena } = await import("../src/served/overlay-stage.ts");
+const { arena, profilesById, players } = await import("../src/served/overlay-stage.ts");
 
 const bare = (): Loose => ({ paused: false, players: [], duels: [], events: [] });
 
@@ -39,4 +39,43 @@ test("no metadata revision, snapshot revision 4 gives 4", () => {
   arena.revision = null;
   acceptArenaSnapshot({ ...bare(), revision: 4 }, { revision: null });
   assert.equal(arena.revision, 4);
+});
+
+test("a delta snapshot merges changed players, removes dropped ids and keeps the rest", () => {
+  const now = Date.now();
+  const profile = (userId: string, username: string, hp: number) => ({
+    userId,
+    username,
+    displayName: username,
+    registered: true,
+    avatar: "",
+    color: "#a78bfa",
+    elo: 1000,
+    wins: 0,
+    losses: 0,
+    lastSeen: now,
+    respawnAt: 0,
+    hp,
+  });
+  acceptArenaSnapshot({
+    ...bare(),
+    revision: 1,
+    players: [profile("u1", "alice", 100), profile("u2", "bob", 100)],
+  });
+  assert.deepEqual([...profilesById.keys()].sort(), ["u1", "u2"]);
+  assert.equal(profilesById.get("u2")?.hp, 100);
+  acceptArenaSnapshot({
+    ...bare(),
+    revision: 2,
+    delta: true,
+    players: [profile("u1", "alice", 40)],
+    removed: ["u2"],
+    events: [],
+  });
+  assert.deepEqual([...profilesById.keys()], ["u1"]);
+  assert.equal(profilesById.get("u1")?.hp, 40, "changed player merged");
+  assert.ok(![...players.values()].some((p) => p.userId === "u2"), "removed player left the stage");
+  // A full frame still replaces the list.
+  acceptArenaSnapshot({ ...bare(), revision: 3, players: [profile("u3", "cara", 80)] });
+  assert.deepEqual([...profilesById.keys()], ["u3"]);
 });

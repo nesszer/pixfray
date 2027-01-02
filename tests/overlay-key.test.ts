@@ -49,8 +49,12 @@ test("overlay key: live role=overlay sockets are trusted only with the channel's
   const live = (query: string) =>
     call(f.env, "/api/live/nesszerra" + query, "GET", undefined, undefined, { Upgrade: "websocket" });
   const last = () => must(f.forwarded.at(-1));
-  await live("?role=overlay&key=" + key);
-  assert.deepEqual([last().path, last().search], ["/live", "?role=overlay&trusted=1"], "the valid key is trusted");
+  await live("?role=overlay&key=" + key + "&delta=1");
+  assert.deepEqual(
+    [last().path, last().search],
+    ["/live", "?role=overlay&trusted=1&delta=1"],
+    "the valid key is trusted and delta kept",
+  );
   await live("?role=overlay&key=" + "b".repeat(64));
   assert.deepEqual([last().path, last().search], ["/live", "?role=overlay"], "a forged key is untrusted");
   await live("?role=overlay");

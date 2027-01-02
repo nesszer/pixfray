@@ -208,6 +208,9 @@ export type ArenaSnapshot = {
   players?: ArenaProfile[] | undefined;
   duels?: ArenaDuel[] | undefined;
   events?: ArenaEvent[] | undefined;
+  /** Delta live frame: players are changed/new entries to merge, removed lists dropped user ids, events are new only. */
+  delta?: boolean | undefined;
+  removed?: string[] | undefined;
   /** Read with parseLootShow where it arrives (arena-client.ts). */
   loot?: unknown;
   /** The open chat boss, or a closed one with openedAt/closesAt 0 (server/model.ts BossShow); read with parseBossShow. */
@@ -257,7 +260,9 @@ const isSnapshotTop = (
   isConfig(v.config) &&
   (v.players === undefined || Array.isArray(v.players)) &&
   (v.duels === undefined || Array.isArray(v.duels)) &&
-  (v.events === undefined || Array.isArray(v.events));
+  (v.events === undefined || Array.isArray(v.events)) &&
+  optBoolean(v.delta) &&
+  (v.removed === undefined || (Array.isArray(v.removed) && v.removed.every((id) => typeof id === "string")));
 /**
  * A snapshot frame or /api/state answer, already unwrapped from { snapshot } or { state }. The frame fails on a
  * wrong top-level field; a bad player, duel or event is dropped from its list with one warning per kind.

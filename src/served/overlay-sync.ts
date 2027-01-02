@@ -247,12 +247,18 @@ export function acceptArenaSnapshot(incoming: ArenaSnapshot, metadata: { revisio
       .filter((value) => value != null)
       .map(Number)
       .find(Number.isFinite) ?? arena.revision;
-  profilesById.clear();
+  const delta = snapshot.delta === true;
+  if (!delta) profilesById.clear();
+  const changed: ArenaProfile[] = [];
   for (const profile of snapshot.players ?? [])
-    if (profile.userId != null) profilesById.set(String(profile.userId), profile);
+    if (profile.userId != null) {
+      profilesById.set(String(profile.userId), profile);
+      changed.push(profile);
+    }
+  for (const id of snapshot.removed ?? []) profilesById.delete(id);
   // A listed profile is also the newest saved look, the fallback once the server drops its viewer after 10 quiet min.
   const lookAt = Date.now();
-  for (const profile of profilesById.values()) {
+  for (const profile of changed) {
     const login = loginOf(profile.username);
     if (profile.registered && login && !isWelcomeId(profile.userId))
       lookQueue.record(login, lookAt, lookOf(profile, login));

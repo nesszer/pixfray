@@ -956,7 +956,7 @@ try {
       state: window.__arenaSockets[0]?.readyState,
     }));
     assert.equal(socketBefore.count, 1);
-    assert.match(socketBefore.url, /\/api\/live\/nesszerra\?role=overlay$/, "the role=overlay socket is open");
+    assert.match(socketBefore.url, /\/api\/live\/nesszerra\?role=overlay&delta=1$/, "the role=overlay socket is open");
     assert.equal(socketBefore.state, 1);
     await sendEvent(p4, 2, {
       id: "shown-hit",

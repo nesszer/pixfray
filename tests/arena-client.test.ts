@@ -400,12 +400,12 @@ test("arena client: a welcome message plays the welcome, not a snapshot", () => 
 
 test("arena client: the overlay role asks the server for an overlay socket; a blank role does not", () => {
   const overlay = harness({ role: "overlay" });
-  assert.match(must(overlay.sockets.at(-1)).url, /\/api\/live\/nesszerra\?role=overlay$/);
+  assert.match(must(overlay.sockets.at(-1)).url, /\/api\/live\/nesszerra\?role=overlay&delta=1$/);
   overlay.client.disconnect();
   const preview = harness({ role: "" });
   assert.match(
     must(preview.sockets.at(-1)).url,
-    /\/api\/live\/nesszerra$/,
+    /\/api\/live\/nesszerra\?delta=1$/,
     "preview is a viewer, not a counted overlay",
   );
   preview.client.disconnect();
@@ -413,10 +413,10 @@ test("arena client: the overlay role asks the server for an overlay socket; a bl
 
 test("arena client: an overlay key rides on the overlay socket URL; a preview never carries it", () => {
   const overlay = harness({ role: "overlay", key: "abc123" });
-  assert.match(must(overlay.sockets.at(-1)).url, /\/api\/live\/nesszerra\?role=overlay&key=abc123$/);
+  assert.match(must(overlay.sockets.at(-1)).url, /\/api\/live\/nesszerra\?role=overlay&key=abc123&delta=1$/);
   overlay.client.disconnect();
   const preview = harness({ role: "", key: "abc123" });
-  assert.match(must(preview.sockets.at(-1)).url, /\/api\/live\/nesszerra$/);
+  assert.match(must(preview.sockets.at(-1)).url, /\/api\/live\/nesszerra\?delta=1$/);
   preview.client.disconnect();
 });
 
@@ -453,7 +453,7 @@ test("arena client: a platform channel key keeps its colon and hyphen in the sta
   );
   assert.equal(
     h.sockets[0]?.url,
-    "wss://test.example/api/live/kick%3Ademo-ch",
+    "wss://test.example/api/live/kick%3Ademo-ch?delta=1",
     "the live socket names the Kick channel",
   );
   h.client.disconnect();

@@ -370,7 +370,8 @@ export function createArenaClient({
     socket = null;
     status("connecting", { revision });
     const protocol = location.protocol === "https:" ? "wss:" : "ws:",
-      query = role === "overlay" ? "?role=overlay" + (key ? "&key=" + encodeURIComponent(key) : "") : "";
+      query =
+        (role === "overlay" ? "?role=overlay" + (key ? "&key=" + encodeURIComponent(key) : "") + "&" : "?") + "delta=1";
     const url = `${protocol}//${location.host}/api/live/${encodeURIComponent(normalizedChannel)}${query}`;
     let activeSocket: WebSocket;
     try {
