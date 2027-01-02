@@ -1,4 +1,4 @@
-// Parked timers: while Twitch says a channel is offline and no OBS overlay is open, its reminder and its automatic loot
+// Parked timers: while Twitch says a channel is offline and no OBS overlay is open, its reminder, automatic boss and automatic loot
 // drop are not scheduled, so they don't wake the room (loot_drop.parked = 1; 0 is live or unknown). Twitch sends us no
 // going-live signal, so a parked room asks again at the hourly chat check, a chat command, an overlay or /dev-live. The
 // timers only run while the bot reads chat, so a parked room always has that hourly check (channel.ts chatCheckDue).
@@ -21,6 +21,7 @@ function unpark(room: ChannelRoom, channel: string, now: number): void {
   const sql = room.ctx.storage.sql;
   const { reminderMin, lootEveryMin } = room.readState(channel).config;
   sql.exec("UPDATE loot_drop SET parked = 0 WHERE id = 1");
+  sql.exec("UPDATE boss_fight SET auto_at = 0 WHERE id = 1 AND auto_at <= ? AND auto_at > 0", now); // a fresh wait
   for (const [table, minutes] of [
     ["bot_reminder", reminderMin],
     ["loot_drop", lootEveryMin],
@@ -80,7 +81,7 @@ export async function unparkForOverlay(room: ChannelRoom, channel: string, now: 
 
 /** After an alarm that ran a reminder or drop: parks the timers when the channel is offline and no overlay is open. */
 export async function parkIfOffline(room: ChannelRoom, channel: string, reasons: string[], now: number): Promise<void> {
-  if (!reasons.includes("reminder") && !reasons.includes("loot")) return;
+  if (!reasons.some((why) => why === "reminder" || why === "loot" || why === "boss_auto")) return;
   try {
     if (timersParked(room) || !(await saysOffline(room, channel, now))) return;
     // counted after the wait: an overlay may have connected meanwhile

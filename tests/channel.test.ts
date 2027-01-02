@@ -931,7 +931,7 @@ test("profiles save upgrades and hats within the points and unlocks the saved wi
   await r.save("u1", "alice");
   assert.equal((await r.save("u1", "alice", { stats: { power: 1 } })).body.error, "invalid_upgrades");
   assert.equal((await r.save("u1", "alice", { hat: "crown" })).body.error, "hat_locked");
-  assert.equal((await r.save("u1", "alice", { hat: "sombrero" })).status, 400);
+  assert.equal((await r.save("u1", "alice", { hat: "no-such-hat" })).status, 400);
   // Six wins, in the database and in the live game state (duels keep the two in step).
   r.sql("UPDATE profiles SET wins = 6 WHERE user_id = 'u1'");
   r.edit((s) => (must(s.players.find((p) => p.userId === "u1")).wins = 6));
