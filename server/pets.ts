@@ -152,6 +152,16 @@ export function petOf(id: string, custom: unknown = "", roll: unknown = "") {
   return TIERS.includes(tier) ? { id, tier, boost: tierBoost(tier, stat, stat2, parseRoll(roll)) } : null;
 }
 
+// The look-only answer of petOf: whether the pet exists and its tier, without working out its boost.
+export function petLookOf(id: string, custom: unknown = "") {
+  if (!id) return null;
+  const pet = BUILTIN.get(id);
+  if (pet) return { id, tier: pet.tier };
+  if (!CUSTOM_PET_ID.test(id) || !custom) return null;
+  const [tier = ""] = String(custom).split(":");
+  return TIERS.includes(tier) ? { id, tier } : null;
+}
+
 const petPrice = (tier: string, config: PetPriceConfig | null | undefined): number | null =>
   // An unknown tier reads PRICE_KEYS as undefined, and config[undefined] as undefined, so ?? gives null
   config?.[PRICE_KEYS[tier as keyof typeof PRICE_KEYS]] ?? null;

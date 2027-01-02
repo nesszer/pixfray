@@ -1,13 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import site from "../site.config.js";
-import {
-  createInitialState,
-  hiddenResults,
-  normalizeGameState,
-  queueNextAt,
-  reduceGame,
-  shownProfile,
-} from "./game.ts";
+import { createInitialState, hiddenResults, normalizeGameState, queueNextAt, reduceGame } from "./game.ts";
 import { ensureUploadSchema } from "./uploads.ts";
 import { ensureRankLogSchema } from "./ranklog.ts";
 import { ensureDeveloperSchema, logRoomError, logRoomEvent } from "./developer.ts";
@@ -31,13 +24,13 @@ import type { BossShow, Duel, GameEvent, GameState, LiveStream, LootShow, Reduce
 import type { Env } from "./env.ts";
 import {
   BOT_REPLIES_PER_30S,
-  normalizeProfileRow,
+  compactLook,
+  LOOK_BASE_COLUMNS,
+  LOOK_COLUMNS,
   normalizeUsername,
-  PROFILE_COLUMNS,
   errorText,
   RESULT_RETRY_MS,
   safeJsonParse,
-  savedLook,
   joinerSpare,
   seededConfig,
   timingSafeEqual,
@@ -45,7 +38,7 @@ import {
 } from "./room-shared.ts";
 import { json } from "./http.ts";
 import { sentSecret } from "./internal-key.ts";
-import type { BotMessage, ChatOutcome, Look, ProfileRow, ProfileTable } from "./room-shared.ts";
+import type { BotMessage, ChatOutcome, Look, LookRow, ProfileTable } from "./room-shared.ts";
 import { route } from "./room-routes.ts";
 import {
   botCommand,
@@ -539,17 +532,24 @@ export class ChannelRoom extends DurableObject<Env> {
     const listed = new Set(state.players.map((p) => p.userId)),
       wanted = ids.filter((id) => !listed.has(id));
     for (const login of gone) looks[login] = null;
+    // A large flush prefetches the channel's pet catalog once instead of running correlated subqueries per profile.
+    let petSpecs: Map<string, string> | undefined;
+    if (wanted.length >= 100) {
+      petSpecs = new Map();
+      for (const pet of this.ctx.storage.sql
+        .exec<{ id: string; spec: string }>("SELECT id, tier || ':' || stat || ':' || stat2 AS spec FROM custom_pets")
+        .toArray())
+        petSpecs.set(pet.id, pet.spec);
+    }
+    const columns = petSpecs ? LOOK_BASE_COLUMNS : LOOK_COLUMNS;
     for (let i = 0; i < wanted.length; i += 50) {
       const part = wanted.slice(i, i + 50);
       const rows = this.ctx.storage.sql
-        .exec<ProfileRow>(
-          `SELECT ${PROFILE_COLUMNS} FROM profiles WHERE user_id IN (${part.map(() => "?").join(",")})`,
-          ...part,
-        )
+        .exec<LookRow>(`SELECT ${columns} FROM profiles WHERE user_id IN (${part.map(() => "?").join(",")})`, ...part)
         .toArray();
       for (const row of rows) {
-        const p = shownProfile(normalizeProfileRow(row, state.config), hidden);
-        if (p) looks[p.username.toLowerCase()] = savedLook(p);
+        const { login, look } = compactLook(row, state.config, hidden, petSpecs);
+        looks[login] = look;
       }
     }
     if (!reset && !Object.keys(looks).length) return;

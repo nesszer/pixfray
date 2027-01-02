@@ -1,5 +1,5 @@
 import { cleanStats, knownHat, STATS } from "./upgrades.ts";
-import { cleanBoost, petOf } from "./pets.ts";
+import { cleanBoost, petLookOf, petOf } from "./pets.ts";
 import {
   MAX_PET_SLOTS,
   PET_ID_MAX,
@@ -107,7 +107,8 @@ export type BotMessage = {
   botPlays?: boolean; // set only by runCommand for the BOT_DEBUG bot account
   [field: string]: unknown;
 };
-export type Look = ReturnType<typeof savedLook>;
+/** A pushed look omits empty fields; /api/looks still sends the full savedLook shape. */
+export type Look = Partial<ReturnType<typeof savedLook>>;
 /** What a chat message did to the game (processChatMessage, advance). */
 export type ChatOutcome = Pick<ReduceOutput, "state" | "result" | "changed" | "visible">;
 /** A caught value: anything can be thrown, and an Error's message reads best. */
@@ -172,6 +173,43 @@ const petSlotColumns = (after: number): string => {
 const PROFILE_BASE_COLUMNS =
   "user_id, username, display_name, avatar, color, default_ability, elo, wins, losses, last_seen, power, guard, luck, crit, dodge, counter, vitality, hat, bonus_points, checkins, streak, loss_streak, dollars, style_dollars, pet, more_pets, pet_spots, recolor, pet_color, accessory, trail, win_effect, taunt, title, build, (SELECT tier || ':' || stat || ':' || stat2 FROM custom_pets WHERE custom_pets.id = profiles.pet) AS pet_custom, (SELECT roll FROM owned_items o WHERE o.user_id = profiles.user_id AND o.kind = 'pet' AND o.item_id = profiles.pet) AS pet_roll";
 export const PROFILE_COLUMNS = PROFILE_BASE_COLUMNS + petSlotColumns(1) + petSlotColumns(2);
+
+// The look columns a looks push reads: no stats, record, wallet or profile-only columns. The pet catalog columns are
+// guarded so a row with no pets runs no subquery; a large flush prefetches custom_pets once and selects the base alone.
+export const LOOK_BASE_COLUMNS =
+  "user_id, username, display_name, avatar, color, hat, elo, pet, more_pets, pet_spots, recolor, pet_color, accessory, trail, win_effect, taunt, title";
+const lookCustomColumn = (id: string, guard: string, alias: string): string =>
+  `, (CASE WHEN ${guard} THEN (SELECT tier || ':' || stat || ':' || stat2 FROM custom_pets WHERE custom_pets.id = ${id}) END) AS ${alias}`;
+export const LOOK_COLUMNS =
+  LOOK_BASE_COLUMNS +
+  lookCustomColumn("profiles.pet", "profiles.pet <> ''", "pet_custom") +
+  lookCustomColumn(morePetId(1), "profiles.more_pets <> ''", "pet2_custom") +
+  lookCustomColumn(morePetId(2), "instr(profiles.more_pets, ',') > 0", "pet3_custom");
+/** A row of LOOK_COLUMNS (or LOOK_BASE_COLUMNS when the pet catalog was prefetched into a map). */
+export type LookRow = Pick<
+  ProfileTable,
+  | "user_id"
+  | "username"
+  | "display_name"
+  | "avatar"
+  | "color"
+  | "hat"
+  | "elo"
+  | "pet"
+  | "more_pets"
+  | "pet_spots"
+  | "recolor"
+  | "pet_color"
+  | "accessory"
+  | "trail"
+  | "win_effect"
+  | "taunt"
+  | "title"
+> & {
+  pet_custom?: string | null;
+  pet2_custom?: string | null;
+  pet3_custom?: string | null;
+};
 
 // What was thrown, as text.
 export function errorText(error: unknown, max?: number): string {
@@ -296,7 +334,23 @@ function rowPetPack(row: ProfileRow): PetPack {
     [row.pet2_custom, row.pet2_roll],
     [row.pet3_custom, row.pet3_roll],
   ];
-  const brought: NonNullable<ReturnType<typeof petOf>>[] = [];
+  const pack = resolvePetPack(row, (id, at) => petOf(id, specs[at]?.[0], specs[at]?.[1]));
+  return {
+    pet: pack.pet,
+    petTier: pack.petTier,
+    morePets: pack.morePets,
+    morePetTiers: pack.morePetTiers,
+    petSpots: pack.petSpots,
+    petBoost: cleanBoost(sumBoosts(pack.brought.map((pet) => pet.boost))),
+  };
+}
+
+// The pets a profiles row brings, resolved place by place with the same raw id and spot rules rowPetPack uses.
+function resolvePetPack<P extends { id: string; tier: string }>(
+  row: Pick<ProfileRow, "pet" | "more_pets" | "pet_spots">,
+  petAt: (id: string, at: number) => P | null,
+) {
+  const brought: P[] = [];
   const seen = new Set<string>();
   const rawIds = [String(row.pet || ""), ...String(row.more_pets || "").split(",")];
   // The stored spots align to the raw pack places first, so a pet whose upload is gone takes its own spot with it
@@ -309,7 +363,7 @@ function rowPetPack(row: ProfileRow): PetPack {
     if (!id) continue;
     spotAt += 1;
     if (seen.has(id) || seen.size >= MAX_PET_SLOTS) continue;
-    const pet = petOf(id, specs[at]?.[0], specs[at]?.[1]);
+    const pet = petAt(id, at);
     if (!pet) continue; // a deleted upload boosts nothing
     seen.add(id);
     brought.push(pet);
@@ -323,8 +377,62 @@ function rowPetPack(row: ProfileRow): PetPack {
     morePets: followers.map((pet) => pet.id),
     morePetTiers: followers.map((pet) => pet.tier),
     petSpots: brought.length ? cleanPetSpots(broughtSpots, brought.length) : [],
-    petBoost: cleanBoost(sumBoosts(brought.map((pet) => pet.boost))),
+    brought,
   };
+}
+
+// The custom_pets specs for a base row, keyed exactly as the SQL subqueries compare ids (no trim).
+function prefetchedSpecs(row: LookRow, specs: ReadonlyMap<string, string>): unknown[] {
+  const more = String(row.more_pets || "");
+  const comma = (more + ",").indexOf(",");
+  return [
+    specs.get(String(row.pet ?? "")),
+    specs.get(more === "" ? "" : more.slice(0, comma)),
+    specs.get(more.indexOf(",") > 0 ? more.slice(comma + 1) : ""),
+  ];
+}
+
+/**
+ * A looks-push entry built straight from a look row: the same values savedLook emits, with empty strings and empty
+ * lists left out, hidden duel Elo masked, and no stats or pet boosts worked out. `specs` is the prefetched
+ * custom_pets map for a large flush (then the row has no pet catalog columns).
+ */
+export function compactLook(
+  row: LookRow,
+  config: Config,
+  hidden: ReadonlyMap<string, { elo?: number | undefined }>,
+  specs?: ReadonlyMap<string, string>,
+): { login: string; look: Look } {
+  const custom = specs ? prefetchedSpecs(row, specs) : [row.pet_custom, row.pet2_custom, row.pet3_custom];
+  const pack = resolvePetPack(row, (id, at) => petLookOf(id, custom[at]));
+  const cosmetics = cleanCosmetics({
+    recolor: row.recolor,
+    petColor: row.pet_color,
+    accessory: row.accessory,
+    trail: row.trail,
+    winEffect: row.win_effect,
+    taunt: row.taunt,
+    title: row.title,
+  });
+  const look: Look = { avatar: String(row.avatar || "player"), color: String(row.color || "#A78BFA") };
+  const displayName = String(row.display_name || row.username || "");
+  if (displayName) look.displayName = displayName;
+  const hat = knownHat(row.hat) ? row.hat : "";
+  if (hat) look.hat = hat;
+  if (pack.pet) look.pet = pack.pet;
+  if (pack.petTier) look.petTier = pack.petTier;
+  if (pack.morePets.length) look.morePets = pack.morePets;
+  if (pack.morePetTiers.length) look.morePetTiers = pack.morePetTiers;
+  if (pack.petSpots.length) look.petSpots = pack.petSpots;
+  for (const field of Object.keys(cosmetics) as (keyof Cosmetics)[]) {
+    const value = cosmetics[field];
+    if (value) look[field] = value;
+  }
+  let elo = Number.isInteger(row.elo) ? row.elo : config.initialElo;
+  const h = hidden.get(String(row.user_id));
+  if (h && typeof h.elo === "number" && Number.isInteger(h.elo)) elo = h.elo;
+  look.elo = elo;
+  return { login: String(row.username || "").toLowerCase(), look };
 }
 
 /** Whether a fighter brings this pet in any of its three places (the lead or a follower). */

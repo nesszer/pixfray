@@ -128,6 +128,12 @@ test("overlay snapshot: the channel's overlaySize is typed as a number when pres
 
 test("overlay looks push, saved chat looks and demo messages", () => {
   fits(parseLooksMessage, { type: "looks", looks: { ann: { avatar: "mage" }, bob: null } });
+  // A compact pushed look omits empty strings and lists: the parser reads them as absent.
+  fits(parseLook, { avatar: "mage", color: "#fff", elo: 1000 });
+  fits(parseLooksMessage, {
+    type: "looks",
+    looks: { ann: { avatar: "mage", color: "#fff", displayName: "Ann", elo: 1000 }, bob: null },
+  });
 
   const saved = parseCosmeticSettings('{"ann":{"avatar":"mage"},"bob":{"color":5},"__proto__":{"color":"#000"}}');
   assert.equal(saved.ok, true);
