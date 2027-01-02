@@ -699,10 +699,14 @@ CatalogEntry = {id, label, url, frames:[Frame], fps, anchor:{x:0.5,y:1}, license
                 animations:{idle?:[Frame], walk?:[Frame], attack?:[Frame], ko?:[Frame],
                             jump?:[Frame], cheer?:[Frame]}, custom?:true,
                 mode?:"single"|"frames", combatFallback?:"effects",   // custom uploads only
+                boss?:true,                                              // built-in, only in chat boss fights
                 owner?:"<twitch user id>",                               // viewer sprites only
                 walk?:{url, frames:[Frame,Frame,Frame,Frame]}}            // viewer sprites approved with a walk only
 Frame = {x, y, w, h}   // pixel rectangle in the atlas at `url`
 ```
+
+`boss:true` marks a character only a chat boss fight shows (`BOSSES` in `server/boss.ts`): the picker, `!avatar` and the
+overlay's random fighters leave it out, and saving a fighter with it is 400, logged as `boss_only`.
 
 Fallbacks: `idle` and `walk` fall back to `frames`. `combatFallback:"effects"` marks a custom upload
 without attack frames; `mode:"single"` (one PNG), and any sprite with one frame, is posed by the overlay (`src/served/overlay-motion.ts`):
@@ -714,7 +718,7 @@ plays an effect (flash, shake, fade) over `idle`. Static characters live in
 `public/assets/characters.json`; every asset must be listed in `docs/ASSET_LICENSES.md`.
 Character picker and Ranks tiles (`thumb()` in `src/dashboard/state.ts`) request a character sheet only when the
 tile is near the screen (`addSprite` with `lazy`, one shared IntersectionObserver with a 200px margin). The first 12
-picker tiles load at once; a picked character past them shows too, so a collapsed picker fetches 12 or 13 sheets, not 194. The `/play/`
+picker tiles load at once; a picked character past them shows too, so a collapsed picker fetches 12 or 13 sheets, not 310. The `/play/`
 channel rows also load at once (`lazy: false`). After "Show all", each remaining tile loads its
 sheet and draws its 3D thumbnail (`src/voxthumb.ts`) as it scrolls near the screen.
 
@@ -967,7 +971,7 @@ The channel Durable Object is split along these seams; each room module takes th
 | `server/security.ts` | `PAGE_CSP`, `START_CSP` (PAGE_CSP plus `https://challenges.cloudflare.com` in `script-src` and `frame-src 'self' https://challenges.cloudflare.com`, for `/` without `?channel=` and `/start/` with an onboarding query), `OVERLAY_CSP`, `API_CSP`, `secure` |
 | `server/sentry.ts` | sentry mode (section 2, Sentry record and step 2 rules): `sentryChannels`, the sentry tables, `recordSentryChat` (the live check, the upsert, `checkRules`), `sentryList` (with `pings` and `settings`), `sentrySettings`, `setSentrySettings`, `sentryForget` |
 | `server/loot.ts`, `tests/loot.test.ts` | loot drops (server/loot.ts): `rollLoot` (the odds, the owned and sold-out rules), `lootSummary`, `lootChannels` (`LOOT_CHANNELS`, where `"*"` means every channel) and `lootRuns(env, channel)`, the check the room, the worker and the timers share; the `loot_drop` (the open window, the next automatic drop, the open line in flight and any summary still owed to chat) and `loot_roll` (one row per fighter per drop, plus the no-pay markers in `LOOT_MARKERS`) tables live in channel.ts, and the chat and timer paths in room-bot.ts (`!loot`, `!drop`, `postLootClose`, `postLootOpen`) |
-| `server/boss.ts`, `server/room-boss.ts`, `tests/boss.test.ts`, `tests/channel-boss.test.ts` | chat boss (server/boss.ts): the six catalog bosses, the fixed health rule, the 10 to 30 damage roll, `bossChannels` (`BOSS_CHANNELS`, where `"*"` means every channel), `bossRuns(env, channel)`, the open/win/timeout chat lines and the Boss Slayer eligibility; `server/room-boss.ts` holds the fight's SQLite tables, the one-fight and 5-a-day checks, the `!boss`/`!hit` paths (`!hit` non-counting fast-path before `admitCommand`), the atomic close and payout, the owed ending line with retries, silent cancels, the loot mutual exclusion and `bossShow` pushes |
+| `server/boss.ts`, `server/room-boss.ts`, `tests/boss.test.ts`, `tests/channel-boss.test.ts` | chat boss (server/boss.ts): the 18 catalog bosses, the fixed health rule, the 10 to 30 damage roll, `bossChannels` (`BOSS_CHANNELS`, where `"*"` means every channel), `bossRuns(env, channel)`, the open/win/timeout chat lines and the Boss Slayer eligibility; `server/room-boss.ts` holds the fight's SQLite tables, the one-fight and 5-a-day checks, the `!boss`/`!hit` paths (`!hit` non-counting fast-path before `admitCommand`), the atomic close and payout, the owed ending line with retries, silent cancels, the loot mutual exclusion and `bossShow` pushes |
 | `server/sentry-rules.ts`, `server/discord.ts` | sentry rules (`sentryFeatures`, `sentryRules`) and the Discord ping and notices, each one embed with no content line (`sendSentryPing`, `pingLimiter`, `sentryPingEmbed`, `sentryStatusEmbed`, `sentryUsageEmbed`) |
 | `server/feedback.ts`, `tests/feedback.test.ts` | the !feedback command: the feedback and feedback_uses tables, text cleaning, limits, the list for the owner route and the Discord notice limiter |
 | `server/terms.ts` | `TERMS_VERSION` (the one terms date constant), `TERMS_MS`, `termsKey`, `isCurrentOrNewer`, `needsTerms`, `readTerms`, `saveTermsAgreement` (once per version, compare-and-set, newer never overwritten), `listTermsMap` (`list("terms:")`, null when the listing fails), `isChannelBroadcaster`, `adminTermsFields` (`termsNeeded`/`termsVersion` for the mod page, one read only for the channel's own broadcaster), `agreeTermsAction` (`agreeTerms` POST) |

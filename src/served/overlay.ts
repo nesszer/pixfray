@@ -20,7 +20,7 @@ import {
   stageCap,
   switches,
 } from "./overlay-stage.ts";
-import { addCatalog, ids, loadArenaCatalog, sprites } from "./overlay-sprites.ts";
+import { addCatalog, fighterIds, ids, loadArenaCatalog } from "./overlay-sprites.ts";
 import { banners, glows, push, sparks } from "./overlay-fx.ts";
 import { liveAnnouncements, results } from "./overlay-duels.ts";
 import { build, connect, ownVersion, updateStatus, watchBuild } from "./overlay-sync.ts";
@@ -125,8 +125,7 @@ async function start() {
   resize();
   if (!(await addCatalog("./assets/characters.json"))) updateStatus("Using fallback characters");
   if (arenaEnabled && !arenaDemo) await loadArenaCatalog();
-  // the id comes from sprites.keys()
-  ids.push(...[...sprites.keys()].filter((id) => !sprites.get(id)!.custom));
+  ids.push(...fighterIds());
   watchBuild();
   startDrawing();
   connect(first);

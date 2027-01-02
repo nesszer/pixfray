@@ -1,4 +1,5 @@
 // Chat boss pure rules (server/boss.ts): the bosses, health, damage, config checks, channels and exact chat wording.
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -27,7 +28,7 @@ import {
   utcDay,
 } from "../server/boss.ts";
 
-test("boss constants and the six catalog bosses", () => {
+test("boss constants and the catalog bosses", () => {
   assert.deepEqual(
     BOSSES.map(([id, name]) => [id, name]),
     [
@@ -37,6 +38,18 @@ test("boss constants and the six catalog bosses", () => {
       ["shuten-oni", "Shuten Oni"],
       ["eight-head-serpent", "Eight Head Serpent"],
       ["bronze-giant", "Bronze Giant"],
+      ["lava-colossus", "Lava Colossus"],
+      ["thunder-titan", "Thunder Titan"],
+      ["void-devourer", "Void Devourer"],
+      ["seraph", "Seraph"],
+      ["skeleton-lord", "Skeleton Lord"],
+      ["stone-golem", "Stone Golem"],
+      ["gashadokuro", "Gashadokuro"],
+      ["fallen-immortal", "Fallen Immortal"],
+      ["jiaolong", "Jiaolong"],
+      ["nine-tail-spirit", "Nine Tail Spirit"],
+      ["jade-golem", "Jade Golem"],
+      ["jade-treant", "Jade Treant"],
     ],
   );
   assert.deepEqual(
@@ -89,7 +102,31 @@ test("rollBossDamage: a whole number from 10 to 30", () => {
   }
 });
 
-test("pickBoss: uniform over the six, never the same twice in a row", () => {
+test("the catalog marks every boss but the first six as boss-only, and nothing else", () => {
+  // JSON.parse returns any; build-characters.ts writes this shape.
+  const catalog = JSON.parse(readFileSync(import.meta.dirname + "/../public/assets/characters.json", "utf8")) as {
+    id: string;
+    label: string;
+    boss?: boolean;
+    animations: { attack?: unknown[] };
+  }[];
+  assert.deepEqual(
+    catalog
+      .filter((c) => c.boss)
+      .map((c) => c.id)
+      .sort(),
+    BOSSES.slice(6)
+      .map(([id]) => id)
+      .sort(),
+  );
+  for (const [id, name] of BOSSES) {
+    const entry = catalog.find((c) => c.id === id);
+    assert.equal(entry?.label, name, id);
+    assert.ok(entry?.animations.attack?.length, id + " has attack frames: a boss without them never shows on stage");
+  }
+});
+
+test("pickBoss: uniform over the bosses, never the same twice in a row", () => {
   for (const [last] of BOSSES) {
     for (let n = 0; n < 60; n++) {
       const picked = pickBoss(() => (n + 0.5) / 60, last);
@@ -101,9 +138,9 @@ test("pickBoss: uniform over the six, never the same twice in a row", () => {
     }
   }
   assert.equal(pickBoss(() => 0, "golem").id, "frost-dragon", "first of the remaining pool");
-  assert.equal(pickBoss(() => 0.999999, "golem").id, "bronze-giant", "last of the remaining pool");
-  assert.equal(pickBoss(() => 0, "unknown").id, "golem", "unknown last id: all six are open");
-  assert.equal(pickBoss(() => 0.999999, "unknown").id, "bronze-giant");
+  assert.equal(pickBoss(() => 0.999999, "golem").id, "jade-treant", "last of the remaining pool");
+  assert.equal(pickBoss(() => 0, "unknown").id, "golem", "unknown last id: all are open");
+  assert.equal(pickBoss(() => 0.999999, "unknown").id, "jade-treant");
 });
 
 test("bossChannels and bossRuns: a JSON list of logins or *, lowercased; anything else runs none", () => {
