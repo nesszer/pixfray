@@ -439,12 +439,14 @@ export type LootShow = {
 
 /** One counted !hit on the open boss. */
 export type BossHit = { n: number; userId: string; name: string; damage: number };
+/** One combat round: every standing fighter's attack, then who the boss knocked out and for how long. */
+export type BossRound = { n: number; hits: BossHit[]; struck: string[]; downMs: number };
 /** The top hitter of a fight: most damage, a tie to whoever reached it first. */
 export type BossTop = { userId: string; name: string; damage: number };
 /** How a boss fight ended, sent to overlays on the ending push. */
 export type BossResult = { won: boolean; hitters: number; top: BossTop | null; pay: number; paid: string[] };
 /** The chat boss as overlays show it: the snapshot's boss and the live { type: "boss" } message. No fight: openedAt and
- * closesAt 0. hit and result ride only on live pushes. */
+ * closesAt 0. hit, round and result ride only on live pushes. */
 export type BossShow = {
   openedAt: number;
   closesAt: number;
@@ -453,6 +455,7 @@ export type BossShow = {
   hp: number;
   maxHp: number;
   hit?: BossHit;
+  round?: BossRound;
   result?: BossResult;
 };
 

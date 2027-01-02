@@ -251,54 +251,72 @@ export function setupDemoArena() {
     }
     quickDuel(true);
   }
-  // With ?boss=1 or ?boss=<id> a full local boss fight plays first: the boss opens at 2 s, 28 hits land from 8.4 s
-  // every 663 ms (total 560), after the longest sign (ancient-treant, 7970 ms) finishes; it falls at about 27 s and
-  // the clip ends by 33 s. Without boss= none of this runs.
+  // With ?boss=1 or ?boss=<id> a full local boss fight plays first, in the server's own steps (server/room-boss.ts): the
+  // boss opens at 2 s, all eight join from 8.4 s (after the longest sign, ancient-treant's at 7970 ms), then a round
+  // comes every 4 s from 10.4 s. It strikes in rounds 1, 3 and (raging) 4, falls in round 5 at 26.4 s, and the clip ends by
+  // 34 s. Without boss= none of this runs.
   const demoBoss = arenaEnabled ? demoBossFor(new URLSearchParams(location.search).get("boss")) : null;
   const withBoss = demoBoss !== null;
   if (demoBoss) {
     const damages = [12, 28, 17, 23, 20, 14, 26];
-    const bossBase = { bossId: demoBoss.bossId, name: demoBoss.name, maxHp: 560 };
+    const ids = demoProfiles.map((_, i) => i);
+    let n = 0;
+    const hitBy = (who: number) => {
+      const f = demoProfiles[who]!; // who is one of the 8 demo profiles
+      n++;
+      return { n, userId: f.userId, name: f.displayName, damage: damages[n % damages.length]! }; // inside the 7 damages
+    };
+    const joins = ids.map(hitBy);
+    // who each round knocks out; they miss the next one
+    const strikes = [[2, 5], [], [1, 6], [3, 7], []];
+    const rounds = strikes.map((down, r) => ({
+      n: r + 1,
+      hits: ids.filter((who) => !strikes[r - 1]?.includes(who)).map(hitBy),
+      struck: down.map((who) => demoProfiles[who]!.userId), // who is one of the 8 demo profiles
+      downMs: 7500,
+    }));
+    const maxHp = [...joins, ...rounds.flatMap((r) => r.hits)].reduce((sum, h) => sum + h.damage, 0);
     const start = Date.now();
     let openAt = 0,
-      hp = 560;
+      hp = maxHp;
+    const show = () => ({
+      bossId: demoBoss.bossId,
+      name: demoBoss.name,
+      maxHp,
+      openedAt: openAt,
+      closesAt: openAt + 90_000,
+      hp,
+    });
     setTimeout(() => {
       openAt = Date.now();
-      acceptBoss({ ...bossBase, openedAt: openAt, closesAt: openAt + 90_000, hp: 560 }, openAt);
+      acceptBoss(show(), openAt);
     }, 2000);
-    for (let i = 0; i < 28; i++) {
-      const fighter = demoProfiles[i % demoProfiles.length]!; // i modulo the 8 demo profiles
-      const damage = damages[i % damages.length]!; // i modulo the 7 damages
-      hp = Math.max(0, hp - damage);
-      const hitHp = hp;
+    for (const [i, hit] of joins.entries())
       setTimeout(
         () => {
-          const now = Date.now();
-          const hit = { n: i + 1, userId: fighter.userId, name: fighter.displayName, damage };
-          const last = i === 27;
+          hp -= hit.damage;
+          acceptBoss({ ...show(), hit }, Date.now());
+        },
+        start + 8400 + i * 120 - Date.now(),
+      );
+    for (const round of rounds)
+      setTimeout(
+        () => {
+          for (const h of round.hits) hp -= h.damage;
+          const result = {
+            won: true,
+            hitters: 8,
+            top: { userId: "demo-1", name: "Sunny", damage: 128 },
+            pay: 10,
+            paid: demoProfiles.map((p) => p.userId),
+          };
           acceptBoss(
-            last
-              ? {
-                  ...bossBase,
-                  openedAt: 0,
-                  closesAt: 0,
-                  hp: 0,
-                  hit,
-                  result: {
-                    won: true,
-                    hitters: 8,
-                    top: { userId: "demo-1", name: "Sunny", damage: 88 },
-                    pay: 10,
-                    paid: demoProfiles.map((p) => p.userId),
-                  },
-                }
-              : { ...bossBase, openedAt: openAt, closesAt: openAt + 90_000, hp: hitHp, hit },
-            now,
+            hp > 0 ? { ...show(), round } : { ...show(), openedAt: 0, closesAt: 0, round, result },
+            Date.now(),
           );
         },
-        start + 8400 + i * 663 - Date.now(),
+        start + 6400 + round.n * 4000 - Date.now(),
       );
-    }
   }
   // A loot drop now and then, shaped like the server's (server/room-bot.ts lootShow): three fighters grab one each.
   let lootAt = Date.now() + (withBoss ? 36_000 : 6000),

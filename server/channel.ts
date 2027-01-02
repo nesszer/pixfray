@@ -76,7 +76,8 @@ import {
   cancelBoss,
   initBossTables,
   postBossAuto,
-  postBossClose,
+  runBoss,
+  BOSS_FIGHT_COLUMNS,
 } from "./room-boss.ts";
 import type { pingLimiter } from "./discord.ts";
 
@@ -280,7 +281,7 @@ export class ChannelRoom extends DurableObject<Env> {
     // The viewers told no drop is open since the last one opened (one reply each); emptied when a drop opens.
     sql.exec("CREATE TABLE IF NOT EXISTS loot_closed (user_id TEXT PRIMARY KEY)");
     initBossTables(sql);
-    addColumns(sql, "boss_fight", [int("auto_at")]); // the next automatic boss, 0 = not set
+    addColumns(sql, "boss_fight", BOSS_FIGHT_COLUMNS);
     sql.exec(
       "CREATE TABLE IF NOT EXISTS bot_commands (name TEXT PRIMARY KEY, reply TEXT NOT NULL, updated_at INTEGER NOT NULL, updated_by TEXT NOT NULL DEFAULT '')",
     );
@@ -959,7 +960,7 @@ export class ChannelRoom extends DurableObject<Env> {
       logRoomError(this, error, { path: "alarm:reminder", method: "ALARM" });
     }
     try {
-      await postBossClose(this, channel, Date.now(), botSender(this)?.origin || "");
+      await runBoss(this, channel, Date.now(), botSender(this)?.origin || "");
     } catch (error) {
       logRoomError(this, error, { path: "alarm:boss", method: "ALARM" });
     }

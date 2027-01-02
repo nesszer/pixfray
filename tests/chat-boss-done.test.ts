@@ -178,24 +178,16 @@ test("non-counting !hit is plain chat: zero row writes and no command budget use
   used = commandsToday(r.ctx.storage.sql, Date.now());
   assert.equal(await r.line("u1", "alice", "!hit"), "", "a counted hit gets no reply");
   assert.ok(commandsToday(r.ctx.storage.sql, Date.now()) > used, "a counted hit uses the command budget");
-  // Inside the 4 s cooldown.
-  before = changes(r);
-  used = commandsToday(r.ctx.storage.sql, Date.now());
-  assert.equal(await r.line("u1", "alice", "!hit"), "", "inside 4 s: no reply");
-  assert.equal(changes(r), before, "cooldown: no row written");
-  assert.equal(commandsToday(r.ctx.storage.sql, Date.now()), used, "cooldown: no command used");
-  // Four more counted hits at 4 s spacing: five in all.
-  for (let i = 0; i < 4; i++) {
-    t.mock.timers.tick(4000);
-    assert.equal(await r.line("u1", "alice", "!hit"), "");
+  // In already: the fighter attacks by itself, so another !hit is plain chat.
+  // (under 10 s in all: past that the room saves its own usage counters, whatever the line says)
+  for (const wait of [0, 4000, 4000]) {
+    t.mock.timers.tick(wait);
+    before = changes(r);
+    used = commandsToday(r.ctx.storage.sql, Date.now());
+    assert.equal(await r.line("u1", "alice", "!hit"), "", "in already: no reply");
+    assert.equal(changes(r), before, "in already: no row written");
+    assert.equal(commandsToday(r.ctx.storage.sql, Date.now()), used, "in already: no command used");
   }
-  // Past the cooldown, the sixth is still non-counting because all five are used.
-  t.mock.timers.tick(4000);
-  before = changes(r);
-  used = commandsToday(r.ctx.storage.sql, Date.now());
-  assert.equal(await r.line("u1", "alice", "!hit"), "", "5 hits used: no reply");
-  assert.equal(changes(r), before, "5 hits used: no row written");
-  assert.equal(commandsToday(r.ctx.storage.sql, Date.now()), used, "5 hits used: no command used");
 });
 
 test("a saved custom !boss or !hit still wins over the built-in boss commands", async (t) => {
@@ -256,14 +248,14 @@ test("full win: HP scaling, hits, atomic payout, Boss Slayer, <7d and invite, ne
   );
   assert.equal((await bossOf(r))?.openedAt ?? 0, 0, "no boss without its line");
   tw.down = false;
-  // Open: 3 x 70 HP, 90 s, a catalog boss, no hits in the snapshot.
+  // Open: 2 x 220 HP, 90 s, a catalog boss, no hits in the snapshot.
   assert.equal(await r.line("m1", "modmia", "!boss", { mod: true }), "", "the mod opens the boss");
   const opened = await bossOf(r);
   assert.ok(opened, "the snapshot carries the boss");
   assert.equal(opened.openedAt, start, "opened now");
   assert.equal(opened.closesAt, start + 90_000, "a 90 s window");
-  assert.equal(opened.maxHp, 210, "no last fight: 3 hitters x 70");
-  assert.equal(opened.hp, 210);
+  assert.equal(opened.maxHp, 440, "no last fight: 2 hitters x 220");
+  assert.equal(opened.hp, 440);
   const labels: Record<string, string> = {
     golem: "Golem",
     "frost-dragon": "Frost Dragon",
@@ -279,7 +271,7 @@ test("full win: HP scaling, hits, atomic payout, Boss Slayer, <7d and invite, ne
   assert.equal(tw.sent.length, 1, "one open line");
   assert.equal(
     tw.sent[0].message,
-    `${opened.name} is on stream. Everyone type !hit to beat it in 90 seconds. You get 5 hits each, 4 seconds apart.`,
+    `${opened.name} is on stream. Type !hit once and your fighter keeps attacking. Beat it in 90 seconds, and watch out: it hits back.`,
   );
   // Set wallet starting points: bob is near the cap, dan has some dollars to check no pay.
   r.sql("UPDATE profiles SET dollars = ? WHERE user_id = 'u2'", MAX_DOLLARS - 2);
@@ -290,44 +282,41 @@ test("full win: HP scaling, hits, atomic payout, Boss Slayer, <7d and invite, ne
     assert.equal(answer.reply, "", "!hit is never answered in chat");
     return raw;
   };
-  // dan (4 x 30 = 120), cara (10), alice (4 x 10 = 40, earlier), bob (4 x 10 = 40, last hit kills).
+  // All four join (dan 30, the others 10), then round 1 leaves the boss raging at 30 and knocks dan out; the other three
+  // finish it in round 2.
   await doHit("h1", "u4", "dan", 0.999999);
   await doHit("h2", "u3", "cara", 0);
-  t.mock.timers.tick(4000);
-  await doHit("h3", "u4", "dan", 0.999999);
-  await doHit("h4", "u1", "alice", 0);
-  await doHit("h5", "u2", "bob", 0);
-  t.mock.timers.tick(4000);
-  await doHit("h6", "u4", "dan", 0.999999);
-  await doHit("h7", "u1", "alice", 0);
-  await doHit("h8", "u2", "bob", 0);
-  t.mock.timers.tick(4000);
-  await doHit("h9", "u4", "dan", 0.999999);
-  await doHit("h10", "u1", "alice", 0);
-  await doHit("h11", "u2", "bob", 0);
-  t.mock.timers.tick(4000);
-  await doHit("h12", "u1", "alice", 0);
+  await doHit("h3", "u1", "alice", 0);
+  const joinRaw = await doHit("h4", "u2", "bob", 0);
   const mid = await bossOf(r);
-  assert.equal(mid.hp, 10, "health tracks damage");
+  assert.equal(mid.hp, 380, "health tracks damage");
   assert.equal("hit" in mid, false, "the snapshot still has no hit");
   assert.equal("result" in mid, false, "the snapshot still has no result");
-  const killRaw = await doHit("h13", "u2", "bob", 0);
+  r.sql("UPDATE boss_fight SET hp = 70 WHERE id = 1");
+  for (let i = 0; i < 2; i++) {
+    t.mock.timers.tick(4000);
+    await r.alarm();
+  }
   // Closed at once; snapshot has no fight.
   const closed = await bossOf(r);
   assert.equal(closed.openedAt, 0, "closed on the killing blow");
   assert.equal(closed.closesAt, 0);
   // Pushes carry every hit and the result.
   const pushes = bossPushes(live);
-  const hitPushes = pushes.filter((m) => m.hit);
-  assert.equal(hitPushes.length, 13, "each counted hit is pushed");
+  const hits = pushes.flatMap((m) => [...(m.hit ? [m.hit] : []), ...(m.round?.hits ?? [])]);
+  assert.deepEqual(
+    hits.map((h) => h.n),
+    hits.map((_, i) => i + 1),
+    "every attack is pushed once, in order",
+  );
   const damageBy: Record<string, number> = {};
-  for (const m of hitPushes) damageBy[m.hit.userId] = (damageBy[m.hit.userId] || 0) + m.hit.damage;
-  assert.deepEqual(damageBy, { u4: 120, u3: 10, u1: 40, u2: 40 });
+  for (const h of hits) damageBy[h.userId] = (damageBy[h.userId] || 0) + h.damage;
+  assert.deepEqual(damageBy, { u4: 40, u3: 30, u1: 30, u2: 30 });
   const last = pushes.at(-1);
   assert.ok(last.result, "the killing push carries the result");
   assert.equal(last.result.won, true);
   assert.equal(last.result.hitters, 4);
-  assert.deepEqual(last.result.top, { userId: "u4", name: "dan", damage: 120 });
+  assert.deepEqual(last.result.top, { userId: "u4", name: "dan", damage: 40 });
   assert.equal(last.result.pay, 10);
   assert.deepEqual([...last.result.paid].sort(), ["u1", "u2"]);
   // Ending line: exact facts, title, invite link last, under 500 chars.
@@ -336,7 +325,7 @@ test("full win: HP scaling, hits, atomic payout, Boss Slayer, <7d and invite, ne
   const link = r.botOrigin + "/?channel=nesszerra";
   assert.equal(
     endLine,
-    `${opened.name} is down. 4 viewers fought it. Top hitter: @dan with 120 damage. Saved fighters got 10 PixFray dollars each. @alice takes the "Boss Slayer" title. No fighter yet? Make one: ${link}`,
+    `${opened.name} is down. 4 viewers fought it. Top hitter: @dan with 40 damage. Saved fighters got 10 PixFray dollars each. @alice takes the "Boss Slayer" title. No fighter yet? Make one: ${link}`,
   );
   assert.ok(endLine.length <= 500, "fits Twitch's 500 characters: " + endLine.length);
   // Payouts: saved eligible winners paid, cap holds, <7d and unsaved get nothing.
@@ -356,8 +345,8 @@ test("full win: HP scaling, hits, atomic payout, Boss Slayer, <7d and invite, ne
   assert.equal(titles("u2").includes("slayer"), false, "the tied later hitter does not");
   assert.equal(titles("u4").includes("slayer"), false, "a <7d account cannot take the title");
   assert.equal((await r.save("u1", "alice", { title: "slayer" })).body.profile.title, "slayer");
-  // Redelivering the killing EventSub message pays nothing again.
-  const redelivered = (await r.post("/eventsub?origin=" + encodeURIComponent(r.botOrigin), killRaw)).body;
+  // Redelivering an EventSub !hit after the win pays nothing again.
+  const redelivered = (await r.post("/eventsub?origin=" + encodeURIComponent(r.botOrigin), joinRaw)).body;
   assert.equal(redelivered.duplicate, true);
   assert.equal(dollarsIn(r, "u1"), 10, "no double pay to alice");
   assert.equal(dollars("u2"), MAX_DOLLARS, "no double pay to bob");
@@ -370,7 +359,7 @@ test("full win: HP scaling, hits, atomic payout, Boss Slayer, <7d and invite, ne
   const next = await bossOf(r);
   assert.ok(next.openedAt > 0);
   assert.notEqual(next.bossId, opened.bossId, "never the same boss twice in a row");
-  assert.equal(next.maxHp, 280, "4 distinct hitters last fight -> 4 x 70");
+  assert.equal(next.maxHp, 880, "4 distinct hitters last fight -> 4 x 220");
 });
 
 const dollarsIn = (r: TestRoom, id: string): number =>
@@ -640,7 +629,7 @@ test("botCompact: short open and timeout lines", async (t) => {
   assert.equal(await r.line("m1", "modmia", "!boss", { mod: true }), "");
   const boss = await bossOf(r);
   // !: a line was just sent, or this test should fail
-  assert.equal(tw.sent.at(-1)!.message, `${boss.name} is here. Type !hit (90 s)`);
+  assert.equal(tw.sent.at(-1)!.message, `${boss.name} is here. Type !hit once to fight (90 s)`);
   randomSource = () => 0;
   assert.equal(await r.line("u1", "alice", "!hit"), "");
   assert.equal(await r.line("u2", "bob", "!hit"), "");
@@ -656,7 +645,7 @@ test("fake chat: a mod's !boss opens and !hit counts, like the bot path", async 
   await r.saveAll("alice");
   await r.devLive(true, "s1");
   const opened = (await r.devChat("m1", "modmia", "!boss", { mod: true })).body;
-  assert.match(opened.reply, /is on stream\. Everyone type !hit/);
+  assert.match(opened.reply, /is on stream\. Type !hit once/);
   const boss = await bossOf(r);
   assert.ok(boss.openedAt > 0, "the boss opened from fake chat");
   const hit = (await r.devChat("u1", "alice", "!hit")).body;

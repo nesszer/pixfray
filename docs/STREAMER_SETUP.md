@@ -115,7 +115,8 @@ step turns Done once chat is connected.
 
 On channels that run the chat boss (production: the owner's channel; test: every channel), a broadcaster or mod can type
 `!boss` while the stream is live to bring a giant on stream, and everyone types `!hit` to beat it together before time
-runs out. Each viewer gets 5 hits, 4 seconds apart, for 10 to 30 damage; hats, levels and pets change nothing. The
+runs out. One `!hit` is enough: the fighter then attacks by itself every 4 seconds for 10 to 30 damage, and the boss
+knocks some fighters out for a few seconds as it hits back. Hats, levels and pets change nothing. The
 Rules tab's **Dollars** section (`#rules/dollars`) has a **Chat boss** group with the **Bosses come by themselves** switch (on by
 default: one every 45 to 60 minutes while live with 3 or more viewers), the fight length and the PixFray dollars each hitter with a saved fighter gets when chat wins or the boss gets away. docs/DUELS.md has the full rules.
 
