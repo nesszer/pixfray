@@ -339,8 +339,9 @@ redelivers), finishes the ones in progress (3 s at most), resets (every socket r
 `src/served/arena-client.ts` pings every 20 s and replaces a socket that has received nothing, not even
 `pong`, for 45 s (half open). After 35 s of silence it sends one more `ping` and waits 10 s for the answer, because a
 hidden page (an OBS source whose scene is off) can run its timers as rarely as once a minute and may not have pinged. Reconnect with backoff, and read `GET /api/state/:channel` once on load (the overlay's channel-off check and
-first snapshot are the same read). Neither a fresh load nor a reconnect needs a second read, since a socket that opens
-gets its snapshot at once; the client asks again only when the first read failed.
+first snapshot are the same read). Neither a fresh load nor a normal reconnect needs a second read, since a socket that
+opens gets its snapshot at once; the client asks again only when the first read failed, or when a reconnect socket's
+first snapshot does not arrive within 1.5 s (one fallback `GET /api/state/:channel`).
 
 ```
 Snapshot = {

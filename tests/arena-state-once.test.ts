@@ -163,3 +163,55 @@ test("unreadable first.state makes the client fetch once the socket opens", asyn
   pending[0].resolve(snapshot(1));
   await tick();
 });
+
+/** Opens a first socket, delivers revision 1 over HTTP, closes and reconnects; returns the open second socket. */
+async function reconnectToSecondSocket(t: TestContext) {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const env = setup(t);
+  await settle();
+  env.pending[0].resolve(snapshot(1));
+  open(env.sockets[0]);
+  await settle();
+  assert.equal(env.snapshots.at(-1)?.revision, 1);
+  env.sockets[0].onclose?.({});
+  t.mock.timers.tick(800); // the first reconnect waits about 500 to 666 ms
+  await settle();
+  assert.equal(env.sockets.length, 2, "a reconnect opened a second socket");
+  open(env.sockets[1]);
+  return env;
+}
+
+test("reconnect whose first snapshot frame never arrives falls back to one HTTP read", async (t) => {
+  const { pending, urls, snapshots } = await reconnectToSecondSocket(t);
+  assert.equal(urls.length, 1, "no read before the fallback timer");
+  t.mock.timers.tick(1500);
+  await settle();
+  assert.equal(urls.length, 2, "the missing frame triggers exactly one fallback read");
+  pending[1].resolve(snapshot(2));
+  await settle();
+  assert.equal(snapshots.at(-1)?.revision, 2, "the fallback snapshot is delivered");
+  t.mock.timers.tick(5000);
+  await settle();
+  assert.equal(urls.length, 2, "the fallback read is not repeated");
+});
+
+test("reconnect whose snapshot frame arrives before the fallback timer does not fetch", async (t) => {
+  const { sockets, urls, snapshots } = await reconnectToSecondSocket(t);
+  sockets[1].onmessage?.({ data: JSON.stringify(snapshot(2)) });
+  await settle();
+  assert.equal(snapshots.at(-1)?.revision, 2, "the socket snapshot is delivered");
+  t.mock.timers.tick(5000);
+  await settle();
+  assert.equal(urls.length, 1, "a delivered frame clears the fallback timer");
+});
+
+test("a reconnect snapshot delivered late but before 1500 ms clears the fallback timer", async (t) => {
+  const { sockets, urls, snapshots } = await reconnectToSecondSocket(t);
+  t.mock.timers.tick(1000);
+  sockets[1].onmessage?.({ data: JSON.stringify(snapshot(2)) });
+  await settle();
+  assert.equal(snapshots.at(-1)?.revision, 2);
+  t.mock.timers.tick(2000);
+  await settle();
+  assert.equal(urls.length, 1, "no fetch after the snapshot was delivered");
+});

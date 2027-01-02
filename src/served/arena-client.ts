@@ -48,6 +48,7 @@ type ArenaClientOptions = {
 const MAX_SEEN_EVENTS = 2000;
 const MAX_RETRY_MS = 30_000;
 const ANSWER_MS = 10_000; // the last part of watchdogMs: how long the room has to answer the watchdog's own ping
+const FIRST_FRAME_MS = 1500; // reconnect fallback: a new socket that sends no snapshot by then gets one HTTP read
 
 function revisionOf(value: unknown) {
   const revision = Number(isObject(value) ? value.revision : undefined);
@@ -97,6 +98,7 @@ export function createArenaClient({
   let generation = 0;
   let opened = false; // a socket has opened at least once (see onopen)
   let firstFailed = false; // the first read gave no snapshot
+  let firstFrameTimer: ReturnType<typeof setTimeout> | null = null; // reconnect fallback read if no snapshot frame arrives
   const seenEventIds = new Set<string>();
   // Server clock minus local clock, from the latest snapshot. Server times are shifted into local time on arrival,
   // because the overlay compares them with Date.now() and a PC clock can be off by many seconds.
@@ -121,6 +123,11 @@ export function createArenaClient({
       players: snapshot.players?.map((p) => (p.respawnAt ? { ...p, respawnAt: local(p.respawnAt) } : p)),
       events: snapshot.events?.map(localEvent),
     };
+  }
+
+  function clearFirstFrame() {
+    clearTimeout(firstFrameTimer!); // clearTimeout(null) does nothing
+    firstFrameTimer = null;
   }
 
   function status(state: string, detail: Omit<ArenaStatus, "state"> = {}) {
@@ -151,6 +158,7 @@ export function createArenaClient({
 
   /** Hands a newer snapshot to onSnapshot and its new events to onEvent; null when it is older than the last one. */
   function receiveSnapshot(raw: ArenaSnapshot, source: string) {
+    clearFirstFrame(); // a valid snapshot arrived (socket or HTTP fallback), so no fallback read is needed
     const snapshot = localSnapshot(raw);
     const incomingRevision = revisionOf(snapshot);
     if (incomingRevision !== null && revision !== null && incomingRevision < revision) return null;
@@ -267,6 +275,7 @@ export function createArenaClient({
   function reconnectNow() {
     const old = socket;
     socket = null; // its late close event is then ignored
+    clearFirstFrame();
     clearTimeout(retryTimer!); // clearTimeout(null) does nothing
     retryTimer = null;
     retryAttempt = 0;
@@ -366,6 +375,7 @@ export function createArenaClient({
 
   function connect() {
     if (stopped) return;
+    clearFirstFrame();
     const activeGeneration = ++generation;
     socket = null;
     status("connecting", { revision });
@@ -395,8 +405,17 @@ export function createArenaClient({
       startPing(activeSocket);
       status("connected", { revision, transport: "websocket" });
       // The room sends its full snapshot on every accepted socket (server/channel.ts upgrade), so a fresh load and
-      // every reconnect are covered by the socket's first frame. Read again only when the first read failed.
+      // every reconnect are covered by the socket's first frame. Read again only when the first read failed, or as a
+      // fallback when a reconnect socket's first snapshot does not arrive within FIRST_FRAME_MS.
       if (firstFailed) void fetchSnapshot("connect");
+      else if (activeGeneration > 1) {
+        clearFirstFrame();
+        firstFrameTimer = setTimeout(() => {
+          firstFrameTimer = null;
+          if (stopped || socket !== activeSocket || generation !== activeGeneration) return;
+          void fetchSnapshot("connect");
+        }, FIRST_FRAME_MS);
+      }
     };
     activeSocket.onmessage = ({ data }) => handleMessage(data, activeSocket);
     activeSocket.onerror = () => {
@@ -404,6 +423,7 @@ export function createArenaClient({
     };
     activeSocket.onclose = ({ code }) => {
       if (stopped || socket !== activeSocket) return;
+      clearFirstFrame();
       if (openedAt && Date.now() - openedAt >= ROOM_FULL_RESET_MS) roomFullCount = 0;
       openedAt = 0;
       if (code === ROOM_FULL_CODE) {
@@ -428,6 +448,7 @@ export function createArenaClient({
       // clearTimeout(null) and clearInterval(null) do nothing
       clearTimeout(retryTimer!);
       retryTimer = null;
+      clearFirstFrame();
       clearTimeout(watchdog!);
       watchdog = null;
       clearInterval(pinger!);
