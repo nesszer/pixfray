@@ -385,6 +385,19 @@ const lifted = (options: Parameters<typeof drawPet>[5]) => {
   return 600 - Number(must(calls.find((c) => c.name === "translate")).args[1]);
 };
 
+test("every pet the server sells has a drawing", async () => {
+  // a computed import: this file is type-checked with DOM types, which the Worker's modules don't fit
+  const load = (m: string) => import("../server/" + m + ".ts");
+  const { PETS }: { PETS: { id: string }[] } = await load("pets");
+  const drawn = (id: string) => {
+    const { ctx, calls } = recorder();
+    drawPet(ctx, id, 500, 600, 50);
+    return calls.length;
+  };
+  assert.equal(drawn("no-such-pet"), 0);
+  for (const { id } of PETS) assert.ok(drawn(id) > 0, id + " has no drawing in src/served/pets.ts");
+});
+
 test("drawPet and drawAccessory take the motion they are given and draw as before without it", () => {
   assert.equal(lifted({ moving: true, t: 55, hop: 7 }), 7);
   assert.equal(lifted({ moving: true, t: 55, lift: 12 }), 12);
