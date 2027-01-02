@@ -189,6 +189,17 @@ export function ensurePetSchema(sql: SqlStorage): string[] {
   } catch (e) {
     console.error(JSON.stringify({ log: "room", message: "unrolled pet index not built", error: String(e) }));
   }
+  // Partial index for deleting an uploaded pet: the delete filters (kind, item_id), which the PK (user_id, kind, item_id)
+  // can't serve. The trailing payload columns keep the planner on owned_items_unrolled for the unrolled read above; a
+  // narrower index on item_id alone was picked for that read too. Best effort like the unrolled index: without it the
+  // delete still removes the same rows, only slower.
+  try {
+    sql.exec(
+      "CREATE INDEX IF NOT EXISTS owned_items_pet_item ON owned_items(item_id, price, bought_at) WHERE kind = 'pet'",
+    );
+  } catch (e) {
+    console.error(JSON.stringify({ log: "room", message: "pet item index not built", error: String(e) }));
+  }
   // Built-in and custom legendaries are one IN list, so the index serves both. Which pets get rolled is unchanged.
   const legendary = PETS.filter((p) => p.tier === "legendary").map((p) => p.id);
   const rolled = sql
