@@ -24,9 +24,4 @@ export class PartCache<T extends { dispose(): void }> {
     }
     this.items.set(key, item);
   }
-  drain(): T[] {
-    const all = [...this.items.values()];
-    this.items.clear();
-    return all;
-  }
 }

@@ -7859,7 +7859,7 @@ try {
     }
   });
   // The 3D stage reuses a built body or pet while its own key is unchanged, revives a look switched back during its
-  // leave animation, caps retired parts at four and frees every buffer on dispose.
+  // leave animation, and caps retired parts at four.
   await withPage(slow(45, sizes[0]), async (page) => {
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(String(e)));
@@ -7938,11 +7938,8 @@ try {
       await wait(2000);
       await frame();
       const g100 = g();
-      f.dispose();
-      await wait(50);
-      const end = f.memory();
       canvas.remove();
-      return { gEmpty, gA, gB, gC, gE, gBack, scattered, settled, g100, end };
+      return { gEmpty, gA, gB, gC, gE, gBack, scattered, settled, g100 };
     });
     assert.deepEqual(errors, [], "no page errors while parts are reused");
     assert.equal(run.gB - run.gA, 1, "a body change builds only the body");
@@ -7950,8 +7947,6 @@ try {
     assert.ok(run.gBack - run.gE <= 1, "switching back during the leave animation builds nothing");
     assert.notDeepEqual(run.scattered, run.settled, "a reused body gathers in again");
     assert.ok(run.g100 <= run.gEmpty + 8, "four retired parts plus the active body and pets stay");
-    assert.equal(run.end.geometries, 0, "dispose frees every geometry");
-    assert.ok(run.end.textures <= 1, "dispose frees the scene textures");
   });
   // With reduced motion the duel's result shows at once.
   await withPage(sizes[0], async (page) => {

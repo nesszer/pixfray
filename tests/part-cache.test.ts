@@ -14,7 +14,7 @@ test("keeps at most four retired parts and disposes the oldest", () => {
   for (const name of ["a", "b", "c", "d", "e", "f"]) cache.put(name, part(name, disposed));
   assert.deepEqual(disposed, ["a", "b"]);
   assert.deepEqual(
-    cache.drain().map((p) => p.name),
+    ["c", "d", "e", "f"].map((key) => cache.get(key)?.name),
     ["c", "d", "e", "f"],
   );
 });
@@ -29,7 +29,7 @@ test("taking a part brings it back and frees its slot", () => {
   cache.put("f", part("f", disposed));
   assert.deepEqual(disposed, ["b"], "the next oldest goes, not the one just taken");
   assert.deepEqual(
-    cache.drain().map((p) => p.name),
+    ["c", "d", "e", "f"].map((key) => cache.get(key)?.name),
     ["c", "d", "e", "f"],
   );
 });

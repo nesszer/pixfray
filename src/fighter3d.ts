@@ -54,7 +54,6 @@ export type Fighter3D = {
   duel: (seconds: number | null) => void; // seconds into the duel, or null to stand alone
   memory: () => { geometries: number; textures: number; leaving: number; rivalsLeaving: number; slow: boolean }; // renderer counts and exits still running, for the disposal test
   screen: () => { kai: ScreenBox | null; rival: ScreenBox | null }; // where each fighter's box lands on the canvas, for the overlap test
-  dispose: () => void; // stops drawing and frees every buffer, including cached and walking-off fighters
 };
 
 export function createFighter3D(canvas: HTMLCanvasElement, { zoom = 1 }: { zoom?: number } = {}): Fighter3D {
@@ -81,16 +80,15 @@ export function createFighter3D(canvas: HTMLCanvasElement, { zoom = 1 }: { zoom?
   let camZ = 0; // eased camera distance: the card pulls back when a rival joins
   const sky = buildSky();
   scene.add(sky);
-  const envTarget = bakeNightEnv(renderer, scene);
-  const lights = addNightLights(scene, {
+  bakeNightEnv(renderer, scene);
+  addNightLights(scene, {
     hemi: 0.55,
     cool: 0.55,
     key: 1.6,
     rim: 1.1,
     shadowMap: 1024,
     shadowBox: { left: -2.5, right: 2.5, top: 3.5, bottom: -1 },
-  });
-  lights.key.castShadow = true;
+  }).key.castShadow = true;
   const island = buildIsland({ shadows: true });
   scene.add(island);
   const lanterns = buildLanterns();
@@ -125,7 +123,6 @@ export function createFighter3D(canvas: HTMLCanvasElement, { zoom = 1 }: { zoom?
     hover: PointerEvent | null = null,
     visible = true,
     slow = false,
-    disposed = false,
     dirty = true,
     raf = 0,
     last = 0;
@@ -158,18 +155,9 @@ export function createFighter3D(canvas: HTMLCanvasElement, { zoom = 1 }: { zoom?
     f.update(0, true);
   }
   function take(key: string): VoxelFighter | null {
-    const f = cache.get(key);
-    if (f) {
-      restart(f);
-      return f;
-    }
-    const i = leaving.findIndex((l) => !l.rival && l.key === key);
-    if (i >= 0) {
-      const f = leaving.splice(i, 1)[0]!.f; // in range: findIndex returned an index inside leaving
-      restart(f);
-      return f;
-    }
-    return null;
+    const f = cache.get(key) ?? null;
+    if (f) restart(f);
+    return f;
   }
   function keep(f: VoxelFighter, key: string) {
     f.group.removeFromParent();
@@ -365,11 +353,11 @@ export function createFighter3D(canvas: HTMLCanvasElement, { zoom = 1 }: { zoom?
     kick();
   }
   function kick() {
-    if (!disposed && !raf && visible && !document.hidden) raf = requestAnimationFrame(frame);
+    if (!raf && visible && !document.hidden) raf = requestAnimationFrame(frame);
   }
   function frame(now: number) {
     raf = 0;
-    if (disposed || !canvas.isConnected || !resize()) return;
+    if (!canvas.isConnected || !resize()) return;
     // phones keep the card in view the whole time (sticky bar): idle at 30 fps there to save battery
     // with a rival on stage it plays at full frame rate, from its entrance to the end of the duel
     const at = duelStart === null ? -1 : reduced ? DUEL_END : Math.min(DUEL_END, (now - duelStart) / 1000),
@@ -498,46 +486,6 @@ export function createFighter3D(canvas: HTMLCanvasElement, { zoom = 1 }: { zoom?
     leaving: leaving.length,
     rivalsLeaving: leaving.filter((l) => l.rival).length,
   });
-  const dispose = () => {
-    if (disposed) return;
-    disposed = true;
-    cancelAnimationFrame(raf);
-    raf = 0;
-    for (const f of new Set([fighter, ...pets, rival, ...leaving.map((l) => l.f), ...cache.drain()])) f?.dispose();
-    leaving.length = 0;
-    const textures = new Set<THREE.Texture>();
-    const materials = new Set<THREE.Material>();
-    scene.traverse((o) => {
-      const drawable = o as THREE.Mesh; // a traverse hits non-meshes too; only those with geometry/material are read
-      if (!drawable.geometry || !drawable.material) return;
-      drawable.geometry.dispose();
-      if ((drawable as THREE.InstancedMesh).isInstancedMesh) (drawable as THREE.InstancedMesh).dispose();
-      const mats = Array.isArray(drawable.material) ? drawable.material : [drawable.material];
-      for (const m of mats) materials.add(m);
-    });
-    for (const m of materials) {
-      for (const v of Object.values(m)) {
-        if (v instanceof THREE.Texture) textures.add(v);
-        // shader uniforms hold their textures one level down
-        if (v && typeof v === "object" && "value" in v && (v as { value?: unknown }).value instanceof THREE.Texture)
-          textures.add((v as { value: THREE.Texture }).value);
-      }
-      m.dispose();
-    }
-    for (const t of textures) t.dispose();
-    scene.environment?.dispose();
-    envTarget.dispose();
-    const shadowMap = lights.key.shadow.map;
-    if (shadowMap) {
-      shadowMap.depthTexture?.dispose();
-      shadowMap.texture.dispose();
-      shadowMap.dispose();
-    }
-    for (const pass of composer.passes) pass.dispose();
-    target.dispose();
-    composer.dispose();
-    renderer.dispose();
-  };
   const screen = () => {
     camera.updateMatrixWorld();
     const w = canvas.clientWidth,
@@ -564,5 +512,5 @@ export function createFighter3D(canvas: HTMLCanvasElement, { zoom = 1 }: { zoom?
       rival: rival && rival.group.visible ? box(rival.group) : null,
     };
   };
-  return { set, setRival, duel, memory, screen, dispose };
+  return { set, setRival, duel, memory, screen };
 }

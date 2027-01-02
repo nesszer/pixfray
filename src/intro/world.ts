@@ -57,19 +57,9 @@ export function bakeNightEnv(renderer: THREE.WebGLRenderer, scene: THREE.Scene) 
   }
   panel(0x3a4a7a, -16, 6, 4, 1, 10, 14); // cool fill side
   const pmrem = new THREE.PMREMGenerator(renderer);
-  const baked = pmrem.fromScene(env, 0.02);
-  scene.environment = baked.texture;
+  scene.environment = pmrem.fromScene(env, 0.02).texture;
   scene.environmentIntensity = 0.55;
   pmrem.dispose();
-  env.traverse((o) => {
-    const m = o as THREE.Mesh; // the temporary bake scene: only meshes carry a geometry and material
-    if (!m.geometry || !m.material) return;
-    m.geometry.dispose();
-    const mats = Array.isArray(m.material) ? m.material : [m.material];
-    for (const mat of mats) mat.dispose();
-  });
-  cube.dispose();
-  return baked;
 }
 
 // Shared with the fighter stage. A cool fill against the warm lanterns makes two-tone cubes read as solid.
