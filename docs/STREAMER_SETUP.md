@@ -113,7 +113,7 @@ step turns Done once chat is connected.
   `!elo`), show no old output, and an existing custom command with one of those names still wins.
 - Loot drops run on every channel with the bot. New channels start with a drop every 15 minutes and the `!fray` reminder every 30 minutes; a channel that already has settings keeps them. A broadcaster's or mod's `!drop` opens an extra one right away while the stream is live, however recent the last drop was, and doesn't move the automatic ones. A moderator can open at most 10 of these a day per channel; the broadcaster has no limit. Change the drops on the Rules tab's **Dollars** section (`#rules/dollars`) under Loot drops (including the chance of getting nothing, 25% by default) and the reminder under **Duels** (`#rules/duels`) in its Chat bot group, or both with the setup step's **Bot posts by itself** pick.
 
-On channels that run the chat boss (production: the owner's channel; test: every channel), a broadcaster or mod can type
+On channels that run the chat boss (production: `nesszerra` and `miolafff`; test: every channel), a broadcaster or mod can type
 `!boss` while the stream is live to bring a giant on stream, and everyone types `!hit` to beat it together before time
 runs out. One `!hit` is enough: the fighter then attacks by itself every 4 seconds for 10 to 30 damage, and the boss
 knocks some fighters out for a few seconds as it hits back. Hats, levels and pets change nothing. The
