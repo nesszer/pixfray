@@ -51,6 +51,14 @@ test("overlay key: live role=overlay sockets are trusted only with the channel's
   const last = () => must(f.forwarded.at(-1));
   await live("?role=overlay&key=" + key);
   assert.deepEqual([last().path, last().search], ["/live", "?role=overlay&trusted=1"], "the valid key is trusted");
+  await live("?role=overlay&loot=delta&key=" + key);
+  assert.equal(
+    last().search,
+    "?role=overlay&loot=delta&trusted=1",
+    "the room hears that this overlay takes loot deltas",
+  );
+  await live("?loot=delta");
+  assert.deepEqual([last().path, last().search], ["/live", "?loot=delta"], "so does an ordinary socket");
   await live("?role=overlay&key=" + "b".repeat(64));
   assert.deepEqual([last().path, last().search], ["/live", "?role=overlay"], "a forged key is untrusted");
   await live("?role=overlay");

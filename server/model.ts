@@ -438,6 +438,8 @@ export type LootShow = {
   openedAt: number;
   closesAt: number;
   grabs: { userId: string; login: string; prize: string }[];
+  /** A live push with only the grabs added since the last push; sockets ask for it with loot=delta. */
+  delta?: true;
 };
 
 /** One counted !hit on the open boss. */

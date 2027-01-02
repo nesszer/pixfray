@@ -12,11 +12,13 @@ import { sqliteAuth } from "./worker-fakes.ts";
 import {
   DEV,
   OWNER,
+  SECRET,
   room,
   sleep,
   newBotRoom,
   botRoom,
   fakeTwitch,
+  withFakePair,
   LOOT,
   lootOpenAt,
   lootRolls,
@@ -340,6 +342,63 @@ test("loot overlay: the open, each paying grab and the close reach open overlays
     (await r.admin("config", { patch: { lootOverlay: "yes" } }, OWNER)).body.reason,
     "invalid_config_lootOverlay",
   );
+});
+
+test("loot overlay: loot=delta sockets get only new grabs; old sockets and snapshots still get the full list", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom({ ...tw.env, ...LOOT }, "alice", "cara");
+  const old = r.live();
+  const delta = r.live(true);
+  const oldShown = () => old.sent.filter((m) => m.type === "loot");
+  const deltaShown = () => delta.sent.filter((m) => m.type === "loot");
+  await r.devLive(true);
+  await r.cfg({ lootNothingPct: 0 });
+  await r.line("u7", "modmia", "!drop", { mod: true });
+  assert.equal(deltaShown().at(-1).delta, undefined, "the open is a full frame");
+  assert.deepEqual(deltaShown().at(-1).grabs, [], "no grabs yet");
+  t.mock.method(Math, "random", () => 0); // every roll pays $3
+  await r.line("u1", "alice", "!loot");
+  assert.deepEqual(deltaShown().at(-1), {
+    ...deltaShown().at(-1),
+    delta: true,
+    grabs: [{ userId: "u1", login: "alice", prize: "$3" }],
+  });
+  await r.line("u3", "cara", "!loot");
+  assert.deepEqual(deltaShown().at(-1).grabs, [{ userId: "u3", login: "cara", prize: "$3" }], "only cara's new grab");
+  assert.equal(deltaShown().at(-1).delta, true, "marked as a delta");
+  assert.deepEqual(
+    oldShown()
+      .at(-1)
+      .grabs.map((g: { userId: string }) => g.userId),
+    ["u1", "u3"],
+    "an old socket still gets every grab",
+  );
+  assert.equal(oldShown().at(-1).delta, undefined, "and no delta marker");
+  assert.deepEqual(
+    r.publicState(r.state()).loot.grabs.map((g) => g.userId),
+    ["u1", "u3"],
+    "a reconnect snapshot carries both grabs",
+  );
+  await r.postLoot("nesszerra", lootOpenAt(r));
+  assert.deepEqual(
+    deltaShown().at(-1),
+    { type: "loot", openedAt: 0, closesAt: 0, grabs: [] },
+    "the close is a full frame",
+  );
+});
+
+test("loot overlay: /api/live?loot=delta opts the socket into delta pushes", async (t) => {
+  const tw = fakeTwitch(t);
+  const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
+  await withFakePair(() =>
+    r.fetch(
+      new Request("https://room/live?loot=delta", {
+        headers: { Upgrade: "websocket", "X-Mini-Internal": SECRET, "X-Mini-Channel": "nesszerra" },
+      }),
+    ),
+  );
+  const att = (r.ctx.sockets.at(-1) as { att?: unknown } | undefined)?.att; // as: fakeSocket keeps its attachment in att
+  assert.deepEqual(att, { kind: "live", channel: "nesszerra", overlay: false, lootDelta: true });
 });
 
 test("loot: a viewer with no fighter is told once per drop, and leaves nothing in the summary", async (t) => {

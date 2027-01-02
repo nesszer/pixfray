@@ -1151,8 +1151,25 @@ export function lootShow(room: ChannelRoom, config: GameState["config"]): LootSh
   const grabs = drawnRolls(room).map((r) => ({ userId: r.user_id, login: r.login, prize: lootPrize(r) }));
   return { openedAt: row.opened_at, closesAt: row.closes_at, grabs };
 }
+// Sockets that asked for loot=delta get only the grabs since the last push of this drop; old cached overlays keep getting
+// the full list. What was sent is kept in memory: after the room slept, the next push is a full one again.
 function sendLootShow(room: ChannelRoom, channel: string): void {
-  room.sendLive({ type: "loot", ...lootShow(room, room.readState(channel).config) });
+  const show = lootShow(room, room.readState(channel).config),
+    sent = room.lootSent,
+    sockets = room.ctx.getWebSockets("live"),
+    takesDelta = (ws: WebSocket) =>
+      // as: upgrade() wrote this attachment; sockets from before loot=delta have no such field
+      (ws.deserializeAttachment() as { lootDelta?: boolean } | null)?.lootDelta === true,
+    delta = show.openedAt && sent?.openedAt === show.openedAt ? sockets.filter(takesDelta) : [],
+    full = delta.length ? sockets.filter((ws) => !delta.includes(ws)) : sockets;
+  if (full.length) room.sendLive({ type: "loot", ...show }, full);
+  if (delta.length) {
+    const grabs = show.grabs.filter((g) => !sent?.userIds.has(g.userId));
+    room.sendLive({ type: "loot", ...show, grabs, delta: true }, delta);
+  }
+  room.lootSent = show.openedAt
+    ? { openedAt: show.openedAt, userIds: new Set(show.grabs.map((g) => g.userId)) }
+    : undefined;
 }
 
 // Closes an open window: its summary becomes owed to chat (kept in loot_drop.summary until Twitch takes it), then posts what

@@ -138,8 +138,8 @@ export class TestRoom extends ChannelRoom {
       },
       ...extra,
     });
-  live = () => {
-    const ws = fakeSocket({ kind: "live", channel: "nesszerra" }, "live");
+  live = (lootDelta = false) => {
+    const ws = fakeSocket({ kind: "live", channel: "nesszerra", ...(lootDelta ? { lootDelta: true } : {}) }, "live");
     this.ctx.sockets.push(ws);
     return ws;
   };

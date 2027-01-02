@@ -170,6 +170,7 @@ export class ChannelRoom extends DurableObject<Env> {
   declare liveFlush: unknown;
   /** The last snapshot sent to the live sockets, as JSON without serverNow: the same one again is not resent. */
   declare liveSent: string | undefined;
+  declare lootSent: { openedAt: number; userIds: Set<string> } | undefined; // the grabs the last loot push covered
   declare botReplies: number[] | undefined;
   declare liveCache: { at: number; stream: LiveStream | null } | undefined;
   /** Duel ids whose expired-challenge line went out. */
@@ -612,7 +613,8 @@ export class ChannelRoom extends DurableObject<Env> {
       ...(clientTag ? [clientTag] : []),
       ...(protectedOverlay ? ["overlay"] : []),
     ]); // "overlay": a protected OBS browser source, counted for /admin
-    server.serializeAttachment({ kind, channel, overlay: trustedOverlay });
+    const lootDelta = new URL(request.url).searchParams.get("loot") === "delta";
+    server.serializeAttachment({ kind, channel, overlay: trustedOverlay, lootDelta });
     const result = this.advance(channel, { type: "tick" }, Date.now());
     server.send(JSON.stringify(this.publicState(result.state))); // a new socket never waits for the coalesced send
     if (trustedOverlay) welcomeFirstOverlay(this, server, result.state);

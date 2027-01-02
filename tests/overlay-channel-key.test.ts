@@ -48,6 +48,6 @@ test("arena client: a platform key is used whole, not stripped into a Twitch log
     WebSocketImpl: FakeSocket as unknown as new (url: string) => WebSocket,
   });
   assert.deepEqual(fetches, ["/api/state/kick%3Ademo-ch"]);
-  assert.deepEqual(sockets, ["wss://test.example/api/live/kick%3Ademo-ch"]);
+  assert.deepEqual(sockets, ["wss://test.example/api/live/kick%3Ademo-ch?loot=delta"]);
   client.disconnect();
 });
