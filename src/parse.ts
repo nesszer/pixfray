@@ -372,7 +372,7 @@ export type AdminPlayer = Value<typeof parseAdminPlayer>;
 /** A saved config version; the actor's name and the note are null when none was given. */
 type HistoryRow = {
   version: number;
-  config: AdminConfig;
+  config?: AdminConfig;
   actorId: string;
   actorName?: string | null;
   at: number;
@@ -449,6 +449,20 @@ type OneLevel = {
   points: PointsPanel;
 };
 export const parseAdmin = shape<Spec, Admin>(ADMIN, "admin", ROOM_LISTS);
+/** GET /api/admin/:channel?history=1: the saved config blobs the History section diffs. */
+const HISTORY_CONFIG = {
+  version: num,
+  config: fits(ADMIN_CONFIG),
+  actorId: opt(orNull(str)),
+  actorName: opt(orNull(str)),
+  at: num,
+  note: opt(orNull(str)),
+};
+type AdminHistoryRow = Infer<typeof HISTORY_CONFIG>;
+export const parseAdminHistory = shape<Spec, { history: AdminHistoryRow[] }>(
+  { history: listOf(fits(HISTORY_CONFIG)) },
+  "history",
+);
 /** A snapshot on the mod page's /api/live socket, as far as it reads one. */
 const ADMIN_SNAPSHOT = {
   ...ROOM,

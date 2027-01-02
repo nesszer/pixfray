@@ -1,6 +1,21 @@
 // The Rules tab: the channel config editor (docs/CONTRACTS.md section 7) and its version history. One form shown a
 // section at a time (src/admin/sections.ts): edits in several sections are kept while switching and save as one version.
-import { errorText, h, $, setStatus, seconds, dateTime, onSubmit, on, button, row } from "../ui.ts";
+import {
+  api,
+  errorText,
+  h,
+  $,
+  setStatus,
+  seconds,
+  dateTime,
+  onSubmit,
+  on,
+  button,
+  row,
+  emptyRow,
+  CHANNEL,
+} from "../ui.ts";
+import { parseAnswer, parseAdminHistory } from "../parse.ts";
 import type { Admin, AdminConfig as Config } from "../parse.ts";
 import { S, admin, liveChat, nameOf, act, post, load, fillTable, openTabSection, tabShown } from "./state.ts";
 import { currentSection, sectionLabel, setSectionBadge, onSectionChange } from "./sections.ts";
@@ -533,6 +548,9 @@ onSectionChange("rules", () => {
     configStatus.className = look;
   }
 }); // moving to or from History, or to an errored section, updates the bar and the note at once
+onSectionChange("rules", (key) => {
+  if (key === "history") renderHistory();
+}); // History fetches its config blobs the first time the section is actually shown
 on<HTMLFormElement>("#config-form", syncConfigButtons, "input");
 on("#config-discard", () => {
   clearRuleFields();
@@ -573,8 +591,8 @@ onSubmit("#config-form", async () => {
   await load();
   setStatus(configStatus, "Saved as version " + admin().configVersion + ".", "ok");
 });
-function diff(prev: Config | null | undefined, next: Config) {
-  if (!prev) return "Starting values";
+function diff(prev: Config | null | undefined, next: Config | null | undefined) {
+  if (!prev || !next) return "Starting values";
   const a = flatten(prev),
     b = flatten(next);
   const changes = Object.keys(b)
@@ -582,18 +600,82 @@ function diff(prev: Config | null | undefined, next: Config) {
     .map((k) => (LABELS[k]?.label || k) + " " + show(k, a[k]) + " → " + show(k, b[k]));
   return changes.length ? changes.join("; ") : "No value changes";
 }
+// The saved config blobs for History, fetched only once Rules > History is shown and kept until the version list changes.
+let historyCache: { key: string; configs: Map<number, Config> } | null = null;
+let historyLoadingKey: string | null = null;
+let historyError: { key: string; message: string } | null = null;
+const historyKey = (a: Admin, rows: NonNullable<Admin["history"]>) =>
+  a.configVersion + "|" + rows.map((v) => v.version).join(",");
+// The History pane's own section is open (an unmounted switcher in tests has no section: draw it).
+const historyShown = () => {
+  const section = currentSection("rules");
+  return !section || section === "history";
+};
+async function fetchHistory(key: string) {
+  historyLoadingKey = key;
+  historyError = null;
+  const r = parseAnswer(await api("/api/admin/" + CHANNEL + "?history=1"), parseAdminHistory, "the version history");
+  if (historyLoadingKey !== key) return;
+  historyLoadingKey = null;
+  if (!r.ok) historyError = { key, message: errorText(r) };
+  else historyCache = { key, configs: new Map(r.data.history.map((v) => [v.version, v.config])) };
+  if (S.admin && historyKey(S.admin, S.admin.history || []) === key) renderHistory();
+}
 export function renderHistory() {
-  if (!tabShown("rules")) return;
+  if (!tabShown("rules") || !historyShown()) return;
   const a = admin(),
     rows = a.history || [];
   $("#history-title").textContent = `Version history (${rows.length} version${rows.length === 1 ? "" : "s"})`;
+  // An older Worker may still send configs inline; otherwise use the cache or fetch them for this version list.
+  const inline = rows.every((v) => v.config);
+  const key = historyKey(a, rows);
+  let configs: Map<number, Config> | null = inline
+    ? // as: inline checked that every row carries a config
+      new Map(rows.map((v) => [v.version, v.config as Config]))
+    : historyCache?.key === key
+      ? historyCache.configs
+      : null;
+  if (!configs) {
+    if (historyError?.key === key) {
+      const message = historyError.message;
+      fillTable(
+        "history",
+        [
+          h(
+            "tr",
+            {},
+            h(
+              "td",
+              { colspan: 6, class: "muted" },
+              "Couldn't load version history: " + message + " ",
+              button("Try again", () => {
+                if (historyError?.key === key) historyError = null;
+                renderHistory();
+              }),
+            ),
+          ),
+        ],
+        6,
+        "No saved versions yet. The first save is recorded here.",
+      );
+    } else {
+      fillTable(
+        "history",
+        [emptyRow(6, "Loading version history…")],
+        6,
+        "No saved versions yet. The first save is recorded here.",
+      );
+      if (historyLoadingKey !== key) void fetchHistory(key);
+    }
+    return;
+  }
   const list = rows.map((v, i) =>
     row(
       [
         "v" + v.version,
         dateTime(v.at),
         nameOf(v.actorId),
-        diff(rows[i + 1]?.config, v.config),
+        diff(configs.get(rows[i + 1]?.version ?? -1), configs.get(v.version)),
         v.note || "",
         v.version === a.configVersion
           ? h("span", { class: "badge positive" }, "Current")

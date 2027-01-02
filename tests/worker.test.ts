@@ -84,6 +84,18 @@ test("admin dashboard data requires a mod or the owner", async () => {
   assert.equal(on.body.bossOn, true, "bossOn follows BOSS_CHANNELS");
 });
 
+test("admin history is a lazy read: ?history=1 forwards to the room and returns only history", async () => {
+  const f = environment();
+  assert.equal(await f.st("/api/admin/nesszerra?history=1"), 401);
+  assert.equal(await f.st("/api/admin/nesszerra?history=1", "GET", undefined, await signedIn(f)), 403);
+  const cookie = await signedIn(f, true);
+  const r = await call(f.env, "/api/admin/nesszerra?history=1", "GET", undefined, cookie);
+  assert.deepEqual([r.status, Object.keys(r.body)], [200, ["history"]]);
+  assert.equal(f.forwarded.at(-1).search, "?history=1");
+  await f.json("/api/admin/nesszerra", "GET", undefined, cookie);
+  assert.equal(f.forwarded.at(-1).search, "", "the main admin view forwards no history query");
+});
+
 test("admin actions carry the session user as actor, never a forged one", async () => {
   const f = environment(),
     cookie = await signedIn(f, true);
