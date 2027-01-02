@@ -200,6 +200,40 @@ test("the cast loader finishes every unit in order before resolving in all-now m
   assert.deepEqual(errors, []);
 });
 
+test("reduced motion waits for prefetched pictures still in flight before building", async () => {
+  const units = castUnits(hosts, guests, crowd, raids);
+  const built: string[] = [];
+  const errors: unknown[] = [];
+  const gates: (() => void)[] = [];
+  const loader = createCastLoader({
+    units,
+    builders: new Map(units.map((u) => [u.key, () => void built.push(u.key)])),
+    idle: new Map(),
+    sheets: new Map(),
+    progress: () => 0,
+    onError: (error) => errors.push(error),
+    load: () =>
+      new Promise<HTMLImageElement>((resolve) => {
+        gates.push(() => resolve(picture));
+      }),
+  });
+  loader.prefetch();
+  assert.ok(gates.length > 0, "prefetch starts the loads");
+  const all = loader.loadAll();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(built, [], "no builder runs while prefetched pictures are still loading");
+  assert.deepEqual(errors, []);
+  for (const go of gates) go();
+  await all;
+  assert.deepEqual(
+    built,
+    units.map((u) => u.key),
+    "every unit is built in order once the pictures resolve",
+  );
+  assert.deepEqual(errors, []);
+  assert.equal(loader.done.size, units.length);
+});
+
 test("each cast picture url is requested once, even when units share an idle picture", async () => {
   const units = castUnits(hosts, guests, crowd, raids);
   const asked: string[] = [];

@@ -19,7 +19,8 @@ type Picture = { map: Map<string, HTMLImageElement>; id: string; url: string };
 export function createCastLoader(o: CastLoaderOptions) {
   const { units, builders, idle, sheets, progress, onError, load = loadImage } = o;
   const done = new Set<string>(),
-    requested = new Set<string>();
+    requested = new Set<string>(),
+    inflight = new Map<string, Promise<void>>();
   let stopped = false,
     failed = false,
     started = false,
@@ -102,22 +103,31 @@ export function createCastLoader(o: CastLoaderOptions) {
     }
     schedulePump();
   }
-  /** Requests each picture once; resolves when every picture has been asked for. */
+  /** Requests each picture once; each returned promise resolves once that picture has settled. */
   function requestPictures(targets: Picture[], after?: () => void): Promise<void>[] {
     const pending: Promise<void>[] = [];
     for (const target of targets) {
-      if (target.map.has(target.id) || requested.has(target.url)) continue;
+      if (target.map.has(target.id) || requested.has(target.url)) {
+        // an already-started load is still in flight: hand its promise back so callers can await it
+        const started = inflight.get(target.url);
+        if (started) pending.push(started);
+        continue;
+      }
       requested.add(target.url);
-      pending.push(
-        load(target.url).then(
+      const loadPromise = load(target.url)
+        .then(
           (img) => {
             if (stopped || failed) return;
             target.map.set(target.id, img);
             after?.();
           },
           () => report(undefined),
-        ),
-      );
+        )
+        .finally(() => {
+          inflight.delete(target.url);
+        });
+      inflight.set(target.url, loadPromise);
+      pending.push(loadPromise);
     }
     return pending;
   }
