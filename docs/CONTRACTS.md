@@ -90,7 +90,7 @@ a `CHANGELOG.md` heading with the same date, whose newest equals `package.json`,
 `/stream-avatars-alternative/` is a static comparison page (`stream-avatars-alternative/index.html`), linked from `/start/` and listed in the sitemap. Its clip, `/assets/clips/*`, goes through the Worker (`server/clips.ts`): one byte range gets 206, a range outside the file 416, anything else the whole file.
 The home page's one-minute video plays from `site.config.js` `media` (a public R2 bucket, too big for the site's own files) and loads only on press; its poster loads once the video is within about a screen (a `<noscript>` copy keeps it without JavaScript); `START_CSP` alone allows that origin in `media-src`.
 `/intro/` moves to `/` (301).
-`/o/<channel>` and `/o/<channel>/` are static 302 redirects straight to `/overlay?channel=<channel>&arena=1` in one hop, declared in `public/_redirects` (not in `runWorkerFirst`, so the assets layer answers with no Worker request); `/o/<channel>/<key>` redirects to `/overlay?channel=<channel>&arena=1&key=<key>` the same way. `public/_headers` gives `/o/*` `X-Robots-Tag: noindex, nofollow` so the short links stay out of search results, while `/overlay*` keeps the overlay's CSP, noindex and cache headers. A query string on `/o/<channel>` is dropped because the destination carries its own query string.
+`/o/<channel>` and `/o/<channel>/` are static 302 redirects straight to `/overlay?channel=<channel>&arena=1` in one hop, declared in `public/_redirects` (not in `runWorkerFirst`, so the assets layer answers with no Worker request); `/o/<channel>/<key>` redirects to `/overlay?channel=<channel>&arena=1&key=<key>` the same way. `public/_headers` gives `/o/*` `X-Robots-Tag: noindex, nofollow` so the short links stay out of search results, while `/overlay*` keeps the overlay's CSP and noindex headers and `/overlay` and `/overlay.html` keep its no-transform cache headers. A query string on `/o/<channel>` is dropped because the destination carries its own query string.
 `/admin/` without `?channel=` sends a signed-in streamer whose own channel is set up (on or turned off) and who can manage
 it to `/admin/?channel=<their login>` (302); anyone else
 gets the page, which offers sign-in or `/start`.
@@ -114,7 +114,8 @@ if the open one becomes hidden, the first visible section opens. Stream setup's 
 and `/play/` to say "Back to <channel>" when the fighter page stored one in this browser (`localStorage`
 `pixfray:channel`). Pages on the staging and test hosts also
 send `X-Robots-Tag: noindex, nofollow`. Hashed bundles under `/assets/build/`, with the built pages' design
-sheet and the owner page's own (vite.config.ts `hashed-design`), are cached for a year (`immutable`); `/dashboard.css`
+sheet and the owner page's own (vite.config.ts `hashed-design`), are cached for a year (`immutable`); the served modules at the site root (`/:name.js`, every
+reference carrying `?v=<hash>`) for 5 minutes, then a week while the browser checks behind the page; `/dashboard.css`
 and `/dev.css` keep their fixed names too, for the not-found page and pages already open;
 the character sprite sheets (`/assets/<name>.png`, one path segment, so never `/assets/build/`), their idle pictures
 (`/assets/idle/<name>.png`), tile pictures (`/assets/thumb/<id>.webp`), the page font (`/assets/fonts/`), home stills
@@ -1200,11 +1201,13 @@ bun run release:cut        # release PR only: roll changes/*.md into package.jso
   both a `.js` and a `.ts` source fails. `bun run dev` serves them as `text/javascript` with `Cache-Control: no-cache`
   and no version. The build writes them to the output root and rewrites each `./<name>.ts` or `./<name>.js`
   between them, and in `public/*.html`, to `./<name>.js?v=<hash>`: the first 10 hex digits of a SHA-256 over
-  each module's name and served code. The overlay compares the `?v=` it was loaded with against the one in
-  `overlay.html` after a deploy and reloads itself between duels when they differ (`overlayVersionFromUrl` in `src/served/text.ts`).
-  Pages bundled by Vite (`src/ui.ts`, `src/admin/characters.ts`) load `/hats.js`, `/pets.js`, `/cosmetics.js` and
-  `/upload.js` by full URL at run time, without a version. URLs, `public/overlay.html` and `public/_headers`
-  stay as they are; `src/dev.ts` is the owner page's bundled entry (`admin/dev/index.html`).
+  each module's name and served code. The build writes that same hash as `<meta name="served-version" content="<hash>">`
+  into every built page (Vite's and `public/*.html`); the runtime loaders read it (`src/served-version.ts`) and request
+  `/hats.js?v=<hash>`, `/pets.js?v=<hash>`, `/cosmetics.js?v=<hash>` (`src/ui.ts`) and `/upload.js?v=<hash>`
+  (`src/admin/characters.ts`), or the unversioned URL on the dev server, which has no meta. The overlay compares the
+  `?v=` it was loaded with against the one in `overlay.html` after a deploy and reloads itself between duels when they
+  differ (`overlayVersionFromUrl` in `src/served/text.ts`). `public/_headers` keeps root `/:name.js` 5 minutes, then a week
+  while revalidating, never `immutable`: during a rollout the old version can answer a new `?v=` URL; `src/dev.ts` is the owner page's bundled entry (`admin/dev/index.html`).
 - Bindings (`cloudflare.config.ts`): ASSETS, ROOMS, AUTH, `BACKUPS` (D1 `<worker>-backups`, filled
   daily at 09:00 UTC by server/backups.ts; not under `cf dev`), `CF_VERSION_METADATA`, `PUBLIC_ORIGIN` (the EventSub callback and OAuth redirect origin), the secrets
   `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET`, `AUTH_SECRET` and `INTERNAL_SECRET`, `CHAT_BOT` and `BOT_LOGIN`, `SENTRY_CONFIG` (an optional Worker secret: sentry mode's channels and limits as JSON), `ERROR_REPORT_DSN` (an optional Worker secret: the Sentry DSN for server errors), `LOOT_CHANNELS` (the loot-drop list as JSON: `["*"]` for every channel, or logins; set only when non-empty), `BOSS_CHANNELS` (the chat-boss list in the same JSON shape, from `site.config.js` `boss`: production `["nesszerra"]`, test `["*"]`; set only when non-empty), `SENTRY_DISCORD_WEBHOOK` (a Worker secret: the owner's Discord webhook for sentry pings; unset means no pings), `FEEDBACK_DISCORD_WEBHOOK` (a Worker secret: the owner's Discord webhook for `!feedback`; unset, the sentry webhook gets it)

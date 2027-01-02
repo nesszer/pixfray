@@ -1,6 +1,7 @@
 // The Characters tab: custom character slots, viewer sprites to review, custom pets, and the upload tool.
 import { api, errorText, h, $, setStatus, dateTime, on, onSubmit, busy, button, dataTable, CHANNEL } from "../ui.ts";
 import { formatBytes, LIMITS } from "../served/atlas.ts";
+import { servedUrl, servedVersionFromPage } from "../served-version.ts";
 import { playWalk } from "../walk-preview.ts";
 import { admin, load } from "./state.ts";
 import { setSectionBadge } from "./sections.ts";
@@ -307,9 +308,10 @@ onSubmit("#pet-form", async () => {
 export async function mountUploads() {
   const root = $("#upload-root");
   try {
-    const probe = await fetch("/upload.js", { method: "HEAD" });
+    const path = servedUrl("upload", servedVersionFromPage());
+    const probe = await fetch(path, { method: "HEAD" });
     if (!probe.ok || !/javascript/.test(probe.headers.get("Content-Type") || "")) return;
-    const url = new URL("/upload.js", location.origin).href; // absolute, so Vite dev doesn't rewrite it to /upload.js?import
+    const url = new URL(path, location.origin).href; // absolute, so Vite dev doesn't rewrite it to /upload.js?import
     const mod = await import(/* @vite-ignore */ url);
     root.replaceChildren();
     root.classList.remove("mount"); // the uploader brings its own frame

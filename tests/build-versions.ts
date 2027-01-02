@@ -47,5 +47,18 @@ assert.deepEqual(
   "every served module reference carries ?v=<10 lowercase hex>",
 );
 assert.equal(new Set(refs.map((r) => r.v)).size, 1, "one version for all modules, so each loads once");
+// Every built page carries the version meta the runtime loaders (src/ui.ts, src/admin/characters.ts) read.
+const htmlFiles = (dir: string): string[] =>
+  fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const full = path.join(dir, e.name);
+    return e.isDirectory() ? htmlFiles(full) : e.isFile() && e.name.endsWith(".html") ? [full] : [];
+  });
+const pages = htmlFiles(out);
+assert.ok(pages.length >= 11, `build output has the pages (${pages.length})`);
+for (const file of pages) {
+  const text = fs.readFileSync(file, "utf8");
+  const meta = /<meta name="served-version" content="([0-9a-f]{10})">/.exec(text)?.[1];
+  assert.equal(meta, refs[0]!.v, `${path.relative(out, file)} carries the served version meta`); // !: the regex above matched, so group 1 exists
+}
 // !: the overlay.html assert above passed, so refs has an entry
 console.log(`PASS: ${refs.length} served module references carry ${refs[0]!.v}.`);

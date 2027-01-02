@@ -146,9 +146,13 @@ test("public/_headers repeats the Worker policies for pages assets serve without
     assert.equal(header(path, "content-security-policy"), PAGE_CSP, path);
   assert.equal(header("/overlay*", "content-security-policy"), OVERLAY_CSP);
   assert.equal(header("/assets/build/*", "content-security-policy"), WORKER_CSP, "the bundles carry the worker policy");
-  const overlay = header("/overlay*", "cache-control"),
-    bundles = header("/assets/build/*", "cache-control");
-  assert.match(overlay, /(^|, )no-transform(,|$)/, "Cloudflare must not inject its analytics beacon into the overlay");
+  const bundles = header("/assets/build/*", "cache-control");
+  for (const path of ["/overlay", "/overlay.html"])
+    assert.match(
+      header(path, "cache-control"),
+      /(^|, )no-transform(,|$)/,
+      "Cloudflare must not inject its analytics beacon into the overlay page",
+    );
   assert.equal(header("/overlay*", "x-robots-tag"), "noindex, nofollow", "the overlay stays out of search results");
   assert.equal(
     HEADERS.find((h) => h.path === "/overlay*" && h.name === "x-frame-options"),
@@ -189,6 +193,9 @@ test("public/_headers gives sprites and the character list lifetimes, and only o
   assert.equal(cacheOf("/assets/build/logo-abc123.png"), "public, max-age=31536000, immutable");
   assert.equal(cacheOf("/assets/build/overlay-abc123.js"), "public, max-age=31536000, immutable");
   assert.equal(cacheOf("/overlay.html"), "public, max-age=0, must-revalidate, no-transform");
+  assert.equal(cacheOf("/hats.js"), "public, max-age=300, stale-while-revalidate=604800");
+  assert.equal(cacheOf("/overlay.js"), "public, max-age=300, stale-while-revalidate=604800");
+  assert.equal(cacheOf("/upload.js"), "public, max-age=300, stale-while-revalidate=604800");
 });
 
 test("/ and /start/ alone may load Turnstile: its script and frame from challenges.cloudflare.com", () => {

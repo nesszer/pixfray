@@ -2,10 +2,10 @@ import { cloudflare } from "@cloudflare/vite-plugin";
 import { defineConfig } from "vite";
 import type { Plugin } from "vite";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import site from "./site.config.js";
 import { ensureDevVars } from "./scripts/lib/dev-vars.ts";
-import { linkServed, servedSources, servedVersion, stripServed } from "./scripts/lib/served.ts";
+import { injectServedVersion, linkServed, servedSources, servedVersion, stripServed } from "./scripts/lib/served.ts";
 import { MEDIAPIPE_DIR, MEDIAPIPE_FILES, MEDIAPIPE_VERSION } from "./src/tap-files.ts";
 import { convertSheets } from "./scripts/lib/webp-sheets.ts";
 import { TERMS_VERSION } from "./server/terms-version.ts";
@@ -109,6 +109,16 @@ const servedDev = {
     });
   },
 } satisfies Plugin;
+/** Every .html file under dir, at any depth. */
+function htmlFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...htmlFiles(full));
+    else if (entry.isFile() && entry.name.endsWith(".html")) out.push(full);
+  }
+  return out;
+}
 const servedBuild = {
   name: "served-modules",
   apply: "build",
@@ -125,9 +135,12 @@ const servedBuild = {
     const names = modules.map((m) => m.name),
       v = servedVersion(modules);
     for (const { name, code } of modules) writeFileSync(join(out, name + ".js"), linkServed(code, names, v));
-    for (const f of readdirSync("public").filter((f) => f.endsWith(".html"))) {
-      const file = join(out, f);
-      writeFileSync(file, linkServed(readFileSync(file, "utf8"), names, v));
+    const publicHtml = readdirSync("public").filter((f) => f.endsWith(".html"));
+    // Every built page (Vite's and public/*.html) gets the version meta, so the runtime loaders use the same ?v=.
+    for (const file of htmlFiles(out)) {
+      let text = readFileSync(file, "utf8");
+      if (publicHtml.includes(basename(file))) text = linkServed(text, names, v);
+      writeFileSync(file, injectServedVersion(text, v));
     }
   },
 } satisfies Plugin;

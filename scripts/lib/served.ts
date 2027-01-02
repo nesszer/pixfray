@@ -55,3 +55,11 @@ export function servedVersion(modules: readonly { name: string; code: string }[]
     hash.update(`${name}.js`).update(linkServed(code, names, ""));
   return hash.digest("hex").slice(0, 10);
 }
+
+/** Adds the served modules' version as `<meta name="served-version">` before the page's `</head>`, so runtime
+ * loaders (src/ui.ts, src/admin/characters.ts) request the same `?v=<version>` URLs as the modules' own imports. */
+export function injectServedVersion(html: string, version: string): string {
+  if (!version || html.includes('name="served-version"')) return html;
+  if (!/<\/head>/i.test(html)) throw new Error("served-modules: built page has no </head>");
+  return html.replace(/<\/head>/i, `<meta name="served-version" content="${version}"></head>`);
+}

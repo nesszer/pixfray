@@ -11,6 +11,14 @@
   Cache-Control: public, max-age=31536000, immutable
   Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' blob: https://storage.googleapis.com; object-src 'none'; base-uri 'self'
 
+# Served modules at the site root (/hats.js, /pixels.js, ...): every reference to them carries the build's ?v=<hash>
+# (vite.config.ts served-modules, including the pages' runtime loaders), so a new build gets new URLs. :name matches one
+# path segment, so this never matches /assets/build/. Not immutable: while a rollout splits traffic, the old version can
+# answer a new page's ?v= URL with its own file, and the browser must be able to replace that copy. So a repeat visit
+# draws from the cache and checks behind the page. The overlay page keeps its own no-transform rule below.
+/:name.js
+  Cache-Control: public, max-age=300, stale-while-revalidate=604800
+
 # The character sprite sheets keep their names across builds, so they get a day (and a week served stale while the
 # browser or edge checks again). The build sends these files as lossless WebP bytes under their .png names
 # (scripts/lib/webp-sheets.ts), so the type is image/webp. :name matches one path segment, so this never matches
@@ -77,4 +85,7 @@
 /overlay*
   Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; object-src 'none'; base-uri 'self'; connect-src 'self' wss://irc-ws.chat.twitch.tv
   X-Robots-Tag: noindex, nofollow
+/overlay
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
+/overlay.html
   Cache-Control: public, max-age=0, must-revalidate, no-transform

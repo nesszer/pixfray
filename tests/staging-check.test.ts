@@ -72,6 +72,8 @@ test("staging check: public/_headers rules as Cloudflare applies them, and the h
   assert.equal(png["cache-control"], "public, max-age=86400, stale-while-revalidate=604800");
   assert.equal(png["x-content-type-options"], "nosniff", "the /* rule applies too");
   assert.equal(headersFor(rules, "/assets/build/app-1.js")["cache-control"], "public, max-age=31536000, immutable");
+  assert.equal(headersFor(rules, "/hats.js")["cache-control"], "public, max-age=300, stale-while-revalidate=604800");
+  assert.equal(headersFor(rules, "/overlay.js")["cache-control"], "public, max-age=300, stale-while-revalidate=604800");
   assert.equal(headersFor(rules, "/admin/")["x-frame-options"], "DENY");
   assert.equal(headersFor(rules, "/overlay")["x-frame-options"], undefined, "the overlay stays frameable");
   assert.match(headersFor(rules, "/overlay")["cache-control"] || "", /no-transform/);
