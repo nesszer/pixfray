@@ -139,6 +139,10 @@ export function outlined(text: string, x: number, y: number, maxWidth?: number) 
 // files. Browsers and OBS allow this without a click. The Control room's embedded preview stays silent (mutedPreview)
 // so it never plays the blips a second time over what OBS is already playing.
 let audio: AudioContext | null = null;
+/** A duel sound played by the boss fight: silent when the boss's sounds are off. */
+export function playBossSound(kind: "hit" | "ko" | "miss" | "chime" | "coin") {
+  if (bossSoundStyle(urlBossSounds, arena.config.bossSounds) !== "off") playSound(kind);
+}
 export function playSound(
   kind: "hit" | "parry" | "ko" | "miss" | "chime" | "coin" | "rumble" | "slam" | "roar" | BossSoundKind,
   step = 0,
