@@ -99,7 +99,7 @@ async function adminSnapshotEnv(extra: object = {}) {
 }
 
 test("site config and Cloudflare bindings: boss flows as BOSS_CHANNELS in production and test only", async () => {
-  assert.deepEqual(site.boss?.production, ["nesszerra"]);
+  assert.deepEqual(site.boss?.production, ["nesszerra", "miolafff"]);
   assert.deepEqual(site.boss?.test, ["*"]);
   const { default: config } = await import("../cloudflare.config.ts");
   // as: only mode is read here, as the other Cloudflare config tests do
