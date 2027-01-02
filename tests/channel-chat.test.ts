@@ -1,6 +1,7 @@
 // ChannelRoom tests: quick duels, giving, daily and check-in words, dollars and account age.
 // Run with: node --import ./tests/register.ts --test tests/channel-chat.test.ts
 import test, { type TestContext } from "node:test";
+import { streamNews } from "../server/room-economy.ts";
 import assert from "node:assert/strict";
 import type { SQLInputValue } from "node:sqlite";
 import { LATEST_RELEASE } from "../server/release.ts";
@@ -773,6 +774,47 @@ test("dollars: paid once per finished duel and hidden until the stream shows it;
   await r.reply("u4", "dan", "accept");
   const second = must(r.state().duels.findLast((d) => d.status === "completed"));
   assert.deepEqual(Object.values(must(second.payout)), [1], "no win payout at 0; the loser gets 1");
+});
+
+test("a duel uses a live answer up to 5 minutes old at once and refreshes it behind; an offline or older one waits", async (t) => {
+  const fake = helixRoom(t, true);
+  const r = fake.r as BotRoom;
+  r.lookupAccount = async () => 1; // old accounts: only the stream lookup is held below
+  await r.connectChat("sub-bot");
+  await r.saveAll("alice", "bob");
+  await Promise.all(r.ctx.waited.splice(0));
+  const live = { id: "s1", startedAt: 1 };
+  const answer = (id: string) => Response.json({ data: [{ id, type: "live", started_at: "2026-10-04T10:00:00Z" }] });
+  const streams = () => fake.calls.filter((u) => u.includes("/helix/streams?user_login=nesszerra")).length;
+  let release: (res: Response) => void = () => {};
+  const held = new Promise<Response>((done) => {
+    release = done;
+  });
+  r.liveCache = { at: Date.now() - 120_000, stream: live };
+  fake.helix = () => held; // Twitch hasn't answered: a command that waited would never reply
+  await r.reply("u1", "alice", "challenge", "bob");
+  assert.match(await r.reply("u2", "bob", "accept"), /Fight on: alice/);
+  assert.equal(r.state().duels.find((d) => d.status === "completed")?.unrated, undefined, "still a live duel");
+  release(answer("s2"));
+  await Promise.all(r.ctx.waited.splice(0));
+  assert.equal(streams(), 1, "both commands share one refresh");
+  assert.equal(r.liveCache?.stream?.id, "s2");
+
+  r.liveCache = { at: Date.now() - 120_000, stream: live };
+  fake.helix = () => new Response("down", { status: 503 });
+  assert.equal((await streamNews(r, "nesszerra", "!accept", Date.now()))?.id, "s1");
+  await Promise.all(r.ctx.waited.splice(0));
+  assert.equal(r.liveCache?.stream?.id, "s1", "a failed refresh keeps the answer");
+  assert.ok((await r.logs("warn")).some((x) => /live check failed/.test(x.message)));
+
+  fake.helix = () => answer("s3");
+  for (const [stale, why] of [
+    [{ at: Date.now() - 120_000, stream: null }, "offline: a stream may have started"],
+    [{ at: Date.now() - 301_000, stream: live }, "live, but over 5 minutes old"],
+  ] as const) {
+    r.liveCache = stale;
+    assert.equal((await streamNews(r, "nesszerra", "!accept", Date.now()))?.id, "s3", why);
+  }
 });
 
 test("!checkin asks Twitch whether the channel is live, keeps the answer a minute, and says try again when Twitch fails", async (t) => {

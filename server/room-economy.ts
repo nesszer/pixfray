@@ -32,6 +32,7 @@ type CheckinRow = Pick<
   Stat | "wins" | "losses" | "bonus_points" | "streak" | "last_stream" | "last_stream_seq" | "free_miss_at"
 >;
 const LIVE_CACHE_MS = 60_000; // !checkin asks Twitch whether the channel is live at most once a minute
+const LIVE_STALE_MS = 5 * 60_000; // how old a "live" answer a duel may use while a new one is fetched
 const FREE_MISS_MS = 7 * 24 * 60 * 60_000; // a streak survives one missed stream per week
 // Extra points when the streak reaches one of these streams (config.streakBonus).
 const STREAK_MILESTONES = new Map([
@@ -640,16 +641,42 @@ export async function lootLive(room: ChannelRoom, channel: string, now: number):
 }
 
 // The channel's live stream {id, startedAt} or null. Twitch's answer is kept for a minute; a failed lookup throws.
-export async function currentStream(room: ChannelRoom, channel: string, now: number): Promise<LiveStream | null> {
+// quick (duels only): a "live" answer up to LIVE_STALE_MS old is used at once while one refresh runs behind it. An
+// "offline" one never is: the first duel of a stream would be unrated.
+export async function currentStream(
+  room: ChannelRoom,
+  channel: string,
+  now: number,
+  quick = false,
+): Promise<LiveStream | null> {
   if (room.env?.DEV_TOOLS_TOKEN) {
     const dev = room.ctx.storage.sql
       .exec<{ stream_id: string; started_at: number }>("SELECT stream_id, started_at FROM dev_live WHERE id = 1")
       .toArray()[0];
     if (dev) return dev.stream_id ? { id: dev.stream_id, startedAt: dev.started_at } : null;
   }
-  if (room.liveCache && now - room.liveCache.at < LIVE_CACHE_MS) return room.liveCache.stream;
+  const cached = room.liveCache;
+  if (cached && now - cached.at < LIVE_CACHE_MS) return cached.stream;
   const adapter = getChatAdapter(channelPlatform(channel) ?? "twitch");
   if (!adapter.caps.liveCheck || !adapter.liveStream) return null;
+  if (quick && cached?.stream && now - cached.at < LIVE_STALE_MS) {
+    if (!room.liveRefresh) {
+      const refresh = adapter
+        .liveStream(room.env, channel)
+        .then((stream) => {
+          room.liveCache = { at: now, stream };
+        })
+        .catch((error) => {
+          logRoomEvent(room, "warn", `live check failed: ${errorText(error, 80)}`, { channel });
+        })
+        .finally(() => {
+          room.liveRefresh = undefined;
+        });
+      room.liveRefresh = refresh;
+      room.ctx.waitUntil(refresh);
+    }
+    return cached.stream;
+  }
   const stream = await adapter.liveStream(room.env, channel);
   room.liveCache = { at: now, stream };
   return stream;
@@ -678,7 +705,7 @@ export async function streamNews(room: ChannelRoom, channel: string, text: unkno
   const canAsk = adapter.caps.liveCheck && Boolean(adapter.liveStream);
   if (!dev && (platform === "twitch" ? !room.env?.TWITCH_CLIENT_ID : !canAsk)) return undefined;
   try {
-    return await currentStream(room, channel, now);
+    return await currentStream(room, channel, now, true);
   } catch (error) {
     logRoomEvent(room, "warn", `live check failed: ${errorText(error, 80)}`, { channel });
     return undefined;

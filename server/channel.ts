@@ -172,6 +172,8 @@ export class ChannelRoom extends DurableObject<Env> {
   declare liveSent: string | undefined;
   declare botReplies: number[] | undefined;
   declare liveCache: { at: number; stream: LiveStream | null } | undefined;
+  declare liveRefresh: Promise<void> | undefined; // the background refresh of an old liveCache (currentStream)
+  declare ageLookups: Map<string, Promise<void>> | undefined; // running now, by user id (checkAccountAge)
   /** Duel ids whose expired-challenge line went out. */
   declare expiredSaid: Set<string> | undefined;
   declare unsaidSince: number | undefined; // the revision before the first event whose bot line still has to go out

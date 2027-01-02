@@ -194,7 +194,8 @@ export function helixRoom(t: TestContext, bot = false) {
   forgetAppToken(); // a fresh store: the token comes from Twitch again, as in a new isolate
   const r = bot ? newBotRoom(env) : room(env);
   const calls: string[] = [];
-  const noSubscriptions: (url: string) => Response = () => Response.json({ data: [], pagination: {} });
+  const noSubscriptions: (url: string) => Response | Promise<Response> = () =>
+    Response.json({ data: [], pagination: {} });
   const fake = { r, calls, helix: noSubscriptions };
   t.mock.method(globalThis, "fetch", async (url: string | URL | Request) => {
     fake.calls.push(String(url));
