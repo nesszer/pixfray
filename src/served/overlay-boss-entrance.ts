@@ -2,7 +2,7 @@
 // Each boss's own description lives in overlay-boss-entrances.ts; a boss id without one plays 'drop'.
 import { ctx, duelFor, FLOOR, height, inReplay, players, switches } from "./overlay-stage.ts";
 import type { Player } from "./overlay-stage.ts";
-import { floatText, playSound } from "./overlay-fx.ts";
+import { floatText, playBossSound } from "./overlay-fx.ts";
 import { sprites } from "./overlay-sprites.ts";
 import type { Sprite } from "./overlay-sprites.ts";
 import type { Frame } from "./pixels.ts";
@@ -265,10 +265,10 @@ export function stepEntrance(b: EntranceBoss, m: Metrics, place: number, floorY:
     if (switches.overlayFx) shockDuelists(place, spec.accent, clock);
   });
   once("name", spec.times.nameAt, () => {
-    if (!b.beatenEarly) playSound("hit");
+    if (!b.beatenEarly) playBossSound("hit");
   });
   once("pop", spec.times.popStart, () => {
-    if (!b.beatenEarly) playSound("chime");
+    if (!b.beatenEarly) playBossSound("chime");
   });
 }
 

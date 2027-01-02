@@ -346,7 +346,8 @@ const ROUTES: { [route: string]: Handler } = {
     const result = room.advance(channel, event, Date.now());
     if (!result.result.ok) return answer(result.result, { unauthorized: 403, config_version_conflict: 409 });
     if (
-      (event.action === "config" && result.state.config.botEnabled === false) ||
+      (event.action === "config" &&
+        (result.state.config.botEnabled === false || result.state.config.enabled === false)) ||
       event.action === "resetAllRanks" ||
       event.action === "resetAll"
     )

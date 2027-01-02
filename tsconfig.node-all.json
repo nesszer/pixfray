@@ -12,6 +12,7 @@
     "tests/arena-client.test.ts",
     "tests/overlay-channel-key.test.ts",
     "tests/atlas.test.ts",
+    "tests/hat-art.test.ts",
     "tests/cosmetics.test.ts",
     "tests/three-pets-overlay.test.ts",
     "tests/spritify.test.ts",

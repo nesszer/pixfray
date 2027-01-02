@@ -86,6 +86,8 @@ const config = {
   bossSec: 90,
   bossWinDollars: 10,
   bossLossDollars: 3,
+  bossAuto: true,
+  bossSounds: "classic",
   overlayShown: true,
   overlayBubbles: true,
   overlayFx: true,
@@ -3616,6 +3618,18 @@ try {
         0,
         "the Control room gets no chip row on a phone",
       );
+    });
+
+    // 5b4b. The Boss sounds pick is a menu: a change marks the form, and Save sends the style's id alone.
+    await withPage(slow(7, sizes[0]), async (page) => {
+      const posts = await layered(page, { bossOn: true });
+      await visit(page, "/admin/?channel=nesszerra#rules/dollars", "#cfg-bossSounds");
+      await valueIs(page, "#cfg-bossSounds", "classic", "the saved style shows");
+      await page.locator("#cfg-bossSounds").selectOption("deep");
+      await disabledIs(page, "#config-save", false, "a picked style can be saved");
+      await shot(page, "admin-boss-sounds", "fieldset:has(#cfg-bossSounds)");
+      await page.locator("#config-save").click();
+      await settles(async () => assert.deepEqual(posts.at(-1)?.payload?.patch, { bossSounds: "deep" }));
     });
 
     // 5b5. A channel without the bot has no chat to connect, no commands and no rewards: those sections leave the
