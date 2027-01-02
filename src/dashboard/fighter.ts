@@ -12,7 +12,6 @@ import {
   PRESETS,
 } from "../../server/upgrades.ts";
 import type { Stat } from "../../server/upgrades.ts";
-import { CHARACTER_GROUPS } from "../character-groups.ts";
 import { chatPanel } from "../chat-panel.ts";
 import { chatLineFor, parseChatLine } from "./chat-line.ts";
 import { initRail, renderRail } from "./rail.ts";
@@ -44,6 +43,7 @@ import type { CatalogEntry, ItemKind, Loadout } from "./state.ts";
 import { buyButton, lookSprites, lookVox } from "./shop.ts";
 import { renderAll } from "../dashboard.ts";
 import { renderSave } from "./save.ts";
+import { FIRST, charGroups, firstTiles, groupsOf, matchesChar } from "./char-grid.ts";
 import { clearPetSpotSelection } from "./pet-spots.ts";
 import { PET_SPOT_LABELS, resolvePetSpots } from "../served/pet-spots.ts";
 
@@ -215,112 +215,217 @@ export function renderUpgrades() {
 }
 
 // Characters: search by name, filter by group; unfiltered, the list starts with 12 (plus the picked one).
-const FIRST = 12;
-const groupsOf = (entry: CatalogEntry) =>
-  entry.custom ? ["custom"] : CHARACTER_GROUPS.filter((g) => g.ids.includes(entry.id)).map((g) => g.id);
+// The rest are built on "Show all", a group change or the first search, in short slices so a big list never freezes.
+const SLICE_MS = 8;
 const grid = $<HTMLDivElement>("#characters"),
   more = $<HTMLButtonElement>("#more-chars");
+let charList: CatalogEntry[] = [],
+  charTiles: (HTMLElement | null)[] = [],
+  charIndex: number[] = [],
+  charKey = "",
+  charToken = 0,
+  charAllBuilt = false,
+  charAllRequested = false,
+  charTimer: ReturnType<typeof setTimeout> | null = null;
 // The grid's radios and the chat both pick through here.
 export function pickCharacter(id: string) {
   state.d.avatar = id;
-  const radio = document.getElementById("char-" + id);
+  let radio = document.getElementById("char-" + id);
+  if (!(radio instanceof HTMLInputElement)) {
+    const i = charList.findIndex((e) => e.id === id);
+    if (i >= 0) {
+      addCharTile(i);
+      radio = document.getElementById("char-" + id);
+    }
+  }
   if (radio instanceof HTMLInputElement) radio.checked = true;
   renderPreview();
   renderSave();
 }
 initRail(pickCharacter);
+// A build switch can change the picked character without re-rendering the grid; make sure its tile exists.
+export function syncPickedCharacter() {
+  const id = state.d?.avatar;
+  if (!id || !charList.length) return;
+  const i = charList.findIndex((e) => e.id === id);
+  if (i >= 0 && !charTiles[i]) addCharTile(i);
+}
 export function renderCharacters() {
-  const list = pickable();
+  const list = pickable(),
+    key = list.map((e) => [e.id, e.label || "", e.url, e.custom ? 1 : 0, e.owner || ""].join("\0")).join("\n");
+  // The early static catalog and the channel catalog usually hold the same fighters; keep the tiles instead of
+  // rebuilding them (and detaching one the viewer may already be pointing at).
+  if (key && key === charKey && grid.querySelector(".char-option")) {
+    filterCharacters();
+    renderRail();
+    if (Boolean(state.filter.q.trim()) || state.filter.group !== "all" || more.getAttribute("aria-expanded") === "true")
+      requestAllChars();
+    return;
+  }
+  charKey = key;
+  charToken++;
+  if (charTimer !== null) {
+    clearTimeout(charTimer);
+    charTimer = null;
+  }
+  charList = list;
+  charTiles = [];
+  charIndex = [];
+  charAllBuilt = false;
+  charAllRequested = false;
   if (!list.length)
     return grid.replaceChildren(
       h("p", { class: "muted small" }, "No characters are available right now. Reload to try again."),
     );
   $("#char-count").textContent = "(" + list.length + " available)";
-  const groups = [
-    { id: "all", label: "All" },
-    ...CHARACTER_GROUPS.filter((g) => list.some((e) => groupsOf(e).includes(g.id))),
-    ...(list.some((e) => e.custom) ? [{ id: "custom", label: "Channel originals" }] : []),
-  ];
+  const groups = charGroups(list);
   $<HTMLDivElement>("#char-groups").replaceChildren(
     ...groups.map((g) =>
       button(
         g.label,
         () => {
+          const changed = state.filter.group !== g.id;
           state.filter.group = g.id;
+          if (changed) requestAllChars();
           filterCharacters();
         },
         { "data-group": g.id, "aria-pressed": String(g.id === state.filter.group) },
       ),
     ),
   );
-  grid.replaceChildren(
-    ...list.map((entry, i) => {
-      const id = "char-" + entry.id;
-      const input = h("input", { type: "radio", name: "character", id, value: entry.id });
-      input.addEventListener("change", () => pickCharacter(entry.id));
-      let hover = false;
-      const option = h(
-        "div",
-        {
-          class: "char-option",
-          "data-groups": groupsOf(entry).join(" "),
-          "data-name": (entry.label || entry.id).toLowerCase() + " " + entry.id,
-          onpointerenter: () => (hover = true),
-          onpointerleave: () => (hover = false),
-        },
-        input,
-        h(
-          "label",
-          { for: id },
-          thumb(entry, 64, {
-            anim: "walk",
-            active: () => hover || input.checked || document.activeElement === input,
-            lazy: i >= FIRST, // the first tiles always show, so they don't wait for the observer
-          }),
-          h("span", {}, entry.label || entry.id),
-          entry.owner || entry.custom
-            ? h("span", { class: "tag" }, entry.owner ? "Your sprite" : "Channel original")
-            : null,
-        ),
-      );
-      peekOn(option, "avatar", entry.id);
-      return option;
-    }),
-  );
+  grid.replaceChildren();
+  const initial = new Set(firstTiles(list, state.d?.avatar).map((e) => e.id));
+  list.forEach((entry, i) => {
+    if (initial.has(entry.id)) addCharTile(i);
+  });
   filterCharacters();
   renderRail();
+  if (Boolean(state.filter.q.trim()) || state.filter.group !== "all" || more.getAttribute("aria-expanded") === "true")
+    requestAllChars();
+}
+function charTile(entry: CatalogEntry, i: number) {
+  const id = "char-" + entry.id;
+  const input = h("input", { type: "radio", name: "character", id, value: entry.id });
+  input.addEventListener("change", () => pickCharacter(entry.id));
+  let hover = false;
+  const option = h(
+    "div",
+    {
+      class: "char-option",
+      "data-groups": groupsOf(entry).join(" "),
+      "data-name": (entry.label || entry.id).toLowerCase() + " " + entry.id,
+      onpointerenter: () => (hover = true),
+      onpointerleave: () => (hover = false),
+    },
+    input,
+    h(
+      "label",
+      { for: id },
+      thumb(entry, 64, {
+        anim: "walk",
+        active: () => hover || input.checked || document.activeElement === input,
+        lazy: i >= FIRST, // the first tiles always show, so they don't wait for the observer
+      }),
+      h("span", {}, entry.label || entry.id),
+      entry.owner || entry.custom
+        ? h("span", { class: "tag" }, entry.owner ? "Your sprite" : "Channel original")
+        : null,
+    ),
+  );
+  option.hidden = !matchesChar(entry, state.filter.q, state.filter.group);
+  peekOn(option, "avatar", entry.id);
+  return option;
+}
+function addCharTile(i: number) {
+  const entry = charList[i];
+  if (!entry || charTiles[i]) return;
+  const option = charTile(entry, i);
+  // Keep tiles in catalog order so the collapsed :nth-child rule and arrow keys act as before.
+  let lo = 0,
+    hi = charIndex.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    const at = charIndex[mid];
+    if (at !== undefined && at <= i) lo = mid + 1;
+    else hi = mid;
+  }
+  const nextIndex = charIndex[lo],
+    nextEl = nextIndex === undefined ? null : (charTiles[nextIndex] ?? null);
+  grid.insertBefore(option, nextEl);
+  charTiles[i] = option;
+  charIndex.splice(lo, 0, i);
+}
+function requestAllChars() {
+  if (charAllBuilt || charAllRequested) return;
+  charAllRequested = true;
+  buildCharSlice(charToken);
+}
+function buildCharSlice(token: number) {
+  if (token !== charToken) return;
+  const start = performance.now(),
+    q = state.filter.q,
+    g = state.filter.group,
+    filtered = Boolean(q.trim()) || g !== "all";
+  // While filtered, build the matches first so search and group results appear on this step.
+  if (filtered) {
+    for (let i = 0; i < charList.length; i++) {
+      const entry = charList[i];
+      if (!entry || charTiles[i] || !matchesChar(entry, q, g)) continue;
+      addCharTile(i);
+      if (performance.now() - start >= SLICE_MS) return scheduleCharSlice(token);
+    }
+  }
+  for (let i = 0; i < charList.length; i++) {
+    if (!charList[i] || charTiles[i]) continue;
+    addCharTile(i);
+    if (performance.now() - start >= SLICE_MS) return scheduleCharSlice(token);
+  }
+  charAllBuilt = true;
+  charAllRequested = false;
+}
+function scheduleCharSlice(token: number) {
+  charTimer = setTimeout(() => {
+    charTimer = null;
+    buildCharSlice(token);
+  }, 0);
 }
 function filterCharacters() {
-  const q = state.filter.q.trim().toLowerCase(),
+  const q = state.filter.q,
     g = state.filter.group,
-    filtered = Boolean(q) || g !== "all";
+    filtered = Boolean(q.trim()) || g !== "all";
   let shown = 0;
-  // the grid's children are HTML elements (tiles, or the empty note)
-  for (const option of grid.children as HTMLCollectionOf<HTMLElement>) {
-    const match =
-      (!q || option.dataset.name?.includes(q)) && (g === "all" || option.dataset.groups?.split(" ").includes(g));
-    option.hidden = !match;
+  for (let i = 0; i < charList.length; i++) {
+    const entry = charList[i];
+    if (!entry) continue;
+    const match = matchesChar(entry, q, g);
     if (match) shown++;
+    const tile = charTiles[i];
+    if (tile) tile.hidden = !match;
   }
   // as: the group row holds only buttons
   for (const b of $("#char-groups").children as HTMLCollectionOf<HTMLButtonElement>)
     b.setAttribute("aria-pressed", String(b.dataset.group === g));
   $("#char-empty").hidden = shown > 0;
-  more.hidden = filtered || grid.children.length <= FIRST;
+  more.hidden = filtered || charList.length <= FIRST;
   if (filtered) grid.classList.remove("collapsed");
   else showAllChars(more.getAttribute("aria-expanded") === "true");
 }
 $<HTMLInputElement>("#char-search").addEventListener("input", (e) => {
   // as: the input event's target is that input
   state.filter.q = (e.target as HTMLInputElement).value;
+  if (state.filter.q.trim()) requestAllChars();
   filterCharacters();
 });
 function showAllChars(all: boolean) {
   grid.classList.toggle("collapsed", !all);
   more.setAttribute("aria-expanded", String(all));
-  more.textContent = all ? "Show fewer characters" : "Show all " + grid.children.length + " characters";
+  more.textContent = all ? "Show fewer characters" : "Show all " + charList.length + " characters";
 }
-more.addEventListener("click", () => showAllChars(grid.classList.contains("collapsed")));
+more.addEventListener("click", () => {
+  const all = grid.classList.contains("collapsed");
+  if (all) requestAllChars();
+  showAllChars(all);
+});
 
 const SWATCHES = ["#a78bfa", "#60a5fa", "#34d399", "#fbbf24", "#f87171", "#f472b6", "#e5e7eb", "#22d3ee"];
 const recolor = (color: string) => {

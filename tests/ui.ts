@@ -1057,6 +1057,21 @@ try {
     await page.press("#channel-q", "Enter");
     await page.waitForURL(/channel=streamer_9/);
   });
+  // 1c2. A built-in fighter's ready picture fails to load: the tile draws it live, as cubes, from the full list.
+  await withPage(sizes[0], async (page) => {
+    await page.route("**/assets/thumb/*.webp", (r) => r.abort());
+    await page.route("**/api/picker", async (r) => {
+      const real = await (await r.fetch()).json();
+      const top = [{ username: "ann", displayName: "Ann", elo: 1100, avatar: "player" }];
+      return json(r, { ...real, channels: [{ login: "nesszerra", top }] });
+    });
+    await visit(page, "/play/", "#channel-list a");
+    await page.waitForFunction(() => {
+      const v = document.querySelector<HTMLCanvasElement>("#channel-list .thumb canvas.vox");
+      const px = v?.getContext("2d")?.getImageData(0, 0, v.width, v.height).data;
+      return px?.some((x, i) => i % 4 === 3 && x > 0);
+    });
+  });
   // 1d. A full site doesn't invite.
   for (const s of sizes)
     await withPage(s, async (page) => {
@@ -2338,8 +2353,10 @@ try {
       // still, the longest task is 147 ms (measured), under the same cap.
       if (softGpu && s.name === "1280") await page.emulateMedia({ reducedMotion: "reduce" });
       await visit(page, "/?channel=nesszerra", "#sprite-maker:not([hidden])");
+      await page.locator("#more-chars").click(); // tiles past the first 12 are built on "Show all"
       await countIs(page, "#char-v-mine-aaaaaa", 1, "the viewer's own sprite is in their list");
       await countIs(page, "#char-v-other-bbbbbb", 0, "another viewer's sprite is not");
+      await page.locator("#more-chars").click();
       await textHas(page, "#sprite-current", /Mine is approved/);
       await disabledIs(page, "#sprite-send", true);
       await page
@@ -2929,7 +2946,10 @@ try {
         await waitText(page, "#summary-title", /^Duels are live$/);
         await hidden(page, "#open-chat-setup", "no chat-setup shortcut while chat is live");
         await countIs(page, "#duels tbody tr", 2);
+        await page.click("#tab-rules");
+        await openSection(page, "rules", "history");
         await textHas(page, "#history tbody tr >> nth=1", /Heavy strike damage 35 HP → 30 HP/);
+        await page.click("#tab-live");
         await visibleIs(page, "#dev-open", role === "owner"); // on the Control room tab, shown first
         await textHas(page, "#stats", /Twitch chat\s*Connected/);
         await textHas(page, "#stats", /Duels\s*On\s*accepting commands/);
@@ -3012,12 +3032,14 @@ try {
         await openSection(page, "chat", "chat");
         await visibleIs(page, "#owner-chat", role === "owner");
         // the server refuses a mod's removePlayer (broadcaster or owner only), so a mod gets no Remove button on the
-        // players or ranks rows; the owner does
+        // players or ranks rows; the owner does. The rows draw when the Players tab opens.
+        await page.click("#tab-players");
         assert.equal(
           (await page.locator('[data-key^="remove:"], [data-key^="rank-remove:"]').count()) > 0,
           role === "owner",
           "Remove buttons for " + role,
         );
+        await page.click("#tab-chat");
         if (s.name === "1280") {
           // first try: Twitch says the broadcaster authorization is missing, so the page points at the reconnect link
           await page.click("#connect-chat");
@@ -3469,7 +3491,6 @@ try {
           events: [],
         }),
       );
-      await textHas(page, "#players tbody", /Vex/, "the live snapshot redraws the page");
       await attrIs(
         page,
         '#panel-rules [data-section-link="shop"]',
@@ -3492,6 +3513,9 @@ try {
         "cfg-petPriceCommon",
         "and the caret stays in the field being typed into",
       );
+      await page.click("#tab-players");
+      await textHas(page, "#players tbody", /Vex/, "opening Players draws the rows the snapshot brought while hidden");
+      await page.click("#tab-rules");
       // the !fray reminder sits in the Chat bot group of Duels: a snapshot that drops the chat keeps the typed value on screen
       await openSection(page, "rules", "duels");
       await typeInto(page, "#cfg-reminderMin", "45");
@@ -7871,6 +7895,96 @@ try {
       assert.equal(c.after.leaving, 0, "nothing is left walking off after cycle " + c.i);
       assert.equal(c.mid.rivalsLeaving, 1, "cycle " + c.i + " swapped the look with a rival walking off");
     }
+  });
+  // The 3D stage reuses a built body or pet while its own key is unchanged, revives a look switched back during its
+  // leave animation, and caps retired parts at four.
+  await withPage(slow(45, sizes[0]), async (page) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(String(e)));
+    await page.goto(base + fighterPage);
+    await page.waitForTimeout(1500);
+    const run = await page.evaluate(async () => {
+      // the path is in a variable: TypeScript cannot resolve a browser-served module path
+      const modulePath = "/src/fighter3d.ts";
+      const { createFighter3D } = await import(modulePath);
+      const body = (seed: number) => {
+        const c = document.createElement("canvas");
+        c.width = 32;
+        c.height = 48;
+        const g = c.getContext("2d")!; // a 2D context is always available in the browser
+        g.fillStyle = "hsl(" + seed * 60 + " 70% 50%)";
+        g.fillRect(4, 4, 24, 40);
+        return c;
+      };
+      const pet = (seed: number) => {
+        const c = document.createElement("canvas");
+        c.width = 24;
+        c.height = 24;
+        const g = c.getContext("2d")!; // a 2D context is always available in the browser
+        g.fillStyle = "hsl(" + seed * 60 + " 60% 55%)";
+        g.fillRect(5, 7, 14, 12);
+        return c;
+      };
+      const mk = (key: string, bodyKey: string, petKeys: string[], bodySeed = 1) => ({
+        key,
+        bodyKey,
+        petKeys,
+        body: body(bodySeed),
+        frameH: 48,
+        pet: null,
+        petH: 0,
+        pets: petKeys.map((_, i) => ({ canvas: pet(i + bodySeed), frameH: 24, hover: false })),
+      });
+      const canvas = document.createElement("canvas");
+      canvas.style.cssText = "position: fixed; top: 0; left: 0; width: 160px; height: 160px";
+      document.body.appendChild(canvas);
+      const f = createFighter3D(canvas);
+      const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+      const frame = () =>
+        new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      const g = () => f.memory().geometries;
+      await frame();
+      const gEmpty = g();
+      const A = mk("A", "b0", ["p0", "p1", "p2"]);
+      f.set(A);
+      await wait(1200);
+      await frame();
+      const gA = g();
+      f.set(mk("B", "b1", ["p0", "p1", "p2"], 2));
+      await frame();
+      const gB = g();
+      await wait(700);
+      await frame();
+      f.set(mk("C", "b1", ["q0", "p1", "p2"], 2));
+      await frame();
+      const gC = g();
+      await wait(700);
+      await frame();
+      const C = mk("C", "b1", ["q0", "p1", "p2"], 2);
+      f.set(mk("E", "e1", ["e0", "e1", "e2"], 5));
+      await frame();
+      const gE = g();
+      f.set(C); // back to C while its parts are still walking off
+      await frame();
+      const gBack = g();
+      const scattered = f.screen().kai;
+      await wait(1500);
+      await frame();
+      const settled = f.screen().kai;
+      for (let i = 0; i < 100; i++)
+        f.set(mk("S" + i, "sb" + i, ["sp" + i + "a", "sp" + i + "b", "sp" + i + "c"], 10 + i));
+      await wait(2000);
+      await frame();
+      const g100 = g();
+      canvas.remove();
+      return { gEmpty, gA, gB, gC, gE, gBack, scattered, settled, g100 };
+    });
+    assert.deepEqual(errors, [], "no page errors while parts are reused");
+    assert.equal(run.gB - run.gA, 1, "a body change builds only the body");
+    assert.ok(run.gC - run.gB <= 1, "a pet change builds only that pet");
+    assert.ok(run.gBack - run.gE <= 1, "switching back during the leave animation builds nothing");
+    assert.notDeepEqual(run.scattered, run.settled, "a reused body gathers in again");
+    assert.ok(run.g100 <= run.gEmpty + 8, "four retired parts plus the active body and pets stay");
   });
   // With reduced motion the duel's result shows at once.
   await withPage(sizes[0], async (page) => {

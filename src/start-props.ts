@@ -1,6 +1,7 @@
 // The loose parts of the 3D arena on /start: flying cubes, the slash, the shockwave, the loot chest and the raid's trails.
 // src/start-scene.ts moves them. Every `!` below reads an index inside a list this file filled.
 import * as THREE from "three";
+import { growRange } from "./intro/voxels.ts";
 import { glow } from "./intro/world.ts";
 
 export const clamp = (x: number) => Math.min(1, Math.max(0, x));
@@ -75,6 +76,8 @@ export function buildCubes(max: number, shadows: boolean) {
     add(from.x, from.y, from.z, size, 3, color.set(tint)).path = { from, to, t: 0, span };
   }
   function move(dt: number) {
+    let lo = max,
+      hi = -1;
     for (let i = 0; i < max; i++) {
       const b = pool[i]!; // in range
       if (b.left <= 0) continue;
@@ -99,8 +102,14 @@ export function buildCubes(max: number, shadows: boolean) {
       }
       q4.setFromEuler(e3.set(b.turn.x + spin, b.turn.y + spin, b.turn.z));
       mesh.setMatrixAt(i, m4.compose(b.p, q4, s3.setScalar(b.left <= 0 ? 0 : b.size * Math.min(1, b.left * 3))));
+      if (i < lo) lo = i;
+      hi = i;
     }
-    mesh.instanceMatrix.needsUpdate = true;
+    if (hi >= 0) {
+      const attr = mesh.instanceMatrix;
+      growRange(attr, lo * 16, (hi + 1) * 16);
+      attr.needsUpdate = true;
+    }
   }
   return { mesh, toss, burst, send, move };
 }

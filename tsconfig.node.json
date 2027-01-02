@@ -15,6 +15,7 @@
   ],
   "exclude": [
     "tests/voxels.test.ts",
+    "tests/start-props.test.ts",
     "tests/browser-parse.test.ts",
     "tests/overlay.test.ts",
     "tests/served.test.ts",
@@ -49,6 +50,7 @@
     "tests/overlay-labels.test.ts",
     "tests/overlay-channel-key.test.ts",
     "tests/overlay-entry-channel.test.ts",
+    "tests/overlay-catalog.test.ts",
     "tests/overlay-revision.test.ts",
     "tests/atlas.test.ts",
     "tests/crown-overlay.test.ts",

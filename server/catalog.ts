@@ -35,7 +35,8 @@ export async function picker(
   room: (channel: string, path: string) => Promise<Response>,
 ): Promise<{ data: PickerData; degraded: boolean }> {
   const [logins, builtinRead, full] = await Promise.all([publicChannels(env), staticCatalog(env, url), isFull(env)]),
-    catalog = builtinRead ?? [],
+    // the picker's built-in tiles only need id and url; their frames are large and never read on /play/
+    catalog = (builtinRead ?? []).map(({ id, url: u }) => ({ id, url: u })),
     builtin = new Set(catalog.map((e) => e.id));
   // no built-in list (logged) or a channel whose room didn't answer: that answer is not kept at the edge
   let degraded = builtinRead === null;
