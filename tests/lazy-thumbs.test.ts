@@ -115,6 +115,7 @@ for (const [name, value] of Object.entries(globals)) {
 const { thumb } = await import("../src/dashboard/thumb.ts");
 const builtIn = (id: string) => ({ id, url: "/assets/" + id + ".png", frames: [] });
 const imgOf = (span: unknown) =>
+  // test DOM is all FakeElement, so narrowing span/children to FakeElement is safe
   (span as FakeElement).children.find((c) => (c as FakeElement).tag === "img") as FakeElement;
 
 test("a lazy built-in tile sets src only when its picture nears the screen", () => {
@@ -125,11 +126,15 @@ test("a lazy built-in tile sets src only when its picture nears the screen", () 
   assert.deepEqual(requests, [], "no picture before the tile is seen");
   assert.equal(observers.length, 1, "one shared observer");
   assert.deepEqual(observers[0]?.options, { rootMargin: "100px 0px" });
+  // img is a FakeElement standing in for an Element in the fake observer
   assert.ok(observers[0]?.observed.has(img as unknown as Element));
+  // fake observer target accepts our FakeElement cast to Element
   observers[0]?.callback([{ target: img as unknown as Element, isIntersecting: false }]);
   assert.deepEqual(requests, [], "still off screen");
+  // fake observer target accepts our FakeElement cast to Element
   observers[0]?.callback([{ target: img as unknown as Element, isIntersecting: true }]);
   assert.deepEqual(requests, ["/assets/thumb/toon-a.webp"]);
+  // same fake Element stand-in as the observed-set check above
   assert.equal(observers[0]?.observed.has(img as unknown as Element), false, "a seen tile is no longer observed");
   // a second lazy tile reuses the same observer
   thumb(builtIn("toon-b"), 64);
@@ -147,8 +152,11 @@ test("an eager built-in tile loads at once and is not observed", () => {
 
 test("a blocked picture still falls back to the live canvases", async () => {
   requests.length = 0;
+  // thumb returns a FakeElement in this fake DOM, narrowed for test assertions
   const span = thumb(builtIn("toon-broken"), 64) as unknown as FakeElement;
   const img = imgOf(span);
+  // fake observer target accepts our FakeElement cast to Element
+  // fake observer target accepts our FakeElement cast to Element
   observers[0]?.callback([{ target: img as unknown as Element, isIntersecting: true }]);
   assert.deepEqual(requests, ["/assets/thumb/toon-broken.webp"]);
   img.dispatch("error");
@@ -156,6 +164,7 @@ test("a blocked picture still falls back to the live canvases", async () => {
   await Promise.resolve();
   assert.equal(span.className.includes("has-vox"), false, "fallback removes has-vox");
   assert.ok(
+    // children are FakeElement instances in the fake DOM
     span.children.some((c) => (c as FakeElement).tag === "canvas"),
     "fallback draws live canvases",
   );

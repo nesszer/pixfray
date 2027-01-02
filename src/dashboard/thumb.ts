@@ -48,8 +48,10 @@ function whenThumbNear(img: HTMLImageElement, wake: () => void) {
     (entries) => {
       for (const en of entries) {
         if (!en.isIntersecting) continue;
+        // the observer only watches imgs we registered, so target is an HTMLImageElement
         const go = waitingThumb.get(en.target as HTMLImageElement);
         thumbNear?.unobserve(en.target);
+        // same registered img, safe to narrow for the WeakMap key
         waitingThumb.delete(en.target as HTMLImageElement);
         go?.();
       }
