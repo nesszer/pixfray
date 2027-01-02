@@ -252,7 +252,15 @@ export async function startScene(parts: Parts): Promise<Scene> {
       if (host) addAttack(id, host);
       done.add("attack:" + id);
     }
-  type Crowd = { f: VoxelFighter; x: number; z: number; i: number; label: HTMLElement; hopAt: number };
+  type Crowd = {
+    f: VoxelFighter;
+    x: number;
+    z: number;
+    i: number;
+    label: HTMLElement;
+    hopAt: number;
+    from: number; // when it starts to rain in: a late one still assembles instead of popping up
+  };
   type Raider = { group: THREE.Group; delay: number; landed: boolean; face: number; seed: number };
   const crowd: Crowd[] = [],
     raiders: Raider[] = [],
@@ -269,6 +277,7 @@ export async function startScene(parts: Parts): Promise<Scene> {
     builders.set("guest:" + id, () => {
       const lead = makeLead(id, name, side, height);
       guestList.push(lead);
+      guestList.sort((a, b) => a.side - b.side); // pictures arrive in any order; the left fighter comes first
       everyone.push(lead);
       const [first, second] = guestList;
       if (guestList.length === GUEST_CAST.length && first && second) guests = [first, second];
@@ -285,7 +294,8 @@ export async function startScene(parts: Parts): Promise<Scene> {
       f.group.rotation.y = -x * 0.13;
       if (x > 0) f.group.scale.x = -1;
       scene.add(f.group);
-      crowd.push({ f, x, z, i, label: makeTag(tags, name), hopAt: -9 });
+      crowd.push({ f, x, z, i, label: makeTag(tags, name), hopAt: -9, from: Math.max(1 + i * 0.12, now) });
+      crowd.sort((a, b) => a.i - b.i); // LOOTERS counts them in this order, whichever picture came first
     });
   for (const [lookIndex, id] of RAID_LOOKS.entries())
     builders.set("raid:" + id, () => {
@@ -555,7 +565,7 @@ export async function startScene(parts: Parts): Promise<Scene> {
       const hop = now - c.hopAt,
         fighting = beat === GUESTS && Boolean(guests?.some((g) => g.label.textContent === c.label.textContent));
       c.f.group.visible = !fighting; // dax and suki are in the ring
-      if (draw) c.f.update(range(now, 1 + c.i * 0.12, 2.6 + c.i * 0.12));
+      if (draw) c.f.update(range(now, c.from, c.from + 1.6));
       c.f.group.position.y =
         hop > 0 && hop < 0.5
           ? Math.sin((hop / 0.5) * Math.PI) * 0.55
