@@ -12,6 +12,7 @@ import {
   bossStageJolt,
   bossTextBox,
   drawBossBack,
+  drawBossEndText,
   drawBossFront,
   drawBossThrows,
 } from "./overlay-boss.ts";
@@ -712,9 +713,10 @@ function draw(now: number) {
   const placedBubbles = drawLabels(labels, bubbles, [...bars, ...bubbleBanners]);
   drawFloatTexts(floats, [...bars, ...dice, ...floatBanners], placedBubbles, clock, bossTextBox(clock));
   drawLootFront(clock);
-  drawBossFront(clock);
+  drawBossFront(clock, false);
   drawBanners(clock);
   ctx.restore();
+  drawBossEndText(clock);
   drawAnnouncement();
   sweepRecolored(clock); // after drawing, so nothing on stage goes when a hidden tab comes back
   // An empty, still stage stops asking for frames (the canvas stays as cleared); wake() or the idle check restarts it.

@@ -561,12 +561,16 @@ export function drawFloatTexts(
         placedBox = wholeBox(x, startBase);
       } else {
         let y = finalStart - t * 30;
-        if (resultBox && healthTopY === null && x + halfW > resultBox.lo && x - halfW < resultBox.hi) {
-          const floorBaseline = resultBox.bottom + 24;
-          if (baseStart >= floorBaseline) y = Math.max(y, floorBaseline);
+        const overBoss = Boolean(resultBox && x + halfW > resultBox.lo && x - halfW < resultBox.hi);
+        if (resultBox && overBoss) {
+          const boxTop = Math.max(28, y) - 22;
+          if (boxTop < resultBox.bottom && boxTop + 26 > resultBox.top) y = Math.max(y, resultBox.bottom + 24);
         }
         drawY = Math.max(28, y);
-        placedBox = normalBox;
+        placedBox =
+          overBoss && resultBox && drawY - 22 < resultBox.bottom
+            ? { ...normalBox, top: resultBox.bottom + 2 }
+            : normalBox;
       }
     }
     placed.push(placedBox);
