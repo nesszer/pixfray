@@ -7,7 +7,7 @@ import type { Env } from "./env.ts";
 import { concat, httpError as fail, postJson, readBody } from "./http.ts";
 import { isObject, parseEventsubEnvelope, str } from "./parse.ts";
 import type { JsonObject } from "./parse.ts";
-import type { ChatEvent, SendResult } from "./model.ts";
+import type { ChatEvent, LiveStream, SendResult } from "./model.ts";
 import { parseRedemption, REDEMPTION_TYPE } from "./points.ts";
 import type { Mark, Redemption } from "./points.ts";
 import { EVENTSUB_MAX_AGE_MS, EVENTSUB_MAX_SKEW_MS } from "./dedupe.ts"; // the room remembers each id at least this long (server/dedupe.ts)
@@ -773,7 +773,7 @@ export async function twitchUserId(env: Env, login: string): Promise<string> {
 }
 // !checkin: the channel's current stream as {id,startedAt}, or null when it is offline. A Twitch 5xx or network error is
 // retried once after half a second (Twitch sometimes answers a lone 520); throws when the retry fails too.
-export async function liveStream(env: Env, login: string): Promise<{ id: string; startedAt: number } | null> {
+export async function liveStream(env: Env, login: string): Promise<LiveStream | null> {
   const path = "/streams?user_login=" + encodeURIComponent(login);
   let r = await appHelix(env, "GET", path).catch(() => null);
   if (!r || r.status >= 500) {
@@ -781,8 +781,10 @@ export async function liveStream(env: Env, login: string): Promise<{ id: string;
     r = await appHelix(env, "GET", path);
   }
   if (!r.ok) throw fail("Twitch stream lookup failed (" + r.status + ")", 502);
-  const s = (await r.json<{ data?: { id?: string; type?: string; started_at: string }[] }>()).data?.[0];
-  return s?.id && s.type === "live" ? { id: String(s.id), startedAt: Date.parse(s.started_at) || 0 } : null;
+  const s = (await r.json<{ data?: { id?: string; type?: string; started_at: string; viewer_count?: number }[] }>())
+    .data?.[0];
+  if (!s?.id || s.type !== "live") return null;
+  return { id: String(s.id), startedAt: Date.parse(s.started_at) || 0, viewers: s.viewer_count };
 }
 // Hourly alarm check. Returns the subscription status, 'missing', or null (no change) when Twitch can't be reached or
 // the list was cut off before the channel.
