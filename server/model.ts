@@ -70,6 +70,8 @@ export const DEFAULT_CONFIG = {
   bossSec: 90,
   bossWinDollars: 10,
   bossLossDollars: 3,
+  // Whether a boss also comes by itself while live, every 45 to 60 minutes with 3 or more viewers (server/boss.ts).
+  bossAuto: true,
   // Whether open overlays show anything on stream: off hides fighters, effects and sound (also off when the link has show=0).
   overlayShown: true,
   // Whether open overlays show chat bubbles and win taunts over fighters (also off when the link has bubbles=0).
@@ -106,6 +108,9 @@ export const DEFAULT_CONFIG = {
   },
 };
 export type Config = typeof DEFAULT_CONFIG;
+
+/** A channel's live stream; viewers is left out when the platform (or the test site's fake live) gives no count. */
+export type LiveStream = { id: string; startedAt: number; viewers?: number | undefined };
 
 /**
  * An active duel's idle timeout: the one in force when it started (beginDuel snapshots it in `rules`), so a mod's

@@ -2,14 +2,18 @@
 // the atomic payout and title on the killing blow, the ending line chat is owed with retries, and the alarm timers.
 // No Date.now or Math.random here: callers pass now and rand (agent-rules wall-clock).
 import {
+  BOSS_AUTO_QUIET_RETRY_MS,
+  BOSS_AUTO_VIEWERS,
   BOSS_HIT_COOLDOWN_MS,
   BOSS_HIT_MAX,
   BOSS_MAX_PER_DAY,
   BOSS_PAID_CAP,
   BOSS_TITLE_ID,
+  bossAutoWait,
   bossEndText,
   bossMaxHp,
   bossOpenText,
+  bossRuns,
   pickBoss,
   rollBossDamage,
   utcDay,
@@ -17,11 +21,12 @@ import {
 import { LOOT_OPEN_STALE_MS, LOOT_SUMMARY_GIVE_UP_MS, LOOT_SUMMARY_RETRY_MS } from "./loot.ts";
 import { logRoomEvent } from "./developer.ts";
 import { channelPlatform } from "./platforms.ts";
-import { botMayPost, lootLive, ownsItem } from "./room-economy.ts";
+import { botMayPost, currentStream, lootLive, ownsItem } from "./room-economy.ts";
 import { MAX_DOLLARS, normalizeUsername, validUserId } from "./room-shared.ts";
 import { botSender, lootPending, noteBotSent, sendAsBot, sendBotLines } from "./room-bot.ts";
 import { NEW_ACCOUNT_MS } from "./game.ts";
-import type { BossHit, BossResult, BossShow } from "./model.ts";
+import { timersParked } from "./room-parking.ts";
+import type { BossHit, BossResult, BossShow, GameState } from "./model.ts";
 import type { ChannelRoom } from "./channel.ts";
 
 type BossFightRow = {
@@ -178,7 +183,7 @@ function openBossWindow(
     const day = utcDay(at);
     const count = row && row.day_utc === day ? row.day_count + 1 : 1;
     sql.exec(
-      "UPDATE boss_fight SET opened_at = ?, closes_at = ?, opening_at = 0, boss_id = ?, name = ?, hp = ?, max_hp = ?, hit_seq = 0, last_boss_id = ?, day_utc = ?, day_count = ?, fake = ? WHERE id = 1",
+      "UPDATE boss_fight SET opened_at = ?, closes_at = ?, opening_at = 0, boss_id = ?, name = ?, hp = ?, max_hp = ?, hit_seq = 0, last_boss_id = ?, day_utc = ?, day_count = ?, fake = ?, auto_at = 0 WHERE id = 1",
       at,
       at + config.bossSec * 1000,
       bossId,
@@ -557,4 +562,60 @@ export function bossDue(room: ChannelRoom): number[] {
   if (row.closes_at > 0) due.push(row.closes_at);
   if (row.summary !== null) due.push(row.summary_next);
   return due;
+}
+
+const setAutoAt = (room: ChannelRoom, at: number): void => {
+  room.ctx.storage.sql.exec("UPDATE boss_fight SET auto_at = ? WHERE id = 1", at);
+};
+const autoAt = (room: ChannelRoom): number =>
+  room.ctx.storage.sql.exec<{ auto_at: number }>("SELECT auto_at FROM boss_fight WHERE id = 1").toArray()[0]?.auto_at ??
+  0;
+
+/** When the next automatic boss is due, or null. Set a random wait out the first time and after any boss opens (which
+ * clears it), only while the channel runs bosses, bossAuto is on and the bot reads and answers chat. */
+export function bossAutoDue(
+  room: ChannelRoom,
+  state: GameState,
+  now: number,
+  rand: () => number = Math.random,
+): number | null {
+  const at = autoAt(room);
+  const { bossAuto, botEnabled } = state.config;
+  if (!bossAuto || botEnabled === false || !bossRuns(room.env, state.channel) || !room.botSource(state)) {
+    if (at) setAutoAt(room, 0);
+    return null;
+  }
+  if (timersParked(room)) return null;
+  if (at) return at;
+  const next = now + bossAutoWait(rand);
+  setAutoAt(room, next);
+  return next;
+}
+
+/** Opens the automatic boss when it's due. Offline or refused, it waits a whole new interval; with under 3 viewers it
+ * looks again in 5 minutes, and a loot drop in the way goes first. The timer moves before any await, so it can't run twice. */
+export async function postBossAuto(
+  room: ChannelRoom,
+  channel: string,
+  now: number,
+  rand: () => number = Math.random,
+): Promise<void> {
+  const at = bossAutoDue(room, room.readState(channel), now, rand);
+  if (at === null || now < at) return;
+  const next = now + bossAutoWait(rand);
+  setAutoAt(room, next);
+  if (!(await lootLive(room, channel, now))) return;
+  // Plain chat lines never reach the room, so the viewer count says whether anyone is there; unknown counts as yes.
+  const viewers = (await currentStream(room, channel, now))?.viewers ?? BOSS_AUTO_VIEWERS; // the answer lootLive just got
+  if (viewers < BOSS_AUTO_VIEWERS) {
+    if (autoAt(room) === next) setAutoAt(room, now + BOSS_AUTO_QUIET_RETRY_MS); // not when a !boss came meanwhile
+    return;
+  }
+  const why = await openBoss(room, channel, now, null, rand);
+  if (why === "loot_open")
+    room.ctx.storage.sql.exec(
+      "UPDATE boss_fight SET auto_at = MAX(?, (SELECT closes_at FROM loot_drop WHERE id = 1)) + ? WHERE id = 1",
+      now,
+      LOOT_SUMMARY_RETRY_MS,
+    );
 }
