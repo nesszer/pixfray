@@ -15,6 +15,8 @@ type CatalogItem = {
   custom?: unknown;
   mode?: unknown;
   combatFallback?: unknown;
+  /** true: only a chat boss fight shows it; no fighter wears it. */
+  boss?: unknown;
   head?: Head | null;
   walk?: unknown;
 };
@@ -36,6 +38,9 @@ const RETRY_MS = 30_000; // how long after a failed load a character on stage as
 export const sprites = new Map<string, Sprite>();
 /** The built-in characters a chatter without a saved look gets at random; the entry fills it. */
 export const ids: string[] = [];
+/** The built-in characters a fighter can wear: uploads and boss-only characters are left out. */
+export const fighterIds = (): string[] =>
+  [...sprites].filter(([, sprite]) => !sprite.custom && !sprite.boss).map(([id]) => id);
 export const missingAvatars = new Set<string>();
 export let lastCatalogFetch = 0;
 

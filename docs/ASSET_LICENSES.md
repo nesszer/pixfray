@@ -536,7 +536,7 @@ Not imported (checked 2026-12-04):
 - Notice: `public/assets/ITCH_WILLYEE_LICENSE.txt`. Both archives' LICENSE.txt is the same CC0 1.0 text (SHA-256 of the copy matches the LootStrike copy), so the existing notice covers these packs and stays byte-for-byte.
 - Archives (SHA-256 pinned, saved from each page's $0 download into `.asset-src/`): `Sengoku_Pixel_Pack.zip`, `Xianxia_Pixel_Pack_v2.1.zip`. Weapon, FX, terrain and backgrounds are not served.
 - Layout: one PNG per frame in `characters/<name>_<action>_frames/`, each animation on one canvas. Frames are read by zip entry name. Sengoku heroes use the frame folders, not the Sengoku 'skills' sheets, and the Xianxia 'smooth' AI-video set is not used.
-- Facing: Sengoku heroes face right, and its yokai and bosses face left (per the pack README), so those are mirrored (`faceRight`). Hopping Corpse faces left in its art and is mirrored; the other Xianxia figures face right.
+- Facing: in both packs the heroes face right and every monster and boss faces left, so `wyMob` and `wyBoss` mirror those (`faceRight`).
 - Scale: every fighter is fitted to 104 px tall (`height`, area average).
 - Not used: the Sengoku warlords Kenshin, Musashi and Hanzo (names and looks too close to known franchises), Xianxia bosses (no walk or idle set), the front-facing Stone Golem and Wood Treant, and the Bat and Water Ghost (too dark on the near-black background).
 - No cheer strip, so cheer is empty. Monsters and bosses have no jump frame, so the overlay moves the sprite for jump.
