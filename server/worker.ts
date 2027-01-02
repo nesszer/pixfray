@@ -84,6 +84,7 @@ import {
 } from "./platforms.ts";
 import { clip } from "./clips.ts";
 import { handleIngest } from "./ingest.ts";
+import { adminForward } from "./admin-history.ts";
 export { ChannelRoom, AuthStore, BackupWorkflow };
 import type { JsonObject } from "./parse.ts";
 import type { HttpError } from "./http.ts";
@@ -866,16 +867,9 @@ async function admin(a: RouteArgs): Promise<Response> {
   return a.request.method === "GET" ? adminView(a, roles) : adminAction(a, roles, a.user);
 }
 
-async function adminView(
-  { request, env, url, channel, state, user, dev }: RouteArgs,
-  roles: Access,
-): Promise<Response> {
-  const wantsHistory = url.searchParams.get("history") === "1";
-  const r = await internal(request, env, channel, wantsHistory ? "/admin?history=1" : "/admin");
-  if (!r.ok) return r;
-  const data = await r.json<JsonObject>();
-  // The History section asks for the saved config blobs on demand; the main view omits them.
-  if (wantsHistory) return json({ history: Array.isArray(data.history) ? data.history : [] });
+async function adminView({ request, env, url, channel, state, user, dev }: RouteArgs, roles: Access) {
+  const forwarded = await adminForward(request, env, channel, url, internal);
+  if (forwarded instanceof Response) return forwarded;
   // modsReady: broadcaster token stored; modsLapsed: mod access was connected once but its token has expired since.
   const [broadcaster, marker, terms] = await Promise.all([
     record(env, "broadcaster:" + channel),
@@ -894,7 +888,7 @@ async function adminView(
     ]).catch((e) => console.warn("mods record refresh failed", e?.message)); // rare writes: weekly, and once per channel
   const bot = env.CHAT_BOT === "1" ? await record<{ login?: string } | null>(env, "bot:twitch") : null;
   return json({
-    ...data,
+    ...forwarded,
     access: roles,
     checkinTestAllowed: channel === site.defaultChannel,
     chatBot: env.CHAT_BOT === "1" ? { login: bot?.login || "", debug: env.BOT_DEBUG === "1" } : null,
