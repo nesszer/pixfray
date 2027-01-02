@@ -288,9 +288,15 @@ const served = (name: string, keep: (m: any) => void) =>
     },
     () => null,
   );
-served("hats", (m) => (hats = m));
-served("pets", (m) => (pets = m));
-served("cosmetics", (m) => (cosmetics = m));
+// The look drawing modules load once, when a sprite, pet or look first needs them, not with every page module.
+let looksLoading = false;
+function loadLooks() {
+  if (looksLoading) return;
+  looksLoading = true;
+  served("hats", (m) => (hats = m));
+  served("pets", (m) => (pets = m));
+  served("cosmetics", (m) => (cosmetics = m));
+}
 const tint = (id: string | undefined) => cosmetics?.recolorFilter(id) || "none";
 function drawPet(ctx: CanvasRenderingContext2D, pet: Pet, color: string | undefined, at: number[], opts: object) {
   const arg = pet.url ? { image: image(pet.url) } : pet.id || "";
@@ -306,6 +312,7 @@ const petPack = (pets: Pack | null | undefined, pet: Pet | null | undefined): Pe
 // src/served/pets.ts lifts a legendary the same way; the built-in flyers are legendary, so the tier is enough here.
 const petHovers = (pet: Pet) => String(pet.tier) === "legendary";
 export function addPet(canvas: HTMLCanvasElement, pet: Pet | null | undefined, { color }: { color: string }) {
+  loadLooks();
   const draw = () => {
     const ctx = paint(canvas);
     if (pets && pet?.id)
@@ -324,6 +331,7 @@ const SAMPLE_PHASE: Record<string, number> = {
   chest: 0.32,
 };
 export function addCosmeticSample(canvas: HTMLCanvasElement, kind: string, id: string) {
+  loadLooks();
   const draw = () => {
     const ctx = paint(canvas);
     const { width: w, height: hgt } = canvas;
@@ -429,6 +437,7 @@ export function addSprite(
     lazy = false,
   }: { anim?: string; active?: () => boolean; hat?: string; looks?: Looks; lazy?: boolean } = {},
 ) {
+  loadLooks();
   const s: Sprite = { canvas, entry, anim, active, hat, looks, drawn: "" };
   let admitted = false;
   // redraws now, and again once the picture at url has loaded
@@ -520,6 +529,7 @@ export function composeLook(
     looks = {},
   }: { hat?: string; pet?: Pet | null; pets?: Pack | null; looks?: Looks } = {},
 ) {
+  loadLooks();
   const frame = framesFor(entry, "idle")[0];
   if (!entry || !frame) return null;
   const bring = petPack(pack, pet);
@@ -575,6 +585,7 @@ type Stage = {
 };
 // set() changes what the stage shows; play() plays the win effect and taunt once.
 export function addStage(canvas: HTMLCanvasElement) {
+  loadLooks();
   const st: Stage = {
     entry: null,
     hat: "",

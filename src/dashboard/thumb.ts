@@ -20,14 +20,18 @@ let voxThumb: typeof voxThumbFn | null = null;
 export function vox(canvas: HTMLCanvasElement, make: () => Look | null) {
   if (voxJobs.size > 400) for (const c of voxJobs.keys()) if (!c.isConnected) voxJobs.delete(c);
   voxJobs.set(canvas, make);
+  loadVoxThumb();
   voxThumb?.(canvas, make);
 }
 const redraw = () => voxJobs.forEach((make, c) => c.isConnected && voxThumb?.(c, make));
 // a hat, pet or accessory drawing module arriving changes how the tiles' looks draw
 const preview = document.querySelector<HTMLCanvasElement>("#preview3d"); // the fighter page; /play/ has none
 if (preview) onLooksReady(preview, redraw);
-if (!navigator.connection?.saveData) {
-  import("../voxthumb.ts")
+// The voxel thumbnail module (three/voxels) loads only when a tile needs a live draw, not with the picker's ready pictures.
+let voxLoad: Promise<void> | null = null;
+function loadVoxThumb() {
+  if (voxLoad || navigator.connection?.saveData) return;
+  voxLoad = import("../voxthumb.ts")
     .then((m) => {
       voxThumb = m.voxThumb;
       redraw();
