@@ -27,6 +27,7 @@ import { clientNetwork } from "./client-network.ts";
 import { ensureSpriteSchema, SPRITE_COLUMNS } from "./sprites.ts";
 import { chatEventText, chatReminderText } from "./replies.ts";
 import { duelInactivityMs } from "./model.ts";
+import { idleTickOutput } from "./tick.ts";
 import type { BossShow, Duel, GameEvent, GameState, LiveStream, LootShow, ReduceOutput, Snapshot } from "./model.ts";
 import type { Env } from "./env.ts";
 import {
@@ -395,6 +396,8 @@ export class ChannelRoom extends DurableObject<Env> {
   }
 
   advance(channel: string, event: RoomEvent, now: number): ReduceOutput {
+    const idle = idleTickOutput(event, this.stateCache?.state, channel, now);
+    if (idle) return idle;
     let since = 0;
     const out = this.transaction(() => {
       const state = this.readState(channel);
