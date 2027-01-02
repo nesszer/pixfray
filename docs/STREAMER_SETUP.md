@@ -187,7 +187,7 @@ to save is unchanged.
 
 A link that already names one of these wins over the switch, because the page can't see the links you pasted: an
 older link with `bubbles=0`, `fx=off` or `show=0` keeps that feature hidden whatever the switch says, and one
-with `sound=1` keeps playing sounds after you turn **Duel sounds** off. Copy the link again to drop the old one.
+with `sound=1` or `chat=1` keeps its sounds or chat messages after you turn that switch off. Copy the link again to drop the old one.
 
 The step has two quick picks of its own, each one saved on its own:
 
