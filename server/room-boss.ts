@@ -85,7 +85,7 @@ export function bossHitCounts(
   ev: { chatter_user_id?: unknown } | undefined,
   now: number,
 ): boolean {
-  if (room.readState(channel).config.botEnabled === false) return false;
+  if (switchedOff(room, channel)) return false;
   const userId = validUserId(ev?.chatter_user_id);
   if (!userId) return false;
   const sql = room.ctx.storage.sql;
@@ -420,6 +420,7 @@ export async function bossHitCommand(
     .trim()
     .slice(0, 48);
   if (!userId || !login) return;
+  if (await fightMustStop(room, channel, now, fake)) return cancelBoss(room, channel);
   const sql = room.ctx.storage.sql;
   const out = room.transaction((): { hit: BossHit; result?: BossResult; show: BossShow } | null => {
     const fight = sql
@@ -572,8 +573,7 @@ export function cancelBoss(room: ChannelRoom, channel: string): void {
   if (hadOpen) room.sendLive({ type: "boss", openedAt: 0, closesAt: 0, bossId: "", name: "", hp: 0, maxHp: 0 });
 }
 
-// Whether a due round finds the bot, PixFray or the stream off: the rounds run by themselves, so without this an offline
-// channel's fight could still be won and paid. A failed live lookup keeps the fight going.
+// Whether a due round must close the fight instead.
 async function roundMustStop(room: ChannelRoom, channel: string, now: number): Promise<boolean> {
   const row = room.ctx.storage.sql
     .exec<{ closes_at: number; round_at: number; fake: number }>(
@@ -581,11 +581,20 @@ async function roundMustStop(room: ChannelRoom, channel: string, now: number): P
     )
     .toArray()[0];
   if (!row || !row.round_at || now < row.round_at || now >= row.closes_at) return false;
+  return fightMustStop(room, channel, now, row.fake === 1);
+}
+// The bot, PixFray or the stream is off: asked before anything that can pay. A failed live lookup keeps the fight going.
+async function fightMustStop(room: ChannelRoom, channel: string, now: number, fake: boolean): Promise<boolean> {
   if (switchedOff(room, channel)) return true;
-  if (row.fake === 1) return false;
+  if (fake) return false;
   try {
     return !(await botMayPost(room, channel)) || !(await currentStream(room, channel, now));
-  } catch {
+  } catch (error) {
+    logRoomEvent(room, "warn", "twitch stream lookup failed", {
+      channel,
+      via: "boss",
+      error: String(error).slice(0, 200),
+    });
     return false;
   }
 }
@@ -611,9 +620,7 @@ export async function postBossClose(room: ChannelRoom, channel: string, now: num
   const closesAt = row?.closes_at ?? 0;
   if (closesAt && now >= closesAt) {
     const fake = row?.fake === 1;
-    const mayPost = fake || (await botMayPost(room, channel));
-    const live = fake || (await lootLive(room, channel, now));
-    if (switchedOff(room, channel) || !mayPost || !live) cancelBoss(room, channel);
+    if (await fightMustStop(room, channel, now, fake)) cancelBoss(room, channel);
     else {
       const out = room.transaction((): { result: BossResult; show: BossShow } | null => {
         const fight = sql
