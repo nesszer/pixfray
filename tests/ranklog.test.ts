@@ -160,3 +160,32 @@ test("rankHistory by login shows only the account that holds it now, not the one
     "the old account's history is still there by its user id",
   );
 });
+
+test("rankHistory login lookup uses rank_log_username and keeps newest-at then newest-id ties in any case", () => {
+  const sql = profilesDb();
+  ensureRankLogSchema(sql, NOW);
+  // A freed login (no profile holds it) falls back to the newest rank_log row for the login.
+  addLog(sql, NOW - 2000, "id-old", "Alice", 1000);
+  addLog(sql, NOW - 1000, "id-old", "ALICE", 1010); // same at as the next row, lower id: comes second
+  addLog(sql, NOW - 1000, "id-old", "alice", 1020);
+  addLog(sql, NOW - 3000, "id-old", "aLiCe", 990);
+  addLog(sql, NOW - 1000, "id-other", "bob", 1500);
+  assert.deepEqual(
+    rankHistory(sql, "aLiCe", 10).map((r) => r.elo),
+    [1020, 1010, 1000, 990],
+  );
+  assert.deepEqual(
+    rankHistory(sql, "ALICE", 2).map((r) => r.elo),
+    [1020, 1010],
+  );
+  const plan = sql
+    .exec(
+      "EXPLAIN QUERY PLAN SELECT user_id AS userId FROM rank_log WHERE username = ? COLLATE NOCASE ORDER BY at DESC, id DESC LIMIT 1",
+      "alice",
+    )
+    .toArray()
+    .map((r) => String(r.detail))
+    .join(" | ");
+  assert.match(plan, /USING INDEX rank_log_username/);
+  assert.doesNotMatch(plan, /USE TEMP B-TREE/);
+});

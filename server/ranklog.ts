@@ -29,6 +29,13 @@ export function ensureRankLogSchema(sql: SqlStorage, now: number): void {
   );
   sql.exec("CREATE INDEX IF NOT EXISTS rank_log_user ON rank_log(user_id, at)");
   sql.exec("CREATE INDEX IF NOT EXISTS rank_log_at ON rank_log(at)");
+  // currentUserId's login fallback reads the newest row for a username (ORDER BY at DESC, id DESC LIMIT 1). Like
+  // profiles_rank, a daily-write-limit refusal leaves the room starting with the old scan, and the next start retries.
+  try {
+    sql.exec("CREATE INDEX IF NOT EXISTS rank_log_username ON rank_log(username COLLATE NOCASE, at DESC, id DESC)");
+  } catch (e) {
+    console.error(JSON.stringify({ log: "room", message: "rank log username index not built", error: String(e) }));
+  }
   sql.exec(`CREATE TRIGGER IF NOT EXISTS rank_log_insert AFTER INSERT ON profiles BEGIN ${ROW}; END`);
   sql.exec(
     `CREATE TRIGGER IF NOT EXISTS rank_log_update AFTER UPDATE OF elo, wins, losses ON profiles
