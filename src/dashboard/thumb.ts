@@ -7,6 +7,8 @@ import type { voxThumb as voxThumbFn } from "../voxthumb.ts";
 export type CatalogEntry = NonNullable<Parameters<typeof addSprite>[1]> & {
   label?: string;
   custom?: boolean;
+  /** Only a chat boss fight shows it; the picker leaves it out. */
+  boss?: boolean;
   owner?: string;
 };
 type SpriteOpts = NonNullable<Parameters<typeof addSprite>[2]>;

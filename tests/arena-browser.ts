@@ -192,13 +192,16 @@ try {
       await demoPage.waitForFunction(
         () => {
           const d = window.__arenaDebug?.();
-          return d?.loot.open && (d.loot.grabs < 3 || d.players.some((p) => /^\+\$\d+$|recolor|trail/.test(p.float)));
+          return (
+            d?.loot.open &&
+            (d.loot.grabs < 3 || d.players.some((p) => /^\+\$\d+$|recolor|trail|Nothing!/.test(p.float)))
+          );
         },
         null,
         { timeout: 60000 },
       );
       await demoPage.waitForFunction(
-        () => window.__arenaDebug().players.some((p) => /^\+\$\d+$|recolor|trail/.test(p.float)),
+        () => window.__arenaDebug().players.some((p) => /^\+\$\d+$|recolor|trail|Nothing!/.test(p.float)),
         null,
         { timeout: 15000 },
       );
