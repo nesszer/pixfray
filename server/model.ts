@@ -77,7 +77,10 @@ export const DEFAULT_CONFIG = {
   bossSounds: "classic", // types/boss-sounds.ts
   // Whether open overlays show anything on stream: off hides fighters, effects and sound (also off when the link has show=0).
   overlayShown: true,
-  // Whether open overlays show chat bubbles and win taunts over fighters (also off when the link has bubbles=0).
+  // Whether open overlays show what viewers type in chat over their fighters; opt-in since 2027-01-03, so a channel
+  // saved before then has no such key and starts off (a link with chat=1 shows it, one with bubbles=0 never does).
+  overlayChatText: false,
+  // Whether open overlays show win taunts over fighters (also off when the link has bubbles=0).
   overlayBubbles: true,
   // Whether open overlays draw hit glow, sparks, shake and the knockout push-in (also off when the link has fx=off).
   overlayFx: true,
