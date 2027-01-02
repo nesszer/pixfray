@@ -15,6 +15,14 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.49.1 - 2027-01-02
+
+Chat boss text on the overlay fits smaller OBS Browser Sources and keeps every line on screen.
+
+- `src/served/overlay-boss-paint.ts`: the boss sign, damage numbers, off-stage hit rows and win or escape banners reflow on short or narrow stages, and the ending lines draw outside the knockout push-in zoom.
+- `src/served/overlay-boss-name.ts`: the big entrance name shrinks to fit short stages.
+- `src/served/overlay-fx.ts`: knock-out text stacks clear of the boss sign and fighter names; any that don't fit stay hidden.
+
 ## 0.49.0 - 2027-01-02
 
 Viewers' chat messages no longer show above their fighters unless the streamer turns them on.
