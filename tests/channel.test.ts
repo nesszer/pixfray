@@ -400,8 +400,16 @@ test("versioned config editor: history, optimistic version check, rollback", asy
   // Loose (Ranked): config history rows from the JSON reply
   const history = view.history.flatMap((h: Ranked) => [h.version, h.actorId, h.note]);
   assert.deepEqual(history, [2, "mod1", "buff heavy", 1, "system", "initial"]);
-  assert.equal(view.history[0].config.abilities.heavy.damage, 30);
+  assert.equal("config" in view.history[0], false, "the admin view carries history metadata only");
   assert.equal(view.history[0].actorName, "ModOne", "history keeps the actor display name");
+  const lazy = (await r.call("/admin?history=1")).body;
+  assert.equal(lazy.history[0].config.abilities.heavy.damage, 30, "?history=1 returns the saved config blobs");
+  assert.equal(lazy.history[1].config.maxHp, 100);
+  assert.deepEqual(
+    lazy.history.map((h: Ranked) => [h.version, h.actorId, h.at, h.note]),
+    view.history.map((h: Ranked) => [h.version, h.actorId, h.at, h.note]),
+    "lazy rows match the metadata rows",
+  );
   assert.deepEqual(view.customUsage, { count: 0, limit: 24, bytes: 0 });
   const rb = await r.admin("rollbackConfig", { version: 1 });
   assert.deepEqual([rb.status, rb.body.configVersion], [200, 3]);

@@ -220,16 +220,26 @@ const ROUTES: { [route: string]: Handler } = {
     if (bought.ok && "state" in bought && bought.state) room.broadcast(bought.state);
     return answer(bought, SHOP_STATUS);
   }),
-  "GET /admin": (room, { channel }) => {
+  "GET /admin": (room, { url, channel }) => {
     const state = room.readState(channel);
     room.seedConfigHistory(state);
+    // ?history=1 is the on-demand History read: the main view carries metadata only, no config blobs.
+    if (url.searchParams.get("history") === "1") {
+      const history = room.ctx.storage.sql
+        .exec<ConfigHistoryRow>(
+          "SELECT version, config, actor_id AS actorId, actor_name AS actorName, at, note FROM config_history ORDER BY version DESC LIMIT ?",
+          MAX_CONFIG_HISTORY,
+        )
+        .toArray()
+        .map((row) => ({ ...row, config: safeJsonParse(row.config, {}) }));
+      return json({ history });
+    }
     const history = room.ctx.storage.sql
-      .exec<ConfigHistoryRow>(
-        "SELECT version, config, actor_id AS actorId, actor_name AS actorName, at, note FROM config_history ORDER BY version DESC LIMIT ?",
+      .exec<Omit<ConfigHistoryRow, "config">>(
+        "SELECT version, actor_id AS actorId, actor_name AS actorName, at, note FROM config_history ORDER BY version DESC LIMIT ?",
         MAX_CONFIG_HISTORY,
       )
-      .toArray()
-      .map((row) => ({ ...row, config: safeJsonParse(row.config, {}) }));
+      .toArray();
     return json({
       ...room.publicState(state),
       chatStatus: chatStatus(state),
