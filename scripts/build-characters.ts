@@ -1828,7 +1828,7 @@ const BOSS_IDS = new Set([
   "jade-golem",
   "jade-treant",
 ]);
-// BOSS_IDS is the same 18 ids as server/boss.ts BOSSES (tests/boss.test.ts checks the catalog's restUrl for each).
+// BOSS_IDS is the same 18 ids as server/boss.ts BOSSES (tests/content.test.ts checks the catalog's restUrl for each).
 const REST_ORDER = ["walk", "jump", "attack", "ko", "cheer"] as const;
 
 function buildCharacter(c: Character) {
@@ -1952,7 +1952,7 @@ const built = targets.map((c) => {
   if ("restPng" in r) {
     fs.writeFileSync(path.join(outDir, c.id + "-idle.png"), r.png);
     fs.writeFileSync(path.join(outDir, c.id + "-rest.png"), r.restPng);
-    fs.rmSync(path.join(outDir, c.id + ".png"), { force: true });
+    // The old <id>.png full sheet stays on disk as a cache-compatibility alias for old cached catalogs/open pages.
   } else fs.writeFileSync(path.join(outDir, c.id + ".png"), r.png);
   fs.writeFileSync(path.join(outDir, "idle", c.id + ".png"), idlePicture(r.png, r.entry));
   const size = Math.round(r.png.length / 1024);
