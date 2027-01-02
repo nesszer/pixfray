@@ -63,6 +63,7 @@ The duel is rolled at once, the moment the challenge is accepted.
 
 - Luck, dodge and counter work in quick duels only. Vitality works in both: you start with more HP, heal up to it, and a flawless win needs all of it. A swing checks luck, then crit, then dodge, then
   counter, so a dodged hit can still turn into your counter.
+- There are 41 hats. Party and Sprout are free from the start, and the Crown is the last unlock, at 20 wins.
 - Levels 1-8 of a stat cost 1 point each; the cost doubles every 8 levels after that, and each level
   adds less as the stat nears its ceiling. Mods set the highest level that counts on their channel
   (16 by default); levels above it stay saved.
