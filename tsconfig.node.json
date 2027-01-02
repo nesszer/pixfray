@@ -21,6 +21,7 @@
     "tests/served.test.ts",
     "tests/edge-limit.test.ts",
     "tests/lazy-sprites.test.ts",
+    "tests/lazy-thumbs.test.ts",
     "tests/dev-ui.ts",
     "tests/overlay-bench.ts",
     "scripts/og-image.ts",

@@ -35,6 +35,32 @@ if (!navigator.connection?.saveData) {
     .catch(() => {});
 }
 export const voxCanvas = () => h("canvas", { class: "vox", width: 128, height: 128, "aria-hidden": "true" });
+// Ready-picture tiles wait until they are actually near the screen (native loading=lazy fetches ~1,250px ahead on fast
+// connections, which loaded half of the 322-character grid at once on Show all).
+let thumbNear: IntersectionObserver | null = null;
+const waitingThumb = new WeakMap<HTMLImageElement, () => void>();
+function whenThumbNear(img: HTMLImageElement, wake: () => void) {
+  if (typeof IntersectionObserver === "undefined") {
+    wake();
+    return;
+  }
+  thumbNear ??= new IntersectionObserver(
+    (entries) => {
+      for (const en of entries) {
+        if (!en.isIntersecting) continue;
+        // the observer only watches imgs we registered, so target is an HTMLImageElement
+        const go = waitingThumb.get(en.target as HTMLImageElement);
+        thumbNear?.unobserve(en.target);
+        // same registered img, safe to narrow for the WeakMap key
+        waitingThumb.delete(en.target as HTMLImageElement);
+        go?.();
+      }
+    },
+    { rootMargin: "100px 0px" },
+  );
+  waitingThumb.set(img, wake);
+  thumbNear.observe(img);
+}
 // The vox canvas and the flat sprite canvas for a live picture.
 function liveCanvases(entry: CatalogEntry | null, size: number, opts: SpriteOpts, open: string): HTMLCanvasElement[] {
   const canvas = h("canvas", { class: "sprite" + open, width: size, height: size, "aria-hidden": "true" }),
@@ -80,7 +106,9 @@ export function thumb(entry: CatalogEntry | null, size: number, opts: SpriteOpts
       },
       { once: true },
     );
-    img.src = `/assets/thumb/${entry.id}.webp`;
+    const src = `/assets/thumb/${entry.id}.webp`;
+    if (opts.lazy === false) img.src = src;
+    else whenThumbNear(img, () => (img.src = src));
     return span;
   }
   return h("span", { class: "thumb" + open }, ...liveCanvases(entry, size, opts, open));

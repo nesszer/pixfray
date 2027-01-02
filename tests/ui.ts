@@ -1090,9 +1090,11 @@ try {
     await withPage(slow(9, s), async (page) => {
       const sheets: string[] = [];
       const idles: string[] = [];
+      const thumbs: string[] = [];
       page.on("request", (r) => {
         if (/\/assets\/[^/?]+\.png(\?|$)/.test(r.url())) sheets.push(r.url());
         if (/\/assets\/idle\/[^/?]+\.png(\?|$)/.test(r.url())) idles.push(r.url());
+        if (/\/assets\/thumb\/[^/?]+\.webp(\?|$)/.test(r.url())) thumbs.push(r.url());
       });
       await page.goto(base + "/?channel=nesszerra");
       await page.waitForSelector("#characters input[name=character]");
@@ -1131,6 +1133,10 @@ try {
       assert.ok(
         sheets.length < 100,
         "Show all fetched " + sheets.length + " character sheets without scrolling, want fewer than 100",
+      );
+      assert.ok(
+        thumbs.length < 100,
+        "Show all fetched " + thumbs.length + " tile pictures without scrolling, want fewer than 100",
       );
       const last = page.locator("#characters .char-option").last();
       await last.scrollIntoViewIfNeeded();
