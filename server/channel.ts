@@ -4,6 +4,7 @@ import {
   createInitialState,
   hiddenResults,
   normalizeGameState,
+  normalizeFreshGameState,
   queueNextAt,
   reduceGame,
   shownProfile,
@@ -15,7 +16,8 @@ import { ensureSetupSchema, markStep, welcomeFirstOverlay } from "./setup-steps.
 import { count, ensureTrackerSchema, noteAlarm, settleCounts, trace } from "./tracker.ts";
 import { botDropText } from "./eventsub.ts";
 import { checkChannelSubscription, lookupAccountAge, subscriptionCheckDue } from "./chat-adapter.ts";
-import { channelPlatform, parseChannelKey } from "./platforms.ts";
+import { channelPlatform } from "./platforms.ts";
+import { addColumns, normalizeChannel } from "./room-schema.ts";
 import { admitCommand, isCommand, releaseCommand } from "./chat-budget.ts";
 import { EVENTSUB_DEDUPE_MS } from "./dedupe.ts";
 import { STATS } from "./upgrades.ts";
@@ -121,20 +123,6 @@ const CHAT_PENDING_CHECK_MS = 3 * 60_000; // a subscription still awaiting webho
 /** The profiles table as a room first creates it; later columns come from addColumns. Exported for tests/ranklog.test.ts. */
 export const PROFILES_TABLE =
   "CREATE TABLE IF NOT EXISTS profiles (user_id TEXT PRIMARY KEY, username TEXT NOT NULL, display_name TEXT NOT NULL, avatar TEXT NOT NULL, color TEXT NOT NULL, default_ability TEXT NOT NULL, elo INTEGER NOT NULL, wins INTEGER NOT NULL, losses INTEGER NOT NULL, last_seen INTEGER NOT NULL DEFAULT 0)";
-
-function normalizeChannel(value: unknown): string {
-  return parseChannelKey(value)?.key || "";
-}
-
-// Adds each "name TYPE ..." column the table doesn't have yet.
-function addColumns(sql: SqlStorage, table: string, columns: string[]): void {
-  const have = sql
-    .exec<{ name: string }>(`PRAGMA table_info(${table})`)
-    .toArray()
-    .map((c) => c.name);
-  for (const column of columns)
-    if (!have.includes(column.slice(0, column.indexOf(" ")))) sql.exec(`ALTER TABLE ${table} ADD COLUMN ${column}`);
-}
 
 function chatCheckDue(state: GameState): number | null {
   return subscriptionCheckDue(state.channel, state.chat, CHAT_CHECK_MS, CHAT_PENDING_CHECK_MS);
@@ -361,6 +349,13 @@ export class ChannelRoom extends DurableObject<Env> {
     return cache.stored && { ...cache.stored };
   }
 
+  /** Cached normalized state for the single writer (advance, processChatMessage); only writeState may save it. */
+  takeState(channel: string): GameState {
+    const cached = this.stateCache?.state;
+    if (cached && cached.channel === channel) return cached.value;
+    return this.readState(channel);
+  }
+
   /** A fresh copy of the normalized state: the caller may change it freely; only writeState saves it. */
   readState(channel: string): GameState {
     const cached = this.stateCache?.state;
@@ -372,8 +367,9 @@ export class ChannelRoom extends DurableObject<Env> {
   }
 
   // The cache takes the saved text only once the SQL write returned; inside room.transaction a throw clears it. It also
-  // keeps the state as readState would rebuild it from that text (normalizeGameState copies it through JSON, so
-  // undefined and NaN read back as they would from SQLite), so the read after a write skips parsing the text again.
+  // keeps the state as readState would rebuild it from that text (normalizeFreshGameState applies the defaults and
+  // migrations to the parsed text, so undefined and NaN read back as they would from SQLite), so the read after a
+  // write skips a second stringify/parse of the state.
   writeState(state: GameState): void {
     const document = JSON.stringify(state);
     this.ctx.storage.sql.exec(
@@ -381,7 +377,8 @@ export class ChannelRoom extends DurableObject<Env> {
       state.channel,
       document,
     );
-    this.stateCache = { document, state: { channel: state.channel, value: normalizedState(state.channel, state) } };
+    const value: GameState = normalizeFreshGameState(JSON.parse(document));
+    this.stateCache = { document, state: { channel: state.channel, value } };
   }
 
   /** ctx.storage.transactionSync for any work that may call writeState: a throw rolls back and drops the state cache. */
@@ -397,10 +394,10 @@ export class ChannelRoom extends DurableObject<Env> {
   advance(channel: string, event: RoomEvent, now: number): ReduceOutput {
     let since = 0;
     const out = this.transaction(() => {
-      const state = this.readState(channel);
+      const state = this.takeState(channel);
       since = state.revision;
       if (event.type === "admin" && event.action === "config") this.seedConfigHistory(state);
-      const result = reduceGame(state, event, now);
+      const result = reduceGame(state, event, now, true);
       for (const userId of result.dirtyProfileIds) {
         const profile = result.state.players.find((item) => item.userId === userId);
         if (profile?.registered && !profile.bot) upsertProfile(this, profile);

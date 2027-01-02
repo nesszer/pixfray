@@ -823,13 +823,13 @@ export function processChatMessage(
   const subscriptionId = String(msg.subscription?.id || "");
   let since = 0;
   const outcome = room.transaction((): ChatOutcome => {
-    let state = room.readState(channel);
+    let state = room.takeState(channel);
     since = state.revision;
     if (!subscriptionId || subscriptionId !== state.chat.subscriptionId)
       return { state, result: { ok: false, reason: "unknown_subscription" }, changed: false, visible: false };
     const steps: ReduceOutput[] = [];
     const step = (event: GameEvent) => {
-      const r = reduceGame(state, event, now);
+      const r = reduceGame(state, event, now, true);
       state = r.state;
       steps.push(r);
       return r;

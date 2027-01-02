@@ -9,6 +9,7 @@ import {
   shownProfile,
   replayMs,
   normalizeGameState,
+  normalizeFreshGameState,
   pairRankedLeft,
   queueNextAt,
   BOT_FIGHT_COOLDOWN_MS,
@@ -637,6 +638,55 @@ test("new channels start Lively (loot every 15 min, reminder every 30); stored c
   delete noConfig.config;
   const bare = normalizeGameState(noConfig);
   assert.deepEqual([bare.config.lootEveryMin, bare.config.reminderMin], [30, 0]);
+});
+
+test("normalizeFreshGameState matches the JSON round-trip and normalizeConfig shares nothing with the defaults", () => {
+  const stored = {
+    ...createInitialState("x"),
+    round: 7,
+    nextDuelId: Number.NaN,
+    config: { ...defaultConfig(), lootEveryMin: 45, abilities: { strike: { damage: 30 } } },
+    configVersion: 4,
+  };
+  const parsed = JSON.parse(JSON.stringify(stored));
+  const fresh = normalizeFreshGameState(parsed);
+  assert.deepEqual(fresh, normalizeGameState(parsed));
+  assert.equal(fresh.nextDuelId, 1, "NaN reads back as the default");
+  // A fresh config owns its objects: changing it never reaches DEFAULT_CONFIG or the next normalized state.
+  const strike = fresh.config.abilities.strike;
+  assert.ok(strike);
+  strike.damage = 999;
+  assert.equal(defaultConfig().abilities.strike.damage, 20);
+  const normalizedStrike = normalizeGameState(parsed).config.abilities.strike;
+  assert.ok(normalizedStrike);
+  assert.equal(normalizedStrike.damage, 30);
+  assert.equal(fresh.config.lootEveryMin, 45);
+});
+
+test("reduceGame skips normalization and cloning when given an already-normalized state", () => {
+  const state = normalizeGameState({ ...createInitialState("x"), round: 3, configVersion: 4 });
+  const before = structuredClone(state);
+  const realParse = JSON.parse,
+    realStringify = JSON.stringify;
+  let calls = 0;
+  // as: the test wrapper has the same signature as JSON.parse.
+  JSON.parse = ((...args: Parameters<typeof JSON.parse>) => (calls++, realParse(...args))) as typeof JSON.parse;
+  // as: the test wrapper has the same signature as JSON.stringify.
+  JSON.stringify = ((...args: Parameters<typeof JSON.stringify>) => (
+    calls++,
+    realStringify(...args)
+  )) as typeof JSON.stringify; // as: same signature as JSON.stringify
+  let out: ReturnType<typeof reduceGame>;
+  try {
+    out = reduceGame(state, { type: "tick" }, 1_800_000_000_000, true);
+  } finally {
+    JSON.parse = realParse;
+    JSON.stringify = realStringify;
+  }
+  assert.equal(calls, 0, "no JSON clone of the state");
+  assert.deepEqual(out.state, before, "an idle tick changes nothing");
+  const plain = reduceGame(before, { type: "tick" }, 1_800_000_000_000);
+  assert.deepEqual(plain.state, before, "without the flag the input is still normalized from a copy");
 });
 
 test("Show overlay is on for new and stored channels; a saved off setting survives; a missing key takes on", () => {
