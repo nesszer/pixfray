@@ -57,8 +57,8 @@ a GET of `admin`, `leaderboard`, `catalog`, `shop` or `profile`, and a GET of th
 - Every response carries `Strict-Transport-Security: max-age=31536000; includeSubDomains` on https. Pages get a
   Content-Security-Policy with `script-src 'self'` plus Cloudflare's Web Analytics beacon (no inline script, no eval), `form-action 'self'`
   (no page posts a form; sign-in uses links) and `frame-ancestors 'none'`; the overlay
-  has the same without the beacon, `form-action` or `frame-ancestors` (OBS and the mod page's preview load it), and sends `Cache-Control: no-transform` so
-  Cloudflare doesn't inject the beacon there. `/api/*` and `/auth/*` get a policy that
+  has the same without the beacon, `form-action` or `frame-ancestors` (OBS and the mod page's preview load it), and the page (not its script, which that would
+  leave uncompressed) sends `Cache-Control: no-transform` so Cloudflare doesn't inject the beacon there. `/api/*` and `/auth/*` get a policy that
   allows nothing. The policies live in server/security.ts and are repeated in `public/_headers` (a test keeps them equal).
 - Writes (POST/PUT/DELETE on `/api/profile`, `/api/shop`, `/api/assets`, `/api/pets`, `/api/sprite`, `/api/sprites`, `/api/admin`) are limited per signed-in user across all channels (server/ratelimit.ts). The minute limit (30) is checked first; only a write it lets through takes one from a daily total. Viewer writes share a total of 300 a day (key `w:<user id>`); `/api/admin` writes have their own total of 1000 a day (key `wa:<user id>`). An account past its admin total can always turn PixFray off, and back on 5 times that day (`RESUMES_PAST_TOTAL`, key `resumeChannel:<user id>`). Days are UTC and reset at 00:00 UTC. On Cloudflare the `WRITE_LIMIT` Workers rate limiter binding counts the minute (key `w:<user id>`, no Durable Object request); its count is per Cloudflare location and approximate, so a user whose writes reach several locations, or a fast burst, can get a few more than 30 through.
   Without the binding (local servers), or when it throws, a sliding window in an AuthStore rate-limit shard counts the minute exactly. The daily totals always count in an AuthStore rate-limit shard.
@@ -90,7 +90,7 @@ a `CHANGELOG.md` heading with the same date, whose newest equals `package.json`,
 `/stream-avatars-alternative/` is a static comparison page (`stream-avatars-alternative/index.html`), linked from `/start/` and listed in the sitemap. Its clip, `/assets/clips/*`, goes through the Worker (`server/clips.ts`): one byte range gets 206, a range outside the file 416, anything else the whole file.
 The home page's one-minute video plays from `site.config.js` `media` (a public R2 bucket, too big for the site's own files) and loads only on press; its poster loads once the video is within about a screen (a `<noscript>` copy keeps it without JavaScript); `START_CSP` alone allows that origin in `media-src`.
 `/intro/` moves to `/` (301).
-`/o/<channel>` and `/o/<channel>/` are static 302 redirects straight to `/overlay?channel=<channel>&arena=1` in one hop, declared in `public/_redirects` (not in `runWorkerFirst`, so the assets layer answers with no Worker request); `/o/<channel>/<key>` redirects to `/overlay?channel=<channel>&arena=1&key=<key>` the same way. `public/_headers` gives `/o/*` `X-Robots-Tag: noindex, nofollow` so the short links stay out of search results, while `/overlay*` keeps the overlay's CSP, noindex and cache headers. A query string on `/o/<channel>` is dropped because the destination carries its own query string.
+`/o/<channel>` and `/o/<channel>/` are static 302 redirects straight to `/overlay?channel=<channel>&arena=1` in one hop, declared in `public/_redirects` (not in `runWorkerFirst`, so the assets layer answers with no Worker request); `/o/<channel>/<key>` redirects to `/overlay?channel=<channel>&arena=1&key=<key>` the same way. `public/_headers` gives `/o/*` `X-Robots-Tag: noindex, nofollow` so the short links stay out of search results, while `/overlay*` keeps the overlay's CSP and noindex headers and `/overlay` and `/overlay.html` keep its `no-transform` cache header. A query string on `/o/<channel>` is dropped because the destination carries its own query string.
 `/admin/` without `?channel=` sends a signed-in streamer whose own channel is set up (on or turned off) and who can manage
 it to `/admin/?channel=<their login>` (302); anyone else
 gets the page, which offers sign-in or `/start`.
@@ -1199,9 +1199,11 @@ bun run release:cut        # release PR only: roll changes/*.md into package.jso
 - Served modules: `src/served/<name>.js` or `.ts` is served at `/<name>.js` as JavaScript, types stripped by
   oxc and comments kept (`scripts/lib/served.ts`, the `served-modules` steps in `vite.config.ts`); a name with
   both a `.js` and a `.ts` source fails. `bun run dev` serves them as `text/javascript` with `Cache-Control: no-cache`
-  and no version. The build writes them to the output root and rewrites each `./<name>.ts` or `./<name>.js`
-  between them, and in `public/*.html`, to `./<name>.js?v=<hash>`: the first 10 hex digits of a SHA-256 over
-  each module's name and served code. The overlay compares the `?v=` it was loaded with against the one in
+  and no version. The build bundles the `overlay.ts` graph into one minified `/overlay.js` with rolldown (so the
+  overlay fetches no other served module), and writes every other module to the output root as its own file. It
+  rewrites each `./<name>.ts` or `./<name>.js` between those other modules, and in `public/*.html`, to
+  `./<name>.js?v=<hash>`: the first 10 hex digits of a SHA-256 over each module's name and served code (the
+  overlay's hash still covers its source modules). The overlay compares the `?v=` it was loaded with against the one in
   `overlay.html` after a deploy and reloads itself between duels when they differ (`overlayVersionFromUrl` in `src/served/text.ts`).
   Pages bundled by Vite (`src/ui.ts`, `src/admin/characters.ts`) load `/hats.js`, `/pets.js`, `/cosmetics.js` and
   `/upload.js` by full URL at run time, without a version. URLs, `public/overlay.html` and `public/_headers`
