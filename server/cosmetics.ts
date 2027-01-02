@@ -46,6 +46,11 @@ const COLORS: CosmeticItem[] = [
   { id: "ice", label: "Ice" },
   { id: "toxic", label: "Toxic" },
   { id: "rose", label: "Rose" },
+  { id: "sunset", label: "Sunset" },
+  { id: "midnight", label: "Midnight" },
+  { id: "aqua", label: "Aqua" },
+  { id: "amber", label: "Amber" },
+  { id: "sepia", label: "Sepia" },
   { id: "rainbow", label: "Rainbow", loot: true },
 ];
 
@@ -63,6 +68,12 @@ export const COSMETICS: Record<CosmeticKind, CosmeticItem[]> = {
     { id: "mustache", label: "Mustache" },
     { id: "chain", label: "Gold chain" },
     { id: "wings", label: "Wings", loot: true },
+    { id: "headphones", label: "Headphones" },
+    { id: "flower", label: "Flower" },
+    { id: "mask", label: "Mask" },
+    { id: "backpack", label: "Backpack" },
+    { id: "earrings", label: "Earrings" },
+    { id: "jetpack", label: "Jetpack" },
   ],
   trail: [
     { id: "sparkles", label: "Sparkles" },
@@ -75,6 +86,10 @@ export const COSMETICS: Record<CosmeticKind, CosmeticItem[]> = {
     { id: "leaves", label: "Leaves" },
     { id: "pixels", label: "Pixels" },
     { id: "coins", label: "Gold coins", loot: true },
+    { id: "petals", label: "Petals" },
+    { id: "fireflies", label: "Fireflies" },
+    { id: "rain", label: "Rain" },
+    { id: "embers", label: "Embers" },
   ],
   effect: [
     { id: "confetti", label: "Confetti" },
@@ -84,6 +99,10 @@ export const COSMETICS: Record<CosmeticKind, CosmeticItem[]> = {
     { id: "lightning", label: "Lightning" },
     { id: "coinshower", label: "Coin shower", loot: true },
     { id: "chest", label: "Treasure chest", loot: true },
+    { id: "trophy", label: "Trophy" },
+    { id: "crowndrop", label: "Crown drop" },
+    { id: "starburst", label: "Star burst" },
+    { id: "spotlight", label: "Spotlight" },
   ],
   taunt: [
     { id: "gg", label: "GG!" },
@@ -97,6 +116,9 @@ export const COSMETICS: Record<CosmeticKind, CosmeticItem[]> = {
     { id: "box", label: "Found this in a box.", loot: true },
     { id: "finders", label: "Finders keepers!", loot: true },
     { id: "lootskill", label: "Loot beats skill.", loot: true },
+    { id: "wellplayed", label: "Well played!" },
+    { id: "another", label: "Another one!" },
+    { id: "bringit", label: "Bring it on!" },
   ],
   title: [
     { id: "rookie", label: "Rookie" },
@@ -112,6 +134,9 @@ export const COSMETICS: Record<CosmeticKind, CosmeticItem[]> = {
     { id: "hunter", label: "Treasure Hunter", loot: true },
     { id: "chaser", label: "Drop Chaser", loot: true },
     { id: "grab", label: "Lucky Grab", loot: true },
+    { id: "challenger", label: "Challenger" },
+    { id: "underdog", label: "Underdog" },
+    { id: "veteran", label: "Veteran" },
   ],
 };
 const BY_KIND = Object.fromEntries(COSMETIC_KINDS.map((k) => [k, new Map(COSMETICS[k].map((x) => [x.id, x]))]));
