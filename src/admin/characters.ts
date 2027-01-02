@@ -85,7 +85,7 @@ let spriteLive: Sprite[] = [],
   liveShown = LIVE_CHUNK,
   liveLoaded = false,
   liveLoading = false,
-  pendingKey = "";
+  pendingKey: string | null = null; // null until the first list arrives: an empty one still says "Nothing waiting."
 const thumb = (x: Sprite) =>
   h("img", {
     class: "sprite-thumb",
@@ -227,7 +227,9 @@ export async function loadSprites(pendingOnly = false) {
     pendingBox = $("#sprite-pending"),
     liveBox = $("#sprite-live");
   if (!r.ok) {
-    pendingBox.replaceChildren(h("p", { class: "muted small" }, "Couldn't list viewer sprites: " + errorText(r)));
+    const failed = h("p", { class: "muted small" }, "Couldn't list viewer sprites: " + errorText(r));
+    if (pendingKey !== null) return liveBox.replaceChildren(failed); // the waiting list already on the page stays
+    pendingBox.replaceChildren(failed);
     liveBox.replaceChildren();
     return;
   }

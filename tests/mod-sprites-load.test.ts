@@ -101,10 +101,12 @@ const sprite = (i: number) => ({
   reviewedAt: 2000 + i,
 });
 let live = Array.from({ length: 120 }, (_, i) => sprite(i));
-let requests = 0;
+let requests = 0,
+  down = false,
+  pending: ReturnType<typeof sprite>[] = [];
 globalThis.fetch = async () => {
   requests++;
-  return Response.json({ pending: [{ ...sprite(999), label: "Waiting" }], live });
+  return down ? Response.json({ error: "down" }, { status: 503 }) : Response.json({ pending, live });
 };
 
 type Characters = {
@@ -114,6 +116,23 @@ type Characters = {
 const module = (name: string) => import("../src/admin/" + name + ".ts");
 const { loadSprites, showSprites }: Characters = await module("characters");
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+test("a channel with nothing waiting says so on the first load", async () => {
+  await loadSprites(true);
+  assert.match(textOf(node("#sprite-pending")), /Nothing waiting/);
+});
+
+test("the approved list failing to load on the first open leaves the waiting list on the page", async () => {
+  pending = [{ ...sprite(999), label: "Waiting" }];
+  await loadSprites(true);
+  down = true;
+  await loadSprites();
+  down = false;
+  requests = 0;
+  assert.match(textOf(node("#sprite-pending")), /Waiting/);
+  assert.match(textOf(node("#sprite-live")), /Couldn't list viewer sprites/);
+  node("#sprite-live").replaceChildren();
+});
 
 test("page load keeps the pending badge and builds no approved rows; opening Characters loads them in chunks", async () => {
   await loadSprites(true);
