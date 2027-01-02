@@ -724,7 +724,9 @@ picker tiles load at once; a picked character past them shows too, so a collapse
 channel rows also load at once (`lazy: false`). The collapsed grid builds only those 12 or 13 tiles; the rest are built
 in short slices on "Show all", a group change or the first search (`src/dashboard/char-grid.ts`, `fighter.ts`). After
 "Show all", each remaining tile loads its sheet and draws its 3D thumbnail (`src/voxthumb.ts`) as it scrolls near the
-screen.
+screen. A built-in tile's ready picture (`thumb()` in `src/dashboard/thumb.ts`) waits for its `<img>` to come within
+100px of the screen (one shared IntersectionObserver) before `src` is set, unless it is in the first 12 tiles or
+`lazy: false`; without IntersectionObserver it loads at once.
 
 Custom characters:
 - Ids match `^c-[a-z0-9-]{1,40}$`. `url` is `/api/assets/<channel>/<id>`.

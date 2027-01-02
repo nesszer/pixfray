@@ -47,6 +47,7 @@
     "tests/idle-pictures.test.ts",
     "tests/png-io.test.ts",
     "tests/lazy-sprites.test.ts",
+    "tests/lazy-thumbs.test.ts",
     "scripts/build-characters.ts",
     "scripts/build-thumbs.ts",
     "scripts/lib/thumb-hash.ts",
