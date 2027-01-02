@@ -148,7 +148,7 @@ test("bridge quick and game commands stay silent while the bot is switched off",
   assert.equal(fray.body.reason, "bot_off");
 });
 
-test("bridge messageIds are deduped durably in the room, and bridge lines mark local chat used", async (t) => {
+test("bridge messageIds are deduped durably in the room, and bridge lines do not mark dev_chat used", async (t) => {
   t.mock.method(globalThis, "fetch", async () => {
     throw new Error("no network expected");
   });
@@ -162,5 +162,5 @@ test("bridge messageIds are deduped durably in the room, and bridge lines mark l
   assert.equal(replay.body.accepted, false);
   assert.equal(replay.body.reason, "duplicate");
   const used = room.ctx.storage.sql.exec<{ used: number }>("SELECT used FROM dev_chat WHERE id = 1").toArray()[0];
-  assert.equal(used?.used, 1);
+  assert.equal(used?.used ?? 0, 0, "only test-site fake chat marks dev_chat, so real Twitch results are not skipped");
 });

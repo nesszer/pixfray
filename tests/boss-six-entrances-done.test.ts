@@ -584,7 +584,7 @@ const openBoss = (base: number, over: Record<string, unknown> = {}) => {
   return show;
 };
 const spawnPlayer = (userId: string, x: number, extra: Record<string, unknown> = {}) => {
-  const p = stage.spawn("k-" + userId, { userId, label: userId, x, ...extra });
+  const p = stage.spawn("k-" + userId, { userId, label: userId, x, lastSeen: Number.MAX_SAFE_INTEGER, ...extra });
   assert.ok(p, "spawned " + userId);
   return p;
 };
@@ -2603,4 +2603,19 @@ test("docs describe the six specialized entrances, the limits, the fx=off list, 
     1,
     "there must be only one boss changes fragment: " + fragments.join(", "),
   );
+});
+
+test("a quiet chatter still leaves the stage after 10 minutes while a boss is up", () => {
+  resetAll();
+  const base = clock + 1_000_000;
+  openBoss(base);
+  spawnPlayer("quiet", 300, { lastSeen: base - 599_000 });
+  spawnPlayer("chatty", 600, { lastSeen: base });
+  fullFrame(base + 100);
+  assert.ok(stage.players.has("k-quiet"), "still here just under 10 minutes");
+  fullFrame(base + 2_200);
+  assert.ok(bossMod.bossShowing(), "the boss is still up");
+  assert.ok(!stage.players.has("k-quiet"), "the quiet chatter left");
+  assert.ok(stage.players.has("k-chatty"), "an active chatter stays");
+  resetAll();
 });

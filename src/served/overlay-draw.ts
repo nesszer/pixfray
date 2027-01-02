@@ -520,8 +520,7 @@ function draw(now: number) {
     ctx.translate(-push.x, -push.y);
   }
   if (clock - lastCleanup > 1000) {
-    if (!bossShowing())
-      for (const [key, p] of players) if (!p.fromArena && clock - p.lastSeen > 600000) players.delete(key);
+    for (const [key, p] of players) if (!p.fromArena && clock - p.lastSeen > 600000) players.delete(key);
     lastCleanup = clock;
     updateStatus();
   }

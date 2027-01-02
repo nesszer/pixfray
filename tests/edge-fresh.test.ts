@@ -111,3 +111,13 @@ test("a fresh copy of one channel is not answered to another channel", async (t)
   assert.equal(roomHits(f, "/catalog", "somestreamer"), 1, "the other channel asked its own room");
   assert.equal(roomHits(f, "/catalog", "nesszerra"), 1);
 });
+
+test("a dev-token catalog read is not stored in the colo cache", async (t) => {
+  const stored = fakeCaches(t);
+  const f = environment(["a"]);
+  const token = "d".repeat(40);
+  f.env.DEV_TOOLS_TOKEN = token;
+  const res = await worker.fetch(req(PATH, "GET", undefined, undefined, { Authorization: "Bearer " + token }), f.env);
+  assert.equal(res.status, 200);
+  assert.equal(stored.has(ORIGIN + PATH), false, "the dev-token answer is not kept for other visitors");
+});

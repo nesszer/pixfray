@@ -84,9 +84,12 @@ export function editBotCommands(
   if (bossRuns(room.env, channel) && !exists) taken.add("!boss").add("!hit");
   if (taken.has(name)) return { ok: false, reason: "command_name_taken" };
   if (exists && oldName !== name) return { ok: false, reason: "command_exists" };
+  const oldExists =
+    Boolean(oldName && oldName !== name) &&
+    sql.exec("SELECT 1 FROM bot_commands WHERE name = ?", oldName).toArray().length > 0;
   const total = sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM bot_commands").toArray()[0]!.n; // COUNT(*) always returns one row
-  if (!exists && !oldName && total >= MAX_BOT_COMMANDS) return { ok: false, reason: "too_many_commands" };
-  if (oldName && oldName !== name) sql.exec("DELETE FROM bot_commands WHERE name = ?", oldName);
+  if (!exists && !oldExists && total >= MAX_BOT_COMMANDS) return { ok: false, reason: "too_many_commands" };
+  if (oldExists) sql.exec("DELETE FROM bot_commands WHERE name = ?", oldName);
   sql.exec(
     "INSERT INTO bot_commands (name, reply, updated_at, updated_by) VALUES (?, ?, ?, ?) ON CONFLICT(name) DO UPDATE SET reply = excluded.reply, updated_at = excluded.updated_at, updated_by = excluded.updated_by",
     name,

@@ -2,6 +2,7 @@ import { NEW_ACCOUNT_MS, parseGameCommand, QUICK_ROLLS, reduceGame } from "./gam
 import { logRoomEvent } from "./developer.ts";
 import { count, trace } from "./tracker.ts";
 import { CHAT_BOTS } from "./chat-bots.ts";
+import { botTargetRefusal } from "./bot-target.ts";
 import { botDropText } from "./eventsub.ts";
 import { sendChatTo } from "./chat-adapter.ts";
 import { channelPlatform, platformLoginPattern } from "./platforms.ts";
@@ -81,6 +82,7 @@ import {
   lootPrize,
   lootSummary,
   rollLoot,
+  modDropGate,
 } from "./loot.ts";
 import { legacyCommandReply, matchBotWord } from "./bot-words.ts";
 import type { ChannelRoom } from "./channel.ts";
@@ -91,10 +93,6 @@ type BotCtx = { origin: string; subscriptionId: string };
 type CommandReply = { reply: string; reason: string };
 
 const BOT_RESERVED_LINES = 4; // of BOT_REPLIES_PER_30S, kept for the bot's own result and expired-challenge lines
-// Commands that refuse the bot account as their target, with the reply (outside the BOT_DEBUG test site).
-const BOT_TARGET_ACTIONS: { [action: string]: string } = {
-  give: "The bot doesn't take dollars. Give them to a rival!",
-};
 // !fray e2e (BOT_DEBUG): [who, action, target, expected reasons, gate]. B is the bot account, O the opponent. A gate step
 // starts or answers a duel the next steps need, so the run stops when it fails.
 const E2E_STEPS: [who: "B" | "O", action: string, target: "" | "O", want: string[], gate?: boolean][] = [
@@ -372,10 +370,12 @@ export async function botCommand(
   }
   if (dropWord) {
     if (!boss) return say("Only the broadcaster or a mod can use !drop.");
-    // Opens at once, whenever the last drop was, and leaves the automatic drop's timer alone. The window opens once Twitch
-    // takes its line (openLootDrop), as the automatic drop does. Fake chat gets the line back.
+    // Opens at once (up to MOD_DROPS_PER_DAY for a mod), leaves the automatic timer alone; opens once Twitch takes its line.
+    const modOnly = chatterId !== validUserId(ev.broadcaster_user_id),
+      denied = modOnly ? modDropGate(room, Date.now(), "check") : "";
+    if (denied) return say(denied);
     const opened: string[] = [];
-    const why = await openLootDrop(room, channel, Date.now(), fake ? opened : null);
+    const why = await openLootDrop(room, channel, Date.now(), fake ? opened : null, Date.now, modOnly);
     if (!why) return json({ ok: true, reason: "loot_opened", reply: opened[0] || "", replies: opened });
     return say(
       why === "offline"
@@ -410,15 +410,11 @@ export async function botCommand(
   let lines: string[];
   if (mode === "spar" || mode === "e2e")
     lines = await botDebug(room, channel, mode, { ev, words, botId, origin, subscriptionId });
-  else if (
-    !botId &&
-    BOT_TARGET_ACTIONS[action] &&
-    input.target &&
-    (getProfileByUsername(room, input.target, state.config, platform)?.userId === validUserId(msg.botId) ||
-      normalizeUsername(input.target, platform) === normalizeUsername(room.env?.BOT_LOGIN, platform)) // no saved profile yet: the login still names the bot
-  ) {
+  else if (botTargetRefusal(room, input.target, action, state.config, platform, validUserId(msg.botId), botId !== "")) {
     // The bot takes no dollars (bot fights use its fixed fighter, game.ts ensureBotFighter); the test site's sparring bot still plays.
-    lines = [BOT_TARGET_ACTIONS[action]!]; // checked in the condition above
+    lines = [
+      botTargetRefusal(room, input.target, action, state.config, platform, validUserId(msg.botId), botId !== ""),
+    ];
   } else {
     const since = room.readState(channel).revision;
     const out = await runCommand(room, channel, input, origin, {
@@ -1240,6 +1236,7 @@ export async function openLootDrop(
   now: number,
   fake: string[] | null = null,
   clock: () => number = Date.now,
+  modOnly = false,
 ): Promise<string> {
   const sender = fake ? null : botSender(room);
   if (!fake && !sender) return "unavailable";
@@ -1268,6 +1265,7 @@ export async function openLootDrop(
       // A send slower than LOOT_OPEN_STALE_MS can see its reservation taken by a later open: then this one opens nothing.
       if (ownsLootOpen(room, stamp)) {
         openLootWindow(room, channel, clock(), Boolean(fake));
+        if (modOnly) modDropGate(room, clock(), "count");
         sendLootShow(room, channel);
       } else why = "unavailable";
     }

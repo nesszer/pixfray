@@ -11,6 +11,7 @@ import type { GameEvent } from "./model.ts";
 import type { BotMessage } from "./room-shared.ts";
 import { normalizeUsername, randomHex, validUserId } from "./room-shared.ts";
 import { botCommand, checkAccountAge, processChatMessage, QUICK_COMMANDS } from "./room-bot.ts";
+import { botTargetRefusal } from "./bot-target.ts";
 import { streamNews } from "./room-economy.ts";
 import type { ChannelRoom } from "./channel.ts";
 
@@ -71,10 +72,6 @@ export async function runLocalChat(room: ChannelRoom, channel: string, input: Lo
       await room.scheduleAlarm(connected.state);
       msg.subscription = { id: subscriptionId };
     }
-    // A duel played in local chat is never announced in real Twitch chat if the streamer connects it right after.
-    room.ctx.storage.sql.exec(
-      "INSERT INTO dev_chat (id, used) VALUES (1, 1) ON CONFLICT(id) DO UPDATE SET used = 1 WHERE used = 0",
-    );
     const quick =
       /^!(wallet|give|pay)(?:\s+(\S+))?(?:\s+(\S+))?\s*$/i.exec(line.trim()) ??
       /^!(checkin|daily)(?:\s|$)/i.exec(line.trim());
@@ -92,6 +89,20 @@ export async function runLocalChat(room: ChannelRoom, channel: string, input: Lo
     // (bot-word lines above already went through botCommand, which answers bot_off and still lets a mod type !fray on).
     if (input.source === "ingest" && room.readState(channel).config.botEnabled === false)
       return json({ ok: true, reason: "bot_off", reply: "" });
+    if (quick) {
+      const word = String(quick[1]).toLowerCase();
+      const action = word === "daily" ? "checkin" : word === "pay" ? "give" : word;
+      const refusal = botTargetRefusal(
+        room,
+        normalizeUsername(quick[2], platform),
+        action,
+        room.readState(channel).config,
+        platform,
+        validUserId(msg.botId),
+        room.env?.BOT_DEBUG === "1",
+      );
+      if (refusal) return json({ ok: true, reason: "bot_target", reply: refusal, replies: [refusal] });
+    }
     if (input.source === "dev" || /^\d+$/.test(validUserId(userId))) await checkAccountAge(room, userId);
     const result = processChatMessage(room, channel, msg, now, await streamNews(room, channel, line, now));
     if (result.visible) room.broadcast(result.state);
