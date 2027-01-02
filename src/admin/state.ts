@@ -70,7 +70,8 @@ export function selectTab(tab: HTMLElement, focus = false, section?: string) {
   onScreen = name;
   if (isLayeredTab(name)) selectSection(name, targetSection(name, section), { updateHash: false });
   writeAddress(name, currentSection(name));
-  if (S.admin) renderAll(); // a hidden tab skipped its tables; draw them now that it shows
+  // A hidden tab skipped its tables; draw only those, since a full render would clear the tab's save and error lines.
+  if (S.admin) for (const draw of RENDER.tables) draw();
   refreshScrollFades(name); // the chip row was measured while the panel hid it
 }
 
@@ -115,8 +116,8 @@ openFromHash();
 
 // ---------- rendering ----------
 // The entry lists every renderer in page order; the `ranks` ones also redraw when the leaderboard loads.
-export const RENDER: { all: (() => void)[]; ranks: (() => void)[] } = { all: [], ranks: [] };
-// A hidden tab's tables are not rebuilt on live updates; selectTab draws them when it opens.
+// `tables` wait while their tab is hidden (tabShown below); selectTab draws them when it opens.
+export const RENDER: Record<"all" | "ranks" | "tables", (() => void)[]> = { all: [], ranks: [], tables: [] };
 export const tabShown = (tab: string) => !$("#panel-" + tab).hidden;
 export function renderAll() {
   for (const p of S.admin?.history || []) if (p.actorName) S.names.set(p.actorId, p.actorName);

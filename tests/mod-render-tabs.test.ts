@@ -110,7 +110,7 @@ globalThis.fetch = async (url) => {
 
 type State = {
   S: { admin: unknown };
-  RENDER: { all: (() => void)[]; ranks: (() => void)[] };
+  RENDER: Record<"all" | "ranks" | "tables", (() => void)[]>;
   load(): Promise<boolean>;
   loadLeaderboard(): Promise<void>;
   selectTab(tab: FakeElement, focus?: boolean, section?: string): void;
@@ -123,6 +123,7 @@ const { renderPlayers, renderRanks, renderCrownOut }: Arena = await module("aren
 const { renderHistory }: Rules = await module("rules");
 RENDER.all = [renderPlayers, renderRanks, renderCrownOut, renderHistory];
 RENDER.ranks = [renderRanks, renderHistory];
+RENDER.tables = [renderPlayers, renderRanks, renderCrownOut, renderHistory];
 const tbody = (id: string) => node("#" + id + " tbody");
 
 test("hidden Players and Rules tables stay untouched on load and redraw when their tab opens", async () => {
@@ -158,4 +159,13 @@ test("the leaderboard load path draws Ranks only while Players is shown", async 
   assert.match(textOf(tbody("ranks")), /Alicia/, "a leaderboard answer redraws Ranks while Players is open");
   assert.match(textOf(tbody("history")), /v1/, "Rules kept its rows from before");
   assert.ok(S.admin, "the admin state is loaded");
+});
+
+test("opening a tab draws the waiting tables only, so a save or error line stays", () => {
+  let full = 0;
+  RENDER.all.push(() => void full++);
+  selectTab(node("#tab-rules"));
+  selectTab(node("#tab-players"));
+  RENDER.all.pop();
+  assert.equal(full, 0, "no full render, which would clear the Rules save line");
 });
