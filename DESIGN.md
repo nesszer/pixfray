@@ -103,8 +103,9 @@ Write one line for yourself before laying anything out: who opens this page and 
 - The chat boss stands on the right, behind the fighters, 4 to 5 times their height at a whole-number pixel scale. Its name, health bar, time and !hit sit right above it as outlined game text, never in a box. It is the only thing that may announce a result on stream: one line for how it ended and one for the top hitter, gone within 6 seconds.
 - Each chat boss has its own entrance, built from who it is: Golem is assembled from falling boulders, Frost Dragon flies over and dives, Ancient Treant grows out of the floor, Shuten Oni steps out of a red cut, Eight Head Serpent erupts from below, Bronze Giant leaps in with his hammer; a boss without its own drops in and slams. Each has a build-up, a hush, one main hit, a strike at the fighters, its name big for half a second, then the sign, finished 4.5 to 6.5 seconds after it opens (the plain drop: 4.3). At most two jolts of the overlay over 6 px, no full-screen flash, no dimming of the game, and the sky above the boss is used for at most 2 seconds.
 - Duel effects are 2D (glow, sparks, shake, knockout push-in) and turn off with `fx=off` or the channel's hit
-  effects switch; duel sounds turn on with `sound=1` or the channel's duel sounds switch. Bubbles turn off with
-  `bubbles=0` or the channel's chat bubbles switch (`src/served/switches.ts`, one entry per switch). Size and
+  effects switch; duel sounds turn on with `sound=1` or the channel's duel sounds switch. Chat messages
+  over fighters are off until the channel's chat messages switch or `chat=1` turns them on; win taunts turn off with
+  the win taunts switch, and `bubbles=0` hides both (`src/served/switches.ts`, one entry per switch). Size and
   cap come from the URL options in `docs/PAGES.md`.
 - Name tags are outlined game text (16 px bold, title 13 px), never a plate. They share two rows under the floor line: a tag in the way slides sideways up to half a fighter, then drops to the title row; a name beats a title. Floating text and dice start above the health numbers, pets and hats.
 - Light is a stepped round pixel glow (drawPixelGlow), never stacked boxes.
