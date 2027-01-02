@@ -234,8 +234,23 @@ test("fighter clear Y sits above bars, pets and hats; plain fighters keep their 
 });
 
 // ---------- direct canvas checks for floating text, dice and name tag outlines ----------
-type Op = { kind: string; text?: string; x?: number; y?: number; w?: number; h?: number; font?: string };
+type Op = {
+  kind: string;
+  text?: string;
+  x?: number;
+  y?: number;
+  w?: number;
+  h?: number;
+  font?: string;
+  lineJoin?: string;
+  strokeStyle?: string;
+  fillStyle?: string;
+};
 const ops: Op[] = [];
+let fakeClock = 5_000_000;
+const rafQueue: ((now: number) => void)[] = [];
+let rafId = 0;
+Date.now = () => fakeClock;
 let tx = 0,
   ty = 0;
 const stack: { tx: number; ty: number }[] = [];
@@ -269,14 +284,23 @@ const fakeCtx: Record<string, unknown> = {
   rotate() {},
   setTransform() {},
   clearRect() {},
-  fillRect() {},
+  fillRect(x: number, y: number, w: number, h: number) {
+    ops.push({ kind: "fillRect", x: tx + x, y: ty + y, w, h, fillStyle: String(this.fillStyle) });
+  },
   strokeRect() {},
   drawImage() {},
   fillText(text: string, x: number, y: number) {
     ops.push({ kind: "fillText", text, x: tx + x, y: ty + y, font: String(this.font) });
   },
   strokeText(text: string, x: number, y: number) {
-    ops.push({ kind: "strokeText", text, x: tx + x, y: ty + y, font: String(this.font) });
+    ops.push({
+      kind: "strokeText",
+      text,
+      x: tx + x,
+      y: ty + y,
+      font: String(this.font),
+      lineJoin: String(this.lineJoin),
+    });
   },
   measureText(text: string) {
     const font = String(this.font);
@@ -295,7 +319,9 @@ const fakeCtx: Record<string, unknown> = {
   ellipse() {},
   clip() {},
   fill() {},
-  stroke() {},
+  stroke() {
+    ops.push({ kind: "stroke", strokeStyle: String(this.strokeStyle) });
+  },
   createRadialGradient() {
     return { addColorStop() {} };
   },
@@ -324,14 +350,38 @@ g.removeEventListener = () => {};
 g.innerWidth = WIDTH;
 g.innerHeight = HEIGHT;
 g.devicePixelRatio = 1;
-g.requestAnimationFrame = () => 1;
+g.requestAnimationFrame = (fn: (now: number) => void) => {
+  rafQueue.push(fn);
+  return ++rafId;
+};
 g.cancelAnimationFrame = () => {};
-g.performance = { now: () => 0 };
+g.performance = { now: () => fakeClock };
+g.setTimeout = () => 0;
+g.clearTimeout = () => {};
+g.setInterval = () => 0;
+g.clearInterval = () => {};
 const stage = await import("../src/served/overlay-stage.ts");
 const fx = await import("../src/served/overlay-fx.ts");
 const drawMod = await import("../src/served/overlay-draw.ts");
 stage.resize();
+stage.setArenaSettled(true);
 const now0 = 5_000_000;
+let drawingStarted = false;
+const frame = (t: number) => {
+  fakeClock = t;
+  ops.length = 0;
+  if (!drawingStarted) {
+    drawingStarted = true;
+    drawMod.startDrawing();
+  }
+  let cbs = rafQueue.splice(0);
+  if (!cbs.length) {
+    stage.wake();
+    cbs = rafQueue.splice(0);
+  }
+  for (const cb of cbs) cb(t);
+  return ops;
+};
 
 test("floating text starts above bars, bubbles and edges, never bobs down, and moves beside a short-stage bar", () => {
   const clearY = fighterClearY(900, 60, 0, false, null);
@@ -452,4 +502,112 @@ test("name tags stay on their floor rows and all outlines draw before any colour
     const ok = title ? Math.abs(op.y - low) <= 0.51 : Math.abs(op.y - top) <= 0.51 || Math.abs(op.y - low) <= 0.51;
     assert.ok(ok, `${op.text} stays on a floor-tied row`);
   }
+});
+
+test("floating text clears a live die with and without a health bar, at start, middle and end of its rise", () => {
+  const textBox = (op: Op): Box => {
+    const w = Math.max(1, String(op.text ?? "").length * 28 * 0.55);
+    const x = op.x ?? 0,
+      y = op.y ?? 0;
+    return { lo: x - (w / 2 + 4), hi: x + (w / 2 + 4), top: y - 22, bottom: y + 4 };
+  };
+  for (const withBar of [false, true]) {
+    stage.players.clear();
+    stage.arena.duels = [];
+    fx.clearEffects();
+    const base = 6_000_000 + (withBar ? 100_000 : 0);
+    fakeClock = base - 100;
+    const p = stage.spawn("k-die", {
+      userId: "u",
+      label: "Hero",
+      x: 960,
+      lastSeen: base + 1_000_000,
+      holdUntil: base + 1_000_000,
+      color: "#a78bfa",
+      avatar: "none",
+      renderAvatar: "none",
+      ...(withBar ? { grow: 1.5 } : {}),
+    });
+    assert.ok(p, "fighter spawns");
+    if (withBar) {
+      stage.arena.duels = [{ id: "die-duel", a: "u", b: "ghost", status: "active", hp: { u: 64 }, maxHp: { u: 100 } }];
+    }
+    frame(base - 100);
+    p.die = { start: base, until: base + 1400, value: 6 };
+    p.floatText = { text: "+$10", color: "#fde047", life: 1200, until: base + 1200 };
+    for (const t of [base, base + 600, base + 1180]) {
+      const list = frame(t);
+      const die = list.find((o) => o.kind === "roundRect" && (o.w ?? 0) >= 20 && (o.w ?? 0) <= 50);
+      const text = list.find((o) => o.kind === "fillText" && o.text === "+$10");
+      assert.ok(die, `die draws at ${t - base} ms (bar ${withBar})`);
+      assert.ok(text, `+$10 draws at ${t - base} ms (bar ${withBar})`);
+      const cx = (die.x ?? 0) + (die.w ?? 0) / 2;
+      const cy = (die.y ?? 0) + (die.h ?? 0) / 2;
+      const clearY = cy + 26;
+      const dieBox: Box = { lo: cx - 24, hi: cx + 24, top: clearY - 50, bottom: clearY - 2 };
+      assert.equal(
+        overlaps(textBox(text), dieBox),
+        false,
+        `text does not meet the die at ${t - base} ms (bar ${withBar})`,
+      );
+      const tb = textBox(text);
+      assert.ok(tb.lo >= -0.51 && tb.hi <= WIDTH + 0.51, "text stays on the stage");
+    }
+  }
+});
+
+test("hit sparks draw before health numbers and chat bubbles in a frame", () => {
+  stage.players.clear();
+  stage.arena.duels = [];
+  fx.clearEffects();
+  stage.switches.overlayFx = true;
+  const base = 6_500_000;
+  fakeClock = base;
+  const duelist = stage.spawn("k-spark", {
+    userId: "spark",
+    label: "Sparker",
+    x: 800,
+    lastSeen: base + 1_000_000,
+    holdUntil: base + 1_000_000,
+    color: "#a78bfa",
+    avatar: "none",
+    renderAvatar: "none",
+    grow: 1.5,
+  });
+  const talker = stage.spawn("k-talk", {
+    userId: "talk",
+    label: "Talker",
+    x: 1150,
+    lastSeen: base + 1_000_000,
+    holdUntil: base + 1_000_000,
+    color: "#60a5fa",
+    avatar: "none",
+    renderAvatar: "none",
+  });
+  assert.ok(duelist && talker, "fighters spawn");
+  stage.arena.duels = [
+    { id: "spark-duel", a: "spark", b: "ghost", status: "active", hp: { spark: 64 }, maxHp: { spark: 100 } },
+  ];
+  talker.text = "hello there";
+  talker.bubbleUntil = base + 5000;
+  fx.landBlow(duelist, null, "#4ade80", 1);
+  const list = frame(base);
+  const sparkIdx = list.findIndex((o) => o.kind === "stroke" && o.strokeStyle === "#4ade80");
+  const healthIdx = list.findIndex((o) => o.kind === "fillText" && o.text === "64/100");
+  const bubbleIdx = list.findIndex((o) => o.kind === "fillText" && o.text === "hello there");
+  assert.ok(sparkIdx >= 0, "the hit spark draws");
+  assert.ok(healthIdx >= 0, "the health numbers draw");
+  assert.ok(bubbleIdx >= 0, "the chat bubble draws");
+  assert.ok(sparkIdx < healthIdx, "health numbers draw after the hit spark");
+  assert.ok(sparkIdx < bubbleIdx, "bubble text draws after the hit spark");
+});
+
+test("floating text outline uses a round line join", () => {
+  const ft = { text: "MISS", color: "#ffffff", life: 1200, until: now0 + 1200 };
+  const clearY = fighterClearY(900, 60, 0, false, null);
+  ops.length = 0;
+  fx.drawFloatTexts([{ ft, x: 960, clearY, healthTopY: null, barHalfW: 0 }], [], [], now0);
+  const outline = ops.find((o) => o.kind === "strokeText" && o.text === "MISS");
+  assert.ok(outline, "floating text outline draws");
+  assert.equal(outline.lineJoin, "round", "floating text outline line join is round");
 });

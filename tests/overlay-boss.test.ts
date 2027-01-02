@@ -1209,8 +1209,18 @@ test("bronze shock wave is hopping pixel sparks that pour out clear of the hamme
       }
     }
     if (elapsed === 3400) {
+      const leftFills = sides[0]?.fills ?? [];
       assert.ok((sides[0]?.fills.length ?? 0) > 0, "left side has sparks at 3400 ms");
       assert.ok((sides[1]?.fills.length ?? 0) > 0, "right side has sparks at 3400 ms");
+      assert.ok(leftFills.length >= 20, `left side has at least 20 fills at 3400 ms: ${leftFills.length}`);
+      const highestTop = Math.min(...leftFills.map((f) => f.y));
+      assert.ok(
+        floorY - highestTop >= 28 * c,
+        `highest fill top ${floorY - highestTop} is at least 28c (${28 * c}) above floorY`,
+      );
+      const highBottoms = leftFills.filter((f) => floorY - (f.y + f.h) > 18 * c).map((f) => f.y + f.h);
+      const distinctHeights = new Set(highBottoms.map((b) => Math.round(b))).size;
+      assert.ok(distinctHeights >= 5, `fills over 18c above floorY sit at 5+ heights at 3400 ms: ${distinctHeights}`);
     }
   }
   drawnFills.length = 0;
@@ -1426,6 +1436,14 @@ test("bronze footsteps are a stepped quarter-round glow cut at the floor at 1000
         assert.ok(runLen <= 3, `left edge stays in one place for ${runLen} rows at ${t} ms`);
       }
     }
+    if (t === 1000) {
+      const yellow = rows.filter((f) => f.color === "#fde047").sort((a, b) => a.y - b.y);
+      assert.ok(yellow.length >= 6, `yellow footstep ring has at least 6 rows, got ${yellow.length}`);
+      const top = yellow[0];
+      const bottom = yellow[yellow.length - 1];
+      assert.ok(top && bottom, "yellow footstep ring has top and bottom rows");
+      assert.ok(top.w <= 0.5 * bottom.w + 0.01, `yellow top row ${top.w} is at most half bottom ${bottom.w}`);
+    }
   }
   stage.switches.overlayFx = false;
   drawnFills.length = 0;
@@ -1473,6 +1491,13 @@ test("oni lantern glow is stepped rows growing from 7n at 330 ms to 9n at 400 ms
   assert.ok(h400 >= 9 * n - n - 0.5 && h400 <= 9 * n + n + 0.5, `lantern radius at 400 ms is about 9n=${9 * n}`);
   assert.ok(h400 > h330, "lantern glow grows after the first 60 ms");
   assert.ok(rows400.length > rows330.length, "lantern glow adds rows as its radius grows");
+  const widths400 = rows400.map((r) => r.w);
+  const widest400 = Math.max(...widths400);
+  const narrowest400 = Math.min(...widths400);
+  assert.ok(
+    widest400 >= 2 * narrowest400 - 0.01,
+    `lantern widest row ${widest400} at least twice narrowest ${narrowest400}`,
+  );
   resetBossTest();
 });
 

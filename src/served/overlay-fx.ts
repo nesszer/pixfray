@@ -487,6 +487,7 @@ export function drawFloatTexts(items: FloatItem[], bars: Box[], bubbles: Box[], 
   ctx.save();
   ctx.textAlign = "center";
   ctx.lineWidth = 4;
+  ctx.lineJoin = "round";
   ctx.strokeStyle = "rgba(0,0,0,.85)";
   for (const item of items) {
     const ft = item.ft;

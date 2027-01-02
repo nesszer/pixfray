@@ -198,7 +198,7 @@ export function drawOniProps(m: BossMetrics, place: number, floorY: number, elap
     const x = l.atPlace ? place : width * l.xFrac;
     const underside = l.atPlace ? m.top - 20 * k : floorY - 200 * k;
     const midY = underside - 5 * n;
-    const r = step >= 2 ? 9 * n : 7 * n;
+    const r = step >= 2 ? 9.6 * n : 7.4 * n;
     drawPixelGlow(
       x,
       midY,
@@ -417,29 +417,30 @@ export function drawBronzeHeat(floorY: number, elapsed: number) {
   for (const time of times) {
     const age = elapsed - time;
     if (age < 0 || age >= 400) continue;
+    const strength = age < 120 ? 1 : 1 - (age - 120) / 280;
     drawPixelGlow(
       width,
-      floorY + 8 * c,
+      floorY + 3 * c,
       44 * c,
-      30 * c,
+      34 * c,
       2 * c,
       [
-        [1, "#f97316", 0.1],
-        [0.7, "#fb923c", 0.16],
-        [0.42, "#fde047", 0.18],
+        [1, "#f97316", 0.16],
+        [0.72, "#fb923c", 0.24],
+        [0.46, "#fde047", 0.34],
       ],
-      1 - age / 400,
+      strength,
       floorY,
     );
   }
 }
 const BRONZE_SHOCK_GROUND: readonly { color: string; slot: number; size: number }[] = Array.from(
-  { length: 24 },
+  { length: 18 },
   (_, j) => {
-    if (j <= 5) return { color: "#ffffff", slot: 4, size: j % 2 === 0 ? 3 : 2 };
-    if (j <= 12) return { color: "#fde047", slot: 4, size: [3, 2, 1][(j - 6) % 3] ?? 1 };
-    if (j <= 18) return { color: "#f97316", slot: 5, size: [2, 3, 1][(j - 13) % 3] ?? 1 };
-    return { color: "#b45309", slot: 6, size: (j - 19) % 2 === 0 ? 1 : 2 };
+    if (j <= 4) return { color: "#ffffff", slot: 4, size: 3 };
+    if (j <= 10) return { color: "#fde047", slot: 4, size: 3 };
+    if (j <= 14) return { color: "#f97316", slot: 5, size: 3 };
+    return { color: "#b45309", slot: 6, size: 2 };
   },
 );
 const BRONZE_SHOCK_SLOT_OFFSETS: readonly number[] = (() => {
@@ -460,39 +461,56 @@ export function drawBronzeShock(m: BossMetrics, place: number, floorY: number, e
     { dir: -1, front: originX * (1 - p), full: originX },
     { dir: 1, front: originX + (width - originX) * p, full: width - originX },
   ];
+  const crestColors = [
+    "#ffffff",
+    "#fde047",
+    "#ffffff",
+    "#ffffff",
+    "#fde047",
+    "#f97316",
+    "#fde047",
+    "#f97316",
+    "#fde047",
+    "#f97316",
+    "#f97316",
+    "#f97316",
+  ];
+  const crestHeights = [24, 32, 20, 37, 28, 22, 34, 26, 20, 30, 23, 20];
   for (const side of sides) {
     if (side.full <= 0) continue;
     const frontSnap = Math.round(side.front / c) * c;
-    for (let j = 0; j < 24; j++) {
+    for (let j = 0; j < 18; j++) {
       const g = BRONZE_SHOCK_GROUND[j];
       const slotOff = BRONZE_SHOCK_SLOT_OFFSETS[j];
       if (!g || slotOff === undefined) continue;
-      if (j >= 2 && p > 0.4 + 2 * frac(j, 114)) continue;
-      const sz = Math.max(1, g.size - (p > 0.8 ? 1 : 0)) * c;
+      if (j >= 6 && p > 0.55 + 1.5 * frac(j, 114)) continue;
+      const sz = Math.max(1, g.size - (p > 0.9 ? 1 : 0)) * c;
       const x = side.dir < 0 ? frontSnap + slotOff * c : frontSnap - slotOff * c - sz;
       if (side.dir < 0 ? x + sz > originX : x < originX) continue;
       const lift =
         Math.round(
-          (16 - (12 * j) / 23) *
-            (0.5 + 0.5 * frac(j, 110)) *
+          (16 - (10 * j) / 17) *
+            (0.35 + 0.65 * frac(j, 110)) *
             (1 - 0.5 * p) *
             Math.abs(Math.sin(Math.PI * (elapsed / (160 + 120 * frac(j, 111)) + frac(j, 112)))),
         ) * c;
-      let alpha = j <= 12 ? 1 : j <= 18 ? 0.9 : 0.75 - ((j - 19) / 4) * 0.35;
+      let alpha = j <= 10 ? 1 : j <= 14 ? 0.95 : 0.8;
       if (p > 0.8) alpha *= (1 - p) / 0.2;
       fillSquare(x, floorY - lift - sz, sz, sz, g.color, alpha);
     }
-    for (let j = 0; j < 6; j++) {
-      const g = BRONZE_SHOCK_GROUND[j];
-      const slotOff = BRONZE_SHOCK_SLOT_OFFSETS[j];
-      if (!g || slotOff === undefined) continue;
-      const sz = (p > 0.8 ? 1 : 2) * c;
+    for (let k = 0; k < 12; k++) {
+      const color = crestColors[k] ?? "#f97316";
+      const height = crestHeights[k] ?? 20;
+      const baseSize = k <= 3 ? 3 : 2;
+      const sz = Math.max(1, baseSize - (p > 0.9 ? 1 : 0)) * c;
+      const slotOff = k * 4;
       const x = side.dir < 0 ? frontSnap + slotOff * c : frontSnap - slotOff * c - sz;
       if (side.dir < 0 ? x + sz > originX : x < originX) continue;
-      const bottom = floorY - Math.round((20 + 8 * frac(j, 113)) * (1 - 0.4 * p)) * c;
-      let alpha = 1;
-      if (p > 0.8) alpha *= (1 - p) / 0.2;
-      fillSquare(x, bottom - sz, sz, sz, j % 2 === 0 ? "#ffffff" : "#fde047", alpha);
+      const bottom =
+        floorY -
+        Math.round((height + 3 * Math.abs(Math.sin(Math.PI * (elapsed / 220 + frac(k, 113))))) * (1 - 0.4 * p)) * c;
+      const alpha = p > 0.8 ? (1 - p) / 0.2 : 1;
+      fillSquare(x, bottom - sz, sz, sz, color, alpha);
     }
   }
 }

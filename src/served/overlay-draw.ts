@@ -538,6 +538,15 @@ function draw(now: number) {
   const labels: Label[] = [],
     bubbles: Bubble[] = [],
     bars: Box[] = [],
+    dice: Box[] = [],
+    healthBars: {
+      x: number;
+      y: number;
+      health: { current: number; max: number };
+      s: number;
+      barWidth: number;
+      overheadLift: number;
+    }[] = [],
     floats: FloatItem[] = [],
     wins: { fx: WinFx; x: number; y: number; s: number }[] = [];
   trail.draw(ctx, clock); // behind every fighter
@@ -613,6 +622,9 @@ function draw(now: number) {
     const health = healthOf(p, duel);
     const clearY = fighterClearY(y, s, overheadLift, Boolean(health), drawn.hatTop);
     drawEffects(p, p.x, y, clock, s, ac, clearY);
+    if (p.die && clock < p.die.until) {
+      dice.push({ lo: p.x - 24, hi: p.x + 24, top: clearY - 50, bottom: clearY - 2 });
+    }
     if (p.floatText && clock < p.floatText.until) {
       floats.push({
         ft: p.floatText,
@@ -624,7 +636,7 @@ function draw(now: number) {
     }
     if (health) {
       const barWidth = barWidthOf(s, room);
-      drawHealthBar(p.x, y, health, s, barWidth, overheadLift);
+      healthBars.push({ x: p.x, y, health, s, barWidth, overheadLift });
       const half = barWidth / 2 + 4; // the bar and its "hp/max" text: bubbles stay clear
       const barTop = healthTop(y, s, overheadLift) - 20;
       bars.push({ lo: p.x - half, hi: p.x + half, top: barTop, bottom: barTop + 32 });
@@ -661,13 +673,14 @@ function draw(now: number) {
     }
   }
   drawBossThrows(clock);
-  const placedBubbles = drawLabels(labels, bubbles, bars);
   drawParticles(clock, dt);
   drawImpacts(clock, dt);
-  drawFloatTexts(floats, bars, placedBubbles, clock);
+  for (const w of wins) drawWinEffect(ctx, w.fx.id, w.x, w.y, w.s, (clock - w.fx.start) / WIN_EFFECT_MS, w.fx.seed);
+  for (const hb of healthBars) drawHealthBar(hb.x, hb.y, hb.health, hb.s, hb.barWidth, hb.overheadLift);
+  const placedBubbles = drawLabels(labels, bubbles, bars);
+  drawFloatTexts(floats, [...bars, ...dice], placedBubbles, clock);
   drawLootFront(clock);
   drawBossFront(clock);
-  for (const w of wins) drawWinEffect(ctx, w.fx.id, w.x, w.y, w.s, (clock - w.fx.start) / WIN_EFFECT_MS, w.fx.seed);
   drawBanners(clock);
   ctx.restore();
   drawAnnouncement();

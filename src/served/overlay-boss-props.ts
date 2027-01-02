@@ -282,9 +282,9 @@ export function drawGolemProps(m: BossMetrics, place: number, floorY: number, el
       30 * c,
       2 * c,
       [
-        [1, "#f97316", 0.1],
-        [0.78, "#fb923c", 0.14],
-        [0.55, "#fde047", 0.16],
+        [1, "#f97316", 0.15],
+        [0.8, "#fb923c", 0.22],
+        [0.64, "#fde047", 0.28],
       ],
       lightMul,
       floorY,
@@ -296,8 +296,8 @@ export function drawGolemProps(m: BossMetrics, place: number, floorY: number, el
       4 * c,
       c,
       [
-        [1, "#f97316", 0.12],
-        [0.7, "#fb923c", 0.16],
+        [1, "#f97316", 0.2],
+        [0.7, "#fb923c", 0.26],
       ],
       lightMul,
       floorY,
