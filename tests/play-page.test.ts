@@ -25,12 +25,17 @@ test("intro/index.html preloads the font low and does not load the 3D bundle sta
   assert.ok(/<script[^>]*src="\/src\/intro\/pick\.ts"/.test(html), "pick.ts loads the picker");
 });
 
-test("pick.ts loads main.ts in finally after pickChannel settles, even when the picker fails", () => {
+test("pick.ts loads main.ts in finally after pickChannel settles or a short timeout, even when the picker hangs or fails", () => {
   const source = read("src/intro/pick.ts");
-  assert.match(
-    source,
-    /try\s*\{[\s\S]*await pickChannel\(\)[\s\S]*\}\s*catch\s*\{[\s\S]*\}\s*finally\s*\{[\s\S]*import\("\.\/main\.ts"\)/,
-  );
+  assert.match(source, /Promise\.race\(\[/, "pickChannel is raced against a timeout");
+  const wait = /const PICKER_WAIT_MS = (\d+);/.exec(source);
+  assert.ok(wait, "timeout constant present");
+  const ms = Number(wait[1]);
+  assert.ok(ms > 0 && ms <= 2000, "timeout is short (" + ms + " ms)");
+  assert.match(source, /setTimeout\(resolve, PICKER_WAIT_MS\)/, "timeout resolves the race");
+  assert.match(source, /clearTimeout\(timer\)/, "timer is cleared when the picker settles first");
+  assert.match(source, /pickChannel\(\)\.catch\(/, "picker rejection is caught so 3D still starts");
+  assert.match(source, /try\s*\{[\s\S]*Promise\.race\([\s\S]*\}\s*finally\s*\{[\s\S]*import\("\.\/main\.ts"\)/);
   assert.match(source, /import\("\.\/main\.ts"\)[^\n]*\.catch\(/);
 });
 

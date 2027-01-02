@@ -290,6 +290,52 @@ async function controlsCheck(browser: Browser, origin: string): Promise<string> 
   }
 }
 
+// A hanging /api/picker must not block the 3D duel: main.ts starts after the picker timeout, and the picker rows
+// and search appear when the held request later answers.
+async function hangingPickerCheck(browser: Browser, origin: string): Promise<string> {
+  const context = await browser.newContext({ viewport: sizes["1440x900"], reducedMotion: "reduce" });
+  const page = await context.newPage();
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/picker", async (route) => {
+    await held;
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        channels: [
+          { login: "alpha", top: [] },
+          { login: "beta", top: [] },
+        ],
+        catalog: [],
+      }),
+    });
+  });
+  try {
+    await page.goto(origin + "/play/");
+    // the timeout starts main.ts even though the picker request never answered
+    await page.waitForFunction(IS_3D, undefined, { timeout: 15_000 });
+    const before = await page.locator("#channel-list li[data-login]").count();
+    assert.equal(before, 0, "picker rows wait for the held request");
+    release();
+    await page.waitForFunction("document.querySelectorAll('#channel-list li[data-login]').length === 2", undefined, {
+      timeout: 10_000,
+    });
+    await page.fill("#channel-q", "alp");
+    const shown = await page.locator("#channel-list li[data-login]:not([hidden])").count();
+    assert.equal(shown, 1, "search filters the late picker rows");
+    assert.deepEqual(errors, [], "page errors");
+    return "3D started with a hanging picker, then rows and search worked";
+  } finally {
+    release();
+    await context.close();
+  }
+}
+
 async function main() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pixfray-intro-load-"));
   let server: http.Server | undefined;
@@ -340,6 +386,7 @@ async function main() {
       ["knight picture blocked", () => knightCheck(b, origin, readFixture())],
       ["characters.json blocked, six fighters", () => catalogCheck(b, origin, readFixture())],
       ["controls: Send, sound button", () => controlsCheck(b, origin)],
+      ["hanging picker still starts 3D", () => hangingPickerCheck(b, origin)],
     ];
     let failed = 0;
     for (const [name, run] of checks) {
