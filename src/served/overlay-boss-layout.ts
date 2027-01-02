@@ -8,8 +8,8 @@ export const BOSS_NUMBER_FONT = "800 30px system-ui, sans-serif";
 export const NUMBER_ROW_H = 34;
 export const NUMBER_COLUMN_W = 190; // the widest batch, such as "20 hits -400"
 export const NAME_ROW_FONT = "800 20px system-ui, sans-serif";
-const COMPACT_MAX_H = 380;
-const COMPACT_MAX_W = 520;
+const COMPACT_MAX_H = 700;
+const COMPACT_MAX_W = 900;
 export const compactStage = (stageW: number, stageH: number) => stageH < COMPACT_MAX_H || stageW < COMPACT_MAX_W;
 export const signPk = (stageSize: number) => {
   const k = Math.max(0.8, Math.min(1.3, stageSize / 60));

@@ -427,7 +427,9 @@ export function drawBossThrows(clock: number) {
     overflow: b.overflow,
     maxLabels: BOSS_CAPS.MAX_FLOAT_LABELS,
   });
-  const hideSide = b.phase !== "active";
+  const hideSide = compactStage(width, height)
+    ? b.phase !== "active"
+    : b.phase === "win" && clock - b.endAt >= WIN_THUD_MS;
   for (const l of bossLabels) {
     if (hideSide) break;
     const age = clock - l.start;

@@ -57,6 +57,7 @@ import {
   push,
   pushZoom,
   shakeOffset,
+  unzoomBox,
 } from "./overlay-fx.ts";
 import type { FloatItem } from "./overlay-fx.ts";
 import {
@@ -711,7 +712,9 @@ function draw(now: number) {
   for (const w of wins) drawWinEffect(ctx, w.fx.id, w.x, w.y, w.s, (clock - w.fx.start) / WIN_EFFECT_MS, w.fx.seed);
   for (const hb of healthBars) drawHealthBar(hb.x, hb.y, hb.health, hb.s, hb.barWidth, hb.overheadLift);
   const placedBubbles = drawLabels(labels, bubbles, [...bars, ...bubbleBanners]);
-  drawFloatTexts(floats, [...bars, ...dice, ...floatBanners], placedBubbles, clock, bossTextBox(clock));
+  const bossBox = bossTextBox(clock);
+  const avoidBox = bossBox && push && zoom !== 1 ? unzoomBox(bossBox, push, zoom) : bossBox;
+  drawFloatTexts(floats, [...bars, ...dice, ...floatBanners], placedBubbles, clock, avoidBox);
   drawLootFront(clock);
   drawBossFront(clock, false);
   drawBanners(clock);

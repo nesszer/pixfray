@@ -47,6 +47,7 @@ const pt = (x: number, y: number) => {
   return [m0 * x + m2 * y + m4, m1 * x + m3 * y + m5];
 };
 const fontPx = (font: string) => Number(/(\d+(?:\.\d+)?)px/.exec(font)?.[1] ?? 0);
+const measureFactor = (text: string) => (/w/i.test(text) ? 0.85 : 0.55);
 const stageDraw: Record<string, unknown> = {
   canvas: { id: "stage", width: 1920, height: 1080, style: {} },
   save() {
@@ -90,12 +91,12 @@ const stageDraw: Record<string, unknown> = {
     return { data: new Uint8ClampedArray(4) };
   },
   measureText(text: string) {
-    return { width: Math.max(1, text.length * fontPx(st.font) * 0.55) };
+    return { width: Math.max(1, text.length * fontPx(st.font) * measureFactor(text)) };
   },
   strokeText() {},
   fillText(text: string, x: number, y: number) {
     const px = fontPx(st.font);
-    const w = Math.max(1, text.length * px * 0.55);
+    const w = Math.max(1, text.length * px * measureFactor(text));
     let x0 = x;
     if (st.textAlign === "right") x0 = x - w;
     else if (st.textAlign === "center") x0 = x - w / 2;
@@ -205,13 +206,13 @@ const clearStage = () => {
   stage.arena.duels = [];
   fx.clearEffects();
 };
-const openBoss = (now: number) => {
+const openBoss = (now: number, bossId = "ancient-treant", name = "Ancient Treant") => {
   bossMod.acceptBoss(
     {
       openedAt: now - 20_000,
       closesAt: now + 60_000,
-      bossId: "ancient-treant",
-      name: "Ancient Treant",
+      bossId,
+      name,
       hp: 100,
       maxHp: 100,
     },
@@ -368,5 +369,183 @@ test("resizing mid-fight reflows the boss texts", () => {
     bossMod.drawBossThrows(now);
     bossMod.drawBossFront(now);
     checkBoundsAndOverlap(w, h, `resize ${w}x${h}`);
+  }
+});
+
+test("final damage numbers and off-stage hit names stay visible at 1920x1080 while the boss falls", () => {
+  const now = 5_400_000;
+  clearStage();
+  setSize(1920, 1080);
+  openBoss(now);
+  bossMod.acceptBoss(
+    {
+      openedAt: 0,
+      closesAt: 0,
+      bossId: "ancient-treant",
+      name: "Ancient Treant",
+      hp: 0,
+      maxHp: 100,
+      result: { won: true, hitters: 1, top: { userId: "u1", name: "MintyFresh", damage: 128 }, pay: 10, paid: [] },
+    },
+    now,
+  );
+  bossMod.step(now);
+  bossMod.bossLabels.push({ text: "4 hits -76", color: "#fde047", start: now + 200, slot: 0 });
+  bossMod.bossNameRows.push({ slot: 0, text: "BravePanda -13", start: now + 200 });
+  texts.length = 0;
+  bossMod.drawBossThrows(now + 300);
+  const beforeTitle = texts.map((t) => t.text);
+  assert.ok(beforeTitle.includes("4 hits -76"), "damage number stays while the boss falls");
+  assert.ok(beforeTitle.includes("BravePanda -13"), "off-stage hit name stays while the boss falls");
+  texts.length = 0;
+  bossMod.drawBossThrows(now + 1300);
+  const withTitle = texts.map((t) => t.text);
+  assert.equal(withTitle.includes("4 hits -76"), false, "damage number clears once the win title shows");
+  assert.equal(withTitle.includes("BravePanda -13"), false, "off-stage hit name clears once the win title shows");
+});
+
+test("several K.O. texts at once stay apart on a short stage", () => {
+  const now = 5_500_000;
+  clearStage();
+  setSize(400, 300);
+  openBoss(now);
+  const box = bossMod.bossTextBox(now);
+  assert.ok(box, "active boss text box exists");
+  const items = [255, 285, 315, 345].map((x) => ({
+    ft: { text: "K.O.", color: "#ffffff", life: 1400, until: now + 1400 },
+    x,
+    clearY: 154,
+    healthTopY: null,
+    barHalfW: 40,
+  }));
+  texts.length = 0;
+  fx.drawFloatTexts(items, [], [], now, box);
+  const kos = texts.filter((t) => t.text === "K.O.");
+  assert.equal(kos.length, 4, "all four K.O. texts draw");
+  for (let i = 0; i < kos.length; i++) {
+    const a = kos[i]!; // !: bounded by loop
+    assert.equal(overlaps(a.box, box), false, "K.O. clears the boss sign");
+    assert.ok(a.box.lo >= 0 && a.box.hi <= 400, "K.O. stays on stage");
+    for (let j = i + 1; j < kos.length; j++) {
+      const b = kos[j]!; // !: bounded by loop
+      assert.equal(overlaps(a.box, b.box), false, "neighbouring K.O. texts stay apart");
+    }
+  }
+});
+
+test("+$10 payouts clear the win title while the knockout zoom is active", () => {
+  const now = 5_600_000;
+  const payoutSizes: [number, number][] = [
+    [1280, 720],
+    [800, 600],
+  ];
+  for (const [w, h] of payoutSizes) {
+    clearStage();
+    setSize(w, h);
+    openBoss(now);
+    bossMod.acceptBoss(
+      {
+        openedAt: 0,
+        closesAt: 0,
+        bossId: "ancient-treant",
+        name: "Ancient Treant",
+        hp: 0,
+        maxHp: 100,
+        result: { won: true, hitters: 1, top: { userId: "u1", name: "MintyFresh", damage: 128 }, pay: 10, paid: [] },
+      },
+      now,
+    );
+    bossMod.step(now);
+    const clock = now + 1300;
+    const zoom = fx.pushZoom(clock);
+    assert.ok(zoom > 1, `${w}x${h}: knockout zoom is active`);
+    const titleBox = bossMod.bossTextBox(clock);
+    const at = fx.push;
+    const unzoom: ((box: Box, at: { x: number; y: number }, zoom: number) => Box) | undefined = fx.unzoomBox;
+    assert.ok(titleBox && at && unzoom, `${w}x${h}: title box and zoom helper exist`);
+    const inv = unzoom(titleBox, at, zoom);
+    const midY = (titleBox.top + titleBox.bottom) / 2;
+    const preY = at.y + (midY - at.y) / zoom;
+    texts.length = 0;
+    fx.drawFloatTexts(
+      [
+        {
+          ft: { text: "+$10", color: "#fde047", life: 1200, until: clock + 1200 },
+          x: at.x,
+          clearY: preY + 6,
+          healthTopY: null,
+          barHalfW: 0,
+        },
+      ],
+      [],
+      [],
+      clock,
+      inv,
+    );
+    const op = texts.find((t) => t.text === "+$10");
+    assert.ok(op, `${w}x${h}: +$10 draws`);
+    const screenBox: Box = {
+      lo: at.x + (op.box.lo - at.x) * zoom,
+      hi: at.x + (op.box.hi - at.x) * zoom,
+      top: at.y + (op.box.top - at.y) * zoom,
+      bottom: at.y + (op.box.bottom - at.y) * zoom,
+    };
+    assert.equal(overlaps(screenBox, titleBox), false, `${w}x${h}: +$10 clears the title on screen`);
+  }
+});
+
+test("800x600 keeps five off-stage names with long names clear of the boss sign", () => {
+  const now = 5_700_000;
+  clearStage();
+  setSize(800, 600);
+  openBoss(now);
+  bossMod.bossLabels.push(
+    { text: "3 hits -59", color: "#fff", start: now, slot: 0 },
+    { text: "2 hits -44", color: "#fff", start: now, slot: 1 },
+  );
+  for (let slot = 0; slot < 7; slot++)
+    bossMod.bossNameRows.push({ slot, text: "wwwwwwwwwwwwwwwwwwwwwwwww -128", start: now });
+  texts.length = 0;
+  bossMod.drawBossThrows(now);
+  bossMod.drawBossFront(now);
+  assert.ok(
+    texts.some((t) => t.text.includes("wwww")),
+    "off-stage names are drawn",
+  );
+  checkBoundsAndOverlap(800, 600, "off-stage 800x600");
+});
+
+test("a second boss (Frost Dragon) fits the same sizes", () => {
+  const now = 5_800_000;
+  for (const [w, h] of SIZES) {
+    clearStage();
+    setSize(w, h);
+    openBoss(now, "frost-dragon", "Frost Dragon");
+    bossMod.bossLabels.push({ text: "3 hits -59", color: "#fff", start: now, slot: 0 });
+    bossMod.bossNameRows.push({ slot: 0, text: "wwwwwwwwwwwwwwwwwwwwwwwww -128", start: now });
+    texts.length = 0;
+    bossMod.drawBossThrows(now);
+    bossMod.drawBossFront(now);
+    checkBoundsAndOverlap(w, h, `frost dragon fight ${w}x${h}`);
+    bossMod.acceptBoss(
+      {
+        openedAt: 0,
+        closesAt: 0,
+        bossId: "frost-dragon",
+        name: "Frost Dragon",
+        hp: 0,
+        maxHp: 100,
+        result: { won: true, hitters: 1, top: { userId: "u1", name: "MintyFresh", damage: 128 }, pay: 10, paid: [] },
+      },
+      now,
+    );
+    bossMod.step(now + 1);
+    texts.length = 0;
+    bossMod.drawBossFront(now + 1201);
+    assert.ok(
+      texts.some((t) => t.text === "Frost Dragon is down"),
+      `${w}x${h}: Frost Dragon win title draws`,
+    );
+    checkBoundsAndOverlap(w, h, `frost dragon win ${w}x${h}`);
   }
 });

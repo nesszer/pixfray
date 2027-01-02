@@ -127,6 +127,16 @@ export function pushZoom(clock: number) {
   push = null;
   return 1;
 }
+/** Converts a screen-space box into the pre-zoom coordinates drawFloatTexts works in while a push-in is active. */
+export function unzoomBox(box: Box, at: { x: number; y: number }, zoom: number): Box {
+  if (zoom === 1) return box;
+  return {
+    lo: at.x + (box.lo - at.x) / zoom,
+    hi: at.x + (box.hi - at.x) / zoom,
+    top: at.y + (box.top - at.y) / zoom,
+    bottom: at.y + (box.bottom - at.y) / zoom,
+  };
+}
 export function floatText(p: Player | null, text: string, color: string, life = 1200, now = Date.now()) {
   if (p) p.floatText = { text, color, life, until: now + life };
 }
@@ -558,7 +568,7 @@ export function drawFloatTexts(
         let by = Math.max(28, healthTopY + 8 - t * 30);
         if (resultBox) by = Math.max(by, resultBox.bottom + 24);
         drawY = by;
-        placedBox = wholeBox(x, startBase);
+        placedBox = { lo: x - halfW, hi: x + halfW, top: drawY - 22, bottom: drawY + 4 };
       } else {
         let y = finalStart - t * 30;
         const overBoss = Boolean(resultBox && x + halfW > resultBox.lo && x - halfW < resultBox.hi);
@@ -568,9 +578,24 @@ export function drawFloatTexts(
         }
         drawY = Math.max(28, y);
         placedBox =
-          overBoss && resultBox && drawY - 22 < resultBox.bottom
-            ? { ...normalBox, top: resultBox.bottom + 2 }
-            : normalBox;
+          overBoss && resultBox ? { lo: x - halfW, hi: x + halfW, top: drawY - 22, bottom: drawY + 4 } : normalBox;
+      }
+    }
+    const hit = (box: Box) => [...placed, ...bars, ...bubbles].some((o) => overlaps(box, o));
+    if (resultBox && healthTopY === null && hit(placedBox)) {
+      const step = w + 10;
+      let found = false;
+      for (let n = 1; n <= 8 && !found; n++) {
+        for (const dir of [-1, 1]) {
+          const nx = clampLabelX(x + dir * n * step, w, width);
+          const box = { lo: nx - halfW, hi: nx + halfW, top: placedBox.top, bottom: placedBox.bottom };
+          if (!hit(box)) {
+            x = nx;
+            placedBox = box;
+            found = true;
+            break;
+          }
+        }
       }
     }
     placed.push(placedBox);
