@@ -91,5 +91,5 @@ export async function access(
     });
     modLookups.set(cacheKey, running);
   }
-  return await running;
+  return running;
 }
