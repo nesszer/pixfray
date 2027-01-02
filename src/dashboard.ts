@@ -30,6 +30,7 @@ import {
 } from "./dashboard/save.ts";
 import { renderCommands, loadCrown, loadLeaderboard } from "./dashboard/ranks.ts";
 import { clearPetSpotSelection } from "./dashboard/pet-spots.ts";
+import { startSignedInLoads, sameCatalog, applyAccessLater } from "./dashboard/load.ts";
 import "./dashboard/practice-view.ts";
 skyBackdrop();
 applyChannel();
@@ -171,16 +172,24 @@ const remember = (key: string, value: string) => {
 const loadProfile = () => api("/api/profile/" + CHANNEL).then((r) => parseAnswer(r, parseProfileOrNone, "the profile"));
 async function init() {
   renderSwatches();
+  const sessionCall = api("/api/session").then((r) => parseAnswer(r, parseSession, "the session"));
   const calls = Promise.all([
-    api("/api/session").then((r) => parseAnswer(r, parseSession, "the session")),
+    sessionCall,
     api("/api/catalog/" + CHANNEL),
     api("/api/state/" + CHANNEL).then((r) => parseAnswer(r, parseStateConfig, "the channel config")),
     api("/api/shop/" + CHANNEL).then((r) => parseAnswer(r, parseShop, "the shop")),
   ]);
+  // Start the signed-in reads as soon as the session answers, beside the channel reads; Save doesn't wait for access.
+  const signedInCalls = startSignedInLoads(sessionCall, () => ({
+    profile: loadProfile(),
+    access: api("/api/access/" + CHANNEL).then((r) => parseAnswer(r, parseAccess, "the access check")),
+  }));
   // The static character list isn't rate-limited like /api, so the fighter and the grid draw before the channel data arrives.
   const early = await api("/assets/characters.json");
+  let earlyCatalog: unknown[] | null = null;
   if (early.ok && Array.isArray(early.data) && early.data.length) {
     state.catalog = early.data;
+    earlyCatalog = early.data;
     applyProfile(null);
     renderCharacters();
     renderAll();
@@ -191,7 +200,9 @@ async function init() {
   const list = shop.ok ? shop : parseAnswer(await api("/api/pets/" + CHANNEL), parseShop, "the pet list");
   state.shop = list.ok ? list.data : null;
   state.session = session.ok ? session.data : null;
-  if (catalog.ok && Array.isArray(catalog.data) && catalog.data.length) state.catalog = catalog.data; // else the static list stays
+  const channelCatalog = catalog.ok && Array.isArray(catalog.data) && catalog.data.length ? catalog.data : null;
+  const gridAlreadyDrawn = Boolean(earlyCatalog && channelCatalog && sameCatalog(earlyCatalog, channelCatalog));
+  if (channelCatalog && !gridAlreadyDrawn) state.catalog = channelCatalog; // else the early/static list stays
   state.config = live.ok ? live.data : null;
   // the /play/ page's pick button offers this channel next time (src/intro/back.ts)
   if (live.ok) remember("pixfray:channel", CHANNEL);
@@ -202,15 +213,13 @@ async function init() {
     state.off = live.data.off;
     showOff(live.data.off);
   }
-  renderCharacters();
+  if (!gridAlreadyDrawn) renderCharacters();
   renderCommands();
-  if (signedIn()) {
-    const [profile, access] = await Promise.all([
-      loadProfile(),
-      api("/api/access/" + CHANNEL).then((r) => parseAnswer(r, parseAccess, "the access check")),
-    ]);
+  const signedInLoaded = await signedInCalls;
+  if (signedInLoaded) {
+    void applyAccessLater(signedInLoaded.access, $<HTMLElement>("#admin-link"));
+    const profile = await signedInLoaded.profile;
     state.profile = profile.ok ? profile.data : null;
-    $("#admin-link").hidden = !(access.ok && access.data.canManage);
   }
   applyProfile(state.profile);
   if (signedIn()) remember(KNOWN_KEY, "1");
