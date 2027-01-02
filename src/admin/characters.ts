@@ -2,7 +2,7 @@
 import { api, errorText, h, $, setStatus, dateTime, on, onSubmit, busy, button, dataTable, CHANNEL } from "../ui.ts";
 import { formatBytes, LIMITS } from "../served/atlas.ts";
 import { playWalk } from "../walk-preview.ts";
-import { admin, load } from "./state.ts";
+import { admin, load, tabShown } from "./state.ts";
 import { setSectionBadge } from "./sections.ts";
 // Shapes of the /api/assets, /api/pets and /api/sprites bodies; each place that keeps one casts it once.
 type CustomItem = {
@@ -80,17 +80,60 @@ export async function loadCustom() {
 }
 
 // ---------- viewer sprites (server/sprites.ts): approve or turn down what viewers sent; remove approved ones ----------
-export async function loadSprites() {
-  const r = await api("/api/sprites/" + CHANNEL),
-    pendingBox = $("#sprite-pending"),
-    liveBox = $("#sprite-live");
-  if (!r.ok) {
-    pendingBox.replaceChildren(h("p", { class: "muted small" }, "Couldn't list viewer sprites: " + errorText(r)));
-    liveBox.replaceChildren();
-    return;
-  }
-  // /api/sprites/:channel body
-  const { pending = [], live = [] } = r.data as { pending?: Sprite[]; live?: Sprite[] };
+const LIVE_CHUNK = 50;
+let spriteLive: Sprite[] = [],
+  liveShown = LIVE_CHUNK,
+  liveLoaded = false,
+  liveLoading = false,
+  pendingKey = "";
+const thumb = (x: Sprite) =>
+  h("img", {
+    class: "sprite-thumb",
+    loading: "lazy", // before src: a load counts as a mod's look (!charac approve), so only a picture on screen loads
+    src: "/api/sprites/" + CHANNEL + "/" + x.id,
+    alt: x.label,
+    width: 64,
+    height: 64,
+  });
+const walkCell = (x: Sprite, onReady?: () => void) => {
+  const frameW = x.width + 64,
+    frameH = x.height,
+    canvas = h("canvas", {
+      class: "sprite-walk",
+      width: frameW,
+      height: frameH,
+      "aria-hidden": "true",
+    }),
+    note = h("span", { class: "status error small", role: "status" }),
+    strip = h("img", {
+      class: "sprite-walk-strip",
+      alt: x.label + " walk frames",
+      loading: "lazy",
+    });
+  let stop: (() => void) | null = null;
+  const fail = () => {
+    stop?.();
+    note.textContent = "Walk frames did not load";
+  };
+  strip.addEventListener("load", () => {
+    if (strip.naturalWidth !== 4 * frameW || strip.naturalHeight !== frameH) return fail();
+    stop = playWalk(canvas, strip, frameW, frameH);
+    onReady?.();
+  });
+  strip.addEventListener("error", fail);
+  strip.src = "/api/sprites/" + CHANNEL + "/" + x.id + "_walk";
+  return h("div", { class: "sprite-walk-cell" }, canvas, strip, note);
+};
+// the login only when it isn't just the display name in other letter case
+const who = (x: Sprite) => [
+  x.displayName || x.username,
+  x.displayName && x.username && x.displayName.toLowerCase() !== x.username.toLowerCase()
+    ? [h("br"), h("span", { class: "muted small" }, x.username)]
+    : null,
+];
+const review = (x: Sprite, action: "approve" | "reject" | "remove", text: string, cls = "btn btn-small") =>
+  button(text, (b) => reviewSprite(x, action, b), { class: cls });
+function setSpritePending(pending: Sprite[]) {
   $("#sprite-count").textContent = "(" + pending.length + ")";
   $("#tab-characters").textContent = pending.length ? "Characters (" + pending.length + ")" : "Characters";
   // the switcher says how many wait without opening the section (src/admin/sections.ts)
@@ -100,53 +143,9 @@ export async function loadSprites() {
     pending.length ? pending.length + " waiting" : "",
     pending.length ? "warning" : "",
   );
-  const thumb = (x: Sprite) =>
-    h("img", {
-      class: "sprite-thumb",
-      loading: "lazy", // before src: a load counts as a mod's look (!charac approve), so only a picture on screen loads
-      src: "/api/sprites/" + CHANNEL + "/" + x.id,
-      alt: x.label,
-      width: 64,
-      height: 64,
-    });
-  const walkCell = (x: Sprite, onReady?: () => void) => {
-    const frameW = x.width + 64,
-      frameH = x.height,
-      canvas = h("canvas", {
-        class: "sprite-walk",
-        width: frameW,
-        height: frameH,
-        "aria-hidden": "true",
-      }),
-      note = h("span", { class: "status error small", role: "status" }),
-      strip = h("img", {
-        class: "sprite-walk-strip",
-        alt: x.label + " walk frames",
-        loading: "lazy",
-      });
-    let stop: (() => void) | null = null;
-    const fail = () => {
-      stop?.();
-      note.textContent = "Walk frames did not load";
-    };
-    strip.addEventListener("load", () => {
-      if (strip.naturalWidth !== 4 * frameW || strip.naturalHeight !== frameH) return fail();
-      stop = playWalk(canvas, strip, frameW, frameH);
-      onReady?.();
-    });
-    strip.addEventListener("error", fail);
-    strip.src = "/api/sprites/" + CHANNEL + "/" + x.id + "_walk";
-    return h("div", { class: "sprite-walk-cell" }, canvas, strip, note);
-  };
-  // the login only when it isn't just the display name in other letter case
-  const who = (x: Sprite) => [
-    x.displayName || x.username,
-    x.displayName && x.username && x.displayName.toLowerCase() !== x.username.toLowerCase()
-      ? [h("br"), h("span", { class: "muted small" }, x.username)]
-      : null,
-  ];
-  const review = (x: Sprite, action: "approve" | "reject" | "remove", text: string, cls = "btn btn-small") =>
-    button(text, (b) => reviewSprite(x, action, b), { class: cls });
+}
+function renderPendingSprites(pending: Sprite[]) {
+  const pendingBox = $("#sprite-pending");
   pendingBox.replaceChildren(
     pending.length
       ? dataTable(
@@ -187,21 +186,74 @@ export async function loadSprites() {
         )
       : h("p", { class: "muted small" }, "Nothing waiting."),
   );
+}
+// Approved sprites are shown 50 at a time; Show more reaches the older ones so every one can still be removed.
+function renderLiveSprites() {
+  const liveBox = $("#sprite-live");
+  if (!spriteLive.length) {
+    liveBox.replaceChildren(h("p", { class: "muted small" }, "None yet."));
+    return;
+  }
+  const shown = spriteLive.slice(0, liveShown),
+    more = spriteLive.length - shown.length;
   liveBox.replaceChildren(
-    live.length
-      ? dataTable(
-          ["Sprite", "Name", "Viewer", "Approved by", "Approved", ""],
-          live.map((x) => [
-            x.walkOk ? h("div", { class: "sprite-cell" }, thumb(x), walkCell(x)) : thumb(x),
-            x.label,
-            who(x),
-            x.reviewedBy,
-            dateTime(x.reviewedAt),
-            review(x, "remove", "Remove", "btn btn-small btn-danger"),
-          ]),
-        )
-      : h("p", { class: "muted small" }, "None yet."),
+    dataTable(
+      ["Sprite", "Name", "Viewer", "Approved by", "Approved", ""],
+      shown.map((x) => [
+        x.walkOk ? h("div", { class: "sprite-cell" }, thumb(x), walkCell(x)) : thumb(x),
+        x.label,
+        who(x),
+        x.reviewedBy,
+        dateTime(x.reviewedAt),
+        review(x, "remove", "Remove", "btn btn-small btn-danger"),
+      ]),
+    ),
+    ...(more
+      ? [
+          h(
+            "div",
+            { class: "toolbar section" },
+            button("Show " + Math.min(LIVE_CHUNK, more) + " more", () => {
+              liveShown += LIVE_CHUNK;
+              renderLiveSprites();
+            }),
+          ),
+        ]
+      : []),
   );
+}
+export async function loadSprites(pendingOnly = false) {
+  const r = await api("/api/sprites/" + CHANNEL),
+    pendingBox = $("#sprite-pending"),
+    liveBox = $("#sprite-live");
+  if (!r.ok) {
+    pendingBox.replaceChildren(h("p", { class: "muted small" }, "Couldn't list viewer sprites: " + errorText(r)));
+    liveBox.replaceChildren();
+    return;
+  }
+  // /api/sprites/:channel body
+  const { pending = [], live = [] } = r.data as { pending?: Sprite[]; live?: Sprite[] };
+  setSpritePending(pending);
+  const key = pending
+    .map((x) => [x.id, x.label, x.displayName, x.username, x.hasWalk, x.ai, x.createdAt].join(":"))
+    .join("|");
+  if (key !== pendingKey) {
+    pendingKey = key;
+    renderPendingSprites(pending);
+  }
+  if (pendingOnly) return;
+  spriteLive = live;
+  liveLoaded = true;
+  liveShown = Math.max(LIVE_CHUNK, Math.min(liveShown, spriteLive.length));
+  renderLiveSprites();
+}
+// Page load only needs the pending count; the approved list is fetched and drawn when Characters first opens.
+export function showSprites() {
+  if (!tabShown("characters") || liveLoaded || liveLoading) return;
+  liveLoading = true;
+  loadSprites().finally(() => {
+    liveLoading = false;
+  });
 }
 async function reviewSprite(x: Sprite, action: "approve" | "reject" | "remove", b: HTMLButtonElement, walk?: boolean) {
   const ask = `Remove ${x.label}? ${x.displayName} goes back to the default character if they wear it.`;

@@ -23,6 +23,7 @@ import {
 } from "./state.ts";
 import { setSliderSaving, syncSizeControl } from "./picks.ts";
 import { renderControlRoom } from "./control-room.ts";
+import { currentSection, onSectionChange } from "./sections.ts";
 
 export function renderSummary() {
   const a = admin(),
@@ -218,9 +219,20 @@ const removeButton = (p: AdminPlayer | LeaderRow, key: string) =>
           ),
         { class: "btn btn-small btn-danger", "data-key": key + p.userId, "aria-label": "Remove " + who(p) },
       );
+// The leaderboard and crown-out arrays keep their identity between snapshots, so only a new answer redraws them.
+let lastRanks: LeaderRow[] | null = null,
+  lastCrown: { userId: string; username: string; displayName: string }[] | null | undefined = null;
+// An unmounted tab (a unit test's stub DOM) has no sections, so every section counts as shown.
+const inSection = (tab: string, key: string) => {
+  const open = currentSection(tab);
+  return !open || open === key;
+};
 export function renderRanks() {
-  if (!tabShown("players")) return;
-  const rows = S.leaderboard.map((p, i) =>
+  if (!tabShown("players") || !inSection("players", "ranks")) return;
+  const board = S.leaderboard;
+  if (board === lastRanks) return;
+  lastRanks = board;
+  const rows = board.map((p, i) =>
     row(
       [
         i + 1,
@@ -501,8 +513,11 @@ onSubmit("#pair-form", async () => {
 });
 // The weekly crown race: who a mod took out of it (server/crown.ts setCrownOut), each with a way back in.
 export function renderCrownOut() {
-  if (!tabShown("players")) return;
-  const rows = (admin().crownOut || []).map((p) =>
+  if (!tabShown("players") || !inSection("players", "crown")) return;
+  const out = admin().crownOut;
+  if (out === lastCrown) return;
+  lastCrown = out;
+  const rows = (out || []).map((p) =>
     row([
       p.displayName || p.username,
       button("Put back", (b) => setCrownOut(b, p.username, false), {
@@ -513,6 +528,10 @@ export function renderCrownOut() {
   );
   fillTable("crown-out", rows, 2, "Nobody: every fighter is in the race.");
 }
+onSectionChange("players", (key) => {
+  if (key === "ranks") renderRanks();
+  if (key === "crown") renderCrownOut();
+});
 async function setCrownOut(b: HTMLButtonElement, username: string, out: boolean) {
   const status = $("#crown-out-status");
   setStatus(status, "Saving…");

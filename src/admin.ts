@@ -20,7 +20,7 @@ import { parseAccess, parseAnswer, parseSession } from "./parse.ts";
 import { S, BARE, RENDER, gate, load, loadLeaderboard, connectLive, openTabSection } from "./admin/state.ts";
 import { renderSummary, renderDuels, renderPlayers, renderRanks, renderCrownOut } from "./admin/arena.ts";
 import { renderConfig, renderHistory } from "./admin/rules.ts";
-import { renderUsage, loadCustom, loadPets, loadSprites, mountUploads } from "./admin/characters.ts";
+import { renderUsage, loadCustom, loadPets, loadSprites, showSprites, mountUploads } from "./admin/characters.ts";
 import { renderChat, renderChecklist, renderCheckinTest, noteBotJoined, openSetupStep } from "./admin/stream.ts";
 import { renderOverlayLinks } from "./setup.ts";
 import { renderBotCommands, renderPoints, renderPower } from "./admin/channel.ts";
@@ -54,7 +54,7 @@ RENDER.all = [
   renderPower,
 ];
 RENDER.ranks = [renderRanks, renderHistory];
-RENDER.tables = [renderPlayers, renderRanks, renderCrownOut, renderHistory];
+RENDER.tables = [renderPlayers, renderRanks, renderCrownOut, renderHistory, showSprites];
 
 skyBackdrop();
 applyChannel();
@@ -180,11 +180,12 @@ async function init() {
   initTermsNotice();
   $("#dev-link").hidden = $("#dev-section").hidden = !S.access.owner;
   $("#owner-chat").hidden = !S.access.owner || CHANNEL !== site.defaultChannel;
-  const [loaded] = await Promise.all([load(), loadLeaderboard(), loadCustom(), loadPets(), loadSprites()]);
+  const [loaded] = await Promise.all([load(), loadLeaderboard(), loadCustom(), loadPets(), loadSprites(true)]);
   // every control reads S.admin, so without the arena the gate stays up (load already gated a 401 or 403)
   if (!S.admin)
     return loaded === false ? retry("Couldn't load the arena right now. Try again in a minute.") : undefined;
   if (S.admin.channelState !== "paused") connectLive();
+  showSprites(); // a link straight to the Characters tab loads its approved list now
   const params = new URLSearchParams(location.search);
   for (const [name, { status, section, texts }] of Object.entries(RETURNS)) {
     const value = params.get(name),
