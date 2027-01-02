@@ -128,7 +128,7 @@ test("Show overlay off: loot drops still open and roll", async (t) => {
   const tw = fakeTwitch(t);
   const r = await botRoom({ ...tw.env, ...LOOT }, "alice");
   await r.devLive(true);
-  assert.equal((await r.cfg({ overlayShown: false })).body.ok, true);
+  assert.equal((await r.cfg({ overlayShown: false, lootNothingPct: 0 })).body.ok, true);
   assert.equal(await r.line("u2", "modmia", "!drop", { mod: true }), "");
   assert.match(await r.line("u1", "alice", "!loot"), /^@alice grabbed (\$\d+|the .+) from the loot drop!$/);
   assert.equal(lootRolls(r).length, 1, "the roll happened while the overlay was hidden");

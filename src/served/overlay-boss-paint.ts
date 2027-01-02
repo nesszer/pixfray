@@ -237,7 +237,7 @@ export function drawBossBack(clock: number) {
   ctx.translate(Math.round(bf.x + shift), Math.round(FLOOR_Y()));
   if (bf.tilt) ctx.rotate(bf.tilt);
   ctx.scale(bf.mirror * m.scale, m.scale);
-  const filter = bf.tinted ? FLASH_FILTER.hit : isRaging(b) ? RAGE_FILTER : "";
+  const filter = bf.tinted ? FLASH_FILTER.hit : switches.overlayFx && isRaging(b) ? RAGE_FILTER : "";
   const tinted = filter ? recoloredFrame(sprite.image, bf.frame, "", filter) : null;
   if (tinted) ctx.drawImage(tinted, 0, 0, tinted.width, tinted.height, -m.centerX, -m.bottomY, bf.frame.w, bf.frame.h);
   else

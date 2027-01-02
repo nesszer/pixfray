@@ -19,6 +19,7 @@ import type { LootRow } from "../server/loot.ts";
 const PRICES = {
   lootOwnedCommon: 25,
   lootOwnedRare: 50,
+  lootNothingPct: 0,
   tauntPrice: 10,
   titlePrice: 15,
   recolorPrice: 20,
@@ -77,11 +78,59 @@ test("rollLoot band endpoints: $3 and $8 in band 1, $10 and $25 in band 2", () =
   assert.deepEqual(roll(9199, 0.9999), { outcome: "dollars", dollars: 25 });
 });
 
+test("rollLoot nothing: lootNothingPct% of rolls find nothing, taken out of $3-8; the good bands keep their odds", () => {
+  const count = (nothing: number, luck = 0) => {
+    const c = { nothing: 0, band1: 0, band2: 0, band3: 0, loot: 0, common: 0, rare: 0 };
+    for (let n = 0; n < 10000; n++) {
+      const r = rollLoot(at(n), {}, { ...PRICES, lootNothingPct: nothing }, luck);
+      if (r.outcome === "nothing") c.nothing += 1;
+      else if (r.outcome === "cosmetic") c[r.tier] += 1;
+      else if (r.dollars <= 8) c.band1 += 1;
+      else if (r.dollars <= 25) c.band2 += 1;
+      else c.band3 += 1;
+    }
+    return c;
+  };
+  assert.deepEqual(count(25), {
+    nothing: 2500,
+    band1: 4900,
+    band2: 1800,
+    band3: 400,
+    loot: 100,
+    common: 250,
+    rare: 50,
+  });
+  // luck widens the good bands out of $3-8; nothing stays 25%.
+  assert.deepEqual(count(25, 100), {
+    nothing: 2500,
+    band1: 2300,
+    band2: 3600,
+    band3: 800,
+    loot: 200,
+    common: 500,
+    rare: 100,
+  });
+  assert.deepEqual(rollLoot(at(2499), {}, { ...PRICES, lootNothingPct: 25 }), { outcome: "nothing" });
+  assert.equal(
+    rollLoot(at(2500), {}, { ...PRICES, lootNothingPct: 25 }).outcome,
+    "dollars",
+    "the $3-8 band starts at 2500",
+  );
+  // 100% nothing is capped so the good bands still fit: 74% at luck 0.
+  assert.deepEqual(rollLoot(at(7399), {}, { ...PRICES, lootNothingPct: 100 }), { outcome: "nothing" });
+  assert.equal(rollLoot(at(7400), {}, { ...PRICES, lootNothingPct: 100 }).outcome, "dollars");
+  // nothing and luck together never push out the good bands: nothing is capped at 100% - the good bands.
+  const full = count(100, 100);
+  assert.equal(full.nothing, 4800, "capped so the 5200 luck-widened good bands still fit");
+  assert.equal(full.band2 + full.band3 + full.loot + full.common + full.rare, 5200);
+});
+
 test("rollLoot luck: 25 widens each good band by a quarter (6750, 2250, 500, 125, 313, 62); 100 doubles them; 0 is the default", () => {
   const count = (luck: number) => {
     const c = { band1: 0, band2: 0, band3: 0, loot: 0, common: 0, rare: 0 };
     for (let n = 0; n < 10000; n++) {
       const r = rollLoot(at(n), {}, PRICES, luck);
+      if (r.outcome === "nothing") throw new Error("no nothing band with lootNothingPct 0");
       if (r.outcome === "cosmetic") c[r.tier] += 1;
       else if (r.dollars <= 8) c.band1 += 1;
       else if (r.dollars <= 25) c.band2 += 1;
@@ -139,7 +188,7 @@ test("rollLoot loot-only band: only the loot-only items, any shop price; all own
   assert.ok(!COSMETICS.petcolor.some((x) => x.id === "rainbow"), "Rainbow is not a pet color");
   const won = new Set<string>();
   for (let i = 0; i < 12; i++) {
-    const r = rollLoot(at(9600, (i + 0.5) / 12), {}, { lootOwnedCommon: 25, lootOwnedRare: 50 }); // no shop prices
+    const r = rollLoot(at(9600, (i + 0.5) / 12), {}, { lootOwnedCommon: 25, lootOwnedRare: 50, lootNothingPct: 0 }); // no shop prices
     assert.ok(r.outcome === "cosmetic" && r.tier === "loot" && r.price === 0, JSON.stringify(r));
     if (r.outcome === "cosmetic") won.add(r.kind + ":" + r.id);
   }
@@ -193,6 +242,10 @@ test("rollLoot never gives pets or pet colors, and a kind with no price is never
 
 test("lootSummary: every winner named with the prize, 'and N more' within 300 characters, or nobody; then when it's back", () => {
   assert.equal(lootSummary([], null), "Nobody grabbed the loot drop and it flew away.");
+  assert.equal(
+    lootSummary([], 15, 2),
+    "The loot drop flew away. Everyone who opened the chest found nothing. Back in about 15 min.",
+  );
   assert.equal(lootSummary([], 15), "Nobody grabbed the loot drop and it flew away. Back in about 15 min.");
   const money = (login: string, dollars: number): LootRow => ({
     login,
@@ -271,12 +324,14 @@ test("lootClaimText: the reply names the prize; a fully owned tier says why it p
     lootClaimText("ann", { outcome: "owned_all", dollars: 50, tier: "loot" }, ""),
     "@ann already owns every loot-only cosmetic, so the loot drop paid $50!",
   );
+  assert.equal(lootClaimText("ann", { outcome: "nothing" }, ""), "@ann opened the chest and found... nothing!");
 });
 
 test("compact loot lines (botCompact): the drop opens and the claim is one short line", () => {
   assert.equal(lootOpenText(60, true), "Loot drop! Type !loot (60 s)");
   assert.equal(lootClaimText("pix", { outcome: "dollars", dollars: 7 }, "", true), "@pix got $7!");
   assert.equal(lootClaimText("pix", { outcome: "owned_all", dollars: 25, tier: "common" }, "", true), "@pix got $25!");
+  assert.equal(lootClaimText("pix", { outcome: "nothing" }, "", true), "@pix found an empty chest!");
 });
 
 test("lootChannels: a JSON list of logins, lowercased; anything else runs no drops", () => {

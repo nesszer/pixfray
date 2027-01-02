@@ -316,6 +316,7 @@ const ADMIN_CONFIG = {
   bossWinDollars: opt(num),
   bossLossDollars: opt(num),
   bossAuto: opt(bool),
+  bossSounds: opt(str),
   reminderMin: opt(num),
   quickDuel: opt(bool),
   abilities: opt(mapOf(numMap)),

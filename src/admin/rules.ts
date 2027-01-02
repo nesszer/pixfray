@@ -5,8 +5,28 @@ import type { Admin, AdminConfig as Config } from "../parse.ts";
 import { S, admin, liveChat, nameOf, act, post, load, fillTable, openTabSection } from "./state.ts";
 import { currentSection, sectionLabel, setSectionBadge, onSectionChange } from "./sections.ts";
 import { OVERLAY_SWITCHES, settingOn } from "../served/switches.ts";
+import { BOSS_SOUND_STYLES } from "../served/boss-sound-styles.ts";
 
-type NumberField = { key: string; label: string; unit: string; min: number; max: number; ms?: true; bool?: never };
+type NumberField = {
+  key: string;
+  label: string;
+  unit: string;
+  min: number;
+  max: number;
+  ms?: true;
+  bool?: never;
+  choices?: never;
+};
+/** One of a few named values; the first is the default. */
+type ChoiceField = {
+  key: string;
+  label: string;
+  choices: readonly (readonly [string, string])[];
+  hint: string;
+  bool?: never;
+  ms?: never;
+  unit?: never;
+};
 type BoolField = {
   key: string;
   label: string;
@@ -16,8 +36,9 @@ type BoolField = {
   defaultOn?: boolean | undefined;
   ms?: never;
   unit?: never;
+  choices?: never;
 };
-type Field = NumberField | BoolField;
+type Field = NumberField | BoolField | ChoiceField;
 type Label = {
   key?: string;
   label: string;
@@ -27,6 +48,7 @@ type Label = {
   ms?: true;
   bool?: true;
   defaultOn?: boolean | undefined;
+  choices?: readonly (readonly [string, string])[] | undefined;
 };
 // The Rules section each group's fieldsets sit in (admin/index.html, src/admin/sections.ts). "history", the version
 // list, is not part of this form.
@@ -127,6 +149,7 @@ const GROUPS: {
     fields: [
       { key: "lootEveryMin", label: "Loot drop every (0 = off)", unit: "min", min: 0, max: 240 },
       { key: "lootWindowSec", label: "Loot window", unit: "s", min: 10, max: 300 },
+      { key: "lootNothingPct", label: "Chance of getting nothing", unit: "%", min: 0, max: 100 },
       { key: "lootStreamerLuck", label: "Streamer's better loot odds (0 = none)", unit: "%", min: 0, max: 100 },
       { key: "lootOwnedCommon", label: "Common win, all owned", unit: "$", min: 1, max: 500 },
       { key: "lootOwnedRare", label: "Rare win, all owned", unit: "$", min: 1, max: 500 },
@@ -150,6 +173,12 @@ const GROUPS: {
         bool: true,
         defaultOn: true,
         hint: "While you're live, one comes every 45 to 60 minutes if at least 3 people are watching. !boss works either way, and both share the limit of 5 a day",
+      },
+      {
+        key: "bossSounds",
+        label: "Boss sounds",
+        choices: BOSS_SOUND_STYLES,
+        hint: "You hear them only while Duel sounds is on, in the Control room",
       },
       { key: "bossSec", label: "Boss fight lasts", unit: "s", min: 30, max: 300 },
       { key: "bossWinDollars", label: "Each hitter gets when chat wins", unit: "$", min: 0, max: 500 },
@@ -220,6 +249,7 @@ function show(key: string, v: unknown) {
   const f = LABELS[key];
   if (v === undefined) return "—";
   if (key === "enabled" || f?.bool) return v ? "on" : "off";
+  if (f?.choices) return (f.choices.find(([id]) => id === v)?.[1] ?? String(v)).split(":")[0] ?? "";
   // ms fields hold numbers
   if (f?.ms) return seconds(v as number);
   // a number, or text for a value the server sent as text
@@ -283,7 +313,10 @@ export function renderConfig() {
   }
   // A rebuild replaces every input, so the caret goes back to the field it was in.
   const focused = document.activeElement;
-  const focusId = focused instanceof HTMLInputElement && fields.contains(focused) ? focused.id : "";
+  const focusId =
+    (focused instanceof HTMLInputElement || focused instanceof HTMLSelectElement) && fields.contains(focused)
+      ? focused.id
+      : "";
   editedBase = a.configVersion;
   editedConfig = config;
   const panes = new Map<HTMLElement, HTMLElement[]>();
@@ -319,6 +352,20 @@ export function renderConfig() {
                 ),
                 h("p", { class: "hint" }, f.hint),
               );
+            if (f.choices)
+              return h(
+                "div",
+                {},
+                h("label", { for: id }, f.label),
+                h(
+                  "select",
+                  { id, "data-key": f.key },
+                  f.choices.map(([v, text]) =>
+                    h("option", { value: v, selected: v === (value ?? f.choices[0]?.[0]) }, text),
+                  ),
+                ),
+                h("p", { class: "hint" }, f.hint),
+              );
             const k = f.ms ? 1000 : 1;
             return h(
               "div",
@@ -348,11 +395,13 @@ export function renderConfig() {
   syncConfigButtons();
   if (focusId) $<HTMLInputElement | null>("#" + CSS.escape(focusId))?.focus({ preventScroll: true });
 }
-function readField(input: HTMLInputElement): { value?: unknown; error?: string } {
+type RuleInput = HTMLInputElement | HTMLSelectElement;
+function readField(input: RuleInput): { value?: unknown; error?: string } {
   // the inputs carry a FIELDS key in data-key (renderConfig), so the entry is a Field
   const f = LABELS[input.dataset.key!] as Field,
     raw = input.value.trim(),
     n = Number(raw);
+  if (input instanceof HTMLSelectElement || f.choices) return { value: input.value };
   if (f.bool) return { value: input.checked };
   if (raw === "" || !Number.isFinite(n)) return { error: f.label + " needs a number." };
   const value = f.ms ? Math.round(n * 1000) : n;
@@ -362,7 +411,7 @@ function readField(input: HTMLInputElement): { value?: unknown; error?: string }
   return { value };
 }
 // A wrong value, the input holding it, and the Rules section a reader has to open to fix it.
-type RuleError = { message: string; input: HTMLInputElement; section: string };
+type RuleError = { message: string; input: RuleInput; section: string };
 type SectionTally = { changed: number; errors: number };
 function buildPatch(): {
   patch: Record<string, unknown>;
@@ -373,7 +422,7 @@ function buildPatch(): {
     errors: RuleError[] = [],
     bySection: Record<string, SectionTally> = {};
   const tally = (section: string): SectionTally => (bySection[section] ??= { changed: 0, errors: 0 });
-  for (const input of fields.querySelectorAll<HTMLInputElement>("input[data-key]")) {
+  for (const input of fields.querySelectorAll<RuleInput>("[data-key]")) {
     // the selector asks for a data-key
     const key = input.dataset.key!,
       // every data-key here was rendered from GROUPS, so it has a section
@@ -381,7 +430,7 @@ function buildPatch(): {
       counts = tally(section),
       r = readField(input),
       f = LABELS[key],
-      saved = f?.bool ? settingOn(get(editedConfig, key), f) : get(editedConfig, key);
+      saved = f?.bool ? settingOn(get(editedConfig, key), f) : (get(editedConfig, key) ?? f?.choices?.[0]?.[0]);
     input.setCustomValidity(r.error || "");
     if (r.error) input.setAttribute("aria-invalid", "true");
     else input.removeAttribute("aria-invalid");

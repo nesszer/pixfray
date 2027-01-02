@@ -59,6 +59,8 @@ export const DEFAULT_CONFIG = {
   // Minutes between automatic loot drops while live (0 = off, else 10 to 240), and the seconds a drop's !loot window stays open.
   lootEveryMin: 30,
   lootWindowSec: 60,
+  // Percent of !loot rolls that find nothing at all, taken out of the $3-8 band (0 to 100).
+  lootNothingPct: 25,
   // Percent wider good bands (everything but $3-8) for the channel's broadcaster's own !loot (0 = none).
   lootStreamerLuck: 100,
   // What a loot roll pays a viewer who already owns every cosmetic of the tier it landed on (common, rare).
@@ -72,6 +74,7 @@ export const DEFAULT_CONFIG = {
   bossLossDollars: 3,
   // Whether a boss also comes by itself while live, every 45 to 60 minutes with 3 or more viewers (server/boss.ts).
   bossAuto: true,
+  bossSounds: "classic", // types/boss-sounds.ts
   // Whether open overlays show anything on stream: off hides fighters, effects and sound (also off when the link has show=0).
   overlayShown: true,
   // Whether open overlays show chat bubbles and win taunts over fighters (also off when the link has bubbles=0).
@@ -429,8 +432,8 @@ export type Snapshot = {
 };
 
 /** A loot drop as overlays show it (the snapshot's loot and the live { type: "loot" } message): when its window opened and
- * closes, both 0 while none is open or the channel's lootOverlay is off, and each paying grab, with the prize as chat reads
- * it ("$7", "the Ocean recolor"). */
+ * closes, both 0 while none is open or the channel's lootOverlay is off, and each roll, with the prize as chat reads
+ * it ("$7", "the Ocean recolor"; "nothing" for an empty one). */
 export type LootShow = {
   openedAt: number;
   closesAt: number;
