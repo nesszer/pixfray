@@ -8,6 +8,7 @@ import { clientNetwork } from "../server/client-network.ts";
 import { AuthStore } from "../server/auth.ts";
 import { logRoomError } from "../server/developer.ts";
 import { createInitialState } from "../server/game.ts";
+import { processChatMessage } from "../server/room-bot.ts";
 import { asEnv, fakeCtx, fakeSql, fullStats, must } from "./fakes.ts";
 import type { FakeSocketLike, FakeSql, Loose } from "./fakes.ts";
 import { shortWaits } from "./short-waits.ts";
@@ -1014,6 +1015,92 @@ test("state cache: game_state is read once per room instance; each read is a fre
   const reread = new TestRoom(fakeCtx({ sql }), asEnv({ INTERNAL_SECRET: SECRET }));
   assert.deepEqual(afterWrite, reread.state());
   assert.equal(reread.state().nextDuelId, 1, "NaN reads back as the default");
+});
+
+test("state cache: a chat line reuses the cached normalized state without a clone or a second normalize", async () => {
+  const r = room();
+  await r.saveAll("alice");
+  r.edit((s) => {
+    s.chat.connected = true;
+    s.chat.subscriptionId = "sub-1";
+    s.chat.lastSeen = 0;
+  });
+  r.state(); // warm the state cache
+  const now = 1_800_000_000_000;
+  const message = (userId: string, login: string, displayName: string, at: number) => ({
+    messageId: "m-" + userId + "-" + at,
+    timestamp: at,
+    subscription: { id: "sub-1", status: "enabled" },
+    event: {
+      chatter_user_id: userId,
+      chatter_user_login: login,
+      chatter_user_name: displayName,
+      message_id: "m-" + userId + "-" + at,
+      message: { text: "hello there" },
+      color: "#FF4500",
+    },
+  });
+  // Warm the room's tracker (its first read parses counts once) before counting this line's work.
+  // as: processChatMessage accepts the event fields the test message fixture carries.
+  processChatMessage(r, "nesszerra", message("u98", "warm", "Warm", now - 1000) as never, now - 1000, null);
+  const realParse = JSON.parse,
+    realStringify = JSON.stringify,
+    realClone = globalThis.structuredClone;
+  let parses = 0,
+    stringifies = 0,
+    clones = 0;
+  // as: the test wrapper has the same signature as JSON.parse.
+  JSON.parse = ((...args: Parameters<typeof JSON.parse>) => (parses++, realParse(...args))) as typeof JSON.parse;
+  // as: the test wrapper has the same signature as JSON.stringify.
+  JSON.stringify = ((...args: Parameters<typeof JSON.stringify>) => (
+    stringifies++,
+    realStringify(...args)
+  )) as typeof JSON.stringify; // as: same signature as JSON.stringify
+  // as: the test wrapper has the same signature as structuredClone.
+  globalThis.structuredClone = ((value: unknown, options?: StructuredSerializeOptions) => (
+    clones++,
+    realClone(value, options)
+  )) as typeof structuredClone; // as: same signature as structuredClone
+  let outcome: ReturnType<typeof processChatMessage>;
+  try {
+    // as: processChatMessage accepts the event fields the test message fixture carries.
+    outcome = processChatMessage(r, "nesszerra", message("u99", "newbie", "Newbie", now) as never, now, null);
+  } finally {
+    JSON.parse = realParse;
+    JSON.stringify = realStringify;
+    globalThis.structuredClone = realClone;
+  }
+  assert.equal(outcome.changed, true);
+  assert.equal(clones, 0, "takeState returns the cached state, no structuredClone");
+  // writeState parses the saved text once and createInitialState clones the new-channel config once.
+  assert.ok(parses <= 2, "no redundant normalize parse, got " + parses);
+  assert.ok(stringifies <= 5, "writeState plus the log lines stringify, got " + stringifies);
+  assert.equal(r.player("u99").displayName, "Newbie");
+  const saved = String(must(r.sql("SELECT document FROM game_state")[0]).document);
+  assert.ok(saved.includes("Newbie"));
+  assert.deepEqual(JSON.parse(saved).players, r.state().players, "saved bytes hold the same state readState returns");
+});
+
+test("state cache: a throw after taking the cached state rolls back and drops it", () => {
+  const r = room();
+  r.edit((s) => (s.round = 3));
+  const before = r.state();
+  assert.throws(
+    () =>
+      r.transaction(() => {
+        const state = r.takeState("nesszerra");
+        state.round = 99;
+        r.writeState(state);
+        assert.equal(r.readState("nesszerra").round, 99, "inside the transaction the write is seen");
+        throw new Error("boom");
+      }),
+    /boom/,
+  );
+  assert.deepEqual(r.state(), before);
+  assert.equal(r.sql("SELECT document FROM game_state")[0].document.includes('"round":3'), true);
+  // The next write starts from the rolled-back state, not the mutated cached object.
+  r.edit((s) => (s.round = 4));
+  assert.equal(r.state().round, 4);
 });
 
 test("state cache: a transaction that throws rolls the write back, and the next read has the state from before it", () => {

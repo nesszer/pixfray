@@ -36,7 +36,8 @@ import type {
   Untrusted,
 } from "./model.ts";
 import { DEFAULT_CONFIG, duelInactivityMs } from "./model.ts";
-import { BOSS_CONFIG_CHECKS, cleanBossSounds } from "./boss.ts";
+import { BOSS_CONFIG_CHECKS } from "./boss.ts";
+import { ANNOUNCE, ON_STREAM, normalizeConfig } from "./config-normalize.ts";
 import { LOOT_CONFIG_CHECKS } from "./loot.ts";
 import { countDuel, duelDayFull, normalizeDuelDay } from "./duel-day.ts";
 import { duelHasUser, hasOpenDuel, isOpen, openDuels, pairKey, setDuel } from "./duel-day.ts";
@@ -73,9 +74,6 @@ const LEGACY_CONFIG = {
   },
 };
 
-// unknown[] so includes() can test values nobody has checked yet.
-const ANNOUNCE: readonly unknown[] = ["off", "top", "bottom"];
-const ON_STREAM: [number, number] = [15, 100];
 const MAX_ACTIVE_PLAYERS = 100;
 const MAX_RECENT_EVENTS = 100;
 const MAX_APPLIED_MESSAGE_IDS = 1_000;
@@ -128,40 +126,6 @@ function defaultProfile(userId: string, config: Config, now: number): Player {
 
 const boundedInt = (value: unknown, min: number, max: number): number | null =>
   Number.isInteger(value) && value >= min && value <= max ? value : null;
-
-function normalizeConfig(config: { [key: string]: unknown } | null | undefined): Config {
-  const merged: { [key: string]: unknown; abilities: { [name: string]: { [key: string]: unknown } } } = {
-    ...clone(DEFAULT_CONFIG),
-    ...(config && typeof config === "object" ? config : {}),
-    abilities: {
-      ...clone(DEFAULT_CONFIG.abilities),
-      ...(config?.abilities && typeof config.abilities === "object" ? config.abilities : {}),
-    },
-  };
-  for (const [key, value] of Object.entries(DEFAULT_CONFIG)) {
-    if (key === "abilities") continue;
-    if (typeof value === "boolean") merged[key] = Boolean(merged[key]);
-    else if (key === "announce") merged[key] = ANNOUNCE.includes(merged[key]) ? merged[key] : value;
-    else if (key === "maxOnStream")
-      merged[key] = Number.isInteger(merged[key]) ? Math.max(ON_STREAM[0], Math.min(ON_STREAM[1], merged[key])) : value;
-    else if (key === "overlaySize")
-      merged[key] = Number.isInteger(merged[key]) ? Math.max(24, Math.min(96, merged[key])) : value;
-    else if (!Number.isInteger(merged[key])) merged[key] = key === "bossSounds" ? cleanBossSounds(merged[key]) : value;
-  }
-  for (const [name, defaults] of Object.entries(DEFAULT_CONFIG.abilities)) {
-    const candidate = merged.abilities[name] ?? {};
-    merged.abilities[name] = {};
-    for (const [key, value] of Object.entries(defaults)) {
-      // set to {} just above
-      merged.abilities[name]![key] = Number.isInteger(candidate[key]) ? candidate[key] : value;
-    }
-  }
-  delete merged.relayLeaseMs;
-  delete merged.lootDropWaitMin; // !drop waited this long after the last drop until 0.41
-  delete merged.giveMaxPerStream; // !give's per-stream limit, removed 2026-12-05
-  // every field was checked above, or reset to its default
-  return merged as Config;
-}
 
 // New channels start Lively: a loot drop every 15 min and a !fray reminder every 30 min. Stored channels keep DEFAULT_CONFIG (30 and 0).
 const NEW_CHANNEL_CONFIG: Config = { ...DEFAULT_CONFIG, lootEveryMin: 15, reminderMin: 30 };
@@ -1397,8 +1361,14 @@ const EVENTS: {
   },
 };
 
-export function reduceGame(inputState: StoredState, event: GameEvent, now: number = Date.now()): ReduceOutput {
-  const state = normalizeGameState(inputState);
+export function reduceGame(
+  inputState: StoredState,
+  event: GameEvent,
+  now: number = Date.now(),
+  normalized = false,
+): ReduceOutput {
+  // normalized: the caller owns a fresh GameState from normalizeGameState or normalizeFreshGameState (readState/takeState).
+  const state = normalized ? (inputState as GameState) : normalizeGameState(inputState);
   const beforeRevision = state.revision;
   const step: Step = { now, didExpire: expireState(state, now), touched: false, dirty: [] };
   // Untyped callers (tests, old stored events) can name a type without a handler.
@@ -1428,6 +1398,18 @@ type StoredState = { [key: string]: unknown } | null | undefined;
 export function normalizeGameState(input: StoredState): GameState {
   const initial = createInitialState(input?.channel || site.defaultChannel);
   const state = { ...initial, ...(input && typeof input === "object" ? clone(input) : {}) };
+  return finishNormalizeState(state, input, initial);
+}
+
+// The same normalization for a fresh object nobody else holds (writeState's parsed stored text): no clone.
+export function normalizeFreshGameState(input: StoredState): GameState {
+  const initial = createInitialState(input?.channel || site.defaultChannel);
+  // as: the spread copies every stored field onto the initial state, then finishNormalizeState fills the rest.
+  const state = { ...initial, ...(input && typeof input === "object" ? input : {}) } as GameState;
+  return finishNormalizeState(state, input, initial);
+}
+
+function finishNormalizeState(state: GameState, input: StoredState, initial: GameState): GameState {
   state.channel = channelKeyOf(state.channel, site.defaultChannel);
   state.revision = Number.isInteger(state.revision) && state.revision >= 0 ? state.revision : 0;
   state.chat = { ...initial.chat, ...(state.chat && typeof state.chat === "object" ? state.chat : {}) };

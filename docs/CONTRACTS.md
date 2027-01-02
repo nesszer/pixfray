@@ -993,8 +993,11 @@ The channel Durable Object is split along these seams; each room module takes th
 
 `ChannelRoom` keeps the `game_state` row in memory (`stateCache`): `readStoredState` and `readState` select it once per
 instance, and `readState` hands each caller a `structuredClone` of the normalized state, so a caller may change it and
-only `writeState` saves it. `writeState` keeps the state it saved, normalized the way `readState` rebuilds it from the
-text (`normalizeGameState` copies through JSON), so the read after a write is a cache hit with no parse. Any transaction that may call `writeState` goes through `room.transaction(fn)`, which wraps
+only `writeState` saves it. Inside `room.transaction`, `advance` and `processChatMessage` take the cached normalized
+state without a clone (`takeState`) and pass it to `reduceGame` with `normalized` set, so a chat line does not
+re-normalize an already-normalized state; `writeState` replaces the cache with the state rebuilt from the saved text
+(`normalizeFreshGameState` parses the document once, with no second stringify/parse), so the read after a write is a
+cache hit with no parse. `normalizeConfig` spreads the default config and abilities instead of cloning them. Any transaction that may call `writeState` goes through `room.transaction(fn)`, which wraps
 `ctx.storage.transactionSync` and drops the cache when `fn` throws, so a rolled-back write is never read back (a unit
 test checks no other server file calls `transactionSync` beside `writeState`). `scheduleAlarm` skips `setAlarm` when the
 target equals the one this instance last set (`alarmAt`), and skips `deleteAlarm` when it already cleared it: each call
