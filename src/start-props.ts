@@ -75,6 +75,8 @@ export function buildCubes(max: number, shadows: boolean) {
     add(from.x, from.y, from.z, size, 3, color.set(tint)).path = { from, to, t: 0, span };
   }
   function move(dt: number) {
+    let lo = max,
+      hi = -1;
     for (let i = 0; i < max; i++) {
       const b = pool[i]!; // in range
       if (b.left <= 0) continue;
@@ -99,8 +101,15 @@ export function buildCubes(max: number, shadows: boolean) {
       }
       q4.setFromEuler(e3.set(b.turn.x + spin, b.turn.y + spin, b.turn.z));
       mesh.setMatrixAt(i, m4.compose(b.p, q4, s3.setScalar(b.left <= 0 ? 0 : b.size * Math.min(1, b.left * 3))));
+      if (i < lo) lo = i;
+      hi = i;
     }
-    mesh.instanceMatrix.needsUpdate = true;
+    if (hi >= 0) {
+      const attr = mesh.instanceMatrix;
+      // ranges add up until three uploads and clears them, so two moves before one draw both go out
+      attr.addUpdateRange(lo * 16, (hi - lo + 1) * 16);
+      attr.needsUpdate = true;
+    }
   }
   return { mesh, toss, burst, send, move };
 }
