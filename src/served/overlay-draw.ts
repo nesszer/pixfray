@@ -247,7 +247,7 @@ export function drawLabels(labels: Label[], bubbles: Bubble[], bars: Box[]): Box
 }
 
 // Worn on the face. A drawn knockout frame turns the face where no measure finds it, so these come off until it stands.
-const FACE_WEAR = new Set(["glasses", "shades", "monocle", "eyepatch", "mustache"]);
+const FACE_WEAR = new Set(["glasses", "shades", "monocle", "eyepatch", "mustache", "mask"]);
 // Lunge for attacks, knockback for hits and dodges, as a share of the size [normal, heavy]; on top of drawn frames too.
 const SWAY: Partial<Record<string, [number, number]>> = {
   attack: [0.3, 0.45],

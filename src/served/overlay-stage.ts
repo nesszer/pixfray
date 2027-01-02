@@ -2,7 +2,7 @@
 import { channelKey, effectiveSize, parseCap, parseSize, sanitizeColor } from "./text.ts";
 import { parseCosmeticSettings, warnOnce } from "./parse.ts";
 import type { ArenaChat, ArenaConfig, ArenaDuel, ArenaProfile, CosmeticField, CosmeticSettings } from "./parse.ts";
-import { ids, sprites } from "./overlay-sprites.ts";
+import { canWear, ids } from "./overlay-sprites.ts";
 import { openSpot, stageFit } from "./crowd.ts";
 import { pickAvatar } from "./lookalikes.ts";
 import { switchMap, switchOn } from "./switches.ts";
@@ -348,7 +348,7 @@ export function spawn(key: string, init: Partial<Player>) {
     y: 0,
     vy: 0,
     avatar:
-      saved.avatar && sprites.has(saved.avatar)
+      saved.avatar && canWear(saved.avatar)
         ? saved.avatar
         : pickAvatar(
             ids,

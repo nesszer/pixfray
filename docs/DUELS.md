@@ -95,6 +95,7 @@ The duel is rolled at once, the moment the challenge is accepted.
   still wins, and those names stay free for new custom commands.
 - A legendary pet gives +1 to 4 different stats, rolled at random when you buy it. You can reroll them
   once for free on the Fighter tab; the new set is always different. Not during a challenge or duel.
+- The shop has 28 built-in pets, from Common to Legendary, plus any the channel's mods upload.
 - A fighter can bring up to 3 pets at once: a lead pet and up to two more, in order. Every brought pet's stat
   boost adds up, on top of the level the channel allows (3 rare pets of one stat give up to 6 on that stat).
   Level sync counts the sum. A change of pets that changes the boost is refused during a challenge or duel, as before.
@@ -124,8 +125,10 @@ The duel is rolled at once, the moment the challenge is accepted.
 ## The chat boss
 
 - On channels that run chat bosses (production: the owner's channel; test: every channel), the broadcaster or a mod
-  can type `!boss` while the stream is live to bring one of six giants on stream: Golem, Frost Dragon, Ancient
-  Treant, Shuten Oni, Eight Head Serpent or Bronze Giant. The same boss never comes twice in a row. There is one boss
+  can type `!boss` while the stream is live to bring one of 18 giants on stream: Golem, Frost Dragon, Ancient
+  Treant, Shuten Oni, Eight Head Serpent, Bronze Giant, Lava Colossus, Thunder Titan, Void Devourer, Seraph, Skeleton
+  Lord, Stone Golem, Gashadokuro, Fallen Immortal, Jiaolong, Nine Tail Spirit, Jade Golem or Jade Treant. Viewers can
+  also pick the first six as fighters; the other 12 only ever appear as bosses. The same boss never comes twice in a row. There is one boss
   at a time and at most 5 a UTC day. A boss never opens while a loot drop is open or still owes its summary, and a
   loot drop never opens during a boss; an automatic drop that falls due then comes shortly after the boss ends. Each
   refusal gets one plain line.
