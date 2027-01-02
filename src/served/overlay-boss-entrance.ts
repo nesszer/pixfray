@@ -23,6 +23,7 @@ import {
   stepBossParticles,
 } from "./overlay-boss-particles.ts";
 import { drawBigName } from "./overlay-boss-name.ts";
+import { shockDuelists } from "./overlay-boss-shock.ts";
 
 export { scaleK, cellPx };
 export { clearDust, dustCount, spawnDust, stepDust, drawDust } from "./overlay-boss-particles.ts";
@@ -260,6 +261,9 @@ export function stepEntrance(b: EntranceBoss, m: Metrics, place: number, floorY:
     movable: (p) => movableFighter(p, clock),
   };
   spec.step(ctxObj);
+  once("duel-shock", spec.times.freezeEnd ?? spec.times.mainAt, () => {
+    if (switches.overlayFx) shockDuelists(place, spec.accent, clock);
+  });
   once("name", spec.times.nameAt, () => {
     if (!b.beatenEarly) playSound("hit");
   });

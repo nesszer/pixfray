@@ -93,7 +93,6 @@ export const TOMATO_COLORS: Record<string, string> = {
   G: "#4ade80",
   W: "#fecaca",
 };
-export const LABEL_OFFSETS = [-0.3, 0.3, 0, -0.42, 0.42, 0.14];
 
 // The six catalog bosses, same ids and labels as server/boss.ts BOSSES, for the demo's boss=<id> link option.
 export const DEMO_BOSSES: readonly (readonly [string, string])[] = [

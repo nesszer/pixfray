@@ -1135,7 +1135,7 @@ test("knock-back moves fighters away, clamps to the stage, lands on the floor an
   assert.ok(free.x < freeX, "control fighter keeps moving");
 });
 
-test("duelists, replays and knocked-out fighters are untouched by the whole entrance", () => {
+test("the landing shows on duelists and replays without moving them, and never touches the knocked out", () => {
   resetAll();
   const base = 1_900_000;
   const place = 1536;
@@ -1156,13 +1156,14 @@ test("duelists, replays and knocked-out fighters are untouched by the whole entr
     vy: p.vy,
     holdUntil: p.holdUntil,
     bubbleUntil: p.bubbleUntil,
-    floatText: p.floatText,
     anim: p.anim,
   });
   const before = [duel, opp, replay, replayOpp, ko].map(snap);
   for (const t of [150, 600, 1000, 1350, 1700, 2000, 2120, 2350, 2500]) bossFrame(base + t);
   const after = [duel, opp, replay, replayOpp, ko].map(snap);
-  assert.deepEqual(after, before, "duelists, replaying and KO fighters are never moved or marked");
+  assert.deepEqual(after, before, "duelists, replaying and KO fighters are never moved");
+  for (const p of [duel, opp, replay, replayOpp]) assert.equal(p.floatText?.text, "OOF!", "the landing shows on them");
+  assert.equal(ko.floatText, undefined, "a knocked-out fighter is not marked");
   assert.ok(free.vy < 0, "a free fighter at the same spot was affected");
   assert.ok(free.holdUntil >= base + 3150, "free fighter was held");
   assert.ok(free.floatText?.text === "!", "free fighter got the '!'");

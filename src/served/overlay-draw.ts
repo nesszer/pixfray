@@ -5,12 +5,12 @@ import { accessorySwing, resetPetMotion, stepPeriodMs, updatePetMotion } from ".
 import type { DrawnPet, PetMotionOutput } from "./pet-motion.ts";
 import { steadyHead } from "./steady-head.ts";
 import { recoloredFrame, sweepRecolored } from "./recolor-cache.ts";
+import { shockHop } from "./overlay-boss-shock.ts";
 import { drawLootBack, drawLootFront, lootShowing } from "./overlay-loot.ts";
 import {
-  bossNumberBoxes,
-  bossResultBox,
   bossShowing,
   bossStageJolt,
+  bossTextBox,
   drawBossBack,
   drawBossFront,
   drawBossThrows,
@@ -618,7 +618,7 @@ function draw(now: number) {
   const row = crowd.map((e) => e.x).sort((a, b) => a - b);
   for (const { p, duel, moving, x } of crowd) {
     p.x = x;
-    const y = height - FLOOR + p.y;
+    const y = height - FLOOR + p.y - shockHop(p, clock);
     const grow = duel?.status === "active" || p.bigUntil > clock ? DUEL_GROW : 1;
     p.grow = (p.grow || 1) + (grow - (p.grow || 1)) * Math.min(1, dt * 6);
     const s = size * p.grow;
@@ -709,14 +709,7 @@ function draw(now: number) {
   for (const w of wins) drawWinEffect(ctx, w.fx.id, w.x, w.y, w.s, (clock - w.fx.start) / WIN_EFFECT_MS, w.fx.seed);
   for (const hb of healthBars) drawHealthBar(hb.x, hb.y, hb.health, hb.s, hb.barWidth, hb.overheadLift);
   const placedBubbles = drawLabels(labels, bubbles, [...bars, ...bubbleBanners]);
-  drawFloatTexts(
-    floats,
-    [...bars, ...dice, ...floatBanners],
-    placedBubbles,
-    clock,
-    bossNumberBoxes(clock),
-    bossResultBox(clock),
-  );
+  drawFloatTexts(floats, [...bars, ...dice, ...floatBanners], placedBubbles, clock, bossTextBox(clock));
   drawLootFront(clock);
   drawBossFront(clock);
   drawBanners(clock);

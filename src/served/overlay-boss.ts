@@ -22,7 +22,6 @@ import {
   FLIGHT_MS,
   FRESH_MS,
   HIT_ANIM_MS,
-  LABEL_OFFSETS,
   LAUNCH_MS,
   NAME_ROW_LIFE_MS,
   NUMBER_LIFE_MS,
@@ -55,7 +54,7 @@ import {
 import { entranceFor } from "./overlay-boss-entrances.ts";
 import { drawSign, drawTimeoutText, drawWinText, layoutOf } from "./overlay-boss-paint.ts";
 import type { Metrics } from "./overlay-boss-paint.ts";
-export { bossNumberBoxes, bossResultBox, drawBossBack, drawBossThrows } from "./overlay-boss-paint.ts";
+export { bossResultBox, bossTextBox, drawBossBack, drawBossThrows } from "./overlay-boss-paint.ts";
 export { bossPlaceX, bossScale } from "./overlay-boss-rules.ts";
 
 export const FLOOR_Y = () => height - FLOOR;
@@ -97,7 +96,7 @@ type Throw = {
   swung: boolean;
   early: boolean;
 };
-type FloatLabel = { text: string; color: string; start: number; x: number; y: number; lift?: number };
+type FloatLabel = { text: string; color: string; start: number; slot: number }; // slot: its row beside the health bar
 type NameRow = { slot: number; text: string; start: number };
 type Splat = { x: number; y: number; vx: number; vy: number; born: number; life: number; color: string };
 type CoinFlight = { userId: string; pay: number; start: number; fromX: number; fromY: number };
@@ -129,7 +128,6 @@ export type Boss = {
   lastHitSoundAt: number;
   lastCoinSoundAt: number;
   batch: { start: number; count: number; damage: number } | null;
-  nextSlot: number;
   overflow: { count: number; start: number } | null;
   raw: RawMetrics | null;
 };
@@ -254,7 +252,6 @@ function createBoss(show: BossShow, now: number, fresh: boolean): Boss {
     lastHitSoundAt: -Infinity,
     lastCoinSoundAt: -Infinity,
     batch: null,
-    nextSlot: 0,
     overflow: null,
     raw: null,
   };
@@ -297,15 +294,12 @@ function flushBatch(at: number, b: Boss) {
   b.batch = null;
   const text = batch.count === 1 ? `-${batch.damage}` : `${batch.count} hits -${batch.damage}`;
   const color = batch.damage >= 25 ? "#fde047" : "#ffffff";
-  const slot = b.nextSlot % MAX_FLOAT_LABELS;
-  b.nextSlot++;
-  const m = layoutOf(b);
-  const bx = bodyX(b, at);
-  const x = bx + (LABEL_OFFSETS[slot] ?? 0) * m.bodyW;
-  // 55 % and 75 % of the body height, up from the floor
-  const y = m.top + (slot % 2 === 1 ? 0.45 : 0.25) * m.bodyH;
+  // Hits landed during the entrance wait for the sign, since their place is beside its bar.
+  const start = b.fresh ? Math.max(at, b.enteredAt + entranceFor(b.bossId).times.signAt) : at;
   if (labels.length >= MAX_FLOAT_LABELS) labels.shift();
-  labels.push({ text, color, start: at, x, y });
+  let slot = 0;
+  while (labels.some((l) => l.slot === slot)) slot++; // the lowest free row
+  labels.push({ text, color, start, slot });
 }
 
 function addBatch(damage: number, clock: number, b: Boss) {

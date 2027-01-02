@@ -29,7 +29,6 @@ type Banner = Span & { x: number; text: string; title: string; color: string; su
 const particles: Particle[] = [];
 export const glows: Glow[] = []; // light flashes where blows land
 export const sparks: Particle[] = []; // bright streaks thrown off by blows; they hold still during hit stop
-export const floatBoxes: Box[] = []; // whole-life boxes of the floating text placed this frame
 export const banners: Banner[] = []; // the "Sudden death!" banner above a duel that goes to sudden death
 export let push: { x: number; y: number; start: number } | null = null; // knockout push-in: the view zooms toward it
 /** Effects still on screen; the draw loop keeps running while any are (overlay-frame.ts sceneIdle). */
@@ -40,7 +39,6 @@ export function clearEffects() {
   glows.length = 0;
   sparks.length = 0;
   banners.length = 0;
-  floatBoxes.length = 0;
   push = null;
 }
 const PUSH = 0.18,
@@ -96,11 +94,12 @@ export function landBlow(target: Player | null, dealer: Player | null, color: st
   if (power >= 2 && !(target.shake && now < target.shake.until))
     target.shake = { start: now, until: now + 220, mag: 4 };
 }
-// The knockout: the fallen fighter shakes hard, and the view pushes in on it, holds, and eases back.
-export function knockout(p: Player | null, at: number) {
+// The knockout: the fallen fighter shakes hard, and the view pushes in on it, holds, and eases back. No push-in while a
+// chat boss is up (zoom false): its sign stands near the stage edge and the push would crop it.
+export function knockout(p: Player | null, at: number, zoom = true) {
   if (!switches.overlayFx || !p) return;
   p.shake = { start: at, until: at + 450, mag: 9 };
-  push = { x: p.x, y: height - FLOOR, start: at };
+  if (zoom) push = { x: p.x, y: height - FLOOR, start: at };
 }
 // A push-in on a point of the floor (the chat boss falling), unless fx is off or one is already running.
 export function pushFocus(x: number, at: number) {
@@ -489,11 +488,9 @@ export function drawFloatTexts(
   bars: Box[],
   bubbles: Box[],
   now: number,
-  startBoxes: Box[] = [],
   resultBox: Box | null = null,
 ) {
   const placed: Box[] = [];
-  floatBoxes.length = 0;
   ctx.save();
   ctx.textAlign = "center";
   ctx.lineWidth = 4;
@@ -523,12 +520,10 @@ export function drawFloatTexts(
       if (resultBox) drawY = Math.max(drawY, resultBox.bottom + 24);
       placedBox = { lo: x - halfW, hi: x + halfW, top: drawY - 22, bottom: drawY + 4 };
     } else {
-      const firstFrame = ft.extraLift === undefined && ft.side === undefined;
-      const obstacles = firstFrame ? [...bars, ...startBoxes] : bars;
       let start = baseStart - (ft.extraLift ?? 0);
       for (let i = 0; i < 6; i++) {
         const box = wholeBox(x, start);
-        const hits = [...obstacles, ...bubbles, ...placed].filter((o) => overlaps(box, o));
+        const hits = [...bars, ...bubbles, ...placed].filter((o) => overlaps(box, o));
         if (!hits.length) break;
         start = Math.min(...hits.map((h) => h.top)) - 6;
       }
@@ -561,7 +556,7 @@ export function drawFloatTexts(
         let y = finalStart - t * 30;
         if (resultBox && healthTopY === null && x + halfW > resultBox.lo && x - halfW < resultBox.hi) {
           const floorBaseline = resultBox.bottom + 24;
-          if (finalStart >= floorBaseline) y = Math.max(y, floorBaseline);
+          if (baseStart >= floorBaseline) y = Math.max(y, floorBaseline);
         }
         drawY = Math.max(28, y);
         placedBox = normalBox;
@@ -573,7 +568,6 @@ export function drawFloatTexts(
     ctx.fillStyle = ft.color;
     outlined(ft.text, x, drawY);
   }
-  floatBoxes.push(...placed);
   ctx.restore();
 }
 export function drawParticles(now: number, dt: number) {

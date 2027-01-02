@@ -704,83 +704,66 @@ test("Elo text on the ribbon winner clears both the ribbon and its lifted bubble
   }
 });
 
-test("boss damage numbers and floating text yield to each other whichever arrives first", () => {
-  // Boss number first: a new MISS starts clear of it.
+test("boss damage numbers stack beside the health bar, and fighter text stays below the boss sign", () => {
   clearAll();
-  let base = 7_400_000;
+  const base = 7_400_000;
   fakeClock = base - 100;
-  const p1 = spawnWinner("bossfirst", base, false);
-  bossMod.acceptBoss(
-    {
-      openedAt: base - 20_000,
-      closesAt: base + 60_000,
-      bossId: "golem",
-      name: "Golem",
-      hp: 100,
-      maxHp: 100,
-    },
-    base - 100,
-  );
-  bossMod.bossLabels.push({ text: "-42", color: "#ffffff", start: base, x: 960, y: 900 });
-  frame(base);
-  p1.floatText = { text: "MISS", color: "#ffffff", life: 1200, until: base + 1200 };
-  let list = frame(base + 16);
-  let missOp = list.find((o) => o.kind === "fillText" && o.text === "MISS");
-  assert.ok(missOp, "MISS draws after the boss number");
-  const missBox = (op: Op): Box => {
-    const w = "MISS".length * 28 * 0.55;
-    return {
-      lo: (op.x ?? 0) - (w / 2 + 4),
-      hi: (op.x ?? 0) + (w / 2 + 4),
+  const open = {
+    openedAt: base - 20_000,
+    closesAt: base + 60_000,
+    bossId: "golem",
+    name: "Golem",
+    hp: 100,
+    maxHp: 100,
+  };
+  bossMod.acceptBoss(open, base - 100);
+  for (let slot = 0; slot < 6; slot++)
+    bossMod.bossLabels.push({ text: `-${10 + slot}`, color: "#ffffff", start: base, slot });
+  const sign = bossMod.bossTextBox(base + 300);
+  assert.ok(sign, "the sign keeps fighter text out while the boss fights");
+  const list = frame(base + 300);
+  const numbers = list.filter((o) => o.kind === "fillText" && /^-1\d$/.test(String(o.text)));
+  assert.equal(numbers.length, 6, "every number draws");
+  const rows = numbers.map((o) => o.y ?? 0).sort((a, b) => a - b);
+  rows.forEach((y, n) => {
+    if (n > 0) assert.ok(y - (rows[n - 1] ?? 0) >= 30, "numbers never touch each other");
+    assert.ok(y > 0 && y <= sign.bottom, "numbers stay level with the sign, above every fighter");
+  });
+  const name = list.find((o) => o.kind === "fillText" && o.text === "Golem");
+  for (const o of numbers) assert.ok((o.x ?? 0) < (name?.x ?? 0), "numbers end left of the boss's bar");
+
+  // A tall stack (bar, pet, ribbon) pushes COUNTER into the sign: it goes beside the bar instead, still readable.
+  const healthTopY = sign.bottom + 30;
+  const bar: Box = { lo: 1500, hi: 1580, top: healthTopY - 20, bottom: healthTopY + 12 };
+  const ft = { text: "COUNTER", color: "#fb923c", life: 1200, until: base + 1200 };
+  for (const dt of [0, 600, 1180]) {
+    ops.length = 0;
+    fx.drawFloatTexts([{ ft, x: 1540, clearY: healthTopY - 24, healthTopY, barHalfW: 36 }], [bar], [], base + dt, sign);
+    const op = ops.find((o) => o.kind === "fillText" && o.text === "COUNTER");
+    assert.ok(op, `COUNTER draws at ${dt} ms`);
+    const w = "COUNTER".length * 28 * 0.55;
+    const box: Box = {
+      lo: (op.x ?? 0) - w / 2,
+      hi: (op.x ?? 0) + w / 2,
       top: (op.y ?? 0) - 22,
       bottom: (op.y ?? 0) + 4,
     };
-  };
-  const firstBossBoxes = bossMod.bossNumberBoxes(base + 16);
-  assert.ok(firstBossBoxes.length === 1, "boss number box exists");
-  assert.equal(
-    overlaps(missBox(missOp), firstBossBoxes[0] ?? { lo: 0, hi: 0, top: 0, bottom: 0 }),
-    false,
-    "MISS starts clear of the existing boss number",
-  );
+    assert.equal(overlaps(box, sign), false, `COUNTER clears the boss sign at ${dt} ms`);
+    assert.equal(overlaps(box, bar), false, `COUNTER clears its health bar at ${dt} ms`);
+  }
+});
 
-  // Boss number second: it lifts clear of the MISS, which keeps its own path.
+test("a knockout pushes the view in, but not while a chat boss is up", () => {
   clearAll();
-  base = 7_500_000;
-  fakeClock = base - 100;
-  const p2 = spawnWinner("textfirst", base, false);
-  frame(base);
-  p2.floatText = { text: "MISS", color: "#ffffff", life: 1200, until: base + 1200 };
-  frame(base + 16);
-  bossMod.acceptBoss(
-    {
-      openedAt: base - 20_000,
-      closesAt: base + 60_000,
-      bossId: "golem",
-      name: "Golem",
-      hp: 100,
-      maxHp: 100,
-    },
-    base - 100,
-  );
-  bossMod.bossLabels.push({ text: "-42", color: "#ffffff", start: base + 32, x: 960, y: 900 });
-  list = frame(base + 32);
-  missOp = list.find((o) => o.kind === "fillText" && o.text === "MISS");
-  assert.ok(missOp, "MISS still draws");
-  const clearY = fighterClearY(stage.height - stage.FLOOR, stage.size, 0, false, null);
-  const expected = Math.max(28, clearY - 6 - (32 / 1200) * 30);
-  assert.ok(Math.abs((missOp.y ?? 0) - expected) <= 0.01, "MISS keeps its own path when a boss number arrives");
-  const secondBossBoxes = bossMod.bossNumberBoxes(base + 32);
-  assert.ok(secondBossBoxes.length === 1, "boss number box exists after it arrives");
-  assert.equal(
-    overlaps(missBox(missOp), secondBossBoxes[0] ?? { lo: 0, hi: 0, top: 0, bottom: 0 }),
-    false,
-    "arriving boss number clears the MISS",
-  );
-  // Old float boxes clear when no floating text is drawn.
-  delete p2.floatText;
-  frame(base + 40);
-  assert.equal(fx.floatBoxes.length, 0, "float boxes clear when no text is on screen");
+  const base = 7_500_000;
+  fakeClock = base;
+  const p = spawnWinner("kozoom", base, false);
+  fx.knockout(p, base, false);
+  assert.equal(fx.pushZoom(base + 400), 1, "no push-in beside a boss");
+  assert.ok(p.shake, "the fallen fighter still shakes");
+  fx.knockout(p, base);
+  assert.ok(fx.pushZoom(base + 400) > 1, "the usual push-in without one");
+  fx.clearEffects();
 });
 
 test("with a result box over a bar and a pet above, +$10 sits beside the bar, clears both, and keeps its side", () => {
@@ -835,7 +818,7 @@ test("with a result box over a bar and a pet above, +$10 sits beside the bar, cl
   let sideX: number | undefined;
   for (const dt of [0, 600, 1180]) {
     ops.length = 0;
-    fx.drawFloatTexts([item], [bar], [], base + dt, [], resultBox);
+    fx.drawFloatTexts([item], [bar], [], base + dt, resultBox);
     const op = ops.find((o) => o.kind === "fillText" && o.text === "+$10");
     assert.ok(op, `+$10 draws at ${dt} ms`);
     const w = "+$10".length * 28 * 0.55;

@@ -41,6 +41,8 @@ The duel is rolled at once, the moment the challenge is accepted.
 - The bot only says "Fight on: A (1012) vs B (988)! Watch the stream for the winner." (Elo from before the fight).
 - With **Compact bot replies** on (`botCompact`), the fight line is `Fight on: A vs B!` (no Elo and no hint of a winner), and the result is one line, such as `A beat B! +12 Elo, +$5`. Off gives the lines above.
 - The overlay replays the duel in about 8-25 s, then shows the Elo change.
+- When a chat boss lands near a duel, both fighters are tossed, shake and say "OOF!". It is for show: the duel was already
+  rolled, so health, Elo and the winner don't change.
 - On a channel with the PixFray chat bot, the bot then announces the winner in chat.
 - `!ranks` and the website hold back the new numbers until the replay has played (plus the
   channel's stream delay), so chat doesn't spoil the stream.

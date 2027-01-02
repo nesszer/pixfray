@@ -1,7 +1,7 @@
 // The chat boss's painted pieces: the pixel tomato, the sign over the boss and its two ending lines. All take plain
 // values so overlay-boss.ts keeps the state and timeline.
 import { coin } from "./cosmetics.ts";
-import { floatBoxes, outlined } from "./overlay-fx.ts";
+import { outlined } from "./overlay-fx.ts";
 import { textWidth } from "./overlay-frame.ts";
 import type { Box } from "./overlay-labels.ts";
 import { FLASH_FILTER } from "./overlay-motion.ts";
@@ -37,6 +37,7 @@ import {
   frac,
 } from "./overlay-boss-rules.ts";
 import {
+  BOSS_CAPS,
   FLOOR_Y,
   MAX_NAME_ROWS,
   boss,
@@ -253,23 +254,43 @@ export function drawTomato(x: number, y: number, turn: number, cell: number) {
 }
 
 const BOSS_NUMBER_FONT = "800 30px system-ui, sans-serif";
-const overlapsBox = (a: Box, b: Box) => a.lo < b.hi && a.hi > b.lo && a.top < b.bottom && a.bottom > b.top;
-
-/** Whole-life boxes of the boss damage numbers still on screen, lift included. */
-export function bossNumberBoxes(clock: number): Box[] {
-  const out: Box[] = [];
-  for (const l of bossLabels) {
-    if (clock - l.start >= NUMBER_LIFE_MS) continue;
-    const w = textWidth(ctx, BOSS_NUMBER_FONT, l.text);
-    const lift = l.lift ?? 0;
-    out.push({
-      lo: l.x - (w / 2 + 6),
-      hi: l.x + (w / 2 + 6),
-      top: l.y - lift - 40 - 26,
-      bottom: l.y - lift + 6,
-    });
-  }
-  return out;
+const NUMBER_ROW_H = 34;
+const NUMBER_COLUMN_W = 190; // the widest batch, such as "20 hits -400"
+const signPk = () => {
+  const k = Math.max(0.8, Math.min(1.3, size / 60));
+  return (n: number) => Math.round(n * k);
+};
+/** The boss's health bar over its head: drawSign, the damage numbers and the fighters' text all place by it. */
+function signBar(bx: number, bossTop: number) {
+  const pk = signPk();
+  const barW = pk(320);
+  const barH = pk(20);
+  const cx = Math.max(16 + barW / 2, Math.min(width - 16 - barW / 2, bx));
+  const left = Math.round(cx - barW / 2);
+  const bottom = bossTop - pk(18);
+  return { left, barW, barH, top: bottom - barH, bottom };
+}
+/** Where a damage number sits: its own column left of the boss's health bar, one row per number, never on a fighter. */
+function numberSpot(slot: number) {
+  const m = layoutOf(boss!); // !: only called while a boss is up
+  const bar = signBar(bossPlaceX(m.cellW, m.scale, width), FLOOR_Y() - m.bodyH);
+  const rows = Math.max(1, Math.min(BOSS_CAPS.MAX_FLOAT_LABELS, Math.floor(bar.bottom / NUMBER_ROW_H)));
+  return { right: bar.left - 14, y: Math.round(bar.bottom - (slot % rows) * NUMBER_ROW_H) };
+}
+/** The box fighter text stays out of: the win banner, or the sign and its number column while the boss fights. */
+export function bossTextBox(clock: number): Box | null {
+  const b = boss;
+  if (!b || b.phase !== "active") return bossResultBox(clock);
+  if (b.fresh && clock < b.enteredAt + entranceFor(b.bossId).times.nameAt) return null;
+  const m = layoutOf(b);
+  const pk = signPk();
+  const bar = signBar(bossPlaceX(m.cellW, m.scale, width), FLOOR_Y() - m.bodyH);
+  return {
+    lo: bar.left - 14 - NUMBER_COLUMN_W,
+    hi: bar.left + bar.barW + pk(8),
+    top: bar.top - pk(120),
+    bottom: bar.bottom + pk(6),
+  };
 }
 
 /** The boss win banner's box (both lines) for the whole win phase, or null when it is not showing. */
@@ -344,32 +365,16 @@ export function drawBossThrows(clock: number) {
   ctx.strokeStyle = "rgba(0,0,0,.85)";
   for (const l of bossLabels) {
     const age = clock - l.start;
-    if (age >= NUMBER_LIFE_MS) continue;
-    if (l.lift === undefined) {
-      const w = textWidth(ctx, BOSS_NUMBER_FONT, l.text);
-      let lift = 0;
-      for (let i = 0; i < 4; i++) {
-        const box: Box = {
-          lo: l.x - (w / 2 + 6),
-          hi: l.x + (w / 2 + 6),
-          top: l.y - lift - 40 - 26,
-          bottom: l.y - lift + 6,
-        };
-        const hits = floatBoxes.filter((o) => overlapsBox(box, o));
-        if (!hits.length) break;
-        lift = Math.max(lift, l.y + 10 - Math.min(...hits.map((h) => h.top)));
-      }
-      l.lift = lift;
-    }
-    const rise = 40 * (age / NUMBER_LIFE_MS);
+    if (age < 0 || age >= NUMBER_LIFE_MS) continue;
     const alpha = age > NUMBER_LIFE_MS - 300 ? (NUMBER_LIFE_MS - age) / 300 : 1;
     ctx.save();
     ctx.globalAlpha *= alpha;
     ctx.font = BOSS_NUMBER_FONT;
     ctx.lineWidth = 5;
-    ctx.textAlign = "center";
+    ctx.textAlign = "right";
     ctx.fillStyle = l.color;
-    outlined(l.text, Math.round(l.x), Math.round(l.y - l.lift - rise));
+    const spot = numberSpot(l.slot);
+    outlined(l.text, spot.right, spot.y - Math.round(6 * clamp01(age / 200)));
     ctx.restore();
   }
   const rightX = Math.round(bx - m.bodyW / 2 - 16);
@@ -417,15 +422,9 @@ export type SignView = {
 
 /** The boss's name, health bar, time left and "Type !hit", as outlined game text over it. */
 export function drawSign(v: SignView) {
-  const k = Math.max(0.8, Math.min(1.3, size / 60));
-  const pk = (n: number) => Math.round(n * k);
-  const barW = pk(320),
-    barH = pk(20);
-  const half = barW / 2;
-  const cx = Math.max(16 + half, Math.min(width - 16 - half, v.bx));
-  const left = Math.round(cx - half);
-  const barBottom = v.bossTop - pk(18);
-  const barTop = barBottom - barH;
+  const pk = signPk();
+  const { left, barW, barH, top: barTop } = signBar(v.bx, v.bossTop);
+  const cx = left + barW / 2;
   const ratio = v.maxHp > 0 ? Math.min(1, Math.max(0, v.hp / v.maxHp)) : 0;
   const snap = (r: number) => Math.min(barW, Math.round((barW * r) / 4) * 4);
   const fillProgress = clamp01(v.fillProgress ?? 1);

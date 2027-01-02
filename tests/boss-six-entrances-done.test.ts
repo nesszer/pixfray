@@ -1232,9 +1232,9 @@ test("all six bosses and an unknown id play distinct entrances within timeline, 
             p.vy !== s.vy ||
             p.holdUntil !== s.holdUntil ||
             p.bubbleUntil !== s.bubbleUntil ||
-            p.floatText !== s.floatText ||
+            (p.floatText !== s.floatText && (p === ko || p.floatText?.text !== "OOF!")) ||
             p.anim !== s.anim ||
-            p.shake !== s.shake ||
+            (p === ko && p.shake !== s.shake) ||
             p.koUntil !== s.koUntil
           ) {
             immuneChanged = `at ${t}`;
@@ -2044,7 +2044,7 @@ test("Frost Dragon breath freezes eligible fighters left of the jet for 900 ms, 
 });
 
 // ---------- 4. immunity and dropping freeze/knockback on entering a duel ----------
-test("duelists, replays and KO fighters stay untouched through every entrance, and a duel drops knock-back or freeze at once", () => {
+test("every landing shocks duelists and replays without moving them, spares the knocked out, and a duel drops knock-back or freeze at once", () => {
   for (const c of CASES) {
     resetAll();
     const base = 6_200_000;
@@ -2065,15 +2065,19 @@ test("duelists, replays and KO fighters stay untouched through every entrance, a
       vy: p.vy,
       holdUntil: p.holdUntil,
       bubbleUntil: p.bubbleUntil,
-      floatText: p.floatText,
       anim: p.anim,
-      shake: p.shake,
     });
     const before = [duel, opp, replay, replayOpp, ko].map(snap);
     openBoss(base, { bossId: c.id, name: c.name, hp: 560, maxHp: 560 });
     for (let t = 0; t <= c.endAt; t += 50) bossFrame(base + t);
     const after = [duel, opp, replay, replayOpp, ko].map(snap);
-    assert.deepEqual(after, before, `${c.id}: duelists, replaying and KO fighters are never moved or marked`);
+    assert.deepEqual(after, before, `${c.id}: duelists, replaying and KO fighters are never moved`);
+    for (const p of [duel, opp, replay, replayOpp]) {
+      assert.equal(p.floatText?.text, "OOF!", `${c.id}: the landing shows on a duelist`);
+      assert.ok(p.shake, `${c.id}: a duelist shakes`);
+    }
+    assert.equal(ko.floatText, undefined, `${c.id}: a knocked-out fighter is not marked`);
+    assert.equal(ko.shake, undefined, `${c.id}: a knocked-out fighter does not shake`);
     assert.ok(
       free.floatText?.text === "!" || (free.holdUntil ?? 0) >= base + c.holdAt,
       `${c.id}: a free fighter at the same spot was affected`,
@@ -2617,5 +2621,39 @@ test("a quiet chatter still leaves the stage after 10 minutes while a boss is up
   assert.ok(bossMod.bossShowing(), "the boss is still up");
   assert.ok(!stage.players.has("k-quiet"), "the quiet chatter left");
   assert.ok(stage.players.has("k-chatty"), "an active chatter stays");
+  resetAll();
+});
+
+test("a landing tosses duelists by distance, keeps a blow's own text, and does nothing with effects off", async () => {
+  const { shockHop } = await load("overlay-boss-shock");
+  const at = 2740; // golem's burst
+  const run = (fxOn: boolean) => {
+    resetAll();
+    stage.switches.overlayFx = fxOn;
+    const base = clock + 500_000;
+    const near = spawnPlayer("near", 1450, {});
+    const far = spawnPlayer("far", 1000, {});
+    const away = spawnPlayer("away", 60, {});
+    const awayOpp = spawnPlayer("awayopp", 120, {});
+    stage.arena.duels = [
+      { id: "d1", a: "near", b: "far", status: "active" },
+      { id: "d2", a: "away", b: "awayopp", status: "active" },
+    ];
+    openBoss(base, { bossId: "golem", name: "Golem" });
+    for (let t = 0; t < at; t += 20) bossFrame(base + t);
+    const blow = { text: "CRIT! -43", color: "#fde047", life: 1200, until: base + at + 600 };
+    far.floatText = blow;
+    bossFrame(base + at);
+    return { near, far, away, awayOpp, blow, mid: base + at + 210, end: base + at + 420 };
+  };
+  const on = run(true);
+  assert.ok(shockHop(on.near, on.mid) > shockHop(on.far, on.mid), "the nearer duelist is tossed higher");
+  assert.ok(shockHop(on.far, on.mid) > 0, "the farther duelist is tossed too");
+  assert.equal(shockHop(on.away, on.mid), 0, "a duel across the stage is out of reach");
+  assert.equal(shockHop(on.near, on.end), 0, "back on the floor after the hop");
+  assert.equal(on.far.floatText, on.blow, "a blow's own text stays");
+  const off = run(false);
+  assert.equal(shockHop(off.near, off.mid), 0, "effects off: no toss");
+  assert.equal(off.near.floatText?.text === "OOF!", false, "effects off: no text");
   resetAll();
 });
