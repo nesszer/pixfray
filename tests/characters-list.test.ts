@@ -16,7 +16,7 @@ const between = (text: string, from: string, to: string): string => {
   return text.slice(start, end);
 };
 
-test("build-characters: the expanded fighter list is the same 179 entries, in the same order", () => {
+test("build-characters: the expanded fighter list is the same 307 entries, in the same order", () => {
   const section = between(
     fs.readFileSync(file, "utf8"),
     "// ---------------------------------------------------------------- characters\n",
@@ -26,10 +26,10 @@ test("build-characters: the expanded fighter list is the same 179 entries, in th
   assert.ok(typeof json === "string");
   const list: unknown = JSON.parse(json);
   assert.ok(Array.isArray(list));
-  assert.equal(list.length, 179);
+  assert.equal(list.length, 307);
   // sha256 of the list at commit 1bff3fe. When a fighter is added or changed on purpose, put the new hash here.
   assert.equal(
     crypto.createHash("sha256").update(json).digest("hex"),
-    "81357bcec13ec79e2caf7618339594c17eb2cd2c4b47b07637c67d5083811015",
+    "f1d77763d32b071c608623dac4d682e49703737577364f27ac41c719fe6ddb0c",
   );
 });
