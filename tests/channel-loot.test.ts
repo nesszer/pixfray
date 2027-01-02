@@ -131,7 +131,7 @@ test("dev-chat (test site) with no chat subscription: every command answers in t
   assert.equal(r.state().chat.subscriptionId, "", "no chat subscription");
   const say = async (id: string, login: string, text: string, mod = false) =>
     (await r.devChat(id, login, text, mod ? { mod } : {})).body;
-  assert.match((await say("u1", "alice", "!fray")).reply, /^PixFray duels: !fight @name/);
+  assert.match((await say("u1", "alice", "!fray")).reply, /^@alice, .*the fray/);
   assert.match(r.state().chat.subscriptionId, /^local-dev-/, "the room got a local subscription");
   assert.equal(r.state().chat.connected, true);
   const shown = r.publicState(r.state()).chat;

@@ -20,6 +20,7 @@ import {
 import type { Meet, Player } from "./overlay-stage.ts";
 import { banners, burst, floatText, knockout, landBlow, playSound } from "./overlay-fx.ts";
 import { updateStatus } from "./overlay-sync.ts";
+import { bossShowing } from "./overlay-boss.ts";
 
 type DuelQueue = { items: { event: ArenaEvent; received: number }[]; busy: boolean };
 
@@ -143,7 +144,7 @@ function playRoll(event: ArenaEvent, replay: ArenaDuel | undefined) {
         const label = `${event.luckyCrit ? "LUCKY CRIT " : event.crit ? "CRIT! " : ""}-${amount}`;
         floatText(target, label, event.crit ? "#fde047" : "#fb7185");
         if (event.finisher && target) {
-          knockout(target, at);
+          knockout(target, at, !bossShowing());
           if (!(target.koUntil > at)) target.koStart = at;
           target.koUntil = target.koHoldUntil = Math.max(target.koUntil || 0, at + KO_HOLD_MS + 1500);
         }
@@ -291,7 +292,7 @@ const ON_EVENT: Partial<Record<string, (event: ArenaEvent, now: number) => void>
       if (!down) {
         loser.koStart = now;
         burst(loser, "#fbbf24", 18, false);
-        knockout(loser, now);
+        knockout(loser, now, !bossShowing());
       }
       loser.koUntil = loser.koHoldUntil = Math.max(Number(event.respawnAt) || 0, now + KO_HOLD_MS);
     }

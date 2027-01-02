@@ -15,6 +15,51 @@ Rules (checked by `tests/changelog.test.ts`):
   every fragment there must parse. `bun run release:cut` writes the next heading from the fragments at release time
   (docs/LIVE_FIX.md "Versions").
 
+## 0.46.0 - 2027-01-02
+
+Chat boss fights: a mod or the broadcaster types `!boss` while live and everyone in chat types `!hit` to beat a giant together before time runs out.
+
+- `server/boss.ts`, `server/room-boss.ts`: the six catalog bosses, fixed health from the last fight's distinct hitters, 5 hits per viewer 4 seconds apart for 10 to 30 damage, atomic win/time-out payout, the boss-only "Boss Slayer" title, silent cancels and loot drop exclusion; a `!hit` that cannot count is plain chat and uses no command limits.
+- `site.config.js`, `cloudflare.config.ts`, `server/channel.ts`, `server/worker.ts`: `boss` channels flow to the Worker as `BOSS_CHANNELS` (production: the owner's channel, test: every channel).
+- `src/served/overlay-boss.ts`, `src/served/overlay-boss-entrance.ts`, `src/served/overlay-boss-entrances.ts`, `src/served/overlay-boss-entrances-extra.ts`, `src/served/overlay-boss-particles.ts`, `src/served/overlay-boss-props.ts`, `src/served/overlay-boss-props-extra.ts`, `src/served/overlay-boss-name.ts`, `src/served/overlay-boss-sounds.ts`, `src/served/overlay-boss-paint.ts`, `src/served/overlay-demo.ts`: each of the six bosses plays its own entrance behind the fighters, built from who it is, then its name big for a moment and its name, health bar, `!hit` and time, throws tomatoes from each hitter, and plays the win or time-out ending; `overlay.html?demo=1&arena=1&boss=1` or `boss=<id>` (any of the six bosses; unknown plays Frost Dragon) plays a full local fight. `fx=off` removes the boss entrance particles, light, water, frost and recolor, boss jolts and boss knock-back while each boss still arrives in its own way, roars and gets its sign.
+- `src/admin/rules.ts`, `src/dashboard/shop.ts`, `src/dashboard/state.ts`: the Chat boss settings group on the Rules tab and the "Boss Slayer" title tile in the shop.
+- `scripts/lib/test-box.ts`: each box test job starts without the old test server state, so repeated runs on one day no longer hit the daily rank-reset limit.
+
+## 0.45.0 - 2027-01-02
+
+`!fray` and its timed reminder now invite people to the site instead of listing commands.
+
+- `server/replies.ts`: `chatHelpText` names the asker and depends on whether they have a fighter; the new `chatReminderText` is the timed line.
+- `server/room-bot.ts`, `server/channel.ts`: pass the asker's fighter, and whether duels are on.
+
+## 0.44.7 - 2027-01-02
+
+Two daily funnel counters on `/api/dev/stats`, to tell whether new chatters try to join and stop, or never try:
+
+- `server/room-bot.ts`: `fray_reply` counts each `!fray` help reply the bot sends to chat (not the timed reminder, not `!fray on/off/debug`, not a reply held back by the 30 s cap).
+- `server/room-routes.ts`: `new_chatter_fighter` counts each first-time fighter saved by a chatter whose sentry row is on their first stream (`streams_seen` 1).
+- `docs/CONTRACTS.md`: both counters listed under `/api/dev/stats`.
+- `tests/channel-bot.test.ts`: covers both counters and the cases they leave out.
+
+## 0.44.6 - 2027-01-02
+
+Hardening from the round-5 hunt: a channel moderator can no longer change economy, rank, loot or price config keys (or roll back config), the old-cookie migration only runs on page requests (so anonymous API requests with an old-name cookie no longer pay an AuthStore read each), and an owner-off channel still serves its public crown board.
+
+- `server/config-roles.ts`: broadcaster/owner-only config key list and `restrictedConfigKeys`.
+- `server/room-routes.ts`: mod `config` patches touching restricted keys and mod `rollbackConfig` answer 403 `broadcaster_only`; `server/developer.ts` owner dev settings pass `actorRole:"owner"`.
+- `server/auth.ts`: `migrateSessionCookie` only runs for page paths.
+- `server/worker.ts`: `heldOpen` includes `crown`.
+- `docs/CONTRACTS.md`: config/rollback rows and cookie migration note.
+
+## 0.44.5 - 2027-01-01
+
+On-demand `!drop` loot drops opened by a moderator are capped at 10 per channel per UTC day (broadcaster not limited; automatic drops not counted), so a mod can no longer mint unlimited dollars and loot items through repeated `!drop` + `!loot` and bypass the mod gift limit.
+
+- `server/loot.ts`: `MOD_DROPS_PER_DAY` and `modDropGate` (check/count in `loot_manual` by UTC day).
+- `server/room-bot.ts`: `!drop` checks/counts for a moderator; `openLootDrop` records a mod drop only once its window opens.
+- `server/channel.ts`: `loot_manual` table.
+- `docs/CONTRACTS.md`, `docs/STREAMER_SETUP.md`: cap documented.
+
 ## 0.44.4 - 2027-01-01
 
 The home page video has a new ending.

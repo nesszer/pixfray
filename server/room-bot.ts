@@ -6,22 +6,7 @@ import { botTargetRefusal } from "./bot-target.ts";
 import { botDropText } from "./eventsub.ts";
 import { sendChatTo } from "./chat-adapter.ts";
 import { channelPlatform, platformLoginPattern } from "./platforms.ts";
-import type { PlatformId } from "./platforms.ts";
-import {
-  COMMAND_COOLDOWN_MS,
-  COMMAND_USER_COOLDOWN_MS,
-  commandName,
-  commandReplyText,
-  counterName,
-  fitChatLine,
-  MAX_BOT_COMMANDS,
-  MAX_CHAT_LINE,
-  MAX_COMMAND_REPLY,
-  MAX_COUNTER,
-  renderCommandReply,
-  replyCounters,
-  replyWorstCase,
-} from "./botcommands.ts";
+import { MAX_CHAT_LINE } from "./botcommands.ts";
 import {
   BOT_WORDS,
   BOT_ACTIONS,
@@ -81,12 +66,14 @@ import {
 import { nextDropAt, nextReminderAt, timersParked } from "./room-parking.ts";
 import { crownResult, sayNewWeek } from "./crown.ts";
 import { cosmeticItem } from "./cosmetics.ts";
+import { BOSS_OPEN_REFUSALS, BOSS_REFUSALS } from "./boss.ts";
+import { customReply } from "./room-commands.ts";
+import { bossHitCommand, bossHitCounts, bossPending, cancelBoss, deferLootForBoss, openBoss } from "./room-boss.ts";
 import {
   LOOT_OPEN_STALE_MS,
   LOOT_SUMMARY_GIVE_UP_MS,
   LOOT_MARKERS,
   LOOT_SUMMARY_RETRY_MS,
-  lootRuns,
   lootClaimText,
   lootClosedText,
   lootNewAccountText,
@@ -94,8 +81,9 @@ import {
   lootPrize,
   lootSummary,
   rollLoot,
+  modDropGate,
 } from "./loot.ts";
-import { BOT_LEGACY_WORDS, legacyCommandReply, matchBotWord } from "./bot-words.ts";
+import { legacyCommandReply, matchBotWord } from "./bot-words.ts";
 import type { ChannelRoom } from "./channel.ts";
 
 /** How a bot command reached the room, for its replies and the command log. */
@@ -188,10 +176,10 @@ export const QUICK_COMMANDS: {
       data: given,
     };
   },
-  help: (room, { origin, channel }) => ({
-    reply: chatHelpText({ origin, channel, loot: lootRuns(room.env, channel), compact: compactOn(room, channel) }),
-    reason: "help",
-  }),
+  help(room, ask) {
+    const hasFighter = Boolean(getProfile(room, ask.userId, room.readState(ask.channel).config));
+    return { reply: chatHelpText({ ...ask, hasFighter, compact: compactOn(room, ask.channel) }), reason: "help" };
+  },
   changelog: (_room, { origin }) => ({ reply: chatChangelogText({ origin }), reason: "changelog" }),
   top: (room, { channel, origin, now }) => ({
     reply: chatTopText(leaderboard(room, channel, now, { top: 5 }), { origin, channel }),
@@ -262,6 +250,9 @@ export async function botCommand(
   const ev: Partial<ChatEvent> = msg.event && typeof msg.event === "object" ? msg.event : {};
   const match = matchBotWord(room, channel, ev.message?.text);
   if (!match) return json({ ok: true, reason: "not_command", reply: "" });
+  // A !hit that can't count is plain chat: no row, no budget, no reply (checked before any status write).
+  if (match.hitWord && !bossHitCounts(room, channel, ev, Date.now()))
+    return json({ ok: true, reason: "not_command", reply: "" });
   const { words, first, action, custom, retired, pairReset, charac, feedbackWord, lootWord, dropWord } = match;
   const platform = channelPlatform(channel) ?? "twitch";
   const subscriptionId = String(msg.subscription?.id || "");
@@ -302,6 +293,7 @@ export async function botCommand(
         Date.now(),
       );
       if (!set.result.ok) return json({ ok: false, reason: set.result.reason, reply: "" });
+      if (toggle === "off") cancelBoss(room, channel);
       room.broadcast(set.state);
       await room.scheduleAlarm(set.state);
     }
@@ -339,6 +331,18 @@ export async function botCommand(
     await checkAccountAge(room, ev.chatter_user_id);
     return json(sendBotLines(room, [lootCommand(room, channel, ev, origin, Date.now())], channel));
   }
+  if (match.hitWord) {
+    await checkAccountAge(room, ev.chatter_user_id);
+    await bossHitCommand(room, channel, ev, origin, heardAt, Math.random, fake);
+    return json({ ok: true, reason: "boss_hit", reply: "", replies: [] });
+  }
+  if (match.bossWord) {
+    if (!boss) return say(BOSS_REFUSALS.modOnly);
+    const opened: string[] = [];
+    const why = await openBoss(room, channel, heardAt, fake ? opened : null);
+    if (!why) return json({ ok: true, reason: "boss_opened", reply: opened[0] || "", replies: opened });
+    return say(BOSS_OPEN_REFUSALS[why] || BOSS_REFUSALS.notSent);
+  }
   if (custom) {
     // A reply the cap would drop doesn't start the cooldown or add to its counters.
     if (!botReplyRoom(room, Date.now())) return say(custom.name);
@@ -365,17 +369,21 @@ export async function botCommand(
   }
   if (dropWord) {
     if (!boss) return say("Only the broadcaster or a mod can use !drop.");
-    // Opens at once, whenever the last drop was, and leaves the automatic drop's timer alone. The window opens once Twitch
-    // takes its line (openLootDrop), as the automatic drop does. Fake chat gets the line back.
+    // Opens at once (up to MOD_DROPS_PER_DAY for a mod), leaves the automatic timer alone; opens once Twitch takes its line.
+    const modOnly = chatterId !== validUserId(ev.broadcaster_user_id),
+      denied = modOnly ? modDropGate(room, Date.now(), "check") : "";
+    if (denied) return say(denied);
     const opened: string[] = [];
-    const why = await openLootDrop(room, channel, Date.now(), fake ? opened : null);
+    const why = await openLootDrop(room, channel, Date.now(), fake ? opened : null, Date.now, modOnly);
     if (!why) return json({ ok: true, reason: "loot_opened", reply: opened[0] || "", replies: opened });
     return say(
       why === "offline"
         ? "A loot drop can't open while the stream is offline."
-        : why === "unavailable"
-          ? "A loot drop is still going. Try !drop again once it flies away."
-          : "The loot drop didn't open: its line wasn't sent. Try !drop again.",
+        : why === "boss_open"
+          ? BOSS_REFUSALS.dropDuringBoss
+          : why === "unavailable"
+            ? "A loot drop is still going. Try !drop again once it flies away."
+            : "The loot drop didn't open: its line wasn't sent. Try !drop again.",
     );
   }
   // "!fray debug" (broadcaster, mods or the bot account): the bot's health in one line, as the admin page shows it.
@@ -414,14 +422,14 @@ export async function botCommand(
       botId: validUserId(msg.botId),
     });
     const expired = expiredLines(room, room.readState(channel), since);
-    lines = [
-      ...expired,
-      legacyCommandReply(first, action, out.reply),
-      ...(botId && validUserId(input.userId) !== botId
+    const extra =
+      botId && validUserId(input.userId) !== botId
         ? await botAnswer(room, channel, input, out, { botId, origin, subscriptionId })
-        : []),
-    ];
-    return json(sendBotLines(room, lines, channel, expired.length));
+        : [];
+    lines = [...expired, legacyCommandReply(first, action, out.reply), ...extra];
+    const sent = sendBotLines(room, lines, channel, expired.length);
+    if (out.reason === "help" && sent.replies.includes(lines[expired.length] || "")) count(room, "fray_reply");
+    return json(sent);
   }
   return json(sendBotLines(room, lines, channel));
 }
@@ -437,7 +445,7 @@ export function botReplyRoom(room: ChannelRoom, now: number): number {
 // The bot's reply lines that fit under BOT_REPLIES_PER_30S, as the Worker expects them: { reply, replies }.
 // Replies to commands stop BOT_RESERVED_LINES short of the cap; the bot's own lines (results, expired challenges;
 // the first `system` lines) may use the rest, so a chatter spamming commands can't crowd out who won.
-function sendBotLines(room: ChannelRoom, lines: string[], channel: string, system = 0) {
+export function sendBotLines(room: ChannelRoom, lines: string[], channel: string, system = 0) {
   const now = Date.now(),
     sent: string[] = [];
   room.botReplies = (room.botReplies || []).filter((at) => now - at < 30000);
@@ -758,126 +766,6 @@ function botStatusLine(
     .join(" · ");
 }
 
-// The bot's text commands and counters, for the admin page.
-export function botCommands(room: ChannelRoom) {
-  const sql = room.ctx.storage.sql;
-  return {
-    commands: sql.exec<{ name: string; reply: string }>("SELECT name, reply FROM bot_commands ORDER BY name").toArray(),
-    counters: sql.exec<{ name: string; value: number }>("SELECT name, value FROM bot_counters ORDER BY name").toArray(),
-    max: MAX_BOT_COMMANDS,
-  };
-}
-
-// Admin page: saveCommand {name, reply, oldName?}, deleteCommand {name}, setCounter {name, value}. A name can't be a
-// PixFray command's (the bot's words, !challenge and !pay). A counter first used in a reply starts at 0.
-export function editBotCommands(
-  room: ChannelRoom,
-  channel: string,
-  action: string,
-  payload: JsonObject,
-  actorName: string,
-) {
-  const sql = room.ctx.storage.sql;
-  if (action === "setCounter") {
-    const name = counterName(payload.name),
-      value = Number(payload.value);
-    if (!name) return { ok: false, reason: "invalid_counter_name" };
-    if (!Number.isInteger(value) || value < 0 || value > MAX_COUNTER)
-      return { ok: false, reason: "invalid_counter_value" };
-    sql.exec(
-      "INSERT INTO bot_counters (name, value) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value",
-      name,
-      value,
-    );
-    logRoomEvent(room, "command", `${actorName} counter ${name} = ${value}`, { channel, action });
-    return { ok: true, reason: "counter_saved" };
-  }
-  const name = commandName(payload.name);
-  if (!name) return { ok: false, reason: "invalid_command_name" };
-  if (action === "deleteCommand") {
-    sql.exec("DELETE FROM bot_commands WHERE name = ?", name);
-    logRoomEvent(room, "command", `${actorName} deleted ${name}`, { channel, action });
-    return { ok: true, reason: "command_deleted" };
-  }
-  const reply = commandReplyText(payload.reply);
-  if (!reply) return { ok: false, reason: "empty_command_reply" };
-  if (reply.length > MAX_COMMAND_REPLY) return { ok: false, reason: "command_reply_too_long" };
-  // !challenge was the old word for !fight, and the legacy words stay taken; retired words stay free.
-  const taken = new Set([
-    "!pay",
-    "!challenge",
-    "!feedback",
-    ...Object.values(BOT_WORDS),
-    ...Object.keys(BOT_LEGACY_WORDS),
-  ]);
-  const oldName = commandName(payload.oldName);
-  const exists = sql.exec("SELECT 1 FROM bot_commands WHERE name = ?", name).toArray().length > 0;
-  // !loot and !drop are PixFray's where loot drops run, but one saved before that still wins, so it stays editable.
-  if (lootRuns(room.env, channel) && !exists) taken.add("!loot").add("!drop");
-  if (taken.has(name)) return { ok: false, reason: "command_name_taken" };
-  if (exists && oldName !== name) return { ok: false, reason: "command_exists" };
-  const oldExists =
-    Boolean(oldName && oldName !== name) &&
-    sql.exec("SELECT 1 FROM bot_commands WHERE name = ?", oldName).toArray().length > 0;
-  const total = sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM bot_commands").toArray()[0]!.n; // COUNT(*) always returns one row
-  if (!exists && !oldExists && total >= MAX_BOT_COMMANDS) return { ok: false, reason: "too_many_commands" };
-  if (oldExists) sql.exec("DELETE FROM bot_commands WHERE name = ?", oldName);
-  sql.exec(
-    "INSERT INTO bot_commands (name, reply, updated_at, updated_by) VALUES (?, ?, ?, ?) ON CONFLICT(name) DO UPDATE SET reply = excluded.reply, updated_at = excluded.updated_at, updated_by = excluded.updated_by",
-    name,
-    reply,
-    Date.now(),
-    actorName,
-  );
-  for (const counter of replyCounters(reply))
-    sql.exec("INSERT OR IGNORE INTO bot_counters (name, value) VALUES (?, 0)", counter);
-  logRoomEvent(room, "command", `${actorName} saved ${name}`, { channel, action });
-  const longest = replyWorstCase(reply);
-  return {
-    ok: true,
-    reason: "command_saved",
-    name,
-    ...(longest > MAX_CHAT_LINE ? { warning: "reply_may_be_cut", longest, max: MAX_CHAT_LINE } : {}),
-  };
-}
-
-// A text command's reply, or "" during its cooldown (COMMAND_COOLDOWN_MS for everyone, COMMAND_USER_COOLDOWN_MS per
-// chatter). Counters change only when the reply is sent.
-export function customReply(
-  room: ChannelRoom,
-  row: { name: string; reply: string },
-  ev: Partial<ChatEvent>,
-  words: string[],
-  now: number,
-  platform: PlatformId = "twitch",
-): string {
-  const user = String(ev.chatter_user_id || ""),
-    cool = (room.commandCooldowns ||= new Map());
-  if (now < (cool.get(row.name) || 0) || now < (cool.get(row.name + " " + user) || 0)) return "";
-  if (cool.size > 500) for (const [key, until] of cool) if (until <= now) cool.delete(key);
-  cool.set(row.name, now + COMMAND_COOLDOWN_MS);
-  cool.set(row.name + " " + user, now + COMMAND_USER_COOLDOWN_MS);
-  const sql = room.ctx.storage.sql;
-  return fitChatLine(
-    renderCommandReply(row.reply, {
-      user: String(ev.chatter_user_name || ev.chatter_user_login || ""),
-      toUser: words[1] || "",
-      platform,
-      count: (name, add) =>
-        add
-          ? sql
-              .exec<{ value: number }>(
-                "INSERT INTO bot_counters (name, value) VALUES (?, 1) ON CONFLICT(name) DO UPDATE SET value = MIN(value + 1, ?) RETURNING value",
-                name,
-                MAX_COUNTER,
-              )
-              .toArray()[0]!.value // RETURNING gives the upserted row
-          : (sql.exec<{ value: number }>("SELECT value FROM bot_counters WHERE name = ?", name).toArray()[0]?.value ??
-            0),
-    }),
-  );
-}
-
 // A saved fighter's Twitch account age, asked once (again after ACCOUNT_RETRY_MS while Twitch doesn't answer).
 export async function checkAccountAge(room: ChannelRoom, userId: unknown): Promise<void> {
   const id = validUserId(userId),
@@ -1100,7 +988,7 @@ function lootOpen(room: ChannelRoom, now: number): boolean {
 }
 // A new drop waits while a window is open or closed but not yet summed (closes_at), a summary is owed to chat, or an open
 // line is in flight (opening_at; one older than LOOT_OPEN_STALE_MS was left by a restart and counts as cleared).
-function lootPending(room: ChannelRoom, now: number): boolean {
+export function lootPending(room: ChannelRoom, now: number): boolean {
   const row = room.ctx.storage.sql
     .exec<{ closes_at: number; opening_at: number; summary: string | null }>(
       "SELECT closes_at, opening_at, summary FROM loot_drop WHERE id = 1",
@@ -1118,6 +1006,7 @@ function lootPending(room: ChannelRoom, now: number): boolean {
 function reserveLootOpen(room: ChannelRoom, now: number): string {
   return room.transaction((): string => {
     if (lootPending(room, now)) return "unavailable";
+    if (bossPending(room, now)) return "boss_open";
     room.ctx.storage.sql.exec("UPDATE loot_drop SET opening_at = ? WHERE id = 1", now);
     return "";
   });
@@ -1346,6 +1235,7 @@ export async function openLootDrop(
   now: number,
   fake: string[] | null = null,
   clock: () => number = Date.now,
+  modOnly = false,
 ): Promise<string> {
   const sender = fake ? null : botSender(room);
   if (!fake && !sender) return "unavailable";
@@ -1374,6 +1264,7 @@ export async function openLootDrop(
       // A send slower than LOOT_OPEN_STALE_MS can see its reservation taken by a later open: then this one opens nothing.
       if (ownsLootOpen(room, stamp)) {
         openLootWindow(room, channel, clock(), Boolean(fake));
+        if (modOnly) modDropGate(room, clock(), "count");
         sendLootShow(room, channel);
       } else why = "unavailable";
     }
@@ -1389,7 +1280,8 @@ export async function openLootDrop(
 // opened. When a mod's !drop is still open or not yet summed, the automatic one comes right after it instead of being lost.
 export async function postLootOpen(room: ChannelRoom, channel: string, now: number): Promise<boolean> {
   const why = await openLootDrop(room, channel, now);
-  if (why === "unavailable" && lootPending(room, now))
+  if (why === "boss_open") deferLootForBoss(room, now);
+  else if (why === "unavailable" && lootPending(room, now))
     room.ctx.storage.sql.exec(
       "UPDATE loot_drop SET next_at = MAX(closes_at, ?) + ? WHERE id = 1",
       now,
@@ -1463,7 +1355,7 @@ const postNewWeek = (room: ChannelRoom, channel: string, now: number): Promise<v
 
 type BotSender = { broadcaster_id: string; bot_id: string; origin: string };
 // Who the bot posts as, in which channel and for which site, saved from a bot command (bot_reminder); null before one.
-function botSender(room: ChannelRoom): BotSender | null {
+export function botSender(room: ChannelRoom): BotSender | null {
   const row = room.ctx.storage.sql
     .exec<BotSender>("SELECT broadcaster_id, bot_id, origin FROM bot_reminder WHERE id = 1")
     .toArray()[0];

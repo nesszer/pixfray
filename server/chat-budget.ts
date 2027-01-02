@@ -7,6 +7,7 @@ import { logRoomEvent } from "./developer.ts";
 import { parseGameCommand } from "./game.ts";
 import { channelPlatform } from "./platforms.ts";
 import { normalizeUsername, validUserId } from "./room-shared.ts";
+import { bossHitCounts } from "./room-boss.ts";
 import { count } from "./tracker.ts";
 import type { BotMessage } from "./room-shared.ts";
 import type { ChannelRoom } from "./channel.ts";
@@ -25,11 +26,16 @@ const MINUTE = 60_000,
 type Chatter = { minute: number; inMinute: number; hour: number; inHour: number }; // when each window began, and its count
 const chatters = new WeakMap<ChannelRoom, Map<string, Chatter>>();
 
-/** Whether this chat message is a command the room would act on. Anything else needs no durable record. */
-export function isCommand(room: ChannelRoom, channel: string, msg: BotMessage): boolean {
+/** Whether this chat message is a command the room would act on. Anything else needs no durable record. A !hit that
+ * can't count (no boss open, 5 hits used, still inside the 4 s) is plain chat, checked before admitCommand. */
+export function isCommand(room: ChannelRoom, channel: string, msg: BotMessage, now = Date.now()): boolean {
   const text = msg.event?.message?.text;
   const platform = channelPlatform(channel) ?? "twitch";
-  return msg.bot === true ? matchBotWord(room, channel, text) !== null : parseGameCommand(text, platform) !== null;
+  if (msg.bot !== true) return parseGameCommand(text, platform) !== null;
+  const match = matchBotWord(room, channel, text);
+  if (!match) return false;
+  if (match.hitWord) return bossHitCounts(room, channel, msg.event, now);
+  return true;
 }
 
 /** The key a chatter's limits are kept under: their user id, or else their login (lines with no usable id share it). */

@@ -320,7 +320,7 @@ try {
     [answer.broadcaster_id, answer.sender_id, answer.reply_parent_message_id],
     [STREAMER.id, BOT.id, asked.event.message_id],
   );
-  assert.match(answer.message, /^PixFray duels: !fight @name/);
+  assert.match(answer.message, /join the fray: /);
   await shown(page.locator("#check-fray", { hasText: "The bot answered" }));
   await shown(page.locator("#check-fray", { hasText: "Done" }));
   await page.screenshot({ path: path.join(shots, "twitch-loop-done.png") });

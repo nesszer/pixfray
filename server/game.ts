@@ -36,6 +36,8 @@ import type {
   Untrusted,
 } from "./model.ts";
 import { DEFAULT_CONFIG, duelInactivityMs } from "./model.ts";
+import { BOSS_CONFIG_CHECKS } from "./boss.ts";
+import { LOOT_CONFIG_CHECKS } from "./loot.ts";
 import { countDuel, duelDayFull, normalizeDuelDay } from "./duel-day.ts";
 import { duelHasUser, hasOpenDuel, isOpen, openDuels, pairKey, setDuel } from "./duel-day.ts";
 import { asPlatformId, channelKeyOf, channelPlatform, platformLoginMax, platformLoginSource } from "./platforms.ts";
@@ -982,10 +984,6 @@ const CONFIG_CHECKS: { [key in Exclude<keyof Config, "abilities">]: Check } = {
   overlaySound: flag,
   overlaySize: int(24, 96),
   lootEveryMin: (value) => value === 0 || int(10, 240)(value),
-  lootWindowSec: int(10, 300),
-  lootStreamerLuck: int(0, 100),
-  lootOwnedCommon: int(1, 500),
-  lootOwnedRare: int(1, 500),
   petPriceCommon: price,
   petPriceUncommon: price,
   petPriceRare: price,
@@ -1003,6 +1001,8 @@ const CONFIG_CHECKS: { [key in Exclude<keyof Config, "abilities">]: Check } = {
   buildSlotPriceMore: price,
   petSlotPrice: price,
   petSlotPriceMore: price,
+  ...LOOT_CONFIG_CHECKS,
+  ...BOSS_CONFIG_CHECKS,
 };
 function validateConfigPatch(patch: Untrusted): { ok: true; patch: ConfigPatch } | { ok: false; reason: string } {
   if (!isObject(patch)) return { ok: false, reason: "invalid_config" };

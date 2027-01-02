@@ -60,6 +60,7 @@ test("overlay frame: an empty, still stage is idle; a fighter or anything still 
     announcements: 0,
     queued: 0,
     loot: false,
+    boss: false,
     push: false,
   };
   assert.equal(sceneIdle(still), true);
@@ -70,6 +71,7 @@ test("overlay frame: an empty, still stage is idle; a fighter or anything still 
     { announcements: 1 },
     { queued: 1 },
     { loot: true },
+    { boss: true },
     { push: true },
     { demo: true },
   ];

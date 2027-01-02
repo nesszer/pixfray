@@ -350,6 +350,7 @@ export function buy(
     } else if (COSMETIC_KINDS.includes(kind as CosmeticKind)) {
       const item = cosmeticItem(kind as CosmeticKind, id as string);
       if (item?.loot) return { ok: false, reason: "loot_only" };
+      if (item?.boss) return { ok: false, reason: "boss_only" };
       price = item ? cosmeticPrice(kind as CosmeticKind, config) : null;
     }
     if (price === null) return { ok: false, reason: "unknown_item" };

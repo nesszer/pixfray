@@ -58,10 +58,14 @@ import {
   validUserId,
 } from "./room-shared.ts";
 import { json, refuse } from "./http.ts";
+import { restrictedConfigKeys } from "./config-roles.ts";
 import { overlayProgress, replayWelcome } from "./setup-steps.ts";
 import type { JsonObject, Look, ProfileRow, SavedProfile } from "./room-shared.ts";
-import { botCommands, editBotCommands, noteBotSent } from "./room-bot.ts";
+import { noteBotSent } from "./room-bot.ts";
+import { botCommands, editBotCommands } from "./room-commands.ts";
+import { count } from "./tracker.ts";
 import { ingestChat, runLocalChat } from "./local-chat.ts";
+import { cancelBoss } from "./room-boss.ts";
 import {
   builds,
   buildSlots,
@@ -315,6 +319,14 @@ const ROUTES: { [route: string]: Handler } = {
         actorRole: admin.value.actorRole,
         payload: admin.value.payload,
       };
+    if (
+      ask.actorRole === "mod" &&
+      (action === "rollbackConfig" || (action === "config" && restrictedConfigKeys(ask.payload).length > 0))
+    )
+      return json(
+        { error: "Only the channel's broadcaster can change these settings", reason: "broadcaster_only" },
+        403,
+      );
     const special = own(ADMIN_ACTIONS, action);
     if (special) return special(room, ask);
     const rewritten = own(ADMIN_PAYLOADS, action)?.(room, ask.payload) ?? { payload: ask.payload };
@@ -333,6 +345,12 @@ const ROUTES: { [route: string]: Handler } = {
     };
     const result = room.advance(channel, event, Date.now());
     if (!result.result.ok) return answer(result.result, { unauthorized: 403, config_version_conflict: 409 });
+    if (
+      (event.action === "config" && result.state.config.botEnabled === false) ||
+      event.action === "resetAllRanks" ||
+      event.action === "resetAll"
+    )
+      cancelBoss(room, channel);
     room.broadcast(result.state);
     await room.scheduleAlarm(result.state);
     return json({ ...result.result, revision: result.state.revision });
@@ -451,6 +469,7 @@ const ROUTES: { [route: string]: Handler } = {
     const before = room.readState(channel).chat,
       now = Date.now();
     const result = room.advance(channel, event, now);
+    if (body.action === "disconnected") cancelBoss(room, channel);
     // To a real subscription after fake chat ran (dev_chat.used, test site only): the bot never announces a duel that
     // ended by now (dueResults reads skip_through), even one whose reveal is still ahead, while a real duel settled
     // after the connect is announced as usual. The reducer cancelled fake chat's open duels. Without fake chat (always
@@ -585,7 +604,7 @@ const ADMIN_ACTIONS: { [action: string]: (room: ChannelRoom, ask: AdminAsk) => R
   setCounter: editCommands,
 };
 function editCommands(room: ChannelRoom, { channel, action, payload, actorId, actorName }: AdminAsk): Response {
-  const out = editBotCommands(room, channel, action, payload, actorName || actorId);
+  const out = editBotCommands(room, channel, action, payload, actorName || actorId, Date.now());
   return out.ok ? json({ ...out, botCommands: botCommands(room) }) : answer(out);
 }
 // Admin actions whose payload is rewritten before the reducer sees it; a Response ends the request there.
@@ -638,7 +657,8 @@ function saveProfile(room: ChannelRoom, channel: string, userId: string, input: 
     return { ok: false, reason: "invalid_profile" };
 
   const now = Date.now();
-  let since = 0;
+  let since = 0,
+    created = false;
   const out = room.transaction((): SaveResult => {
     const state = room.readState(channel);
     since = state.revision;
@@ -731,9 +751,19 @@ function saveProfile(room: ChannelRoom, channel: string, userId: string, input: 
       dollars: existing?.dollars || 0,
       styleDollars: existing?.styleDollars || 0,
     };
+    created = !existing;
     return { ok: true, profile: saved, state: result.state };
   });
-  if (out.ok) room.traceEvents(channel, out.state, since);
+  if (out.ok) {
+    room.traceEvents(channel, out.state, since);
+    // Funnel counter (docs/CONTRACTS.md §2): a first-time fighter saved by a chatter on their first stream.
+    if (created) {
+      const row = room.ctx.storage.sql
+        .exec<{ streams_seen: number }>("SELECT streams_seen FROM sentry_chatters WHERE user_id = ?", userId)
+        .toArray()[0];
+      if (row && row.streams_seen <= 1) count(room, "new_chatter_fighter");
+    }
+  }
   return out;
 }
 

@@ -43,6 +43,7 @@ export default defineConfig(({ mode }) => {
   const bot = local ? "" : site.bot[environment]; // no chat bot on a local server
   // Loot drops (server/loot.ts): the channels that run them; none on a local server.
   const loot: string[] = local ? [] : site.loot?.[environment] || [];
+  const boss: string[] = local ? [] : site.boss?.[environment] || [];
   // Turnstile on sign-up (server/turnstile.ts): the public site key; off for the local test server.
   const turnstile: string = localTest ? "" : site.turnstile?.[environment] || "";
   // Cloud-only bindings: a local server (cf dev or the local test server) goes without them.
@@ -158,6 +159,7 @@ export default defineConfig(({ mode }) => {
         // SENTRY_CONFIG (sentry mode) and ERROR_REPORT_DSN (error reports) are optional secrets, not declared here for the
         // reason above, so their values stay out of this public repo.
         ...(loot.length ? { LOOT_CHANNELS: bindings.text(JSON.stringify(loot)) } : {}),
+        ...(boss.length ? { BOSS_CHANNELS: bindings.text(JSON.stringify(boss)) } : {}),
         // Workers AI for the optional sprite redraw (server/sprites.ts); a local server goes without it.
         ...(local ? {} : { AI: bindings.ai() }),
         ...(localTest ? { MINI_LOCAL_TEST: bindings.text("1") } : {}),

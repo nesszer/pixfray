@@ -3,7 +3,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
-import { ChannelRoom, clientNetwork, LIVE_FLUSH_MS } from "../server/channel.ts";
+import { ChannelRoom, LIVE_FLUSH_MS } from "../server/channel.ts";
+import { clientNetwork } from "../server/client-network.ts";
 import { AuthStore } from "../server/auth.ts";
 import { logRoomError } from "../server/developer.ts";
 import { createInitialState } from "../server/game.ts";

@@ -206,8 +206,8 @@ export const parseBought = shape({ dollars: num, styleDollars: opt(num), owned: 
 /** A shop pet: its id, words, price (null when not for sale), tier, stat boost and, for an upload, its picture. */
 const SHOP_PET = { id: str, label: str, tier: str, price: opt(orNull(num)), boost: opt(numMap), url: opt(str) };
 export type ShopPet = Omit<Infer<typeof SHOP_PET>, "boost"> & { boost?: Partial<Stats> };
-/** A cosmetic for sale; price null when it isn't. loot: only a loot drop gives it. */
-const SHOP_ITEM = { id: str, label: str, price: opt(orNull(num)), loot: opt(bool) };
+/** A cosmetic for sale; price null when it isn't. loot: only a loot drop gives it. boss: only a beaten boss's top hitter gets it. */
+const SHOP_ITEM = { id: str, label: str, price: opt(orNull(num)), loot: opt(bool), boss: opt(bool) };
 export type ShopItem = Infer<typeof SHOP_ITEM>;
 /** A shop's slot offering: the price of each paid slot, cheapest first (the 2nd slot is prices[0]; null when it
  * isn't for sale), and how many slots exist. */
@@ -312,6 +312,9 @@ const ADMIN_CONFIG = {
   botEnabled: opt(bool),
   botCompact: opt(bool),
   lootEveryMin: opt(num),
+  bossSec: opt(num),
+  bossWinDollars: opt(num),
+  bossLossDollars: opt(num),
   reminderMin: opt(num),
   quickDuel: opt(bool),
   abilities: opt(mapOf(numMap)),
@@ -413,6 +416,7 @@ const ADMIN = {
   chat: opt(fits(CHAT_STATUS)),
   chatBot: opt(orNull(fits({ login: opt(str), debug: opt(bool) }))),
   lootOn: opt(bool),
+  bossOn: opt(bool),
   modsReady: opt(bool),
   modsLapsed: opt(bool),
   overlayKey: opt(str),

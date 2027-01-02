@@ -13,7 +13,12 @@ import {
 } from "./overlay-stage.ts";
 import type { Player, Span } from "./overlay-stage.ts";
 import { dot } from "./pixels.ts";
-import { textWidth } from "./overlay-frame.ts";
+import { setFont, textWidth } from "./overlay-frame.ts";
+import { clampLabelX } from "./crown.ts";
+import { overlaps } from "./overlay-labels.ts";
+import type { Box } from "./overlay-labels.ts";
+import { BOSS_SOUNDS } from "./overlay-boss-sounds.ts";
+import type { BossSoundKind } from "./overlay-boss-sounds.ts";
 
 // A particle, a spark or a glow; x and y are relative to the owner's feet on the floor.
 type Fx = { owner: Player; color: string; y: number; born: number; life: number };
@@ -89,11 +94,17 @@ export function landBlow(target: Player | null, dealer: Player | null, color: st
   if (power >= 2 && !(target.shake && now < target.shake.until))
     target.shake = { start: now, until: now + 220, mag: 4 };
 }
-// The knockout: the fallen fighter shakes hard, and the view pushes in on it, holds, and eases back.
-export function knockout(p: Player | null, at: number) {
+// The knockout: the fallen fighter shakes hard, and the view pushes in on it, holds, and eases back. No push-in while a
+// chat boss is up (zoom false): its sign stands near the stage edge and the push would crop it.
+export function knockout(p: Player | null, at: number, zoom = true) {
   if (!switches.overlayFx || !p) return;
   p.shake = { start: at, until: at + 450, mag: 9 };
-  push = { x: p.x, y: height - FLOOR, start: at };
+  if (zoom) push = { x: p.x, y: height - FLOOR, start: at };
+}
+// A push-in on a point of the floor (the chat boss falling), unless fx is off or one is already running.
+export function pushFocus(x: number, at: number) {
+  if (!switches.overlayFx || push) return;
+  push = { x, y: height - FLOOR, start: at };
 }
 // Only the struck fighter shakes, side to side on a smooth curve that dies out. Shaking the whole stage by a random
 // offset each frame moved every nameplate and bubble over a still game, and on stream that read as the overlay lagging.
@@ -114,8 +125,8 @@ export function pushZoom(clock: number) {
   push = null;
   return 1;
 }
-export function floatText(p: Player | null, text: string, color: string, life = 1200) {
-  if (p) p.floatText = { text, color, life, until: Date.now() + life };
+export function floatText(p: Player | null, text: string, color: string, life = 1200, now = Date.now()) {
+  if (p) p.floatText = { text, color, life, until: now + life };
 }
 // Outlined game text: the current stroke under the current fill.
 export function outlined(text: string, x: number, y: number, maxWidth?: number) {
@@ -126,20 +137,150 @@ export function outlined(text: string, x: number, y: number, maxWidth?: number) 
 // files. Browsers and OBS allow this without a click. The Control room's embedded preview stays silent (mutedPreview)
 // so it never plays the blips a second time over what OBS is already playing.
 let audio: AudioContext | null = null;
-export function playSound(kind: "hit" | "parry" | "ko" | "miss" | "chime" | "coin") {
+export function playSound(
+  kind: "hit" | "parry" | "ko" | "miss" | "chime" | "coin" | "rumble" | "slam" | "roar" | BossSoundKind,
+  step = 0,
+) {
   if (mutedPreview || !switches.overlaySound || overlayHidden()) return;
   try {
     audio ||= new AudioContext();
-    const t = audio.currentTime,
-      gain = audio.createGain();
-    gain.connect(audio.destination);
+    const ac = audio,
+      t = ac.currentTime,
+      gain = ac.createGain();
+    gain.connect(ac.destination);
+    const noiseBuffer = (seconds: number) => {
+      const len = Math.floor(ac.sampleRate * seconds),
+        buffer = ac.createBuffer(1, len, ac.sampleRate),
+        data = buffer.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+      return buffer;
+    };
+    // as: BOSS_SOUNDS is keyed by BossSoundKind, and a missing key is undefined here
+    const layers = BOSS_SOUNDS[kind as BossSoundKind];
+    if (layers) {
+      const pitchMul = Math.pow(0.92, step);
+      const volOf = (v: number) => Math.min(0.12, v * Math.pow(1.1, step));
+      for (const layer of layers) {
+        const dur = layer.ms / 1000;
+        if (layer.kind === "osc") {
+          const osc = ac.createOscillator(),
+            oscGain = ac.createGain();
+          osc.type = layer.wave;
+          osc.frequency.setValueAtTime(layer.from * pitchMul, t);
+          osc.frequency.exponentialRampToValueAtTime(layer.to * pitchMul, t + dur);
+          oscGain.gain.setValueAtTime(volOf(layer.vol), t);
+          oscGain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+          osc.connect(oscGain);
+          oscGain.connect(ac.destination);
+          osc.start(t);
+          osc.stop(t + dur + 0.02);
+        } else {
+          const src = ac.createBufferSource(),
+            filter = ac.createBiquadFilter(),
+            noiseGain = ac.createGain();
+          filter.type = layer.filter;
+          filter.frequency.setValueAtTime(layer.from * pitchMul, t);
+          filter.frequency.exponentialRampToValueAtTime(layer.to * pitchMul, t + dur);
+          src.buffer = noiseBuffer(dur);
+          noiseGain.gain.setValueAtTime(volOf(layer.vol), t);
+          noiseGain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+          src.connect(filter);
+          filter.connect(noiseGain);
+          noiseGain.connect(ac.destination);
+          src.start(t);
+          src.stop(t + dur);
+        }
+      }
+      return;
+    }
+    if (kind === "rumble") {
+      const src = ac.createBufferSource(),
+        low = ac.createBiquadFilter();
+      low.type = "lowpass";
+      low.frequency.setValueAtTime(120, t);
+      low.frequency.linearRampToValueAtTime(320, t + 1.4);
+      src.buffer = noiseBuffer(1.45);
+      src.connect(low);
+      low.connect(gain);
+      gain.gain.setValueAtTime(0.02, t);
+      gain.gain.linearRampToValueAtTime(0.1, t + 1.4);
+      gain.gain.linearRampToValueAtTime(0.0001, t + 1.45);
+      src.start(t);
+      src.stop(t + 1.45);
+      return;
+    }
+    if (kind === "slam") {
+      const osc = ac.createOscillator(),
+        oscGain = ac.createGain();
+      osc.type = "square";
+      osc.frequency.setValueAtTime(120, t);
+      osc.frequency.exponentialRampToValueAtTime(28, t + 0.45);
+      oscGain.gain.setValueAtTime(0.08, t);
+      oscGain.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
+      osc.connect(oscGain);
+      oscGain.connect(ac.destination);
+      osc.start(t);
+      osc.stop(t + 0.47);
+      const src = ac.createBufferSource(),
+        low = ac.createBiquadFilter(),
+        noiseGain = ac.createGain();
+      low.type = "lowpass";
+      low.frequency.setValueAtTime(900, t);
+      low.frequency.exponentialRampToValueAtTime(80, t + 0.35);
+      src.buffer = noiseBuffer(0.35);
+      src.connect(low);
+      low.connect(noiseGain);
+      noiseGain.connect(ac.destination);
+      noiseGain.gain.setValueAtTime(0.12, t);
+      noiseGain.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+      src.start(t);
+      src.stop(t + 0.35);
+      return;
+    }
+    if (kind === "roar") {
+      const osc = ac.createOscillator(),
+        oscGain = ac.createGain(),
+        lfo = ac.createOscillator(),
+        lfoGain = ac.createGain();
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(150, t);
+      osc.frequency.exponentialRampToValueAtTime(60, t + 0.65);
+      lfo.type = "sine";
+      lfo.frequency.setValueAtTime(27, t);
+      lfoGain.gain.setValueAtTime(25, t);
+      lfo.connect(lfoGain);
+      lfoGain.connect(osc.frequency);
+      oscGain.gain.setValueAtTime(0.08, t);
+      oscGain.gain.exponentialRampToValueAtTime(0.001, t + 0.65);
+      osc.connect(oscGain);
+      oscGain.connect(ac.destination);
+      lfo.start(t);
+      lfo.stop(t + 0.65);
+      osc.start(t);
+      osc.stop(t + 0.67);
+      const src = ac.createBufferSource(),
+        band = ac.createBiquadFilter(),
+        noiseGain = ac.createGain();
+      band.type = "bandpass";
+      band.frequency.setValueAtTime(500, t);
+      band.frequency.exponentialRampToValueAtTime(250, t + 0.65);
+      src.buffer = noiseBuffer(0.65);
+      src.connect(band);
+      band.connect(noiseGain);
+      noiseGain.connect(ac.destination);
+      noiseGain.gain.setValueAtTime(0.07, t);
+      noiseGain.gain.exponentialRampToValueAtTime(0.001, t + 0.65);
+      src.start(t);
+      src.stop(t + 0.65);
+      return;
+    }
     if (kind === "miss") {
-      const len = Math.floor(audio.sampleRate * 0.22),
-        buffer = audio.createBuffer(1, len, audio.sampleRate),
+      const len = Math.floor(ac.sampleRate * 0.22),
+        buffer = ac.createBuffer(1, len, ac.sampleRate),
         data = buffer.getChannelData(0);
       for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * Math.sin((Math.PI * i) / len);
-      const src = audio.createBufferSource(),
-        band = audio.createBiquadFilter();
+      const src = ac.createBufferSource(),
+        band = ac.createBiquadFilter();
       band.type = "bandpass";
       band.frequency.setValueAtTime(700, t);
       band.frequency.exponentialRampToValueAtTime(2600, t + 0.22);
@@ -150,16 +291,16 @@ export function playSound(kind: "hit" | "parry" | "ko" | "miss" | "chime" | "coi
       src.start(t);
       return;
     }
-    const [type, from, to, dur, vol] = (
-      {
-        hit: ["square", 190, 55, 0.13, 0.07],
-        parry: ["triangle", 1100, 1500, 0.09, 0.08],
-        ko: ["sawtooth", 240, 50, 0.6, 0.06],
-        chime: ["triangle", 880, 1320, 0.35, 0.07], // a loot drop opens (overlay-loot.ts)
-        coin: ["square", 1300, 1900, 0.08, 0.04], // someone grabbed it
-      } satisfies Record<string, [OscillatorType, number, number, number, number]>
-    )[kind];
-    const osc = audio.createOscillator();
+    const basic = {
+      hit: ["square", 190, 55, 0.13, 0.07],
+      parry: ["triangle", 1100, 1500, 0.09, 0.08],
+      ko: ["sawtooth", 240, 50, 0.6, 0.06],
+      chime: ["triangle", 880, 1320, 0.35, 0.07], // a loot drop opens (overlay-loot.ts)
+      coin: ["square", 1300, 1900, 0.08, 0.04], // someone grabbed it
+    } satisfies Record<string, [OscillatorType, number, number, number, number]>;
+    // as: every remaining kind here is one of the basic rows above
+    const [type, from, to, dur, vol] = basic[kind as keyof typeof basic];
+    const osc = ac.createOscillator();
     osc.type = type;
     osc.frequency.setValueAtTime(from, t);
     osc.frequency.exponentialRampToValueAtTime(to, t + dur);
@@ -176,7 +317,7 @@ export function playSound(kind: "hit" | "parry" | "ko" | "miss" | "chime" | "coi
 // Die face above the fighter who rolled: it tumbles for a moment, then settles on the rolled value.
 // The pips of each face as cells of a 3x3 grid, read left to right and top to bottom.
 const PIPS = ["", "4", "08", "048", "0268", "02468", "023568"];
-function drawDie(p: Player, x: number, y: number, s: number, now: number) {
+function drawDie(p: Player, x: number, clearY: number, now: number) {
   const d = p.die;
   if (!d || now >= d.until) return;
   const age = now - d.start,
@@ -186,7 +327,7 @@ function drawDie(p: Player, x: number, y: number, s: number, now: number) {
     34 * (rolling ? 0.85 + 0.15 * Math.sin(age / 35) : Math.min(1.15, 1 + Math.max(0, (420 - age) / 400) * 0.15));
   ctx.save();
   ctx.globalAlpha = Math.min(1, (d.until - now) / 250);
-  ctx.translate(x, y - s - 66);
+  ctx.translate(x, clearY - 26);
   if (rolling) ctx.rotate(Math.sin(age / 40) * 0.5);
   ctx.fillStyle = d.value === 6 && !rolling ? "#fde047" : "#ffffff";
   ctx.strokeStyle = "rgba(0,0,0,.85)";
@@ -308,7 +449,15 @@ export function drawBanners(now: number) {
 }
 // The ring color an animation flashes around its fighter.
 const RING: Partial<Record<string, string>> = { heal: "#4ade80", hit: "#fb7185", respawn: "#bfdbfe" };
-export function drawEffects(p: Player, x: number, y: number, now: number, s: number, animNow: number) {
+export function drawEffects(
+  p: Player,
+  x: number,
+  y: number,
+  now: number,
+  s: number,
+  animNow: number,
+  clearY = y - s - 40,
+) {
   const anim = p.anim && animNow < p.anim.until ? p.anim : null;
   const ring = anim && RING[anim.kind];
   if (anim && ring) {
@@ -323,19 +472,105 @@ export function drawEffects(p: Player, x: number, y: number, now: number, s: num
     ctx.restore();
   }
   drawStrikeFx(p, x, y, s, now);
-  if (p.floatText && now < p.floatText.until) {
-    const t = 1 - (p.floatText.until - now) / p.floatText.life;
-    ctx.save();
+  drawDie(p, x, clearY, now);
+}
+const FLOAT_FONT = "bold 28px system-ui, sans-serif";
+export type FloatItem = {
+  ft: NonNullable<Player["floatText"]>;
+  x: number;
+  clearY: number;
+  healthTopY: number | null;
+  barHalfW: number;
+  rise?: number; // px the fighter is still about to hop up
+};
+/** Floating hit text: starts clear above bars, bubbles, pets and hats, rises 30 px and fades, never bobs down. */
+export function drawFloatTexts(
+  items: FloatItem[],
+  bars: Box[],
+  bubbles: Box[],
+  now: number,
+  resultBox: Box | null = null,
+) {
+  const placed: Box[] = [];
+  ctx.save();
+  ctx.textAlign = "center";
+  ctx.lineWidth = 4;
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = "rgba(0,0,0,.85)";
+  for (const item of items) {
+    const ft = item.ft;
+    const w = textWidth(ctx, FLOAT_FONT, ft.text);
+    const t = 1 - (ft.until - now) / ft.life;
+    const baseStart = item.clearY - 6;
+    const healthTopY = item.healthTopY;
+    let x = clampLabelX(item.x, w, width);
+    const halfW = w / 2 + 4;
+    const wholeBox = (x0: number, start: number): Box => ({
+      lo: x0 - halfW,
+      hi: x0 + halfW,
+      top: start - 54,
+      bottom: start + 4,
+    });
+    let drawY: number;
+    let placedBox: Box;
+    if (baseStart < 28 && healthTopY !== null) {
+      // Short stage: text sits beside the health bar, facing the middle of the stage.
+      const dir = item.x <= width / 2 ? 1 : -1;
+      x = clampLabelX(item.x + dir * (item.barHalfW + 8 + w / 2), w, width);
+      drawY = Math.max(28, healthTopY + 8 - t * 30);
+      if (resultBox) drawY = Math.max(drawY, resultBox.bottom + 24);
+      placedBox = { lo: x - halfW, hi: x + halfW, top: drawY - 22, bottom: drawY + 4 };
+    } else {
+      let start = baseStart - (ft.extraLift ?? 0);
+      for (let i = 0; i < 6; i++) {
+        const box = wholeBox(x, start);
+        const hits = [...bars, ...bubbles, ...placed].filter((o) => overlaps(box, o));
+        if (!hits.length) break;
+        start = Math.min(...hits.map((h) => h.top)) - 6;
+      }
+      const lift = Math.max(ft.extraLift ?? 0, baseStart - start);
+      ft.extraLift = lift;
+      const finalStart = baseStart - lift;
+      const normalBox = wholeBox(x, finalStart);
+      const reach = { ...normalBox, top: normalBox.top - (item.rise ?? 0) };
+      if (healthTopY !== null && (ft.side !== undefined || Boolean(resultBox && overlaps(reach, resultBox)))) {
+        const startBase = Math.max(28, healthTopY + 8, resultBox ? resultBox.bottom + 24 : Number.NEGATIVE_INFINITY);
+        if (ft.side === undefined) {
+          const preferred: 1 | -1 = item.x <= width / 2 ? 1 : -1;
+          const trySide = (dir: 1 | -1) => {
+            const sx = clampLabelX(item.x + dir * (item.barHalfW + 8 + w / 2), w, width);
+            const blocked = [...bars, ...bubbles, ...placed].some((o) => overlaps(wholeBox(sx, startBase), o));
+            return { sx, blocked };
+          };
+          const first = trySide(preferred);
+          if (first.blocked) {
+            const otherDir: 1 | -1 = preferred === 1 ? -1 : 1;
+            const other = trySide(otherDir);
+            ft.side = other.blocked ? preferred : otherDir;
+          } else ft.side = preferred;
+        }
+        x = clampLabelX(item.x + ft.side * (item.barHalfW + 8 + w / 2), w, width);
+        let by = Math.max(28, healthTopY + 8 - t * 30);
+        if (resultBox) by = Math.max(by, resultBox.bottom + 24);
+        drawY = by;
+        placedBox = wholeBox(x, startBase);
+      } else {
+        let y = finalStart - t * 30;
+        if (resultBox && healthTopY === null && x + halfW > resultBox.lo && x - halfW < resultBox.hi) {
+          const floorBaseline = resultBox.bottom + 24;
+          if (baseStart >= floorBaseline) y = Math.max(y, floorBaseline);
+        }
+        drawY = Math.max(28, y);
+        placedBox = normalBox;
+      }
+    }
+    placed.push(placedBox);
     ctx.globalAlpha = Math.min(1, 2 - t * 2);
-    ctx.font = "bold 28px system-ui, sans-serif";
-    ctx.textAlign = "center";
-    ctx.lineWidth = 4;
-    ctx.strokeStyle = "rgba(0,0,0,.85)";
-    ctx.fillStyle = p.floatText.color;
-    outlined(p.floatText.text, x, y - s - 46 - t * 30);
-    ctx.restore();
+    setFont(ctx, FLOAT_FONT);
+    ctx.fillStyle = ft.color;
+    outlined(ft.text, x, drawY);
   }
-  drawDie(p, x, y, s, now);
+  ctx.restore();
 }
 export function drawParticles(now: number, dt: number) {
   prune(particles, (s) => now - s.born > s.life || !players.has(s.owner.key));

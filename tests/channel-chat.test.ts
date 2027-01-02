@@ -337,14 +337,14 @@ test("bot !ranks, !new, !fray, legacy hints and retired notices work even while 
   const r = await benchRoom();
   const alice = (action: string, target = "") => r.reply("u1", "alice", action, target);
   // Nothing follows the link: Twitch would take it into the link.
-  const helpLine = `PixFray duels: !fight @name, they answer !accept. Again? !rematch. Also: !daily !wallet !ranks !new !feedback. Gear up at ${SITE}`;
-  assert.equal(await alice("help"), helpLine);
+  assert.equal(await alice("help"), `@alice, the arena's missing you! Make your fighter and join the fray: ${SITE}`);
   const emptyTop = `The arena has no champions yet! Gear up at ${SITE} and win a duel.`;
   assert.equal(await alice("top"), emptyTop);
   assert.equal(await r.line("u1", "alice", "!top"), `Use !ranks instead of !top. ${emptyTop}`);
   assert.equal(await r.line("u1", "alice", "!elo"), "!elo is retired. Use !ranks for the leaderboard.");
   assert.equal(await r.line("u1", "alice", "!look"), `!look is retired. See your fighter on ${SITE}`);
   await r.saveAll("alice", "bob", "cara");
+  assert.equal(await alice("help"), `@alice, back to the fray! Your fighter and gear: ${SITE}`);
   r.sql("UPDATE profiles SET elo = 1040, wins = 3, losses = 1 WHERE user_id = 'u2'");
   r.sql("UPDATE profiles SET elo = 990, wins = 0, losses = 1 WHERE user_id = 'u3'");
   const top = `Top 3: 1. bob 1040 · 2. alice 1000 · 3. cara 990. Full list: ${SITE}#ranks`;

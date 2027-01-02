@@ -23,10 +23,11 @@ import { duringWrite } from "./room-kept.ts";
 import { ensurePointsSchema } from "./points.ts";
 import { ensurePetSchema } from "./pets.ts";
 import { ensureBalanceTriggers } from "./balances.ts";
+import { clientNetwork } from "./client-network.ts";
 import { ensureSpriteSchema, SPRITE_COLUMNS } from "./sprites.ts";
-import { chatEventText, chatHelpText } from "./replies.ts";
+import { chatEventText, chatReminderText } from "./replies.ts";
 import { duelInactivityMs } from "./model.ts";
-import type { Duel, GameEvent, GameState, LootShow, ReduceOutput, Snapshot } from "./model.ts";
+import type { BossShow, Duel, GameEvent, GameState, LootShow, ReduceOutput, Snapshot } from "./model.ts";
 import type { Env } from "./env.ts";
 import {
   BOT_REPLIES_PER_30S,
@@ -51,6 +52,7 @@ import {
   checkAccountAge,
   noteBotSent,
   postExpired,
+  botSender,
   lootShow,
   postLootClose,
   postLootOpen,
@@ -67,6 +69,7 @@ import { ensureFeedbackSchema } from "./feedback.ts";
 import { ensureStraySchema, isResetting, noteWrite, strayBlocked, strayMessage } from "./stray-sockets.ts";
 import { parkIfOffline, timersParked, unparkForOverlay, unparkIfLive } from "./room-parking.ts";
 import { LOOT_LINE_GAP_MS, LOOT_SUMMARY_RETRY_MS, lootRuns } from "./loot.ts";
+import { bossDue, bossShow, cancelBoss, initBossTables, postBossClose } from "./room-boss.ts";
 import type { pingLimiter } from "./discord.ts";
 
 type BotStatusRow = {
@@ -85,7 +88,8 @@ type BotStatusRow = {
 type LiveMessage =
   | (Snapshot & { build: string })
   | { type: "looks"; looks: { [login: string]: Look | null }; reset?: boolean }
-  | ({ type: "loot" } & LootShow);
+  | ({ type: "loot" } & LootShow)
+  | ({ type: "boss" } & BossShow);
 /** A duel whose result chat may now hear (dueResults): completed, rated and revealed. */
 type DueDuel = Duel & { ratings: NonNullable<Duel["ratings"]>; revealAt: number };
 /** Any reducer event; the admin fields advance logs are absent on the others. */
@@ -108,39 +112,6 @@ const CHAT_PENDING_CHECK_MS = 3 * 60_000; // a subscription still awaiting webho
 /** The profiles table as a room first creates it; later columns come from addColumns. Exported for tests/ranklog.test.ts. */
 export const PROFILES_TABLE =
   "CREATE TABLE IF NOT EXISTS profiles (user_id TEXT PRIMARY KEY, username TEXT NOT NULL, display_name TEXT NOT NULL, avatar TEXT NOT NULL, color TEXT NOT NULL, default_ability TEXT NOT NULL, elo INTEGER NOT NULL, wins INTEGER NOT NULL, losses INTEGER NOT NULL, last_seen INTEGER NOT NULL DEFAULT 0)";
-
-// The key the per-client socket cap counts by: an IPv4 address as it is, an IPv6 address as its /64. One home or
-// server usually holds a whole /64, so counting each IPv6 address apart would let one network take every slot.
-// An IPv4-mapped address (::ffff:a.b.c.d) counts as its IPv4; anything that doesn't parse is kept as sent.
-export function clientNetwork(ip: string): string {
-  const raw = ip.trim().toLowerCase().slice(0, 64);
-  if (!raw.includes(":")) return raw;
-  let addr = raw.replace(/%.*$/, ""); // a zone id (fe80::1%eth0) names an interface, not a network
-  const v4 = /(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(addr);
-  if (v4) {
-    const b = v4.slice(1).map(Number);
-    if (b.some((n) => n > 255)) return raw;
-    addr = addr.slice(0, v4.index) + ((b[0]! << 8) | b[1]!).toString(16) + ":" + ((b[2]! << 8) | b[3]!).toString(16);
-  }
-  const halves = addr.split("::");
-  if (halves.length > 2) return raw;
-  const groups = (s: string | undefined) => (s ? s.split(":") : []);
-  const head = groups(halves[0]),
-    tail = groups(halves[1]),
-    gap = 8 - head.length - tail.length;
-  if (halves.length === 2 ? gap < 1 : gap !== 0) return raw;
-  const all = [...head, ...Array<string>(halves.length === 2 ? gap : 0).fill("0"), ...tail];
-  if (!all.every((g) => /^[0-9a-f]{1,4}$/.test(g))) return raw;
-  const n = all.map((g) => parseInt(g, 16));
-  if (n.slice(0, 5).every((x) => x === 0) && n[5] === 0xffff)
-    return [n[6]! >> 8, n[6]! & 255, n[7]! >> 8, n[7]! & 255].join(".");
-  return (
-    n
-      .slice(0, 4)
-      .map((x) => x.toString(16))
-      .join(":") + "::/64"
-  );
-}
 
 function normalizeChannel(value: unknown): string {
   return parseChannelKey(value)?.key || "";
@@ -284,6 +255,7 @@ export class ChannelRoom extends DurableObject<Env> {
       "CREATE TABLE IF NOT EXISTS loot_drop (id INTEGER PRIMARY KEY CHECK (id = 1), closes_at INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL DEFAULT 0)",
     );
     sql.exec("INSERT OR IGNORE INTO loot_drop (id) VALUES (1)");
+    sql.exec("CREATE TABLE IF NOT EXISTS loot_manual (day INTEGER PRIMARY KEY, n INTEGER NOT NULL)");
     addColumns(sql, "loot_drop", [
       "opening_at INTEGER NOT NULL DEFAULT 0",
       "opened_at INTEGER NOT NULL DEFAULT 0",
@@ -299,6 +271,7 @@ export class ChannelRoom extends DurableObject<Env> {
     );
     // The viewers told no drop is open since the last one opened (one reply each); emptied when a drop opens.
     sql.exec("CREATE TABLE IF NOT EXISTS loot_closed (user_id TEXT PRIMARY KEY)");
+    initBossTables(sql);
     sql.exec(
       "CREATE TABLE IF NOT EXISTS bot_commands (name TEXT PRIMARY KEY, reply TEXT NOT NULL, updated_at INTEGER NOT NULL, updated_by TEXT NOT NULL DEFAULT '')",
     );
@@ -595,6 +568,7 @@ export class ChannelRoom extends DurableObject<Env> {
       build: String(this.env?.CF_VERSION_METADATA?.id || ""), // overlays reload themselves when a new deploy lands
       serverNow: Date.now(), // lets overlays on a PC with a wrong clock convert event times (arena-client.js)
       loot: lootShow(this, state.config),
+      boss: bossShow(this),
       crown: { championId: champion(this, Date.now())?.userId ?? "" },
     };
   }
@@ -661,7 +635,7 @@ export class ChannelRoom extends DurableObject<Env> {
     const kind = String(msg.messageType || "");
     // Commands are limited (server/chat-budget.ts) and deduped durably in SQLite, so a redelivery after a restart or to
     // another isolate is ignored too; other lines only in memory (server/dedupe.ts).
-    const durable = kind === "notification" && isCommand(this, channel, msg);
+    const durable = kind === "notification" && isCommand(this, channel, msg, now);
     if (kind !== "webhook_callback_verification") {
       const no = durable ? admitCommand(this, msg, id, at, now) : this.seenMessages.has(id) ? "duplicate" : "";
       if (no) return json(no === "duplicate" ? { ok: true, duplicate: true } : { ok: true, reason: no, reply: "" });
@@ -714,6 +688,7 @@ export class ChannelRoom extends DurableObject<Env> {
         { type: "chat_disconnected", reason: String(msg.subscription?.status || "revoked") },
         now,
       );
+      cancelBoss(this, channel);
     } else if (kind === "notification" && msg.bot === true) return botCommand(this, channel, msg, origin);
     else if (kind === "notification") {
       await checkAccountAge(this, msg.event?.chatter_user_id);
@@ -858,6 +833,7 @@ export class ChannelRoom extends DurableObject<Env> {
     const reminder = this.reminderDue(state);
     if (reminder && !timersParked(this)) due.push({ at: reminder, why: "reminder" });
     for (const at of this.lootDue(state, now)) due.push({ at, why: "loot" });
+    for (const at of bossDue(this)) due.push({ at, why: "boss" });
     return due;
   }
 
@@ -938,6 +914,7 @@ export class ChannelRoom extends DurableObject<Env> {
                 ? { type: "chat_checked" }
                 : { type: "chat_disconnected", reason: status === "missing" ? "subscription_missing" : status };
           result = this.advance(channel, event, Date.now());
+          if (event.type === "chat_disconnected") cancelBoss(this, channel);
           let visible = result.visible;
           if (event.type === "chat_verified") {
             result = this.advance(channel, { type: "chat_checked" }, Date.now());
@@ -969,6 +946,11 @@ export class ChannelRoom extends DurableObject<Env> {
       await this.postReminder(channel, Date.now());
     } catch (error) {
       logRoomError(this, error, { path: "alarm:reminder", method: "ALARM" });
+    }
+    try {
+      await postBossClose(this, channel, Date.now(), botSender(this)?.origin || "");
+    } catch (error) {
+      logRoomError(this, error, { path: "alarm:boss", method: "ALARM" });
     }
     const acted = await this.postLoot(channel, Date.now());
     await parkIfOffline(this, channel, reasons, Date.now());
@@ -1043,8 +1025,8 @@ export class ChannelRoom extends DurableObject<Env> {
     sql.exec("UPDATE bot_reminder SET next_at = ? WHERE id = 1", now + state.config.reminderMin * 60000);
     try {
       if (!(await currentStream(this, channel, now)) || !(await botMayPost(this, channel))) return;
-      // The bot's timed reminder (config.reminderMin): the !fray line, which already lists the other commands.
-      const text = chatHelpText({ origin: row.origin, channel, compact: state.config.botCompact });
+      const { botCompact: compact, enabled: open } = state.config;
+      const text = chatReminderText({ origin: row.origin, channel, compact, open });
       const { out } = await sendAsBot(this, row, text, channel);
       if (out.sent) logRoomEvent(this, "command", "bot reminder sent", { channel, via: "reminder" });
       noteBotSent(this, channel, [out], "reminder");

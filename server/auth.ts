@@ -2,7 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import site from "../site.config.js";
 import { recordBotModerated, takeBotLine, type BotGate, type BotLineIn, type ModeratedReport } from "./bot-lines.ts";
 import { channelState, isBroadcaster } from "./channels.ts";
-import { authOrigin, safeNext } from "./hosts.ts";
+import { authOrigin, isPage, safeNext } from "./hosts.ts";
 import { b64url, fromBase64, toBase64, unb64url } from "./http.ts";
 import { digest, randomToken } from "./digest.ts";
 import { sentSecret } from "./internal-key.ts";
@@ -430,7 +430,14 @@ function signedOut(): Response {
  */
 export async function migrateSessionCookie(request: Request, env: Env, response: Response): Promise<Response> {
   const raw = cookieValue(request, OLD_SESSION_COOKIE);
-  if (!raw || cookieValue(request, SESSION_COOKIE) || response.status === 101 || response.webSocket) return response;
+  if (
+    !raw ||
+    cookieValue(request, SESSION_COOKIE) ||
+    response.status === 101 ||
+    response.webSocket ||
+    !isPage(new URL(request.url).pathname)
+  )
+    return response;
   if (response.status === 429) return response; // over a limit: the cookie moves on the next answer instead
   if (/\bpublic\b/.test(response.headers.get("Cache-Control") || "")) return response;
   const named = (c: string) => c.startsWith(SESSION_COOKIE + "=") || c.startsWith(OLD_SESSION_COOKIE + "=");
