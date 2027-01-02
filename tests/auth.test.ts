@@ -488,8 +488,12 @@ test("a session under the old mini_session name stays signed in and moves to __H
     { user: MIO, createdAt, signedInAt: createdAt, gen: 0 },
     createdAt + 2592000000,
   );
-  const r = await worker.fetch(req("/api/session", "GET", undefined, "mini_session=" + value), f.env);
-  assert.equal(((await r.json()) as Loose).user.id, MIO.id);
+  // API answers still sign the old cookie in, without paying for a cookie move.
+  const api = await worker.fetch(req("/api/session", "GET", undefined, "mini_session=" + value), f.env);
+  assert.equal(((await api.json()) as Loose).user.id, MIO.id);
+  assert.deepEqual(api.headers.getSetCookie(), [], "API answers do not migrate the old cookie");
+  // A page answer moves it to the __Host name.
+  const r = await worker.fetch(req("/", "GET", undefined, "mini_session=" + value), f.env);
   const set = r.headers.getSetCookie(),
     moved = must(set.find((c) => c.startsWith("__Host-mini_session=")));
   assert.equal(moved.split(";")[0], "__Host-mini_session=" + value, "same value, so the same AuthStore record");

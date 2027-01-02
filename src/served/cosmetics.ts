@@ -34,6 +34,7 @@ export const TITLES: Record<string, string> = {
   hunter: "Treasure Hunter",
   chaser: "Drop Chaser",
   grab: "Lucky Grab",
+  slayer: "Boss Slayer",
 };
 
 // Recolors are canvas filters on the body only (hats and accessories keep their colors). Sepia first evens out

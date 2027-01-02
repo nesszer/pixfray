@@ -138,6 +138,17 @@ const GROUPS: {
       },
     ],
   },
+  // The chat boss (server/boss.ts): shown only in the channels that run bosses (the admin snapshot's bossOn).
+  {
+    title: "Chat boss",
+    section: "dollars",
+    visible: (_, a) => Boolean(a.chatBot) && liveChat(a).connected === true && a.bossOn === true,
+    fields: [
+      { key: "bossSec", label: "Boss fight lasts", unit: "s", min: 30, max: 300 },
+      { key: "bossWinDollars", label: "Each hitter gets when chat wins", unit: "$", min: 0, max: 500 },
+      { key: "bossLossDollars", label: "Each hitter gets when it gets away", unit: "$", min: 0, max: 500 },
+    ],
+  },
   // The shop (server/pets.ts): pet prices by tier, and locked hats cost this much per win they need (0 = not for sale).
   {
     title: "Shop",

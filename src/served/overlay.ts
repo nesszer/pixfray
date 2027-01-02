@@ -27,6 +27,7 @@ import { build, connect, ownVersion, updateStatus, watchBuild } from "./overlay-
 import type { FirstState } from "./arena-client.ts";
 import { nameColor, startDrawing } from "./overlay-draw.ts";
 import { lootDebug } from "./overlay-loot.ts";
+import { bossDebug } from "./overlay-boss.ts";
 
 // The server's reason when the channel is off ('paused' | 'not_enabled'); '' (any other answer) lets the overlay run.
 // The same answer is the arena's first snapshot, so an ok answer comes back as `first` and the client does not read again.
@@ -111,6 +112,7 @@ function exposeDebug() {
     banners: banners.filter((b) => Date.now() < b.until).map((b) => b.text),
     results: results.map((r) => ({ ...r })),
     loot: lootDebug(),
+    boss: bossDebug(),
   });
 }
 

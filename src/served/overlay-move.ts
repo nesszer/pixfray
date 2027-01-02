@@ -4,8 +4,8 @@ import { DUEL_GROW, meetPoints, players, size, width } from "./overlay-stage.ts"
 import type { Player } from "./overlay-stage.ts";
 import { placeMeet } from "./overlay-duels.ts";
 import { keepOnStage, roomGap, walkStep } from "./crowd.ts";
+import { isFighterFrozen, stepBossKnockback } from "./overlay-boss-entrance.ts";
 
-export const LABEL_ROW = 18; // nameplate line height
 type Zone = { x: number; gap: number; label: number };
 /** What a whole frame shares: the running duels' ground, everyone on stage, and the duelists by user id. */
 type Floor = { zones: Zone[]; everyone: Player[]; byId: Map<string, Player> };
@@ -23,6 +23,7 @@ export const duelZones = (open: ArenaDuel[], byId: Map<string, Player>): Zone[] 
 
 // Moves one fighter for this frame; true while it walks.
 export function moveFighter(p: Player, duel: ArenaDuel | null, clock: number, dt: number, floor: Floor) {
+  if (isFighterFrozen(p, clock)) return false;
   const { zones, everyone, byId } = floor;
   const opponent = duel ? byId.get(String(String(duel.a) === p.userId ? duel.b : duel.a)) : undefined;
   const ko = p.koUntil > clock;
@@ -79,5 +80,6 @@ export function moveFighter(p: Player, duel: ArenaDuel | null, clock: number, dt
     p.y = 0;
     p.vy = 0;
   }
+  stepBossKnockback(p, duel, clock, dt, left, right);
   return moving;
 }

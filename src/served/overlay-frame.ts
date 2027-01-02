@@ -42,6 +42,8 @@ export type Scene = {
   queued: number;
   /** A loot chest, coin or prize still showing. */
   loot: boolean;
+  /** The chat boss, its throws, numbers, coins or ending text still showing. */
+  boss: boolean;
   /** The knockout push-in zoom. */
   push: boolean;
 };
@@ -59,6 +61,7 @@ export const sceneIdle = (s: Scene) =>
   s.announcements === 0 &&
   s.queued === 0 &&
   !s.loot &&
+  !s.boss &&
   !s.push;
 
 /** The overlay's shared width cache (overlay-draw.ts nameplates, bubbles and announcements, overlay-fx.ts banners). */

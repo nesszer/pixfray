@@ -16,6 +16,7 @@ export type SiteConfig = {
   // The one channel the test site's dev token may restore to an earlier time (tests/staging-check.ts); omit to allow none.
   restoreTestChannel?: string;
   loot?: Partial<Record<Environment, string[]>>;
+  boss?: Partial<Record<Environment, string[]>>;
   bot: Partial<Record<Environment, string>>;
   // Cloudflare Turnstile site key (public) per environment: the bot check before sign-up on /start. Needs the
   // TURNSTILE_SECRET Worker secret too; omit an env to keep the check off there.
