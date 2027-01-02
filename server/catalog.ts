@@ -14,11 +14,22 @@ type PickerData = {
   full: boolean;
 };
 
+// The parsed built-in catalog kept per ASSETS binding (one isolate, one deploy's asset set), so a cache miss on
+// /api/catalog or /api/picker doesn't fetch and parse the 780 KB characters.json again. A failed read is not kept.
+const parsedCatalog = new WeakMap<object, { at: number; origin: string; list: CatalogEntry[] }>();
+const PARSED_TTL_MS = 5 * 60_000;
+
 // null when the built-in characters can't be read (logged): callers say so instead of serving a short list as complete
 export async function staticCatalog(env: Env, url: URL): Promise<CatalogEntry[] | null> {
+  const hit = parsedCatalog.get(env.ASSETS);
+  if (hit && hit.origin === url.origin && Date.now() - hit.at < PARSED_TTL_MS) return hit.list;
   try {
     const r = await env.ASSETS.fetch(new Request(url.origin + "/assets/characters.json"));
-    if (r.ok) return await r.json<CatalogEntry[]>();
+    if (r.ok) {
+      const list = await r.json<CatalogEntry[]>();
+      parsedCatalog.set(env.ASSETS, { at: Date.now(), origin: url.origin, list });
+      return list;
+    }
     console.warn("built-in characters not read, status", r.status);
   } catch (e) {
     console.warn("built-in characters not read", e instanceof Error ? e.message : e);
