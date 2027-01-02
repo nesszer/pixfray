@@ -164,6 +164,7 @@ test("looks push: compact pushed looks equal the full saved look without its emp
     r.goneLooks = new Set(gone);
     r.looksReset = reset;
     r.flushLooks();
+    // as: flushLooks sends a looks message; the test reads its shape
     return live.sent.at(-1) as { type: string; looks: Loose; reset?: boolean };
   };
   const check = (dirty: string[], pushed: Loose, gone: string[] = []) => {

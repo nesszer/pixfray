@@ -213,7 +213,7 @@ export type LookRow = Pick<
 
 // What was thrown, as text.
 export function errorText(error: unknown, max?: number): string {
-  return String((error as Thrown)?.message || error).slice(0, max);
+  return String((error as Thrown)?.message || error).slice(0, max); // as: thrown values may carry a message
 }
 // A table's own entry for a name a client sent (never an Object.prototype method).
 export function own<T>(table: { [name: string]: T }, name: string): T | undefined {
@@ -312,8 +312,8 @@ export function normalizeProfileRow(row: ProfileRow | null | undefined, config: 
     styleDollars: Number.isInteger(row.style_dollars) ? row.style_dollars : 0, // channel point rewards (server/points.ts)
     ...rowPetPack(row),
     ...cleanCosmetics(
-      // each COSMETIC_COLUMNS column is in PROFILE_COLUMNS
       Object.fromEntries(
+        // each COSMETIC_COLUMNS column is in PROFILE_COLUMNS
         Object.entries(COSMETIC_COLUMNS).map(([field, column]) => [field, row[column as keyof ProfileRow]]),
       ),
     ),
@@ -424,7 +424,7 @@ export function compactLook(
   if (pack.morePets.length) look.morePets = pack.morePets;
   if (pack.morePetTiers.length) look.morePetTiers = pack.morePetTiers;
   if (pack.petSpots.length) look.petSpots = pack.petSpots;
-  for (const field of Object.keys(cosmetics) as (keyof Cosmetics)[]) {
+  for (const field of Object.keys(cosmetics) as (keyof Cosmetics)[]) { // as: cleanCosmetics only sets Cosmetics keys
     const value = cosmetics[field];
     if (value) look[field] = value;
   }
