@@ -283,6 +283,28 @@ test("overlay hidden and shown: no drawing or sound while hidden, no backlog whe
   assert.equal(rafCalls, rafAfterReopen, "a stale pre-hide frame does not run or start a second loop");
   assert.equal(rafQueue.length, 1, "only the new shown frame is queued");
 
+  // Loot deltas add only their new grabs: an empty one adds to the tally without replaying the earlier grab.
+  await Promise.resolve(); // the shown-again snapshot's microtask clears suppressFreshLoot
+  const deltaLoot = { openedAt: Date.now(), closesAt: Date.now() + 10_000, grabs: oldLoot.grabs };
+  send({ type: "loot", ...deltaLoot });
+  send({
+    type: "loot",
+    ...deltaLoot,
+    grabs: [{ userId: "u2", login: "bob", prize: "nothing" }],
+    delta: true,
+  });
+  const deltaChest = loot.lootDebug();
+  assert.deepEqual([deltaChest.grabs, deltaChest.empty], [2, 1], "a delta adds its new grab and its empty");
+  send({
+    type: "loot",
+    ...deltaLoot,
+    grabs: [{ userId: "u2", login: "bob", prize: "nothing" }],
+    delta: true,
+  });
+  assert.deepEqual([loot.lootDebug().grabs, loot.lootDebug().empty], [2, 1], "a repeated grab is not counted twice");
+  send({ type: "loot", ...deltaLoot, grabs: [...deltaLoot.grabs, { userId: "u2", login: "bob", prize: "nothing" }] });
+  assert.deepEqual([loot.lootDebug().grabs, loot.lootDebug().empty], [2, 1], "a full frame counts empties as before");
+
   for (const fn of pagehide) fn();
   duels.clearDuels();
 });

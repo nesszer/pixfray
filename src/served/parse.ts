@@ -313,15 +313,16 @@ export type LootShow = {
   openedAt: number;
   closesAt: number;
   grabs: { userId: string; login: string; prize: string }[];
+  delta?: true;
 };
 const isGrab = (v: unknown): v is LootShow["grabs"][number] =>
   isObject(v) && typeof v.userId === "string" && typeof v.login === "string" && typeof v.prize === "string";
 export function parseLootShow(value: unknown): Parsed<LootShow> {
   if (!isObject(value)) return bad("loot is not an object");
-  const { openedAt, closesAt, grabs } = value;
+  const { openedAt, closesAt, grabs, delta } = value;
   if (typeof openedAt !== "number" || typeof closesAt !== "number" || !Array.isArray(grabs))
     return bad("a loot field has the wrong type");
-  return ok({ openedAt, closesAt, grabs: grabs.filter(isGrab) });
+  return ok({ openedAt, closesAt, grabs: grabs.filter(isGrab), ...(delta === true ? { delta: true as const } : {}) });
 }
 
 /** One combat round (server/model.ts BossRound): the attacks, then who was knocked out and for how long. */

@@ -74,12 +74,13 @@ export function acceptLoot(show: LootShow, now = Date.now(), silent = false) {
       if (fresh) playSound("chime");
     }
     drop.closesAt = show.closesAt;
-    drop.empty = show.grabs.filter((g) => g.prize === NOTHING).length;
+    if (!show.delta) drop.empty = show.grabs.filter((g) => g.prize === NOTHING).length;
     for (const g of show.grabs)
       if (!drop.seen.has(g.userId)) {
         drop.seen.add(g.userId);
         drop.lidAt = now;
         const empty = g.prize === NOTHING;
+        if (show.delta && empty) drop.empty++;
         flights.push({ userId: g.userId, prize: shown(g.prize), empty, start: now });
         playSound(empty ? "miss" : "coin");
       }
@@ -271,12 +272,13 @@ export function drawLootFront(clock: number) {
 
 /** For tests (__arenaDebug): whether a chest is shown, open or leaving, where, and the grabs it has seen. */
 export function lootDebug() {
-  if (!drop) return { shown: false, open: false, x: 0, grabs: 0, flying: 0 };
+  if (!drop) return { shown: false, open: false, x: 0, grabs: 0, empty: 0, flying: 0 };
   return {
     shown: true,
     open: Date.now() < (drop.closedAt || drop.closesAt),
     x: Math.round(drop.x * width),
     grabs: drop.seen.size,
+    empty: drop.empty,
     flying: flights.length,
   };
 }
