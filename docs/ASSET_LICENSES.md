@@ -2,7 +2,7 @@
 
 Every image in `public/assets/` is listed below with its source, author and license. All 15 launch
 characters are by **Kenney Vleugels (Kenney.nl)**. The 24 characters added in v3 are by **Kenney** and by
-**pzUH** (OpenGameArt); v4 adds the turtle by **Sogomn** and 16 more by Kenney and pzUH; v5 adds 20 by **MoikMellah** (OpenGameArt); v6 adds 6 by **DezrasDragons** and **Chasersgaming** (OpenGameArt); v7 adds 6 by **drakzlin**, **ashuuya**, **ImogiaGames** and **Chasersgaming** (OpenGameArt); v8 adds 4 by **PixiVan** and **Segel** (OpenGameArt); v9 adds 6 by **nemezes** and **software_atelier** (OpenGameArt); v10 adds 3 by **IvoryRed**, **Duckhive** and **This But Dragons** (itch.io), v11 adds 4 by **Segel**, **ruberboy** and **Duckhive** (OpenGameArt and itch.io); v12 adds 14 by **Cethiel**, **Duckhive** and **elesrech** (OpenGameArt and itch.io), v13 adds 6 by **SpriteCanvas** (itch.io, AI-generated), v14 adds 30 by **willyee** (itch.io, AI-generated), v15 adds 39 more by **willyee** (itch.io, AI-generated), 194 in all. Everything is licensed **Creative Commons Zero 1.0 Universal (CC0-1.0)**:
+**pzUH** (OpenGameArt); v4 adds the turtle by **Sogomn** and 16 more by Kenney and pzUH; v5 adds 20 by **MoikMellah** (OpenGameArt); v6 adds 6 by **DezrasDragons** and **Chasersgaming** (OpenGameArt); v7 adds 6 by **drakzlin**, **ashuuya**, **ImogiaGames** and **Chasersgaming** (OpenGameArt); v8 adds 4 by **PixiVan** and **Segel** (OpenGameArt); v9 adds 6 by **nemezes** and **software_atelier** (OpenGameArt); v10 adds 3 by **IvoryRed**, **Duckhive** and **This But Dragons** (itch.io), v11 adds 4 by **Segel**, **ruberboy** and **Duckhive** (OpenGameArt and itch.io); v12 adds 14 by **Cethiel**, **Duckhive** and **elesrech** (OpenGameArt and itch.io), v13 adds 6 by **SpriteCanvas** (itch.io, AI-generated), v14 adds 30 by **willyee** (itch.io, AI-generated), v15 adds 39 more by **willyee** (itch.io, AI-generated), v16 adds 128 more: 26 by **Kenney** (Platformer Art Extended Enemies, Scribble Platformer, Platformer Art Deluxe and Abstract Platformer), 49 by **willyee** (LootStrike leftovers, Sengoku yokai/soldiers/variants and Xianxia originals/variants), 322 in all. Everything is licensed **Creative Commons Zero 1.0 Universal (CC0-1.0)**:
 https://creativecommons.org/publicdomain/zero/1.0/
 
 Attribution is optional under CC0; this project credits Kenney as a courtesy. The assets may be used
@@ -50,7 +50,7 @@ repeatable.
 
 `ko` uses the `hit` and `down` poses; `attack` uses `attack0` to `attack2`.
 
-## Platformer Art Complete Pack / Platformer Art Deluxe (4 characters, added in v2)
+## Platformer Art Complete Pack / Platformer Art Deluxe (5 characters: 4 added in v2, 1 in v16)
 
 - Source: https://kenney.nl/assets/platformer-art-deluxe
 - Archive (downloaded 2026-10-01): https://kenney.nl/media/pages/assets/platformer-art-deluxe/cb30f83169-1677696393/kenney_platformer-art-deluxe.zip
@@ -63,6 +63,7 @@ repeatable.
 | `alien-blue` | Blue Alien | `alien-blue.png` | alienBlue | 72 x 96 | same | effects for attack; `ko` = hurt |
 | `alien-green` | Green Alien | `alien-green.png` | alienGreen | 72 x 96 | same | effects for attack; `ko` = hurt |
 | `alien-pink` | Pink Alien | `alien-pink.png` | alienPink | 72 x 96 | same | effects for attack; `ko` = hurt |
+| `yellow-alien` | Yellow Alien | `yellow-alien.png` | alienYellow | 72 x 96 | walk1, walk2, stand, jump, stand+jump, hurt | effects for attack; `ko` = hurt |
 
 ## New Platformer Pack 1.1 (9 characters, added in v3)
 
@@ -104,7 +105,7 @@ repeatable.
 | `pixel-bot` | Pixel Robot | `pixel-bot.png` | tile_0021, tile_0022 | 96 x 88 | same | effects |
 | `pixel-bat` | Pixel Bat | `pixel-bat.png` | tile_0024, tile_0025, tile_0026 | 96 x 68 | walk 24, 25, 26, 25 | effects |
 
-## Abstract Platformer (3 characters, added in v3)
+## Abstract Platformer (4 characters: 3 added in v3, 1 in v16)
 
 - Source: https://kenney.nl/assets/abstract-platformer
 - Archive (downloaded 2026-10-02): https://kenney.nl/media/pages/assets/abstract-platformer/a8f4badcb5-1677579172/kenney_abstract-platformer.zip
@@ -117,6 +118,7 @@ repeatable.
 | `blob-blue` | Blue Blob | `blob-blue.png` | Player Blue | 128 x 108 | walk1-walk5, stand, up2, up1, hit, dead | effects for attack; `ko` = hit, dead |
 | `blob-green` | Green Blob | `blob-green.png` | Player Green | 128 x 100 | same | effects for attack; `ko` = hit, dead |
 | `blob-red` | Red Blob | `blob-red.png` | Player Red | 128 x 96 | same | effects for attack; `ko` = hit, dead |
+| `blob-grey` | Grey Blob | `blob-grey.png` | Player Grey | 128 x 108 | same | effects for attack; `ko` = hit, dead |
 
 ## pzUH sprites on OpenGameArt (8 characters from 7 packs in v3, 6 more packs in v4)
 
@@ -534,7 +536,7 @@ Not imported (checked 2026-12-04):
 - Notice: `public/assets/ITCH_WILLYEE_LICENSE.txt`. Both archives' LICENSE.txt is the same CC0 1.0 text (SHA-256 of the copy matches the LootStrike copy), so the existing notice covers these packs and stays byte-for-byte.
 - Archives (SHA-256 pinned, saved from each page's $0 download into `.asset-src/`): `Sengoku_Pixel_Pack.zip`, `Xianxia_Pixel_Pack_v2.1.zip`. Weapon, FX, terrain and backgrounds are not served.
 - Layout: one PNG per frame in `characters/<name>_<action>_frames/`, each animation on one canvas. Frames are read by zip entry name. Sengoku heroes use the frame folders, not the Sengoku 'skills' sheets, and the Xianxia 'smooth' AI-video set is not used.
-- Facing: Sengoku heroes face right, and its yokai and bosses face left (per the pack README), so those are mirrored (`faceRight`). Hopping Corpse faces left in its art and is mirrored; the other Xianxia figures face right.
+- Facing: in both packs the heroes face right and every monster and boss faces left, so `wyMob` and `wyBoss` mirror those (`faceRight`).
 - Scale: every fighter is fitted to 104 px tall (`height`, area average).
 - Not used: the Sengoku warlords Kenshin, Musashi and Hanzo (names and looks too close to known franchises), Xianxia bosses (no walk or idle set), the front-facing Stone Golem and Wood Treant, and the Bat and Water Ghost (too dark on the near-black background).
 - No cheer strip, so cheer is empty. Monsters and bosses have no jump frame, so the overlay moves the sprite for jump.
@@ -587,6 +589,179 @@ Not imported (checked 2026-12-04):
 | `thunder-bird` | Thunder Bird | `thunder-bird.png` | xf_mob_thunderbird (frame folders) | 126 x 52 | walk 0-2; idle 0-2; attack 0-2; ko death 0-3 | attack + ko |
 | `river-snake` | River Snake | `river-snake.png` | xf_mob_snake (frame folders) | 128 x 48 | walk 0-2; idle 0-2; attack 0-2; ko death 0-3 | attack + ko |
 | `toad-spirit` | Toad Spirit | `toad-spirit.png` | xf_mob_toad (frame folders) | 128 x 44 | walk 0-2; idle 0-2; attack 0-2; ko death 0-3 | attack + ko |
+
+
+## v16 additions (128 characters)
+
+All 128 use the CC0 packs already listed above or the two new Kenney notices below. Sources:
+https://kenney.nl/assets/platformer-art-deluxe, https://kenney.nl/assets/abstract-platformer,
+https://kenney.nl/assets/platformer-art-extended-enemies, https://kenney.nl/assets/scribble-platformer,
+https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons,
+https://willyee.itch.io/sengoku-pixel-pack and https://willyee.itch.io/xianxia-pixel-pack.
+The two new Kenney notices are `public/assets/KENNEY_EXTENDED_ENEMIES_LICENSE.txt` and
+`public/assets/KENNEY_SCRIBBLE_LICENSE.txt` (both copied byte-for-byte from their archives; both state CC0).
+The Platformer Art Deluxe notice is the existing `public/assets/KENNEY_PLATFORMER_ART_LICENSE.txt`.
+Archives (SHA-256 pinned in `scripts/build-characters.ts`): kenney_platformer-art-deluxe.zip,
+kenney_platformer-art-extended-enemies.zip, kenney_scribble-platformer.zip (Kenney, CC0);
+LootStrike_Assets.zip, Sengoku_Pixel_Pack.zip, Xianxia_Pixel_Pack_v2.1.zip (willyee, CC0, AI-generated).
+
+### Kenney reserve and Scribble shapes
+
+| Catalog id | Label | File | Cell | Source |
+|---|---|---|---|---|
+| `yellow-alien` | Yellow Alien | `yellow-alien.png` | 70 x 86 | https://kenney.nl/assets/platformer-art-deluxe |
+| `blob-grey` | Grey Blob | `blob-grey.png` | 128 x 90 | https://kenney.nl/assets/abstract-platformer |
+| `hand-green` | Green Hand | `hand-green.png` | 16 x 16 | https://kenney.nl/assets/scribble-platformer |
+| `hand-purple` | Purple Hand | `hand-purple.png` | 16 x 16 | https://kenney.nl/assets/scribble-platformer |
+| `hand-red` | Red Hand | `hand-red.png` | 16 x 16 | https://kenney.nl/assets/scribble-platformer |
+| `hand-yellow` | Yellow Hand | `hand-yellow.png` | 16 x 15 | https://kenney.nl/assets/scribble-platformer |
+| `round-green` | Green Round | `round-green.png` | 42 x 62 | https://kenney.nl/assets/scribble-platformer |
+| `round-purple` | Purple Round | `round-purple.png` | 42 x 62 | https://kenney.nl/assets/scribble-platformer |
+| `round-red` | Red Round | `round-red.png` | 42 x 62 | https://kenney.nl/assets/scribble-platformer |
+| `round-yellow` | Yellow Round | `round-yellow.png` | 42 x 62 | https://kenney.nl/assets/scribble-platformer |
+| `square-green` | Green Square | `square-green.png` | 42 x 63 | https://kenney.nl/assets/scribble-platformer |
+| `square-purple` | Purple Square | `square-purple.png` | 42 x 63 | https://kenney.nl/assets/scribble-platformer |
+| `square-red` | Red Square | `square-red.png` | 42 x 63 | https://kenney.nl/assets/scribble-platformer |
+| `square-yellow` | Yellow Square | `square-yellow.png` | 42 x 63 | https://kenney.nl/assets/scribble-platformer |
+
+### Platformer Art Extended Enemies
+
+| Catalog id | Label | File | Cell | Source |
+|---|---|---|---|---|
+| `bat` | Bat | `bat.png` | 88 x 48 | https://kenney.nl/assets/platformer-art-extended-enemies |
+| `bee` | Bee | `bee.png` | 62 x 48 | https://kenney.nl/assets/platformer-art-extended-enemies |
+| `fly` | Fly | `fly.png` | 66 x 45 | https://kenney.nl/assets/platformer-art-extended-enemies |
+| `ghost` | Ghost | `ghost.png` | 52 x 73 | https://kenney.nl/assets/platformer-art-extended-enemies |
+| `spider` | Spider | `spider.png` | 78 x 53 | https://kenney.nl/assets/platformer-art-extended-enemies |
+| `worm` | Worm | `worm.png` | 64 x 23 | https://kenney.nl/assets/platformer-art-extended-enemies |
+| `slime-green` | Green Slime | `slime-green.png` | 58 x 34 | https://kenney.nl/assets/platformer-art-extended-enemies |
+| `slime-blue` | Blue Slime | `slime-blue.png` | 58 x 34 | https://kenney.nl/assets/platformer-art-extended-enemies |
+| `snake` | Snake | `snake.png` | 64 x 23 | https://kenney.nl/assets/platformer-art-extended-enemies |
+| `slime-block` | Slime Block | `slime-block.png` | 52 x 50 | https://kenney.nl/assets/platformer-art-extended-enemies |
+| `grass-block` | Grass Block | `grass-block.png` | 72 x 70 | https://kenney.nl/assets/platformer-art-extended-enemies |
+| `barnacle` | Barnacle | `barnacle.png` | 52 x 58 | https://kenney.nl/assets/platformer-art-extended-enemies |
+
+### LootStrike leftover characters
+
+| Catalog id | Label | File | Cell | Source |
+|---|---|---|---|---|
+| `ivory-cleric` | Ivory Cleric | `ivory-cleric.png` | 128 x 102 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `night-stalker` | Night Stalker | `night-stalker.png` | 128 x 79 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `white-acolyte` | White Acolyte | `white-acolyte.png` | 126 x 90 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `shadow-blade` | Shadow Blade | `shadow-blade.png` | 126 x 92 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `silver-shield-knight` | Silver Shield Knight | `silver-shield-knight.png` | 128 x 97 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `gold-acolyte` | Gold Acolyte | `gold-acolyte.png` | 128 x 93 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `moss-ranger` | Moss Ranger | `moss-ranger.png` | 128 x 91 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `dark-rogue` | Dark Rogue | `dark-rogue.png` | 128 x 99 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `amber-monk` | Amber Monk | `amber-monk.png` | 126 x 89 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `jade-archer` | Jade Archer | `jade-archer.png` | 128 x 92 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `amethyst-mage` | Amethyst Mage | `amethyst-mage.png` | 128 x 87 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `crimson-shade` | Crimson Shade | `crimson-shade.png` | 128 x 100 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `violet-wizard` | Violet Wizard | `violet-wizard.png` | 128 x 85 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `azure-knight` | Azure Knight | `azure-knight.png` | 126 x 102 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `royal-mage` | Royal Mage | `royal-mage.png` | 128 x 93 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `cedar-archer` | Cedar Archer | `cedar-archer.png` | 128 x 104 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `emerald-ranger` | Emerald Ranger | `emerald-ranger.png` | 128 x 86 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `plum-cleric` | Plum Cleric | `plum-cleric.png` | 126 x 98 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `sun-paladin` | Sun Paladin | `sun-paladin.png` | 128 x 82 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `lime-healer` | Lime Healer | `lime-healer.png` | 124 x 104 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `venom-rogue` | Venom Rogue | `venom-rogue.png` | 128 x 96 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `bone-archer` | Bone Archer | `bone-archer.png` | 128 x 103 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `cobalt-knight` | Cobalt Knight | `cobalt-knight.png` | 128 x 96 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `scarlet-knight` | Scarlet Knight | `scarlet-knight.png` | 126 x 102 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `teal-mage` | Teal Mage | `teal-mage.png` | 128 x 73 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `dusk-mage` | Dusk Mage | `dusk-mage.png` | 128 x 80 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `violet-assassin` | Violet Assassin | `violet-assassin.png` | 128 x 93 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `indigo-mage` | Indigo Mage | `indigo-mage.png` | 128 x 75 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `blood-warrior` | Blood Warrior | `blood-warrior.png` | 122 x 104 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `cyan-cleric` | Cyan Cleric | `cyan-cleric.png` | 126 x 94 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `ivory-knight` | Ivory Knight | `ivory-knight.png` | 128 x 96 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `bronze-archer` | Bronze Archer | `bronze-archer.png` | 128 x 83 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `gloom-rogue` | Gloom Rogue | `gloom-rogue.png` | 128 x 83 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+
+### LootStrike leftover enemies and bosses
+
+| Catalog id | Label | File | Cell | Source |
+|---|---|---|---|---|
+| `cave-bat` | Cave Bat | `cave-bat.png` | 38 x 47 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `giant-rat` | Giant Rat | `giant-rat.png` | 58 x 56 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `scorpion` | Scorpion | `scorpion.png` | 52 x 66 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `skeleton-archer` | Skeleton Archer | `skeleton-archer.png` | 82 x 90 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `ooze` | Ooze | `ooze.png` | 70 x 73 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `cave-spider` | Cave Spider | `cave-spider.png` | 52 x 65 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `spore` | Spore | `spore.png` | 72 x 74 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `wraith` | Wraith | `wraith.png` | 64 x 73 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `rotting-zombie` | Rotting Zombie | `rotting-zombie.png` | 74 x 76 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `goblin-brawler` | Goblin Brawler | `goblin-brawler.png` | 64 x 68 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `lava-colossus` | Lava Colossus | `lava-colossus.png` | 126 x 108 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `seraph` | Seraph | `seraph.png` | 128 x 107 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `skeleton-lord` | Skeleton Lord | `skeleton-lord.png` | 96 x 116 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `stone-golem` | Stone Golem | `stone-golem.png` | 128 x 122 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `thunder-titan` | Thunder Titan | `thunder-titan.png` | 120 x 117 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+| `void-devourer` | Void Devourer | `void-devourer.png` | 128 x 109 | https://willyee.itch.io/dark-fantasy-pixel-pack-54-characters-25-monsters-455-weapons |
+
+### Sengoku leftover heroes, soldiers, yokai and variants
+
+| Catalog id | Label | File | Cell | Source |
+|---|---|---|---|---|
+| `tamamo-court-lady` | Tamamo Court Lady | `tamamo-court-lady.png` | 128 x 76 | https://willyee.itch.io/sengoku-pixel-pack |
+| `ninja-black` | Black Ninja | `ninja-black.png` | 128 x 70 | https://willyee.itch.io/sengoku-pixel-pack |
+| `ninja-green` | Green Ninja | `ninja-green.png` | 128 x 70 | https://willyee.itch.io/sengoku-pixel-pack |
+| `silver-samurai` | Silver Samurai | `silver-samurai.png` | 128 x 78 | https://willyee.itch.io/sengoku-pixel-pack |
+| `matchlock-ashigaru` | Matchlock Ashigaru | `matchlock-ashigaru.png` | 128 x 60 | https://willyee.itch.io/sengoku-pixel-pack |
+| `bakeneko` | Bakeneko | `bakeneko.png` | 128 x 60 | https://willyee.itch.io/sengoku-pixel-pack |
+| `bandit` | Bandit | `bandit.png` | 126 x 91 | https://willyee.itch.io/sengoku-pixel-pack |
+| `lantern-ghost-blue` | Blue Lantern Ghost | `lantern-ghost-blue.png` | 126 x 82 | https://willyee.itch.io/sengoku-pixel-pack |
+| `lantern-ghost-purple` | Purple Lantern Ghost | `lantern-ghost-purple.png` | 126 x 82 | https://willyee.itch.io/sengoku-pixel-pack |
+| `enemy-ninja` | Enemy Ninja | `enemy-ninja.png` | 128 x 63 | https://willyee.itch.io/sengoku-pixel-pack |
+| `gaki` | Gaki | `gaki.png` | 128 x 90 | https://willyee.itch.io/sengoku-pixel-pack |
+| `gashadokuro` | Gashadokuro | `gashadokuro.png` | 128 x 92 | https://willyee.itch.io/sengoku-pixel-pack |
+| `hitotsume` | Hitotsume | `hitotsume.png` | 128 x 43 | https://willyee.itch.io/sengoku-pixel-pack |
+| `ittan-momen` | Ittan-momen | `ittan-momen.png` | 128 x 45 | https://willyee.itch.io/sengoku-pixel-pack |
+| `kamaitachi` | Kamaitachi | `kamaitachi.png` | 128 x 57 | https://willyee.itch.io/sengoku-pixel-pack |
+| `kappa-blue` | Blue Kappa | `kappa-blue.png` | 128 x 84 | https://willyee.itch.io/sengoku-pixel-pack |
+| `kasa-obake` | Kasa-obake | `kasa-obake.png` | 128 x 74 | https://willyee.itch.io/sengoku-pixel-pack |
+| `fox-spirit-silver` | Silver Fox Spirit | `fox-spirit-silver.png` | 128 x 76 | https://willyee.itch.io/sengoku-pixel-pack |
+| `nurikabe` | Nurikabe | `nurikabe.png` | 128 x 82 | https://willyee.itch.io/sengoku-pixel-pack |
+| `red-oni` | Red Oni | `red-oni.png` | 128 x 81 | https://willyee.itch.io/sengoku-pixel-pack |
+| `blue-oni` | Blue Oni | `blue-oni.png` | 128 x 81 | https://willyee.itch.io/sengoku-pixel-pack |
+| `green-oni` | Green Oni | `green-oni.png` | 128 x 81 | https://willyee.itch.io/sengoku-pixel-pack |
+| `rokurokubi` | Rokurokubi | `rokurokubi.png` | 126 x 45 | https://willyee.itch.io/sengoku-pixel-pack |
+| `ronin-enemy` | Ronin Enemy | `ronin-enemy.png` | 128 x 71 | https://willyee.itch.io/sengoku-pixel-pack |
+
+### Xianxia leftover heroes, monsters, variants and bosses
+
+| Catalog id | Label | File | Cell | Source |
+|---|---|---|---|---|
+| `fallen-immortal` | Fallen Immortal | `fallen-immortal.png` | 128 x 68 | https://willyee.itch.io/xianxia-pixel-pack |
+| `jiaolong` | Jiaolong | `jiaolong.png` | 128 x 66 | https://willyee.itch.io/xianxia-pixel-pack |
+| `nine-tail-spirit` | Nine Tail Spirit | `nine-tail-spirit.png` | 128 x 60 | https://willyee.itch.io/xianxia-pixel-pack |
+| `spear-guard-blue` | Blue Spear Guard | `spear-guard-blue.png` | 128 x 63 | https://willyee.itch.io/xianxia-pixel-pack |
+| `spear-guard-brown` | Brown Spear Guard | `spear-guard-brown.png` | 128 x 63 | https://willyee.itch.io/xianxia-pixel-pack |
+| `bamboo-beggar` | Bamboo Beggar | `bamboo-beggar.png` | 126 x 73 | https://willyee.itch.io/xianxia-pixel-pack |
+| `wandering-swordsman` | Wandering Swordsman | `wandering-swordsman.png` | 126 x 79 | https://willyee.itch.io/xianxia-pixel-pack |
+| `swordsman-black` | Black Swordsman | `swordsman-black.png` | 126 x 79 | https://willyee.itch.io/xianxia-pixel-pack |
+| `swordsman-green` | Green Swordsman | `swordsman-green.png` | 126 x 79 | https://willyee.itch.io/xianxia-pixel-pack |
+| `swordsman-red` | Red Swordsman | `swordsman-red.png` | 126 x 79 | https://willyee.itch.io/xianxia-pixel-pack |
+| `bat-demon` | Bat Demon | `bat-demon.png` | 126 x 85 | https://willyee.itch.io/xianxia-pixel-pack |
+| `foxfire` | Foxfire | `foxfire.png` | 128 x 58 | https://willyee.itch.io/xianxia-pixel-pack |
+| `foxfire-green` | Green Foxfire | `foxfire-green.png` | 128 x 58 | https://willyee.itch.io/xianxia-pixel-pack |
+| `foxfire-red` | Red Foxfire | `foxfire-red.png` | 128 x 58 | https://willyee.itch.io/xianxia-pixel-pack |
+| `pale-ghost-crimson` | Crimson Ghost | `pale-ghost-crimson.png` | 128 x 75 | https://willyee.itch.io/xianxia-pixel-pack |
+| `pale-ghost-gold` | Gold Ghost | `pale-ghost-gold.png` | 128 x 75 | https://willyee.itch.io/xianxia-pixel-pack |
+| `pale-ghost-violet` | Violet Ghost | `pale-ghost-violet.png` | 128 x 75 | https://willyee.itch.io/xianxia-pixel-pack |
+| `jade-golem` | Jade Golem | `jade-golem.png` | 128 x 76 | https://willyee.itch.io/xianxia-pixel-pack |
+| `hopping-corpse-purple` | Purple Hopping Corpse | `hopping-corpse-purple.png` | 128 x 71 | https://willyee.itch.io/xianxia-pixel-pack |
+| `hopping-corpse-red` | Red Hopping Corpse | `hopping-corpse-red.png` | 128 x 71 | https://willyee.itch.io/xianxia-pixel-pack |
+| `paper-doll` | Paper Doll | `paper-doll.png` | 128 x 96 | https://willyee.itch.io/xianxia-pixel-pack |
+| `peach-spirit` | Peach Spirit | `peach-spirit.png` | 128 x 76 | https://willyee.itch.io/xianxia-pixel-pack |
+| `bone-soldier` | Bone Soldier | `bone-soldier.png` | 128 x 75 | https://willyee.itch.io/xianxia-pixel-pack |
+| `heavenly-soldier` | Heavenly Soldier | `heavenly-soldier.png` | 128 x 66 | https://willyee.itch.io/xianxia-pixel-pack |
+| `sword-spirit` | Sword Spirit | `sword-spirit.png` | 128 x 30 | https://willyee.itch.io/xianxia-pixel-pack |
+| `sword-spirit-blood` | Blood Sword Spirit | `sword-spirit-blood.png` | 128 x 30 | https://willyee.itch.io/xianxia-pixel-pack |
+| `sword-spirit-gold` | Gold Sword Spirit | `sword-spirit-gold.png` | 128 x 30 | https://willyee.itch.io/xianxia-pixel-pack |
+| `jade-treant` | Jade Treant | `jade-treant.png` | 126 x 80 | https://willyee.itch.io/xianxia-pixel-pack |
+| `water-ghost` | Water Ghost | `water-ghost.png` | 126 x 55 | https://willyee.itch.io/xianxia-pixel-pack |
 
 ## Cutout score set (tests/fixtures/cutout/)
 

@@ -157,7 +157,7 @@ test("cosmetics and builds: the shop list, buying, wearing, build slots with the
   assert.deepEqual(flames, { id: "flames", label: "Flames", price: 40 });
   assert.deepEqual(shop.slots, { max: 5, prices: [60, 120, 120, 120] });
   // Buying: unknown ids, money, owned.
-  assert.equal((await buy("accessory", "jetpack")).body.error, "unknown_item");
+  assert.equal((await buy("accessory", "jetpack2")).body.error, "unknown_item");
   assert.equal((await buy("trail", "flames")).body.error, "not_enough");
   await r.admin("giftDollars", { username: "alice", amount: 2000 });
   // The page sends the price it showed; after a mod's change the buy is refused with the new price.

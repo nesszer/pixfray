@@ -1064,6 +1064,8 @@ function lootCommand(room: ChannelRoom, channel: string, ev: Partial<ChatEvent>,
     // The broadcaster's own !loot rolls with the channel's streamer luck.
     const luck = userId === validUserId(ev.broadcaster_user_id) ? config.lootStreamerLuck : 0;
     const roll = rollLoot(Math.random, owned(room, userId), config, luck);
+    // Nothing: answered once, pays nothing and isn't named in the summary (a marker row, like the refusals above).
+    if (roll.outcome === "nothing") return mark("nothing", lootClaimText(username, roll, "", config.botCompact));
     const kind = roll.outcome === "cosmetic" ? roll.kind : "",
       id = roll.outcome === "cosmetic" ? roll.id : "",
       dollars = roll.outcome === "cosmetic" ? 0 : roll.dollars;
@@ -1118,15 +1120,20 @@ function lootCommand(room: ChannelRoom, channel: string, ev: Partial<ChatEvent>,
       userId,
       outcome: said.outcome,
     });
-  else sendLootShow(room, channel); // a paying roll: open overlays show the grab
+  // A roll, paying or empty: open overlays show it.
+  if (!said.outcome || said.outcome === "nothing") sendLootShow(room, channel);
   return said.line;
 }
 
-// The rolls of the last drop that paid (markers left out), oldest first, with each cosmetic's label.
-function paidRolls(room: ChannelRoom) {
+// The last drop's rolls, paying or empty (the refusals left out), oldest first, with each cosmetic's label.
+function drawnRolls(room: ChannelRoom) {
   return room.ctx.storage.sql
     .exec<{ user_id: string; login: string; outcome: string; kind: string; item_id: string; dollars: number }>(
-      `SELECT user_id, login, outcome, kind, item_id, dollars FROM loot_roll WHERE outcome NOT IN (${LOOT_MARKERS.map((m) => `'${m}'`).join(", ")}) ORDER BY rolled_at, rowid`,
+      `SELECT user_id, login, outcome, kind, item_id, dollars FROM loot_roll WHERE outcome NOT IN (${LOOT_MARKERS.filter(
+        (m) => m !== "nothing",
+      )
+        .map((m) => `'${m}'`)
+        .join(", ")}) ORDER BY rolled_at, rowid`,
     )
     .toArray()
     .map((r) => {
@@ -1141,7 +1148,7 @@ export function lootShow(room: ChannelRoom, config: GameState["config"]): LootSh
     .exec<{ closes_at: number; opened_at: number }>("SELECT closes_at, opened_at FROM loot_drop WHERE id = 1")
     .toArray()[0];
   if (!row?.closes_at || config.lootOverlay === false) return { openedAt: 0, closesAt: 0, grabs: [] };
-  const grabs = paidRolls(room).map((r) => ({ userId: r.user_id, login: r.login, prize: lootPrize(r) }));
+  const grabs = drawnRolls(room).map((r) => ({ userId: r.user_id, login: r.login, prize: lootPrize(r) }));
   return { openedAt: row.opened_at, closesAt: row.closes_at, grabs };
 }
 function sendLootShow(room: ChannelRoom, channel: string): void {
@@ -1160,12 +1167,16 @@ export async function postLootClose(room: ChannelRoom, channel: string, now: num
     // First, as before: a throw while the summary is built can't leave the window due (the alarm would re-arm at once).
     sql.exec("UPDATE loot_drop SET closes_at = 0 WHERE id = 1");
     sendLootShow(room, channel); // overlays: the chest flies away
-    const rows = paidRolls(room);
+    const rolls = drawnRolls(room);
+    const rows = rolls.filter((r) => r.outcome !== "nothing");
     // When the next automatic drop is due, in whole minutes (at least 1); none when no timer is set or it is parked.
     const nextAt = nextDropAt(room);
     const backIn = nextAt ? Math.max(1, Math.ceil((nextAt - now) / 60_000)) : null;
     // As postExpired: with the bot off it posts nothing.
-    const summary = room.readState(channel).config.botEnabled === false ? null : lootSummary(rows, backIn);
+    const summary =
+      room.readState(channel).config.botEnabled === false
+        ? null
+        : lootSummary(rows, backIn, rolls.length - rows.length);
     // A drop opened from fake chat: its summary goes to the room log only, never to Twitch.
     if (summary && drop?.fake)
       logRoomEvent(room, "command", "fake chat loot summary (not posted): " + summary, { channel, via: "loot" });

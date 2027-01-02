@@ -94,7 +94,7 @@ export const TOMATO_COLORS: Record<string, string> = {
   W: "#fecaca",
 };
 
-// The six catalog bosses, same ids and labels as server/boss.ts BOSSES, for the demo's boss=<id> link option.
+// The catalog bosses, same ids and labels as server/boss.ts BOSSES, for the demo's boss=<id> link option.
 export const DEMO_BOSSES: readonly (readonly [string, string])[] = [
   ["golem", "Golem"],
   ["frost-dragon", "Frost Dragon"],
@@ -102,6 +102,18 @@ export const DEMO_BOSSES: readonly (readonly [string, string])[] = [
   ["shuten-oni", "Shuten Oni"],
   ["eight-head-serpent", "Eight Head Serpent"],
   ["bronze-giant", "Bronze Giant"],
+  ["lava-colossus", "Lava Colossus"],
+  ["thunder-titan", "Thunder Titan"],
+  ["void-devourer", "Void Devourer"],
+  ["seraph", "Seraph"],
+  ["skeleton-lord", "Skeleton Lord"],
+  ["stone-golem", "Stone Golem"],
+  ["gashadokuro", "Gashadokuro"],
+  ["fallen-immortal", "Fallen Immortal"],
+  ["jiaolong", "Jiaolong"],
+  ["nine-tail-spirit", "Nine Tail Spirit"],
+  ["jade-golem", "Jade Golem"],
+  ["jade-treant", "Jade Treant"],
 ];
 /** The demo's boss=<id> value: null when absent or empty; a matching catalog boss; Frost Dragon for 1 or any other value. */
 export function demoBossFor(param: string | null): { bossId: string; name: string } | null {

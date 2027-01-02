@@ -1,7 +1,6 @@
 # Character reserve
 
-26 free characters, vetted on 2026-10-01 and ready to import later. None of them are bundled yet
-(checked 2026-10-07: `public/assets/characters.json` has 56 characters, none from this table).
+26 free characters, vetted on 2026-10-01. All 26 were imported in v16 (2026-12-04, see `docs/ASSET_LICENSES.md`).
 
 24 other characters, taken from this list and from the OpenGameArt packs by pzUH, were imported on
 2026-10-02 with `scripts/build-characters.ts` (see `docs/ASSET_LICENSES.md`). Their rows were removed from the
